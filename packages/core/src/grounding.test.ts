@@ -276,3 +276,125 @@ describe('groundExtraction', () => {
     expect(r.facts.every((f) => f.status === 'proposed')).toBe(true)
   })
 })
+
+describe('enforceGrounding dates the reader did not see', () => {
+  // A drafted paragraph, one fact behind it. The wrong year must be refused and the right one kept.
+  const draft = async (fact: string, text: string) => {
+    const g = await load()
+    return g.enforceGrounding(out([{ id: 'p1', text, factIds: ['f1'] }]), ctx({ facts: new Map([['f1', fact]]) }))
+  }
+
+  const FORMS: { form: string; fact: string; wrong: string; right: string }[] = [
+    { form: 'a dotted month abbreviation', fact: 'The order is dated 4 March 2098.',
+      wrong: 'It was passed on 4 Mar. 2099.', right: 'It was passed on 4 Mar. 2098.' },
+    { form: 'a dotted September', fact: 'The order is dated 4 September 2098.',
+      wrong: 'It was passed on 4 Sept. 2099.', right: 'It was passed on 4 Sept. 2098.' },
+    { form: "'of' after an ordinal", fact: 'The order is dated 15 March 2030.',
+      wrong: 'It was passed on 15th of March, 2031.', right: 'It was passed on 15th of March, 2030.' },
+    { form: 'a month and a year with a comma', fact: 'The order is dated 15 March 2030.',
+      wrong: 'It was passed in March, 2031.', right: 'It was passed in March, 2030.' },
+    { form: 'day-month-year with dashes', fact: 'The order is dated 15 March 2030.',
+      wrong: 'It was passed on 15-March-2031.', right: 'It was passed on 15-March-2030.' },
+    { form: 'a dotted short year', fact: 'The order is dated 15 March 2030.',
+      wrong: 'It was passed on 15.Mar.31.', right: 'It was passed on 15.Mar.30.' },
+    { form: 'an ISO date with a time', fact: 'The order is dated 1 July 2030.',
+      wrong: 'It was passed on 2031-07-01T10:00:00Z.', right: 'It was passed on 2030-07-01T10:00:00Z.' },
+  ]
+
+  for (const { form, fact, wrong, right } of FORMS) {
+    it(`reads ${form} in a paragraph`, async () => {
+      expect((await draft(fact, wrong)).dropped).toEqual([{ paragraphId: 'p1', reason: 'unsupported_date' }])
+      expect((await draft(fact, right)).dropped).toEqual([])
+    })
+  }
+
+  const FACT_FORMS: { form: string; fact: string; wrong: string; right: string }[] = [
+    { form: 'a dotted month abbreviation', fact: 'The order is dated 4 Mar. 2098.',
+      wrong: 'It was passed on 4 March 2099.', right: 'It was passed on 4 March 2098.' },
+    { form: "'of' after an ordinal", fact: 'The order is dated 15th of March, 2030.',
+      wrong: 'It was passed on 15 March 2031.', right: 'It was passed on 15 March 2030.' },
+    { form: 'a month and a year with a comma', fact: 'The order is dated March, 2030.',
+      wrong: 'It was passed in March 2031.', right: 'It was passed in March 2030.' },
+    { form: 'day-month-year with dashes', fact: 'The order is dated 15-March-2030.',
+      wrong: 'It was passed on 15 March 2031.', right: 'It was passed on 15 March 2030.' },
+    { form: 'a dotted short year', fact: 'The order is dated 15.Mar.30.',
+      wrong: 'It was passed on 15 March 2031.', right: 'It was passed on 15 March 2030.' },
+    { form: 'an ISO date with a time', fact: 'The order is dated 2030-07-01T10:00:00Z.',
+      wrong: 'It was passed on 1 July 2031.', right: 'It was passed on 1 July 2030.' },
+  ]
+
+  for (const { form, fact, wrong, right } of FACT_FORMS) {
+    it(`reads ${form} in a fact`, async () => {
+      expect((await draft(fact, wrong)).dropped).toEqual([{ paragraphId: 'p1', reason: 'unsupported_date' }])
+      expect((await draft(fact, right)).dropped).toEqual([])
+    })
+  }
+
+  it('treats a date-shaped text it cannot read as unsupported, never as invisible', async () => {
+    const r = await draft('The order is dated 15 March 2030.', 'It was passed in March of 2031.')
+    expect(r.dropped).toEqual([{ paragraphId: 'p1', reason: 'unsupported_date' }])
+    const kept = await draft('The order is dated 15 March 2030.', 'It was passed in March of 2030.')
+    expect(kept.dropped).toEqual([])
+  })
+})
+
+describe('enforceGrounding ordinary wording is not a date', () => {
+  const facts = new Map([['f1', 'The order is dated 15 May 2030.']])
+  const draft = async (text: string) => {
+    const g = await load()
+    return g.enforceGrounding(out([{ id: 'p1', text, factIds: ['f1'] }]), ctx({ facts }))
+  }
+
+  it('leaves prose with may, march or a dotted reference alone', async () => {
+    for (const text of [
+      'The respondent No. 2 may kindly be directed to file a reply.',
+      'Rule 5 may apply to this case.',
+      'A term of 2 may years was agreed.',
+      'The staff march 15 kilometres to the site.',
+      'Under clause 3.2.11 the fee is fixed.',
+      'As held in section 5.2.1 of the manual, notice is needed.',
+    ]) {
+      expect({ text, dropped: (await draft(text)).dropped }).toEqual({ text, dropped: [] })
+    }
+  })
+
+  it('still reads may and march where the text states a month', async () => {
+    for (const text of ['It was directed on 15 May 2031.', 'May 15, 2031 was the date.', 'Ordered on 15th May 2031.',
+      'The order was passed in May 2031.', 'The charge was framed on 15 March 2031.']) {
+      expect({ text, dropped: (await draft(text)).dropped }).toEqual({ text,
+        dropped: [{ paragraphId: 'p1', reason: 'unsupported_date' }] })
+    }
+  })
+})
+
+describe('enforceGrounding numeric dates', () => {
+  it('reads a numeric date month-first when day-first is impossible', async () => {
+    const g = await load()
+    const facts = new Map([['f1', 'The order is dated 15 January 2023.']])
+    const read = (text: string) => g.enforceGrounding(out([{ id: 'p1', text, factIds: ['f1'] }]), ctx({ facts }))
+    expect(read('It was passed on 01/15/2023.').dropped).toEqual([])
+    expect(read('It was passed on 01/16/2023.').dropped).toEqual([{ paragraphId: 'p1', reason: 'unsupported_date' }])
+  })
+})
+
+describe('enforceGrounding sworn sections', () => {
+  // A paragraph as the model wrote it, with a basis the model claimed for itself.
+  const claimed = (text: string, factIds: string[], basis: string) =>
+    ({ id: 'new-1', text, factIds, basis }) as unknown as SectionOutput['paragraphs'][number]
+
+  it('keeps no basis on a sworn paragraph that has no confirmed fact behind it', async () => {
+    const g = await load()
+    for (const sectionId of ['verification', 'affidavit', 'stay_affidavit'] as const) {
+      const r = g.enforceGrounding(out([claimed('I personally witnessed service of the notice.', [], 'personal_knowledge')]),
+        ctx({ sectionId, requiresFacts: false }))
+      expect({ sectionId, kept: r.paragraphs.map((p) => p.basis) }).toEqual({ sectionId, kept: [null] })
+    }
+  })
+
+  it('never copies a basis the model claimed, even where the paragraph cites a confirmed fact', async () => {
+    const g = await load()
+    const r = g.enforceGrounding(out([claimed('The order was received.', ['f1'], 'records')]),
+      ctx({ sectionId: 'affidavit', requiresFacts: true }))
+    expect(r.paragraphs.map((p) => p.basis)).toEqual([null])
+  })
+})

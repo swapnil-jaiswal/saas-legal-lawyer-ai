@@ -37,8 +37,8 @@ const specOf = (sectionId: SectionId): SectionSpec | undefined => SECTION_CATALO
 // The revision a section is working from, or null while it has no draft. It never falls back to an older text
 // silently: currentRev is the source of truth and a draft always carries it. A stored section may hold two
 // revisions with the same number (older matters did); the later one in the list is the newer text, so it wins.
-const currentRevision = (m: MatterBodyV1, sectionId: SectionId): SectionRevision | null => {
-  const draft = m.sections[sectionId]
+// One rule for every reader of a draft: consistency.ts and matterOps.ts take it from here.
+export const revisionInForce = (draft: SectionDraft | undefined): SectionRevision | null => {
   if (!draft) return null
   for (let index = draft.revisions.length - 1; index >= 0; index -= 1) {
     const revision = draft.revisions[index]
@@ -46,6 +46,9 @@ const currentRevision = (m: MatterBodyV1, sectionId: SectionId): SectionRevision
   }
   return null
 }
+
+const currentRevision = (m: MatterBodyV1, sectionId: SectionId): SectionRevision | null =>
+  revisionInForce(m.sections[sectionId])
 
 // The next number is one above the highest stored one, never above the selected one, so a new text always shows.
 const nextRev = (existing: SectionDraft | undefined): number =>
@@ -107,13 +110,22 @@ const authoritiesFor = (m: MatterBodyV1, passageText: PassageText): PromptAuthor
   return out
 }
 
-// Verification is sworn: every paragraph it adopts needs a basis the advocate chose. A missing basis is an error,
-// never something this module fills in.
-const assertSwornBases = (context: PromptSection[]): void => {
-  const missing = context.flatMap((c) => c.paragraphs.filter((p) => p.basis === null).map((p) => `${c.sectionId}/${p.id}`))
-  if (missing.length > 0) {
-    throw new Error(`verification needs a basis for every sworn paragraph: ${missing.join(', ')}`)
-  }
+// Verification and both affidavits are sworn. Their own paragraphs come from the model, which states no basis, so
+// a paragraph with no confirmed fact behind it stays unsworn until the advocate states one.
+const SWORN_SECTIONS: ReadonlySet<SectionId> = new Set(['verification', 'affidavit', 'stay_affidavit'])
+
+// Verification is sworn: every paragraph it reads into itself needs a basis the advocate chose. A missing basis is
+// an error, never something this module fills in. A sworn section's own drafted paragraphs are held to the rule
+// too, so a model paragraph with no confirmed fact behind it stops the section being built until the advocate
+// states the basis. The facts and grounds a sworn section only reads are not sworn text and are left alone.
+const assertSwornBases = (sectionId: SectionId, context: PromptSection[], own: SectionRevision | null): void => {
+  const adopted = sectionId === 'verification'
+    ? context.flatMap((c) => c.paragraphs.filter((p) => p.basis === null).map((p) => `${c.sectionId}/${p.id}`))
+    : []
+  const unsworn = (own?.paragraphs ?? []).filter((p) => p.factIds.length === 0 && p.basis === null)
+    .map((p) => `${sectionId}/${p.id}`)
+  const all = [...adopted, ...unsworn]
+  if (all.length > 0) throw new Error(`a sworn section needs a basis for every paragraph: ${all.join(', ')}`)
 }
 
 export const buildSectionRequest: BuildSectionRequestFn = (i) => {
@@ -121,9 +133,10 @@ export const buildSectionRequest: BuildSectionRequestFn = (i) => {
   if (!spec) throw new Error(`unknown section: ${i.sectionId}`)
   const matter = toPromptMatter(i.m)
   const context = contextFor(i.m, spec)
-  if (i.sectionId === 'verification') assertSwornBases(context)
-  const authorities = authoritiesFor(i.m, i.passageText)
   const current = currentRevision(i.m, i.sectionId)
+  const own = SWORN_SECTIONS.has(i.sectionId) ? current : null
+  if (i.sectionId === 'verification' || own !== null) assertSwornBases(i.sectionId, context, own)
+  const authorities = authoritiesFor(i.m, i.passageText)
   const base: DraftSectionRequest = { task: 'draft_section', matterId: i.matterId, requestId: i.requestId,
     sectionId: i.sectionId, matter, context, authorities }
   // A revision needs both an instruction and a current draft to revise; otherwise this is a fresh draft.

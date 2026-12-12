@@ -6,6 +6,7 @@ import type { CourtTemplate } from './template'
 import type { NumberStyle } from './numbering'
 import type { Contradiction, MatterBodyV1, Paragraph, Party, PartyRole, SectionDraft, SectionId } from './matter'
 import type { FindContradictionsFn } from './signatures'
+import { revisionInForce } from './sections'
 
 // Sections are read in the register order of matter.ts, so the same matter always yields the same list.
 const SECTION_ORDER: readonly SectionId[] = [
@@ -304,8 +305,7 @@ const currentParagraphs = (m: MatterBodyV1): Naming[] => {
   for (const sectionId of SECTION_ORDER) {
     const draft: SectionDraft | undefined = m.sections[sectionId]
     if (draft === undefined) continue
-    const revision = draft.revisions.find((candidate) => candidate.rev === draft.currentRev)
-      ?? draft.revisions[draft.revisions.length - 1]
+    const revision = revisionInForce(draft) ?? draft.revisions[draft.revisions.length - 1]
     if (revision === undefined) continue
     drafted.push({ sectionId, paragraphs: revision.paragraphs })
   }

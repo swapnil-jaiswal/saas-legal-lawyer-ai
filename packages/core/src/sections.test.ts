@@ -125,6 +125,25 @@ describe('buildSectionRequest', () => {
     const r = buildSectionRequest(req(given, 'verification'))
     expect(r.context.flatMap((c) => c.paragraphs).every((p) => p.basis !== null)).toBe(true)
   })
+
+  it('stops a sworn section whose own paragraph has no basis and no confirmed fact', async () => {
+    const { buildSectionRequest } = await load()
+    const own = (basis: Paragraph['basis']) => matter({ sections: {
+      facts: section('facts', [para('p1', 'records')]),
+      verification: { sectionId: 'verification', status: 'drafted', currentRev: 1, staleBecause: null,
+        revisions: [{ rev: 1, createdAt: NOW, instruction: null, model: null, promptVersion: null,
+          paragraphs: [{ id: 'v1', text: 'I personally witnessed service.', factIds: [], basis }] }] },
+    } })
+    expect(() => buildSectionRequest(req(own(null), 'verification'))).toThrow()
+    expect(buildSectionRequest(req(own('personal_knowledge'), 'verification')).sectionId).toBe('verification')
+  })
+
+  it('leaves the facts and grounds an affidavit reads alone', async () => {
+    const { buildSectionRequest } = await load()
+    const m = matter({ sections: { facts: section('facts', [para('p1')]), grounds: section('grounds', [para('p2')]),
+      affidavit: section('affidavit', [para('p3')]) } })
+    expect(buildSectionRequest(req(m, 'affidavit', 'shorter')).task).toBe('revise_section')
+  })
 })
 
 describe('appendRevision', () => {
