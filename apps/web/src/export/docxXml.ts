@@ -4,6 +4,8 @@
 import type { BuildDocxPartsFn, DocxParts, EscapeXmlFn } from '../contract45';
 import type { BlockAlign, CourtTemplateV1, PageNumberPlace, PaperSpec } from '@arzi/core/courtFormat';
 import type { CaseDocument, DocCell, DocParagraph, DocRun, DocTable } from '@arzi/core/document';
+import type { DraftLanguageSettings } from '@arzi/core/signaturesNext';
+import { styleFonts } from '@arzi/core/draftLanguage';
 
 const XML_DECL = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -259,19 +261,25 @@ function sectPrXml(doc: CaseDocument, t: CourtTemplateV1, references: readonly s
 // Every style this file uses is defined here in full: fonts, size, colour, bold and italic stated outright, and the
 // paragraph properties that matter. Nothing is left to a Word built-in style, so a built-in heading look (colour or
 // size) cannot leak in. Bold and italic follow the template's emphasis rules and nothing else.
-function stylesXml(t: CourtTemplateV1): string {
+function stylesXml(t: CourtTemplateV1, language: DraftLanguageSettings | null): string {
   const font = t.body.fontFamily;
   const bodySize = halfPoints(t.body.fontSizePt);
   const headingSize = halfPoints(t.headings.fontSizePt);
   const boldHeading = t.emphasis.bold.includes('heading');
   const italicHeading = t.emphasis.italic.includes('heading');
-  const fonts = `<w:rFonts${attr('w:ascii', font)}${attr('w:hAnsi', font)}${attr('w:cs', font)}${attr('w:eastAsia', font)}/>`;
+  // The template's body font stays the Latin font. A Hindi draft sets the complex-script (Devanagari) font and the
+  // bidi language; with no settings, or English, both are what v1 wrote and the XML is byte for byte the same.
+  const script = styleFonts(language, font);
+  const fonts = `<w:rFonts${attr('w:ascii', script.ascii)}${attr('w:hAnsi', script.hAnsi)}` +
+    `${attr('w:cs', script.cs)}${attr('w:eastAsia', script.eastAsia)}/>`;
+  const langMark = script.bidiLang === null ? '' : `<w:lang${attr('w:bidi', script.bidiLang)}/>`;
   const onOff = (tag: 'w:b' | 'w:i', on: boolean): string => (on ? `<${tag}/>` : `<${tag} w:val="0"/>`);
-  // rPr children in schema order: rFonts, b, i, color, sz, szCs.
+  // rPr children in schema order: rFonts, b, i, color, sz, szCs, lang.
   const runProps = (size: number, bold: boolean, italic: boolean): string => `<w:rPr>${fonts}${onOff('w:b', bold)}`
-    + `${onOff('w:i', italic)}<w:color w:val="auto"/><w:sz${attr('w:val', size)}/><w:szCs${attr('w:val', size)}/></w:rPr>`;
+    + `${onOff('w:i', italic)}<w:color w:val="auto"/><w:sz${attr('w:val', size)}/><w:szCs${attr('w:val', size)}/>`
+    + `${langMark}</w:rPr>`;
   const defaults = '<w:docDefaults><w:rPrDefault><w:rPr>'
-    + `${fonts}<w:sz${attr('w:val', bodySize)}/><w:szCs${attr('w:val', bodySize)}/>`
+    + `${fonts}<w:sz${attr('w:val', bodySize)}/><w:szCs${attr('w:val', bodySize)}/>${langMark}`
     + `</w:rPr></w:rPrDefault><w:pPrDefault><w:pPr>${bodySpacing(t)}</w:pPr></w:pPrDefault></w:docDefaults>`;
   const body = `<w:style${attr('w:type', 'paragraph')}${attr('w:default', '1')}${attr('w:styleId', STYLE_BODY)}>`
     + `<w:name${attr('w:val', STYLE_BODY)}/><w:qFormat/><w:pPr>`
@@ -344,7 +352,12 @@ function documentRelsXml(rels: readonly Rel[]): string {
   return `${XML_DECL}<Relationships xmlns="${PKG_REL_NS}">${rows}</Relationships>`;
 }
 
-export const buildDocxParts: BuildDocxPartsFn = (doc, t): DocxParts => {
+/** The parts writer with optional draft-language settings. With none, or 'en', the output is what v1 wrote. */
+export type BuildDocxPartsWithLanguageFn = (
+  doc: CaseDocument, t: CourtTemplateV1, language?: DraftLanguageSettings | null) => DocxParts;
+
+function buildDocxPartsFor(doc: CaseDocument, t: CourtTemplateV1,
+  language: DraftLanguageSettings | null = null): DocxParts {
   // The bookmarks the file itself places, so a page field can only be written where it has a target.
   const placed = new Set<string>();
   for (const section of doc.sections) {
@@ -405,11 +418,13 @@ export const buildDocxParts: BuildDocxPartsFn = (doc, t): DocxParts => {
   parts.set('[Content_Types].xml', contentTypesXml(headerPart, footerPart, carriesCustom));
   parts.set('_rels/.rels', rootRelsXml(carriesCustom));
   parts.set('word/document.xml', documentXml);
-  parts.set('word/styles.xml', stylesXml(t));
+  parts.set('word/styles.xml', stylesXml(t, language));
   parts.set('word/settings.xml', settingsXml(ctx.hasPageRef));
   parts.set('word/_rels/document.xml.rels', documentRelsXml(rels));
   if (headerPart) parts.set('word/header1.xml', headerPartXml(t));
   if (footerPart) parts.set('word/footer1.xml', footerPartXml(t));
   if (carriesCustom) parts.set('docProps/custom.xml', customPropsXml(confirmed));
   return parts;
-};
+}
+
+export const buildDocxParts: BuildDocxPartsFn & BuildDocxPartsWithLanguageFn = buildDocxPartsFor;

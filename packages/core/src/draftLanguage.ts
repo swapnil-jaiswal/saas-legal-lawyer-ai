@@ -1,7 +1,77 @@
-// Draft language settings as template data and the style fonts they give (piece N-10-hindi-document).
-import type { ParseLanguageSettingsFn, StyleFontsFn } from './signaturesNext'
+// Draft language settings as template data and the style fonts they give (piece N-10-hindi-document). Pure.
+import type { DraftLanguageSettings, ParseLanguageSettingsFn, StyleFontsFn } from './signaturesNext'
+import hindiSettings from './templateData/language-hi.v1.json'
 
-/** The shipped Hindi settings as raw data (templateData/language-hi.v1.json once the piece lands). */
-export const HINDI_SETTINGS_DATA: unknown = null
-export const parseLanguageSettings: ParseLanguageSettingsFn = () => { throw new Error('not built yet') }
-export const styleFonts: StyleFontsFn = () => { throw new Error('not built yet') }
+/** The shipped Hindi settings as raw data, read from the template data file so an edit needs no code change. */
+export const HINDI_SETTINGS_DATA: unknown = hindiSettings
+
+const PREFIX = 'invalid language settings'
+const err = (path: string, why: string): string => `${PREFIX}: ${path} (${why})`
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+// A font name is what Word accepts in w:rFonts: letters, digits, spaces and the punctuation real font families use.
+// An empty name, a control character or an XML metacharacter outside that set is refused here, before it can reach
+// the XML writer.
+const FONT_NAME = /^[\p{L}\p{N} .&'"()_+-]{1,64}$/u
+const isFontName = (value: unknown): value is string => typeof value === 'string' && FONT_NAME.test(value)
+
+const LANGUAGES = ['en', 'hi'] as const
+const NUMERAL_SCRIPTS = ['latin', 'devanagari'] as const
+const LEGACY_NAME = 'Shusha'
+const LEGACY_WARNING_KEY = 'settings.legacy_font_warning'
+
+export const parseLanguageSettings: ParseLanguageSettingsFn = (raw) => {
+  if (!isObject(raw)) return { ok: false, errors: [err('root', 'not an object')] }
+
+  const errors: string[] = []
+
+  if (raw.kind !== 'arzi-language') errors.push(err('kind', 'unexpected value'))
+  if (raw.version !== 1) errors.push(err('version', 'unexpected value'))
+
+  const language = raw.language
+  if (!LANGUAGES.includes(language as (typeof LANGUAGES)[number])) errors.push(err('language', 'unexpected value'))
+
+  if (!isFontName(raw.fontFamily)) errors.push(err('fontFamily', 'not a font name'))
+  if (!isFontName(raw.complexScriptFont)) errors.push(err('complexScriptFont', 'not a font name'))
+
+  const numeralScript = raw.numeralScript
+  if (!NUMERAL_SCRIPTS.includes(numeralScript as (typeof NUMERAL_SCRIPTS)[number])) {
+    errors.push(err('numeralScript', 'unexpected value'))
+  }
+
+  const legacy = raw.legacyFont
+  if (!isObject(legacy)) {
+    errors.push(err('legacyFont', 'not an object'))
+  } else {
+    if (legacy.name !== LEGACY_NAME) errors.push(err('legacyFont.name', 'unexpected value'))
+    if (legacy.enabled === true) errors.push(err('legacyFont.enabled', 'legacy fonts are not supported'))
+    else if (legacy.enabled !== false) errors.push(err('legacyFont.enabled', 'not a boolean'))
+    if (legacy.warningKey !== LEGACY_WARNING_KEY) errors.push(err('legacyFont.warningKey', 'unexpected value'))
+  }
+
+  if (typeof raw.confirmed !== 'boolean') errors.push(err('confirmed', 'not a boolean'))
+
+  if (errors.length > 0) return { ok: false, errors }
+
+  // A fresh object every call: the caller may edit what it gets back without touching the shipped file or a
+  // previous result.
+  const settings: DraftLanguageSettings = {
+    kind: 'arzi-language',
+    version: 1,
+    language: language as DraftLanguageSettings['language'],
+    fontFamily: raw.fontFamily as string,
+    complexScriptFont: raw.complexScriptFont as string,
+    numeralScript: numeralScript as DraftLanguageSettings['numeralScript'],
+    legacyFont: { name: LEGACY_NAME, enabled: false, warningKey: LEGACY_WARNING_KEY },
+    confirmed: raw.confirmed === true,
+  }
+  return { ok: true, settings }
+}
+
+export const styleFonts: StyleFontsFn = (settings, latinFont) => {
+  const ltr = { ascii: latinFont, hAnsi: latinFont, eastAsia: latinFont }
+  if (settings === null || settings.language === 'en') return { ...ltr, cs: latinFont, bidiLang: null }
+  return { ...ltr, cs: settings.complexScriptFont, bidiLang: 'hi-IN' }
+}
