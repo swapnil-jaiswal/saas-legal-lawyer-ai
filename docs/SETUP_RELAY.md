@@ -13,12 +13,10 @@ The two public addresses are already in the files. The relay is `https://arzi-re
 in the `[env.production]` block of `apps/relay/wrangler.toml`; the site is `https://arzi-cjf.pages.dev`, the one
 origin that block allows. `apps/web/.env.production` points the site at the relay. Nothing is deployed yet.
 
-Four things are still yours to fill in, in this order:
+The Google client id of the production site is in both files too. Two things are still yours to fill in, in this order:
 
 1. The two KV namespace ids, from step 2.
-2. `GOOGLE_CLIENT_ID` in the production block, from step 5.
-3. The two secrets, from step 5.
-4. `VITE_GOOGLE_CLIENT_ID` for the site, from step 10.
+2. The two secrets, from step 5.
 
 Production has its own block, so every command below carries `--env production`. Wrangler carries no variables and
 no bindings into an environment, so a command without that flag acts on the local top level instead.
@@ -181,8 +179,8 @@ paste it into this repository. Always set a secret with `--env production`, so t
 the production deploy publishes; a secret set without the flag is not part of that environment.
 
 `GOOGLE_CLIENT_ID` is not a secret: a client id is public, and the production value is the plain variable in the
-`[env.production]` block. Replace the placeholder there with the id from your Google OAuth client. While it is
-still the placeholder, every sign-in is refused with 401 `unauthenticated`.
+`[env.production]` block. It must be the same id as `VITE_GOOGLE_CLIENT_ID` in `apps/web/.env.production`; if you
+make a new Google OAuth client, change both. With a wrong id every sign-in is refused with 401 `unauthenticated`.
 
 These are the only two secrets the relay reads. Every other value — the limits, the model configuration, the
 prices and the Indian Kanoon configuration — is a plain variable in `apps/relay/wrangler.toml`, because none of
@@ -362,10 +360,9 @@ Cloudflare routing page describes where it goes:
 https://developers.cloudflare.com/workers/configuration/routing/custom-domains/
 
 The site itself is built and published separately. The site's build settings are in `apps/web/.env.production`:
-`VITE_RELAY_URL` is the relay address, and `VITE_GOOGLE_CLIENT_ID` is still yours to set. Set it in the hosting's
-build settings (Cloudflare Pages: Settings, then Environment variables, for the production environment) or in a
-local copy of that file, and keep it out of the repository. Until it is set, the production build still builds and
-the app shows its plain "Arzi cannot start" message with the missing setting named, instead of crashing.
+`VITE_RELAY_URL` is the relay address, and `VITE_GOOGLE_CLIENT_ID` is the Google client id. Both are public values
+and are already filled in. If one is missing, the app shows its plain "Arzi cannot start" message with the missing
+setting named, instead of crashing.
 
 ## 11. Check the health route
 
