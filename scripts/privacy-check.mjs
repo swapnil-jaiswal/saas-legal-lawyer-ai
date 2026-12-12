@@ -2,16 +2,26 @@
  * Privacy check for the Arzi repository.
  *
  * The repository is public, so nothing that identifies a real person or a real
- * secret may be committed to it. This module scans tracked text and reports
- * findings. `scanText` is pure; the CLI at the bottom of the file walks
- * `git ls-files` and exits 1 when it finds anything.
+ * secret may be committed to it. This module scans tracked text, and the blobs
+ * history contains, and reports findings. `scanText` is pure; the CLI at the
+ * bottom of the file walks `git ls-files` and exits 1 when it finds anything.
  *
- * Finding shape: { path, line, rule }
+ * Finding shape: { path, line, rule }; history findings also carry `commit`.
  * Rules: secret_file, private_key, api_key, secret_assignment, email, phone,
- * citation, binary_document.
+ * citation, binary_document, commit_email, unscannable.
  *
- * Every pattern is bounded: no rule may do more than a fixed amount of work per
- * character, so one very long line cannot stall the check.
+ * Every pattern is bounded and every scan is linear in the size of its input:
+ * no rule does more than a fixed amount of work per character, and no rule
+ * looks backwards over text it has already read.
+ *
+ * Accepted limits, so a green run is read for what it is:
+ * - Names of people in prose and in fields: a pattern cannot tell an invented
+ *   name from a real one. The worker rules and the reviews cover those.
+ * - Passphrases written with spaces inside quotes.
+ * - Unquoted lower-case YAML keys.
+ * - Key formats this file does not list.
+ * - Secrets that are encoded, or split across lines or fields.
+ * - CI runs only after a push, so run this locally before pushing.
  */
 
 import { spawnSync } from 'node:child_process'
@@ -23,6 +33,10 @@ import { pathToFileURL } from 'node:url'
 /** The only address tests and docs may use. */
 export const ALLOWED_EMAILS = ['advocate@example.com']
 
+/** GitHub's per-user no-reply host and the two shared no-reply addresses. */
+const NO_REPLY_HOST = 'users.noreply.github.com'
+const NO_REPLY_EMAILS = [['noreply', 'github.com'].join('@'), ['noreply', 'anthropic.com'].join('@')]
+
 /** Rule names, kept in one place so the allow-list can reason about them. */
 const RULE = {
   secretFile: 'secret_file',
@@ -33,16 +47,36 @@ const RULE = {
   phone: 'phone',
   citation: 'citation',
   binaryDocument: 'binary_document',
+  commitEmail: 'commit_email',
+  unscannable: 'unscannable',
 }
+
+/** Every rule the checker knows; an allow-list may not name any other. */
+const KNOWN_RULES = new Set(Object.values(RULE))
 
 /**
  * A secret can never be excused by the allow-list: an entry that tries is a
- * mistake, not an exception.
+ * mistake, not an exception. A commit address is a person, and a blob that
+ * cannot be read is exactly what the check exists to notice.
  */
-const NEVER_ALLOWABLE_RULES = new Set([RULE.secretFile, RULE.privateKey, RULE.apiKey])
+const NEVER_ALLOWABLE_RULES = new Set([
+  RULE.secretFile,
+  RULE.privateKey,
+  RULE.apiKey,
+  RULE.commitEmail,
+  RULE.unscannable,
+])
 
-/** These rules only clear the exact text named in the entry's `match`. */
-const MATCH_REQUIRED_RULES = new Set([RULE.email, RULE.phone, RULE.citation, RULE.secretAssignment])
+/** These rules clear the exact text named in the entry's `match`. */
+const MATCH_REQUIRED_RULES = new Set([
+  RULE.email,
+  RULE.phone,
+  RULE.citation,
+  RULE.secretAssignment,
+])
+
+/** The shortest `match` worth trusting; anything shorter excuses too much. */
+const MIN_MATCH_LENGTH = 6
 
 /** Files whose text cannot be scanned, so they are findings by name. */
 const BINARY_DOCUMENT_EXTENSIONS = new Set([
@@ -63,6 +97,9 @@ const BINARY_DOCUMENT_EXTENSIONS = new Set([
 
 /** Shipped web assets may be images; anywhere else an image is a document. */
 const PUBLIC_ASSET_PREFIX = 'apps/web/public/'
+
+/** The only extensions the public asset folder exempts. */
+const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.heic', '.tif', '.tiff', '.webp'])
 
 /** Extensions this check expects to read as text. */
 const TEXT_EXTENSIONS = new Set([
@@ -95,13 +132,27 @@ const TEXT_EXTENSIONS = new Set([
 ])
 
 /** Binary files whose bytes are key material, never scanned as text. */
-const KEY_MATERIAL_EXTENSIONS = new Set(['.der', '.gpg', '.jks', '.p8', '.p12', '.pfx'])
+const KEY_MATERIAL_EXTENSIONS = new Set([
+  '.der',
+  '.gpg',
+  '.jks',
+  '.keystore',
+  '.p8',
+  '.p12',
+  '.pfx',
+])
 
 /** The allow-list may name a binary file, but only at a known hash. */
 const ALLOW_LIST_PATH = 'scripts/privacy-allow.json'
 
 /** Blobs larger than this are not pulled out of history to be scanned. */
 const MAX_BLOB_BYTES = 4 * 1024 * 1024
+
+/** The path a commit message is reported under. */
+const COMMIT_MESSAGE_PATH = 'commit message'
+
+/** The path a commit address is reported under (the address is never shown). */
+const COMMIT_AUTHOR_PATH = 'commit'
 
 /**
  * Marker strings are assembled here so this file does not contain them
@@ -127,7 +178,11 @@ const PRIVATE_KEY_PATTERN =
   KEY_BLOCK_BLOCK +
   escapeRegExp(KEY_BLOCK_DASHES)
 
-/** Key shapes we recognize. Prefixes above are assembled; the rest stay regex. */
+/**
+ * Key shapes we recognize. Prefixes above are assembled; the rest stay regex.
+ * The JSON Web Token shape is not here: it has its own linear scanner below,
+ * because a backtracking dot is what made it quadratic.
+ */
 const API_KEY_PATTERNS = [
   escapeRegExp(ANTHROPIC_KEY_PREFIX) + '[A-Za-z0-9_-]{20,300}',
   escapeRegExp(PROJECT_KEY_PREFIX) + '[A-Za-z0-9_-]{20,300}',
@@ -138,9 +193,6 @@ const API_KEY_PATTERNS = [
   'gh[pousr]_[A-Za-z0-9]{30,200}',
   'AKIA[0-9A-Z]{16}',
   'xox[baprs]-[0-9A-Za-z-]{10,200}',
-  // Two dot-separated base64url parts that both start with the JWT prefix,
-  // then a signature.
-  '\\b' + escapeRegExp(JWT_SHARED_PREFIX) + '[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+',
   // npm automation tokens.
   '\\bnpm_[A-Za-z0-9]{20,200}',
   // Google OAuth access tokens.
@@ -153,13 +205,67 @@ const API_KEY_PATTERNS = [
   '\\b1//0[A-Za-z0-9_-]{20,300}',
 ]
 
+/** One character of a JSON Web Token part. */
+function isJwtChar(char) {
+  if (char === undefined) return false
+  const code = char.charCodeAt(0)
+  if (code >= 48 && code <= 57) return true // 0-9
+  if (code >= 65 && code <= 90) return true // A-Z
+  if (code >= 97 && code <= 122) return true // a-z
+  return char === '_' || char === '-'
+}
+
+/** The end of one token part, or -1; never reads more than JWT_PART_LIMIT. */
+const JWT_PART_LIMIT = 400
+function jwtPartEnd(text, start) {
+  const limit = Math.min(text.length, start + JWT_PART_LIMIT)
+  let index = start
+  while (index < limit && isJwtChar(text[index])) index += 1
+  return index === start ? -1 : index
+}
+
+/**
+ * Finds the shared-prefix JWT shape (three dot-separated parts) by walking the
+ * text once. Each candidate reads at most three parts of bounded length, so a
+ * line of repeated look-alikes costs a fixed amount per character.
+ */
+function findJwtKeys(text) {
+  const found = []
+  let from = 0
+  while (from < text.length) {
+    const at = text.indexOf(JWT_SHARED_PREFIX, from)
+    if (at < 0) break
+    from = at + 1
+    // \b before the prefix: the previous character must not join the word.
+    if (at > 0 && (isJwtChar(text[at - 1]) || text[at - 1] === '.')) continue
+    const first = jwtPartEnd(text, at + JWT_SHARED_PREFIX.length)
+    if (first < 0 || text[first] !== '.') continue
+    const second = jwtPartEnd(text, first + 1)
+    if (second < 0 || text[second] !== '.') continue
+    const third = jwtPartEnd(text, second + 1)
+    if (third < 0) continue
+    found.push({ index: at, text: text.slice(at, third) })
+    from = third
+  }
+  return found
+}
+
+/** The gap a name may have before its separator, and after it. */
+const ASSIGN_GAP = '[ \\t]{0,16}'
+/** An assignment may put its value on the line after the separator. */
+const ASSIGN_CONTINUATION = '(?:\\r?\\n[ \\t]{0,16})?'
+
 /**
  * A name ending in KEY, TOKEN, SECRET or PASSWORD (or holding one of those as a
  * word before a suffix such as _PROD) assigned a value through = or :
  * The value is captured so placeholders, calls and type names can be ignored.
  */
 const SECRET_ASSIGNMENT_PATTERN = new RegExp(
-  '([A-Za-z0-9_$.-]{1,64})["\'`]?[ \\t]{0,16}[:=](?![=>])[ \\t]{0,16}' +
+  '([A-Za-z0-9_$.-]{1,64})["\'`]?' +
+    ASSIGN_GAP +
+    '[:=](?![=>])' +
+    ASSIGN_GAP +
+    ASSIGN_CONTINUATION +
     '(?:"([^"\\n]{0,300})"|\'([^\'\\n]{0,300})\'|`([^`\\n]{0,300})`|([^\\s\'"`,;()]{1,300}))',
   'g',
 )
@@ -180,57 +286,76 @@ const PLACEHOLDER_PATTERNS = [
   /^fake[-_]/i,
 ]
 
+/** Separator inside a citation: any run of spaces, tabs or no-break spaces. */
+const CIT_GAP = '[ \\t\\u00a0]+'
+
 /** Citation shapes: reporter-first, neutral citations and the AIR form. */
 const CITATION_PATTERNS = [
-  '\\(\\d{4}\\)[ \\t]{1,4}\\d{1,6}[ \\t]{1,4}(?:SCC|SCR|AIR|CrLJ|SCALE|AC)[ \\t]{1,4}\\d{1,9}',
-  '\\bAIR[ \\t]{1,4}\\d{4}[ \\t]{1,4}(?:[A-Z]{2,6}|All|[A-Z][a-z]{2,5})[ \\t]{1,4}\\d{1,9}',
-  '\\b\\d{4}[ \\t]{1,4}SCC[ \\t]{1,4}OnLine[ \\t]{1,4}[A-Za-z]{2,10}[ \\t]{1,4}\\d{1,9}',
+  '\\(\\d{4}\\)' + CIT_GAP + '\\d{1,6}' + CIT_GAP + '(?:SCC|SCR|AIR|CrLJ|SCALE|AC)' + CIT_GAP + '\\d{1,9}',
+  '\\bAIR' + CIT_GAP + '\\d{4}' + CIT_GAP + '(?:[A-Z]{2,6}|All|[A-Z][a-z]{2,5})' + CIT_GAP + '\\d{1,9}',
+  '\\b\\d{4}' + CIT_GAP + 'SCC' + CIT_GAP + 'OnLine' + CIT_GAP + '[A-Za-z]{2,10}' + CIT_GAP + '\\d{1,9}',
   '\\b\\d{4}:(?:AHC(?:-LKO)?):\\d{1,9}',
-  '\\b\\d{4}[ \\t]{1,4}\\(\\d{1,4}\\)[ \\t]{1,4}(?:ADJ|AWC|UPLBEC|LCD)[ \\t]{1,4}\\d{1,9}',
-  '\\[\\d{4}\\]\\s{0,2}\\d{1,6}\\s{0,2}SCR\\s{0,2}\\d{1,9}',
-  '\\(\\d{4}\\)[ \\t]{1,4}\\d{1,6}[ \\t]{1,4}All[ \\t]{1,4}LJ[ \\t]{1,4}\\d{1,9}',
-  '\\b\\d{4}[ \\t]{1,4}(?:Cri[ \\t]{1,4}LJ|CrLJ)[ \\t]{1,4}\\d{1,9}',
+  '\\b\\d{4}' + CIT_GAP + '\\(\\d{1,4}\\)' + CIT_GAP + '(?:ADJ|AWC|UPLBEC|LCD)' + CIT_GAP + '\\d{1,9}',
+  '\\[\\d{4}\\]' + CIT_GAP + '\\d{1,6}' + CIT_GAP + 'SCR' + CIT_GAP + '\\d{1,9}',
+  '\\(\\d{4}\\)' + CIT_GAP + '\\d{1,6}' + CIT_GAP + 'All' + CIT_GAP + 'LJ' + CIT_GAP + '\\d{1,9}',
+  '\\b\\d{4}' + CIT_GAP + '(?:Cri' + CIT_GAP + 'LJ|CrLJ)' + CIT_GAP + '\\d{1,9}',
   '\\bMANU/[A-Z]{2}/\\d{1,9}/\\d{4}',
-  '\\b\\d{4}[ \\t]{1,4}INSC[ \\t]{1,4}\\d{1,9}',
+  '\\b\\d{4}' + CIT_GAP + 'INSC' + CIT_GAP + '\\d{1,9}',
   // Year, a bracketed volume, ALJ, then a page.
-  '\\b\\d{4}[ \\t]{1,4}\\(\\d{1,4}\\)[ \\t]{1,4}ALJ[ \\t]{1,4}\\d{1,9}',
+  '\\b\\d{4}' + CIT_GAP + '\\(\\d{1,4}\\)' + CIT_GAP + 'ALJ' + CIT_GAP + '\\d{1,9}',
   // Reporter-first form with SCC (Cri) in the middle.
-  '\\(\\d{4}\\)[ \\t]{1,4}\\d{1,6}[ \\t]{1,4}SCC[ \\t]{1,4}\\(Cri\\)[ \\t]{1,4}\\d{1,9}',
+  '\\(\\d{4}\\)' + CIT_GAP + '\\d{1,6}' + CIT_GAP + 'SCC' + CIT_GAP + '\\(Cri\\)' + CIT_GAP + '\\d{1,9}',
   // Year, LiveLaw, the court in brackets, then a page.
-  '\\b\\d{4}[ \\t]{1,4}LiveLaw[ \\t]{1,4}\\([A-Za-z. ]{2,24}\\)[ \\t]{1,4}\\d{1,9}',
+  '\\b\\d{4}' + CIT_GAP + 'LiveLaw' + CIT_GAP + '\\([A-Za-z. ]{2,24}\\)' + CIT_GAP + '\\d{1,9}',
 ]
 
+/** Spaces, up to two of them, between the halves of a phone; never a newline. */
+const PHONE_HALF_GAP = '(?:[ ]{1,2}|-)'
+
 /** Ten digits from 6-9, optionally after 0, 91 or +91, split after the fifth. */
-const PHONE_MOBILE_PATTERN =
-  /(?<![\w.])(?:\+?91[\s-]?|0[\s-]?)?[6-9]\d{4}[\s-]?\d{5}(?!\w|\.\d)/g
+const PHONE_MOBILE_PATTERN = new RegExp(
+  '(?<![\\w.])(?:\\+?91[ ]?|0[ ]?)?[6-9]\\d{4}(?:[ ]{1,2}|-)?\\d{5}(?!\\w|\\.\\d)',
+  'g',
+)
 
 /** 0, a 2-4 digit STD code, a space or hyphen, then 6-8 digits. */
-const PHONE_LANDLINE_PATTERN = /(?<![\w.])0\d{2,4}[\s-]\d{6,8}(?!\w|\.\d)/g
+const PHONE_LANDLINE_PATTERN = new RegExp(
+  '(?<![\\w.])0\\d{2,4}' + PHONE_HALF_GAP + '\\d{6,8}(?!\\w|\\.\\d)',
+  'g',
+)
 
 /** The same landline shape written with an explicit country code. */
-const PHONE_LANDLINE_INTL_PATTERN = /(?<![\w.])\+91[\s-]?0?\d{2,4}[\s-]\d{6,8}(?!\w|\.\d)/g
+const PHONE_LANDLINE_INTL_PATTERN = new RegExp(
+  '(?<![\\w.])\\+91[ -]?0?\\d{2,4}' + PHONE_HALF_GAP + '\\d{6,8}(?!\\w|\\.\\d)',
+  'g',
+)
 
 /** A landline with the STD code in brackets. */
-const PHONE_AREA_CODE_PATTERN = /(?<![\w.])\(0\d{2,4}\)[\s]{0,2}\d{6,8}(?!\w|\.\d)/g
+const PHONE_AREA_CODE_PATTERN = /(?<![\w.])\(0\d{2,4}\)[ ]{0,2}\d{6,8}(?!\w|\.\d)/g
 
 /** A mobile written in three-three-four groups. */
-const PHONE_GROUPED_PATTERN = /(?<![\w.])[6-9]\d{2}[\s-]\d{3}[\s-]\d{4}(?!\w|\.\d)/g
+const PHONE_GROUPED_PATTERN = /(?<![\w.])[6-9]\d{2}[ -]\d{3}[ -]\d{4}(?!\w|\.\d)/g
 
 /** A mobile written as country code and three groups. */
-const PHONE_INTL_GROUPED_PATTERN = /(?<![\w.])\+91[-\s]\d{2}[-\s]\d{4}[-\s]\d{4}(?!\w|\.\d)/g
+const PHONE_INTL_GROUPED_PATTERN = /(?<![\w.])\+91[- ]\d{2}[- ]\d{4}[- ]\d{4}(?!\w|\.\d)/g
 
 const EMAIL_PATTERN = /[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,255}\.[A-Za-z]{2,24}/g
 
-/** Content rules in reporting order. */
+/** A list of finders; a rule either has a regex or a scanner of its own. */
 const CONTENT_RULES = [
   { rule: RULE.privateKey, pattern: new RegExp(PRIVATE_KEY_PATTERN, 'g') },
   { rule: RULE.apiKey, pattern: new RegExp(API_KEY_PATTERNS.join('|'), 'g') },
+  { rule: RULE.apiKey, find: findJwtKeys },
   {
     rule: RULE.secretAssignment,
     pattern: SECRET_ASSIGNMENT_PATTERN,
     accept: acceptSecretAssignment,
   },
-  { rule: RULE.email, pattern: EMAIL_PATTERN, accept: (match, text) => !ignoreEmail(match, text) },
+  {
+    rule: RULE.email,
+    pattern: EMAIL_PATTERN,
+    accept: (match, text, lineStarts, path) => !ignoreEmail(match, text, path),
+  },
   { rule: RULE.phone, pattern: PHONE_MOBILE_PATTERN },
   { rule: RULE.phone, pattern: PHONE_LANDLINE_PATTERN },
   { rule: RULE.phone, pattern: PHONE_LANDLINE_INTL_PATTERN },
@@ -242,10 +367,10 @@ const CONTENT_RULES = [
 
 /** Names that always hold secrets. `*.example` opt-out happens before this. */
 const SECRET_FILE_PATTERNS = [
-  /^(?:\.env|\.dev\.vars)(?:\.[A-Za-z0-9._-]+)?$/,
-  /\.(?:pem|p12|pfx|key)$/i,
-  /^id_(?:rsa|ed25519)[A-Za-z0-9._-]*$/,
-  /^\.npmrc$/,
+  /^(?:\.env|\.dev\.vars)(?:\.[A-Za-z0-9._-]+)?$/i,
+  /\.(?:pem|p12|pfx|key|gpg|jks|keystore|p8|der|PGP|asc)$/i,
+  /^id_(?:rsa|ed25519|ecdsa|dsa)[A-Za-z0-9._-]*$/i,
+  /^\.npmrc$/i,
   /^service-account[A-Za-z0-9._-]*\.json$/i,
   /^client_secret[A-Za-z0-9._-]*\.json$/i,
 ]
@@ -263,11 +388,16 @@ export function isSecretFile(path) {
   return SECRET_FILE_PATTERNS.some((pattern) => pattern.test(name))
 }
 
+/** True when the path is an image shipped in the public asset folder. */
+function isPublicImage(path) {
+  return path.startsWith(PUBLIC_ASSET_PREFIX) && IMAGE_EXTENSIONS.has(extname(path).toLowerCase())
+}
+
 /** True when the path names a document whose text this check cannot read. */
 export function isBinaryDocument(path) {
   const extension = extname(path).toLowerCase()
   if (!BINARY_DOCUMENT_EXTENSIONS.has(extension)) return false
-  return !path.startsWith(PUBLIC_ASSET_PREFIX)
+  return !isPublicImage(path)
 }
 
 /** Only the root lockfile gets the integrity exemption. */
@@ -323,10 +453,15 @@ function lineAt(index, lineStarts) {
 /** The SSH clone address; assembled so this file does not contain it whole. */
 const SSH_GITHUB_ADDRESS = ['git', '@', 'github.com'].join('')
 
-/** `advocate@example.com`, SSH clone URLs and retina file names are not people. */
-function ignoreEmail(match, text) {
+/** `advocate@example.com`, clone URLs and retina file names are not people. */
+function ignoreEmail(match, text, path) {
   const address = String(match[0]).toLowerCase()
   if (ALLOWED_EMAILS.some((allowed) => allowed.toLowerCase() === address)) return true
+  // A commit message may name the no-reply addresses a forge writes.
+  if (path === COMMIT_MESSAGE_PATH) {
+    if (NO_REPLY_EMAILS.includes(address)) return true
+    if (address.endsWith('@' + NO_REPLY_HOST)) return true
+  }
   const next = text[match.index + match[0].length] ?? ''
   if (address === SSH_GITHUB_ADDRESS && (next === ':' || next === '/')) return true
   const host = address.slice(address.indexOf('@') + 1)
@@ -363,13 +498,50 @@ function isPlaceholder(value) {
   return PLACEHOLDER_PATTERNS.some((pattern) => pattern.test(value))
 }
 
+/**
+ * The index where a name at the start of a line may begin, computed once per
+ * line. The old check rebuilt the prefix string for every match, which cost a
+ * line's length per assignment and went quadratic; this is a single walk.
+ */
+function makeEnvStartResolver(text, lineStarts) {
+  const cache = new Map()
+  return (index) => {
+    const line = lineAt(index, lineStarts)
+    const cached = cache.get(line)
+    if (cached !== undefined) return cached
+    const lineStart = lineStarts[line - 1]
+    let cursor = lineStart
+    while (cursor < text.length && (text[cursor] === ' ' || text[cursor] === '\t')) cursor += 1
+    let start = cursor
+    // An optional diff marker, then one space.
+    if (text[start] === '+' || text[start] === '-') {
+      let marker = start + 1
+      if (text[marker] === '+' || text[marker] === '-') marker += 1
+      if (text[marker] === ' ' || text[marker] === '\t') {
+        let after = marker + 1
+        while (after < text.length && (text[after] === ' ' || text[after] === '\t')) after += 1
+        start = after
+      }
+    }
+    // `export` is how a shell spells the same env line.
+    if (text.startsWith('export', start)) {
+      let after = start + 'export'.length
+      let spaces = 0
+      while (after < text.length && (text[after] === ' ' || text[after] === '\t')) {
+        after += 1
+        spaces += 1
+      }
+      if (spaces >= 1 && spaces <= 8) start = after
+    }
+    cache.set(line, start)
+    return start
+  }
+}
+
 /** A name in the environment style: upper case, at the start of its line. */
-function isEnvName(name, index, lineStarts, text) {
+function isEnvName(name, index, resolveEnvStart) {
   if (!/^[A-Z][A-Z0-9_]{0,62}$/.test(name)) return false
-  const lineStart = lineStarts[lineAt(index, lineStarts) - 1]
-  // `export` is how a shell spells the same env line, and a quoted diff line
-  // keeps its marker.
-  return /^[ \t]*(?:[+-]{1,2}[ \t])?(?:export[ \t]{1,8})?$/.test(text.slice(lineStart, index))
+  return resolveEnvStart(index) === index
 }
 
 /**
@@ -377,11 +549,16 @@ function isEnvName(name, index, lineStarts, text) {
  * 20 characters or more, letters and digits, at most two of - and _.
  */
 function looksLikeKeyValue(value) {
-  if (value.length < 20 || value.length > 300) return false
+  if (value.length > 300) return false
   if (!/^[A-Za-z0-9+/=._-]+$/.test(value)) return false
   if (!/[A-Za-z]/.test(value) || !/[0-9]/.test(value)) return false
   const separators = value.split('').filter((char) => char === '-' || char === '_').length
-  return separators <= 2
+  if (separators > 2) return false
+  // A separator or a long digit run is itself evidence of a generated value, so
+  // a shorter mixed value still counts; a plain word-length value must be 20.
+  const digits = value.replace(/[^0-9]/g, '').length
+  const generated = separators > 0 || digits >= 12
+  return value.length >= (generated ? 12 : 20)
 }
 
 /** True when the value reads as a real credential for a SECRET or PASSWORD. */
@@ -397,14 +574,26 @@ function looksLikeCode(value, text, end) {
   return /^[A-Z][a-z]+(?:[A-Z][a-z]+)*$/.test(value)
 }
 
-/** The literal text on the right of an assignment. */
-function assignedValueOf(match) {
-  const raw = match[2] ?? match[3] ?? match[4] ?? match[5] ?? ''
-  return String(raw).trim()
+/** A kebab-case run of words with no digits: `new-password`, `api-key`. */
+function isKebabWords(value) {
+  return /^[a-z]+(?:-[a-z]+)+$/i.test(value) && !/[0-9]/.test(value)
+}
+
+/**
+ * Words and a single number: `section-heading-2026a`, `arziDraftsStorage2026`,
+ * query keys and design tokens. A random key has more than one digit run, so
+ * this stays cheap to satisfy and expensive to fake.
+ */
+function isWordsAndOneNumber(value) {
+  if (!/^[A-Za-z][A-Za-z0-9._ -]*$/.test(value)) return false
+  const runs = value.match(/[0-9]+/g)
+  if (runs !== null && runs.length > 1) return false
+  const letters = value.replace(/[^A-Za-z]/g, '')
+  return letters.length >= 3
 }
 
 /** Decides whether one assignment finding is worth reporting. */
-function acceptSecretAssignment(match, text, lineStarts) {
+function acceptSecretAssignment(match, text, lineStarts, path, resolveEnvStart) {
   const name = String(match[1])
   const word = secretWordOf(name)
   if (word === null) return false
@@ -420,9 +609,17 @@ function acceptSecretAssignment(match, text, lineStarts) {
   const nameIndex = match.index ?? 0
   if (quoted === undefined) {
     // An unquoted value only counts for an environment-style name.
-    if (!isEnvName(name, nameIndex, lineStarts, text)) return false
+    if (!isEnvName(name, nameIndex, resolveEnvStart)) return false
     if (/^[$([{]/.test(value)) return false
     if (looksLikeCode(value, text, nameIndex + match[0].length)) return false
+  } else {
+    // Quoted values that read as something other than a credential.
+    if (value.startsWith('/') || value.startsWith('./')) return false
+    if (value.toLowerCase() === name.toLowerCase()) return false
+    if (isKebabWords(value)) return false
+    if ((word === 'KEY' || word === 'TOKEN') && (value.includes('/') || isWordsAndOneNumber(value))) {
+      return false
+    }
   }
 
   return word === 'PASSWORD' || word === 'SECRET'
@@ -436,7 +633,8 @@ function hashBytes(bytes) {
 
 /**
  * Drops findings the allow-list covers. Every entry must record its source;
- * a secret is never excused; a binary entry must carry the file's sha256.
+ * a secret is never excused; a binary entry must carry the file's sha256. A
+ * secret assignment is cleared only by its whole text, never by its value.
  */
 function isAllowed(finding, allow) {
   return allow.some((entry) => {
@@ -447,11 +645,7 @@ function isAllowed(finding, allow) {
     if (entry.rule === RULE.binaryDocument) {
       return typeof entry.sha256 === 'string' && entry.sha256 === finding.sha256
     }
-    if (typeof entry.match !== 'string' || entry.match.length === 0) return false
-    // A secret assignment may be named by its whole text or by its value.
-    if (entry.rule === RULE.secretAssignment && typeof finding.value === 'string') {
-      return entry.match === finding.match || entry.match === finding.value
-    }
+    if (typeof entry.match !== 'string' || entry.match.length < MIN_MATCH_LENGTH) return false
     return entry.match === finding.match
   })
 }
@@ -469,6 +663,16 @@ function scanNameRules(path, sha256, allow) {
   return findings.filter((finding) => !isAllowed(finding, allow))
 }
 
+/** Every match of a regex, as {index, text}. */
+function regexHits(text, pattern) {
+  const hits = []
+  pattern.lastIndex = 0
+  for (const match of text.matchAll(pattern)) {
+    hits.push({ index: match.index ?? 0, text: String(match[0]), matches: match })
+  }
+  return hits
+}
+
 /**
  * Scans one file's text.
  * @param {string} path repository-relative path, forward slashes
@@ -477,20 +681,29 @@ function scanNameRules(path, sha256, allow) {
  * @returns {Array<{path: string, line: number, rule: string}>} findings
  */
 export function scanText(path, text, allow = []) {
+  // A text file holding a NUL byte (UTF-16 without a mark, for instance) is
+  // read with the NULs removed and reported as a binary document as well.
+  if (text.includes('\u0000') && isTextExtension(path)) {
+    const findings = scanText(path, text.split('\u0000').join(''), allow)
+    findings.push({ path, line: 0, rule: RULE.binaryDocument })
+    return dedupeFindings(findings)
+  }
   // Every match is collected first: dedupe happens after the allow-list runs,
   // so an allowed match on a line cannot hide an unallowed one beside it.
   const candidates = [...scanNameRules(path, hashBytes(text), allow)]
   const scanned = isRootLockfile(path) ? maskIntegrityValues(text) : text
   const lineStarts = buildLineStarts(scanned)
 
-  for (const { rule, pattern, accept } of CONTENT_RULES) {
-    pattern.lastIndex = 0
-    for (const match of scanned.matchAll(pattern)) {
-      if (accept && !accept(match, scanned, lineStarts)) continue
-      const line = lineAt(match.index ?? 0, lineStarts)
-      const candidate = { path, line, rule, match: String(match[0]) }
-      if (rule === RULE.secretAssignment) candidate.value = assignedValueOf(match)
-      candidates.push(candidate)
+  const resolveEnvStart = makeEnvStartResolver(scanned, lineStarts)
+  for (const { rule, pattern, find, accept } of CONTENT_RULES) {
+    const hits = find
+      ? find(scanned)
+      : regexHits(scanned, pattern).map((hit) => ({ index: hit.index, text: hit.text, match: hit.matches }))
+    for (const hit of hits) {
+      const match = hit.match ?? { 0: hit.text, index: hit.index, length: hit.text.length }
+      if (accept && !accept(match, scanned, lineStarts, path, resolveEnvStart)) continue
+      const line = lineAt(hit.index, lineStarts)
+      candidates.push({ path, line, rule, match: hit.text })
     }
   }
 
@@ -508,8 +721,8 @@ export function scanText(path, text, allow = []) {
 
 /**
  * Reads the allow-list file and refuses entries that cannot be honoured: an
- * entry without a source, an attempt to excuse a secret, or a text rule without
- * the exact text it clears.
+ * entry without a source, an unknown rule, an attempt to excuse a secret, a
+ * `match` on a rule that has none, a match too short to mean anything.
  *
  * A missing file means an empty list; a file that is present but unreadable as
  * JSON is an error, never an empty list, so a typo cannot disable the check.
@@ -529,6 +742,9 @@ export function loadAllowList(path) {
     if (!entry || typeof entry.path !== 'string' || typeof entry.rule !== 'string') {
       throw new Error(`${path}: every allow-list entry needs "path" and "rule"`)
     }
+    if (!KNOWN_RULES.has(entry.rule)) {
+      throw new Error(`${path}: allow-list entry for ${entry.path} names unknown rule "${entry.rule}"`)
+    }
     if (typeof entry.source !== 'string' || entry.source.length === 0) {
       throw new Error(`${path}: allow-list entry for ${entry.path} does not record a source`)
     }
@@ -547,30 +763,70 @@ export function loadAllowList(path) {
         )
       }
     }
-    if (MATCH_REQUIRED_RULES.has(entry.rule) && typeof entry.match !== 'string') {
+    if (MATCH_REQUIRED_RULES.has(entry.rule)) {
+      if (typeof entry.match !== 'string') {
+        throw new Error(
+          `${path}: allow-list entry for ${entry.path} needs "match", the exact text of the ` +
+            `${entry.rule} it clears`,
+        )
+      }
+      if (entry.match.length < MIN_MATCH_LENGTH) {
+        throw new Error(
+          `${path}: allow-list entry for ${entry.path} has a "match" shorter than ` +
+            `${MIN_MATCH_LENGTH} characters; that excuses more than it clears`,
+        )
+      }
+    } else if (entry.match !== undefined) {
       throw new Error(
-        `${path}: allow-list entry for ${entry.path} needs "match", the exact text of the ` +
-          `${entry.rule} it clears`,
+        `${path}: allow-list entry for ${entry.path} cannot carry "match" for rule ` +
+          `"${entry.rule}"; only ${[...MATCH_REQUIRED_RULES].join(', ')} may`,
       )
     }
   }
   return entries
 }
 
-/** The match texts an allow-list file permits, so it may quote them. */
-function allowedMatchTexts(entries) {
+/** The `match` values the allow-list file is allowed to quote. */
+function matchValuesOf(entries) {
   return entries
-    .map((entry) => (typeof entry?.match === 'string' ? entry.match : ''))
-    .filter((text) => text.length > 0)
+    .filter((entry) => entry && MATCH_REQUIRED_RULES.has(entry.rule))
+    .map((entry) => entry.match)
+    .filter((value) => typeof value === 'string' && value.length > 0)
 }
 
-/** Blanks the allow-list's own match texts so quoting them is not a finding. */
-function maskAllowedTexts(text, entries) {
-  let output = text
-  for (const allowed of allowedMatchTexts(entries)) {
-    output = output.split(allowed).join(' '.repeat(allowed.length))
-  }
-  return output
+/**
+ * Blanks the `match` values of the allow-list file, and only inside their own
+ * `match` field: `source` and every other field are scanned like ordinary text.
+ * Records any blanked value whose own text looks like a secret, because hiding
+ * it from the scan must not hide the problem.
+ */
+function maskAllowListMatches(text, entries) {
+  const values = new Set(matchValuesOf(entries))
+  const secretMatches = []
+  const masked = text.replace(/"match"\s*:\s*"((?:[^"\\]|\\.)*)"/g, (whole, body, offset) => {
+    let decoded
+    try {
+      decoded = JSON.parse('"' + body + '"')
+    } catch {
+      return whole
+    }
+    if (!values.has(decoded)) return whole
+    if (matchesPrivateKey(decoded) || matchesApiKey(decoded)) {
+      secretMatches.push({ value: decoded, offset })
+    }
+    return whole.replace(body, ' '.repeat(body.length))
+  })
+  return { text: masked, secretMatches }
+}
+
+/** True when a stand-alone string matches one of the key shapes. */
+function matchesApiKey(value) {
+  return new RegExp(API_KEY_PATTERNS.join('|')).test(value) || findJwtKeys(value).length > 0
+}
+
+/** True when a stand-alone string holds a private key header. */
+function matchesPrivateKey(value) {
+  return new RegExp(PRIVATE_KEY_PATTERN).test(value)
 }
 
 /** Lists tracked files relative to the repository root. */
@@ -596,60 +852,86 @@ function decodeUtf16(buffer) {
   return null
 }
 
-/**
- * True when the extension is known to this check, so a NUL byte inside it is
- * not a reason to call the file an unknown document. Images, archives and key
- * material are known even though their bytes are not text.
- */
-function isKnownExtension(path) {
-  const extension = extname(path).toLowerCase()
-  if (TEXT_EXTENSIONS.has(extension)) return true
-  if (KEY_MATERIAL_EXTENSIONS.has(extension)) return true
-  return BINARY_DOCUMENT_EXTENSIONS.has(extension)
+/** True when the extension names a file this check reads as text. */
+function isTextExtension(path) {
+  return TEXT_EXTENSIONS.has(extname(path).toLowerCase())
 }
 
-/** Scans one file's bytes: UTF-16 by its mark, text by its extension. */
-function scanBuffer(path, buffer, text, allow) {
+/**
+ * The allow-list file is scanned like any text, except that the `match` values
+ * of its own entries are blanked in their own field; a blanked value that
+ * itself looks like a key is still a finding.
+ */
+function scanAllowListText(path, text, allow) {
+  const { text: masked, secretMatches } = maskAllowListMatches(text, allow)
+  const findings = scanText(path, masked, allow)
+  const lineStarts = buildLineStarts(text)
+  for (const { value, offset } of secretMatches) {
+    const rule = matchesPrivateKey(value) ? RULE.privateKey : RULE.apiKey
+    findings.push({ path, line: lineAt(offset, lineStarts), rule })
+  }
+  return dedupeFindings(findings)
+}
+
+/**
+ * The one classifier every scan uses, for the tree and for history blobs.
+ * A document is a finding by its name; a UTF-16 file by its mark; a text file
+ * with a NUL byte (UTF-16 without a mark included) is scanned with the NULs
+ * removed and reported as a binary document, so neither half is silent.
+ */
+function classifyBlob(path, buffer, allow) {
+  const digest = hashBytes(buffer)
+  if (isBinaryDocument(path)) return scanNameRules(path, digest, allow)
+  // Key material is a secret by its name; its bytes are never text.
+  if (KEY_MATERIAL_EXTENSIONS.has(extname(path).toLowerCase())) {
+    return scanNameRules(path, digest, allow)
+  }
+
   const decoded = decodeUtf16(buffer)
   if (decoded !== null) return scanText(path, decoded, allow)
 
-  const body = text ?? buffer.toString('utf8')
-  const digest = hashBytes(buffer)
-  if (body.includes('\u0000') && !isKnownExtension(path)) {
+  const body = buffer.toString('utf8')
+  if (path === ALLOW_LIST_PATH) return scanAllowListText(path, body, allow)
+  if (body.includes('\u0000')) {
+    if (isTextExtension(path)) {
+      const stripped = body.split('\u0000').join('')
+      const findings = scanText(path, stripped, allow)
+      findings.push({ path, line: 0, rule: RULE.binaryDocument, match: '', sha256: digest })
+      return dedupeFindings(findings.filter((finding) => !isAllowed(finding, allow)))
+    }
+    if (isPublicImage(path)) return scanNameRules(path, digest, allow)
     const findings = [{ path, line: 0, rule: RULE.binaryDocument, match: '', sha256: digest }]
-    const nameFindings = scanNameRules(path, digest, [])
-    return [...findings, ...nameFindings].filter((finding) => !isAllowed(finding, allow))
+    findings.push(...scanNameRules(path, digest, []))
+    return dedupeFindings(findings.filter((finding) => !isAllowed(finding, allow)))
   }
-  if (body.includes('\u0000')) return scanNameRules(path, digest, allow)
   return scanText(path, body, allow)
+}
+
+/** One finding per path, line and rule. */
+function dedupeFindings(findings) {
+  const seen = new Set()
+  const kept = []
+  for (const finding of findings) {
+    const key = `${finding.path}\u0000${finding.line}\u0000${finding.rule}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    kept.push(finding)
+  }
+  return kept
 }
 
 /** Scans every tracked text file under root. */
 export function scanRepository(root, allow = []) {
   const findings = []
   for (const path of listTrackedFiles(root)) {
-    const isAllowList = path === ALLOW_LIST_PATH
-    const entries = isAllowList ? allow : []
-    if (isBinaryDocument(path)) {
-      // A document's text cannot be scanned, so the name itself is the finding.
-      const buffer = safeRead(join(root, path))
-      const digest = buffer === null ? '' : hashBytes(buffer)
-      findings.push(...scanNameRules(path, digest, allow))
-      continue
-    }
     const buffer = safeRead(join(root, path))
     if (buffer === null) {
       findings.push(...scanNameRules(path, '', allow))
       continue
     }
-    if (isAllowList) {
-      const text = buffer.toString('utf8')
-      findings.push(...scanText(path, maskAllowedTexts(text, entries), allow))
-      continue
-    }
-    findings.push(...scanBuffer(path, buffer, null, allow))
+    findings.push(...classifyBlob(path, buffer, allow))
   }
-  return findings
+  return dedupeFindings(findings)
 }
 
 /** The file's bytes, or null when it cannot be read. */
@@ -690,30 +972,33 @@ export function resolveCommit(root, revision) {
 }
 
 /**
- * Splits a zero-separated name-status listing into { status, path } pairs.
- * A rename or copy record carries the old name too; the new name is what the
- * commit actually contains, so that is the one reported.
+ * Splits a zero-separated raw diff listing into { status, path, blobId } rows.
+ * The new path and the new blob id are what the commit contains, so a rename
+ * reports the name it now has. Deleted paths carry the null blob id.
  */
-function parseNameStatusZ(output) {
+function parseRawZ(output) {
   const rows = []
   const parts = output.split('\0')
   let index = 0
   while (index < parts.length) {
-    const status = parts[index]
-    if (status === undefined || status.length === 0) {
+    const meta = parts[index]
+    if (meta === undefined || meta.length === 0 || meta[0] !== ':') {
       index += 1
       continue
     }
+    const fields = meta.slice(1).split(' ')
+    const blobId = fields[3] ?? ''
+    const status = fields[4] ?? ''
     const kind = status[0]
     if (kind === 'R' || kind === 'C') {
       const path = parts[index + 2]
-      if (path !== undefined) rows.push({ status: kind, path })
       index += 3
+      if (path !== undefined && path.length > 0) rows.push({ status: kind, path, blobId })
       continue
     }
     const path = parts[index + 1]
-    if (path !== undefined && path.length > 0) rows.push({ status: kind, path })
     index += 2
+    if (path !== undefined && path.length > 0) rows.push({ status: kind, path, blobId })
   }
   return rows
 }
@@ -724,22 +1009,13 @@ function parentsOf(root, sha) {
   return line.split(' ').slice(1)
 }
 
-/** The files a commit changed, compared with its first parent when it merges. */
-function changedFiles(root, sha, parents) {
+/** The blobs a commit changed, compared with its first parent (or empty tree). */
+function changedBlobs(root, sha, parents) {
   const args =
     parents.length > 0
-      ? ['diff', '--name-status', '-z', parents[0], sha]
-      : ['diff-tree', '--root', '-r', '--name-status', '-z', '--no-commit-id', sha]
-  return parseNameStatusZ(git(root, args))
-}
-
-/** The blob hash for a path at a commit, or null when it is not there. */
-function blobId(root, sha, path) {
-  const result = spawnSync('git', ['-C', root, 'rev-parse', '--verify', '--quiet', `${sha}:${path}`], {
-    encoding: 'utf8',
-  })
-  if (result.status !== 0) return null
-  return result.stdout.trim()
+      ? ['diff-tree', '-r', '--raw', '-z', '--no-commit-id', parents[0], sha]
+      : ['diff-tree', '--root', '-r', '--raw', '-z', '--no-commit-id', sha]
+  return parseRawZ(git(root, args))
 }
 
 /** The commits named by a history base, oldest first. */
@@ -753,166 +1029,110 @@ function commitsForHistory(root, base) {
     .map((sha) => ({ sha, short: sha.slice(0, 7) }))
 }
 
-/** The commit's changes as a text diff, with raw (unquoted) paths. */
-function commitPatch(root, sha, parents) {
-  const options = ['-c', 'core.quotePath=false']
-  const diff = ['--no-color', '--unified=0']
-  const args =
-    parents.length > 0
-      ? [...options, 'diff', ...diff, parents[0], sha]
-      : [...options, 'show', '--format=', ...diff, sha]
-  return git(root, args)
+/** How many commits a history base selects. */
+export function historyCommitCount(root, base) {
+  const range = base === null ? ['rev-list', '--count', 'HEAD'] : ['rev-list', '--count', `${base}..HEAD`]
+  return Number(git(root, range).trim())
+}
+
+/** The message, author address and committer address of one commit. */
+function commitMeta(root, sha) {
+  const output = git(root, ['show', '-s', '--format=%B%x1e%ae%x1e%ce', sha])
+  const parts = output.split('\u001e')
+  const committer = (parts.pop() ?? '').trim()
+  const author = (parts.pop() ?? '').trim()
+  return { message: parts.join('\u001e'), author, committer }
+}
+
+/** Addresses a commit may carry; anything else is a person. */
+function isAllowedCommitAddress(address) {
+  const value = address.trim().toLowerCase()
+  if (value.length === 0) return false
+  if (NO_REPLY_EMAILS.includes(value)) return true
+  return value.endsWith('@' + NO_REPLY_HOST)
+}
+
+/** The bytes of a blob, cached by object id; null when it cannot be read. */
+function makeBlobReader(root) {
+  const cache = new Map()
+  return (id) => {
+    if (cache.has(id)) return cache.get(id)
+    const bytes = gitBytes(root, ['cat-file', 'blob', id])
+    cache.set(id, bytes)
+    return bytes
+  }
 }
 
 /**
- * Collects the added lines of a unified diff, with the path they belong to and
- * their line number in the new file. Hunk headers carry the line counts, so the
- * body is consumed exactly: a content line that begins with "++ " or "-- " is
- * content, never a file header.
- */
-function parsePatchSections(patch) {
-  const sections = new Map()
-  let path = null
-  let lineNumber = 0
-  let oldLeft = 0
-  let newLeft = 0
-
-  const addLine = (text) => {
-    if (path === null) return
-    const key = path
-    if (!sections.has(key)) sections.set(key, [])
-    sections.get(key).push({ line: lineNumber, text })
-  }
-
-  for (const raw of patch.split('\n')) {
-    if (oldLeft > 0 || newLeft > 0) {
-      const marker = raw[0]
-      if (marker === '\\') continue
-      if (marker === '+') {
-        addLine(raw.slice(1))
-        lineNumber += 1
-        newLeft -= 1
-        continue
-      }
-      if (marker === '-') {
-        oldLeft -= 1
-        continue
-      }
-      if (marker === ' ' || raw.length === 0) {
-        oldLeft -= 1
-        newLeft -= 1
-        lineNumber += 1
-        continue
-      }
-      // Anything else ends the hunk early; fall through to header handling.
-      oldLeft = 0
-      newLeft = 0
-    }
-
-    if (raw.startsWith('diff --git ')) {
-      path = null
-      continue
-    }
-    if (raw.startsWith('+++ ')) {
-      const name = raw.slice(4).trim()
-      path = name === '/dev/null' ? null : name.replace(/^b\//, '')
-      continue
-    }
-    if (raw.startsWith('@@')) {
-      const hunk = /^@@ -\d{1,12}(?:,(\d{1,12}))? \+(\d{1,12})(?:,(\d{1,12}))? @@/.exec(raw)
-      if (hunk) {
-        oldLeft = hunk[1] === undefined ? 1 : Number(hunk[1])
-        lineNumber = Number(hunk[2])
-        newLeft = hunk[3] === undefined ? 1 : Number(hunk[3])
-      }
-    }
-  }
-  return sections
-}
-
-/**
- * Scans the lines each commit in `base..HEAD` added, so a secret that was
- * committed and later removed is still found. File names and statuses come from
- * git with -z, so non-ASCII names and renames are covered; a merge commit is
- * compared with its first parent. A file git calls binary is still read when it
- * turns out to be UTF-16, so those blobs are covered too.
+ * Scans the blobs every commit in `base..HEAD` holds, so a secret that was
+ * committed and later removed is still found. The change list comes from
+ * `git diff-tree -r --raw -z` against the first parent, so a name with a tab,
+ * a quote, a trailing space, a newline or Devanagari letters arrives intact;
+ * each blob is fetched by object id and read as bytes, so `.gitattributes`,
+ * git's own binary guess and git's path quoting cannot change the answer.
+ * A blob that cannot be read, or is over the size limit, is `unscannable`.
  *
  * `base` may be null, 'all' or an all-zero hash, which means every commit.
  */
 export function scanHistory(root, base, allow = []) {
   const findings = []
   const seen = new Set()
+  const readBlob = makeBlobReader(root)
+  const scanned = new Map()
 
-  const push = (path, line, rule, commit) => {
-    const key = `${path}:${line}:${rule}:${commit}`
+  const push = (finding, commit, identity) => {
+    const key = `${finding.path}\u0000${finding.line}\u0000${finding.rule}\u0000${identity}`
     if (seen.has(key)) return
     seen.add(key)
-    findings.push({ path, line, rule, commit })
-  }
-
-  const pushFindings = (path, entries, allow, short) => {
-    for (const entry of entries) {
-      for (const finding of scanText(path, entry.text, allow)) {
-        if (finding.rule === RULE.secretFile || finding.rule === RULE.binaryDocument) continue
-        push(path, entry.line, finding.rule, short)
-      }
-    }
+    findings.push({ path: finding.path, line: finding.line, rule: finding.rule, commit })
   }
 
   for (const { sha, short } of commitsForHistory(root, base)) {
     const parents = parentsOf(root, sha)
-    const sections = parsePatchSections(commitPatch(root, sha, parents))
+    const meta = commitMeta(root, sha)
 
-    for (const { status, path } of changedFiles(root, sha, parents)) {
-      if (status === 'D') continue
-      if (isBinaryDocument(path)) {
-        const buffer = blobBytes(root, sha, path)
-        const digest = buffer === null ? '' : hashBytes(buffer)
-        for (const finding of scanNameRules(path, digest, allow)) {
-          push(finding.path, finding.line, finding.rule, short)
+    // The message obeys the same text rules; the path says where it came from.
+    for (const finding of scanText(COMMIT_MESSAGE_PATH, meta.message, allow)) {
+      if (finding.rule === RULE.secretFile || finding.rule === RULE.binaryDocument) continue
+      push(finding, short, `message:${sha}`)
+    }
+
+    // A commit is a person's address; the address itself is never printed.
+    if (!isAllowedCommitAddress(meta.author) || !isAllowedCommitAddress(meta.committer)) {
+      push({ path: COMMIT_AUTHOR_PATH, line: 0, rule: RULE.commitEmail }, short, `email:${sha}`)
+    }
+
+    for (const { status, path, blobId } of changedBlobs(root, sha, parents)) {
+      if (status === 'D' || blobId.length === 0) continue
+
+      const cacheKey = `${blobId}\u0000${path}`
+      let blobFindings = scanned.get(cacheKey)
+      if (blobFindings === undefined) {
+        const buffer = readBlob(blobId)
+        if (buffer === null || buffer.length > MAX_BLOB_BYTES) {
+          blobFindings = [{ path, line: 0, rule: RULE.unscannable }]
+        } else {
+          blobFindings = classifyBlob(path, buffer, allow)
         }
-        continue
-      }
-      if (isSecretFile(path)) {
-        for (const finding of scanNameRules(path, '', allow)) {
-          push(finding.path, finding.line, finding.rule, short)
-        }
-        continue
+        scanned.set(cacheKey, blobFindings)
       }
 
-      const added = sections.get(path) ?? []
-      if (added.length > 0) {
-        const entries =
-          path === ALLOW_LIST_PATH
-            ? added.map((entry) => ({ line: entry.line, text: maskAllowedTexts(entry.text, allow) }))
-            : added
-        pushFindings(path, entries, allow, short)
-        continue
-      }
-
-      // No added text lines: either the change touched no text, or git calls
-      // the file binary. A UTF-16 file is binary to git, so read the blob.
-      const buffer = blobBytes(root, sha, path)
-      if (buffer === null || buffer.length > MAX_BLOB_BYTES) continue
-      const decoded = decodeUtf16(buffer)
-      if (decoded === null) continue
-      pushFindings(path, splitLines(decoded), allow, short)
+      for (const finding of blobFindings) push(finding, short, blobId)
     }
   }
 
   return findings
 }
 
-/** Splits text into numbered lines, for a blob that git treats as binary. */
-function splitLines(text) {
-  return text.split('\n').map((line, index) => ({ line: index + 1, text: line }))
-}
-
-/** The bytes of a path at a commit, or null when it is missing or huge. */
-function blobBytes(root, sha, path) {
-  const id = blobId(root, sha, path)
-  if (id === null) return null
-  return gitBytes(root, ['cat-file', 'blob', id])
+/** Escapes control characters so a path with a newline cannot split a line. */
+function printablePath(path) {
+  const text = String(path)
+  let escaped = ''
+  for (const char of text) {
+    const code = char.charCodeAt(0)
+    escaped += code < 0x20 || code === 0x7f ? '\\x' + code.toString(16).padStart(2, '0') : char
+  }
+  return escaped
 }
 
 /** Parses the CLI arguments; only --history takes a value. */
@@ -959,26 +1179,51 @@ function main() {
     return
   }
 
-  const findings = scanRepository(root, allow)
-  const lines = findings.map((finding) => `${finding.path}:${finding.line} ${finding.rule}`)
+  const lines = scanRepository(root, allow).map(
+    (finding) => `${printablePath(finding.path)}:${finding.line} ${finding.rule}`,
+  )
 
+  let commitsScanned = null
   if (options.history !== null) {
+    const whole = isWholeHistory(options.history)
     let base = options.history
-    if (isWholeHistory(base)) {
+    if (whole) {
       base = null
     } else if (resolveCommit(root, base) === null) {
       console.error(`privacy: unknown history base "${options.history}"`)
       process.exit(1)
     }
+
+    let count
+    try {
+      count = historyCommitCount(root, base)
+    } catch (error) {
+      fail(error)
+      return
+    }
+    if (count === 0 && !whole) {
+      console.error(
+        `privacy: the history range "${options.history}" is empty: no commits to scan`,
+      )
+      process.exit(1)
+    }
+    commitsScanned = count
+
     for (const finding of scanHistory(root, base, allow)) {
-      lines.push(`${finding.path}:${finding.line} ${finding.rule} (commit ${finding.commit})`)
+      lines.push(
+        `${printablePath(finding.path)}:${finding.line} ${finding.rule} (commit ${finding.commit})`,
+      )
     }
   }
 
   for (const line of lines) {
     console.log(line)
   }
-  console.log(`privacy: ${lines.length} findings`)
+  if (commitsScanned === null) {
+    console.log(`privacy: ${lines.length} findings`)
+  } else {
+    console.log(`privacy: ${lines.length} findings, ${commitsScanned} commits scanned`)
+  }
   process.exit(lines.length === 0 ? 0 : 1)
 }
 
