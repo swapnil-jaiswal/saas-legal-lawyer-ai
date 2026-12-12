@@ -79,8 +79,11 @@ for (const width of WIDTHS) {
     await page.goto('/');
     await expect(page.getByRole('heading', { level: 1, name: 'Sign in to Arzi' })).toBeVisible();
     await expectNamedControls(page, 'Sign-in');
-    await tabUntil(page, /Sign in with Google \(test\)/);
-    await expectVisibleFocus(page, 'Sign-in button');
+    // The screen is drawn again when Google sign-in is ready, and that moves the focus off a button reached before it.
+    await expect(async () => {
+      await tabUntil(page, /Sign in with Google \(test\)/);
+      await expectVisibleFocus(page, 'Sign-in button');
+    }).toPass({ timeout: 15_000 });
     if (width === 375) await expectReflowAt200(page, 'Sign-in');
   });
 }
