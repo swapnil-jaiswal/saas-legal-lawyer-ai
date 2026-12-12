@@ -682,17 +682,44 @@ describe('the forms a name takes in ordinary drafting', () => {
     expect(unmask('[[PARTY_3]]', map)).toBe('Joran Chand')
   })
 
+  it.each([
+    ['M/s Zorvan Traders through its proprietor Kelan Brisk', 'Kelan Brisk is the proprietor.'],
+    ['Arin Velo (minor) through his mother and natural guardian Smt. Sita Varrow', 'Smt. Sita Varrow signed for Arin Velo.'],
+    ['ARIN VELO THROUGH HER NEXT FRIEND ROVAN SELK', 'Rovan Selk signed for Arin Velo.'],
+    ['Joran Chand (since deceased)', 'Joran Chand appeared.'],
+    ['Shri Ram', 'Ram filed an affidavit.'],
+    ['Dr. Sen', 'Sen appeared.'],
+    ['Sita Varrow c/o 12 Invented Lane, Lucknow, aged about 40 years', 'Sita Varrow lives at 12 Invented Lane, Lucknow.'],
+  ])('hides every person and typed address in the field: %s', (name, text) => {
+    const map = register(name)
+    const masked = mask(text, map)
+    expect(masked).not.toMatch(/Kelan|Brisk|Arin|Velo|Sita|Varrow|Joran|Chand|Rovan|Selk|Ram|Sen|Invented/)
+    expect(unmask(masked, map).toLowerCase()).toBe(text.toLowerCase())
+  })
+
+  it('tells two parties with one main name apart where the text gives the whole field', () => {
+    const map = register('Union of India through Secretary, Home', 'Union of India through Secretary, Finance')
+    expect(mask('Union of India through Secretary, Finance filed a reply.', map)).toBe('[[PARTY_2]] filed a reply.')
+  })
+
+  it('reads a long table of numbers quickly with an address in the register', () => {
+    const map = register('Sita Varrow r/o 12 Invented Lane, Lucknow', 'Joran Chand r/o 12 12 Invented Lane, Lucknow')
+    const started = performance.now()
+    expect(findUnmasked('12 '.repeat(100_000), map)).toEqual([])
+    expect(performance.now() - started).toBeLessThan(3_000)
+  })
+
   it('puts every sentence back exactly, whatever else stands in the name field', () => {
     const map = register('Smt. Mirel Tandakar w/o Rovan Selk, aged about 45 years, r/o 12 Invented Lane, Lucknow',
       'The State of U.P. through Principal Secretary, Basic Education, Lucknow', 'Union of India through Secretary, Home',
       'M/s Zorvan Traders through its proprietor Kelan Brisk')
     for (const text of ['Smt. Mirel Tandakar w/o Rovan Selk was appointed.', 'Mirel Tandakar was dismissed.', 'Rovan Selk is her husband.',
       'The State of U.P. through Secretary has failed to pay.', 'The State of U.P. filed no counter affidavit.',
-      'The Union of India is a proforma respondent.', 'M/s Zorvan Traders supplied the uniforms.',
+      'The Union of India is a proforma respondent.', 'M/s Zorvan Traders supplied the uniforms.', 'M/s Zorvan Traders through its proprietor Kelan Brisk',
       'Smt. Mirel Tandakar w/o Rovan Selk, aged about 45 years, r/o 12 Invented Lane, Lucknow', 'The Lucknow Bench heard it.']) {
       const masked = mask(text, map)
       expect(findUnmasked(masked, map), text).toEqual([])
-      expect(masked, text).not.toMatch(/Mirel|Rovan|Invented|Zorvan|Union|State of/)
+      expect(masked, text).not.toMatch(/Mirel|Rovan|Invented|Zorvan|Union|State of|Kelan/)
       expect(unmask(masked, map)).toBe(text)
     }
   })
