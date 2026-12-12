@@ -47,9 +47,42 @@ const FULL_STOP = /\./u;
 // The last guard is deliberately looser than the masker: any run of characters that is neither a letter nor a digit.
 const LOOSE_SEPARATOR = '[^\\p{L}\\p{N}]+';
 
-// Every character that draws nothing: format characters and the ones a screen is told to ignore.
-const INVISIBLE = /[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
-const withoutInvisible = (text: string): string => text.replace(INVISIBLE, '');
+// ---- What the eye reads ----
+// The last guard compares names with the text as a person reads it, not as it is stored. Pasted text carries marks
+// that draw nothing (direction marks, joiners, control characters from a PDF), strokes that only stretch a word
+// (the kashida of Urdu type), words cut by a hyphen at a line end and headings set with a space between the letters.
+const DRAWS_NOTHING = /[\p{Cf}\p{Cc}\p{Default_Ignorable_Code_Point}\u0640]/gu;
+const DRAWS_NOTHING_BUT_LINES = /(?![\t\n\r])[\p{Cf}\p{Cc}\p{Default_Ignorable_Code_Point}\u0640]/gu;
+const CUT_WORD = /(?<=[\p{L}\p{M}])(?:[-\u2010\u2011]\s*|[^\S\n]*\n\s*)(?=\p{L})/gu;
+const SPACED_LETTERS = /(?<![\p{L}\p{M}\p{N}])(?:\p{L}\p{M}*[ \u00a0]{1,4}){3,}\p{L}\p{M}*(?![\p{L}\p{M}\p{N}])/gu;
+const JSON_ESCAPE = /\\(?:u([0-9a-fA-F]{4})|([bfnrt"\\/]))/g;
+const ESCAPED: Readonly<Record<string, string>> = { b: '\b', f: '\f', n: '\n', r: '\r', t: '\t' };
+
+// The guard reads the request body, where a line break is written as a backslash and a letter. Left like that, the
+// letter would sit against the name after it and hide it.
+const unescapeJson = (text: string): string => text.replace(JSON_ESCAPE, (_all, hex: string | undefined, short: string | undefined) =>
+  hex !== undefined ? String.fromCharCode(Number.parseInt(hex, 16)) : (ESCAPED[short ?? ''] ?? short ?? ''));
+
+/** The readings of one text. A name found in any of them is in the text. */
+const readingsOf = (text: string): string[] => {
+  const plain = unescapeJson(text);
+  const closed = plain.replace(DRAWS_NOTHING_BUT_LINES, '').normalize('NFC');
+  return [...new Set([
+    text.normalize('NFC'),
+    plain.normalize('NFC'),
+    closed,                                                             // marks inside a word
+    plain.replace(DRAWS_NOTHING, ' ').normalize('NFC'),                 // marks between two words
+    closed.replace(CUT_WORD, ''),                                       // a word cut at a line end
+  ])];
+};
+
+/** Headings set with spaced letters, each run put together as one word. */
+const spacedLettersOf = (text: string): string[] =>
+  (unescapeJson(text).replace(DRAWS_NOTHING_BUT_LINES, '').normalize('NFC').match(SPACED_LETTERS) ?? [])
+    .map((run) => run.replace(/\s/gu, '').toLowerCase());
+
+const lettersOf = (text: string): string =>
+  text.replace(DRAWS_NOTHING, '').normalize('NFC').replace(/[^\p{L}\p{M}\p{N}]/gu, '').toLowerCase();
 
 const tokenFor = (n: number): string => `${TOKEN_PREFIX}${String(n)}${TOKEN_SUFFIX}`;
 
@@ -228,12 +261,9 @@ export function unmask(text: string, map: MaskMap): string {
 export function findUnmasked(text: string, map: MaskMap): string[];
 export function findUnmasked(text: string, map: MaskMap): string[] {
   if (text === '') return [];
-  // The guard needs no offsets, so it carries no shadow: NFC of the whole text is the same normalised text.
-  const normalised = text.normalize('NFC');
-  // What the eye reads: every character that draws nothing is taken out, and once more read as a space. Direction
-  // marks in pasted Urdu text, variation selectors and the like can then hide no name, inside a word or beside it.
-  const closed = withoutInvisible(text).normalize('NFC');
-  const spaced = text.replace(INVISIBLE, ' ').normalize('NFC');
+  // The guard needs no offsets, so it carries no shadow: it looks for every name in each reading of the text.
+  const readings = readingsOf(text);
+  const spaced = spacedLettersOf(text);
   const hits: string[] = [];
   const seen = new Set<string>();
   for (const entry of map.entries) {
@@ -244,9 +274,11 @@ export function findUnmasked(text: string, map: MaskMap): string[] {
     seen.add(key);
     // The guard is stronger than the masker on purpose: any non-letter run between the words, joiners anywhere, and
     // an alias's own end punctuation left optional, so "R" alone is reported even when "R." was registered.
-    const name = new RegExp(namePattern(original, true), 'iu');
-    const bare = new RegExp(namePattern(withoutInvisible(original), true), 'iu');
-    if (name.test(normalised) || bare.test(closed) || bare.test(spaced)) hits.push(entry.original);
+    const patterns = [...new Set([original, original.replace(DRAWS_NOTHING, '')])].filter((name) => name.trim() !== '')
+      .map((name) => new RegExp(namePattern(name, true), 'iu'));
+    const letters = lettersOf(original);
+    if (readings.some((reading) => patterns.some((pattern) => pattern.test(reading)))
+      || (letters.length >= 4 && spaced.some((run) => run.includes(letters)))) hits.push(entry.original);
   }
   return hits;
 }

@@ -582,7 +582,7 @@ describe('an invisible character beside a name (blocker 1)', () => {
 
 describe('the guard reads a text as the eye does', () => {
   const INVISIBLES = [0x200b, 0x200c, 0x200d, 0x200e, 0x200f, 0x061c, 0x202a, 0x202e, 0x2060, 0x2063, 0x2068, 0x2069, 0x034f,
-    0x180e, 0xfe0f, 0xfeff, 0x00ad, 0xe0020].map((code) => String.fromCodePoint(code))
+    0x180e, 0xfe0f, 0xfeff, 0x00ad, 0xe0020, 0x0640, 0x0002, 0x0003, 0x0007, 0x001f, 0x007f, 0x0085].map((code) => String.fromCodePoint(code))
   const NAMES = ['Mirel Tandakar', 'Zorvan', '\u0631\u06cc\u062d\u0627\u0646 \u062e\u0627\u0646', '\u0930\u093e\u092e \u0928\u093e\u0925', 'Ren\u00e9e Duval']
 
   it('reports a name with any invisible character at any place in it or beside it', () => {
@@ -594,12 +594,33 @@ describe('the guard reads a text as the eye does', () => {
         for (let at = 0; at <= letters.length; at += 1) {
           const typed = letters.slice(0, at).join('') + invisible + letters.slice(at).join('')
           const body = JSON.stringify(maskDeep({ text: `Signed by ${typed} today.` }, map))
-          const clean = body.replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, '')
+          const clean = (JSON.parse(body) as { text: string }).text.replace(/[\p{Cf}\p{Cc}\p{Default_Ignorable_Code_Point}\u0640]/gu, '')
           if (clean.includes(name) && findUnmasked(body, map).length === 0) missed.push(`${name} ${invisible.codePointAt(0)?.toString(16) ?? ''} ${String(at)}`)
         }
       }
     }
     expect(missed).toEqual([])
+  })
+
+  it.each([
+    ['a hyphen inside a word', 'Signed by Mirel Tan-dakar today.'],
+    ['a word cut at a line end', 'Signed by Mirel Tan-\ndakar today.'],
+    ['a word cut at a line end without a hyphen', 'Signed by Mirel Tan\ndakar today.'],
+    ['a line break before the name', 'Signed by\nMirel Tandakar\ntoday.'],
+    ['a control character between the words', 'Signed by Mirel\u0003Tandakar today.'],
+    ['a heading in spaced letters', 'M I R E L  T A N D A K A R, the petitioner'],
+    ['a heading in spaced letters with one space throughout', 'M I R E L T A N D A K A R, the petitioner'],
+  ])('finds a name behind %s in the request body', (_label, typed) => {
+    const map = buildMaskMapFromParties([{ id: 'p1', name: 'Mirel Tandakar', aliases: [], order: 0 }])
+    expect(findUnmasked(JSON.stringify({ text: typed }), map)).toEqual(['Mirel Tandakar'])
+    const body = JSON.stringify(maskDeep({ text: typed }, map))
+    expect(!/tan[-\s]*(?:\\n)?dakar|t a n d a k a r/i.test(body) || findUnmasked(body, map).length === 1).toBe(true)
+  })
+
+  it.each(['The order of 3-4-2031 is void.\nThe petitioner prays.', 'A B C D are the annexures.', 'Re-\ninstatement is sought.',
+    'C:\\records\\tandem was opened.', 'The State of U P filed a reply.'])('leaves ordinary text alone: %s', (text) => {
+    const map = buildMaskMapFromParties([{ id: 'p1', name: 'Mirel Tandakar', aliases: ['Ram Nath', 'R.'], order: 0 }])
+    expect(findUnmasked(JSON.stringify({ text }), map)).toEqual([])
   })
 
   it('says nothing about a text with invisible characters and no name', () => {
