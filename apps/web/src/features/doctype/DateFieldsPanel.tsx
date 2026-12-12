@@ -1,4 +1,79 @@
-// Piece N-6-date-fields. Stub until the piece lands.
-import type { DateFieldsPanelProps } from '../../contractNext'
+// Piece N-6-date-fields. Shows the dates a document type asks for and what is wrong with each one. No period, last
+// day or count of days is computed here: the panel repeats the status the view gives it.
+import { useId } from 'react';
+import type { CSSProperties } from 'react';
+import type { DateFieldRow } from '@arzi/core/signaturesNext';
+import type { DateFieldsPanelProps } from '../../contractNext';
 
-export const DateFieldsPanel = (_props: DateFieldsPanelProps): never => { throw new Error('not built yet') }
+const listStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, maxWidth: '100%' };
+
+const itemStyle: CSSProperties = { marginBottom: 12, minWidth: 0, maxWidth: '100%' };
+
+const labelStyle: CSSProperties = { display: 'block', fontSize: 13, marginBottom: 4 };
+
+const controlStyle: CSSProperties = {
+  boxSizing: 'border-box',
+  display: 'block',
+  width: '100%',
+  minWidth: 0,
+  padding: '6px 8px',
+  fontSize: 16,
+};
+
+const messageStyle: CSSProperties = { margin: '4px 0 0', fontSize: 13, color: '#a33' };
+
+const noticeStyle: CSSProperties = { margin: '12px 0 0', fontSize: 13, color: '#666' };
+
+// The one thing to say about a field, or null when there is nothing to say. A missing required field comes first:
+// it is empty or not a date, so its own status would only repeat that.
+const problemFor = (row: DateFieldRow, missingRequired: readonly string[]): string | null => {
+  if (missingRequired.includes(row.key)) return 'date.required';
+  if (row.status === 'not_a_date') return 'date.not_a_date';
+  if (row.status === 'after_today') return 'date.after_today';
+  return null;
+};
+
+export const DateFieldsPanel = ({ t, view, onChange }: DateFieldsPanelProps) => {
+  // One prefix per panel, so two panels on one page still give every input and message its own id.
+  const prefix = useId();
+
+  return (
+    <section style={{ maxWidth: '100%' }}>
+      {view.rows.length === 0 ? null : (
+        <ul style={listStyle}>
+          {view.rows.map((row, index) => {
+            const inputId = `${prefix}-date-${index}`;
+            const messageId = `${prefix}-date-message-${index}`;
+            const problem = problemFor(row, view.missingRequired);
+            return (
+              <li key={row.key} style={itemStyle}>
+                <label style={labelStyle} htmlFor={inputId}>
+                  {row.label}
+                </label>
+                <input
+                  id={inputId}
+                  type="date"
+                  style={controlStyle}
+                  value={row.value}
+                  required={row.required}
+                  aria-describedby={problem === null ? undefined : messageId}
+                  onChange={(event) => onChange(row.key, event.target.value)}
+                />
+                {problem === null ? null : (
+                  <p id={messageId} style={messageStyle}>
+                    {t(problem)}
+                  </p>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {view.showLimitationNotice ? (
+        <p role="note" style={noticeStyle}>
+          {t('doctype.limitation_notice')}
+        </p>
+      ) : null}
+    </section>
+  );
+};
