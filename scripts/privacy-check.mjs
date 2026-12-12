@@ -17,6 +17,8 @@
  * Accepted limits, so a green run is read for what it is:
  * - Names of people in prose and in fields: a pattern cannot tell an invented
  *   name from a real one. The worker rules and the reviews cover those.
+ * - A password made of real words passes: "correct-horse-battery" reads as
+ *   words, and no pattern can tell that from a shopping list.
  * - Passphrases written with spaces inside quotes.
  * - Unquoted lower-case YAML keys.
  * - Key formats this file does not list.
@@ -26,7 +28,7 @@
 
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, lstatSync, readFileSync, readlinkSync } from 'node:fs'
 import { basename, extname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -80,10 +82,15 @@ const MIN_MATCH_LENGTH = 6
 
 /** Files whose text cannot be scanned, so they are findings by name. */
 const BINARY_DOCUMENT_EXTENSIONS = new Set([
+  '.avif',
   '.doc',
   '.docx',
   '.dotx',
+  '.gif',
+  '.ico',
   '.pdf',
+  '.woff',
+  '.woff2',
   '.xlsx',
   '.zip',
   '.png',
@@ -98,8 +105,26 @@ const BINARY_DOCUMENT_EXTENSIONS = new Set([
 /** Shipped web assets may be images; anywhere else an image is a document. */
 const PUBLIC_ASSET_PREFIX = 'apps/web/public/'
 
-/** The only extensions the public asset folder exempts. */
-const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.heic', '.tif', '.tiff', '.webp'])
+/**
+ * The extensions the public asset folder exempts: images, which are shipped
+ * as they are, and fonts. Documents, archives and key material never pass.
+ * An .svg is text, so it is scanned like any other source file.
+ */
+const PUBLIC_ASSET_EXTENSIONS = new Set([
+  '.avif',
+  '.gif',
+  '.heic',
+  '.ico',
+  '.jpg',
+  '.jpeg',
+  '.png',
+  '.tif',
+  '.tiff',
+  '.webp',
+  '.svg',
+  '.woff',
+  '.woff2',
+])
 
 /** Extensions this check expects to read as text. */
 const TEXT_EXTENSIONS = new Set([
@@ -110,7 +135,6 @@ const TEXT_EXTENSIONS = new Set([
   '.env',
   '.gitignore',
   '.html',
-  '.ico',
   '.js',
   '.json',
   '.jsx',
@@ -144,6 +168,9 @@ const KEY_MATERIAL_EXTENSIONS = new Set([
 
 /** The allow-list may name a binary file, but only at a known hash. */
 const ALLOW_LIST_PATH = 'scripts/privacy-allow.json'
+
+/** The only fields an allow-list entry may carry; anything else is refused. */
+const ALLOW_ENTRY_FIELDS = new Set(['path', 'rule', 'source', 'match', 'sha256'])
 
 /** Blobs larger than this are not pulled out of history to be scanned. */
 const MAX_BLOB_BYTES = 4 * 1024 * 1024
@@ -215,19 +242,18 @@ function isJwtChar(char) {
   return char === '_' || char === '-'
 }
 
-/** The end of one token part, or -1; never reads more than JWT_PART_LIMIT. */
-const JWT_PART_LIMIT = 400
+/** The end of one token part, or -1. Parts have no length limit. */
 function jwtPartEnd(text, start) {
-  const limit = Math.min(text.length, start + JWT_PART_LIMIT)
   let index = start
-  while (index < limit && isJwtChar(text[index])) index += 1
+  while (index < text.length && isJwtChar(text[index])) index += 1
   return index === start ? -1 : index
 }
 
 /**
  * Finds the shared-prefix JWT shape (three dot-separated parts) by walking the
- * text once. Each candidate reads at most three parts of bounded length, so a
- * line of repeated look-alikes costs a fixed amount per character.
+ * text once. Every part is read once: a candidate can only begin where the
+ * previous character is not a token character or a dot, so the run each
+ * candidate reads is its own, and a line of repeated look-alikes stays linear.
  */
 function findJwtKeys(text) {
   const found = []
@@ -250,28 +276,100 @@ function findJwtKeys(text) {
   return found
 }
 
-/** The gap a name may have before its separator, and after it. */
-const ASSIGN_GAP = '[ \\t]{0,16}'
-/** An assignment may put its value on the line after the separator. */
-const ASSIGN_CONTINUATION = '(?:\\r?\\n[ \\t]{0,16})?'
+/** Limits that keep the assignment scan linear in the size of the text. */
+const NAME_LIMIT = 64
+const ASSIGN_GAP_LIMIT = 32
+const UNQUOTED_VALUE_LIMIT = 300
+const QUOTED_VALUE_LIMIT = 8192
 
-/**
- * A name ending in KEY, TOKEN, SECRET or PASSWORD (or holding one of those as a
- * word before a suffix such as _PROD) assigned a value through = or :
- * The value is captured so placeholders, calls and type names can be ignored.
- */
-const SECRET_ASSIGNMENT_PATTERN = new RegExp(
-  '([A-Za-z0-9_$.-]{1,64})["\'`]?' +
-    ASSIGN_GAP +
-    '[:=](?![=>])' +
-    ASSIGN_GAP +
-    ASSIGN_CONTINUATION +
-    '(?:"([^"\\n]{0,300})"|\'([^\'\\n]{0,300})\'|`([^`\\n]{0,300})`|([^\\s\'"`,;()]{1,300}))',
-  'g',
-)
+/** The quotes a name or a value may be wrapped in. */
+const QUOTE_CHARS = new Set(['"', "'", '`'])
+
+/** Characters that close an unquoted value. */
+const VALUE_STOP_CHARS = new Set([' ', '\t', '\r', '\n', "'", '"', '`', ',', ';', '(', ')'])
 
 /** Names that hold a credential, in any case and joined by _ - or camelCase. */
-const SECRET_NAME_WORDS = ['KEY', 'TOKEN', 'SECRET', 'PASSWORD']
+const SECRET_NAME_WORDS = 'KEY TOKEN SECRET PASSWORD PASSPHRASE'.split(' ')
+
+/** True when the character may be part of a candidate name. */
+function isNameChar(char) {
+  if (char === undefined) return false
+  const code = char.charCodeAt(0)
+  if ((code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122)) return true
+  return char === '_' || char === '$' || char === '.' || char === '-'
+}
+
+/** Skips spaces and tabs, at most `limit` of them. */
+function skipBlanks(text, from, limit) {
+  let index = from
+  while (index < text.length && index - from < limit && (text[index] === ' ' || text[index] === '\t')) {
+    index += 1
+  }
+  return index
+}
+
+/** The end of a quoted value: its closing quote, the line end, or 8,192. */
+function quotedValueEnd(text, from, quote) {
+  const limit = Math.min(text.length, from + QUOTED_VALUE_LIMIT)
+  for (let index = from; index < limit; index += 1) {
+    if (text[index] === quote || text[index] === '\n') return index
+  }
+  return limit
+}
+
+/**
+ * Reads the assignment that starts at `start`: a candidate name, an optional
+ * quote, spaces, = or :, and then its own value. Returns null when the text
+ * there is not an assignment. Everything is read once, left to right.
+ */
+function readAssignment(text, start) {
+  let cursor = start
+  const nameLimit = Math.min(text.length, start + NAME_LIMIT)
+  while (cursor < nameLimit && isNameChar(text[cursor])) cursor += 1
+  const name = text.slice(start, cursor)
+  if (name.length === 0) return null
+  // A quote closing the name: `"password": "***"` in JSON and in objects.
+  if (QUOTE_CHARS.has(text[cursor])) cursor += 1
+  cursor = skipBlanks(text, cursor, ASSIGN_GAP_LIMIT)
+  const separator = text[cursor]
+  const after = text[cursor + 1]
+  if ((separator !== '=' && separator !== ':') || after === '=' || after === '>') return null
+  let valueStart = skipBlanks(text, cursor + 1, ASSIGN_GAP_LIMIT)
+  if (text[valueStart] === '\r') valueStart += 1
+  if (text[valueStart] === '\n') {
+    // A value on the next line counts only when it starts with a quote.
+    valueStart = skipBlanks(text, valueStart + 1, Number.POSITIVE_INFINITY)
+    if (!QUOTE_CHARS.has(text[valueStart])) return null
+  }
+  const quote = QUOTE_CHARS.has(text[valueStart]) ? text[valueStart] : null
+  if (quote === null) {
+    let end = valueStart
+    while (end < text.length && end - valueStart < UNQUOTED_VALUE_LIMIT && !VALUE_STOP_CHARS.has(text[end])) {
+      end += 1
+    }
+    if (end === valueStart) return null
+    return { name, quoted: false, quote: null, value: text.slice(valueStart, end), start, end }
+  }
+  const closed = quotedValueEnd(text, valueStart + 1, quote)
+  const end = text[closed] === quote ? closed + 1 : closed
+  return { name, quoted: true, quote, value: text.slice(valueStart + 1, closed), start, end }
+}
+
+/**
+ * Every assignment in the text, found by walking it once. Each candidate name
+ * gets its own value read, so one candidate never uses up the text that
+ * belongs to another: an empty `EMPTY_KEY=` cannot swallow the assignment on
+ * the line below it, and several secrets may share a line.
+ */
+function findAssignments(text) {
+  const found = []
+  for (let index = 0; index < text.length; index += 1) {
+    if (!isNameChar(text[index]) || isNameChar(text[index - 1])) continue
+    const assignment = readAssignment(text, index)
+    if (assignment !== null) found.push(assignment)
+  }
+  return found
+}
 
 /** Value shapes that are obviously not a credential. */
 const PLACEHOLDER_PATTERNS = [
@@ -286,8 +384,8 @@ const PLACEHOLDER_PATTERNS = [
   /^fake[-_]/i,
 ]
 
-/** Separator inside a citation: any run of spaces, tabs or no-break spaces. */
-const CIT_GAP = '[ \\t\\u00a0]+'
+/** Separator inside a citation: any run of spaces, no-break or thin spaces. */
+const CIT_GAP = '[ \\t\\u00a0\\u202f\\u2009]+'
 
 /** Citation shapes: reporter-first, neutral citations and the AIR form. */
 const CITATION_PATTERNS = [
@@ -297,6 +395,8 @@ const CITATION_PATTERNS = [
   '\\b\\d{4}:(?:AHC(?:-LKO)?):\\d{1,9}',
   '\\b\\d{4}' + CIT_GAP + '\\(\\d{1,4}\\)' + CIT_GAP + '(?:ADJ|AWC|UPLBEC|LCD)' + CIT_GAP + '\\d{1,9}',
   '\\[\\d{4}\\]' + CIT_GAP + '\\d{1,6}' + CIT_GAP + 'SCR' + CIT_GAP + '\\d{1,9}',
+  // The same neutral citation written with no spaces at all.
+  '\\[\\d{4}\\]\\d{1,6}SCR\\d{1,9}',
   '\\(\\d{4}\\)' + CIT_GAP + '\\d{1,6}' + CIT_GAP + 'All' + CIT_GAP + 'LJ' + CIT_GAP + '\\d{1,9}',
   '\\b\\d{4}' + CIT_GAP + '(?:Cri' + CIT_GAP + 'LJ|CrLJ)' + CIT_GAP + '\\d{1,9}',
   '\\bMANU/[A-Z]{2}/\\d{1,9}/\\d{4}',
@@ -347,11 +447,6 @@ const CONTENT_RULES = [
   { rule: RULE.apiKey, pattern: new RegExp(API_KEY_PATTERNS.join('|'), 'g') },
   { rule: RULE.apiKey, find: findJwtKeys },
   {
-    rule: RULE.secretAssignment,
-    pattern: SECRET_ASSIGNMENT_PATTERN,
-    accept: acceptSecretAssignment,
-  },
-  {
     rule: RULE.email,
     pattern: EMAIL_PATTERN,
     accept: (match, text, lineStarts, path) => !ignoreEmail(match, text, path),
@@ -388,16 +483,16 @@ export function isSecretFile(path) {
   return SECRET_FILE_PATTERNS.some((pattern) => pattern.test(name))
 }
 
-/** True when the path is an image shipped in the public asset folder. */
-function isPublicImage(path) {
-  return path.startsWith(PUBLIC_ASSET_PREFIX) && IMAGE_EXTENSIONS.has(extname(path).toLowerCase())
+/** True when the path is an image or a font shipped in the public folder. */
+function isPublicAsset(path) {
+  return path.startsWith(PUBLIC_ASSET_PREFIX) && PUBLIC_ASSET_EXTENSIONS.has(extname(path).toLowerCase())
 }
 
 /** True when the path names a document whose text this check cannot read. */
 export function isBinaryDocument(path) {
   const extension = extname(path).toLowerCase()
   if (!BINARY_DOCUMENT_EXTENSIONS.has(extension)) return false
-  return !isPublicImage(path)
+  return !isPublicAsset(path)
 }
 
 /** Only the root lockfile gets the integrity exemption. */
@@ -478,8 +573,9 @@ function nameWords(name) {
 }
 
 /**
- * The credential word a name carries: KEY, TOKEN, SECRET or PASSWORD, either as
- * the last word or followed only by suffix words such as PROD.
+ * The credential word a name carries: KEY, TOKEN, SECRET, PASSWORD or
+ * PASSPHRASE, either as the last word or followed only by suffix words such as
+ * PROD. PASSPHRASE is judged as strictly as PASSWORD.
  */
 function secretWordOf(name) {
   const words = nameWords(name)
@@ -488,7 +584,9 @@ function secretWordOf(name) {
     const word = words[index].toUpperCase()
     if (!SECRET_NAME_WORDS.includes(word)) continue
     const suffix = words.slice(index + 1)
-    if (suffix.length === 0 || suffix.every((part) => /^[A-Z0-9]{1,8}$/.test(part))) return word
+    if (suffix.length === 0 || suffix.every((part) => /^[A-Z0-9]{1,8}$/.test(part))) {
+      return word === 'PASSPHRASE' ? 'PASSWORD' : word
+    }
   }
   return null
 }
@@ -545,17 +643,16 @@ function isEnvName(name, index, resolveEnvStart) {
 }
 
 /**
- * True when the value reads as a real credential for a KEY or TOKEN name:
- * 20 characters or more, letters and digits, at most two of - and _.
+ * True when the value reads as a generated credential for a KEY or TOKEN name:
+ * a separator or a long digit run makes a shorter value count, a plain value
+ * must be twenty characters or more, and a value of words is set aside by the
+ * caller before this is asked. There is no upper limit: a quoted value is read
+ * up to 8,192 characters and judged on that part.
  */
 function looksLikeKeyValue(value) {
-  if (value.length > 300) return false
-  if (!/^[A-Za-z0-9+/=._-]+$/.test(value)) return false
-  if (!/[A-Za-z]/.test(value) || !/[0-9]/.test(value)) return false
+  if (/\s/.test(value)) return false
+  if (value.length < 12) return false
   const separators = value.split('').filter((char) => char === '-' || char === '_').length
-  if (separators > 2) return false
-  // A separator or a long digit run is itself evidence of a generated value, so
-  // a shorter mixed value still counts; a plain word-length value must be 20.
   const digits = value.replace(/[^0-9]/g, '').length
   const generated = separators > 0 || digits >= 12
   return value.length >= (generated ? 12 : 20)
@@ -563,7 +660,7 @@ function looksLikeKeyValue(value) {
 
 /** True when the value reads as a real credential for a SECRET or PASSWORD. */
 function looksLikePasswordValue(value) {
-  if (value.length < 8 || value.length > 300) return false
+  if (value.length < 8) return false
   return !/\s/.test(value)
 }
 
@@ -574,52 +671,143 @@ function looksLikeCode(value, text, end) {
   return /^[A-Z][a-z]+(?:[A-Z][a-z]+)*$/.test(value)
 }
 
+/** Letters that count as a vowel when a part is judged as a word. */
+const VOWEL_CHARS = new Set(['a', 'e', 'i', 'o', 'u', 'A', 'E', 'I', 'O', 'U'])
+
+/** The separators a value is split at before its parts are judged. */
+const PART_SEPARATORS = new Set(['-', '_', '.', '/', ':'])
+
+function isLetterChar(char) {
+  if (char === undefined) return false
+  const code = char.charCodeAt(0)
+  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122)
+}
+
+function isDigitChar(char) {
+  return char !== undefined && char >= '0' && char <= '9'
+}
+
+/**
+ * Splits a value into parts at - _ . / :, where a lower-case letter turns into
+ * an upper-case one, and where a letter meets a digit, so
+ * `arziDraftsStorage2026` and `arzi-device-id` are judged the same way.
+ */
+function splitValueParts(value) {
+  const parts = []
+  let current = ''
+  for (let index = 0; index < value.length; index += 1) {
+    const char = value[index]
+    const previous = value[index - 1]
+    const camel = isLetterChar(previous) && previous === previous.toLowerCase() && isLetterChar(char) && char === char.toUpperCase()
+    const mixed = (isLetterChar(previous) && isDigitChar(char)) || (isDigitChar(previous) && isLetterChar(char))
+    if (PART_SEPARATORS.has(char) || camel || mixed) {
+      if (current.length > 0) parts.push(current)
+      current = ''
+    }
+    if (!PART_SEPARATORS.has(char)) current += char
+  }
+  if (current.length > 0) parts.push(current)
+  return parts
+}
+
+/** True for a word of three letters or more: a vowel, no run of five consonants. */
+function isWordPart(part) {
+  if (part.length < 3) return false
+  let vowels = 0
+  let consonants = 0
+  for (const char of part) {
+    if (!isLetterChar(char)) return false
+    if (VOWEL_CHARS.has(char)) {
+      vowels += 1
+      consonants = 0
+    } else if ((consonants += 1) > 4) {
+      return false
+    }
+  }
+  return vowels > 0
+}
+
+/** A part that reads as words: a word, a piece of up to three, a number, a version. */
+function isWordsPart(part) {
+  if (/^[A-Za-z0-9]{1,3}$/.test(part)) return true
+  if (isWordPart(part)) return true
+  return /^(\d{1,4}|[A-Za-z]\d{1,4}|\d{1,4}[A-Za-z])$/.test(part)
+}
+
+/** How many letters a part holds. */
+function countLetters(part) {
+  let count = 0
+  for (const char of part) if (isLetterChar(char)) count += 1
+  return count
+}
+
+/**
+ * True when the value reads as words rather than as a generated secret:
+ * `section-heading-2026a`, `arziDraftsStorage2026`, `matter-2026-01`,
+ * `arzi-device-id`, `/drafts/list`, `drafts/list/open`, `user.profile.name`,
+ * `theme-color-primary-500`. Every part must be a word, a short piece, a number
+ * of up to four digits or a version such as `2026a`, and at least half of the
+ * letters must sit in real words. A generated value fails that: its runs have
+ * no vowels, or it breaks into pieces of a few letters beside digit runs.
+ */
+function looksLikeWords(value) {
+  const parts = splitValueParts(value)
+  if (parts.length === 0) return false
+  let letters = 0
+  let lettersInWords = 0
+  for (const part of parts) {
+    if (!isWordsPart(part)) return false
+    const count = countLetters(part)
+    letters += count
+    if (isWordPart(part)) lettersInWords += count
+  }
+  return lettersInWords * 2 >= letters
+}
+
+/** True when the value holds a real word of three letters or more. */
+function hasWordPart(value) {
+  return splitValueParts(value).some((part) => isWordPart(part))
+}
+
 /** A kebab-case run of words with no digits: `new-password`, `api-key`. */
 function isKebabWords(value) {
   return /^[a-z]+(?:-[a-z]+)+$/i.test(value) && !/[0-9]/.test(value)
 }
 
-/**
- * Words and a single number: `section-heading-2026a`, `arziDraftsStorage2026`,
- * query keys and design tokens. A random key has more than one digit run, so
- * this stays cheap to satisfy and expensive to fake.
- */
-function isWordsAndOneNumber(value) {
-  if (!/^[A-Za-z][A-Za-z0-9._ -]*$/.test(value)) return false
-  const runs = value.match(/[0-9]+/g)
-  if (runs !== null && runs.length > 1) return false
-  const letters = value.replace(/[^A-Za-z]/g, '')
-  return letters.length >= 3
-}
-
 /** Decides whether one assignment finding is worth reporting. */
-function acceptSecretAssignment(match, text, lineStarts, path, resolveEnvStart) {
-  const name = String(match[1])
+function acceptSecretAssignment(assignment, text, resolveEnvStart) {
+  const { name, quoted, quote } = assignment
   const word = secretWordOf(name)
   if (word === null) return false
 
-  const quoted = match[2] ?? match[3] ?? match[4]
-  const raw = quoted ?? match[5]
-  if (raw === undefined) return false
-
-  const value = raw.trim()
+  const value = assignment.value.trim()
   if (value.length === 0) return false
   if (isPlaceholder(value)) return false
 
-  const nameIndex = match.index ?? 0
-  if (quoted === undefined) {
-    // An unquoted value only counts for an environment-style name.
-    if (!isEnvName(name, nameIndex, resolveEnvStart)) return false
-    if (/^[$([{]/.test(value)) return false
-    if (looksLikeCode(value, text, nameIndex + match[0].length)) return false
-  } else {
+  if (quoted) {
     // Quoted values that read as something other than a credential.
-    if (value.startsWith('/') || value.startsWith('./')) return false
+    if (/^\.?\//.test(value) && (value.length < 20 || looksLikeWords(value))) return false
     if (value.toLowerCase() === name.toLowerCase()) return false
-    if (isKebabWords(value)) return false
-    if ((word === 'KEY' || word === 'TOKEN') && (value.includes('/') || isWordsAndOneNumber(value))) {
-      return false
-    }
+    // ${name}, $(command), {{name}} and "$NAME" stand for a value kept elsewhere.
+    if (/^(?:\$[{(]|\{\{|\$[A-Z_][A-Z0-9_]*$)/.test(value)) return false
+    // A backtick string with an interpolation is code, not a literal secret.
+    if (quote === '`' && value.includes('${')) return false
+    // A kebab-case list of real words is a label, not a secret.
+    if (isKebabWords(value) && looksLikeWords(value)) return false
+  } else {
+    // An unquoted value only counts for an environment-style name.
+    if (!isEnvName(name, assignment.start, resolveEnvStart)) return false
+    if (/^[$([{]/.test(value)) return false
+    if (looksLikeCode(value, text, assignment.end)) return false
+  }
+
+  // KEY and TOKEN names are judged by the shape of the value itself.
+  if (word === 'KEY' || word === 'TOKEN') {
+    if (looksLikeWords(value)) return false
+    // A real word glued to random parts is a generated value that starts with a
+    // word, so it is reported whatever its length.
+    if (hasWordPart(value)) return true
+    return looksLikeKeyValue(value)
   }
 
   return word === 'PASSWORD' || word === 'SECRET'
@@ -631,23 +819,75 @@ function hashBytes(bytes) {
   return createHash('sha256').update(bytes).digest('hex')
 }
 
+/** Marks an object that is already a built allow-list index. */
+const ALLOW_INDEX = Symbol('allowIndex')
+
+/** The map key of one allow-list entry, for an exact lookup. */
+function allowKey(path, rule, match) {
+  return `${path}\u0000${rule}\u0000${match}`
+}
+
+/**
+ * Drops the quote at each end of a `match`, so `password": "***"` and
+ * `"password": "***"` clear the same finding, whatever the file writes.
+ */
+function withoutNameQuote(text) {
+  let value = text
+  if (QUOTE_CHARS.has(value[0])) value = value.slice(1)
+  if (QUOTE_CHARS.has(value[value.length - 1])) value = value.slice(0, -1)
+  return value
+}
+
+/**
+ * Indexes the allow-list by path, rule and text, so a lookup costs the same
+ * whether the list holds three entries or five thousand: the scan of a long
+ * line never walks the list.
+ */
+function makeAllowIndex(entries) {
+  const byText = new Set()
+  const byDigest = new Set()
+  const listed = []
+  for (const entry of entries) {
+    if (!entry || typeof entry !== 'object') continue
+    if (typeof entry.source !== 'string' || entry.source.length === 0) continue
+    if (NEVER_ALLOWABLE_RULES.has(entry.rule)) continue
+    if (typeof entry.path !== 'string' || typeof entry.rule !== 'string') continue
+    if (entry.rule === RULE.binaryDocument) {
+      if (typeof entry.sha256 === 'string') byDigest.add(allowKey(entry.path, entry.rule, entry.sha256))
+      continue
+    }
+    if (typeof entry.match !== 'string' || entry.match.length < MIN_MATCH_LENGTH) continue
+    listed.push(entry)
+    byText.add(allowKey(entry.path, entry.rule, entry.match))
+    // A quoted name: the entry may hold the assignment with or without the
+    // opening quote of the name, or the closing quote of the value.
+    if (entry.rule === RULE.secretAssignment) {
+      byText.add(allowKey(entry.path, entry.rule, withoutNameQuote(entry.match)))
+    }
+  }
+  return { [ALLOW_INDEX]: true, byText, byDigest, entries: listed }
+}
+
+/** The index for a list of entries, or the index already built. */
+function allowIndexOf(allow) {
+  if (allow && allow[ALLOW_INDEX] === true) return allow
+  return makeAllowIndex(allow ?? [])
+}
+
 /**
  * Drops findings the allow-list covers. Every entry must record its source;
  * a secret is never excused; a binary entry must carry the file's sha256. A
  * secret assignment is cleared only by its whole text, never by its value.
  */
 function isAllowed(finding, allow) {
-  return allow.some((entry) => {
-    if (!entry || typeof entry !== 'object') return false
-    if (typeof entry.source !== 'string' || entry.source.length === 0) return false
-    if (NEVER_ALLOWABLE_RULES.has(entry.rule)) return false
-    if (entry.path !== finding.path || entry.rule !== finding.rule) return false
-    if (entry.rule === RULE.binaryDocument) {
-      return typeof entry.sha256 === 'string' && entry.sha256 === finding.sha256
-    }
-    if (typeof entry.match !== 'string' || entry.match.length < MIN_MATCH_LENGTH) return false
-    return entry.match === finding.match
-  })
+  const index = allowIndexOf(allow)
+  if (finding.rule === RULE.binaryDocument && typeof finding.sha256 === 'string') {
+    return index.byDigest.has(allowKey(finding.path, finding.rule, finding.sha256))
+  }
+  if (typeof finding.match !== 'string') return false
+  if (index.byText.has(allowKey(finding.path, finding.rule, finding.match))) return true
+  if (finding.rule !== RULE.secretAssignment) return false
+  return index.byText.has(allowKey(finding.path, finding.rule, withoutNameQuote(finding.match)))
 }
 
 /**
@@ -695,6 +935,16 @@ export function scanText(path, text, allow = []) {
   const lineStarts = buildLineStarts(scanned)
 
   const resolveEnvStart = makeEnvStartResolver(scanned, lineStarts)
+  const allowIndex = allowIndexOf(allow)
+  for (const assignment of findAssignments(scanned)) {
+    if (!acceptSecretAssignment(assignment, scanned, resolveEnvStart)) continue
+    candidates.push({
+      path,
+      line: lineAt(assignment.start, lineStarts),
+      rule: RULE.secretAssignment,
+      match: scanned.slice(assignment.start, assignment.end),
+    })
+  }
   for (const { rule, pattern, find, accept } of CONTENT_RULES) {
     const hits = find
       ? find(scanned)
@@ -710,7 +960,7 @@ export function scanText(path, text, allow = []) {
   const findings = []
   const seen = new Set()
   for (const candidate of candidates) {
-    if (isAllowed(candidate, allow)) continue
+    if (isAllowed(candidate, allowIndex)) continue
     const key = `${candidate.rule}:${candidate.line}`
     if (seen.has(key)) continue
     seen.add(key)
@@ -734,89 +984,112 @@ export function loadAllowList(path) {
   try {
     parsed = JSON.parse(text)
   } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error)
-    throw new Error(`${path}: allow-list is not valid JSON (${reason})`, { cause: error })
+    // Never repeat the file's own text: it may hold the very thing it hides.
+    throw new Error(`${path}: allow-list is not valid JSON`, { cause: error })
   }
-  const entries = Array.isArray(parsed) ? parsed : Array.isArray(parsed.entries) ? parsed.entries : []
-  for (const entry of entries) {
-    if (!entry || typeof entry.path !== 'string' || typeof entry.rule !== 'string') {
+  if (!Array.isArray(parsed)) {
+    throw new Error(`${path}: allow-list must be a plain array of entries`)
+  }
+  for (const entry of parsed) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      throw new Error(`${path}: every allow-list entry must be an object with "path" and "rule"`)
+    }
+    for (const field of Object.keys(entry)) {
+      if (!ALLOW_ENTRY_FIELDS.has(field)) {
+        throw new Error(`${path}: an allow-list entry carries a field this check does not know`)
+      }
+    }
+    if (typeof entry.path !== 'string' || typeof entry.rule !== 'string') {
       throw new Error(`${path}: every allow-list entry needs "path" and "rule"`)
     }
     if (!KNOWN_RULES.has(entry.rule)) {
-      throw new Error(`${path}: allow-list entry for ${entry.path} names unknown rule "${entry.rule}"`)
+      throw new Error(`${path}: an allow-list entry names a rule this check does not know`)
     }
     if (typeof entry.source !== 'string' || entry.source.length === 0) {
-      throw new Error(`${path}: allow-list entry for ${entry.path} does not record a source`)
+      throw new Error(`${path}: an allow-list entry does not record a source`)
     }
     if (NEVER_ALLOWABLE_RULES.has(entry.rule)) {
       throw new Error(
-        `${path}: allow-list entry for ${entry.path} cannot excuse rule "${entry.rule}"; ` +
-          'secrets are never allow-listed',
+        `${path}: an allow-list entry cannot excuse rule "${entry.rule}"; ` +
+          'secrets and unreadable blobs are never allow-listed',
       )
     }
     if (entry.rule === RULE.binaryDocument) {
       const digest = entry.sha256
       if (typeof digest !== 'string' || !/^[0-9a-f]{64}$/i.test(digest)) {
         throw new Error(
-          `${path}: allow-list entry for ${entry.path} needs "sha256", the digest of the file ` +
-            'it clears; the entry stops working when the file changes',
+          `${path}: an allow-list entry for a binary document needs "sha256", the digest of ` +
+            'the file it clears; the entry stops working when the file changes',
         )
       }
     }
     if (MATCH_REQUIRED_RULES.has(entry.rule)) {
       if (typeof entry.match !== 'string') {
         throw new Error(
-          `${path}: allow-list entry for ${entry.path} needs "match", the exact text of the ` +
-            `${entry.rule} it clears`,
+          `${path}: an allow-list entry needs "match", the exact text of the ${entry.rule} ` +
+            'it clears',
         )
       }
       if (entry.match.length < MIN_MATCH_LENGTH) {
         throw new Error(
-          `${path}: allow-list entry for ${entry.path} has a "match" shorter than ` +
-            `${MIN_MATCH_LENGTH} characters; that excuses more than it clears`,
+          `${path}: an allow-list entry has a "match" shorter than ${MIN_MATCH_LENGTH} ` +
+            'characters; that excuses more than it clears',
         )
       }
     } else if (entry.match !== undefined) {
       throw new Error(
-        `${path}: allow-list entry for ${entry.path} cannot carry "match" for rule ` +
-          `"${entry.rule}"; only ${[...MATCH_REQUIRED_RULES].join(', ')} may`,
+        `${path}: an allow-list entry cannot carry "match" for a rule that has none; only ` +
+          `${[...MATCH_REQUIRED_RULES].join(', ')} may`,
       )
     }
   }
-  return entries
+  return parsed
 }
 
-/** The `match` values the allow-list file is allowed to quote. */
-function matchValuesOf(entries) {
-  return entries
-    .filter((entry) => entry && MATCH_REQUIRED_RULES.has(entry.rule))
-    .map((entry) => entry.match)
-    .filter((value) => typeof value === 'string' && value.length > 0)
-}
+/** The field of a `match` string in the raw text, so it can be blanked. */
+const MATCH_FIELD_PATTERN = /"match"[ \t]{0,4}:[ \t]{0,4}"((?:[^"\\]|\\.)*)"/g
 
 /**
- * Blanks the `match` values of the allow-list file, and only inside their own
- * `match` field: `source` and every other field are scanned like ordinary text.
- * Records any blanked value whose own text looks like a secret, because hiding
- * it from the scan must not hide the problem.
+ * Blanks the `match` values of the allow-list file at the place each one was
+ * parsed from, never by searching for equal text: `source` and every other
+ * field are scanned like ordinary text. The spans keep their length, so line
+ * numbers stay right. Records any blanked value whose own text looks like a
+ * secret, because hiding it from the scan must not hide the problem.
  */
-function maskAllowListMatches(text, entries) {
-  const values = new Set(matchValuesOf(entries))
+function maskAllowListMatches(text, allow) {
+  const expected = allowIndexOf(allow)
+    .entries.filter((entry) => MATCH_REQUIRED_RULES.has(entry.rule) && typeof entry.match === 'string')
+    .map((entry) => entry.match)
+  const spans = []
   const secretMatches = []
-  const masked = text.replace(/"match"\s*:\s*"((?:[^"\\]|\\.)*)"/g, (whole, body, offset) => {
+  let index = 0
+  for (const match of text.matchAll(MATCH_FIELD_PATTERN)) {
+    const body = match[1] ?? ''
+    const start = (match.index ?? 0) + match[0].length - 1 - body.length
+    const wanted = expected[index]
+    index += 1
+    if (wanted === undefined) continue
     let decoded
     try {
       decoded = JSON.parse('"' + body + '"')
     } catch {
-      return whole
+      continue
     }
-    if (!values.has(decoded)) return whole
+    if (decoded !== wanted) continue
     if (matchesPrivateKey(decoded) || matchesApiKey(decoded)) {
-      secretMatches.push({ value: decoded, offset })
+      secretMatches.push({ value: decoded, offset: start })
     }
-    return whole.replace(body, ' '.repeat(body.length))
-  })
-  return { text: masked, secretMatches }
+    spans.push({ start, length: body.length })
+  }
+  if (spans.length === 0) return { text, secretMatches }
+  const pieces = []
+  let cursor = 0
+  for (const span of spans) {
+    pieces.push(text.slice(cursor, span.start), ' '.repeat(span.length))
+    cursor = span.start + span.length
+  }
+  pieces.push(text.slice(cursor))
+  return { text: pieces.join(''), secretMatches }
 }
 
 /** True when a stand-alone string matches one of the key shapes. */
@@ -829,27 +1102,20 @@ function matchesPrivateKey(value) {
   return new RegExp(PRIVATE_KEY_PATTERN).test(value)
 }
 
-/** Lists tracked files relative to the repository root. */
-export function listTrackedFiles(root) {
-  const result = spawnSync('git', ['-C', root, 'ls-files', '-z'], { encoding: 'utf8' })
-  if (result.status !== 0) {
-    throw new Error(`git ls-files failed in ${root}: ${result.stderr || ''}`.trim())
-  }
-  return result.stdout.split('\0').filter((name) => name.length > 0)
-}
-
-/** Decodes a UTF-16 byte-order-marked buffer, or returns null. */
+/**
+ * Decodes a UTF-16 buffer with a byte-order mark: its text, 'binary' when the
+ * payload has an odd number of bytes and cannot be decoded, or null.
+ */
 function decodeUtf16(buffer) {
   if (buffer.length < 2) return null
-  if (buffer[0] === 0xff && buffer[1] === 0xfe) {
-    return buffer.subarray(2).toString('utf16le')
-  }
-  if (buffer[0] === 0xfe && buffer[1] === 0xff) {
-    const swapped = Buffer.from(buffer.subarray(2))
-    swapped.swap16()
-    return swapped.toString('utf16le')
-  }
-  return null
+  const little = buffer[0] === 0xff && buffer[1] === 0xfe
+  const big = buffer[0] === 0xfe && buffer[1] === 0xff
+  if (!little && !big) return null
+  if ((buffer.length - 2) % 2 !== 0) return 'binary'
+  if (little) return buffer.subarray(2).toString('utf16le')
+  const swapped = Buffer.from(buffer.subarray(2))
+  swapped.swap16()
+  return swapped.toString('utf16le')
 }
 
 /** True when the extension names a file this check reads as text. */
@@ -878,6 +1144,8 @@ function scanAllowListText(path, text, allow) {
  * A document is a finding by its name; a UTF-16 file by its mark; a text file
  * with a NUL byte (UTF-16 without a mark included) is scanned with the NULs
  * removed and reported as a binary document, so neither half is silent.
+ * A UTF-16 mark with an odd number of payload bytes cannot be decoded, so it is
+ * a binary document rather than an exception.
  */
 function classifyBlob(path, buffer, allow) {
   const digest = hashBytes(buffer)
@@ -888,6 +1156,12 @@ function classifyBlob(path, buffer, allow) {
   }
 
   const decoded = decodeUtf16(buffer)
+  if (decoded === 'binary') {
+    return [
+      ...scanNameRules(path, digest, allow),
+      { path, line: 0, rule: RULE.binaryDocument, match: '', sha256: digest },
+    ]
+  }
   if (decoded !== null) return scanText(path, decoded, allow)
 
   const body = buffer.toString('utf8')
@@ -899,7 +1173,7 @@ function classifyBlob(path, buffer, allow) {
       findings.push({ path, line: 0, rule: RULE.binaryDocument, match: '', sha256: digest })
       return dedupeFindings(findings.filter((finding) => !isAllowed(finding, allow)))
     }
-    if (isPublicImage(path)) return scanNameRules(path, digest, allow)
+    if (isPublicAsset(path)) return scanNameRules(path, digest, allow)
     const findings = [{ path, line: 0, rule: RULE.binaryDocument, match: '', sha256: digest }]
     findings.push(...scanNameRules(path, digest, []))
     return dedupeFindings(findings.filter((finding) => !isAllowed(finding, allow)))
@@ -920,16 +1194,121 @@ function dedupeFindings(findings) {
   return kept
 }
 
-/** Scans every tracked text file under root. */
+/**
+ * Findings that come from the path itself: a file whose name holds an address,
+ * a phone number or a key is a finding, because the name is committed too.
+ */
+function scanPathFindings(path) {
+  const findings = []
+  for (const { rule, pattern, find, accept } of CONTENT_RULES) {
+    for (const hit of find ? find(path) : regexHits(path, pattern)) {
+      const match = hit.match ?? { 0: hit.text, index: hit.index }
+      if (accept && !accept(match, path, [0], path, () => -1)) continue
+      findings.push({ path, line: 0, rule, match: hit.text, index: hit.index })
+    }
+  }
+  return findings
+}
+
+/** A path with its sensitive parts masked and every control character escaped. */
+function printablePath(path) {
+  const text = String(path)
+  let masked = ''
+  let cursor = 0
+  for (const { index, match } of scanPathFindings(text)) {
+    if (index < cursor) continue
+    masked += text.slice(cursor, index) + '***'
+    cursor = index + match.length
+  }
+  masked += text.slice(cursor)
+  let escaped = ''
+  for (const char of masked) {
+    const code = char.charCodeAt(0)
+    if (code < 0x20 || (code >= 0x7f && code <= 0x9f)) {
+      escaped += '\\x' + code.toString(16).padStart(2, '0')
+    } else if (code === 0x2028 || code === 0x2029) {
+      escaped += '\\u' + code.toString(16)
+    } else {
+      escaped += char
+    }
+  }
+  return escaped
+}
+
+/** The mode of a symbolic link in the index; a gitlink is a commit, not a blob. */
+const SYMLINK_MODE = '120000'
+const GITLINK_MODE = '160000'
+
+/** Runs a call and returns null when it throws. */
+function tryCall(call) {
+  try {
+    return call()
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Tracked paths with their index mode and blob id, so a file that is missing or
+ * unreadable in the working copy is read from the index instead.
+ */
+function listTrackedEntries(root) {
+  const result = spawnSync('git', ['-C', root, 'ls-files', '-s', '-z'], {
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  })
+  if (result.status !== 0) {
+    throw new Error(`git ls-files failed in ${root}: ${(result.stderr || '').trim()}`)
+  }
+  const entries = []
+  for (const record of result.stdout.split('\0')) {
+    const tab = record.indexOf('\t')
+    if (tab < 0) continue
+    const fields = record.slice(0, tab).split(' ')
+    entries.push({ path: record.slice(tab + 1), mode: fields[0] ?? '', blobId: fields[1] ?? '' })
+  }
+  return entries
+}
+
+/**
+ * Scans every tracked path under root. A symbolic link is never followed: its
+ * target text is scanned like a short text file. Anything that is neither a
+ * file nor a link is `unscannable`, and so is a path whose working copy cannot
+ * be read and whose index bytes cannot be read either.
+ */
 export function scanRepository(root, allow = []) {
   const findings = []
-  for (const path of listTrackedFiles(root)) {
-    const buffer = safeRead(join(root, path))
-    if (buffer === null) {
-      findings.push(...scanNameRules(path, '', allow))
+  const index = allowIndexOf(allow)
+  const readBlob = makeBlobReader(root)
+  for (const entry of listTrackedEntries(root)) {
+    findings.push(...scanPathFindings(entry.path))
+    const full = join(root, entry.path)
+    const stats = tryCall(() => lstatSync(full))
+    if (entry.mode === GITLINK_MODE || (stats !== null && !stats.isFile() && !stats.isSymbolicLink())) {
+      findings.push({ path: entry.path, line: 0, rule: RULE.unscannable })
       continue
     }
-    findings.push(...classifyBlob(path, buffer, allow))
+    if (entry.mode === SYMLINK_MODE || (stats !== null && stats.isSymbolicLink())) {
+      // A link's target text is scanned; the file it points at never is.
+      let target = tryCall(() => readlinkSync(full))
+      if (target === null) {
+        const bytes = entry.blobId.length > 0 ? readBlob(entry.blobId) : null
+        target = bytes === null ? null : bytes.toString('utf8')
+      }
+      if (target === null) {
+        findings.push({ path: entry.path, line: 0, rule: RULE.unscannable })
+      } else {
+        findings.push(...scanText(entry.path, target, index))
+      }
+      continue
+    }
+    let buffer = stats === null ? null : safeRead(full)
+    if (buffer === null && entry.blobId.length > 0) buffer = readBlob(entry.blobId)
+    if (buffer === null) {
+      findings.push({ path: entry.path, line: 0, rule: RULE.unscannable })
+      continue
+    }
+    findings.push(...classifyBlob(entry.path, buffer, index))
   }
   return dedupeFindings(findings)
 }
@@ -1076,6 +1455,7 @@ function makeBlobReader(root) {
  */
 export function scanHistory(root, base, allow = []) {
   const findings = []
+  allow = allowIndexOf(allow)
   const seen = new Set()
   const readBlob = makeBlobReader(root)
   const scanned = new Map()
@@ -1104,6 +1484,7 @@ export function scanHistory(root, base, allow = []) {
 
     for (const { status, path, blobId } of changedBlobs(root, sha, parents)) {
       if (status === 'D' || blobId.length === 0) continue
+      for (const finding of scanPathFindings(path)) push(finding, short, `path:${sha}`)
 
       const cacheKey = `${blobId}\u0000${path}`
       let blobFindings = scanned.get(cacheKey)
@@ -1124,18 +1505,10 @@ export function scanHistory(root, base, allow = []) {
   return findings
 }
 
-/** Escapes control characters so a path with a newline cannot split a line. */
-function printablePath(path) {
-  const text = String(path)
-  let escaped = ''
-  for (const char of text) {
-    const code = char.charCodeAt(0)
-    escaped += code < 0x20 || code === 0x7f ? '\\x' + code.toString(16).padStart(2, '0') : char
-  }
-  return escaped
-}
-
-/** Parses the CLI arguments; only --history takes a value. */
+/**
+ * Parses the CLI arguments; only --history takes a value. A bare `--history`
+ * means every commit, which is what a full check wants.
+ */
 function parseArgs(argv) {
   const options = { history: null }
   for (let i = 0; i < argv.length; i += 1) {
@@ -1143,7 +1516,8 @@ function parseArgs(argv) {
     if (arg === '--history') {
       const base = argv[i + 1]
       if (base === undefined || base.startsWith('-')) {
-        throw new Error('--history needs a base revision')
+        options.history = 'all'
+        continue
       }
       options.history = base
       i += 1
@@ -1167,8 +1541,26 @@ function fail(error) {
   process.exit(1)
 }
 
+/** The top of the repository that holds `from`, or null when there is none. */
+function repositoryRoot(from) {
+  const result = spawnSync('git', ['-C', from, 'rev-parse', '--show-toplevel'], { encoding: 'utf8' })
+  if (result.status !== 0) return null
+  const root = result.stdout.trim()
+  return root.length > 0 ? root : null
+}
+
+/** True when the clone holds only part of its history. */
+function isShallowRepository(root) {
+  const result = spawnSync('git', ['-C', root, 'rev-parse', '--is-shallow-repository'], {
+    encoding: 'utf8',
+  })
+  return result.status === 0 && result.stdout.trim() === 'true'
+}
+
 function main() {
-  const root = process.cwd()
+  // The check always covers the whole repository, also when it is started in a
+  // subfolder: the scan needs every tracked path, not the ones under the cwd.
+  const root = repositoryRoot(process.cwd()) ?? process.cwd()
   let options
   let allow
   try {
@@ -1177,6 +1569,14 @@ function main() {
   } catch (error) {
     fail(error)
     return
+  }
+
+  if (options.history !== null && isShallowRepository(root)) {
+    console.error(
+      'privacy: this is a shallow clone, so its history is incomplete; ' +
+        'fetch the full history first: git fetch --unshallow',
+    )
+    process.exit(1)
   }
 
   const lines = scanRepository(root, allow).map(

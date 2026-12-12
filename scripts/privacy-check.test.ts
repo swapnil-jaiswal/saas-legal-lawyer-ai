@@ -1,11 +1,47 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, expect, test } from 'vitest';
+
+// Third round (briefs/priv5-tests.md) on top of the second-round suite.
+//
+// Notes for the coder on the "looks like words" rule (decided change 2),
+// checked by hand against every example below:
+//  - As written, 'arziDraftsStorage2026' (a must-pass example) fails: after the
+//    split its last part is 'Storage2026', which mixes letters and digits in
+//    neither the v1 nor the 2026a style. Adjusted rule: a part made of a word
+//    (3 or more letters with a vowel) directly followed by a number of up to 4
+//    digits, optionally plus one letter, is split into the word and the number
+//    ('Storage2026' -> 'Storage' + '2026'; also 'Court2026x', 'Shade500',
+//    'Regular2' from the kept second-round cases). A part such as 'Xk29' (no
+//    word before the digits) is not split and still fails.
+//  - Empty parts (the leading '/' of '/drafts/list') are ignored.
+//  - "A short known part of up to 3 letters" is read as any letters-only part
+//    of up to 3 letters ('id', 'by', 'v'); the half-of-the-letters condition
+//    keeps random camel case ('xQvZkTb...') out. Every must-be-found example
+//    also fails under the stricter reading (a fixed list of known parts).
+//  - Vowels are a e i o u; no example depends on y.
+// looksLikeWordsReference() implements the rule with these adjustments and is
+// checked against both lists, so a wrong example fails there first.
+//
+// Old cases changed: 'KEY with three dashes', 'TOKEN with three underscores'
+// and 'KEY of digits only' were "not flagged"; under the word rule they do not
+// look like words and change 2 asks for three - or _ signs to be found, so
+// they moved to the found list.
 
 interface Finding {
   path: string;
@@ -103,6 +139,8 @@ function runCli(
     encoding: 'utf8',
     env: gitEnv(),
     maxBuffer: 64 * 1024 * 1024,
+    // A scan that blocks (on a FIFO, say) fails the test instead of hanging it.
+    timeout: 120_000,
   });
   return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 }
@@ -198,35 +236,78 @@ const hostileLines: ReadonlyArray<{ name: string; prefix: string; unit: string }
   { name: 'repeated citation openings', prefix: '', unit: `(${Y}) ` },
   { name: 'repeated digit groups', prefix: '', unit: '98 ' },
   { name: 'repeated refresh-token starts', prefix: '', unit: '1//' + '0' },
+  // Third round: JWT parts without a length limit, and the assignment scanner.
+  { name: 'one long JWT-like token', prefix: jwtStart, unit: 'Ab1_' },
+  { name: 'long JWT-like parts', prefix: '', unit: jwtStart + 'Ab1_'.repeat(2_000) + '.' },
+  { name: 'JWT-like parts of two', prefix: '', unit: jwtStart + 'Ab.' + jwtStart + 'Cd.' },
+  { name: 'compact nested objects', prefix: '', unit: `{a:{${kwLower.p}:'x'},` },
+  { name: 'repeated case labels', prefix: '', unit: "case 'a':" },
+  { name: 'repeated empty assignments', prefix: '', unit: `E_${kw.k}=\n` },
+  { name: 'repeated colons and newlines', prefix: '', unit: `env:\n  A_${kw.t}:` },
+  { name: 'a name then indentation before a quoted value', prefix: `API_${kw.k} =\n`, unit: ' ' },
+  { name: 'repeated names after one open quote', prefix: `${kwLower.p}: '`, unit: `${kwLower.t}= ` },
+  { name: 'one long quoted value', prefix: `${kwLower.p}: '`, unit: 'Ab1/' },
+  { name: 'repeated quoted names', prefix: '', unit: `"${kwLower.p}":"` },
+  { name: 'repeated unterminated quotes', prefix: '', unit: `${kwLower.s}='x\n` },
 ];
 
-/** The best of a few runs, so one slow tick of the machine does not decide. */
-function bestScanTime(text: string, runs = 3): number {
-  let best = Number.POSITIVE_INFINITY;
-  for (let run = 0; run < runs; run += 1) {
-    const start = performance.now();
-    scanText('docs/long.txt', text, []);
-    best = Math.min(best, performance.now() - start);
-  }
-  return best;
+/** A fixed amount of plain work, to tell a slow scanner from a busy machine. */
+function baselineMs(): number {
+  const start = performance.now();
+  const hash = createHash('sha256');
+  const block = Buffer.alloc(1 << 20, 7);
+  for (let i = 0; i < 16; i += 1) hash.update(block);
+  hash.digest();
+  return performance.now() - start;
+}
+
+let idleBaseline = Number.POSITIVE_INFINITY;
+
+beforeAll(() => {
+  for (let run = 0; run < 3; run += 1) idleBaseline = Math.min(idleBaseline, baselineMs());
+});
+
+function timeOnce(run: () => unknown): number {
+  const start = performance.now();
+  run();
+  return performance.now() - start;
+}
+
+function median(values: readonly number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.floor(sorted.length / 2)]!;
+}
+
+/**
+ * Decided change 10: 1 second at 200,000 characters, 3 seconds when CI is set
+ * or the first run was slow because the machine is busy (the fixed baseline
+ * work now takes clearly longer than it did when the suite started).
+ */
+function limitMs(firstRunMs: number): number {
+  if (process.env.CI) return 3_000;
+  if (firstRunMs >= 1_000 && baselineMs() > 1.5 * idleBaseline) return 3_000;
+  return 1_000;
+}
+
+/** Median of three runs for the 200,000 case; the doubled input may take 4x. */
+function expectLinearAndFast(scan: (text: string) => unknown, small: string, large: string): void {
+  const first = timeOnce(() => scan(small));
+  const limit = limitMs(first);
+  const smallMedian = median([first, timeOnce(() => scan(small)), timeOnce(() => scan(small))]);
+  expect(smallMedian).toBeLessThan(limit);
+  const largeMedian = median([0, 1, 2].map(() => timeOnce(() => scan(large))));
+  // The small absolute slack absorbs timer noise when both take milliseconds.
+  expect(largeMedian).toBeLessThan(4 * smallMedian + 40);
 }
 
 for (const { name, prefix, unit } of hostileLines) {
-  test(`scans a 200,000 character line of ${name} in under 1 second, linearly`, () => {
+  test(`scans 200,000 characters of ${name} in under 1 second, linearly`, () => {
     const small = hostile(prefix, unit, 200_000);
     const large = hostile(prefix, unit, 400_000);
     expect(small).toHaveLength(200_000);
     expect(large).toHaveLength(400_000);
-    const first = performance.now();
-    scanText('docs/long.txt', small, []);
-    expect(performance.now() - first).toBeLessThan(1_000);
-    const smallTime = bestScanTime(small);
-    expect(smallTime).toBeLessThan(1_000);
-    const largeTime = bestScanTime(large);
-    // About three times at most; the small absolute slack absorbs timer noise
-    // when both runs take only a few milliseconds.
-    expect(largeTime).toBeLessThan(3 * smallTime + 40);
-  }, 60_000);
+    expectLinearAndFast((text) => scanText('docs/long.txt', text, []), small, large);
+  }, 120_000);
 }
 
 test('indexes line starts once: many findings in one file stay fast', () => {
@@ -304,6 +385,13 @@ const apiKeyFlagged: ReadonlyArray<{ name: string; path: string; text: string }>
   { name: 'Google refresh token', path: 'docs/setup.md', text: 'refresh ' + '1//' + '0' + 'gAb1_-x9'.repeat(3) },
 ];
 
+test('api_key flagged: JSON Web Token with parts of any length (change 3)', () => {
+  for (const length of [401, 2_000, 20_000]) {
+    const token = [jwtStart + 'hbGci' + 'Q'.repeat(length), jwtStart + 'zdWIi' + 'R'.repeat(length), 'c2ln' + 'S'.repeat(length)].join('.');
+    expect([length, rulesOf('docs/setup.md', `token ${token} here`)]).toEqual([length, expect.arrayContaining(['api_key'])]);
+  }
+});
+
 for (const { name, path, text } of apiKeyFlagged) {
   test(`api_key flagged: ${name}`, () => {
     expect(rulesOf(path, text)).toContain('api_key');
@@ -337,6 +425,11 @@ const assignmentFlagged: ReadonlyArray<{ name: string; path: string; text: strin
   { name: 'SECRET before a suffix, quoted', path: 'src/config.ts', text: `const SESSION_${kw.s}_STAGING = '${passwordValue}';` },
   { name: 'KEY of exactly 20', path: 'deploy/settings.txt', text: `API_${kw.k}=${literalValue.slice(0, 20)}` },
   { name: 'KEY with two dashes', path: 'deploy/settings.txt', text: `API_${kw.k}=${'Xk29-vB7vB7-vB7vB7vB7'}` },
+  // Moved from the not-flagged list: they do not look like words (change 2).
+  { name: 'KEY with three dashes', path: 'src/config.ts', text: `const API_${kw.k} = '` + 'Xk29-vB7v-B7vB-7vB7vB7' + "';" },
+  { name: 'TOKEN with three underscores', path: 'src/config.ts', text: `const API_${kw.t} = '` + 'Xk29_vB7v_B7vB_7vB7vB7' + "';" },
+  { name: 'KEY of digits only', path: 'deploy/settings.txt', text: `API_${kw.k}=` + '1234567890'.repeat(3) },
+  { name: 'PASSPHRASE name, stricter like PASSWORD', path: 'deploy/settings.txt', text: `DB_PASS${'PHRASE'}=${passwordValue}` },
 ];
 
 // At least ten made-up random shapes that must still be found once the false
@@ -356,6 +449,157 @@ const randomShapes: ReadonlyArray<{ name: string; value: string }> = [
   { name: 'long random', value: 'mN3bV8cX' + '1zL6kJ4hG9fD2sA7pO5i' },
   { name: 'digits with few letters', value: '4821x9937' + '1k20576q3' },
 ];
+
+// Third round (decided change 2): random shapes that must be found for KEY,
+// TOKEN, SECRET and PASSWORD names, quoted and unquoted. A finding is either
+// secret_assignment or, where the value happens to match a key format, api_key.
+const newRandomShapes: ReadonlyArray<{ name: string; value: string }> = [
+  { name: 'base64 of 40 characters with slashes', value: 'kQ7v' + '/Zp2Xw9+Lr4T' + '/mB8nYc3Hd6Fs1Jg' + '/Ue5Ra0W' },
+  { name: 'a single run of digits', value: 'qXvTzKpWbRnM' + '48213957' + 'hJdLc' },
+  { name: 'mixed case without digits', value: 'xQvZkTbW' + 'nRpLmJhGfDsCyK' },
+  { name: 'three dashes', value: 'r5Tz-8KqW' + '-3nVb-6Ym1Jx' },
+  { name: 'three underscores', value: 'Hq4v_T8nB' + '_x2Lc_9Pd7Wy' },
+  { name: 'dashes and underscores', value: 'k3J9-x7Q2' + '_pW8m-4N1zR6' },
+  { name: 'lower-case letters without vowels', value: 'qzxwvtkrmb' + 'plndfghjcswx' },
+  { name: 'lower-case letters without sense', value: 'mxkqtbzrwpla' + 'ovjhndgfscrq' },
+  { name: 'lower-case hex of 40', value: '9f86d081884c' + '7d659a2feaa0' + 'c55ad015a3bf' + '4f1b' },
+  { name: 'upper-case hex', value: 'A3F9C2E7' + 'B1D4086F' + '5E2C9A71' },
+  { name: 'mixed case and digits, dotted', value: 'q8Zr2Lm5' + '.Tn9Wb4Hc7Jd1' },
+  { name: 'words glued to random parts', value: 'draft' + 'Q7xZ9kW2pR4vM8' },
+  { name: 'camel case with digit runs', value: 'aB3cD9eF2' + 'gH7iJ4kL8mN' },
+];
+
+const newRandomShapeNames: ReadonlyArray<{ name: string; path: string; build: (value: string) => string }> = [
+  { name: 'KEY unquoted', path: 'deploy/settings.txt', build: (value) => `API_${kw.k}=${value}` },
+  { name: 'KEY quoted', path: 'src/config.ts', build: (value) => `const c = { session${kwCamel.k}: "${value}" };` },
+  { name: 'TOKEN unquoted', path: 'deploy/settings.txt', build: (value) => `ACCESS_${kw.t}=${value}` },
+  { name: 'TOKEN quoted', path: 'src/config.ts', build: (value) => `const ACCESS_${kw.t} = '${value}';` },
+  { name: 'SECRET unquoted', path: 'deploy/settings.txt', build: (value) => `CLIENT_${kw.s}=${value}` },
+  { name: 'SECRET quoted', path: 'src/config.ts', build: (value) => `const CLIENT_${kw.s} = \`${value}\`;` },
+  { name: 'PASSWORD unquoted', path: 'deploy/settings.txt', build: (value) => `export DB_${kw.p}=${value}` },
+  { name: 'PASSWORD quoted', path: 'src/config.ts', build: (value) => `db${kwCamel.p}: '${value}'` },
+];
+
+test('the new random shapes: at least 12, with the kinds change 2 names', () => {
+  expect(newRandomShapes.length).toBeGreaterThanOrEqual(12);
+  const base64 = newRandomShapes.find((shape) => shape.name.startsWith('base64'))!.value;
+  expect(base64).toHaveLength(40);
+  expect(base64).toMatch(/^[A-Za-z0-9+/]+$/);
+  expect(base64.split('/').length).toBeGreaterThan(2);
+  const digitRuns = newRandomShapes.find((shape) => shape.name === 'a single run of digits')!.value.match(/\d+/g);
+  expect(digitRuns).toHaveLength(1);
+  expect(newRandomShapes.find((shape) => shape.name === 'mixed case without digits')!.value).toMatch(/^(?=.*[a-z])(?=.*[A-Z])[A-Za-z]+$/);
+  expect(newRandomShapes.find((shape) => shape.name === 'lower-case letters without sense')!.value).toMatch(/^[a-z]+$/);
+  expect(newRandomShapes.find((shape) => shape.name === 'lower-case hex of 40')!.value).toMatch(/^[0-9a-f]{40}$/);
+  for (const name of ['three dashes', 'three underscores']) {
+    expect(newRandomShapes.find((shape) => shape.name === name)!.value.replace(/[^-_]/g, '')).toHaveLength(3);
+  }
+  for (const { value } of [...randomShapes, ...newRandomShapes]) {
+    expect(value.length).toBeGreaterThanOrEqual(18);
+  }
+});
+
+for (const { name, value } of newRandomShapes) {
+  for (const builder of newRandomShapeNames) {
+    test(`random shape found: ${name}, ${builder.name}`, () => {
+      const rules = rulesOf(builder.path, builder.build(value));
+      expect(rules.some((rule) => rule === 'secret_assignment' || rule === 'api_key')).toBe(true);
+    });
+  }
+}
+
+/** The "looks like words" rule of change 2 with the adjustments in the header. */
+function looksLikeWordsReference(value: string, isKnownShort: (part: string) => boolean = () => true): boolean {
+  const parts = value
+    .split(/[-_./:]/)
+    .flatMap((part) => part.split(/(?<=[a-z])(?=[A-Z])/))
+    .flatMap((part) => {
+      const glued = /^([A-Za-z]{3,})(\d{1,4}[A-Za-z]?)$/.exec(part);
+      return glued !== null && /[aeiou]/i.test(glued[1]!) ? [glued[1]!, glued[2]!] : [part];
+    })
+    .filter((part) => part.length > 0);
+  if (parts.length === 0) return false;
+  let letters = 0;
+  let wordLetters = 0;
+  for (const part of parts) {
+    letters += part.replace(/[^A-Za-z]/g, '').length;
+    if (/^[A-Za-z]+$/.test(part)) {
+      const vowel = /[aeiou]/i.test(part);
+      const word = vowel && !/[^aeiou]{5}/i.test(part);
+      if (!word && !(part.length <= 3 && isKnownShort(part))) return false;
+      if (word && part.length >= 3) wordLetters += part.length;
+    } else if (!/^(\d{1,4}|[A-Za-z]\d{1,4}|\d{1,4}[A-Za-z])$/.test(part)) {
+      return false;
+    }
+  }
+  return wordLetters * 2 >= letters;
+}
+
+const strictKnownShort = (part: string): boolean => ['id', 'by', 'v', 'db', 'api', 'url', 'ui'].includes(part.toLowerCase());
+
+// Decided change 2: values that look like words pass for KEY and TOKEN names.
+const wordLikeValues: readonly string[] = [
+  'section-heading-2026a',
+  'arziDraftsStorage2026',
+  'matter-2026-01',
+  'arzi-device-id',
+  '/drafts/list',
+  'drafts/list/open',
+  'user.profile.name',
+  'theme-color-primary-500',
+];
+
+// Second-round KEY and TOKEN values kept as must-pass; they now pass by the word rule.
+const keptWordLikeValues: readonly string[] = [
+  'arzi-drafts-store-v1',
+  'matter-local-0001',
+  'matters/list/byCourt2026x',
+  'mattersListByCourt2026',
+  'space-inset-large-2026',
+  'colorPrimaryShade500',
+  'fonts/noto-sans/Regular2',
+  'abcdefghij'.repeat(3),
+];
+
+test('the reference reading of the word rule agrees with every example', () => {
+  for (const value of [...wordLikeValues, ...keptWordLikeValues]) {
+    expect([value, looksLikeWordsReference(value)]).toEqual([value, true]);
+  }
+  for (const { value } of [...randomShapes, ...newRandomShapes]) {
+    expect([value, looksLikeWordsReference(value)]).toEqual([value, false]);
+    expect([value, looksLikeWordsReference(value, strictKnownShort)]).toEqual([value, false]);
+  }
+  for (const value of ['Xk29-vB7v-B7vB-7vB7vB7', 'Xk29_vB7v_B7vB_7vB7vB7', '1234567890'.repeat(3), literalValue]) {
+    expect([value, looksLikeWordsReference(value)]).toEqual([value, false]);
+  }
+});
+
+const wordLikeBuilders: ReadonlyArray<{ path: string; build: (value: string) => string }> = [
+  { path: 'apps/web/src/i18n.ts', build: (value) => `const HEADING_${kw.k} = '${value}';` },
+  { path: 'apps/web/src/query.ts', build: (value) => `query${kwCamel.k}: "${value}",` },
+  { path: 'apps/web/src/theme.ts', build: (value) => `const SPACING_${kw.t} = '${value}';` },
+  { path: 'apps/web/src/theme.ts', build: (value) => `color${kwCamel.t}: \`${value}\`,` },
+  { path: 'config/app.json', build: (value) => `{ "device${kwCamel.k}": "${value}" }` },
+];
+
+for (const value of wordLikeValues) {
+  test(`looks like words, no finding for a quoted KEY or TOKEN value: ${value}`, () => {
+    for (const { path, build } of wordLikeBuilders) {
+      const rules = rulesOf(path, build(value));
+      expect(rules).not.toContain('secret_assignment');
+      expect(rules).not.toContain('api_key');
+    }
+  });
+}
+
+test('PASSWORD and SECRET names keep the stricter treatment: short random values are found', () => {
+  const short = 'q8Zr2Lm5' + 'Tn';
+  expect(rulesOf('deploy/settings.txt', `DB_${kw.p}=${short}`)).toContain('secret_assignment');
+  expect(rulesOf('src/config.ts', `const CLIENT_${kw.s} = '${short}';`)).toContain('secret_assignment');
+  expect(rulesOf('deploy/settings.txt', `DB_PASS${'PHRASE'}=${short}`)).toContain('secret_assignment');
+  // Too short for a KEY or TOKEN, as before.
+  expect(rulesOf('deploy/settings.txt', `API_${kw.k}=${short}`)).not.toContain('secret_assignment');
+});
 
 const randomShapeNames: ReadonlyArray<{ path: string; build: (value: string) => string }> = [
   { path: 'deploy/settings.txt', build: (value) => `API_${kw.k}=${value}` },
@@ -413,6 +657,94 @@ test('a placeholder on the next line is still not a finding', () => {
   );
 });
 
+// --- the assignment scanner (third round, decided change 5) ------------------
+
+const rnd = 'q8Zr2Lm5' + 'Tn9Wb4Hc7Jd1';
+
+const scannerFound: ReadonlyArray<{ name: string; path: string; text: string; line: number | null }> = [
+  { name: 'YAML env: then an indented assignment', path: 'deploy/app.yaml', text: `env:\n  API_${kw.t}: ${rnd}\n`, line: 2 },
+  { name: 'GitHub Actions env: then a quoted value', path: '.github/workflows/deploy.yml', text: `jobs:\n  ci:\n    env:\n      CLIENT_${kw.s}: '${rnd}'\n`, line: 4 },
+  { name: 'docker-compose environment: then a mapping', path: 'docker-compose.yml', text: `services:\n  relay:\n    environment:\n      DB_${kw.p}: ${passwordValue}\n`, line: 4 },
+  { name: 'docker-compose environment: then a list item', path: 'docker-compose.yml', text: `services:\n  relay:\n    environment:\n      - DB_${kw.p}=${passwordValue}\n`, line: 4 },
+  { name: "case 'a': then an assignment on the same line", path: 'src/pick.ts', text: `switch (k) {\n  case 'a': ${kwLower.s} = '${rnd}'; break;\n}\n`, line: 2 },
+  { name: "case 'a': then an assignment on the next line", path: 'src/pick.ts', text: `switch (k) {\n  case 'a':\n    api${kwCamel.t} = '${rnd}';\n}\n`, line: 3 },
+  { name: 'an empty KEY= line then another assignment', path: 'deploy/settings.txt', text: `EMPTY_${kw.k}=\nDB_${kw.p}=${passwordValue}\n`, line: 2 },
+  { name: 'an empty KEY: line then a YAML assignment', path: 'deploy/app.yaml', text: `EMPTY_${kw.k}:\nCLIENT_${kw.s}: ${rnd}\n`, line: 2 },
+  { name: 'nested compact object', path: 'src/config.ts', text: `const cfg={auth:{${kwLower.p}:'${rnd}'}};`, line: 1 },
+  { name: 'deeper compact object', path: 'src/config.ts', text: `const cfg={a:{b:{c:{api${kwCamel.k}:"${rnd}"}}}};`, line: 1 },
+  { name: 'compact JSON', path: 'config/app.json', text: `{"auth":{"${kwLower.t}":"${rnd}"}}`, line: 1 },
+  { name: 'quoted value after 40 spaces on the next line', path: 'src/config.ts', text: `const API_${kw.k} =\n${' '.repeat(40)}'${rnd}';\n`, line: null },
+  { name: 'quoted value after 20 tabs on the next line', path: 'src/config.ts', text: `const CLIENT_${kw.s} =\n${'\t'.repeat(20)}"${rnd}";\n`, line: null },
+  { name: 'quoted value after 500 spaces on the next line', path: 'config/app.yaml', text: `auth-${kwLower.t}:\n${' '.repeat(500)}'${rnd}'\n`, line: null },
+];
+
+for (const { name, path, text, line } of scannerFound) {
+  test(`secret_assignment found by the scanner: ${name}`, () => {
+    const lines = scanText(path, text, [])
+      .filter((f) => f.rule === 'secret_assignment')
+      .map((f) => f.line);
+    expect(lines.length).toBeGreaterThan(0);
+    if (line !== null) {
+      expect(lines).toContain(line);
+    } else {
+      for (const found of lines) expect([1, 2]).toContain(found);
+    }
+  });
+}
+
+test('an empty assignment line is not itself a finding', () => {
+  const findings = scanText('deploy/settings.txt', `EMPTY_${kw.k}=\nDB_${kw.p}=${passwordValue}\n`, []);
+  expect(findings).not.toContainEqual({ path: 'deploy/settings.txt', line: 1, rule: 'secret_assignment' });
+});
+
+const compactSlots: ReadonlyArray<(value: string) => string> = [
+  (value) => `auth:{${kwLower.p}:'${value}'}`,
+  (value) => `api:{${kwLower.t}:'${value}'}`,
+  (value) => `db:{${kwLower.s}:"${value}"}`,
+  (value) => `c:{session${kwCamel.k}:\`${value}\`}`,
+];
+
+test('several secrets on one line: each one is judged on its own', () => {
+  const placeholder = '<placeholder>';
+  const line = (real: number): string =>
+    `const cfg={${compactSlots.map((slot, index) => slot(index === real ? rnd : placeholder)).join(',')}};`;
+  expect(rulesOf('src/config.ts', line(-1))).not.toContain('secret_assignment');
+  for (let real = 0; real < compactSlots.length; real += 1) {
+    expect([real, rulesOf('src/config.ts', line(real))]).toEqual([real, expect.arrayContaining(['secret_assignment'])]);
+  }
+  const text = [line(0), line(1), line(2), line(3)].join('\n') + '\n';
+  const lines = scanText('src/config.ts', text, [])
+    .filter((f) => f.rule === 'secret_assignment')
+    .map((f) => f.line);
+  expect([...new Set(lines)].sort()).toEqual([1, 2, 3, 4]);
+});
+
+test('a value on the next line counts only when it starts with a quote', () => {
+  for (const text of [
+    `API_${kw.t}=\n${rnd}\n`,
+    `const c = {\n  api${kwCamel.t}:\n    ${rnd},\n};\n`,
+    `CLIENT_${kw.s}:\n  ${rnd}\n`,
+  ]) {
+    expect([text, rulesOf('deploy/settings.txt', text)]).toEqual([text, expect.not.arrayContaining(['secret_assignment'])]);
+  }
+});
+
+test('quoted values have no 300 character limit; long ones are judged on their first 8,192', () => {
+  for (const length of [301, 1_000, 8_192, 20_000]) {
+    const value = rnd.repeat(Math.ceil(length / rnd.length)).slice(0, length);
+    for (const text of [
+      `const DB_${kw.p} = '${value}';`,
+      `const API_${kw.k} = "${value}";`,
+      `{ "access${kwCamel.t}": "${value}" }`,
+    ]) {
+      expect([length, rulesOf('src/config.ts', text)]).toEqual([length, expect.arrayContaining(['secret_assignment'])]);
+    }
+  }
+  // Without a closing quote the value is read to the end of the line.
+  const open = scanText('src/config.ts', `const DB_${kw.p} = '${rnd}\nnext line\n`, []);
+  expect(open).toContainEqual({ path: 'src/config.ts', line: 1, rule: 'secret_assignment' });
+});
+
 const assignmentNotFlagged: ReadonlyArray<{ name: string; path: string; text: string }> = [
   // The three examples the first round named as must pass.
   { name: 'must pass: storage key name', path: 'apps/web/src/store.ts', text: "STORAGE_KEY = 'arzi-drafts-store-v1'" },
@@ -433,9 +765,6 @@ const assignmentNotFlagged: ReadonlyArray<{ name: string; path: string; text: st
   { name: 'PASSWORD of 7 characters', path: 'deploy/settings.txt', text: `DB_${kw.p}=` + 'Tr0u' + 'b4!' },
   { name: 'KEY of 19 characters', path: 'deploy/settings.txt', text: `API_${kw.k}=${literalValue.slice(0, 19)}` },
   { name: 'KEY of letters only', path: 'deploy/settings.txt', text: `API_${kw.k}=` + 'abcdefghij'.repeat(3) },
-  { name: 'KEY of digits only', path: 'deploy/settings.txt', text: `API_${kw.k}=` + '1234567890'.repeat(3) },
-  { name: 'KEY with three dashes', path: 'src/config.ts', text: `const API_${kw.k} = '` + 'Xk29-vB7v-B7vB-7vB7vB7' + "';" },
-  { name: 'TOKEN with three underscores', path: 'src/config.ts', text: `const API_${kw.t} = '` + 'Xk29_vB7v_B7vB_7vB7vB7' + "';" },
   { name: 'unquoted value after a lower-case name', path: 'deploy/settings.yaml', text: `auth-${kwLower.t}: ${literalValue}` },
   { name: 'KEY not a word in the name', path: 'deploy/settings.txt', text: `${kw.k}BOARD_LAYOUT=${literalValue}` },
   // A bare identifier, a call or a type on the right.
@@ -656,6 +985,14 @@ for (const path of binaryDocuments) {
 
 test('images under apps/web/public/ are not binary documents', () => {
   for (const path of [
+    'apps/web/public/anim.gif',
+    'apps/web/public/img/hero.avif',
+    'apps/web/public/favicon.ico',
+    'apps/web/public/FAVICON.ICO',
+    'apps/web/public/logo.svg',
+    'apps/web/public/fonts/Inter.woff',
+    'apps/web/public/fonts/Inter.woff2',
+    'apps/web/public/fonts/INTER.WOFF2',
     'apps/web/public/icon.png',
     'apps/web/public/img/hero.webp',
     'apps/web/public/photo.jpg',
@@ -664,6 +1001,19 @@ test('images under apps/web/public/ are not binary documents', () => {
   ]) {
     expect(rulesOf(path, '')).not.toContain('binary_document');
   }
+});
+
+test('apps/web/public/: images and fonts pass, key material does not (change 9)', () => {
+  for (const path of ['apps/web/public/favicon.ico', 'apps/web/public/fonts/Inter.woff2', 'apps/web/public/anim.gif']) {
+    // Binary bytes in an image or font are not a text file with NUL bytes.
+    expect([path, scanText(path, '\u0000\u0001\u0002\u0000', [])]).toEqual([path, []]);
+  }
+  for (const path of ['apps/web/public/certs/app.p12', 'apps/web/public/server.pem', 'apps/web/public/release.keystore']) {
+    expect(rulesOf(path, '')).toContain('secret_file');
+  }
+  // An .svg is text: its content is scanned.
+  expect(rulesOf('apps/web/public/logo.svg', `<svg><title>${otherEmail}</title></svg>`)).toContain('email');
+  expect(rulesOf('apps/web/public/logo.svg', '<svg><title>Arzi</title></svg>')).toEqual([]);
 });
 
 test('binary_document is not cleared by an entry without sha256', () => {
@@ -787,7 +1137,27 @@ const spaceRuns: ReadonlyArray<{ name: string; run: string }> = [
   { name: 'two no-break spaces', run: nbsp + nbsp },
   { name: 'a long run of spaces', run: ' '.repeat(9) },
   { name: 'mixed spaces and no-break spaces', run: ' ' + nbsp + '  ' + nbsp + ' ' },
+  // Third round, decided change 8.
+  { name: 'narrow no-break spaces', run: '\u202f' },
+  { name: 'thin spaces', run: '\u2009' },
+  { name: 'thin, narrow and plain spaces', run: '\u2009 \u202f' },
 ];
+
+test('secret_assignment flagged: a password that only starts like a template', () => {
+  for (const start of ['$', '(', '[', '{']) {
+    const value = [start, 'M7q4', '!rZ9', 'w2Vk8'].join('');
+    expect(scanText('src/a.ts', `const password = '${value}'\n`, [])).toContainEqual({ path: 'src/a.ts', line: 1, rule: 'secret_assignment' });
+  }
+  for (const value of ['${' + 'DB_PASSWORD}', '$(' + 'cat file)', '{{ ' + 'password }}', '$' + 'DB_PASSWORD']) {
+    expect(scanText('src/a.ts', `const password = '${value}'\n`, [])).toEqual([]);
+  }
+});
+
+test('citation flagged: the compact form without spaces', () => {
+  for (const text of [`[${Y}]${N}SCR${N}`, `See [${Y}]${N}SCR${N}, para 9.`]) {
+    expect(scanText('docs/notes.md', `intro\n${text}\n`, [])).toContainEqual({ path: 'docs/notes.md', line: 2, rule: 'citation' });
+  }
+});
 
 for (const text of citationFlagged.filter((value) => value.includes(' '))) {
   for (const { name, run } of spaceRuns) {
@@ -945,6 +1315,122 @@ test('loadAllowList: a match only on text rules, at least 6 characters; unknown 
   }
 });
 
+// --- allow-list, third round (decided change 6) -------------------------------
+
+test('loadAllowList: only a plain array of entries; other shapes and unknown fields are refused', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'arzi-allow-'));
+  const file = join(dir, 'privacy-allow.json');
+  const write = (value: unknown): void => writeFileSync(file, JSON.stringify(value));
+  const good: AllowEntry = { path: 'docs/notes.md', rule: 'citation', source: 'recorded', match: citation };
+  try {
+    write([good]);
+    expect(loadAllowList(file)).toEqual([good]);
+    write([]);
+    expect(loadAllowList(file)).toEqual([]);
+    for (const shape of [
+      {},
+      { entries: [good] },
+      good,
+      null,
+      'text',
+      42,
+      true,
+      [good, 'x'],
+      [good, null],
+      [good, 7],
+      [[good]],
+      [{ ...good, note: 'extra' }],
+      [{ ...good, comment: 'extra' }],
+      [{ ...good, Match: citation }],
+    ]) {
+      write(shape);
+      expect(() => loadAllowList(file), JSON.stringify(shape)).toThrow();
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('loadAllowList: error messages never quote the file content', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'arzi-allow-'));
+  const file = join(dir, 'privacy-allow.json');
+  const marker = 'Qz9' + 'vKmarker';
+  const broken: string[] = [
+    `[{"path":"docs/x.md","rule":"email","source":"${otherEmail} ${marker}","match":"${clerkEmail}"`,
+    `[{ ${marker} }]`,
+    `${marker}`,
+    JSON.stringify({ note: `${marker} ${otherEmail}` }),
+    JSON.stringify([{ path: 'docs/x.md', rule: 'email', source: 'recorded', match: clerkEmail, note: marker }]),
+    JSON.stringify([{ path: 'docs/x.md', rule: `zz_${marker}`, source: 'recorded', match: clerkEmail }]),
+    JSON.stringify([{ path: 'docs/x.md', rule: 'citation', source: 'recorded', match: marker.slice(0, 5) }]),
+  ];
+  try {
+    for (const text of broken) {
+      writeFileSync(file, text);
+      let message = '';
+      try {
+        loadAllowList(file);
+      } catch (error) {
+        message = error instanceof Error ? `${error.message}\n${error.stack ?? ''}` : String(error);
+      }
+      expect(message.length, text).toBeGreaterThan(0);
+      for (const secret of [marker, marker.slice(0, 5), otherEmail, clerkEmail]) {
+        expect(message.includes(secret), `${text} -> ${message}`).toBe(false);
+      }
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('allow-list entries are looked up in a map: 5,000 entries and a 200,000 character line stay fast', () => {
+  const path = 'docs/long.txt';
+  const address = (index: number): string => `user${String(index).padStart(5, '0')}` + at + 'example.org';
+  const entries: AllowEntry[] = Array.from({ length: 5_000 }, (_, index) => ({
+    path,
+    rule: 'email',
+    source: 'recorded',
+    match: address(index),
+  }));
+  const allowedLine = (count: number): string =>
+    Array.from({ length: count }, (_, index) => address(index % 5_000)).join(' ');
+  const small = allowedLine(10_000);
+  const large = allowedLine(20_000);
+  expect(small.length).toBeGreaterThanOrEqual(200_000);
+  // Every address is recorded: nothing is reported.
+  expect(scanText(path, small, entries)).toEqual([]);
+  // One address more is reported.
+  expect(rulesOf(path, `${small} ${address(5_000)}`, entries)).toContain('email');
+  expectLinearAndFast((text) => scanText(path, text, entries), small, large);
+}, 120_000);
+
+test('a quoted name: the assignment as it stands clears it, with or without the opening quote', () => {
+  const path = 'config/app.json';
+  const name = `db${kwCamel.p}`;
+  for (const [text, assignment] of [
+    [`{ "${name}": "${rnd}" }`, `"${name}": "${rnd}"`],
+    [`{"${kwLower.p}":"${rnd}"}`, `"${kwLower.p}":"${rnd}"`],
+  ] as const) {
+    expect(rulesOf(path, text)).toContain('secret_assignment');
+    const entry: AllowEntry = { path, rule: 'secret_assignment', source: 'recorded', match: assignment };
+    expect(rulesOf(path, text, [entry])).not.toContain('secret_assignment');
+    expect(rulesOf(path, text, [{ ...entry, match: assignment.slice(1) }])).not.toContain('secret_assignment');
+    // Not the bare value, nor a changed spelling.
+    expect(rulesOf(path, text, [{ ...entry, match: rnd }])).toContain('secret_assignment');
+    expect(rulesOf(path, text, [{ ...entry, match: assignment.replace(/"/g, '') }])).toContain('secret_assignment');
+  }
+});
+
+test('scanText stays pure: the same answer twice, frozen entries untouched', () => {
+  const allow = Object.freeze([
+    Object.freeze({ path: 'docs/notes.md', rule: 'citation', source: 'recorded', match: citation }),
+  ]) as readonly AllowEntry[];
+  const text = `See ${citation}.\nCall ${phone}\n`;
+  const first = scanText('docs/notes.md', text, allow);
+  expect(scanText('docs/notes.md', text, allow)).toEqual(first);
+  expect(first).toEqual([{ path: 'docs/notes.md', line: 2, rule: 'phone' }]);
+});
+
 // --- lockfile ---------------------------------------------------------------
 
 // Base64 integrity value holding key shapes between '/' separators: it is
@@ -1053,6 +1539,8 @@ test('the header comment lists the accepted limits', () => {
   expect(header).toMatch(/CI/);
   expect(header).toMatch(/push/i);
   expect(header).toMatch(/local/i);
+  // Third round, decided change 2: a password made of real words passes.
+  expect(header).toMatch(/password[^.]{0,120}(real |dictionary |plain )?words|words[^.]{0,120}password/i);
 });
 
 test('the script has no dependencies: node: built-ins only', () => {
@@ -1842,3 +2330,319 @@ test('CLI --history reports author and committer addresses that are not noreply,
     rmSync(dir, { recursive: true, force: true });
   }
 }, 60_000);
+
+// --- third round: CLI ---------------------------------------------------------
+
+test('CLI: a broken allow-list fails without quoting its content', () => {
+  const dir = initRepo();
+  try {
+    writeRepoFile(dir, 'README.md', '# Repo\n');
+    const marker = 'Qz9' + 'vKmarker';
+    for (const text of [
+      `[{"path":"README.md","rule":"email","source":"${marker}","match":"${clerkEmail}"`,
+      JSON.stringify({ entries: [{ path: 'README.md', rule: 'email', source: marker, match: clerkEmail }] }),
+      JSON.stringify([{ path: 'README.md', rule: 'email', source: 'recorded', match: clerkEmail, note: marker }]),
+    ]) {
+      writeRepoFile(dir, 'scripts/privacy-allow.json', text);
+      runGit(dir, ['add', '-A']);
+      const result = runCli(dir);
+      expect(result.status).toBe(1);
+      expect(result.stdout).not.toContain('privacy: 0 findings');
+      const out = result.stdout + result.stderr;
+      expect(out).not.toContain(marker);
+      expect(out).not.toContain(clerkEmail);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 60_000);
+
+test('CLI: allow-list masking follows the parsed place of each match, not equal text', () => {
+  const dir = initRepo();
+  try {
+    writeRepoFile(dir, 'README.md', '# Repo\n');
+    writeRepoFile(dir, 'docs/notes.md', `See ${citation}.\n`);
+    const entries: AllowEntry[] = [
+      { path: 'docs/notes.md', rule: 'citation', source: 'recorded', match: citation },
+      // The same text as a whole source value: it is scanned.
+      { path: 'docs/contact.md', rule: 'email', source: citation, match: clerkEmail },
+    ];
+    // Pretty: the source line is reported, the match lines are not.
+    const pretty = JSON.stringify(entries, null, 2) + '\n';
+    writeRepoFile(dir, 'scripts/privacy-allow.json', pretty);
+    runGit(dir, ['add', '-A']);
+    const first = runCli(dir);
+    expect(first.status).toBe(1);
+    const sourceLine = pretty.split('\n').findIndex((line) => line.includes('"source"') && line.includes('SCC')) + 1;
+    expect(sourceLine).toBeGreaterThan(0);
+    expect(first.stdout).toContain(`scripts/privacy-allow.json:${sourceLine} citation`);
+    expect(first.stdout).not.toMatch(/^scripts\/privacy-allow\.json:\d+ email$/m);
+    expect(first.stdout).not.toMatch(/^docs\/notes\.md:/m);
+
+    // Compact, everything on one line: still only the match values are blanked.
+    writeRepoFile(dir, 'scripts/privacy-allow.json', JSON.stringify(entries));
+    runGit(dir, ['add', '-A']);
+    const compact = runCli(dir);
+    expect(compact.status).toBe(1);
+    expect(compact.stdout).toContain('scripts/privacy-allow.json:1 citation');
+    expect(compact.stdout).not.toContain('scripts/privacy-allow.json:1 email');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 60_000);
+
+test('CLI --history fails in a shallow clone and says to fetch the full history', () => {
+  const dir = initRepo();
+  const parent = mkdtempSync(join(tmpdir(), 'arzi-shallow-'));
+  try {
+    writeRepoFile(dir, 'README.md', '# Repo\n');
+    commitAll(dir, 'one');
+    writeRepoFile(dir, 'a.txt', 'a\n');
+    commitAll(dir, 'two');
+    writeRepoFile(dir, 'b.txt', 'b\n');
+    commitAll(dir, 'three');
+    const shallow = join(parent, 'shallow');
+    runGit(parent, ['clone', '-q', '--depth', '1', `file://${dir}`, shallow]);
+    expect(runGit(shallow, ['rev-parse', '--is-shallow-repository'])).toBe('true');
+
+    for (const args of [['--history', 'all'], ['--history', '0'.repeat(40)], ['--history', 'HEAD~1']]) {
+      const result = runCli(shallow, args);
+      expect(result.status).toBe(1);
+      expect(result.stdout).not.toContain('privacy: 0 findings');
+      expect(result.stdout + result.stderr).toMatch(/shallow|full history|unshallow|fetch-depth/i);
+      expect(result.stdout + result.stderr).toMatch(/fetch/i);
+    }
+    // The tree scan still works in a shallow clone.
+    expect(runCli(shallow).status).toBe(0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(parent, { recursive: true, force: true });
+  }
+}, 60_000);
+
+test('CLI: a symbolic link is never followed; its target text is scanned', () => {
+  const dir = initRepo();
+  const outside = mkdtempSync(join(tmpdir(), 'arzi-outside-'));
+  try {
+    writeRepoFile(dir, 'README.md', '# Repo\n');
+    writeRepoFile(dir, 'notes.txt', `first line\nCall ${phone}\n`);
+    writeFileSync(join(outside, 'private.txt'), `first line\nCall ${phone}\nWrite to ${clerkEmail}\n`);
+    mkdirSync(join(dir, 'docs'), { recursive: true });
+    symlinkSync('../notes.txt', join(dir, 'docs', 'inside.txt'));
+    symlinkSync(join(outside, 'private.txt'), join(dir, 'docs', 'outside.txt'));
+    symlinkSync(otherEmail, join(dir, 'docs', 'mail-link'));
+    symlinkSync('..', join(dir, 'docs', 'up'));
+    runGit(dir, ['add', '-A']);
+
+    const result = runCli(dir);
+    expect(result.status).toBe(1);
+    const out = result.stdout;
+    expect(out).toContain('notes.txt:2 phone');
+    expect(out).toMatch(/^docs\/mail-link:1 email$/m);
+    expect(out).not.toMatch(/^docs\/inside\.txt:\d+ phone/m);
+    expect(out).not.toMatch(/^docs\/outside\.txt:\d+ (phone|email)/m);
+    expect(out).not.toMatch(/^docs\/up\//m);
+    expect(linesMatching(out, / phone$/)).toEqual(['notes.txt:2 phone']);
+    expect(out).not.toMatch(/unscannable/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
+  }
+}, 60_000);
+
+test('CLI: a tracked path that is neither a file nor a link is unscannable', () => {
+  const dir = initRepo();
+  try {
+    writeRepoFile(dir, 'README.md', '# Repo\n');
+    writeRepoFile(dir, 'docs/pipe', 'placeholder\n');
+    runGit(dir, ['add', '-A']);
+    rmSync(join(dir, 'docs', 'pipe'));
+    const fifo = spawnSync('mkfifo', [join(dir, 'docs', 'pipe')]);
+    expect(fifo.status).toBe(0);
+
+    const result = runCli(dir);
+    expect(result.status).toBe(1);
+    expect(result.stdout).toMatch(/^docs\/pipe:\d+ unscannable$/m);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 60_000);
+
+test('CLI: a tracked file missing or unreadable in the working copy is read from the index', () => {
+  const dir = initRepo();
+  try {
+    writeRepoFile(dir, 'README.md', '# Repo\n');
+    writeRepoFile(dir, 'missing.txt', `first line\nCall ${phone}\n`);
+    writeRepoFile(dir, 'locked.txt', `Write to ${otherEmail}\n`);
+    writeRepoFile(dir, 'gone.txt', `gone text ${'7c1e'}\n`);
+    runGit(dir, ['add', '-A']);
+    rmSync(join(dir, 'missing.txt'));
+    chmodSync(join(dir, 'locked.txt'), 0o000);
+    // Neither in the working copy nor in the object store.
+    const blob = runGit(dir, ['rev-parse', ':gone.txt']);
+    rmSync(join(dir, 'gone.txt'));
+    rmSync(join(dir, '.git', 'objects', blob.slice(0, 2), blob.slice(2)), { force: true });
+
+    const result = runCli(dir);
+    chmodSync(join(dir, 'locked.txt'), 0o644);
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain('missing.txt:2 phone');
+    expect(result.stdout).toContain('locked.txt:1 email');
+    expect(result.stdout).toMatch(/^gone\.txt:\d+ unscannable$/m);
+    expect(result.stderr).not.toMatch(/\bat .*privacy-check\.mjs:\d+/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 60_000);
+
+test('CLI: UTF-16 of odd length is binary_document, never an exception', () => {
+  const dir = initRepo();
+  try {
+    writeRepoFile(dir, 'README.md', '# Repo\n');
+    writeRepoFile(dir, 'docs/odd-le.txt', Buffer.from([0xff, 0xfe, 0x41, 0x00, 0x42]));
+    writeRepoFile(dir, 'docs/odd-be.txt', Buffer.from([0xfe, 0xff, 0x00, 0x41, 0x00]));
+    writeRepoFile(dir, 'docs/bom-only.md', Buffer.from([0xff, 0xfe, 0x41]));
+    runGit(dir, ['add', '-A']);
+    const base = commitAll(dir, 'odd utf-16');
+    writeRepoFile(dir, 'docs/odd-later.txt', Buffer.from([0xff, 0xfe, 0x43, 0x00, 0x44]));
+    commitAll(dir, 'later');
+
+    const result = runCli(dir);
+    expect(result.status).toBe(1);
+    for (const path of ['docs/odd-le.txt', 'docs/odd-be.txt', 'docs/bom-only.md', 'docs/odd-later.txt']) {
+      expect(result.stdout).toMatch(new RegExp(`^${escapeRegExp(path)}:\\d+ binary_document$`, 'm'));
+    }
+    expect(result.stderr).not.toMatch(/Error|\bat .*\.mjs:\d+/);
+    expect(lastLine(result.stdout)).toMatch(/privacy: \d+ findings/);
+
+    const history = runCli(dir, ['--history', `${base}~0`]);
+    expect(history.stderr).not.toMatch(/Error|\bat .*\.mjs:\d+/);
+    expect(history.stdout).toMatch(/^docs\/odd-later\.txt:\d+ binary_document \(commit /m);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 60_000);
+
+test('CLI works on the whole repository when started in a subfolder', () => {
+  const dir = initRepo();
+  try {
+    writeRepoFile(dir, 'README.md', '# Repo\n');
+    writeRepoFile(dir, 'notes.txt', `first line\nCall ${phone}\n`);
+    writeRepoFile(dir, 'docs/deep/mail.txt', `Write to ${otherEmail}\n`);
+    writeRepoFile(dir, 'docs/deep/cite.md', `See ${citation}.\n`);
+    const entry: AllowEntry = { path: 'docs/deep/cite.md', rule: 'citation', source: 'recorded', match: citation };
+    writeRepoFile(dir, 'scripts/privacy-allow.json', JSON.stringify([entry], null, 2) + '\n');
+    runGit(dir, ['add', '-A']);
+    const base = commitAll(dir, 'base');
+    writeRepoFile(dir, 'other/later.txt', `Call ${phone}\n`);
+    commitAll(dir, 'later');
+
+    for (const cwd of [dir, join(dir, 'docs'), join(dir, 'docs', 'deep')]) {
+      const result = runCli(cwd);
+      expect(result.status).toBe(1);
+      expect(result.stdout).toContain('notes.txt:2 phone');
+      expect(result.stdout).toContain('docs/deep/mail.txt:1 email');
+      expect(result.stdout).toContain('other/later.txt:1 phone');
+      expect(result.stdout).not.toContain('citation');
+      expect(lastLine(result.stdout)).toContain('privacy: 3 findings');
+
+      const history = runCli(cwd, ['--history', base]);
+      expect(history.stdout).toMatch(/^other\/later\.txt:1 phone \(commit /m);
+      expect(lastLine(history.stdout)).toMatch(commitsLine(1));
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 120_000);
+
+test('CLI: a path holding an email, phone or key is a finding, printed with that part as ***', () => {
+  const dir = initRepo();
+  try {
+    writeRepoFile(dir, 'README.md', '# Repo\n');
+    writeRepoFile(dir, `docs/${otherEmail}.txt`, 'clean text\n');
+    writeRepoFile(dir, `docs/call-${mobile}.txt`, `first line\nWrite to ${clerkEmail}\n`);
+    writeRepoFile(dir, `keys/${anthropicKey}.txt`, 'clean text\n');
+    runGit(dir, ['add', '-A']);
+    const base = commitAll(dir, 'awkward names');
+    runGit(dir, ['rm', '-q', '-r', 'docs', 'keys']);
+    commitAll(dir, 'remove them');
+
+    const check = (out: string): void => {
+      for (const secret of [otherEmail, mobile, mobileHead + mobileTail, anthropicKey, anthropicKey.slice(0, 12)]) {
+        expect(out).not.toContain(secret);
+      }
+      // The address pattern may take the extension with it: docs/*** or docs/***.txt.
+      expect(out).toMatch(/^docs\/\*\*\*(\.txt)?:\d+ \w+/m);
+      expect(out).toMatch(/^docs\/call-\*\*\*\.txt:\d+ \w+/m);
+      expect(out).toMatch(/^docs\/call-\*\*\*\.txt:2 email/m);
+      expect(out).toMatch(/^keys\/\*\*\*\.txt:\d+ \w+/m);
+    };
+
+    runGit(dir, ['checkout', '-q', base]);
+    const tree = runCli(dir);
+    expect(tree.status).toBe(1);
+    check(tree.stdout + tree.stderr);
+
+    runGit(dir, ['checkout', '-q', '-']);
+    const history = runCli(dir, ['--history', 'all']);
+    expect(history.status).toBe(1);
+    check(history.stdout + history.stderr);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 60_000);
+
+test('CLI escapes C1 controls, U+2028 and U+2029 in printed paths: one finding, one line', () => {
+  const dir = initRepo();
+  try {
+    writeRepoFile(dir, 'README.md', '# Repo\n');
+    const names = ['nel\u0085name.txt', 'csi\u009bname.txt', 'ls\u2028name.txt', 'ps\u2029name.txt', 'del\u007fname.txt'];
+    for (const name of names) writeRepoFile(dir, name, `first line\nCall ${phone}\n`);
+    runGit(dir, ['add', '-A']);
+
+    const result = runCli(dir);
+    expect(result.status).toBe(1);
+    const out = result.stdout;
+    for (const control of ['\u0085', '\u009b', '\u2028', '\u2029', '\u007f']) {
+      expect(out).not.toContain(control);
+    }
+    const phoneLines = linesMatching(out, / phone$/);
+    expect(phoneLines).toHaveLength(names.length);
+    for (const prefix of ['nel', 'csi', 'ls', 'ps', 'del']) {
+      expect(phoneLines.filter((line) => line.startsWith(prefix))).toHaveLength(1);
+    }
+    for (const line of phoneLines) expect(line).toMatch(/name\.txt:2 phone$/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 30_000);
+
+test('CLI: under apps/web/public/ images and fonts pass, .ico is not text, documents and keys do not', () => {
+  const dir = initRepo();
+  try {
+    const binary = Buffer.from([0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x10, 0x10, 0x00, 0x00]);
+    writeRepoFile(dir, 'README.md', '# Repo\n');
+    for (const name of ['favicon.ico', 'anim.gif', 'hero.avif', 'hero.webp', 'fonts/Inter.woff', 'fonts/Inter.woff2']) {
+      writeRepoFile(dir, `apps/web/public/${name}`, binary);
+    }
+    writeRepoFile(dir, 'apps/web/public/logo.svg', '<svg xmlns="http://www.w3.org/2000/svg"><title>Arzi</title></svg>\n');
+    writeRepoFile(dir, 'apps/web/public/mail.svg', `<svg><title>${otherEmail}</title></svg>\n`);
+    writeRepoFile(dir, 'apps/web/public/order.pdf', Buffer.from('%PDF-1.7\n', 'latin1'));
+    writeRepoFile(dir, 'apps/web/public/bundle.zip', Buffer.from('PK\u0003\u0004', 'latin1'));
+    writeRepoFile(dir, 'apps/web/public/certs/app.p12', binary);
+    runGit(dir, ['add', '-A']);
+
+    const result = runCli(dir);
+    expect(result.status).toBe(1);
+    const out = result.stdout;
+    for (const name of ['favicon.ico', 'anim.gif', 'hero.avif', 'hero.webp', 'fonts/Inter.woff', 'fonts/Inter.woff2', 'logo.svg']) {
+      expect(out).not.toContain(`apps/web/public/${name}:`);
+    }
+    expect(out).toMatch(/^apps\/web\/public\/mail\.svg:1 email$/m);
+    expect(out).toMatch(/^apps\/web\/public\/order\.pdf:\d+ binary_document$/m);
+    expect(out).toMatch(/^apps\/web\/public\/bundle\.zip:\d+ binary_document$/m);
+    expect(out).toMatch(/^apps\/web\/public\/certs\/app\.p12:\d+ secret_file$/m);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 30_000);
