@@ -23,12 +23,19 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
+      # The privacy check has no dependencies, so it runs before npm ci: a
+      # problem is reported in seconds, and a compromised install never runs
+      # against unchecked code. The base revision arrives through env, never
+      # spliced into the command text.
+      - name: privacy
+        env:
+          PRIVACY_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: npm run privacy -- --history "$PRIVACY_BASE"
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
       # Builds may skip absent stage 0 entries; the stage 1 wiring sets ARZI_REQUIRE_BUNDLES=1 here.
       - run: npm run build
-      - run: npm run privacy -- --history origin/main
       - run: npx playwright install --with-deps chromium
       - run: npm run e2e
