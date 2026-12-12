@@ -83,8 +83,45 @@ test('phone layout has a Menu button and no horizontal scroll', async ({ page })
   await page.goto('/');
   await signIn(page);
   await expect(page.getByRole('button', { name: 'Menu' })).toBeVisible();
-  const scrollWidth = await page.evaluate<number>('document.documentElement.scrollWidth');
-  expect(scrollWidth).toBeLessThanOrEqual(375);
+
+  // A title with no space to break at, and a long note: the widest content the card, the
+  // open draft and the lists ever hold. Without them this test only measured empty views.
+  const title = 'Inventedpetitionchallengingtheimpugnedorderandaskingforstaywithoutanybreakbetweenthewords';
+  const note =
+    'Invented note for this draft: check the annexures, list the dates of the impugned orders and the ' +
+    'interim application, and confirm the vakalatnama is signed. InventedUnbrokenSuffixForWidth.';
+
+  const openView = async (label: 'Due' | 'Drafts' | 'Backup') => {
+    const menu = page.getByRole('button', { name: 'Menu' });
+    if (await menu.isVisible()) await menu.click();
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: label }).click();
+  };
+  const expectNoHorizontalScroll = async (view: string) => {
+    const scrollWidth = await page.evaluate<number>('document.documentElement.scrollWidth');
+    expect(scrollWidth, `${view} at 375px`).toBeLessThanOrEqual(375);
+  };
+
+  await openView('Drafts');
+  await page.getByRole('textbox', { name: 'Title' }).fill(title);
+  await page.getByRole('button', { name: 'Create draft' }).click();
+  await page.getByLabel('Note').fill(note);
+  await expect(page.getByLabel('Note')).toHaveValue(note);
+  await expectNoHorizontalScroll('Drafts');
+
+  // The open draft panel for the same draft.
+  await page.getByRole('button', { name: title }).click();
+  await expect(page.getByRole('heading', { name: 'Open draft' })).toBeVisible();
+  await expectNoHorizontalScroll('open draft');
+
+  // Due, with the long title in the list. The open draft panel of the same draft is still there.
+  await openView('Due');
+  await expect(page.getByRole('button', { name: title })).toBeVisible();
+  await expectNoHorizontalScroll('Due');
+
+  // Backup, with the export and import forms.
+  await openView('Backup');
+  await expect(page.getByRole('button', { name: 'Export backup' })).toBeVisible();
+  await expectNoHorizontalScroll('Backup');
 });
 
 test('laptop layout shows the navigation without the menu', async ({ page }) => {

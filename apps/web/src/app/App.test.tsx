@@ -28,14 +28,16 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { decryptBackup, encryptBackup } from '@arzi/core/backup';
 import type { DraftRecord } from '@arzi/core/types';
-import type { DraftStore, GoogleAuth, RelayClient } from '../contract';
+import { mergeDrafts } from '@arzi/core/drafts';
+import type { DraftStore, DriveApi, GoogleAuth, RelayClient, StartSync, SyncDrafts } from '../contract';
 import { App } from './App';
+import { createSyncSession } from './syncSession';
 import { getDeviceId } from './deviceId';
 import { DEVICE, NOW, fakeAuth, fakeRelay, fakeStartSync, fakeStore, meOk, record, sessionA, sessionB, settle, trackUnhandled } from './appFakes';
 
 const renderApp = (o: {
   auth: GoogleAuth; relay?: RelayClient; store?: DraftStore; openStore?: (key: string) => Promise<DraftStore>;
-  deviceIdFor?: (accountKey: string, storeIsEmpty: boolean) => string;
+  deviceIdFor?: (accountKey: string, storeIsEmpty: boolean) => string; startSync?: StartSync;
 }) => {
   const store = o.store ?? fakeStore().store;
   const openStore = vi.fn(o.openStore ?? (async (_accountKey: string) => store));
@@ -48,7 +50,7 @@ const renderApp = (o: {
       relay={o.relay ?? fakeRelay({ ok: true, data: meOk })}
       openStore={openStore}
       deviceIdFor={deviceIdFor}
-      startSync={sync.startSync}
+      startSync={o.startSync ?? sync.startSync}
       clientId="test-client-id"
       today={() => '2026-12-12'}
       now={() => NOW}
@@ -783,6 +785,190 @@ describe('App', () => {
       if (another !== null) await userEvent.click(another);
       // Either way the Google button is offered again.
       await vi.waitFor(() => expect(auth.renderButton).toHaveBeenCalled());
+    });
+  });
+
+  // Third round: an export belongs to the account that asked for it, and a Drive
+  // check that fails leaves the way back open.
+  describe('exporting a backup for the account that is signed in', () => {
+    const password = 'invented-pass'; // invented, at least 10 characters
+
+    /** Records every Blob the panel turns into a download link. */
+    const trackBlobs = () => {
+      const created: Blob[] = [];
+      URL.createObjectURL = vi.fn((blob: Blob) => {
+        created.push(blob);
+        return 'blob:test';
+      });
+      URL.revokeObjectURL = vi.fn();
+      return created;
+    };
+
+    const twoAccounts = () => {
+      const { auth, emit } = fakeAuth(sessionA);
+      const a = fakeStore([record({ id: 'a1', title: 'Invented first account draft' })]);
+      const b = fakeStore([record({ id: 'b1', title: 'Invented second account draft' })]);
+      const openStore = async (key: string) => (key === 'sub-0001' ? a.store : b.store);
+      return { auth, emit, a, b, openStore };
+    };
+
+    const askForBackup = async () => {
+      await goTo('Backup');
+      await userEvent.type(await screen.findByLabelText('Password'), password);
+      await userEvent.type(screen.getByLabelText('Confirm password'), password);
+      await userEvent.click(screen.getByRole('button', { name: 'Export backup' }));
+    };
+
+    it("makes no backup when the advocate leaves the account while its store is read", async () => {
+      const created = trackBlobs();
+      const { auth, emit, a, b, openStore } = twoAccounts();
+      let releaseA: () => void = () => undefined;
+      const aLate = new Promise<void>((resolve) => {
+        releaseA = resolve;
+      });
+      const allA = a.store.all.getMockImplementation();
+      if (!allA) throw new Error('fake store has no all');
+      a.store.all.mockImplementation(async () => {
+        await aLate;
+        return allA();
+      });
+      renderApp({ auth, openStore });
+      await askForBackup();
+      await vi.waitFor(() => expect(a.store.all).toHaveBeenCalled());
+
+      // The advocate switches to the second account before the first account's read answers.
+      emit(sessionB);
+      await vi.waitFor(() => expect(b.store.list).toHaveBeenCalled());
+      releaseA();
+      // Long enough for the export to have encrypted and made a file if it were allowed to.
+      await settle(2000);
+
+      // Nothing of the account that was left is encrypted, and this screen offers no file.
+      expect(created).toHaveLength(0);
+      expect(screen.queryByRole('link', { name: 'Download backup' })).not.toBeInTheDocument();
+      expect(screen.queryByText(/Your backup is ready/)).not.toBeInTheDocument();
+      expect(screen.getByLabelText('Password')).toHaveValue('');
+    });
+
+    it("makes no backup when the advocate leaves the account while the file is encrypted", async () => {
+      const created = trackBlobs();
+      const { auth, emit, a, b, openStore } = twoAccounts();
+      renderApp({ auth, openStore });
+      await askForBackup();
+      // The read answers at once, so the account changes during the long encryption that follows.
+      await vi.waitFor(() => expect(a.store.all).toHaveBeenCalled());
+      emit(sessionB);
+      await vi.waitFor(() => expect(b.store.list).toHaveBeenCalled());
+      await settle(2500);
+
+      expect(created).toHaveLength(0);
+      expect(screen.queryByRole('link', { name: 'Download backup' })).not.toBeInTheDocument();
+      expect(screen.queryByText(/Your backup is ready/)).not.toBeInTheDocument();
+    });
+
+    it('does not carry a finished backup link, a typed password or a notice into the next account', async () => {
+      const created = trackBlobs();
+      const { auth, emit, b, openStore } = twoAccounts();
+      renderApp({ auth, openStore });
+      await goTo('Backup');
+
+      // A notice from an export that did not start...
+      await userEvent.type(await screen.findByLabelText('Password'), 'short');
+      await userEvent.type(screen.getByLabelText('Confirm password'), 'short');
+      await userEvent.click(screen.getByRole('button', { name: 'Export backup' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent(/at least 10 characters/i);
+
+      // ...then a finished export, and a password typed after it.
+      await userEvent.clear(screen.getByLabelText('Password'));
+      await userEvent.clear(screen.getByLabelText('Confirm password'));
+      await userEvent.type(screen.getByLabelText('Password'), password);
+      await userEvent.type(screen.getByLabelText('Confirm password'), password);
+      await userEvent.click(screen.getByRole('button', { name: 'Export backup' }));
+      expect(await screen.findByRole('link', { name: 'Download backup' })).toBeInTheDocument();
+      expect(created).toHaveLength(1);
+      await userEvent.type(screen.getByLabelText('Password'), 'left-over-pass');
+
+      // The account changes while the panel stays at the same place in the tree.
+      emit(sessionB);
+      await vi.waitFor(() => expect(b.store.list).toHaveBeenCalled());
+      expect(screen.getByRole('heading', { name: 'Export a backup' })).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'Download backup' })).not.toBeInTheDocument();
+      expect(screen.queryByText(/Your backup is ready/)).not.toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.getByLabelText('Password')).toHaveValue('');
+      expect(created).toHaveLength(1);
+    });
+  });
+
+  describe('the Drive connection on screen', () => {
+    const report = { uploaded: 0, downloaded: 0, conflictCopies: [] as string[] };
+
+    const fakeDrive = (over: Partial<DriveApi> = {}): DriveApi => ({
+      listRemote: vi.fn(async () => []),
+      download: vi.fn(async () => null),
+      upload: vi.fn(async () => ({ fileId: 'f1', draftId: 'd1', revision: 1, updatedAt: NOW })),
+      remove: vi.fn(async () => undefined),
+      accountEmail: vi.fn(async () => 'advocate@example.com'),
+      ...over,
+    });
+
+    /** App wired to the real sync session: only the Drive API and syncDrafts are fakes. */
+    const renderWithRealSync = (d: { drive: DriveApi; syncDrafts?: SyncDrafts }) => {
+      const revoke = vi.fn();
+      const startSync: StartSync = (o) =>
+        createSyncSession({
+          ...o,
+          openDrive: () => ({ drive: d.drive, revoke }),
+          syncDrafts: d.syncDrafts ?? (async () => report),
+          merge: mergeDrafts,
+          now: () => NOW,
+          newId: () => 'copy-1',
+        });
+      return { revoke, syncDrafts: d.syncDrafts, ...renderApp({ auth: fakeAuth(sessionA).auth, startSync }) };
+    };
+
+    it('offers Connect again, with the reason kept, when the Drive account check fails', async () => {
+      const accountEmail = vi
+        .fn<DriveApi['accountEmail']>()
+        .mockRejectedValueOnce(new Error('invented network failure'))
+        .mockResolvedValueOnce('advocate@example.com');
+      const syncDrafts = vi.fn<SyncDrafts>(async () => report);
+      renderWithRealSync({ drive: fakeDrive({ accountEmail }), syncDrafts });
+
+      await userEvent.click(await screen.findByRole('button', { name: 'Connect Google Drive' }));
+      expect(await screen.findByText(/could not be reached/i)).toBeInTheDocument();
+      // The way back is open: the same button is offered, and there is no Sync now to press in vain.
+      const connect = screen.getByRole('button', { name: 'Connect Google Drive' });
+      expect(screen.queryByRole('button', { name: 'Sync now' })).not.toBeInTheDocument();
+      expect(syncDrafts).not.toHaveBeenCalled();
+
+      // The next press runs a new check, and it succeeds.
+      await userEvent.click(connect);
+      await vi.waitFor(() => expect(syncDrafts).toHaveBeenCalledTimes(1));
+      expect(accountEmail).toHaveBeenCalledTimes(2);
+      await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Sync now' })).toBeInTheDocument());
+      expect(screen.queryByText(/could not be reached/i)).not.toBeInTheDocument();
+    });
+
+    it('keeps Sync now after a sync that failed, and that button runs the next sync', async () => {
+      let fail = true;
+      const syncDrafts = vi.fn<SyncDrafts>(async () => {
+        if (fail) throw new Error('invented sync failure');
+        return report;
+      });
+      renderWithRealSync({ drive: fakeDrive(), syncDrafts });
+
+      await userEvent.click(await screen.findByRole('button', { name: 'Connect Google Drive' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent(/Sync failed/i);
+      const syncNow = screen.getByRole('button', { name: 'Sync now' });
+      expect(syncNow).toBeEnabled();
+      expect(screen.queryByRole('button', { name: 'Connect Google Drive' })).not.toBeInTheDocument();
+
+      fail = false;
+      await userEvent.click(syncNow);
+      await vi.waitFor(() => expect(syncDrafts).toHaveBeenCalledTimes(2));
+      await vi.waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+      expect(screen.getByRole('button', { name: 'Sync now' })).toBeInTheDocument();
     });
   });
 });

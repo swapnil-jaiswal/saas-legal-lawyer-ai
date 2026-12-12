@@ -170,11 +170,17 @@ export function App(p: AppProps) {
   const exportBackup = useCallback(
     async (password: string): Promise<Blob> => {
       if (account === null) throw new Error('No account is open');
-      const records = await account.store.all();
+      const store = account.store;
+      const records = await store.all();
+      // The advocate may have left this account while its store was read: the file would
+      // hold another account's drafts, so no file is made.
+      if (!isOpen(store)) throw new Error('The account changed');
       const file = await encryptBackup({ schemaVersion: 1, exportedAt: now(), drafts: records }, password);
+      // The same check once more: the encryption takes long enough for the account to change.
+      if (!isOpen(store)) throw new Error('The account changed');
       return new Blob([JSON.stringify(file)], { type: 'application/json' });
     },
-    [account, now],
+    [account, isOpen, now],
   );
 
   const importBackup = useCallback(
@@ -254,7 +260,10 @@ export function App(p: AppProps) {
 
   const body =
     view === 'backup' ? (
+      // Keyed by account, so a finished link, a typed password or a notice never survives
+      // into the next account at the same position in the tree.
       <BackupPanel
+        key={session.sub}
         onExport={exportBackup}
         onImport={importBackup}
         persistence={persistence}

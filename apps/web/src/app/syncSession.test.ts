@@ -259,4 +259,53 @@ describe('createSyncSession', () => {
       expect(s.revoke).not.toHaveBeenCalled();
     });
   });
+
+  describe('a check that could not run at all', () => {
+    it('leaves the way back open: not_connected with the reason', async () => {
+      const s = setup();
+      vi.mocked(s.drive.accountEmail).mockRejectedValue(new Error('invented network failure'));
+      await s.session.connect().catch(() => undefined);
+      expect(s.syncDrafts).not.toHaveBeenCalled();
+      expect(s.revoke).toHaveBeenCalled();
+      // Connect is what the screen offers for not_connected; the message still says why.
+      expect(s.session.snapshot()).toMatchObject({ state: 'not_connected' });
+      expect(s.session.snapshot().message).toMatch(/could not be reached/i);
+    });
+
+    it('runs a new check on the next Connect after one that failed', async () => {
+      const s = setup();
+      vi.mocked(s.drive.accountEmail).mockRejectedValueOnce(new Error('invented network failure'));
+      await s.session.connect().catch(() => undefined);
+      expect(s.session.snapshot().state).toBe('not_connected');
+
+      await s.session.connect();
+      expect(s.openDrive).toHaveBeenCalledTimes(2);
+      expect(s.drive.accountEmail).toHaveBeenCalledTimes(2);
+      expect(s.syncDrafts).toHaveBeenCalledTimes(1);
+      expect(s.session.snapshot().state).toBe('idle');
+      expect(s.session.snapshot().message).toBeNull();
+    });
+
+    it('a token request refused mid-sync keeps Drive and lets Sync now try again', async () => {
+      // The check passed (a token existed), then a renewal for the upload was refused, as a
+      // closed pop-up is. Drive stays connected, so Sync now is the way back.
+      let refused = true;
+      const s = setup({
+        syncDrafts: async () => {
+          if (refused) throw new Error('Drive access was not granted: popup_closed');
+          return report;
+        },
+      });
+      await s.session.connect();
+      expect(s.session.snapshot().state).toBe('error');
+      expect(s.session.snapshot().message).toMatch(/sync failed/i);
+      expect(s.revoke).not.toHaveBeenCalled();
+
+      refused = false;
+      await s.session.syncNow();
+      expect(s.syncDrafts).toHaveBeenCalledTimes(2);
+      expect(s.session.snapshot().state).toBe('idle');
+      expect(s.session.snapshot().message).toBeNull();
+    });
+  });
 });

@@ -102,11 +102,13 @@ export const createSyncSession: CreateSyncSession = (d) => {
           if (stopped) return;
           const message = accountMessage(error);
           dropDrive();
-          publish(
-            message !== null
-              ? { state: 'not_connected', lastSyncedAt: snapshot.lastSyncedAt, message }
-              : { state: 'error', lastSyncedAt: snapshot.lastSyncedAt, message: DRIVE_UNREACHABLE },
-          );
+          // Drive is dropped either way, so the screen must offer Connect again: 'error' is
+          // kept for a sync that failed while Drive was still live and Sync now can retry.
+          publish({
+            state: 'not_connected',
+            lastSyncedAt: snapshot.lastSyncedAt,
+            message: message ?? DRIVE_UNREACHABLE,
+          });
           return;
         }
 
