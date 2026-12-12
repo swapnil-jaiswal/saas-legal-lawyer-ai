@@ -1,4 +1,164 @@
-// Piece N-8-tracker-web. Stub until the piece lands.
-import type { TrackerFiltersProps } from '../../contractNext'
+// Piece N-8-tracker-web: the tracker filters. Every change sends the whole next filter, so the parent keeps one value.
+// Text arrives through `t`; no catalogue and no core function is imported here.
+import { useId } from 'react';
+import type { CSSProperties } from 'react';
+import type { TrackerFilter } from '@arzi/core/signaturesNext';
+import type { TrackerFiltersProps } from '../../contractNext';
 
-export const TrackerFilters = (_props: TrackerFiltersProps): never => { throw new Error('not built yet') }
+const gridStyle: CSSProperties = {
+  boxSizing: 'border-box',
+  display: 'flex',
+  flexWrap: 'wrap',
+  alignItems: 'flex-end',
+  gap: 12,
+  maxWidth: '100%',
+  padding: 12,
+  border: '1px solid #d0d0d0',
+  borderRadius: 8,
+};
+
+const fieldStyle: CSSProperties = { flex: '1 1 180px', minWidth: 0 };
+
+const labelStyle: CSSProperties = { display: 'block', fontSize: 13, marginBottom: 4 };
+
+const controlStyle: CSSProperties = {
+  boxSizing: 'border-box',
+  display: 'block',
+  width: '100%',
+  minWidth: 0,
+  padding: '6px 8px',
+  fontSize: 16,
+};
+
+const checkStyle: CSSProperties = {
+  ...fieldStyle,
+  flex: '0 0 auto',
+  display: 'flex',
+  alignItems: 'center',
+  gap: 8,
+  paddingBottom: 6,
+};
+
+const clearStyle: CSSProperties = { flex: '0 0 auto', minWidth: 0, padding: '6px 12px', fontSize: 15 };
+
+// Drops every field left empty, so a cleared filter is exactly {} and an unset urgentOnly never travels as false.
+const compact = (filter: TrackerFilter): TrackerFilter => {
+  const next: TrackerFilter = {};
+  if (filter.docType) next.docType = filter.docType;
+  if (filter.court && filter.court.trim() !== '') next.court = filter.court;
+  if (filter.status) next.status = filter.status;
+  if (filter.urgentOnly === true) next.urgentOnly = true;
+  if (filter.dueFrom) next.dueFrom = filter.dueFrom;
+  if (filter.dueTo) next.dueTo = filter.dueTo;
+  return next;
+};
+
+export const TrackerFilters = ({ t, value, options, statuses, onChange }: TrackerFiltersProps) => {
+  const fieldId = useId();
+  const send = (patch: Partial<TrackerFilter>): void => onChange(compact({ ...value, ...patch }));
+
+  return (
+    <div style={gridStyle}>
+      <div style={fieldStyle}>
+        <label style={labelStyle} htmlFor={`${fieldId}-type`}>
+          {t('tracker.filter.doc_type')}
+        </label>
+        <select
+          id={`${fieldId}-type`}
+          style={controlStyle}
+          value={value.docType ?? ''}
+          onChange={(event) => send({ docType: event.target.value || undefined })}
+        >
+          <option value="">{t('tracker.filter.any')}</option>
+          {options.docTypes.map((docType) => (
+            <option key={docType} value={docType}>
+              {docType}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <div style={fieldStyle}>
+        <label style={labelStyle} htmlFor={`${fieldId}-court`}>
+          {t('tracker.filter.court')}
+        </label>
+        <select
+          id={`${fieldId}-court`}
+          style={controlStyle}
+          value={value.court ?? ''}
+          onChange={(event) => send({ court: event.target.value || undefined })}
+        >
+          <option value="">{t('tracker.filter.any')}</option>
+          {options.courts.map((court) => (
+            <option key={court} value={court}>
+              {court}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <div style={fieldStyle}>
+        <label style={labelStyle} htmlFor={`${fieldId}-status`}>
+          {t('tracker.filter.status')}
+        </label>
+        <select
+          id={`${fieldId}-status`}
+          style={controlStyle}
+          value={value.status ?? ''}
+          onChange={(event) => send({ status: (event.target.value || undefined) as TrackerFilter['status'] })}
+        >
+          <option value="">{t('tracker.filter.any')}</option>
+          {statuses.map((status) => (
+            <option key={status} value={status}>
+              {t(`status.${status}`)}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <div style={fieldStyle}>
+        <label style={labelStyle} htmlFor={`${fieldId}-from`}>
+          {t('tracker.filter.due_from')}
+        </label>
+        <input
+          id={`${fieldId}-from`}
+          style={controlStyle}
+          type="date"
+          value={value.dueFrom ?? ''}
+          onChange={(event) => send({ dueFrom: event.target.value || undefined })}
+        />
+      </div>
+
+      <div style={fieldStyle}>
+        <label style={labelStyle} htmlFor={`${fieldId}-to`}>
+          {t('tracker.filter.due_to')}
+        </label>
+        <input
+          id={`${fieldId}-to`}
+          style={controlStyle}
+          type="date"
+          value={value.dueTo ?? ''}
+          onChange={(event) => send({ dueTo: event.target.value || undefined })}
+        />
+      </div>
+
+      <div style={checkStyle}>
+        <input
+          id={`${fieldId}-urgent`}
+          type="checkbox"
+          checked={value.urgentOnly === true}
+          onChange={(event) => send({ urgentOnly: event.target.checked })}
+        />
+        <label style={{ ...labelStyle, marginBottom: 0 }} htmlFor={`${fieldId}-urgent`}>
+          {t('tracker.filter.urgent_only')}
+        </label>
+      </div>
+
+      <div style={{ flex: '0 0 auto' }}>
+        <button type="button" style={clearStyle} onClick={() => onChange({})}>
+          {t('tracker.filter.clear')}
+        </button>
+      </div>
+    </div>
+  );
+};
