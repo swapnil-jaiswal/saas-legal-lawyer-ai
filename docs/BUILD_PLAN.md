@@ -81,7 +81,7 @@ docs/           this plan, the worker rules, setup guides, the unreviewed log
 | Summaries and reviews each month | 15 per account, one allowance shared by summaries and reviews |
 | Pages per document | 150 |
 | Follow-up questions per document | 15, with a warning before the last three |
-| Drafts each month, per account | 6 (configurable) |
+| Drafts each month, per account | 10 (configurable) |
 | Total model spend each month | 20 US dollars, hard stop |
 | Indian Kanoon spend each month, per account | Configurable hard stop, value set before stage 3 |
 
