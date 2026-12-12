@@ -10,7 +10,7 @@ const M1 = '3f2b8c1e-5d4a-4c7b-9e1f-0a2b3c4d5e6f'
 const M2 = '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d'
 
 const limits: Limits = {
-  draftsPerMonth: 6,
+  draftsPerMonth: 10,
   summaryReviewPerMonth: 15,
   pagesPerDocument: 40,
   followUpsPerDocument: 10,
@@ -145,11 +145,11 @@ describe('UsageLedgerDO and createDoLedger', () => {
 
   it('two parallel claims for the last unit give one', async () => {
     const { ledger } = setup()
-    for (let i = 0; i < 5; i++) await ledger.claim(A, JAN, draft('m-' + String(i), 0), limits)
+    for (let i = 0; i < limits.draftsPerMonth - 1; i++) await ledger.claim(A, JAN, draft('m-' + String(i), 0), limits)
     const [x, y] = await Promise.all([ledger.claim(A, JAN, draft(M1, 0), limits), ledger.claim(A, JAN, draft(M2, 0), limits)])
     expect([x?.ok, y?.ok].filter(Boolean)).toHaveLength(1)
     expect([x, y].some((r) => r && !r.ok && r.reason === 'quota_exceeded')).toBe(true)
-    expect((await ledger.getUsage(A, JAN)).draftMatterIds).toHaveLength(6)
+    expect((await ledger.getUsage(A, JAN)).draftMatterIds).toHaveLength(limits.draftsPerMonth)
   })
 
   it('two parallel first claims for the same matter count one unit', async () => {

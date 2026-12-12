@@ -202,13 +202,18 @@ async function loadJwks(nowMs: number): Promise<KeyCache> {
  * Google's key set, kept in memory for the max-age of its answer (at least five minutes, at most six hours).
  * A refresh asks for a new set at once, because a rotated key id must work immediately, but no attempt is made
  * within a minute of the last one. A failed fetch is never a reason to drop keys that are still valid, and a
- * caller that arrives while a fetch is running waits for that fetch instead of starting a second one.
+ * caller that arrives while a fetch is running waits for that fetch instead of starting a second one - including
+ * a caller that needs a new set, whose key id the keys in hand have just been looked for and not found.
  */
 export const fetchGoogleJwks: FetchGoogleJwks = async (refresh = false) => {
   const nowMs = Date.now()
   const cached = keyCache
   const stillValid = cached !== null && nowMs < cached.expiresAtMs
-  if (cached !== null && stillValid && (!refresh || nowMs - lastAttemptMs < MIN_REFRESH_INTERVAL_MS)) {
+  const tooSoon = lastAttemptMs !== 0 && nowMs - lastAttemptMs < MIN_REFRESH_INTERVAL_MS
+  // Handing the keys in hand to a refresh caller would tell it that no new set arrived, so one that arrives
+  // while a fetch runs waits for that fetch: it is the answer it is waiting for, and a second fetch is refused.
+  const waitsForRunningFetch = refresh && inFlight !== null
+  if (cached !== null && stillValid && !waitsForRunningFetch && (!refresh || tooSoon)) {
     // The keys in hand answer this call: the same array, so the caller can tell no new set arrived.
     return cached.keys
   }
@@ -222,7 +227,7 @@ export const fetchGoogleJwks: FetchGoogleJwks = async (refresh = false) => {
       throw error
     }
   }
-  if (lastAttemptMs !== 0 && nowMs - lastAttemptMs < MIN_REFRESH_INTERVAL_MS) {
+  if (tooSoon) {
     // Too soon to ask again: the keys in hand if they are still valid, otherwise an upstream failure.
     if (cached !== null && stillValid) return cached.keys
     throw new Error('google_jwks_throttled')
