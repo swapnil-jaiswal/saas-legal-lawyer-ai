@@ -129,4 +129,11 @@ describe('costMicroUsd', () => {
   it('cost rounds up', () => {
     expect(costMicroUsd({ inputTokens: 1, outputTokens: 0 }, { inputUsdPerMTok: 0.5, outputUsdPerMTok: 0.5 })).toBe(1)
   })
+
+  it('never rounds a cost down', () => {
+    // A computed cost of 1.0000001 is past one micro-USD, so the upper bound is 2.
+    expect(costMicroUsd({ inputTokens: 1, outputTokens: 0 }, { inputUsdPerMTok: 1.0000001, outputUsdPerMTok: 0 })).toBe(2)
+    // An exact whole number is not rounded up further.
+    expect(costMicroUsd({ inputTokens: 1, outputTokens: 0 }, { inputUsdPerMTok: 2, outputUsdPerMTok: 0 })).toBe(2)
+  })
 })

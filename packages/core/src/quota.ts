@@ -9,8 +9,6 @@ import type {
 } from './signatures'
 import type { Limits, UsageCounter } from './types'
 
-const MICRO_UNITS_PER_USD = 1_000_000
-
 const pad2 = (value: number): string => String(value).padStart(2, '0')
 
 /** Month key in UTC, so a draft filed near midnight lands in the same month for everybody. */
@@ -121,14 +119,14 @@ export const ikSpendCheck: IkSpendCheckFn = (record, limits, costMicroUsd) => {
 }
 
 /**
- * Cost in micro-USD, rounded up so a reservation never undershoots.
+ * Cost in micro-USD, rounded up so a reservation never undershoots. Rounding up is done on the computed
+ * cost itself: any intermediate rounding could turn a cost just past a whole micro-USD back down to it.
  *
  * Tokens times USD per million tokens is already micro-USD: (tokens / 1e6) USD
- * times 1e6. The rounding to six decimals drops binary-float noise that would
- * otherwise push the ceiling up by one micro-USD.
+ * times 1e6.
  */
 export const costMicroUsd: CostMicroUsdFn = (usage, price) => {
   const total = usage.inputTokens * price.inputUsdPerMTok + usage.outputTokens * price.outputUsdPerMTok
   if (!Number.isFinite(total) || total < 0) throw new Error('invalid cost input')
-  return Math.ceil(Math.round(total * MICRO_UNITS_PER_USD) / MICRO_UNITS_PER_USD)
+  return Math.ceil(total)
 }

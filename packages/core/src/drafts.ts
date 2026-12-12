@@ -1,11 +1,13 @@
 // Due list, list ordering, metadata validation and the sync merge for drafts.
 import type { DraftMeta, DraftRecord, DeviceId, IsoDate, IsoDateTime, MergeResult } from './types'
 import type { BumpVersionFn, DueListFn, MergeDraftsFn, SortDraftsFn, ValidateMetaFn } from './signatures'
+import { sha256Mark } from './hash'
 
 export const ORDER_NOTE_MAX = 280
 
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/
-const ISO_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/
+// Milliseconds at most: Date.parse drops anything finer, so a finer stamp would compare as the same instant.
+const ISO_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/
 
 export const isIsoDate = (value: unknown): value is IsoDate => {
   if (typeof value !== 'string') return false
@@ -86,6 +88,9 @@ export const validateMeta: ValidateMetaFn = (meta) => {
   if (meta.nextDate !== null && !isIsoDate(meta.nextDate)) errors.push('nextDate is not a valid date')
   if (!isIsoDateTime(meta.createdAt)) errors.push('createdAt is not a valid date and time')
   if (!isIsoDateTime(meta.updatedAt)) errors.push('updatedAt is not a valid date and time')
+  // A string would be read as a liveliness flag, so a hand-edited backup could hide a record as a tombstone.
+  if (typeof meta.deleted !== 'boolean') errors.push('deleted must be true or false')
+  if (typeof meta.urgent !== 'boolean') errors.push('urgent must be true or false')
   if (typeof meta.orderNote !== 'string') errors.push('orderNote is required')
   else if (meta.orderNote.length > ORDER_NOTE_MAX) errors.push('orderNote too long')
 
@@ -106,12 +111,13 @@ export const bumpVersion: BumpVersionFn = (meta, device, now) => {
   return { ...meta, versions, revision: sumVector(versions), updatedAt: now }
 }
 
+// A copy for a record that may hold an own "__proto__" key: assigning that key would set the prototype
+// instead, so the pairs go in as data properties and the key survives as one.
 const cloneJson = <T>(value: T): T => {
   if (Array.isArray(value)) return value.map((item) => cloneJson(item)) as unknown as T
   if (value !== null && typeof value === 'object') {
-    const copy: Record<string, unknown> = {}
-    for (const [key, item] of Object.entries(value as Record<string, unknown>)) copy[key] = cloneJson(item)
-    return copy as T
+    const pairs = Object.entries(value as Record<string, unknown>).map(([key, item]) => [key, cloneJson(item)] as const)
+    return Object.fromEntries(pairs) as T
   }
   return value
 }
@@ -152,22 +158,14 @@ const canonicalJson = (value: unknown): string => {
 
 const sameContent = (a: DraftRecord, b: DraftRecord): boolean => canonicalJson(a) === canonicalJson(b)
 
-// A short fixed hash (FNV-1a, 32 bit, as hex) so both devices name the same entry without crypto.
-const shortHash = (text: string): string => {
-  let hash = 0x811c9dc5
-  for (let index = 0; index < text.length; index += 1) {
-    hash ^= text.charCodeAt(index)
-    hash = Math.imul(hash, 0x01000193) >>> 0
-  }
-  return hash.toString(16).padStart(8, '0')
-}
-
-// Two writers shared a device id, so both vectors are equal but the texts differ. The winner records the
-// pair under one entry both devices compute, so the result is ahead of both sides and no save was seen.
+// A fixed 128-bit mark (SHA-256 cut to 32 hex characters) so both devices name the same entry: synchronous,
+// deterministic and without a package. Two writers shared a device id, so both vectors are equal but the texts
+// differ. The winner records the pair under one entry both devices compute, so the result is ahead of both
+// sides and no save was seen.
 const collisionEntry = (a: DraftRecord, b: DraftRecord): string => {
   const left = canonicalJson(a)
   const right = canonicalJson(b)
-  return `m:${shortHash(left <= right ? left + right : right + left)}`
+  return `m:${sha256Mark(left <= right ? left + right : right + left)}`
 }
 
 const withVector = (record: DraftRecord, versions: Record<DeviceId, number>): DraftRecord => ({

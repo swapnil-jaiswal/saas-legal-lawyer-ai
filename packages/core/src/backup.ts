@@ -1,5 +1,6 @@
-import type { BackupError, BackupErrorCode, BackupFileV1, BackupPayload } from './types'
+import type { BackupError, BackupErrorCode, BackupFileV1, BackupPayload, DraftMeta } from './types'
 import type { DecryptBackupFn, EncryptBackupFn } from './signatures'
+import { isIsoDateTime, validateMeta } from './drafts'
 
 const FORMAT = 'arzi-backup'
 const VERSION = 1
@@ -50,6 +51,28 @@ function isBase64(value: unknown): value is string {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
+}
+
+// A plain object: not null, not an array. The draft body is a JSON object, never a bare value or a list.
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return isRecord(value) && !Array.isArray(value)
+}
+
+// The cipher proves the bytes were not changed; it does not prove they describe drafts. Everything is checked
+// before a single record is handed back, and fields this version does not know are kept, not refused.
+function checkPayload(payload: unknown): BackupPayload {
+  const unreadable = 'backup contents are not readable'
+  if (!isPlainObject(payload) || payload.schemaVersion !== 1) fail('bad_format', unreadable)
+  if (!isIsoDateTime(payload.exportedAt)) fail('bad_format', unreadable)
+  if (!Array.isArray(payload.drafts)) fail('bad_format', unreadable)
+  for (const draft of payload.drafts) {
+    if (!isPlainObject(draft) || draft.schemaVersion !== 1) fail('bad_format', unreadable)
+    if (!isPlainObject(draft.meta) || validateMeta(draft.meta as unknown as DraftMeta).length > 0) {
+      fail('bad_format', unreadable)
+    }
+    if (!isPlainObject(draft.body)) fail('bad_format', unreadable)
+  }
+  return payload as unknown as BackupPayload
 }
 
 // Parses an untrusted file into a shape safe to hand to the cipher.
@@ -139,8 +162,5 @@ export const decryptBackup: DecryptBackupFn = async (file, password) => {
   } catch {
     fail('bad_format', 'backup contents are not readable')
   }
-  if (!isRecord(payload) || payload.schemaVersion !== 1 || !Array.isArray(payload.drafts)) {
-    fail('bad_format', 'backup contents are not readable')
-  }
-  return payload as unknown as BackupPayload
+  return checkPayload(payload)
 }
