@@ -1,0 +1,46 @@
+export type IsoDate = string;      // YYYY-MM-DD
+export type IsoDateTime = string;  // ISO 8601, UTC, ends in Z
+export type MonthKey = string;     // YYYY-MM, UTC
+export type PaperSize = 'A4' | 'legal';
+export type DraftStatus = 'in_progress' | 'ready' | 'filed' | 'archived';
+export type UsageKind = 'draft' | 'summaryReview';
+export type DeviceId = string;     // opaque random id chosen once per device and store; never a name, email or hardware id
+export interface DraftMeta {
+  id: string;                   // opaque random UUID; also the matterId for usage counting; never a title or a name
+  title: string; status: DraftStatus;
+  dueDate: IsoDate | null; urgent: boolean; nextDate: IsoDate | null;
+  orderNote: string;            // max 280 chars
+  paperSize: PaperSize;
+  createdAt: IsoDateTime; updatedAt: IsoDateTime;
+  versions: Record<DeviceId, number>; // version vector: device id to the number of saves made on that device
+  revision: number;             // always equals the sum of versions (+1 on every save); for display and listing only
+  deleted: boolean;             // tombstone for sync
+}
+export interface DraftRecord { schemaVersion: 1; meta: DraftMeta; body: Record<string, unknown> } // body defined in stage 2
+export interface Limits {
+  draftsPerMonth: number; summaryReviewPerMonth: number;
+  pagesPerDocument: number; followUpsPerDocument: number; followUpWarnRemaining: number;
+  modelSpendCeilingMicroUsd: number;      // global per month
+  ikSpendCapMicroUsdPerAccount: number;   // per account per month
+}
+export interface UsageRecord { month: MonthKey; draftMatterIds: string[]; summaryReview: number; ikSpendMicroUsd: number }
+export interface UsageCounter { used: number; limit: number; remaining: number }
+export interface UsageSnapshot { month: MonthKey; drafts: UsageCounter; summaryReview: UsageCounter }
+export type QuotaDenyReason = 'quota_exceeded' | 'spend_ceiling_reached' | 'ik_cap_reached';
+export type QuotaDecision = // evaluateQuota only gives quota_exceeded; the relay adds the other reasons
+   { ok: true; countsNew: boolean } | { ok: false; reason: QuotaDenyReason };
+export interface TokenUsage { inputTokens: number; outputTokens: number }
+export interface ModelPrice { inputUsdPerMTok: number; outputUsdPerMTok: number } // values only in relay config, never in repo
+// record: the merged record both sides must end up holding. It is written wherever it differs from that side's copy,
+// whatever `winner` says (winner only names whose edit won; 'none' means the two sides were already equal). conflictCopy: the losing
+// concurrent edit saved under a new id (null when there is none).
+export type MergeResult = { winner: 'local' | 'remote' | 'none'; record: DraftRecord | null; conflictCopy: DraftRecord | null };
+export interface BackupPayload { schemaVersion: 1; exportedAt: IsoDateTime; drafts: DraftRecord[] }
+export interface BackupFileV1 {
+  format: 'arzi-backup'; version: 1;
+  kdf: { name: 'PBKDF2'; hash: 'SHA-256'; iterations: number; salt: string };  // base64
+  cipher: { name: 'AES-GCM'; iv: string };                                      // base64
+  data: string;                                                                 // base64 ciphertext
+}
+export type BackupErrorCode = 'bad_format' | 'unsupported_version' | 'wrong_password' | 'weak_password';
+export type BackupError = Error & { code: BackupErrorCode };

@@ -1,7 +1,9 @@
 /** Bindings and variables the relay reads from its environment. */
 export interface Env {
-  /** Allow-list, quotas and counters. Email addresses and counts only. */
+  /** Approved emails only. Usage counters and spend are in USAGE_LEDGER, never here. */
   ARZI_KV: KVNamespace
+  /** The one SQLite-backed Durable Object (UsageLedgerDO) that holds usage counters, counted matter ids and spend. */
+  USAGE_LEDGER: DurableObjectNamespace
   /** The real drafting prompts. They never leave the relay. */
   ARZI_PROMPTS?: KVNamespace
   GOOGLE_CLIENT_ID: string

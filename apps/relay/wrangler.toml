@@ -4,6 +4,7 @@ main = "src/index.ts"
 compatibility_date = "2026-01-01"
 workers_dev = false
 
+# Approved emails only. Usage counters and spend live in the USAGE_LEDGER Durable Object.
 [[kv_namespaces]]
 binding = "ARZI_KV"
 id = "placeholder-arzi-kv-id"
@@ -11,6 +12,16 @@ id = "placeholder-arzi-kv-id"
 [[kv_namespaces]]
 binding = "ARZI_PROMPTS"
 id = "placeholder-arzi-prompts-id"
+
+# One SQLite-backed Durable Object instance holds usage counters, counted matter ids and the spend ledger,
+# because KV has no atomic read-modify-write.
+[[durable_objects.bindings]]
+name = "USAGE_LEDGER"
+class_name = "UsageLedgerDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["UsageLedgerDO"]
 
 [vars]
 GOOGLE_CLIENT_ID = "placeholder.apps.googleusercontent.com"
