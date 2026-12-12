@@ -31,7 +31,8 @@ export type QuotaDecision = // evaluateQuota only gives quota_exceeded; the rela
    { ok: true; countsNew: boolean } | { ok: false; reason: QuotaDenyReason };
 export interface TokenUsage { inputTokens: number; outputTokens: number }
 export interface ModelPrice { inputUsdPerMTok: number; outputUsdPerMTok: number } // values only in relay config, never in repo
-// winner 'none': nothing to write. record: the merged record both sides must end up holding. conflictCopy: the losing
+// record: the merged record both sides must end up holding. It is written wherever it differs from that side's copy,
+// whatever `winner` says (winner only names whose edit won; 'none' means the two sides were already equal). conflictCopy: the losing
 // concurrent edit saved under a new id (null when there is none).
 export type MergeResult = { winner: 'local' | 'remote' | 'none'; record: DraftRecord | null; conflictCopy: DraftRecord | null };
 export interface BackupPayload { schemaVersion: 1; exportedAt: IsoDateTime; drafts: DraftRecord[] }

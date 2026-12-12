@@ -4,9 +4,11 @@ export type MonthKeyFn = (now: Date) => T.MonthKey;                       // UTC
 export type ParseLimitsFn = (raw: string) => T.Limits;                    // throws Error('invalid limits: <field>'); no defaults in code
 export type EmptyUsageFn = (month: T.MonthKey) => T.UsageRecord;
 export type UsageSnapshotFn = (rec: T.UsageRecord, limits: T.Limits) => T.UsageSnapshot;
-// Judges the per-account counts only. Model spend is the relay's SpendLedger's job, not this function's.
+// Judges the per-account counts only. Model spend is the relay's UsageLedger's job, not this function's.
 // A draft for a matterId already in record.draftMatterIds is allowed with countsNew false.
 export type EvaluateQuotaFn = (input: { kind: T.UsageKind; matterId?: string; record: T.UsageRecord; limits: T.Limits }) => T.QuotaDecision;
+// ikSpendCapMicroUsdPerAccount 0 refuses everything (also costMicroUsd 0) with ik_cap_reached; otherwise
+// record.ikSpendMicroUsd + costMicroUsd must stay <= the cap.
 export type IkSpendCheckFn = (record: T.UsageRecord, limits: T.Limits, costMicroUsd: number) => T.QuotaDecision;
 export type CostMicroUsdFn = (usage: T.TokenUsage, price: T.ModelPrice) => number; // integer, rounded up
 // implemented in drafts.ts (P1-CORE-DRAFTS)

@@ -25,25 +25,32 @@ export type ClaimResult = { ok: true; reservation: Reservation; countsNew: boole
   | { ok: false; reason: Extract<QuotaDenyReason, 'quota_exceeded' | 'spend_ceiling_reached'>; record: UsageRecord };
 export type IkClaimResult = { ok: true; reservation: Reservation; record: UsageRecord }
   | { ok: false; reason: Extract<QuotaDenyReason, 'ik_cap_reached'>; record: UsageRecord };
-// Every method is one atomic step in the Durable Object. Amounts (estimatedCostMicroUsd, microUsd, actualMicroUsd)
+// A rejected claim or claimIk (refusal result or rejected promise) means the caller makes no call at all.
+// A rejected settle or release never withholds text that was already produced: the caller still returns it, and the
+// reservation stays counted at its reserved amount (and its unit stays counted).
+// Every method is one atomic step in the Durable Object. Amounts (maxCostMicroUsd, microUsd, actualMicroUsd)
 // must be non-negative safe integers; anything else rejects with RangeError and changes nothing.
 // A rejected promise (Durable Object unreachable, storage error, bad amount) means nothing is known to have changed;
 // the router answers 503 upstream_unavailable and calls no model.
 export interface UsageLedger {
   getUsage(account: AccountId, month: MonthKey): Promise<UsageRecord>;   // unknown account or month: emptyUsage(month)
   // In ONE atomic step: evaluateQuota on the account's record, then the global ceiling
-  // (month's total + estimatedCostMicroUsd must stay <= limits.modelSpendCeilingMicroUsd). On success it counts the
+  // (month's total + maxCostMicroUsd must stay <= limits.modelSpendCeilingMicroUsd). On success it counts the
   // unit (adds matterId to draftMatterIds unless already there, or adds 1 to summaryReview) and reserves the money.
   // On refusal nothing changes. quota_exceeded is checked first. record is the account's record after the step.
   claim(account: AccountId, month: MonthKey, need: UsageNeed, limits: Limits): Promise<ClaimResult>;
-  // In ONE atomic step: ikSpendCheck against limits.ikSpendCapMicroUsdPerAccount (0 means no lookups), then
-  // reserves microUsd in the account's ikSpendMicroUsd. Indian Kanoon spend is not part of totalSpend.
+  // In ONE atomic step: ikSpendCheck against limits.ikSpendCapMicroUsdPerAccount, then reserves microUsd in the
+  // account's ikSpendMicroUsd. Cap 0 refuses everything, also microUsd 0; otherwise ikSpendMicroUsd + microUsd must
+  // stay <= cap. Indian Kanoon spend is not part of totalSpend.
   claimIk(account: AccountId, month: MonthKey, microUsd: number, limits: Limits): Promise<IkClaimResult>;
   // settle and release work for both kinds, always in reservation.month (the month of the claim), and are
   // idempotent: only the first settle or release of a reservation changes anything; unknown ids change nothing.
   // settle replaces the reserved amount with actualMicroUsd, which is recorded in full even above the reservation
   // or the ceiling. A reservation never settled or released stays counted at its reserved amount, and its unit
-  // stays counted.
+  // stays counted. The ledger stores ONE record per reservation (kind, account, month, matterId for a draft, amount,
+  // state); settle and release act on the stored record, and a passed reservation whose id is known but which
+  // differs from the stored one in any field (kind, account, month, microUsd) is unknown and changes nothing. A settle whose new total
+  // (month's total, or the account's ikSpendMicroUsd) would leave the safe integer range rejects with RangeError.
   settle(reservation: Reservation, actualMicroUsd: number): Promise<void>;
   // Only for a call known not to have been billed. Gives the money back. For a summary or review it also gives the
   // counted unit back. For a draft the matter stays counted while any other claim for it in that month is open or
@@ -57,7 +64,9 @@ export interface UsageLedger {
 export type CreateDoLedger = (ns: DurableObjectNamespace) => UsageLedger;  // ledgerDo.ts: createDoLedger
 // ledger.ts (pure). Each operation names the storage keys it reads (ledgerKeys, derived from the op alone);
 // applyLedgerOp computes the result and the writes from those values alone (a null value in writes deletes the key),
-// with no I/O and no clock. It throws RangeError on a bad amount and then writes nothing. The DO supplies
+// with no I/O and no clock. It throws RangeError on a bad amount and then writes nothing. A stored value that
+// cannot be read (wrong shape), is negative or is not a safe integer makes the op throw (the DO answers 500, the
+// client rejects) and write nothing; it is never read as 0 or as empty. The DO supplies
 // reservationId (crypto.randomUUID) so applyLedgerOp stays deterministic. Key names and stored shapes are the
 // implementation's choice; tests only go through ledgerKeys and applyLedgerOp.
 export type LedgerOp =
@@ -78,7 +87,8 @@ export type ApplyLedgerOp = <O extends LedgerOp>(values: ReadonlyMap<string, unk
 // input gates alone: the tests use a fake DurableObjectState that offers only asynchronous storage get/put/delete
 // (single key, key array, or entries object) and blockConcurrencyWhile, with no gates. Run ops one at a time inside
 // the instance (a promise chain), awaiting nothing but storage between read and write; say so in a comment.
-// A write is awaited before the op answers, so a new instance over the same storage sees it.
+// A write is awaited before the op answers, so a new instance over the same storage sees it. All writes of one op
+// (puts and deletes) go out in ONE storage call, or are issued together with no await between them.
 // createDoLedger uses ONE instance for everything: ns.idFromName(LEDGER_OBJECT_NAME), exported from ledgerDo.ts.
 // A non-200 answer or a thrown fetch rejects the promise (RangeError for 400).
 // ledger null, or a ledger that rejects: every route that needs usage or spend (including /v1/me, which cannot read
@@ -86,9 +96,12 @@ export type ApplyLedgerOp = <O extends LedgerOp>(values: ReadonlyMap<string, unk
 export interface RouterDeps { verify: VerifyGoogleIdToken; fetchJwks: FetchGoogleJwks; allowList: AllowList; ledger: UsageLedger | null;
   now(): Date }
 // matterId is the draft's DraftMeta.id, an opaque UUID, never a title or a name; anything else gives 400 bad_request.
-// estimatedCostMicroUsd must be a non-negative safe integer; anything else gives 400 bad_request before the ledger.
-export type UsageNeed = { kind: Extract<UsageKind, 'draft'>; matterId: string; estimatedCostMicroUsd: number }
-  | { kind: Extract<UsageKind, 'summaryReview'>; estimatedCostMicroUsd: number };
+// maxCostMicroUsd must be a non-negative safe integer; anything else gives 400 bad_request before the ledger.
+// It is a conservative upper bound, never an estimate: it covers the input size, the output limit the call enforces
+// and every billable feature of the call. A caller that cannot work it out refuses the request instead of guessing;
+// 0 is only for a call that is really free.
+export type UsageNeed = { kind: Extract<UsageKind, 'draft'>; matterId: string; maxCostMicroUsd: number }
+  | { kind: Extract<UsageKind, 'summaryReview'>; maxCostMicroUsd: number };
 // ok: account is identity.sub; countsNew and reservation come from ledger.claim (false and null without need, and
 // then record comes from ledger.getUsage). The caller settles or releases the reservation.
 export type AuthorizeResult = { ok: true; email: string; account: AccountId; month: MonthKey; record: UsageRecord; limits: Limits;

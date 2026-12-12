@@ -10,14 +10,16 @@ export interface Authority { id: string; ikDocId: string; title: string; citatio
 // A citation pattern found in text. It does not say which authority it is; resolveAuthorities does that.
 export interface CitationMatch { text: string; start: number; end: number }
 export interface ResolvedCitation { match: CitationMatch; authorityId: string | null }   // null: not on the list
-// The advocate's confirmation of one proposition and passage pair. It lapses when paragraphHash, propositionHash or
-// passageHash no longer equals the stored one. Hashes are SHA-256, hex, of NFC text with runs of whitespace made one
+// The advocate's confirmation of one proposition and passage pair in one paragraph. It holds no citation text. It
+// lapses when paragraphHash, propositionHash or passageHash no longer equals the stored one, or when ikDocId no longer
+// equals the ikDocId of the authority with that authorityId. Hashes are SHA-256, hex, of NFC text with runs of whitespace made one
 // space and trimmed. paragraphHash is taken over the paragraph text before paragraph numbers are put in (the
-// unnumbered source text, as given to numberParagraphs). In the paragraph and in the proposition a cross-reference is
+// unnumbered source text, as given to numberParagraphs); propositionHash is taken over the same unnumbered source
+// form. In the paragraph and in the proposition a cross-reference is
 // hashed by the stable id of the paragraph it points to, never by its displayed number or that paragraph's text.
 // So renumbering alone never lapses a confirmation, and pointing a reference at another paragraph does.
 // propositionHash: the sentence or span stating the proposition; passageHash: the matched passage of the authority.
-export interface CitationConfirmation { citationText: string; authorityId: string; confirmedAt: IsoDateTime;
+export interface CitationConfirmation { paragraphId: string; authorityId: string; ikDocId: string; confirmedAt: IsoDateTime;
   paragraphHash: string; propositionHash: string; passageHash: string }
 export function findCitations(text: string): CitationMatch[];
 export function findCitations(): CitationMatch[] { throw new Error("not built yet"); }
