@@ -35,7 +35,9 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
-      # Builds may skip absent stage 0 entries; the stage 1 wiring sets ARZI_REQUIRE_BUNDLES=1 here.
+      # Both apps have an entry since stage 1, so a missing one fails the build instead of being skipped.
       - run: npm run build
+        env:
+          ARZI_REQUIRE_BUNDLES: '1'
       - run: npx playwright install --with-deps chromium
       - run: npm run e2e
