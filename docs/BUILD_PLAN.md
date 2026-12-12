@@ -22,7 +22,7 @@ A signed-in advocate enters the facts of a matter and receives a formatted writ 
 | F12 | My drafts list | Status, due date, urgent flag, next date and a short order note. A "due" list shows when the app opens |
 | F13 | Usage meter | Used and remaining, for drafts and for summaries and reviews |
 | F14 | Phone and laptop | Responsive layout. Drafts sync through a hidden app folder in the advocate's own Google Drive (`drive.appdata` scope) |
-| F15 | Backup file | Password-protected export and import. The app asks the browser for persistent storage |
+| F15 | Backup file | Encrypted export and import, with the key derived from a password the advocate chooses. The app asks the browser for persistent storage |
 | F16 | Safe releases | Versioned releases, a rollback path and a fixed set of sample matters tested before each release. An update never discards a draft in progress |
 
 Not in version 1: Hindi, the Delhi High Court format, in-place editing of Word files, reading scanned pages, notifications outside the app, summaries and reviews of long documents (the meter and quota for them are built, the feature follows).
@@ -32,8 +32,8 @@ Not in version 1: Hindi, the Delhi High Court format, in-place editing of Word f
 ```
 Browser (static site, installable)            Relay (Cloudflare Worker)
   React + TypeScript + Vite                     verifies the Google ID token
-  drafts in IndexedDB                           checks the allow-list and quotas (KV: email + counters only)
-                                                keeps the spend ledger in one Durable Object
+  drafts in IndexedDB                           checks the allow-list (KV: approved emails and drafting prompts)
+                                                keeps usage counters, counted matter ids and the spend ledger in one Durable Object
   sync to the user's own Google Drive           forwards to the Claude API and the Indian Kanoon API
   Word export in the browser                    holds both API keys as secrets
                                                 stores no document and logs no request body
@@ -64,12 +64,12 @@ docs/           this plan, the worker rules, setup guides, the unreviewed log
 3. Only fetched text enters a prompt. The app never asks the model to recall case law.
 4. For each citation the app shows the draft's proposition beside the matching passage and reports four checks separately:
    - Identity of the judgment: Found, Found but details differ, Not found or Lookup failed. A service error is never shown as Not found.
-   - Exact quotation: matches the fetched text word for word, or does not.
-   - Support for the point: the passage supports the proposition, or does not.
+   - Exact quotation: Matches, Does not match, Not applicable (no quotation) or Not checked (source text unavailable).
+   - Support for the point: Supports, Does not support or Not checked (no passage available).
    - Later judicial treatment: always shown as "Not checked by the app".
 5. Quotations are compared word for word with the fetched text.
 6. After drafting, code scans the draft for citation patterns and blocks any citation that is not on the list.
-7. Download stays blocked until the advocate confirms each proposition and passage pair. Each confirmation is recorded with a time in the export. A confirmation lapses when the paragraph containing the citation, the proposition or the matched passage changes.
+7. Download stays blocked until the advocate confirms each proposition against a passage fetched from the identified judgment. If the source or passage is unavailable, the advocate retries, replaces or removes the citation. Each confirmation is recorded with a time in the export. A confirmation lapses when the paragraph containing the citation, the proposition or the matched passage changes. The confirmation stores the judgment's identifier and hashes of the paragraph, the proposition and the passage, not the passage text. Renumbering alone does not lapse a confirmation.
 8. The Indian Kanoon attribution required by its API terms is shown wherever its results appear.
 9. Indian Kanoon spend has its own monthly cap per account.
 10. Open before stage 3: confirm that Indian Kanoon's terms allow fetched judgments to be cached in the browser. Until then, cache nothing beyond the current session.
@@ -83,8 +83,9 @@ docs/           this plan, the worker rules, setup guides, the unreviewed log
 | Follow-up questions per document | 15, with a warning before the last three |
 | Drafts each month, per account | 6 (configurable) |
 | Total model spend each month | 20 US dollars, hard stop |
+| Indian Kanoon spend each month, per account | Configurable hard stop, value set before stage 3 |
 
-All limits are configuration in the relay, not constants in the site. The spend ceiling is one total for all accounts, enforced with a ledger held in a single Durable Object so that reservations are serialised: the relay reserves the estimated maximum cost before each model call, refuses the call if the reservation would pass the ceiling and reconciles the actual cost afterwards. A reservation that is never reconciled stays counted. If the ledger cannot be reached, the relay refuses the model call. Counters reset by calendar month in UTC. A draft is counted once per matter in each calendar month, on the first drafting call for that matter in that month.
+All limits are configuration in the relay, not constants in the site. One SQLite-backed Durable Object checks and updates the usage counters and the spend ledger, so that requests are handled one at a time. The spend ceiling is one total for all accounts. Before each model call the relay reserves an upper bound on the cost, worked out from the size of the input, the enforced output limit and every billable feature in use. It refuses the call if it cannot work out that bound, if the reservation would pass the ceiling or if the ledger cannot be reached. It reconciles the actual cost afterwards against the same month. A reservation that is never reconciled stays counted. Counters reset by calendar month in UTC. A draft is counted once per matter in each calendar month, on the first drafting call for that matter in that month.
 
 ## 6. Court format: Allahabad High Court, Lucknow Bench
 
