@@ -2,9 +2,10 @@
  * Privacy check for the Arzi repository.
  *
  * The repository is public, so nothing that identifies a real person or a real
- * secret may be committed to it. This module scans tracked text, and the blobs
- * history contains, and reports findings. `scanText` is pure; the CLI at the
- * bottom of the file walks `git ls-files` and exits 1 when it finds anything.
+ * secret may be committed to it. This module scans tracked text, the untracked
+ * files git does not ignore, and the blobs history contains, and reports
+ * findings. `scanText` is pure; the CLI at the bottom of the file walks
+ * `git ls-files` and exits 1 when it finds anything.
  *
  * Finding shape: { path, line, rule }; history findings also carry `commit`.
  * Rules: secret_file, private_key, api_key, secret_assignment, email, phone,
@@ -23,6 +24,8 @@
  * - Unquoted lower-case YAML keys.
  * - Key formats this file does not list.
  * - Secrets that are encoded, or split across lines or fields.
+ * - Files git ignores: a local run covers untracked files git does not ignore,
+ *   so an ignored .env is not scanned until it is added.
  * - CI runs only after a push, so run this locally before pushing.
  */
 
@@ -88,6 +91,9 @@ const BINARY_DOCUMENT_EXTENSIONS = new Set([
   '.dotx',
   '.gif',
   '.ico',
+  '.odp',
+  '.ods',
+  '.odt',
   '.pdf',
   '.woff',
   '.woff2',
@@ -97,6 +103,7 @@ const BINARY_DOCUMENT_EXTENSIONS = new Set([
   '.jpg',
   '.jpeg',
   '.heic',
+  '.rtf',
   '.tif',
   '.tiff',
   '.webp',
@@ -107,19 +114,17 @@ const PUBLIC_ASSET_PREFIX = 'apps/web/public/'
 
 /**
  * The extensions the public asset folder exempts: images, which are shipped
- * as they are, and fonts. Documents, archives and key material never pass.
+ * as they are, and fonts. Documents, archives, key material and photographs
+ * that are meant to be read as documents (.heic, .tif, .tiff) never pass.
  * An .svg is text, so it is scanned like any other source file.
  */
 const PUBLIC_ASSET_EXTENSIONS = new Set([
   '.avif',
   '.gif',
-  '.heic',
   '.ico',
   '.jpg',
   '.jpeg',
   '.png',
-  '.tif',
-  '.tiff',
   '.webp',
   '.svg',
   '.woff',
@@ -276,6 +281,15 @@ function findJwtKeys(text) {
   return found
 }
 
+/** The shortest value worth reporting under a KEY or TOKEN name. */
+const SHORTEST_KEY = 20
+
+/** A value with a separator or twelve digits is a key shape from twelve characters up. */
+function isKeyShape(value) {
+  const generated = /[-_]/.test(value) || value.replace(/[^0-9]/g, '').length >= 12
+  return value.length >= (generated ? 12 : SHORTEST_KEY)
+}
+
 /** Limits that keep the assignment scan linear in the size of the text. */
 const NAME_LIMIT = 64
 const ASSIGN_GAP_LIMIT = 32
@@ -312,7 +326,14 @@ function skipBlanks(text, from, limit) {
 function quotedValueEnd(text, from, quote) {
   const limit = Math.min(text.length, from + QUOTED_VALUE_LIMIT)
   for (let index = from; index < limit; index += 1) {
-    if (text[index] === quote || text[index] === '\n') return index
+    const char = text[index]
+    // An escaped character is part of the value: `"q7A\"x"` ends at its last
+    // quote, so JSON and JavaScript escaping cannot cut a value short.
+    if (char === '\\') {
+      index += 1
+      continue
+    }
+    if (char === quote || char === '\n') return index
   }
   return limit
 }
@@ -383,6 +404,33 @@ const PLACEHOLDER_PATTERNS = [
   /^placeholder[-_]/i,
   /^fake[-_]/i,
 ]
+
+/**
+ * A password inside a connection string: scheme://user:password@host. It is a
+ * credential under any name, because DATABASE_URL and MYSQL_URL carry no key
+ * word. A placeholder, a template, `user:password`, `postgres:postgres`,
+ * `root:root` and a word-like password to localhost are not. The scheme is
+ * bounded, so a long run of letters cannot make the walk quadratic.
+ */
+const CONNECTION_PATTERN = /([a-z][a-z0-9+.-]{0,31}):\/\/([^:/@\s]{1,64}):([^@/\s]{1,300})@([A-Za-z0-9._-]{1,255})/g
+
+/** The password part of every connection string in the text, read once. */
+function findConnectionPasswords(text) {
+  const hits = []
+  for (const match of text.matchAll(CONNECTION_PATTERN)) {
+    const user = match[2]
+    const password = match[3]
+    const host = match[4]
+    if (isPlaceholder(password) || /^[$[{]/.test(password)) continue
+    // A word-like password equal to its user, or the documented defaults, is
+    // read as a default and not as a credential.
+    if (user === password && looksLikeWords(password)) continue
+    if (/^(user:password|admin:admin|guest:guest|mysql:mysql)$/i.test(user + ':' + password)) continue
+    if (/^localhost\b/i.test(host) && looksLikeWords(password)) continue
+    hits.push({ index: match.index ?? 0, text: match[0] })
+  }
+  return hits
+}
 
 /** Separator inside a citation: any run of spaces, no-break or thin spaces. */
 const CIT_GAP = '[ \\t\\u00a0\\u202f\\u2009]+'
@@ -458,6 +506,7 @@ const CONTENT_RULES = [
   { rule: RULE.phone, pattern: PHONE_GROUPED_PATTERN },
   { rule: RULE.phone, pattern: PHONE_INTL_GROUPED_PATTERN },
   { rule: RULE.citation, pattern: new RegExp(CITATION_PATTERNS.join('|'), 'g') },
+  { rule: RULE.secretAssignment, find: findConnectionPasswords },
 ]
 
 /** Names that always hold secrets. `*.example` opt-out happens before this. */
@@ -642,40 +691,42 @@ function isEnvName(name, index, resolveEnvStart) {
   return resolveEnvStart(index) === index
 }
 
-/**
- * True when the value reads as a generated credential for a KEY or TOKEN name:
- * a separator or a long digit run makes a shorter value count, a plain value
- * must be twenty characters or more, and a value of words is set aside by the
- * caller before this is asked. There is no upper limit: a quoted value is read
- * up to 8,192 characters and judged on that part.
- */
-function looksLikeKeyValue(value) {
-  if (/\s/.test(value)) return false
-  if (value.length < 12) return false
-  const separators = value.split('').filter((char) => char === '-' || char === '_').length
-  const digits = value.replace(/[^0-9]/g, '').length
-  const generated = separators > 0 || digits >= 12
-  return value.length >= (generated ? 12 : 20)
-}
-
 /** True when the value reads as a real credential for a SECRET or PASSWORD. */
 function looksLikePasswordValue(value) {
   if (value.length < 8) return false
   return !/\s/.test(value)
 }
 
-/** A call, a type name or a plain word on the right is not a credential. */
+/** A call on the right of an assignment is code, not a credential. */
 function looksLikeCode(value, text, end) {
-  if (value.length === 0) return false
-  if (text[end] === '(') return true
-  return /^[A-Z][a-z]+(?:[A-Z][a-z]+)*$/.test(value)
+  return value.length > 0 && text[end] === '('
 }
 
-/** Letters that count as a vowel when a part is judged as a word. */
-const VOWEL_CHARS = new Set(['a', 'e', 'i', 'o', 'u', 'A', 'E', 'I', 'O', 'U'])
+/** Letters that count as a vowel when a part is judged as a word; y does. */
+const VOWEL_CHARS = new Set(['a', 'e', 'i', 'o', 'u', 'y'])
 
 /** The separators a value is split at before its parts are judged. */
 const PART_SEPARATORS = new Set(['-', '_', '.', '/', ':'])
+
+/**
+ * Parts that read as a word although they have no vowel or an unusual run of
+ * letters: scheme and format names, key and identifier abbreviations. Only
+ * these pass as a part of three letters or fewer; every other one is a run of
+ * letters, not a word. Add to this list rather than loosening the test below.
+ */
+const KNOWN_PARTS = new Set([
+  'add', 'aes', 'all', 'and', 'any', 'api', 'app', 'at', 'by', 'co', 'col', 'com',
+  'cors', 'csrf', 'css', 'csv', 'db', 'der', 'dev', 'dir', 'doc', 'dst', 'edu',
+  'end', 'env', 'err', 'fix', 'gcm', 'get', 'gov', 'html', 'http', 'https', 'id',
+  'in', 'int', 'io', 'js', 'json', 'jwt', 'key', 'log', 'low', 'map', 'max',
+  'md5', 'mid', 'min', 'msg', 'net', 'new', 'no', 'now', 'num', 'obj', 'oauth',
+  'ocr', 'of', 'off', 'ok', 'old', 'on', 'one', 'or', 'org', 'out', 'pem',
+  'per', 'png', 'post', 'postgres', 'pre', 'prod', 'raw', 'redis', 'req', 'res',
+  'row', 'rsa', 'run',
+  'set', 'sha', 'sql', 'src', 'stg', 'str', 'sub', 'svg', 'sync', 'tmp', 'to',
+  'top', 'ts', 'ttl', 'two', 'ui', 'up', 'uri', 'url', 'use', 'utf', 'val',
+  'via', 'xsrf', 'yaml', 'yml',
+])
 
 function isLetterChar(char) {
   if (char === undefined) return false
@@ -687,10 +738,22 @@ function isDigitChar(char) {
   return char !== undefined && char >= '0' && char <= '9'
 }
 
+/** How many letters a part holds. */
+function countLetters(part) {
+  let count = 0
+  for (const char of part) if (isLetterChar(char)) count += 1
+  return count
+}
+
+/** True when a part is one of the known word-like abbreviations. */
+function isKnownPart(part) {
+  return KNOWN_PARTS.has(part.toLowerCase())
+}
+
 /**
- * Splits a value into parts at - _ . / :, where a lower-case letter turns into
- * an upper-case one, and where a letter meets a digit, so
- * `arziDraftsStorage2026` and `arzi-device-id` are judged the same way.
+ * Splits a value at - _ . / : and where a lower-case letter turns into an
+ * upper-case one, so `arziDraftsStorage2026` and `arzi-device-id` are judged
+ * the same way. A letter next to a digit is not a split.
  */
 function splitValueParts(value) {
   const parts = []
@@ -699,8 +762,7 @@ function splitValueParts(value) {
     const char = value[index]
     const previous = value[index - 1]
     const camel = isLetterChar(previous) && previous === previous.toLowerCase() && isLetterChar(char) && char === char.toUpperCase()
-    const mixed = (isLetterChar(previous) && isDigitChar(char)) || (isDigitChar(previous) && isLetterChar(char))
-    if (PART_SEPARATORS.has(char) || camel || mixed) {
+    if (PART_SEPARATORS.has(char) || camel) {
       if (current.length > 0) parts.push(current)
       current = ''
     }
@@ -710,63 +772,128 @@ function splitValueParts(value) {
   return parts
 }
 
-/** True for a word of three letters or more: a vowel, no run of five consonants. */
-function isWordPart(part) {
-  if (part.length < 3) return false
+/**
+ * True for a part that reads as a word: letters only, no upper-case letter
+ * after its first position (unless the whole value is upper case, as in an
+ * environment name), at least one vowel, no run of more than three consonants
+ * or two vowels, no more than one three-consonant run and no more than one of
+ * j, q, x and z directly before a vowel. 'UUhx', 'QNZOz' and 'IBKTuz' fail it;
+ * 'Storage', 'drafts' and 'rhythm' pass.
+ */
+function isWordPart(part, allUpper) {
+  if (part.length < 4 || !/^[A-Za-z]+$/.test(part)) return false
+  if (!allUpper && /[A-Z]/.test(part.slice(1))) return false
   let vowels = 0
-  let consonants = 0
-  for (const char of part) {
-    if (!isLetterChar(char)) return false
-    if (VOWEL_CHARS.has(char)) {
+  let triples = 0
+  let stray = 0
+  let run = ''
+  let runLength = 0
+  for (let index = 0; index < part.length; index += 1) {
+    const char = part[index].toLowerCase()
+    const vowel = VOWEL_CHARS.has(char)
+    if (vowel) {
       vowels += 1
-      consonants = 0
-    } else if ((consonants += 1) > 4) {
-      return false
+    } else if (index + 1 < part.length && VOWEL_CHARS.has(part[index + 1].toLowerCase()) && 'jqxz'.includes(char)) {
+      stray += 1
     }
+    const kind = vowel ? 'v' : 'c'
+    if (kind === run) {
+      runLength += 1
+    } else {
+      if (run === 'c' && runLength === 3) triples += 1
+      run = kind
+      runLength = 1
+    }
+    if (runLength > 3 || (vowel && runLength > 2)) return false
   }
-  return vowels > 0
+  if (run === 'c' && runLength === 3) triples += 1
+  return vowels > 0 && triples <= 1 && stray <= 1
 }
 
-/** A part that reads as words: a word, a piece of up to three, a number, a version. */
-function isWordsPart(part) {
-  if (/^[A-Za-z0-9]{1,3}$/.test(part)) return true
-  if (isWordPart(part)) return true
-  return /^(\d{1,4}|[A-Za-z]\d{1,4}|\d{1,4}[A-Za-z])$/.test(part)
-}
+/** A number of up to four digits, or a version such as v1, a1 or 2026a. */
+const VERSION_PART = /^(\d{1,4}|[A-Za-z]\d{1,4}|\d{1,4}[A-Za-z])$/
 
-/** How many letters a part holds. */
-function countLetters(part) {
-  let count = 0
-  for (const char of part) if (isLetterChar(char)) count += 1
-  return count
+/** A part that reads as words: a known part, a word, or a word and a number. */
+function isWordsPart(part, allUpper) {
+  if (isKnownPart(part)) return true
+  if (isWordPart(part, allUpper)) return true
+  // A word with up to four digits and an optional letter glued on the end:
+  // 'Storage2026', 'Shade500', 'Court2026x'.
+  const glued = /^([A-Za-z]{3,})(\d{1,4}[A-Za-z]?)$/.exec(part)
+  if (glued !== null && (isKnownPart(glued[1]) || isWordPart(glued[1], allUpper))) return true
+  return VERSION_PART.test(part)
 }
 
 /**
  * True when the value reads as words rather than as a generated secret:
- * `section-heading-2026a`, `arziDraftsStorage2026`, `matter-2026-01`,
- * `arzi-device-id`, `/drafts/list`, `drafts/list/open`, `user.profile.name`,
- * `theme-color-primary-500`. Every part must be a word, a short piece, a number
- * of up to four digits or a version such as `2026a`, and at least half of the
- * letters must sit in real words. A generated value fails that: its runs have
- * no vowels, or it breaks into pieces of a few letters beside digit runs.
+ * `section-heading-2026a`, `arziDraftsStorage2026`, `arzi-sync-state`,
+ * `https://oauth2.googleapis.com/token`. A value is not words when it is
+ * sixteen or more hexadecimal characters, when it changes between letters and
+ * digits more than twice, when a part carries an upper-case letter after its
+ * first position, when it has fewer than 60 percent of its letters in words of
+ * four or more letters, or when its letter parts are three letters or shorter
+ * on average (a value carried by known abbreviations is judged by those).
  */
 function looksLikeWords(value) {
+  if (value.length >= 16 && /^[0-9a-fA-F]+$/.test(value)) return false
+  // More than two changes between a letter and a digit inside a run is a
+  // generated value; a separator ends a run, so `aes-gcm-256-v1` has two.
+  let changes = 0
+  let previous = ''
+  for (const char of value) {
+    const kind = isLetterChar(char) ? 'l' : isDigitChar(char) ? 'd' : ''
+    if (kind === '') {
+      previous = ''
+    } else if (previous !== '' && kind !== previous) {
+      changes += 1
+      previous = kind
+    } else {
+      previous = kind
+    }
+  }
+  if (changes > 2) return false
+  // A scheme is not a word; the rest of the URL is judged as one.
+  const scheme = value.indexOf(':')
+  if (scheme > 0 && value[scheme + 1] === '/' && value[scheme + 2] === '/' && /^[A-Za-z][A-Za-z0-9+.-]*$/.test(value.slice(0, scheme))) {
+    const rest = value.slice(scheme + 3)
+    return rest.length > 0 && looksLikeWords(rest)
+  }
+  const allUpper = value === value.toUpperCase()
   const parts = splitValueParts(value)
   if (parts.length === 0) return false
   let letters = 0
   let lettersInWords = 0
+  let letterParts = 0
   for (const part of parts) {
-    if (!isWordsPart(part)) return false
+    if (!isWordsPart(part, allUpper)) return false
     const count = countLetters(part)
+    if (count === 0) continue
     letters += count
-    if (isWordPart(part)) lettersInWords += count
+    letterParts += 1
+    // A known part is evidence of words, and a glued number must not dilute
+    // the letters of the word it is glued to.
+    const glued = /^([A-Za-z]{3,})(\d{1,4}[A-Za-z]?)$/.exec(part)
+    const word = isWordPart(part, allUpper) ? part : glued !== null && isWordPart(glued[1], allUpper) ? glued[1] : ''
+    if (isKnownPart(part) || word.length > 0) lettersInWords += countLetters(word.length > 0 ? word : part)
   }
-  return lettersInWords * 2 >= letters
+  if (letters === 0) return false
+  if (lettersInWords * 10 < letters * 6) return false
+  // A value whose letter parts are all known abbreviations or versions is
+  // judged by those parts alone ('aes-gcm-256-v1'); anything else whose parts
+  // are three letters or shorter on average is a run of pieces, not words.
+  const allKnown = parts.every(
+    (part) => countLetters(part) === 0 || isKnownPart(part) || VERSION_PART.test(part),
+  )
+  return allKnown || letters / letterParts > 3
 }
 
-/** True when the value holds a real word of three letters or more. */
+/**
+ * True when any part of the value reads as a word, so a generated value that
+ * begins with one ('draftQ7xZ9kW2pR4vM8') is reported whatever its length.
+ */
 function hasWordPart(value) {
-  return splitValueParts(value).some((part) => isWordPart(part))
+  const allUpper = value === value.toUpperCase()
+  return splitValueParts(value).some((part) => isKnownPart(part) || isWordPart(part, allUpper))
 }
 
 /** A kebab-case run of words with no digits: `new-password`, `api-key`. */
@@ -774,7 +901,37 @@ function isKebabWords(value) {
   return /^[a-z]+(?:-[a-z]+)+$/i.test(value) && !/[0-9]/.test(value)
 }
 
-/** Decides whether one assignment finding is worth reporting. */
+/**
+ * True when the value is a dotted chain ending in the assigned name, so it
+ * points at a value kept elsewhere: `process.env.DB_PASSWORD`,
+ * `env.SESSION_SECRET`.
+ */
+function isReference(value, name) {
+  if (!/^[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)+$/.test(value)) return false
+  return value.endsWith('.' + name)
+}
+
+/**
+ * True for a route or a relative path: words, versions and short ids between
+ * slashes, each at most 24 characters. The check is a walk, not a pattern with
+ * nested runs, so a forty-character value cannot make it backtrack.
+ */
+function isRoute(value) {
+  if (!value.startsWith('/') && !value.startsWith('./') && !value.startsWith('../')) return false
+  const body = value.replace(/^\.{0,2}\//, '')
+  if (body.length === 0) return false
+  for (const part of body.split('/')) {
+    if (part.length === 0 || part.length > 24) return false
+    for (const char of part) {
+      if (!isLetterChar(char) && !isDigitChar(char) && !'._~-'.includes(char)) return false
+    }
+  }
+  return true
+}
+
+/**
+ * Decides whether one assignment finding is worth reporting.
+ */
 function acceptSecretAssignment(assignment, text, resolveEnvStart) {
   const { name, quoted, quote } = assignment
   const word = secretWordOf(name)
@@ -782,11 +939,15 @@ function acceptSecretAssignment(assignment, text, resolveEnvStart) {
 
   const value = assignment.value.trim()
   if (value.length === 0) return false
+  // A passphrase with spaces is an accepted limit, and a regex or a sentence
+  // is not a credential: a value with whitespace is never judged as a key.
+  if (/\s/.test(value)) return false
   if (isPlaceholder(value)) return false
 
   if (quoted) {
-    // Quoted values that read as something other than a credential.
-    if (/^\.?\//.test(value) && (value.length < 20 || looksLikeWords(value))) return false
+    // Quoted values that read as something other than a credential. A route
+    // or a relative path is a value this check does not judge by its words.
+    if (isRoute(value)) return false
     if (value.toLowerCase() === name.toLowerCase()) return false
     // ${name}, $(command), {{name}} and "$NAME" stand for a value kept elsewhere.
     if (/^(?:\$[{(]|\{\{|\$[A-Z_][A-Z0-9_]*$)/.test(value)) return false
@@ -798,21 +959,20 @@ function acceptSecretAssignment(assignment, text, resolveEnvStart) {
     // An unquoted value only counts for an environment-style name.
     if (!isEnvName(name, assignment.start, resolveEnvStart)) return false
     if (/^[$([{]/.test(value)) return false
+    // A dotted chain that ends in this name points at a value kept elsewhere.
+    if (isReference(value, name)) return false
     if (looksLikeCode(value, text, assignment.end)) return false
   }
 
-  // KEY and TOKEN names are judged by the shape of the value itself.
+  // KEY and TOKEN names are judged by one test of the value's shape, quoted or
+  // not, so a random key and a name that reads as words are told apart the same
+  // way in a .env line and in a quoted assignment. A value that is shorter than
+  // a provider key, and holds no word, is not worth a finding; one that starts
+  // with a real word is reported whatever its length.
   if (word === 'KEY' || word === 'TOKEN') {
-    if (looksLikeWords(value)) return false
-    // A real word glued to random parts is a generated value that starts with a
-    // word, so it is reported whatever its length.
-    if (hasWordPart(value)) return true
-    return looksLikeKeyValue(value)
+    return !looksLikeWords(value) && (hasWordPart(value) || isKeyShape(value))
   }
-
-  return word === 'PASSWORD' || word === 'SECRET'
-    ? looksLikePasswordValue(value)
-    : looksLikeKeyValue(value)
+  return looksLikePasswordValue(value)
 }
 
 function hashBytes(bytes) {
@@ -974,12 +1134,27 @@ export function scanText(path, text, allow = []) {
  * entry without a source, an unknown rule, an attempt to excuse a secret, a
  * `match` on a rule that has none, a match too short to mean anything.
  *
- * A missing file means an empty list; a file that is present but unreadable as
- * JSON is an error, never an empty list, so a typo cannot disable the check.
+ * The list is read only from a regular file, so a FIFO or a directory cannot
+ * stall the scan before it reports; anything else is read from the index, and
+ * when neither holds it the check fails with a message. A missing file means an
+ * empty list; a file that is present but not readable as JSON is an error,
+ * never an empty list, so a typo cannot disable the check.
  */
-export function loadAllowList(path) {
-  if (!existsSync(path)) return []
-  const text = readFileSync(path, 'utf8')
+export function loadAllowList(path, root = null) {
+  let text = null
+  const stats = tryCall(() => lstatSync(path))
+  if (stats === null && !existsSync(path)) return []
+  if (stats !== null && stats.isFile()) text = tryCall(() => readFileSync(path, 'utf8'))
+  if (text === null) {
+    const bytes = root === null ? null : tryCall(() => gitBytes(root, ['cat-file', 'blob', `:${ALLOW_LIST_PATH}`]))
+    if (bytes === null) {
+      throw new Error(
+        `${path}: the allow-list is not a regular file and the index holds no copy; ` +
+          'restore it as a plain file',
+      )
+    }
+    text = bytes.toString('utf8')
+  }
   let parsed
   try {
     parsed = JSON.parse(text)
@@ -1046,8 +1221,41 @@ export function loadAllowList(path) {
   return parsed
 }
 
-/** The field of a `match` string in the raw text, so it can be blanked. */
-const MATCH_FIELD_PATTERN = /"match"[ \t]{0,4}:[ \t]{0,4}"((?:[^"\\]|\\.)*)"/g
+/**
+ * The string tokens of a JSON text: their spans, their decoded values and the
+ * key each value belongs to. The walk reads each token once, honouring its own
+ * escapes and any legal spacing between tokens, so a value is found at the
+ * place it was parsed from and never by searching for equal text.
+ */
+function jsonStringTokens(text) {
+  const tokens = []
+  let index = 0
+  let key = null
+  while (index < text.length) {
+    if (text[index] !== '"') {
+      index += 1
+      continue
+    }
+    let end = index + 1
+    while (end < text.length && text[end] !== '"') end += text[end] === '\\' ? 2 : 1
+    const body = text.slice(index + 1, Math.min(end, text.length))
+    let after = end + 1
+    while (after < text.length && /\s/.test(text[after])) after += 1
+    let value = null
+    try {
+      value = JSON.parse('"' + body + '"')
+    } catch {
+      // A token that does not decode stays null and is never masked.
+    }
+    if (text[after] === ':') {
+      key = value
+    } else {
+      tokens.push({ start: index + 1, body, value, key })
+    }
+    index = end + 1
+  }
+  return tokens
+}
 
 /**
  * Blanks the `match` values of the allow-list file at the place each one was
@@ -1057,29 +1265,15 @@ const MATCH_FIELD_PATTERN = /"match"[ \t]{0,4}:[ \t]{0,4}"((?:[^"\\]|\\.)*)"/g
  * secret, because hiding it from the scan must not hide the problem.
  */
 function maskAllowListMatches(text, allow) {
-  const expected = allowIndexOf(allow)
-    .entries.filter((entry) => MATCH_REQUIRED_RULES.has(entry.rule) && typeof entry.match === 'string')
-    .map((entry) => entry.match)
+  const expected = new Set(allowIndexOf(allow).entries.map((entry) => entry.match))
   const spans = []
   const secretMatches = []
-  let index = 0
-  for (const match of text.matchAll(MATCH_FIELD_PATTERN)) {
-    const body = match[1] ?? ''
-    const start = (match.index ?? 0) + match[0].length - 1 - body.length
-    const wanted = expected[index]
-    index += 1
-    if (wanted === undefined) continue
-    let decoded
-    try {
-      decoded = JSON.parse('"' + body + '"')
-    } catch {
-      continue
+  for (const token of jsonStringTokens(text)) {
+    if (token.key !== 'match' || token.value === null || !expected.has(token.value)) continue
+    spans.push({ start: token.start, length: token.body.length })
+    if (matchesPrivateKey(token.value) || matchesApiKey(token.value)) {
+      secretMatches.push({ value: token.value, offset: token.start })
     }
-    if (decoded !== wanted) continue
-    if (matchesPrivateKey(decoded) || matchesApiKey(decoded)) {
-      secretMatches.push({ value: decoded, offset: start })
-    }
-    spans.push({ start, length: body.length })
   }
   if (spans.length === 0) return { text, secretMatches }
   const pieces = []
@@ -1196,18 +1390,22 @@ function dedupeFindings(findings) {
 
 /**
  * Findings that come from the path itself: a file whose name holds an address,
- * a phone number or a key is a finding, because the name is committed too.
+ * a phone number or a key is a finding, because the name is committed too. In
+ * a file name an underscore may separate the halves of a phone, and the spans
+ * are returned in position order so masking cannot step over one of them.
  */
 function scanPathFindings(path) {
+  const phonePath = path.replace(/_/g, '-')
   const findings = []
   for (const { rule, pattern, find, accept } of CONTENT_RULES) {
-    for (const hit of find ? find(path) : regexHits(path, pattern)) {
+    const subject = rule === RULE.phone ? phonePath : path
+    for (const hit of find ? find(subject) : regexHits(subject, pattern)) {
       const match = hit.match ?? { 0: hit.text, index: hit.index }
-      if (accept && !accept(match, path, [0], path, () => -1)) continue
+      if (accept && !accept(match, subject, [0], path, () => -1)) continue
       findings.push({ path, line: 0, rule, match: hit.text, index: hit.index })
     }
   }
-  return findings
+  return findings.sort((a, b) => a.index - b.index || b.match.length - a.match.length)
 }
 
 /** A path with its sensitive parts masked and every control character escaped. */
@@ -1249,8 +1447,10 @@ function tryCall(call) {
 }
 
 /**
- * Tracked paths with their index mode and blob id, so a file that is missing or
- * unreadable in the working copy is read from the index instead.
+ * Every path the scan covers: the index's entries with their mode and blob id,
+ * plus untracked files that git does not ignore, so a local run before
+ * `git add` sees what the working copy holds. An untracked path has no mode and
+ * no blob id, so it can only be read from the working copy.
  */
 function listTrackedEntries(root) {
   const result = spawnSync('git', ['-C', root, 'ls-files', '-s', '-z'], {
@@ -1267,19 +1467,53 @@ function listTrackedEntries(root) {
     const fields = record.slice(0, tab).split(' ')
     entries.push({ path: record.slice(tab + 1), mode: fields[0] ?? '', blobId: fields[1] ?? '' })
   }
+  // Untracked files git does not ignore: a local run before `git add` has to
+  // see them, because they are one command away from being committed.
+  const others = spawnSync('git', ['-C', root, 'ls-files', '--others', '--exclude-standard', '-z'], {
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  })
+  if (others.status === 0) {
+    for (const path of others.stdout.split('\0')) {
+      if (path.length > 0) entries.push({ path, mode: '', blobId: '' })
+    }
+  }
   return entries
 }
 
+/** True when any parent folder of the path is a symbolic link. */
+function makeLinkedParentCheck(root) {
+  const cache = new Map()
+  return (path) => {
+    let depth = path.indexOf('/')
+    while (depth > 0) {
+      const folder = path.slice(0, depth)
+      let linked = cache.get(folder)
+      if (linked === undefined) {
+        const stats = tryCall(() => lstatSync(join(root, folder)))
+        linked = stats !== null && stats.isSymbolicLink()
+        cache.set(folder, linked)
+      }
+      if (linked) return true
+      depth = path.indexOf('/', depth + 1)
+    }
+    return false
+  }
+}
+
 /**
- * Scans every tracked path under root. A symbolic link is never followed: its
- * target text is scanned like a short text file. Anything that is neither a
- * file nor a link is `unscannable`, and so is a path whose working copy cannot
- * be read and whose index bytes cannot be read either.
+ * Scans every path under root: the index's files and the untracked files git
+ * does not ignore. A symbolic link is never followed: its target text is
+ * scanned like a short text file, and a file whose parent folder is a link is
+ * read from the index instead of from the working copy. Anything that is
+ * neither a file nor a link is `unscannable`, and so is a path whose working
+ * copy cannot be read and whose index bytes cannot be read either.
  */
 export function scanRepository(root, allow = []) {
   const findings = []
   const index = allowIndexOf(allow)
   const readBlob = makeBlobReader(root)
+  const linkedParent = makeLinkedParentCheck(root)
   for (const entry of listTrackedEntries(root)) {
     findings.push(...scanPathFindings(entry.path))
     const full = join(root, entry.path)
@@ -1302,7 +1536,7 @@ export function scanRepository(root, allow = []) {
       }
       continue
     }
-    let buffer = stats === null ? null : safeRead(full)
+    let buffer = stats === null || linkedParent(entry.path) ? null : safeRead(full)
     if (buffer === null && entry.blobId.length > 0) buffer = readBlob(entry.blobId)
     if (buffer === null) {
       findings.push({ path: entry.path, line: 0, rule: RULE.unscannable })
@@ -1565,7 +1799,7 @@ function main() {
   let allow
   try {
     options = parseArgs(process.argv.slice(2))
-    allow = loadAllowList(join(root, ALLOW_LIST_PATH))
+    allow = loadAllowList(join(root, ALLOW_LIST_PATH), root)
   } catch (error) {
     fail(error)
     return

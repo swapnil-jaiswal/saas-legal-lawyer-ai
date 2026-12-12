@@ -764,7 +764,6 @@ const assignmentNotFlagged: ReadonlyArray<{ name: string; path: string; text: st
   { name: 'short literal', path: 'deploy/settings.txt', text: `DB_${kw.p}=` + 'abc123' },
   { name: 'PASSWORD of 7 characters', path: 'deploy/settings.txt', text: `DB_${kw.p}=` + 'Tr0u' + 'b4!' },
   { name: 'KEY of 19 characters', path: 'deploy/settings.txt', text: `API_${kw.k}=${literalValue.slice(0, 19)}` },
-  { name: 'KEY of letters only', path: 'deploy/settings.txt', text: `API_${kw.k}=` + 'abcdefghij'.repeat(3) },
   { name: 'unquoted value after a lower-case name', path: 'deploy/settings.yaml', text: `auth-${kwLower.t}: ${literalValue}` },
   { name: 'KEY not a word in the name', path: 'deploy/settings.txt', text: `${kw.k}BOARD_LAYOUT=${literalValue}` },
   // A bare identifier, a call or a type on the right.
@@ -2646,3 +2645,317 @@ test('CLI: under apps/web/public/ images and fonts pass, .ico is not text, docum
     rmSync(dir, { recursive: true, force: true });
   }
 }, 30_000);
+// --- fourth round (briefs/priv6.md) ------------------------------------------
+//
+// One word test for quoted and unquoted KEY and TOKEN values, escaped quotes,
+// printed paths, symlinked folders, the index fallback, documents and photos
+// in the public folder, allow-list masking by token, untracked files and
+// connection strings.
+
+// Every value that must pass the word test, quoted and unquoted.
+const wordRuleMustPass: readonly string[] = [
+  // Decided change 2 of the third round.
+  'section-heading-2026a',
+  'arziDraftsStorage2026',
+  'matter-2026-01',
+  'arzi-device-id',
+  '/drafts/list',
+  'drafts/list/open',
+  'user.profile.name',
+  'theme-color-primary-500',
+  // The second round's must-pass values.
+  'arzi-drafts-store-v1',
+  'matter-local-0001',
+  'matters/list/byCourt2026x',
+  'mattersListByCourt2026',
+  'space-inset-large-2026',
+  'colorPrimaryShade500',
+  'fonts/noto-sans/Regular2',
+  // New in this round: known short parts, and a URL.
+  'arzi-sync-state',
+  'last-sync-at',
+  'html-preview',
+  'csrf-token',
+  'aes-gcm-256-v1',
+];
+
+const wordRuleQuoted: ReadonlyArray<(value: string) => string> = [
+  (value) => `const API_${kw.k} = '${value}';`,
+  (value) => `{ "device${kwCamel.k}": "${value}" }`,
+  (value) => `const c = { access${kwCamel.t}: \`${value}\` };`,
+  (value) => `query${kwCamel.k}: '${value}',`,
+];
+
+test('change 1: a KEY or TOKEN value that reads as words is not a finding', () => {
+  for (const value of wordRuleMustPass) {
+    for (const build of wordRuleQuoted) {
+      const text = build(value);
+      const rules = rulesOf('apps/web/src/values.ts', text);
+      expect(rules, `${value} in ${text}`).not.toContain('secret_assignment');
+      expect(rules, `${value} in ${text}`).not.toContain('api_key');
+    }
+    // Unquoted, as environment lines, for KEY and TOKEN names.
+    for (const text of [`API_${kw.k}=${value}`, `ACCESS_${kw.t}=${value}`, `export DEVICE_${kw.k}=${value}`]) {
+      const rules = rulesOf('deploy/settings.txt', text);
+      expect(rules, `${value} in ${text}`).not.toContain('secret_assignment');
+    }
+  }
+});
+
+test('change 1: a full URL under a KEY or TOKEN name is not a finding', () => {
+  for (const value of ['https://oauth2.googleapis.com/token', 'http://auth.arzi.example.com/oauth/token']) {
+    for (const text of [`TOKEN_URI = "${value}"`, `AUTH_TOKEN_URL = '${value}'`, `const API_URL = "${value}";`]) {
+      expect(rulesOf('src/env.ts', text), text).not.toContain('secret_assignment');
+    }
+    expect(rulesOf('src/env.ts', `TOKEN_URI = ${value}`), value).not.toContain('secret_assignment');
+  }
+});
+
+test('change 1: a name that points elsewhere is not a finding', () => {
+  for (const [name, value] of [
+    [`DB_${kw.p}`, `process.env.DB_${kw.p}`],
+    [`SESSION_${kw.s}`, `env.SESSION_${kw.s}`],
+  ] as const) {
+    for (const text of [`${name}=${value}`, `${name} = ${value},`, `${name}: ${value}`]) {
+      expect(rulesOf('src/config.ts', text), text).not.toContain('secret_assignment');
+    }
+  }
+});
+
+test('change 1: an unquoted mixed-case value without digits is found', () => {
+  const value = 'QzWvTnRp' + 'LkMjHgFd' + 'SaPoIuYt' + 'ReWqAzXc';
+  for (const text of [`API_${kw.k}=${value}`, `ACCESS_${kw.t}=${value}`]) {
+    expect(rulesOf('deploy/settings.txt', text), text).toContain('secret_assignment');
+  }
+});
+
+/** The letters-only value the second round let through; the word test now finds it. */
+test('change 1: thirty letters with no vowel beyond the first are found', () => {
+  const value = 'abcdefghij'.repeat(3);
+  expect(rulesOf('deploy/settings.txt', `API_${kw.k}=${value}`)).toContain('secret_assignment');
+});
+
+/** A seeded generator, so the sweep below runs on the same values every time. */
+function mulberry32(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let value = state;
+    value = Math.imul(value ^ (value >>> 15), value | 1);
+    value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
+    return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const wordRuleAlphabets: Record<string, string> = {
+  base62: 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789',
+  base64: 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/',
+  base64url: 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_',
+  hex: '0123456789abcdef',
+  lower: 'abcdefghijklmnopqrstuvwxyz',
+};
+
+const wordRuleSweep: ReadonlyArray<{ name: string; alphabet: string; length: number; budget: number }> = [
+  { name: 'base62 of 32', alphabet: 'base62', length: 32, budget: 10 },
+  { name: 'base62 of 40', alphabet: 'base62', length: 40, budget: 10 },
+  { name: 'base64 of 40', alphabet: 'base64', length: 40, budget: 10 },
+  { name: 'base64url of 43', alphabet: 'base64url', length: 43, budget: 10 },
+  { name: 'hexadecimal of 32', alphabet: 'hex', length: 32, budget: 10 },
+  { name: 'hexadecimal of 64', alphabet: 'hex', length: 64, budget: 10 },
+  { name: 'lower-case letters of 24', alphabet: 'lower', length: 24, budget: 10 },
+  // A twenty-character base62 value is the shortest shape worth trusting.
+  { name: 'base62 of 20', alphabet: 'base62', length: 20, budget: 30 },
+];
+
+test('change 1: random values are found, quoted and unquoted: at most 1 in 100 missed', () => {
+  const results: string[] = [];
+  for (const { name, alphabet, length, budget } of wordRuleSweep) {
+    for (const quoted of [true, false]) {
+      const random = mulberry32(length * 7919 + budget + (quoted ? 1 : 0));
+      const letters = wordRuleAlphabets[alphabet]!;
+      let missed = 0;
+      for (let index = 0; index < 1000; index += 1) {
+        let value = '';
+        for (let char = 0; char < length; char += 1) {
+          value += letters[Math.floor(random() * letters.length)];
+        }
+        const text = quoted
+          ? `const API_${kw.k} = '${value}';`
+          : `API_${kw.k}=${value}`;
+        const rules = rulesOf(quoted ? 'src/config.ts' : 'deploy/settings.txt', text);
+        if (!rules.includes('secret_assignment') && !rules.includes('api_key')) missed += 1;
+      }
+      const caseName = `${name} ${quoted ? 'quoted' : 'unquoted'}`;
+      results.push(`${caseName}: ${missed}/1000`);
+      expect([caseName, missed <= budget], results.join('; ')).toEqual([caseName, true]);
+    }
+  }
+});
+
+test('change 2: an escaped quote does not end a quoted value', () => {
+  const escapedDouble = 'q7A!' + '\\"' + 'xW4rP9z';
+  const json = '{"' + kwLower.p + '":"' + escapedDouble + '"}';
+  expect(rulesOf('config/settings.json', json)).toContain('secret_assignment');
+  const escapedSingle = 'q7A!' + "\\'" + 'xW4rP9z';
+  expect(rulesOf('src/config.ts', `const ${kwLower.p} = '${escapedSingle}';`)).toContain(
+    'secret_assignment',
+  );
+  // A short value with an escape is still not a credential.
+  expect(rulesOf('src/config.ts', `const heading = 'a\\'b';`)).not.toContain('secret_assignment');
+});
+
+test('change 3: a phone and an address in one path are both masked', () => {
+  const dir = initRepo();
+  try {
+    writeRepoFile(dir, 'README.md', '# Repo\n');
+    writeRepoFile(dir, `clients/${mobile}/name` + at + 'example.org' + '.txt', 'clean text\n');
+    writeRepoFile(dir, `docs/client_${mobile}.pdf`, 'clean text\n');
+    runGit(dir, ['add', '-A']);
+
+    const result = runCli(dir);
+    expect(result.status).toBe(1);
+    const out = result.stdout;
+    for (const secret of [mobile, 'example.org', 'example']) expect(out).not.toContain(secret);
+    // The address pattern may take the extension with it: docs/*** or docs/***.txt.
+    expect(out).toMatch(/^clients\/\*\*\*\/\*\*\*(\.txt)?:0 phone$/m);
+    expect(out).toMatch(/^clients\/\*\*\*\/\*\*\*(\.txt)?:0 email$/m);
+    // An underscore separates the halves of a phone in a file name.
+    expect(out).toMatch(/^docs\/client_\*\*\*\.pdf:0 phone$/m);
+    expect(out).toMatch(/^docs\/client_\*\*\*\.pdf:0 binary_document$/m);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 60_000);
+
+test('change 4: a symlinked parent folder is not followed; the index copy is scanned', () => {
+  const dir = initRepo();
+  const outside = mkdtempSync(join(tmpdir(), 'arzi-linked-'));
+  try {
+    writeRepoFile(dir, 'README.md', '# Repo\n');
+    writeRepoFile(dir, 'config/settings.txt', `DB_${kw.p}=${passwordValue}\n`);
+    runGit(dir, ['add', '-A']);
+    // The working copy now shows a clean file from elsewhere.
+    writeFileSync(join(outside, 'settings.txt'), 'clean text\n');
+    rmSync(join(dir, 'config'), { recursive: true, force: true });
+    symlinkSync(outside, join(dir, 'config'));
+
+    const result = runCli(dir);
+    expect(result.status).toBe(1);
+    expect(result.stdout).toMatch(/^config\/settings\.txt:1 secret_assignment$/m);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
+  }
+}, 60_000);
+
+test('change 4: a non-regular allow-list is read from the index, else fails with a message', () => {
+  const dir = initRepo();
+  try {
+    writeRepoFile(dir, 'README.md', '# Repo\n');
+    writeRepoFile(dir, 'scripts/privacy-allow.json', '[]\n');
+    writeRepoFile(dir, 'notes.txt', `DB_${kw.p}=${passwordValue}\n`);
+    runGit(dir, ['add', '-A']);
+    rmSync(join(dir, 'scripts', 'privacy-allow.json'));
+    expect(spawnSync('mkfifo', [join(dir, 'scripts', 'privacy-allow.json')]).status).toBe(0);
+
+    const indexed = runCli(dir);
+    expect(indexed.status).toBe(1);
+    expect(indexed.stdout).toContain('notes.txt:1 secret_assignment');
+
+    // With no copy in the index either, the check fails instead of stalling.
+    runGit(dir, ['rm', '-q', '-f', '--cached', 'scripts/privacy-allow.json']);
+    const missing = runCli(dir);
+    expect(missing.status).toBe(1);
+    expect(missing.stdout + missing.stderr).toMatch(/allow-list/);
+    expect(missing.stdout + missing.stderr).toMatch(/regular file|index/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 120_000);
+
+test('change 5: rtf, odt, ods and odp are documents, and rtf is one anywhere', () => {
+  const body = '{\\rtf1 plain text}';
+  for (const path of [
+    'docs/notes.rtf',
+    'notes.rtf',
+    'apps/web/public/notes.rtf',
+    'apps/web/public/brief.odt',
+    'docs/table.ods',
+    'apps/web/public/slides.odp',
+  ]) {
+    expect([path, rulesOf(path, body)], path).toEqual([path, expect.arrayContaining(['binary_document'])]);
+  }
+  // Photographs meant to be read as documents are reported under public/ too.
+  for (const path of ['apps/web/public/photo.heic', 'apps/web/public/scan.tif', 'apps/web/public/scan.tiff']) {
+    expect([path, rulesOf(path, '')], path).toEqual([path, expect.arrayContaining(['binary_document'])]);
+  }
+});
+
+test('change 6: allow-list masking works with any legal JSON spacing', () => {
+  const dir = initRepo();
+  try {
+    writeRepoFile(dir, 'README.md', '# Repo\n');
+    writeRepoFile(dir, 'docs/notes.md', `Write to ${clerkEmail}\n`);
+    // `"match"`, the colon and the value on separate lines, with tabs.
+    const spaced = [
+      '[',
+      '  {',
+      '    "path" : "docs/notes.md" ,',
+      '    "rule":\t"email",',
+      '    "source" : "recorded" ,',
+      '    "match"',
+      '\t:',
+      `    "${clerkEmail}"`,
+      '  }',
+      ']',
+      '',
+    ].join('\n');
+    writeRepoFile(dir, 'scripts/privacy-allow.json', spaced);
+    runGit(dir, ['add', '-A']);
+
+    const result = runCli(dir);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('privacy: 0 findings');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 60_000);
+
+test('change 7: a file that is not added yet is scanned; an ignored one is not', () => {
+  const dir = initRepo();
+  try {
+    writeRepoFile(dir, '.gitignore', '.env\n');
+    writeRepoFile(dir, 'README.md', '# Repo\n');
+    runGit(dir, ['add', '-A']);
+    writeRepoFile(dir, 'config/new.ts', `DB_${kw.p}=${passwordValue}\n`);
+    writeRepoFile(dir, '.env', `DB_${kw.p}=${passwordValue}\n`);
+
+    const result = runCli(dir);
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain('config/new.ts:1 secret_assignment');
+    expect(result.stdout).not.toContain('.env:');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 60_000);
+
+test('change 8: a password inside a connection string is a secret_assignment', () => {
+  const path = 'deploy/settings.txt';
+  for (const text of [
+    `DATABASE_URL=postgres://arzi:${passwordValue}@db.internal:5432/arzi`,
+    `MYSQL_URL="mysql://root:${passwordValue}@localhost:3306/db"`,
+    `REDIS_URL=redis://cache:${passwordValue}@cache.internal:6379/0`,
+  ]) {
+    expect(rulesOf(path, text), text).toContain('secret_assignment');
+  }
+  const placeholder = '<' + 'your-db-pass' + '>';
+  for (const text of [
+    `DATABASE_URL=postgres://arzi:${placeholder}@db.internal:5432/arzi`,
+    `DATABASE_URL=postgres://${'user'}:${'password'}@db.internal:5432/arzi`,
+    `DATABASE_URL=postgres://${'postgres'}:${'postgres'}@db.internal:5432/arzi`,
+    `DATABASE_URL=postgres://${'root'}:${'root'}@localhost:3306/db`,
+    `DATABASE_URL=postgres://arzi:${'drafts-store-db'}@localhost:5432/arzi`,
+  ]) {
+    expect(rulesOf(path, text), text).not.toContain('secret_assignment');
+  }
+});
