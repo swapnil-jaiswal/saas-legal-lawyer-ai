@@ -25,6 +25,8 @@ import { requestPersistentStorage } from '../storage/persist';
 import type { PersistState } from '../contract';
 import { restoreBackup } from './restoreBackup';
 import { useDrafts } from './useDrafts';
+import { browserApprovalStore } from './approval';
+import type { ApprovalStore } from './approval';
 import './global.css';
 
 export interface AppProps {
@@ -39,6 +41,8 @@ export interface AppProps {
   newId(): string;
   // The wiring piece passes requestPersistentStorage; the default keeps App usable on its own.
   requestPersistence?: RequestPersistentStorage;
+  // The approval flags on this device; the default keeps them in this browser's localStorage.
+  approval?: ApprovalStore;
 }
 
 type View = 'due' | 'drafts' | 'backup';
@@ -54,15 +58,52 @@ const STATUSES: DraftStatus[] = ['in_progress', 'ready', 'filed', 'archived'];
 const USAGE_UNAVAILABLE = 'The relay cannot check your usage right now. Your drafts are safe on this device.';
 const PART_OF_BACKUP_LOST =
   'The backup was restored only in part: not every draft could be saved. The rest are on this device.';
+const CHECKING_ACCOUNT = 'Checking your account…';
+const ACCOUNT_UNCHECKED =
+  'Your account could not be checked with the office. Check the connection, then retry.';
+const DELETED_ELSEWHERE = 'This draft was deleted in another tab. Your change was not saved.';
+
+/** How far the relay has got with approving the signed-in account on this device. */
+type Gate = 'checking' | 'approved' | 'denied' | 'unreachable';
+
+interface GateState {
+  sub: string;
+  gate: Gate;
+}
+
+// Built once, on first use: a new store on every render would re-run the approval check endlessly.
+let cachedApproval: ApprovalStore | null = null;
+const defaultApproval = (): ApprovalStore => (cachedApproval ??= browserApprovalStore());
+
+/**
+ * The screen between sign-in and the drafts: nothing of the account is opened until the
+ * relay has confirmed the account, and a check that could not run says so and offers a retry.
+ */
+const AccountGate = ({ gate, onRetry }: { gate: 'checking' | 'unreachable'; onRetry(): void }) => (
+  <main className="sign-in">
+    <h1>Sign in to Arzi</h1>
+    {gate === 'checking' ? (
+      <p role="status">{CHECKING_ACCOUNT}</p>
+    ) : (
+      <>
+        <p role="status">{ACCOUNT_UNCHECKED}</p>
+        <button type="button" onClick={onRetry}>
+          Try again
+        </button>
+      </>
+    )}
+  </main>
+);
 
 export function App(p: AppProps) {
   const { auth, relay, openStore, deviceIdFor, startSync, clientId, today, now, newId } = p;
   const requestPersistence = p.requestPersistence ?? requestPersistentStorage;
+  const approval = p.approval ?? defaultApproval();
 
   const [ready, setReady] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [session, setSession] = useState<GoogleSession | null>(null);
-  const [notAllowed, setNotAllowed] = useState(false);
+  const [gateState, setGateState] = useState<GateState | null>(null);
 
   const [usage, setUsage] = useState<UsageSnapshot | null>(null);
   const [usageLoading, setUsageLoading] = useState(false);
@@ -73,8 +114,22 @@ export function App(p: AppProps) {
   const [persistence, setPersistence] = useState<PersistState>('unknown');
   const [restoreNotice, setRestoreNotice] = useState<string | null>(null);
 
+  // An account approved on this device before opens at once, also offline: the relay is
+  // asked again in the background and its answer can still close the workspace.
+  const approvedBefore = session !== null && approval.isApproved(session.sub);
+  const gate: Gate | null =
+    session === null
+      ? null
+      : gateState !== null && gateState.sub === session.sub
+        ? gateState.gate
+        : approvedBefore
+          ? 'approved'
+          : 'checking';
+  const approved = gate === 'approved';
+
   const drafts = useDrafts({
-    accountKey: session?.sub ?? null,
+    // No store, no device id and no sync session before the relay has approved the account.
+    accountKey: approved ? (session?.sub ?? null) : null,
     email: session?.email ?? null,
     openStore,
     deviceIdFor,
@@ -111,20 +166,32 @@ export function App(p: AppProps) {
     };
   }, [auth, clientId]);
 
-  // Usage meter for the signed-in account.
+  // One relay answer decides both the approval and the usage meter: the drafts of a new
+  // account are not opened before it, whatever the screen does with the numbers.
   useEffect(() => {
     if (session === null) {
       setUsage(null);
       setUsageLoading(false);
       setUsageError(null);
-      setNotAllowed(false);
+      setGateState(null);
       return;
     }
 
+    const sub = session.sub;
     let cancelled = false;
+    const knownHere = approval.isApproved(sub);
+    if (!knownHere) setGateState({ sub, gate: 'checking' });
     setUsageLoading(true);
     setUsageError(null);
-    setNotAllowed(false);
+
+    // A check that did not run (503, no connection) never denies the account: an account
+    // approved here stays open, and one that was never approved says so and offers a retry.
+    const notChecked = (): void => {
+      if (cancelled) return;
+      setUsageLoading(false);
+      if (knownHere) setUsageError(USAGE_UNAVAILABLE);
+      else setGateState({ sub, gate: 'unreachable' });
+    };
 
     void relay
       .me()
@@ -132,6 +199,8 @@ export function App(p: AppProps) {
         if (cancelled) return;
         setUsageLoading(false);
         if (result.ok) {
+          approval.remember(sub);
+          setGateState({ sub, gate: 'approved' });
           setUsage(result.data.usage);
           return;
         }
@@ -140,21 +209,20 @@ export function App(p: AppProps) {
           return;
         }
         if (result.status === 403 || result.code === 'not_allowed') {
-          setNotAllowed(true);
+          // The flag is forgotten so the next visit is checked before anything opens.
+          approval.forget(sub);
+          setGateState({ sub, gate: 'denied' });
+          setUsage(null);
           return;
         }
-        setUsageError(USAGE_UNAVAILABLE);
+        notChecked();
       })
-      .catch(() => {
-        if (cancelled) return;
-        setUsageLoading(false);
-        setUsageError(USAGE_UNAVAILABLE);
-      });
+      .catch(notChecked);
 
     return () => {
       cancelled = true;
     };
-  }, [session, relay, auth, reloadToken]);
+  }, [session, relay, auth, approval, reloadToken]);
 
   const retry = useCallback((): void => {
     setUsageError(null);
@@ -162,6 +230,13 @@ export function App(p: AppProps) {
     setReloadToken((token) => token + 1);
     drafts.retry();
   }, [drafts]);
+
+  // The way back from a check that could not run: the relay is asked again, and nothing
+  // else of the account is touched.
+  const checkAgain = useCallback((): void => {
+    setUsageError(null);
+    setReloadToken((token) => token + 1);
+  }, []);
 
   const signOut = useCallback((): void => {
     auth.signOut();
@@ -220,21 +295,44 @@ export function App(p: AppProps) {
   if (session === null) {
     return <SignInScreen status="signed_out" renderGoogleButton={auth.renderButton} />;
   }
-  if (notAllowed) {
+  if (gate === 'denied') {
     return <SignInScreen status="not_allowed" renderGoogleButton={auth.renderButton} onSignOut={signOut} />;
+  }
+  // Nothing of the account is shown, and no store is open, until the relay has approved it.
+  if (gate !== 'approved') {
+    return <AccountGate gate={gate === 'unreachable' ? 'unreachable' : 'checking'} onRetry={checkAgain} />;
   }
 
   const notice = usageError ?? drafts.notice ?? restoreNotice ?? drafts.sync.message;
+  // A change that was not saved because the draft is gone cannot be fixed by retrying it.
+  const noticeRetryable = usageError !== null || (drafts.notice !== null && drafts.notice !== DELETED_ELSEWHERE);
   const banner =
     notice === null ? undefined : (
       <p className="app-banner" role="status">
         {notice}{' '}
-        {usageError !== null || drafts.notice !== null ? (
+        {noticeRetryable ? (
           <button type="button" onClick={retry}>
             Try again
           </button>
         ) : null}
       </p>
+    );
+  // The change the advocate typed for a draft that is gone, kept where it can be copied.
+  const unsaved = drafts.unsaved;
+  const unsavedField =
+    unsaved === null ? null : (
+      <div className="app-banner">
+        <p style={{ margin: 0 }}>
+          {unsaved.label}, kept here so you can copy it:
+        </p>
+        <input
+          type="text"
+          readOnly
+          aria-label="Your change, not saved"
+          value={unsaved.text}
+          onFocus={(event) => event.currentTarget.select()}
+        />
+      </div>
     );
 
   const rows: DraftMeta[] = drafts.drafts ?? [];
@@ -306,6 +404,7 @@ export function App(p: AppProps) {
           onConnect={drafts.connectDrive}
         />
       ) : null}
+      {unsavedField}
       {body}
       <p className="app-note">Every output is a first draft. Read it through and check it before you rely on it.</p>
     </AppLayout>

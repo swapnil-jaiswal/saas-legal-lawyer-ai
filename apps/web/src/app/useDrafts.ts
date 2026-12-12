@@ -18,6 +18,34 @@ const NEW_DRAFT_LOST = 'Your new draft could not be saved. Try again.';
 const CHANGE_NOT_SAVED = 'Your change was not saved. Your draft is as it was before. Try again.';
 const DELETE_FAILED = 'The draft could not be deleted. Try again.';
 const DRAFT_CHANGED = 'This draft changed after you opened it. Look at the new version, then delete again.';
+const DRAFT_DELETED_ELSEWHERE = 'This draft was deleted in another tab. Your change was not saved.';
+
+const FIELD_LABELS: Record<keyof MetaPatch, string> = {
+  status: 'Status',
+  dueDate: 'Due date',
+  urgent: 'Urgent',
+  nextDate: 'Next date',
+  orderNote: 'Note',
+};
+
+/** A change that could not be saved, written out so the advocate can copy it. */
+export interface UnsavedChange {
+  /** The field the change was made in. */
+  label: string;
+  /** The text the advocate typed, or a description of the value. */
+  text: string;
+}
+
+const describePatch = (patch: MetaPatch): UnsavedChange => {
+  const [field, value] = (Object.entries(patch) as [keyof MetaPatch, MetaPatch[keyof MetaPatch]][])[0] ?? [
+    'orderNote',
+    '',
+  ];
+  const label = FIELD_LABELS[field] ?? 'Your change';
+  if (typeof value === 'string') return { label, text: value };
+  if (typeof value === 'boolean') return { label, text: value ? label : `not ${label.toLowerCase()}` };
+  return { label, text: `${label}: cleared` };
+};
 
 /** The account a write may still go to: a new sign-in or sign-out retires it. */
 export interface Account {
@@ -43,6 +71,8 @@ export interface DraftsApi {
   drafts: DraftMeta[] | null;
   /** Why the last read or write did not work, else null. */
   notice: string | null;
+  /** A change that was not saved and is kept on screen so it can be copied, else null. */
+  unsaved: UnsavedChange | null;
   sync: SyncSnapshot;
   openId: string | null;
   open(id: string | null): void;
@@ -72,6 +102,7 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
   const [account, setAccount] = useState<Account | null>(null);
   const [drafts, setDrafts] = useState<DraftMeta[] | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [unsaved, setUnsaved] = useState<UnsavedChange | null>(null);
   const [sync, setSync] = useState<SyncSnapshot>(NOT_CONNECTED);
   const [openId, setOpenId] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -115,6 +146,7 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
     setDrafts(null);
     setOpenId(null);
     setNotice(null);
+    setUnsaved(null);
     setSync(NOT_CONNECTED);
 
     if (accountKey === null) return;
@@ -143,7 +175,19 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
       // account while it is pending, and the account that was left must never be installed.
       const empty = await storeIsEmpty(store);
       if (!fresh()) return;
-      const opened: Account = { store, deviceId: deviceIdFor(accountKey, empty), generation };
+
+      // A device id that cannot be stored must be reported, not left as a rejection: without
+      // an id no save has a version to count, so the account is not installed.
+      let deviceId: DeviceId;
+      try {
+        deviceId = deviceIdFor(accountKey, empty);
+      } catch {
+        if (fresh()) setNotice(STORE_UNAVAILABLE);
+        return;
+      }
+      if (!fresh()) return;
+
+      const opened: Account = { store, deviceId, generation };
       accountRef.current = opened;
       setAccount(opened);
 
@@ -213,6 +257,7 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
     async (id: string, patch: MetaPatch): Promise<void> => {
       const current = accountRef.current;
       if (current === null) return;
+      setUnsaved(null);
 
       // The versions the row in the list was loaded with; the first try writes
       // against those, so a stale row is refused rather than trusted.
@@ -221,8 +266,17 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
       for (let tries = 0; tries < MAX_WRITE_ATTEMPTS; tries += 1) {
         try {
           const loaded: DraftRecord | null = await current.store.get(id);
-          if (loaded === null) return;
           if (accountRef.current?.generation !== current.generation) return;
+
+          // The draft this tab still shows is gone or deleted: the change is never reported
+          // as saved. The list is refreshed and the typed text stays on screen to be copied.
+          if (loaded === null || loaded.meta.deleted) {
+            await reload();
+            if (accountRef.current?.generation !== current.generation) return;
+            setUnsaved(describePatch(patch));
+            setNotice(DRAFT_DELETED_ELSEWHERE);
+            return;
+          }
 
           const next: DraftRecord = {
             ...loaded,
@@ -235,6 +289,7 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
           if (accountRef.current?.generation !== current.generation) return;
           if (written) {
             setNotice(null);
+            setUnsaved(null);
             await reload();
             return;
           }
@@ -313,6 +368,7 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
     account,
     drafts,
     notice,
+    unsaved,
     sync,
     openId,
     open: setOpenId,

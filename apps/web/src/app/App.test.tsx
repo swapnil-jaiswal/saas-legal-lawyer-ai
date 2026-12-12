@@ -33,16 +33,38 @@ import type { DraftStore, DriveApi, GoogleAuth, RelayClient, StartSync, SyncDraf
 import { App } from './App';
 import { createSyncSession } from './syncSession';
 import { getDeviceId } from './deviceId';
+import { createApprovalStore } from './approval';
+import type { ApprovalStore } from './approval';
 import { DEVICE, NOW, fakeAuth, fakeRelay, fakeStartSync, fakeStore, meOk, record, sessionA, sessionB, settle, trackUnhandled } from './appFakes';
+
+// Every export goes through one spy, so a test can prove that encryption never started.
+vi.mock('@arzi/core/backup', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@arzi/core/backup')>();
+  return { ...actual, encryptBackup: vi.fn(actual.encryptBackup) };
+});
+
+/** An approval store over an in-memory key/value map: no test shares a stored approval with another. */
+const approvals = (approvedBefore: string[] = []) => {
+  const allowed = new Map(approvedBefore.map((key) => [key, '1']));
+  const storage = {
+    getItem: (key: string) => allowed.get(key) ?? null,
+    setItem: (key: string, value: string) => void allowed.set(key, value),
+    removeItem: (key: string) => void allowed.delete(key),
+  };
+  return { approval: createApprovalStore(storage), allowed };
+};
 
 const renderApp = (o: {
   auth: GoogleAuth; relay?: RelayClient; store?: DraftStore; openStore?: (key: string) => Promise<DraftStore>;
   deviceIdFor?: (accountKey: string, storeIsEmpty: boolean) => string; startSync?: StartSync;
+  approval?: ApprovalStore;
 }) => {
   const store = o.store ?? fakeStore().store;
   const openStore = vi.fn(o.openStore ?? (async (_accountKey: string) => store));
   const deviceIdFor = vi.fn(o.deviceIdFor ?? ((_accountKey: string, _storeIsEmpty: boolean) => DEVICE));
   const sync = fakeStartSync();
+  const fresh = approvals();
+  const approval = o.approval ?? fresh.approval;
   let n = 0;
   render(
     <App
@@ -55,9 +77,10 @@ const renderApp = (o: {
       today={() => '2026-12-12'}
       now={() => NOW}
       newId={() => `new-${n++}`}
+      approval={approval}
     />,
   );
-  return { store, openStore, deviceIdFor, sync };
+  return { store, openStore, deviceIdFor, sync, approval };
 };
 
 const goTo = async (label: 'Due' | 'Drafts' | 'Backup') => {
@@ -401,7 +424,102 @@ describe('App', () => {
     });
   });
 
-  // Second round: defects found by reading the code. Each test states the behaviour the advocate should get.
+  // Third round: the relay approves an account before its drafts are opened, and an
+  // account approved before on this device opens without waiting for the network.
+  describe('approval before the workspace', () => {
+    const health = vi.fn(async () => ({ ok: true as const, data: { ok: true as const, version: 'test' } }));
+    const deferred = () => {
+      let release: () => void = () => undefined;
+      const promise = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return { promise, release };
+    };
+
+    it('shows nothing of a new account until the relay approves it, and opens the store only then', async () => {
+      const { auth } = fakeAuth(sessionA);
+      const gate = deferred();
+      const me = vi.fn<RelayClient['me']>(async () => {
+        await gate.promise;
+        return { ok: true, data: meOk };
+      });
+      const { openStore } = renderApp({ auth, relay: { health, me } });
+
+      expect(await screen.findByText('Checking your account…')).toBeInTheDocument();
+      await settle();
+      // The store of an account that is not yet approved is never opened.
+      expect(openStore).not.toHaveBeenCalled();
+      expect(screen.queryByRole('navigation', { name: 'Main' })).not.toBeInTheDocument();
+
+      gate.release();
+      expect(await screen.findByRole('navigation', { name: 'Main' })).toBeInTheDocument();
+      await vi.waitFor(() => expect(openStore).toHaveBeenCalledWith('sub-0001'));
+    });
+
+    it('opens at once for an account approved before on this device, also offline, and checks it in the background', async () => {
+      const { store } = fakeStore([record({})]);
+      const me = vi.fn<RelayClient['me']>(async () => {
+        throw new Error('invented network failure');
+      });
+      const { approval } = approvals(['arzi-approved:sub-0001']);
+      renderApp({ auth: fakeAuth(sessionA).auth, store, relay: { health, me }, approval });
+
+      // The drafts are on screen before any answer from the relay, and the flag carries no address.
+      expect(await screen.findByText('Invented bail plea')).toBeInTheDocument();
+      expect(screen.queryByText('Checking your account…')).not.toBeInTheDocument();
+      await vi.waitFor(() => expect(me).toHaveBeenCalled());
+      await settle();
+      // The relay could not be reached: the account approved here stays open.
+      expect(screen.getByText('Invented bail plea')).toBeInTheDocument();
+    });
+
+    it('closes the workspace, the store and the sync session and forgets the flag when the relay refuses the account', async () => {
+      const { auth } = fakeAuth(sessionA);
+      const { store, rows } = fakeStore([record({})]);
+      const { approval, allowed } = approvals(['arzi-approved:sub-0001']);
+      const refusal = deferred();
+      const me = vi.fn<RelayClient['me']>(async () => {
+        await refusal.promise;
+        return { ok: false, status: 403, code: 'not_allowed', message: 'Not allowed' };
+      });
+      const { sync } = renderApp({ auth, store, relay: { health, me }, approval });
+
+      // Approved before on this device, so the drafts are open while the check runs.
+      expect(await screen.findByText('Invented bail plea')).toBeInTheDocument();
+      await vi.waitFor(() => expect(me).toHaveBeenCalled());
+
+      refusal.release();
+      expect(await screen.findByText(/This account is not on the approved list/)).toBeInTheDocument();
+      await vi.waitFor(() => expect(sync.last().session.stop).toHaveBeenCalled());
+      expect(screen.queryByRole('navigation', { name: 'Main' })).not.toBeInTheDocument();
+      expect(allowed.size).toBe(0);
+      // Nothing of the account's drafts is deleted.
+      await settle();
+      expect(store.remove).not.toHaveBeenCalled();
+      expect(rows.get('d1')?.meta.deleted).toBe(false);
+    });
+
+    it('says the account could not be checked, with Try again, when the relay cannot be reached and the account was never approved here', async () => {
+      const { auth } = fakeAuth(sessionA);
+      let unreachable = true;
+      const me = vi.fn<RelayClient['me']>(async () =>
+        unreachable
+          ? { ok: false, status: 503, code: 'network', message: 'Try again shortly' }
+          : { ok: true, data: meOk },
+      );
+      const { openStore } = renderApp({ auth, relay: { health, me } });
+
+      expect(await screen.findByText(/could not be checked/i)).toBeInTheDocument();
+      expect(openStore).not.toHaveBeenCalled();
+
+      unreachable = false;
+      await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      await vi.waitFor(() => expect(openStore).toHaveBeenCalledWith('sub-0001'));
+      expect(await screen.findByRole('navigation', { name: 'Main' })).toBeInTheDocument();
+    });
+  });
+
+  // Third round: defects found by reading the code. Each test states the behaviour the advocate should get.
   describe('restoring a backup, draft by draft', () => {
     const password = 'invented-pass'; // invented, short enough not to read as a key
     const LATER = '2026-12-11T10:00:00.000Z';
@@ -654,6 +772,24 @@ describe('App', () => {
       expect(await screen.findByText('Invented bail plea')).toBeInTheDocument();
     });
 
+    it('shows the storage error with Try again, and no endless loading, when the device id cannot be stored', async () => {
+      const { store } = fakeStore([record({})]);
+      let storeFails = true;
+      const deviceIdFor = vi.fn((_accountKey: string, _storeIsEmpty: boolean) => {
+        if (storeFails) throw new DOMException('invented quota error', 'QuotaExceededError');
+        return DEVICE;
+      });
+      renderApp({ auth: fakeAuth(sessionA).auth, store, deviceIdFor });
+
+      await expectStorageNotice();
+      expect(screen.queryByText('Loading drafts…')).not.toBeInTheDocument();
+      expect(store.list).not.toHaveBeenCalled();
+
+      storeFails = false;
+      await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      expect(await screen.findByText('Invented bail plea')).toBeInTheDocument();
+    });
+
     it('opens the store again on Try again after it failed to open', async () => {
       const { store } = fakeStore([record({})]);
       let first = true;
@@ -710,6 +846,27 @@ describe('App', () => {
     expect(await screen.findByText(/delete again/i)).toBeInTheDocument();
     expect(rows.get('d1')?.meta.deleted).toBe(false);
     expect(rows.get('d1')?.meta.title).toBe('Invented edit in another tab');
+  });
+
+  // Third round: an edit to a draft another tab deleted is never reported as saved.
+  it('says an edit was not saved when the draft was deleted in another tab, and keeps the typed note on screen', async () => {
+    const { store, rows } = fakeStore([record({})]);
+    renderApp({ auth: fakeAuth(sessionA).auth, store });
+    await goTo('Drafts');
+    await screen.findByLabelText('Note');
+    // The other tab deletes the draft; this tab still shows it.
+    rows.set('d1', record({ deleted: true, versions: { [DEVICE]: 2 }, revision: 2 }));
+    fireEvent.change(screen.getByLabelText('Note'), { target: { value: 'Invented note the advocate typed' } });
+
+    expect(
+      await screen.findByText('This draft was deleted in another tab. Your change was not saved.'),
+    ).toBeInTheDocument();
+    // The typed text is still on screen, in a field the advocate can copy from.
+    expect(screen.getByLabelText('Your change, not saved')).toHaveValue('Invented note the advocate typed');
+    // A deleted record is never written to, and the list is refreshed to the store's state.
+    expect(store.replaceIf).not.toHaveBeenCalled();
+    expect(rows.get('d1')?.meta.versions).toEqual({ [DEVICE]: 2 });
+    expect(screen.queryByRole('button', { name: 'Invented bail plea' })).not.toBeInTheDocument();
   });
 
   describe('device id and the store contents', () => {
@@ -820,8 +977,17 @@ describe('App', () => {
     };
 
     it("makes no backup when the advocate leaves the account while its store is read", async () => {
+      // Encryption is the step after the read: it must never start for an account that was left.
+      const encrypt = vi.mocked(encryptBackup);
+      encrypt.mockClear();
       const created = trackBlobs();
       const { auth, emit, a, b, openStore } = twoAccounts();
+      renderApp({ auth, openStore });
+      // The account is open with its drafts on screen, so the export really starts from it.
+      await goTo('Drafts');
+      expect(await screen.findByText('Invented first account draft')).toBeInTheDocument();
+
+      // Only the export's own read of the store is held back, not the read that opened the account.
       let releaseA: () => void = () => undefined;
       const aLate = new Promise<void>((resolve) => {
         releaseA = resolve;
@@ -832,7 +998,8 @@ describe('App', () => {
         await aLate;
         return allA();
       });
-      renderApp({ auth, openStore });
+      a.store.all.mockClear();
+
       await askForBackup();
       await vi.waitFor(() => expect(a.store.all).toHaveBeenCalled());
 
@@ -844,6 +1011,7 @@ describe('App', () => {
       await settle(2000);
 
       // Nothing of the account that was left is encrypted, and this screen offers no file.
+      expect(encrypt).not.toHaveBeenCalled();
       expect(created).toHaveLength(0);
       expect(screen.queryByRole('link', { name: 'Download backup' })).not.toBeInTheDocument();
       expect(screen.queryByText(/Your backup is ready/)).not.toBeInTheDocument();
