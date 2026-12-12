@@ -130,7 +130,7 @@ describe('App', () => {
     const { store } = fakeStore([record({})]);
     renderApp({ auth: fakeAuth(sessionA).auth, store });
     expect(await screen.findByRole('navigation', { name: 'Main' })).toBeInTheDocument();
-    expect(await screen.findByText(/2 of 6 drafts used, 4 left/)).toBeInTheDocument();
+    expect(await screen.findByText(/2 of 10 drafts used, 8 left/)).toBeInTheDocument();
     expect(await screen.findByText('Invented bail plea')).toBeInTheDocument();
     expect(screen.getByText('Overdue')).toBeInTheDocument();
   });

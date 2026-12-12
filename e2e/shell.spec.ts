@@ -34,7 +34,7 @@ const meBody = {
   month: '2026-12',
   usage: {
     month: '2026-12',
-    drafts: { used: 2, limit: 6, remaining: 4 },
+    drafts: { used: 2, limit: 10, remaining: 8 },
     summaryReview: { used: 0, limit: 15, remaining: 15 },
   },
   limits: { pagesPerDocument: 40, followUpsPerDocument: 10, followUpWarnRemaining: 3 },
@@ -66,7 +66,7 @@ const fakeGoogleAndRelay = async (page: Page) => {
 
 const signIn = async (page: Page) => {
   await page.getByRole('button', { name: 'Sign in with Google (test)' }).click();
-  await expect(page.getByText(/of 6 drafts/)).toBeVisible();
+  await expect(page.getByText(/of 10 drafts/)).toBeVisible();
 };
 
 test.beforeEach(async ({ page }) => {
