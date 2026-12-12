@@ -15,7 +15,7 @@ const M2 = '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d'
 const BAD_AMOUNTS: unknown[] = [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 53, '5', null]
 
 const limits: Limits = {
-  draftsPerMonth: 6,
+  draftsPerMonth: 10,
   summaryReviewPerMonth: 15,
   pagesPerDocument: 40,
   followUpsPerDocument: 10,
@@ -106,12 +106,12 @@ describe('ledger state logic', () => {
 
   it('quota refusal changes nothing', () => {
     const l = memoryLedger()
-    for (let i = 0; i < 6; i++) l.claim(A, JAN, draft('m-' + String(i), 1_000))
+    for (let i = 0; i < limits.draftsPerMonth; i++) l.claim(A, JAN, draft('m-' + String(i), 1_000))
     const before = l.snapshot()
     const r = l.claim(A, JAN, draft(M2, 1_000))
     expect(r).toMatchObject({ ok: false, reason: 'quota_exceeded' })
     expect(l.snapshot()).toBe(before)
-    expect(l.getUsage(A, JAN).draftMatterIds).toHaveLength(6)
+    expect(l.getUsage(A, JAN).draftMatterIds).toHaveLength(limits.draftsPerMonth)
   })
 
   it('ceiling refusal changes nothing, and the ceiling is global across accounts', () => {
@@ -127,7 +127,7 @@ describe('ledger state logic', () => {
 
   it('quota is checked before the ceiling', () => {
     const l = memoryLedger()
-    for (let i = 0; i < 6; i++) l.claim(A, JAN, draft('m-' + String(i), 0))
+    for (let i = 0; i < limits.draftsPerMonth; i++) l.claim(A, JAN, draft('m-' + String(i), 0))
     expect(l.claim(A, JAN, draft(M2, 5_000_000))).toMatchObject({ ok: false, reason: 'quota_exceeded' })
   })
 

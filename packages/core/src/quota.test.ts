@@ -3,7 +3,7 @@ import type { Limits, UsageRecord } from './types'
 import { costMicroUsd, emptyUsage, evaluateQuota, ikSpendCheck, monthKey, parseLimits, usageSnapshot } from './quota'
 
 const limits: Limits = {
-  draftsPerMonth: 6,
+  draftsPerMonth: 10,
   summaryReviewPerMonth: 15,
   pagesPerDocument: 40,
   followUpsPerDocument: 10,
@@ -57,11 +57,11 @@ describe('usageSnapshot', () => {
   it('snapshot', () => {
     const snap = usageSnapshot(record({ draftMatterIds: matters(2) }), limits)
     expect(snap.month).toBe('2030-01')
-    expect(snap.drafts).toEqual({ used: 2, limit: 6, remaining: 4 })
+    expect(snap.drafts).toEqual({ used: 2, limit: limits.draftsPerMonth, remaining: limits.draftsPerMonth - 2 })
   })
 
   it('snapshot clamps', () => {
-    const snap = usageSnapshot(record({ draftMatterIds: matters(7) }), limits)
+    const snap = usageSnapshot(record({ draftMatterIds: matters(limits.draftsPerMonth + 1) }), limits)
     expect(snap.drafts.remaining).toBe(0)
   })
 })
@@ -70,17 +70,17 @@ describe('evaluateQuota', () => {
   const base = { limits }
 
   it('quota new draft', () => {
-    expect(evaluateQuota({ ...base, kind: 'draft', matterId: 'new', record: record({ draftMatterIds: matters(5) }) }))
+    expect(evaluateQuota({ ...base, kind: 'draft', matterId: 'new', record: record({ draftMatterIds: matters(limits.draftsPerMonth - 1) }) }))
       .toEqual({ ok: true, countsNew: true })
   })
 
   it('quota limit reached', () => {
-    expect(evaluateQuota({ ...base, kind: 'draft', matterId: 'new', record: record({ draftMatterIds: matters(6) }) }))
+    expect(evaluateQuota({ ...base, kind: 'draft', matterId: 'new', record: record({ draftMatterIds: matters(limits.draftsPerMonth) }) }))
       .toEqual({ ok: false, reason: 'quota_exceeded' })
   })
 
   it('quota same matter', () => {
-    expect(evaluateQuota({ ...base, kind: 'draft', matterId: 'm3', record: record({ draftMatterIds: matters(6) }) }))
+    expect(evaluateQuota({ ...base, kind: 'draft', matterId: 'm3', record: record({ draftMatterIds: matters(limits.draftsPerMonth) }) }))
       .toEqual({ ok: true, countsNew: false })
   })
 
@@ -96,7 +96,7 @@ describe('evaluateQuota', () => {
 
   it('judges counts only', () => {
     // Spend is the relay ledger's job: the input has no spend fields and the answer never names spend.
-    const decision = evaluateQuota({ ...base, kind: 'draft', matterId: 'new', record: record({ draftMatterIds: matters(6) }) })
+    const decision = evaluateQuota({ ...base, kind: 'draft', matterId: 'new', record: record({ draftMatterIds: matters(limits.draftsPerMonth) }) })
     expect(decision).toEqual({ ok: false, reason: 'quota_exceeded' })
   })
 })

@@ -14,7 +14,7 @@ const MATTER_1 = '3f2b8c1e-5d4a-4c7b-9e1f-0a2b3c4d5e6f'
 const MATTER_7 = '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d'
 
 const limits: Limits = {
-  draftsPerMonth: 6,
+  draftsPerMonth: 10,
   summaryReviewPerMonth: 15,
   pagesPerDocument: 40,
   followUpsPerDocument: 10,
@@ -152,7 +152,7 @@ describe('handleRequest', () => {
     const body = (await res.json()) as { email: string; month: string; usage: { drafts: { limit: number } }; limits: unknown }
     expect(body.email).toBe(EMAIL)
     expect(body.month).toBe('2030-01')
-    expect(body.usage.drafts.limit).toBe(6)
+    expect(body.usage.drafts.limit).toBe(limits.draftsPerMonth)
     expect(body.limits).toEqual({ pagesPerDocument: 40, followUpsPerDocument: 10, followUpWarnRemaining: 2 })
   })
 
@@ -243,10 +243,10 @@ describe('handleRequest', () => {
 describe('authorize', () => {
   const draftNeed = (matterId: string, maxCostMicroUsd = 200_000) =>
     ({ kind: 'draft', matterId, maxCostMicroUsd }) as const
-  const SIX = ['m1', 'm2', 'm3', 'm4', 'm5', 'm6']
+  const FULL = Array.from({ length: limits.draftsPerMonth }, (_, i) => 'm' + String(i + 1))
 
   it('authorize quota', async () => {
-    const ledger = fakeLedger({ record: { draftMatterIds: SIX } })
+    const ledger = fakeLedger({ record: { draftMatterIds: FULL } })
     const result = await authorize(req('/v1/me', { token: GOOD_TOKEN }), env, deps(ledger), draftNeed(MATTER_7, 0))
     expect(result.ok).toBe(false)
     if (result.ok) return
