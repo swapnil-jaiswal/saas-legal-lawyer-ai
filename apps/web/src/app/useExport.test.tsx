@@ -1,0 +1,105 @@
+// Labels chosen for this test: warningLines(warnings) turns the build's warnings into one line per code, with the
+// message from messages.ts and the count; useExport keeps those lines after a download and hands them to the
+// Export tab beside "last export". The detail of a warning is never shown: a detail can hold the advocate's own
+// paragraph text, so this test puts a name and a fragment of a paragraph in it and asserts neither reaches state.
+import { describe, expect, it, vi } from 'vitest'
+import { act, renderHook, waitFor } from '@testing-library/react'
+import type { ExportGate } from '@arzi/core/export'
+import type { CaseDocument, ExportWarning } from '@arzi/core/document'
+import { emptyMatter } from '@arzi/core/matterOps'
+import { messageFor } from '@arzi/core/messages'
+import type { RunExport } from '../contract45'
+import { useExport, warningLines } from './useExport'
+
+const NAME_A = ['Zorvan', 'Quillfeather'].join(' ')
+const PARAGRAPH = `${NAME_A} says the notice came by hand`
+const NOW = '2026-12-12T10:00:00.000Z'
+const passGate: ExportGate = { canExport: true, blockedBy: [], items: [] }
+
+const warnings: ExportWarning[] = [
+  { code: 'ref_missing', detail: PARAGRAPH },
+  { code: 'ref_missing', detail: '{{nope}}' },
+  { code: 'annexure_gap', detail: 'ann-1' },
+  { code: 'template_fallback', detail: null },
+]
+
+/** The export steps with only the browser save faked; the document carries the warnings under test. */
+const stepsWith = (out: readonly ExportWarning[]): Parameters<RunExport>[1] => ({
+  gate: () => passGate,
+  buildDocument: () => ({ kind: 'case-document', sections: [], warnings: out } as unknown as CaseDocument),
+  parts: () => new Map(),
+  write: () => new Uint8Array([1, 2, 3]),
+  save: vi.fn(),
+})
+
+const mount = (steps: Parameters<RunExport>[1]) => renderHook(() => useExport({
+  matter: emptyMatter(), title: 'Invented writ', labels: new Map(), documentId: 'petition',
+  onDocument: () => undefined, paperSize: 'A4', onPaperSize: () => undefined,
+  citationGate: { allowed: true, blocking: [], unlisted: 0 }, importPending: false,
+  now: () => NOW, newId: () => 'n1', onBackup: () => undefined, steps,
+}))
+
+describe('warningLines', () => {
+  it('gives one line per kind, in first-seen order, with the count and the message', () => {
+    expect(warningLines(warnings)).toEqual([
+      { code: 'ref_missing', text: messageFor('ref_missing'), count: 2 },
+      { code: 'annexure_gap', text: messageFor('annexure_gap'), count: 1 },
+      { code: 'template_fallback', text: messageFor('template_fallback'), count: 1 },
+    ])
+  })
+
+  it('never puts a detail, a token or a name in a line', () => {
+    const shown = JSON.stringify(warningLines(warnings))
+    expect(shown).not.toMatch(/Zorvan|Quillfeather|notice came by hand|nope|ann-1/)
+  })
+
+  it('has nothing to say for a build with no warnings', () => {
+    expect(warningLines([])).toEqual([])
+  })
+})
+
+describe('useExport warnings', () => {
+  it('keeps the build warnings after a download, beside the last export', async () => {
+    const { result } = mount(stepsWith(warnings))
+    expect(result.current.exportWarnings).toEqual([])
+    await act(async () => { result.current.onExport() })
+    await waitFor(() => { expect(result.current.lastExportAt).toBe(NOW) })
+    expect(result.current.exportWarnings).toEqual(warningLines(warnings))
+    expect(JSON.stringify(result.current.exportWarnings)).not.toMatch(/Zorvan|notice came by hand|nope/)
+  })
+
+  it('says nothing before the first download', () => {
+    const { result } = mount(stepsWith(warnings))
+    expect(result.current.exportWarnings).toEqual([])
+    expect(result.current.lastExportAt).toBeNull()
+  })
+
+  it('drops the previous lines when a new download brings none', async () => {
+    const { result, rerender } = renderHook(({ out }: { out: readonly ExportWarning[] }) => useExport({
+      matter: emptyMatter(), title: 'Invented writ', labels: new Map(), documentId: 'petition',
+      onDocument: () => undefined, paperSize: 'A4', onPaperSize: () => undefined,
+      citationGate: { allowed: true, blocking: [], unlisted: 0 }, importPending: false,
+      now: () => NOW, newId: () => 'n1', onBackup: () => undefined, steps: stepsWith(out),
+    }), { initialProps: { out: warnings } })
+    await act(async () => { result.current.onExport() })
+    await waitFor(() => { expect(result.current.exportWarnings).toHaveLength(3) })
+    rerender({ out: [] })
+    await act(async () => { result.current.onExport() })
+    await waitFor(() => { expect(result.current.exportWarnings).toEqual([]) })
+  })
+
+  it('keeps the last lines when a later export is blocked', async () => {
+    let blocked = false
+    const steps: Parameters<RunExport>[1] = {
+      ...stepsWith(warnings),
+      gate: () => (blocked ? { canExport: false, blockedBy: ['citations'], items: [] } : passGate),
+    }
+    const { result } = mount(steps)
+    await act(async () => { result.current.onExport() })
+    await waitFor(() => { expect(result.current.exportWarnings).toHaveLength(3) })
+    blocked = true
+    await act(async () => { result.current.onExport() })
+    await waitFor(() => { expect(result.current.error).toBe(messageFor('gate_blocked')) })
+    expect(result.current.exportWarnings).toEqual(warningLines(warnings))
+  })
+})

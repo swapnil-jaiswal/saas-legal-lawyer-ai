@@ -205,6 +205,13 @@ export function App(p: AppProps) {
     };
   }, [auth, clientId]);
 
+  // Another account never sees the numbers or the notices of the one before it.
+  const sessionSub = session?.sub ?? null;
+  useEffect(() => {
+    setUsage(null);
+    setRestoreNotice(null);
+  }, [sessionSub]);
+
   // One relay answer decides both the approval and the usage meter: the drafts of a new
   // account are not opened before it, whatever the screen does with the numbers.
   useEffect(() => {

@@ -214,11 +214,10 @@ describe('wrangler.toml: the production environment', () => {
     }
   })
 
-  it('names the same settings in both places, with the Google client id still a placeholder', () => {
+  it('names the same settings in both places, with the public Google client id in production only', () => {
     expect(Object.keys(prodVars).sort()).toEqual(Object.keys(topVars).sort())
-    expect(str(prodVars, 'GOOGLE_CLIENT_ID')).toBe('placeholder.apps.googleusercontent.com')
+    expect(str(prodVars, 'GOOGLE_CLIENT_ID')).toMatch(/^\d+-[a-z0-9]+\.apps\.googleusercontent\.com$/)
     expect(str(topVars, 'GOOGLE_CLIENT_ID')).toBe('placeholder.apps.googleusercontent.com')
-    expect(str(prodVars, 'GOOGLE_CLIENT_ID')).toContain('placeholder')
   })
 
   it('repeats every binding of the top level, with the same names and the same classes', () => {
@@ -245,11 +244,9 @@ describe('wrangler.toml: the production environment', () => {
 })
 
 describe('apps/web/.env.production: the site of a build', () => {
-  it('points the site at the public relay, with nothing else filled in', () => {
+  it('points the site at the public relay and signs in with the client id that the relay checks', () => {
     expect(webEnv['VITE_RELAY_URL']).toBe(RELAY_URL)
-    expect(webEnv['VITE_GOOGLE_CLIENT_ID']).toBeUndefined()
-    // The owner fills the client id in later; the file may say so in a comment.
-    expect(webEnvText).toContain('VITE_GOOGLE_CLIENT_ID')
+    expect(webEnv['VITE_GOOGLE_CLIENT_ID']).toBe(str(prodVars, 'GOOGLE_CLIENT_ID'))
     expect(webEnvText).not.toContain('localhost')
     expect(webEnvText).not.toContain('127.0.0.1')
   })

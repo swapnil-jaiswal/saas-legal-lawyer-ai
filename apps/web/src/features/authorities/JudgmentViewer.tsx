@@ -238,7 +238,8 @@ export const JudgmentViewer: FC<JudgmentViewerProps> = ({
           ) : null}
           {attribution ? (
             <p style={hintStyle}>
-              <a href={attribution.url} target="_blank" rel="noreferrer noopener">
+              <a
+                  style={{ display: 'inline-flex', alignItems: 'center', minHeight: 44 }} href={attribution.url} target="_blank" rel="noreferrer noopener">
                 {attribution.text}
               </a>
             </p>

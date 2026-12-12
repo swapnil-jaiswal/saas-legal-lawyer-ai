@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef } from 'react';
 import type { CSSProperties } from 'react';
+import { VisibleNameNotice, type HideNamePartProps } from '../matter/MaskPreview';
 
 // The preview of one outgoing request: the exact masked body that "Confirm and send" sends, byte for byte.
 // Nothing leaves the browser before the advocate has seen this. When the matter changes the panel says the
@@ -20,7 +21,7 @@ const bodyStyle: CSSProperties = {
 const warnStyle: CSSProperties = { margin: '0 0 8px', color: '#8a5a00' };
 const noteStyle: CSSProperties = { margin: '0 0 8px', color: '#6b4b00' };
 
-export interface SendPreviewProps {
+export interface SendPreviewProps extends HideNamePartProps {
   /** The masked body, as it will be sent. */
   json: string;
   /** The matter changed after the body was built: it must be made again. */
@@ -35,7 +36,8 @@ export interface SendPreviewProps {
   onRefresh(): void;
 }
 
-export const SendPreview = ({ json, outOfDate, busy, busyReason, omitted, onConfirm, onCancel, onRefresh }: SendPreviewProps) => {
+export const SendPreview = ({ json, outOfDate, busy, busyReason, omitted, onConfirm, onCancel, onRefresh,
+  visibleParts, parties, onHidePart }: SendPreviewProps) => {
   const headingId = useId();
   const boxRef = useRef<HTMLDivElement>(null);
 
@@ -67,6 +69,7 @@ export const SendPreview = ({ json, outOfDate, busy, busyReason, omitted, onConf
         Party names are masked. Nothing is sent until you press Confirm and send.
       </p>
       {omitted !== null ? <p role="status" style={noteStyle}>{omitted}</p> : null}
+      <VisibleNameNotice visibleParts={visibleParts} parties={parties} onHidePart={onHidePart} />
       {busy && busyReason !== null ? <p role="alert" style={warnStyle}>{busyReason}</p> : null}
       {outOfDate ? (
         <p role="alert" style={warnStyle}>
@@ -76,7 +79,9 @@ export const SendPreview = ({ json, outOfDate, busy, busyReason, omitted, onConf
       <pre style={bodyStyle} tabIndex={0} aria-label="Body to be sent">{json}</pre>
       <div style={barStyle}>
         <button type="button" onClick={onConfirm} disabled={outOfDate || busy}>Confirm and send</button>
-        <button type="button" onClick={outOfDate ? onRefresh : onCancel} disabled={busy}>
+        {/* Only "Confirm and send" waits for a running call. Cancel always works, so a preview can be dismissed at
+            any moment, and making an out-of-date preview again only reads what is already on screen. */}
+        <button type="button" onClick={outOfDate ? onRefresh : onCancel}>
           {outOfDate ? 'Make the preview again' : 'Cancel'}
         </button>
       </div>

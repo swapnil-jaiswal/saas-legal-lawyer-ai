@@ -25,6 +25,32 @@ import { emptyMatter } from '@arzi/core/matterOps';
 import { contextText, propositionFor, sha256Hex } from '@arzi/core/checks';
 import { DEVICE, NOW, fakeStore, record } from './appFakes';
 import { MatterWorkspace } from './MatterWorkspace';
+import type { Paragraph, SectionId } from '@arzi/core/matter';
+import { messageFor } from '@arzi/core/messages';
+import { crc32, readZipEntry } from '../export/zip';
+import { exportFileName } from '../export/download';
+import { DOCX_MIME } from '../contract45';
+
+// Stage 4 (P4-WEB-WIRING). The workspace resolves its CourtTemplateV1 from the draft's templateId through
+// loadCatalogue(COURT_TEMPLATE_DATA) and resolveTemplate (default DEFAULT_COURT_TEMPLATE_ID). The shipped data is
+// kept and one MADE-UP template, 'tpl-zeta', is added here; every court-format value asserted below is set in it.
+// Labels from the real screens: tab "Export"; ExportPanel "Paper size", "Download", "Not confirmed";
+// ImportPanel "Import text", "Paste text", "Import pasted text", "Choose a file", "Keep imported text",
+// "Discard imported text". Messages come from messages.ts (messageFor), never written here.
+// Only the browser's save is faked: URL.createObjectURL / URL.revokeObjectURL and the click of an <a download>.
+vi.mock('@arzi/core/templateData', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@arzi/core/templateData')>();
+  const raw = structuredClone(real.COURT_TEMPLATE_DATA[0]) as Record<string, unknown> & {
+    paper: { options: { size: string }[] }; sectionTitles: Record<string, string>; annexures: Record<string, unknown> };
+  raw.id = 'tpl-zeta';
+  raw.name = 'Zeta format (made up)';
+  raw.revision = 7;
+  raw.paper.options = raw.paper.options.map((o: { size: string }) =>
+    (o.size === 'A4' ? { ...o, widthMm: 201, heightMm: 287 } : { ...o, widthMm: 207, heightMm: 341 }));
+  raw.sectionTitles = { ...raw.sectionTitles, facts: 'ZETA FACTS HEADING', grounds: 'ZETA GROUNDS HEADING' };
+  raw.annexures = { ...raw.annexures, labelPattern: 'Zeta-{n}' };
+  return { ...real, COURT_TEMPLATE_DATA: [...real.COURT_TEMPLATE_DATA, raw] };
+});
 
 const NAME_A = ['Zorvan', 'Quillfeather'].join(' ');
 const NAME_B = ['Mirel', 'Tandakar'].join(' ');
@@ -284,6 +310,38 @@ describe('MatterWorkspace: sending to the model', () => {
     expect(facts.some((x) => x.text.includes(NAME_A))).toBe(true); // real names only after unmasking
   });
 
+  it('hides a surname left in the facts through the register before sending', async () => {
+    const { store, rows } = fakeStore([record({ id: 'd1' }, matter())]);
+    const f = extractFetch();
+    mount({ store, fetchImpl: f.impl });
+    await new Promise((r) => setTimeout(r, 20));
+    await act(async () => {
+      fireEvent.change(bareFacts(), { target: { value: `${NAME_A} was dismissed; Tandakar signed the order.` } });
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    });
+    expect(screen.getByText(/Part of a party's name is still visible: Tandakar\./)).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Hide Tandakar' }));
+    });
+    expect(screen.queryByRole('button', { name: 'Hide Tandakar' })).toBeNull();
+    expect(screen.getByRole('region', { name: 'Masked text' }).textContent).not.toContain('Tandakar');
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    const sent = f.calls.filter((c) => c.url.endsWith('/v1/model'));
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.body).not.toContain('Tandakar');
+    expect(sent[0]!.body).toContain('[[PARTY_2]]');
+    await act(async () => {
+      fireEvent.blur(screen.getAllByRole('tab')[0]!);
+      await new Promise((r) => setTimeout(r, 1300));
+    });
+    expect(bodyOf(rows)?.parties.find((party) => party.id === 'p2')?.aliases).toContain('Tandakar');
+  });
+
   it('an empty party register never reaches fetch', async () => {
     const { store } = fakeStore([record({ id: 'd1' }, matter({ parties: [], bareFacts: `${NAME_A} was dismissed.` }))]);
     const f = extractFetch();
@@ -455,7 +513,7 @@ describe('MatterWorkspace: authorities and the download gate', () => {
     mount({ store, fetchImpl: ikFetch().impl });
     await openAuthorities();
     await waitFor(() => expect(gateText()).toContain('Download allowed'), { timeout: 5000 });
-    expect(screen.queryByText('Lapsed')).toBeNull();
+    await waitFor(() => expect(screen.queryByText('Lapsed')).toBeNull(), { timeout: 5000 });
   });
 
   it('a confirmation lapses when its paragraph was edited, and the gate blocks', async () => {
@@ -520,6 +578,299 @@ describe('MatterWorkspace: authorities and the download gate', () => {
     expect(panel.textContent).toContain('The facts are being read out of the order');
     expect((screen.getByRole('button', { name: 'Confirm and send' }) as HTMLButtonElement).disabled).toBe(true);
     await act(async () => { release(new Response('{}', { status: 500 })); });
+  });
+});
+
+describe('MatterWorkspace: export and import (stage 4)', () => {
+  const ZETA_STAGE2: CourtTemplate = { ...DEFAULT_TEMPLATE, id: 'tpl-zeta',
+    annexure: { pattern: 'Zeta-{n}', style: DEFAULT_TEMPLATE.annexure.style } };
+  const ZETA_PAPER = { A4: { widthMm: 201, heightMm: 287 }, legal: { widthMm: 207, heightMm: 341 } };
+  const twips = (mm: number) => Math.round((mm / 25.4) * 1440);
+  const IMPORTED = `${NAME_A} was dismissed by an invented order of 3 March 2026.`;
+
+  const para = (id: string, text: string, basis: Paragraph['basis'] = 'records'): Paragraph => ({ id, text, factIds: [], basis });
+  const section = (sectionId: SectionId, paragraphs: Paragraph[]) => ({
+    sectionId, status: 'approved' as const, currentRev: 1, staleBecause: null,
+    revisions: [{ rev: 1, createdAt: NOW, instruction: null, model: null, promptVersion: null, paragraphs }],
+  });
+  const exportable = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => matter({
+    templateId: 'tpl-zeta',
+    sections: {
+      facts: section('facts', [para('f1', `${NAME_A} served the respondent for ten years.`)]),
+      grounds: section('grounds', [para('g1', 'As stated in paragraph {{para:f1}}, the order is void.')]),
+    },
+    ...over,
+  });
+
+  let saved: { blob: Blob; url: string }[] = [];
+  let clicks: { href: string; download: string }[] = [];
+  let revoked: string[] = [];
+  const urlStatics = { create: Object.getOwnPropertyDescriptor(URL, 'createObjectURL'), revoke: Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL') };
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    saved = [];
+    clicks = [];
+    revoked = [];
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true,
+      value: (blob: Blob) => { const url = `blob:fake-${saved.length + 1}`; saved.push({ blob, url }); return url; } });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, writable: true, value: (url: string) => { revoked.push(url); } });
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      clicks.push({ href: this.getAttribute('href') ?? '', download: this.download });
+    });
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    for (const [key, d] of [['createObjectURL', urlStatics.create], ['revokeObjectURL', urlStatics.revoke]] as const) {
+      if (d === undefined) Reflect.deleteProperty(URL, key);
+      else Object.defineProperty(URL, key, d);
+    }
+  });
+
+  const relay = () => fakeFetch(() => ({ status: 500, json: errorBody('internal') }));
+  const open = async (body: MatterBodyV1, meta: Parameters<typeof record>[0] = {}) => {
+    const s = fakeStore([record({ id: 'd1', title: 'Invented writ', ...meta }, body)]);
+    const f = relay();
+    const view = mount({ store: s.store, fetchImpl: f.impl, templates: [DEFAULT_TEMPLATE, ZETA_STAGE2] });
+    await tick(20);
+    return { ...s, f, view };
+  };
+  const goTab = async (name: string) => {
+    fireEvent.click(screen.getByRole('tab', { name }));
+    await tick(20);
+  };
+  const settle = async (rounds = 10) => {
+    for (let n = 0; n < rounds; n++) await tick(50);
+  };
+  const downloadButton = () => screen.getByRole('button', { name: 'Download' }) as HTMLButtonElement;
+  const clickDownload = async () => {
+    await act(async () => {
+      fireEvent.click(downloadButton());
+    });
+    await settle();
+  };
+  const blobBytes = (b: Blob): Promise<Uint8Array> => new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(new Uint8Array(r.result as ArrayBuffer));
+    r.onerror = () => reject(r.error ?? new Error('read failed'));
+    r.readAsArrayBuffer(b);
+  });
+  const inflate = async (b: Uint8Array): Promise<Uint8Array> => {
+    const ds = new DecompressionStream('deflate-raw');
+    const w = ds.writable.getWriter();
+    void w.write(new Uint8Array(b));
+    void w.close();
+    return new Uint8Array(await new Response(ds.readable).arrayBuffer());
+  };
+  const documentXml = async (blob: Blob): Promise<string> => {
+    let bytes: Uint8Array | null = null;
+    await act(async () => {
+      bytes = await readZipEntry(await blobBytes(blob), 'word/document.xml', inflate);
+    });
+    expect(bytes).not.toBeNull();
+    return new TextDecoder().decode(bytes!);
+  };
+  const paragraphTexts = (xml: string): string[] =>
+    [...xml.matchAll(/<w:p[ >][\s\S]*?<\/w:p>/g)].map((m) => [...m[0].matchAll(/<w:t(?: [^>]*)?>([^<]*)<\/w:t>/g)].map((t) => t[1]).join(''));
+  const relayCalls = (f: { calls: Call[] }) => f.calls.filter((c) => c.url.includes('/v1/'));
+  const pageText = () => document.body.textContent ?? '';
+  const storedText = (rows: Map<string, DraftRecord>) => JSON.stringify([...rows.values()].map((r) => r.body));
+  const flushEdits = async () => {
+    fireEvent.blur(screen.getAllByRole('tab')[0]!);
+    await tick(2000);
+  };
+
+  it('offers an Export tab next to the five, and the Import panel on the Entry tab', async () => {
+    await open(exportable());
+    for (const t of ['Entry', 'Preview', 'Sections', 'Questions', 'Authorities', 'Export']) expect(screen.getByRole('tab', { name: t })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Import text' })).toBeTruthy();
+    expect(screen.getByLabelText('Paste text')).toBeTruthy();
+  });
+
+  it('exports a .docx from the draft template: labels and cross references agree, the file name stays local, no relay call', async () => {
+    const { f } = await open(exportable());
+    await goTab('Export');
+    // the template shown is the draft's own (made-up) one, with its revision
+    expect(pageText()).toContain('Zeta format (made up), revision 7');
+    const fileName = exportFileName('Invented writ', 'petition', NOW.slice(0, 10));
+    expect(pageText()).toContain(fileName);
+    expect(downloadButton().disabled).toBe(false);
+    await clickDownload();
+
+    expect(saved).toHaveLength(1);
+    expect(saved[0]!.blob.type).toBe(DOCX_MIME);
+    expect(clicks).toEqual([{ href: saved[0]!.url, download: fileName }]);
+    expect(revoked).toEqual([saved[0]!.url]);
+
+    const xml = await documentXml(saved[0]!.blob);
+    const paras = paragraphTexts(xml);
+    expect(paras.some((p) => p.includes('ZETA FACTS HEADING'))).toBe(true);
+    const g1 = paras.find((p) => p.includes('the order is void')) ?? '';
+    const label = /As stated in paragraph (.+), the order is void\./.exec(g1)?.[1] ?? '';
+    expect(label.trim()).not.toBe('');
+    expect(label).not.toContain('{{');
+    const f1 = paras.find((p) => p.includes('served the respondent for ten years')) ?? '';
+    expect(f1.startsWith(label)).toBe(true);
+    expect(xml).not.toMatch(/\{\{(para|cite):/);
+    expect(xml).toMatch(new RegExp(`<w:pgSz[^>]*w:w="${twips(ZETA_PAPER.A4.widthMm)}"`));
+
+    expect(relayCalls(f)).toHaveLength(0);
+    for (const c of f.calls) expect(c.body).not.toContain(fileName);
+  });
+
+  it('keeps the paper choice in DraftMeta, across tabs, and the file uses it', async () => {
+    const { rows } = await open(exportable(), { paperSize: 'A4' });
+    await goTab('Export');
+    fireEvent.change(screen.getByLabelText('Paper size'), { target: { value: 'legal' } });
+    await tick(20);
+    await flushEdits();
+    expect(rows.get('d1')?.meta.paperSize).toBe('legal');
+    expect(rows.size).toBe(1);
+    await goTab('Entry');
+    await goTab('Export');
+    expect((screen.getByLabelText('Paper size') as HTMLSelectElement).value).toBe('legal');
+    await clickDownload();
+    expect(saved).toHaveLength(1);
+    const xml = await documentXml(saved[0]!.blob);
+    expect(xml).toMatch(new RegExp(`<w:pgSz[^>]*w:w="${twips(ZETA_PAPER.legal.widthMm)}"`));
+    expect(xml).toMatch(new RegExp(`<w:pgSz[^>]*w:h="${twips(ZETA_PAPER.legal.heightMm)}"`));
+  });
+
+  it('an unconfirmed citation blocks the download: no file, no URL, no click, no relay call', async () => {
+    const body = exportable({
+      authorities: [{
+        authority: { id: 'a1', ikDocId: '4242', title: 'Invented Board v. Invented Clerk', citation: '(2001) 1 INV 1',
+          court: 'Invented High Court', date: '2001-01-01', fetchedAt: NOW },
+        source: 'search', addedAt: NOW, passages: [{ id: 'ps1', start: 0, end: 10, sha256: '0'.repeat(64) }],
+      } as MatterBodyV1['authorities'][number]],
+      sections: {
+        facts: section('facts', [para('f1', `${NAME_A} served the respondent for ten years.`)]),
+        grounds: section('grounds', [para('g1', 'The order is void for want of notice. {{cite:a1#ps1}}')]),
+      },
+    });
+    const { f } = await open(body);
+    await goTab('Export');
+    expect(pageText()).toContain(messageFor('citations'));
+    expect(downloadButton().disabled).toBe(true);
+    await clickDownload();
+    expect(saved).toHaveLength(0);
+    expect(clicks).toHaveLength(0);
+    expect(relayCalls(f)).toHaveLength(0);
+  });
+
+  it('an unknown templateId opens with the default template and a fallback warning, never a blocked draft', async () => {
+    await open(exportable({ templateId: 'tpl-gone', bareFacts: 'Restored from an invented backup.' }));
+    expect(bareFacts().value).toBe('Restored from an invented backup.');
+    await goTab('Export');
+    expect(pageText()).toContain(messageFor('template_fallback'));
+    expect(pageText()).not.toContain('Zeta format (made up)');
+    expect(downloadButton().disabled).toBe(false);
+    await clickDownload();
+    expect(saved).toHaveLength(1);
+  });
+
+  it('pasted text stays pending (not stored, export blocked) until kept; kept text is stored, locally only', async () => {
+    const { rows, f } = await open(exportable());
+    fireEvent.change(screen.getByLabelText('Paste text'), { target: { value: IMPORTED } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Import pasted text' }));
+    });
+    await settle();
+    expect(pageText()).toContain(messageFor('imported'));
+    expect(screen.getByRole('button', { name: 'Keep imported text' })).toBeTruthy();
+    await flushEdits();
+    expect(storedText(rows)).not.toContain('invented order of 3 March 2026');
+
+    await goTab('Export');
+    expect(pageText()).toContain(messageFor('import_pending'));
+    expect(downloadButton().disabled).toBe(true);
+
+    await goTab('Entry');   // nothing lost between tabs: the question is still open
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Keep imported text' }));
+    });
+    await settle();
+    await flushEdits();
+    expect(storedText(rows)).toContain('invented order of 3 March 2026');
+    expect(screen.queryByRole('button', { name: 'Keep imported text' })).toBeNull();
+
+    await goTab('Export');
+    expect(downloadButton().disabled).toBe(false);
+    expect(relayCalls(f)).toHaveLength(0);
+  });
+
+  it('discarding pending text leaves the draft as it was and clears the block', async () => {
+    const { rows } = await open(exportable({ bareFacts: 'Typed before the import.' }));
+    fireEvent.change(screen.getByLabelText('Paste text'), { target: { value: IMPORTED } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Import pasted text' }));
+    });
+    await settle();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Discard imported text' }));
+    });
+    await settle();
+    await flushEdits();
+    expect(storedText(rows)).not.toContain('invented order of 3 March 2026');
+    expect(bareFacts().value).toBe('Typed before the import.');
+    expect(screen.queryByRole('button', { name: 'Keep imported text' })).toBeNull();
+    await goTab('Export');
+    expect(pageText()).not.toContain(messageFor('import_pending'));
+    expect(downloadButton().disabled).toBe(false);
+  });
+
+  it('reads a typed .docx (deflated, as Word writes it) in the browser and keeps it on request', async () => {
+    const enc = new TextEncoder();
+    const xml = '<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
+      + '<w:p><w:r><w:t>Invented docx paragraph about the order.</w:t></w:r></w:p></w:body></w:document>';
+    const name = enc.encode('word/document.xml');
+    const plain = enc.encode(xml);
+    const cs = new CompressionStream('deflate-raw');
+    const cw = cs.writable.getWriter();
+    void cw.write(new Uint8Array(plain));
+    void cw.close();
+    const packed = new Uint8Array(await new Response(cs.readable).arrayBuffer());
+    const local = new Uint8Array(30 + name.length + packed.length);
+    const lv = new DataView(local.buffer);
+    lv.setUint32(0, 0x04034b50, true); lv.setUint16(4, 20, true); lv.setUint16(8, 8, true); lv.setUint32(14, crc32(plain), true);
+    lv.setUint32(18, packed.length, true); lv.setUint32(22, plain.length, true); lv.setUint16(26, name.length, true);
+    local.set(name, 30); local.set(packed, 30 + name.length);
+    const central = new Uint8Array(46 + name.length);
+    const cv = new DataView(central.buffer);
+    cv.setUint32(0, 0x02014b50, true); cv.setUint16(4, 20, true); cv.setUint16(6, 20, true); cv.setUint16(10, 8, true);
+    cv.setUint32(16, crc32(plain), true); cv.setUint32(20, packed.length, true); cv.setUint32(24, plain.length, true);
+    cv.setUint16(28, name.length, true); central.set(name, 46);
+    const end = new Uint8Array(22);
+    const ev = new DataView(end.buffer);
+    ev.setUint32(0, 0x06054b50, true); ev.setUint16(8, 1, true); ev.setUint16(10, 1, true);
+    ev.setUint32(12, central.length, true); ev.setUint32(16, local.length, true);
+    const file = new File([local, central, end], 'invented-order.docx',
+      { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+
+    const { rows, f } = await open(exportable());
+    await act(async () => {
+      fireEvent.change(screen.getByLabelText('Choose a file'), { target: { files: [file] } });
+    });
+    await settle(20);
+    expect(pageText()).toContain(messageFor('imported'));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Keep imported text' }));
+    });
+    await settle();
+    await flushEdits();
+    expect(storedText(rows)).toContain('Invented docx paragraph about the order.');
+    expect(storedText(rows)).not.toContain('invented-order.docx');   // the file name stays out of the draft
+    expect(relayCalls(f)).toHaveLength(0);
+  });
+
+  it('typed text survives a visit to the Export tab, in the facts and in the paste box', async () => {
+    await open(exportable());
+    fireEvent.change(bareFacts(), { target: { value: 'Typed, not yet saved.' } });
+    fireEvent.change(screen.getByLabelText('Paste text'), { target: { value: 'Pasted, not yet imported.' } });
+    await goTab('Export');
+    await goTab('Entry');
+    expect(bareFacts().value).toBe('Typed, not yet saved.');
+    expect((screen.getByLabelText('Paste text') as HTMLTextAreaElement).value).toBe('Pasted, not yet imported.');
   });
 });
 
@@ -600,11 +951,11 @@ describe('MatterWorkspace: the tab list follows the keyboard rules', () => {
     expect(screen.getByRole('tab', { name: 'Entry' }).getAttribute('tabindex')).toBe('-1');
 
     fireEvent.keyDown(list, { key: 'End' });
-    expect(screen.getByRole('tab', { name: 'Authorities' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('tab', { name: 'Export' }).getAttribute('aria-selected')).toBe('true');
     fireEvent.keyDown(list, { key: 'ArrowRight' });
     expect(screen.getByRole('tab', { name: 'Entry' }).getAttribute('aria-selected')).toBe('true');
     fireEvent.keyDown(list, { key: 'ArrowLeft' });
-    expect(screen.getByRole('tab', { name: 'Authorities' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('tab', { name: 'Export' }).getAttribute('aria-selected')).toBe('true');
     fireEvent.keyDown(list, { key: 'Home' });
     expect(screen.getByRole('tab', { name: 'Entry' }).getAttribute('aria-selected')).toBe('true');
   });
@@ -705,7 +1056,11 @@ describe('MatterWorkspace: typing while a call runs is never replaced', () => {
     const held = new Promise<Response>((resolve) => {
       release = resolve;
     });
-    const fetchImpl = (async () => held) as unknown as typeof fetch;
+    let requestId = '';
+    const fetchImpl = (async (_url: unknown, init?: RequestInit) => {
+      requestId = (JSON.parse(String(init?.body)) as { requestId: string }).requestId;
+      return held;
+    }) as unknown as typeof fetch;
     mount({ store, fetchImpl });
     await act(async () => {
       await new Promise((r) => setTimeout(r, 20));
@@ -727,7 +1082,7 @@ describe('MatterWorkspace: typing while a call runs is never replaced', () => {
     });
 
     await act(async () => {
-      release(new Response(JSON.stringify({ task: 'extract', requestId: 'r1', truncated: false, usage, drafts,
+      release(new Response(JSON.stringify({ task: 'extract', requestId, truncated: false, usage, drafts,
         output: { facts: [{ text: '[[PARTY_1]] was dismissed.', quote: '[[PARTY_1]] was dismissed.' }], chronology: [], questions: [] } }),
       { status: 200, headers: { 'content-type': 'application/json' } }));
       await new Promise((r) => setTimeout(r, 1400));

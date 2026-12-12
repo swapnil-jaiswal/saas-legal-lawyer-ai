@@ -33,7 +33,7 @@ const controlStyle: CSSProperties = {
 
 const annexureLabelStyle: CSSProperties = { display: 'block', fontWeight: 600, overflowWrap: 'anywhere' };
 
-const checkRowStyle: CSSProperties = { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 };
+const checkRowStyle: CSSProperties = { display: 'flex', alignItems: 'center', gap: 8, minHeight: 44 };
 
 const buttonStyle: CSSProperties = { minHeight: 44, padding: '6px 10px', fontSize: 14 };
 
@@ -103,7 +103,7 @@ const AnnexureRow = ({ annexure, canMoveUp, canMoveDown, onPatch, onMove, onRemo
           checked={annexure.attached}
           onChange={(event) => onPatch({ attached: event.target.checked })}
         />
-        <label style={{ ...labelStyle, marginBottom: 0 }} htmlFor={`${fieldId}-attached`}>
+        <label style={{ ...labelStyle, marginBottom: 0, display: 'inline-flex', alignItems: 'center', minHeight: 44 }} htmlFor={`${fieldId}-attached`}>
           Attached
         </label>
       </div>
@@ -115,7 +115,7 @@ const AnnexureRow = ({ annexure, canMoveUp, canMoveDown, onPatch, onMove, onRemo
           checked={annexure.scanned}
           onChange={(event) => onPatch({ scanned: event.target.checked })}
         />
-        <label style={{ ...labelStyle, marginBottom: 0 }} htmlFor={`${fieldId}-scanned`}>
+        <label style={{ ...labelStyle, marginBottom: 0, display: 'inline-flex', alignItems: 'center', minHeight: 44 }} htmlFor={`${fieldId}-scanned`}>
           Scanned
         </label>
       </div>

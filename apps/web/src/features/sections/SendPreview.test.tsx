@@ -53,6 +53,32 @@ describe('SendPreview', () => {
     expect(p.props.onConfirm).not.toHaveBeenCalled();
   });
 
+  it('keeps Cancel usable while an extraction runs, and only Confirm is disabled', () => {
+    const p = setup({ busy: true,
+      busyReason: 'The facts are being read out of the order. Wait for that to finish, then send this section.' });
+    const cancel = screen.getByRole('button', { name: 'Cancel' }) as HTMLButtonElement;
+    expect(cancel.disabled).toBe(false);
+    expect((screen.getByRole('button', { name: 'Confirm and send' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(cancel);
+    expect(p.props.onCancel).toHaveBeenCalledTimes(1);
+    expect(p.props.onConfirm).not.toHaveBeenCalled();
+  });
+
+  it('Escape still cancels while an extraction runs', () => {
+    const p = setup({ busy: true, busyReason: 'The facts are being read out of the order.' });
+    fireEvent.keyDown(screen.getByRole('region', { name: 'What will be sent' }), { key: 'Escape' });
+    expect(p.props.onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers to make an out-of-date preview again while a call runs, and sends nothing', () => {
+    const p = setup({ outOfDate: true, busy: true, busyReason: 'The facts are being read out of the order.' });
+    const again = screen.getByRole('button', { name: 'Make the preview again' }) as HTMLButtonElement;
+    expect(again.disabled).toBe(false);
+    fireEvent.click(again);
+    expect(p.props.onRefresh).toHaveBeenCalledTimes(1);
+    expect(p.props.onConfirm).not.toHaveBeenCalled();
+  });
+
   it('says which marked passages the body leaves out', () => {
     setup({ omitted: '1 marked passage is not included because its text changed after it was marked.' });
     expect(screen.getByText(/1 marked passage is not included because its text changed after it was marked/)).toBeTruthy();
@@ -68,5 +94,23 @@ describe('SendPreview', () => {
     expect(document.activeElement).toBe(opener);
     opener.remove();
     cleanup();
+  });
+
+  it('says when a part of a name is still in the body and hides it on a press', () => {
+    const onHidePart = vi.fn();
+    setup({
+      json: '{"task":"draft_section","maskedText":"[[PARTY_1]] replied; Tandakar signed."}',
+      visibleParts: [{ partyId: 'pb', word: 'Tandakar' }],
+      parties: [{ id: 'pb', name: 'Mirel Tandakar', aliases: [] }],
+      onHidePart,
+    });
+    expect(screen.getByText(/Part of a party's name is still visible: Tandakar\./)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Hide Tandakar' }));
+    expect(onHidePart).toHaveBeenCalledWith('pb', 'Tandakar');
+  });
+
+  it('draws no notice when the body holds no part of a name', () => {
+    setup();
+    expect(screen.queryByRole('button', { name: /^Hide / })).toBeNull();
   });
 });

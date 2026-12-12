@@ -1,8 +1,10 @@
 import type { IsoDateTime } from '@arzi/core/types';
 import type * as M from '@arzi/core/matter';
 import type { ClientErrorCode, DraftingResult, RunSection } from '../contract';
+import { answersThis } from './answerChecks';
 
 const NO_REGISTER = 'No party name is in the register yet, so no request can be sent';
+const CUT_OFF = 'The answer stopped before its end, so it was not used. Your section is as it was. Draft it again, or ask for a shorter section';
 const INVALID_OUTPUT = 'The model answer is not a section this app can read';
 
 /** A refusal before or during the call. The matter is never touched on this path. */
@@ -46,6 +48,10 @@ export const runSection: RunSection = async (input, deps) => {
   const answer = await client.call(outgoing);
   if (deps.signal?.aborted) return failed('network', '', false);
   if (!answer.ok) return failed(answer.code, answer.message, answer.retryable);
+
+  if (!answersThis(outgoing.json, answer.data)) return failed('invalid_output', INVALID_OUTPUT, false);
+  // Half a section never replaces a whole one.
+  if (answer.data.truncated) return failed('invalid_output', CUT_OFF, false);
 
   const parsed = core.parseSectionOutput(answer.data.output);
   if (parsed === null) return failed('invalid_output', INVALID_OUTPUT, false);

@@ -159,6 +159,9 @@ interface Snapshot {
 /** Said of a row whose passage has not been read in this session yet: nothing is decided. */
 const CHECKING = 'Checking the stored passages. This citation is decided once they are read.';
 
+/** Said of a marker whose passage is no longer in the register: nothing can be read for it and the gate stays shut. */
+const PASSAGE_GONE = 'The passage this marker points at is no longer in the list of marked passages. Mark it again in the judgment to check this citation.';
+
 /** Everything a result belongs to: one paragraph, one revision, one judgment, one passage. */
 const printLine = (o: { paragraphId: string; revisionKey: string; ikDocId: string; paragraphHash: string;
   propositionHash: string; passageHash: string }): string =>
@@ -199,10 +202,14 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
   // Documents fetched this session. A document the service does not allow to be kept is never
   // stored here: only the marked slices and the open view hold its text.
   const docs = useRef<Map<string, HeldDoc>>(new Map());
-  const fetching = useRef<Set<string>>(new Set());
+  // One fetch per judgment at a time, held as the promise itself: a read that starts while a fetch is still in
+  // flight waits for that same fetch instead of answering 'unreadable' or paying for a second one.
+  const fetching = useRef<Map<string, Promise<string | null>>>(new Map());
   const passageRef = useRef<Record<string, string>>({});
   const readsRef = useRef<Record<string, PassageRead>>({});
   const inFlight = useRef<Set<string>>(new Set());
+  /** The last snapshot that was live: its rows stay on screen while a new one is being hashed, never its gate. */
+  const lastLive = useRef<Snapshot | null>(null);
 
   // One controller for everything this hook starts: its own, aborted on unmount and on the
   // workspace's signal, so no result lands after the workspace is gone.
@@ -241,6 +248,33 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
   }, [occurrences, byId]);
 
   /**
+   * One fetch of one judgment. Its text is held for the session only when the terms allow it; a text the terms do
+   * not allow to be kept is returned to the caller and never stored.
+   */
+  const fetchDoc = useCallback(async (docId: string): Promise<string | null> => {
+    try {
+      const built = build('doc', { docId }, map);
+      if (!built.ok) return null;
+      const result = await ik.doc(built.body);
+      if (stopped()) return null;
+      refreshMe?.();
+      if (!result.ok || !result.data.found) return null;
+      setAttribution(result.data.attribution);
+      const permissions = permissionsOf(result.data.permissions);
+      if (permissions.allowSessionCache) {
+        cache.set(docId, { meta: envelope(result.data.meta, permissions), text: result.data.text });
+        docs.current.set(docId, { text: result.data.text, permissions });
+      } else {
+        // No permission to keep it: nothing is stored, not the cache and not this session's map.
+        docs.current.set(docId, { text: null, permissions });
+      }
+      return result.data.text;
+    } catch {
+      return null;
+    }
+  }, [build, ik, cache, map, refreshMe, stopped]);
+
+  /**
    * The text of a stored passage, read against its digest. Three states, never two: a slice
    * that is there with another digest is 'changed'; a judgment that cannot be read is
    * 'unreadable'. A document the terms do not allow to be kept is read once for its slices.
@@ -251,30 +285,21 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     let text: string | null = docs.current.get(docId)?.text ?? cache.get(docId)?.text ?? null;
     if (text === null) {
       if (stopped()) return { status: 'unreadable', text: null };
-      if (fetching.current.has(docId)) return { status: 'unreadable', text: null };
-      fetching.current.add(docId);
-      try {
-        const built = build('doc', { docId }, map);
-        if (!built.ok) return { status: 'unreadable', text: null };
-        const result = await ik.doc(built.body);
-        if (stopped()) return { status: 'unreadable', text: null };
-        refreshMe?.();
-        if (!result.ok || !result.data.found) return { status: 'unreadable', text: null };
-        setAttribution(result.data.attribution);
-        const permissions = permissionsOf(result.data.permissions);
-        if (permissions.allowSessionCache) {
-          cache.set(docId, { meta: envelope(result.data.meta, permissions), text: result.data.text });
-          docs.current.set(docId, { text: result.data.text, permissions });
-        } else {
-          // No permission to keep it: nothing is stored, not the cache and not this session's map.
-          docs.current.set(docId, { text: null, permissions });
-        }
-        text = result.data.text;
-      } catch {
-        return { status: 'unreadable', text: null };
-      } finally {
-        fetching.current.delete(docId);
+      // A read that starts while this judgment is being fetched waits for that same fetch: it is the same judgment,
+      // so a second request would buy nothing, and 'unreadable' would be untrue while it is still running.
+      let pending = fetching.current.get(docId);
+      if (pending === undefined) {
+        const started = fetchDoc(docId);
+        fetching.current.set(docId, started);
+        pending = started;
+        // Whatever the fetch ended as, it is forgotten here: a later read may try again, and a text the terms do
+        // not allow to be kept does not stay alive in this map.
+        const forget = (): void => { if (fetching.current.get(docId) === started) fetching.current.delete(docId); };
+        void started.then(forget, forget);
       }
+      const fetched = await pending;
+      if (stopped() || fetched === null) return { status: 'unreadable', text: null };
+      text = fetched;
     }
     if (passage.start < 0 || passage.end > text.length || passage.start >= passage.end) {
       return { status: 'changed', text: null };
@@ -282,7 +307,7 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     const slice = text.slice(passage.start, passage.end);
     if ((await sha256Hex(contextText(slice))) !== passage.sha256) return { status: 'changed', text: slice };
     return { status: 'available', text: slice };
-  }, [build, ik, cache, map, refreshMe, stopped]);
+  }, [fetchDoc, cache, stopped]);
 
   /**
    * Fill the memory of passage texts for every stored mark it can read. Nothing is fetched until the
@@ -395,8 +420,11 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
           ikDocId: entry.authority.ikDocId, paragraphHash, propositionHash, passageHash });
         prints.set(occurrence.key, print);
         // A row is decided only once this session has read its passage: until then it says Checking, never
-        // Lapsed and never Current, and the gate stays shut.
-        const decided = passages.loaded && read !== undefined;
+        // Lapsed and never Current, and the gate stays shut. A marker whose passage is no longer in the register
+        // is decided the same way once the passages are loaded: there is nothing left to read for it.
+        const inRegister = entry.passages.some((mark) => mark.id === occurrence.passageId);
+        const gone = passages.loaded && !inRegister;
+        const decided = passages.loaded && (read !== undefined || gone);
         if (passages.loaded && read !== undefined) {
           reads.set(inside, read);
           states.set(occurrence.key, confirmationStateOf(stored, {
@@ -413,7 +441,7 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
         const found = held.get(occurrence.key);
         // A row is shown only beside the print it was computed against; the print and the state come from this
         // one pass, so a row can never sit next to a gate that read another text.
-        if (decided && found !== undefined && runRows.prints.get(occurrence.key) === print) {
+        if (decided && !gone && found !== undefined && runRows.prints.get(occurrence.key) === print) {
           rows.push(found);
           continue;
         }
@@ -426,20 +454,23 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
           laterTreatment: 'not_checked',
           differingFields: [],
           firstDifferenceAt: null,
-          supportReason: decided ? null : CHECKING,
+          supportReason: gone ? PASSAGE_GONE : decided ? null : CHECKING,
           supportOutcome: 'not_run',
-          passageStatus: decided && read === 'unreadable' ? 'lookup_failed' : 'available',
+          passageStatus: gone ? 'not_found' : decided && read === 'unreadable' ? 'lookup_failed' : 'available',
         });
       }
       if (cancelled || mine !== generation.current) return;
-      setSnapshot({
+      const next: Snapshot = {
         body: matter,
         passages,
         states,
         checks: rows,
         gate: downloadGate(rows, states, unlistedRemaining, occurrences),
         reads,
-      });
+      };
+      // Remembered so the rows of the body on screen do not blank out while the next snapshot is hashed.
+      lastLive.current = next;
+      setSnapshot(next);
     })();
     return () => {
       cancelled = true;
@@ -473,11 +504,46 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
 
   const states = live === null ? NO_STATES : live.states;
 
-  const displayChecks = live === null ? pendingChecks : live.checks;
+  // The rows of the last live snapshot stay on screen while the one for the body or the read now on screen is still
+  // being hashed, but only where nothing they were computed from has moved: the same paragraph object in the same
+  // revision and the same marker offsets, the same register entry (so the same judgment, the same marks and the same
+  // stored digest) and the same read of this passage. Every other row says Checking, every confirmation state is
+  // hidden, and the gate is shut until the new snapshot lands: no approval is shown for text or a passage the row
+  // did not read.
+  const carried = useMemo((): (CitationCheck | null)[] | null => {
+    if (live !== null) return null;
+    const previous = lastLive.current;
+    if (previous === null) return null;
+    if (previous.passages.loaded !== passages.loaded) return null;
+    const byKey = new Map(previous.checks.map((row) => [row.occurrence.key, row]));
+    const before = new Map(allParagraphs(previous.body).map((paragraph) => [paragraph.id, paragraph]));
+    const after = new Map(allParagraphs(matter).map((paragraph) => [paragraph.id, paragraph]));
+    const entriesWas = new Map(previous.body.authorities.map((entry) => [entry.authority.id, entry]));
+    const entriesNow = new Map(entries.map((entry) => [entry.authority.id, entry]));
+    return occurrences.map((occurrence): CitationCheck | null => {
+      const row = byKey.get(occurrence.key);
+      if (row === undefined) return null;
+      if (row.occurrence.start !== occurrence.start || row.occurrence.end !== occurrence.end) return null;
+      const was = before.get(occurrence.paragraphId);
+      if (was === undefined || was !== after.get(occurrence.paragraphId)) return null;
+      if (revisionKeyOf(previous.body, occurrence.paragraphId) !== revisionKeyOf(matter, occurrence.paragraphId)) return null;
+      const entry = entriesNow.get(occurrence.authorityId);
+      if (entry === undefined || entry !== entriesWas.get(occurrence.authorityId)) return null;
+      const inside = `${occurrence.authorityId}#${occurrence.passageId}`;
+      // The same text read for this passage, in the same state, or no read on either side.
+      if (previous.passages.reads[inside] !== passages.reads[inside]) return null;
+      if (previous.passages.texts[inside] !== passages.texts[inside]) return null;
+      return row;
+    });
+  }, [live, matter, passages, occurrences, entries]);
+
+  const displayChecks = live !== null ? live.checks
+    : carried === null ? pendingChecks
+    : pendingChecks.map((row, index) => carried[index] ?? row);
 
   const gate = useMemo(() => (live === null
-    ? downloadGate(pendingChecks, NO_STATES, unlistedRemaining, occurrences)
-    : live.gate), [live, pendingChecks, unlistedRemaining, occurrences]);
+    ? downloadGate(displayChecks, NO_STATES, unlistedRemaining, occurrences)
+    : live.gate), [live, displayChecks, unlistedRemaining, occurrences]);
 
   /** The read state of the passage a key points at, from this session. */
   const readStateOf = useCallback((key: string): PassageRead => {
@@ -726,7 +792,11 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
       return;
     }
     for (const slot of slots) inFlight.current.add(slot);
+    // The run that took the slots owns the busy flags: it sets them here and clears them in its own finally, so a
+    // press refused above leaves the flags of the run that is still going alone.
     setChecksError(null);
+    setChecksBusy(true);
+    if (support) setSupportBusy(true);
     try {
       const snapshot = matter;
       const rows = await runChecksFn({ matterId, matter: snapshot, only, support },
@@ -773,38 +843,22 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
       if (!stopped()) setChecksError(CHECKS_FAILED);
     } finally {
       for (const slot of slots) inFlight.current.delete(slot);
+      if (!stopped()) { setChecksBusy(false); if (support) setSupportBusy(false); }
     }
   }, [runChecksFn, matterId, matter, ik, cache, model, build, core, now, signal, refreshMe, entries, currentPassageText, stopped]);
 
   /** The tab's own checks: local only, no paid call. */
   const runChecksNow = useCallback(async (): Promise<void> => {
-    setChecksBusy(true);
-    try {
-      await run(undefined, false);
-    } finally {
-      if (!stopped()) setChecksBusy(false);
-    }
-  }, [run, stopped]);
+    await run(undefined, false);
+  }, [run]);
 
   const checkSupport = useCallback(async (key: string): Promise<void> => {
-    setSupportBusy(true);
-    setChecksBusy(true);
-    try {
-      await run([key], true);
-    } finally {
-      if (!stopped()) { setSupportBusy(false); setChecksBusy(false); }
-    }
-  }, [run, stopped]);
+    await run([key], true);
+  }, [run]);
 
   const checkAll = useCallback(async (): Promise<void> => {
-    setSupportBusy(true);
-    setChecksBusy(true);
-    try {
-      await run(occurrences.map((occurrence) => occurrence.key), true);
-    } finally {
-      if (!stopped()) { setSupportBusy(false); setChecksBusy(false); }
-    }
-  }, [run, occurrences, stopped]);
+    await run(occurrences.map((occurrence) => occurrence.key), true);
+  }, [run, occurrences]);
 
   // Opening the tab runs the local checks once; nothing paid is started here.
   const autoRan = useRef(false);

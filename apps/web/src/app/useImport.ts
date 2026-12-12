@@ -1,0 +1,95 @@
+// The Import panel's state, in one hook: paste or pick a file, read it in this browser, and hold the text until the
+// advocate keeps it. Nothing is written into the matter while an import waits, so a restore or an autosave never picks
+// up half-read text. The file name is used for nothing and never shown or logged.
+import { useCallback, useMemo, useRef, useState } from 'react';
+import type * as E from '@arzi/core/export';
+import type { ReadImportFileFn } from '../contract45';
+import { messageFor } from '@arzi/core/messages';
+import { ACCEPTED_IMPORT_TYPES, readImportText, readPickedFile } from './exportDeps';
+
+const TOO_LARGE = 'That file is too large to read in the browser. Choose a smaller file, or paste the text instead.';
+
+export interface ImportOptions {
+  /** Called only when the advocate keeps the imported text; an import never changes the matter on its own. */
+  onKeep(result: E.ImportResult): void;
+  /** The readers. The real ones by default; a test may stand in for them. */
+  read?: { file: (file: File) => ReturnType<ReadImportFileFn>; text(input: E.ImportInput): Promise<E.ImportResult> };
+}
+
+export interface ImportState {
+  accept: readonly string[];
+  busy: boolean;
+  error: string | null;
+  lastResult: E.ImportResult | null;
+  resultText(k: E.ImportResult['messageKey']): string;
+  onPick(file: File): void;
+  onPaste(text: string): void;
+  pending: boolean;
+  onResolvePending(keep: boolean): void;
+}
+
+export const useImport = (o: ImportOptions): ImportState => {
+  const { onKeep } = o;
+  const injected = o.read;
+  const read = useMemo(() => injected ?? { file: readPickedFile, text: readImportText }, [injected]);
+
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [lastResult, setLastResult] = useState<E.ImportResult | null>(null);
+  const [waiting, setWaiting] = useState<E.ImportResult | null>(null);
+  const busyRef = useRef(false);
+
+  const run = useCallback((work: () => Promise<E.ImportResult | null>): void => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    setError(null);
+    void work().then((result) => {
+      if (result === null) return;
+      setLastResult(result);
+      // Text that was read, or a file that is attached and not read, waits for the advocate's decision.
+      setWaiting(result.text !== '' || result.annexure !== null ? result : null);
+    }).catch(() => {
+      setError(messageFor('unreadable'));
+      setLastResult(null);
+      setWaiting(null);
+    }).finally(() => {
+      busyRef.current = false;
+      setBusy(false);
+    });
+  }, []);
+
+  const onPaste = useCallback((text: string): void => {
+    if (text.trim().length === 0) return;
+    run(() => read.text({ fileName: null, mime: null, bytes: null, pasted: text }));
+  }, [run, read]);
+
+  const onPick = useCallback((file: File): void => {
+    run(async () => {
+      const input = await read.file(file);
+      if ('tooLarge' in input) {
+        setError(TOO_LARGE);
+        return null;
+      }
+      return read.text(input);
+    });
+  }, [run, read]);
+
+  const onResolvePending = useCallback((keep: boolean): void => {
+    if (waiting === null) return;
+    if (keep) onKeep(waiting);
+    setWaiting(null);
+  }, [waiting, onKeep]);
+
+  return {
+    accept: ACCEPTED_IMPORT_TYPES,
+    busy,
+    error,
+    lastResult,
+    resultText: messageFor,
+    onPick,
+    onPaste,
+    pending: waiting !== null,
+    onResolvePending,
+  };
+};

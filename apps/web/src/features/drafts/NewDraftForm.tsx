@@ -56,7 +56,7 @@ export const NewDraftForm = ({ onCreate, defaultPaperSize = DEFAULT_TEMPLATE.def
       <fieldset style={{ ...fieldStyle, border: 'none', padding: 0, margin: 0 }}>
         <legend style={{ ...labelStyle, padding: 0 }}>Paper size</legend>
         {PAPER_OPTIONS.map((option) => (
-          <div key={option.value} style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+          <div key={option.value} style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 44 }}>
             <input
               id={`${fieldId}-${option.value}`}
               type="radio"
@@ -65,7 +65,7 @@ export const NewDraftForm = ({ onCreate, defaultPaperSize = DEFAULT_TEMPLATE.def
               checked={paperSize === option.value}
               onChange={() => setPaperSize(option.value)}
             />
-            <label style={{ ...labelStyle, marginBottom: 0 }} htmlFor={`${fieldId}-${option.value}`}>
+            <label style={{ ...labelStyle, marginBottom: 0, display: 'inline-flex', alignItems: 'center', minHeight: 44 }} htmlFor={`${fieldId}-${option.value}`}>
               {option.label}
             </label>
           </div>

@@ -4,9 +4,12 @@
 import type { ExtractRequest } from '@arzi/core/api';
 import type * as M from '@arzi/core/matter';
 import type { ClientErrorCode, DraftingResult, RunExtract } from '../contract';
+import { answersThis, hasStrangeToken } from './answerChecks';
 
 const NO_REGISTER = 'No party name is in the register yet, so no request can be sent';
 const NOTHING_PASTED = 'There is no order text and no bare fact yet, so there is nothing to extract';
+const LEFT_OUT = 'A fact or date was left out because it named a person who is not in your list of parties. Is everyone in the order listed as a party?';
+const CUT_OFF = 'The answer stopped before its end, so facts or dates may be missing. Does the last part of the order hold anything that is not listed here?';
 const INVALID_OUTPUT = 'The model answer is not an extraction this app can read';
 
 /** A refusal before or during the call. The matter is never touched on this path. */
@@ -50,16 +53,30 @@ export const runExtract: RunExtract = async ({ matterId, matter }, deps) => {
   if (deps.signal?.aborted) return failed('network', '', false);
   if (!answer.ok) return failed(answer.code, answer.message, answer.retryable);
 
+  if (!answersThis(body.body.json, answer.data)) return failed('invalid_output', INVALID_OUTPUT, false);
+
   const parsed = core.parseExtractOutput(answer.data.output);
   if (parsed === null) return failed('invalid_output', INVALID_OUTPUT, false);
 
+  // A placeholder of no party here stands for nobody, so what carries it is left out and asked about.
+  const known = new Set(map.entries.map((entry) => entry.token));
+  const isOurs = (item: unknown): boolean => !hasStrangeToken(JSON.stringify(item), known);
+  const usable = { facts: parsed.facts.filter(isOurs), chronology: parsed.chronology.filter(isOurs), questions: parsed.questions.filter(isOurs) };
+  const leftOut = parsed.facts.length + parsed.chronology.length - usable.facts.length - usable.chronology.length;
+
   // Grounding judges the masked answer against the very text that was sent, so an ungrounded quote
   // is asked about rather than stored.
-  const grounded = core.groundExtraction(parsed, maskedText, deps.now(), deps.newId);
+  const grounded = core.groundExtraction(usable, maskedText, deps.now(), deps.newId);
+
+  const ask = (text: string): M.Question => ({
+    id: deps.newId(), origin: 'extraction', sectionId: null, text, factKey: null, status: 'open', answer: null,
+    createdAt: deps.now(), answeredAt: null,
+  });
+  const notices = [...(leftOut > 0 ? [ask(LEFT_OUT)] : []), ...(answer.data.truncated ? [ask(CUT_OFF)] : [])];
 
   // Real names come back only here, after grounding has run on the masked text.
   const added = core.unmaskDeep(
-    { facts: grounded.facts, chronology: grounded.chronology, questions: grounded.questions }, map);
+    { facts: grounded.facts, chronology: grounded.chronology, questions: [...grounded.questions, ...notices] }, map);
 
   return {
     ok: true,

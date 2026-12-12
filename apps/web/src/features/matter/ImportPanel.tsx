@@ -1,0 +1,171 @@
+// Import panel: paste text, or pick a .txt, .docx or .pdf file, and see what the last
+// import produced. Everything here is told to the panel by props: the accepted types, the
+// words shown for a result and the decision about text that is waiting. The panel never
+// shows a file name, and never keeps the imported text itself.
+import { useId, useState } from 'react';
+import type { ChangeEvent, CSSProperties, FC } from 'react';
+import type { ImportPanelProps } from '../../contract45';
+
+const sectionStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', minWidth: 0 };
+
+const labelStyle: CSSProperties = { display: 'block', fontSize: 14, marginBottom: 4 };
+
+const controlStyle: CSSProperties = {
+  boxSizing: 'border-box',
+  display: 'block',
+  width: '100%',
+  minWidth: 0,
+  // 16px keeps mobile browsers from zooming into the field.
+  fontSize: 16,
+  padding: '10px 12px',
+  minHeight: 44,
+};
+
+const actionRowStyle: CSSProperties = {
+  display: 'flex',
+  flexWrap: 'wrap',
+  gap: 12,
+  marginTop: 12,
+};
+
+const buttonStyle: CSSProperties = {
+  boxSizing: 'border-box',
+  maxWidth: '100%',
+  minHeight: 44,
+  padding: '10px 16px',
+  fontSize: 16,
+  // Long button words wrap instead of pushing the page sideways on a narrow screen.
+  whiteSpace: 'normal',
+};
+
+const questionStyle: CSSProperties = { ...sectionStyle, marginTop: 16 };
+
+export const PDF_NOT_STORED =
+  'The app does not keep the PDF. It adds a line to the list of annexures; attach the file yourself when you file.';
+
+export const ImportPanel: FC<ImportPanelProps> = ({
+  accept,
+  busy,
+  error,
+  lastResult,
+  resultText,
+  onPick,
+  onPaste,
+  pending,
+  onResolvePending,
+}: ImportPanelProps) => {
+  const ids = {
+    heading: useId(),
+    paste: useId(),
+    pasteHint: useId(),
+    importPasted: useId(),
+    file: useId(),
+    fileHint: useId(),
+    question: useId(),
+    questionHint: useId(),
+  };
+  const [pasted, setPasted] = useState('');
+
+  const importPasted = (): void => {
+    // An empty or blank paste is nothing to import, so the panel does nothing.
+    if (pasted.trim().length === 0) return;
+    onPaste(pasted);
+  };
+
+  const pickFile = (event: ChangeEvent<HTMLInputElement>): void => {
+    const chosen = event.target.files?.[0] ?? null;
+    // Clear the field so the same file can be chosen a second time.
+    event.target.value = '';
+    if (chosen === null) return;
+    onPick(chosen);
+  };
+
+  return (
+    <section style={sectionStyle} aria-labelledby={ids.heading}>
+      <h2 id={ids.heading}>Import text</h2>
+      <p>
+        Paste the text of an order, or choose a file. The file stays on this computer and is not sent
+        anywhere. A .pdf file is listed as an annexure but is never read, so its text still has to be pasted.
+      </p>
+
+      <div style={{ boxSizing: 'border-box', maxWidth: '100%', marginBottom: 16 }}>
+        <label style={labelStyle} htmlFor={ids.paste}>
+          Paste text
+        </label>
+        <textarea
+          id={ids.paste}
+          style={{ ...controlStyle, minHeight: 120, resize: 'vertical' }}
+          value={pasted}
+          aria-describedby={ids.pasteHint}
+          onChange={(event) => setPasted(event.target.value)}
+        />
+        <span id={ids.pasteHint} style={{ display: 'block', fontSize: 13, marginTop: 4 }}>
+          Blank space on its own is not imported.
+        </span>
+        <div style={actionRowStyle}>
+          <button
+            id={ids.importPasted}
+            type="button"
+            style={buttonStyle}
+            disabled={busy}
+            onClick={importPasted}
+          >
+            Import pasted text
+          </button>
+        </div>
+      </div>
+
+      <div style={{ boxSizing: 'border-box', maxWidth: '100%' }}>
+        <label style={labelStyle} htmlFor={ids.file}>
+          Choose a file
+        </label>
+        <input
+          id={ids.file}
+          type="file"
+          style={controlStyle}
+          accept={accept.join(',')}
+          disabled={busy}
+          aria-describedby={ids.fileHint}
+          onChange={pickFile}
+        />
+        <span id={ids.fileHint} style={{ display: 'block', fontSize: 13, marginTop: 4 }}>
+          Accepted types: {accept.join(', ')}.
+        </span>
+      </div>
+
+      {error !== null ? (
+        <p role="alert" style={{ marginTop: 16 }}>
+          {error}
+        </p>
+      ) : null}
+
+      {lastResult !== null ? (
+        <p role="status" style={{ marginTop: 16 }}>
+          {resultText(lastResult.messageKey)}
+        </p>
+      ) : null}
+
+      {pending ? (
+        <div style={questionStyle} role="group" aria-labelledby={ids.question} aria-describedby={ids.questionHint}>
+          <h3 id={ids.question} style={{ fontSize: 16, margin: '0 0 4px' }}>
+            Text waiting
+          </h3>
+          <p id={ids.questionHint} style={{ margin: '0 0 8px' }}>
+            Keep the imported text, or discard it and go back to what was there before?
+          </p>
+          {lastResult !== null && lastResult.annexure !== null ? (
+            <p style={{ margin: '0 0 8px' }}>{PDF_NOT_STORED}</p>
+          ) : null}
+          <div style={actionRowStyle}>
+            <button type="button" style={buttonStyle} disabled={busy} onClick={() => onResolvePending(true)}>
+              Keep imported text
+            </button>
+            <button type="button" style={buttonStyle} disabled={busy} onClick={() => onResolvePending(false)}>
+              Discard imported text
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </section>
+  );
+};

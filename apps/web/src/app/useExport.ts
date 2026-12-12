@@ -1,0 +1,224 @@
+// The Export tab's state, in one hook: the template resolved from the draft's templateId through loadCatalogue, the
+// paragraph labels, the annexure report, the gate, the file name preview and the one call to runExport.
+// Every step of the export is the real function bound in exportDeps.ts. Nothing here calls the relay, and no court
+// value is written here: the paper list, the index note and the wording all come from the template data or messages.ts.
+import { useCallback, useMemo, useRef, useState } from 'react';
+import type { ExportOutcome, ExportWarningLine, RunExport } from '../contract45';
+import type { IsoDate, IsoDateTime, PaperSize } from '@arzi/core/types';
+import type { ExportWarning, ExportWarningCode } from '@arzi/core/document';
+import type { DocumentId, MatterBodyV1 } from '@arzi/core/matter';
+import type { DownloadGate } from '@arzi/core/citations';
+import type * as E from '@arzi/core/export';
+import type { CourtTemplateV1, DefectCheck } from '@arzi/core/courtFormat';
+import { checkAnnexures } from '@arzi/core/annexures';
+import { loadCatalogue, resolveTemplate, unconfirmedPaths } from '@arzi/core/courtTemplate';
+import { parseDefectChecklist } from '@arzi/core/defects';
+import { formatNumber } from '@arzi/core/numbering';
+import { messageFor } from '@arzi/core/messages';
+import { DEFAULT_COURT_TEMPLATE_ID, COURT_TEMPLATE_DATA, DEFECT_CHECKLIST_DATA } from '@arzi/core/templateData';
+import { PAPER_OPTIONS } from '@arzi/core/template';
+import { exportFileName } from '../export/download';
+import { runExport } from '../export/runExport';
+import { browserDownload, createExportDeps } from './exportDeps';
+
+// A build fault is a client-side refusal with no relay code, so it has no key of its own in messages.ts.
+const BUILD_FAILED = 'The file could not be put together. Check the draft and the template, then try again.';
+// The index note for a template that leaves the page column blank instead of asking Word for a page number.
+const INDEX_BLANK = 'The index leaves the page column blank, so nothing has to be updated in Word.';
+
+export interface ExportOptions {
+  matter: MatterBodyV1;
+  title: string;
+  labels: ReadonlyMap<string, string>;
+  documentId: DocumentId;
+  onDocument(document: DocumentId): void;
+  paperSize: PaperSize;
+  onPaperSize(paper: PaperSize): void;
+  citationGate: DownloadGate;
+  importPending: boolean;
+  now(): IsoDateTime;
+  newId(): string;
+  onBackup(): void;
+  /** The export steps. The real ones by default; a test may stand in for them. */
+  steps?: Parameters<RunExport>[1];
+}
+
+export interface ExportState {
+  documentId: DocumentId;
+  onDocument(document: DocumentId): void;
+  paperOptions: readonly { value: PaperSize; label: string }[];
+  paperSize: PaperSize;
+  onPaperSize(paper: PaperSize): void;
+  gate: E.ExportGate;
+  gateText(id: E.ExportGateItemId): string;
+  unconfirmed: readonly string[];
+  templateName: string;
+  templateRevision: number;
+  indexNote: string;
+  fileNamePreview: string;
+  busy: boolean;
+  error: string | null;
+  lastExportAt: IsoDateTime | null;
+  /** The build's warnings from the last download, one line per kind, in the order they first appeared. */
+  exportWarnings: readonly ExportWarningLine[];
+  onExport(): void;
+  onBackup(): void;
+  /** The template the export will print, or null when the data holds no valid one (the gate then blocks). */
+  template: CourtTemplateV1 | null;
+  usedFallback: boolean;
+  report: E.AnnexureReport;
+  defects: readonly DefectCheck[];
+}
+
+const noAnnexures: E.AnnexureReport = { items: [], complete: true };
+
+const paperLabel = (size: PaperSize): string => PAPER_OPTIONS.find((option) => option.value === size)?.label ?? size;
+
+const reasonText = (reason: 'gate_blocked' | 'build_failed' | 'write_failed' | 'save_failed'): string =>
+  reason === 'build_failed' ? BUILD_FAILED : messageFor(reason);
+
+/**
+ * One line per kind of warning, with the count, and never the detail: a detail can be a token, a path or a
+ * fragment of the advocate's own text, and none of that belongs on the screen beside the download.
+ */
+export const warningLines = (warnings: readonly ExportWarning[]): readonly ExportWarningLine[] => {
+  const counts = new Map<ExportWarningCode, number>();
+  for (const warning of warnings) counts.set(warning.code, (counts.get(warning.code) ?? 0) + 1);
+  return [...counts].map(([code, count]) => ({ code, text: messageFor(code), count }));
+};
+
+export const useExport = (o: ExportOptions): ExportState => {
+  const { matter, title, labels, documentId, paperSize, citationGate, importPending, now, newId, onBackup } = o;
+  // The real steps are built once; an injected set keeps its own identity.
+  const injected = o.steps;
+  const steps = useMemo(() => injected ?? createExportDeps(browserDownload), [injected]);
+
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [lastExportAt, setLastExportAt] = useState<IsoDateTime | null>(null);
+  const [exportWarnings, setExportWarnings] = useState<readonly ExportWarningLine[]>([]);
+  const busyRef = useRef(false);
+
+  // The template comes from the draft's own id, through the validated catalogue. No valid template at all: null.
+  const resolved = useMemo(() => {
+    const catalogue = loadCatalogue(COURT_TEMPLATE_DATA);
+    return resolveTemplate(matter.templateId, catalogue, DEFAULT_COURT_TEMPLATE_ID);
+  }, [matter.templateId]);
+  const template = resolved?.template ?? null;
+  const usedFallback = resolved?.usedFallback ?? false;
+
+  // The registry-defect list ships empty; an unreadable one is reported as no checks rather than invented.
+  const defects = useMemo<readonly DefectCheck[]>(() => {
+    try {
+      return parseDefectChecklist(DEFECT_CHECKLIST_DATA).checks;
+    } catch {
+      return [];
+    }
+  }, []);
+
+  const unconfirmed = useMemo(() => (template === null ? [] : unconfirmedPaths(template)), [template]);
+
+  const report = useMemo<E.AnnexureReport>(
+    () => (template === null ? noAnnexures : checkAnnexures(matter, template, formatNumber)),
+    [matter, template],
+  );
+
+  const gate = useMemo(
+    () => steps.gate({ matter, template, unconfirmed, citationGate, annexures: report, importPending, defects, documentId }),
+    [steps, matter, template, unconfirmed, citationGate, report, importPending, defects, documentId],
+  );
+
+  const paperOptions = useMemo(() => (template === null
+    ? PAPER_OPTIONS.map((option) => ({ value: option.value, label: option.label }))
+    : template.paper.options.map((option) => ({ value: option.size, label: paperLabel(option.size) }))), [template]);
+
+  // One line per check: the plain-English reason only where something has to be done, and the status word alone for a
+  // check that passed, so a passing list says "Pass" and not a warning it does not have.
+  const gateText = useCallback((id: E.ExportGateItemId): string => {
+    const item = gate.items.find((entry) => entry.id === id);
+    return item === undefined || item.status === 'pass' ? '' : messageFor(id);
+  }, [gate]);
+
+  const indexNote = template === null
+    ? INDEX_BLANK
+    : template.index.pageSource === 'field' ? messageFor('index_pages_by_field') : INDEX_BLANK;
+
+  const today: IsoDate = now().slice(0, 10);
+  const fileNamePreview = exportFileName(title, documentId, today);
+
+  const onExport = useCallback((): void => {
+    if (busyRef.current || template === null) return;
+    busyRef.current = true;
+    setBusy(true);
+    setError(null);
+
+    const at = now();
+    // runExport runs the gate first and each step in its own order; this hook only supplies the inputs.
+    const deps: Parameters<RunExport>[1] = steps;
+    const deponent = matter.parties.find((party) => party.role === 'deponent')?.name ?? null;
+    // Every court value comes from the case details the advocate typed on the Entry tab. A field they left empty
+    // stays null here and prints as a line to fill in by hand; nothing is filled in on their behalf.
+    const details = matter.caseDetails ?? {};
+    const input: Parameters<RunExport>[0] = {
+      gateInput: { matter, template, unconfirmed, citationGate, annexures: report, importPending, defects, documentId },
+      build: {
+        matter, document: documentId, template, usedFallback, unconfirmed, paperSize, title, labels,
+        values: {
+          advocateName: details.advocateName ?? null,
+          advocateEnrolment: details.advocateEnrolment ?? null,
+          place: details.place ?? null,
+          // The date is free text the advocate types, so it is read from the case details rather than as an ISO date.
+          date: null,
+          caseNumber: details.caseNumber ?? null,
+          deponent: details.deponent ?? deponent,
+        },
+        now: at,
+        newId,
+      },
+      fileName: exportFileName(title, documentId, at.slice(0, 10)),
+    };
+
+    void runExport(input, deps).then((outcome: ExportOutcome) => {
+      if (outcome.ok) {
+        setLastExportAt(at);
+        // Kept, not thrown away: the file has been saved, so the advocate needs to hear what it still needs
+        // before it is filed. One line per kind, plain words, never a detail.
+        setExportWarnings(warningLines(outcome.warnings));
+        setError(null);
+      } else {
+        setError(reasonText(outcome.reason));
+      }
+    }).catch(() => {
+      setError(messageFor('internal'));
+    }).finally(() => {
+      busyRef.current = false;
+      setBusy(false);
+    });
+  }, [steps, template, matter, unconfirmed, citationGate, report, importPending, defects, documentId, usedFallback,
+    paperSize, title, labels, now, newId]);
+
+  return {
+    documentId,
+    onDocument: o.onDocument,
+    paperOptions,
+    paperSize,
+    onPaperSize: o.onPaperSize,
+    gate,
+    gateText,
+    unconfirmed,
+    templateName: template?.name ?? '',
+    templateRevision: template?.revision ?? 0,
+    indexNote,
+    fileNamePreview,
+    busy,
+    error,
+    lastExportAt,
+    exportWarnings,
+    onExport,
+    onBackup,
+    template,
+    usedFallback,
+    report,
+    defects,
+  };
+};

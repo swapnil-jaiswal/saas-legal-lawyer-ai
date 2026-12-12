@@ -1,0 +1,76 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { exportFileName, saveFile } from './download';
+import { DOCX_MIME } from '../contract45';
+
+const FORBIDDEN = { test: (s: string) => /[/\\:*?"<>|]/.test(s) || [...s].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127) };
+afterEach(() => vi.restoreAllMocks());
+
+describe('exportFileName', () => {
+  it('removes characters a file system refuses and ends .docx', () => {
+    const name = exportFileName('Zorvan/Quill\\feather: v. <Mirel>* "Tandakar"? |\u0001\n\t', 'petition', '2026-03-04');
+    expect(name.endsWith('.docx')).toBe(true);
+    expect(FORBIDDEN.test(name.slice(0, -'.docx'.length)), name).toBe(false);
+    expect(name).toContain('Zorvan');
+  });
+
+  it('a blank title gives draft-<document>-<date>.docx', () => {
+    expect(exportFileName('', 'petition', '2026-03-04')).toBe('draft-petition-2026-03-04.docx');
+    expect(exportFileName('   \t ', 'stay', '2026-11-30')).toBe('draft-stay-2026-11-30.docx');
+  });
+
+  it('a title made only of forbidden characters falls back like a blank one', () => {
+    expect(exportFileName('/:*?<>|', 'stay', '2026-11-30')).toBe('draft-stay-2026-11-30.docx');
+  });
+
+  it('is at most 80 characters before the suffix, however long the title', () => {
+    const name = exportFileName('Mirel Tandakar '.repeat(30), 'petition', '2026-03-04');
+    expect(name.endsWith('.docx')).toBe(true);
+    expect(name.length - '.docx'.length).toBeLessThanOrEqual(80);
+    expect(name.length - '.docx'.length).toBeGreaterThan(0);
+  });
+
+  it('carries the date so files sort, and is the same for the same input', () => {
+    const a = exportFileName('Quillfeather writ', 'petition', '2026-03-04');
+    expect(a).toContain('2026-03-04');
+    expect(exportFileName('Quillfeather writ', 'petition', '2026-03-04')).toBe(a);
+  });
+});
+
+describe('saveFile', () => {
+  const effects = (log: string[], over: { click?: () => void } = {}) => ({
+    createUrl: vi.fn((b: Blob) => { log.push(`create:${b.size}:${b.type}`); return 'blob:made-up-1'; }),
+    click: vi.fn((href: string, download: string) => { log.push(`click:${href}:${download}`); over.click?.(); }),
+    revokeUrl: vi.fn((u: string) => { log.push(`revoke:${u}`); }),
+  });
+
+  it('creates a URL for the bytes, clicks once with the file name, then revokes the URL', () => {
+    const log: string[] = [];
+    const d = effects(log);
+    saveFile({ bytes: Uint8Array.of(1, 2, 3, 4, 5), fileName: 'zorvan-writ.docx', mime: DOCX_MIME }, d);
+    expect(log).toEqual([`create:5:${DOCX_MIME}`, 'click:blob:made-up-1:zorvan-writ.docx', 'revoke:blob:made-up-1']);
+    expect(d.click).toHaveBeenCalledTimes(1);
+  });
+
+  it('revokes the URL even when the click throws, and does not hide the error', () => {
+    const log: string[] = [];
+    const d = effects(log, { click: () => { throw new Error('blocked'); } });
+    expect(() => saveFile({ bytes: Uint8Array.of(1), fileName: 'a.docx', mime: DOCX_MIME }, d)).toThrow();
+    expect(d.revokeUrl).toHaveBeenCalledWith('blob:made-up-1');
+    expect(log.at(-1)).toBe('revoke:blob:made-up-1');
+  });
+
+  it('never logs the file name and never uses the network', () => {
+    const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((m) => vi.spyOn(console, m).mockImplementation(() => {}));
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+    try {
+      const name = exportFileName('Mirel Tandakar secret title', 'petition', '2026-03-04');
+      saveFile({ bytes: Uint8Array.of(1), fileName: name, mime: DOCX_MIME }, effects([]));
+      try { saveFile({ bytes: Uint8Array.of(1), fileName: name, mime: DOCX_MIME }, effects([], { click: () => { throw new Error('x'); } })); } catch { /* expected */ }
+      for (const s of spies) for (const call of s.mock.calls) expect(JSON.stringify(call.map(String))).not.toContain('Tandakar');
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});

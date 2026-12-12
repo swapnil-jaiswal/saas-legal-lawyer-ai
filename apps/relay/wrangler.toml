@@ -81,7 +81,7 @@ tag = "v1"
 new_sqlite_classes = ["UsageLedgerDO"]
 
 [env.production.vars]
-GOOGLE_CLIENT_ID = "placeholder.apps.googleusercontent.com"
+GOOGLE_CLIENT_ID = "722920495849-e3v2n11c5265oa2u1je9mchedcnmg6i6.apps.googleusercontent.com"
 # The only origin the public site is served from, and no localhost: a development machine reaches the relay with
 # `npx wrangler dev`, which runs the top level.
 ALLOWED_ORIGINS = "https://arzi-cjf.pages.dev"
