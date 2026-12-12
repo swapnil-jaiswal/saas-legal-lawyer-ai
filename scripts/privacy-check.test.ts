@@ -3171,3 +3171,135 @@ test('connection strings: a bracketed host, an empty user, a literal $ or [ and 
     rulesOf(path, `DATABASE_URL=postgres://user:${'hunter22'}@localhost.corp.example/db`),
   ).toContain('secret_assignment');
 });
+
+// Fifth round (briefs/priv8.md): the label verdict for KEY and TOKEN names only,
+// a phrase made of equal-length groups, the allowed example address inside a
+// label, and git errors that name the operation alone.
+
+/** A word and a year, a hyphen list, an underscore list and a dotted list. */
+const wordAndYear = 'Winter' + '-2024';
+const hyphenWords = 'purple' + '-monkey' + '-dish';
+const underscoreWords = 'quiet' + '_river' + '_stone' + '_lamp';
+const dottedWords = 'blue' + '.tiger' + '.lamp';
+
+test('labels: under PASSWORD and SECRET every value the old rule found is found again', () => {
+  // Quoted, a hyphen-only list of words was excused before this round too.
+  for (const value of [wordAndYear, underscoreWords, dottedWords]) {
+    for (const name of [kw.p, kw.s]) {
+      const text = `const ${name} = '${value}';`;
+      expect(rulesOf('src/config.ts', text), text).toContain('secret_assignment');
+    }
+  }
+  // Unquoted, no list of words was ever excused.
+  for (const value of [wordAndYear, hyphenWords, underscoreWords, dottedWords]) {
+    for (const name of [kw.p, kw.s]) {
+      const text = `${name}=${value}`;
+      expect(rulesOf('deploy/.env.example', text), text).toContain('secret_assignment');
+    }
+  }
+  // The quoted hyphen-only list keeps the answer it always had.
+  for (const value of [hyphenWords, 'dialog' + '-close' + '-button' + '-label']) {
+    for (const name of [kw.p, kw.s]) {
+      const text = `const ${name} = '${value}';`;
+      expect(rulesOf('src/config.ts', text), text).not.toContain('secret_assignment');
+    }
+  }
+});
+
+test('labels: an ordinary four-word name under KEY or TOKEN is clean, with every separator', () => {
+  const words = [
+    ['dialog', 'close', 'button', 'label'],
+    ['surface', 'raised', 'border', 'color'],
+    ['draft', 'export', 'settings', 'panel'],
+  ];
+  for (const parts of words) {
+    for (const separator of ['-', '_', '.']) {
+      const value = parts.join(separator);
+      for (const name of [kw.k, kw.t]) {
+        for (const text of [
+          `const ${name} = '${value}';`,
+          `{ "${name.toLowerCase()}": "${value}" }`,
+          `${name}=${value}`,
+        ]) {
+          expect(rulesOf('apps/web/src/labels.ts', text), text).not.toContain('secret_assignment');
+        }
+      }
+    }
+  }
+});
+
+test('labels: four equal groups of letters are a phrase and are found under KEY or TOKEN', () => {
+  // Equal length from four letters up, joined by a separator, in either case.
+  const phrases = [
+    ['order', 'plate', 'timer', 'stone'],
+    ['gold', 'iron', 'blue', 'sand'],
+    ['plkv', 'zmqd', 'xwrt', 'hngs'],
+  ];
+  for (const groups of phrases) {
+    for (const separator of ['-', '_']) {
+      const value = groups.join(separator);
+      for (const name of [kw.k, kw.t]) {
+        for (const [path, text] of [
+          ['src/config.ts', `const ${name} = '${value}';`],
+          ['deploy/.env.example', `${name}=${value}`],
+        ] as const) {
+          expect(rulesOf(path, text), text).toContain('secret_assignment');
+        }
+      }
+    }
+  }
+});
+
+test('labels: the allowed example address inside a label is not a credential', () => {
+  const allowed = 'advocate' + at + 'example.com';
+  for (const name of [kw.k, kw.t]) {
+    for (const [path, text] of [
+      ['src/config.ts', `const ${name} = 'allow:${allowed}';`],
+      ['deploy/.env.example', `${name}=allow:${allowed}`],
+    ] as const) {
+      expect(rulesOf(path, text), text).toEqual([]);
+    }
+  }
+  // The email rule itself is unchanged: any other address is still a person,
+  // and a dotted prefix is still read as part of the local part.
+  for (const value of [`allow:${clerkEmail}`, `allow.${allowed}`]) {
+    expect(rulesOf('src/config.ts', `const ${kw.k} = '${value}';`), value).toContain('email');
+  }
+});
+
+test('git errors name the failed operation, never a raw path or git stderr', () => {
+  const dir = initRepo();
+  const fakebin = mkdtempSync(join(tmpdir(), 'arzi-fake-git-'));
+  try {
+    writeRepoFile(dir, 'README.md', '# Repo\n');
+    runGit(dir, ['add', '-A']);
+    const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+    // A git that fails on one argument, and that reports a path and an address
+    // of its own, the way a real git failure in an odd folder can.
+    const stubborn = (matched: string): string =>
+      `#!/bin/sh\nfor arg in "$@"; do\n  if [ "$arg" = "${matched}" ]; then\n` +
+      `    echo "fatal: not a repository: /srv/${otherEmail}/.git" >&2\n    exit 128\n` +
+      `  fi\ndone\nexec ${realGit} "$@"\n`;
+    const cases: [string, string[], RegExp][] = [
+      ['-s', [], /git ls-files failed/],
+      ['--others', [], /git ls-files --others failed/],
+      ['rev-list', ['--history', 'all'], /git rev-list failed/],
+    ];
+    for (const [matched, args, expected] of cases) {
+      const bin = mkdtempSync(join(fakebin, 'git-'));
+      writeFileSync(join(bin, 'git'), stubborn(matched));
+      chmodSync(join(bin, 'git'), 0o755);
+      const result = runCli(dir, args, { PATH: `${bin}:${process.env.PATH ?? ''}` });
+      const out = result.stdout + result.stderr;
+      expect([matched, result.status], out).toEqual([matched, 1]);
+      expect(out, out).toMatch(expected);
+      // Neither the repository path nor git's own message reaches the reader.
+      expect(out, out).not.toContain(dir);
+      expect(out, out).not.toContain(otherEmail);
+      expect(out, out).not.toMatch(/fatal|not a repository/);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(fakebin, { recursive: true, force: true });
+  }
+}, 120_000);

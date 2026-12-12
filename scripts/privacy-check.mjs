@@ -664,6 +664,11 @@ function isPlaceholder(value) {
   return PLACEHOLDER_PATTERNS.some((pattern) => pattern.test(value))
 }
 
+/** A quoted hyphen-joined list of letters: `purple-monkey-dish`. */
+function isKebabWords(value) {
+  return /^[a-z]+(?:-[a-z]+)+$/i.test(value) && !/[0-9]/.test(value)
+}
+
 /**
  * The index where a name at the start of a line may begin, computed once per
  * line. The old check rebuilt the prefix string for every match, which cost a
@@ -923,11 +928,14 @@ const LABEL_SHORT_LETTERS = 4
 /** A part with digits carries at most this many, and only one part may. */
 const LABEL_MAX_DIGITS = 4
 /**
- * Word-length parts a label may hold. Four or more of them, joined by
- * separators with nothing short between them, spell a phrase assembled from
- * words, not a name written in ordinary style, and a phrase is judged as key.
+ * Word-length parts a name may hold. More than this, joined by separators with
+ * nothing short between them, is a phrase only when the parts are groups of the
+ * same length (see `isGroupedPhrase`); every other name is judged on the whole
+ * value, as before.
  */
 const LABEL_MAX_WORD_PARTS = 3
+/** The shortest group a phrase is spelled from. */
+const LABEL_PHRASE_GROUP = 4
 
 /** The separators of a label: kebab, snake, dotted, route and namespaced. */
 const LABEL_SEPARATORS = new Set(['-', '_', '.', ':', '/'])
@@ -972,21 +980,49 @@ function labelParts(value) {
 }
 
 /**
+ * True when the value is spelled from groups of one size: four or more parts,
+ * each letters only, all of the same length, and four letters or more. Such a
+ * value is a generated one written down in groups (`qkxwr-mnbvc-plmko-hjdgf`),
+ * so a name that holds a credential judges it as a key whatever its letters
+ * look like. A name written from words of different lengths is not a phrase.
+ */
+function isGroupedPhrase(parts) {
+  if (parts.length < 4) return false
+  const length = parts[0].length
+  if (length < LABEL_PHRASE_GROUP) return false
+  return parts.every((part) => part.length === length && /^[A-Za-z]+$/.test(part))
+}
+
+/**
+ * Blanks each address on an allowed example domain in the value, so a label
+ * that carries one (`allow:advocate@example.com`) is judged as the label it is
+ * while any other address is left whole and judged. The address rule itself is
+ * untouched: this only decides how a name holding a credential is read.
+ */
+function maskAllowedAddresses(value) {
+  return value.replace(EMAIL_PATTERN, (match) =>
+    ALLOWED_EMAILS.some((allowed) => allowed.toLowerCase() === match.toLowerCase()) ? 'x' : match,
+  )
+}
+
+/**
  * Judges a value written in ordinary label style: lower-case words joined by
  * - _ . : or /, `arzi-export-pdf`, `x-api-key`, `en-IN`, `RSA-OAEP-256`,
- * `/api/v1/drafts/:id`. Returns 'label' for such a name, 'phrase' for a value
- * of four or more word-length parts with nothing short or numbered between
- * them (a passphrase spelled from whole words), and null for anything else.
- * A label has at least two parts, no more than forty characters, no part
- * longer than fourteen letters, at most one part carrying at most four digits,
- * and every part either short (up to four letters) or reading as a word.
+ * `/api/v1/drafts/:id`. Returns 'label' for such a name, 'phrase' for groups of
+ * one size (see `isGroupedPhrase`) and null for anything else. A label has at
+ * least two parts, no more than forty characters, no part longer than fourteen
+ * letters, at most one part carrying at most four digits, and every part either
+ * short (up to four letters) or reading as a word. An address on an allowed
+ * example domain is not a credential: it stands in the value as a short part.
  */
 function labelVerdict(value) {
   if (value.length === 0 || value.length > LABEL_MAX_CHARS) return null
-  const parts = labelParts(value)
+  const parts = labelParts(maskAllowedAddresses(value))
   if (parts.length < 2) return null
+  // A phrase is judged before its parts are read as words: its groups need not
+  // read as words themselves.
+  if (isGroupedPhrase(parts)) return 'phrase'
   let digitParts = 0
-  let shortParts = 0
   let wordParts = 0
   for (const raw of parts) {
     if (!LABEL_PART_CASINGS.some((pattern) => pattern.test(raw))) return null
@@ -998,16 +1034,11 @@ function labelVerdict(value) {
     }
     const letters = part.replace(/[0-9]/g, '')
     if (letters.length > LABEL_MAX_LETTERS) return null
-    if (letters.length <= LABEL_SHORT_LETTERS) {
-      shortParts += 1
-      continue
-    }
+    if (letters.length <= LABEL_SHORT_LETTERS) continue
     if (!readsAsWord(letters)) return null
     wordParts += 1
   }
-  if (wordParts <= LABEL_MAX_WORD_PARTS) return 'label'
-  // Nothing short and nothing numbered: the value is spelled from whole words.
-  return shortParts === 0 && digitParts === 0 ? 'phrase' : null
+  return wordParts <= LABEL_MAX_WORD_PARTS ? 'label' : null
 }
 
 /**
@@ -1053,11 +1084,16 @@ function acceptSecretAssignment(assignment, text, resolveEnvStart) {
   if (/\s/.test(value)) return false
   if (isPlaceholder(value)) return false
 
-  // An ordinary label is a name whatever the variable is called; a phrase
-  // spelled from four or more whole words is a name too, unless the name holds
-  // a credential, where a wall of words is the shape a passphrase takes.
-  const label = labelVerdict(value)
+  // The name's word decides the test. Only KEY and TOKEN names read the value
+  // as a name: a label is clean for them, and a phrase of groups is a key. A
+  // PASSWORD, a SECRET and every other credential word keep the answer they
+  // have always had, so a season and a year or a few joined words are found.
+  const keyed = word === 'KEY' || word === 'TOKEN'
+  const label = keyed ? labelVerdict(value) : null
   if (label === 'label') return false
+  // A phrase of groups is a key shape whatever the value is quoted with, so it
+  // is reported before any exemption that reads the value as words.
+  if (label === 'phrase') return true
 
   if (quoted) {
     // Quoted values that read as something other than a credential. A route
@@ -1068,6 +1104,8 @@ function acceptSecretAssignment(assignment, text, resolveEnvStart) {
     if (/^(?:\$[{(]|\{\{|\$[A-Z_][A-Z0-9_]*$)/.test(value)) return false
     // A backtick string with an interpolation is code, not a literal secret.
     if (quote === '`' && value.includes('${')) return false
+    // A kebab-case list of real words is a label, not a secret.
+    if (isKebabWords(value) && looksLikeWords(value)) return false
   } else {
     // An unquoted value only counts for an environment-style name.
     if (!isEnvName(name, assignment.start, resolveEnvStart)) return false
@@ -1082,12 +1120,9 @@ function acceptSecretAssignment(assignment, text, resolveEnvStart) {
   // way in a .env line and in a quoted assignment. A value that is shorter than
   // a provider key, and holds no word, is not worth a finding; one that starts
   // with a real word is reported whatever its length.
-  if (word === 'KEY' || word === 'TOKEN') {
-    if (label === 'phrase') return true
+  if (keyed) {
     return !looksLikeWords(value) && (hasWordPart(value) || isKeyShape(value))
   }
-  // A phrase of whole words is not a key shape, whatever the name says.
-  if (label === 'phrase') return false
   return looksLikePasswordValue(value)
 }
 
@@ -1268,8 +1303,10 @@ export function loadAllowList(path, root = null) {
   if (text === null) {
     const bytes = root === null ? null : tryCall(() => gitBytes(root, ['cat-file', 'blob', `:${ALLOW_LIST_PATH}`]))
     if (bytes === null) {
+      // The repository-relative name only: the root may name a person, and
+      // git's own message never leaves this function.
       throw new Error(
-        `${path}: the allow-list is not a regular file and the index holds no copy; ` +
+        `${ALLOW_LIST_PATH}: the allow-list is not a regular file and the index holds no copy; ` +
           'restore it as a plain file',
       )
     }
@@ -1594,7 +1631,8 @@ function listTrackedEntries(root, notes = []) {
     maxBuffer: 64 * 1024 * 1024,
   })
   if (result.status !== 0) {
-    throw new Error(`git ls-files failed in ${root}: ${(result.stderr || '').trim()}`)
+    // The operation alone: a raw path or git's own words may name a person.
+    throw new Error('git ls-files failed, so the tracked files are unknown')
   }
   const entries = []
   for (const record of result.stdout.split('\0')) {
@@ -1610,10 +1648,7 @@ function listTrackedEntries(root, notes = []) {
     maxBuffer: 64 * 1024 * 1024,
   })
   if (others.status !== 0) {
-    throw new Error(
-      `git ls-files --others failed in ${root}, so the untracked files are unknown: ` +
-        `${(others.stderr || '').trim()}`,
-    )
+    throw new Error('git ls-files --others failed, so the untracked files are unknown')
   }
   for (const path of others.stdout.split('\0')) {
     if (path.length === 0) continue
@@ -1706,14 +1741,15 @@ function safeRead(path) {
   }
 }
 
-/** Runs git and returns stdout, or throws with git's message. */
+/** Runs git and returns stdout, or throws naming the operation that failed. */
 function git(root, args) {
   const result = spawnSync('git', ['-C', root, ...args], {
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
   })
   if (result.status !== 0) {
-    throw new Error(`git ${args.join(' ')} failed in ${root}: ${(result.stderr || '').trim()}`)
+    // Never the root and never git's own message: either may name a person.
+    throw new Error(`git ${args[0]} failed`)
   }
   return result.stdout
 }
