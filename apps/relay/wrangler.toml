@@ -1,0 +1,19 @@
+# Relay configuration. Placeholder ids only: real KV ids stay out of the repository.
+name = "arzi-relay"
+main = "src/index.ts"
+compatibility_date = "2026-01-01"
+workers_dev = false
+
+[[kv_namespaces]]
+binding = "ARZI_KV"
+id = "placeholder-arzi-kv-id"
+
+[[kv_namespaces]]
+binding = "ARZI_PROMPTS"
+id = "placeholder-arzi-prompts-id"
+
+[vars]
+GOOGLE_CLIENT_ID = "placeholder.apps.googleusercontent.com"
+ALLOWED_ORIGINS = "http://localhost:7101"
+LIMITS_JSON = "{\"draftsPerMonth\":30,\"monthlySpendCeilingUsd\":25}"
+RELEASE_VERSION = "0.0.0"
