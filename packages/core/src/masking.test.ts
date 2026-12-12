@@ -696,6 +696,14 @@ describe('the forms a name takes in ordinary drafting', () => {
     ['M/s Zorvan Mills through its General Manager Kelan Brisk', 'The general manager Kelan Brisk signed.'],
     ['Zorvan Family through its Karta Rovan Selk', 'The karta Rovan Selk signed.'],
     ['M/s Zorvan Mills through Pairokar, Kelan Brisk', 'Kelan Brisk signed.'],
+    ['Zorvan Gram Sabha through its Pradhan, Rovan Selk', 'The pradhan Rovan Selk signed.'],
+    ['Zorvan Bank through its Constituted Attorney, Kelan Brisk', 'The attorney Kelan Brisk signed.'],
+    ['Zorvan Trust through its Manager/Secretary, Kelan Brisk', 'Kelan Brisk signed.'],
+    ['Zorvan Trust through its Manager-cum-Secretary Kelan Brisk', 'Kelan Brisk signed.'],
+    ['Zorvan Mills through its Dispatch Lead, Kelan Brisk', 'Kelan Brisk signed.'],
+    ['Zorvan Mills through its Head Clerk Rovan Selk', 'Rovan Selk signed.'],
+    ['Arin Velo through his father Raj Nigam', 'Raj Nigam signed for Arin Velo.'],
+    ['Arin Velo through his father, Jagat', 'Jagat signed for Arin Velo.'],
     ['M/s Zorvan Mills through Kelan Brisk, proprietor', 'Kelan Brisk signed.'],
     ['M/s Zorvan Traders through its authorised signatory, Rovan Selk and another', 'The authorised signatory Rovan Selk signed.'],
     ['Shri Ram', 'Ram filed an affidavit.'],
@@ -704,7 +712,7 @@ describe('the forms a name takes in ordinary drafting', () => {
   ])('hides every person and typed address in the field: %s', (name, text) => {
     const map = register(name)
     const masked = mask(text, map)
-    expect(masked).not.toMatch(/Nigam|Jagat|Kelan|Brisk|Arin|Velo|Sita|Varrow|Joran|Chand|Rovan|Selk|Ram|Sen|Invented/)
+    expect(masked).not.toMatch(/Nigam|Raj|Jagat|Kelan|Brisk|Arin|Velo|Sita|Varrow|Joran|Chand|Rovan|Selk|Ram|Sen|Invented/)
     if (name !== name.toUpperCase()) expect(unmask(masked, map)).toBe(text)
   })
 

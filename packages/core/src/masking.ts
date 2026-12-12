@@ -352,15 +352,17 @@ const NOT_THE_PERSON = new Set(`his her its their and the of for in cum ex natur
   proprietress prop partner signatory heir heirs director manager representative trustee secretary president chairman chairperson
   principal general chief executive additional addl joint deputy under special assistant senior junior vice karta pairokar
   headmaster headmistress officer engineer commissioner collector magistrate registrar chancellor superintendent inspector
-  treasurer convener convenor member governor administrator controller incharge head owner occupier agent caretaker counsel advocate
+  treasurer convener convenor member governor administrator controller incharge head area zonal constituted clerk stenographer accountant cashier pradhan sarpanch mutawalli sarvarakar commandant owner occupier agent caretaker counsel advocate
   ministry department deptt dept government govt directorate office board education basic secondary higher technical medical health family
   welfare affairs finance revenue home works public irrigation power energy defence railway railways police station house law justice
-  agriculture cooperative panchayati panchayat raj rural urban development shiksha personnel labour transport forest excise food civil
+  agriculture cooperative panchayati panchayat rural urban development shiksha personnel labour transport forest excise food civil
   supplies corporation university college school institution committee commission authority parishad municipal district division
-  region regional circle branch zonal tehsil state union india uttar pradesh u.p up lucknow allahabad prayagraj new delhi company
+  region regional circle branch tehsil railways force sabha samiti state union india uttar pradesh u.p up lucknow allahabad prayagraj new delhi company
   limited ltd pvt private bank society trust`.split(/\s+/u));
 /** Words that only an institution has in its name. "Nigam" is not one of them: it is a common surname. */
-const INSTITUTION = /(?<!\p{L})(?:ministry|department|deptt|government|govt|directorate|office|board|corporation|university|college|committee|commission|parishad|municipal)(?!\p{L})/iu;
+const INSTITUTION = /(?<!\p{L})(?:ministry|department|deptt|government|govt|directorate|office|board|corporation|university|college|committee|commission|parishad|municipal|railways?|sabha|samiti)(?!\p{L})/iu;
+/** Roles of a private person: a single word behind one of them is a name, not a place. */
+const PRIVATE_ROLE = /(?<!\p{L})(?:mother|father|brother|sister|uncle|aunt|husband|wife|son|daughter|guardian|friend|proprietor|proprietress|partner|karta|pairokar|heirs?|holder|signatory)(?!\p{L})/iu;
 const TITLE_INSIDE = new RegExp(`(?<![\\p{L}\\p{M}.])(?!the\\s)${TITLE}(?:\\.\\s*|\\s+)(?=\\p{L})`, 'iu');
 const AND_OTHERS = /\s+(?:and|&)\s+(?:another|anr|others|ors)\.?$/iu;
 
@@ -391,19 +393,25 @@ const relativesIn = (typed: string): string[] =>
     .map((part) => plainName((part.split(RELATION_JOINT)[0] ?? '').split(/\s*[,;(]/u)[0] ?? '').replace(AND_OTHERS, ''))
     .filter(longEnough);
 
-/** The guardian, proprietor or officer by name behind "through": the first part that is more than a role or an office. */
+/**
+ * The guardian, proprietor or officer by name behind "through". Every part that is more than a known role or office is
+ * taken: a role nobody listed ("through its Zonal Lead, X") then gets a number too, and the person is never left out.
+ */
 const throughIn = (typed: string): string[] =>
   collapse(typed).split(THROUGH).slice(1).flatMap((part) => {
-    for (const [index, piece] of (part.split(RELATION_JOINT)[0] ?? '').split(/\s*[,;()]\s*/u).entries()) {
+    const whole = part.split(RELATION_JOINT)[0] ?? '';
+    const isPrivate = PRIVATE_ROLE.test(whole);
+    return whole.split(/\s*[,;()]\s*/u).flatMap((piece, index) => {
       const titled = TITLE_INSIDE.exec(piece);
       const words = (titled === null ? piece : piece.slice(titled.index)).split(' ');
-      while (titled === null && words.length > 0 && NOT_THE_PERSON.has((words[0] ?? '').toLowerCase().replace(/[.:]+$/u, ''))) words.shift();
+      const isRole = (word: string): boolean =>
+        word.split(/[/\-&]/u).every((bit) => bit === '' || NOT_THE_PERSON.has(bit.toLowerCase().replace(/[.:]+$/u, '')));
+      while (titled === null && words.length > 0 && isRole(words[0] ?? '')) words.shift();
       const name = plainName(words.join(' ')).replace(AND_OTHERS, '');
       // One bare word after a comma is a place or a department ("through Collector, Unnao").
-      const place = index > 0 && titled === null && !/\s/u.test(name);
-      if (longEnough(name) && !place && (titled !== null || !INSTITUTION.test(name))) return [name];
-    }
-    return [];
+      const place = index > 0 && titled === null && !isPrivate && !/\s/u.test(name);
+      return longEnough(name) && !place && (titled !== null || !INSTITUTION.test(name)) ? [name] : [];
+    });
   });
 
 /** An address typed into the name field. A single place name is left alone: "r/o Lucknow" must not hide the Bench. */
