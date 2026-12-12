@@ -140,8 +140,23 @@ describe('findCitations: ordinary prose is not a citation', () => {
     ['O.S. No. 123 of 2031 and Crl. M.C. 4567 of', '2032', 'were listed.'].join(' '),
     ['The figure', '[2031]', 'stands alone.'].join(' '),
     '(3) and (Cri) are bracketed parts, not citations.',
+    ['FIR No. 123', '2031 PS ABC 45 was registered.'].join('/'),
+    ['The notice of 12.03.', '2031 PS ABC 45 was served.'].join(''),
   ]
   it.each(prose())('finds nothing in "%s"', (text) => expect(findCitations(text)).toEqual([]))
+})
+
+describe('findCitations: a whole citation set in brackets, and the online series', () => {
+  it.each([
+    ['in square brackets', '[', ['2031', '(5)', 'AWC', '4321'].join(' '), ']'],
+    ['in round brackets', '(', ['2031', '(5)', 'AWC', '4321'].join(' '), ')'],
+    ['bracketed year in brackets', '[', ['(2031)', '5', 'AWC', '4321'].join(' '), ']'],
+    ['online series', '', ['AIRONLINE', '2031', 'SC', '45'].join(' '), ''],
+  ])('finds one %s', (_name, open, citation, close) => {
+    const text = `As held ${open}${citation}${close}, the order fails.`
+    expect(findCitations(text).map((m) => m.text)).toEqual([citation])
+    expect(stripUnlisted(text, [], []).text).toBe(`As held ${open}${REMOVED}${close}, the order fails.`)
+  })
 })
 
 describe('stripUnlisted: ordinary Indian forms are removed whole', () => {

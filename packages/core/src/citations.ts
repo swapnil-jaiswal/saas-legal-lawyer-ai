@@ -55,11 +55,13 @@ const PAGE_PART = '\\s+\\d{1,4}(?![\\d])(?:\\s*\\(\\s*[A-Za-z&]{1,4}\\s*\\))?'
 
 // Year first: a year in round or square brackets or bare, an optional volume, reporter tokens with any bracketed part,
 // then a page. This covers a reporter with no volume, a dotted reporter, a Supp form and an online reporter.
-const YEAR_FIRST_SOURCE = ['(?<![\\w(\\[])', YEAR_PART, VOLUME_PART, REPORTER_RUN, PAGE_PART].join('')
+// A year that ends a case number (123/2031) or a date (12.03.2031) starts no citation; one after an opening bracket may,
+// because a whole citation is often set in brackets.
+const YEAR_FIRST_SOURCE = ['(?<![\\w/])(?<!\\d[.-])', YEAR_PART, VOLUME_PART, REPORTER_RUN, PAGE_PART].join('')
 
-// Reporter first: AIR and ILR, each with a year, an optional volume, reporter tokens and a page, so an ILR report
+// Reporter first: AIR (also its online series) and ILR, each with a year, an optional volume, reporter tokens and a page, so an ILR report
 // with a volume and a court abbreviation is taken whole.
-const REPORTER_FIRST_SOURCE = ['(?<![\\w])(?:AIR|ILR)\\b', '[\\s-]*', YEAR_PART, VOLUME_PART, REPORTER_RUN, PAGE_PART].join('')
+const REPORTER_FIRST_SOURCE = ['(?<![\\w])(?:AIR(?:\\s?ONLINE)?|ILR)\\b', '[\\s-]*', YEAR_PART, VOLUME_PART, REPORTER_RUN, PAGE_PART].join('')
 
 // A Manupatra id: the word MANU followed by three or four slash-separated parts.
 const MANU_SOURCE = '(?<![\\w/])MANU\\/[A-Za-z]{1,8}(?:\\/[A-Za-z0-9]{1,8}){1,4}(?![\\w/])'
