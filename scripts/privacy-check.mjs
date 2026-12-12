@@ -11,7 +11,7 @@
  */
 
 import { spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -26,34 +26,48 @@ const LOCKFILE_EXEMPT_RULES = new Set(['email', 'api_key', 'private_key', 'phone
 
 /**
  * Marker strings are assembled here so this file does not contain them
- * literally; otherwise the check would flag its own source.
+ * literally; otherwise the check would flag its own source. The private-key
+ * rule allows any word between BEGIN and PRIVATE KEY, so RSA, EC, OPENSSH,
+ * ENCRYPTED and plain headers are all caught.
  */
-const PRIVATE_KEY_MARKER = ['-----BEGIN', 'PRIVATE KEY-----'].join(' ')
+const KEY_BLOCK_OPEN = ['-----BEGIN', ''].join(' ')
+const KEY_BLOCK_MIDDLE = '(?:[A-Z0-9]+ )*'
+const KEY_BLOCK_CLOSE = ['PRIVATE', 'KEY-----'].join(' ')
 const ANTHROPIC_KEY_PREFIX = ['sk-', 'ant-'].join('')
+const PROJECT_KEY_PREFIX = ['sk-', 'proj-'].join('')
+const GOOGLE_CLIENT_SECRET_PREFIX = ['GOCS', 'PX-'].join('')
+const GITHUB_PAT_PREFIX = ['github', '_pat_'].join('')
+
+const PRIVATE_KEY_PATTERN =
+  escapeRegExp(KEY_BLOCK_OPEN) + KEY_BLOCK_MIDDLE + escapeRegExp(KEY_BLOCK_CLOSE)
+
+/** Key shapes we recognize. Prefixes above are assembled; the rest stay regex. */
+const API_KEY_PATTERNS = [
+  escapeRegExp(ANTHROPIC_KEY_PREFIX) + '[A-Za-z0-9_-]{20,}',
+  escapeRegExp(PROJECT_KEY_PREFIX) + '[A-Za-z0-9_-]{20,}',
+  escapeRegExp(GOOGLE_CLIENT_SECRET_PREFIX) + '[A-Za-z0-9_-]{20,}',
+  escapeRegExp(GITHUB_PAT_PREFIX) + '[A-Za-z0-9_]{20,}',
+  'AIza[0-9A-Za-z_-]{35}',
+  'sk-[A-Za-z0-9]{32,}',
+  'gh[pousr]_[A-Za-z0-9]{30,}',
+  'AKIA[0-9A-Z]{16}',
+  'xox[baprs]-[0-9A-Za-z-]{10,}',
+]
+
+/** Citation shapes: reporter-first, neutral-citation and the AIR ... SC form. */
+const CITATION_PATTERNS = [
+  '\\(\\d{4}\\)\\s+\\d+\\s+(?:SCC|SCR|AIR|CrLJ|SCALE|AC)\\s+\\d+',
+  '\\bAIR\\s+\\d{4}\\s+SC\\s+\\d+',
+  '\\b\\d{4}\\s+INSC\\s+\\d+',
+]
 
 const CONTENT_RULES = [
-  { rule: 'private_key', pattern: new RegExp(escapeRegExp(PRIVATE_KEY_MARKER), 'g') },
-  {
-    rule: 'api_key',
-    pattern: new RegExp(
-      [
-        escapeRegExp(ANTHROPIC_KEY_PREFIX) + '[A-Za-z0-9_-]{20,}',
-        'AIza[0-9A-Za-z_-]{35}',
-        'sk-[A-Za-z0-9]{32,}',
-        'gh[pousr]_[A-Za-z0-9]{30,}',
-        'AKIA[0-9A-Z]{16}',
-        'xox[baprs]-[0-9A-Za-z-]{10,}',
-      ].join('|'),
-      'g',
-    ),
-  },
+  { rule: 'private_key', pattern: new RegExp(PRIVATE_KEY_PATTERN, 'g') },
+  { rule: 'api_key', pattern: new RegExp(API_KEY_PATTERNS.join('|'), 'g') },
   { rule: 'email', pattern: /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g },
   { rule: 'phone', pattern: /\+91[\s-]?[6-9]\d{9}\b/g },
   { rule: 'phone', pattern: /\+91[\s-]?[0-9][0-9 ()-]{6,}[0-9]/g },
-  {
-    rule: 'citation',
-    pattern: /\(\d{4}\)\s+\d+\s+(?:SCC|SCR|AIR|CrLJ|SCALE|AC)\s+\d+/g,
-  },
+  { rule: 'citation', pattern: new RegExp(CITATION_PATTERNS.join('|'), 'g') },
 ]
 
 const SECRET_FILE_PATTERN = /(^|\/)(\.dev\.vars|\.env|\.env\.[A-Za-z0-9._-]+)$/
@@ -118,8 +132,6 @@ export function scanText(path, text, allow = []) {
       if (rule === 'email') {
         const address = String(match[0]).toLowerCase()
         if (ALLOWED_EMAILS.some((allowed) => allowed.toLowerCase() === address)) continue
-        // Placeholder domains still count as addresses, so tests stay obvious.
-        if (address.endsWith('@example.com') && ALLOWED_EMAILS.includes(address)) continue
       }
       push(rule, match.index ?? 0)
     }
@@ -128,13 +140,20 @@ export function scanText(path, text, allow = []) {
   return findings.filter((finding) => !isAllowed(finding, allow))
 }
 
-/** Reads the allow-list file and refuses entries that do not record a source. */
+/**
+ * Reads the allow-list file and refuses entries that do not record a source.
+ * A missing file means an empty list; a file that is present but unreadable as
+ * JSON is an error, never an empty list, so a typo cannot disable the check.
+ */
 export function loadAllowList(path) {
+  if (!existsSync(path)) return []
+  const text = readFileSync(path, 'utf8')
   let parsed
   try {
-    parsed = JSON.parse(readFileSync(path, 'utf8'))
-  } catch {
-    return []
+    parsed = JSON.parse(text)
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error)
+    throw new Error(`${path}: allow-list is not valid JSON (${reason})`, { cause: error })
   }
   const entries = Array.isArray(parsed) ? parsed : Array.isArray(parsed.entries) ? parsed.entries : []
   for (const entry of entries) {
@@ -175,7 +194,14 @@ export function scanRepository(root, allow = []) {
 
 function main() {
   const root = process.cwd()
-  const allow = loadAllowList(join(root, 'scripts', 'privacy-allow.json'))
+  let allow
+  try {
+    allow = loadAllowList(join(root, 'scripts', 'privacy-allow.json'))
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error)
+    console.error(`privacy: ${reason}`)
+    process.exit(1)
+  }
   const findings = scanRepository(root, allow)
   for (const finding of findings) {
     console.log(`${finding.path}:${finding.line} ${finding.rule}`)

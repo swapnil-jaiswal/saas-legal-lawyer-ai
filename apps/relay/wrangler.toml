@@ -14,6 +14,10 @@ id = "placeholder-arzi-prompts-id"
 
 [vars]
 GOOGLE_CLIENT_ID = "placeholder.apps.googleusercontent.com"
-ALLOWED_ORIGINS = "http://localhost:7101"
-LIMITS_JSON = "{\"draftsPerMonth\":30,\"monthlySpendCeilingUsd\":25}"
+# Default dev origins of the site (vite). Production origins are set per deployment.
+ALLOWED_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173"
+# Limits shape the relay reads. modelSpendCeilingMicroUsd is per month and global: 20 US dollars.
+# ikSpendCapMicroUsdPerAccount = 0 keeps Indian Kanoon off until the owner sets a cap;
+# the relay must treat 0 as "no lookups", never as "no limit".
+LIMITS_JSON = "{\"draftsPerMonth\":6,\"summaryReviewPerMonth\":15,\"pagesPerDocument\":150,\"followUpsPerDocument\":15,\"followUpWarnRemaining\":3,\"modelSpendCeilingMicroUsd\":20000000,\"ikSpendCapMicroUsdPerAccount\":0}"
 RELEASE_VERSION = "0.0.0"
