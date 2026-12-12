@@ -210,6 +210,27 @@ describe('UsageLedgerDO and createDoLedger', () => {
     expect(JSON.stringify([...fake.storages].map(([n, d]) => [n, [...d].sort()]))).toBe(before)
   })
 
+  it('the object makes its own reservation id, whatever the caller sends', async () => {
+    const fake = fakeNamespace()
+    const ledger = createDoLedger(fake.ns)
+    const send = async (): Promise<{ ok: boolean; reservation?: Reservation }> => {
+      const res = await fake.ns.get(fake.ns.idFromName(LEDGER_OBJECT_NAME)).fetch('https://ledger.invalid/', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ op: 'claim', account: A, month: JAN, need: draft(M1, 100_000), limits, reservationId: 'caller-chosen' }),
+      })
+      return ((await res.json()) as { result: { ok: boolean; reservation?: Reservation } }).result
+    }
+    const first = okReservation(await send())
+    const second = okReservation(await send())
+    expect(first.id).not.toBe('caller-chosen')
+    expect(second.id).not.toBe('caller-chosen')
+    expect(first.id).not.toBe(second.id)
+    // Both reservations stand: settling the first leaves the second reserved at its own amount.
+    await ledger.settle(first, 10_000)
+    expect(await ledger.totalSpend(JAN)).toBe(110_000)
+  })
+
   it('state survives a new instance over the same storage', async () => {
     const { ledger, fake } = setup()
     const res = okReservation(await ledger.claim(A, JAN, draft(M1, 250_000), limits))

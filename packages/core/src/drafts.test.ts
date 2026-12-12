@@ -98,6 +98,17 @@ describe('validateMeta', () => {
     expect(validateMeta(meta({ versions: { devA: 2, devB: 3 }, revision: 4 }))).toHaveLength(1)
   })
 
+  it('deleted and urgent must be booleans', () => {
+    expect(validateMeta(meta({ deleted: 'false' as unknown as boolean }))).toEqual(['deleted must be true or false'])
+    expect(validateMeta(meta({ urgent: 'yes' as unknown as boolean }))).toEqual(['urgent must be true or false'])
+  })
+
+  it('timestamps are accepted up to milliseconds only', () => {
+    expect(validateMeta(meta({ updatedAt: '2030-01-01T09:00:00.123Z' }))).toEqual([])
+    expect(validateMeta(meta({ updatedAt: '2030-01-01T09:00:00.1234Z' }))).toEqual(['updatedAt is not a valid date and time'])
+    expect(validateMeta(meta({ createdAt: '2030-01-01T09:00:00.0001Z' }))).toEqual(['createdAt is not a valid date and time'])
+  })
+
   it('version counts must be positive whole numbers', () => {
     expect(validateMeta(meta({ versions: { devA: 0, devB: 1 }, revision: 1 }))).toHaveLength(1)
     expect(validateMeta(meta({ versions: { devA: 1.5, devB: 1 }, revision: 2.5 }))).toHaveLength(1)
@@ -310,6 +321,43 @@ describe('mergeDrafts with equal vectors', () => {
     expect(next.record?.meta.revision).toBe(6)
     expect(next.record?.body).toEqual(later.body)
     expect(next.conflictCopy?.body).toEqual(v4.body)
+  })
+
+  it('keeps an own __proto__ property of the body in both results', () => {
+    // JSON.parse gives the body an own "__proto__" data property; cloning must not set the prototype instead.
+    const withProto = JSON.parse('{"text":"one","__proto__":{"text":"hidden"}}') as Record<string, unknown>
+    const loser = rec({ versions: V, revision: 3, updatedAt: '2030-01-09T10:00:00Z' }, withProto)
+    const winner = rec({ versions: V, revision: 3, updatedAt: '2030-01-09T11:00:00Z' }, { text: 'two' })
+    const result = mergeDrafts(loser, winner, NOW, () => 'copy-1')
+    expect(result.winner).toBe('remote')
+    const copyBody = result.conflictCopy?.body
+    expect(Object.getOwnPropertyDescriptor(copyBody, '__proto__')?.value).toEqual({ text: 'hidden' })
+    expect(Object.getPrototypeOf(copyBody)).toBe(Object.prototype)
+    expect(copyBody?.text).toBe('one')
+  })
+
+  it('different merge histories get different marks and lose no text', () => {
+    const a = rec({ versions: V, revision: 3 }, { text: 'text a' })
+    const b = rec({ versions: V, revision: 3 }, { text: 'text b' })
+    const c = rec({ versions: V, revision: 3 }, { text: 'text c' })
+    const textOf = (record: DraftRecord | null | undefined): unknown => record?.body.text
+    const ab = mergeDrafts(a, b, NOW, () => 'copy-ab')
+    const ac = mergeDrafts(a, c, NOW, () => 'copy-ac')
+    const keyAB = mergeEntry(ab.record, V)
+    const keyAC = mergeEntry(ac.record, V)
+    // At least 128 bits of mark, written as 32 hex characters.
+    expect(keyAB).toMatch(/^m:[0-9a-f]{32}$/)
+    expect(keyAB).not.toBe(keyAC)
+    // Each merge kept the text of both sides.
+    expect(new Set([textOf(ab.record), textOf(ab.conflictCopy)])).toEqual(new Set(['text a', 'text b']))
+    expect(new Set([textOf(ac.record), textOf(ac.conflictCopy)])).toEqual(new Set(['text a', 'text c']))
+    // A later save on the A/B branch must not be ahead of the A/C branch, so the A/C text survives.
+    const branch = ab.record as DraftRecord
+    const bumped: DraftRecord = { ...branch, meta: bumpVersion(branch.meta, 'devA', NOW) }
+    const next = mergeDrafts(bumped, ac.record, NOW, () => 'copy-next')
+    const kept = [textOf(next.record), textOf(next.conflictCopy)]
+    expect(kept).toContain('text c')
+    expect(kept.sort()).toEqual([textOf(ab.record), textOf(ac.record)].sort())
   })
 
   it('equal vectors with equal content give none and write nothing', () => {

@@ -17,11 +17,10 @@ const OP_NAMES = new Set(['getUsage', 'claim', 'claimIk', 'settle', 'release', '
 const json = (body: unknown, status: number): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 
-/** The caller does not choose a reservation id, so the pure step stays deterministic. */
+/** The caller never chooses a reservation id: the object makes one, so the pure step stays deterministic. */
 function withReservationId(op: LedgerOp): LedgerOp {
   if (op.op !== 'claim' && op.op !== 'claimIk') return op
-  const given = op.reservationId
-  return { ...op, reservationId: typeof given === 'string' && given !== '' ? given : crypto.randomUUID() }
+  return { ...op, reservationId: crypto.randomUUID() }
 }
 
 /**

@@ -45,15 +45,39 @@ Verify against the KV command reference: https://developers.cloudflare.com/kv/re
 
 ## 3. Approve an email
 
-Only approved emails may use the relay. The key is `allow:` followed by the address in lower case, and the
-value can be any short word.
+Only approved emails may use the relay, and each approval belongs to one Google account. The key is `allow:`
+followed by the address in lower case, and the value can be any short word.
 
     npx wrangler kv key put --binding ARZI_KV "allow:advocate@example.com" "approved"
 
-Use each person's own address in place of the placeholder. To remove someone, delete that key. To see who is
-approved, list the keys with the `allow:` prefix:
+Use each person's own address in place of the placeholder.
+
+The first time that address signs in, the relay rewrites the value as a JSON record that also holds the
+account's Google id, for example:
+
+    {"value":"approved","sub":"…"}
+
+That is the binding. From then on only that Google account may use the address. A different account that signs
+in with the same address gets the same answer as an address that is not on the list, and the record is left as
+it was. This matters because Google can keep saying an address is verified after its owner has changed, so the
+address alone is not proof of who is calling. A value that is already JSON keeps its other fields, and the
+relay adds `sub` beside them.
+
+The first sign-in has to happen with the person at the keyboard: whoever signs in first becomes the bound
+account.
+
+To see who is approved, list the keys with the `allow:` prefix:
 
     npx wrangler kv key list --binding ARZI_KV --prefix "allow:"
+
+To reset a binding, overwrite the value with a plain word, which drops the account id:
+
+    npx wrangler kv key put --binding ARZI_KV "allow:advocate@example.com" "approved"
+
+The next sign-in with that address binds it again, so reset only while the person is signing in, and never for
+an address whose owner has moved. To remove someone, delete the key:
+
+    npx wrangler kv key delete --binding ARZI_KV "allow:advocate@example.com"
 
 Verify against the same KV command reference: https://developers.cloudflare.com/kv/reference/kv-commands/
 
@@ -156,11 +180,13 @@ the deploy output first, then the address, then the Custom Domain record.
   with the seven fields above.
 - **403 `origin_not_allowed`.** The site's address is not in `ALLOWED_ORIGINS`. The origin must match
   exactly, scheme included, with no trailing slash.
-- **403 `not_allowed`.** The signed-in address is not on the approved list. Add the `allow:` key.
+- **403 `not_allowed`.** The signed-in address is not on the approved list, or the approval is bound to a
+  different Google account. Add the `allow:` key, or reset the binding as shown in step 3.
 - **401 `unauthenticated`.** The sign-in token is missing, expired or made for another client id. Check
   `GOOGLE_CLIENT_ID` in `apps/relay/wrangler.toml` against the Google OAuth client.
 - **503 `upstream_unavailable`.** The relay could not reach a service it needs, usually Google's sign-in
-  keys or its own ledger. It is not a sign-in problem: nobody is signed out. Try again in a minute.
+  keys, the approved-email list or its own ledger. It is not a sign-in problem: nobody is signed out. Try
+  again in a minute.
 - **429.** A monthly allowance or the spend ceiling is used up. Nothing is charged for a refused call.
 
 ## 11. Later changes

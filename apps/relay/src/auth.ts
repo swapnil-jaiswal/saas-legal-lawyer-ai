@@ -10,6 +10,14 @@ const ALG = 'RS256'
 const IMPORT_PARAMS = { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }
 const VERIFY_PARAMS = { name: 'RSASSA-PKCS1-v1_5' }
 
+/** Google stamps its key set with a long max-age; these bounds keep a copy from outliving it or expiring at once. */
+const MIN_KEY_TTL_MS = 5 * 60_000
+const MAX_KEY_TTL_MS = 6 * 60 * 60_000
+/** A rotated key id asks for a new set at once, but a second fetch is never made within a minute. */
+const MIN_REFRESH_INTERVAL_MS = 60_000
+/** 2048 bits is the smallest modulus Google signs with, so a shorter one cannot be a usable signing key. */
+const MIN_MODULUS_BYTES = 256
+
 const fail = (reason: VerifyFailure): VerifyResult => ({ ok: false, reason })
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -54,25 +62,50 @@ function decodeSignature(segment: string): Uint8Array | null {
   }
 }
 
-/** A key we are willing to verify with: RSA, this algorithm, usable for signatures. */
-function isUsableKey(key: Jwk): boolean {
-  if (!isRecord(key)) return false
-  if (key.kty !== 'RSA') return false
-  if (!nonEmptyString(key.kid) || !nonEmptyString(key.n) || !nonEmptyString(key.e)) return false
-  if (key.alg !== undefined && key.alg !== ALG) return false
-  if (key.use !== undefined && key.use !== 'sig') return false
-  return true
+/** Decodes base64url text as bytes. Returns null for anything that is not base64url. */
+function decodeBase64Url(text: string): Uint8Array | null {
+  const base64 = text.replace(/-/g, '+').replace(/_/g, '/')
+  try {
+    const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, '=')
+    const binary = atob(padded)
+    return Uint8Array.from(binary, (c) => c.charCodeAt(0))
+  } catch {
+    return null
+  }
 }
 
+/** A modulus long enough to sign with and an exponent that decodes. Anything else is not a signing key. */
+function hasUsableMaterial(key: Jwk): boolean {
+  const modulus = decodeBase64Url(key.n)
+  if (modulus === null || modulus.length < MIN_MODULUS_BYTES) return false
+  const exponent = decodeBase64Url(key.e)
+  return exponent !== null && exponent.length >= 1 && exponent.length <= 4
+}
+
+/** A key we are willing to verify with: RSA, this algorithm, usable for signatures, with sound material. */
+function isUsableKey(key: unknown): key is Jwk {
+  if (!isRecord(key)) return false
+  const { kid, n, e } = key
+  if (key.kty !== 'RSA') return false
+  if (!nonEmptyString(kid) || !nonEmptyString(n) || !nonEmptyString(e)) return false
+  if (key.alg !== undefined && key.alg !== ALG) return false
+  if (key.use !== undefined && key.use !== 'sig') return false
+  return hasUsableMaterial({ kty: 'RSA', kid, n, e })
+}
+
+/** What a key id resolves to. A matching key we cannot use is an upstream fault, never "no such key". */
+type KeyChoice = { kind: 'ok'; key: Jwk } | { kind: 'missing' } | { kind: 'unusable' }
+
 /** Picks the one key for this kid. Two keys under one kid is ambiguous, so we refuse to choose. */
-function selectKey(jwks: readonly Jwk[], kid: string): Jwk | null {
+function selectKey(jwks: readonly Jwk[], kid: string): KeyChoice {
   let found: Jwk | null = null
   for (const key of jwks) {
-    if (!isUsableKey(key) || key.kid !== kid) continue
-    if (found !== null) return null
+    if (!isRecord(key) || key.kid !== kid) continue
+    if (!isUsableKey(key)) return { kind: 'unusable' }
+    if (found !== null) return { kind: 'unusable' }
     found = key
   }
-  return found
+  return found === null ? { kind: 'missing' } : { kind: 'ok', key: found }
 }
 
 async function importKey(jwk: Jwk): Promise<CryptoKey | null> {
@@ -97,17 +130,19 @@ async function checkSignature(key: CryptoKey, signature: Uint8Array, input: Uint
   }
 }
 
-/** Reads a JWKS document and keeps the RS256 signing keys. Malformed keys are dropped, a repeated kid is an error. */
+/**
+ * Reads a JWKS document and keeps the RS256 signing keys. A key that matches a key id but cannot be used as one
+ * is an upstream fault, so the whole answer is refused rather than reported as a key we do not have; a repeated
+ * key id is refused too.
+ */
 function parseJwks(body: unknown): Jwk[] {
   if (!isRecord(body) || !Array.isArray(body.keys)) throw new Error('google_jwks_invalid')
   const keys: Jwk[] = []
   const seenKids = new Set<string>()
   for (const entry of body.keys) {
-    if (!isRecord(entry)) continue
-    const { kty, kid, n, e, alg, use } = entry
-    if (kty !== 'RSA' || !nonEmptyString(kid) || !nonEmptyString(n) || !nonEmptyString(e)) continue
-    if (alg !== undefined && alg !== ALG) continue
-    if (use !== undefined && use !== 'sig') continue
+    if (!isRecord(entry) || !nonEmptyString(entry.kid)) continue
+    if (!isUsableKey(entry)) throw new Error('google_jwks_unusable_key')
+    const { kid, n, e } = entry
     if (seenKids.has(kid)) throw new Error('google_jwks_duplicate_kid')
     seenKids.add(kid)
     keys.push({ kty: 'RSA', kid, n, e, alg: ALG, use: 'sig' })
@@ -116,16 +151,61 @@ function parseJwks(body: unknown): Jwk[] {
   return keys
 }
 
-export const fetchGoogleJwks: FetchGoogleJwks = async () => {
+interface KeyCache { keys: Jwk[]; expiresAtMs: number }
+
+/** The last answer from Google, and when the last attempt was made, whichever way it went. */
+let keyCache: KeyCache | null = null
+let lastAttemptMs = 0
+
+/** The answer's Cache-Control max-age, kept between five minutes and six hours. */
+function keyTtlMs(headers: Headers): number {
+  const value = headers.get('cache-control') ?? ''
+  const match = /(?:^|,)\s*max-age\s*=\s*(\d+)/i.exec(value)
+  if (match === null) return MIN_KEY_TTL_MS
+  const seconds = Number(match[1])
+  if (!Number.isFinite(seconds) || seconds <= 0) return MIN_KEY_TTL_MS
+  return Math.min(MAX_KEY_TTL_MS, Math.max(MIN_KEY_TTL_MS, seconds * 1000))
+}
+
+async function loadJwks(nowMs: number): Promise<KeyCache> {
   const res = await fetch(GOOGLE_JWKS_URL, { headers: { accept: 'application/json' } })
   if (!res.ok) throw new Error('google_jwks_unavailable')
+  const ttl = keyTtlMs(res.headers)
   let body: unknown
   try {
     body = await res.json()
   } catch {
     throw new Error('google_jwks_invalid')
   }
-  return parseJwks(body)
+  return { keys: parseJwks(body), expiresAtMs: nowMs + ttl }
+}
+
+/**
+ * Google's key set, kept in memory for the max-age of its answer (at least five minutes, at most six hours).
+ * A refresh asks for a new set at once, because a rotated key id must work immediately, but no attempt is made
+ * within a minute of the last one. A failed fetch is never a reason to drop keys that are still valid.
+ */
+export const fetchGoogleJwks: FetchGoogleJwks = async (refresh = false) => {
+  const nowMs = Date.now()
+  const cached = keyCache
+  const stillValid = cached !== null && nowMs < cached.expiresAtMs
+  if (cached !== null && stillValid && (!refresh || nowMs - lastAttemptMs < MIN_REFRESH_INTERVAL_MS)) {
+    return cached.keys
+  }
+  if (lastAttemptMs !== 0 && nowMs - lastAttemptMs < MIN_REFRESH_INTERVAL_MS) {
+    // Too soon to ask again: the keys in hand if they are still valid, otherwise an upstream failure.
+    if (cached !== null && stillValid) return cached.keys
+    throw new Error('google_jwks_throttled')
+  }
+  lastAttemptMs = nowMs
+  try {
+    const next = await loadJwks(nowMs)
+    keyCache = next
+    return next.keys
+  } catch (error) {
+    if (cached !== null && stillValid) return cached.keys
+    throw error
+  }
 }
 
 export const verifyGoogleIdToken: VerifyGoogleIdToken = async (token, deps) => {
@@ -152,19 +232,31 @@ export const verifyGoogleIdToken: VerifyGoogleIdToken = async (token, deps) => {
 
   // No keys means we cannot check the token at all: that is an upstream failure, not a bad token, so it must
   // stay distinguishable from bad_signature and unknown_kid (the router answers 503 and the site keeps the session).
-  let jwks: Jwk[]
-  try {
-    jwks = await deps.fetchJwks()
-    if (!Array.isArray(jwks)) throw new Error('google_jwks_invalid')
-  } catch {
-    return fail('keys_unavailable')
+  const loadKeys = async (refresh: boolean): Promise<Jwk[] | null> => {
+    try {
+      const keys = await deps.fetchJwks(refresh)
+      return Array.isArray(keys) ? keys : null
+    } catch {
+      return null
+    }
   }
 
-  const jwk = selectKey(jwks, header.kid)
-  if (jwk === null) return fail('unknown_kid')
+  const held = await loadKeys(false)
+  if (held === null) return fail('keys_unavailable')
 
-  const signingKey = await importKey(jwk)
-  if (signingKey === null) return fail('unknown_kid')
+  let choice = selectKey(held, header.kid)
+  if (choice.kind === 'missing') {
+    // A key id Google has just rotated in: ask for the set again at once. The source answers from the keys it
+    // already holds rather than fetching twice within a minute.
+    const fresh = await loadKeys(true)
+    if (fresh !== null) choice = selectKey(fresh, header.kid)
+  }
+  // A matching key we cannot use is Google's fault, not the holder's: 503, never a bad signature.
+  if (choice.kind === 'unusable') return fail('keys_unavailable')
+  if (choice.kind === 'missing') return fail('unknown_kid')
+
+  const signingKey = await importKey(choice.key)
+  if (signingKey === null) return fail('keys_unavailable')
 
   const signedInput = new TextEncoder().encode(headerSegment + '.' + payloadSegment)
   if (!(await checkSignature(signingKey, signature, signedInput))) return fail('bad_signature')

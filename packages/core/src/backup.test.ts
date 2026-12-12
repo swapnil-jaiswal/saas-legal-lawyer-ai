@@ -70,6 +70,57 @@ describe('backup', () => {
     expect(a.cipher.iv).not.toBe(b.cipher.iv)
   })
 
+  it('an iv that is not 12 bytes is refused', async () => {
+    const file = await encryptBackup(payload, PASSWORD, { iterations: 1000 })
+    const asBase64 = (bytes: number[]): string => btoa(String.fromCharCode(...bytes))
+    for (const length of [8, 16]) {
+      const bad = { ...file, cipher: { ...file.cipher, iv: asBase64(new Array<number>(length).fill(1)) } }
+      await expect(decryptBackup(bad, PASSWORD)).rejects.toMatchObject({ code: 'bad_format' })
+    }
+  })
+
+  it('needs a password of at least 10 characters', async () => {
+    await expect(encryptBackup(payload, 'nine' + 'char1')).rejects.toMatchObject({ code: 'weak_password' })
+    await expect(encryptBackup(payload, 'ten ' + 'chars1', { iterations: 1000 })).resolves.toBeTruthy()
+  })
+
+  it('correctly encrypted contents of the wrong shape are refused', async () => {
+    const one = draft('d1')
+    const cases: unknown[] = [
+      { schemaVersion: 1, exportedAt: '2030-01-10T12:00:00Z', drafts: [null] },
+      { schemaVersion: 1, exportedAt: '2030-01-10T12:00:00Z', drafts: 'none' },
+      { schemaVersion: 1, exportedAt: 'not a date', drafts: [] },
+      { schemaVersion: 1, exportedAt: '2030-01-10T12:00:00.0001Z', drafts: [] },
+      { schemaVersion: 2, exportedAt: '2030-01-10T12:00:00Z', drafts: [] },
+      { schemaVersion: 1, exportedAt: '2030-01-10T12:00:00Z', drafts: [{ ...one, schemaVersion: 2 }] },
+      { schemaVersion: 1, exportedAt: '2030-01-10T12:00:00Z', drafts: [{ ...one, schemaVersion: undefined }] },
+      { schemaVersion: 1, exportedAt: '2030-01-10T12:00:00Z', drafts: [{ ...one, meta: null }] },
+      { schemaVersion: 1, exportedAt: '2030-01-10T12:00:00Z', drafts: [{ ...one, meta: { ...one.meta, deleted: 'false' } }] },
+      { schemaVersion: 1, exportedAt: '2030-01-10T12:00:00Z', drafts: [{ ...one, meta: { ...one.meta, revision: 9 } }] },
+      { schemaVersion: 1, exportedAt: '2030-01-10T12:00:00Z', drafts: [{ ...one, body: 'text' }] },
+      { schemaVersion: 1, exportedAt: '2030-01-10T12:00:00Z', drafts: [{ ...one, body: ['not', 'an', 'object'] }] },
+      { schemaVersion: 1, exportedAt: '2030-01-10T12:00:00Z', drafts: [{ ...one, body: null }] },
+    ]
+    for (const value of cases) {
+      const file = await encryptBackup(value as unknown as BackupPayload, PASSWORD, { iterations: 1000 })
+      await expect(decryptBackup(file, PASSWORD)).rejects.toMatchObject({ code: 'bad_format' })
+    }
+  })
+
+  it('keeps fields it does not know yet', async () => {
+    const one = draft('d1')
+    const future = {
+      schemaVersion: 1,
+      exportedAt: '2030-01-10T12:00:00Z',
+      appVersion: '0.0.0',
+      drafts: [
+        { ...one, futureDraftField: { a: 1 }, meta: { ...one.meta, futureMetaField: 'kept' }, body: { text: 'kept', extra: [1, 2] } },
+      ],
+    }
+    const file = await encryptBackup(future as unknown as BackupPayload, PASSWORD, { iterations: 1000 })
+    await expect(decryptBackup(file, PASSWORD)).resolves.toEqual(future)
+  })
+
   it('default iterations', async () => {
     // Spy only: record the requested iteration count, then derive with 1 iteration to keep the test fast.
     const seen: number[] = []

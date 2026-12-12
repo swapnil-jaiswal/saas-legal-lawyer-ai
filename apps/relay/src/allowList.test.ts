@@ -1,8 +1,12 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AllowList } from './signatures'
 import { createKvAllowList } from './allowList'
 
+const EMAIL = 'advocate@example.com'
+const KEY = 'allow:advocate@example.com'
 const OTHER = 'other' + '@' + 'example.org'
+const SUB = 'sub-1'
+const OTHER_SUB = 'sub-2'
 
 /** In-memory stand-in for a Workers KV namespace: get (text or json), put, delete, list. */
 function memoryKv(): { kv: KVNamespace; data: Map<string, string>; writes: string[] } {
@@ -43,30 +47,100 @@ beforeEach(() => {
 
 describe('createKvAllowList', () => {
   it('allowed, compared lowercased', async () => {
-    data.set('allow:advocate@example.com', '1')
-    expect(await allowList.isAllowed('Advocate@Example.com')).toBe(true)
-    expect(await allowList.isAllowed('advocate@example.com')).toBe(true)
+    data.set(KEY, JSON.stringify({ sub: SUB }))
+    expect(await allowList.isAllowed('Advocate@Example.com', SUB)).toBe(true)
+    expect(await allowList.isAllowed(EMAIL, SUB)).toBe(true)
   })
 
   it('not allowed', async () => {
-    data.set('allow:advocate@example.com', '1')
-    expect(await allowList.isAllowed(OTHER)).toBe(false)
+    data.set(KEY, JSON.stringify({ sub: SUB }))
+    expect(await allowList.isAllowed(OTHER, SUB)).toBe(false)
   })
 
   it('empty list allows nobody', async () => {
-    expect(await allowList.isAllowed('advocate@example.com')).toBe(false)
+    expect(await allowList.isAllowed(EMAIL, SUB)).toBe(false)
   })
 
-  it('reads only, never writes', async () => {
-    data.set('allow:advocate@example.com', '1')
-    await allowList.isAllowed('advocate@example.com')
-    await allowList.isAllowed(OTHER)
+  it('a bound record is read only: nothing is written', async () => {
+    data.set(KEY, JSON.stringify({ value: 'approved', sub: SUB }))
+    await allowList.isAllowed(EMAIL, SUB)
+    await allowList.isAllowed(EMAIL, OTHER_SUB)
+    await allowList.isAllowed(OTHER, SUB)
     expect(writes).toEqual([])
   })
 
   it('only isAllowed: no usage or spend in KV', () => {
     for (const name of ['getUsage', 'recordDraft', 'releaseDraft', 'recordSummaryReview', 'addIkSpend', 'claim']) {
       expect(name in allowList).toBe(false)
+    }
+  })
+
+  it('an approval bound to another Google account is not allowed, and nothing changes', async () => {
+    const bound = JSON.stringify({ value: 'approved', sub: SUB })
+    data.set(KEY, bound)
+    expect(await allowList.isAllowed(EMAIL, OTHER_SUB)).toBe(false)
+    expect(writes).toEqual([])
+    expect(data.get(KEY)).toBe(bound)
+    expect(JSON.parse(data.get(KEY) ?? '{}')).toEqual({ value: 'approved', sub: SUB })
+  })
+
+  it('a sub that is not a string never matches', async () => {
+    data.set(KEY, JSON.stringify({ sub: 1234 }))
+    expect(await allowList.isAllowed(EMAIL, '1234')).toBe(false)
+    expect(writes).toEqual([])
+  })
+
+  it('the first sign-in binds a plain approval and keeps its wording', async () => {
+    data.set(KEY, 'approved')
+    expect(await allowList.isAllowed(EMAIL, SUB)).toBe(true)
+    expect(JSON.parse(data.get(KEY) ?? '{}')).toEqual({ value: 'approved', sub: SUB })
+    // The write bound the approval: another Google account using the address is refused.
+    expect(await allowList.isAllowed(EMAIL, OTHER_SUB)).toBe(false)
+  })
+
+  it('the first sign-in keeps every other field of a JSON record', async () => {
+    data.set(KEY, JSON.stringify({ note: 'owner approved', since: '2030-01' }))
+    expect(await allowList.isAllowed(EMAIL, SUB)).toBe(true)
+    expect(JSON.parse(data.get(KEY) ?? '{}')).toEqual({ note: 'owner approved', since: '2030-01', sub: SUB })
+    expect(await allowList.isAllowed(EMAIL, OTHER_SUB)).toBe(false)
+  })
+
+  it('a JSON value that is not an object is a plain record', async () => {
+    data.set(KEY, '"approved"')
+    expect(await allowList.isAllowed(EMAIL, SUB)).toBe(true)
+    expect(JSON.parse(data.get(KEY) ?? '{}')).toEqual({ value: '"approved"', sub: SUB })
+  })
+
+  it('a failed bind is thrown, never answered as allowed', async () => {
+    const mem = memoryKv()
+    mem.data.set(KEY, 'approved')
+    mem.kv.put = async () => {
+      throw new Error('kv write failed')
+    }
+    const failing = createKvAllowList(mem.kv)
+    await expect(failing.isAllowed(EMAIL, SUB)).rejects.toThrow('kv write failed')
+  })
+
+  it('an unreachable KV is thrown, never answered as not approved', async () => {
+    const mem = memoryKv()
+    mem.kv.get = async () => {
+      throw new Error('kv unreachable')
+    }
+    const failing = createKvAllowList(mem.kv)
+    await expect(failing.isAllowed(EMAIL, SUB)).rejects.toThrow('kv unreachable')
+  })
+
+  it('never logs an email or a sub', async () => {
+    const spies = (['log', 'info', 'warn', 'error', 'debug', 'trace'] as const).map((m) =>
+      vi.spyOn(console, m).mockImplementation(() => undefined),
+    )
+    data.set(KEY, 'approved')
+    await allowList.isAllowed(EMAIL, SUB)
+    await allowList.isAllowed(EMAIL, OTHER_SUB)
+    await allowList.isAllowed(OTHER, SUB)
+    for (const spy of spies) {
+      expect(spy).toHaveBeenCalledTimes(0)
+      spy.mockRestore()
     }
   })
 })
