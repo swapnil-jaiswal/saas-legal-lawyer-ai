@@ -1,0 +1,113 @@
+# Arzi version 1: build plan
+
+This plan is the single source for the build. Every piece of work must trace to a numbered item here. Change the plan first, then the code.
+
+## 1. What version 1 does
+
+A signed-in advocate enters the facts of a matter and receives a formatted writ petition under Article 226, with its stay application, as a Word file for the Allahabad High Court (Lucknow Bench).
+
+| # | Feature | Notes |
+| --- | --- | --- |
+| F1 | Google sign-in with an approved email list | The relay checks the list. Each account has its own monthly allowance |
+| F2 | Matter entry | Default: paste the impugned order and bare facts, then answer a short interview. A full form stays available |
+| F3 | Drafting in sections | Cause title, synopsis and list of dates, facts, grounds, prayer, affidavit, verification. Each section can be revised |
+| F4 | Stay application | Drafted from the same matter data |
+| F5 | Questions instead of guesses | A missing fact becomes a question to the advocate |
+| F6 | Masking of client names | Names are replaced in the browser before any text leaves it and restored in the browser |
+| F7 | Authorities list and citation check | See section 4 |
+| F8 | Paragraph numbering by the app | Numbers and cross-references are computed in code and by Word numbering, never by the model |
+| F9 | Word download | Lucknow Bench template. Paper size (A4 or legal) chosen when the document is created. Standard parts: index, memo of parties, declaration on earlier proceedings, alternative remedy paragraph, advocate's block |
+| F10 | Text import | Reads the text of typed Word and PDF files. Scanned pages are listed as annexures and not read |
+| F11 | Annexure check | Before download, a checklist of annexures referred to, attached or missing, with a query for each |
+| F12 | My drafts list | Status, due date, urgent flag, next date and a short order note. A "due" list shows when the app opens |
+| F13 | Usage meter | Used and remaining, for drafts and for summaries and reviews |
+| F14 | Phone and laptop | Responsive layout. Drafts sync through the advocate's own Google Drive |
+| F15 | Backup file | Password-protected export and import. The app asks the browser for persistent storage |
+| F16 | Safe releases | Versioned releases, a rollback path and a fixed set of sample matters tested before each release. An update never discards a draft in progress |
+
+Not in version 1: Hindi, the Delhi High Court format, in-place editing of Word files, reading scanned pages, notifications outside the app, summaries and reviews of long documents (the meter and quota for them are built, the feature follows).
+
+## 2. Architecture
+
+```
+Browser (static site, installable)            Relay (Cloudflare Worker)
+  React + TypeScript + Vite                     verifies the Google ID token
+  drafts in IndexedDB                           checks the allow-list and quotas (KV: email + counters only)
+  sync to the user's own Google Drive           forwards to the Claude API and the Indian Kanoon API
+  Word export in the browser                    holds both API keys as secrets
+                                                stores no document and logs no request body
+```
+
+- Hosting: Cloudflare Pages for the site, Cloudflare Workers for the relay. Free plans.
+- The relay is the only holder of API keys. Nothing secret is ever in the site's code.
+- The relay enforces a hard monthly spend ceiling in addition to the provider-side workspace limit.
+- Model calls follow the current Anthropic API documentation. Read it before writing the relay. Default model for drafting: `claude-opus-5-5`. Lighter tasks: `claude-sonnet-5-5`.
+
+## 3. Repository layout
+
+```
+apps/web        the site
+apps/relay      the Worker
+packages/core   shared pure logic: types, masking, numbering, citation patterns, quotas
+templates/      court templates and their fixtures
+samples/        made-up sample matters used by tests (never real case data)
+scripts/        privacy check and other tooling
+docs/           this plan, the worker rules, setup guides, the unreviewed log
+```
+
+## 4. Citation rules (F7)
+
+1. The model may cite only authorities on the matter's authorities list.
+2. The advocate adds an authority by searching Indian Kanoon inside the app or by pasting an Indian Kanoon link. Existence is checked with the cheapest lookup first, and fetched judgments are cached in the browser.
+3. Only fetched text enters a prompt. The app never asks the model to recall case law.
+4. For each citation the app shows the draft's proposition beside the matching passage. Statuses: Found, Found but details differ, Found but the passage does not support the point, Not found.
+5. Quotations are compared word for word with the fetched text.
+6. After drafting, code scans the draft for citation patterns and blocks any citation that is not on the list.
+7. Download stays blocked until the advocate confirms each proposition and passage pair. Each confirmation is recorded with a time in the export.
+8. The Indian Kanoon attribution required by its API terms is shown wherever its results appear.
+9. Indian Kanoon spend has its own monthly cap per account.
+
+## 5. Limits
+
+| Limit | Value |
+| --- | --- |
+| Summaries and reviews each month, per account | 15 |
+| Pages per document | 150 |
+| Follow-up questions per document | 15, with a warning before the last three |
+| Drafts each month, per account | 6 (configurable) |
+| Total model spend each month | 20 US dollars, hard stop |
+
+All limits are configuration in the relay, not constants in the site.
+
+## 6. Court format: Allahabad High Court, Lucknow Bench
+
+- English text: Times New Roman, size 14, double line spacing.
+- Bold only for annexure markings and the index. Italics only for extracts and for references to courts or statutory provisions. The prayer is never italic.
+- Paper: A4 or legal size, chosen per document.
+- Margins and the index layout are not yet confirmed. Keep them as template settings and do not hard-code them.
+
+## 7. Stages
+
+| Stage | Contents | Depends on |
+| --- | --- | --- |
+| 0 | Scaffold: workspaces, lint, unit tests, build, privacy check, CI, contract stubs for every shared module | Nothing |
+| 1 | Relay (sign-in check, allow-list, quotas, spend ceiling) and site shell (sign-in, responsive layout, drafts list, usage meter, backup file, Drive sync) | 0 |
+| 2 | Matter entry, masking, drafting in sections, questions, numbering, stay application | 1 |
+| 3 | Authorities list and citation check | 1 |
+| 4 | Word export, standard parts, annexure check, text import | 2 |
+| 5 | Safe releases, sample matter test set, final review round | 2, 3, 4 |
+
+Stages 2 and 3 can run as parallel streams.
+
+## 8. Method
+
+- Tests first. The planner writes each shared module as a stub with exact signatures that throws "not built yet", plus failing tests, so every piece can start at once.
+- One owner per file. Pieces are small: about 12 minutes of agent time, with a save point at minute 10.
+- The main session runs its own checks on every patch and never trusts a worker's report.
+- Every pull request gets three independent reviews before merge.
+
+## 9. Open points that do not block stages 0 to 3
+
+- What is unclear to the pilot advocate in the entry form.
+- Margins, accepted paper size and common registry defects at the Lucknow Bench.
+- Whether e-filing needs a searchable, bookmarked PDF.
