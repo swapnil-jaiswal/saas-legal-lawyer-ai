@@ -8,26 +8,86 @@ const TOKEN_SUFFIX = ']]';
 const TOKEN_EXACT = /^\[\[PARTY_\d+\]\]$/;
 const TOKEN_REFERENCE = /\[\[PARTY_\d+\]\]/g;
 const TOKEN_NAME = /PARTY_(\d+)/gi;
-const POSSESSIVE_TAIL = /['’]s$/;
+const POSSESSIVE_TAIL = /['’]s$/i;
 const WHITESPACE_RUN = /\s+/gu;
-const WORD_START = /^[\p{L}\p{N}]/u;
-const WORD_END = /[\p{L}\p{N}]$/u;
-const LETTER_WORD = /[\p{L}][\p{L}'’.-]*/gu;
+const MARK = /^\p{M}$/u;
+// A vowel sign, a virama or a nukta belongs to the word it follows, so a word never ends or starts at one.
+const WORD_EDGE = '[\\p{L}\\p{M}\\p{N}]';
+const WORD_START = /^[\p{L}\p{M}\p{N}]/u;
+const WORD_END = /[\p{L}\p{M}\p{N}]$/u;
+// A mark belongs to the word it follows, here too: a decomposed word is one word.
+const LETTER_WORD = /[\p{L}][\p{L}\p{M}'’.-]*/gu;
+// Zero-width characters an IME leaves inside a word (a conjunct joiner in Devanagari, a marker elsewhere).
+// They are ignored when comparing and never removed from the advocate's text.
+const JOINER = /[\u200b-\u200d\u2060\ufeff\u00ad]/gu;
+const JOINER_OPTIONAL = '[\\u200b-\\u200d\\u2060\\ufeff\\u00ad]*';
+// The separators a name's words may carry: whitespace, and the punctuation of an address, a path or a file name.
+const NAME_SEPARATOR = '[\\s\\u00a0._/\\-]+';
+const SEPARATOR_RUN = /[\s\u00a0._/-]+/gu;
+// The last guard is deliberately looser than the masker: any run of characters that is neither a letter nor a digit.
+const LOOSE_SEPARATOR = '[^\\p{L}\\p{N}]+';
 
 const tokenFor = (n: number): string => `${TOKEN_PREFIX}${String(n)}${TOKEN_SUFFIX}`;
 
-// Two spellings of one name differ only in case and runs of whitespace, so both sides are compared in this form.
+// Two spellings of one name differ only in case, whitespace, Unicode form and invisible joiners, so both sides are
+// compared in this form.
 const collapse = (text: string): string => text.normalize('NFC').replace(WHITESPACE_RUN, ' ').trim();
-const keyOf = (text: string): string => collapse(text).toLowerCase();
+// The comparison form also reads an address separator as the space between two words: "mirel.tandakar" is "mirel tandakar".
+const matchForm = (text: string): string => text.normalize('NFC').replace(JOINER, '').replace(SEPARATOR_RUN, ' ').trim();
+const keyOf = (text: string): string => matchForm(text).toLowerCase();
 
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 
+// Joiners may sit between any two characters of a word: the pattern allows them, the key ignores them.
+const wordPattern = (word: string): string => Array.from(word).map(escapeRegExp).join(JOINER_OPTIONAL);
+
 // A name matches as a whole word, whatever way its spaces are typed. A name is not a prefix of a longer word.
-const namePattern = (original: string): string => {
-  const pattern = original.split(' ').filter((word) => word !== '').map(escapeRegExp).join('[\\s\\u00a0]+');
-  const head = WORD_START.test(original) ? '(?<![\\p{L}\\p{N}])' : '';
-  const tail = WORD_END.test(original) ? '(?![\\p{L}\\p{N}])' : '';
+const namePattern = (original: string, separator: string): string => {
+  const base = collapse(original);
+  const pattern = matchForm(base).split(' ').filter((word) => word !== '').map(wordPattern).join(separator);
+  const head = WORD_START.test(base) ? `(?<!${WORD_EDGE})` : '';
+  const tail = WORD_END.test(base) ? `(?!${WORD_EDGE})` : '';
   return head + pattern + tail;
+};
+
+interface Shadow { text: string; from: number[]; to: number[] }
+
+// NFC can change the length of a text (U+095B and U+0959 decompose, a decomposed Latin vowel composes), so a match is
+// found on a normalised copy and its offsets are carried back to the text the caller shows. A match therefore never
+// splits a base character from the marks that follow it, and the text outside a match keeps every character as typed.
+const shadowOf = (text: string): Shadow => {
+  const whole = text.normalize('NFC');
+  if (whole === text) {
+    // Already NFC: the offsets are the text's own, so nothing is copied and nothing moves.
+    const from: number[] = [];
+    const to: number[] = [];
+    for (let i = 0; i < text.length; i += 1) {
+      from.push(i);
+      to.push(i + 1);
+    }
+    return { text, from, to };
+  }
+  let out = '';
+  const from: number[] = [];
+  const to: number[] = [];
+  let at = 0;
+  while (at < text.length) {
+    let end = at;
+    while (end < text.length) {
+      const next = text.codePointAt(end) as number;
+      const char = String.fromCodePoint(next);
+      if (end > at && !MARK.test(char)) break;
+      end += char.length;
+    }
+    const piece = text.slice(at, end).normalize('NFC');
+    for (let i = 0; i < piece.length; i += 1) {
+      from.push(at);
+      to.push(end);
+    }
+    out += piece;
+    at = end;
+  }
+  return { text: out, from, to };
 };
 
 interface Matcher { regex: RegExp | null; byKey: Map<string, string> }
@@ -39,12 +99,12 @@ const buildMatcher = (map: MaskMap): Matcher => {
   for (const entry of map.entries) {
     const original = collapse(entry.original);
     if (original === '' || !TOKEN_EXACT.test(entry.token)) continue;
-    const key = original.toLowerCase();
-    if (byKey.has(key)) continue;
+    const key = keyOf(original);
+    if (key === '' || byKey.has(key)) continue;
     byKey.set(key, entry.token);
-    const words = original.split(' ').filter((word) => word !== '');
+    const words = matchForm(original).split(' ').filter((word) => word !== '');
     if (words.length === 0) continue;
-    patterns.push({ key, pattern: namePattern(original), weight: words.length * 100_000 + original.length });
+    patterns.push({ key, pattern: namePattern(original, NAME_SEPARATOR), weight: words.length * 100_000 + key.length });
   }
   if (patterns.length === 0) return { regex: null, byKey };
   patterns.sort((a, b) => b.weight - a.weight || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
@@ -52,24 +112,45 @@ const buildMatcher = (map: MaskMap): Matcher => {
   return { regex: new RegExp(`(?:${alternation})(?:['’]s)?`, 'giu'), byKey };
 };
 
+interface Resolution { token: string; body: string; tail: string }
+
+// A possessive in capitals is still a possessive. If the whole match does not resolve (it cannot happen while every
+// pattern is built from a key), the longest leading part that does is masked instead, so no match is dropped.
+const resolveMatch = (raw: string, matcher: Matcher): Resolution | null => {
+  const tail = POSSESSIVE_TAIL.test(raw) ? raw.slice(-2) : '';
+  const body = tail === '' ? raw : raw.slice(0, -2);
+  const direct = matcher.byKey.get(keyOf(body));
+  if (direct !== undefined) return { token: direct, body, tail };
+  for (let cut = body.length - 1; cut > 0; cut -= 1) {
+    const token = matcher.byKey.get(keyOf(body.slice(0, cut)));
+    if (token !== undefined) return { token, body: body.slice(0, cut), tail: body.slice(cut) + tail };
+  }
+  return null;
+};
+
 // The possessive of a masked name stays outside the token: "Ram Kumar's" becomes "[[PARTY_1]]'s".
+// Matches are found on the normalised shadow text; tokens are spliced into the text as typed, so every character
+// outside a name is the advocate's own and the spans index into the masked text.
 const replaceNames = (text: string, matcher: Matcher): { masked: string; spans: { start: number; end: number; token: string }[] } => {
   if (matcher.regex === null || text === '') return { masked: text, spans: [] };
+  const shadow = shadowOf(text);
   const spans: { start: number; end: number; token: string }[] = [];
   let masked = '';
   let last = 0;
   const regex = new RegExp(matcher.regex.source, matcher.regex.flags);
-  for (const match of text.matchAll(regex)) {
+  for (const match of shadow.text.matchAll(regex)) {
     const raw = match[0];
     const at = match.index ?? 0;
-    const isPossessive = POSSESSIVE_TAIL.test(raw);
-    const tail = isPossessive ? raw.slice(-2) : '';
-    const bare = isPossessive ? raw.slice(0, -2) : raw;
-    const token = matcher.byKey.get(keyOf(bare));
-    if (token === undefined) continue;
-    masked += text.slice(last, at) + token + tail;
-    spans.push({ start: masked.length - tail.length - token.length, end: masked.length - tail.length, token });
-    last = at + raw.length;
+    const found = resolveMatch(raw, matcher);
+    if (found === null) continue;
+    const start = shadow.from[at] as number;
+    const end = shadow.to[at + raw.length - 1] as number;
+    const bodyEnd = shadow.to[at + found.body.length - 1] as number;
+    // Two matches can never share one normalised cluster, because a word edge is checked on both sides.
+    if (start < last || bodyEnd < start) continue;
+    masked += text.slice(last, start) + found.token + text.slice(bodyEnd, end);
+    spans.push({ start: masked.length - (end - bodyEnd) - found.token.length, end: masked.length - (end - bodyEnd), token: found.token });
+    last = end;
   }
   if (last === 0) return { masked: text, spans: [] };
   return { masked: masked + text.slice(last), spans };
@@ -82,8 +163,8 @@ export function buildMaskMap(names: string[]): MaskMap {
   for (const name of names) {
     const original = collapse(name ?? '');
     if (original === '') continue;
-    const key = original.toLowerCase();
-    if (seen.has(key)) continue;
+    const key = keyOf(original);
+    if (key === '' || seen.has(key)) continue;
     seen.add(key);
     entries.push({ original, token: tokenFor(entries.length + 1) });
   }
@@ -110,23 +191,28 @@ export function unmask(text: string, map: MaskMap): string {
 export function findUnmasked(text: string, map: MaskMap): string[];
 export function findUnmasked(text: string, map: MaskMap): string[] {
   if (text === '') return [];
+  // The guard needs no offsets, so it carries no shadow: NFC of the whole text is the same normalised text.
+  const normalised = text.normalize('NFC');
   const hits: string[] = [];
   const seen = new Set<string>();
   for (const entry of map.entries) {
     const original = collapse(entry.original);
     if (original === '') continue;
-    const key = original.toLowerCase();
-    if (seen.has(key)) continue;
+    const key = keyOf(original);
+    if (key === '' || seen.has(key)) continue;
     seen.add(key);
-    if (new RegExp(namePattern(original), 'iu').test(text)) hits.push(entry.original);
+    // The guard is stronger than the masker on purpose: any non-letter run between the words, and joiners anywhere.
+    if (new RegExp(namePattern(original, LOOSE_SEPARATOR), 'iu').test(normalised)) hits.push(entry.original);
   }
   return hits;
 }
 
-// Matching is whole-word, case-insensitive, whitespace-tolerant, longest first; possessive 's stays outside the token;
-// unmask restores the first entry for each token.
+// Matching is whole-word, case-insensitive, longest first, on NFC text on both sides; the words of a name may be
+// joined by whitespace or by '.', '-', '_' or '/', and a mark or a zero-width joiner never ends a word.
+// The possessive 's stays outside the token; unmask restores the first entry for each token.
 // n = 1.. over ALL parties by order; aliases share the token; blank names and aliases are skipped.
-// The same map feeds maskDeep and the last guard (findUnmasked), so every register name is masked and checked.
+// The same map feeds maskDeep and the last guard (findUnmasked); the guard is the stronger of the two, so what the
+// masker cannot reach is still refused.
 export function buildMaskMapFromParties(parties: Pick<Party, 'id' | 'name' | 'aliases' | 'order'>[]): MaskMap;
 export function buildMaskMapFromParties(parties: Pick<Party, 'id' | 'name' | 'aliases' | 'order'>[]): MaskMap {
   const ordered = parties.slice().sort((a, b) => a.order - b.order);
@@ -137,8 +223,8 @@ export function buildMaskMapFromParties(parties: Pick<Party, 'id' | 'name' | 'al
     for (const raw of [party.name, ...party.aliases]) {
       const original = collapse(raw ?? '');
       if (original === '') continue;
-      const key = original.toLowerCase();
-      if (seen.has(key)) continue;
+      const key = keyOf(original);
+      if (key === '' || seen.has(key)) continue;
       seen.add(key);
       entries.push({ original, token });
     }
