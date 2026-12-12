@@ -197,6 +197,10 @@ const isReferenceNumber = (text: string, at: number): boolean =>
 
 const MONTH = `(${MONTH_PATTERN})`
 
+// A day or a month, then the month or the day, then the year: the comma takes a space or none at all, so
+// '15 March,2099' and 'March 15,2099' are read whole rather than half-read without their year.
+const YEAR_AFTER_COMMA_OR_SPACE = `(?:(?:\\s*,\\s*|\\s+)(\\d{4}|\\d{2}))?`
+
 const DATE_SOURCES: readonly DateSource[] = [
   // 2031-07-01, with or without a time and zone after it.
   { pattern: /\b(\d{4})-(\d{2})-(\d{2})(?!\d)/g,
@@ -208,23 +212,25 @@ const DATE_SOURCES: readonly DateSource[] = [
       if (!monthWord(name, true, true)) return undefined
       return CALENDAR(Number(m[1]), MONTH_NUMBER[name.toLowerCase()] ?? 0, fullYear(m[3] ?? ''))
     } },
-  // 15/01/2023 read day first, and month first when day first cannot be read: 01/15/2023.
+  // 15/01/2023 read day first, and month first when day first cannot be read: 01/15/2023. A triple with a
+  // four-digit year is a calendar date whatever word stands before it ('order 15.03.2031'); the exception for a
+  // clause number stays only for a triple without one ('clause 3.2.11').
   { pattern: /\b(\d{1,2})[./-](\d{1,2})[./-](\d{4}|\d{2})(?!\d)/g,
     read: (m, text) => {
-      if (isReferenceNumber(text, m.index)) return undefined
+      if ((m[3] ?? '').length !== 4 && isReferenceNumber(text, m.index)) return undefined
       const year = fullYear(m[3] ?? '')
       return CALENDAR(Number(m[1]), Number(m[2]), year) ?? CALENDAR(Number(m[2]), Number(m[1]), year)
     } },
-  // 15th day of March, 2031 / 15th of March, 2031 / 15 March 2031 / 15 Mar. 2031 / 15 March.
-  { pattern: new RegExp(`\\b(\\d{1,2})(st|nd|rd|th)?\\s+(?:day\\s+of\\s+|of\\s+)?${MONTH}\\.?(?:,?\\s+(\\d{4}|\\d{2}))?\\b`, 'gi'),
+  // 15th day of March, 2031 / 15th of March,2031 / 15 March 2031 / 15 Mar. 2031 / 15 March.
+  { pattern: new RegExp(`\\b(\\d{1,2})(st|nd|rd|th)?\\s+(?:day\\s+of\\s+|of\\s+)?${MONTH}\\.?${YEAR_AFTER_COMMA_OR_SPACE}\\b`, 'gi'),
     read: (m) => {
       const name = m[3] ?? ''
       if (!monthWord(name, m[4] !== undefined, m[2] !== undefined)) return undefined
       return CALENDAR(Number(m[1]), MONTH_NUMBER[name.toLowerCase()] ?? 0,
         m[4] === undefined ? null : fullYear(m[4]))
     } },
-  // March 15, 2031 / March 15.
-  { pattern: new RegExp(`\\b${MONTH}\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?:,?\\s+(\\d{4}|\\d{2}))?`, 'gi'),
+  // March 15, 2031 / March 15,2031 / March 15.
+  { pattern: new RegExp(`\\b${MONTH}\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b${YEAR_AFTER_COMMA_OR_SPACE}`, 'gi'),
     read: (m) => {
       const name = m[1] ?? ''
       if (!monthWord(name, m[3] !== undefined, false)) return undefined
@@ -249,6 +255,11 @@ const DATE_SOURCES: readonly DateSource[] = [
 // stays prose.
 const UNREADABLE_DATE = new RegExp(`\\b${MONTH}\\.?(?:\\s+(?:of|the))?[^0-9A-Za-z]{0,3}(\\d{4})\\b`, 'gi')
 
+// A date whose text carries straight on into a four-digit year across punctuation and no space was not read whole:
+// '15 March,2099' must never pass as a year-less 15 March. Only punctuation is allowed in the gap, so a date followed
+// by an ordinary number with a space between keeps its own reading.
+const HALF_READ_DATE = /^[^0-9A-Za-z\s]{0,3}\d{4}\b/
+
 // The dates a text states, longest written form first so a date is never read twice or in halves. A null entry is
 // a written date no calendar holds.
 const datesIn = (text: string): (ParsedDate | null)[] => {
@@ -267,7 +278,8 @@ const datesIn = (text: string): (ParsedDate | null)[] => {
     if (date === undefined) continue
     if (covered.subarray(span.start, span.end).some((mark) => mark === 1)) continue
     covered.fill(1, span.start, span.end)
-    dates.push(date)
+    // A date that runs into a further four-digit year was read in half, so nothing about its year is known.
+    dates.push(date !== null && HALF_READ_DATE.test(text.slice(span.end, span.end + 7)) ? null : date)
   }
   for (const match of text.matchAll(UNREADABLE_DATE)) {
     const start = match.index

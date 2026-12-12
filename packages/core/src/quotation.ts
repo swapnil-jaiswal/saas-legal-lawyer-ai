@@ -73,12 +73,14 @@ interface QuoteIndex {
   sentenceStarts: number[]   // sorted; 0, then the first character after a sentence stop and a space
   stops: number[]            // sorted; every sentence-stop character
   markerStarts: number[]     // sorted; the first character of every citation marker
+  markerEnds: number[]       // sorted; the index just after every citation marker
 }
 
 function indexQuotations(text: string): QuoteIndex {
   const sentenceStarts = [0]
   const stops: number[] = []
   const markerStarts: number[] = []
+  const markerEnds: number[] = []
   for (let i = 0; i < text.length; i += 1) {
     const char = text.charAt(i)
     if (SENTENCE_END.test(char)) {
@@ -89,9 +91,10 @@ function indexQuotations(text: string): QuoteIndex {
   const marker = new RegExp(CITE_MARKER_SOURCE, 'g')
   for (let hit = marker.exec(text); hit !== null; hit = marker.exec(text)) {
     markerStarts.push(hit.index)
+    markerEnds.push(hit.index + hit[0].length)
     if (hit[0].length === 0) marker.lastIndex += 1
   }
-  return { sentenceStarts, stops, markerStarts }
+  return { sentenceStarts, stops, markerStarts, markerEnds }
 }
 
 /** The last entry not greater than `value`, or -1 when every entry is greater. */
@@ -126,27 +129,74 @@ function firstAtOrAfter(sorted: number[], value: number): number {
 /** A citation marker with the spaces in front of it, read at one position only. */
 const MARKER_AFTER = new RegExp('[ \\t]*' + CITE_MARKER_SOURCE, 'y')
 
+/** Only a space or a tab may stand between a sentence stop and a marker that belongs to that sentence. */
+const SPACE_OR_TAB = /[ \t]/
+
+/** The index in sentenceStarts of the sentence that holds `at`. Every text has sentence 0, so this is never -1. */
+function sentenceOf(index: QuoteIndex, at: number): number {
+  return Math.max(lastAtOrBefore(index.sentenceStarts, at), 0)
+}
+
+/** The marker that ends exactly at `at`, as the index of its first character, or -1. */
+function markerEndingAt(index: QuoteIndex, at: number): number {
+  const found = firstAtOrAfter(index.markerEnds, at)
+  if (found >= index.markerEnds.length || index.markerEnds[found] !== at) return -1
+  return index.markerStarts[found] as number
+}
+
 /**
- * The sentence holding the span. A citation marker standing just after the sentence stop belongs to that sentence:
- * "the court said \"...\". {{cite:a#s}}" is one assertion, so the marker is not lost to the next sentence.
+ * The one attribution rule, used both by the quotation check and by the proposition shown beside a marker, so the
+ * two can never disagree: which sentence a citation marker belongs to.
+ *
+ * A marker that follows a sentence stop with only spaces, tabs and other markers between belongs to the sentence
+ * that stops there: `the court said "...". {{cite:a#s}}` is one assertion, so the marker is not lost to the next
+ * sentence. A marker after a line break, or at the start of a paragraph, belongs to the sentence after it.
+ *
+ * Returns the sentence's index in sentenceStarts, and the position from which its stop is searched: the stop that
+ * takes the marker when it stands after one, else the marker itself, so a full stop inside the sentence (as in
+ * "3.14") does not cut it short.
  */
-function sentenceSpan(index: QuoteIndex, text: string, start: number, end: number): { from: number; to: number } {
-  const before = lastAtOrBefore(index.sentenceStarts, start)
-  const from = before < 0 ? 0 : (index.sentenceStarts[before] as number)
-  const stop = firstAtOrAfter(index.stops, Math.max(end, from))
+function markerAttribution(index: QuoteIndex, text: string, at: number): { sentence: number; anchor: number } {
+  let pos = at
+  for (;;) {
+    let before = pos
+    while (before > 0 && SPACE_OR_TAB.test(text.charAt(before - 1))) before -= 1
+    const earlier = markerEndingAt(index, before)
+    if (earlier >= 0) {
+      pos = earlier
+      continue
+    }
+    if (before > 0 && SENTENCE_END.test(text.charAt(before - 1))) {
+      return { sentence: sentenceOf(index, before - 1), anchor: before - 1 }
+    }
+    return { sentence: sentenceOf(index, at), anchor: at }
+  }
+}
+
+/** Where the sentence ends: its first stop at or after `from` plus one, and any markers that follow it, since they
+ * speak of that sentence. */
+function sentenceEndFrom(index: QuoteIndex, text: string, from: number): number {
+  const stop = firstAtOrAfter(index.stops, from)
   let to = stop < index.stops.length ? (index.stops[stop] as number) + 1 : text.length
   for (;;) {
     MARKER_AFTER.lastIndex = to
     const hit = MARKER_AFTER.exec(text)
-    if (hit === null || hit[0].length === 0) return { from, to }
+    if (hit === null || hit[0].length === 0) return to
     to += hit[0].length
   }
 }
 
-/** True when a citation marker starts inside [from, to). */
-function markerInSpan(index: QuoteIndex, from: number, to: number): boolean {
-  const at = firstAtOrAfter(index.markerStarts, from)
-  return at < index.markerStarts.length && (index.markerStarts[at] as number) < to
+/**
+ * The sentence a citation marker at `at` belongs to, as offsets into the original text. The proposition shown for a
+ * marker is cut from exactly this span, and a short quotation is checked only when a marker is attributed to the
+ * sentence that holds it.
+ */
+export function sentenceSpanForMarker(text: string, at: number): { from: number; to: number } {
+  const index = indexQuotations(text)
+  const position = Math.max(0, Math.min(at, text.length))
+  const { sentence, anchor } = markerAttribution(index, text, position)
+  const from = index.sentenceStarts[sentence] ?? 0
+  return { from, to: sentenceEndFrom(index, text, Math.max(anchor, from)) }
 }
 
 /** An ellipsis separates the segments of one continuous quotation. */
@@ -285,14 +335,17 @@ const wordCount = (text: string): number => text.split(/\s+/).filter((word) => w
 
 /**
  * Quotations in double quotes, straight or curly, with their offsets in the draft. A quotation of eight words or more
- * is always taken. A short one (one to seven words) is taken only when a citation marker stands in the same sentence,
- * because that is a quotation the draft uses for an authority; one far from any marker is ordinary speech. The draft
- * is indexed once, so every short quotation is decided without rescanning the text.
+ * is always taken. A short one (one to seven words) is taken only when a citation marker is attributed to the same
+ * sentence, because that is a quotation the draft uses for an authority; one far from any marker is ordinary speech.
+ * The draft is indexed once, so every short quotation is decided without rescanning the text.
  */
 export const extractQuotations: (text: string) => QuotationSpan[] = (text) => {
   const spans: QuotationSpan[] = []
   if (typeof text !== 'string' || text.length === 0) return spans
   const index = indexQuotations(text)
+  // The same attribution the proposition uses: the sentences that a citation marker speaks of.
+  const markedSentences = new Set<number>()
+  for (const start of index.markerStarts) markedSentences.add(markerAttribution(index, text, start).sentence)
   const pattern = /"([^"]*)"|\u201c([^\u201d]*)\u201d/g
   for (;;) {
     const match = pattern.exec(text)
@@ -305,8 +358,7 @@ export const extractQuotations: (text: string) => QuotationSpan[] = (text) => {
     const words = wordCount(inner)
     if (words < MIN_QUOTE_WORDS) {
       if (words < SHORT_QUOTE_WORDS) continue
-      const { from, to } = sentenceSpan(index, text, match.index, match.index + match[0].length)
-      if (!markerInSpan(index, from, to)) continue
+      if (!markedSentences.has(sentenceOf(index, match.index))) continue
     }
     spans.push({ text: match[0], start: match.index, end: match.index + match[0].length })
   }

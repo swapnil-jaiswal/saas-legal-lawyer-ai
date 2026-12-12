@@ -315,6 +315,10 @@ describe('enforceGrounding dates the reader did not see', () => {
       wrong: 'It was passed on 15 March 2031.', right: 'It was passed on 15 March 2030.' },
     { form: 'a month and a year with a comma', fact: 'The order is dated March, 2030.',
       wrong: 'It was passed in March 2031.', right: 'It was passed in March 2030.' },
+    { form: 'a day, a month and a year with a comma and no space', fact: 'The order is dated 15 March,2030.',
+      wrong: 'It was passed on 15 March 2031.', right: 'It was passed on 15 March,2030.' },
+    { form: 'a month, a day and a year with a comma and no space', fact: 'The order is dated March 15,2030.',
+      wrong: 'It was passed on 16 March 2030.', right: 'It was passed on March 15,2030.' },
     { form: 'day-month-year with dashes', fact: 'The order is dated 15-March-2030.',
       wrong: 'It was passed on 15 March 2031.', right: 'It was passed on 15 March 2030.' },
     { form: 'a dotted short year', fact: 'The order is dated 15.Mar.30.',
@@ -374,6 +378,81 @@ describe('enforceGrounding numeric dates', () => {
     const read = (text: string) => g.enforceGrounding(out([{ id: 'p1', text, factIds: ['f1'] }]), ctx({ facts }))
     expect(read('It was passed on 01/15/2023.').dropped).toEqual([])
     expect(read('It was passed on 01/16/2023.').dropped).toEqual([{ paragraphId: 'p1', reason: 'unsupported_date' }])
+  })
+})
+
+// ---- Third round: a comma with no space is read whole, and a four-digit year is always a date. ----
+
+describe('enforceGrounding a date written with a comma and no space', () => {
+  const draft = async (fact: string, text: string) => {
+    const g = await load()
+    return g.enforceGrounding(out([{ id: 'p1', text, factIds: ['f1'] }]), ctx({ facts: new Map([['f1', fact]]) }))
+  }
+  const fact = 'The order is dated 15 March 2098.'
+
+  const FORMS: { form: string; wrong: string; right: string }[] = [
+    { form: 'day month comma no space', wrong: 'It was passed on 15 March,2099.', right: 'It was passed on 15 March,2098.' },
+    { form: 'month day comma no space', wrong: 'It was passed on March 15,2099.', right: 'It was passed on March 15,2098.' },
+    { form: 'ordinal day comma no space', wrong: 'It was passed on the 15th of March,2099.', right: 'It was passed on the 15th of March,2098.' },
+    { form: 'month year comma no space', wrong: 'It was passed in March,2099.', right: 'It was passed in March,2098.' },
+  ]
+
+  for (const { form, wrong, right } of FORMS) {
+    it(`reads ${form} and its year`, async () => {
+      expect((await draft(fact, wrong)).dropped).toEqual([{ paragraphId: 'p1', reason: 'unsupported_date' }])
+      expect((await draft(fact, right)).dropped).toEqual([])
+    })
+  }
+
+  it('reads a short year after a comma and no space', async () => {
+    const shortYear = 'The order is dated 15 March 1998.'
+    expect((await draft(shortYear, 'It was passed on 15 March,99.')).dropped)
+      .toEqual([{ paragraphId: 'p1', reason: 'unsupported_date' }])
+    expect((await draft(shortYear, 'It was passed on 15 March,98.')).dropped).toEqual([])
+  })
+
+  it('refuses a date-shaped text it cannot read whole, whatever the year', async () => {
+    for (const text of ['It was passed on 15 March,,2099.', 'It was passed on 15 March,,2098.']) {
+      expect({ text, dropped: (await draft(fact, text)).dropped })
+        .toEqual({ text, dropped: [{ paragraphId: 'p1', reason: 'unsupported_date' }] })
+    }
+  })
+
+  it('still reads the same forms with a space after the comma', async () => {
+    for (const { dropped } of [await draft(fact, 'It was passed on 15 March, 2099.'),
+      await draft(fact, 'It was passed on March 15, 2099.')]) {
+      expect(dropped).toEqual([{ paragraphId: 'p1', reason: 'unsupported_date' }])
+    }
+    expect((await draft(fact, 'It was passed on 15 March, 2098.')).dropped).toEqual([])
+  })
+})
+
+describe('enforceGrounding a numeric triple after a word', () => {
+  const fact = 'The order is dated 15 March 2030.'
+  const draft = async (text: string) => {
+    const g = await load()
+    return g.enforceGrounding(out([{ id: 'p1', text, factIds: ['f1'] }]), ctx({ facts: new Map([['f1', fact]]) }))
+  }
+
+  it('is a date with its four-digit year after any word', async () => {
+    const FORMS: { form: string; wrong: string; right: string }[] = [
+      { form: 'order', wrong: 'The impugned order 15.03.2031 is arbitrary.', right: 'The impugned order 15.03.2030 is arbitrary.' },
+      { form: 'item', wrong: 'Item 15/03/2031 is on the record.', right: 'Item 15/03/2030 is on the record.' },
+      { form: 'no', wrong: 'It is marked as No. 15.03.2031.', right: 'It is marked as No. 15.03.2030.' },
+      { form: 'rule', wrong: 'Rule 15-03-2031 was applied.', right: 'Rule 15-03-2030 was applied.' },
+      { form: 'paragraph', wrong: 'Paragraph 15.03.2031 speaks of it.', right: 'Paragraph 15.03.2030 speaks of it.' },
+    ]
+    for (const { form, wrong, right } of FORMS) {
+      expect({ form, wrong: (await draft(wrong)).dropped }).toEqual({ form, wrong: [{ paragraphId: 'p1', reason: 'unsupported_date' }] })
+      expect({ form, right: (await draft(right)).dropped }).toEqual({ form, right: [] })
+    }
+  })
+
+  it('leaves a triple with no four-digit year as a reference number', async () => {
+    for (const text of ['Under clause 3.2.11 the fee is fixed.', 'As held in section 5.2.1 of the manual, notice is needed.',
+      'Rule 15.3.11 was applied.', 'Item 2.4.11 is on the list.']) {
+      expect({ text, dropped: (await draft(text)).dropped }).toEqual({ text, dropped: [] })
+    }
   })
 })
 

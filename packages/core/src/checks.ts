@@ -9,6 +9,7 @@ import type {
   PropositionForFn, Sha256HexFn,
 } from './signatures';
 import { CITE_MARKER_SOURCE } from './citations';
+import { sentenceSpanForMarker } from './quotation';
 
 const DIFFERING_FIELDS = ['title', 'citation', 'court', 'date'] as const;
 type DifferingField = (typeof DIFFERING_FIELDS)[number];
@@ -86,30 +87,16 @@ export const citeOccurrences: CiteOccurrencesFn = (paragraphs) => {
   return out;
 };
 
-const SENTENCE_END = new Set(['.', '!', '?']);
 const CITE_MARKER = new RegExp(CITE_MARKER_SOURCE, 'g');
 
-function sentenceStart(text: string, at: number): number {
-  for (let i = Math.min(at, text.length) - 1; i >= 0; i -= 1) {
-    const ch = text[i] ?? '';
-    if (SENTENCE_END.has(ch) && /\s/.test(text[i + 1] ?? '')) return i + 1;
-  }
-  return 0;
-}
-
-function sentenceEnd(text: string, at: number): number {
-  for (let i = Math.max(at, 0); i < text.length; i += 1) {
-    if (SENTENCE_END.has(text[i] ?? '')) return i + 1;
-  }
-  return text.length;
-}
-
 // The proposition is the sentence holding the marker, as it stands in the unnumbered source: citation markers are
-// taken out and cross-references stay, so the paragraph's own number never enters the text.
+// taken out and cross-references stay, so the paragraph's own number never enters the text. Which sentence that is
+// comes from the one attribution rule in quotation.ts, so the proposition and the quotation check always agree: a
+// marker standing after the full stop belongs to the sentence before it.
 export const propositionFor: PropositionForFn = (paragraphText, markerStart) => {
   if (paragraphText.trim() === '') return '';
-  const span = paragraphText.slice(sentenceStart(paragraphText, markerStart), sentenceEnd(paragraphText, markerStart));
-  return span
+  const { from, to } = sentenceSpanForMarker(paragraphText, markerStart);
+  return paragraphText.slice(from, to)
     .replace(CITE_MARKER, '')
     .replace(/\s+/g, ' ')
     .replace(/\s+([.,;:!?])/g, '$1')

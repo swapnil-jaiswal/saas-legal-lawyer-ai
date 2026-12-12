@@ -1,6 +1,8 @@
-// Expects exports compareQuotation, normalizeForQuote, findPassage, extractQuotations from './quotation'.
+// Expects exports compareQuotation, normalizeForQuote, findPassage, extractQuotations from './quotation', and
+// propositionFor from './checks': both must attribute a marker to the same sentence.
 import { describe, expect, it } from 'vitest'
-import { compareQuotation, extractQuotations, findPassage, normalizeForQuote } from './quotation'
+import { compareQuotation, extractQuotations, findPassage, normalizeForQuote, sentenceSpanForMarker } from './quotation'
+import { propositionFor } from './checks'
 
 const NBSP = '\u00a0'
 const source = 'The writ court observed that the petitioner, Mirel Tandakar, had no alternative remedy. ' +
@@ -166,6 +168,75 @@ describe('extractQuotations: a marker beside the quotation', () => {
   it('leaves an empty quotation and an unclosed quotation alone', () => {
     expect(extractQuotations(`As held ${marker} "" here.`)).toHaveLength(0)
     expect(extractQuotations('He said "two words. Then more.')).toHaveLength(0)
+  })
+})
+
+// ---- Third round: the quotation check and the proposition shown beside the marker are one assertion. ----
+
+describe('extractQuotations and propositionFor agree on the sentence', () => {
+  const m = (a: string): string => ['{{cite', ':', a, '#', 's1', '}}'].join('')
+
+  // Every quotation the check takes must sit in the proposition the advocate is shown for the marker, and a
+  // quotation outside that sentence is not taken at all: the two can never disagree.
+  const agree = (text: string, at: number): string => {
+    const proposition = propositionFor(text, at)
+    const taken = extractQuotations(text)
+    for (const quote of taken) {
+      expect({ quote: quote.text, shown: proposition.includes(quote.text.slice(1, -1)) })
+        .toEqual({ quote: quote.text, shown: true })
+    }
+    // The proposition is cut from exactly the span the quotation check attributes the marker to.
+    const span = sentenceSpanForMarker(text, at)
+    const cut = text.slice(span.from, span.to)
+      .replace(/\{\{cite:[A-Za-z0-9_-]+#[A-Za-z0-9_-]+\}\}/g, '')
+      .replace(/\s+/g, ' ')
+      .replace(/\s+([.,;:!?])/g, '$1')
+      .trim()
+    expect(proposition).toBe(cut)
+    return proposition
+  }
+
+  it('gives a marker before the sentence stop the sentence it closes', () => {
+    const text = `The court called the order "final" ${m('a1')}. Costs are awarded.`
+    expect(agree(text, text.indexOf(m('a1')))).toBe('The court called the order "final".')
+  })
+
+  it('gives a marker after the sentence stop the sentence before it', () => {
+    const text = `The court called the order "final". ${m('a1')} Costs are awarded.`
+    expect(agree(text, text.indexOf(m('a1')))).toBe('The court called the order "final".')
+  })
+
+  it('gives two markers in a row after a stop the same sentence before it', () => {
+    const text = `The court called the order "final". ${m('a1')} ${m('a2')} Costs are awarded.`
+    expect(agree(text, text.indexOf(m('a1')))).toBe('The court called the order "final".')
+    expect(agree(text, text.indexOf(m('a2')))).toBe('The court called the order "final".')
+  })
+
+  it('gives a marker at the start of a paragraph the sentence after it', () => {
+    const text = `${m('a1')} The court called the order "final". Costs are awarded.`
+    expect(agree(text, 0)).toBe('The court called the order "final".')
+  })
+
+  it('gives a marker after a line break the sentence after it, and takes no quotation for it', () => {
+    const text = `The court called the order "final".\n${m('a1')} Costs are awarded.`
+    expect(agree(text, text.indexOf(m('a1')))).toBe('Costs are awarded.')
+    expect(extractQuotations(text)).toHaveLength(0)
+  })
+
+  it('reads an abbreviation as a stop in both, so they still agree', () => {
+    const dr = `The note was marked "quoted" by Dr. ${m('a1')} Mirel Tandakar signed it.`
+    expect(agree(dr, dr.indexOf(m('a1')))).toContain('"quoted"')
+    const no = `The witness was asked to answer "in writing" at No. ${m('a1')} 7 in the list.`
+    expect(agree(no, no.indexOf(m('a1')))).toContain('"in writing"')
+    const v = `The rule in Rovan v. ${m('a1')} Selk is "settled" law now.`
+    expect(agree(v, v.indexOf(m('a1')))).toBe('The rule in Rovan v.')
+    expect(extractQuotations(v)).toHaveLength(0)
+  })
+
+  it('leaves a marker far from a short quotation out of it', () => {
+    const text = `He said "two words". Then ${m('a1')} followed.`
+    expect(agree(text, text.indexOf(m('a1')))).toBe('Then followed.')
+    expect(extractQuotations(text)).toHaveLength(0)
   })
 })
 

@@ -111,6 +111,16 @@ describe('propositionFor', () => {
     expect(p).not.toContain('delay')
     expect(p).not.toContain('Costs')
   })
+
+  it('takes the sentence before a marker that stands after the full stop', () => {
+    const text = ['The court called the order "final".', ' {{cite:a1#s1}}', ' Costs are awarded.'].join('')
+    expect(propositionFor(text, text.indexOf('{{cite:'))).toBe('The court called the order "final".')
+  })
+
+  it('takes the sentence after a marker that stands at the start of a paragraph', () => {
+    const text = ['{{cite:a1#s1}} ', 'Costs are awarded.'].join('')
+    expect(propositionFor(text, 0)).toBe('Costs are awarded.')
+  })
 })
 
 describe('hashing', () => {
