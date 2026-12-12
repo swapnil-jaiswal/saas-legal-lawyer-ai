@@ -153,7 +153,9 @@ export type AnthropicOutcome = { ok: true; toolInput: unknown; usage: TokenUsage
 export interface AnthropicDeps { apiKey: string; version: string; timeoutMs: number; fetchImpl: typeof fetch;
   messagesUrl: string; outputMode: ModelConfig['outputMode'] }
 export type CallAnthropic = (call: AnthropicCall, deps: AnthropicDeps) => Promise<AnthropicOutcome>;   // upstream/anthropic.ts: callAnthropic
-export type PromptName = 'system.common' | 'extract' | `section.${ModelSectionId}` | 'revise' | 'support_check';
+// `doc.<docType>.<sectionKey>`: a section of a document type after version 1 (see signaturesNext.ts).
+export type PromptName = 'system.common' | 'extract' | `section.${ModelSectionId}` | 'revise' | 'support_check'
+  | `doc.${string}.${string}`;
 export interface PromptRecord { version: string; text: string; tier: 'drafting' | 'light'; maxOutputTokens: number; toolDescription: string }
 export interface PromptStore { get(name: PromptName): Promise<PromptRecord | null> }               // invalid JSON → null
 export type CreatePromptStore = (kv: KVNamespace | undefined) => PromptStore;                    // prompts.ts
