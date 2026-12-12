@@ -343,11 +343,25 @@ const ALIAS_JOINT = /\s*@\s*|[\s,(]+(?:alias|urf|उर्फ)\s+/iu;
 const RELATION_JOINT = /[\s,(]+(?:[sdwh]\s?\/\s?o\.?|(?:son|daughter|wife|husband|widow)\s+of|through|[cr]\s?\/\s?o\.?|resident\s+of|aged)\s+/iu;
 const RELATIVE = /[\s,(]+(?:[sdwh]\s?\/\s?o\.?|(?:son|daughter|wife|husband|widow)\s+of)\s+/iu;
 const ADDRESS = /[\s,(]+(?:[cr]\s?\/\s?o\.?|resident\s+of)\s+/iu;
-// "through his mother and natural guardian Smt. X", "through its proprietor Y": a person, unlike "through Secretary".
-const ROLE_WORD = '(?:and|the|natural|legal|lawful|duly|sole|managing|authori[sz]ed|power|of|attorney|holder|next|friend|mother|father|brother|sister|uncle|aunt|husband|wife|son|daughter|guardian|proprietor|proprietress|partner|signatory|heir|director|manager|representative|trustee|secretary|president|chairman)';
-const THROUGH_PERSON = new RegExp(`[\\s,(]+through\\s+(?:(?:his|her|its|their)\\s+(?:${ROLE_WORD}[\\s,]+)+|(?:natural\\s+guardian|guardian|next\\s+friend|mother|father|proprietor|proprietress|partner)[\\s,]+(?:${ROLE_WORD}[\\s,]+)*)`, 'iu');
-// "through its Secretary, Ministry of Home Affairs": what follows the role is an office and not a person.
-const OFFICE = /(?<!\p{L})(?:ministry|department|government|govt|directorate|office|board|education|affairs|finance|revenue|health|home|works|corporation|university|college|committee|commission|authority|parishad|nigam|municipal|district|division|region|circle|branch|limited|ltd)(?!\p{L})/iu;
+// "through his mother and natural guardian, Smt. X" names a person; "through its Secretary, Ministry of Y" an office.
+// These words are read off the front of what follows "through". A word that is not listed stays in the name: hiding
+// an office too many is harmless, a person too few is not.
+const THROUGH = /[\s,(]+through\s+/iu;
+const NOT_THE_PERSON = new Set(`his her its their and the of for in cum ex natural legal lawful duly sole managing authorised authorized
+  power attorney holder next friend mother father brother sister uncle aunt husband wife son daughter guardian proprietor
+  proprietress prop partner signatory heir heirs director manager representative trustee secretary president chairman chairperson
+  principal general chief executive additional addl joint deputy under special assistant senior junior vice karta pairokar
+  headmaster headmistress officer engineer commissioner collector magistrate registrar chancellor superintendent inspector
+  treasurer convener convenor member governor administrator controller incharge head owner occupier agent caretaker counsel advocate
+  ministry department deptt dept government govt directorate office board education basic secondary higher technical medical health family
+  welfare affairs finance revenue home works public irrigation power energy defence railway railways police station house law justice
+  agriculture cooperative panchayati panchayat raj rural urban development shiksha personnel labour transport forest excise food civil
+  supplies corporation university college school institution committee commission authority parishad municipal district division
+  region regional circle branch zonal tehsil state union india uttar pradesh u.p up lucknow allahabad prayagraj new delhi company
+  limited ltd pvt private bank society trust`.split(/\s+/u));
+/** Words that only an institution has in its name. "Nigam" is not one of them: it is a common surname. */
+const INSTITUTION = /(?<!\p{L})(?:ministry|department|deptt|government|govt|directorate|office|board|corporation|university|college|committee|commission|parishad|municipal)(?!\p{L})/iu;
+const TITLE_INSIDE = new RegExp(`(?<![\\p{L}\\p{M}.])(?!the\\s)${TITLE}(?:\\.\\s*|\\s+)(?=\\p{L})`, 'iu');
 const AND_OTHERS = /\s+(?:and|&)\s+(?:another|anr|others|ors)\.?$/iu;
 
 const longEnough = (name: string): boolean => Array.from(lettersOf(name)).length >= 3;
@@ -371,11 +385,26 @@ const ownNamesIn = (typed: string): string[] => {
   return names.length === 1 ? names : [names[0] as string, plainName(head), ...names.slice(1)];
 };
 
-/** The father, husband, guardian or proprietor that a register entry names: another person, so never the party's token. */
-const relativesIn = (typed: string): string[] => [RELATIVE, THROUGH_PERSON].flatMap((joint) =>
-  collapse(typed).split(joint).slice(1)
+/** The father or husband that a register entry names: another person, so never the party's token. */
+const relativesIn = (typed: string): string[] =>
+  collapse(typed).split(RELATIVE).slice(1)
     .map((part) => plainName((part.split(RELATION_JOINT)[0] ?? '').split(/\s*[,;(]/u)[0] ?? '').replace(AND_OTHERS, ''))
-    .filter((name) => longEnough(name) && !OFFICE.test(name)));
+    .filter(longEnough);
+
+/** The guardian, proprietor or officer by name behind "through": the first part that is more than a role or an office. */
+const throughIn = (typed: string): string[] =>
+  collapse(typed).split(THROUGH).slice(1).flatMap((part) => {
+    for (const [index, piece] of (part.split(RELATION_JOINT)[0] ?? '').split(/\s*[,;()]\s*/u).entries()) {
+      const titled = TITLE_INSIDE.exec(piece);
+      const words = (titled === null ? piece : piece.slice(titled.index)).split(' ');
+      while (titled === null && words.length > 0 && NOT_THE_PERSON.has((words[0] ?? '').toLowerCase().replace(/[.:]+$/u, ''))) words.shift();
+      const name = plainName(words.join(' ')).replace(AND_OTHERS, '');
+      // One bare word after a comma is a place or a department ("through Collector, Unnao").
+      const place = index > 0 && titled === null && !/\s/u.test(name);
+      if (longEnough(name) && !place && (titled !== null || !INSTITUTION.test(name))) return [name];
+    }
+    return [];
+  });
 
 /** An address typed into the name field. A single place name is left alone: "r/o Lucknow" must not hide the Bench. */
 const addressesIn = (typed: string): string[] =>
@@ -405,7 +434,8 @@ export function buildMaskMapFromParties(parties: Pick<Party, 'id' | 'name' | 'al
   ordered.forEach((party, index) => { for (const raw of typedOf(party).flatMap(ownNamesIn)) add(raw, tokenFor(index + 1)); });
   // A relative who is no party gets a number of their own after the parties, so they stay hidden and stay themselves.
   let next = ordered.length + 1;
-  for (const raw of [...ordered.flatMap(typedOf).flatMap(relativesIn), ...ordered.flatMap(typedOf).flatMap(addressesIn)]) {
+  for (const raw of [...ordered.flatMap(typedOf).flatMap(relativesIn), ...ordered.flatMap(typedOf).flatMap(throughIn),
+    ...ordered.flatMap(typedOf).flatMap(addressesIn)]) {
     if (add(raw, tokenFor(next))) next += 1;
   }
   return { entries };
