@@ -429,7 +429,8 @@ describe('an alias that ends or begins with punctuation (point 1, blocker)', () 
     for (const [text] of CASES) {
       if (text === 'R said nothing' || text === 'signed by Mirel. Tandakar then') continue
       const hits = findUnmasked(mask(text, m()), m())
-      expect(hits, text).toEqual([])
+      // Two names written as one word stay readable, so that form is refused as well.
+      expect(hits, text).toEqual(text.startsWith('MirelTandakar') ? ['Mirel Tandakar'] : [])
     }
   })
   it('never finds the letters of a punctuation alias inside a longer word', () => {
@@ -609,17 +610,24 @@ describe('the guard reads a text as the eye does', () => {
     ['a line break before the name', 'Signed by\nMirel Tandakar\ntoday.'],
     ['a control character between the words', 'Signed by Mirel\u0003Tandakar today.'],
     ['a heading in spaced letters', 'M I R E L  T A N D A K A R, the petitioner'],
+    ['a space inside a word', 'Signed by Mirel Tan dakar today.'],
+    ['a tab inside a word', 'Signed by Mirel Tan\tdakar today.'],
+    ['a carriage return inside a word', 'Signed by Mirel Tan\rdakar today.'],
+    ['a line separator inside a word', 'Signed by Mirel Tan\u2028dakar today.'],
+    ['a spaced hyphen', 'Signed by Mirel Tan - dakar today.'],
+    ['a half-spaced heading', 'MIREL T A N D A K A R, the petitioner'],
     ['a heading in spaced letters with one space throughout', 'M I R E L T A N D A K A R, the petitioner'],
   ])('finds a name behind %s in the request body', (_label, typed) => {
     const map = buildMaskMapFromParties([{ id: 'p1', name: 'Mirel Tandakar', aliases: [], order: 0 }])
     expect(findUnmasked(JSON.stringify({ text: typed }), map)).toEqual(['Mirel Tandakar'])
     const body = JSON.stringify(maskDeep({ text: typed }, map))
-    expect(!/tan[-\s]*(?:\\n)?dakar|t a n d a k a r/i.test(body) || findUnmasked(body, map).length === 1).toBe(true)
+    expect(!/tan[^a-z]*(?:\\[nrt])?[^a-z]*dakar|t a n d a k a r/i.test(body) || findUnmasked(body, map).length === 1).toBe(true)
   })
 
   it.each(['The order of 3-4-2031 is void.\nThe petitioner prays.', 'A B C D are the annexures.', 'Re-\ninstatement is sought.',
-    'C:\\records\\tandem was opened.', 'The State of U P filed a reply.'])('leaves ordinary text alone: %s', (text) => {
-    const map = buildMaskMapFromParties([{ id: 'p1', name: 'Mirel Tandakar', aliases: ['Ram Nath', 'R.'], order: 0 }])
+    'C:\\records\\tandem was opened.', 'The State of U P filed a reply.',
+    'A N N E X U R E  P-1', 'It is an and not a but.', 'The order was made by the Board; notice was not given.'])('leaves ordinary text alone: %s', (text) => {
+    const map = buildMaskMapFromParties([{ id: 'p1', name: 'Mirel Tandakar', aliases: ['Ram Nath', 'Anne', 'Anand'], order: 0 }])
     expect(findUnmasked(JSON.stringify({ text }), map)).toEqual([])
   })
 

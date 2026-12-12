@@ -54,7 +54,6 @@ const LOOSE_SEPARATOR = '[^\\p{L}\\p{N}]+';
 const DRAWS_NOTHING = /[\p{Cf}\p{Cc}\p{Default_Ignorable_Code_Point}\u0640]/gu;
 const DRAWS_NOTHING_BUT_LINES = /(?![\t\n\r])[\p{Cf}\p{Cc}\p{Default_Ignorable_Code_Point}\u0640]/gu;
 const CUT_WORD = /(?<=[\p{L}\p{M}])(?:[-\u2010\u2011]\s*|[^\S\n]*\n\s*)(?=\p{L})/gu;
-const SPACED_LETTERS = /(?<![\p{L}\p{M}\p{N}])(?:\p{L}\p{M}*[ \u00a0]{1,4}){3,}\p{L}\p{M}*(?![\p{L}\p{M}\p{N}])/gu;
 const JSON_ESCAPE = /\\(?:u([0-9a-fA-F]{4})|([bfnrt"\\/]))/g;
 const ESCAPED: Readonly<Record<string, string>> = { b: '\b', f: '\f', n: '\n', r: '\r', t: '\t' };
 
@@ -76,13 +75,17 @@ const readingsOf = (text: string): string[] => {
   ])];
 };
 
-/** Headings set with spaced letters, each run put together as one word. */
-const spacedLettersOf = (text: string): string[] =>
-  (unescapeJson(text).replace(DRAWS_NOTHING_BUT_LINES, '').normalize('NFC').match(SPACED_LETTERS) ?? [])
-    .map((run) => run.replace(/\s/gu, '').toLowerCase());
-
+// A gap inside a name: a space, a tab, a line break or a dash, as a table, a line end or a heading in spaced letters
+// leaves it. Only a name long enough not to turn up by chance in prose is looked for this way ("an and" is no Anand).
+const GAP = '[\\s\\-\\u2010-\\u2015]{0,4}';
 const lettersOf = (text: string): string =>
-  text.replace(DRAWS_NOTHING, '').normalize('NFC').replace(/[^\p{L}\p{M}\p{N}]/gu, '').toLowerCase();
+  text.replace(DRAWS_NOTHING, '').normalize('NFC').replace(/[^\p{L}\p{M}\p{N}]/gu, '');
+
+/** The name's letters with a gap allowed anywhere, or null for a name too short to be read that way. */
+const gappedPattern = (original: string): string | null => {
+  const letters = Array.from(lettersOf(original));
+  return letters.length < 6 ? null : PLAIN_HEAD_EDGE + letters.map(escapeRegExp).join(GAP) + PLAIN_TAIL_EDGE;
+};
 
 const tokenFor = (n: number): string => `${TOKEN_PREFIX}${String(n)}${TOKEN_SUFFIX}`;
 
@@ -263,7 +266,6 @@ export function findUnmasked(text: string, map: MaskMap): string[] {
   if (text === '') return [];
   // The guard needs no offsets, so it carries no shadow: it looks for every name in each reading of the text.
   const readings = readingsOf(text);
-  const spaced = spacedLettersOf(text);
   const hits: string[] = [];
   const seen = new Set<string>();
   for (const entry of map.entries) {
@@ -276,9 +278,9 @@ export function findUnmasked(text: string, map: MaskMap): string[] {
     // an alias's own end punctuation left optional, so "R" alone is reported even when "R." was registered.
     const patterns = [...new Set([original, original.replace(DRAWS_NOTHING, '')])].filter((name) => name.trim() !== '')
       .map((name) => new RegExp(namePattern(name, true), 'iu'));
-    const letters = lettersOf(original);
-    if (readings.some((reading) => patterns.some((pattern) => pattern.test(reading)))
-      || (letters.length >= 4 && spaced.some((run) => run.includes(letters)))) hits.push(entry.original);
+    const gapped = gappedPattern(original);
+    if (gapped !== null) patterns.push(new RegExp(gapped, 'iu'));
+    if (readings.some((reading) => patterns.some((pattern) => pattern.test(reading)))) hits.push(entry.original);
   }
   return hits;
 }
