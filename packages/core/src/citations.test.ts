@@ -301,16 +301,22 @@ describe('findCitations: a bare year with its volume in brackets', () => {
 
 describe('findCitations: the classic shape needs a round-bracketed year', () => {
   it('takes a round-bracketed year, a volume, a run of capitals and a page', () => {
-    expect(findCitations('As held in (2031) 4 Wibble 567.').map((m) => m.text)).toEqual(['(2031) 4 Wibble 567'])
+    expect(findCitations('As held in (2031) 4 WIBBLE 567.').map((m) => m.text)).toEqual(['(2031) 4 WIBBLE 567'])
   })
 
   it('leaves a bare year or a square-bracketed year alone without a known reporter', () => {
-    for (const text of ['As held in 2031 4 Wibble 567.', 'As held in [2031] 4 Wibble 567.'])
+    for (const text of ['As held in 2031 4 WIBBLE 567.', 'As held in [2031] 4 WIBBLE 567.'])
       expect(findCitations(text)).toEqual([])
   })
 
+  it('reads every reporter word, not only the last', () => {
+    // A filing word anywhere in the run keeps it prose, and a prose word in capitals is not enough to make a run.
+    for (const text of ['As held in (2031) 4 FORM WIBBLE 567.', 'As held in (2031) 4 WIBBLE FORM 567.'])
+      expect(findCitations(text), text).toEqual([])
+  })
+
   it('leaves a round-bracketed year with no volume alone', () => {
-    expect(findCitations('As held in (2031) Wibble 567.')).toEqual([])
+    expect(findCitations('As held in (2031) WIBBLE 567.')).toEqual([])
   })
 
   it('still finds a bare year that carries a known reporter', () => {
@@ -387,3 +393,135 @@ describe('findCitations: matching edge cases', () => {
   })
 })
 
+
+// ---- Third round: a removal needs a reporter that is certainly one, and the page is a whole number. ----
+
+describe('findCitations: the page is a whole number', () => {
+  it('never takes the start of a lettered part or an ordinal as a page', () => {
+    for (const text of ['As held in 2031 SCC 45th.', 'As held in 2031 SCC 45A.',
+      `As held in ${['[2031]', '10', 'SCR', '569b.'].join(' ')}`])
+      expect(findCitations(text), text).toEqual([])
+  })
+
+  it('still takes the page beside a bracketed part or a stop', () => {
+    expect(findCitations('As held in 2031 SCC 45.').map((m) => m.text)).toEqual(['2031 SCC 45'])
+    const withPart = ['(2031)', '2', 'SCC', '(Cri)', '176'].join(' ')
+    expect(findCitations(`As held in ${withPart}.`).map((m) => m.text)).toEqual([withPart])
+  })
+})
+
+describe('stripUnlisted: ordinary text from the third-round reviews is kept whole', () => {
+  const sentences = (): string[] => [
+    // r3-op7 #2
+    'The judgment dated 12 March 2019 ADJ Court No. 3 Lucknow passed is impugned.',
+    'By order dated 12 March 2019 ADJ 3 Lucknow dismissed the appeal.',
+    'For AY 2019 ITR 4 was filed on time.',
+    'For March 2019 GSTR 3B was filed late.',
+    'In 2019 RD 5 instalments were paid.',
+    'In 2019 CTC 12 lakh was sanctioned.',
+    // the same class, named in the brief
+    'In 2019 ESC 45 complaints were received by the board.',
+    'The 2019 SCW 45 scheme was notified.',
+    'The 2019 ITR 5 return was filed late.',
+    'The appellant filed 2019 CTC 45 pages of the trial record.',
+    'In 2019 CTC 3 certified copies were applied for.',
+    'He was served 2019 RD 45 notices.',
+    'The 2024 ITR 5 return was filed late.',
+    // r3-ds7 #1, the bracket-volume shape
+    'In 2019 (3) NDPS 45 kg of contraband was seized.',
+    'In 2020 (1) MACT 12 was registered.',
+    'In 2018 (2) NIA 45 the charge was framed.',
+    'In 2019 (4) POCSO 12 the statement was recorded.',
+    'In 2019 (1) RTI 45 the information was sought.',
+    // r3-ds7b #5, the classic shape
+    'For assessment year (2024) 12 Form 10 applications were received.',
+    'The scheme (2024) 3 Form 45 was notified.',
+  ]
+
+  it.each(sentences())('keeps every word of "%s"', (text) => {
+    expect(stripAll(text)).toEqual({ text, removed: 0, blocking: 0 })
+  })
+})
+
+describe('stripUnlisted: forty more sentences of ordinary filing text', () => {
+  const sentences = (): string[] => [
+    // petitions and civil suits
+    'The petition is filed under Article 226 for the arrears of the year 2019.',
+    'The cause of action arose on 12 March 2019 at Lucknow.',
+    'The petitioner served a notice under Section 80 CPC on 4 April 2019 and filed the suit.',
+    'Annexure 3 to the petition is the order dated 7 May 2019 passed by the SDM.',
+    'The respondents filed their counter affidavit in 2019 with five annexures.',
+    'The amendment application of 2019 was allowed by the trial court.',
+    'Costs of Rs. 5,000 were awarded in the year 2019.',
+    'The suit was decreed on 3 June 2019 with costs.',
+    'The stay application was rejected on 9 July 2019 by the District Judge.',
+    'The plaintiff examined PW 1 and PW 2 in the court on 8 August 2019.',
+    'Exhibit 12 is the sale deed of 2019 executed at Lucknow.',
+    'The memo of appeal lists three grounds against the decree of 2019.',
+    // revenue and tax
+    'The assessment for the year 2019 was completed under Section 143(3).',
+    'Tax of Rs. 1,20,000 was demanded for AY 2019 on 20 January 2020.',
+    'The return for AY 2019 was filed with the GSTR 1 form in July.',
+    'Form 10 of the Income Tax Rules for AY 2019 was filed on time.',
+    'The penalty for 2019 was levied under Section 271(1)(c).',
+    'The TDS statement for 2019 GSTR 3B was filed late.',
+    'An appeal for 2019 under the GST Act is pending before the tribunal.',
+    'Interest for the period 2019 to 2020 is claimed at 12 per cent.',
+    'The notice under Section 148 was issued in 2019 for AY 2012.',
+    'The refund of 2019 was adjusted against the demand of 2020.',
+    // criminal
+    'The FIR was registered on 5 February 2019 at Kotwali police station.',
+    'The accused was arrested in 2019 and produced before the Magistrate.',
+    'In 2019 PW 4 turned hostile during the trial.',
+    'The charge sheet was filed in 2019 citing 12 witnesses.',
+    'The bail application was rejected by the Sessions Judge for the year 2019.',
+    'Crl. Misc. Application No. 4567 of 2019 was dismissed.',
+    'The dying declaration was recorded on 6 March 2019 by the Naib Tehsildar.',
+    'Two cases of 2019 were clubbed by the High Court.',
+    'Under Section 302 IPC the accused was convicted in 2019.',
+    'The sentence was suspended in 2019 for three months.',
+    // service matters
+    'The employee joined service in 2019 and was confirmed in 2021.',
+    'The termination order of 2019 was challenged by way of a writ petition.',
+    'The enquiry report of 2019 found three charges proved.',
+    'The pension for the year 2019 was revised by the department.',
+    'The promotion of 2019 was denied to 5 employees.',
+    'The seniority list of 2019 was circulated on 2 April 2020.',
+    'The pay scale was revised in 2019 for all Class III posts.',
+    'The transfer order of 2019 was stayed by the tribunal in 2020.',
+  ]
+
+  it('holds exactly forty sentences', () => expect(sentences()).toHaveLength(40))
+
+  it.each(sentences())('keeps every word of "%s"', (text) => {
+    expect(stripAll(text)).toEqual({ text, removed: 0, blocking: 0 })
+  })
+})
+
+// Thirty shapes an advocate writes, with made-up years, volumes and pages, each put together from its parts.
+describe('findCitations: thirty citation shapes are still found whole', () => {
+  const shapes = (): string[] => {
+    const out: string[] = []
+    // A certain reporter counts with a round-bracketed, a square-bracketed or a bare year.
+    const years = ['(2031)', '[2031]', '2031']
+    for (const year of years) for (const token of ['SCC', 'SCR', 'Cri LJ', 'CrLJ', 'AWC']) out.push(`${year} 4 ${token} 777`)
+    // The reporter-first forms, the online series and the neutral citations.
+    out.push(['AIR', 2032, 'SC', 912].join(' '), ['AIRONLINE', 2032, 'SC', 45].join(' '),
+      ['ILR', '(2032)', '1', 'All', '45'].join(' '), ['2033', 'INSC', '1057'].join(' '),
+      ['2033', 'AHC-LKO', '1234'].join(':'), ['MANU', 'UP', '0123', '2031'].join('/'))
+    // The remaining certain reporters, and the ambiguous ones in a citation-shaped run.
+    out.push(['[2034]', '2', 'ALL LR', '56'].join(' '), ['(2034)', '7', 'UPLBEC', '12'].join(' '),
+      ['[2035]', '1', 'LBESR', '90'].join(' '), ['2036', '(3)', 'ADJ', '45'].join(' '),
+      ['(2036)', '410', 'ITR', '1'].join(' '), ['[2037]', '5', 'CTC', '88'].join(' '),
+      ['2037', '(2)', 'ESC', '71'].join(' '), ['(2038)', '12', 'STC', '34'].join(' '),
+      ['2038', '(4)', 'ACC', '12'].join(' '))
+    return out
+  }
+
+  it('holds thirty shapes', () => expect(shapes()).toHaveLength(30))
+
+  it.each(shapes())('finds %s whole and removes it whole', (text) => {
+    expect(findCitations(`As held in ${text}, the order fails.`).map((m) => m.text)).toEqual([text])
+    expect(stripUnlisted(`As held in ${text}, the order fails.`, [], []).text).toBe(`As held in ${REMOVED}, the order fails.`)
+  })
+})

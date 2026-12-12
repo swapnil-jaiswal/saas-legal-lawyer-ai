@@ -460,18 +460,150 @@ describe('unmasking loses no character (point 2)', () => {
     expect(unmask(mask('R. Selk filed', m2), m2)).toBe('Rovan Selk Selk filed')
   })
 
-  it('a soft hyphen or a joiner inside a longer word is no word end', () => {
+  it('a joiner inside a longer word is no word end, and the guard refuses it', () => {
     const m2 = buildMaskMap(['Mirel'])
-    for (const joiner of ['\u00ad', '\u200b', '\u200c', '\u200d', '\u2060', '\ufeff']) {
+    for (const joiner of ['\u00ad', '\u200c', '\u200d', '\u2060']) {
       const longer = `Mirel${joiner}ton`
       expect(mask(longer, m2), joiner).toBe(longer)
-      expect(findUnmasked(longer, m2), joiner).toEqual([])
+      // The guard is looser than the masker: its edge is the neighbouring character itself, so a joiner never
+      // hides a name from it. Refusing is the allowed branch.
+      expect(findUnmasked(longer, m2), joiner).toEqual(['Mirel'])
       expect(unmask(mask(`Mirel${joiner} Tandakar`, m2), m2), joiner).toBe(`Mirel${joiner} Tandakar`)
+    }
+  })
+
+  // A zero-width space and a byte-order mark are word separators, not joiners: they are never part of a word edge.
+  it('a zero-width space or a byte-order mark never hides a name beside it', () => {
+    const m2 = buildMaskMap(['Mirel'])
+    for (const separator of ['\u200b', '\ufeff']) {
+      const masked = mask(`Mirel${separator}ton`, m2)
+      expect(masked, separator).toBe(`[[PARTY_1]]${separator}ton`)
+      expect(findUnmasked(masked, m2), separator).toEqual([])
     }
   })
 
   it('a name split by a comma and a space stays refused by the guard', () => {
     expect(mask('Mirel, Tandakar', m())).toBe('Mirel, Tandakar')
     expect(findUnmasked('Mirel, Tandakar', m())).toEqual(['Mirel Tandakar'])
+  })
+})
+
+// Point 1 (blocker, all three reviews): an invisible character directly beside a registered name must never let the
+// name leave the browser. U+200B and U+FEFF are word separators, so the masker takes the name beside them; the other
+// four may stay inside a word in the masker, and then the guard reports the name and the send is refused.
+const INVISIBLES = ['\u200b', '\u200c', '\u200d', '\u2060', '\ufeff', '\u00ad']
+const SEPARATORS = new Set(['\u200b', '\ufeff'])
+const invisibleFree = (text: string): string => text.replace(/[\u200b-\u200d\u2060\ufeff\u00ad]/gu, ' ')
+
+// The name as a reader sees it once the invisible characters are read as separators: a whole word, not a prefix.
+const readableIn = (text: string, name: string): boolean => {
+  const words = name.normalize('NFC').split(' ').filter((word) => word !== '').map((word) => Array.from(word)
+    .map((char) => char.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')).join('[^\\p{L}\\p{M}\\p{N}]*'))
+  const body = words.join('[^\\p{L}\\p{M}\\p{N}]+')
+  return new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${body}(?![\\p{L}\\p{M}\\p{N}])`, 'iu').test(invisibleFree(text))
+}
+
+const NAMED: [string, string, string, string][] = [
+  // label, name, the word before it, the word after it
+  ['one Latin word', 'Mirel', 'Shri', 'signed'],
+  ['two Latin words', 'Mirel Tandakar', 'Shri', 'signed'],
+  ['one Devanagari word', KHAMIL_DEV, '\u0936\u094d\u0930\u0940', '\u0928\u0947'],
+  ['two Devanagari words', `${KHAMIL_DEV} ${ZORVAN_DEV}`, '\u0936\u094d\u0930\u0940', '\u0928\u0947'],
+]
+
+describe('an invisible character beside a name (blocker 1)', () => {
+  const grid = NAMED.flatMap(([label, name, before, after]) => INVISIBLES.flatMap((joiner) => [
+    [`${label}, ${JSON.stringify(joiner)} before`, `${before}${joiner}${name} ${after}`, name, joiner],
+    [`${label}, ${JSON.stringify(joiner)} after`, `${name}${joiner}${after}`, name, joiner],
+    [`${label}, ${JSON.stringify(joiner)} inside the name`,
+      name.includes(' ') ? name.split(' ').join(joiner) : `${before}${joiner}${name}${joiner}${after}`, name, joiner],
+  ]))
+
+  it.each(grid)('%s', (_label, text, name, joiner) => {
+    const m = buildMaskMap([name])
+    const masked = mask(text, m)
+    const hits = findUnmasked(masked, m)
+    if (SEPARATORS.has(joiner as string)) {
+      // A word separator: the masker reaches the name, so nothing is left for the guard.
+      expect(readableIn(masked, name as string)).toBe(false)
+      expect(hits).toEqual([])
+    } else {
+      // Allowed to stay as typed, never allowed past the guard.
+      expect(hits).toEqual([m.entries[0]!.original])
+      expect(masked).toBe(text)
+    }
+  })
+
+  // An invisible character inside one of the name's own words: the word reads whole on screen, so the name is in
+  // the text. The masker may leave it, the guard must report it.
+  it.each(NAMED.flatMap(([label, name]) => INVISIBLES.flatMap((joiner) => [
+    [`${label} ${JSON.stringify(joiner)} inside the first word`, name.slice(0, 1) + joiner + name.slice(1), name],
+    [`${label} ${JSON.stringify(joiner)} inside the last word`, `${name.slice(0, -1)}${joiner}${name.slice(-1)}`, name],
+  ])))('%s', (_label, split, name) => {
+    const m = buildMaskMap([name as string])
+    expect(findUnmasked(split as string, m)).toEqual([m.entries[0]!.original])
+  })
+
+  // The property: if the name is still readable once the invisible characters are read as separators, the guard
+  // reports it. A name that leaks is a name that is readable; the guard never lets one through silently.
+  it('reports every name that stays readable, over names, joiners and neighbours', () => {
+    const offenders: string[] = []
+    for (const [, name, before, after] of NAMED) {
+      const m = buildMaskMap([name])
+      for (const joiner of INVISIBLES) {
+        for (const glue of ['', ' ', '.']) {
+          for (const text of [`${before}${joiner}${glue}${name}${glue}${after}`, `${name}${joiner}${glue}${after}`,
+            `${before}${glue}${name}${joiner}${glue}${after}`, `${name}${joiner}${before}`, `${name}${glue}${after}${joiner}`,
+            `${before} ${name.slice(0, 1)}${joiner}${name.slice(1)} ${after}`, `${before} ${name.slice(0, -1)}${joiner}${name.slice(-1)}`]) {
+            const masked = mask(text, m)
+            if (!readableIn(masked, name)) continue
+            if (findUnmasked(masked, m).length === 0) offenders.push(`${JSON.stringify(text)} → ${JSON.stringify(masked)}`)
+          }
+        }
+      }
+    }
+    expect(offenders).toEqual([])
+  })
+
+  it('never lets a name through on the serialised body the guard reads', () => {
+    const m = buildMaskMapFromParties([{ id: 'p', name: 'Mirel Tandakar', aliases: [], order: 1 }])
+    for (const joiner of INVISIBLES) {
+      const body = JSON.stringify(maskDeep({ text: `Deponent${joiner}Mirel Tandakar signed.` }, m))
+      const hits = findUnmasked(body, m)
+      if (SEPARATORS.has(joiner)) {
+        expect(readableIn(body, 'Mirel Tandakar'), JSON.stringify(joiner)).toBe(false)
+        expect(hits).toEqual([])
+      } else {
+        expect(hits, JSON.stringify(joiner)).toEqual(['Mirel Tandakar'])
+      }
+    }
+  })
+})
+
+describe('the guard reads a text as the eye does', () => {
+  const INVISIBLES = [0x200b, 0x200c, 0x200d, 0x200e, 0x200f, 0x061c, 0x202a, 0x202e, 0x2060, 0x2063, 0x2068, 0x2069, 0x034f,
+    0x180e, 0xfe0f, 0xfeff, 0x00ad, 0xe0020].map((code) => String.fromCodePoint(code))
+  const NAMES = ['Mirel Tandakar', 'Zorvan', '\u0631\u06cc\u062d\u0627\u0646 \u062e\u0627\u0646', '\u0930\u093e\u092e \u0928\u093e\u0925', 'Ren\u00e9e Duval']
+
+  it('reports a name with any invisible character at any place in it or beside it', () => {
+    const missed: string[] = []
+    for (const name of NAMES) {
+      const map = buildMaskMapFromParties([{ id: 'p1', name, aliases: [], order: 0 }])
+      const letters = Array.from(name)
+      for (const invisible of INVISIBLES) {
+        for (let at = 0; at <= letters.length; at += 1) {
+          const typed = letters.slice(0, at).join('') + invisible + letters.slice(at).join('')
+          const body = JSON.stringify(maskDeep({ text: `Signed by ${typed} today.` }, map))
+          const clean = body.replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, '')
+          if (clean.includes(name) && findUnmasked(body, map).length === 0) missed.push(`${name} ${invisible.codePointAt(0)?.toString(16) ?? ''} ${String(at)}`)
+        }
+      }
+    }
+    expect(missed).toEqual([])
+  })
+
+  it('says nothing about a text with invisible characters and no name', () => {
+    const map = buildMaskMapFromParties([{ id: 'p1', name: 'Mirel Tandakar', aliases: ['R.'], order: 0 }])
+    for (const invisible of INVISIBLES) expect(findUnmasked(`The${invisible} order ${invisible}is void.`, map)).toEqual([])
   })
 })

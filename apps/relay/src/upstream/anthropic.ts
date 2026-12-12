@@ -130,19 +130,39 @@ const outputBegun = (blocks: unknown[]): boolean =>
     if (isNonEmptyString(block.text)) return true
     if (block.type === 'tool_use') return true
     if (block.type === 'thinking' && isNonEmptyString(block.thinking)) return true
+    // Encrypted thinking is output the caller cannot read, so it was written and is billed.
+    if (block.type === 'redacted_thinking' && isNonEmptyString(block.data)) return true
     return false
   })
 
 /**
+ * True when every block is one this adapter reads, with the payload that block carries. A null, a string, a block of
+ * an unknown type or a block missing its own field is not the documented shape, so a refusal that carries one proves
+ * nothing about billing.
+ */
+const recognisedBlocks = (blocks: unknown[]): boolean =>
+  blocks.every((block) => {
+    if (!isRecord(block)) return false
+    switch (block.type) {
+      case 'text': return typeof block.text === 'string'
+      case 'thinking': return typeof block.thinking === 'string'
+      case 'redacted_thinking': return typeof block.data === 'string'
+      case 'tool_use': return true
+      default: return false
+    }
+  })
+
+/**
  * Answer for a Messages refusal. A refusal is HTTP 200. Output already begun, and the listed pre-output
- * categories, are billed. Only a reply that carries the whole documented shape — a content array (it may be empty),
- * stop_reason 'refusal', a readable refusal in stop_details and no output produced — proves the call was free.
- * A missing, null or non-array content, or any other stop_reason, makes the reply incomplete, so its billing is
- * unknown and the reserved amount is settled in full (decision E6).
+ * categories, are billed. Only a reply that carries the whole documented shape — a content array (it may be empty)
+ * of recognised blocks, stop_reason 'refusal', a readable refusal in stop_details and no output produced — proves the
+ * call was free. A missing, null or non-array content, a block of an unreadable shape, or any other stop_reason,
+ * makes the reply incomplete, so its billing is unknown and the reserved amount is settled in full (decision E6).
  */
 const mapRefusal = (reply: Record<string, unknown>): Failure => {
   const category = readRefusalCategory(reply)
   if (!Array.isArray(reply.content)) return failureUnknown('refusal', 200, false)
+  if (!recognisedBlocks(reply.content)) return failureUnknown('refusal', 200, false)
   const billed = outputBegun(reply.content)
     || (typeof category === 'string' && BILLED_PRE_OUTPUT_REFUSALS.has(category))
   if (billed) return failureWithUsage('refusal', 200, false, readUsage(reply.usage))

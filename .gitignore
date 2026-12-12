@@ -7,6 +7,9 @@ dist/
 .env
 .env.*
 !.env.example
+# The site's production settings are public addresses only: the relay URL the owner created and a comment where
+# the client id goes. Every other .env file stays ignored.
+!.env.production
 coverage/
 playwright-report/
 test-results/

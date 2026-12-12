@@ -1,5 +1,6 @@
 # Relay configuration. Placeholder ids only: real KV ids stay out of the repository.
-name = "arzi-relay"
+# Local work only. The name differs from production, so a deploy without "--env production" can never replace it.
+name = "arzi-relay-local"
 main = "src/index.ts"
 compatibility_date = "2026-01-01"
 workers_dev = false
@@ -25,7 +26,7 @@ new_sqlite_classes = ["UsageLedgerDO"]
 
 [vars]
 GOOGLE_CLIENT_ID = "placeholder.apps.googleusercontent.com"
-# Default dev origins of the site (vite). Production origins are set per deployment.
+# Default dev origins of the site (vite). The public origin is set in the production environment below.
 ALLOWED_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173"
 # Limits shape the relay reads. modelSpendCeilingMicroUsd is per month and global: 20 US dollars.
 # ikSpendCapMicroUsdPerAccount = 0 keeps Indian Kanoon off until the owner sets a cap;
@@ -46,4 +47,46 @@ MODEL_CONFIG_JSON = "{\"drafting\":\"model-id-drafting\",\"light\":\"model-id-li
 PRICES_JSON = "{\"models\":{},\"ik\":{\"searchMicroUsd\":0,\"metaMicroUsd\":0,\"docMicroUsd\":0,\"fragmentMicroUsd\":0}}"
 # IK_CONFIG_JSON holds the Indian Kanoon address, paths, timeout, attribution and licence terms.
 # approved = false keeps the four /v1/ik routes at 503 not_configured until you have read the terms yourself.
+IK_CONFIG_JSON = "{\"baseUrl\":\"https://api.example.com\",\"paths\":{\"search\":\"/search\",\"meta\":\"/docmeta/{docId}\",\"doc\":\"/doc/{docId}\",\"fragment\":\"/docfragment/{docId}\"},\"timeoutMs\":15000,\"attribution\":{\"text\":\"Placeholder attribution\",\"url\":\"https://example.com/attribution\"},\"terms\":{\"approved\":false,\"allowModelTransfer\":false,\"allowSessionCache\":false}}"
+
+# ---------------------------------------------------------------------------------------------------------------
+# Production.
+#
+# Wrangler does not carry vars or bindings into an environment, so this block repeats every one production needs.
+# `npx wrangler deploy --env production` deploys this block and only this block; the top level above stays for
+# local work (the dev origins, and no workers.dev address).
+#
+# The ids stay placeholders. The owner replaces them for the production namespaces on his own machine and does not
+# commit that change, because this repository is public.
+
+[env.production]
+name = "arzi-relay"
+workers_dev = true
+
+[[env.production.kv_namespaces]]
+binding = "ARZI_KV"
+id = "placeholder-arzi-kv-id"
+
+[[env.production.kv_namespaces]]
+binding = "ARZI_PROMPTS"
+id = "placeholder-arzi-prompts-id"
+
+[[env.production.durable_objects.bindings]]
+name = "USAGE_LEDGER"
+class_name = "UsageLedgerDO"
+
+# Production has its own Durable Object database, so it needs the migration as well.
+[[env.production.migrations]]
+tag = "v1"
+new_sqlite_classes = ["UsageLedgerDO"]
+
+[env.production.vars]
+GOOGLE_CLIENT_ID = "placeholder.apps.googleusercontent.com"
+# The only origin the public site is served from, and no localhost: a development machine reaches the relay with
+# `npx wrangler dev`, which runs the top level.
+ALLOWED_ORIGINS = "https://arzi-cjf.pages.dev"
+LIMITS_JSON = "{\"draftsPerMonth\":10,\"summaryReviewPerMonth\":15,\"pagesPerDocument\":150,\"followUpsPerDocument\":15,\"followUpWarnRemaining\":3,\"modelSpendCeilingMicroUsd\":20000000,\"ikSpendCapMicroUsdPerAccount\":0}"
+RELEASE_VERSION = "0.0.0"
+MODEL_CONFIG_JSON = "{\"drafting\":\"model-id-drafting\",\"light\":\"model-id-light\",\"anthropicVersion\":\"placeholder-version\",\"timeoutMs\":120000,\"messagesUrl\":\"https://api.example.com/v1/messages\",\"maxInputTokens\":{\"model-id-drafting\":200000,\"model-id-light\":200000},\"outputMode\":\"json_schema\"}"
+PRICES_JSON = "{\"models\":{},\"ik\":{\"searchMicroUsd\":0,\"metaMicroUsd\":0,\"docMicroUsd\":0,\"fragmentMicroUsd\":0}}"
 IK_CONFIG_JSON = "{\"baseUrl\":\"https://api.example.com\",\"paths\":{\"search\":\"/search\",\"meta\":\"/docmeta/{docId}\",\"doc\":\"/doc/{docId}\",\"fragment\":\"/docfragment/{docId}\"},\"timeoutMs\":15000,\"attribution\":{\"text\":\"Placeholder attribution\",\"url\":\"https://example.com/attribution\"},\"terms\":{\"approved\":false,\"allowModelTransfer\":false,\"allowSessionCache\":false}}"

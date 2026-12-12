@@ -231,4 +231,33 @@ describe('callAnthropic outcomes', () => {
     const o = failed(await callAnthropic(call(), deps))
     expect(o).toMatchObject({ kind: 'refusal', billing: 'usage' }); clean(o)
   })
+
+  // Point 4: a reply with counted usage whose blocks are not every one a recognised object is never free. Only a
+  // complete refusal in the documented shape, with no such block, releases the reservation.
+  it.each([
+    ['a null block', { content: [null] }],
+    ['a string block', { content: ['text'] }],
+    ['a block of an unknown type', { content: [{ type: 'brand_new_block', value: 1 }] }],
+    ['a block with no type', { content: [{ text: '' }] }],
+    ['a text block with no text', { content: [{ type: 'text', text: null }] }],
+    ['a block beside an unknown one', { content: [{ type: 'text', text: '' }, { type: 'brand_new_block' }] }],
+  ])('a refusal with %s and counted usage settles in full', async (_label, extra) => {
+    const { deps } = setup(json(200, { type: 'message', role: 'assistant', stop_reason: 'refusal', usage,
+      stop_details: { type: 'refusal', category: null }, ...extra }))
+    const o = failed(await callAnthropic(call(), deps))
+    expect(o).toMatchObject({ kind: 'refusal', status: 200, billing: 'unknown' }); clean(o)
+  })
+
+  it('a refusal whose only block is encrypted thinking is billed, not released', async () => {
+    const { deps } = setup(json(200, { type: 'message', role: 'assistant', usage, stop_reason: 'refusal',
+      content: [{ type: 'redacted_thinking', data: 'ciphertext' }], stop_details: { type: 'refusal', category: null } }))
+    const o = failed(await callAnthropic(call(), deps))
+    expect(o).toMatchObject({ kind: 'refusal', billing: 'usage', usage: { inputTokens: 120, outputTokens: 34 } }); clean(o)
+  })
+
+  it('a refusal whose blocks are all empty text is still released', async () => {
+    const { deps } = setup(json(200, { type: 'message', role: 'assistant', usage, stop_reason: 'refusal',
+      content: [{ type: 'text', text: '' }], stop_details: { type: 'refusal', category: null } }))
+    expect(failed(await callAnthropic(call(), deps))).toMatchObject({ kind: 'refusal', billing: 'none' })
+  })
 })
