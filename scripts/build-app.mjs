@@ -6,7 +6,9 @@
  *
  * Stage 0 owns the scaffolding only. apps/web/src/main.tsx and
  * apps/relay/src/index.ts belong to the wiring pieces, so the build prints a
- * notice and exits 0 instead of failing. A later stage removes the skip.
+ * notice and exits 0 instead of failing. Setting ARZI_REQUIRE_BUNDLES=1 turns
+ * that notice into a failure, so a stage that ships an entry cannot silently
+ * skip its bundle; CI leaves it unset until the surface stage wires them.
  */
 
 import { spawnSync } from 'node:child_process'
@@ -37,6 +39,10 @@ if (!app || !Object.hasOwn(APPS, app)) {
 const { workspace, entry } = APPS[app]
 
 if (!existsSync(join(repoRoot, entry))) {
+  if (process.env.ARZI_REQUIRE_BUNDLES === '1') {
+    console.error(`MISSING ${app} entry`)
+    process.exit(1)
+  }
   console.log(`SKIPPED ${app} bundle: entry absent (stage 0)`)
   process.exit(0)
 }

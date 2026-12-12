@@ -2,6 +2,7 @@ import { defineConfig } from 'vitest/config'
 
 export default defineConfig({
   test: {
+    // Global only: vitest rejects passWithNoTests inside a project entry.
     passWithNoTests: true,
     projects: [
       {
@@ -9,7 +10,6 @@ export default defineConfig({
           name: 'core',
           environment: 'node',
           include: ['packages/core/src/**/*.test.ts'],
-          passWithNoTests: true,
         },
       },
       {
@@ -17,7 +17,6 @@ export default defineConfig({
           name: 'relay',
           environment: 'node',
           include: ['apps/relay/src/**/*.test.ts'],
-          passWithNoTests: true,
         },
       },
       {
@@ -25,7 +24,6 @@ export default defineConfig({
           name: 'scripts',
           environment: 'node',
           include: ['scripts/**/*.test.ts'],
-          passWithNoTests: true,
         },
       },
       {
@@ -35,7 +33,6 @@ export default defineConfig({
           include: ['apps/web/src/**/*.test.{ts,tsx}'],
           setupFiles: ['apps/web/src/test-setup.ts'],
           globals: true,
-          passWithNoTests: true,
         },
       },
     ],

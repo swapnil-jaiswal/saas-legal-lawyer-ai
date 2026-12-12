@@ -3,6 +3,11 @@ import { defineConfig, devices } from '@playwright/test'
 const port = process.env.ARZI_WEB_PORT ?? '5173'
 const baseURL = `http://127.0.0.1:${port}`
 
+/** The inherited environment with undefined entries dropped, so `env` is a plain string map. */
+const inheritedEnv = Object.fromEntries(
+  Object.entries(process.env).filter(([, value]) => value !== undefined),
+) as Record<string, string>
+
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: false,
@@ -21,8 +26,14 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: 'npm run dev -w @arzi/web -- --port ${ARZI_WEB_PORT:-5173}',
+    command:
+      'npm run dev -w @arzi/web -- --host 127.0.0.1 --port ${ARZI_WEB_PORT:-5173} --strictPort',
     url: baseURL,
+    env: {
+      ...inheritedEnv,
+      VITE_RELAY_URL: 'http://127.0.0.1:8787',
+      VITE_GOOGLE_CLIENT_ID: 'test-client.apps.example',
+    },
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
   },
