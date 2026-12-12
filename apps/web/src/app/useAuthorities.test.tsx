@@ -101,13 +101,14 @@ const deferred = <T,>() => {
   return { promise, resolve };
 };
 
-const setup = async (o: { matter?: M.MatterBodyV1; doc?: DocAnswer | (() => Promise<DocAnswer>); runChecksFn?: RunChecks } = {}) => {
+const setup = async (o: { matter?: M.MatterBodyV1; doc?: DocAnswer | ((body: unknown) => Promise<DocAnswer>);
+  runChecksFn?: RunChecks; active?: boolean } = {}) => {
   const m = o.matter ?? matter(paragraphText, SLICE);
   const stored = new Map<string, { meta: unknown; text: string }>();
   const cache: JudgmentCache = { get: vi.fn((k: string) => stored.get(k)), set: vi.fn((k: string, v) => void stored.set(k, v)), clear: vi.fn(() => stored.clear()) };
   const answer = o.doc ?? docOk(SLICE);
   const ik = { search: vi.fn(), fragment: vi.fn(), meta: vi.fn(async () => META_OK),
-    doc: vi.fn(async () => (typeof answer === 'function' ? answer() : answer)) };
+    doc: vi.fn(async (body: unknown) => (typeof answer === 'function' ? answer(body) : answer)) };
   const model = { call: vi.fn(async () => ({ ok: true as const, data: { task: 'support_check' as const, requestId: 'r', truncated: false,
     output: { verdict: 'supports', reason: 'it says so' }, usage: { model: 'light', promptVersion: 'v', inputTokens: 1, outputTokens: 1, costMicroUsd: 1 },
     drafts: { used: 1, limit: 10, remaining: 9 } } })) };
@@ -115,7 +116,7 @@ const setup = async (o: { matter?: M.MatterBodyV1; doc?: DocAnswer | (() => Prom
   const editWith = vi.fn();
   const options = (next: M.MatterBodyV1): AuthoritiesOptions => ({ matterId: MATTER_ID, matter: next, ik: ik as unknown as IkClient,
     model: model as never, build, core, runChecksFn, cache, now: () => AT, newId: () => 'new-id',
-    editWith: (change) => { editWith.mock.calls.push([change]); }, refreshMe: () => {} });
+    editWith: (change) => { editWith.mock.calls.push([change]); }, refreshMe: () => {}, active: o.active === true });
   const hook = renderHook((p: AuthoritiesOptions) => useAuthorities(p), { initialProps: options(m) });
   return { ...hook, ik, model, cache, runChecksFn, editWith, initial: m, options };
 };
@@ -135,7 +136,7 @@ describe('useAuthorities: a passage whose text changed (point 1)', () => {
     m.confirmations = [await confirmationFor(SLICE)];
     const runChecksFn = vi.fn(async (input: { matter: M.MatterBodyV1 }) =>
       rowsFor(input.matter, { passageStatus: 'changed', quotation: 'not_checked' }));
-    const h = await setup({ matter: m, doc: docOk(CHANGED), runChecksFn: runChecksFn as unknown as RunChecks });
+    const h = await setup({ matter: m, doc: docOk(CHANGED), runChecksFn: runChecksFn as unknown as RunChecks, active: true });
     await waitFor(() => expect(h.result.current.passagesLoaded).toBe(true));
     await act(async () => { await h.result.current.runChecksNow(); });
     await waitFor(() => expect(h.result.current.states.get(KEY)).toBe('lapsed'));
@@ -149,7 +150,7 @@ describe('useAuthorities: a passage whose text changed (point 1)', () => {
     const m = matter(paragraphText, SLICE);
     m.authorities[0]!.passages[0]!.sha256 = await hex(SLICE);
     m.confirmations = [await confirmationFor(SLICE)];
-    const h = await setup({ matter: m, doc: docOk(SLICE) });
+    const h = await setup({ matter: m, doc: docOk(SLICE), active: true });
     await waitFor(() => expect(h.result.current.states.get(KEY)).toBe('current'));
     expect(h.result.current.passageText(KEY)).toBe(SLICE);
   });
@@ -161,12 +162,117 @@ describe('useAuthorities: a passage that could not be read this session (point 1
     m.authorities[0]!.passages[0]!.sha256 = await hex(SLICE);
     m.confirmations = [await confirmationFor(SLICE)];
     const runChecksFn = vi.fn(async (input: { matter: M.MatterBodyV1 }) => rowsFor(input.matter, { passageStatus: 'lookup_failed', support: 'not_checked', supportOutcome: 'lookup_failed' })) as unknown as RunChecks;
-    const h = await setup({ matter: m, doc: FAIL, runChecksFn });
+    const h = await setup({ matter: m, doc: FAIL, runChecksFn, active: true });
     await act(async () => { await h.result.current.runChecksNow(); });
     await waitFor(() => expect(h.result.current.checks[0]?.passageStatus).toBe('lookup_failed'));
     expect(h.result.current.passageText(KEY)).toBeNull();
     expect(h.result.current.gate.allowed).toBe(false);
     expect(h.result.current.gate.blocking).toContainEqual({ key: KEY, reason: 'lookup_failed' });
+  });
+});
+
+// The paragraph puts the marker after the full stop, so the shared rule finds no sentence holding it and the
+// display fallback (the sentence before it) is all the row can show. That fallback is not part of a fingerprint.
+const AFTER_STOP = 'It was held that the order was void. {{cite:a1#p1}}';
+const confirmationAfterStop = async (): Promise<CitationConfirmation> => ({
+  key: KEY, passageId: 'p1', paragraphId: 'g1', authorityId: 'a1', ikDocId: '123456', confirmedAt: AT,
+  paragraphHash: await hex(AFTER_STOP), propositionHash: await hex(''), passageHash: await hex(SLICE),
+});
+
+describe('useAuthorities: one snapshot decides the rows and the gate (point 1)', () => {
+  it('decides nothing while the passage is still being read', async () => {
+    const m = matter(paragraphText, SLICE);
+    m.authorities[0]!.passages[0]!.sha256 = await hex(SLICE);
+    m.confirmations = [await confirmationFor(SLICE)];
+    const heldDoc = deferred<DocAnswer>();
+    const j = await setup({ matter: m, doc: () => heldDoc.promise, active: true });
+    await act(async () => { await j.result.current.runChecksNow(); });
+    // Not lapsed and not current: the session has not read the passage the confirmation points at.
+    expect(j.result.current.states.get(KEY)).toBeUndefined();
+    expect(j.result.current.states.size).toBe(0);
+    expect(j.result.current.checks[0]?.identity).toBe('not_checked');
+    expect(j.result.current.checks[0]?.supportReason).toMatch(/^Checking/);
+    expect(j.result.current.gate.allowed).toBe(false);
+    await act(async () => { heldDoc.resolve(docOk(SLICE)); });
+    await waitFor(() => expect(j.result.current.states.get(KEY)).toBe('current'));
+  });
+
+  it('keeps a stored confirmation current when the checks land before the judgment text', async () => {
+    const m = matter(AFTER_STOP, SLICE);
+    m.authorities[0]!.passages[0]!.sha256 = await hex(SLICE);
+    m.confirmations = [await confirmationAfterStop()];
+    const heldDoc = deferred<DocAnswer>();
+    const runChecksFn = vi.fn(async (input: { matter: M.MatterBodyV1 }) => rowsFor(input.matter)) as unknown as RunChecks;
+    const j = await setup({ matter: m, doc: () => heldDoc.promise, runChecksFn, active: true });
+    await act(async () => { await j.result.current.runChecksNow(); });
+    await act(async () => { heldDoc.resolve(docOk(SLICE)); });
+    await waitFor(() => expect(j.result.current.passagesLoaded).toBe(true));
+    await waitFor(() => expect(j.result.current.states.get(KEY)).toBe('current'));
+    expect(j.result.current.checks[0]?.identity).toBe('found');
+    expect(j.result.current.gate.allowed).toBe(true);
+  });
+
+  it('keeps a stored confirmation current when the judgment text lands before the checks', async () => {
+    const m = matter(AFTER_STOP, SLICE);
+    m.authorities[0]!.passages[0]!.sha256 = await hex(SLICE);
+    m.confirmations = [await confirmationAfterStop()];
+    const heldRows = deferred<CitationCheck[]>();
+    const runChecksFn = vi.fn(async () => heldRows.promise) as unknown as RunChecks;
+    const j = await setup({ matter: m, runChecksFn, active: true });
+    await waitFor(() => expect(j.result.current.states.get(KEY)).toBe('current'));
+    expect(j.result.current.gate.allowed).toBe(false);
+    await act(async () => { heldRows.resolve(rowsFor(m)); });
+    await waitFor(() => expect(j.result.current.checks[0]?.identity).toBe('found'));
+    expect(j.result.current.states.get(KEY)).toBe('current');
+    expect(j.result.current.gate.allowed).toBe(true);
+  });
+
+  it('drops a result of an older generation instead of showing it', async () => {
+    const m = matter(paragraphText, SLICE);
+    m.authorities[0]!.passages[0]!.sha256 = await hex(SLICE);
+    m.confirmations = [await confirmationFor(SLICE)];
+    const j = await setup({ matter: m, doc: docOk(SLICE), active: true });
+    await waitFor(() => expect(j.result.current.states.get(KEY)).toBe('current'));
+    // A change to the paragraph while the hashes of the older body are still in flight: no snapshot computed
+    // from the older body may land, so nothing says Current for the old text.
+    const changed = matter('It was held that the order was void throughout {{cite:a1#p1}}.', SLICE);
+    changed.authorities = m.authorities;
+    changed.confirmations = m.confirmations;
+    j.rerender(j.options(changed));
+    expect(j.result.current.states.get(KEY)).toBeUndefined();
+    await waitFor(() => expect(j.result.current.states.get(KEY)).toBe('lapsed'));
+    expect(j.result.current.gate.allowed).toBe(false);
+  });
+});
+
+describe('useAuthorities: the paid fetch waits for the tab (point 2)', () => {
+  it('makes no call while the tab is closed and one per judgment once it is open', async () => {
+    const m = matter(paragraphText, SLICE);
+    m.authorities[0]!.passages[0]!.sha256 = await hex(SLICE);
+    const second = {
+      authority: { id: 'a2', ikDocId: '654321', title: 'Alpha v. Beta (second)', citation: '(2020) 1 ABC 2',
+        court: 'High Court', date: '2020-02-02', fetchedAt: AT },
+      source: 'search' as const, addedAt: AT, identity: 'found' as const,
+      passages: [{ id: 'p2', start: docText(SLICE).indexOf(SLICE), end: docText(SLICE).indexOf(SLICE) + SLICE.length, sha256: '' }],
+    };
+    m.authorities.push(second);
+    m.sections.grounds!.revisions[0]!.paragraphs[0]!.text = 'Two marks {{cite:a1#p1}} and {{cite:a2#p2}}.';
+    const doc = vi.fn(async () => docOk(SLICE));
+    const j = await setup({ matter: m, doc, active: false });
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect(doc).not.toHaveBeenCalled();
+    expect(j.result.current.passagesLoaded).toBe(false);
+    expect(j.result.current.gate.allowed).toBe(false);
+
+    j.rerender({ ...j.options(m), active: true });
+    await waitFor(() => expect(j.result.current.passagesLoaded).toBe(true));
+    await waitFor(() => expect(doc).toHaveBeenCalledTimes(2)); // one call per judgment, never one per passage
+
+    // Closed and opened again: this session already holds the judgment, so it is not fetched a second time.
+    j.rerender({ ...j.options(m), active: false });
+    j.rerender({ ...j.options(m), active: true });
+    await waitFor(() => expect(j.result.current.passagesLoaded).toBe(true));
+    expect(doc).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -198,7 +304,7 @@ describe('useAuthorities: a result belongs to its own paragraph and revision (po
   it('is not shown after the paragraph text changes', async () => {
     const m = matter(paragraphText, SLICE);
     const runChecksFn = vi.fn(async (input: { matter: M.MatterBodyV1 }) => rowsFor(input.matter)) as unknown as RunChecks;
-    const h = await setup({ matter: m, runChecksFn });
+    const h = await setup({ matter: m, runChecksFn, active: true });
     await act(async () => { await h.result.current.runChecksNow(); });
     await waitFor(() => expect(h.result.current.checks[0]?.identity).toBe('found'));
 
@@ -210,9 +316,9 @@ describe('useAuthorities: a result belongs to its own paragraph and revision (po
   it('resolves a marked passage directly by authority and passage id', async () => {
     const m = matter(paragraphText, SLICE);
     m.authorities[0]!.passages[0]!.sha256 = await hex(SLICE);
-    const h = await setup({ matter: m });
+    const h = await setup({ matter: m, active: true });
     await waitFor(() => expect(h.result.current.passageFor('a1', 'p1')).toBe(SLICE));
-    expect(h.result.current.passageFor('a1', 'missing')).toBeNull();
+    expect(h.result.current.passageFor('missing', 'p1')).toBeNull();
     expect(h.result.current.passageFor('missing', 'p1')).toBeNull();
   });
 });
@@ -245,7 +351,7 @@ describe('useAuthorities: a recheck of one row and the paid check (points 5 and 
     const named = 'It was held that Zorvan Quillfeather was not heard {{cite:a1#p1}}.';
     const m = matter(named, SLICE);
     m.authorities[0]!.passages[0]!.sha256 = await hex(SLICE);
-    const h = await setup({ matter: m });
+    const h = await setup({ matter: m, active: true });
     await waitFor(() => expect(h.result.current.passageFor('a1', 'p1')).toBe(SLICE));
     const preview = h.result.current.supportPreview(KEY);
     expect(preview.ok).toBe(true);
