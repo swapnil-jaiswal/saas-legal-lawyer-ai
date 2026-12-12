@@ -579,3 +579,31 @@ describe('an invisible character beside a name (blocker 1)', () => {
     }
   })
 })
+
+describe('the guard reads a text as the eye does', () => {
+  const INVISIBLES = [0x200b, 0x200c, 0x200d, 0x200e, 0x200f, 0x061c, 0x202a, 0x202e, 0x2060, 0x2063, 0x2068, 0x2069, 0x034f,
+    0x180e, 0xfe0f, 0xfeff, 0x00ad, 0xe0020].map((code) => String.fromCodePoint(code))
+  const NAMES = ['Mirel Tandakar', 'Zorvan', '\u0631\u06cc\u062d\u0627\u0646 \u062e\u0627\u0646', '\u0930\u093e\u092e \u0928\u093e\u0925', 'Ren\u00e9e Duval']
+
+  it('reports a name with any invisible character at any place in it or beside it', () => {
+    const missed: string[] = []
+    for (const name of NAMES) {
+      const map = buildMaskMapFromParties([{ id: 'p1', name, aliases: [], order: 0 }])
+      const letters = Array.from(name)
+      for (const invisible of INVISIBLES) {
+        for (let at = 0; at <= letters.length; at += 1) {
+          const typed = letters.slice(0, at).join('') + invisible + letters.slice(at).join('')
+          const body = JSON.stringify(maskDeep({ text: `Signed by ${typed} today.` }, map))
+          const clean = body.replace(/[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, '')
+          if (clean.includes(name) && findUnmasked(body, map).length === 0) missed.push(`${name} ${invisible.codePointAt(0)?.toString(16) ?? ''} ${String(at)}`)
+        }
+      }
+    }
+    expect(missed).toEqual([])
+  })
+
+  it('says nothing about a text with invisible characters and no name', () => {
+    const map = buildMaskMapFromParties([{ id: 'p1', name: 'Mirel Tandakar', aliases: ['R.'], order: 0 }])
+    for (const invisible of INVISIBLES) expect(findUnmasked(`The${invisible} order ${invisible}is void.`, map)).toEqual([])
+  })
+})

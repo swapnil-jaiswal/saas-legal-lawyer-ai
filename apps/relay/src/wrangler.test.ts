@@ -174,8 +174,8 @@ const playwrightText = readFileSync(resolve(here, '../../../playwright.config.ts
 // ---------------------------------------------------------------------------------------------------------------
 
 describe('wrangler.toml: the production environment', () => {
-  it('keeps the Worker name and turns on its workers.dev address, and only there', () => {
-    expect(str(toml, 'name')).toBe('arzi-relay')
+  it('gives production its own Worker name and workers.dev address, and only there', () => {
+    expect(str(toml, 'name')).toBe('arzi-relay-local')
     expect(toml.workers_dev).toBe(false)
     expect(str(production, 'name')).toBe('arzi-relay')
     expect(production.workers_dev).toBe(true)

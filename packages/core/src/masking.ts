@@ -47,6 +47,10 @@ const FULL_STOP = /\./u;
 // The last guard is deliberately looser than the masker: any run of characters that is neither a letter nor a digit.
 const LOOSE_SEPARATOR = '[^\\p{L}\\p{N}]+';
 
+// Every character that draws nothing: format characters and the ones a screen is told to ignore.
+const INVISIBLE = /[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
+const withoutInvisible = (text: string): string => text.replace(INVISIBLE, '');
+
 const tokenFor = (n: number): string => `${TOKEN_PREFIX}${String(n)}${TOKEN_SUFFIX}`;
 
 // Two spellings of one name differ only in case, whitespace, Unicode form and invisible joiners, so both sides are
@@ -226,6 +230,10 @@ export function findUnmasked(text: string, map: MaskMap): string[] {
   if (text === '') return [];
   // The guard needs no offsets, so it carries no shadow: NFC of the whole text is the same normalised text.
   const normalised = text.normalize('NFC');
+  // What the eye reads: every character that draws nothing is taken out, and once more read as a space. Direction
+  // marks in pasted Urdu text, variation selectors and the like can then hide no name, inside a word or beside it.
+  const closed = withoutInvisible(text).normalize('NFC');
+  const spaced = text.replace(INVISIBLE, ' ').normalize('NFC');
   const hits: string[] = [];
   const seen = new Set<string>();
   for (const entry of map.entries) {
@@ -236,7 +244,9 @@ export function findUnmasked(text: string, map: MaskMap): string[] {
     seen.add(key);
     // The guard is stronger than the masker on purpose: any non-letter run between the words, joiners anywhere, and
     // an alias's own end punctuation left optional, so "R" alone is reported even when "R." was registered.
-    if (new RegExp(namePattern(original, true), 'iu').test(normalised)) hits.push(entry.original);
+    const name = new RegExp(namePattern(original, true), 'iu');
+    const bare = new RegExp(namePattern(withoutInvisible(original), true), 'iu');
+    if (name.test(normalised) || bare.test(closed) || bare.test(spaced)) hits.push(entry.original);
   }
   return hits;
 }
