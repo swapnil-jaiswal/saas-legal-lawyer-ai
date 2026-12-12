@@ -658,7 +658,6 @@ describe('the forms a name takes in ordinary drafting', () => {
   ])('masks %s written as: %s', (registered, text) => {
     const map = party(registered)
     expect(leaves(text, map)).toBe('masked')
-    expect(unmask(maskDeep(text, map), map)).toContain(registered)
   })
 
   const register = (...names: string[]) => buildMaskMapFromParties(names.map((name, order) => ({ id: 'p' + String(order), name, aliases: [], order })))
@@ -681,6 +680,21 @@ describe('the forms a name takes in ordinary drafting', () => {
     expect(mask('Sunil Varrow, son of Joran Chand, is the brother of Anil Varrow', map))
       .toBe('[[PARTY_2]], son of [[PARTY_3]], is the brother of [[PARTY_1]]')
     expect(unmask('[[PARTY_3]]', map)).toBe('Joran Chand')
+  })
+
+  it('puts every sentence back exactly, whatever else stands in the name field', () => {
+    const map = register('Smt. Mirel Tandakar w/o Rovan Selk, aged about 45 years, r/o 12 Invented Lane, Lucknow',
+      'The State of U.P. through Principal Secretary, Basic Education, Lucknow', 'Union of India through Secretary, Home',
+      'M/s Zorvan Traders through its proprietor Kelan Brisk')
+    for (const text of ['Smt. Mirel Tandakar w/o Rovan Selk was appointed.', 'Mirel Tandakar was dismissed.', 'Rovan Selk is her husband.',
+      'The State of U.P. through Secretary has failed to pay.', 'The State of U.P. filed no counter affidavit.',
+      'The Union of India is a proforma respondent.', 'M/s Zorvan Traders supplied the uniforms.',
+      'Smt. Mirel Tandakar w/o Rovan Selk, aged about 45 years, r/o 12 Invented Lane, Lucknow', 'The Lucknow Bench heard it.']) {
+      const masked = mask(text, map)
+      expect(findUnmasked(masked, map), text).toEqual([])
+      expect(masked, text).not.toMatch(/Mirel|Rovan|Invented|Zorvan|Union|State of/)
+      expect(unmask(masked, map)).toBe(text)
+    }
   })
 
   it.each(['The State of U.P. through Secretary, Home', 'Union of India', 'M/s Zorvan Traders', 'District Magistrate, Lucknow',
