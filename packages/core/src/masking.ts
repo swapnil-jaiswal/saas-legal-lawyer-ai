@@ -30,8 +30,9 @@ const HEAD_EDGE = `(?<!${WORD_EDGE}${JOINER_OPTIONAL})`;
 const TAIL_EDGE = `(?!${JOINER_OPTIONAL}${WORD_EDGE})`;
 // The guard's edge is plain: it looks at the neighbouring character itself, never past a joiner. So a joiner can
 // hide a name from the masker but never from the guard, and the text is refused rather than sent.
-const PLAIN_HEAD_EDGE = `(?<!${WORD_EDGE})`;
-const PLAIN_TAIL_EDGE = `(?!${WORD_EDGE})`;
+// A digit beside a name is no part of it either: a footnote number, a year in an email address or a file name.
+const PLAIN_HEAD_EDGE = '(?<![\\p{L}\\p{M}])';
+const PLAIN_TAIL_EDGE = '(?![\\p{L}\\p{M}])';
 // A name's words may be joined by whitespace, and by the punctuation of an address, a path or a file name.
 // A name the register itself spells with a full stop between its words ("Z. Quillfeather") matches that stop too.
 const DOTTED_SEPARATOR = `[\\s\\u00a0._/\\-${ZERO_WIDTH_SPACE_CLASS}]+`;
@@ -62,17 +63,35 @@ const ESCAPED: Readonly<Record<string, string>> = { b: '\b', f: '\f', n: '\n', r
 const unescapeJson = (text: string): string => text.replace(JSON_ESCAPE, (_all, hex: string | undefined, short: string | undefined) =>
   hex !== undefined ? String.fromCharCode(Number.parseInt(hex, 16)) : (ESCAPED[short ?? ''] ?? short ?? ''));
 
+const ENTITY = /&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|nbsp);/giu;
+const PERCENT_RUN = /(?:%[0-9a-f]{2})+/giu;
+const codePoint = (value: number): string => (value > 0 && value <= 0x10ffff ? String.fromCodePoint(value) : ' ');
+
+/** Text as a link or a web page writes it: "Mirel%20Tandakar.pdf", "Mirel&nbsp;Tandakar". */
+const decodeWeb = (text: string): string => text
+  .replace(PERCENT_RUN, (run) => {
+    try {
+      return decodeURIComponent(run);
+    } catch {
+      return run.replace(/%([0-9a-f]{2})/giu, (_all, hex: string) => codePoint(Number.parseInt(hex, 16)));
+    }
+  })
+  .replace(ENTITY, (_all, decimal: string | undefined, hex: string | undefined) =>
+    decimal !== undefined ? codePoint(Number.parseInt(decimal, 10)) : hex !== undefined ? codePoint(Number.parseInt(hex, 16)) : ' ');
+
 /** The readings of one text. A name found in any of them is in the text. */
 const readingsOf = (text: string): string[] => {
-  const plain = unescapeJson(text);
+  const plain = decodeWeb(unescapeJson(text));
   const closed = plain.replace(DRAWS_NOTHING_BUT_LINES, '').normalize('NFC');
-  return [...new Set([
+  // NFKC reads a ligature of a PDF (one character for "fi"), full-width letters and Arabic presentation forms.
+  const readings = [
     text.normalize('NFC'),
     plain.normalize('NFC'),
     closed,                                                             // marks inside a word
     plain.replace(DRAWS_NOTHING, ' ').normalize('NFC'),                 // marks between two words
     closed.replace(CUT_WORD, ''),                                       // a word cut at a line end
-  ])];
+  ];
+  return [...new Set([...readings, ...readings.map((reading) => reading.normalize('NFKC'))])];
 };
 
 // A gap inside a name: a space, a tab, a line break or a dash, as a table, a line end or a heading in spaced letters
@@ -299,12 +318,10 @@ export function findUnmasked(text: string, map: MaskMap): string[] {
     seen.add(key);
     // The guard is stronger than the masker on purpose: any non-letter run between the words, joiners anywhere, and
     // an alias's own end punctuation left optional, so "R" alone is reported even when "R." was registered.
-    const patterns = [...new Set([original, original.replace(DRAWS_NOTHING, '')])].filter((name) => name.trim() !== '')
-      .map((name) => new RegExp(namePattern(name, true), 'iu'));
-    const gapped = gappedPattern(original);
-    if (gapped !== null) patterns.push(new RegExp(gapped, 'iu'));
-    const glued = gluedPattern(original);
-    if (glued !== null) patterns.push(new RegExp(glued, 'iu'));
+    const spellings = [...new Set([original, original.replace(DRAWS_NOTHING, ''), original.normalize('NFKC')])]
+      .filter((name) => name.trim() !== '');
+    const sources = spellings.flatMap((name) => [namePattern(name, true), gappedPattern(name), gluedPattern(name)]);
+    const patterns = [...new Set(sources)].filter((source) => source !== null).map((source) => new RegExp(source, 'iu'));
     if (readings.some((reading) => patterns.some((pattern) => pattern.test(reading)))) hits.push(entry.original);
   }
   return hits;

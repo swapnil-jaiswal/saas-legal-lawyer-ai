@@ -663,7 +663,9 @@ describe('the forms a name takes in ordinary drafting', () => {
 
   it.each(['The petitionerMirel Tandakar was dismissed.', 'Mirel Tandakarson of Rovan', 'Mirel Tandakar1 was dismissed.',
     'Mirel Tandakar\u00b9 was dismissed.', 'Write to mireltandakar1985 at the office.', 'See Mirel_Tandakar2019.pdf',
-    'Mirel Tandakarji was dismissed.'])('never sends as typed: %s', (text) => {
+    'Mirel Tandakarji was dismissed.', 'Write to mirel.tandakar1983 at the office.', 'See MirelTandakarDeed.pdf',
+    'See /files/Mirel%20Tandakar.pdf', 'Mirel&nbsp;Tandakar was dismissed.', 'M&#105;rel Tandakar was dismissed.',
+    '\uff2d\uff49\uff52\uff45\uff4c \uff34\uff41\uff4e\uff44\uff41\uff4b\uff41\uff52 was dismissed.', 'Mirel_1_Tandakar.docx', 'Mirel\u0966Tandakar was dismissed.'])('never sends as typed: %s', (text) => {
     expect(leaves(text, party('Mirel Tandakar'))).not.toBe('sent as typed')
   })
 
@@ -672,6 +674,17 @@ describe('the forms a name takes in ordinary drafting', () => {
   })
 
   it.each([
+    ['Rafiq Zorvan', 'The petitioner Ra\ufb01q Zorvan bought the plot.'],
+    ['Joffra', 'Notice was served on Jo\ufb00ra.'],
+    ['\u0632\u0648\u0631\u0648', '\ufeaf\ufeed\ufead\ufeed'],
+    ['Ravi Das', 'Write to ravi.das1983 at the office.'],
+    ['Ravi Das', 'See /files/Ravi%20Das.pdf'],
+  ])('never sends %s in the characters a PDF or a link uses: %s', (registered, text) => {
+    expect(leaves(text, party(registered))).not.toBe('sent as typed')
+  })
+
+  it.each([
+    ['Ravi Das', 'A margin of 20%20 and 5% was kept; AT&T and R&D filed.'],
     ['Ramesh', 'Rameshwar deposed that he was present.'],
     ['Smt. Mirel Tandakar', 'The Smt. prefix is only a title.'],
     ['The State of U.P.', 'The state of the record is poor.'],

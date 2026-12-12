@@ -1,11 +1,10 @@
 import type { IkOperation } from './api'
 import type { CostMicroUsdFn, EstimateMaxCostFn, IkCostFn, ParsePricesFn } from './signatures'
 import type { IkPrices, ModelPrice } from './types'
+import { costMicroUsd as exactCostMicroUsd } from './quota'
 
 // Prices come from PRICES_JSON only. Nothing here carries a default: a value that is missing, negative,
 // non-finite or unsafe is an error, and every bound is rounded up so a reservation never undershoots.
-
-const MICRO_UNITS_PER_USD = 1_000_000
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -61,8 +60,7 @@ export const parsePrices: ParsePricesFn = (raw) => {
 
 /**
  * Cost in micro-USD, rounded up. Tokens times USD per million tokens is already micro-USD:
- * (tokens / 1e6) USD times 1e6. Rounding to six decimals first drops binary-float noise that would
- * otherwise add one micro-USD to every call.
+ * (tokens / 1e6) USD times 1e6.
  */
 export const costMicroUsd: CostMicroUsdFn = (usage, price) => {
   const input = usage.inputTokens
@@ -72,25 +70,22 @@ export const costMicroUsd: CostMicroUsdFn = (usage, price) => {
   if (!isAmount(price.inputUsdPerMTok) || !isAmount(price.outputUsdPerMTok)) {
     throw new Error('invalid cost input: price')
   }
-  const total = input * price.inputUsdPerMTok + output * price.outputUsdPerMTok
-  const rounded = roundUpMicroUsd(total)
-  if (!Number.isSafeInteger(rounded)) throw new Error('invalid cost input: cost')
-  return rounded
+  return exactCost(input, output, price)
 }
 
-/**
- * Rounds a micro-USD amount up to a whole number. A total that cannot be represented as a safe integer
- * has no bound any ceiling can use, so the caller refuses instead.
- */
-function roundUpMicroUsd(total: number): number {
-  if (!Number.isFinite(total) || total < 0) throw new Error('invalid cost input: cost')
-  return Math.ceil(Math.round(total * MICRO_UNITS_PER_USD) / MICRO_UNITS_PER_USD)
+/** Read as the decimals the config holds and rounded up once, so no fraction is lost to binary rounding. */
+function exactCost(inputTokens: number, outputTokens: number, price: ModelPrice): number {
+  try {
+    return exactCostMicroUsd({ inputTokens, outputTokens }, price)
+  } catch {
+    throw new Error('invalid cost input: cost')
+  }
 }
 
 /**
  * Upper bound on one uncached call: the configured input ceiling times the input price plus the enforced
- * output cap times the output price. maxInputTokens is the provider-enforced ceiling for the model, never a
- * local guess at the size of the request.
+ * output cap times the output price. maxInputTokens is a ceiling the route enforces itself: a
+ * larger request is refused before the claim.
  */
 export const estimateMaxCost: EstimateMaxCostFn = ({ maxInputTokens, maxOutputTokens, price }) => {
   if (!isTokenCount(maxInputTokens)) throw new Error('invalid estimate: maxInputTokens')
@@ -99,9 +94,7 @@ export const estimateMaxCost: EstimateMaxCostFn = ({ maxInputTokens, maxOutputTo
   const outputRate = price?.outputUsdPerMTok
   if (!isAmount(inputRate)) throw new Error('invalid estimate: inputUsdPerMTok')
   if (!isAmount(outputRate)) throw new Error('invalid estimate: outputUsdPerMTok')
-  const bound = roundUpMicroUsd(maxInputTokens * inputRate + maxOutputTokens * outputRate)
-  if (!Number.isSafeInteger(bound)) throw new Error('invalid estimate: no safe bound')
-  return bound
+  return exactCost(maxInputTokens, maxOutputTokens, price)
 }
 
 const IK_PRICE_FIELD: Readonly<Record<IkOperation, keyof IkPrices>> = {

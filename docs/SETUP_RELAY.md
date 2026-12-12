@@ -247,7 +247,9 @@ defaults, and an unreadable value answers 503 `not_configured` on the model rout
 - `anthropicVersion`: the version header that provider documentation asks for.
 - `timeoutMs`: how long one model call may take before it is abandoned.
 - `messagesUrl`: the full https Messages address.
-- `maxInputTokens`: a model id to the largest billable input for that model.
+- `maxInputTokens`: a model id to the largest input that one call may have. The relay reserves the cost of this much
+  input before each call and refuses a request whose text is larger in bytes. Never set it above the input limit
+  that the provider documents for the model.
 - `outputMode`: `json_schema` (the default to use) or `forced_tool`. Newer models reject a forced tool call.
 
 `PRICES_JSON` holds your own prices and has exactly one home: the plain `PRICES_JSON` variable in
