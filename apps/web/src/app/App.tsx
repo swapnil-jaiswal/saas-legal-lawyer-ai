@@ -195,7 +195,9 @@ export function App(p: AppProps) {
       });
 
       await reload();
-      if (outcome.failed > 0) setRestoreNotice(PART_OF_BACKUP_LOST);
+      // The account may have changed while the drafts were written: a restore of the
+      // account that was left says nothing on the next account's screen.
+      if (isOpen(store) && outcome.failed > 0) setRestoreNotice(PART_OF_BACKUP_LOST);
       return { imported: outcome.imported, conflictCopies: outcome.conflictCopies };
     },
     [account, isOpen, now, newId, reload],
@@ -230,6 +232,13 @@ export function App(p: AppProps) {
     );
 
   const rows: DraftMeta[] = drafts.drafts ?? [];
+  // The list is null while the account's store is read, and after a read that failed.
+  const loading = drafts.drafts === null && drafts.notice === null;
+  const loadingDrafts = (
+    <p style={{ margin: 0, color: '#666' }} role="status">
+      Loading drafts…
+    </p>
+  );
   const opened = drafts.openId === null ? null : (rows.find((draft) => draft.id === drafts.openId && !draft.deleted) ?? null);
 
   const openPanel =
@@ -255,13 +264,17 @@ export function App(p: AppProps) {
       <section aria-labelledby="drafts-heading">
         <h2 id="drafts-heading">Drafts</h2>
         <NewDraftForm onCreate={drafts.createDraft} />
-        <DraftsList drafts={rows} today={today()} onOpen={drafts.open} onUpdateMeta={drafts.updateMeta} statuses={STATUSES} />
+        {loading ? (
+          loadingDrafts
+        ) : (
+          <DraftsList drafts={rows} today={today()} onOpen={drafts.open} onUpdateMeta={drafts.updateMeta} statuses={STATUSES} />
+        )}
         {openPanel}
       </section>
     ) : (
       <section aria-labelledby="due-heading">
         <h2 id="due-heading">Due</h2>
-        <DueList items={rows} today={today()} onOpen={drafts.open} />
+        {loading ? loadingDrafts : <DueList items={rows} today={today()} onOpen={drafts.open} />}
         {openPanel}
       </section>
     );

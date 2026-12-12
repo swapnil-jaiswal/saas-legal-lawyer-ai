@@ -78,6 +78,9 @@ const restoreOne = async (remote: DraftRecord, d: RestoreDeps): Promise<OneDraft
       }
       if (!stored) return giveUp();
       kept.add(copy.meta.title);
+      // The copy is stored, but the account may have been left while it was written: the
+      // merged record is not written to a store that is no longer the open account's.
+      if (!d.isCurrent()) return giveUp();
     }
 
     const record = merged.record;

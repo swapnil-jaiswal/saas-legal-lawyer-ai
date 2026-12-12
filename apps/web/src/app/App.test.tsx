@@ -110,6 +110,32 @@ describe('App', () => {
     expect(screen.getByText('Overdue')).toBeInTheDocument();
   });
 
+  it('says the list is loading while the store is read, and never that there are no drafts', async () => {
+    const { store } = fakeStore([record({})]);
+    let release: () => void = () => undefined;
+    const late = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const list = store.list.getMockImplementation();
+    if (!list) throw new Error('fake store has no list');
+    store.list.mockImplementation(async () => {
+      await late;
+      return list();
+    });
+    renderApp({ auth: fakeAuth(sessionA).auth, store });
+    // The store itself answers at once, so the account is open while its list is still being read.
+    await vi.waitFor(() => expect(store.list).toHaveBeenCalled());
+    expect(await screen.findByText('Loading drafts…')).toBeInTheDocument();
+    expect(screen.queryByText('Nothing due')).not.toBeInTheDocument();
+    await goTo('Drafts');
+    expect(screen.getByText('Loading drafts…')).toBeInTheDocument();
+    expect(screen.queryByText('No drafts yet')).not.toBeInTheDocument();
+
+    release();
+    expect(await screen.findByText('Invented bail plea')).toBeInTheDocument();
+    expect(screen.queryByText('Loading drafts…')).not.toBeInTheDocument();
+  });
+
   it('creates a draft with the chosen paper size and lists it', async () => {
     const { store } = fakeStore();
     renderApp({ auth: fakeAuth(sessionA).auth, store });
@@ -315,6 +341,49 @@ describe('App', () => {
       expect(screen.getByText('Invented second account draft')).toBeInTheDocument();
     });
 
+    it("writes to the account that is signed in, not to one left while its store was being read", async () => {
+      const { auth, emit } = fakeAuth(sessionA);
+      // A third account on the same browser; only the sub differs.
+      const sessionC = { ...sessionA, idToken: 'fake-id-token-c', sub: 'sub-0003' };
+      const a = fakeStore([record({ id: 'a1', title: 'Invented first account draft' })]);
+      const b = fakeStore([record({ id: 'b1', title: 'Invented second account draft' })]);
+      const c = fakeStore();
+      // B's store opens at once but its first read answers late, after the advocate has left B.
+      let releaseB: () => void = () => undefined;
+      const bLate = new Promise<void>((resolve) => {
+        releaseB = resolve;
+      });
+      const bAll = b.store.all.getMockImplementation();
+      if (!bAll) throw new Error('fake store has no all');
+      b.store.all.mockImplementation(async () => {
+        await bLate;
+        return bAll();
+      });
+      const stores: Record<string, DraftStore> = { 'sub-0001': a.store, 'sub-0002': b.store, 'sub-0003': c.store };
+      renderApp({ auth, openStore: async (key) => stores[key] as DraftStore });
+      await goTo('Drafts');
+      await screen.findByText('Invented first account draft');
+
+      emit(sessionB);
+      await vi.waitFor(() => expect(b.store.all).toHaveBeenCalled());
+      emit(sessionC);
+      // C's own list is read and shown before B's read answers.
+      await vi.waitFor(() => expect(c.store.list).toHaveBeenCalled());
+      expect(await screen.findByText('No drafts yet')).toBeInTheDocument();
+
+      // B's read of its store answers now, long after the advocate left B.
+      releaseB();
+      await settle();
+
+      await userEvent.type(screen.getByRole('textbox', { name: 'Title' }), 'Invented draft for the third account');
+      await userEvent.click(screen.getByRole('button', { name: 'Create draft' }));
+      await vi.waitFor(() => expect(c.store.put).toHaveBeenCalledTimes(1));
+      expect(b.store.put).not.toHaveBeenCalled();
+      expect(a.store.put).not.toHaveBeenCalled();
+      expect(screen.queryByText('Invented second account draft')).not.toBeInTheDocument();
+      expect(await screen.findByText('Invented draft for the third account')).toBeInTheDocument();
+    });
+
     it("stops the first account's sync when the account changes", async () => {
       const { auth, emit } = fakeAuth(sessionA);
       const a = fakeStore([record({ id: 'a1', title: 'Invented first account draft' })]).store;
@@ -381,6 +450,29 @@ describe('App', () => {
       expect(await screen.findByText(/not every draft/i)).toBeInTheDocument();
       expect(rows.get('d2')).toEqual(localD2);
       expect(rows.get('d3')?.meta.title).toBe('Invented backup only');
+    });
+
+    it('stops a restore when the account is left while its conflict copy is stored, and says nothing on the next account', async () => {
+      const { auth, emit } = fakeAuth(sessionA);
+      const { store, rows } = fakeStore([localD2]);
+      const nextStore = fakeStore([record({ id: 'n1', title: 'Invented next account draft' })]).store;
+      interceptWrites(store, async (real, id, expected, record) => {
+        if (id === 'd2') return real(id, expected, record);
+        // The conflict copy is stored, then the advocate switches account before the merged record is written.
+        const stored = await real(id, expected, record);
+        emit(sessionB);
+        await settle();
+        return stored;
+      });
+      const { openStore } = renderApp({ auth, store, openStore: async (key) => (key === 'sub-0001' ? store : nextStore) });
+      await importFile([backupD2]);
+      await vi.waitFor(() => expect(openStore).toHaveBeenCalledWith('sub-0002'));
+      await settle(60);
+      // The merged record of the account that was left is never written, and that account's draft is untouched.
+      expect(store.replaceIf.mock.calls.some(([id]) => id === 'd2')).toBe(false);
+      expect(rows.get('d2')).toEqual(localD2);
+      // The restore's failure belongs to the account that was left: the next account is not told.
+      expect(screen.queryByText(/not every draft/i)).not.toBeInTheDocument();
     });
 
     it('reads and merges a draft again when another tab saved it between the read and the write', async () => {

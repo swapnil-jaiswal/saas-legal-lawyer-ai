@@ -139,7 +139,11 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
       }
       if (!fresh()) return;
 
-      const opened: Account = { store, deviceId: deviceIdFor(accountKey, await storeIsEmpty(store)), generation };
+      // The read is awaited before the account is installed: the advocate may leave this
+      // account while it is pending, and the account that was left must never be installed.
+      const empty = await storeIsEmpty(store);
+      if (!fresh()) return;
+      const opened: Account = { store, deviceId: deviceIdFor(accountKey, empty), generation };
       accountRef.current = opened;
       setAccount(opened);
 
