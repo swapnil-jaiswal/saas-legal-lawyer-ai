@@ -1,4 +1,54 @@
-// Piece N-11-web-settings. Stub until the piece lands.
-import type { DocTypePickerProps } from '../../contractNext'
+// Piece N-11-web-settings: the document type picker. A labelled select over the definitions it is
+// given, in the order given, and a badge beside it while the chosen type is unconfirmed. The
+// component holds no list of its own: the definitions arrive as props, so a type the owner has
+// confirmed and one that is still a placeholder look different without any code change here.
+import { useId } from 'react';
+import type { CSSProperties, FC } from 'react';
+import type { DocTypePickerProps } from '../../contractNext';
 
-export const DocTypePicker = (_props: DocTypePickerProps): never => { throw new Error('not built yet') }
+const styles = {
+  box: { boxSizing: 'border-box', maxWidth: '100%' },
+  label: { display: 'block', fontSize: 13, marginBottom: 4 },
+  select: { boxSizing: 'border-box', maxWidth: '100%', minHeight: 36, padding: '4px 8px', fontSize: 15 },
+  badge: { margin: '6px 0 0', maxWidth: '100%', color: '#6b4b00', overflowWrap: 'anywhere' },
+} as const satisfies Record<string, CSSProperties>;
+
+export const DocTypePicker: FC<DocTypePickerProps> = ({ t, choices, value, onChange }) => {
+  const selectId = useId();
+  const badgeId = useId();
+  const chosen = choices.find((choice) => choice.id === value);
+  // A value that is not one of the choices (a type removed from the registry) shows as nothing chosen: the browser
+  // would otherwise display the first option while the badge, which follows the value, said nothing.
+  const matched = chosen !== undefined;
+  const unconfirmed = chosen !== undefined && !chosen.confirmed;
+
+  return (
+    <div style={styles.box}>
+      <label htmlFor={selectId} style={styles.label}>
+        {t('doctype.label')}
+      </label>
+      <select
+        id={selectId}
+        value={matched ? value : ''}
+        aria-describedby={unconfirmed ? badgeId : undefined}
+        onChange={(event) => {
+          onChange(event.currentTarget.value);
+        }}
+        style={styles.select}
+      >
+        {matched ? null : <option value="" hidden />}
+        {choices.map((choice) => (
+          <option key={choice.id} value={choice.id}>
+            {choice.confirmed ? choice.title : `${choice.title} ${t('doctype.unconfirmed')}`}
+          </option>
+        ))}
+      </select>
+      {/* Only for the type actually chosen: the mark in the option text covers the rest of the list. */}
+      {unconfirmed ? (
+        <p id={badgeId} role="status" style={styles.badge}>
+          {t('doctype.unconfirmed')}
+        </p>
+      ) : null}
+    </div>
+  );
+};
