@@ -1,14 +1,16 @@
 // Court-format configuration as data. Every court-format value (paper choices, margins, index layout, annexure
 // naming and numbering styles) lives in a CourtTemplate value, never in a type, function or component.
-// DEFAULT_TEMPLATE is provisional data until the registry confirms it; stage 4 adds its layout data here.
+// DEFAULT_TEMPLATE is read from the default CourtTemplateV1 in the template data; no value is written here.
 
 import type { SectionId } from './matter';
 import type { NumberStyle } from './numbering';
+import type { CourtTemplateV1 } from './courtFormat';
+import { loadCatalogue } from './courtTemplate';
+import { COURT_TEMPLATE_DATA, DEFAULT_COURT_TEMPLATE_ID } from './templateData';
+import { PAPER_OPTIONS } from './paper';
 
-export const PAPER_OPTIONS = [
-  { value: 'A4', label: 'A4' },
-  { value: 'legal', label: 'Legal' },
-] as const;
+export { PAPER_OPTIONS };
+
 export interface CourtTemplate {
   id: string;
   defaultPaperSize: typeof PAPER_OPTIONS[number]['value'];
@@ -18,16 +20,63 @@ export interface CourtTemplate {
   // and 3 never read it and keep it unchanged. No margin or index value is ever written in code.
   layout?: Readonly<Record<string, unknown>>;
 }
-// Omitted sections are unnumbered. Reuse a group for continuous numbering within one document.
-export const DEFAULT_TEMPLATE: CourtTemplate = {
-  id: 'default', defaultPaperSize: 'A4',
-  annexure: { pattern: 'Annexure No. {n}', style: 'arabic' },
-  numbering: {
-    facts: { group: 'facts', style: 'arabic' },
-    grounds: { group: 'grounds', style: 'upper_alpha' },
-    prayer: { group: 'prayer', style: 'lower_alpha' },
-    affidavit: { group: 'affidavit', style: 'arabic' },
-    stay_application: { group: 'stay', style: 'arabic' },
-    stay_affidavit: { group: 'stay_affidavit', style: 'arabic' },
-  },
+
+const numberingOf = (t: CourtTemplateV1): CourtTemplate['numbering'] => {
+  const out: CourtTemplate['numbering'] = {};
+  for (const [id, rule] of Object.entries(t.numbering)) {
+    if (rule !== undefined) out[id as SectionId] = { group: rule.group, style: rule.style };
+  }
+  return out;
 };
+
+const layoutOf = (t: CourtTemplateV1): Readonly<Record<string, unknown>> => ({
+  revision: t.revision, name: t.name, paper: t.paper, margins: t.margins, body: t.body, headings: t.headings,
+  emphasis: t.emphasis, header: t.header, footer: t.footer, pageNumbers: t.pageNumbers, index: t.index,
+  listOfDates: t.listOfDates, annexures: t.annexures, sectionTitles: t.sectionTitles, causeTitle: t.causeTitle,
+  parts: t.parts, components: t.components, provenance: t.provenance,
+});
+
+/**
+ * The stage-2 view of the default template, read from the loaded default CourtTemplateV1. A data fault stops the
+ * load with the validator's own error paths; the app shows template_invalid and never invents a value.
+ */
+const deriveDefaultTemplate = (): CourtTemplate => {
+  const catalogue = loadCatalogue(COURT_TEMPLATE_DATA);
+  const loaded = catalogue.templates.find((t) => t.id === DEFAULT_COURT_TEMPLATE_ID);
+  if (loaded === undefined) {
+    const reason = catalogue.rejected[0]?.errors[0] ?? 'the default template is not in the catalogue';
+    throw new Error(`default template did not load: ${reason}`);
+  }
+  return {
+    id: loaded.id,
+    defaultPaperSize: loaded.paper.defaultSize,
+    annexure: { pattern: loaded.annexures.labelPattern, style: loaded.annexures.style },
+    numbering: numberingOf(loaded),
+    layout: layoutOf(loaded),
+  };
+};
+
+/**
+ * A plain template for the screens when the shipped data has a fault: unnumbered (no section has a numbering
+ * group), no layout, and the paper choice the plan already names. No court value is guessed here. The export does
+ * not use it: useExport asks the catalogue for its own template, finds none, and the gate blocks with
+ * template_invalid. This only keeps the rest of the workspace usable, so typed facts are never lost to a data fault.
+ */
+const PLAIN_TEMPLATE: CourtTemplate = {
+  id: DEFAULT_COURT_TEMPLATE_ID,
+  defaultPaperSize: 'A4',
+  annexure: { pattern: '{n}', style: 'arabic' },
+  numbering: {},
+};
+
+/** The stage-2 view, or the plain template when the data cannot be loaded. Never throws at module load. */
+const defaultTemplate = (): CourtTemplate => {
+  try {
+    return deriveDefaultTemplate();
+  } catch {
+    return PLAIN_TEMPLATE;
+  }
+};
+
+// Omitted sections are unnumbered. Reuse a group for continuous numbering within one document.
+export const DEFAULT_TEMPLATE: CourtTemplate = defaultTemplate();

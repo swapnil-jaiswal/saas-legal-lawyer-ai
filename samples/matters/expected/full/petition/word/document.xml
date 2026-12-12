@@ -1,0 +1,2525 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <w:body>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Heading"/>
+        <w:keepNext/>
+        <w:pageBreakBefore/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:jc w:val="center"/>
+      </w:pPr>
+      <w:r>
+        <w:rPr>
+          <w:b/>
+        </w:rPr>
+        <w:t>
+          INDEX
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:tbl>
+      <w:tblPr>
+        <w:tblW w:w="5000" w:type="pct"/>
+        <w:tblLayout w:type="fixed"/>
+      </w:tblPr>
+      <w:tblGrid>
+        <w:gridCol w:w="867"/>
+        <w:gridCol w:w="4766"/>
+        <w:gridCol w:w="1300"/>
+        <w:gridCol w:w="1733"/>
+      </w:tblGrid>
+      <w:tr>
+        <w:trPr>
+          <w:tblHeader/>
+        </w:trPr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="500" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+            <w:r>
+              <w:t>
+                Sl. No.
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="2750" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="left"/>
+            </w:pPr>
+            <w:r>
+              <w:t>
+                Particulars
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="750" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+            <w:r>
+              <w:t>
+                Annexure
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="1000" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+            <w:r>
+              <w:t>
+                Page No.
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="500" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:b/>
+              </w:rPr>
+              <w:t>
+                1
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="2750" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="left"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:b/>
+              </w:rPr>
+              <w:t>
+                MEMO OF PARTIES
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="750" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="1000" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+            <w:fldSimple w:instr=" PAGEREF memo_of_parties_start \h ">
+              <w:r>
+                <w:t xml:space="preserve">
+                </w:t>
+              </w:r>
+            </w:fldSimple>
+          </w:p>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="500" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:b/>
+              </w:rPr>
+              <w:t>
+                2
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="2750" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="left"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:b/>
+              </w:rPr>
+              <w:t>
+                LIST OF DATES AND EVENTS
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="750" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="1000" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+            <w:fldSimple w:instr=" PAGEREF list_of_dates_heading \h ">
+              <w:r>
+                <w:t xml:space="preserve">
+                </w:t>
+              </w:r>
+            </w:fldSimple>
+          </w:p>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="500" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:b/>
+              </w:rPr>
+              <w:t>
+                3
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="2750" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="left"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:b/>
+              </w:rPr>
+              <w:t>
+                SYNOPSIS
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="750" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="1000" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+            <w:fldSimple w:instr=" PAGEREF synopsis_heading \h ">
+              <w:r>
+                <w:t xml:space="preserve">
+                </w:t>
+              </w:r>
+            </w:fldSimple>
+          </w:p>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="500" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:b/>
+              </w:rPr>
+              <w:t>
+                4
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="2750" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="left"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:b/>
+              </w:rPr>
+              <w:t>
+                FACTS
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="750" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="1000" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+            <w:fldSimple w:instr=" PAGEREF facts_heading \h ">
+              <w:r>
+                <w:t xml:space="preserve">
+                </w:t>
+              </w:r>
+            </w:fldSimple>
+          </w:p>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="500" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:b/>
+              </w:rPr>
+              <w:t>
+                5
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="2750" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="left"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:b/>
+              </w:rPr>
+              <w:t>
+                GROUNDS
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="750" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="1000" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+            <w:fldSimple w:instr=" PAGEREF grounds_heading \h ">
+              <w:r>
+                <w:t xml:space="preserve">
+                </w:t>
+              </w:r>
+            </w:fldSimple>
+          </w:p>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="500" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:b/>
+              </w:rPr>
+              <w:t>
+                6
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="2750" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="left"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:b/>
+              </w:rPr>
+              <w:t>
+                PRAYER
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="750" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="1000" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+            <w:fldSimple w:instr=" PAGEREF prayer_heading \h ">
+              <w:r>
+                <w:t xml:space="preserve">
+                </w:t>
+              </w:r>
+            </w:fldSimple>
+          </w:p>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="500" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:b/>
+              </w:rPr>
+              <w:t>
+                7
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="2750" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="left"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:b/>
+              </w:rPr>
+              <w:t>
+                AFFIDAVIT
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="750" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="1000" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+            <w:fldSimple w:instr=" PAGEREF affidavit_heading \h ">
+              <w:r>
+                <w:t xml:space="preserve">
+                </w:t>
+              </w:r>
+            </w:fldSimple>
+          </w:p>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="500" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:b/>
+              </w:rPr>
+              <w:t>
+                8
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="2750" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="left"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:b/>
+              </w:rPr>
+              <w:t>
+                VERIFICATION
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="750" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="1000" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+            <w:fldSimple w:instr=" PAGEREF verification_start \h ">
+              <w:r>
+                <w:t xml:space="preserve">
+                </w:t>
+              </w:r>
+            </w:fldSimple>
+          </w:p>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="500" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:b/>
+              </w:rPr>
+              <w:t>
+                9
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="2750" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="left"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:b/>
+              </w:rPr>
+              <w:t>
+                Made-up Advocate
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="750" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="1000" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+            <w:fldSimple w:instr=" PAGEREF advocate_block_start \h ">
+              <w:r>
+                <w:t xml:space="preserve">
+                </w:t>
+              </w:r>
+            </w:fldSimple>
+          </w:p>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="500" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:b/>
+              </w:rPr>
+              <w:t>
+                10
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="2750" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="left"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:b/>
+              </w:rPr>
+              <w:t>
+                Made-up licence 41 of 2098
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="750" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="1000" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+          </w:p>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="500" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:b/>
+              </w:rPr>
+              <w:t>
+                11
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="2750" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="left"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:b/>
+              </w:rPr>
+              <w:t>
+                Made-up inspection note of 4 April 2099
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="750" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="1000" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+          </w:p>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="500" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:b/>
+              </w:rPr>
+              <w:t>
+                12
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="2750" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="left"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:b/>
+              </w:rPr>
+              <w:t>
+                Made-up show-cause notice of 11 April 2099
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="750" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="1000" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+          </w:p>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="500" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:b/>
+              </w:rPr>
+              <w:t>
+                13
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="2750" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="left"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:b/>
+              </w:rPr>
+              <w:t>
+                Made-up suspension order of 2 May 2099
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="750" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="1000" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+          </w:p>
+        </w:tc>
+      </w:tr>
+    </w:tbl>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="center"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="1" w:name="cause_title_start"/>
+      <w:r>
+        <w:t>
+          Made-up High Court
+        </w:t>
+      </w:r>
+      <w:bookmarkEnd w:id="1"/>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="center"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          Made-up Bench
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="center"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          Made-up writ 7 of 2099
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="center"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          Petitioner: Zorvan Quillfeather
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="center"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          Petitioner: Mirel Tandakar
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="center"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          Versus
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="center"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          Respondent: Rovan Selk
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="center"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          Respondent: Zorvan Quillfeather
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="center"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          Respondent: Mirel Tandakar
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Heading"/>
+        <w:keepNext/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:jc w:val="center"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="2" w:name="memo_of_parties_start"/>
+      <w:r>
+        <w:t>
+          MEMO OF PARTIES
+        </w:t>
+      </w:r>
+      <w:bookmarkEnd w:id="2"/>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="left"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          Zorvan Quillfeather
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="left"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          Mirel Tandakar
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="left"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          Rovan Selk
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="left"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          Zorvan Quillfeather
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="left"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          Mirel Tandakar
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Heading"/>
+        <w:keepNext/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:jc w:val="center"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="3" w:name="list_of_dates_heading"/>
+      <w:r>
+        <w:t>
+          LIST OF DATES AND EVENTS
+        </w:t>
+      </w:r>
+      <w:bookmarkEnd w:id="3"/>
+    </w:p>
+    <w:tbl>
+      <w:tblPr>
+        <w:tblW w:w="5000" w:type="pct"/>
+        <w:tblLayout w:type="fixed"/>
+      </w:tblPr>
+      <w:tblGrid>
+        <w:gridCol w:w="2167"/>
+        <w:gridCol w:w="5200"/>
+        <w:gridCol w:w="1299"/>
+      </w:tblGrid>
+      <w:tr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="1250" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="left"/>
+            </w:pPr>
+            <w:r>
+              <w:t>
+                2 January 2099
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="3000" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="left"/>
+            </w:pPr>
+            <w:r>
+              <w:t>
+                Zorvan Quillfeather holds a made-up service licence numbered 41 of 2098.
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="750" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+          </w:p>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="1250" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="left"/>
+            </w:pPr>
+            <w:r>
+              <w:t>
+                3 January 2099
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="3000" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="left"/>
+            </w:pPr>
+            <w:r>
+              <w:t>
+                Mirel Tandakar holds the made-up post of licensing officer.
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="750" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+          </w:p>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="1250" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="left"/>
+            </w:pPr>
+            <w:r>
+              <w:t>
+                4 January 2099
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="3000" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="left"/>
+            </w:pPr>
+            <w:r>
+              <w:t>
+                On 4 April 2099 the made-up shop of Zorvan Quillfeather was inspected.
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="750" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+          </w:p>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="1250" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="left"/>
+            </w:pPr>
+            <w:r>
+              <w:t>
+                5 January 2099
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="3000" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="left"/>
+            </w:pPr>
+            <w:r>
+              <w:t>
+                The made-up inspection note records a shelf that was labelled twice.
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="750" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+          </w:p>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="1250" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="left"/>
+            </w:pPr>
+            <w:r>
+              <w:t>
+                6 January 2099
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="3000" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="left"/>
+            </w:pPr>
+            <w:r>
+              <w:t>
+                On 11 April 2099 Mirel Tandakar issued a made-up show-cause notice.
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="750" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+          </w:p>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="1250" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="left"/>
+            </w:pPr>
+            <w:r>
+              <w:t>
+                7 January 2099
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="3000" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="left"/>
+            </w:pPr>
+            <w:r>
+              <w:t>
+                Zorvan Quillfeather answered the made-up notice on 18 April 2099.
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="750" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+          </w:p>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="1250" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="left"/>
+            </w:pPr>
+            <w:r>
+              <w:t>
+                8 January 2099
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="3000" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="left"/>
+            </w:pPr>
+            <w:r>
+              <w:t>
+                The answer said the second label was a made-up delivery slip.
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="750" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+          </w:p>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="1250" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="left"/>
+            </w:pPr>
+            <w:r>
+              <w:t>
+                9 January 2099
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="3000" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="left"/>
+            </w:pPr>
+            <w:r>
+              <w:t>
+                On 2 May 2099 Rovan Selk signed a made-up suspension order.
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="750" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+          </w:p>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="1250" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="left"/>
+            </w:pPr>
+            <w:r>
+              <w:t>
+                10 January 2099
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="3000" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="left"/>
+            </w:pPr>
+            <w:r>
+              <w:t>
+                The made-up suspension order stopped the licence for six months.
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="750" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+          </w:p>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="1250" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="left"/>
+            </w:pPr>
+            <w:r>
+              <w:t>
+                11 January 2099
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="3000" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="left"/>
+            </w:pPr>
+            <w:r>
+              <w:t>
+                Zorvan Quillfeather asked for a copy of the made-up inspection note.
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="750" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+          </w:p>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="1250" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="left"/>
+            </w:pPr>
+            <w:r>
+              <w:t>
+                12 January 2099
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="3000" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="left"/>
+            </w:pPr>
+            <w:r>
+              <w:t>
+                The made-up office supplied the note on 9 May 2099.
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="750" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+          </w:p>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="1250" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="left"/>
+            </w:pPr>
+            <w:r>
+              <w:t>
+                13 January 2099
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="3000" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="left"/>
+            </w:pPr>
+            <w:r>
+              <w:t>
+                Rovan Selk has not passed any made-up reasoned order since.
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="750" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+          </w:p>
+        </w:tc>
+      </w:tr>
+    </w:tbl>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Heading"/>
+        <w:keepNext/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:jc w:val="center"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="4" w:name="synopsis_heading"/>
+      <w:r>
+        <w:t>
+          SYNOPSIS
+        </w:t>
+      </w:r>
+      <w:bookmarkEnd w:id="4"/>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="both"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="5" w:name="synopsis_sp_1"/>
+      <w:r>
+        <w:t>
+          This writ asks the Court to set aside a made-up suspension order of 2 May 2099.
+        </w:t>
+      </w:r>
+      <w:bookmarkEnd w:id="5"/>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="both"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="6" w:name="synopsis_sp_2"/>
+      <w:r>
+        <w:t>
+          The made-up order was passed without a reasoned hearing, as the facts below show.
+        </w:t>
+      </w:r>
+      <w:bookmarkEnd w:id="6"/>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Heading"/>
+        <w:keepNext/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:jc w:val="center"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="7" w:name="facts_heading"/>
+      <w:r>
+        <w:t>
+          FACTS
+        </w:t>
+      </w:r>
+      <w:bookmarkEnd w:id="7"/>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="both"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="8" w:name="facts_fp_1"/>
+      <w:r>
+        <w:t xml:space="preserve">
+          1
+        </w:t>
+      </w:r>
+      <w:r>
+        <w:t>
+          Zorvan Quillfeather holds a made-up service licence numbered 41 of 2098.
+        </w:t>
+      </w:r>
+      <w:bookmarkEnd w:id="8"/>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="both"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="9" w:name="facts_fp_2"/>
+      <w:r>
+        <w:t xml:space="preserve">
+          2
+        </w:t>
+      </w:r>
+      <w:r>
+        <w:t>
+          Mirel Tandakar holds the made-up post of licensing officer.
+        </w:t>
+      </w:r>
+      <w:bookmarkEnd w:id="9"/>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="both"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="10" w:name="facts_fp_3"/>
+      <w:r>
+        <w:t xml:space="preserve">
+          3
+        </w:t>
+      </w:r>
+      <w:r>
+        <w:t>
+          On 4 April 2099 the made-up shop of Zorvan Quillfeather was inspected.
+        </w:t>
+      </w:r>
+      <w:bookmarkEnd w:id="10"/>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="both"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="11" w:name="facts_fp_4"/>
+      <w:r>
+        <w:t xml:space="preserve">
+          4
+        </w:t>
+      </w:r>
+      <w:r>
+        <w:t>
+          The made-up inspection note records a shelf that was labelled twice.
+        </w:t>
+      </w:r>
+      <w:bookmarkEnd w:id="11"/>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="both"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="12" w:name="facts_fp_5"/>
+      <w:r>
+        <w:t xml:space="preserve">
+          5
+        </w:t>
+      </w:r>
+      <w:r>
+        <w:t>
+          On 11 April 2099 Mirel Tandakar issued a made-up show-cause notice.
+        </w:t>
+      </w:r>
+      <w:bookmarkEnd w:id="12"/>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="both"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="13" w:name="facts_fp_6"/>
+      <w:r>
+        <w:t xml:space="preserve">
+          6
+        </w:t>
+      </w:r>
+      <w:r>
+        <w:t>
+          Zorvan Quillfeather answered the made-up notice on 18 April 2099.
+        </w:t>
+      </w:r>
+      <w:bookmarkEnd w:id="13"/>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="both"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="14" w:name="facts_fp_7"/>
+      <w:r>
+        <w:t xml:space="preserve">
+          7
+        </w:t>
+      </w:r>
+      <w:r>
+        <w:t>
+          The answer said the second label was a made-up delivery slip.
+        </w:t>
+      </w:r>
+      <w:bookmarkEnd w:id="14"/>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="both"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="15" w:name="facts_fp_8"/>
+      <w:r>
+        <w:t xml:space="preserve">
+          8
+        </w:t>
+      </w:r>
+      <w:r>
+        <w:t>
+          On 2 May 2099 Rovan Selk signed a made-up suspension order.
+        </w:t>
+      </w:r>
+      <w:bookmarkEnd w:id="15"/>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="both"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="16" w:name="facts_fp_9"/>
+      <w:r>
+        <w:t xml:space="preserve">
+          9
+        </w:t>
+      </w:r>
+      <w:r>
+        <w:t>
+          The made-up suspension order stopped the licence for six months.
+        </w:t>
+      </w:r>
+      <w:bookmarkEnd w:id="16"/>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="both"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="17" w:name="facts_fp_10"/>
+      <w:r>
+        <w:t xml:space="preserve">
+          10
+        </w:t>
+      </w:r>
+      <w:r>
+        <w:t>
+          Zorvan Quillfeather asked for a copy of the made-up inspection note.
+        </w:t>
+      </w:r>
+      <w:bookmarkEnd w:id="17"/>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="both"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="18" w:name="facts_fp_11"/>
+      <w:r>
+        <w:t xml:space="preserve">
+          11
+        </w:t>
+      </w:r>
+      <w:r>
+        <w:t>
+          The made-up office supplied the note on 9 May 2099.
+        </w:t>
+      </w:r>
+      <w:bookmarkEnd w:id="18"/>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="both"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="19" w:name="facts_fp_12"/>
+      <w:r>
+        <w:t xml:space="preserve">
+          12
+        </w:t>
+      </w:r>
+      <w:r>
+        <w:t>
+          Rovan Selk has not passed any made-up reasoned order since.
+        </w:t>
+      </w:r>
+      <w:bookmarkEnd w:id="19"/>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Heading"/>
+        <w:keepNext/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:jc w:val="center"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="20" w:name="grounds_heading"/>
+      <w:r>
+        <w:t>
+          GROUNDS
+        </w:t>
+      </w:r>
+      <w:bookmarkEnd w:id="20"/>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="both"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="21" w:name="grounds_gp1"/>
+      <w:r>
+        <w:t xml:space="preserve">
+          A
+        </w:t>
+      </w:r>
+      <w:r>
+        <w:t>
+          Because the made-up suspension order was passed without a hearing, it is against the made-up rules, as paragraph 8 shows.
+        </w:t>
+      </w:r>
+      <w:bookmarkEnd w:id="21"/>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="both"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="22" w:name="grounds_gp2"/>
+      <w:r>
+        <w:t xml:space="preserve">
+          B
+        </w:t>
+      </w:r>
+      <w:r>
+        <w:t>
+          Because the made-up show-cause notice never named the second label as a charge, the answer at 6 was never met.
+        </w:t>
+      </w:r>
+      <w:bookmarkEnd w:id="22"/>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="both"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="23" w:name="grounds_gp3"/>
+      <w:r>
+        <w:t xml:space="preserve">
+          C
+        </w:t>
+      </w:r>
+      <w:r>
+        <w:t>
+          Because the made-up inspection note is dated after the notice it supports, the sequence at 3 cannot stand.
+        </w:t>
+      </w:r>
+      <w:bookmarkEnd w:id="23"/>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="both"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="24" w:name="grounds_gp4"/>
+      <w:r>
+        <w:t xml:space="preserve">
+          D
+        </w:t>
+      </w:r>
+      <w:r>
+        <w:t>
+          Because the made-up office kept the note back until 9 May 2099, the reply at 10 was made without it.
+        </w:t>
+      </w:r>
+      <w:bookmarkEnd w:id="24"/>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="both"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="25" w:name="grounds_gp5"/>
+      <w:r>
+        <w:t xml:space="preserve">
+          E
+        </w:t>
+      </w:r>
+      <w:r>
+        <w:t>
+          Because Rovan Selk signed the made-up order without reasons, the order at 8 is a bare conclusion.
+        </w:t>
+      </w:r>
+      <w:bookmarkEnd w:id="25"/>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="both"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="26" w:name="grounds_gp6"/>
+      <w:r>
+        <w:t xml:space="preserve">
+          F
+        </w:t>
+      </w:r>
+      <w:r>
+        <w:t>
+          Because the made-up delivery slip explains the second label, paragraph 7 answers the whole charge.
+        </w:t>
+      </w:r>
+      <w:bookmarkEnd w:id="26"/>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="both"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="27" w:name="grounds_gp7"/>
+      <w:r>
+        <w:t xml:space="preserve">
+          G
+        </w:t>
+      </w:r>
+      <w:r>
+        <w:t>
+          Because the made-up suspension runs for six months, its effect at 9 is disproportionate to one label.
+        </w:t>
+      </w:r>
+      <w:bookmarkEnd w:id="27"/>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="both"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="28" w:name="grounds_gp8"/>
+      <w:r>
+        <w:t xml:space="preserve">
+          H
+        </w:t>
+      </w:r>
+      <w:r>
+        <w:t>
+          Because a reasoned order is needed before a licence is stopped, the made-up ruling in the made-up judgment at (2031) 4 ZQX 912 applies, and this ground rests on paragraph D.
+        </w:t>
+      </w:r>
+      <w:bookmarkEnd w:id="28"/>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Heading"/>
+        <w:keepNext/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:jc w:val="center"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="29" w:name="prayer_heading"/>
+      <w:r>
+        <w:t>
+          PRAYER
+        </w:t>
+      </w:r>
+      <w:bookmarkEnd w:id="29"/>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="both"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="30" w:name="prayer_pp_1"/>
+      <w:r>
+        <w:t xml:space="preserve">
+          a
+        </w:t>
+      </w:r>
+      <w:r>
+        <w:t>
+          Issue a writ setting aside the made-up suspension order of 2 May 2099.
+        </w:t>
+      </w:r>
+      <w:bookmarkEnd w:id="30"/>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="both"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="31" w:name="prayer_pp_2"/>
+      <w:r>
+        <w:t xml:space="preserve">
+          b
+        </w:t>
+      </w:r>
+      <w:r>
+        <w:t>
+          Direct the made-up office to return the licence covered by paragraph 1.
+        </w:t>
+      </w:r>
+      <w:bookmarkEnd w:id="31"/>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="both"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="32" w:name="prayer_pp_3"/>
+      <w:r>
+        <w:t xml:space="preserve">
+          c
+        </w:t>
+      </w:r>
+      <w:r>
+        <w:t>
+          Grant such further relief as the Court thinks fit.
+        </w:t>
+      </w:r>
+      <w:bookmarkEnd w:id="32"/>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Heading"/>
+        <w:keepNext/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:jc w:val="center"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="33" w:name="affidavit_heading"/>
+      <w:r>
+        <w:t>
+          AFFIDAVIT
+        </w:t>
+      </w:r>
+      <w:bookmarkEnd w:id="33"/>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="both"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="34" w:name="affidavit_ap_1"/>
+      <w:r>
+        <w:t xml:space="preserve">
+          1
+        </w:t>
+      </w:r>
+      <w:r>
+        <w:t>
+          I, Zorvan Quillfeather, state that the facts in paragraphs 1 to 5 are true to my own knowledge.
+        </w:t>
+      </w:r>
+      <w:bookmarkEnd w:id="34"/>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="both"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="35" w:name="affidavit_ap_2"/>
+      <w:r>
+        <w:t xml:space="preserve">
+          2
+        </w:t>
+      </w:r>
+      <w:r>
+        <w:t>
+          I state that the inspection note at annexure two is the document it says it is.
+        </w:t>
+      </w:r>
+      <w:bookmarkEnd w:id="35"/>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="both"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="36" w:name="affidavit_ap_3"/>
+      <w:r>
+        <w:t xml:space="preserve">
+          3
+        </w:t>
+      </w:r>
+      <w:r>
+        <w:t>
+          I state that the answer at paragraph 6 was drafted on the advice of my made-up counsel.
+        </w:t>
+      </w:r>
+      <w:bookmarkEnd w:id="36"/>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Heading"/>
+        <w:keepNext/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:jc w:val="center"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="37" w:name="verification_start"/>
+      <w:r>
+        <w:t>
+          VERIFICATION
+        </w:t>
+      </w:r>
+      <w:bookmarkEnd w:id="37"/>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="both"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="38" w:name="verification_vp_1"/>
+      <w:r>
+        <w:t>
+          I, Zorvan Quillfeather, verify that the contents of paragraphs 1 to 12 are true to my own knowledge.
+        </w:t>
+      </w:r>
+      <w:bookmarkEnd w:id="38"/>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="both"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="39" w:name="verification_vp_2"/>
+      <w:r>
+        <w:t>
+          I verify that the statement at paragraph __________ is also supported by the made-up record at annexure three.
+        </w:t>
+      </w:r>
+      <w:bookmarkEnd w:id="39"/>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="both"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="40" w:name="verification_vp_3"/>
+      <w:r>
+        <w:t>
+          I verify that the prayer rests on the made-up advice given to me for this writ.
+        </w:t>
+      </w:r>
+      <w:bookmarkEnd w:id="40"/>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="left"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          Zorvan Quillfeather
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="left"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          Made-up city
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="left"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          2099-06-01
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="right"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="41" w:name="advocate_block_start"/>
+      <w:r>
+        <w:t>
+          Made-up Advocate
+        </w:t>
+      </w:r>
+      <w:bookmarkEnd w:id="41"/>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="right"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          Made-up enrolment 41
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="right"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          Petitioners
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="right"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          Made-up city
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="right"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          2099-06-01
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:sectPr>
+      <w:footerReference w:type="default" r:id="rId3"/>
+      <w:pgSz w:w="11906" w:h="16838"/>
+      <w:pgMar w:top="2160" w:right="720" w:bottom="1440" w:left="2520" w:header="720" w:footer="720" w:gutter="0"/>
+      <w:pgNumType w:start="1"/>
+    </w:sectPr>
+  </w:body>
+</w:document>

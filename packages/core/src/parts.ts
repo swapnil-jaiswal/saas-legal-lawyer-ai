@@ -1,0 +1,195 @@
+// Stage 4: render one standard part from the template's own wording plus the matter data. Pure: no I/O, no clock, no
+// DOM; every block id comes from the caller's newId. No wording lives here: each heading, line, label and column label
+// is read from CourtTemplateV1, each value from the matter's case details, the part values or the party register. A
+// value the advocate did not fill in prints as a run of underscores, so the file is signed and completed by hand; no
+// {{placeholder}} ever reaches the file. A token the values map does not know at all is reported once as
+// placeholder_missing and printed as the same blank, never as matter text.
+import type { BuildPartFn } from './signatures45';
+import type { BlockAlign, BlockSpec, CourtTemplateV1, EmphasisUse } from './courtFormat';
+import type { CaseDetails } from './matter';
+import type { DocBlock, DocParagraph, DocRun, DocTable, ExportWarning } from './document';
+import type { InterviewKey, MatterBodyV1, Party, PartyRole } from './matter';
+import type { PartContext } from './export';
+
+// A line that holds nothing but a party list prints one paragraph per party, in register order.
+const LIST_LINE = /^\{\{(petitioners|respondents)\}\}$/;
+const PLACEHOLDER = /\{\{([a-z_]+)\}\}/g;
+// Set between two names that share one line. Punctuation only, no wording.
+const LIST_SEPARATOR = '; ';
+// What an empty detail prints as: a blank the advocate fills in by hand. A run of underscores, never a token.
+export const BLANK_DETAIL = '__________';
+
+// One pass only: a filled value is never expanded again. A token with no value in the map at all is reported once and
+// printed as the blank, so the file never shows a {{placeholder}}.
+function fillLine(line: string, values: Readonly<Record<string, string | null>>, missing: string[]): string {
+  return line.replace(PLACEHOLDER, (token: string, name: string) => {
+    const value = values[name];
+    if (typeof value !== 'string') {
+      if (!missing.includes(token)) missing.push(token);
+      return BLANK_DETAIL;
+    }
+    return value.trim() === '' ? BLANK_DETAIL : value;
+  });
+}
+
+const byRegisterOrder = (a: Party, b: Party): number => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+interface Register { petitioners: Party[]; respondents: Party[]; proforma: Party[] }
+
+// The party register in register order. filter and slice copy, so the matter is never sorted in place.
+function registerOrder(m: MatterBodyV1): Register {
+  const of = (role: PartyRole): Party[] => m.parties.filter((p) => p.role === role).slice().sort(byRegisterOrder);
+  return { petitioners: of('petitioner'), respondents: of('respondent'), proforma: of('proforma_respondent') };
+}
+
+const names = (parties: readonly Party[]): string =>
+  parties.map((p) => p.name).filter((name) => name.trim() !== '').join(LIST_SEPARATOR);
+
+// Proforma respondents are printed with the respondents where one list is asked for.
+const onTheOtherSide = (r: Register): Party[] => [...r.respondents, ...r.proforma];
+
+// The value of every placeholder a template line may hold, taken from the case details the advocate typed. A field
+// they left blank, and a detail the part values do not carry either, prints as the blank. The two party lists are the
+// register itself; a list line is printed one name to a paragraph further down.
+function placeholderValues(c: PartContext, r: Register): Record<string, string | null> {
+  const v = c.values;
+  const d: CaseDetails = c.matter.caseDetails ?? {};
+  const or = (typed: string | undefined, kept: string | null | undefined): string => {
+    if (typeof typed === 'string' && typed.trim() !== '') return typed;
+    if (typeof kept === 'string' && kept.trim() !== '') return kept;
+    return BLANK_DETAIL;
+  };
+  return {
+    court: or(d.court, null),
+    bench: or(d.bench, null),
+    counsel_for: or(d.counselFor, null),
+    case_number: or(d.caseNumber, v.caseNumber),
+    advocate_name: or(d.advocateName, v.advocateName),
+    advocate_enrolment: or(d.advocateEnrolment, v.advocateEnrolment),
+    deponent: or(d.deponent, v.deponent),
+    place: or(d.place, v.place),
+    date: or(d.date, v.date),
+    petitioners: names(r.petitioners),
+    respondents: names(onTheOtherSide(r)),
+  };
+}
+
+export const buildPart: BuildPartFn = (id, ctx, newId) => {
+  const t: CourtTemplateV1 = ctx.template;
+  const register = registerOrder(ctx.matter);
+  const values = placeholderValues(ctx, register);
+  const missing: string[] = [];
+
+  // Emphasis is a template permission: a run is bold or italic only where the template allows that use.
+  const run = (text: string, use: EmphasisUse | null): DocRun => ({
+    text,
+    use,
+    bold: use !== null && t.emphasis.bold.includes(use),
+    italic: use !== null && t.emphasis.italic.includes(use),
+  });
+
+  // A part heading is set at the template's heading alignment; the part's own lines at the alignment the template
+  // gives that block.
+  const heading = (text: string, use: EmphasisUse | null): DocParagraph => ({
+    kind: 'heading', id: newId(), label: null, runs: [run(text, use)], align: t.headings.align,
+    keepWithNext: true, bookmark: null,
+  });
+  const paragraph = (text: string, align: BlockAlign): DocParagraph => ({
+    kind: 'paragraph', id: newId(), label: null, runs: [run(text, null)], align, keepWithNext: false, bookmark: null,
+  });
+
+  // The paragraphs for one template line: a blank line prints nothing, a party-list line prints the parties, anything
+  // else is filled and printed as one line.
+  const lineParagraphs = (raw: string, align: BlockAlign): DocParagraph[] => {
+    const line = raw.trim();
+    if (line === '') return [];
+    const list = LIST_LINE.exec(line);
+    if (list !== null) {
+      const which = list[1] === 'petitioners' ? register.petitioners : onTheOtherSide(register);
+      return which.filter((p) => p.name.trim() !== '').map((p) => paragraph(p.name, align));
+    }
+    const text = fillLine(raw, values, missing);
+    return text.trim() === '' ? [] : [paragraph(text, align)];
+  };
+
+  // A block of template lines with its heading. Nothing to print means the part is left out, not printed empty: a
+  // heading on its own is not a part.
+  const block = (spec: BlockSpec, extra: readonly DocParagraph[] = []): DocBlock[] => {
+    const body = [...spec.lines.flatMap((raw) => lineParagraphs(raw, spec.align)), ...extra];
+    if (body.length === 0) return [];
+    const head = spec.heading === null || spec.heading.trim() === '' ? [] : [heading(spec.heading, 'heading')];
+    return [...head, ...body];
+  };
+
+  // What the matter says about one question, in the advocate's own words, printed after the template lines.
+  const answers = (key: InterviewKey, align: BlockAlign, refs: readonly string[] = []): DocParagraph[] => {
+    const said = ctx.matter.interview.filter((a) => a.key === key && !a.notApplicable && a.answer.trim() !== '');
+    return [...refs.filter((ref) => ref.trim() !== ''), ...said.map((a) => a.answer)].map((text) => paragraph(text, align));
+  };
+
+  const done = (blocks: DocBlock[]): { blocks: DocBlock[]; warnings: ExportWarning[] } => ({
+    blocks,
+    warnings: missing.map((token) => ({ code: 'placeholder_missing' as const, detail: token })),
+  });
+
+  switch (id) {
+    // The index shell: the template's title over the template's columns. The rows come from the index plan.
+    case 'index': {
+      const blocks: DocBlock[] = [];
+      if (t.index.title.trim() !== '') blocks.push(heading(t.index.title, 'index'));
+      if (t.index.columns.length > 0) {
+        const bold = t.emphasis.bold.includes('index');
+        const table: DocTable = {
+          kind: 'table',
+          id: newId(),
+          columns: t.index.columns.map((c) => ({ label: c.label, widthPct: c.widthPct, align: c.align })),
+          rows: [{ header: true, cells: t.index.columns.map((c) => ({ value: { text: c.label }, bold })) }],
+          bookmark: null,
+        };
+        blocks.push(table);
+      }
+      return done(blocks);
+    }
+
+    // The cause title: the template's court lines and case-number line, then petitioners, the template's word between
+    // the sides, respondents and proforma respondents, each in register order under the template's label.
+    case 'cause_title': {
+      const c = t.causeTitle;
+      const blocks: DocBlock[] = [];
+      for (const raw of c.courtLines) blocks.push(...lineParagraphs(raw, c.align));
+      if (c.caseNumberLine.trim() !== '') blocks.push(...lineParagraphs(c.caseNumberLine, c.align));
+      const group = (parties: readonly Party[], label: string): void => {
+        for (const p of parties) {
+          if (p.name.trim() === '') continue;
+          blocks.push(paragraph(label.trim() === '' ? p.name : `${label}: ${p.name}`, c.align));
+        }
+      };
+      const both = register.petitioners.length > 0 && onTheOtherSide(register).length > 0;
+      group(register.petitioners, c.petitionerLabel);
+      if (both && c.versus.trim() !== '') blocks.push(paragraph(c.versus, c.align));
+      group(register.respondents, c.respondentLabel);
+      group(register.proforma, c.proformaLabel);
+      return done(blocks);
+    }
+
+    case 'memo_of_parties':
+      return done(block(t.parts.memoOfParties));
+
+    case 'earlier_proceedings':
+      return done(block(t.parts.earlierProceedings,
+        answers('earlier_proceedings', t.parts.earlierProceedings.align, ctx.matter.earlierProceedingRefs)));
+
+    case 'alternative_remedy':
+      return done(block(t.parts.alternativeRemedy,
+        answers('maintainability_alternative_remedy', t.parts.alternativeRemedy.align)));
+
+    case 'advocate_block':
+      return done(block(t.parts.advocateBlock));
+
+    case 'verification_block':
+      return done(block(t.parts.verification));
+
+    case 'stay_title':
+      return done(block(t.parts.stayTitle));
+  }
+};

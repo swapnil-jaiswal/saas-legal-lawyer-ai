@@ -1,0 +1,373 @@
+{
+  "kind": "court-template",
+  "version": 1,
+  "id": "default",
+  "name": "Lucknow Bench (provisional)",
+  "revision": 1,
+  "paper": {
+    "options": [
+      {
+        "size": "A4",
+        "widthMm": 210,
+        "heightMm": 297
+      },
+      {
+        "size": "legal",
+        "widthMm": 215.9,
+        "heightMm": 355.6
+      }
+    ],
+    "defaultSize": "A4"
+  },
+  "margins": {
+    "topMm": 38.1,
+    "bottomMm": 25.4,
+    "leftMm": 44.45,
+    "rightMm": 12.7,
+    "headerMm": 12.7,
+    "footerMm": 12.7
+  },
+  "body": {
+    "fontFamily": "Times New Roman",
+    "fontSizePt": 14,
+    "lineSpacingMultiple": 2,
+    "spaceAfterPt": 0,
+    "firstLineIndentMm": 12.7,
+    "alignment": "justify"
+  },
+  "headings": {
+    "fontSizePt": 14,
+    "align": "center"
+  },
+  "emphasis": {
+    "bold": [
+      "annexure_marking",
+      "index"
+    ],
+    "italic": [
+      "extract",
+      "court_reference",
+      "statutory_provision"
+    ],
+    "neverItalic": [
+      "prayer"
+    ]
+  },
+  "header": null,
+  "footer": null,
+  "pageNumbers": {
+    "show": true,
+    "place": "footer_center",
+    "startAt": 1,
+    "numberIndexPages": true
+  },
+  "index": {
+    "title": "INDEX",
+    "pageSource": "field",
+    "columns": [
+      {
+        "key": "serial",
+        "label": "Sl. No.",
+        "widthPct": 10,
+        "align": "center"
+      },
+      {
+        "key": "description",
+        "label": "Particulars",
+        "widthPct": 55,
+        "align": "left"
+      },
+      {
+        "key": "annexure",
+        "label": "Annexure",
+        "widthPct": 15,
+        "align": "center"
+      },
+      {
+        "key": "page",
+        "label": "Page No.",
+        "widthPct": 20,
+        "align": "center"
+      }
+    ]
+  },
+  "listOfDates": {
+    "title": "LIST OF DATES AND EVENTS",
+    "columns": [
+      {
+        "key": "date",
+        "label": "Date",
+        "widthPct": 25,
+        "align": "left"
+      },
+      {
+        "key": "description",
+        "label": "Event",
+        "widthPct": 60,
+        "align": "left"
+      },
+      {
+        "key": "annexure",
+        "label": "Annexure",
+        "widthPct": 15,
+        "align": "center"
+      }
+    ]
+  },
+  "annexures": {
+    "labelPattern": "Annexure No. {n}",
+    "style": "arabic",
+    "placement": "top_right",
+    "separatePage": true
+  },
+  "numbering": {
+    "facts": {
+      "group": "facts",
+      "style": "arabic",
+      "prefix": "",
+      "suffix": "."
+    },
+    "grounds": {
+      "group": "grounds",
+      "style": "upper_alpha",
+      "prefix": "",
+      "suffix": "."
+    },
+    "prayer": {
+      "group": "prayer",
+      "style": "lower_alpha",
+      "prefix": "(",
+      "suffix": ")"
+    },
+    "affidavit": {
+      "group": "affidavit",
+      "style": "arabic",
+      "prefix": "",
+      "suffix": "."
+    },
+    "stay_application": {
+      "group": "stay",
+      "style": "arabic",
+      "prefix": "",
+      "suffix": "."
+    },
+    "stay_affidavit": {
+      "group": "stay_affidavit",
+      "style": "arabic",
+      "prefix": "",
+      "suffix": "."
+    }
+  },
+  "sectionTitles": {
+    "synopsis": "SYNOPSIS",
+    "list_of_dates": "LIST OF DATES AND EVENTS",
+    "facts": "FACTS",
+    "grounds": "GROUNDS",
+    "prayer": "PRAYER",
+    "affidavit": "AFFIDAVIT",
+    "verification": "VERIFICATION",
+    "stay_application": "APPLICATION FOR INTERIM RELIEF",
+    "stay_affidavit": "AFFIDAVIT"
+  },
+  "causeTitle": {
+    "courtLines": [
+      "{{court}}",
+      "{{bench}}"
+    ],
+    "caseNumberLine": "{{case_number}}",
+    "versus": "Versus",
+    "petitionerLabel": "Petitioner",
+    "respondentLabel": "Respondent",
+    "proformaLabel": "Proforma Respondent",
+    "align": "center"
+  },
+  "parts": {
+    "memoOfParties": {
+      "heading": "MEMO OF PARTIES",
+      "lines": [
+        "{{petitioners}}",
+        "{{respondents}}"
+      ],
+      "align": "left"
+    },
+    "earlierProceedings": {
+      "heading": "DECLARATION ON EARLIER PROCEEDINGS",
+      "lines": [],
+      "align": "left"
+    },
+    "alternativeRemedy": {
+      "heading": null,
+      "lines": [],
+      "align": "left"
+    },
+    "advocateBlock": {
+      "heading": null,
+      "lines": [
+        "{{advocate_name}}",
+        "{{advocate_enrolment}}",
+        "{{counsel_for}}",
+        "{{place}}",
+        "{{date}}"
+      ],
+      "align": "right"
+    },
+    "verification": {
+      "heading": "VERIFICATION",
+      "lines": [
+        "{{deponent}}",
+        "{{place}}",
+        "{{date}}"
+      ],
+      "align": "left"
+    },
+    "stayTitle": {
+      "heading": null,
+      "lines": [
+        "{{court}}",
+        "{{bench}}",
+        "{{case_number}}"
+      ],
+      "align": "center"
+    }
+  },
+  "components": {
+    "index": true,
+    "memoOfParties": true,
+    "listOfDates": true
+  },
+  "provenance": {
+    "paper": {
+      "origin": "plan",
+      "source": "docs/BUILD_PLAN.md section 6",
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "A4 or legal per document; which size the filing counter accepts is not confirmed"
+    },
+    "margins": {
+      "origin": "reported",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "provisional figures reported from e-filing instructions; source not opened, not confirmed"
+    },
+    "body.fontFamily": {
+      "origin": "plan",
+      "source": "docs/BUILD_PLAN.md section 6",
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "not confirmed against a court direction"
+    },
+    "body.fontSizePt": {
+      "origin": "plan",
+      "source": "docs/BUILD_PLAN.md section 6",
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "not confirmed against a court direction"
+    },
+    "body.lineSpacingMultiple": {
+      "origin": "plan",
+      "source": "docs/BUILD_PLAN.md section 6",
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "not confirmed against a court direction"
+    },
+    "body": {
+      "origin": "provisional",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "not confirmed"
+    },
+    "headings": {
+      "origin": "provisional",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "not confirmed"
+    },
+    "emphasis": {
+      "origin": "plan",
+      "source": "docs/BUILD_PLAN.md section 6",
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "not confirmed against a court direction"
+    },
+    "header": {
+      "origin": "provisional",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "not confirmed"
+    },
+    "footer": {
+      "origin": "provisional",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "not confirmed"
+    },
+    "pageNumbers": {
+      "origin": "provisional",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "not confirmed"
+    },
+    "index": {
+      "origin": "provisional",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "index layout not confirmed (plan section 6)"
+    },
+    "listOfDates": {
+      "origin": "provisional",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "not confirmed"
+    },
+    "annexures": {
+      "origin": "provisional",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "carried over from the stage-2 default; not confirmed"
+    },
+    "numbering": {
+      "origin": "provisional",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "carried over from the stage-2 default; not confirmed"
+    },
+    "sectionTitles": {
+      "origin": "provisional",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "not confirmed"
+    },
+    "causeTitle": {
+      "origin": "provisional",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "not confirmed"
+    },
+    "parts": {
+      "origin": "provisional",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "headings and placeholders only; wording for the lawyer to supply; not confirmed"
+    },
+    "components": {
+      "origin": "provisional",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "not confirmed"
+    }
+  }
+}

@@ -7,11 +7,14 @@ import type { DraftRecord } from './types'
 import type { MatterBodyV1 } from './matter'
 import { API_PREFIX, ERROR_STATUS } from './api'
 import { CONTRACT_VERSION } from './version'
+import { DEFAULT_TEMPLATE } from './template'
+import { loadCatalogue } from './courtTemplate'
+import { COURT_TEMPLATE_DATA, DEFAULT_COURT_TEMPLATE_ID } from './templateData'
 import { expectTypeOf } from 'vitest'
 
 describe('shared contract', () => {
   it('extends the draft body without a storage migration', () => {
-    expect(CONTRACT_VERSION).toBe(2)
+    expect(CONTRACT_VERSION).toBe(3)
     expectTypeOf<MatterBodyV1>().toExtend<DraftRecord['body']>()
     expect(legacyCompare).toBe(compareQuotation)
   })
@@ -43,5 +46,31 @@ describe('shared contract', () => {
 
   it('api prefix', () => {
     expect(API_PREFIX).toBe('/v1')
+  })
+
+  it('derives the default template from the default template data', () => {
+    const catalogue = loadCatalogue(COURT_TEMPLATE_DATA)
+    expect(catalogue.rejected).toEqual([])
+    const loaded = catalogue.templates.find((t) => t.id === DEFAULT_COURT_TEMPLATE_ID)
+    expect(loaded).toBeDefined()
+    if (loaded === undefined) return
+
+    expect(DEFAULT_TEMPLATE.id).toBe(loaded.id)
+    expect(DEFAULT_TEMPLATE.defaultPaperSize).toBe(loaded.paper.defaultSize)
+    expect(DEFAULT_TEMPLATE.annexure).toEqual({ pattern: loaded.annexures.labelPattern, style: loaded.annexures.style })
+
+    // every numbering rule the data carries, and no other
+    const expectedNumbering: Record<string, { group: string; style: string }> = {}
+    for (const [sectionId, rule] of Object.entries(loaded.numbering)) {
+      if (rule !== undefined) expectedNumbering[sectionId] = { group: rule.group, style: rule.style }
+    }
+    expect(DEFAULT_TEMPLATE.numbering).toEqual(expectedNumbering)
+
+    // the layout holds the template's own layout data, key for key
+    const layout = DEFAULT_TEMPLATE.layout ?? {}
+    expect(Object.keys(layout).length).toBeGreaterThan(0)
+    for (const [key, value] of Object.entries(layout)) {
+      expect(value, `layout.${key} is not from the template data`).toEqual((loaded as unknown as Record<string, unknown>)[key])
+    }
   })
 })

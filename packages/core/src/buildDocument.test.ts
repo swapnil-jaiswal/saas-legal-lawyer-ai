@@ -1,0 +1,473 @@
+import { describe, expect, it, vi } from 'vitest'
+import { buildCaseDocument, requiredSectionsFor } from './buildDocument'
+import { buildPart } from './parts'
+import { buildIndexPlan } from './indexPlan'
+import { resolveExportRefs } from './exportRefs'
+import { COURT_TEMPLATE_DATA } from './templateData'
+import type { CourtTemplateV1, EmphasisUse } from './courtFormat'
+import type { Annexure, MatterBodyV1, SectionDraft, SectionId, DocumentId } from './matter'
+import type { CaseDocument, DocBlock, DocCell, DocParagraph, DocTable } from './document'
+import type { BuildIndexPlanFn, BuildPartFn, ResolveExportRefsFn } from './signatures45'
+import type { PartValues } from './export'
+import type { PaperSize } from './types'
+
+const NOW = '2030-01-10T10:00:00.000Z'
+const ALL_USES: EmphasisUse[] = ['annexure_marking', 'index', 'extract', 'court_reference', 'statutory_provision', 'heading']
+const tpl = (): CourtTemplateV1 => structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1
+
+const sec = (sectionId: SectionId, paras: [string, string][], rev = 1): SectionDraft => ({
+  sectionId, status: 'approved', currentRev: rev, staleBecause: null,
+  revisions: [{ rev, createdAt: NOW, instruction: null, model: null, promptVersion: null,
+    paragraphs: paras.map(([id, text]) => ({ id, text, factIds: [], basis: null })) }],
+})
+
+const matter = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({
+  kind: 'matter', version: 1, entryMode: 'full_form', impugnedOrder: null, bareFacts: '', reliefSought: '',
+  stay: { sought: true, interimRelief: '' },
+  parties: [
+    { id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
+    { id: 'r1', role: 'respondent', order: 1, name: 'Mirel Tandakar', aliases: [], description: '' },
+  ],
+  facts: [], chronology: [], annexures: [], interview: [], questions: [], earlierProceedingRefs: [],
+  authorities: [], confirmations: [],
+  sections: {
+    facts: sec('facts', [['f1', 'Invented fact one.'], ['f2', 'Invented fact two.']]),
+    grounds: sec('grounds', [['g1', 'Invented ground.']]),
+    prayer: sec('prayer', [['pr1', 'Invented prayer.']]),
+    stay_application: sec('stay_application', [['s1', 'Invented stay paragraph.']]),
+    stay_affidavit: sec('stay_affidavit', [['sa1', 'Invented stay affidavit paragraph.']]),
+  },
+  ...over,
+})
+
+const values: PartValues = { advocateName: null, advocateEnrolment: null, place: null, date: null, caseNumber: null, deponent: null }
+
+function deps() {
+  let n = 0
+  const partId = () => `part-${++n}`
+  const refs = vi.fn<ResolveExportRefsFn>((text) => ({ text: `R(${text})`, missingRefs: [], citations: [], damaged: [] }))
+  const part = vi.fn<BuildPartFn>((id, _ctx, newId) => ({
+    blocks: [{ kind: 'paragraph', id: newId(), label: null, runs: [{ text: `part:${id}`, use: null, bold: false, italic: false }],
+      align: 'left', keepWithNext: false, bookmark: null } as DocParagraph],
+    warnings: [],
+  }))
+  const indexPlan = vi.fn<BuildIndexPlanFn>(() => ({ rows: [], pageSource: 'field', noteKey: 'index_by_field' }))
+  return { refs, part, indexPlan, partId }
+}
+
+function build(o: { m?: MatterBodyV1; t?: CourtTemplateV1; document?: DocumentId; usedFallback?: boolean;
+  unconfirmed?: string[]; paperSize?: PaperSize; labels?: Map<string, string>;
+  d?: { refs: ResolveExportRefsFn; part: BuildPartFn; indexPlan: BuildIndexPlanFn } } = {}): CaseDocument {
+  let n = 0
+  const d = o.d ?? deps()
+  return buildCaseDocument({
+    matter: o.m ?? matter(), document: o.document ?? 'petition', template: o.t ?? tpl(), usedFallback: o.usedFallback ?? false,
+    unconfirmed: o.unconfirmed ?? [], paperSize: o.paperSize ?? 'A4', title: 'Invented petition',
+    labels: o.labels ?? new Map([['f1', 'L-f1'], ['f2', 'L-f2'], ['g1', 'L-g1'], ['pr1', 'L-pr1']]),
+    values, now: NOW, newId: () => `id-${++n}`,
+  }, { refs: d.refs, part: d.part, indexPlan: d.indexPlan })
+}
+
+const blocks = (doc: CaseDocument): DocBlock[] => doc.sections.flatMap((s) => [...s.blocks])
+const paras = (doc: CaseDocument): DocParagraph[] => blocks(doc).filter((b): b is DocParagraph => b.kind !== 'table' && b.kind !== 'pageBreak')
+const textOf = (p: DocParagraph) => p.runs.map((r) => r.text).join('')
+const firstIndex = (doc: CaseDocument, id: SectionId) => doc.sections.findIndex((s) => s.sectionId === id)
+
+describe('buildCaseDocument', () => {
+  it('stamps the document, title, template id, revision and the given clock', () => {
+    const t = tpl(); t.revision = 7; t.id = 'made-up-id'
+    const doc = build({ t })
+    expect(doc.kind).toBe('case-document')
+    expect(doc.version).toBe(1)
+    expect(doc.document).toBe('petition')
+    expect(doc.title).toBe('Invented petition')
+    expect(doc.templateId).toBe('made-up-id')
+    expect(doc.templateRevision).toBe(7)
+    expect(doc.builtAt).toBe(NOW)
+  })
+
+  it('takes the paper size from the argument, not the template default', () => {
+    const t = tpl()
+    const other = t.paper.options.find((o) => o.size !== t.paper.defaultSize)!
+    expect(build({ t, paperSize: other.size }).paperSize).toBe(other.size)
+  })
+
+  it('resolves every paragraph through the injected refs function and keeps its text', () => {
+    const d = deps()
+    const doc = build({ d })
+    const texts = d.refs.mock.calls.map((c) => c[0])
+    for (const t of ['Invented fact one.', 'Invented fact two.', 'Invented ground.', 'Invented prayer.']) expect(texts).toContain(t)
+    const out = paras(doc).map(textOf)
+    for (const t of ['Invented fact one.', 'Invented fact two.', 'Invented ground.', 'Invented prayer.']) expect(out).toContain(`R(${t})`)
+  })
+
+  it('uses only the current revision of a section', () => {
+    const facts = sec('facts', [['f1', 'Old invented text.']], 1)
+    facts.revisions.push({ rev: 2, createdAt: NOW, instruction: null, model: null, promptVersion: null,
+      paragraphs: [{ id: 'f1', text: 'New invented text.', factIds: [], basis: null }] })
+    facts.currentRev = 2
+    const m = matter(); m.sections.facts = facts
+    const out = paras(build({ m })).map(textOf).join('\n')
+    expect(out).toContain('New invented text.')
+    expect(out).not.toContain('Old invented text.')
+  })
+
+  it('takes paragraph labels from the map as given, never computing them', () => {
+    const labels = new Map([['f1', 'ZZ-9'], ['f2', 'QQ'], ['g1', '§'], ['pr1', '(x)']])
+    const ps = paras(build({ labels }))
+    const by = (txt: string) => ps.find((p) => textOf(p) === `R(${txt})`)!
+    expect(by('Invented fact one.').label).toBe('ZZ-9')
+    expect(by('Invented fact two.').label).toBe('QQ')
+    expect(by('Invented ground.').label).toBe('§')
+    expect(by('Invented prayer.').label).toBe('(x)')
+  })
+
+  it('leaves a paragraph without a label in the map unlabelled', () => {
+    const ps = paras(build({ labels: new Map() }))
+    const p = ps.find((x) => textOf(x) === 'R(Invented fact one.)')!
+    expect(p.label).toBeNull()
+  })
+
+  it('orders sections by filing order, not by object key order', () => {
+    const base = matter()
+    const m = matter({ sections: { prayer: base.sections.prayer, grounds: base.sections.grounds, facts: base.sections.facts } })
+    const doc = build({ m })
+    expect(firstIndex(doc, 'facts')).toBeGreaterThanOrEqual(0)
+    expect(firstIndex(doc, 'facts')).toBeLessThan(firstIndex(doc, 'grounds'))
+    expect(firstIndex(doc, 'grounds')).toBeLessThan(firstIndex(doc, 'prayer'))
+  })
+
+  it('keeps the stay sections out of the petition and the petition sections out of the stay document', () => {
+    const pet = build({ document: 'petition' })
+    expect(firstIndex(pet, 'stay_application')).toBe(-1)
+    const stay = build({ document: 'stay' })
+    expect(firstIndex(stay, 'facts')).toBe(-1)
+    expect(firstIndex(stay, 'stay_application')).toBeGreaterThanOrEqual(0)
+    expect(stay.document).toBe('stay')
+  })
+
+  it('reports a missing section once as section_missing, with no placeholder paragraph', () => {
+    const m = matter(); delete m.sections.grounds
+    const doc = build({ m })
+    const w = doc.warnings.filter((x) => x.code === 'section_missing')
+    expect(w.filter((x) => x.detail === 'grounds')).toHaveLength(1)
+    const gr = doc.sections.filter((s) => s.sectionId === 'grounds').flatMap((s) => s.blocks)
+    expect(gr.filter((b) => b.kind === 'paragraph')).toEqual([])
+  })
+
+  it('does not report petition sections missing in the stay document', () => {
+    const m = matter(); delete m.sections.facts; delete m.sections.grounds
+    const doc = build({ m, document: 'stay' })
+    expect(doc.warnings.filter((x) => x.code === 'section_missing' && (x.detail === 'facts' || x.detail === 'grounds'))).toEqual([])
+  })
+
+  it('adds template_fallback only when a fallback was used', () => {
+    expect(build({ usedFallback: true }).warnings.filter((w) => w.code === 'template_fallback')).toHaveLength(1)
+    expect(build({ usedFallback: false }).warnings.filter((w) => w.code === 'template_fallback')).toHaveLength(0)
+  })
+
+  it('adds template_unconfirmed exactly once for any number of unconfirmed paths', () => {
+    expect(build({ unconfirmed: ['a.b', 'c.d', 'e'] }).warnings.filter((w) => w.code === 'template_unconfirmed')).toHaveLength(1)
+    expect(build({ unconfirmed: [] }).warnings.filter((w) => w.code === 'template_unconfirmed')).toHaveLength(0)
+  })
+
+  it('carries warnings from the injected part function into the document', () => {
+    const d = deps()
+    d.part.mockImplementation(() => ({ blocks: [], warnings: [{ code: 'placeholder_missing', detail: '{{place}}' }] }))
+    const doc = build({ d })
+    expect(doc.warnings.some((w) => w.code === 'placeholder_missing' && w.detail === '{{place}}')).toBe(true)
+  })
+
+  it('reports a cross reference the refs function could not resolve', () => {
+    const d = deps()
+    d.refs.mockImplementation((text) => ({ text, missingRefs: text.includes('fact one') ? ['gone-id'] : [], citations: [], damaged: [] }))
+    expect(build({ d }).warnings.some((w) => w.code === 'ref_missing')).toBe(true)
+  })
+
+  it('never makes a run bold or italic that the template does not allow', () => {
+    const t = tpl(); t.emphasis = { bold: [], italic: [], neverItalic: [] }
+    const runs = paras(build({ t })).flatMap((p) => [...p.runs])
+    expect(runs.length).toBeGreaterThan(0)
+    for (const r of runs) { expect(r.bold).toBe(false); expect(r.italic).toBe(false) }
+  })
+
+  it('sets bold and italic only for uses the template lists', () => {
+    const cases: [EmphasisUse[], EmphasisUse[]][] = [[['heading'], []], [[], ['heading']], [ALL_USES, ALL_USES]]
+    for (const [bold, italic] of cases) {
+      const t = tpl(); t.emphasis = { bold, italic, neverItalic: [] }
+      for (const r of paras(build({ t })).flatMap((p) => [...p.runs])) {
+        if (r.bold) expect(bold).toContain(r.use)
+        if (r.italic) expect(italic).toContain(r.use)
+      }
+    }
+  })
+
+  it('never italicises anything in a neverItalic section', () => {
+    const t = tpl(); t.emphasis = { bold: ALL_USES, italic: ALL_USES, neverItalic: ['prayer', 'facts'] }
+    const doc = build({ t })
+    for (const s of doc.sections.filter((x) => x.sectionId === 'prayer' || x.sectionId === 'facts')) {
+      for (const b of s.blocks) if (b.kind === 'paragraph' || b.kind === 'heading') for (const r of b.runs) expect(r.italic).toBe(false)
+    }
+  })
+
+  it('prints a section heading from template.sectionTitles and none when it is omitted', () => {
+    const t = tpl(); t.sectionTitles = { ...t.sectionTitles, facts: 'Zq Invented Facts Heading' }; delete t.sectionTitles.grounds
+    const doc = build({ t })
+    const all = paras(doc).map(textOf)
+    expect(all.some((x) => x.includes('Zq Invented Facts Heading'))).toBe(true)
+    const gr = doc.sections.filter((s) => s.sectionId === 'grounds').flatMap((s) => s.blocks)
+    expect(gr.filter((b) => b.kind === 'heading')).toEqual([])
+  })
+
+  it('calls the injected index planner and index part only when the template asks for an index', () => {
+    const on = tpl(); on.components.index = true
+    const d1 = deps(); build({ t: on, d: d1 })
+    expect(d1.indexPlan).toHaveBeenCalled()
+    const off = tpl(); off.components.index = false
+    const d2 = deps(); build({ t: off, d: d2 })
+    expect(d2.indexPlan).not.toHaveBeenCalled()
+    expect(d2.part.mock.calls.map((c) => c[0])).not.toContain('index')
+  })
+
+  it('leaves out the memo of parties when the template component is off', () => {
+    const t = tpl(); t.components.memoOfParties = false
+    const d = deps(); build({ t, d })
+    expect(d.part.mock.calls.map((c) => c[0])).not.toContain('memo_of_parties')
+    const t2 = tpl(); t2.components.memoOfParties = true
+    const d2 = deps(); build({ t: t2, d: d2 })
+    expect(d2.part.mock.calls.map((c) => c[0])).toContain('memo_of_parties')
+  })
+
+  it('builds the cause title through the part function and the stay title for the stay document', () => {
+    const d = deps(); build({ d })
+    expect(d.part.mock.calls.map((c) => c[0])).toContain('cause_title')
+    const d2 = deps(); build({ d: d2, document: 'stay' })
+    expect(d2.part.mock.calls.map((c) => c[0])).toContain('stay_title')
+  })
+
+  it('gives every block a unique id', () => {
+    const ids = blocks(build()).map((b) => b.id)
+    expect(ids.length).toBeGreaterThan(0)
+    expect(new Set(ids).size).toBe(ids.length)
+  })
+
+  it('lists every bookmark used in a block, each once', () => {
+    const doc = build()
+    const used = blocks(doc).flatMap((b) => ('bookmark' in b && b.bookmark ? [b.bookmark] : []))
+    for (const b of used) expect(doc.bookmarks).toContain(b)
+    expect(new Set(doc.bookmarks).size).toBe(doc.bookmarks.length)
+  })
+
+  it('does not mutate the matter or the template', () => {
+    const m = matter(); const t = tpl()
+    const before = JSON.stringify([m, t])
+    build({ m, t })
+    expect(JSON.stringify([m, t])).toBe(before)
+  })
+})
+
+// ---- a real build: the actual part and index functions, so the index and the body are the ones a file gets ---------
+
+const realDeps = () => ({ refs: resolveExportRefs, part: buildPart, indexPlan: buildIndexPlan })
+
+const annexure = (id: string, label: string, over: Partial<Annexure> = {}): Annexure =>
+  ({ id, label, description: `Invented document ${id}`, date: '2030-01-02', attached: true, scanned: false, ...over })
+
+// Every section both documents need, plus a verified body, plus two annexures: one the register says is attached and
+// one it says is not, because neither has pages in this file.
+const fullMatter = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => matter({
+  sections: {
+    synopsis: sec('synopsis', [['sy1', 'Invented synopsis.']]),
+    facts: sec('facts', [['f1', 'Invented fact one.'], ['f2', 'Invented fact two.']]),
+    grounds: sec('grounds', [['g1', 'Invented ground.']]),
+    prayer: sec('prayer', [['pr1', 'Invented prayer.']]),
+    affidavit: sec('affidavit', [['a1', 'Invented affidavit paragraph.']]),
+    verification: sec('verification', [['v1', 'Invented verification paragraph.']]),
+    stay_application: sec('stay_application', [['s1', 'Invented stay paragraph.']]),
+    stay_affidavit: sec('stay_affidavit', [['sa1', 'Invented stay affidavit paragraph.']]),
+  },
+  annexures: [annexure('an1', 'Zq-1'), annexure('an2', 'Zq-2', { attached: false, date: null })],
+  chronology: [{ id: 'c1', date: '2030-01-02', dateText: '2 of Month, 2030', event: 'Invented event.',
+    factIds: [], annexureId: 'an1', quote: null, status: 'confirmed' }],
+  ...over,
+})
+
+const tablesOf = (doc: CaseDocument): DocTable[] =>
+  doc.sections.flatMap((s) => s.blocks.filter((b): b is DocTable => b.kind === 'table'))
+const cellsOf = (doc: CaseDocument): DocCell[] => tablesOf(doc).flatMap((t) => t.rows.flatMap((r) => [...r.cells]))
+const pageRefsOf = (doc: CaseDocument): string[] =>
+  cellsOf(doc).flatMap((c) => ('pageRef' in c.value ? [c.value.pageRef] : []))
+const placed = (doc: CaseDocument): string[] =>
+  doc.sections.flatMap((s) => s.blocks.flatMap((b) => ('bookmark' in b && b.bookmark !== null ? [b.bookmark] : [])))
+const sectionTexts = (doc: CaseDocument, sectionId: SectionId): string[] => {
+  const s = doc.sections.find((x) => x.sectionId === sectionId)
+  return (s?.blocks ?? []).flatMap((b) => (b.kind === 'table' || b.kind === 'pageBreak' ? [] : [b.runs.map((r) => r.text).join('')]))
+}
+const partTexts = (doc: CaseDocument, part: string): string[] => {
+  const s = doc.sections.find((x) => x.part === part)
+  return (s?.blocks ?? []).flatMap((b) => (b.kind === 'table' || b.kind === 'pageBreak' ? [] : [b.runs.map((r) => r.text).join('')]))
+}
+const indexTable = (doc: CaseDocument): DocTable => {
+  const table = doc.sections.find((s) => s.part === 'index')?.blocks.find((b) => b.kind === 'table')
+  if (table === undefined || table.kind !== 'table') throw new Error('no index table')
+  return table
+}
+
+describe('buildCaseDocument: every index target is a bookmark the file places', () => {
+  for (const document of ['petition', 'stay'] as const) {
+    it(`points every page cell in the ${document} at a placed bookmark and places no bookmark twice`, () => {
+      const doc = build({ m: fullMatter(), document, d: realDeps() })
+      const refs = pageRefsOf(doc)
+      expect(refs.length).toBeGreaterThan(0)
+      for (const ref of refs) expect(doc.bookmarks, ref).toContain(ref)
+      const names = placed(doc)
+      expect(new Set(names).size, 'a bookmark is placed twice').toBe(names.length)
+      // Every name the document claims is placed, and every placed name is claimed: no orphans either way.
+      expect([...doc.bookmarks].sort()).toEqual([...new Set(names)].sort())
+    })
+
+    it(`leaves the page cell of every ${document} annexure row empty, because an annexure has no pages here`, () => {
+      const doc = build({ m: fullMatter(), document, d: realDeps() })
+      const t = tpl()
+      const pageAt = t.index.columns.findIndex((c) => c.key === 'page')
+      const annexAt = t.index.columns.findIndex((c) => c.key === 'annexure')
+      const rows = indexTable(doc).rows.filter((r) => !r.header)
+      const annexRows = rows.filter((r) => (r.cells[annexAt]?.value as { text?: string } | undefined)?.text !== '')
+      expect(annexRows).toHaveLength(2)
+      for (const row of annexRows) expect(row.cells[pageAt]?.value).toEqual({ text: '' })
+    })
+  }
+
+  it('still gives a page cell to a section row, since the section heading is in the file', () => {
+    const doc = build({ m: fullMatter(), d: realDeps() })
+    const t = tpl()
+    const pageAt = t.index.columns.findIndex((c) => c.key === 'page')
+    const rows = indexTable(doc).rows.filter((r) => !r.header)
+    const sectionRows = rows.filter((r) => 'pageRef' in (r.cells[pageAt]?.value ?? { text: '' }))
+    expect(sectionRows.length).toBeGreaterThan(0)
+  })
+})
+
+describe('buildCaseDocument: the drafted verification is printed, once, under the heading', () => {
+  it('prints the verification paragraphs between the heading and the closing lines', () => {
+    const doc = build({ m: fullMatter(), d: realDeps() })
+    const texts = sectionTexts(doc, 'verification')
+    const headingAt = texts.findIndex((x) => x.trim() !== '')
+    expect(texts[headingAt]).toContain('VERIFICATION')
+    const at = texts.indexOf('Invented verification paragraph.')
+    expect(at).toBeGreaterThan(headingAt)
+    expect(at).toBeLessThan(texts.length - 1)
+    // The template's closing lines still follow it: the deponent, the place and the date, blank for the hand.
+    expect(texts.slice(at + 1).length).toBeGreaterThanOrEqual(2)
+    expect(texts.filter((x) => x === 'Invented verification paragraph.')).toHaveLength(1)
+  })
+
+  it('prints the template block as it is when the matter has no verification text', () => {
+    const m = fullMatter(); delete m.sections.verification
+    const doc = build({ m, d: realDeps() })
+    const texts = sectionTexts(doc, 'verification')
+    expect(texts[0]).toContain('VERIFICATION')
+    expect(texts.length).toBe(4)
+    expect(texts).not.toContain('Invented verification paragraph.')
+  })
+
+  it('prints nothing twice when the drafted text repeats a template line', () => {
+    const m = fullMatter()
+    m.sections.verification = sec('verification', [['v1', '__________']])
+    const doc = build({ m, d: realDeps() })
+    const texts = sectionTexts(doc, 'verification')
+    // The drafted paragraph is printed once, and the template's own blanks still follow it.
+    expect(texts.filter((x) => x === '__________').length).toBe(4)
+  })
+
+  it('prints the template block of the stay document, whose verification slot names no section', () => {
+    const doc = build({ m: fullMatter(), document: 'stay', d: realDeps() })
+    const texts = partTexts(doc, 'verification_block')
+    expect(texts).toContain('VERIFICATION')
+    // No section of the stay document is that block, so there is no drafted text to print under it.
+    expect(texts).not.toContain('Invented verification paragraph.')
+  })
+})
+
+describe('buildCaseDocument: one rule for the revision in force', () => {
+  it('prints no older revision when the pointer names none, and warns revision_missing', () => {
+    const m = fullMatter()
+    const facts = m.sections.facts as SectionDraft
+    m.sections.facts = { ...facts, currentRev: 9 }
+    const doc = build({ m, d: realDeps() })
+    const all = paras(doc).map(textOf).join('\n')
+    expect(all).not.toContain('Invented fact one.')
+    expect(doc.warnings.filter((w) => w.code === 'revision_missing' && w.detail === 'facts')).toHaveLength(1)
+    expect(doc.warnings.filter((w) => w.code === 'section_missing' && w.detail === 'facts')).toEqual([])
+  })
+
+  it('keeps a draft that has no revision at all as an empty section, not a broken pointer', () => {
+    const m = fullMatter()
+    m.sections.facts = { sectionId: 'facts', status: 'drafted', currentRev: 0, staleBecause: null, revisions: [] }
+    const doc = build({ m, d: realDeps() })
+    expect(doc.warnings.filter((w) => w.code === 'revision_missing')).toEqual([])
+    expect(doc.warnings.filter((w) => w.code === 'section_missing' && w.detail === 'facts')).toHaveLength(1)
+  })
+
+  it('reports a broken pointer on a section no slot prints as text, as the gate does', () => {
+    const m = fullMatter()
+    m.sections.cause_title = { sectionId: 'cause_title', status: 'approved', currentRev: 42, staleBecause: null,
+      revisions: [{ rev: 1, createdAt: NOW, instruction: null, model: null, promptVersion: null,
+        paragraphs: [{ id: 'ct1', text: 'Invented cause title draft.', factIds: [], basis: null }] }] }
+    const doc = build({ m, d: realDeps() })
+    expect(doc.warnings.filter((w) => w.code === 'revision_missing' && w.detail === 'cause_title')).toHaveLength(1)
+    // The cause title itself still comes from the template and the party register, not from that draft.
+    expect(paras(doc).map(textOf).join('\n')).not.toContain('Invented cause title draft.')
+  })
+
+  it('prints the drafted verification even when the template part holds no heading of its own', () => {
+    const t = tpl()
+    t.parts.verification = { ...t.parts.verification, heading: '' }
+    delete t.sectionTitles.verification
+    const doc = build({ t, m: fullMatter(), d: realDeps() })
+    const texts = partTexts(doc, 'verification_block')
+    expect(texts).toContain('Invented verification paragraph.')
+    expect(texts.filter((x) => x === 'Invented verification paragraph.')).toHaveLength(1)
+    // The closing lines still follow the drafted text.
+    expect(texts.length).toBeGreaterThan(1)
+  })
+})
+
+describe('buildCaseDocument: text that no slot prints is reported', () => {
+  it('warns section_not_printed for a restored section with text and no slot for it', () => {
+    const m = fullMatter()
+    const stray = { sectionId: 'restored_notes', status: 'drafted', currentRev: 1, staleBecause: null,
+      revisions: [{ rev: 1, createdAt: NOW, instruction: null, model: null, promptVersion: null,
+        paragraphs: [{ id: 'n1', text: 'Invented stray text.', factIds: [], basis: null }] }] } as unknown as SectionDraft
+    m.sections = { ...m.sections, restored_notes: stray } as MatterBodyV1['sections']
+    const doc = build({ m, d: realDeps() })
+    const w = doc.warnings.filter((x) => x.code === 'section_not_printed')
+    expect(w).toHaveLength(1)
+    expect(w[0]?.detail).toBe('restored_notes')
+    // And the stray text is nowhere in the file.
+    expect(paras(doc).map(textOf).join('\n')).not.toContain('Invented stray text.')
+  })
+
+  it('does not warn for a section that belongs to the other document', () => {
+    const pet = build({ m: fullMatter(), document: 'petition', d: realDeps() })
+    expect(pet.warnings.filter((w) => w.code === 'section_not_printed')).toEqual([])
+    const stay = build({ m: fullMatter(), document: 'stay', d: realDeps() })
+    expect(stay.warnings.filter((w) => w.code === 'section_not_printed')).toEqual([])
+  })
+
+  it('ignores a slot section with no text of its own', () => {
+    const m = fullMatter()
+    m.sections.verification = { sectionId: 'verification', status: 'drafted', currentRev: 1, staleBecause: null,
+      revisions: [{ rev: 1, createdAt: NOW, instruction: null, model: null, promptVersion: null,
+        paragraphs: [{ id: 'v1', text: '   ', factIds: [], basis: null }] }] }
+    const doc = build({ m, d: realDeps() })
+    expect(doc.warnings.filter((w) => w.code === 'section_not_printed')).toEqual([])
+  })
+})
+
+describe('requiredSectionsFor', () => {
+  it('names the required model sections of each document kind', () => {
+    expect(requiredSectionsFor('petition')).toEqual(['synopsis', 'facts', 'grounds', 'prayer', 'affidavit'])
+    expect(requiredSectionsFor('stay')).toEqual(['stay_application', 'stay_affidavit'])
+  })
+})

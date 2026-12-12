@@ -1,0 +1,106 @@
+// Stage-4 export references (P4-CORE-REFS). Owned by this piece after the contract merges.
+// Stored paragraph text stays unnumbered and unresolved. This is the single place where {{para:id}} becomes the
+// label that stage-2 numbering gave it and {{cite:a#p}} becomes the authority's citation text from the list.
+// Nothing is written in code: labels arrive in a map and citation text comes from the authority list.
+// Anything damaged is reported, never silently dropped; model-typed numbers are left exactly as typed.
+// A broken marker prints as the blank an advocate fills in by hand, so no delimiter ever reaches the file.
+import { CITE_MARKER_SOURCE } from './citations';
+import type { AuthorityEntry } from './citations';
+import type { CitationRender, ExportRefsResult } from './export';
+import type { ResolveExportRefsFn } from './signatures45';
+import { BLANK_DETAIL } from './parts';
+
+const PARA_MARKER_SOURCE = '\\{\\{para:([A-Za-z0-9_-]+)\\}\\}';
+const MARKER_SOURCE = `${PARA_MARKER_SOURCE}|${CITE_MARKER_SOURCE}`;
+
+// A whole token: two braces, no brace inside, and bounded so a runaway brace cannot swallow a paragraph.
+const TOKEN_PAIR = /\{\{[^{}]{0,200}\}\}/g;
+// A half token: an opening pair and the word it still holds, with no closing pair. It becomes one blank, so no
+// fragment of a marker ("cite:a1#p1") is left in the file.
+const HALF_TOKEN = /\{\{[^\s{}]{0,200}/g;
+// A pair of double brackets with words between them: only the brackets go, the words the advocate typed stay. One
+// pair is one report.
+const BRACKET_PAIR = /\[\[[^[\]]{0,200}\]\]/g;
+// Either half of a bracket pair on its own, or a nested pair the pattern above did not settle.
+const BRACKETS = /\[\[|\]\]/g;
+// A closing pair with no opening pair. It stands for nothing, so it is dropped.
+const STRAY_CLOSE = /\}\}/g;
+
+// What a removed piece is reported as. The pieces themselves are matter text, so a warning names the shape only.
+const TOKEN_SHAPE = '{{\u2026}}';
+const BRACKET_SHAPE = '[[\u2026]]';
+
+export interface ScrubResult { readonly text: string; readonly removed: readonly string[] }
+
+// One pass. Removing a delimiter can bring two others together ('{[]]' loses ']]' and leaves '[[…'), so the pass is
+// repeated until it changes nothing. Each pass takes delimiter characters out and never puts one back, so it stops.
+const MAX_PASSES = 8;
+
+const onePass = (text: string, removed: string[]): string => {
+  const take = (piece: string, replacement: string): string => {
+    removed.push(piece);
+    return replacement;
+  };
+  let out = text.replace(TOKEN_PAIR, (piece: string) => take(piece, BLANK_DETAIL));
+  out = out.replace(BRACKET_PAIR, (piece: string) => take(piece, piece.slice(2, -2)));
+  out = out.replace(BRACKETS, (piece: string) => take(piece, ''));
+  out = out.replace(HALF_TOKEN, (piece: string) => take(piece, BLANK_DETAIL));
+  out = out.replace(STRAY_CLOSE, (piece: string) => take(piece, ''));
+  return out;
+};
+
+// Removes every brace and bracket delimiter from one piece of text, remembering what it took out. This works on the
+// text, never on XML: callers run it before a part is written, so no tag, attribute or entity can be changed by it.
+// Idempotent: scrubbing its own output removes nothing.
+export const scrubExportText = (text: string): ScrubResult => {
+  const removed: string[] = [];
+  let out = text;
+  for (let pass = 0; pass < MAX_PASSES; pass += 1) {
+    const before = out;
+    out = onePass(out, removed);
+    if (out === before) break;
+  }
+  return { text: out, removed };
+};
+
+const shapeOf = (piece: string): string => (piece.startsWith('[') ? BRACKET_SHAPE : TOKEN_SHAPE);
+
+export const resolveExportRefs: ResolveExportRefsFn = (
+  text: string,
+  labels: ReadonlyMap<string, string>,
+  authorities: readonly AuthorityEntry[],
+): ExportRefsResult => {
+  const byAuthorityId = new Map<string, AuthorityEntry>();
+  for (const entry of authorities) byAuthorityId.set(entry.authority.id, entry);
+
+  const missingRefs: string[] = [];
+  const citations: CitationRender[] = [];
+
+  // One pass, so paragraph labels and citations are replaced in the order they appear in the text.
+  const resolved = text.replace(
+    new RegExp(MARKER_SOURCE, 'g'),
+    (marker: string, paraId: string | undefined, authorityId: string | undefined, passageId: string | undefined): string => {
+      if (paraId !== undefined) {
+        const label = labels.get(paraId);
+        if (label !== undefined) return label;
+        // A reference to a paragraph that is not in the document prints as the blank, never as a mark of its own.
+        if (!missingRefs.includes(paraId)) missingRefs.push(paraId);
+        return BLANK_DETAIL;
+      }
+      if (authorityId === undefined || passageId === undefined) return marker;
+      const entry = byAuthorityId.get(authorityId);
+      if (entry === undefined) {
+        citations.push({ authorityId, passageId, unresolved: true });
+        return BLANK_DETAIL;
+      }
+      citations.push({ authorityId, passageId, unresolved: false });
+      return entry.authority.citation;
+    },
+  );
+
+  // Whatever the marker pass did not settle is removed here, while it is still text: a half token, a typed pair of
+  // brackets, a stray delimiter. Each piece taken out is reported once, by its shape.
+  const swept = scrubExportText(resolved);
+
+  return { text: swept.text, missingRefs, citations, damaged: swept.removed.map(shapeOf) };
+};

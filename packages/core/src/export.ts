@@ -1,0 +1,43 @@
+// Stage 4 contract: export, standard parts, annexure check, text import and the export gate. Types only.
+import type * as M from './matter';
+import type * as C from './citations';
+import type { IsoDate } from './types';
+import type { CourtTemplateV1, DefectCheck } from './courtFormat';
+
+export type StandardPartId = 'index' | 'cause_title' | 'memo_of_parties' | 'earlier_proceedings' | 'alternative_remedy'
+  | 'advocate_block' | 'verification_block' | 'stay_title';
+// Wording of every part comes from template.parts; values for placeholders from PartValues. A missing value leaves
+// the placeholder in place and adds a placeholder_missing warning; nothing is guessed.
+export interface PartValues { advocateName: string | null; advocateEnrolment: string | null; place: string | null;
+  date: IsoDate | null; caseNumber: string | null; deponent: string | null }
+export interface PartContext { matter: M.MatterBodyV1; template: CourtTemplateV1; labels: ReadonlyMap<string, string>; values: PartValues }
+
+export type AnnexureStatus = 'attached' | 'not_attached' | 'scanned_not_read' | 'referenced_not_listed' | 'listed_not_referenced';
+export interface AnnexureReportItem { annexureId: string | null; label: string; status: AnnexureStatus;
+  referencedIn: { sectionId: M.SectionId; paragraphId: string }[]; query: string | null }   // query: plain English, no party name
+export interface AnnexureReport { items: readonly AnnexureReportItem[]; complete: boolean }
+
+export interface CitationRender { authorityId: string; passageId: string; unresolved: boolean }
+export interface ExportRefsResult { text: string; missingRefs: readonly string[]; citations: readonly CitationRender[];
+  damaged: readonly string[] }   // damaged: leftover {{ }} or [[ ]] fragments, reported, never silently dropped
+
+export interface IndexRow { serial: number; description: string; dateText: string; annexureLabel: string | null;
+  targetBookmark: string | null }   // null: nothing this file places can be pointed at, so the page cell stays empty
+export interface IndexPlan { rows: readonly IndexRow[]; pageSource: 'field' | 'blank'; noteKey: 'index_by_field' | 'index_blank' }
+
+export type ImportKind = 'pasted' | 'txt' | 'docx' | 'pdf' | 'unsupported';
+export interface ImportInput { fileName: string | null; mime: string | null; bytes: Uint8Array | null; pasted: string | null }
+export interface ImportResult { kind: ImportKind; text: string; paragraphCount: number;
+  annexure: { description: string; scanned: boolean } | null;
+  messageKey: 'imported' | 'pdf_attached_not_read' | 'unreadable' | 'unsupported' | 'empty' }
+// Async because the browser's DecompressionStream is async. Returns null when the entry is absent or unreadable.
+export type UnzipEntryFn = (zip: Uint8Array, entry: string) => Promise<Uint8Array | null>;
+
+export type ExportGateItemId = 'citations' | 'sworn_basis' | 'revision_missing' | 'annexures' | 'details_missing'
+  | 'sections_missing' | 'format_unconfirmed' | 'import_pending' | 'registry_defects' | 'template_invalid';
+export interface ExportGateItem { id: ExportGateItemId; status: 'pass' | 'warn' | 'block'; detail: readonly string[] }   // detail: ids, paths or short plain labels only, never matter text
+export interface ExportGate { canExport: boolean; items: readonly ExportGateItem[]; blockedBy: readonly ExportGateItemId[] }
+// documentId: the document about to be saved; without it the gate checks the petition.
+export interface ExportGateInput { matter: M.MatterBodyV1; template: CourtTemplateV1 | null; unconfirmed: readonly string[];
+  citationGate: C.DownloadGate; annexures: AnnexureReport; importPending: boolean; defects: readonly DefectCheck[];
+  documentId?: M.DocumentId }

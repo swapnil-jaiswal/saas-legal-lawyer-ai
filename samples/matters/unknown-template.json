@@ -1,0 +1,143 @@
+{
+  "templateId": "made-up-unknown-template",
+  "kind": "matter",
+  "version": 1,
+  "entryMode": "full_form",
+  "impugnedOrder": {
+    "text": "A made-up order cancelling a made-up licence.",
+    "date": "2099-01-01",
+    "authority": "Made-up Licensing Officer",
+    "reference": "Made-up order 1"
+  },
+  "bareFacts": "Zorvan Quillfeather runs a made-up seed shop.",
+  "reliefSought": "Set aside the made-up order.",
+  "stay": {
+    "sought": false,
+    "interimRelief": ""
+  },
+  "parties": [
+    {
+      "id": "p-1",
+      "role": "petitioner",
+      "order": 1,
+      "name": "Zorvan Quillfeather",
+      "aliases": [],
+      "description": "Owner of a made-up seed shop"
+    },
+    {
+      "id": "p-2",
+      "role": "respondent",
+      "order": 1,
+      "name": "Mirel Tandakar",
+      "aliases": [],
+      "description": "Made-up Licensing Officer"
+    }
+  ],
+  "facts": [
+    {
+      "id": "f-1",
+      "text": "Zorvan Quillfeather runs a made-up seed shop.",
+      "source": "bare_facts",
+      "status": "confirmed",
+      "quote": null,
+      "createdAt": "2099-01-02T10:00:00Z"
+    },
+    {
+      "id": "f-2",
+      "text": "Mirel Tandakar cancelled the made-up licence.",
+      "source": "impugned_order",
+      "status": "confirmed",
+      "quote": null,
+      "createdAt": "2099-01-02T10:00:00Z"
+    }
+  ],
+  "chronology": [
+    {
+      "id": "c-1",
+      "date": "2099-01-01",
+      "dateText": "1 January 2099",
+      "event": "The made-up licence was cancelled.",
+      "factIds": [
+        "f-2"
+      ],
+      "annexureId": "an-1",
+      "quote": null,
+      "status": "confirmed"
+    }
+  ],
+  "annexures": [
+    {
+      "id": "an-1",
+      "label": "Made-up label 1",
+      "description": "Made-up cancellation order",
+      "date": "2099-01-01",
+      "attached": true,
+      "scanned": false
+    }
+  ],
+  "interview": [],
+  "sections": {
+    "facts": {
+      "sectionId": "facts",
+      "status": "approved",
+      "currentRev": 1,
+      "staleBecause": null,
+      "revisions": [
+        {
+          "rev": 1,
+          "createdAt": "2099-01-02T10:00:00Z",
+          "instruction": null,
+          "model": null,
+          "promptVersion": null,
+          "paragraphs": [
+            {
+              "id": "fp-1",
+              "text": "The petitioner Zorvan Quillfeather runs a made-up seed shop.",
+              "factIds": [
+                "f-1"
+              ],
+              "basis": null
+            },
+            {
+              "id": "fp-2",
+              "text": "Mirel Tandakar cancelled the made-up licence, as shown in the annexure.",
+              "factIds": [
+                "f-2"
+              ],
+              "basis": null
+            }
+          ]
+        }
+      ]
+    },
+    "affidavit": {
+      "sectionId": "affidavit",
+      "status": "approved",
+      "currentRev": 1,
+      "staleBecause": null,
+      "revisions": [
+        {
+          "rev": 1,
+          "createdAt": "2099-01-02T10:00:00Z",
+          "instruction": null,
+          "model": null,
+          "promptVersion": null,
+          "paragraphs": [
+            {
+              "id": "ap-1",
+              "text": "I, Zorvan Quillfeather, state that paragraph {{para:fp-1}} is true.",
+              "factIds": [
+                "f-1"
+              ],
+              "basis": "personal_knowledge"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "questions": [],
+  "earlierProceedingRefs": [],
+  "authorities": [],
+  "confirmations": []
+}

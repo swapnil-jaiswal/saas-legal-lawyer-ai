@@ -1,10 +1,10 @@
-// Expects ./masking to export buildMaskMap, buildMaskMapFromParties, mask, unmask, maskDeep, unmaskDeep, findUnmasked, findUnknownTokens, previewMask, suggestNames
+// Expects ./masking to export buildMaskMap, buildMaskMapFromParties, mask, unmask, maskDeep, unmaskDeep, findUnmasked, findUnknownTokens, previewMask, suggestNames, visibleNameParts
 import { describe, expect, it } from 'vitest'
 import type { Party } from './matter'
 import type { MaskMap } from './masking'
 import {
   buildMaskMap, buildMaskMapFromParties, findUnknownTokens, findUnmasked, mask, maskDeep, previewMask, suggestNames,
-  unmask, unmaskDeep,
+  unmask, unmaskDeep, visibleNameParts,
 } from './masking'
 
 type P = Pick<Party, 'id' | 'name' | 'aliases' | 'order'>
@@ -697,6 +697,8 @@ describe('the forms a name takes in ordinary drafting', () => {
     ['Zorvan Family through its Karta Rovan Selk', 'The karta Rovan Selk signed.'],
     ['M/s Zorvan Mills through Pairokar, Kelan Brisk', 'Kelan Brisk signed.'],
     ['Zorvan Gram Sabha through its Pradhan, Rovan Selk', 'The pradhan Rovan Selk signed.'],
+    ['M/s Zorvan Traders through its proprietor Pradhan Nigam', 'Pradhan Nigam signed the reply.'],
+    ['Zorvan Mills through its Typist Rovan Selk', 'Rovan Selk signed the memo.'],
     ['Zorvan Bank through its Constituted Attorney, Kelan Brisk', 'The attorney Kelan Brisk signed.'],
     ['Zorvan Trust through its Manager/Secretary, Kelan Brisk', 'Kelan Brisk signed.'],
     ['Zorvan Trust through its Manager-cum-Secretary Kelan Brisk', 'Kelan Brisk signed.'],
@@ -712,7 +714,7 @@ describe('the forms a name takes in ordinary drafting', () => {
   ])('hides every person and typed address in the field: %s', (name, text) => {
     const map = register(name)
     const masked = mask(text, map)
-    expect(masked).not.toMatch(/Nigam|Raj|Jagat|Kelan|Brisk|Arin|Velo|Sita|Varrow|Joran|Chand|Rovan|Selk|Ram|Sen|Invented/)
+    expect(masked).not.toMatch(/Nigam|Pradhan|Raj|Jagat|Kelan|Brisk|Arin|Velo|Sita|Varrow|Joran|Chand|Rovan|Selk|Ram|Sen|Invented/)
     if (name !== name.toUpperCase()) expect(unmask(masked, map)).toBe(text)
   })
 
@@ -791,3 +793,87 @@ describe('the forms a name takes in ordinary drafting', () => {
     expect(leaves(text, party(registered))).toBe('sent as typed')
   })
 })
+
+describe('visibleNameParts', () => {
+  type Named = { id: string; name: string; aliases: string[] };
+  const QUILL: Named = { id: 'pa', name: 'Zorvan Quillfeather', aliases: ['Z. Quillfeather'] };
+  const TAND: Named = { id: 'pb', name: 'Mirel Tandakar', aliases: [] };
+
+  it('names the surname left as typed, with the party it belongs to', () => {
+    expect(visibleNameParts('Shri Tandakar replied.', [TAND])).toEqual([{ partyId: 'pb', word: 'Tandakar' }]);
+  });
+
+  it('names nothing once the full name is masked', () => {
+    expect(visibleNameParts(mask('Mirel Tandakar replied.', map()), [MIREL, ZORVAN])).toEqual([]);
+  });
+
+  it('reads nothing out of a placeholder', () => {
+    expect(visibleNameParts('[[PARTY_1]] was heard.', [{ id: 'px', name: 'Party Anand', aliases: [] }])).toEqual([]);
+  });
+
+  it('never offers a title, an ordinary word or a word of an office', () => {
+    const offices: Named[] = [{ id: 'po', name: 'State Bank of India', aliases: [] },
+      { id: 'pu', name: 'Union of India', aliases: [] },
+      { id: 'pm', name: 'District Magistrate', aliases: [] }];
+    expect(visibleNameParts('The Bank filed the Union reply; the Magistrate read the district file.', offices)).toEqual([]);
+    expect(visibleNameParts('Shri Bank said so; the State and the Board were heard.', [TAND])).toEqual([]);
+    expect(visibleNameParts('Late Zorvan was heard by the Board, the Bank and the Department.',
+      [{ id: 'pa', name: 'Zorvan Quillfeather', aliases: [] }])).toEqual([{ partyId: 'pa', word: 'Zorvan' }]);
+  });
+
+  it('asks four letters of a word, and three in Devanagari', () => {
+    expect(visibleNameParts('Ram replied.', [{ id: 'pc', name: 'Ram Kumar', aliases: [] }])).toEqual([]);
+    expect(visibleNameParts('\u0930\u093e\u092e \u0928\u0947 \u0915\u0939\u093e',
+      [{ id: 'pd', name: '\u0930\u093e\u092e \u0915\u0941\u092e\u093e\u0930', aliases: [] }]))
+      .toEqual([{ partyId: 'pd', word: '\u0930\u093e\u092e' }]);
+  });
+
+  it('lists each pair once, in the order of the text, as the register spells it', () => {
+    const text = 'The order was passed against tandakar; Quillfeather then filed; Tandakar replied.';
+    expect(visibleNameParts(text, [QUILL, TAND])).toEqual([
+      { partyId: 'pb', word: 'Tandakar' },
+      { partyId: 'pa', word: 'Quillfeather' },
+    ]);
+  });
+
+  it('names the same word once for each party that holds it', () => {
+    const other: Named = { id: 'pe', name: 'Rovan Tandakar', aliases: [] };
+    expect(visibleNameParts('Tandakar replied.', [TAND, other])).toEqual([
+      { partyId: 'pb', word: 'Tandakar' },
+      { partyId: 'pe', word: 'Tandakar' },
+    ]);
+  });
+
+
+  // The fix is pushed from both sides: what must be named, and what must never be named.
+  it.each([
+    ['Tandakar signed.', 'Tandakar'],
+    ['TANDaKAR signed.', 'Tandakar'],
+    ['Tan\u00addakar signed.', 'Tandakar'],
+    ['Tan\u200dda\u200ckar signed.', 'Tandakar'],
+    ['Tandakar\u2019s signature.', 'Tandakar'],
+    ['the Tandakar, the Quillfeather.', 'Tandakar'],
+  ])('finds the word in %s', (text, word) => {
+    expect(visibleNameParts(text, [TAND, QUILL]).map((part) => part.word)).toContain(word);
+  });
+
+  it.each([
+    ['Tandakars signed.', [TAND]],
+    ['Sun\u200bdakar signed.', [TAND]],
+    ['Tan-dakar signed.', [TAND]],
+    ['', [TAND]],
+    ['Tandakar signed.', [] as Named[]],
+    ['Tand\u093e\u0915\u0930 signed.', [TAND]],
+  ])('never names a word in %s', (text, list) => {
+    expect(visibleNameParts(text as string, list as Named[])).toEqual([]);
+  });
+
+  it('is a read only: the text and the map are left as they are', () => {
+    const m: MaskMap = buildMaskMapFromParties([{ ...TAND, order: 1 }]);
+    const before = JSON.stringify(m);
+    const maskedText = mask('Mirel Tandakar replied; Tandakar signed.', m);
+    expect(visibleNameParts(maskedText, [TAND])).toEqual([{ partyId: 'pb', word: 'Tandakar' }]);
+    expect(mask('Mirel Tandakar replied; Tandakar signed.', m)).toBe(maskedText);
+    expect(JSON.stringify(m)).toBe(before);
+  });
+});
