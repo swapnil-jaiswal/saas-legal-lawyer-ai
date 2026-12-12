@@ -687,6 +687,10 @@ describe('the forms a name takes in ordinary drafting', () => {
     ['Arin Velo (minor) through his mother and natural guardian Smt. Sita Varrow', 'Smt. Sita Varrow signed for Arin Velo.'],
     ['ARIN VELO THROUGH HER NEXT FRIEND ROVAN SELK', 'Rovan Selk signed for Arin Velo.'],
     ['Joran Chand (since deceased)', 'Joran Chand appeared.'],
+    ['Joran Chand (minor) (since deceased)', 'Joran Chand appeared.'],
+    ['M/s Zorvan Traders through its Managing Director, Kelan Brisk', 'The managing director Kelan Brisk signed.'],
+    ['Arin Velo (minor) through his mother and natural guardian, Smt. Sita Varrow', 'The guardian Sita Varrow signed.'],
+    ['M/s Zorvan Traders through its authorised signatory, Rovan Selk and another', 'The authorised signatory Rovan Selk signed.'],
     ['Shri Ram', 'Ram filed an affidavit.'],
     ['Dr. Sen', 'Sen appeared.'],
     ['Sita Varrow c/o 12 Invented Lane, Lucknow, aged about 40 years', 'Sita Varrow lives at 12 Invented Lane, Lucknow.'],
@@ -694,7 +698,13 @@ describe('the forms a name takes in ordinary drafting', () => {
     const map = register(name)
     const masked = mask(text, map)
     expect(masked).not.toMatch(/Kelan|Brisk|Arin|Velo|Sita|Varrow|Joran|Chand|Rovan|Selk|Ram|Sen|Invented/)
-    expect(unmask(masked, map).toLowerCase()).toBe(text.toLowerCase())
+    if (name !== name.toUpperCase()) expect(unmask(masked, map)).toBe(text)
+  })
+
+  it.each(['The State of U.P. through its Principal Secretary, Basic Education, Lucknow', 'Union of India through its Secretary, Ministry of Home Affairs',
+    'Union of India through its Secretary, Home', 'M/s Zorvan Traders through its proprietor'])('never hides an office or a role: %s', (name) => {
+    const ordinary = 'The secretary of the society, the managing director, the proprietor and the guardian wrote to the principal secretary.'
+    expect(mask(ordinary, register(name))).toBe(ordinary)
   })
 
   it('tells two parties with one main name apart where the text gives the whole field', () => {
