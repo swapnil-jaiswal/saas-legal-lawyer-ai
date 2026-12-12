@@ -690,6 +690,13 @@ describe('the forms a name takes in ordinary drafting', () => {
     ['Joran Chand (minor) (since deceased)', 'Joran Chand appeared.'],
     ['M/s Zorvan Traders through its Managing Director, Kelan Brisk', 'The managing director Kelan Brisk signed.'],
     ['Arin Velo (minor) through his mother and natural guardian, Smt. Sita Varrow', 'The guardian Sita Varrow signed.'],
+    ['Smt. Sita Varrow w/o Rovan Nigam', 'Rovan Nigam is the husband of Sita Varrow.'],
+    ['Arin Velo through his father Jagat Nigam', 'Jagat Nigam signed for Arin Velo.'],
+    ['Zorvan Inter College through its Principal Dr. Rovan Selk', 'The principal Rovan Selk signed.'],
+    ['M/s Zorvan Mills through its General Manager Kelan Brisk', 'The general manager Kelan Brisk signed.'],
+    ['Zorvan Family through its Karta Rovan Selk', 'The karta Rovan Selk signed.'],
+    ['M/s Zorvan Mills through Pairokar, Kelan Brisk', 'Kelan Brisk signed.'],
+    ['M/s Zorvan Mills through Kelan Brisk, proprietor', 'Kelan Brisk signed.'],
     ['M/s Zorvan Traders through its authorised signatory, Rovan Selk and another', 'The authorised signatory Rovan Selk signed.'],
     ['Shri Ram', 'Ram filed an affidavit.'],
     ['Dr. Sen', 'Sen appeared.'],
@@ -697,13 +704,15 @@ describe('the forms a name takes in ordinary drafting', () => {
   ])('hides every person and typed address in the field: %s', (name, text) => {
     const map = register(name)
     const masked = mask(text, map)
-    expect(masked).not.toMatch(/Kelan|Brisk|Arin|Velo|Sita|Varrow|Joran|Chand|Rovan|Selk|Ram|Sen|Invented/)
+    expect(masked).not.toMatch(/Nigam|Jagat|Kelan|Brisk|Arin|Velo|Sita|Varrow|Joran|Chand|Rovan|Selk|Ram|Sen|Invented/)
     if (name !== name.toUpperCase()) expect(unmask(masked, map)).toBe(text)
   })
 
   it.each(['The State of U.P. through its Principal Secretary, Basic Education, Lucknow', 'Union of India through its Secretary, Ministry of Home Affairs',
-    'Union of India through its Secretary, Home', 'M/s Zorvan Traders through its proprietor'])('never hides an office or a role: %s', (name) => {
-    const ordinary = 'The secretary of the society, the managing director, the proprietor and the guardian wrote to the principal secretary.'
+    'Union of India through its Secretary, Home', 'State of U.P. through its Secretary, Irrigation', 'State of U.P. through Secretary, Panchayati Raj',
+    'State of U.P. through Collector, Unnao', 'State of U.P. through its Principal Secretary, Medical Health and Family Welfare',
+    'Union of India through General Manager, Northern Railway Board', 'M/s Zorvan Traders through its proprietor'])('never hides an office or a role: %s', (name) => {
+    const ordinary = 'The secretary of the society, the managing director, the proprietor and the guardian wrote about the irrigation canal and the family home in Unnao to the principal secretary.'
     expect(mask(ordinary, register(name))).toBe(ordinary)
   })
 
