@@ -284,6 +284,21 @@ describe('findCitations: dotted and spaced spellings of a reporter', () => {
     })
 })
 
+describe('findCitations: a bare year with its volume in brackets', () => {
+  it.each(['ESC', 'ACC', 'ARC', 'ACR', 'A.C.C.'])('takes the %s form whole', (reporter) => {
+    const citation = ['2031', '(3)', reporter, '123'].join(' ')
+    expect(findCitations(`As held in ${citation}, the order fails.`).map((m) => m.text)).toEqual([citation])
+  })
+
+  it.each(['FIR', 'PW', 'SLP', 'GST', 'C.S.', 'SDM'])('leaves %s as ordinary text', (word) => {
+    expect(findCitations(['In', '2031', '(3)', word, '123', 'was noted.'].join(' '))).toEqual([])
+  })
+
+  it('leaves the same abbreviation alone without a volume in brackets', () => {
+    expect(findCitations(['His', '2031', 'ACR', '3', 'was adverse.'].join(' '))).toEqual([])
+  })
+})
+
 describe('findCitations: the classic shape needs a round-bracketed year', () => {
   it('takes a round-bracketed year, a volume, a run of capitals and a page', () => {
     expect(findCitations('As held in (2031) 4 Wibble 567.').map((m) => m.text)).toEqual(['(2031) 4 Wibble 567'])

@@ -92,6 +92,7 @@ export const REPORTER_TOKENS: readonly string[] = [
   'SCC', 'SCC OnLine', 'SCR', 'AIR', 'AIRONLINE', 'ILR', 'JT', 'SCALE', 'INSC',
   'Cri LJ', 'CrLJ', 'AWC', 'ADJ', 'ALJ', 'ALL LR', 'UPLBEC', 'LCD', 'RD', 'ITR', 'GSTR', 'STC', 'ELT',
   'LLJ', 'LLR', 'FLR', 'SLR', 'SCT', 'RCR', 'MLJ', 'KLT', 'BomCR', 'DLT', 'CLT', 'GLR', 'PLR', 'Lab IC', 'CompCas',
+  'ESC', 'JIC', 'LBESR', 'UPTC', 'PLJR', 'BLJR', 'DRJ', 'KarLJ', 'MPLJ', 'MhLJ', 'CTC', 'ALD', 'ALT', 'SCJ', 'SCW',
   'Supp',
 ]
 
@@ -124,7 +125,20 @@ export const hasReporterToken = (run: string): boolean => {
 const CLASSIC_SHAPE = new RegExp('^\\(' + SPACE + '*' + YEAR_TOKEN + SPACE + '*\\)' + SPACE + '*'
   + '(?:\\(' + SPACE + '*\\d{1,4}' + SPACE + '*\\)|\\d{1,4})(?:' + SPACE + '+[A-Z][A-Za-z.&]{0,11}){1,5}' + SPACE + '+\\d{1,4}')
 
-const isCitationRun = (run: string): boolean => hasReporterToken(run) || CLASSIC_SHAPE.test(run)
+// The other common shape: a bare year, the volume in round brackets, one abbreviation in capitals and a page, as
+// Allahabad reports are cited. Abbreviations of ordinary filing text are not reporters, so they are left out.
+const BRACKET_VOLUME_SHAPE = new RegExp('^' + YEAR_TOKEN + SPACE + '*\\(' + SPACE + '*\\d{1,3}' + SPACE + '*\\)' + SPACE
+  + '*([A-Z][A-Z.]{1,9})' + SPACE + '+\\d{1,4}')
+const FILING_WORDS: ReadonlySet<string> = new Set(['FIR', 'PW', 'DW', 'CW', 'SLP', 'GST', 'CBI', 'PIL', 'IPC', 'BNS', 'BNSS',
+  'CRPC', 'CPC', 'CS', 'OS', 'WP', 'CA', 'UP', 'PS', 'NO', 'RS', 'AM', 'PM', 'SDM', 'DM', 'CRL', 'CC', 'ST', 'SC', 'HC'])
+
+const hasBracketVolumeShape = (run: string): boolean => {
+  const word = BRACKET_VOLUME_SHAPE.exec(run)?.[1]
+  return word !== undefined && !FILING_WORDS.has(tokenKey(word))
+}
+
+const isCitationRun = (run: string): boolean =>
+  hasReporterToken(run) || CLASSIC_SHAPE.test(run) || hasBracketVolumeShape(run)
 
 
 const overlapsAny = (span: RawSpan, others: RawSpan[]): boolean =>
