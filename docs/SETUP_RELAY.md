@@ -48,7 +48,10 @@ Verify against the KV command reference: https://developers.cloudflare.com/kv/re
 Only approved emails may use the relay, and each approval belongs to one Google account. The key is `allow:`
 followed by the address in lower case, and the value can be any short word.
 
-    npx wrangler kv key put --binding ARZI_KV "allow:advocate@example.com" "approved"
+Every command below carries `--remote`, because without it the installed Wrangler works on a local copy of the
+namespace and the change never reaches the deployed relay.
+
+    npx wrangler kv key put --binding ARZI_KV --remote "allow:advocate@example.com" "approved"
 
 Use each person's own address in place of the placeholder.
 
@@ -76,20 +79,44 @@ the start.
 
 To see who is approved, and what each approval is bound to:
 
-    npx wrangler kv key list --binding ARZI_KV --prefix "allow:"
-    npx wrangler kv key list --binding ARZI_KV --prefix "bind:"
+    npx wrangler kv key list --binding ARZI_KV --prefix "allow:" --remote
+    npx wrangler kv key list --binding ARZI_KV --prefix "bind:" --remote
+
+The prompts namespace is read the same way:
+
+    npx wrangler kv key list --binding ARZI_PROMPTS --remote
 
 To remove someone, delete the approval. That is all: the relay never writes it back, so access ends even if a
 cached read of the old value is still being served when the deletion lands.
 
-    npx wrangler kv key delete --binding ARZI_KV "allow:advocate@example.com"
+    npx wrangler kv key delete --binding ARZI_KV --remote "allow:advocate@example.com"
 
-To hand an address to another Google account, delete the binding as well as the approval, then approve the
-address again. The next sign-in binds it to the new account.
+The list command then proves the removal, on the deployed namespace:
 
-    npx wrangler kv key delete --binding ARZI_KV "allow:advocate@example.com"
-    npx wrangler kv key delete --binding ARZI_KV "bind:advocate@example.com"
-    npx wrangler kv key put --binding ARZI_KV "allow:advocate@example.com" "approved"
+    npx wrangler kv key list --binding ARZI_KV --prefix "allow:" --remote
+
+To hand an address to another Google account, the order matters. A relay that is still serving the old approval
+while the binding is already gone would bind the address to the next account that signs in. So the approval goes
+first, and the binding waits until no relay can still see that approval. First, delete the approval, then wait
+five minutes:
+
+    npx wrangler kv key delete --binding ARZI_KV --remote "allow:advocate@example.com"
+
+Second, delete the binding:
+
+    npx wrangler kv key delete --binding ARZI_KV --remote "bind:advocate@example.com"
+
+Third, list both prefixes and check that neither key is there:
+
+    npx wrangler kv key list --binding ARZI_KV --prefix "allow:" --remote
+    npx wrangler kv key list --binding ARZI_KV --prefix "bind:" --remote
+
+Fourth, approve the address again, and have the new account sign in while the person is at the keyboard:
+
+    npx wrangler kv key put --binding ARZI_KV --remote "allow:advocate@example.com" "approved"
+
+When the account's Google id is known, an approval record with a `sub` inside it is the stricter way to hand an
+address over: it names the account from the start, so no sign-in chooses it.
 
 Deleting only the binding, and leaving the approval, lets the next person who signs in become the bound
 account: do that only while that person is signing in, and never for an address whose owner has moved.

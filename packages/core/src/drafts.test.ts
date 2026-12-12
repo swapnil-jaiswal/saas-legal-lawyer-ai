@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { DraftMeta, DraftRecord } from './types'
-import { bumpVersion, dueList, mergeDrafts, sortDrafts, validateMeta } from './drafts'
+import { bumpVersion, dueList, isIsoTimestamp, mergeDrafts, sortDrafts, validateMeta } from './drafts'
 
 const TODAY = '2030-01-10'
 
@@ -132,6 +132,16 @@ describe('validateMeta', () => {
     expect(validateMeta(meta({ updatedAt: '2030-01-01T24:00:00Z' }))).toEqual(['updatedAt is not a valid date and time'])
     expect(validateMeta(meta({ updatedAt: '2030-01-01T09:60:00Z' }))).toEqual(['updatedAt is not a valid date and time'])
     expect(validateMeta(meta({ dueDate: '2031-02-30' }))).toEqual(['dueDate is not a valid date'])
+  })
+
+  it('dates in the years 0000 to 0099 are those years, not 19xx', () => {
+    expect(validateMeta(meta({ createdAt: '0050-06-01T09:00:00Z', updatedAt: '0099-12-31T23:59:59.999Z' }))).toEqual([])
+    expect(validateMeta(meta({ dueDate: '0000-01-01', nextDate: '0099-12-31' }))).toEqual([])
+    expect(isIsoTimestamp('0001-01-01T00:00:00.000000Z')).toBe(true)
+    // The calendar still decides, and it reads the year as given: 0000 is a leap year, 0099 is not.
+    expect(validateMeta(meta({ dueDate: '0000-02-29' }))).toEqual([])
+    expect(validateMeta(meta({ dueDate: '0099-02-29' }))).toEqual(['dueDate is not a valid date'])
+    expect(validateMeta(meta({ createdAt: '0050-02-30T09:00:00Z' }))).toEqual(['createdAt is not a valid date and time'])
   })
 })
 

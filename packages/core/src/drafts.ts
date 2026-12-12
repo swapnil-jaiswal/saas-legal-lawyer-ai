@@ -18,7 +18,10 @@ export const isIsoDate = (value: unknown): value is IsoDate => {
   const year = Number(match[1])
   const month = Number(match[2])
   const day = Number(match[3])
-  const utc = new Date(Date.UTC(year, month - 1, day))
+  // Date.UTC reads the years 0 to 99 as 1900 to 1999, so the calendar is read on a leap year of the same
+  // 400-year cycle and the year is set afterwards: 0050 is year 50, and February keeps its real length.
+  const utc = new Date(Date.UTC(2000, month - 1, day))
+  utc.setUTCFullYear(year)
   return utc.getUTCFullYear() === year && utc.getUTCMonth() === month - 1 && utc.getUTCDate() === day
 }
 
