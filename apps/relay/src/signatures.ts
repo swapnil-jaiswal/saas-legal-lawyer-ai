@@ -30,8 +30,9 @@ export type IkClaimResult = { ok: true; reservation: Reservation; record: UsageR
 // reservation stays counted at its reserved amount (and its unit stays counted).
 // Every method is one atomic step in the Durable Object. Amounts (maxCostMicroUsd, microUsd, actualMicroUsd)
 // must be non-negative safe integers; anything else rejects with RangeError and changes nothing.
-// A rejected promise (Durable Object unreachable, storage error, bad amount) means nothing is known to have changed;
-// the router answers 503 upstream_unavailable and calls no model.
+// A rejected promise (Durable Object unreachable, storage error) leaves the outcome unknown: the write may or may not
+// have happened. Before a call (getUsage, claim, claimIk) the router then answers 503 upstream_unavailable and calls
+// nothing; after a call (settle, release) the finished answer goes out as described above.
 export interface UsageLedger {
   getUsage(account: AccountId, month: MonthKey): Promise<UsageRecord>;   // unknown account or month: emptyUsage(month)
   // In ONE atomic step: evaluateQuota on the account's record, then the global ceiling
@@ -41,7 +42,8 @@ export interface UsageLedger {
   claim(account: AccountId, month: MonthKey, need: UsageNeed, limits: Limits): Promise<ClaimResult>;
   // In ONE atomic step: ikSpendCheck against limits.ikSpendCapMicroUsdPerAccount, then reserves microUsd in the
   // account's ikSpendMicroUsd. Cap 0 refuses everything, also microUsd 0; otherwise ikSpendMicroUsd + microUsd must
-  // stay <= cap. Indian Kanoon spend is not part of totalSpend.
+  // stay <= cap. microUsd is a conservative upper bound of everything the lookup can be billed, with currency
+  // conversion; a caller that cannot work it out makes no lookup. Indian Kanoon spend is not part of totalSpend.
   claimIk(account: AccountId, month: MonthKey, microUsd: number, limits: Limits): Promise<IkClaimResult>;
   // settle and release work for both kinds, always in reservation.month (the month of the claim), and are
   // idempotent: only the first settle or release of a reservation changes anything; unknown ids change nothing.

@@ -12,13 +12,17 @@ export type CreateGoogleAuth = (d: { loadScript(src: string): Promise<void>; now
 // put CREATES only: it stores the record exactly as given and rejects (writing nothing) when a record with that id
 // is already stored, tombstones included. Every later change goes through replaceIf with the versions the editor
 // loaded (the caller bumps versions with bumpVersion first), so two tabs on one device can never lose an edit: of two
-// replaceIf calls with the same expected versions, the second returns false and the caller re-reads and re-applies.
+// replaceIf calls with the same expected versions, the second returns false. The caller then re-reads: a change of
+// single fields (MetaPatch) is applied to the fresh record; an edited body is never written over the fresh one, it is
+// stored as a conflict copy under a new id unless it equals the stored body.
 // replaceIf runs in one IndexedDB transaction: it writes `next` only when the stored record's versions equal
 // `expected` (same keys and counts; null means no record is stored) and returns false, writing nothing, otherwise.
-// remove writes a tombstone: deleted true, versions bumped on `device`, updatedAt = now; a missing id is a no-op.
+// remove, in one transaction too, writes a tombstone (deleted true, versions bumped on `device`, updatedAt = now) only
+// when the stored versions equal `expected`, the versions the advocate saw, and returns true. It returns false and
+// writes nothing otherwise, so an edit made elsewhere is never deleted unseen. A missing id or a tombstone: true, no write.
 export interface DraftStore { list(): Promise<DraftMeta[]>; get(id: string): Promise<DraftRecord | null>; put(r: DraftRecord): Promise<void>;
   replaceIf(id: string, expected: Record<string, number> | null, next: DraftRecord): Promise<boolean>;
-  remove(id: string, device: DeviceId, now: IsoDateTime): Promise<void>; all(): Promise<DraftRecord[]> }
+  remove(id: string, expected: Record<string, number>, device: DeviceId, now: IsoDateTime): Promise<boolean>; all(): Promise<DraftRecord[]> }
 // One database per Google account: the name is derived from accountKey (the session's sub), never from the email,
 // so two accounts on one browser never see each other's drafts.
 export type OpenDraftStore = (accountKey: string) => Promise<DraftStore>;
@@ -38,11 +42,15 @@ export interface RemoteDraftFile { fileId: string; draftId: string; revision: nu
 // getAccessToken, also after a refresh) is checked once; a token already checked is not checked again. On a mismatch,
 // or when the check itself fails (network, non-2xx, no email in the answer), the call rejects with DriveAccountError
 // and sends no other request with that token: nothing is listed, downloaded, uploaded or removed.
-export interface DriveApi { listRemote(): Promise<RemoteDraftFile[]>; download(fileId: string): Promise<DraftRecord>;
+// accountEmail() itself only reads and returns the email for the current token; it neither compares it nor marks the
+// token as checked. Accepted risk: an address that moves to another Google account within one session is not noticed.
+// Draft files hold real client names. That is the owner's decision for the advocate's own Drive; text that goes to the
+// relay or a model is masked first, without exception.
+// A file that is gone (404): download resolves with null, remove counts as done.
+export interface DriveApi { listRemote(): Promise<RemoteDraftFile[]>; download(fileId: string): Promise<DraftRecord | null>;
   upload(r: DraftRecord): Promise<RemoteDraftFile>; remove(fileId: string): Promise<void>;
   accountEmail(): Promise<string> }
 export type CreateDriveApi = (d: { getAccessToken(): Promise<string>; expectedEmail: string; fetchImpl?: typeof fetch }) => DriveApi;
-// accountEmail() returns the email read with the current token and does not compare it; the session compares.
 // Thrown by DriveApi when the token belongs to another account or the account check fails. Defined here (contract-
 // owned) so App and the sync session can tell it apart from other errors with instanceof.
 export class DriveAccountError extends Error {
@@ -54,16 +62,20 @@ export class DriveAccountError extends Error {
   }
 }
 export interface SyncReport { uploaded: number; downloaded: number; conflictCopies: string[] }
-// For each draftId, in this order:
-// 1. read the local record (its versions are `expected`); download EVERY remote file of the draft; fold them with
-//    merge into one remote record, then merge that with the local record. Conflict copies from every merge are kept.
+// A run has three phases. Phase 1, for each draftId in this order:
+// 1. read the local record (its versions are `expected`); download EVERY remote file of the draft (a null download is
+//    skipped); fold them in ascending fileId order with merge into one remote record, then merge that with the local
+//    record. Conflict copies from every merge are kept.
 // 2. store each conflict copy locally (store.replaceIf(copy id, null, copy); it has a fresh id).
-// 3. store.replaceIf(id, expected, merged) when merged differs from the local copy. A false result leaves that draft
-//    for the next sync: nothing is uploaded or removed for it in this run.
-// 4. upload each conflict copy.
-// 5. upload the merged record only when no downloaded file already holds exactly it (same versions and content).
-// 6. only after that, remove exactly the files it downloaded in step 1 (never a file listed or created later), except
-//    one kept file that already holds the merged record; among equal files the one with the smallest fileId is kept.
+// 3. store.replaceIf(id, expected, merged) when merged differs from the local copy. On a false result steps
+//    1 to 3 are done once more for that draft, with the files already downloaded and a fresh local read; a second
+//    false leaves it for the next sync: no upload or removal of its files in this run.
+// Phase 2, uploads: first every conflict copy of this run and every local record that has no file on Drive (so also a
+//    conflict copy left by an interrupted earlier run), then each merged record, unless a downloaded file already holds
+//    exactly it (same versions and content).
+// Phase 3, clean-up, only when EVERY upload of phase 2 succeeded: for each draft finished in phase 1 remove exactly the
+//    files it downloaded (never a file listed or created later), except one kept file that already holds the merged
+//    record; among equal files the one with the smallest fileId is kept.
 // `record` of a MergeResult is written wherever it differs from that side's copy, whatever `winner` says.
 // Because Drive files are never changed and only downloaded files are removed, two devices that sync at the same
 // time can never overwrite or delete each other's edit: each edit always exists in some file or local store.
@@ -111,5 +123,7 @@ export type CreateSyncSession = (d: SyncSessionDeps) => SyncSession;
 // What App gets: createSyncSession with openDrive, syncDrafts, merge, now and newId already bound (main.tsx).
 export type StartSync = (o: Pick<SyncSessionDeps, 'store' | 'email' | 'onChange' | 'onSynced'>) => SyncSession;
 // apps/web/src/app/deviceId.ts exports getDeviceId: GetDeviceId. Returns the id stored for this account (key derived from
-// accountKey, the session's sub); creates it with randomId() only the first time. Never the email.
-export type GetDeviceId = (storage: Pick<Storage, 'getItem' | 'setItem'>, accountKey: string, randomId: () => string) => DeviceId;
+// accountKey, the session's sub); creates it with randomId() the first time and whenever storeIsEmpty is true (the
+// account's store holds no record at all, tombstones included), so a store that was cleared and restored from a backup
+// never counts again under a device id that Drive already knows. Never the email.
+export type GetDeviceId = (storage: Pick<Storage, 'getItem' | 'setItem'>, accountKey: string, randomId: () => string, storeIsEmpty: boolean) => DeviceId;

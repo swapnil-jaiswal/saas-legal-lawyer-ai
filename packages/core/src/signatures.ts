@@ -21,11 +21,13 @@ export type ValidateMetaFn = (meta: T.DraftMeta) => string[];
 export type BumpVersionFn = (meta: T.DraftMeta, device: T.DeviceId, now: T.IsoDateTime) => T.DraftMeta;
 // drafts.ts: mergeDrafts. Compares the two version vectors (a missing device counts as 0):
 // - only one side present: that side wins and nothing is copied (winner 'local' or 'remote'); both null: 'none'.
-// - equal vectors: winner 'none', record = local, nothing to write.
+// - equal vectors and equal content: winner 'none', record = local, nothing to write.
+// - equal vectors but different content (two writers shared a device id, e.g. after a restore): treated as concurrent.
 // - one vector is at least the other in every device (it dominates): that side wins as it is, no conflict copy.
 // - otherwise the edits are concurrent. If exactly one side is a tombstone (deleted), the live edit always wins.
 //   Otherwise the later updatedAt wins; on equal updatedAt the side whose versions, written as sorted "id:count"
-//   pairs joined by ",", sort last wins. This tie-break is fixed so both devices choose the same winner.
+//   pairs joined by ",", sort last wins, and when these are equal too, the record whose JSON with sorted keys sorts last.
+//   This tie-break is fixed so both devices choose the same winner.
 //   The winner's record gets the element-wise maximum of both vectors (revision = its sum) and keeps its updatedAt.
 //   The loser, unless it is a tombstone, becomes conflictCopy: id = newId(), versions = { [that new id]: 1 },
 //   revision 1, createdAt and updatedAt = now, title + " (conflict copy)", body kept. A losing tombstone is dropped.
