@@ -1,0 +1,247 @@
+// Drive REST client for the hidden app folder: one JSON file per draft, with
+// draftId, revision and updatedAt kept in appProperties so listing needs one call.
+import type { DraftRecord } from '@arzi/core/types';
+import { DriveAccountError, type CreateDriveApi, type RemoteDraftFile } from '../contract';
+
+const FILES_URL = 'https://www.googleapis.com/drive/v3/files';
+const ABOUT_URL = 'https://www.googleapis.com/drive/v3/about';
+const UPLOAD_URL = 'https://www.googleapis.com/upload/drive/v3/files';
+const LIST_FIELDS = 'nextPageToken,files(id,name,appProperties)';
+const WRITE_FIELDS = 'id,name,appProperties';
+const PAGE_SIZE = 1000;
+// A listing that keeps handing back the same page must not loop forever.
+const MAX_PAGES = 50;
+
+interface DriveFileResource {
+  id?: string;
+  name?: string;
+  appProperties?: Record<string, string>;
+}
+
+interface DriveFilePage {
+  nextPageToken?: string;
+  files?: DriveFileResource[];
+}
+
+const failure = async (action: string, response: Response): Promise<Error> => {
+  let detail = '';
+  try {
+    const body = (await response.json()) as { error?: { message?: string } } | null;
+    detail = body?.error?.message ?? '';
+  } catch {
+    // A body that is not JSON adds nothing to the message.
+  }
+  return new Error(`Drive ${action} failed: HTTP ${response.status}${detail ? `: ${detail}` : ''}`);
+};
+
+// Files without our three properties were not written by this app; the folder is
+// private to it, so anything else there is ignored rather than trusted.
+const toRemoteFile = (file: DriveFileResource): RemoteDraftFile | null => {
+  const fileId = file.id;
+  const draftId = file.appProperties?.draftId;
+  const revisionText = file.appProperties?.revision;
+  const updatedAt = file.appProperties?.updatedAt;
+  if (!fileId || !draftId || revisionText === undefined || !updatedAt) return null;
+  const revision = Number(revisionText);
+  if (!Number.isInteger(revision) || revision < 0) return null;
+  return { fileId, draftId, revision, updatedAt };
+};
+
+const isDraftRecord = (value: unknown): value is DraftRecord => {
+  if (typeof value !== 'object' || value === null) return false;
+  const candidate = value as { schemaVersion?: unknown; meta?: unknown };
+  if (candidate.schemaVersion !== 1) return false;
+  const meta = candidate.meta as { id?: unknown; revision?: unknown } | null | undefined;
+  return typeof meta === 'object' && meta !== null && typeof meta.id === 'string' && typeof meta.revision === 'number';
+};
+
+let boundarySeq = 0;
+
+const multipartBody = (metadata: unknown, record: DraftRecord) => {
+  const boundary = `arzi-boundary-${(boundarySeq += 1)}`;
+  const body = [
+    `--${boundary}`,
+    'Content-Type: application/json; charset=UTF-8',
+    '',
+    JSON.stringify(metadata),
+    `--${boundary}`,
+    'Content-Type: application/json; charset=UTF-8',
+    '',
+    JSON.stringify(record),
+    `--${boundary}--`,
+    '',
+  ].join('\r\n');
+  return { boundary, body };
+};
+
+// parents is accepted on create only, and every upload creates: a file is never changed.
+const metadataFor = (record: DraftRecord) => ({
+  name: `draft-${record.meta.id}.json`,
+  parents: ['appDataFolder'],
+  appProperties: {
+    draftId: record.meta.id,
+    revision: String(record.meta.revision),
+    updatedAt: record.meta.updatedAt,
+  },
+});
+
+export const createDriveApi: CreateDriveApi = (d) => {
+  const doFetch = d.fetchImpl ?? fetch;
+  const signal = d.signal;
+  const expectedEmail = d.expectedEmail.trim().toLowerCase();
+  // The last token the account check passed for: a token already checked is never
+  // checked again, and two calls that start together share the one check.
+  let checkedToken: string | null = null;
+  const runningChecks = new Map<string, Promise<void>>();
+
+  // The session that owns this client has ended (sign-out or another account): nothing more is sent.
+  const checkStopped = (): void => {
+    if (signal?.aborted !== true) return;
+    const error = new Error('Drive request stopped: the sync session ended');
+    error.name = 'AbortError';
+    throw error;
+  };
+
+  const readAccountEmail = async (token: string): Promise<string> => {
+    const url = new URL(ABOUT_URL);
+    url.searchParams.set('fields', 'user');
+    const response = await doFetch(url.toString(), {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${token}` },
+      signal,
+    });
+    if (!response.ok) throw await failure('accountEmail', response);
+    const body = (await response.json()) as { user?: { emailAddress?: unknown } } | null;
+    const email = body?.user?.emailAddress;
+    if (typeof email !== 'string' || email === '') throw new Error('Drive about response did not include an email address');
+    return email;
+  };
+
+  const checkToken = async (token: string): Promise<void> => {
+    let email: string;
+    try {
+      email = await readAccountEmail(token);
+    } catch {
+      // No answer, a non-2xx answer and an answer without an email all mean "not checked".
+      throw new DriveAccountError('check_failed');
+    }
+    if (email.trim().toLowerCase() !== expectedEmail) throw new DriveAccountError('mismatch');
+    checkedToken = token;
+  };
+
+  // Runs before any other request with this token, so a token minted for another
+  // Google account never lists, downloads, uploads or removes anything.
+  const ensureAccount = async (token: string): Promise<void> => {
+    if (checkedToken === token) return;
+    const shared = runningChecks.get(token);
+    if (shared !== undefined) return shared;
+    const check = checkToken(token);
+    runningChecks.set(token, check);
+    try {
+      await check;
+    } finally {
+      runningChecks.delete(token);
+    }
+  };
+
+  /**
+   * One request: after every wait for the token and for the account check, and right before it is sent, the
+   * session's signal is checked, and the signal goes with the request so a sign-out stops it in flight.
+   */
+  const send = async (
+    url: string,
+    request: { method: string; body?: string; contentType?: string },
+  ): Promise<Response> => {
+    checkStopped();
+    const token = await d.getAccessToken();
+    checkStopped();
+    await ensureAccount(token);
+    checkStopped();
+    const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
+    if (request.contentType !== undefined) headers['Content-Type'] = request.contentType;
+    return doFetch(url, {
+      method: request.method,
+      headers,
+      signal,
+      ...(request.body === undefined ? {} : { body: request.body }),
+    });
+  };
+
+  const listRemote = async (): Promise<RemoteDraftFile[]> => {
+    const found: RemoteDraftFile[] = [];
+    const seenTokens = new Set<string>();
+    let pageToken: string | null = null;
+
+    for (let page = 0; page < MAX_PAGES; page += 1) {
+      const url = new URL(FILES_URL);
+      url.searchParams.set('spaces', 'appDataFolder');
+      url.searchParams.set('fields', LIST_FIELDS);
+      url.searchParams.set('pageSize', String(PAGE_SIZE));
+      if (pageToken !== null) url.searchParams.set('pageToken', pageToken);
+
+      const response = await send(url.toString(), { method: 'GET' });
+      if (!response.ok) throw await failure('listRemote', response);
+
+      const body = (await response.json()) as DriveFilePage;
+      for (const file of body.files ?? []) {
+        const parsed = toRemoteFile(file);
+        if (parsed) found.push(parsed);
+      }
+
+      const next = body.nextPageToken;
+      if (!next || seenTokens.has(next)) return found;
+      seenTokens.add(next);
+      pageToken = next;
+    }
+
+    return found;
+  };
+
+  const download = async (fileId: string): Promise<DraftRecord | null> => {
+    const url = new URL(`${FILES_URL}/${encodeURIComponent(fileId)}`);
+    url.searchParams.set('alt', 'media');
+    const response = await send(url.toString(), { method: 'GET' });
+    // A file that is gone is not an error: another device removed it, and it holds nothing to keep.
+    if (response.status === 404) return null;
+    if (!response.ok) throw await failure('download', response);
+    const body: unknown = await response.json();
+    if (!isDraftRecord(body)) throw new Error(`Drive file ${fileId} does not hold a draft record`);
+    return body;
+  };
+
+  const upload = async (record: DraftRecord): Promise<RemoteDraftFile> => {
+    const url = new URL(UPLOAD_URL);
+    url.searchParams.set('uploadType', 'multipart');
+    url.searchParams.set('fields', WRITE_FIELDS);
+
+    const { boundary, body } = multipartBody(metadataFor(record), record);
+    const response = await send(url.toString(), {
+      method: 'POST',
+      contentType: `multipart/related; boundary=${boundary}`,
+      body,
+    });
+    if (!response.ok) throw await failure('upload', response);
+
+    const parsed = toRemoteFile((await response.json()) as DriveFileResource);
+    if (!parsed) throw new Error('Drive upload response did not describe the stored file');
+    return parsed;
+  };
+
+  const remove = async (fileId: string): Promise<void> => {
+    const url = new URL(`${FILES_URL}/${encodeURIComponent(fileId)}`);
+    const response = await send(url.toString(), { method: 'DELETE' });
+    // 204 means deleted; a file already gone is not an error for the caller.
+    if (!response.ok && response.status !== 404) throw await failure('remove', response);
+  };
+
+  // The email read with the current token. It is not compared here: the sync
+  // session compares it, and every other call is checked before it runs.
+  const accountEmail = async (): Promise<string> => {
+    checkStopped();
+    const token = await d.getAccessToken();
+    checkStopped();
+    return readAccountEmail(token);
+  };
+
+  return { listRemote, download, upload, remove, accountEmail };
+};

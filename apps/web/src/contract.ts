@@ -48,10 +48,13 @@ export interface RemoteDraftFile { fileId: string; draftId: string; revision: nu
 // Draft files hold real client names. That is the owner's decision for the advocate's own Drive; text that goes to the
 // relay or a model is masked first, without exception.
 // A file that is gone (404): download resolves with null, remove counts as done.
+// signal: the sync session's abort signal (sign-out or an account change aborts it). It is checked after every wait
+// for a token or an account check, right before each request is sent, and given to every fetch, so nothing is listed,
+// downloaded, uploaded or removed once the session has stopped.
 export interface DriveApi { listRemote(): Promise<RemoteDraftFile[]>; download(fileId: string): Promise<DraftRecord | null>;
   upload(r: DraftRecord): Promise<RemoteDraftFile>; remove(fileId: string): Promise<void>;
   accountEmail(): Promise<string> }
-export type CreateDriveApi = (d: { getAccessToken(): Promise<string>; expectedEmail: string; fetchImpl?: typeof fetch }) => DriveApi;
+export type CreateDriveApi = (d: { getAccessToken(): Promise<string>; expectedEmail: string; fetchImpl?: typeof fetch; signal?: AbortSignal }) => DriveApi;
 // Thrown by DriveApi when the token belongs to another account or the account check fails. Defined here (contract-
 // owned) so App and the sync session can tell it apart from other errors with instanceof.
 export class DriveAccountError extends Error {
@@ -64,13 +67,27 @@ export class DriveAccountError extends Error {
 }
 export interface SyncReport { uploaded: number; downloaded: number; conflictCopies: string[] }
 // A run has three phases. Phase 1, for each draftId in this order:
+// 0. A device's own counter in Drive is never ahead of its own local record, unless the browser profile was copied or
+//    rolled back and saves under one device id on two machines. When any downloaded record of the draft holds a
+//    higher count for opts.deviceId than the local record as read, the local record is contested as in the rule for
+//    equal counts: it is not dropped because another record is ahead of it, it meets the others as a concurrent
+//    record (both sides carrying the highest count of every device, so the merge cannot tell which is ahead) and
+//    survives as the winner or as a conflict copy, also against a tombstone - a possible extra copy, never a loss.
+//    When the merge result already holds the same text, no copy is made. The check is made on the
+//    local record each attempt reads, so a save by a second tab on this device causes no copy.
 // 1. read the local record (its versions are `expected`); download EVERY remote file of the draft (a null download is
-//    skipped); fold the local record and all downloaded ones with merge into one merged record: first those with equal
-//    versions among each other (local first, then ascending fileId), because an equal pair has to meet before either
-//    side is merged with something that is ahead of it; then the results and the rest in the same order. In a group
-//    of three or more, each further record is merged with the winner so far carrying its ORIGINAL versions, and the
-//    final winner gets the extra entries of all these merges, so no member is hidden. Conflict copies from every merge
-//    are kept.
+//    skipped); then fold the local record and all downloaded ones with merge into one merged record. One record of
+//    this set is dropped only when another record OF THE SET, as read (never a merge result), holds the same record
+//    or is really ahead of it (every count at least as high, one higher); every other record survives, as the winner
+//    or as a conflict copy. Records with equal counts and the same content are one record. Records with equal counts
+//    and DIFFERENT content are never dropped because another record is ahead of them: they stay in the fold, meet
+//    each other first (the order below) and survive as the winner or as a conflict copy - a possible double copy,
+//    never a loss. Order: first those with equal versions among each other (local first, then ascending
+//    fileId), because an equal pair has to meet before either side is merged with something that is ahead of it;
+//    then the results and the rest in the same order. Each record meets the winner so far carrying the winner's
+//    ORIGINAL versions, never the counts an earlier step added, so no member is hidden; the winner finally takes the
+//    highest count of every device of every folded record plus the entries the merges added ("m:"). Conflict copies
+//    from every merge are kept.
 // 2. store each conflict copy locally (store.replaceIf(copy id, null, copy); it has a fresh id).
 // 3. store.replaceIf(id, expected, merged) when merged differs from the local copy. On a false result steps
 //    1 to 3 are done once more for that draft, with the files already downloaded and a fresh local read, without
@@ -89,8 +106,11 @@ export interface SyncReport { uploaded: number; downloaded: number; conflictCopi
 // Accepted: two devices that meet the same conflict at the same moment may each make a conflict copy (a harmless
 // double, never a loss).
 // Once opts.signal is aborted, sync stops before its next write (local or remote) and resolves with the report so far.
+// The same signal is the Drive client's own (CreateDriveApi): after it is aborted the client sends no request at all.
 export type SyncDrafts = (store: DraftStore, drive: DriveApi, merge: MergeDraftsFn, now: () => IsoDateTime, newId: () => string,
-  opts?: { signal?: AbortSignal }) => Promise<SyncReport>;
+  // deviceId: this browser's own device id for this account (see GetDeviceId), so a local record its own counter in
+  // Drive is ahead of can be told apart (step 0). Without it every record is treated by its counts alone.
+  opts?: { signal?: AbortSignal; deviceId?: DeviceId }) => Promise<SyncReport>;
 export type MetaPatch = Partial<Pick<DraftMeta, 'status' | 'dueDate' | 'urgent' | 'nextDate' | 'orderNote'>>;
 export interface SignInScreenProps { status: 'loading' | 'signed_out' | 'not_allowed' | 'error'; message?: string; renderGoogleButton(el: HTMLElement): void }
 export interface NavItem { id: string; label: string }
@@ -123,12 +143,13 @@ export interface SyncSessionDeps {
   merge: MergeDraftsFn;              // mergeDrafts from @arzi/core/drafts
   now(): IsoDateTime;
   newId(): string;                   // ids for conflict copies: a v4 UUID (crypto.randomUUID())
+  deviceId: DeviceId;                // this account's device id, handed to syncDrafts (opts.deviceId)
   onChange(s: SyncSnapshot): void;   // drives SyncStatus
   onSynced(): void;                  // after every finished run (success or failure): reload the drafts list
 }
 export type CreateSyncSession = (d: SyncSessionDeps) => SyncSession;
 // What App gets: createSyncSession with openDrive, syncDrafts, merge, now and newId already bound (main.tsx).
-export type StartSync = (o: Pick<SyncSessionDeps, 'store' | 'email' | 'onChange' | 'onSynced'>) => SyncSession;
+export type StartSync = (o: Pick<SyncSessionDeps, 'store' | 'email' | 'deviceId' | 'onChange' | 'onSynced'>) => SyncSession;
 // apps/web/src/app/deviceId.ts exports getDeviceId: GetDeviceId. Returns the id stored for this account (key derived from
 // accountKey, the session's sub); creates it with randomId() the first time and whenever storeIsEmpty is true (the
 // account's store holds no record at all, tombstones included), so a store that was cleared and restored from a backup

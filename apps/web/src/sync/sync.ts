@@ -1,0 +1,414 @@
+// Two-way sync between the local store and the hidden app folder. A run has three phases: merge
+// every draft with the files Drive holds, upload what Drive is missing, then remove the files the
+// run downloaded. Every remote file of a draft is folded into one record with the merge function
+// and merged with the local one. Drive files never change: every upload creates a new file and only
+// files downloaded in this run are removed, so a sync can never overwrite or delete an edit made on
+// another device.
+import type { DraftRecord } from '@arzi/core/types';
+import type { MergeDraftsFn } from '@arzi/core/signatures';
+import { DriveAccountError, type RemoteDraftFile, type SyncDrafts, type SyncReport } from '../contract';
+
+/** A Drive file and the record it held when this run downloaded it. */
+interface DownloadedFile {
+  file: RemoteDraftFile;
+  record: DraftRecord;
+}
+
+/** A draft phase 1 finished: what both sides must hold, and the files that went into it. */
+interface PlannedDraft {
+  id: string;
+  merged: DraftRecord;
+  downloaded: DownloadedFile[];
+  copies: DraftRecord[];
+}
+
+const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+// JSON with every object's keys sorted, so two records holding the same data compare equal whatever
+// order their keys were written in.
+const canonicalJson = (value: unknown): string => {
+  if (Array.isArray(value)) return `[${value.map((item) => canonicalJson(item)).join(',')}]`;
+  if (value !== null && typeof value === 'object') {
+    const pairs = Object.entries(value as Record<string, unknown>)
+      .filter(([, item]) => item !== undefined)
+      .sort(([a], [b]) => byText(a, b))
+      .map(([key, item]) => `${JSON.stringify(key)}:${canonicalJson(item)}`);
+    return `{${pairs.join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
+};
+
+/** Same versions and same content, which is what "a file already holds this record" means. */
+const sameRecord = (a: DraftRecord | null, b: DraftRecord | null): boolean =>
+  a === b || (a !== null && b !== null && canonicalJson(a) === canonicalJson(b));
+
+const versionsOf = (record: DraftRecord | null): Record<string, number> | null =>
+  record === null ? null : { ...record.meta.versions };
+
+const sumOf = (versions: Record<string, number>): number =>
+  Object.values(versions).reduce((total, count) => total + count, 0);
+
+const withVersions = (record: DraftRecord, versions: Record<string, number>): DraftRecord => ({
+  schemaVersion: record.schemaVersion,
+  meta: { ...record.meta, versions, revision: sumOf(versions) },
+  body: record.body,
+});
+
+/** The version vector as one stable text, to spot records that hold the same versions. */
+const vectorKey = (record: DraftRecord): string =>
+  Object.keys(record.meta.versions).sort().map((device) => `${device}:${record.meta.versions[device]}`).join(',');
+
+/** The same versions, so neither side holds a save the other has not seen. */
+const sameVersions = (a: Record<string, number>, b: Record<string, number>): boolean =>
+  [...new Set([...Object.keys(a), ...Object.keys(b)])].every((device) => (a[device] ?? 0) === (b[device] ?? 0));
+
+/** One vector holds every save of the other and one more: the other is really behind it. */
+const aheadOf = (a: Record<string, number>, b: Record<string, number>): boolean => {
+  let ahead = false;
+  for (const device of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    const left = a[device] ?? 0;
+    const right = b[device] ?? 0;
+    if (left < right) return false;
+    if (left > right) ahead = true;
+  }
+  return ahead;
+};
+
+const recordAheadOf = (a: DraftRecord, b: DraftRecord): boolean => aheadOf(a.meta.versions, b.meta.versions);
+
+/** The highest count of every device of both vectors. */
+const highestCounts = (a: Record<string, number>, b: Record<string, number>): Record<string, number> => {
+  const counts: Record<string, number> = { ...a };
+  for (const [device, count] of Object.entries(b)) counts[device] = Math.max(counts[device] ?? 0, count);
+  return counts;
+};
+
+/**
+ * Merges an ordered list of records into one. Each record meets the winner so far carrying the winner's OWN
+ * versions as read, never the counts an earlier step added, so no member is hidden behind a merge that is
+ * already ahead of it. The winner takes the highest count of every device of all these records, and the
+ * entries the merges added ("m:"), at the end.
+ */
+const fold = (
+  records: DraftRecord[],
+  merge: MergeDraftsFn,
+  now: () => string,
+  newId: () => string,
+): { record: DraftRecord; copies: DraftRecord[] } => {
+  const first = records[0];
+  if (first === undefined) throw new Error('nothing to fold');
+  const copies: DraftRecord[] = [];
+  const counts: Record<string, number> = { ...first.meta.versions };
+  let winner = first;
+  // The winner's own counts, kept apart from the counts the fold accumulates.
+  let winnerVersions: Record<string, number> = { ...first.meta.versions };
+  for (const next of records.slice(1)) {
+    const compared = sameVersions(winnerVersions, winner.meta.versions) ? winner : withVersions(winner, winnerVersions);
+    const step = merge(compared, next, now(), newId);
+    if (step.conflictCopy !== null) copies.push(step.conflictCopy);
+    winner = step.record ?? compared;
+    // The side this step chose goes on with its own counts, not with the counts the step added.
+    if (step.winner === 'remote') winnerVersions = { ...next.meta.versions };
+    for (const [device, count] of Object.entries(winner.meta.versions)) counts[device] = Math.max(counts[device] ?? 0, count);
+    for (const [device, count] of Object.entries(next.meta.versions)) counts[device] = Math.max(counts[device] ?? 0, count);
+  }
+  const record = sameVersions(counts, winner.meta.versions) ? winner : withVersions(winner, counts);
+  return { record, copies };
+};
+
+/**
+ * Phase 1 step 1: the local record and every downloaded one folded into one. A record is dropped only when another
+ * record of this set, as read (never a merge result), holds the same record or is really ahead of it; every other
+ * record survives, as the winner or as a conflict copy. Records with equal versions meet each other first, because an
+ * equal pair has to meet before either side meets one that is ahead. A record whose counts equal those of a record
+ * with a different text is never dropped for a third record being ahead: a higher count does not mean that record saw
+ * the branch this one comes from, so the pair stays, meets first and survives as the winner or as a copy.
+ * `contestedLocal`: the local record counts as contested too (its own device's count in Drive is ahead of it), so it is
+ * never dropped for another record being ahead: it survives as the winner or as a copy, also against a tombstone.
+ */
+const foldAll = (
+  records: DraftRecord[],
+  merge: MergeDraftsFn,
+  now: () => string,
+  newId: () => string,
+  contestedLocal: DraftRecord | null = null,
+): { record: DraftRecord | null; copies: DraftRecord[] } => {
+  if (records.length === 0) return { record: null, copies: [] };
+
+  // Equal counts and a different text: the same saves written twice, so a possible double copy, never a loss.
+  const contested = (record: DraftRecord): boolean =>
+    records.some(
+      (other) => other !== record && sameVersions(other.meta.versions, record.meta.versions) && !sameRecord(other, record),
+    );
+
+  const originals: DraftRecord[] = [];
+  for (const record of records) {
+    if (originals.some((earlier) => sameRecord(earlier, record))) continue;
+    // A contested local record is never dropped for another record being ahead of it: it is contested itself.
+    if (record !== contestedLocal && !contested(record) && records.some((other) => recordAheadOf(other, record))) continue;
+    originals.push(record);
+  }
+
+  const clusters = new Map<string, DraftRecord[]>();
+  for (const record of originals) {
+    const key = vectorKey(record);
+    const cluster = clusters.get(key);
+    if (cluster) cluster.push(record);
+    else clusters.set(key, [record]);
+  }
+  // Each cluster of two or more folds as one unit, at the place its first member holds.
+  const units: DraftRecord[][] = [];
+  const folded = new Set<string>();
+  for (const record of originals) {
+    const key = vectorKey(record);
+    const cluster = clusters.get(key) ?? [record];
+    if (cluster.length === 1) units.push([record]);
+    else if (!folded.has(key)) {
+      folded.add(key);
+      units.push(cluster);
+    }
+  }
+
+  const copies: DraftRecord[] = [];
+  const results = units.map((unit) => {
+    const step = fold(unit, merge, now, newId);
+    copies.push(...step.copies);
+    return step.record;
+  });
+  const settled = fold(results, merge, now, newId);
+  const allCopies = [...copies, ...settled.copies];
+  let record = settled.record;
+
+  // The local record may still have met a record that is ahead of it and been dropped there. It is then met with the
+  // result once more as an equal pair: both sides carry the highest count of every device, so the merge cannot tell
+  // which is ahead and keeps the losing text as a conflict copy (and an edit still beats a deletion it has not seen).
+  if (contestedLocal !== null && record !== null) {
+    const kept = sameEdit(record, contestedLocal) || allCopies.some((copy) => sameEdit(copy, contestedLocal));
+    if (!kept) {
+      const versions = highestCounts(record.meta.versions, contestedLocal.meta.versions);
+      const step = merge(withVersions(contestedLocal, versions), withVersions(record, versions), now(), newId);
+      if (step.conflictCopy !== null) allCopies.push(step.conflictCopy);
+      record = step.record ?? record;
+    }
+  }
+  return { record, copies: allCopies };
+};
+
+/**
+ * Every field of a draft the advocate can edit, in one list: sync and backup restore both key a losing edit on it, so
+ * a text that differs in any of them is a different edit and is kept as its own copy.
+ */
+export const EDITABLE_FIELDS = ['title', 'status', 'dueDate', 'urgent', 'nextDate', 'orderNote', 'paperSize'] as const;
+
+/** "The same losing text": body and every field the advocate can edit. */
+export const editedKey = (record: DraftRecord): string => {
+  const fields: Record<string, unknown> = {};
+  for (const field of EDITABLE_FIELDS) fields[field] = record.meta[field];
+  return canonicalJson({ ...fields, body: record.body });
+};
+
+/** The same losing text, and the same deletion state: two records the advocate cannot tell apart. */
+const sameEdit = (a: DraftRecord, b: DraftRecord): boolean =>
+  a.meta.deleted === b.meta.deleted && editedKey(a) === editedKey(b);
+
+// A draft can have several files after a retried upload or two devices creating it at once.
+// Sorting by file id keeps the fold order the same on every device, and so the file kept in phase 3.
+const groupByDraft = (files: RemoteDraftFile[]): Map<string, RemoteDraftFile[]> => {
+  const groups = new Map<string, RemoteDraftFile[]>();
+  for (const file of files) {
+    const group = groups.get(file.draftId);
+    if (group) group.push(file);
+    else groups.set(file.draftId, [file]);
+  }
+  for (const group of groups.values()) group.sort((a, b) => byText(a.fileId, b.fileId));
+  return groups;
+};
+
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+export const syncDrafts: SyncDrafts = async (store, drive, merge, now, newId, opts) => {
+  const report: SyncReport = { uploaded: 0, downloaded: 0, conflictCopies: [] };
+  // This browser's own device id, so a local record its own counter in Drive is ahead of can be told apart.
+  const deviceId = opts?.deviceId;
+  const aborted = (): boolean => opts?.signal?.aborted === true;
+  const failures: string[] = [];
+
+  const remoteGroups = groupByDraft(await drive.listRemote());
+  const localIds = (await store.all()).map((record) => record.meta.id);
+  const draftIds = [...new Set([...localIds, ...remoteGroups.keys()])];
+
+  /** Every listed file of one draft, in file id order. A file that is gone (null) is skipped. */
+  const downloadFiles = async (files: RemoteDraftFile[]): Promise<DownloadedFile[]> => {
+    const downloaded: DownloadedFile[] = [];
+    for (const file of files) {
+      if (aborted()) return downloaded;
+      // A null answer means another device removed the file meanwhile: it holds nothing to keep.
+      const record = await drive.download(file.fileId);
+      if (record !== null) downloaded.push({ file, record });
+    }
+    return downloaded;
+  };
+
+  /**
+   * Phase 1, one draft: merge its downloaded files with the local record and store the result. The local record as
+   * read here is the one the checks run on, so a retry after a refused replaceIf judges the fresh record.
+   * A conflict copy is stored before the merged record can replace the local one, so the losing
+   * edit is durable first. When the store changed under us (replaceIf false) the merge is done
+   * once more from a fresh read; a second false leaves the draft for the next sync.
+   */
+  const settleOne = async (id: string, downloaded: DownloadedFile[]): Promise<PlannedDraft | null> => {
+    // The copies this run already stored for this draft: the retry must not store one of them again.
+    const stored: DraftRecord[] = [];
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const local = await store.get(id);
+      const expected = versionsOf(local);
+      const records = [...(local === null ? [] : [local]), ...downloaded.map(({ record }) => record)];
+      // A device's own counter in Drive is never ahead of its own local record, unless the profile exists twice or
+      // was rolled back. Then the local record is contested: it may survive as the winner or as a conflict copy.
+      const behind = local !== null && deviceId !== undefined && downloaded.some(
+        ({ record }) => (record.meta.versions[deviceId] ?? 0) > (local.meta.versions[deviceId] ?? 0),
+      );
+      // A Drive file with the same text is no reason to let go of it: that file may itself be behind and be removed by
+      // this run (an upload whose clean-up was cut off leaves it there). foldAll looks at what survives the merge.
+      const contestedLocal = behind ? local : null;
+      const { record: merged, copies } = foldAll(records, merge, now, newId, contestedLocal);
+      if (merged === null) return null; // neither side holds the draft: nothing to keep
+
+      for (const copy of copies) {
+        if (aborted()) return null;
+        // The same losing text (title, body and every editable field): this run copied it already.
+        if (stored.some((earlier) => editedKey(earlier) === editedKey(copy))) continue;
+        if (!(await store.replaceIf(copy.meta.id, null, copy))) {
+          // The id is taken: either a retry of this very copy or a collision. Anything but the same
+          // record means nothing may be written for this draft, so that no edit is lost.
+          if (!sameRecord(await store.get(copy.meta.id), copy)) return null;
+          stored.push(copy);
+          continue;
+        }
+        stored.push(copy);
+        report.conflictCopies.push(copy.meta.id);
+      }
+
+      if (sameRecord(merged, local)) return { id, merged, downloaded, copies: stored };
+
+      if (aborted()) return null;
+      if (await store.replaceIf(id, expected, merged)) {
+        report.downloaded += 1;
+        return { id, merged, downloaded, copies: stored };
+      }
+    }
+    // Edited during the sync twice: no upload or removal of its files in this run.
+    return null;
+  };
+
+  /** Phase 1: merge every draft with its Drive files and store locally what both sides must hold. */
+  const phase1MergeAndStore = async (): Promise<PlannedDraft[]> => {
+    const planned: PlannedDraft[] = [];
+    for (const id of draftIds) {
+      if (aborted()) break;
+      try {
+        const downloaded = await downloadFiles(remoteGroups.get(id) ?? []);
+        if (aborted()) break;
+        const plan = await settleOne(id, downloaded);
+        if (plan !== null) planned.push(plan);
+      } catch (error) {
+        // A token of another account stops the whole run, not just this draft: the session revokes it.
+        if (error instanceof DriveAccountError) throw error;
+        // The draft stays as it was locally and on Drive; the next run retries it.
+        failures.push(`${id}: ${messageOf(error)}`);
+      }
+    }
+    return planned;
+  };
+
+  /**
+   * Phase 2, uploads: first every record no Drive file holds (the conflict copies of this run, and
+   * any record an interrupted earlier run stored locally but never uploaded), then each merged
+   * record unless a downloaded file already holds exactly it.
+   * Returns false when the run was stopped or an upload failed, so phase 3 does not run then.
+   */
+  const phase2Upload = async (planned: PlannedDraft[]): Promise<boolean> => {
+    const triedIds = new Set<string>();
+    let everyUploadSucceeded = true;
+
+    const uploadOne = async (record: DraftRecord): Promise<void> => {
+      // One record per run: an id that was already tried is not tried again, failed or not.
+      if (triedIds.has(record.meta.id)) return;
+      triedIds.add(record.meta.id);
+      try {
+        await drive.upload(record);
+        report.uploaded += 1;
+      } catch (error) {
+        if (error instanceof DriveAccountError) throw error;
+        everyUploadSucceeded = false;
+        failures.push(`${record.meta.id}: ${messageOf(error)}`);
+      }
+    };
+
+    const orphans = new Map<string, DraftRecord>();
+    for (const plan of planned) for (const copy of plan.copies) orphans.set(copy.meta.id, copy);
+    // Anything else stored locally with no file on Drive: a local-only draft, a tombstone not yet
+    // on Drive, or a copy whose upload an interrupted run never reached.
+    for (const record of await store.all()) {
+      if (!remoteGroups.has(record.meta.id)) orphans.set(record.meta.id, record);
+    }
+
+    for (const record of orphans.values()) {
+      if (aborted()) return false;
+      await uploadOne(record);
+    }
+
+    for (const plan of planned) {
+      if (aborted()) return false;
+      if (triedIds.has(plan.id)) continue;
+      if (plan.downloaded.some(({ record }) => sameRecord(record, plan.merged))) continue;
+      await uploadOne(plan.merged);
+    }
+
+    return everyUploadSucceeded;
+  };
+
+  /**
+   * Phase 3, clean-up, and it comes last: a downloaded file is removed only once the record it held
+   * is stored locally and every upload has succeeded. If the run dies before this phase, each edit
+   * still exists in some file or in the local store, so nothing can be lost by cleaning up early.
+   */
+  const phase3CleanUp = async (planned: PlannedDraft[]): Promise<void> => {
+    for (const plan of planned) {
+      // Keep one file that already holds the merged record: the smallest file id among such files,
+      // so every device keeps the same one.
+      let kept: string | null = null;
+      for (const { file, record } of plan.downloaded) {
+        if (!sameRecord(record, plan.merged)) continue;
+        if (kept === null || file.fileId < kept) kept = file.fileId;
+      }
+      // Exactly the files this run downloaded: never a file listed or created later.
+      for (const { file } of plan.downloaded) {
+        if (file.fileId === kept) continue;
+        if (aborted()) return;
+        try {
+          await drive.remove(file.fileId);
+        } catch (error) {
+          if (error instanceof DriveAccountError) throw error;
+          // The file stays; removing it again is harmless in the next run.
+          failures.push(`${plan.id}: ${messageOf(error)}`);
+        }
+      }
+    }
+  };
+
+  const planned = await phase1MergeAndStore();
+  if (aborted()) return report;
+
+  const everyUploadSucceeded = await phase2Upload(planned);
+  if (aborted()) return report;
+  if (everyUploadSucceeded) await phase3CleanUp(planned);
+
+  // Succeeding silently while some draft failed would report a sync that did not happen; the
+  // caller gets the error and the next run retries the same drafts.
+  if (failures.length > 0) {
+    throw new Error(`sync finished with ${failures.length} failed draft(s): ${failures.join('; ')}`);
+  }
+
+  return report;
+};

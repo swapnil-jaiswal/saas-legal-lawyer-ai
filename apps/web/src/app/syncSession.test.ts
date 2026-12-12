@@ -1,0 +1,313 @@
+// createSyncSession with a fake store, a fake Drive and a controllable syncDrafts.
+// Injected: openDrive (token source + Drive API for the signed-in email), syncDrafts (sync/sync.ts),
+// merge (mergeDrafts), now, newId, onChange (feeds SyncStatus) and onSynced (reloads the list).
+import { describe, expect, it, vi } from 'vitest';
+import type { DraftRecord } from '@arzi/core/types';
+import { mergeDrafts } from '@arzi/core/drafts';
+import { DriveAccountError, type CreateSyncSession, type DraftStore, type DriveApi, type SyncDrafts, type SyncReport, type SyncSnapshot } from '../contract';
+import { createSyncSession as createSyncSessionImpl } from './syncSession';
+
+const createSyncSession: CreateSyncSession = createSyncSessionImpl;
+
+const local: DraftRecord = {
+  schemaVersion: 1,
+  meta: {
+    id: 'd1', title: 'Invented writ petition', status: 'in_progress', dueDate: null, urgent: false, nextDate: null,
+    orderNote: '', paperSize: 'A4', createdAt: '2026-12-01T10:00:00.000Z', updatedAt: '2026-12-01T10:00:00.000Z',
+    versions: { devA: 1 }, revision: 1, deleted: false,
+  },
+  body: {},
+};
+
+const fakeStore = (): DraftStore => {
+  const rows = new Map([[local.meta.id, local]]);
+  return {
+    list: vi.fn(async () => [...rows.values()].map((r) => r.meta)),
+    get: vi.fn(async (id: string) => rows.get(id) ?? null),
+    put: vi.fn(async () => undefined),
+    replaceIf: vi.fn(async () => false),
+    remove: vi.fn(async () => true),
+    all: vi.fn(async () => [...rows.values()]),
+  };
+};
+
+const fakeDrive = (email = 'advocate@example.com'): DriveApi => ({
+  listRemote: vi.fn(async () => []),
+  download: vi.fn(async () => local),
+  upload: vi.fn(async () => ({ fileId: 'f1', draftId: 'd1', revision: 1, updatedAt: local.meta.updatedAt })),
+  remove: vi.fn(async () => undefined),
+  accountEmail: vi.fn(async () => email),
+});
+
+const report: SyncReport = { uploaded: 0, downloaded: 0, conflictCopies: [] };
+
+const setup = (o: { driveEmail?: string; syncDrafts?: SyncDrafts } = {}) => {
+  const store = fakeStore();
+  const drive = fakeDrive(o.driveEmail);
+  const revoke = vi.fn();
+  const openDrive = vi.fn((_loginHint: string) => ({ drive, revoke }));
+  const syncDrafts = vi.fn<SyncDrafts>(o.syncDrafts ?? (async () => report));
+  const states: SyncSnapshot[] = [];
+  const onSynced = vi.fn();
+  const session = createSyncSession({
+    store, email: 'advocate@example.com', openDrive, syncDrafts, merge: mergeDrafts,
+    now: () => '2026-12-12T10:00:00.000Z', newId: () => 'copy-1', deviceId: 'device-test-1',
+    onChange: (s) => states.push(s), onSynced,
+  });
+  return { store, drive, revoke, openDrive, syncDrafts, states, onSynced, session };
+};
+
+/** A syncDrafts that waits until the test releases it. */
+const heldSync = () => {
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((r) => { release = r; });
+  const signals: (AbortSignal | undefined)[] = [];
+  const syncDrafts: SyncDrafts = async (_s, _d, _m, _n, _i, opts) => {
+    signals.push(opts?.signal);
+    await gate;
+    return report;
+  };
+  return { syncDrafts, signals, release: () => release() };
+};
+
+describe('createSyncSession', () => {
+  it('asks for Drive access only when connect is called, and inside the same click', () => {
+    const { session, openDrive, drive } = setup();
+    expect(openDrive).not.toHaveBeenCalled();
+    expect(session.snapshot().state).toBe('not_connected');
+    void session.connect();
+    // No await yet: the pop-up must open within the advocate's click.
+    expect(openDrive).toHaveBeenCalledWith('advocate@example.com');
+    expect(drive.accountEmail).toHaveBeenCalled();
+  });
+
+  it('refuses a Drive token for another account with a clear message', async () => {
+    const { session, syncDrafts, revoke } = setup({ driveEmail: 'a-different-google-account' });
+    await session.connect();
+    expect(syncDrafts).not.toHaveBeenCalled();
+    expect(revoke).toHaveBeenCalled();
+    expect(session.snapshot().state).toBe('not_connected');
+    expect(session.snapshot().message).toMatch(/different (Google )?account/i);
+  });
+
+  it('runs syncDrafts with mergeDrafts and an AbortSignal, then reloads the list', async () => {
+    const { session, syncDrafts, store, drive, onSynced, states } = setup();
+    await session.connect();
+    expect(syncDrafts).toHaveBeenCalledTimes(1);
+    const [s, d, merge, , , opts] = syncDrafts.mock.calls[0] ?? [];
+    expect(s).toBe(store);
+    expect(d).toBe(drive);
+    // The session's own device id goes with the run, so a local record its own counter is ahead of is not dropped.
+    expect(opts?.deviceId).toBe('device-test-1');
+    expect(merge).toBe(mergeDrafts);
+    expect(opts?.signal).toBeInstanceOf(AbortSignal);
+    expect(onSynced).toHaveBeenCalledTimes(1);
+    expect(states.map((x) => x.state)).toContain('syncing');
+    expect(session.snapshot()).toMatchObject({ state: 'idle', lastSyncedAt: '2026-12-12T10:00:00.000Z' });
+  });
+
+  it('never runs two syncs at once', async () => {
+    const held = heldSync();
+    const { session, syncDrafts } = setup({ syncDrafts: held.syncDrafts });
+    const first = session.connect();
+    await vi.waitFor(() => expect(syncDrafts).toHaveBeenCalledTimes(1));
+    const second = session.syncNow();
+    const third = session.syncNow();
+    held.release();
+    await Promise.all([first, second, third]);
+    expect(syncDrafts).toHaveBeenCalledTimes(1);
+    await session.syncNow();
+    expect(syncDrafts).toHaveBeenCalledTimes(2);
+  });
+
+  it('aborts the running sync on stop and reports nothing afterwards', async () => {
+    const held = heldSync();
+    const { session, syncDrafts, onSynced, revoke, states } = setup({ syncDrafts: held.syncDrafts });
+    const run = session.connect();
+    await vi.waitFor(() => expect(syncDrafts).toHaveBeenCalledTimes(1));
+    const changes = states.length;
+    session.stop();
+    expect(held.signals[0]?.aborted).toBe(true);
+    expect(revoke).toHaveBeenCalled();
+    held.release();
+    await run.catch(() => undefined);
+    expect(onSynced).not.toHaveBeenCalled();
+    expect(states).toHaveLength(changes);
+    await session.syncNow();
+    expect(syncDrafts).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps every local draft when the sync fails', async () => {
+    const { session, store, onSynced } = setup({
+      syncDrafts: async () => {
+        throw new Error('network down');
+      },
+    });
+    await session.connect();
+    expect(session.snapshot().state).toBe('error');
+    expect(store.put).not.toHaveBeenCalled();
+    expect(store.replaceIf).not.toHaveBeenCalled();
+    expect(store.remove).not.toHaveBeenCalled();
+    expect(await store.all()).toEqual([local]);
+    expect(onSynced).toHaveBeenCalledTimes(1);
+  });
+
+  describe('while the Drive account check is still running', () => {
+    /** setup() with an accountEmail that answers only when the test releases it. */
+    const heldCheck = (email = 'advocate@example.com') => {
+      const s = setup();
+      let answer: (value: string) => void = () => undefined;
+      const pending = new Promise<string>((r) => { answer = r; });
+      vi.mocked(s.drive.accountEmail).mockImplementation(() => pending);
+      return { ...s, answer: () => answer(email) };
+    };
+
+    it('a second Connect click starts no second check and no sync', async () => {
+      const s = heldCheck();
+      const first = s.session.connect();
+      const second = s.session.connect();
+      await Promise.resolve();
+      expect(s.openDrive).toHaveBeenCalledTimes(1);
+      expect(s.drive.accountEmail).toHaveBeenCalledTimes(1);
+      expect(s.syncDrafts).not.toHaveBeenCalled();
+      s.answer();
+      await Promise.all([first, second]);
+      expect(s.syncDrafts).toHaveBeenCalledTimes(1);
+      expect(s.drive.accountEmail).toHaveBeenCalledTimes(1);
+    });
+
+    it('syncNow starts no sync before the check has passed', async () => {
+      const s = heldCheck();
+      const first = s.session.connect();
+      const now = s.session.syncNow();
+      await Promise.resolve();
+      expect(s.syncDrafts).not.toHaveBeenCalled();
+      s.answer();
+      await Promise.all([first, now]);
+      expect(s.syncDrafts).toHaveBeenCalledTimes(1);
+    });
+
+    it('never syncs when the check then finds another account, however often the advocate clicked', async () => {
+      const s = heldCheck('a-different-google-account');
+      const runs = [s.session.connect(), s.session.connect(), s.session.syncNow()];
+      s.answer();
+      await Promise.all(runs);
+      expect(s.syncDrafts).not.toHaveBeenCalled();
+      expect(s.session.snapshot().message).toMatch(/different (Google )?account/i);
+    });
+  });
+
+  it('does nothing on syncNow before connect', async () => {
+    const { session, syncDrafts, openDrive } = setup();
+    await session.syncNow();
+    expect(openDrive).not.toHaveBeenCalled();
+    expect(syncDrafts).not.toHaveBeenCalled();
+  });
+
+  describe('a DriveAccountError', () => {
+    const expectRefused = (s: ReturnType<typeof setup>) => {
+      expect(s.revoke).toHaveBeenCalled();
+      expect(s.session.snapshot().state).toBe('not_connected');
+      expect(s.session.snapshot().message).toEqual(expect.any(String));
+      expect(s.session.snapshot().message).not.toBe('');
+      expect(s.states.at(-1)?.state).toBe('not_connected');
+    };
+
+    it.each(['mismatch', 'check_failed'] as const)('during the connect check (%s) gives not_connected with a message', async (reason) => {
+      const s = setup();
+      vi.mocked(s.drive.accountEmail).mockRejectedValue(new DriveAccountError(reason));
+      await s.session.connect().catch(() => undefined);
+      expect(s.syncDrafts).not.toHaveBeenCalled();
+      expectRefused(s);
+    });
+
+    it.each(['mismatch', 'check_failed'] as const)('from the first sync after connect (%s) gives not_connected with a message', async (reason) => {
+      const s = setup({ syncDrafts: async () => { throw new DriveAccountError(reason); } });
+      await s.session.connect().catch(() => undefined);
+      expectRefused(s);
+      expect(s.store.put).not.toHaveBeenCalled();
+      expect(s.store.remove).not.toHaveBeenCalled();
+    });
+
+    it.each(['mismatch', 'check_failed'] as const)('from a later sync (%s, e.g. a refreshed token) gives not_connected with a message', async (reason) => {
+      let fail = false;
+      const s = setup({
+        syncDrafts: async () => {
+          if (fail) throw new DriveAccountError(reason);
+          return report;
+        },
+      });
+      await s.session.connect();
+      expect(s.session.snapshot().state).toBe('idle');
+      expect(s.revoke).not.toHaveBeenCalled();
+      fail = true;
+      await s.session.syncNow().catch(() => undefined);
+      expectRefused(s);
+      expect(s.session.snapshot().state).not.toBe('error');
+    });
+
+    it('a plain error from a later sync is still an error, not a disconnect', async () => {
+      let fail = false;
+      const s = setup({
+        syncDrafts: async () => {
+          if (fail) throw new Error('network down');
+          return report;
+        },
+      });
+      await s.session.connect();
+      fail = true;
+      await s.session.syncNow();
+      expect(s.session.snapshot().state).toBe('error');
+      expect(s.revoke).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('a check that could not run at all', () => {
+    it('leaves the way back open: not_connected with the reason', async () => {
+      const s = setup();
+      vi.mocked(s.drive.accountEmail).mockRejectedValue(new Error('invented network failure'));
+      await s.session.connect().catch(() => undefined);
+      expect(s.syncDrafts).not.toHaveBeenCalled();
+      expect(s.revoke).toHaveBeenCalled();
+      // Connect is what the screen offers for not_connected; the message still says why.
+      expect(s.session.snapshot()).toMatchObject({ state: 'not_connected' });
+      expect(s.session.snapshot().message).toMatch(/could not be reached/i);
+    });
+
+    it('runs a new check on the next Connect after one that failed', async () => {
+      const s = setup();
+      vi.mocked(s.drive.accountEmail).mockRejectedValueOnce(new Error('invented network failure'));
+      await s.session.connect().catch(() => undefined);
+      expect(s.session.snapshot().state).toBe('not_connected');
+
+      await s.session.connect();
+      expect(s.openDrive).toHaveBeenCalledTimes(2);
+      expect(s.drive.accountEmail).toHaveBeenCalledTimes(2);
+      expect(s.syncDrafts).toHaveBeenCalledTimes(1);
+      expect(s.session.snapshot().state).toBe('idle');
+      expect(s.session.snapshot().message).toBeNull();
+    });
+
+    it('a token request refused mid-sync keeps Drive and lets Sync now try again', async () => {
+      // The check passed (a token existed), then a renewal for the upload was refused, as a
+      // closed pop-up is. Drive stays connected, so Sync now is the way back.
+      let refused = true;
+      const s = setup({
+        syncDrafts: async () => {
+          if (refused) throw new Error('Drive access was not granted: popup_closed');
+          return report;
+        },
+      });
+      await s.session.connect();
+      expect(s.session.snapshot().state).toBe('error');
+      expect(s.session.snapshot().message).toMatch(/sync failed/i);
+      expect(s.revoke).not.toHaveBeenCalled();
+
+      refused = false;
+      await s.session.syncNow();
+      expect(s.syncDrafts).toHaveBeenCalledTimes(2);
+      expect(s.session.snapshot().state).toBe('idle');
+      expect(s.session.snapshot().message).toBeNull();
+    });
+  });
+});
