@@ -32,25 +32,50 @@ const YEAR_TOKEN = '(?:19|20)\\d{2}'
 // A reporter abbreviation or a court token. It must start with a capital, which is what keeps prose words out.
 const REPORTER_ABB = '[A-Z][A-Za-z.&]{0,11}'
 
-// Year first: an optional bracketed year, an optional volume, one to four reporter tokens, then a page.
-const YEAR_FIRST_SOURCE = [
-  '(?<![\\w(])',
-  '\\(?\\s*', YEAR_TOKEN, '\\s*\\)?',
-  '(?:\\s*\\(\\s*\\d{1,4}\\s*\\)|\\s+\\d{1,4})?',
-  '(?:\\s+', REPORTER_ABB, '){1,4}',
-  '\\s+\\d{1,4}(?:\\s*\\(\\s*[A-Za-z]{1,4}\\s*\\))?',
-].join('')
+// A bracketed part inside a citation: (Cri), (L&S), (Civ) or (3). Short, letters, digits or one ampersand only,
+// so a parenthetical phrase of prose is never swallowed into a citation.
+const BRACKET_PART = '\\(\\s*[A-Za-z0-9&]{1,4}\\s*\\)'
 
-// Reporter first, with the year in brackets after it.
-const REPORTER_FIRST_SOURCE = [
-  '(?<![\\w])(?:AIR|ILR)\\b',
-  '(?:\\s+', YEAR_TOKEN, '\\s*)?',
-  '(?:\\s*\\([^)]{1,12}\\)\\s*)?',
-  '(?:', REPORTER_ABB, '\\s+){0,3}',
-  '\\d{1,4}(?![\\d])',
-].join('')
+// A year, bare or in round or square brackets, with or without a space inside them or after them. A bare year may
+// not be the leading digits of a longer number.
+const YEAR_PART = '(?:[\\[(]\\s*' + YEAR_TOKEN + '\\s*[\\])]|' + YEAR_TOKEN + '(?![\\d]))'
 
-const citationSources = (): string[] => [YEAR_FIRST_SOURCE, REPORTER_FIRST_SOURCE]
+// An optional volume: a bare number or a bracketed one, with or without a space after the closing bracket of the
+// year, as in a year in round brackets written straight against its volume.
+const VOLUME_PART = '(?:\\s*\\(\\s*\\d{1,4}\\s*\\)|\\s*\\d{1,4}(?![\\d]))?'
+
+// A run of reporter tokens and bracketed parts, at least one, so a bare year is never a citation. It is not greedy:
+// it stops at the shortest form that puts a page after the run, so a capitalised word after the citation is never
+// swallowed into it.
+const REPORTER_RUN = '(?:(?:\\s+' + REPORTER_ABB + ')|\\s*' + BRACKET_PART + '){1,5}?'
+
+// The page, with an optional trailing lettered part such as a short capitalised abbreviation in brackets. A numeric
+// part may not follow the page, so the year of the next citation is never swallowed into this one.
+const PAGE_PART = '\\s+\\d{1,4}(?![\\d])(?:\\s*\\(\\s*[A-Za-z&]{1,4}\\s*\\))?'
+
+// Year first: a year in round or square brackets or bare, an optional volume, reporter tokens with any bracketed part,
+// then a page. This covers a reporter with no volume, a dotted reporter, a Supp form and an online reporter.
+const YEAR_FIRST_SOURCE = ['(?<![\\w(\\[])', YEAR_PART, VOLUME_PART, REPORTER_RUN, PAGE_PART].join('')
+
+// Reporter first: AIR and ILR, each with a year, an optional volume, reporter tokens and a page, so an ILR report
+// with a volume and a court abbreviation is taken whole.
+const REPORTER_FIRST_SOURCE = ['(?<![\\w])(?:AIR|ILR)\\b', '[\\s-]*', YEAR_PART, VOLUME_PART, REPORTER_RUN, PAGE_PART].join('')
+
+// A Manupatra id: the word MANU followed by three or four slash-separated parts.
+const MANU_SOURCE = '(?<![\\w/])MANU\\/[A-Za-z]{1,8}(?:\\/[A-Za-z0-9]{1,8}){1,4}(?![\\w/])'
+
+// A neutral citation: a year, a court code and a number, colon-separated, with an optional bench part.
+const NEUTRAL_SOURCE = '(?<![\\w:])\\d{4}:[A-Z]{2,6}(?:-[A-Z]{2,6})?:\\d{1,8}(?![\\d])'
+
+// A source whose match must still carry an all-capitals token (a reporter name), and one that is a citation by its
+// own shape.
+interface CitationSource { source: string; needsReporterWord: boolean }
+const citationSources = (): CitationSource[] => [
+  { source: YEAR_FIRST_SOURCE, needsReporterWord: true },
+  { source: REPORTER_FIRST_SOURCE, needsReporterWord: true },
+  { source: MANU_SOURCE, needsReporterWord: false },
+  { source: NEUTRAL_SOURCE, needsReporterWord: false },
+]
 
 // At least one standalone all-capitals token: a reporter name, not a word of prose that happens to sit between digits.
 const REPORTER_WORD = /(?:^|[\s(])(?:AIR|ILR|[A-Z][A-Z&.]{1,})(?=$|[\s),.;:])/
@@ -132,14 +157,14 @@ export const findCitations = (text: string): CitationMatch[] => {
   const skip = markerSpans(text)
   const found: RawSpan[] = []
   for (const source of citationSources()) {
-    const pattern = new RegExp(source, 'g')
+    const pattern = new RegExp(source.source, 'g')
     let match: RegExpExecArray | null = pattern.exec(text)
     while (match !== null) {
       if (match[0].length === 0) {
         pattern.lastIndex += 1
       } else {
         const span: RawSpan = { start: match.index, end: match.index + match[0].length }
-        if (!overlapsAny(span, skip) && REPORTER_WORD.test(match[0])) found.push(span)
+        if (!overlapsAny(span, skip) && (!source.needsReporterWord || REPORTER_WORD.test(match[0]))) found.push(span)
       }
       match = pattern.exec(text)
     }
@@ -229,6 +254,9 @@ export interface CitationCheck extends CitationChecks {
 }
 export type ConfirmationFingerprint = Omit<CitationConfirmation, 'confirmedAt'>;
 export type ConfirmationState = 'current' | 'lapsed' | 'missing';
+// unlisted counts every citation that still blocks the download: the ones removed from the text and the listed ones
+// that stand in plain text without a confirmed marker. A listed citation left as plain text is kept in the draft, so
+// it blocks until the advocate replaces it with a confirmed marker or removes it.
 export interface DownloadGate { allowed: boolean; blocking: { key: string; reason: 'missing' | 'lapsed' | 'not_found' | 'lookup_failed' }[]; unlisted: number }
 // Exempt only explicit earlier proceeding references. Replace other unlisted spans with [citation removed].
 
@@ -245,21 +273,34 @@ export const normalizeCitation = (c: string): string => {
   text = text.replace(/\(\s+/g, '(').replace(/\s+\)/g, ')')
   text = text.replace(/([^\s(])\s*\(/g, '$1 (')
   text = text.replace(/\)\s*(?=[^\s)])/g, ') ')
+  // A square-bracketed year is spaced the same way, so the same report written with or without a space after the
+  // closing bracket is one citation.
+  text = text.replace(/\[\s+/g, '[').replace(/(\s)\s*\[/g, '$1[')
+  text = text.replace(/\]\s*(?=[^\s\]])/g, '] ')
   text = text.replace(/[\s,;:]+$/g, '')
   // A reporter abbreviation typed in lower case is the same reporter.
   text = text.replace(/(^|[\s(])([a-z]{2,6})(?=$|[\s),;:])/g, (_all, before: string, word: string) => `${before}${word.toUpperCase()}`)
   return text
 }
 
-export const stripUnlisted = (text: string, list: Authority[], allow: string[]): { text: string; removed: CitationMatch[] } => {
+// removed: unlisted citations replaced by [citation removed]. unmarked: listed citations left standing in plain text,
+// which no confirmation can cover. blocking = removed + unmarked, and that total is what downloadGate takes as
+// unlistedRemaining. An allow entry (an earlier proceeding reference) is neither removed nor counted.
+export const stripUnlisted = (text: string, list: Authority[], allow: string[]): {
+  text: string; removed: CitationMatch[]; unmarked: CitationMatch[]; blocking: number
+} => {
   const source = typeof text === 'string' ? text : ''
   const exempt = new Set((Array.isArray(allow) ? allow : []).map((entry) => normalizeCitation(entry)))
   const resolved = resolveAuthorities(findCitations(source), list)
   const spans: RawSpan[] = []
+  const unmarked: CitationMatch[] = []
   for (const entry of resolved) {
-    if (entry.authorityId !== null) continue
     if (exempt.has(normalizeCitation(entry.match.text))) continue
-    spans.push({ start: entry.match.start, end: entry.match.end })
+    if (entry.authorityId === null) {
+      spans.push({ start: entry.match.start, end: entry.match.end })
+    } else {
+      unmarked.push(entry.match)
+    }
   }
   const merged = mergeSpans(spans)
   let out = ''
@@ -272,6 +313,8 @@ export const stripUnlisted = (text: string, list: Authority[], allow: string[]):
   return {
     text: out,
     removed: merged.map((span) => ({ text: source.slice(span.start, span.end), start: span.start, end: span.end })),
+    unmarked,
+    blocking: merged.length + unmarked.length,
   }
 }
 

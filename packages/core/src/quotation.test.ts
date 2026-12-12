@@ -48,6 +48,31 @@ describe('compareQuotation', () => {
   })
 })
 
+describe('compareQuotation: word boundaries', () => {
+  it('is not exact when the quote sits inside a longer word', () => {
+    expect(compareQuotation('notice', 'The notices were issued to him.').exact).toBe(false)
+    expect(compareQuotation('notice', 'The notice was issued to him.').exact).toBe(true)
+  })
+
+  it('treats Devanagari combining marks as part of the word', () => {
+    expect(compareQuotation('न्याय', 'न्यायालय ने कहा').exact).toBe(false)
+    expect(compareQuotation('न्याय', 'यह न्याय है').exact).toBe(true)
+    expect(findPassage('न्याय', 'न्यायालय ने कहा')).toBeNull()
+    expect(findPassage('न्याय', 'यह न्याय है')).toEqual({ start: 3, end: 8 })
+  })
+
+  it('locates a passage only at a word boundary', () => {
+    expect(findPassage('notice', 'The notices were issued')).toBeNull()
+    expect(findPassage('notice', 'The notice was issued')).not.toBeNull()
+  })
+
+  it('reports the differing position when the only match is inside a word', () => {
+    const r = compareQuotation('notice', 'The notices were issued.')
+    expect(r.exact).toBe(false)
+    expect(r.firstDifferenceAt).not.toBeNull()
+  })
+})
+
 describe('findPassage', () => {
   it('returns offsets into the original source, not the normalised one', () => {
     const raw = `Head${NBSP}note:   \u201cquoted\u201d \u2014 text.\n\nThe writ court  observed that the petitioner had no remedy.`
@@ -84,5 +109,17 @@ describe('extractQuotations', () => {
     const r = extractQuotations(`It was held \u201c${inner}\u201d.`)
     expect(r).toHaveLength(1)
     expect(r[0]!.text).toContain(inner)
+  })
+
+  it('checks a short quotation in the same sentence as a citation marker', () => {
+    const marker = ['{{cite', ':', 'a1', '#', 's1', '}}'].join('')
+    const text = `As held in ${marker} the "delay stood explained" here. Another "two word" sentence sits apart.`
+    const r = extractQuotations(text)
+    expect(r.map((q) => q.text)).toContain('"delay stood explained"')
+    expect(r.map((q) => q.text)).not.toContain('"two word"')
+  })
+
+  it('still ignores a short quotation far from any marker', () => {
+    expect(extractQuotations('He said "one two three" quietly.')).toHaveLength(0)
   })
 })

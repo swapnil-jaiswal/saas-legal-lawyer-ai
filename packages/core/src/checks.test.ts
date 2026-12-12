@@ -73,6 +73,13 @@ describe('overallStatus', () => {
     expect(overallStatus(check({ identity: 'details_differ', differingFields: ['date'] }))).toBe('found_details_differ')
     expect(overallStatus(check({ quotation: 'differs', firstDifferenceAt: 4 }))).toBe('found_details_differ')
   })
+  it('never reports found when the passage could not be read this session', () => {
+    expect(overallStatus(check({ passageStatus: 'lookup_failed', quotation: 'not_checked', support: 'not_checked' })))
+      .toBe('lookup_failed')
+  })
+  it('never reports found when the confirmed passage has changed', () => {
+    expect(overallStatus(check({ passageStatus: 'changed' }))).toBe('found_details_differ')
+  })
 })
 
 describe('citeOccurrences', () => {
@@ -174,5 +181,19 @@ describe('downloadGate', () => {
   it('blocks while unlisted citations remain', () => {
     expect(downloadGate([check({ occurrence: o1 })], new Map([[o1.key, 'current']]), 2, [o1]))
       .toMatchObject({ allowed: false, unlisted: 2 })
+  })
+  it('blocks a confirmed occurrence whose passage has changed, whatever the stored state says', () => {
+    const g = downloadGate([check({ occurrence: o1, passageStatus: 'changed' })], states('current', 'current'), 0, [o1])
+    expect(g).toEqual({ allowed: false, blocking: [{ key: o1.key, reason: 'lapsed' }], unlisted: 0 })
+  })
+  it('blocks a confirmed occurrence whose passage could not be read this session', () => {
+    const g = downloadGate([check({ occurrence: o1, passageStatus: 'lookup_failed', quotation: 'not_checked', support: 'not_checked' })],
+      states('current', 'current'), 0, [o1])
+    expect(g.blocking).toEqual([{ key: o1.key, reason: 'lookup_failed' }])
+  })
+  it('counts a listed citation left in plain text, passed in as the unlisted count', () => {
+    // stripUnlisted reports such a citation in `unmarked` and its total in `blocking`; that total is this argument.
+    expect(downloadGate([check({ occurrence: o1 })], states('current', 'current'), 1, [o1]))
+      .toMatchObject({ allowed: false, unlisted: 1 })
   })
 })

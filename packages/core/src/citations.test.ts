@@ -14,6 +14,26 @@ const A1 = cite(2031, 4, 'SCC', 777)
 const A2 = air(2032, 'SC', 912)
 const U1 = cite(2033, 7, 'SCC', 101)
 const U2 = air(2034, 'SC', 55)
+// The year is bracketed in round or square brackets, bare, or followed by no space after the bracket.
+const yearThen = (brackets: '' | 'round' | 'square', year: number, tail: string, gap = ' '): string =>
+  brackets === 'round' ? `(${year})${gap}${tail}` : brackets === 'square' ? `[${year}]${gap}${tail}` : `${year}${gap}${tail}`
+const manu = (court: string, number: number, year: number): string => ['MANU', court, String(number).padStart(4, '0'), year].join('/')
+const neutral = (year: number, court: string, number: number): string => [year, court, number].join(':')
+// Every ordinary Indian form the scanner must know. Future years and odd pages keep each one invented.
+const forms = (): [string, string][] => [
+  ['a square-bracketed year with a volume', yearThen('square', 2031, '10 SCR 569')],
+  ['a square-bracketed year without a volume', yearThen('square', 2031, 'SCR 88')],
+  ['no space after the round bracket', yearThen('round', 2031, '4 SCC 567', '')],
+  ['a square-bracketed year and a dotted reporter', yearThen('square', 2031, '10 S.C.R. 569')],
+  ['a bracketed part before the page', yearThen('round', 2031, '2 SCC (Cri) 176')],
+  ['an ampersand part before the page', yearThen('round', 2031, '2 SCC (L&S) 17')],
+  ['a Supp form with a numbered part', ['2031', 'Supp', '(3)', 'SCC', '1'].join(' ')],
+  ['an ILR citation taken whole', ['ILR', '(2031)', '1', 'All', '45'].join(' ')],
+  ['a MANU id', manu('UP', 123, 2031)],
+  ['an SCC OnLine citation', ['2031', 'SCC', 'OnLine', 'SC', '45'].join(' ')],
+  ['an INSC neutral citation', ['2031', 'INSC', '1057'].join(' ')],
+  ['a high court neutral citation', neutral(2031, 'AHC-LKO', 1234)],
+]
 const auth = (id: string, citation: string): Authority =>
   ({ id, ikDocId: '1000' + id.length, title: 'Zorvan Quillfeather v. State', citation, court: 'Supreme Court', date: null, fetchedAt: '2030-01-01T00:00:00Z' })
 const list: Authority[] = [auth('a1', A1), auth('a2', A2)]
@@ -101,6 +121,66 @@ describe('stripUnlisted', () => {
   it('does not exempt a citation merely similar to an allow entry', () => {
     const r = stripUnlisted(`Earlier ${U1}.`, list, [cite(2033, 7, 'SCC', 102)])
     expect(r.text).toBe(`Earlier ${REMOVED}.`)
+  })
+})
+
+describe('findCitations: ordinary Indian forms', () => {
+  it.each(forms())('finds %s whole', (_name, text) => {
+    const m = findCitations(`As held in ${text}, the order fails.`)
+    expect(m).toHaveLength(1)
+    expect(m[0]!.text).toBe(text)
+  })
+})
+
+describe('findCitations: ordinary prose is not a citation', () => {
+  const prose = (): string[] => [
+    ['The order is dated', '15.01.2031', 'and was served on 2 February 2031.'].join(' '),
+    'Section 45 of the Act, paragraph 12, and Rule 7 apply.',
+    ['The claim is Rs. 1,50,000, paid in', '2031', '.'].join(' '),
+    ['O.S. No. 123 of 2031 and Crl. M.C. 4567 of', '2032', 'were listed.'].join(' '),
+    ['The figure', '[2031]', 'stands alone.'].join(' '),
+    '(3) and (Cri) are bracketed parts, not citations.',
+  ]
+  it.each(prose())('finds nothing in "%s"', (text) => expect(findCitations(text)).toEqual([]))
+})
+
+describe('stripUnlisted: ordinary Indian forms are removed whole', () => {
+  it.each(forms())('removes %s and counts it', (_name, text) => {
+    const source = `Relied on ${text} here.`
+    const r = stripUnlisted(source, [], [])
+    expect(r.text).toBe(`Relied on ${REMOVED} here.`)
+    expect(blockUnlisted(source, []).blocked).toHaveLength(1)
+  })
+
+  it('never leaves half of an ILR citation', () => {
+    const whole = ['ILR', '(2031)', '1', 'All', '45'].join(' ')
+    expect(stripUnlisted(`Relying on ${whole} the court held.`, [], []).text)
+      .toBe(`Relying on ${REMOVED} the court held.`)
+  })
+})
+
+describe('stripUnlisted: a listed citation standing in plain text', () => {
+  it('keeps the text but reports it as unmarked so the gate counts it', () => {
+    const r = stripUnlisted(`Relied on ${A1} here.`, list, [])
+    expect(r.text).toBe(`Relied on ${A1} here.`)
+    expect(r.removed).toHaveLength(0)
+    expect(r.unmarked.map((m) => m.text)).toEqual([A1])
+    expect(r.blocking).toBe(1)
+  })
+
+  it('counts removed and unmarked citations together for the gate', () => {
+    const r = stripUnlisted(`${A1} and ${U1}`, list, [])
+    expect(r.removed).toHaveLength(1)
+    expect(r.unmarked).toHaveLength(1)
+    expect(r.blocking).toBe(2)
+  })
+
+  it('counts an allow entry (an earlier proceeding) as neither removed nor unmarked', () => {
+    const r = stripUnlisted(`Earlier ${U1}.`, list, [U1])
+    expect(r.text).toContain(U1)
+    expect(r.removed).toHaveLength(0)
+    expect(r.unmarked).toHaveLength(0)
+    expect(r.blocking).toBe(0)
   })
 })
 
