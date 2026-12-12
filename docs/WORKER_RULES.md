@@ -30,6 +30,6 @@ These rules apply to every person and every agent that changes this repository. 
 6. Do not install, patch or rebuild shared packages. If your piece needs a new package, say so in your report and stop.
 7. Delete reinstallable build output when you finish. Keep code and patches.
 8. Never weaken or skip a test to make it pass. Report the failure.
-9. Never log request bodies in the relay, and never send unmasked client names from the site.
+9. Never log request bodies in the relay, and never send unmasked client names to the relay or to a model. The advocate's own Google Drive and backup files are the advocate's storage and hold real names.
 10. Keep content original. No copied third-party code, text, images, names or brands without a licence that allows it.
 11. Writing style in documents and interface text: plain English, prefer " and" over ", and", check grammar.

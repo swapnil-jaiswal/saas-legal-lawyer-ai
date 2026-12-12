@@ -33,12 +33,13 @@ Not in version 1: Hindi, the Delhi High Court format, in-place editing of Word f
 Browser (static site, installable)            Relay (Cloudflare Worker)
   React + TypeScript + Vite                     verifies the Google ID token
   drafts in IndexedDB                           checks the allow-list and quotas (KV: email + counters only)
+                                                keeps the spend ledger in one Durable Object
   sync to the user's own Google Drive           forwards to the Claude API and the Indian Kanoon API
   Word export in the browser                    holds both API keys as secrets
                                                 stores no document and logs no request body
 ```
 
-- Hosting: Cloudflare Pages for the site, Cloudflare Workers for the relay. Free plans.
+- Hosting: Cloudflare Pages for the site, Cloudflare Workers for the relay. Free plans. The spend ledger uses a SQLite-backed Durable Object, the kind the free plan allows.
 - The relay is the only holder of API keys. Nothing secret is ever in the site's code.
 - The drafting prompts are loaded by the relay from its private storage (Workers KV). They are not in this repository and are never sent to the browser.
 - The relay enforces a hard monthly spend ceiling in addition to the provider-side workspace limit.
@@ -59,12 +60,16 @@ docs/           this plan, the worker rules, setup guides, the unreviewed log
 ## 4. Citation rules (F7)
 
 1. The model may cite only authorities on the matter's authorities list.
-2. The advocate adds an authority by searching Indian Kanoon inside the app or by pasting an Indian Kanoon link. Existence is checked with the cheapest lookup first, and fetched judgments are cached in the browser.
+2. The advocate adds an authority by searching Indian Kanoon inside the app or by pasting an Indian Kanoon link. Existence is checked with the cheapest lookup first. Fetched judgments are kept for the current session only, until rule 10 is settled.
 3. Only fetched text enters a prompt. The app never asks the model to recall case law.
-4. For each citation the app shows the draft's proposition beside the matching passage. Statuses: Found, Found but details differ, Found but the passage does not support the point, Not found, Lookup failed (a service error is never shown as Not found). Four checks are kept apart: identity of the judgment, exact quotation, support for the point and later judicial treatment. Later treatment is always shown as not checked by the app.
+4. For each citation the app shows the draft's proposition beside the matching passage and reports four checks separately:
+   - Identity of the judgment: Found, Found but details differ, Not found or Lookup failed. A service error is never shown as Not found.
+   - Exact quotation: matches the fetched text word for word, or does not.
+   - Support for the point: the passage supports the proposition, or does not.
+   - Later judicial treatment: always shown as "Not checked by the app".
 5. Quotations are compared word for word with the fetched text.
 6. After drafting, code scans the draft for citation patterns and blocks any citation that is not on the list.
-7. Download stays blocked until the advocate confirms each proposition and passage pair. Each confirmation is recorded with a time in the export. A confirmation lapses when the text around the citation changes.
+7. Download stays blocked until the advocate confirms each proposition and passage pair. Each confirmation is recorded with a time in the export. A confirmation lapses when the paragraph containing the citation, the proposition or the matched passage changes.
 8. The Indian Kanoon attribution required by its API terms is shown wherever its results appear.
 9. Indian Kanoon spend has its own monthly cap per account.
 10. Open before stage 3: confirm that Indian Kanoon's terms allow fetched judgments to be cached in the browser. Until then, cache nothing beyond the current session.
@@ -73,13 +78,13 @@ docs/           this plan, the worker rules, setup guides, the unreviewed log
 
 | Limit | Value |
 | --- | --- |
-| Summaries and reviews each month, per account | 15, one shared allowance |
+| Summaries and reviews each month | 15 per account, one allowance shared by summaries and reviews |
 | Pages per document | 150 |
 | Follow-up questions per document | 15, with a warning before the last three |
 | Drafts each month, per account | 6 (configurable) |
 | Total model spend each month | 20 US dollars, hard stop |
 
-All limits are configuration in the relay, not constants in the site. The spend ceiling is one total for all accounts, enforced with a ledger: the relay reserves the estimated maximum cost before each model call and reconciles the actual cost afterwards. Counters reset by calendar month in UTC. A draft is counted once per matter, on its first drafting call.
+All limits are configuration in the relay, not constants in the site. The spend ceiling is one total for all accounts, enforced with a ledger held in a single Durable Object so that reservations are serialised: the relay reserves the estimated maximum cost before each model call, refuses the call if the reservation would pass the ceiling and reconciles the actual cost afterwards. A reservation that is never reconciled stays counted. If the ledger cannot be reached, the relay refuses the model call. Counters reset by calendar month in UTC. A draft is counted once per matter in each calendar month, on the first drafting call for that matter in that month.
 
 ## 6. Court format: Allahabad High Court, Lucknow Bench
 
@@ -92,11 +97,11 @@ All limits are configuration in the relay, not constants in the site. The spend 
 
 | Stage | Contents | Depends on |
 | --- | --- | --- |
-| 0 | Scaffold: workspaces, lint, unit tests, build, privacy check, CI, contract stubs for every shared module | Nothing |
+| 0 | Scaffold: workspaces, lint, unit tests, build, privacy check and CI. The contract stubs for every shared module follow in their own pull request | Nothing |
 | 1 | Relay (sign-in check, allow-list, quotas, spend ceiling) and site shell (sign-in, responsive layout, drafts list, usage meter, backup file, Drive sync) | 0 |
 | 2 | Matter entry, masking, drafting in sections, questions, numbering, stay application | 1 |
 | 3 | Authorities list and citation check | 1 |
-| 4 | Word export, standard parts, annexure check, text import | 2 |
+| 4 | Word export, standard parts, annexure check, text import | 2, 3 |
 | 5 | Safe releases, sample matter test set, final review round | 2, 3, 4 |
 
 Stages 2 and 3 can run as parallel streams.
