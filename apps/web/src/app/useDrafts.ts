@@ -1,0 +1,324 @@
+// The signed-in account's drafts: the store, the device id and the sync session,
+// opened once per account and kept for as long as it does. Every write the screen
+// makes goes through here, so each one reports what went wrong instead of leaving a
+// rejection nobody sees. Answers that arrive after a sign-out or an account change
+// are dropped.
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { DeviceId, DraftMeta, DraftRecord, IsoDateTime, PaperSize } from '@arzi/core/types';
+import { bumpVersion } from '@arzi/core/drafts';
+import type { DraftStore, MetaPatch, StartSync, SyncSession, SyncSnapshot } from '../contract';
+
+const MAX_WRITE_ATTEMPTS = 3;
+
+const NOT_CONNECTED: SyncSnapshot = { state: 'not_connected', lastSyncedAt: null, message: null };
+
+const STORE_UNAVAILABLE = 'The drafts saved on this device could not be opened. Try again.';
+const LIST_UNREADABLE = 'The drafts on this device could not be read. Try again.';
+const NEW_DRAFT_LOST = 'Your new draft could not be saved. Try again.';
+const CHANGE_NOT_SAVED = 'Your change was not saved. Your draft is as it was before. Try again.';
+const DELETE_FAILED = 'The draft could not be deleted. Try again.';
+const DRAFT_CHANGED = 'This draft changed after you opened it. Look at the new version, then delete again.';
+
+/** The account a write may still go to: a new sign-in or sign-out retires it. */
+export interface Account {
+  store: DraftStore;
+  deviceId: DeviceId;
+  generation: number;
+}
+
+export interface UseDraftsOptions {
+  /** The signed-in account key (the session's sub), or null when signed out. */
+  accountKey: string | null;
+  /** The signed-in email, or null when signed out. */
+  email: string | null;
+  openStore(accountKey: string): Promise<DraftStore>;
+  deviceIdFor(accountKey: string, storeIsEmpty: boolean): DeviceId;
+  startSync: StartSync;
+  now(): IsoDateTime;
+  newId(): string;
+}
+
+export interface DraftsApi {
+  account: Account | null;
+  drafts: DraftMeta[] | null;
+  /** Why the last read or write did not work, else null. */
+  notice: string | null;
+  sync: SyncSnapshot;
+  openId: string | null;
+  open(id: string | null): void;
+  retry(): void;
+  reload(): Promise<void>;
+  isOpen(store: DraftStore): boolean;
+  createDraft(input: { title: string; paperSize: PaperSize }): Promise<void>;
+  updateMeta(id: string, patch: MetaPatch): Promise<void>;
+  removeDraft(id: string): Promise<void>;
+  connectDrive(): void;
+  syncNow(): void;
+}
+
+/** True when the account's store holds no record at all; a tombstone counts as a record. */
+const storeIsEmpty = async (store: DraftStore): Promise<boolean> => {
+  try {
+    return (await store.all()).length === 0;
+  } catch {
+    // A store that cannot be read yet keeps the device id this browser already holds.
+    return false;
+  }
+};
+
+export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
+  const { accountKey, email, openStore, deviceIdFor, startSync, now, newId } = o;
+
+  const [account, setAccount] = useState<Account | null>(null);
+  const [drafts, setDrafts] = useState<DraftMeta[] | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [sync, setSync] = useState<SyncSnapshot>(NOT_CONNECTED);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+
+  const accountRef = useRef<Account | null>(null);
+  const syncRef = useRef<SyncSession | null>(null);
+  const generationRef = useRef(0);
+  // The metas the screen loaded: an edit is written against these versions, never
+  // against a fresh read, so a change made elsewhere is never silently overwritten.
+  const metasRef = useRef<DraftMeta[]>([]);
+
+  const isOpen = useCallback((store: DraftStore): boolean => accountRef.current?.store === store, []);
+
+  const reload = useCallback(async (): Promise<void> => {
+    const current = accountRef.current;
+    if (current === null) return;
+
+    let rows: DraftMeta[];
+    try {
+      rows = await current.store.list();
+    } catch {
+      if (accountRef.current?.generation === current.generation) setNotice(LIST_UNREADABLE);
+      return;
+    }
+    if (accountRef.current?.generation !== current.generation) return;
+
+    metasRef.current = rows;
+    setDrafts(rows);
+  }, []);
+
+  // One store, device id and sync session per account. Closing this effect retires
+  // all three. The deps are the account's key and email, not the session object, so a
+  // renewed token for the same account changes nothing here.
+  useEffect(() => {
+    generationRef.current += 1;
+    const generation = generationRef.current;
+
+    setAccount(null);
+    accountRef.current = null;
+    metasRef.current = [];
+    setDrafts(null);
+    setOpenId(null);
+    setNotice(null);
+    setSync(NOT_CONNECTED);
+
+    if (accountKey === null) return;
+
+    let cancelled = false;
+    const fresh = (): boolean => !cancelled && generationRef.current === generation;
+
+    const onChange = (next: SyncSnapshot): void => {
+      if (fresh()) setSync(next);
+    };
+    const onSynced = (): void => {
+      void reload();
+    };
+
+    void (async () => {
+      let store: DraftStore;
+      try {
+        store = await openStore(accountKey);
+      } catch {
+        if (fresh()) setNotice(STORE_UNAVAILABLE);
+        return;
+      }
+      if (!fresh()) return;
+
+      const opened: Account = { store, deviceId: deviceIdFor(accountKey, await storeIsEmpty(store)), generation };
+      accountRef.current = opened;
+      setAccount(opened);
+
+      const started = startSync({ store, email: email ?? '', onChange, onSynced });
+      if (!fresh()) {
+        started.stop();
+        return;
+      }
+      syncRef.current = started;
+      setSync(started.snapshot());
+      await reload();
+    })();
+
+    return () => {
+      cancelled = true;
+      if (syncRef.current !== null) {
+        syncRef.current.stop();
+        syncRef.current = null;
+      }
+      accountRef.current = null;
+    };
+  }, [accountKey, email, attempt, openStore, deviceIdFor, startSync, reload]);
+
+  const retry = useCallback((): void => {
+    setNotice(null);
+    // Opening the store again is the only way back from a store that failed to open.
+    setAttempt((count) => count + 1);
+    void reload();
+  }, [reload]);
+
+  const createDraft = useCallback(
+    async (input: { title: string; paperSize: PaperSize }): Promise<void> => {
+      const current = accountRef.current;
+      if (current === null) return;
+
+      const at = now();
+      const meta: DraftMeta = {
+        id: newId(),
+        title: input.title,
+        status: 'in_progress',
+        dueDate: null,
+        urgent: false,
+        nextDate: null,
+        orderNote: '',
+        paperSize: input.paperSize,
+        createdAt: at,
+        updatedAt: at,
+        versions: { [current.deviceId]: 1 },
+        revision: 1,
+        deleted: false,
+      };
+
+      try {
+        // A new draft has no earlier version, so put is the only writer it needs.
+        await current.store.put({ schemaVersion: 1, meta, body: {} });
+      } catch {
+        if (accountRef.current?.generation === current.generation) setNotice(NEW_DRAFT_LOST);
+        return;
+      }
+      if (accountRef.current?.generation !== current.generation) return;
+      await reload();
+    },
+    [now, newId, reload],
+  );
+
+  const updateMeta = useCallback(
+    async (id: string, patch: MetaPatch): Promise<void> => {
+      const current = accountRef.current;
+      if (current === null) return;
+
+      // The versions the row in the list was loaded with; the first try writes
+      // against those, so a stale row is refused rather than trusted.
+      const loadedVersions = metasRef.current.find((meta) => meta.id === id)?.versions;
+
+      for (let tries = 0; tries < MAX_WRITE_ATTEMPTS; tries += 1) {
+        try {
+          const loaded: DraftRecord | null = await current.store.get(id);
+          if (loaded === null) return;
+          if (accountRef.current?.generation !== current.generation) return;
+
+          const next: DraftRecord = {
+            ...loaded,
+            meta: bumpVersion({ ...loaded.meta, ...patch }, current.deviceId, now()),
+          };
+          const expected =
+            tries === 0 && loadedVersions !== undefined ? { ...loadedVersions } : { ...loaded.meta.versions };
+
+          const written = await current.store.replaceIf(id, expected, next);
+          if (accountRef.current?.generation !== current.generation) return;
+          if (written) {
+            setNotice(null);
+            await reload();
+            return;
+          }
+          // Someone else saved first: read the fresh record and apply the same change to it.
+        } catch {
+          if (accountRef.current?.generation === current.generation) setNotice(CHANGE_NOT_SAVED);
+          return;
+        }
+      }
+
+      setNotice(CHANGE_NOT_SAVED);
+    },
+    [now, reload],
+  );
+
+  const removeDraft = useCallback(
+    async (id: string): Promise<void> => {
+      const current = accountRef.current;
+      if (current === null) return;
+
+      // The versions the advocate saw. The store writes the tombstone only when the
+      // record still holds them, so a save made elsewhere is never deleted unseen.
+      const seen = metasRef.current.find((meta) => meta.id === id)?.versions;
+      let expected: Record<string, number>;
+      if (seen !== undefined) {
+        expected = { ...seen };
+      } else {
+        try {
+          const loaded = await current.store.get(id);
+          if (accountRef.current?.generation !== current.generation) return;
+          if (loaded === null) {
+            setOpenId((open) => (open === id ? null : open));
+            await reload();
+            return;
+          }
+          expected = { ...loaded.meta.versions };
+        } catch {
+          if (accountRef.current?.generation === current.generation) setNotice(DELETE_FAILED);
+          return;
+        }
+      }
+
+      let written: boolean;
+      try {
+        written = await current.store.remove(id, expected, current.deviceId, now());
+      } catch {
+        if (accountRef.current?.generation === current.generation) setNotice(DELETE_FAILED);
+        return;
+      }
+      if (accountRef.current?.generation !== current.generation) return;
+
+      if (!written) {
+        // The draft changed after the list was read: show the newer one and ask again.
+        await reload();
+        if (accountRef.current?.generation !== current.generation) return;
+        setNotice(DRAFT_CHANGED);
+        return;
+      }
+
+      setOpenId((open) => (open === id ? null : open));
+      setNotice(null);
+      await reload();
+    },
+    [now, reload],
+  );
+
+  const connectDrive = useCallback((): void => {
+    void syncRef.current?.connect();
+  }, []);
+
+  const runSyncNow = useCallback((): void => {
+    void syncRef.current?.syncNow();
+  }, []);
+
+  return {
+    account,
+    drafts,
+    notice,
+    sync,
+    openId,
+    open: setOpenId,
+    retry,
+    reload,
+    isOpen,
+    createDraft,
+    updateMeta,
+    removeDraft,
+    connectDrive,
+    syncNow: runSyncNow,
+  };
+};

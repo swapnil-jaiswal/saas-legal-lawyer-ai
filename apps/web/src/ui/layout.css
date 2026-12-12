@@ -1,0 +1,89 @@
+/*
+ * Layout for the app frame only. Colours, type and the reset belong to the
+ * wiring piece, which owns the global stylesheet.
+ *
+ * Phone first: the navigation is folded behind the Menu button until the
+ * 640px breakpoint, where it fits beside the header and the button goes away.
+ */
+
+.app-layout {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+.app-layout__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  padding: 0.75rem 1rem;
+}
+
+.app-layout__brand {
+  flex: 0 0 auto;
+}
+
+.app-layout__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+  margin-left: auto;
+}
+
+.app-layout__email {
+  overflow-wrap: anywhere;
+}
+
+/* 44px is the smallest comfortable touch target on a phone. */
+.app-layout__menu,
+.app-layout__signout,
+.app-layout__nav-item {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 0.75rem;
+}
+
+.app-layout__nav {
+  display: none;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0 1rem 0.75rem;
+}
+
+.app-layout__nav--open {
+  display: flex;
+}
+
+.app-layout__nav-item {
+  justify-content: flex-start;
+}
+
+.app-layout__banner {
+  padding: 0 1rem;
+}
+
+.app-layout__main {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 1rem;
+}
+
+@media (min-width: 640px) {
+  .app-layout__menu {
+    display: none;
+  }
+
+  .app-layout__nav,
+  .app-layout__nav--open {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+}
