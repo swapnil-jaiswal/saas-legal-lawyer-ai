@@ -76,6 +76,13 @@ const aheadOf = (a: Record<string, number>, b: Record<string, number>): boolean 
 
 const recordAheadOf = (a: DraftRecord, b: DraftRecord): boolean => aheadOf(a.meta.versions, b.meta.versions);
 
+/** The highest count of every device of both vectors. */
+const highestCounts = (a: Record<string, number>, b: Record<string, number>): Record<string, number> => {
+  const counts: Record<string, number> = { ...a };
+  for (const [device, count] of Object.entries(b)) counts[device] = Math.max(counts[device] ?? 0, count);
+  return counts;
+};
+
 /**
  * Merges an ordered list of records into one. Each record meets the winner so far carrying the winner's OWN
  * versions as read, never the counts an earlier step added, so no member is hidden behind a merge that is
@@ -116,12 +123,15 @@ const fold = (
  * equal pair has to meet before either side meets one that is ahead. A record whose counts equal those of a record
  * with a different text is never dropped for a third record being ahead: a higher count does not mean that record saw
  * the branch this one comes from, so the pair stays, meets first and survives as the winner or as a copy.
+ * `contestedLocal`: the local record counts as contested too (its own device's count in Drive is ahead of it), so it is
+ * never dropped for another record being ahead: it survives as the winner or as a copy, also against a tombstone.
  */
 const foldAll = (
   records: DraftRecord[],
   merge: MergeDraftsFn,
   now: () => string,
   newId: () => string,
+  contestedLocal: DraftRecord | null = null,
 ): { record: DraftRecord | null; copies: DraftRecord[] } => {
   if (records.length === 0) return { record: null, copies: [] };
 
@@ -134,7 +144,8 @@ const foldAll = (
   const originals: DraftRecord[] = [];
   for (const record of records) {
     if (originals.some((earlier) => sameRecord(earlier, record))) continue;
-    if (!contested(record) && records.some((other) => recordAheadOf(other, record))) continue;
+    // A contested local record is never dropped for another record being ahead of it: it is contested itself.
+    if (record !== contestedLocal && !contested(record) && records.some((other) => recordAheadOf(other, record))) continue;
     originals.push(record);
   }
 
@@ -165,7 +176,22 @@ const foldAll = (
     return step.record;
   });
   const settled = fold(results, merge, now, newId);
-  return { record: settled.record, copies: [...copies, ...settled.copies] };
+  const allCopies = [...copies, ...settled.copies];
+  let record = settled.record;
+
+  // The local record may still have met a record that is ahead of it and been dropped there. It is then met with the
+  // result once more as an equal pair: both sides carry the highest count of every device, so the merge cannot tell
+  // which is ahead and keeps the losing text as a conflict copy (and an edit still beats a deletion it has not seen).
+  if (contestedLocal !== null && record !== null) {
+    const kept = sameEdit(record, contestedLocal) || allCopies.some((copy) => sameEdit(copy, contestedLocal));
+    if (!kept) {
+      const versions = highestCounts(record.meta.versions, contestedLocal.meta.versions);
+      const step = merge(withVersions(contestedLocal, versions), withVersions(record, versions), now(), newId);
+      if (step.conflictCopy !== null) allCopies.push(step.conflictCopy);
+      record = step.record ?? record;
+    }
+  }
+  return { record, copies: allCopies };
 };
 
 /**
@@ -180,6 +206,10 @@ export const editedKey = (record: DraftRecord): string => {
   for (const field of EDITABLE_FIELDS) fields[field] = record.meta[field];
   return canonicalJson({ ...fields, body: record.body });
 };
+
+/** The same losing text, and the same deletion state: two records the advocate cannot tell apart. */
+const sameEdit = (a: DraftRecord, b: DraftRecord): boolean =>
+  a.meta.deleted === b.meta.deleted && editedKey(a) === editedKey(b);
 
 // A draft can have several files after a retried upload or two devices creating it at once.
 // Sorting by file id keeps the fold order the same on every device, and so the file kept in phase 3.
@@ -198,6 +228,8 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
 
 export const syncDrafts: SyncDrafts = async (store, drive, merge, now, newId, opts) => {
   const report: SyncReport = { uploaded: 0, downloaded: 0, conflictCopies: [] };
+  // This browser's own device id, so a local record its own counter in Drive is ahead of can be told apart.
+  const deviceId = opts?.deviceId;
   const aborted = (): boolean => opts?.signal?.aborted === true;
   const failures: string[] = [];
 
@@ -218,7 +250,8 @@ export const syncDrafts: SyncDrafts = async (store, drive, merge, now, newId, op
   };
 
   /**
-   * Phase 1, one draft: merge its downloaded files with the local record and store the result.
+   * Phase 1, one draft: merge its downloaded files with the local record and store the result. The local record as
+   * read here is the one the checks run on, so a retry after a refused replaceIf judges the fresh record.
    * A conflict copy is stored before the merged record can replace the local one, so the losing
    * edit is durable first. When the store changed under us (replaceIf false) the merge is done
    * once more from a fresh read; a second false leaves the draft for the next sync.
@@ -230,7 +263,13 @@ export const syncDrafts: SyncDrafts = async (store, drive, merge, now, newId, op
       const local = await store.get(id);
       const expected = versionsOf(local);
       const records = [...(local === null ? [] : [local]), ...downloaded.map(({ record }) => record)];
-      const { record: merged, copies } = foldAll(records, merge, now, newId);
+      // A device's own counter in Drive is never ahead of its own local record, unless the profile exists twice or
+      // was rolled back. Then the local record is contested: it may survive as the winner or as a conflict copy.
+      const behind = local !== null && deviceId !== undefined && downloaded.some(
+        ({ record }) => (record.meta.versions[deviceId] ?? 0) > (local.meta.versions[deviceId] ?? 0),
+      );
+      const contestedLocal = behind && !downloaded.some(({ record }) => sameEdit(record, local)) ? local : null;
+      const { record: merged, copies } = foldAll(records, merge, now, newId, contestedLocal);
       if (merged === null) return null; // neither side holds the draft: nothing to keep
 
       for (const copy of copies) {
