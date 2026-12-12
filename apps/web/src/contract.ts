@@ -73,7 +73,7 @@ export interface SyncReport { uploaded: number; downloaded: number; conflictCopi
 //    equal counts: it is not dropped because another record is ahead of it, it meets the others as a concurrent
 //    record (both sides carrying the highest count of every device, so the merge cannot tell which is ahead) and
 //    survives as the winner or as a conflict copy, also against a tombstone - a possible extra copy, never a loss.
-//    When a record that is ahead holds the same text, nothing is kept and no copy is made. The check is made on the
+//    When the merge result already holds the same text, no copy is made. The check is made on the
 //    local record each attempt reads, so a save by a second tab on this device causes no copy.
 // 1. read the local record (its versions are `expected`); download EVERY remote file of the draft (a null download is
 //    skipped); then fold the local record and all downloaded ones with merge into one merged record. One record of

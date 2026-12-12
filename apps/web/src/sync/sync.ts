@@ -268,7 +268,9 @@ export const syncDrafts: SyncDrafts = async (store, drive, merge, now, newId, op
       const behind = local !== null && deviceId !== undefined && downloaded.some(
         ({ record }) => (record.meta.versions[deviceId] ?? 0) > (local.meta.versions[deviceId] ?? 0),
       );
-      const contestedLocal = behind && !downloaded.some(({ record }) => sameEdit(record, local)) ? local : null;
+      // A Drive file with the same text is no reason to let go of it: that file may itself be behind and be removed by
+      // this run (an upload whose clean-up was cut off leaves it there). foldAll looks at what survives the merge.
+      const contestedLocal = behind ? local : null;
       const { record: merged, copies } = foldAll(records, merge, now, newId, contestedLocal);
       if (merged === null) return null; // neither side holds the draft: nothing to keep
 

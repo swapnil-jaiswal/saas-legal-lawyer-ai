@@ -1373,6 +1373,31 @@ describe('a browser profile that exists twice', () => {
     await quietAs('A', a.rows, shared, SHARED);
   });
 
+  it('keeps the local edit when its own older file is still in Drive beside the later one', async () => {
+    // B synced its note at 4. A, at 4 with another text, saved or deleted at 5 and uploaded, but lost its connection
+    // before the clean-up, so B's old file is still there. That file is about to be removed: it protects nothing.
+    for (const deleted of [false, true]) {
+      const where = deleted ? 'deleted on A' : 'edited on A';
+      const shared = sharedDrive();
+      const bNote = stamped(rec('D', { [SHARED]: 4 }, 'note from B'), '2026-12-02T10:00:00.000Z');
+      const later = stamped(rec('D', { [SHARED]: 5 }, 'note from A'), '2026-12-04T10:00:00.000Z');
+      const aRecord: DraftRecord = { ...later, meta: { ...later.meta, deleted } };
+      shared.add(bNote);
+      shared.add(aRecord);
+      const a = honestStore([aRecord]);
+      const b = honestStore([bNote]);
+      const expected = deleted ? ['note from B'] : ['note from A', 'note from B'];
+
+      await syncAs('B', b.rows, shared, SHARED);
+      expect(texts(b.rows).sort(), where).toEqual(expected);
+      expect(driveTextsOf(shared), where).toEqual(expected);
+      await syncAs('A', a.rows, shared, SHARED);
+      expect([...a.rows.entries()].sort(), where).toEqual([...b.rows.entries()].sort());
+      await quietAs('B', b.rows, shared, SHARED);
+      await quietAs('A', a.rows, shared, SHARED);
+    }
+  });
+
   it('contests the local record only against a record that is ahead for its own device id', async () => {
     // The record in Drive is ahead for another device only: the local record is behind it, so it is dropped as before
     // and nothing is copied.
