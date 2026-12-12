@@ -48,10 +48,13 @@ export interface RemoteDraftFile { fileId: string; draftId: string; revision: nu
 // Draft files hold real client names. That is the owner's decision for the advocate's own Drive; text that goes to the
 // relay or a model is masked first, without exception.
 // A file that is gone (404): download resolves with null, remove counts as done.
+// signal: the sync session's abort signal (sign-out or an account change aborts it). It is checked after every wait
+// for a token or an account check, right before each request is sent, and given to every fetch, so nothing is listed,
+// downloaded, uploaded or removed once the session has stopped.
 export interface DriveApi { listRemote(): Promise<RemoteDraftFile[]>; download(fileId: string): Promise<DraftRecord | null>;
   upload(r: DraftRecord): Promise<RemoteDraftFile>; remove(fileId: string): Promise<void>;
   accountEmail(): Promise<string> }
-export type CreateDriveApi = (d: { getAccessToken(): Promise<string>; expectedEmail: string; fetchImpl?: typeof fetch }) => DriveApi;
+export type CreateDriveApi = (d: { getAccessToken(): Promise<string>; expectedEmail: string; fetchImpl?: typeof fetch; signal?: AbortSignal }) => DriveApi;
 // Thrown by DriveApi when the token belongs to another account or the account check fails. Defined here (contract-
 // owned) so App and the sync session can tell it apart from other errors with instanceof.
 export class DriveAccountError extends Error {
@@ -65,12 +68,15 @@ export class DriveAccountError extends Error {
 export interface SyncReport { uploaded: number; downloaded: number; conflictCopies: string[] }
 // A run has three phases. Phase 1, for each draftId in this order:
 // 1. read the local record (its versions are `expected`); download EVERY remote file of the draft (a null download is
-//    skipped); fold the local record and all downloaded ones with merge into one merged record: first those with equal
-//    versions among each other (local first, then ascending fileId), because an equal pair has to meet before either
-//    side is merged with something that is ahead of it; then the results and the rest in the same order. In a group
-//    of three or more, each further record is merged with the winner so far carrying its ORIGINAL versions, and the
-//    final winner gets the extra entries of all these merges, so no member is hidden. Conflict copies from every merge
-//    are kept.
+//    skipped); then fold the local record and all downloaded ones with merge into one merged record. One record of
+//    this set is dropped only when another record OF THE SET, as read (never a merge result), holds the same record
+//    or is really ahead of it (every count at least as high, one higher); every other record survives, as the winner
+//    or as a conflict copy. Order: first those with equal versions among each other (local first, then ascending
+//    fileId), because an equal pair has to meet before either side is merged with something that is ahead of it;
+//    then the results and the rest in the same order. Each record meets the winner so far carrying the winner's
+//    ORIGINAL versions, never the counts an earlier step added, so no member is hidden; the winner finally takes the
+//    highest count of every device of every folded record plus the entries the merges added ("m:"). Conflict copies
+//    from every merge are kept.
 // 2. store each conflict copy locally (store.replaceIf(copy id, null, copy); it has a fresh id).
 // 3. store.replaceIf(id, expected, merged) when merged differs from the local copy. On a false result steps
 //    1 to 3 are done once more for that draft, with the files already downloaded and a fresh local read, without
@@ -89,6 +95,7 @@ export interface SyncReport { uploaded: number; downloaded: number; conflictCopi
 // Accepted: two devices that meet the same conflict at the same moment may each make a conflict copy (a harmless
 // double, never a loss).
 // Once opts.signal is aborted, sync stops before its next write (local or remote) and resolves with the report so far.
+// The same signal is the Drive client's own (CreateDriveApi): after it is aborted the client sends no request at all.
 export type SyncDrafts = (store: DraftStore, drive: DriveApi, merge: MergeDraftsFn, now: () => IsoDateTime, newId: () => string,
   opts?: { signal?: AbortSignal }) => Promise<SyncReport>;
 export type MetaPatch = Partial<Pick<DraftMeta, 'status' | 'dueDate' | 'urgent' | 'nextDate' | 'orderNote'>>;

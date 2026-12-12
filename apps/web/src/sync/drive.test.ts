@@ -301,3 +301,49 @@ describe('createDriveApi account check', () => {
     }
   });
 });
+
+// The sync session's abort signal: sign-out or an account change must stop every later request, also the one whose
+// token or account check was still pending at that moment.
+
+describe('createDriveApi with the session abort signal', () => {
+  const withSignal = (fetchImpl: Mock<typeof fetch>, signal: AbortSignal) =>
+    createDriveApi({ getAccessToken: async () => 'drive-tok', expectedEmail: EXPECTED, fetchImpl, signal });
+
+  it('sends nothing once the signal is aborted while the account check is pending', async () => {
+    const release: { fn: (() => void) | null } = { fn: null };
+    let started: () => void = () => undefined;
+    const pending = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const work = vi.fn(async () => json(fileResource('f2')));
+    const fetchImpl = vi.fn<typeof fetch>(async (input, init) => {
+      const c = describeCall(input, init);
+      if (!isAbout(c.url)) return work();
+      started();
+      await new Promise<void>((resolve) => {
+        release.fn = resolve;
+      });
+      return json({ user: { emailAddress: EXPECTED } });
+    });
+    const controller = new AbortController();
+    const upload = withSignal(fetchImpl, controller.signal).upload(record);
+    await pending;
+    controller.abort();
+    release.fn?.();
+    await expect(upload).rejects.toThrow(/stopped/);
+    expect(work).not.toHaveBeenCalled();
+    expect(workCalls(fetchImpl)).toHaveLength(0);
+  });
+
+  it('gives the signal to fetch and dispatches nothing once it is aborted', async () => {
+    const fetchImpl = driveFetch(() => json(fileResource('f2')));
+    const controller = new AbortController();
+    const drive = withSignal(fetchImpl, controller.signal);
+    await drive.upload(record);
+    expect(fetchImpl.mock.calls[0]?.[1]?.signal).toBe(controller.signal);
+    const served = allCalls(fetchImpl).length;
+    controller.abort();
+    for (const [, run] of everyOp(drive)) await expect(run()).rejects.toThrow(/stopped/);
+    expect(allCalls(fetchImpl)).toHaveLength(served);
+  });
+});

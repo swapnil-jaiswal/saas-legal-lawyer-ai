@@ -81,9 +81,22 @@ if (!configResult.ok) {
           getGoogle: () => (globalThis as { google?: unknown }).google,
           nowMs: () => Date.now(),
         });
+        // This session's own signal: revoking the token (sign-out, an account change, a refused account) aborts it,
+        // so no request leaves the browser after the session that started it has ended.
+        const session = new AbortController();
         // expectedEmail: the signed-in address, so a token for another account is refused.
-        const drive = createDriveApi({ getAccessToken: () => tokens.getAccessToken(), expectedEmail: loginHint });
-        return { drive, revoke: () => tokens.revoke() };
+        const drive = createDriveApi({
+          getAccessToken: () => tokens.getAccessToken(),
+          expectedEmail: loginHint,
+          signal: session.signal,
+        });
+        return {
+          drive,
+          revoke: () => {
+            session.abort();
+            tokens.revoke();
+          },
+        };
       },
       syncDrafts,
       merge: mergeDrafts,

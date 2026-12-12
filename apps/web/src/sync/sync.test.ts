@@ -1058,3 +1058,126 @@ describe('syncDrafts with two devices and one shared Drive', () => {
     expect(shared.files.size).toBe(1);
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------------
+// One draft, several concurrent records of it, local and downloaded together. A record may be dropped only when one
+// ORIGINAL record of the set (as read, not a merge result) holds the same record or is really ahead of it.
+
+const reallyAhead = (a: DraftRecord, b: DraftRecord): boolean =>
+  Object.keys({ ...a.meta.versions, ...b.meta.versions }).every((k) => (a.meta.versions[k] ?? 0) >= (b.meta.versions[k] ?? 0)) &&
+  !sameVector(a.meta.versions, b.meta.versions);
+
+const identical = (a: DraftRecord, b: DraftRecord): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/** The records the rule lets survive: no other original holds the same record or is really ahead of it. */
+const survivors = (records: DraftRecord[]): DraftRecord[] => {
+  const kept: DraftRecord[] = [];
+  for (const record of records) {
+    if (kept.some((earlier) => identical(earlier, record))) continue;
+    if (records.some((other) => other !== record && reallyAhead(other, record))) continue;
+    kept.push(record);
+  }
+  return kept;
+};
+
+const liveTexts = (rows: Map<string, DraftRecord>): string[] =>
+  [...rows.values()].filter((r) => !r.meta.deleted).map((r) => String(r.body.text)).sort();
+
+describe('one draft with several concurrent records', () => {
+  it('keeps the local record and two concurrent Drive records in every order', async () => {
+    const all = () => [rec('d1', { a: 2 }, 'note A'), rec('d1', { b: 2 }, 'note B'), rec('d1', { a: 1, b: 1 }, 'note C')];
+    for (const localIndex of [0, 1, 2]) {
+      for (const reversed of [false, true]) {
+        const records = all();
+        const local = records[localIndex]!;
+        const others = records.filter((_, i) => i !== localIndex);
+        if (reversed) others.reverse();
+        const files = others.map((record, i) => ({ file: remoteOf(record, `f${i + 1}`), record }));
+        const { store, rows } = fakeStore([local]);
+        const drive = fakeDrive(files);
+        let seq = 0;
+        const report = await syncDrafts(store, drive, mergeDrafts, now, () => `copy-${(seq += 1)}`);
+        const where = `local ${localIndex}, reversed ${reversed}`;
+        expect(liveTexts(rows), where).toEqual(['note A', 'note B', 'note C']);
+        expect(report.conflictCopies, where).toHaveLength(2);
+        // The winner ends level with every device of all three records.
+        expect(rows.get('d1')?.meta.versions, where).toEqual({ a: 2, b: 2 });
+        const before = JSON.stringify([...rows]);
+        const again = await syncDrafts(store, drive, mergeDrafts, now, () => `copy-${(seq += 1)}`);
+        expect(again.conflictCopies, where).toEqual([]);
+        expect(JSON.stringify([...rows]), where).toBe(before);
+      }
+    }
+  });
+
+  it('keeps every record that no other original is ahead of, for 2 to 6 records on 4 devices, tombstones included', async () => {
+    const devices = ['dev1', 'dev2', 'dev3', 'dev4'];
+    const times = ['2026-12-02T10:00:00.000Z', '2026-12-03T10:00:00.000Z', '2026-12-04T10:00:00.000Z'];
+    let seed = 20261213;
+    const nextInt = (n: number): number => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed % n;
+    };
+    for (let trial = 0; trial < 60; trial += 1) {
+      const count = 2 + nextInt(5);
+      const records: DraftRecord[] = [];
+      for (let i = 0; i < count; i += 1) {
+        if (i > 0 && nextInt(6) === 0) {
+          // The same file uploaded twice: the same record, not a second version.
+          records.push(structuredClone(records[nextInt(i)]!));
+          continue;
+        }
+        const versions: Record<string, number> = {};
+        for (const device of devices) {
+          const saved = nextInt(3);
+          if (saved > 0) versions[device] = saved;
+        }
+        if (Object.keys(versions).length === 0) versions[devices[nextInt(4)]!] = 1;
+        const record = rec('X', versions, `text ${i}`);
+        record.meta.deleted = nextInt(4) === 0;
+        record.meta.updatedAt = times[nextInt(3)]!;
+        records.push(record);
+      }
+      const expected = liveTexts(new Map(survivors(records).map((r) => [r.meta.id, r])));
+      expect(expected, `trial ${trial} expected`).toHaveLength(survivors(records).filter((r) => !r.meta.deleted).length);
+
+      for (let localIndex = 0; localIndex < count; localIndex += 1) {
+        for (const reversed of [false, true]) {
+          const local = records[localIndex]!;
+          const others = records.filter((_, i) => i !== localIndex);
+          if (reversed) others.reverse();
+          const files = others.map((record, i) => ({ file: remoteOf(record, `f${String(i).padStart(2, '0')}`), record }));
+          const { store, rows } = fakeStore([local]);
+          const drive = fakeDrive(files);
+          let seq = 0;
+          await syncDrafts(store, drive, mergeDrafts, now, () => `trial-${trial}-copy-${(seq += 1)}`);
+          expect(liveTexts(rows), `trial ${trial} local ${localIndex} reversed ${reversed}`).toEqual(expected);
+        }
+      }
+
+      // Two devices that meet the same set end equal, and a further sync changes nothing.
+      const shared = sharedDrive();
+      for (const record of records) shared.add(record);
+      const a = honestStore([records[0]!]);
+      const b = honestStore([]);
+      const runOn = async (dev: Dev, rows: Map<string, DraftRecord>) => {
+        const d = device(dev, rows, shared, free);
+        return syncDrafts(d.store, d.drive, mergeDrafts, clock, d.newId);
+      };
+      await runOn('A', a.rows);
+      await runOn('B', b.rows);
+      await runOn('A', a.rows);
+      await runOn('B', b.rows);
+      const quiet = async (dev: Dev, rows: Map<string, DraftRecord>) => {
+        const before = JSON.stringify([...rows]);
+        const report = await runOn(dev, rows);
+        expect(report, `trial ${trial} second sync on ${dev}`).toEqual({ uploaded: 0, downloaded: 0, conflictCopies: [] });
+        expect(JSON.stringify([...rows]), `trial ${trial} second sync on ${dev}`).toBe(before);
+      };
+      await quiet('A', a.rows);
+      await quiet('B', b.rows);
+      expect([...a.rows.entries()].sort(), `trial ${trial} devices agree`).toEqual([...b.rows.entries()].sort());
+      expect(texts(a.rows).sort(), `trial ${trial} on device A`).toEqual(expected);
+    }
+  });
+});

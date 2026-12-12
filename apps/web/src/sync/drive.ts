@@ -87,11 +87,20 @@ const metadataFor = (record: DraftRecord) => ({
 
 export const createDriveApi: CreateDriveApi = (d) => {
   const doFetch = d.fetchImpl ?? fetch;
+  const signal = d.signal;
   const expectedEmail = d.expectedEmail.trim().toLowerCase();
   // The last token the account check passed for: a token already checked is never
   // checked again, and two calls that start together share the one check.
   let checkedToken: string | null = null;
   const runningChecks = new Map<string, Promise<void>>();
+
+  // The session that owns this client has ended (sign-out or another account): nothing more is sent.
+  const checkStopped = (): void => {
+    if (signal?.aborted !== true) return;
+    const error = new Error('Drive request stopped: the sync session ended');
+    error.name = 'AbortError';
+    throw error;
+  };
 
   const readAccountEmail = async (token: string): Promise<string> => {
     const url = new URL(ABOUT_URL);
@@ -99,6 +108,7 @@ export const createDriveApi: CreateDriveApi = (d) => {
     const response = await doFetch(url.toString(), {
       method: 'GET',
       headers: { Authorization: `Bearer ${token}` },
+      signal,
     });
     if (!response.ok) throw await failure('accountEmail', response);
     const body = (await response.json()) as { user?: { emailAddress?: unknown } } | null;
@@ -134,10 +144,27 @@ export const createDriveApi: CreateDriveApi = (d) => {
     }
   };
 
-  const authHeaders = async (extra?: Record<string, string>) => {
+  /**
+   * One request: after every wait for the token and for the account check, and right before it is sent, the
+   * session's signal is checked, and the signal goes with the request so a sign-out stops it in flight.
+   */
+  const send = async (
+    url: string,
+    request: { method: string; body?: string; contentType?: string },
+  ): Promise<Response> => {
+    checkStopped();
     const token = await d.getAccessToken();
+    checkStopped();
     await ensureAccount(token);
-    return { Authorization: `Bearer ${token}`, ...extra };
+    checkStopped();
+    const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
+    if (request.contentType !== undefined) headers['Content-Type'] = request.contentType;
+    return doFetch(url, {
+      method: request.method,
+      headers,
+      signal,
+      ...(request.body === undefined ? {} : { body: request.body }),
+    });
   };
 
   const listRemote = async (): Promise<RemoteDraftFile[]> => {
@@ -152,7 +179,7 @@ export const createDriveApi: CreateDriveApi = (d) => {
       url.searchParams.set('pageSize', String(PAGE_SIZE));
       if (pageToken !== null) url.searchParams.set('pageToken', pageToken);
 
-      const response = await doFetch(url.toString(), { method: 'GET', headers: await authHeaders() });
+      const response = await send(url.toString(), { method: 'GET' });
       if (!response.ok) throw await failure('listRemote', response);
 
       const body = (await response.json()) as DriveFilePage;
@@ -173,7 +200,7 @@ export const createDriveApi: CreateDriveApi = (d) => {
   const download = async (fileId: string): Promise<DraftRecord | null> => {
     const url = new URL(`${FILES_URL}/${encodeURIComponent(fileId)}`);
     url.searchParams.set('alt', 'media');
-    const response = await doFetch(url.toString(), { method: 'GET', headers: await authHeaders() });
+    const response = await send(url.toString(), { method: 'GET' });
     // A file that is gone is not an error: another device removed it, and it holds nothing to keep.
     if (response.status === 404) return null;
     if (!response.ok) throw await failure('download', response);
@@ -188,9 +215,9 @@ export const createDriveApi: CreateDriveApi = (d) => {
     url.searchParams.set('fields', WRITE_FIELDS);
 
     const { boundary, body } = multipartBody(metadataFor(record), record);
-    const response = await doFetch(url.toString(), {
+    const response = await send(url.toString(), {
       method: 'POST',
-      headers: await authHeaders({ 'Content-Type': `multipart/related; boundary=${boundary}` }),
+      contentType: `multipart/related; boundary=${boundary}`,
       body,
     });
     if (!response.ok) throw await failure('upload', response);
@@ -202,14 +229,19 @@ export const createDriveApi: CreateDriveApi = (d) => {
 
   const remove = async (fileId: string): Promise<void> => {
     const url = new URL(`${FILES_URL}/${encodeURIComponent(fileId)}`);
-    const response = await doFetch(url.toString(), { method: 'DELETE', headers: await authHeaders() });
+    const response = await send(url.toString(), { method: 'DELETE' });
     // 204 means deleted; a file already gone is not an error for the caller.
     if (!response.ok && response.status !== 404) throw await failure('remove', response);
   };
 
   // The email read with the current token. It is not compared here: the sync
   // session compares it, and every other call is checked before it runs.
-  const accountEmail = async (): Promise<string> => readAccountEmail(await d.getAccessToken());
+  const accountEmail = async (): Promise<string> => {
+    checkStopped();
+    const token = await d.getAccessToken();
+    checkStopped();
+    return readAccountEmail(token);
+  };
 
   return { listRemote, download, upload, remove, accountEmail };
 };

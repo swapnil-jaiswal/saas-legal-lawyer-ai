@@ -58,24 +58,29 @@ const withVersions = (record: DraftRecord, versions: Record<string, number>): Dr
 const vectorKey = (record: DraftRecord): string =>
   Object.keys(record.meta.versions).sort().map((device) => `${device}:${record.meta.versions[device]}`).join(',');
 
-/** The entries a merge added on top of its two inputs; a fold carries them to its own result. */
-const addedEntries = (record: DraftRecord, inputs: DraftRecord[]): Record<string, number> => {
-  const seen = new Set(inputs.flatMap((input) => Object.keys(input.meta.versions)));
-  const added: Record<string, number> = {};
-  for (const [device, count] of Object.entries(record.meta.versions)) if (!seen.has(device)) added[device] = count;
-  return added;
+/** The same versions, so neither side holds a save the other has not seen. */
+const sameVersions = (a: Record<string, number>, b: Record<string, number>): boolean =>
+  [...new Set([...Object.keys(a), ...Object.keys(b)])].every((device) => (a[device] ?? 0) === (b[device] ?? 0));
+
+/** One vector holds every save of the other and one more: the other is really behind it. */
+const aheadOf = (a: Record<string, number>, b: Record<string, number>): boolean => {
+  let ahead = false;
+  for (const device of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    const left = a[device] ?? 0;
+    const right = b[device] ?? 0;
+    if (left < right) return false;
+    if (left > right) ahead = true;
+  }
+  return ahead;
 };
 
-const withoutEntries = (record: DraftRecord, dropped: Record<string, number>): DraftRecord => {
-  const kept: Record<string, number> = {};
-  for (const [device, count] of Object.entries(record.meta.versions)) if (!(device in dropped)) kept[device] = count;
-  return withVersions(record, kept);
-};
+const recordAheadOf = (a: DraftRecord, b: DraftRecord): boolean => aheadOf(a.meta.versions, b.meta.versions);
 
 /**
- * Merges an ordered list of records into one. A further record meets the winner so far with the winner's
- * own versions, not the counts the earlier steps added, so no member is hidden behind a merge that is
- * already ahead of it; the final winner takes those added entries back.
+ * Merges an ordered list of records into one. Each record meets the winner so far carrying the winner's OWN
+ * versions as read, never the counts an earlier step added, so no member is hidden behind a merge that is
+ * already ahead of it. The winner takes the highest count of every device of all these records, and the
+ * entries the merges added ("m:"), at the end.
  */
 const fold = (
   records: DraftRecord[],
@@ -86,23 +91,29 @@ const fold = (
   const first = records[0];
   if (first === undefined) throw new Error('nothing to fold');
   const copies: DraftRecord[] = [];
-  const added: Record<string, number> = {};
-  let current = first;
+  const counts: Record<string, number> = { ...first.meta.versions };
+  let winner = first;
+  // The winner's own counts, kept apart from the counts the fold accumulates.
+  let winnerVersions: Record<string, number> = { ...first.meta.versions };
   for (const next of records.slice(1)) {
-    const step = merge(withoutEntries(current, added), next, now(), newId);
+    const compared = sameVersions(winnerVersions, winner.meta.versions) ? winner : withVersions(winner, winnerVersions);
+    const step = merge(compared, next, now(), newId);
     if (step.conflictCopy !== null) copies.push(step.conflictCopy);
-    const record = step.record ?? current;
-    Object.assign(added, addedEntries(record, [current, next]));
-    current = record;
+    winner = step.record ?? compared;
+    // The side this step chose goes on with its own counts, not with the counts the step added.
+    if (step.winner === 'remote') winnerVersions = { ...next.meta.versions };
+    for (const [device, count] of Object.entries(winner.meta.versions)) counts[device] = Math.max(counts[device] ?? 0, count);
+    for (const [device, count] of Object.entries(next.meta.versions)) counts[device] = Math.max(counts[device] ?? 0, count);
   }
-  const entries = Object.keys(added).filter((device) => !(device in current.meta.versions));
-  const record = entries.length === 0 ? current : withVersions(current, { ...current.meta.versions, ...added });
+  const record = sameVersions(counts, winner.meta.versions) ? winner : withVersions(winner, counts);
   return { record, copies };
 };
 
 /**
- * Phase 1 step 1: the local record and every downloaded one folded into one. Records with equal versions
- * meet each other first, because an equal pair has to meet before either side meets one that is ahead.
+ * Phase 1 step 1: the local record and every downloaded one folded into one. A record is dropped only when
+ * another record of this set, as read (never a merge result), holds the same record or is really ahead of it;
+ * every other record survives, as the winner or as a conflict copy. Records with equal versions meet each
+ * other first, because an equal pair has to meet before either side meets one that is ahead.
  */
 const foldAll = (
   records: DraftRecord[],
@@ -112,8 +123,15 @@ const foldAll = (
 ): { record: DraftRecord | null; copies: DraftRecord[] } => {
   if (records.length === 0) return { record: null, copies: [] };
 
-  const clusters = new Map<string, DraftRecord[]>();
+  const originals: DraftRecord[] = [];
   for (const record of records) {
+    if (originals.some((earlier) => sameRecord(earlier, record))) continue;
+    if (records.some((other) => recordAheadOf(other, record))) continue;
+    originals.push(record);
+  }
+
+  const clusters = new Map<string, DraftRecord[]>();
+  for (const record of originals) {
     const key = vectorKey(record);
     const cluster = clusters.get(key);
     if (cluster) cluster.push(record);
@@ -122,7 +140,7 @@ const foldAll = (
   // Each cluster of two or more folds as one unit, at the place its first member holds.
   const units: DraftRecord[][] = [];
   const folded = new Set<string>();
-  for (const record of records) {
+  for (const record of originals) {
     const key = vectorKey(record);
     const cluster = clusters.get(key) ?? [record];
     if (cluster.length === 1) units.push([record]);
