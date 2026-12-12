@@ -40,6 +40,7 @@ Browser (static site, installable)            Relay (Cloudflare Worker)
 
 - Hosting: Cloudflare Pages for the site, Cloudflare Workers for the relay. Free plans.
 - The relay is the only holder of API keys. Nothing secret is ever in the site's code.
+- The drafting prompts are loaded by the relay from its private storage (Workers KV). They are not in this repository and are never sent to the browser.
 - The relay enforces a hard monthly spend ceiling in addition to the provider-side workspace limit.
 - Model calls follow the current Anthropic API documentation. Read it before writing the relay. Default model for drafting: `claude-opus-5-5`. Lighter tasks: `claude-sonnet-5-5`.
 
@@ -50,7 +51,7 @@ apps/web        the site
 apps/relay      the Worker
 packages/core   shared pure logic: types, masking, numbering, citation patterns, quotas
 templates/      court templates and their fixtures
-samples/        made-up sample matters used by tests (never real case data)
+samples/        small invented fixtures used by tests (never real case data or full drafts)
 scripts/        privacy check and other tooling
 docs/           this plan, the worker rules, setup guides, the unreviewed log
 ```

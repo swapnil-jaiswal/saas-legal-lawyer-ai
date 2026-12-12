@@ -15,4 +15,11 @@ After each account exists, tell the build session that it is ready. Detailed cli
 
 ## Repository visibility
 
-This repository is public at the time of writing. The plan assumed a private repository. To change it: repository Settings, then General, then "Change repository visibility" at the bottom of the page.
+This repository stays public during development, by the owner's decision. The code moves to a fresh private repository when the product reaches a working stage.
+
+Safeguards while it is public:
+
+- Secret scanning and push protection are turned on (repository Settings, then "Code security").
+- API keys and client secrets live only in GitHub and Cloudflare secret settings.
+- The drafting prompts are not committed. The relay loads them from its private storage, and tests use short placeholder prompts.
+- No sample drafts, lawyer feedback, prices or client data are committed. Test fixtures are small and invented.

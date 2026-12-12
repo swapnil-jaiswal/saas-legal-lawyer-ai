@@ -16,6 +16,8 @@ These rules apply to every person and every agent that changes this repository. 
 - API keys, tokens, client secrets or anything from a `.env` or `.dev.vars` file.
 - Email addresses, phone numbers or names of real people. Use `advocate@example.com` and clearly made-up names in tests.
 - Real case data of any kind: party names, facts, orders, petitions or annexures, even if "anonymised" by hand. Samples must be invented.
+- The real drafting prompts. They live in the relay's private storage. Tests and examples use short placeholder prompts.
+- Sample drafts, lawyer feedback, prices or business plans.
 - Real judgment citations in fixtures unless the test needs one and its source is recorded. Never invent a citation that looks real.
 
 ## Working rules
