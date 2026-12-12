@@ -1,11 +1,605 @@
+import type { Party } from './matter';
 // Stage-2 stubs. Each contract line is kept word for word as an overload signature.
 export interface MaskEntry { original: string; token: string }   // token format: [[PARTY_<n>]]
 export interface MaskMap { entries: MaskEntry[] }
+
+const TOKEN_PREFIX = '[[PARTY_';
+const TOKEN_SUFFIX = ']]';
+const TOKEN_EXACT = /^\[\[PARTY_\d+\]\]$/;
+const TOKEN_REFERENCE = /\[\[PARTY_\d+\]\]/g;
+const TOKEN_NAME = /PARTY_(\d+)/gi;
+const POSSESSIVE_TAIL = /['’]s$/i;
+const WHITESPACE_RUN = /\s+/gu;
+const MARK = /^\p{M}$/u;
+// A vowel sign, a virama or a nukta belongs to the word it follows, so a word never ends or starts at one.
+const WORD_EDGE = '[\\p{L}\\p{M}\\p{N}]';
+const WORD_START = /^[\p{L}\p{M}\p{N}]/u;
+const WORD_END = /[\p{L}\p{M}\p{N}]$/u;
+// A mark belongs to the word it follows, here too: a decomposed word is one word.
+const LETTER_WORD = /[\p{L}][\p{L}\p{M}'’.-]*/gu;
+// Zero-width characters that may sit inside a word: a conjunct joiner in Devanagari (ZWJ, ZWNJ), a word joiner
+// (U+2060) and a soft hyphen. They are ignored when comparing and never removed from the advocate's text.
+const JOINER = /[\u200c-\u200d\u2060\u00ad]/gu;
+const JOINER_OPTIONAL = '[\u200c-\u200d\u2060\u00ad]*';
+// U+200B (zero-width space) and U+FEFF (byte-order mark) are not joiners: they separate words, so they are never
+// part of a word edge, and a name directly beside one is a whole word. They are read as the space between two words.
+const ZERO_WIDTH_SPACE_CLASS = '\\u200b\\ufeff';
+// A word edge is never inside a word: a zero-width joiner belongs to the word it sits in, so a letter after one is
+// still the same word ("Mirel<soft hyphen>ton" is not the name "Mirel").
+const HEAD_EDGE = `(?<!${WORD_EDGE}${JOINER_OPTIONAL})`;
+const TAIL_EDGE = `(?!${JOINER_OPTIONAL}${WORD_EDGE})`;
+// The guard's edge is plain: it looks at the neighbouring character itself, never past a joiner. So a joiner can
+// hide a name from the masker but never from the guard, and the text is refused rather than sent.
+// A digit beside a name is no part of it either: a footnote number, a year in an email address or a file name.
+const PLAIN_HEAD_EDGE = '(?<![\\p{L}\\p{M}])';
+const PLAIN_TAIL_EDGE = '(?![\\p{L}\\p{M}])';
+// A name's words may be joined by whitespace, and by the punctuation of an address, a path or a file name.
+// A name the register itself spells with a full stop between its words ("Z. Quillfeather") matches that stop too.
+const DOTTED_SEPARATOR = `[\\s\\u00a0._/\\-${ZERO_WIDTH_SPACE_CLASS}]+`;
+// A name the register does not spell that way is not read across a full stop before a space: that stop ends a
+// sentence, so "Mirel. Tandakar" is not the name "Mirel Tandakar". The stop stays in the text and the looser guard
+// then refuses the text rather than letting the name through.
+const PLAIN_SEPARATOR = `(?:[\\s\\u00a0_/\\-${ZERO_WIDTH_SPACE_CLASS}]|\\.(?!\\s)|(?<![\\p{L}\\p{M}\\p{N}])\\.)+`;
+const SEPARATOR_RUN = /[\s\u00a0._/\-\u200b\ufeff]+/gu;
+// The punctuation an alias carries at its own ends ("R."), kept in the pattern so unmask restores it.
+const LEAD_PUNCTUATION = /^[^\p{L}\p{M}\p{N}]+/u;
+const TRAIL_PUNCTUATION = /[^\p{L}\p{M}\p{N}]+$/u;
+const FULL_STOP = /\./u;
+// The last guard is deliberately looser than the masker: any run of characters that is neither a letter nor a digit.
+const LOOSE_SEPARATOR = '[^\\p{L}\\p{N}]+';
+
+// ---- What the eye reads ----
+// The last guard compares names with the text as a person reads it, not as it is stored. Pasted text carries marks
+// that draw nothing (direction marks, joiners, control characters from a PDF), strokes that only stretch a word
+// (the kashida of Urdu type), words cut by a hyphen at a line end and headings set with a space between the letters.
+const DRAWS_NOTHING = /[\p{Cf}\p{Cc}\p{Default_Ignorable_Code_Point}\u0640]/gu;
+const DRAWS_NOTHING_BUT_LINES = /(?![\t\n\r])[\p{Cf}\p{Cc}\p{Default_Ignorable_Code_Point}\u0640]/gu;
+const CUT_WORD = /(?<=[\p{L}\p{M}])(?:[-\u2010\u2011]\s*|[^\S\n]*\n\s*)(?=\p{L})/gu;
+const JSON_ESCAPE = /\\(?:u([0-9a-fA-F]{4})|([bfnrt"\\/]))/g;
+const ESCAPED: Readonly<Record<string, string>> = { b: '\b', f: '\f', n: '\n', r: '\r', t: '\t' };
+
+// The guard reads the request body, where a line break is written as a backslash and a letter. Left like that, the
+// letter would sit against the name after it and hide it.
+const unescapeJson = (text: string): string => text.replace(JSON_ESCAPE, (_all, hex: string | undefined, short: string | undefined) =>
+  hex !== undefined ? String.fromCharCode(Number.parseInt(hex, 16)) : (ESCAPED[short ?? ''] ?? short ?? ''));
+
+const ENTITY = /&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|nbsp);/giu;
+const PERCENT_RUN = /(?:%[0-9a-f]{2})+/giu;
+const codePoint = (value: number): string => (value > 0 && value <= 0x10ffff ? String.fromCodePoint(value) : ' ');
+
+/** Text as a link or a web page writes it: "Mirel%20Tandakar.pdf", "Mirel&nbsp;Tandakar". */
+const decodeWeb = (text: string): string => text
+  .replace(PERCENT_RUN, (run) => {
+    try {
+      return decodeURIComponent(run);
+    } catch {
+      return run.replace(/%([0-9a-f]{2})/giu, (_all, hex: string) => codePoint(Number.parseInt(hex, 16)));
+    }
+  })
+  .replace(ENTITY, (_all, decimal: string | undefined, hex: string | undefined) =>
+    decimal !== undefined ? codePoint(Number.parseInt(decimal, 10)) : hex !== undefined ? codePoint(Number.parseInt(hex, 16)) : ' ');
+
+/** The readings of one text. A name found in any of them is in the text. */
+const readingsOf = (text: string): string[] => {
+  const plain = decodeWeb(unescapeJson(text));
+  const closed = plain.replace(DRAWS_NOTHING_BUT_LINES, '').normalize('NFC');
+  // NFKC reads a ligature of a PDF (one character for "fi"), full-width letters and Arabic presentation forms.
+  const readings = [
+    text.normalize('NFC'),
+    plain.normalize('NFC'),
+    closed,                                                             // marks inside a word
+    plain.replace(DRAWS_NOTHING, ' ').normalize('NFC'),                 // marks between two words
+    closed.replace(CUT_WORD, ''),                                       // a word cut at a line end
+  ];
+  return [...new Set([...readings, ...readings.map((reading) => reading.normalize('NFKC'))])];
+};
+
+// A gap inside a name: a space, a tab, a line break or a dash, as a table, a line end or a heading in spaced letters
+// leaves it. Only a name long enough not to turn up by chance in prose is looked for this way ("an and" is no Anand).
+const GAP = '[\\s\\-\\u2010-\\u2015]{0,4}';
+const lettersOf = (text: string): string =>
+  text.replace(DRAWS_NOTHING, '').normalize('NFC').replace(/[^\p{L}\p{M}\p{N}]/gu, '');
+
+/** The name's letters with a gap allowed anywhere, or null for a name too short to be read that way. */
+const gappedPattern = (original: string): string | null => {
+  const letters = Array.from(lettersOf(original));
+  return letters.length < 6 ? null : PLAIN_HEAD_EDGE + letters.map(escapeRegExp).join(GAP) + PLAIN_TAIL_EDGE;
+};
+
+// What Indian drafting hangs on a name without a space: -ji, a plural, a Hindi postposition.
+const NAME_SUFFIX = '(?:ji|jee|s|es|\u091c\u0940|\u0928\u0947|\u0915\u094b|\u0915\u093e|\u0915\u0940|\u0915\u0947|\u0938\u0947|\u092e\u0947\u0902|\u092a\u0930)';
+const LETTER = '[\\p{L}\\p{M}]';
+
+/**
+ * The name set against other characters: a footnote digit, a file name, an email address, a space lost in a paste.
+ * A name of two words or more is not part of another word by chance, so it is found with letters on either side.
+ * A single word may be the start of somebody else's name ("Ramesh" in "Rameshwar"), so only digits and the usual
+ * endings may follow it. Null for a name too short to be read this way.
+ */
+const gluedPattern = (original: string): string | null => {
+  if (Array.from(lettersOf(original)).length < 6) return null;
+  const words = matchForm(original).split(/[^\p{L}\p{M}\p{N}']+/u).filter((word) => word !== '');
+  const body = words.map((word) => wordPattern(word, true)).join('[^\\p{L}]*');
+  // An initial at either end fits the start of any other word ("Rovan S." in "Rovan Stone").
+  const whole = words.length > 1 && [words[0]!, words[words.length - 1]!].every((word) => Array.from(lettersOf(word)).length >= 3);
+  return whole ? body : `(?<!${LETTER})${body}${NAME_SUFFIX}?(?!${LETTER})`;
+};
+
+const tokenFor = (n: number): string => `${TOKEN_PREFIX}${String(n)}${TOKEN_SUFFIX}`;
+
+// Two spellings of one name differ only in case, whitespace, Unicode form and invisible joiners, so both sides are
+// compared in this form.
+const collapse = (text: string): string => text.normalize('NFC').replace(WHITESPACE_RUN, ' ').trim();
+// The comparison form also reads an address separator as the space between two words: "mirel.tandakar" is "mirel tandakar".
+// An apostrophe is one character however a word processor sets it: D'Sorvil and D’Sorvil are the same name.
+const APOSTROPHE = /['\u2018\u2019\u02bc`\u00b4]/gu;
+const ANY_APOSTROPHE = '[\'\\u2018\\u2019\\u02bc`\\u00b4]';
+const matchForm = (text: string): string =>
+  text.normalize('NFC').replace(JOINER, '').replace(APOSTROPHE, "'").replace(SEPARATOR_RUN, ' ').trim();
+const keyOf = (text: string): string => matchForm(text).toLowerCase();
+
+const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+
+// Joiners may sit between any two characters of a word: the pattern allows them, the key ignores them.
+// The guard is looser still: every invisible character may sit between the letters of a name's word, because on
+// screen the word reads whole and a name split that way is a name in the text.
+const GUARD_JOINER_OPTIONAL = '[\u200b-\u200d\u2060\ufeff\u00ad]*';
+const wordPattern = (word: string, loose = false): string =>
+  Array.from(word).map((char) => (char === "'" ? ANY_APOSTROPHE : escapeRegExp(char))).join(loose ? GUARD_JOINER_OPTIONAL : JOINER_OPTIONAL);
+
+// A name matches as a whole word, whatever way its spaces are typed. A name is not a prefix of a longer word.
+// The word edges come from the letters the pattern really matches, never from the punctuation an alias carries, so
+// "R." matches a stand-alone "R." and not the R of "Records". The punctuation at an alias's own ends is matched as
+// typed, so unmask puts back exactly the characters mask took out. The guard passes loose = true: it accepts any
+// non-letter run between the words and leaves an alias's end punctuation optional.
+const namePattern = (original: string, loose = false): string => {
+  const base = collapse(original);
+  const form = matchForm(base);
+  const lead = loose ? '' : (base.match(LEAD_PUNCTUATION)?.[0] ?? '');
+  const trail = loose ? '' : (base.match(TRAIL_PUNCTUATION)?.[0] ?? '');
+  const middle = base.slice(lead.length, base.length - trail.length);
+  const between = loose ? LOOSE_SEPARATOR : FULL_STOP.test(middle) ? DOTTED_SEPARATOR : PLAIN_SEPARATOR;
+  const pattern = form.split(' ').filter((word) => word !== '').map((word) => wordPattern(word, loose)).join(between);
+  const head = lead === '' && WORD_START.test(form) ? (loose ? PLAIN_HEAD_EDGE : HEAD_EDGE) : '';
+  const tail = trail === '' && WORD_END.test(form) ? (loose ? PLAIN_TAIL_EDGE : TAIL_EDGE) : '';
+  return head + escapeRegExp(lead) + pattern + escapeRegExp(trail) + tail;
+};
+
+interface Shadow { text: string; from: number[]; to: number[] }
+
+// NFC can change the length of a text (U+095B and U+0959 decompose, a decomposed Latin vowel composes), so a match is
+// found on a normalised copy and its offsets are carried back to the text the caller shows. A match therefore never
+// splits a base character from the marks that follow it, and the text outside a match keeps every character as typed.
+const shadowOf = (text: string): Shadow => {
+  const whole = text.normalize('NFC');
+  if (whole === text) {
+    // Already NFC: the offsets are the text's own, so nothing is copied and nothing moves.
+    const from: number[] = [];
+    const to: number[] = [];
+    for (let i = 0; i < text.length; i += 1) {
+      from.push(i);
+      to.push(i + 1);
+    }
+    return { text, from, to };
+  }
+  let out = '';
+  const from: number[] = [];
+  const to: number[] = [];
+  let at = 0;
+  while (at < text.length) {
+    let end = at;
+    while (end < text.length) {
+      const next = text.codePointAt(end) as number;
+      const char = String.fromCodePoint(next);
+      if (end > at && !MARK.test(char)) break;
+      end += char.length;
+    }
+    const piece = text.slice(at, end).normalize('NFC');
+    for (let i = 0; i < piece.length; i += 1) {
+      from.push(at);
+      to.push(end);
+    }
+    out += piece;
+    at = end;
+  }
+  return { text: out, from, to };
+};
+
+interface Matcher { regex: RegExp | null; byKey: Map<string, string> }
+
+// Longest first, so a full name is tried before a name that is part of it. A repeated name keeps its first token.
+const buildMatcher = (map: MaskMap): Matcher => {
+  const byKey = new Map<string, string>();
+  const patterns: { key: string; pattern: string; weight: number }[] = [];
+  for (const entry of map.entries) {
+    const original = collapse(entry.original);
+    if (original === '' || !TOKEN_EXACT.test(entry.token)) continue;
+    const key = keyOf(original);
+    if (key === '' || byKey.has(key)) continue;
+    byKey.set(key, entry.token);
+    const words = matchForm(original).split(' ').filter((word) => word !== '');
+    if (words.length === 0) continue;
+    patterns.push({ key, pattern: namePattern(original), weight: words.length * 100_000 + key.length });
+  }
+  if (patterns.length === 0) return { regex: null, byKey };
+  patterns.sort((a, b) => b.weight - a.weight || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  const alternation = patterns.map((p) => p.pattern).join('|');
+  return { regex: new RegExp(`(?:${alternation})(?:['’]s)?`, 'giu'), byKey };
+};
+
+interface Resolution { token: string; body: string; tail: string }
+
+// A possessive in capitals is still a possessive. If the whole match does not resolve (it cannot happen while every
+// pattern is built from a key), the longest leading part that does is masked instead, so no match is dropped.
+const resolveMatch = (raw: string, matcher: Matcher): Resolution | null => {
+  const tail = POSSESSIVE_TAIL.test(raw) ? raw.slice(-2) : '';
+  const body = tail === '' ? raw : raw.slice(0, -2);
+  const direct = matcher.byKey.get(keyOf(body));
+  if (direct !== undefined) return { token: direct, body, tail };
+  for (let cut = body.length - 1; cut > 0; cut -= 1) {
+    const token = matcher.byKey.get(keyOf(body.slice(0, cut)));
+    if (token !== undefined) return { token, body: body.slice(0, cut), tail: body.slice(cut) + tail };
+  }
+  return null;
+};
+
+// The possessive of a masked name stays outside the token: "Ram Kumar's" becomes "[[PARTY_1]]'s".
+// Matches are found on the normalised shadow text; tokens are spliced into the text as typed, so every character
+// outside a name is the advocate's own and the spans index into the masked text.
+const replaceNames = (text: string, matcher: Matcher): { masked: string; spans: { start: number; end: number; token: string }[] } => {
+  if (matcher.regex === null || text === '') return { masked: text, spans: [] };
+  const shadow = shadowOf(text);
+  const spans: { start: number; end: number; token: string }[] = [];
+  let masked = '';
+  let last = 0;
+  const regex = new RegExp(matcher.regex.source, matcher.regex.flags);
+  for (const match of shadow.text.matchAll(regex)) {
+    const raw = match[0];
+    const at = match.index ?? 0;
+    const found = resolveMatch(raw, matcher);
+    if (found === null) continue;
+    const start = shadow.from[at] as number;
+    const end = shadow.to[at + raw.length - 1] as number;
+    const bodyEnd = shadow.to[at + found.body.length - 1] as number;
+    // Two matches can never share one normalised cluster, because a word edge is checked on both sides.
+    if (start < last || bodyEnd < start) continue;
+    masked += text.slice(last, start) + found.token + text.slice(bodyEnd, end);
+    spans.push({ start: masked.length - (end - bodyEnd) - found.token.length, end: masked.length - (end - bodyEnd), token: found.token });
+    last = end;
+  }
+  if (last === 0) return { masked: text, spans: [] };
+  return { masked: masked + text.slice(last), spans };
+};
+
 export function buildMaskMap(names: string[]): MaskMap;
-export function buildMaskMap(): MaskMap { throw new Error("not built yet"); }
+export function buildMaskMap(names: string[]): MaskMap {
+  const entries: MaskEntry[] = [];
+  const seen = new Set<string>();
+  for (const name of names) {
+    const original = collapse(name ?? '');
+    if (original === '') continue;
+    const key = keyOf(original);
+    if (key === '' || seen.has(key)) continue;
+    seen.add(key);
+    entries.push({ original, token: tokenFor(entries.length + 1) });
+  }
+  return { entries };
+}
+
 export function mask(text: string, map: MaskMap): string;
-export function mask(): string { throw new Error("not built yet"); }
+export function mask(text: string, map: MaskMap): string {
+  return replaceNames(text, buildMatcher(map)).masked;
+}
+
 export function unmask(text: string, map: MaskMap): string;
-export function unmask(): string { throw new Error("not built yet"); }
+export function unmask(text: string, map: MaskMap): string {
+  if (text === '') return text;
+  const first = new Map<string, string>();
+  for (const entry of map.entries) {
+    if (!TOKEN_EXACT.test(entry.token) || first.has(entry.token)) continue;
+    first.set(entry.token, entry.original);
+  }
+  if (first.size === 0) return text;
+  return text.replace(TOKEN_REFERENCE, (token) => first.get(token) ?? token);
+}
+
 export function findUnmasked(text: string, map: MaskMap): string[];
-export function findUnmasked(): string[] { throw new Error("not built yet"); }
+export function findUnmasked(text: string, map: MaskMap): string[] {
+  if (text === '') return [];
+  // The guard needs no offsets, so it carries no shadow: it looks for every name in each reading of the text.
+  const readings = readingsOf(text);
+  const hits: string[] = [];
+  const seen = new Set<string>();
+  for (const entry of map.entries) {
+    const original = collapse(entry.original);
+    if (original === '') continue;
+    const key = keyOf(original);
+    if (key === '' || seen.has(key)) continue;
+    seen.add(key);
+    // The guard is stronger than the masker on purpose: any non-letter run between the words, joiners anywhere, and
+    // an alias's own end punctuation left optional, so "R" alone is reported even when "R." was registered.
+    const spellings = [...new Set([original, original.replace(DRAWS_NOTHING, ''), original.normalize('NFKC')])]
+      .filter((name) => name.trim() !== '');
+    // An address that starts with a number is looked for as typed only: its digits fit too many places in a table.
+    const sources = spellings.flatMap((name) =>
+      (/^\p{N}/u.test(name) ? [namePattern(name, true)] : [namePattern(name, true), gappedPattern(name), gluedPattern(name)]));
+    const patterns = [...new Set(sources)].filter((source) => source !== null).map((source) => new RegExp(source, 'iu'));
+    if (readings.some((reading) => patterns.some((pattern) => pattern.test(reading)))) hits.push(entry.original);
+  }
+  return hits;
+}
+
+// Matching is whole-word, case-insensitive, longest first, on NFC text on both sides; the words of a name may be
+// joined by whitespace or by '.', '-', '_' or '/', and a mark or a zero-width joiner never ends a word.
+// The possessive 's stays outside the token; unmask restores the first entry for each token.
+// n = 1.. over ALL parties by order; aliases share the token; blank names and aliases are skipped. A relative named
+// inside an entry ("s/o", "w/o") follows after the last party with a number of their own.
+// The same map feeds maskDeep and the last guard (findUnmasked); the guard is the stronger of the two, so what the
+// masker cannot reach is still refused.
+const TITLE = '(?:the|shri|sri|shree|smt|shrimati|srimati|km|kumari|mr|mrs|ms|miss|dr|prof|late|master|adv|justice|\u0936\u094d\u0930\u0940|\u0936\u094d\u0930\u0940\u092e\u0924\u0940|\u0938\u094d\u0935|\u0921\u0949|\u0915\u0941\u092e\u093e\u0930\u0940)';
+const LEADING_TITLES = new RegExp(`^(?:${TITLE}(?:\\.\\s*|\\s+))+`, 'iu');
+// One register field can hold more than the name: "Smt. Mirel Tandakar @ Miru, w/o Rovan Selk, r/o Lucknow".
+const ALIAS_JOINT = /\s*@\s*|[\s,(]+(?:alias|urf|उर्फ)\s+/iu;
+const RELATION_JOINT = /[\s,(]+(?:[sdwh]\s?\/\s?o\.?|(?:son|daughter|wife|husband|widow)\s+of|through|[cr]\s?\/\s?o\.?|resident\s+of|aged)\s+/iu;
+const RELATIVE = /[\s,(]+(?:[sdwh]\s?\/\s?o\.?|(?:son|daughter|wife|husband|widow)\s+of)\s+/iu;
+const ADDRESS = /[\s,(]+(?:[cr]\s?\/\s?o\.?|resident\s+of)\s+/iu;
+// "through his mother and natural guardian, Smt. X" names a person; "through its Secretary, Ministry of Y" an office.
+// These words are read off the front of what follows "through". A word that is not listed stays in the name: hiding
+// an office too many is harmless, a person too few is not.
+const THROUGH = /[\s,(]+through\s+/iu;
+const NOT_THE_PERSON = new Set(`his her its their and the of for in cum ex natural legal lawful duly sole managing authorised authorized
+  power attorney holder next friend mother father brother sister uncle aunt husband wife son daughter guardian proprietor
+  proprietress prop partner signatory heir heirs director manager representative trustee secretary president chairman chairperson
+  principal general chief executive additional addl joint deputy under special assistant senior junior vice karta pairokar
+  headmaster headmistress officer engineer commissioner collector magistrate registrar chancellor superintendent inspector
+  treasurer convener convenor member governor administrator controller incharge head area zonal constituted clerk stenographer accountant cashier pradhan sarpanch mutawalli sarvarakar commandant owner occupier agent caretaker counsel advocate
+  ministry department deptt dept government govt directorate office board education basic secondary higher technical medical health family
+  welfare affairs finance revenue home works public irrigation power energy defence railway railways police station house law justice
+  agriculture cooperative panchayati panchayat rural urban development shiksha personnel labour transport forest excise food civil
+  supplies corporation university college school institution committee commission authority parishad municipal district division
+  region regional circle branch tehsil railways force sabha samiti state union india uttar pradesh u.p up lucknow allahabad prayagraj new delhi company
+  limited ltd pvt private bank society trust`.split(/\s+/u));
+/** Words that only an institution has in its name. "Nigam" is not one of them: it is a common surname. */
+const INSTITUTION = /(?<!\p{L})(?:ministry|department|deptt|government|govt|directorate|office|board|corporation|university|college|committee|commission|parishad|municipal|railways?|sabha|samiti)(?!\p{L})/iu;
+/** Roles of a private person: a single word behind one of them is a name, not a place. */
+const PRIVATE_ROLE = /(?<!\p{L})(?:mother|father|brother|sister|uncle|aunt|husband|wife|son|daughter|guardian|friend|proprietor|proprietress|partner|karta|pairokar|heirs?|holder|signatory)(?!\p{L})/iu;
+const TITLE_INSIDE = new RegExp(`(?<![\\p{L}\\p{M}.])(?!the\\s)${TITLE}(?:\\.\\s*|\\s+)(?=\\p{L})`, 'iu');
+const AND_OTHERS = /\s+(?:and|&)\s+(?:another|anr|others|ors)\.?$/iu;
+
+const longEnough = (name: string): boolean => Array.from(lettersOf(name)).length >= 3;
+/** A name without its titles and without a note in brackets behind it ("(minor)", "(since deceased)"). */
+const plainName = (text: string): string => {
+  const trimmed = text.replace(/(?:\s*\([^()]*\)?)+\s*$/u, '').replace(/^[(\s,]+|[),\s]+$/gu, '').trim();
+  const bare = trimmed.replace(LEADING_TITLES, '').trim();
+  return bare === '' ? trimmed : bare;
+};
+
+/**
+ * The party's own names inside a register entry, the main one first: without titles, relatives, office tail and
+ * address. Only the name itself is replaced in a text, so "Smt. Mirel Tandakar w/o Rovan Selk" becomes
+ * "Smt. [[PARTY_1]] w/o [[PARTY_2]]" and comes back exactly as it was typed.
+ */
+const ownNamesIn = (typed: string): string[] => {
+  const whole = collapse(typed);
+  const head = whole.split(RELATION_JOINT)[0] ?? '';
+  const names = head.split(ALIAS_JOINT).map(plainName).filter(longEnough);
+  if (names.length === 0) return [whole];
+  return names.length === 1 ? names : [names[0] as string, plainName(head), ...names.slice(1)];
+};
+
+/** The father or husband that a register entry names: another person, so never the party's token. */
+const relativesIn = (typed: string): string[] =>
+  collapse(typed).split(RELATIVE).slice(1)
+    .map((part) => plainName((part.split(RELATION_JOINT)[0] ?? '').split(/\s*[,;(]/u)[0] ?? '').replace(AND_OTHERS, ''))
+    .filter(longEnough);
+
+/**
+ * The guardian, proprietor or officer by name behind "through". Every part that is more than a known role or office is
+ * taken: a role nobody listed ("through its Zonal Lead, X") then gets a number too, and the person is never left out.
+ */
+const throughIn = (typed: string): string[] =>
+  collapse(typed).split(THROUGH).slice(1).flatMap((part) => {
+    const whole = part.split(RELATION_JOINT)[0] ?? '';
+    const isPrivate = PRIVATE_ROLE.test(whole);
+    return whole.split(/\s*[,;()]\s*/u).flatMap((piece, index) => {
+      const titled = TITLE_INSIDE.exec(piece);
+      const words = (titled === null ? piece : piece.slice(titled.index)).split(' ');
+      const isRole = (word: string): boolean =>
+        word.split(/[/\-&]/u).every((bit) => bit === '' || NOT_THE_PERSON.has(bit.toLowerCase().replace(/[.:]+$/u, '')));
+      while (titled === null && words.length > 0 && isRole(words[0] ?? '')) words.shift();
+      const name = plainName(words.join(' ')).replace(AND_OTHERS, '');
+      // One bare word after a comma is a place or a department ("through Collector, Unnao").
+      const place = index > 0 && titled === null && !isPrivate && !/\s/u.test(name);
+      return longEnough(name) && !place && (titled !== null || !INSTITUTION.test(name)) ? [name] : [];
+    });
+  });
+
+/** An address typed into the name field. A single place name is left alone: "r/o Lucknow" must not hide the Bench. */
+const addressesIn = (typed: string): string[] =>
+  collapse(typed).split(ADDRESS).slice(1).map((part) => (part.split(/[\s,]+aged\s/iu)[0] ?? '').replace(/[),.\s]+$/u, '').trim())
+    .filter((part) => /\p{N}/u.test(part) && part.split(' ').length >= 2);
+
+export function buildMaskMapFromParties(parties: Pick<Party, 'id' | 'name' | 'aliases' | 'order'>[]): MaskMap;
+export function buildMaskMapFromParties(parties: Pick<Party, 'id' | 'name' | 'aliases' | 'order'>[]): MaskMap {
+  const ordered = parties.slice().sort((a, b) => a.order - b.order);
+  const entries: MaskEntry[] = [];
+  const seen = new Set<string>();
+  const add = (raw: string, token: string): boolean => {
+    const original = collapse(raw);
+    const key = original === '' ? '' : keyOf(original);
+    if (key === '' || seen.has(key)) return false;
+    seen.add(key);
+    entries.push({ original, token });
+    return true;
+  };
+  const typedOf = (party: Pick<Party, 'name' | 'aliases'>): string[] => [party.name, ...party.aliases].map((raw) => raw ?? '');
+  // The main name of every party comes first: unmask puts back the first entry of a token, and another name worked out
+  // from one party's field never takes the name of another party.
+  // Two parties with one main name ("Union of India through ...") stay apart where the text gives the whole field.
+  ordered.forEach((party, index) => {
+    if (!add(ownNamesIn(party.name ?? '')[0] ?? '', tokenFor(index + 1))) add(party.name ?? '', tokenFor(index + 1));
+  });
+  ordered.forEach((party, index) => { for (const raw of typedOf(party).flatMap(ownNamesIn)) add(raw, tokenFor(index + 1)); });
+  // A relative who is no party gets a number of their own after the parties, so they stay hidden and stay themselves.
+  let next = ordered.length + 1;
+  for (const raw of [...ordered.flatMap(typedOf).flatMap(relativesIn), ...ordered.flatMap(typedOf).flatMap(throughIn),
+    ...ordered.flatMap(typedOf).flatMap(addressesIn)]) {
+    if (add(raw, tokenFor(next))) next += 1;
+  }
+  return { entries };
+}
+
+const isPlainObject = (value: object): boolean => {
+  const proto = Object.getPrototypeOf(value) as unknown;
+  return proto === Object.prototype || proto === null;
+};
+
+// Keys stay as they are: only a string value can hold a name.
+const walkStrings = (value: unknown, onString: (text: string) => string): unknown => {
+  if (typeof value === 'string') return onString(value);
+  if (Array.isArray(value)) return value.map((item) => walkStrings(item, onString));
+  if (value !== null && typeof value === 'object' && isPlainObject(value)) {
+    const out: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value)) out[key] = walkStrings(item, onString);
+    return out;
+  }
+  return value;
+};
+
+// every string value in a JSON-like value; keys untouched
+export function maskDeep<T>(value: T, map: MaskMap): T;
+export function maskDeep<T>(value: T, map: MaskMap): T {
+  const matcher = buildMatcher(map);
+  if (matcher.regex === null) return value;
+  return walkStrings(value, (text) => replaceNames(text, matcher).masked) as T;
+}
+
+export function unmaskDeep<T>(value: T, map: MaskMap): T;
+export function unmaskDeep<T>(value: T, map: MaskMap): T {
+  return walkStrings(value, (text) => unmask(text, map)) as T;
+}
+
+// [[PARTY_n]] not in the map, plus damaged forms like '[[PARTY_n]' and 'PARTY_n'
+export function findUnknownTokens(text: string, map: MaskMap): string[];
+export function findUnknownTokens(text: string, map: MaskMap): string[] {
+  if (text === '') return [];
+  const known = new Set<string>();
+  for (const entry of map.entries) if (TOKEN_EXACT.test(entry.token)) known.add(entry.token);
+  const unknown: string[] = [];
+  for (const match of text.matchAll(new RegExp(TOKEN_NAME.source, 'gi'))) {
+    const at = match.index ?? 0;
+    const length = match[0].length;
+    let open = 0;
+    while (open < 2 && text[at - open - 1] === '[') open += 1;
+    let close = 0;
+    while (close < 2 && text[at + length + close] === ']') close += 1;
+    const start = at - open;
+    const end = at + length + close;
+    const raw = text.slice(start, end);
+    if (open === 2 && close === 2 && known.has(raw)) continue;
+    if (!unknown.includes(raw)) unknown.push(raw);
+  }
+  return unknown;
+}
+
+export interface MaskPreview { masked: string; spans: { start: number; end: number; token: string }[]; unmaskedHits: string[]; warnings: ('phone' | 'aadhaar_like')[] } // spans index into masked
+
+// A number that looks like a phone or an Aadhaar is only reported, never redacted, and the number itself is not repeated.
+const AADHAAR_LIKE = /\b\d{4}[ -]?\d{4}[ -]?\d{4}\b/;
+const PHONE_LIKE = /(?:\+\s?91[ -]?)?\b[6-9]\d{4}[ -]?\d{5}\b/;
+
+const numberWarnings = (text: string): ('phone' | 'aadhaar_like')[] => {
+  const spans: { start: number; end: number }[] = [];
+  const found: { at: number; kind: 'phone' | 'aadhaar_like' }[] = [];
+  for (const match of text.matchAll(new RegExp(AADHAAR_LIKE.source, 'g'))) {
+    const at = match.index ?? 0;
+    spans.push({ start: at, end: at + match[0].length });
+    found.push({ at, kind: 'aadhaar_like' });
+  }
+  for (const match of text.matchAll(new RegExp(PHONE_LIKE.source, 'g'))) {
+    const at = match.index ?? 0;
+    const end = at + match[0].length;
+    if (spans.some((span) => at >= span.start && end <= span.end)) continue;
+    found.push({ at, kind: 'phone' });
+  }
+  found.sort((a, b) => a.at - b.at);
+  const kinds: ('phone' | 'aadhaar_like')[] = [];
+  for (const hit of found) if (!kinds.includes(hit.kind)) kinds.push(hit.kind);
+  return kinds;
+};
+
+export function previewMask(text: string, map: MaskMap): MaskPreview;
+export function previewMask(text: string, map: MaskMap): MaskPreview {
+  const { masked, spans } = replaceNames(text, buildMatcher(map));
+  return { masked, spans, unmaskedHits: findUnmasked(masked, map), warnings: numberWarnings(masked) };
+}
+
+const HONORIFICS = new Set(['shri', 'sri', 'smt', 'mr', 'mrs', 'ms', 'dr', 'prof', 'late', 'master']);
+// Words that are capitalized by grammar, not because they name a person.
+const NOT_A_NAME = new Set([
+  'the', 'a', 'an', 'and', 'or', 'nor', 'not', 'no', 'of', 'in', 'on', 'at', 'to', 'for', 'from', 'by', 'with', 'as',
+  'is', 'are', 'was', 'were', 'be', 'been', 'being', 'has', 'have', 'had', 'do', 'does', 'did', 'shall', 'will', 'would',
+  'should', 'may', 'might', 'must', 'can', 'could', 'this', 'that', 'these', 'those', 'it', 'its', 'he', 'she', 'they',
+  'them', 'his', 'her', 'their', 'our', 'your', 'my', 'we', 'you', 'i', 'if', 'then', 'than', 'so', 'but', 'also',
+  'there', 'here', 'when', 'where', 'which', 'who', 'whom', 'whose', 'all', 'any', 'each', 'both', 'more', 'most',
+  'such', 'same', 'other', 'only', 'very', 'upon', 'under', 'over', 'after', 'before', 'during', 'between', 'against',
+  'about', 'into', 'through', 'per', 'vide', 'dated', 'date', 'order', 'orders', 'judgment', 'judgement', 'matter',
+  'case', 'suit', 'petition', 'petitioner', 'petitioners', 'respondent', 'respondents', 'applicant', 'opposite',
+  'party', 'parties', 'versus', 'vs', 'application', 'appeal', 'writ', 'affidavit', 'annexure', 'annexures',
+  'exhibit', 'list', 'index', 'court', 'high', 'supreme', 'district', 'sessions', 'civil', 'criminal', 'family',
+  'judge', 'justice', 'hon', 'honble', 'honourable', 'learned', 'advocate', 'counsel', 'section', 'sections', 'act',
+  'acts', 'rule', 'rules', 'article', 'articles', 'schedule', 'chapter', 'part', 'code', 'state', 'union', 'india',
+  'indian', 'government', 'govt', 'police', 'station', 'thana', 'tehsil', 'pargana', 'village', 'nagar', 'road',
+  'colony', 'house', 'bare', 'facts', 'synopsis', 'prayer', 'grounds', 'verification', 'interim', 'relief', 'stay',
+  'allahabad', 'lucknow', 'uttar', 'pradesh', 'delhi', 'kanpur', 'noida', 'gautam', 'buddh',
+  'january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november',
+  'december', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday',
+]);
+
+const baseWord = (word: string): string => word.replace(/[.'’.-]+$/u, '').toLowerCase();
+
+// local heuristic; output never leaves the browser
+export function suggestNames(text: string): string[];
+export function suggestNames(text: string): string[] {
+  const suggested: string[] = [];
+  const seen = new Set<string>();
+  let run: { word: string; at: number }[] = [];
+  let runEnd = 0;
+
+  const flush = (): void => {
+    let words = run;
+    run = [];
+    if (words.length > 0 && HONORIFICS.has(baseWord(words[0]!.word))) words = words.slice(1);
+    if (words.length < 2) return;
+    const name = words.map((w) => w.word).join(' ');
+    const key = name.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    suggested.push(name);
+  };
+
+  for (const match of text.matchAll(LETTER_WORD)) {
+    const word = match[0];
+    const at = match.index ?? 0;
+    const base = baseWord(word);
+    const eligible = /^\p{Lu}/u.test(word) && base.length >= 2 && !NOT_A_NAME.has(base);
+    if (!eligible) {
+      flush();
+      continue;
+    }
+    if (run.length === 0) {
+      run = [{ word, at }];
+    } else if (!/^\s+$/u.test(text.slice(runEnd, at))) {
+      flush();
+      run = [{ word, at }];
+    } else {
+      run.push({ word, at });
+    }
+    runEnd = at + word.length;
+    if (run.length > 4) flush();
+  }
+  flush();
+  return suggested;
+}
+
+// Warnings are local only and do not redact numbers. Never send a preview, a map or suggestions as metadata.

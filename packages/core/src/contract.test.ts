@@ -1,17 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import { mask } from './masking'
-import { numberParagraphs } from './numbering'
 import type { NumberedParagraph } from './numbering'
-import { findCitations, resolveAuthorities } from './citations'
+import { compareQuotation as legacyCompare } from './citations'
+import { compareQuotation } from './quotation'
 import type { CitationConfirmation, QuotationCheck } from './citations'
+import type { DraftRecord } from './types'
+import type { MatterBodyV1 } from './matter'
 import { API_PREFIX, ERROR_STATUS } from './api'
+import { CONTRACT_VERSION } from './version'
+import { expectTypeOf } from 'vitest'
 
-describe('contract stubs', () => {
-  it('stubs throw', () => {
-    expect(() => mask('x', { entries: [] })).toThrow('not built yet')
-    expect(() => numberParagraphs([])).toThrow('not built yet')
-    expect(() => findCitations('')).toThrow('not built yet')
-    expect(() => resolveAuthorities([], [])).toThrow('not built yet')
+describe('shared contract', () => {
+  it('extends the draft body without a storage migration', () => {
+    expect(CONTRACT_VERSION).toBe(2)
+    expectTypeOf<MatterBodyV1>().toExtend<DraftRecord['body']>()
+    expect(legacyCompare).toBe(compareQuotation)
   })
 
   it('error status map', () => {
@@ -20,17 +22,18 @@ describe('contract stubs', () => {
     expect(ERROR_STATUS.quota_exceeded).toBe(429)
     expect(ERROR_STATUS.spend_ceiling_reached).toBe(429)
     expect(ERROR_STATUS.upstream_unavailable).toBe(503)
+    expect(ERROR_STATUS).toMatchObject({ payload_too_large: 413, not_configured: 503, upstream_error: 502, upstream_timeout: 504 })
   })
 
   it('citation confirmation shape', () => {
     const quotation: QuotationCheck = 'not_applicable'
     const confirmation: CitationConfirmation = {
-      paragraphId: 'p1', authorityId: 'a1', ikDocId: '1', confirmedAt: '2030-01-15T12:00:00Z',
+      key: 'p1:a1#s1:0', passageId: 's1', paragraphId: 'p1', authorityId: 'a1', ikDocId: '1', confirmedAt: '2030-01-15T12:00:00Z',
       paragraphHash: '0'.repeat(64), propositionHash: '1'.repeat(64), passageHash: '2'.repeat(64),
     }
     expect(quotation).toBe('not_applicable')
     expect(Object.keys(confirmation).sort()).toEqual(
-      ['authorityId', 'confirmedAt', 'ikDocId', 'paragraphHash', 'paragraphId', 'passageHash', 'propositionHash'])
+      ['authorityId', 'confirmedAt', 'ikDocId', 'key', 'paragraphHash', 'paragraphId', 'passageHash', 'passageId', 'propositionHash'])
   })
 
   it('numbered paragraph text stays unnumbered', () => {

@@ -1,0 +1,59 @@
+import type { IsoDate, IsoDateTime } from './types';
+import type { AuthorityEntry, CitationConfirmation } from './citations';
+export type PartyRole = 'petitioner' | 'respondent' | 'proforma_respondent' | 'deponent' | 'other_person';
+export interface Party { id: string; role: PartyRole; order: number; name: string; aliases: string[];
+  description: string }   // every party's name and aliases are masked; there is no opt-out (a register name never leaves)
+export type FactSource = 'bare_facts' | 'impugned_order' | 'interview' | 'answer' | 'advocate';
+export interface Fact { id: string; text: string; source: FactSource; status: 'proposed' | 'confirmed'; quote: string | null; createdAt: IsoDateTime }
+export interface ChronologyEntry { id: string; date: IsoDate | null; dateText: string; event: string; factIds: string[];
+  annexureId: string | null; quote: string | null; status: 'proposed' | 'confirmed' }
+export interface Annexure { id: string; label: string; description: string; date: IsoDate | null; attached: boolean; scanned: boolean }
+export type InterviewKey =
+  | 'territorial_jurisdiction' | 'maintainability_alternative_remedy' | 'delay' | 'earlier_proceedings'
+  | 'necessary_parties' | 'urgency' | 'deponent_authority';
+export interface InterviewAnswer { key: InterviewKey; answer: string; notApplicable: boolean; answeredAt: IsoDateTime }
+export interface ImpugnedOrder { text: string; date: IsoDate | null; authority: string; reference: string }
+export type DocumentId = 'petition' | 'stay';
+export type SectionId = 'cause_title' | 'synopsis' | 'list_of_dates' | 'facts' | 'grounds' | 'prayer' | 'affidavit'
+  | 'verification' | 'stay_application' | 'stay_affidavit';
+export type ModelSectionId = Exclude<SectionId, 'cause_title' | 'list_of_dates'>;   // these two are built by code
+export type Basis = 'personal_knowledge' | 'records' | 'legal_advice';
+export interface Paragraph { id: string; text: string; factIds: string[]; basis: Basis | null }
+  // text holds real names in the browser; may contain {{para:<id>}} and {{cite:<authorityId>#<passageId>}}
+export interface SectionRevision { rev: number; createdAt: IsoDateTime; paragraphs: Paragraph[]; instruction: string | null;
+  model: string | null; promptVersion: string | null }
+export interface SectionDraft { sectionId: SectionId; status: 'drafted' | 'stale' | 'approved'; currentRev: number;
+  revisions: SectionRevision[]; staleBecause: string | null }   // at most 20 revisions kept
+export type QuestionOrigin = 'model' | 'grounding' | 'extraction' | 'citation' | 'contradiction';
+export interface Question { id: string; origin: QuestionOrigin; sectionId: SectionId | null; text: string; factKey: string | null;
+  status: 'open' | 'answered' | 'dismissed'; answer: string | null; createdAt: IsoDateTime; answeredAt: IsoDateTime | null }
+export type ContradictionKind = 'date_not_in_chronology' | 'party_role_mismatch' | 'annexure_unknown' | 'para_ref_unknown';
+export interface Contradiction { id: string; kind: ContradictionKind; sectionIds: SectionId[]; paragraphIds: string[]; message: string }
+export interface CauseTitle { petitioners: Party[]; respondents: Party[]; proforma: Party[] }   // layout belongs to stage 4
+export type MatterBodyV1 = {            // a type alias, not an interface, so it is assignable to DraftRecord.body
+  templateId?: string; // absent selects the default template; paper choice stays in DraftMeta
+  kind: 'matter'; version: 1; entryMode: 'interview' | 'full_form';
+  impugnedOrder: ImpugnedOrder | null; bareFacts: string; reliefSought: string;
+  stay: { sought: boolean; interimRelief: string };
+  parties: Party[]; facts: Fact[]; chronology: ChronologyEntry[]; annexures: Annexure[]; interview: InterviewAnswer[];
+  // Keep unknown extension fields on round trips; reject unsupported versions without writing.
+  sections: Partial<Record<SectionId, SectionDraft>>; questions: Question[];
+  earlierProceedingRefs: string[];                    // allowed by the citation blocker (E17)
+  authorities: AuthorityEntry[]; confirmations: CitationConfirmation[];   // stage 3
+};
+// Unmasked here; the browser masks it with maskDeep only via the shared outgoing body builder:
+export interface PromptMatter { parties: { name: string; role: PartyRole; description: string }[];
+  facts: { id: string; text: string }[]; chronology: { id: string; dateText: string; event: string; annexure: string | null }[];
+  annexures: { id: string; label: string; description: string }[]; interview: { key: InterviewKey; answer: string }[];
+  impugnedOrder: { dateText: string; authority: string; text: string } | null; reliefSought: string;
+  stay: { sought: boolean; interimRelief: string }; answers: { question: string; answer: string }[] }                 // confirmed facts and entries only
+export interface PromptSection { sectionId: SectionId; paragraphs: { id: string; text: string; factIds: string[]; basis: Basis | null }[] }
+export interface ExtractOutput { facts: { text: string; quote: string }[]; chronology: { dateText: string; event: string; quote: string }[];
+  questions: { text: string }[] }
+export interface SectionOutput { paragraphs: { id: string; text: string; factIds: string[] }[];   // new paragraphs use id 'new-<n>'
+  questions: { text: string; factKey: string | null }[] }
+export interface SupportOutput { verdict: 'supports' | 'does_not_support' | 'unclear'; reason: string }
+export interface SectionSpec { id: SectionId; document: DocumentId; title: string; source: 'code' | 'model';
+  requiresFacts: boolean; contextFrom: SectionId[] }
+export interface GroundingResult { paragraphs: Paragraph[]; questions: Question[];
+  dropped: { paragraphId: string; reason: 'no_fact' | 'unknown_fact' | 'unsupported_date' | 'unknown_token' }[] }

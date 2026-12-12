@@ -1,7 +1,17 @@
 import type { ReactNode } from 'react';
 import type { DeviceId, DraftMeta, DraftRecord, DraftStatus, IsoDate, IsoDateTime, PaperSize, UsageSnapshot } from '@arzi/core/types';
 import type { ErrorCode, HealthResponse, MeResponse } from '@arzi/core/api';
-import type { MergeDraftsFn } from '@arzi/core/signatures';
+import type { CourtTemplate } from '@arzi/core/template';
+import type { MergeDraftsFn, EnforceGroundingFn, GroundExtractionFn, AppendRevisionFn, BuildSectionRequestFn,
+  IdentityFromMetaFn, CiteOccurrencesFn, PropositionForFn } from '@arzi/core/signatures';
+import type { OutgoingBodies, ModelResponse, ModelUsage, IkSearchResponse, IkMetaResponse, IkDocResponse,
+  IkFragmentResponse, IkSearchHit, IkAttribution } from '@arzi/core/api';
+import type * as M from '@arzi/core/matter';
+import type * as C from '@arzi/core/citations';
+import type { SectionSpec } from '@arzi/core/matter';
+import type { extractQuotations } from '@arzi/core/quotation';
+import type * as K from '@arzi/core/masking';
+
 export type RelayResult<T> = { ok: true; data: T } | { ok: false; status: number; code: ErrorCode | 'network'; message: string };
 export interface RelayClient { health(): Promise<RelayResult<HealthResponse>>; me(): Promise<RelayResult<MeResponse>> }
 export type CreateRelayClient = (o: { baseUrl: string; getIdToken(): string | null; fetchImpl?: typeof fetch }) => RelayClient;
@@ -16,6 +26,12 @@ export type CreateGoogleAuth = (d: { loadScript(src: string): Promise<void>; now
 // single fields (MetaPatch) is applied to the fresh record; an edited body is never written over the fresh one, it is
 // stored as a conflict copy under a new id (shaped like the copy mergeDrafts makes) unless it equals the stored body,
 // and the editor goes on with the fresh record and its versions.
+// A body that carries kind 'matter' is MatterBodyV1; unknown extension fields are kept, unsupported versions refused unread.
+// Stage 2 refines the refused-save rule with three bodies: base (what this editor last loaded OR last wrote itself),
+// edited (the editor now) and fresh (re-read). After every successful replaceIf, base becomes the written record, so
+// the editor's own saves never refuse each other. On refusal: edited equal to base or to fresh → adopt fresh, no
+// copy; fresh body equal to base body (only meta or versions moved) → write edited onto fresh's versions, no copy;
+// otherwise exactly one conflict copy (new id, as mergeDrafts makes it) of edited, and the editor continues on fresh.
 // replaceIf runs in one IndexedDB transaction: it writes `next` only when the stored record's versions equal
 // `expected` (same keys and counts; null means no record is stored) and returns false, writing nothing, otherwise.
 // remove, in one transaction too, writes a tombstone (deleted true, versions bumped on `device`, updatedAt = now) only
@@ -157,3 +173,85 @@ export type StartSync = (o: Pick<SyncSessionDeps, 'store' | 'email' | 'deviceId'
 // sign-in, right after the store is open and before any save, import or sync, and keeps the id for that session.
 // Accepted: a browser profile rolled back as a whole (store and device id together) can't be told from a normal one.
 export type GetDeviceId = (storage: Pick<Storage, 'getItem' | 'setItem'>, accountKey: string, randomId: () => string, storeIsEmpty: boolean) => DeviceId;
+
+// Client errors add local codes. A code the relay never sends is a client-side refusal.
+// apps/web/src/drafting/outgoing.ts: buildOutgoing is the ONLY producer of a relay body, for /v1/model and all four
+// /v1/ik routes. Order: reject unknown fields, maskDeep with the map of the WHOLE register, JSON.stringify, then the
+// last guard: findUnmasked(serialised, map) non-empty → { ok: false, code: 'unmasked_name' }, no body is returned.
+// An empty register with free text to send (extract, instruction, answers, queries) is also unmasked_name. Clients
+// accept only an OutgoingBody and send its `json` byte for byte; nothing is added after the guard.
+export type ClientErrorCode = ErrorCode | 'network' | 'unmasked_name' | 'invalid_output';
+export type CallResult<T> = { ok: true; data: T } | { ok: false; status: number; code: ClientErrorCode; message: string; retryable: boolean };
+declare const outgoingBrand: unique symbol;
+export interface OutgoingBody<Op extends keyof OutgoingBodies = keyof OutgoingBodies> { readonly op: Op; readonly json: string;
+  readonly [outgoingBrand]: true }   // the brand makes buildOutgoing the only way to get one
+export type BuildOutgoing = <Op extends keyof OutgoingBodies>(op: Op, req: OutgoingBodies[Op], map: K.MaskMap)
+  => { ok: true; body: OutgoingBody<Op> } | { ok: false; code: 'unmasked_name' | 'bad_request'; message: string };
+  // message never quotes the name it found
+export interface ModelClient { call(body: OutgoingBody<'model'>): Promise<CallResult<ModelResponse>> }
+export type CreateModelClient = (o: { baseUrl: string; getIdToken(): string | null; fetchImpl?: typeof fetch }) => ModelClient;
+export interface IkClient { search(body: OutgoingBody<'search'>): Promise<CallResult<IkSearchResponse>>;
+  meta(body: OutgoingBody<'meta'>): Promise<CallResult<IkMetaResponse>>; doc(body: OutgoingBody<'doc'>): Promise<CallResult<IkDocResponse>>;
+  fragment(body: OutgoingBody<'fragment'>): Promise<CallResult<IkFragmentResponse>> }
+export type CreateIkClient = (o: { baseUrl: string; getIdToken(): string | null; fetchImpl?: typeof fetch }) => IkClient;
+// Memory only. Judgment text must never reach IndexedDB, localStorage, Drive or a backup.
+export interface JudgmentCache { get(docId: string): { meta: unknown; text: string } | undefined;
+  set(docId: string, v: { meta: unknown; text: string }): void; clear(): void }
+export type CreateJudgmentCache = (o: { maxEntries: number }) => JudgmentCache;
+export interface DraftingCore { buildMaskMapFromParties: typeof K.buildMaskMapFromParties; maskDeep: typeof K.maskDeep;
+  unmaskDeep: typeof K.unmaskDeep; findUnmasked: typeof K.findUnmasked; buildSectionRequest: BuildSectionRequestFn;
+  parseSectionOutput: (raw: unknown) => M.SectionOutput | null; parseExtractOutput: (raw: unknown) => M.ExtractOutput | null;
+  enforceGrounding: EnforceGroundingFn; groundExtraction: GroundExtractionFn; validateCiteMarkers: typeof C.validateCiteMarkers;
+  stripUnlisted: typeof C.stripUnlisted; appendRevision: AppendRevisionFn; catalogue: readonly SectionSpec[] }
+export interface DraftingDeps { client: ModelClient; build: BuildOutgoing; core: DraftingCore; now(): IsoDateTime; newId(): string }
+export type DraftingResult = { ok: true; matter: M.MatterBodyV1; usage: ModelUsage; addedQuestions: number }
+  | { ok: false; code: ClientErrorCode; message: string; retryable: boolean };
+// Empty register → unmasked_name before any call. Grounding runs on the masked output; ungrounded text becomes a
+// question. Save real names only after unmaskDeep. A new revision holds the whole section.
+export type RunSection = (i: { matterId: string; matter: M.MatterBodyV1; sectionId: M.ModelSectionId; instruction: string | null;
+  template: CourtTemplate; passageText(authorityId: string, passageId: string): string | null }, d: DraftingDeps) => Promise<DraftingResult>;
+export type RunExtract = (i: { matterId: string; matter: M.MatterBodyV1 }, d: DraftingDeps) => Promise<DraftingResult>;
+export interface ChecksCore { citeOccurrences: CiteOccurrencesFn; propositionFor: PropositionForFn;
+  identityFromMeta: IdentityFromMetaFn; compareQuotation: typeof C.compareQuotation; extractQuotations: typeof extractQuotations;
+  parseSupportOutput: (raw: unknown) => M.SupportOutput | null; maskDeep: typeof K.maskDeep;
+  buildMaskMapFromParties: typeof K.buildMaskMapFromParties; findUnmasked: typeof K.findUnmasked }
+// Treatment is never checked. A lookup error is lookup_failed, never not_found or unsupported. Never write text or
+// cache to storage. Support check uses the proven single-claim path on the light tier.
+export type RunChecks = (i: { matterId: string; matter: M.MatterBodyV1 }, d: { ik: IkClient; cache: JudgmentCache;
+  model: ModelClient; build: BuildOutgoing; core: ChecksCore; now(): IsoDateTime }) => Promise<C.CitationCheck[]>;
+// Workspace props. The store holds MatterBodyV1. Autosave: debounce edits (idle ~1 s, at most every ~5 s), skip a
+// write whose body equals base, else replaceIf(edited, base versions) and on success make the written record the new
+// base (refused saves follow the three-body rule at DraftStore, so at most one conflict copy per divergence, never one
+// per keystroke). Flush on blur, tab hide and leaving the workspace. A background sync is never interrupted; when it
+// writes a newer record the workspace treats it as fresh under the same rule, so typed text is never dropped: it is
+// either rebased onto fresh or kept as the one conflict copy. Relay bodies only via buildOutgoing. Judgment cache is
+// memory-only. The CourtTemplate comes from the draft's templateId via the template data, never a component constant.
+export interface PasteEntryProps { orderText: string; bareFacts: string; suggestedNames: string[]; registerHasParty: boolean;
+  changedSinceSnapshot: boolean; stalePreview: boolean; onChange(p: { orderText?: string; bareFacts?: string }): void;
+  onAddName(name: string): void; onSubmit(): void; onRefreshPreview(): void; busy: boolean }
+export interface InterviewProps { answers: M.InterviewAnswer[]; mode: 'interview' | 'full_form'; onModeChange(m: 'interview' | 'full_form'): void;
+  onAnswer(a: M.InterviewAnswer): void; stay: M.MatterBodyV1['stay']; onStayChange(s: M.MatterBodyV1['stay']): void }
+export interface PartyRegisterProps { parties: M.Party[]; onChange(p: M.Party[]): void }
+export interface AnnexureListProps { annexures: M.Annexure[]; onChange(a: M.Annexure[]): void; template: CourtTemplate }
+export interface FactsAndDatesProps { facts: M.Fact[]; chronology: M.ChronologyEntry[]; contradictions: M.Contradiction[];
+  onChange(p: { facts?: M.Fact[]; chronology?: M.ChronologyEntry[] }): void }
+export interface MaskPreviewProps { preview: K.MaskPreview; suggestedNotInRegister: string[]; onConfirm(): void; onCancel(): void;
+  onAddName(n: string): void; onRefresh(): void }
+export interface SectionsScreenProps { catalogue: readonly SectionSpec[]; document: M.DocumentId; onDocument(d: M.DocumentId): void;
+  sections: Partial<Record<M.SectionId, M.SectionDraft>>; labels: ReadonlyMap<string, string>; render(text: string): string;
+  baseParagraphs(a: C.CiteOccurrence): string[]; busy: M.SectionId | null; error: string | null; onGenerate(id: M.ModelSectionId): void;
+  onRevise(id: M.ModelSectionId, instruction: string): void; onSelectRevision(id: M.SectionId, rev: number): void;
+  onApprove(id: M.SectionId): void; onAnalyzeContradictions(): void;
+  onSetBasis(sectionId: M.SectionId, paragraphId: string, b: M.Basis): void }
+export interface QuestionsPanelProps { questions: M.Question[]; contradictions: M.Contradiction[]; limit: { total: number; warnRemaining: number } | null;
+  onAnswer(id: string, answer: string): void; onDismiss(id: string): void }
+export interface AuthoritiesPanelProps { entries: C.AuthorityEntry[]; attribution: IkAttribution | null;
+  onSearch(q: string, page: number): Promise<CallResult<IkSearchResponse>>; onAddHit(h: IkSearchHit): Promise<void>;
+  onAddLink(url: string): Promise<{ ok: boolean; message: string }>; onRemove(authorityId: string): void; onOpen(authorityId: string): void }
+export interface JudgmentViewerProps { authority: C.Authority; text: string | null;
+  status: 'loading' | 'ready' | 'lookup_failed' | 'not_found' | 'not_permitted';
+  passages: C.AuthorityPassage[]; attribution: IkAttribution | null; onMark(start: number, end: number): void;
+  onRemovePassage(id: string): void; onRetry(): void }
+export interface CitationCheckPanelProps { checks: C.CitationCheck[]; status(c: C.CitationCheck): C.CitationStatus;
+  states: ReadonlyMap<string, C.ConfirmationState>; passageText(key: string): string | null; gate: C.DownloadGate;
+  hasLocatableText(key: string): boolean; onConfirm(key: string): void; onRecheck(key: string): void; busy: boolean }

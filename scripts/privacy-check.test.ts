@@ -928,6 +928,28 @@ test('*.example is exempt by name but its content is scanned', () => {
   }
 });
 
+test('an .env file with only Vite settings is public by construction, and its content is still scanned', () => {
+  const path = 'apps/web/.env.production';
+  // A VITE_ value is inlined into the browser bundle, so it can never be a secret.
+  expect(rulesOf(path, 'VITE_RELAY_URL=https://relay.example.com\n')).toEqual([]);
+  expect(rulesOf(path, '# a comment\n\nVITE_RELAY_URL=https://relay.example.com\nVITE_TITLE="Arzi"\n')).toEqual([]);
+  expect(rulesOf('apps/web/.env.production.local', 'VITE_A=1\n')).toEqual([]);
+
+  // One setting that is not a Vite setting, and the file is a secret file again.
+  expect(rulesOf(path, 'VITE_RELAY_URL=https://relay.example.com\nGOOGLE_CLIENT_SECRET=abc\n')).toContain('secret_file');
+  expect(rulesOf(path, 'STRIPE=abcdef\n')).toContain('secret_file');
+  expect(rulesOf(path, 'VITE_lower_case=1\n')).toContain('secret_file');
+  // A file with no setting at all proves nothing, so it stays refused.
+  expect(rulesOf(path, '')).toContain('secret_file');
+  expect(rulesOf(path, '# only a comment\n')).toContain('secret_file');
+  // A .dev.vars file is never public build settings, whatever it holds.
+  expect(rulesOf('apps/relay/.dev.vars', 'VITE_A=1\n')).toContain('secret_file');
+
+  // The value itself is scanned like any other text.
+  expect(rulesOf(path, `VITE_NOTES="write to ${otherEmail}"\n`)).toContain('email');
+  expect(rulesOf(path, `VITE_KEY=${anthropicKey}\n`)).toContain('api_key');
+});
+
 test('ordinary names are not secret files', () => {
   for (const path of [
     'docs/keys.md',

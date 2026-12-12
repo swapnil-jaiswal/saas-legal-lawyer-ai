@@ -240,6 +240,65 @@ describe('handleRequest', () => {
   })
 })
 
+describe('handleRequest: the stage-2 and stage-3 routes on a stage-1 deployment', () => {
+  // env above carries no IK token, no model key, no prices and no configs: every paid route is not configured.
+  const ikBodies = { search: { query: 'tenancy notice', page: 0 }, meta: { docId: '4521' }, doc: { docId: '4521' },
+    fragment: { docId: '4521', query: 'notice' } } as const
+  const modelBody = { task: 'extract', matterId: MATTER_1, requestId: 'req-1', maskedText: 'PARTY_1 let the premises.' }
+
+  it('the four lookups and /v1/model answer 503 not_configured before any claim and call nothing', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('{}'))
+    const ledger = fakeLedger()
+    for (const [op, body] of Object.entries(ikBodies)) {
+      const res = await handleRequest(req('/v1/ik/' + op, { method: 'POST', token: GOOD_TOKEN, body: JSON.stringify(body) }), env, deps(ledger))
+      expect(res.status).toBe(503)
+      expect(await errorCode(res)).toBe('not_configured')
+    }
+    const res = await handleRequest(req('/v1/model', { method: 'POST', token: GOOD_TOKEN, body: JSON.stringify(modelBody) }), env, deps(ledger))
+    expect(res.status).toBe(503)
+    expect(await errorCode(res)).toBe('not_configured')
+    expect(ledger.claim).not.toHaveBeenCalled()
+    expect(ledger.claimIk).not.toHaveBeenCalled()
+    expect(ledger.settle).not.toHaveBeenCalled()
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
+  it('a null or failing ledger on a paid route is 503, never 500', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('{}'))
+    for (const ledger of [null, throwingLedger()]) {
+      const ik = await handleRequest(req('/v1/ik/search', { method: 'POST', token: GOOD_TOKEN, body: JSON.stringify(ikBodies.search) }), env, deps(ledger))
+      expect(ik.status).toBe(503)
+      const model = await handleRequest(req('/v1/model', { method: 'POST', token: GOOD_TOKEN, body: JSON.stringify(modelBody) }), env, deps(ledger))
+      expect(model.status).toBe(503)
+    }
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
+  it('GET on a new route is 405, OPTIONS is 204, and an unknown /v1/ik path is 404', async () => {
+    for (const path of ['/v1/ik/search', '/v1/ik/meta', '/v1/ik/doc', '/v1/ik/fragment', '/v1/model']) {
+      const get = await handleRequest(req(path, { token: GOOD_TOKEN }), env, deps())
+      expect(get.status).toBe(405)
+      expect(await errorCode(get)).toBe('method_not_allowed')
+      expect((await handleRequest(req(path, { method: 'OPTIONS' }), env, deps())).status).toBe(204)
+    }
+    for (const path of ['/v1/ik/x', '/v1/ik', '/v1/ik/search/1', '/v1/models']) {
+      for (const method of ['GET', 'POST']) {
+        const res = await handleRequest(req(path, { method, token: GOOD_TOKEN, body: method === 'POST' ? '{}' : undefined }), env, deps())
+        expect(res.status).toBe(404)
+        expect(await errorCode(res)).toBe('not_found')
+      }
+    }
+  })
+
+  it('a paid route without sign-in is 401 and touches no ledger', async () => {
+    const ledger = fakeLedger()
+    const res = await handleRequest(req('/v1/ik/search', { method: 'POST', body: JSON.stringify(ikBodies.search) }), env, deps(ledger))
+    expect(res.status).toBe(401)
+    expect(ledger.getUsage).not.toHaveBeenCalled()
+    expect(ledger.claimIk).not.toHaveBeenCalled()
+  })
+})
+
 describe('authorize', () => {
   const draftNeed = (matterId: string, maxCostMicroUsd = 200_000) =>
     ({ kind: 'draft', matterId, maxCostMicroUsd }) as const

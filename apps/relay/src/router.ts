@@ -1,9 +1,20 @@
 import { API_PREFIX } from '@arzi/core/api'
-import type { ErrorCode, HealthResponse, MeResponse } from '@arzi/core/api'
+import type { ErrorCode, HealthResponse, IkOperation, MeResponse } from '@arzi/core/api'
+import { costMicroUsd, estimateMaxCost, ikCost, parsePrices } from '@arzi/core/prices'
 import { monthKey, parseLimits, usageSnapshot } from '@arzi/core/quota'
-import type { Limits } from '@arzi/core/types'
-import type { Authorize, AuthorizeResult, HandleRequest, UsageNeed } from './signatures'
+import type { Limits, Prices } from '@arzi/core/types'
+import type {
+  Authorize, AuthorizeResult, HandleRequest, IkRouteDeps, ModelRouteDeps, RouteDepsBase, RouterDeps, UsageNeed,
+} from './signatures'
+import type { Env } from './env'
 import { JSON_HEADERS, corsHeaders, errorResponse } from './http'
+import { parseModelConfig } from './config'
+import { createPromptStore, promptNameFor } from './prompts'
+import { callAnthropic } from './upstream/anthropic'
+import { createIkApi, parseIkConfig } from './upstream/indianKanoon'
+import { toolFor } from './upstream/toolSchemas'
+import { handleIk } from './routes/ik'
+import { handleModel } from './routes/model'
 
 /** Fixed texts only: no token, email or request body ever reaches an answer. */
 const MESSAGES = {
@@ -133,6 +144,87 @@ const preflight = (cors: Record<string, string>): Response =>
     },
   })
 
+// ---------------------------------------------------------------------------------------------------------------
+// Stage 2 and 3 wiring. The routes below take their configuration, prices and adapters from the environment on
+// every request, so a value the owner has not set disables that route with 503 not_configured and never fails the
+// whole Worker. Prices are read from PRICES_JSON only; a broken or absent value is null, not a guess.
+
+type WaitUntil = (promise: Promise<unknown>) => void
+
+/** Prices come from the environment; anything unreadable leaves the route unconfigured. */
+const readPrices = (raw: string | undefined): Prices | null => {
+  if (raw === undefined || raw === '') return null
+  try {
+    return parsePrices(raw)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * index.ts hands the Worker's ExecutionContext in on the dependency object. Without one the settlement still
+ * runs; it is only not held open past the answer, so the answer is never withheld either way.
+ */
+const waitUntilOf = (deps: RouterDeps): WaitUntil => {
+  const candidate = (deps as RouterDeps & { waitUntil?: unknown }).waitUntil
+  if (typeof candidate !== 'function') return () => undefined
+  return (promise) => {
+    try {
+      ;(candidate as WaitUntil)(promise)
+    } catch {
+      // A refused wait must not take the answer with it.
+    }
+  }
+}
+
+/** Every route handler answers through respond, so one place adds the JSON and CORS headers of this request. */
+const routeBase = (deps: RouterDeps, cors: Record<string, string>): RouteDepsBase => ({
+  ...deps,
+  authorize,
+  respond: (status, body) => new Response(JSON.stringify(body), { status, headers: { ...JSON_HEADERS, ...cors } }),
+  waitUntil: waitUntilOf(deps),
+})
+
+/** The four lookups: one adapter over the configured base, paths, token and terms; null when any is missing. */
+const ikDeps = (deps: RouterDeps, env: Env, cors: Record<string, string>): IkRouteDeps => {
+  const config = parseIkConfig(env.IK_CONFIG_JSON)
+  const token = env.INDIAN_KANOON_API_TOKEN
+  const ik = config !== null && token !== undefined && token !== ''
+    ? createIkApi({ token, config, fetchImpl: fetch })
+    : null
+  return { ...routeBase(deps, cors), ik, config, prices: readPrices(env.PRICES_JSON), ikCost }
+}
+
+/** The model route: prompts from KV, config and prices from the environment, the one Anthropic adapter. */
+const modelDeps = (deps: RouterDeps, env: Env, cors: Record<string, string>): ModelRouteDeps => ({
+  ...routeBase(deps, cors),
+  prompts: createPromptStore(env.ARZI_PROMPTS),
+  callAnthropic,
+  toolFor,
+  promptNameFor,
+  prices: readPrices(env.PRICES_JSON),
+  config: parseModelConfig(env.MODEL_CONFIG_JSON),
+  estimate: estimateMaxCost,
+  cost: costMicroUsd,
+  fetchImpl: fetch,
+})
+
+/** Exact paths only: an unknown /v1/ik/... is a 404, never a guess at an operation. */
+const ikOperation = (pathname: string): IkOperation | null => {
+  switch (pathname) {
+    case API_PREFIX + '/ik/search':
+      return 'search'
+    case API_PREFIX + '/ik/meta':
+      return 'meta'
+    case API_PREFIX + '/ik/doc':
+      return 'doc'
+    case API_PREFIX + '/ik/fragment':
+      return 'fragment'
+    default:
+      return null
+  }
+}
+
 /** Routes are matched before methods, so an unknown path is 404 whatever the method. */
 export const handleRequest: HandleRequest = async (req, env, deps) => {
   const origin = req.headers.get('origin')
@@ -166,6 +258,10 @@ export const handleRequest: HandleRequest = async (req, env, deps) => {
       }
       return json(body, cors)
     }
+    // Stage 2 and 3: matched before methods, so a wrong method is the route's 405, not a 404.
+    if (pathname === API_PREFIX + '/model') return await handleModel(req, env, modelDeps(deps, env, cors))
+    const op = ikOperation(pathname)
+    if (op !== null) return await handleIk(req, env, ikDeps(deps, env, cors), op)
     return errorResponse('not_found', MESSAGES.notFound, cors)
   } catch {
     // Anything unexpected (the allow-list store, a bad URL) is answered without showing its detail.

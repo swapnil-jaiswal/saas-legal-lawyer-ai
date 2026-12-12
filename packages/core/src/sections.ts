@@ -1,0 +1,184 @@
+// The section catalogue and the unmasked prompt data for one drafting request.
+// Pure data and pure functions: no I/O, no clock, no id generation. Section numbering, annexure labels and the
+// paper choice come only from CourtTemplate, so nothing here names a style, a label pattern or a layout value.
+import type {
+  MatterBodyV1, Paragraph, PromptSection, SectionDraft, SectionId, SectionRevision, SectionSpec,
+} from './matter'
+import type { DraftSectionRequest, PromptAuthority, ReviseSectionRequest } from './api'
+import type { NumberingGroup } from './numbering'
+import type { CourtTemplate } from './template'
+import type { AppendRevisionFn, BuildSectionRequestFn, NumberingInputFn, ToPromptMatterFn } from './signatures'
+
+// matter.ts keeps at most 20 revisions per section.
+const MAX_REVISIONS = 20
+
+// What each section needs, what it may see and who writes it. Order here is document order, and numberingInput
+// follows it so a shared numbering group lists its sections in reading order.
+export const SECTION_CATALOGUE: readonly SectionSpec[] = [
+  { id: 'cause_title', document: 'petition', title: 'Cause title', source: 'code', requiresFacts: false, contextFrom: [] },
+  { id: 'synopsis', document: 'petition', title: 'Synopsis', source: 'model', requiresFacts: true,
+    contextFrom: ['facts', 'grounds', 'prayer'] },
+  { id: 'list_of_dates', document: 'petition', title: 'List of dates', source: 'code', requiresFacts: false, contextFrom: [] },
+  { id: 'facts', document: 'petition', title: 'Facts', source: 'model', requiresFacts: true, contextFrom: [] },
+  { id: 'grounds', document: 'petition', title: 'Grounds', source: 'model', requiresFacts: true, contextFrom: ['facts'] },
+  { id: 'prayer', document: 'petition', title: 'Prayer', source: 'model', requiresFacts: true, contextFrom: ['facts', 'grounds'] },
+  { id: 'affidavit', document: 'petition', title: 'Affidavit', source: 'model', requiresFacts: true,
+    contextFrom: ['facts', 'grounds'] },
+  { id: 'verification', document: 'petition', title: 'Verification', source: 'model', requiresFacts: false,
+    contextFrom: ['facts', 'affidavit'] },
+  { id: 'stay_application', document: 'stay', title: 'Application for stay', source: 'model', requiresFacts: true,
+    contextFrom: ['facts', 'grounds', 'prayer'] },
+  { id: 'stay_affidavit', document: 'stay', title: 'Affidavit in support of the stay application', source: 'model',
+    requiresFacts: true, contextFrom: ['facts', 'grounds', 'stay_application'] },
+]
+
+const specOf = (sectionId: SectionId): SectionSpec | undefined => SECTION_CATALOGUE.find((s) => s.id === sectionId)
+
+// The revision a section is working from, or null while it has no draft. It never falls back to an older text
+// silently: currentRev is the source of truth and a draft always carries it. A stored section may hold two
+// revisions with the same number (older matters did); the later one in the list is the newer text, so it wins.
+// One rule for every reader of a draft: consistency.ts and matterOps.ts take it from here.
+export const revisionInForce = (draft: SectionDraft | undefined): SectionRevision | null => {
+  if (!draft) return null
+  for (let index = draft.revisions.length - 1; index >= 0; index -= 1) {
+    const revision = draft.revisions[index]
+    if (revision && revision.rev === draft.currentRev) return revision
+  }
+  return null
+}
+
+const currentRevision = (m: MatterBodyV1, sectionId: SectionId): SectionRevision | null =>
+  revisionInForce(m.sections[sectionId])
+
+// The next number is one above the highest stored one, never above the selected one, so a new text always shows.
+const nextRev = (existing: SectionDraft | undefined): number =>
+  (existing?.revisions ?? []).reduce((highest, revision) => Math.max(highest, revision.rev), 0) + 1
+
+// A paragraph as the model sees it: real names, with masking applied later by the outgoing body builder.
+const toPromptParagraph = (p: Paragraph): PromptSection['paragraphs'][number] =>
+  ({ id: p.id, text: p.text, factIds: [...p.factIds], basis: p.basis })
+
+const toPromptSection = (sectionId: SectionId, rev: SectionRevision): PromptSection =>
+  ({ sectionId, paragraphs: rev.paragraphs.map(toPromptParagraph) })
+
+// Confirmed parties, facts, chronology entries and answered questions only. Everything stays unmasked here.
+export const toPromptMatter: ToPromptMatterFn = (m) => {
+  const parties = [...m.parties].sort((a, b) => a.order - b.order)
+  return {
+    parties: parties.map((p) => ({ name: p.name, role: p.role, description: p.description })),
+    facts: m.facts.filter((f) => f.status === 'confirmed').map((f) => ({ id: f.id, text: f.text })),
+    // The annexure is named by its source id; the displayed label comes from the template at export time.
+    chronology: m.chronology.filter((c) => c.status === 'confirmed')
+      .map((c) => ({ id: c.id, dateText: c.dateText, event: c.event, annexure: c.annexureId })),
+    annexures: m.annexures.map((a) => ({ id: a.id, label: a.label, description: a.description })),
+    interview: m.interview.map((i) => ({ key: i.key, answer: i.answer })),
+    // The stored date is ISO and carries no court date style; an empty string means the date is unknown.
+    impugnedOrder: m.impugnedOrder
+      ? { dateText: m.impugnedOrder.date ?? '', authority: m.impugnedOrder.authority, text: m.impugnedOrder.text }
+      : null,
+    reliefSought: m.reliefSought,
+    stay: { sought: m.stay.sought, interimRelief: m.stay.interimRelief },
+    answers: m.questions.filter((q) => q.status === 'answered' && q.answer !== null)
+      .map((q) => ({ question: q.text, answer: q.answer ?? '' })),
+  }
+}
+
+// Only the sections the catalogue allows as context, each taken from its current revision.
+const contextFor = (m: MatterBodyV1, spec: SectionSpec): PromptSection[] => {
+  const out: PromptSection[] = []
+  for (const id of spec.contextFrom) {
+    const rev = currentRevision(m, id)
+    if (rev) out.push(toPromptSection(id, rev))
+  }
+  return out
+}
+
+// Hash-verified fetched passage text is the only authority text that may travel. An authority with no fetched
+// passage cannot be quoted and is left out.
+type PassageText = (authorityId: string, passageId: string) => string | null
+
+const authoritiesFor = (m: MatterBodyV1, passageText: PassageText): PromptAuthority[] => {
+  const out: PromptAuthority[] = []
+  for (const entry of m.authorities) {
+    const passages = entry.passages
+      .map((p) => ({ id: p.id, text: passageText(entry.authority.id, p.id) }))
+      .filter((p): p is { id: string; text: string } => typeof p.text === 'string')
+    if (passages.length > 0) {
+      out.push({ id: entry.authority.id, title: entry.authority.title, citation: entry.authority.citation, passages })
+    }
+  }
+  return out
+}
+
+// Verification and both affidavits are sworn. Their own paragraphs come from the model, which states no basis, so
+// a paragraph with no confirmed fact behind it stays unsworn until the advocate states one.
+const SWORN_SECTIONS: ReadonlySet<SectionId> = new Set(['verification', 'affidavit', 'stay_affidavit'])
+
+// Verification is sworn: every paragraph it reads into itself needs a basis the advocate chose. A missing basis is
+// an error, never something this module fills in. A sworn section's own drafted paragraphs are held to the rule
+// too, so a model paragraph with no confirmed fact behind it stops the section being built until the advocate
+// states the basis. The facts and grounds a sworn section only reads are not sworn text and are left alone.
+const assertSwornBases = (sectionId: SectionId, context: PromptSection[], own: SectionRevision | null): void => {
+  const adopted = sectionId === 'verification'
+    ? context.flatMap((c) => c.paragraphs.filter((p) => p.basis === null).map((p) => `${c.sectionId}/${p.id}`))
+    : []
+  const unsworn = (own?.paragraphs ?? []).filter((p) => p.factIds.length === 0 && p.basis === null)
+    .map((p) => `${sectionId}/${p.id}`)
+  const all = [...adopted, ...unsworn]
+  if (all.length > 0) throw new Error(`a sworn section needs a basis for every paragraph: ${all.join(', ')}`)
+}
+
+export const buildSectionRequest: BuildSectionRequestFn = (i) => {
+  const spec = specOf(i.sectionId)
+  if (!spec) throw new Error(`unknown section: ${i.sectionId}`)
+  const matter = toPromptMatter(i.m)
+  const context = contextFor(i.m, spec)
+  const current = currentRevision(i.m, i.sectionId)
+  const own = SWORN_SECTIONS.has(i.sectionId) ? current : null
+  if (i.sectionId === 'verification' || own !== null) assertSwornBases(i.sectionId, context, own)
+  const authorities = authoritiesFor(i.m, i.passageText)
+  const base: DraftSectionRequest = { task: 'draft_section', matterId: i.matterId, requestId: i.requestId,
+    sectionId: i.sectionId, matter, context, authorities }
+  // A revision needs both an instruction and a current draft to revise; otherwise this is a fresh draft.
+  if (i.instruction === null || current === null) return base
+  const revise: ReviseSectionRequest = { ...base, task: 'revise_section',
+    current: toPromptSection(i.sectionId, current), instruction: i.instruction }
+  return revise
+}
+
+// Appends one revision, drops the oldest beyond the cap, and invalidates approval and staleness: a new text has
+// not been reviewed yet.
+export const appendRevision: AppendRevisionFn = (m, sectionId, paragraphs, meta) => {
+  const existing = m.sections[sectionId]
+  const rev = nextRev(existing)
+  const revision: SectionRevision = {
+    rev, createdAt: meta.at,
+    paragraphs: paragraphs.map((p) => ({ id: p.id, text: p.text, factIds: [...p.factIds], basis: p.basis })),
+    instruction: meta.instruction, model: meta.model, promptVersion: meta.promptVersion,
+  }
+  const revisions = [...(existing?.revisions ?? []), revision].slice(-MAX_REVISIONS)
+  return { ...m, sections: { ...m.sections, [sectionId]: {
+    sectionId, status: 'drafted', currentRev: rev, staleBecause: null, revisions } } }
+}
+
+// Numbering groups for one document, taken from the template alone. Sections the template does not number, or
+// that have no draft yet, take no part.
+export const numberingInput: NumberingInputFn = (m, doc, template: CourtTemplate) => {
+  const order: string[] = []
+  const byGroup = new Map<string, NumberingGroup>()
+  for (const spec of SECTION_CATALOGUE) {
+    if (spec.document !== doc) continue
+    const rule = template.numbering[spec.id]
+    if (!rule) continue
+    const rev = currentRevision(m, spec.id)
+    if (!rev || rev.paragraphs.length === 0) continue
+    const section = { sectionId: spec.id, paragraphs: rev.paragraphs.map((p) => ({ id: p.id, text: p.text })) }
+    const group = byGroup.get(rule.group)
+    if (group) group.sections.push(section)
+    else {
+      order.push(rule.group)
+      byGroup.set(rule.group, { groupId: rule.group, style: rule.style, sections: [section] })
+    }
+  }
+  return order.map((id) => byGroup.get(id)).filter((g): g is NumberingGroup => g !== undefined)
+}

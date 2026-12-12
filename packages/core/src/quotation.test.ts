@@ -1,0 +1,268 @@
+// Expects exports compareQuotation, normalizeForQuote, findPassage, extractQuotations from './quotation', and
+// propositionFor from './checks': both must attribute a marker to the same sentence.
+import { describe, expect, it } from 'vitest'
+import { compareQuotation, extractQuotations, findPassage, normalizeForQuote, sentenceSpanForMarker } from './quotation'
+import { propositionFor } from './checks'
+
+const NBSP = '\u00a0'
+const source = 'The writ court observed that the petitioner, Mirel Tandakar, had no alternative remedy. ' +
+  'It further held that the delay of six months stood explained by the record placed before it.'
+
+describe('normalizeForQuote', () => {
+  it('collapses whitespace and turns NBSP into a space', () => {
+    expect(normalizeForQuote(`no${NBSP}alternative  \n\t remedy`)).toBe('no alternative remedy')
+  })
+  it('turns curly quotes into straight ones', () => {
+    expect(normalizeForQuote('\u201chis\u201d client\u2019s \u2018case\u2019')).toBe('"his" client\'s \'case\'')
+  })
+  it('turns en and em dashes into hyphens', () => {
+    expect(normalizeForQuote('2019\u20132020 \u2014 held')).toBe('2019-2020 - held')
+  })
+  it('keeps case and punctuation', () => {
+    expect(normalizeForQuote('The Court, held: (a) No!')).toBe('The Court, held: (a) No!')
+  })
+})
+
+describe('compareQuotation', () => {
+  it('is exact when the normalised quote occurs in the normalised source', () => {
+    const quote = `the petitioner,${NBSP}Mirel Tandakar,  had no alternative remedy`
+    expect(compareQuotation(quote, source)).toEqual({ exact: true, firstDifferenceAt: null })
+  })
+  it('is not exact when only case differs', () => {
+    expect(compareQuotation('The Petitioner, Mirel Tandakar, had no alternative remedy', source).exact).toBe(false)
+  })
+  it('is not exact when only punctuation differs', () => {
+    expect(compareQuotation('the petitioner Mirel Tandakar had no alternative remedy', source).exact).toBe(false)
+  })
+  it('reports where the longest match ends in the normalised quote', () => {
+    const quote = 'It further held that the delay of nine months stood explained'
+    expect(compareQuotation(quote, source)).toEqual({ exact: false, firstDifferenceAt: 'It further held that the delay of '.length })
+  })
+  it('accepts ellipsis segments in order, with ... or \u2026', () => {
+    expect(compareQuotation('The writ court observed ... the delay of six months stood explained', source).exact).toBe(true)
+    expect(compareQuotation('The writ court observed\u2026the delay of six months stood explained', source).exact).toBe(true)
+  })
+  it('rejects ellipsis segments out of order', () => {
+    expect(compareQuotation('the delay of six months stood explained ... The writ court observed', source).exact).toBe(false)
+  })
+  it('gives firstDifferenceAt 0 for an empty quote', () => {
+    expect(compareQuotation('', source)).toEqual({ exact: false, firstDifferenceAt: 0 })
+  })
+})
+
+describe('compareQuotation: word boundaries', () => {
+  it('is not exact when the quote sits inside a longer word', () => {
+    expect(compareQuotation('notice', 'The notices were issued to him.').exact).toBe(false)
+    expect(compareQuotation('notice', 'The notice was issued to him.').exact).toBe(true)
+  })
+
+  it('treats Devanagari combining marks as part of the word', () => {
+    expect(compareQuotation('न्याय', 'न्यायालय ने कहा').exact).toBe(false)
+    expect(compareQuotation('न्याय', 'यह न्याय है').exact).toBe(true)
+    expect(findPassage('न्याय', 'न्यायालय ने कहा')).toBeNull()
+    expect(findPassage('न्याय', 'यह न्याय है')).toEqual({ start: 3, end: 8 })
+  })
+
+  it('locates a passage only at a word boundary', () => {
+    expect(findPassage('notice', 'The notices were issued')).toBeNull()
+    expect(findPassage('notice', 'The notice was issued')).not.toBeNull()
+  })
+
+  it('reports the differing position when the only match is inside a word', () => {
+    const r = compareQuotation('notice', 'The notices were issued.')
+    expect(r.exact).toBe(false)
+    expect(r.firstDifferenceAt).not.toBeNull()
+  })
+})
+
+describe('findPassage', () => {
+  it('returns offsets into the original source, not the normalised one', () => {
+    const raw = `Head${NBSP}note:   \u201cquoted\u201d \u2014 text.\n\nThe writ court  observed that the petitioner had no remedy.`
+    const r = findPassage('The writ court observed that the petitioner', raw)
+    expect(r).not.toBeNull()
+    expect(raw.slice(r!.start, r!.end)).toBe('The writ court  observed that the petitioner')
+  })
+  it('spans from the first to the last ellipsis segment', () => {
+    const r = findPassage('The writ court observed ... no alternative remedy', source)
+    expect(r).toEqual({ start: 0, end: source.indexOf('no alternative remedy') + 'no alternative remedy'.length })
+  })
+  it('returns null when the passage is absent or out of order', () => {
+    expect(findPassage('the delay of nine months', source)).toBeNull()
+    expect(findPassage('no alternative remedy ... The writ court observed', source)).toBeNull()
+  })
+})
+
+describe('extractQuotations', () => {
+  const inner = 'the delay of six months stood explained by the record'
+  it('finds a double-quoted passage of 8 or more words with its offsets', () => {
+    const text = `The court held that "${inner}" and allowed the writ.`
+    const r = extractQuotations(text)
+    expect(r).toHaveLength(1)
+    expect(r[0]!.text.replace(/^"|"$/g, '')).toBe(inner)
+    expect(text.slice(r[0]!.start, r[0]!.end)).toContain(inner)
+  })
+  it('ignores quotations under 8 words and keeps one of exactly 8', () => {
+    const seven = 'one two three four five six seven'
+    const eight = 'one two three four five six seven eight'
+    const r = extractQuotations(`He said "${seven}" and then "${eight}".`)
+    expect(r.map((q) => q.text.replace(/^"|"$/g, ''))).toEqual([eight])
+  })
+  it('finds curly double-quoted passages too', () => {
+    const r = extractQuotations(`It was held \u201c${inner}\u201d.`)
+    expect(r).toHaveLength(1)
+    expect(r[0]!.text).toContain(inner)
+  })
+
+  it('checks a short quotation in the same sentence as a citation marker', () => {
+    const marker = ['{{cite', ':', 'a1', '#', 's1', '}}'].join('')
+    const text = `As held in ${marker} the "delay stood explained" here. Another "two word" sentence sits apart.`
+    const r = extractQuotations(text)
+    expect(r.map((q) => q.text)).toContain('"delay stood explained"')
+    expect(r.map((q) => q.text)).not.toContain('"two word"')
+  })
+
+  it('still ignores a short quotation far from any marker', () => {
+    expect(extractQuotations('He said "one two three" quietly.')).toHaveLength(0)
+  })
+})
+
+// ---- Second round: a marker just after the sentence stop, a one-word quotation, and linear work. ----
+
+describe('extractQuotations: a marker beside the quotation', () => {
+  const marker = ['{{cite', ':', 'a1', '#', 's1', '}}'].join('')
+
+  it('checks a one-word quotation beside a marker', () => {
+    const r = extractQuotations(`As held ${marker} the word "explained" here.`)
+    expect(r.map((q) => q.text)).toContain('"explained"')
+  })
+
+  it('checks a quotation whose marker stands just after the full stop', () => {
+    const r = extractQuotations(`The court said "delay stood explained". ${marker} Costs follow.`)
+    expect(r.map((q) => q.text)).toContain('"delay stood explained"')
+  })
+
+  it('checks a one-word quotation whose marker stands just after the full stop', () => {
+    const r = extractQuotations(`The court said "explained". ${marker} Costs follow.`)
+    expect(r.map((q) => q.text)).toContain('"explained"')
+  })
+
+  it('still ignores a one-word quotation where no marker is near', () => {
+    expect(extractQuotations('He said "explained" quietly.')).toHaveLength(0)
+    expect(extractQuotations(`He said "explained". Another sentence follows with no marker.`)).toHaveLength(0)
+  })
+
+  it('does not borrow a marker from a following sentence that has its own text', () => {
+    expect(extractQuotations(`He said "two words". Then ${marker} followed.`)).toHaveLength(0)
+  })
+
+  it('never borrows a marker from the next line', () => {
+    expect(extractQuotations(`He said "two words".\n${marker} Costs follow.`)).toHaveLength(0)
+  })
+
+  it('takes a short quotation with the marker before it, after it or after the stop', () => {
+    expect(extractQuotations(`As held ${marker}, "delay stood" here.`)).toHaveLength(1)
+    expect(extractQuotations(`As held "delay stood" ${marker} here.`)).toHaveLength(1)
+    expect(extractQuotations(`"delay stood". ${marker} Next.`)).toHaveLength(1)
+  })
+
+  it('leaves an empty quotation and an unclosed quotation alone', () => {
+    expect(extractQuotations(`As held ${marker} "" here.`)).toHaveLength(0)
+    expect(extractQuotations('He said "two words. Then more.')).toHaveLength(0)
+  })
+})
+
+// ---- Third round: the quotation check and the proposition shown beside the marker are one assertion. ----
+
+describe('extractQuotations and propositionFor agree on the sentence', () => {
+  const m = (a: string): string => ['{{cite', ':', a, '#', 's1', '}}'].join('')
+
+  // Every quotation the check takes must sit in the proposition the advocate is shown for the marker, and a
+  // quotation outside that sentence is not taken at all: the two can never disagree.
+  const agree = (text: string, at: number): string => {
+    const proposition = propositionFor(text, at)
+    const taken = extractQuotations(text)
+    for (const quote of taken) {
+      expect({ quote: quote.text, shown: proposition.includes(quote.text.slice(1, -1)) })
+        .toEqual({ quote: quote.text, shown: true })
+    }
+    // The proposition is cut from exactly the span the quotation check attributes the marker to.
+    const span = sentenceSpanForMarker(text, at)
+    const cut = text.slice(span.from, span.to)
+      .replace(/\{\{cite:[A-Za-z0-9_-]+#[A-Za-z0-9_-]+\}\}/g, '')
+      .replace(/\s+/g, ' ')
+      .replace(/\s+([.,;:!?])/g, '$1')
+      .trim()
+    expect(proposition).toBe(cut)
+    return proposition
+  }
+
+  it('gives a marker before the sentence stop the sentence it closes', () => {
+    const text = `The court called the order "final" ${m('a1')}. Costs are awarded.`
+    expect(agree(text, text.indexOf(m('a1')))).toBe('The court called the order "final".')
+  })
+
+  it('gives a marker after the sentence stop the sentence before it', () => {
+    const text = `The court called the order "final". ${m('a1')} Costs are awarded.`
+    expect(agree(text, text.indexOf(m('a1')))).toBe('The court called the order "final".')
+  })
+
+  it('gives two markers in a row after a stop the same sentence before it', () => {
+    const text = `The court called the order "final". ${m('a1')} ${m('a2')} Costs are awarded.`
+    expect(agree(text, text.indexOf(m('a1')))).toBe('The court called the order "final".')
+    expect(agree(text, text.indexOf(m('a2')))).toBe('The court called the order "final".')
+  })
+
+  it('gives a marker at the start of a paragraph the sentence after it', () => {
+    const text = `${m('a1')} The court called the order "final". Costs are awarded.`
+    expect(agree(text, 0)).toBe('The court called the order "final".')
+  })
+
+  it('gives a marker after a line break the sentence after it, and takes no quotation for it', () => {
+    const text = `The court called the order "final".\n${m('a1')} Costs are awarded.`
+    expect(agree(text, text.indexOf(m('a1')))).toBe('Costs are awarded.')
+    expect(extractQuotations(text)).toHaveLength(0)
+  })
+
+  it('keeps an abbreviation inside the sentence in both, so they still agree', () => {
+    const dr = `The note was marked "quoted" by Dr. ${m('a1')} Mirel Tandakar signed it.`
+    expect(agree(dr, dr.indexOf(m('a1')))).toContain('"quoted"')
+    const no = `The witness was asked to answer "in writing" at No. ${m('a1')} 7 in the list.`
+    expect(agree(no, no.indexOf(m('a1')))).toContain('"in writing"')
+    const v = `The rule in Rovan v. ${m('a1')} Selk is "settled" law now.`
+    expect(agree(v, v.indexOf(m('a1')))).toBe('The rule in Rovan v. Selk is "settled" law now.')
+    expect(extractQuotations(v)).toHaveLength(1)
+  })
+
+  it('leaves a marker far from a short quotation out of it', () => {
+    const text = `He said "two words". Then ${m('a1')} followed.`
+    expect(agree(text, text.indexOf(m('a1')))).toBe('Then followed.')
+    expect(extractQuotations(text)).toHaveLength(0)
+  })
+})
+
+describe('extractQuotations: work grows with the length of the draft', () => {
+  const unit = 'phrase "two words" tail '
+  const run = (chars: number): string => unit.repeat(Math.ceil(chars / unit.length))
+  const best = (text: string): number => {
+    let fastest = Number.POSITIVE_INFINITY
+    for (let i = 0; i < 3; i += 1) {
+      const started = performance.now()
+      extractQuotations(text)
+      fastest = Math.min(fastest, performance.now() - started)
+    }
+    // A floor of one millisecond keeps a very fast machine from dividing by an unmeasurably small number.
+    return Math.max(fastest, 1)
+  }
+
+  it('reads 100 000 characters of short quotes in about the time of a quarter of that run', () => {
+    const small = run(25_000)
+    const big = run(100_000)
+    expect(extractQuotations(big)).toEqual([])
+    const smallMs = best(small)
+    const bigMs = best(big)
+    // Four times the input costs about four times the work when the text is read once. A repeated scan of the same
+    // sentence costs sixteen times as much, which this bound refuses.
+    expect(bigMs).toBeLessThan(smallMs * 10)
+    expect(bigMs).toBeLessThan(1_000)
+  })
+})

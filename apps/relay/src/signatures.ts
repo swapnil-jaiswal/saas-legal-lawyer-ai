@@ -1,3 +1,7 @@
+import type { TokenUsage, Prices } from '@arzi/core/types';
+import type { ModelSectionId } from '@arzi/core/matter';
+import type { ModelRequest, ModelTask, IkAttribution, IkDocMeta, IkSearchHit, IkOperation } from '@arzi/core/api';
+import type { EstimateMaxCostFn, CostMicroUsdFn, IkCostFn } from '@arzi/core/signatures';
 import type { MonthKey, UsageRecord, Limits, UsageKind, QuotaDenyReason } from '@arzi/core/types';
 import type { Env } from './env';
 export interface Jwk { kty: 'RSA'; kid: string; n: string; e: string; alg?: string; use?: string }
@@ -125,3 +129,72 @@ export type AuthorizeResult = { ok: true; email: string; account: AccountId; mon
 // refusal counts and reserves nothing).
 export type Authorize = (req: Request, env: Env, deps: RouterDeps, need?: UsageNeed) => Promise<AuthorizeResult>; // router.ts: authorize
 export type HandleRequest = (req: Request, env: Env, deps: RouterDeps) => Promise<Response>;          // router.ts: handleRequest
+
+// Private config only. One bounded non-streaming call, no caching, retries, fallback or server tools.
+// maxInputTokens is a verified upper bound on billable input for the configured model, not a local estimate.
+export interface ModelConfig {
+  drafting: string; light: string; anthropicVersion: string; timeoutMs: number; messagesUrl: string;
+  maxInputTokens: Record<string, number>; outputMode: 'json_schema' | 'forced_tool';
+}
+export type ParseModelConfig = (raw: string | undefined) => ModelConfig | null;                     // config.ts: parseModelConfig
+// Messages docs: POST JSON, x-api-key, anthropic-version, system, messages, max_tokens.
+// Default output_config.format {type: json_schema, schema} → JSON in a text block. Forced tool_choice
+// with tools[].input_schema → tool_use.input ONLY on compatible models (newer models, 5.5 included, reject forced tool_choice).
+// Map usage.input_tokens/output_tokens. max_tokens truncation is billed; never accept partial JSON as a draft.
+export interface AnthropicTool { name: string; description: string; inputSchema: Record<string, unknown> }
+export interface AnthropicCall { model: string; system: string; user: string; tool: AnthropicTool; maxOutputTokens: number }
+export type AnthropicOutcome = { ok: true; toolInput: unknown; usage: TokenUsage; truncated: boolean }
+  | ({ ok: false; kind: 'http_error' | 'timeout' | 'network' | 'bad_response' | 'refusal'; status: number | null;
+      retryable: boolean } & ({ billing: 'none' | 'unknown' } | { billing: 'usage'; usage: TokenUsage }));
+// Messages refusals (HTTP 200): output begun, or pre-output bio/frontier_llm/reasoning_extraction → billed;
+// other documented pre-output refusals (including null category) → none. UNVERIFIED: recheck provider policy before release.
+// Generic HTTP error billing is unverified: never infer free from status or retryability. Known unbilled → none;
+// otherwise use billed usage if known; timeout, disconnect or ambiguous billing → unknown, settle in full.
+export interface AnthropicDeps { apiKey: string; version: string; timeoutMs: number; fetchImpl: typeof fetch;
+  messagesUrl: string; outputMode: ModelConfig['outputMode'] }
+export type CallAnthropic = (call: AnthropicCall, deps: AnthropicDeps) => Promise<AnthropicOutcome>;   // upstream/anthropic.ts: callAnthropic
+export type PromptName = 'system.common' | 'extract' | `section.${ModelSectionId}` | 'revise' | 'support_check';
+export interface PromptRecord { version: string; text: string; tier: 'drafting' | 'light'; maxOutputTokens: number; toolDescription: string }
+export interface PromptStore { get(name: PromptName): Promise<PromptRecord | null> }               // invalid JSON → null
+export type CreatePromptStore = (kv: KVNamespace | undefined) => PromptStore;                    // prompts.ts
+export type PromptNameFor = (req: ModelRequest) => PromptName;                                   // prompts.ts
+export type ToolFor = (task: ModelTask, description: string) => AnthropicTool;                   // upstream/toolSchemas.ts
+// Only ARZI_PROMPTS prompt:<name> JSON. Prepend system.common to the selected task record. No fallback text.
+// POST only. Check bytes and shape first. authorize(req, env, deps) WITHOUT need signs in and reads usage;
+// return its refusal unchanged. Load config, prompts and prices after sign-in. Missing/unsafe → 503 not_configured.
+// Use respond for all new replies. No body logging, storage or upstream error text. Await settlement, also pass
+// its caught promise to waitUntil. Never lose a finished answer on settlement failure (see UsageLedger above).
+export interface RouteDepsBase extends RouterDeps { authorize: Authorize; respond(status: number, body: unknown): Response; waitUntil(p: Promise<unknown>): void }
+// Exactly one claim(account, month, {kind:'draft', matterId, maxCostMicroUsd}, limits) for ALL tasks,
+// including extract and support_check. Same UUID across petition, stay and checks. Use claim.record for drafts.
+// Refusal → 429; ledger unavailable → 503 upstream_unavailable. No upstream call in either case.
+// Order: body check, sign-in, config+prompts+prices, estimate (upper bound), ONE claim, ONE upstream call, then exactly
+// one of: billing 'usage' (success, truncation or billed failure) → settle(r, cost(usage)); 'unknown' (timeout,
+// disconnect, ambiguous) → settle(r, r.microUsd), the reserved amount; 'none' (proven unbilled) → release(r), which
+// gives the matter's draft back if no other claim for it is open or settled. Timeout 504, other failures 502.
+export interface ModelRouteDeps extends RouteDepsBase {
+  prompts: PromptStore; callAnthropic: CallAnthropic; toolFor: ToolFor; promptNameFor: PromptNameFor;
+  prices: Prices | null; config: ModelConfig | null; estimate: EstimateMaxCostFn; cost: CostMicroUsdFn; fetchImpl: typeof fetch;
+}
+export type HandleModel = (req: Request, env: Env, deps: ModelRouteDeps) => Promise<Response>;   // routes/model.ts: handleModel
+
+// IK docs: HTTPS, Authorization: Token, Accept JSON; POST examples. Configure paths for search (formInput,
+// zero-based pagenum), docmeta, doc and docfragment (formInput), with {docId} in document paths.
+// docs[].tid/title/headline/docsource, doc HTML and fragment headline documented. Exact meta/date/citation
+// fields, missing-doc signal, charges and licence terms unverified. Ambiguous replies fail, never not_found.
+export interface IkConfig {
+  baseUrl: string; paths: Record<IkOperation, string>; timeoutMs: number; attribution: IkAttribution;
+  terms: { approved: boolean; allowModelTransfer: boolean; allowSessionCache: boolean };
+}
+export type ParseIkConfig = (raw: string | undefined) => IkConfig | null;                        // upstream/indianKanoon.ts
+export type IkUpstream<T> = { kind: 'found'; value: T } | { kind: 'not_found'; charged: boolean | 'unknown' }
+  | { kind: 'failed'; reason: 'http_error' | 'timeout' | 'network' | 'bad_response'; charged: boolean | 'unknown' };
+export interface IkApi { search(q: string, page: number): Promise<IkUpstream<IkSearchHit[]>>; meta(docId: string): Promise<IkUpstream<IkDocMeta>>;
+  doc(docId: string): Promise<IkUpstream<{ meta: IkDocMeta; text: string }>>; fragment(docId: string, q: string): Promise<IkUpstream<string[]>> }
+export type CreateIkApi = (d: { token: string; config: IkConfig; fetchImpl: typeof fetch }) => IkApi;   // upstream/indianKanoon.ts
+export type HtmlToText = (html: string) => string;                                                    // upstream/indianKanoon.ts
+// One claimIk at the price upper bound before any lookup. Settle full if charged/unknown, zero if known free.
+// Cap → 429, unavailable ledger → 503. Only a definite miss returns 200 found:false (search: empty hits).
+// Reject unapproved terms. Send attribution and permissions on successes; return plain text only.
+export interface IkRouteDeps extends RouteDepsBase { ik: IkApi | null; config: IkConfig | null; prices: Prices | null; ikCost: IkCostFn }
+export type HandleIk = (req: Request, env: Env, deps: IkRouteDeps, op: IkOperation) => Promise<Response>; // routes/ik.ts
