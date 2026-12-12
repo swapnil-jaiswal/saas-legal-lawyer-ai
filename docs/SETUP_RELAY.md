@@ -9,6 +9,20 @@ Two rules before you start:
   Cloudflare's secret settings only.
 - You deploy. The build session does not log in to Cloudflare and does not deploy.
 
+The two public addresses are already in the files. The relay is `https://arzi-relay.arzisupport.workers.dev`, set
+in the `[env.production]` block of `apps/relay/wrangler.toml`; the site is `https://arzi-cjf.pages.dev`, the one
+origin that block allows. `apps/web/.env.production` points the site at the relay. Nothing is deployed yet.
+
+Four things are still yours to fill in, in this order:
+
+1. The two KV namespace ids, from step 2.
+2. `GOOGLE_CLIENT_ID` in the production block, from step 5.
+3. The two secrets, from step 5.
+4. `VITE_GOOGLE_CLIENT_ID` for the site, from step 10.
+
+Production has its own block, so every command below carries `--env production`. Wrangler carries no variables and
+no bindings into an environment, so a command without that flag acts on the local top level instead.
+
 Cloudflare changes its screens from time to time. Each step below says which page of the current Cloudflare
 documentation to check, so you read the current wording rather than an old screen name.
 
@@ -27,19 +41,23 @@ After that, every command below is run from the relay folder:
     cd apps/relay
 
 `npx wrangler` is the Cloudflare command line tool, installed by the step above. Run `npx wrangler login`
-once on your own machine. Check the current commands on the Wrangler commands page:
+once on your own machine. From here on, every command carries `--env production`, which is what selects the
+production block in `apps/relay/wrangler.toml`; the top level above it stays for local work. Check the current
+commands on the Wrangler commands page:
 https://developers.cloudflare.com/workers/wrangler/commands/
 
 ## 2. Create the two KV namespaces
 
 The relay uses two key-value stores: one for the approved email list, one for the drafting prompts.
 
-    npx wrangler kv namespace create ARZI_KV
-    npx wrangler kv namespace create ARZI_PROMPTS
+    npx wrangler kv namespace create ARZI_KV --env production
+    npx wrangler kv namespace create ARZI_PROMPTS --env production
 
-Each command prints an id. Open `apps/relay/wrangler.toml` and replace the two placeholder ids
-(`placeholder-arzi-kv-id` and `placeholder-arzi-prompts-id`) with the real ones. Keep that change on your
-machine only and do not commit it: the repository keeps placeholders, because the repository is public.
+Each command prints an id. Open `apps/relay/wrangler.toml`, find the `[env.production]` block near the bottom, and
+replace the two placeholder ids there (`placeholder-arzi-kv-id` and `placeholder-arzi-prompts-id`) with the real
+ones. Production has a block of its own, and only a command carrying `--env production` reads it. The top level
+keeps its placeholders: that is the local run, which needs no real store. Keep the change on your machine only and
+do not commit it, because the repository is public.
 
 Verify against the KV command reference: https://developers.cloudflare.com/kv/reference/kv-commands/
 
@@ -48,10 +66,11 @@ Verify against the KV command reference: https://developers.cloudflare.com/kv/re
 Only approved emails may use the relay, and each approval belongs to one Google account. The key is `allow:`
 followed by the address in lower case, and the value can be any short word.
 
-Every command below carries `--remote`, because without it the installed Wrangler works on a local copy of the
-namespace and the change never reaches the deployed relay.
+Every command below carries `--env production` and `--remote`. The first reads the production block in
+`apps/relay/wrangler.toml`; without the second, the installed Wrangler works on a local copy of the namespace and
+the change never reaches the deployed relay.
 
-    npx wrangler kv key put --binding ARZI_KV --remote "allow:advocate@example.com" "approved"
+    npx wrangler kv key put --binding ARZI_KV --env production --remote "allow:advocate@example.com" "approved"
 
 Use each person's own address in place of the placeholder.
 
@@ -84,37 +103,37 @@ the start.
 
 To see who is approved, and what each approval is bound to:
 
-    npx wrangler kv key list --binding ARZI_KV --prefix "allow:" --remote
-    npx wrangler kv key list --binding ARZI_KV --prefix "bind:" --remote
+    npx wrangler kv key list --binding ARZI_KV --prefix "allow:" --env production --remote
+    npx wrangler kv key list --binding ARZI_KV --prefix "bind:" --env production --remote
 
 The prompts namespace is read the same way:
 
-    npx wrangler kv key list --binding ARZI_PROMPTS --remote
+    npx wrangler kv key list --binding ARZI_PROMPTS --env production --remote
 
 To remove someone, delete the approval. That is all: the relay never writes it back, so access ends even if a
 cached read of the old value is still being served when the deletion lands.
 
-    npx wrangler kv key delete --binding ARZI_KV --remote "allow:advocate@example.com"
+    npx wrangler kv key delete --binding ARZI_KV --env production --remote "allow:advocate@example.com"
 
 The list command then proves the removal, on the deployed namespace:
 
-    npx wrangler kv key list --binding ARZI_KV --prefix "allow:" --remote
+    npx wrangler kv key list --binding ARZI_KV --prefix "allow:" --env production --remote
 
 To hand an address to another Google account, the order matters. A relay that is still serving the old approval
 while the binding is already gone would bind the address to the next account that signs in. So the approval goes
 first, and the binding waits until no relay can still see that approval. First, delete the approval, then wait
 five minutes:
 
-    npx wrangler kv key delete --binding ARZI_KV --remote "allow:advocate@example.com"
+    npx wrangler kv key delete --binding ARZI_KV --env production --remote "allow:advocate@example.com"
 
 Second, delete the binding:
 
-    npx wrangler kv key delete --binding ARZI_KV --remote "bind:advocate@example.com"
+    npx wrangler kv key delete --binding ARZI_KV --env production --remote "bind:advocate@example.com"
 
 Third, list both prefixes and check that neither key is there:
 
-    npx wrangler kv key list --binding ARZI_KV --prefix "allow:" --remote
-    npx wrangler kv key list --binding ARZI_KV --prefix "bind:" --remote
+    npx wrangler kv key list --binding ARZI_KV --prefix "allow:" --env production --remote
+    npx wrangler kv key list --binding ARZI_KV --prefix "bind:" --env production --remote
 
 Fourth, approve the address again with the new account's Google id in the record, so that no sign-in can choose
 the account. Write the record to a file on your own machine, outside this repository, named `binding.json`:
@@ -123,7 +142,7 @@ the account. Write the record to a file on your own machine, outside this reposi
 
 Then put it in from that file:
 
-    npx wrangler kv key put --binding ARZI_KV --remote "allow:advocate@example.com" --path binding.json
+    npx wrangler kv key put --binding ARZI_KV --env production --remote "allow:advocate@example.com" --path binding.json
 
 A file passed with `--path` works in every shell, Windows PowerShell 5.1 included. Delete the file afterwards.
 
@@ -154,11 +173,16 @@ That page also describes a newer `exports` field. Both ways work, and this repos
 Secrets are the API keys. They are encrypted, and they can never be read back, so keep your own copy
 somewhere safe. Use the secret command for each name the relay needs:
 
-    npx wrangler secret put ANTHROPIC_API_KEY
-    npx wrangler secret put INDIAN_KANOON_API_TOKEN
+    npx wrangler secret put ANTHROPIC_API_KEY --env production
+    npx wrangler secret put INDIAN_KANOON_API_TOKEN --env production
 
 The command asks for the value and hides it as you type. Never put the value on the command line, and never
-paste it into this repository.
+paste it into this repository. Always set a secret with `--env production`, so that it lands on the environment
+the production deploy publishes; a secret set without the flag is not part of that environment.
+
+`GOOGLE_CLIENT_ID` is not a secret: a client id is public, and the production value is the plain variable in the
+`[env.production]` block. Replace the placeholder there with the id from your Google OAuth client. While it is
+still the placeholder, every sign-in is refused with 401 `unauthenticated`.
 
 These are the only two secrets the relay reads. Every other value — the limits, the model configuration, the
 prices and the Indian Kanoon configuration — is a plain variable in `apps/relay/wrangler.toml`, because none of
@@ -208,7 +232,7 @@ Each value is one JSON object:
 Put a record in with the same command as step 3, using the `ARZI_PROMPTS` binding. Keep the record as a JSON
 file on your own machine, outside this repository, and pass the file:
 
-    npx wrangler kv key put --binding ARZI_PROMPTS --remote "prompt:extract" --path prompt-extract.json
+    npx wrangler kv key put --binding ARZI_PROMPTS --env production --remote "prompt:extract" --path prompt-extract.json
 
 A file passed with `--path` is the form that works in every shell, including Windows PowerShell 5.1, where
 quotes escaped with backslashes are not read the way a Unix shell reads them. Delete the files when you are
@@ -277,11 +301,17 @@ can never spend money.
 
 ## 8. Allowed origins
 
-The site may only call the relay from addresses on the allowed list. `ALLOWED_ORIGINS` in
-`apps/relay/wrangler.toml` is a comma-separated list of full origins, scheme included, with no trailing
-slash. The file already allows the local development addresses. Add your site address, for example:
+The site may only call the relay from addresses on the allowed list. `ALLOWED_ORIGINS` is a comma-separated list
+of full origins, scheme included, with no trailing slash, and it is set twice:
 
-    ALLOWED_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173,https://app.example.com"
+- the top level allows the local development addresses, `http://localhost:5173` and `http://127.0.0.1:5173`,
+- `[env.production]` allows exactly the public site, `https://arzi-cjf.pages.dev`, and nothing else. No localhost
+  is there: a development machine talks to `npx wrangler dev`, which runs the top level.
+
+Production is deployed with `--env production`, so the production block is the one that answers. Add an origin to
+that block only when the site moves to another address, and keep one origin per address:
+
+    ALLOWED_ORIGINS = "https://arzi-cjf.pages.dev,https://another.example.com"
 
 A request from any other origin gets a 403 and no permission header, so the browser blocks the answer.
 
@@ -310,35 +340,45 @@ settles. The reservation then stays counted in full, so a month's spend never pa
 
 ## 10. First deploy
 
-Check the build without publishing anything:
+Check the production settings without publishing anything. This reads `[env.production]`, uploads nothing and
+needs no login. Put the output folder anywhere outside this repository and delete it afterwards:
 
-    npm run build
+    npx wrangler deploy --env production --dry-run --outdir /tmp/arzi-relay-dry-run
 
-This runs a dry run: it uploads nothing and needs no login. Then publish:
+The report lists the bindings it found. It must name `USAGE_LEDGER`, `ARZI_KV`, `ARZI_PROMPTS`, and
+`ALLOWED_ORIGINS` with `https://arzi-cjf.pages.dev`. Then publish the production environment:
 
-    npx wrangler deploy
+    npx wrangler deploy --env production
 
-The first deploy creates the Worker and the Durable Object database. A Worker that is not published on a
-`workers.dev` address (`workers_dev = false` in `apps/relay/wrangler.toml`) needs an address of its own.
-Attach one under Custom Domains or Routes for the Worker:
+Production publishes on its own `workers.dev` address, `https://arzi-relay.arzisupport.workers.dev`, because the
+production block sets `workers_dev = true`. The top level keeps `workers_dev = false`, so a local run is never
+published by accident.
 
+The first deploy creates the Worker and the Durable Object database. The production environment has its own
+database and its own migration entry, so this deploy creates that one. A custom address is optional, and the
+Cloudflare routing page describes where it goes:
 https://developers.cloudflare.com/workers/configuration/routing/custom-domains/
 
-The exact place in the Cloudflare dashboard is described there. Deploy again after adding the address.
+The site itself is built and published separately. The site's build settings are in `apps/web/.env.production`:
+`VITE_RELAY_URL` is the relay address, and `VITE_GOOGLE_CLIENT_ID` is still yours to set. Set it in the hosting's
+build settings (Cloudflare Pages: Settings, then Environment variables, for the production environment) or in a
+local copy of that file, and keep it out of the repository. Until it is set, the production build still builds and
+the app shows its plain "Arzi cannot start" message with the missing setting named, instead of crashing.
 
 ## 11. Check the health route
 
-Open this in a browser or run it with `curl`, using your Worker's own address:
+Open this in a browser or run it with `curl`:
 
-    curl https://relay.example.com/v1/health
+    curl https://arzi-relay.arzisupport.workers.dev/v1/health
 
 A healthy relay answers with a 200 status and a small body:
 
-    {"ok":true,"version":"0.1.0"}
+    {"ok":true,"version":"0.0.0"}
 
-`version` is `RELEASE_VERSION` from `apps/relay/wrangler.toml`. The health route needs no sign-in, no ledger
-and no limits, so it still answers when the rest of the relay is misconfigured. If it does not answer, check
-the deploy output first, then the address, then the Custom Domain record.
+`version` is `RELEASE_VERSION` from `apps/relay/wrangler.toml`, which is the same in both blocks. The health route
+needs no sign-in, no ledger and no limits, so it still answers when the rest of the relay is misconfigured. If it
+does not answer, check the deploy output first, then the address, then the `--env production` flag: a deploy
+without it publishes the top level, which has no public address.
 
 ## 12. What can go wrong
 
@@ -363,8 +403,18 @@ the deploy output first, then the address, then the Custom Domain record.
 ## 13. Later changes
 
 After the first deploy, the usual order is: change `ALLOWED_ORIGINS`, `LIMITS_JSON`, `MODEL_CONFIG_JSON`,
-`PRICES_JSON` or `IK_CONFIG_JSON` in `apps/relay/wrangler.toml`, run `npm run build` to check, then
-`npx wrangler deploy`. Secrets change on their
-own with `npx wrangler secret put`, which publishes a new version immediately.
+`PRICES_JSON` or `IK_CONFIG_JSON` in the `[env.production]` block of `apps/relay/wrangler.toml`, run the dry run
+from section 10 to check it, then publish:
 
-Keep the real ids and the real origins out of the repository, and keep every secret out of it, always.
+    npx wrangler deploy --env production
+
+The four JSON settings and `RELEASE_VERSION` must also stay the same in both blocks, because the file is read as
+one document and a value that drifts would make production behave differently from the tests. The test beside
+`apps/relay/src/wiring.test.ts`, `apps/relay/src/wrangler.test.ts`, fails when one of them drifts.
+
+Secrets change on their own with `npx wrangler secret put <NAME> --env production`, which publishes a new version
+immediately.
+
+Keep the real ids out of the repository, and keep every secret out of it, always. The two public addresses are not
+secrets: they are in `apps/relay/wrangler.toml` and `apps/web/.env.production`, which is why that one file is
+tracked while every other `.env` file stays ignored.

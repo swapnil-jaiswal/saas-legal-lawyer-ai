@@ -26,6 +26,10 @@
  * - Secrets that are encoded, or split across lines or fields.
  * - Files git ignores: a local run covers untracked files git does not ignore,
  *   so an ignored .env is not scanned until it is added.
+ * - An `.env` file that carries only `VITE_` settings is not refused by its
+ *   name: Vite inlines such a value into the browser bundle, so it is public by
+ *   construction. Its text is still scanned, and one other setting restores the
+ *   refusal.
  * - CI runs only after a push, so run this locally before pushing.
  */
 
@@ -549,6 +553,31 @@ export function isSecretFile(path) {
   // A public key is not a secret; it exists to be handed out.
   if (/\.pub$/i.test(name)) return false
   return SECRET_FILE_PATTERNS.some((pattern) => pattern.test(name))
+}
+
+/** A Vite setting, which the build inlines into the browser bundle. */
+const VITE_SETTING_PATTERN = /^VITE_[A-Z0-9_]+$/;
+
+/**
+ * True when the file is an `.env` file that carries nothing but Vite settings.
+ * Vite inlines a `VITE_` value into the browser bundle, so such a value is public
+ * by construction and cannot be a secret: refusing the file by its name would only
+ * stop the site's own addresses from being committed. A file with no assignment,
+ * with any other setting, or with any other name keeps the refusal.
+ */
+function isPublicBuildSettings(path, text) {
+  const fileName = basename(path)
+  if (!/^\.env(?:\.[A-Za-z0-9._-]+)?$/i.test(fileName)) return false
+  const settings = []
+  for (const line of text.split(/\r?\n/)) {
+    const trimmed = line.trim()
+    if (trimmed === '' || trimmed.startsWith('#')) continue
+    const equals = trimmed.indexOf('=')
+    if (equals < 1) return false
+    settings.push(trimmed.slice(0, equals).trim().replace(/^export\s+/, ''))
+  }
+  if (settings.length === 0) return false
+  return settings.every((setting) => VITE_SETTING_PATTERN.test(setting))
 }
 
 /** True when the path is an image or a font shipped in the public folder. */
@@ -1204,9 +1233,11 @@ function isAllowed(finding, allow) {
  * Findings that follow from the file's name alone, plus a binary document's
  * hash so an allow-list entry can be tied to these exact bytes.
  */
-function scanNameRules(path, sha256, allow) {
+function scanNameRules(path, sha256, allow, text = null) {
   const findings = []
-  if (isSecretFile(path)) findings.push({ path, line: 0, rule: RULE.secretFile, match: '' })
+  if (isSecretFile(path) && !(text !== null && isPublicBuildSettings(path, text))) {
+    findings.push({ path, line: 0, rule: RULE.secretFile, match: '' })
+  }
   if (isBinaryDocument(path)) {
     findings.push({ path, line: 0, rule: RULE.binaryDocument, match: '', sha256 })
   }
@@ -1240,7 +1271,7 @@ export function scanText(path, text, allow = []) {
   }
   // Every match is collected first: dedupe happens after the allow-list runs,
   // so an allowed match on a line cannot hide an unallowed one beside it.
-  const candidates = [...scanNameRules(path, hashBytes(text), allow)]
+  const candidates = [...scanNameRules(path, hashBytes(text), allow, text)]
   const scanned = isRootLockfile(path) ? maskIntegrityValues(text) : text
   const lineStarts = buildLineStarts(scanned)
 
