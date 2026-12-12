@@ -172,7 +172,9 @@ export const buildOutgoing: BuildOutgoing = <Op extends keyof OutgoingBodies>(
 
   // E21: a search or fragment query that holds a register name is refused before any
   // substitution. Masking would hide the name behind a token; the rule is not to ask at all.
-  if ((kind === 'search' || kind === 'fragment') && holdsRegisterName(raw.query as string, map)) {
+  // The guard reads the spellings that the plain comparison misses ("ravi-das", a ligature, a joiner).
+  if ((kind === 'search' || kind === 'fragment')
+    && (holdsRegisterName(raw.query as string, map) || findUnmasked(raw.query as string, map).length > 0)) {
     return { ok: false, code: 'unmasked_name', message: QUERY_NAME_MESSAGE };
   }
 
