@@ -90,7 +90,8 @@ describe('backup', () => {
       { schemaVersion: 1, exportedAt: '2030-01-10T12:00:00Z', drafts: [null] },
       { schemaVersion: 1, exportedAt: '2030-01-10T12:00:00Z', drafts: 'none' },
       { schemaVersion: 1, exportedAt: 'not a date', drafts: [] },
-      { schemaVersion: 1, exportedAt: '2030-01-10T12:00:00.0001Z', drafts: [] },
+      { schemaVersion: 1, exportedAt: '2031-02-30T12:00:00Z', drafts: [] },
+      { schemaVersion: 1, exportedAt: '2030-01-10T24:00:00Z', drafts: [] },
       { schemaVersion: 2, exportedAt: '2030-01-10T12:00:00Z', drafts: [] },
       { schemaVersion: 1, exportedAt: '2030-01-10T12:00:00Z', drafts: [{ ...one, schemaVersion: 2 }] },
       { schemaVersion: 1, exportedAt: '2030-01-10T12:00:00Z', drafts: [{ ...one, schemaVersion: undefined }] },
@@ -105,6 +106,25 @@ describe('backup', () => {
       const file = await encryptBackup(value as unknown as BackupPayload, PASSWORD, { iterations: 1000 })
       await expect(decryptBackup(file, PASSWORD)).rejects.toMatchObject({ code: 'bad_format' })
     }
+  })
+
+  it('an export timestamp may carry any number of fraction digits', async () => {
+    for (const exportedAt of ['2030-01-10T12:00:00.0001Z', '2030-01-10T12:00:00.123456789Z', '2030-01-10T12:00:00Z']) {
+      const file = await encryptBackup({ schemaVersion: 1, exportedAt, drafts: [] }, PASSWORD, { iterations: 1000 })
+      await expect(decryptBackup(file, PASSWORD)).resolves.toMatchObject({ exportedAt })
+    }
+  })
+
+  it('an impossible counter on import is refused', async () => {
+    const one = draft('d1')
+    const over = Number.MAX_SAFE_INTEGER + 1
+    const value = {
+      schemaVersion: 1,
+      exportedAt: '2030-01-10T12:00:00Z',
+      drafts: [{ ...one, meta: { ...one.meta, versions: { devA: over }, revision: over } }],
+    }
+    const file = await encryptBackup(value as unknown as BackupPayload, PASSWORD, { iterations: 1000 })
+    await expect(decryptBackup(file, PASSWORD)).rejects.toMatchObject({ code: 'bad_format' })
   })
 
   it('keeps fields it does not know yet', async () => {

@@ -74,12 +74,17 @@ function decodeBase64Url(text: string): Uint8Array | null {
   }
 }
 
-/** A modulus long enough to sign with and an exponent that decodes. Anything else is not a signing key. */
+/** A modulus long enough to sign with and an exponent RSA can use: an odd value above one. */
 function hasUsableMaterial(key: Jwk): boolean {
   const modulus = decodeBase64Url(key.n)
   if (modulus === null || modulus.length < MIN_MODULUS_BYTES) return false
   const exponent = decodeBase64Url(key.e)
-  return exponent !== null && exponent.length >= 1 && exponent.length <= 4
+  if (exponent === null || exponent.length < 1 || exponent.length > 4) return false
+  let value = 0
+  for (const byte of exponent) value = value * 256 + byte
+  // A zero or even exponent cannot verify a signature, and the attempt would surface as a bad signature
+  // instead of the upstream fault it is.
+  return value >= 3 && value % 2 === 1
 }
 
 /** A key we are willing to verify with: RSA, this algorithm, usable for signatures, with sound material. */
@@ -96,6 +101,12 @@ function isUsableKey(key: unknown): key is Jwk {
 /** What a key id resolves to. A matching key we cannot use is an upstream fault, never "no such key". */
 type KeyChoice = { kind: 'ok'; key: Jwk } | { kind: 'missing' } | { kind: 'unusable' }
 
+/**
+ * Key ids that Google's answer held under material we dropped when we read the set. The set is handed on as a
+ * plain array of keys, so this is how a token naming one of them still learns that its key exists and is unusable.
+ */
+const unusableKids = new WeakMap<readonly Jwk[], ReadonlySet<string>>()
+
 /** Picks the one key for this kid. Two keys under one kid is ambiguous, so we refuse to choose. */
 function selectKey(jwks: readonly Jwk[], kid: string): KeyChoice {
   let found: Jwk | null = null
@@ -105,7 +116,9 @@ function selectKey(jwks: readonly Jwk[], kid: string): KeyChoice {
     if (found !== null) return { kind: 'unusable' }
     found = key
   }
-  return found === null ? { kind: 'missing' } : { kind: 'ok', key: found }
+  if (found !== null) return { kind: 'ok', key: found }
+  // The key id may have been in the answer under material we could not use, which parseJwks dropped.
+  return unusableKids.get(jwks)?.has(kid) === true ? { kind: 'unusable' } : { kind: 'missing' }
 }
 
 async function importKey(jwk: Jwk): Promise<CryptoKey | null> {
@@ -131,23 +144,26 @@ async function checkSignature(key: CryptoKey, signature: Uint8Array, input: Uint
 }
 
 /**
- * Reads a JWKS document and keeps the RS256 signing keys. A key that matches a key id but cannot be used as one
- * is an upstream fault, so the whole answer is refused rather than reported as a key we do not have; a repeated
- * key id is refused too.
+ * Reads a JWKS document and keeps the RS256 signing keys. An entry we cannot use is dropped and its key id is
+ * remembered as unusable, so one bad key in Google's set never refuses the others: only a token naming that key
+ * id meets the outage. A repeated key id is kept twice, which selectKey reports as unusable rather than picking
+ * one of the two.
  */
 function parseJwks(body: unknown): Jwk[] {
   if (!isRecord(body) || !Array.isArray(body.keys)) throw new Error('google_jwks_invalid')
   const keys: Jwk[] = []
-  const seenKids = new Set<string>()
+  const dropped = new Set<string>()
   for (const entry of body.keys) {
     if (!isRecord(entry) || !nonEmptyString(entry.kid)) continue
-    if (!isUsableKey(entry)) throw new Error('google_jwks_unusable_key')
+    if (!isUsableKey(entry)) {
+      dropped.add(entry.kid)
+      continue
+    }
     const { kid, n, e } = entry
-    if (seenKids.has(kid)) throw new Error('google_jwks_duplicate_kid')
-    seenKids.add(kid)
     keys.push({ kty: 'RSA', kid, n, e, alg: ALG, use: 'sig' })
   }
   if (keys.length === 0) throw new Error('google_jwks_empty')
+  unusableKids.set(keys, dropped)
   return keys
 }
 
@@ -156,6 +172,8 @@ interface KeyCache { keys: Jwk[]; expiresAtMs: number }
 /** The last answer from Google, and when the last attempt was made, whichever way it went. */
 let keyCache: KeyCache | null = null
 let lastAttemptMs = 0
+/** The fetch running right now, so every caller that arrives meanwhile waits for that one answer. */
+let inFlight: Promise<KeyCache> | null = null
 
 /** The answer's Cache-Control max-age, kept between five minutes and six hours. */
 function keyTtlMs(headers: Headers): number {
@@ -183,14 +201,26 @@ async function loadJwks(nowMs: number): Promise<KeyCache> {
 /**
  * Google's key set, kept in memory for the max-age of its answer (at least five minutes, at most six hours).
  * A refresh asks for a new set at once, because a rotated key id must work immediately, but no attempt is made
- * within a minute of the last one. A failed fetch is never a reason to drop keys that are still valid.
+ * within a minute of the last one. A failed fetch is never a reason to drop keys that are still valid, and a
+ * caller that arrives while a fetch is running waits for that fetch instead of starting a second one.
  */
 export const fetchGoogleJwks: FetchGoogleJwks = async (refresh = false) => {
   const nowMs = Date.now()
   const cached = keyCache
   const stillValid = cached !== null && nowMs < cached.expiresAtMs
   if (cached !== null && stillValid && (!refresh || nowMs - lastAttemptMs < MIN_REFRESH_INTERVAL_MS)) {
+    // The keys in hand answer this call: the same array, so the caller can tell no new set arrived.
     return cached.keys
+  }
+  if (inFlight !== null) {
+    // One fetch, shared: starting a second would be refused by the minute limit, and refusing here would turn
+    // a healthy fetch into an outage for everybody who arrived while it ran.
+    try {
+      return (await inFlight).keys
+    } catch (error) {
+      if (cached !== null && stillValid) return cached.keys
+      throw error
+    }
   }
   if (lastAttemptMs !== 0 && nowMs - lastAttemptMs < MIN_REFRESH_INTERVAL_MS) {
     // Too soon to ask again: the keys in hand if they are still valid, otherwise an upstream failure.
@@ -198,13 +228,18 @@ export const fetchGoogleJwks: FetchGoogleJwks = async (refresh = false) => {
     throw new Error('google_jwks_throttled')
   }
   lastAttemptMs = nowMs
-  try {
-    const next = await loadJwks(nowMs)
+  const running = loadJwks(nowMs).then((next) => {
     keyCache = next
-    return next.keys
+    return next
+  })
+  inFlight = running
+  try {
+    return (await running).keys
   } catch (error) {
     if (cached !== null && stillValid) return cached.keys
     throw error
+  } finally {
+    if (inFlight === running) inFlight = null
   }
 }
 
@@ -246,10 +281,12 @@ export const verifyGoogleIdToken: VerifyGoogleIdToken = async (token, deps) => {
 
   let choice = selectKey(held, header.kid)
   if (choice.kind === 'missing') {
-    // A key id Google has just rotated in: ask for the set again at once. The source answers from the keys it
-    // already holds rather than fetching twice within a minute.
+    // A key id Google has just rotated in: ask for the set again at once. The source answers with the very
+    // array it already holds when it cannot fetch (the minute limit, or a failed fetch), and with a new array
+    // when it has fetched. Only a new set can tell us the key id is not published.
     const fresh = await loadKeys(true)
-    if (fresh !== null) choice = selectKey(fresh, header.kid)
+    if (fresh === null || fresh === held) return fail('keys_unavailable')
+    choice = selectKey(fresh, header.kid)
   }
   // A matching key we cannot use is Google's fault, not the holder's: 503, never a bad signature.
   if (choice.kind === 'unusable') return fail('keys_unavailable')

@@ -118,15 +118,52 @@ export const ikSpendCheck: IkSpendCheckFn = (record, limits, costMicroUsd) => {
     : { ok: true, countsNew: false }
 }
 
+/** A price as it is written in decimal: digits, then how many of them are past the point. */
+const DECIMAL = /^(\d+)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/
+
+const ZERO = BigInt(0)
+const ONE = BigInt(1)
+const TEN = BigInt(10)
+const MAX_EXACT_MICRO_USD = BigInt(Number.MAX_SAFE_INTEGER)
+
+interface PriceTerm { count: bigint; units: bigint; scale: number }
+
 /**
- * Cost in micro-USD, rounded up so a reservation never undershoots. Rounding up is done on the computed
- * cost itself: any intermediate rounding could turn a cost just past a whole micro-USD back down to it.
+ * One price read as the decimal it is, as units / 10^scale: no binary fraction is involved, so 0.07 and
+ * 0.000003 are exactly the numbers the config holds. A price that is not a decimal at all is a broken config.
+ */
+function priceTerm(count: number, price: number): PriceTerm {
+  const valid = typeof count === 'number' && Number.isSafeInteger(count) && count >= 0
+  if (!valid || typeof price !== 'number' || !Number.isFinite(price) || price < 0) {
+    throw new Error('invalid cost input')
+  }
+  const match = DECIMAL.exec(String(price))
+  if (match === null) throw new Error('invalid cost input')
+  const [, whole = '0', fraction = '', exponent = '0'] = match
+  return { count: BigInt(count), units: BigInt(whole + fraction), scale: fraction.length - Number(exponent) }
+}
+
+/**
+ * Cost in micro-USD, rounded up so a reservation never undershoots.
  *
- * Tokens times USD per million tokens is already micro-USD: (tokens / 1e6) USD
- * times 1e6.
+ * Tokens times USD per million tokens is already micro-USD: (tokens / 1e6) USD times 1e6. The arithmetic is
+ * exact, on whole numbers, because a price with six decimals is a whole number of millionths and the rounding
+ * up happens once, on the sum: 100 tokens at 0.07 USD per million is exactly 7 micro-USD, not 7.000000000000001,
+ * and 1.0000001 rounds up to 2.
  */
 export const costMicroUsd: CostMicroUsdFn = (usage, price) => {
-  const total = usage.inputTokens * price.inputUsdPerMTok + usage.outputTokens * price.outputUsdPerMTok
-  if (!Number.isFinite(total) || total < 0) throw new Error('invalid cost input')
-  return Math.ceil(total)
+  const terms = [
+    priceTerm(usage.inputTokens, price.inputUsdPerMTok),
+    priceTerm(usage.outputTokens, price.outputUsdPerMTok),
+  ]
+  const scale = Math.max(0, ...terms.map((term) => term.scale))
+  let total = ZERO
+  for (const term of terms) {
+    // Bring every term to the same number of decimal places, then add them as whole numbers.
+    total += term.count * term.units * TEN ** BigInt(scale - term.scale)
+  }
+  const divisor = TEN ** BigInt(scale)
+  const microUsd = divisor === ONE ? total : (total + divisor - ONE) / divisor
+  if (microUsd > MAX_EXACT_MICRO_USD) throw new Error('cost is past the largest exact whole number of micro-USD')
+  return Number(microUsd)
 }

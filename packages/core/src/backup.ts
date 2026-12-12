@@ -1,6 +1,6 @@
 import type { BackupError, BackupErrorCode, BackupFileV1, BackupPayload, DraftMeta } from './types'
 import type { DecryptBackupFn, EncryptBackupFn } from './signatures'
-import { isIsoDateTime, validateMeta } from './drafts'
+import { isIsoTimestamp, validateMeta } from './drafts'
 
 const FORMAT = 'arzi-backup'
 const VERSION = 1
@@ -63,7 +63,8 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 function checkPayload(payload: unknown): BackupPayload {
   const unreadable = 'backup contents are not readable'
   if (!isPlainObject(payload) || payload.schemaVersion !== 1) fail('bad_format', unreadable)
-  if (!isIsoDateTime(payload.exportedAt)) fail('bad_format', unreadable)
+  // The export time may carry any number of fraction digits, but it must be a real date and time.
+  if (!isIsoTimestamp(payload.exportedAt)) fail('bad_format', unreadable)
   if (!Array.isArray(payload.drafts)) fail('bad_format', unreadable)
   for (const draft of payload.drafts) {
     if (!isPlainObject(draft) || draft.schemaVersion !== 1) fail('bad_format', unreadable)

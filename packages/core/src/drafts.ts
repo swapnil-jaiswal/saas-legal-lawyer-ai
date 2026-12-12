@@ -6,8 +6,10 @@ import { sha256Mark } from './hash'
 export const ORDER_NOTE_MAX = 280
 
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/
-// Milliseconds at most: Date.parse drops anything finer, so a finer stamp would compare as the same instant.
-const ISO_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/
+// A draft's own stamps keep milliseconds at most: Date.parse drops anything finer, so a finer stamp would
+// compare as the same instant. A backup's export time has no such use and is checked by isIsoTimestamp.
+const ISO_DATE_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,3})?Z$/
+const ISO_TIMESTAMP = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?Z$/
 
 export const isIsoDate = (value: unknown): value is IsoDate => {
   if (typeof value !== 'string') return false
@@ -20,8 +22,28 @@ export const isIsoDate = (value: unknown): value is IsoDate => {
   return utc.getUTCFullYear() === year && utc.getUTCMonth() === month - 1 && utc.getUTCDate() === day
 }
 
-export const isIsoDateTime = (value: unknown): value is IsoDateTime =>
-  typeof value === 'string' && ISO_DATE_TIME.test(value) && !Number.isNaN(Date.parse(value))
+/** A clock time that exists: a day has no hour 24 and no minute 60. */
+const isRealClockTime = (hour: string, minute: string, second: string): boolean =>
+  Number(hour) <= 23 && Number(minute) <= 59 && Number(second) <= 59
+
+const matchesExactInstant = (match: RegExpExecArray): boolean => {
+  const [, year = '', month = '', day = '', hour = '', minute = '', second = ''] = match
+  return isIsoDate(`${year}-${month}-${day}`) && isRealClockTime(hour, minute, second)
+}
+
+export const isIsoDateTime = (value: unknown): value is IsoDateTime => {
+  if (typeof value !== 'string') return false
+  const match = ISO_DATE_TIME.exec(value)
+  // The date and the time must both exist in the calendar: 2031-02-30 and 24:00 are not instants.
+  return match !== null && matchesExactInstant(match)
+}
+
+/** A backup's export time: any number of fraction digits, and a date and time that exist in the calendar. */
+export const isIsoTimestamp = (value: unknown): value is IsoDateTime => {
+  if (typeof value !== 'string') return false
+  const match = ISO_TIMESTAMP.exec(value)
+  return match !== null && matchesExactInstant(match)
+}
 
 // YYYY-MM-DD strings sort and compare as dates, so day arithmetic stays in UTC.
 const addDays = (date: IsoDate, days: number): IsoDate => {
@@ -73,8 +95,31 @@ export const sortDrafts: SortDraftsFn = (drafts) => {
 const isCountMap = (value: unknown): value is Record<string, number> =>
   value !== null && typeof value === 'object' && !Array.isArray(value)
 
-const sumVector = (versions: Record<string, number>): number =>
-  Object.values(versions).reduce((total, count) => total + count, 0)
+/** A count is a whole number of at least one that can be added to exactly, which plain integers are not. */
+const isExactCount = (count: unknown): count is number =>
+  typeof count === 'number' && Number.isSafeInteger(count) && count >= 1
+
+const SUM_TOO_LARGE = 'versions add up beyond the largest exact whole number'
+
+/**
+ * The sum of the counts, or null when it leaves the exactly countable whole numbers. Past that point adding one
+ * to a number does not change it, so a revision there would stop moving and a save would stand still.
+ */
+const exactSum = (versions: Record<string, number>): number | null => {
+  let total = 0
+  for (const count of Object.values(versions)) {
+    total += count
+    if (!Number.isSafeInteger(total)) return null
+  }
+  return total
+}
+
+/** The revision of a vector. A sum that cannot be exact is an error, never a number that stands still. */
+const sumVector = (versions: Record<string, number>): number => {
+  const total = exactSum(versions)
+  if (total === null) throw new Error(SUM_TOO_LARGE)
+  return total
+}
 
 export const validateMeta: ValidateMetaFn = (meta) => {
   const errors: string[] = []
@@ -97,17 +142,24 @@ export const validateMeta: ValidateMetaFn = (meta) => {
   // Only a clean vector can be summed, so the sum check is skipped when the counts are wrong.
   if (!isCountMap(meta.versions)) {
     errors.push('versions is required')
-  } else if (!Object.values(meta.versions).every((count) => Number.isInteger(count) && count > 0)) {
+  } else if (!Object.values(meta.versions).every(isExactCount)) {
     errors.push('versions counts must be positive whole numbers')
-  } else if (meta.revision !== sumVector(meta.versions)) {
-    errors.push('revision does not equal the sum of versions')
+  } else {
+    const sum = exactSum(meta.versions)
+    if (sum === null) errors.push(SUM_TOO_LARGE)
+    else if (meta.revision !== sum) errors.push('revision does not equal the sum of versions')
   }
   return errors
 }
 
 // The revision is derived from the vector, not carried across, so it always matches the sum.
 export const bumpVersion: BumpVersionFn = (meta, device, now) => {
-  const versions = { ...meta.versions, [device]: (meta.versions[device] ?? 0) + 1 }
+  const saved = (meta.versions[device] ?? 0) + 1
+  // A count past the exactly countable whole numbers cannot be told from the same number plus one, so a save
+  // there would advance nothing. It throws instead of standing still, and the sum check below covers the
+  // revision, which can leave the range while each count is still exact.
+  if (!Number.isSafeInteger(saved)) throw new Error('a version count cannot go past the largest exact whole number')
+  const versions = { ...meta.versions, [device]: saved }
   return { ...meta, versions, revision: sumVector(versions), updatedAt: now }
 }
 

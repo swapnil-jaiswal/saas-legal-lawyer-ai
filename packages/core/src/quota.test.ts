@@ -136,4 +136,28 @@ describe('costMicroUsd', () => {
     // An exact whole number is not rounded up further.
     expect(costMicroUsd({ inputTokens: 1, outputTokens: 0 }, { inputUsdPerMTok: 2, outputUsdPerMTok: 0 })).toBe(2)
   })
+
+  it('counts exactly, with no float noise in either direction', () => {
+    // 100 tokens at 0.07 USD per million is exactly 7 micro-USD, not 7.000000000000001.
+    expect(costMicroUsd({ inputTokens: 100, outputTokens: 0 }, { inputUsdPerMTok: 0.07, outputUsdPerMTok: 0 })).toBe(7)
+    // The finest a price is given in: six decimals.
+    expect(costMicroUsd({ inputTokens: 1_000_000, outputTokens: 0 }, { inputUsdPerMTok: 0.000003, outputUsdPerMTok: 0 })).toBe(3)
+    expect(costMicroUsd({ inputTokens: 3, outputTokens: 0 }, { inputUsdPerMTok: 0.333333, outputUsdPerMTok: 0 })).toBe(1)
+    // The two sides are added before the single rounding up.
+    expect(costMicroUsd({ inputTokens: 4, outputTokens: 4 }, { inputUsdPerMTok: 0.1, outputUsdPerMTok: 0.1 })).toBe(1)
+  })
+
+  it('bad cost input throws', () => {
+    expect(() => costMicroUsd({ inputTokens: -1, outputTokens: 0 }, { inputUsdPerMTok: 1, outputUsdPerMTok: 1 }))
+      .toThrow('invalid cost input')
+    expect(() => costMicroUsd({ inputTokens: 1.5, outputTokens: 0 }, { inputUsdPerMTok: 1, outputUsdPerMTok: 1 }))
+      .toThrow('invalid cost input')
+    expect(() => costMicroUsd({ inputTokens: 1, outputTokens: 0 }, { inputUsdPerMTok: Number.NaN, outputUsdPerMTok: 0 }))
+      .toThrow('invalid cost input')
+    expect(() => costMicroUsd({ inputTokens: 1, outputTokens: 0 }, { inputUsdPerMTok: -0.5, outputUsdPerMTok: 0 }))
+      .toThrow('invalid cost input')
+    // A cost past the exactly countable whole numbers is refused, not rounded to something.
+    expect(() => costMicroUsd({ inputTokens: Number.MAX_SAFE_INTEGER, outputTokens: 0 }, { inputUsdPerMTok: 1000, outputUsdPerMTok: 0 }))
+      .toThrow(/largest exact whole number/)
+  })
 })

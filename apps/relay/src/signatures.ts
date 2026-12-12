@@ -2,8 +2,10 @@ import type { MonthKey, UsageRecord, Limits, UsageKind, QuotaDenyReason } from '
 import type { Env } from './env';
 export interface Jwk { kty: 'RSA'; kid: string; n: string; e: string; alg?: string; use?: string }
 export interface VerifiedIdentity { email: string; sub: string }   // email lowercased
-// keys_unavailable: Google's keys could not be fetched (fetchJwks threw). The router answers 503 upstream_unavailable,
-// never 401, and the site must not sign the user out on it. Every other failure is 401 unauthenticated.
+// keys_unavailable: Google's keys could not be fetched, or a key id could not be looked for because no new set
+// could be fetched (a failed fetch, the minute limit, or a fetch already in flight). The router answers 503
+// upstream_unavailable, never 401, and the site must not sign the user out on it. unknown_kid is only for a key
+// id that is missing from a set that WAS fetched: any other failure is 401 unauthenticated.
 export type VerifyFailure = 'missing' | 'malformed' | 'bad_signature' | 'unknown_kid' | 'expired' | 'wrong_audience' | 'wrong_issuer'
   | 'email_unverified' | 'keys_unavailable';
 export type VerifyResult = { ok: true; identity: VerifiedIdentity } | { ok: false; reason: VerifyFailure };
@@ -11,12 +13,16 @@ export interface VerifyDeps { clientId: string; nowMs(): number; fetchJwks(refre
 export type VerifyGoogleIdToken = (token: string | null, deps: VerifyDeps) => Promise<VerifyResult>; // auth.ts: verifyGoogleIdToken
 // refresh: ask for a new key set now, as a rotated key id needs it. The source keeps Google's answer for its
 // max-age (at least five minutes, at most six hours) and may answer a refresh from the keys it already holds.
+// It answers with the VERY SAME ARRAY it holds when no new set arrived (the minute limit, a failed fetch), and
+// with a new array only when it really fetched, so a caller can tell the two apart. Callers that arrive while a
+// fetch is running share that fetch rather than starting a second one.
 export type FetchGoogleJwks = (refresh?: boolean) => Promise<Jwk[]>;                                // auth.ts: fetchGoogleJwks
-// Approved emails only (Workers KV, ARZI_KV). Compared lowercased. One Google account per approved email: the
-// record in KV is JSON and, once bound, carries the Google `sub` of the account it was approved for. A record with
-// a `sub` allows that sub only; any other sub gets the same answer as an email that is not on the list. A record
-// without one is bound by the first approved sign-in, which writes the sub in and is allowed. A store that cannot
-// be read or written throws, and that is never answered as "not approved". An email or a sub is never logged.
+// Approved emails only (Workers KV, ARZI_KV). Compared lowercased. One Google account per approved email, kept
+// in TWO keys, both under the lowercased address: `allow:` is the owner's approval (a short word, or JSON, and a
+// `sub` inside it wins and is the binding); `bind:` holds {"sub": "..."} and is the only key this store writes.
+// Allowed means: `allow:` exists AND (`bind:` names this sub, or nothing is bound yet and this call wrote it).
+// A store that cannot be read or written throws, and that is never answered as "not approved". An email or a
+// sub is never logged.
 export interface AllowList { isAllowed(email: string, sub: string): Promise<boolean> }
 export type CreateKvAllowList = (kv: KVNamespace) => AllowList;            // allowList.ts: createKvAllowList
 // Usage counters, counted matter ids and the spend ledger live together in ONE SQLite-backed Durable Object
