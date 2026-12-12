@@ -1,0 +1,131 @@
+// What a model answer adds, and how it lands on the newest body. The defect these tests hold down: a runner returns
+// its snapshot of the matter plus the new part, and copying that back replaces what the advocate typed meanwhile.
+import { describe, expect, it } from 'vitest';
+import type { ChronologyEntry, MatterBodyV1, Question } from '@arzi/core/matter';
+import { extractDelta, withExtractAnswer, withSectionAnswer } from './answerDelta';
+
+const AT = '2026-12-13T10:00:00.000Z';
+const q = (id: string, text: string): Question =>
+  ({ id, origin: 'model', sectionId: 'facts', text, factKey: null, status: 'open', answer: null, createdAt: AT, answeredAt: null });
+
+const base = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({
+  kind: 'matter', version: 1, entryMode: 'interview', impugnedOrder: null, bareFacts: 'typed before the call',
+  reliefSought: '', stay: { sought: false, interimRelief: '' },
+  parties: [{ id: 'pa', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' }],
+  facts: [], chronology: [], annexures: [], interview: [], sections: {}, questions: [], earlierProceedingRefs: [],
+  authorities: [], confirmations: [], ...over,
+});
+
+const chronologyEntry = () => ({ id: 'c1', date: '2026-01-05', event: 'Dismissal', quote: null } as unknown as ChronologyEntry);
+
+const revision = (rev: number, id: string, text: string) => ({ rev, createdAt: AT, paragraphs: [{ id, text, factIds: ['f1'], basis: null }],
+  instruction: null, model: null, promptVersion: null });
+
+describe('withSectionAnswer', () => {
+  it('adds only the new revision and the new questions, so text typed during the call survives', () => {
+    const sent = base();
+    // What runSection returns: the snapshot it was given, plus one revision and one question.
+    const answer: MatterBodyV1 = { ...sent, questions: [q('q1', 'Who served the notice?')],
+      sections: { facts: { sectionId: 'facts', status: 'drafted', currentRev: 1, staleBecause: null, revisions: [revision(1, 'p1', 'Drafted text.')] } } };
+    // The advocate typed a new bare fact while the call ran.
+    const typed: MatterBodyV1 = { ...sent, bareFacts: 'typed during the call' };
+
+    const next = withSectionAnswer(typed, sent, answer, 'facts', 'the matter changed');
+
+    expect(next?.bareFacts).toBe('typed during the call');
+    expect(next?.sections.facts?.revisions).toHaveLength(1);
+    expect(next?.sections.facts?.revisions[0]?.paragraphs[0]?.text).toBe('Drafted text.');
+    expect(next?.questions.map((row) => row.id)).toEqual(['q1']);
+    expect(next?.sections.facts?.status).toBe('drafted');
+  });
+
+  it('numbers the new revision from the highest one stored, never from the snapshot', () => {
+    const sent = base();
+    const answer: MatterBodyV1 = { ...sent,
+      sections: { facts: { sectionId: 'facts', status: 'drafted', currentRev: 1, staleBecause: null, revisions: [revision(1, 'n1', 'first, from the answer')] } } };
+    // Another tab already added revision 2 while the call ran.
+    const current = base({ sections: { facts: { sectionId: 'facts', status: 'drafted', currentRev: 2, staleBecause: null,
+      revisions: [revision(1, 'a1', 'first'), revision(2, 'b1', 'second, made elsewhere')] } } });
+
+    const next = withSectionAnswer(current, sent, answer, 'facts', 'the matter changed');
+
+    expect(next?.sections.facts?.currentRev).toBe(3);
+    expect(next?.sections.facts?.revisions.map((row) => row.rev)).toEqual([1, 2, 3]);
+  });
+
+  it('marks the new section stale when a fact or the register changed while the call ran', () => {
+    const sent = base();
+    const answer: MatterBodyV1 = { ...sent,
+      sections: { facts: { sectionId: 'facts', status: 'drafted', currentRev: 1, staleBecause: null, revisions: [revision(1, 'a1', 'from the old facts')] } } };
+    const factMoved = base({ facts: [{ id: 'f1', text: 'a newer version of the fact', source: 'bare_facts', status: 'confirmed', quote: null, createdAt: AT }] });
+    const partiesMoved = base({ parties: [{ id: 'pa', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: ['Z. Q.'], description: '' }] });
+
+    const staleByFact = withSectionAnswer(factMoved, sent, answer, 'facts', 'the facts changed');
+    const staleByParty = withSectionAnswer(partiesMoved, sent, answer, 'facts', 'the parties changed');
+
+    expect(staleByFact?.sections.facts?.status).toBe('stale');
+    expect(staleByFact?.sections.facts?.staleBecause).toBe('the facts changed');
+    expect(staleByParty?.sections.facts?.status).toBe('stale');
+  });
+
+  it('does not add the same revision twice', () => {
+    const sent = base();
+    const answer: MatterBodyV1 = { ...sent,
+      sections: { facts: { sectionId: 'facts', status: 'drafted', currentRev: 1, staleBecause: null, revisions: [revision(1, 'a1', 'once')] } } };
+    const alreadyThere = base({ sections: { facts: { sectionId: 'facts', status: 'drafted', currentRev: 1, staleBecause: null,
+      revisions: [revision(1, 'a1', 'once')] } } });
+
+    const next = withSectionAnswer(alreadyThere, sent, answer, 'facts', 'changed');
+
+    expect(next?.sections.facts?.revisions).toHaveLength(1);
+  });
+
+  it('an answer with no section is not applied', () => {
+    const sent = base();
+    expect(withSectionAnswer(sent, sent, sent, 'facts', 'changed')).toBeNull();
+  });
+});
+
+describe('withExtractAnswer', () => {
+  it('adds the new facts, chronology entries and questions, and keeps what was typed meanwhile', () => {
+    const sent = base();
+    const answer: MatterBodyV1 = { ...sent, bareFacts: 'typed before the call',
+      facts: [{ id: 'f1', text: 'Zorvan Quillfeather was dismissed.', source: 'bare_facts', status: 'proposed', quote: null, createdAt: AT }],
+      chronology: [chronologyEntry()],
+      questions: [q('q1', 'When was the order served?')] };
+    const typed: MatterBodyV1 = { ...sent, bareFacts: 'typed during the call' };
+
+    const next = withExtractAnswer(typed, sent, answer);
+
+    expect(next.bareFacts).toBe('typed during the call');
+    expect(next.facts.map((row) => row.id)).toEqual(['f1']);
+    expect(next.chronology.map((row) => row.id)).toEqual(['c1']);
+    expect(next.questions.map((row) => row.id)).toEqual(['q1']);
+  });
+
+  it('never repeats a row the newest body already holds', () => {
+    const sent = base();
+    const answer: MatterBodyV1 = { ...sent, facts: [{ id: 'f1', text: 'a fact', source: 'bare_facts', status: 'proposed', quote: null, createdAt: AT }] };
+    const alreadyThere = base({ facts: [{ id: 'f1', text: 'a fact', source: 'bare_facts', status: 'proposed', quote: null, createdAt: AT }] });
+
+    const next = withExtractAnswer(alreadyThere, sent, answer);
+
+    expect(next.facts).toHaveLength(1);
+  });
+
+  it('reports the same delta the runner buried in its answer', () => {
+    const sent = base();
+    const answer: MatterBodyV1 = { ...sent, questions: [q('q1', 'why')] };
+    expect(extractDelta(sent, answer)).toEqual({ kind: 'extract', facts: [], chronology: [], questions: [q('q1', 'why')] });
+  });
+});
+
+describe('rows with the same id are not new', () => {
+  it('a fact whose id the snapshot already had is not added again', () => {
+    const fact = { id: 'f1', text: 'same', source: 'bare_facts' as const, status: 'confirmed' as const, quote: null, createdAt: AT };
+    const sent = base({ facts: [fact] });
+    const answer: MatterBodyV1 = { ...sent, facts: [fact] };
+    const next = withExtractAnswer(sent, sent, answer);
+    expect(next.facts).toHaveLength(1);
+  });
+});

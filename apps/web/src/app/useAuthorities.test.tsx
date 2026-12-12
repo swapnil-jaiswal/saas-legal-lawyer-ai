@@ -1,0 +1,276 @@
+// The Authorities tab hook: the passage states, the confirmation, the gate, the one-row recheck,
+// aborting on unmount and the passage lookup the drafting side uses.
+// Fakes of the core are small and faithful; the real blockUnlisted and
+// downloadGate from @arzi/core are used through the hook.
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { IkDocResponse, IkMetaResponse, SupportCheckRequest } from '@arzi/core/api';
+import type { CitationCheck, CitationConfirmation, CiteOccurrence } from '@arzi/core/citations';
+import type { MaskMap } from '@arzi/core/masking';
+import type * as M from '@arzi/core/matter';
+import type { AuthoritiesOptions } from './useAuthorities';
+import { useAuthorities } from './useAuthorities';
+import type { BuildOutgoing, CallResult, ChecksCore, IkClient, JudgmentCache, OutgoingBody, RunChecks } from '../contract';
+
+const AT = '2026-12-13T10:00:00.000Z';
+const MATTER_ID = '5b0f8a52-4c1e-4c43-9d5e-0a1b2c3d4e5f';
+const PARTS = /zorvan|quillfeather|mirel|tandakar/i;
+const MARK = /\{\{cite:([A-Za-z0-9_-]+)#([A-Za-z0-9_-]+)\}\}/g;
+
+const re = (s: string, f: string) => new RegExp(`(?<![\\w])${s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')}(?![\\w])`, f);
+const deep = (v: unknown, f: (s: string) => string): unknown => typeof v === 'string' ? f(v) : Array.isArray(v) ? v.map((x) => deep(x, f))
+  : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, deep(x, f)])) : v;
+const maskDeep = <T,>(v: T, m: MaskMap) => deep(v, (s) => [...m.entries].sort((a, b) => b.original.length - a.original.length)
+  .reduce((t, e) => t.replace(re(e.original, 'gi'), e.token), s)) as T;
+const findUnmasked = (t: string, m: MaskMap) => m.entries.filter((e) => re(e.original, 'i').test(t)).map((e) => e.original);
+
+const core: ChecksCore = {
+  citeOccurrences: (ps) => ps.flatMap((p) => [...p.text.matchAll(MARK)].map((x, n): CiteOccurrence =>
+    ({ key: `${p.id}:${x[1]}#${x[2]}:${n}`, paragraphId: p.id, authorityId: x[1] ?? '', passageId: x[2] ?? '', start: x.index, end: x.index + x[0].length }))),
+  propositionFor: (text, at) => {
+    let start = 0;
+    const before = text.slice(0, Math.max(0, at));
+    for (let i = before.length - 1; i >= 0; i -= 1) {
+      if ('.!?'.includes(text[i] ?? '') && /\s/.test(text[i + 1] ?? '')) { start = i + 1; break; }
+    }
+    let end = text.length;
+    for (let i = Math.max(0, at); i < text.length; i += 1) {
+      if ('.!?'.includes(text[i] ?? '')) { end = i + 1; break; }
+    }
+    return text.slice(start, end).replace(MARK, '').replace(/\s+/g, ' ').replace(/\s+([.,;:!?])/g, '$1').trim();
+  },
+  identityFromMeta: (_claimed, r) => ({ identity: r.kind === 'found' ? 'found' : r.kind === 'not_found' ? 'not_found' : 'lookup_failed', differingFields: [] }),
+  compareQuotation: (quote, source) => (source.includes(quote) ? { exact: true, firstDifferenceAt: null } : { exact: false, firstDifferenceAt: 0 }),
+  extractQuotations: () => [],
+  parseSupportOutput: (raw) => (raw && typeof raw === 'object' ? raw as M.SupportOutput : null),
+  maskDeep, findUnmasked,
+  buildMaskMapFromParties: (ps) => ({ entries: [...ps].sort((a, b) => a.order - b.order)
+    .flatMap((p, i) => [p.name, ...p.aliases].filter((s) => s.trim()).map((original) => ({ original, token: `[[PARTY_${i + 1}]]` }))) }),
+};
+const build: BuildOutgoing = (op, req, map) => {
+  const json = JSON.stringify(maskDeep(req, map));
+  if (findUnmasked(json, map).length > 0) return { ok: false, code: 'unmasked_name', message: 'refused' };
+  return { ok: true, body: { op, json } as unknown as OutgoingBody<typeof op> };
+};
+
+const SLICE = 'No order of eviction is valid without a hearing';
+const CHANGED = 'No order of eviction is quite without a hearing';
+const paragraphText = `It was held that the order was void {{cite:a1#p1}}.`;
+const docText = (slice: string) => `An introductory paragraph.\n\n${slice}\n\nA closing paragraph.`;
+
+const matter = (text: string, slice: string): M.MatterBodyV1 => {
+  const start = docText(slice).indexOf(slice);
+  return {
+    kind: 'matter', version: 1, entryMode: 'interview', impugnedOrder: null, bareFacts: '', reliefSought: '',
+    stay: { sought: false, interimRelief: '' },
+    parties: [{ id: 'pa', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' }],
+    facts: [], chronology: [], annexures: [], interview: [], questions: [], earlierProceedingRefs: [], confirmations: [],
+    authorities: [{ authority: { id: 'a1', ikDocId: '123456', title: 'Alpha v. Beta', citation: '(2020) 1 ABC 1',
+      court: 'High Court', date: '2020-02-02', fetchedAt: AT }, source: 'search', addedAt: AT, identity: 'found',
+      passages: [{ id: 'p1', start, end: start + slice.length, sha256: '' }] }],
+    sections: { grounds: { sectionId: 'grounds', status: 'drafted', currentRev: 1, staleBecause: null,
+      revisions: [{ rev: 1, createdAt: AT, instruction: null, model: 'm', promptVersion: 'v',
+        paragraphs: [{ id: 'g1', text, factIds: [], basis: null }] }] } },
+  };
+};
+
+const hex = async (text: string): Promise<string> => {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text.normalize('NFC').replace(/\s+/g, ' ').trim()));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
+};
+
+const KEY = 'g1:a1#p1:0';
+const confirmationFor = async (slice: string): Promise<CitationConfirmation> => ({
+  key: KEY, passageId: 'p1', paragraphId: 'g1', authorityId: 'a1', ikDocId: '123456', confirmedAt: AT,
+  paragraphHash: await hex(paragraphText), propositionHash: await hex('It was held that the order was void.'),
+  passageHash: await hex(slice),
+});
+
+const base = { attribution: { text: 'Source: a case-law service', url: 'https://ik.example' }, costMicroUsd: 0,
+  permissions: { allowModelTransfer: true, allowSessionCache: true } };
+const meta = { docId: '123456', title: 'Alpha v. Beta', court: 'High Court', date: '2020-02-02', citations: ['(2020) 1 ABC 1'] };
+const META_OK: CallResult<IkMetaResponse> = { ok: true, data: { ...base, found: true, meta } };
+const FAIL = { ok: false as const, status: 502, code: 'upstream_error' as const, message: 'x', retryable: true };
+
+type DocAnswer = CallResult<IkDocResponse>;
+const docOk = (slice: string): DocAnswer => ({ ok: true, data: { ...base, found: true, meta, text: docText(slice) } });
+
+const deferred = <T,>() => {
+  let resolve!: (v: T) => void;
+  const promise = new Promise<T>((res) => { resolve = res; });
+  return { promise, resolve };
+};
+
+const setup = async (o: { matter?: M.MatterBodyV1; doc?: DocAnswer | (() => Promise<DocAnswer>); runChecksFn?: RunChecks } = {}) => {
+  const m = o.matter ?? matter(paragraphText, SLICE);
+  const stored = new Map<string, { meta: unknown; text: string }>();
+  const cache: JudgmentCache = { get: vi.fn((k: string) => stored.get(k)), set: vi.fn((k: string, v) => void stored.set(k, v)), clear: vi.fn(() => stored.clear()) };
+  const answer = o.doc ?? docOk(SLICE);
+  const ik = { search: vi.fn(), fragment: vi.fn(), meta: vi.fn(async () => META_OK),
+    doc: vi.fn(async () => (typeof answer === 'function' ? answer() : answer)) };
+  const model = { call: vi.fn(async () => ({ ok: true as const, data: { task: 'support_check' as const, requestId: 'r', truncated: false,
+    output: { verdict: 'supports', reason: 'it says so' }, usage: { model: 'light', promptVersion: 'v', inputTokens: 1, outputTokens: 1, costMicroUsd: 1 },
+    drafts: { used: 1, limit: 10, remaining: 9 } } })) };
+  const runChecksFn = o.runChecksFn ?? vi.fn(async () => []) as unknown as RunChecks;
+  const editWith = vi.fn();
+  const options = (next: M.MatterBodyV1): AuthoritiesOptions => ({ matterId: MATTER_ID, matter: next, ik: ik as unknown as IkClient,
+    model: model as never, build, core, runChecksFn, cache, now: () => AT, newId: () => 'new-id',
+    editWith: (change) => { editWith.mock.calls.push([change]); }, refreshMe: () => {} });
+  const hook = renderHook((p: AuthoritiesOptions) => useAuthorities(p), { initialProps: options(m) });
+  return { ...hook, ik, model, cache, runChecksFn, editWith, initial: m, options };
+};
+
+const rowsFor = (m: M.MatterBodyV1, over: Partial<CitationCheck> = {}): CitationCheck[] =>
+  core.citeOccurrences(m.sections.grounds!.revisions[0]!.paragraphs).map((occurrence): CitationCheck => ({
+    occurrence, proposition: 'It was held that the order was void.', identity: 'found', quotation: 'not_applicable',
+    support: 'supported', laterTreatment: 'not_checked', differingFields: [], firstDifferenceAt: null, supportReason: null,
+    supportOutcome: 'supports', passageStatus: 'available', ...over }));
+
+afterEach(() => vi.restoreAllMocks());
+
+describe('useAuthorities: a passage whose text changed (point 1)', () => {
+  it('is a state of its own: the confirmation lapses and the gate blocks', async () => {
+    const m = matter(paragraphText, SLICE);
+    m.authorities[0]!.passages[0]!.sha256 = await hex(SLICE);
+    m.confirmations = [await confirmationFor(SLICE)];
+    const runChecksFn = vi.fn(async (input: { matter: M.MatterBodyV1 }) =>
+      rowsFor(input.matter, { passageStatus: 'changed', quotation: 'not_checked' }));
+    const h = await setup({ matter: m, doc: docOk(CHANGED), runChecksFn: runChecksFn as unknown as RunChecks });
+    await waitFor(() => expect(h.result.current.passagesLoaded).toBe(true));
+    await act(async () => { await h.result.current.runChecksNow(); });
+    await waitFor(() => expect(h.result.current.states.get(KEY)).toBe('lapsed'));
+    expect(h.result.current.passageText(KEY)).toBe(CHANGED);
+    expect(h.result.current.checks[0]?.passageStatus).toBe('changed');
+    expect(h.result.current.gate.allowed).toBe(false);
+    expect(h.result.current.gate.blocking).toContainEqual({ key: KEY, reason: 'lapsed' });
+  });
+
+  it('keeps a confirmation current when the text it reads again is unchanged', async () => {
+    const m = matter(paragraphText, SLICE);
+    m.authorities[0]!.passages[0]!.sha256 = await hex(SLICE);
+    m.confirmations = [await confirmationFor(SLICE)];
+    const h = await setup({ matter: m, doc: docOk(SLICE) });
+    await waitFor(() => expect(h.result.current.states.get(KEY)).toBe('current'));
+    expect(h.result.current.passageText(KEY)).toBe(SLICE);
+  });
+});
+
+describe('useAuthorities: a passage that could not be read this session (point 1)', () => {
+  it('is never shown as found and blocks the download until it is read again', async () => {
+    const m = matter(paragraphText, SLICE);
+    m.authorities[0]!.passages[0]!.sha256 = await hex(SLICE);
+    m.confirmations = [await confirmationFor(SLICE)];
+    const runChecksFn = vi.fn(async (input: { matter: M.MatterBodyV1 }) => rowsFor(input.matter, { passageStatus: 'lookup_failed', support: 'not_checked', supportOutcome: 'lookup_failed' })) as unknown as RunChecks;
+    const h = await setup({ matter: m, doc: FAIL, runChecksFn });
+    await act(async () => { await h.result.current.runChecksNow(); });
+    await waitFor(() => expect(h.result.current.checks[0]?.passageStatus).toBe('lookup_failed'));
+    expect(h.result.current.passageText(KEY)).toBeNull();
+    expect(h.result.current.gate.allowed).toBe(false);
+    expect(h.result.current.gate.blocking).toContainEqual({ key: KEY, reason: 'lookup_failed' });
+  });
+});
+
+describe('useAuthorities: unlisted citations in the current text (point 1)', () => {
+  it('counts a listed citation that stands in the text without a marker', async () => {
+    const citation = ['(2031)', '4', 'ZQX', '912'].join(' ');
+    const m = matter(`The rule in ${citation} applies here {{cite:a1#p1}}.`, SLICE);
+    m.authorities[0]!.authority.citation = citation;
+    m.authorities[0]!.passages[0]!.sha256 = await hex(SLICE);
+    const h = await setup({ matter: m });
+    await waitFor(() => expect(h.result.current.gate.unlisted).toBe(1));
+    expect(h.result.current.gate.allowed).toBe(false);
+    m.earlierProceedingRefs = [citation];
+    h.rerender(h.options({ ...m }));
+    await waitFor(() => expect(h.result.current.gate.unlisted).toBe(0));
+  });
+
+  it('counts a plain unlisted citation the shared scanner finds', async () => {
+    const text = `The rule in ${['(2032)', '4', 'ZQX', '912'].join(' ')} applies here {{cite:a1#p1}}.`;
+    const m = matter(text, SLICE);
+    m.authorities[0]!.passages[0]!.sha256 = await hex(SLICE);
+    const h = await setup({ matter: m });
+    await waitFor(() => expect(h.result.current.gate.unlisted).toBeGreaterThanOrEqual(1));
+    expect(h.result.current.gate.allowed).toBe(false);
+  });
+});
+
+describe('useAuthorities: a result belongs to its own paragraph and revision (point 6)', () => {
+  it('is not shown after the paragraph text changes', async () => {
+    const m = matter(paragraphText, SLICE);
+    const runChecksFn = vi.fn(async (input: { matter: M.MatterBodyV1 }) => rowsFor(input.matter)) as unknown as RunChecks;
+    const h = await setup({ matter: m, runChecksFn });
+    await act(async () => { await h.result.current.runChecksNow(); });
+    await waitFor(() => expect(h.result.current.checks[0]?.identity).toBe('found'));
+
+    const changed = matter('It was held that the order was void throughout {{cite:a1#p1}}.', SLICE);
+    h.rerender(h.options(changed));
+    await waitFor(() => expect(h.result.current.checks[0]?.identity).toBe('not_checked'));
+  });
+
+  it('resolves a marked passage directly by authority and passage id', async () => {
+    const m = matter(paragraphText, SLICE);
+    m.authorities[0]!.passages[0]!.sha256 = await hex(SLICE);
+    const h = await setup({ matter: m });
+    await waitFor(() => expect(h.result.current.passageFor('a1', 'p1')).toBe(SLICE));
+    expect(h.result.current.passageFor('a1', 'missing')).toBeNull();
+    expect(h.result.current.passageFor('missing', 'p1')).toBeNull();
+  });
+});
+
+describe('useAuthorities: a recheck of one row and the paid check (points 5 and 7)', () => {
+  it('runs only that occurrence, and overlapping checks of it are prevented', async () => {
+    const m = matter(`${paragraphText} Again {{cite:a1#p1}}.`, SLICE);
+    const pending = deferred<CitationCheck[]>();
+    const runner = vi.fn(async (_input: unknown, _deps: unknown): Promise<CitationCheck[]> => pending.promise);
+    const h = await setup({ matter: m, runChecksFn: runner as unknown as RunChecks });
+    act(() => { h.result.current.onRecheck(KEY); h.result.current.onRecheck(KEY); });
+    expect(runner).toHaveBeenCalledTimes(1);
+    expect(runner.mock.calls[0]?.[0]).toMatchObject({ only: [KEY], support: true });
+    await act(async () => { pending.resolve([]); });
+  });
+
+  it('runs the local checks without a model call and the support check only when asked', async () => {
+    const m = matter(paragraphText, SLICE);
+    const runner = vi.fn(async (_input: unknown, _deps: unknown): Promise<CitationCheck[]> => []);
+    const h = await setup({ matter: m, runChecksFn: runner as unknown as RunChecks });
+    await act(async () => { await h.result.current.runChecksNow(); });
+    expect(runner.mock.calls[0]?.[0]).toMatchObject({ support: false });
+    await act(async () => { await h.result.current.checkSupport(KEY); });
+    expect(runner.mock.calls[1]?.[0]).toMatchObject({ only: [KEY], support: true });
+    await act(async () => { await h.result.current.checkAll(); });
+    expect(runner.mock.calls[2]?.[0]).toMatchObject({ only: [KEY], support: true });
+  });
+
+  it('offers the exact masked text that would be sent', async () => {
+    const named = 'It was held that Zorvan Quillfeather was not heard {{cite:a1#p1}}.';
+    const m = matter(named, SLICE);
+    m.authorities[0]!.passages[0]!.sha256 = await hex(SLICE);
+    const h = await setup({ matter: m });
+    await waitFor(() => expect(h.result.current.passageFor('a1', 'p1')).toBe(SLICE));
+    const preview = h.result.current.supportPreview(KEY);
+    expect(preview.ok).toBe(true);
+    if (preview.ok) {
+      expect(preview.text).not.toMatch(PARTS);
+      const body = JSON.parse(preview.text) as SupportCheckRequest;
+      expect(body).toMatchObject({ task: 'support_check', passage: SLICE });
+      expect(body.proposition).toContain('[[PARTY_1]]');
+    }
+  });
+});
+
+describe('useAuthorities: the workspace closing (point 3)', () => {
+  it('aborts its own work on unmount and passes the signal to the runner', async () => {
+    const m = matter(paragraphText, SLICE);
+    const held = deferred<CitationCheck[]>();
+    const runner = vi.fn(async (_input: unknown, _deps: unknown): Promise<CitationCheck[]> => held.promise);
+    const h = await setup({ matter: m, runChecksFn: runner as unknown as RunChecks });
+    act(() => { void h.result.current.runChecksNow(); });
+    const signal = (runner.mock.calls[0]?.[1] as { signal?: AbortSignal } | undefined)?.signal;
+    expect(signal?.aborted).toBe(false);
+    h.unmount();
+    expect(signal?.aborted).toBe(true);
+    // The work that was already running finishes on an aborted signal: nothing is applied.
+    await act(async () => { held.resolve([]); });
+    expect(h.result.current.checks[0]?.identity).toBe('not_checked');
+  });
+});

@@ -203,13 +203,20 @@ export interface DraftingCore { buildMaskMapFromParties: typeof K.buildMaskMapFr
   parseSectionOutput: (raw: unknown) => M.SectionOutput | null; parseExtractOutput: (raw: unknown) => M.ExtractOutput | null;
   enforceGrounding: EnforceGroundingFn; groundExtraction: GroundExtractionFn; validateCiteMarkers: typeof C.validateCiteMarkers;
   stripUnlisted: typeof C.stripUnlisted; appendRevision: AppendRevisionFn; catalogue: readonly SectionSpec[] }
-export interface DraftingDeps { client: ModelClient; build: BuildOutgoing; core: DraftingCore; now(): IsoDateTime; newId(): string }
+// signal: the workspace's own AbortController signal (one per workspace). It is checked before a request is built
+// and after every wait; once aborted, no request is sent and nothing is returned for the caller to apply.
+export interface DraftingDeps { client: ModelClient; build: BuildOutgoing; core: DraftingCore; now(): IsoDateTime; newId(): string; signal?: AbortSignal }
 export type DraftingResult = { ok: true; matter: M.MatterBodyV1; usage: ModelUsage; addedQuestions: number }
   | { ok: false; code: ClientErrorCode; message: string; retryable: boolean };
 // Empty register → unmasked_name before any call. Grounding runs on the masked output; ungrounded text becomes a
 // question. Save real names only after unmaskDeep. A new revision holds the whole section.
+// body: the guarded body the advocate already saw in the preview. When it is given, this is the body that is sent
+// byte for byte and no second body is built; when it is absent the runner builds its own (nothing is sent before the
+// preview in the workspace anyway). The result still holds the whole matter built from input.matter; the workspace
+// applies only the part that is new (drafting/answerDelta.ts).
 export type RunSection = (i: { matterId: string; matter: M.MatterBodyV1; sectionId: M.ModelSectionId; instruction: string | null;
-  template: CourtTemplate; passageText(authorityId: string, passageId: string): string | null }, d: DraftingDeps) => Promise<DraftingResult>;
+  template: CourtTemplate; passageText(authorityId: string, passageId: string): string | null;
+  body?: OutgoingBody<'model'> }, d: DraftingDeps) => Promise<DraftingResult>;
 export type RunExtract = (i: { matterId: string; matter: M.MatterBodyV1 }, d: DraftingDeps) => Promise<DraftingResult>;
 export interface ChecksCore { citeOccurrences: CiteOccurrencesFn; propositionFor: PropositionForFn;
   identityFromMeta: IdentityFromMetaFn; compareQuotation: typeof C.compareQuotation; extractQuotations: typeof extractQuotations;
@@ -217,8 +224,12 @@ export interface ChecksCore { citeOccurrences: CiteOccurrencesFn; propositionFor
   buildMaskMapFromParties: typeof K.buildMaskMapFromParties; findUnmasked: typeof K.findUnmasked }
 // Treatment is never checked. A lookup error is lookup_failed, never not_found or unsupported. Never write text or
 // cache to storage. Support check uses the proven single-claim path on the light tier.
-export type RunChecks = (i: { matterId: string; matter: M.MatterBodyV1 }, d: { ik: IkClient; cache: JudgmentCache;
-  model: ModelClient; build: BuildOutgoing; core: ChecksCore; now(): IsoDateTime }) => Promise<C.CitationCheck[]>;
+// Support runs only when the caller asks for it (support !== false: the tab's own checks are local); only limits the
+// run to the named occurrence keys, so a row-level recheck repeats no other billable work. signal is the workspace's
+// own: it is checked after every wait and before every follow-on request, and no result is written once it is aborted.
+export type RunChecks = (i: { matterId: string; matter: M.MatterBodyV1; only?: readonly string[]; support?: boolean },
+  d: { ik: IkClient; cache: JudgmentCache; model: ModelClient; build: BuildOutgoing; core: ChecksCore; now(): IsoDateTime;
+    signal?: AbortSignal }) => Promise<C.CitationCheck[]>;
 // Workspace props. The store holds MatterBodyV1. Autosave: debounce edits (idle ~1 s, at most every ~5 s), skip a
 // write whose body equals base, else replaceIf(edited, base versions) and on success make the written record the new
 // base (refused saves follow the three-body rule at DraftStore, so at most one conflict copy per divergence, never one
