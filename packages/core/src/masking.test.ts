@@ -636,3 +636,47 @@ describe('the guard reads a text as the eye does', () => {
     for (const invisible of INVISIBLES) expect(findUnmasked(`The${invisible} order ${invisible}is void.`, map)).toEqual([])
   })
 })
+
+describe('the forms a name takes in ordinary drafting', () => {
+  const party = (name: string, ...aliases: string[]) => buildMaskMapFromParties([{ id: 'p1', name, aliases, order: 0 }])
+  const leaves = (text: string, map: ReturnType<typeof party>) => {
+    const body = JSON.stringify(maskDeep({ text }, map))
+    return findUnmasked(body, map).length > 0 ? 'refused' : body.includes('[[PARTY_1]]') ? 'masked' : 'sent as typed'
+  }
+
+  it.each([
+    ['Smt. Mirel Tandakar', 'Mirel Tandakar was dismissed.'],
+    ['Late Shri Mirel Tandakar', 'Shri Mirel Tandakar was dismissed.'],
+    ['\u0936\u094d\u0930\u0940\u092e\u0924\u0940 \u092e\u093f\u0930\u0947\u0932 \u0924\u0902\u0921\u0915\u0930', '\u092e\u093f\u0930\u0947\u0932 \u0924\u0902\u0921\u0915\u0930 \u0909\u092a\u0938\u094d\u0925\u093f\u0924 \u0925\u0947'],
+    ['Mirel Tandakar @ Miru', 'Mirel Tandakar was dismissed.'],
+    ['Mirel Tandakar @ Miru', 'Then Miru replied.'],
+    ['Mirel Tandakar alias Miru', 'Then Miru replied.'],
+    ['Mirel Tandakar S/o Rovan Selk', 'Rovan Selk is the father.'],
+    ['Mirel Tandakar, s/o Rovan Selk', 'Mirel Tandakar was dismissed.'],
+    ["Nerin D'Sorvil", 'Nerin D\u2019Sorvil was dismissed.'],
+    ['Nerin D\u2019Sorvil', "Nerin D'Sorvil was dismissed."],
+  ])('masks %s written as: %s', (registered, text) => {
+    const map = party(registered)
+    expect(leaves(text, map)).toBe('masked')
+    expect(unmask(maskDeep(text, map), map)).toContain(registered)
+  })
+
+  it.each(['The petitionerMirel Tandakar was dismissed.', 'Mirel Tandakarson of Rovan', 'Mirel Tandakar1 was dismissed.',
+    'Mirel Tandakar\u00b9 was dismissed.', 'Write to mireltandakar1985 at the office.', 'See Mirel_Tandakar2019.pdf',
+    'Mirel Tandakarji was dismissed.'])('never sends as typed: %s', (text) => {
+    expect(leaves(text, party('Mirel Tandakar'))).not.toBe('sent as typed')
+  })
+
+  it.each(['Tandakarji was dismissed.', 'The Tandakars were heard.', 'Tandakar2 was dismissed.'])('never sends a one-word name as typed: %s', (text) => {
+    expect(leaves(text, party('Tandakar'))).not.toBe('sent as typed')
+  })
+
+  it.each([
+    ['Ramesh', 'Rameshwar deposed that he was present.'],
+    ['Smt. Mirel Tandakar', 'The Smt. prefix is only a title.'],
+    ['The State of U.P.', 'The state of the record is poor.'],
+    ['Union of India', 'The union filed a reply for India.'],
+  ])('leaves other words alone with %s in the register: %s', (registered, text) => {
+    expect(leaves(text, party(registered))).toBe('sent as typed')
+  })
+})
