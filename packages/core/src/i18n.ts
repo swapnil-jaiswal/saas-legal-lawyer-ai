@@ -1,5 +1,90 @@
 // The interface string catalogue in English and Hindi (piece N-9-i18n-catalogue).
+// One entry per key, both languages filled. Parameters are written {name} and are the same in both languages.
 import type { TranslateFn, UiCatalogue } from './signaturesNext'
 
-export const UI_CATALOGUE: UiCatalogue = {}
-export const translate: TranslateFn = () => { throw new Error('not built yet') }
+export const UI_CATALOGUE: UiCatalogue = {
+  // Work tracker: the filter row.
+  'tracker.filter.doc_type': { en: 'Document type', hi: 'दस्तावेज़ का प्रकार' },
+  'tracker.filter.court': { en: 'Court', hi: 'न्यायालय' },
+  'tracker.filter.status': { en: 'Status', hi: 'स्थिति' },
+  'tracker.filter.urgent_only': { en: 'Urgent only', hi: 'केवल अत्यावश्यक' },
+  'tracker.filter.due_from': { en: 'Due from', hi: 'देय तिथि से' },
+  'tracker.filter.due_to': { en: 'Due to', hi: 'देय तिथि तक' },
+  'tracker.filter.any': { en: 'Any', hi: 'कोई भी' },
+  'tracker.filter.clear': { en: 'Clear', hi: 'साफ़ करें' },
+
+  // Work tracker: the table and the week.
+  'tracker.col.title': { en: 'Draft', hi: 'मसौदा' },
+  'tracker.col.doc_type': { en: 'Document type', hi: 'दस्तावेज़ का प्रकार' },
+  'tracker.col.court': { en: 'Court', hi: 'न्यायालय' },
+  'tracker.col.status': { en: 'Status', hi: 'स्थिति' },
+  'tracker.col.due': { en: 'Due', hi: 'देय तिथि' },
+  'tracker.col.next_date': { en: 'Next date', hi: 'अगली तिथि' },
+  'tracker.col.order_note': { en: 'Order note', hi: 'आदेश का नोट' },
+  'tracker.urgent': { en: 'Urgent', hi: 'अत्यावश्यक' },
+  'tracker.overdue': { en: 'Overdue', hi: 'अतिदेय' },
+  'tracker.no_drafts': { en: 'No drafts yet.', hi: 'अभी कोई मसौदा नहीं है।' },
+  'tracker.this_week': { en: 'This week', hi: 'इस सप्ताह' },
+  'tracker.week_of': { en: 'Week of {monday} to {sunday}', hi: '{monday} से {sunday} तक का सप्ताह' },
+  'tracker.overdue_heading': { en: 'Overdue drafts', hi: 'अतिदेय मसौदे' },
+  'tracker.nothing_this_day': { en: 'Nothing is due on this day.', hi: 'इस दिन कुछ भी देय नहीं है।' },
+  'tracker.weekday.mon': { en: 'Mon', hi: 'सोम' },
+  'tracker.weekday.tue': { en: 'Tue', hi: 'मंगल' },
+  'tracker.weekday.wed': { en: 'Wed', hi: 'बुध' },
+  'tracker.weekday.thu': { en: 'Thu', hi: 'गुरु' },
+  'tracker.weekday.fri': { en: 'Fri', hi: 'शुक्र' },
+  'tracker.weekday.sat': { en: 'Sat', hi: 'शनि' },
+  'tracker.weekday.sun': { en: 'Sun', hi: 'रवि' },
+
+  // Draft status.
+  'status.in_progress': { en: 'In progress', hi: 'प्रगति में' },
+  'status.ready': { en: 'Ready', hi: 'तैयार' },
+  'status.filed': { en: 'Filed', hi: 'दायर' },
+  'status.archived': { en: 'Archived', hi: 'संग्रहित' },
+
+  // Document type.
+  'doctype.label': { en: 'Document type', hi: 'दस्तावेज़ का प्रकार' },
+  'doctype.unconfirmed': { en: 'Not yet confirmed', hi: 'अभी पुष्ट नहीं' },
+  'doctype.limitation_notice': {
+    en: 'The app does not work out limitation. Check the limitation period and any delay yourself before you file.',
+    hi: 'यह ऐप परिसीमा की गणना नहीं करता। दायर करने से पहले परिसीमा की अवधि और कोई भी देरी आप स्वयं जाँच लें।',
+  },
+
+  // Date fields. A date is typed as YYYY-MM-DD and is never turned into a period.
+  'date.not_a_date': { en: 'Write a real date as YYYY-MM-DD.', hi: 'असली तिथि YYYY-MM-DD के रूप में लिखें।' },
+  'date.after_today': { en: 'This date is after today. Check it.', hi: 'यह तिथि आज के बाद की है। इसे जाँच लें।' },
+  'date.required': { en: 'This date is needed.', hi: 'यह तिथि ज़रूरी है।' },
+
+  // Settings: language.
+  'settings.ui_language': { en: 'Interface language', hi: 'इंटरफ़ेस की भाषा' },
+  'settings.lang.en': { en: 'English', hi: 'English' },
+  'settings.lang.hi': { en: 'हिन्दी', hi: 'हिन्दी' },
+  'settings.draft_language': { en: 'Draft language', hi: 'मसौदे की भाषा' },
+  'settings.devanagari_numerals': { en: 'Write numbers in Devanagari', hi: 'अंक देवनागरी में लिखें' },
+  'settings.legacy_font': { en: 'Legacy font (Shusha)', hi: 'पुराना फ़ॉन्ट (Shusha)' },
+  'settings.legacy_font_warning': {
+    en: 'Legacy fonts such as Shusha are not supported. Drafts are written in Unicode, which Word and the e-filing portal read.',
+    hi: 'Shusha जैसे पुराने फ़ॉन्ट समर्थित नहीं हैं। मसौदे Unicode में लिखे जाते हैं, जिन्हें Word और ई-फाइलिंग पोर्टल पढ़ते हैं।',
+  },
+
+  // The tab bar.
+  'nav.drafts': { en: 'Drafts', hi: 'मसौदे' },
+  'nav.entry': { en: 'Entry', hi: 'प्रविष्टि' },
+  'nav.sections': { en: 'Sections', hi: 'खंड' },
+  'nav.authorities': { en: 'Authorities', hi: 'प्राधिकार' },
+  'nav.export': { en: 'Export', hi: 'निर्यात' },
+  'nav.settings': { en: 'Settings', hi: 'सेटिंग्स' },
+}
+
+// One {name} placeholder. Only lower_snake names count, as the contract says.
+const PARAM = /\{([a-z_]+)\}/g
+
+export const translate: TranslateFn = (lang, key, params) => {
+  // Object.hasOwn keeps 'constructor' and '__proto__' out: they are the prototype's, not the catalogue's.
+  if (!Object.hasOwn(UI_CATALOGUE, key)) return key
+  const text = UI_CATALOGUE[key]?.[lang]
+  if (typeof text !== 'string') return key
+  if (!params) return text
+  // One pass with a callback: a value that looks like {sunday} is inserted as written and never filled again.
+  return text.replace(PARAM, (whole, name: string) => (Object.hasOwn(params, name) ? String(params[name]) : whole))
+}
