@@ -223,14 +223,14 @@ describe('extractQuotations and propositionFor agree on the sentence', () => {
     expect(extractQuotations(text)).toHaveLength(0)
   })
 
-  it('reads an abbreviation as a stop in both, so they still agree', () => {
+  it('keeps an abbreviation inside the sentence in both, so they still agree', () => {
     const dr = `The note was marked "quoted" by Dr. ${m('a1')} Mirel Tandakar signed it.`
     expect(agree(dr, dr.indexOf(m('a1')))).toContain('"quoted"')
     const no = `The witness was asked to answer "in writing" at No. ${m('a1')} 7 in the list.`
     expect(agree(no, no.indexOf(m('a1')))).toContain('"in writing"')
     const v = `The rule in Rovan v. ${m('a1')} Selk is "settled" law now.`
-    expect(agree(v, v.indexOf(m('a1')))).toBe('The rule in Rovan v.')
-    expect(extractQuotations(v)).toHaveLength(0)
+    expect(agree(v, v.indexOf(m('a1')))).toBe('The rule in Rovan v. Selk is "settled" law now.')
+    expect(extractQuotations(v)).toHaveLength(1)
   })
 
   it('leaves a marker far from a short quotation out of it', () => {

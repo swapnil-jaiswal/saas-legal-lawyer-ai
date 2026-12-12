@@ -117,6 +117,18 @@ describe('propositionFor', () => {
     expect(propositionFor(text, text.indexOf('{{cite:'))).toBe('The court called the order "final".')
   })
 
+  it.each([
+    ['As held in Rovan v. Selk, notice is needed', 'The order is void.'],
+    ['Dr. Zorvan Quillfeather served under Order No. 12 of the Board', 'It was never challenged.'],
+    ['Zorvan & Ors. were heard by K. R. Selk and Rs. 4.50 was paid', 'Costs follow.'],
+    ['The rule applies, i.e. notice must be given', 'It was not.'],
+  ])('keeps a short form inside the sentence: %s', (sentence, next) => {
+    const after = `Earlier words. ${sentence}. {{cite:a1#s1}} ${next}`
+    expect(propositionFor(after, after.indexOf('{{cite:'))).toBe(`${sentence}.`)
+    const before = `Earlier words. ${sentence} {{cite:a1#s1}}. ${next}`
+    expect(propositionFor(before, before.indexOf('{{cite:')).replace(/\s+/g, ' ').replace(' .', '.')).toBe(`${sentence}.`)
+  })
+
   it('takes the sentence after a marker that stands at the start of a paragraph', () => {
     const text = ['{{cite:a1#s1}} ', 'Costs are awarded.'].join('')
     expect(propositionFor(text, 0)).toBe('Costs are awarded.')
