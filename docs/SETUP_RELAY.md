@@ -55,6 +55,11 @@ namespace and the change never reaches the deployed relay.
 
 Use each person's own address in place of the placeholder.
 
+Where a value is a JSON record, keep the JSON in a file on your own machine, outside this repository, and pass
+the file with `--path`. That is the form that works in every shell: Windows PowerShell 5.1 does not read quotes
+escaped with backslashes the way a Unix shell does, so a record typed on the command line there arrives changed.
+Section 3 uses this for the approval record below, and section 6 for the prompts.
+
 The first time that address signs in, the relay writes a second key, `bind:` followed by the same address,
 whose value is the account's Google id:
 
@@ -112,9 +117,15 @@ Third, list both prefixes and check that neither key is there:
     npx wrangler kv key list --binding ARZI_KV --prefix "bind:" --remote
 
 Fourth, approve the address again with the new account's Google id in the record, so that no sign-in can choose
-the account:
+the account. Write the record to a file on your own machine, outside this repository, named `binding.json`:
 
-    npx wrangler kv key put --binding ARZI_KV --remote "allow:advocate@example.com" "{\"sub\":\"<Google account id>\"}"
+    {"sub":"<Google account id>"}
+
+Then put it in from that file:
+
+    npx wrangler kv key put --binding ARZI_KV --remote "allow:advocate@example.com" --path binding.json
+
+A file passed with `--path` works in every shell, Windows PowerShell 5.1 included. Delete the file afterwards.
 
 Never restore a plain approval for an address that has moved: the previous account could sign in first and become
 the bound account again. If the new account's Google id is not known, leave the old address without approval and
@@ -145,16 +156,21 @@ somewhere safe. Use the secret command for each name the relay needs:
 
     npx wrangler secret put ANTHROPIC_API_KEY
     npx wrangler secret put INDIAN_KANOON_API_TOKEN
-    npx wrangler secret put PRICES_JSON
 
 The command asks for the value and hides it as you type. Never put the value on the command line, and never
 paste it into this repository.
 
+These are the only two secrets the relay reads. Every other value — the limits, the model configuration, the
+prices and the Indian Kanoon configuration — is a plain variable in `apps/relay/wrangler.toml`, because none of
+them is a secret in the sense of a key. In particular `PRICES_JSON` is a variable and is not set with
+`wrangler secret put`: one binding name cannot be a variable and a secret at the same time, so the command
+refuses the name and the prices you typed would never take effect.
+
 Stage 1 (sign-in, health and the usage meter) needs none of these. `ANTHROPIC_API_KEY` is needed when
-drafting is switched on in stage 2, together with the prompts and configuration in section 6.
+drafting is switched on in stage 2, together with the prompts, configuration and prices in section 6.
 `INDIAN_KANOON_API_TOKEN` is needed when the four lookup routes are switched on in stage 3, together with the
-configuration and terms in section 7. `PRICES_JSON` is needed for both, because the relay reserves money against
-your own prices before any call.
+configuration, terms and prices in section 7. The prices are needed for both, because the relay reserves money
+against your own prices before any call.
 
 Verify against the Secrets page, which covers both the command and the dashboard:
 https://developers.cloudflare.com/workers/configuration/secrets/
@@ -162,7 +178,7 @@ https://developers.cloudflare.com/workers/configuration/secrets/
 ## 6. Drafting prompts and model configuration
 
 Stage 2 needs three things besides the `ANTHROPIC_API_KEY` secret: the prompts in the `ARZI_PROMPTS` store,
-`MODEL_CONFIG_JSON` and `PRICES_JSON`.
+and the `MODEL_CONFIG_JSON` and `PRICES_JSON` variables in `apps/relay/wrangler.toml`.
 
 The prompts are records in the private `ARZI_PROMPTS` namespace, one record per name, under the key
 `prompt:<name>`. The names the relay reads are:
@@ -189,9 +205,15 @@ Each value is one JSON object:
 - `system.common` is read on its own and put before the task prompt. A record with a wrong shape is treated as
   missing, and a missing prompt is answered with 503 `not_configured`, never with a stand-in text.
 
-Put a record in with the same command as step 3, using the `ARZI_PROMPTS` binding and the JSON as the value (or a
-file with `--path`); the KV command reference linked in step 2 has the current flags. Never paste prompt text into
-this repository, an issue or a chat.
+Put a record in with the same command as step 3, using the `ARZI_PROMPTS` binding. Keep the record as a JSON
+file on your own machine, outside this repository, and pass the file:
+
+    npx wrangler kv key put --binding ARZI_PROMPTS --remote "prompt:extract" --path prompt-extract.json
+
+A file passed with `--path` is the form that works in every shell, including Windows PowerShell 5.1, where
+quotes escaped with backslashes are not read the way a Unix shell reads them. Delete the files when you are
+done, and never paste prompt text into this repository, an issue or a chat. The KV command reference linked in
+step 2 has the current flags.
 
 `MODEL_CONFIG_JSON` in `apps/relay/wrangler.toml` holds every field below. All of them are required, there are no
 defaults, and an unreadable value answers 503 `not_configured` on the model route:
@@ -204,8 +226,11 @@ defaults, and an unreadable value answers 503 `not_configured` on the model rout
 - `maxInputTokens`: a model id to the largest billable input for that model.
 - `outputMode`: `json_schema` (the default to use) or `forced_tool`. Newer models reject a forced tool call.
 
-`PRICES_JSON` holds your own prices and is never committed. The repository ships an empty model map, so the model
-route answers 503 `not_configured` until you fill one in on your machine:
+`PRICES_JSON` holds your own prices and has exactly one home: the plain `PRICES_JSON` variable in
+`apps/relay/wrangler.toml`. It is not a secret and is never set with `wrangler secret put` (section 5). Edit the
+value in the file, keep the quotes and escaped quotes exactly as they are, and keep that edit on your machine:
+the repository ships placeholder amounts only. Until you fill in a model, the model route answers 503
+`not_configured`:
 
     {"models":{},"ik":{"searchMicroUsd":0,"metaMicroUsd":0,"docMicroUsd":0,"fragmentMicroUsd":0}}
 
@@ -216,7 +241,9 @@ Add one entry per model id from `MODEL_CONFIG_JSON`, with the amounts you were q
 The zeros above are placeholders for you to replace, not prices, and the empty map is deliberate: never commit a
 real price. Model amounts are in US dollars per million tokens. The four `ik` amounts are in millionths of a US
 dollar (micro-USD) per lookup. Every reservation is rounded up, and a model the map does not name is 503, so a
-missing entry can never turn into a free call.
+missing entry can never turn into a free call. A lookup price of 0 while the Indian Kanoon cap is above 0 is
+refused as 503 `not_configured` as well, because lookups charged at 0 could never reach the cap: set a real price
+for each operation you intend to use before you raise the cap (section 7).
 
 ## 7. Indian Kanoon: token, terms and attribution
 
@@ -240,6 +267,10 @@ Stage 3 needs the `INDIAN_KANOON_API_TOKEN` secret and `IK_CONFIG_JSON`. The sec
 The cap is `ikSpendCapMicroUsdPerAccount` in `LIMITS_JSON` (section 9). `0` refuses every lookup, so the four
 routes answer 429 `ik_cap_reached` until you set a cap above zero. Each lookup claims its listed price once, and
 the claim is settled down to zero only when the service is known not to have billed it.
+
+With the cap above zero, a listed price of 0 is refused as 503 `not_configured` before anything is claimed,
+because a lookup charged at 0 would never count against the cap. Set the four `ik` amounts in `PRICES_JSON`
+(section 6) from your own quoted prices first, then raise the cap.
 
 A missing token, config, price or approval answers 503 `not_configured` and claims nothing, so an unfinished setup
 can never spend money.
@@ -273,6 +304,9 @@ check answers 500, which is deliberate, so a limit is never silently wrong.
   at all, which is where it starts. Set it above zero only when the account is ready.
 
 Edit the value by hand and keep the quotes and escaped quotes exactly as they are.
+
+If the advocate closes the page while a long draft is being written, the platform may stop the operation before it
+settles. The reservation then stays counted in full, so a month's spend never passes the ceiling.
 
 ## 10. First deploy
 
@@ -320,8 +354,9 @@ the deploy output first, then the address, then the Custom Domain record.
   keys, the approved-email list or its own ledger. It is not a sign-in problem: nobody is signed out. Try
   again in a minute.
 - **503 `not_configured` on `/v1/model` or `/v1/ik/...`.** A prompt, a key, a price, the model config or the
-  Indian Kanoon config is missing or unreadable, or `terms.approved` is still `false`. Nothing is claimed and
-  nothing is called. Check sections 6 and 7.
+  Indian Kanoon config is missing or unreadable, `messagesUrl` is not an https address, `baseUrl` is not an https
+  address, a lookup price is 0 while the lookup cap is above 0, or `terms.approved` is still `false`. Nothing is
+  claimed and nothing is called. Check sections 6 and 7.
 - **429.** A monthly allowance, the model spend ceiling or the Indian Kanoon cap is used up. Nothing is charged
   for a refused call.
 

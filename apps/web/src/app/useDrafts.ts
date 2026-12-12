@@ -191,7 +191,7 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
       accountRef.current = opened;
       setAccount(opened);
 
-      const started = startSync({ store, email: email ?? '', onChange, onSynced });
+      const started = startSync({ store, email: email ?? '', deviceId, onChange, onSynced });
       if (!fresh()) {
         started.stop();
         return;

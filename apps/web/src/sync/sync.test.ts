@@ -1286,3 +1286,246 @@ describe('one draft with several concurrent records', () => {
     expect(multiTrials, 'trials keeping two live records').toBeGreaterThan(0);
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------------
+// A browser profile that exists twice: one device id, two stores. A device's own counter in Drive is never ahead of
+// its own local record, unless the profile was copied or rolled back. When it is, the local record is contested and
+// may not be dropped for that alone: it meets the others as a concurrent record and survives as the winner or as a
+// conflict copy, also against a tombstone. A normal second tab, whose save the store already holds, never is.
+
+const SHARED = 'shared-device';
+
+/** The record with its own stamp, so a test can order two saves. */
+const stamped = (r: DraftRecord, when: string): DraftRecord => ({ ...r, meta: { ...r.meta, updatedAt: when } });
+
+const driveTextsOf = (s: ReturnType<typeof sharedDrive>): string[] =>
+  [...s.files.values()].filter((r) => !r.meta.deleted).map((r) => String(r.body.text)).sort();
+
+const syncAs = async (
+  dev: Dev,
+  rows: Map<string, DraftRecord>,
+  shared: ReturnType<typeof sharedDrive>,
+  deviceId: string,
+  limit: { writesLeft: number | null } = { writesLeft: null },
+) => {
+  const d = device(dev, rows, shared, free, limit);
+  return syncDrafts(d.store, d.drive, mergeDrafts, clock, d.newId, { deviceId });
+};
+
+/** One more run of the copy of the profile that is quiet: it changes nothing and copies nothing. */
+const quietAs = async (dev: Dev, rows: Map<string, DraftRecord>, shared: ReturnType<typeof sharedDrive>, deviceId: string) => {
+  const before = JSON.stringify([...rows]);
+  const report = await syncAs(dev, rows, shared, deviceId);
+  expect(report).toEqual({ uploaded: 0, downloaded: 0, conflictCopies: [] });
+  expect(JSON.stringify([...rows])).toBe(before);
+};
+
+describe('a browser profile that exists twice', () => {
+  it('keeps the local edit the other copy of the profile saved past', async () => {
+    // Both copies of the profile were at {shared-device: 4}. A saved its own note and went on to 5 and synced; B came
+    // back with its own 4. Drive holds only A's later record, so B's note must not be dropped as merely behind.
+    const shared = sharedDrive();
+    const aNote = stamped(rec('D', { [SHARED]: 5 }, 'note from A'), '2026-12-04T10:00:00.000Z');
+    shared.add(aNote);
+    shared.tracked.push('note from A', 'note from B');
+    const a = honestStore([aNote]);
+    const b = honestStore([stamped(rec('D', { [SHARED]: 4 }, 'note from B'), '2026-12-02T10:00:00.000Z')]);
+
+    const report = await syncAs('B', b.rows, shared, SHARED);
+    // A's note is the later save, so it wins the draft; B's note is kept as one copy, once.
+    expect(report.conflictCopies).toHaveLength(1);
+    expect(b.rows.get('D')?.body.text).toBe('note from A');
+    expect(b.rows.get(report.conflictCopies[0]!)?.body.text).toBe('note from B');
+    expect(driveTextsOf(shared)).toEqual(['note from A', 'note from B']);
+
+    // The machine that saved past it ends with the same drafts, and neither changes anything afterwards.
+    await syncAs('A', a.rows, shared, SHARED);
+    expect([...a.rows.entries()].sort()).toEqual([...b.rows.entries()].sort());
+    await quietAs('B', b.rows, shared, SHARED);
+    await quietAs('A', a.rows, shared, SHARED);
+  });
+
+  it('keeps the local edit the other copy of the profile deleted past', async () => {
+    const shared = sharedDrive();
+    // A saved its note at 4, deleted the draft at 5 and synced; B's own 4 never reached Drive.
+    const aLive = stamped(rec('D', { [SHARED]: 4 }, 'note from A'), '2026-12-02T10:00:00.000Z');
+    const aTombstone: DraftRecord = {
+      ...aLive,
+      meta: { ...aLive.meta, versions: { [SHARED]: 5 }, revision: 5, deleted: true, updatedAt: '2026-12-04T10:00:00.000Z' },
+    };
+    shared.add(aTombstone);
+    shared.tracked.push('note from B');
+    const a = honestStore([aTombstone]);
+    const b = honestStore([stamped(rec('D', { [SHARED]: 4 }, 'note from B'), '2026-12-03T10:00:00.000Z')]);
+
+    const report = await syncAs('B', b.rows, shared, SHARED);
+    // A deletion never beats an edit it has not seen: the note stands, and there is nothing to copy.
+    expect(report.conflictCopies).toEqual([]);
+    expect(b.rows.get('D')?.meta.deleted).toBe(false);
+    expect(texts(b.rows)).toEqual(['note from B']);
+    expect(driveTextsOf(shared)).toEqual(['note from B']);
+    await quietAs('B', b.rows, shared, SHARED);
+
+    // The machine that deleted it gets the note back and then changes nothing.
+    await syncAs('A', a.rows, shared, SHARED);
+    expect(texts(a.rows)).toEqual(['note from B']);
+    expect([...a.rows.entries()].sort()).toEqual([...b.rows.entries()].sort());
+    await quietAs('A', a.rows, shared, SHARED);
+  });
+
+  it('keeps the local edit when its own older file is still in Drive beside the later one', async () => {
+    // B synced its note at 4. A, at 4 with another text, saved or deleted at 5 and uploaded, but lost its connection
+    // before the clean-up, so B's old file is still there. That file is about to be removed: it protects nothing.
+    for (const deleted of [false, true]) {
+      const where = deleted ? 'deleted on A' : 'edited on A';
+      const shared = sharedDrive();
+      const bNote = stamped(rec('D', { [SHARED]: 4 }, 'note from B'), '2026-12-02T10:00:00.000Z');
+      const later = stamped(rec('D', { [SHARED]: 5 }, 'note from A'), '2026-12-04T10:00:00.000Z');
+      const aRecord: DraftRecord = { ...later, meta: { ...later.meta, deleted } };
+      shared.add(bNote);
+      shared.add(aRecord);
+      const a = honestStore([aRecord]);
+      const b = honestStore([bNote]);
+      const expected = deleted ? ['note from B'] : ['note from A', 'note from B'];
+
+      await syncAs('B', b.rows, shared, SHARED);
+      expect(texts(b.rows).sort(), where).toEqual(expected);
+      expect(driveTextsOf(shared), where).toEqual(expected);
+      await syncAs('A', a.rows, shared, SHARED);
+      expect([...a.rows.entries()].sort(), where).toEqual([...b.rows.entries()].sort());
+      await quietAs('B', b.rows, shared, SHARED);
+      await quietAs('A', a.rows, shared, SHARED);
+    }
+  });
+
+  it('contests the local record only against a record that is ahead for its own device id', async () => {
+    // The record in Drive is ahead for another device only: the local record is behind it, so it is dropped as before
+    // and nothing is copied.
+    const shared = sharedDrive();
+    const otherDevice = stamped(rec('D', { [SHARED]: 4, other: 5 }, 'elsewhere'), '2026-12-04T10:00:00.000Z');
+    shared.add(otherDevice);
+    const rows = new Map([['D', stamped(rec('D', { [SHARED]: 4 }, 'here'), '2026-12-02T10:00:00.000Z')]]);
+    const report = await syncAs('A', rows, shared, SHARED);
+    expect(report.conflictCopies).toEqual([]);
+    expect(texts(rows)).toEqual(['elsewhere']);
+  });
+
+  it('does not copy for a normal second tab: the check runs on the record the retry re-reads', async () => {
+    // The other tab saves the same draft after the local record was read, so the replace is refused. The fresh record
+    // is not behind its own device's count, so it must not be contested or copied.
+    const stale = stamped(rec('D', { [SHARED]: 4 }, 'read before the other tab saved'), '2026-12-02T10:00:00.000Z');
+    const fresh = stamped(rec('D', { [SHARED]: 6 }, 'typed in the other tab'), '2026-12-05T10:00:00.000Z');
+    const remote = stamped(rec('D', { [SHARED]: 5, other: 2 }, 'saved on the other copy'), '2026-12-03T10:00:00.000Z');
+    const merged = stamped(rec('D', { [SHARED]: 6, other: 2 }, 'typed in the other tab'), '2026-12-05T10:00:00.000Z');
+    const { store, rows } = fakeStore([stale]);
+    const base = store.replaceIf.getMockImplementation()!;
+    store.replaceIf.mockImplementationOnce(async (id, expected, next) => {
+      rows.set('D', fresh);
+      return base(id, expected, next);
+    });
+    const seen: DraftRecord[] = [];
+    const merge = vi.fn<MergeDraftsFn>((l, r) => {
+      if (l !== null) seen.push(l);
+      return { winner: 'local', record: l ?? r, conflictCopy: null };
+    });
+    const drive = fakeDrive([{ file: remoteOf(remote, 'f1'), record: remote }]);
+    const report = await syncDrafts(store, drive, merge, now, newId, { deviceId: SHARED });
+    // The record read first is the stale one; the retry meets the files with the fresh record as it is.
+    expect(seen[0]).toEqual(stale);
+    expect(Object.keys(seen[0]?.meta.versions ?? {})).toEqual([SHARED]);
+    // The retry met the files with the fresh record as it is: its own count is not behind, so nothing contests it.
+    expect(seen.at(-1)?.meta.versions).toEqual({ [SHARED]: 6 });
+    expect(report.conflictCopies).toEqual([]);
+    expect(rows.get('D')).toEqual(merged);
+  });
+
+  it('makes no copy in the ordinary one-device flow, with several saves, a deletion and syncs', async () => {
+    const shared = sharedDrive();
+    const rows = new Map<string, DraftRecord>();
+    const run = async () => {
+      const report = await syncAs('A', rows, shared, 'A');
+      expect(report.conflictCopies).toEqual([]);
+      return report;
+    };
+    const live = () => rows.get('D')!;
+
+    rows.set('D', stamped(rec('D', { A: 1 }, 'first'), '2026-12-01T10:00:00.000Z'));
+    expect((await run()).uploaded).toBe(1);
+    rows.set('D', edit(live(), 'A', 'second', '2026-12-02T10:00:00.000Z'));
+    expect((await run()).uploaded).toBe(1);
+    rows.set('D', edit(live(), 'A', 'third', '2026-12-03T10:00:00.000Z'));
+    await run();
+    rows.set('D', { ...live(), meta: { ...bumpVersion(live().meta, 'A', clock()), deleted: true } });
+    await run();
+    expect(texts(rows)).toEqual([]);
+    expect(await run()).toEqual({ uploaded: 0, downloaded: 0, conflictCopies: [] });
+  });
+
+  it('makes the same copies as before in the ordinary two-device flow', async () => {
+    const run = async (withId: boolean) => {
+      const s = scenario();
+      let copies = 0;
+      for (let round = 0; round < 4; round += 1) {
+        for (const [dev, rows] of [['A', s.a.rows], ['B', s.b.rows]] as const) {
+          const d = device(dev, rows, s.shared, free);
+          const report = await syncDrafts(d.store, d.drive, mergeDrafts, clock, d.newId, withId ? { deviceId: dev } : undefined);
+          copies += report.conflictCopies.length;
+        }
+      }
+      return copies;
+    };
+    const before = await run(false);
+    expect(before).toBeGreaterThan(0); // the two concurrent edits of the scenario really do conflict
+    expect(await run(true)).toBe(before);
+  });
+
+  it('loses no text of either branch when two stores share one device id, for 2 to 6 records', async () => {
+    const times = ['2026-12-02T10:00:00.000Z', '2026-12-03T10:00:00.000Z', '2026-12-04T10:00:00.000Z'];
+    // mulberry32: whole numbers that stay exact, so the same trials run on every machine.
+    let state = 771113;
+    const nextInt = (n: number): number => {
+      state = (state + 0x6d2b79f5) | 0;
+      let t = Math.imul(state ^ (state >>> 15), state | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) % n;
+    };
+    for (let trial = 0; trial < 40; trial += 1) {
+      const count = 2 + nextInt(5);
+      // The two branches saved at the low counts; Drive holds records the same device id saved after them, so a
+      // branch's own count really is behind Drive and its text may never be dropped for that.
+      const records: DraftRecord[] = [];
+      for (let i = 0; i < count; i += 1) {
+        const saved = i < 2 ? 1 + nextInt(2) : 3 + nextInt(4);
+        const record = rec('X', { [SHARED]: saved }, `text ${i}`);
+        record.meta.deleted = i > 0 && nextInt(4) === 0;
+        record.meta.updatedAt = times[nextInt(3)]!;
+        records.push(record);
+      }
+      const where = `trial ${trial}`;
+      // A live branch text is behind the other copy of the profile, and a text no record of the set is really ahead
+      // of, may never be gone from both stores and Drive.
+      const branchTexts = [records[0]!, records[1]!].filter((record) => !record.meta.deleted).map((record) => String(record.body.text));
+      const undominated = records
+        .filter((record) => !record.meta.deleted && !records.some((other) => other !== record && reallyAhead(other, record)))
+        .map((record) => String(record.body.text));
+      if (undominated.length === 0 && branchTexts.length === 0) continue;
+
+      const shared = sharedDrive();
+      // The two branches' records never reached Drive: each store holds its own, Drive the later ones only.
+      for (const record of records.slice(2)) shared.add(record);
+      shared.tracked.push(...undominated);
+      const a = honestStore([records[0]!]);
+      const b = honestStore([records[1]!]);
+      for (let round = 0; round < 6; round += 1) {
+        await syncAs('A', a.rows, shared, SHARED).catch(() => undefined);
+        await syncAs('B', b.rows, shared, SHARED).catch(() => undefined);
+      }
+      expect(shared.lost, where).toEqual([]);
+      expect([...a.rows.entries()].sort(), where).toEqual([...b.rows.entries()].sort());
+      const everywhere = [...texts(a.rows), ...texts(b.rows), ...driveTextsOf(shared)];
+      for (const text of new Set([...branchTexts, ...undominated])) expect(everywhere, `${where}: ${text}`).toContain(text);
+      expect(texts(a.rows).sort(), where).toEqual(driveTextsOf(shared));
+      await quietAs('A', a.rows, shared, SHARED);
+    }
+  });
+});

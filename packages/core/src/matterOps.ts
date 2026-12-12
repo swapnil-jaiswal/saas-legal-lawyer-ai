@@ -10,6 +10,7 @@ import type {
   AnswerQuestionFn, CauseTitleFn, EmptyMatterFn, LabelAnnexuresFn, ListOfDatesFn, MarkStaleFn, ParseMatterBodyFn,
 } from './signatures'
 import { isIsoDate, isIsoDateTime } from './drafts'
+import { revisionInForce } from './sections'
 
 const PARTY_ROLES: readonly PartyRole[] = ['petitioner', 'respondent', 'proforma_respondent', 'deponent', 'other_person']
 const FACT_SOURCES: readonly FactSource[] = ['bare_facts', 'impugned_order', 'interview', 'answer', 'advocate']
@@ -393,10 +394,10 @@ export const parseMatterBody: ParseMatterBodyFn = (body) => {
 
 // -- answering a question ---------------------------------------------------------------------------------------
 
-const currentParagraphs = (section: SectionDraft): SectionDraft['revisions'][number]['paragraphs'] => {
-  const current = section.revisions.find((revision) => revision.rev === section.currentRev)
-  return (current ?? section.revisions[section.revisions.length - 1])?.paragraphs ?? []
-}
+// The paragraphs of the revision being shown. The rule for two revisions with the same number lives in
+// sections.ts, and the last revision is the fallback when currentRev names nothing stored.
+const currentParagraphs = (section: SectionDraft): SectionDraft['revisions'][number]['paragraphs'] =>
+  revisionInForce(section)?.paragraphs ?? section.revisions[section.revisions.length - 1]?.paragraphs ?? []
 
 // A section goes stale when a draft of it leans on a fact that changed. A section with no draft stays as it is.
 const staleAffected = (m: MatterBodyV1, changedFactIds: readonly string[], reason: string,

@@ -12,7 +12,7 @@ import type { ErrorBody, ErrorCode, ModelRequest, ModelResponse, ModelUsage, Pro
 import type { ModelSectionId, PromptMatter, PromptSection } from '@arzi/core/matter'
 import { usageSnapshot } from '@arzi/core/quota'
 import type { TokenUsage } from '@arzi/core/types'
-import type { AnthropicCall, ClaimResult, HandleModel, ModelRouteDeps, PromptRecord } from '../signatures'
+import type { AnthropicCall, AnthropicOutcome, ClaimResult, HandleModel, ModelRouteDeps, PromptRecord } from '../signatures'
 
 /** Fixed texts only: no part of a request or of an upstream answer ever reaches a reply. */
 const MESSAGES = {
@@ -119,9 +119,8 @@ const fail = (deps: ModelRouteDeps, code: ErrorCode, message: string): Response 
 }
 
 /**
- * A ledger write after the call: it is awaited so the answer is only given once the money is reconciled, and
- * the same promise goes to waitUntil so a Worker that is torn down early still finishes it. A rejected write is
- * swallowed: the outcome stays one of reserved, settled or released, and text that exists is never withheld.
+ * A ledger write after the call: it is awaited so the answer is only given once the money is reconciled. A rejected
+ * write is swallowed: the outcome stays one of reserved, settled or released, and text that exists is never withheld.
  */
 const awaitable = (work: () => Promise<void>): Promise<void> => {
   let started: Promise<void>
@@ -225,16 +224,9 @@ export const handleModel: HandleModel = async (req, env, deps) => {
   }
   const reservation = claimed.reservation
 
-  const settle = (actualMicroUsd: number): Promise<void> => {
-    const done = awaitable(() => ledger.settle(reservation, actualMicroUsd))
-    deps.waitUntil(done)
-    return done
-  }
-  const release = (): Promise<void> => {
-    const done = awaitable(() => ledger.release(reservation))
-    deps.waitUntil(done)
-    return done
-  }
+  const settle = (actualMicroUsd: number): Promise<void> =>
+    awaitable(() => ledger.settle(reservation, actualMicroUsd))
+  const release = (): Promise<void> => awaitable(() => ledger.release(reservation))
 
   // If the actual cost cannot be worked out, the reservation is settled in full: never less than was billed.
   const costOf = (usage: TokenUsage): number => {
@@ -250,22 +242,33 @@ export const handleModel: HandleModel = async (req, env, deps) => {
   const anthropicDeps = { apiKey, version: config.anthropicVersion, timeoutMs: config.timeoutMs,
     messagesUrl: config.messagesUrl, outputMode: config.outputMode, fetchImpl: deps.fetchImpl }
 
-  let outcome: Awaited<ReturnType<ModelRouteDeps['callAnthropic']>>
-  try {
-    const call: AnthropicCall = {
-      model,
-      system: common.text + '\n\n' + task.text,
-      user: userText(request),
-      tool: deps.toolFor(request.task, task.toolDescription),
-      maxOutputTokens: task.maxOutputTokens,
-    }
-    outcome = await deps.callAnthropic(call, anthropicDeps)
-  } catch {
-    // The adapter swallows its own failures; one that escapes is a disconnect, so billing is unknown.
-    outcome = { ok: false, kind: 'network', status: null, retryable: true, billing: 'unknown' }
+  const call: AnthropicCall = {
+    model,
+    system: common.text + '\n\n' + task.text,
+    user: userText(request),
+    tool: deps.toolFor(request.task, task.toolDescription),
+    maxOutputTokens: task.maxOutputTokens,
   }
 
-  if (!outcome.ok) {
+  /**
+   * The paid operation is ONE bounded promise: the one upstream call and then exactly one settlement for it, on every
+   * path. It is registered with waitUntil BEFORE it is awaited, because Cloudflare can cancel a request's outstanding
+   * work when the client disconnects, and a promise registered up front is not left unregistered while the call is in
+   * flight. Nothing else waits on the client: the call has its own timeout and never takes the client's abort signal.
+   */
+  const paid: Promise<{ outcome: AnthropicOutcome; costMicroUsd: number }> = (async () => {
+    let outcome: AnthropicOutcome
+    try {
+      outcome = await deps.callAnthropic(call, anthropicDeps)
+    } catch {
+      // The adapter swallows its own failures; one that escapes is a disconnect, so billing is unknown.
+      outcome = { ok: false, kind: 'network', status: null, retryable: true, billing: 'unknown' }
+    }
+    if (outcome.ok) {
+      const costMicroUsd = costOf(outcome.usage)
+      await settle(costMicroUsd)
+      return { outcome, costMicroUsd }
+    }
     if (outcome.billing === 'usage') {
       await settle(costOf(outcome.usage))
     } else if (outcome.billing === 'none') {
@@ -274,13 +277,16 @@ export const handleModel: HandleModel = async (req, env, deps) => {
       // Unknown billing settles the whole reservation: a call that may have run is never given back uncharged.
       await settle(reservation.microUsd)
     }
+    return { outcome, costMicroUsd: 0 }
+  })()
+  deps.waitUntil(paid.catch(() => undefined))
+  const { outcome, costMicroUsd } = await paid
+
+  if (!outcome.ok) {
     return outcome.kind === 'timeout'
       ? fail(deps, 'upstream_timeout', MESSAGES.upstreamTimeout)
       : fail(deps, 'upstream_error', MESSAGES.upstreamError)
   }
-
-  const costMicroUsd = costOf(outcome.usage)
-  await settle(costMicroUsd)
 
   const usage: ModelUsage = { model, promptVersion: task.version, inputTokens: outcome.usage.inputTokens,
     outputTokens: outcome.usage.outputTokens, costMicroUsd }

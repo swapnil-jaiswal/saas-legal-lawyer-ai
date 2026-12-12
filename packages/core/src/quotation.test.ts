@@ -48,6 +48,31 @@ describe('compareQuotation', () => {
   })
 })
 
+describe('compareQuotation: word boundaries', () => {
+  it('is not exact when the quote sits inside a longer word', () => {
+    expect(compareQuotation('notice', 'The notices were issued to him.').exact).toBe(false)
+    expect(compareQuotation('notice', 'The notice was issued to him.').exact).toBe(true)
+  })
+
+  it('treats Devanagari combining marks as part of the word', () => {
+    expect(compareQuotation('न्याय', 'न्यायालय ने कहा').exact).toBe(false)
+    expect(compareQuotation('न्याय', 'यह न्याय है').exact).toBe(true)
+    expect(findPassage('न्याय', 'न्यायालय ने कहा')).toBeNull()
+    expect(findPassage('न्याय', 'यह न्याय है')).toEqual({ start: 3, end: 8 })
+  })
+
+  it('locates a passage only at a word boundary', () => {
+    expect(findPassage('notice', 'The notices were issued')).toBeNull()
+    expect(findPassage('notice', 'The notice was issued')).not.toBeNull()
+  })
+
+  it('reports the differing position when the only match is inside a word', () => {
+    const r = compareQuotation('notice', 'The notices were issued.')
+    expect(r.exact).toBe(false)
+    expect(r.firstDifferenceAt).not.toBeNull()
+  })
+})
+
 describe('findPassage', () => {
   it('returns offsets into the original source, not the normalised one', () => {
     const raw = `Head${NBSP}note:   \u201cquoted\u201d \u2014 text.\n\nThe writ court  observed that the petitioner had no remedy.`
@@ -84,5 +109,89 @@ describe('extractQuotations', () => {
     const r = extractQuotations(`It was held \u201c${inner}\u201d.`)
     expect(r).toHaveLength(1)
     expect(r[0]!.text).toContain(inner)
+  })
+
+  it('checks a short quotation in the same sentence as a citation marker', () => {
+    const marker = ['{{cite', ':', 'a1', '#', 's1', '}}'].join('')
+    const text = `As held in ${marker} the "delay stood explained" here. Another "two word" sentence sits apart.`
+    const r = extractQuotations(text)
+    expect(r.map((q) => q.text)).toContain('"delay stood explained"')
+    expect(r.map((q) => q.text)).not.toContain('"two word"')
+  })
+
+  it('still ignores a short quotation far from any marker', () => {
+    expect(extractQuotations('He said "one two three" quietly.')).toHaveLength(0)
+  })
+})
+
+// ---- Second round: a marker just after the sentence stop, a one-word quotation, and linear work. ----
+
+describe('extractQuotations: a marker beside the quotation', () => {
+  const marker = ['{{cite', ':', 'a1', '#', 's1', '}}'].join('')
+
+  it('checks a one-word quotation beside a marker', () => {
+    const r = extractQuotations(`As held ${marker} the word "explained" here.`)
+    expect(r.map((q) => q.text)).toContain('"explained"')
+  })
+
+  it('checks a quotation whose marker stands just after the full stop', () => {
+    const r = extractQuotations(`The court said "delay stood explained". ${marker} Costs follow.`)
+    expect(r.map((q) => q.text)).toContain('"delay stood explained"')
+  })
+
+  it('checks a one-word quotation whose marker stands just after the full stop', () => {
+    const r = extractQuotations(`The court said "explained". ${marker} Costs follow.`)
+    expect(r.map((q) => q.text)).toContain('"explained"')
+  })
+
+  it('still ignores a one-word quotation where no marker is near', () => {
+    expect(extractQuotations('He said "explained" quietly.')).toHaveLength(0)
+    expect(extractQuotations(`He said "explained". Another sentence follows with no marker.`)).toHaveLength(0)
+  })
+
+  it('does not borrow a marker from a following sentence that has its own text', () => {
+    expect(extractQuotations(`He said "two words". Then ${marker} followed.`)).toHaveLength(0)
+  })
+
+  it('never borrows a marker from the next line', () => {
+    expect(extractQuotations(`He said "two words".\n${marker} Costs follow.`)).toHaveLength(0)
+  })
+
+  it('takes a short quotation with the marker before it, after it or after the stop', () => {
+    expect(extractQuotations(`As held ${marker}, "delay stood" here.`)).toHaveLength(1)
+    expect(extractQuotations(`As held "delay stood" ${marker} here.`)).toHaveLength(1)
+    expect(extractQuotations(`"delay stood". ${marker} Next.`)).toHaveLength(1)
+  })
+
+  it('leaves an empty quotation and an unclosed quotation alone', () => {
+    expect(extractQuotations(`As held ${marker} "" here.`)).toHaveLength(0)
+    expect(extractQuotations('He said "two words. Then more.')).toHaveLength(0)
+  })
+})
+
+describe('extractQuotations: work grows with the length of the draft', () => {
+  const unit = 'phrase "two words" tail '
+  const run = (chars: number): string => unit.repeat(Math.ceil(chars / unit.length))
+  const best = (text: string): number => {
+    let fastest = Number.POSITIVE_INFINITY
+    for (let i = 0; i < 3; i += 1) {
+      const started = performance.now()
+      extractQuotations(text)
+      fastest = Math.min(fastest, performance.now() - started)
+    }
+    // A floor of one millisecond keeps a very fast machine from dividing by an unmeasurably small number.
+    return Math.max(fastest, 1)
+  }
+
+  it('reads 100 000 characters of short quotes in about the time of a quarter of that run', () => {
+    const small = run(25_000)
+    const big = run(100_000)
+    expect(extractQuotations(big)).toEqual([])
+    const smallMs = best(small)
+    const bigMs = best(big)
+    // Four times the input costs about four times the work when the text is read once. A repeated scan of the same
+    // sentence costs sixteen times as much, which this bound refuses.
+    expect(bigMs).toBeLessThan(smallMs * 10)
+    expect(bigMs).toBeLessThan(1_000)
   })
 })

@@ -50,4 +50,17 @@ describe('parseModelConfig', () => {
   it('rejects a messagesUrl that is not a URL', () => {
     expect(parseModelConfig(withField('messagesUrl', 'not a url'))).toBeNull()
   })
+
+  // The API key and the draft text go to this address, so it is https only. The rule comes from the core parser
+  // (packages/core/src/prices.ts), which refuses plain http: a local fake is injected through fetch, never allowed
+  // as a http address here, because the core parser allows no exception for localhost either.
+  it.each([
+    'http://api.anthropic.example/v1/messages',
+    'http://127.0.0.1:8787/v1/messages',
+    'http://localhost:8787/v1/messages',
+    'ftp://api.anthropic.example/v1/messages',
+    'https://',
+  ])('rejects a messagesUrl that is not an https address: %s', (url) => {
+    expect(parseModelConfig(withField('messagesUrl', url))).toBeNull()
+  })
 })

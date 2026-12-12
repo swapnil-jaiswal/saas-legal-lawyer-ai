@@ -47,6 +47,17 @@ describe('findContradictions', () => {
     expect(r[0]).toMatchObject({ kind: 'date_not_in_chronology', sectionIds: ['facts'], paragraphIds: ['f3'] })
   })
 
+  it('reads the newest of two revisions with the same number', () => {
+    const m = consistent()
+    m.sections.facts = { sectionId: 'facts', status: 'drafted', currentRev: 1, staleBecause: null, revisions: [
+      { rev: 1, createdAt: AT, instruction: null, model: null, promptVersion: null,
+        paragraphs: [para('f9', 'A reply was filed on 15 April 2021.'), para('f2', 'The order dated 12.03.2021 is challenged.')] },
+      { rev: 1, createdAt: AT, instruction: null, model: null, promptVersion: null,
+        paragraphs: [para('f1', 'The order dated 12 March 2021 was received.'), para('f2', 'The order dated 12.03.2021 is challenged.')] },
+    ] }
+    expect(findContradictions(m, DEFAULT_TEMPLATE, ids())).toEqual([])
+  })
+
   it('flags an unknown paragraph reference with its section and paragraph', () => {
     const m = consistent()
     m.sections.grounds!.revisions[0]!.paragraphs.push(para('g2', 'As stated in {{para:ghost}}.'))

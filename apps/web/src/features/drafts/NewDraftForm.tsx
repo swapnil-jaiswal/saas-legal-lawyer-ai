@@ -1,7 +1,6 @@
 import { useId, useState } from 'react';
 import type { CSSProperties, FormEvent } from 'react';
 import type { PaperSize } from '@arzi/core/types';
-import { DEFAULT_TEMPLATE, PAPER_OPTIONS } from '@arzi/core/template';
 import type { NewDraftFormProps } from '../../contract';
 
 const fieldStyle: CSSProperties = { marginBottom: 12, minWidth: 0 };
@@ -17,7 +16,12 @@ const controlStyle: CSSProperties = {
   fontSize: 16,
 };
 
-export const NewDraftForm = ({ onCreate, defaultPaperSize = DEFAULT_TEMPLATE.defaultPaperSize }: NewDraftFormProps) => {
+const paperOptions: { value: PaperSize; label: string }[] = [
+  { value: 'A4', label: 'A4' },
+  { value: 'legal', label: 'Legal' },
+];
+
+export const NewDraftForm = ({ onCreate, defaultPaperSize = 'A4' }: NewDraftFormProps) => {
   const fieldId = useId();
   const [title, setTitle] = useState('');
   const [paperSize, setPaperSize] = useState<PaperSize>(defaultPaperSize);
@@ -55,7 +59,7 @@ export const NewDraftForm = ({ onCreate, defaultPaperSize = DEFAULT_TEMPLATE.def
 
       <fieldset style={{ ...fieldStyle, border: 'none', padding: 0, margin: 0 }}>
         <legend style={{ ...labelStyle, padding: 0 }}>Paper size</legend>
-        {PAPER_OPTIONS.map((option) => (
+        {paperOptions.map((option) => (
           <div key={option.value} style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
             <input
               id={`${fieldId}-${option.value}`}

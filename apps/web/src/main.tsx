@@ -5,7 +5,6 @@ import type { IsoDate, IsoDateTime, DeviceId } from '@arzi/core/types';
 import { mergeDrafts } from '@arzi/core/drafts';
 import type { StartSync } from './contract';
 import { App } from './app/App';
-import type { AppWorkspace } from './app/App';
 import { getDeviceId } from './app/deviceId';
 import { readConfig } from './app/config';
 import { createGoogleAuth } from './auth/googleAuth';
@@ -16,7 +15,6 @@ import { createSyncSession } from './app/syncSession';
 import { createDriveApi } from './sync/drive';
 import { createDriveTokenSource } from './sync/driveToken';
 import { syncDrafts } from './sync/sync';
-import { DEFAULT_TEMPLATE } from '@arzi/core/template';
 import './app/global.css';
 
 const nowIso = (): IsoDateTime => new Date().toISOString();
@@ -109,15 +107,6 @@ if (!configResult.ok) {
   const deviceIdFor = (accountKey: string, storeIsEmpty: boolean): DeviceId =>
     getDeviceId(localStorage, accountKey, newId, storeIsEmpty);
 
-  // Template data. Stage 2 ships the default template only; a draft whose templateId is
-  // unknown (or absent) is shown in it, and no template value is written in a component.
-  const workspace: AppWorkspace = {
-    templates: [DEFAULT_TEMPLATE],
-    relayBaseUrl: config.relayUrl,
-    getIdToken: () => auth.current()?.idToken ?? null,
-    fetchImpl: (...args) => fetch(...args),
-  };
-
   createRoot(rootElement).render(
     <App
       auth={auth}
@@ -130,7 +119,6 @@ if (!configResult.ok) {
       now={nowIso}
       newId={newId}
       requestPersistence={requestPersistentStorage}
-      workspace={workspace}
     />,
   );
 }

@@ -163,7 +163,10 @@ describe('App', () => {
 
   it('creates a draft with the chosen paper size and lists it', async () => {
     const { store } = fakeStore();
-    renderApp({ auth: fakeAuth(sessionA).auth, store });
+    const rendered = renderApp({ auth: fakeAuth(sessionA).auth, store });
+    // Sync runs under the same device id the account's saves count on.
+    await vi.waitFor(() => expect(rendered.sync.started).toHaveLength(1));
+    expect(rendered.sync.last().opts.deviceId).toBe(DEVICE);
     await goTo('Drafts');
     await userEvent.type(await screen.findByRole('textbox', { name: 'Title' }), 'Invented appeal');
     await userEvent.click(screen.getByRole('radio', { name: 'Legal' }));

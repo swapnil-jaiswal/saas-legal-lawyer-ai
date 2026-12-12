@@ -2,7 +2,8 @@
 import { describe, expect, it } from 'vitest'
 import type { Authority, AuthorityEntry } from './citations'
 import {
-  blockUnlisted, findCitations, normalizeCitation, parseIndianKanoonUrl, resolveAuthorities, stripUnlisted, validateCiteMarkers,
+  blockUnlisted, findCitations, hasReporterToken, normalizeCitation, parseIndianKanoonUrl, REPORTER_TOKENS,
+  resolveAuthorities, stripUnlisted, validateCiteMarkers,
 } from './citations'
 
 // Made-up citations only (future years), never real case data. Each one is put together from its parts at run time,
@@ -14,6 +15,26 @@ const A1 = cite(2031, 4, 'SCC', 777)
 const A2 = air(2032, 'SC', 912)
 const U1 = cite(2033, 7, 'SCC', 101)
 const U2 = air(2034, 'SC', 55)
+// The year is bracketed in round or square brackets, bare, or followed by no space after the bracket.
+const yearThen = (brackets: '' | 'round' | 'square', year: number, tail: string, gap = ' '): string =>
+  brackets === 'round' ? `(${year})${gap}${tail}` : brackets === 'square' ? `[${year}]${gap}${tail}` : `${year}${gap}${tail}`
+const manu = (court: string, number: number, year: number): string => ['MANU', court, String(number).padStart(4, '0'), year].join('/')
+const neutral = (year: number, court: string, number: number): string => [year, court, number].join(':')
+// Every ordinary Indian form the scanner must know. Future years and odd pages keep each one invented.
+const forms = (): [string, string][] => [
+  ['a square-bracketed year with a volume', yearThen('square', 2031, '10 SCR 569')],
+  ['a square-bracketed year without a volume', yearThen('square', 2031, 'SCR 88')],
+  ['no space after the round bracket', yearThen('round', 2031, '4 SCC 567', '')],
+  ['a square-bracketed year and a dotted reporter', yearThen('square', 2031, '10 S.C.R. 569')],
+  ['a bracketed part before the page', yearThen('round', 2031, '2 SCC (Cri) 176')],
+  ['an ampersand part before the page', yearThen('round', 2031, '2 SCC (L&S) 17')],
+  ['a Supp form with a numbered part', ['2031', 'Supp', '(3)', 'SCC', '1'].join(' ')],
+  ['an ILR citation taken whole', ['ILR', '(2031)', '1', 'All', '45'].join(' ')],
+  ['a MANU id', manu('UP', 123, 2031)],
+  ['an SCC OnLine citation', ['2031', 'SCC', 'OnLine', 'SC', '45'].join(' ')],
+  ['an INSC neutral citation', ['2031', 'INSC', '1057'].join(' ')],
+  ['a high court neutral citation', neutral(2031, 'AHC-LKO', 1234)],
+]
 const auth = (id: string, citation: string): Authority =>
   ({ id, ikDocId: '1000' + id.length, title: 'Zorvan Quillfeather v. State', citation, court: 'Supreme Court', date: null, fetchedAt: '2030-01-01T00:00:00Z' })
 const list: Authority[] = [auth('a1', A1), auth('a2', A2)]
@@ -104,6 +125,81 @@ describe('stripUnlisted', () => {
   })
 })
 
+describe('findCitations: ordinary Indian forms', () => {
+  it.each(forms())('finds %s whole', (_name, text) => {
+    const m = findCitations(`As held in ${text}, the order fails.`)
+    expect(m).toHaveLength(1)
+    expect(m[0]!.text).toBe(text)
+  })
+})
+
+describe('findCitations: ordinary prose is not a citation', () => {
+  const prose = (): string[] => [
+    ['The order is dated', '15.01.2031', 'and was served on 2 February 2031.'].join(' '),
+    'Section 45 of the Act, paragraph 12, and Rule 7 apply.',
+    ['The claim is Rs. 1,50,000, paid in', '2031', '.'].join(' '),
+    ['O.S. No. 123 of 2031 and Crl. M.C. 4567 of', '2032', 'were listed.'].join(' '),
+    ['The figure', '[2031]', 'stands alone.'].join(' '),
+    '(3) and (Cri) are bracketed parts, not citations.',
+    ['FIR No. 123', '2031 PS ABC 45 was registered.'].join('/'),
+    ['The notice of 12.03.', '2031 PS ABC 45 was served.'].join(''),
+  ]
+  it.each(prose())('finds nothing in "%s"', (text) => expect(findCitations(text)).toEqual([]))
+})
+
+describe('findCitations: a whole citation set in brackets, and the online series', () => {
+  it.each([
+    ['in square brackets', '[', ['2031', '(5)', 'AWC', '4321'].join(' '), ']'],
+    ['in round brackets', '(', ['2031', '(5)', 'AWC', '4321'].join(' '), ')'],
+    ['bracketed year in brackets', '[', ['(2031)', '5', 'AWC', '4321'].join(' '), ']'],
+    ['online series', '', ['AIRONLINE', '2031', 'SC', '45'].join(' '), ''],
+  ])('finds one %s', (_name, open, citation, close) => {
+    const text = `As held ${open}${citation}${close}, the order fails.`
+    expect(findCitations(text).map((m) => m.text)).toEqual([citation])
+    expect(stripUnlisted(text, [], []).text).toBe(`As held ${open}${REMOVED}${close}, the order fails.`)
+  })
+})
+
+describe('stripUnlisted: ordinary Indian forms are removed whole', () => {
+  it.each(forms())('removes %s and counts it', (_name, text) => {
+    const source = `Relied on ${text} here.`
+    const r = stripUnlisted(source, [], [])
+    expect(r.text).toBe(`Relied on ${REMOVED} here.`)
+    expect(blockUnlisted(source, []).blocked).toHaveLength(1)
+  })
+
+  it('never leaves half of an ILR citation', () => {
+    const whole = ['ILR', '(2031)', '1', 'All', '45'].join(' ')
+    expect(stripUnlisted(`Relying on ${whole} the court held.`, [], []).text)
+      .toBe(`Relying on ${REMOVED} the court held.`)
+  })
+})
+
+describe('stripUnlisted: a listed citation standing in plain text', () => {
+  it('keeps the text but reports it as unmarked so the gate counts it', () => {
+    const r = stripUnlisted(`Relied on ${A1} here.`, list, [])
+    expect(r.text).toBe(`Relied on ${A1} here.`)
+    expect(r.removed).toHaveLength(0)
+    expect(r.unmarked.map((m) => m.text)).toEqual([A1])
+    expect(r.blocking).toBe(1)
+  })
+
+  it('counts removed and unmarked citations together for the gate', () => {
+    const r = stripUnlisted(`${A1} and ${U1}`, list, [])
+    expect(r.removed).toHaveLength(1)
+    expect(r.unmarked).toHaveLength(1)
+    expect(r.blocking).toBe(2)
+  })
+
+  it('counts an allow entry (an earlier proceeding) as neither removed nor unmarked', () => {
+    const r = stripUnlisted(`Earlier ${U1}.`, list, [U1])
+    expect(r.text).toContain(U1)
+    expect(r.removed).toHaveLength(0)
+    expect(r.unmarked).toHaveLength(0)
+    expect(r.blocking).toBe(0)
+  })
+})
+
 describe('validateCiteMarkers', () => {
   const entries: AuthorityEntry[] = [{ authority: list[0]!, source: 'search', addedAt: '2030-01-01T00:00:00Z', identity: 'found',
     passages: [{ id: 's1', start: 0, end: 10, sha256: 'a'.repeat(64) }] }]
@@ -141,3 +237,153 @@ describe('parseIndianKanoonUrl', () => {
     expect(parseIndianKanoonUrl('not a url')).toBeNull()
   })
 })
+
+// ---- Second round: an automatic removal needs a known reporter or court token, or the full classic shape. ----
+
+const stripAll = (text: string): { text: string; removed: number; blocking: number } => {
+  const r = stripUnlisted(text, [], [])
+  return { text: r.text, removed: r.removed.length, blocking: r.blocking }
+}
+
+describe('REPORTER_TOKENS', () => {
+  it('lists every reporter and court token the rule names', () => {
+    for (const token of ['SCC', 'SCC OnLine', 'SCR', 'AIR', 'AIRONLINE', 'ILR', 'JT', 'SCALE', 'INSC', 'Supp',
+      'Cri LJ', 'CrLJ', 'AWC', 'ADJ', 'ALJ', 'ALL LR', 'UPLBEC', 'LCD', 'RD', 'ITR', 'GSTR', 'STC', 'ELT',
+      'LLJ', 'LLR', 'FLR', 'SLR', 'SCT', 'RCR', 'MLJ', 'KLT', 'BomCR', 'DLT', 'CLT', 'GLR', 'PLR', 'Lab IC', 'CompCas'])
+      expect(REPORTER_TOKENS).toContain(token)
+  })
+
+  it('treats a lone Supp as prose and Supp beside a listed reporter as a form', () => {
+    expect(hasReporterToken('2031 Supp 45')).toBe(false)
+    expect(hasReporterToken('2031 Supp (3) SCC 1')).toBe(true)
+    expect(hasReporterToken('1994 Supp (3) SCR 1')).toBe(true)
+  })
+
+  it('is not fooled by the filing words the rule excludes', () => {
+    for (const word of ['FIR', 'PW', 'DW', 'CW', 'SLP', 'GST', 'CBI', 'PIL', 'IPC', 'BNS', 'CrPC', 'CS', 'OS', 'WP', 'UP', 'PS', 'No.'])
+      expect(hasReporterToken(`2031 ${word} 45`)).toBe(false)
+  })
+
+  it('never reads a lower-case prose word as a reporter', () => {
+    for (const word of ['rd', 'jt', 'stc', 'all', 'sc']) expect(hasReporterToken(`2031 ${word} 45`)).toBe(false)
+  })
+})
+
+describe('findCitations: every listed reporter after a square-bracketed year', () => {
+  it.each(REPORTER_TOKENS.filter((token) => token !== 'Supp'))('finds %s', (token) => {
+    const text = `[2031] 10 ${token} 569`
+    expect(findCitations(`As held in ${text}, the order fails.`).map((m) => m.text)).toEqual([text])
+  })
+})
+
+describe('findCitations: dotted and spaced spellings of a reporter', () => {
+  it.each(['S.C.R.', 'S. C. R.', 'S.C.C.', 'S.C.C. OnLine', 'Cri. L.J.', 'Bom. C.R.', 'All L.R.', 'Lab. I.C.'])(
+    'finds %s', (spelling) => {
+      const text = `[2031] 10 ${spelling} 569`
+      expect(findCitations(`As held in ${text}.`).map((m) => m.text)).toEqual([text])
+    })
+})
+
+describe('findCitations: a bare year with its volume in brackets', () => {
+  it.each(['ESC', 'ACC', 'ARC', 'ACR', 'A.C.C.'])('takes the %s form whole', (reporter) => {
+    const citation = ['2031', '(3)', reporter, '123'].join(' ')
+    expect(findCitations(`As held in ${citation}, the order fails.`).map((m) => m.text)).toEqual([citation])
+  })
+
+  it.each(['FIR', 'PW', 'SLP', 'GST', 'C.S.', 'SDM'])('leaves %s as ordinary text', (word) => {
+    expect(findCitations(['In', '2031', '(3)', word, '123', 'was noted.'].join(' '))).toEqual([])
+  })
+
+  it('leaves the same abbreviation alone without a volume in brackets', () => {
+    expect(findCitations(['His', '2031', 'ACR', '3', 'was adverse.'].join(' '))).toEqual([])
+  })
+})
+
+describe('findCitations: the classic shape needs a round-bracketed year', () => {
+  it('takes a round-bracketed year, a volume, a run of capitals and a page', () => {
+    expect(findCitations('As held in (2031) 4 Wibble 567.').map((m) => m.text)).toEqual(['(2031) 4 Wibble 567'])
+  })
+
+  it('leaves a bare year or a square-bracketed year alone without a known reporter', () => {
+    for (const text of ['As held in 2031 4 Wibble 567.', 'As held in [2031] 4 Wibble 567.'])
+      expect(findCitations(text)).toEqual([])
+  })
+
+  it('leaves a round-bracketed year with no volume alone', () => {
+    expect(findCitations('As held in (2031) Wibble 567.')).toEqual([])
+  })
+
+  it('still finds a bare year that carries a known reporter', () => {
+    expect(findCitations('In 2031 SCC 45 was followed.').map((m) => m.text)).toEqual(['2031 SCC 45'])
+  })
+
+  it('never crosses a line break', () => {
+    expect(findCitations('As held in [2031] 10 SCR\n569.')).toEqual([])
+    expect(findCitations('As held in [2031]\n10 SCR 569.')).toEqual([])
+  })
+})
+
+describe('findCitations: ordinary filing text from the second-round reviews', () => {
+  const sentences = (): string[] => [
+    // r2-op7 #2
+    'That on 12 March 2023 FIR No. 45 of 2023 was registered',
+    'On 5 March 2019 PW 1 deposed that',
+    'In 2020 DW 3 Ramesh said',
+    'In 2022 GST 18 per cent was levied',
+    'In the year 2019 SLP (C) No. 1234 was filed',
+    // r2-ds7 #1
+    'On 3 January 2019 FIR No. 45 was lodged at the police station.',
+    'The 2019 GST 5 return was filed on time.',
+    'In 2019 CBI 2 officers visited the site.',
+    'The 2019 PIL 3 was dismissed as withdrawn.',
+    'In the year 2019 UP 5 lakh was sanctioned.',
+    'The respondent filed 2019 CS 12 in the civil court.',
+    // r2-sol7 #3, the paragraph break included
+    'Assessment year [2098]\nForm GST 42 was filed',
+    'The file reference 2098:GST:42 stays as it is.',
+    // the controls r2-ds7 #1 says stay intact
+    'On 3.1.2019 FIR No. 45 was lodged at the police station.',
+    'On 3 January 2019, FIR No. 45 was lodged at the police station.',
+    'FIR No. 45 of 2019 was lodged at the police station.',
+    'The order of 2019 SCC was upheld.',
+    'In 2019 the Court 5 times listed the matter.',
+  ]
+
+  it.each(sentences())('keeps every word of "%s"', (text) => {
+    expect(stripAll(text)).toEqual({ text, removed: 0, blocking: 0 })
+  })
+})
+
+describe('stripUnlisted: a neutral citation needs a known court code', () => {
+  it('keeps a file number that only looks like a neutral citation', () => {
+    expect(stripAll('The reference 2098:GST:42 was entered.')).toEqual({ text: 'The reference 2098:GST:42 was entered.', removed: 0, blocking: 0 })
+  })
+
+  it('removes an INSC or a High Court neutral citation with a bench', () => {
+    for (const text of [[2031, 'INSC', 1057].join(':'), [2031, 'AHC-LKO', 1234].join(':'), [2031, 'BHC', 88].join(':')])
+      expect(stripUnlisted(`Relied on ${text} here.`, [], []).text).toBe(`Relied on ${REMOVED} here.`)
+  })
+})
+
+describe('findCitations: matching edge cases', () => {
+  it('removes two citations on one line without overlapping', () => {
+    const r = stripUnlisted(`Relied on ${cite(2031, 4, 'SCC', 777)} and ${yearThen('square', 2031, '10 SCR 569')} here.`, [], [])
+    expect(r.text).toBe(`Relied on ${REMOVED} and ${REMOVED} here.`)
+    expect(r.removed).toHaveLength(2)
+  })
+
+  it('reads a tab or a no-break space inside one citation', () => {
+    expect(stripUnlisted(['[2031]', '10', 'SCR', '569'].join('\t'), [], []).text).toBe(REMOVED)
+    expect(stripUnlisted(['[2031]', '10', 'SCR', '569'].join('\u00A0'), [], []).text).toBe(REMOVED)
+  })
+
+  it('refuses a citation broken by a line break or a carriage return', () => {
+    for (const gap of ['\n', '\r\n', '\r'])
+      expect(findCitations(['[2031]', '10', 'SCR', '569'].join(gap))).toEqual([])
+  })
+
+  it('does not start a citation inside a word or after a slash', () => {
+    for (const text of [`x${A1}`, `FIR/${A1}`, `123/${A1}`]) expect(findCitations(text)).toEqual([])
+  })
+})
+

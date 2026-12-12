@@ -539,6 +539,7 @@ describe.each(ENTRIES)('Indian Kanoon lookups through the whole path (%s)', (_na
     ['PRICES_JSON missing', { PRICES_JSON: undefined }],
     ['PRICES_JSON not JSON', { PRICES_JSON: '{not json' }],
     ['PRICES_JSON without ik prices', { PRICES_JSON: JSON.stringify({ models: PRICES.models }) }],
+    ['IK_CONFIG_JSON with a plain http baseUrl', { IK_CONFIG_JSON: JSON.stringify({ ...IK_CONFIG, baseUrl: 'http://ik.example' }) }],
   ]
   it.each(missing)('%s: 503 not_configured before any claim, no lookup, never 500', async (_label, patch) => {
     const w = makeWorld({ env: patch })
@@ -701,6 +702,8 @@ describe.each(ENTRIES)('POST /v1/model through the whole path (%s)', (_name, cal
     ['MODEL_CONFIG_JSON missing', { env: { MODEL_CONFIG_JSON: undefined } }],
     ['MODEL_CONFIG_JSON not JSON', { env: { MODEL_CONFIG_JSON: '{not json' } }],
     ['MODEL_CONFIG_JSON incomplete', { env: { MODEL_CONFIG_JSON: JSON.stringify({ ...MODEL_CONFIG, messagesUrl: undefined }) } }],
+    ['MODEL_CONFIG_JSON with a plain http messagesUrl', { env: { MODEL_CONFIG_JSON: JSON.stringify({ ...MODEL_CONFIG, messagesUrl: 'http://model.example/v1/messages' }) } }],
+    ['MODEL_CONFIG_JSON with a localhost http messagesUrl', { env: { MODEL_CONFIG_JSON: JSON.stringify({ ...MODEL_CONFIG, messagesUrl: 'http://127.0.0.1:8787/v1/messages' }) } }],
     ['PRICES_JSON missing', { env: { PRICES_JSON: undefined } }],
     ['PRICES_JSON not JSON', { env: { PRICES_JSON: '{not json' } }],
     ['no price for the configured model', { env: { PRICES_JSON: JSON.stringify({ ...PRICES, models: {} }) } }],

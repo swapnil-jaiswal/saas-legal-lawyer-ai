@@ -23,8 +23,131 @@ export interface QuotationSpan {
   end: number     // index into the original text, exclusive
 }
 
-/** Quotations shorter than this many words are ordinary speech or a term of art, not a quotation to check. */
+/** Quotations shorter than this many words are ordinary speech or a term of art, unless a citation marker is in the
+ * same sentence: then they are a short quotation the draft relies on and they are checked too. */
 const MIN_QUOTE_WORDS = 8
+
+/** The shortest quotation that is checked beside a citation marker: one word, as in a quoted word or term of art. */
+const SHORT_QUOTE_WORDS = 1
+
+/** The citation marker the draft carries, by stable reference id. A marker is not a word of the sentence. */
+const CITE_MARKER_SOURCE = '\\{\\{\\s*cite\\s*:[A-Za-z0-9_-]+\\s*#[A-Za-z0-9_-]+\\s*\\}\\}'
+
+const SENTENCE_END = /[.!?]/
+
+/**
+ * Word characters, so a match ending or starting inside a longer word is rejected: "notice" is not exact inside
+ * "notices". Devanagari vowel signs and the virama are combining marks (category M), so they belong to their word.
+ */
+const WORD_CHAR = /[\p{L}\p{M}\p{N}]/u
+
+const isWordChar = (char: string | undefined): boolean => char !== undefined && WORD_CHAR.test(char)
+
+/** True when `needle` occurs at `at` in `haystack` and neither of its word ends sits inside a longer word. */
+function boundedAt(haystack: string, needle: string, at: number): boolean {
+  if (at < 0 || needle.length === 0) return false
+  const startsWithWordChar = isWordChar(needle.charAt(0))
+  const endsWithWordChar = isWordChar(needle.charAt(needle.length - 1))
+  if (startsWithWordChar && isWordChar(at === 0 ? undefined : haystack.charAt(at - 1))) return false
+  if (endsWithWordChar && isWordChar(haystack.charAt(at + needle.length))) return false
+  return true
+}
+
+/** The first occurrence of `needle` at or after `from` that sits on word boundaries, or -1. */
+function boundedIndex(haystack: string, needle: string, from: number): number {
+  if (needle.length === 0) return -1
+  let at = haystack.indexOf(needle, Math.max(from, 0))
+  while (at !== -1) {
+    if (boundedAt(haystack, needle, at)) return at
+    at = haystack.indexOf(needle, at + 1)
+  }
+  return -1
+}
+
+/**
+ * Where the sentences start and end, and where the citation markers stand, all found in one pass over the draft.
+ * With this index the work stays proportional to the length of the text, not to the number of quotations times its
+ * length: a short quotation no longer rescans the sentence holding it.
+ */
+interface QuoteIndex {
+  sentenceStarts: number[]   // sorted; 0, then the first character after a sentence stop and a space
+  stops: number[]            // sorted; every sentence-stop character
+  markerStarts: number[]     // sorted; the first character of every citation marker
+}
+
+function indexQuotations(text: string): QuoteIndex {
+  const sentenceStarts = [0]
+  const stops: number[] = []
+  const markerStarts: number[] = []
+  for (let i = 0; i < text.length; i += 1) {
+    const char = text.charAt(i)
+    if (SENTENCE_END.test(char)) {
+      stops.push(i)
+      if (/\s/.test(text.charAt(i + 1))) sentenceStarts.push(i + 1)
+    }
+  }
+  const marker = new RegExp(CITE_MARKER_SOURCE, 'g')
+  for (let hit = marker.exec(text); hit !== null; hit = marker.exec(text)) {
+    markerStarts.push(hit.index)
+    if (hit[0].length === 0) marker.lastIndex += 1
+  }
+  return { sentenceStarts, stops, markerStarts }
+}
+
+/** The last entry not greater than `value`, or -1 when every entry is greater. */
+function lastAtOrBefore(sorted: number[], value: number): number {
+  let low = 0
+  let high = sorted.length - 1
+  let found = -1
+  while (low <= high) {
+    const middle = (low + high) >>> 1
+    if ((sorted[middle] as number) <= value) {
+      found = middle
+      low = middle + 1
+    } else {
+      high = middle - 1
+    }
+  }
+  return found
+}
+
+/** The first entry not less than `value`, or the length when every entry is smaller. */
+function firstAtOrAfter(sorted: number[], value: number): number {
+  let low = 0
+  let high = sorted.length
+  while (low < high) {
+    const middle = (low + high) >>> 1
+    if ((sorted[middle] as number) < value) low = middle + 1
+    else high = middle
+  }
+  return low
+}
+
+/** A citation marker with the spaces in front of it, read at one position only. */
+const MARKER_AFTER = new RegExp('[ \\t]*' + CITE_MARKER_SOURCE, 'y')
+
+/**
+ * The sentence holding the span. A citation marker standing just after the sentence stop belongs to that sentence:
+ * "the court said \"...\". {{cite:a#s}}" is one assertion, so the marker is not lost to the next sentence.
+ */
+function sentenceSpan(index: QuoteIndex, text: string, start: number, end: number): { from: number; to: number } {
+  const before = lastAtOrBefore(index.sentenceStarts, start)
+  const from = before < 0 ? 0 : (index.sentenceStarts[before] as number)
+  const stop = firstAtOrAfter(index.stops, Math.max(end, from))
+  let to = stop < index.stops.length ? (index.stops[stop] as number) + 1 : text.length
+  for (;;) {
+    MARKER_AFTER.lastIndex = to
+    const hit = MARKER_AFTER.exec(text)
+    if (hit === null || hit[0].length === 0) return { from, to }
+    to += hit[0].length
+  }
+}
+
+/** True when a citation marker starts inside [from, to). */
+function markerInSpan(index: QuoteIndex, from: number, to: number): boolean {
+  const at = firstAtOrAfter(index.markerStarts, from)
+  return at < index.markerStarts.length && (index.markerStarts[at] as number) < to
+}
 
 /** An ellipsis separates the segments of one continuous quotation. */
 const ELLIPSIS_PATTERN = /\.\.\.|\u2026/g
@@ -98,21 +221,17 @@ function splitSegments(quote: string): QuoteSegment[] {
   }
 }
 
-/** Longest k such that `quote.slice(0, k)` occurs in `source`. Callers know the whole quote is absent. */
+/** Longest k such that `quote.slice(0, k)` occurs in `source` on word boundaries. Callers know the whole quote is absent. */
 function longestOccurringPrefix(quote: string, source: string): number {
-  let low = 0
-  let high = quote.length - 1
-  while (low < high) {
-    const middle = Math.ceil((low + high) / 2)
-    if (source.includes(quote.slice(0, middle))) low = middle
-    else high = middle - 1
+  for (let end = quote.length - 1; end > 0; end -= 1) {
+    if (boundedIndex(source, quote.slice(0, end), 0) >= 0) return end
   }
-  return low
+  return 0
 }
 
 /**
- * Exact when the normalised quote occurs in the normalised source, with ellipsis segments in order.
- * Otherwise the index in the normalised quote where the longest match ends.
+ * Exact when the normalised quote occurs in the normalised source, on word boundaries and with ellipsis segments in
+ * order. Otherwise the index in the normalised quote where the longest match ends.
  */
 export const compareQuotation: (quote: string, source: string) => QuotationComparison = (quote, source) => {
   const normalisedQuote = normalizeForQuote(quote)
@@ -121,12 +240,12 @@ export const compareQuotation: (quote: string, source: string) => QuotationCompa
   const segments = splitSegments(normalisedQuote)
   if (segments.length === 0) return { exact: false, firstDifferenceAt: 0 }
   if (segments.length === 1) {
-    if (normalisedSource.includes(normalisedQuote)) return { exact: true, firstDifferenceAt: null }
+    if (boundedIndex(normalisedSource, normalisedQuote, 0) >= 0) return { exact: true, firstDifferenceAt: null }
     return { exact: false, firstDifferenceAt: longestOccurringPrefix(normalisedQuote, normalisedSource) }
   }
   let cursor = 0
   for (const segment of segments) {
-    const at = normalisedSource.indexOf(segment.text, cursor)
+    const at = boundedIndex(normalisedSource, segment.text, cursor)
     if (at < 0) {
       const matched = longestOccurringPrefix(segment.text, normalisedSource.slice(cursor))
       return { exact: false, firstDifferenceAt: segment.startInQuote + matched }
@@ -138,8 +257,8 @@ export const compareQuotation: (quote: string, source: string) => QuotationCompa
 
 /**
  * Locate the quoted passage in the original source and return offsets into that original text.
- * Ellipsis segments must appear in order, and the span runs from the start of the first to the end of the last.
- * Null when a segment is absent or the segments are out of order.
+ * Ellipsis segments must appear in order, on word boundaries, and the span runs from the start of the first to the
+ * end of the last. Null when a segment is absent or the segments are out of order.
  */
 export const findPassage: (quote: string, source: string) => PassageOffsets | null = (quote, source) => {
   const normalisedQuote = normalizeForQuote(quote)
@@ -150,7 +269,7 @@ export const findPassage: (quote: string, source: string) => PassageOffsets | nu
   let first = -1
   let last = -1
   for (const segment of segments) {
-    const at = text.indexOf(segment.text, cursor)
+    const at = boundedIndex(text, segment.text, cursor)
     if (at < 0) return null
     if (first < 0) first = at
     last = at + segment.text.length - 1
@@ -164,9 +283,16 @@ export const findPassage: (quote: string, source: string) => PassageOffsets | nu
 
 const wordCount = (text: string): number => text.split(/\s+/).filter((word) => word.length > 0).length
 
-/** Quotations in double quotes, straight or curly, of at least eight words, with their offsets in the draft. */
+/**
+ * Quotations in double quotes, straight or curly, with their offsets in the draft. A quotation of eight words or more
+ * is always taken. A short one (one to seven words) is taken only when a citation marker stands in the same sentence,
+ * because that is a quotation the draft uses for an authority; one far from any marker is ordinary speech. The draft
+ * is indexed once, so every short quotation is decided without rescanning the text.
+ */
 export const extractQuotations: (text: string) => QuotationSpan[] = (text) => {
   const spans: QuotationSpan[] = []
+  if (typeof text !== 'string' || text.length === 0) return spans
+  const index = indexQuotations(text)
   const pattern = /"([^"]*)"|\u201c([^\u201d]*)\u201d/g
   for (;;) {
     const match = pattern.exec(text)
@@ -176,7 +302,12 @@ export const extractQuotations: (text: string) => QuotationSpan[] = (text) => {
       continue
     }
     const inner = match[1] ?? match[2] ?? ''
-    if (wordCount(inner) < MIN_QUOTE_WORDS) continue
+    const words = wordCount(inner)
+    if (words < MIN_QUOTE_WORDS) {
+      if (words < SHORT_QUOTE_WORDS) continue
+      const { from, to } = sentenceSpan(index, text, match.index, match.index + match[0].length)
+      if (!markerInSpan(index, from, to)) continue
+    }
     spans.push({ text: match[0], start: match.index, end: match.index + match[0].length })
   }
 }

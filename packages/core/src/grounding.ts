@@ -144,26 +144,153 @@ const isoDay = (text: string): string | null => {
   return match[0]
 }
 
-const MONTHS = 'january|february|march|april|may|june|july|august|september|october|november|december'
+const MONTH_NUMBER: Readonly<Record<string, number>> = {
+  january: 1, jan: 1, february: 2, feb: 2, march: 3, mar: 3, april: 4, apr: 4, may: 5, june: 6, jun: 6,
+  july: 7, jul: 7, august: 8, aug: 8, september: 9, sept: 9, sep: 9, october: 10, oct: 10,
+  november: 11, nov: 11, december: 12, dec: 12,
+}
+// Longest name first, so 'sept' is tried before 'sep' and 'january' before 'jan'.
+const MONTH_PATTERN = Object.keys(MONTH_NUMBER).sort((a, b) => b.length - a.length).join('|')
+const DAYS_IN_MONTH: readonly number[] = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
 
-// Date shapes a drafted paragraph may use. Only their presence is read, never their meaning.
-const DATE_SOURCES: readonly string[] = [
-  '\\b\\d{4}-\\d{2}-\\d{2}\\b',
-  '\\b\\d{1,2}[./-]\\d{1,2}[./-]\\d{2,4}\\b',
-  `\\b\\d{1,2}(?:st|nd|rd|th)?\\s+(?:${MONTHS})\\b(?:,?\\s+\\d{4})?`,
-  `\\b(?:${MONTHS})\\s+\\d{1,2}(?:st|nd|rd|th)?\\b(?:,?\\s+\\d{4})?`,
-  `\\b(?:${MONTHS})\\s+\\d{4}\\b`,
+// A date as it means, with a part left out when the text leaves it out: a year-less or day-less date says less.
+interface ParsedDate { day: number | null; month: number; year: number | null }
+
+const isLeap = (year: number): boolean => (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0
+
+const daysInMonth = (month: number, year: number | null): number =>
+  month === 2 && (year === null || isLeap(year)) ? 29 : (DAYS_IN_MONTH[month - 1] ?? 0)
+
+// A two-digit year is read the way a drafting year reads: 70-99 as the last century, anything else as this one.
+const fullYear = (raw: string): number => {
+  const value = Number(raw)
+  if (raw.length > 2) return value
+  return value >= 70 ? 1900 + value : 2000 + value
+}
+
+// Every shape a drafted paragraph or a fact may write a date in. A reader answers one of three things:
+// - a ParsedDate it could read, a part left out when the text leaves that part out;
+// - null for a date the text states that no calendar holds, which is unsupported;
+// - undefined for wording that is no date at all ('Rule 5 may apply'), which is left alone.
+interface DateSource { pattern: RegExp; read: (m: RegExpExecArray, text: string) => ParsedDate | null | undefined }
+
+const CALENDAR: (day: number | null, month: number, year: number | null) => ParsedDate | null = (day, month, year) => {
+  if (!Number.isInteger(month) || month < 1 || month > 12) return null
+  if (year !== null && (year < 1 || year > 9999)) return null
+  if (day !== null && (day < 1 || day > daysInMonth(month, year))) return null
+  return { day, month, year }
+}
+
+// 'may' and 'march' are ordinary words as well as months. A month word is the month only with a year after it, with
+// an ordinal or 'day of' before it, or written with a capital letter; otherwise it stays prose.
+const monthWord = (name: string, hasYear: boolean, provenByDay: boolean): boolean => {
+  const lower = name.toLowerCase()
+  if (lower !== 'may' && lower !== 'mar' && lower !== 'march') return true
+  return hasYear || provenByDay || /^[A-Z]/.test(name)
+}
+
+// A dotted triple after a clause, paragraph, rule or the like is a number, not a date: 'clause 3.2.11'.
+const REFERENCE_BEFORE =
+  /(?:\b(?:sub-?clause|clause|para|paragraph|rule|section|sec|order|item|article|schedule|annexure|version|nos?|no)\.?\s*)$/i
+const isReferenceNumber = (text: string, at: number): boolean =>
+  REFERENCE_BEFORE.test(text.slice(Math.max(0, at - 40), at))
+
+const MONTH = `(${MONTH_PATTERN})`
+
+const DATE_SOURCES: readonly DateSource[] = [
+  // 2031-07-01, with or without a time and zone after it.
+  { pattern: /\b(\d{4})-(\d{2})-(\d{2})(?!\d)/g,
+    read: (m) => CALENDAR(Number(m[3]), Number(m[2]), Number(m[1])) },
+  // 15-March-2031, 15.Mar.31, 15/March/2031.
+  { pattern: new RegExp(`\\b(\\d{1,2})[./-]${MONTH}\\.?[./-](\\d{4}|\\d{2})(?!\\d)`, 'gi'),
+    read: (m) => {
+      const name = m[2] ?? ''
+      if (!monthWord(name, true, true)) return undefined
+      return CALENDAR(Number(m[1]), MONTH_NUMBER[name.toLowerCase()] ?? 0, fullYear(m[3] ?? ''))
+    } },
+  // 15/01/2023 read day first, and month first when day first cannot be read: 01/15/2023.
+  { pattern: /\b(\d{1,2})[./-](\d{1,2})[./-](\d{4}|\d{2})(?!\d)/g,
+    read: (m, text) => {
+      if (isReferenceNumber(text, m.index)) return undefined
+      const year = fullYear(m[3] ?? '')
+      return CALENDAR(Number(m[1]), Number(m[2]), year) ?? CALENDAR(Number(m[2]), Number(m[1]), year)
+    } },
+  // 15th day of March, 2031 / 15th of March, 2031 / 15 March 2031 / 15 Mar. 2031 / 15 March.
+  { pattern: new RegExp(`\\b(\\d{1,2})(st|nd|rd|th)?\\s+(?:day\\s+of\\s+|of\\s+)?${MONTH}\\.?(?:,?\\s+(\\d{4}|\\d{2}))?\\b`, 'gi'),
+    read: (m) => {
+      const name = m[3] ?? ''
+      if (!monthWord(name, m[4] !== undefined, m[2] !== undefined)) return undefined
+      return CALENDAR(Number(m[1]), MONTH_NUMBER[name.toLowerCase()] ?? 0,
+        m[4] === undefined ? null : fullYear(m[4]))
+    } },
+  // March 15, 2031 / March 15.
+  { pattern: new RegExp(`\\b${MONTH}\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?:,?\\s+(\\d{4}|\\d{2}))?`, 'gi'),
+    read: (m) => {
+      const name = m[1] ?? ''
+      if (!monthWord(name, m[3] !== undefined, false)) return undefined
+      return CALENDAR(Number(m[2]), MONTH_NUMBER[name.toLowerCase()] ?? 0,
+        m[3] === undefined ? null : fullYear(m[3]))
+    } },
+  // March, 2031 / March of 2031 / March 2031 / Sept. 2099. A bare two-digit number with no comma or 'of' is left
+  // alone, so 'March 15' is read by the reader above and 'a march 31 count' stays prose.
+  { pattern: new RegExp(`\\b${MONTH}\\.?(\\s*,\\s*|\\s+of\\s+|\\s+)(\\d{4}|\\d{2})\\b`, 'gi'),
+    read: (m) => {
+      const name = m[1] ?? ''
+      const separator = m[2] ?? ''
+      const year = m[3] ?? ''
+      const joined = separator.includes(',') || /of/i.test(separator)
+      if (year.length === 2 && !joined) return undefined
+      return CALENDAR(null, MONTH_NUMBER[name.toLowerCase()] ?? 0, fullYear(year))
+    } },
 ]
 
-const normaliseDate = (text: string): string => collapse(text).replace(/\s*,\s*/g, ' ').toLowerCase()
+// A month name with a year that no reader could read is unsupported, never invisible. The gap between the two may
+// hold punctuation only, so 'March-2031' is a date the reader could not read, while 'it may, in 2031, be argued'
+// stays prose.
+const UNREADABLE_DATE = new RegExp(`\\b${MONTH}\\.?(?:\\s+(?:of|the))?[^0-9A-Za-z]{0,3}(\\d{4})\\b`, 'gi')
 
-const datesIn = (text: string): string[] => {
-  const found = new Set<string>()
+// The dates a text states, longest written form first so a date is never read twice or in halves. A null entry is
+// a written date no calendar holds.
+const datesIn = (text: string): (ParsedDate | null)[] => {
+  const spans: { start: number; end: number; read: DateSource['read']; match: RegExpExecArray }[] = []
   for (const source of DATE_SOURCES) {
-    for (const match of text.matchAll(new RegExp(source, 'gi'))) found.add(normaliseDate(match[0]))
+    for (const match of text.matchAll(source.pattern)) {
+      spans.push({ start: match.index, end: match.index + match[0].length, read: source.read, match })
+    }
   }
-  return [...found]
+  spans.sort((a, b) => (b.end - b.start) - (a.end - a.start))
+  const covered = new Uint8Array(text.length)
+  const dates: (ParsedDate | null)[] = []
+  for (const span of spans) {
+    // Prose that only looks like a number is dropped before it takes up space, so it hides no real date.
+    const date = span.read(span.match, text)
+    if (date === undefined) continue
+    if (covered.subarray(span.start, span.end).some((mark) => mark === 1)) continue
+    covered.fill(1, span.start, span.end)
+    dates.push(date)
+  }
+  for (const match of text.matchAll(UNREADABLE_DATE)) {
+    const start = match.index
+    const end = start + match[0].length
+    if (covered.subarray(start, end).some((mark) => mark === 1)) continue
+    covered.fill(1, start, end)
+    dates.push(null)
+  }
+  return dates
 }
+
+// A fact holds a stated date when every part the paragraph states agrees with it. A year-less date needs the day
+// and the month; a day-less one needs the month and the year.
+const holdsDate = (facts: readonly ParsedDate[], wanted: ParsedDate): boolean =>
+  facts.some((fact) => {
+    if (fact.month !== wanted.month) return false
+    if (wanted.year !== null && fact.year !== wanted.year) return false
+    if (wanted.day !== null && fact.day !== wanted.day) return false
+    return true
+  })
+
+const factDates = (texts: readonly string[]): ParsedDate[] =>
+  texts.flatMap((text) => datesIn(text)).filter((date): date is ParsedDate => date !== null)
 
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
@@ -233,14 +360,11 @@ export const enforceGrounding: EnforceGroundingFn = (out, ctx) => {
         factTexts.push(text)
       }
     }
-    if (reason === null && para.factIds.length > 0 && !hasBadToken(para.text, ctx.knownTokens)) {
-      const factsText = normaliseDate(factTexts.join(' \n '))
-      for (const date of datesIn(para.text)) {
-        if (!factsText.includes(date)) {
-          reason = 'unsupported_date'
-          break
-        }
-      }
+    if (reason === null && !hasBadToken(para.text, ctx.knownTokens)) {
+      // Every date the paragraph states must be held by a fact it cites, whether or not the section needs facts.
+      // A written date no calendar holds, or one no fact holds, is unsupported.
+      const held = factDates(factTexts)
+      if (datesIn(para.text).some((date) => date === null || !holdsDate(held, date))) reason = 'unsupported_date'
     }
     if (reason === null && hasBadToken(para.text, ctx.knownTokens)) reason = 'unknown_token'
 
@@ -264,6 +388,10 @@ export const enforceGrounding: EnforceGroundingFn = (out, ctx) => {
     const keepId = !para.id.startsWith('new-') && ctx.existingIds.has(para.id) && !usedIds.has(para.id)
     const id = keepId ? para.id : ctx.newId()
     usedIds.add(id)
+    // A model paragraph never carries a basis of its own: matter.ts gives the basis to the advocate. In a section
+    // that is sworn (verification, affidavit, stay affidavit) a paragraph with no confirmed fact behind it is sworn
+    // to nothing, so it is stored with basis null whatever the model claimed, and the sworn-basis check in
+    // sections.ts refuses to build on it until the advocate states the basis.
     paragraphs.push({ id, text: para.text, factIds: [...para.factIds], basis: null })
   }
 

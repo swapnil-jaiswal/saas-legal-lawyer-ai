@@ -6,22 +6,11 @@ import type { AnthropicCall, AnthropicDeps, AnthropicOutcome, CallAnthropic } fr
  * file: the outcome carries the parsed tool input, the token counts and the billing verdict, never upstream text.
  */
 
-/** Refusal categories that are billed even when the model produced no output. */
+/**
+ * Refusal categories that are billed even when the model produced no output.
+ */
 const BILLED_PRE_OUTPUT_REFUSALS: ReadonlySet<string> = new Set(['bio', 'frontier_llm', 'reasoning_extraction'])
 
-/**
- * Error types whose reply means the request was rejected before any model work began, so nothing was billed.
- * A status alone never proves that: only one of these names in a well-formed error body does.
- */
-const UNBILLED_ERROR_TYPES: ReadonlySet<string> = new Set([
-  'invalid_request_error',
-  'authentication_error',
-  'permission_error',
-  'not_found_error',
-  'request_too_large',
-  'rate_limit_error',
-  'overloaded_error',
-])
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -110,26 +99,27 @@ const parseJson = (text: string): { parsed: true; value: unknown } | { parsed: f
   }
 }
 
-/** Reads the error type named in a well-formed error body, if any. */
-const readErrorType = (reply: unknown): string | null => {
-  if (!isRecord(reply) || !isRecord(reply.error)) return null
-  const type = reply.error.type
-  return typeof type === 'string' ? type : null
+/** Reads the category named in a complete refusal, or undefined when the reply does not carry a readable one. */
+const readRefusalCategory = (reply: Record<string, unknown>): string | null | undefined => {
+  const details = reply.stop_details
+  // A refusal body that is missing, of the wrong type or of another type is not the documented shape, so it proves
+  // nothing about billing and is left to the ambiguous branch below.
+  if (!isRecord(details) || details.type !== 'refusal') return undefined
+  const category = details.category
+  if (category === null) return null
+  return typeof category === 'string' ? category : undefined
 }
 
 /**
- * Answer for a non-2xx status. Free is never inferred from the status or from retryability: only an error body
- * naming a rejection that happens before any model work proves it. Otherwise the reply's token counts are used when
- * they are readable, and ambiguous billing settles in full.
+ * Answer for a non-2xx status. Free is never inferred from the status, the retryability or the error type: the
+ * contract says an HTTP error's billing "stays explicitly unverified and is never inferred as free"
+ * (decisions.md line 47, signatures.ts:151). So a reply's token counts are used when they are readable, and every
+ * other HTTP error is ambiguous and settles the reserved amount in full.
  */
 const mapHttpError = (status: number, reply: unknown): Failure => {
   const retryable = status === 429 || status === 529
-  const errorType = readErrorType(reply)
   const usage = isRecord(reply) ? readUsage(reply.usage) : null
   if (usageIsPositive(usage)) return failureWithUsage('http_error', status, retryable, usage)
-  if (errorType !== null && UNBILLED_ERROR_TYPES.has(errorType)) {
-    return failureUnbilled('http_error', status, retryable)
-  }
   return failureUnknown('http_error', status, retryable)
 }
 
@@ -145,14 +135,19 @@ const outputBegun = (blocks: unknown[]): boolean =>
 
 /**
  * Answer for a Messages refusal. A refusal is HTTP 200. Output already begun, and the listed pre-output
- * categories, are billed; every other documented pre-output refusal, a null category included, is not.
+ * categories, are billed. Only a reply that carries the whole documented shape — a content array (it may be empty),
+ * stop_reason 'refusal', a readable refusal in stop_details and no output produced — proves the call was free.
+ * A missing, null or non-array content, or any other stop_reason, makes the reply incomplete, so its billing is
+ * unknown and the reserved amount is settled in full (decision E6).
  */
-const mapRefusal = (reply: Record<string, unknown>, blocks: unknown[]): Failure => {
-  const details = reply.stop_details
-  const category = isRecord(details) && typeof details.category === 'string' ? details.category : null
-  const billed = outputBegun(blocks) || (category !== null && BILLED_PRE_OUTPUT_REFUSALS.has(category))
-  if (!billed) return failureUnbilled('refusal', 200, false)
-  return failureWithUsage('refusal', 200, false, readUsage(reply.usage))
+const mapRefusal = (reply: Record<string, unknown>): Failure => {
+  const category = readRefusalCategory(reply)
+  if (!Array.isArray(reply.content)) return failureUnknown('refusal', 200, false)
+  const billed = outputBegun(reply.content)
+    || (typeof category === 'string' && BILLED_PRE_OUTPUT_REFUSALS.has(category))
+  if (billed) return failureWithUsage('refusal', 200, false, readUsage(reply.usage))
+  if (category === undefined || reply.stop_reason !== 'refusal') return failureUnknown('refusal', 200, false)
+  return failureUnbilled('refusal', 200, false)
 }
 
 /** The tool input carried by a successful reply, or null when the reply does not carry one. */
@@ -181,7 +176,7 @@ const mapReply = (reply: unknown, outputMode: AnthropicDeps['outputMode']): Anth
   const blocks = Array.isArray(reply.content) ? reply.content : []
   const stopReason = typeof reply.stop_reason === 'string' ? reply.stop_reason : null
   if (stopReason === 'refusal' || (isRecord(reply.stop_details) && reply.stop_details.type === 'refusal')) {
-    return mapRefusal(reply, blocks)
+    return mapRefusal(reply)
   }
   const usage = readUsage(reply.usage)
   // A tool call cut off by the output limit never carries a complete answer, so it is invalid but billed.

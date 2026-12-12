@@ -43,14 +43,21 @@ export const identityFromMeta: IdentityFromMetaFn = (claimed, result, _now) => {
 };
 
 // lookup_failed (identity, passage or support) > not_checked > not_found > unsupported > differing details > found.
+// A passage that could not be read this session is lookup_failed, never found. A passage whose digest no longer
+// matches the confirmed one is a difference, so it is never found either, and the confirmation it belongs to lapses.
 // Later treatment is never checked, so it never decides the status and is never written here.
 export const overallStatus: OverallStatusFn = (check) => {
   if (check.identity === 'lookup_failed' || check.passageStatus === 'lookup_failed'
     || check.supportOutcome === 'lookup_failed') return 'lookup_failed';
   if (check.identity === 'not_checked') return 'not_checked';
   if (check.identity === 'not_found') return 'not_found';
+  // A confirmed passage that can no longer be located in the judgment is not_found too: the citation is not shown as
+  // found, whatever the confirmation says.
+  if (check.passageStatus === 'not_found') return 'not_found';
   if (check.support === 'unsupported') return 'found_passage_unsupported';
-  if (check.identity === 'details_differ' || check.quotation === 'differs') return 'found_details_differ';
+  if (check.identity === 'details_differ' || check.quotation === 'differs' || check.passageStatus === 'changed') {
+    return 'found_details_differ';
+  }
   return 'found';
 };
 
@@ -132,7 +139,8 @@ export const confirmationState: ConfirmationStateFn = (confirmation, current) =>
 };
 
 // The gate walks the source occurrences, not the checks: an occurrence with no check yet still blocks, so an
-// empty check list can never open the gate. Support is advisory and does not block.
+// empty check list can never open the gate. Support is advisory and does not block. A confirmed occurrence whose
+// passage has changed lapses, and one whose passage could not be read this session blocks until it is read again.
 export const downloadGate: DownloadGateFn = (checks, states, unlistedRemaining, occurrences) => {
   const checked = new Map<string, CitationCheck>();
   for (const check of checks) checked.set(check.occurrence.key, check);
@@ -151,5 +159,11 @@ function blockReason(check: CitationCheck | undefined, state: ConfirmationState 
   if (state === 'lapsed') return 'lapsed';
   if (check.identity === 'not_found') return 'not_found';
   if (check.identity === 'lookup_failed' || check.passageStatus === 'lookup_failed') return 'lookup_failed';
+  // The confirmed passage can no longer be located in the judgment: block it as not_found and wait for a fresh
+  // confirmation of a passage that can be read.
+  if (check.passageStatus === 'not_found') return 'not_found';
+  // The confirmed passage no longer matches its stored digest: the confirmation lapses and the download waits for a
+  // fresh confirmation, whatever state the caller passed in.
+  if (check.passageStatus === 'changed') return 'lapsed';
   return null;
 }
