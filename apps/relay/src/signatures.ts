@@ -45,8 +45,10 @@ export interface UsageLedger {
   // or the ceiling. A reservation never settled or released stays counted at its reserved amount, and its unit
   // stays counted.
   settle(reservation: Reservation, actualMicroUsd: number): Promise<void>;
-  // Only for a call known not to have been billed. Gives the money back, and the counted unit too if this claim
-  // was the one that added it (countsNew was true); a later claim for the same matter gives back no unit.
+  // Only for a call known not to have been billed. Gives the money back. For a summary or review it also gives the
+  // counted unit back. For a draft the matter stays counted while any other claim for it in that month is open or
+  // settled, and is given back when the last one is released, whatever the order: overlapping calls for one matter
+  // can never end with text produced and no draft counted.
   release(reservation: Reservation): Promise<void>;
   totalSpend(month: MonthKey): Promise<number>;                           // model spend only, reserved plus settled
 }

@@ -13,7 +13,9 @@ export interface ResolvedCitation { match: CitationMatch; authorityId: string | 
 // The advocate's confirmation of one proposition and passage pair. It lapses when paragraphHash, propositionHash or
 // passageHash no longer equals the stored one. Hashes are SHA-256, hex, of NFC text with runs of whitespace made one
 // space and trimmed. paragraphHash is taken over the paragraph text before paragraph numbers are put in (the
-// unnumbered source text, as given to numberParagraphs), so renumbering alone never changes it.
+// unnumbered source text, as given to numberParagraphs). In the paragraph and in the proposition a cross-reference is
+// hashed by the stable id of the paragraph it points to, never by its displayed number or that paragraph's text.
+// So renumbering alone never lapses a confirmation, and pointing a reference at another paragraph does.
 // propositionHash: the sentence or span stating the proposition; passageHash: the matched passage of the authority.
 export interface CitationConfirmation { citationText: string; authorityId: string; confirmedAt: IsoDateTime;
   paragraphHash: string; propositionHash: string; passageHash: string }
