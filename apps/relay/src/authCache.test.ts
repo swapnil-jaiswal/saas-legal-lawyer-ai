@@ -37,6 +37,10 @@ async function freshSource(): Promise<(refresh?: boolean) => Promise<Jwk[]>> {
   return module.fetchGoogleJwks
 }
 
+const encoder = new TextEncoder()
+const b64urlJson = (value: unknown): string =>
+  btoa(String.fromCharCode(...encoder.encode(JSON.stringify(value)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(NOW_MS)
@@ -139,9 +143,45 @@ describe('fetchGoogleJwks', () => {
     await expect(fetchJwks()).rejects.toThrow()
   })
 
-  it('a malformed matching key makes the whole set unusable', async () => {
-    stubCerts(() => certs('public, max-age=3600', [{ kty: 'RSA', kid: 'k1', n: 'AAAA', e: 'AQAB', alg: 'RS256', use: 'sig' }]))
+  it('a malformed key in the set is dropped and the others still work', async () => {
+    stubCerts(() =>
+      certs('public, max-age=3600', [
+        { kty: 'RSA', kid: 'k0', n: 'AAAA', e: 'AQAB', alg: 'RS256', use: 'sig' },
+        { kty: 'RSA', kid: 'k2', n: jwk.n, e: 'Ag', alg: 'RS256', use: 'sig' },
+        jwk,
+      ]),
+    )
     const fetchJwks = await freshSource()
-    await expect(fetchJwks()).rejects.toThrow()
+    const keys = await fetchJwks()
+    expect(keys.map((key) => key.kid)).toEqual(['k1'])
+  })
+
+  it('the key id that is unusable answers as an outage, not as an unknown key', async () => {
+    stubCerts(() =>
+      certs('public, max-age=3600', [
+        { kty: 'RSA', kid: 'k2', n: jwk.n, e: 'Ag', alg: 'RS256', use: 'sig' },
+        jwk,
+      ]),
+    )
+    const module = await (async () => {
+      vi.resetModules()
+      return import('./auth')
+    })()
+    const fetchJwks = module.fetchGoogleJwks
+    const token = b64urlJson({ alg: 'RS256', kid: 'k2', typ: 'JWT' }) + '.' + b64urlJson({ sub: '1234' }) + '.c2ln'
+    const result = await module.verifyGoogleIdToken(token, {
+      clientId: 'client-1.apps.example',
+      nowMs: () => NOW_MS,
+      fetchJwks,
+    })
+    expect(result).toEqual({ ok: false, reason: 'keys_unavailable' })
+  })
+
+  it('a caller that arrives while a fetch is running shares that fetch', async () => {
+    const counter = stubCerts(() => certs('public, max-age=3600'))
+    const fetchJwks = await freshSource()
+    const [first, second] = await Promise.all([fetchJwks(), fetchJwks()])
+    expect(second).toEqual(first)
+    expect(counter.calls).toBe(1)
   })
 })

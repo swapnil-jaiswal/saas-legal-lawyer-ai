@@ -3,7 +3,8 @@ import type { AllowList } from './signatures'
 import { createKvAllowList } from './allowList'
 
 const EMAIL = 'advocate@example.com'
-const KEY = 'allow:advocate@example.com'
+const KEY = `allow:${EMAIL}`
+const BIND = 'bind:advocate@example.com'
 const OTHER = 'other' + '@' + 'example.org'
 const SUB = 'sub-1'
 const OTHER_SUB = 'sub-2'
@@ -90,25 +91,96 @@ describe('createKvAllowList', () => {
     expect(writes).toEqual([])
   })
 
-  it('the first sign-in binds a plain approval and keeps its wording', async () => {
+  it('the first sign-in binds a plain approval and leaves the approval as it is', async () => {
     data.set(KEY, 'approved')
     expect(await allowList.isAllowed(EMAIL, SUB)).toBe(true)
-    expect(JSON.parse(data.get(KEY) ?? '{}')).toEqual({ value: 'approved', sub: SUB })
-    // The write bound the approval: another Google account using the address is refused.
+    // The approval is the owner's record and is never written by the relay; the binding has its own key.
+    expect(data.get(KEY)).toBe('approved')
+    expect(JSON.parse(data.get(BIND) ?? '{}')).toEqual({ sub: SUB })
+    expect(writes).toEqual([BIND])
+    // The write bound the approval: another Google account using the address is refused, and nothing changes.
     expect(await allowList.isAllowed(EMAIL, OTHER_SUB)).toBe(false)
+    expect(writes).toEqual([BIND])
   })
 
   it('the first sign-in keeps every other field of a JSON record', async () => {
-    data.set(KEY, JSON.stringify({ note: 'owner approved', since: '2030-01' }))
+    const approved = JSON.stringify({ note: 'owner approved', since: '2030-01' })
+    data.set(KEY, approved)
     expect(await allowList.isAllowed(EMAIL, SUB)).toBe(true)
-    expect(JSON.parse(data.get(KEY) ?? '{}')).toEqual({ note: 'owner approved', since: '2030-01', sub: SUB })
+    expect(data.get(KEY)).toBe(approved)
+    expect(JSON.parse(data.get(BIND) ?? '{}')).toEqual({ sub: SUB })
     expect(await allowList.isAllowed(EMAIL, OTHER_SUB)).toBe(false)
   })
 
   it('a JSON value that is not an object is a plain record', async () => {
     data.set(KEY, '"approved"')
     expect(await allowList.isAllowed(EMAIL, SUB)).toBe(true)
-    expect(JSON.parse(data.get(KEY) ?? '{}')).toEqual({ value: '"approved"', sub: SUB })
+    expect(data.get(KEY)).toBe('"approved"')
+    expect(JSON.parse(data.get(BIND) ?? '{}')).toEqual({ sub: SUB })
+  })
+
+  it('a deleted approval stays deleted: the relay never writes an allow entry', async () => {
+    data.set(KEY, 'approved')
+    expect(await allowList.isAllowed(EMAIL, SUB)).toBe(true)
+    writes.length = 0
+    // The owner removes the approval and leaves the binding where it is.
+    data.delete(KEY)
+    expect(await allowList.isAllowed(EMAIL, SUB)).toBe(false)
+    expect(data.has(KEY)).toBe(false)
+    // Nothing at all was written, so the approval cannot come back from a later sign-in.
+    expect(writes).toEqual([])
+    expect(await allowList.isAllowed(EMAIL, SUB)).toBe(false)
+  })
+
+  it('a stale KV read never brings a deleted approval back', async () => {
+    const mem = memoryKv()
+    mem.data.set(KEY, 'approved')
+    const list = createKvAllowList(mem.kv)
+    expect(await list.isAllowed(EMAIL, SUB)).toBe(true)
+    // The owner removes the approval and the binding, and the next read still answers from a cache.
+    const fake = mem.kv as unknown as { get(key: string): Promise<string | null> }
+    const liveGet = fake.get.bind(fake)
+    mem.data.delete(KEY)
+    mem.data.delete(BIND)
+    mem.writes.length = 0
+    fake.get = async (key: string) => (key === KEY ? 'approved' : liveGet(key))
+    expect(await list.isAllowed(EMAIL, OTHER_SUB)).toBe(true)
+    // The relay wrote the binding and never the approval, so the deletion stands once the cache clears.
+    expect(mem.writes).not.toContain(KEY)
+    expect(mem.data.has(KEY)).toBe(false)
+    fake.get = liveGet
+    expect(await list.isAllowed(EMAIL, OTHER_SUB)).toBe(false)
+  })
+
+  it('an address handed to another account needs a new approval', async () => {
+    data.set(KEY, 'approved')
+    expect(await allowList.isAllowed(EMAIL, SUB)).toBe(true)
+    // The owner removes the approval and the binding, as the setup guide says when an address moves.
+    data.delete(KEY)
+    data.delete(BIND)
+    writes.length = 0
+    expect(await allowList.isAllowed(EMAIL, OTHER_SUB)).toBe(false)
+    expect(writes).toEqual([])
+    // Once the owner approves the address again, the next sign-in binds it to the new account.
+    data.set(KEY, 'approved')
+    expect(await allowList.isAllowed(EMAIL, OTHER_SUB)).toBe(true)
+    expect(JSON.parse(data.get(BIND) ?? '{}')).toEqual({ sub: OTHER_SUB })
+    expect(await allowList.isAllowed(EMAIL, SUB)).toBe(false)
+  })
+
+  it('a sub inside the approval still counts and wins over the binding', async () => {
+    data.set(KEY, JSON.stringify({ value: 'approved', sub: SUB }))
+    data.set(BIND, JSON.stringify({ sub: OTHER_SUB }))
+    expect(await allowList.isAllowed(EMAIL, SUB)).toBe(true)
+    expect(await allowList.isAllowed(EMAIL, OTHER_SUB)).toBe(false)
+    expect(writes).toEqual([])
+  })
+
+  it('a binding that is not readable refuses everybody until the owner clears it', async () => {
+    data.set(KEY, 'approved')
+    data.set(BIND, 'not json {')
+    expect(await allowList.isAllowed(EMAIL, SUB)).toBe(false)
+    expect(writes).toEqual([])
   })
 
   it('a failed bind is thrown, never answered as allowed', async () => {

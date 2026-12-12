@@ -52,32 +52,47 @@ followed by the address in lower case, and the value can be any short word.
 
 Use each person's own address in place of the placeholder.
 
-The first time that address signs in, the relay rewrites the value as a JSON record that also holds the
-account's Google id, for example:
+The first time that address signs in, the relay writes a second key, `bind:` followed by the same address,
+whose value is the account's Google id:
 
-    {"value":"approved","sub":"…"}
+    bind:advocate@example.com  ->  {"sub":"…"}
 
-That is the binding. From then on only that Google account may use the address. A different account that signs
-in with the same address gets the same answer as an address that is not on the list, and the record is left as
-it was. This matters because Google can keep saying an address is verified after its owner has changed, so the
-address alone is not proof of who is calling. A value that is already JSON keeps its other fields, and the
-relay adds `sub` beside them.
+That is the binding. The relay never writes the `allow:` key itself, only the `bind:` one, which is why
+removing an approval cannot be undone by a later sign-in.
 
-The first sign-in has to happen with the person at the keyboard: whoever signs in first becomes the bound
-account.
+An address is allowed when its `allow:` key exists and one of these is true:
 
-To see who is approved, list the keys with the `allow:` prefix:
+- the binding names the same Google account that is signing in, or
+- nothing is bound yet, and this sign-in writes the binding.
+
+A different account that signs in with the same address gets the same answer as an address that is not on the
+list. This matters because Google can keep saying an address is verified after its owner has changed, so the
+address alone is not proof of who is calling. The first sign-in has to happen with the person at the keyboard:
+whoever signs in first becomes the bound account.
+
+An `allow:` value may be a JSON record instead of a word, and a `sub` inside it still counts: it is read as the
+bound account and wins over the `bind:` key, which is how an approval is provisioned for a known account from
+the start.
+
+To see who is approved, and what each approval is bound to:
 
     npx wrangler kv key list --binding ARZI_KV --prefix "allow:"
+    npx wrangler kv key list --binding ARZI_KV --prefix "bind:"
 
-To reset a binding, overwrite the value with a plain word, which drops the account id:
-
-    npx wrangler kv key put --binding ARZI_KV "allow:advocate@example.com" "approved"
-
-The next sign-in with that address binds it again, so reset only while the person is signing in, and never for
-an address whose owner has moved. To remove someone, delete the key:
+To remove someone, delete the approval. That is all: the relay never writes it back, so access ends even if a
+cached read of the old value is still being served when the deletion lands.
 
     npx wrangler kv key delete --binding ARZI_KV "allow:advocate@example.com"
+
+To hand an address to another Google account, delete the binding as well as the approval, then approve the
+address again. The next sign-in binds it to the new account.
+
+    npx wrangler kv key delete --binding ARZI_KV "allow:advocate@example.com"
+    npx wrangler kv key delete --binding ARZI_KV "bind:advocate@example.com"
+    npx wrangler kv key put --binding ARZI_KV "allow:advocate@example.com" "approved"
+
+Deleting only the binding, and leaving the approval, lets the next person who signs in become the bound
+account: do that only while that person is signing in, and never for an address whose owner has moved.
 
 Verify against the same KV command reference: https://developers.cloudflare.com/kv/reference/kv-commands/
 
@@ -181,7 +196,7 @@ the deploy output first, then the address, then the Custom Domain record.
 - **403 `origin_not_allowed`.** The site's address is not in `ALLOWED_ORIGINS`. The origin must match
   exactly, scheme included, with no trailing slash.
 - **403 `not_allowed`.** The signed-in address is not on the approved list, or the approval is bound to a
-  different Google account. Add the `allow:` key, or reset the binding as shown in step 3.
+  different Google account. Add the `allow:` key, or hand the address over as shown in step 3.
 - **401 `unauthenticated`.** The sign-in token is missing, expired or made for another client id. Check
   `GOOGLE_CLIENT_ID` in `apps/relay/wrangler.toml` against the Google OAuth client.
 - **503 `upstream_unavailable`.** The relay could not reach a service it needs, usually Google's sign-in

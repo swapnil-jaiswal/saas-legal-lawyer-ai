@@ -10,14 +10,23 @@ export type EvaluateQuotaFn = (input: { kind: T.UsageKind; matterId?: string; re
 // ikSpendCapMicroUsdPerAccount 0 refuses everything (also costMicroUsd 0) with ik_cap_reached; otherwise
 // record.ikSpendMicroUsd + costMicroUsd must stay <= the cap.
 export type IkSpendCheckFn = (record: T.UsageRecord, limits: T.Limits, costMicroUsd: number) => T.QuotaDecision;
+// Exact integer arithmetic on decimal prices: a price is read as the decimal it is written as (up to six
+// decimals), tokens times USD per million tokens is already micro-USD, and the sum is rounded up once, at the
+// end. 100 tokens at 0.07 USD per million is 7, and 1.0000001 rounds up to 2. A result past the exactly
+// countable whole numbers throws, as does a negative, fractional or non-numeric input.
 export type CostMicroUsdFn = (usage: T.TokenUsage, price: T.ModelPrice) => number; // integer, rounded up
 // implemented in drafts.ts (P1-CORE-DRAFTS)
 export type DueListFn = (drafts: T.DraftMeta[], today: T.IsoDate, horizonDays: number) => T.DraftMeta[];
 export type SortDraftsFn = (drafts: T.DraftMeta[]) => T.DraftMeta[];
-// [] means valid. Also checks that every versions count is a positive whole number and that revision equals their sum.
+// [] means valid. Every versions count must be a whole number of at least 1 that can be added to exactly (a
+// safe integer: Number.MAX_SAFE_INTEGER is the largest), the sum of the counts must stay in that range, and
+// revision must equal that sum. Dates must exist in the calendar, and a draft's own stamps carry milliseconds
+// at most.
 export type ValidateMetaFn = (meta: T.DraftMeta) => string[];
-// drafts.ts: bumpVersion. Records one save on `device`: versions[device] + 1 (1 when absent), revision + 1,
-// updatedAt = now. Returns a new object; the input is not changed.
+// drafts.ts: bumpVersion. Records one save on `device`: versions[device] + 1 (1 when absent), revision = the sum
+// of the vector, updatedAt = now. Returns a new object; the input is not changed. A save that would leave the
+// exactly countable whole numbers, in the count or in the sum, throws an Error that says so rather than
+// returning a revision that stands still.
 export type BumpVersionFn = (meta: T.DraftMeta, device: T.DeviceId, now: T.IsoDateTime) => T.DraftMeta;
 // drafts.ts: mergeDrafts. Compares the two version vectors (a missing device counts as 0):
 // - only one side present: that side wins and nothing is copied (winner 'local' or 'remote'); both null: 'none'.
@@ -41,3 +50,6 @@ export type MergeDraftsFn = (local: T.DraftRecord | null, remote: T.DraftRecord 
 // implemented in backup.ts (P1-CORE-BACKUP)
 export type EncryptBackupFn = (payload: T.BackupPayload, password: string, opts?: { iterations?: number }) => Promise<T.BackupFileV1>; // default 600000; password < 10 chars throws weak_password
 export type DecryptBackupFn = (file: unknown, password: string) => Promise<T.BackupPayload>; // throws BackupError
+// The payload is checked before it is handed back: schemaVersion 1, an exportedAt that is a real date and time
+// (any number of fraction digits, unlike a draft's stamps), and drafts whose meta passes validateMeta and whose
+// body is an object. Anything else is bad_format.

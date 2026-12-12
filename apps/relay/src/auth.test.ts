@@ -125,7 +125,7 @@ describe('verifyGoogleIdToken', () => {
     expect(calls).toEqual([false, true])
   })
 
-  it('a key set that cannot be fetched again leaves the key id unknown', async () => {
+  it('a key set that cannot be fetched again is an outage, never an unknown key id', async () => {
     const calls: boolean[] = []
     const failing: VerifyDeps = {
       ...deps(),
@@ -136,8 +136,53 @@ describe('verifyGoogleIdToken', () => {
       },
     }
     const token = await sign(claims(), { alg: 'RS256', kid: 'k9', typ: 'JWT' })
-    expect(await verifyGoogleIdToken(token, failing)).toEqual({ ok: false, reason: 'unknown_kid' })
+    expect(await verifyGoogleIdToken(token, failing)).toEqual({ ok: false, reason: 'keys_unavailable' })
     expect(calls).toEqual([false, true])
+  })
+
+  it('a key id that could not be looked for again is an outage', async () => {
+    // The source answered the refresh from the keys it already held: no new set arrived, so nothing is known.
+    const held: Jwk[] = [jwk]
+    const calls: boolean[] = []
+    const throttled: VerifyDeps = {
+      ...deps(),
+      fetchJwks: async (refresh?: boolean) => {
+        calls.push(refresh === true)
+        return held
+      },
+    }
+    const token = await sign(claims(), { alg: 'RS256', kid: 'k9', typ: 'JWT' })
+    expect(await verifyGoogleIdToken(token, throttled)).toEqual({ ok: false, reason: 'keys_unavailable' })
+    expect(calls).toEqual([false, true])
+  })
+
+  it('a fresh set without the key id leaves it unknown', async () => {
+    // A new set that really was fetched and does not hold the key id: the token names a key Google has not published.
+    const calls: boolean[] = []
+    const rotated: VerifyDeps = {
+      ...deps(),
+      fetchJwks: async (refresh?: boolean) => {
+        calls.push(refresh === true)
+        return refresh === true ? [{ ...jwk, kid: 'k2' }] : [{ ...jwk, kid: 'k1' }]
+      },
+    }
+    const token = await sign(claims(), { alg: 'RS256', kid: 'k9', typ: 'JWT' })
+    expect(await verifyGoogleIdToken(token, rotated)).toEqual({ ok: false, reason: 'unknown_kid' })
+    expect(calls).toEqual([false, true])
+  })
+
+  it('a zero or an even exponent is unusable, not a bad signature', async () => {
+    for (const e of ['AA', 'Ag', '']) {
+      const token = await sign(claims())
+      const broken: VerifyDeps = { ...deps(), fetchJwks: async () => [{ ...jwk, e }] }
+      expect(await verifyGoogleIdToken(token, broken)).toEqual({ ok: false, reason: 'keys_unavailable' })
+    }
+  })
+
+  it('an unusable key under another key id does not refuse the usable one', async () => {
+    const other: Jwk = { kty: 'RSA', kid: 'k0', n: 'AAAA', e: 'AQAB', alg: 'RS256', use: 'sig' }
+    const mixed: VerifyDeps = { ...deps(), fetchJwks: async () => [other, jwk] }
+    expect(await verifyGoogleIdToken(await sign(claims()), mixed)).toMatchObject({ ok: true })
   })
 
   it('alg none', async () => {

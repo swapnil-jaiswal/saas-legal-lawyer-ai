@@ -114,10 +114,41 @@ describe('validateMeta', () => {
     expect(validateMeta(meta({ versions: { devA: 1.5, devB: 1 }, revision: 2.5 }))).toHaveLength(1)
     expect(validateMeta(meta({ versions: { devA: -1, devB: 2 }, revision: 1 }))).toHaveLength(1)
   })
+
+  it('version counts must be whole numbers that can be counted exactly', () => {
+    const over = Number.MAX_SAFE_INTEGER + 1 // 2^53: a whole number, but one this language cannot add 1 to
+    expect(validateMeta(meta({ versions: { devA: over }, revision: over })))
+      .toEqual(['versions counts must be positive whole numbers'])
+  })
+
+  it('a sum past the exactly countable numbers is refused', () => {
+    const versions = { devA: Number.MAX_SAFE_INTEGER, devB: 1 }
+    expect(validateMeta(meta({ versions, revision: Number.MAX_SAFE_INTEGER + 1 })))
+      .toEqual(['versions add up beyond the largest exact whole number'])
+  })
+
+  it('dates must exist in the calendar', () => {
+    expect(validateMeta(meta({ createdAt: '2031-02-30T09:00:00Z' }))).toEqual(['createdAt is not a valid date and time'])
+    expect(validateMeta(meta({ updatedAt: '2030-01-01T24:00:00Z' }))).toEqual(['updatedAt is not a valid date and time'])
+    expect(validateMeta(meta({ updatedAt: '2030-01-01T09:60:00Z' }))).toEqual(['updatedAt is not a valid date and time'])
+    expect(validateMeta(meta({ dueDate: '2031-02-30' }))).toEqual(['dueDate is not a valid date'])
+  })
 })
 
 describe('bumpVersion', () => {
   const NOW = '2030-01-10T12:00:00Z'
+
+  it('a save that would leave the exact whole numbers throws, it never stands still', () => {
+    // A count at the limit: adding one would give a number this language cannot tell from the same number.
+    const atLimit = meta({ versions: { devA: Number.MAX_SAFE_INTEGER }, revision: Number.MAX_SAFE_INTEGER })
+    expect(() => bumpVersion(atLimit, 'devA', NOW)).toThrow(/largest exact whole number/)
+    // The count itself can rise, but the revision, the sum of the vector, would leave the range with it.
+    const roomForOne = meta({
+      versions: { devA: Number.MAX_SAFE_INTEGER - 1, devB: 1 },
+      revision: Number.MAX_SAFE_INTEGER,
+    })
+    expect(() => bumpVersion(roomForOne, 'devA', NOW)).toThrow(/largest exact whole number/)
+  })
 
   it('counts a save on the device', () => {
     const before = meta({ versions: { devA: 2 }, revision: 2 })
