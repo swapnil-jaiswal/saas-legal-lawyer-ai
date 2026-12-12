@@ -138,6 +138,98 @@ describe('enforceGrounding', () => {
   })
 })
 
+describe('enforceGrounding dates', () => {
+  it('compares dates as dates, so a date inside a longer one is not supported', async () => {
+    const g = await load()
+    const letters = g.enforceGrounding(out([{ id: 'p1', text: 'The order was passed on 5 March.', factIds: ['f3'] }]),
+      ctx({ facts: new Map([['f3', 'The order is dated 15 March 2030.']]) }))
+    expect(letters.dropped).toEqual([{ paragraphId: 'p1', reason: 'unsupported_date' }])
+    const numbers = g.enforceGrounding(out([{ id: 'p1', text: 'The order is dated 5.02.2023.', factIds: ['f4'] }]),
+      ctx({ facts: new Map([['f4', 'The order is dated 15.02.2023.']]) }))
+    expect(numbers.dropped).toEqual([{ paragraphId: 'p1', reason: 'unsupported_date' }])
+  })
+
+  it('accepts the same date written in another known form', async () => {
+    const g = await load()
+    const facts = new Map([['f5', 'The order is dated 15.02.2023.']])
+    for (const text of ['The order is dated 15 February 2023.', 'The order is dated 15th Feb 2023.',
+      'The order is dated the 15th day of February, 2023.', 'The order is dated 15 February.']) {
+      const r = g.enforceGrounding(out([{ id: 'p1', text, factIds: ['f5'] }]), ctx({ facts }))
+      expect({ text, dropped: r.dropped }).toEqual({ text, dropped: [] })
+    }
+  })
+
+  it('reads a two-digit year', async () => {
+    const g = await load()
+    const facts = new Map([['f6', 'The notice is dated 15.02.2023.']])
+    const kept = g.enforceGrounding(out([{ id: 'p1', text: 'The notice is dated 15.02.23.', factIds: ['f6'] }]),
+      ctx({ facts }))
+    expect(kept.dropped).toEqual([])
+    const dropped = g.enforceGrounding(out([{ id: 'p1', text: 'The notice is dated 15.02.24.', factIds: ['f6'] }]),
+      ctx({ facts }))
+    expect(dropped.dropped).toEqual([{ paragraphId: 'p1', reason: 'unsupported_date' }])
+  })
+
+  it('accepts a year-less date only when day and month agree', async () => {
+    const g = await load()
+    const facts = new Map([['f7', 'The order is dated 15.02.2023.']])
+    expect(g.enforceGrounding(out([{ id: 'p1', text: 'It was passed on 15 February.', factIds: ['f7'] }]), ctx({ facts })).dropped).toEqual([])
+    expect(g.enforceGrounding(out([{ id: 'p2', text: 'It was passed on 16 February.', factIds: ['f7'] }]), ctx({ facts })).dropped)
+      .toEqual([{ paragraphId: 'p2', reason: 'unsupported_date' }])
+  })
+
+  it('reads a month and a year without a day', async () => {
+    const g = await load()
+    const facts = new Map([['f8', 'The order is dated 15 March 2030.']])
+    expect(g.enforceGrounding(out([{ id: 'p1', text: 'The order was passed in March 2030.', factIds: ['f8'] }]), ctx({ facts })).dropped).toEqual([])
+    expect(g.enforceGrounding(out([{ id: 'p2', text: 'The order was passed in April 2030.', factIds: ['f8'] }]), ctx({ facts })).dropped)
+      .toEqual([{ paragraphId: 'p2', reason: 'unsupported_date' }])
+  })
+
+  it('treats an impossible date as unsupported', async () => {
+    const g = await load()
+    const facts = new Map([['f9', 'The order is dated 28.02.2023.']])
+    for (const text of ['The order is dated 31.02.2023.', 'The order is dated 30 February 2023.',
+      'The order is dated 15.13.2023.']) {
+      const r = g.enforceGrounding(out([{ id: 'p1', text, factIds: ['f9'] }]), ctx({ facts }))
+      expect({ text, dropped: r.dropped }).toEqual({ text, dropped: [{ paragraphId: 'p1', reason: 'unsupported_date' }] })
+    }
+  })
+
+  it('needs a cited fact that holds the date when the section requires no facts', async () => {
+    const g = await load()
+    const sworn = ctx({ sectionId: 'verification', requiresFacts: false })
+    const r = g.enforceGrounding(out([
+      { id: 'p1', text: 'The petition was verified on 1 March 2030.', factIds: [] },
+      { id: 'p2', text: 'The petition is true and correct to my knowledge.', factIds: [] },
+    ]), sworn)
+    expect(r.paragraphs.map((p) => p.text)).toEqual(['The petition is true and correct to my knowledge.'])
+    expect(r.dropped).toEqual([{ paragraphId: 'p1', reason: 'unsupported_date' }])
+    const q = r.questions.filter((entry) => entry.origin === 'grounding')
+    expect(q).toHaveLength(1)
+    expect(q[0]).toMatchObject({ sectionId: 'verification', status: 'open', factKey: null })
+  })
+
+  it('lets standard wording and a blank date pass when there is no date to check', async () => {
+    const g = await load()
+    const sworn = ctx({ sectionId: 'verification', requiresFacts: false })
+    const r = g.enforceGrounding(out([
+      { id: 'p1', text: 'I say that this ___ day of ____ the deponent verified the petition.', factIds: [] },
+      { id: 'p2', text: 'Deponent', factIds: [] },
+    ]), sworn)
+    expect(r.paragraphs.map((p) => p.text)).toEqual(['I say that this ___ day of ____ the deponent verified the petition.', 'Deponent'])
+    expect(r.questions).toEqual([])
+  })
+
+  it('checks a dated paragraph in a no-facts section against the facts it cites', async () => {
+    const g = await load()
+    const sworn = ctx({ sectionId: 'verification', requiresFacts: false })
+    expect(g.enforceGrounding(out([{ id: 'p1', text: 'Verified on 15.01.2030.', factIds: ['f1'] }]), sworn).dropped).toEqual([])
+    expect(g.enforceGrounding(out([{ id: 'p2', text: 'Verified on 16.01.2030.', factIds: ['f1'] }]), sworn).dropped)
+      .toEqual([{ paragraphId: 'p2', reason: 'unsupported_date' }])
+  })
+})
+
 describe('groundExtraction', () => {
   const input = '[[PARTY_1]] was  appointed\non 03.04.2029. The order dated 15.01.2030 removed [[PARTY_1]] from service.'
 

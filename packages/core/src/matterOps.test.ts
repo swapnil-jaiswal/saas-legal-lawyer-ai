@@ -149,4 +149,14 @@ describe('markStale', () => {
     expect(r.sections.facts?.revisions).toEqual(m.sections.facts?.revisions)
     expect((r as Record<string, unknown>).extension).toBe(1)
   })
+
+  it('reads the newest revision when a stored section holds two with the same number', async () => {
+    const { emptyMatter, markStale } = await load()
+    const rev = (n: number, factIds: string[]): SectionDraft['revisions'][number] =>
+      ({ rev: n, createdAt: NOW, paragraphs: [para(`p${n}`, factIds)], instruction: null, model: null, promptVersion: null })
+    const m: MatterBodyV1 = { ...emptyMatter(), sections: { facts: { sectionId: 'facts', status: 'drafted',
+      currentRev: 2, staleBecause: null,
+      revisions: [rev(1, ['f1']), rev(2, ['f1']), rev(3, ['f2']), rev(2, ['f9'])] } } }
+    expect(markStale(m, ['f9'], 'fact changed').sections.facts).toMatchObject({ status: 'stale', staleBecause: 'fact changed' })
+  })
 })

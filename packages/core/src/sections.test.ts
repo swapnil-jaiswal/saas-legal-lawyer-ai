@@ -1,7 +1,7 @@
 // Expects ./sections to export SECTION_CATALOGUE, toPromptMatter, buildSectionRequest, appendRevision, numberingInput (types in ./signatures)
 import { describe, expect, it } from 'vitest'
 import type * as S from './signatures'
-import type { MatterBodyV1, ModelSectionId, Paragraph, SectionDraft, SectionId, SectionSpec } from './matter'
+import type { MatterBodyV1, ModelSectionId, Paragraph, SectionDraft, SectionId, SectionRevision, SectionSpec } from './matter'
 import type { AuthorityEntry } from './citations'
 import { DEFAULT_TEMPLATE, type CourtTemplate } from './template'
 
@@ -128,6 +128,13 @@ describe('buildSectionRequest', () => {
 })
 
 describe('appendRevision', () => {
+  // A section whose stored revisions may repeat a number, as older matters can.
+  const draft = (sectionId: SectionId, currentRev: number, revisions: SectionRevision[]): SectionDraft =>
+    ({ sectionId, status: 'drafted', currentRev, staleBecause: null, revisions })
+  const rev = (n: number, text: string): SectionRevision =>
+    ({ rev: n, createdAt: NOW, paragraphs: [{ id: `p${n}`, text, factIds: ['f1'], basis: null }],
+      instruction: null, model: null, promptVersion: null })
+
   it('creates the first revision for a new section', async () => {
     const m = (await load()).appendRevision(matter(), 'facts', [para('p1')], meta)
     expect(m.sections.facts).toMatchObject({ sectionId: 'facts', status: 'drafted', currentRev: 1, staleBecause: null })
@@ -147,6 +154,26 @@ describe('appendRevision', () => {
     for (let i = 1; i <= 25; i++) m = appendRevision(m, 'facts', [para(`p${i}`)], meta)
     expect(m.sections.facts?.revisions.map((r) => r.rev)).toEqual(Array.from({ length: 20 }, (_, i) => i + 6))
     expect(m.sections.facts?.currentRev).toBe(25)
+  })
+
+  it('takes the next revision from the highest stored number, not the selected one', async () => {
+    const { appendRevision, buildSectionRequest } = await load()
+    const m = matter({ sections: { facts: draft('facts', 1, [rev(1, 'first'), rev(2, 'second'), rev(3, 'third')]) } })
+    const next = appendRevision(m, 'facts', [para('pNew')], meta)
+    expect(next.sections.facts?.revisions.map((r) => r.rev)).toEqual([1, 2, 3, 4])
+    expect(next.sections.facts?.currentRev).toBe(4)
+    const r = buildSectionRequest(req(next, 'facts', 'shorter'))
+    if (r.task !== 'revise_section') throw new Error('expected a revise request')
+    expect(r.current.paragraphs.map((p) => p.text)).toEqual(['text pNew'])
+  })
+
+  it('shows the newest text when a stored section holds two revisions with the same number', async () => {
+    const { buildSectionRequest } = await load()
+    const m = matter({ sections: {
+      facts: draft('facts', 2, [rev(1, 'first'), rev(2, 'second'), rev(3, 'third'), rev(2, 'newest')]) } })
+    const r = buildSectionRequest(req(m, 'facts', 'shorter'))
+    if (r.task !== 'revise_section') throw new Error('expected a revise request')
+    expect(r.current.paragraphs.map((p) => p.text)).toEqual(['newest'])
   })
 })
 

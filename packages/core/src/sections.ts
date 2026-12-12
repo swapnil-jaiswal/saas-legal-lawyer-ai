@@ -1,7 +1,9 @@
 // The section catalogue and the unmasked prompt data for one drafting request.
 // Pure data and pure functions: no I/O, no clock, no id generation. Section numbering, annexure labels and the
 // paper choice come only from CourtTemplate, so nothing here names a style, a label pattern or a layout value.
-import type { MatterBodyV1, Paragraph, PromptSection, SectionId, SectionRevision, SectionSpec } from './matter'
+import type {
+  MatterBodyV1, Paragraph, PromptSection, SectionDraft, SectionId, SectionRevision, SectionSpec,
+} from './matter'
 import type { DraftSectionRequest, PromptAuthority, ReviseSectionRequest } from './api'
 import type { NumberingGroup } from './numbering'
 import type { CourtTemplate } from './template'
@@ -33,12 +35,21 @@ export const SECTION_CATALOGUE: readonly SectionSpec[] = [
 const specOf = (sectionId: SectionId): SectionSpec | undefined => SECTION_CATALOGUE.find((s) => s.id === sectionId)
 
 // The revision a section is working from, or null while it has no draft. It never falls back to an older text
-// silently: currentRev is the source of truth and a draft always carries it.
+// silently: currentRev is the source of truth and a draft always carries it. A stored section may hold two
+// revisions with the same number (older matters did); the later one in the list is the newer text, so it wins.
 const currentRevision = (m: MatterBodyV1, sectionId: SectionId): SectionRevision | null => {
   const draft = m.sections[sectionId]
   if (!draft) return null
-  return draft.revisions.find((r) => r.rev === draft.currentRev) ?? null
+  for (let index = draft.revisions.length - 1; index >= 0; index -= 1) {
+    const revision = draft.revisions[index]
+    if (revision && revision.rev === draft.currentRev) return revision
+  }
+  return null
 }
+
+// The next number is one above the highest stored one, never above the selected one, so a new text always shows.
+const nextRev = (existing: SectionDraft | undefined): number =>
+  (existing?.revisions ?? []).reduce((highest, revision) => Math.max(highest, revision.rev), 0) + 1
 
 // A paragraph as the model sees it: real names, with masking applied later by the outgoing body builder.
 const toPromptParagraph = (p: Paragraph): PromptSection['paragraphs'][number] =>
@@ -126,7 +137,7 @@ export const buildSectionRequest: BuildSectionRequestFn = (i) => {
 // not been reviewed yet.
 export const appendRevision: AppendRevisionFn = (m, sectionId, paragraphs, meta) => {
   const existing = m.sections[sectionId]
-  const rev = (existing?.currentRev ?? 0) + 1
+  const rev = nextRev(existing)
   const revision: SectionRevision = {
     rev, createdAt: meta.at,
     paragraphs: paragraphs.map((p) => ({ id: p.id, text: p.text, factIds: [...p.factIds], basis: p.basis })),

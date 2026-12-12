@@ -393,9 +393,15 @@ export const parseMatterBody: ParseMatterBodyFn = (body) => {
 
 // -- answering a question ---------------------------------------------------------------------------------------
 
+// The paragraphs of the revision being shown. A stored section may hold two revisions with the same number; the
+// later one is the newer text, then the last revision is the fallback when currentRev names nothing stored.
 const currentParagraphs = (section: SectionDraft): SectionDraft['revisions'][number]['paragraphs'] => {
-  const current = section.revisions.find((revision) => revision.rev === section.currentRev)
-  return (current ?? section.revisions[section.revisions.length - 1])?.paragraphs ?? []
+  const stored = section.revisions
+  for (let index = stored.length - 1; index >= 0; index -= 1) {
+    const revision = stored[index]
+    if (revision && revision.rev === section.currentRev) return revision.paragraphs
+  }
+  return stored[stored.length - 1]?.paragraphs ?? []
 }
 
 // A section goes stale when a draft of it leans on a fact that changed. A section with no draft stays as it is.
