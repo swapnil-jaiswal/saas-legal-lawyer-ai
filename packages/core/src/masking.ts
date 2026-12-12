@@ -345,12 +345,15 @@ const RELATIVE = /[\s,(]+(?:[sdwh]\s?\/\s?o\.?|(?:son|daughter|wife|husband|wido
 const ADDRESS = /[\s,(]+(?:[cr]\s?\/\s?o\.?|resident\s+of)\s+/iu;
 // "through his mother and natural guardian Smt. X", "through its proprietor Y": a person, unlike "through Secretary".
 const ROLE_WORD = '(?:and|the|natural|legal|lawful|duly|sole|managing|authori[sz]ed|power|of|attorney|holder|next|friend|mother|father|brother|sister|uncle|aunt|husband|wife|son|daughter|guardian|proprietor|proprietress|partner|signatory|heir|director|manager|representative|trustee|secretary|president|chairman)';
-const THROUGH_PERSON = new RegExp(`[\\s,(]+through\\s+(?:(?:his|her|its|their)\\s+(?:${ROLE_WORD}\\s+)*|(?:natural\\s+guardian|guardian|next\\s+friend|mother|father|proprietor|proprietress|partner)\\s+(?:${ROLE_WORD}\\s+)*)`, 'iu');
+const THROUGH_PERSON = new RegExp(`[\\s,(]+through\\s+(?:(?:his|her|its|their)\\s+(?:${ROLE_WORD}[\\s,]+)+|(?:natural\\s+guardian|guardian|next\\s+friend|mother|father|proprietor|proprietress|partner)[\\s,]+(?:${ROLE_WORD}[\\s,]+)*)`, 'iu');
+// "through its Secretary, Ministry of Home Affairs": what follows the role is an office and not a person.
+const OFFICE = /(?<!\p{L})(?:ministry|department|government|govt|directorate|office|board|education|affairs|finance|revenue|health|home|works|corporation|university|college|committee|commission|authority|parishad|nigam|municipal|district|division|region|circle|branch|limited|ltd)(?!\p{L})/iu;
+const AND_OTHERS = /\s+(?:and|&)\s+(?:another|anr|others|ors)\.?$/iu;
 
 const longEnough = (name: string): boolean => Array.from(lettersOf(name)).length >= 3;
 /** A name without its titles and without a note in brackets behind it ("(minor)", "(since deceased)"). */
 const plainName = (text: string): string => {
-  const trimmed = text.replace(/\s*\([^()]*\)?\s*$/u, '').replace(/^[(\s,]+|[),\s]+$/gu, '').trim();
+  const trimmed = text.replace(/(?:\s*\([^()]*\)?)+\s*$/u, '').replace(/^[(\s,]+|[),\s]+$/gu, '').trim();
   const bare = trimmed.replace(LEADING_TITLES, '').trim();
   return bare === '' ? trimmed : bare;
 };
@@ -371,7 +374,8 @@ const ownNamesIn = (typed: string): string[] => {
 /** The father, husband, guardian or proprietor that a register entry names: another person, so never the party's token. */
 const relativesIn = (typed: string): string[] => [RELATIVE, THROUGH_PERSON].flatMap((joint) =>
   collapse(typed).split(joint).slice(1)
-    .map((part) => plainName((part.split(RELATION_JOINT)[0] ?? '').split(/\s*[,;(]/u)[0] ?? '')).filter(longEnough));
+    .map((part) => plainName((part.split(RELATION_JOINT)[0] ?? '').split(/\s*[,;(]/u)[0] ?? '').replace(AND_OTHERS, ''))
+    .filter((name) => longEnough(name) && !OFFICE.test(name)));
 
 /** An address typed into the name field. A single place name is left alone: "r/o Lucknow" must not hide the Bench. */
 const addressesIn = (typed: string): string[] =>
