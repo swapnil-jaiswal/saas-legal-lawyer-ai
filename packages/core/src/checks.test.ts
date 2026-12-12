@@ -197,3 +197,24 @@ describe('downloadGate', () => {
       .toMatchObject({ allowed: false, unlisted: 1 })
   })
 })
+
+// ---- Second round: a passage that cannot be found is not_found, never found. ----
+
+describe('a passage that cannot be found', () => {
+  it('is not_found overall, above unsupported and differing details', () => {
+    expect(overallStatus(check({ passageStatus: 'not_found', support: 'unsupported', supportOutcome: 'does_not_support' })))
+      .toBe('not_found')
+    expect(overallStatus(check({ passageStatus: 'not_found', quotation: 'not_checked', support: 'not_checked' })))
+      .toBe('not_found')
+  })
+
+  it('still lets lookup_failed win over it', () => {
+    expect(overallStatus(check({ passageStatus: 'not_found', identity: 'lookup_failed' }))).toBe('lookup_failed')
+  })
+
+  it('blocks the download explicitly with reason not_found, whatever the confirmation says', () => {
+    const o = occ()
+    const g = downloadGate([check({ occurrence: o, passageStatus: 'not_found' })], new Map([[o.key, 'current']]), 0, [o])
+    expect(g).toEqual({ allowed: false, blocking: [{ key: o.key, reason: 'not_found' }], unlisted: 0 })
+  })
+})

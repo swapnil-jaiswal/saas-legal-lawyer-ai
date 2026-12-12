@@ -27,11 +27,11 @@ export interface QuotationSpan {
  * same sentence: then they are a short quotation the draft relies on and they are checked too. */
 const MIN_QUOTE_WORDS = 8
 
-/** The shortest quotation that is checked beside a citation marker. */
-const SHORT_QUOTE_WORDS = 2
+/** The shortest quotation that is checked beside a citation marker: one word, as in a quoted word or term of art. */
+const SHORT_QUOTE_WORDS = 1
 
 /** The citation marker the draft carries, by stable reference id. A marker is not a word of the sentence. */
-const CITE_MARKER = /\{\{\s*cite\s*:[A-Za-z0-9_-]+\s*#[A-Za-z0-9_-]+\s*\}\}/
+const CITE_MARKER_SOURCE = '\\{\\{\\s*cite\\s*:[A-Za-z0-9_-]+\\s*#[A-Za-z0-9_-]+\\s*\\}\\}'
 
 const SENTENCE_END = /[.!?]/
 
@@ -64,23 +64,89 @@ function boundedIndex(haystack: string, needle: string, from: number): number {
   return -1
 }
 
-/** The sentence holding the span, so a short quotation can be tied to a citation marker beside it. */
-function sentenceAround(text: string, start: number, end: number): string {
-  let from = 0
-  for (let i = start - 1; i >= 0; i -= 1) {
-    if (SENTENCE_END.test(text.charAt(i)) && /\s/.test(text.charAt(i + 1))) {
-      from = i + 1
-      break
+/**
+ * Where the sentences start and end, and where the citation markers stand, all found in one pass over the draft.
+ * With this index the work stays proportional to the length of the text, not to the number of quotations times its
+ * length: a short quotation no longer rescans the sentence holding it.
+ */
+interface QuoteIndex {
+  sentenceStarts: number[]   // sorted; 0, then the first character after a sentence stop and a space
+  stops: number[]            // sorted; every sentence-stop character
+  markerStarts: number[]     // sorted; the first character of every citation marker
+}
+
+function indexQuotations(text: string): QuoteIndex {
+  const sentenceStarts = [0]
+  const stops: number[] = []
+  const markerStarts: number[] = []
+  for (let i = 0; i < text.length; i += 1) {
+    const char = text.charAt(i)
+    if (SENTENCE_END.test(char)) {
+      stops.push(i)
+      if (/\s/.test(text.charAt(i + 1))) sentenceStarts.push(i + 1)
     }
   }
-  let to = text.length
-  for (let i = end; i < text.length; i += 1) {
-    if (SENTENCE_END.test(text.charAt(i))) {
-      to = i + 1
-      break
+  const marker = new RegExp(CITE_MARKER_SOURCE, 'g')
+  for (let hit = marker.exec(text); hit !== null; hit = marker.exec(text)) {
+    markerStarts.push(hit.index)
+    if (hit[0].length === 0) marker.lastIndex += 1
+  }
+  return { sentenceStarts, stops, markerStarts }
+}
+
+/** The last entry not greater than `value`, or -1 when every entry is greater. */
+function lastAtOrBefore(sorted: number[], value: number): number {
+  let low = 0
+  let high = sorted.length - 1
+  let found = -1
+  while (low <= high) {
+    const middle = (low + high) >>> 1
+    if ((sorted[middle] as number) <= value) {
+      found = middle
+      low = middle + 1
+    } else {
+      high = middle - 1
     }
   }
-  return text.slice(from, to)
+  return found
+}
+
+/** The first entry not less than `value`, or the length when every entry is smaller. */
+function firstAtOrAfter(sorted: number[], value: number): number {
+  let low = 0
+  let high = sorted.length
+  while (low < high) {
+    const middle = (low + high) >>> 1
+    if ((sorted[middle] as number) < value) low = middle + 1
+    else high = middle
+  }
+  return low
+}
+
+/** A citation marker with the spaces in front of it, read at one position only. */
+const MARKER_AFTER = new RegExp('[ \\t]*' + CITE_MARKER_SOURCE, 'y')
+
+/**
+ * The sentence holding the span. A citation marker standing just after the sentence stop belongs to that sentence:
+ * "the court said \"...\". {{cite:a#s}}" is one assertion, so the marker is not lost to the next sentence.
+ */
+function sentenceSpan(index: QuoteIndex, text: string, start: number, end: number): { from: number; to: number } {
+  const before = lastAtOrBefore(index.sentenceStarts, start)
+  const from = before < 0 ? 0 : (index.sentenceStarts[before] as number)
+  const stop = firstAtOrAfter(index.stops, Math.max(end, from))
+  let to = stop < index.stops.length ? (index.stops[stop] as number) + 1 : text.length
+  for (;;) {
+    MARKER_AFTER.lastIndex = to
+    const hit = MARKER_AFTER.exec(text)
+    if (hit === null || hit[0].length === 0) return { from, to }
+    to += hit[0].length
+  }
+}
+
+/** True when a citation marker starts inside [from, to). */
+function markerInSpan(index: QuoteIndex, from: number, to: number): boolean {
+  const at = firstAtOrAfter(index.markerStarts, from)
+  return at < index.markerStarts.length && (index.markerStarts[at] as number) < to
 }
 
 /** An ellipsis separates the segments of one continuous quotation. */
@@ -219,11 +285,14 @@ const wordCount = (text: string): number => text.split(/\s+/).filter((word) => w
 
 /**
  * Quotations in double quotes, straight or curly, with their offsets in the draft. A quotation of eight words or more
- * is always taken. A short one (two to seven words) is taken only when a citation marker stands in the same sentence,
- * because that is a quotation the draft uses for an authority; one far from any marker is ordinary speech.
+ * is always taken. A short one (one to seven words) is taken only when a citation marker stands in the same sentence,
+ * because that is a quotation the draft uses for an authority; one far from any marker is ordinary speech. The draft
+ * is indexed once, so every short quotation is decided without rescanning the text.
  */
 export const extractQuotations: (text: string) => QuotationSpan[] = (text) => {
   const spans: QuotationSpan[] = []
+  if (typeof text !== 'string' || text.length === 0) return spans
+  const index = indexQuotations(text)
   const pattern = /"([^"]*)"|\u201c([^\u201d]*)\u201d/g
   for (;;) {
     const match = pattern.exec(text)
@@ -236,8 +305,8 @@ export const extractQuotations: (text: string) => QuotationSpan[] = (text) => {
     const words = wordCount(inner)
     if (words < MIN_QUOTE_WORDS) {
       if (words < SHORT_QUOTE_WORDS) continue
-      const sentence = sentenceAround(text, match.index, match.index + match[0].length)
-      if (!CITE_MARKER.test(sentence)) continue
+      const { from, to } = sentenceSpan(index, text, match.index, match.index + match[0].length)
+      if (!markerInSpan(index, from, to)) continue
     }
     spans.push({ text: match[0], start: match.index, end: match.index + match[0].length })
   }

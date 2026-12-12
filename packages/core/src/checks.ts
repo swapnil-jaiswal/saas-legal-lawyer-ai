@@ -51,6 +51,9 @@ export const overallStatus: OverallStatusFn = (check) => {
     || check.supportOutcome === 'lookup_failed') return 'lookup_failed';
   if (check.identity === 'not_checked') return 'not_checked';
   if (check.identity === 'not_found') return 'not_found';
+  // A confirmed passage that can no longer be located in the judgment is not_found too: the citation is not shown as
+  // found, whatever the confirmation says.
+  if (check.passageStatus === 'not_found') return 'not_found';
   if (check.support === 'unsupported') return 'found_passage_unsupported';
   if (check.identity === 'details_differ' || check.quotation === 'differs' || check.passageStatus === 'changed') {
     return 'found_details_differ';
@@ -156,6 +159,9 @@ function blockReason(check: CitationCheck | undefined, state: ConfirmationState 
   if (state === 'lapsed') return 'lapsed';
   if (check.identity === 'not_found') return 'not_found';
   if (check.identity === 'lookup_failed' || check.passageStatus === 'lookup_failed') return 'lookup_failed';
+  // The confirmed passage can no longer be located in the judgment: block it as not_found and wait for a fresh
+  // confirmation of a passage that can be read.
+  if (check.passageStatus === 'not_found') return 'not_found';
   // The confirmed passage no longer matches its stored digest: the confirmation lapses and the download waits for a
   // fresh confirmation, whatever state the caller passed in.
   if (check.passageStatus === 'changed') return 'lapsed';
