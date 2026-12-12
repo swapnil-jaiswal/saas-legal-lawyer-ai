@@ -3303,3 +3303,15 @@ test('git errors name the failed operation, never a raw path or git stderr', () 
     rmSync(fakebin, { recursive: true, force: true });
   }
 }, 120_000);
+
+test('labels: code and routes with parts of one length are not a phrase of groups', () => {
+  const clean = [
+    'const CACHE_KEY = theme.color.panel.value();',
+    "const ROUTE_KEY = '/area/page/item/view';",
+    "const ROUTE_KEY = '/drafts/export/folder/recent';",
+  ];
+  for (const line of clean) expect(rulesOf('src/view.ts', line)).toEqual([]);
+  const groups = ['qkxwr', 'mnbvc', 'plmko', 'hjdgf'].join('-');
+  expect(rulesOf('src/view.ts', `const API_TOKEN = '${groups}';`)).toEqual(['secret_assignment']);
+  expect(rulesOf('deploy/settings.env.txt', `API_TOKEN=${groups}`)).toEqual(['secret_assignment']);
+});

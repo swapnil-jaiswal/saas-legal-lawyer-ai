@@ -1091,10 +1091,6 @@ function acceptSecretAssignment(assignment, text, resolveEnvStart) {
   const keyed = word === 'KEY' || word === 'TOKEN'
   const label = keyed ? labelVerdict(value) : null
   if (label === 'label') return false
-  // A phrase of groups is a key shape whatever the value is quoted with, so it
-  // is reported before any exemption that reads the value as words.
-  if (label === 'phrase') return true
-
   if (quoted) {
     // Quoted values that read as something other than a credential. A route
     // or a relative path is a value this check does not judge by its words.
@@ -1104,8 +1100,9 @@ function acceptSecretAssignment(assignment, text, resolveEnvStart) {
     if (/^(?:\$[{(]|\{\{|\$[A-Z_][A-Z0-9_]*$)/.test(value)) return false
     // A backtick string with an interpolation is code, not a literal secret.
     if (quote === '`' && value.includes('${')) return false
-    // A kebab-case list of real words is a label, not a secret.
-    if (isKebabWords(value) && looksLikeWords(value)) return false
+    // A kebab-case list of real words is a label, not a secret; a phrase of
+    // groups of one size is a key shape even where its groups read as words.
+    if (label !== 'phrase' && isKebabWords(value) && looksLikeWords(value)) return false
   } else {
     // An unquoted value only counts for an environment-style name.
     if (!isEnvName(name, assignment.start, resolveEnvStart)) return false
@@ -1121,6 +1118,8 @@ function acceptSecretAssignment(assignment, text, resolveEnvStart) {
   // a provider key, and holds no word, is not worth a finding; one that starts
   // with a real word is reported whatever its length.
   if (keyed) {
+    // Code, references and routes are ruled out above, so a phrase is a literal.
+    if (label === 'phrase') return true
     return !looksLikeWords(value) && (hasWordPart(value) || isKeyShape(value))
   }
   return looksLikePasswordValue(value)
