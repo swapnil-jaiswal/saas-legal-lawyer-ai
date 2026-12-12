@@ -90,3 +90,10 @@ describe('ikCost', () => {
     expect(ikCost('doc', { ...prices.ik, docMicroUsd: 2302.2 })).toBe(2303)
   })
 })
+
+it('rounds a fraction of a micro-USD up, however small it is', () => {
+  const tiny = { inputUsdPerMTok: 1.0000001, outputUsdPerMTok: 0 }
+  expect(costMicroUsd({ inputTokens: 1, outputTokens: 0 }, tiny)).toBe(2)
+  expect(estimateMaxCost({ maxInputTokens: 1, maxOutputTokens: 1, price: tiny })).toBe(2)
+  expect(costMicroUsd({ inputTokens: 100, outputTokens: 0 }, { inputUsdPerMTok: 0.07, outputUsdPerMTok: 0 })).toBe(7)
+})

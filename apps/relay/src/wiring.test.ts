@@ -73,7 +73,7 @@ const MODEL_CONFIG: ModelConfig = {
   anthropicVersion: '2000-01-01',
   timeoutMs: 5000,
   messagesUrl: 'https://' + MODEL_HOST + '/v1/messages',
-  maxInputTokens: { 'model-d-test': 1000, 'model-l-test': 1000 },
+  maxInputTokens: { 'model-d-test': 10_000, 'model-l-test': 10_000 },
   outputMode: 'json_schema',
 }
 
@@ -624,7 +624,7 @@ describe.each(ENTRIES)('POST /v1/model through the whole path (%s)', (_name, cal
     const w = makeWorld()
     const price = PRICES.models['model-l-test']
     if (price === undefined) throw new Error('test prices')
-    const bound = estimateMaxCost({ maxInputTokens: 1000, maxOutputTokens: 500, price })
+    const bound = estimateMaxCost({ maxInputTokens: 10_000, maxOutputTokens: 500, price })
     const cost = costMicroUsd({ inputTokens: MODEL_USAGE.input_tokens, outputTokens: MODEL_USAGE.output_tokens }, price)
     expect(bound).toBeGreaterThan(cost)
 
@@ -752,7 +752,7 @@ describe.each(ENTRIES)('POST /v1/model through the whole path (%s)', (_name, cal
     // The reservation stays counted at its bound: an unknown outcome never undercounts.
     const price = PRICES.models['model-l-test']
     if (price === undefined) throw new Error('test prices')
-    expect(await spend(w)).toBe(estimateMaxCost({ maxInputTokens: 1000, maxOutputTokens: 500, price }))
+    expect(await spend(w)).toBe(estimateMaxCost({ maxInputTokens: 10_000, maxOutputTokens: 500, price }))
   })
 
   it('a model timeout-like failure with unknown billing settles the full bound; a 502 carries no upstream text', async () => {
@@ -763,7 +763,7 @@ describe.each(ENTRIES)('POST /v1/model through the whole path (%s)', (_name, cal
     expect(await res.text()).not.toContain('UPSTREAM-' + 'DETAIL')
     const price = PRICES.models['model-l-test']
     if (price === undefined) throw new Error('test prices')
-    expect(await spend(w)).toBe(estimateMaxCost({ maxInputTokens: 1000, maxOutputTokens: 500, price }))
+    expect(await spend(w)).toBe(estimateMaxCost({ maxInputTokens: 10_000, maxOutputTokens: 500, price }))
     expect((await usage(w)).draftMatterIds).toEqual([MATTER_A])
   })
 

@@ -171,6 +171,35 @@ describe('handleModel: claim and call', () => {
   })
 })
 
+describe('handleModel: the reserved amount is the most a call can cost', () => {
+  it('refuses a request larger than the input ceiling before any claim, counted in bytes', async () => {
+    const tight = { ...config, maxInputTokens: { ...config.maxInputTokens, 'model-l': 5000 } }
+    const fits = setup({ deps: { config: tight } })
+    expect((await run(fits, { ...bodies.extract, maskedText: 'a'.repeat(3000) })).status).toBe(200)
+    const s = setup({ deps: { config: tight } })
+    const r = await run(s, { ...bodies.extract, maskedText: '\u0915'.repeat(2000) })
+    expect(r.status).toBe(413); expect(r.json.error?.code).toBe('payload_too_large'); noSpend(s)
+  })
+
+  it('treats a call that would cost nothing as a broken config, so no call goes uncounted', async () => {
+    const s = setup({ deps: { estimate: vi.fn(() => 0) } })
+    const r = await run(s)
+    expect(r.status).toBe(503); expect(r.json.error?.code).toBe('not_configured'); noSpend(s)
+  })
+
+  it('settles the full reservation when the answer reports no input at all', async () => {
+    const s = setup({ outcome: { ...success, usage: { ...(success as { usage: object }).usage, inputTokens: 0, outputTokens: 0 } } as typeof success })
+    await run(s)
+    expect(s.ledger.settle).toHaveBeenCalledTimes(1)
+    expect(s.ledger.settle).toHaveBeenCalledWith(expect.anything(), 5000)
+  })
+
+  it('counts one draft for one id in capitals and in small letters', async () => {
+    const s = setup(); await run(s, { ...bodies.extract, matterId: MATTER.toUpperCase() })
+    expect(s.ledger.claim).toHaveBeenCalledWith(ACCOUNT, MONTH, expect.objectContaining({ matterId: MATTER.toLowerCase() }), limits)
+  })
+})
+
 describe('handleModel: settlement', () => {
   const res1 = (s: ReturnType<typeof setup>) => s.ledger.claim.mock.results[0] as unknown as { value: Promise<{ reservation: Reservation }> }
 

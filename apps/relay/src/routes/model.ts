@@ -30,6 +30,10 @@ const MESSAGES = {
 /** A matter id is an opaque UUID (the draft's id), never a title or a name. */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const MAX_REQUEST_ID_CHARS = 128
+/** What the service adds to a request by itself: the wrapping of messages and the text that explains the tool. */
+const INPUT_OVERHEAD_TOKENS = 1_000
+
+const utf8Bytes = (text: string): number => new TextEncoder().encode(text).length
 
 /** The sections the model drafts; the two code-built sections never reach this route. */
 const SECTION_IDS = ['synopsis', 'facts', 'grounds', 'prayer', 'affidavit', 'verification', 'stay_application',
@@ -67,8 +71,10 @@ const isAuthorityList = (value: unknown): value is PromptAuthority[] =>
  */
 function parseRequest(value: unknown): ModelRequest | null {
   if (!isObject(value)) return null
-  const { matterId, requestId, task } = value
-  if (typeof matterId !== 'string' || !UUID.test(matterId)) return null
+  const { requestId, task } = value
+  if (typeof value.matterId !== 'string' || !UUID.test(value.matterId)) return null
+  // One draft is one id, in whatever case it is written.
+  const matterId = value.matterId.toLowerCase()
   if (!isText(requestId) || requestId.length > MAX_REQUEST_ID_CHARS) return null
   switch (task) {
     case 'extract':
@@ -199,6 +205,20 @@ export const handleModel: HandleModel = async (req, env, deps) => {
     return fail(deps, 'not_configured', MESSAGES.notConfigured)
   }
 
+  const call: AnthropicCall = {
+    model,
+    system: common.text + '\n\n' + task.text,
+    user: userText(request),
+    tool: deps.toolFor(request.task, task.toolDescription),
+    maxOutputTokens: task.maxOutputTokens,
+  }
+  // A token is at least one byte, so the bytes are a true upper bound on the input that will be billed. Without this
+  // check a request larger than the configured ceiling would cost more than was reserved for it.
+  if (utf8Bytes(call.system) + utf8Bytes(call.user) + utf8Bytes(JSON.stringify(call.tool)) + INPUT_OVERHEAD_TOKENS
+    > maxInputTokens) {
+    return fail(deps, 'payload_too_large', MESSAGES.payloadTooLarge)
+  }
+
   // The bound covers the enforced input ceiling, the enforced output limit and the price of the chosen model.
   let maxCostMicroUsd: number
   try {
@@ -206,7 +226,8 @@ export const handleModel: HandleModel = async (req, env, deps) => {
   } catch {
     return fail(deps, 'not_configured', MESSAGES.notConfigured)
   }
-  if (!Number.isSafeInteger(maxCostMicroUsd) || maxCostMicroUsd < 0) {
+  // A call that costs nothing would never be counted, so a price of zero is a broken config and not a free call.
+  if (!Number.isSafeInteger(maxCostMicroUsd) || maxCostMicroUsd <= 0) {
     return fail(deps, 'not_configured', MESSAGES.notConfigured)
   }
 
@@ -230,6 +251,8 @@ export const handleModel: HandleModel = async (req, env, deps) => {
 
   // If the actual cost cannot be worked out, the reservation is settled in full: never less than was billed.
   const costOf = (usage: TokenUsage): number => {
+    // An answered call always has input, so a count of zero is a missing count.
+    if (usage.inputTokens === 0) return reservation.microUsd
     try {
       const counted = deps.cost(usage, price)
       if (Number.isSafeInteger(counted) && counted >= 0) return counted
@@ -241,14 +264,6 @@ export const handleModel: HandleModel = async (req, env, deps) => {
 
   const anthropicDeps = { apiKey, version: config.anthropicVersion, timeoutMs: config.timeoutMs,
     messagesUrl: config.messagesUrl, outputMode: config.outputMode, fetchImpl: deps.fetchImpl }
-
-  const call: AnthropicCall = {
-    model,
-    system: common.text + '\n\n' + task.text,
-    user: userText(request),
-    tool: deps.toolFor(request.task, task.toolDescription),
-    maxOutputTokens: task.maxOutputTokens,
-  }
 
   /**
    * The paid operation is ONE bounded promise: the one upstream call and then exactly one settlement for it, on every

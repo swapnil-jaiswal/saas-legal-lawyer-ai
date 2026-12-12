@@ -30,8 +30,9 @@ const HEAD_EDGE = `(?<!${WORD_EDGE}${JOINER_OPTIONAL})`;
 const TAIL_EDGE = `(?!${JOINER_OPTIONAL}${WORD_EDGE})`;
 // The guard's edge is plain: it looks at the neighbouring character itself, never past a joiner. So a joiner can
 // hide a name from the masker but never from the guard, and the text is refused rather than sent.
-const PLAIN_HEAD_EDGE = `(?<!${WORD_EDGE})`;
-const PLAIN_TAIL_EDGE = `(?!${WORD_EDGE})`;
+// A digit beside a name is no part of it either: a footnote number, a year in an email address or a file name.
+const PLAIN_HEAD_EDGE = '(?<![\\p{L}\\p{M}])';
+const PLAIN_TAIL_EDGE = '(?![\\p{L}\\p{M}])';
 // A name's words may be joined by whitespace, and by the punctuation of an address, a path or a file name.
 // A name the register itself spells with a full stop between its words ("Z. Quillfeather") matches that stop too.
 const DOTTED_SEPARATOR = `[\\s\\u00a0._/\\-${ZERO_WIDTH_SPACE_CLASS}]+`;
@@ -62,17 +63,35 @@ const ESCAPED: Readonly<Record<string, string>> = { b: '\b', f: '\f', n: '\n', r
 const unescapeJson = (text: string): string => text.replace(JSON_ESCAPE, (_all, hex: string | undefined, short: string | undefined) =>
   hex !== undefined ? String.fromCharCode(Number.parseInt(hex, 16)) : (ESCAPED[short ?? ''] ?? short ?? ''));
 
+const ENTITY = /&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|nbsp);/giu;
+const PERCENT_RUN = /(?:%[0-9a-f]{2})+/giu;
+const codePoint = (value: number): string => (value > 0 && value <= 0x10ffff ? String.fromCodePoint(value) : ' ');
+
+/** Text as a link or a web page writes it: "Mirel%20Tandakar.pdf", "Mirel&nbsp;Tandakar". */
+const decodeWeb = (text: string): string => text
+  .replace(PERCENT_RUN, (run) => {
+    try {
+      return decodeURIComponent(run);
+    } catch {
+      return run.replace(/%([0-9a-f]{2})/giu, (_all, hex: string) => codePoint(Number.parseInt(hex, 16)));
+    }
+  })
+  .replace(ENTITY, (_all, decimal: string | undefined, hex: string | undefined) =>
+    decimal !== undefined ? codePoint(Number.parseInt(decimal, 10)) : hex !== undefined ? codePoint(Number.parseInt(hex, 16)) : ' ');
+
 /** The readings of one text. A name found in any of them is in the text. */
 const readingsOf = (text: string): string[] => {
-  const plain = unescapeJson(text);
+  const plain = decodeWeb(unescapeJson(text));
   const closed = plain.replace(DRAWS_NOTHING_BUT_LINES, '').normalize('NFC');
-  return [...new Set([
+  // NFKC reads a ligature of a PDF (one character for "fi"), full-width letters and Arabic presentation forms.
+  const readings = [
     text.normalize('NFC'),
     plain.normalize('NFC'),
     closed,                                                             // marks inside a word
     plain.replace(DRAWS_NOTHING, ' ').normalize('NFC'),                 // marks between two words
     closed.replace(CUT_WORD, ''),                                       // a word cut at a line end
-  ])];
+  ];
+  return [...new Set([...readings, ...readings.map((reading) => reading.normalize('NFKC'))])];
 };
 
 // A gap inside a name: a space, a tab, a line break or a dash, as a table, a line end or a heading in spaced letters
@@ -87,13 +106,36 @@ const gappedPattern = (original: string): string | null => {
   return letters.length < 6 ? null : PLAIN_HEAD_EDGE + letters.map(escapeRegExp).join(GAP) + PLAIN_TAIL_EDGE;
 };
 
+// What Indian drafting hangs on a name without a space: -ji, a plural, a Hindi postposition.
+const NAME_SUFFIX = '(?:ji|jee|s|es|\u091c\u0940|\u0928\u0947|\u0915\u094b|\u0915\u093e|\u0915\u0940|\u0915\u0947|\u0938\u0947|\u092e\u0947\u0902|\u092a\u0930)';
+const LETTER = '[\\p{L}\\p{M}]';
+
+/**
+ * The name set against other characters: a footnote digit, a file name, an email address, a space lost in a paste.
+ * A name of two words or more is not part of another word by chance, so it is found with letters on either side.
+ * A single word may be the start of somebody else's name ("Ramesh" in "Rameshwar"), so only digits and the usual
+ * endings may follow it. Null for a name too short to be read this way.
+ */
+const gluedPattern = (original: string): string | null => {
+  if (Array.from(lettersOf(original)).length < 6) return null;
+  const words = matchForm(original).split(/[^\p{L}\p{M}\p{N}']+/u).filter((word) => word !== '');
+  const body = words.map((word) => wordPattern(word, true)).join('[^\\p{L}]*');
+  // An initial at either end fits the start of any other word ("Rovan S." in "Rovan Stone").
+  const whole = words.length > 1 && [words[0]!, words[words.length - 1]!].every((word) => Array.from(lettersOf(word)).length >= 3);
+  return whole ? body : `(?<!${LETTER})${body}${NAME_SUFFIX}?(?!${LETTER})`;
+};
+
 const tokenFor = (n: number): string => `${TOKEN_PREFIX}${String(n)}${TOKEN_SUFFIX}`;
 
 // Two spellings of one name differ only in case, whitespace, Unicode form and invisible joiners, so both sides are
 // compared in this form.
 const collapse = (text: string): string => text.normalize('NFC').replace(WHITESPACE_RUN, ' ').trim();
 // The comparison form also reads an address separator as the space between two words: "mirel.tandakar" is "mirel tandakar".
-const matchForm = (text: string): string => text.normalize('NFC').replace(JOINER, '').replace(SEPARATOR_RUN, ' ').trim();
+// An apostrophe is one character however a word processor sets it: D'Sorvil and D’Sorvil are the same name.
+const APOSTROPHE = /['\u2018\u2019\u02bc`\u00b4]/gu;
+const ANY_APOSTROPHE = '[\'\\u2018\\u2019\\u02bc`\\u00b4]';
+const matchForm = (text: string): string =>
+  text.normalize('NFC').replace(JOINER, '').replace(APOSTROPHE, "'").replace(SEPARATOR_RUN, ' ').trim();
 const keyOf = (text: string): string => matchForm(text).toLowerCase();
 
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
@@ -103,7 +145,7 @@ const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/
 // screen the word reads whole and a name split that way is a name in the text.
 const GUARD_JOINER_OPTIONAL = '[\u200b-\u200d\u2060\ufeff\u00ad]*';
 const wordPattern = (word: string, loose = false): string =>
-  Array.from(word).map(escapeRegExp).join(loose ? GUARD_JOINER_OPTIONAL : JOINER_OPTIONAL);
+  Array.from(word).map((char) => (char === "'" ? ANY_APOSTROPHE : escapeRegExp(char))).join(loose ? GUARD_JOINER_OPTIONAL : JOINER_OPTIONAL);
 
 // A name matches as a whole word, whatever way its spaces are typed. A name is not a prefix of a longer word.
 // The word edges come from the letters the pattern really matches, never from the punctuation an alias carries, so
@@ -276,10 +318,10 @@ export function findUnmasked(text: string, map: MaskMap): string[] {
     seen.add(key);
     // The guard is stronger than the masker on purpose: any non-letter run between the words, joiners anywhere, and
     // an alias's own end punctuation left optional, so "R" alone is reported even when "R." was registered.
-    const patterns = [...new Set([original, original.replace(DRAWS_NOTHING, '')])].filter((name) => name.trim() !== '')
-      .map((name) => new RegExp(namePattern(name, true), 'iu'));
-    const gapped = gappedPattern(original);
-    if (gapped !== null) patterns.push(new RegExp(gapped, 'iu'));
+    const spellings = [...new Set([original, original.replace(DRAWS_NOTHING, ''), original.normalize('NFKC')])]
+      .filter((name) => name.trim() !== '');
+    const sources = spellings.flatMap((name) => [namePattern(name, true), gappedPattern(name), gluedPattern(name)]);
+    const patterns = [...new Set(sources)].filter((source) => source !== null).map((source) => new RegExp(source, 'iu'));
     if (readings.some((reading) => patterns.some((pattern) => pattern.test(reading)))) hits.push(entry.original);
   }
   return hits;
@@ -291,6 +333,16 @@ export function findUnmasked(text: string, map: MaskMap): string[] {
 // n = 1.. over ALL parties by order; aliases share the token; blank names and aliases are skipped.
 // The same map feeds maskDeep and the last guard (findUnmasked); the guard is the stronger of the two, so what the
 // masker cannot reach is still refused.
+const TITLE = '(?:shri|sri|shree|smt|shrimati|srimati|km|kumari|mr|mrs|ms|miss|dr|prof|late|master|adv|justice|\u0936\u094d\u0930\u0940|\u0936\u094d\u0930\u0940\u092e\u0924\u0940|\u0938\u094d\u0935|\u0921\u0949|\u0915\u0941\u092e\u093e\u0930\u0940)';
+const LEADING_TITLES = new RegExp(`^(?:${TITLE}(?:\\.\\s*|\\s+))+`, 'iu');
+// "Mirel Tandakar @ Miru", "Mirel Tandakar s/o Rovan Selk": one field, more than one name of people.
+const NAME_JOINT = /\s*@\s*|\s+(?:alias|urf|\u0909\u0930\u094d\u092b|[sdwcr]\s?\/\s?o\.?|(?:son|daughter|wife|widow)\s+of)\s+|\s*[,(]\s*(?=(?:alias|urf|[sdwcr]\s?\/\s?o)\b)/iu;
+
+/** The plain names inside a register entry, without titles and split at "@", "alias" and "s/o". */
+const plainNamesIn = (typed: string): string[] =>
+  collapse(typed).split(NAME_JOINT).map((part) => (part ?? '').replace(/^(?:alias|urf|[sdwcr]\s?\/\s?o\.?)\s+/iu, '').replace(LEADING_TITLES, '').replace(/[),\s]+$/u, '').trim())
+    .filter((part) => part !== '' && part !== collapse(typed) && Array.from(lettersOf(part)).length >= 3);
+
 export function buildMaskMapFromParties(parties: Pick<Party, 'id' | 'name' | 'aliases' | 'order'>[]): MaskMap;
 export function buildMaskMapFromParties(parties: Pick<Party, 'id' | 'name' | 'aliases' | 'order'>[]): MaskMap {
   const ordered = parties.slice().sort((a, b) => a.order - b.order);
@@ -298,8 +350,10 @@ export function buildMaskMapFromParties(parties: Pick<Party, 'id' | 'name' | 'al
   const seen = new Set<string>();
   ordered.forEach((party, index) => {
     const token = tokenFor(index + 1);
-    for (const raw of [party.name, ...party.aliases]) {
-      const original = collapse(raw ?? '');
+    const typed = [party.name, ...party.aliases].map((raw) => raw ?? '');
+    // As typed first: the first entry of a token is what unmask puts back.
+    for (const raw of [...typed, ...typed.flatMap(plainNamesIn)]) {
+      const original = collapse(raw);
       if (original === '') continue;
       const key = keyOf(original);
       if (key === '' || seen.has(key)) continue;
