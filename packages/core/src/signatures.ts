@@ -4,14 +4,30 @@ export type MonthKeyFn = (now: Date) => T.MonthKey;                       // UTC
 export type ParseLimitsFn = (raw: string) => T.Limits;                    // throws Error('invalid limits: <field>'); no defaults in code
 export type EmptyUsageFn = (month: T.MonthKey) => T.UsageRecord;
 export type UsageSnapshotFn = (rec: T.UsageRecord, limits: T.Limits) => T.UsageSnapshot;
-export type EvaluateQuotaFn = (input: { kind: T.UsageKind; matterId?: string; record: T.UsageRecord; limits: T.Limits;
-  modelSpendMicroUsd: number; estimatedCostMicroUsd: number }) => T.QuotaDecision; // spend checked first
+// Judges the per-account counts only. Model spend is the relay's SpendLedger's job, not this function's.
+// A draft for a matterId already in record.draftMatterIds is allowed with countsNew false.
+export type EvaluateQuotaFn = (input: { kind: T.UsageKind; matterId?: string; record: T.UsageRecord; limits: T.Limits }) => T.QuotaDecision;
 export type IkSpendCheckFn = (record: T.UsageRecord, limits: T.Limits, costMicroUsd: number) => T.QuotaDecision;
 export type CostMicroUsdFn = (usage: T.TokenUsage, price: T.ModelPrice) => number; // integer, rounded up
 // implemented in drafts.ts (P1-CORE-DRAFTS)
 export type DueListFn = (drafts: T.DraftMeta[], today: T.IsoDate, horizonDays: number) => T.DraftMeta[];
 export type SortDraftsFn = (drafts: T.DraftMeta[]) => T.DraftMeta[];
-export type ValidateMetaFn = (meta: T.DraftMeta) => string[];             // [] means valid
+// [] means valid. Also checks that every versions count is a positive whole number and that revision equals their sum.
+export type ValidateMetaFn = (meta: T.DraftMeta) => string[];
+// drafts.ts: bumpVersion. Records one save on `device`: versions[device] + 1 (1 when absent), revision + 1,
+// updatedAt = now. Returns a new object; the input is not changed.
+export type BumpVersionFn = (meta: T.DraftMeta, device: T.DeviceId, now: T.IsoDateTime) => T.DraftMeta;
+// drafts.ts: mergeDrafts. Compares the two version vectors (a missing device counts as 0):
+// - only one side present: that side wins and nothing is copied (winner 'local' or 'remote'); both null: 'none'.
+// - equal vectors: winner 'none', record = local, nothing to write.
+// - one vector is at least the other in every device (it dominates): that side wins as it is, no conflict copy.
+// - otherwise the edits are concurrent. If exactly one side is a tombstone (deleted), the live edit always wins.
+//   Otherwise the later updatedAt wins; on equal updatedAt the side whose versions, written as sorted "id:count"
+//   pairs joined by ",", sort last wins. This tie-break is fixed so both devices choose the same winner.
+//   The winner's record gets the element-wise maximum of both vectors (revision = its sum) and keeps its updatedAt.
+//   The loser, unless it is a tombstone, becomes conflictCopy: id = newId(), versions = { [that new id]: 1 },
+//   revision 1, createdAt and updatedAt = now, title + " (conflict copy)", body kept. A losing tombstone is dropped.
+// The result never depends on which side is called local: swapping the arguments gives the same record contents.
 export type MergeDraftsFn = (local: T.DraftRecord | null, remote: T.DraftRecord | null, now: T.IsoDateTime, newId: () => string) => T.MergeResult;
 // implemented in backup.ts (P1-CORE-BACKUP)
 export type EncryptBackupFn = (payload: T.BackupPayload, password: string, opts?: { iterations?: number }) => Promise<T.BackupFileV1>; // default 600000; password < 10 chars throws weak_password

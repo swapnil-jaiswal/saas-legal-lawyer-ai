@@ -1,10 +1,23 @@
-// Stage-2 stubs. Each contract line is kept word for word as an overload signature.
+// Stage-3 stubs (no callers yet). Each contract line is kept word for word as an overload signature.
 import type { IsoDate, IsoDateTime } from './types';
-export type CitationStatus = 'found' | 'found_details_differ' | 'found_passage_unsupported' | 'not_found';
+// Four separate checks, never folded into one status. A service error is lookup_failed, never not_found.
+export type IdentityCheck = 'found' | 'details_differ' | 'not_found' | 'lookup_failed';
+export type QuotationCheck = 'exact' | 'differs' | 'not_checked';
+export type SupportCheck = 'supported' | 'unsupported' | 'not_checked';
+export type LaterTreatmentCheck = 'not_checked';   // the app never checks later treatment
+export interface CitationChecks { identity: IdentityCheck; quotation: QuotationCheck; support: SupportCheck; laterTreatment: LaterTreatmentCheck }
 export interface Authority { id: string; ikDocId: string; title: string; citation: string; court: string; date: IsoDate | null; fetchedAt: IsoDateTime }
-export interface CitationMatch { text: string; start: number; end: number; authorityId: string | null }
+// A citation pattern found in text. It does not say which authority it is; resolveAuthorities does that.
+export interface CitationMatch { text: string; start: number; end: number }
+export interface ResolvedCitation { match: CitationMatch; authorityId: string | null }   // null: not on the list
+// The advocate's confirmation of one proposition and passage pair. It lapses when the hash of the proposition
+// paragraph or of the matched passage no longer equals the stored one. Hashes are SHA-256, hex.
+export interface CitationConfirmation { citationText: string; authorityId: string; confirmedAt: IsoDateTime;
+  propositionHash: string; passageHash: string }
 export function findCitations(text: string): CitationMatch[];
 export function findCitations(): CitationMatch[] { throw new Error("not built yet"); }
+export function resolveAuthorities(matches: CitationMatch[], list: Authority[]): ResolvedCitation[];
+export function resolveAuthorities(): ResolvedCitation[] { throw new Error("not built yet"); }
 export function blockUnlisted(text: string, list: Authority[]): { blocked: CitationMatch[] };
 export function blockUnlisted(): { blocked: CitationMatch[] } { throw new Error("not built yet"); }
 export function compareQuotation(quote: string, source: string): { exact: boolean; firstDifferenceAt: number | null };

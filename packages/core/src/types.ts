@@ -4,13 +4,16 @@ export type MonthKey = string;     // YYYY-MM, UTC
 export type PaperSize = 'A4' | 'legal';
 export type DraftStatus = 'in_progress' | 'ready' | 'filed' | 'archived';
 export type UsageKind = 'draft' | 'summaryReview';
+export type DeviceId = string;     // opaque random id chosen once per device and store; never a name, email or hardware id
 export interface DraftMeta {
-  id: string; title: string; status: DraftStatus;
+  id: string;                   // opaque random UUID; also the matterId for usage counting; never a title or a name
+  title: string; status: DraftStatus;
   dueDate: IsoDate | null; urgent: boolean; nextDate: IsoDate | null;
   orderNote: string;            // max 280 chars
   paperSize: PaperSize;
   createdAt: IsoDateTime; updatedAt: IsoDateTime;
-  revision: number;             // +1 on every local save
+  versions: Record<DeviceId, number>; // version vector: device id to the number of saves made on that device
+  revision: number;             // always equals the sum of versions (+1 on every save); for display and listing only
   deleted: boolean;             // tombstone for sync
 }
 export interface DraftRecord { schemaVersion: 1; meta: DraftMeta; body: Record<string, unknown> } // body defined in stage 2
@@ -24,9 +27,12 @@ export interface UsageRecord { month: MonthKey; draftMatterIds: string[]; summar
 export interface UsageCounter { used: number; limit: number; remaining: number }
 export interface UsageSnapshot { month: MonthKey; drafts: UsageCounter; summaryReview: UsageCounter }
 export type QuotaDenyReason = 'quota_exceeded' | 'spend_ceiling_reached' | 'ik_cap_reached';
-export type QuotaDecision = { ok: true; countsNew: boolean } | { ok: false; reason: QuotaDenyReason };
+export type QuotaDecision = // evaluateQuota only gives quota_exceeded; the relay adds the other reasons
+   { ok: true; countsNew: boolean } | { ok: false; reason: QuotaDenyReason };
 export interface TokenUsage { inputTokens: number; outputTokens: number }
 export interface ModelPrice { inputUsdPerMTok: number; outputUsdPerMTok: number } // values only in relay config, never in repo
+// winner 'none': nothing to write. record: the merged record both sides must end up holding. conflictCopy: the losing
+// concurrent edit saved under a new id (null when there is none).
 export type MergeResult = { winner: 'local' | 'remote' | 'none'; record: DraftRecord | null; conflictCopy: DraftRecord | null };
 export interface BackupPayload { schemaVersion: 1; exportedAt: IsoDateTime; drafts: DraftRecord[] }
 export interface BackupFileV1 {
