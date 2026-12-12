@@ -1,0 +1,173 @@
+// Expects apps/web/src/drafting/outgoing.ts to export buildOutgoing: BuildOutgoing (contract.ts).
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { MaskMap } from '@arzi/core/masking';
+import * as masking from '@arzi/core/masking';
+import type { DraftSectionRequest, ReviseSectionRequest, OutgoingBodies } from '@arzi/core/api';
+import type { PromptMatter } from '@arzi/core/matter';
+import type { BuildOutgoing } from '../contract';
+import * as outgoing from './outgoing';
+
+// The core masker is replaced by a small faithful fake (whole-word, case-insensitive, whitespace-tolerant), so these
+// tests judge the builder alone; single tests break it on purpose to prove the last guard.
+const fake = vi.hoisted(() => {
+  type Map_ = { entries: { original: string; token: string }[] };
+  const re = (s: string, flags: string) =>
+    new RegExp(`(?<![\\w])${s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')}(?![\\w])`, flags);
+  const longest = (m: Map_) => [...m.entries].sort((a, b) => b.original.length - a.original.length);
+  const mask = (t: string, m: Map_) => longest(m).reduce((s, e) => s.replace(re(e.original, 'gi'), e.token), t);
+  const deep = (v: unknown, f: (s: string) => string): unknown =>
+    typeof v === 'string' ? f(v) : Array.isArray(v) ? v.map((x) => deep(x, f))
+      : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, deep(x, f)])) : v;
+  return {
+    mask,
+    maskDeep: <T,>(v: T, m: Map_): T => deep(v, (s) => mask(s, m)) as T,
+    findUnmasked: (t: string, m: Map_) => m.entries.filter((e) => re(e.original, 'i').test(t)).map((e) => e.original),
+  };
+});
+vi.mock('@arzi/core/masking', () => ({
+  maskDeep: vi.fn(fake.maskDeep), findUnmasked: vi.fn(fake.findUnmasked), mask: vi.fn(fake.mask),
+}));
+
+const buildOutgoing: BuildOutgoing = outgoing.buildOutgoing;
+const PARTS = ['zorvan', 'quillfeather', 'mirel', 'tandakar'];
+const leaks = (s: string) => PARTS.filter((p) => s.toLowerCase().includes(p));
+const MAP: MaskMap = { entries: [
+  { original: 'Zorvan Quillfeather', token: '[[PARTY_1]]' }, { original: 'Quillfeather', token: '[[PARTY_1]]' },
+  { original: 'Mirel Tandakar', token: '[[PARTY_2]]' }] };
+const EMPTY: MaskMap = { entries: [] };
+const ids = { matterId: '5b0f8a52-4c1e-4c43-9d5e-0a1b2c3d4e5f', requestId: 'r-1' };
+
+const matter: PromptMatter = {
+  parties: [{ name: 'Zorvan Quillfeather', role: 'petitioner', description: 'son of a farmer' },
+    { name: 'Mirel Tandakar', role: 'respondent', description: 'Tehsildar' }],
+  facts: [{ id: 'f1', text: 'ZORVAN QUILLFEATHER received the order.' }],
+  chronology: [{ id: 'c1', dateText: '5 January 2026', event: 'Mirel  Tandakar passed the order', annexure: 'a1' }],
+  annexures: [{ id: 'a1', label: 'Annexure No. 1', description: 'Notice issued by mirel tandakar' }],
+  interview: [{ key: 'delay', answer: 'Quillfeather was in hospital' }],
+  impugnedOrder: { dateText: '5 January 2026', authority: 'Tehsildar', text: 'Zorvan Quillfeather is evicted.' },
+  reliefSought: 'Quash the order against Zorvan Quillfeather', stay: { sought: true, interimRelief: 'Stay eviction of Quillfeather' },
+  answers: [{ question: 'Who served notice?', answer: 'Mirel Tandakar served it' }],
+};
+const draft: DraftSectionRequest = { ...ids, task: 'draft_section', sectionId: 'facts', matter, context: [], authorities: [] };
+const revise: ReviseSectionRequest = { ...ids, task: 'revise_section', sectionId: 'facts', matter, context: [], authorities: [],
+  current: { sectionId: 'facts', paragraphs: [{ id: 'p1', text: 'Zorvan Quillfeather is a farmer.', factIds: ['f1'], basis: null }] },
+  instruction: 'Say that Mirel Tandakar gave no hearing' };
+
+const okJson = <Op extends keyof OutgoingBodies>(op: Op, req: OutgoingBodies[Op], map: MaskMap = MAP): string => {
+  const r = buildOutgoing(op, req, map);
+  if (!r.ok) throw new Error(`refused: ${r.code}`);
+  expect(r.body.op).toBe(op);
+  return r.body.json;
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(masking.maskDeep).mockImplementation(fake.maskDeep);
+});
+
+describe('buildOutgoing', () => {
+  it('masks every register name in a draft body: matter, annexure descriptions, answers, interview', () => {
+    const json = okJson('model', draft);
+    expect(leaks(json)).toEqual([]);
+    expect(json).toContain('[[PARTY_1]]');
+    expect(json).toContain('[[PARTY_2]]');
+  });
+
+  it('masks the revise instruction and the current paragraphs', () => {
+    const json = okJson('model', revise);
+    expect(leaks(json)).toEqual([]);
+    expect(JSON.parse(json).instruction).toBe('Say that [[PARTY_2]] gave no hearing');
+  });
+
+  it('masks the extract text and the support-check proposition and passage', () => {
+    expect(leaks(okJson('model', { ...ids, task: 'extract', maskedText: 'Order: zorvan quillfeather must vacate.' }))).toEqual([]);
+    const s = okJson('model', { ...ids, task: 'support_check', proposition: 'Mirel Tandakar gave no hearing', passage: 'Quillfeather was not heard' });
+    expect(leaks(s)).toEqual([]);
+  });
+
+  it('masks names in IK search and fragment queries', () => {
+    expect(leaks(okJson('search', { query: 'Zorvan Quillfeather eviction', page: 0 }))).toEqual([]);
+    expect(leaks(okJson('fragment', { docId: '123456', query: 'mirel tandakar hearing' }))).toEqual([]);
+  });
+
+  it('json is exactly JSON.stringify of the masked request: no map, token or extra field added', () => {
+    const json = okJson('model', draft);
+    expect(json).toBe(JSON.stringify(masking.maskDeep(draft, MAP)));
+    expect(Object.keys(JSON.parse(json)).sort()).toEqual(Object.keys(draft).sort());
+    expect(okJson('meta', { docId: '42' })).toBe('{"docId":"42"}');
+  });
+
+  it('runs the last guard on the final serialised body and nothing changes after it', () => {
+    const json = okJson('search', { query: 'eviction of Quillfeather', page: 1 });
+    const guarded = vi.mocked(masking.findUnmasked).mock.calls.map((c) => c[0]);
+    expect(guarded.at(-1)).toBe(json);
+  });
+
+  it('refuses with unmasked_name when masking missed a name, and returns no body', () => {
+    vi.mocked(masking.maskDeep).mockImplementation(<T,>(v: T) => v);
+    const r = buildOutgoing('model', { ...ids, task: 'extract', maskedText: 'Zorvan Quillfeather' }, MAP);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.code).toBe('unmasked_name');
+    expect(r).not.toHaveProperty('body');
+  });
+
+  it('the guard is case-insensitive', () => {
+    vi.mocked(masking.maskDeep).mockImplementation(<T,>(v: T) => v);
+    const r = buildOutgoing('search', { query: 'MIREL TANDAKAR', page: 0 }, MAP);
+    expect(r.ok ? 'ok' : r.code).toBe('unmasked_name');
+  });
+
+  it('the refusal message never quotes the name', () => {
+    vi.mocked(masking.maskDeep).mockImplementation(<T,>(v: T) => v);
+    const r = buildOutgoing('model', revise, MAP);
+    if (r.ok) throw new Error('expected a refusal');
+    expect(leaks(r.message)).toEqual([]);
+  });
+
+  it('an empty register with free text to send is unmasked_name', () => {
+    const refused = (r: ReturnType<BuildOutgoing>) => (r.ok ? 'ok' : r.code);
+    expect(refused(buildOutgoing('model', { ...ids, task: 'extract', maskedText: 'the order' }, EMPTY))).toBe('unmasked_name');
+    expect(refused(buildOutgoing('model', revise, EMPTY))).toBe('unmasked_name');
+    expect(refused(buildOutgoing('search', { query: 'land acquisition', page: 0 }, EMPTY))).toBe('unmasked_name');
+    expect(refused(buildOutgoing('fragment', { docId: '9', query: 'hearing' }, EMPTY))).toBe('unmasked_name');
+  });
+
+  it('an empty register is fine for a body with no free text (meta, doc)', () => {
+    expect(okJson('meta', { docId: '42' }, EMPTY)).toBe('{"docId":"42"}');
+    expect(okJson('doc', { docId: '42' }, EMPTY)).toBe('{"docId":"42"}');
+  });
+
+  it('rejects unknown fields instead of forwarding them', () => {
+    const bad = (op: keyof OutgoingBodies, req: unknown) =>
+      buildOutgoing(op, req as OutgoingBodies[typeof op], MAP);
+    for (const r of [
+      bad('meta', { docId: '42', title: 'x' }),
+      bad('search', { query: 'eviction', page: 0, map: MAP }),
+      bad('model', { ...ids, task: 'extract', maskedText: 'x', parties: ['Zorvan Quillfeather'] }),
+      bad('model', { ...draft, preview: 'x' }),
+    ]) {
+      expect(r.ok).toBe(false);
+      if (!r.ok) { expect(r.code).toBe('bad_request'); expect(leaks(r.message)).toEqual([]); }
+    }
+  });
+
+  it('rejects invalid IK requests: bad docId, negative page, empty or over-long query', () => {
+    const codes = [
+      buildOutgoing('doc', { docId: 'abc' }, MAP), buildOutgoing('meta', { docId: '1234567890123' }, MAP),
+      buildOutgoing('search', { query: 'eviction', page: -1 }, MAP), buildOutgoing('search', { query: '', page: 0 }, MAP),
+      buildOutgoing('search', { query: 'x'.repeat(301), page: 0 }, MAP),
+    ].map((r) => (r.ok ? 'ok' : r.code));
+    expect(codes).toEqual(['bad_request', 'bad_request', 'bad_request', 'bad_request', 'bad_request']);
+  });
+
+  it('rejects a body whose task does not fit the op', () => {
+    const r = buildOutgoing('model', { query: 'eviction', page: 0 } as unknown as OutgoingBodies['model'], MAP);
+    expect(r.ok ? 'ok' : r.code).toBe('bad_request');
+  });
+
+  it('never changes the request it was given', () => {
+    const req = structuredClone(revise);
+    okJson('model', req);
+    expect(req).toEqual(revise);
+  });
+});

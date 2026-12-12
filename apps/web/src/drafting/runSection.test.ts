@@ -1,0 +1,200 @@
+// Expects apps/web/src/drafting/runSection.ts to export runSection: RunSection (contract.ts).
+import { describe, expect, it, vi } from 'vitest';
+import type { ModelResponse, ModelRequest } from '@arzi/core/api';
+import type { MaskMap } from '@arzi/core/masking';
+import type * as M from '@arzi/core/matter';
+import { DEFAULT_TEMPLATE } from '@arzi/core/template';
+import type { BuildOutgoing, CallResult, DraftingCore, DraftingDeps, OutgoingBody, RunSection } from '../contract';
+import * as mod from './runSection';
+
+const runSection: RunSection = mod.runSection;
+const AT = '2026-12-13T10:00:00.000Z';
+const PARTS = /zorvan|quillfeather|mirel|tandakar/i;
+
+// Small faithful fakes of the core (whole-word, case-insensitive masking), so these tests judge runSection alone.
+const re = (s: string, f: string) => new RegExp(`(?<![\\w])${s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')}(?![\\w])`, f);
+const deep = (v: unknown, f: (s: string) => string): unknown => typeof v === 'string' ? f(v) : Array.isArray(v) ? v.map((x) => deep(x, f))
+  : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, deep(x, f)])) : v;
+const maskDeep = <T,>(v: T, m: MaskMap) => deep(v, (s) => [...m.entries].sort((a, b) => b.original.length - a.original.length)
+  .reduce((t, e) => t.replace(re(e.original, 'gi'), e.token), s)) as T;
+const unmaskDeep = <T,>(v: T, m: MaskMap) => deep(v, (s) => s.replace(/\[\[PARTY_\d+\]\]/g, (t) => m.entries.find((e) => e.token === t)?.original ?? t)) as T;
+const findUnmasked = (t: string, m: MaskMap) => m.entries.filter((e) => re(e.original, 'i').test(t)).map((e) => e.original);
+const q = (origin: M.QuestionOrigin, text: string, sectionId: M.SectionId | null, id: string): M.Question =>
+  ({ id, origin, sectionId, text, factKey: null, status: 'open', answer: null, createdAt: AT, answeredAt: null });
+
+const makeCore = () => ({
+  buildMaskMapFromParties: vi.fn((ps: Pick<M.Party, 'id' | 'name' | 'aliases' | 'order'>[]): MaskMap => ({ entries: [...ps]
+    .sort((a, b) => a.order - b.order).flatMap((p, i) => [p.name, ...p.aliases].filter((s) => s.trim()).map((original) => ({ original, token: `[[PARTY_${i + 1}]]` }))) })),
+  maskDeep, unmaskDeep, findUnmasked: vi.fn(findUnmasked),
+  buildSectionRequest: vi.fn<DraftingCore['buildSectionRequest']>(({ m, matterId, sectionId, instruction, requestId }) => {
+    const matter: M.PromptMatter = { parties: m.parties.map((p) => ({ name: p.name, role: p.role, description: p.description })),
+      facts: m.facts.filter((f) => f.status === 'confirmed').map((f) => ({ id: f.id, text: f.text })), chronology: [], annexures: [],
+      interview: [], impugnedOrder: null, reliefSought: m.reliefSought, stay: m.stay, answers: [] };
+    const b = { matterId, requestId, sectionId, matter, context: [], authorities: [] };
+    return instruction === null ? { ...b, task: 'draft_section' as const }
+      : { ...b, task: 'revise_section' as const, current: { sectionId, paragraphs: [] }, instruction };
+  }),
+  parseSectionOutput: vi.fn((raw: unknown) => (raw && typeof raw === 'object' && Array.isArray((raw as M.SectionOutput).paragraphs) ? raw as M.SectionOutput : null)),
+  parseExtractOutput: vi.fn(() => null),
+  enforceGrounding: vi.fn<DraftingCore['enforceGrounding']>((out, ctx) => {
+    const paragraphs: M.Paragraph[] = []; const questions: M.Question[] = [];
+    for (const p of out.paragraphs) {
+      const unknownToken = (p.text.match(/\[\[PARTY_\d+\]\]/g) ?? []).some((t) => !ctx.knownTokens.has(t));
+      if ((ctx.requiresFacts && p.factIds.length === 0) || p.factIds.some((id) => !ctx.facts.has(id)) || unknownToken)
+        questions.push(q('grounding', `Which fact supports: ${p.text}`, ctx.sectionId, ctx.newId()));
+      else paragraphs.push({ id: ctx.newId(), text: p.text, factIds: p.factIds, basis: null });
+    }
+    for (const mq of out.questions) questions.push(q('model', mq.text, ctx.sectionId, ctx.newId()));
+    return { paragraphs, questions, dropped: [] };
+  }),
+  groundExtraction: vi.fn(() => ({ facts: [], chronology: [], questions: [] })),
+  validateCiteMarkers: vi.fn((text: string) => ({ text, removed: [] as string[] })),
+  stripUnlisted: vi.fn((text: string) => {
+    const removed = [...text.matchAll(/\(\d{4}\) \d+ [A-Z]+ \d+/g)].map((x) => ({ text: x[0], start: x.index, end: x.index + x[0].length }));
+    return { text: text.replace(/\(\d{4}\) \d+ [A-Z]+ \d+/g, '[citation removed]'), removed };
+  }),
+  appendRevision: vi.fn<DraftingCore['appendRevision']>((m, sid, paragraphs, meta) => {
+    const old = m.sections[sid]; const rev = (old?.currentRev ?? 0) + 1;
+    return { ...m, sections: { ...m.sections, [sid]: { sectionId: sid, status: 'drafted', currentRev: rev, staleBecause: null,
+      revisions: [...(old?.revisions ?? []), { rev, createdAt: meta.at, paragraphs, instruction: meta.instruction, model: meta.model, promptVersion: meta.promptVersion }] } } };
+  }),
+  catalogue: [{ id: 'facts', document: 'petition', title: 'Facts', source: 'model', requiresFacts: true, contextFrom: [] }] as M.SectionSpec[],
+});
+
+const build: BuildOutgoing = (op, req, map) => {
+  const json = JSON.stringify(maskDeep(req, map));
+  if (map.entries.length === 0 || findUnmasked(json, map).length > 0) return { ok: false, code: 'unmasked_name', message: 'refused' };
+  return { ok: true, body: { op, json } as unknown as OutgoingBody<typeof op> };
+};
+
+const party = (id: string, order: number, name: string, aliases: string[], role: M.PartyRole): M.Party => ({ id, role, order, name, aliases, description: 'resident of Lucknow' });
+const matter = (parties = [party('pa', 1, 'Zorvan Quillfeather', ['Quillfeather'], 'petitioner'), party('pb', 2, 'Mirel Tandakar', [], 'respondent')]): M.MatterBodyV1 => ({
+  kind: 'matter', version: 1, entryMode: 'interview', impugnedOrder: null, bareFacts: 'Zorvan Quillfeather was evicted.', reliefSought: 'Quash the order',
+  stay: { sought: false, interimRelief: '' }, parties, chronology: [], annexures: [], interview: [], sections: {}, questions: [],
+  earlierProceedingRefs: [], authorities: [], confirmations: [],
+  facts: [{ id: 'f1', text: 'Zorvan Quillfeather received the eviction order on 2026-01-05.', source: 'bare_facts', status: 'confirmed', quote: null, createdAt: AT },
+    { id: 'f2', text: 'Mirel Tandakar was biased.', source: 'bare_facts', status: 'proposed', quote: null, createdAt: AT }] });
+
+const OUTPUT: M.SectionOutput = { paragraphs: [
+  { id: 'new-1', text: '[[PARTY_1]] received the eviction order on 2026-01-05.', factIds: ['f1'] },
+  { id: 'new-2', text: '[[PARTY_2]] acted with malice.', factIds: [] }],
+questions: [{ text: 'Did [[PARTY_2]] give a hearing?', factKey: null }] };
+const usage = { model: 'drafting-model', promptVersion: 'p7', inputTokens: 100, outputTokens: 50, costMicroUsd: 9 };
+
+const setup = (o: { output?: unknown; answer?: CallResult<ModelResponse>; build?: BuildOutgoing } = {}) => {
+  const sent: string[] = []; let n = 0;
+  const call = vi.fn(async (b: OutgoingBody<'model'>) => {
+    sent.push(b.json);
+    const req = JSON.parse(b.json) as ModelRequest;
+    return o.answer ?? { ok: true as const, data: { task: req.task, requestId: req.requestId, output: o.output ?? OUTPUT, truncated: false, usage, drafts: { used: 1, limit: 10, remaining: 9 } } };
+  });
+  const core = makeCore();
+  const deps: DraftingDeps = { client: { call }, build: o.build ?? build, core, now: () => AT, newId: () => `id-${++n}` };
+  return { deps, core, call, sent };
+};
+const input = (m: M.MatterBodyV1, instruction: string | null = null) =>
+  ({ matterId: '5b0f8a52-4c1e-4c43-9d5e-0a1b2c3d4e5f', matter: m, sectionId: 'facts' as const, instruction, template: DEFAULT_TEMPLATE, passageText: () => null });
+const paragraphsOf = (m: M.MatterBodyV1) => m.sections.facts?.revisions.at(-1)?.paragraphs ?? [];
+
+describe('runSection', () => {
+  it('an empty register is unmasked_name and makes no call', async () => {
+    const { deps, call } = setup();
+    const r = await runSection(input(matter([])), deps);
+    expect(r).toMatchObject({ ok: false, code: 'unmasked_name' });
+    expect(call).not.toHaveBeenCalled();
+  });
+
+  it('no register name reaches any recorded body', async () => {
+    const { deps, sent } = setup();
+    await runSection(input(matter(), 'Add that MIREL TANDAKAR never replied'), deps);
+    expect(sent.length).toBe(1);
+    for (const json of sent) expect(json).not.toMatch(PARTS);
+  });
+
+  it('sends exactly the masked request from buildSectionRequest: nothing added, no display numbers', async () => {
+    const { deps, core, sent } = setup();
+    await runSection(input(matter()), deps);
+    const req = core.buildSectionRequest.mock.results[0]?.value as ModelRequest;
+    const map = core.buildMaskMapFromParties.mock.results[0]?.value as MaskMap;
+    expect(JSON.parse(sent[0] ?? 'null')).toEqual(maskDeep(req, map));
+  });
+
+  it('saves a new revision with real names and no tokens', async () => {
+    const { deps } = setup();
+    const r = await runSection(input(matter()), deps);
+    if (!r.ok) throw new Error(r.code);
+    expect(paragraphsOf(r.matter).map((p) => p.text)).toEqual(['Zorvan Quillfeather received the eviction order on 2026-01-05.']);
+    expect(JSON.stringify(r.matter)).not.toContain('[[PARTY_');
+  });
+
+  it('an ungrounded paragraph becomes a question, never text', async () => {
+    const { deps } = setup();
+    const r = await runSection(input(matter()), deps);
+    if (!r.ok) throw new Error(r.code);
+    expect(JSON.stringify(paragraphsOf(r.matter))).not.toContain('malice');
+    const g = r.matter.questions.filter((x) => x.origin === 'grounding');
+    expect(g.map((x) => x.text)).toEqual(['Which fact supports: Mirel Tandakar acted with malice.']);
+    expect(r.matter.questions.find((x) => x.origin === 'model')?.text).toBe('Did Mirel Tandakar give a hearing?');
+    expect(r.addedQuestions).toBe(2);
+  });
+
+  it('grounds the masked output against confirmed facts and every register token', async () => {
+    const { deps, core } = setup();
+    await runSection(input(matter()), deps);
+    const [out, ctx] = core.enforceGrounding.mock.calls[0] ?? [];
+    expect(JSON.stringify(out)).toContain('[[PARTY_2]]');
+    expect(JSON.stringify(out)).not.toMatch(PARTS);
+    expect([...(ctx?.facts.keys() ?? [])]).toEqual(['f1']);
+    expect([...(ctx?.knownTokens ?? [])].sort()).toEqual(['[[PARTY_1]]', '[[PARTY_2]]']);
+    expect(ctx?.requiresFacts).toBe(true);
+  });
+
+  it('a removed citation becomes a question with origin citation', async () => {
+    const output = { paragraphs: [{ id: 'new-1', text: '[[PARTY_1]] relies on (2019) 4 XYZ 210 for 2026-01-05.', factIds: ['f1'] }], questions: [] };
+    const { deps } = setup({ output });
+    const r = await runSection(input(matter()), deps);
+    if (!r.ok) throw new Error(r.code);
+    expect(JSON.stringify(paragraphsOf(r.matter))).not.toContain('(2019) 4 XYZ 210');
+    expect(r.matter.questions.filter((x) => x.origin === 'citation')).toHaveLength(1);
+  });
+
+  it('invalid output is invalid_output and the matter is unchanged', async () => {
+    const m = matter(); const before = structuredClone(m);
+    const { deps } = setup({ output: { nonsense: true } });
+    const r = await runSection(input(m), deps);
+    expect(r).toMatchObject({ ok: false, code: 'invalid_output' });
+    expect(m).toEqual(before);
+  });
+
+  it('a relay failure passes code and retryable on and leaves the matter unchanged', async () => {
+    const m = matter(); const before = structuredClone(m);
+    const answer = { ok: false as const, status: 429, code: 'spend_ceiling_reached' as const, message: 'x', retryable: false };
+    const r = await runSection(input(m), setup({ answer }).deps);
+    expect(r).toMatchObject({ ok: false, code: 'spend_ceiling_reached', retryable: false });
+    expect(m).toEqual(before);
+  });
+
+  it('a builder refusal makes no call', async () => {
+    const refuse: BuildOutgoing = () => ({ ok: false, code: 'unmasked_name', message: 'refused' });
+    const { deps, call } = setup({ build: refuse });
+    expect(await runSection(input(matter()), deps)).toMatchObject({ ok: false, code: 'unmasked_name' });
+    expect(call).not.toHaveBeenCalled();
+  });
+
+  it('a revise keeps the real instruction in the revision and returns usage', async () => {
+    const { deps, core } = setup();
+    const r = await runSection(input(matter(), 'Add that Mirel Tandakar never replied'), deps);
+    if (!r.ok) throw new Error(r.code);
+    expect(core.buildSectionRequest.mock.calls[0]?.[0].instruction).toBe('Add that Mirel Tandakar never replied');
+    const rev = r.matter.sections.facts?.revisions.at(-1);
+    expect(rev).toMatchObject({ instruction: 'Add that Mirel Tandakar never replied', model: 'drafting-model', promptVersion: 'p7' });
+    expect(r.usage).toEqual(usage);
+  });
+
+  it('does not change the matter it was given on success', async () => {
+    const m = matter(); const before = structuredClone(m);
+    const r = await runSection(input(m), setup().deps);
+    expect(r.ok).toBe(true);
+    expect(m).toEqual(before);
+  });
+});
