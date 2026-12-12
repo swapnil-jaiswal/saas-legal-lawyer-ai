@@ -111,15 +111,18 @@ Third, list both prefixes and check that neither key is there:
     npx wrangler kv key list --binding ARZI_KV --prefix "allow:" --remote
     npx wrangler kv key list --binding ARZI_KV --prefix "bind:" --remote
 
-Fourth, approve the address again, and have the new account sign in while the person is at the keyboard:
+Fourth, approve the address again with the new account's Google id in the record, so that no sign-in can choose
+the account:
 
-    npx wrangler kv key put --binding ARZI_KV --remote "allow:advocate@example.com" "approved"
+    npx wrangler kv key put --binding ARZI_KV --remote "allow:advocate@example.com" "{\"sub\":\"<Google account id>\"}"
 
-When the account's Google id is known, an approval record with a `sub` inside it is the stricter way to hand an
-address over: it names the account from the start, so no sign-in chooses it.
+Never restore a plain approval for an address that has moved: the previous account could sign in first and become
+the bound account again. If the new account's Google id is not known, leave the old address without approval and
+approve another address of the new person instead.
 
-Deleting only the binding, and leaving the approval, lets the next person who signs in become the bound
-account: do that only while that person is signing in, and never for an address whose owner has moved.
+Deleting only the binding, and leaving a plain approval, lets the next person who signs in become the bound
+account. Do that only for the same person, for example after they made a new Google account with the same address,
+and while they are signing in.
 
 Verify against the same KV command reference: https://developers.cloudflare.com/kv/reference/kv-commands/
 
