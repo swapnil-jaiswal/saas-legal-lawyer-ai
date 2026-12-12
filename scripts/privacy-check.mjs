@@ -408,11 +408,29 @@ const PLACEHOLDER_PATTERNS = [
 /**
  * A password inside a connection string: scheme://user:password@host. It is a
  * credential under any name, because DATABASE_URL and MYSQL_URL carry no key
- * word. A placeholder, a template, `user:password`, `postgres:postgres`,
- * `root:root` and a word-like password to localhost are not. The scheme is
+ * word. The user part may be empty, the host may be a bracketed IPv6 address,
+ * and a template such as a dollar-braced name is a value kept elsewhere while
+ * a password that merely starts with a dollar sign or a bracket is not.
+ * A placeholder, `user:password`, `postgres:postgres`, `root:root` and a
+ * word-like password to `localhost` exactly are not credentials. The scheme is
  * bounded, so a long run of letters cannot make the walk quadratic.
  */
-const CONNECTION_PATTERN = /([a-z][a-z0-9+.-]{0,31}):\/\/([^:/@\s]{1,64}):([^@/\s]{1,300})@([A-Za-z0-9._-]{1,255})/g
+const CONNECTION_HOST = '(\\[[0-9a-fA-F:.]{1,64}\\]|[A-Za-z0-9._-]{1,255})'
+const CONNECTION_PATTERN = new RegExp(
+  `([a-z][a-z0-9+.-]{0,31}):\\/\\/([^:/@\\s]{0,64}):([^@/\\s]{1,300})@${CONNECTION_HOST}`,
+  'g',
+)
+
+/**
+ * True when the value stands for a value kept elsewhere: ${x}, $(x), an
+ * upper-case $NAME, {{x}} or [x]. A password that merely begins with `$` or
+ * `[` and is written as a literal is not one of these.
+ */
+function isTemplateValue(value) {
+  return /^(?:\$\{[^}]{1,200}\}|\$\([^)]{1,200}\)|\$[A-Z_][A-Z0-9_]{1,200}|\{\{[^}]{1,200}\}\}|\[[^\]]{1,200}\])$/.test(
+    value,
+  )
+}
 
 /** The password part of every connection string in the text, read once. */
 function findConnectionPasswords(text) {
@@ -421,12 +439,13 @@ function findConnectionPasswords(text) {
     const user = match[2]
     const password = match[3]
     const host = match[4]
-    if (isPlaceholder(password) || /^[$[{]/.test(password)) continue
+    if (isPlaceholder(password) || isTemplateValue(password)) continue
     // A word-like password equal to its user, or the documented defaults, is
     // read as a default and not as a credential.
     if (user === password && looksLikeWords(password)) continue
     if (/^(user:password|admin:admin|guest:guest|mysql:mysql)$/i.test(user + ':' + password)) continue
-    if (/^localhost\b/i.test(host) && looksLikeWords(password)) continue
+    // The host is compared exactly: `localhost.corp.example` is remote.
+    if (host.toLowerCase() === 'localhost' && looksLikeWords(password)) continue
     hits.push({ index: match.index ?? 0, text: match[0] })
   }
   return hits
@@ -896,9 +915,99 @@ function hasWordPart(value) {
   return splitValueParts(value).some((part) => isKnownPart(part) || isWordPart(part, allUpper))
 }
 
-/** A kebab-case run of words with no digits: `new-password`, `api-key`. */
-function isKebabWords(value) {
-  return /^[a-z]+(?:-[a-z]+)+$/i.test(value) && !/[0-9]/.test(value)
+/** The most a label may run, in characters and in letters of one part. */
+const LABEL_MAX_CHARS = 40
+const LABEL_MAX_LETTERS = 14
+/** A part of up to this many letters is short enough to be an abbreviation. */
+const LABEL_SHORT_LETTERS = 4
+/** A part with digits carries at most this many, and only one part may. */
+const LABEL_MAX_DIGITS = 4
+/**
+ * Word-length parts a label may hold. Four or more of them, joined by
+ * separators with nothing short between them, spell a phrase assembled from
+ * words, not a name written in ordinary style, and a phrase is judged as key.
+ */
+const LABEL_MAX_WORD_PARTS = 3
+
+/** The separators of a label: kebab, snake, dotted, route and namespaced. */
+const LABEL_SEPARATORS = new Set(['-', '_', '.', ':', '/'])
+
+/** The casings an ordinary label part is written in. */
+const LABEL_PART_CASINGS = [/^[a-z0-9]+$/, /^[A-Z0-9]+$/, /^[A-Z][a-z0-9]+$/]
+
+/**
+ * True when a run of letters reads as a word: it has a vowel (y counts) and no
+ * run of more than four consonants. This is the test a part longer than four
+ * letters must pass; `three`, `layout`, `keyval` and `drafts` pass it.
+ */
+function readsAsWord(letters) {
+  let vowels = 0
+  let run = 0
+  for (const char of letters) {
+    if (VOWEL_CHARS.has(char)) {
+      vowels += 1
+      run = 0
+      continue
+    }
+    run += 1
+    if (run > 4) return false
+  }
+  return vowels > 0
+}
+
+/** The parts of a value split at its separators; empty parts are dropped. */
+function labelParts(value) {
+  const parts = []
+  let current = ''
+  for (const char of value) {
+    if (LABEL_SEPARATORS.has(char)) {
+      if (current.length > 0) parts.push(current)
+      current = ''
+      continue
+    }
+    current += char
+  }
+  if (current.length > 0) parts.push(current)
+  return parts
+}
+
+/**
+ * Judges a value written in ordinary label style: lower-case words joined by
+ * - _ . : or /, `arzi-export-pdf`, `x-api-key`, `en-IN`, `RSA-OAEP-256`,
+ * `/api/v1/drafts/:id`. Returns 'label' for such a name, 'phrase' for a value
+ * of four or more word-length parts with nothing short or numbered between
+ * them (a passphrase spelled from whole words), and null for anything else.
+ * A label has at least two parts, no more than forty characters, no part
+ * longer than fourteen letters, at most one part carrying at most four digits,
+ * and every part either short (up to four letters) or reading as a word.
+ */
+function labelVerdict(value) {
+  if (value.length === 0 || value.length > LABEL_MAX_CHARS) return null
+  const parts = labelParts(value)
+  if (parts.length < 2) return null
+  let digitParts = 0
+  let shortParts = 0
+  let wordParts = 0
+  for (const raw of parts) {
+    if (!LABEL_PART_CASINGS.some((pattern) => pattern.test(raw))) return null
+    const part = raw.toLowerCase()
+    const digits = part.replace(/[^0-9]/g, '').length
+    if (digits > 0) {
+      digitParts += 1
+      if (digitParts > 1 || digits > LABEL_MAX_DIGITS) return null
+    }
+    const letters = part.replace(/[0-9]/g, '')
+    if (letters.length > LABEL_MAX_LETTERS) return null
+    if (letters.length <= LABEL_SHORT_LETTERS) {
+      shortParts += 1
+      continue
+    }
+    if (!readsAsWord(letters)) return null
+    wordParts += 1
+  }
+  if (wordParts <= LABEL_MAX_WORD_PARTS) return 'label'
+  // Nothing short and nothing numbered: the value is spelled from whole words.
+  return shortParts === 0 && digitParts === 0 ? 'phrase' : null
 }
 
 /**
@@ -944,6 +1053,12 @@ function acceptSecretAssignment(assignment, text, resolveEnvStart) {
   if (/\s/.test(value)) return false
   if (isPlaceholder(value)) return false
 
+  // An ordinary label is a name whatever the variable is called; a phrase
+  // spelled from four or more whole words is a name too, unless the name holds
+  // a credential, where a wall of words is the shape a passphrase takes.
+  const label = labelVerdict(value)
+  if (label === 'label') return false
+
   if (quoted) {
     // Quoted values that read as something other than a credential. A route
     // or a relative path is a value this check does not judge by its words.
@@ -953,8 +1068,6 @@ function acceptSecretAssignment(assignment, text, resolveEnvStart) {
     if (/^(?:\$[{(]|\{\{|\$[A-Z_][A-Z0-9_]*$)/.test(value)) return false
     // A backtick string with an interpolation is code, not a literal secret.
     if (quote === '`' && value.includes('${')) return false
-    // A kebab-case list of real words is a label, not a secret.
-    if (isKebabWords(value) && looksLikeWords(value)) return false
   } else {
     // An unquoted value only counts for an environment-style name.
     if (!isEnvName(name, assignment.start, resolveEnvStart)) return false
@@ -970,8 +1083,11 @@ function acceptSecretAssignment(assignment, text, resolveEnvStart) {
   // a provider key, and holds no word, is not worth a finding; one that starts
   // with a real word is reported whatever its length.
   if (word === 'KEY' || word === 'TOKEN') {
+    if (label === 'phrase') return true
     return !looksLikeWords(value) && (hasWordPart(value) || isKeyShape(value))
   }
+  // A phrase of whole words is not a key shape, whatever the name says.
+  if (label === 'phrase') return false
   return looksLikePasswordValue(value)
 }
 
@@ -1138,12 +1254,16 @@ export function scanText(path, text, allow = []) {
  * stall the scan before it reports; anything else is read from the index, and
  * when neither holds it the check fails with a message. A missing file means an
  * empty list; a file that is present but not readable as JSON is an error,
- * never an empty list, so a typo cannot disable the check.
+ * never an empty list, so a typo cannot disable the check. A list whose parent
+ * folder is a symbolic link is read from the index by the same rule the scan
+ * uses, so a link cannot swap the list for one kept outside the repository.
  */
 export function loadAllowList(path, root = null) {
   let text = null
-  const stats = tryCall(() => lstatSync(path))
-  if (stats === null && !existsSync(path)) return []
+  // The same reader the tree scan uses, so a linked folder is not followed here.
+  const linked = root !== null && makeLinkedParentCheck(root)(ALLOW_LIST_PATH)
+  const stats = linked ? null : tryCall(() => lstatSync(path))
+  if (stats === null && !linked && !existsSync(path)) return []
   if (stats !== null && stats.isFile()) text = tryCall(() => readFileSync(path, 'utf8'))
   if (text === null) {
     const bytes = root === null ? null : tryCall(() => gitBytes(root, ['cat-file', 'blob', `:${ALLOW_LIST_PATH}`]))
@@ -1411,12 +1531,23 @@ function scanPathFindings(path) {
 /** A path with its sensitive parts masked and every control character escaped. */
 function printablePath(path) {
   const text = String(path)
+  // Overlapping hits are one span: a phone inside an address, or a key inside
+  // one, is masked whole, so no part of any hit is printed.
+  const spans = []
+  for (const hit of scanPathFindings(text)) {
+    const end = hit.index + hit.match.length
+    const last = spans[spans.length - 1]
+    if (last !== undefined && hit.index <= last.end) {
+      if (end > last.end) last.end = end
+      continue
+    }
+    spans.push({ start: hit.index, end })
+  }
   let masked = ''
   let cursor = 0
-  for (const { index, match } of scanPathFindings(text)) {
-    if (index < cursor) continue
-    masked += text.slice(cursor, index) + '***'
-    cursor = index + match.length
+  for (const span of spans) {
+    masked += text.slice(cursor, span.start) + '***'
+    cursor = span.end
   }
   masked += text.slice(cursor)
   let escaped = ''
@@ -1451,8 +1582,13 @@ function tryCall(call) {
  * plus untracked files that git does not ignore, so a local run before
  * `git add` sees what the working copy holds. An untracked path has no mode and
  * no blob id, so it can only be read from the working copy.
+ *
+ * A listing that fails is a failed scan, never a quiet gap: a green run over
+ * part of the tree is the one answer this check must not give. A path ending in
+ * `/` is a nested repository git does not descend into; it is recorded as a
+ * note, because it is not part of this repository and cannot be a finding.
  */
-function listTrackedEntries(root) {
+function listTrackedEntries(root, notes = []) {
   const result = spawnSync('git', ['-C', root, 'ls-files', '-s', '-z'], {
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
@@ -1473,10 +1609,19 @@ function listTrackedEntries(root) {
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
   })
-  if (others.status === 0) {
-    for (const path of others.stdout.split('\0')) {
-      if (path.length > 0) entries.push({ path, mode: '', blobId: '' })
+  if (others.status !== 0) {
+    throw new Error(
+      `git ls-files --others failed in ${root}, so the untracked files are unknown: ` +
+        `${(others.stderr || '').trim()}`,
+    )
+  }
+  for (const path of others.stdout.split('\0')) {
+    if (path.length === 0) continue
+    if (path.endsWith('/')) {
+      notes.push(path)
+      continue
     }
+    entries.push({ path, mode: '', blobId: '' })
   }
   return entries
 }
@@ -1505,26 +1650,31 @@ function makeLinkedParentCheck(root) {
  * Scans every path under root: the index's files and the untracked files git
  * does not ignore. A symbolic link is never followed: its target text is
  * scanned like a short text file, and a file whose parent folder is a link is
- * read from the index instead of from the working copy. Anything that is
- * neither a file nor a link is `unscannable`, and so is a path whose working
- * copy cannot be read and whose index bytes cannot be read either.
+ * read from the index instead of from the working copy — the linked-parent
+ * check comes first, so a link behind a link cannot slip past it either.
+ * Anything that is neither a file nor a link is `unscannable`, and so is a path
+ * whose working copy cannot be read and whose index bytes cannot be read
+ * either. A nested repository git lists as untracked is recorded in `notes`.
  */
-export function scanRepository(root, allow = []) {
+export function scanRepository(root, allow = [], notes = []) {
   const findings = []
   const index = allowIndexOf(allow)
   const readBlob = makeBlobReader(root)
   const linkedParent = makeLinkedParentCheck(root)
-  for (const entry of listTrackedEntries(root)) {
+  for (const entry of listTrackedEntries(root, notes)) {
     findings.push(...scanPathFindings(entry.path))
     const full = join(root, entry.path)
-    const stats = tryCall(() => lstatSync(full))
+    // A linked parent is read from the index before any other branch: reading
+    // the working copy there would follow the link to someone else's bytes.
+    const linked = linkedParent(entry.path)
+    const stats = linked ? null : tryCall(() => lstatSync(full))
     if (entry.mode === GITLINK_MODE || (stats !== null && !stats.isFile() && !stats.isSymbolicLink())) {
       findings.push({ path: entry.path, line: 0, rule: RULE.unscannable })
       continue
     }
     if (entry.mode === SYMLINK_MODE || (stats !== null && stats.isSymbolicLink())) {
       // A link's target text is scanned; the file it points at never is.
-      let target = tryCall(() => readlinkSync(full))
+      let target = linked ? null : tryCall(() => readlinkSync(full))
       if (target === null) {
         const bytes = entry.blobId.length > 0 ? readBlob(entry.blobId) : null
         target = bytes === null ? null : bytes.toString('utf8')
@@ -1536,7 +1686,7 @@ export function scanRepository(root, allow = []) {
       }
       continue
     }
-    let buffer = stats === null || linkedParent(entry.path) ? null : safeRead(full)
+    let buffer = linked || stats === null ? null : safeRead(full)
     if (buffer === null && entry.blobId.length > 0) buffer = readBlob(entry.blobId)
     if (buffer === null) {
       findings.push({ path: entry.path, line: 0, rule: RULE.unscannable })
@@ -1813,7 +1963,18 @@ function main() {
     process.exit(1)
   }
 
-  const lines = scanRepository(root, allow).map(
+  const notes = []
+  let findings
+  try {
+    findings = scanRepository(root, allow, notes)
+  } catch (error) {
+    fail(error)
+    return
+  }
+  for (const note of notes) {
+    console.log(`note: ${printablePath(note)} is a nested repository git does not track; it is not scanned`)
+  }
+  const lines = findings.map(
     (finding) => `${printablePath(finding.path)}:${finding.line} ${finding.rule}`,
   )
 

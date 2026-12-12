@@ -133,11 +133,12 @@ function runGit(cwd: string, args: readonly string[], extraEnv: Record<string, s
 function runCli(
   cwd: string,
   args: readonly string[] = [],
+  extraEnv: Record<string, string> = {},
 ): { status: number | null; stdout: string; stderr: string } {
   const result = spawnSync(process.execPath, [scriptPath, ...args], {
     cwd,
     encoding: 'utf8',
-    env: gitEnv(),
+    env: gitEnv(extraEnv),
     maxBuffer: 64 * 1024 * 1024,
     // A scan that blocks (on a FIFO, say) fails the test instead of hanging it.
     timeout: 120_000,
@@ -2958,4 +2959,215 @@ test('change 8: a password inside a connection string is a secret_assignment', (
   ]) {
     expect(rulesOf(path, text), text).not.toContain('secret_assignment');
   }
+});
+
+// Fourth round (briefs/priv7.md): ordinary labels, merged spans, linked parents,
+// a failed untracked listing and the ordinary connection-string forms.
+
+/** Ordinary kebab, snake and dotted labels made of words, in any label casing. */
+const ordinaryLabels: readonly string[] = [
+  'arzi-export-pdf',
+  'pdf-export-settings',
+  'three-column-layout',
+  'x-api-key',
+  'X-Request-Id',
+  'X-Api-Key',
+  'en-IN',
+  'my-api-key',
+  'sb-access-token',
+  'idb-keyval',
+  'e2e-fixture',
+  'gpt-4o-mini',
+  'arzi-ui-v2',
+  '/api/v1/drafts/:id',
+  'RSA-OAEP-256',
+];
+
+test('labels: kebab, snake and dotted ordinary names are not keys, quoted and unquoted', () => {
+  for (const value of ordinaryLabels) {
+    for (const build of [
+      (label: string) => `const API_${kw.k} = '${label}';`,
+      (label: string) => `{ "device${kwCamel.k}": "${label}" }`,
+      (label: string) => `const c = { access${kwCamel.t}: \`${label}\` };`,
+    ]) {
+      const text = build(value);
+      const rules = rulesOf('apps/web/src/labels.ts', text);
+      expect(rules, `${value} in ${text}`).not.toContain('secret_assignment');
+      expect(rules, `${value} in ${text}`).not.toContain('api_key');
+    }
+    for (const text of [
+      `API_${kw.k}=${value}`,
+      `ACCESS_${kw.t}=${value}`,
+      `export DEVICE_${kw.k}=${value}`,
+    ]) {
+      expect(rulesOf('deploy/settings.txt', text), text).not.toContain('secret_assignment');
+    }
+  }
+});
+
+test('labels: a value cut into four lower-case groups of five is still found', () => {
+  const results: string[] = [];
+  for (const quoted of [true, false]) {
+    const random = mulberry32(20261213 + (quoted ? 1 : 0));
+    const letters = 'abcdefghijklmnopqrstuvwxyz';
+    let missed = 0;
+    for (let index = 0; index < 1000; index += 1) {
+      const groups: string[] = [];
+      for (let group = 0; group < 4; group += 1) {
+        let body = '';
+        for (let char = 0; char < 5; char += 1) {
+          body += letters[Math.floor(random() * letters.length)];
+        }
+        groups.push(body);
+      }
+      const value = groups.join('-');
+      const text = quoted ? `const API_${kw.k} = '${value}';` : `API_${kw.k}=${value}`;
+      const rules = rulesOf(quoted ? 'src/config.ts' : 'deploy/settings.txt', text);
+      if (!rules.includes('secret_assignment') && !rules.includes('api_key')) missed += 1;
+    }
+    const caseName = `${quoted ? 'quoted' : 'unquoted'}`;
+    results.push(`${caseName}: ${missed}/1000`);
+    expect([caseName, missed <= 50], results.join('; ')).toEqual([caseName, true]);
+  }
+});
+
+test('a path with overlapping hits is masked as one span: nothing of either is printed', () => {
+  const dir = initRepo();
+  try {
+    writeRepoFile(dir, 'README.md', '# Repo\n');
+    // The phone and the address overlap, and the address runs past the phone.
+    writeRepoFile(dir, `docs/x/${mobileHead} ${mobileTail}-abc` + at + 'example.org.txt', 'clean\n');
+    runGit(dir, ['add', '-A']);
+
+    const result = runCli(dir);
+    expect(result.status).toBe(1);
+    const out = result.stdout;
+    for (const secret of ['example', 'abc', mobileHead, mobileTail]) {
+      expect(out, out).not.toContain(secret);
+    }
+    expect(out).toMatch(/^docs\/x\/\*\*\*(\.[a-z]+)?:0 phone$/m);
+    expect(out).toMatch(/^docs\/x\/\*\*\*(\.[a-z]+)?:0 email$/m);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 60_000);
+
+test('a child link behind a linked parent is read from the index too', () => {
+  const dir = initRepo();
+  const outside = mkdtempSync(join(tmpdir(), 'arzi-linked-child-'));
+  try {
+    writeRepoFile(dir, 'README.md', '# Repo\n');
+    mkdirSync(join(dir, 'config'), { recursive: true });
+    // The staged link's target text names an address; the file it points at is clean.
+    symlinkSync('../docs/' + otherEmail + '.txt', join(dir, 'config', 'settings.txt'));
+    runGit(dir, ['add', '-A']);
+    writeRepoFile(dir, 'clean.txt', 'clean text\n');
+    symlinkSync('clean.txt', join(outside, 'settings.txt'));
+    rmSync(join(dir, 'config'), { recursive: true, force: true });
+    symlinkSync(outside, join(dir, 'config'));
+
+    const result = runCli(dir);
+    expect(result.stdout).toMatch(/^config\/settings\.txt:1 email$/m);
+    expect(result.status).toBe(1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
+  }
+}, 60_000);
+
+test('an allow-list behind a linked parent is read from the index, not from outside', () => {
+  const dir = initRepo();
+  const outside = mkdtempSync(join(tmpdir(), 'arzi-linked-allow-'));
+  try {
+    writeRepoFile(dir, 'README.md', '# Repo\n');
+    writeRepoFile(dir, 'notes.txt', `Write to ${clerkEmail}\n`);
+    writeRepoFile(dir, 'scripts/privacy-allow.json', '[]\n');
+    runGit(dir, ['add', '-A']);
+    // Outside the repository, a list that would clear the finding.
+    writeFileSync(
+      join(outside, 'privacy-allow.json'),
+      JSON.stringify([
+        { path: 'notes.txt', rule: 'email', source: 'recorded', match: clerkEmail },
+      ]),
+    );
+    rmSync(join(dir, 'scripts'), { recursive: true, force: true });
+    symlinkSync(outside, join(dir, 'scripts'));
+
+    const result = runCli(dir);
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain('notes.txt:1 email');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
+  }
+}, 60_000);
+
+test('a failed untracked listing fails the scan instead of reporting it green', () => {
+  const dir = initRepo();
+  const fakebin = mkdtempSync(join(tmpdir(), 'arzi-fake-git-'));
+  try {
+    writeRepoFile(dir, 'README.md', '# Repo\n');
+    writeRepoFile(dir, 'config/new.ts', `DB_${kw.p}=${passwordValue}\n`);
+    runGit(dir, ['add', '-A']);
+    const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+    writeFileSync(
+      join(fakebin, 'git'),
+      `#!/bin/sh\nfor arg in "$@"; do\n  if [ "$arg" = "--others" ]; then\n` +
+        `    echo "forced failure" >&2\n    exit 128\n  fi\ndone\nexec ${realGit} "$@"\n`,
+    );
+    chmodSync(join(fakebin, 'git'), 0o755);
+
+    const result = runCli(dir, [], { PATH: `${fakebin}:${process.env.PATH ?? ''}` });
+    const out = result.stdout + result.stderr;
+    expect(result.status).toBe(1);
+    expect(out).toMatch(/ls-files/);
+    expect(out).toMatch(/--others|others/);
+    expect(out).not.toContain('privacy: 0 findings');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(fakebin, { recursive: true, force: true });
+  }
+}, 60_000);
+
+test('an untracked nested repository is a note, never a failure', () => {
+  const dir = initRepo();
+  try {
+    writeRepoFile(dir, 'README.md', '# Repo\n');
+    runGit(dir, ['add', '-A']);
+    mkdirSync(join(dir, 'tool'), { recursive: true });
+    runGit(join(dir, 'tool'), ['init', '-q']);
+    writeRepoFile(dir, 'tool/readme.txt', 'clean\n');
+    runGit(join(dir, 'tool'), ['add', '-A']);
+
+    const result = runCli(dir);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toMatch(/note: tool\//);
+    expect(result.stdout).toContain('privacy: 0 findings');
+    expect(result.stdout).not.toMatch(/unscannable/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 60_000);
+
+test('connection strings: a bracketed host, an empty user, a literal $ or [ and an exact localhost', () => {
+  const path = 'deploy/.env.example';
+  const template = '${' + 'DB_' + kw.p + '}';
+  for (const text of [
+    `DATABASE_URL=postgres://user:${'q7Wz9'}@[::1]:5432/db`,
+    `REDIS_URL=redis://:${'q7Wz'}@redis:6379`,
+    `DATABASE_URL=postgres://user:${'$' + 'ecret9x'}@db.internal/db`,
+    `DATABASE_URL=postgres://user:${'[' + 'ab]c9x22'}@db.internal/db`,
+  ]) {
+    expect(rulesOf(path, text), text).toContain('secret_assignment');
+  }
+  for (const text of [
+    `DATABASE_URL=postgres://user:${template}@db.internal/db`,
+    `DATABASE_URL=postgres://user:${'hunter22'}@localhost:5432/db`,
+  ]) {
+    expect(rulesOf(path, text), text).not.toContain('secret_assignment');
+  }
+  // localhost is compared exactly: a host that only starts with it is remote.
+  expect(
+    rulesOf(path, `DATABASE_URL=postgres://user:${'hunter22'}@localhost.corp.example/db`),
+  ).toContain('secret_assignment');
 });
