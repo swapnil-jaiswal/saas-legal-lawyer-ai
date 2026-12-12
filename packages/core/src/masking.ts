@@ -320,7 +320,9 @@ export function findUnmasked(text: string, map: MaskMap): string[] {
     // an alias's own end punctuation left optional, so "R" alone is reported even when "R." was registered.
     const spellings = [...new Set([original, original.replace(DRAWS_NOTHING, ''), original.normalize('NFKC')])]
       .filter((name) => name.trim() !== '');
-    const sources = spellings.flatMap((name) => [namePattern(name, true), gappedPattern(name), gluedPattern(name)]);
+    // An address that starts with a number is looked for as typed only: its digits fit too many places in a table.
+    const sources = spellings.flatMap((name) =>
+      (/^\p{N}/u.test(name) ? [namePattern(name, true)] : [namePattern(name, true), gappedPattern(name), gluedPattern(name)]));
     const patterns = [...new Set(sources)].filter((source) => source !== null).map((source) => new RegExp(source, 'iu'));
     if (readings.some((reading) => patterns.some((pattern) => pattern.test(reading)))) hits.push(entry.original);
   }
@@ -340,14 +342,17 @@ const LEADING_TITLES = new RegExp(`^(?:${TITLE}(?:\\.\\s*|\\s+))+`, 'iu');
 const ALIAS_JOINT = /\s*@\s*|[\s,(]+(?:alias|urf|उर्फ)\s+/iu;
 const RELATION_JOINT = /[\s,(]+(?:[sdwh]\s?\/\s?o\.?|(?:son|daughter|wife|husband|widow)\s+of|through|[cr]\s?\/\s?o\.?|resident\s+of|aged)\s+/iu;
 const RELATIVE = /[\s,(]+(?:[sdwh]\s?\/\s?o\.?|(?:son|daughter|wife|husband|widow)\s+of)\s+/iu;
-const ADDRESS = /[\s,(]+(?:r\s?\/\s?o\.?|resident\s+of)\s+/iu;
+const ADDRESS = /[\s,(]+(?:[cr]\s?\/\s?o\.?|resident\s+of)\s+/iu;
+// "through his mother and natural guardian Smt. X", "through its proprietor Y": a person, unlike "through Secretary".
+const ROLE_WORD = '(?:and|the|natural|legal|lawful|duly|sole|managing|authori[sz]ed|power|of|attorney|holder|next|friend|mother|father|brother|sister|uncle|aunt|husband|wife|son|daughter|guardian|proprietor|proprietress|partner|signatory|heir|director|manager|representative|trustee|secretary|president|chairman)';
+const THROUGH_PERSON = new RegExp(`[\\s,(]+through\\s+(?:(?:his|her|its|their)\\s+(?:${ROLE_WORD}\\s+)*|(?:natural\\s+guardian|guardian|next\\s+friend|mother|father|proprietor|proprietress|partner)\\s+(?:${ROLE_WORD}\\s+)*)`, 'iu');
 
 const longEnough = (name: string): boolean => Array.from(lettersOf(name)).length >= 3;
-/** A name without its titles, unless a very short word would be left: "Shri Ram" stays whole, or every "Ram" would go. */
+/** A name without its titles and without a note in brackets behind it ("(minor)", "(since deceased)"). */
 const plainName = (text: string): string => {
-  const trimmed = text.replace(/^[(\s,]+|[),\s]+$/gu, '').trim();
+  const trimmed = text.replace(/\s*\([^()]*\)?\s*$/u, '').replace(/^[(\s,]+|[),\s]+$/gu, '').trim();
   const bare = trimmed.replace(LEADING_TITLES, '').trim();
-  return Array.from(lettersOf(bare)).length >= 4 ? bare : trimmed;
+  return bare === '' ? trimmed : bare;
 };
 
 /**
@@ -363,14 +368,14 @@ const ownNamesIn = (typed: string): string[] => {
   return names.length === 1 ? names : [names[0] as string, plainName(head), ...names.slice(1)];
 };
 
-/** The father, husband or wife that a register entry names. They are other people, so never the party's token. */
-const relativesIn = (typed: string): string[] =>
-  collapse(typed).split(RELATIVE).slice(1)
-    .map((part) => plainName((part.split(RELATION_JOINT)[0] ?? '').split(/\s*[,;(]/u)[0] ?? '')).filter(longEnough);
+/** The father, husband, guardian or proprietor that a register entry names: another person, so never the party's token. */
+const relativesIn = (typed: string): string[] => [RELATIVE, THROUGH_PERSON].flatMap((joint) =>
+  collapse(typed).split(joint).slice(1)
+    .map((part) => plainName((part.split(RELATION_JOINT)[0] ?? '').split(/\s*[,;(]/u)[0] ?? '')).filter(longEnough));
 
 /** An address typed into the name field. A single place name is left alone: "r/o Lucknow" must not hide the Bench. */
 const addressesIn = (typed: string): string[] =>
-  collapse(typed).split(ADDRESS).slice(1).map((part) => part.replace(/[),.\s]+$/u, '').trim())
+  collapse(typed).split(ADDRESS).slice(1).map((part) => (part.split(/[\s,]+aged\s/iu)[0] ?? '').replace(/[),.\s]+$/u, '').trim())
     .filter((part) => /\p{N}/u.test(part) && part.split(' ').length >= 2);
 
 export function buildMaskMapFromParties(parties: Pick<Party, 'id' | 'name' | 'aliases' | 'order'>[]): MaskMap;
@@ -389,7 +394,10 @@ export function buildMaskMapFromParties(parties: Pick<Party, 'id' | 'name' | 'al
   const typedOf = (party: Pick<Party, 'name' | 'aliases'>): string[] => [party.name, ...party.aliases].map((raw) => raw ?? '');
   // The main name of every party comes first: unmask puts back the first entry of a token, and another name worked out
   // from one party's field never takes the name of another party.
-  ordered.forEach((party, index) => { add(ownNamesIn(party.name ?? '')[0] ?? '', tokenFor(index + 1)); });
+  // Two parties with one main name ("Union of India through ...") stay apart where the text gives the whole field.
+  ordered.forEach((party, index) => {
+    if (!add(ownNamesIn(party.name ?? '')[0] ?? '', tokenFor(index + 1))) add(party.name ?? '', tokenFor(index + 1));
+  });
   ordered.forEach((party, index) => { for (const raw of typedOf(party).flatMap(ownNamesIn)) add(raw, tokenFor(index + 1)); });
   // A relative who is no party gets a number of their own after the parties, so they stay hidden and stay themselves.
   let next = ordered.length + 1;
