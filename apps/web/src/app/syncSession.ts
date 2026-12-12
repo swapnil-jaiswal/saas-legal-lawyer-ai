@@ -51,7 +51,10 @@ export const createSyncSession: CreateSyncSession = (d) => {
       let failed = false;
       let accountFailure: string | null = null;
       try {
-        await d.syncDrafts(d.store, active, d.merge, d.now, d.newId, { signal: runController.signal });
+        await d.syncDrafts(d.store, active, d.merge, d.now, d.newId, {
+          signal: runController.signal,
+          deviceId: d.deviceId,
+        });
       } catch (error) {
         // A failed run may still have written some drafts, so the list is reloaded below.
         failed = true;

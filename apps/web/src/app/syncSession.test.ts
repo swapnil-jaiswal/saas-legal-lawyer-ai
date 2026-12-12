@@ -51,7 +51,7 @@ const setup = (o: { driveEmail?: string; syncDrafts?: SyncDrafts } = {}) => {
   const onSynced = vi.fn();
   const session = createSyncSession({
     store, email: 'advocate@example.com', openDrive, syncDrafts, merge: mergeDrafts,
-    now: () => '2026-12-12T10:00:00.000Z', newId: () => 'copy-1',
+    now: () => '2026-12-12T10:00:00.000Z', newId: () => 'copy-1', deviceId: 'device-test-1',
     onChange: (s) => states.push(s), onSynced,
   });
   return { store, drive, revoke, openDrive, syncDrafts, states, onSynced, session };
@@ -97,6 +97,8 @@ describe('createSyncSession', () => {
     const [s, d, merge, , , opts] = syncDrafts.mock.calls[0] ?? [];
     expect(s).toBe(store);
     expect(d).toBe(drive);
+    // The session's own device id goes with the run, so a local record its own counter is ahead of is not dropped.
+    expect(opts?.deviceId).toBe('device-test-1');
     expect(merge).toBe(mergeDrafts);
     expect(opts?.signal).toBeInstanceOf(AbortSignal);
     expect(onSynced).toHaveBeenCalledTimes(1);
