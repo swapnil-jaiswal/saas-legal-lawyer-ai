@@ -55,7 +55,8 @@ const REPORTER_RUN = '(?:(?:' + SPACE + '+' + REPORTER_ABB + ')|' + SPACE + '*' 
 
 // The page, with an optional trailing lettered part such as a short capitalised abbreviation in brackets. A numeric
 // part may not follow the page, so the year of the next citation is never swallowed into this one.
-const PAGE_PART = SPACE + '+\\d{1,4}(?![\\d])(?:' + SPACE + '*\\(' + SPACE + '*[A-Za-z&]{1,4}' + SPACE + '*\\))?'
+// The page is a whole number: never the start of a lettered part ("3B") or an ordinal ("45th").
+const PAGE_PART = SPACE + '+\\d{1,4}(?![\\dA-Za-z])(?:' + SPACE + '*\\(' + SPACE + '*[A-Za-z&]{1,4}' + SPACE + '*\\))?'
 
 // Year first: a year in round or square brackets or bare, an optional volume, reporter tokens with any bracketed part,
 // then a page. This covers a reporter with no volume, a dotted reporter, a Supp form and an online reporter.
@@ -84,27 +85,40 @@ const citationSources = (): CitationSource[] => [
   { source: NEUTRAL_SOURCE, needsKnownReporter: false },
 ]
 
-// The reporters and the court codes a citation may carry. A run that holds one of these is a citation even when its
-// year is bare or in square brackets; a run without one is prose, whatever else it looks like. Supp counts only
-// beside another token on this list ("Supp forms with one of these"), so a lone "Supp" is left alone. FIR, PW, DW,
-// CW, SLP, GST, CBI, PIL, IPC, BNS, CrPC, CS, OS, WP, UP, PS and "No." are not on the list and never will be.
-export const REPORTER_TOKENS: readonly string[] = [
-  'SCC', 'SCC OnLine', 'SCR', 'AIR', 'AIRONLINE', 'ILR', 'JT', 'SCALE', 'INSC',
-  'Cri LJ', 'CrLJ', 'AWC', 'ADJ', 'ALJ', 'ALL LR', 'UPLBEC', 'LCD', 'RD', 'ITR', 'GSTR', 'STC', 'ELT',
-  'LLJ', 'LLR', 'FLR', 'SLR', 'SCT', 'RCR', 'MLJ', 'KLT', 'BomCR', 'DLT', 'CLT', 'GLR', 'PLR', 'Lab IC', 'CompCas',
-  'ESC', 'JIC', 'LBESR', 'UPTC', 'PLJR', 'BLJR', 'DRJ', 'KarLJ', 'MPLJ', 'MhLJ', 'CTC', 'ALD', 'ALT', 'SCJ', 'SCW',
-  'Supp',
+// The reporters and court codes a citation may carry, in three classes.
+// CERTAIN: an abbreviation or court code that is never an ordinary word, so it counts beside a bare, a round- or a
+// square-bracketed year.
+const CERTAIN_TOKENS: readonly string[] = [
+  'SCC', 'SCC OnLine', 'SCR', 'AIR', 'AIRONLINE', 'ILR', 'INSC', 'Cri LJ', 'CrLJ', 'AWC', 'UPLBEC', 'ALL LR', 'LBESR',
 ]
+
+// AMBIGUOUS: an abbreviation an advocate also uses for an ordinary thing (ADJ the Additional District Judge, ITR an
+// income tax return, GSTR a goods and services tax return, RD a revenue deposit, CTC a certified true copy). It counts
+// only where the text is shaped like a citation: a round- or square-bracketed year directly before it, or a volume in
+// round brackets after a bare year. Never after a bare year alone ("2019 ADJ Court No. 3").
+const AMBIGUOUS_TOKENS: readonly string[] = [
+  'JT', 'SCALE', 'ADJ', 'ALJ', 'LCD', 'RD', 'ITR', 'GSTR', 'STC', 'ELT', 'LLJ', 'LLR', 'FLR', 'SLR', 'SCT', 'RCR',
+  'MLJ', 'KLT', 'BomCR', 'DLT', 'CLT', 'GLR', 'PLR', 'Lab IC', 'CompCas', 'ESC', 'JIC', 'UPTC', 'PLJR', 'BLJR', 'DRJ',
+  'KarLJ', 'MPLJ', 'MhLJ', 'CTC', 'ALD', 'ALT', 'SCJ', 'SCW', 'ACC', 'ACR', 'ARC',
+]
+
+// Supp counts only beside another token on one of the two lists ("Supp forms with one of these"), so a lone "Supp" is
+// left alone. FIR, PW, DW, CW, SLP, GST, CBI, PIL, IPC, BNS, CrPC, CS, OS, WP, UP, PS and "No." are on neither list
+// and never will be.
+export const REPORTER_TOKENS: readonly string[] = [...CERTAIN_TOKENS, ...AMBIGUOUS_TOKENS, 'Supp']
 
 // A token with its dots and spaces taken out, in capitals: "S.C.R." and "S. C. R." are both SCR, and "SCC OnLine",
 // "SCC ONLINE" are one key. Supp is deliberately absent: it is accepted only beside another token.
 const tokenKey = (words: string): string => words.replace(/[.\s]/g, '').toUpperCase()
-const TOKEN_KEYS: ReadonlySet<string> = new Set(REPORTER_TOKENS.filter((token) => token !== 'Supp').map(tokenKey))
+const keysOf = (tokens: readonly string[]): ReadonlySet<string> => new Set(tokens.map(tokenKey))
+const CERTAIN_KEYS: ReadonlySet<string> = keysOf(CERTAIN_TOKENS)
+const AMBIGUOUS_KEYS: ReadonlySet<string> = keysOf(AMBIGUOUS_TOKENS)
+const TOKEN_KEYS: ReadonlySet<string> = new Set([...CERTAIN_KEYS, ...AMBIGUOUS_KEYS])
 
-// True when the run holds a known reporter or court token in any dotted or spaced spelling. Only a window that
-// carries a capital is read, so a lower-case word of prose never counts. Windows run to five words, which covers a
-// fully dotted "S.C.C. OnLine".
-export const hasReporterToken = (run: string): boolean => {
+// True when the run holds a token from the given set in any dotted or spaced spelling. Only a window that carries a
+// capital is read, so a lower-case word of prose never counts. Windows run to five words, which covers a fully dotted
+// "S.C.C. OnLine".
+const hasTokenIn = (run: string, keys: ReadonlySet<string>): boolean => {
   if (typeof run !== 'string' || run.length === 0) return false
   const words = run.split(/[ \t\u00A0]+/).filter((word) => word.length > 0)
   for (let i = 0; i < words.length; i += 1) {
@@ -114,31 +128,52 @@ export const hasReporterToken = (run: string): boolean => {
       const word = words[i + n] as string
       joined += tokenKey(word)
       raw += word
-      if (/[A-Z]/.test(raw) && TOKEN_KEYS.has(joined)) return true
+      if (/[A-Z]/.test(raw) && keys.has(joined)) return true
     }
   }
   return false
 }
 
-// The full classic shape on its own: a year in round brackets, a volume, a run of capitals and a page, all on one
-// line. Only this shape, never a bare or a square-bracketed year, is a citation without a known token.
-const CLASSIC_SHAPE = new RegExp('^\\(' + SPACE + '*' + YEAR_TOKEN + SPACE + '*\\)' + SPACE + '*'
-  + '(?:\\(' + SPACE + '*\\d{1,4}' + SPACE + '*\\)|\\d{1,4})(?:' + SPACE + '+[A-Z][A-Za-z.&]{0,11}){1,5}' + SPACE + '+\\d{1,4}')
+// True when the run holds a known reporter or court token in any dotted or spaced spelling.
+export const hasReporterToken = (run: string): boolean => hasTokenIn(run, TOKEN_KEYS)
+const hasCertainToken = (run: string): boolean => hasTokenIn(run, CERTAIN_KEYS)
+const hasAmbiguousToken = (run: string): boolean => hasTokenIn(run, AMBIGUOUS_KEYS)
 
-// The other common shape: a bare year, the volume in round brackets, one abbreviation in capitals and a page, as
-// Allahabad reports are cited. Abbreviations of ordinary filing text are not reporters, so they are left out.
-const BRACKET_VOLUME_SHAPE = new RegExp('^' + YEAR_TOKEN + SPACE + '*\\(' + SPACE + '*\\d{1,3}' + SPACE + '*\\)' + SPACE
-  + '*([A-Z][A-Z.]{1,9})' + SPACE + '+\\d{1,4}')
-const FILING_WORDS: ReadonlySet<string> = new Set(['FIR', 'PW', 'DW', 'CW', 'SLP', 'GST', 'CBI', 'PIL', 'IPC', 'BNS', 'BNSS',
-  'CRPC', 'CPC', 'CS', 'OS', 'WP', 'CA', 'UP', 'PS', 'NO', 'RS', 'AM', 'PM', 'SDM', 'DM', 'CRL', 'CC', 'ST', 'SC', 'HC'])
-
-const hasBracketVolumeShape = (run: string): boolean => {
-  const word = BRACKET_VOLUME_SHAPE.exec(run)?.[1]
-  return word !== undefined && !FILING_WORDS.has(tokenKey(word))
+// The run opened with a round- or a square-bracketed year.
+const BRACKETED_YEAR_OPENER = /^[([]/
+const bracketedYear = (run: string): boolean => BRACKETED_YEAR_OPENER.test(run)
+// A volume in round brackets straight after the year, as the journal form writes it.
+const bracketedVolumeAfterYear = (run: string): boolean => {
+  const year = new RegExp('^' + YEAR_PART).exec(run)
+  if (year === null) return false
+  return new RegExp('^' + SPACE + '*\\(\\s*\\d{1,4}\\s*\\)').test(run.slice(year[0].length))
 }
 
-const isCitationRun = (run: string): boolean =>
-  hasReporterToken(run) || CLASSIC_SHAPE.test(run) || hasBracketVolumeShape(run)
+// The classic shape without a listed token: a round-bracketed year, a volume, and reporter words that are all in
+// capitals of two to eight letters, dots allowed. A capitalised ordinary word ("(2024) 12 Form 10 applications") is
+// not a reporter, and neither is a filing word in capitals.
+const CAPS_REPORTER = '[A-Z][A-Z.]{1,7}'
+const CLASSIC_SHAPE = new RegExp('^\\(' + SPACE + '*' + YEAR_TOKEN + SPACE + '*\\)' + SPACE + '*'
+  + '(?:\\(' + SPACE + '*\\d{1,4}' + SPACE + '*\\)|\\d{1,4})'
+  + '((' + SPACE + '+' + CAPS_REPORTER + '){1,5})' + PAGE_PART)
+const FILING_WORDS: ReadonlySet<string> = new Set(['FIR', 'PW', 'DW', 'CW', 'SLP', 'GST', 'CBI', 'PIL', 'IPC', 'BNS', 'BNSS',
+  'CRPC', 'CPC', 'CS', 'OS', 'WP', 'CA', 'UP', 'PS', 'NO', 'RS', 'AM', 'PM', 'SDM', 'DM', 'CRL', 'CC', 'ST', 'SC', 'HC',
+  'FORM', 'RULE', 'SEC', 'SECT', 'ANN', 'ANX', 'EXH', 'MEMO', 'DIR', 'SR', 'VOL', 'PART', 'TDS', 'CGST', 'SGST', 'IGST',
+  'NDPS', 'POCSO', 'MACT', 'RTI', 'NIA'])
+
+const isClassicCapsShape = (run: string): boolean => {
+  const words = CLASSIC_SHAPE.exec(run)?.[1]
+  if (words === undefined) return false
+  return words.split(/[ \t\u00A0]+/).filter((word) => word !== '').every((word) => !FILING_WORDS.has(tokenKey(word)))
+}
+
+// A matched run is a citation only when it is certainly one: a certain reporter, an ambiguous reporter in a
+// citation-shaped run, or the classic shape in capitals.
+const isCitationRun = (run: string): boolean => {
+  if (hasCertainToken(run)) return true
+  if (hasAmbiguousToken(run)) return bracketedYear(run) || bracketedVolumeAfterYear(run)
+  return isClassicCapsShape(run)
+}
 
 
 const overlapsAny = (span: RawSpan, others: RawSpan[]): boolean =>

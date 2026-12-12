@@ -17,22 +17,29 @@ const WORD_START = /^[\p{L}\p{M}\p{N}]/u;
 const WORD_END = /[\p{L}\p{M}\p{N}]$/u;
 // A mark belongs to the word it follows, here too: a decomposed word is one word.
 const LETTER_WORD = /[\p{L}][\p{L}\p{M}'’.-]*/gu;
-// Zero-width characters an IME leaves inside a word (a conjunct joiner in Devanagari, a marker elsewhere).
-// They are ignored when comparing and never removed from the advocate's text.
-const JOINER = /[\u200b-\u200d\u2060\ufeff\u00ad]/gu;
-const JOINER_OPTIONAL = '[\\u200b-\\u200d\\u2060\\ufeff\\u00ad]*';
+// Zero-width characters that may sit inside a word: a conjunct joiner in Devanagari (ZWJ, ZWNJ), a word joiner
+// (U+2060) and a soft hyphen. They are ignored when comparing and never removed from the advocate's text.
+const JOINER = /[\u200c-\u200d\u2060\u00ad]/gu;
+const JOINER_OPTIONAL = '[\u200c-\u200d\u2060\u00ad]*';
+// U+200B (zero-width space) and U+FEFF (byte-order mark) are not joiners: they separate words, so they are never
+// part of a word edge, and a name directly beside one is a whole word. They are read as the space between two words.
+const ZERO_WIDTH_SPACE_CLASS = '\\u200b\\ufeff';
 // A word edge is never inside a word: a zero-width joiner belongs to the word it sits in, so a letter after one is
 // still the same word ("Mirel<soft hyphen>ton" is not the name "Mirel").
 const HEAD_EDGE = `(?<!${WORD_EDGE}${JOINER_OPTIONAL})`;
 const TAIL_EDGE = `(?!${JOINER_OPTIONAL}${WORD_EDGE})`;
+// The guard's edge is plain: it looks at the neighbouring character itself, never past a joiner. So a joiner can
+// hide a name from the masker but never from the guard, and the text is refused rather than sent.
+const PLAIN_HEAD_EDGE = `(?<!${WORD_EDGE})`;
+const PLAIN_TAIL_EDGE = `(?!${WORD_EDGE})`;
 // A name's words may be joined by whitespace, and by the punctuation of an address, a path or a file name.
 // A name the register itself spells with a full stop between its words ("Z. Quillfeather") matches that stop too.
-const DOTTED_SEPARATOR = '[\\s\\u00a0._/\\-]+';
+const DOTTED_SEPARATOR = `[\\s\\u00a0._/\\-${ZERO_WIDTH_SPACE_CLASS}]+`;
 // A name the register does not spell that way is not read across a full stop before a space: that stop ends a
 // sentence, so "Mirel. Tandakar" is not the name "Mirel Tandakar". The stop stays in the text and the looser guard
 // then refuses the text rather than letting the name through.
-const PLAIN_SEPARATOR = '(?:[\\s\\u00a0_/\\-]|\\.(?!\\s)|(?<![\\p{L}\\p{M}\\p{N}])\\.)+';
-const SEPARATOR_RUN = /[\s\u00a0._/-]+/gu;
+const PLAIN_SEPARATOR = `(?:[\\s\\u00a0_/\\-${ZERO_WIDTH_SPACE_CLASS}]|\\.(?!\\s)|(?<![\\p{L}\\p{M}\\p{N}])\\.)+`;
+const SEPARATOR_RUN = /[\s\u00a0._/\-\u200b\ufeff]+/gu;
 // The punctuation an alias carries at its own ends ("R."), kept in the pattern so unmask restores it.
 const LEAD_PUNCTUATION = /^[^\p{L}\p{M}\p{N}]+/u;
 const TRAIL_PUNCTUATION = /[^\p{L}\p{M}\p{N}]+$/u;
@@ -52,7 +59,11 @@ const keyOf = (text: string): string => matchForm(text).toLowerCase();
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 
 // Joiners may sit between any two characters of a word: the pattern allows them, the key ignores them.
-const wordPattern = (word: string): string => Array.from(word).map(escapeRegExp).join(JOINER_OPTIONAL);
+// The guard is looser still: every invisible character may sit between the letters of a name's word, because on
+// screen the word reads whole and a name split that way is a name in the text.
+const GUARD_JOINER_OPTIONAL = '[\u200b-\u200d\u2060\ufeff\u00ad]*';
+const wordPattern = (word: string, loose = false): string =>
+  Array.from(word).map(escapeRegExp).join(loose ? GUARD_JOINER_OPTIONAL : JOINER_OPTIONAL);
 
 // A name matches as a whole word, whatever way its spaces are typed. A name is not a prefix of a longer word.
 // The word edges come from the letters the pattern really matches, never from the punctuation an alias carries, so
@@ -66,9 +77,9 @@ const namePattern = (original: string, loose = false): string => {
   const trail = loose ? '' : (base.match(TRAIL_PUNCTUATION)?.[0] ?? '');
   const middle = base.slice(lead.length, base.length - trail.length);
   const between = loose ? LOOSE_SEPARATOR : FULL_STOP.test(middle) ? DOTTED_SEPARATOR : PLAIN_SEPARATOR;
-  const pattern = form.split(' ').filter((word) => word !== '').map(wordPattern).join(between);
-  const head = lead === '' && WORD_START.test(form) ? HEAD_EDGE : '';
-  const tail = trail === '' && WORD_END.test(form) ? TAIL_EDGE : '';
+  const pattern = form.split(' ').filter((word) => word !== '').map((word) => wordPattern(word, loose)).join(between);
+  const head = lead === '' && WORD_START.test(form) ? (loose ? PLAIN_HEAD_EDGE : HEAD_EDGE) : '';
+  const tail = trail === '' && WORD_END.test(form) ? (loose ? PLAIN_TAIL_EDGE : TAIL_EDGE) : '';
   return head + escapeRegExp(lead) + pattern + escapeRegExp(trail) + tail;
 };
 
