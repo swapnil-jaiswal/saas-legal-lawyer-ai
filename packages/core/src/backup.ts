@@ -1,0 +1,146 @@
+import type { BackupError, BackupErrorCode, BackupFileV1, BackupPayload } from './types'
+import type { DecryptBackupFn, EncryptBackupFn } from './signatures'
+
+const FORMAT = 'arzi-backup'
+const VERSION = 1
+const DEFAULT_ITERATIONS = 600_000
+// A file that asks for more work than this is treated as hostile, not as a backup.
+const MAX_ITERATIONS = 10_000_000
+const PASSWORD_MIN_LENGTH = 10
+const SALT_BYTES = 16
+const IV_BYTES = 12
+// Keep each String.fromCharCode call well under the argument limit, so a large
+// backup does not overflow the call stack while being turned into base64.
+const B64_CHUNK = 8 * 1024
+
+function fail(code: BackupErrorCode, message: string): never {
+  const error = new Error(message) as BackupError
+  error.code = code
+  throw error
+}
+
+function toBase64(bytes: Uint8Array<ArrayBuffer>): string {
+  let binary = ''
+  for (let i = 0; i < bytes.length; i += B64_CHUNK) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + B64_CHUNK))
+  }
+  return btoa(binary)
+}
+
+function fromBase64(value: string): Uint8Array<ArrayBuffer> {
+  const binary = atob(value)
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i)
+  return bytes
+}
+
+function isIterationCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 && value <= MAX_ITERATIONS
+}
+
+function isBase64(value: unknown): value is string {
+  if (typeof value !== 'string' || value.length === 0) return false
+  try {
+    atob(value)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+}
+
+// Parses an untrusted file into a shape safe to hand to the cipher.
+function readFile(file: unknown): {
+  iterations: number
+  salt: Uint8Array<ArrayBuffer>
+  iv: Uint8Array<ArrayBuffer>
+  data: Uint8Array<ArrayBuffer>
+} {
+  if (!isRecord(file) || file.format !== FORMAT) fail('bad_format', 'not an Arzi backup file')
+  if (file.version !== VERSION) fail('unsupported_version', 'backup version is not supported')
+
+  const kdf = file.kdf
+  if (!isRecord(kdf) || kdf.name !== 'PBKDF2' || kdf.hash !== 'SHA-256') fail('bad_format', 'unsupported key derivation')
+  if (!isIterationCount(kdf.iterations)) fail('bad_format', 'invalid key derivation count')
+  if (!isBase64(kdf.salt)) fail('bad_format', 'invalid salt')
+
+  const cipher = file.cipher
+  if (!isRecord(cipher) || cipher.name !== 'AES-GCM') fail('bad_format', 'unsupported cipher')
+  if (!isBase64(cipher.iv)) fail('bad_format', 'invalid iv')
+
+  if (!isBase64(file.data)) fail('bad_format', 'invalid ciphertext')
+
+  const salt = fromBase64(kdf.salt as string)
+  const iv = fromBase64(cipher.iv as string)
+  if (salt.length < SALT_BYTES || iv.length !== IV_BYTES) fail('bad_format', 'invalid salt or iv')
+
+  return { iterations: kdf.iterations, salt, iv, data: fromBase64(file.data as string) }
+}
+
+async function deriveKey(password: string, salt: Uint8Array<ArrayBuffer>, iterations: number): Promise<CryptoKey> {
+  const subtle = globalThis.crypto.subtle
+  const baseKey = await subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey'])
+  return subtle.deriveKey(
+    { name: 'PBKDF2', hash: 'SHA-256', salt, iterations },
+    baseKey,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt'],
+  )
+}
+
+export const encryptBackup: EncryptBackupFn = async (payload, password, opts) => {
+  if (typeof password !== 'string' || password.length < PASSWORD_MIN_LENGTH) {
+    fail('weak_password', `password must be at least ${PASSWORD_MIN_LENGTH} characters`)
+  }
+  const iterations = opts?.iterations ?? DEFAULT_ITERATIONS
+  if (!isIterationCount(iterations)) fail('bad_format', 'invalid key derivation count')
+
+  const salt = globalThis.crypto.getRandomValues(new Uint8Array(SALT_BYTES))
+  const iv = globalThis.crypto.getRandomValues(new Uint8Array(IV_BYTES))
+  const key = await deriveKey(password, salt, iterations)
+  const plaintext = new TextEncoder().encode(JSON.stringify(payload))
+  const ciphertext = await globalThis.crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, plaintext)
+
+  const file: BackupFileV1 = {
+    format: FORMAT,
+    version: VERSION,
+    kdf: { name: 'PBKDF2', hash: 'SHA-256', iterations, salt: toBase64(salt) },
+    cipher: { name: 'AES-GCM', iv: toBase64(iv) },
+    data: toBase64(new Uint8Array(ciphertext)),
+  }
+  return file
+}
+
+export const decryptBackup: DecryptBackupFn = async (file, password) => {
+  const parsed = readFile(file)
+  if (typeof password !== 'string' || password.length === 0) fail('wrong_password', 'password does not open this backup')
+
+  const key = await deriveKey(password, parsed.salt, parsed.iterations)
+
+  let plaintext: ArrayBuffer
+  try {
+    // AES-GCM authenticates the ciphertext: a bad password fails here, not later.
+    plaintext = await globalThis.crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: parsed.iv },
+      key,
+      parsed.data,
+    )
+  } catch {
+    fail('wrong_password', 'password does not open this backup')
+  }
+
+  let payload: unknown
+  try {
+    payload = JSON.parse(new TextDecoder().decode(plaintext))
+  } catch {
+    fail('bad_format', 'backup contents are not readable')
+  }
+  if (!isRecord(payload) || payload.schemaVersion !== 1 || !Array.isArray(payload.drafts)) {
+    fail('bad_format', 'backup contents are not readable')
+  }
+  return payload as unknown as BackupPayload
+}
