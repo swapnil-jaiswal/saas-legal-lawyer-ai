@@ -77,6 +77,10 @@ describe('verifyGoogleIdToken', () => {
     expect(await verifyGoogleIdToken(await sign(claims({ exp: NOW_S - 1 })), deps())).toEqual({ ok: false, reason: 'expired' })
   })
 
+  it('refused in the very second it expires', async () => {
+    expect(await verifyGoogleIdToken(await sign(claims({ exp: NOW_S })), deps())).toEqual({ ok: false, reason: 'expired' })
+  })
+
   it('wrong audience', async () => {
     expect(await verifyGoogleIdToken(await sign(claims({ aud: 'other' })), deps())).toEqual({ ok: false, reason: 'wrong_audience' })
   })
@@ -99,6 +103,41 @@ describe('verifyGoogleIdToken', () => {
   it('keys unavailable', async () => {
     const failing: VerifyDeps = { ...deps(), fetchJwks: async () => { throw new Error('network down') } }
     expect(await verifyGoogleIdToken(await sign(claims()), failing)).toEqual({ ok: false, reason: 'keys_unavailable' })
+  })
+
+  it('a malformed matching key is keys_unavailable, not bad_signature', async () => {
+    const short: Jwk = { kty: 'RSA', kid: 'k1', n: 'AAAA', e: 'AQAB', alg: 'RS256', use: 'sig' }
+    const broken: VerifyDeps = { ...deps(), fetchJwks: async () => [short] }
+    expect(await verifyGoogleIdToken(await sign(claims()), broken)).toEqual({ ok: false, reason: 'keys_unavailable' })
+  })
+
+  it('an unknown key id asks for a fresh key set at once', async () => {
+    const calls: boolean[] = []
+    const rotated: VerifyDeps = {
+      ...deps(),
+      fetchJwks: async (refresh?: boolean) => {
+        calls.push(refresh === true)
+        return refresh === true ? [{ ...jwk, kid: 'k9' }] : [jwk]
+      },
+    }
+    const token = await sign(claims(), { alg: 'RS256', kid: 'k9', typ: 'JWT' })
+    expect(await verifyGoogleIdToken(token, rotated)).toMatchObject({ ok: true })
+    expect(calls).toEqual([false, true])
+  })
+
+  it('a key set that cannot be fetched again leaves the key id unknown', async () => {
+    const calls: boolean[] = []
+    const failing: VerifyDeps = {
+      ...deps(),
+      fetchJwks: async (refresh?: boolean) => {
+        calls.push(refresh === true)
+        if (refresh === true) throw new Error('network down')
+        return [jwk]
+      },
+    }
+    const token = await sign(claims(), { alg: 'RS256', kid: 'k9', typ: 'JWT' })
+    expect(await verifyGoogleIdToken(token, failing)).toEqual({ ok: false, reason: 'unknown_kid' })
+    expect(calls).toEqual([false, true])
   })
 
   it('alg none', async () => {

@@ -69,7 +69,15 @@ export const authorize: Authorize = async (req, env, deps, need) => {
   }
   const { email, sub: account } = verified.identity
 
-  if (!(await deps.allowList.isAllowed(email))) {
+  let allowed: boolean
+  try {
+    allowed = await deps.allowList.isAllowed(email, account)
+  } catch {
+    // The approved-email store being unreachable says nothing about the session or the account, so it is not a
+    // refusal: 503 upstream_unavailable, and the site must not sign the user out.
+    return refuse('upstream_unavailable', MESSAGES.upstream, cors)
+  }
+  if (!allowed) {
     return refuse('not_allowed', MESSAGES.notAllowed, cors)
   }
   if (need !== undefined && !needIsValid(need)) {

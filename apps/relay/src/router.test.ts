@@ -40,8 +40,9 @@ const verify: VerifyGoogleIdToken = async (token) => {
   return { ok: false, reason: 'malformed' }
 }
 
-function fakeAllowList(allowed = true): AllowList {
-  return { isAllowed: vi.fn(async () => allowed) }
+function fakeAllowList(allowed = true) {
+  const isAllowed = vi.fn(async (_email: string, _sub: string) => allowed)
+  return { isAllowed }
 }
 
 /** In-memory ledger: one record for every account, and the ceiling kept the way the real one must. */
@@ -169,6 +170,13 @@ describe('handleRequest', () => {
     expect(ledger.getUsage).not.toHaveBeenCalled()
   })
 
+  it('the approved-email list is asked with the email and the Google account', async () => {
+    const allowList = fakeAllowList()
+    await handleRequest(req('/v1/me', { token: GOOD_TOKEN }), env, deps(fakeLedger(), allowList))
+    expect(allowList.isAllowed).toHaveBeenCalledTimes(1)
+    expect(allowList.isAllowed).toHaveBeenCalledWith(EMAIL, SUB)
+  })
+
   it('null ledger: /v1/me cannot read usage, so 503', async () => {
     const res = await handleRequest(req('/v1/me', { token: GOOD_TOKEN }), env, deps(null))
     expect(res.status).toBe(503)
@@ -201,9 +209,9 @@ describe('handleRequest', () => {
     )
     const body = JSON.stringify({ note: 'placeholder request body' })
     const failing = fakeAllowList()
-    failing.isAllowed = async () => {
+    failing.isAllowed = vi.fn(async (_email: string, _sub: string): Promise<boolean> => {
       throw new Error('allow-list failure')
-    }
+    })
     await handleRequest(req('/v1/health'), env, deps())
     await handleRequest(req('/v1/health', { method: 'POST', body }), env, deps())
     await handleRequest(req('/v1/me', { method: 'OPTIONS' }), env, deps())
@@ -218,15 +226,15 @@ describe('handleRequest', () => {
     for (const spy of spies) expect(spy).toHaveBeenCalledTimes(0)
   })
 
-  it('internal error', async () => {
+  it('an unreachable approved-email list is 503, not 500', async () => {
     const allowList = fakeAllowList()
-    allowList.isAllowed = async () => {
+    allowList.isAllowed = vi.fn(async (_email: string, _sub: string): Promise<boolean> => {
       throw new Error('kv exploded: detail-xyz')
-    }
+    })
     const res = await handleRequest(req('/v1/me', { token: GOOD_TOKEN }), env, deps(fakeLedger(), allowList))
-    expect(res.status).toBe(500)
+    expect(res.status).toBe(503)
     const body = (await res.json()) as { error: { code: string; message: string } }
-    expect(body.error.code).toBe('internal')
+    expect(body.error.code).toBe('upstream_unavailable')
     expect(body.error.message).not.toContain('detail-xyz')
     expect(body.error.message).not.toContain('kv exploded')
   })
