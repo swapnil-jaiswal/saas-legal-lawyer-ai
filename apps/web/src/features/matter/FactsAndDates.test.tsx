@@ -1,0 +1,97 @@
+// Expects export FactsAndDates: React component taking FactsAndDatesProps (apps/web/src/contract.ts) from './FactsAndDates'.
+// Labels: a list named "Facts" and a list named "List of dates", one list item per row. A fact row has a text box
+// "Fact", its quote as text, a button "Confirm" while proposed (the text "Confirmed" once confirmed) and a button
+// "Delete". A date row has text boxes "Date as written" and "Event", a date field labelled "Date", "Confirm" while
+// proposed and "Delete". Buttons "Add fact" and "Add date". Empty lists read "No facts yet" and "No dates yet".
+// A contradiction marks a fact row when its sectionIds hold 'facts' and its paragraphIds hold the fact id, and a date
+// row when they hold 'list_of_dates' and the entry id; the marker shows the contradiction message in that row.
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { ComponentType } from 'react';
+import type { FactsAndDatesProps } from '../../contract';
+import type { ChronologyEntry, Contradiction, Fact } from '@arzi/core/matter';
+
+const modPath = './FactsAndDates';
+const { FactsAndDates } = (await import(/* @vite-ignore */ modPath)) as { FactsAndDates: ComponentType<FactsAndDatesProps> };
+
+const at = '2026-01-05T09:00:00.000Z';
+const f1: Fact = { id: 'f1', text: 'Zorvan Quillfeather was transferred.', source: 'impugned_order', status: 'proposed',
+  quote: 'the petitioner is hereby transferred', createdAt: at };
+const f2: Fact = { id: 'f2', text: 'Mirel Tandakar signed the order.', source: 'bare_facts', status: 'confirmed', quote: 'signed by the officer', createdAt: at };
+const c1: ChronologyEntry = { id: 'c1', date: '2025-04-10', dateText: '10 April 2025', event: 'Transfer order', factIds: ['f1'],
+  annexureId: null, quote: 'dated 10.04.2025', status: 'proposed' };
+const c2: ChronologyEntry = { id: 'c2', date: null, dateText: 'mid 2024', event: 'Representation made', factIds: [], annexureId: null, quote: null, status: 'confirmed' };
+
+function setup(over: Partial<FactsAndDatesProps> = {}) {
+  const props: FactsAndDatesProps = { facts: [f1, f2], chronology: [c1, c2], contradictions: [], onChange: vi.fn(), ...over };
+  render(<FactsAndDates {...props} />);
+  return props;
+}
+const factRows = () => within(screen.getByRole('list', { name: 'Facts' })).getAllByRole('listitem');
+const dateRows = () => within(screen.getByRole('list', { name: 'List of dates' })).getAllByRole('listitem');
+
+describe('FactsAndDates', () => {
+  it('shows each fact with its quote', () => {
+    setup();
+    expect(within(factRows()[0]!).getByText(/the petitioner is hereby transferred/)).toBeInTheDocument();
+    expect(within(factRows()[1]!).getByText(/signed by the officer/)).toBeInTheDocument();
+  });
+
+  it('a proposed fact needs confirming and keeps its quote', async () => {
+    const p = setup();
+    expect(within(factRows()[1]!).queryByRole('button', { name: 'Confirm' })).not.toBeInTheDocument();
+    await userEvent.click(within(factRows()[0]!).getByRole('button', { name: 'Confirm' }));
+    expect(p.onChange).toHaveBeenCalledWith({ facts: [{ ...f1, status: 'confirmed' }, f2] });
+  });
+
+  it('editing a fact keeps its quote', () => {
+    const p = setup();
+    fireEvent.change(within(factRows()[0]!).getByRole('textbox', { name: 'Fact' }), { target: { value: 'Edited fact' } });
+    expect(p.onChange).toHaveBeenCalledWith({ facts: [{ ...f1, text: 'Edited fact' }, f2] });
+  });
+
+  it('delete goes through onChange', async () => {
+    const p = setup();
+    await userEvent.click(within(dateRows()[0]!).getByRole('button', { name: 'Delete' }));
+    expect(p.onChange).toHaveBeenCalledWith({ chronology: [c2] });
+    await userEvent.click(within(factRows()[1]!).getByRole('button', { name: 'Delete' }));
+    expect(p.onChange).toHaveBeenCalledWith({ facts: [f1] });
+  });
+
+  it('an undated entry accepts the date as written alone', () => {
+    const p = setup();
+    fireEvent.change(within(dateRows()[1]!).getByRole('textbox', { name: 'Date as written' }), { target: { value: 'late 2024' } });
+    expect(p.onChange).toHaveBeenCalledWith({ chronology: [c1, { ...c2, dateText: 'late 2024', date: null }] });
+  });
+
+  it('confirms a proposed date entry', async () => {
+    const p = setup();
+    await userEvent.click(within(dateRows()[0]!).getByRole('button', { name: 'Confirm' }));
+    expect(p.onChange).toHaveBeenCalledWith({ chronology: [{ ...c1, status: 'confirmed' }, c2] });
+  });
+
+  it('marks the rows a contradiction names by section and paragraph id', () => {
+    const k: Contradiction = { id: 'k1', kind: 'date_not_in_chronology', sectionIds: ['list_of_dates'], paragraphIds: ['c2'],
+      message: 'Date differs from the synopsis' };
+    const other: Contradiction = { id: 'k2', kind: 'para_ref_unknown', sectionIds: ['grounds'], paragraphIds: ['f1'],
+      message: 'Unknown paragraph reference' };
+    setup({ contradictions: [k, other] });
+    expect(within(dateRows()[1]!).getByText('Date differs from the synopsis')).toBeInTheDocument();
+    expect(within(dateRows()[0]!).queryByText('Date differs from the synopsis')).not.toBeInTheDocument();
+    expect(within(factRows()[0]!).queryByText('Unknown paragraph reference')).not.toBeInTheDocument();
+  });
+
+  it('marks a fact row named by the facts section', () => {
+    const k: Contradiction = { id: 'k3', kind: 'party_role_mismatch', sectionIds: ['facts'], paragraphIds: ['f2'], message: 'Role differs' };
+    setup({ contradictions: [k] });
+    expect(within(factRows()[1]!).getByText('Role differs')).toBeInTheDocument();
+    expect(within(factRows()[0]!).queryByText('Role differs')).not.toBeInTheDocument();
+  });
+
+  it('shows an empty state', () => {
+    setup({ facts: [], chronology: [] });
+    expect(screen.getByText('No facts yet')).toBeInTheDocument();
+    expect(screen.getByText('No dates yet')).toBeInTheDocument();
+  });
+});

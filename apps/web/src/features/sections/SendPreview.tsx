@@ -1,0 +1,85 @@
+import { useEffect, useId, useRef } from 'react';
+import type { CSSProperties } from 'react';
+
+// The preview of one outgoing request: the exact masked body that "Confirm and send" sends, byte for byte.
+// Nothing leaves the browser before the advocate has seen this. When the matter changes the panel says the
+// preview is out of date and offers to make it again instead of sending a body that no longer describes the form.
+// A body that leaves a marked passage out says so in words, and a button that cannot be pressed says why.
+const boxStyle: CSSProperties = {
+  boxSizing: 'border-box', maxWidth: '100%', marginBottom: 16, padding: 12,
+  border: '1px solid #d0d0d0', borderRadius: 8,
+};
+
+const barStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 8 };
+
+const bodyStyle: CSSProperties = {
+  margin: 0, padding: 8, maxHeight: 240, overflow: 'auto', maxWidth: '100%',
+  overflowWrap: 'anywhere', whiteSpace: 'pre-wrap', fontSize: 13, background: '#f6f6f6',
+};
+
+const warnStyle: CSSProperties = { margin: '0 0 8px', color: '#8a5a00' };
+const noteStyle: CSSProperties = { margin: '0 0 8px', color: '#6b4b00' };
+
+export interface SendPreviewProps {
+  /** The masked body, as it will be sent. */
+  json: string;
+  /** The matter changed after the body was built: it must be made again. */
+  outOfDate: boolean;
+  busy: boolean;
+  /** Why it cannot be sent yet, in plain words, else null. */
+  busyReason: string | null;
+  /** Marked passages this body leaves out, said in plain words, else null. */
+  omitted: string | null;
+  onConfirm(): void;
+  onCancel(): void;
+  onRefresh(): void;
+}
+
+export const SendPreview = ({ json, outOfDate, busy, busyReason, omitted, onConfirm, onCancel, onRefresh }: SendPreviewProps) => {
+  const headingId = useId();
+  const boxRef = useRef<HTMLDivElement>(null);
+
+  // Focus goes into the panel when it opens and back to the button that opened it when it goes away.
+  useEffect(() => {
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    boxRef.current?.focus();
+    return () => {
+      if (opener !== null && document.contains(opener)) opener.focus();
+    };
+  }, []);
+
+  return (
+    <div
+      ref={boxRef}
+      role="region"
+      aria-labelledby={headingId}
+      tabIndex={-1}
+      style={boxStyle}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') {
+          event.stopPropagation();
+          onCancel();
+        }
+      }}
+    >
+      <h3 id={headingId} style={{ margin: '0 0 8px', fontSize: 16 }}>What will be sent</h3>
+      <p style={{ margin: '0 0 8px', fontSize: 13 }}>
+        Party names are masked. Nothing is sent until you press Confirm and send.
+      </p>
+      {omitted !== null ? <p role="status" style={noteStyle}>{omitted}</p> : null}
+      {busy && busyReason !== null ? <p role="alert" style={warnStyle}>{busyReason}</p> : null}
+      {outOfDate ? (
+        <p role="alert" style={warnStyle}>
+          The matter changed after this preview was made. Make the preview again before sending.
+        </p>
+      ) : null}
+      <pre style={bodyStyle} tabIndex={0} aria-label="Body to be sent">{json}</pre>
+      <div style={barStyle}>
+        <button type="button" onClick={onConfirm} disabled={outOfDate || busy}>Confirm and send</button>
+        <button type="button" onClick={outOfDate ? onRefresh : onCancel} disabled={busy}>
+          {outOfDate ? 'Make the preview again' : 'Cancel'}
+        </button>
+      </div>
+    </div>
+  );
+};

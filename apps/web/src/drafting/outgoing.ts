@@ -1,0 +1,191 @@
+import { MAX_IK_QUERY_CHARS } from '@arzi/core/api';
+import type { IkOperation, ModelTask, OutgoingBodies } from '@arzi/core/api';
+import { findUnmasked, maskDeep } from '@arzi/core/masking';
+import type { MaskMap } from '@arzi/core/masking';
+import type { BuildOutgoing, OutgoingBody } from '../contract';
+
+/**
+ * The one producer of a relay body. Nothing else may build one, so the order
+ * below is the whole privacy promise for outgoing text:
+ *
+ *   1. reject fields the form does not carry (a register, a map or a token is
+ *      never forwarded, and the refusal names no field and no value),
+ *   2. mask every string value with the map of the WHOLE party register,
+ *   3. serialise once,
+ *   4. run the last guard on that exact string, case-insensitively.
+ *
+ * A guard hit refuses locally: no body is returned, so no caller can reach
+ * fetch with it. The string is never changed after the guard saw it.
+ */
+
+/** Refusals never quote the text they found; a message is shown to the advocate. */
+const REFUSAL_MESSAGE = 'A party name would have left the browser, so nothing was sent';
+const BAD_REQUEST_MESSAGE = 'The request is not one of the forms the relay accepts';
+const UNKNOWN_FIELD_MESSAGE = 'The request carries a field the relay does not accept';
+const UNKNOWN_OP_MESSAGE = 'The request names a route the relay does not have';
+
+type Refusal = { ok: false; code: 'unmasked_name' | 'bad_request'; message: string };
+
+const badRequest = (message: string = BAD_REQUEST_MESSAGE): Refusal => ({ ok: false, code: 'bad_request', message });
+const refusedUnmasked = (): Refusal => ({ ok: false, code: 'unmasked_name', message: REFUSAL_MESSAGE });
+
+const MODEL_TASKS: readonly ModelTask[] = ['extract', 'draft_section', 'revise_section', 'support_check'];
+const IK_OPS: readonly IkOperation[] = ['search', 'meta', 'doc', 'fragment'];
+
+const MODEL_KEYS: Readonly<Record<ModelTask, readonly string[]>> = {
+  extract: ['matterId', 'requestId', 'task', 'maskedText'],
+  draft_section: ['matterId', 'requestId', 'task', 'sectionId', 'matter', 'context', 'authorities'],
+  revise_section: ['matterId', 'requestId', 'task', 'sectionId', 'matter', 'context', 'authorities', 'current', 'instruction'],
+  support_check: ['matterId', 'requestId', 'task', 'proposition', 'passage'],
+};
+
+const IK_KEYS: Readonly<Record<IkOperation, readonly string[]>> = {
+  search: ['query', 'page'],
+  meta: ['docId'],
+  doc: ['docId'],
+  fragment: ['docId', 'query'],
+};
+
+/** Only these bodies carry free text; a numeric document id is not text to send. */
+const CARRIES_FREE_TEXT: Readonly<Record<keyof OutgoingBodies, boolean>> = {
+  model: true,
+  search: true,
+  fragment: true,
+  meta: false,
+  doc: false,
+};
+
+const DOC_ID = /^[0-9]{1,12}$/;
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+const isText = (value: unknown): value is string => typeof value === 'string';
+const hasText = (value: unknown): value is string => typeof value === 'string' && value.trim() !== '';
+const isWholeNumber = (value: unknown, min: number): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= min;
+
+const hasUnknownKey = (value: Record<string, unknown>, allowed: readonly string[]): boolean =>
+  Object.keys(value).some((key) => !allowed.includes(key));
+
+const isModelTask = (value: unknown): value is ModelTask =>
+  typeof value === 'string' && (MODEL_TASKS as readonly string[]).includes(value);
+const isIkOperation = (value: unknown): value is IkOperation =>
+  typeof value === 'string' && (IK_OPS as readonly string[]).includes(value);
+
+const validateModel = (request: Record<string, unknown>): string | null => {
+  const task = request.task;
+  if (!isModelTask(task)) return 'The request names a task the relay does not accept';
+  if (hasUnknownKey(request, MODEL_KEYS[task])) return UNKNOWN_FIELD_MESSAGE;
+  if (!hasText(request.matterId) || !hasText(request.requestId)) return 'The request is missing its matter or request id';
+
+  switch (task) {
+    case 'extract':
+      return hasText(request.maskedText) ? null : 'The request carries no text to work on';
+    case 'draft_section':
+      return validateDraftSection(request);
+    case 'revise_section':
+      return validateReviseSection(request);
+    case 'support_check':
+      return hasText(request.proposition) && hasText(request.passage) ? null : 'The request is missing its claim or passage';
+  }
+};
+
+const validateDraftSection = (request: Record<string, unknown>): string | null => {
+  if (!hasText(request.sectionId) || !isRecord(request.matter)) return 'The request is missing its section or matter';
+  if (!Array.isArray(request.context)) return 'The request carries unreadable context';
+  if (!Array.isArray(request.authorities)) return 'The request carries unreadable authorities';
+  return null;
+};
+
+const validateReviseSection = (request: Record<string, unknown>): string | null => {
+  const reason = validateDraftSection(request);
+  if (reason !== null) return reason;
+  if (!isRecord(request.current)) return 'The request carries no current section';
+  return isText(request.instruction) ? null : 'The request carries an instruction that is not text';
+};
+
+const validateIk = (op: IkOperation, request: Record<string, unknown>): string | null => {
+  if (hasUnknownKey(request, IK_KEYS[op])) return UNKNOWN_FIELD_MESSAGE;
+  if (op === 'search' || op === 'fragment') {
+    if (!hasText(request.query)) return 'The request carries no search text';
+    if ((request.query as string).length > MAX_IK_QUERY_CHARS) return 'The search text is longer than the relay accepts';
+  }
+  if (op === 'search' && !isWholeNumber(request.page, 0)) return 'The page is not a whole page number';
+  if (op === 'meta' || op === 'doc' || op === 'fragment') {
+    if (!isText(request.docId) || !DOC_ID.test(request.docId)) return 'The document id is not one the relay accepts';
+  }
+  return null;
+};
+
+/** A map with no entry cannot mask anything, so any text at all is refused. */
+const registerIsEmpty = (map: MaskMap): boolean => !isRecord(map) || !Array.isArray(map.entries) || map.entries.length === 0;
+
+// Canonical spelling for a name comparison: NFC, the space-like no-break characters made one
+// space, whitespace collapsed, case folded. The same text written with a combining mark or a
+// different space must still match the register.
+const canonical = (text: string): string =>
+  text.normalize('NFC').replace(/[\u00A0\u2007\u2009\u202F]/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+
+/**
+ * True when the text holds a register name or alias as a whole word: E21 refuses such a query
+ * on the device, before any substitution, so a name never reaches the service at all.
+ */
+const holdsRegisterName = (text: string, map: MaskMap): boolean => {
+  if (!isRecord(map) || !Array.isArray(map.entries)) return false;
+  const haystack = canonical(text);
+  return map.entries.some((entry) => {
+    if (!isRecord(entry) || !isText(entry.original)) return false;
+    const needle = canonical(entry.original);
+    if (needle === '') return false;
+    let from = haystack.indexOf(needle);
+    while (from !== -1) {
+      const before = from === 0 ? '' : haystack.charAt(from - 1);
+      const after = haystack.charAt(from + needle.length);
+      const boundedBefore = before === '' || !/[^\s.,;:!?'"()[\]-]/.test(before);
+      const boundedAfter = after === '' || !/[^\s.,;:!?'"()[\]-]/.test(after);
+      if (boundedBefore && boundedAfter) return true;
+      from = haystack.indexOf(needle, from + 1);
+    }
+    return false;
+  });
+};
+
+const QUERY_NAME_MESSAGE = 'The search text holds a party name, so nothing was sent';
+
+export const buildOutgoing: BuildOutgoing = <Op extends keyof OutgoingBodies>(
+  op: Op,
+  request: OutgoingBodies[Op],
+  map: MaskMap,
+): { ok: true; body: OutgoingBody<Op> } | Refusal => {
+  const raw: unknown = request;
+  const kind: unknown = op;
+  if (typeof kind !== 'string' || !Object.hasOwn(CARRIES_FREE_TEXT, kind)) return badRequest(UNKNOWN_OP_MESSAGE);
+  if (!isRecord(raw)) return badRequest();
+
+  let reason: string | null;
+  if (kind === 'model') reason = validateModel(raw);
+  else if (isIkOperation(kind)) reason = validateIk(kind, raw);
+  else reason = UNKNOWN_OP_MESSAGE;
+  if (reason !== null) return badRequest(reason);
+
+  if (CARRIES_FREE_TEXT[kind as keyof OutgoingBodies] && registerIsEmpty(map)) return refusedUnmasked();
+
+  // E21: a search or fragment query that holds a register name is refused before any
+  // substitution. Masking would hide the name behind a token; the rule is not to ask at all.
+  // The guard reads the spellings that the plain comparison misses ("ravi-das", a ligature, a joiner).
+  if ((kind === 'search' || kind === 'fragment')
+    && (holdsRegisterName(raw.query as string, map) || findUnmasked(raw.query as string, map).length > 0)) {
+    return { ok: false, code: 'unmasked_name', message: QUERY_NAME_MESSAGE };
+  }
+
+  // Mask before serialising, never after: the guard must see exactly the bytes
+  // that would be sent, and it must see them only once.
+  const masked = maskDeep(raw, map);
+  const json = JSON.stringify(masked);
+  if (typeof json !== 'string') return badRequest();
+
+  if (findUnmasked(json, map).length > 0) return refusedUnmasked();
+
+  // Nothing may be added after the guard: the branded body holds this string.
+  return { ok: true, body: { op, json } as OutgoingBody<Op> };
+};

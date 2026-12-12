@@ -2,7 +2,8 @@
 // Google account. The account's store, device id and sync session live in
 // useDrafts; this file is the frame around them.
 import { useCallback, useEffect, useState } from 'react';
-import type { DraftMeta, DraftStatus, DeviceId, IsoDate, IsoDateTime, UsageSnapshot } from '@arzi/core/types';
+import type { DraftMeta, DraftRecord, DraftStatus, DeviceId, IsoDate, IsoDateTime, UsageSnapshot } from '@arzi/core/types';
+import type { CourtTemplate } from '@arzi/core/template';
 import { mergeDrafts } from '@arzi/core/drafts';
 import { decryptBackup, encryptBackup } from '@arzi/core/backup';
 import type {
@@ -23,11 +24,23 @@ import { DueList } from '../features/drafts/DueList';
 import { NewDraftForm } from '../features/drafts/NewDraftForm';
 import { requestPersistentStorage } from '../storage/persist';
 import type { PersistState } from '../contract';
+
 import { restoreBackup } from './restoreBackup';
 import { useDrafts } from './useDrafts';
 import { browserApprovalStore } from './approval';
 import type { ApprovalStore } from './approval';
+import { MatterWorkspace } from './MatterWorkspace';
 import './global.css';
+
+// What the workspace needs from the app's own wiring: the template data and the one way out
+// (relay base URL, token, fetch). main.tsx builds it with the real pieces; a test builds it with
+// fakes. Without it the drafts list stays a list.
+export interface AppWorkspace {
+  templates: readonly CourtTemplate[];
+  relayBaseUrl: string;
+  getIdToken(): string | null;
+  fetchImpl: typeof fetch;
+}
 
 export interface AppProps {
   auth: GoogleAuth;
@@ -43,6 +56,8 @@ export interface AppProps {
   requestPersistence?: RequestPersistentStorage;
   // The approval flags on this device; the default keeps them in this browser's localStorage.
   approval?: ApprovalStore;
+  // The workspace wiring; absent until main.tsx supplies it.
+  workspace?: AppWorkspace;
 }
 
 type View = 'due' | 'drafts' | 'backup';
@@ -86,7 +101,7 @@ const AccountGate = ({ gate, onRetry }: { gate: 'checking' | 'unreachable'; onRe
       <p role="status">{CHECKING_ACCOUNT}</p>
     ) : (
       <>
-        <p role="status">{ACCOUNT_UNCHECKED}</p>
+        <p role="alert">{ACCOUNT_UNCHECKED}</p>
         <button type="button" onClick={onRetry}>
           Try again
         </button>
@@ -112,6 +127,7 @@ export function App(p: AppProps) {
 
   const [view, setView] = useState<View>('due');
   const [persistence, setPersistence] = useState<PersistState>('unknown');
+  const [editingRecord, setEditingRecord] = useState<DraftRecord | null>(null);
   const [restoreNotice, setRestoreNotice] = useState<string | null>(null);
 
   // An account approved on this device before opens at once, also offline: the relay is
@@ -138,6 +154,29 @@ export function App(p: AppProps) {
     newId,
   });
   const { account, reload, isOpen } = drafts;
+
+  // The record of the draft open for editing, read once each time the draft is opened.
+  const openId = drafts.openId;
+  const routed = p.workspace !== undefined;
+  useEffect(() => {
+    if (openId === null || account === null) {
+      setEditingRecord(null);
+      return;
+    }
+    let cancelled = false;
+    const store = account.store;
+    void store
+      .get(openId)
+      .then((record) => {
+        if (!cancelled && isOpen(store)) setEditingRecord(record);
+      })
+      .catch(() => {
+        // A store that cannot be read keeps the workspace closed; the list shows its own notice.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [openId, account, isOpen]);
 
   // Sign-in: start Google once, then follow every change it reports.
   useEffect(() => {
@@ -223,6 +262,12 @@ export function App(p: AppProps) {
       cancelled = true;
     };
   }, [session, relay, auth, approval, reloadToken]);
+
+  // After a relay call the usage meter is re-read. This never reopens the account or the
+  // draft: a check or a draft must not be interrupted by its own refresh.
+  const refreshMe = useCallback((): void => {
+    setReloadToken((token) => token + 1);
+  }, []);
 
   const retry = useCallback((): void => {
     setUsageError(null);
@@ -356,6 +401,29 @@ export function App(p: AppProps) {
       </section>
     );
 
+  const workspace = p.workspace;
+  const workspaceView =
+    routed && workspace !== undefined && account !== null && editingRecord !== null && !editingRecord.meta.deleted ? (
+      <MatterWorkspace
+        key={editingRecord.meta.id}
+        draftId={editingRecord.meta.id}
+        store={account.store}
+        deviceId={account.deviceId}
+        templates={workspace.templates}
+        relayBaseUrl={workspace.relayBaseUrl}
+        getIdToken={workspace.getIdToken}
+        accountKey={session.sub}
+        fetchImpl={workspace.fetchImpl}
+        now={now}
+        newId={newId}
+        onRelayCall={refreshMe}
+        onClose={() => {
+          drafts.open(null);
+          void reload();
+        }}
+      />
+    ) : null;
+
   const body =
     view === 'backup' ? (
       // Keyed by account, so a finished link, a typed password or a notice never survives
@@ -406,6 +474,7 @@ export function App(p: AppProps) {
       ) : null}
       {unsavedField}
       {body}
+      {workspaceView}
       <p className="app-note">Every output is a first draft. Read it through and check it before you rely on it.</p>
     </AppLayout>
   );
