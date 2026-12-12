@@ -14,7 +14,8 @@ export type CreateGoogleAuth = (d: { loadScript(src: string): Promise<void>; now
 // loaded (the caller bumps versions with bumpVersion first), so two tabs on one device can never lose an edit: of two
 // replaceIf calls with the same expected versions, the second returns false. The caller then re-reads: a change of
 // single fields (MetaPatch) is applied to the fresh record; an edited body is never written over the fresh one, it is
-// stored as a conflict copy under a new id unless it equals the stored body.
+// stored as a conflict copy under a new id (shaped like the copy mergeDrafts makes) unless it equals the stored body,
+// and the editor goes on with the fresh record and its versions.
 // replaceIf runs in one IndexedDB transaction: it writes `next` only when the stored record's versions equal
 // `expected` (same keys and counts; null means no record is stored) and returns false, writing nothing, otherwise.
 // remove, in one transaction too, writes a tombstone (deleted true, versions bumped on `device`, updatedAt = now) only
@@ -64,15 +65,18 @@ export class DriveAccountError extends Error {
 export interface SyncReport { uploaded: number; downloaded: number; conflictCopies: string[] }
 // A run has three phases. Phase 1, for each draftId in this order:
 // 1. read the local record (its versions are `expected`); download EVERY remote file of the draft (a null download is
-//    skipped); fold them in ascending fileId order with merge into one remote record, then merge that with the local
-//    record. Conflict copies from every merge are kept.
+//    skipped); fold the local record and all downloaded ones with merge into one merged record: first those with equal
+//    versions among each other (local first, then ascending fileId), because an equal pair has to meet before either
+//    side is merged with something that is ahead of it; then the results and the rest in the same order. Conflict
+//    copies from every merge are kept.
 // 2. store each conflict copy locally (store.replaceIf(copy id, null, copy); it has a fresh id).
 // 3. store.replaceIf(id, expected, merged) when merged differs from the local copy. On a false result steps
-//    1 to 3 are done once more for that draft, with the files already downloaded and a fresh local read; a second
+//    1 to 3 are done once more for that draft, with the files already downloaded and a fresh local read, without
+//    storing a second copy of a text that this run already stored as a conflict copy; a second
 //    false leaves it for the next sync: no upload or removal of its files in this run.
 // Phase 2, uploads: first every conflict copy of this run and every local record that has no file on Drive (so also a
 //    conflict copy left by an interrupted earlier run), then each merged record, unless a downloaded file already holds
-//    exactly it (same versions and content).
+//    exactly it (equal content, versions included). No record is uploaded twice in a run.
 // Phase 3, clean-up, only when EVERY upload of phase 2 succeeded: for each draft finished in phase 1 remove exactly the
 //    files it downloaded (never a file listed or created later), except one kept file that already holds the merged
 //    record; among equal files the one with the smallest fileId is kept.
@@ -125,5 +129,7 @@ export type StartSync = (o: Pick<SyncSessionDeps, 'store' | 'email' | 'onChange'
 // apps/web/src/app/deviceId.ts exports getDeviceId: GetDeviceId. Returns the id stored for this account (key derived from
 // accountKey, the session's sub); creates it with randomId() the first time and whenever storeIsEmpty is true (the
 // account's store holds no record at all, tombstones included), so a store that was cleared and restored from a backup
-// never counts again under a device id that Drive already knows. Never the email.
+// never counts again under a device id that Drive already knows. Never the email. App calls it exactly once per
+// sign-in, right after the store is open and before any save, import or sync, and keeps the id for that session.
+// Accepted: a browser profile rolled back as a whole (store and device id together) can't be told from a normal one.
 export type GetDeviceId = (storage: Pick<Storage, 'getItem' | 'setItem'>, accountKey: string, randomId: () => string, storeIsEmpty: boolean) => DeviceId;

@@ -27,7 +27,8 @@ export type IkClaimResult = { ok: true; reservation: Reservation; record: UsageR
   | { ok: false; reason: Extract<QuotaDenyReason, 'ik_cap_reached'>; record: UsageRecord };
 // A rejected claim or claimIk (refusal result or rejected promise) means the caller makes no call at all.
 // A rejected settle or release never withholds text that was already produced: the caller still returns it, and the
-// reservation stays counted at its reserved amount (and its unit stays counted).
+// reservation stays counted at its reserved amount, or at the settled one if the write did happen; the caller never
+// tries to give it back. A claim whose answer was lost may stay counted too: that errs on the side of not overspending.
 // Every method is one atomic step in the Durable Object. Amounts (maxCostMicroUsd, microUsd, actualMicroUsd)
 // must be non-negative safe integers; anything else rejects with RangeError and changes nothing.
 // A rejected promise (Durable Object unreachable, storage error) leaves the outcome unknown: the write may or may not
@@ -93,7 +94,7 @@ export type ApplyLedgerOp = <O extends LedgerOp>(values: ReadonlyMap<string, unk
 // (puts and deletes) go out in ONE storage call, or are issued together with no await between them.
 // createDoLedger uses ONE instance for everything: ns.idFromName(LEDGER_OBJECT_NAME), exported from ledgerDo.ts.
 // A non-200 answer or a thrown fetch rejects the promise (RangeError for 400).
-// ledger null, or a ledger that rejects: every route that needs usage or spend (including /v1/me, which cannot read
+// ledger null, or a ledger that rejects before a paid call: every route that needs usage or spend (including /v1/me, which cannot read
 // usage without it) answers 503 upstream_unavailable and calls no model. A full ceiling is 429 spend_ceiling_reached.
 export interface RouterDeps { verify: VerifyGoogleIdToken; fetchJwks: FetchGoogleJwks; allowList: AllowList; ledger: UsageLedger | null;
   now(): Date }
