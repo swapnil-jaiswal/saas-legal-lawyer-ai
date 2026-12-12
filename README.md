@@ -8,4 +8,4 @@ Every output is a first draft for the advocate to check, correct and approve bef
 - Rules for anyone (person or agent) who changes this repository: [docs/WORKER_RULES.md](docs/WORKER_RULES.md)
 - Owner's setup checklist: [docs/setup/01-accounts.md](docs/setup/01-accounts.md)
 
-No code has been written yet. This repository currently holds the plan only.
+The project scaffold (stage 0) is in place. The shared contract follows in its own pull request. Product features arrive stage by stage, as set out in the build plan.
