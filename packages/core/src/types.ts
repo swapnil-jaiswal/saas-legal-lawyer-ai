@@ -1,7 +1,7 @@
 export type IsoDate = string;      // YYYY-MM-DD
 export type IsoDateTime = string;  // ISO 8601, UTC, ends in Z
 export type MonthKey = string;     // YYYY-MM, UTC
-export type PaperSize = 'A4' | 'legal';
+export type PaperSize = typeof import('./template').PAPER_OPTIONS[number]['value'];
 export type DraftStatus = 'in_progress' | 'ready' | 'filed' | 'archived';
 export type UsageKind = 'draft' | 'summaryReview';
 export type DeviceId = string;     // opaque random id chosen once per device and store; never a name, email or hardware id
@@ -16,7 +16,7 @@ export interface DraftMeta {
   revision: number;             // always equals the sum of versions (+1 on every save); for display and listing only
   deleted: boolean;             // tombstone for sync
 }
-export interface DraftRecord { schemaVersion: 1; meta: DraftMeta; body: Record<string, unknown> } // body defined in stage 2
+export interface DraftRecord { schemaVersion: 1; meta: DraftMeta; body: Record<string, unknown> } // body: {} before entry, then MatterBodyV1
 export interface Limits {
   draftsPerMonth: number; summaryReviewPerMonth: number;
   pagesPerDocument: number; followUpsPerDocument: number; followUpWarnRemaining: number;
@@ -44,3 +44,6 @@ export interface BackupFileV1 {
 }
 export type BackupErrorCode = 'bad_format' | 'unsupported_version' | 'wrong_password' | 'weak_password';
 export type BackupError = Error & { code: BackupErrorCode };
+
+export interface IkPrices { searchMicroUsd: number; docMicroUsd: number; fragmentMicroUsd: number; metaMicroUsd: number }
+export interface Prices { models: Record<string, ModelPrice>; ik: IkPrices }  // from PRICES_JSON; owner converts INR to micro-USD; never in repo

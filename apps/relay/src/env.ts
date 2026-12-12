@@ -16,4 +16,7 @@ export interface Env {
   ANTHROPIC_API_KEY?: string
   INDIAN_KANOON_API_TOKEN?: string
   PRICES_JSON?: string
+  /** Private deployment configuration. Missing or invalid values disable the affected route. */
+  MODEL_CONFIG_JSON?: string
+  IK_CONFIG_JSON?: string
 }

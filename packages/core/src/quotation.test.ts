@@ -1,0 +1,88 @@
+// Expects exports compareQuotation, normalizeForQuote, findPassage, extractQuotations from './quotation'.
+import { describe, expect, it } from 'vitest'
+import { compareQuotation, extractQuotations, findPassage, normalizeForQuote } from './quotation'
+
+const NBSP = '\u00a0'
+const source = 'The writ court observed that the petitioner, Mirel Tandakar, had no alternative remedy. ' +
+  'It further held that the delay of six months stood explained by the record placed before it.'
+
+describe('normalizeForQuote', () => {
+  it('collapses whitespace and turns NBSP into a space', () => {
+    expect(normalizeForQuote(`no${NBSP}alternative  \n\t remedy`)).toBe('no alternative remedy')
+  })
+  it('turns curly quotes into straight ones', () => {
+    expect(normalizeForQuote('\u201chis\u201d client\u2019s \u2018case\u2019')).toBe('"his" client\'s \'case\'')
+  })
+  it('turns en and em dashes into hyphens', () => {
+    expect(normalizeForQuote('2019\u20132020 \u2014 held')).toBe('2019-2020 - held')
+  })
+  it('keeps case and punctuation', () => {
+    expect(normalizeForQuote('The Court, held: (a) No!')).toBe('The Court, held: (a) No!')
+  })
+})
+
+describe('compareQuotation', () => {
+  it('is exact when the normalised quote occurs in the normalised source', () => {
+    const quote = `the petitioner,${NBSP}Mirel Tandakar,  had no alternative remedy`
+    expect(compareQuotation(quote, source)).toEqual({ exact: true, firstDifferenceAt: null })
+  })
+  it('is not exact when only case differs', () => {
+    expect(compareQuotation('The Petitioner, Mirel Tandakar, had no alternative remedy', source).exact).toBe(false)
+  })
+  it('is not exact when only punctuation differs', () => {
+    expect(compareQuotation('the petitioner Mirel Tandakar had no alternative remedy', source).exact).toBe(false)
+  })
+  it('reports where the longest match ends in the normalised quote', () => {
+    const quote = 'It further held that the delay of nine months stood explained'
+    expect(compareQuotation(quote, source)).toEqual({ exact: false, firstDifferenceAt: 'It further held that the delay of '.length })
+  })
+  it('accepts ellipsis segments in order, with ... or \u2026', () => {
+    expect(compareQuotation('The writ court observed ... the delay of six months stood explained', source).exact).toBe(true)
+    expect(compareQuotation('The writ court observed\u2026the delay of six months stood explained', source).exact).toBe(true)
+  })
+  it('rejects ellipsis segments out of order', () => {
+    expect(compareQuotation('the delay of six months stood explained ... The writ court observed', source).exact).toBe(false)
+  })
+  it('gives firstDifferenceAt 0 for an empty quote', () => {
+    expect(compareQuotation('', source)).toEqual({ exact: false, firstDifferenceAt: 0 })
+  })
+})
+
+describe('findPassage', () => {
+  it('returns offsets into the original source, not the normalised one', () => {
+    const raw = `Head${NBSP}note:   \u201cquoted\u201d \u2014 text.\n\nThe writ court  observed that the petitioner had no remedy.`
+    const r = findPassage('The writ court observed that the petitioner', raw)
+    expect(r).not.toBeNull()
+    expect(raw.slice(r!.start, r!.end)).toBe('The writ court  observed that the petitioner')
+  })
+  it('spans from the first to the last ellipsis segment', () => {
+    const r = findPassage('The writ court observed ... no alternative remedy', source)
+    expect(r).toEqual({ start: 0, end: source.indexOf('no alternative remedy') + 'no alternative remedy'.length })
+  })
+  it('returns null when the passage is absent or out of order', () => {
+    expect(findPassage('the delay of nine months', source)).toBeNull()
+    expect(findPassage('no alternative remedy ... The writ court observed', source)).toBeNull()
+  })
+})
+
+describe('extractQuotations', () => {
+  const inner = 'the delay of six months stood explained by the record'
+  it('finds a double-quoted passage of 8 or more words with its offsets', () => {
+    const text = `The court held that "${inner}" and allowed the writ.`
+    const r = extractQuotations(text)
+    expect(r).toHaveLength(1)
+    expect(r[0]!.text.replace(/^"|"$/g, '')).toBe(inner)
+    expect(text.slice(r[0]!.start, r[0]!.end)).toContain(inner)
+  })
+  it('ignores quotations under 8 words and keeps one of exactly 8', () => {
+    const seven = 'one two three four five six seven'
+    const eight = 'one two three four five six seven eight'
+    const r = extractQuotations(`He said "${seven}" and then "${eight}".`)
+    expect(r.map((q) => q.text.replace(/^"|"$/g, ''))).toEqual([eight])
+  })
+  it('finds curly double-quoted passages too', () => {
+    const r = extractQuotations(`It was held \u201c${inner}\u201d.`)
+    expect(r).toHaveLength(1)
+    expect(r[0]!.text).toContain(inner)
+  })
+})

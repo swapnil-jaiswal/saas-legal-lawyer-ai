@@ -1,3 +1,8 @@
+import type * as M from './matter';
+import type * as A from './api';
+import type * as N from './numbering';
+import type * as C from './citations';
+import type { CourtTemplate } from './template';
 import type * as T from './types';
 // implemented in quota.ts (P1-CORE-QUOTA)
 export type MonthKeyFn = (now: Date) => T.MonthKey;                       // UTC
@@ -53,3 +58,58 @@ export type DecryptBackupFn = (file: unknown, password: string) => Promise<T.Bac
 // The payload is checked before it is handed back: schemaVersion 1, an exportedAt that is a real date and time
 // (any number of fraction digits, unlike a draft's stamps), and drafts whose meta passes validateMeta and whose
 // body is an object. Anything else is bad_format.
+
+// matterOps.ts (P2-CORE-MATTER)
+export type EmptyMatterFn = () => M.MatterBodyV1;
+export type ParseMatterBodyFn = (body: Record<string, unknown>) => { ok: true; matter: M.MatterBodyV1 } | { ok: false; errors: string[] }; // {} → empty matter
+export type AnswerQuestionFn = (m: M.MatterBodyV1, questionId: string, answer: string, now: T.IsoDateTime, newId: () => string) => M.MatterBodyV1;
+  // marks the question answered, adds a confirmed Fact (source 'answer'), marks sections whose paragraphs need it stale
+export type ListOfDatesFn = (m: M.MatterBodyV1) => { dateText: string; event: string; annexureLabel: string | null }[]; // confirmed only; by date; undated last
+export type CauseTitleFn = (m: M.MatterBodyV1) => M.CauseTitle;
+// Use the selected template's pattern and formatter in list order. Never infer naming from court or role.
+export type LabelAnnexuresFn = (a: M.Annexure[], template: CourtTemplate, format: typeof N.formatNumber) => M.Annexure[];
+export type MarkStaleFn = (m: M.MatterBodyV1, changedFactIds: string[], reason: string) => M.MatterBodyV1;
+// consistency.ts (P2-CORE-CONSIST)
+export type FindContradictionsFn = (m: M.MatterBodyV1, template: CourtTemplate, newId: () => string) => M.Contradiction[];
+// sections.ts (P2-CORE-SECTIONS); also exports SECTION_CATALOGUE: readonly M.SectionSpec[]
+export type ToPromptMatterFn = (m: M.MatterBodyV1) => M.PromptMatter;
+export type BuildSectionRequestFn = (i: { m: M.MatterBodyV1; matterId: string; sectionId: M.ModelSectionId; instruction: string | null;
+  requestId: string; passageText(authorityId: string, passageId: string): string | null }) => A.DraftSectionRequest | A.ReviseSectionRequest; // unmasked
+export type AppendRevisionFn = (m: M.MatterBodyV1, sectionId: M.SectionId, paragraphs: M.Paragraph[],
+  meta: { instruction: string | null; model: string | null; promptVersion: string | null; at: T.IsoDateTime }) => M.MatterBodyV1;
+export type NumberingInputFn = (m: M.MatterBodyV1, doc: M.DocumentId, template: CourtTemplate) => N.NumberingGroup[];
+// Catalogue defines dependencies, not numbering. Only confirmed inputs and hash-verified fetched passages.
+// Build verification only with an advocate-selected basis for every paragraph sworn to. Never guess a basis.
+// Keep source ids, not displayed labels. Append monotonically, keep the latest 20 and invalidate approval.
+// grounding.ts (P2-CORE-GROUND)
+export type ParseSectionOutputFn = (raw: unknown) => M.SectionOutput | null;
+export type ParseExtractOutputFn = (raw: unknown) => M.ExtractOutput | null;
+export type ParseSupportOutputFn = (raw: unknown) => M.SupportOutput | null;
+export type EnforceGroundingFn = (out: M.SectionOutput, ctx: { sectionId: M.SectionId; requiresFacts: boolean; facts: ReadonlyMap<string, string>;
+  knownTokens: ReadonlySet<string>; existingIds: ReadonlySet<string>; now: T.IsoDateTime; newId(): string }) => M.GroundingResult;
+  // Runs on masked output against confirmed facts only. No rejected paragraph enters any revision. A paragraph is dropped and turned into a question when: requiresFacts and no factIds; an unknown factId;
+  // a date not present in its facts' text; an unknown or damaged token. 'new-*' and unknown ids get newId(). Model questions are carried over.
+export type GroundExtractionFn = (out: M.ExtractOutput, maskedInput: string, now: T.IsoDateTime, newId: () => string)
+  => { facts: M.Fact[]; chronology: M.ChronologyEntry[]; questions: M.Question[] };  // quote not verbatim in the input → question; all 'proposed'
+// prices.ts (P2-CORE-PRICES). No defaults. Reject missing, negative, non-finite or unsafe amounts.
+export type ParsePricesFn = (raw: string) => T.Prices;                     // throws Error('invalid prices: <field>')
+// A configured, provider-enforced input ceiling (including system, schema and overhead), not a bytes heuristic.
+// Bound a single uncached call with enforced output cap. Round up; throw if no safe bound is known.
+export type EstimateMaxCostFn = (i: { maxInputTokens: number; maxOutputTokens: number; price: T.ModelPrice }) => number;
+export type IkCostFn = (op: A.IkOperation, p: T.IkPrices) => number; // upper bound including conversion
+// checks.ts (P3-CORE-CHECKS)
+export type IdentityFromMetaFn = (claimed: Pick<C.Authority, 'title' | 'citation' | 'court' | 'date'>,
+  r: { kind: 'found'; meta: A.IkDocMeta } | { kind: 'not_found' } | { kind: 'failed' }, now: T.IsoDateTime) => Pick<C.CitationCheck, 'identity' | 'differingFields'>;
+export type OverallStatusFn = (c: C.CitationCheck) => C.CitationStatus;
+  // lookup_failed (identity, passage or support) > not_checked > not_found > found_passage_unsupported (support unsupported) > found_details_differ (identity differs or quotation differs) > found
+export type CiteOccurrencesFn = (paragraphs: M.Paragraph[]) => C.CiteOccurrence[];
+export type PropositionForFn = (paragraphText: string, markerStart: number) => string;   // the sentence holding the marker, markers removed
+export type Sha256HexFn = (text: string) => Promise<string>;                            // WebCrypto
+// Normalize real, unnumbered source locally: NFC, trim, collapse whitespace. Preserve stable reference ids.
+export type ContextTextFn = (paragraphText: string) => string;
+// Compare the occurrence, all ids (including ikDocId) and all three hashes. No session/time expiry.
+// Reopen with the stored passage digest until re-fetched; a changed digest lapses, a service error is not a change.
+export type ConfirmationStateFn = (c: C.CitationConfirmation | undefined, current: C.ConfirmationFingerprint) => C.ConfirmationState;
+// Cover every source occurrence, even if checks haven't run. Never let an empty results list bypass the gate.
+export type DownloadGateFn = (checks: C.CitationCheck[], states: ReadonlyMap<string, C.ConfirmationState>,
+  unlistedRemaining: number, occurrences: C.CiteOccurrence[]) => C.DownloadGate;

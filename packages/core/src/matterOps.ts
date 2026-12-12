@@ -1,0 +1,484 @@
+// Matter body operations: the empty body, a tolerant parse of a stored body, answering a question, the list of
+// dates, the cause title, annexure labels and staleness. Pure: no I/O, no clock, no crypto. Ids and times arrive
+// as parameters. Text is masked or unmasked as the caller holds it; nothing here assumes names are absent.
+import type {
+  Annexure, CauseTitle, ChronologyEntry, Fact, FactSource, InterviewAnswer, InterviewKey, MatterBodyV1, Party,
+  PartyRole, Question, SectionDraft, SectionId,
+} from './matter'
+import type { IsoDate, IsoDateTime } from './types'
+import type {
+  AnswerQuestionFn, CauseTitleFn, EmptyMatterFn, LabelAnnexuresFn, ListOfDatesFn, MarkStaleFn, ParseMatterBodyFn,
+} from './signatures'
+import { isIsoDate, isIsoDateTime } from './drafts'
+
+const PARTY_ROLES: readonly PartyRole[] = ['petitioner', 'respondent', 'proforma_respondent', 'deponent', 'other_person']
+const FACT_SOURCES: readonly FactSource[] = ['bare_facts', 'impugned_order', 'interview', 'answer', 'advocate']
+const INTERVIEW_KEYS: readonly InterviewKey[] = [
+  'territorial_jurisdiction', 'maintainability_alternative_remedy', 'delay', 'earlier_proceedings',
+  'necessary_parties', 'urgency', 'deponent_authority',
+]
+const SECTION_IDS: readonly SectionId[] = [
+  'cause_title', 'synopsis', 'list_of_dates', 'facts', 'grounds', 'prayer', 'affidavit', 'verification',
+  'stay_application', 'stay_affidavit',
+]
+const SECTION_STATUSES = ['drafted', 'stale', 'approved'] as const
+
+// Every key the contract names. Anything else on a stored body is an extension field and is kept as it is.
+const KNOWN_KEYS: ReadonlySet<string> = new Set([
+  'templateId', 'kind', 'version', 'entryMode', 'impugnedOrder', 'bareFacts', 'reliefSought', 'stay', 'parties',
+  'facts', 'chronology', 'annexures', 'interview', 'sections', 'questions', 'earlierProceedingRefs', 'authorities',
+  'confirmations',
+])
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value)
+
+const isOneOf = <T extends string>(value: unknown, allowed: readonly T[]): value is T =>
+  typeof value === 'string' && (allowed as readonly string[]).includes(value)
+
+const byOrder = (a: Party, b: Party): number => a.order - b.order
+
+export const emptyMatter: EmptyMatterFn = () => ({
+  kind: 'matter',
+  version: 1,
+  entryMode: 'interview',
+  impugnedOrder: null,
+  bareFacts: '',
+  reliefSought: '',
+  stay: { sought: false, interimRelief: '' },
+  parties: [],
+  facts: [],
+  chronology: [],
+  annexures: [],
+  interview: [],
+  sections: {},
+  questions: [],
+  earlierProceedingRefs: [],
+  authorities: [],
+  confirmations: [],
+})
+
+// -- reading one field at a time --------------------------------------------------------------------------------
+// A missing field keeps the empty matter's value; a field of the wrong type is an error, never a silent repair.
+
+const readText = (value: unknown, field: string, errors: string[]): string => {
+  if (value === undefined) return ''
+  if (typeof value === 'string') return value
+  errors.push(`${field} is not text`)
+  return ''
+}
+
+const readTextList = (value: unknown, field: string, errors: string[]): string[] => {
+  if (value === undefined) return []
+  if (!Array.isArray(value)) {
+    errors.push(`${field} is not a list`)
+    return []
+  }
+  value.forEach((item, index) => {
+    if (typeof item !== 'string') errors.push(`${field}[${index}] is not text`)
+  })
+  return value.filter((item): item is string => typeof item === 'string')
+}
+
+const readDate = (value: unknown, field: string, errors: string[]): IsoDate | null => {
+  if (value === undefined || value === null) return null
+  if (isIsoDate(value)) return value
+  errors.push(`${field} is not a date`)
+  return null
+}
+
+const readDateTime = (value: unknown, field: string, errors: string[]): IsoDateTime => {
+  if (isIsoDateTime(value)) return value
+  errors.push(`${field} is not a date and time`)
+  return ''
+}
+
+const readBoolean = (value: unknown, field: string, errors: string[], fallback: boolean): boolean => {
+  if (value === undefined) return fallback
+  if (typeof value === 'boolean') return value
+  errors.push(`${field} is not true or false`)
+  return fallback
+}
+
+const readList = (value: unknown, field: string, errors: string[]): unknown[] | null => {
+  if (value === undefined) return []
+  if (Array.isArray(value)) return value
+  errors.push(`${field} is not a list`)
+  return null
+}
+
+const readObject = (value: unknown, field: string, errors: string[]): Record<string, unknown> | null => {
+  if (value === undefined) return {}
+  if (isRecord(value)) return value
+  errors.push(`${field} is not an object`)
+  return null
+}
+
+const readEnum = <T extends string>(value: unknown, field: string, allowed: readonly T[], errors: string[],
+  fallback: T): T => {
+  if (isOneOf(value, allowed)) return value
+  errors.push(`${field} is not one of ${allowed.join(', ')}`)
+  return fallback
+}
+
+const parseParties = (value: unknown, errors: string[]): Party[] => {
+  const list = readList(value, 'parties', errors)
+  if (list === null) return []
+  const parties: Party[] = []
+  list.forEach((raw, index) => {
+    const at = `parties[${index}]`
+    if (!isRecord(raw)) {
+      errors.push(`${at} is not an object`)
+      return
+    }
+    const id = readText(raw.id, `${at}.id`, errors)
+    const name = readText(raw.name, `${at}.name`, errors)
+    if (id === '') errors.push(`${at}.id is required`)
+    if (name === '') errors.push(`${at}.name is required`)
+    const role = readEnum(raw.role, `${at}.role`, PARTY_ROLES, errors, 'other_person')
+    const order = typeof raw.order === 'number' && Number.isInteger(raw.order) ? raw.order : index + 1
+    parties.push({
+      id, role, order, name,
+      aliases: readTextList(raw.aliases, `${at}.aliases`, errors),
+      description: readText(raw.description, `${at}.description`, errors),
+    })
+  })
+  return parties
+}
+
+const parseFacts = (value: unknown, errors: string[]): Fact[] => {
+  const list = readList(value, 'facts', errors)
+  if (list === null) return []
+  const facts: Fact[] = []
+  list.forEach((raw, index) => {
+    const at = `facts[${index}]`
+    if (!isRecord(raw)) {
+      errors.push(`${at} is not an object`)
+      return
+    }
+    const id = readText(raw.id, `${at}.id`, errors)
+    if (id === '') errors.push(`${at}.id is required`)
+    facts.push({
+      id,
+      text: readText(raw.text, `${at}.text`, errors),
+      source: readEnum(raw.source, `${at}.source`, FACT_SOURCES, errors, 'advocate'),
+      status: readEnum(raw.status, `${at}.status`, ['proposed', 'confirmed'] as const, errors, 'proposed'),
+      quote: raw.quote === undefined || raw.quote === null ? null : readText(raw.quote, `${at}.quote`, errors),
+      createdAt: readDateTime(raw.createdAt, `${at}.createdAt`, errors),
+    })
+  })
+  return facts
+}
+
+const parseChronology = (value: unknown, errors: string[]): ChronologyEntry[] => {
+  const list = readList(value, 'chronology', errors)
+  if (list === null) return []
+  const entries: ChronologyEntry[] = []
+  list.forEach((raw, index) => {
+    const at = `chronology[${index}]`
+    if (!isRecord(raw)) {
+      errors.push(`${at} is not an object`)
+      return
+    }
+    const id = readText(raw.id, `${at}.id`, errors)
+    if (id === '') errors.push(`${at}.id is required`)
+    entries.push({
+      id,
+      date: readDate(raw.date, `${at}.date`, errors),
+      dateText: readText(raw.dateText, `${at}.dateText`, errors),
+      event: readText(raw.event, `${at}.event`, errors),
+      factIds: readTextList(raw.factIds, `${at}.factIds`, errors),
+      annexureId: raw.annexureId === undefined || raw.annexureId === null
+        ? null
+        : readText(raw.annexureId, `${at}.annexureId`, errors),
+      quote: raw.quote === undefined || raw.quote === null ? null : readText(raw.quote, `${at}.quote`, errors),
+      status: readEnum(raw.status, `${at}.status`, ['proposed', 'confirmed'] as const, errors, 'proposed'),
+    })
+  })
+  return entries
+}
+
+const parseAnnexures = (value: unknown, errors: string[]): Annexure[] => {
+  const list = readList(value, 'annexures', errors)
+  if (list === null) return []
+  const annexures: Annexure[] = []
+  list.forEach((raw, index) => {
+    const at = `annexures[${index}]`
+    if (!isRecord(raw)) {
+      errors.push(`${at} is not an object`)
+      return
+    }
+    const id = readText(raw.id, `${at}.id`, errors)
+    if (id === '') errors.push(`${at}.id is required`)
+    annexures.push({
+      id,
+      label: readText(raw.label, `${at}.label`, errors),
+      description: readText(raw.description, `${at}.description`, errors),
+      date: readDate(raw.date, `${at}.date`, errors),
+      attached: readBoolean(raw.attached, `${at}.attached`, errors, false),
+      scanned: readBoolean(raw.scanned, `${at}.scanned`, errors, false),
+    })
+  })
+  return annexures
+}
+
+const parseInterview = (value: unknown, errors: string[]): InterviewAnswer[] => {
+  const list = readList(value, 'interview', errors)
+  if (list === null) return []
+  const answers: InterviewAnswer[] = []
+  list.forEach((raw, index) => {
+    const at = `interview[${index}]`
+    if (!isRecord(raw)) {
+      errors.push(`${at} is not an object`)
+      return
+    }
+    answers.push({
+      key: readEnum(raw.key, `${at}.key`, INTERVIEW_KEYS, errors, 'urgency'),
+      answer: readText(raw.answer, `${at}.answer`, errors),
+      notApplicable: readBoolean(raw.notApplicable, `${at}.notApplicable`, errors, false),
+      answeredAt: readDateTime(raw.answeredAt, `${at}.answeredAt`, errors),
+    })
+  })
+  return answers
+}
+
+const parseQuestions = (value: unknown, errors: string[]): Question[] => {
+  const list = readList(value, 'questions', errors)
+  if (list === null) return []
+  const questions: Question[] = []
+  list.forEach((raw, index) => {
+    const at = `questions[${index}]`
+    if (!isRecord(raw)) {
+      errors.push(`${at} is not an object`)
+      return
+    }
+    const id = readText(raw.id, `${at}.id`, errors)
+    if (id === '') errors.push(`${at}.id is required`)
+    const sectionId = raw.sectionId === undefined || raw.sectionId === null
+      ? null
+      : readEnum(raw.sectionId, `${at}.sectionId`, SECTION_IDS, errors, 'facts')
+    questions.push({
+      id,
+      origin: readEnum(raw.origin, `${at}.origin`,
+        ['model', 'grounding', 'extraction', 'citation', 'contradiction'] as const, errors, 'model'),
+      sectionId,
+      text: readText(raw.text, `${at}.text`, errors),
+      factKey: raw.factKey === undefined || raw.factKey === null
+        ? null
+        : readText(raw.factKey, `${at}.factKey`, errors),
+      status: readEnum(raw.status, `${at}.status`, ['open', 'answered', 'dismissed'] as const, errors, 'open'),
+      answer: raw.answer === undefined || raw.answer === null ? null : readText(raw.answer, `${at}.answer`, errors),
+      createdAt: readDateTime(raw.createdAt, `${at}.createdAt`, errors),
+      answeredAt: raw.answeredAt === undefined || raw.answeredAt === null
+        ? null
+        : readDateTime(raw.answeredAt, `${at}.answeredAt`, errors),
+    })
+  })
+  return questions
+}
+
+const parseSections = (value: unknown, errors: string[]): Partial<Record<SectionId, SectionDraft>> => {
+  const record = readObject(value, 'sections', errors)
+  const sections: Partial<Record<SectionId, SectionDraft>> = {}
+  if (record === null) return sections
+  for (const [key, raw] of Object.entries(record)) {
+    const at = `sections.${key}`
+    if (!isRecord(raw)) {
+      errors.push(`${at} is not an object`)
+      continue
+    }
+    const sectionId: SectionId = isOneOf(key, SECTION_IDS) ? key : 'facts'
+    const revisions = readList(raw.revisions, `${at}.revisions`, errors)
+    const revisionList = (revisions ?? []).filter(isRecord)
+    const section: SectionDraft = {
+      sectionId,
+      status: readEnum(raw.status, `${at}.status`, SECTION_STATUSES, errors, 'drafted'),
+      currentRev: typeof raw.currentRev === 'number' && Number.isInteger(raw.currentRev) ? raw.currentRev : 0,
+      revisions: revisionList.map((revision, index) => ({
+        rev: typeof revision.rev === 'number' && Number.isInteger(revision.rev) ? revision.rev : index,
+        createdAt: readDateTime(revision.createdAt, `${at}.revisions[${index}].createdAt`, errors),
+        paragraphs: readList(revision.paragraphs, `${at}.revisions[${index}].paragraphs`, errors) === null
+          ? []
+          : (revision.paragraphs as unknown[]).filter(isRecord).map((paragraph, pIndex) => ({
+            id: readText(paragraph.id, `${at}.revisions[${index}].paragraphs[${pIndex}].id`, errors),
+            text: readText(paragraph.text, `${at}.revisions[${index}].paragraphs[${pIndex}].text`, errors),
+            factIds: readTextList(paragraph.factIds,
+              `${at}.revisions[${index}].paragraphs[${pIndex}].factIds`, errors),
+            basis: paragraph.basis === undefined || paragraph.basis === null
+              ? null
+              : readEnum(paragraph.basis, `${at}.revisions[${index}].paragraphs[${pIndex}].basis`,
+                ['personal_knowledge', 'records', 'legal_advice'] as const, errors, 'records'),
+          })),
+        instruction: revision.instruction === undefined || revision.instruction === null
+          ? null
+          : readText(revision.instruction, `${at}.revisions[${index}].instruction`, errors),
+        model: revision.model === undefined || revision.model === null
+          ? null
+          : readText(revision.model, `${at}.revisions[${index}].model`, errors),
+        promptVersion: revision.promptVersion === undefined || revision.promptVersion === null
+          ? null
+          : readText(revision.promptVersion, `${at}.revisions[${index}].promptVersion`, errors),
+      })),
+      staleBecause: raw.staleBecause === undefined || raw.staleBecause === null
+        ? null
+        : readText(raw.staleBecause, `${at}.staleBecause`, errors),
+    }
+    // A stored section keeps the key it was saved under, so an extension key survives the round trip.
+    ;(sections as Record<string, SectionDraft>)[key] = section
+  }
+  return sections
+}
+
+export const parseMatterBody: ParseMatterBodyFn = (body) => {
+  if (!isRecord(body)) return { ok: false, errors: ['body is not an object'] }
+  // {} is a valid empty matter: a draft is stored with an empty body before entry starts.
+  if (Object.keys(body).length === 0) return { ok: true, matter: emptyMatter() }
+
+  const errors: string[] = []
+  if (body.kind !== 'matter') errors.push('kind is not a matter')
+  if (body.version !== 1) {
+    errors.push(typeof body.version === 'number' && Number.isInteger(body.version)
+      ? `unsupported version: ${body.version}`
+      : 'version is not 1')
+  }
+  const entryMode = readEnum(body.entryMode, 'entryMode', ['interview', 'full_form'] as const, errors, 'interview')
+  const stayRecord = readObject(body.stay, 'stay', errors) ?? {}
+  const order = body.impugnedOrder === undefined || body.impugnedOrder === null
+    ? null
+    : readObject(body.impugnedOrder, 'impugnedOrder', errors)
+
+  const matter: MatterBodyV1 = {
+    ...emptyMatter(),
+    entryMode,
+    impugnedOrder: order === null ? null : {
+      text: readText(order.text, 'impugnedOrder.text', errors),
+      date: readDate(order.date, 'impugnedOrder.date', errors),
+      authority: readText(order.authority, 'impugnedOrder.authority', errors),
+      reference: readText(order.reference, 'impugnedOrder.reference', errors),
+    },
+    bareFacts: readText(body.bareFacts, 'bareFacts', errors),
+    reliefSought: readText(body.reliefSought, 'reliefSought', errors),
+    stay: {
+      sought: readBoolean(stayRecord.sought, 'stay.sought', errors, false),
+      interimRelief: readText(stayRecord.interimRelief, 'stay.interimRelief', errors),
+    },
+    parties: parseParties(body.parties, errors),
+    facts: parseFacts(body.facts, errors),
+    chronology: parseChronology(body.chronology, errors),
+    annexures: parseAnnexures(body.annexures, errors),
+    interview: parseInterview(body.interview, errors),
+    sections: parseSections(body.sections, errors),
+    questions: parseQuestions(body.questions, errors),
+    earlierProceedingRefs: readTextList(body.earlierProceedingRefs, 'earlierProceedingRefs', errors),
+    authorities: Array.isArray(body.authorities) ? body.authorities as MatterBodyV1['authorities'] : [],
+    confirmations: Array.isArray(body.confirmations) ? body.confirmations as MatterBodyV1['confirmations'] : [],
+  }
+
+  if (body.templateId !== undefined) {
+    const templateId = readText(body.templateId, 'templateId', errors)
+    if (templateId !== '') matter.templateId = templateId
+  }
+  if (body.authorities !== undefined && !Array.isArray(body.authorities)) errors.push('authorities is not a list')
+  if (body.confirmations !== undefined && !Array.isArray(body.confirmations)) errors.push('confirmations is not a list')
+
+  if (errors.length > 0) return { ok: false, errors }
+
+  // A field the contract does not name is an extension field and stays exactly as it was stored.
+  const withExtensions = matter as MatterBodyV1 & Record<string, unknown>
+  for (const [key, value] of Object.entries(body)) {
+    if (!KNOWN_KEYS.has(key)) withExtensions[key] = value
+  }
+  return { ok: true, matter: withExtensions }
+}
+
+// -- answering a question ---------------------------------------------------------------------------------------
+
+const currentParagraphs = (section: SectionDraft): SectionDraft['revisions'][number]['paragraphs'] => {
+  const current = section.revisions.find((revision) => revision.rev === section.currentRev)
+  return (current ?? section.revisions[section.revisions.length - 1])?.paragraphs ?? []
+}
+
+// A section goes stale when a draft of it leans on a fact that changed. A section with no draft stays as it is.
+const staleAffected = (m: MatterBodyV1, changedFactIds: readonly string[], reason: string,
+  extraSections: readonly SectionId[]): MatterBodyV1 => {
+  const changed = new Set(changedFactIds)
+  const extra = new Set<string>(extraSections)
+  const sections: Record<string, SectionDraft> = {}
+  let touched = false
+  for (const [key, section] of Object.entries(m.sections)) {
+    if (section === undefined) continue
+    // A section with no draft has nothing to invalidate; it is carried over as it is.
+    const usesChangedFact = section.revisions.length > 0 && currentParagraphs(section)
+      .some((paragraph) => paragraph.factIds.some((factId) => changed.has(factId)))
+    const needsReason = section.revisions.length > 0 && (usesChangedFact || extra.has(key))
+    if (!needsReason || section.status === 'stale') {
+      sections[key] = section
+      continue
+    }
+    sections[key] = { ...section, status: 'stale', staleBecause: reason }
+    touched = true
+  }
+  return touched ? { ...m, sections } : { ...m, sections: { ...m.sections } }
+}
+
+export const markStale: MarkStaleFn = (m, changedFactIds, reason) => staleAffected(m, changedFactIds, reason, [])
+
+export const answerQuestion: AnswerQuestionFn = (m, questionId, answer, now, newId) => {
+  const question = m.questions.find((candidate) => candidate.id === questionId)
+  if (question === undefined) throw new Error(`unknown question: ${questionId}`)
+
+  const fact: Fact = { id: newId(), text: answer, source: 'answer', status: 'confirmed', quote: null, createdAt: now }
+  const answerText = answer.trim()
+  const withAnswer: MatterBodyV1 = {
+    ...m,
+    facts: [...m.facts, fact],
+    questions: m.questions.map((candidate) => candidate.id === questionId
+      ? { ...candidate, status: 'answered', answer: answerText, answeredAt: now }
+      : candidate),
+  }
+  // The answer is a new confirmed fact, so the section that asked and every section that leans on the fact go stale.
+  const asked = question.sectionId === null ? [] : [question.sectionId]
+  return staleAffected(withAnswer, [fact.id], `answered question ${questionId}`, asked)
+}
+
+// -- list of dates ----------------------------------------------------------------------------------------------
+
+export const listOfDates: ListOfDatesFn = (m) => {
+  const labels = new Map(m.annexures.map((annexure) => [annexure.id, annexure.label]))
+  return m.chronology
+    .map((entry, index) => ({ entry, index }))
+    .filter(({ entry }) => entry.status === 'confirmed')
+    // Dated entries rise in date order and undated ones follow in the order they were entered.
+    .sort((a, b) => {
+      if (a.entry.date !== null && b.entry.date !== null) {
+        return a.entry.date < b.entry.date ? -1 : a.entry.date > b.entry.date ? 1 : a.index - b.index
+      }
+      if (a.entry.date !== null) return -1
+      if (b.entry.date !== null) return 1
+      return a.index - b.index
+    })
+    .map(({ entry }) => ({
+      dateText: entry.dateText !== '' ? entry.dateText : entry.date ?? '',
+      event: entry.event,
+      annexureLabel: entry.annexureId === null ? null : labels.get(entry.annexureId) ?? null,
+    }))
+}
+
+// -- cause title ------------------------------------------------------------------------------------------------
+
+export const causeTitle: CauseTitleFn = (m): CauseTitle => {
+  const pick = (role: PartyRole): Party[] => m.parties.filter((party) => party.role === role).sort(byOrder)
+  return {
+    petitioners: pick('petitioner'),
+    respondents: pick('respondent'),
+    proforma: pick('proforma_respondent'),
+  }
+}
+
+// -- annexure labels --------------------------------------------------------------------------------------------
+
+export const labelAnnexures: LabelAnnexuresFn = (annexures, template, format) =>
+  annexures.map((annexure, index) => ({
+    ...annexure,
+    label: template.annexure.pattern.split('{n}').join(format(index + 1, template.annexure.style)),
+  }))

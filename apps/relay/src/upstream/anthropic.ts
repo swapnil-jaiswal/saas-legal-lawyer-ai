@@ -1,0 +1,261 @@
+import type { TokenUsage } from '@arzi/core/types'
+import type { AnthropicCall, AnthropicDeps, AnthropicOutcome, CallAnthropic } from '../signatures'
+
+/**
+ * One bounded, non-streaming Messages call. The request body, the reply body and every error body stay in this
+ * file: the outcome carries the parsed tool input, the token counts and the billing verdict, never upstream text.
+ */
+
+/** Refusal categories that are billed even when the model produced no output. */
+const BILLED_PRE_OUTPUT_REFUSALS: ReadonlySet<string> = new Set(['bio', 'frontier_llm', 'reasoning_extraction'])
+
+/**
+ * Error types whose reply means the request was rejected before any model work began, so nothing was billed.
+ * A status alone never proves that: only one of these names in a well-formed error body does.
+ */
+const UNBILLED_ERROR_TYPES: ReadonlySet<string> = new Set([
+  'invalid_request_error',
+  'authentication_error',
+  'permission_error',
+  'not_found_error',
+  'request_too_large',
+  'rate_limit_error',
+  'overloaded_error',
+])
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+const isNonEmptyString = (value: unknown): value is string => typeof value === 'string' && value.trim() !== ''
+
+/** Tokens reported by the reply. Negative or non-numeric counts are not trusted. */
+const readUsage = (value: unknown): TokenUsage | null => {
+  if (!isRecord(value)) return null
+  const input = value.input_tokens
+  const output = value.output_tokens
+  if (typeof input !== 'number' || !Number.isSafeInteger(input) || input < 0) return null
+  if (typeof output !== 'number' || !Number.isSafeInteger(output) || output < 0) return null
+  return { inputTokens: input, outputTokens: output }
+}
+
+const usageIsPositive = (usage: TokenUsage | null): usage is TokenUsage =>
+  usage !== null && (usage.inputTokens > 0 || usage.outputTokens > 0)
+
+type Failure = Extract<AnthropicOutcome, { ok: false }>
+
+/** A failure that settles on known token counts when they are known, and on the reserved amount otherwise. */
+const failureWithUsage = (
+  kind: Failure['kind'],
+  status: number | null,
+  retryable: boolean,
+  usage: TokenUsage | null,
+): Failure =>
+  usage === null
+    ? { ok: false, kind, status, retryable, billing: 'unknown' }
+    : { ok: false, kind, status, retryable, billing: 'usage', usage }
+
+const failureUnbilled = (kind: Failure['kind'], status: number | null, retryable: boolean): Failure => ({
+  ok: false,
+  kind,
+  status,
+  retryable,
+  billing: 'none',
+})
+
+const failureUnknown = (kind: Failure['kind'], status: number | null, retryable: boolean): Failure => ({
+  ok: false,
+  kind,
+  status,
+  retryable,
+  billing: 'unknown',
+})
+
+/**
+ * Forced tool_choice is only accepted by the older model families: the 5 series and later reject it. A call that
+ * asks for it anyway is sent with the schema format instead, which every model accepts.
+ */
+const supportsForcedTool = (model: string): boolean => {
+  const parts = model.toLowerCase().split(/[-_.:]/)
+  const major = parts.map((part, index) => (part !== '' && /^\d+$/.test(part) ? index : -1)).find((index) => index >= 0)
+  if (major === undefined) return true
+  return Number(parts[major]) < 5
+}
+
+/** The output format this call can really use. */
+const outputModeFor = (call: AnthropicCall, deps: AnthropicDeps): AnthropicDeps['outputMode'] =>
+  deps.outputMode === 'forced_tool' && !supportsForcedTool(call.model) ? 'json_schema' : deps.outputMode
+
+/** The request body for one bounded call. Output format is json_schema unless the configured model needs a tool. */
+const buildBody = (call: AnthropicCall, outputMode: AnthropicDeps['outputMode']): Record<string, unknown> => {
+  const body: Record<string, unknown> = {
+    model: call.model,
+    max_tokens: call.maxOutputTokens,
+    system: call.system,
+    messages: [{ role: 'user', content: call.user }],
+  }
+  if (outputMode === 'forced_tool') {
+    body.tools = [{ name: call.tool.name, description: call.tool.description, input_schema: call.tool.inputSchema }]
+    body.tool_choice = { type: 'tool', name: call.tool.name }
+  } else {
+    body.output_config = { format: { type: 'json_schema', schema: call.tool.inputSchema } }
+  }
+  return body
+}
+
+const parseJson = (text: string): { parsed: true; value: unknown } | { parsed: false } => {
+  try {
+    return { parsed: true, value: JSON.parse(text) as unknown }
+  } catch {
+    return { parsed: false }
+  }
+}
+
+/** Reads the error type named in a well-formed error body, if any. */
+const readErrorType = (reply: unknown): string | null => {
+  if (!isRecord(reply) || !isRecord(reply.error)) return null
+  const type = reply.error.type
+  return typeof type === 'string' ? type : null
+}
+
+/**
+ * Answer for a non-2xx status. Free is never inferred from the status or from retryability: only an error body
+ * naming a rejection that happens before any model work proves it. Otherwise the reply's token counts are used when
+ * they are readable, and ambiguous billing settles in full.
+ */
+const mapHttpError = (status: number, reply: unknown): Failure => {
+  const retryable = status === 429 || status === 529
+  const errorType = readErrorType(reply)
+  const usage = isRecord(reply) ? readUsage(reply.usage) : null
+  if (usageIsPositive(usage)) return failureWithUsage('http_error', status, retryable, usage)
+  if (errorType !== null && UNBILLED_ERROR_TYPES.has(errorType)) {
+    return failureUnbilled('http_error', status, retryable)
+  }
+  return failureUnknown('http_error', status, retryable)
+}
+
+/** True when the model had already written something when it refused. */
+const outputBegun = (blocks: unknown[]): boolean =>
+  blocks.some((block) => {
+    if (!isRecord(block)) return false
+    if (isNonEmptyString(block.text)) return true
+    if (block.type === 'tool_use') return true
+    if (block.type === 'thinking' && isNonEmptyString(block.thinking)) return true
+    return false
+  })
+
+/**
+ * Answer for a Messages refusal. A refusal is HTTP 200. Output already begun, and the listed pre-output
+ * categories, are billed; every other documented pre-output refusal, a null category included, is not.
+ */
+const mapRefusal = (reply: Record<string, unknown>, blocks: unknown[]): Failure => {
+  const details = reply.stop_details
+  const category = isRecord(details) && typeof details.category === 'string' ? details.category : null
+  const billed = outputBegun(blocks) || (category !== null && BILLED_PRE_OUTPUT_REFUSALS.has(category))
+  if (!billed) return failureUnbilled('refusal', 200, false)
+  return failureWithUsage('refusal', 200, false, readUsage(reply.usage))
+}
+
+/** The tool input carried by a successful reply, or null when the reply does not carry one. */
+const readToolInput = (reply: Record<string, unknown>, blocks: unknown[], outputMode: AnthropicDeps['outputMode']):
+  { found: true; value: unknown } | { found: false } => {
+  if (outputMode === 'forced_tool') {
+    for (const block of blocks) {
+      if (isRecord(block) && block.type === 'tool_use' && isRecord(block.input)) {
+        return { found: true, value: block.input }
+      }
+    }
+    return { found: false }
+  }
+  for (const block of blocks) {
+    if (!isRecord(block) || block.type !== 'text' || typeof block.text !== 'string') continue
+    const parsed = parseJson(block.text)
+    if (parsed.parsed) return { found: true, value: parsed.value }
+    return { found: false }
+  }
+  return { found: false }
+}
+
+/** Reads a successful reply. A stopped or unreadable answer is a failure that still bills what it produced. */
+const mapReply = (reply: unknown, outputMode: AnthropicDeps['outputMode']): AnthropicOutcome => {
+  if (!isRecord(reply)) return failureUnknown('bad_response', 200, false)
+  const blocks = Array.isArray(reply.content) ? reply.content : []
+  const stopReason = typeof reply.stop_reason === 'string' ? reply.stop_reason : null
+  if (stopReason === 'refusal' || (isRecord(reply.stop_details) && reply.stop_details.type === 'refusal')) {
+    return mapRefusal(reply, blocks)
+  }
+  const usage = readUsage(reply.usage)
+  // A tool call cut off by the output limit never carries a complete answer, so it is invalid but billed.
+  if (stopReason === 'max_tokens' && outputMode === 'forced_tool') {
+    return failureWithUsage('bad_response', 200, false, usage)
+  }
+  const toolInput = readToolInput(reply, blocks, outputMode)
+  if (!toolInput.found) {
+    // A cut-off answer is billed whatever it left behind; any other unreadable answer is ambiguous.
+    return failureWithUsage('bad_response', 200, false, usage)
+  }
+  if (usage === null) return failureUnknown('bad_response', 200, false)
+  return { ok: true, toolInput: toolInput.value, usage, truncated: stopReason === 'max_tokens' }
+}
+
+const TIMED_OUT = Symbol('timeout')
+
+type Attempt = { kind: 'answered'; status: number; ok: boolean; text: string } | { kind: 'threw'; name: string }
+
+/** Reads the reply body whether the caller supplied a Response or a plain object with only one reader. */
+const readBody = async (response: Response): Promise<string | null> => {
+  if (typeof response.text === 'function') return await response.text()
+  const fallback = response as unknown as { json?: () => Promise<unknown> }
+  if (typeof fallback.json === 'function') return JSON.stringify(await fallback.json())
+  return null
+}
+
+/** One bounded, non-streaming Messages call. Never retries, streams, falls back or logs. */
+export const callAnthropic: CallAnthropic = async (call, deps) => {
+  const outputMode = outputModeFor(call, deps)
+  const controller = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<typeof TIMED_OUT>((resolve) => {
+    timer = setTimeout(() => {
+      controller.abort()
+      resolve(TIMED_OUT)
+    }, deps.timeoutMs)
+  })
+  // The attempt never rejects, so a reply that arrives after the timeout has passed is simply dropped.
+  const attempt: Promise<Attempt> = (async () => {
+    try {
+      const response = await deps.fetchImpl(deps.messagesUrl, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-api-key': deps.apiKey,
+          'anthropic-version': deps.version,
+        },
+        body: JSON.stringify(buildBody(call, outputMode)),
+        signal: controller.signal,
+      })
+      const text = await readBody(response)
+      const status = typeof response.status === 'number' ? response.status : 200
+      const ok = typeof response.ok === 'boolean' ? response.ok : status >= 200 && status < 300
+      if (text === null) return { kind: 'threw', name: 'TypeError' }
+      return { kind: 'answered', status, ok, text }
+    } catch (error) {
+      return { kind: 'threw', name: error instanceof Error ? error.name : '' }
+    }
+  })()
+
+  let result: Attempt | typeof TIMED_OUT
+  try {
+    result = await Promise.race([attempt, timeout])
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
+  }
+  if (result === TIMED_OUT) return failureUnknown('timeout', null, true)
+  if (result.kind === 'threw') {
+    // A timeout, a disconnect and a thrown fetch are all answers with no proof of what was billed.
+    return failureUnknown(result.name === 'AbortError' ? 'timeout' : 'network', null, true)
+  }
+  const parsed = parseJson(result.text)
+  if (!result.ok) return mapHttpError(result.status, parsed.parsed ? parsed.value : null)
+  if (!parsed.parsed) return failureUnknown('bad_response', result.status, false)
+  return mapReply(parsed.value, outputMode)
+}

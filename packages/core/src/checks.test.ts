@@ -1,0 +1,178 @@
+// Expects exports identityFromMeta, overallStatus, citeOccurrences, propositionFor, sha256Hex, contextText, confirmationState, downloadGate from './checks'.
+import { describe, expect, it } from 'vitest'
+import type * as S from './signatures'
+import type { CitationCheck, CitationConfirmation, CiteOccurrence, ConfirmationFingerprint, ConfirmationState } from './citations'
+import type { Paragraph } from './matter'
+
+const modulePath = './checks'
+const { identityFromMeta, overallStatus, citeOccurrences, propositionFor, sha256Hex, contextText, confirmationState, downloadGate } =
+  (await import(/* @vite-ignore */ modulePath)) as {
+    identityFromMeta: S.IdentityFromMetaFn; overallStatus: S.OverallStatusFn; citeOccurrences: S.CiteOccurrencesFn
+    propositionFor: S.PropositionForFn; sha256Hex: S.Sha256HexFn; contextText: S.ContextTextFn
+    confirmationState: S.ConfirmationStateFn; downloadGate: S.DownloadGateFn
+  }
+
+const NOW = '2030-01-15T12:00:00Z'
+const claimed = { title: 'Zorvan Quillfeather v. State', citation: '2031 ZZ 101', court: 'Example High Court', date: '2029-05-02' }
+const meta = { docId: '12345', title: claimed.title, court: claimed.court, date: claimed.date, citations: ['2031 ZZ 101', '2031 YY 7'] }
+const occ = (over: Partial<CiteOccurrence> = {}): CiteOccurrence =>
+  ({ key: 'p1:a1#s1:0', paragraphId: 'p1', authorityId: 'a1', passageId: 's1', start: 0, end: 15, ...over })
+const check = (over: Partial<CitationCheck> = {}): CitationCheck => ({
+  identity: 'found', quotation: 'not_applicable', support: 'supported', laterTreatment: 'not_checked',
+  occurrence: occ(), proposition: 'A writ lies.', differingFields: [], firstDifferenceAt: null, supportReason: null,
+  supportOutcome: 'supports', passageStatus: 'available', ...over })
+const fp: ConfirmationFingerprint = { key: 'p1:a1#s1:0', passageId: 's1', paragraphId: 'p1', authorityId: 'a1', ikDocId: '12345',
+  paragraphHash: 'a'.repeat(64), propositionHash: 'b'.repeat(64), passageHash: 'c'.repeat(64) }
+const conf: CitationConfirmation = { ...fp, confirmedAt: '2001-01-01T00:00:00Z' }
+
+describe('identityFromMeta', () => {
+  it('is found when every claimed detail matches', () => {
+    expect(identityFromMeta(claimed, { kind: 'found', meta }, NOW)).toEqual({ identity: 'found', differingFields: [] })
+  })
+  it('is details_differ and names the differing fields', () => {
+    const r = identityFromMeta(claimed, { kind: 'found', meta: { ...meta, court: 'Other Court', date: '2029-05-03' } }, NOW)
+    expect(r.identity).toBe('details_differ')
+    expect([...r.differingFields].sort()).toEqual(['court', 'date'])
+  })
+  it('flags a citation not among the document citations', () => {
+    const r = identityFromMeta({ ...claimed, citation: '2031 ZZ 999' }, { kind: 'found', meta }, NOW)
+    expect(r).toEqual({ identity: 'details_differ', differingFields: ['citation'] })
+  })
+  it('is not_found only when the service says so', () => {
+    expect(identityFromMeta(claimed, { kind: 'not_found' }, NOW)).toEqual({ identity: 'not_found', differingFields: [] })
+  })
+  it('turns a service error into lookup_failed, never not_found', () => {
+    expect(identityFromMeta(claimed, { kind: 'failed' }, NOW)).toEqual({ identity: 'lookup_failed', differingFields: [] })
+  })
+})
+
+describe('overallStatus', () => {
+  it('is found when all checks pass, and later treatment stays not_checked', () => {
+    const c = check()
+    expect(overallStatus(c)).toBe('found')
+    expect(c.laterTreatment).toBe('not_checked')
+  })
+  it('puts lookup_failed from identity, passage or support above everything', () => {
+    const worst = { support: 'unsupported', supportOutcome: 'does_not_support', quotation: 'differs' } as const
+    expect(overallStatus(check({ ...worst, identity: 'lookup_failed' }))).toBe('lookup_failed')
+    expect(overallStatus(check({ ...worst, identity: 'not_found', passageStatus: 'lookup_failed' }))).toBe('lookup_failed')
+    expect(overallStatus(check({ identity: 'not_found', supportOutcome: 'lookup_failed', support: 'not_checked' }))).toBe('lookup_failed')
+  })
+  it('never calls a citation found before its look-up has run', () => {
+    expect(overallStatus(check({ identity: 'not_checked', support: 'not_checked', quotation: 'not_checked' }))).toBe('not_checked')
+    const gate = downloadGate([check({ identity: 'not_checked' })], new Map([[occ().key, 'current']]), 0, [occ()])
+    expect(gate).toMatchObject({ allowed: false, blocking: [{ key: occ().key, reason: 'missing' }] })
+  })
+  it('puts not_found above unsupported and differing details', () => {
+    expect(overallStatus(check({ identity: 'not_found', support: 'unsupported', quotation: 'differs' }))).toBe('not_found')
+  })
+  it('puts unsupported above differing details', () => {
+    expect(overallStatus(check({ identity: 'details_differ', support: 'unsupported' }))).toBe('found_passage_unsupported')
+  })
+  it('reports differing identity or a differing quotation as found_details_differ', () => {
+    expect(overallStatus(check({ identity: 'details_differ', differingFields: ['date'] }))).toBe('found_details_differ')
+    expect(overallStatus(check({ quotation: 'differs', firstDifferenceAt: 4 }))).toBe('found_details_differ')
+  })
+})
+
+describe('citeOccurrences', () => {
+  const m = '{{cite:a1#s1}}'
+  const paras: Paragraph[] = [
+    { id: 'p1', text: `First ${m}. Again ${m}.`, factIds: [], basis: null },
+    { id: 'p2', text: `Only {{cite:a2#s9}} here, see {{para:p1}}.`, factIds: [], basis: null },
+    { id: 'p3', text: 'No citation.', factIds: [], basis: null },
+  ]
+  it('keys occurrences zero-based per paragraph', () => {
+    expect(citeOccurrences(paras).map((o) => o.key)).toEqual(['p1:a1#s1:0', 'p1:a1#s1:1', 'p2:a2#s9:0'])
+  })
+  it('gives ids and offsets of each marker in the paragraph text', () => {
+    const out = citeOccurrences(paras)
+    for (const o of out) {
+      const text = paras.find((p) => p.id === o.paragraphId)!.text
+      expect(text.slice(o.start, o.end)).toBe(`{{cite:${o.authorityId}#${o.passageId}}}`)
+    }
+    expect(out[2]).toMatchObject({ paragraphId: 'p2', authorityId: 'a2', passageId: 's9' })
+  })
+})
+
+describe('propositionFor', () => {
+  it('returns the sentence holding the marker with markers removed and references kept by id', () => {
+    const text = 'The delay is explained. A writ lies under {{para:f2}} where no remedy exists {{cite:a1#s1}}. Costs follow.'
+    const p = propositionFor(text, text.indexOf('{{cite:'))
+    expect(p).toContain('A writ lies under {{para:f2}} where no remedy exists')
+    expect(p).not.toContain('{{cite:')
+    expect(p).not.toContain('delay')
+    expect(p).not.toContain('Costs')
+  })
+})
+
+describe('hashing', () => {
+  it('sha256Hex gives lowercase hex SHA-256', async () => {
+    expect(await sha256Hex('abc')).toBe('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad')
+  })
+  it('contextText applies NFC, trims and collapses whitespace, keeping reference ids', () => {
+    expect(contextText('  Ze\u0301ro\n\n  see {{para:f1}}\t now ')).toBe('Z\u00e9ro see {{para:f1}} now')
+  })
+  it('the same paragraph hashes the same; pointing a reference elsewhere changes the hash', async () => {
+    const h = async (t: string) => sha256Hex(contextText(t))
+    expect(await h('As in {{para:f1}},  the order.')).toBe(await h(' As in {{para:f1}}, the order.\n'))
+    expect(await h('As in {{para:f1}}, the order.')).not.toBe(await h('As in {{para:f2}}, the order.'))
+  })
+})
+
+describe('confirmationState', () => {
+  it('is missing without a confirmation', () => {
+    expect(confirmationState(undefined, fp)).toBe('missing')
+  })
+  it('is current when everything matches, however old the confirmation', () => {
+    expect(confirmationState(conf, fp)).toBe('current')
+  })
+  it('lapses when any hash changes', () => {
+    for (const k of ['paragraphHash', 'propositionHash', 'passageHash'] as const)
+      expect(confirmationState(conf, { ...fp, [k]: 'd'.repeat(64) })).toBe('lapsed')
+  })
+  it('lapses when ikDocId or another id changes', () => {
+    expect(confirmationState(conf, { ...fp, ikDocId: '54321' })).toBe('lapsed')
+    expect(confirmationState(conf, { ...fp, paragraphId: 'p9', key: 'p9:a1#s1:0' })).toBe('lapsed')
+    expect(confirmationState(conf, { ...fp, passageId: 's2', key: 'p1:a1#s2:0' })).toBe('lapsed')
+  })
+})
+
+describe('downloadGate', () => {
+  const o1 = occ(), o2 = occ({ key: 'p2:a1#s1:0', paragraphId: 'p2' })
+  const states = (s1: ConfirmationState, s2: ConfirmationState) => new Map([[o1.key, s1], [o2.key, s2]])
+  it('allows download when every occurrence is current and found', () => {
+    expect(downloadGate([check({ occurrence: o1 }), check({ occurrence: o2 })], states('current', 'current'), 0, [o1, o2]))
+      .toEqual({ allowed: true, blocking: [], unlisted: 0 })
+  })
+  it('blocks an occurrence that has no check and no confirmation yet', () => {
+    const g = downloadGate([check({ occurrence: o1 })], new Map([[o1.key, 'current']]), 0, [o1, o2])
+    expect(g.allowed).toBe(false)
+    expect(g.blocking).toContainEqual({ key: o2.key, reason: 'missing' })
+  })
+  it('never lets an empty checks list bypass the gate', () => {
+    const g = downloadGate([], new Map(), 0, [o1])
+    expect(g.allowed).toBe(false)
+    expect(g.blocking.map((b) => b.key)).toEqual([o1.key])
+  })
+  it('blocks a lapsed confirmation', () => {
+    const g = downloadGate([check({ occurrence: o1 }), check({ occurrence: o2 })], states('current', 'lapsed'), 0, [o1, o2])
+    expect(g).toEqual({ allowed: false, blocking: [{ key: o2.key, reason: 'lapsed' }], unlisted: 0 })
+  })
+  it('blocks not_found and lookup_failed citations even when confirmed', () => {
+    const g = downloadGate([check({ occurrence: o1, identity: 'not_found' }), check({ occurrence: o2, identity: 'lookup_failed' })],
+      states('current', 'current'), 0, [o1, o2])
+    expect(g.allowed).toBe(false)
+    expect(g.blocking).toContainEqual({ key: o1.key, reason: 'not_found' })
+    expect(g.blocking).toContainEqual({ key: o2.key, reason: 'lookup_failed' })
+  })
+  it('treats support as advisory', () => {
+    const g = downloadGate([check({ occurrence: o1, support: 'unsupported', supportOutcome: 'does_not_support' })],
+      new Map([[o1.key, 'current']]), 0, [o1])
+    expect(g.allowed).toBe(true)
+  })
+  it('blocks while unlisted citations remain', () => {
+    expect(downloadGate([check({ occurrence: o1 })], new Map([[o1.key, 'current']]), 2, [o1]))
+      .toMatchObject({ allowed: false, unlisted: 2 })
+  })
+})

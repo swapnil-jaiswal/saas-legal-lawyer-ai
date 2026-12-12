@@ -1,0 +1,152 @@
+// Expects ./matterOps to export emptyMatter, parseMatterBody, answerQuestion, listOfDates, causeTitle, labelAnnexures, markStale (types in ./signatures)
+import { describe, expect, it } from 'vitest'
+import type * as S from './signatures'
+import type { Annexure, MatterBodyV1, Paragraph, Party, SectionDraft } from './matter'
+import { DEFAULT_TEMPLATE, type CourtTemplate } from './template'
+import type { formatNumber } from './numbering'
+
+interface MatterOpsModule {
+  emptyMatter: S.EmptyMatterFn; parseMatterBody: S.ParseMatterBodyFn; answerQuestion: S.AnswerQuestionFn; listOfDates: S.ListOfDatesFn
+  causeTitle: S.CauseTitleFn; labelAnnexures: S.LabelAnnexuresFn; markStale: S.MarkStaleFn
+}
+const modulePath = './matterOps'
+const load = async () => (await import(/* @vite-ignore */ modulePath)) as MatterOpsModule
+
+const NOW = '2030-02-01T10:00:00Z'
+const fmt = ((n: number, style: string) => (style === 'upper_alpha' ? String.fromCharCode(64 + n) : String(n))) as typeof formatNumber
+const para = (id: string, factIds: string[]): Paragraph => ({ id, text: `text ${id}`, factIds, basis: null })
+const section = (sectionId: SectionDraft['sectionId'], paragraphs: Paragraph[], status: SectionDraft['status'] = 'drafted'): SectionDraft =>
+  ({ sectionId, status, currentRev: 1, staleBecause: null,
+    revisions: [{ rev: 1, createdAt: NOW, paragraphs, instruction: null, model: null, promptVersion: null }] })
+const party = (id: string, role: Party['role'], order: number, name: string): Party => ({ id, role, order, name, aliases: [], description: '' })
+const annex = (id: string): Annexure => ({ id, label: '', description: `doc ${id}`, date: null, attached: true, scanned: false })
+
+describe('emptyMatter and parseMatterBody', () => {
+  it('emptyMatter is a version 1 matter with nothing in it', async () => {
+    const m = (await load()).emptyMatter()
+    expect(m).toMatchObject({ kind: 'matter', version: 1, parties: [], facts: [], chronology: [], annexures: [], questions: [], sections: {} })
+  })
+
+  it('treats {} as a valid empty matter', async () => {
+    const { parseMatterBody, emptyMatter } = await load()
+    expect(parseMatterBody({})).toEqual({ ok: true, matter: emptyMatter() })
+  })
+
+  it('keeps unknown extension fields', async () => {
+    const { parseMatterBody, emptyMatter } = await load()
+    const body = { ...emptyMatter(), extension: { note: 'kept' } } as Record<string, unknown>
+    const r = parseMatterBody(body)
+    expect(r.ok).toBe(true)
+    if (r.ok) expect((r.matter as Record<string, unknown>).extension).toEqual({ note: 'kept' })
+  })
+
+  it('round-trips a filled matter unchanged', async () => {
+    const { parseMatterBody, emptyMatter } = await load()
+    const m: MatterBodyV1 = { ...emptyMatter(), templateId: 't2', bareFacts: 'facts', parties: [party('p1', 'petitioner', 1, 'Zorvan Quillfeather')],
+      sections: { facts: section('facts', [para('p1', ['f1'])]) }, earlierProceedingRefs: ['Writ-C No. 1 of 2030'] }
+    expect(parseMatterBody(m)).toEqual({ ok: true, matter: m })
+  })
+
+  it('rejects an unsupported version or a wrong kind without inventing a matter', async () => {
+    const { parseMatterBody, emptyMatter } = await load()
+    for (const body of [{ ...emptyMatter(), version: 2 }, { ...emptyMatter(), kind: 'note' }, { ...emptyMatter(), parties: 'none' }]) {
+      const r = parseMatterBody(body as Record<string, unknown>)
+      expect(r.ok).toBe(false)
+      if (!r.ok) expect(r.errors.length).toBeGreaterThan(0)
+      expect(r).not.toHaveProperty('matter')
+    }
+  })
+})
+
+describe('answerQuestion', () => {
+  const base = async (): Promise<MatterBodyV1> => ({ ...(await load()).emptyMatter(),
+    questions: [{ id: 'q1', origin: 'grounding', sectionId: 'facts', text: 'When was the notice served?', factKey: null, status: 'open',
+      answer: null, createdAt: NOW, answeredAt: null }],
+    sections: { facts: section('facts', [para('p1', [])]), prayer: section('prayer', [para('p2', [])]) } })
+
+  it('marks the question answered and adds a confirmed answer fact', async () => {
+    const { answerQuestion } = await load()
+    const m = answerQuestion(await base(), 'q1', 'On 03.02.2030.', NOW, () => 'f-new')
+    expect(m.questions[0]).toMatchObject({ status: 'answered', answer: 'On 03.02.2030.', answeredAt: NOW })
+    expect(m.facts).toHaveLength(1)
+    expect(m.facts[0]).toMatchObject({ id: 'f-new', source: 'answer', status: 'confirmed', createdAt: NOW })
+    expect(m.facts[0]!.text).toContain('03.02.2030')
+  })
+
+  it('stales the section that asked and leaves others alone', async () => {
+    const { answerQuestion } = await load()
+    const m = answerQuestion(await base(), 'q1', 'On 03.02.2030.', NOW, () => 'f-new')
+    expect(m.sections.facts?.status).toBe('stale')
+    expect(m.sections.prayer?.status).toBe('drafted')
+  })
+})
+
+describe('listOfDates', () => {
+  it('lists confirmed entries by date, undated last, with annexure labels', async () => {
+    const { emptyMatter, listOfDates } = await load()
+    const m: MatterBodyV1 = { ...emptyMatter(), annexures: [{ ...annex('x1'), label: 'Annexure No. 1' }], chronology: [
+      { id: 'c1', date: null, dateText: 'undated', event: 'Undated event', factIds: [], annexureId: null, quote: null, status: 'confirmed' },
+      { id: 'c2', date: '2030-03-01', dateText: '01.03.2030', event: 'Later', factIds: [], annexureId: null, quote: null, status: 'confirmed' },
+      { id: 'c3', date: '2029-05-02', dateText: '02.05.2029', event: 'Earlier', factIds: [], annexureId: 'x1', quote: null, status: 'confirmed' },
+      { id: 'c4', date: '2029-01-01', dateText: '01.01.2029', event: 'Proposed only', factIds: [], annexureId: null, quote: null, status: 'proposed' },
+    ] }
+    expect(listOfDates(m)).toEqual([
+      { dateText: '02.05.2029', event: 'Earlier', annexureLabel: 'Annexure No. 1' },
+      { dateText: '01.03.2030', event: 'Later', annexureLabel: null },
+      { dateText: 'undated', event: 'Undated event', annexureLabel: null },
+    ])
+  })
+})
+
+describe('causeTitle', () => {
+  it('groups parties by role in order', async () => {
+    const { emptyMatter, causeTitle } = await load()
+    const m: MatterBodyV1 = { ...emptyMatter(), parties: [
+      party('r2', 'respondent', 4, 'Second Office'), party('p1', 'petitioner', 1, 'Zorvan Quillfeather'),
+      party('r1', 'respondent', 3, 'First Office'), party('pf', 'proforma_respondent', 5, 'Mirel Tandakar'), party('d', 'deponent', 2, 'Deponent'),
+    ] }
+    const t = causeTitle(m)
+    expect(t.petitioners.map((p) => p.id)).toEqual(['p1'])
+    expect(t.respondents.map((p) => p.id)).toEqual(['r1', 'r2'])
+    expect(t.proforma.map((p) => p.id)).toEqual(['pf'])
+  })
+})
+
+describe('labelAnnexures', () => {
+  it('uses the default template pattern in list order', async () => {
+    const { labelAnnexures } = await load()
+    expect(labelAnnexures([annex('a'), annex('b')], DEFAULT_TEMPLATE, fmt).map((a) => a.label)).toEqual(['Annexure No. 1', 'Annexure No. 2'])
+  })
+
+  it('takes pattern and style from the template, never a constant', async () => {
+    const { labelAnnexures } = await load()
+    const tpl: CourtTemplate = { ...DEFAULT_TEMPLATE, id: 't2', annexure: { pattern: 'Exhibit-{n}', style: 'upper_alpha' } }
+    const calls: [number, string][] = []
+    const spy = ((n: number, s: string) => { calls.push([n, s]); return fmt(n, s) }) as typeof fmt
+    const out = labelAnnexures([annex('a'), annex('b'), annex('c')], tpl, spy)
+    expect(out.map((a) => a.label)).toEqual(['Exhibit-A', 'Exhibit-B', 'Exhibit-C'])
+    expect(out.map((a) => a.id)).toEqual(['a', 'b', 'c'])
+    expect(calls).toEqual([[1, 'upper_alpha'], [2, 'upper_alpha'], [3, 'upper_alpha']])
+  })
+})
+
+describe('markStale', () => {
+  it('stales every section whose paragraphs use a changed fact, approved ones too', async () => {
+    const { emptyMatter, markStale } = await load()
+    const m: MatterBodyV1 = { ...emptyMatter(), sections: {
+      facts: section('facts', [para('p1', ['f1'])]), grounds: section('grounds', [para('p2', ['f1', 'f2'])], 'approved'),
+      prayer: section('prayer', [para('p3', ['f3'])]) } }
+    const r = markStale(m, ['f1'], 'fact changed')
+    expect(r.sections.facts).toMatchObject({ status: 'stale', staleBecause: 'fact changed' })
+    expect(r.sections.grounds).toMatchObject({ status: 'stale', staleBecause: 'fact changed' })
+    expect(r.sections.prayer).toMatchObject({ status: 'drafted', staleBecause: null })
+  })
+
+  it('keeps revisions and unknown fields', async () => {
+    const { emptyMatter, markStale } = await load()
+    const m = { ...emptyMatter(), extension: 1, sections: { facts: section('facts', [para('p1', ['f1'])]) } } as MatterBodyV1
+    const r = markStale(m, ['f1'], 'x')
+    expect(r.sections.facts?.revisions).toEqual(m.sections.facts?.revisions)
+    expect((r as Record<string, unknown>).extension).toBe(1)
+  })
+})

@@ -1,0 +1,290 @@
+/**
+ * POST /v1/model. One order and nothing else: method, bytes and shape, sign-in without a need, configuration,
+ * prompts, prices, ONE claim for the upper bound of this call, ONE upstream call, then exactly one settlement
+ * (the actual cost, the reserved amount, or a release that is proven unbilled), and the answer.
+ *
+ * Everything written here is data: the prompt text lives in KV and the model configuration, prices and limits
+ * come from the relay's environment. No request or upstream body is logged, stored or echoed, and every failure
+ * is answered with one of the fixed texts below.
+ */
+import { ERROR_STATUS, MAX_MODEL_BODY_BYTES } from '@arzi/core/api'
+import type { ErrorBody, ErrorCode, ModelRequest, ModelResponse, ModelUsage, PromptAuthority } from '@arzi/core/api'
+import type { ModelSectionId, PromptMatter, PromptSection } from '@arzi/core/matter'
+import { usageSnapshot } from '@arzi/core/quota'
+import type { TokenUsage } from '@arzi/core/types'
+import type { AnthropicCall, ClaimResult, HandleModel, ModelRouteDeps, PromptRecord } from '../signatures'
+
+/** Fixed texts only: no part of a request or of an upstream answer ever reaches a reply. */
+const MESSAGES = {
+  badRequest: 'The request is missing a valid field.',
+  methodNotAllowed: 'This route does not take that method.',
+  payloadTooLarge: 'The request is too large.',
+  notConfigured: 'The relay is not configured for model calls.',
+  quotaExceeded: 'The monthly draft allowance is used up.',
+  spendCeilingReached: 'The monthly model spend ceiling is reached.',
+  upstreamUnavailable: 'A service the relay needs could not be reached.',
+  upstreamError: 'The model could not answer this request.',
+  upstreamTimeout: 'The model did not answer in time.',
+} as const satisfies Record<string, string>
+
+/** A matter id is an opaque UUID (the draft's id), never a title or a name. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const MAX_REQUEST_ID_CHARS = 128
+
+/** The sections the model drafts; the two code-built sections never reach this route. */
+const SECTION_IDS = ['synopsis', 'facts', 'grounds', 'prayer', 'affidavit', 'verification', 'stay_application',
+  'stay_affidavit'] as const satisfies readonly ModelSectionId[]
+
+type Json = Record<string, unknown>
+
+const isObject = (value: unknown): value is Json =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+const isText = (value: unknown): value is string => typeof value === 'string' && value.length > 0
+
+const isSectionId = (value: unknown): value is ModelSectionId =>
+  (SECTION_IDS as readonly unknown[]).includes(value)
+
+/** The matter as the browser built it: confirmed facts and entries, still masked by then. */
+const isPromptMatter = (value: unknown): value is PromptMatter =>
+  isObject(value)
+  && Array.isArray(value.parties) && Array.isArray(value.facts) && Array.isArray(value.chronology)
+  && Array.isArray(value.annexures) && Array.isArray(value.interview) && Array.isArray(value.answers)
+  && typeof value.reliefSought === 'string'
+  && (value.impugnedOrder === null || isObject(value.impugnedOrder))
+  && isObject(value.stay) && typeof value.stay.sought === 'boolean'
+  && typeof value.stay.interimRelief === 'string'
+
+const isPromptSection = (value: unknown): value is PromptSection =>
+  isObject(value) && isSectionId(value.sectionId) && Array.isArray(value.paragraphs)
+
+const isAuthorityList = (value: unknown): value is PromptAuthority[] =>
+  Array.isArray(value) && value.every((entry) => isObject(entry) && typeof entry.id === 'string')
+
+/**
+ * The shape check. A field that is missing, of the wrong type or out of range makes the whole request a bad
+ * request, so nothing downstream has to trust the body. The task picks the fields that must be there.
+ */
+function parseRequest(value: unknown): ModelRequest | null {
+  if (!isObject(value)) return null
+  const { matterId, requestId, task } = value
+  if (typeof matterId !== 'string' || !UUID.test(matterId)) return null
+  if (!isText(requestId) || requestId.length > MAX_REQUEST_ID_CHARS) return null
+  switch (task) {
+    case 'extract':
+      return isText(value.maskedText) ? { task, matterId, requestId, maskedText: value.maskedText } : null
+    case 'draft_section':
+      if (!isSectionId(value.sectionId) || !isPromptMatter(value.matter)) return null
+      if (!Array.isArray(value.context) || !isAuthorityList(value.authorities)) return null
+      return { task, matterId, requestId, sectionId: value.sectionId, matter: value.matter,
+        context: value.context as PromptSection[], authorities: value.authorities }
+    case 'revise_section':
+      if (!isSectionId(value.sectionId) || !isPromptMatter(value.matter)) return null
+      if (!Array.isArray(value.context) || !isAuthorityList(value.authorities)) return null
+      if (!isPromptSection(value.current) || !isText(value.instruction)) return null
+      return { task, matterId, requestId, sectionId: value.sectionId, matter: value.matter,
+        context: value.context as PromptSection[], authorities: value.authorities, current: value.current,
+        instruction: value.instruction }
+    case 'support_check':
+      return isText(value.proposition) && isText(value.passage)
+        ? { task, matterId, requestId, proposition: value.proposition, passage: value.passage }
+        : null
+    default:
+      return null
+  }
+}
+
+/**
+ * The user message is the data of the request and nothing more: the instructions are the prompt records in KV.
+ * It carries the already masked text exactly as the browser sent it, with no field dropped and no field added.
+ */
+function userText(request: ModelRequest): string {
+  switch (request.task) {
+    case 'extract':
+      return request.maskedText
+    case 'draft_section':
+      return JSON.stringify({ matter: request.matter, context: request.context, authorities: request.authorities })
+    case 'revise_section':
+      return JSON.stringify({ matter: request.matter, context: request.context, authorities: request.authorities,
+        current: request.current, instruction: request.instruction })
+    case 'support_check':
+      return JSON.stringify({ proposition: request.proposition, passage: request.passage })
+  }
+}
+
+/** One fixed reply for one failure code: never the input, never the upstream text. */
+const fail = (deps: ModelRouteDeps, code: ErrorCode, message: string): Response => {
+  const body: ErrorBody = { error: { code, message } }
+  return deps.respond(ERROR_STATUS[code], body)
+}
+
+/**
+ * A ledger write after the call: it is awaited so the answer is only given once the money is reconciled, and
+ * the same promise goes to waitUntil so a Worker that is torn down early still finishes it. A rejected write is
+ * swallowed: the outcome stays one of reserved, settled or released, and text that exists is never withheld.
+ */
+const awaitable = (work: () => Promise<void>): Promise<void> => {
+  let started: Promise<void>
+  try {
+    started = work()
+  } catch {
+    return Promise.resolve()
+  }
+  return started.catch(() => undefined)
+}
+
+export const handleModel: HandleModel = async (req, env, deps) => {
+  if (req.method !== 'POST') return fail(deps, 'method_not_allowed', MESSAGES.methodNotAllowed)
+
+  let text: string
+  try {
+    text = await req.text()
+  } catch {
+    return fail(deps, 'bad_request', MESSAGES.badRequest)
+  }
+  // Bytes, not characters: a body of accented or non-Latin text is larger than its character count.
+  if (new TextEncoder().encode(text).length > MAX_MODEL_BODY_BYTES) {
+    return fail(deps, 'payload_too_large', MESSAGES.payloadTooLarge)
+  }
+
+  let raw: unknown
+  try {
+    raw = JSON.parse(text) as unknown
+  } catch {
+    return fail(deps, 'bad_request', MESSAGES.badRequest)
+  }
+  const request = parseRequest(raw)
+  if (request === null) return fail(deps, 'bad_request', MESSAGES.badRequest)
+
+  // Sign-in and the usage read first, without a need: this route claims later, once it knows the upper bound.
+  let signedIn: Awaited<ReturnType<ModelRouteDeps['authorize']>>
+  try {
+    signedIn = await deps.authorize(req, env, deps)
+  } catch {
+    return fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
+  }
+  if (!signedIn.ok) return signedIn.response
+
+  const ledger = deps.ledger
+  if (ledger === null) return fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
+
+  // Configuration, prompts and prices are read only after sign-in, and any of them missing means no call at all.
+  const config = deps.config
+  const prices = deps.prices
+  const apiKey = env.ANTHROPIC_API_KEY
+  if (config === null || prices === null || apiKey === undefined || apiKey === '') {
+    return fail(deps, 'not_configured', MESSAGES.notConfigured)
+  }
+
+  let common: PromptRecord | null
+  let task: PromptRecord | null
+  try {
+    const name = deps.promptNameFor(request)
+    common = await deps.prompts.get('system.common')
+    task = await deps.prompts.get(name)
+  } catch {
+    return fail(deps, 'not_configured', MESSAGES.notConfigured)
+  }
+  if (common === null || task === null) return fail(deps, 'not_configured', MESSAGES.notConfigured)
+
+  const model = task.tier === 'drafting' ? config.drafting : config.light
+  const price = prices.models[model]
+  const maxInputTokens = config.maxInputTokens[model]
+  if (price === undefined || maxInputTokens === undefined) {
+    return fail(deps, 'not_configured', MESSAGES.notConfigured)
+  }
+  if (!Number.isSafeInteger(maxInputTokens) || maxInputTokens <= 0) {
+    return fail(deps, 'not_configured', MESSAGES.notConfigured)
+  }
+  if (!Number.isSafeInteger(task.maxOutputTokens) || task.maxOutputTokens <= 0) {
+    return fail(deps, 'not_configured', MESSAGES.notConfigured)
+  }
+
+  // The bound covers the enforced input ceiling, the enforced output limit and the price of the chosen model.
+  let maxCostMicroUsd: number
+  try {
+    maxCostMicroUsd = deps.estimate({ maxInputTokens, maxOutputTokens: task.maxOutputTokens, price })
+  } catch {
+    return fail(deps, 'not_configured', MESSAGES.notConfigured)
+  }
+  if (!Number.isSafeInteger(maxCostMicroUsd) || maxCostMicroUsd < 0) {
+    return fail(deps, 'not_configured', MESSAGES.notConfigured)
+  }
+
+  // One claim for every task: extraction, checks and revisions all run under their matter's single draft count.
+  let claimed: ClaimResult
+  try {
+    claimed = await ledger.claim(signedIn.account, signedIn.month,
+      { kind: 'draft', matterId: request.matterId, maxCostMicroUsd }, signedIn.limits)
+  } catch {
+    return fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
+  }
+  if (!claimed.ok) {
+    const message = claimed.reason === 'quota_exceeded' ? MESSAGES.quotaExceeded : MESSAGES.spendCeilingReached
+    return fail(deps, claimed.reason, message)
+  }
+  const reservation = claimed.reservation
+
+  const settle = (actualMicroUsd: number): Promise<void> => {
+    const done = awaitable(() => ledger.settle(reservation, actualMicroUsd))
+    deps.waitUntil(done)
+    return done
+  }
+  const release = (): Promise<void> => {
+    const done = awaitable(() => ledger.release(reservation))
+    deps.waitUntil(done)
+    return done
+  }
+
+  // If the actual cost cannot be worked out, the reservation is settled in full: never less than was billed.
+  const costOf = (usage: TokenUsage): number => {
+    try {
+      const counted = deps.cost(usage, price)
+      if (Number.isSafeInteger(counted) && counted >= 0) return counted
+    } catch {
+      // falls through to the reserved amount
+    }
+    return reservation.microUsd
+  }
+
+  const anthropicDeps = { apiKey, version: config.anthropicVersion, timeoutMs: config.timeoutMs,
+    messagesUrl: config.messagesUrl, outputMode: config.outputMode, fetchImpl: deps.fetchImpl }
+
+  let outcome: Awaited<ReturnType<ModelRouteDeps['callAnthropic']>>
+  try {
+    const call: AnthropicCall = {
+      model,
+      system: common.text + '\n\n' + task.text,
+      user: userText(request),
+      tool: deps.toolFor(request.task, task.toolDescription),
+      maxOutputTokens: task.maxOutputTokens,
+    }
+    outcome = await deps.callAnthropic(call, anthropicDeps)
+  } catch {
+    // The adapter swallows its own failures; one that escapes is a disconnect, so billing is unknown.
+    outcome = { ok: false, kind: 'network', status: null, retryable: true, billing: 'unknown' }
+  }
+
+  if (!outcome.ok) {
+    if (outcome.billing === 'usage') {
+      await settle(costOf(outcome.usage))
+    } else if (outcome.billing === 'none') {
+      await release()
+    } else {
+      // Unknown billing settles the whole reservation: a call that may have run is never given back uncharged.
+      await settle(reservation.microUsd)
+    }
+    return outcome.kind === 'timeout'
+      ? fail(deps, 'upstream_timeout', MESSAGES.upstreamTimeout)
+      : fail(deps, 'upstream_error', MESSAGES.upstreamError)
+  }
+
+  const costMicroUsd = costOf(outcome.usage)
+  await settle(costMicroUsd)
+
+  const usage: ModelUsage = { model, promptVersion: task.version, inputTokens: outcome.usage.inputTokens,
+    outputTokens: outcome.usage.outputTokens, costMicroUsd }
+  const body: ModelResponse = { task: request.task, requestId: request.requestId, output: outcome.toolInput,
+    truncated: outcome.truncated, usage, drafts: usageSnapshot(claimed.record, signedIn.limits).drafts }
+  return deps.respond(200, body)
+}

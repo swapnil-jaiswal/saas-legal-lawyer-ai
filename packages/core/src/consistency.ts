@@ -1,0 +1,357 @@
+// Code-only contradictions across the drafted sections of one matter: a date the chronology does not hold, a party
+// described in a role the register does not give it, an annexure label this court template never produces, and a
+// cross-reference to a paragraph that does not exist. Deterministic by construction: no model, no clock, no I/O, and
+// ids come from the caller's newId. The matter is only read, never written.
+import type { CourtTemplate } from './template'
+import type { NumberStyle } from './numbering'
+import type { Contradiction, MatterBodyV1, Paragraph, Party, PartyRole, SectionDraft, SectionId } from './matter'
+import type { FindContradictionsFn } from './signatures'
+
+// Sections are read in the register order of matter.ts, so the same matter always yields the same list.
+const SECTION_ORDER: readonly SectionId[] = [
+  'cause_title', 'synopsis', 'list_of_dates', 'facts', 'grounds', 'prayer',
+  'affidavit', 'verification', 'stay_application', 'stay_affidavit',
+]
+
+// How far a role word may sit from the name it describes before it is no longer read as describing it.
+const ROLE_WINDOW = 80
+
+const escapeRegex = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+const collapse = (text: string): string => text.replace(/\s+/g, ' ').trim()
+
+// ---------------------------------------------------------------------------------------------------------------
+// Dates. Every form is turned into YYYY-MM-DD before anything is compared, so 12 March 2021 and 12.03.2021 agree.
+// ---------------------------------------------------------------------------------------------------------------
+
+interface FoundDate { iso: string; text: string }
+
+const MONTH_NAMES: Readonly<Record<string, number>> = {
+  january: 1, jan: 1, february: 2, feb: 2, march: 3, mar: 3, april: 4, apr: 4, may: 5, june: 6, jun: 6,
+  july: 7, jul: 7, august: 8, aug: 8, september: 9, sep: 9, sept: 9, october: 10, oct: 10, november: 11,
+  nov: 11, december: 12, dec: 12,
+}
+
+const monthNumber = (word: string): number | null => MONTH_NAMES[word.toLowerCase()] ?? null
+
+// Rejects impossible days and months instead of letting them roll over into the next month.
+const normaliseDate = (year: number, month: number, day: number): string | null => {
+  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return null
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null
+  const utc = new Date(Date.UTC(year, month - 1, day))
+  if (utc.getUTCFullYear() !== year || utc.getUTCMonth() !== month - 1 || utc.getUTCDate() !== day) return null
+  const pad = (value: number, width: number): string => String(value).padStart(width, '0')
+  return `${pad(year, 4)}-${pad(month, 2)}-${pad(day, 2)}`
+}
+
+const numberAt = (match: RegExpExecArray, index: number): number => Number(match[index] ?? '')
+
+interface DateReader { re: RegExp; read(match: RegExpExecArray): [number, number, number] | null }
+
+// Each shape needs a different neighbourhood, so they do not shadow one another.
+const DATE_READERS: readonly DateReader[] = [
+  { re: /\b(\d{4})-(\d{1,2})-(\d{1,2})\b/g, // 2021-03-12
+    read: (match) => [numberAt(match, 1), numberAt(match, 2), numberAt(match, 3)] },
+  { re: /\b(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]+)\.?,?\s+(\d{4})\b/g, // 12 March 2021
+    read: (match) => {
+      const month = monthNumber(match[2] ?? '')
+      return month === null ? null : [numberAt(match, 3), month, numberAt(match, 1)]
+    } },
+  { re: /\b([A-Za-z]+)\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})\b/g, // March 12, 2021
+    read: (match) => {
+      const month = monthNumber(match[1] ?? '')
+      return month === null ? null : [numberAt(match, 3), month, numberAt(match, 2)]
+    } },
+  { re: /\b(\d{1,2})[./-](\d{1,2})[./-](\d{4})\b/g, // 12.03.2021, 12/03/2021, 12-03-2021, day first
+    read: (match) => [numberAt(match, 3), numberAt(match, 2), numberAt(match, 1)] },
+]
+
+const datesIn = (text: string): FoundDate[] => {
+  const found: FoundDate[] = []
+  for (const { re, read } of DATE_READERS) {
+    re.lastIndex = 0
+    for (let match = re.exec(text); match !== null; match = re.exec(text)) {
+      const parts = read(match)
+      if (parts === null) continue
+      const iso = normaliseDate(parts[0], parts[1], parts[2])
+      if (iso !== null) found.push({ iso, text: collapse(match[0]) })
+    }
+  }
+  return found
+}
+
+// A section date is supported when the chronology holds it, in either its machine date or its written form.
+const chronologyDates = (m: MatterBodyV1): ReadonlySet<string> => {
+  const known = new Set<string>()
+  for (const entry of m.chronology) {
+    const written = datesIn(entry.dateText)
+    for (const date of written) known.add(date.iso)
+    if (entry.date !== null) {
+      for (const date of datesIn(entry.date)) known.add(date.iso)
+    }
+  }
+  return known
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Annexure labels. Valid labels are the template's own: its pattern with each {n} filled by its numbering style.
+// Stored labels are not consulted, because a template change makes them wrong.
+// ---------------------------------------------------------------------------------------------------------------
+
+const alphaLabel = (n: number, firstCodePoint: number): string => {
+  let value = n
+  let label = ''
+  while (value > 0) {
+    label = String.fromCharCode(firstCodePoint + ((value - 1) % 26)) + label
+    value = Math.floor((value - 1) / 26)
+  }
+  return label
+}
+
+const ROMAN_GLYPHS: readonly (readonly [number, string])[] = [
+  [1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'], [100, 'c'], [90, 'xc'],
+  [50, 'l'], [40, 'xl'], [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i'],
+]
+
+const romanLabel = (n: number): string => {
+  let rest = n
+  let label = ''
+  for (const [value, glyph] of ROMAN_GLYPHS) {
+    while (rest >= value) {
+      label += glyph
+      rest -= value
+    }
+  }
+  return label
+}
+
+// The four styles the numbering contract names. An unrecognised style falls back to plain digits so a broken template
+// cannot make the check crash on a whole matter.
+const numeral = (n: number, style: NumberStyle): string => {
+  switch (style) {
+    case 'arabic': return String(n)
+    case 'upper_alpha': return alphaLabel(n, 65)
+    case 'lower_alpha': return alphaLabel(n, 97)
+    case 'lower_roman': return romanLabel(n)
+    default: return String(n)
+  }
+}
+
+interface AnnexureLabels { numerals: ReadonlySet<string>; matcher: RegExp }
+
+const annexureLabels = (m: MatterBodyV1, template: CourtTemplate): AnnexureLabels => {
+  const { pattern, style } = template.annexure
+  const numerals = new Set<string>()
+  for (let index = 1; index <= m.annexures.length; index += 1) {
+    numerals.add(numeral(index, style).toLowerCase())
+  }
+  const [head = '', ...rest] = pattern.split('{n}')
+  const tail = rest.join('')
+  const source = escapeRegex(head).replace(/\s+$/, '') + '\\s*([A-Za-z0-9]+)'
+    + escapeRegex(tail).replace(/^\s+/, '')
+  return { numerals, matcher: new RegExp(source, 'gi') }
+}
+
+const firstUnknownLabel = (text: string, labels: AnnexureLabels): string | null => {
+  labels.matcher.lastIndex = 0
+  for (let match = labels.matcher.exec(text); match !== null; match = labels.matcher.exec(text)) {
+    const written = match[1] ?? ''
+    if (!labels.numerals.has(written.toLowerCase())) return collapse(match[0])
+  }
+  return null
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Cross-references. Only paragraph ids that exist in a section's current revision can be referred to.
+// ---------------------------------------------------------------------------------------------------------------
+
+const PARA_REF = /\{\{para:([^{}]+)\}\}/g
+
+const firstUnknownRef = (text: string, known: ReadonlySet<string>): string | null => {
+  PARA_REF.lastIndex = 0
+  for (let match = PARA_REF.exec(text); match !== null; match = PARA_REF.exec(text)) {
+    const id = match[1] ?? ''
+    if (!known.has(id)) return id
+  }
+  return null
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Party roles. A party is identified by its register name or alias, or by its mask token, and the role word nearest
+// to that mention is what the paragraph claims it is. Roles are compared as tokens against the register, never by
+// name, and "respondent No. 2" is compared against the party holding that place in the register.
+// ---------------------------------------------------------------------------------------------------------------
+
+const ROLE_WORDS: readonly (readonly [string, PartyRole])[] = [
+  ['proforma respondent', 'proforma_respondent'],
+  ['other person', 'other_person'],
+  ['petitioner', 'petitioner'],
+  ['respondent', 'respondent'],
+  ['deponent', 'deponent'],
+]
+
+const ROLE_WORD_OF: Readonly<Record<PartyRole, string>> = {
+  petitioner: 'petitioner', respondent: 'respondent', proforma_respondent: 'proforma respondent',
+  deponent: 'deponent', other_person: 'other person',
+}
+
+const ROLE_SOURCE = `\\b(?:${ROLE_WORDS.map(([phrase]) => escapeRegex(phrase)).join('|')})\\b(?:\\s+(?:no\\.?|number)\\s*(\\d{1,3}))?`
+
+interface RoleMention { role: PartyRole; number: number | null; start: number; end: number }
+
+const roleMentionsIn = (text: string): RoleMention[] => {
+  const matcher = new RegExp(ROLE_SOURCE, 'gi')
+  const mentions: RoleMention[] = []
+  for (let match = matcher.exec(text); match !== null; match = matcher.exec(text)) {
+    const written = collapse(match[0]).toLowerCase()
+    const found = ROLE_WORDS.find(([phrase]) => written.startsWith(phrase))
+    if (!found) continue
+    const claimed = match[1]
+    mentions.push({
+      role: found[1],
+      number: claimed === undefined ? null : Number(claimed),
+      start: match.index,
+      end: match.index + match[0].length,
+    })
+  }
+  return mentions
+}
+
+interface Occluder { start: number; end: number }
+
+const occurrencesOf = (text: string, needle: string): Occluder[] => {
+  const trimmed = needle.trim()
+  if (trimmed === '') return []
+  const matcher = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegex(trimmed)}(?![\\p{L}\\p{N}])`, 'giu')
+  const hits: Occluder[] = []
+  for (let match = matcher.exec(text); match !== null; match = matcher.exec(text)) {
+    hits.push({ start: match.index, end: match.index + match[0].length })
+  }
+  return hits
+}
+
+// The mask map numbers parties in register order, so [[PARTY_<n>]] is the n-th party. Reading it here means a masked
+// paragraph is checked like a plain one instead of being passed over.
+const occurrencesOfToken = (text: string, place: number): Occluder[] => {
+  const matcher = new RegExp(`\\[\\[PARTY_${String(place)}\\]\\]`, 'g')
+  const hits: Occluder[] = []
+  for (let match = matcher.exec(text); match !== null; match = matcher.exec(text)) {
+    hits.push({ start: match.index, end: match.index + match[0].length })
+  }
+  return hits
+}
+
+const partyPlaces = (parties: readonly Party[]): ReadonlyMap<string, number> => {
+  const places = new Map<string, number>()
+  const byOrder = [...parties].sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+  for (const [index, party] of byOrder.entries()) places.set(party.id, index + 1)
+  return places
+}
+
+// Register order within one role: the first petitioner is 1, the first respondent is 1.
+const placeWithinRole = (parties: readonly Party[], party: Party): number => {
+  const group = parties
+    .filter((other) => other.role === party.role)
+    .sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+  return group.findIndex((other) => other.id === party.id) + 1
+}
+
+type RoleClaim = { claimed: PartyRole; registered: PartyRole } | null
+
+const roleConflict = (text: string, parties: readonly Party[], places: ReadonlyMap<string, number>): RoleClaim => {
+  const mentions = roleMentionsIn(text)
+  if (mentions.length === 0) return null
+  for (const party of parties) {
+    const hits = [
+      ...occurrencesOf(text, party.name),
+      ...party.aliases.flatMap((alias) => occurrencesOf(text, alias)),
+      ...occurrencesOfToken(text, places.get(party.id) ?? 0),
+    ]
+    for (const hit of hits) {
+      let nearest: { mention: RoleMention; distance: number } | null = null
+      for (const mention of mentions) {
+        const after = mention.start >= hit.end
+        const before = mention.end <= hit.start
+        if (!after && !before) continue
+        const distance = after ? mention.start - hit.end : hit.start - mention.end
+        if (distance > ROLE_WINDOW) continue
+        const between = after ? text.slice(hit.end, mention.start) : text.slice(mention.end, hit.start)
+        if (/[.;\n!?]/.test(between)) continue
+        if (nearest === null || distance < nearest.distance) nearest = { mention, distance }
+      }
+      const mention = nearest?.mention
+      if (mention === undefined) continue
+      if (mention.number !== null) {
+        const named = parties.find((other) => other.role === mention.role && placeWithinRole(parties, other) === mention.number)
+        // A numbered mention that no party holds says nothing about this party.
+        if (named !== undefined && named.id !== party.id) return { claimed: mention.role, registered: party.role }
+      } else if (mention.role !== party.role) {
+        return { claimed: mention.role, registered: party.role }
+      }
+    }
+  }
+  return null
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The check itself.
+// ---------------------------------------------------------------------------------------------------------------
+
+interface Naming { sectionId: SectionId; paragraphs: readonly Paragraph[] }
+
+const currentParagraphs = (m: MatterBodyV1): Naming[] => {
+  const drafted: Naming[] = []
+  for (const sectionId of SECTION_ORDER) {
+    const draft: SectionDraft | undefined = m.sections[sectionId]
+    if (draft === undefined) continue
+    const revision = draft.revisions.find((candidate) => candidate.rev === draft.currentRev)
+      ?? draft.revisions[draft.revisions.length - 1]
+    if (revision === undefined) continue
+    drafted.push({ sectionId, paragraphs: revision.paragraphs })
+  }
+  return drafted
+}
+
+export const findContradictions: FindContradictionsFn = (m, template, newId) => {
+  const drafted = currentParagraphs(m)
+  const knownDates = chronologyDates(m)
+  const knownParagraphs = new Set<string>()
+  for (const section of drafted) {
+    for (const paragraph of section.paragraphs) knownParagraphs.add(paragraph.id)
+  }
+  const labels = annexureLabels(m, template)
+  const places = partyPlaces(m.parties)
+
+  const contradictions: Contradiction[] = []
+  for (const { sectionId, paragraphs } of drafted) {
+    for (const paragraph of paragraphs) {
+      const add = (kind: Contradiction['kind'], message: string): void => {
+        contradictions.push({
+          id: newId(), kind, sectionIds: [sectionId], paragraphIds: [paragraph.id], message,
+        })
+      }
+
+      const unsupported = datesIn(paragraph.text).find((date) => !knownDates.has(date.iso))
+      if (unsupported !== undefined) {
+        add('date_not_in_chronology', `This paragraph uses the date ${unsupported.text}, which the chronology does not list.`)
+      }
+
+      const claim = roleConflict(paragraph.text, m.parties, places)
+      if (claim !== null) {
+        add('party_role_mismatch',
+          `This paragraph describes a party as the ${ROLE_WORD_OF[claim.claimed]} but the register lists that party as the ${ROLE_WORD_OF[claim.registered]}.`)
+      }
+
+      const label = firstUnknownLabel(paragraph.text, labels)
+      if (label !== null) {
+        add('annexure_unknown', `This paragraph calls the document ${label}, which is not an annexure label under this template.`)
+      }
+
+      const ref = firstUnknownRef(paragraph.text, knownParagraphs)
+      if (ref !== null) {
+        add('para_ref_unknown', `This paragraph refers to paragraph ${ref}, which does not exist in the matter.`)
+      }
+    }
+  }
+  return contradictions
+}
