@@ -67,12 +67,15 @@ export interface SyncReport { uploaded: number; downloaded: number; conflictCopi
 // 1. read the local record (its versions are `expected`); download EVERY remote file of the draft (a null download is
 //    skipped); fold the local record and all downloaded ones with merge into one merged record: first those with equal
 //    versions among each other (local first, then ascending fileId), because an equal pair has to meet before either
-//    side is merged with something that is ahead of it; then the results and the rest in the same order. Conflict
-//    copies from every merge are kept.
+//    side is merged with something that is ahead of it; then the results and the rest in the same order. In a group
+//    of three or more, each further record is merged with the winner so far carrying its ORIGINAL versions, and the
+//    final winner gets the extra entries of all these merges, so no member is hidden. Conflict copies from every merge
+//    are kept.
 // 2. store each conflict copy locally (store.replaceIf(copy id, null, copy); it has a fresh id).
 // 3. store.replaceIf(id, expected, merged) when merged differs from the local copy. On a false result steps
 //    1 to 3 are done once more for that draft, with the files already downloaded and a fresh local read, without
-//    storing a second copy of a text that this run already stored as a conflict copy; a second
+//    storing a second copy of a losing record that this run already copied (same title, body and every other field
+//    the advocate can edit; a difference in any of them makes a new copy); a second
 //    false leaves it for the next sync: no upload or removal of its files in this run.
 // Phase 2, uploads: first every conflict copy of this run and every local record that has no file on Drive (so also a
 //    conflict copy left by an interrupted earlier run), then each merged record, unless a downloaded file already holds

@@ -24,7 +24,7 @@ export type BumpVersionFn = (meta: T.DraftMeta, device: T.DeviceId, now: T.IsoDa
 // - equal vectors and equal content: winner 'none', record = local, nothing to write.
 //   Equal content always means: the whole records give the same JSON when written with sorted keys.
 // - equal vectors but different content (two writers shared a device id, e.g. after a restore): treated as concurrent.
-//   The winner then also gets one extra entry, versions["m:" + h] = 1, where h is a short fixed hash (pure and
+//   The winner then also gets one extra entry, versions["m:" + h] = 1 (counted in revision like every other entry), where h is a short fixed hash (pure and
 //   synchronous, written here, no crypto needed) of both records' sorted-key JSON, the smaller string first. Both
 //   devices compute the same entry, and the result is ahead of BOTH sides, so a later edit of the losing text is
 //   concurrent with it and not silently ahead of it, and a compare with the old versions (replaceIf, remove) fails.

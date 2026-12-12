@@ -27,8 +27,8 @@ export type IkClaimResult = { ok: true; reservation: Reservation; record: UsageR
   | { ok: false; reason: Extract<QuotaDenyReason, 'ik_cap_reached'>; record: UsageRecord };
 // A rejected claim or claimIk (refusal result or rejected promise) means the caller makes no call at all.
 // A rejected settle or release never withholds text that was already produced: the caller still returns it, and the
-// reservation stays counted at its reserved amount, or at the settled one if the write did happen; the caller never
-// tries to give it back. A claim whose answer was lost may stay counted too: that errs on the side of not overspending.
+// outcome is one of three: still reserved (nothing was written), settled at the actual cost, or released, whichever
+// write did happen. The caller does not try to correct it. A claim whose answer was lost may stay counted too: that errs on the side of not overspending.
 // Every method is one atomic step in the Durable Object. Amounts (maxCostMicroUsd, microUsd, actualMicroUsd)
 // must be non-negative safe integers; anything else rejects with RangeError and changes nothing.
 // A rejected promise (Durable Object unreachable, storage error) leaves the outcome unknown: the write may or may not
