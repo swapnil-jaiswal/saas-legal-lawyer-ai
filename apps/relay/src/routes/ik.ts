@@ -105,19 +105,16 @@ const priceBound = (cost: IkCostFn, op: IkOperation, prices: IkPrices): number |
 const chargedSomething = (looked: Looked): boolean => looked.kind === 'found' || looked.charged !== false
 
 /**
- * The answer is already decided, so settlement can never take it away: its rejected promise is caught and
- * still handed to waitUntil, and an unsettled reservation stays counted rather than being guessed at.
+ * One ledger write, so the answer is decided only after the money is reconciled. A rejected write is swallowed: an
+ * unsettled reservation stays counted, and nothing that exists is hidden from the caller. The caller registers the
+ * whole operation (lookup plus settlement) with waitUntil before awaiting it, so this is not registered twice.
  */
-const settle = async (deps: IkRouteDeps, ledger: UsageLedger, reservation: Reservation, microUsd: number): Promise<void> => {
-  const done = (async () => {
-    try {
-      await ledger.settle(reservation, microUsd)
-    } catch {
-      /* The outcome is unknown, so nothing is corrected here and nothing is hidden from the caller. */
-    }
-  })()
-  deps.waitUntil(done)
-  await done
+const settle = async (ledger: UsageLedger, reservation: Reservation, microUsd: number): Promise<void> => {
+  try {
+    await ledger.settle(reservation, microUsd)
+  } catch {
+    /* The outcome is unknown, so nothing is corrected here. */
+  }
 }
 
 type IkBaseBody = {
@@ -152,6 +149,11 @@ export const handleIk: HandleIk = async (req, env, deps, op) => {
 
   const bound = priceBound(deps.ikCost, parsed.op, prices.ik)
   if (bound === null) return fail(deps, 'not_configured', MESSAGES.notConfigured)
+  // A price of 0 with the cap above 0 would charge nothing for every lookup, so the cap could never be reached. The
+  // placeholder prices in the repository are 0 and the shipped cap is 0; a cap above 0 needs a real price first.
+  if (bound === 0 && auth.limits.ikSpendCapMicroUsdPerAccount > 0) {
+    return fail(deps, 'not_configured', MESSAGES.notConfigured)
+  }
 
   let claimed: IkClaimResult
   try {
@@ -162,9 +164,20 @@ export const handleIk: HandleIk = async (req, env, deps, op) => {
   }
   if (!claimed.ok) return fail(deps, 'ik_cap_reached', MESSAGES.capReached)
 
-  const looked = await lookup(ik, parsed)
-  const settledAt = chargedSomething(looked) ? bound : 0
-  await settle(deps, ledger, claimed.reservation, settledAt)
+  /**
+   * The paid operation is ONE bounded promise: the lookup and its one settlement, on every path. It is registered
+   * with waitUntil BEFORE it is awaited, because Cloudflare can cancel a request's outstanding work when the client
+   * disconnects, and a promise registered up front is not left unregistered while the lookup is in flight. The lookup
+   * keeps its own timeout and never takes the client's abort signal.
+   */
+  const paid: Promise<{ looked: Looked; settledAt: number }> = (async () => {
+    const looked = await lookup(ik, parsed)
+    const settledAt = chargedSomething(looked) ? bound : 0
+    await settle(ledger, claimed.reservation, settledAt)
+    return { looked, settledAt }
+  })()
+  deps.waitUntil(paid.catch(() => undefined))
+  const { looked, settledAt } = await paid
 
   if (looked.kind === 'failed') {
     return looked.reason === 'timeout'

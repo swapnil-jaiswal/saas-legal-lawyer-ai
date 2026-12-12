@@ -215,9 +215,34 @@ describe('handleModel: settlement', () => {
   })
 
   it('only a proven unbilled failure releases the reservation', async () => {
-    const s = setup({ outcome: { ok: false, kind: 'http_error', status: 529, retryable: true, billing: 'none' } })
+    // The one documented unbilled outcome is a complete refusal before output (signatures.ts:149-151). It is the only
+    // outcome the adapter reports as billing 'none' now, so this is what exercises the route's release path.
+    const s = setup({ outcome: { ok: false, kind: 'refusal', status: 200, retryable: false, billing: 'none' } })
     const r = await run(s)
     expect(r.status).toBe(502)
     expect(s.ledger.release).toHaveBeenCalledWith((await res1(s).value).reservation); expect(s.ledger.settle).not.toHaveBeenCalled()
+  })
+
+  it('an HTTP error from the adapter settles in full, never releases', async () => {
+    const s = setup({ outcome: { ok: false, kind: 'http_error', status: 529, retryable: true, billing: 'unknown' } })
+    expect((await run(s)).status).toBe(502)
+    expect(s.ledger.settle).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1', microUsd: 5000 }), 5000)
+    expect(s.ledger.release).not.toHaveBeenCalled()
+  })
+
+  // The paid work is one bounded promise that is registered with waitUntil BEFORE it is awaited, so a client that goes
+  // away cannot stop the settlement (Cloudflare may cancel outstanding work on disconnect).
+  it('registers the paid operation with waitUntil before the upstream call finishes', async () => {
+    let open = (): void => undefined
+    const gate = new Promise<void>((r) => { open = r })
+    const s = setup({ deps: { callAnthropic: vi.fn(async () => { await gate; return success }) } })
+    const answered = handleModel(req(bodies.draft_section), env, s.deps)
+    await vi.waitFor(() => expect(s.deps.callAnthropic).toHaveBeenCalled())
+    expect(s.deps.waitUntil).toHaveBeenCalledTimes(1)   // registered while the call is still in flight
+    expect(s.ledger.settle).not.toHaveBeenCalled()
+    open()
+    expect((await answered).status).toBe(200)
+    expect(s.deps.waitUntil).toHaveBeenCalledTimes(1)   // exactly one registration on the whole path
+    expect(s.ledger.settle).toHaveBeenCalledTimes(1)
   })
 })

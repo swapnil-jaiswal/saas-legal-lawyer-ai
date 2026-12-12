@@ -15,6 +15,7 @@ export interface Env {
   /** Secrets, stage 2 and 3. Absent until the owner sets them. */
   ANTHROPIC_API_KEY?: string
   INDIAN_KANOON_API_TOKEN?: string
+  /** Plain variables in wrangler.toml [vars], not secrets: prices and configuration are not keys. */
   PRICES_JSON?: string
   /** Private deployment configuration. Missing or invalid values disable the affected route. */
   MODEL_CONFIG_JSON?: string

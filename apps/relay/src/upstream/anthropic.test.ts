@@ -118,16 +118,32 @@ describe('callAnthropic outcomes', () => {
     expect(o).toMatchObject({ kind: 'bad_response', billing: 'unknown' }); clean(o)
   })
 
-  it('429 with a rate_limit_error body is retryable and unbilled', async () => {
+  // Contract (signatures.ts:149-152): a complete refusal is the one documented unbilled outcome. "Generic HTTP error
+  // billing is unverified: never infer free from status or retryability", so an error body that names a rejection is
+  // still unknown billing, and the route settles the reserved amount in full.
+  it('429 with a rate_limit_error body is retryable and settles in full (billing unknown)', async () => {
     const { fetchImpl, deps } = setup(json(429, { type: 'error', error: { type: 'rate_limit_error', message: LEAK } }))
     const o = failed(await callAnthropic(call(), deps))
-    expect(o).toMatchObject({ kind: 'http_error', status: 429, retryable: true, billing: 'none' })
+    expect(o).toMatchObject({ kind: 'http_error', status: 429, retryable: true, billing: 'unknown' })
     expect(fetchImpl).toHaveBeenCalledTimes(1); clean(o)
   })
 
-  it('529 with an overloaded_error body is retryable and unbilled', async () => {
+  it('529 with an overloaded_error body is retryable and settles in full (billing unknown)', async () => {
     const { deps } = setup(json(529, { type: 'error', error: { type: 'overloaded_error', message: LEAK } }))
-    expect(failed(await callAnthropic(call(), deps))).toMatchObject({ kind: 'http_error', status: 529, retryable: true, billing: 'none' })
+    expect(failed(await callAnthropic(call(), deps))).toMatchObject({ kind: 'http_error', status: 529, retryable: true, billing: 'unknown' })
+  })
+
+  it.each(['invalid_request_error', 'authentication_error', 'permission_error', 'not_found_error', 'request_too_large',
+    'something_new'])('an HTTP error naming %s is never inferred as free', async (type) => {
+    const { deps } = setup(json(400, { type: 'error', error: { type, message: LEAK } }))
+    const o = failed(await callAnthropic(call(), deps))
+    expect(o).toMatchObject({ kind: 'http_error', billing: 'unknown' }); clean(o)
+  })
+
+  it('an HTTP error that also reports token counts settles on the counted usage', async () => {
+    const { deps } = setup(json(400, { type: 'error', error: { type: 'invalid_request_error', message: LEAK }, usage }))
+    expect(failed(await callAnthropic(call(), deps))).toMatchObject({ kind: 'http_error', billing: 'usage',
+      usage: { inputTokens: 120, outputTokens: 34 } })
   })
 
   it('429 without a proving error body is retryable but billing unknown', async () => {
@@ -161,6 +177,19 @@ describe('callAnthropic outcomes', () => {
     const { deps } = setup(textReply('', 'refusal', { stop_details: { type: 'refusal', category: null, explanation: LEAK } }))
     const o = failed(await callAnthropic(call(), deps))
     expect(o).toMatchObject({ kind: 'refusal', billing: 'none' }); clean(o)
+  })
+
+  // Only a complete, documented refusal proves a call was free. A refusal reply with no readable stop_details is
+  // incomplete, so its billing is unknown and the route settles the reserved amount in full.
+  it.each([
+    ['no stop_details', { stop_reason: 'refusal' }],
+    ['stop_details of the wrong type', { stop_reason: 'refusal', stop_details: 'refusal' }],
+    ['details of another type', { stop_reason: 'refusal', stop_details: { type: 'end_turn', category: null } }],
+    ['an unreadable category', { stop_reason: 'refusal', stop_details: { type: 'refusal', category: 7 } }],
+  ])('an incomplete refusal (%s) settles in full', async (_label, extra) => {
+    const { deps } = setup(json(200, { type: 'message', role: 'assistant', content: [], usage, ...extra }))
+    const o = failed(await callAnthropic(call(), deps))
+    expect(o).toMatchObject({ kind: 'refusal', billing: 'unknown' }); clean(o)
   })
 
   it.each(['bio', 'frontier_llm', 'reasoning_extraction'])('a pre-output %s refusal is billed', async (category) => {

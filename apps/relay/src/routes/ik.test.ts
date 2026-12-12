@@ -106,6 +106,24 @@ describe('handleIk: refusals before any lookup', () => {
     expect(r.status).toBe(429); expect(r.json.error?.code).toBe('ik_cap_reached'); expect(s.ik.doc).not.toHaveBeenCalled()
   })
 
+  // A price of 0 with the cap above 0 would charge nothing for every lookup: the cap could never be reached. That is a
+  // configuration slip, so the route refuses it as not_configured before any claim, like the other missing values.
+  it('a lookup price of 0 with a cap above 0 is 503 not_configured and claims nothing', async () => {
+    const s = setup({ deps: { ikCost: vi.fn(() => 0) } }); const r = await run(s, 'doc')
+    expect(r.status).toBe(503); expect(r.json.error?.code).toBe('not_configured')
+    expect(s.ledger.claimIk).not.toHaveBeenCalled(); expect(s.ik.doc).not.toHaveBeenCalled(); expect(s.deps.waitUntil).not.toHaveBeenCalled()
+  })
+
+  it('a lookup price of 0 with the cap at 0 is left to the ledger, not refused as a price error', async () => {
+    const off = { ...limits, ikSpendCapMicroUsdPerAccount: 0 }
+    const s = setup({ deps: { ikCost: vi.fn(() => 0) }, auth: { ok: true, email: 'advocate@example.com', account: ACCOUNT,
+      month: MONTH, record: record(), limits: off, countsNew: false, reservation: null } })
+    const r = await run(s, 'doc')
+    // Cap 0 refuses every lookup inside claimIk (the real ledger answers 429 ik_cap_reached); the price rule is for a
+    // cap above 0 only, so here the claim is made.
+    expect(r.status).not.toBe(503); expect(s.ledger.claimIk).toHaveBeenCalledWith(ACCOUNT, MONTH, 0, off)
+  })
+
   it('a rejected claimIk or a null ledger is 503 upstream_unavailable and no upstream call', async () => {
     const s = setup({ claim: new Error('down') }); const r = await run(s, 'meta')
     expect(r.status).toBe(503); expect(r.json.error?.code).toBe('upstream_unavailable'); expect(s.ik.meta).not.toHaveBeenCalled()
@@ -174,5 +192,24 @@ describe('handleIk: lookup and settlement', () => {
 
   it('writes nothing to KV', async () => {
     await run(setup(), 'search'); expect(vi.mocked(env.ARZI_KV.put)).not.toHaveBeenCalled()
+  })
+
+  // The lookup and its settlement are one bounded promise, registered with waitUntil BEFORE it is awaited, so a client
+  // that goes away cannot stop the settlement (Cloudflare may cancel outstanding work on disconnect).
+  it('registers the paid operation with waitUntil before the lookup finishes', async () => {
+    let open = (): void => undefined
+    const gate = new Promise<void>((r) => { open = r })
+    const ik = fakeIk()
+    ik.doc = vi.fn(async (): Promise<IkUpstream<{ meta: typeof meta; text: string }>> =>
+      { await gate; return { kind: 'found', value: { meta, text: 'First' } } })
+    const s = setup({ deps: { ik } })
+    const answered = handleIk(req('doc', bodies.doc), env, s.deps, 'doc')
+    await vi.waitFor(() => expect(ik.doc).toHaveBeenCalled())
+    expect(s.deps.waitUntil).toHaveBeenCalledTimes(1)   // registered while the lookup is still in flight
+    expect(s.ledger.settle).not.toHaveBeenCalled()
+    open()
+    expect((await answered).status).toBe(200)
+    expect(s.deps.waitUntil).toHaveBeenCalledTimes(1)   // exactly one registration on the whole path
+    expect(s.ledger.settle).toHaveBeenCalledTimes(1)
   })
 })
