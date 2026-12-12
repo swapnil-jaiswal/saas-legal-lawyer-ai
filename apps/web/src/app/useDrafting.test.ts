@@ -42,7 +42,9 @@ const deferred = <T,>() => {
   return { promise, resolve };
 };
 
-const setup = (o: { matter?: MatterBodyV1; signal?: AbortSignal } = {}) => {
+const setup = (o: { matter?: MatterBodyV1; signal?: AbortSignal;
+  passageText?: (authorityId: string, passageId: string) => string | null;
+  passageState?: (authorityId: string, passageId: string) => 'available' | 'changed' | 'unreadable' | 'unread' } = {}) => {
   const sectionCall = deferred<DraftingResult>();
   const extractCall = deferred<DraftingResult>();
   const runSectionFn = vi.fn(() => sectionCall.promise);
@@ -55,7 +57,7 @@ const setup = (o: { matter?: MatterBodyV1; signal?: AbortSignal } = {}) => {
   const options = (matter: MatterBodyV1): DraftingOptions => ({
     matterId: 'd1', matter, template: DEFAULT_TEMPLATE, runSectionFn, runExtractFn, core,
     client: { call: vi.fn() }, deps: { build, now: () => AT, newId: () => `id-${++n}` },
-    passageText: () => null, editWith, signal: o.signal,
+    passageText: o.passageText ?? (() => null), passageState: o.passageState, editWith, signal: o.signal,
   });
   const view = renderHook(({ matter }: { matter: MatterBodyV1 }) => useDrafting(options(matter)),
     { initialProps: { matter: o.matter ?? sent() } });
@@ -161,6 +163,60 @@ describe('useDrafting: one section', () => {
     });
     expect(t.current().bareFacts).toBe('before the call');
     expect(t.result.current.error).toBeNull();
+  });
+});
+
+describe('useDrafting: one call at a time (point 4)', () => {
+  it('says why "Confirm and send" cannot run while the facts are being read, and sends nothing', async () => {
+    const t = setup();
+    act(() => t.result.current.generate('facts'));
+    await act(async () => { void t.result.current.extract(); });
+    expect(t.result.current.extracting).toBe(true);
+    expect(t.result.current.busyReason).toMatch(/facts are being read/);
+    await act(async () => { void t.result.current.confirmSend(); });
+    expect(t.runSectionFn).not.toHaveBeenCalled();
+    expect(t.result.current.error).toMatch(/facts are being read out of the order/);
+    await act(async () => { t.extractCall.resolve({ ok: true, matter: sent(), usage, addedQuestions: 0 }); });
+  });
+
+  it('says why the facts cannot be read while a section is being drafted, and sends nothing', async () => {
+    const t = setup();
+    act(() => t.result.current.generate('facts'));
+    await act(async () => { void t.result.current.confirmSend(); });
+    await act(async () => { void t.result.current.extract(); });
+    expect(t.runExtractFn).not.toHaveBeenCalled();
+    expect(t.result.current.error).toMatch(/A section is being drafted/);
+    await act(async () => { t.sectionCall.resolve({ ok: true, matter: sent(), usage, addedQuestions: 0 }); });
+  });
+});
+
+describe('useDrafting: a marked passage whose text is not in hand (point 5)', () => {
+  const withPassages = (): MatterBodyV1 => sent({ authorities: [{
+    authority: { id: 'a1', ikDocId: '4242', title: 'Invented Board v. Invented Clerk', citation: '(2001) 1 INV 1',
+      court: 'Invented High Court', date: '2001-01-01', fetchedAt: AT },
+    source: 'search', addedAt: AT, identity: 'found', passages: [{ id: 'ps1', start: 0, end: 10, sha256: '' }],
+  } as MatterBodyV1['authorities'][number]] });
+
+  it('leaves a changed passage out of the request and says so in the preview', () => {
+    const t = setup({ matter: withPassages(), passageState: () => 'changed' });
+    act(() => t.result.current.generate('facts'));
+    expect(t.result.current.preview?.omitted)
+      .toBe('1 marked passage is not included because its text changed after it was marked.');
+  });
+
+  it('says nothing when every marked passage is in the body', () => {
+    const t = setup({ matter: withPassages(), passageText: () => 'a passage', passageState: () => 'available' });
+    act(() => t.result.current.generate('facts'));
+    expect(t.result.current.preview?.omitted).toBeNull();
+  });
+
+  it('gives each reason once when more than one passage is left out', () => {
+    const two = withPassages();
+    two.authorities[0]!.passages.push({ id: 'ps2', start: 20, end: 30, sha256: '' });
+    const t = setup({ matter: two, passageState: (_a, p) => (p === 'ps1' ? 'changed' : 'unread') });
+    act(() => t.result.current.generate('facts'));
+    expect(t.result.current.preview?.omitted).toBe('1 marked passage is not included because its text changed after it was marked. '
+      + '1 marked passage is not included because it has not been read in this session. Open the Authorities tab to read it.');
   });
 });
 

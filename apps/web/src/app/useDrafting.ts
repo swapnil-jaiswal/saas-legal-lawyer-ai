@@ -28,6 +28,19 @@ const EXTRACT_FAILED = 'The facts could not be read out of the order and facts y
 const NO_REGISTER = 'No party name is in the register yet, so no request can be sent.';
 const PREVIEW_OUT_OF_DATE = 'The matter changed after this preview was made. Make the preview again before sending.';
 const STALE_REASON = 'the facts or the parties changed while this section was drafted';
+// One call at a time: a press that cannot run says why instead of doing nothing.
+const WAIT_FOR_EXTRACTION = 'The facts are being read out of the order. Wait for that to finish, then send this section.';
+const WAIT_FOR_SECTION = 'A section is being drafted. Wait for that to finish before the facts are read.';
+
+/** What this session made of one marked passage, as the authorities side of the app reports it. */
+export type PassageState = 'available' | 'changed' | 'unreadable' | 'unread';
+
+/** Why a marked passage is not in the request, in the advocate's words. */
+const OMIT_REASON: Record<Exclude<PassageState, 'available'>, string> = {
+  changed: 'its text changed after it was marked',
+  unreadable: 'the judgment could not be read in this session',
+  unread: 'it has not been read in this session. Open the Authorities tab to read it',
+};
 
 /** One guarded body that was made for the preview and is not sent until the advocate confirms it. */
 export interface SendPreview {
@@ -38,6 +51,8 @@ export interface SendPreview {
   body: OutgoingBody<'model'>;
   /** The matter the body was built from. Any other body means the preview is out of date. */
   basedOn: MatterBodyV1;
+  /** Marked passages this body leaves out, in plain words, or null when every one is in it. */
+  omitted: string | null;
 }
 
 export interface DraftingOptions {
@@ -51,6 +66,8 @@ export interface DraftingOptions {
   deps: Pick<DraftingDeps, 'build' | 'now' | 'newId'>;
   /** The text of a stored passage, resolved by authority id and passage id. */
   passageText(authorityId: string, passageId: string): string | null;
+  /** What this session made of that passage; 'unread' when its text is not in memory. */
+  passageState?(authorityId: string, passageId: string): PassageState;
   /** Applies a change to the newest body (autosave.editWith), never a whole older one. */
   editWith(change: (current: MatterBodyV1) => MatterBodyV1): void;
   /** Runs after every call that reached the relay, so the usage meter is current. */
@@ -63,6 +80,8 @@ export interface Drafting {
   /** The section being drafted or revised, else null. */
   busy: ModelSectionId | null;
   extracting: boolean;
+  /** Why "Confirm and send" cannot be pressed, in plain words, while another call runs; else null. */
+  busyReason: string | null;
   error: string | null;
   /** The body waiting for "Confirm and send", else null. */
   preview: SendPreview | null;
@@ -80,15 +99,40 @@ export interface Drafting {
   clearError(): void;
 }
 
+/**
+ * The marked passages a request leaves out of itself, said in plain words: one sentence per reason, so
+ * nothing the model was not given is passed over in silence. Null when every marked passage is in it.
+ */
+const omittedText = (m: MatterBodyV1, text: DraftingOptions['passageText'],
+  state: DraftingOptions['passageState']): string | null => {
+  const counts: Record<Exclude<PassageState, 'available'>, number> = { changed: 0, unreadable: 0, unread: 0 };
+  for (const entry of m.authorities) {
+    for (const passage of entry.passages) {
+      if (text(entry.authority.id, passage.id) !== null) continue;
+      const read = state?.(entry.authority.id, passage.id) ?? 'unread';
+      counts[read === 'available' ? 'unread' : read] += 1;
+    }
+  }
+  const parts = (['changed', 'unreadable', 'unread'] as const)
+    .filter((kind) => counts[kind] > 0)
+    .map((kind) => {
+      const n = counts[kind];
+      return `${n} marked passage${n === 1 ? ' is' : 's are'} not included because ${OMIT_REASON[kind]}`;
+    });
+  return parts.length === 0 ? null : `${parts.join('. ')}.`;
+};
+
 export const useDrafting = (o: DraftingOptions): Drafting => {
-  const { matterId, matter, template, runSectionFn, runExtractFn, core, client, deps, passageText, editWith, refreshMe, signal }
-    = o;
+  const { matterId, matter, template, runSectionFn, runExtractFn, core, client, deps, passageText, passageState,
+    editWith, refreshMe, signal } = o;
 
   const [busy, setBusy] = useState<ModelSectionId | null>(null);
   const [extracting, setExtracting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<SendPreview | null>(null);
   const running = useRef(false);
+  // Which call holds `running`: the extraction, or a section. Read by the press that has to wait.
+  const extractingRef = useRef(false);
 
   // The matter the call reads is the newest one: a second call never drafts from a stale body.
   const latest = useRef(matter);
@@ -115,8 +159,9 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       return;
     }
     setError(null);
-    setPreview({ sectionId, instruction, json: built.body.json, body: built.body, basedOn });
-  }, [core, deps, matterId, passageText]);
+    setPreview({ sectionId, instruction, json: built.body.json, body: built.body, basedOn,
+      omitted: omittedText(basedOn, passageText, passageState) });
+  }, [core, deps, matterId, passageText, passageState]);
 
   const generate = useCallback((sectionId: ModelSectionId): void => showPreview(sectionId, null), [showPreview]);
 
@@ -135,7 +180,12 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
 
   const confirmSend = useCallback(async (): Promise<void> => {
     const sending = preview;
-    if (sending === null || running.current) return;
+    if (sending === null) return;
+    // One call at a time, and never a silent press: the advocate is told which call is in the way.
+    if (running.current) {
+      setError(extractingRef.current ? WAIT_FOR_EXTRACTION : WAIT_FOR_SECTION);
+      return;
+    }
     if (latest.current !== sending.basedOn) {
       // The matter moved on: the previewed body no longer describes it, so it is not sent.
       setError(PREVIEW_OUT_OF_DATE);
@@ -176,8 +226,13 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   }, [preview, runSectionFn, matterId, template, passageText, depsOf, editWith, refreshMe, stopped]);
 
   const extract = useCallback(async (): Promise<void> => {
-    if (running.current) return;
+    // The other way round: while a section is being drafted, the facts are not read, and the press says why.
+    if (running.current) {
+      setError(extractingRef.current ? WAIT_FOR_EXTRACTION : WAIT_FOR_SECTION);
+      return;
+    }
     running.current = true;
+    extractingRef.current = true;
     setExtracting(true);
     setError(null);
     const sent = latest.current;
@@ -187,11 +242,13 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     } catch {
       if (!stopped()) setError(EXTRACT_FAILED);
       setExtracting(false);
+      extractingRef.current = false;
       running.current = false;
       return;
     }
     refreshMe?.();
     setExtracting(false);
+    extractingRef.current = false;
     running.current = false;
     if (stopped()) return;
     if (result.ok) {
@@ -205,7 +262,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   const clearError = useCallback((): void => setError(null), []);
 
   return {
-    busy, extracting, error, preview,
+    busy, extracting, busyReason: extracting ? WAIT_FOR_EXTRACTION : null, error, preview,
     previewOutOfDate: preview !== null && matter !== preview.basedOn,
     generate, revise, refreshPreview, confirmSend, cancelPreview, extract, clearError,
   };

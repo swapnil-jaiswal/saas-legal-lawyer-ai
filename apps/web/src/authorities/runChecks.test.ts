@@ -5,6 +5,7 @@ import type { AuthorityEntry, CiteOccurrence } from '@arzi/core/citations';
 import type { MaskMap } from '@arzi/core/masking';
 import type * as M from '@arzi/core/matter';
 import type { BuildOutgoing, CallResult, ChecksCore, IkClient, JudgmentCache, OutgoingBody, RunChecks } from '../contract';
+import { propositionFor } from '@arzi/core/checks';
 import * as mod from './runChecks';
 
 const runChecks: RunChecks = mod.runChecks;
@@ -23,18 +24,9 @@ const MARK = /\{\{cite:([A-Za-z0-9_-]+)#([A-Za-z0-9_-]+)\}\}/g;
 const core: ChecksCore = {
   citeOccurrences: (ps) => ps.flatMap((p) => [...p.text.matchAll(MARK)].map((x, n): CiteOccurrence =>
     ({ key: `${p.id}:${x[1]}#${x[2]}:${n}`, paragraphId: p.id, authorityId: x[1] ?? '', passageId: x[2] ?? '', start: x.index, end: x.index + x[0].length }))),
-  propositionFor: (text, at) => {
-    const before = text.slice(0, Math.max(0, at));
-    let start = 0;
-    for (let i = before.length - 1; i >= 0; i -= 1) {
-      if ('.!?'.includes(text[i] ?? '') && /\s/.test(text[i + 1] ?? '')) { start = i + 1; break; }
-    }
-    let end = text.length;
-    for (let i = Math.max(0, at); i < text.length; i += 1) {
-      if ('.!?'.includes(text[i] ?? '')) { end = i + 1; break; }
-    }
-    return text.slice(start, end).replace(MARK, '').replace(/\s+/g, ' ').replace(/\s+([.,;:!?])/g, '$1').trim();
-  },
+  // The shared rule itself: a marker after the full stop belongs to the sentence before it, and runChecks no
+  // longer puts a second rule of its own beside it.
+  propositionFor,
   identityFromMeta: (_claimed, r) => ({ identity: r.kind === 'found' ? 'found' : r.kind === 'not_found' ? 'not_found' : 'lookup_failed', differingFields: [] }),
   compareQuotation: (quote, source) => (source.replace(/\s+/g, ' ').includes(quote.replace(/\s+/g, ' '))
     ? { exact: true, firstDifferenceAt: null } : { exact: false, firstDifferenceAt: 0 }),

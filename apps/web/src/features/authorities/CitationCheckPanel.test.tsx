@@ -127,6 +127,14 @@ describe('CitationCheckPanel', () => {
     expect(item().getByText(/changed after it was marked/i)).toBeInTheDocument();
   });
 
+  it('disables Recheck on every row while a support check runs, so no press pays twice', () => {
+    setup({ checks: [{ ...check, identity: 'lookup_failed', passageStatus: 'lookup_failed',
+      support: 'not_checked', supportOutcome: 'lookup_failed', quotation: 'not_checked' }],
+    status: () => 'lookup_failed', supportBusy: true, onCheckAll: vi.fn() });
+    expect(item().getByRole('button', { name: 'Recheck' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Check all' })).toBeDisabled();
+  });
+
   it('says a passage could not be read in this session, never that it was found', () => {
     setup({ checks: [{ ...check, passageStatus: 'lookup_failed', quotation: 'not_checked', support: 'not_checked' }],
       passageText: () => null, hasLocatableText: () => false });

@@ -60,6 +60,7 @@ import { allParagraphs } from './matterBody';
 import { useMatterAutosave } from './useMatterAutosave';
 import { useDrafting } from './useDrafting';
 import { useAuthorities } from './useAuthorities';
+import type { Authorities } from './useAuthorities';
 import { createAccountBinding } from './accountBinding';
 import { tabIndexOf, tabStop } from './tabKeys';
 
@@ -270,7 +271,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
 
   // The drafting hook reads passage text from the authorities hook and the authorities hook
   // needs none of the drafting state, so a ref carries the lookup without a second fetch.
-  const passageLookup = useRef<(authorityId: string, passageId: string) => string | null>(() => null);
+  const passageLookup = useRef<Authorities | null>(null);
 
   const drafting = useDrafting({
     matterId: draftId,
@@ -281,7 +282,8 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     core: draftingCore,
     client: model,
     deps: { build: buildOutgoing, now, newId },
-    passageText: (authorityId, passageId) => passageLookup.current(authorityId, passageId),
+    passageText: (authorityId, passageId) => passageLookup.current?.passageFor(authorityId, passageId) ?? null,
+    passageState: (authorityId, passageId) => passageLookup.current?.passageStateOf(authorityId, passageId) ?? 'unread',
     editWith: applyToNewest,
     refreshMe: onRelayCall,
     signal,
@@ -305,7 +307,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     signal,
   });
   // A marked passage is resolved by authority and passage id: a first draft has no citation to look it up by.
-  passageLookup.current = authorities.passageFor;
+  passageLookup.current = authorities;
 
   const edit = useCallback((next: MatterBodyV1): void => {
     autosave.edit(next);
@@ -537,7 +539,9 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
             <SendPreview
               json={drafting.preview.json}
               outOfDate={drafting.previewOutOfDate}
-              busy={drafting.busy !== null}
+              busy={drafting.busy !== null || drafting.extracting}
+              busyReason={drafting.busyReason}
+              omitted={drafting.preview.omitted}
               onConfirm={() => void drafting.confirmSend()}
               onCancel={drafting.cancelPreview}
               onRefresh={drafting.refreshPreview}

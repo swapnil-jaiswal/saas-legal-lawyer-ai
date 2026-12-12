@@ -321,7 +321,7 @@ export const CitationCheckPanel = ({
                     </button>
                   )}
                   {lookupFailed ? (
-                    <button type="button" onClick={() => onRecheck(key)} disabled={busy}>
+                    <button type="button" onClick={() => onRecheck(key)} disabled={busy || supportBusy === true}>
                       Recheck
                     </button>
                   ) : null}

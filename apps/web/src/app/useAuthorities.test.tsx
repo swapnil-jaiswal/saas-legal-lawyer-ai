@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { IkDocResponse, IkMetaResponse, SupportCheckRequest } from '@arzi/core/api';
 import type { CitationCheck, CitationConfirmation, CiteOccurrence } from '@arzi/core/citations';
 import type { MaskMap } from '@arzi/core/masking';
+import { propositionFor } from '@arzi/core/checks';
 import type * as M from '@arzi/core/matter';
 import type { AuthoritiesOptions } from './useAuthorities';
 import { useAuthorities } from './useAuthorities';
@@ -27,18 +28,8 @@ const findUnmasked = (t: string, m: MaskMap) => m.entries.filter((e) => re(e.ori
 const core: ChecksCore = {
   citeOccurrences: (ps) => ps.flatMap((p) => [...p.text.matchAll(MARK)].map((x, n): CiteOccurrence =>
     ({ key: `${p.id}:${x[1]}#${x[2]}:${n}`, paragraphId: p.id, authorityId: x[1] ?? '', passageId: x[2] ?? '', start: x.index, end: x.index + x[0].length }))),
-  propositionFor: (text, at) => {
-    let start = 0;
-    const before = text.slice(0, Math.max(0, at));
-    for (let i = before.length - 1; i >= 0; i -= 1) {
-      if ('.!?'.includes(text[i] ?? '') && /\s/.test(text[i + 1] ?? '')) { start = i + 1; break; }
-    }
-    let end = text.length;
-    for (let i = Math.max(0, at); i < text.length; i += 1) {
-      if ('.!?'.includes(text[i] ?? '')) { end = i + 1; break; }
-    }
-    return text.slice(start, end).replace(MARK, '').replace(/\s+/g, ' ').replace(/\s+([.,;:!?])/g, '$1').trim();
-  },
+  // The shared rule itself, so a proposition asserted here is the one the app hashes and shows.
+  propositionFor,
   identityFromMeta: (_claimed, r) => ({ identity: r.kind === 'found' ? 'found' : r.kind === 'not_found' ? 'not_found' : 'lookup_failed', differingFields: [] }),
   compareQuotation: (quote, source) => (source.includes(quote) ? { exact: true, firstDifferenceAt: null } : { exact: false, firstDifferenceAt: 0 }),
   extractQuotations: () => [],
@@ -171,12 +162,13 @@ describe('useAuthorities: a passage that could not be read this session (point 1
   });
 });
 
-// The paragraph puts the marker after the full stop, so the shared rule finds no sentence holding it and the
-// display fallback (the sentence before it) is all the row can show. That fallback is not part of a fingerprint.
+// The paragraph puts the marker after the full stop: the shared rule attributes it to the sentence before it, and
+// that one string is both what the row shows and what a confirmation hashes.
 const AFTER_STOP = 'It was held that the order was void. {{cite:a1#p1}}';
 const confirmationAfterStop = async (): Promise<CitationConfirmation> => ({
   key: KEY, passageId: 'p1', paragraphId: 'g1', authorityId: 'a1', ikDocId: '123456', confirmedAt: AT,
-  paragraphHash: await hex(AFTER_STOP), propositionHash: await hex(''), passageHash: await hex(SLICE),
+  paragraphHash: await hex(AFTER_STOP), propositionHash: await hex('It was held that the order was void.'),
+  passageHash: await hex(SLICE),
 });
 
 describe('useAuthorities: one snapshot decides the rows and the gate (point 1)', () => {
@@ -361,6 +353,76 @@ describe('useAuthorities: a recheck of one row and the paid check (points 5 and 
       expect(body).toMatchObject({ task: 'support_check', passage: SLICE });
       expect(body.proposition).toContain('[[PARTY_1]]');
     }
+  });
+});
+
+describe('useAuthorities: one press at a time (point 2)', () => {
+  it('counts every key of "Check all" as in progress, so a recheck during it buys nothing twice', async () => {
+    const m = matter(`${paragraphText} Again {{cite:a1#p1}}.`, SLICE);
+    const pending = deferred<CitationCheck[]>();
+    const runner = vi.fn(async (_input: unknown, _deps: unknown): Promise<CitationCheck[]> => pending.promise);
+    const h = await setup({ matter: m, runChecksFn: runner as unknown as RunChecks });
+    const keys = h.result.current.occurrences.map((occurrence) => occurrence.key);
+    expect(keys).toHaveLength(2);
+    act(() => { void h.result.current.checkAll(); });
+    expect(runner).toHaveBeenCalledTimes(1);
+    // A recheck of the second row while "Check all" runs: the same support check would be paid for twice.
+    await act(async () => { await h.result.current.checkSupport(keys[1]!); });
+    expect(runner).toHaveBeenCalledTimes(1);
+    expect(h.result.current.checksError).toMatch(/already running/);
+    await act(async () => { pending.resolve([]); });
+    // Once the run is over, the same press is taken.
+    act(() => { void h.result.current.onRecheck(keys[1]!); });
+    expect(runner).toHaveBeenCalledTimes(2);
+    expect(runner.mock.calls[1]?.[0]).toMatchObject({ only: [keys[1]], support: true });
+  });
+});
+
+describe('useAuthorities: a free run keeps what was paid for (point 3)', () => {
+  it('keeps the support result of a row whose paragraph, proposition and passage have not changed', async () => {
+    const m = matter(paragraphText, SLICE);
+    m.authorities[0]!.passages[0]!.sha256 = await hex(SLICE);
+    const runner = vi.fn(async (input: { matter: M.MatterBodyV1; support: boolean }) => (input.support
+      ? rowsFor(input.matter)
+      : rowsFor(input.matter, { support: 'not_checked', supportOutcome: 'not_run', supportReason: null })));
+    const h = await setup({ matter: m, runChecksFn: runner as unknown as RunChecks, active: true });
+    await waitFor(() => expect(h.result.current.passagesLoaded).toBe(true));
+    await act(async () => { await h.result.current.checkSupport(KEY); });
+    await waitFor(() => expect(h.result.current.checks[0]?.support).toBe('supported'));
+
+    await act(async () => { await h.result.current.runChecksNow(); });
+    await waitFor(() => expect(h.result.current.checks[0]?.identity).toBe('found'));
+    expect(h.result.current.checks[0]?.support).toBe('supported');
+    expect(h.result.current.checks[0]?.supportOutcome).toBe('supports');
+
+    // A changed paragraph is another proposition: the old answer belongs to text that is gone.
+    const changed = matter('It was held that the order was void throughout {{cite:a1#p1}}.', SLICE);
+    changed.authorities[0]!.passages[0]!.sha256 = await hex(SLICE);
+    h.rerender(h.options(changed));
+    await act(async () => { await h.result.current.runChecksNow(); });
+    await waitFor(() => expect(h.result.current.checks[0]?.identity).toBe('found'));
+    expect(h.result.current.checks[0]?.support).toBe('not_checked');
+  });
+});
+
+describe('useAuthorities: a passage travels only when its text still matches (point 5)', () => {
+  it('gives a draft no passage whose stored digest no longer matches', async () => {
+    const m = matter(paragraphText, SLICE);
+    m.authorities[0]!.passages[0]!.sha256 = await hex(CHANGED);
+    const h = await setup({ matter: m, doc: docOk(SLICE), active: true });
+    await waitFor(() => expect(h.result.current.passagesLoaded).toBe(true));
+    expect(h.result.current.passageStateOf('a1', 'p1')).toBe('changed');
+    expect(h.result.current.passageFor('a1', 'p1')).toBeNull();
+    // The row still shows what it read, so the advocate can see what changed.
+    expect(h.result.current.passageText(KEY)).toBe(SLICE);
+  });
+
+  it('gives a draft no passage this session has not read', async () => {
+    const m = matter(paragraphText, SLICE);
+    m.authorities[0]!.passages[0]!.sha256 = await hex(SLICE);
+    const h = await setup({ matter: m });
+    expect(h.result.current.passageStateOf('a1', 'p1')).toBe('unread');
+    expect(h.result.current.passageFor('a1', 'p1')).toBeNull();
   });
 });
 

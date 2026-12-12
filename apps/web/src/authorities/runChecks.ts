@@ -20,7 +20,6 @@ import type * as M from '@arzi/core/matter';
 import type { RunChecks } from '../contract';
 import { envelope, permissionsOf, readEnvelope } from './docPermissions';
 import type { DocPermissions } from './docPermissions';
-import { propositionAt } from './proposition';
 
 /** What one judgment lookup gave back. Kept for the rest of the run, and in the session cache when it may be. */
 type Loaded = { kind: 'found'; meta: IkDocMeta; text: string; permissions: DocPermissions }
@@ -149,7 +148,7 @@ export const runChecks: RunChecks = async (input, deps) => {
     if (only !== null && !only.has(marker.key)) continue;
     if (stopped()) return rows;
     const paragraphText = texts.get(marker.paragraphId) ?? '';
-    const proposition = propositionAt(paragraphText, marker.start, deps.core.propositionFor);
+    const proposition = deps.core.propositionFor(paragraphText, marker.start);
     const entry = entries.get(marker.authorityId);
 
     if (!entry) {

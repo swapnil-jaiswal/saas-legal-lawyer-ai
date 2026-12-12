@@ -17,7 +17,7 @@
 // "Authorities". Autosave: idle 1 s, flush on blur of an edited field, on visibilitychange to hidden and on leave
 // (Close or unmount). Search errors and fetch failures of a judgment show "Lookup failed".
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { DraftRecord } from '@arzi/core/types';
 import type { MatterBodyV1, Party } from '@arzi/core/matter';
 import { DEFAULT_TEMPLATE, type CourtTemplate } from '@arzi/core/template';
@@ -357,6 +357,67 @@ describe('MatterWorkspace: authorities and the download gate', () => {
   };
   const gateText = () => screen.getByRole('region', { name: 'Download check' }).textContent ?? '';
 
+  /** The same one authority and passage, in a paragraph of the caller's choosing, with an optional confirmation. */
+  const authMatterFor = async (para: string, confirmed?: string) => {
+    const m = await authMatter('none');
+    m.sections.grounds!.revisions[0]!.paragraphs[0]!.text = para;
+    if (confirmed !== undefined) {
+      const at = confirmed.indexOf('{{cite');
+      m.confirmations = [{ key: 'g1:a1#ps1:0', passageId: 'ps1', paragraphId: 'g1', authorityId: 'a1', ikDocId: '4242',
+        confirmedAt: NOW, paragraphHash: await sha256Hex(contextText(confirmed)),
+        propositionHash: await sha256Hex(contextText(propositionFor(confirmed, at))),
+        passageHash: await sha256Hex(contextText(PASSAGE)) }];
+    }
+    return m;
+  };
+
+  // The three places a marker can stand: inside the sentence, after its full stop, and twice after it. The
+  // proposition must be one string in each case, the one both the row shows and the confirmation hashes.
+  const MARKER_SHAPES = [
+    'The order is void {{cite:a1#ps1}} for want of notice.',
+    'The order is void for want of notice. {{cite:a1#ps1}}',
+    'The order is void for want of notice. {{cite:a1#ps1}} {{cite:a1#ps1}}',
+  ];
+
+  it('confirms a citation whatever the marker position, and the confirmation stays current', async () => {
+    for (const para of MARKER_SHAPES) {
+      cleanup();
+      const { store } = fakeStore([record({ id: 'd1' }, await authMatterFor(para))]);
+      mount({ store, fetchImpl: ikFetch().impl });
+      // Opening the tab runs the free local checks by itself, so the rows are there before the confirm.
+      await openAuthorities();
+      const list = screen.getByRole('list', { name: 'Citation checks' });
+      const expected = (para.match(/\{\{cite:/g) ?? []).length;
+      await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(expected));
+      await waitFor(() => expect(within(list).getAllByText(/^Overall: Found$/)).toHaveLength(expected));
+
+      for (const button of within(list).getAllByRole('button', { name: 'Confirm' })) {
+        await act(async () => {
+          fireEvent.click(button);
+          await new Promise((r) => setTimeout(r, 400));
+        });
+      }
+      await waitFor(() => expect(gateText()).toContain('Download allowed'), { timeout: 5000 });
+      expect(screen.queryAllByText('Lapsed')).toHaveLength(0);
+      // Still current after the checks and the fingerprints have been computed again from the same text.
+      await act(async () => { await new Promise((r) => setTimeout(r, 800)); });
+      expect(screen.queryAllByText('Lapsed')).toHaveLength(0);
+      expect(screen.getAllByText('Confirmed')).toHaveLength(expected);
+      expect(gateText()).toContain('Download allowed');
+    }
+  }, 40_000);
+
+  it('lapses the confirmation when one word of that sentence changes', async () => {
+    cleanup();
+    const confirmed = 'The order is void for want of notice. {{cite:a1#ps1}}';
+    const edited = 'The order is void for want of notice today. {{cite:a1#ps1}}';
+    const { store } = fakeStore([record({ id: 'd1' }, await authMatterFor(edited, confirmed))]);
+    mount({ store, fetchImpl: ikFetch().impl });
+    await openAuthorities();
+    await waitFor(() => expect(screen.getAllByText('Lapsed').length).toBeGreaterThan(0));
+    expect(gateText()).toContain('Download blocked');
+  });
+
   it('a 502 on search shows Lookup failed', async () => {
     const { store } = fakeStore([record({ id: 'd1' }, matter())]);
     const f = ikFetch(502);
@@ -418,6 +479,45 @@ describe('MatterWorkspace: authorities and the download gate', () => {
     });
     expect(f.calls.filter((c) => c.url.endsWith('/v1/ik/doc')).length).toBeLessThanOrEqual(1);
     expect(JSON.stringify([...rows.values()])).not.toContain('First paragraph of the invented judgment');
+  });
+
+  // The preview says what it leaves out, and one call at a time, through the real workspace wiring.
+  it('says in the preview which marked passage it left out, and the body carries no passage text', async () => {
+    const m = await authMatterFor('The order is void for want of notice. {{cite:a1#ps1}}');
+    const { store } = fakeStore([record({ id: 'd1' }, m)]);
+    mount({ store, fetchImpl: ikFetch().impl });
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('tab', { name: 'Sections' }));
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Generate' })[0]!);
+    const panel = await screen.findByRole('region', { name: 'What will be sent' });
+    // The Authorities tab was never opened, so this session holds no text for the marked passage.
+    expect(panel.textContent).toContain('1 marked passage is not included because it has not been read in this session');
+    expect(panel.querySelector('pre')?.textContent ?? '').not.toContain(PASSAGE);
+  });
+
+  it('disables "Confirm and send" with the reason while the facts are being read', async () => {
+    const { store } = fakeStore([record({ id: 'd1' }, matter({ bareFacts: `${NAME_A} was dismissed.` }))]);
+    let release: (value: Response) => void = () => undefined;
+    const held = new Promise<Response>((resolve) => { release = resolve; });
+    mount({ store, fetchImpl: (async () => held) as unknown as typeof fetch });
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send' })); });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('tab', { name: 'Sections' }));
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Generate' })[0]!);
+    const panel = await screen.findByRole('region', { name: 'What will be sent' });
+    expect(panel.textContent).toContain('The facts are being read out of the order');
+    expect((screen.getByRole('button', { name: 'Confirm and send' }) as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => { release(new Response('{}', { status: 500 })); });
   });
 });
 

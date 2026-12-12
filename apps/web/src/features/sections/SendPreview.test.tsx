@@ -6,7 +6,7 @@ import { SendPreview } from './SendPreview';
 
 const setup = (over: Partial<Parameters<typeof SendPreview>[0]> = {}) => {
   const props = { json: '{"task":"draft_section","maskedText":"[[PARTY_1]] was dismissed."}', outOfDate: false,
-    busy: false, onConfirm: vi.fn(), onCancel: vi.fn(), onRefresh: vi.fn(), ...over };
+    busy: false, busyReason: null, omitted: null, onConfirm: vi.fn(), onCancel: vi.fn(), onRefresh: vi.fn(), ...over };
   const view = render(<SendPreview {...props} />);
   return { ...view, props };
 };
@@ -43,9 +43,23 @@ describe('SendPreview', () => {
     expect(p.props.onConfirm).not.toHaveBeenCalled();
   });
 
+  it('says why it cannot be sent while the facts are being read, and keeps the button disabled', () => {
+    const p = setup({ busy: true,
+      busyReason: 'The facts are being read out of the order. Wait for that to finish, then send this section.' });
+    const confirm = screen.getByRole('button', { name: 'Confirm and send' }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    expect(screen.getByRole('alert').textContent).toContain('The facts are being read out of the order');
+    fireEvent.click(confirm);
+    expect(p.props.onConfirm).not.toHaveBeenCalled();
+  });
+
+  it('says which marked passages the body leaves out', () => {
+    setup({ omitted: '1 marked passage is not included because its text changed after it was marked.' });
+    expect(screen.getByText(/1 marked passage is not included because its text changed after it was marked/)).toBeTruthy();
+  });
+
   it('takes the focus when it opens and gives it back when it goes', () => {
     const opener = document.createElement('button');
-    opener.textContent = 'Generate';
     document.body.appendChild(opener);
     opener.focus();
     const p = setup();

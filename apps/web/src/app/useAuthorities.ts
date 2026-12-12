@@ -48,12 +48,13 @@ import type {
 } from '../contract';
 import { envelope, permissionsOf } from '../authorities/docPermissions';
 import type { DocPermissions } from '../authorities/docPermissions';
-import { propositionAt } from '../authorities/proposition';
 import { allParagraphs } from './matterBody';
 
 export type ViewerStatus = 'loading' | 'ready' | 'lookup_failed' | 'not_found' | 'not_permitted';
 /** What this session made of one marked passage. */
 export type PassageRead = 'available' | 'changed' | 'unreadable';
+/** A passage nothing has been read for yet: the Authorities tab was never opened, so its text is not in memory. */
+export type PassageState = PassageRead | 'unread';
 export type SupportPreview = { ok: true; text: string } | { ok: false; message: string };
 
 export interface AuthoritiesOptions {
@@ -102,6 +103,8 @@ export interface Authorities {
   hasLocatableText(key: string): boolean;
   /** The text of a marked passage, by its own ids: what a first draft sends as its authority passages. */
   passageFor(authorityId: string, passageId: string): string | null;
+  /** What this session made of a marked passage, by its own ids: what a draft leaves out, and why. */
+  passageStateOf(authorityId: string, passageId: string): PassageState;
   onConfirm(key: string): void;
   onRecheck(key: string): void;
   runChecksNow(): Promise<void>;
@@ -115,6 +118,7 @@ const DOC_FAILED = 'Lookup failed';
 const LOOKUP_FAILED = 'Lookup failed';
 const NOT_FOUND = 'That judgment was not found';
 const CHECKS_FAILED = 'The citation check could not be run. Try again.';
+const ALREADY_RUNNING = 'A check is already running. Wait for it to finish before starting another.';
 const PREVIEW_FAILED = 'The app could not prepare this claim to send.';
 
 /** One document this session holds. `text` is null when the service does not allow it to be kept. */
@@ -415,7 +419,7 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
         }
         rows.push({
           occurrence,
-          proposition: propositionAt(paragraph.text, occurrence.start, core.propositionFor),
+          proposition: core.propositionFor(paragraph.text, occurrence.start),
           identity: 'not_checked',
           quotation: 'not_checked',
           support: 'not_checked',
@@ -453,7 +457,7 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
       return {
         occurrence,
         proposition: paragraph === undefined ? ''
-          : propositionAt(paragraph.text, occurrence.start, core.propositionFor),
+          : core.propositionFor(paragraph.text, occurrence.start),
         identity: 'not_checked',
         quotation: 'not_checked',
         support: 'not_checked',
@@ -652,6 +656,15 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
   const occurrenceStart = useCallback((key: string): number =>
     occurrences.find((entry) => entry.key === key)?.start ?? 0, [occurrences]);
 
+  /**
+   * What this session made of a stored passage, by its own ids: 'unread' until the passage has been
+   * read at all. A draft asks this so it can say, in words, which marked passages it left out.
+   */
+  const passageStateOf = useCallback((authorityId: string, passageId: string): PassageState => {
+    const key = `${authorityId}#${passageId}`;
+    return readsRef.current[key] ?? passages.reads[key] ?? 'unread';
+  }, [passages]);
+
   const passageText = useCallback((key: string): string | null => {
     const found = passageOf(key);
     if (found === null) return null;
@@ -661,8 +674,12 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
   const hasLocatableText = useCallback((key: string): boolean =>
     passageText(key) !== null && readStateOf(key) !== 'unreadable', [passageText, readStateOf]);
 
-  const passageFor = useCallback((authorityId: string, passageId: string): string | null =>
-    currentPassageText(authorityId, passageId), [currentPassageText]);
+  const passageFor = useCallback((authorityId: string, passageId: string): string | null => {
+    // Only a passage whose text this session read against its stored digest may travel: a changed or
+    // unread passage is left out of the request instead of being sent as it is.
+    const state = passageStateOf(authorityId, passageId);
+    return state === 'available' ? currentPassageText(authorityId, passageId) : null;
+  }, [currentPassageText, passageStateOf]);
 
   // A confirmation stores confirmedAt, the ids and the three hashes, taken from the text as it is
   // now: the paragraph, the sentence that states the proposition, and the passage it points at.
@@ -701,9 +718,14 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
    * the judgment or the passage stops the result from being shown.
    */
   const run = useCallback(async (only: readonly string[] | undefined, support: boolean): Promise<void> => {
-    const slot = only === undefined ? '*' : only[0] ?? '*';
-    if (inFlight.current.has(slot) || stopped()) return;
-    inFlight.current.add(slot);
+    // Every key this run covers counts as in progress, so a press that would repeat work already paid
+    // for is refused instead of starting a second model call. Nothing is dropped without a word.
+    const slots = only === undefined || only.length === 0 ? ['*'] : [...new Set(only)];
+    if (slots.some((slot) => inFlight.current.has(slot)) || inFlight.current.has('*') || stopped()) {
+      if (!stopped()) setChecksError(ALREADY_RUNNING);
+      return;
+    }
+    for (const slot of slots) inFlight.current.add(slot);
     setChecksError(null);
     try {
       const snapshot = matter;
@@ -733,13 +755,24 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
       setRunRows((current) => {
         const prints = new Map(current.prints);
         for (const [key, print] of next) prints.set(key, print);
+        const before = new Map(current.rows.map((row) => [row.occurrence.key, row]));
         const fresh = new Set(rows.map((row) => row.occurrence.key));
-        return { rows: [...current.rows.filter((row) => !fresh.has(row.occurrence.key)), ...rows], prints };
+        const merged = rows.map((row) => {
+          const key = row.occurrence.key;
+          const prior = before.get(key);
+          // A free run reports no support. A paid answer already held for the same print (paragraph,
+          // proposition, passage) is kept, so nothing the advocate paid for is thrown away by a local run.
+          if (support || prior === undefined || prior.supportOutcome === 'not_run') return row;
+          const was = current.prints.get(key);
+          if (was === undefined || next.get(key) !== was) return row;
+          return { ...row, support: prior.support, supportReason: prior.supportReason, supportOutcome: prior.supportOutcome };
+        });
+        return { rows: [...current.rows.filter((row) => !fresh.has(row.occurrence.key)), ...merged], prints };
       });
     } catch {
       if (!stopped()) setChecksError(CHECKS_FAILED);
     } finally {
-      inFlight.current.delete(slot);
+      for (const slot of slots) inFlight.current.delete(slot);
     }
   }, [runChecksFn, matterId, matter, ik, cache, model, build, core, now, signal, refreshMe, entries, currentPassageText, stopped]);
 
@@ -790,7 +823,7 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     const passage = passageText(key);
     if (paragraph === undefined || passage === null) return { ok: false, message: PREVIEW_FAILED };
     const request: SupportCheckRequest = { task: 'support_check', matterId,
-      requestId: `preview-${occurrenceStart(key)}`, proposition: propositionAt(paragraph.text, occurrenceStart(key), core.propositionFor),
+      requestId: `preview-${occurrenceStart(key)}`, proposition: core.propositionFor(paragraph.text, occurrenceStart(key)),
       passage };
     const body = build('model', request, map);
     return body.ok ? { ok: true, text: body.body.json } : { ok: false, message: body.message };
@@ -826,6 +859,7 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     passageText,
     hasLocatableText,
     passageFor,
+    passageStateOf,
     onConfirm,
     onRecheck,
     runChecksNow,
