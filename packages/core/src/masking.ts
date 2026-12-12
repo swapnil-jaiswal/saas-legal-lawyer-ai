@@ -330,37 +330,51 @@ export function findUnmasked(text: string, map: MaskMap): string[] {
 // Matching is whole-word, case-insensitive, longest first, on NFC text on both sides; the words of a name may be
 // joined by whitespace or by '.', '-', '_' or '/', and a mark or a zero-width joiner never ends a word.
 // The possessive 's stays outside the token; unmask restores the first entry for each token.
-// n = 1.. over ALL parties by order; aliases share the token; blank names and aliases are skipped.
+// n = 1.. over ALL parties by order; aliases share the token; blank names and aliases are skipped. A relative named
+// inside an entry ("s/o", "w/o") follows after the last party with a number of their own.
 // The same map feeds maskDeep and the last guard (findUnmasked); the guard is the stronger of the two, so what the
 // masker cannot reach is still refused.
 const TITLE = '(?:shri|sri|shree|smt|shrimati|srimati|km|kumari|mr|mrs|ms|miss|dr|prof|late|master|adv|justice|\u0936\u094d\u0930\u0940|\u0936\u094d\u0930\u0940\u092e\u0924\u0940|\u0938\u094d\u0935|\u0921\u0949|\u0915\u0941\u092e\u093e\u0930\u0940)';
 const LEADING_TITLES = new RegExp(`^(?:${TITLE}(?:\\.\\s*|\\s+))+`, 'iu');
-// "Mirel Tandakar @ Miru", "Mirel Tandakar s/o Rovan Selk": one field, more than one name of people.
-const NAME_JOINT = /\s*@\s*|\s+(?:alias|urf|\u0909\u0930\u094d\u092b|[sdwcr]\s?\/\s?o\.?|(?:son|daughter|wife|widow)\s+of)\s+|\s*[,(]\s*(?=(?:alias|urf|[sdwcr]\s?\/\s?o)\b)/iu;
+// One register field can hold more than the name: "Smt. Mirel Tandakar @ Miru, w/o Rovan Selk, r/o Lucknow".
+const ALIAS_JOINT = /\s*@\s*|[\s,(]+(?:alias|urf|उर्फ)\s+/iu;
+const RELATION_JOINT = /[\s,(]+(?:[sdwh]\s?\/\s?o\.?|(?:son|daughter|wife|husband|widow)\s+of|through|[cr]\s?\/\s?o\.?|resident\s+of|aged)\s+/iu;
+const RELATIVE = /[\s,(]+(?:[sdwh]\s?\/\s?o\.?|(?:son|daughter|wife|husband|widow)\s+of)\s+/iu;
 
-/** The plain names inside a register entry, without titles and split at "@", "alias" and "s/o". */
-const plainNamesIn = (typed: string): string[] =>
-  collapse(typed).split(NAME_JOINT).map((part) => (part ?? '').replace(/^(?:alias|urf|[sdwcr]\s?\/\s?o\.?)\s+/iu, '').replace(LEADING_TITLES, '').replace(/[),\s]+$/u, '').trim())
-    .filter((part) => part !== '' && part !== collapse(typed) && Array.from(lettersOf(part)).length >= 3);
+const plainName = (text: string): string =>
+  text.replace(LEADING_TITLES, '').replace(/^[(\s,]+|[),\s]+$/gu, '').trim();
+const longEnough = (name: string): boolean => Array.from(lettersOf(name)).length >= 3;
+
+/** The party's own names inside a register entry: without titles, without relatives and address, split at "@" and "alias". */
+const ownNamesIn = (typed: string): string[] =>
+  (collapse(typed).split(RELATION_JOINT)[0] ?? '').split(ALIAS_JOINT).map(plainName).filter(longEnough);
+
+/** The father, husband or wife that a register entry names. They are other people, so never the party's token. */
+const relativesIn = (typed: string): string[] =>
+  collapse(typed).split(RELATIVE).slice(1)
+    .map((part) => plainName((part.split(RELATION_JOINT)[0] ?? '').split(/\s*[,;(]/u)[0] ?? '')).filter(longEnough);
 
 export function buildMaskMapFromParties(parties: Pick<Party, 'id' | 'name' | 'aliases' | 'order'>[]): MaskMap;
 export function buildMaskMapFromParties(parties: Pick<Party, 'id' | 'name' | 'aliases' | 'order'>[]): MaskMap {
   const ordered = parties.slice().sort((a, b) => a.order - b.order);
   const entries: MaskEntry[] = [];
   const seen = new Set<string>();
-  ordered.forEach((party, index) => {
-    const token = tokenFor(index + 1);
-    const typed = [party.name, ...party.aliases].map((raw) => raw ?? '');
-    // As typed first: the first entry of a token is what unmask puts back.
-    for (const raw of [...typed, ...typed.flatMap(plainNamesIn)]) {
-      const original = collapse(raw);
-      if (original === '') continue;
-      const key = keyOf(original);
-      if (key === '' || seen.has(key)) continue;
-      seen.add(key);
-      entries.push({ original, token });
-    }
-  });
+  const add = (raw: string, token: string): boolean => {
+    const original = collapse(raw);
+    const key = original === '' ? '' : keyOf(original);
+    if (key === '' || seen.has(key)) return false;
+    seen.add(key);
+    entries.push({ original, token });
+    return true;
+  };
+  const typedOf = (party: Pick<Party, 'name' | 'aliases'>): string[] => [party.name, ...party.aliases].map((raw) => raw ?? '');
+  // Every name as typed comes first: unmask puts back the first entry of a token, and a name that was worked out from
+  // one party's field never takes the name of another party.
+  ordered.forEach((party, index) => { for (const raw of typedOf(party)) add(raw, tokenFor(index + 1)); });
+  ordered.forEach((party, index) => { for (const raw of typedOf(party).flatMap(ownNamesIn)) add(raw, tokenFor(index + 1)); });
+  // A relative who is no party gets a token of their own after the parties, so they stay hidden and stay themselves.
+  let next = ordered.length + 1;
+  for (const raw of ordered.flatMap(typedOf).flatMap(relativesIn)) if (add(raw, tokenFor(next))) next += 1;
   return { entries };
 }
 

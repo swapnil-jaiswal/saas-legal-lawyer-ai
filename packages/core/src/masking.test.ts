@@ -651,7 +651,7 @@ describe('the forms a name takes in ordinary drafting', () => {
     ['Mirel Tandakar @ Miru', 'Mirel Tandakar was dismissed.'],
     ['Mirel Tandakar @ Miru', 'Then Miru replied.'],
     ['Mirel Tandakar alias Miru', 'Then Miru replied.'],
-    ['Mirel Tandakar S/o Rovan Selk', 'Rovan Selk is the father.'],
+    ['Mirel Tandakar r/o Lucknow', 'Mirel Tandakar was dismissed.'],
     ['Mirel Tandakar, s/o Rovan Selk', 'Mirel Tandakar was dismissed.'],
     ["Nerin D'Sorvil", 'Nerin D\u2019Sorvil was dismissed.'],
     ['Nerin D\u2019Sorvil', "Nerin D'Sorvil was dismissed."],
@@ -659,6 +659,36 @@ describe('the forms a name takes in ordinary drafting', () => {
     const map = party(registered)
     expect(leaves(text, map)).toBe('masked')
     expect(unmask(maskDeep(text, map), map)).toContain(registered)
+  })
+
+  const register = (...names: string[]) => buildMaskMapFromParties(names.map((name, order) => ({ id: 'p' + String(order), name, aliases: [], order })))
+
+  it('keeps a relative who is named in an entry apart from the party', () => {
+    const map = register('Mirel Tandakar s/o Late Shri Joran Tandakar, r/o Lucknow')
+    const text = 'Joran Tandakar is the father. The Lucknow Bench heard Mirel Tandakar.'
+    expect(mask(text, map)).toBe('[[PARTY_2]] is the father. The Lucknow Bench heard [[PARTY_1]].')
+    expect(unmask(mask('Joran Tandakar is the father.', map), map)).toBe('Joran Tandakar is the father.')
+  })
+
+  it('leaves a party who is also the husband or the father of another one their own number', () => {
+    const map = register('Smt. Sita Varrow w/o Rovan Selk', 'Rovan Selk')
+    expect(mask('Sita Varrow and Rovan Selk', map)).toBe('[[PARTY_1]] and [[PARTY_2]]')
+    expect(unmask('[[PARTY_2]]', map)).toBe('Rovan Selk')
+  })
+
+  it('gives a father whom two parties share one number of his own', () => {
+    const map = register('Anil Varrow s/o Joran Chand', 'Sunil Varrow son of Joran Chand')
+    expect(mask('Sunil Varrow, son of Joran Chand, is the brother of Anil Varrow', map))
+      .toBe('[[PARTY_2]], son of [[PARTY_3]], is the brother of [[PARTY_1]]')
+    expect(unmask('[[PARTY_3]]', map)).toBe('Joran Chand')
+  })
+
+  it.each(['The State of U.P. through Secretary, Home', 'Union of India', 'M/s Zorvan Traders', 'District Magistrate, Lucknow',
+    'Board of Revenue, U.P. at Lucknow'])('adds no stray word for an office or a firm: %s', (name) => {
+    const ordinary = 'The Secretary, the Magistrate and the Board at Lucknow heard the traders of India.'
+    const map = register(name)
+    expect(mask(ordinary, map)).toBe(ordinary)
+    expect(findUnmasked(ordinary, map)).toEqual([])
   })
 
   it.each(['The petitionerMirel Tandakar was dismissed.', 'Mirel Tandakarson of Rovan', 'Mirel Tandakar1 was dismissed.',
