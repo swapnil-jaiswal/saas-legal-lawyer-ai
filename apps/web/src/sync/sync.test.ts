@@ -60,16 +60,25 @@ const fakeStore = (initial: DraftRecord[]) => {
   return { store, rows };
 };
 
+// Files never change: upload creates a new one, remove deletes one, so a later run sees what an earlier one left.
 const fakeDrive = (remote: { file: RemoteDraftFile; record: DraftRecord }[]) => {
+  const files = remote;
   const drive = {
-    listRemote: vi.fn(async () => remote.map((x) => x.file)),
+    listRemote: vi.fn(async () => files.map((x) => x.file)),
     download: vi.fn(async (fileId: string): Promise<DraftRecord | null> => {
-      const hit = remote.find((x) => x.file.fileId === fileId);
+      const hit = files.find((x) => x.file.fileId === fileId);
       if (!hit) throw new Error('no such file');
       return hit.record;
     }),
-    upload: vi.fn(async (r: DraftRecord) => remoteOf(r, `f-new-${r.meta.id}`)),
-    remove: vi.fn(async (_fileId: string) => undefined),
+    upload: vi.fn(async (r: DraftRecord) => {
+      const file = remoteOf(r, `f-new-${r.meta.id}`);
+      files.push({ file, record: r });
+      return file;
+    }),
+    remove: vi.fn(async (fileId: string) => {
+      const index = files.findIndex((x) => x.file.fileId === fileId);
+      if (index >= 0) files.splice(index, 1);
+    }),
     accountEmail: vi.fn(async () => 'advocate@example.com'),
   } satisfies DriveApi;
   return drive;
@@ -1069,12 +1078,19 @@ const reallyAhead = (a: DraftRecord, b: DraftRecord): boolean =>
 
 const identical = (a: DraftRecord, b: DraftRecord): boolean => JSON.stringify(a) === JSON.stringify(b);
 
-/** The records the rule lets survive: no other original holds the same record or is really ahead of it. */
+/**
+ * The records the rule lets survive: no other original holds the same record, and one is really ahead only of a
+ * record that shares its counts with no different text of this set (a possible double copy).
+ */
 const survivors = (records: DraftRecord[]): DraftRecord[] => {
+  const contested = (record: DraftRecord): boolean =>
+    records.some(
+      (other) => other !== record && sameVector(other.meta.versions, record.meta.versions) && !identical(other, record),
+    );
   const kept: DraftRecord[] = [];
   for (const record of records) {
     if (kept.some((earlier) => identical(earlier, record))) continue;
-    if (records.some((other) => other !== record && reallyAhead(other, record))) continue;
+    if (!contested(record) && records.some((other) => other !== record && reallyAhead(other, record))) continue;
     kept.push(record);
   }
   return kept;
@@ -1083,7 +1099,72 @@ const survivors = (records: DraftRecord[]): DraftRecord[] => {
 const liveTexts = (rows: Map<string, DraftRecord>): string[] =>
   [...rows.values()].filter((r) => !r.meta.deleted).map((r) => String(r.body.text)).sort();
 
+/** The texts a fake Drive holds after a run: the files it lists are the ones left, uploads and removals included. */
+const driveTexts = (files: { file: RemoteDraftFile; record: DraftRecord }[]): string[] =>
+  files.map(({ record }) => String(record.body.text)).sort();
+
 describe('one draft with several concurrent records', () => {
+  it('keeps both edits when two versions share the same counts', async () => {
+    // After a browser profile is rolled back two texts carry the same {device: 4}, and a third record {device: 5}
+    // is numerically ahead of both. Nothing says that third record ever saw either text, so neither may be dropped.
+    const all = () => [rec('d1', { device: 4 }, 'note A'), rec('d1', { device: 4 }, 'note B'), rec('d1', { device: 5 }, 'note C')];
+    const everyText = ['note A', 'note B', 'note C'];
+
+    for (const localIndex of [0, 1, 2]) {
+      for (const reversed of [false, true]) {
+        const records = all();
+        const local = records[localIndex]!;
+        const others = records.filter((_, i) => i !== localIndex);
+        if (reversed) others.reverse();
+        const files = others.map((record, i) => ({ file: remoteOf(record, `f${i + 1}`), record }));
+        const { store, rows } = fakeStore([local]);
+        const drive = fakeDrive(files);
+        let seq = 0;
+        const where = `local ${localIndex}, reversed ${reversed}`;
+        const report = await syncDrafts(store, drive, mergeDrafts, now, () => `shared-${(seq += 1)}`);
+        // Every text that may not be dropped still exists, locally and on Drive.
+        expect(liveTexts(rows), where).toEqual(everyText);
+        expect(driveTexts(files), where).toEqual(everyText);
+        // The equal pair meets first and makes one copy; the record that was ahead meets the result, which
+        // keeps the third text as its own copy.
+        expect(report.conflictCopies, where).toHaveLength(2);
+        // A second sync over the same files changes nothing.
+        const before = JSON.stringify([...rows]);
+        const again = await syncDrafts(store, drive, mergeDrafts, now, () => `shared-${(seq += 1)}`);
+        expect(again.conflictCopies, where).toEqual([]);
+        expect(liveTexts(rows), where).toEqual(everyText);
+        expect(JSON.stringify([...rows]), where).toBe(before);
+      }
+    }
+
+    // Two devices that meet the same set end equal, every text stays on Drive, and a second sync changes nothing.
+    for (const localIndex of [0, 1, 2]) {
+      const records = all();
+      const shared = sharedDrive();
+      for (const record of records) shared.add(record);
+      shared.tracked.push(...everyText);
+      const a = honestStore([records[localIndex]!]);
+      const b = honestStore([records[(localIndex + 1) % 3]!]);
+      const runOn = async (dev: Dev, rows: Map<string, DraftRecord>) => {
+        const d = device(dev, rows, shared, free);
+        return syncDrafts(d.store, d.drive, mergeDrafts, clock, d.newId);
+      };
+      const where = `local ${localIndex}`;
+      await runOn('A', a.rows);
+      await runOn('B', b.rows);
+      await runOn('A', a.rows);
+      await runOn('B', b.rows);
+      checkNothingLost({ shared, a, b, texts: everyText });
+      expect(texts(b.rows).sort(), where).toEqual(everyText);
+      for (const [dev, rows] of [['A', a.rows], ['B', b.rows]] as const) {
+        const before = JSON.stringify([...rows]);
+        const report = await runOn(dev, rows);
+        expect(report, `${where}, second sync on ${dev}`).toEqual({ uploaded: 0, downloaded: 0, conflictCopies: [] });
+        expect(JSON.stringify([...rows]), `${where}, second sync on ${dev}`).toBe(before);
+      }
+    }
+  });
+
   it('keeps the local record and two concurrent Drive records in every order', async () => {
     const all = () => [rec('d1', { a: 2 }, 'note A'), rec('d1', { b: 2 }, 'note B'), rec('d1', { a: 1, b: 1 }, 'note C')];
     for (const localIndex of [0, 1, 2]) {
@@ -1114,6 +1195,9 @@ describe('one draft with several concurrent records', () => {
     const devices = ['dev1', 'dev2', 'dev3', 'dev4'];
     const times = ['2026-12-02T10:00:00.000Z', '2026-12-03T10:00:00.000Z', '2026-12-04T10:00:00.000Z'];
     let seed = 20261213;
+    let sharedCountTrials = 0;
+    let liveTrials = 0;
+    let multiTrials = 0;
     const nextInt = (n: number): number => {
       seed = (seed * 1103515245 + 12345) % 2147483648;
       return seed % n;
@@ -1127,6 +1211,16 @@ describe('one draft with several concurrent records', () => {
           records.push(structuredClone(records[nextInt(i)]!));
           continue;
         }
+        if (i > 0 && nextInt(5) === 0) {
+          // A rolled-back profile or two writers sharing a device id: the same counts, a different text.
+          // Nothing says a record with higher counts ever saw this one, so it may never be dropped.
+          const twin = records[nextInt(i)]!;
+          const record = rec('X', { ...twin.meta.versions }, `text ${i}`);
+          record.meta.deleted = twin.meta.deleted;
+          record.meta.updatedAt = times[nextInt(3)]!;
+          records.push(record);
+          continue;
+        }
         const versions: Record<string, number> = {};
         for (const device of devices) {
           const saved = nextInt(3);
@@ -1134,12 +1228,19 @@ describe('one draft with several concurrent records', () => {
         }
         if (Object.keys(versions).length === 0) versions[devices[nextInt(4)]!] = 1;
         const record = rec('X', versions, `text ${i}`);
-        record.meta.deleted = nextInt(4) === 0;
+        record.meta.deleted = nextInt(3) === 0;
         record.meta.updatedAt = times[nextInt(3)]!;
         records.push(record);
       }
-      const expected = liveTexts(new Map(survivors(records).map((r) => [r.meta.id, r])));
-      expect(expected, `trial ${trial} expected`).toHaveLength(survivors(records).filter((r) => !r.meta.deleted).length);
+      const survived = survivors(records);
+      const expected = survived.filter((r) => !r.meta.deleted).map((r) => String(r.body.text)).sort();
+      if (expected.length >= 2) multiTrials += 1;
+      // The seeded sets must really exercise the rule: some records share counts without sharing text.
+      const sharesCounts = records.some((record) =>
+        records.some((other) => other !== record && sameVector(other.meta.versions, record.meta.versions) && !identical(other, record)),
+      );
+      if (sharesCounts) sharedCountTrials += 1;
+      if (records.some((record) => !record.meta.deleted)) liveTrials += 1;
 
       for (let localIndex = 0; localIndex < count; localIndex += 1) {
         for (const reversed of [false, true]) {
@@ -1179,5 +1280,9 @@ describe('one draft with several concurrent records', () => {
       expect([...a.rows.entries()].sort(), `trial ${trial} devices agree`).toEqual([...b.rows.entries()].sort());
       expect(texts(a.rows).sort(), `trial ${trial} on device A`).toEqual(expected);
     }
+    // The seeded sets really exercised the rule, so the checks above mean something.
+    expect(sharedCountTrials, 'trials whose records share counts but not text').toBeGreaterThan(0);
+    expect(liveTrials, 'trials with a live record').toBeGreaterThan(0);
+    expect(multiTrials, 'trials keeping two live records').toBeGreaterThan(0);
   });
 });

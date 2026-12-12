@@ -110,10 +110,12 @@ const fold = (
 };
 
 /**
- * Phase 1 step 1: the local record and every downloaded one folded into one. A record is dropped only when
- * another record of this set, as read (never a merge result), holds the same record or is really ahead of it;
- * every other record survives, as the winner or as a conflict copy. Records with equal versions meet each
- * other first, because an equal pair has to meet before either side meets one that is ahead.
+ * Phase 1 step 1: the local record and every downloaded one folded into one. A record is dropped only when another
+ * record of this set, as read (never a merge result), holds the same record or is really ahead of it; every other
+ * record survives, as the winner or as a conflict copy. Records with equal versions meet each other first, because an
+ * equal pair has to meet before either side meets one that is ahead. A record whose counts equal those of a record
+ * with a different text is never dropped for a third record being ahead: a higher count does not mean that record saw
+ * the branch this one comes from, so the pair stays, meets first and survives as the winner or as a copy.
  */
 const foldAll = (
   records: DraftRecord[],
@@ -123,10 +125,16 @@ const foldAll = (
 ): { record: DraftRecord | null; copies: DraftRecord[] } => {
   if (records.length === 0) return { record: null, copies: [] };
 
+  // Equal counts and a different text: the same saves written twice, so a possible double copy, never a loss.
+  const contested = (record: DraftRecord): boolean =>
+    records.some(
+      (other) => other !== record && sameVersions(other.meta.versions, record.meta.versions) && !sameRecord(other, record),
+    );
+
   const originals: DraftRecord[] = [];
   for (const record of records) {
     if (originals.some((earlier) => sameRecord(earlier, record))) continue;
-    if (records.some((other) => recordAheadOf(other, record))) continue;
+    if (!contested(record) && records.some((other) => recordAheadOf(other, record))) continue;
     originals.push(record);
   }
 
@@ -160,18 +168,18 @@ const foldAll = (
   return { record: settled.record, copies: [...copies, ...settled.copies] };
 };
 
+/**
+ * Every field of a draft the advocate can edit, in one list: sync and backup restore both key a losing edit on it, so
+ * a text that differs in any of them is a different edit and is kept as its own copy.
+ */
+export const EDITABLE_FIELDS = ['title', 'status', 'dueDate', 'urgent', 'nextDate', 'orderNote', 'paperSize'] as const;
+
 /** "The same losing text": body and every field the advocate can edit. */
-const editedKey = (record: DraftRecord): string =>
-  canonicalJson({
-    title: record.meta.title,
-    status: record.meta.status,
-    dueDate: record.meta.dueDate,
-    urgent: record.meta.urgent,
-    nextDate: record.meta.nextDate,
-    orderNote: record.meta.orderNote,
-    paperSize: record.meta.paperSize,
-    body: record.body,
-  });
+export const editedKey = (record: DraftRecord): string => {
+  const fields: Record<string, unknown> = {};
+  for (const field of EDITABLE_FIELDS) fields[field] = record.meta[field];
+  return canonicalJson({ ...fields, body: record.body });
+};
 
 // A draft can have several files after a retried upload or two devices creating it at once.
 // Sorting by file id keeps the fold order the same on every device, and so the file kept in phase 3.

@@ -71,7 +71,10 @@ export interface SyncReport { uploaded: number; downloaded: number; conflictCopi
 //    skipped); then fold the local record and all downloaded ones with merge into one merged record. One record of
 //    this set is dropped only when another record OF THE SET, as read (never a merge result), holds the same record
 //    or is really ahead of it (every count at least as high, one higher); every other record survives, as the winner
-//    or as a conflict copy. Order: first those with equal versions among each other (local first, then ascending
+//    or as a conflict copy. Records with equal counts and the same content are one record. Records with equal counts
+//    and DIFFERENT content are never dropped because another record is ahead of them: they stay in the fold, meet
+//    each other first (the order below) and survive as the winner or as a conflict copy - a possible double copy,
+//    never a loss. Order: first those with equal versions among each other (local first, then ascending
 //    fileId), because an equal pair has to meet before either side is merged with something that is ahead of it;
 //    then the results and the rest in the same order. Each record meets the winner so far carrying the winner's
 //    ORIGINAL versions, never the counts an earlier step added, so no member is hidden; the winner finally takes the

@@ -5,6 +5,7 @@
 import type { DraftRecord, IsoDateTime } from '@arzi/core/types';
 import type { MergeDraftsFn } from '@arzi/core/signatures';
 import type { DraftStore } from '../contract';
+import { editedKey } from '../sync/sync';
 
 export interface RestoreOutcome {
   /** Drafts written to this device. */
@@ -40,23 +41,6 @@ const sameRecord = (a: DraftRecord, b: DraftRecord): boolean =>
   a.meta.deleted === b.meta.deleted &&
   JSON.stringify(a.body) === JSON.stringify(b.body);
 
-/**
- * Everything the advocate can edit in a draft, plus its body. Two conflict copies with
- * the same key are the same edit; a title alone says nothing, because a later save may
- * change only the note.
- */
-const copyKey = (r: DraftRecord): string =>
-  JSON.stringify([
-    r.meta.title,
-    r.meta.status,
-    r.meta.dueDate,
-    r.meta.urgent,
-    r.meta.nextDate,
-    r.meta.orderNote,
-    r.meta.paperSize,
-    r.body,
-  ]);
-
 interface OneDraft {
   written: number;
   copies: number;
@@ -65,8 +49,9 @@ interface OneDraft {
 
 const restoreOne = async (remote: DraftRecord, d: RestoreDeps): Promise<OneDraft> => {
   // Copies already kept for this draft, so a refused write is not retried into a
-  // pile of identical copies. The key covers the body and every editable field: a
-  // later save that changes only the note is a different copy and is kept.
+  // pile of identical copies. The key covers the body and every editable field (the
+  // list sync.ts shares): a later save that changes only the note is a different copy
+  // and is kept.
   const kept = new Set<string>();
 
   const giveUp = (): OneDraft => ({ written: 0, copies: kept.size, failed: true });
@@ -87,7 +72,7 @@ const restoreOne = async (remote: DraftRecord, d: RestoreDeps): Promise<OneDraft
 
     // The copy is stored first: if it cannot be kept, the local draft stays untouched.
     const copy = merged.conflictCopy;
-    const key = copy === null ? null : copyKey(copy);
+    const key = copy === null ? null : editedKey(copy);
     if (copy !== null && key !== null && !kept.has(key)) {
       let stored: boolean;
       try {
