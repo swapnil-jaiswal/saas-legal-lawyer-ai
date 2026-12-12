@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { mask } from './masking'
 import { numberParagraphs } from './numbering'
 import { findCitations, resolveAuthorities } from './citations'
+import type { CitationConfirmation, QuotationCheck } from './citations'
 import { API_PREFIX, ERROR_STATUS } from './api'
 
 describe('contract stubs', () => {
@@ -18,6 +19,17 @@ describe('contract stubs', () => {
     expect(ERROR_STATUS.quota_exceeded).toBe(429)
     expect(ERROR_STATUS.spend_ceiling_reached).toBe(429)
     expect(ERROR_STATUS.upstream_unavailable).toBe(503)
+  })
+
+  it('citation confirmation shape', () => {
+    const quotation: QuotationCheck = 'not_applicable'
+    const confirmation: CitationConfirmation = {
+      citationText: 'placeholder', authorityId: 'a1', confirmedAt: '2030-01-15T12:00:00Z',
+      paragraphHash: '0'.repeat(64), propositionHash: '1'.repeat(64), passageHash: '2'.repeat(64),
+    }
+    expect(quotation).toBe('not_applicable')
+    expect(Object.keys(confirmation).sort()).toEqual(
+      ['authorityId', 'citationText', 'confirmedAt', 'paragraphHash', 'passageHash', 'propositionHash'])
   })
 
   it('api prefix', () => {
