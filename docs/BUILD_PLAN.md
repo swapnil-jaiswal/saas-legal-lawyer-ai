@@ -9,11 +9,11 @@ A signed-in advocate enters the facts of a matter and receives a formatted writ 
 | # | Feature | Notes |
 | --- | --- | --- |
 | F1 | Google sign-in with an approved email list | The relay checks the list. Each account has its own monthly allowance |
-| F2 | Matter entry | Default: paste the impugned order and bare facts, then answer a short interview. A full form stays available |
+| F2 | Matter entry | Default: paste the impugned order and bare facts, then answer a short interview. A full form stays available. The interview covers territorial jurisdiction, maintainability and alternative remedy, delay, earlier proceedings, necessary parties, urgency and the deponent's authority. One chronology and one party register feed every section, and contradictions between sections are flagged |
 | F3 | Drafting in sections | Cause title, synopsis and list of dates, facts, grounds, prayer, affidavit, verification. Each section can be revised |
 | F4 | Stay application | Drafted from the same matter data |
-| F5 | Questions instead of guesses | A missing fact becomes a question to the advocate |
-| F6 | Masking of client names | Names are replaced in the browser before any text leaves it and restored in the browser |
+| F5 | Questions instead of guesses | A missing fact becomes a question to the advocate. The model never invents a sworn statement, procedural history or the contents of an annexure |
+| F6 | Masking of client names | Names are replaced in the browser before any text leaves it for the relay and restored in the browser. The advocate can preview exactly what will be sent. Masking covers relay and model traffic only: drafts in the advocate's own Google Drive and backup files hold real names |
 | F7 | Authorities list and citation check | See section 4 |
 | F8 | Paragraph numbering by the app | Numbers and cross-references are computed in code and by Word numbering, never by the model |
 | F9 | Word download | Lucknow Bench template. Paper size (A4 or legal) chosen when the document is created. Standard parts: index, memo of parties, declaration on earlier proceedings, alternative remedy paragraph, advocate's block |
@@ -21,7 +21,7 @@ A signed-in advocate enters the facts of a matter and receives a formatted writ 
 | F11 | Annexure check | Before download, a checklist of annexures referred to, attached or missing, with a query for each |
 | F12 | My drafts list | Status, due date, urgent flag, next date and a short order note. A "due" list shows when the app opens |
 | F13 | Usage meter | Used and remaining, for drafts and for summaries and reviews |
-| F14 | Phone and laptop | Responsive layout. Drafts sync through the advocate's own Google Drive |
+| F14 | Phone and laptop | Responsive layout. Drafts sync through a hidden app folder in the advocate's own Google Drive (`drive.appdata` scope) |
 | F15 | Backup file | Password-protected export and import. The app asks the browser for persistent storage |
 | F16 | Safe releases | Versioned releases, a rollback path and a fixed set of sample matters tested before each release. An update never discards a draft in progress |
 
@@ -61,24 +61,25 @@ docs/           this plan, the worker rules, setup guides, the unreviewed log
 1. The model may cite only authorities on the matter's authorities list.
 2. The advocate adds an authority by searching Indian Kanoon inside the app or by pasting an Indian Kanoon link. Existence is checked with the cheapest lookup first, and fetched judgments are cached in the browser.
 3. Only fetched text enters a prompt. The app never asks the model to recall case law.
-4. For each citation the app shows the draft's proposition beside the matching passage. Statuses: Found, Found but details differ, Found but the passage does not support the point, Not found.
+4. For each citation the app shows the draft's proposition beside the matching passage. Statuses: Found, Found but details differ, Found but the passage does not support the point, Not found, Lookup failed (a service error is never shown as Not found). Four checks are kept apart: identity of the judgment, exact quotation, support for the point and later judicial treatment. Later treatment is always shown as not checked by the app.
 5. Quotations are compared word for word with the fetched text.
 6. After drafting, code scans the draft for citation patterns and blocks any citation that is not on the list.
-7. Download stays blocked until the advocate confirms each proposition and passage pair. Each confirmation is recorded with a time in the export.
+7. Download stays blocked until the advocate confirms each proposition and passage pair. Each confirmation is recorded with a time in the export. A confirmation lapses when the text around the citation changes.
 8. The Indian Kanoon attribution required by its API terms is shown wherever its results appear.
 9. Indian Kanoon spend has its own monthly cap per account.
+10. Open before stage 3: confirm that Indian Kanoon's terms allow fetched judgments to be cached in the browser. Until then, cache nothing beyond the current session.
 
 ## 5. Limits
 
 | Limit | Value |
 | --- | --- |
-| Summaries and reviews each month, per account | 15 |
+| Summaries and reviews each month, per account | 15, one shared allowance |
 | Pages per document | 150 |
 | Follow-up questions per document | 15, with a warning before the last three |
 | Drafts each month, per account | 6 (configurable) |
 | Total model spend each month | 20 US dollars, hard stop |
 
-All limits are configuration in the relay, not constants in the site.
+All limits are configuration in the relay, not constants in the site. The spend ceiling is one total for all accounts, enforced with a ledger: the relay reserves the estimated maximum cost before each model call and reconciles the actual cost afterwards. Counters reset by calendar month in UTC. A draft is counted once per matter, on its first drafting call.
 
 ## 6. Court format: Allahabad High Court, Lucknow Bench
 
@@ -107,7 +108,11 @@ Stages 2 and 3 can run as parallel streams.
 - The main session runs its own checks on every patch and never trusts a worker's report.
 - Every pull request gets three independent reviews before merge.
 
-## 9. Open points that do not block stages 0 to 3
+## 9. Pilot success
+
+The pilot is judged on completed matters: time to an advocate-approved draft, material corrections, unsupported statements, citation errors and formatting defects. The bar for expanding is a clear time saving after the advocate's review, with no fabricated authority and no invented fact.
+
+## 10. Open points that do not block stages 0 to 3
 
 - What is unclear to the pilot advocate in the entry form.
 - Margins, accepted paper size and common registry defects at the Lucknow Bench.
