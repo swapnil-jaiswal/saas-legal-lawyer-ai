@@ -21,9 +21,22 @@ const LETTER_WORD = /[\p{L}][\p{L}\p{M}'’.-]*/gu;
 // They are ignored when comparing and never removed from the advocate's text.
 const JOINER = /[\u200b-\u200d\u2060\ufeff\u00ad]/gu;
 const JOINER_OPTIONAL = '[\\u200b-\\u200d\\u2060\\ufeff\\u00ad]*';
-// The separators a name's words may carry: whitespace, and the punctuation of an address, a path or a file name.
-const NAME_SEPARATOR = '[\\s\\u00a0._/\\-]+';
+// A word edge is never inside a word: a zero-width joiner belongs to the word it sits in, so a letter after one is
+// still the same word ("Mirel<soft hyphen>ton" is not the name "Mirel").
+const HEAD_EDGE = `(?<!${WORD_EDGE}${JOINER_OPTIONAL})`;
+const TAIL_EDGE = `(?!${JOINER_OPTIONAL}${WORD_EDGE})`;
+// A name's words may be joined by whitespace, and by the punctuation of an address, a path or a file name.
+// A name the register itself spells with a full stop between its words ("Z. Quillfeather") matches that stop too.
+const DOTTED_SEPARATOR = '[\\s\\u00a0._/\\-]+';
+// A name the register does not spell that way is not read across a full stop before a space: that stop ends a
+// sentence, so "Mirel. Tandakar" is not the name "Mirel Tandakar". The stop stays in the text and the looser guard
+// then refuses the text rather than letting the name through.
+const PLAIN_SEPARATOR = '(?:[\\s\\u00a0_/\\-]|\\.(?!\\s)|(?<![\\p{L}\\p{M}\\p{N}])\\.)+';
 const SEPARATOR_RUN = /[\s\u00a0._/-]+/gu;
+// The punctuation an alias carries at its own ends ("R."), kept in the pattern so unmask restores it.
+const LEAD_PUNCTUATION = /^[^\p{L}\p{M}\p{N}]+/u;
+const TRAIL_PUNCTUATION = /[^\p{L}\p{M}\p{N}]+$/u;
+const FULL_STOP = /\./u;
 // The last guard is deliberately looser than the masker: any run of characters that is neither a letter nor a digit.
 const LOOSE_SEPARATOR = '[^\\p{L}\\p{N}]+';
 
@@ -42,12 +55,21 @@ const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/
 const wordPattern = (word: string): string => Array.from(word).map(escapeRegExp).join(JOINER_OPTIONAL);
 
 // A name matches as a whole word, whatever way its spaces are typed. A name is not a prefix of a longer word.
-const namePattern = (original: string, separator: string): string => {
+// The word edges come from the letters the pattern really matches, never from the punctuation an alias carries, so
+// "R." matches a stand-alone "R." and not the R of "Records". The punctuation at an alias's own ends is matched as
+// typed, so unmask puts back exactly the characters mask took out. The guard passes loose = true: it accepts any
+// non-letter run between the words and leaves an alias's end punctuation optional.
+const namePattern = (original: string, loose = false): string => {
   const base = collapse(original);
-  const pattern = matchForm(base).split(' ').filter((word) => word !== '').map(wordPattern).join(separator);
-  const head = WORD_START.test(base) ? `(?<!${WORD_EDGE})` : '';
-  const tail = WORD_END.test(base) ? `(?!${WORD_EDGE})` : '';
-  return head + pattern + tail;
+  const form = matchForm(base);
+  const lead = loose ? '' : (base.match(LEAD_PUNCTUATION)?.[0] ?? '');
+  const trail = loose ? '' : (base.match(TRAIL_PUNCTUATION)?.[0] ?? '');
+  const middle = base.slice(lead.length, base.length - trail.length);
+  const between = loose ? LOOSE_SEPARATOR : FULL_STOP.test(middle) ? DOTTED_SEPARATOR : PLAIN_SEPARATOR;
+  const pattern = form.split(' ').filter((word) => word !== '').map(wordPattern).join(between);
+  const head = lead === '' && WORD_START.test(form) ? HEAD_EDGE : '';
+  const tail = trail === '' && WORD_END.test(form) ? TAIL_EDGE : '';
+  return head + escapeRegExp(lead) + pattern + escapeRegExp(trail) + tail;
 };
 
 interface Shadow { text: string; from: number[]; to: number[] }
@@ -104,7 +126,7 @@ const buildMatcher = (map: MaskMap): Matcher => {
     byKey.set(key, entry.token);
     const words = matchForm(original).split(' ').filter((word) => word !== '');
     if (words.length === 0) continue;
-    patterns.push({ key, pattern: namePattern(original, NAME_SEPARATOR), weight: words.length * 100_000 + key.length });
+    patterns.push({ key, pattern: namePattern(original), weight: words.length * 100_000 + key.length });
   }
   if (patterns.length === 0) return { regex: null, byKey };
   patterns.sort((a, b) => b.weight - a.weight || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
@@ -201,8 +223,9 @@ export function findUnmasked(text: string, map: MaskMap): string[] {
     const key = keyOf(original);
     if (key === '' || seen.has(key)) continue;
     seen.add(key);
-    // The guard is stronger than the masker on purpose: any non-letter run between the words, and joiners anywhere.
-    if (new RegExp(namePattern(original, LOOSE_SEPARATOR), 'iu').test(normalised)) hits.push(entry.original);
+    // The guard is stronger than the masker on purpose: any non-letter run between the words, joiners anywhere, and
+    // an alias's own end punctuation left optional, so "R" alone is reported even when "R." was registered.
+    if (new RegExp(namePattern(original, true), 'iu').test(normalised)) hits.push(entry.original);
   }
   return hits;
 }

@@ -305,6 +305,9 @@ check answers 500, which is deliberate, so a limit is never silently wrong.
 
 Edit the value by hand and keep the quotes and escaped quotes exactly as they are.
 
+If the advocate closes the page while a long draft is being written, the platform may stop the operation before it
+settles. The reservation then stays counted in full, so a month's spend never passes the ceiling.
+
 ## 10. First deploy
 
 Check the build without publishing anything:

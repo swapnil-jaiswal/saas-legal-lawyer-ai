@@ -332,3 +332,146 @@ describe('maskDeep random', () => {
     }
   })
 })
+
+// Point 1 (blocker, sol7 #2): an alias that begins or ends with punctuation is still a whole word. The word edges
+// come from the letters the pattern really matches, so "R." never bites inside "Records" and "Rovan S." never bites
+// inside "Rovan Stone". Point 2: the punctuation an alias carries is matched as typed, so unmask loses nothing.
+const PUNCTUATED: P[] = [
+  { id: 'pa', name: 'Rovan Selk', aliases: ['R.', 'Rovan S.'], order: 1 },
+  { id: 'pb', name: 'Mirel Tandakar', aliases: [], order: 2 },
+  { id: 'pc', name: 'Zorvan Quillfeather', aliases: ['M/s Zorvan', 'Z. Quillfeather'], order: 3 },
+]
+
+// A token is a whole word of the masked text: what stands on either side of it is never part of a word.
+const WORD_CHAR = /[\p{L}\p{M}\p{N}]/u
+const tokensIn = (text: string): { start: number; end: number }[] =>
+  [...text.matchAll(/\[\[PARTY_\d+\]\]/g)].map((match) => ({ start: match.index ?? 0, end: (match.index ?? 0) + match[0].length }))
+
+const insideAWord = (masked: string): string[] => {
+  const bad: string[] = []
+  for (const { start, end } of tokensIn(masked)) {
+    const before = masked.slice(0, start).replace(/[\u200b-\u200d\u2060\ufeff\u00ad]+$/u, '')
+    const after = masked.slice(end).replace(/^[\u200b-\u200d\u2060\ufeff\u00ad]+/u, '')
+    if (WORD_CHAR.test(before.slice(-1))) bad.push(`${masked} → token starts after "${before.slice(-1)}"`)
+    if (WORD_CHAR.test(after.slice(0, 1))) bad.push(`${masked} → token ends before "${after.slice(0, 1)}"`)
+  }
+  return bad
+}
+
+describe('an alias that ends or begins with punctuation (point 1, blocker)', () => {
+  const m = () => buildMaskMapFromParties(PUNCTUATED)
+
+  // text, masked, and what unmask puts back: the party's own name.
+  const CASES: [string, string, string][] = [
+    // left alone: the alias is not inside another word
+    ['Records for Rovan Stone were copied', 'Records for Rovan Stone were copied', 'Records for Rovan Stone were copied'],
+    ['Rovington Selk filed a caveat', 'Rovington Selk filed a caveat', 'Rovington Selk filed a caveat'],
+    ['Xr. Selk wrote to the office', 'Xr. Selk wrote to the office', 'Xr. Selk wrote to the office'],
+    ['Rs. Selk signed the memo', 'Rs. Selk signed the memo', 'Rs. Selk signed the memo'],
+    ['R said nothing', 'R said nothing', 'R said nothing'],
+    ['Mirelton met the Quillfeathers', 'Mirelton met the Quillfeathers', 'Mirelton met the Quillfeathers'],
+    ['MirelTandakar was named in the index', 'MirelTandakar was named in the index', 'MirelTandakar was named in the index'],
+    ['signed by Mirel. Tandakar then', 'signed by Mirel. Tandakar then', 'signed by Mirel. Tandakar then'],
+    ['Quillfeathers, Tandakars and Selks attended', 'Quillfeathers, Tandakars and Selks attended', 'Quillfeathers, Tandakars and Selks attended'],
+    // caught, and put back exactly
+    ['Notice to Rovan Selk was served', 'Notice to [[PARTY_1]] was served', 'Notice to Rovan Selk was served'],
+    ['Mirel Tandakar filed the reply', '[[PARTY_2]] filed the reply', 'Mirel Tandakar filed the reply'],
+    ['the Zorvan Quillfeather memo', 'the [[PARTY_3]] memo', 'the Zorvan Quillfeather memo'],
+    ['Mirel Tandakar, R. and Zorvan Quillfeather attended', '[[PARTY_2]], [[PARTY_1]] and [[PARTY_3]] attended',
+      'Mirel Tandakar, Rovan Selk and Zorvan Quillfeather attended'],
+    [`Mirel\u00adton met Mirel Tandakar`, `Mirel\u00adton met [[PARTY_2]]`, `Mirel\u00adton met Mirel Tandakar`],
+    ['mirel.tandakar@', '[[PARTY_2]]@', 'Mirel Tandakar@'],
+    // caught through punctuation the alias itself carries
+    ['R. Sharma is the applicant', '[[PARTY_1]] Sharma is the applicant', 'Rovan Selk Sharma is the applicant'],
+    ['Rovan S. filed the reply', '[[PARTY_1]] filed the reply', 'Rovan Selk filed the reply'],
+    ['M/s Zorvan filed the reply', '[[PARTY_3]] filed the reply', 'Zorvan Quillfeather filed the reply'],
+    ['the Z. Quillfeather memo', 'the [[PARTY_3]] memo', 'the Zorvan Quillfeather memo'],
+    ['R. & Sons wrote', '[[PARTY_1]] & Sons wrote', 'Rovan Selk & Sons wrote'],
+    ['R. Selk appeared', '[[PARTY_1]] Selk appeared', 'Rovan Selk Selk appeared'],
+    ['the office of R.', 'the office of [[PARTY_1]]', 'the office of Rovan Selk'],
+    [`the Z. Quillfeather's memo`, `the [[PARTY_3]]'s memo`, `the Zorvan Quillfeather's memo`],
+    ['Zorvan Quillfeather, Rovan Selk and Mirel Tandakar', '[[PARTY_3]], [[PARTY_1]] and [[PARTY_2]]',
+      'Zorvan Quillfeather, Rovan Selk and Mirel Tandakar'],
+  ]
+
+  it.each(CASES)('masks and restores %s', (text, masked, restored) => {
+    expect(mask(text, m())).toBe(masked)
+    expect(unmask(masked, m())).toBe(restored)
+  })
+
+  it('never starts or ends a match inside a word', () => {
+    const offenders: string[] = []
+    for (const [text] of CASES) offenders.push(...insideAWord(mask(text, m())))
+    // Marked text too: the same check on the ordinary prose the brief names.
+    for (const sentence of ['Records for Rovan Stone were copied', 'M/s Zorvan v. Rovan S. Selk']) {
+      offenders.push(...insideAWord(mask(sentence, m())))
+    }
+    expect(offenders).toEqual([])
+  })
+
+  it('round-trips every sentence typed with the names the register spells out', () => {
+    const canonical = [
+      'Notice to Rovan Selk was served on Mirel Tandakar',
+      "Zorvan Quillfeather's reply is on the file",
+      'Rovan Selk and Zorvan Quillfeather attended, and Mirel Tandakar was absent',
+      `the Mirel Tandakar\u200d file and the Zorvan Quillfeather memo`,
+    ]
+    for (const text of canonical) expect(unmask(mask(text, m()), m())).toBe(text)
+  })
+
+  it('keeps the guard on the side of refusing: a name it cannot mask is reported', () => {
+    // The split form is not read as one name (point 2), so the looser guard refuses the text instead.
+    expect(findUnmasked('signed by Mirel. Tandakar then', m())).toEqual(['Mirel Tandakar'])
+    // A bare "R" left in the text is reported even though only "R." was registered.
+    expect(findUnmasked('R attended', m())).toEqual(['R.'])
+    expect(findUnmasked(mask('R. attended', m()), m())).toEqual([])
+    // What the masker did catch leaves nothing behind, and what is not a name is not reported.
+    for (const [text] of CASES) {
+      if (text === 'R said nothing' || text === 'signed by Mirel. Tandakar then') continue
+      const hits = findUnmasked(mask(text, m()), m())
+      expect(hits, text).toEqual([])
+    }
+  })
+  it('never finds the letters of a punctuation alias inside a longer word', () => {
+    const m3 = buildMaskMapFromParties([
+      { id: 'x', name: 'Rovan Selk', aliases: ['R.', 'Rovan S.'], order: 1 },
+      { id: 'y', name: 'Zorvan Quillfeather', aliases: ['M/s Zorvan'], order: 2 },
+    ])
+    for (const word of ['Records', 'Rovington', 'Rovans', 'Selkar', 'Zorvane', 'Quillfeathers', 'M/sZorvans', 'Selky',
+      'R2', 'Rs', 'Xr']) {
+      expect(mask(word, m3), word).toBe(word)
+    }
+  })
+})
+
+describe('unmasking loses no character (point 2)', () => {
+  const m = () => buildMaskMap(['Mirel Tandakar'])
+
+  it('keeps a full stop between a name and the next word as typed', () => {
+    const text = 'signed by Mirel. Tandakar then'
+    expect(mask(text, m())).toBe(text)
+    expect(unmask(mask(text, m()), m())).toBe(text)
+  })
+
+  it('keeps the full stop that ends a name and keeps masking the dotted forms', () => {
+    expect(mask('mirel.tandakar@', m())).toBe('[[PARTY_1]]@')
+    expect(mask('mirel . .- tandakar', m())).toBe('[[PARTY_1]]')
+    const m2 = buildMaskMapFromParties([{ id: 'x', name: 'Rovan Selk', aliases: ['R.'], order: 1 }])
+    expect(unmask(mask('R. Selk filed', m2), m2)).toBe('Rovan Selk Selk filed')
+  })
+
+  it('a soft hyphen or a joiner inside a longer word is no word end', () => {
+    const m2 = buildMaskMap(['Mirel'])
+    for (const joiner of ['\u00ad', '\u200b', '\u200c', '\u200d', '\u2060', '\ufeff']) {
+      const longer = `Mirel${joiner}ton`
+      expect(mask(longer, m2), joiner).toBe(longer)
+      expect(findUnmasked(longer, m2), joiner).toEqual([])
+      expect(unmask(mask(`Mirel${joiner} Tandakar`, m2), m2), joiner).toBe(`Mirel${joiner} Tandakar`)
+    }
+  })
+
+  it('a name split by a comma and a space stays refused by the guard', () => {
+    expect(mask('Mirel, Tandakar', m())).toBe('Mirel, Tandakar')
+    expect(findUnmasked('Mirel, Tandakar', m())).toEqual(['Mirel Tandakar'])
+  })
+})

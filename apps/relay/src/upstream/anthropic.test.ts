@@ -192,6 +192,34 @@ describe('callAnthropic outcomes', () => {
     expect(o).toMatchObject({ kind: 'refusal', billing: 'unknown' }); clean(o)
   })
 
+  // Point 3: a refusal gives the reservation back only when the reply is complete in the documented shape: a
+  // content array (it may be empty), stop_reason 'refusal', a readable refusal in stop_details, and no output.
+  it.each([
+    ['missing', {}],
+    ['null', { content: null }],
+    ['not an array', { content: '[]' }],
+    ['an object', { content: { type: 'text', text: '' } }],
+  ])('a refusal whose content is %s settles in full', async (_label, extra) => {
+    const { deps } = setup(json(200, { type: 'message', role: 'assistant', stop_reason: 'refusal', usage,
+      stop_details: { type: 'refusal', category: null }, ...extra }))
+    const o = failed(await callAnthropic(call(), deps))
+    expect(o).toMatchObject({ kind: 'refusal', status: 200, billing: 'unknown' }); clean(o)
+  })
+
+  it('a refusal with a content array but no stop_reason settles in full', async () => {
+    const { deps } = setup(json(200, { type: 'message', role: 'assistant', content: [], usage,
+      stop_details: { type: 'refusal', category: null } }))
+    const o = failed(await callAnthropic(call(), deps))
+    expect(o).toMatchObject({ kind: 'refusal', billing: 'unknown' }); clean(o)
+  })
+
+  it('a refusal with the wrong stop_reason settles in full', async () => {
+    const { deps } = setup(json(200, { type: 'message', role: 'assistant', content: [], usage, stop_reason: 'end_turn',
+      stop_details: { type: 'refusal', category: null } }))
+    const o = failed(await callAnthropic(call(), deps))
+    expect(o).toMatchObject({ kind: 'refusal', billing: 'unknown' }); clean(o)
+  })
+
   it.each(['bio', 'frontier_llm', 'reasoning_extraction'])('a pre-output %s refusal is billed', async (category) => {
     const { deps } = setup(textReply('', 'refusal', { stop_details: { type: 'refusal', category, explanation: LEAK } }))
     const o = failed(await callAnthropic(call(), deps))

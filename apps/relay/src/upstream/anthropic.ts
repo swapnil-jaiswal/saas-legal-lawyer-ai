@@ -135,16 +135,18 @@ const outputBegun = (blocks: unknown[]): boolean =>
 
 /**
  * Answer for a Messages refusal. A refusal is HTTP 200. Output already begun, and the listed pre-output
- * categories, are billed. A complete refusal with any other category, the documented null included, is the one
- * outcome that proves the call was free. A refusal reply that does not carry that readable shape is incomplete,
- * so its billing is unknown and the reserved amount is settled in full.
+ * categories, are billed. Only a reply that carries the whole documented shape — a content array (it may be empty),
+ * stop_reason 'refusal', a readable refusal in stop_details and no output produced — proves the call was free.
+ * A missing, null or non-array content, or any other stop_reason, makes the reply incomplete, so its billing is
+ * unknown and the reserved amount is settled in full (decision E6).
  */
-const mapRefusal = (reply: Record<string, unknown>, blocks: unknown[]): Failure => {
+const mapRefusal = (reply: Record<string, unknown>): Failure => {
   const category = readRefusalCategory(reply)
-  const billed = outputBegun(blocks)
+  if (!Array.isArray(reply.content)) return failureUnknown('refusal', 200, false)
+  const billed = outputBegun(reply.content)
     || (typeof category === 'string' && BILLED_PRE_OUTPUT_REFUSALS.has(category))
   if (billed) return failureWithUsage('refusal', 200, false, readUsage(reply.usage))
-  if (category === undefined) return failureUnknown('refusal', 200, false)
+  if (category === undefined || reply.stop_reason !== 'refusal') return failureUnknown('refusal', 200, false)
   return failureUnbilled('refusal', 200, false)
 }
 
@@ -174,7 +176,7 @@ const mapReply = (reply: unknown, outputMode: AnthropicDeps['outputMode']): Anth
   const blocks = Array.isArray(reply.content) ? reply.content : []
   const stopReason = typeof reply.stop_reason === 'string' ? reply.stop_reason : null
   if (stopReason === 'refusal' || (isRecord(reply.stop_details) && reply.stop_details.type === 'refusal')) {
-    return mapRefusal(reply, blocks)
+    return mapRefusal(reply)
   }
   const usage = readUsage(reply.usage)
   // A tool call cut off by the output limit never carries a complete answer, so it is invalid but billed.
