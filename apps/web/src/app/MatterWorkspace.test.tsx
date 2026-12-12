@@ -462,7 +462,9 @@ describe('MatterWorkspace: authorities and the download gate', () => {
     const { store } = fakeStore([record({ id: 'd1' }, await authMatter('lapsed'))]);
     mount({ store, fetchImpl: ikFetch().impl });
     await openAuthorities();
-    expect(screen.getAllByText('Lapsed').length).toBeGreaterThan(0);
+    // The state is decided once the stored hashes are compared; until then the row says so and the gate is shut.
+    expect(gateText()).toContain('Download blocked');
+    expect((await screen.findAllByText('Lapsed')).length).toBeGreaterThan(0);
     expect(gateText()).toContain('Download blocked');
   });
 
