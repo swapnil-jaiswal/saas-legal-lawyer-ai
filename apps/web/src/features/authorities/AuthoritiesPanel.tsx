@@ -4,17 +4,19 @@
 import { useId, useState } from 'react';
 import type { CSSProperties, FC } from 'react';
 import type { AuthoritiesPanelProps, CallResult } from '../../contract';
+import type { T } from '../../contractNext';
 import type { IkAttribution, IkSearchResponse } from '@arzi/core/api';
 import type { AuthorityEntry } from '@arzi/core/citations';
+import { useT } from '../../i18n/language';
 
-/** The identity badges. 'pending' is what the list shows until the lookup answers. */
-const IDENTITY_LABELS: Record<AuthorityEntry['identity'], string> = {
-  pending: 'Checking',
-  found: 'Found',
-  details_differ: 'Details differ',
-  not_found: 'Not found',
-  lookup_failed: 'Lookup failed',
-  not_checked: 'Not checked yet',
+/** The identity badges. 'pending' is what the list shows until the lookup answers. Keys: the words are read at render. */
+const IDENTITY_KEYS: Record<AuthorityEntry['identity'], string> = {
+  pending: 'authorities.identity.pending',
+  found: 'authorities.identity.found',
+  details_differ: 'authorities.identity.details_differ',
+  not_found: 'authorities.identity.not_found',
+  lookup_failed: 'authorities.identity.lookup_failed',
+  not_checked: 'authorities.identity.not_checked',
 };
 
 const panelStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%' };
@@ -96,15 +98,24 @@ const badgeTone = (identity: AuthorityEntry['identity']): CSSProperties => {
   }
 };
 
-const IdentityBadge = ({ identity }: { identity: AuthorityEntry['identity'] }) => (
-  <span style={{ ...badgeStyle, ...badgeTone(identity) }}>{IDENTITY_LABELS[identity]}</span>
-);
+const IdentityBadge = ({ identity }: { identity: AuthorityEntry['identity'] }) => {
+  const t = useT();
+  return <span style={{ ...badgeStyle, ...badgeTone(identity) }}>{t(IDENTITY_KEYS[identity])}</span>;
+};
 
 type SearchError = Extract<CallResult<IkSearchResponse>, { ok: false }>;
 
+/**
+ * A line the panel wrote itself, or one an answer brought: a key is read in the interface language at render, so a change
+ * of the language while the line is shown is enough. Text that came from the relay is data and stays as it is.
+ */
+type Line = { key: string } | { text: string };
+
+const lineText = (line: Line, t: T): string => ('key' in line ? t(line.key) : line.text);
+
 /** A refused query for unmasked names gets the instruction, every other failure its own message. */
-const searchErrorMessage = (answer: SearchError): string =>
-  answer.code === 'unmasked_name' ? 'Remove party names from the search' : answer.message;
+const searchErrorMessage = (answer: SearchError): Line =>
+  answer.code === 'unmasked_name' ? { key: 'authorities.search.remove_names' } : { text: answer.message };
 
 export const AuthoritiesPanel: FC<AuthoritiesPanelProps> = ({
   entries,
@@ -115,17 +126,18 @@ export const AuthoritiesPanel: FC<AuthoritiesPanelProps> = ({
   onRemove,
   onOpen,
 }: AuthoritiesPanelProps) => {
+  const t = useT();
   const ids = { query: useId(), link: useId(), results: useId(), list: useId() };
 
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(0);
   const [results, setResults] = useState<IkSearchResponse | null>(null);
-  const [searchError, setSearchError] = useState<string | null>(null);
+  const [searchError, setSearchError] = useState<Line | null>(null);
   const [searching, setSearching] = useState(false);
 
   const [link, setLink] = useState('');
-  const [linkError, setLinkError] = useState<string | null>(null);
-  const [linkNotice, setLinkNotice] = useState<string | null>(null);
+  const [linkError, setLinkError] = useState<Line | null>(null);
+  const [linkNotice, setLinkNotice] = useState<Line | null>(null);
   const [addingLink, setAddingLink] = useState(false);
 
   const runSearch = async (text: string, wantedPage: number): Promise<void> => {
@@ -140,7 +152,7 @@ export const AuthoritiesPanel: FC<AuthoritiesPanelProps> = ({
         setSearchError(searchErrorMessage(answer));
       }
     } catch {
-      setSearchError('The search could not run. Try again.');
+      setSearchError({ key: 'authorities.search.failed' });
     } finally {
       setSearching(false);
     }
@@ -151,7 +163,7 @@ export const AuthoritiesPanel: FC<AuthoritiesPanelProps> = ({
     setLinkError(null);
     setLinkNotice(null);
     if (url.length === 0) {
-      setLinkError('Paste an Indian Kanoon link first.');
+      setLinkError({ key: 'authorities.link.empty' });
       return;
     }
     setAddingLink(true);
@@ -159,12 +171,12 @@ export const AuthoritiesPanel: FC<AuthoritiesPanelProps> = ({
       const answer = await onAddLink(url);
       if (answer.ok) {
         setLink('');
-        setLinkNotice('Authority added.');
+        setLinkNotice({ key: 'authorities.link.added' });
       } else {
-        setLinkError(answer.message);
+        setLinkError({ text: answer.message });
       }
     } catch {
-      setLinkError('The link could not be read. Try again.');
+      setLinkError({ key: 'authorities.link.failed' });
     } finally {
       setAddingLink(false);
     }
@@ -180,8 +192,8 @@ export const AuthoritiesPanel: FC<AuthoritiesPanelProps> = ({
 
   return (
     <div style={panelStyle}>
-      <section aria-label="Authorities">
-        <h2 id={`${ids.query}-heading`}>Search Indian Kanoon</h2>
+      <section aria-label={t('authorities.title')}>
+        <h2 id={`${ids.query}-heading`}>{t('authorities.search.heading')}</h2>
         <form
           onSubmit={(event) => {
             event.preventDefault();
@@ -193,53 +205,53 @@ export const AuthoritiesPanel: FC<AuthoritiesPanelProps> = ({
               id={ids.query}
               style={controlStyle}
               type="search"
-              aria-label="Search Indian Kanoon"
-              placeholder="Case name, section or words"
+              aria-label={t('authorities.search.heading')}
+              placeholder={t('authorities.search.placeholder')}
               value={query}
               onChange={(event) => setQuery(event.target.value)}
             />
             <button type="submit" disabled={searching}>
-              Search
+              {t('authorities.search.submit')}
             </button>
           </div>
         </form>
         {searchError ? (
           <p role="alert" style={alertStyle}>
-            {searchError}
+            {lineText(searchError, t)}
           </p>
         ) : null}
       </section>
 
       {results ? (
         <section aria-labelledby={`${ids.results}-heading`}>
-          <h3 id={`${ids.results}-heading`}>Search results</h3>
+          <h3 id={`${ids.results}-heading`}>{t('authorities.search.results')}</h3>
           <Attribution attribution={results.attribution} />
-          {results.permissions.allowModelTransfer ? null : <p style={metaStyle}>Text may not be sent to the model</p>}
-          {results.permissions.allowSessionCache ? null : <p style={metaStyle}>Results are not kept after this session</p>}
-          <ul aria-label="Search results" style={listStyle}>
+          {results.permissions.allowModelTransfer ? null : <p style={metaStyle}>{t('authorities.search.model_blocked')}</p>}
+          {results.permissions.allowSessionCache ? null : <p style={metaStyle}>{t('authorities.search.not_cached')}</p>}
+          <ul aria-label={t('authorities.search.results')} style={listStyle}>
             {results.hits.map((hit) => (
               <li key={hit.docId} style={cardStyle}>
                 <div style={titleStyle}>{hit.title}</div>
                 <div style={metaStyle}>{[hit.court, hit.date, hit.citation].filter(Boolean).join(' · ')}</div>
                 <p style={snippetStyle}>{hit.snippet}</p>
                 <button type="button" onClick={() => void onAddHit(hit)}>
-                  Add
+                  {t('authorities.search.add')}
                 </button>
               </li>
             ))}
           </ul>
-          {results.hits.length === 0 ? <p style={emptyStyle}>No results on this page.</p> : null}
+          {results.hits.length === 0 ? <p style={emptyStyle}>{t('authorities.search.no_results')}</p> : null}
           <button type="button" disabled={searching} onClick={() => void runSearch(query, page + 1)}>
-            Next page
+            {t('authorities.search.next_page')}
           </button>
         </section>
       ) : null}
 
       <section aria-labelledby={`${ids.link}-heading`}>
-        <h2 id={`${ids.link}-heading`}>Add from a link</h2>
+        <h2 id={`${ids.link}-heading`}>{t('authorities.link.heading')}</h2>
         <div style={rowStyle}>
           <label style={labelStyle} htmlFor={ids.link}>
-            Indian Kanoon link
+            {t('authorities.link.label')}
           </label>
           <input
             id={ids.link}
@@ -249,28 +261,28 @@ export const AuthoritiesPanel: FC<AuthoritiesPanelProps> = ({
             onChange={(event) => setLink(event.target.value)}
           />
           <button type="button" disabled={addingLink} onClick={() => void addLink()}>
-            Add link
+            {t('authorities.link.submit')}
           </button>
         </div>
         {linkError ? (
           <p role="alert" style={alertStyle}>
-            {linkError}
+            {lineText(linkError, t)}
           </p>
         ) : null}
         {linkNotice ? (
           <p role="status" style={noticeStyle}>
-            {linkNotice}
+            {lineText(linkNotice, t)}
           </p>
         ) : null}
       </section>
 
       <section aria-labelledby={`${ids.list}-heading`}>
-        <h2 id={`${ids.list}-heading`}>Authorities</h2>
+        <h2 id={`${ids.list}-heading`}>{t('authorities.title')}</h2>
         {listAttribution ? <Attribution attribution={listAttribution} /> : null}
         {entries.length === 0 ? (
-          <p style={emptyStyle}>No authorities yet.</p>
+          <p style={emptyStyle}>{t('authorities.empty')}</p>
         ) : (
-          <ul aria-label="Authorities" style={listStyle}>
+          <ul aria-label={t('authorities.title')} style={listStyle}>
             {entries.map((entry) => (
               <li key={entry.authority.id} style={cardStyle}>
                 <div style={titleStyle}>{entry.authority.title}</div>
@@ -283,16 +295,16 @@ export const AuthoritiesPanel: FC<AuthoritiesPanelProps> = ({
                     // The panel runs no lookup itself: opening the authority again is the
                     // workspace's retry path, which reads its details afresh.
                     <button type="button" onClick={() => onOpen(entry.authority.id)}>
-                      Retry
+                      {t('authorities.retry')}
                     </button>
                   ) : null}
                 </div>
                 <div style={rowStyle}>
                   <button type="button" onClick={() => onOpen(entry.authority.id)}>
-                    Open
+                    {t('authorities.open')}
                   </button>
                   <button type="button" onClick={() => onRemove(entry.authority.id)}>
-                    Remove
+                    {t('authorities.remove')}
                   </button>
                 </div>
               </li>
