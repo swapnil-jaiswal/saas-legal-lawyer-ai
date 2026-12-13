@@ -58,7 +58,7 @@ Each paragraph is numbered from one place, so a cross reference in the text prin
 
 An index in Word can carry page numbers in two ways, and the template decides which.
 
-- A page column that Word fills in. Then the "Index" panel says "The page column of the index is empty when the file opens. Press Ctrl+A and then F9 in Word to fill it in after the last change.".
+- A page column that you fill in Word. Then the "Index" panel says "The page column of the index is empty when the file opens. Press Ctrl+A and then F9 in Word to fill it in after the last change.".
 - A page column that is left blank. Then it says "The index leaves the page column blank, so nothing has to be updated in Word.".
 
 In the first case, open the file in Microsoft Word and update every field before you print or file.
@@ -66,7 +66,7 @@ In the first case, open the file in Microsoft Word and update every field before
 1. Press Ctrl and A together, so everything is selected.
 2. Press F9.
 
-Word asks whether to update the whole table or only the page numbers. Choose the whole table once, so the numbering follows the body. If a column still shows an old number, right-click the index and choose Update Field.
+The index is an ordinary table with a page number in each row, not a field that holds the whole table. So no question is asked about which part of it to update: the page numbers fill in as they are. If a cell still shows an old number, right-click in it and choose Update Field.
 
 Look at the page numbers in the index, the page numbers in the footer and the numbering of the paragraphs after updating.
 

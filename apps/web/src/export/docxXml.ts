@@ -136,7 +136,7 @@ interface KeepPlan {
 const NO_KEEP: KeepPlan = { lines: new Set(), next: new Set(), widow: new Set() };
 
 // An average glyph is about half an em wide and Word sets a line of a font at about 1.2 em: enough to tell a signature
-// block from one longer than half a page, which is the only question asked of an estimate here.
+// block from one longer than the page it stands on, which is the only question asked of an estimate here.
 const CHARS_PER_EM = 2;
 const LINE_EM = 1.2;
 
@@ -156,16 +156,16 @@ function blockHeightTwips(block: readonly DocParagraph[], t: CourtTemplateV1, te
 
 // The blocks the file keeps whole: every line of a block carries keepLines, every line but the last carries keepNext,
 // and the paragraph before the block carries widowControl, so at least two of its lines stay with the block. A block
-// longer than half the text frame is not forced: it would push more of the page than it holds.
+// taller than the text height of one page is not forced: it would push more than a page and Word would break it anyway.
 function keepPlan(doc: CaseDocument, t: CourtTemplateV1, textWidth: number): KeepPlan {
   const spec = paperSpec(doc, t);
-  if (spec === null) return NO_KEEP;   // no paper named: nothing to measure half of, so nothing is forced
+  if (spec === null) return NO_KEEP;   // no paper named: nothing to measure the page against, so nothing is forced
   const textHeight = twips(spec.heightMm) - twips(t.margins.topMm) - twips(t.margins.bottomMm);
   const lines = new Set<DocParagraph>();
   const next = new Set<DocParagraph>();
   const widow = new Set<DocParagraph>();
   const keep = (block: readonly DocParagraph[], precedes: DocParagraph | null): void => {
-    if (block.length === 0 || blockHeightTwips(block, t, textWidth) > textHeight / 2) return;
+    if (block.length === 0 || blockHeightTwips(block, t, textWidth) > textHeight) return;
     for (const [at, paragraph] of block.entries()) {
       lines.add(paragraph);
       if (at < block.length - 1) next.add(paragraph);
@@ -188,18 +188,23 @@ function keepPlan(doc: CaseDocument, t: CourtTemplateV1, textWidth: number): Kee
     // Walk back over the template lines that close the section; the matter's own paragraph stops the walk.
     let start = blocks.length - 1;
     while (start > 0) {
-      const before = blocks[start - 1];
-      if (before === undefined || before.kind !== 'paragraph' || before.bookmark !== null) break;
+      const previous = blocks[start - 1];
+      if (previous === undefined || previous.kind !== 'paragraph' || previous.bookmark !== null) break;
       start -= 1;
     }
     const first = blocks[start];
     const precedes = start === 0 ? undefined : blocks[start - 1];
     if (first === undefined || first.kind !== 'paragraph' || first.bookmark !== null) continue;
     if (precedes === undefined || (precedes.kind !== 'paragraph' && precedes.kind !== 'heading')) continue;
-    // Every section opens with a bookmark the index points at, so template lines that begin right after a section's
-    // first block are that section's own opening lines, not a signature closing the matter's text: a stay title, a
-    // memo of parties or an advocate block is printed there and is left where it stands.
-    if (start < 2) continue;
+    // Every section opens with a bookmark the index points at, so template lines that begin right after a part's own
+    // first block are that part's opening lines, not a signature closing the matter's text: a stay title, a memo of
+    // parties or an advocate block is printed there and is left where it stands. A section of the matter is different:
+    // where the template gives it no heading, its one drafted paragraph can be the only block before the closing run,
+    // and the place, the date and the deponent's line must still be kept with it. The verification part is the one part
+    // that carries drafted text, so it is read the same way.
+    const draftedInto = section.part === null || section.part === 'verification_block';
+    const opensAfterMatter = draftedInto && start === 1 && precedes.kind === 'paragraph' && precedes.bookmark !== null;
+    if (start < 2 && !opensAfterMatter) continue;
     const block = blocks.slice(start).filter((b): b is DocParagraph => b.kind === 'paragraph');
     keep(block, precedes);
   }

@@ -664,14 +664,26 @@ describe('buildDocxParts: the signature block is kept on one page', () => {
     return { ...base, sections: [{ id: 's1', sectionId: 'verification', part: 'verification_block',
       startOnNewPage: false, blocks }] };
   };
-  const flagsOf = (built: CaseDocument): { tag: string; on: boolean }[][] => {
-    const d = part(buildDocxParts(built, template()), 'word/document.xml');
+  // The same, in the shape a template that gives the section no heading makes: the matter's one paragraph, then the
+  // template's closing lines, and nothing else in the section.
+  const withoutHeading = (part: string | null, lines: readonly string[]): CaseDocument => {
+    const base = doc();
+    return { ...base, sections: [{ id: 's1', sectionId: 'verification', part, startOnNewPage: false, blocks: [
+      { kind: 'paragraph', id: 'p1', label: null, runs: [run('Mirel Tandakar verification paragraph.')],
+        align: 'justify', keepWithNext: false, bookmark: 'verification_p1' },
+      ...lines.map((line, at) => ({ kind: 'paragraph' as const, id: `c${at}`, label: null, runs: [run(line)],
+        align: 'left' as const, keepWithNext: false, bookmark: null })),
+    ] }] };
+  };
+  const flagsIn = (built: CaseDocument, of: CourtTemplateV1): { tag: string; on: boolean }[][] => {
+    const d = part(buildDocxParts(built, of), 'word/document.xml');
     return els(d, 'w:p').map((p) => {
       const pPr = Array.from(p.children).find((k) => k.tagName === 'w:pPr');
       const inside = pPr === undefined ? [] : kids(pPr).map((k) => k.tagName);
       return inside.map((tag) => ({ tag, on: true }));
     });
   };
+  const flagsOf = (built: CaseDocument): { tag: string; on: boolean }[][] => flagsIn(built, template());
   const has = (flags: { tag: string }[], tag: string): boolean => flags.some((flag) => flag.tag === tag);
 
   it('puts keepLines on every line of it and keepNext on every line but the last', () => {
@@ -686,12 +698,51 @@ describe('buildDocxParts: the signature block is kept on one page', () => {
     expect(flags.map((f) => has(f, 'w:widowControl'))).toEqual([false, true, false, false]);
   });
 
-  it('does not force a block longer than half a page', () => {
-    // Ten lines of three hundred characters are far past half of the text frame of A4 with this template.
+  it('keeps the signature of a section the template gives no heading', () => {
+    // A verification the template prints no heading for, with one paragraph drafted: the block begins right after the
+    // matter's own paragraph, and the place, the date and the deponent's line still stay with it.
+    const lines = ['Place: Lucknow', 'Date: 01-02-2099', 'DEPONENT'];
+    for (const where of ['verification_block', null]) {
+      const flags = flagsOf(withoutHeading(where, lines));
+      expect(flags.map((f) => has(f, 'w:keepLines')), String(where)).toEqual([false, true, true, true]);
+      expect(flags.map((f) => has(f, 'w:keepNext')), String(where)).toEqual([false, true, true, false]);
+      expect(flags.map((f) => has(f, 'w:widowControl')), String(where)).toEqual([true, false, false, false]);
+    }
+  });
+
+  it('keeps a block that fits the text height of one page, even when it is more than half of it', () => {
+    // Four lines of three hundred characters take about 7680 twips of the 13380 the A4 text frame holds: well past half
+    // of it, and inside one page, so the block is kept whole.
+    const long = Array.from({ length: 4 }, (_, at) => `Mirel Tandakar line ${at + 1} ` + 'and '.repeat(74));
+    const flags = flagsOf(withClosingLines(long));
+    expect(flags.filter((f) => has(f, 'w:keepLines')).length).toBe(4);
+    expect(flags.filter((f) => has(f, 'w:widowControl')).length).toBe(1);
+  });
+
+  it('does not force a block longer than the text height of one page', () => {
+    // Ten lines of three hundred characters are about 19200 twips: more than the 13380 of the A4 text frame.
     const long = Array.from({ length: 10 }, (_, at) => `Mirel Tandakar line ${at + 1} ` + 'and '.repeat(74));
     const flags = flagsOf(withClosingLines(long));
     expect(flags.filter((f) => has(f, 'w:keepLines'))).toEqual([]);
     expect(flags.filter((f) => has(f, 'w:widowControl'))).toEqual([]);
+  });
+
+  it('keeps a five-line block on a paper 190 mm by 150 mm', () => {
+    // The paper of the review: 190 x 150 mm, 25 mm at the top and the bottom, 12 pt type and 30 pt after each line.
+    // The text frame is 100 mm, 5670 twips, and the five lines are about 4440 of them: the block fits a page, so it is
+    // kept, though it is longer than half of the frame.
+    const small = template({
+      paper: { options: [{ size: 'A4', widthMm: 190, heightMm: 150 }], defaultSize: 'A4' },
+      margins: { topMm: 25, bottomMm: 25, leftMm: 37.5, rightMm: 19, headerMm: 10, footerMm: 10 },
+      body: { fontFamily: 'Quillface Serif', fontSizePt: 12, lineSpacingMultiple: 1, spaceAfterPt: 30,
+        firstLineIndentMm: 12, alignment: 'justify' },
+    });
+    const flags = flagsIn(withClosingLines(['Place: Lucknow', 'Date: 01-02-2099', 'Signature', 'DEPONENT',
+      'Through counsel']), small);
+    expect(flags.filter((f) => has(f, 'w:keepLines')).length).toBe(5);
+    // The heading keeps with what follows it, and the four lines of the block keep with the one after them.
+    expect(flags.filter((f) => has(f, 'w:keepNext')).length).toBe(5);
+    expect(flags.filter((f) => has(f, 'w:widowControl')).length).toBe(1);
   });
 
   it('finds no block when the section ends with the paragraph the matter wrote', () => {

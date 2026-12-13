@@ -27,9 +27,9 @@ const NOW = '2031-04-05T09:00:00.000Z';
 const LANGUAGES = ['en', 'hi'] as const;
 
 // A page set as the app stores one: a full set of page values, laid over the shipped template by applyPageValues.
-// The four sets between them carry every paper, every margin, the font, the size, the line spacing, the space after,
-// the first-line indent, both body alignments and the page numbers on and off.
-interface PageSet { readonly name: string; readonly values: PageValues }
+// The five sets between them carry every paper, every margin, the font, the size, the line spacing, the space after,
+// the first-line indent, both body alignments, the page numbers on and off, and the index pages numbered and not.
+interface PageSet { readonly name: string; readonly values: PageValues; readonly numberIndexPages?: boolean }
 const PAGE_SETS: readonly PageSet[] = [
   { name: 'shipped', values: {} },
   {
@@ -49,6 +49,15 @@ const PAGE_SETS: readonly PageSet[] = [
     values: { paper: { size: 'custom', widthMm: 210, heightMm: 330 }, topMm: 35, bottomMm: 25, leftMm: 40,
       rightMm: 20, headerMm: 12, footerMm: 12, fontFamily: 'Cambria', fontSizePt: 16, lineSpacingMultiple: 1.8,
       spaceAfterPt: 8, firstLineIndentMm: 20, alignment: 'left', pageNumbers: true, pageNumberPlace: 'footer_left' },
+  },
+  {
+    // The index pages carry no page number: the file makes the index a run of its own, so the check reads the last
+    // section break, the one the body prints on, and the index's own header and footer beside the body's.
+    name: 'A4, page number in the footer, index pages unnumbered',
+    values: { paper: { size: 'A4' }, topMm: 25, bottomMm: 25, leftMm: 30, rightMm: 20, headerMm: 12, footerMm: 12,
+      fontFamily: 'Cambria', fontSizePt: 12, lineSpacingMultiple: 1.5, spaceAfterPt: 6, firstLineIndentMm: 12,
+      alignment: 'justify', pageNumbers: true, pageNumberPlace: 'footer_center' },
+    numberIndexPages: false,
   },
 ];
 
@@ -105,24 +114,30 @@ function build(documentId: DocTypeDefinition['id'], pageSet: PageSet, language: 
   if (definition === undefined) throw new Error(`no definition ${documentId}`);
   const shipped = structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1;
   const applied = applyPageValues(shipped, pageSet.values, 'A4');
+  // The page-number flag a set may name on its own: whether the index pages print a number.
+  const template = pageSet.numberIndexPages === undefined ? applied.template
+    : { ...applied.template, pageNumbers: { ...applied.template.pageNumbers, numberIndexPages: pageSet.numberIndexPages } };
   const matter = matterFor(definition, language);
   let n = 0;
   const doc: CaseDocument = buildCaseDocument({
-    matter, document: documentId, template: applied.template, usedFallback: false, unconfirmed: [],
+    matter, document: documentId, template, usedFallback: false, unconfirmed: [],
     paperSize: applied.paperSize, title: 'Invented filing', now: NOW,
     labels: new Map(Object.values(matter.sections).flatMap((value) =>
       (value?.revisions[0]?.paragraphs ?? []).map((paragraph, at) => [paragraph.id, String(at + 1)] as const))),
     values: VALUES, newId: () => `id-${++n}`,
   }, { refs: resolveExportRefs, part: buildPart, indexPlan: buildIndexPlan });
   return {
-    parts: buildDocxParts(doc, applied.template, languageSettingsFor(matter)),
-    template: applied.template, paperSize: applied.paperSize, doc,
+    parts: buildDocxParts(doc, template, languageSettingsFor(matter)),
+    template, paperSize: applied.paperSize, doc,
   };
 }
 
-// ---- the signature block, found by where it sits in the document model, never by its words -----------------------
-// The run of template lines that closes a section after the last paragraph the matter wrote: the place and date of the
-// verification, the deponent's line, the closing lines a template puts there.
+// ---- the signature block, found from the matter's own text, not by the writer's rule ------------------------------
+// The run of paragraphs a section ends with after the last paragraph the matter wrote. The fixture's matter writes
+// every drafted paragraph, and each of them begins with the same invented opening, so the block is found by the text
+// the model holds and never by where keepPlan looks: a locator wrong the same way in both would prove nothing.
+const MATTER_OPENING = 'Invented ';
+
 function signatureBlocks(of: CaseDocument): DocParagraph[][] {
   const out: DocParagraph[][] = [];
   for (const section of of.sections) {
@@ -133,21 +148,19 @@ function signatureBlocks(of: CaseDocument): DocParagraph[][] {
       if (own.length > 0) out.push(own);
       continue;
     }
-    let start = blocks.length - 1;
-    if (blocks[start]?.kind !== 'paragraph') continue;
-    while (start > 0) {
-      const prev = blocks[start - 1];
-      if (prev === undefined || prev.kind !== 'paragraph' || prev.bookmark !== null) break;
-      start -= 1;
-    }
-    const first = blocks[start];
-    const before = start === 0 ? undefined : blocks[start - 1];
-    if (first === undefined || first.kind !== 'paragraph' || first.bookmark !== null) continue;
-    if (before === undefined || before.kind === 'pageBreak' || before.kind === 'table') continue;
-    // A section opens with the bookmark its index row points at, so lines that begin right after the first block are
-    // that section's own opening, not a signature closing the matter's text.
-    if (start < 2) continue;
-    out.push(blocks.slice(start).flatMap((block) => (block.kind === 'paragraph' ? [block] : [])));
+    let lastWritten = -1;
+    blocks.forEach((block, at) => {
+      if (block.kind === 'paragraph' && block.runs.map((run) => run.text).join('').startsWith(MATTER_OPENING)) {
+        lastWritten = at;
+      }
+    });
+    if (lastWritten < 0) continue;
+    const after = blocks.slice(lastWritten + 1);
+    // A part of the template that opens with its own lines has no drafted paragraph before its tail, so it is no
+    // block; a tail with a table or a break in it is not the closing run either.
+    if (after.length === 0) continue;
+    if (!after.every((block) => block.kind === 'paragraph' && block.bookmark === null)) continue;
+    out.push(after as DocParagraph[]);
   }
   return out;
 }
@@ -375,16 +388,18 @@ async function checkDocument(document: DocTypeDefinition['id'], pageSet: PageSet
     }
   }
 
-  // The page the set names: size, margins and the one section properties.
+  // The page the set names: size, margins and the one section properties. The body's properties are the last the file
+  // states; a template that leaves the index pages unnumbered adds a break of its own before the body.
   const doc = parse(read.get('word/document.xml') ?? '');
   const sect = els(doc, 'w:sectPr');
-  expect(sect.length, `${tag}: one sectPr`).toBe(1);
+  expect(sect.length, `${tag}: the file states the page`).toBeGreaterThan(0);
+  const bodySect = sect[sect.length - 1] as Element;
   const spec = template.paper.options.find((option) => option.size === built.paperSize);
   expect(spec, `${tag}: the paper the set names`).toBeDefined();
-  const pgSz = child(sect[0] as Element, 'w:pgSz') as Element;
+  const pgSz = child(bodySect, 'w:pgSz') as Element;
   expect(Number(pgSz.getAttribute('w:w')), `${tag}: page width`).toBe(twips(spec?.widthMm ?? 0));
   expect(Number(pgSz.getAttribute('w:h')), `${tag}: page height`).toBe(twips(spec?.heightMm ?? 0));
-  const pgMar = child(sect[0] as Element, 'w:pgMar') as Element;
+  const pgMar = child(bodySect, 'w:pgMar') as Element;
   const margin = template.margins;
   for (const [name, mm] of [['w:top', margin.topMm], ['w:right', margin.rightMm], ['w:bottom', margin.bottomMm],
     ['w:left', margin.leftMm], ['w:header', margin.headerMm], ['w:footer', margin.footerMm]] as const) {
@@ -471,20 +486,31 @@ async function checkDocument(document: DocTypeDefinition['id'], pageSet: PageSet
     }
   }
 
-  // Each printed paragraph of the model finds its own element in the file, so a flag written on the wrong paragraph
-  // is seen: a break paragraph holds no text, and every paragraph of the model holds some.
+  // Each printed paragraph of the model finds its own element in the file, and the words it holds are the same: a flag
+  // written on the wrong paragraph is seen, and so is a paragraph whose text changed between the model and the file.
+  // A break paragraph holds no text and every paragraph of the model holds some, so it is no paragraph of the model.
   const model = printedParagraphs(built.doc);
   const elementOf = new Map<DocParagraph, Element>();
+  const words = (value: string): string => value.replace(/\s+/g, ' ').trim();
+  const printedText = (paragraph: DocParagraph): string => {
+    const label = paragraph.label === null ? '' : (/\s$/.test(paragraph.label) ? paragraph.label : `${paragraph.label} `);
+    return words(label + paragraph.runs.map((run) => run.text).join(''));
+  };
   let paired = 0;
   for (const p of bodyParagraphs(doc)) {
     if (els(p, 'w:t').length === 0) {
-      expect(els(p, 'w:br').length + els(p, 'w:pageBreakBefore').length,
+      expect(els(p, 'w:br').length + els(p, 'w:pageBreakBefore').length + els(p, 'w:sectPr').length,
         `${tag}: a paragraph with no text is a break`).toBeGreaterThan(0);
       continue;
     }
     const paragraph = model[paired];
     expect(paragraph, `${tag}: the file prints no paragraph the model does not hold`).toBeDefined();
-    if (paragraph !== undefined) elementOf.set(paragraph, p);
+    if (paragraph !== undefined) {
+      const wanted = printedText(paragraph);
+      expect(words(text(p)), `${tag}: paragraph ${paired + 1} of the model prints its own words, "${wanted.slice(0, 60)}"`)
+        .toBe(wanted);
+      elementOf.set(paragraph, p);
+    }
     paired += 1;
   }
   expect(paired, `${tag}: every paragraph of the model reaches the file`).toBe(model.length);

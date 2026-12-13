@@ -10,6 +10,7 @@ import type { DocumentId, MatterBodyV1 } from '@arzi/core/matter';
 import type { DownloadGate } from '@arzi/core/citations';
 import type * as E from '@arzi/core/export';
 import type { CourtTemplateV1, DefectCheck } from '@arzi/core/courtFormat';
+import type { DocTypeDefinition } from '@arzi/core/doctype';
 import { checkAnnexures } from '@arzi/core/annexures';
 import { definitionFor, printsIndex } from '@arzi/core/buildDocument';
 import { loadCatalogue, resolveTemplate, unconfirmedPaths } from '@arzi/core/courtTemplate';
@@ -77,6 +78,16 @@ export interface ExportState {
   report: E.AnnexureReport;
   defects: readonly DefectCheck[];
 }
+
+// The note the Export panel shows about the page column of the index, when the file has one to show: a file with no
+// index, or an index whose columns hold no page column, gets no sentence about a column it does not print. A field
+// column is filled in Word, a blank one is filled by hand or not at all, and the words for each are in messages.ts.
+export const indexNoteFor = (definition: DocTypeDefinition | null,
+  template: CourtTemplateV1 | null): 'index_pages_by_field' | 'index_blank' | null => {
+  if (!printsIndex(definition, template)) return null;
+  if (template === null || !template.index.columns.some((column) => column.key === 'page')) return null;
+  return template.index.pageSource === 'field' ? 'index_pages_by_field' : 'index_blank';
+};
 
 const noAnnexures: E.AnnexureReport = { items: [], complete: true };
 
@@ -183,12 +194,13 @@ export const useExport = (o: ExportOptions): ExportState => {
     return item === undefined || item.status === 'pass' ? '' : message(id);
   }, [gate, message]);
 
-  // A page field is printed only where this file really carries an index, and only a field index leaves its page
-  // column for the advocate to fill in Word. Any other file prints the blank index line.
-  const indexNote = printed !== null && printsIndex(definitionFor(documentId), printed)
-    && printed.index.pageSource === 'field'
-    ? message('index_pages_by_field')
-    : t('workspace.export.index_blank');
+  // A page field is printed only where this file really carries an index with a page column, and only a field index
+  // leaves that column for the advocate to fill in Word. Any other file prints no note at all: there is no column to
+  // speak of.
+  const noteKey = printed === null ? null : indexNoteFor(definitionFor(documentId), printed);
+  // The words of the F9 note are a message in messages.ts, the words of the blank column are the catalogue's own line.
+  const indexNote = noteKey === null ? ''
+    : noteKey === 'index_pages_by_field' ? message(noteKey) : t('workspace.export.index_blank');
 
   const today: IsoDate = now().slice(0, 10);
   const fileNamePreview = exportFileName(title, documentId, today);
