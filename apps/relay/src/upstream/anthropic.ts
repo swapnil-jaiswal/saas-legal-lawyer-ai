@@ -227,6 +227,9 @@ const readBody = async (response: Response): Promise<string | null> => {
 /** One bounded, non-streaming Messages call. Never retries, streams, falls back or logs. */
 export const callAnthropic: CallAnthropic = async (call, deps) => {
   const outputMode = outputModeFor(call, deps)
+  // Cloudflare's own fetch refuses to run as a method of another object ("Illegal invocation"), so it is taken out
+  // of deps and called plainly. Node allows both, which is why only the live relay ever showed the difference.
+  const { fetchImpl } = deps
   const controller = new AbortController()
   let timer: ReturnType<typeof setTimeout> | undefined
   const timeout = new Promise<typeof TIMED_OUT>((resolve) => {
@@ -238,7 +241,7 @@ export const callAnthropic: CallAnthropic = async (call, deps) => {
   // The attempt never rejects, so a reply that arrives after the timeout has passed is simply dropped.
   const attempt: Promise<Attempt> = (async () => {
     try {
-      const response = await deps.fetchImpl(deps.messagesUrl, {
+      const response = await fetchImpl(deps.messagesUrl, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
