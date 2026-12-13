@@ -12,6 +12,8 @@ const HELD = [
   'The cheque is dated 13 October 2026.',
   'The cheque is dated 13th October 2026.',
   'Dated 13 October, 2026.',
+  'Dated this the 13th day of October, 2026.',
+  'Dated 13 day of October 2026.',
   'Dated October 13 2026.',
   'Dated October 13, 2026.',
   'Dated 13 Oct 2026.',
@@ -32,6 +34,7 @@ const HELD = [
 const NOT_HELD = [
   'The cheque is dated 14 October 2026.',
   'The cheque is dated 13 October 2025.',
+  'Dated this the 14th day of October, 2026.',
   'The cheque is dated 13 November 2026.',
   'The cheque is dated 1 October 2026.',
   'The cheque is dated 31 October 2026.',

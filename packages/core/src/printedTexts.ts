@@ -143,6 +143,7 @@ export const holdsWrittenDate = (text: string, date: IsoDate): boolean => {
   const dayPart = `0?${dayNumber}(?:st|nd|rd|th)?`;
   const forms = [
     `${dayPart}\\s+${monthWord}[\\s,]+${year}`,           // 13 October 2026, 13th Oct. 2026
+    `${dayPart}\\s+day\\s+of\\s+${monthWord}[\\s,]+${year}`, // 13th day of October, 2026
     `${monthWord}\\s+${dayPart}[\\s,]+${year}`,           // October 13 2026
     `0?${dayNumber}[./-]0?${monthNumber}[./-]${year}`,    // 13.10.2026, 13/10/2026, 13-10-2026
     `${year}-0?${monthNumber}-0?${dayNumber}`,            // 2026-10-13
