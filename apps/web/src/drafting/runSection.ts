@@ -2,6 +2,7 @@ import type { IsoDateTime } from '@arzi/core/types';
 import type * as M from '@arzi/core/matter';
 import type { ClientErrorCode, DraftingResult, RunSection } from '../contract';
 import { answersThis } from './answerChecks';
+import { hasWording } from './answerDelta';
 
 const NO_REGISTER = 'No party name is in the register yet, so no request can be sent';
 const CUT_OFF = 'The answer stopped before its end, so it was not used. Your section is as it was. Draft it again, or ask for a shorter section';
@@ -93,8 +94,10 @@ export const runSection: RunSection = async (input, deps) => {
     return { ...p, text: unlisted.text };
   });
 
-  // Real names come back only here, after every check has run on the masked text.
-  const savedParagraphs = core.unmaskDeep(paragraphs, map);
+  // Real names come back only here, after every check has run on the masked text. A paragraph the clean-up left with
+  // no words — its marker taken out, or its citation replaced by the placeholder and nothing else — is dropped, so an
+  // empty revision is never written; the questions that took its words away are kept below.
+  const savedParagraphs = core.unmaskDeep(paragraphs.filter((p) => hasWording(p.text)), map);
   const questions = core.unmaskDeep([...grounded.questions, ...citeQuestions], map);
 
   // No paragraph survived the checks: nothing is drafted, and an empty revision must never become the one in force.

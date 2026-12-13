@@ -702,3 +702,132 @@ describe('an ordinary answer, in the other direction', () => {
     expect(r.matter.facts[1]?.status).toBe('proposed')
   })
 })
+
+// ---- 12. a paragraph that is blank after the citation clean-up -------------------------------------------
+
+// Finding 5, second round. The clean-up can take away everything a paragraph held: an unknown marker leaves nothing,
+// an unlisted citation leaves its placeholder. Such a paragraph is dropped, and when none is left the revision in
+// force stays, with the questions that say why kept for the advocate.
+describe('a paragraph that is blank after the clean-up is dropped (finding 5)', () => {
+  const APPROVED = 'Zorvan Quillfeather received the order on 2026-01-05.'
+  const withApproved = (): M.MatterBodyV1 => matter({ sections: { facts: {
+    sectionId: 'facts', status: 'approved', currentRev: 1, staleBecause: null,
+    revisions: [{ rev: 1, createdAt: AT, instruction: null, model: null, promptVersion: null,
+      paragraphs: [{ id: 'p1', text: APPROVED, factIds: ['f1'], basis: null }] }],
+  } } })
+
+  /** Runs the section once with one answer, and answers the matter it left behind. */
+  const run = async (paragraphs: unknown[], m: M.MatterBodyV1 = withApproved()) => {
+    const before = structuredClone(m)
+    const r = await runSection(sectionOf(m), setup({ output: sectionOutput(paragraphs) }).deps)
+    if (!r.ok) throw new Error(r.code)
+    // The matter that was given is never changed.
+    expect(m).toEqual(before)
+    return r.matter
+  }
+  const texts = (m: M.MatterBodyV1) => (m.sections.facts?.revisions.at(-1)?.paragraphs ?? []).map((p) => p.text)
+
+  it('drops a sole unknown marker, so an approved revision is not blanked', async () => {
+    const after = await run([{ id: 'new-1', text: '{{cite:auth9#p9}}', factIds: ['f1'] }])
+    expect(texts(after)).toEqual([APPROVED])
+    expect(after.sections.facts?.currentRev).toBe(1)
+    expect(after.sections.facts?.status).toBe('approved')
+    expect(after.sections.facts?.revisions).toHaveLength(1)
+    // The advocate is told why nothing was applied.
+    expect(after.questions.filter((q) => q.origin === 'citation')).toHaveLength(1)
+    expect(after.questions[0]?.text).toContain('could not be checked')
+  })
+
+  it('drops a paragraph that is white space of any kind', async () => {
+    // The parser refuses a paragraph that is only ordinary white space, so the white space that can reach the guard is
+    // the kind a reader cannot see: a zero-width space, the byte-order mark, a soft hyphen.
+    for (const blank of ['\u200b', '\u200b\u200b \u200b', '\u00ad', '\u2060', '\u180e']) {
+      const after = await run([{ id: 'new-1', text: blank, factIds: ['f1'] }])
+      expect(texts(after), JSON.stringify(blank)).toEqual([APPROVED])
+      expect(after.sections.facts?.currentRev, JSON.stringify(blank)).toBe(1)
+      expect(after.sections.facts?.revisions, JSON.stringify(blank)).toHaveLength(1)
+    }
+  })
+
+  it('drops a paragraph the clean-up left blank, in every shape it can leave it', async () => {
+    for (const blank of ['{{cite:auth9#p9}}.', ' {{cite:auth9#p9}} ', '{{cite:auth9#p9}}\t{{cite:auth9#q1}}',
+      '([{{cite:auth9#p9}}])', '{{cite:auth9#p9}}\u200b']) {
+      const after = await run([{ id: 'new-1', text: blank, factIds: ['f1'] }])
+      expect(texts(after), JSON.stringify(blank)).toEqual([APPROVED])
+      expect(after.sections.facts?.currentRev, JSON.stringify(blank)).toBe(1)
+    }
+  })
+
+  it('drops a paragraph that holds only the placeholder and punctuation', async () => {
+    for (const blank of ['[citation removed]', '[citation removed].', ' ([citation removed]),',
+      '[citation removed]; [citation removed]', '[citation removed] — [citation removed]!',
+      '[Citation Removed]', '[[citation removed]]', '"([citation removed])"']) {
+      const after = await run([{ id: 'new-1', text: blank, factIds: ['f1'] }])
+      expect(texts(after), JSON.stringify(blank)).toEqual([APPROVED])
+      expect(after.sections.facts?.currentRev, JSON.stringify(blank)).toBe(1)
+    }
+  })
+
+  it('keeps a paragraph that still says something next to the placeholder', async () => {
+    const kept = '[citation removed], but the order stands on the record of 2026-01-05.'
+    const after = await run([{ id: 'new-1', text: kept, factIds: ['f1'] }])
+    expect(texts(after)).toEqual([kept])
+    expect(after.sections.facts?.currentRev).toBe(2)
+  })
+
+  it('drops a blank paragraph wherever it stands, and keeps the others in order', async () => {
+    const first = '[[PARTY_1]] received the order on 2026-01-05.'
+    const second = '[[PARTY_1]] did not reply to the notice.'
+    for (const [label, output] of [
+      ['first', [{ id: 'a', text: '{{cite:auth9#p9}}', factIds: ['f1'] }, { id: 'b', text: first, factIds: ['f1'] },
+        { id: 'c', text: second, factIds: ['f1'] }]],
+      ['middle', [{ id: 'a', text: first, factIds: ['f1'] }, { id: 'b', text: '[citation removed].', factIds: ['f1'] },
+        { id: 'c', text: second, factIds: ['f1'] }]],
+      ['last', [{ id: 'a', text: first, factIds: ['f1'] }, { id: 'b', text: second, factIds: ['f1'] },
+        { id: 'c', text: '\u200b', factIds: ['f1'] }]],
+      ['every other', [{ id: 'a', text: '{{cite:auth9#p9}}', factIds: ['f1'] }, { id: 'b', text: first, factIds: ['f1'] },
+        { id: 'c', text: '[citation removed]', factIds: ['f1'] }, { id: 'd', text: second, factIds: ['f1'] },
+        { id: 'e', text: '\u200b', factIds: ['f1'] }]],
+    ] as [string, unknown[]][]) {
+      const after = await run(output)
+      expect(texts(after), label).toEqual([
+        first.replace('[[PARTY_1]]', 'Zorvan Quillfeather'),
+        second.replace('[[PARTY_1]]', 'Zorvan Quillfeather')])
+      expect(after.sections.facts?.currentRev, label).toBe(2)
+    }
+  })
+
+  it('adds no revision and keeps the questions when every paragraph was blank', async () => {
+    const after = await run([
+      { id: 'a', text: '{{cite:auth9#p9}}', factIds: ['f1'] },
+      { id: 'b', text: '\u200b', factIds: ['f1'] },
+    ])
+    expect(texts(after)).toEqual([APPROVED])
+    expect(after.sections.facts?.currentRev).toBe(1)
+    expect(after.questions.length).toBeGreaterThan(0)
+  })
+
+  it('still publishes an ordinary answer, in the other direction', async () => {
+    const after = await run([{ id: 'new-1', text: '[[PARTY_1]] received the order on 2026-01-05.', factIds: ['f1'] }])
+    expect(texts(after)).toEqual(['Zorvan Quillfeather received the order on 2026-01-05.'])
+    expect(after.sections.facts?.currentRev).toBe(2)
+    expect(after.questions).toEqual([])
+  })
+
+  it('keeps a paragraph of another script, of numbers, or of one letter, since each says something', async () => {
+    for (const kept of ['आदेश की प्रति दिनांक 05.01.2026 को प्राप्त हुई।', '12.', 'Rs. 4,00,000', 'a',
+      '[citation removed], but see the record', '2031 (4) ZQX 912']) {
+      const after = await run([{ id: 'new-1', text: kept, factIds: ['f1'] }])
+      expect(texts(after), kept).toEqual([kept])
+      expect(after.sections.facts?.currentRev, kept).toBe(2)
+    }
+  })
+
+  it('drops a paragraph of punctuation only, which says nothing either', async () => {
+    for (const blank of ['...', '— —', '( )', '***', '" "']) {
+      const after = await run([{ id: 'new-1', text: blank, factIds: ['f1'] }])
+      expect(texts(after), blank).toEqual([APPROVED])
+      expect(after.sections.facts?.currentRev, blank).toBe(1)
+    }
+  })
+})

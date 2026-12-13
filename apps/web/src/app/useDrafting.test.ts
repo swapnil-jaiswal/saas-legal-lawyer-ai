@@ -27,8 +27,14 @@ const revision = (rev: number, id: string, text: string) => ({ rev, createdAt: A
 
 const core = {
   buildMaskMapFromParties: () => ({ entries: [{ original: 'Zorvan Quillfeather', token: '[[PARTY_1]]' }] }),
-  buildSectionRequest: (i: { matterId: string; requestId: string; sectionId: string; instruction: string | null }) =>
-    ({ matterId: i.matterId, requestId: i.requestId, sectionId: i.sectionId, instruction: i.instruction }),
+  buildSectionRequest: (i: { m: MatterBodyV1; matterId: string; requestId: string; sectionId: string;
+    instruction: string | null; passageText: (authorityId: string, passageId: string) => string | null }) => ({
+    matterId: i.matterId, requestId: i.requestId, sectionId: i.sectionId, instruction: i.instruction,
+    // What the body is built from, so a change of the register or of a passage's permission moves the bytes the way
+    // the real builder's body moves.
+    parties: i.m.parties.map((party) => party.name),
+    passages: i.m.authorities.flatMap((entry) => entry.passages.map((passage) => i.passageText(entry.authority.id, passage.id))),
+  }),
 } as unknown as DraftingCore;
 
 const build: BuildOutgoing = (op, req) =>
@@ -44,20 +50,29 @@ const deferred = <T,>() => {
 
 const setup = (o: { matter?: MatterBodyV1; signal?: AbortSignal;
   passageText?: (authorityId: string, passageId: string) => string | null;
-  passageState?: NonNullable<DraftingOptions['passageState']> } = {}) => {
+  passageState?: NonNullable<DraftingOptions['passageState']>;
+  line?: string;
+  editLine?: (line: string, change: (current: MatterBodyV1) => MatterBodyV1) => Promise<'here' | 'copy' | 'gone'> } = {}) => {
   const sectionCall = deferred<DraftingResult>();
   const extractCall = deferred<DraftingResult>();
   const runSectionFn = vi.fn(() => sectionCall.promise);
   const runExtractFn = vi.fn(() => extractCall.promise);
   let current = o.matter ?? sent();
   let n = 0;
-  const editWith = (change: (m: MatterBodyV1) => MatterBodyV1): void => {
+  // The version whose words are on screen: the hook reads it when a request is sent.
+  const line = { current: o.line ?? 'line-1' };
+  // The store the hook writes through: unless a test watches it, the change lands on the body on screen.
+  const editLine = o.editLine ?? (async (_line: string, change: (m: MatterBodyV1) => MatterBodyV1) => {
     current = change(current);
-  };
+    return 'here' as const;
+  });
+  // A test's own store, so it can apply the change to whichever body it is given.
+  const mirror = { get: (): MatterBodyV1 => current, set: (next: MatterBodyV1): void => { current = next; } };
   const options = (matter: MatterBodyV1): DraftingOptions => ({
     matterId: 'd1', matter, template: DEFAULT_TEMPLATE, runSectionFn, runExtractFn, core,
     client: { call: vi.fn() }, deps: { build, now: () => AT, newId: () => `id-${++n}` },
-    passageText: o.passageText ?? (() => null), passageState: o.passageState, editWith, signal: o.signal,
+    passageText: o.passageText ?? (() => null), passageState: o.passageState, signal: o.signal,
+    currentLine: () => line.current, editLine,
   });
   const view = renderHook(({ matter }: { matter: MatterBodyV1 }) => useDrafting(options(matter)),
     { initialProps: { matter: o.matter ?? sent() } });
@@ -65,7 +80,8 @@ const setup = (o: { matter?: MatterBodyV1; signal?: AbortSignal;
   const type = (next: MatterBodyV1): void => {
     current = next;
   };
-  return { ...view, runSectionFn, runExtractFn, sectionCall, extractCall, current: () => current, editWith, type };
+  return { ...view, runSectionFn, runExtractFn, sectionCall, extractCall, current: () => current, type, line,
+    mirror };
 };
 
 describe('useDrafting: one section', () => {
@@ -491,5 +507,394 @@ describe('useDrafting: what came of a call is said in words (D3)', () => {
     await act(async () => { t.extractCall.resolve({ ok: false, code: 'network', message: 'The service is unavailable. Try again.', retryable: true }); });
     expect(t.result.current.error).toMatch(/unavailable/);
     expect(t.result.current.status).toBeNull();
+  });
+});
+
+// Finding 3, second round: a reply belongs to the version that was sent, and the app says where it landed. The line
+// is a name for a version, not for a draft: an answer asked for on one version must never be written into the other.
+describe('useDrafting: the answer lands on the version it was asked for (finding 3)', () => {
+  const ANSWER_TO_COPY = 'The answer was added to your conflict copy, because this draft now shows the other version.';
+  const ANSWER_GONE = 'The draft changed to another version while this was written, so the answer was not added.';
+  const draftedSection = () => ({ sectionId: 'facts' as const, status: 'drafted' as const, currentRev: 1,
+    staleBecause: null, revisions: [revision(1, 'p1', 'Drafted.')] });
+  const answerWith = (text = 'A paragraph from the model.'): MatterBodyV1 =>
+    ({ ...sent(), questions: [q('q1', 'Who served the notice?')], sections: { facts: { ...draftedSection(),
+      revisions: [revision(1, 'p1', text)] } } });
+
+  it('reads the line when the request is sent and hands the answer to editLine with that line', async () => {
+    const asked: string[] = [];
+    let handed: ((current: MatterBodyV1) => MatterBodyV1) | null = null;
+    const t = setup({ line: 'line-at-open', editLine: async (line, change) => {
+      asked.push(line);
+      handed = change;
+      return 'copy';
+    } });
+    act(() => t.result.current.generate('facts'));
+    // The line moves under the preview, while the answer is being written: the send reads it, not the preview.
+    t.line.current = 'line-at-send';
+    await act(async () => { void t.result.current.confirmSend(); });
+    expect(asked).toEqual([]);
+    await act(async () => { t.sectionCall.resolve({ ok: true, matter: answerWith(), usage, addedQuestions: 1 }); });
+    expect(asked).toEqual(['line-at-send']);
+    // The change is pure: handed a body, it answers the body with the revision and the question, and leaves the
+    // body it was given as it was.
+    expect(handed).not.toBeNull();
+    const before = sent();
+    const written = (handed as unknown as (current: MatterBodyV1) => MatterBodyV1)(before);
+    expect(written.sections.facts?.revisions.map((row) => row.paragraphs[0]?.text)).toEqual(['A paragraph from the model.']);
+    expect(written.questions.map((row) => row.id)).toEqual(['q1']);
+    expect(before.sections.facts).toBeUndefined();
+    // And the app says where it went, in the words the copy's own reader can act on.
+    expect(t.result.current.status).toBe(ANSWER_TO_COPY);
+  });
+
+  it('gives the same answer twice when the change is asked twice, so a later call can be trusted', async () => {
+    let handed: ((current: MatterBodyV1) => MatterBodyV1) | null = null;
+    const t = setup({ editLine: async (_line, change) => {
+      handed = change;
+      return 'gone';
+    } });
+    act(() => t.result.current.generate('facts'));
+    await act(async () => { void t.result.current.confirmSend(); });
+    await act(async () => { t.sectionCall.resolve({ ok: true, matter: answerWith(), usage, addedQuestions: 1 }); });
+    const change = handed as unknown as (current: MatterBodyV1) => MatterBodyV1;
+    expect(change(sent())).toEqual(change(sent()));
+    expect(t.result.current.status).toBe(ANSWER_GONE);
+  });
+
+  it('says the answer was not added when the version it was asked for is gone, and keeps the words in the box',
+    async () => {
+      const t = setup({ editLine: async () => 'gone' });
+      act(() => t.result.current.setInstruction('facts', 'Shorter'));
+      act(() => t.result.current.revise('facts', 'Shorter'));
+      await act(async () => { void t.result.current.confirmSend(); });
+      await act(async () => { t.sectionCall.resolve({ ok: true, matter: answerWith(), usage, addedQuestions: 1 }); });
+      expect(t.result.current.status).toBe(ANSWER_GONE);
+      // Nothing was written anywhere, so the words have not been used and stay where the advocate left them.
+      expect(t.result.current.instructions.facts).toBe('Shorter');
+    });
+
+  it('reads the result off the last call of the change, so a change made later is what is reported', async () => {
+    let handed: ((current: MatterBodyV1) => MatterBodyV1) | null = null;
+    const t = setup({ editLine: async (_line, change) => {
+      handed = change;
+      // The store applies the change to the version it holds, and then the version has already received it: the
+      // second call adds nothing. What was really written is what the last call says.
+      const already = change(sent());
+      expect(change(already)).toEqual(already);
+      return 'here';
+    } });
+    act(() => t.result.current.setInstruction('facts', 'Shorter'));
+    act(() => t.result.current.revise('facts', 'Shorter'));
+    await act(async () => { void t.result.current.confirmSend(); });
+    await act(async () => { t.sectionCall.resolve({ ok: true, matter: answerWith(), usage, addedQuestions: 1 }); });
+    expect(handed).not.toBeNull();
+    expect(t.result.current.status).toMatch(/^Nothing new came back/);
+    // No revision was written by the last call, so the words are still the advocate's to use.
+    expect(t.result.current.instructions.facts).toBe('Shorter');
+  });
+
+  it('does not reach past editLine to the body on screen', async () => {
+    // 'gone' means nothing was written: the screen keeps the words it had, and no revision appears in them.
+    const t = setup({ editLine: async () => 'gone' });
+    act(() => t.result.current.generate('facts'));
+    await act(async () => { void t.result.current.confirmSend(); });
+    await act(async () => { t.sectionCall.resolve({ ok: true, matter: answerWith(), usage, addedQuestions: 1 }); });
+    expect(t.current().sections.facts).toBeUndefined();
+    expect(t.current().questions).toEqual([]);
+  });
+
+  it('sends an extraction answer to the line too, and says where it went', async () => {
+    const asked: string[] = [];
+    const t = setup({ line: 'line-a', editLine: async (line, change) => {
+      asked.push(line);
+      expect(change(sent()).facts.map((row) => row.id)).toEqual(['f1']);
+      return 'copy';
+    } });
+    await act(async () => { void t.result.current.extract(); });
+    // The answer is handed over only when it comes back, and with the line that was read when the request went out.
+    expect(asked).toEqual([]);
+    await act(async () => { t.extractCall.resolve({ ok: true, usage, addedQuestions: 0,
+      matter: { ...sent(), facts: [{ id: 'f1', text: 'A fact from the order.', source: 'bare_facts', status: 'proposed',
+        quote: null, createdAt: AT }] } }); });
+    expect(asked).toEqual(['line-a']);
+    expect(t.result.current.status).toBe(ANSWER_TO_COPY);
+    expect(t.current().facts).toEqual([]);
+  });
+
+  it('a newer line is read for the next answer, so each answer lands on the version it was asked for', async () => {
+    const asked: string[] = [];
+    const t = setup({ editLine: async (line) => {
+      asked.push(line);
+      return 'here';
+    } });
+    await act(async () => { void t.result.current.extract(); });
+    await act(async () => { t.extractCall.resolve({ ok: true, matter: sent(), usage, addedQuestions: 0 }); });
+    t.line.current = 'line-b';
+    act(() => t.result.current.generate('facts'));
+    await act(async () => { void t.result.current.confirmSend(); });
+    await act(async () => { t.sectionCall.resolve({ ok: true, matter: answerWith(), usage, addedQuestions: 1 }); });
+    expect(asked).toEqual(['line-1', 'line-b']);
+  });
+});
+
+// Finding 4, second round: a body approved before a passage lost its permission must not be sent. The body is built
+// once more at Confirm, from the matter and the passages as they are now, and any difference stops the send.
+describe('useDrafting: the body is built again at Confirm (finding 4)', () => {
+  const withPassages = (): MatterBodyV1 => sent({ authorities: [{
+    authority: { id: 'a1', ikDocId: '4242', title: 'Invented Board v. Invented Clerk', citation: '(2001) 1 INV 1',
+      court: 'Invented High Court', date: '2001-01-01', fetchedAt: AT },
+    source: 'search', addedAt: AT, identity: 'found', passages: [{ id: 'ps1', start: 0, end: 10, sha256: '' }],
+  } as MatterBodyV1['authorities'][number]] });
+
+  it('sends nothing when a passage lost its permission after the preview, and says the preview is out of date', async () => {
+    let allowed = true;
+    const t = setup({ matter: withPassages(), passageText: () => (allowed ? 'a passage the model may read' : null),
+      passageState: () => (allowed ? 'available' : 'not_permitted') });
+    act(() => t.result.current.generate('facts'));
+    expect(t.result.current.preview?.json).toContain('a passage the model may read');
+    // The terms of use change while the advocate reads the preview.
+    allowed = false;
+    await act(async () => { void t.result.current.confirmSend(); });
+    expect(t.runSectionFn).not.toHaveBeenCalled();
+    expect(t.result.current.error).toMatch(/changed after this preview/);
+    expect(t.result.current.error).toMatch(/Make the preview again/);
+    // The panel is told too, so the press it offers is "Make the preview again" and not "Cancel".
+    expect(t.result.current.previewOutOfDate).toBe(true);
+    expect(t.result.current.preview).not.toBeNull();
+    // A press made again is a fresh body, and it can be sent.
+    act(() => t.result.current.refreshPreview());
+    expect(t.result.current.previewOutOfDate).toBe(false);
+  });
+
+  it('sends nothing when a passage text changed after the preview', async () => {
+    let text = 'the words as they were when marked';
+    const t = setup({ matter: withPassages(), passageText: () => text, passageState: () => 'available' });
+    act(() => t.result.current.generate('facts'));
+    text = 'the words as the judgment reads now';
+    await act(async () => { void t.result.current.confirmSend(); });
+    expect(t.runSectionFn).not.toHaveBeenCalled();
+    expect(t.result.current.error).toMatch(/changed after this preview/);
+  });
+
+  it('sends nothing when a name was added to the register after the preview', async () => {
+    const t = setup();
+    act(() => t.result.current.generate('facts'));
+    const withName = sent({ parties: [
+      { id: 'pa', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
+      { id: 'pb', role: 'respondent', order: 2, name: 'Mirel Tandakar', aliases: [], description: '' },
+    ] });
+    await act(async () => { t.rerender({ matter: withName }); });
+    await act(async () => { void t.result.current.confirmSend(); });
+    expect(t.runSectionFn).not.toHaveBeenCalled();
+    expect(t.result.current.error).toMatch(/changed after this preview/);
+  });
+
+  it('sends the previewed bytes, byte for byte, when nothing changed', async () => {
+    const t = setup({ matter: withPassages(), passageText: () => 'a passage the model may read',
+      passageState: () => 'available' });
+    act(() => t.result.current.generate('facts'));
+    const shown = t.result.current.preview;
+    await act(async () => { void t.result.current.confirmSend(); });
+    expect(t.runSectionFn).toHaveBeenCalledTimes(1);
+    const call = (t.runSectionFn.mock.calls as unknown as [Record<string, unknown>][])[0]?.[0];
+    expect(call?.body).toBe(shown?.body);
+    expect((call?.body as { json: string }).json).toBe(shown?.json);
+    await act(async () => { t.sectionCall.resolve({ ok: true, matter: sent(), usage, addedQuestions: 0 }); });
+  });
+
+  it('a matter that moved only in the instruction box is still refused', async () => {
+    const t = setup();
+    act(() => t.result.current.setInstruction('facts', 'Say it was posted'));
+    act(() => t.result.current.revise('facts', 'Say it was posted'));
+    act(() => t.result.current.setInstruction('facts', 'Say it was handed over'));
+    await act(async () => { void t.result.current.confirmSend(); });
+    expect(t.runSectionFn).not.toHaveBeenCalled();
+    expect(t.result.current.error).toMatch(/changed after this preview/);
+  });
+});
+
+// The other findings of the same review: the box the revision was typed in, and the words a made-again preview uses.
+describe('useDrafting: the revision box and its words (other findings)', () => {
+  const draftedSection = () => ({ sectionId: 'grounds' as const, status: 'drafted' as const, currentRev: 1,
+    staleBecause: null, revisions: [revision(1, 'g1', 'The ground as first drafted.')] });
+
+  it('keeps words typed while the answer was on its way, and does not clear the box under them', async () => {
+    const t = setup({ matter: sent({ sections: { grounds: draftedSection() } }) });
+    act(() => t.result.current.setInstruction('grounds', 'Shorter'));
+    act(() => t.result.current.revise('grounds', 'Shorter'));
+    await act(async () => { void t.result.current.confirmSend(); });
+    // The advocate starts the next instruction before the answer is back.
+    act(() => t.result.current.setInstruction('grounds', 'Add the reply that was never sent'));
+    await act(async () => {
+      const withRevision = { ...sent({ sections: { grounds: { ...draftedSection(), currentRev: 2,
+        revisions: [...draftedSection().revisions, revision(2, 'g2', 'The shorter ground.')] } } }) };
+      t.sectionCall.resolve({ ok: true, matter: withRevision, usage, addedQuestions: 0 });
+    });
+    expect(t.current().sections.grounds?.currentRev).toBe(2);
+    expect(t.result.current.instructions.grounds).toBe('Add the reply that was never sent');
+  });
+
+  it('clears the box when it still holds the instruction that was sent', async () => {
+    const t = setup({ matter: sent({ sections: { grounds: draftedSection() } }) });
+    act(() => t.result.current.setInstruction('grounds', 'Shorter'));
+    act(() => t.result.current.revise('grounds', 'Shorter'));
+    await act(async () => { void t.result.current.confirmSend(); });
+    await act(async () => {
+      t.sectionCall.resolve({ ok: true, usage, addedQuestions: 0, matter: { ...sent({ sections: { grounds: {
+        ...draftedSection(), currentRev: 2, revisions: [...draftedSection().revisions, revision(2, 'g2', 'Shorter.')] } } }) } });
+    });
+    expect(t.result.current.instructions.grounds).toBe('');
+  });
+
+  it('makes the preview again from the words in the box, never from the older ones', async () => {
+    const t = setup({ matter: sent({ sections: { grounds: draftedSection() } }) });
+    act(() => t.result.current.setInstruction('grounds', 'Say the notice was posted'));
+    act(() => t.result.current.revise('grounds', 'Say the notice was posted'));
+    act(() => t.result.current.setInstruction('grounds', 'Say the notice was handed over'));
+    act(() => t.result.current.refreshPreview());
+    expect(t.result.current.preview?.instruction).toBe('Say the notice was handed over');
+    expect(t.result.current.preview?.json).toContain('Say the notice was handed over');
+    expect(t.result.current.previewOutOfDate).toBe(false);
+  });
+
+  it('an empty box makes the preview again as a request with no instruction, not with the older words', async () => {
+    const t = setup({ matter: sent({ sections: { grounds: draftedSection() } }) });
+    act(() => t.result.current.setInstruction('grounds', 'Say the notice was posted'));
+    act(() => t.result.current.revise('grounds', 'Say the notice was posted'));
+    act(() => t.result.current.setInstruction('grounds', '   '));
+    act(() => t.result.current.refreshPreview());
+    expect(t.result.current.preview?.instruction).toBeNull();
+    expect(t.result.current.preview?.json).not.toContain('Say the notice was posted');
+  });
+
+  it('says how many questions came back when only questions did, and says "Try again" after a revision', async () => {
+    const t = setup({ matter: sent({ sections: { grounds: draftedSection() } }) });
+    act(() => t.result.current.setInstruction('grounds', 'Shorter'));
+    act(() => t.result.current.revise('grounds', 'Shorter'));
+    await act(async () => { void t.result.current.confirmSend(); });
+    await act(async () => {
+      t.sectionCall.resolve({ ok: true, usage, addedQuestions: 2, matter: { ...sent({ sections: { grounds: draftedSection() },
+        questions: [q('q1', 'Which fact supports it?'), q('q2', 'When was it posted?')] }) } });
+    });
+    expect(t.result.current.status).toMatch(/as it was/);
+    expect(t.result.current.status).toMatch(/2 questions were added/);
+    expect(t.result.current.status).toMatch(/Try again\.$/);
+    expect(t.result.current.status).not.toMatch(/Try Generate again/);
+  });
+
+  it('says one question in the singular', async () => {
+    const t = setup({ matter: sent({ sections: { grounds: draftedSection() } }) });
+    act(() => t.result.current.setInstruction('grounds', 'Shorter'));
+    act(() => t.result.current.revise('grounds', 'Shorter'));
+    await act(async () => { void t.result.current.confirmSend(); });
+    await act(async () => {
+      t.sectionCall.resolve({ ok: true, usage, addedQuestions: 1, matter: { ...sent({ sections: { grounds: draftedSection() },
+        questions: [q('q1', 'Which fact supports it?')] }) } });
+    });
+    expect(t.result.current.status).toMatch(/1 question was added/);
+    expect(t.result.current.status).toMatch(/Try again\.$/);
+  });
+
+  it('a press of Generate leaves the words in the box alone, since it sent none of them', async () => {
+    const t = setup();
+    act(() => t.result.current.setInstruction('facts', 'Add the reply that was never sent'));
+    act(() => t.result.current.generate('facts'));
+    await act(async () => { void t.result.current.confirmSend(); });
+    await act(async () => { t.sectionCall.resolve({ ok: true, usage, addedQuestions: 1,
+      matter: { ...sent(), sections: { facts: { sectionId: 'facts', status: 'drafted', currentRev: 1, staleBecause: null,
+        revisions: [revision(1, 'p1', 'A drafted paragraph.')] } } } }); });
+    expect(t.current().sections.facts?.revisions).toHaveLength(1);
+    expect(t.result.current.instructions.facts).toBe('Add the reply that was never sent');
+  });
+
+  it('sends the words the box holds after the preview was made again', async () => {
+    const t = setup({ matter: sent({ sections: { grounds: draftedSection() } }) });
+    act(() => t.result.current.setInstruction('grounds', 'Say the notice was posted'));
+    act(() => t.result.current.revise('grounds', 'Say the notice was posted'));
+    act(() => t.result.current.setInstruction('grounds', 'Say the notice was handed over'));
+    act(() => t.result.current.refreshPreview());
+    await act(async () => { void t.result.current.confirmSend(); });
+    expect(t.runSectionFn).toHaveBeenCalledTimes(1);
+    const call = (t.runSectionFn.mock.calls as unknown as [Record<string, unknown>][])[0]?.[0];
+    expect(call?.instruction).toBe('Say the notice was handed over');
+    expect((call?.body as { json: string }).json).toContain('Say the notice was handed over');
+    expect((call?.body as { json: string }).json).not.toContain('Say the notice was posted');
+    await act(async () => { t.sectionCall.resolve({ ok: true, matter: sent(), usage, addedQuestions: 0 }); });
+  });
+
+  it('a box that holds the words with other spacing is cleared, as the same words were sent', async () => {
+    const t = setup({ matter: sent({ sections: { grounds: draftedSection() } }) });
+    act(() => t.result.current.setInstruction('grounds', 'Shorter'));
+    act(() => t.result.current.revise('grounds', 'Shorter'));
+    await act(async () => { void t.result.current.confirmSend(); });
+    act(() => t.result.current.setInstruction('grounds', '  Shorter  '));
+    await act(async () => {
+      t.sectionCall.resolve({ ok: true, usage, addedQuestions: 0, matter: { ...sent({ sections: { grounds: {
+        ...draftedSection(), currentRev: 2, revisions: [...draftedSection().revisions, revision(2, 'g2', 'Shorter.')] } } }) } });
+    });
+    expect(t.result.current.instructions.grounds).toBe('');
+  });
+});
+
+// The neighbours of both findings, and the other direction: an ordinary flow must still work, and a store that fails
+// outright must not leave the advocate without an answer.
+describe('useDrafting: the neighbours of the two findings', () => {
+  const draftedSection = () => ({ sectionId: 'grounds' as const, status: 'drafted' as const, currentRev: 1,
+    staleBecause: null, revisions: [revision(1, 'g1', 'The ground as first drafted.')] });
+
+  it('says the answer could not be added when the store refuses it, and keeps the words in the box', async () => {
+    const t = setup({ matter: sent({ sections: { grounds: draftedSection() } }), editLine: async () => {
+      throw new Error('the store is closed');
+    } });
+    act(() => t.result.current.setInstruction('grounds', 'Shorter'));
+    act(() => t.result.current.revise('grounds', 'Shorter'));
+    await act(async () => { void t.result.current.confirmSend(); });
+    await act(async () => {
+      t.sectionCall.resolve({ ok: true, usage, addedQuestions: 1, matter: { ...sent({ sections: { grounds: {
+        ...draftedSection(), currentRev: 2, revisions: [...draftedSection().revisions, revision(2, 'g2', 'Shorter.')] } } }) } });
+    });
+    expect(t.result.current.error).toMatch(/could not be added to this draft/);
+    expect(t.result.current.status).toBeNull();
+    expect(t.current().sections.grounds?.currentRev).toBe(1);
+    expect(t.result.current.instructions.grounds).toBe('Shorter');
+  });
+
+  it('says the same for a refused extraction, and adds no fact', async () => {
+    const t = setup({ editLine: async () => {
+      throw new Error('the store is closed');
+    } });
+    await act(async () => { void t.result.current.extract(); });
+    await act(async () => { t.extractCall.resolve({ ok: true, usage, addedQuestions: 0,
+      matter: { ...sent(), facts: [{ id: 'f1', text: 'A fact from the order.', source: 'bare_facts', status: 'proposed',
+        quote: null, createdAt: AT }] } }); });
+    expect(t.result.current.error).toMatch(/could not be added to this draft/);
+    expect(t.current().facts).toEqual([]);
+  });
+
+  it('a preview refused for a withheld passage can be made again and then sent, without that passage', async () => {
+    const withPassage = (): MatterBodyV1 => sent({ authorities: [{
+      authority: { id: 'a1', ikDocId: '4242', title: 'Invented Board v. Invented Clerk', citation: '(2001) 1 INV 1',
+        court: 'Invented High Court', date: '2001-01-01', fetchedAt: AT },
+      source: 'search', addedAt: AT, identity: 'found', passages: [{ id: 'ps1', start: 0, end: 10, sha256: '' }],
+    } as MatterBodyV1['authorities'][number]] });
+    let allowed = true;
+    const t = setup({ matter: withPassage(), passageText: () => (allowed ? 'a passage the model may read' : null),
+      passageState: () => (allowed ? 'available' : 'not_permitted') });
+    act(() => t.result.current.generate('facts'));
+    allowed = false;
+    await act(async () => { void t.result.current.confirmSend(); });
+    expect(t.runSectionFn).not.toHaveBeenCalled();
+    // The preview is still there, and one made again from the passages as they are now leaves the passage out.
+    expect(t.result.current.preview).not.toBeNull();
+    act(() => t.result.current.refreshPreview());
+    expect(t.result.current.previewOutOfDate).toBe(false);
+    expect(t.result.current.preview?.json).not.toContain('a passage the model may read');
+    expect(t.result.current.preview?.omitted).toMatch(/terms of use/);
+    await act(async () => { void t.result.current.confirmSend(); });
+    expect(t.runSectionFn).toHaveBeenCalledTimes(1);
+    const call = (t.runSectionFn.mock.calls as unknown as [Record<string, unknown>][])[0]?.[0];
+    expect((call?.body as { json: string }).json).not.toContain('a passage the model may read');
+    await act(async () => { t.sectionCall.resolve({ ok: true, matter: sent(), usage, addedQuestions: 0 }); });
   });
 });

@@ -302,11 +302,8 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     onUnreadable(unreadable);
   }, [unreadable, onUnreadable]);
 
-  // A model answer changes the body only while this workspace is still open and still on its own account.
-  const applyToNewest = useCallback((change: (current: MatterBodyV1) => MatterBodyV1): void => {
-    if (binding.token() === null) return;
-    autosave.editWith(change);
-  }, [autosave, binding]);
+  // A model answer changes the body only while this workspace is still open and still on its own account: the drafting
+  // hook writes through editLine below, which is the same rule for the same reason.
 
   // The drafting hook reads passage text from the authorities hook and the authorities hook
   // needs none of the drafting state, so a ref carries the lookup without a second fetch.
@@ -323,7 +320,10 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     deps: { build: buildOutgoing, now, newId },
     passageText: (authorityId, passageId) => passageLookup.current?.passageFor(authorityId, passageId) ?? null,
     passageState: (authorityId, passageId) => passageLookup.current?.passageStateOf(authorityId, passageId) ?? 'unread',
-    editWith: applyToNewest,
+    // The version whose words are on screen is the one an answer is written into, and a body for this workspace may
+    // only be written while its own account still holds the token.
+    currentLine: () => autosave.currentLine(),
+    editLine: async (line, change) => (binding.token() === null ? 'gone' : autosave.editLine(line, change)),
     refreshMe: onRelayCall,
     signal,
   });

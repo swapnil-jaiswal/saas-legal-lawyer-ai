@@ -132,6 +132,61 @@ describe('withSectionAnswer', () => {
   });
 });
 
+// Finding 5, second round: the guard belongs here too, not only in runSection. An answer whose new revision holds no
+// words would make an empty revision the one in force, and an approved section would blank on screen.
+describe('withSectionAnswer: a revision with no words is not applied (finding 5)', () => {
+  const stored = { sectionId: 'facts' as const, status: 'approved' as const, currentRev: 2, staleBecause: null,
+    revisions: [
+      { rev: 1, createdAt: '2026-12-13T09:00:00.000Z', paragraphs: [{ id: 'p1', text: 'the first wording.', factIds: [], basis: null }],
+        instruction: null, model: null, promptVersion: null },
+      { rev: 2, createdAt: '2026-12-13T09:30:00.000Z', paragraphs: [{ id: 'p1', text: 'the approved wording.', factIds: [], basis: null }],
+        instruction: null, model: null, promptVersion: null },
+    ] };
+  const current = (): MatterBodyV1 => base({ sections: { facts: stored } });
+  /** The answer as runSection returns it when the last revision holds these paragraphs. */
+  const answerOf = (paragraphs: { id: string; text: string; factIds: string[]; basis: null }[],
+    questions: Question[] = []): MatterBodyV1 => ({
+    ...current(),
+    questions,
+    sections: { facts: { ...stored, currentRev: 3, revisions: [...stored.revisions,
+      { rev: 3, createdAt: '2026-12-13T10:00:00.000Z', paragraphs, instruction: null, model: null, promptVersion: null }] } },
+  });
+
+  it('keeps the revision in force when the new revision holds no paragraph', () => {
+    const next = withSectionAnswer(current(), current(), answerOf([]), 'facts', 'changed');
+    expect(next).toBeNull();
+  });
+
+  it('keeps the revision in force when every paragraph is blank or the clean-up placeholder', () => {
+    for (const paragraphs of [
+      [{ id: 'p3', text: '', factIds: [], basis: null }],
+      [{ id: 'p3', text: '   ', factIds: [], basis: null }, { id: 'p4', text: '\n\t', factIds: [], basis: null }],
+      [{ id: 'p3', text: '\u00a0\u2003', factIds: [], basis: null }],
+      [{ id: 'p3', text: '[citation removed].', factIds: [], basis: null }],
+      [{ id: 'p3', text: '([citation removed]),', factIds: [], basis: null }],
+    ]) {
+      const next = withSectionAnswer(current(), current(), answerOf(paragraphs), 'facts', 'changed');
+      expect(next, JSON.stringify(paragraphs)).toBeNull();
+    }
+  });
+
+  it('still applies the revision when one paragraph holds words', () => {
+    const next = withSectionAnswer(current(), current(),
+      answerOf([{ id: 'p3', text: '   ', factIds: [], basis: null },
+        { id: 'p4', text: 'The ground as revised.', factIds: [], basis: null }]), 'facts', 'changed');
+    expect(next?.sections.facts?.currentRev).toBe(3);
+    expect(next?.sections.facts?.revisions.at(-1)?.paragraphs.map((row) => row.text))
+      .toEqual(['   ', 'The ground as revised.']);
+  });
+
+  it('keeps the questions of a new revision with no words', () => {
+    const next = withSectionAnswer(current(), current(), answerOf([], [q('q1', 'Which fact supports it?')]), 'facts',
+      'changed');
+    expect(next?.sections.facts).toEqual(stored);
+    expect(next?.questions.map((row) => row.id)).toEqual(['q1']);
+  });
+});
+
 describe('withExtractAnswer', () => {
   it('adds the new facts, chronology entries and questions, and keeps what was typed meanwhile', () => {
     const sent = base();
