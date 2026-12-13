@@ -40,19 +40,44 @@ in a run is trimmed. The only whitespace the stored copy leaves out is the
 indentation an element holds beside its child elements, which no reader of a
 Word package prints.
 
-The samples are counted, never assumed. `samples/matters/required-samples.txt`
-lists the samples a release must keep; a name in that list with no matter, a
-matter that is not in the list, or stored XML that belongs to no matter all fail
-the run. Losing three inputs while their stored XML stays behind is exactly the
-kind of reduced coverage that must never pass.
+The stored form is reversible: one text has one stored line and no two texts
+share a line. A middle dot or a backslash that stands in the text itself is
+written with a backslash, `\·` and `\\`, and so are a tab, a line break and a
+carriage return, `\t`, `\n` and `\r`. So a literal dot in a paragraph can never
+read as the space a run kept, and the letters `\n` in a paragraph can never read
+as a line break.
+
+The exact bytes count as well, not only the readable lines. Each sample stores a
+`sha256.txt` beside its parts with one line per part, the SHA-256 of the bytes
+the package would hold, so a change the readable form cannot show is still a
+change and a stored file that was edited by hand is caught. Every part's XML
+declaration is checked too: it has to name version 1.0 and an encoding, and the
+part's bytes have to be that encoding and read back as the same text. A part
+that says UTF-16 over UTF-8 bytes is refused, and so is a part whose text does
+not survive its own bytes.
+
+The samples are counted, never assumed. The set a release must keep is fixed in
+the release check itself, four names: `clean`, `full`, `missing-annexure` and
+`unknown-template`. `samples/matters/required-samples.txt` is the readable copy
+of that set and has to name exactly those four. A required sample with no matter,
+a matter that is not in the list, a list that names something else or has gone
+missing, or stored XML that belongs to no matter all fail the run. `--update`
+never rewrites the set or the list, so deleting the list and the other samples
+cannot shrink the check: the run that compares the repository's own stored copy
+still has to hold all four. Losing three inputs while their stored XML stays
+behind is exactly the kind of reduced coverage that must never pass.
 
 A sample that stores a citation confirmation is put through the app's own
 confirmation rule: the paragraph, the sentence that states the proposition and
 the passage text are hashed as the app hashes them and compared with the stored
 confirmation, and the passage must still be marked in its judgment. The passage
 text comes from a small invented fixture beside the release build, because this
-run has no session and no network to read the judgment. A confirmation with a
-wrong fingerprint, or a passage that is not marked, fails the run.
+run has no session and no network to read the judgment. Every stored
+confirmation is checked, including one that no paragraph cites: an orphan
+confirmation fails the run, because nothing on screen would ever validate it. So
+does a mark whose start or end lies outside its passage, or whose text is not
+the text the mark was made against. A confirmation with a wrong fingerprint, or
+a passage that is not marked, fails the run as before.
 
 A failing run names the sample, the part, the element and the attribute that
 moved, prints the first differing lines, at most twenty, and exits with code 1.
@@ -99,8 +124,10 @@ folder per document kind and one file per part, for example
 `samples/matters/expected/full/petition/word/document.xml` and
 `samples/matters/expected/full/petition/word/styles.xml`. Each file is
 pretty-printed, one element per line, so a difference shows as one changed line
-in a pull request. The update step in section 6 writes these files. Read them
-before you commit them.
+in a pull request. Beside them stands `sha256.txt`, one line per part with the
+digest of the bytes that part holds, written in the same form as `sha256sum`
+prints it: the digest, two spaces, the part name. The update step in section 6
+writes all of these files. Read them before you commit them.
 
 ## 6. When the advocate sends corrections
 

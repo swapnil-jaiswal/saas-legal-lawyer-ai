@@ -46,17 +46,32 @@ let runReleaseCheck: (o: Opts) => Promise<Report>
 let diffXml: (before: string, after: string) => Change[]
 let changedLines: (before: string, after: string, limit?: number) => { rows: DiffRow[]; omitted: number }
 let prettyXml: (xml: string) => string
+let visibleText: (text: string) => string
+let textFromStored: (stored: string) => string
+let partProblems: (part: string, xml: string) => string[]
+let requiredSamples: readonly string[]
+let requiredSetFor: (samples: string, expected: string) => readonly string[] | null
 beforeAll(async () => {
   const mod = (await import(moduleSpecifier)) as unknown as {
     runReleaseCheck: typeof runReleaseCheck
     diffXml: typeof diffXml
     changedLines: typeof changedLines
     prettyXml: typeof prettyXml
+    visibleText: typeof visibleText
+    textFromStored: typeof textFromStored
+    partProblems: typeof partProblems
+    REQUIRED_SAMPLES: readonly string[]
+    requiredSetFor: typeof requiredSetFor
   }
   runReleaseCheck = mod.runReleaseCheck
   diffXml = mod.diffXml
   changedLines = mod.changedLines
   prettyXml = mod.prettyXml
+  visibleText = mod.visibleText
+  textFromStored = mod.textFromStored
+  partProblems = mod.partProblems
+  requiredSamples = mod.REQUIRED_SAMPLES
+  requiredSetFor = mod.requiredSetFor
 })
 
 // A fake build module: one attribute per template value, the matter's paragraphs as text under one heading.
@@ -394,6 +409,296 @@ describe('the release check sees changed output and reduced coverage', () => {
     const r = await runReleaseCheck(realOpts(samples))
     expect(r.ok).toBe(false)
     expect((r.samples.find((s) => s.name === 'full')?.invalid ?? []).join('\n')).toContain('gp8:au1#ps1:0')
+  }, 60_000)
+})
+
+// Finding 5, second round: the stored form of one text must belong to that text alone. A preserved space was stored
+// as a middle dot, so a literal middle dot in the text had the same stored form and the change passed.
+describe('one stored form belongs to one text', () => {
+  it('escapes a literal middle dot, a backslash and the letters of an escape', () => {
+    expect(visibleText(' a')).toBe('\u00b7a')
+    expect(visibleText('a\u00b7')).toBe('a\\\u00b7')
+    expect(visibleText('\u00b7')).toBe('\\\u00b7')
+    expect(visibleText('a\\b')).toBe('a\\\\b')
+    expect(visibleText('a\\nb')).toBe('a\\\\nb')
+    expect(visibleText('a\nb')).toBe('a\\nb')
+    expect(visibleText('a\tb')).toBe('a\\tb')
+    expect(visibleText('a b')).toBe('a b')
+    expect(visibleText(' ')).toBe('\u00b7')
+  })
+
+  it('round-trips every text and gives two different texts two different stored forms', () => {
+    const pieces = [' ', '\u00b7', '\\', 'n', 't', 'r', 'a', '\n', '\t', '\r', '\u00a0', 'Z']
+    const texts = new Set<string>(['', ' ', '  ', '\u00b7', ' a', 'a ', ' \u00b7 ', '\\n', '\\ t', 'a\nb'])
+    // Every two- and three-piece text, and a run of falls, so the property is shown over many strings, not one.
+    for (const a of pieces) for (const b of pieces) texts.add(a + b)
+    for (const a of pieces) for (const b of pieces) for (const c of pieces) if (a !== 'Z') texts.add(a + b + c)
+    const seen = new Map<string, string>()
+    for (const text of texts) {
+      const stored = visibleText(text)
+      expect(textFromStored(stored)).toBe(text)
+      const earlier = seen.get(stored)
+      expect(earlier === undefined || earlier === text).toBe(true)
+      seen.set(stored, text)
+    }
+    expect(seen.size).toBe(texts.size)
+  })
+
+  it('keeps a preserved space at the end apart from a middle dot at the end, in the stored part', () => {
+    expect(prettyXml('<w:t xml:space="preserve">a </w:t>'))
+      .not.toBe(prettyXml('<w:t xml:space="preserve">a\u00b7</w:t>'))
+  })
+
+  // The reviewer's mutation: a preserved leading space became a literal middle dot and the CLI still exited 0.
+  it('exits 1 when a preserved leading space becomes a literal middle dot', async () => {
+    write(join(opts.samples, 'one.json'), JSON.stringify({ ...sample, paragraphs: [' Leading space.'] }))
+    expect(cli([...cliArgs(opts), '--update']).status).toBe(0)
+    write(join(opts.samples, 'one.json'), JSON.stringify({ ...sample, paragraphs: ['\u00b7Leading space.'] }))
+    const dirty = cli(cliArgs(opts))
+    expect(dirty.status).toBe(1)
+    expect(dirty.stdout).toContain('one: word/document.xml')
+    const r = await runReleaseCheck(opts)
+    expect(r.samples[0]?.changes).toContainEqual({ part: 'word/document.xml', element: 'w:t', attribute: null })
+    // And the other way round: the escape cannot be read back as the space it was written for.
+    write(join(opts.samples, 'one.json'), JSON.stringify({ ...sample, paragraphs: ['\\ Leading space.'] }))
+    expect(cli(cliArgs(opts)).status).toBe(1)
+  }, 30_000)
+})
+
+// Finding 5, second round: the exact bytes count. A part whose declaration names an encoding its bytes are not is a
+// file lxml refuses, so the check must refuse it first.
+describe('the declaration and the bytes of a part', () => {
+  const DECLARED = (encoding: string, body = '<w:document/>') =>
+    `export function buildParts() { return { 'word/document.xml': '<?xml version="1.0" encoding="${encoding}"?>${body}' } }`
+
+  it('accepts the declaration a Word part carries', () => {
+    expect(partProblems('word/document.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document/>')).toEqual([])
+  })
+
+  // The reviewer's mutation: UTF-16 declared on the UTF-8 output.
+  it('refuses a part that declares UTF-16 over UTF-8 bytes', async () => {
+    write(join(dir, 'utf16.mjs'), DECLARED('UTF-16'))
+    const r = await runReleaseCheck({ ...opts, build: join(dir, 'utf16.mjs') })
+    expect(r.ok).toBe(false)
+    expect((r.samples[0]?.invalid ?? []).join('\n')).toMatch(/UTF-16/)
+    expect(partProblems('word/document.xml', '<?xml version="1.0" encoding="UTF-16"?><w:document/>').join('\n')).toMatch(/UTF-16/)
+  }, 30_000)
+
+  it('refuses an unknown encoding, a missing encoding, a bad version and a byte-order mark', () => {
+    expect(partProblems('p', '<?xml version="1.0" encoding="UTF-9"?><a/>').join('\n')).toMatch(/UTF-9/)
+    expect(partProblems('p', '<?xml version="1.0"?><a/>').join('\n')).toMatch(/encoding/)
+    expect(partProblems('p', '<?xml version="2.0" encoding="UTF-8"?><a/>').join('\n')).toMatch(/version/)
+    expect(partProblems('p', '\ufeff<?xml version="1.0" encoding="UTF-8"?><a/>').join('\n')).toMatch(/byte-order mark/)
+    // A stand-alone declaration is legal XML and is checked like any other; a part with no declaration is legal too.
+    expect(partProblems('p', '<?xml version="1.0" encoding="UTF-8" standalone="maybe"?><a/>').join('\n')).toMatch(/standalone/)
+    expect(partProblems('p', '<w:p><w:r><w:t>text</w:t></w:r></w:p>')).toEqual([])
+  })
+
+  it('refuses a declaration that is not the first characters and a text its bytes lose', () => {
+    expect(partProblems('p', ' <?xml version="1.0" encoding="UTF-8"?><a/>').join('\n')).toMatch(/not its first characters/)
+    // A lone surrogate is a character no UTF-8 file can hold: the bytes would print something else.
+    expect(partProblems('p', '<w:t>\ud800</w:t>').join('\n')).toMatch(/read back/)
+    expect(partProblems('p', '<w:t>\u00e9</w:t>')).toEqual([])
+  })
+
+  it('never stores a part whose bytes are wrong, even with --update', async () => {
+    write(join(dir, 'utf16.mjs'), DECLARED('UTF-16'))
+    const o = { ...opts, build: join(dir, 'utf16.mjs') }
+    const r = await runReleaseCheck({ ...o, update: true })
+    expect(r.ok).toBe(false)
+    expect(existsSync(join(opts.expected, 'one'))).toBe(false)
+  }, 30_000)
+})
+
+// Finding 5, second round: the stored part carries the digest of the bytes it stands for, so a change the readable
+// form cannot show is still a change.
+describe('the stored digest of a part', () => {
+  const digestFile = () => join(opts.expected, 'one', 'sha256.txt')
+
+  it('stores one digest line per part, keyed by the part name', async () => {
+    expect((await runReleaseCheck({ ...opts, update: true })).ok).toBe(true)
+    const lines = readFileSync(digestFile(), 'utf8').trim().split('\n')
+    expect(lines).toHaveLength(2)
+    for (const line of lines) expect(line).toMatch(/^[0-9a-f]{64} {2}\S+$/)
+    expect(lines.join('\n')).toContain('word/document.xml')
+  })
+
+  it('fails when the digest no longer matches the bytes of a part', async () => {
+    expect((await runReleaseCheck({ ...opts, update: true })).ok).toBe(true)
+    const lines = readFileSync(digestFile(), 'utf8').trim().split('\n')
+    write(digestFile(), `${lines.map((line) => line.replace(/^[0-9a-f]{64}/, 'ab'.repeat(32))).join('\n')}\n`)
+    const r = await runReleaseCheck(opts)
+    expect(r.ok).toBe(false)
+    expect(r.samples[0]?.changes.length).toBeGreaterThan(0)
+  })
+
+  it('fails when a stored part is edited and its digest left as it was', async () => {
+    expect((await runReleaseCheck({ ...opts, update: true })).ok).toBe(true)
+    const part = join(opts.expected, 'one', 'word', 'document.xml')
+    write(part, readFileSync(part, 'utf8').replace('INDEX', 'INDEX '))
+    const r = await runReleaseCheck(opts)
+    expect(r.ok).toBe(false)
+  })
+
+  it('fails when a stored part carries no digest', async () => {
+    expect((await runReleaseCheck({ ...opts, update: true })).ok).toBe(true)
+    rmSync(digestFile())
+    const r = await runReleaseCheck(opts)
+    expect(r.ok).toBe(false)
+  })
+
+  it('fails when a digest names a part nobody stored, and when a line is not a digest line', async () => {
+    expect((await runReleaseCheck({ ...opts, update: true })).ok).toBe(true)
+    const kept = readFileSync(digestFile(), 'utf8')
+    write(digestFile(), `${kept}${'cd'.repeat(32)}  word/ghost.xml\n`)
+    const r = await runReleaseCheck(opts)
+    expect(r.ok).toBe(false)
+    expect(r.samples[0]?.changes.map((change) => change.part)).toContain('word/ghost.xml')
+    write(digestFile(), `${kept}not a digest line\n`)
+    const r2 = await runReleaseCheck(opts)
+    expect(r2.ok).toBe(false)
+    expect((r2.samples[0]?.invalid ?? []).join('\n')).toMatch(/does not read as/)
+  })
+
+  it('repairs a damaged digest file with --update instead of being refused by it', async () => {
+    expect((await runReleaseCheck({ ...opts, update: true })).ok).toBe(true)
+    write(digestFile(), 'not a digest line\n')
+    expect((await runReleaseCheck(opts)).ok).toBe(false)
+    expect((await runReleaseCheck({ ...opts, update: true })).ok).toBe(true)
+    expect((await runReleaseCheck(opts)).ok).toBe(true)
+    expect(readFileSync(digestFile(), 'utf8')).toMatch(/^[0-9a-f]{64} {2}/)
+  })
+
+  it('keeps the readable copy of the required set as it stands under --update', async () => {
+    const listFile = join(realSamples, 'required-samples.txt')
+    const before = readFileSync(listFile, 'utf8')
+    expect((await runReleaseCheck({ build: realBuild, template: realTemplate, samples: realSamples, expected: realExpected, update: true })).ok).toBe(true)
+    expect(readFileSync(listFile, 'utf8')).toBe(before)
+  }, 120_000)
+})
+
+// Finding 5, second round: the required set is fixed in the script and the readable copy must agree with it, so
+// deleting the list and the other samples cannot shrink the check.
+describe('the required sample set', () => {
+  const requiredSet = ['clean', 'full', 'missing-annexure', 'unknown-template']
+
+  it('is the four samples the script itself names, and required-samples.txt agrees', () => {
+    expect([...requiredSamples].sort()).toEqual(requiredSet)
+    const listed = readFileSync(join(realSamples, 'required-samples.txt'), 'utf8')
+      .split('\n').map((line) => line.trim()).filter((line) => line !== '' && !line.startsWith('#'))
+    expect(listed.sort()).toEqual(requiredSet)
+  })
+
+  it('applies to the repository samples folder and to its stored copy, and nowhere else', () => {
+    expect(requiredSetFor(realSamples, join(dir, 'nowhere'))).toEqual(requiredSamples)
+    expect(requiredSetFor(join(dir, 'nowhere'), realExpected)).toEqual(requiredSamples)
+    expect(requiredSetFor(join(dir, 'samples'), join(dir, 'expected'))).toBeNull()
+  })
+
+  it('fails when the list and the other samples are removed and one sample is left', async () => {
+    // A copy of the repository samples with one matter, its stored copy and no list: the fixed set still applies
+    // because the run compares the repository's own goldens.
+    const one = join(dir, 'one-of-four')
+    mkdirSync(one, { recursive: true })
+    writeFileSync(join(one, 'clean.json'), readFileSync(join(realSamples, 'clean.json')))
+    const r = await runReleaseCheck({ build: realBuild, template: realTemplate, samples: one, expected: realExpected })
+    expect(r.ok).toBe(false)
+    const problems = (r.problems ?? []).join('\n')
+    for (const name of ['full', 'missing-annexure', 'unknown-template']) expect(problems).toContain(name)
+    expect(problems).toMatch(/required-samples\.txt|required sample/)
+  }, 60_000)
+
+  it('is never changed by --update, and a missing list is still a failure', async () => {
+    const one = join(dir, 'one-of-four')
+    mkdirSync(one, { recursive: true })
+    writeFileSync(join(one, 'clean.json'), readFileSync(join(realSamples, 'clean.json')))
+    const r = await runReleaseCheck({ build: realBuild, template: realTemplate, samples: one, expected: realExpected, update: true })
+    expect(r.ok).toBe(false)
+    expect(existsSync(join(one, 'required-samples.txt'))).toBe(false)
+    expect([...requiredSamples].sort()).toEqual(requiredSet)
+  }, 60_000)
+
+  it('fails when the readable copy names a sample the script does not require', async () => {
+    const copy = join(dir, 'listed-extra')
+    cpSync(realSamples, copy, { recursive: true })
+    writeFileSync(join(copy, 'required-samples.txt'), `${requiredSet.join('\n')}\nextra\n`)
+    const r = await runReleaseCheck({ build: realBuild, template: realTemplate, samples: copy, expected: realExpected })
+    expect(r.ok).toBe(false)
+    expect((r.problems ?? []).join('\n')).toMatch(/extra/)
+  }, 60_000)
+})
+
+// Finding 5, second round: every stored confirmation is validated, including one no paragraph uses, and a mark whose
+// offsets lie outside its passage or whose text differs fails.
+describe('confirmations and marks the sample stores', () => {
+  interface SampleMatter {
+    authorities: { authoring?: unknown; passages: { id: string; start: number; end: number; sha256: string }[] }[]
+    confirmations: Record<string, unknown>[]
+  }
+  const editMatter = (file: string, change: (matter: SampleMatter) => void): void => {
+    const matter = JSON.parse(readFileSync(file, 'utf8')) as SampleMatter
+    change(matter)
+    writeFileSync(file, JSON.stringify(matter, null, 2))
+  }
+  const copySamples = (name: string): string => {
+    const copy = join(dir, name)
+    cpSync(realSamples, copy, { recursive: true })
+    return copy
+  }
+  const runReal = (samples: string) => runReleaseCheck({ build: realBuild, template: realTemplate, samples, expected: realExpected })
+
+  // The reviewer's mutation: a marked passage whose end lies past the end of the passage.
+  it('fails when a mark ends outside its passage', async () => {
+    const samples = copySamples('mark-past-end')
+    editMatter(join(samples, 'full.json'), (matter) => { matter.authorities[0]!.passages[0]!.end = 5000 })
+    const r = await runReal(samples)
+    expect(r.ok).toBe(false)
+    expect((r.samples.find((s) => s.name === 'full')?.invalid ?? []).join('\n')).toContain('au1#ps1')
+  }, 60_000)
+
+  it('fails when a mark starts before its passage, ends before it starts or has no width', async () => {
+    for (const [name, start, end] of [['negative-start', -1, 63], ['end-before-start', 40, 10], ['no-width', 10, 10], ['past-end-by-one', 0, 64]] as const) {
+      const samples = copySamples(`mark-${name}`)
+      editMatter(join(samples, 'full.json'), (matter) => {
+        matter.authorities[0]!.passages[0]!.start = start
+        matter.authorities[0]!.passages[0]!.end = end
+      })
+      const r = await runReal(samples)
+      expect(r.ok, name).toBe(false)
+      expect((r.samples.find((s) => s.name === 'full')?.invalid ?? []).join('\n'), name).toContain('au1#ps1')
+    }
+  }, 120_000)
+
+  it('fails when the digest of a mark is taken over other text than the offsets select', async () => {
+    const samples = copySamples('mark-wrong-span')
+    editMatter(join(samples, 'full.json'), (matter) => { matter.authorities[0]!.passages[0]!.start = 2 })
+    const r = await runReal(samples)
+    expect(r.ok).toBe(false)
+    expect((r.samples.find((s) => s.name === 'full')?.invalid ?? []).join('\n')).toMatch(/au1#ps1/)
+  }, 60_000)
+
+  // The reviewer's mutation: an orphan confirmation with a wrong fingerprint passed.
+  it('fails when a stored confirmation is an orphan, whatever fingerprint it holds', async () => {
+    const samples = copySamples('orphan-confirmation')
+    editMatter(join(samples, 'full.json'), (matter) => {
+      const known = matter.confirmations[0] as { key: string }
+      matter.confirmations.push({ ...known, key: 'gp1:au1#ps1:0', paragraphId: 'gp1' })
+    })
+    const r = await runReal(samples)
+    expect(r.ok).toBe(false)
+    const invalid = (r.samples.find((s) => s.name === 'full')?.invalid ?? []).join('\n')
+    expect(invalid).toContain('gp1:au1#ps1:0')
+    expect(invalid).toMatch(/no citation|orphan|matches no/)
+  }, 60_000)
+
+  it('fails when a stored confirmation names a paragraph that is not in force', async () => {
+    const samples = copySamples('confirmation-orphan-paragraph')
+    editMatter(join(samples, 'full.json'), (matter) => {
+      matter.confirmations.push({ ...(matter.confirmations[0] as Record<string, unknown>), key: 'gp99:au1#ps1:0', paragraphId: 'gp99' })
+    })
+    const r = await runReal(samples)
+    expect(r.ok).toBe(false)
+    expect((r.samples.find((s) => s.name === 'full')?.invalid ?? []).join('\n')).toContain('gp99:au1#ps1:0')
   }, 60_000)
 })
 

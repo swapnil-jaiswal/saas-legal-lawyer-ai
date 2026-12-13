@@ -22,23 +22,61 @@
  * not name, and stored XML that belongs to no matter are each reported as a problem, and a problem always fails.
  *
  * Stored XML lives in `<expected>/<sample>/<part>`, one file per part, pretty-printed one element per line, so the
- * difference of a release reads like a normal text diff in a pull request. A space at either end of a run is stored
- * as `·` so no trailing-space clean-up can lose it.
+ * difference of a release reads like a normal text diff in a pull request. The stored form is reversible: a space at
+ * either end of a run is written as `·`, and a literal dot, a backslash or the letters of an escape are written with a
+ * backslash (`\·`, `\\`, `\t`, `\n`, `\r`), so no two different texts have one stored form.
+ *
+ * The readable form is not the whole story: the exact bytes count too. Each sample stores `sha256.txt`, one line per
+ * part with the SHA-256 of the bytes the package would hold, and every part's XML declaration and encoding are checked
+ * against those bytes. Two texts that read alike on screen are still two files when their bytes differ.
+ *
+ * The required sample set is fixed below (`REQUIRED_SAMPLES`), with `required-samples.txt` as its readable copy; the
+ * two must agree, and `--update` never changes either, so deleting the list cannot shrink the release check.
  *
  * Exit code 0 when nothing changed, 1 otherwise. A run that passes prints "release-check: ok".
  */
 
+import { createHash } from 'node:crypto'
 import {
   existsSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, statSync, writeFileSync,
 } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const USAGE =
   'usage: node scripts/release-check.mjs --build <module> --template <file> --samples <dir> --expected <dir> [--update]\n'
 
 /** The most differing lines one failing sample prints. */
 const MAX_DIFF_LINES = 20
+
+/** The file inside a sample's stored folder that holds the digest of each part. */
+export const DIGEST_FILE = 'sha256.txt'
+
+/**
+ * The samples a release must keep. This is the set itself, not a copy of it: the file `required-samples.txt` beside
+ * the matters is its readable copy, the two must agree, and neither `--update` nor deleting the list can make the
+ * check smaller. The folder is the one `npm run release-check` uses; a folder of its own samples keeps its own list.
+ */
+export const REQUIRED_SAMPLES = Object.freeze(['clean', 'full', 'missing-annexure', 'unknown-template'])
+
+/** The repository this script lives in, so the fixed set above can be tied to its own samples folder. */
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const repoRootSamples = join(repoRoot, 'samples', 'matters')
+const repoRootExpected = join(repoRoot, 'samples', 'matters', 'expected')
+
+/**
+ * The fixed set that applies to a run, or null for a folder of somebody's own samples. The repository's samples
+ * folder and its stored copy are the release's own, and the run that compares them must hold every required sample.
+ *
+ * @param {string} samplesDir
+ * @param {string} expectedDir
+ * @returns {readonly string[] | null}
+ */
+export function requiredSetFor(samplesDir, expectedDir) {
+  const samples = resolve(samplesDir)
+  const expected = resolve(expectedDir)
+  return samples === repoRootSamples || expected === repoRootExpected ? REQUIRED_SAMPLES : null
+}
 
 /**
  * Split one XML string into open, close and text events in document order, so two documents can be compared position
@@ -127,25 +165,144 @@ function tagEnd(source, start) {
 }
 
 /**
- * The text of one run as a stored file shows it: every character kept, with a space at either end written as a dot
- * and a tab or a line break written as `\t`, `\n` or `\r`. Trimming the line would lose the space, and leaving it as
- * a raw space would let a trailing-space clean-up lose it, so the significant whitespace is written where it can be
- * read. A text with no whitespace at either end is written exactly as it stands.
+ * The text of one run as a stored file shows it, so that reading the file back gives the same text and no two texts
+ * share one stored form.
+ *
+ * Three characters carry a meaning in the stored form, so each is written with a backslash wherever it stands: a
+ * backslash is `\\`, a literal middle dot is `\·`, and a tab, a line break or a carriage return are `\t`, `\n` and
+ * `\r`. A space at either end of the text is written as a dot, because trailing-space clean-up and a diff of two lines
+ * both lose a space that stands there. A space inside the text stands as itself. Every other character stands as
+ * itself, so a page of plain prose reads as it always did.
  *
  * @param {string} text
  * @returns {string}
  */
 export function visibleText(text) {
-  const source = String(text)
-  const show = (char) => char === ' ' ? '\u00b7' : char === '\t' ? '\\t' : char === '\n' ? '\\n' : char === '\r' ? '\\r' : char
-  const isSpace = (char) => char === ' ' || char === '\t' || char === '\n' || char === '\r'
+  const source = [...String(text)]
+  const isEdgeSpace = (char) => char === ' ' || char === '\t' || char === '\n' || char === '\r' || char === '\f'
+    || char === '\v'
   let head = 0
-  while (head < source.length && isSpace(source[head])) head += 1
-  if (head === source.length) return [...source].map(show).join('')
+  while (head < source.length && isEdgeSpace(source[head])) head += 1
   let tail = source.length
-  while (tail > head && isSpace(source[tail - 1])) tail -= 1
-  return [...source.slice(0, head)].map(show).join('') + source.slice(head, tail)
-    + [...source.slice(tail)].map(show).join('')
+  while (tail > head && isEdgeSpace(source[tail - 1])) tail -= 1
+  /** @param {string} char */
+  const show = (char) => {
+    if (char === '\\') return '\\\\'
+    if (char === '\u00b7') return '\\\u00b7'
+    if (char === '\t') return '\\t'
+    if (char === '\n') return '\\n'
+    if (char === '\r') return '\\r'
+    if (char === '\f') return '\\f'
+    if (char === '\v') return '\\v'
+    return char
+  }
+  return source
+    .map((char, index) => (index < head || index >= tail) && char === ' ' ? '\u00b7' : show(char))
+    .join('')
+}
+
+/**
+ * The text one stored line stands for: the inverse of `visibleText`. A stored file whose line cannot be read back is
+ * a hand-edited file, so an unknown escape is an error rather than a guess.
+ *
+ * @param {string} stored
+ * @returns {string}
+ */
+export function textFromStored(stored) {
+  const source = [...String(stored)]
+  let text = ''
+  for (let i = 0; i < source.length; i += 1) {
+    const char = source[i]
+    if (char === '\\') {
+      const next = source[i + 1]
+      if (next === undefined) throw new Error('release-check: a stored text ends with a backslash')
+      i += 1
+      if (next === '\u00b7') text += '\u00b7'
+      else if (next === 't') text += '\t'
+      else if (next === 'n') text += '\n'
+      else if (next === 'r') text += '\r'
+      else if (next === 'f') text += '\f'
+      else if (next === 'v') text += '\v'
+      else if (next === '\\') text += '\\'
+      else throw new Error(`release-check: a stored text holds the escape \\${next}`)
+      continue
+    }
+    text += char === '\u00b7' ? ' ' : char
+  }
+  return text
+}
+
+/** The bytes a part holds in the package: the UTF-8 encoding of its text. */
+function partBytes(xml) {
+  return Buffer.from(String(xml), 'utf8')
+}
+
+/** The SHA-256 of the bytes a part holds, as the stored digest file records it. */
+function partDigest(xml) {
+  return createHash('sha256').update(partBytes(xml)).digest('hex')
+}
+
+/**
+ * Every way a part's own bytes and declaration do not hold together. The declaration has to name the encoding the
+ * bytes are in, and the bytes have to be that encoding and decode back to the same text; a part that says UTF-16 over
+ * UTF-8 bytes is a file no reader accepts, and a text that does not survive its own bytes is not the file the package
+ * would hold. A part with no declaration is legal XML, so nothing is claimed and nothing is checked.
+ *
+ * @param {string} part
+ * @param {string} xml
+ * @returns {string[]}
+ */
+export function partProblems(part, xml) {
+  const source = String(xml)
+  const problems = []
+  const bytes = partBytes(source)
+  let utf8 = null
+  try {
+    utf8 = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+  } catch {
+    problems.push(`${part} is not valid UTF-8`)
+  }
+  // A lone surrogate, or any other text whose bytes do not read back as the same text, is not a part that can be
+  // written and read again: it would print something else.
+  if (utf8 !== null && utf8 !== source) problems.push(`${part} does not read back as the text it holds`)
+  if (source.startsWith('\ufeff')) problems.push(`${part} starts with a byte-order mark, which its declaration does not cover`)
+  const declaration = /^<\?xml(\s[^?]*)?\?>/.exec(source)
+  if (declaration === null) {
+    // A declaration anywhere but the first character is not a declaration a reader accepts.
+    if (source.includes('<?xml')) problems.push(`${part} holds an XML declaration that is not its first characters`)
+    return problems
+  }
+  /** @type {Record<string, string>} */
+  const attributes = {}
+  for (const match of (declaration[1] ?? '').matchAll(/([A-Za-z][\w.:-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) {
+    attributes[match[1]] = match[2] !== undefined ? match[2] : match[3]
+  }
+  if (attributes.version !== '1.0') problems.push(`${part} declares version ${attributes.version ?? '(none)'}`)
+  for (const name of Object.keys(attributes)) {
+    if (name !== 'version' && name !== 'encoding' && name !== 'standalone') {
+      problems.push(`${part} puts ${name} in its XML declaration`)
+    }
+  }
+  if (attributes.standalone !== undefined && attributes.standalone !== 'yes' && attributes.standalone !== 'no') {
+    problems.push(`${part} declares standalone=${attributes.standalone}`)
+  }
+  if (attributes.encoding === undefined) {
+    problems.push(`${part} declares no encoding`)
+    return problems
+  }
+  const label = attributes.encoding.trim().toLowerCase()
+  /** @type {string} */
+  let asDeclared
+  try {
+    asDeclared = new TextDecoder(label, { fatal: true }).decode(bytes)
+  } catch (error) {
+    problems.push(`${part} declares encoding ${attributes.encoding}, which its bytes are not (${error.message})`)
+    return problems
+  }
+  if (asDeclared !== source) {
+    problems.push(`${part} declares encoding ${attributes.encoding}, and its bytes do not decode as that encoding`)
+  }
+  return problems
 }
 
 /**
@@ -350,6 +507,8 @@ function readStored(dir) {
         walk(full, prefix === '' ? entry : `${prefix}/${entry}`)
         continue
       }
+      // The digest file sits beside the parts, not among them, and is read on its own.
+      if (prefix === '' && entry === DIGEST_FILE) continue
       const part = prefix === '' ? entry : `${prefix}/${entry}`
       const body = readFileSync(full, 'utf8')
       // One newline ends the file; everything before it, spaces included, is the stored part.
@@ -360,8 +519,44 @@ function readStored(dir) {
   return parts
 }
 
-/** Write the current XML of one sample and drop a stored part that no longer exists. Nothing stored for no parts. */
-function storeSample(dir, parts) {
+/**
+ * Read the digests a sample stored: part name to SHA-256 of the bytes that part holds. A stored part with no digest
+ * cannot be vouched for, so a sample whose digest file is missing or unreadable keeps every part unmatched and the
+ * comparison reports it.
+ *
+ * @param {string} dir
+ * @returns {{ digests: Record<string, string>, problems: string[] }}
+ */
+function readDigests(dir) {
+  /** @type {Record<string, string>} */
+  const digests = {}
+  const problems = []
+  const file = join(dir, DIGEST_FILE)
+  if (!existsSync(file)) return { digests, problems }
+  const lines = readFileSync(file, 'utf8').split('\n')
+  for (const line of lines) {
+    if (line === '') continue
+    const match = /^([0-9a-f]{64}) {2}(\S.*)$/.exec(line)
+    if (match === null) {
+      problems.push(`a stored digest line in ${file} does not read as "<sha256>  <part>": ${JSON.stringify(line)}`)
+      continue
+    }
+    if (Object.prototype.hasOwnProperty.call(digests, match[2])) problems.push(`the part ${match[2]} has two stored digests`)
+    digests[match[2]] = match[1]
+  }
+  return { digests, problems }
+}
+
+/**
+ * Write the current XML of one sample, its digest file and drop a stored part that no longer exists. Nothing stored
+ * for no parts. The digest file is written beside the parts, one line per part, so a change to a byte shows as one
+ * changed line.
+ *
+ * @param {string} dir
+ * @param {Record<string, string>} parts
+ * @param {Record<string, string>} digests
+ */
+function storeSample(dir, parts, digests) {
   if (Object.keys(parts).length === 0) {
     rmSync(dir, { recursive: true, force: true })
     return
@@ -375,6 +570,10 @@ function storeSample(dir, parts) {
     // indentation inside another and lose nothing but make the file unreadable.
     writeFileSync(file, `${xml}\n`)
   }
+  const digestFile = join(dir, DIGEST_FILE)
+  keep.add(digestFile)
+  const lines = Object.keys(parts).sort().map((part) => `${digests[part]}  ${part}`)
+  writeFileSync(digestFile, `${lines.join('\n')}\n`)
   if (!existsSync(dir)) return
   const walk = (current) => {
     for (const entry of readdirSync(current)) {
@@ -394,9 +593,20 @@ function storeSample(dir, parts) {
   walk(dir)
 }
 
-/** Compare two maps of part name to XML and report every difference, with the first changed lines of each part. */
-function diffParts(stored, current) {
-  const parts = [...new Set([...Object.keys(stored), ...Object.keys(current)])].sort()
+/**
+ * Compare two maps of part name to XML and report every difference, with the first changed lines of each part. The
+ * readable forms are compared first, then the digests of the bytes behind them: a part whose bytes moved while its
+ * readable form stayed the same is a change too, and a part with no stored digest cannot be vouched for.
+ *
+ * @param {Record<string, string>} stored
+ * @param {Record<string, string>} current
+ * @param {Record<string, string>} [storedDigests]
+ * @param {Record<string, string>} [currentDigests]
+ */
+function diffParts(stored, current, storedDigests = {}, currentDigests = {}) {
+  const parts = [...new Set([
+    ...Object.keys(stored), ...Object.keys(current), ...Object.keys(storedDigests), ...Object.keys(currentDigests),
+  ])].sort()
   /** @type {{ part: string, element: string, attribute: string | null }[]} */
   const changes = []
   /** @type {{ part: string, modified: { sign: '-' | '+', text: string }[], omitted: number }[]} */
@@ -404,6 +614,11 @@ function diffParts(stored, current) {
   for (const part of parts) {
     const before = stored[part]
     const after = current[part]
+    if (before === undefined && after === undefined) {
+      // A stored digest for a part that is not stored: the digest names a file nobody can read.
+      changes.push({ part, element: '(no stored part)', attribute: null })
+      continue
+    }
     if (before === undefined) {
       changes.push({ part, element: rootName(after), attribute: null })
       diffs.push({ part, modified: changedLines('', after).rows, omitted: 0 })
@@ -415,10 +630,23 @@ function diffParts(stored, current) {
       continue
     }
     // Both sides are in the stored form, so a difference of one space, one attribute or one element is a difference.
-    if (before === after) continue
-    for (const change of diffXml(before, after)) changes.push({ part, ...change })
-    const { rows, omitted } = changedLines(before, after)
-    if (rows.length > 0) diffs.push({ part, modified: rows, omitted })
+    if (before !== after) {
+      for (const change of diffXml(before, after)) changes.push({ part, ...change })
+      const { rows, omitted: dropped } = changedLines(before, after)
+      if (rows.length > 0) diffs.push({ part, modified: rows, omitted: dropped })
+      continue
+    }
+    // The readable forms agree; the bytes behind them still have to agree, and each side has to carry its digest.
+    if (storedDigests[part] === currentDigests[part]) continue
+    changes.push({ part, element: rootName(after), attribute: null })
+    diffs.push({
+      part,
+      modified: [
+        { sign: '-', text: `sha256 ${storedDigests[part] ?? '(none)'}  ${part}` },
+        { sign: '+', text: `sha256 ${currentDigests[part] ?? '(none)'}  ${part}` },
+      ],
+      omitted: 0,
+    })
   }
   return { changes, diffs }
 }
@@ -470,24 +698,46 @@ async function buildOnce(buildParts, matter, template) {
  * matter, a matter must be listed when a list exists, and stored XML must belong to a matter that is still there.
  * A sample set that quietly lost an input keeps passing unless it is counted, so every gap is a problem.
  *
- * @param {{ samplesDir: string, expectedDir: string, names: string[] }} o
+ * The required set (`REQUIRED_SAMPLES`) is the set itself, not a copy: for the repository's own samples the run must
+ * hold every name in it, and `required-samples.txt` must name exactly those and no others. A folder of somebody's own
+ * samples keeps its own list, and the fixed set does not apply to it.
+ *
+ * @param {{ samplesDir: string, expectedDir: string, names: string[], required?: readonly string[] | null }} o
  * @returns {string[]}
  */
 function sampleProblems(o) {
   const problems = []
   const listFile = join(o.samplesDir, 'required-samples.txt')
+  const required = o.required === undefined ? requiredSetFor(o.samplesDir, o.expectedDir) : o.required
+  const set = new Set(o.names)
+  if (required !== null && required !== undefined) {
+    for (const name of required) {
+      if (!set.has(name)) problems.push(`the required sample ${name} has no ${name}.json in ${o.samplesDir}`)
+    }
+  }
   if (existsSync(listFile)) {
     const listed = readFileSync(listFile, 'utf8')
       .split('\n')
       .map((line) => line.trim())
       .filter((line) => line !== '' && !line.startsWith('#'))
-    const set = new Set(o.names)
     for (const name of listed) {
       if (!set.has(name)) problems.push(`the required sample ${name} has no ${name}.json in ${o.samplesDir}`)
     }
     for (const name of o.names) {
       if (!listed.includes(name)) problems.push(`the sample ${name} is not in required-samples.txt in ${o.samplesDir}`)
     }
+    if (required !== null && required !== undefined) {
+      // The readable copy has to name the fixed set and nothing beside it: a shortened list would otherwise shrink
+      // the check on the next reader's machine.
+      for (const name of required) {
+        if (!listed.includes(name)) problems.push(`required-samples.txt in ${o.samplesDir} does not name the required sample ${name}`)
+      }
+      for (const name of listed) {
+        if (!required.includes(name)) problems.push(`required-samples.txt in ${o.samplesDir} names ${name}, which the check does not require`)
+      }
+    }
+  } else if (required !== null && required !== undefined) {
+    problems.push(`the readable copy of the required set, required-samples.txt, is missing from ${o.samplesDir}`)
   }
   if (existsSync(o.expectedDir)) {
     const names = new Set(o.names)
@@ -544,17 +794,19 @@ export async function runReleaseCheck(options) {
       JSON.stringify(first.blocked) === JSON.stringify(second.blocked) &&
       JSON.stringify(first.invalid) === JSON.stringify(second.invalid)
 
-    /** @param {Partial<{ missing: boolean, changes: unknown[], diffs: unknown[] }>} extra */
+    /** @param {Partial<{ missing: boolean, changes: unknown[], diffs: unknown[], invalid: string[] }>} extra */
     const entry = (extra = {}) => {
-      const sample = { name, deterministic, missing: false, changes: [], ...extra }
+      const { invalid: extraInvalid = [], ...rest } = extra
+      const sample = { name, deterministic, missing: false, changes: [], ...rest }
       // An empty list of differences is left out, so a passing sample keeps the report shape it always had.
       if (Array.isArray(sample.diffs) && sample.diffs.length === 0) delete sample.diffs
       if (first.blocked.length > 0) sample.blocked = first.blocked
-      if (first.invalid.length > 0) sample.invalid = first.invalid
+      const invalid = [...first.invalid, ...extraInvalid]
+      if (invalid.length > 0) sample.invalid = invalid
       report.samples.push(sample)
       if (!deterministic) report.ok = false
       // The sample's own data does not hold together: the file it would produce is not the one it says it is.
-      if (first.invalid.length > 0) report.ok = false
+      if (invalid.length > 0) report.ok = false
       // A template the app cannot read blocks every sample: that is a broken template file, never a quiet pass.
       if (first.blocked.some((reason) => reason.includes('template_invalid'))) report.ok = false
       return sample
@@ -562,38 +814,58 @@ export async function runReleaseCheck(options) {
 
     const storedDir = join(expected, name)
     const stored = readStored(storedDir)
-    // The stored copy is pretty-printed, so the current XML is put in the same form before the two are compared.
+    const storedDigestFile = readDigests(storedDir)
     /** @type {Record<string, string>} */
     const current = {}
-    for (const [part, xml] of Object.entries(first.parts)) current[part] = prettyXml(xml)
+    /** @type {Record<string, string>} */
+    const currentDigests = {}
+    /** @type {string[]} */
+    const partInvalid = []
+    // The stored copy is pretty-printed, so the current XML is put in the same form before the two are compared. Every
+    // part is also checked against its own bytes and declaration, and its bytes are digested, because the readable
+    // form cannot show a byte that reads alike.
+    for (const [part, xml] of Object.entries(first.parts)) {
+      partInvalid.push(...partProblems(part, xml))
+      current[part] = prettyXml(xml)
+      currentDigests[part] = partDigest(xml)
+    }
+    // A fault in the stored digest file is a finding about the stored copy, not about the output, so --update repairs
+    // it rather than being refused by it.
+    const invalid = [...storedDigestFile.problems, ...partInvalid]
     const hasParts = Object.keys(current).length > 0
 
     if (options.update) {
-      storeSample(storedDir, current)
+      // A part whose bytes or declaration are wrong is never stored: the check fails and the old copy stays, so a
+      // broken release cannot be blessed by running --update once.
+      if (partInvalid.length > 0) {
+        entry({ invalid: partInvalid })
+        continue
+      }
+      storeSample(storedDir, current, currentDigests)
       entry()
       continue
     }
 
     if (!hasParts) {
       // Nothing builds, so nothing is stored: the reasons are the report, not a failure.
-      if (Object.keys(stored).length > 0) {
-        const { changes, diffs } = diffParts(stored, {})
-        entry({ changes, diffs })
+      if (Object.keys(stored).length > 0 || Object.keys(storedDigestFile.digests).length > 0) {
+        const { changes, diffs } = diffParts(stored, {}, storedDigestFile.digests, {})
+        entry({ changes, diffs, invalid })
         report.ok = false
       } else {
-        entry()
+        entry({ invalid })
       }
       continue
     }
 
-    if (Object.keys(stored).length === 0) {
-      entry({ missing: true })
+    if (Object.keys(stored).length === 0 || Object.keys(storedDigestFile.digests).length === 0) {
+      entry({ missing: true, invalid })
       report.ok = false
       continue
     }
 
-    const { changes, diffs } = diffParts(stored, current)
-    entry({ changes, diffs })
+    const { changes, diffs } = diffParts(stored, current, storedDigestFile.digests, currentDigests)
+    entry({ changes, diffs, invalid })
     if (changes.length > 0) report.ok = false
   }
   return report
