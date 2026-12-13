@@ -46,6 +46,8 @@ const typeImport = async (file: File, password: string) => {
   await userEvent.upload(screen.getByLabelText(hi('backup.file_label')), file);
   await userEvent.type(screen.getByLabelText(hi('backup.import_password_label')), password);
   await userEvent.click(screen.getByRole('button', { name: hi('backup.import_button') }));
+  // Nothing is added before the yes.
+  await userEvent.click(await screen.findByRole('button', { name: hi('backup.import_yes') }));
 };
 
 describe('BackupPanel in Hindi', () => {
@@ -191,6 +193,8 @@ describe('BackupPanel in Hindi', () => {
     await userEvent.upload(screen.getByLabelText(en('backup.file_label')), file);
     await userEvent.type(screen.getByLabelText(en('backup.import_password_label')), PASSWORD);
     await userEvent.click(screen.getByRole('button', { name: en('backup.import_button') }));
+    expect(englishImport).not.toHaveBeenCalled();
+    await userEvent.click(await screen.findByRole('button', { name: en('backup.import_yes') }));
     await screen.findByText(en('backup.imported_many').replace('{count}', '2'));
     englishView.unmount();
 
