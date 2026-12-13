@@ -47,6 +47,27 @@ const normaliseDate = (year: number, month: number, day: number): string | null 
 
 const numberAt = (match: RegExpExecArray, index: number): number => Number(match[index] ?? '')
 
+// Devanagari digits as Arabic digits, the nukta and the zero-width joiners dropped, letters decomposed: one spelling
+// for every keyboard, so १२ मार्च २०२१ and 12 मार्च 2021 read the same.
+const plain = (text: string): string => text.normalize('NFD')
+  .replace(/\u200C/g, '').replace(/\u200D/g, '').replace(/\u093C/g, '')
+  .replace(/[\u0966-\u096F]/g, (digit) => String(digit.charCodeAt(0) - 0x0966))
+
+// The Hindi months in their usual spellings, folded the same way. सितंबर and सितम्बर are different letters, so both
+// are listed.
+const HINDI_MONTHS: readonly (readonly [string, number])[] = [
+  ['जनवरी', 1], ['फ़रवरी', 2], ['मार्च', 3], ['अप्रैल', 4], ['मई', 5], ['जून', 6], ['जुलाई', 7],
+  ['अगस्त', 8], ['सितंबर', 9], ['सितम्बर', 9], ['अक्टूबर', 10], ['अक्तूबर', 10],
+  ['नवंबर', 11], ['नवम्बर', 11], ['दिसंबर', 12], ['दिसम्बर', 12],
+]
+const HINDI_MONTH_OF: Readonly<Record<string, number>> = Object.fromEntries(
+  HINDI_MONTHS.map(([name, number]) => [plain(name), number]))
+const HINDI_MONTH_PATTERN = Object.keys(HINDI_MONTH_OF).sort((a, b) => b.length - a.length).join('|')
+// A Devanagari letter is not a word character, so `\b` finds no edge beside one: the edges are the letter and number
+// classes instead.
+const HINDI_DAY_MONTH_YEAR = new RegExp(
+  `(?<![\\p{L}\\p{N}])(\\d{1,2})\\s+(${HINDI_MONTH_PATTERN})\\s*,?\\s*(?:सन्\\s*)?(\\d{4})(?![\\p{L}\\p{N}])`, 'gu')
+
 interface DateReader { re: RegExp; read(match: RegExpExecArray): [number, number, number] | null }
 
 // Each shape needs a different neighbourhood, so they do not shadow one another.
@@ -65,9 +86,12 @@ const DATE_READERS: readonly DateReader[] = [
     } },
   { re: /\b(\d{1,2})[./-](\d{1,2})[./-](\d{4})\b/g, // 12.03.2021, 12/03/2021, 12-03-2021, day first
     read: (match) => [numberAt(match, 3), numberAt(match, 2), numberAt(match, 1)] },
+  { re: HINDI_DAY_MONTH_YEAR, // 12 मार्च 2021 / १२ मार्च २०२१ / 12 मार्च सन् 2021
+    read: (match) => [numberAt(match, 3), HINDI_MONTH_OF[match[2] ?? ''] ?? 0, numberAt(match, 1)] },
 ]
 
-const datesIn = (text: string): FoundDate[] => {
+const datesIn = (source: string): FoundDate[] => {
+  const text = plain(source)
   const found: FoundDate[] = []
   for (const { re, read } of DATE_READERS) {
     re.lastIndex = 0
@@ -185,10 +209,18 @@ const firstUnknownRef = (text: string, known: ReadonlySet<string>): string | nul
 
 const ROLE_WORDS: readonly (readonly [string, PartyRole])[] = [
   ['proforma respondent', 'proforma_respondent'],
+  ['औपचारिक प्रतिवादी', 'proforma_respondent'],
   ['other person', 'other_person'],
   ['petitioner', 'petitioner'],
+  ['याचिकाकर्ता', 'petitioner'],
+  ['याची', 'petitioner'],
+  ['प्रार्थी', 'petitioner'],
   ['respondent', 'respondent'],
+  ['विपक्षी', 'respondent'],
+  ['प्रतिवादी', 'respondent'],
   ['deponent', 'deponent'],
+  ['शपथकर्ता', 'deponent'],
+  ['शपथी', 'deponent'],
 ]
 
 const ROLE_WORD_OF: Readonly<Record<PartyRole, string>> = {
@@ -196,12 +228,16 @@ const ROLE_WORD_OF: Readonly<Record<PartyRole, string>> = {
   deponent: 'deponent', other_person: 'other person',
 }
 
-const ROLE_SOURCE = `\\b(?:${ROLE_WORDS.map(([phrase]) => escapeRegex(phrase)).join('|')})\\b(?:\\s+(?:no\\.?|number)\\s*(\\d{1,3}))?`
+// The edge of a role word. `\b` finds no edge beside a Devanagari letter, because that letter is not a word
+// character, so the edge is stated with the letter and number classes, with the underscore a word carries.
+const ROLE_EDGE = '[\\p{L}\\p{N}_]'
+const ROLE_SOURCE = `(?<!${ROLE_EDGE})(?:${ROLE_WORDS.map(([phrase]) => escapeRegex(phrase)).join('|')})`
+  + `(?!${ROLE_EDGE})(?:\\s+(?:no\\.?|number)\\s*(\\d{1,3}))?`
 
 interface RoleMention { role: PartyRole; number: number | null; start: number; end: number }
 
 const roleMentionsIn = (text: string): RoleMention[] => {
-  const matcher = new RegExp(ROLE_SOURCE, 'gi')
+  const matcher = new RegExp(ROLE_SOURCE, 'giu')
   const mentions: RoleMention[] = []
   for (let match = matcher.exec(text); match !== null; match = matcher.exec(text)) {
     const written = collapse(match[0]).toLowerCase()

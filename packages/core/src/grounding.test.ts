@@ -477,3 +477,103 @@ describe('enforceGrounding sworn sections', () => {
     expect(r.paragraphs.map((p) => p.basis)).toEqual([null])
   })
 })
+
+// ---- Hindi: a date the answer writes in Hindi must be checked as strictly as one written in English. ----
+
+describe('enforceGrounding Hindi dates', () => {
+  const UNSUPPORTED = [{ paragraphId: 'p1', reason: 'unsupported_date' }]
+  const draftFor = async (fact: string, text: string) => {
+    const g = await load()
+    return g.enforceGrounding(out([{ id: 'p1', text, factIds: ['f1'] }]), ctx({ facts: new Map([['f1', fact]]) }))
+  }
+
+  // Every shape Hindi uses, each one kept when the fact carries the same date and refused when the year, the day or
+  // the month differs.
+  const SHAPES: { form: string; fact: string; right: string; wrong: string }[] = [
+    { form: 'a Hindi month, day first', fact: 'The order is dated 13 October 2026.',
+      right: 'आदेश दिनांक 13 अक्टूबर 2026 को पारित किया गया।',
+      wrong: 'आदेश दिनांक 14 अक्टूबर 2026 को पारित किया गया।' },
+    { form: 'Devanagari digits with a comma', fact: 'The order is dated 13 October 2026.',
+      right: 'आदेश दिनांक १३ अक्टूबर, २०२६ को पारित किया गया।',
+      wrong: 'आदेश दिनांक १३ अक्टूबर, २०२७ को पारित किया गया।' },
+    { form: 'a Hindi month with सन्', fact: 'The order is dated 13 October 2026.',
+      right: 'आदेश 13 अक्टूबर सन् 2026 को पारित किया गया।',
+      wrong: 'आदेश 13 अक्टूबर सन् 2027 को पारित किया गया।' },
+    { form: 'a numeric date after दिनांक', fact: 'The order is dated 13 October 2026.',
+      right: 'आदेश दिनांक 13.10.2026 को पारित किया गया।',
+      wrong: 'आदेश दिनांक 13.10.2027 को पारित किया गया।' },
+    { form: 'Devanagari digits in a numeric date', fact: 'The order is dated 13 October 2026.',
+      right: 'आदेश दिनांक १३.१०.२०२६ को पारित किया गया।',
+      wrong: 'आदेश दिनांक १५.१०.२०२६ को पारित किया गया।' },
+    { form: 'a Hindi month and a year without a day', fact: 'The order is dated 13 October 2026.',
+      right: 'आदेश अक्टूबर 2026 में पारित किया गया।',
+      wrong: 'आदेश नवंबर 2026 में पारित किया गया।' },
+    { form: 'a Hindi day and month without a year', fact: 'The order is dated 13 October 2026.',
+      right: 'आदेश १३ अक्टूबर को पारित किया गया।',
+      wrong: 'आदेश १५ अक्टूबर को पारित किया गया।' },
+  ]
+
+  for (const { form, fact, right, wrong } of SHAPES) {
+    it(`reads ${form}`, async () => {
+      expect({ form, right: (await draftFor(fact, right)).dropped }).toEqual({ form, right: [] })
+      expect({ form, wrong: (await draftFor(fact, wrong)).dropped }).toEqual({ form, wrong: UNSUPPORTED })
+    })
+  }
+
+  it('accepts either usual spelling of a Hindi month', async () => {
+    const PAIRS: readonly (readonly [string, string])[] = [
+      ['सितंबर', 'सितम्बर'], ['नवंबर', 'नवम्बर'], ['दिसंबर', 'दिसम्बर'], ['अक्टूबर', 'अक्तूबर'],
+    ]
+    for (const [one, other] of PAIRS) {
+      const fact = `The order is dated 4 ${one === 'सितंबर' ? 'September' : one === 'नवंबर' ? 'November'
+        : one === 'दिसंबर' ? 'December' : 'October'} 2098.`
+      expect({ month: one, kept: (await draftFor(fact, `आदेश 4 ${other} 2098 को पारित हुआ।`)).dropped })
+        .toEqual({ month: one, kept: [] })
+      expect({ month: one, refused: (await draftFor(fact, `आदेश 4 ${other} 2099 को पारित हुआ।`)).dropped })
+        .toEqual({ month: one, refused: UNSUPPORTED })
+    }
+  })
+
+  it('reads a nukta letter written as one code point and as two', async () => {
+    const fact = 'आदेश 4 फरवरी 2098 को पारित हुआ।'
+    for (const letter of ['\u095E', '\u092B\u093C']) {
+      expect({ form: letter, kept: (await draftFor(fact, `आदेश 4 ${letter}रवरी 2098 को पारित हुआ।`)).dropped })
+        .toEqual({ form: letter, kept: [] })
+      expect({ form: letter, refused: (await draftFor(fact, `आदेश 4 ${letter}रवरी 2099 को पारित हुआ।`)).dropped })
+        .toEqual({ form: letter, refused: UNSUPPORTED })
+    }
+  })
+
+  it('agrees across languages and digits, in both directions', async () => {
+    expect((await draftFor('आदेश १३ अक्टूबर २०२६ को पारित हुआ।', 'The order is dated 13 October 2026.')).dropped).toEqual([])
+    expect((await draftFor('The order is dated 13 October 2026.', 'आदेश १३ अक्टूबर २०२६ को पारित हुआ।')).dropped).toEqual([])
+    expect((await draftFor('आदेश १३ अक्टूबर २०२६ को पारित हुआ।', 'The order is dated 14 October 2026.')).dropped)
+      .toEqual(UNSUPPORTED)
+    expect((await draftFor('The order is dated 13 October 2026.', 'आदेश १४ अक्टूबर २०२६ को पारित हुआ।')).dropped)
+      .toEqual(UNSUPPORTED)
+  })
+
+  it('refuses a Hindi date no calendar holds', async () => {
+    const fact = 'आदेश 28 फरवरी 2026 को पारित हुआ।'
+    for (const text of ['आदेश 31 फरवरी 2026 को पारित हुआ।', 'आदेश ३२ अक्टूबर २०२६ को पारित हुआ।',
+      'आदेश १५.१३.२०२६ को पारित हुआ।']) {
+      expect({ text, dropped: (await draftFor(fact, text)).dropped }).toEqual({ text, dropped: UNSUPPORTED })
+    }
+  })
+
+  it('reads a Hindi date at the very start and straight after a matra', async () => {
+    expect((await draftFor('The order is dated 13 October 2026.', '१३ अक्टूबर २०२६ को आदेश पारित हुआ।')).dropped)
+      .toEqual([])
+    expect((await draftFor('The order is dated 13 October 2026.', '(१३ अक्टूबर २०२६) आदेश।')).dropped).toEqual([])
+    expect((await draftFor('The order is dated 13 October 2026.', 'आदेश:१३ अक्टूबर २०२६।')).dropped).toEqual([])
+  })
+
+  it('leaves Hindi prose that is no date alone', async () => {
+    const fact = 'आदेश 13 अक्टूबर 2026 को पारित हुआ।'
+    for (const text of ['धारा 138(1)(b) के अंतर्गत शिकायत दर्ज की गई।', 'राशि ५०,००० रुपये का भुगतान किया गया।',
+      'अनुसूची ४ की प्रति संलग्न है।', 'प्रतिवादी सं. 2 को नोटिस जारी किया गया।',
+      'याची ने 12 दिन का समय माँगा।']) {
+      expect({ text, dropped: (await draftFor(fact, text)).dropped }).toEqual({ text, dropped: [] })
+    }
+  })
+})

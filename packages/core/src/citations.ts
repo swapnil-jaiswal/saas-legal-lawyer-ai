@@ -45,6 +45,21 @@ const PART_NUMBER = '\\d{1,6}'
 // A reporter abbreviation or a court token. It must start with a capital, which is what keeps prose words out.
 const REPORTER_ABB = '[A-Z][A-Za-z.&]{0,11}'
 
+// A reporter's name as Hindi types it and the report it names. The dots are optional, because both the dotted and
+// the plain spelling are usual on a keyboard. The list runs longest name first, so 'एस.सी.सी.' is never read as
+// 'एस.सी.' and a stray 'सी.'. The key is the name with its dots and spaces taken out, the key a Latin token gets
+// too, so 'ए.आई.आर.' and 'एआईआर' are one name.
+const HINDI_REPORTERS: readonly (readonly [string, string, string])[] = [
+  ['सीआरआईएलजे', 'Cri LJ', 'सी\\.?आर\\.?आई\\.?एल\\.?जे'],
+  ['एससीसी', 'SCC', 'एस\\.?सी\\.?सी'],
+  ['एससीआर', 'SCR', 'एस\\.?सी\\.?आर'],
+  ['एआईआर', 'AIR', 'ए\\.?आई\\.?आर'],
+  ['आईएलआर', 'ILR', 'आई\\.?एल\\.?आर'],
+  ['एससी', 'SC', 'एस\\.?सी'],
+]
+// The trailing stop is optional too: 'एस.सी.सी. 912' ends its name with a dot that belongs to the name, not to prose.
+const HINDI_REPORTER_ABB = '(?:' + HINDI_REPORTERS.map(([, , pattern]) => pattern).join('|') + ')\\.?'
+
 // A bracketed part inside a citation: (Cri), (L&S), (Civ) or (3). Short, letters, digits or one ampersand only,
 // so a parenthetical phrase of prose is never swallowed into a citation.
 const BRACKET_PART = '\\(' + SPACE + '*[A-Za-z0-9&]{1,4}' + SPACE + '*\\)'
@@ -82,6 +97,27 @@ const REPORTER_FIRST_SOURCE = ['(?<![\\w])(?:AIR(?:' + SPACE + '?ONLINE)?|ILR)\\
 // A Manupatra id: the word MANU followed by three or four slash-separated parts.
 const MANU_SOURCE = '(?<![\\w/])MANU\\/[A-Za-z]{1,8}(?:\\/[A-Za-z0-9]{1,8}){1,4}(?![\\w/])'
 
+// ---- Hindi -------------------------------------------------------------------------------------------------------
+// A Devanagari letter is not a word character, so `\b` finds no edge beside one: the edges of a Hindi citation are
+// stated with the Devanagari block and the word class instead. A slash counts as part of the word, as it does for a
+// Latin citation, so 'FIR/(2031) 4 एस.सी.सी. 912' starts no citation.
+const HINDI_EDGE_BEFORE = '(?<![\\w/\\u0900-\\u097F])'
+
+// A run of reporter tokens in either script: the Latin abbreviation, a bracketed part, or a name Hindi writes. Not
+// greedy, so a capitalised word after the citation is never swallowed into it.
+const HINDI_REPORTER_RUN = '(?:(?:' + SPACE + '+' + REPORTER_ABB + ')|(?:' + SPACE + '*' + BRACKET_PART + ')|(?:'
+  + SPACE + '+' + HINDI_REPORTER_ABB + ')){1,5}?'
+
+// Year first in Hindi: (2031) 4 एस.सी.सी. 912, and the same with Devanagari digits, which are read as Arabic digits
+// before this runs.
+const HINDI_YEAR_FIRST_SOURCE = [HINDI_EDGE_BEFORE, '(?<!\\d[.-])', YEAR_PART, VOLUME_PART, HINDI_REPORTER_RUN,
+  PAGE_PART].join('')
+
+// Reporter first in Hindi: ए.आई.आर. 1987 एस.सी. 123, where the court is named in Hindi too, and आई.एल.आर. with a
+// court abbreviation after its year.
+const HINDI_REPORTER_FIRST_SOURCE = [HINDI_EDGE_BEFORE, '(?:ए\\.?आई\\.?आर|आई\\.?एल\\.?आर)\\.?', SPACE + '*-*',
+  YEAR_PART, VOLUME_PART, HINDI_REPORTER_RUN, PAGE_PART].join('')
+
 // A neutral citation: a known court code and a number, colon-separated, with an optional bench part. The code is
 // INSC, or a High Court code such as AHC or BHC written as letters ending in HC. White space of any kind may stand
 // around a colon or the hyphen of a bench part, because a word processor puts it there ("2031 : DHC : 1234"), and
@@ -97,6 +133,8 @@ interface CitationSource { source: string; needsKnownReporter: boolean }
 const citationSources = (): CitationSource[] => [
   { source: YEAR_FIRST_SOURCE, needsKnownReporter: true },
   { source: REPORTER_FIRST_SOURCE, needsKnownReporter: true },
+  { source: HINDI_YEAR_FIRST_SOURCE, needsKnownReporter: true },
+  { source: HINDI_REPORTER_FIRST_SOURCE, needsKnownReporter: true },
   { source: MANU_SOURCE, needsKnownReporter: false },
   { source: NEUTRAL_SOURCE, needsKnownReporter: false },
 ]
@@ -131,6 +169,14 @@ const CERTAIN_KEYS: ReadonlySet<string> = keysOf(CERTAIN_TOKENS)
 const AMBIGUOUS_KEYS: ReadonlySet<string> = keysOf(AMBIGUOUS_TOKENS)
 const TOKEN_KEYS: ReadonlySet<string> = new Set([...CERTAIN_KEYS, ...AMBIGUOUS_KEYS])
 
+// A report named in Hindi is the same report, so its Hindi name is read as its Latin one whenever two citations are
+// compared. The lookarounds keep a name from being folded out of the middle of a longer Hindi word.
+const HINDI_FOLDS: readonly (readonly [RegExp, string])[] = HINDI_REPORTERS.map(([, latin, pattern]) =>
+  [new RegExp(`(?<![\\u0900-\\u097F])${pattern}\\.?(?![\\u0900-\\u097F])`, 'g'), latin] as const)
+
+const foldHindiReporters = (text: string): string =>
+  HINDI_FOLDS.reduce((out, [pattern, latin]) => out.replace(pattern, latin), text)
+
 // True when the run holds a token from the given set in any dotted or spaced spelling. Only a window that carries a
 // capital is read, so a lower-case word of prose never counts. Windows run to five words, which covers a fully dotted
 // "S.C.C. OnLine".
@@ -144,7 +190,8 @@ const hasTokenIn = (run: string, keys: ReadonlySet<string>): boolean => {
       const word = words[i + n] as string
       joined += tokenKey(word)
       raw += word
-      if (/[A-Z]/.test(raw) && keys.has(joined)) return true
+      // A capital proves a Latin token; a Devanagari letter proves a Hindi name, which carries no capital.
+      if (/[A-Z]|\p{Script=Devanagari}/u.test(raw) && keys.has(joined)) return true
     }
   }
   return false
@@ -152,7 +199,10 @@ const hasTokenIn = (run: string, keys: ReadonlySet<string>): boolean => {
 
 // True when the run holds a known reporter or court token in any dotted or spaced spelling.
 export const hasReporterToken = (run: string): boolean => hasTokenIn(run, TOKEN_KEYS)
-const hasCertainToken = (run: string): boolean => hasTokenIn(run, CERTAIN_KEYS)
+// A report named in Hindi counts beside a year, the way a certain Latin token does. It is kept out of
+// REPORTER_TOKENS, which names the reporters as a Latin draft writes them.
+const HINDI_TOKEN_KEYS: ReadonlySet<string> = keysOf(HINDI_REPORTERS.map(([key]) => key))
+const hasCertainToken = (run: string): boolean => hasTokenIn(run, CERTAIN_KEYS) || hasTokenIn(run, HINDI_TOKEN_KEYS)
 const hasAmbiguousToken = (run: string): boolean => hasTokenIn(run, AMBIGUOUS_KEYS)
 
 // The run opened with a round- or a square-bracketed year.
@@ -418,6 +468,7 @@ const REMOVED = '[citation removed]'
 export const normalizeCitation = (c: string): string => {
   if (typeof c !== 'string') return ''
   let text = c.normalize('NFC')
+  text = foldHindiReporters(text)
   text = text.replace(/[\u00A0\u2007\u2009\u202F\u2028\u2029]/g, ' ')
   text = text.replace(/[\u2010-\u2015\u2212\u2043]/g, '-')
   text = text.replace(/[\u2018\u2019\u201B]/g, "'").replace(/[\u201C\u201D]/g, '"')

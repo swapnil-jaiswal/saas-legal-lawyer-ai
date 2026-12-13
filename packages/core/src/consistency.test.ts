@@ -109,3 +109,74 @@ describe('findContradictions', () => {
     expect(m).toEqual(before)
   })
 })
+
+// ---- Hindi: a date or a role word written in Hindi is checked as strictly as one written in English. ----
+
+describe('findContradictions Hindi dates', () => {
+  const oneParagraph = (text: string): MatterBodyV1 => matter({ facts: sec('facts', [para('f1', text)]) })
+  const DATE_MISSING = [expect.objectContaining({ kind: 'date_not_in_chronology', paragraphIds: ['f1'] })]
+
+  it('reads a Hindi date against an English chronology entry', () => {
+    expect(findContradictions(oneParagraph('यह आदेश १२ मार्च २०२१ को पारित हुआ।'), DEFAULT_TEMPLATE, ids())).toEqual([])
+    expect(findContradictions(oneParagraph('यह आदेश १२ मार्च २०२१ को पारित हुआ।'.replace('१२', '१५')),
+      DEFAULT_TEMPLATE, ids())).toEqual(DATE_MISSING)
+  })
+
+  it('reads an English date against a Hindi chronology entry', () => {
+    const hindiChronology = (m: MatterBodyV1): MatterBodyV1 => {
+      m.chronology[0]!.dateText = '१२ मार्च २०२१'
+      m.chronology[0]!.date = null
+      return m
+    }
+    expect(findContradictions(hindiChronology(oneParagraph('The order dated 12 March 2021 was received.')),
+      DEFAULT_TEMPLATE, ids())).toEqual([])
+    expect(findContradictions(hindiChronology(oneParagraph('The order dated 15 March 2021 was received.')),
+      DEFAULT_TEMPLATE, ids())).toEqual(DATE_MISSING)
+    expect(findContradictions(hindiChronology(oneParagraph('The order dated १२.०३.२०२१ was received.')),
+      DEFAULT_TEMPLATE, ids())).toEqual([])
+  })
+})
+
+describe('findContradictions Hindi party roles', () => {
+  // Four parties: a petitioner, a respondent, a proforma respondent and the deponent.
+  const register = (text: string): MatterBodyV1 => {
+    const m = matter({ facts: sec('facts', [para('f1', text)]) })
+    m.parties.push(
+      { id: 'pc', role: 'proforma_respondent', order: 3, name: 'Nayeli Frostquill', aliases: [], description: '' },
+      { id: 'pd', role: 'deponent', order: 4, name: 'Orwin Halloway', aliases: [], description: '' },
+    )
+    return m
+  }
+  const kinds = (text: string): string[] =>
+    findContradictions(register(text), DEFAULT_TEMPLATE, ids()).map((c) => c.kind)
+
+  it('accepts every Hindi word for the role the register gives', () => {
+    for (const text of [
+      '[[PARTY_1]], याची, ने आदेश प्राप्त किया।',
+      '[[PARTY_1]], याचिकाकर्ता, ने आदेश प्राप्त किया।',
+      '[[PARTY_1]], प्रार्थी, ने आदेश प्राप्त किया।',
+      '[[PARTY_2]], प्रतिवादी, ने उत्तर दिया।',
+      '[[PARTY_2]], विपक्षी, ने उत्तर दिया।',
+      '[[PARTY_3]], औपचारिक प्रतिवादी, को सूचना दी गई।',
+      '[[PARTY_4]], शपथकर्ता, ने शपथ पत्र पर हस्ताक्षर किए।',
+      '[[PARTY_4]], शपथी, ने शपथ पत्र पर हस्ताक्षर किए।',
+    ]) expect({ text, kinds: kinds(text) }).toEqual({ text, kinds: [] })
+  })
+
+  it('flags a Hindi role word that contradicts the register', () => {
+    for (const text of [
+      '[[PARTY_1]], प्रतिवादी, ने उत्तर दिया।',
+      '[[PARTY_2]], याची, ने आदेश प्राप्त किया।',
+      '[[PARTY_3]], प्रतिवादी, को सूचना दी गई।',
+      '[[PARTY_1]], शपथी, ने शपथ पत्र पर हस्ताक्षर किए।',
+      '[[PARTY_4]], याचिकाकर्ता, ने आदेश प्राप्त किया।',
+    ]) expect({ text, kinds: kinds(text) }).toEqual({ text, kinds: ['party_role_mismatch'] })
+  })
+
+  it('still reads the English words exactly as before', () => {
+    expect(kinds('[[PARTY_1]], the petitioner, received the order.')).toEqual([])
+    expect(kinds('[[PARTY_1]], the respondent, received the order.')).toEqual(['party_role_mismatch'])
+    expect(kinds('[[PARTY_3]], the proforma respondent, was informed.')).toEqual([])
+    expect(kinds('[[PARTY_4]], the deponent, signed the affidavit.')).toEqual([])
+  })
+})

@@ -879,3 +879,129 @@ describe('findCitations: ordinary text with long numbers, colons and form number
     expect(stripAll(text)).toEqual({ text, removed: 0, blocking: 0 })
   })
 })
+
+// ---- Hindi: a citation typed in Devanagari is read as strictly as one typed in Latin. ----
+
+// Devanagari digits for every ASCII digit in the text, so the same citation can be typed in either script.
+const dev = (text: string): string =>
+  text.replace(/[0-9]/g, (digit) => '०१२३४५६७८९'.charAt(Number(digit)))
+const hindiAir = (year: number, page: number): string => ['ए.आई.आर.', year, 'एस.सी.', page].join(' ')
+const hindiScc = (year: number, volume: number, page: number): string => `(${year}) ${volume} एस.सी.सी. ${page}`
+
+describe('findCitations: a citation typed in Hindi', () => {
+  const found = (text: string) => {
+    const matches = findCitations(text)
+    return matches.map((match) => ({ text: match.text, whole: text.slice(match.start, match.end) }))
+  }
+
+  it('finds a Hindi AIR citation whole', () => {
+    const citation = hindiAir(2035, 456)
+    expect(found(`इस निर्णय में ${citation} पर भरोसा किया गया है।`)).toEqual([{ text: citation, whole: citation }])
+  })
+
+  it('finds a Hindi SCC citation with a round-bracketed year', () => {
+    const citation = hindiScc(2031, 4, 912)
+    expect(found(`विद्वान अधिवक्ता ने ${citation} का हवाला दिया।`)).toEqual([{ text: citation, whole: citation }])
+  })
+
+  it('reads the same citation in Devanagari digits', () => {
+    // The comparison the resolver makes: the digits as Arabic digits, then one spelling.
+    const sameCitation = (one: string, other: string): boolean =>
+      normalizeCitation(one.replace(/[\u0966-\u096F]/g, (d) => String(d.charCodeAt(0) - 0x0966)))
+      === normalizeCitation(other.replace(/[\u0966-\u096F]/g, (d) => String(d.charCodeAt(0) - 0x0966)))
+    for (const citation of [hindiAir(2035, 456), hindiScc(2031, 4, 912)]) {
+      const latin = found(`देखिए ${citation} आगे।`)
+      const devanagari = found(`देखिए ${dev(citation)} आगे।`)
+      expect(latin).toHaveLength(1)
+      expect(devanagari).toHaveLength(1)
+      // The same place in the text, so the span is the same width in either script.
+      expect(devanagari[0]!.whole).toBe(dev(citation))
+      expect(sameCitation(devanagari[0]!.text, latin[0]!.text)).toBe(true)
+    }
+  })
+
+  it('reads a Latin reporter whose digits are Devanagari', () => {
+    for (const citation of [cite(2031, 4, 'SCC', 912), air(2032, 'SC', 55)]) {
+      expect(found(`देखिए ${dev(citation)} आगे।`)).toEqual([{ text: dev(citation), whole: dev(citation) }])
+    }
+  })
+
+  it('is one citation whichever language it is written in', () => {
+    expect(resolveAuthorities(findCitations(hindiScc(2031, 4, 777)), list))
+      .toEqual([{ match: expect.objectContaining({ text: hindiScc(2031, 4, 777) }), authorityId: 'a1' }])
+    expect(resolveAuthorities(findCitations(hindiAir(2032, 912)), list))
+      .toEqual([{ match: expect.objectContaining({ text: hindiAir(2032, 912) }), authorityId: 'a2' }])
+    expect(resolveAuthorities(findCitations(dev(hindiAir(2032, 912))), list))
+      .toEqual([{ match: expect.objectContaining({ text: dev(hindiAir(2032, 912)) }), authorityId: 'a2' }])
+  })
+
+  it('removes an unlisted Hindi citation and keeps every Hindi word around it', () => {
+    const citation = hindiScc(2031, 4, 912)
+    const before = 'याची ने अपने तर्क में'
+    const after = 'का हवाला दिया और न्यायालय से अनुरोध किया'
+    const r = stripUnlisted(`${before} ${citation} ${after}।`, list, [])
+    expect(r.removed.map((match) => match.text)).toEqual([citation])
+    expect(r.text).toBe(`${before} ${REMOVED} ${after}।`)
+    expect(r.blocking).toBe(1)
+    expect(r.unmarked).toEqual([])
+  })
+
+  it('keeps a listed Hindi citation standing, as it keeps its Latin form', () => {
+    const r = stripUnlisted(`देखिए ${hindiScc(2031, 4, 777)} आगे।`, list, [])
+    expect(r.removed).toEqual([])
+    expect(r.text).toBe(`देखिए ${hindiScc(2031, 4, 777)} आगे।`)
+    expect(r.unmarked.map((match) => match.text)).toEqual([hindiScc(2031, 4, 777)])
+    expect(r.blocking).toBe(1)
+  })
+
+  // Thirty-two invented Hindi sentences with numbers, dates, amounts, section numbers and annexure numbers. Not one
+  // of them loses a word: an ordinary Hindi sentence is never a citation.
+  const ordinary = (): string[] => [
+    'याची ने दिनांक १३ अक्टूबर २०२६ का आदेश प्राप्त किया।',
+    'आवेदन 15.03.2031 को दायर किया गया।',
+    'क्षतिपूर्ति के रूप में ५०,००० रुपये की माँग की गई।',
+    'धारा 138 के अंतर्गत शिकायत दर्ज हुई।',
+    'अनुसूची 4 की छाया प्रति संलग्न है।',
+    'आदेश में 12 मार्च 2021 का उल्लेख है।',
+    'प्रतिवादी सं. 2 को नोटिस इक्कीस दिन में तामील हो।',
+    'याचिका पर 500 रुपये का न्याय शुल्क लगा।',
+    'खंड (क) और खंड (ख) में दिए तथ्यों को दोहराया गया है।',
+    'शपथ पत्र 1 जनवरी 2030 को सत्यापित किया गया।',
+    'विद्वान अधिवक्ता ने ए.आई.आर. की प्रति न्यायालय में रखी।',
+    'मामले की सुनवाई १५ जून २०२७ को निर्धारित है।',
+    'प्रतिवादी ने 3 अप्रैल 2029 को कार्यभार ग्रहण किया।',
+    'याची को 25,000 रुपये मासिक वेतन मिलता था।',
+    'नियम 7(3) का उल्लंघन किया गया।',
+    'अनुसूची 12 संलग्न नहीं है।',
+    'आदेश दिनांक 05.02.2023 को पारित हुआ।',
+    'धारा 482 के अंतर्गत याचिका स्वीकार की गई।',
+    'कुल राशि 1,25,000 रुपये की वसूली हो।',
+    'सुनवाई की तिथि 2 मई 2028 निर्धारित की गई।',
+    'याची ने १२ पृष्ठ का शपथ पत्र दाखिल किया।',
+    'अनुसूची 3, 4 और 5 के साथ याचिका दायर हुई।',
+    'प्रतिवादी सं. 1 और 3 ने उत्तर दिया।',
+    'आदेश में 30 दिन की समय सीमा दी गई।',
+    'वर्ष 2026 में यह अधिसूचना जारी हुई।',
+    'याची का दावा 8 अगस्त 2025 से है।',
+    'धारा 139(1) और 139(4) का हवाला दिया गया।',
+    'शुल्क 900 रुपये प्रति सुनवाई के हिसाब से लिया गया।',
+    'आदेश की प्रति अनुसूची 9 के साथ लगाई गई।',
+    'यह याचिका 31 दिसंबर 2030 को दायर की गई।',
+    'एस.सी.सी. और एस.सी.आर. दोनों का उल्लेख किया गया।',
+    'याची ने तीन आधारों पर आदेश को चुनौती दी।',
+  ]
+
+  it('holds thirty-two sentences', () => expect(ordinary()).toHaveLength(32))
+
+  it.each(ordinary())('reports nothing and loses no word in "%s"', (text) => {
+    expect(findCitations(text)).toEqual([])
+    expect(blockUnlisted(text, [])).toEqual({ blocked: [] })
+    expect(stripAll(text)).toEqual({ text, removed: 0, blocking: 0 })
+  })
+
+  it('still reads the Hindi words of a sentence that does hold a citation', () => {
+    const text = `याची ने ${hindiAir(2035, 456)} का हवाला दिया।`
+    const r = stripUnlisted(text, [], [])
+    expect(r.text).toBe(`याची ने ${REMOVED} का हवाला दिया।`)
+  })
+})
