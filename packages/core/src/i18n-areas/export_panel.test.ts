@@ -1,0 +1,75 @@
+// Every check the export gate can report has a name in plain words, in both interface languages, so no row of the
+// export screen is left without words to read. The names are read from the one catalogue the screens read, so a new
+// id of ExportGateItemId fails here until it is named.
+import { describe, expect, it } from 'vitest';
+import { UI_LANGS } from '../signaturesNext';
+import type { ExportGateItemId } from '../export';
+import { UI_CATALOGUE } from '../i18n';
+
+// Every id the type holds, written out once here: a test cannot read a union, and a change to the union is meant to
+// fail this list.
+const IDS: readonly ExportGateItemId[] = [
+  'citations', 'sworn_basis', 'revision_missing', 'annexures', 'details_missing', 'sections_missing',
+  'dates_unconfirmed', 'dates_not_printed', 'format_unconfirmed', 'import_pending', 'registry_defects',
+  'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left',
+];
+
+const DEVANAGARI = /[\u0900-\u097F]/;
+
+describe('the name of every export check', () => {
+  it('exists in both languages, with Hindi in Devanagari and a name in Latin letters', () => {
+    for (const id of IDS) {
+      const entry = UI_CATALOGUE[`export_panel.check.${id}`];
+      expect(entry, id).toBeDefined();
+      for (const lang of UI_LANGS) expect(entry?.[lang].trim(), `${id}.${lang}`).not.toBe('');
+      expect(entry?.hi, id).toMatch(DEVANAGARI);
+      expect(entry?.en, id).toMatch(/[A-Za-z]/);
+      expect(entry?.hi, id).not.toBe(entry?.en);
+    }
+  });
+
+  it('names what is checked and never repeats the id it is filed under', () => {
+    for (const id of IDS) {
+      const en = UI_CATALOGUE[`export_panel.check.${id}`]?.en ?? '';
+      expect(en, id).not.toContain(id);
+      expect(en, id).not.toContain('_');
+    }
+  });
+});
+
+describe('the other words of the export panel', () => {
+  it('names the folded rows, the layout note, the paper of the draft and the reason under Download in both languages', () => {
+    const keys = ['export_panel.check_passed', 'export_panel.checks_passed', 'export_panel.passed_label',
+      'export_panel.unconfirmed_sentence', 'export_panel.show_layout_settings', 'export_panel.hide_layout_settings',
+      'export_panel.download_off_blocked', 'export_panel.download_off_busy', 'export_panel.own_paper'];
+    for (const key of keys) {
+      const entry = UI_CATALOGUE[key];
+      expect(entry, key).toBeDefined();
+      expect(entry?.hi, key).toMatch(DEVANAGARI);
+      expect(entry?.hi, key).not.toBe(entry?.en);
+    }
+  });
+
+  it('says the layout note with the name and the revision of the layout', () => {
+    const entry = UI_CATALOGUE['export_panel.unconfirmed_sentence'];
+    for (const lang of UI_LANGS) {
+      expect(entry?.[lang]).toContain('{template_name}');
+      expect(entry?.[lang]).toContain('{template_revision}');
+    }
+  });
+
+  it('counts the passed checks, one and many, and the layout settings it shows', () => {
+    expect(UI_CATALOGUE['export_panel.check_passed']?.en).toBe('1 check passed');
+    expect(UI_CATALOGUE['export_panel.checks_passed']?.en).toContain('{count}');
+    expect(UI_CATALOGUE['export_panel.show_layout_settings']?.en).toContain('{count}');
+  });
+
+  it('gives the size of the draft its own paper as width and height in millimetres', () => {
+    const entry = UI_CATALOGUE['export_panel.own_paper'];
+    for (const lang of UI_LANGS) {
+      expect(entry?.[lang]).toContain('{width}');
+      expect(entry?.[lang]).toContain('{height}');
+      expect(entry?.[lang]).toContain('mm');
+    }
+  });
+});

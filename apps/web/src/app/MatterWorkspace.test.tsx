@@ -731,8 +731,8 @@ describe('MatterWorkspace: export and import (stage 4)', () => {
   it('exports a .docx from the draft template: labels and cross references agree, the file name stays local, no relay call', async () => {
     const { f } = await open(exportable());
     await goTab('Export');
-    // the template shown is the draft's own (made-up) one, with its revision
-    expect(pageText()).toContain('Zeta format (made up), revision 7');
+    // the template shown is the draft's own (made-up) one, with its revision, in the one sentence on the layout
+    expect(pageText()).toContain('The layout "Zeta format (made up)" (revision 7) has not been confirmed by an advocate yet.');
     const fileName = exportFileName('Invented writ', 'petition', NOW.slice(0, 10));
     expect(pageText()).toContain(fileName);
     expect(downloadButton().disabled).toBe(false);

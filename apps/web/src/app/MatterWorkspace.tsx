@@ -77,7 +77,8 @@ import { QuestionsPanel } from '../features/questions/QuestionsPanel';
 import { AuthoritiesPanel } from '../features/authorities/AuthoritiesPanel';
 import { JudgmentViewer } from '../features/authorities/JudgmentViewer';
 import { CitationCheckPanel } from '../features/authorities/CitationCheckPanel';
-import { ExportPanel, PLACES } from '../features/export/ExportPanel';
+import { ExportPanel } from '../features/export/ExportPanel';
+import { DownloadAction, ExportChecks, ExportLayoutNote, PaperField } from '../features/export/ExportChecks';
 import { AnnexureCheckPanel } from '../features/export/AnnexureCheckPanel';
 import { ImportPanel } from '../features/matter/ImportPanel';
 import { allParagraphs } from './matterBody';
@@ -220,14 +221,10 @@ function TabPanel({ id, shown, children }: { id: WorkspaceTab; shown: boolean; c
 /**
  * The Export screen of a draft whose type is not a version 1 document. It is the same set of steps as the version 1
  * panel, without the document switch (the type is fixed when the draft is made): the gate of that type's own required
- * sections, the paper choice, the file name preview and the one Download. The type's unconfirmed badge stays in sight.
+ * sections, the paper choice, the file name preview and the one Download. The checks, the paper control, the note on a
+ * layout nobody has confirmed and Download are the parts both panels draw, so the two screens read alike.
  */
 function DocTypeExport({ t, definition, exporter }: { t: T; definition: DocTypeDefinition; exporter: ExportState }) {
-  const statusText: Readonly<Record<'pass' | 'warn' | 'block', string>> = {
-    pass: t('workspace.export.status.pass'),
-    warn: t('workspace.export.status.warn'),
-    block: t('workspace.export.status.block'),
-  };
   return (
     <div style={sectionStyle}>
       <h2 style={{ fontSize: 16, margin: '0 0 6px' }}>{t('workspace.export.heading')}</h2>
@@ -236,46 +233,37 @@ function DocTypeExport({ t, definition, exporter }: { t: T; definition: DocTypeD
         {definition.confirmed ? null : ` — ${t('doctype.unconfirmed')}`}
       </p>
 
-      <div style={{ marginBottom: 12 }}>
-        <label htmlFor="doctype-paper" style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>
-          {t('workspace.export.paper_size')}
-        </label>
-        <select
-          id="doctype-paper"
-          value={exporter.paperSize}
-          disabled={exporter.busy}
-          onChange={(event) => exporter.onPaperSize(event.target.value as PaperSize)}
-          style={{ boxSizing: 'border-box', display: 'block', width: '100%', maxWidth: 320, minHeight: 44, padding: '8px 10px', fontSize: 16 }}
-        >
-          {exporter.paperOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-        </select>
-      </div>
+      <PaperField
+        id="doctype-paper"
+        label={t('workspace.export.paper_size')}
+        value={exporter.paperSize}
+        options={exporter.paperOptions}
+        customPaper={exporter.customPaper}
+        disabled={exporter.busy}
+        onPaperSize={exporter.onPaperSize}
+      />
 
       <section aria-labelledby="doctype-checks-heading" style={{ marginBottom: 20 }}>
         <h2 id="doctype-checks-heading" style={{ fontSize: 16, margin: '0 0 6px' }}>
           {t('workspace.export.checks_heading')}
         </h2>
-        <ul aria-label={t('workspace.export.checks_label')} style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-          {exporter.gate.items.map((item) => (
-            <li key={item.id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: 8, padding: '6px 0', borderBottom: '1px solid currentColor' }}>
-              <div style={{ flex: '1 1 auto', minWidth: 0, overflowWrap: 'anywhere' }}>
-                {exporter.gateText(item.id)}
-                {PLACES[item.id] !== undefined && item.detail.length > 0 ? (
-                  <ul aria-label={t(PLACES[item.id] ?? '')} style={{ margin: '4px 0 0', paddingLeft: 20 }}>
-                    {item.detail.map((place, at) => <li key={`${place}-${String(at)}`}>{place}</li>)}
-                  </ul>
-                ) : null}
-              </div>
-              <span style={{ flex: '0 0 auto', fontWeight: 600 }}>{statusText[item.status]}</span>
-            </li>
-          ))}
-        </ul>
+        <ExportChecks gate={exporter.gate} gateText={exporter.gateText} />
         {exporter.gate.canExport ? null : (
           <p style={{ margin: '6px 0 0' }}>
             {t('workspace.export.blocked_note')}
           </p>
         )}
       </section>
+
+      {exporter.unconfirmed.length === 0 ? null : (
+        <div style={{ marginBottom: 20 }}>
+          <ExportLayoutNote
+            unconfirmed={exporter.unconfirmed}
+            templateName={exporter.templateName}
+            templateRevision={exporter.templateRevision}
+          />
+        </div>
+      )}
 
       <p style={{ margin: '0 0 6px', overflowWrap: 'anywhere' }}>{exporter.indexNote}</p>
       <p style={{ margin: '0 0 12px', overflowWrap: 'anywhere' }}>
@@ -284,16 +272,9 @@ function DocTypeExport({ t, definition, exporter }: { t: T; definition: DocTypeD
       <p style={{ margin: '0 0 12px' }}>
         <button type="button" onClick={exporter.onBackup}>{t('workspace.export.backup_first')}</button>
       </p>
-      <p style={{ margin: '0 0 12px' }}>
-        <button
-          type="button"
-          disabled={!exporter.gate.canExport || exporter.busy}
-          aria-busy={exporter.busy ? true : undefined}
-          onClick={exporter.onExport}
-        >
-          {t('workspace.export.download')}
-        </button>
-      </p>
+      <div style={{ margin: '0 0 12px' }}>
+        <DownloadAction canExport={exporter.gate.canExport} busy={exporter.busy} onExport={exporter.onExport} />
+      </div>
       {exporter.lastExportAt === null ? null : (
         <p style={{ margin: '0 0 6px' }}>{t('workspace.export.last_export', { when: exporter.lastExportAt })}</p>
       )}

@@ -8,6 +8,7 @@ import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import type { ExportPanelProps } from '../../contract45'
 import type { ExportGate, ExportGateItemId } from '@arzi/core/export'
+import { UI_CATALOGUE } from '@arzi/core/i18n'
 import type { DocumentId } from '@arzi/core/matter'
 import type { UiLang } from '@arzi/core/signaturesNext'
 import { UiLangProvider } from '../../i18n/language'
@@ -17,6 +18,8 @@ import { ExportPanel } from './ExportPanel'
 const IDS: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 'annexures', 'details_missing',
   'format_unconfirmed', 'import_pending', 'registry_defects', 'template_invalid']
 const gateText = (id: ExportGateItemId): string => `Made-up step for ${id.replace(/_/g, ' ')}.`
+/** The name of a check as the Hindi screen reads it. */
+const nameOf = (id: ExportGateItemId): string => UI_CATALOGUE[`export_panel.check.${id}`]?.hi ?? ''
 
 const passGate = (): ExportGate => ({
   canExport: true, blockedBy: [], items: IDS.map((id) => ({ id, status: 'pass', detail: [] })),
@@ -55,6 +58,8 @@ const dataOf = (p: ExportPanelProps): string[] => [
   ...p.exportWarnings.map((warning) => warning.text),
   ...(p.error === null ? [] : [p.error]),
   ...(p.lastExportAt === null ? [] : [new Date(p.lastExportAt).toLocaleString()]),
+  // The unit of a paper size is a fixed sign, not a word: the sentence around it reads in Hindi.
+  'mm',
 ]
 
 /** A screen whose interface language can be changed while it is open, holding what the advocate chose. */
@@ -76,11 +81,14 @@ const Switching = ({ initial }: { initial: UiLang }) => {
   )
 }
 
-const checkItem = (id: ExportGateItemId): HTMLElement =>
-  within(screen.getByRole('list', { name: 'निर्यात की जाँचें' })).getByText(gateText(id)).closest('li') as HTMLElement
+const rowOf = (id: ExportGateItemId): HTMLElement => screen.getByText(nameOf(id)).closest('li') as HTMLElement
+/** The quiet button that unfolds the rows that passed, read in Hindi. */
+const unfoldPassed = async (): Promise<void> => {
+  await userEvent.click(screen.getByRole('button', { name: /मिलीं$/ }))
+}
 
 describe('ExportPanel in Hindi', () => {
-  it('says every part in Hindi, with no English left but the data it was handed', () => {
+  it('says every part in Hindi, with no English left but the data it was handed', async () => {
     const p = props({
       gate: mixedGate(),
       unconfirmed: ['margins.topMm', 'body.fontFamily'],
@@ -102,9 +110,11 @@ describe('ExportPanel in Hindi', () => {
     expect(screen.getByRole('heading', { name: 'डाउनलोड' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'पहले बैकअप लें' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'डाउनलोड करें' })).toBeInTheDocument()
-    expect(within(checkItem('citations')).getByText('रुका हुआ')).toBeInTheDocument()
-    expect(within(checkItem('annexures')).getByText('चेतावनी')).toBeInTheDocument()
-    expect(within(checkItem('import_pending')).getByText('ठीक')).toBeInTheDocument()
+    expect(within(rowOf('citations')).getByText('रुका हुआ')).toBeInTheDocument()
+    expect(within(rowOf('annexures')).getByText('चेतावनी')).toBeInTheDocument()
+    // Every check that passed is counted in Hindi, and its row is read in Hindi once it is unfolded.
+    await unfoldPassed()
+    expect(within(rowOf('import_pending')).getByText('ठीक')).toBeInTheDocument()
     expect(screen.getByRole('status')).toHaveTextContent('फ़ाइल लिख दी गई।')
     expect(screen.getByRole('alert')).toHaveTextContent('Made-up failure text.')
   })
@@ -156,7 +166,9 @@ describe('ExportPanel in Hindi', () => {
     const paper = screen.getByRole('combobox', { name: 'पेपर का आकार' })
     expect(within(paper).getAllByRole('option').map((option) => option.textContent))
       .toEqual(['Sheet Alpha', 'Sheet Beta'])
-    expect(screen.getByRole('list', { name: 'निर्यात की जाँचें' }).children.length).toBe(IDS.length)
+    // Two checks need something, so two rows stand open; the other six are counted in Hindi and folded.
+    expect(screen.getByRole('list', { name: 'निर्यात की जाँचें' }).children.length).toBe(2)
+    expect(screen.getByRole('button', { name: '6 जाँचें ठीक मिलीं' })).toBeInTheDocument()
   })
 
   it('counts the warnings in Hindi, one line for one and one line for many', () => {
@@ -212,6 +224,34 @@ describe('ExportPanel in Hindi', () => {
     expect(hindi.onBackup).toHaveBeenCalledTimes(1)
     expect(english.onExport).toHaveBeenCalledTimes(1)
     expect(english.onBackup).toHaveBeenCalledTimes(1)
+  })
+
+  // Point 2 and point 4, read in Hindi: the layout sentence with its folded settings, the size the draft's own page
+  // values print on, and the reason under Download.
+  it('says the layout is not confirmed and folds its settings, in Hindi', async () => {
+    const p = props({ unconfirmed: ['margins.topMm', 'body.fontFamily'] })
+    const { container } = renderHindi(<ExportPanel {...p} />)
+    expect(screen.getByRole('heading', { name: 'पुष्ट नहीं' })).toBeInTheDocument()
+    expect(screen.getByText(/को अभी तक किसी अधिवक्ता ने पुष्ट नहीं किया है।/)).toBeInTheDocument()
+    expect(screen.queryByText('margins.topMm')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '2 लेआउट सेटिंग दिखाएँ' }))
+    expect(screen.getByRole('list', { name: 'जो मान पुष्ट नहीं हैं' })).toHaveTextContent('margins.topMm')
+    await userEvent.click(screen.getByRole('button', { name: 'लेआउट सेटिंग छिपाएँ' }))
+    expect(screen.queryByText('margins.topMm')).not.toBeInTheDocument()
+    expect(englishLeft(container, dataOf(p))).toEqual([])
+  })
+
+  it('shows the size of the draft own paper and says why Download is off, in Hindi', () => {
+    const p = props({ gate: mixedGate(), customPaper: { widthMm: 203, heightMm: 330 } })
+    const { container } = renderHindi(<ExportPanel {...p} />)
+    const select = screen.getByRole('combobox', { name: 'पेपर का आकार' }) as HTMLSelectElement
+    expect(within(select).getAllByRole('option').map((option) => option.textContent))
+      .toEqual(['अपना आकार: 203 x 330 mm', 'Sheet Alpha', 'Sheet Beta'])
+    expect(select.selectedOptions[0]?.textContent).toBe('अपना आकार: 203 x 330 mm')
+    const button = screen.getByRole('button', { name: 'डाउनलोड करें' })
+    const reason = screen.getByText('ऊपर बताई रुकी हुई चीज़ें पूरी होने तक डाउनलोड बंद है।')
+    expect(button).toHaveAttribute('aria-describedby', reason.id)
+    expect(englishLeft(container, dataOf(p))).toEqual([])
   })
 
   it('keeps the document and the paper it was given when the language changes while it is open', async () => {
