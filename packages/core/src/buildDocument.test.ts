@@ -10,7 +10,7 @@ import type { Annexure, MatterBodyV1, SectionDraft, SectionId, DocumentId } from
 import type { CaseDocument, DocBlock, DocCell, DocParagraph, DocTable } from './document'
 import type { AuthorityEntry, CitationConfirmation } from './citations'
 import type { BuildIndexPlanFn, BuildPartFn, ResolveExportRefsFn } from './signatures45'
-import type { PartValues } from './export'
+import type { PartValues, StandardPartId } from './export'
 import type { PaperSize } from './types'
 
 const NOW = '2030-01-10T10:00:00.000Z'
@@ -277,7 +277,17 @@ describe('buildCaseDocument', () => {
 
 // ---- a real build: the actual part and index functions, so the index and the body are the ones a file gets ---------
 
-const realDeps = () => ({ refs: resolveExportRefs, part: buildPart, indexPlan: buildIndexPlan })
+// The three lines this piece sets inside a drafted section are built in parts.ts, which at fmt-1 still throws for them.
+// A build that otherwise uses the real parts takes a plain one-line stand-in for those ids only, so the rest of the file
+// is the real thing. Once parts.ts builds them, the stand-in can go and nothing else changes.
+const LINES_BUILT_LATER = new Set<StandardPartId>(['affidavit_opening', 'deponent_signature', 'prayer_lead'])
+const realPart: BuildPartFn = (id, ctx, newId) => (LINES_BUILT_LATER.has(id)
+  ? { blocks: [{ kind: 'paragraph', id: newId(), label: null,
+      runs: [{ text: `line:${id}`, use: null, bold: false, italic: false }], align: 'left', keepWithNext: false,
+      bookmark: null } as DocParagraph], warnings: [] }
+  : buildPart(id, ctx, newId))
+
+const realDeps = () => ({ refs: resolveExportRefs, part: realPart, indexPlan: buildIndexPlan })
 
 const annexure = (id: string, label: string, over: Partial<Annexure> = {}): Annexure =>
   ({ id, label, description: `Invented document ${id}`, date: '2030-01-02', attached: true, scanned: false, ...over })
@@ -371,13 +381,13 @@ describe('buildCaseDocument: the drafted verification is printed, once, under th
     expect(texts.filter((x) => x === 'Invented verification paragraph.')).toHaveLength(1)
   })
 
-  it('prints the template block as it is when the matter has no verification text', () => {
+  it('prints no verification at all when the matter holds nothing sworn, and says so', () => {
     const m = fullMatter(); delete m.sections.verification
     const doc = build({ m, d: realDeps() })
-    const texts = sectionTexts(doc, 'verification')
-    expect(texts[0]).toContain('VERIFICATION')
-    expect(texts.length).toBe(3)   // heading, Place and Date: the template data dropped the name line (FMT contract)
-    expect(texts).not.toContain('Invented verification paragraph.')
+    // Nothing sworn is held, so neither the heading nor the template's own lines print under it.
+    expect(doc.sections.some((s) => s.part === 'verification_block')).toBe(false)
+    expect(sectionTexts(doc, 'verification')).toEqual([])
+    expect(doc.warnings.filter((w) => w.code === 'verification_empty')).toEqual([{ code: 'verification_empty', detail: null }])
   })
 
   it('prints nothing twice when the drafted text repeats a template line', () => {
@@ -389,12 +399,12 @@ describe('buildCaseDocument: the drafted verification is printed, once, under th
     expect(texts.filter((x) => x === '__________').length).toBe(1)   // Place and Date now carry labels (FMT contract)
   })
 
-  it('prints the template block of the stay document, whose verification slot names no section', () => {
+  it('prints no verification in the stay document, whose verification slot names no section', () => {
     const doc = build({ m: fullMatter(), document: 'stay', d: realDeps() })
-    const texts = partTexts(doc, 'verification_block')
-    expect(texts).toContain('VERIFICATION')
-    // No section of the stay document is that block, so there is no drafted text to print under it.
-    expect(texts).not.toContain('Invented verification paragraph.')
+    // The stay file names no verification section, so nothing is sworn for it and nothing prints under that heading.
+    expect(doc.sections.some((s) => s.part === 'verification_block')).toBe(false)
+    expect(partTexts(doc, 'verification_block')).toEqual([])
+    expect(doc.warnings.filter((w) => w.code === 'verification_empty')).toHaveLength(1)
   })
 })
 
@@ -657,7 +667,7 @@ describe('buildCaseDocument: a reference in a cell', () => {
 
   it('prints the number in a case detail and in a written answer', () => {
     const m = fullMatter({
-      caseDetails: { court: 'Zq Invented Court', counselFor: `Zq Invented Side, as in ${REF}` },
+      caseDetails: { court: 'Zq Invented Court', counselFor: `Zq Invented Side, as in ${REF}`, earlierPetition: 'filed' },
       earlierProceedingRefs: ['A made-up earlier matter'],
       interview: [{ key: 'earlier_proceedings', answer: `Nothing was filed, see ${REF}.`, notApplicable: false,
         answeredAt: NOW }],
@@ -714,4 +724,33 @@ describe('buildCaseDocument: the list of dates prints the fields its columns nam
       }
     })
   }
+})
+
+// ---- the template's own lines inside a drafted section, against the real template and the real parts ------------
+// The three lines are built in parts.ts (FM1), so realPart stands in for them here; everything around them is real.
+describe('buildCaseDocument: the wording the template sets around a drafted section', () => {
+  it('sets the prayer lead between the heading and the reliefs', () => {
+    expect(sectionTexts(build({ m: fullMatter(), d: realDeps() }), 'prayer'))
+      .toEqual(['PRAYER', 'line:prayer_lead', 'Invented prayer.'])
+  })
+
+  it('opens and signs the affidavit around its paragraph', () => {
+    expect(sectionTexts(build({ m: fullMatter(), d: realDeps() }), 'affidavit'))
+      .toEqual(['AFFIDAVIT', 'line:affidavit_opening', 'Invented affidavit paragraph.', 'line:deponent_signature'])
+  })
+
+  it('ends the printed verification with the signature, after the template lines it prints', () => {
+    const texts = sectionTexts(build({ m: fullMatter(), d: realDeps() }), 'verification')
+    expect(texts[0]).toContain('VERIFICATION')
+    expect(texts).toContain('Invented verification paragraph.')
+    expect(texts[texts.length - 1]).toBe('line:deponent_signature')
+  })
+
+  it('sets no line around a stay affidavit with no paragraph of its own', () => {
+    const m = fullMatter(); delete m.sections.stay_affidavit
+    const doc = build({ m, document: 'stay', d: realDeps() })
+    const texts = doc.sections.flatMap((s) => (s.sectionId === 'stay_affidavit' ? [s.blocks.length] : []))
+    expect(texts).toEqual([])
+    expect(doc.warnings.filter((w) => w.code === 'section_missing' && w.detail === 'stay_affidavit')).toHaveLength(1)
+  })
 })

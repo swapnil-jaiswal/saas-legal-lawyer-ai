@@ -204,3 +204,194 @@ describe('FM2 point 3: the index plan knows which file it plans', () => {
     }
   })
 })
+
+// ---- the tests below break the fix from the other side: orders, absent groups, blank text and every stored value -----
+
+describe('FM2 point 1 (added): where a group starts, and where it does not', () => {
+  it('marks the member that comes first in the file, not the first one the group names', () => {
+    const t = tpl(); t.layout = { pageGroups: [['index'], ['prayer', 'grounds']] }
+    const s = starts(build({ t }))
+    expect(s.find(([key]) => key === 'grounds')).toEqual(['grounds', true])
+    expect(s.find(([key]) => key === 'prayer')).toEqual(['prayer', false])
+    // A key no group names continues the page before it.
+    expect(s.find(([key]) => key === 'facts')).toEqual(['facts', false])
+  })
+
+  it('marks nothing for a group whose sections are all absent, and the next group still starts', () => {
+    const m = matter(); delete m.sections.verification
+    const doc = build({ m })
+    expect(doc.sections.some((s) => keyOf(s) === 'verification')).toBe(false)
+    expect(starts(doc).find(([key]) => key === 'advocate_block')).toEqual(['advocate_block', true])
+  })
+
+  it('marks nothing at all when the layout names no group', () => {
+    const t = tpl(); t.layout = { pageGroups: [] }
+    expect(starts(build({ t })).every(([, onNew]) => !onNew)).toBe(true)
+  })
+
+  it('keeps a key in the first group that names it', () => {
+    // If the last group won, the prayer would be the only member of its own group and start a page. It does not.
+    const t = tpl(); t.layout = { pageGroups: [['index'], ['grounds', 'prayer'], ['prayer']] }
+    const s = starts(build({ t }))
+    expect(s.find(([key]) => key === 'grounds')).toEqual(['grounds', true])
+    expect(s.find(([key]) => key === 'prayer')).toEqual(['prayer', false])
+  })
+
+  it('marks exactly one section, the first, in a file without a layout', () => {
+    const t = tpl(); delete t.layout
+    expect(starts(build({ t })).filter(([, onNew]) => onNew)).toEqual([['index', true]])
+    const t2 = tpl(); delete t2.layout; t2.components.index = false
+    expect(starts(build({ t: t2 })).filter(([, onNew]) => onNew)).toEqual([['list_of_dates', true]])
+  })
+
+  it('never marks the first section even when it heads its own group', () => {
+    const t = tpl(); t.layout = { pageGroups: [['index']] }
+    expect(build({ t }).sections[0]).toMatchObject({ part: 'index', startOnNewPage: false })
+  })
+})
+
+describe('FM2 point 1 (added): the petition order', () => {
+  it('prints the petition in the order a petition is filed', () => {
+    expect(build().sections.map(keyOf)).toEqual(['index', 'list_of_dates', 'synopsis', 'memo_of_parties',
+      'cause_title', 'facts', 'grounds', 'earlier_proceedings', 'alternative_remedy', 'prayer', 'affidavit',
+      'verification', 'advocate_block'])
+  })
+
+  it('leaves the stay order as it was', () => {
+    expect(build({ document: 'stay' }).sections.map(keyOf)).toEqual(
+      ['index', 'stay_title', 'stay_application', 'stay_affidavit', 'advocate_block'])
+  })
+})
+
+describe('FM2 point 6 (added): the prayer lead is printed only under a prayer with text', () => {
+  it('prints no lead when every paragraph of the prayer is blank', () => {
+    const m = matter(); m.sections.prayer = sec('prayer', [['pr1', '   '], ['pr2', '']])
+    const d = deps(); build({ m, d })
+    expect(d.part.mock.calls.map((c) => c[0])).not.toContain('prayer_lead')
+  })
+
+  it('resolves the lead like any other part, and keeps the warning it raises', () => {
+    const d = deps()
+    const base = d.part.getMockImplementation()
+    if (base === undefined) throw new Error('the stub part is not set')
+    d.part.mockImplementation((id, ctx, newId) => id === 'prayer_lead'
+      ? { blocks: base(id, ctx, newId).blocks, warnings: [{ code: 'placeholder_missing', detail: '{{place}}' }] }
+      : base(id, ctx, newId))
+    const doc = build({ d })
+    expect(d.refs.mock.calls.map((c) => c[0])).toContain('part:prayer_lead')
+    expect(doc.warnings).toContainEqual({ code: 'placeholder_missing', detail: '{{place}}' })
+  })
+
+  it('prints the lead once, between the heading and the first relief', () => {
+    const blocks = sectionOf(build(), 'prayer')?.blocks.map(textOf) ?? []
+    expect(blocks.filter((x) => x === 'part:prayer_lead')).toHaveLength(1)
+    expect(blocks[0]).toBe('PRAYER')
+    expect(blocks[1]).toBe('part:prayer_lead')
+  })
+})
+
+describe('FM2 point 7 (added): nothing is set around a section that prints no paragraph', () => {
+  it('sets no opening and no signature on an affidavit that has no text', () => {
+    const m = matter(); delete m.sections.affidavit
+    const d = deps(); build({ m, d })
+    const ids = d.part.mock.calls.map((c) => c[0])
+    expect(ids).not.toContain('affidavit_opening')
+    // The verification is the only section of this file that still ends with the deponent's signature.
+    expect(ids.filter((id) => id === 'deponent_signature')).toHaveLength(1)
+  })
+
+  it('sets neither on an affidavit whose paragraphs are all blank', () => {
+    const m = matter(); m.sections.affidavit = sec('affidavit', [['a1', '   ']])
+    const d = deps(); build({ m, d })
+    expect(d.part.mock.calls.map((c) => c[0])).not.toContain('affidavit_opening')
+  })
+})
+
+describe('FM2 point 8 (added): nothing sworn, nothing printed', () => {
+  it('treats a verification of blank paragraphs as nothing sworn', () => {
+    const m = matter(); m.sections.verification = sec('verification', [['v1', '   '], ['v2', '']])
+    const doc = build({ m })
+    expect(doc.sections.some((s) => s.part === 'verification_block')).toBe(false)
+    expect(doc.warnings.filter((w) => w.code === 'verification_empty')).toEqual([{ code: 'verification_empty', detail: null }])
+  })
+
+  it('adds the warning once even when the pointer names no revision either', () => {
+    const m = matter(); const v = m.sections.verification as SectionDraft
+    m.sections.verification = { ...v, currentRev: 9 }
+    const doc = build({ m })
+    expect(codes(doc).filter((c) => c === 'verification_empty')).toHaveLength(1)
+    expect(codes(doc)).toContain('revision_missing')
+    expect(doc.sections.some((s) => s.part === 'verification_block')).toBe(false)
+  })
+
+  it('asks for neither the block nor the signature when nothing is sworn', () => {
+    const m = matter(); delete m.sections.verification
+    const d = deps(); build({ m, d })
+    const ids = d.part.mock.calls.map((c) => c[0])
+    expect(ids).not.toContain('verification_block')
+    // The affidavit is the only section of this file that still ends with the deponent's signature.
+    expect(ids.filter((id) => id === 'deponent_signature')).toHaveLength(1)
+  })
+
+  it('signs the affidavit and the verification in the petition, and only the affidavit in the stay file', () => {
+    const petition = deps(); build({ d: petition })
+    expect(petition.part.mock.calls.map((c) => c[0]).filter((id) => id === 'deponent_signature')).toHaveLength(2)
+    const stay = deps(); build({ document: 'stay', d: stay })
+    expect(stay.part.mock.calls.map((c) => c[0]).filter((id) => id === 'deponent_signature')).toHaveLength(1)
+  })
+})
+
+describe('FM2 point 10 (added): the choice and the record', () => {
+  const asAnswer = (answer: string, notApplicable = false): InterviewAnswer =>
+    ({ key: 'earlier_proceedings', answer, notApplicable, answeredAt: NOW })
+
+  it('does not count a blank answer or a not-applicable one as recorded', () => {
+    for (const answer of [asAnswer('   '), asAnswer('Zq text.', true)]) {
+      const doc = build({ m: matter({ caseDetails: { earlierPetition: 'none_filed' }, interview: [remedy, answer] }) })
+      expect(doc.sections.some((s) => s.part === 'earlier_proceedings')).toBe(true)
+      expect(codes(doc).filter((c) => c.startsWith('earlier_petition'))).toEqual([])
+    }
+  })
+
+  it('names the conflict once when the choice says filed and the record holds nothing', () => {
+    const doc = build({ m: matter({ caseDetails: { earlierPetition: 'filed' }, earlierProceedingRefs: [], interview: [remedy] }) })
+    expect(doc.sections.some((s) => s.part === 'earlier_proceedings')).toBe(false)
+    expect(doc.warnings.filter((w) => w.code === 'earlier_petition_conflict'))
+      .toEqual([{ code: 'earlier_petition_conflict', detail: null }])
+  })
+
+  it('reads only the two exact words as a choice', () => {
+    for (const stored of ['None_filed', 'none filed', 'FILED', 'none-filed', '']) {
+      const doc = build({ m: matter({ caseDetails: { earlierPetition: stored } }) })
+      expect(doc.sections.some((s) => s.part === 'earlier_proceedings'), stored).toBe(false)
+      expect(codes(doc).filter((c) => c.startsWith('earlier_petition')), stored).toEqual(['earlier_petition_unset'])
+    }
+  })
+
+  it('says nothing about an earlier petition in the stay file, whatever the record holds', () => {
+    for (const stored of ['none_filed', 'filed', 'yes', undefined]) {
+      const doc = build({ document: 'stay', m: matter({ caseDetails: stored === undefined ? {} : { earlierPetition: stored },
+        earlierProceedingRefs: ['Zq case'] }) })
+      expect(doc.sections.some((s) => s.part === 'earlier_proceedings')).toBe(false)
+      expect(codes(doc).filter((c) => c.startsWith('earlier_petition'))).toEqual([])
+    }
+  })
+})
+
+describe('FM2 point 3 (added): the plan is handed the body, and only once', () => {
+  it('plans the printed body without the index itself, once', () => {
+    const d = deps()
+    build({ d })
+    expect(d.indexPlan).toHaveBeenCalledTimes(1)
+    const body = d.indexPlan.mock.calls[0]?.[0] as readonly DocSection[] | undefined
+    expect(body?.some((s) => s.part === 'index')).toBe(false)
+    expect(body?.map(keyOf)).toEqual(['list_of_dates', 'synopsis', 'memo_of_parties', 'cause_title', 'facts',
+      'grounds', 'earlier_proceedings', 'alternative_remedy', 'prayer', 'affidavit', 'verification', 'advocate_block'])
+  })
+
+  it('does not plan at all when the template asks for no index', () => {
+    const t = tpl(); t.components.index = false
+    const d = deps(); build({ t, d })
+    expect(d.indexPlan).not.toHaveBeenCalled()
+  })
+})
