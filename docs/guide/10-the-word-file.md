@@ -48,7 +48,7 @@ The stay application has a title of its own, with its number and the number of t
 
 ## The statement on an earlier petition
 
-Under "Case details" is the question "Earlier petition on this cause". "Not answered yet" prints nothing and the app warns you. "No earlier petition was filed" prints that statement. "An earlier petition was filed" prints the cases you listed and the answer you gave.
+Under "Case details" is the question "Earlier petition on this cause". "Not answered yet" prints only the cases you listed, with no statement about them, and the app warns you. "No earlier petition was filed" prints that statement. "An earlier petition was filed" prints the cases you listed and the answer you gave.
 
 The statement is yours. The app never prints it on its own.
 

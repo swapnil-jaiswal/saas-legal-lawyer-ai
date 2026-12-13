@@ -9,6 +9,8 @@ import * as C from '@arzi/core/citations';
 import type * as M from '@arzi/core/matter';
 import type { BuildOutgoing, CallResult, DraftingCore, DraftingDeps, OutgoingBody, RunExtract } from '../contract';
 import { buildOutgoing } from './outgoing';
+import { emptyMatter, parseMatterBody } from '@arzi/core/matterOps';
+import { printedChronology, unconfirmedChronology } from '@arzi/core/printedTexts';
 import * as mod from './runExtract';
 
 const runExtract: RunExtract = mod.runExtract;
@@ -243,6 +245,25 @@ describe('runExtract: a quotation is cut from the advocate own paste', () => {
     expect(fact.text).toBe('Zorvan Quillfeather received the order.');
     expect(fact.status).toBe('proposed');
     expect(fact.quote).toBeNull();
+  });
+
+  it('keeps a proposed date out of the file when its words cannot be placed, until the advocate confirms it', async () => {
+    const order = 'On 5 January 2026 Quillfeather vacated. On 5 January 2026 Zorvan Quillfeather vacated.';
+    const output = { facts: [], chronology: [{ dateText: '5 January 2026', event: '[[PARTY_1]] vacated the shop.',
+      quote: 'On 5 January 2026 [[PARTY_1]] vacated' }], questions: [] };
+    const r = await runExtract(input(orderOnly(order)), realSetup(output).deps);
+    if (!r.ok) throw new Error('the extraction was refused');
+    const row = r.matter.chronology.at(-1);
+    if (row === undefined) throw new Error('no date was added');
+    expect(row.quote).toBeNull();
+    expect(row.status).toBe('proposed');
+    // It looks like a row typed by hand but for its mark, and the mark survives saving and loading.
+    const stored = parseMatterBody(JSON.parse(JSON.stringify({ ...emptyMatter(), chronology: [row] })));
+    if (!stored.ok) throw new Error('the matter was refused');
+    expect(printedChronology(stored.matter)).toEqual([]);
+    expect(unconfirmedChronology(stored.matter)).toHaveLength(1);
+    const confirmed = { ...stored.matter, chronology: stored.matter.chronology.map((c) => ({ ...c, status: 'confirmed' as const })) };
+    expect(printedChronology(confirmed)).toHaveLength(1);
   });
 
   it('places the quote right when a short name makes the masked text longer than the name', async () => {

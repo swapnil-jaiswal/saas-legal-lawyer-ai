@@ -204,8 +204,11 @@ export const runExtract: RunExtract = async ({ matterId, matter }, deps) => {
       ...matter,
       facts: [...matter.facts, ...named.facts.map((fact, at) =>
         ({ ...fact, quote: quotation(grounded.facts[at]?.quote ?? '') }))],
-      chronology: [...matter.chronology, ...named.chronology.map((entry, at) =>
-        ({ ...entry, quote: quotation(grounded.chronology[at]?.quote ?? '') }))],
+      chronology: [...matter.chronology, ...named.chronology.map((entry, at) => {
+        const quote = quotation(grounded.chronology[at]?.quote ?? '');
+        // Without a quote a row reads as one the advocate typed, and prints: this one is still only proposed.
+        return quote === null ? { ...entry, quote, proposedBy: 'model' as const } : { ...entry, quote };
+      })],
       questions: [...matter.questions, ...named.questions],
     },
     usage: answer.data.usage,

@@ -74,7 +74,7 @@ import { QuestionsPanel } from '../features/questions/QuestionsPanel';
 import { AuthoritiesPanel } from '../features/authorities/AuthoritiesPanel';
 import { JudgmentViewer } from '../features/authorities/JudgmentViewer';
 import { CitationCheckPanel } from '../features/authorities/CitationCheckPanel';
-import { ExportPanel } from '../features/export/ExportPanel';
+import { ExportPanel, PLACES } from '../features/export/ExportPanel';
 import { AnnexureCheckPanel } from '../features/export/AnnexureCheckPanel';
 import { ImportPanel } from '../features/matter/ImportPanel';
 import { allParagraphs } from './matterBody';
@@ -247,7 +247,14 @@ function DocTypeExport({ t, definition, exporter }: { t: T; definition: DocTypeD
         <ul aria-label={t('workspace.export.checks_label')} style={{ listStyle: 'none', margin: 0, padding: 0 }}>
           {exporter.gate.items.map((item) => (
             <li key={item.id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: 8, padding: '6px 0', borderBottom: '1px solid currentColor' }}>
-              <span style={{ flex: '1 1 auto', overflowWrap: 'anywhere' }}>{exporter.gateText(item.id)}</span>
+              <div style={{ flex: '1 1 auto', minWidth: 0, overflowWrap: 'anywhere' }}>
+                {exporter.gateText(item.id)}
+                {PLACES[item.id] !== undefined && item.detail.length > 0 ? (
+                  <ul aria-label={t(PLACES[item.id] ?? '')} style={{ margin: '4px 0 0', paddingLeft: 20 }}>
+                    {item.detail.map((place, at) => <li key={`${place}-${String(at)}`}>{place}</li>)}
+                  </ul>
+                ) : null}
+              </div>
               <span style={{ flex: '0 0 auto', fontWeight: 600 }}>{statusText[item.status]}</span>
             </li>
           ))}

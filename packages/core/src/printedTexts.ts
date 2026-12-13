@@ -89,7 +89,7 @@ export const INDEX_COLUMN_FIELD: Readonly<Record<IndexColumnKey, IndexField>> = 
 // entry and it prints as it always did. A row whose status is anything but 'proposed', a row stored with no status at
 // all included, prints as before: nothing is worked out about it, and no row a file printed before is lost.
 export const chronologyPrints = (entry: ChronologyEntry): boolean =>
-  entry.status !== 'proposed' || entry.quote === null;
+  entry.status !== 'proposed' || (entry.quote === null && entry.proposedBy !== 'model');
 
 /** The rows of the list of dates one document prints, in the order the matter holds them. */
 export const printedChronology = (m: MatterBodyV1): ChronologyEntry[] =>

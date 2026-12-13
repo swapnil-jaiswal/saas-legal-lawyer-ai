@@ -25,12 +25,13 @@ const STATUS_KEY: Readonly<Record<ExportGateItem['status'], string>> = {
  * The items whose detail is a list of places in the advocate's own file, with the name the list is read out as. Each
  * entry is a short fixed phrase: never a value from the matter and never a name.
  */
-const PLACES: Partial<Record<ExportGateItem['id'], string>> = {
+export const PLACES: Partial<Record<ExportGateItem['id'], string>> = {
   citations: 'export_panel.places.citations',
   details_missing: 'export_panel.places.details_missing',
   refs_missing: 'export_panel.places.refs_missing',
   token_unknown: 'export_panel.places.token_unknown',
   placeholder_left: 'export_panel.places.placeholder_left',
+  dates_not_printed: 'export_panel.places.dates_not_printed',
 };
 
 const pageStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', minWidth: 0 };
