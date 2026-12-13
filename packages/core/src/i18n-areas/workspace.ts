@@ -260,6 +260,7 @@ export const workspaceWords: UiCatalogue = {
   },
 
   // The app's own frame: the navigation landmark that every screen goes from page to page through, and its notices.
+  'workspace.citation_unknown': { en: 'citation not on the list', hi: 'यह हवाला सूची में नहीं है' },
   'workspace.nav.main': { en: 'Main', hi: 'मुख्य' },
   'workspace.app.usage_unavailable': {
     en: 'The relay cannot check your usage right now. Your drafts are safe on this device.',

@@ -36,6 +36,7 @@ import { definitionFor } from '@arzi/core/buildDocument';
 import type { DocTypeDefinition } from '@arzi/core/doctype';
 import { dateFieldsView } from '@arzi/core/dateFields';
 import { translate } from '@arzi/core/i18n';
+import { citesForScreen } from '@arzi/core/screenCites';
 import type { UiLang } from '@arzi/core/signaturesNext';
 import { createUiLanguageStore } from '../lib/uiLanguage';
 import type { T } from '../contractNext';
@@ -790,7 +791,10 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     now, newId, onBackup: () => setBackupNote(true), steps: exportSteps,
   });
 
-  const renderText = useCallback((text: string): string => resolveCrossRefLabels(text, labels).text, [labels]);
+  // The advocate reads the case a paragraph cites, never the marker the app stores for it.
+  const renderText = useCallback((text: string): string =>
+    citesForScreen(resolveCrossRefLabels(text, labels).text, matter.authorities, t('workspace.citation_unknown')),
+    [labels, matter.authorities, t]);
 
   const baseParagraphs = useCallback((occurrence: { paragraphId: string }): string[] => {
     const paragraph = allParagraphs(matter).find((entry) => entry.id === occurrence.paragraphId);
@@ -1200,6 +1204,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
               onDocument={exporter.onDocument}
               paperOptions={exporter.paperOptions}
               paperSize={exporter.paperSize}
+              customPaper={exporter.customPaper}
               onPaperSize={exporter.onPaperSize}
               gate={exporter.gate}
               gateText={exporter.gateText}

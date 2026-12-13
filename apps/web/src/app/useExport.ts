@@ -52,6 +52,7 @@ export interface ExportState {
   onDocument(document: DocumentId): void;
   paperOptions: readonly { value: PaperSize; label: string }[];
   paperSize: PaperSize;
+  customPaper: { widthMm: number; heightMm: number } | null;
   onPaperSize(paper: PaperSize): void;
   gate: E.ExportGate;
   gateText(id: E.ExportGateItemId): string;
@@ -238,6 +239,7 @@ export const useExport = (o: ExportOptions): ExportState => {
     onDocument: o.onDocument,
     paperOptions,
     paperSize,
+    customPaper: null,
     onPaperSize: o.onPaperSize,
     gate,
     gateText,
