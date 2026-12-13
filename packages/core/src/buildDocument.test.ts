@@ -10,7 +10,7 @@ import type { Annexure, MatterBodyV1, SectionDraft, SectionId, DocumentId } from
 import type { CaseDocument, DocBlock, DocCell, DocParagraph, DocTable } from './document'
 import type { AuthorityEntry, CitationConfirmation } from './citations'
 import type { BuildIndexPlanFn, BuildPartFn, ResolveExportRefsFn } from './signatures45'
-import type { PartValues, StandardPartId } from './export'
+import type { PartValues } from './export'
 import type { PaperSize } from './types'
 
 const NOW = '2030-01-10T10:00:00.000Z'
@@ -58,7 +58,7 @@ function deps() {
 }
 
 function build(o: { m?: MatterBodyV1; t?: CourtTemplateV1; document?: DocumentId; usedFallback?: boolean;
-  unconfirmed?: string[]; paperSize?: PaperSize; labels?: Map<string, string>;
+  unconfirmed?: string[]; paperSize?: PaperSize; labels?: Map<string, string>; deponent?: string;
   d?: { refs: ResolveExportRefsFn; part: BuildPartFn; indexPlan: BuildIndexPlanFn } } = {}): CaseDocument {
   let n = 0
   const d = o.d ?? deps()
@@ -66,7 +66,7 @@ function build(o: { m?: MatterBodyV1; t?: CourtTemplateV1; document?: DocumentId
     matter: o.m ?? matter(), document: o.document ?? 'petition', template: o.t ?? tpl(), usedFallback: o.usedFallback ?? false,
     unconfirmed: o.unconfirmed ?? [], paperSize: o.paperSize ?? 'A4', title: 'Invented petition',
     labels: o.labels ?? new Map([['f1', 'L-f1'], ['f2', 'L-f2'], ['g1', 'L-g1'], ['pr1', 'L-pr1']]),
-    values, now: NOW, newId: () => `id-${++n}`,
+    values: { ...values, deponent: o.deponent ?? null }, now: NOW, newId: () => `id-${++n}`,
   }, { refs: d.refs, part: d.part, indexPlan: d.indexPlan })
 }
 
@@ -277,17 +277,7 @@ describe('buildCaseDocument', () => {
 
 // ---- a real build: the actual part and index functions, so the index and the body are the ones a file gets ---------
 
-// The three lines this piece sets inside a drafted section are built in parts.ts, which at fmt-1 still throws for them.
-// A build that otherwise uses the real parts takes a plain one-line stand-in for those ids only, so the rest of the file
-// is the real thing. Once parts.ts builds them, the stand-in can go and nothing else changes.
-const LINES_BUILT_LATER = new Set<StandardPartId>(['affidavit_opening', 'deponent_signature', 'prayer_lead'])
-const realPart: BuildPartFn = (id, ctx, newId) => (LINES_BUILT_LATER.has(id)
-  ? { blocks: [{ kind: 'paragraph', id: newId(), label: null,
-      runs: [{ text: `line:${id}`, use: null, bold: false, italic: false }], align: 'left', keepWithNext: false,
-      bookmark: null } as DocParagraph], warnings: [] }
-  : buildPart(id, ctx, newId))
-
-const realDeps = () => ({ refs: resolveExportRefs, part: realPart, indexPlan: buildIndexPlan })
+const realDeps = () => ({ refs: resolveExportRefs, part: buildPart, indexPlan: buildIndexPlan })
 
 const annexure = (id: string, label: string, over: Partial<Annexure> = {}): Annexure =>
   ({ id, label, description: `Invented document ${id}`, date: '2030-01-02', attached: true, scanned: false, ...over })
@@ -728,23 +718,23 @@ describe('buildCaseDocument: the list of dates prints the fields its columns nam
 })
 
 // ---- the template's own lines inside a drafted section, against the real template and the real parts ------------
-// The three lines are built in parts.ts (FM1), so realPart stands in for them here; everything around them is real.
 describe('buildCaseDocument: the wording the template sets around a drafted section', () => {
   it('sets the prayer lead between the heading and the reliefs', () => {
     expect(sectionTexts(build({ m: fullMatter(), d: realDeps() }), 'prayer'))
-      .toEqual(['PRAYER', 'line:prayer_lead', 'Invented prayer.'])
+      .toEqual(['PRAYER', 'It is, therefore, most respectfully prayed that this Hon\'ble Court may be pleased to:', 'Invented prayer.'])
   })
 
   it('opens and signs the affidavit around its paragraph', () => {
-    expect(sectionTexts(build({ m: fullMatter(), d: realDeps() }), 'affidavit'))
-      .toEqual(['AFFIDAVIT', 'line:affidavit_opening', 'Invented affidavit paragraph.', 'line:deponent_signature'])
+    expect(sectionTexts(build({ m: fullMatter(), d: realDeps(), deponent: 'Zq Typed Deponent' }), 'affidavit'))
+      .toEqual(['AFFIDAVIT', expect.stringMatching(/^I, Zq Typed Deponent, aged about _+ years, .* solemnly affirm and state as under:$/),
+        'Invented affidavit paragraph.', 'DEPONENT'])
   })
 
   it('ends the printed verification with the signature, after the template lines it prints', () => {
     const texts = sectionTexts(build({ m: fullMatter(), d: realDeps() }), 'verification')
     expect(texts[0]).toContain('VERIFICATION')
     expect(texts).toContain('Invented verification paragraph.')
-    expect(texts[texts.length - 1]).toBe('line:deponent_signature')
+    expect(texts[texts.length - 1]).toBe('DEPONENT')
   })
 
   it('sets no line around a stay affidavit with no paragraph of its own', () => {

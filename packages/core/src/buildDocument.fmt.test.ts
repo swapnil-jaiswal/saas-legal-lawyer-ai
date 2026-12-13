@@ -100,7 +100,7 @@ describe('FM2 point 1: each part starts on a new page, and the file does not ope
 
   it('starts the stay papers on new pages', () => {
     expect(starts(build({ document: 'stay' }))).toEqual([
-      ['index', false], ['stay_title', true], ['stay_application', false], ['stay_affidavit', true], ['advocate_block', true],
+      ['index', false], ['stay_title', true], ['stay_application', false], ['stay_affidavit', true], ['advocate_block', false],
     ])
   })
 
@@ -218,10 +218,15 @@ describe('FM2 point 1 (added): where a group starts, and where it does not', () 
   })
 
   it('marks nothing for a group whose sections are all absent, and the next group still starts', () => {
-    const m = matter(); delete m.sections.verification
+    const m = matter(); delete m.sections.affidavit
     const doc = build({ m })
-    expect(doc.sections.some((s) => keyOf(s) === 'verification')).toBe(false)
-    expect(starts(doc).find(([key]) => key === 'advocate_block')).toEqual(['advocate_block', true])
+    expect(doc.sections.some((s) => keyOf(s) === 'affidavit')).toBe(false)
+    expect(starts(doc).find(([key]) => key === 'verification')).toEqual(['verification', true])
+  })
+
+  it('keeps the advocate block on the page before it when no verification prints', () => {
+    const m = matter(); delete m.sections.verification
+    expect(starts(build({ m })).find(([key]) => key === 'advocate_block')).toEqual(['advocate_block', false])
   })
 
   it('marks nothing at all when the layout names no group', () => {

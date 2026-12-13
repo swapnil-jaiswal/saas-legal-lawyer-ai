@@ -542,7 +542,7 @@ describe('annexureReferences: the neighbours of the finding', () => {
   })
 
   it('reads a label in a row of the earlier proceedings, which the file also prints', () => {
-    const m = plain({ earlierProceedingRefs: [`Invented suit about ${L(3)}`] })
+    const m = plain({ earlierProceedingRefs: [`Invented suit about ${L(3)}`], caseDetails: { earlierPetition: 'filed' } })
     expect(annexureReferences(m, labelOf).map((r) => [r.label, r.place]))
       .toEqual([[L(3), 'Earlier proceedings, row 1']])
   })

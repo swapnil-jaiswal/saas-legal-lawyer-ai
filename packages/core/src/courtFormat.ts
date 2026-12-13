@@ -69,7 +69,8 @@ export interface CourtTemplateV1 {
   sectionTitles: Partial<Record<SectionId, string>>;       // headings printed in the file; omitted: no heading
   causeTitle: { courtLines: readonly string[]; caseNumberLine: string; versus: string; petitionerLabel: string;
     respondentLabel: string; proformaLabel: string; align: BlockAlign; partyLayout?: PartyLayout };
-  // The optional blocks are absent from a template written before them, and such a template prints exactly as before.
+  // The optional blocks are absent from a template written before them: such a template prints none of these lines. The
+  // order of the parts is the same for every template.
   //   affidavitOpening: the unnumbered line under the affidavit heading that names the deponent.
   //   deponentSignature: the signature line(s) after the affidavit's paragraphs and after the verification.
   //   prayerLead: the unnumbered line under the prayer heading, before the lettered reliefs.

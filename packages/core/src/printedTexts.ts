@@ -3,7 +3,7 @@
 import type { CaseDetails, DocumentId, InterviewKey, MatterBodyV1, Party, SectionId } from './matter';
 import type { BlockSpec, CourtTemplateV1, IndexColumnKey } from './courtFormat';
 import { SECTION_CATALOGUE, revisionInForce } from './sections';
-import { deponentEntry } from './filingChoices';
+import { deponentEntry, deponentOnRegister, earlierPetitionStatement } from './filingChoices';
 
 // The roles the cause title prints. Every other role is left out of it, and the gate says how many there are.
 export const PRINTED_ROLES: readonly MatterBodyV1['parties'][number]['role'][] =
@@ -100,7 +100,7 @@ const deponentFromRegister = (typed: CaseDetails): boolean =>
   typeof typed.deponent !== 'string' || typed.deponent.trim() === '';
 
 // True when one of the template's own block lines holds a placeholder. The block is read as data, never as wording.
-const holdsPlaceholder = (block: BlockSpec | undefined, name: string): boolean =>
+export const holdsPlaceholder = (block: BlockSpec | undefined, name: string): boolean =>
   (block?.lines ?? []).some((line) => new RegExp(`\\{\\{\\s*${name}\\s*\\}\\}`).test(line));
 
 // The 1-based line of the block that holds a placeholder, or null when the block holds none: the place a reader names
@@ -124,7 +124,7 @@ const DEPONENT_PARTICULARS: readonly { placeholder: string; field: 'age' | 'pare
 // The name the file prints for the deponent: the detail the advocate typed, else the first party with the role
 // 'deponent' in register order, exactly as the export fills it.
 const printedDeponentName = (typed: CaseDetails, register: readonly Party[]): string | null =>
-  deponentFromRegister(typed) ? register.find((party) => party.role === 'deponent')?.name ?? null : typed.deponent ?? null;
+  deponentFromRegister(typed) ? deponentOnRegister({ parties: [...register] })?.name ?? null : typed.deponent ?? null;
 
 // The texts of the matter this file really prints, in the order the file prints them. Facts, the bare facts, the
 // impugned order, the relief, the questions and the sections of the other document are never printed here, so a
@@ -222,8 +222,10 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
     });
   }
 
-  // The declaration on earlier proceedings prints the references the advocate listed, one to a line.
-  if (document === 'petition' && m.earlierProceedingRefs.length > 0) {
+  // The declaration on an earlier petition prints the references the advocate listed, one to a line, and the written
+  // answer, and only where the writer prints it: one rule for both (filingChoices.earlierPetitionStatement).
+  const declaresEarlier = document === 'petition' && earlierPetitionStatement(m) === 'filed';
+  if (declaresEarlier) {
     m.earlierProceedingRefs.forEach((ref, at) => {
       if (ref.trim() !== '') out.push({ place: `Earlier proceedings, row ${String(at + 1)}`, section: 'Earlier proceedings', text: ref,
         sectionId: 'earlier_proceedings', itemId: `ref-${String(at + 1)}`, checked: false });
@@ -233,7 +235,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   // The two written answers a part prints, when the part prints at all.
   if (document === 'petition') {
     for (const answer of PRINTED_ANSWERS) {
-      if (answer.key === 'earlier_proceedings' && m.earlierProceedingRefs.length === 0) continue;
+      if (answer.key === 'earlier_proceedings' && !declaresEarlier) continue;
       for (const given of m.interview) {
         if (given.key === answer.key && !given.notApplicable && given.answer.trim() !== '') {
           out.push({ place: answer.place, section: answer.section, text: given.answer,

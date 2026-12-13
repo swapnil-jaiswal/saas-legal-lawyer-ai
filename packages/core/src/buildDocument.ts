@@ -11,7 +11,7 @@ import type { CitationConfirmation } from './citations';
 import type { CitationRender, IndexPlan, IndexRow, StandardPartId } from './export';
 import { SECTION_CATALOGUE, revisionInForce } from './sections';
 import { CHRONOLOGY_COLUMN_FIELD } from './printedTexts';
-import { earlierPetitionChoice } from './filingChoices';
+import { earlierPetitionStatement } from './filingChoices';
 
 // The order in which the pieces of a filing reach the reader. Structure only: which parts a template prints, and how
 // each one is laid out, still comes from the template data.
@@ -224,11 +224,6 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
 
   // What the advocate wrote in answer to a question, trimmed, or the empty string when the question was left alone or
   // marked not applicable. Nothing is stated here that the matter does not hold.
-  const writtenAnswer = (key: string): string => {
-    const found = m.interview.find((a) => a.key === key);
-    return found === undefined || found.notApplicable ? '' : found.answer.trim();
-  };
-
   const table = (columns: readonly TableColumnSpec[], rows: readonly { cells: readonly DocCell[]; header: boolean }[]): DocTable => ({
     kind: 'table',
     id: i.newId(),
@@ -401,15 +396,9 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   // and a statement the record contradicts is refused: the record either names an earlier case or holds written text
   // about one, and that is what the choice has to agree with.
   const earlierProceedingsSection = (): DocSection | null => {
-    const choice = earlierPetitionChoice(m);
-    if (choice === null) {
-      warnings.push({ code: 'earlier_petition_unset', detail: null });
-      return null;
-    }
-    const recorded = (m.earlierProceedingRefs ?? []).length > 0 || writtenAnswer('earlier_proceedings') !== '';
-    const agrees = choice === 'none_filed' ? !recorded : recorded;
-    if (!agrees) {
-      warnings.push({ code: 'earlier_petition_conflict', detail: null });
+    const statement = earlierPetitionStatement(m);
+    if (statement === 'unset' || statement === 'conflict') {
+      warnings.push({ code: statement === 'unset' ? 'earlier_petition_unset' : 'earlier_petition_conflict', detail: null });
       return null;
     }
     return partSection('earlier_proceedings', null);

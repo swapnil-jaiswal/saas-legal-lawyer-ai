@@ -13,6 +13,7 @@ import type { CourtTemplateV1, DefectCheck } from '@arzi/core/courtFormat';
 import { checkAnnexures } from '@arzi/core/annexures';
 import { loadCatalogue, resolveTemplate, unconfirmedPaths } from '@arzi/core/courtTemplate';
 import { parseDefectChecklist } from '@arzi/core/defects';
+import { deponentOnRegister } from '@arzi/core/filingChoices';
 import { formatNumber } from '@arzi/core/numbering';
 import { messageFor } from '@arzi/core/messages';
 import { DEFAULT_COURT_TEMPLATE_ID, COURT_TEMPLATE_DATA, DEFECT_CHECKLIST_DATA } from '@arzi/core/templateData';
@@ -155,7 +156,7 @@ export const useExport = (o: ExportOptions): ExportState => {
     const at = now();
     // runExport runs the gate first and each step in its own order; this hook only supplies the inputs.
     const deps: Parameters<RunExport>[1] = steps;
-    const deponent = matter.parties.find((party) => party.role === 'deponent')?.name ?? null;
+    const deponent = deponentOnRegister(matter)?.name ?? null;
     // Every court value comes from the case details the advocate typed on the Entry tab. A field they left empty
     // stays null here and prints as a line to fill in by hand; nothing is filled in on their behalf.
     const details = matter.caseDetails ?? {};
