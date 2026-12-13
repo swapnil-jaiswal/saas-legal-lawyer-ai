@@ -6,6 +6,10 @@ import type { CourtTemplateV1 } from './courtFormat';
 import type { DocSection } from './document';
 import type { IndexPlan, IndexRow } from './export';
 
+/** True when the index of this paper lists the annexures. They belong to the writ: the stay's own index lists none. The
+ *  download gate asks the same question, so it reads exactly the rows the file prints. */
+export const listsAnnexures = (document: string): boolean => document !== 'stay';
+
 const MAX_NAME = 40;
 const WORD_START = /^[A-Za-z]/;
 const WORD_CHAR = /[A-Za-z0-9_]/;
@@ -83,7 +87,7 @@ export const buildIndexPlan: BuildIndexPlanFn = (sections, m, t, document = 'pet
   // An annexure has no pages in this file: the file lists it, but Word has nothing to point at, so the row carries no
   // target and its page cell stays empty. Inventing a name here is what printed the error in the Page column.
   // Only the petition file carries the matter's annexures; the stay application is filed without an index of them.
-  if (document !== 'stay') {
+  if (listsAnnexures(document)) {
     for (const a of m.annexures) {
       rows.push({ serial: rows.length + 1, description: a.description, dateText: a.date ?? '',
         annexureLabel: a.label, targetBookmark: null });

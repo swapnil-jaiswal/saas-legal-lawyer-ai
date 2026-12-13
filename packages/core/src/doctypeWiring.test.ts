@@ -28,7 +28,7 @@ describe('the shipped definitions', () => {
     expect(requiredSectionsOf(def('petition'))).toEqual(buildDocument.requiredSectionsFor('petition'))
     expect(requiredSectionsOf(def('stay'))).toEqual(buildDocument.requiredSectionsFor('stay'))
     expect(swornSectionsOf([def('petition'), def('stay')])).toEqual(['affidavit', 'verification', 'stay_affidavit'])
-    expect(resolveSlots(def('stay'))[1]).toEqual({ kind: 'model', section: 'stay_application', required: true })
+    expect(resolveSlots(def('stay')).find((slot) => slot.kind === 'model')).toEqual({ kind: 'model', section: 'stay_application', required: true })
   })
 })
 

@@ -100,8 +100,9 @@ describe('a document type other than version 1 comes from its definition', () =>
       // planned last and printed first whenever the template prints one, exactly as a version 1 stay file does, and
       // an index slot in the layout is where it is asked for, never a second one.
       const index = templateHasIndex() ? ['index'] : []
+      // Nothing sworn is held yet, so no verification prints, and the file says so.
       const parts = [...index, ...resolveSlots(definition)
-        .flatMap((slot) => (slot.kind === 'part' && slot.component !== 'index' ? [slot.part] : []))]
+        .flatMap((slot) => (slot.kind === 'part' && slot.component !== 'index' && slot.part !== 'verification_block' ? [slot.part] : []))]
       expect(doc.sections.map((s) => s.part)).toEqual(parts)
       // Each required section is named once, in layout order, and nothing else is missing.
       const missing = doc.warnings.filter((w) => w.code === 'section_missing').map((w) => w.detail)

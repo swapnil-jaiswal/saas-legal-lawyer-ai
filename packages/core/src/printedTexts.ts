@@ -7,6 +7,7 @@ import type { ResolvedSlot } from './doctype';
 import { resolveSlots } from './doctypeRegistry';
 import { definitionFor } from './buildDocument';
 import { deponentEntry, deponentOnRegister, earlierPetitionStatement } from './filingChoices';
+import { listsAnnexures } from './indexPlan';
 
 // The roles the cause title prints. Every other role is left out of it, and the gate says how many there are.
 export const PRINTED_ROLES: readonly MatterBodyV1['parties'][number]['role'][] =
@@ -146,7 +147,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
 
   // The index lists one row per annexure: its label, its description and, where the template has the column, its date.
   // The columns are the writer's own, read from the one record above, so a field the index does not print is not read.
-  if (holdsPart('index') && prints(template?.components?.index)) {
+  if (holdsPart('index') && listsAnnexures(document) && prints(template?.components?.index)) {
     const fields = fieldsOfColumns(template?.index?.columns, INDEX_COLUMN_FIELD, ['label', 'description', 'date'] as const);
     m.annexures.forEach((annexure, at) => {
       const place = `Annexure list, row ${String(at + 1)}`;
