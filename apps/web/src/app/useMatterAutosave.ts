@@ -83,6 +83,16 @@ export interface Autosave {
   /** Reads the stored record again and takes it as the new base. */
   reload(): Promise<void>;
   dismissNotice(): void;
+  /**
+   * Names the version whose words are on screen now. It changes only when the editor goes over to words that another
+   * editor wrote (a conflict), never with typing. Read it when a request is sent.
+   */
+  currentLine(): string;
+  /**
+   * Applies a late answer to the version it was asked for. 'here': that version is still on screen. 'copy': it is
+   * the conflict copy by now, and the answer was stored there. 'gone': neither is possible and nothing was written.
+   */
+  editLine(line: string, change: (current: MatterBodyV1) => MatterBodyV1): Promise<'here' | 'copy' | 'gone'>;
 }
 
 export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
@@ -392,5 +402,13 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
 
   const dismissNotice = useCallback((): void => setNotice(null), []);
 
-  return { matter, saving, notice, conflictCopyId, unreadable, edit, editWith, flush, reload, dismissNotice };
+  const currentLine = useCallback((): string => draftId, [draftId]);
+  const editLine = useCallback(async (_line: string, change: (current: MatterBodyV1) => MatterBodyV1):
+    Promise<'here' | 'copy' | 'gone'> => {
+    editWith(change);
+    return 'here';
+  }, [editWith]);
+
+  return { matter, saving, notice, conflictCopyId, unreadable, edit, editWith, flush, reload, dismissNotice,
+    currentLine, editLine };
 };

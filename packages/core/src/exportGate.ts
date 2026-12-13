@@ -1,14 +1,15 @@
 // One place decides whether Download may fire. Blocking faults stop the export; advisories only warn.
 import type { ExportGateFn } from './signatures45';
 import type { AnnexureReport, ExportGate, ExportGateInput, ExportGateItem, ExportGateItemId } from './export';
-import type { CaseDetails, DocumentId, InterviewKey, MatterBodyV1, Party, SectionId } from './matter';
+import type { DocumentId, MatterBodyV1, SectionId } from './matter';
 import type { CourtTemplateV1 } from './courtFormat';
 import type { CourtTemplate } from './template';
 import { stripUnlisted } from './citations';
-import { SECTION_CATALOGUE, numberingInput, revisionInForce } from './sections';
+import { numberingInput, revisionInForce } from './sections';
 import { numberGroups } from './numbering';
 import { buildMaskMapFromParties, findUnknownTokens } from './masking';
 import { requiredSectionsFor, sectionHasText } from './buildDocument';
+import { DETAIL_LABELS, PRINTED_ROLES, asRead, printedTexts } from './printedTexts';
 
 // The order the panel shows and the order blockedBy is reported in.
 const ITEM_ORDER: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures',
@@ -16,22 +17,6 @@ const ITEM_ORDER: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 're
   'refs_missing', 'token_unknown'];
 // A sworn statement must say where each paragraph's knowledge comes from.
 const SWORN_SECTIONS: readonly SectionId[] = ['affidavit', 'verification', 'stay_affidavit'];
-// The roles the cause title prints. Every other role is left out of it, and the gate says how many there are.
-const PRINTED_ROLES: readonly MatterBodyV1['parties'][number]['role'][] =
-  ['petitioner', 'respondent', 'proforma_respondent'];
-
-// The sections of one document kind, in catalogue order: what this file may print and what its pointers must resolve.
-const sectionsOf = (document: DocumentId): SectionId[] =>
-  SECTION_CATALOGUE.filter((spec) => spec.document === document).map((spec) => spec.id);
-
-// The section's own name, from the catalogue: a fixed phrase, never a value from the matter.
-const titleOf = (sectionId: SectionId): string =>
-  SECTION_CATALOGUE.find((spec) => spec.id === sectionId)?.title ?? 'Section';
-
-// The register order every reader uses: the mask map numbers the parties in it and the parts print them in it.
-const byRegisterOrder = (a: Party, b: Party): number =>
-  a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-
 // Ids of the current-revision paragraphs that swear to something without a stated basis. Older revisions are kept
 // for history only and never reach the file, so they do not count. The revision is the one revisionInForce names.
 function swornWithoutBasis(m: MatterBodyV1): string[] {
@@ -66,110 +51,9 @@ function sectionsWithoutText(m: MatterBodyV1, document: DocumentId): SectionId[]
   });
 }
 
-// ---- what this document really prints -----------------------------------------------------------
-// One piece of the matter's own text that this file prints, with the place the advocate can find it at. The place is
-// a short fixed phrase and a row or paragraph number: never a value from the matter and never a name.
-interface PrintedText { readonly place: string; readonly section: string; readonly text: string }
-
-// A line break inside one paragraph is one space for this check only: a citation broken over two lines is still the
-// same citation to a reader. Neither the stored text nor the printed text changes here, and stripUnlisted keeps its
-// own rule that text across a line break is never removed.
-const joinedLines = (text: string): string => text.replace(/[ \t\u00A0]*(?:\r\n|\r|\n)[ \t\u00A0]*/g, ' ');
-
 // A cross-reference marker, exactly the form the export resolves.
 const PARA_REF = /\{\{para:([A-Za-z0-9_-]+)\}\}/g;
 const refIdsIn = (text: string): string[] => [...text.matchAll(PARA_REF)].flatMap((match) => (match[1] === undefined ? [] : [match[1]]));
-
-// The answers a part prints in the advocate's own words.
-const PRINTED_ANSWERS: readonly { key: InterviewKey; place: string; section: string }[] = [
-  { key: 'earlier_proceedings', place: 'Earlier proceedings, written answer', section: 'Earlier proceedings' },
-  { key: 'maintainability_alternative_remedy', place: 'Alternative remedy, written answer', section: 'Alternative remedy' },
-];
-
-// True when the matter holds no deponent detail, so the verification prints the deponent party's name instead.
-const deponentFromRegister = (typed: CaseDetails): boolean =>
-  typed.deponent === undefined || typed.deponent === null;
-
-// The texts of the matter this file really prints, in the order the file prints them. Facts, the bare facts, the
-// impugned order, the relief, the questions and the sections of the other document are never printed here, so a
-// citation in one of them is no reason to stop a download.
-function printedTexts(m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null): PrintedText[] {
-  const out: PrintedText[] = [];
-  // A component the template leaves out is not printed; a template that does not carry the flags prints it.
-  const prints = (component: boolean | undefined): boolean => component !== false;
-  const typed: CaseDetails = m.caseDetails ?? {};
-
-  // The index lists one row per annexure: its label and its description.
-  if (document === 'petition' && prints(template?.components?.index)) {
-    m.annexures.forEach((annexure, at) => {
-      const place = `Annexure list, row ${String(at + 1)}`;
-      for (const text of [annexure.label, annexure.description]) {
-        if (typeof text === 'string' && text.trim() !== '') out.push({ place, section: 'Annexure list', text });
-      }
-    });
-  }
-
-  // The cause title, the stay title, the advocate block and the verification block print the case details.
-  for (const { field, label } of DETAIL_LABELS) {
-    const value = typed[field];
-    if (typeof value === 'string' && value.trim() !== '') {
-      out.push({ place: `Case details, ${label}`, section: 'Case details', text: value });
-    }
-  }
-
-  // A party's name prints in the cause title and the memo of parties; the deponent's name prints in the verification
-  // when no deponent detail was typed. An alias and a description are never printed.
-  const register = [...m.parties].sort(byRegisterOrder);
-  register.forEach((party, at) => {
-    const here = (document === 'petition' && PRINTED_ROLES.includes(party.role))
-      || (party.role === 'deponent' && deponentFromRegister(typed));
-    if (here && party.name.trim() !== '') {
-      out.push({ place: `Party register, row ${String(at + 1)}, name`, section: 'Party register', text: party.name });
-    }
-  });
-
-  // The list of dates prints one row per chronology entry: its date, its event and the annexure it names.
-  if (document === 'petition' && prints(template?.components?.listOfDates)) {
-    m.chronology.forEach((entry, at) => {
-      const place = `List of dates, row ${String(at + 1)}`;
-      const label = m.annexures.find((annexure) => annexure.id === entry.annexureId)?.label ?? '';
-      for (const text of [entry.dateText, entry.event, label]) {
-        if (typeof text === 'string' && text.trim() !== '') out.push({ place, section: 'List of dates', text });
-      }
-    });
-  }
-
-  // The paragraphs in force of this document's own sections.
-  for (const sectionId of sectionsOf(document)) {
-    const revision = revisionInForce(m.sections[sectionId]);
-    if (revision === null) continue;
-    revision.paragraphs.forEach((paragraph, at) => {
-      if (paragraph.text.trim() === '') return;
-      out.push({ place: `${titleOf(sectionId)}, paragraph ${String(at + 1)}`, section: titleOf(sectionId), text: paragraph.text });
-    });
-  }
-
-  // The declaration on earlier proceedings prints the references the advocate listed, one to a line.
-  if (document === 'petition' && m.earlierProceedingRefs.length > 0) {
-    m.earlierProceedingRefs.forEach((ref, at) => {
-      if (ref.trim() !== '') out.push({ place: `Earlier proceedings, row ${String(at + 1)}`, section: 'Earlier proceedings', text: ref });
-    });
-  }
-
-  // The two written answers a part prints, when the part prints at all.
-  if (document === 'petition') {
-    for (const answer of PRINTED_ANSWERS) {
-      if (answer.key === 'earlier_proceedings' && m.earlierProceedingRefs.length === 0) continue;
-      for (const given of m.interview) {
-        if (given.key === answer.key && !given.notApplicable && given.answer.trim() !== '') {
-          out.push({ place: answer.place, section: answer.section, text: given.answer });
-        }
-      }
-    }
-  }
-
-  return out;
-}
 
 // Where a citation the list does not back stands, in the words of the panel: a plain citation or a listed one left as
 // plain text both count, because nobody can confirm a citation from a marker that is not there. The file must not
@@ -178,7 +62,7 @@ function unlistedPlaces(m: MatterBodyV1, document: DocumentId, template: CourtTe
   const list = m.authorities.map((entry) => entry.authority);
   const places: string[] = [];
   for (const printed of printedTexts(m, document, template)) {
-    const gate = stripUnlisted(joinedLines(printed.text), list, m.earlierProceedingRefs);
+    const gate = stripUnlisted(asRead(printed.text), list, m.earlierProceedingRefs);
     if (gate.blocking > 0 && !places.includes(printed.place)) places.push(printed.place);
   }
   return places;
@@ -231,20 +115,6 @@ function annexureGaps(report: AnnexureReport): { gap: boolean; detail: string[] 
   const gap = !report.complete || report.items.some((item) => item.status !== 'attached');
   return { gap, detail };
 }
-
-// The case details the court file prints, in the order the Entry form asks for them. The label is a short fixed
-// phrase: never a value from the matter, and never a name.
-const DETAIL_LABELS: readonly { field: keyof NonNullable<MatterBodyV1['caseDetails']>; label: string }[] = [
-  { field: 'court', label: 'court' },
-  { field: 'bench', label: 'bench' },
-  { field: 'caseNumber', label: 'case number' },
-  { field: 'advocateName', label: 'advocate name' },
-  { field: 'advocateEnrolment', label: 'advocate enrolment' },
-  { field: 'counselFor', label: 'counsel for' },
-  { field: 'deponent', label: 'deponent' },
-  { field: 'place', label: 'place' },
-  { field: 'date', label: 'date' },
-];
 
 // What the file will print as a blank: a detail left empty, a side the cause title has no party for, and how many
 // parties have a role the cause title does not print. The count is a number; no name is ever listed.
