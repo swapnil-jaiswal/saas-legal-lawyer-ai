@@ -58,7 +58,9 @@ const firstBookmark = (s: DocSection): string | null => {
   return null;
 };
 
-export const buildIndexPlan: BuildIndexPlanFn = (sections, m, t) => {
+const printsHeading = (s: DocSection): boolean => s.blocks.some((b) => b.kind === 'heading');
+
+export const buildIndexPlan: BuildIndexPlanFn = (sections, m, t, document = 'petition') => {
   const taken = new Set<string>();
   const rows: IndexRow[] = [];
 
@@ -66,6 +68,9 @@ export const buildIndexPlan: BuildIndexPlanFn = (sections, m, t) => {
     if (s.blocks.length === 0) continue;                              // a skipped part gets no row
     if (s.part !== null && UNLISTED_PARTS.has(s.part)) continue;      // the index never lists itself
     if (s.sectionId === 'cause_title') continue;
+    // A part that prints no heading of its own (the earlier-petition statement, the alternative remedy) has no name
+    // to list: its first paragraph would stand in for a title the file never prints.
+    if (s.part !== null && !printsHeading(s)) continue;
 
     const stated = firstBookmark(s);
     const usable = stated !== null && !taken.has(stated);
@@ -77,9 +82,12 @@ export const buildIndexPlan: BuildIndexPlanFn = (sections, m, t) => {
 
   // An annexure has no pages in this file: the file lists it, but Word has nothing to point at, so the row carries no
   // target and its page cell stays empty. Inventing a name here is what printed the error in the Page column.
-  for (const a of m.annexures) {
-    rows.push({ serial: rows.length + 1, description: a.description, dateText: a.date ?? '',
-      annexureLabel: a.label, targetBookmark: null });
+  // Only the petition file carries the matter's annexures; the stay application is filed without an index of them.
+  if (document !== 'stay') {
+    for (const a of m.annexures) {
+      rows.push({ serial: rows.length + 1, description: a.description, dateText: a.date ?? '',
+        annexureLabel: a.label, targetBookmark: null });
+    }
   }
 
   const pageSource = t.index.pageSource;

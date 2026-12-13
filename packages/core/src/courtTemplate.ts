@@ -390,7 +390,12 @@ export const unconfirmedPaths: UnconfirmedPathsFn = (t: CourtTemplateV1): string
 };
 
 export const resolveTemplate: ResolveTemplateFn = (id, catalogue, defaultId) => {
-  const named = id === undefined ? undefined : catalogue.templates.find((t) => t.id === id);
+  if (id === undefined) {
+    // No id is set: the matter has not chosen, so the default is the answer and not a fallback from a missing one.
+    const chosen = catalogue.templates.find((t) => t.id === defaultId);
+    return chosen === undefined ? null : { template: chosen, usedFallback: false };
+  }
+  const named = catalogue.templates.find((t) => t.id === id);
   if (named !== undefined) return { template: named, usedFallback: false };
   const fallback = catalogue.templates.find((t) => t.id === defaultId);
   if (fallback === undefined) return null;

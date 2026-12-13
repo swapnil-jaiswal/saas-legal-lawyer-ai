@@ -187,9 +187,12 @@ describe('resolveTemplate', () => {
   it('returns the named template without fallback', () => {
     expect(resolveTemplate('invented-b', cat(a, b), 'invented-a')).toEqual({ template: b, usedFallback: false })
   })
-  it('falls back to the default id for an unknown or missing id', () => {
+  it('falls back to the default id for an unknown id', () => {
     expect(resolveTemplate('zz-unknown', cat(a, b), 'invented-b')).toEqual({ template: b, usedFallback: true })
-    expect(resolveTemplate(undefined, cat(a, b), 'invented-b')).toEqual({ template: b, usedFallback: true })
+  })
+  // A matter that names no template has not failed to find one: the default is the answer, not a fallback from it.
+  it('takes the default id as the answer when no id is set', () => {
+    expect(resolveTemplate(undefined, cat(a, b), 'invented-b')).toEqual({ template: b, usedFallback: false })
   })
   it('gives null for an empty catalogue', () => {
     expect(resolveTemplate('invented-a', cat(), 'invented-a')).toBeNull()

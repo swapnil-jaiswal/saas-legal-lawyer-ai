@@ -25,7 +25,11 @@ export interface CourtTemplate {
 const numberingOf = (t: CourtTemplateV1): CourtTemplate['numbering'] => {
   const out: CourtTemplate['numbering'] = {};
   for (const [id, rule] of Object.entries(t.numbering)) {
-    if (rule !== undefined) out[id as SectionId] = { group: rule.group, style: rule.style };
+    if (rule === undefined) continue;
+    // The flag travels only when the data sets it: a template that leaves it out numbers every paragraph.
+    out[id as SectionId] = rule.lastUnnumbered === true
+      ? { group: rule.group, style: rule.style, lastUnnumbered: true }
+      : { group: rule.group, style: rule.style };
   }
   return out;
 };
