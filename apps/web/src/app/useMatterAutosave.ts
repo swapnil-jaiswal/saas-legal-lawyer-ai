@@ -57,6 +57,11 @@ export const AUTOSAVE_COPY_FAILED = 'Your change was not saved: the conflict cop
   + 'This draft is as it was before. Try again.';
 export const AUTOSAVE_UNREADABLE = 'This draft was saved by a newer version of the app, so it cannot be opened here. '
   + 'It has not been changed.';
+// The draft moved on under this editor (a sync folded another device's change into it) and words typed here were
+// still waiting to be written. Nothing was written and nothing was taken up then: the words stay exactly as typed,
+// and the change is met by the next save, which follows the same three-body rule as any other save.
+export const AUTOSAVE_ELSEWHERE = 'This draft was changed on another device. Your words stay as you typed them, and '
+  + 'the change appears as soon as they are saved.';
 // The draft is gone: a tombstone was read back, or no record at all. The editor's text is kept as a new draft and
 // the editor now sits on that copy.
 const DRAFT_GONE = 'This draft is no longer on this device, so it may have been deleted elsewhere. Your text was '
@@ -445,6 +450,14 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
   }, [edit]);
 
   const reload = useCallback(async (): Promise<void> => {
+    // Words typed here and not yet written are never flushed because another device stored this draft meanwhile: that
+    // write would be refused, and the rule for a refused write would move the screen to the other text while the
+    // advocate is still typing. Nothing is written and nothing is taken up here; the next save meets the change the
+    // usual way and keeps these words. This is the line that says the draft moved on.
+    if (pendingRef.current) {
+      setNotice(AUTOSAVE_ELSEWHERE);
+      return;
+    }
     // Pending text is written first, so a reload never drops it.
     if (!await flush()) return;
     const gen = genRef.current;
