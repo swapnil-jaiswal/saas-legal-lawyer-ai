@@ -55,7 +55,7 @@ The badge is about the layout, not about the text. It does not say the draft in 
 
 ## A second list called "Not confirmed"
 
-The "Export" tab has a section headed "Not confirmed" of its own. It lists the values of the court format that the office has not settled yet, such as the heading of a court, and the file prints them as they stand.
+The "Export" tab has a section headed "Not confirmed" of its own. It names the layout no advocate has confirmed yet. A button there lists the values that are not settled, such as the heading of a court, and the file prints them as they stand.
 
 That list is not the badge. The badge is about the arrangement of the document type. The list is about values inside the format.
 

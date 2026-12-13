@@ -22,7 +22,11 @@ Pull requests that merged with two of the three reviews, because the third revie
 | 2026-12-13 | 16: document types, work tracker, Hindi drafts | 85e5177..796d155 | d5f724a |
 | 2026-12-13 | 17: Hindi screens, page settings, points before filing | d5f724a..d02d75c | 459ed7c |
 | 2026-12-13 | 19: fixes of the third review's 14 findings | 459ed7c..0c64596 | d7261d8 |
+| 2026-12-13 | 20: one date form and setup notes | d7261d8..ca5dd71 | 4ce7bde |
+| 2026-12-13 | 21: version 1.5, six improvements | 4ce7bde..head of pull request 21 | the merge of pull request 21 |
 
 The combined review of pull requests 7, 8 and 12 ran on 2026-12-13 at 0f360ad, in three parts. It asked for changes in all three parts (18 findings). The fixes are in pull request 14. The same reviewer looked at the first rounds of pull request 14 and its findings were fixed there. Its last look, at 4ac047b, did not complete because its usage limit was reached. The other two reviewers approved 4ac047b.
 
 Status: the third review of pull requests 13, 15, 16 and 17 and of the last round of pull request 14 ran on 2026-12-13 at d02d75c, in three parts. It asked for changes in all three parts (14 findings). The fixes are in pull request 19. Versions 1.0 to 1.3 were deployed on 2026-12-13 with the owner's approval, before that review. Pull request 19 merged with the approval of the other two reviewers, because the third reviewer reached its usage limit as that review started. Its look at 459ed7c..0c64596 is pending.
+
+Status, later on 2026-12-13: the third reviewer was still at its usage limit when its look at 459ed7c..0c64596 was started again, so that look is pending, and so is its look at pull requests 20 and 21. Each range gets that review when the limit resets, and any finding is fixed in a follow-up.

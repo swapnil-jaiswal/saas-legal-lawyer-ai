@@ -4,7 +4,7 @@ The "Export" tab turns the matter into a Word file. This page is about the file,
 
 ## Before the file is written
 
-The list headed "Before the file is written" carries one line per check, and each line ends in a word: "Pass", "Warning" or "Blocked".
+The part headed "Before the file is written" names each check that needs you. The blocked ones come first and then the warnings. Each line says what to do and ends in a word. The checks that passed are only counted, and a press on that count lists them.
 
 - "Pass" means the check found nothing.
 - "Warning" means read it and decide. A gap in the annexure list is a warning.
@@ -16,14 +16,14 @@ The block is also explained in words you can act on, such as "Citations need wor
 
 ## The format values that are not confirmed
 
-A second list, headed "Not confirmed", names the template values the office has not checked yet: the court's heading, the spacing, an address line.
+Under "Not confirmed" one sentence names the layout that no advocate has confirmed yet, with its revision. A button below it shows the settings one by one: the court's heading, the spacing, an address line.
 
 These come from the court format and they print as they are. They are a to-do for the office, not a fault in your draft. Read the list once with the office before your first filing.
 
 ## The two choices
 
 - "Document": "Petition" or "Stay application".
-- "Paper size". The list comes from the court format.
+- "Paper size". The list comes from the court format. A draft with a paper size of its own shows that size first, in millimetres.
 
 Changing either one changes only the file in your hand. The matter is untouched.
 
@@ -32,7 +32,7 @@ Changing either one changes only the file in your hand. The matter is untouched.
 The "Download" panel carries two buttons and one line.
 
 - "Back up first" shows a line under the panel and leaves you on the "Export" tab: "Back up from the Backup view before you clear this browser. Nothing leaves this device.". Press it, then choose "Backup" in the list of views and export the backup there, as [the backup and the restore](13-backup-and-restore.md) says. The button does not open that view for you.
-- "Download" writes the file. The line above it reads "File name:" and then the name the file will get.
+- "Download" writes the file. While it is off, the line under it says why. The line above it reads "File name:" and then the name the file will get.
 
 The name is your title with dashes, then the date, then .docx. Refused characters become dashes, and a long title is cut short, so the name is safe on any computer.
 

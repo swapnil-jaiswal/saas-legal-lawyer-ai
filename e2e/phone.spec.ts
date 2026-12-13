@@ -499,7 +499,7 @@ for (const size of SIZES) {
     await page.goto('/');
     await signIn(page);
 
-    // The title in the list, the open draft panel and the workspace heading.
+    // The title in the list, on the open draft's own page and as the workspace heading.
     await openView(page, 'Drafts');
     await page.getByRole('textbox', { name: 'Title' }).fill(LONG_TITLE);
     await page.getByRole('button', { name: 'Create draft' }).click();
@@ -507,7 +507,7 @@ for (const size of SIZES) {
     await expectPhoneScreen(page, size.width, `Drafts with a 120-character title ${size.label}`);
 
     await page.getByRole('button', { name: LONG_TITLE }).click();
-    await expect(page.getByRole('heading', { name: 'Open draft' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Delete this draft' })).toBeVisible();
     await expectPhoneScreen(page, size.width, `Open draft with a 120-character title ${size.label}`);
 
     // The same title as the workspace heading, with a party whose name is long and in Devanagari.

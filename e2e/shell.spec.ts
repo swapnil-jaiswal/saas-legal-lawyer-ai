@@ -108,12 +108,12 @@ test('phone layout has a Menu button and no horizontal scroll', async ({ page })
   await expect(page.getByLabel('Note')).toHaveValue(note);
   await expectNoHorizontalScroll('Drafts');
 
-  // The open draft panel for the same draft.
+  // The open draft's own page for the same draft.
   await page.getByRole('button', { name: title }).click();
-  await expect(page.getByRole('heading', { name: 'Open draft' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Delete this draft' })).toBeVisible();
   await expectNoHorizontalScroll('open draft');
 
-  // Due, with the long title in the list. The open draft panel of the same draft is still there.
+  // Due, with the long title in the list. The bar at the top names the draft that is still open.
   await openView('Due');
   await expect(page.getByRole('button', { name: title })).toBeVisible();
   await expectNoHorizontalScroll('Due');
@@ -138,7 +138,7 @@ test('a created draft is still listed after reload', async ({ page }) => {
   const nav = page.getByRole('navigation', { name: 'Main' });
   const menu = page.getByRole('button', { name: 'Menu' });
   if (await menu.isVisible()) await menu.click();
-  await nav.getByRole('button', { name: 'Drafts' }).click();
+  await nav.getByRole('button', { name: 'Drafts', exact: true }).click();
   await page.getByRole('textbox', { name: 'Title' }).fill('Invented e2e petition');
   await page.getByRole('button', { name: 'Create draft' }).click();
   await expect(page.getByText('Invented e2e petition')).toBeVisible();
@@ -146,6 +146,6 @@ test('a created draft is still listed after reload', async ({ page }) => {
   await page.reload();
   await signIn(page);
   if (await menu.isVisible()) await menu.click();
-  await nav.getByRole('button', { name: 'Drafts' }).click();
+  await nav.getByRole('button', { name: 'Drafts', exact: true }).click();
   await expect(page.getByText('Invented e2e petition')).toBeVisible();
 });

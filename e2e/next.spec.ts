@@ -443,7 +443,7 @@ test('the tracker over three drafts: a filter, a clear, the week and an open fro
     await page.getByRole('region', { name: 'Case details' }).getByLabel('Court', { exact: true }).fill(draft.court);
     await expect.poll(() => storedDrafts(page), { message: `the court of ${draft.title} is stored` })
       .toContain(draft.court);
-    await page.getByRole('button', { name: 'Close' }).click();
+    await page.getByRole('button', { name: 'Back to drafts' }).click();
   }
 
   // The due dates are the version 1 row's own fields, on the list the drafts view opens with. A row is found by its

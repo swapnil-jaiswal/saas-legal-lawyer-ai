@@ -360,7 +360,7 @@ test('the send preview takes the focus and gives it back on Escape', async ({ pa
   await page.goto('/');
   await signIn(page);
   // A draft with a confirmed fact, so a section can be generated.
-  await page.getByRole('button', { name: 'Drafts' }).click();
+  await page.getByRole('button', { name: 'Drafts', exact: true }).click();
   await page.getByRole('textbox', { name: 'Title' }).fill('Invented preview writ');
   await page.getByRole('button', { name: 'Create draft' }).click();
   await page.getByRole('button', { name: 'Invented preview writ' }).click();
@@ -403,7 +403,7 @@ test('every field has a label and every button a name on the workspace screens',
   await fakeWorld(page);
   await page.goto('/');
   await signIn(page);
-  await page.getByRole('button', { name: 'Drafts' }).click();
+  await page.getByRole('button', { name: 'Drafts', exact: true }).click();
   await page.getByRole('textbox', { name: 'Title' }).fill('Invented labelled writ');
   await page.getByRole('button', { name: 'Create draft' }).click();
 
@@ -441,7 +441,7 @@ test('one main landmark on every screen', async ({ page }) => {
     await page.getByRole('button', { name: view }).click();
     await expectOneMain(page, view);
   }
-  await page.getByRole('button', { name: 'Drafts' }).click();
+  await page.getByRole('button', { name: 'Drafts', exact: true }).click();
   await page.getByRole('textbox', { name: 'Title' }).fill('Invented landmark writ');
   await page.getByRole('button', { name: 'Create draft' }).click();
   await page.getByRole('button', { name: 'Invented landmark writ' }).click();
@@ -491,18 +491,18 @@ test('headings start at level 1 and never skip a level', async ({ page }) => {
   };
 
   // The three views, with no draft open: each names itself in one level-one heading.
-  await page.getByRole('button', { name: 'Drafts' }).click();
+  await page.getByRole('button', { name: 'Drafts', exact: true }).click();
   await page.getByRole('textbox', { name: 'Title' }).fill('Invented heading writ');
   await page.getByRole('button', { name: 'Create draft' }).click();
   await page.getByRole('button', { name: 'Invented heading writ' }).click();
-  await page.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: 'Back to drafts' }).click();
   for (const view of ['Due', 'Drafts', 'Backup']) {
     await page.getByRole('button', { name: view }).click();
     await expectScreen(view, view);
   }
 
   // The open draft, on every one of its tabs, is named by its own title.
-  await page.getByRole('button', { name: 'Drafts' }).click();
+  await page.getByRole('button', { name: 'Drafts', exact: true }).click();
   await page.getByRole('button', { name: 'Invented heading writ' }).click();
   for (const tab of WORKSPACE_TABS) {
     await openTab(page, tab);
@@ -527,7 +527,7 @@ test('an error from the relay is announced', async ({ page }) => {
   });
   await page.goto('/');
   await signIn(page);
-  await page.getByRole('button', { name: 'Drafts' }).click();
+  await page.getByRole('button', { name: 'Drafts', exact: true }).click();
   await page.getByRole('textbox', { name: 'Title' }).fill('Invented failed call writ');
   await page.getByRole('button', { name: 'Create draft' }).click();
   await page.getByRole('button', { name: 'Invented failed call writ' }).click();
@@ -552,7 +552,7 @@ test('the result of an extraction is announced', async ({ page }) => {
   const world = await fakeWorld(page);
   await page.goto('/');
   await signIn(page);
-  await page.getByRole('button', { name: 'Drafts' }).click();
+  await page.getByRole('button', { name: 'Drafts', exact: true }).click();
   await page.getByRole('textbox', { name: 'Title' }).fill('Invented result writ');
   await page.getByRole('button', { name: 'Create draft' }).click();
   await page.getByRole('button', { name: 'Invented result writ' }).click();
@@ -606,7 +606,7 @@ test('an extraction that brings nothing new says so', async ({ page }) => {
   await emptyExtractRoute(page);
   await page.goto('/');
   await signIn(page);
-  await page.getByRole('button', { name: 'Drafts' }).click();
+  await page.getByRole('button', { name: 'Drafts', exact: true }).click();
   await page.getByRole('textbox', { name: 'Title' }).fill('Invented empty result writ');
   await page.getByRole('button', { name: 'Create draft' }).click();
   await page.getByRole('button', { name: 'Invented empty result writ' }).click();
@@ -628,7 +628,7 @@ test('the result of a drafted section is announced', async ({ page }) => {
   const world = await fakeWorld(page);
   await page.goto('/');
   await signIn(page);
-  await page.getByRole('button', { name: 'Drafts' }).click();
+  await page.getByRole('button', { name: 'Drafts', exact: true }).click();
   await page.getByRole('textbox', { name: 'Title' }).fill('Invented section result writ');
   await page.getByRole('button', { name: 'Create draft' }).click();
   await page.getByRole('button', { name: 'Invented section result writ' }).click();
@@ -660,7 +660,7 @@ test('a tab opened from the keyboard keeps the focus in the workspace', async ({
   await fakeWorld(page);
   await page.goto('/');
   await signIn(page);
-  await page.getByRole('button', { name: 'Drafts' }).click();
+  await page.getByRole('button', { name: 'Drafts', exact: true }).click();
   await page.getByRole('textbox', { name: 'Title' }).fill('Invented focus writ');
   await page.getByRole('button', { name: 'Create draft' }).click();
   await page.getByRole('button', { name: 'Invented focus writ' }).click();
@@ -708,7 +708,7 @@ test('every tab says which panel it controls', async ({ page }) => {
   await fakeWorld(page);
   await page.goto('/');
   await signIn(page);
-  await page.getByRole('button', { name: 'Drafts' }).click();
+  await page.getByRole('button', { name: 'Drafts', exact: true }).click();
   await page.getByRole('textbox', { name: 'Title' }).fill('Invented panel writ');
   await page.getByRole('button', { name: 'Create draft' }).click();
   await page.getByRole('button', { name: 'Invented panel writ' }).click();
@@ -752,7 +752,7 @@ test('a panel that is not shown is an empty hidden element, and the Entry tab ke
   await fakeWorld(page);
   await page.goto('/');
   await signIn(page);
-  await page.getByRole('button', { name: 'Drafts' }).click();
+  await page.getByRole('button', { name: 'Drafts', exact: true }).click();
   await page.getByRole('textbox', { name: 'Title' }).fill('Invented hidden panel writ');
   await page.getByRole('button', { name: 'Create draft' }).click();
   await page.getByRole('button', { name: 'Invented hidden panel writ' }).click();
@@ -794,7 +794,7 @@ test('a warned number is named in words, not shown by colour', async ({ page }) 
   const world = await fakeWorld(page);
   await page.goto('/');
   await signIn(page);
-  await page.getByRole('button', { name: 'Drafts' }).click();
+  await page.getByRole('button', { name: 'Drafts', exact: true }).click();
   await page.getByRole('textbox', { name: 'Title' }).fill('Invented warned writ');
   await page.getByRole('button', { name: 'Create draft' }).click();
   await page.getByRole('button', { name: 'Invented warned writ' }).click();
@@ -824,7 +824,7 @@ test('text at 200 per cent of the width loses nothing and needs no sideways scro
   await fakeWorld(page);
   await page.goto('/');
   await signIn(page);
-  await page.getByRole('button', { name: 'Drafts' }).click();
+  await page.getByRole('button', { name: 'Drafts', exact: true }).click();
   await page.getByRole('textbox', { name: 'Title' }).fill('Invented reflow writ');
   await page.getByRole('button', { name: 'Create draft' }).click();
   await page.getByRole('button', { name: 'Invented reflow writ' }).click();
@@ -865,7 +865,7 @@ test('reduced motion is respected', async ({ page }) => {
   await fakeWorld(page);
   await page.goto('/');
   await signIn(page);
-  await page.getByRole('button', { name: 'Drafts' }).click();
+  await page.getByRole('button', { name: 'Drafts', exact: true }).click();
   await page.getByRole('textbox', { name: 'Title' }).fill('Invented still writ');
   await page.getByRole('button', { name: 'Create draft' }).click();
   await page.getByRole('button', { name: 'Invented still writ' }).click();

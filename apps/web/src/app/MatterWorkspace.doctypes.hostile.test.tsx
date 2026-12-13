@@ -15,25 +15,6 @@ import type { MatterBodyV1, SectionDraft } from '@arzi/core/matter';
 import type { DraftRecord } from '@arzi/core/types';
 import { MatterWorkspace } from './MatterWorkspace';
 
-// The two builders of hidden words belong to the piece that builds them (V6A). Until it lands they are stood in for
-// here, so this file proves the workspace's own wiring; nothing else of '@arzi/core/hiddenWords' is replaced.
-vi.mock('@arzi/core/hiddenWords', async (importOriginal) => {
-  const real = await importOriginal<typeof import('@arzi/core/hiddenWords')>();
-  return {
-    ...real,
-    addHiddenWord: (parties: readonly { order: number; name: string; aliases: string[] }[], text: string,
-      newId: () => string) => {
-      const word = text.trim().replace(/\s+/g, ' ');
-      const order = parties.reduce((top, party) => Math.max(top, party.order), 0) + 1;
-      return { ok: true as const, parties: [...parties, {
-        id: newId(), role: 'other_person' as const, order, name: word, aliases: [], description: '', hidden: true as const,
-      }] };
-    },
-    suggestPlaces: (text: string): string[] =>
-      [...text.matchAll(/(?:\p{Lu}[\p{L}]*\s+){1,3}(?:school|college|office|bank)/gu)].map((match) => match[0].trim()),
-  };
-});
-
 // One invented name, written four ways a person can write it.
 const NAME = ['Zorvan', 'Quillfeather'];
 const NAME_SPLIT = `${NAME[0]}\n${NAME[1]}`;

@@ -52,31 +52,6 @@ vi.mock('@arzi/core/templateData', async (importOriginal) => {
   return { ...real, COURT_TEMPLATE_DATA: [...real.COURT_TEMPLATE_DATA, raw] };
 });
 
-// The two builders of hidden words belong to the piece that builds them (V6A). Until it lands they are stood in for
-// here, so this file proves the workspace's own wiring; nothing else of '@arzi/core/hiddenWords' is replaced.
-vi.mock('@arzi/core/hiddenWords', async (importOriginal) => {
-  const real = await importOriginal<typeof import('@arzi/core/hiddenWords')>();
-  return {
-    ...real,
-    // A word of two letters or more that is not a name already there, kept last with the next order number.
-    addHiddenWord: (parties: readonly Party[], text: string, newId: () => string) => {
-      const word = text.trim().replace(/\s+/g, ' ');
-      if (word.replace(/[^\p{L}]/gu, '').length < 2) return { ok: false as const, problem: 'too_short' as const };
-      const known = parties.some((party) => [party.name, ...party.aliases]
-        .some((name) => name.toLowerCase() === word.toLowerCase()));
-      if (known) return { ok: false as const, problem: 'already_hidden' as const };
-      const order = parties.reduce((top, party) => Math.max(top, party.order), 0) + 1;
-      return { ok: true as const, parties: [...parties, {
-        id: newId(), role: 'other_person' as const, order, name: word, aliases: [], description: '',
-        hidden: true as const,
-      }] };
-    },
-    // A capitalised run followed by the place word, as the brief of that piece defines it.
-    suggestPlaces: (text: string): string[] =>
-      [...text.matchAll(/(?:\p{Lu}[\p{L}]*\s+){1,3}(?:school|college|office|bank)/gu)].map((match) => match[0].trim()),
-  };
-});
-
 const NAME_A = ['Zorvan', 'Quillfeather'].join(' ');
 const NAME_B = ['Mirel', 'Tandakar'].join(' ');
 const parties: Party[] = [

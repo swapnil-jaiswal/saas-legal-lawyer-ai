@@ -54,7 +54,7 @@ The four checks are explained on [the authorities and the four checks](08-author
 
 ## Minutes 17 to 19: the Word file
 
-Open "Export". Read the list under "Before the file is written". Every line says "Pass", "Warning" or "Blocked".
+Open "Export". Read the list under "Before the file is written". The lines that need you say "Blocked" or "Warning". The checks that passed are only counted, behind one button.
 
 Press "Download" when no line is blocked. Your browser writes the file and saves it to your downloads folder.
 

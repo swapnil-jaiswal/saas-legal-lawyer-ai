@@ -220,6 +220,8 @@ video {
   background: #fff4e5;
   border: 1px solid #e0c9a0;
   border-radius: 8px;
+  /* A draft's title can be one long run of letters; it wraps instead of widening the page. */
+  overflow-wrap: anywhere;
 }
 
 /* An opened draft, with the one control the list does not carry. */
