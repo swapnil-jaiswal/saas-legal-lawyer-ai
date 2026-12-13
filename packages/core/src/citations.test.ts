@@ -1214,7 +1214,13 @@ describe('findings of the second look at the Hindi citations', () => {
     expect(stripUnlisted(`See ${dotted} again.`, [], [plain])).toMatchObject({ text: `See ${dotted} again.`, blocking: 0 })
     expect(stripUnlisted(`See ${plain} again.`, [], [dotted])).toMatchObject({ blocking: 0 })
   })
-  it.each(['दिनांक 1 जून 2026 ए आई आर 10 बजे से समाचार प्रसारित करेगा।', '2026 ए आई आर 10 से 12 बजे तक कार्यक्रम प्रसारित करेगा।',
+  it('matches a court with and without its dot, and keeps two abbreviations apart', () => {
+    const [dotted, plain] = [['A.I.R.', 2031, 'All.', 45].join(' '), ['AIR', 2031, 'All', 45].join(' ')]
+    expect(stripUnlisted(`See ${dotted} again.`, [], [plain])).toMatchObject({ text: `See ${dotted} again.`, blocking: 0 })
+    const [two, one] = [['AIR', 2031, 'M.P.', 'D.B.', 45].join(' '), ['AIR', 2031, 'MPDB', 45].join(' ')]
+    expect(stripUnlisted(`See ${two} again.`, [], [one]).blocking).toBe(1)
+  })
+  it.each(['वर्ष 2026 ए. आई. आर. 10 बजे कार्यक्रम प्रसारित करेगा।', 'दिनांक 1 जून 2026 ए आई आर 10 बजे से समाचार प्रसारित करेगा।', '2026 ए आई आर 10 से 12 बजे तक कार्यक्रम प्रसारित करेगा।',
     '2026 ए आई आर 10 घंटों तक कार्यक्रम देगा।', 'See A I R 2025 Schedule 4 now.', 'See I L R 2025 Form 3 now.'])('keeps every word of "%s"', (text) => {
     expect(stripUnlisted(text, [], []).text).toBe(text)
   })

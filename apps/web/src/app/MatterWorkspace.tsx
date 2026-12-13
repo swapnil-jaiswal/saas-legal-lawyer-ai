@@ -112,6 +112,9 @@ export type WorkspaceTab = 'entry' | 'preview' | 'sections' | 'questions' | 'aut
  * A word the advocate hid is never a party: the real parties keep their own order numbers, which decide their tokens,
  * and the hidden words come after them with numbers of their own.
  */
+/** Every name, alias and hidden word of a register, as the advocate typed it. */
+const typedNames = (parties: readonly Party[]): string[] =>
+  parties.flatMap((party) => [party.name, ...party.aliases]).map((name) => name.trim()).filter((name) => name !== '');
 /** Every name the mask map of a register hides, in the form names are compared in. */
 const maskedNames = (parties: readonly Party[]): string[] =>
   buildMaskMapFromParties([...parties]).entries.map((entry) => compareForm(entry.original));
@@ -575,12 +578,19 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   useEffect(() => {
     if (storedVersions === undefined) return undefined;
     let left = false;
-    void holdsStoredNames(new Set(maskedNames(registerHere.current)))
-      .then((holds) => (left || holds ? undefined : takeUpStored())).catch(() => {
-        // A store that cannot be read is met again before anything is sent (registerIsCurrent).
-      });
+    void (async () => {
+      const record = await store.get(recordId());
+      const read = record === null || record.meta.deleted ? null : readMatter(record.body);
+      // A name changed only in what stands beside it (a bracketed note) masks alike, and is still shown as it is stored.
+      // A name that is only here is one being typed, and is no reason to take anything up.
+      const here = new Set(typedNames(registerHere.current));
+      const holds = read === null || (read.ok && typedNames(read.matter.parties).every((name) => here.has(name)));
+      if (!left && !holds) await takeUpStored();
+    })().catch(() => {
+      // A store that cannot be read is met again before anything is sent (registerIsCurrent).
+    });
     return () => { left = true; };
-  }, [storedVersions, holdsStoredNames, takeUpStored]);
+  }, [storedVersions, store, recordId, takeUpStored]);
   // Asked before every request that carries text: a body that was not masked with a name or hidden word the stored
   // register holds is not sent.
   registerIsCurrent.current = async (names): Promise<boolean> => {

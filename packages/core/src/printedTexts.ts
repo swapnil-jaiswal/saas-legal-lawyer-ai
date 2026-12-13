@@ -264,6 +264,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
     ...(holdsPart('memo_of_parties') ? [parts?.memoOfParties] : []),
     ...(holdsPart('stay_title') ? [parts?.stayTitle] : []),
     ...(printsAdvocate ? [parts?.advocateBlock] : []),
+    ...(sectionsOf(document).some((id) => id === 'prayer') ? [parts?.prayerLead] : []),
     ...(printsVerification ? [parts?.verification, parts?.deponentSignature] : []),
     ...(swears ? [parts?.affidavitOpening, parts?.deponentSignature] : []),
   ];

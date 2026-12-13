@@ -265,9 +265,9 @@ const TAX_YEAR_BEFORE = /(?:\b(?:assessment|financial|accounting|previous|tax)\s
 const ITR_KEYS: ReadonlySet<string> = keysOf(['ITR'])
 const RETURN_FORM = new RegExp(SPACE + '[1-7]$')
 
-// ए आई आर typed as three words is also the radio: "2026 ए आई आर 10 से 12 बजे तक" is a broadcast. With a bare year before it,
+// ए आई आर typed as three words, with dots or without, is also the radio: "2026 ए आई आर 10 से 12 बजे तक" is a broadcast. With a bare year before it,
 // no volume and only a number after it, it is no citation.
-const RADIO_HOUR = new RegExp('^' + YEAR_TOKEN + SPACE + '+ए' + SPACE + '+आई' + SPACE + '+आर' + SPACE + '+' + PART_NUMBER + '$')
+const RADIO_HOUR = new RegExp('^' + YEAR_TOKEN + SPACE + '+ए[.]?' + SPACE + '+आई[.]?' + SPACE + '+आर[.]?' + SPACE + '+' + PART_NUMBER + '$')
 
 const isCitationRun = (run: string, before: string): boolean => {
   if (RADIO_HOUR.test(run.trim())) return false
@@ -501,10 +501,11 @@ export const normalizeCitation = (c: string): string => {
 }
 
 // For comparing only: neither capitals nor the dots of an abbreviation make another citation, so SCC OnLine and SCC
-// ONLINE are one reporter and so are A.I.R., A. I. R. and AIR.
-const DOTTED_LETTERS = /(?<![A-Z.])(?:[A-Z]\.\s?){1,6}[A-Z](?![A-Z])\.?/g
+// ONLINE are one reporter and so are A.I.R., A. I. R. and AIR, or All. and All. Letters are joined across a space only
+// where every one of them stands apart, so M.P. D.B. stays two words.
+const DOTTED_LETTERS = /(?<![A-Z.])(?:(?:[A-Z]\.){1,6}[A-Z]|(?:[A-Z]\.\s){1,6}[A-Z])(?![A-Z])\.?/g
 const citationKey = (c: string): string => normalizeCitation(plainDigits(c)).replace(/[a-z]/g, (letter) => letter.toUpperCase())
-  .replace(DOTTED_LETTERS, (letters) => letters.replace(/[.\s]/g, ''))
+  .replace(DOTTED_LETTERS, (letters) => letters.replace(/[.\s]/g, '')).replace(/(?<=[A-Z])\./g, '')
 
 // removed: unlisted citations replaced by [citation removed]. unmarked: listed citations left standing in plain text,
 // which no confirmation can cover. blocking = removed + unmarked, and that total is what downloadGate takes as
