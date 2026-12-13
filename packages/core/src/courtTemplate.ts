@@ -1,6 +1,6 @@
 // Structural and numeric validation of the court-format template data, plus the small readers the rest of stage 4
 // uses. Pure: no I/O, no clock, no DOM. Every court-format value is read from CourtTemplateV1; none is written here.
-import { COURT_TEMPLATE_KIND, COURT_TEMPLATE_VERSION, TEMPLATE_PLACEHOLDERS } from './courtFormat';
+import { COURT_TEMPLATE_KIND, COURT_TEMPLATE_VERSION, PAGE_GROUP_KEYS, TEMPLATE_PLACEHOLDERS } from './courtFormat';
 import type {
   BlockAlign, CourtTemplateV1, EmphasisUse, IndexColumnKey, PageNumberPlace, ProvenanceEntry, TemplateCatalogue,
   TemplateLoadResult, TemplateOrigin, TemplatePlaceholder,
@@ -44,6 +44,8 @@ const SECTION_IDS: readonly SectionId[] = ['cause_title', 'synopsis', 'list_of_d
   'affidavit', 'verification', 'stay_application', 'stay_affidavit'];
 const PART_KEYS = ['memoOfParties', 'earlierProceedings', 'alternativeRemedy', 'advocateBlock', 'verification',
   'stayTitle'] as const;
+// Blocks a template written before them does not carry: checked when present, never required.
+const OPTIONAL_PART_KEYS = ['affidavitOpening', 'deponentSignature', 'prayerLead', 'noEarlierPetition'] as const;
 // Identity and bookkeeping fields, not court-format values: they never count as leaves to confirm.
 const NON_FORMAT_FIELDS = new Set(['kind', 'version', 'id', 'name', 'revision', 'provenance']);
 
@@ -194,6 +196,7 @@ function checkNumbering(out: string[], v: unknown): void {
     strField(out, at(p, 'style'), rule.style);
     strField(out, at(p, 'prefix'), rule.prefix);
     strField(out, at(p, 'suffix'), rule.suffix);
+    if (rule.lastUnnumbered !== undefined) boolField(out, at(p, 'lastUnnumbered'), rule.lastUnnumbered);
   }
 }
 
@@ -214,11 +217,38 @@ function checkCauseTitle(out: string[], v: unknown): void {
     strField(out, at('causeTitle', key), v[key]);
   }
   blockAlign(out, at('causeTitle', 'align'), v.align);
+  if (v.partyLayout === undefined) return;
+  const p = at('causeTitle', 'partyLayout');
+  const layout = v.partyLayout;
+  if (!isObj(layout)) { out.push(fault(p, 'not a party layout')); return; }
+  if (!isStr(layout.number)) out.push(fault(at(p, 'number'), 'not a string'));
+  else if (!layout.number.includes('{n}')) out.push(fault(at(p, 'number'), 'no number slot'));
+  for (const key of ['petitionerSide', 'respondentSide', 'proformaSide']) strField(out, at(p, key), layout[key]);
+  blockAlign(out, at(p, 'partyAlign'), layout.partyAlign);
+  blockAlign(out, at(p, 'sideAlign'), layout.sideAlign);
+}
+
+function checkLayout(out: string[], v: unknown): void {
+  if (v === undefined) return;
+  if (!isObj(v)) { out.push(fault('layout', 'not an object')); return; }
+  const groups = v.pageGroups;
+  if (!Array.isArray(groups)) { out.push(fault(at('layout', 'pageGroups'), 'not a list of groups')); return; }
+  const seen = new Set<string>();
+  groups.forEach((group, i) => {
+    const p = at(at('layout', 'pageGroups'), i);
+    if (!Array.isArray(group) || group.length === 0) { out.push(fault(p, 'not a list of parts')); return; }
+    group.forEach((key, j) => {
+      oneOf(out, at(p, j), key, PAGE_GROUP_KEYS);
+      if (isStr(key) && seen.has(key)) out.push(fault(at(p, j), 'repeated part'));
+      if (isStr(key)) seen.add(key);
+    });
+  });
 }
 
 function checkParts(out: string[], v: unknown): void {
   if (!isObj(v)) { out.push(fault('parts', 'missing or not an object')); return; }
   for (const key of PART_KEYS) blockSpec(out, at('parts', key), v[key]);
+  for (const key of OPTIONAL_PART_KEYS) if (v[key] !== undefined) blockSpec(out, at('parts', key), v[key]);
 }
 
 function checkComponents(out: string[], v: unknown): void {
@@ -317,6 +347,7 @@ function check(raw: unknown): string[] {
   checkCauseTitle(out, raw.causeTitle);
   checkParts(out, raw.parts);
   checkComponents(out, raw.components);
+  checkLayout(out, raw.layout);
   checkProvenance(out, raw.provenance, formatLeaves(raw as unknown as CourtTemplateV1));
   return out;
 }

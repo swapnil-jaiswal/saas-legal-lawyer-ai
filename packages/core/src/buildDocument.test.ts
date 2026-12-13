@@ -376,7 +376,7 @@ describe('buildCaseDocument: the drafted verification is printed, once, under th
     const doc = build({ m, d: realDeps() })
     const texts = sectionTexts(doc, 'verification')
     expect(texts[0]).toContain('VERIFICATION')
-    expect(texts.length).toBe(4)
+    expect(texts.length).toBe(3)   // heading, Place and Date: the template data dropped the name line (FMT contract)
     expect(texts).not.toContain('Invented verification paragraph.')
   })
 
@@ -386,7 +386,7 @@ describe('buildCaseDocument: the drafted verification is printed, once, under th
     const doc = build({ m, d: realDeps() })
     const texts = sectionTexts(doc, 'verification')
     // The drafted paragraph is printed once, and the template's own blanks still follow it.
-    expect(texts.filter((x) => x === '__________').length).toBe(4)
+    expect(texts.filter((x) => x === '__________').length).toBe(1)   // Place and Date now carry labels (FMT contract)
   })
 
   it('prints the template block of the stay document, whose verification slot names no section', () => {

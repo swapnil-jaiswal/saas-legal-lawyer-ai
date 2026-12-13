@@ -17,17 +17,35 @@ export type PageNumberPlace = 'header_left' | 'header_center' | 'header_right' |
 export type IndexColumnKey = 'serial' | 'description' | 'date' | 'annexure' | 'page';
 export interface TableColumnSpec { key: IndexColumnKey; label: string; widthPct: number; align: BlockAlign }   // widths sum to 100 ± 0.5
 // The only placeholders a template line may hold. Anything else in {{ }} is a validation error.
+// {{deponent_age}}, {{deponent_parentage}} and {{deponent_address}} read the register entry of the deponent (the first
+// party with the role 'deponent' in register order); a value the register does not hold prints as the blank.
+// {{application_number}} is the stay application's own number from the case details. {{parties}} is a list line: the
+// numbered parties of both sides as the cause title prints them (causeTitle.partyLayout).
 export type TemplatePlaceholder = '{{court}}' | '{{bench}}' | '{{case_number}}' | '{{advocate_name}}' | '{{advocate_enrolment}}'
-  | '{{counsel_for}}' | '{{deponent}}' | '{{place}}' | '{{date}}' | '{{petitioners}}' | '{{respondents}}';
+  | '{{counsel_for}}' | '{{deponent}}' | '{{place}}' | '{{date}}' | '{{petitioners}}' | '{{respondents}}'
+  | '{{deponent_age}}' | '{{deponent_parentage}}' | '{{deponent_address}}' | '{{application_number}}' | '{{parties}}';
 export const TEMPLATE_PLACEHOLDERS: readonly TemplatePlaceholder[] = ['{{court}}', '{{bench}}', '{{case_number}}',
   '{{advocate_name}}', '{{advocate_enrolment}}', '{{counsel_for}}', '{{deponent}}', '{{place}}', '{{date}}',
-  '{{petitioners}}', '{{respondents}}'];
+  '{{petitioners}}', '{{respondents}}', '{{deponent_age}}', '{{deponent_parentage}}', '{{deponent_address}}',
+  '{{application_number}}', '{{parties}}'];
 // Where a value came from. 'plan' = docs/BUILD_PLAN.md; 'reported' = a secondary report the designer could not open
 // or check; 'provisional' = a placeholder chosen so the app works. Only a source a person opened may set confirmed.
 export type TemplateOrigin = 'court_rules' | 'court_direction' | 'e_filing_instructions' | 'lawyer' | 'plan' | 'reported' | 'provisional';
 export interface ProvenanceEntry { origin: TemplateOrigin; source: string | null; checkedOn: IsoDate | null; confirmed: boolean; note: string | null }
 export interface BlockSpec { heading: string | null; lines: readonly string[]; align: BlockAlign }   // lines may hold placeholders
 export interface PaperSpec { size: PaperSize; widthMm: number; heightMm: number }
+// Where a section starts in the file. The key of a printed section is its sectionId, else its standard part id.
+export type PageGroupKey = SectionId | 'index' | 'memo_of_parties' | 'earlier_proceedings' | 'alternative_remedy'
+  | 'advocate_block' | 'stay_title';
+export const PAGE_GROUP_KEYS: readonly PageGroupKey[] = ['cause_title', 'synopsis', 'list_of_dates', 'facts', 'grounds',
+  'prayer', 'affidavit', 'verification', 'stay_application', 'stay_affidavit', 'index', 'memo_of_parties',
+  'earlier_proceedings', 'alternative_remedy', 'advocate_block', 'stay_title'];
+// The numbered party layout of the cause title, the memo of parties and the stay title: each party of a side on its
+// own line as number + name (number from `number`, '{n}' replaced by 1, 2, 3 within the side), then the side's label
+// once at sideAlign, then `versus` between the sides. Proforma respondents follow the respondents and continue their
+// numbers, then proformaSide. Absent: the old layout, one "<label>: <name>" line per party.
+export interface PartyLayout { number: string; partyAlign: BlockAlign; sideAlign: BlockAlign; petitionerSide: string;
+  respondentSide: string; proformaSide: string }
 
 export interface CourtTemplateV1 {
   kind: typeof COURT_TEMPLATE_KIND; version: typeof COURT_TEMPLATE_VERSION;
@@ -44,13 +62,26 @@ export interface CourtTemplateV1 {
   index: { title: string; columns: readonly TableColumnSpec[]; pageSource: 'field' | 'blank' };
   listOfDates: { title: string; columns: readonly TableColumnSpec[] };
   annexures: { labelPattern: string; style: NumberStyle; placement: 'top_right' | 'top_center'; separatePage: boolean };   // '{n}' in labelPattern
-  numbering: Partial<Record<SectionId, { group: string; style: NumberStyle; prefix: string; suffix: string }>>;   // omitted: unnumbered
+  // omitted: unnumbered. lastUnnumbered: the section's last paragraph is its closing prayer; it takes no number in the
+  // numbering map (so the screen and the file agree) and prints without one.
+  numbering: Partial<Record<SectionId, { group: string; style: NumberStyle; prefix: string; suffix: string;
+    lastUnnumbered?: boolean }>>;
   sectionTitles: Partial<Record<SectionId, string>>;       // headings printed in the file; omitted: no heading
   causeTitle: { courtLines: readonly string[]; caseNumberLine: string; versus: string; petitionerLabel: string;
-    respondentLabel: string; proformaLabel: string; align: BlockAlign };
+    respondentLabel: string; proformaLabel: string; align: BlockAlign; partyLayout?: PartyLayout };
+  // The optional blocks are absent from a template written before them, and such a template prints exactly as before.
+  //   affidavitOpening: the unnumbered line under the affidavit heading that names the deponent.
+  //   deponentSignature: the signature line(s) after the affidavit's paragraphs and after the verification.
+  //   prayerLead: the unnumbered line under the prayer heading, before the lettered reliefs.
+  //   noEarlierPetition: the statement printed only when the advocate chose 'none_filed' (CaseDetails.earlierPetition).
   parts: { memoOfParties: BlockSpec; earlierProceedings: BlockSpec; alternativeRemedy: BlockSpec; advocateBlock: BlockSpec;
-    verification: BlockSpec; stayTitle: BlockSpec };
+    verification: BlockSpec; stayTitle: BlockSpec; affidavitOpening?: BlockSpec; deponentSignature?: BlockSpec;
+    prayerLead?: BlockSpec; noEarlierPetition?: BlockSpec };
   components: { index: boolean; memoOfParties: boolean; listOfDates: boolean };
+  // Each group starts on a new page at its first printed section; the first section of the file never does, so no
+  // file opens on a blank page. A key no group names continues the page before it. Absent: only the file's first
+  // section is marked, as before.
+  layout?: { pageGroups: readonly (readonly PageGroupKey[])[] };
   // Key: a dotted path ('margins.topMm') or a group ('margins'). The most specific key covering a leaf wins. A leaf
   // with no covering key counts as not confirmed. A key that names no real path is a validation error.
   provenance: Readonly<Record<string, ProvenanceEntry>>;

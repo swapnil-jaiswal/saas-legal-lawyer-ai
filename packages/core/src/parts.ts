@@ -191,5 +191,11 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
 
     case 'stay_title':
       return done(block(t.parts.stayTitle));
+
+    // FM1 builds these from t.parts.affidavitOpening, t.parts.deponentSignature and t.parts.prayerLead.
+    case 'affidavit_opening':
+    case 'deponent_signature':
+    case 'prayer_lead':
+      throw new Error('not built yet');
   }
 };

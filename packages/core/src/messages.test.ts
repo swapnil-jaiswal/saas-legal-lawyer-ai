@@ -10,6 +10,7 @@ const KEYS: Record<MessageKey, true> = {
   upstream_timeout: true, network: true, unmasked_name: true, invalid_output: true,
   template_unconfirmed: true, template_fallback: true, index_pages_by_field: true, annexure_gap: true, ref_missing: true,
   placeholder_missing: true, section_missing: true, section_not_printed: true, revision_missing: true,
+  earlier_petition_unset: true, earlier_petition_conflict: true, verification_empty: true,
   citations: true, sworn_basis: true, annexures: true, details_missing: true, format_unconfirmed: true,
   import_pending: true, registry_defects: true, template_invalid: true, sections_missing: true,
   refs_missing: true, token_unknown: true, placeholder_left: true,
@@ -25,7 +26,7 @@ const LOOKUP_FAILED: MessageKey[] = ['upstream_unavailable', 'upstream_error', '
 
 describe('messageFor', () => {
   it('has a non-empty message for every key', () => {
-    expect(ALL.length).toBe(52)
+    expect(ALL.length).toBe(55)
     for (const k of ALL) {
       const m = messageFor(k)
       expect(typeof m, k).toBe('string')
