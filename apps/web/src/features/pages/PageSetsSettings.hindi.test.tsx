@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { fireEvent, screen, within } from '@testing-library/react';
 import { loadCatalogue } from '@arzi/core/courtTemplate';
+import { SAFE_FONTS } from '@arzi/core/pageFormat';
 import { COURT_TEMPLATE_DATA } from '@arzi/core/templateData';
 import { translate } from '@arzi/core/i18n';
 import type { CourtTemplateV1 } from '@arzi/core/courtFormat';
@@ -50,7 +51,7 @@ describe('PageSetsSettings in Hindi', () => {
     const card = screen.getByRole('region', { name: BENCH });
     fireEvent.click(within(card).getByRole('button', { name: translate('hi', 'pages_sets.edit') }));
     expect(within(card).getByRole('button', { name: translate('hi', 'pages_sets.edit') })).toBeInTheDocument();
-    expect(englishLeft(container, DATA)).toEqual([]);
+    expect(englishLeft(container, [...DATA, 'A4', 'Legal', 'mm', 'pt', ...SAFE_FONTS])).toEqual([]);
   });
 
   it('says a refused name in Hindi', () => {

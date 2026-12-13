@@ -2,19 +2,19 @@
 // Contract and decisions: pageFormat.ts. Nothing here writes, syncs or checks a template: a set is a name and a
 // PageValues, and a draft holds a copy of both so an edit or a removal of the set never reaches it.
 import {
-  DRAFT_PAGE_SETTINGS_KEY, EMPTY_PAGE_SET_LIBRARY, FONT_NAME_PATTERN, MAX_PAGE_SETS, MAX_SET_NAME, PAGE_LIMITS,
+  DRAFT_PAGE_SETTINGS_KEY, EMPTY_PAGE_SET_LIBRARY, MAX_PAGE_SETS, MAX_SET_NAME,
   PAGE_VALUE_KEYS,
 } from './pageFormat'
 import type {
-  BodyAlignment, CopyPageSetFn, CreatePageSetFn, DefaultPageSetForFn, DraftPageSettings, DraftSetLinkFn,
-  DraftSettingsFromSetFn, EffectivePageValuesFn, LibraryResult, PageSet, PageSetLibrary, PageValueKey, PageValues,
-  PaperChoice, ParsePageSetLibraryFn, ReadDraftPageSettingsFn, RefreshFromSetFn, RemovePageSetFn, SetDefaultPageSetFn,
+  CopyPageSetFn, CreatePageSetFn, DefaultPageSetForFn, DraftPageSettings, DraftSetLinkFn,
+  DraftSettingsFromSetFn, EffectivePageValuesFn, LibraryResult, PageSet, PageSetLibrary, PageValues,
+  ParsePageSetLibraryFn, ReadDraftPageSettingsFn, RefreshFromSetFn, RemovePageSetFn, SetDefaultPageSetFn,
   SetNameProblem, SetOwnPageValueFn, UpdatePageSetFn, WithDraftPageSettingsFn,
 } from './pageFormat'
 import type { DocTypeId } from './doctype'
 import type { MatterBodyV1 } from './matter'
-import type { IsoDateTime, PaperSize } from './types'
-import { PAPER_OPTIONS } from './paper'
+import type { IsoDateTime } from './types'
+import { parsePageValues } from './pageSettings'
 
 // -- small readers ----------------------------------------------------------------------------------------------
 // A body, a library and a draft copy all arrive from storage, so every key is data. These three names are never
@@ -30,54 +30,8 @@ const has = (record: Record<string, unknown>, key: string): boolean =>
 const readField = (record: Record<string, unknown>, key: string): unknown =>
   GUARDED_KEYS.has(key) || !has(record, key) ? undefined : record[key]
 
-/** The named paper sizes the template offers. */
-const PAPER_SIZES: ReadonlySet<string> = new Set(PAPER_OPTIONS.map((option) => option.value))
-const PAGE_NUMBER_PLACES: ReadonlySet<string> = new Set(['header_left', 'header_center', 'header_right',
-  'footer_left', 'footer_center', 'footer_right'])
-const ALIGNMENTS: ReadonlySet<string> = new Set(['justify', 'left'])
-
-const readNumber = (raw: unknown, limit: { min: number; max: number }): number | undefined =>
-  typeof raw === 'number' && Number.isFinite(raw) && raw >= limit.min && raw <= limit.max ? raw : undefined
-
-const readPaperChoice = (raw: unknown): PaperChoice | undefined => {
-  if (!isRecord(raw)) return undefined
-  const size = readField(raw, 'size')
-  if (typeof size !== 'string') return undefined
-  if (size !== 'custom') return PAPER_SIZES.has(size) ? { size: size as PaperSize } : undefined
-  const widthMm = readNumber(readField(raw, 'widthMm'), PAGE_LIMITS.paperWidthMm)
-  const heightMm = readNumber(readField(raw, 'heightMm'), PAGE_LIMITS.paperHeightMm)
-  if (widthMm === undefined || heightMm === undefined) return undefined
-  return { size: 'custom', widthMm, heightMm }
-}
-
-/**
- * Tolerant read of page values: a key that is not known, of the wrong type or out of range is dropped on its own
- * and the rest is kept. Never throws. Same rule as parsePageValues (pageSettings.ts, piece PG1): a private reader
- * because that piece is not in this tree yet.
- */
-const readPageValues = (raw: unknown): PageValues => {
-  if (!isRecord(raw)) return {}
-  const values: PageValues = {}
-  const put = (key: PageValueKey, value: unknown): void => {
-    if (value !== undefined) (values as Record<string, unknown>)[key] = value
-  }
-  put('paper', readPaperChoice(readField(raw, 'paper')))
-  for (const key of ['topMm', 'bottomMm', 'leftMm', 'rightMm', 'headerMm', 'footerMm'] as const) {
-    put(key, readNumber(readField(raw, key), PAGE_LIMITS[key]))
-  }
-  const fontFamily = readField(raw, 'fontFamily')
-  if (typeof fontFamily === 'string' && FONT_NAME_PATTERN.test(fontFamily.trim())) put('fontFamily', fontFamily.trim())
-  for (const key of ['fontSizePt', 'lineSpacingMultiple', 'spaceAfterPt', 'firstLineIndentMm'] as const) {
-    put(key, readNumber(readField(raw, key), PAGE_LIMITS[key]))
-  }
-  const alignment = readField(raw, 'alignment')
-  if (typeof alignment === 'string' && ALIGNMENTS.has(alignment)) put('alignment', alignment as BodyAlignment)
-  const pageNumbers = readField(raw, 'pageNumbers')
-  if (typeof pageNumbers === 'boolean') put('pageNumbers', pageNumbers)
-  const place = readField(raw, 'pageNumberPlace')
-  if (typeof place === 'string' && PAGE_NUMBER_PLACES.has(place)) put('pageNumberPlace', place as PageValues['pageNumberPlace'])
-  return values
-}
+/** The tolerant read of page values is the one the check uses (pageSettings.ts), so a set and a draft read alike. */
+const readPageValues = (raw: unknown): PageValues => parsePageValues(raw).values
 
 /** A deep copy of the contract's keys only, so a caller's object is never stored or shared. */
 const cloneValues = (values: PageValues | undefined): PageValues => {
