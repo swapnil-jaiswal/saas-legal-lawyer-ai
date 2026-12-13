@@ -163,3 +163,18 @@ describe('AnnexureList', () => {
   });
 });
 
+describe('a text that speaks of an annexure in a spelling the app cannot read', () => {
+  it('keeps the numbers on a move, and is shown before and after the numbers are changed', async () => {
+    const onChange = vi.fn();
+    const refs = [named('', 'f9', 'Facts, paragraph 9')];
+    const view = render(<AnnexureList annexures={[a1, a2]} onChange={onChange} template={template} references={refs} />);
+    await userEvent.click(screen.getAllByRole('button', { name: /Move down/ })[0]!);
+    const next = onChange.mock.calls.at(-1)?.[0] as Annexure[];
+    expect(next.map((row) => `${row.id}=${row.label}`)).toEqual(['a2=Exhibit Q-2', 'a1=Exhibit Q-1']);
+    view.rerender(<AnnexureList annexures={next} onChange={onChange} template={template} references={refs} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Number again in this order' }));
+    expect(screen.getByText('An annexure is mentioned in Facts, paragraph 9')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Number again in this order' }));
+    expect(screen.getByText('An annexure is mentioned in Facts, paragraph 9')).toBeInTheDocument();
+  });
+});

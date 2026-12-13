@@ -53,8 +53,9 @@ const newAnnexureId = (): string => {
   return `annexure-${Date.now().toString(36)}-${sequence.toString(36)}`;
 };
 
+// An empty label: the text speaks of an annexure, and its number could not be read.
 const place = (reference: AnnexureReference): string =>
-  `${reference.label} is named in ${reference.place}`;
+  reference.label === '' ? `An annexure is mentioned in ${reference.place}` : `${reference.label} is named in ${reference.place}`;
 
 interface AnnexureRowProps {
   annexure: Annexure;
@@ -200,7 +201,8 @@ export const AnnexureList = ({ annexures, onChange, template, references = [] }:
       return;
     }
     const renumbered = renumberInOrder(annexures, labelOf);
-    setToCheck(references.filter((reference) => renumbered.changed.some((change) => change.label === reference.label)));
+    setToCheck(references.filter((reference) =>
+      renumbered.changed.some((change) => reference.label === '' || change.label === reference.label)));
     setAskedOnce(false);
     onChange(renumbered.annexures);
   };

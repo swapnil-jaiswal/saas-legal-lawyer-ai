@@ -22,14 +22,15 @@ const escapeRegex = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$
 const labelWords = (label: string): string[] =>
   asRead(label).trim().toLowerCase().split(' ').filter((word) => word !== '')
 
-// What may stand between two words of a label: white space, a colon, a hyphen or a dash, in any mix ("Annexure-1",
-// "Annexure : 1"). It may be missing after a full stop and before a digit ("Annexure No.1"), and nowhere else, so a
+// What may stand between two words of a label: white space, a colon, a hyphen or a dash, a slash, an opening bracket or
+// a quotation mark, in any mix ("Annexure-1", "Annexure : 1", "Annexure 'A'"), but never a possessive. It may be missing after a full stop and before a digit ("Annexure No.1"), and nowhere else, so a
 // letter label is never read out of a longer word. A full stop of its own ends a sentence and is never a gap.
 const DASHES = '\\-\\u2010-\\u2015'
-const BETWEEN = `[\\s\\u0085\\u180E:${DASHES}]`
-const GAP = `(?:${BETWEEN}+|(?<=\\.)|(?=\\d))`
-// One spelling for every way a label is written: no white space, no full stop, no colon and no hyphen or dash.
-const labelKey = (text: string): string => text.replace(/[\s\u0085\u180E.:\-\u2010-\u2015]+/g, '')
+const QUOTES = '\'"\\u2018\\u2019\\u201C\\u201D'
+const BETWEEN = `[\\s\\u0085\\u180E:/(\\[${QUOTES}${DASHES}]`
+const GAP = `(?:(?!['\\u2019]s(?![\\w]))${BETWEEN}+|(?<=\\.)|(?=\\d))`
+// One spelling for every way a label is written: only its letters and digits.
+const labelKey = (text: string): string => text.replace(/[^\p{L}\p{M}\p{N}]+/gu, '')
 // A word of a label as it may be written: its full stop and its hyphen may be left out.
 const wordPattern = (word: string): string => escapeRegex(word).replace(/\\\./g, '\\.?').replace(/-/g, `${BETWEEN}*`)
 const BEFORE_LABEL = '(?<![\\w])'
@@ -65,6 +66,8 @@ interface ListScan { head: RegExp; item: RegExp; full: ReadonlyMap<string, numbe
   prefixed: (read: string) => string;
   labelOf: (n: number) => string }
 
+// How far one list of numbers is followed, in characters.
+const LIST_REACH = 4000
 const NUMBER_WORD = /^nos?\.?$/
 const LIST_JOIN = /^\s*(,\s*(?:and|or|&)|,|&|and(?=\s)|or(?=\s)|to(?=\s)|-|\u2013|\u2014)\s*/u
 
@@ -95,13 +98,14 @@ const listScan = (labelOf: (n: number) => string): ListScan | null => {
   const numbered = /\d/.test(first) && named.length > 0
   const heads = named.length === 0 ? `${before.map(word).join(GAP)}${GAP}`
     : `${named.map(word).join(GAP)}${GAP}(?:no(s?)\\.${numbered ? '?' : ''}${GAP})?`
-  const last = escapeRegex((before.at(-1) ?? '').replace(/\.$/, ''))
+  // A later item may repeat the words of the label, or only its "No.".
+  const again = `(?:${heads.replace(/\(s\?\)/g, 's?')}|no(?:s?)\\.${GAP}|${numbered ? `nos?\\.?${GAP}` : '(?!)'})?`
   const prefix = first.slice(0, shared)
   const letters = prefix.replace(/[^\p{L}]+$/u, '')
   const spelled = numbered && /^\p{L}+$/u.test(letters) ? new RegExp(`${BEFORE_LABEL}${letters}${BETWEEN}*(?=\\d)`, 'gu') : null
   return { prefixed: (read) => (spelled === null ? read : read.replace(spelled, prefix)),
     head: new RegExp(`${BEFORE_LABEL}${heads}`, 'g'),
-    item: new RegExp(`^(?:(?:${last}|${numbered ? 'no' : last})s?\\.?${GAP})?([^\\s,;:&()\u2013\u2014]+)`, 'u'), full, bare, labelOf }
+    item: new RegExp(`^${again}[(\\[${QUOTES}]*([^\\s,;:&()\u2013\u2014]+)`, 'u'), full, bare, labelOf }
 }
 
 const listedLabels = (text: string, scan: ListScan): string[] => {
@@ -110,7 +114,8 @@ const listedLabels = (text: string, scan: ListScan): string[] => {
   scan.head.lastIndex = 0
   for (const match of read.matchAll(scan.head)) {
     const plural = match.slice(1).some((ending) => ending === 's')
-    let rest = read.slice(match.index + match[0].length)
+    const from0 = match.index + match[0].length
+    let rest = read.slice(from0, from0 + LIST_REACH)
     let previous: number | null = null
     let range = false
     let opening = true
@@ -120,7 +125,7 @@ const listedLabels = (text: string, scan: ListScan): string[] => {
       const token = (item[1] ?? '').replace(/[.'"\u2019\u201D\]]+$/u, '')
       // "1-3" is one token: a range of two numbers, unless the whole token is a number of this template.
       const pair = /^(.*?\d)-(.+)$/.exec(token) ?? /^(.+?)-([^-]+)$/.exec(token)
-      const numberOf = (text: string): number | undefined => scan.full.get(text) ?? (plural || opening ? scan.bare.get(text) : undefined)
+      const numberOf = (text: string): number | undefined => scan.full.get(text) ?? (plural || opening || range ? scan.bare.get(text) : undefined)
       const whole = numberOf(token)
       const from = whole ?? (pair === null ? undefined : numberOf(pair[1] ?? ''))
       const to = whole ?? (pair === null ? undefined : numberOf(pair[2] ?? '') ?? scan.bare.get(pair[2] ?? ''))
@@ -137,6 +142,15 @@ const listedLabels = (text: string, scan: ListScan): string[] => {
     }
   }
   return out
+}
+
+// True when a text speaks of an annexure at all, in the template's own word or a usual short form. No list of spellings
+// is ever complete, so this is the safe side of the rule below: a text that speaks of an annexure whose number could not
+// be read still keeps every number where it is.
+const annexureWord = (labelOf: (n: number) => string): RegExp => {
+  const own = (labelWords(labelOf(1))[0] ?? '').replace(/[^\p{L}\p{M}]+/gu, '')
+  const words = ['annexures?', 'annex(?:es)?', 'annx', 'anx', ...(own.length > 1 ? [`${own}s?`] : [])]
+  return new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(?:${words.join('|')})(?![\\p{L}\\p{M}])`, 'u')
 }
 
 // Every label one text names, once each, in the order they are read.
@@ -164,7 +178,8 @@ export const annexureLabelMaker = <S>(pattern: string, format: (n: number, style
 // the place is not a paragraph of the body (the annexure list, the case details, a written answer).
 interface ReferenceText { text: string; place: string; sectionId: M.SectionId | null; paragraphId: string }
 
-// A place in a text in force that names an annexure. One place counts once per label.
+// A place in a text in force that names an annexure. One place counts once per label. An empty label: the text speaks of
+// an annexure, and its number could not be read.
 export interface AnnexureReference { label: string; place: string; sectionId: M.SectionId | null; paragraphId: string }
 
 const SECTION_IDS = new Set<string>(SECTION_CATALOGUE.map((spec) => spec.id))
@@ -277,8 +292,11 @@ export const annexureReferences = (m: M.MatterBodyV1, labelOf: (n: number) => st
   if (scan === null) return references
   const texts = [...printedReferences(m, 'petition'), ...printedReferences(m, 'stay'), ...typedReferences(m)]
   const seen = new Set<string>()
+  const word = annexureWord(labelOf)
   for (const text of texts) {
-    for (const label of labelsIn(text.text, scan)) {
+    const labels = labelsIn(text.text, scan)
+    if (labels.length === 0 && readings(text.text).some((reading) => word.test(reading.toLowerCase()))) labels.push('')
+    for (const label of labels) {
       const key = `${label}\u0000${text.place}\u0000${text.paragraphId}`
       if (seen.has(key)) continue
       seen.add(key)
@@ -311,14 +329,16 @@ const numbersByLabel = (labelOf: (n: number) => string): Map<string, number> => 
 
 // The one rule every caller uses.
 // While no text refers to a label, the list is numbered in its order, as it always was. As soon as a text refers to
-// any label, a label that exists stays with its annexure: a move changes the order of the list and of the index, never
+// any annexure, also in a spelling this reader cannot read, a label that exists stays with its annexure: a move changes the order of the list and of the index, never
 // a number, and removing one leaves a gap. A new annexure takes the next number that was never used in the list or in
 // a text, so a number a sentence already names is never handed to a different document.
 export const numberAnnexures = (annexures: readonly M.Annexure[], references: readonly AnnexureReference[],
   labelOf: (n: number) => string): AnnexureNumbering => {
   const referencedLabels: string[] = []
-  for (const reference of references) if (!referencedLabels.includes(reference.label)) referencedLabels.push(reference.label)
-  const labelsInForce = referencedLabels.length > 0
+  for (const reference of references) {
+    if (reference.label !== '' && !referencedLabels.includes(reference.label)) referencedLabels.push(reference.label)
+  }
+  const labelsInForce = references.length > 0
 
   if (!labelsInForce) {
     return {
@@ -423,6 +443,7 @@ export const checkAnnexures: CheckAnnexuresFn = (m: M.MatterBodyV1, t: CourtTemp
   // of dates, the annexure list and the texts the advocate typed.
   const places = new Map<string, AnnexureReference[]>()
   for (const reference of annexureReferences(m, labelOf)) {
+    if (reference.label === '') continue
     const found = places.get(reference.label)
     if (found === undefined) places.set(reference.label, [reference])
     else found.push(reference)

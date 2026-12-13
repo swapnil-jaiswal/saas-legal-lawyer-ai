@@ -16,13 +16,13 @@ Press "Add annexure" for the next one. "Move up" and "Move down" set the order, 
 
 ## Numbering and order
 
-The template decides how an annexure is named. Its number follows its place in the list, unless a sentence of the draft names it.
+The template decides how an annexure is named. Its number follows its place in the list, unless a text of the draft speaks of an annexure.
 
-While no sentence of the draft names a number, a move renumbers: move a row up and it takes the number above it.
+While no text of the draft speaks of an annexure, a move renumbers: move a row up and it takes the number above it.
 
-Once a sentence names a number, the numbers stay where they are, and the list says "The numbers stay as they are, because the text refers to them.". A move then changes the order of the list and of the index, and the number stays with its annexure, so the sentence still points at the paper it named.
+Once a text does, whatever way it writes the number, the numbers stay where they are, and the list says "The numbers stay as they are, because the text refers to them.". A move then changes the order of the list and of the index, and the number stays with its annexure, so the sentence still points at the paper it named.
 
-When the order and the numbers disagree, the list offers "Number again in this order". The first press changes nothing. It shows the places that name a number, under "The text refers to these places. Correct those sentences yourself first.", so you can correct them. The second press numbers the list in its order. The places whose number then belongs to another annexure are listed under "These places must be checked: their number now belongs to another annexure.".
+When the order and the numbers disagree, the list offers "Number again in this order". The first press changes nothing. It shows the places that name or mention an annexure, under "The text refers to these places. Correct those sentences yourself first.", so you can correct them. The second press numbers the list in its order. The places whose number then belongs to another annexure are listed under "These places must be checked: their number now belongs to another annexure.".
 
 The app never rewrites those sentences. It says so: "The draft still prints the old wording. Read each sentence and correct it before the draft is downloaded.".
 

@@ -577,9 +577,9 @@ describe('annexureReferences: the neighbours of the finding', () => {
     expect(out.annexures.map((a) => a.label)).toEqual([L(1), L(2)])
   })
 
-  it('leaves a label the template does not build out of the scan, as before', () => {
+  it('names no label for a number the template does not build, and says that an annexure is mentioned there', () => {
     const m = plain({ facts: [fact('f1', 'See Annexure No. 4 and Schedule A.')] })
-    expect(annexureReferences(m, labelOf)).toEqual([])
+    expect(annexureReferences(m, labelOf)).toEqual([{ label: '', place: 'Facts, row 1', sectionId: 'facts', paragraphId: 'f1' }])
   })
 })
 
@@ -685,13 +685,13 @@ describe('whatever stands between the word and the number, the number is read', 
       written: (n) => ['ABCDE'[n - 1] ?? ''] },
     { name: 'roman', pattern: 'Annexure {n}', of: (n) => ROMAN[n] ?? `X${n}`, written: (n) => [ROMAN[n] ?? ''] },
   ]
-  const GAPS = [' ', '  ', '\u00A0', '\n', '-', ' - ', '- ', '\u2013', ' \u2013 ', '\u2014', '\u2011', ': ', ' : ', ' No. ', ' No.', '-No. ', ' No.-', ' No: ']
+  const GAPS = [" '", ' "', ' \u2018', ' \u201C', '-\'', ' (', '/', ' ', '  ', '\u00A0', '\n', '-', ' - ', '- ', '\u2013', ' \u2013 ', '\u2014', '\u2011', ': ', ' : ', ' No. ', ' No.', '-No. ', ' No.-', ' No: ']
   const read = (style: (typeof STYLES)[number], text: string): string[] => {
     const labelOf = (n: number): string => style.pattern.replace('{n}', style.of(n))
     const m = { kind: 'matter', version: 1, entryMode: 'full_form', impugnedOrder: null, bareFacts: text, reliefSought: '',
       stay: { sought: false, interimRelief: '' }, parties: [], facts: [], chronology: [], annexures: [], interview: [],
       sections: {}, questions: [], earlierProceedingRefs: [], authorities: [], confirmations: [] } as unknown as MatterBodyV1
-    return annexureReferences(m, labelOf).map((row) => row.label)
+    return annexureReferences(m, labelOf).map((row) => row.label).filter((label) => label !== '')
   }
   it.each(STYLES)('$name', (style) => {
     const missed: string[] = []
@@ -714,12 +714,40 @@ describe('whatever stands between the word and the number, the number is read', 
     'the annexures: copies of 2 orders'])('names none: %s', (text) => {
     expect(read(STYLES[0]!, text)).toEqual([])
   })
-  it.each(['Annexure P-1 to P-3', 'Annexures P1-P3', 'Annexure-P1, P2 and P3', 'Annexure P-1-P-3', 'Annexures P 1, P 2 & P 3', 'Annexures P\u20111 \u2013 P\u20113'])(
+  it.each(['Annexure P-1 to P-3', 'Annexure P-1 to 3', 'Annexures P1-P3', 'Annexure-P1, P2 and P3', 'Annexure P-1-P-3', 'Annexures P 1, P 2 & P 3', 'Annexures P\u20111 \u2013 P\u20113'])(
     'a lettered list: %s', (text) => {
       expect(read(STYLES[2]!, text).sort()).toEqual(['Annexure P-1', 'Annexure P-2', 'Annexure P-3'])
     })
   it('a bare number under a lettered prefix is that annexure', () => {
     expect(read(STYLES[2]!, 'See Annexure 2.')).toEqual(['Annexure P-2'])
     expect(read(STYLES[2]!, 'Annexure P-1 and 2 others were there.')).toEqual(['Annexure P-1'])
+  })
+})
+
+describe('a text that speaks of an annexure keeps every number where it is', () => {
+  const row = (id: string, label: string) => ({ id, label, description: 'Paper', date: null, attached: true, scanned: false })
+  const labelOf = (n: number): string => `Annexure ${'ABCDE'[n - 1] ?? `X${n}`}`
+  const withText = (bareFacts: string) => ({ kind: 'matter', version: 1, entryMode: 'full_form', impugnedOrder: null, bareFacts,
+    reliefSought: '', stay: { sought: false, interimRelief: '' }, parties: [], facts: [], chronology: [], annexures: [], interview: [],
+    sections: {}, questions: [], earlierProceedingRefs: [], authorities: [], confirmations: [] } as unknown as MatterBodyV1)
+  const moved = (text: string): string[] =>
+    numberAnnexures([row('b', 'Annexure B'), row('a', 'Annexure A')], annexureReferences(withText(text), labelOf), labelOf)
+      .annexures.map((annexure) => `${annexure.id}=${annexure.label}`)
+  it.each(["is annexed and marked as Annexure 'B'.", 'marked as Annexure \u201CB\u201D', 'as Annexure *B*', 'as Annexure numbered B', 'ANNEXURE =B',
+    'the annexures show it', 'Annx. B', 'Annex B', 'See Annexure\u00ADB'])('%s', (text) => {
+    expect(moved(text)).toEqual(['b=Annexure B', 'a=Annexure A'])
+  })
+  it('and without any, the list is numbered in its order', () => {
+    expect(moved('The order was served. An annexation is no annexure-like word: annexation.'.replace('no annexure-like word: ', ''))).toEqual(['b=Annexure A', 'a=Annexure B'])
+  })
+  it('a possessive is no letter', () => {
+    expect(annexureReferences(withText("The annexure's first page is torn."), labelOf).map((r) => r.label)).toEqual([''])
+  })
+  it('lists in quotation marks are read in full', () => {
+    expect(annexureReferences(withText("Annexures 'A' to 'C' are filed."), labelOf).map((r) => r.label))
+      .toEqual(['Annexure A', 'Annexure B', 'Annexure C'])
+    const digits = (n: number): string => `Annexure No. ${n}`
+    expect(annexureReferences(withText('Annexure No. 1 to Annexure No. 3 are filed.'), digits).map((r) => r.label).sort())
+      .toEqual(['Annexure No. 1', 'Annexure No. 2', 'Annexure No. 3'])
   })
 })
