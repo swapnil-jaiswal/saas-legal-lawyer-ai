@@ -12,6 +12,8 @@ import type * as E from '@arzi/core/export';
 import type { CourtTemplateV1, DefectCheck } from '@arzi/core/courtFormat';
 import { checkAnnexures } from '@arzi/core/annexures';
 import { loadCatalogue, resolveTemplate, unconfirmedPaths } from '@arzi/core/courtTemplate';
+import { applyPageValues } from '@arzi/core/pageSettings';
+import { effectivePageValues, readDraftPageSettings } from '@arzi/core/pageSets';
 import { parseDefectChecklist } from '@arzi/core/defects';
 import { deponentOnRegister } from '@arzi/core/filingChoices';
 import { formatNumber } from '@arzi/core/numbering';
@@ -115,6 +117,18 @@ export const useExport = (o: ExportOptions): ExportState => {
   const template = resolved?.template ?? null;
   const usedFallback = resolved?.usedFallback ?? false;
 
+  // The page values of this draft, laid over a copy of the template just before the file is built (decision 3 of
+  // pageFormat.ts). A draft with no page settings lays nothing over it and prints exactly as before. Everything below
+  // reads the laid-over template and the paper the file is set on, so the unconfirmed notes, the gate, the annexure
+  // check and the build all see the same page.
+  const pageValues = useMemo(() => effectivePageValues(readDraftPageSettings(matter)), [matter]);
+  const applied = useMemo(
+    () => (template === null ? null : applyPageValues(template, pageValues, paperSize)),
+    [template, pageValues, paperSize],
+  );
+  const printed = applied?.template ?? null;
+  const printedPaper = applied?.paperSize ?? paperSize;
+
   // The registry-defect list ships empty; an unreadable one is reported as no checks rather than invented.
   const defects = useMemo<readonly DefectCheck[]>(() => {
     try {
@@ -124,21 +138,21 @@ export const useExport = (o: ExportOptions): ExportState => {
     }
   }, []);
 
-  const unconfirmed = useMemo(() => (template === null ? [] : unconfirmedPaths(template)), [template]);
+  const unconfirmed = useMemo(() => (printed === null ? [] : unconfirmedPaths(printed)), [printed]);
 
   const report = useMemo<E.AnnexureReport>(
-    () => (template === null ? noAnnexures : checkAnnexures(matter, template, formatNumber)),
-    [matter, template],
+    () => (printed === null ? noAnnexures : checkAnnexures(matter, printed, formatNumber)),
+    [matter, printed],
   );
 
   const gate = useMemo(
-    () => steps.gate({ matter, template, unconfirmed, citationGate, annexures: report, importPending, defects, documentId }),
-    [steps, matter, template, unconfirmed, citationGate, report, importPending, defects, documentId],
+    () => steps.gate({ matter, template: printed, unconfirmed, citationGate, annexures: report, importPending, defects, documentId }),
+    [steps, matter, printed, unconfirmed, citationGate, report, importPending, defects, documentId],
   );
 
-  const paperOptions = useMemo(() => (template === null
+  const paperOptions = useMemo(() => (printed === null
     ? PAPER_OPTIONS.map((option) => ({ value: option.value, label: option.label }))
-    : template.paper.options.map((option) => ({ value: option.size, label: paperLabel(option.size) }))), [template]);
+    : printed.paper.options.map((option) => ({ value: option.size, label: paperLabel(option.size) }))), [printed]);
 
   // One line per check: the plain-English reason only where something has to be done, and the status word alone for a
   // check that passed, so a passing list says "Pass" and not a warning it does not have.
@@ -147,15 +161,15 @@ export const useExport = (o: ExportOptions): ExportState => {
     return item === undefined || item.status === 'pass' ? '' : message(id);
   }, [gate, message]);
 
-  const indexNote = template === null
+  const indexNote = printed === null
     ? t('workspace.export.index_blank')
-    : template.index.pageSource === 'field' ? message('index_pages_by_field') : t('workspace.export.index_blank');
+    : printed.index.pageSource === 'field' ? message('index_pages_by_field') : t('workspace.export.index_blank');
 
   const today: IsoDate = now().slice(0, 10);
   const fileNamePreview = exportFileName(title, documentId, today);
 
   const onExport = useCallback((): void => {
-    if (busyRef.current || template === null) return;
+    if (busyRef.current || printed === null) return;
     busyRef.current = true;
     setBusy(true);
     setError(null);
@@ -168,9 +182,9 @@ export const useExport = (o: ExportOptions): ExportState => {
     // stays null here and prints as a line to fill in by hand; nothing is filled in on their behalf.
     const details = matter.caseDetails ?? {};
     const input: Parameters<RunExport>[0] = {
-      gateInput: { matter, template, unconfirmed, citationGate, annexures: report, importPending, defects, documentId },
+      gateInput: { matter, template: printed, unconfirmed, citationGate, annexures: report, importPending, defects, documentId },
       build: {
-        matter, document: documentId, template, usedFallback, unconfirmed, paperSize, title, labels,
+        matter, document: documentId, template: printed, usedFallback, unconfirmed, paperSize: printedPaper, title, labels,
         values: {
           advocateName: details.advocateName ?? null,
           advocateEnrolment: details.advocateEnrolment ?? null,
@@ -202,8 +216,8 @@ export const useExport = (o: ExportOptions): ExportState => {
       busyRef.current = false;
       setBusy(false);
     });
-  }, [steps, template, matter, unconfirmed, citationGate, report, importPending, defects, documentId, usedFallback,
-    paperSize, title, labels, now, newId, message, buildFailed]);
+  }, [steps, printed, matter, unconfirmed, citationGate, report, importPending, defects, documentId, usedFallback,
+    printedPaper, title, labels, now, newId, message, buildFailed]);
 
   return {
     documentId,
@@ -214,8 +228,8 @@ export const useExport = (o: ExportOptions): ExportState => {
     gate,
     gateText,
     unconfirmed,
-    templateName: template?.name ?? '',
-    templateRevision: template?.revision ?? 0,
+    templateName: printed?.name ?? '',
+    templateRevision: printed?.revision ?? 0,
     indexNote,
     fileNamePreview,
     busy,
@@ -224,7 +238,7 @@ export const useExport = (o: ExportOptions): ExportState => {
     exportWarnings,
     onExport,
     onBackup,
-    template,
+    template: printed,
     usedFallback,
     report,
     defects,

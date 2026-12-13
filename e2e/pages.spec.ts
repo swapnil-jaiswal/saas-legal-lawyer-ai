@@ -122,8 +122,10 @@ for (const width of [375, 1280]) {
       const scrollWidth = await page.evaluate<number>('document.documentElement.scrollWidth');
       expect(scrollWidth, `Settings at ${width}px`).toBeLessThanOrEqual(width);
 
-      // The set stays on this device.
+      // The set stays on this device. The signed-in session lives in memory only, so a reload signs the advocate out
+      // and the sign-in is repeated here (as shell.spec.ts and matter.spec.ts do); the set itself is read from storage.
       await page.reload();
+      await signIn(page);
       await goTo(page, 'Settings');
       await expect(page.getByRole('region', { name: SET })).toBeVisible();
 

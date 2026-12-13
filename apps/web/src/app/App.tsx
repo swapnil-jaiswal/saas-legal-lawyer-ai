@@ -7,6 +7,10 @@ import type { CourtTemplate } from '@arzi/core/template';
 import { mergeDrafts } from '@arzi/core/drafts';
 import { decryptBackup, encryptBackup } from '@arzi/core/backup';
 import { translate } from '@arzi/core/i18n';
+import type { PageSetLibrary } from '@arzi/core/pageFormat';
+import { loadCatalogue, resolveTemplate } from '@arzi/core/courtTemplate';
+import { COURT_TEMPLATE_DATA, DEFAULT_COURT_TEMPLATE_ID } from '@arzi/core/templateData';
+import { defaultPageSetFor, draftSettingsFromSet } from '@arzi/core/pageSets';
 import type { TrackerFilter, UiLang } from '@arzi/core/signaturesNext';
 import { trackerOptions, trackerRows, weekView } from '@arzi/core/tracker';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
@@ -30,7 +34,9 @@ import { TrackerFilters } from '../features/drafts/TrackerFilters';
 import { TrackerTable } from '../features/drafts/TrackerTable';
 import { WeekView } from '../features/drafts/WeekView';
 import { LanguageSettings } from '../features/settings/LanguageSettings';
+import { PageSetsSettings } from '../features/pages/PageSetsSettings';
 import { createUiLanguageStore, applyDocumentLang } from '../lib/uiLanguage';
+import { createPageSetStore } from '../lib/pageSetStore';
 import { UiLangProvider, showInLang, useT } from '../i18n/language';
 import type { DocTypeChoice, T } from '../contractNext';
 import { requestPersistentStorage } from '../storage/persist';
@@ -142,6 +148,31 @@ const uiLanguageStore = (): ReturnType<typeof createUiLanguageStore> =>
     })(),
   ));
 
+// The named page sets this browser keeps, built once on first use for the same reason as the language store: importing
+// the module never reads storage, so a browser that denies it starts with no sets and no failed read at load time.
+let cachedPageSetStore: ReturnType<typeof createPageSetStore> | null = null;
+const pageSetStore = (): ReturnType<typeof createPageSetStore> =>
+  (cachedPageSetStore ??= createPageSetStore(
+    (() => {
+      try {
+        return window.localStorage;
+      } catch {
+        return null;
+      }
+    })(),
+  ));
+
+// The shipped court template the page values are laid over: the standard the settings screen shows, and the paper the
+// sets are checked on. It is the same validated template the export builds from, read once.
+const standardTemplate = (() => {
+  try {
+    const catalogue = loadCatalogue(COURT_TEMPLATE_DATA);
+    return resolveTemplate(DEFAULT_COURT_TEMPLATE_ID, catalogue, DEFAULT_COURT_TEMPLATE_ID)?.template ?? null;
+  } catch {
+    return null;
+  }
+})();
+
 const STATUSES: DraftStatus[] = ['in_progress', 'ready', 'filed', 'archived'];
 
 const USAGE_UNAVAILABLE = 'The relay cannot check your usage right now. Your drafts are safe on this device.';
@@ -223,6 +254,10 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const [draftLanguage, setDraftLanguage] = useState<'en' | 'hi'>(readDraftLanguage);
   const [devanagariNumerals, setDevanagariNumerals] = useState<boolean>(readDevanagariNumerals);
 
+  // The named page sets, read from this browser once and saved back on every change: like the language, they stay on
+  // this device (decision 1 of pageFormat.ts).
+  const [pageLibrary, setPageLibrary] = useState<PageSetLibrary>(() => pageSetStore().load());
+
   // Every new screen takes its words through this, so the same code reads in English or Hindi.
   const t = useCallback<T>((key, params) => translate(uiLang, key, params), [uiLang]);
 
@@ -245,6 +280,11 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const chooseDevanagariNumerals = useCallback((on: boolean): void => {
     setDevanagariNumerals(on);
     writeStorage(DEVANAGARI_NUMERALS_KEY, on ? 'true' : 'false');
+  }, []);
+
+  const choosePageLibrary = useCallback((next: PageSetLibrary): void => {
+    setPageLibrary(next);
+    pageSetStore().save(next);
   }, []);
 
   // An account approved on this device before opens at once, also offline: the relay is
@@ -566,6 +606,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         relayBaseUrl={workspace.relayBaseUrl}
         getIdToken={workspace.getIdToken}
         accountKey={session.sub}
+        pageLibrary={pageLibrary}
         fetchImpl={workspace.fetchImpl}
         now={now}
         newId={newId}
@@ -603,14 +644,33 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           devanagariNumerals={devanagariNumerals}
           onDevanagariNumerals={chooseDevanagariNumerals}
         />
+        {/* The named sets carry their own heading (pages_sets.heading) and their own words. */}
+        {standardTemplate === null ? null : (
+          <PageSetsSettings
+            t={t}
+            library={pageLibrary}
+            standard={standardTemplate}
+            paperSize={standardTemplate.paper.defaultSize}
+            docTypes={DOC_TYPE_CHOICES}
+            onChange={choosePageLibrary}
+            newId={newId}
+            now={now}
+          />
+        )}
       </section>
     ) : view === 'drafts' ? (
       <section aria-labelledby="drafts-heading">
         <h1 id="drafts-heading" className="view-heading">{t('nav.drafts')}</h1>
         <NewDraftForm
-          // A new draft takes the language and the numerals chosen at this moment, and keeps them from then on.
-          onCreate={(input) => drafts.createDraft({ ...input, draftLanguage,
-            draftNumerals: devanagariNumerals ? 'devanagari' : 'latin' })}
+          // A new draft takes the language and the numerals chosen at this moment, and keeps them from then on. It also
+          // starts with a copy of the default set of page values of its document type, when one is named.
+          onCreate={(input) => {
+            const docType = input.docType ?? DOC_TYPE_CHOICES[0]?.id;
+            const set = docType === undefined ? null : defaultPageSetFor(pageLibrary, docType);
+            return drafts.createDraft({ ...input, draftLanguage,
+              draftNumerals: devanagariNumerals ? 'devanagari' : 'latin',
+              ...(set === null ? {} : { pageSettings: draftSettingsFromSet(set) }) });
+          }}
           docTypeChoices={DOC_TYPE_CHOICES}
           defaultDocType={DOC_TYPE_CHOICES[0]?.id}
           t={t}

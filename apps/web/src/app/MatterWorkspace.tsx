@@ -90,6 +90,14 @@ import { tabIndexOf, tabStop } from './tabKeys';
 import { browserDownload, createExportDeps } from './exportDeps';
 import { buildDocxParts } from '../export/docxXml';
 import { languageSettingsFor } from '@arzi/core/draftLanguage';
+import type { DraftPageSettings, PageSetLibrary } from '@arzi/core/pageFormat';
+import { EMPTY_PAGE_SET_LIBRARY } from '@arzi/core/pageFormat';
+import { loadCatalogue, resolveTemplate } from '@arzi/core/courtTemplate';
+import { DEFAULT_COURT_TEMPLATE_ID, COURT_TEMPLATE_DATA } from '@arzi/core/templateData';
+import {
+  effectivePageValues, readDraftPageSettings, setOwnPageValue, withDraftPageSettings,
+} from '@arzi/core/pageSets';
+import { DraftPagePanel } from '../features/pages/DraftPagePanel';
 import type { CaseDocument } from '@arzi/core/document';
 import type { CourtTemplateV1 } from '@arzi/core/courtFormat';
 
@@ -104,6 +112,8 @@ export interface MatterWorkspaceProps {
   getIdToken(): string | null;
   /** The account this workspace may send for: the session's sub. */
   accountKey: string;
+  /** The named page sets this device holds. Absent: no set to choose from, and the standard values only. */
+  pageLibrary?: PageSetLibrary;
   fetchImpl: typeof fetch;
   now(): IsoDateTime;
   newId(): string;
@@ -515,6 +525,23 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   const autosave = useMatterAutosave({ store, deviceId, draftId, initial, now, newId, onSaved: patchMeta });
   const matter = autosave.matter;
   const template = useMemo(() => templateOf(templates, matter.templateId), [templates, matter.templateId]);
+  // The named page sets of this device, and the shipped template the page values are laid over: the standard the panel
+  // shows and checks against, whatever this draft has chosen.
+  const pageLibrary = p.pageLibrary ?? EMPTY_PAGE_SET_LIBRARY;
+  const pageStandard = useMemo(() => {
+    try {
+      const catalogue = loadCatalogue(COURT_TEMPLATE_DATA);
+      return resolveTemplate(matter.templateId, catalogue, DEFAULT_COURT_TEMPLATE_ID)?.template ?? null;
+    } catch {
+      return null;
+    }
+  }, [matter.templateId]);
+  const draftPages = readDraftPageSettings(matter);
+  // The panel is shown only when there is something to choose from: this draft already prints with a set's copy, or
+  // this device holds a set to choose. Otherwise the Export tab is the screen it always was.
+  const pagePanel = pageStandard === null || (draftPages === null && pageLibrary.sets.length === 0)
+    ? null
+    : pageStandard;
   // The type of this draft: the one chosen when it was made, else the one stored in the matter, else the version 1
   // petition. A type this build has no definition for is shown as it is and is never edited here.
   const chosenType = initial.meta.docType === undefined || initial.meta.docType === '' ? undefined : initial.meta.docType;
@@ -668,9 +695,9 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     edit({ ...matter, dateValues: { ...(matter.dateValues ?? {}), [key]: value } });
   }, [edit, matter]);
 
-  // A pending write is flushed first, so the paper change never races the autosave for the same versions.
-  const onPaperSize = useCallback((paper: PaperSize): void => {
-    setPaperSize(paper);
+  // The paper the file is set on, kept in DraftMeta. A pending write is flushed first, so the paper change never races
+  // the autosave for the same versions.
+  const writePaperSize = useCallback((paper: PaperSize): void => {
     void (async (): Promise<void> => {
       await autosave.flush();
       try {
@@ -684,6 +711,27 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
       }
     })();
   }, [autosave, store, deviceId, now]);
+
+  // With page settings, the paper select and the draft's own paper are kept in step (decision 8): a choice here is
+  // written into the body as this draft's own paper too. Without page settings nothing of the body changes.
+  const onPaperSize = useCallback((paper: PaperSize): void => {
+    setPaperSize(paper);
+    writePaperSize(paper);
+    const settings = readDraftPageSettings(matter);
+    if (settings === null) return;
+    edit(withDraftPageSettings(matter, setOwnPageValue(settings, 'paper', { size: paper })));
+  }, [edit, matter, writePaperSize]);
+
+  // A change of this draft's page values is a change of layout only: it writes the body through the same save path as
+  // every other matter change, and touches nothing else in it (decision 6). A named paper in the values is written to
+  // DraftMeta as well, so the export panel's select shows the paper the file is on.
+  const onDraftPageSettings = useCallback((next: DraftPageSettings | null): void => {
+    edit(withDraftPageSettings(matter, next));
+    const named = next === null ? undefined : effectivePageValues(next).paper;
+    if (named === undefined || named.size === 'custom' || named.size === paperSize) return;
+    setPaperSize(named.size);
+    writePaperSize(named.size);
+  }, [edit, matter, paperSize, writePaperSize]);
 
   // An imported text waits until the advocate keeps it: nothing enters the matter before that. Kept text joins the
   // impugned order, and an attached PDF joins the annexure list, labelled by the template like every other annexure.
@@ -1099,6 +1147,22 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
 
       <TabPanel id="export" shown={tab === 'export'}>
         <div style={sectionStyle}>
+          {/* The page values this draft prints with, above the panel that builds the file: the set chosen when the
+              draft was made, the values changed here, and the ways back to the standard. A device that holds no set
+              and a draft that uses none have nothing to choose, so the screen is exactly the one it was: that keeps a
+              single "Paper size" on this tab, which the export screen and its tests expect. */}
+          {pagePanel === null ? null : (
+            <div style={sectionStyle}>
+              <DraftPagePanel
+                t={t}
+                settings={draftPages}
+                library={pageLibrary}
+                standard={pagePanel}
+                paperSize={paperSize}
+                onChange={onDraftPageSettings}
+              />
+            </div>
+          )}
           {/* A reminder of what to check before filing, above the checks that can hold the file back. It stores its
               ticks through this workspace's own edit, and it blocks nothing. */}
           <FilingChecklistPanel

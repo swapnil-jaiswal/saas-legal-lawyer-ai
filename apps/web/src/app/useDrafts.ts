@@ -7,6 +7,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DeviceId, DraftMeta, DraftRecord, IsoDateTime, PaperSize } from '@arzi/core/types';
 import { bumpVersion } from '@arzi/core/drafts';
 import { emptyMatter } from '@arzi/core/matterOps';
+import type { MatterBodyV1 } from '@arzi/core/matter';
+import type { DraftPageSettings } from '@arzi/core/pageFormat';
+import { effectivePageValues, withDraftPageSettings } from '@arzi/core/pageSets';
 import type { DocTypeId } from '@arzi/core/doctype';
 import type { DraftStore, MetaPatch, StartSync, SyncSession, SyncSnapshot } from '../contract';
 
@@ -32,7 +35,9 @@ const FIELD_LABELS: Record<keyof MetaPatch, string> = {
 
 /** What the new draft form and the settings decide for a draft made now. */
 export interface NewDraftInput { title: string; paperSize: PaperSize; docType?: DocTypeId;
-  draftLanguage?: 'en' | 'hi'; draftNumerals?: 'latin' | 'devanagari' }
+  draftLanguage?: 'en' | 'hi'; draftNumerals?: 'latin' | 'devanagari';
+  /** The copy of a named set of page values this draft starts with; absent: the standard values. */
+  pageSettings?: DraftPageSettings }
 
 /** A change that could not be saved, written out so the advocate can copy it. */
 export interface UnsavedChange {
@@ -230,6 +235,11 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
       if (current === null) return;
 
       const at = now();
+      // A named paper in the page values is the paper the draft is set on as well: decision 8 of pageFormat.ts.
+      const pagePaper = input.pageSettings === undefined ? undefined : effectivePageValues(input.pageSettings).paper;
+      const paperSize: PaperSize = pagePaper !== undefined && pagePaper.size !== 'custom'
+        ? pagePaper.size
+        : input.paperSize;
       const meta: DraftMeta = {
         id: newId(),
         title: input.title,
@@ -238,7 +248,7 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
         urgent: false,
         nextDate: null,
         orderNote: '',
-        paperSize: input.paperSize,
+        paperSize,
         // Only when the form asked for a type: a draft made without one is stored exactly as version 1 stored it.
         ...(input.docType === undefined ? {} : { docType: input.docType }),
         createdAt: at,
@@ -251,10 +261,15 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
       try {
         // A new draft has no earlier version, so put is the only writer it needs.
         // A draft made in Hindi holds its language and numerals from its first save: no other device and no later change
-        // of the settings decides them. An English draft is stored exactly as version 1 stored it.
-        const body: Record<string, unknown> = input.draftLanguage !== 'hi' ? {}
+        // of the settings decides them. An English draft is stored exactly as version 1 stored it, unless it starts
+        // with a copy of a set's page values: that copy is written into the body beside the rest of the matter.
+        const withSettings: Record<string, unknown> | null = input.draftLanguage !== 'hi' && input.pageSettings === undefined
+          ? null
           : { ...emptyMatter(), ...(input.docType === undefined ? {} : { docTypeId: input.docType }),
-            draftLanguage: 'hi', draftNumerals: input.draftNumerals ?? 'latin' };
+            ...(input.draftLanguage !== 'hi' ? {} : { draftLanguage: 'hi', draftNumerals: input.draftNumerals ?? 'latin' }) };
+        const body: Record<string, unknown> = withSettings === null ? {}
+          : input.pageSettings === undefined ? withSettings
+            : withDraftPageSettings(withSettings as unknown as MatterBodyV1, input.pageSettings) as unknown as Record<string, unknown>;
         await current.store.put({ schemaVersion: 1, meta, body });
       } catch {
         if (accountRef.current?.generation === current.generation) setNotice(NEW_DRAFT_LOST);
