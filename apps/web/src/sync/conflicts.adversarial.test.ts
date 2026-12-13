@@ -8,11 +8,15 @@
 //
 // After every play: every text typed offline is still there (in the draft or in a conflict copy), the devices hold the
 // same records after one more sync, each record has exactly one Drive file, and a further round writes nothing.
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { act, cleanup, renderHook } from '@testing-library/react';
 import type { DraftRecord } from '@arzi/core/types';
+import type { MatterBodyV1 } from '@arzi/core/matter';
+import { emptyMatter } from '@arzi/core/matterOps';
 import { bumpVersion, mergeDrafts } from '@arzi/core/drafts';
 import { DriveAccountError, type DraftStore, type SyncReport } from '../contract';
 import { openDraftStore } from '../storage/draftStore';
+import { useMatterAutosave } from '../app/useMatterAutosave';
 import { createDriveApi } from './drive';
 import { syncDrafts } from './sync';
 
@@ -911,5 +915,79 @@ describe('once the devices agree', () => {
       const held = new Set([...server.texts(), ...(await allTexts(plays[0]!.store))]);
       for (const text of typed) expect(held).toContain(text);
     }
+  });
+});
+
+// A conflict in the editor itself, then a sync: the reviewer's case, carried all the way to Drive.
+//
+// Two tabs of one device have the same draft open. The first saves the Tuesday wording. The second, opened before
+// that save, saves the "by hand" wording and meets the refused save, so the rule keeps the saved record as it is and
+// stores the tab's own version as one conflict copy. The device then syncs. Both texts must still exist afterwards,
+// in the store and on Drive: neither the sync nor the copy may leave one of them behind.
+describe('a conflict in two tabs of one editor, then a sync', () => {
+  afterEach(cleanup);
+
+  /** The body of a draft holding one line of bare facts, as the workspace stores it. */
+  const matter = (bareFacts: string): MatterBodyV1 => ({ ...emptyMatter(), bareFacts });
+
+  /** What every record of the store holds as its bare facts, tombstone or not. */
+  const heldFacts = async (store: DraftStore): Promise<string[]> =>
+    (await store.all()).map((record) => String((record.body as { bareFacts?: string }).bareFacts ?? ''));
+
+  it('keeps both texts in the store and on Drive after the conflict copy is synced', async () => {
+    const server = driveServer();
+    const seed = rec('d1', { A: 1 }, '');
+    const opening: DraftRecord = { ...seed, body: matter('') };
+    server.add(opening);
+    const store = await storeWith([opening]);
+
+    const tab = () => renderHook(() => useMatterAutosave({
+      store,
+      deviceId: 'A',
+      draftId: 'd1',
+      initial: opening,
+      now: () => CLOCK,
+      newId: () => 'copy-1',
+    }));
+    const first = tab();
+    const second = tab();
+
+    // The first tab saves the Tuesday wording.
+    act(() => first.result.current.edit(matter('The notice was delivered on Tuesday')));
+    await act(async () => {
+      expect(await first.result.current.flush()).toBe(true);
+    });
+
+    // The second tab, opened before that save, saves the other wording: the refused save keeps both.
+    act(() => second.result.current.edit(matter('The notice was delivered by hand')));
+    await act(async () => {
+      expect(await second.result.current.flush()).toBe(true);
+    });
+    expect(await heldFacts(store)).toEqual(expect.arrayContaining([
+      'The notice was delivered on Tuesday',
+      'The notice was delivered by hand',
+    ]));
+    expect(await store.all()).toHaveLength(2);
+
+    // Now the device syncs: one run is enough, it uploads the draft and its conflict copy.
+    const A = device('A', store, server);
+    const report: SyncReport = await A.sync();
+    expect(report.uploaded).toBeGreaterThanOrEqual(2);
+
+    // Both texts survive the sync, in the store and in the files Drive holds.
+    expect(await heldFacts(store)).toEqual(expect.arrayContaining([
+      'The notice was delivered on Tuesday',
+      'The notice was delivered by hand',
+    ]));
+    const onDrive = server.records().map((record) => String((record.body as { bareFacts?: string }).bareFacts ?? ''));
+    expect(onDrive).toEqual(expect.arrayContaining([
+      'The notice was delivered on Tuesday',
+      'The notice was delivered by hand',
+    ]));
+    // One file per record, and a further round writes nothing.
+    await expectDriveMatchesStore(server, store);
+    const quiet = await A.sync();
+    expect(quiet.uploaded).toBe(0);
+    expect(quiet.downloaded).toBe(0);
   });
 });

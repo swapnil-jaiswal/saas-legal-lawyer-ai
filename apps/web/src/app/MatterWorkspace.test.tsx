@@ -249,6 +249,22 @@ describe('MatterWorkspace: opening and autosave', () => {
       expect(bareFacts().value).toBe('mine and more');
       expect(bodyOf(rows)?.bareFacts).toBe('mine and more');
     });
+    it('says which text is which: the saved one on screen, the editor’s own one in the copy', async () => {
+      const { store, rows } = fakeStore([record({ id: 'd1', title: 'Invented writ' }, matter())]);
+      mount({ store });
+      await tick(10);
+      background(rows, (r) => ({ ...r, body: { ...(r.body as MatterBodyV1), bareFacts: 'written elsewhere' } }));
+      fireEvent.change(bareFacts(), { target: { value: 'mine' } });
+      await tick(1500);
+
+      // The advocate is told, and is on the text that was already saved; the typed text is in the one copy.
+      expect(screen.getByText(/Your version was kept as a conflict copy/)).toBeTruthy();
+      expect(bareFacts().value).toBe('written elsewhere');
+      expect(bodyOf(rows)?.bareFacts).toBe('written elsewhere');
+      const copies = [...rows.values()].filter((r) => r.meta.id !== 'd1');
+      expect(copies).toHaveLength(1);
+      expect((copies[0]?.body as MatterBodyV1).bareFacts).toBe('mine');
+    });
   });
 
   it('takes the template from the draft templateId, not a constant', async () => {
