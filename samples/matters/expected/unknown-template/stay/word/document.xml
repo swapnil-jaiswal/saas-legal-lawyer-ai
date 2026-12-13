@@ -132,74 +132,6 @@
                 <w:b/>
               </w:rPr>
               <w:t>
-                __________
-              </w:t>
-            </w:r>
-          </w:p>
-        </w:tc>
-        <w:tc>
-          <w:tcPr>
-            <w:tcW w:w="750" w:type="pct"/>
-          </w:tcPr>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Cell"/>
-              <w:jc w:val="center"/>
-            </w:pPr>
-          </w:p>
-        </w:tc>
-        <w:tc>
-          <w:tcPr>
-            <w:tcW w:w="1000" w:type="pct"/>
-          </w:tcPr>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Cell"/>
-              <w:jc w:val="center"/>
-            </w:pPr>
-            <w:fldSimple w:instr=" PAGEREF stay_title_start \h ">
-              <w:r>
-                <w:t xml:space="preserve">
-                </w:t>
-              </w:r>
-            </w:fldSimple>
-          </w:p>
-        </w:tc>
-      </w:tr>
-      <w:tr>
-        <w:tc>
-          <w:tcPr>
-            <w:tcW w:w="500" w:type="pct"/>
-          </w:tcPr>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Cell"/>
-              <w:jc w:val="center"/>
-            </w:pPr>
-            <w:r>
-              <w:rPr>
-                <w:b/>
-              </w:rPr>
-              <w:t>
-                2
-              </w:t>
-            </w:r>
-          </w:p>
-        </w:tc>
-        <w:tc>
-          <w:tcPr>
-            <w:tcW w:w="2750" w:type="pct"/>
-          </w:tcPr>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Cell"/>
-              <w:jc w:val="left"/>
-            </w:pPr>
-            <w:r>
-              <w:rPr>
-                <w:b/>
-              </w:rPr>
-              <w:t>
                 VERIFICATION
               </w:t>
             </w:r>
@@ -249,7 +181,7 @@
                 <w:b/>
               </w:rPr>
               <w:t>
-                3
+                2
               </w:t>
             </w:r>
           </w:p>

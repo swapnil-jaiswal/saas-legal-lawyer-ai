@@ -589,7 +589,7 @@ describe('useAuthorities: a read restarted while the judgment is still being fet
     await act(async () => { heldDoc.resolve(docOk(SLICE)); });
     await waitFor(() => expect(h.result.current.passageStateOf('a1', 'p1')).toBe('available'));
     expect(doc).toHaveBeenCalledTimes(1);
-    expect(h.result.current.states.get(KEY)).toBe('current');
+    await waitFor(() => expect(h.result.current.states.get(KEY)).toBe('current'));
   });
 
   it('forgets a failed fetch, so a later read tries again', async () => {

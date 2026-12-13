@@ -380,7 +380,7 @@ export const normalizeCitation = (c: string): string => {
 }
 
 // For comparing only: capitals never make another citation, so SCC OnLine and SCC ONLINE are one reporter.
-const citationKey = (c: string): string => normalizeCitation(c).toUpperCase()
+const citationKey = (c: string): string => normalizeCitation(c).replace(/[a-z]/g, (letter) => letter.toUpperCase())
 
 // removed: unlisted citations replaced by [citation removed]. unmarked: listed citations left standing in plain text,
 // which no confirmation can cover. blocking = removed + unmarked, and that total is what downloadGate takes as

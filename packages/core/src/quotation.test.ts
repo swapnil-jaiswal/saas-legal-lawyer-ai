@@ -267,3 +267,19 @@ describe('extractQuotations: work grows with the length of the draft', () => {
     expect(bigMs).toBeLessThan(1_000)
   })
 })
+
+describe('compareQuotation: a quotation of dots', () => {
+  it('is never exact, whatever dots the source holds', () => {
+    const source = 'Notes.. are here. The order ... was made\u2026 and served.'
+    for (const quote of ['...', '....', '.....', '......', '\u2026', '\u2026..', '... .', '. ...', '... .. ...', '\u2026 ,']) {
+      expect(compareQuotation(quote, source).exact, quote).toBe(false)
+    }
+  })
+
+  it('still reports a changed word beside the dots', () => {
+    const source = 'the officer recorded that the respondent had failed to appear'
+    expect(compareQuotation('...the officer stated that', source).exact).toBe(false)
+    expect(compareQuotation('the officer recorded... the petitioner had failed.', source).exact).toBe(false)
+    expect(compareQuotation('...the officer recorded that...', source).exact).toBe(true)
+  })
+})

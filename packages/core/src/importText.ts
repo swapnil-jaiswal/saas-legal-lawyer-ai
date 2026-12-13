@@ -66,10 +66,14 @@ const decodeTextFile = (bytes: Uint8Array): string => {
   }
 };
 
+// Characters no document may hold: they cannot be seen, and they would travel with the text.
+// eslint-disable-next-line no-control-regex
+const UNSEEN = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\ufffe\uffff]/g;
+
 // One CRLF form only, and no leading byte order mark, whatever the source was.
 const visibleText = (raw: string): string => {
   const text = raw.length > 0 && raw.charCodeAt(0) === BOM_CODE ? raw.slice(1) : raw;
-  return text.replace(/\r\n?/g, '\n');
+  return text.replace(/\r\n?/g, '\n').replace(UNSEEN, '');
 };
 
 const countParagraphs = (text: string): number =>
@@ -119,8 +123,6 @@ const NAMED_ENTITIES: Readonly<Record<string, string>> = {
 const fromCodePoint = (code: number, whole: string): string => {
   if (!Number.isInteger(code) || code < 0 || code > 0x10ffff) return whole;
   if (code >= 0xd800 && code <= 0xdfff) return whole;
-  // Characters no document may hold: they cannot be seen, and they would travel with the text.
-  if ((code < 0x20 && code !== 9 && code !== 10 && code !== 13) || code === 0x7f || code === 0xfffe || code === 0xffff) return '';
   return String.fromCodePoint(code);
 };
 
