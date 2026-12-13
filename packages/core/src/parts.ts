@@ -11,6 +11,7 @@ import type { DocBlock, DocParagraph, DocRun, DocTable, ExportWarning } from './
 import type { InterviewKey, MatterBodyV1, Party, PartyRole } from './matter';
 import type { PartContext } from './export';
 import { deponentEntry, earlierPetitionChoice } from './filingChoices';
+import { realParties } from './hiddenWords';
 
 // A line that holds nothing but a party list prints the parties, in register order: {{parties}} is both sides, the two
 // others one side.
@@ -40,9 +41,10 @@ const byRegisterOrder = (a: Party, b: Party): number => a.order - b.order || (a.
 
 interface Register { petitioners: Party[]; respondents: Party[]; proforma: Party[] }
 
-// The party register in register order. filter and slice copy, so the matter is never sorted in place.
+// The party register in register order, without the hidden words: a hidden word is no party and is never printed.
+// filter and slice copy, so the matter is never sorted in place.
 function registerOrder(m: MatterBodyV1): Register {
-  const of = (role: PartyRole): Party[] => m.parties.filter((p) => p.role === role).slice().sort(byRegisterOrder);
+  const of = (role: PartyRole): Party[] => realParties(m.parties).filter((p) => p.role === role).slice().sort(byRegisterOrder);
   return { petitioners: of('petitioner'), respondents: of('respondent'), proforma: of('proforma_respondent') };
 }
 

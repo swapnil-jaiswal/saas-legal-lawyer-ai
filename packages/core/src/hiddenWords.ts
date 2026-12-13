@@ -2,8 +2,13 @@
 // matter's register with `hidden: true`, so the one mask map covers it on every path. It is never printed, never shown
 // as a party and never counted as one.
 import type { Party } from './matter'
+import { compareForm, isCommonWord, NOT_A_NAME } from './masking'
 
 export type HideProblem = 'too_short' | 'common_word' | 'already_hidden' | 'looks_like_code'
+
+// The description the model reads for a hidden word: one fixed phrase, never a word of the advocate's own text. It
+// says what the token is, so the model cannot take a hidden word for a party to the case.
+export const HIDDEN_WORD_DESCRIPTION = 'A word or name the advocate chose to hide. It is not a party to the case.'
 
 export const isHiddenWord = (party: Party): boolean => party.hidden === true
 
@@ -18,11 +23,116 @@ export const hiddenWordsOf = (parties: readonly Party[]): readonly Party[] => pa
 export const withRealParties = (before: readonly Party[], real: readonly Party[]): Party[] =>
   [...real, ...hiddenWordsOf(before)]
 
-export const addHiddenWord = (_parties: readonly Party[], _text: string, _newId: () => string):
-  { ok: true; parties: Party[] } | { ok: false; problem: HideProblem } => { throw new Error('not built yet') }
+// A run of letters and the marks that belong to them: the words of a phrase, whatever punctuation stands between them.
+const WORD = /\p{L}[\p{L}\p{M}]*/gu
+const LETTER_OR_MARK = /[\p{L}\p{M}]/u
+// A letter count of two is asked of a phrase, so a single letter is never masked in the middle of a word. A bare number
+// is never hidden either: it would mask a date.
+const LEAST_LETTERS = 2
+// A token of the app is no word to hide: it would print as the token itself, and the model would read the wrong
+// placeholder.
+const CODE_MARKS = /\[\[|\]\]|\{\{|\}\}/u
+const CODE_NAME = /^PARTY(?:_\d+)?$/i
+
+// Trims the phrase and folds the runs of space inside it: a phrase typed across a line break, or pasted with a no-break
+// space in it, is the one phrase the advocate means.
+const fold = (text: string): string => text.replace(/\s+/gu, ' ').trim()
+
+const lettersIn = (text: string): number => Array.from(text).filter((char) => LETTER_OR_MARK.test(char)).length
+
+const wordsIn = (text: string): string[] => text.match(WORD) ?? []
+
+/** True when the phrase is nothing but ordinary words, months or job titles: no name, no place, no office of its own. */
+const onlyCommonWords = (text: string): boolean => {
+  const words = wordsIn(text)
+  return words.length > 0 && words.every(isCommonWord)
+}
+
+/** True when the phrase holds a placeholder or is a token itself. */
+const looksLikeCode = (text: string): boolean => CODE_MARKS.test(text) || CODE_NAME.test(text)
+
+// Two spellings of one name are the same name here: case, spacing and the punctuation of an address are folded, the
+// same form the mask map compares with, so a phrase it would mask is a phrase the register already holds.
+const alreadyHeld = (parties: readonly Party[], text: string): boolean =>
+  parties.some((party) => [party.name, ...party.aliases].some((raw) => compareForm(raw ?? '') === compareForm(text)))
+
+/**
+ * The register with one hidden word added: a Party of role 'other_person', hidden, with no aliases, last in the
+ * register and with the next order number. A phrase too short to be a name, a bare number, a phrase of ordinary words,
+ * months or job titles, a placeholder and a name the register already holds are refused, each with its own problem.
+ */
+export const addHiddenWord = (parties: readonly Party[], text: string, newId: () => string):
+  { ok: true; parties: Party[] } | { ok: false; problem: HideProblem } => {
+  const name = fold(text ?? '')
+  // The checks run in this order: a phrase that is too short or a token is named as such before it is weighed as
+  // ordinary words, because "PARTY" reads as a court word as well.
+  if (lettersIn(name) < LEAST_LETTERS) return { ok: false, problem: 'too_short' }
+  if (looksLikeCode(name)) return { ok: false, problem: 'looks_like_code' }
+  if (onlyCommonWords(name)) return { ok: false, problem: 'common_word' }
+  if (alreadyHeld(parties, name)) return { ok: false, problem: 'already_hidden' }
+  const order = parties.reduce((highest, party) => Math.max(highest, party.order), 0) + 1
+  const word: Party = { id: newId(), role: 'other_person', order, name, aliases: [], description: '', hidden: true }
+  return { ok: true, parties: [...parties, word] }
+}
 
 export const removeHiddenWord = (parties: readonly Party[], id: string): Party[] =>
   parties.filter((party) => !(isHiddenWord(party) && party.id === id))
 
-/** Names of places and offices found in the text ("Zentapur school"), offered for hiding. Never leaves the browser. */
-export const suggestPlaces = (_text: string): string[] => { throw new Error('not built yet') }
+// ---- suggestions ---------------------------------------------------------------------------------------------
+// Words that make a phrase a place or an office. They are read in either case, so "Zentapur school" and "Zentapur
+// School" are the one suggestion.
+const PLACE_WORDS: ReadonlySet<string> = new Set(['school', 'college', 'university', 'hospital', 'bank', 'company',
+  'limited', 'ltd', 'corporation', 'trust', 'society', 'mill', 'factory', 'hotel', 'temple', 'branch', 'board', 'nigam',
+  'vidyalaya'])
+// The small words a phrase may carry between its capitalised words and the place word, one at most ("Zentapur of
+// School"). They never start a phrase and never count as the capitalised part.
+const SMALL_WORDS: ReadonlySet<string> = new Set(['of', 'the', 'and', 'for', 'at', 'in', 'on', 'to', 'by'])
+const CAPITALISED = /^\p{Lu}/u
+const SPACE_BETWEEN = /^\s+$/u
+// A run of letters and the marks that belong to them, with the invisible joiners a paste leaves inside a word.
+const WORD_RUN = /[\p{L}\p{M}](?:[\p{L}\p{M}]|[\u200c-\u200d\u2060\u00ad])*/gu
+
+/**
+ * Names of places and offices found in the text ("Zentapur school"), offered for hiding. One or more capitalised words
+ * followed by a place or an office word in either case, with at most one small word between; each once, in the order
+ * of the text; nothing when the capitalised part is only ordinary words ("The Bank", "District Board") and nothing for
+ * a phrase with no capital at all ("the school"). Capitalisation is an English habit: a Devanagari word carries no
+ * capital letter, so a Hindi phrase is never offered, and no attempt is made to read Hindi place words or to guess one.
+ * Never leaves the browser.
+ */
+export const suggestPlaces = (text: string): string[] => {
+  if (typeof text !== 'string' || text === '') return []
+  const words = [...text.matchAll(WORD_RUN)].map((match) => ({ text: match[0], at: match.index ?? 0 }))
+  const endOf = (index: number): number => (words[index]?.at ?? 0) + (words[index]?.text.length ?? 0)
+  // Two words are neighbours when only space stands between them: punctuation, a dash or a line end breaks a phrase.
+  const adjacent = (index: number): boolean => SPACE_BETWEEN.test(text.slice(endOf(index), words[index + 1]?.at ?? 0))
+  const suggested: string[] = []
+  const seen = new Set<string>()
+  for (let end = 0; end < words.length; end += 1) {
+    if (!PLACE_WORDS.has(compareForm(words[end]?.text ?? ''))) continue
+    let start = -1
+    let small = 0
+    for (let back = end - 1; back >= 0; back -= 1) {
+      if (!adjacent(back)) break
+      const word = words[back]?.text ?? ''
+      if (SMALL_WORDS.has(compareForm(word))) {
+        small += 1
+        if (small > 1) break
+        continue
+      }
+      if (!CAPITALISED.test(word)) break
+      start = back
+    }
+    if (start < 0) continue
+    // The capitalised part is every word before the place word but the small words; it must hold a word that names a
+    // place or a person, not only the grammar of a sentence.
+    const head = words.slice(start, end).filter((word) => !SMALL_WORDS.has(compareForm(word.text)))
+    if (head.length === 0 || head.every((word) => NOT_A_NAME.has(compareForm(word.text)))) continue
+    const phrase = text.slice(words[start]?.at ?? 0, endOf(end)).normalize('NFC').replace(/\s+/gu, ' ').trim()
+    const key = compareForm(phrase)
+    if (seen.has(key)) continue
+    seen.add(key)
+    suggested.push(phrase)
+  }
+  return suggested
+}

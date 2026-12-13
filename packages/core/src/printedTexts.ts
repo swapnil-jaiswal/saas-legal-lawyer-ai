@@ -9,6 +9,7 @@ import { resolveSlots } from './doctypeRegistry';
 import { definitionFor, printsIndex } from './buildDocument';
 import { deponentEntry, deponentOnRegister, earlierPetitionAnswerPrinted, earlierPetitionRefsPrinted } from './filingChoices';
 import { listsAnnexures } from './indexPlan';
+import { realParties } from './hiddenWords';
 
 // The roles the cause title prints. Every other role is left out of it, and the gate says how many there are.
 export const PRINTED_ROLES: readonly MatterBodyV1['parties'][number]['role'][] =
@@ -255,8 +256,9 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   }
 
   // A party's name prints in the cause title and the memo of parties; the deponent's name prints in the verification
-  // when no deponent detail was typed. An alias and a description are never printed.
-  const register = [...m.parties].sort(byRegisterOrder);
+  // when no deponent detail was typed. An alias and a description are never printed. A hidden word is no party, so it
+  // prints nowhere (hiddenWords.ts).
+  const register = [...realParties(m.parties)].sort(byRegisterOrder);
   register.forEach((party, at) => {
     const here = ((holdsPart('cause_title', 'memo_of_parties') || stayTitleNamesParties(template)) && PRINTED_ROLES.includes(party.role))
       || (party.role === 'deponent' && deponentFromRegister(typed));

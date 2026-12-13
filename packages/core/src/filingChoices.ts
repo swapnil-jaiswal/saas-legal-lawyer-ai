@@ -1,6 +1,7 @@
 // Two readings of the matter that more than one reader needs, kept in one place so the writer, the parts and the
 // download gate cannot read them differently. Pure: no I/O, no clock, no DOM.
 import type { CaseDetails, EarlierPetitionChoice, MatterBodyV1, Party } from './matter';
+import { realParties } from './hiddenWords';
 
 // Register order, as every reader uses it (printedTexts.byRegisterOrder). Written out here so printedTexts can import
 // this file without a cycle.
@@ -14,17 +15,18 @@ export const earlierPetitionChoice = (m: MatterBodyV1): EarlierPetitionChoice | 
 };
 
 // The party the register names as the deponent: the first with that role in register order, whatever order the stored
-// list is in. The export prints this name when none was typed, and the download gate reads the same one.
+// list is in. A hidden word is no party and is never the deponent (hiddenWords.ts). The export prints this name when
+// none was typed, and the download gate reads the same one.
 export const deponentOnRegister = (m: Pick<MatterBodyV1, 'parties'>): Party | null =>
-  m.parties.filter((p) => p.role === 'deponent').sort(byRegisterOrder)[0] ?? null;
+  realParties(m.parties).filter((p) => p.role === 'deponent').sort(byRegisterOrder)[0] ?? null;
 
 // The register entry of the deponent the file names: the party whose name, trimmed, is the printed name. A party with
 // the role 'deponent' is preferred, then register order. No match, or no name, means no entry: the particulars then
-// print as the blank, never another party's.
+// print as the blank, never another party's. A hidden word is no party: its phrase names no deponent entry.
 export const deponentEntry = (m: MatterBodyV1, printedName: string | null | undefined): Party | null => {
   if (typeof printedName !== 'string' || printedName.trim() === '') return null;
   const wanted = printedName.trim();
-  const matches = m.parties.filter((p) => p.name.trim() === wanted).slice().sort(byRegisterOrder);
+  const matches = realParties(m.parties).filter((p) => p.name.trim() === wanted).slice().sort(byRegisterOrder);
   return matches.find((p) => p.role === 'deponent') ?? matches[0] ?? null;
 };
 

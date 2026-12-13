@@ -15,6 +15,7 @@ import { annexureLabelMaker } from './annexures'
 import { DOC_KEY_PATTERN } from './doctype'
 import { filingChecklistFor } from './filingChecklist'
 import { ALL_DEFINITIONS } from './doctypes'
+import { realParties } from './hiddenWords'
 
 const PARTY_ROLES: readonly PartyRole[] = ['petitioner', 'respondent', 'proforma_respondent', 'deponent', 'other_person']
 const FACT_SOURCES: readonly FactSource[] = ['bare_facts', 'impugned_order', 'interview', 'answer', 'advocate']
@@ -156,6 +157,17 @@ const readParticular = (value: unknown, field: string, errors: string[]): string
   return undefined
 }
 
+// The flag of a hidden word (hiddenWords.ts). True is the one value that means anything, and it is written back as it
+// was read, so the flag survives a save, a backup and a sync. An absent key, false and null are all "not hidden" and
+// write no key at all, so a party saved without the flag saves back without it. Any other value is a bad field and is
+// refused like every other one, never guessed at.
+const readHidden = (value: unknown, field: string, errors: string[]): true | undefined => {
+  if (value === undefined || value === null || value === false) return undefined
+  if (value === true) return true
+  errors.push(`${field} is not true or false`)
+  return undefined
+}
+
 const parseParties = (value: unknown, errors: string[]): Party[] => {
   const list = readList(value, 'parties', errors)
   if (list === null) return []
@@ -177,11 +189,13 @@ const parseParties = (value: unknown, errors: string[]): Party[] => {
       const text = readParticular(raw[field], `${at}.${field}`, errors)
       if (text !== undefined) particulars[field] = text
     }
+    const hidden = readHidden(raw.hidden, `${at}.hidden`, errors)
     parties.push({
       id, role, order, name,
       aliases: readTextList(raw.aliases, `${at}.aliases`, errors),
       description: readText(raw.description, `${at}.description`, errors),
       ...particulars,
+      ...(hidden === true ? { hidden: true as const } : {}),
     })
   })
   return parties
@@ -589,7 +603,8 @@ export const listOfDates: ListOfDatesFn = (m) => {
 // -- cause title ------------------------------------------------------------------------------------------------
 
 export const causeTitle: CauseTitleFn = (m): CauseTitle => {
-  const pick = (role: PartyRole): Party[] => m.parties.filter((party) => party.role === role).sort(byOrder)
+  // A hidden word is no party: it is never printed in the cause title. See hiddenWords.ts.
+  const pick = (role: PartyRole): Party[] => realParties(m.parties).filter((party) => party.role === role).sort(byOrder)
   return {
     petitioners: pick('petitioner'),
     respondents: pick('respondent'),

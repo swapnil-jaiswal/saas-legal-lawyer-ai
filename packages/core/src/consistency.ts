@@ -7,6 +7,7 @@ import type { NumberStyle } from './numbering'
 import type { Contradiction, MatterBodyV1, Paragraph, Party, PartyRole, SectionDraft, SectionId } from './matter'
 import type { FindContradictionsFn } from './signatures'
 import { revisionInForce } from './sections'
+import { realParties } from './hiddenWords'
 
 // Sections are read in the register order of matter.ts, so the same matter always yields the same list.
 const SECTION_ORDER: readonly SectionId[] = [
@@ -356,7 +357,10 @@ export const findContradictions: FindContradictionsFn = (m, template, newId) => 
     for (const paragraph of section.paragraphs) knownParagraphs.add(paragraph.id)
   }
   const labels = annexureLabels(m, template)
-  const places = partyPlaces(m.parties)
+  // A hidden word is no party: the role check reads the parties the advocate registered, and the numbers it reads are
+  // the numbers the mask map writes, because that map numbers the real parties first too (masking.ts).
+  const parties = realParties(m.parties)
+  const places = partyPlaces(parties)
 
   const contradictions: Contradiction[] = []
   for (const { sectionId, paragraphs } of drafted) {
@@ -372,7 +376,7 @@ export const findContradictions: FindContradictionsFn = (m, template, newId) => 
         add('date_not_in_chronology', `This paragraph uses the date ${unsupported.text}, which the chronology does not list.`)
       }
 
-      const claim = roleConflict(paragraph.text, m.parties, places)
+      const claim = roleConflict(paragraph.text, parties, places)
       if (claim !== null) {
         add('party_role_mismatch',
           `This paragraph describes a party as the ${ROLE_WORD_OF[claim.claimed]} but the register lists that party as the ${ROLE_WORD_OF[claim.registered]}.`)

@@ -10,6 +10,7 @@ import type { CourtTemplate } from './template'
 import type { AppendRevisionFn, BuildSectionRequestFn, NumberingInputFn, ToPromptMatterFn } from './signatures'
 import { V1_DEFINITIONS } from './doctypes/v1'
 import { catalogueOf, swornSectionsOf } from './doctypeRegistry'
+import { HIDDEN_WORD_DESCRIPTION, isHiddenWord } from './hiddenWords'
 
 // matter.ts keeps at most 20 revisions per section.
 const MAX_REVISIONS = 20
@@ -49,10 +50,14 @@ const toPromptSection = (sectionId: SectionId, rev: SectionRevision): PromptSect
   ({ sectionId, paragraphs: rev.paragraphs.map(toPromptParagraph) })
 
 // Confirmed parties, facts, chronology entries and answered questions only. Everything stays unmasked here.
+// A hidden word is listed too, because the advocate's text holds its token and the model must know what that token is:
+// it is named as the word the advocate hid, with one fixed description, and never as a party to the case.
 export const toPromptMatter: ToPromptMatterFn = (m) => {
   const parties = [...m.parties].sort((a, b) => a.order - b.order)
   return {
-    parties: parties.map((p) => ({ name: p.name, role: p.role, description: p.description })),
+    parties: parties.map((p) => (isHiddenWord(p)
+      ? { name: p.name, role: 'other_person' as const, description: HIDDEN_WORD_DESCRIPTION }
+      : { name: p.name, role: p.role, description: p.description })),
     facts: m.facts.filter((f) => f.status === 'confirmed').map((f) => ({ id: f.id, text: f.text })),
     // The annexure is named by its source id; the displayed label comes from the template at export time.
     chronology: m.chronology.filter((c) => c.status === 'confirmed')

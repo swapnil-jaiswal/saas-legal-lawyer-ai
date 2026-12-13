@@ -142,6 +142,8 @@ const ANY_APOSTROPHE = '[\'\\u2018\\u2019\\u02bc`\\u00b4]';
 const matchForm = (text: string): string =>
   text.normalize('NFC').replace(JOINER, '').replace(APOSTROPHE, "'").replace(SEPARATOR_RUN, ' ').trim();
 const keyOf = (text: string): string => matchForm(text).toLowerCase();
+/** The form in which two spellings of one name are compared: case, spacing, joiners and address separators folded. */
+export const compareForm = (text: string): string => keyOf(text);
 
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 
@@ -337,8 +339,9 @@ export function findUnmasked(text: string, map: MaskMap): string[] {
 // Matching is whole-word, case-insensitive, longest first, on NFC text on both sides; the words of a name may be
 // joined by whitespace or by '.', '-', '_' or '/', and a mark or a zero-width joiner never ends a word.
 // The possessive 's stays outside the token; unmask restores the first entry for each token.
-// n = 1.. over ALL parties by order; aliases share the token; blank names and aliases are skipped. A relative named
-// inside an entry ("s/o", "w/o") follows after the last party with a number of their own.
+// n = 1.. over the parties the advocate registered, in register order; aliases share the token; blank names and aliases
+// are skipped. A relative named inside an entry ("s/o", "w/o") follows after the last party with a number of their own,
+// and a hidden word (hiddenWords.ts) comes after every one of them, masked whole.
 // The same map feeds maskDeep and the last guard (findUnmasked); the guard is the stronger of the two, so what the
 // masker cannot reach is still refused.
 const TITLE = '(?:the|shri|sri|shree|smt|shrimati|srimati|km|kumari|mr|mrs|ms|miss|dr|prof|late|master|adv|justice|\u0936\u094d\u0930\u0940|\u0936\u094d\u0930\u0940\u092e\u0924\u0940|\u0938\u094d\u0935|\u0921\u0949|\u0915\u0941\u092e\u093e\u0930\u0940)';
@@ -429,9 +432,14 @@ const addressesIn = (typed: string): string[] =>
   collapse(typed).split(ADDRESS).slice(1).map((part) => (part.split(/[\s,]+aged\s/iu)[0] ?? '').replace(/[),.\s]+$/u, '').trim())
     .filter((part) => /\p{N}/u.test(part) && part.split(' ').length >= 2);
 
-export function buildMaskMapFromParties(parties: Pick<Party, 'id' | 'name' | 'aliases' | 'order'>[]): MaskMap;
-export function buildMaskMapFromParties(parties: Pick<Party, 'id' | 'name' | 'aliases' | 'order'>[]): MaskMap {
-  const ordered = parties.slice().sort((a, b) => a.order - b.order);
+export function buildMaskMapFromParties(parties: Pick<Party, 'id' | 'name' | 'aliases' | 'order' | 'hidden'>[]): MaskMap;
+export function buildMaskMapFromParties(parties: Pick<Party, 'id' | 'name' | 'aliases' | 'order' | 'hidden'>[]): MaskMap {
+  // The parties the advocate registered come first, in register order, then the relatives named inside their entries,
+  // then the hidden words, in the order they were hidden, whatever order number one is stored with. A hidden word
+  // therefore takes a number past every party and every relative, so hiding a word never moves a real party's token:
+  // the numbers the model reads stay the same.
+  const ordered = parties.slice().sort((a, b) => (a.hidden === true ? 1 : 0) - (b.hidden === true ? 1 : 0) || a.order - b.order);
+  const real = ordered.filter((party) => party.hidden !== true);
   const entries: MaskEntry[] = [];
   const seen = new Set<string>();
   const add = (raw: string, token: string): boolean => {
@@ -446,15 +454,21 @@ export function buildMaskMapFromParties(parties: Pick<Party, 'id' | 'name' | 'al
   // The main name of every party comes first: unmask puts back the first entry of a token, and another name worked out
   // from one party's field never takes the name of another party.
   // Two parties with one main name ("Union of India through ...") stay apart where the text gives the whole field.
-  ordered.forEach((party, index) => {
+  real.forEach((party, index) => {
     if (!add(ownNamesIn(party.name ?? '')[0] ?? '', tokenFor(index + 1))) add(party.name ?? '', tokenFor(index + 1));
   });
-  ordered.forEach((party, index) => { for (const raw of typedOf(party).flatMap(ownNamesIn)) add(raw, tokenFor(index + 1)); });
+  real.forEach((party, index) => { for (const raw of typedOf(party).flatMap(ownNamesIn)) add(raw, tokenFor(index + 1)); });
   // A relative who is no party gets a number of their own after the parties, so they stay hidden and stay themselves.
-  let next = ordered.length + 1;
-  for (const raw of [...ordered.flatMap(typedOf).flatMap(relativesIn), ...ordered.flatMap(typedOf).flatMap(throughIn),
-    ...ordered.flatMap(typedOf).flatMap(addressesIn)]) {
+  let next = real.length + 1;
+  for (const raw of [...real.flatMap(typedOf).flatMap(relativesIn), ...real.flatMap(typedOf).flatMap(throughIn),
+    ...real.flatMap(typedOf).flatMap(addressesIn)]) {
     if (add(raw, tokenFor(next))) next += 1;
+  }
+  // A hidden word is masked whole, word for word as the advocate hid it, and never split into the names it holds: its
+  // number comes after every party and every relative, so no other token of the map moves.
+  for (const party of ordered) {
+    if (party.hidden !== true) continue;
+    for (const raw of typedOf(party)) if (add(raw, tokenFor(next))) next += 1;
   }
   return { entries };
 }
@@ -589,7 +603,7 @@ export function previewMask(text: string, map: MaskMap): MaskPreview {
 
 const HONORIFICS = new Set(['shri', 'sri', 'smt', 'mr', 'mrs', 'ms', 'dr', 'prof', 'late', 'master']);
 // Words that are capitalized by grammar, not because they name a person.
-const NOT_A_NAME = new Set([
+export const NOT_A_NAME = new Set([
   'the', 'a', 'an', 'and', 'or', 'nor', 'not', 'no', 'of', 'in', 'on', 'at', 'to', 'for', 'from', 'by', 'with', 'as',
   'is', 'are', 'was', 'were', 'be', 'been', 'being', 'has', 'have', 'had', 'do', 'does', 'did', 'shall', 'will', 'would',
   'should', 'may', 'might', 'must', 'can', 'could', 'this', 'that', 'these', 'those', 'it', 'its', 'he', 'she', 'they',
@@ -611,6 +625,37 @@ const NOT_A_NAME = new Set([
 
 const baseWord = (word: string): string => word.replace(/[.'’.-]+$/u, '').toLowerCase();
 
+// A job title or an office. A run of capitalised words may begin with one or more of them ("Assistant Teacher Zorvan
+// Quillfeather" is the name "Zorvan Quillfeather"), and a run made only of them names nobody. A title word that is
+// also a common Indian surname is never here (Chaudhary, Patwari, Munshi, Vakil): stripping it could leave a run too
+// short to offer, and a missed real name is worse than an extra suggestion. The one list serves the suggestions and
+// the word an advocate may hide, so a word refused here is refused in both places.
+export const JOB_TITLES: ReadonlySet<string> = new Set([
+  'assistant', 'deputy', 'additional', 'joint', 'senior', 'junior', 'sub', 'head', 'chief', 'principal', 'vice',
+  'general', 'executive', 'medical', 'zonal', 'regional', 'circle', 'centre', 'center', 'unit',
+  'teacher', 'lecturer', 'professor', 'headmaster', 'headmistress', 'officer', 'engineer', 'doctor', 'nurse', 'clerk',
+  'cashier', 'accountant', 'typist', 'stenographer', 'peon', 'constable', 'inspector', 'collector',
+  'magistrate', 'registrar', 'superintendent', 'commissioner', 'director', 'manager', 'secretary', 'treasurer',
+  'convener', 'convenor', 'member', 'chairman', 'chairperson', 'president', 'administrator', 'controller', 'commandant',
+  'supervisor', 'technician', 'operator', 'foreman', 'surveyor', 'pharmacist', 'attendant', 'watchman', 'instructor',
+  'librarian', 'warden', 'counsellor', 'counselor',
+  'office', 'department', 'division', 'branch', 'directorate', 'corporation', 'board', 'council', 'commission',
+  'authority', 'institute', 'institution', 'committee', 'society', 'trust', 'factory', 'mill', 'workshop', 'godown',
+  'depot', 'store',
+]);
+
+// The months, in the spellings a date is written with. A month is no name to hide: it would mask every date.
+const MONTHS: ReadonlySet<string> = new Set([
+  'january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november',
+  'december', 'jan', 'feb', 'mar', 'apr', 'jun', 'jul', 'aug', 'sept', 'sep', 'oct', 'nov', 'dec',
+]);
+
+/** A word that names no place, no office and nobody: an ordinary word, a month or a job title. */
+export const isCommonWord = (word: string): boolean => {
+  const key = keyOf(word);
+  return NOT_A_NAME.has(key) || MONTHS.has(key) || JOB_TITLES.has(key);
+};
+
 // local heuristic; output never leaves the browser
 export function suggestNames(text: string): string[];
 export function suggestNames(text: string): string[] {
@@ -622,7 +667,14 @@ export function suggestNames(text: string): string[] {
   const flush = (): void => {
     let words = run;
     run = [];
-    if (words.length > 0 && HONORIFICS.has(baseWord(words[0]!.word))) words = words.slice(1);
+    // A title or an office at the front of a run is not part of the name it introduces: "Assistant Teacher Zorvan
+    // Quillfeather" offers "Zorvan Quillfeather". A run made only of titles names nobody and is dropped; a run that
+    // holds any other word is kept whole, because a missed real name is worse than an extra suggestion.
+    while (words.length > 0) {
+      const first = baseWord(words[0]!.word);
+      if (!HONORIFICS.has(first) && !JOB_TITLES.has(first)) break;
+      words = words.slice(1);
+    }
     if (words.length < 2) return;
     const name = words.map((w) => w.word).join(' ');
     const key = name.toLowerCase();
@@ -703,15 +755,19 @@ const isNameWord = (word: string): boolean => {
 /**
  * The single words of a registered name that still stand, as whole words, in masked text, so the advocate can hide
  * each one before it is sent. Four letters at least, three in Devanagari; never a title, an ordinary word, a word of
- * an office or anything inside a placeholder. One pair per party and word, in the order of the text, the word spelled
- * as the register spells it. Local only: the answer is read on screen and never sent, stored or logged.
+ * an office or anything inside a placeholder. A hidden word is no name of a person and no word of it is ever named.
+ * One pair per party and word, in the order of the text, the word spelled as the register spells it. Local only: the
+ * answer is read on screen and never sent, stored or logged.
  */
-export function visibleNameParts(masked: string, parties: Pick<Party, 'id' | 'name' | 'aliases'>[]): VisibleNamePart[];
-export function visibleNameParts(masked: string, parties: Pick<Party, 'id' | 'name' | 'aliases'>[]): VisibleNamePart[] {
+export function visibleNameParts(masked: string, parties: Pick<Party, 'id' | 'name' | 'aliases' | 'hidden'>[]): VisibleNamePart[];
+export function visibleNameParts(masked: string, parties: Pick<Party, 'id' | 'name' | 'aliases' | 'hidden'>[]): VisibleNamePart[] {
   if (masked === '') return [];
   // word key -> the parties whose name holds it, each with the register's own spelling of the word
   const owners = new Map<string, Map<string, string>>();
   for (const party of parties) {
+    // A hidden word is no name of a person (hiddenWords.ts): it is masked as one whole phrase, so a single word of it
+    // left elsewhere in the text ("the Vidyalaya bell") is never offered as the visible part of a name.
+    if (party.hidden === true) continue;
     for (const raw of [party.name, ...party.aliases]) {
       for (const match of (raw ?? '').matchAll(WORD_RUN)) {
         const word = match[0];
