@@ -451,7 +451,9 @@ describe('a hidden phrase that overlaps a name', () => {
   // What is left may be one letter, or the middle of a word, or words grown together with others.
   it.each([['Zorvan Q.', ['Zentapur Zorvan'], 'Zentapur Zorvan, Q signed.'],
     ['Zorvan Quillfeather', ['span'], 'See reZorvan<span></span>QuillfeatherAffidavit.pdf now.'],
-    ['Quillfeather', ['Quill', 'ther'], 'Then Quill-\nfea-\nther met.']])(
+    ['Quillfeather', ['Quill', 'ther'], 'Then Quill-\nfea-\nther met.'],
+    ['Zorvan Quillfeather', ['Zorvan', 'Quillfeather'], 'See reZorvan<span></span>Quillfeather, Zorvan, Quillfeather met.'],
+    ['Zorvan Quillfeather', ['Zorvan', 'Quillfeather'], 'Then Zorvan, Quillfeather, Zorvan<b></b>Quillfeatherton met.']])(
     'with party %j and hidden %j refuses %j, whatever is left', (name, words, text) => {
       const real = [party('a', 'petitioner', 1, name)]
       const before = buildMaskMapFromParties(real)
@@ -463,7 +465,8 @@ describe('a hidden phrase that overlaps a name', () => {
 
   it('lets a name go that several hidden words hold between them, also inside a request', () => {
     const map = buildMaskMapFromParties([party('a', 'petitioner', 1, 'Zorvan Quillfeather'), hidden('h1', 2, 'Zorvan'), hidden('h2', 3, 'Quillfeather')])
-    for (const text of ['Then Zorvan, Quillfeather met.', 'Then Zorvan;\n"Quillfeather" met.', '<b>Zorvan,</b> <b>Quillfeather</b>']) {
+    for (const text of ['Then Zorvan, Quillfeather met.', 'Then Zorvan;\n"Quillfeather" met.', '<b>Zorvan,</b> <b>Quillfeather</b>',
+      'Then Zorvan [ ] Quillfeather met.', 'Zorvan, Quillfeather; Zorvan, Quillfeather met.']) {
       expect(findUnmasked(mask(text, map), map), text).toEqual([])
       expect(findUnmasked(JSON.stringify({ t: mask(text, map) }), map), text).toEqual([])
     }

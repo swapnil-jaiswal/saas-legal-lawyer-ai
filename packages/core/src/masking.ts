@@ -387,8 +387,32 @@ const BEFORE_TOKEN = /([\p{L}\p{M}]+)[^\p{L}\p{N}]{0,12}$/u;
 const AFTER_TOKEN = /^[^\p{L}\p{N}]{0,12}([\p{L}\p{M}]+)/u;
 
 // Tokens with nothing typed between them but marks, spaces, line ends as a request writes them, and tags.
-const BETWEEN_TOKENS = '(?:\\\\(?:u[0-9a-fA-F]{4}|[bfnrt"\\\\/])|</?[a-zA-Z][^<>\\[\\]]{0,200}>|&nbsp;|[^\\p{L}\\p{N}\\[\\]\\\\])*';
+const BETWEEN_TOKENS = '(?:\\\\(?:u[0-9a-fA-F]{4}|[bfnrt"\\\\/])|</?[a-zA-Z][^<>\\[\\]]{0,200}>|&nbsp;|\\[(?!\\[PARTY_)|[^\\p{L}\\p{N}\\[\\\\])*';
 const TOKENS_TOGETHER = new RegExp(`\\[\\[PARTY_\\d+\\]\\](?:${BETWEEN_TOKENS}\\[\\[PARTY_\\d+\\]\\])*`, 'gu');
+
+/**
+ * A run of tokens with each stretch that holds the whole name taken out, and only that stretch: the shortest one, so a
+ * token before or after it is still read together with the words typed beside it.
+ */
+const withoutWhole = (run: string, holds: (part: string) => boolean): string => {
+  if (!holds(run)) return run;
+  const tokens = [...run.matchAll(TOKEN_REFERENCE)].map((match) => ({ from: match.index ?? 0, to: (match.index ?? 0) + match[0].length }));
+  let out = '';
+  let written = 0;
+  let first = 0;
+  for (let last = 0; last < tokens.length; last += 1) {
+    const end = tokens[last]!.to;
+    // No name is longer than this many hidden words, so a long list of tokens stays quick to read.
+    first = Math.max(first, last - 11);
+    if (!holds(run.slice(tokens[first]!.from, end))) continue;
+    let start = first;
+    while (start < last && holds(run.slice(tokens[start + 1]!.from, end))) start += 1;
+    out += run.slice(written, tokens[start]!.from) + APART;
+    written = end;
+    first = last + 1;
+  }
+  return out + run.slice(written);
+};
 
 /** True when a word of the name, or a piece of one beside a hidden word, can be read in the masked text. */
 const partlyRead = (name: string, text: string, hidden: ReadonlySet<string>): boolean => {
@@ -431,8 +455,8 @@ const besideHidden = (text: string, map: MaskMap): string[] => {
     // Where hidden words that stand together hold the whole name between them, they stay tokens. Found all the same,
     // the name runs out of them into what was typed, if only by one letter.
     const only: MaskMap = { entries: names.entries.filter((entry) => entry.original === name) };
-    const left = text.replace(TOKENS_TOGETHER, (run) => (namesIn(restore(run), only).length > 0 ? APART : restore(run)));
-    return namesIn(left, only).length > 0;
+    const left = text.replace(TOKENS_TOGETHER, (run) => withoutWhole(run, (part) => namesIn(restore(part), only).length > 0));
+    return namesIn(restore(left), only).length > 0;
   });
 };
 

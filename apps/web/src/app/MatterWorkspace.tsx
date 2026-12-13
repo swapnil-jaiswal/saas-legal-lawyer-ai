@@ -44,7 +44,7 @@ import { paragraphLabels } from '@arzi/core/paragraphLabels';
 import { findContradictions } from '@arzi/core/consistency';
 import { answerQuestion, markStale } from '@arzi/core/matterOps';
 import { annexureLabelMaker, annexureReferences, annexuresToRead, highestNumber, numberAnnexures } from '@arzi/core/annexures';
-import { buildMaskMap, buildMaskMapFromParties, findUnmasked, mask, maskDeep, previewMask, suggestNames, unmaskDeep, visibleNameParts } from '@arzi/core/masking';
+import { buildMaskMap, buildMaskMapFromParties, compareForm, findUnmasked, mask, maskDeep, previewMask, suggestNames, unmaskDeep, visibleNameParts } from '@arzi/core/masking';
 import { addHiddenWord, hiddenWordsOf, realParties, removeHiddenWord, suggestPlaces, withRealParties } from '@arzi/core/hiddenWords';
 import type { HideProblem } from '@arzi/core/hiddenWords';
 import type { ImportResult } from '@arzi/core/export';
@@ -53,7 +53,7 @@ import { compareQuotation, stripUnlisted, validateCiteMarkers } from '@arzi/core
 import { citeOccurrences, identityFromMeta, overallStatus, propositionFor } from '@arzi/core/checks';
 import { extractQuotations } from '@arzi/core/quotation';
 import { bumpVersion } from '@arzi/core/drafts';
-import type { CallResult, DraftStore } from '../contract';
+import type { BuildOutgoing, CallResult, DraftStore } from '../contract';
 import { createModelClient } from '../drafting/modelClient';
 import { buildOutgoing } from '../drafting/outgoing';
 import { runExtract } from '../drafting/runExtract';
@@ -112,9 +112,9 @@ export type WorkspaceTab = 'entry' | 'preview' | 'sections' | 'questions' | 'aut
  * A word the advocate hid is never a party: the real parties keep their own order numbers, which decide their tokens,
  * and the hidden words come after them with numbers of their own.
  */
-/** Every name, alias and hidden word of a register, as the advocate typed it. */
-const registerNamesOf = (parties: readonly Party[]): string[] =>
-  parties.flatMap((party) => [party.name, ...party.aliases]).map((name) => name.trim()).filter((name) => name !== '');
+/** Every name the mask map of a register hides, in the form names are compared in. */
+const maskedNames = (parties: readonly Party[]): string[] =>
+  buildMaskMapFromParties([...parties]).entries.map((entry) => compareForm(entry.original));
 const highestOrder = (parties: readonly Party[]): number =>
   parties.reduce((highest, party) => Math.max(highest, party.order), 0);
 const realFirstThenHidden = (real: readonly Party[], hidden: readonly Party[]): Party[] =>
@@ -401,7 +401,12 @@ function WorkspaceScreen(p: MatterWorkspaceProps) {
       </div>
       )}
 
-      {loadFailed ? <p role="alert">{t('workspace.load_failed')}</p> : null}
+      {loadFailed ? (
+        <>
+          <p role="alert">{t('workspace.load_failed')}</p>
+          <button type="button" onClick={p.onClose}>{t('workspace.close')}</button>
+        </>
+      ) : null}
       {loadFailed || initial !== null ? null : <p role="status">{t('workspace.opening')}</p>}
       {initial === null ? null : (
         <WorkspaceBody key={initial.meta.id} props={p} initial={initial} tab={tab} onTab={showTab}
@@ -452,25 +457,32 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     bindingRef.current?.close();
   }, []);
 
+  // Each body is kept with the names it was masked with, so a body made a while ago (a long run of citation checks) is
+  // held against its own names and never against the ones on screen when it is sent.
+  const madeWith = useRef(new WeakMap<object, ReadonlySet<string>>());
+  const build = useCallback<BuildOutgoing>((op, request, map) => {
+    const built = buildOutgoing(op, request, map);
+    if (built.ok) madeWith.current.set(built.body, new Set(map.entries.map((entry) => compareForm(entry.original))));
+    return built;
+  }, []);
   // Set once the draft is read, further down. A refused request says why in the interface language.
-  const registerIsCurrent = useRef<() => Promise<boolean>>(async () => false);
+  const registerIsCurrent = useRef<(names: ReadonlySet<string>) => Promise<boolean>>(async () => false);
   const langRef = useRef(uiLang);
   langRef.current = uiLang;
-  const ifCurrent = useCallback(async <T,>(send: () => Promise<CallResult<T>>): Promise<CallResult<T>> => {
-    if (await registerIsCurrent.current()) return send();
+  const ifCurrent = useCallback(async <T,>(body: object, send: () => Promise<CallResult<T>>): Promise<CallResult<T>> => {
+    const names = madeWith.current.get(body);
+    if (names !== undefined && await registerIsCurrent.current(names)) {
+      const result = await send();
+      onRelayCallRef.current();
+      return result;
+    }
     return { ok: false, status: 0, code: 'unmasked_name', message: translate(langRef.current, 'workspace.msg.register_moved'),
       retryable: true };
   }, []);
 
   const model = useMemo(() => {
     const inner = createModelClient({ baseUrl: relayBaseUrl, getIdToken: () => binding.token(), fetchImpl: guardedFetch });
-    return {
-      call: async (body: Parameters<typeof inner.call>[0]) => {
-        const result = await ifCurrent(() => inner.call(body));
-        onRelayCallRef.current();
-        return result;
-      },
-    };
+    return { call: (body: Parameters<typeof inner.call>[0]) => ifCurrent(body, () => inner.call(body)) };
   }, [relayBaseUrl, guardedFetch, binding, ifCurrent]);
 
   const ik = useMemo(() => {
@@ -480,10 +492,10 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
       return result;
     });
     return {
-      search: (body: Parameters<typeof inner.search>[0]) => wrap(() => ifCurrent(() => inner.search(body))),
+      search: (body: Parameters<typeof inner.search>[0]) => ifCurrent(body, () => inner.search(body)),
       meta: (body: Parameters<typeof inner.meta>[0]) => wrap(() => inner.meta(body)),
       doc: (body: Parameters<typeof inner.doc>[0]) => wrap(() => inner.doc(body)),
-      fragment: (body: Parameters<typeof inner.fragment>[0]) => wrap(() => ifCurrent(() => inner.fragment(body))),
+      fragment: (body: Parameters<typeof inner.fragment>[0]) => ifCurrent(body, () => inner.fragment(body)),
     };
   }, [relayBaseUrl, guardedFetch, binding, ifCurrent]);
 
@@ -552,32 +564,30 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   const { storedVersions } = p;
   const registerHere = useRef(matter.parties);
   registerHere.current = matter.parties;
-  /** False when the stored register holds a name or a hidden word that is not among `here`, or cannot be read. */
-  const holdsStoredNames = useCallback(async (here: readonly Party[]): Promise<boolean> => {
+  /** False when the stored register masks a name or a hidden word that is not among `names`, or cannot be read. */
+  const holdsStoredNames = useCallback(async (names: ReadonlySet<string>): Promise<boolean> => {
     const record = await store.get(recordId());
     // A draft that is gone has no register of its own any more: this editor holds the only one.
     if (record === null || record.meta.deleted) return true;
     const read = readMatter(record.body);
-    if (!read.ok) return false;
-    const known = new Set(registerNamesOf(here));
-    return registerNamesOf(read.matter.parties).every((name) => known.has(name));
+    return read.ok && maskedNames(read.matter.parties).every((name) => names.has(name));
   }, [store, recordId]);
   useEffect(() => {
     if (storedVersions === undefined) return undefined;
     let left = false;
-    void holdsStoredNames(registerHere.current).then((holds) => (left || holds ? undefined : takeUpStored())).catch(() => {
-      // A store that cannot be read is met again before anything is sent (registerIsCurrent).
-    });
+    void holdsStoredNames(new Set(maskedNames(registerHere.current)))
+      .then((holds) => (left || holds ? undefined : takeUpStored())).catch(() => {
+        // A store that cannot be read is met again before anything is sent (registerIsCurrent).
+      });
     return () => { left = true; };
   }, [storedVersions, holdsStoredNames, takeUpStored]);
-  // Asked before every request that carries text, whatever made it: a body made from a register that lacks a stored
-  // name or hidden word is not sent. The names are the ones the body was made with, read before anything is waited for.
-  registerIsCurrent.current = async (): Promise<boolean> => {
-    const madeWith = registerHere.current;
+  // Asked before every request that carries text: a body that was not masked with a name or hidden word the stored
+  // register holds is not sent.
+  registerIsCurrent.current = async (names): Promise<boolean> => {
     try {
       // A name changed here a moment ago is stored first, so the stored register is the newest one.
       await writeTyped();
-      if (await holdsStoredNames(madeWith)) return true;
+      if (await holdsStoredNames(names)) return true;
       void takeUpStored();
       return false;
     } catch {
@@ -653,7 +663,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     runExtractFn: runExtract,
     core: draftingCore,
     client: model,
-    deps: { build: buildOutgoing, now, newId },
+    deps: { build, now, newId },
     passageText: (authorityId, passageId) => passageLookup.current?.passageFor(authorityId, passageId) ?? null,
     passageState: (authorityId, passageId) => passageLookup.current?.passageStateOf(authorityId, passageId) ?? 'unread',
     // The version whose words are on screen is the one an answer is written into, and a body for this workspace may
@@ -669,7 +679,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     matter,
     ik,
     model,
-    build: buildOutgoing,
+    build,
     core: checksCore,
     runChecksFn: runChecks,
     cache: cacheRef.current,

@@ -482,6 +482,43 @@ describe('MatterWorkspace: authorities and the download gate', () => {
     }
   }, 40_000);
 
+  it('sends no support check that began before another device hid a word in its sentence', async () => {
+    cleanup();
+    const place = 'Zentapur school';
+    const stored = await authMatterFor(`The order of the ${place} is void for want of notice. {{cite:a1#ps1}}`);
+    const fake = fakeStore([record({ id: 'd1' }, stored)]);
+    const f = ikFetch();
+    const view = (storedVersions: string) => (
+      <MatterWorkspace draftId="d1" store={fake.store} storedVersions={storedVersions} deviceId={DEVICE} templates={[DEFAULT_TEMPLATE]}
+        relayBaseUrl="https://relay.example.com" getIdToken={() => 'fake-id-token'} accountKey="sub-0001" fetchImpl={f.impl}
+        now={() => NOW} newId={() => `id-${++idn}`} onRelayCall={() => undefined} onClose={() => undefined} />
+    );
+    const { rerender } = render(view('1'));
+    await openAuthorities();
+    const press = await screen.findByRole('button', { name: 'Check support' });
+    await waitFor(() => expect((press as HTMLButtonElement).disabled).toBe(false));
+    // The run takes its names when it begins and then reads the passage's fingerprint; it is held there.
+    let open = (): void => undefined;
+    const wait = new Promise<void>((done) => { open = done; });
+    const digest = crypto.subtle.digest.bind(crypto.subtle);
+    const held = vi.spyOn(crypto.subtle, 'digest').mockImplementation(async (...args) => { await wait; return digest(...args); });
+    try {
+      await act(async () => { fireEvent.click(press); await new Promise((done) => setTimeout(done, 50)); });
+      expect(held).toHaveBeenCalled();
+      // A sync stores a register that hides the place, and the editor takes it up while the run waits.
+      const row = fake.rows.get('d1')!;
+      fake.rows.set('d1', { ...row, meta: { ...row.meta, versions: { ...row.meta.versions, other: 1 } },
+        body: { ...stored, parties: [...parties, { id: 'h9', role: 'other_person', order: 3, name: place, aliases: [], description: '', hidden: true }] } as unknown as DraftRecord['body'] });
+      rerender(view('2'));
+      await act(async () => { await new Promise((done) => setTimeout(done, 200)); });
+      await act(async () => { open(); await new Promise((done) => setTimeout(done, 500)); });
+    } finally {
+      held.mockRestore();
+    }
+    expect(f.calls.filter((call) => call.url.endsWith('/v1/model'))).toHaveLength(0);
+    for (const call of f.calls) expect(call.body).not.toContain('Zentapur');
+  });
+
   it('lapses the confirmation when one word of that sentence changes', async () => {
     cleanup();
     const confirmed = 'The order is void for want of notice. {{cite:a1#ps1}}';
