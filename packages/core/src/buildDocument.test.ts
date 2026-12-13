@@ -7,6 +7,7 @@ import { COURT_TEMPLATE_DATA } from './templateData'
 import type { CourtTemplateV1, EmphasisUse } from './courtFormat'
 import type { Annexure, MatterBodyV1, SectionDraft, SectionId, DocumentId } from './matter'
 import type { CaseDocument, DocBlock, DocCell, DocParagraph, DocTable } from './document'
+import type { AuthorityEntry, CitationConfirmation } from './citations'
 import type { BuildIndexPlanFn, BuildPartFn, ResolveExportRefsFn } from './signatures45'
 import type { PartValues } from './export'
 import type { PaperSize } from './types'
@@ -469,6 +470,155 @@ describe('buildCaseDocument: text that no slot prints is reported', () => {
         paragraphs: [{ id: 'v1', text: '   ', factIds: [], basis: null }] }] }
     const doc = build({ m, d: realDeps() })
     expect(doc.warnings.filter((w) => w.code === 'section_not_printed')).toEqual([])
+  })
+})
+
+// ---- the stored time of each confirmation, carried with the document --------------------------------------------
+
+// A citation is put together from parts, as the worker rules ask of any citation written in a test.
+const CITE = ['(2031)', '4', 'ZQX', '912'].join(' ')
+const CITE_LATER = ['(2032)', '1', 'ZQX', '77'].join(' ')
+
+const authorityEntry = (id: string, ikDocId: string, citation: string): AuthorityEntry => ({
+  authority: { id, ikDocId, title: 'Made-up judgment on seed licences', citation, court: 'Made-up High Court',
+    date: '2031-05-04', fetchedAt: NOW },
+  source: 'search', addedAt: NOW, identity: 'found',
+  passages: [{ id: 'ps1', start: 0, end: 12, sha256: 'aa'.repeat(32) }],
+})
+
+const confirmationOf = (o: { paragraphId: string; authorityId: string } & Partial<CitationConfirmation>): CitationConfirmation => ({
+  key: `${o.paragraphId}:${o.authorityId}#ps1:0`, passageId: 'ps1', ikDocId: 'made-up-1',
+  confirmedAt: '2030-01-05T06:07:08.000Z',
+  paragraphHash: 'bb'.repeat(32), propositionHash: 'cc'.repeat(32), passageHash: 'dd'.repeat(32),
+  ...o,
+})
+
+// A matter whose facts and grounds each print one citation from the list, and nothing is confirmed yet.
+const citingMatter = (): MatterBodyV1 => {
+  const m = fullMatter({ authorities: [authorityEntry('au1', 'made-up-1', CITE), authorityEntry('au2', 'made-up-2', CITE_LATER)] })
+  m.sections.facts = sec('facts', [['f1', 'Invented fact citing {{cite:au1#ps1}} here.']])
+  m.sections.grounds = sec('grounds', [['g1', 'Invented ground citing {{cite:au2#ps1}} here.']])
+  return m
+}
+
+describe('buildCaseDocument: the time of a confirmation travels with the document', () => {
+  it('lists each printed citation that is confirmed, in the order the file prints it, with its stored time', () => {
+    const m = citingMatter()
+    // The confirmations are given in the other order, so the answer comes from printing, not from the stored order.
+    m.confirmations = [
+      confirmationOf({ paragraphId: 'g1', authorityId: 'au2', ikDocId: 'made-up-2', confirmedAt: '2030-01-06T00:00:00.000Z' }),
+      confirmationOf({ paragraphId: 'f1', authorityId: 'au1' }),
+    ]
+    const doc = build({ m, d: realDeps() })
+    const printed = paras(doc).map(textOf).join('\n')
+    expect(printed).toContain(CITE)
+    expect(printed).toContain(CITE_LATER)
+    expect(doc.confirmedCitations).toEqual([
+      { citation: CITE, confirmedAt: '2030-01-05T06:07:08.000Z' },
+      { citation: CITE_LATER, confirmedAt: '2030-01-06T00:00:00.000Z' },
+    ])
+  })
+
+  it('takes the order inside one paragraph from the printing, not from the confirmations', () => {
+    const m = citingMatter()
+    m.sections.facts = sec('facts', [['f1', 'First {{cite:au2#ps1}}, then {{cite:au1#ps1}}.']])
+    m.confirmations = [
+      confirmationOf({ paragraphId: 'f1', authorityId: 'au1' }),
+      confirmationOf({ paragraphId: 'f1', authorityId: 'au2', ikDocId: 'made-up-2', confirmedAt: '2030-01-07T00:00:00.000Z' }),
+    ]
+    expect(build({ m, d: realDeps() }).confirmedCitations).toEqual([
+      { citation: CITE_LATER, confirmedAt: '2030-01-07T00:00:00.000Z' },
+      { citation: CITE, confirmedAt: '2030-01-05T06:07:08.000Z' },
+    ])
+  })
+
+  it('lists a citation printed twice once for each time it prints', () => {
+    const m = citingMatter()
+    m.sections.facts = sec('facts', [['f1', 'One {{cite:au1#ps1}} and two {{cite:au1#ps1}} in one paragraph.']])
+    m.confirmations = [confirmationOf({ paragraphId: 'f1', authorityId: 'au1' })]
+    expect(build({ m, d: realDeps() }).confirmedCitations).toEqual([
+      { citation: CITE, confirmedAt: '2030-01-05T06:07:08.000Z' },
+      { citation: CITE, confirmedAt: '2030-01-05T06:07:08.000Z' },
+    ])
+  })
+
+  it('leaves a printed citation out when no confirmation of that paragraph, authority and passage stands', () => {
+    const cases: [string, CitationConfirmation[], CitationConfirmation | null][] = [
+      ['no confirmation at all', [], null],
+      ['a confirmation of another paragraph', [confirmationOf({ paragraphId: 'f2', authorityId: 'au1' })], null],
+      ['a confirmation of another authority', [confirmationOf({ paragraphId: 'f1', authorityId: 'au9' })], null],
+      ['a confirmation of another passage', [confirmationOf({ paragraphId: 'f1', authorityId: 'au1', passageId: 'ps9',
+        key: 'f1:au1#ps9:0' })], null],
+      ['a confirmation that names another judgment', [confirmationOf({ paragraphId: 'f1', authorityId: 'au1',
+        ikDocId: 'made-up-9' })], null],
+    ]
+    for (const [why, confirmations] of cases) {
+      const m = citingMatter()
+      m.confirmations = confirmations
+      expect(build({ m, d: realDeps() }).confirmedCitations, why).toBeUndefined()
+    }
+  })
+
+  it('carries no field at all when nothing is confirmed, so a plain file gains nothing', () => {
+    const doc = build({ m: citingMatter(), d: realDeps() })
+    expect('confirmedCitations' in doc).toBe(false)
+  })
+
+  it('never lists the blank a marker prints when it names no authority on the list', () => {
+    const m = citingMatter()
+    m.sections.facts = sec('facts', [['f1', 'Invented fact citing {{cite:au9#ps1}} here.']])
+    m.confirmations = [confirmationOf({ paragraphId: 'f1', authorityId: 'au9', ikDocId: 'made-up-9' })]
+    const doc = build({ m, d: realDeps() })
+    expect(paras(doc).map(textOf).join('\n')).not.toContain(CITE)
+    expect(doc.confirmedCitations).toBeUndefined()
+  })
+
+  it('lists only the confirmed citation of a paragraph that prints three', () => {
+    const m = citingMatter()
+    m.sections.facts = sec('facts', [['f1', 'A {{cite:au1#ps1}}, B {{cite:au2#ps1}}, C {{cite:au1#ps2}}.']])
+    m.confirmations = [confirmationOf({ paragraphId: 'f1', authorityId: 'au2', ikDocId: 'made-up-2',
+      confirmedAt: '2030-01-08T00:00:00.000Z' })]
+    expect(build({ m, d: realDeps() }).confirmedCitations).toEqual([
+      { citation: CITE_LATER, confirmedAt: '2030-01-08T00:00:00.000Z' },
+    ])
+  })
+
+  it('carries the citation exactly as the list prints it, characters and all', () => {
+    const odd = 'Report & <Commentary> "of 2031"'
+    const m = citingMatter()
+    m.authorities = [authorityEntry('au1', 'made-up-1', odd), authorityEntry('au2', 'made-up-2', CITE_LATER)]
+    m.confirmations = [confirmationOf({ paragraphId: 'f1', authorityId: 'au1' })]
+    const doc = build({ m, d: realDeps() })
+    expect(paras(doc).map(textOf).join('\n')).toContain(odd)
+    expect(doc.confirmedCitations).toEqual([{ citation: odd, confirmedAt: '2030-01-05T06:07:08.000Z' }])
+  })
+
+  it('lists nothing for a confirmed citation that only the other document prints', () => {
+    const m = citingMatter()
+    m.sections.stay_application = sec('stay_application', [['s1', 'Invented stay citing {{cite:au1#ps1}} here.']])
+    m.confirmations = [confirmationOf({ paragraphId: 's1', authorityId: 'au1' })]
+    const petition = build({ m, d: realDeps() })
+    expect(paras(petition).map(textOf).join('\n')).not.toContain('Invented stay citing')
+    expect(petition.confirmedCitations).toBeUndefined()
+    // The stay document does print it, so there the time travels.
+    expect(build({ m, document: 'stay', d: realDeps() }).confirmedCitations).toEqual([
+      { citation: CITE, confirmedAt: '2030-01-05T06:07:08.000Z' },
+    ])
+  })
+
+  it('reads a matter whose confirmations field is not a list without failing', () => {
+    for (const broken of [undefined, null, {}, 'none'] as unknown[]) {
+      const m = citingMatter()
+      m.confirmations = broken as never
+      expect(build({ m, d: realDeps() }).confirmedCitations, String(broken)).toBeUndefined()
+    }
+  })
+
+  it('lists a citation whose confirmation stands even when its time is not a timestamp the app wrote', () => {
+    const m = citingMatter()
+    m.confirmations = [confirmationOf({ paragraphId: 'f1', authorityId: 'au1', confirmedAt: 'not a time' })]
+    // The stored value is copied, never parsed: the file says what the matter holds, and escaping is the writer's job.
+    expect(build({ m, d: realDeps() }).confirmedCitations).toEqual([{ citation: CITE, confirmedAt: 'not a time' }])
   })
 })
 

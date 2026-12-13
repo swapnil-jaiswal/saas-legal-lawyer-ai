@@ -7,7 +7,8 @@ import type { BuildCaseDocumentFn } from './signatures45';
 import type { DocBlock, DocCell, DocParagraph, DocRun, DocSection, DocTable, ExportWarning } from './document';
 import type { CourtTemplateV1, EmphasisUse, IndexColumnKey, TableColumnSpec } from './courtFormat';
 import type { ChronologyEntry, DocumentId, MatterBodyV1, SectionId, SectionRevision } from './matter';
-import type { IndexPlan, IndexRow, StandardPartId } from './export';
+import type { CitationConfirmation } from './citations';
+import type { CitationRender, IndexPlan, IndexRow, StandardPartId } from './export';
 import { SECTION_CATALOGUE, revisionInForce } from './sections';
 
 // The order in which the pieces of a filing reach the reader. Structure only: which parts a template prints, and how
@@ -132,10 +133,36 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     bookmark: claimBookmark(seed),
   });
 
-  const referenced = (text: string): string => {
+  // What the file's own metadata may say about a citation: the citation exactly as the file prints it, and the stored
+  // time the advocate confirmed it. A confirmation stands while it names the same paragraph, authority and passage,
+  // and the same judgment as the entry on the list; anything else confirms nothing that printed, so it is left out
+  // rather than carried as if it did. A marker that printed the blank has no citation to carry.
+  const confirmations = Array.isArray(m.confirmations) ? m.confirmations : [];
+  const confirmedCitations: { citation: string; confirmedAt: CitationConfirmation['confirmedAt'] }[] = [];
+
+  const confirmedPrinting = (paragraphId: string,
+    render: CitationRender): { citation: string; confirmedAt: CitationConfirmation['confirmedAt'] } | null => {
+    if (render.unresolved) return null;
+    const entry = m.authorities.find((candidate) => candidate.authority.id === render.authorityId);
+    if (entry === undefined) return null;
+    const citation = entry.authority.citation;
+    if (typeof citation !== 'string' || citation.trim() === '') return null;
+    const found = confirmations.find((candidate) => candidate.paragraphId === paragraphId
+      && candidate.authorityId === render.authorityId && candidate.passageId === render.passageId
+      && candidate.ikDocId === entry.authority.ikDocId);
+    return found === undefined ? null : { citation, confirmedAt: found.confirmedAt };
+  };
+
+  const referenced = (text: string, paragraphId: string): string => {
     const out = d.refs(text, i.labels, m.authorities);
     for (const ref of out.missingRefs) warnings.push({ code: 'ref_missing', detail: ref });
     for (const fragment of out.damaged) warnings.push({ code: 'ref_missing', detail: fragment });
+    // The refs function reports the citations it printed in the order they print, so the times the file carries are
+    // collected in that same order.
+    for (const render of out.citations) {
+      const confirmed = confirmedPrinting(paragraphId, render);
+      if (confirmed !== null) confirmedCitations.push(confirmed);
+    }
     return out.text;
   };
 
@@ -176,7 +203,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   const draftedParagraphs = (sectionId: SectionId, revision: SectionRevision): DocParagraph[] => {
     const out: DocParagraph[] = [];
     for (const p of revision.paragraphs) {
-      const text = referenced(p.text);
+      const text = referenced(p.text, p.id);
       if (text.trim() === '') continue;
       out.push({
         kind: 'paragraph',
@@ -357,5 +384,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     bookmarks,
     warnings,
     builtAt: i.now,
+    // Absent when nothing is confirmed, so a document that carries no confirmation is shaped exactly as before.
+    ...(confirmedCitations.length === 0 ? {} : { confirmedCitations }),
   };
 };

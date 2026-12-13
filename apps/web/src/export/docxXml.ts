@@ -11,6 +11,12 @@ const R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationship
 const PKG_REL_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
 const CT_NS = 'http://schemas.openxmlformats.org/package/2006/content-types';
 const DOC_REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+// Custom document properties: their own namespace and the namespace of the primitive value types, plus the format id
+// the standard fixes for a property written by an application. The first property takes pid 2; pid 1 is reserved.
+const CUSTOM_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/custom-properties';
+const VT_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes';
+const CUSTOM_FMTID = '{D5CDD505-2E9C-101B-9397-08002B2CF9AE}';
+const FIRST_CUSTOM_PID = 2;
 
 const CT_RELS = 'application/vnd.openxmlformats-package.relationships+xml';
 const CT_XML = 'application/xml';
@@ -19,6 +25,7 @@ const CT_STYLES = 'application/vnd.openxmlformats-officedocument.wordprocessingm
 const CT_SETTINGS = 'application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml';
 const CT_HEADER = 'application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml';
 const CT_FOOTER = 'application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml';
+const CT_CUSTOM = 'application/vnd.openxmlformats-officedocument.custom-properties+xml';
 
 // Style ids this writer uses; the values they carry come from the template.
 const STYLE_BODY = 'Body';
@@ -292,7 +299,7 @@ function settingsXml(updateFields: boolean): string {
   return `${XML_DECL}<w:settings xmlns:w="${W_NS}">${update}<w:compat><w:doNotExpandShiftReturn/></w:compat></w:settings>`;
 }
 
-function contentTypesXml(header: boolean, footer: boolean): string {
+function contentTypesXml(header: boolean, footer: boolean, custom: boolean): string {
   const overrides = [
     `<Override PartName="/word/document.xml" ContentType="${CT_MAIN}"/>`,
     `<Override PartName="/word/styles.xml" ContentType="${CT_STYLES}"/>`,
@@ -300,16 +307,33 @@ function contentTypesXml(header: boolean, footer: boolean): string {
   ];
   if (header) overrides.push(`<Override PartName="/word/header1.xml" ContentType="${CT_HEADER}"/>`);
   if (footer) overrides.push(`<Override PartName="/word/footer1.xml" ContentType="${CT_FOOTER}"/>`);
+  // A part under docProps/ carries no extension of its own kind, so it is named by an Override as the package asks.
+  if (custom) overrides.push(`<Override PartName="/docProps/custom.xml" ContentType="${CT_CUSTOM}"/>`);
   return `${XML_DECL}<Types xmlns="${CT_NS}">`
     + `<Default Extension="rels" ContentType="${CT_RELS}"/>`
     + `<Default Extension="xml" ContentType="${CT_XML}"/>`
     + `${overrides.join('')}</Types>`;
 }
 
-function rootRelsXml(): string {
+function rootRelsXml(custom: boolean): string {
+  // The package's own relationships: the main document, and the custom properties when the file carries any.
+  const customRel = custom
+    ? `<Relationship Id="rId2" Type="${DOC_REL}/custom-properties" Target="docProps/custom.xml"/>`
+    : '';
   return `${XML_DECL}<Relationships xmlns="${PKG_REL_NS}">`
-    + `<Relationship Id="rId1" Type="${DOC_REL}/officeDocument" Target="word/document.xml"/>`
+    + `<Relationship Id="rId1" Type="${DOC_REL}/officeDocument" Target="word/document.xml"/>${customRel}`
     + '</Relationships>';
+}
+
+// docProps/custom.xml, in the shape OPC and ECMA-376 give it: one property per confirmation, from pid 2 (pid 1 is
+// reserved), the format id every custom property carries, and a string value. The value is the citation as the file
+// prints it, the word confirmed, and the stored ISO time, and nothing else: no name of a party, no account, no
+// identifier of the service. The part exists only when there is something to record.
+function customPropsXml(items: readonly { citation: string; confirmedAt: string }[]): string {
+  const rows = items.map((item, at) => `<property${attr('fmtid', CUSTOM_FMTID)}${attr('pid', FIRST_CUSTOM_PID + at)}`
+    + `${attr('name', `Citation ${at + 1}`)}>`
+    + `<vt:lpwstr>${escapeXml(`${item.citation} confirmed ${item.confirmedAt}`)}</vt:lpwstr></property>`).join('');
+  return `${XML_DECL}<Properties xmlns="${CUSTOM_NS}" xmlns:vt="${VT_NS}">${rows}</Properties>`;
 }
 
 interface Rel { readonly id: string; readonly type: string; readonly target: string }
@@ -374,13 +398,18 @@ export const buildDocxParts: BuildDocxPartsFn = (doc, t): DocxParts => {
     + `${body}${sectPrXml(doc, t, references)}</w:body></w:document>`;
 
   const parts = new Map<string, string>();
-  parts.set('[Content_Types].xml', contentTypesXml(headerPart, footerPart));
-  parts.set('_rels/.rels', rootRelsXml());
+  // The confirmation times the document carries, and nothing when it carries none: then this part is absent, the
+  // package relationships and content types are written as before, and every other part is byte for byte the same.
+  const confirmed = Array.isArray(doc.confirmedCitations) ? doc.confirmedCitations : [];
+  const carriesCustom = confirmed.length > 0;
+  parts.set('[Content_Types].xml', contentTypesXml(headerPart, footerPart, carriesCustom));
+  parts.set('_rels/.rels', rootRelsXml(carriesCustom));
   parts.set('word/document.xml', documentXml);
   parts.set('word/styles.xml', stylesXml(t));
   parts.set('word/settings.xml', settingsXml(ctx.hasPageRef));
   parts.set('word/_rels/document.xml.rels', documentRelsXml(rels));
   if (headerPart) parts.set('word/header1.xml', headerPartXml(t));
   if (footerPart) parts.set('word/footer1.xml', footerPartXml(t));
+  if (carriesCustom) parts.set('docProps/custom.xml', customPropsXml(confirmed));
   return parts;
 };
