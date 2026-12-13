@@ -8,10 +8,13 @@ import type { DocTypeChoice, T } from './contractNext'
 
 // features/pages/PageValuesForm.tsx (PG3): one set of values. Every field shows the template's standard value until
 // changed. A field whose text cannot be used shows its problem (checkPageValues) beside it and is not sent: onChange
-// receives only usable values. A field set back to empty means "the standard value" and its key is removed.
+// receives only usable values. A field set back to empty means "the standard value" and its key is removed. With
+// keepStandardValues (the draft panel) a chosen value is sent as it is, also when it equals the standard value: a
+// draft's set may say otherwise for that key. Without it (the settings screen) a value equal to the standard value
+// leaves as "the standard value", which is what a set means by it.
 // "Back to the standard values" (onReset) is always shown. legend names the form for a screen reader.
 export interface PageValuesFormProps { t: T; legend: string; values: PageValues; standard: CourtTemplateV1;
-  paperSize: PaperSize; onChange(next: PageValues): void; onReset(): void }
+  paperSize: PaperSize; keepStandardValues?: boolean; onChange(next: PageValues): void; onReset(): void }
 
 // features/pages/PageSetsSettings.tsx (PG4): on the settings screen. Lists the sets by name; make, rename, edit
 // (PageValuesForm), copy, remove (asks first) and the default set per document type. Every change leaves as a whole

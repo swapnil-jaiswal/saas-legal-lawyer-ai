@@ -6,8 +6,12 @@ import { loadCatalogue } from '@arzi/core/courtTemplate'
 import { COURT_TEMPLATE_DATA } from '@arzi/core/templateData'
 import { translate } from '@arzi/core/i18n'
 import type { CourtTemplateV1 } from '@arzi/core/courtFormat'
+import type { PaperSize } from '@arzi/core/types'
 import { englishLeft, renderHindi } from '../../i18n/testing'
-import type { DraftPageSettings, PageSetLibrary } from '@arzi/core/pageFormat'
+import type { DraftPageSettings, PageValueKey, PageValues, PageSetLibrary } from '@arzi/core/pageFormat'
+import { PAGE_VALUE_KEYS } from '@arzi/core/pageFormat'
+import { applyPageValues, standardPageValues } from '@arzi/core/pageSettings'
+import { effectivePageValues } from '@arzi/core/pageSets'
 import { DraftPagePanel } from './DraftPagePanel'
 
 const standard = loadCatalogue(COURT_TEMPLATE_DATA).templates[0] as CourtTemplateV1
@@ -20,7 +24,60 @@ const lib: PageSetLibrary = { kind: 'arzi-page-sets', version: 1, defaults: {}, 
 ] }
 const fromA: DraftPageSettings = { kind: 'arzi-draft-page', version: 1, setId: 'set-a', setName: 'Invented Bench',
   fromSet: { topMm: 30 }, own: {} }
-const base = { t, settings: null, library: lib, standard, paperSize: 'A4' as const, onChange: () => undefined }
+const base = { t, settings: null, library: lib, standard, paperSize: 'A4' as const, onChange: () => undefined };
+
+const standardValues = standardPageValues(standard, 'A4');
+
+/** The value the built template prints for one page value, read the way the file reads it. */
+const printedValue = (template: CourtTemplateV1, paperSize: PaperSize, key: PageValueKey): unknown => {
+  switch (key) {
+    case 'paper': return { size: paperSize };
+    case 'topMm':
+    case 'bottomMm':
+    case 'leftMm':
+    case 'rightMm':
+    case 'headerMm':
+    case 'footerMm':
+      return template.margins[key];
+    case 'fontFamily': return template.body.fontFamily;
+    case 'fontSizePt': return template.body.fontSizePt;
+    case 'lineSpacingMultiple': return template.body.lineSpacingMultiple;
+    case 'spaceAfterPt': return template.body.spaceAfterPt;
+    case 'firstLineIndentMm': return template.body.firstLineIndentMm;
+    case 'alignment': return template.body.alignment;
+    case 'pageNumbers': return template.pageNumbers.show;
+    case 'pageNumberPlace': return template.pageNumbers.place;
+  }
+};
+
+/** One page value: an invented set that says something other than the standard, and the gesture back to it. */
+interface KeyCase { field: PageValueKey; setValue: PageValues[PageValueKey]; back(): void }
+
+const change = (label: string, value: string): void => {
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+};
+
+// Every key of the page values, each set saying something other than the standard in that key. The way back to the
+// standard is the one that control offers: a cleared number (its placeholder is the standard), the standard entry in
+// a list, the standard tick in the box.
+const KEYS: readonly KeyCase[] = [
+  { field: 'paper', setValue: { size: 'legal' }, back: () => change('[pages_form.paper_size]', base.paperSize) },
+  { field: 'topMm', setValue: 30, back: () => change('[pages_form.top]', '') },
+  { field: 'bottomMm', setValue: 20, back: () => change('[pages_form.bottom]', '') },
+  { field: 'leftMm', setValue: 35, back: () => change('[pages_form.left]', '') },
+  { field: 'rightMm', setValue: 20, back: () => change('[pages_form.right]', '') },
+  { field: 'headerMm', setValue: 15, back: () => change('[pages_form.header]', '') },
+  { field: 'footerMm', setValue: 15, back: () => change('[pages_form.footer]', '') },
+  { field: 'fontFamily', setValue: 'Georgia', back: () => change('[pages_form.font]', String(standardValues.fontFamily)) },
+  { field: 'fontSizePt', setValue: 12, back: () => change('[pages_form.font_size]', '') },
+  { field: 'lineSpacingMultiple', setValue: 1.5, back: () => change('[pages_form.line_spacing]', '') },
+  { field: 'spaceAfterPt', setValue: 6, back: () => change('[pages_form.space_after]', '') },
+  { field: 'firstLineIndentMm', setValue: 20, back: () => change('[pages_form.first_line_indent]', '') },
+  { field: 'alignment', setValue: 'left', back: () => change('[pages_form.alignment]', String(standardValues.alignment)) },
+  { field: 'pageNumbers', setValue: false, back: () => { fireEvent.click(screen.getByLabelText('[pages_form.page_numbers]')); } },
+  { field: 'pageNumberPlace', setValue: 'header_right',
+    back: () => change('[pages_form.page_number_place]', String(standardValues.pageNumberPlace)) },
+];
 
 describe('DraftPagePanel', () => {
   it('with no settings says the draft uses the standard values, and chooses a set as a copy', () => {
@@ -66,6 +123,53 @@ describe('DraftPagePanel', () => {
     fireEvent.click(screen.getByRole('button', { name: '[pages_form.reset]' }))
     expect(onChange).toHaveBeenLastCalledWith(null)
   })
+
+  it('names every page value once, so the loop below covers them all', () => {
+    expect(KEYS.map((one) => one.field)).toEqual([...PAGE_VALUE_KEYS]);
+  });
+
+  it.each(KEYS)('puts $field back to the standard value when the copied set says otherwise', (one) => {
+    const onChange = vi.fn();
+    const fromSet = { [one.field]: one.setValue } as PageValues;
+    const settings: DraftPageSettings = { kind: 'arzi-draft-page', version: 1, setId: `set-${one.field}`,
+      setName: 'Invented Bench', fromSet, own: {} };
+    const library: PageSetLibrary = { kind: 'arzi-page-sets', version: 1, defaults: {},
+      sets: [{ id: `set-${one.field}`, name: 'Invented Bench', values: fromSet, updatedAt: T1 }] };
+    render(<DraftPagePanel {...base} settings={settings} library={library} onChange={onChange} />);
+
+    one.back();
+
+    const next = onChange.mock.calls.at(-1)?.[0] as DraftPageSettings | undefined;
+    expect(next).toBeDefined();
+    if (next === undefined) return;
+    // The draft keeps the value the advocate chose, so it wins over the set's copy and the set's is not repeated.
+    expect(Object.keys(next.own)).toEqual([one.field]);
+    const applied = applyPageValues(standard, effectivePageValues(next), base.paperSize);
+    expect(printedValue(applied.template, applied.paperSize, one.field)).toEqual(standardValues[one.field]);
+  });
+
+  it('keeps a number typed back to the standard value, because it differs from the copied set', () => {
+    const onChange = vi.fn();
+    render(<DraftPagePanel {...base} settings={fromA} onChange={onChange} />);
+    fireEvent.change(screen.getByLabelText('[pages_form.top]'), { target: { value: String(standardValues.topMm) } });
+    expect(onChange).toHaveBeenLastCalledWith({ ...fromA, own: { topMm: standardValues.topMm } });
+  });
+
+  it("keeps no own value that only repeats the set's copy", () => {
+    const onChange = vi.fn();
+    render(<DraftPagePanel {...base} settings={fromA} onChange={onChange} />);
+    const top = screen.getByLabelText('[pages_form.top]');
+    fireEvent.change(top, { target: { value: '31' } });
+    fireEvent.change(top, { target: { value: String(fromA.fromSet.topMm) } });
+    expect(onChange).toHaveBeenLastCalledWith(fromA);
+  });
+
+  it('with no set, keeps no own value that only repeats the standard', () => {
+    const onChange = vi.fn();
+    render(<DraftPagePanel {...base} onChange={onChange} />);
+    fireEvent.change(screen.getByLabelText('[pages_form.top]'), { target: { value: String(standardValues.topMm) } });
+    expect(onChange).toHaveBeenLastCalledWith(null);
+  });
 
   it('reads in Hindi with no English left but the data', () => {
     const hi = (key: string, params?: Readonly<Record<string, string | number>>) => translate('hi', key, params)

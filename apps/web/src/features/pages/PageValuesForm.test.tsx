@@ -87,6 +87,36 @@ describe('PageValuesForm', () => {
     expect(onReset).toHaveBeenCalledTimes(1)
   })
 
+  it('sends the value the advocate chose even when it equals the standard, when the screen asks for it', () => {
+    const onChange = vi.fn();
+    const values = { paper: { size: 'legal' as const }, fontFamily: 'Georgia', alignment: 'left' as const,
+      pageNumbers: false, pageNumberPlace: 'header_right' as const };
+    render(<PageValuesForm {...base} values={values} keepStandardValues onChange={onChange} />);
+
+    fireEvent.change(screen.getByLabelText('[pages_form.paper_size]'), { target: { value: 'A4' } });
+    expect(onChange).toHaveBeenLastCalledWith({ ...values, paper: { size: 'A4' } });
+    fireEvent.change(screen.getByLabelText('[pages_form.font]'), { target: { value: String(standard.body.fontFamily) } });
+    expect(onChange).toHaveBeenLastCalledWith({ ...values, fontFamily: standard.body.fontFamily });
+    fireEvent.change(screen.getByLabelText('[pages_form.alignment]'), { target: { value: standard.body.alignment } });
+    expect(onChange).toHaveBeenLastCalledWith({ ...values, alignment: standard.body.alignment });
+    fireEvent.change(screen.getByLabelText('[pages_form.page_number_place]'),
+      { target: { value: standard.pageNumbers.place } });
+    expect(onChange).toHaveBeenLastCalledWith({ ...values, pageNumberPlace: standard.pageNumbers.place });
+    fireEvent.click(screen.getByLabelText('[pages_form.page_numbers]'));
+    expect(onChange).toHaveBeenLastCalledWith({ ...values, pageNumbers: standard.pageNumbers.show });
+  });
+
+  it('leaves out a value equal to the standard without that request, which is the rule of a set', () => {
+    const onChange = vi.fn();
+    const values = { paper: { size: 'legal' as const }, fontFamily: 'Georgia', alignment: 'left' as const,
+      pageNumbers: false, pageNumberPlace: 'header_right' as const };
+    render(<PageValuesForm {...base} values={values} onChange={onChange} />);
+
+    fireEvent.change(screen.getByLabelText('[pages_form.paper_size]'), { target: { value: 'A4' } });
+    const { paper: _paper, ...withoutPaper } = values;
+    expect(onChange).toHaveBeenLastCalledWith(withoutPaper);
+  });
+
   it('reads in Hindi with no English left but the data, including a problem message', () => {
     const hi = (key: string, params?: Readonly<Record<string, string | number>>) => translate('hi', key, params)
     const { container } = renderHindi(<PageValuesForm {...base} t={hi} legend="Invented set" />)

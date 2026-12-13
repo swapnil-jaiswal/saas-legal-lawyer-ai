@@ -62,6 +62,15 @@ const withValue = (base: PageValues, key: PageValueKey, value: PageValues[PageVa
 const notANumber = (key: PageValueKey): PageProblem =>
   ({ key, code: 'not_a_number', messageKey: 'pages_check.not_a_number', params: {} });
 
+// Two chosen values are the same when every field of the one is the field of the other. A paper choice is an object.
+const sameValue = (a: unknown, b: unknown): boolean => {
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return a === b;
+  const left = a as Record<string, unknown>;
+  const right = b as Record<string, unknown>;
+  const keys = Object.keys(left);
+  return keys.length === Object.keys(right).length && keys.every((key) => sameValue(left[key], right[key]));
+};
+
 // The text on the way in: kept here so a half-typed number never leaves the form, and dropped whenever the values
 // themselves arrive from outside (a reset, or the screen applying what this form sent).
 interface LocalText {
@@ -83,7 +92,8 @@ const checkRowStyle: CSSProperties = { display: 'flex', alignItems: 'center', ga
 const pairStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 12, minWidth: 0 };
 const pairFieldStyle: CSSProperties = { ...fieldStyle, flex: '1 1 120px' };
 
-export const PageValuesForm = ({ t, legend, values, standard, paperSize, onChange, onReset }: PageValuesFormProps) => {
+export const PageValuesForm = ({ t, legend, values, standard, paperSize, keepStandardValues, onChange, onReset }:
+PageValuesFormProps) => {
   const id = useId();
   const standardValues = standardPageValues(standard, paperSize);
   const snapshot = JSON.stringify(values);
@@ -98,6 +108,13 @@ export const PageValuesForm = ({ t, legend, values, standard, paperSize, onChang
     }
     onChange(next as PageValues);
   };
+
+  // The value the advocate chose, on its way out. On a screen that asks for explicit choices (the draft panel, where a
+  // value equal to the standard may still differ from the draft's set) it leaves as it is; elsewhere a value equal to
+  // the standard leaves as "the standard value", the key left out, which is what a set means by it.
+  const picked = (key: PageValueKey, value: PageValues[PageValueKey] | undefined):
+  Partial<Record<PageValueKey, PageValues[PageValueKey] | undefined>> =>
+    ({ [key]: keepStandardValues === true || !sameValue(value, standardValues[key]) ? value : undefined });
 
   // The problem that keeps this field from being sent: its own, or the text room the value would leave. The room is
   // the page's problem and checkPageValues may name any key for it, so it is shown beside the field that changed.
@@ -198,7 +215,7 @@ export const PageValuesForm = ({ t, legend, values, standard, paperSize, onChang
             disabled={customOpen}
             onChange={(event) => {
               const size = event.target.value;
-              send({ paper: size === paperSize ? undefined : { size: size as typeof paperSize } });
+              send(picked('paper', { size: size as typeof paperSize }));
             }}
           >
             {PAPER_OPTIONS.filter((option) => standard.paper.options.some((spec) => spec.size === option.value))
@@ -277,7 +294,7 @@ export const PageValuesForm = ({ t, legend, values, standard, paperSize, onChang
               const name = event.target.value;
               setLocal((prev) => ({ ...prev, otherFont: null }));
               if (name === '') return;
-              send({ fontFamily: name === standardValues.fontFamily ? undefined : name });
+              send(picked('fontFamily', name));
             }}
           >
             <option value="">{t('pages_form.font_other')}</option>
@@ -320,7 +337,7 @@ export const PageValuesForm = ({ t, legend, values, standard, paperSize, onChang
             value={alignment}
             onChange={(event) => {
               const choice = event.target.value as BodyAlignment;
-              send({ alignment: choice === standardValues.alignment ? undefined : choice });
+              send(picked('alignment', choice));
             }}
           >
             {ALIGNMENTS.map((option) => <option key={option.value} value={option.value}>{t(option.label)}</option>)}
@@ -336,7 +353,7 @@ export const PageValuesForm = ({ t, legend, values, standard, paperSize, onChang
             type="checkbox"
             checked={showNumbers}
             onChange={(event) => {
-              send({ pageNumbers: event.target.checked === standardValues.pageNumbers ? undefined : event.target.checked });
+              send(picked('pageNumbers', event.target.checked));
             }}
           />
           <label style={{ ...labelStyle, marginBottom: 0 }} htmlFor={`${id}-pageNumbers`}>
@@ -351,7 +368,7 @@ export const PageValuesForm = ({ t, legend, values, standard, paperSize, onChang
             value={place}
             onChange={(event) => {
               const next = event.target.value as PageNumberPlace;
-              send({ pageNumberPlace: next === standardValues.pageNumberPlace ? undefined : next });
+              send(picked('pageNumberPlace', next));
             }}
           >
             {PLACES.map((value) => <option key={value} value={value}>{t(PLACE_LABELS[value])}</option>)}
