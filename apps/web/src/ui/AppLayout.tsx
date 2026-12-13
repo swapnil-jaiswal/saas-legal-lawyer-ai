@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
 import type { AppLayoutProps } from '../contract';
+import { useT } from '../i18n/language';
 import './layout.css';
 
 /**
@@ -11,6 +12,7 @@ import './layout.css';
  * second one, and aria-expanded belongs on the control that opens the region.
  */
 export function AppLayout({ email, nav, current, onNavigate, onSignOut, banner, children }: AppLayoutProps) {
+  const t = useT();
   const [menuOpen, setMenuOpen] = useState(false);
   const navId = useId();
 
@@ -30,16 +32,18 @@ export function AppLayout({ email, nav, current, onNavigate, onSignOut, banner, 
           aria-controls={navId}
           onClick={() => setMenuOpen((open) => !open)}
         >
-          Menu
+          {t('frame.layout.menu')}
         </button>
         <span className="app-layout__brand">Arzi</span>
         <div className="app-layout__actions">
           {email !== null ? <span className="app-layout__email">{email}</span> : null}
           <button type="button" className="app-layout__signout" onClick={onSignOut}>
-            Sign out
+            {t('frame.layout.sign_out')}
           </button>
         </div>
       </header>
+      {/* The landmark keeps the name "Main" in both languages: the screens that go from one page to another find it,
+          and an existing test pins that name. It is not a button and not a word the advocate reads to act. */}
       <nav
         id={navId}
         aria-label="Main"

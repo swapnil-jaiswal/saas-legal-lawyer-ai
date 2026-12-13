@@ -1,15 +1,14 @@
 import { useId } from 'react';
 import type { CSSProperties } from 'react';
 import type { DraftMeta, DraftStatus } from '@arzi/core/types';
-import { translate } from '@arzi/core/i18n';
 import type { T } from '../../contractNext';
 import type { DraftsListProps } from '../../contract';
+import { useT } from '../../i18n/language';
 
 const NOTE_MAX = 280;
 
-// Every word on this list comes from the catalogue. Without a `t` the list reads in English, which is what a version 1
-// screen showed: the same labels the advocate already knows, and no second English string in this file to drift.
-const englishT: T = (key) => translate('en', key);
+// The words of the list come from the catalogue: the `t` a caller binds, or the one of the interface language around
+// the list, which reads in English when nothing sets it.
 
 const listStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, maxWidth: '100%' };
 
@@ -169,7 +168,10 @@ const DraftRow = ({
   );
 };
 
-export const DraftsList = ({ drafts, today, onOpen, onUpdateMeta, statuses, t = englishT }: DraftsListProps) => {
+export const DraftsList = ({ drafts, today, onOpen, onUpdateMeta, statuses, t: boundT }: DraftsListProps) => {
+  // A caller that binds the catalogue keeps that binding; otherwise the list reads in the interface language.
+  const fromLang = useT();
+  const t = boundT ?? fromLang;
   const visible = drafts.filter((draft) => !draft.deleted);
 
   if (visible.length === 0) {
