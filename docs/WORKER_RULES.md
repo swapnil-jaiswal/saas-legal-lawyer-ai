@@ -33,7 +33,8 @@ These rules apply to every person and every agent that changes this repository. 
 9. Never log request bodies in the relay, and never send unmasked client names to the relay or to a model. Real names may be stored in the advocate's own Google Drive and in password-encrypted backup files.
 10. Keep content original. No copied third-party code, text, images, names or brands without a licence that allows it.
 11. Writing style in documents and interface text: plain English, prefer " and" over ", and", check grammar.
-12. Test Word documents without Microsoft Word wherever that is enough: read the XML of the `.docx` or the PDFs and page images that the lead has made with Word. Put this rule in the brief of every sub-agent that tests Word documents, including read-only testers.
-    - Sub-agents never start Word. If a check needs Word itself, they report it to the lead. The owner may open Word at any time.
-    - If any check of a batch needs Word, the lead starts it once, uses it for the whole batch and closes it at the end. Normally this happens once for each release. The lead does not start Word while the owner has it open.
-    - Each start of Word writes large log files in its diagnostics folder. Once the lead's Word has closed, the lead deletes only the files created in that folder by that run. If the owner has Word open at that time, no log files are deleted.
+12. Test Word documents without Microsoft Word wherever that is enough: read the XML of the `.docx`. PDFs and page images that the lead has already made with Word may be used too. Put this rule in the brief of every sub-agent that tests Word documents, including read-only testers.
+    - Sub-agents never start Word. If a check needs Word itself, they report it to the lead.
+    - If any check of a batch needs Word, the lead starts one hidden Word of its own, uses it for the whole batch, quits it at the end and confirms that its process has ended. The lead does not start Word while the owner has it open and never closes a Word that the owner uses.
+    - Normally the lead does this once for each release. It does not replace the owner's own look in section 7 of `docs/RELEASES.md`, which only the owner does.
+    - Each start of Word writes large log files in its diagnostics folder. The lead lists that folder before the run. Once the lead's Word has closed, the lead deletes only the files that the run added. If the owner has Word open during or after the run, no log files are deleted.
