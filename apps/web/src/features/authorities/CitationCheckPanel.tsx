@@ -8,7 +8,10 @@ import { useId } from 'react';
 import type { CSSProperties } from 'react';
 import type { CitationCheckPanelProps } from '../../contract';
 import type { SupportControls, SupportPreview } from './supportControls';
+import { SelfCheckBadge } from './SelfCheckBadge';
+import type { SelfCheckControls } from './SelfCheckBadge';
 import { showInLang, useT } from '../../i18n/language';
+import { IkCreditMark } from './IkNotice';
 import type { T } from '../../contractNext';
 import type {
   CitationStatus,
@@ -186,7 +189,8 @@ export const CitationCheckPanel = ({
   onCheckAll,
   supportPreview,
   supportBusy,
-}: CitationCheckPanelProps & SupportControls) => {
+  selfCheck,
+}: CitationCheckPanelProps & SupportControls & { selfCheck?: SelfCheckControls }) => {
   const t: T = useT();
   const tableCaptionId = useId();
 
@@ -205,6 +209,9 @@ export const CitationCheckPanel = ({
       {checks.length === 0 ? (
         <p style={textStyle}>{t('citations.none')}</p>
       ) : (
+        <>
+        {/* Their terms: the passages these rows print are theirs, so the logo stands on top of the rows, once. */}
+        <IkCreditMark />
         <ul aria-label={t('citations.list_label')} style={listStyle}>
           {checks.map((check) => {
             const key = check.occurrence.key;
@@ -272,6 +279,18 @@ export const CitationCheckPanel = ({
                 </table>
 
                 <p style={textStyle}>{t('citations.overall', { status: t(statusKey[status(check)]) })}</p>
+
+                {/* What the advocate recorded himself for this one citation, when the screen hands the controls over.
+                    Without them the row reads exactly as it did before this piece. */}
+                {selfCheck === undefined ? null : (
+                  <SelfCheckBadge
+                    outcome={selfCheck.outcomeOf(key)}
+                    record={selfCheck.recordOf(key)}
+                    onOpenForm={() => {
+                      selfCheck.onOpenForm(key);
+                    }}
+                  />
+                )}
 
                 {state === 'current' ? (
                   <p style={noteStyle}>
@@ -341,6 +360,7 @@ export const CitationCheckPanel = ({
             );
           })}
         </ul>
+        </>
       )}
 
       <section role="region" aria-label={t('citations.gate')} style={gateStyle}>

@@ -4,6 +4,7 @@
 // interface language the advocate chose: Hindi comes from messagesHi.ts, key for key.
 import type { MessageKey, MessageFor } from './signatures45';
 import type { UiLang } from './signaturesNext';
+import { DOCUMENT_USED_UP_WORDS } from './reading/docUsedUp';
 import { hindiMessageFor } from './messagesHi';
 
 const TEXTS: Readonly<Record<MessageKey, string>> = {
@@ -16,6 +17,8 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
   method_not_allowed: 'This address does not accept that action. Use the buttons in the app instead.',
   quota_exceeded: 'You have used your allowance for this month. Wait for the month to start again, or ask for more.',
   spend_ceiling_reached: 'The spending limit for this month is reached. Raise the limit or wait for the next month.',
+  // A finished reading is not a spent month: the words come from the reading piece's own file, in both languages.
+  document_used_up: DOCUMENT_USED_UP_WORDS.en,
   ik_cap_reached: 'Your research searches for today are used up. Try again tomorrow.',
   upstream_unavailable: 'A service the app needs cannot be reached right now. Try again in a few minutes.',
   internal: 'Something went wrong on our side. Try again, and tell the person who runs the app if it repeats.',

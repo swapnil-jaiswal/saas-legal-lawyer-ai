@@ -149,9 +149,10 @@ export const handleIk: HandleIk = async (req, env, deps, op) => {
 
   const bound = priceBound(deps.ikCost, parsed.op, prices.ik)
   if (bound === null) return fail(deps, 'not_configured', MESSAGES.notConfigured)
-  // A price of 0 with the cap above 0 would charge nothing for every lookup, so the cap could never be reached. The
-  // placeholder prices in the repository are 0 and the shipped cap is 0; a cap above 0 needs a real price first.
-  if (bound === 0 && auth.limits.ikSpendCapMicroUsdPerAccount > 0) {
+  // A price of 0 with an allowance above 0 would charge nothing for every lookup, so neither allowance could ever be
+  // reached. The placeholder prices in the repository are 0 and so are the shipped allowances; an allowance above 0
+  // needs a real price first. Either allowance counts: the account's own cap or the owner's amount for all accounts.
+  if (bound === 0 && (auth.limits.ikSpendCapMicroUsdPerAccount > 0 || (auth.limits.ikSpendCapMicroUsdTotal ?? 0) > 0)) {
     return fail(deps, 'not_configured', MESSAGES.notConfigured)
   }
 

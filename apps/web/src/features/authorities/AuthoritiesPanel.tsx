@@ -8,6 +8,11 @@ import type { T } from '../../contractNext';
 import type { IkAttribution, IkSearchResponse } from '@arzi/core/api';
 import type { AuthorityEntry } from '@arzi/core/citations';
 import { showInLang, useT } from '../../i18n/language';
+import { IkCreditMark } from './IkNotice';
+// N5: a refused search is told from its code, in the advocate's words, and never in the relay's own English.
+import { isKnownFaultCode, relayFault } from '@arzi/core/relayFaults';
+import type { RelayFault } from '@arzi/core/relayFaults';
+import { RelayFaultNotice } from '../../ui/RelayFaultNotice';
 
 /** The identity badges. 'pending' is what the list shows until the lookup answers. Keys: the words are read at render. */
 const IDENTITY_KEYS: Record<AuthorityEntry['identity'], string> = {
@@ -116,30 +121,45 @@ type Line = { key: string } | { text: string };
 
 const lineText = (line: Line, t: T): string => ('key' in line ? t(line.key) : showInLang(t, line.text));
 
-/** A refused query for unmasked names gets the instruction, every other failure its own message. */
-const searchErrorMessage = (answer: SearchError): Line =>
-  answer.code === 'unmasked_name' ? { key: 'authorities.search.remove_names' } : { text: answer.message };
+/** A refused query: the remove-names instruction for an unmasked name, else the relay's refusal in the advocate's
+ *  words. The relay's own message is English and speaks to the owner, so it is never shown. */
+const searchErrorLine = (answer: SearchError): Line | RelayFault =>
+  answer.code === 'unmasked_name' ? { key: 'authorities.search.remove_names' } : relayFault('ik', answer.code);
 
-export const AuthoritiesPanel: FC<AuthoritiesPanelProps> = ({
+/** A refused link lookup: the relay's code when it sent one, else the panel's own line for that press. */
+const linkErrorLine = (answer: { message: string; code?: string }): Line | RelayFault =>
+  answer.code !== undefined && isKnownFaultCode(answer.code) ? relayFault('ik', answer.code) : { text: answer.message };
+
+export const AuthoritiesPanel: FC<AuthoritiesPanelProps & {
+  /**
+   * True when Indian Kanoon is not set up. Only what needs the service goes: the search box and its results (so no
+   * judgment can be added from a search). The list, its retry, open and remove buttons, the link box and the plain
+   * notice above the panel all stay, because every one of them is a local action that costs nothing, and removing a
+   * marker is the only way an advocate can clear a citation that holds the download back.
+   */
+  ikNotConnected?: boolean
+}> = ({
   entries,
   attribution,
+  registerHasParty,
   onSearch,
   onAddHit,
   onAddLink,
   onRemove,
   onOpen,
-}: AuthoritiesPanelProps) => {
+  ikNotConnected,
+}: AuthoritiesPanelProps & { ikNotConnected?: boolean }) => {
   const t = useT();
   const ids = { query: useId(), link: useId(), results: useId(), list: useId() };
 
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(0);
   const [results, setResults] = useState<IkSearchResponse | null>(null);
-  const [searchError, setSearchError] = useState<Line | null>(null);
+  const [searchError, setSearchError] = useState<Line | RelayFault | null>(null);
   const [searching, setSearching] = useState(false);
 
   const [link, setLink] = useState('');
-  const [linkError, setLinkError] = useState<Line | null>(null);
+  const [linkError, setLinkError] = useState<Line | RelayFault | null>(null);
   const [linkNotice, setLinkNotice] = useState<Line | null>(null);
   const [addingLink, setAddingLink] = useState(false);
 
@@ -152,7 +172,7 @@ export const AuthoritiesPanel: FC<AuthoritiesPanelProps> = ({
         setResults(answer.data);
         setPage(wantedPage);
       } else {
-        setSearchError(searchErrorMessage(answer));
+        setSearchError(searchErrorLine(answer));
       }
     } catch {
       setSearchError({ key: 'authorities.search.failed' });
@@ -176,7 +196,7 @@ export const AuthoritiesPanel: FC<AuthoritiesPanelProps> = ({
         setLink('');
         setLinkNotice({ key: 'authorities.link.added' });
       } else {
-        setLinkError({ text: answer.message });
+        setLinkError(linkErrorLine(answer));
       }
     } catch {
       setLinkError({ key: 'authorities.link.failed' });
@@ -193,10 +213,23 @@ export const AuthoritiesPanel: FC<AuthoritiesPanelProps> = ({
       ? attribution
       : null;
 
+  // A list entry exists only from a search or a pasted Indian Kanoon link, so any entry means their data is shown here.
+  const entriesCameFromIk = entries.some((entry) => entry.authority.ikDocId.trim() !== '');
+
   return (
     <div style={panelStyle}>
+      {/* Search and its results need Indian Kanoon. With the service not set up only these go: everything below them is
+          local and stays, so the list can still be read, opened and pruned, and a judgment can still be added by its
+          address. */}
+      {ikNotConnected === true ? null : (
+      <>
       <section aria-label={t('authorities.title')}>
         <h2 id={`${ids.query}-heading`}>{t('authorities.search.heading')}</h2>
+        {/* A register with no party in it cannot mask a query, so a search would be refused before it left the browser.
+            The box says that in plain words and asks for the party first, instead of offering a search that cannot run. */}
+        {registerHasParty === false ? (
+          <p role="status" style={noticeStyle}>{t('s2cite.ik.party_first')}</p>
+        ) : (
         <form
           onSubmit={(event) => {
             event.preventDefault();
@@ -218,16 +251,22 @@ export const AuthoritiesPanel: FC<AuthoritiesPanelProps> = ({
             </button>
           </div>
         </form>
-        {searchError ? (
+        )}
+        {searchError ? ('keys' in searchError ? (
+          <RelayFaultNotice fault={searchError} onTryAgain={() => void runSearch(query, page)} />
+        ) : (
           <p role="alert" style={alertStyle}>
             {lineText(searchError, t)}
           </p>
-        ) : null}
+        )) : null}
       </section>
 
       {results ? (
         <section aria-labelledby={`${ids.results}-heading`}>
           <h3 id={`${ids.results}-heading`} style={sectionHeadingStyle}>{t('authorities.search.results')}</h3>
+          {/* Their terms: the logo stands on top of the results, once for the panel. The attribution line below carries
+              the same words as text, so the logo is drawn alone here. */}
+          <IkCreditMark attribution={results.attribution} showWords={false} />
           <Attribution attribution={results.attribution} />
           {results.permissions.allowModelTransfer ? null : <p style={metaStyle}>{t('authorities.search.model_blocked')}</p>}
           {results.permissions.allowSessionCache ? null : <p style={metaStyle}>{t('authorities.search.not_cached')}</p>}
@@ -249,6 +288,8 @@ export const AuthoritiesPanel: FC<AuthoritiesPanelProps> = ({
           </button>
         </section>
       ) : null}
+      </>
+      )}
 
       <section aria-labelledby={`${ids.link}-heading`}>
         <h2 id={`${ids.link}-heading`} style={sectionHeadingStyle}>{t('authorities.link.heading')}</h2>
@@ -267,11 +308,13 @@ export const AuthoritiesPanel: FC<AuthoritiesPanelProps> = ({
             {t('authorities.link.submit')}
           </button>
         </div>
-        {linkError ? (
+        {linkError ? ('keys' in linkError ? (
+          <RelayFaultNotice fault={linkError} onTryAgain={() => void addLink()} />
+        ) : (
           <p role="alert" style={alertStyle}>
             {lineText(linkError, t)}
           </p>
-        ) : null}
+        )) : null}
         {linkNotice ? (
           <p role="status" style={noticeStyle}>
             {lineText(linkNotice, t)}
@@ -281,6 +324,8 @@ export const AuthoritiesPanel: FC<AuthoritiesPanelProps> = ({
 
       <section aria-labelledby={`${ids.list}-heading`}>
         <h2 id={`${ids.list}-heading`} style={sectionHeadingStyle}>{t('authorities.title')}</h2>
+        {/* Every entry in this list was added from Indian Kanoon, so the logo stands on top of the list itself. */}
+        {entriesCameFromIk ? <IkCreditMark attribution={attribution} showWords={false} /> : null}
         {listAttribution ? <Attribution attribution={listAttribution} /> : null}
         {entries.length === 0 ? (
           <p style={emptyStyle}>{t('authorities.empty')}</p>

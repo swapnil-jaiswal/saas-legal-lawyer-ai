@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent } from 'react';
 import type { DocumentId, ModelSectionId, SectionSpec } from '@arzi/core/matter';
+import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
 import type { SectionsScreenProps } from '../../contract';
 import { tabIndexOf, tabStop } from '../../app/tabKeys';
 import { useT } from '../../i18n/language';
@@ -42,6 +43,15 @@ export interface SectionsScreenInstructionProps {
   onInstruction?(sectionId: ModelSectionId, text: string): void;
 }
 
+/**
+ * The advocate's own words in a paragraph (piece N1). Optional here for the same reason as the instruction props:
+ * a screen without them draws every paragraph read only, exactly as it did before.
+ */
+export interface SectionsScreenEditProps {
+  onEditParagraph?(sectionId: SectionSpec['id'], paragraphId: string, text: string): void;
+  onUndoParagraphEdit?(sectionId: SectionSpec['id'], paragraphId: string, before: ParagraphSnapshot): void;
+}
+
 // The sections of one document. State and persistence belong to the workspace: this screen only
 // shows what it is given and reports every action through a prop.
 // baseParagraphs (the paragraphs a citation sits in) is served by the workspace, which holds the
@@ -63,8 +73,11 @@ export const SectionsScreen = ({
   onApprove,
   onAnalyzeContradictions,
   onSetBasis,
+  onEditParagraph,
+  onUndoParagraphEdit,
   documents = V1_DOCUMENTS,
-}: SectionsScreenProps & SectionsScreenInstructionProps & { documents?: readonly (DocumentChoice | NamedDocumentChoice)[] }) => {
+}: SectionsScreenProps & SectionsScreenInstructionProps & SectionsScreenEditProps
+  & { documents?: readonly (DocumentChoice | NamedDocumentChoice)[] }) => {
   const t = useT();
   // A document choice the workspace sends carries its own label, which is data and is never translated.
   const labelOf = (entry: DocumentChoice | NamedDocumentChoice): string =>
@@ -159,6 +172,10 @@ export const SectionsScreen = ({
               onSelectRevision={(rev) => onSelectRevision(spec.id, rev)}
               onApprove={() => onApprove(spec.id)}
               onSetBasis={(paragraphId, basis) => onSetBasis(spec.id, paragraphId, basis)}
+              onEditParagraph={onEditParagraph === undefined ? undefined
+                : (paragraphId, text) => onEditParagraph(spec.id, paragraphId, text)}
+              onUndoParagraphEdit={onUndoParagraphEdit === undefined ? undefined
+                : (paragraphId, before) => onUndoParagraphEdit(spec.id, paragraphId, before)}
             />
           ))}
         </div>

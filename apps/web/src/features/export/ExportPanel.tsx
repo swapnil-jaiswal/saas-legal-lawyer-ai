@@ -58,7 +58,14 @@ const exportTimeText = (value: string): string => {
   return Number.isNaN(at.getTime()) ? value : at.toLocaleString();
 };
 
-export const ExportPanel: FC<ExportPanelProps> = ({
+export const ExportPanel: FC<ExportPanelProps & {
+  /**
+   * True when some citation on this file carries the advocate's own check. The contract's props are fixed and owned by
+   * another piece, so the field is added here, where the panel reads it, and handed to the checks under the export
+   * panel: the one screen where the file really opens says who checked the citation, the advocate or the app.
+   */
+  selfChecked?: boolean
+}> = ({
   documentId,
   onDocument,
   paperOptions,
@@ -78,7 +85,8 @@ export const ExportPanel: FC<ExportPanelProps> = ({
   exportWarnings,
   onExport,
   onBackup,
-}: ExportPanelProps) => {
+  selfChecked,
+}: ExportPanelProps & { selfChecked?: boolean }) => {
   const ids = {
     document: useId(),
     paper: useId(),
@@ -133,7 +141,7 @@ export const ExportPanel: FC<ExportPanelProps> = ({
         <h2 style={headingStyle} id={`${ids.checks}-heading`}>
           {t('export_panel.checks_heading')}
         </h2>
-        <ExportChecks gate={gate} gateText={gateText} />
+        <ExportChecks gate={gate} gateText={gateText} selfChecked={selfChecked} />
         {!gate.canExport ? (
           <p style={lineStyle}>{t('export_panel.blocked_note')}</p>
         ) : null}

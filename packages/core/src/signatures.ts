@@ -13,7 +13,9 @@ export type UsageSnapshotFn = (rec: T.UsageRecord, limits: T.Limits) => T.UsageS
 // A draft for a matterId already in record.draftMatterIds is allowed with countsNew false.
 export type EvaluateQuotaFn = (input: { kind: T.UsageKind; matterId?: string; record: T.UsageRecord; limits: T.Limits }) => T.QuotaDecision;
 // ikSpendCapMicroUsdPerAccount 0 refuses everything (also costMicroUsd 0) with ik_cap_reached; otherwise
-// record.ikSpendMicroUsd + costMicroUsd must stay <= the cap.
+// record.ikSpendMicroUsd + costMicroUsd must stay <= the cap. This is the account's own cap only: the owner's
+// amount for ALL accounts together (ikSpendCapMicroUsdTotal, 0 or missing means no lookups) is checked beside it,
+// against the month's total, by the ledger, in the same atomic step.
 export type IkSpendCheckFn = (record: T.UsageRecord, limits: T.Limits, costMicroUsd: number) => T.QuotaDecision;
 // Exact integer arithmetic on decimal prices: a price is read as the decimal it is written as (up to six
 // decimals), tokens times USD per million tokens is already micro-USD, and the sum is rounded up once, at the

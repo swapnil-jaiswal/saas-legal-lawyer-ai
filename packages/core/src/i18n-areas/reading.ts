@@ -1,0 +1,136 @@
+// Reading a document: the panel. Every key starts with "reading.". Owner: piece S1-9-PANEL. Merged into the catalogue
+// by the wiring piece. The Hindi text waits for a check by a native speaker.
+import type { UiCatalogue } from '../signaturesNext'
+import { DOCUMENT_USED_UP_WORDS } from '../reading/docUsedUp'
+
+export const readingWords: UiCatalogue = {
+  // The panel, closed behind one button.
+  'reading.open': { en: 'Read a document', hi: 'दस्तावेज़ पढ़ें' },
+  'reading.heading': { en: 'Read a document', hi: 'दस्तावेज़ पढ़ें' },
+  'reading.close': { en: 'Close this panel', hi: 'यह पैनल बंद करें' },
+  'reading.intro': {
+    en: 'The file is read in this browser. Only the masked pages you approve are sent for reading.',
+    hi: 'फ़ाइल इसी ब्राउज़र में पढ़ी जाती है। केवल वे छिपाए गए पृष्ठ भेजे जाते हैं जिन्हें आप स्वीकृति दें।',
+  },
+
+  // Choosing the file.
+  'reading.file': { en: 'Document to read', hi: 'पढ़ने के लिए दस्तावेज़' },
+  'reading.file_hint': {
+    en: 'A PDF, a Word file or a text file, up to {pages} pages and {size} MB.',
+    hi: 'पीडीएफ़, वर्ड फ़ाइल या टेक्स्ट फ़ाइल, अधिकतम {pages} पृष्ठ और {size} एमबी।',
+  },
+  'reading.reading': { en: 'Reading the file', hi: 'फ़ाइल पढ़ी जा रही है' },
+
+  // Places not read. One place reads "Page 2 was not read", many read "Pages 2 and 9 were not read"; the same pair of
+  // keys carries a paragraph of a Word or text file.
+  'reading.unread': { en: '{places} was not read', hi: '{places} नहीं पढ़ा गया' },
+  'reading.unread_many': { en: '{places} were not read', hi: '{places} नहीं पढ़े गए' },
+  'reading.place.page_one': { en: 'Page {n}', hi: 'पृष्ठ {n}' },
+  'reading.place.page_many': { en: 'Pages {list}', hi: 'पृष्ठ {list}' },
+  'reading.place.para_one': { en: 'Para {n}', hi: 'अनुच्छेद {n}' },
+  'reading.place.para_many': { en: 'Paras {list}', hi: 'अनुच्छेद {list}' },
+  'reading.list.pair': { en: '{first} and {second}', hi: '{first} और {second}' },
+
+  // What to do with the document. Two choices, summary first.
+  'reading.task.label': { en: 'What to do with it', hi: 'इसका क्या किया जाए' },
+  'reading.task.summary': { en: 'Summary', hi: 'सारांश' },
+  'reading.task.review': { en: 'Review', hi: 'समीक्षा' },
+  'reading.task.summary_hint': {
+    en: 'What the document says, point by point, with the place each point comes from.',
+    hi: 'दस्तावेज़ में क्या लिखा है, बिंदुवार, हर बिंदु के स्थान के साथ।',
+  },
+  'reading.task.review_hint': {
+    en: 'What the other side claims in this paper, checked against the paper itself.',
+    hi: 'इस काग़ज़ में दूसरे पक्ष के दावे, काग़ज़ से ही मिलाकर जाँचे गए।',
+  },
+
+  // Words hidden for this document only: never the party list.
+  'reading.hide_word': { en: 'Word to hide in this document', hi: 'इस दस्तावेज़ में छिपाने वाला शब्द' },
+  'reading.hide_hint': {
+    en: 'A name or a place that must not leave this browser. It is hidden for this document only, not in the party list.',
+    hi: 'ऐसा नाम या स्थान जो इस ब्राउज़र से बाहर नहीं जाना चाहिए। यह केवल इस दस्तावेज़ के लिए छिपता है, पक्ष सूची में नहीं।',
+  },
+  'reading.hide_it': { en: 'Hide this word', hi: 'यह शब्द छिपाएँ' },
+  'reading.hidden_heading': { en: 'Hidden in this document', hi: 'इस दस्तावेज़ में छिपाए गए शब्द' },
+  'reading.hide_remove': { en: 'Show it again', hi: 'फिर दिखाएँ' },
+
+  // The masked pages exactly as they will be sent, then the one button that sends them.
+  'reading.preview': { en: 'See what will be sent', hi: 'देखें क्या भेजा जाएगा' },
+  'reading.what_is_sent': { en: 'What will be sent', hi: 'क्या भेजा जाएगा' },
+  'reading.preview_hint': {
+    en: 'This is exactly the text that leaves the browser. Nothing else from the file is sent.',
+    hi: 'यही पाठ ब्राउज़र से बाहर जाता है। फ़ाइल से और कुछ नहीं भेजा जाता।',
+  },
+  'reading.preview_empty': { en: 'Nothing in this document can be sent.', hi: 'इस दस्तावेज़ से कुछ भी भेजा नहीं जा सकता।' },
+  'reading.not_previewed': {
+    en: 'See what will be sent before you confirm.',
+    hi: 'पुष्टि से पहले देखें कि क्या भेजा जाएगा।',
+  },
+  'reading.unmasked': {
+    en: 'These words are still in the text: {words}. Confirm stays off until every name is hidden.',
+    hi: 'ये शब्द अभी भी पाठ में हैं: {words}। जब तक हर नाम नहीं छिपता, पुष्टि बंद रहती है।',
+  },
+  // A surname or a first name that stands alone, or behind an initial: not hidden by itself, listed here, and hidden
+  // in one press.
+  'reading.surname_heading': { en: 'Names that look shortened', hi: 'छोटे लिखे नाम' },
+  'reading.surname_warn': {
+    en: 'These words look like a name of a party, a surname or a first name, standing alone or behind an initial: {words}. A shortened name still points to the person it names.',
+    hi: 'ये शब्द किसी पक्ष के नाम जैसे लगते हैं, उपनाम या पहला नाम, अकेले या किसी आद्याक्षर के साथ: {words}। छोटा लिखा नाम भी उसी व्यक्ति की ओर संकेत करता है।',
+  },
+  'reading.surname_hide_all': { en: 'Hide all of these', hi: 'ये सब छिपाएँ' },
+  'reading.over_limit': {
+    en: 'This document has {pages} pages and the limit is {max}. Nothing is sent.',
+    hi: 'इस दस्तावेज़ में {pages} पृष्ठ हैं और सीमा {max} पृष्ठ है। कुछ नहीं भेजा जाता।',
+  },
+  'reading.confirm': { en: 'Confirm and send', hi: 'पुष्टि करें और भेजें' },
+  'reading.cancel': { en: 'Cancel', hi: 'रद्द करें' },
+  'reading.working': { en: 'Sending, please wait', hi: 'भेजा जा रहा है, प्रतीक्षा करें' },
+
+  // One plain sentence for each reason a file was not read at all.
+  'reading.error.password': {
+    en: 'This file is locked with a password, so it was not read. Open it, remove the password, then choose it again.',
+    hi: 'यह फ़ाइल पासवर्ड से बंद है, इसलिए पढ़ी नहीं गई। इसे खोलें, पासवर्ड हटाएँ, फिर दोबारा चुनें।',
+  },
+  'reading.error.damaged': {
+    en: 'This file is damaged and was not read. Save a fresh copy, then choose it again.',
+    hi: 'यह फ़ाइल खराब है और पढ़ी नहीं गई। नई प्रति सहेजें, फिर दोबारा चुनें।',
+  },
+  'reading.error.too_large': {
+    en: 'This file is larger than {size} MB and was not read.',
+    hi: 'यह फ़ाइल {size} एमबी से बड़ी है और पढ़ी नहीं गई।',
+  },
+  'reading.error.too_many_pages': {
+    en: 'This document has {pages} pages and the limit is {max}. Nothing was sent.',
+    hi: 'इस दस्तावेज़ में {pages} पृष्ठ हैं और सीमा {max} पृष्ठ है। कुछ नहीं भेजा गया।',
+  },
+  'reading.error.too_many_pages_no_count': {
+    en: 'This document has more pages than the limit. Nothing was sent.',
+    hi: 'इस दस्तावेज़ में सीमा से अधिक पृष्ठ हैं। कुछ नहीं भेजा गया।',
+  },
+  'reading.error.unsupported': {
+    en: 'This kind of file cannot be read here. Choose a PDF, a Word file or a text file.',
+    hi: 'यह तरह की फ़ाइल यहाँ नहीं पढ़ी जा सकती। पीडीएफ़, वर्ड फ़ाइल या टेक्स्ट फ़ाइल चुनें।',
+  },
+  'reading.error.empty': { en: 'This file has nothing in it.', hi: 'इस फ़ाइल में कुछ नहीं है।' },
+  'reading.error.nothing_readable': {
+    en: 'No part of this file has text the app can read. A scan of a paper page cannot be read here.',
+    hi: 'इस फ़ाइल के किसी भाग में ऐसा पाठ नहीं जो ऐप पढ़ सके। काग़ज़ के पन्ने का स्कैन यहाँ नहीं पढ़ा जा सकता।',
+  },
+
+  // A reading that was asked for and did not come back. Added by the wiring piece (S1-11), in this area.
+  'reading.run_failed': {
+    en: 'The reading could not be made this time. Nothing was kept. Try again, or have a look at your usage.',
+    hi: 'इस बार पढ़ाई नहीं हो सकी। कुछ भी संग्रह नहीं हुआ। फिर से कोशिश करें, या अपना उपयोग देख लें।',
+  },
+  'reading.run_unmasked': {
+    en: 'A word that must stay hidden is still in the text, so nothing was sent. Hide it for this document, then try again.',
+    hi: 'एक शब्द जो छिपा रहना चाहिए, पाठ में अभी भी है, इसलिए कुछ नहीं भेजा गया। उसे इस दस्तावेज़ के लिए छिपाएँ, फिर कोशिश करें।',
+  },
+  // The document's own calls are used up: not a spent month, and no run of the app failed. Its own words, both
+  // languages (the same words the relay sends with the code, reading/docUsedUp.ts).
+  'reading.run_document_used_up': { en: DOCUMENT_USED_UP_WORDS.en, hi: DOCUMENT_USED_UP_WORDS.hi },
+  'reading.run_no_document': {
+    en: 'The text of a document is not kept after it is read, so a question can only be asked while the document is still open here. Read the file again to ask one.',
+    hi: 'पढ़े जाने के बाद दस्तावेज़ का पाठ संग्रह नहीं रहता, इसलिए प्रश्न तभी पूछा जा सकता है जब दस्तावेज़ अभी यहाँ खुला हो। पूछने के लिए फ़ाइल फिर पढ़ें।',
+  },
+}

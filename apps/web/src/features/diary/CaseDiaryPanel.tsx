@@ -1,0 +1,289 @@
+// The case diary panel of one draft (piece S4A-4, the screen half). Closed by default: a saved screenshot and every
+// existing browser test that walks the Entry tab sees exactly what it saw before, and the panel opens on a press.
+//
+// The panel owns nothing. The entries arrive from the workspace, which holds them in the matter body and saves them
+// with the autosave the draft already has; every change leaves through onAdd, onChange, onRemove or onUndo with the
+// values the advocate typed. The draft's own next date and note arrive as `legacy` and are drawn as a first row with
+// no inputs at all, so nothing here can rewrite the meta's stored values.
+//
+// Words come from the stream's own catalogue pair (caseDiaryMessages.ts, caseDiaryMessagesHi.ts) through useUiLang, so
+// the panel reads in English or Hindi with the rest of the screen. Every control needs a keyboard, a finger at phone
+// width and a read aloud name: dates are date boxes, which the Hindi by sound switch never touches, and the order note,
+// the court line and the to do line are text areas, which it does (the switch listens to text areas only).
+//
+// The panel says, in one line, that the entries stay in the advocate's own Drive with the draft and are never sent to
+// the service or printed in the Word file, because that is what the stream promises. It names no fee, no limitation
+// date and no rule of law.
+import { useId, useState } from 'react'
+import type { CSSProperties } from 'react'
+import { DIARY_NOTE_MAX, DIARY_TEXT_MAX, diaryRows } from '@arzi/core/caseDiary'
+import type { DiaryEntry, DiaryEntryInput, DiaryEntryPatch, DiaryRow } from '@arzi/core/caseDiary'
+import { diaryWord } from '@arzi/core/caseDiaryMessages'
+import type { DiaryKey } from '@arzi/core/caseDiaryMessages'
+import type { UiLang } from '@arzi/core/signaturesNext'
+import { useUiLang } from '../../i18n/language'
+import { DateWords, dateBoxDescribedBy } from '../shared/DateWords'
+
+export interface CaseDiaryPanelProps {
+  /** The stored entries, tombstones included: the panel shows the live ones, newest first. */
+  entries: readonly DiaryEntry[]
+  /** The draft's own next date and note as the meta holds them. Drawn first, read only, never written back. */
+  legacy: { nextDate: string | null; orderNote: string }
+  /** The entry a press on Undo brings back, while it can still be brought back, else null. */
+  undoableId: string | null
+  onAdd(input: DiaryEntryInput): void
+  onChange(id: string, patch: DiaryEntryPatch): void
+  onRemove(id: string): void
+  onUndo(id: string): void
+}
+
+/** What a press on Add an entry hands the workspace: every field the entry holds, empty where not known. */
+const EMPTY_INPUT: DiaryEntryInput = {
+  hearingDate: null,
+  orderNote: '',
+  nextDate: null,
+  courtOrJudge: '',
+  toDo: '',
+}
+
+const panel: CSSProperties = { display: 'flex', flexDirection: 'column', gap: '0.5rem', minWidth: 0 }
+const toggle: CSSProperties = { minHeight: 44, padding: '6px 10px', fontSize: 16, alignSelf: 'flex-start' }
+const notice: CSSProperties = { margin: 0, fontSize: 13, color: '#555', overflowWrap: 'anywhere' }
+// minHeight keeps the list a box of its own while it holds no row: without it an empty list is a zero height element,
+// which a screen reader and a browser test both report as not there, and the empty message below looks unattached.
+const list: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, minHeight: 8, display: 'flex', flexDirection: 'column',
+  gap: '0.5rem', minWidth: 0 }
+const rowStyle: CSSProperties = { border: '1px solid #d0d0d0', borderRadius: '0.4rem', padding: '0.5rem',
+  display: 'flex', flexDirection: 'column', gap: '0.4rem', minWidth: 0, boxSizing: 'border-box' }
+const fields: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: '0.5rem', minWidth: 0 }
+const fieldBox: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 2, flex: '1 1 8rem', minWidth: 0 }
+// The two lines a name or a step goes on need the room of a whole row at phone width: their words wrap, where a date
+// never does, so a narrow column would hide the end of the line until the advocate scrolled inside the box.
+const wideFieldBox: CSSProperties = { ...fieldBox, flex: '1 1 12rem' }
+const label: CSSProperties = { fontSize: 13, overflowWrap: 'anywhere' }
+const control: CSSProperties = { width: '100%', boxSizing: 'border-box', minWidth: 0, minHeight: 32,
+  padding: '4px 6px', fontSize: 16, overflowWrap: 'anywhere' }
+const legacyWords: CSSProperties = { margin: 0, fontWeight: 600, overflowWrap: 'anywhere' }
+const legacyLine: CSSProperties = { margin: 0, overflowWrap: 'anywhere' }
+const buttonRow: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: '0.4rem', alignItems: 'center' }
+const button: CSSProperties = { minHeight: 44, padding: '6px 10px', fontSize: 14 }
+const empty: CSSProperties = { margin: 0, color: '#666' }
+// A line for the screen reader that the eye does not need: it gives each Delete button the date of hearing it belongs
+// to, without putting a word on the screen that the catalogue does not hold.
+const aloudOnly: CSSProperties = { position: 'absolute', width: 1, height: 1, margin: -1, padding: 0,
+  overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap', border: 0 }
+
+/**
+ * The text a box shows while the advocate types. The box follows the stored value, and the typed value stands until
+ * the stored one changes: a keystroke leaves through onChange at once, so a save that lands a moment later never puts
+ * the cursor back, and a value another device changes still arrives. The panel keeps no copy after the row goes.
+ */
+const useTyped = (stored: string): [string, (next: string) => void] => {
+  const [typed, setTyped] = useState(stored)
+  const [seen, setSeen] = useState(stored)
+  if (stored !== seen) {
+    setSeen(stored)
+    setTyped(stored)
+  }
+  return [typed, setTyped]
+}
+
+interface EntryRowProps {
+  entry: DiaryRow
+  idBase: string
+  lang: UiLang
+  undoable: boolean
+  onChange(id: string, patch: DiaryEntryPatch): void
+  onRemove(id: string): void
+  onUndo(id: string): void
+}
+
+const DiaryEntryRow = ({ entry, idBase, lang, undoable, onChange, onRemove, onUndo }: EntryRowProps) => {
+  const word = (key: DiaryKey): string => diaryWord(lang, key)
+  const [hearing, setHearing] = useTyped(entry.hearingDate ?? '')
+  const [note, setNote] = useTyped(entry.orderNote)
+  const [next, setNext] = useTyped(entry.nextDate ?? '')
+  const [court, setCourt] = useTyped(entry.courtOrJudge)
+  const [toDo, setToDo] = useTyped(entry.toDo)
+  const hearingId = `${idBase}-hearing`
+  const noteId = `${idBase}-note`
+  const nextId = `${idBase}-next`
+  const courtId = `${idBase}-court`
+  const toDoId = `${idBase}-todo`
+  const hearingAloudId = `${idBase}-hearing-aloud`
+
+  return (
+    <li style={rowStyle}>
+      <div style={fields}>
+        <div style={fieldBox}>
+          <label style={label} htmlFor={hearingId}>
+            {word('diary.field.hearing_date')}
+          </label>
+          <input
+            id={hearingId}
+            type="date"
+            style={control}
+            value={hearing}
+            aria-describedby={dateBoxDescribedBy(hearingId, hearing)}
+            onChange={(event) => {
+              const value = event.target.value
+              setHearing(value)
+              onChange(entry.id, { hearingDate: value === '' ? null : value })
+            }}
+          />
+          <DateWords id={hearingId} value={hearing} />
+        </div>
+        <div style={fieldBox}>
+          <label style={label} htmlFor={nextId}>
+            {word('diary.field.next_date')}
+          </label>
+          <input
+            id={nextId}
+            type="date"
+            style={control}
+            value={next}
+            aria-describedby={dateBoxDescribedBy(nextId, next)}
+            onChange={(event) => {
+              const value = event.target.value
+              setNext(value)
+              onChange(entry.id, { nextDate: value === '' ? null : value })
+            }}
+          />
+          <DateWords id={nextId} value={next} />
+        </div>
+      </div>
+
+      <label style={label} htmlFor={noteId}>
+        {word('diary.field.order_note')}
+      </label>
+      <textarea
+        id={noteId}
+        rows={2}
+        style={control}
+        maxLength={DIARY_NOTE_MAX}
+        value={note}
+        onChange={(event) => {
+          setNote(event.target.value)
+          onChange(entry.id, { orderNote: event.target.value })
+        }}
+      />
+
+      <div style={fields}>
+        <div style={wideFieldBox}>
+          <label style={label} htmlFor={courtId}>
+            {word('diary.field.court')}
+          </label>
+          {/* A text area of one row, not a text box: the Hindi by sound switch of the app listens to text areas only
+              (contractHindiSound.ts), so this is the one shape in which the court line is typed in Devanagari too. The
+              date boxes above stay date boxes, which the switch never touches. */}
+          <textarea
+            id={courtId}
+            rows={2}
+            style={control}
+            maxLength={DIARY_TEXT_MAX}
+            value={court}
+            onChange={(event) => {
+              setCourt(event.target.value)
+              onChange(entry.id, { courtOrJudge: event.target.value })
+            }}
+          />
+        </div>
+        <div style={wideFieldBox}>
+          <label style={label} htmlFor={toDoId}>
+            {word('diary.field.to_do')}
+          </label>
+          <textarea
+            id={toDoId}
+            rows={2}
+            style={control}
+            maxLength={DIARY_TEXT_MAX}
+            value={toDo}
+            onChange={(event) => {
+              setToDo(event.target.value)
+              onChange(entry.id, { toDo: event.target.value })
+            }}
+          />
+        </div>
+      </div>
+
+      <div style={buttonRow}>
+        <button
+          type="button"
+          style={button}
+          aria-describedby={hearing === '' ? undefined : hearingAloudId}
+          onClick={() => onRemove(entry.id)}
+        >
+          {word('diary.delete')}
+        </button>
+        {hearing === '' ? null : <span id={hearingAloudId} style={aloudOnly}>{hearing}</span>}
+        {undoable ? (
+          <button type="button" style={button} onClick={() => onUndo(entry.id)}>
+            {word('diary.undo')}
+          </button>
+        ) : null}
+      </div>
+    </li>
+  )
+}
+
+export const CaseDiaryPanel = ({ entries, legacy, undoableId, onAdd, onChange, onRemove, onUndo }: CaseDiaryPanelProps) => {
+  const [open, setOpen] = useState(false)
+  const lang = useUiLang()
+  const baseId = useId()
+  const listId = `${baseId}-list`
+  const word = (key: DiaryKey): string => diaryWord(lang, key)
+  const rows = diaryRows(entries, legacy)
+  const liveRows = rows.filter((item) => !item.legacy)
+
+  return (
+    <div style={panel}>
+      <button
+        type="button"
+        style={toggle}
+        aria-expanded={open}
+        aria-controls={open ? listId : undefined}
+        onClick={() => setOpen((was) => !was)}
+      >
+        {word('diary.summary')}
+      </button>
+
+      {open ? (
+        <>
+          <p role="note" style={notice}>
+            {word('diary.notice')}
+          </p>
+          <ul id={listId} aria-label={word('diary.list')} style={list}>
+            {rows.map((item, index) => {
+              const rowId = `${baseId}-row-${index}`
+              if (item.legacy) {
+                return (
+                  <li key={`${item.id}-${index}`} style={rowStyle}>
+                    <p style={legacyWords}>{word('diary.legacy')}</p>
+                    {item.nextDate === null ? null : <p style={legacyLine}>{item.nextDate}</p>}
+                    {item.orderNote.trim() === '' ? null : <p style={legacyLine}>{item.orderNote}</p>}
+                  </li>
+                )
+              }
+              return (
+                <DiaryEntryRow
+                  key={`${item.id}-${index}`}
+                  entry={item}
+                  idBase={rowId}
+                  lang={lang}
+                  undoable={item.id === undoableId}
+                  onChange={onChange}
+                  onRemove={onRemove}
+                  onUndo={onUndo}
+                />
+              )
+            })}
+          </ul>
+          {liveRows.length === 0 ? <p style={empty}>{word('diary.empty')}</p> : null}
+          <button type="button" style={{ ...button, alignSelf: 'flex-start' }} onClick={() => onAdd({ ...EMPTY_INPUT })}>
+            {word('diary.add')}
+          </button>
+        </>
+      ) : null}
+    </div>
+  )
+}

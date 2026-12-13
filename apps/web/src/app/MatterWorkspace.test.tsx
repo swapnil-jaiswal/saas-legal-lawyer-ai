@@ -535,7 +535,7 @@ describe('MatterWorkspace: authorities and the download gate', () => {
     expect(gateText()).toContain('Download blocked');
   });
 
-  it('a 502 on search shows Lookup failed', async () => {
+  it('a 502 on search says the answer could not be used, and never Not found', async () => {
     const { store } = fakeStore([record({ id: 'd1' }, matter())]);
     const f = ikFetch(502);
     mount({ store, fetchImpl: f.impl });
@@ -545,7 +545,10 @@ describe('MatterWorkspace: authorities and the download gate', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Search' }));
       await new Promise((r) => setTimeout(r, 50));
     });
-    expect(screen.getAllByText(/Lookup failed/).length).toBeGreaterThan(0);
+    // N5: the relay's own message is never shown. A service error is told in the advocate's words, and is never
+    // dressed up as Not found.
+    expect(screen.getAllByText('The answer that came back could not be used, so nothing was added to your list.')
+      .length).toBeGreaterThan(0);
     expect(screen.queryByText(/Not found/)).toBeNull();
   });
 
@@ -1349,7 +1352,8 @@ describe('MatterWorkspace: a word the advocate hides', () => {
       body: { ...body, parties: [...parties, { id: 'h9', role: 'other_person', order: 3, name: ZENT, aliases: [], description: '', hidden: true }] } as unknown as DraftRecord['body'] });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' })); await new Promise((done) => setTimeout(done, 60)); });
     expect(sent).toBe(0);
-    expect(await screen.findByText(/^Nothing was sent\. Names or hidden words were changed/)).toBeTruthy();
+    // N5: the refusal is told in the advocate's words, never in a message built for the owner.
+    expect(await screen.findByText('A real name could still be read in the text, so nothing was sent.')).toBeTruthy();
     // The stored register is on the screen now, so the next press sends the word hidden.
     await waitFor(() => expect(screen.getByRole('region', { name: 'Masked text' }).textContent).not.toContain(ZENT));
   });

@@ -3,6 +3,7 @@
 // Hindi text is written here.
 import type { MessageKey } from './signatures45'
 import type { HindiMessageForFn } from './signaturesNext'
+import { DOCUMENT_USED_UP_WORDS } from './reading/docUsedUp'
 
 const TEXTS: Readonly<Record<MessageKey, string>> = {
   // Requests the relay turned down.
@@ -14,6 +15,8 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
   method_not_allowed: 'यह पता यह काम नहीं लेता। इसके बजाय ऐप के बटन इस्तेमाल करें।',
   quota_exceeded: 'इस महीने की आपकी सीमा पूरी हो गई है। अगले महीने की शुरुआत का इंतज़ार करें, या और माँगें।',
   spend_ceiling_reached: 'इस महीने की खर्च सीमा पूरी हो गई है। सीमा बढ़ाएँ या अगले महीने का इंतज़ार करें।',
+  // A finished reading is not a spent month: the words come from the reading piece's own file, in both languages.
+  document_used_up: DOCUMENT_USED_UP_WORDS.hi,
   ik_cap_reached: 'आज की आपकी खोजें पूरी हो गई हैं। कल फिर कोशिश करें।',
   upstream_unavailable: 'ऐप को जिस सेवा की ज़रूरत है वह अभी नहीं मिल रही। कुछ मिनट बाद दोबारा कोशिश करें।',
   internal: 'हमारी ओर से कुछ गड़बड़ हुई। दोबारा कोशिश करें, और बार-बार हो तो ऐप चलाने वाले को बताएँ।',

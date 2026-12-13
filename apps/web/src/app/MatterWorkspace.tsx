@@ -23,12 +23,18 @@
 // choices "Try again" and "Close without saving the last change".
 // Judgment text lives only in this workspace's memory cache, never in the matter, the store or a backup.
 import { UiLangProvider, showInLang, useMessage, useT, useUiLang } from '../i18n/language';
+// N5: a failed relay call, in the advocate's words, with Try again only where a press can help.
+import { RelayFaultNotice } from '../ui/RelayFaultNotice';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
 import type { IsoDate, DeviceId, DraftMeta, DraftRecord, IsoDateTime, PaperSize } from '@arzi/core/types';
-import type { Basis, Contradiction, DocumentId, MatterBodyV1, Party, SectionId } from '@arzi/core/matter';
+import type { Basis, Contradiction, DocumentId, MatterBodyV1, Paragraph, Party, SectionId } from '@arzi/core/matter';
 import { DEFAULT_TEMPLATE, type CourtTemplate } from '@arzi/core/template';
-import { appendRevision, buildSectionRequest } from '@arzi/core/sections';
+import { appendRevision, buildSectionRequest, revisionInForce } from '@arzi/core/sections';
+import { editParagraph, undoEdit } from '@arzi/core/paragraphEdit';
+import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
+import { takeParagraphIntoSection } from '@arzi/core/conflictCopies';
+import { sectionsOf } from '@arzi/core/printedTexts';
 import { formatNumber, resolveCrossRefLabels } from '@arzi/core/numbering';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
 import { catalogueOf } from '@arzi/core/doctypeRegistry';
@@ -42,7 +48,7 @@ import { createUiLanguageStore } from '../lib/uiLanguage';
 import type { T } from '../contractNext';
 import { paragraphLabels } from '@arzi/core/paragraphLabels';
 import { findContradictions } from '@arzi/core/consistency';
-import { answerQuestion, markStale } from '@arzi/core/matterOps';
+import { answerQuestion, listOfDates, markStale } from '@arzi/core/matterOps';
 import { annexureLabelMaker, annexureReferences, annexuresToRead, highestNumber, numberAnnexures } from '@arzi/core/annexures';
 import { buildMaskMap, buildMaskMapFromParties, compareForm, findUnmasked, mask, maskDeep, previewMask, suggestNames, unmaskDeep, visibleNameParts } from '@arzi/core/masking';
 import { addHiddenWord, hiddenWordsOf, realParties, removeHiddenWord, suggestPlaces, withRealParties } from '@arzi/core/hiddenWords';
@@ -69,6 +75,10 @@ import { AnnexureList } from '../features/matter/AnnexureList';
 import { FactsAndDates } from '../features/matter/FactsAndDates';
 import { MaskPreview } from '../features/matter/MaskPreview';
 import { SectionsScreen } from '../features/sections/SectionsScreen';
+import { DetailGaps } from '../features/sections/DetailGaps';
+import { detailGaps, leftOutEntry } from '@arzi/core/factDetails';
+import type { DetailGap } from '@arzi/core/factDetails';
+import { ComparePanel } from '../features/compare/ComparePanel';
 import type { DocumentChoice } from '../features/sections/SectionsScreen';
 import { DateFieldsPanel } from '../features/doctype/DateFieldsPanel';
 import { FilingChecklistPanel } from '../features/doctype/FilingChecklistPanel';
@@ -77,10 +87,28 @@ import { QuestionsPanel } from '../features/questions/QuestionsPanel';
 import { AuthoritiesPanel } from '../features/authorities/AuthoritiesPanel';
 import { JudgmentViewer } from '../features/authorities/JudgmentViewer';
 import { CitationCheckPanel } from '../features/authorities/CitationCheckPanel';
+import { IkCredit, IkNotConnected } from '../features/authorities/IkNotice';
+import { SelfCheckForm } from '../features/authorities/SelfCheckForm';
 import { ExportPanel } from '../features/export/ExportPanel';
+import { AnnexureWarningsPanel } from '../features/export/AnnexureWarningsPanel';
 import { DownloadAction, ExportChecks, ExportLayoutNote, PaperField } from '../features/export/ExportChecks';
+import { NotesBeforeDownloadPanel, noteAnchor } from '../features/export/NotesBeforeDownloadPanel';
+import { IMPUGNED_ORDER_PLACE, PARTY_REGISTER_PLACE, noteIsLeft, notesBeforeDownload, readLeftNotes,
+  setLeftNote } from '@arzi/core/notesBeforeDownload';
+import type { DownloadNote } from '@arzi/core/notesBeforeDownload';
 import { AnnexureCheckPanel } from '../features/export/AnnexureCheckPanel';
 import { ImportPanel } from '../features/matter/ImportPanel';
+import { CaseDiaryPanel } from '../features/diary/CaseDiaryPanel';
+import { CalendarFilePanel } from '../features/calendar/CalendarFilePanel';
+import type { CalendarCase, CalendarDateItem } from '@arzi/core/calendarFile';
+import { addEntry, changeEntry, lastRemoved, readDiary, removeEntry, undoRemove } from '@arzi/core/caseDiary';
+import type { DiaryEntry, DiaryEntryInput, DiaryEntryPatch } from '@arzi/core/caseDiary';
+import { mergeDiary } from '@arzi/core/caseDiaryMerge';
+import { nextDatePatch } from '@arzi/core/caseDiaryTracker';
+import { ReadingPanel } from '../features/reading/ReadingPanel';
+import { ReadingResultView } from '../features/reading/ReadingResultView';
+import { useReading } from './useReading';
+import { readingsOf, withReadings } from '@arzi/core/drafts';
 import { allParagraphs } from './matterBody';
 import { useMatterAutosave } from './useMatterAutosave';
 import { readMatter } from './matterBody';
@@ -88,12 +116,21 @@ import { useDrafting } from './useDrafting';
 import { useAuthorities } from './useAuthorities';
 import { useExport } from './useExport';
 import type { ExportState } from './useExport';
+import { useAnnexureWarnings } from './useAnnexureWarnings';
 import { useImport } from './useImport';
 import type { Authorities } from './useAuthorities';
 import { createAccountBinding } from './accountBinding';
+import { createIkSessionScope } from '../authorities/ikSession';
 import { tabIndexOf, tabStop } from './tabKeys';
 import { browserDownload, createExportDeps } from './exportDeps';
+import { saveFile } from '../export/download';
+import { PdfJoinPanel } from '../features/export/PdfJoinPanel';
+import { readFilingSettings, withFilingSettings } from '@arzi/core/pdfJoinPlan';
 import { buildDocxParts } from '../export/docxXml';
+import { HindiSoundToggle } from '../features/hindi/HindiSoundToggle';
+import { suggestHindiNames } from '../features/hindi/hindiNames';
+import type { HindiSoundTyping } from './useHindiSound';
+import { HINDI_SOUND_SCHEME } from '@arzi/core/hindiSound';
 import { languageSettingsFor } from '@arzi/core/draftLanguage';
 import type { DraftPageSettings, PageSetLibrary } from '@arzi/core/pageFormat';
 import { EMPTY_PAGE_SET_LIBRARY } from '@arzi/core/pageFormat';
@@ -105,6 +142,19 @@ import {
 import { DraftPagePanel } from '../features/pages/DraftPagePanel';
 import type { CaseDocument } from '@arzi/core/document';
 import type { CourtTemplateV1 } from '@arzi/core/courtFormat';
+
+/**
+ * The same entries, whatever order a list holds them in: the merge sorts by id, so a merge that adds no hearing is
+ * never turned into a save. Every field an entry stores is compared, a tombstone's stamp included.
+ */
+const sameDiary = (a: readonly DiaryEntry[], b: readonly DiaryEntry[]): boolean => {
+  const key = (entries: readonly DiaryEntry[]): string => entries
+    .map((entry) => JSON.stringify([entry.id, entry.hearingDate, entry.orderNote, entry.nextDate, entry.courtOrJudge,
+      entry.toDo, entry.createdAt, entry.updatedAt, entry.removedAt]))
+    .sort()
+    .join('\n');
+  return a.length === b.length && key(a) === key(b);
+};
 
 export type WorkspaceTab = 'entry' | 'preview' | 'sections' | 'questions' | 'authorities' | 'export';
 
@@ -138,11 +188,25 @@ export interface MatterWorkspaceProps {
   newId(): string;
   onRelayCall(): void;
   onClose(): void;
+  /** Opens the settings area for one court: the panel's own "open the settings" button. Absent: nothing to open. */
+  onOpenSettings?: () => void;
+  /**
+   * What /v1/me said about Indian Kanoon: true when the owner has it set up, false when not, absent when this relay is
+   * older than the field. Absent is "not known", so the Authorities tab keeps its own way of learning it. Nothing of the
+   * answer is shown: only whether a search can be offered at all.
+   */
+  ikConnected?: boolean;
   /**
    * The interface language the app is showing at this moment. A change of it reaches every screen of the open draft
    * at once, without closing and reopening the draft. Absent: the language this browser kept when the draft opened.
    */
   uiLang?: UiLang;
+  /**
+   * The Hindi by sound switch of the app: its state, the press of the shortcut and the setter. The app mounts it once,
+   * so this screen and the settings screen always show the same state. Absent: the workspace draws no switch beside the
+   * fields that hold Hindi, and every field keeps its text.
+   */
+  hindiSound?: HindiSoundTyping;
 }
 
 // Every tab keeps its key, not its words: the bar is drawn in the interface language.
@@ -226,12 +290,21 @@ function TabPanel({ id, shown, children }: { id: WorkspaceTab; shown: boolean; c
 }
 
 /**
+ * True when this file's citations row warns because the advocate's own check, rather than the app's, let a citation
+ * through. That is the one moment the download checks must say so: on the screen where the file actually opens. The
+ * gate's own words decide it, so the line can never appear beside a file nothing was checked on.
+ */
+const freedBySelfCheck = (gate: ExportState['gate']): boolean =>
+  gate.items.some((item) => item.id === 'citations' && item.status === 'warn');
+
+/**
  * The Export screen of a draft whose type is not a version 1 document. It is the same set of steps as the version 1
  * panel, without the document switch (the type is fixed when the draft is made): the gate of that type's own required
  * sections, the paper choice, the file name preview and the one Download. The checks, the paper control, the note on a
  * layout nobody has confirmed and Download are the parts both panels draw, so the two screens read alike.
  */
-function DocTypeExport({ t, definition, exporter }: { t: T; definition: DocTypeDefinition; exporter: ExportState }) {
+function DocTypeExport({ t, definition, exporter, selfChecked }: { t: T; definition: DocTypeDefinition;
+  exporter: ExportState; selfChecked: boolean }) {
   return (
     <div style={sectionStyle}>
       <h2 style={{ fontSize: 16, margin: '0 0 6px' }}>{t('workspace.export.heading')}</h2>
@@ -254,7 +327,7 @@ function DocTypeExport({ t, definition, exporter }: { t: T; definition: DocTypeD
         <h2 id="doctype-checks-heading" style={{ fontSize: 16, margin: '0 0 6px' }}>
           {t('workspace.export.checks_heading')}
         </h2>
-        <ExportChecks gate={exporter.gate} gateText={exporter.gateText} />
+        <ExportChecks gate={exporter.gate} gateText={exporter.gateText} selfChecked={selfChecked} />
         {exporter.gate.canExport ? null : (
           <p style={{ margin: '6px 0 0' }}>
             {t('workspace.export.blocked_note')}
@@ -430,6 +503,15 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
 
   // One memory-only cache for this workspace: judgment text never reaches the store.
   const cacheRef = useRef(createJudgmentCache({ maxEntries: 8 }));
+  // The judgment cache belongs to one account: a sign-out or another account empties it, so no judgment one advocate
+  // read is ever shown or reused under the next. The call sits here because the cache lives here, not in App.
+  const ikScope = useMemo(() => createIkSessionScope(cacheRef.current), []);
+  useEffect(() => {
+    ikScope.accountChanged(accountKey);
+  }, [ikScope, accountKey]);
+
+  // The one citation whose own check is being recorded. null: the form is closed. Never more than one at a time.
+  const [selfCheckKey, setSelfCheckKey] = useState<string | null>(null);
 
   const onRelayCallRef = useRef(onRelayCall);
   onRelayCallRef.current = onRelayCall;
@@ -520,14 +602,21 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   // Set when a save asks for a patch while one is already running: the running loop reads the wanted fields again
   // when its write lands, so a value typed meanwhile is never left for another edit.
   const metaAgain = useRef(false);
+  // The entries of the list a stored body holds, read by the module that owns their shape. Any body, of any build, is
+  // safe here: a damaged field reads as no diary, and nothing is written for one that holds none.
+  const diaryOf = (body: Record<string, unknown>): readonly DiaryEntry[] => readDiary(body.diary);
   const patchMeta = useCallback((written: DraftRecord): void => {
     if (metaWriting.current) {
       metaAgain.current = true;
       return;
     }
     const wanted = metaWanted.current;
+    // The next date the diary names for the record just written. A null patch writes nothing, so a draft that keeps no
+    // diary, and one whose advocate set the date by hand, keep the value the tracker and the due list already read.
+    const diaryPatch = nextDatePatch(
+      { nextDate: written.meta.nextDate, nextDateFrom: written.meta.nextDateFrom }, diaryOf(written.body));
     if ((wanted.docType === null || written.meta.docType === wanted.docType)
-      && (written.meta.court ?? '') === wanted.court) return;
+      && (written.meta.court ?? '') === wanted.court && diaryPatch === null) return;
     metaWriting.current = true;
     void (async () => {
       try {
@@ -541,6 +630,14 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
           const patch: Partial<DraftMeta> = {};
           if (want.docType !== null && fresh.meta.docType !== want.docType) patch.docType = want.docType;
           if ((fresh.meta.court ?? '') !== want.court) patch.court = want.court;
+          // The diary is read against the record just read, so the date written is the one its own entries name. It
+          // never writes a due date, and it never writes at all over a date the advocate set.
+          const diary = nextDatePatch(
+            { nextDate: fresh.meta.nextDate, nextDateFrom: fresh.meta.nextDateFrom }, diaryOf(fresh.body));
+          if (diary !== null) {
+            patch.nextDate = diary.nextDate;
+            patch.nextDateFrom = diary.nextDateFrom;
+          }
           if (Object.keys(patch).length === 0) return;
           const stored = await store.replaceIf(draftId, { ...fresh.meta.versions },
             { ...fresh, meta: bumpVersion({ ...fresh.meta, ...patch }, deviceId, now()) });
@@ -565,6 +662,11 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   // other device are then masked in the next request of this one.
   const { reload: takeUpStored, flush: writeTyped, recordId } = autosave;
   const { storedVersions } = p;
+  // The entries on screen, and the ones this device held when it last took up another device's body: the merge of two
+  // devices (caseDiaryMerge.ts) needs both. A ref, so typing never reruns the take up above.
+  const diaryOnScreen = useRef<readonly DiaryEntry[]>([]);
+  const mergeWaiting = useRef<readonly DiaryEntry[] | null>(null);
+  const [mergeDue, setMergeDue] = useState(false);
   /** False when the stored register masks a name or a hidden word that is not among `names`, or cannot be read. */
   const holdsStoredNames = useCallback(async (names: ReadonlySet<string>): Promise<boolean> => {
     const record = await store.get(recordId());
@@ -575,11 +677,83 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   }, [store, recordId]);
   useEffect(() => {
     if (storedVersions === undefined) return undefined;
+    // The entries this device holds before it takes up a body another device wrote, so a hearing added here is never
+    // dropped by that take up. Read from a ref, so a keystroke never reruns this take up.
+    mergeWaiting.current = diaryOnScreen.current;
     void takeUpStored().catch(() => {
       // A store that cannot be read is met again before anything is sent (registerIsCurrent).
+    }).finally(() => {
+      setMergeDue(true);
     });
     return undefined;
   }, [storedVersions, takeUpStored]);
+  // The entries the panel draws, and the autosave keeps in the matter body.
+  const diaryEntries = useMemo(() => matter.diary ?? [], [matter.diary]);
+  diaryOnScreen.current = diaryEntries;
+  // Two devices, one diary: a body taken up from another device carries the hearings it added, and the entries this
+  // device holds are merged in by the rule of caseDiaryMerge.ts, so neither device loses a hearing. Never while a save
+  // is pending: that save would write this device's list over the one just taken up.
+  useEffect(() => {
+    if (!mergeDue || autosave.saving) return;
+    const held = mergeWaiting.current;
+    mergeWaiting.current = null;
+    setMergeDue(false);
+    if (held === null) return;
+    const merged = mergeDiary(diaryEntries, held);
+    if (sameDiary(merged, diaryEntries)) return;
+    autosave.editWith((current) => ({ ...current, diary: merged }));
+  }, [mergeDue, diaryEntries, autosave]);
+
+  // The diary panel's four presses. Each one changes only the list in the matter body, through the autosave this
+  // workspace already has, so an entry is saved by the same rule as every other word typed here. A press for an entry
+  // this list no longer holds, and one past the cap, changes nothing rather than dropping a hearing.
+  const changeDiary = useCallback((change: (entries: readonly DiaryEntry[]) => DiaryEntry[]): void => {
+    try {
+      autosave.editWith((current) => ({ ...current, diary: change(current.diary ?? []) }));
+    } catch {
+      // A stale row or a full diary: nothing is written, and the next read of the list shows why.
+    }
+  }, [autosave]);
+  const onDiaryAdd = useCallback((input: DiaryEntryInput): void => {
+    changeDiary((entries) => addEntry(entries, input, now(), newId));
+  }, [changeDiary, now, newId]);
+  const onDiaryChange = useCallback((id: string, patch: DiaryEntryPatch): void => {
+    changeDiary((entries) => changeEntry(entries, id, patch, now()));
+  }, [changeDiary, now]);
+  const onDiaryRemove = useCallback((id: string): void => {
+    changeDiary((entries) => removeEntry(entries, id, now()));
+  }, [changeDiary, now]);
+  const onDiaryUndo = useCallback((id: string): void => {
+    changeDiary((entries) => undoRemove(entries, id, now()));
+  }, [changeDiary, now]);
+
+  // The calendar file of this draft: one case (the matter is open, so both the case reference and the party names are
+  // known), and the dates the diary holds beside the two the meta holds. A removed entry and a repeated day make no
+  // second event.
+  const calendarCases = useMemo<CalendarCase[]>(() => [{
+    id: initial.meta.id,
+    reference: (matter.caseDetails?.caseNumber ?? '').trim() || initial.meta.title,
+    court: (matter.caseDetails?.court ?? '').trim() || null,
+    parties: matter.parties.filter((party) => party.hidden !== true).map((party) => party.name),
+  }], [initial.meta.id, initial.meta.title, matter.caseDetails?.caseNumber, matter.caseDetails?.court, matter.parties]);
+  const calendarItems = useMemo<CalendarDateItem[]>(() => {
+    const seen = new Set<string>();
+    const out: CalendarDateItem[] = [];
+    const add = (date: string | null, kind: CalendarDateItem['kind']): void => {
+      if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date) || seen.has(date)) return;
+      seen.add(date);
+      out.push({ caseId: initial.meta.id, date, kind });
+    };
+    for (const entry of diaryEntries) {
+      if (entry.removedAt !== null) continue;
+      add(entry.hearingDate, 'hearing');
+      add(entry.nextDate, 'next_date');
+    }
+    add(initial.meta.nextDate, 'next_date');
+    add(initial.meta.dueDate, 'due_date');
+    return out;
+  }, [diaryEntries, initial.meta.id, initial.meta.nextDate, initial.meta.dueDate]);
+
   // Asked before every request that carries text: a body that was not masked with a name or hidden word the stored
   // register holds is not sent.
   registerIsCurrent.current = async (names): Promise<boolean> => {
@@ -686,12 +860,27 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     newId,
     editWith: autosave.editWith,
     refreshMe: onRelayCall,
+    ikConnected: p.ikConnected,
     // The local checks run when the tab opens; the paid one only on a press. Close or an account change stops both.
     active: tab === 'authorities',
     signal,
   });
   // A marked passage is resolved by authority and passage id: a first draft has no citation to look it up by.
   passageLookup.current = authorities;
+  // How many citations the advocate checked himself, of those the file on the screen holds: one per row whose outcome
+  // is his own check, plain text and marker alike, and only where the paragraph prints in the document the Export tab
+  // has chosen (the petition's checklist never counts a citation that stands only in the stay application). It is a
+  // reminder on the checklist, never a count the file prints.
+  const selfCheckedCount = ((): number => {
+    const printed = new Set<string>(sectionsOf(document));
+    const holds = new Set<string>();
+    for (const [sectionId, draft] of Object.entries(matter.sections)) {
+      if (!printed.has(sectionId)) continue;
+      for (const paragraph of revisionInForce(draft)?.paragraphs ?? []) holds.add(paragraph.id);
+    }
+    return authorities.checks.filter((row) => holds.has(row.occurrence.paragraphId)
+      && authorities.outcomeOf(row.occurrence.key).status === 'self_checked').length;
+  })();
 
   const edit = useCallback((next: MatterBodyV1): void => {
     autosave.edit(next);
@@ -701,12 +890,45 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   const registerNames = useMemo(() => matter.parties.flatMap((party) => [party.name, ...party.aliases]),
     [matter.parties]);
   const maskMap = useMemo(() => buildMaskMapFromParties(matter.parties), [matter.parties]);
+  // The rule the body builder refuses a search with, read here so the screen can say it: a register with no name in it
+  // cannot mask a query, so no search is offered at all and the advocate is told what to do first.
+  const registerHasParty = useMemo(() => maskMap.entries.some((entry) => entry.hidden !== true), [maskMap]);
+
+  // Stream S1: the reading panel and the readings kept on the draft. The panel is closed until the advocate opens it,
+  // so nothing about a draft's screen changes for anyone who never reads a document. A stored readings list is read
+  // through sanitizeReadings, so a damaged entry is dropped and never stops the draft opening.
+  const storedReadings = useMemo(() => readingsOf(matter), [matter]);
+  const reading = useReading({
+    relayBaseUrl,
+    getIdToken: () => binding.token(),
+    fetchImpl: guardedFetch,
+    maskMap,
+    readings: storedReadings,
+    onReadings: (next) => edit(withReadings(matter, next)),
+    onRelayCall: () => onRelayCallRef.current(),
+    ...(matter.draftLanguage === 'hi' ? { language: 'hi' as const } : {}),
+    now,
+    newUuid: newId,
+  });
+  // A damaged readings field is dropped once, when the draft opens, so it never comes back in a later save. A draft
+  // whose readings are already clean, and one that has none, writes exactly the bytes it wrote before.
+  const readingsChecked = useRef(false);
+  useEffect(() => {
+    if (readingsChecked.current) return;
+    readingsChecked.current = true;
+    const raw = (matter as { readings?: unknown }).readings;
+    if (raw === undefined || JSON.stringify(raw) === JSON.stringify(storedReadings)) return;
+    edit(withReadings(matter, storedReadings));
+  }, [edit, matter, storedReadings]);
   const orderText = matter.impugnedOrder?.text ?? '';
   const maskSource = `${orderText}\n\n${matter.bareFacts}`;
   const preview = useMemo(() => previewMask(maskSource, maskMap), [maskSource, maskMap]);
   const suggestedNotInRegister = useMemo(() => {
     const known = new Set(registerNames.map((name) => name.toLowerCase()));
-    return suggestNames(maskSource).filter((name) => !known.has(name.toLowerCase()));
+    // A capitalised run is the name check's own reading; a Devanagari run is read beside it, because a name typed with
+    // the Hindi by sound switch has no capitals at all and the check would otherwise never see it.
+    const found = [...suggestNames(maskSource), ...suggestHindiNames(maskSource)];
+    return [...new Set(found)].filter((name) => !known.has(name.toLowerCase()));
   }, [maskSource, registerNames]);
   // A place or an office the text names is offered for hiding until it is registered or hidden.
   const suggestedPlaces = useMemo(() => {
@@ -884,8 +1106,58 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     // The citation result of the file this screen is about, never the whole matter: a citation that stands only in
     // the other document of a petition draft is no reason to stop this download. The tab keeps its own view.
     paperSize, onPaperSize, citationGate: authorities.gateFor(document), importPending: importer.open,
+    // The citations the advocate checked himself, so the download checks say who checked them and the court paper
+    // still prints no note at all.
+    selfCheckedCitations: authorities.selfCheckedCitations,
     now, newId, onBackup: () => setBackupNote(true), steps: exportSteps,
   });
+
+  // The annexure warnings of this draft, and the details the advocate records: the rules are the ones this device
+  // holds for the court the file prints for, while the dismissals and the records belong to the draft's own body and
+  // are written through the workspace's own autosave, so undo and the Drive sync behave as they do everywhere else.
+  const annexureChecks = useAnnexureWarnings({
+    matter, update: autosave.editWith, template: exporter.template, format: formatNumber,
+  });
+
+  // N13: the notes an advocate reads before the download. Nothing here stops a file that is free today and nothing
+  // here changes a word of the text: the notes are gathered from the paper as it stands and put beside the download.
+  // A note the advocate leaves is kept on the draft's own body through the same autosave as every other change, with a
+  // fingerprint of the words it was read in, so it stays left until that text changes and travels with the draft.
+  const notesLeft = useMemo(() => readLeftNotes(matter), [matter]);
+  const everyNote = useMemo(() => notesBeforeDownload({
+    matter, document: exporter.documentId, template: exporter.template, left: [],
+  }), [matter, exporter.documentId, exporter.template]);
+  const openNotes = useMemo(() => everyNote.filter((note) => !noteIsLeft(notesLeft, note)), [everyNote, notesLeft]);
+  const leftNotesHeld = useMemo(() => everyNote.filter((note) => noteIsLeft(notesLeft, note)), [everyNote, notesLeft]);
+  const leaveNote = useCallback((note: DownloadNote): void => {
+    autosave.editWith((current) => setLeftNote(current, note.key, note.fingerprint, true));
+  }, [autosave]);
+  const restoreNote = useCallback((note: DownloadNote): void => {
+    autosave.editWith((current) => setLeftNote(current, note.key, note.fingerprint, false));
+  }, [autosave]);
+  // The link of a note: the tab the place is edited at, then the place itself once that tab is drawn, so a note about
+  // a paragraph brings the paragraph into sight and puts the keyboard at it.
+  const [placeToOpen, setPlaceToOpen] = useState<string | null>(null);
+  const openNote = useCallback((note: DownloadNote): void => {
+    const entry = note.sectionId === PARTY_REGISTER_PLACE || note.sectionId === IMPUGNED_ORDER_PLACE
+      || note.sectionId === 'list_of_dates';
+    if (!entry && note.document !== document) setDocument(note.document);
+    setTab(entry ? 'entry' : 'sections');
+    setPlaceToOpen(noteAnchor(note));
+  }, [document, setDocument, setTab]);
+  useEffect(() => {
+    if (placeToOpen === null) return;
+    // `document` here is the document of the draft, so the page is asked through globalThis.
+    const place = globalThis.document.getElementById(placeToOpen);
+    // The tab is drawn on the next render: until the place is on screen the note waits, then it is spent.
+    if (place === null || place.closest('[hidden]') !== null) return;
+    place.scrollIntoView({ block: 'center' });
+    const control = place.matches('button, a[href], input, select, textarea') ? place
+      : place.querySelector('button, a[href], input, select, textarea');
+    if (control instanceof HTMLElement) control.focus();
+    else if (place instanceof HTMLElement && place.tabIndex >= 0) place.focus();
+    setPlaceToOpen(null);
+  }, [placeToOpen, tab]);
 
   // The advocate reads the case a paragraph cites, never the marker the app stores for it.
   const renderText = useCallback((text: string): string =>
@@ -916,10 +1188,28 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     edit({ ...matter, sections: { ...matter.sections, [sectionId]: { ...draft, currentRev: rev, status: 'drafted' } } });
   }, [edit, matter]);
 
+  // A paragraph of a conflict copy, added to the section as a new revision: one more revision, nothing removed.
+  const onTakeParagraph = useCallback((sectionId: SectionId, paragraph: Paragraph): void => {
+    edit(takeParagraphIntoSection(matter, sectionId, paragraph, { at: now() }, newId));
+  }, [edit, matter, newId, now]);
+
   const onApproveSection = useCallback((sectionId: SectionId): void => {
     const draft = matter.sections[sectionId];
     if (draft === undefined) return;
     edit({ ...matter, sections: { ...matter.sections, [sectionId]: { ...draft, status: 'approved' } } });
+  }, [edit, matter]);
+
+  // The advocate's own words in one paragraph: the text of the revision in force, with its marks and its fact links
+  // kept, and the approval of the section lapsed as it lapses when any text changes. A refused edit (blank words, or
+  // the same words again) writes nothing, so nothing lapses. One step of undo puts the words back.
+  const onEditParagraph = useCallback((sectionId: SectionId, paragraphId: string, text: string): void => {
+    const outcome = editParagraph(matter, { sectionId, paragraphId, text, at: now() });
+    if (outcome.ok) edit(outcome.matter);
+  }, [edit, matter, now]);
+
+  const onUndoParagraphEdit = useCallback((sectionId: SectionId, paragraphId: string,
+    before: ParagraphSnapshot): void => {
+    edit(undoEdit(matter, sectionId, paragraphId, before));
   }, [edit, matter]);
 
   const onSetBasis = useCallback((sectionId: SectionId, paragraphId: string | null, basis: Basis): void => {
@@ -939,6 +1229,32 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
         },
       },
     });
+  }, [edit, matter]);
+
+  // The details of the approved facts that the drafted Facts section does not say again (core factDetails.ts). The check
+  // is pure and runs on the device: nothing here goes to the relay or to a model, nothing here changes a word of the
+  // draft, and nothing here holds the download. Only the petition's own facts are compared, since that is the section
+  // the list sits above.
+  const factDetailGaps = useMemo(() => {
+    if (document !== 'petition') return [];
+    const inForce = revisionInForce(matter.sections.facts);
+    const drafted = inForce === null ? '' : inForce.paragraphs.map((paragraph) => paragraph.text).join('\n\n');
+    return detailGaps({
+      facts: matter.facts,
+      notes: matter.bareFacts,
+      draft: drafted,
+      listOfDates: listOfDates(matter).map((row) => `${row.dateText} ${row.event}`),
+      heldNames: matter.parties.map((party) => party.name).filter((name) => name.trim() !== ''),
+      leftOut: matter.leftOutDetails ?? [],
+    });
+  }, [document, matter]);
+
+  const onLeaveOutDetail = useCallback((gap: DetailGap): void => {
+    edit({ ...matter, leftOutDetails: [...(matter.leftOutDetails ?? []), leftOutEntry(gap)] });
+  }, [edit, matter]);
+
+  const onBringBackDetails = useCallback((): void => {
+    edit({ ...matter, leftOutDetails: [] });
   }, [edit, matter]);
 
   const onAnalyzeContradictions = useCallback((): void => {
@@ -979,7 +1295,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     });
   }, [authorities]);
 
-  const notice = autosave.notice ?? drafting.error ?? authorities.checksError;
+  const notice = autosave.notice ?? (drafting.fault === null ? drafting.error : null) ?? authorities.checksError;
   const viewerEntry = authorities.viewer.authorityId === null ? null
     : authorities.entries.find((entry) => entry.authority.id === authorities.viewer.authorityId) ?? null;
   const matterContradictions = contradictions.length === 0 ? findContradictions(matter, template, newId) : contradictions;
@@ -1036,6 +1352,8 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
       ) : null}
 
       {notice !== null ? <p role="alert" style={noticeStyle}>{showInLang(t, notice)}</p> : null}
+      {/* N5: a refused drafting call is told in full: what happened, the text safe, whether it counted, what to do. */}
+      {drafting.fault === null ? null : <RelayFaultNotice fault={drafting.fault} onTryAgain={drafting.retryFault} />}
       {/* What the last call brought, in words: seen and read out whatever tab is shown. The next action clears it. */}
       {/* The line stays mounted: some screen readers stay silent when a region appears together with its words. */}
       <p role="status" aria-label={t('workspace.last_request_label')} style={drafting.status === null ? statusEmptyStyle : statusStyle}>
@@ -1051,6 +1369,20 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
       {/* Mounted even while another tab is shown: the paste box keeps what was typed into it. */}
       <div role="tabpanel" id="panel-entry" aria-labelledby="tab-entry" hidden={tab !== 'entry'}>
         <div>
+          {/* The switch sits with the fields that hold Hindi, so the advocate meets it where the typing happens. The
+              panel it opens is closed until it is asked for, and the state is the app's one switch, not a copy. */}
+          {p.hindiSound === undefined ? null : (
+            <div style={{ margin: '0 0 12px', maxWidth: '100%', minWidth: 0 }}>
+              <HindiSoundToggle
+                t={t}
+                on={p.hindiSound.on === true}
+                onToggle={p.hindiSound.setOn}
+                scheme={HINDI_SOUND_SCHEME}
+                onConvert={p.hindiSound.convertLastField}
+              />
+            </div>
+          )}
+
           <PasteEntry
             orderText={orderText}
             bareFacts={matter.bareFacts}
@@ -1084,6 +1416,35 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
             pending={importer.pending}
             onResolvePending={importer.onResolvePending}
           />
+
+          {/* Stream S1: read a document. Closed until the advocate opens it; the readings are kept on the draft. */}
+          <ReadingPanel
+            t={t}
+            open={reading.open}
+            onToggle={reading.onToggle}
+            maxPages={reading.maxPages}
+            readFile={reading.readFile}
+            preview={reading.preview}
+            onRun={reading.onRun}
+            busy={reading.busy}
+          />
+          {reading.noticeKey === null ? null : <p role="alert" style={noticeStyle}>{t(reading.noticeKey)}</p>}
+          {/* N5: a refused reading is told from its code, with Try again only where a press can help. */}
+          {reading.fault === null ? null
+            : <RelayFaultNotice fault={reading.fault} onTryAgain={reading.retryNotice} />}
+          {storedReadings.map((record) => (
+            <section key={record.id} aria-label={record.name}>
+              <ReadingResultView
+                t={t}
+                record={record}
+                warnAt={reading.warnAt}
+                busy={reading.busy}
+                onAsk={reading.onAsk}
+                onCopy={reading.onCopy}
+                onDownload={(result) => reading.onDownload(record, result)}
+              />
+            </section>
+          ))}
 
           <Interview
             answers={matter.interview}
@@ -1140,6 +1501,30 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
               edit(changedIds.length === 0 ? next : markStale(next, changedIds, 'a fact changed'));
             }}
           />
+
+          {/* The case diary of this draft: drawn only while the Entry tab is in front, so it is closed every time the
+              advocate comes back to it, and the draft's own next date and note are drawn as the first row, never
+              written back. */}
+          {tab === 'entry' ? (
+            <CaseDiaryPanel
+              entries={diaryEntries}
+              legacy={{ nextDate: initial.meta.nextDate, orderNote: initial.meta.orderNote }}
+              undoableId={lastRemoved(diaryEntries)?.id ?? null}
+              onAdd={onDiaryAdd}
+              onChange={onDiaryChange}
+              onRemove={onDiaryRemove}
+              onUndo={onDiaryUndo}
+            />
+          ) : null}
+          {tab === 'entry' ? (
+            <CalendarFilePanel
+              cases={calendarCases}
+              items={calendarItems}
+              today={localDay(now())}
+              stamp={now()}
+              offerNames
+            />
+          ) : null}
         </div>
       </div>
 
@@ -1180,6 +1565,12 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
               onRefresh={drafting.refreshPreview}
             />
           ) : null}
+          <DetailGaps
+            gaps={factDetailGaps}
+            leftOutCount={(matter.leftOutDetails ?? []).length}
+            onLeaveOut={onLeaveOutDetail}
+            onBringBack={onBringBackDetails}
+          />
           <SectionsScreen
             catalogue={ALL_CATALOGUE}
             documents={documentChoices}
@@ -1199,6 +1590,19 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
             onApprove={onApproveSection}
             onAnalyzeContradictions={onAnalyzeContradictions}
             onSetBasis={onSetBasis}
+            onEditParagraph={onEditParagraph}
+            onUndoParagraphEdit={onUndoParagraphEdit}
+          />
+          {/* One section beside the revision before it or beside a conflict copy of this draft (piece N3). */}
+          <ComparePanel
+            t={t}
+            store={store}
+            draftId={draftId}
+            draftTitle={initial.meta.title}
+            matter={matter}
+            catalogue={ALL_CATALOGUE}
+            documentIds={documentChoices.map((choice) => choice.id)}
+            onTakeParagraph={onTakeParagraph}
           />
         </div>
       </TabPanel>
@@ -1217,14 +1621,20 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
 
       <TabPanel id="authorities" shown={tab === 'authorities'}>
         <div style={sectionStyle}>
+          {/* With no token Indian Kanoon cannot answer, so the tab says so in plain words above the list, and only what
+              needs the service (the search box and its results) is taken away: the list, its open, retry and remove
+              buttons, the link box and the advocate's own check all need no service and stay. */}
+          {authorities.ikNotConnected ? <IkNotConnected /> : null}
           <AuthoritiesPanel
             entries={authorities.entries}
             attribution={authorities.attribution}
+            registerHasParty={registerHasParty}
             onSearch={authorities.search}
             onAddHit={authorities.addHit}
             onAddLink={authorities.addLink}
             onRemove={authorities.removeAuthority}
             onOpen={authorities.open}
+            ikNotConnected={authorities.ikNotConnected}
           />
 
           {viewerEntry !== null ? (
@@ -1254,11 +1664,30 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
             onConfirm={authorities.onConfirm}
             onRecheck={authorities.onRecheck}
             busy={checkBusy}
-            onCheckSupport={(key) => { void authorities.checkSupport(key); }}
-            onCheckAll={() => { void authorities.checkAll(); }}
+            onCheckSupport={authorities.ikNotConnected ? undefined : (key) => { void authorities.checkSupport(key); }}
+            onCheckAll={authorities.ikNotConnected ? undefined : () => { void authorities.checkAll(); }}
             supportPreview={authorities.supportPreview}
             supportBusy={authorities.supportBusy}
+            selfCheck={{ outcomeOf: authorities.outcomeOf, recordOf: authorities.recordOf,
+              onOpenForm: (key) => setSelfCheckKey(key) }}
           />
+
+          {/* The advocate's own check, for ONE citation. Closed until a row asks for it; a good save closes it. */}
+          {selfCheckKey === null ? null : (
+            <SelfCheckForm
+              citation={authorities.selfCheckCitation(selfCheckKey)}
+              place={labels.get(authorities.selfCheckParagraph(selfCheckKey)) ?? ''}
+              today={localDay(now())}
+              onRecord={(entry) => {
+                authorities.recordSelfCheck(selfCheckKey, entry);
+                setSelfCheckKey(null);
+              }}
+              onCancel={() => setSelfCheckKey(null)}
+            />
+          )}
+
+          {/* The credit their terms ask for, wherever their data is shown. Text only; no logo is copied into the app. */}
+          <IkCredit attribution={authorities.attribution} />
         </div>
       </TabPanel>
 
@@ -1284,6 +1713,17 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
               ) : null}
             </div>
           )}
+          {/* One PDF for e-filing: closed by default, so this tab looks as it did until the advocate opens it. The
+              files live in that panel's own memory, and the settings it changes are stored on this draft through the
+              same edit as every other change, so a draft that never opens it is stored exactly as before. */}
+          <PdfJoinPanel
+            t={t}
+            annexures={matter.annexures}
+            settings={readFilingSettings(matter)}
+            onChange={(next) => edit(withFilingSettings(matter, next))}
+            draftTitle={initial.meta.title}
+            save={(fileName, bytes) => saveFile({ fileName, mime: 'application/pdf', bytes }, browserDownload)}
+          />
           {/* A reminder of what to check before filing, above the checks that can hold the file back. The ticks belong
               to the document chosen in Export: the petition keeps its own and the stay application of a petition draft
               keeps its own, so a point ticked for one file is never shown on the other. It stores them through this
@@ -1291,6 +1731,10 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
           <FilingChecklistPanel
             docTypeId={docType}
             checked={(stayDocument ? matter.stayFilingChecks : matter.filingChecks) ?? []}
+            // How many citations the advocate checked himself, of those this file holds. A reminder only: it holds
+            // nothing back and ticks nothing. Handed over only when there is one, so a draft without a self-check reads
+            // as before.
+            selfCheckedCount={selfCheckedCount === 0 ? undefined : selfCheckedCount}
             onChange={(next) => edit(stayDocument
               ? { ...matter, stayFilingChecks: next }
               : { ...matter, filingChecks: next })}
@@ -1319,10 +1763,39 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
               exportWarnings={exporter.exportWarnings}
               onExport={exporter.onExport}
               onBackup={exporter.onBackup}
+              // The download checks say who checked a citation this file frees: the advocate, not the app. Read from
+              // this file's own gate, so a self-check that only stands in another document adds no line here.
+              selfChecked={freedBySelfCheck(exporter.gate)}
             />
           ) : (
-            <DocTypeExport t={t} definition={definition} exporter={exporter} />
+            <DocTypeExport t={t} definition={definition} exporter={exporter}
+              selfChecked={freedBySelfCheck(exporter.gate)} />
           )}
+
+          {/* N13: the notes before the download, above the annexure warnings and quieter than the checks. Nothing
+              here holds a file back and nothing here changes the text; a clean paper draws nothing at all. */}
+          <NotesBeforeDownloadPanel
+            notes={openNotes}
+            left={leftNotesHeld}
+            onOpen={openNote}
+            onLeave={leaveNote}
+            onRestore={restoreNote}
+          />
+
+          {/* The annexure warnings of stream S3A, directly after the export panel and closed by default: a saved screen
+              and an existing browser test do not move. Nothing here stops the download. */}
+          <AnnexureWarningsPanel
+            annexures={labelledAnnexures.map((annexure) => ({ id: annexure.id, label: annexure.label }))}
+            records={annexureChecks.records}
+            warnings={annexureChecks.warnings}
+            dismissedKeys={annexureChecks.dismissedKeys}
+            settings={annexureChecks.settings}
+            t={t}
+            onDismiss={annexureChecks.dismiss}
+            onRestore={annexureChecks.restore}
+            onRecord={annexureChecks.record}
+            onOpenSettings={() => { p.onOpenSettings?.() }}
+          />
 
           <AnnexureCheckPanel
             report={exporter.report}

@@ -5,21 +5,37 @@ import type {
   LedgerOp,
   LedgerResults,
 } from './signatures'
-import type { UsageRecord } from '@arzi/core/types'
+import type {
+  CreateDocLedger,
+  DocClaimResult,
+  DocLedgerOp,
+  DocLedgerResults,
+  DocNeed,
+  DocReservation,
+} from './signaturesReading'
+import type { MonthKey, Limits, UsageRecord } from '@arzi/core/types'
+import type { AccountId } from './signatures'
 import { applyLedgerOp, ledgerKeys } from './ledger'
+import { applyDocLedgerOp, docLedgerKeys } from './ledgerDoc'
 
 /** One instance holds the counters and the spend for every account and month. */
 export const LEDGER_OBJECT_NAME = 'usage-ledger'
 
 const LEDGER_URL = 'https://ledger.invalid/'
-const OP_NAMES = new Set(['getUsage', 'claim', 'claimIk', 'settle', 'release', 'totalSpend'])
+const OP_NAMES = new Set(['getUsage', 'claim', 'claimIk', 'settle', 'release', 'totalSpend',
+  'claimDoc', 'settleDoc', 'releaseDoc'])
+
+/** The document ops run in the same object, the same queue and on the same spend record as every other op. */
+type AnyOp = LedgerOp | DocLedgerOp
+const isDocOp = (op: AnyOp): op is DocLedgerOp =>
+  op.op === 'claimDoc' || op.op === 'settleDoc' || op.op === 'releaseDoc'
 
 const json = (body: unknown, status: number): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 
 /** The caller never chooses a reservation id: the object makes one, so the pure step stays deterministic. */
-function withReservationId(op: LedgerOp): LedgerOp {
-  if (op.op !== 'claim' && op.op !== 'claimIk') return op
+function withReservationId(op: AnyOp): AnyOp {
+  if (op.op !== 'claim' && op.op !== 'claimIk' && op.op !== 'claimDoc') return op
   return { ...op, reservationId: crypto.randomUUID() }
 }
 
@@ -54,9 +70,9 @@ export class UsageLedgerDO {
 
   private async handle(req: Request): Promise<Response> {
     if (req.method !== 'POST') return json({ error: 'method_not_allowed' }, 405)
-    let op: LedgerOp
+    let op: AnyOp
     try {
-      op = (await req.json()) as LedgerOp
+      op = (await req.json()) as AnyOp
     } catch {
       return json({ error: 'bad_request' }, 400)
     }
@@ -74,9 +90,10 @@ export class UsageLedgerDO {
     }
   }
 
-  private async apply(op: LedgerOp): Promise<LedgerResults[LedgerOp['op']]> {
-    const values = await this.storage.get(ledgerKeys(op))
-    const { result, writes } = applyLedgerOp(values, op)
+  private async apply(op: AnyOp): Promise<LedgerResults[LedgerOp['op']] | DocLedgerResults[DocLedgerOp['op']]> {
+    const doc = isDocOp(op)
+    const values = await this.storage.get(doc ? docLedgerKeys(op) : ledgerKeys(op))
+    const { result, writes } = doc ? applyDocLedgerOp(values, op) : applyLedgerOp(values, op)
     // Writes are stored before the answer goes out, so a new instance over the same storage sees them. The ledger
     // never deletes a key, so every write of one op goes out in a single storage call.
     const entries: Record<string, unknown> = {}
@@ -104,9 +121,36 @@ export const createDoLedger: CreateDoLedger = (ns) => {
     getUsage: (account, month) => post<UsageRecord>({ op: 'getUsage', account, month }),
     claim: (account, month, need, limits) => post<ClaimResult>({ op: 'claim', account, month, need, limits }),
     claimIk: (account, month, microUsd, limits) => post<IkClaimResult>({ op: 'claimIk', account, month, microUsd, limits }),
-    settle: (reservation, actualMicroUsd) =>
-      post<null>({ op: 'settle', reservation, actualMicroUsd }).then(() => undefined),
+    settle: (reservation, actualMicroUsd, failed) =>
+      post<null>({ op: 'settle', reservation, actualMicroUsd, failed }).then(() => undefined),
     release: (reservation) => post<null>({ op: 'release', reservation }).then(() => undefined),
     totalSpend: (month) => post<number>({ op: 'totalSpend', month }),
+  }
+}
+
+/**
+ * The document ledger over the same single instance: one queue, one month spend, one summaryReview counter. Same
+ * error mapping as createDoLedger, so a bad docId or amount is a RangeError and unreadable storage is an Error.
+ */
+export const createDocLedger: CreateDocLedger = (ns) => {
+  async function post<R>(op: unknown): Promise<R> {
+    const res = await ns.get(ns.idFromName(LEDGER_OBJECT_NAME)).fetch(LEDGER_URL, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(op),
+    })
+    if (res.status === 400) throw new RangeError('usage ledger refused the request')
+    if (res.status !== 200) throw new Error('usage ledger failed with status ' + String(res.status))
+    const body = (await res.json()) as { result: R }
+    return body.result
+  }
+
+  return {
+    claimDoc: (account: AccountId, month: MonthKey, need: DocNeed, limits: Limits) =>
+      post<DocClaimResult>({ op: 'claimDoc', account, month, need, limits }),
+    settleDoc: (reservation: DocReservation, actualMicroUsd: number) =>
+      post<null>({ op: 'settleDoc', reservation, actualMicroUsd }).then(() => undefined),
+    releaseDoc: (reservation: DocReservation) =>
+      post<null>({ op: 'releaseDoc', reservation }).then(() => undefined),
   }
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Limits, UsageRecord } from './types'
-import { costMicroUsd, emptyUsage, evaluateQuota, ikSpendCheck, monthKey, parseLimits, usageSnapshot } from './quota'
+import { costMicroUsd, emptyUsage, evaluateQuota, ikSpendCheck, ikTotalSpendFits, monthKey, parseLimits,
+  rupeesToMicroUsd, usageSnapshot } from './quota'
 
 const limits: Limits = {
   draftsPerMonth: 10,
@@ -10,6 +11,7 @@ const limits: Limits = {
   followUpWarnRemaining: 2,
   modelSpendCeilingMicroUsd: 20_000_000,
   ikSpendCapMicroUsdPerAccount: 2_000_000,
+  ikSpendCapMicroUsdTotal: 2_000_000,
 }
 
 const record = (over: Partial<UsageRecord> = {}): UsageRecord => ({
@@ -159,5 +161,116 @@ describe('costMicroUsd', () => {
     // A cost past the exactly countable whole numbers is refused, not rounded to something.
     expect(() => costMicroUsd({ inputTokens: Number.MAX_SAFE_INTEGER, outputTokens: 0 }, { inputUsdPerMTok: 1000, outputUsdPerMTok: 0 }))
       .toThrow(/largest exact whole number/)
+  })
+})
+
+describe('parseLimits and the owner s total amount', () => {
+  it('a missing total is 0: no lookups at all, and the other limits read as before', () => {
+    const { ikSpendCapMicroUsdTotal: _omit, ...rest } = limits
+    const parsed = parseLimits(JSON.stringify(rest))
+    expect(parsed.ikSpendCapMicroUsdTotal).toBe(0)
+    // The other seven limits are the ones in the JSON, not defaults.
+    const { ikSpendCapMicroUsdTotal: _zero, ...others } = parsed
+    expect(others).toEqual(rest)
+  })
+
+  it('a total of its own is read as written', () => {
+    expect(parseLimits(JSON.stringify({ ...limits, ikSpendCapMicroUsdTotal: 0 })).ikSpendCapMicroUsdTotal).toBe(0)
+    expect(parseLimits(JSON.stringify({ ...limits, ikSpendCapMicroUsdTotal: 1 })).ikSpendCapMicroUsdTotal).toBe(1)
+  })
+
+  it('a damaged total is refused like every other limit', () => {
+    // The same rule the other limits use: a whole, non-negative number. Nothing else is read as an amount.
+    for (const bad of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, '5', null, true, {}, []]) {
+      expect(() => parseLimits(JSON.stringify({ ...limits, ikSpendCapMicroUsdTotal: bad })), JSON.stringify(bad))
+        .toThrow('invalid limits: ikSpendCapMicroUsdTotal')
+    }
+  })
+})
+
+describe('ikTotalSpendFits', () => {
+  const total = (n: number | undefined): Limits => {
+    const next: Limits = { ...limits }
+    if (n === undefined) delete next.ikSpendCapMicroUsdTotal
+    else next.ikSpendCapMicroUsdTotal = n
+    return next
+  }
+
+  it('0 and a missing field refuse everything, also a free lookup', () => {
+    expect(ikTotalSpendFits(0, total(0), 0)).toBe(false)
+    expect(ikTotalSpendFits(0, total(0), 1)).toBe(false)
+    expect(ikTotalSpendFits(0, total(undefined), 0)).toBe(false)
+    expect(ikTotalSpendFits(0, total(undefined), 1)).toBe(false)
+  })
+
+  it('spent and amount may reach the amount but not pass it', () => {
+    expect(ikTotalSpendFits(6_000, total(10_000), 4_000)).toBe(true)
+    expect(ikTotalSpendFits(6_000, total(10_000), 4_001)).toBe(false)
+    expect(ikTotalSpendFits(10_000, total(10_000), 0)).toBe(true) // free is still free once it is spent
+  })
+
+  it('a sum past the exactly countable whole numbers is past any amount', () => {
+    expect(ikTotalSpendFits(Number.MAX_SAFE_INTEGER, total(Number.MAX_SAFE_INTEGER), 1)).toBe(false)
+    expect(ikTotalSpendFits(Number.MAX_SAFE_INTEGER, total(Number.MAX_SAFE_INTEGER), 0)).toBe(true)
+  })
+})
+
+describe('rupeesToMicroUsd', () => {
+  // Made-up amounts and one made-up rate: the owner's own rate and prices live on his machine, never here.
+  const RATE = 12.5
+
+  it('a whole amount at a whole rate is exact', () => {
+    expect(rupeesToMicroUsd(400, 25, 'limit')).toBe(10_000)
+    expect(rupeesToMicroUsd(400, 25, 'price')).toBe(10_000)
+  })
+
+  it('a limit rounds down and a price rounds up, so the limit is never more rupees than the owner named', () => {
+    // 1 rupee at 0.5 micro-USD is half a micro-USD: a limit of it is nothing, a price of it is one.
+    expect(rupeesToMicroUsd(1, 0.5, 'limit')).toBe(0)
+    expect(rupeesToMicroUsd(1, 0.5, 'price')).toBe(1)
+    // 0.1 rupee at 10.1 micro-USD is 1.01: down to 1, up to 2.
+    expect(rupeesToMicroUsd(0.1, 10.1, 'limit')).toBe(1)
+    expect(rupeesToMicroUsd(0.1, 10.1, 'price')).toBe(2)
+    // And the two only ever differ by less than one micro-USD.
+    for (const rupees of [0.05, 0.37, 1, 3, 19.99, 250.5]) {
+      const down = rupeesToMicroUsd(rupees, RATE, 'limit')
+      const up = rupeesToMicroUsd(rupees, RATE, 'price')
+      expect(up).toBeGreaterThanOrEqual(down)
+      expect(up - down).toBeLessThanOrEqual(1)
+    }
+  })
+
+  it('counts exactly on the decimals as written, with no float noise', () => {
+    // 1000000 rupees at 0.07 micro-USD is exactly 70000, not 70000.00000000001.
+    expect(rupeesToMicroUsd(1_000_000, 0.07, 'limit')).toBe(70_000)
+    expect(rupeesToMicroUsd(1_000_000, 0.07, 'price')).toBe(70_000)
+    // 3 rupees at 0.333333 is 0.999999 micro-USD: nothing at a limit, one at a price.
+    expect(rupeesToMicroUsd(3, 0.333333, 'limit')).toBe(0)
+    expect(rupeesToMicroUsd(3, 0.333333, 'price')).toBe(1)
+  })
+
+  it('calls adding up to the limit in micro-USD cost no more rupees than the limit names', () => {
+    const rupeesLimit = 10
+    const limitMicro = rupeesToMicroUsd(rupeesLimit, RATE, 'limit')
+    const priceMicro = rupeesToMicroUsd(0.4, RATE, 'price')
+    expect(priceMicro).toBeGreaterThan(0)
+    let spent = 0
+    let calls = 0
+    while (spent + priceMicro <= limitMicro) {
+      spent += priceMicro
+      calls += 1
+    }
+    expect(calls).toBeGreaterThan(0)
+    // What those calls really cost, at the same rate, is at most the rupees the owner named.
+    expect(spent / RATE).toBeLessThanOrEqual(rupeesLimit)
+  })
+
+  it('a bad amount, rate or rounding throws', () => {
+    for (const bad of [-1, Number.NaN, Number.POSITIVE_INFINITY, '5', null]) {
+      expect(() => rupeesToMicroUsd(bad as number, RATE, 'limit')).toThrow('invalid rupees')
+      expect(() => rupeesToMicroUsd(1, bad as number, 'price')).toThrow('invalid rate')
+    }
+    expect(() => rupeesToMicroUsd(1, RATE, 'round' as 'limit')).toThrow('invalid rounding')
+    expect(() => rupeesToMicroUsd(Number.MAX_SAFE_INTEGER, 1_000_000, 'price')).toThrow(/largest exact whole number/)
   })
 })

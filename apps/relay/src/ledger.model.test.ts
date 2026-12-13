@@ -8,13 +8,15 @@
  * can never be raced.
  *
  * The model below is written from the rules in docs/BUILD_PLAN.md section 5 and decisions.md E4/E6 alone, in a few
- * dozen lines, and shares no code with ledger.ts or quota.ts: ten drafts for each account in a month (a matter
- * already counted costs no new unit), one allowance of fifteen shared by summaries and reviews, one model spend
- * ceiling for all accounts, one Indian Kanoon cap for each account, and every reservation settled or released once.
+ * dozen lines, and shares no code with ledger.ts or quota.ts: ten drafts for each account in a month, where a draft
+ * counts on its first answer and a running call only holds its place (a matter already counted, or whose call is
+ * running, costs no new place), one allowance of fifteen shared by summaries and reviews, one model spend ceiling for
+ * all accounts, one Indian Kanoon cap for each account, and every reservation settled or released once.
  *
  * Each step: predict the answer from the model, make the call, compare the answer and the stored totals with the
  * model, and check the invariants (never past the ceiling at admission, never negative, a draft counted once for
- * each matter). The first few disagreements are printed as a short list and then fail the test.
+ * each matter, a place held for every call that has not answered). The first few disagreements are printed as a
+ * short list and then fail the test.
  *
  * Made-up data only.
  */
@@ -44,6 +46,7 @@ const START: Limits = {
   followUpWarnRemaining: 2,
   modelSpendCeilingMicroUsd: 2_000_000,
   ikSpendCapMicroUsdPerAccount: 300_000,
+  ikSpendCapMicroUsdTotal: 800_000,
 }
 
 const DRAFT_AMOUNTS = [0, 1_000, 5_000, 50_000, 100_000] as const
@@ -90,6 +93,8 @@ interface FakeLedger {
   failures: () => number
   /** The stored JSON of one key, exactly as the object wrote it. */
   raw: (key: string) => string | undefined
+  /** Writes one stored value as an older build would have left it. */
+  seed: (key: string, value: unknown) => void
 }
 
 function fakeNamespace(): FakeLedger {
@@ -176,6 +181,11 @@ function fakeNamespace(): FakeLedger {
     },
     failures: () => failures,
     raw: (key: string) => storages.get(LEDGER_OBJECT_NAME)?.get(key),
+    seed: (key: string, value: unknown) => {
+      let data = storages.get(LEDGER_OBJECT_NAME)
+      if (data === undefined) storages.set(LEDGER_OBJECT_NAME, (data = new Map<string, string>()))
+      data.set(key, JSON.stringify(value))
+    },
   }
 }
 
@@ -183,11 +193,11 @@ function fakeNamespace(): FakeLedger {
 // The model: the rules, as plainly as they can be written, with no help from the code under test.
 
 interface ModelRecord {
-  /** Matters counted this month, in the order they were first counted. */
+  /** Matters counted this month, in the order their first answer came back. */
   ids: string[]
   review: number
   ik: number
-  /** Claims for a matter that are still unreleased. A settled claim keeps its place. */
+  /** Calls for a matter that are running now and hold a place for it. A place is given back by a failed call. */
   open: Map<string, number>
 }
 
@@ -211,6 +221,8 @@ type IkPrediction = { ok: true } | { ok: false; reason: 'ik_cap_reached' }
 function newModel() {
   const records = new Map<string, ModelRecord>()
   const spend = new Map<string, number>()
+  /** Indian Kanoon money for the month over every account, reserved plus settled. */
+  const ikTotal = new Map<string, number>()
   const reservations = new Map<string, StoredModel>()
   const key = (account: string, month: string): string => account + '\u0000' + month
   const empty = (): ModelRecord => ({ ids: [], review: 0, ik: 0, open: new Map<string, number>() })
@@ -224,12 +236,14 @@ function newModel() {
     return found
   }
   const spent = (month: string): number => spend.get(month) ?? 0
+  const ikSpent = (month: string): number => ikTotal.get(month) ?? 0
   const same = (stored: StoredModel | undefined, res: Reservation): stored is StoredModel =>
     stored !== undefined && stored.state === 'reserved' && stored.kind === res.kind &&
     stored.account === res.account && stored.month === res.month && stored.microUsd === res.microUsd
 
   return {
     totalSpend: spent,
+    ikTotal: ikSpent,
     usage: (account: string, month: string): UsageRecord => {
       const found = peek(account, month)
       return { month, draftMatterIds: [...found.ids], summaryReview: found.review, ikSpendMicroUsd: found.ik }
@@ -246,9 +260,10 @@ function newModel() {
     predictClaim: (account: string, month: string, need: UsageNeed, limits: Limits): Prediction => {
       const found = peek(account, month)
       if (need.kind === 'draft') {
-        const known = found.ids.includes(need.matterId)
-        // A re-draft of a matter already counted this month costs no new unit of the allowance.
-        if (!known && new Set(found.ids).size >= limits.draftsPerMonth) return { ok: false, reason: 'quota_exceeded' }
+        // A counted draft, and one whose call is running, both already take the place they need.
+        const known = found.ids.includes(need.matterId) || found.open.has(need.matterId)
+        const taken = new Set([...found.ids, ...found.open.keys()]).size
+        if (!known && taken >= limits.draftsPerMonth) return { ok: false, reason: 'quota_exceeded' }
       } else if (found.review >= limits.summaryReviewPerMonth) {
         return { ok: false, reason: 'quota_exceeded' }
       }
@@ -256,13 +271,15 @@ function newModel() {
       if (spent(month) + need.maxCostMicroUsd > limits.modelSpendCeilingMicroUsd) {
         return { ok: false, reason: 'spend_ceiling_reached' }
       }
-      return { ok: true, countsNew: need.kind === 'draft' ? !found.ids.includes(need.matterId) : true }
+      return { ok: true, countsNew: need.kind === 'draft'
+        ? !found.ids.includes(need.matterId) && !found.open.has(need.matterId)
+        : true }
     },
     applyClaim: (id: string, account: string, month: string, need: UsageNeed, countedUnit: boolean): void => {
       const found = rec(account, month)
       spend.set(month, spent(month) + need.maxCostMicroUsd)
       if (need.kind === 'draft') {
-        if (countedUnit) found.ids.push(need.matterId)
+        // The claim itself counts nothing: it holds a place until an answer comes back.
         found.open.set(need.matterId, (found.open.get(need.matterId) ?? 0) + 1)
         reservations.set(id, { state: 'reserved', kind: 'model', account, month, microUsd: need.maxCostMicroUsd,
           matterId: need.matterId, countedUnit })
@@ -274,23 +291,41 @@ function newModel() {
     },
 
     predictIk: (account: string, month: string, amount: number, limits: Limits): IkPrediction => {
-      if (limits.ikSpendCapMicroUsdPerAccount === 0) return { ok: false, reason: 'ik_cap_reached' }
+      // Two allowances, both judged on the same values: the account's own cap and the owner's amount over all
+      // accounts together. 0, or a total left out, turns lookups off.
+      const totalCap = limits.ikSpendCapMicroUsdTotal ?? 0
+      if (limits.ikSpendCapMicroUsdPerAccount === 0 || totalCap === 0) return { ok: false, reason: 'ik_cap_reached' }
       if (peek(account, month).ik + amount > limits.ikSpendCapMicroUsdPerAccount) {
         return { ok: false, reason: 'ik_cap_reached' }
       }
+      if (ikSpent(month) + amount > totalCap) return { ok: false, reason: 'ik_cap_reached' }
       return { ok: true }
     },
     applyIk: (id: string, account: string, month: string, amount: number): void => {
       rec(account, month).ik += amount
+      ikTotal.set(month, ikSpent(month) + amount)
       reservations.set(id, { state: 'reserved', kind: 'ik', account, month, microUsd: amount, matterId: null,
         countedUnit: false })
     },
 
-    settle: (res: Reservation, actual: number): void => {
+    settle: (res: Reservation, actual: number, failed = false): void => {
       const stored = reservations.get(res.id)
       if (!same(stored, res)) return
-      if (stored.kind === 'ik') rec(stored.account, stored.month).ik += actual - stored.microUsd
-      else spend.set(stored.month, spent(stored.month) + actual - stored.microUsd)
+      if (stored.kind === 'ik') {
+        rec(stored.account, stored.month).ik += actual - stored.microUsd
+        ikTotal.set(stored.month, ikSpent(stored.month) + actual - stored.microUsd)
+      } else {
+        spend.set(stored.month, spent(stored.month) + actual - stored.microUsd)
+        const found = rec(stored.account, stored.month)
+        if (stored.matterId !== null) {
+          // The place this call held is given back either way; only an answer counts the draft, and the money is
+          // kept whatever the answer was.
+          const open = found.open.get(stored.matterId) ?? 0
+          if (open > 1) found.open.set(stored.matterId, open - 1)
+          else found.open.delete(stored.matterId)
+          if (!failed && !found.ids.includes(stored.matterId)) found.ids.push(stored.matterId)
+        }
+      }
       stored.state = 'settled'
     },
     release: (res: Reservation): void => {
@@ -298,17 +333,15 @@ function newModel() {
       if (!same(stored, res)) return
       if (stored.kind === 'ik') {
         rec(stored.account, stored.month).ik -= stored.microUsd
+        ikTotal.set(stored.month, ikSpent(stored.month) - stored.microUsd)
       } else {
         spend.set(stored.month, spent(stored.month) - stored.microUsd)
         const found = rec(stored.account, stored.month)
         if (stored.matterId !== null) {
-          // The matter stays counted while any claim for it in this month is still unreleased.
+          // Only the place is given back: a call nobody billed cannot have answered, and a counted draft stays.
           const open = found.open.get(stored.matterId) ?? 0
           if (open > 1) found.open.set(stored.matterId, open - 1)
-          else {
-            found.open.delete(stored.matterId)
-            found.ids = found.ids.filter((id) => id !== stored.matterId)
-          }
+          else found.open.delete(stored.matterId)
         } else if (stored.countedUnit) {
           found.review -= 1
         }
@@ -331,6 +364,7 @@ interface Stats {
   refusedByCeiling: number
   refusedByIkCap: number
   settled: number
+  failedAnswers: number
   released: number
   failedWrites: number
   restarts: number
@@ -373,7 +407,8 @@ async function walk(seed: number, steps: number): Promise<{ failures: string[]; 
   const rnd = makeRandom(seed)
   const failures: string[] = []
   const stats: Stats = { claims: 0, admitted: 0, refused: 0, refusedByQuota: 0, refusedByCeiling: 0,
-    refusedByIkCap: 0, settled: 0, released: 0, failedWrites: 0, restarts: 0, lowered: 0, atCeiling: 0 }
+    refusedByIkCap: 0, settled: 0, failedAnswers: 0, released: 0, failedWrites: 0, restarts: 0, lowered: 0,
+    atCeiling: 0 }
   let limits: Limits = { ...START }
   let stop = false
   /** The record a step changed, if any. It is read back at every step; every account and month, every tenth. */
@@ -491,17 +526,20 @@ async function walk(seed: number, steps: number): Promise<{ failures: string[]; 
     if (stored === undefined) return
     const half = Math.floor(stored.microUsd / 2)
     const actual = pick([0, half, stored.microUsd, stored.microUsd + 1_000, stored.microUsd * 2], rnd)
+    // A call that failed in any way: its money may stay, its draft's place goes back.
+    const failedCall = rnd(4) === 0 && stored.kind === 'model'
     const res: Reservation = { id, kind: stored.kind, account: stored.account, month: stored.month,
       microUsd: stored.microUsd }
     stats.settled += 1
-    const applied = await attempt(() => ledger.settle(res, actual))
+    if (failedCall) stats.failedAnswers += 1
+    const applied = await attempt(() => failedCall ? ledger.settle(res, actual, 'failed') : ledger.settle(res, actual))
     if (!applied.ok) {
       stats.failedWrites += 1
       return
     }
-    m.settle(res, actual)
+    m.settle(res, actual, failedCall)
     touch(res.account, res.month)
-    // A long-lost retry of the same settlement: one settlement, charged once.
+    // A long-lost retry of the same settlement: one settlement, charged once, and the draft's count unchanged.
     const again = await attempt(() => ledger.settle(res, actual + 1))
     if (again.ok) m.settle(res, actual + 1)
   }
@@ -581,6 +619,13 @@ async function walk(seed: number, steps: number): Promise<{ failures: string[]; 
       if (got !== want) note(step, 'totalSpend(' + month + ') wanted ' + String(want) + ', got ' + String(got))
       if (want < 0) note(step, 'the model itself went negative on ' + month + ': ' + String(want))
       if (got < 0) note(step, 'totalSpend(' + month + ') is negative: ' + String(got))
+      // The owner's Indian Kanoon amount is one record for all accounts together, kept apart from model spend.
+      const stored = fake.raw('ikSpend:' + month)
+      const wantIk = m.ikTotal(month)
+      const gotIk = stored === undefined ? 0 : (JSON.parse(stored) as unknown)
+      if (gotIk !== wantIk) {
+        note(step, 'the Indian Kanoon total for ' + month + ' is ' + String(gotIk) + ', the model has ' + String(wantIk))
+      }
     }
   }
 
@@ -606,16 +651,10 @@ async function walk(seed: number, steps: number): Promise<{ failures: string[]; 
       if (wantOpen !== '[]') note(step, 'nothing is stored for ' + where + ' though the model holds open claims')
       return
     }
-    const entry = JSON.parse(raw) as { draftMatterIds?: unknown; openClaims?: unknown }
-    const ids = Array.isArray(entry.draftMatterIds) ? entry.draftMatterIds : []
+    const entry = JSON.parse(raw) as { openClaims?: unknown }
     const open = (entry.openClaims ?? {}) as Record<string, number>
     if (openSignature(open) !== wantOpen) {
       note(step, 'the stored claims on ' + where + ' are ' + openSignature(open) + ', the model has ' + wantOpen)
-    }
-    const countedSignature = openSignature(Object.fromEntries(ids
-      .filter((id): id is string => typeof id === 'string').map((id) => [id, 1])))
-    if (countedSignature !== openSignature(Object.fromEntries(Object.keys(open).map((id) => [id, 1])))) {
-      note(step, 'the counted matters on ' + where + ' and the open claims name different matters')
     }
     for (const [matterId, count] of Object.entries(open)) {
       if (!Number.isInteger(count) || count < 1) {
@@ -640,10 +679,11 @@ async function walk(seed: number, steps: number): Promise<{ failures: string[]; 
       // The owner lowers a limit in the middle of the month: money already held stays held, and nothing that was
       // counted is given back. The floors keep the walk alive; a cap of 0 is covered on its own below.
       const next: Limits = { ...limits }
-      switch (rnd(4)) {
+      switch (rnd(5)) {
         case 0: next.draftsPerMonth = Math.max(1, limits.draftsPerMonth - 1 - rnd(2)); break
         case 1: next.summaryReviewPerMonth = Math.max(1, limits.summaryReviewPerMonth - 1 - rnd(3)); break
         case 2: next.modelSpendCeilingMicroUsd = Math.max(300_000, limits.modelSpendCeilingMicroUsd - 50_000 - rnd(4) * 25_000); break
+        case 3: next.ikSpendCapMicroUsdTotal = Math.max(20_000, (limits.ikSpendCapMicroUsdTotal ?? 0) - 50_000 - rnd(4) * 20_000); break
         default: next.ikSpendCapMicroUsdPerAccount = Math.max(20_000, limits.ikSpendCapMicroUsdPerAccount - 20_000 - rnd(4) * 10_000)
       }
       limits = next
@@ -691,6 +731,7 @@ describe('the real ledger against a model of itself', () => {
       expect(stats.refusedByCeiling).toBeGreaterThan(0)
       expect(stats.refusedByIkCap).toBeGreaterThan(0)
       expect(stats.settled).toBeGreaterThan(0)
+      expect(stats.failedAnswers).toBeGreaterThan(0)
       expect(stats.released).toBeGreaterThan(0)
       expect(stats.restarts).toBeGreaterThan(0)
       expect(stats.lowered).toBeGreaterThan(0)
@@ -715,26 +756,40 @@ describe('the real ledger against a model of itself', () => {
     await expect(ledger.claim(ACCOUNTS[0], MONTHS[0], draft(second, 100_000), START)).rejects.toThrow()
     expect(fake.failures()).toBe(1)
     expect(await ledger.totalSpend(MONTHS[0])).toBe(100_000)
+    // A claim on its own counts no draft: only an answer does.
     expect(await ledger.getUsage(ACCOUNTS[0], MONTHS[0])).toEqual({
-      month: MONTHS[0], draftMatterIds: [locked], summaryReview: 0, ikSpendMicroUsd: 0,
+      month: MONTHS[0], draftMatterIds: [], summaryReview: 0, ikSpendMicroUsd: 0,
     })
 
-    // The same call then goes through, and the first reservation is untouched by all of it.
+    // The same call then goes through; the first call's answer counts its draft, and the second one still holds
+    // its place until its own answer comes back.
     const retried = await ledger.claim(ACCOUNTS[0], MONTHS[0], draft(second, 100_000), START)
     expect(retried.ok).toBe(true)
     if (!retried.ok) return
     await ledger.settle(first.reservation, 40_000)
     expect(await ledger.totalSpend(MONTHS[0])).toBe(140_000)
-    const record = await ledger.getUsage(ACCOUNTS[0], MONTHS[0])
-    expect([...record.draftMatterIds].sort()).toEqual([locked, second].sort())
-
-    // A settle whose write fails leaves the reservation counted at its full amount, and a retry applies once.
-    fake.failNextPut()
-    await expect(ledger.settle(retried.reservation, 10_000)).rejects.toThrow()
-    expect(fake.failures()).toBe(2)
-    expect(await ledger.totalSpend(MONTHS[0])).toBe(140_000)
-    await ledger.settle(retried.reservation, 10_000)
+    let record = await ledger.getUsage(ACCOUNTS[0], MONTHS[0])
+    expect(record.draftMatterIds).toEqual([locked])
+    // The second call failed: its money stays, and the draft it was for is not counted.
+    await ledger.settle(retried.reservation, 10_000, 'failed')
+    record = await ledger.getUsage(ACCOUNTS[0], MONTHS[0])
+    expect(record.draftMatterIds).toEqual([locked])
     expect(await ledger.totalSpend(MONTHS[0])).toBe(50_000)
+
+    // A settle whose write fails leaves the reservation at its full amount and its place held, and a retry
+    // applies once.
+    const third = matter(3)
+    const later = await ledger.claim(ACCOUNTS[0], MONTHS[0], draft(third, 100_000), START)
+    expect(later.ok).toBe(true)
+    if (!later.ok) return
+    expect(await ledger.totalSpend(MONTHS[0])).toBe(150_000)
+    fake.failNextPut()
+    await expect(ledger.settle(later.reservation, 10_000)).rejects.toThrow()
+    expect(fake.failures()).toBe(2)
+    expect(await ledger.totalSpend(MONTHS[0])).toBe(150_000)
+    await ledger.settle(later.reservation, 10_000)
+    expect(await ledger.totalSpend(MONTHS[0])).toBe(60_000)
+    expect((await ledger.getUsage(ACCOUNTS[0], MONTHS[0])).draftMatterIds).toEqual([locked, third])
   })
 
   it('limits lowered during a month: money already held stays held, a counted matter still costs no new unit', async () => {
@@ -771,5 +826,209 @@ describe('the real ledger against a model of itself', () => {
     })
     const record = await ledger.getUsage(account, month)
     expect(new Set(record.draftMatterIds).size).toBe(record.draftMatterIds.length)
+  })
+})
+
+// ---------------------------------------------------------------------------------------------------------------
+// The rule, one case at a time, over the real object: a draft counts on its first successful answer, and a running
+// call only holds its place. Every case the brief names has its own test here.
+
+describe('a draft counts on its first answer, never before', () => {
+  const setup = () => {
+    const fake = fakeNamespace()
+    return { fake, ledger: createDoLedger(fake.ns) }
+  }
+  const counted = async (ledger: UsageLedger, account: string, month: string): Promise<string[]> =>
+    (await ledger.getUsage(account, month)).draftMatterIds
+  const spend = (ledger: UsageLedger, month: string): Promise<number> => ledger.totalSpend(month)
+
+  it('the tenth draft counts when it answers and the eleventh is refused, whether or not an answer came back', async () => {
+    const { ledger } = setup()
+    const account = ACCOUNTS[0]
+    const month = MONTHS[0]
+    const ten = Array.from({ length: START.draftsPerMonth }, (_, i) => matter(i + 1))
+
+    const held: Reservation[] = []
+    for (const id of ten) {
+      const r = await ledger.claim(account, month, draft(id, 1_000), START)
+      expect(r.ok).toBe(true)
+      if (r.ok) held.push(r.reservation)
+    }
+    // Ten running calls hold the whole allowance, and not one draft is counted yet: the meter reads nothing.
+    expect(await counted(ledger, account, month)).toEqual([])
+    expect(await spend(ledger, month)).toBe(10_000)
+    const eleventh = await ledger.claim(account, month, draft(matter(11), 1_000), START)
+    expect(eleventh).toMatchObject({ ok: false, reason: 'quota_exceeded' })
+    if (!eleventh.ok) expect(eleventh.record.draftMatterIds).toEqual([])
+
+    // Every answer counts its own draft, once.
+    for (const res of held) await ledger.settle(res, 1_000)
+    expect([...(await counted(ledger, account, month))].sort()).toEqual([...ten].sort())
+    expect(await ledger.claim(account, month, draft(matter(11), 1_000), START)).toMatchObject({
+      ok: false, reason: 'quota_exceeded',
+    })
+    // A re-draft of a counted draft is allowed and takes no new place.
+    expect(await ledger.claim(account, month, draft(matter(1), 1_000), START)).toMatchObject({
+      ok: true, countsNew: false,
+    })
+  })
+
+  it('two calls of one draft out of order: one answer counts it once, and the other call failing takes nothing back', async () => {
+    const { ledger } = setup()
+    const account = ACCOUNTS[0]
+    const month = MONTHS[0]
+    const one = matter(1)
+    const two = matter(2)
+
+    const first = await ledger.claim(account, month, draft(one, 10_000), START)
+    const later = await ledger.claim(account, month, draft(one, 10_000), START)
+    if (!first.ok || !later.ok) throw new Error('both calls should hold a place')
+    expect(later.countsNew).toBe(false)
+    // The later call answers first; the earlier one is released afterwards and cannot uncount it.
+    await ledger.settle(later.reservation, 6_000)
+    expect(await counted(ledger, account, month)).toEqual([one])
+    await ledger.release(first.reservation)
+    expect(await counted(ledger, account, month)).toEqual([one])
+    expect(await spend(ledger, month)).toBe(6_000)
+
+    // The other order: the first call fails, the second answers.
+    const a = await ledger.claim(account, month, draft(two, 10_000), START)
+    const b = await ledger.claim(account, month, draft(two, 10_000), START)
+    if (!a.ok || !b.ok) throw new Error('both calls should hold a place')
+    await ledger.settle(a.reservation, 2_000, 'failed')
+    expect(await counted(ledger, account, month)).toEqual([one])
+    await ledger.settle(b.reservation, 3_000)
+    expect([...(await counted(ledger, account, month))].sort()).toEqual([one, two].sort())
+    expect(await spend(ledger, month)).toBe(11_000)
+  })
+
+  it('two calls of one draft where one fails count it once, and its place is held meanwhile', async () => {
+    const { ledger } = setup()
+    const account = ACCOUNTS[1]
+    const month = MONTHS[1]
+    const one = matter(1)
+    const a = await ledger.claim(account, month, draft(one, 1_000), START)
+    const b = await ledger.claim(account, month, draft(one, 1_000), START)
+    if (!a.ok || !b.ok) throw new Error('both calls should hold a place')
+    await ledger.settle(a.reservation, 1_000, 'failed')
+    await ledger.settle(b.reservation, 1_000)
+    expect(await counted(ledger, account, month)).toEqual([one])
+    // Both places are gone, so a re-draft takes no new one and a new draft still fits.
+    expect(await ledger.claim(account, month, draft(one, 1_000), START)).toMatchObject({ ok: true, countsNew: false })
+    expect(await ledger.claim(account, month, draft(matter(2), 1_000), START)).toMatchObject({ ok: true, countsNew: true })
+  })
+
+  it('a repeated settle, a release after a settle and a failure after an answer all change nothing', async () => {
+    const { ledger } = setup()
+    const account = ACCOUNTS[0]
+    const month = MONTHS[0]
+    const one = matter(1)
+    const res = await ledger.claim(account, month, draft(one, 20_000), START)
+    if (!res.ok) throw new Error('refused')
+    await ledger.settle(res.reservation, 3_000)
+    expect(await counted(ledger, account, month)).toEqual([one])
+    await ledger.settle(res.reservation, 9_000)
+    await ledger.settle(res.reservation, 9_000, 'failed')
+    await ledger.release(res.reservation)
+    expect(await spend(ledger, month)).toBe(3_000)
+    expect(await counted(ledger, account, month)).toEqual([one])
+  })
+
+  it('a success after a failure counts the draft once, and every failed call keeps its money', async () => {
+    const { ledger } = setup()
+    const account = ACCOUNTS[0]
+    const month = MONTHS[0]
+    const one = matter(1)
+    const failed = await ledger.claim(account, month, draft(one, 4_000), START)
+    if (!failed.ok) throw new Error('refused')
+    await ledger.settle(failed.reservation, 4_000, 'failed')
+    expect(await counted(ledger, account, month)).toEqual([])
+    expect(await spend(ledger, month)).toBe(4_000)
+
+    const answered = await ledger.claim(account, month, draft(one, 2_000), START)
+    if (!answered.ok) throw new Error('refused')
+    expect(answered.countsNew).toBe(true)
+    await ledger.settle(answered.reservation, 2_000)
+    expect(await counted(ledger, account, month)).toEqual([one])
+    expect(await spend(ledger, month)).toBe(6_000)
+
+    const later = await ledger.claim(account, month, draft(one, 1_000), START)
+    if (!later.ok) throw new Error('refused')
+    await ledger.settle(later.reservation, 1_000, 'failed')
+    expect(await counted(ledger, account, month)).toEqual([one])
+    expect(await spend(ledger, month)).toBe(7_000)
+  })
+
+  it('the change of month starts a new count, and a claim answers in the month it was made', async () => {
+    const { ledger } = setup()
+    const account = ACCOUNTS[0]
+    const jan = MONTHS[0]
+    const feb = MONTHS[1]
+    const one = matter(1)
+    const janOne = await ledger.claim(account, jan, draft(one, 1_000), START)
+    if (!janOne.ok) throw new Error('refused')
+    await ledger.settle(janOne.reservation, 1_000)
+    expect(await counted(ledger, account, jan)).toEqual([one])
+    expect(await counted(ledger, account, feb)).toEqual([])
+    // The same draft is new in the next month.
+    expect(await ledger.claim(account, feb, draft(one, 1_000), START)).toMatchObject({ ok: true, countsNew: true })
+
+    // A claim of January settled now counts in January, never in February.
+    const janTwo = await ledger.claim(account, jan, draft(matter(2), 1_000), START)
+    if (!janTwo.ok) throw new Error('refused')
+    await ledger.settle(janTwo.reservation, 1_000)
+    expect([...(await counted(ledger, account, jan))].sort()).toEqual([one, matter(2)].sort())
+    expect(await counted(ledger, account, feb)).toEqual([])
+    expect(await spend(ledger, jan)).toBe(2_000)
+    expect(await spend(ledger, feb)).toBe(1_000)
+  })
+
+  it('a record written before the change opens unchanged and still counts what it counted', async () => {
+    const { fake, ledger } = setup()
+    const account = ACCOUNTS[2]
+    const month = MONTHS[2]
+    const old = matter(1)
+    const fresh = matter(2)
+    // Exactly what the build before this piece stored: the matter counted at its claim, and the claim still open.
+    fake.seed('usage:' + month + ':' + account, { month, draftMatterIds: [old], summaryReview: 2,
+      ikSpendMicroUsd: 0, openClaims: { [old]: 1 } })
+    fake.seed('reservation:old-claim', { state: 'settled', countedUnit: true })
+
+    expect(await ledger.getUsage(account, month)).toEqual({ month, draftMatterIds: [old], summaryReview: 2,
+      ikSpendMicroUsd: 0 })
+    const took = await ledger.claim(account, month, draft(fresh, 1_000), START)
+    expect(took).toMatchObject({ ok: true, countsNew: true })
+    expect(await ledger.claim(account, month, draft(old, 1_000), START)).toMatchObject({ ok: true, countsNew: false })
+    if (took.ok) await ledger.settle(took.reservation, 1_000)
+    expect([...(await counted(ledger, account, month))].sort()).toEqual([old, fresh].sort())
+    expect((await ledger.getUsage(account, month)).summaryReview).toBe(2)
+  })
+
+  it('a record from a build that kept no places at all opens with none held', async () => {
+    const { fake, ledger } = setup()
+    const account = ACCOUNTS[2]
+    const month = MONTHS[2]
+    const old = matter(1)
+    fake.seed('usage:' + month + ':' + account, { month, draftMatterIds: [old], summaryReview: 0, ikSpendMicroUsd: 0 })
+    expect(await counted(ledger, account, month)).toEqual([old])
+    const took = await ledger.claim(account, month, draft(matter(2), 1_000), START)
+    expect(took).toMatchObject({ ok: true, countsNew: true })
+    if (took.ok) await ledger.settle(took.reservation, 1_000)
+    expect([...(await counted(ledger, account, month))].sort()).toEqual([old, matter(2)].sort())
+  })
+
+  it('a record written at the allowance refuses the eleventh draft, and its own drafts take no new place', async () => {
+    const { fake, ledger } = setup()
+    const account = ACCOUNTS[2]
+    const month = MONTHS[2]
+    const full = Array.from({ length: START.draftsPerMonth }, (_, i) => matter(i + 1))
+    fake.seed('usage:' + month + ':' + account, { month, draftMatterIds: full, summaryReview: 0,
+      ikSpendMicroUsd: 0, openClaims: {} })
+    expect(await ledger.claim(account, month, draft(matter(11), 0), START)).toMatchObject({
+      ok: false, reason: 'quota_exceeded',
+    })
+    expect(await ledger.claim(account, month, draft(matter(1), 0), START)).toMatchObject({
+      ok: true, countsNew: false,
+    })
   })
 })

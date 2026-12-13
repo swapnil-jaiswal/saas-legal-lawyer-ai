@@ -10,12 +10,18 @@ import type {
 import type { Env } from './env'
 import { JSON_HEADERS, corsHeaders, errorResponse } from './http'
 import { parseModelConfig } from './config'
+import { parseModelsConfig } from './modelsConfig'
 import { createPromptStore, promptNameFor } from './prompts'
 import { callAnthropic } from './upstream/anthropic'
+import { callProvider } from './upstream/providers'
 import { createIkApi, parseIkConfig } from './upstream/indianKanoon'
 import { toolFor } from './upstream/toolSchemas'
 import { handleIk } from './routes/ik'
 import { handleModel } from './routes/model'
+import { handleReading } from './routes/reading'
+import type { ReadingRouteDeps } from './routes/reading'
+import { createDocLedger } from './ledgerDo'
+import { READING_PATH } from '@arzi/core/apiReading'
 
 /** Fixed texts only: no token, email or request body ever reaches an answer. */
 const MESSAGES = {
@@ -211,7 +217,45 @@ const modelDeps = (deps: RouterDeps, env: Env, cors: Record<string, string>): Mo
     config: config !== null && isProviderAddress(config.messagesUrl, MODEL_PROVIDER_HOST) ? config : null,
     estimate: estimateMaxCost,
     cost: costMicroUsd,
+    // fetch is passed as a value, never called as a method of this object (decision 7).
     fetchImpl: fetch,
+    // PROV: the provider and model of each use by configuration. null keeps the MODEL_CONFIG_JSON path above exactly
+    // as it is; a value here means MODEL_CONFIG_JSON takes no part in the request (decision 2).
+    models: parseModelsConfig(env.MODELS_JSON),
+    callProvider,
+  }
+}
+
+/**
+ * Whether Indian Kanoon is set up at all: the owner's token is present, and BOTH lookup allowances are above zero,
+ * the account's own and the owner's amount for every account together. The answer says nothing about the token
+ * itself, a price or an amount: one boolean for three facts. These are the allowances the ik route checks (a cap or
+ * a total of 0 refuses every lookup, a free one too), and a total left out of an older LIMITS_JSON reads as 0. The
+ * web app reads this instead of spending a search on the question.
+ */
+export const ikIsConnected = (env: Env, limits: Limits): boolean => {
+  const token = env.INDIAN_KANOON_API_TOKEN
+  return token !== undefined && token !== '' &&
+    limits.ikSpendCapMicroUsdPerAccount > 0 && (limits.ikSpendCapMicroUsdTotal ?? 0) > 0
+}
+
+/** The reading route: the model deps plus the document ledger, over the same one Durable Object. */
+const readingDeps = (deps: RouterDeps, env: Env, cors: Record<string, string>): ReadingRouteDeps => {
+  const config = parseModelConfig(env.MODEL_CONFIG_JSON)
+  return {
+    ...routeBase(deps, cors),
+    // Every call of one document carries the same docId, so the ledger counts it once whatever the parts.
+    docLedger: env.USAGE_LEDGER === undefined ? null : createDocLedger(env.USAGE_LEDGER),
+    prompts: createPromptStore(env.ARZI_PROMPTS),
+    callAnthropic,
+    prices: readPrices(env.PRICES_JSON),
+    config: config !== null && isProviderAddress(config.messagesUrl, MODEL_PROVIDER_HOST) ? config : null,
+    estimate: estimateMaxCost,
+    cost: costMicroUsd,
+    fetchImpl: fetch,
+    // The same PROV deps as the model route: null is the MODEL_CONFIG_JSON path, a value chooses each use.
+    models: parseModelsConfig(env.MODELS_JSON),
+    callProvider,
   }
 }
 
@@ -261,11 +305,16 @@ export const handleRequest: HandleRequest = async (req, env, deps) => {
           followUpsPerDocument: result.limits.followUpsPerDocument,
           followUpWarnRemaining: result.limits.followUpWarnRemaining,
         },
+        // The one new field: true or false, no token, no price, no amount. It is protected like the rest of this
+        // answer, which only an approved account that signed in reads.
+        ikConnected: ikIsConnected(env, result.limits),
       }
       return json(body, cors)
     }
     // Stage 2 and 3: matched before methods, so a wrong method is the route's 405, not a 404.
     if (pathname === API_PREFIX + '/model') return await handleModel(req, env, modelDeps(deps, env, cors))
+    // Stream S1: reading documents, one unit of the month per document whatever the number of parts.
+    if (pathname === READING_PATH) return await handleReading(req, env, readingDeps(deps, env, cors))
     const op = ikOperation(pathname)
     if (op !== null) return await handleIk(req, env, ikDeps(deps, env, cors), op)
     return errorResponse('not_found', MESSAGES.notFound, cors)

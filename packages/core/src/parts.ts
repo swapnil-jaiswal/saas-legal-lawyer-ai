@@ -11,6 +11,7 @@ import type { DocBlock, DocParagraph, DocRun, DocTable, ExportWarning } from './
 import type { InterviewKey, MatterBodyV1, Party, PartyRole } from './matter';
 import type { PartContext } from './export';
 import { deponentEntry, earlierPetitionChoice } from './filingChoices';
+import { formatPaperDate, labelsByCount, paperChoicesOf } from './paperChoices';
 import { realParties } from './hiddenWords';
 
 // A line that holds nothing but a party list prints the parties, in register order: {{parties}} is both sides, the two
@@ -21,6 +22,19 @@ const PARTY_NUMBER = /\{n\}/g;
 const PLACEHOLDER = /\{\{([a-z_]+)\}\}/g;
 // Set between two names that share one line. Punctuation only, no wording.
 const LIST_SEPARATOR = '; ';
+// The plural the label of a side carries in brackets at its end: 'Petitioner(s)' in English, 'याचिकाकर्ता(गण)' in
+// Hindi. One party prints the stem, more than one the stem and the bracket's own letters, so neither language needs a
+// second wording and no word is invented here.
+const PLURAL_MARK = /\(([^)]*)\)\s*$/;
+/** The label of a side for the number of parties on it. A label with no bracket prints as it stands. */
+export const partyLabel = (label: string, count: number): string => {
+  const found = PLURAL_MARK.exec(label);
+  if (found === null) return label;
+  const stem = label.slice(0, found.index).replace(/\s+$/, '');
+  if (count === 1) return stem;
+  const plural = found[1] ?? '';
+  return plural === 's' ? `${stem}s` : `${stem}${plural}`;
+};
 // What an empty detail prints as: a blank the advocate fills in by hand. A run of underscores, never a token.
 export const BLANK_DETAIL = '__________';
 
@@ -50,6 +64,19 @@ function registerOrder(m: MatterBodyV1): Register {
 
 const names = (parties: readonly Party[]): string =>
   parties.map((p) => p.name).filter((name) => name.trim() !== '').join(LIST_SEPARATOR);
+
+/** The particulars the memo of parties prints under a party's name: the address and the description entered. */
+const particularsLines = (p: Party): string[] =>
+  [p.address, p.description].map((value) => (value ?? '').trim()).filter((value) => value !== '');
+
+/**
+ * True when the register holds named parties and not one of them has an address or a description entered. The app
+ * says so before the download; the paper prints nothing about it, and every party keeps a blank line to fill in.
+ */
+export const memoParticularsMissing = (m: MatterBodyV1): boolean => {
+  const named = realParties(m.parties).filter((p) => p.name.trim() !== '');
+  return named.length > 0 && named.every((p) => particularsLines(p).length === 0);
+};
 
 // Proforma respondents are printed with the respondents where one list is asked for.
 const onTheOtherSide = (r: Register): Party[] => [...r.respondents, ...r.proforma];
@@ -86,7 +113,9 @@ function placeholderValues(c: PartContext, r: Register): Record<string, string |
     deponent_parentage: held(entry?.parentage),
     deponent_address: held(entry?.address),
     place: or(d.place, v.place),
-    date: or(d.date, v.date),
+    // The date the app writes itself takes the one form the draft asks for; a date the advocate typed into a sentence
+    // is never rewritten.
+    date: formatPaperDate(or(d.date, v.date), paperChoicesOf(c.matter).dateStyle),
     petitioners: names(r.petitioners),
     respondents: names(onTheOtherSide(r)),
     parties: all,
@@ -95,6 +124,9 @@ function placeholderValues(c: PartContext, r: Register): Record<string, string |
 
 export const buildPart: BuildPartFn = (id, ctx, newId) => {
   const t: CourtTemplateV1 = ctx.template;
+  // The choice of the draft on whether a side's label follows the number of parties. Default: the bracketed label the
+  // court format prints today.
+  const byCount = labelsByCount(paperChoicesOf(ctx.matter));
   const register = registerOrder(ctx.matter);
   const values = placeholderValues(ctx, register);
   const missing: string[] = [];
@@ -113,8 +145,8 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
     kind: 'heading', id: newId(), label: null, runs: [run(text, use)], align: t.headings.align,
     keepWithNext: true, bookmark: null,
   });
-  const paragraph = (text: string, align: BlockAlign): DocParagraph => ({
-    kind: 'paragraph', id: newId(), label: null, runs: [run(text, null)], align, keepWithNext: false, bookmark: null,
+  const paragraph = (text: string, align: BlockAlign, use: EmphasisUse | null = null): DocParagraph => ({
+    kind: 'paragraph', id: newId(), label: null, runs: [run(text, use)], align, keepWithNext: false, bookmark: null,
   });
 
   // The numbered party block of the cause title, the memo of parties and the stay title: each party of a side on its
@@ -122,20 +154,26 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
   // the sides. Proforma respondents follow the respondents and continue their numbers. Numbers count the parties with
   // a name, from 1 within a side, so a party the advocate has not named takes no number and prints nothing. One
   // helper builds it for all three, so they cannot drift. `both` is the whole block; the two others are one side.
-  const partyBlock = (which: 'both' | 'petitioners' | 'respondents'): DocParagraph[] => {
+  const partyBlock = (which: 'both' | 'petitioners' | 'respondents', particulars = false): DocParagraph[] => {
     const layout = t.causeTitle.partyLayout;
     if (layout === undefined) return [];
     const out: DocParagraph[] = [];
     // Sets one side and, when it printed a party, its label once. Returns the last number used, for the side after it.
-    const side = (parties: readonly Party[], label: string, from: number): number => {
+    const side = (parties: readonly Party[], rawLabel: string, from: number): number => {
       let n = from;
       for (const p of parties) {
         const name = p.name.trim();
         if (name === '') continue;
         n += 1;
         out.push(paragraph(`${layout.number.replace(PARTY_NUMBER, String(n))} ${name}`, layout.partyAlign));
+        // The memo of parties prints the particulars the advocate entered under the party's own line. Nothing is
+        // printed where nothing was entered: the paper keeps a blank line, never a sentence about the blank.
+        if (particulars) {
+          for (const line of particularsLines(p)) out.push(paragraph(line, layout.partyAlign));
+        }
       }
-      if (n > from) out.push(paragraph(label, layout.sideAlign));
+      // One party is a petitioner, two are petitioners: the label of the side follows the number of parties.
+      if (n > from) out.push(paragraph(byCount ? partyLabel(rawLabel, n - from) : rawLabel, layout.sideAlign));
       return n;
     };
     const petitioned = which === 'respondents' ? [] : register.petitioners;
@@ -152,7 +190,7 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
 
   // The paragraphs for one template line: a blank line prints nothing, a party-list line prints the parties, anything
   // else is filled and printed as one line.
-  const lineParagraphs = (raw: string, align: BlockAlign): DocParagraph[] => {
+  const lineParagraphs = (raw: string, align: BlockAlign, use: EmphasisUse | null = null): DocParagraph[] => {
     const line = raw.trim();
     if (line === '') return [];
     const list = LIST_LINE.exec(line);
@@ -162,10 +200,10 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
       // No party layout: the flat list, one name to a paragraph, both sides for {{parties}}.
       const flat = which === 'petitioners' ? register.petitioners : which === 'respondents' ? onTheOtherSide(register)
         : [...register.petitioners, ...onTheOtherSide(register)];
-      return flat.filter((p) => p.name.trim() !== '').map((p) => paragraph(p.name, align));
+      return flat.filter((p) => p.name.trim() !== '').map((p) => paragraph(p.name, align, use));
     }
     const text = fillLine(raw, values, missing);
-    return text.trim() === '' ? [] : [paragraph(text, align)];
+    return text.trim() === '' ? [] : [paragraph(text, align, use)];
   };
 
   // The body of a block without its heading: where a choice decides which wording prints under one heading.
@@ -195,7 +233,7 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
     // The index shell: the template's title over the template's columns. The rows come from the index plan.
     case 'index': {
       const blocks: DocBlock[] = [];
-      if (t.index.title.trim() !== '') blocks.push(heading(t.index.title, 'index'));
+      if (t.index.title.trim() !== '') blocks.push(heading(t.index.title, 'heading'));
       if (t.index.columns.length > 0) {
         const bold = t.emphasis.bold.includes('index');
         const table: DocTable = {
@@ -216,13 +254,17 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
     case 'cause_title': {
       const c = t.causeTitle;
       const blocks: DocBlock[] = [];
-      for (const raw of c.courtLines) blocks.push(...lineParagraphs(raw, c.align));
+      // The court name is a heading of the paper like MEMO OF PARTIES, INDEX and FACTS: it reads the same flag for
+      // bold, so the four can never drift apart again.
+      for (const raw of c.courtLines) blocks.push(...lineParagraphs(raw, c.align, 'heading'));
       if (c.caseNumberLine.trim() !== '') blocks.push(...lineParagraphs(c.caseNumberLine, c.align));
       if (c.partyLayout !== undefined) {
         blocks.push(...partyBlock('both'));
         return done(blocks);
       }
-      const group = (parties: readonly Party[], label: string): void => {
+      const group = (parties: readonly Party[], rawLabel: string): void => {
+        const named = parties.filter((p) => p.name.trim() !== '').length;
+        const label = byCount ? partyLabel(rawLabel, named) : rawLabel;
         for (const p of parties) {
           if (p.name.trim() === '') continue;
           blocks.push(paragraph(label.trim() === '' ? p.name : `${label}: ${p.name}`, c.align));
@@ -236,8 +278,22 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
       return done(blocks);
     }
 
-    case 'memo_of_parties':
-      return done(block(t.parts.memoOfParties));
+    case 'memo_of_parties': {
+      const spec = t.parts.memoOfParties;
+      // The memo prints what the advocate entered for each party under the party's own line, side by side as the
+      // template's own list lines ask. Where the template has no party layout its lines print as they stand.
+      if (t.causeTitle.partyLayout === undefined) return done(block(spec));
+      const body: DocParagraph[] = [];
+      for (const raw of spec.lines) {
+        const list = LIST_LINE.exec(raw.trim());
+        if (list === null) { body.push(...lineParagraphs(raw, spec.align)); continue; }
+        const which = list[1] === 'parties' ? 'both' : list[1] === 'petitioners' ? 'petitioners' : 'respondents';
+        body.push(...partyBlock(which, true));
+      }
+      if (body.length === 0) return done([]);
+      const head = spec.heading === null || spec.heading.trim() === '' ? [] : [heading(spec.heading, 'heading')];
+      return done([...head, ...body]);
+    }
 
     // The declaration about an earlier petition is the advocate's choice, not a default: 'filed' prints the cases they
     // recorded and the answer they wrote, 'none_filed' prints the template's statement for it, no choice prints

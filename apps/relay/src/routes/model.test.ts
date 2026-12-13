@@ -228,19 +228,28 @@ describe('handleModel: settlement', () => {
     const s = setup({ outcome: { ok: false, kind: 'bad_response', status: 200, retryable: false, billing: 'usage', usage: { inputTokens: 7, outputTokens: 800 } } })
     const r = await run(s)
     expect(r.status).toBe(502); expect(r.json.error?.code).toBe('upstream_error')
-    expect(s.ledger.settle).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1' }), 1234); expect(s.ledger.release).not.toHaveBeenCalled()
+    expect(s.ledger.settle).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1' }), 1234, 'failed'); expect(s.ledger.release).not.toHaveBeenCalled()
+  })
+
+  it('a cut-off answer settles at its cost with the place given back, and is 200 with truncated', async () => {
+    // max_tokens truncation is billed, but no draft was drafted: the money stays, the draft's place goes back.
+    const s = setup({ outcome: { ...success, truncated: true } })
+    const r = await run(s)
+    expect(r.status).toBe(200); expect(r.json.truncated).toBe(true)
+    expect(s.ledger.settle).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1' }), 1234, 'failed')
+    expect(s.ledger.release).not.toHaveBeenCalled()
   })
 
   it('a timeout with unknown billing settles the full reservation and is 504', async () => {
     const s = setup({ outcome: { ok: false, kind: 'timeout', status: null, retryable: true, billing: 'unknown' } })
     const r = await run(s)
     expect(r.status).toBe(504); expect(r.json.error?.code).toBe('upstream_timeout')
-    expect(s.ledger.settle).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1', microUsd: 5000 }), 5000); expect(s.ledger.release).not.toHaveBeenCalled()
+    expect(s.ledger.settle).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1', microUsd: 5000 }), 5000, 'failed'); expect(s.ledger.release).not.toHaveBeenCalled()
   })
 
   it('a network failure with unknown billing settles in full and is 502', async () => {
     const s = setup({ outcome: { ok: false, kind: 'network', status: null, retryable: true, billing: 'unknown' } })
-    expect((await run(s)).status).toBe(502); expect(s.ledger.settle).toHaveBeenCalledWith(expect.anything(), 5000)
+    expect((await run(s)).status).toBe(502); expect(s.ledger.settle).toHaveBeenCalledWith(expect.anything(), 5000, 'failed')
   })
 
   it('only a proven unbilled failure releases the reservation', async () => {
@@ -255,7 +264,7 @@ describe('handleModel: settlement', () => {
   it('an HTTP error from the adapter settles in full, never releases', async () => {
     const s = setup({ outcome: { ok: false, kind: 'http_error', status: 529, retryable: true, billing: 'unknown' } })
     expect((await run(s)).status).toBe(503)
-    expect(s.ledger.settle).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1', microUsd: 5000 }), 5000)
+    expect(s.ledger.settle).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1', microUsd: 5000 }), 5000, 'failed')
     expect(s.ledger.release).not.toHaveBeenCalled()
   })
 

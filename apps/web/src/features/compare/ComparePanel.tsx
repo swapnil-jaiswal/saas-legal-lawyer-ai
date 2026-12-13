@@ -1,0 +1,345 @@
+// Piece N3: the comparison screen. One section against the revision before it, or the draft against one of its
+// conflict copies. The words are compared by packages/core/src/sectionDiff.ts; this file only draws them, and the
+// marks are readable without colour: a removed word is struck through and an added word is underlined, both inside
+// <del> and <ins>, and the line above says the same in words.
+//
+// The copy is read here, never written. "Take this paragraph into the draft" hands the paragraph to the workspace,
+// which adds it as a new revision: the copy stays as it is and every earlier revision is kept.
+import { useCallback, useEffect, useId, useMemo, useState } from 'react'
+import type { CSSProperties } from 'react'
+import type { MatterBodyV1, Paragraph, SectionId, SectionRevision, SectionSpec } from '@arzi/core/matter'
+import { revisionInForce, SECTION_CATALOGUE } from '@arzi/core/sections'
+import { compareSections, paragraphTexts } from '@arzi/core/sectionDiff'
+import type { DiffRun, ParagraphDiff } from '@arzi/core/sectionDiff'
+import { conflictCopiesOf } from '@arzi/core/conflictCopies'
+import { UI_CATALOGUE } from '@arzi/core/i18n'
+import type { DraftStore } from '../../contract'
+import type { T } from '../../contractNext'
+import { readMatter } from '../../app/matterBody'
+
+/** A word of the screen in the interface language: a key the catalogue does not hold is shown as it is. */
+const word = (t: T, key: string, params?: Readonly<Record<string, string | number>>): string =>
+  Object.hasOwn(UI_CATALOGUE, key) ? t(key, params) : key
+
+/**
+ * A section title is a word of the screen and reads in the interface language, on the same key the section card uses.
+ * The title the definition carries and the title the file prints never change with the language.
+ */
+const titleInLang = (t: T, title: string): string =>
+  word(t, `sections.title.${title.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')}`)
+
+interface CopyView { id: string; title: string; matter: MatterBodyV1 }
+
+const boxStyle: CSSProperties = {
+  boxSizing: 'border-box', maxWidth: '100%', minWidth: 0, marginTop: 24, padding: 12,
+  border: '1px solid #d0d0d0', borderRadius: 8,
+}
+const headingStyle: CSSProperties = { margin: '0 0 8px', fontSize: 17, wordBreak: 'break-word' }
+const hintStyle: CSSProperties = { margin: '0 0 12px', fontSize: 14, color: '#444', overflowWrap: 'anywhere' }
+const fieldStyle: CSSProperties = { marginBottom: 12, minWidth: 0, maxWidth: '100%' }
+const labelStyle: CSSProperties = { display: 'block', fontSize: 14, marginBottom: 4 }
+const controlStyle: CSSProperties = {
+  boxSizing: 'border-box', display: 'block', width: '100%', minWidth: 0, minHeight: 44, padding: '6px 8px', fontSize: 16,
+}
+const legendRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 12, margin: '0 0 12px', padding: 0, border: 0 }
+const radioRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 12 }
+const paragraphListStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, maxWidth: '100%' }
+const paragraphStyle: CSSProperties = { margin: '0 0 12px', padding: '8px 0', borderTop: '1px solid #eee', minWidth: 0 }
+const textStyle: CSSProperties = { display: 'block', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', lineHeight: 1.5 }
+// A mark is more than a colour: a struck word and an underlined word each also carry a sign of their own.
+const removedStyle: CSSProperties = {
+  textDecoration: 'line-through', textDecorationThickness: '2px', backgroundColor: '#fbe3e4', color: '#7a1f1f',
+  padding: '0 1px',
+}
+const addedStyle: CSSProperties = {
+  textDecoration: 'underline', textDecorationThickness: '2px', backgroundColor: '#e3f2e6', color: '#1f5a2a',
+  padding: '0 1px',
+}
+const signStyle: CSSProperties = { textDecoration: 'none', fontWeight: 700, marginRight: 1 }
+const noteStyle: CSSProperties = { margin: '4px 0 0', fontSize: 13, color: '#555' }
+const buttonStyle: CSSProperties = { minHeight: 44, maxWidth: '100%', padding: '8px 12px', fontSize: 15, marginTop: 8 }
+const countStyle: CSSProperties = { margin: '0 0 8px', fontSize: 14, color: '#333' }
+
+/** The runs of one paragraph, with each mark readable by its shape and its sign, not by its colour alone. */
+const Runs = ({ runs }: { runs: readonly DiffRun[] }) => (
+  <span style={textStyle}>
+    {runs.map((run, index) => {
+      if (run.change === 'same') return <span key={index}>{run.text}</span>
+      const inside = [
+        <span key="sign" style={signStyle} aria-hidden="true">{run.change === 'removed' ? '−' : '+'}</span>,
+        run.text,
+      ]
+      return run.change === 'removed'
+        ? <del key={index} style={removedStyle}>{inside}</del>
+        : <ins key={index} style={addedStyle}>{inside}</ins>
+    })}
+  </span>
+)
+
+export interface ComparePanelProps {
+  t: T
+  store: DraftStore
+  draftId: string
+  draftTitle: string
+  matter: MatterBodyV1
+  catalogue: readonly SectionSpec[]
+  /**
+   * The documents this draft can hold (the workspace's own tabs). A section key names a place inside ONE document:
+   * 'facts' is a section of a petition and also of every appeal, so a catalogue of every made document holds several
+   * rows with that key. Without this list the picker offers each of them and two children share one key.
+   */
+  documentIds?: readonly string[]
+  /** Handed one paragraph of a copy: the workspace adds it to the section as a new revision. */
+  onTakeParagraph(sectionId: SectionId, paragraph: Paragraph): void
+}
+
+export const ComparePanel = ({
+  t, store, draftId, draftTitle, matter, catalogue, documentIds, onTakeParagraph,
+}: ComparePanelProps) => {
+  const fieldId = useId()
+  const [copies, setCopies] = useState<CopyView[] | null>(null)
+  const [copyError, setCopyError] = useState(false)
+  const [sectionId, setSectionId] = useState<SectionId | null>(null)
+  const [against, setAgainst] = useState<'revision' | 'copy'>('revision')
+  const [revIndex, setRevIndex] = useState<number | null>(null)
+  const [copyId, setCopyId] = useState<string | null>(null)
+  const [taken, setTaken] = useState(false)
+
+  // Every conflict copy of this draft, read once and again whenever the draft it belongs to changes. A copy that
+  // cannot be read is left out, and a store that fails leaves the draft exactly as it was.
+  const load = useCallback(async (): Promise<void> => {
+    try {
+      const records = await store.all()
+      const found: CopyView[] = []
+      for (const record of conflictCopiesOf({ id: draftId, title: draftTitle }, records)) {
+        const read = readMatter(record.body)
+        if (read.ok) found.push({ id: record.meta.id, title: record.meta.title, matter: read.matter })
+      }
+      setCopies(found)
+      setCopyError(false)
+    } catch {
+      setCopies([])
+      setCopyError(true)
+    }
+  }, [store, draftId, draftTitle])
+
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  // The sections worth comparing: one with a draft of its own, here or in one of the copies, and only from the
+  // documents this draft holds. The last part is not a tidying: a section key is unique inside one document, never
+  // across the catalogue, so 'facts' can come back from the appeal definitions beside the petition's own.
+  const sections = useMemo(() => {
+    const shipped = catalogue.length > 0 ? catalogue : SECTION_CATALOGUE
+    const held = (spec: SectionSpec): boolean => documentIds === undefined || documentIds.includes(spec.document)
+    const hasDraft = (id: SectionId): boolean => (matter.sections[id]?.revisions.length ?? 0) > 0
+    return shipped.filter((spec) => held(spec) && (hasDraft(spec.id)
+      || (copies ?? []).some((copy) => (copy.matter.sections[spec.id]?.revisions.length ?? 0) > 0)))
+  }, [catalogue, documentIds, matter, copies])
+
+  const section = sections.find((spec) => spec.id === sectionId) ?? sections[0]
+  const revisions = useMemo((): SectionRevision[] =>
+    section === undefined ? [] : matter.sections[section.id]?.revisions ?? [], [section, matter])
+  // The revision on the screen is the one in force, unless the advocate chose another one to look at.
+  const inForceIndex = section === undefined ? 0
+    : Math.max(0, revisions.findIndex((revision) => revision.rev === revisionInForce(matter.sections[section.id])?.rev))
+  const fallbackIndex = inForceIndex > 0 ? inForceIndex : Math.max(0, revisions.length - 1)
+  const shownIndex = revIndex !== null && revIndex > 0 && revIndex < revisions.length ? revIndex : fallbackIndex
+  const copy = (copies ?? []).find((one) => one.id === copyId) ?? (copies ?? [])[0]
+
+  const diff = useMemo((): ParagraphDiff[] | null => {
+    if (section === undefined) return null
+    if (against === 'revision') {
+      const after = revisions[shownIndex]
+      const before = revisions[shownIndex - 1]
+      if (after === undefined || before === undefined) return null
+      return compareSections(paragraphTexts(before.paragraphs), paragraphTexts(after.paragraphs)).paragraphs
+    }
+    if (copy === undefined) return null
+    const draftParagraphs = revisionInForce(matter.sections[section.id])?.paragraphs ?? []
+    const copyParagraphs = revisionInForce(copy.matter.sections[section.id])?.paragraphs ?? []
+    return compareSections(paragraphTexts(draftParagraphs), paragraphTexts(copyParagraphs)).paragraphs
+  }, [section, against, revisions, shownIndex, copy, matter])
+
+  const counts = useMemo((): { added: number; removed: number } => {
+    const total = { added: 0, removed: 0 }
+    for (const paragraph of diff ?? []) {
+      for (const run of paragraph.words) {
+        const trimmed = run.text.trim()
+        if (trimmed === '') continue
+        const words = trimmed.split(/\s+/u).length
+        if (run.change === 'added') total.added += words
+        if (run.change === 'removed') total.removed += words
+      }
+    }
+    return total
+  }, [diff])
+
+  const copyParagraph = (id: string): Paragraph | undefined => {
+    if (copy === undefined || section === undefined) return undefined
+    return revisionInForce(copy.matter.sections[section.id])?.paragraphs.find((paragraph) => paragraph.id === id)
+  }
+
+  const take = (paragraph: Paragraph): void => {
+    if (section === undefined) return
+    onTakeParagraph(section.id, paragraph)
+    setTaken(true)
+  }
+
+  return (
+    // No landmark of its own: the panel sits inside the Sections tab, whose cards are the regions of that screen, and a
+    // second region beside them would only add a stop to the reader's list of landmarks. The heading names it.
+    <section style={boxStyle}>
+      <h2 style={headingStyle}>{word(t, 'compare.heading')}</h2>
+      <p style={hintStyle}>{word(t, 'compare.intro')}</p>
+
+      {sections.length === 0 ? (
+        <p style={noteStyle}>{word(t, 'compare.no_sections')}</p>
+      ) : (
+        <>
+          <div style={fieldStyle}>
+            <label style={labelStyle} htmlFor={`${fieldId}-section`}>
+              {word(t, 'compare.section')}
+            </label>
+            <select
+              id={`${fieldId}-section`}
+              style={controlStyle}
+              value={section === undefined ? '' : String(section.id)}
+              onChange={(event) => {
+                setSectionId(event.target.value as SectionId)
+                setRevIndex(null)
+                setTaken(false)
+              }}
+            >
+              {sections.map((spec) => (
+                <option key={spec.id} value={String(spec.id)}>{titleInLang(t, spec.title)}</option>
+              ))}
+            </select>
+          </div>
+
+          <fieldset style={legendRowStyle}>
+            <legend style={labelStyle}>{word(t, 'compare.against')}</legend>
+            <div style={radioRowStyle}>
+              <label>
+                <input
+                  type="radio"
+                  name={`${fieldId}-against`}
+                  checked={against === 'revision'}
+                  onChange={() => { setAgainst('revision'); setTaken(false) }}
+                />{' '}
+                {word(t, 'compare.against_revision')}
+              </label>
+              {(copies ?? []).length === 0 ? null : (
+                <label>
+                  <input
+                    type="radio"
+                    name={`${fieldId}-against`}
+                    checked={against === 'copy'}
+                    onChange={() => { setAgainst('copy'); setTaken(false) }}
+                  />{' '}
+                  {word(t, 'compare.against_copy')}
+                </label>
+              )}
+            </div>
+          </fieldset>
+
+          {taken ? <p role="status" style={noteStyle}>{word(t, 'compare.taken')}</p> : null}
+          {copyError ? <p style={noteStyle}>{word(t, 'compare.load_failed')}</p> : null}
+          {!copyError && copies !== null && copies.length === 0
+            ? <p style={noteStyle}>{word(t, 'compare.no_copies')}</p>
+            : null}
+
+          {against === 'revision' ? (
+            revisions.length < 2 ? (
+              <p style={noteStyle}>{word(t, 'compare.first_revision')}</p>
+            ) : (
+              <>
+                <div style={fieldStyle}>
+                  <label style={labelStyle} htmlFor={`${fieldId}-revision`}>
+                    {word(t, 'compare.revision')}
+                  </label>
+                  <select
+                    id={`${fieldId}-revision`}
+                    style={controlStyle}
+                    value={String(shownIndex)}
+                    onChange={(event) => { setRevIndex(Number(event.target.value)); setTaken(false) }}
+                  >
+                    {revisions.map((revision, index) => (
+                      <option key={`${revision.rev}-${index}`} value={String(index)} disabled={index === 0}>
+                        {word(t, 'compare.revision')} {revision.rev}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {diff === null ? null : (
+                  <>
+                    <p style={countStyle}>{word(t, 'compare.counts', counts)}</p>
+                    <Paragraphs t={t} paragraphs={diff} onTake={null} copyParagraph={copyParagraph} />
+                  </>
+                )}
+              </>
+            )
+          ) : (
+            <>
+              <div style={fieldStyle}>
+                <label style={labelStyle} htmlFor={`${fieldId}-copy`}>
+                  {word(t, 'compare.copy')}
+                </label>
+                <select
+                  id={`${fieldId}-copy`}
+                  style={controlStyle}
+                  value={copy === undefined ? '' : copy.id}
+                  onChange={(event) => { setCopyId(event.target.value); setTaken(false) }}
+                >
+                  {(copies ?? []).map((one) => (
+                    <option key={one.id} value={one.id}>{one.title}</option>
+                  ))}
+                </select>
+              </div>
+              <p style={hintStyle}>{word(t, 'compare.copy_stays')}</p>
+              {diff === null ? (
+                <p style={noteStyle}>{word(t, 'compare.no_paragraphs')}</p>
+              ) : (
+                <>
+                  <p style={countStyle}>{word(t, 'compare.counts', counts)}</p>
+                  <Paragraphs t={t} paragraphs={diff} onTake={take} copyParagraph={copyParagraph} />
+                </>
+              )}
+            </>
+          )}
+        </>
+      )}
+    </section>
+  )
+}
+
+interface ParagraphsProps {
+  t: T
+  paragraphs: readonly ParagraphDiff[]
+  /** null on the revision screen: nothing there can be taken into the draft. */
+  onTake: ((paragraph: Paragraph) => void) | null
+  copyParagraph(id: string): Paragraph | undefined
+}
+
+const Paragraphs = ({ t, paragraphs, onTake, copyParagraph }: ParagraphsProps) => (
+  <ul style={paragraphListStyle}>
+    {paragraphs.map((paragraph, index) => {
+      const fromCopy = onTake === null ? undefined : copyParagraph(paragraph.id)
+      const alreadyInDraft = paragraph.change === 'same'
+      return (
+        <li key={`${paragraph.id}-${index}`} style={paragraphStyle}>
+          <Runs runs={paragraph.words} />
+          {alreadyInDraft ? <p style={noteStyle}>{word(t, 'compare.no_change')}</p> : null}
+          {onTake === null || fromCopy === undefined ? null : alreadyInDraft ? (
+            <p style={noteStyle}>{word(t, 'compare.in_draft')}</p>
+          ) : (
+            <button type="button" style={buttonStyle} onClick={() => onTake(fromCopy)}>
+              {word(t, 'compare.take')}
+            </button>
+          )}
+        </li>
+      )
+    })}
+  </ul>
+)

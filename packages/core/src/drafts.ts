@@ -1,7 +1,14 @@
 // Due list, list ordering, metadata validation and the sync merge for drafts.
-import type { DraftMeta, DraftRecord, DeviceId, IsoDate, IsoDateTime, MergeResult } from './types'
+import type { DraftMeta, DraftRecord, DeviceId, IsoDate, IsoDateTime, MergeResult, NextDateFrom } from './types'
 import type { BumpVersionFn, DueListFn, MergeDraftsFn, SortDraftsFn, ValidateMetaFn } from './signatures'
+import type { DiaryMetaNextDate } from './signaturesS4A'
+import type { DiaryEntry } from './caseDiary'
+import type { ReadingRecord } from './reading/contract'
+import { sanitizeReadings } from './reading/readingResult'
 import { sha256Mark } from './hash'
+import { readDiary } from './caseDiary'
+import { mergeDiary } from './caseDiaryMerge'
+import { nextDatePatch } from './caseDiaryTracker'
 
 export const ORDER_NOTE_MAX = 280
 
@@ -141,6 +148,9 @@ export const validateMeta: ValidateMetaFn = (meta) => {
   if (typeof meta.urgent !== 'boolean') errors.push('urgent must be true or false')
   if (typeof meta.orderNote !== 'string') errors.push('orderNote is required')
   else if (meta.orderNote.length > ORDER_NOTE_MAX) errors.push('orderNote too long')
+  // Who set the next date (types.ts nextDateFrom). Only the two words mean anything to the reader, and every other
+  // value is read as absent, never as an error: a hand-edited backup whose marker is not one of the two still restores
+  // and still saves, and the case diary acts on the exact word 'diary' alone (caseDiaryTracker.nextDatePatch).
 
   // Only a clean vector can be summed, so the sum check is skipped when the counts are wrong.
   if (!isCountMap(meta.versions)) {
@@ -213,6 +223,89 @@ const canonicalJson = (value: unknown): string => {
 
 const sameContent = (a: DraftRecord, b: DraftRecord): boolean => canonicalJson(a) === canonicalJson(b)
 
+// A record's body, and its meta, without the case diary and the one value that diary fills. Two devices that each added
+// a hearing hold the same draft's text in every other field: they differ only here.
+const WITHOUT_DIARY = new Set(['versions', 'revision', 'updatedAt', 'nextDate', 'nextDateFrom'])
+const beyondTheDiary = (record: DraftRecord): string => canonicalJson({
+  // The form the record is stored in is compared too: two devices that read the draft with different builds differ in
+  // something that is not the diary, and that difference keeps the copy rule every other field has.
+  schemaVersion: record.schemaVersion,
+  meta: Object.fromEntries(Object.entries(record.meta).filter(([key]) => !WITHOUT_DIARY.has(key))),
+  body: Object.fromEntries(Object.entries(record.body).filter(([key]) => key !== 'diary')),
+})
+
+/**
+ * True when the advocate owns the next date rather than the diary (caseDiaryTracker.ts reads the same rule).
+ *
+ * The marker says it: anything but the diary's word, and 'advocate' above all, means the advocate's own, even when the
+ * date is empty because it was cleared by hand. A draft saved before the marker existed carries none, and a date it
+ * already holds is one the advocate typed: the diary fills only an empty one. So a date the diary gave can never take
+ * a date the advocate typed, whichever record is the newer, and an empty date the advocate cleared is never filled.
+ */
+const typedNextDate = (meta: DraftMeta): boolean =>
+  meta.nextDateFrom !== 'diary'
+  && (meta.nextDateFrom !== undefined || (typeof meta.nextDate === 'string' && meta.nextDate !== ''))
+
+/** The two fields the diary owns, written from one meta onto another: the marker goes with the date, or with neither. */
+const withNextDateOf = (meta: DraftMeta, source: DiaryMetaNextDate): DraftMeta => {
+  const next: DraftMeta = { ...meta, nextDate: source.nextDate ?? null }
+  if (source.nextDateFrom === undefined) delete next.nextDateFrom
+  else next.nextDateFrom = source.nextDateFrom as NextDateFrom
+  return next
+}
+
+/**
+ * The ids of the entries whose removal this list cannot read, in a diary that was stored damaged.
+ *
+ * caseDiary.ts reads a damaged removedAt as the entry's own updatedAt, so the screen never shows such an entry again as
+ * a live hearing. That reading is a guess about a value nobody wrote, so it is never allowed to speak for the other
+ * device in a merge: the stamp is a valid instant and reads as the latest thing either side knows, which would delete
+ * the other side's live entry. This set names exactly those entries.
+ */
+const damagedRemovals = (value: unknown): Set<string> => {
+  const ids = new Set<string>()
+  if (!Array.isArray(value)) return ids
+  for (const item of value) {
+    if (item === null || typeof item !== 'object' || Array.isArray(item)) continue
+    const raw = item as Record<string, unknown>
+    if (typeof raw.id !== 'string') continue
+    const removed = raw.removedAt
+    if (removed === null || removed === undefined) continue
+    if (!isIsoDateTime(removed)) ids.add(raw.id)
+  }
+  return ids
+}
+
+/**
+ * The diary the two records' entries join to, or null when the records differ in anything but the diary.
+ *
+ * Two devices that each add a hearing while apart once cost one of them a conflict copy of the whole draft. When the
+ * only difference is the diary, the entries are joined by id (caseDiaryMerge.ts) instead: ids only one side holds are
+ * kept, and where both sides hold an id the later change wins, so neither device's hearing is lost and no copy is made.
+ * A removal one side stored damaged is never trusted to delete the other side's live entry (damagedRemovals).
+ */
+const joinedDiary = (local: DraftRecord, remote: DraftRecord): DiaryEntry[] | null => {
+  if (beyondTheDiary(local) !== beyondTheDiary(remote)) return null
+  // Two dates the advocate typed, and they differ: that difference is the advocate's own and not the diary's, so it
+  // keeps the copy rule every other field has, and both dates survive as two records.
+  if (typedNextDate(local.meta) && typedNextDate(remote.meta)
+    && (local.meta.nextDate ?? null) !== (remote.meta.nextDate ?? null)) return null
+  const localEntries = readDiary(local.body.diary)
+  const remoteEntries = readDiary(remote.body.diary)
+  const joined = mergeDiary(localEntries, remoteEntries)
+  // A diary that reads nothing on either side is damaged fields, which is no reason to write an empty list over them.
+  if (joined.length === 0) return null
+  const damaged = new Set([...damagedRemovals(local.body.diary), ...damagedRemovals(remote.body.diary)])
+  if (damaged.size === 0) return joined
+  const both = [...localEntries, ...remoteEntries]
+  // The screen's reading of a damaged tombstone is kept on its own device, and the other device's live entry is joined
+  // beside it: an entry is deleted only by a removal somebody stored, never by one nobody could read.
+  return joined.map((entry) => {
+    if (entry.removedAt === null || damaged.has(entry.id) === false) return entry
+    return both.find((one) => one.id === entry.id && one.removedAt === null) ?? entry
+  })
+}
+
 // A fixed 128-bit mark (SHA-256 cut to 32 hex characters) so both devices name the same entry: synchronous,
 // deterministic and without a package. Two writers shared a device id, so both vectors are equal but the texts
 // differ. The winner records the pair under one entry both devices compute, so the result is ahead of both
@@ -284,6 +377,25 @@ export const mergeDrafts: MergeDraftsFn = (local, remote, now, newId): MergeResu
 
   const winner = localWins ? local : remote
   const loser = localWins ? remote : local
+  // Both devices added a hearing and nothing else changed: the diaries join, and no copy is made. The next date is then
+  // the one the joined diary names (caseDiaryTracker.ts), which writes nothing over a date the advocate set by hand.
+  const joined = joinedDiary(local, remote)
+  if (joined !== null) {
+    const versions = maxVector(localVersions, remoteVersions)
+    if (equalVectors) versions[collisionEntry(local, remote)] = 1
+    // A date one side typed and the other side left to the diary is not the diary's to settle: the typed one wins
+    // whichever record is newer, and a date cleared by hand stays cleared. When both sides typed the same date, or
+    // neither typed one, the winner's own rule decides (caseDiaryTracker.ts), which takes the joined diary's date.
+    const localTyped = typedNextDate(local.meta)
+    const remoteTyped = typedNextDate(remote.meta)
+    const dateSource: DiaryMetaNextDate = localTyped !== remoteTyped ? (localTyped ? local.meta : remote.meta) : winner.meta
+    const meta = withNextDateOf(winner.meta, nextDatePatch(dateSource, joined) ?? dateSource)
+    return {
+      winner: localWins ? 'local' : 'remote',
+      record: withVector({ ...winner, meta, body: { ...cloneJson(winner.body), diary: joined } }, versions),
+      conflictCopy: null,
+    }
+  }
   // The winner keeps the saves both sides made, so its own count is not rolled back. Two writers sharing a
   // device id also get the collision entry, which is counted in the revision like every other entry.
   const versions = maxVector(localVersions, remoteVersions)
@@ -293,4 +405,21 @@ export const mergeDrafts: MergeDraftsFn = (local, remote, now, newId): MergeResu
     record: withVector(winner, versions),
     conflictCopy: loser.meta.deleted ? null : conflictCopyOf(loser, now, newId),
   }
+}
+
+// ---- Readings on a draft body (stream S1) ---------------------------------------------------------------------
+// The readings of a draft are read through sanitizeReadings on every load, so a damaged entry is dropped and the
+// draft still opens. The key is written only while there is a reading to keep: a draft without readings, and every
+// draft saved before this field existed, serialise to exactly the same bytes.
+
+/** The readings a body holds, damaged entries dropped. Never throws, whatever the stored value is. */
+export const readingsOf = (body: { readings?: unknown }): ReadingRecord[] => sanitizeReadings(body.readings)
+
+/**
+ * The body with this list of readings. An empty list removes the key, so the draft saves exactly as it did before a
+ * reading was made, and one list is never shared with the caller.
+ */
+export const withReadings = <B extends { readings?: ReadingRecord[] }>(body: B, readings: readonly ReadingRecord[]): B => {
+  const { readings: _stored, ...rest } = body
+  return (readings.length === 0 ? rest : { ...rest, readings: [...readings] }) as B
 }

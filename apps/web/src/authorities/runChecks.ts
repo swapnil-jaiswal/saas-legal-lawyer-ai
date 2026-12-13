@@ -19,11 +19,13 @@
 import type { IkDocMeta, SupportCheckRequest } from '@arzi/core/api';
 import { contextText } from '@arzi/core/checks';
 import type { AuthorityEntry, CitationCheck, CiteOccurrence, QuotationCheck, SupportCheck } from '@arzi/core/citations';
+import { s2CiteWords } from '@arzi/core/i18n-areas/s2cite';
 import type * as M from '@arzi/core/matter';
 import { revisionInForce } from '@arzi/core/sections';
 import type { RunChecks } from '../contract';
 import { envelope, permissionsOf, readEnvelope } from './docPermissions';
 import type { DocPermissions } from './docPermissions';
+import { supportFailureKey } from './supportFailure';
 
 /** What one judgment lookup gave back. Kept for the rest of the run, and in the session cache when it may be. */
 type Loaded = { kind: 'found'; meta: IkDocMeta; text: string; permissions: DocPermissions }
@@ -216,6 +218,9 @@ export const runChecks: RunChecks = async (input, deps) => {
         if (stopped()) return rows;
         if (!answer.ok) {
           supportOutcome = 'lookup_failed';
+          // The refusal becomes a plain reason of our own, in English, because a row carries English and the panel
+          // shows it to this reader in their language. The relay's message is never read, never shown and never kept.
+          supportReason = s2CiteWords[supportFailureKey(answer)]?.en ?? null;
         } else if (answer.data.truncated !== false) {
           // A reply that was cut off has no verdict to trust, and it is refused before anything parses it.
           supportOutcome = 'lookup_failed';

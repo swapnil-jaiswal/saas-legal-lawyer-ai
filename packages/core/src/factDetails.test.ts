@@ -1,0 +1,180 @@
+import { describe, expect, it } from 'vitest';
+import { detailGaps, holdsLeftOut, leftOutEntry } from './factDetails';
+import type { DetailFact } from './factDetails';
+
+const fact = (id: string, text: string, status: DetailFact['status'] = 'confirmed'): DetailFact => ({ id, text, status });
+
+describe('detailGaps: a detail the facts hold and the draft does not', () => {
+  // The live test the brief was written from: the notes named two villages, and the draft said only one of them.
+  it('names the village the draft left out, and only that one', () => {
+    const gaps = detailGaps({
+      facts: [fact('f1', 'The land in village Exampur and village Rampur was sold by a registered deed.')],
+      draft: 'The land in village Rampur was sold by a registered deed.',
+    });
+    expect(gaps.map((gap) => [gap.kind, gap.detail])).toEqual([['place', 'Exampur']]);
+    expect(gaps[0]?.factId).toBe('f1');
+    expect(gaps[0]?.from).toContain('Exampur');
+  });
+
+  it('says nothing when the draft says the same thing', () => {
+    expect(detailGaps({
+      facts: [fact('f1', 'The land in village Exampur was sold.')],
+      draft: 'The land in village Exampur was sold by a registered deed.',
+    })).toEqual([]);
+  });
+
+  it('reads a date by the parts it states, never by its spelling', () => {
+    expect(detailGaps({
+      facts: [fact('f1', 'A notice dated 15 March 2031 was served on the society.')],
+      draft: 'The society was served with a notice dated March 15, 2031.',
+    })).toEqual([]);
+  });
+
+  it('reports a date no paragraph and no row of the list of dates holds', () => {
+    const gaps = detailGaps({
+      facts: [fact('f1', 'A notice dated 15 March 2031 was served on the society.')],
+      draft: 'A notice was served on the society.',
+    });
+    expect(gaps.map((gap) => [gap.kind, gap.detail])).toEqual([['date', '15 March 2031']]);
+  });
+
+  it('holds a date of the facts by the list of dates the document prints', () => {
+    expect(detailGaps({
+      facts: [fact('f1', 'A notice dated 15 March 2031 was served on the society.')],
+      draft: 'A notice was served on the society.',
+      listOfDates: ['15.03.2031 — notice served on the society'],
+    })).toEqual([]);
+  });
+
+  it('reads a sum by its value in either form', () => {
+    expect(detailGaps({
+      facts: [fact('f1', 'A sum of Rs. 1,20,000 was paid to the society.')],
+      draft: 'The sum of ₹ 120000 was paid to the society.',
+    })).toEqual([]);
+  });
+
+  it('reports a sum written in words that the draft drops', () => {
+    const gaps = detailGaps({
+      facts: [fact('f1', 'Rupees one lakh twenty thousand was paid to the society.')],
+      draft: 'The money was paid to the society.',
+    });
+    expect(gaps.map((gap) => gap.kind)).toEqual(['amount']);
+    expect(gaps[0]?.detail.toLowerCase()).toContain('lakh');
+  });
+
+  it('reads a khasra number by its digits in both scripts', () => {
+    expect(detailGaps({
+      facts: [fact('f1', 'The plot is recorded as Khasra No. 123/2 in the revenue record.')],
+      draft: 'The plot is recorded as खसरा संख्या १२३/२ in the revenue record.',
+    })).toEqual([]);
+  });
+
+  it('reports a khasra number the draft leaves out, and no serial number', () => {
+    const gaps = detailGaps({
+      facts: [fact('f1', 'The plot is recorded as Khasra No. 123/2 in the revenue record.')],
+      draft: 'The plot is recorded in the revenue record.',
+    });
+    expect(gaps.map((gap) => [gap.kind, gap.detail])).toEqual([['number', 'Khasra 123/2']]);
+  });
+
+  it('reports a cheque number and a phone number the draft leaves out', () => {
+    const gaps = detailGaps({
+      facts: [fact('f1', 'The cheque number 445566 was returned, and the phone number 0522233445 of the society was given.')],
+      draft: 'The cheque was returned, and a number of the society was given.',
+    });
+    expect(gaps.map((gap) => gap.detail).sort()).toEqual(['cheque 445566', 'phone 0522233445']);
+  });
+
+  it('never reports a number no word gives a meaning to', () => {
+    expect(detailGaps({
+      facts: [fact('f1', 'In paragraph 4 of the order, the second respondent refused.')],
+      draft: 'The second respondent refused.',
+    })).toEqual([]);
+  });
+
+  it('never reports a word the sentence capitalised for grammar', () => {
+    expect(detailGaps({
+      facts: [fact('f1', 'There was a long delay. The society did nothing.')],
+      draft: 'The society did nothing.',
+    })).toEqual([]);
+  });
+
+  it('never reports a court, a law, a month or a title', () => {
+    expect(detailGaps({
+      facts: [fact('f1', 'An application under Article 226 was filed before the Allahabad High Court in March 2031, '
+        + 'and Shri Vakil appeared for the petitioner.')],
+      draft: 'An application was filed before the High Court in March 2031, and counsel appeared for the petitioner.',
+    })).toEqual([]);
+  });
+
+  it('never reports a name the party register holds', () => {
+    expect(detailGaps({
+      facts: [fact('f1', 'Ramesh Kumar sold the land to the society.')],
+      draft: 'The petitioner sold the land to the society.',
+      heldNames: ['Ramesh Kumar'],
+    })).toEqual([]);
+  });
+
+  it('reads the notes as well as the approved facts', () => {
+    const gaps = detailGaps({
+      facts: [],
+      notes: 'The land is in village Exampur, and the sale was of 2030.',
+      draft: 'The land was sold in 2030.',
+    });
+    expect(gaps.map((gap) => [gap.kind, gap.detail])).toEqual([['place', 'Exampur']]);
+    expect(gaps[0]?.factId).toBeNull();
+  });
+
+  it('ignores a fact the advocate has not confirmed, because it is never sent', () => {
+    expect(detailGaps({
+      facts: [fact('f1', 'The land is in village Exampur.', 'proposed')],
+      draft: 'The land was sold.',
+    })).toEqual([]);
+  });
+
+  it('says nothing at all before there is a draft', () => {
+    expect(detailGaps({ facts: [fact('f1', 'The land is in village Exampur.')], draft: '' })).toEqual([]);
+    expect(detailGaps({ facts: [fact('f1', 'The land is in village Exampur.')], draft: null })).toEqual([]);
+  });
+
+  it('shows one line for one detail said twice, and quotes the fact it comes from', () => {
+    const gaps = detailGaps({
+      facts: [
+        fact('f1', 'The land in village Exampur was sold.'),
+        fact('f2', 'A second sale of the land in village Exampur followed.'),
+      ],
+      draft: 'The land was sold.',
+    });
+    expect(gaps).toHaveLength(1);
+    expect(gaps[0]?.factId).toBe('f1');
+  });
+
+  it('keeps a detail out of the list while the fact stands as the advocate left it', () => {
+    const first = detailGaps({
+      facts: [fact('f1', 'The land in village Exampur was sold.')],
+      draft: 'The land was sold.',
+    });
+    const entry = leftOutEntry(first[0]!);
+    expect(holdsLeftOut([entry], first[0]!)).toBe(true);
+    const again = detailGaps({
+      facts: [fact('f1', 'The land in village Exampur was sold.')],
+      draft: 'The land was sold.',
+      leftOut: [entry],
+    });
+    expect(again).toEqual([]);
+  });
+
+  it('asks again when the fact changes by one letter', () => {
+    const first = detailGaps({
+      facts: [fact('f1', 'The land in village Exampur was sold.')],
+      draft: 'The land was sold.',
+    });
+    const entry = leftOutEntry(first[0]!);
+    const changed = detailGaps({
+      facts: [fact('f1', 'The land in village Exampur was sold in 2031.')],
+      draft: 'The land was sold.',
+      leftOut: [entry],
+    });
+    expect(changed.map((gap) => gap.detail)).toEqual(['Exampur']);
+  });
+});

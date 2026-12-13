@@ -63,7 +63,7 @@ An index in Word can carry page numbers in two ways, and the template decides wh
 
 If the file has no index or its index has no page column, the "Index" panel shows no such message.
 
-In the first case, open the file in Microsoft Word and update every field before you print or file.
+In the first case, open the file in Microsoft Word and update the fields before you print or file.
 
 1. Press Ctrl and A together, so everything is selected.
 2. Press F9.

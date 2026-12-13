@@ -45,4 +45,7 @@ export interface ExportGate { canExport: boolean; items: readonly ExportGateItem
 // documentId: the document about to be saved; without it the gate checks the petition.
 export interface ExportGateInput { matter: M.MatterBodyV1; template: CourtTemplateV1 | null; unconfirmed: readonly string[];
   citationGate: C.DownloadGate; annexures: AnnexureReport; importPending: boolean; defects: readonly DefectCheck[];
-  documentId?: M.DocumentId }
+  documentId?: M.DocumentId;
+  // S2: the citations the advocate checked personally, where every occurrence in a paragraph has a current self-check
+  // (selfCheck.ts). Absent or empty: the gate is exactly as before. Never read for cells or details.
+  selfCheckedCitations?: readonly string[] }

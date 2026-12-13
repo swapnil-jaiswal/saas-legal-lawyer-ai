@@ -4,6 +4,7 @@ import type { ModelRequest, ModelTask, IkAttribution, IkDocMeta, IkSearchHit, Ik
 import type { EstimateMaxCostFn, CostMicroUsdFn, IkCostFn } from '@arzi/core/signatures';
 import type { MonthKey, UsageRecord, Limits, UsageKind, QuotaDenyReason } from '@arzi/core/types';
 import type { Env } from './env';
+import type { ProviderRouteDeps } from './signaturesProvider';
 export interface Jwk { kty: 'RSA'; kid: string; n: string; e: string; alg?: string; use?: string }
 export interface VerifiedIdentity { email: string; sub: string }   // email lowercased
 // keys_unavailable: Google's keys could not be fetched, or a key id could not be looked for because no new set
@@ -53,9 +54,11 @@ export type IkClaimResult = { ok: true; reservation: Reservation; record: UsageR
 export interface UsageLedger {
   getUsage(account: AccountId, month: MonthKey): Promise<UsageRecord>;   // unknown account or month: emptyUsage(month)
   // In ONE atomic step: evaluateQuota on the account's record, then the global ceiling
-  // (month's total + maxCostMicroUsd must stay <= limits.modelSpendCeilingMicroUsd). On success it counts the
-  // unit (adds matterId to draftMatterIds unless already there, or adds 1 to summaryReview) and reserves the money.
-  // On refusal nothing changes. quota_exceeded is checked first. record is the account's record after the step.
+  // (month's total + maxCostMicroUsd must stay <= limits.modelSpendCeilingMicroUsd). On success it holds a place
+  // and reserves the money. A place counts like a counted draft for the quota, so two calls at once can never pass
+  // limits.draftsPerMonth; a draft itself counts only once an answer came back for it (a settle without 'failed').
+  // For a summary or review the claim counts its unit at once, as it always has. On refusal nothing changes.
+  // quota_exceeded is checked first. record is the account's record after the step.
   claim(account: AccountId, month: MonthKey, need: UsageNeed, limits: Limits): Promise<ClaimResult>;
   // In ONE atomic step: ikSpendCheck against limits.ikSpendCapMicroUsdPerAccount, then reserves microUsd in the
   // account's ikSpendMicroUsd. Cap 0 refuses everything, also microUsd 0; otherwise ikSpendMicroUsd + microUsd must
@@ -65,16 +68,15 @@ export interface UsageLedger {
   // settle and release work for both kinds, always in reservation.month (the month of the claim), and are
   // idempotent: only the first settle or release of a reservation changes anything; unknown ids change nothing.
   // settle replaces the reserved amount with actualMicroUsd, which is recorded in full even above the reservation
-  // or the ceiling. A reservation never settled or released stays counted at its reserved amount, and its unit
-  // stays counted. The ledger stores ONE record per reservation (kind, account, month, matterId for a draft, amount,
-  // state); settle and release act on the stored record, and a passed reservation whose id is known but which
-  // differs from the stored one in any field (kind, account, month, microUsd) is unknown and changes nothing. A settle whose new total
-  // (month's total, or the account's ikSpendMicroUsd) would leave the safe integer range rejects with RangeError.
-  settle(reservation: Reservation, actualMicroUsd: number): Promise<void>;
-  // Only for a call known not to have been billed. Gives the money back. For a summary or review it also gives the
-  // counted unit back. For a draft the matter stays counted while any other claim for it in that month is open or
-  // settled, and is given back when the last one is released, whatever the order: overlapping calls for one matter
-  // can never end with text produced and no draft counted.
+  // or the ceiling. A reservation never settled or released stays counted at its reserved amount, and the place it
+  // holds for its draft stays held. The ledger stores ONE record per reservation (kind, account, month, matterId
+  // for a draft, amount, state); settle and release act on the stored record, and a passed reservation whose id is
+  // known but which differs from the stored one in any field (kind, account, month, microUsd) is unknown and
+  // changes nothing. A settle whose new total (month's total, or the account's ikSpendMicroUsd) would leave the
+  // safe integer range rejects with RangeError, and so does a settle whose word is neither absent nor 'failed'.
+  settle(reservation: Reservation, actualMicroUsd: number, failed?: 'failed'): Promise<void>;
+  // Only for a call known not to have been billed. Gives the money back, and for a summary or review the counted
+  // unit too. The place the call held for its draft is given back; a draft that already counted stays counted.
   release(reservation: Reservation): Promise<void>;
   totalSpend(month: MonthKey): Promise<number>;                           // model spend only, reserved plus settled
 }
@@ -92,7 +94,7 @@ export type LedgerOp =
   | { op: 'getUsage'; account: AccountId; month: MonthKey }
   | { op: 'claim'; account: AccountId; month: MonthKey; need: UsageNeed; limits: Limits; reservationId: string }
   | { op: 'claimIk'; account: AccountId; month: MonthKey; microUsd: number; limits: Limits; reservationId: string }
-  | { op: 'settle'; reservation: Reservation; actualMicroUsd: number }
+  | { op: 'settle'; reservation: Reservation; actualMicroUsd: number; failed?: 'failed' }
   | { op: 'release'; reservation: Reservation }
   | { op: 'totalSpend'; month: MonthKey };
 export interface LedgerResults { getUsage: UsageRecord; claim: ClaimResult; claimIk: IkClaimResult; settle: null; release: null;
@@ -148,14 +150,16 @@ export type AnthropicOutcome = { ok: true; toolInput: unknown; usage: TokenUsage
       retryable: boolean } & ({ billing: 'none' | 'unknown' } | { billing: 'usage'; usage: TokenUsage }));
 // Messages refusals (HTTP 200): output begun, or pre-output bio/frontier_llm/reasoning_extraction → billed;
 // other documented pre-output refusals (including null category) → none. UNVERIFIED: recheck provider policy before release.
-// Generic HTTP error billing is unverified: never infer free from status or retryability. Known unbilled → none;
-// otherwise use billed usage if known; timeout, disconnect or ambiguous billing → unknown, settle in full.
+// HTTP errors (PROV decision 6): the provider says failed requests are not charged, so a documented error body
+// ({type:'error', error:{type}}) with no usage and a status in UNBILLED_ERROR_STATUSES.anthropic (signaturesProvider.ts)
+// → none, and the route releases. Any usage → usage; a timeout, a disconnect, 500, any other status and an unreadable
+// body → unknown, settle in full.
 export interface AnthropicDeps { apiKey: string; version: string; timeoutMs: number; fetchImpl: typeof fetch;
   messagesUrl: string; outputMode: ModelConfig['outputMode'] }
 export type CallAnthropic = (call: AnthropicCall, deps: AnthropicDeps) => Promise<AnthropicOutcome>;   // upstream/anthropic.ts: callAnthropic
 // `doc.<docType>.<sectionKey>`: a section of a document type after version 1 (see signaturesNext.ts).
 export type PromptName = 'system.common' | 'system.language.hi' | 'extract' | `section.${ModelSectionId}` | 'revise' | 'support_check'
-  | `doc.${string}.${string}`;
+  | `doc.${string}.${string}` | `reading.${'summary' | 'review' | 'followup' | 'join'}`;  // reading.*: stream S1
 export interface PromptRecord { version: string; text: string; tier: 'drafting' | 'light'; maxOutputTokens: number; toolDescription: string }
 export interface PromptStore { get(name: PromptName): Promise<PromptRecord | null> }               // invalid JSON → null
 export type CreatePromptStore = (kv: KVNamespace | undefined) => PromptStore;                    // prompts.ts
@@ -174,7 +178,7 @@ export interface RouteDepsBase extends RouterDeps { authorize: Authorize; respon
 // one of: billing 'usage' (success, truncation or billed failure) → settle(r, cost(usage)); 'unknown' (timeout,
 // disconnect, ambiguous) → settle(r, r.microUsd), the reserved amount; 'none' (proven unbilled) → release(r), which
 // gives the matter's draft back if no other claim for it is open or settled. Timeout 504, other failures 502.
-export interface ModelRouteDeps extends RouteDepsBase {
+export interface ModelRouteDeps extends RouteDepsBase, ProviderRouteDeps {
   prompts: PromptStore; callAnthropic: CallAnthropic; toolFor: ToolFor; promptNameFor: PromptNameFor;
   prices: Prices | null; config: ModelConfig | null; estimate: EstimateMaxCostFn; cost: CostMicroUsdFn; fetchImpl: typeof fetch;
 }

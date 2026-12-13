@@ -1,0 +1,122 @@
+// N5: every failed call on the model, reading and Indian Kanoon routes reads in plain words, in both languages.
+import { describe, expect, it } from 'vitest'
+import { UI_CATALOGUE, translate } from './i18n'
+import { FAULT_CODES, RELAY_ROUTES, ROUTE_CLASSES, isRetryableFault, relayFault, routeOfPath } from './relayFaults'
+import type { RelayFault } from './relayFaults'
+import { UI_LANGS } from './signaturesNext'
+
+const DEVANAGARI = /[\u0900-\u097F]/
+const EVERY_FAULT: readonly RelayFault[] = RELAY_ROUTES.flatMap((route) =>
+  FAULT_CODES.map((code) => relayFault(route, code)))
+
+const everyKey = (fault: RelayFault): string[] => Object.values(fault.keys)
+
+describe('relayFault', () => {
+  it('maps every code on every route to words in English and Hindi, and never to a key of its own', () => {
+    expect(EVERY_FAULT).toHaveLength(RELAY_ROUTES.length * FAULT_CODES.length)
+    for (const fault of EVERY_FAULT) {
+      const where = `${fault.route} ${fault.code}`
+      for (const key of everyKey(fault)) {
+        const entry = UI_CATALOGUE[key]
+        expect(entry, `${where} ${key}`).toBeDefined()
+        for (const lang of UI_LANGS) {
+          expect(entry![lang].trim(), `${where} ${key}.${lang}`).not.toBe('')
+          // The words are words, not the key read back to the advocate.
+          expect(entry![lang], `${where} ${key}.${lang}`).not.toBe(key)
+        }
+        expect(entry!.hi, `${where} ${key}`).toMatch(DEVANAGARI)
+        expect(entry!.en, `${where} ${key}`).not.toMatch(DEVANAGARI)
+        expect(translate('hi', key), where).not.toBe(key)
+      }
+    }
+  })
+
+  it('carries the four things the advocate needs: what happened, the text safe, whether it counted, what now', () => {
+    for (const fault of EVERY_FAULT) {
+      const happened = translate('en', fault.keys.happened)
+      const now = translate('en', fault.keys.now)
+      expect(happened, fault.code).not.toBe(fault.keys.happened)
+      expect(now, fault.code).not.toBe(fault.keys.now)
+      expect(happened, fault.code).not.toBe(now)
+      expect(translate('en', fault.keys.safe)).toBe('Your text is safe. Nothing you typed was changed or lost.')
+    }
+  })
+
+  it('offers Try again only for a service that is busy, too slow or out of reach, and never repeats a paid call alone', () => {
+    const retryable = EVERY_FAULT.filter((fault) => fault.retryable).map((fault) => fault.code)
+    expect([...new Set(retryable)].sort()).toEqual(['internal', 'network', 'upstream_timeout', 'upstream_unavailable'])
+    for (const fault of EVERY_FAULT) {
+      expect(fault.automatic, fault.code).toBe(false)
+      expect(isRetryableFault(fault.code)).toBe(fault.retryable)
+    }
+    // Every route offers the button for the same four codes, because the next step of those four is the same.
+    for (const route of RELAY_ROUTES) {
+      const offered = FAULT_CODES.filter((code) => relayFault(route, code).retryable)
+      expect(offered, route).toEqual(['upstream_unavailable', 'internal', 'upstream_timeout', 'network'])
+    }
+  })
+
+  it('says a refused call did not count, and admits when the app cannot tell', () => {
+    const counted = (code: string): string => relayFault('model', code).counted
+    // Refused before any billable work: no allowance was used, and the words say so.
+    for (const code of ['quota_exceeded', 'spend_ceiling_reached', 'not_configured', 'unauthenticated', 'not_allowed',
+      'network', 'bad_request', 'payload_too_large', 'upstream_unavailable', 'unmasked_name', 'ik_cap_reached',
+      'not_found', 'method_not_allowed', 'origin_not_allowed']) {
+      expect(counted(code), code).toBe('not_counted')
+    }
+    // These may have reached the paid service, so the app does not pretend.
+    for (const code of ['upstream_error', 'upstream_timeout', 'internal', 'invalid_output']) {
+      expect(counted(code), code).toBe('unknown')
+    }
+    // Each route counts in its own unit.
+    expect(translate('en', relayFault('model', 'quota_exceeded').keys.counted)).toContain('drafts')
+    expect(translate('en', relayFault('reading', 'quota_exceeded').keys.counted)).toContain('summaries')
+    expect(translate('en', relayFault('ik', 'ik_cap_reached').keys.counted)).toContain('research searches')
+    expect(translate('hi', relayFault('ik', 'ik_cap_reached').keys.counted)).toMatch(DEVANAGARI)
+  })
+
+  it('sends the advocate to the person who runs the app when the feature is not set up', () => {
+    for (const route of RELAY_ROUTES) {
+      const fault = relayFault(route, 'not_configured')
+      expect(fault.keys.now).toContain('not_configured.now')
+      expect(translate('en', fault.keys.now)).toContain('person who runs the app')
+      expect(translate('hi', fault.keys.now)).toContain('ऐप चलाने वाले')
+      // Not set up is not a connection problem, so the button is not offered.
+      expect(fault.retryable).toBe(false)
+    }
+  })
+
+  it('reads words and not the relay message, and says nothing the app cannot know', () => {
+    // A message that speaks to the owner never reaches the advocate: the fault holds keys and no text.
+    for (const fault of EVERY_FAULT) {
+      for (const key of everyKey(fault)) expect(key).toMatch(/^relay_fault\.[a-z0-9_.]+$/)
+    }
+    // The same code reads in each route's own words, where the next step differs.
+    expect(relayFault('model', 'quota_exceeded').keys.happened).not.toBe(relayFault('ik', 'ik_cap_reached').keys.happened)
+    expect(relayFault('model', 'payload_too_large').keys.now).not.toBe(relayFault('ik', 'payload_too_large').keys.now)
+  })
+
+  it('reads the route of a path, and reads an unknown code as an error on the app side', () => {
+    expect(routeOfPath('/v1/model')).toBe('model')
+    expect(routeOfPath('/v1/reading')).toBe('reading')
+    expect(routeOfPath('/v1/ik/search')).toBe('ik')
+    expect(routeOfPath('/v1/me')).toBeNull()
+    const unknown = relayFault('model', 'some_future_code')
+    expect(unknown.code).toBe('internal')
+    expect(unknown.faultClass).toBe('service')
+    expect(unknown.retryable).toBe(true)
+  })
+
+  it('declares the class of every route-specific word it uses', () => {
+    for (const route of RELAY_ROUTES) {
+      for (const code of FAULT_CODES) {
+        const fault = relayFault(route, code)
+        const shared = fault.keys.happened.startsWith('relay_fault.shared.')
+        if (!shared) {
+          expect(ROUTE_CLASSES[route], `${route} ${code}`).toContain(fault.faultClass)
+          expect(fault.keys.happened, `${route} ${code}`).toContain(`relay_fault.${route}.${fault.faultClass}.`)
+        }
+      }
+    }
+  })
+})

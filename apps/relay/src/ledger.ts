@@ -7,7 +7,7 @@ import type {
   Reservation,
 } from './signatures'
 import type { MonthKey, UsageRecord } from '@arzi/core/types'
-import { emptyUsage, evaluateQuota, ikSpendCheck } from '@arzi/core/quota'
+import { emptyUsage, evaluateQuota, ikSpendCheck, ikTotalSpendFits } from '@arzi/core/quota'
 
 /**
  * The pure half of the usage ledger: which keys an op reads, and the result and writes that follow from those
@@ -15,21 +15,33 @@ import { emptyUsage, evaluateQuota, ikSpendCheck } from '@arzi/core/quota'
  * reservation id and the storage.
  *
  * Keys. Account ids are Google subs and matter ids are UUIDs, so neither contains ':' and the names are
- * unambiguous. Every op reads at most three keys.
+ * unambiguous. Every op reads at most four keys.
  *
  * Stored values are taken at face value only when they have the shape this file writes. Anything else is an
  * error, never a zero: a record we cannot read is a bug we must not paper over with a fresh month.
  */
-const usageKey = (account: AccountId, month: MonthKey): string => `usage:${month}:${account}`
-const spendKey = (month: MonthKey): string => `spend:${month}`
+// The account record and the month spend are shared with the document ledger (ledgerDoc.ts), which counts its units
+// in the very same summaryReview counter and reserves its money in the very same month spend.
+export const usageKey = (account: AccountId, month: MonthKey): string => `usage:${month}:${account}`
+export const spendKey = (month: MonthKey): string => `spend:${month}`
 const reservationKey = (id: string): string => `reservation:${id}`
+/** Indian Kanoon money for the month over ALL accounts, reserved plus settled. Its own record, never the model's. */
+export const ikSpendKey = (month: MonthKey): string => `ikSpend:${month}`
+/** Indian Kanoon money for the month of each account: one number per account, written in the same step as the
+ *  account's own record and the month's total. The month's total is the sum of these records, so a month whose total
+ *  is missing reads from all of them instead of from the one account that happens to be asking. */
+export const ikAccountsKey = (month: MonthKey): string => `ikAccounts:${month}`
 
-/** Month spend is model spend only, reserved plus settled; Indian Kanoon spend stays per account. */
+/** Month spend is model spend only, reserved plus settled; Indian Kanoon spend lives per account and in ikSpendKey. */
 type Spend = number
 
-/** The stored record per account and month: the public UsageRecord plus the draft claim counts. */
-interface LedgerRecord extends UsageRecord {
-  /** matterId -> claims for it that are still unreleased (a settled claim keeps counting). */
+/** The stored record per account and month: the public UsageRecord plus the places a running call holds. */
+export interface LedgerRecord extends UsageRecord {
+  /**
+   * matterId -> calls for it that are running now and hold a place for it. A draft counts only once an answer has
+   * come back, so a place is what keeps two calls at once from passing the allowance; the place is given back when
+   * the call fails. A record written before the places were kept has no such field and opens with no place held.
+   */
   openClaims: Record<string, number>
 }
 
@@ -53,22 +65,22 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /** An amount is a whole, non-negative, exactly representable number. Anything else is a caller bug. */
-const isAmount = (value: unknown): value is number =>
+export const isAmount = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 
-function requireAmount(value: unknown): number {
+export function requireAmount(value: unknown): number {
   if (!isAmount(value)) throw new RangeError('amount must be a non-negative safe integer')
   return value
 }
 
 /** A stored value that does not read back as this file wrote it. Distinct from RangeError: it is not the caller's
  *  mistake, so the Durable Object answers 500 rather than 400. */
-function unreadable(key: string): Error {
+export function unreadable(key: string): Error {
   return new Error(`usage ledger storage is unreadable: ${key}`)
 }
 
 /** Reads the account's record for the month, or an empty one when nothing was ever stored there. */
-function readUsage(values: ReadonlyMap<string, unknown>, account: AccountId, month: MonthKey): LedgerRecord {
+export function readUsage(values: ReadonlyMap<string, unknown>, account: AccountId, month: MonthKey): LedgerRecord {
   const key = usageKey(account, month)
   const raw = values.get(key)
   if (raw === undefined) return { ...emptyUsage(month), openClaims: {} }
@@ -77,7 +89,9 @@ function readUsage(values: ReadonlyMap<string, unknown>, account: AccountId, mon
   if (!isAmount(raw.summaryReview) || !isAmount(raw.ikSpendMicroUsd)) throw unreadable(key)
   const ids = raw.draftMatterIds
   if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string')) throw unreadable(key)
-  const storedClaims = raw.openClaims
+  // A record written before the places were kept carries no such field: it opens as one with no place held, and
+  // every draft it already counts stays counted. A field that is there but damaged is a bug, never an empty one.
+  const storedClaims = raw.openClaims ?? {}
   if (!isRecord(storedClaims)) throw unreadable(key)
   const openClaims: Record<string, number> = {}
   for (const [matterId, count] of Object.entries(storedClaims)) {
@@ -93,12 +107,78 @@ function readUsage(values: ReadonlyMap<string, unknown>, account: AccountId, mon
   }
 }
 
-function readSpend(values: ReadonlyMap<string, unknown>, month: MonthKey): Spend {
+export function readSpend(values: ReadonlyMap<string, unknown>, month: MonthKey): Spend {
   const key = spendKey(month)
   const raw = values.get(key)
   if (raw === undefined) return 0
   if (!isAmount(raw)) throw unreadable(key)
   return raw
+}
+
+/** The month's Indian Kanoon total over all accounts, or undefined when no such record was ever written. */
+export function readIkSpend(values: ReadonlyMap<string, unknown>, month: MonthKey): number | undefined {
+  const key = ikSpendKey(month)
+  const raw = values.get(key)
+  if (raw === undefined) return undefined
+  if (!isAmount(raw)) throw unreadable(key)
+  return raw
+}
+
+/** The month's Indian Kanoon spend of every account, or an empty record when nothing was ever written. */
+export function readIkAccounts(values: ReadonlyMap<string, unknown>, month: MonthKey): Record<AccountId, number> {
+  const key = ikAccountsKey(month)
+  const raw = values.get(key)
+  if (raw === undefined) return {}
+  if (!isRecord(raw)) throw unreadable(key)
+  const accounts: Record<AccountId, number> = {}
+  for (const [account, spend] of Object.entries(raw)) {
+    if (!isAmount(spend)) throw unreadable(key)
+    accounts[account] = spend
+  }
+  return accounts
+}
+
+/**
+ * The month's Indian Kanoon total before a change: the sum of the month's account records, and never less than the
+ * store's own total.
+ *
+ * A month whose total record is missing starts from the spend of EVERY account of that month, never from the one
+ * account that asks: the owner's amount is for all accounts together, so one account must not be able to pass it by
+ * being the first to be read. The account asking is counted at what its own record holds, which is the last word on
+ * its own spend. A month written before the account records were kept has only the account that asks, and each
+ * account's own cap still holds there.
+ */
+function ikTotalBefore(values: ReadonlyMap<string, unknown>, month: MonthKey, account: AccountId,
+  accountSpend: number): number {
+  const accounts = readIkAccounts(values, month)
+  // Any account record of this month that the step was given is counted too, so a month whose records are handed in
+  // read as their sum even before the month's own record of them exists.
+  const prefix = `usage:${month}:`
+  for (const [key, raw] of values) {
+    if (!key.startsWith(prefix)) continue
+    const other = key.slice(prefix.length)
+    if (other === '' || other.includes(':') || !isRecord(raw)) continue
+    if (!isAmount(raw.ikSpendMicroUsd)) throw unreadable(key)
+    if ((accounts[other] ?? 0) < raw.ikSpendMicroUsd) accounts[other] = raw.ikSpendMicroUsd
+  }
+  let sum = Math.max(accounts[account] ?? 0, accountSpend)
+  for (const [other, spend] of Object.entries(accounts)) {
+    if (other === account) continue
+    sum += spend
+    // A sum past the safe integer range is past any amount: it is read as the largest, never wrapped around.
+    if (!Number.isSafeInteger(sum)) return Number.MAX_SAFE_INTEGER
+  }
+  const stored = readIkSpend(values, month)
+  if (stored === undefined) return sum
+  return stored < sum ? sum : stored
+}
+
+/** The month's account records with one account's spend set to what its own record now holds. */
+function ikAccountsAfter(values: ReadonlyMap<string, unknown>, month: MonthKey, account: AccountId,
+  spend: number): Record<AccountId, number> {
+  const accounts = readIkAccounts(values, month)
+  accounts[account] = spend
+  return accounts
 }
 
 function readReservation(values: ReadonlyMap<string, unknown>, id: string): StoredReservation | null {
@@ -124,18 +204,39 @@ function isTheSameReservation(stored: StoredReservation | null, passed: Reservat
 }
 
 /** A total that fits a safe integer and is not negative; anything else would corrupt the counters. */
-function requireTotal(total: number): number {
+export function requireTotal(total: number): number {
   if (!isAmount(total)) throw new RangeError('total would leave the safe integer range')
   return total
 }
 
 /** What a caller of getUsage or claim may see: the stored record without the claim bookkeeping. */
-const publicRecord = (record: LedgerRecord): UsageRecord => ({
+export const publicRecord = (record: LedgerRecord): UsageRecord => ({
   month: record.month,
   draftMatterIds: [...record.draftMatterIds],
   summaryReview: record.summaryReview,
   ikSpendMicroUsd: record.ikSpendMicroUsd,
 })
+
+/**
+ * What a quota check must see: the drafts that counted already, and the matters whose call is running now and holds
+ * a place. A matter appears once however many calls it holds. The public record keeps the counted drafts alone, so
+ * the meter never shows a draft that has not answered.
+ */
+function withPlaces(record: LedgerRecord): LedgerRecord {
+  const held = Object.keys(record.openClaims)
+  if (held.length === 0) return record
+  const ids = [...record.draftMatterIds]
+  const known = new Set(ids)
+  for (const matterId of held) if (!known.has(matterId)) ids.push(matterId)
+  return { ...record, draftMatterIds: ids }
+}
+
+/** One place of a draft is given back: the last call for it no longer holds it. A counted draft stays counted. */
+function freePlace(record: LedgerRecord, matterId: string): void {
+  const open = record.openClaims[matterId] ?? 0
+  if (open > 1) record.openClaims[matterId] = open - 1
+  else delete record.openClaims[matterId]
+}
 
 function claim(values: ReadonlyMap<string, unknown>, op: Extract<LedgerOp, { op: 'claim' }>): Applied {
   const { account, month, need, limits, reservationId } = op
@@ -147,7 +248,9 @@ function claim(values: ReadonlyMap<string, unknown>, op: Extract<LedgerOp, { op:
   const decision = evaluateQuota({
     kind: need.kind,
     matterId: need.kind === 'draft' ? need.matterId : undefined,
-    record: before,
+    // The tenth and the eleventh draft at once: a running call's place counts like a counted draft, so two calls
+    // can never pass the allowance between them.
+    record: withPlaces(before),
     limits,
   })
   if (!decision.ok) {
@@ -168,8 +271,9 @@ function claim(values: ReadonlyMap<string, unknown>, op: Extract<LedgerOp, { op:
   let matterId: string | null = null
   if (need.kind === 'draft') {
     matterId = need.matterId
-    if (decision.countsNew) after.draftMatterIds.push(need.matterId)
-    after.openClaims[need.matterId] = (after.openClaims[need.matterId] ?? 0) + 1
+    // The draft does not count yet: this call holds a place for it, and an answer is what turns the place into a
+    // count. A failed call gives the place back and leaves the draft uncounted.
+    after.openClaims[matterId] = (after.openClaims[matterId] ?? 0) + 1
   } else {
     after.summaryReview += 1
   }
@@ -184,6 +288,8 @@ function claim(values: ReadonlyMap<string, unknown>, op: Extract<LedgerOp, { op:
     month,
     microUsd: max,
     matterId,
+    // For a summary or review this is the unit the claim counted. For a draft it says whether the claim took a new
+    // place, which a release never gives back: only a failed settle does.
     countedUnit: decision.countsNew,
   })
   return {
@@ -201,14 +307,20 @@ function claimIk(values: ReadonlyMap<string, unknown>, op: Extract<LedgerOp, { o
   const { account, month, limits, reservationId } = op
   const before = readUsage(values, account, month)
   const microUsd = requireAmount(op.microUsd)
-  // ikSpendCheck also refuses a spent + amount total that would leave the safe integer range.
-  if (!ikSpendCheck(before, limits, microUsd).ok) {
+  // The owner's amount is for all accounts together, so the month's total is read beside this account's record and
+  // both caps are judged on the same values: one atomic step, or nothing at all.
+  const totalBefore = ikTotalBefore(values, month, account, before.ikSpendMicroUsd)
+  // ikSpendCheck and ikTotalSpendFits also refuse a spent + amount total that would leave the safe integer range.
+  if (!ikSpendCheck(before, limits, microUsd).ok || !ikTotalSpendFits(totalBefore, limits, microUsd)) {
     return { result: { ok: false, reason: 'ik_cap_reached', record: publicRecord(before) }, writes: new Map() }
   }
   const after: LedgerRecord = { ...before, ikSpendMicroUsd: before.ikSpendMicroUsd + microUsd }
 
   const writes = new Map<string, unknown>()
   writes.set(usageKey(account, month), after)
+  writes.set(ikSpendKey(month), requireTotal(totalBefore + microUsd))
+  // The month's account records move with the account's own record, in the same step: the month's total is their sum.
+  writes.set(ikAccountsKey(month), ikAccountsAfter(values, month, account, after.ikSpendMicroUsd))
   writes.set(reservationKey(reservationId), {
     state: 'reserved',
     kind: 'ik',
@@ -228,6 +340,13 @@ function claimIk(values: ReadonlyMap<string, unknown>, op: Extract<LedgerOp, { o
   }
 }
 
+/** The one extra word a settle may carry: its call failed, so the draft's place goes back while the money stays. */
+function readFailure(failure: unknown): boolean {
+  if (failure === undefined) return false
+  if (failure === 'failed') return true
+  throw new RangeError("a settle takes no word but 'failed'")
+}
+
 function settle(values: ReadonlyMap<string, unknown>, op: Extract<LedgerOp, { op: 'settle' }>): Applied {
   const { reservation } = op
   // Every stored value this op names is read and checked before anything is computed.
@@ -235,17 +354,31 @@ function settle(values: ReadonlyMap<string, unknown>, op: Extract<LedgerOp, { op
   const record = readUsage(values, reservation.account, reservation.month)
   const spend = readSpend(values, reservation.month)
   const actual = requireAmount(op.actualMicroUsd)
+  const failed = readFailure(op.failed)
 
   // Unknown ids, and reservations handed back with a field that does not match the stored one, change nothing.
   if (!isTheSameReservation(stored, reservation)) return { result: null, writes: new Map() }
 
   const writes = new Map<string, unknown>()
+  // A draft's count is decided by the answer, not by the bill: an answer turns the place this call held into a
+  // counted draft, and a failed call gives the place back and leaves the draft uncounted, whatever it cost.
+  let usage: LedgerRecord | null = null
+  if (stored.kind === 'model' && stored.matterId !== null) {
+    usage = { ...record, draftMatterIds: [...record.draftMatterIds], openClaims: { ...record.openClaims } }
+    freePlace(usage, stored.matterId)
+    if (!failed && !usage.draftMatterIds.includes(stored.matterId)) usage.draftMatterIds.push(stored.matterId)
+  }
   if (stored.kind === 'ik') {
+    // The account's spend and the month's total move by the same difference, once each.
+    const totalBefore = ikTotalBefore(values, stored.month, stored.account, record.ikSpendMicroUsd)
     const total = requireTotal(record.ikSpendMicroUsd - stored.microUsd + actual)
     writes.set(usageKey(stored.account, stored.month), { ...record, ikSpendMicroUsd: total })
+    writes.set(ikSpendKey(stored.month), requireTotal(totalBefore - stored.microUsd + actual))
+    writes.set(ikAccountsKey(stored.month), ikAccountsAfter(values, stored.month, stored.account, total))
   } else {
     // Both kinds of model claim land in the month of the claim, and are recorded in full even above the ceiling.
     writes.set(spendKey(stored.month), requireTotal(spend - stored.microUsd + actual))
+    if (usage !== null) writes.set(usageKey(stored.account, stored.month), usage)
   }
   writes.set(reservationKey(reservation.id), { state: 'settled', countedUnit: stored.countedUnit })
   return { result: null, writes }
@@ -268,22 +401,24 @@ function release(values: ReadonlyMap<string, unknown>, op: Extract<LedgerOp, { o
   if (stored.kind === 'ik') {
     after.ikSpendMicroUsd = requireTotal(record.ikSpendMicroUsd - stored.microUsd)
   } else if (stored.matterId !== null) {
-    // The matter stays counted while any claim for it in this month is still unreleased, whatever the order.
-    const open = after.openClaims[stored.matterId] ?? 0
-    if (open > 1) {
-      after.openClaims[stored.matterId] = open - 1
-    } else {
-      delete after.openClaims[stored.matterId]
-      after.draftMatterIds = after.draftMatterIds.filter((id) => id !== stored.matterId)
-    }
+    // Only the place this call held is given back. A draft counts once an answer came back for it, and a call that
+    // was never billed cannot have answered, so no draft is ever uncounted here.
+    freePlace(after, stored.matterId)
   } else if (stored.countedUnit) {
     // A model claim without a matter is a summary or review: it counted one unit of its own.
     after.summaryReview -= 1
   }
 
   const writes = new Map<string, unknown>()
-  // A released model claim gives its money back; an Indian Kanoon one is given back in the account's record.
-  if (stored.kind === 'model') writes.set(spendKey(stored.month), requireTotal(spend - stored.microUsd))
+  // A released model claim gives its money back in the month spend; an Indian Kanoon one is given back in the
+  // account's record and in the month's total, by the same amount.
+  if (stored.kind === 'model') {
+    writes.set(spendKey(stored.month), requireTotal(spend - stored.microUsd))
+  } else {
+    const totalBefore = ikTotalBefore(values, stored.month, stored.account, record.ikSpendMicroUsd)
+    writes.set(ikSpendKey(stored.month), requireTotal(totalBefore - stored.microUsd))
+    writes.set(ikAccountsKey(stored.month), ikAccountsAfter(values, stored.month, stored.account, after.ikSpendMicroUsd))
+  }
   writes.set(usageKey(stored.account, stored.month), after)
   // A released reservation is remembered only as released, so it can never be paid back twice.
   writes.set(reservationKey(reservation.id), { state: 'released' })
@@ -316,14 +451,21 @@ export const ledgerKeys: LedgerKeys = (op) => {
     case 'claim':
       return [usageKey(op.account, op.month), spendKey(op.month)]
     case 'claimIk':
-      // Indian Kanoon spend is capped per account and is not part of the month's model spend.
-      return [usageKey(op.account, op.month)]
+      // Indian Kanoon spend is capped per account and over all accounts together, and is never part of the month's
+      // model spend. The account's own record, the month's total and the month's account records are read in the same
+      // step, so the amount the owner named is judged on all of them at once.
+      return [usageKey(op.account, op.month), ikSpendKey(op.month), ikAccountsKey(op.month)]
     case 'settle':
     case 'release':
       return [
         reservationKey(op.reservation.id),
         usageKey(op.reservation.account, op.reservation.month),
-        spendKey(op.reservation.month),
+        // One spend record per kind: a model claim against the month's ceiling, an Indian Kanoon one against the
+        // owner's amount. The other is neither read nor written. An Indian Kanoon op reads the month's account
+        // records too, which is where a month without a total starts from.
+        ...(op.reservation.kind === 'ik'
+          ? [ikSpendKey(op.reservation.month), ikAccountsKey(op.reservation.month)]
+          : [spendKey(op.reservation.month)]),
       ]
   }
 }

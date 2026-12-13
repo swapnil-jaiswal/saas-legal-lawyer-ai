@@ -238,6 +238,9 @@ quotes escaped with backslashes are not read the way a Unix shell reads them. De
 done, and never paste prompt text into this repository, an issue or a chat. The KV command reference linked in
 step 2 has the current flags.
 
+To choose another model or another provider (for example OpenAI) by configuration alone, see
+[SWITCH_MODEL.md](SWITCH_MODEL.md): a `MODELS_JSON` variable, when present, replaces the one below.
+
 `MODEL_CONFIG_JSON` in `apps/relay/wrangler.toml` holds every field below. All of them are required, there are no
 defaults, and an unreadable value answers 503 `not_configured` on the model route:
 

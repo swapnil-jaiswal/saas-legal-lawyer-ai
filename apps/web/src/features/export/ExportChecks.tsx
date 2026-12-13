@@ -6,7 +6,11 @@ import { useId, useState } from 'react';
 import type { CSSProperties, FC } from 'react';
 import type { ExportGate, ExportGateItem, ExportGateItemId } from '@arzi/core/export';
 import type { PaperSize } from '@arzi/core/types';
-import { useT } from '../../i18n/language';
+import { DETAIL_LABELS } from '@arzi/core/printedTexts';
+import type { UiLang } from '@arzi/core/signaturesNext';
+import type { T } from '../../contractNext';
+import { useT, useUiLang } from '../../i18n/language';
+import { useS2T } from '../authorities/s2Words';
 
 /**
  * The items whose detail is a list of places in the advocate's own file, with the name the list is read out as. Each
@@ -19,6 +23,58 @@ export const PLACES: Partial<Record<ExportGateItemId, string>> = {
   token_unknown: 'export_panel.places.token_unknown',
   placeholder_left: 'export_panel.places.placeholder_left',
   dates_not_printed: 'export_panel.places.dates_not_printed',
+};
+
+/**
+ * The words the Entry tab names each case detail by, keyed by the field whose label the gate reports when it is blank.
+ * The label itself is read from printedTexts, so the two lists cannot drift: the gate keeps its own value and only the
+ * screen reads it in the words of the field an advocate fills in.
+ */
+const DETAIL_WORD_KEY: Readonly<Record<string, string>> = {
+  court: 'parties.case.court',
+  bench: 'parties.case.bench',
+  caseNumber: 'parties.case.case_number',
+  advocateName: 'parties.case.advocate_name',
+  advocateEnrolment: 'parties.case.advocate_enrolment',
+  counselFor: 'parties.case.counsel_for',
+  deponent: 'parties.case.deponent',
+  place: 'parties.case.place',
+  date: 'parties.case.date',
+};
+
+/** A detail the gate reports that is not a field of the form: the two sides, the stay application's number. */
+const OTHER_WORD_KEY: Readonly<Record<string, string>> = {
+  petitioner: 'parties.role.petitioner',
+  respondent: 'parties.role.respondent',
+  'stay application number': 'parties.case.application_number',
+};
+
+/** The catalogue key of each label the gate reports for a blank case detail. */
+const DETAIL_WORD: ReadonlyMap<string, string> = new Map([
+  ...DETAIL_LABELS.flatMap(({ field, label }) => {
+    const key = DETAIL_WORD_KEY[field];
+    return key === undefined ? [] : [[label, key] as const];
+  }),
+  ...Object.entries(OTHER_WORD_KEY),
+]);
+
+/** A party whose role is not printed on the file: the gate reports the count, the screen counts it in its own words. */
+const ROLE_NOT_PRINTED = /^(\d+) (?:party whose role is not printed|parties whose role is not printed)$/;
+
+/**
+ * One label of the gate, in the words of the screen. The English screen shows the label exactly as the check reports it
+ * (the check's own value, never rewritten), and a Hindi screen names the case details in the words of the Entry form,
+ * so a list of fields still to fill in is never half English. A label this file has no words for is shown as it is.
+ */
+export const shownLabel = (lang: UiLang, t: T, label: string): string => {
+  if (lang === 'en') return label;
+  const count = ROLE_NOT_PRINTED.exec(label);
+  if (count !== null) {
+    return t(Number(count[1]) === 1 ? 'export_panel.detail.role_not_printed_one' : 'export_panel.detail.role_not_printed_many',
+      { count: count[1] ?? '' });
+  }
+  const key = DETAIL_WORD.get(label);
+  return key === undefined ? label : t(key);
 };
 
 /** Status is always a word, so it never depends on colour alone. */
@@ -55,6 +111,9 @@ const statusStyle: CSSProperties = { flex: '0 0 auto', fontWeight: 600 };
 
 const pathStyle: CSSProperties = { ...pageStyle, display: 'block', overflowWrap: 'anywhere' };
 
+/** The self-check line of a row: quieter than the check it stands under, and it wraps on any screen. */
+const noteStyle: CSSProperties = { ...lineStyle, margin: '4px 0 0', fontSize: '0.9em', color: '#444' };
+
 /** A control is 44 px high whatever the text around it does, and it never sets a colour of its own. */
 const buttonStyle: CSSProperties = {
   boxSizing: 'border-box',
@@ -82,8 +141,9 @@ const labelStyle: CSSProperties = { display: 'block', fontSize: 13, marginBottom
  * One row of the checks. A blocked or warning check says its name, the step to take, the places it stands at and its
  * status word; a check that passed says its name and its status word alone, never a step it does not have.
  */
-const CheckRow: FC<{ item: ExportGateItem; sentence: string }> = ({ item, sentence }) => {
+const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string }> = ({ item, sentence, note }) => {
   const t = useT();
+  const lang = useUiLang();
   const placesKey = PLACES[item.id];
   return (
     <li style={itemStyle}>
@@ -95,14 +155,16 @@ const CheckRow: FC<{ item: ExportGateItem; sentence: string }> = ({ item, senten
             <span>{sentence}</span>
           </>
         )}
+        {/* S2-6: one line of the self-check, under the check it belongs to, so it is read with that row. */}
+        {note === undefined || note === '' ? null : <p style={noteStyle}>{note}</p>}
         {/* The details still to fill in and the places a citation, a reference or a missing name stands at are named one
             by one, so the advocate knows what is blank before the file is written. Labels only: never a value and
-            never a name. */}
+            never a name. A blank case detail is named in the words of the field the advocate fills in. */}
         {placesKey !== undefined && item.detail.length > 0 ? (
           <ul style={{ ...listStyle, marginTop: 4 }} aria-label={t(placesKey)}>
             {item.detail.map((label) => (
               <li style={pathStyle} key={label}>
-                {label}
+                {shownLabel(lang, t, label)}
               </li>
             ))}
           </ul>
@@ -117,9 +179,17 @@ const CheckRow: FC<{ item: ExportGateItem; sentence: string }> = ({ item, senten
  * The checks of one export, shared by both panels: the blocked rows first, then the warnings, in the order the gate
  * reports them, then one quiet button that counts the checks that passed and unfolds their rows. A blocked or warning
  * row is never folded: what holds the file back stays in sight.
+ *
+ * `selfChecked` says some citations carry the advocate's own check. It adds one line under the citations row while
+ * that row warns, and nothing at all otherwise, so a screen that does not pass it reads exactly as it did before.
  */
-export const ExportChecks: FC<{ gate: ExportGate; gateText(id: ExportGateItemId): string }> = ({ gate, gateText }) => {
+export const ExportChecks: FC<{ gate: ExportGate; gateText(id: ExportGateItemId): string; selfChecked?: boolean }> = ({
+  gate,
+  gateText,
+  selfChecked,
+}) => {
   const t = useT();
+  const t2 = useS2T();
   const [open, setOpen] = useState(false);
   const passedId = useId();
   const of = (status: ExportGateItem['status']): readonly ExportGateItem[] =>
@@ -128,13 +198,17 @@ export const ExportChecks: FC<{ gate: ExportGate; gateText(id: ExportGateItemId)
   const warnings = of('warn');
   const passed = of('pass');
   const needing = [...blocked, ...warnings];
+  // The line belongs to a warning on the citations: a blocked row already says what holds the file back.
+  const citationsWarns = gate.items.some((item) => item.id === 'citations' && item.status === 'warn');
+  const selfCheckNote = selfChecked === true && citationsWarns ? t2('s2cite.export.self_checked') : undefined;
 
   return (
     <>
       {needing.length === 0 ? null : (
         <ul style={listStyle} aria-label={t('export_panel.checks_label')}>
           {needing.map((item) => (
-            <CheckRow key={item.id} item={item} sentence={gateText(item.id)} />
+            <CheckRow key={item.id} item={item} sentence={gateText(item.id)}
+              note={item.id === 'citations' ? selfCheckNote : undefined} />
           ))}
         </ul>
       )}

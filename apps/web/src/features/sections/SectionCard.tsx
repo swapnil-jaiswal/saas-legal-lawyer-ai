@@ -1,8 +1,11 @@
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { Basis, SectionDraft, SectionId, SectionRevision, SectionSpec } from '@arzi/core/matter';
 import { revisionInForce } from '@arzi/core/sections';
+import { paragraphsEditedByAdvocate } from '@arzi/core/paragraphEdit';
+import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
 import { UI_CATALOGUE } from '@arzi/core/i18n';
+import { ParagraphEditor } from './ParagraphEditor';
 import { useT } from '../../i18n/language';
 
 /**
@@ -103,6 +106,9 @@ export interface SectionCardProps {
   onApprove(): void;
   // null: every paragraph of the section that has no basis yet.
   onSetBasis(paragraphId: string | null, basis: Basis): void;
+  // The advocate's own words in one paragraph. Absent: the paragraphs are read only, as they were.
+  onEditParagraph?(paragraphId: string, text: string): void;
+  onUndoParagraphEdit?(paragraphId: string, before: ParagraphSnapshot): void;
 }
 
 // One section of the document. Controlled from the workspace: every action is a prop and nothing
@@ -121,9 +127,14 @@ export const SectionCard = ({
   onSelectRevision,
   onApprove,
   onSetBasis,
+  onEditParagraph,
+  onUndoParagraphEdit,
 }: SectionCardProps) => {
   const fieldId = useId();
   const t = useT();
+  // A question the card asks before a new draft by the model replaces the advocate's own words. Nothing is sent
+  // and nothing is replaced until it is answered.
+  const [askReplace, setAskReplace] = useState<'generate' | 'revise' | null>(null);
 
   const approved = draft !== undefined && draft.status === 'approved';
   const stale = draft !== undefined && draft.status === 'stale';
@@ -136,6 +147,8 @@ export const SectionCard = ({
   // One rule for every reader of a draft: the revision in force is the one revisionInForce names, never a search
   // of this card's own. An old record with two revisions numbered 1 is read here as the checks and the export read it.
   const current: SectionRevision | null = revisionInForce(draft);
+  // The words in force are the advocate's own: a model draft would replace them, so it asks first.
+  const mine: boolean = current !== null && paragraphsEditedByAdvocate(current.paragraphs);
   const withoutBasis = asksBasis && current !== null ? current.paragraphs.filter((p) => p.basis === null).length : 0;
 
   // Version 1.5: one clear next step in the card. Generate while the section has no draft; Approve while it has one that
@@ -173,7 +186,7 @@ export const SectionCard = ({
   ) : null;
 
   return (
-    <section aria-label={titleInLang(t, spec.title)} style={cardStyle}>
+    <section id={`section-${spec.id}`} aria-label={titleInLang(t, spec.title)} style={cardStyle}>
       <div style={headerStyle}>
         <h2 style={titleStyle}>{titleInLang(t, spec.title)}</h2>
         {stale ? (
@@ -194,13 +207,29 @@ export const SectionCard = ({
             {current === null
               ? null
               : current.paragraphs.map((paragraph) => (
-                  <li key={paragraph.id} style={paragraphStyle}>
-                    <div style={paragraphTextStyle}>
-                      {labels.has(paragraph.id) ? (
-                        <span style={paragraphLabelStyle}>{labels.get(paragraph.id)}</span>
-                      ) : null}
-                      <span style={paragraphBodyStyle}>{render(paragraph.text)}</span>
-                    </div>
+                  <li
+                    key={paragraph.id}
+                    id={`paragraph-${paragraph.id}`}
+                    tabIndex={-1}
+                    style={paragraphStyle}
+                  >
+                    {onEditParagraph === undefined ? (
+                      <div style={paragraphTextStyle}>
+                        {labels.has(paragraph.id) ? (
+                          <span style={paragraphLabelStyle}>{labels.get(paragraph.id)}</span>
+                        ) : null}
+                        <span style={paragraphBodyStyle}>{render(paragraph.text)}</span>
+                      </div>
+                    ) : (
+                      <ParagraphEditor
+                        paragraph={paragraph}
+                        label={labels.get(paragraph.id)}
+                        render={render}
+                        disabled={busy}
+                        onSave={onEditParagraph}
+                        onUndo={onUndoParagraphEdit}
+                      />
+                    )}
                     {asksBasis ? (
                       <div style={{ ...fieldStyle, marginTop: 6 }}>
                         <label style={labelStyle} htmlFor={`${fieldId}-basis-${paragraph.id}`}>
@@ -231,7 +260,8 @@ export const SectionCard = ({
 
       {canGenerate ? (
         <div style={buttonRowStyle}>
-          <button type="button" className={primary === 'generate' ? 'btn-primary' : undefined} onClick={onGenerate} disabled={busy}>
+          <button type="button" className={primary === 'generate' ? 'btn-primary' : undefined}
+            onClick={() => (mine ? setAskReplace('generate') : onGenerate())} disabled={busy}>
             {t('sections.generate')}
           </button>
         </div>
@@ -273,7 +303,7 @@ export const SectionCard = ({
           <div style={buttonRowStyle}>
             <button
               type="button"
-              onClick={() => onRevise(instruction.trim())}
+              onClick={() => (mine ? setAskReplace('revise') : onRevise(instruction.trim()))}
               disabled={instructionIsBlank || busy}
             >
               {t('sections.revise')}
@@ -282,6 +312,26 @@ export const SectionCard = ({
               className={primary === 'approve' ? 'btn-primary' : undefined}>
               {approved ? t('sections.approved') : t('sections.approve')}
             </button>
+          </div>
+        </div>
+      ) : null}
+
+      {/* The ask before the model replaces the advocate's own words. It appears in the card under the buttons that
+          raised it, and it takes no action of its own until one of its two buttons is pressed. */}
+      {canGenerate && mine && askReplace !== null ? (
+        <div role="group" aria-label={t('paragraph_edit.ask_heading')} style={{ ...fieldStyle, marginTop: 12 }}>
+          <p style={{ ...labelStyle, fontWeight: 600 }}>{t('paragraph_edit.ask_heading')}</p>
+          <p style={emptyStyle}>{t('paragraph_edit.ask_body')}</p>
+          <div style={buttonRowStyle}>
+            <button type="button" disabled={busy} onClick={() => {
+              const asked = askReplace;
+              setAskReplace(null);
+              if (asked === 'generate') onGenerate();
+              else onRevise(instruction.trim());
+            }}>
+              {t('paragraph_edit.ask_go')}
+            </button>
+            <button type="button" onClick={() => setAskReplace(null)}>{t('paragraph_edit.ask_stay')}</button>
           </div>
         </div>
       ) : null}

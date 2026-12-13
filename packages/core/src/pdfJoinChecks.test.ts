@@ -1,0 +1,167 @@
+// Expects pdfJoinChecks.ts: safeTotalMb and checkFiling, typed by pdfJoinFormat.ts. The plan is built by hand here so
+// this file tests the checks alone: page numbers in a report are joined page numbers, which the plan supplies.
+import { describe, expect, it } from 'vitest'
+import type { FilingPlan, FilingRowInput, FilingSettings, SourceFacts } from '@arzi/core/pdfJoinFormat'
+import { checkFiling, safeTotalMb } from '@arzi/core/pdfJoinChecks'
+
+const settings: FilingSettings = {
+  kind: 'arzi-pdf-filing', version: 1, order: [], oneFile: true, bookmarks: true, pageNumbers: true,
+  numberPlace: 'bottom_centre', numberStart: 1, labelAnnexures: true, checkPaper: true, sizeLimitMb: null,
+}
+
+const A4 = { widthMm: 210, heightMm: 297 }
+const LEGAL = { widthMm: 216, heightMm: 356 }
+
+const mainRow: FilingRowInput = { key: 'main', kind: 'main', label: null, title: 'Petition file', annexureId: null, pages: 3, bytes: 1000 }
+const annexureRow = (id: string, pages: number, bytes: number): FilingRowInput =>
+  ({ key: id, kind: 'annexure', label: `Annexure ${id}`, title: `Scan ${id}`, annexureId: id, pages, bytes })
+
+/** A plan with the main part and the annexures named, in that order. Written here, not by pdfJoinPlan.ts. */
+const plan = (rows: readonly FilingRowInput[], over: Partial<FilingPlan> = {}): FilingPlan => {
+  let page = 1
+  const placed = rows.map((row) => {
+    const at = { ...row, firstPage: page }
+    page += row.pages
+    return at
+  })
+  return {
+    rows: placed, missing: [], unmatched: [], totalPages: page - 1,
+    totalBytes: rows.reduce((sum, row) => sum + row.bytes, 0), settings, ...over,
+  }
+}
+
+const pdf = (key: string, pages: number, over: Partial<SourceFacts> = {}): SourceFacts => ({
+  key, kind: 'pdf', pages, bytes: 1000, encrypted: false, damaged: false, signed: false,
+  pageSizes: Array.from({ length: pages }, () => A4), rotated: [],
+  textPages: Array.from({ length: pages }, (_, at) => at + 1), textChecked: true, ...over,
+})
+
+describe('safeTotalMb', () => {
+  it('gives the safe total of each device, the phone far below the laptop', () => {
+    expect(safeTotalMb('phone')).toBe(30)
+    expect(safeTotalMb('laptop')).toBe(200)
+  })
+})
+
+describe('checkFiling on a clean filing', () => {
+  it('asks every question and passes them all, with no limit set and no page named', () => {
+    const rows = [mainRow, annexureRow('a1', 2, 1000)]
+    const report = checkFiling(plan(rows), [pdf('main', 3), pdf('a1', 2)], 'laptop')
+    expect(report.blocked).toBe(false)
+    expect(report.warned).toBe(false)
+    expect(report.items.map((item) => [item.id, item.status])).toEqual([
+      ['missing_file', 'pass'], ['unmatched_file', 'pass'], ['encrypted', 'pass'], ['damaged', 'pass'],
+      ['too_large_for_device', 'pass'], ['paper_differs', 'pass'], ['no_text', 'pass'], ['text_unknown', 'pass'],
+      ['rotated', 'pass'], ['signature_lost', 'pass'],
+    ])
+    for (const item of report.items) expect(item.pages).toEqual([])
+  })
+
+  it('does not ask the questions a setting turns off or that have nothing to answer', () => {
+    const rows = [mainRow]
+    const off = checkFiling(plan(rows, { settings: { ...settings, checkPaper: false } }), [pdf('main', 3)], 'laptop')
+    expect(off.items.map((item) => item.id)).not.toContain('paper_differs')
+    const noLimit = checkFiling(plan(rows), [pdf('main', 3)], 'laptop')
+    expect(noLimit.items.map((item) => item.id)).not.toContain('over_limit')
+  })
+})
+
+describe('checkFiling blocks what cannot be filed', () => {
+  it('blocks with no part at all', () => {
+    const report = checkFiling(plan([]), [], 'laptop')
+    expect(report.items[0]).toEqual({ id: 'no_files', status: 'block', pages: [] })
+    expect(report.blocked).toBe(true)
+  })
+
+  it('blocks when an annexure of the list has no file, and names nothing else', () => {
+    const report = checkFiling(plan([mainRow], { missing: [{ annexureId: 'a9', label: 'Annexure a9', description: 'Order of the court' }] }),
+      [pdf('main', 3)], 'laptop')
+    expect(report.items.find((item) => item.id === 'missing_file')).toEqual({ id: 'missing_file', status: 'block', pages: [] })
+    expect(report.blocked).toBe(true)
+  })
+
+  it('blocks a total over the size limit the advocate set, and passes a total exactly on it', () => {
+    const over = checkFiling(plan([mainRow], { totalBytes: 1_500_000, settings: { ...settings, sizeLimitMb: 1 } }),
+      [pdf('main', 3)], 'laptop')
+    expect(over.items.find((item) => item.id === 'over_limit')).toEqual({ id: 'over_limit', status: 'block', pages: [] })
+    const onLimit = checkFiling(plan([mainRow], { totalBytes: 1_000_000, settings: { ...settings, sizeLimitMb: 1 } }),
+      [pdf('main', 3)], 'laptop')
+    expect(onLimit.items.find((item) => item.id === 'over_limit')?.status).toBe('pass')
+  })
+
+  it('blocks a password protected file and a damaged file, naming the pages they would have taken', () => {
+    const rows = [mainRow, annexureRow('a1', 2, 900)]
+    const encrypted = checkFiling(plan(rows), [pdf('main', 3), pdf('a1', 2, { encrypted: true })], 'laptop')
+    expect(encrypted.items.find((item) => item.id === 'encrypted')).toEqual({ id: 'encrypted', status: 'block', pages: [4, 5] })
+    const damaged = checkFiling(plan(rows), [pdf('main', 3), pdf('a1', 2, { damaged: true })], 'laptop')
+    expect(damaged.items.find((item) => item.id === 'damaged')).toEqual({ id: 'damaged', status: 'block', pages: [4, 5] })
+  })
+
+  it('refuses a total over what the device can read, before anything is read', () => {
+    const rows = [{ ...mainRow, bytes: 20_000_000 }, annexureRow('a1', 2, 11_000_000)]
+    const phone = checkFiling(plan(rows), [pdf('main', 3), pdf('a1', 2)], 'phone')
+    expect(phone.items.find((item) => item.id === 'too_large_for_device')).toEqual({ id: 'too_large_for_device', status: 'block', pages: [] })
+    const laptop = checkFiling(plan(rows), [pdf('main', 3), pdf('a1', 2)], 'laptop')
+    expect(laptop.items.find((item) => item.id === 'too_large_for_device')?.status).toBe('pass')
+    const exactly = checkFiling(plan([{ ...mainRow, bytes: 30_000_000 }]), [pdf('main', 3)], 'phone')
+    expect(exactly.items.find((item) => item.id === 'too_large_for_device')?.status).toBe('pass')
+  })
+})
+
+describe('checkFiling warns, and warns only once it has not blocked', () => {
+  it('warns about a paper that differs from the first page, in joined page numbers', () => {
+    const rows = [mainRow, annexureRow('a1', 2, 900)]
+    const report = checkFiling(plan(rows), [pdf('main', 3), pdf('a1', 2, { pageSizes: [LEGAL, LEGAL] })], 'laptop')
+    expect(report.items.find((item) => item.id === 'paper_differs')).toEqual({ id: 'paper_differs', status: 'warn', pages: [4, 5] })
+    expect(report.warned).toBe(true)
+    expect(report.blocked).toBe(false)
+  })
+
+  it('treats a paper within the tolerance as the same paper', () => {
+    const rows = [mainRow, annexureRow('a1', 1, 900)]
+    const report = checkFiling(plan(rows), [pdf('main', 3), pdf('a1', 1, { pageSizes: [{ widthMm: 210.6, heightMm: 297.4 }] })], 'laptop')
+    expect(report.items.find((item) => item.id === 'paper_differs')?.status).toBe('pass')
+  })
+
+  it('warns about a page with no searchable text, and says unknown when the question was not asked', () => {
+    const rows = [mainRow, annexureRow('a1', 2, 900)]
+    const empty = checkFiling(plan(rows), [pdf('main', 3, { textPages: [1, 2] }), pdf('a1', 2)], 'laptop')
+    expect(empty.items.find((item) => item.id === 'no_text')).toEqual({ id: 'no_text', status: 'warn', pages: [3] })
+    const unknown = checkFiling(plan(rows), [pdf('main', 3, { textChecked: false, textPages: [] }), pdf('a1', 2)], 'laptop')
+    expect(unknown.items.find((item) => item.id === 'text_unknown')).toEqual({ id: 'text_unknown', status: 'warn', pages: [1, 2, 3] })
+    // A page whose text was never read is never reported as a page with no text: unknown is not a failure.
+    expect(unknown.items.find((item) => item.id === 'no_text')).toEqual({ id: 'no_text', status: 'pass', pages: [] })
+  })
+
+  it('warns that a picture has no searchable text, and does not claim anything was lost', () => {
+    const rows = [mainRow, annexureRow('a1', 1, 900)]
+    const picture: SourceFacts = { key: 'a1', kind: 'image', pages: 1, bytes: 900, encrypted: false, damaged: false,
+      signed: false, pageSizes: [], rotated: [], textPages: [], textChecked: true }
+    const report = checkFiling(plan(rows), [pdf('main', 3), picture], 'laptop')
+    expect(report.items.find((item) => item.id === 'no_text')).toEqual({ id: 'no_text', status: 'warn', pages: [4] })
+    // Nothing was measured about a picture's paper, so the paper question is not answered as a pass.
+    expect(report.items.find((item) => item.id === 'paper_unchecked')).toEqual({ id: 'paper_unchecked', status: 'warn', pages: [4] })
+  })
+
+  it('warns about turned pages and about a signature the join loses', () => {
+    const rows = [mainRow, annexureRow('a1', 2, 900)]
+    const report = checkFiling(plan(rows), [pdf('main', 3, { rotated: [2] }), pdf('a1', 2, { signed: true })], 'laptop')
+    expect(report.items.find((item) => item.id === 'rotated')).toEqual({ id: 'rotated', status: 'warn', pages: [2] })
+    expect(report.items.find((item) => item.id === 'signature_lost')).toEqual({ id: 'signature_lost', status: 'warn', pages: [4, 5] })
+  })
+
+  it('reports a file that matches no annexure, and stays honest when a block and a warning stand together', () => {
+    const report = checkFiling(plan([mainRow], { unmatched: ['a1'] }), [pdf('main', 3, { rotated: [1] })], 'laptop')
+    expect(report.items.find((item) => item.id === 'unmatched_file')).toEqual({ id: 'unmatched_file', status: 'warn', pages: [] })
+    expect(report.blocked).toBe(true)
+    expect(report.warned).toBe(false)
+  })
+
+  it('answers every question the same way twice, and keeps one entry per question', () => {
+    const rows = [mainRow, annexureRow('a1', 2, 900)]
+    const facts = [pdf('main', 3, { rotated: [1], signed: true }), pdf('a1', 2, { pageSizes: [LEGAL, LEGAL] })]
+    const first = checkFiling(plan(rows), facts, 'laptop')
+    expect(checkFiling(plan(rows), facts, 'laptop')).toEqual(first)
+    expect(new Set(first.items.map((item) => item.id)).size).toBe(first.items.length)
+  })
+})

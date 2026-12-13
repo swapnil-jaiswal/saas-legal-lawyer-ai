@@ -41,6 +41,9 @@ import type {
   RunExtract,
   RunSection,
 } from '../contract';
+// N5: a failed call is told in the advocate's words, from its code, never in the relay's own English.
+import { relayFault } from '@arzi/core/relayFaults';
+import type { RelayFault } from '@arzi/core/relayFaults';
 import { extractDelta, withExtractAnswer, withSectionAnswer } from '../drafting/answerDelta';
 
 const SECTION_FAILED = 'workspace.msg.section_failed';
@@ -195,6 +198,13 @@ export interface Drafting {
   busyReason: string | null;
   error: string | null;
   /**
+   * A call the relay refused, in the advocate's words: what happened, that the text is safe, whether it counted and
+   * what to do now. Null when the last failure was raised by the browser or nothing failed.
+   */
+  fault: RelayFault | null;
+  /** Makes the last preview again, so the advocate can press Confirm and send once more. Sends nothing by itself. */
+  retryFault(): void;
+  /**
    * What the last finished call brought, in plain words, from the answer itself; null until one finishes and
    * cleared by the next action, so a stale result is never read as the newest one.
    */
@@ -310,6 +320,11 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   const [busy, setBusy] = useState<ModelSectionId | null>(null);
   const [extracting, setExtracting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // N5: the relay's refusal in the advocate's words. It is cleared by the next action that can replace it.
+  const [fault, setFault] = useState<RelayFault | null>(null);
+  // The last action, so Try again can make that same preview once more. It never sends: Confirm is still a press.
+  const lastPress = useRef<null | { kind: 'preview'; sectionId: ModelSectionId; instruction: string | null }
+    | { kind: 'extract' }>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [preview, setPreview] = useState<SendPreview | null>(null);
   // True when the body was built again at Confirm and said something else: a passage moved or was withheld, so this
@@ -349,6 +364,8 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   const showPreview = useCallback((sectionId: ModelSectionId, instruction: string | null): void => {
     // A new action: the result of the last one is no longer what the advocate is waiting for.
     setStatus(null);
+    setFault(null);
+    lastPress.current = { kind: 'preview', sectionId, instruction };
     // A fresh body, built from the matter and the passages as they are now.
     setPreviewStale(false);
     const basedOn = latest.current;
@@ -525,7 +542,8 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
           ? { ...held, [sending.sectionId]: '' } : held));
       }
     } else if (!stopped()) {
-      setError(result.message === '' ? t(SECTION_FAILED) : result.message);
+      // N5: the code decides the words, and the relay's own message is never shown.
+      setFault(relayFault('model', result.code));
     }
   }, [preview, previewStale, runSectionFn, matterId, template, passageText, depsOf, deps, core, editLine, lineOf,
     refreshMe, stopped, instructionMoved, requestOf, chosenDocType, t]);
@@ -537,6 +555,8 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       setError(extractingRef.current ? t(WAIT_FOR_EXTRACTION) : t(WAIT_FOR_SECTION));
       return;
     }
+    lastPress.current = { kind: 'extract' };
+    setFault(null);
     running.current = true;
     extractingRef.current = true;
     setExtracting(true);
@@ -572,14 +592,31 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       else if (where === 'copy') setStatus(t(ANSWER_TO_COPY));
       else setStatus(extractStatus(sent, answer, t));
     } else {
-      setError(result.message === '' ? t(EXTRACT_FAILED) : result.message);
+      // N5: a refused extraction is told from its code, in the advocate's words.
+      if (!stopped()) setFault(relayFault('model', result.code));
     }
   }, [runExtractFn, matterId, depsOf, editLine, lineOf, refreshMe, stopped, t]);
 
-  const clearError = useCallback((): void => setError(null), []);
+  // Try again: the same preview is made once more, from the matter as it now stands. Nothing is sent here, so the
+  // paid call waits for the advocate's own press of Confirm and send.
+  const retryFault = useCallback((): void => {
+    const last = lastPress.current;
+    setFault(null);
+    if (last === null) return;
+    if (last.kind === 'extract') {
+      void extract();
+      return;
+    }
+    showPreview(last.sectionId, last.instruction);
+  }, [extract, showPreview]);
+
+  const clearError = useCallback((): void => {
+    setError(null);
+    setFault(null);
+  }, []);
 
   return {
-    busy, extracting, busyReason: extracting ? t(WAIT_FOR_EXTRACTION) : null, error, status, preview,
+    busy, extracting, busyReason: extracting ? t(WAIT_FOR_EXTRACTION) : null, error, fault, retryFault, status, preview,
     previewOutOfDate: preview !== null
       && (previewStale || matter !== preview.basedOn || instructionMoved(preview.sectionId, preview.instruction)),
     instructions,

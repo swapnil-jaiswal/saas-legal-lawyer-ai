@@ -1,0 +1,469 @@
+// S1-9 PANEL: choose a document, see the pages that were not read, hide words for this document, choose a summary or
+// a review, then approve exactly the masked pages that will be sent. Closed by default behind one button.
+// Contract: ../../contractReading.ts. Everything is a prop: this file masks nothing, sends nothing and keeps no text
+// of the document. Every word comes through `t`.
+import { useEffect, useId, useRef, useState } from 'react'
+import type { ChangeEvent, CSSProperties, ReactElement } from 'react'
+import type { ReadFailure, ReadDocument, MaskedPage, PlaceRef } from '@arzi/core/reading/contract'
+import { MAX_DOCUMENT_BYTES } from '@arzi/core/reading/contract'
+import type { ReadingPanelProps } from '../../contractReading'
+import type { T } from '../../contractNext'
+
+const MAX_MB = Math.round(MAX_DOCUMENT_BYTES / (1024 * 1024))
+
+const panelStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', minWidth: 0 }
+
+const headRowStyle: CSSProperties = {
+  ...panelStyle,
+  display: 'flex',
+  flexWrap: 'wrap',
+  alignItems: 'baseline',
+  gap: 12,
+  marginBottom: 8,
+}
+
+const headingStyle: CSSProperties = { fontSize: 18, margin: 0 }
+
+const fieldStyle: CSSProperties = { ...panelStyle, marginBottom: 16 };
+
+const labelStyle: CSSProperties = { display: 'block', fontSize: 14, marginBottom: 4 }
+
+const controlStyle: CSSProperties = {
+  boxSizing: 'border-box',
+  display: 'block',
+  width: '100%',
+  minWidth: 0,
+  // 16px keeps mobile browsers from zooming in when the field takes focus.
+  fontSize: 16,
+  padding: '10px 12px',
+  minHeight: 44,
+}
+
+const buttonStyle: CSSProperties = {
+  boxSizing: 'border-box',
+  maxWidth: '100%',
+  minHeight: 44,
+  padding: '10px 16px',
+  fontSize: 16,
+  // Long words wrap instead of pushing the page sideways on a narrow screen.
+  whiteSpace: 'normal',
+}
+
+const actionRowStyle: CSSProperties = { ...panelStyle, display: 'flex', flexWrap: 'wrap', gap: 12, marginTop: 12 }
+
+const lineStyle: CSSProperties = { ...panelStyle, margin: '0 0 8px', overflowWrap: 'anywhere' }
+
+const hintStyle: CSSProperties = { ...panelStyle, display: 'block', fontSize: 13, marginTop: 4, overflowWrap: 'anywhere' }
+
+const alertStyle: CSSProperties = { ...lineStyle, fontWeight: 600 }
+
+const listStyle: CSSProperties = { ...panelStyle, listStyle: 'none', margin: '8px 0 0', padding: 0 }
+
+const hiddenItemStyle: CSSProperties = {
+  ...panelStyle,
+  display: 'flex',
+  flexWrap: 'wrap',
+  alignItems: 'center',
+  gap: 8,
+  margin: '0 0 8px',
+}
+
+const wordStyle: CSSProperties = { ...panelStyle, overflowWrap: 'anywhere' }
+
+const regionStyle: CSSProperties = {
+  ...panelStyle,
+  border: '1px solid #767676',
+  borderRadius: 6,
+  padding: '8px 12px',
+  marginBottom: 16,
+}
+
+const regionHeadingStyle: CSSProperties = { fontSize: 16, margin: '0 0 8px' }
+
+const pageItemStyle: CSSProperties = { ...panelStyle, margin: '0 0 12px' }
+
+const pageLabelStyle: CSSProperties = { fontSize: 14, fontWeight: 600, margin: '0 0 4px' }
+
+// Masked text keeps its line breaks and wraps inside the panel: a long masked name must not widen the page.
+const maskedTextStyle: CSSProperties = {
+  ...panelStyle,
+  margin: 0,
+  whiteSpace: 'pre-wrap',
+  overflowWrap: 'anywhere',
+}
+
+/** One number list in the catalogue: "2", "2 and 9", "2, 9 and 12". The comma is a separator, not a word. */
+const numberList = (t: T, numbers: readonly number[]): string => {
+  const words = numbers.map(String)
+  if (words.length === 0) return ''
+  const last = words[words.length - 1] ?? ''
+  const head = words.slice(0, -1)
+  if (head.length === 0) return last
+  return t('reading.list.pair', { first: head.join(', '), second: last })
+}
+
+/** "Page 2", "Pages 2 and 9", "Para 12", "Paras 12 and 13". */
+const placesText = (t: T, refs: readonly PlaceRef[]): string => {
+  const pages = refs.filter((ref) => ref.kind === 'page').map((ref) => ref.n)
+  const paras = refs.filter((ref) => ref.kind === 'para').map((ref) => ref.n)
+  const parts: string[] = []
+  if (pages.length > 0) {
+    parts.push(
+      pages.length === 1
+        ? t('reading.place.page_one', { n: pages[0] ?? 0 })
+        : t('reading.place.page_many', { list: numberList(t, pages) }),
+    )
+  }
+  if (paras.length > 0) {
+    parts.push(
+      paras.length === 1
+        ? t('reading.place.para_one', { n: paras[0] ?? 0 })
+        : t('reading.place.para_many', { list: numberList(t, paras) }),
+    )
+  }
+  const first = parts[0] ?? ''
+  const second = parts[1]
+  return second === undefined ? first : t('reading.list.pair', { first, second })
+}
+
+/** One place on its own, for the heading of a masked page. */
+const placeText = (t: T, ref: PlaceRef): string =>
+  ref.kind === 'page' ? t('reading.place.page_one', { n: ref.n }) : t('reading.place.para_one', { n: ref.n })
+
+/** One plain sentence for a file that could not be read at all. An unknown reason reads as a damaged file. */
+const failureText = (t: T, reason: ReadFailure, pageCount: number | null, maxPages: number): string => {
+  switch (reason) {
+    case 'password':
+      return t('reading.error.password')
+    case 'damaged':
+      return t('reading.error.damaged')
+    case 'too_large':
+      return t('reading.error.too_large', { size: MAX_MB })
+    case 'too_many_pages':
+      return pageCount === null
+        ? t('reading.error.too_many_pages_no_count')
+        : t('reading.error.too_many_pages', { pages: pageCount, max: maxPages })
+    case 'unsupported':
+      return t('reading.error.unsupported')
+    case 'empty':
+      return t('reading.error.empty')
+    case 'nothing_readable':
+      return t('reading.error.nothing_readable')
+    default:
+      return t('reading.error.damaged')
+  }
+}
+
+interface Failure { reason: ReadFailure; pageCount: number | null }
+interface Shown { pages: MaskedPage[]; unmaskedHits: string[]; surnameWords?: string[] }
+
+// The panel masks nothing: it shows what the hook masked. The preview also carries the surnames that still stand
+// alone (the hook's own list); the panel reads that extra field here rather than widening the contract's shape.
+const surnamesIn = (shown: Shown | null): string[] =>
+  shown === null || !Array.isArray(shown.surnameWords) ? [] : shown.surnameWords.filter((one) => typeof one === 'string' && one !== '')
+
+export function ReadingPanel({
+  t,
+  open,
+  onToggle,
+  maxPages,
+  readFile,
+  preview,
+  onRun,
+  busy,
+}: ReadingPanelProps): ReactElement {
+  const ids = {
+    heading: useId(),
+    file: useId(),
+    fileHint: useId(),
+    word: useId(),
+    wordHint: useId(),
+    task: useId(),
+    sent: useId(),
+  }
+  const [doc, setDoc] = useState<ReadDocument | null>(null)
+  const [failure, setFailure] = useState<Failure | null>(null)
+  const [reading, setReading] = useState(false)
+  const [word, setWord] = useState('')
+  const [docHidden, setDocHidden] = useState<string[]>([])
+  const [task, setTask] = useState<'summary' | 'review'>('summary')
+  // What the preview showed for the state it was shown in. Any change to the file, the hidden words or the task drops
+  // it, so Confirm can only send pages the advocate has actually seen.
+  const [shown, setShown] = useState<Shown | null>(null)
+  const sentRef = useRef<HTMLElement | null>(null)
+
+  const waiting = busy || reading
+
+  // The preview region takes focus when it opens, so a keyboard user reads what will be sent before Confirm.
+  useEffect(() => {
+    if (shown !== null) sentRef.current?.focus()
+  }, [shown])
+
+  const unread: readonly PlaceRef[] = doc === null ? [] : doc.pages.filter((page) => page.status !== 'read').map((page) => page.ref)
+  const overLimit = doc !== null && doc.pages.length > maxPages
+  const stillUnmasked = shown !== null && shown.unmaskedHits.length > 0
+  const nothingToSend = shown !== null && shown.pages.length === 0
+  const surnames = surnamesIn(shown)
+  const canConfirm = doc !== null && shown !== null && !stillUnmasked && !nothingToSend && !overLimit && !waiting
+
+  const pickFile = (event: ChangeEvent<HTMLInputElement>): void => {
+    const chosen = event.target.files?.[0] ?? null
+    // Clear the field so the same file can be chosen again after it is hidden or edited.
+    event.target.value = ''
+    if (chosen === null) return
+    setFailure(null)
+    setDoc(null)
+    setShown(null)
+    setDocHidden([])
+    setReading(true)
+    void readFile(chosen)
+      .then((outcome) => {
+        setReading(false)
+        if (outcome.ok) {
+          setDoc(outcome.doc)
+          return
+        }
+        setFailure({ reason: outcome.reason, pageCount: outcome.pageCount ?? null })
+      })
+      // A reader that throws is a file this panel cannot read, never a broken panel.
+      .catch(() => {
+        setReading(false)
+        setFailure({ reason: 'damaged', pageCount: null })
+      })
+  }
+
+  const hideWord = (): void => {
+    const next = word.trim()
+    if (next === '') return
+    setDocHidden((was) => (was.includes(next) ? was : [...was, next]))
+    setWord('')
+    setShown(null)
+  }
+
+  const unhideWord = (gone: string): void => {
+    setDocHidden((was) => was.filter((one) => one !== gone))
+    setShown(null)
+  }
+
+  const chooseTask = (next: 'summary' | 'review'): void => {
+    setTask(next)
+    setShown(null)
+  }
+
+  const showPreview = (): void => {
+    if (doc === null) return
+    setShown(preview(doc, docHidden))
+  }
+
+  // One press hides every surname the preview listed. The masker takes them as the document's own hidden words, so the
+  // pages are masked again and shown at once: the advocate sees exactly what would now be sent.
+  const hideSurnames = (): void => {
+    if (doc === null || shown === null) return
+    const next = [...docHidden]
+    for (const one of surnamesIn(shown)) if (!next.includes(one)) next.push(one)
+    setDocHidden(next)
+    setShown(preview(doc, next))
+  }
+
+  const confirm = (): void => {
+    if (!canConfirm || doc === null) return
+    onRun({ doc, docHidden, task })
+  }
+
+  const cancel = (): void => {
+    setDoc(null)
+    setFailure(null)
+    setDocHidden([])
+    setWord('')
+    setTask('summary')
+    setShown(null)
+  }
+
+  if (!open) {
+    return (
+      <button type="button" style={buttonStyle} aria-expanded={false} onClick={onToggle}>
+        {t('reading.open')}
+      </button>
+    )
+  }
+
+  return (
+    <section style={panelStyle} aria-labelledby={ids.heading}>
+      <div style={headRowStyle}>
+        <h2 style={headingStyle} id={ids.heading}>
+          {t('reading.heading')}
+        </h2>
+        <button type="button" style={buttonStyle} aria-expanded={true} onClick={onToggle}>
+          {t('reading.close')}
+        </button>
+      </div>
+      <p style={lineStyle}>{t('reading.intro')}</p>
+
+      <div style={fieldStyle}>
+        <label style={labelStyle} htmlFor={ids.file}>
+          {t('reading.file')}
+        </label>
+        <input
+          id={ids.file}
+          type="file"
+          style={controlStyle}
+          accept=".pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
+          aria-describedby={ids.fileHint}
+          disabled={waiting}
+          onChange={pickFile}
+        />
+        <span id={ids.fileHint} style={hintStyle}>
+          {t('reading.file_hint', { pages: maxPages, size: MAX_MB })}
+        </span>
+      </div>
+
+      {reading ? (
+        <p role="status" style={lineStyle}>
+          {t('reading.reading')}
+        </p>
+      ) : null}
+
+      {failure !== null ? (
+        <p role="alert" style={alertStyle}>
+          {failureText(t, failure.reason, failure.pageCount, maxPages)}
+        </p>
+      ) : null}
+
+      {doc !== null ? (
+        <>
+          {unread.length > 0 ? (
+            <p style={lineStyle}>
+              {t(unread.length === 1 ? 'reading.unread' : 'reading.unread_many', { places: placesText(t, unread) })}
+            </p>
+          ) : null}
+          {overLimit ? (
+            <p style={alertStyle}>{t('reading.over_limit', { pages: doc.pages.length, max: maxPages })}</p>
+          ) : null}
+
+          <div style={fieldStyle} role="group" aria-labelledby={ids.task}>
+            <span style={labelStyle} id={ids.task}>
+              {t('reading.task.label')}
+            </span>
+            <span style={actionRowStyle}>
+              <button
+                type="button"
+                style={buttonStyle}
+                aria-pressed={task === 'summary'}
+                disabled={waiting}
+                onClick={() => chooseTask('summary')}
+              >
+                {t('reading.task.summary')}
+              </button>
+              <button
+                type="button"
+                style={buttonStyle}
+                aria-pressed={task === 'review'}
+                disabled={waiting}
+                onClick={() => chooseTask('review')}
+              >
+                {t('reading.task.review')}
+              </button>
+            </span>
+            <p style={hintStyle}>{t(task === 'summary' ? 'reading.task.summary_hint' : 'reading.task.review_hint')}</p>
+          </div>
+
+          <div style={fieldStyle}>
+            <label style={labelStyle} htmlFor={ids.word}>
+              {t('reading.hide_word')}
+            </label>
+            <input
+              id={ids.word}
+              type="text"
+              style={controlStyle}
+              value={word}
+              aria-describedby={ids.wordHint}
+              disabled={waiting}
+              onChange={(event) => setWord(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault()
+                  hideWord()
+                }
+              }}
+            />
+            <span id={ids.wordHint} style={hintStyle}>
+              {t('reading.hide_hint')}
+            </span>
+            <div style={actionRowStyle}>
+              <button type="button" style={buttonStyle} disabled={waiting} onClick={hideWord}>
+                {t('reading.hide_it')}
+              </button>
+            </div>
+            {docHidden.length > 0 ? (
+              <ul style={listStyle} aria-label={t('reading.hidden_heading')}>
+                {docHidden.map((one) => (
+                  <li style={hiddenItemStyle} key={one}>
+                    <span style={wordStyle}>{one}</span>
+                    <button
+                      type="button"
+                      style={buttonStyle}
+                      disabled={waiting}
+                      aria-label={`${t('reading.hide_remove')} ${one}`}
+                      onClick={() => unhideWord(one)}
+                    >
+                      {t('reading.hide_remove')}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
+
+          <div style={fieldStyle}>
+            <button type="button" style={buttonStyle} disabled={waiting} onClick={showPreview}>
+              {t('reading.preview')}
+            </button>
+            <p style={hintStyle}>{t('reading.preview_hint')}</p>
+          </div>
+
+          {shown !== null ? (
+            <section style={regionStyle} aria-labelledby={ids.sent} tabIndex={-1} ref={sentRef}>
+              <h3 style={regionHeadingStyle} id={ids.sent}>
+                {t('reading.what_is_sent')}
+              </h3>
+              {stillUnmasked ? (
+                <p style={alertStyle}>{t('reading.unmasked', { words: shown.unmaskedHits.join(', ') })}</p>
+              ) : null}
+              {surnames.length > 0 ? (
+                <div style={regionStyle} role="group" aria-label={t('reading.surname_heading')}>
+                  <p style={alertStyle}>{t('reading.surname_warn', { words: surnames.join(', ') })}</p>
+                  <button type="button" style={buttonStyle} disabled={waiting} onClick={hideSurnames}>
+                    {t('reading.surname_hide_all')}
+                  </button>
+                </div>
+              ) : null}
+              {shown.pages.length === 0 ? (
+                <p style={lineStyle}>{t('reading.preview_empty')}</p>
+              ) : (
+                <ul style={listStyle}>
+                  {shown.pages.map((page) => (
+                    <li style={pageItemStyle} key={`${page.ref.kind}-${page.ref.n}`}>
+                      <p style={pageLabelStyle}>{placeText(t, page.ref)}</p>
+                      <p style={maskedTextStyle}>{page.text}</p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          ) : (
+            <p style={hintStyle}>{t('reading.not_previewed')}</p>
+          )}
+
+          <div style={actionRowStyle}>
+            <button type="button" style={buttonStyle} disabled={!canConfirm} onClick={confirm}>
+              {busy ? t('reading.working') : t('reading.confirm')}
+            </button>
+            <button type="button" style={buttonStyle} disabled={busy} onClick={cancel}>
+              {t('reading.cancel')}
+            </button>
+          </div>
+        </>
+      ) : null}
+    </section>
+  )
+}

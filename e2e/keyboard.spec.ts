@@ -537,9 +537,10 @@ test('an error from the relay is announced', async ({ page }) => {
   await page.getByRole('tab', { name: 'Preview', exact: true }).click();
   await page.getByRole('button', { name: 'Confirm and send' }).click();
 
-  // The sentence for the failed call stands in a live region (role="alert"), so a screen reader reads it out.
+  // The sentence for the failed call stands in a live region (role="alert"), so a screen reader reads it out. N5: the
+  // code 'internal' reads as the app-side class of words, never as the relay's own sentence.
   await expect.poll(async () => (await announced(page)).join(' | '), { timeout: 20_000 })
-    .toMatch(/The service is unavailable\. Try again\./);
+    .toMatch(/The app could not finish this call\./);
   await expect(page.getByRole('alert').first()).toBeVisible();
   await expect(page.getByRole('alert').first()).not.toBeEmpty();
 });

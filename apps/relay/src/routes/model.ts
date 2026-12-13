@@ -2,6 +2,13 @@
  * POST /v1/model. One order and nothing else: method, bytes and shape, sign-in without a need, configuration,
  * prompts, prices, ONE claim for the upper bound of this call, ONE upstream call, then exactly one settlement
  * (the actual cost, the reserved amount, or a release that is proven unbilled), and the answer.
+ * A release that is proven unbilled: a documented provider error with no usage in it (decision 6) is such a proof for
+ * Anthropic, and each adapter decides which of its failures are unbilled.
+ *
+ * The one model call has two ways to be chosen. Without MODELS_JSON the MODEL_CONFIG_JSON path below runs exactly as it
+ * always has. With MODELS_JSON the choice of this request's task is resolved by configuration, MODEL_CONFIG_JSON takes
+ * no part in the request, and the one upstream call goes through the provider adapter. The claim, the settlement, the
+ * waitUntil and the answer are ONE block of code shared by both.
  *
  * Everything written here is data: the prompt text lives in KV and the model configuration, prices and limits
  * come from the relay's environment. No request or upstream body is logged, stored or echoed, and every failure
@@ -19,10 +26,13 @@ import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index'
 import { buildRegistry } from '@arzi/core/doctypeRegistry'
 import type { ModelSectionId, PromptMatter, PromptSection } from '@arzi/core/matter'
 import { usageSnapshot } from '@arzi/core/quota'
-import type { TokenUsage } from '@arzi/core/types'
+import type { ModelPrice, Prices, TokenUsage } from '@arzi/core/types'
 import { docPromptName, isDocRequest } from '../docPrompts'
-import type { AnthropicCall, AnthropicOutcome, ClaimResult, HandleModel, ModelRouteDeps, PromptName, PromptRecord }
-  from '../signatures'
+import type { AnthropicCall, ClaimResult, HandleModel, ModelConfig, ModelRouteDeps, PromptName,
+  PromptRecord } from '../signatures'
+import { resolveModel } from '../modelsConfig'
+import { notConfiguredMessage } from '../signaturesProvider'
+import type { ModelsConfig, ProviderId, ProviderOutcome } from '../signaturesProvider'
 import { NO_DOC_PROMPT_MESSAGE } from '../signaturesNext'
 
 /** Fixed texts only: no part of a request or of an upstream answer ever reaches a reply. */
@@ -232,6 +242,22 @@ const awaitable = (work: () => Promise<void>): Promise<void> => {
   return started.catch(() => undefined)
 }
 
+/** Today's configuration of the one model call: MODEL_CONFIG_JSON, its prices and the Anthropic key, all present. */
+interface LegacyCallSettings { config: ModelConfig; prices: Prices; apiKey: string }
+
+/**
+ * Today's configuration, read once after sign-in and before the prompts, exactly where that check has always stood: a
+ * config, a price table or a key that is missing or empty leaves the route unconfigured, with the same fixed text.
+ */
+const legacySettings = (config: ModelConfig | null, prices: Prices | null, apiKey: string | undefined):
+  LegacyCallSettings | null =>
+  config === null || prices === null || apiKey === undefined || apiKey === ''
+    ? null
+    : { config, prices, apiKey }
+
+/** The one path a request takes: MODELS_JSON's per-use choice, or the MODEL_CONFIG_JSON path kept as it is. */
+type CallChoice = { kind: 'models'; models: ModelsConfig } | { kind: 'legacy'; settings: LegacyCallSettings }
+
 export const handleModel: HandleModel = async (req, env, deps) => {
   if (req.method !== 'POST') return fail(deps, 'method_not_allowed', MESSAGES.methodNotAllowed)
 
@@ -269,11 +295,15 @@ export const handleModel: HandleModel = async (req, env, deps) => {
   const ledger = deps.ledger
   if (ledger === null) return fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
 
-  // Configuration, prompts and prices are read only after sign-in, and any of them missing means no call at all.
-  const config = deps.config
-  const prices = deps.prices
-  const apiKey = env.ANTHROPIC_API_KEY
-  if (config === null || prices === null || apiKey === undefined || apiKey === '') {
+  // Which path this request is on: MODELS_JSON's per-use configuration, or today's MODEL_CONFIG_JSON. The old path's
+  // configuration is read here, before the prompts, exactly where it has always been read; on the MODELS_JSON path
+  // neither MODEL_CONFIG_JSON nor deps.config takes any part in the request (decision 2).
+  const models = deps.models ?? null
+  const legacy = models === null ? legacySettings(deps.config, deps.prices, env.ANTHROPIC_API_KEY) : null
+  const chosen: CallChoice | null = models !== null
+    ? { kind: 'models', models }
+    : legacy !== null ? { kind: 'legacy', settings: legacy } : null
+  if (chosen === null) {
     return fail(deps, 'not_configured', MESSAGES.notConfigured)
   }
 
@@ -303,17 +333,61 @@ export const handleModel: HandleModel = async (req, env, deps) => {
     return fail(deps, 'not_configured', missingPromptMessage)
   }
 
-  const model = task.tier === 'drafting' ? config.drafting : config.light
-  const price = prices.models[model]
-  const maxInputTokens = config.maxInputTokens[model]
-  if (price === undefined || maxInputTokens === undefined) {
-    return fail(deps, 'not_configured', MESSAGES.notConfigured)
-  }
-  if (!Number.isSafeInteger(maxInputTokens) || maxInputTokens <= 0) {
-    return fail(deps, 'not_configured', MESSAGES.notConfigured)
-  }
-  if (!Number.isSafeInteger(task.maxOutputTokens) || task.maxOutputTokens <= 0) {
-    return fail(deps, 'not_configured', MESSAGES.notConfigured)
+  // What the one call is, and how it goes out. Both paths fill these; the claim, the settlement, the waitUntil and the
+  // answer below are ONE block shared by both, so the money is handled the same way whatever chose the model.
+  let model: string
+  let price: ModelPrice
+  let maxInputTokens: number
+  let maxOutputTokens: number
+  /** Set only when MODELS_JSON chose this call: the failure log then carries the provider beside the model. */
+  let provider: ProviderId | undefined
+  let send: (sentCall: AnthropicCall) => Promise<ProviderOutcome>
+
+  if (chosen.kind === 'models') {
+    // The one choice of THIS task, checked whole before anything is claimed or sent (decision 3). A refusal names the
+    // first setting that is missing or invalid, never a value, and answers 503 before any claim or call.
+    const resolved = resolveModel({
+      models: chosen.models,
+      task: request.task,
+      tier: task.tier,
+      promptMaxOutputTokens: task.maxOutputTokens,
+      prices: deps.prices,
+      keys: { ANTHROPIC_API_KEY: env.ANTHROPIC_API_KEY, OPENAI_API_KEY: env.OPENAI_API_KEY },
+    })
+    if (!resolved.ok) return fail(deps, 'not_configured', notConfiguredMessage(resolved.setting))
+    const callProvider = deps.callProvider
+    if (callProvider === undefined) return fail(deps, 'not_configured', notConfiguredMessage('MODELS_JSON'))
+    const target = resolved.target
+    // The target decides everything the call is bounded by: its model, its enforced input ceiling, its effective output
+    // limit (the use's own, or the prompt's) and its price, which the estimate and the actual cost both use.
+    model = target.model
+    price = target.price
+    maxInputTokens = target.maxInputTokens
+    maxOutputTokens = target.maxOutputTokens
+    provider = target.provider
+    send = (sentCall) => callProvider(target, sentCall, deps.fetchImpl)
+  } else {
+    // Today's path, unchanged: MODEL_CONFIG_JSON names the model, PRICES_JSON its price, the config its input ceiling,
+    // the prompt record its output limit, and deps.callAnthropic makes the one call.
+    const { config, prices, apiKey } = chosen.settings
+    model = task.tier === 'drafting' ? config.drafting : config.light
+    const chosenPrice = prices.models[model]
+    const ceiling = config.maxInputTokens[model]
+    if (chosenPrice === undefined || ceiling === undefined) {
+      return fail(deps, 'not_configured', MESSAGES.notConfigured)
+    }
+    if (!Number.isSafeInteger(ceiling) || ceiling <= 0) {
+      return fail(deps, 'not_configured', MESSAGES.notConfigured)
+    }
+    if (!Number.isSafeInteger(task.maxOutputTokens) || task.maxOutputTokens <= 0) {
+      return fail(deps, 'not_configured', MESSAGES.notConfigured)
+    }
+    price = chosenPrice
+    maxInputTokens = ceiling
+    maxOutputTokens = task.maxOutputTokens
+    const anthropicDeps = { apiKey, version: config.anthropicVersion, timeoutMs: config.timeoutMs,
+      messagesUrl: config.messagesUrl, outputMode: config.outputMode, fetchImpl: deps.fetchImpl }
+    send = (sentCall) => deps.callAnthropic(sentCall, anthropicDeps)
   }
 
   const call: AnthropicCall = {
@@ -322,7 +396,7 @@ export const handleModel: HandleModel = async (req, env, deps) => {
     system: [common.text, task.text, ...(language === null ? [] : [language.text])].join('\n\n'),
     user: userText(request),
     tool: deps.toolFor(request.task, task.toolDescription),
-    maxOutputTokens: task.maxOutputTokens,
+    maxOutputTokens,
   }
   // A token is at least one byte, so the bytes are a true upper bound on the input that will be billed. Without this
   // check a request larger than the configured ceiling would cost more than was reserved for it.
@@ -334,7 +408,7 @@ export const handleModel: HandleModel = async (req, env, deps) => {
   // The bound covers the enforced input ceiling, the enforced output limit and the price of the chosen model.
   let maxCostMicroUsd: number
   try {
-    maxCostMicroUsd = deps.estimate({ maxInputTokens, maxOutputTokens: task.maxOutputTokens, price })
+    maxCostMicroUsd = deps.estimate({ maxInputTokens, maxOutputTokens, price })
   } catch {
     return fail(deps, 'not_configured', MESSAGES.notConfigured)
   }
@@ -357,8 +431,11 @@ export const handleModel: HandleModel = async (req, env, deps) => {
   }
   const reservation = claimed.reservation
 
-  const settle = (actualMicroUsd: number): Promise<void> =>
-    awaitable(() => ledger.settle(reservation, actualMicroUsd))
+  // A call that failed carries the one word that gives its draft's place back; a call that answered carries nothing.
+  const settle = (actualMicroUsd: number, failed?: 'failed'): Promise<void> =>
+    awaitable(() => failed === undefined
+      ? ledger.settle(reservation, actualMicroUsd)
+      : ledger.settle(reservation, actualMicroUsd, failed))
   const release = (): Promise<void> => awaitable(() => ledger.release(reservation))
 
   // If the actual cost cannot be worked out, the reservation is settled in full: never less than was billed.
@@ -374,35 +451,34 @@ export const handleModel: HandleModel = async (req, env, deps) => {
     return reservation.microUsd
   }
 
-  const anthropicDeps = { apiKey, version: config.anthropicVersion, timeoutMs: config.timeoutMs,
-    messagesUrl: config.messagesUrl, outputMode: config.outputMode, fetchImpl: deps.fetchImpl }
-
   /**
    * The paid operation is ONE bounded promise: the one upstream call and then exactly one settlement for it, on every
    * path. It is registered with waitUntil BEFORE it is awaited, because Cloudflare can cancel a request's outstanding
    * work when the client disconnects, and a promise registered up front is not left unregistered while the call is in
    * flight. Nothing else waits on the client: the call has its own timeout and never takes the client's abort signal.
    */
-  const paid: Promise<{ outcome: AnthropicOutcome; costMicroUsd: number }> = (async () => {
-    let outcome: AnthropicOutcome
+  const paid: Promise<{ outcome: ProviderOutcome; costMicroUsd: number }> = (async () => {
+    let outcome: ProviderOutcome
     try {
-      outcome = await deps.callAnthropic(call, anthropicDeps)
+      outcome = await send(call)
     } catch {
       // The adapter swallows its own failures; one that escapes is a disconnect, so billing is unknown.
       outcome = { ok: false, kind: 'network', status: null, retryable: true, billing: 'unknown' }
     }
     if (outcome.ok) {
       const costMicroUsd = costOf(outcome.usage)
-      await settle(costMicroUsd)
+      // A cut-off answer is a failed call for the draft's count: the money it was billed stays, the place goes back.
+      if (outcome.truncated) await settle(costMicroUsd, 'failed')
+      else await settle(costMicroUsd)
       return { outcome, costMicroUsd }
     }
     if (outcome.billing === 'usage') {
-      await settle(costOf(outcome.usage))
+      await settle(costOf(outcome.usage), 'failed')
     } else if (outcome.billing === 'none') {
       await release()
     } else {
       // Unknown billing settles the whole reservation: a call that may have run is never given back uncharged.
-      await settle(reservation.microUsd)
+      await settle(reservation.microUsd, 'failed')
     }
     return { outcome, costMicroUsd: 0 }
   })()
@@ -410,10 +486,16 @@ export const handleModel: HandleModel = async (req, env, deps) => {
   const { outcome, costMicroUsd } = await paid
 
   if (!outcome.ok) {
-    // The kind and the status only, so a fault can be found: never the request, the reply, the key or the account.
+    // The kind and the status only, so a fault can be found: never the request, the reply, the key or the account. On
+    // the MODELS_JSON path the provider is added after the model, so a fault can be told apart between the services;
+    // on the old path the line stays exactly as it has always been.
+    const logged = provider === undefined
+      ? { event: 'model_call_failed', task: request.task, model, kind: outcome.kind, status: outcome.status }
+      : { event: 'model_call_failed', task: request.task, model, provider, kind: outcome.kind, status: outcome.status }
     // eslint-disable-next-line no-console -- the one line the owner can read when the live model call fails
-    console.error(JSON.stringify({ event: 'model_call_failed', task: request.task, model, kind: outcome.kind,
-      status: outcome.status }))
+    console.error(JSON.stringify(logged))
+    // A failure an adapter marks as needing the owner (money, not a retry) is answered like a refused key.
+    if (outcome.ownerAction === true) return fail(deps, 'not_configured', MESSAGES.modelRefusedRelay)
     if (outcome.kind === 'timeout') return fail(deps, 'upstream_timeout', MESSAGES.upstreamTimeout)
     if (outcome.kind === 'http_error' && outcome.status !== null) {
       if (SETTINGS_STATUSES.has(outcome.status)) return fail(deps, 'not_configured', MESSAGES.modelRefusedRelay)

@@ -369,7 +369,41 @@ describe('useDrafting: the revision instruction (finding 6)', () => {
       t.sectionCall.resolve({ ok: false, code: 'network', message: 'The service is unavailable. Try again.', retryable: true });
     });
     expect(t.result.current.instructions.grounds).toBe('Shorter');
-    expect(t.result.current.error).toMatch(/unavailable/);
+    // N5: the relay's own English is never shown. The code picks the advocate's words, in both languages.
+    expect(t.result.current.error).toBeNull();
+    expect(t.result.current.fault?.code).toBe('network');
+    expect(t.result.current.fault?.retryable).toBe(true);
+  });
+
+  // N5: Try again makes the preview once more and sends nothing. The paid call waits for Confirm and send.
+  it('Try again after a refused send builds the preview again and sends nothing by itself', async () => {
+    const t = setup();
+    act(() => t.result.current.generate('facts'));
+    await act(async () => { void t.result.current.confirmSend(); });
+    await act(async () => {
+      t.sectionCall.resolve({ ok: false, code: 'upstream_timeout', message: 'The service was too slow.', retryable: true });
+    });
+    expect(t.result.current.fault?.code).toBe('upstream_timeout');
+    expect(t.result.current.preview).toBeNull();
+    expect(t.runSectionFn).toHaveBeenCalledTimes(1);
+    act(() => t.result.current.retryFault());
+    // The preview is back, the fault is gone, and nothing more was sent.
+    expect(t.result.current.preview).not.toBeNull();
+    expect(t.result.current.fault).toBeNull();
+    expect(t.runSectionFn).toHaveBeenCalledTimes(1);
+  });
+
+  // N5: a refusal that cannot be helped by pressing again offers no button, and the words say who to ask.
+  it('a call the app is not set up for offers no Try again and says who to ask', async () => {
+    const t = setup();
+    act(() => t.result.current.generate('facts'));
+    await act(async () => { void t.result.current.confirmSend(); });
+    await act(async () => {
+      t.sectionCall.resolve({ ok: false, code: 'not_configured', message: 'Owner: set PROMPTS_JSON.', retryable: false });
+    });
+    expect(t.result.current.fault?.code).toBe('not_configured');
+    expect(t.result.current.fault?.retryable).toBe(false);
+    expect(t.result.current.fault?.counted).toBe('not_counted');
   });
 });
 
@@ -513,11 +547,12 @@ describe('useDrafting: what came of a call is said in words (D3)', () => {
     expect(t.result.current.status).toBeNull();
   });
 
-  it('a failed call says the error and leaves no result behind', async () => {
+  it('a failed call says why from its code and leaves no result behind', async () => {
     const t = setup();
     await act(async () => { void t.result.current.extract(); });
     await act(async () => { t.extractCall.resolve({ ok: false, code: 'network', message: 'The service is unavailable. Try again.', retryable: true }); });
-    expect(t.result.current.error).toMatch(/unavailable/);
+    expect(t.result.current.error).toBeNull();
+    expect(t.result.current.fault?.code).toBe('network');
     expect(t.result.current.status).toBeNull();
   });
 });

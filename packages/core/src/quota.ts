@@ -27,7 +27,19 @@ function readLimit(source: Record<string, unknown>, field: keyof Limits): number
   return value
 }
 
-/** Parses the limits JSON. Every field is required: no defaults hide a broken config. */
+/**
+ * The owner's Indian Kanoon amount for all accounts together. Unlike every other limit, a MISSING field is not a
+ * broken config: a relay that started before the field existed keeps its other limits. Missing is 0, and 0 means no
+ * lookups at all, never "no limit". A value that is there but damaged is refused like the other limits.
+ */
+function readTotalLimit(source: Record<string, unknown>): number {
+  const value = source.ikSpendCapMicroUsdTotal
+  if (value === undefined) return 0
+  if (!isCount(value)) throw new Error('invalid limits: ikSpendCapMicroUsdTotal')
+  return value
+}
+
+/** Parses the limits JSON. Every other field is required: no defaults hide a broken config. */
 export const parseLimits: ParseLimitsFn = (raw) => {
   let value: unknown
   try {
@@ -47,6 +59,7 @@ export const parseLimits: ParseLimitsFn = (raw) => {
     followUpWarnRemaining: readLimit(source, 'followUpWarnRemaining'),
     modelSpendCeilingMicroUsd: readLimit(source, 'modelSpendCeilingMicroUsd'),
     ikSpendCapMicroUsdPerAccount: readLimit(source, 'ikSpendCapMicroUsdPerAccount'),
+    ikSpendCapMicroUsdTotal: readTotalLimit(source),
   }
 }
 
@@ -107,7 +120,8 @@ export const evaluateQuota: EvaluateQuotaFn = ({ kind, matterId, record, limits 
 /**
  * Caps Indian Kanoon lookups per account per month. A cap of 0 turns them off: everything is refused, also a
  * free lookup. Otherwise spent + amount must stay inside the cap, and a total that would leave the safe
- * integer range is past any ceiling, so it is refused too.
+ * integer range is past any ceiling, so it is refused too. The owner's amount for ALL accounts together is a
+ * second cap, kept with the month's total by the ledger (ikTotalSpendFits below).
  */
 export const ikSpendCheck: IkSpendCheckFn = (record, limits, costMicroUsd) => {
   if (limits.ikSpendCapMicroUsdPerAccount === 0) return { ok: false, reason: 'ik_cap_reached' }
@@ -116,6 +130,19 @@ export const ikSpendCheck: IkSpendCheckFn = (record, limits, costMicroUsd) => {
   return total > limits.ikSpendCapMicroUsdPerAccount
     ? { ok: false, reason: 'ik_cap_reached' }
     : { ok: true, countsNew: false }
+}
+
+/**
+ * The owner's Indian Kanoon amount for one month over every account: 0 or a missing field refuses every lookup,
+ * also a free one, and a reservation is granted only when spent + cost stays inside it. `spent` is the month's
+ * total over all accounts, reserved plus settled. A sum past the safe integer range is past any amount, so it is
+ * refused too.
+ */
+export const ikTotalSpendFits = (spent: number, limits: Limits, costMicroUsd: number): boolean => {
+  const cap = limits.ikSpendCapMicroUsdTotal ?? 0
+  if (cap === 0) return false
+  const total = spent + costMicroUsd
+  return Number.isSafeInteger(total) && total <= cap
 }
 
 /** A price as it is written in decimal: digits, then how many of them are past the point. */
@@ -165,5 +192,40 @@ export const costMicroUsd: CostMicroUsdFn = (usage, price) => {
   const divisor = TEN ** BigInt(scale)
   const microUsd = divisor === ONE ? total : (total + divisor - ONE) / divisor
   if (microUsd > MAX_EXACT_MICRO_USD) throw new Error('cost is past the largest exact whole number of micro-USD')
+  return Number(microUsd)
+}
+
+/** A number read as the decimal it is written as, as units / 10^scale. Nothing is lost to a binary fraction. */
+function decimalUnits(value: unknown, what: string): { units: bigint; scale: number } {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) throw new Error(what)
+  const match = DECIMAL.exec(String(value))
+  if (match === null) throw new Error(what)
+  const [, whole = '0', fraction = '', exponent = '0'] = match
+  return { units: BigInt(whole + fraction), scale: fraction.length - Number(exponent) }
+}
+
+/**
+ * Rupees to micro-USD at ONE rate the caller gives: how many micro-USD one rupee is worth. The owner converts his
+ * own amounts, so no rate, amount or price of his lives in this repository.
+ *
+ * 'limit' rounds DOWN, 'price' rounds UP. Together they keep the promise the owner's amount makes: if every price
+ * is rounded up, then any number of calls whose prices add up to the limit in micro-USD cost at most that many
+ * micro-USD, and the limit rounded down is never more rupees than he named (fractions of a rupee are not spent).
+ * The arithmetic is exact, on the decimals as written, and the rounding happens once at the end.
+ */
+export const rupeesToMicroUsd = (rupees: number, microUsdPerRupee: number, rounding: 'limit' | 'price'): number => {
+  if (rounding !== 'limit' && rounding !== 'price') throw new Error('invalid rounding')
+  const amount = decimalUnits(rupees, 'invalid rupees')
+  const rate = decimalUnits(microUsdPerRupee, 'invalid rate')
+  let product = amount.units * rate.units
+  let scale = amount.scale + rate.scale
+  // A whole number of units with a negative scale is simply multiplied out, so the divisor is a power of ten.
+  if (scale < 0) {
+    product *= TEN ** BigInt(-scale)
+    scale = 0
+  }
+  const divisor = TEN ** BigInt(scale)
+  const microUsd = rounding === 'price' ? (product + divisor - ONE) / divisor : product / divisor
+  if (microUsd > MAX_EXACT_MICRO_USD) throw new Error('amount is past the largest exact whole number of micro-USD')
   return Number(microUsd)
 }

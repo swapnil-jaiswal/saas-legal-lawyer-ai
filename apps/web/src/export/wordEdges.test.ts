@@ -342,21 +342,21 @@ describe('the .docx at its edges: OOXML shape', () => {
     expect(kids(rows[0] as Element)[0]?.tagName).toBe('w:trPr');
   });
 
-  it('Hindi keeps the template\'s complex-script font, and every rFonts names it for w:cs too', () => {
+  it('the shipped Devanagari font is named for w:cs, and Hindi keeps the Latin font for its Latin text', () => {
     const t = template();
     const parts = partsOf(hostileDoc(), t);
     const styles = parts.get('word/styles.xml') as Document;
     const defaults = els(styles, 'w:rPrDefault').flatMap((r) => els(r, 'w:rFonts'));
     expect(defaults.length, 'the document defaults name fonts').toBeGreaterThan(0);
     for (const f of defaults) {
-      expect(f.getAttribute('w:cs'), 'complex-script font in the defaults').toBe(t.body.fontFamily);
+      expect(f.getAttribute('w:cs'), 'complex-script font in the defaults').toBe('Mangal');
       expect(f.getAttribute('w:ascii')).toBe(t.body.fontFamily);
     }
     for (const [name, d] of parts) {
       for (const f of els(d, 'w:rFonts')) {
         const cs = f.getAttribute('w:cs');
         expect(cs, `${name}: w:cs is written`).not.toBeNull();
-        expect(cs, `${name}: the complex-script font is the template's`).toBe(t.body.fontFamily);
+        expect(cs, `${name}: the complex-script font`).toBe('Mangal');
       }
     }
     // A run that carries its own rPr does not drop the font for complex script text.
@@ -364,7 +364,7 @@ describe('the .docx at its edges: OOXML shape', () => {
     for (const r of els(doc, 'w:r')) {
       const own = els(r, 'w:rFonts');
       if (own.length === 0) continue;
-      expect((own[0] as Element).getAttribute('w:cs')).toBe(t.body.fontFamily);
+      expect((own[0] as Element).getAttribute('w:cs')).toBe('Mangal');
     }
     // The Devanagari arrives untouched, in a paragraph and in a table cell.
     const body = els(doc, 'w:body')[0] as Element;

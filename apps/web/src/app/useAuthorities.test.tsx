@@ -10,6 +10,13 @@ import type { AuthorityPassage } from '@arzi/core/citations';
 import type { MaskMap } from '@arzi/core/masking';
 import { propositionFor } from '@arzi/core/checks';
 import { buildSectionRequest } from '@arzi/core/sections';
+import {
+  recordSelfCheck as makeSelfCheckRecord, sanitizeSelfChecks, selfCheckFingerprint, type SelfCheckEntry,
+} from '@arzi/core/selfCheck';
+import { exportGate } from '@arzi/core/exportGate';
+import { loadCatalogue, resolveTemplate } from '@arzi/core/courtTemplate';
+import { COURT_TEMPLATE_DATA, DEFAULT_COURT_TEMPLATE_ID } from '@arzi/core/templateData';
+import type { DownloadGate } from '@arzi/core/citations';
 import type * as M from '@arzi/core/matter';
 import type { AuthoritiesOptions } from './useAuthorities';
 import { useAuthorities } from './useAuthorities';
@@ -1243,5 +1250,128 @@ describe('useAuthorities: the citation result of one document (part A finding 2)
     expect(h.result.current.gate.allowed).toBe(false);
     expect(h.result.current.gateFor('stay')).toMatchObject({ unlisted: 1, allowed: false });
     expect(h.result.current.gateFor('petition')).toMatchObject({ unlisted: 0, allowed: true });
+  });
+});
+
+// -- one key for one citation, one file per paragraph (S2-FIX) ----------------------------------------------------
+// A listed citation and the same citation standing plain in a paragraph are ONE citation to every reader that
+// compares them by core citations.ts `citationKey`: "(2031) 4 Z.Q.X. 912" and "(2031) 4 ZQX 912" are one reporter.
+// The workspace hook compared them by normalizeCitation, which keeps the dots, so a plain occurrence found no listed
+// authority and took no Indian Kanoon side: a self-check the advocate recorded for it lifted the download even
+// though the app had found that judgment NOT FOUND under its other spelling.
+
+const DOTTED_CITE = ['(2031)', '4', 'Z.Q.X.', '912'].join(' ');
+const PLAIN_CITE = ['(2031)', '4', 'ZQX', '912'].join(' ');
+const PAGE: SelfCheckEntry = { where: 'book', reference: 'page 14, para 9', checkedOn: '2026-12-01', affirmed: true };
+
+const drafted = (sectionId: M.SectionId, paragraphs: M.Paragraph[]): M.SectionDraft => ({
+  sectionId, status: 'drafted', currentRev: 1, staleBecause: null,
+  revisions: [{ rev: 1, createdAt: AT, instruction: null, model: null, promptVersion: null, paragraphs }],
+});
+const para = (id: string, text: string): M.Paragraph => ({ id, text, factIds: [], basis: null });
+
+/** A stored self-check for exactly the text as it stands now, so its state is current. */
+const currentRecord = async (key: string, paragraphId: string, citation: string, text: string): Promise<NonNullable<M.MatterBodyV1['selfChecks']>[number]> => {
+  const start = text.indexOf(citation);
+  const fingerprint = await selfCheckFingerprint({ key, paragraphId, citation, start, end: start + citation.length }, text);
+  return sanitizeSelfChecks([makeSelfCheckRecord(PAGE, fingerprint, AT)])[0]!;
+};
+
+/** What the checks return when Indian Kanoon answered that the judgment does not exist. */
+const notFoundRows = (paragraphId: string, text: string): CitationCheck[] =>
+  core.citeOccurrences([{ id: paragraphId, text, factIds: [], basis: null }]).map((occurrence): CitationCheck => ({
+    occurrence, proposition: 'The stay relies on it.', identity: 'not_found', quotation: 'not_checked',
+    support: 'not_checked', laterTreatment: 'not_checked', differingFields: [], firstDifferenceAt: null,
+    supportReason: null, supportOutcome: 'not_run', passageStatus: 'available' }));
+
+/** The export decision of the petition, exactly as the Export tab hands the hook's citation gate over. */
+const exportDecision = (m: M.MatterBodyV1, citationGate: DownloadGate, selfCheckedCitations: readonly string[]) => {
+  const catalogue = loadCatalogue(COURT_TEMPLATE_DATA);
+  const template = resolveTemplate(DEFAULT_COURT_TEMPLATE_ID, catalogue, DEFAULT_COURT_TEMPLATE_ID)?.template ?? null;
+  return exportGate({ matter: m, template, unconfirmed: [], citationGate, annexures: { items: [], complete: true },
+    importPending: false, defects: [], documentId: 'petition', selfCheckedCitations: [...selfCheckedCitations] });
+};
+
+describe('useAuthorities: a self-check never covers a citation not found under its other spelling', () => {
+  const PLAIN_OCCURRENCE = 'f1:plain:0';
+  const plainText = `The rule in ${PLAIN_CITE} applies here.`;
+  const markerText = 'The stay relies on it {{cite:a1#p1}}.';
+
+  // The list writes the citation dotted; the petition's own paragraph writes it plain; the stay marks the listed
+  // judgment. Indian Kanoon answers that the judgment does not exist.
+  const matterFor = async (withRecord: boolean): Promise<M.MatterBodyV1> => {
+    const m = matter(paragraphText, SLICE);
+    m.authorities[0]!.authority.citation = DOTTED_CITE;
+    m.authorities[0]!.passages[0]!.sha256 = await hex(SLICE);
+    m.sections = { facts: drafted('facts', [para('f1', plainText)]),
+      stay_application: drafted('stay_application', [para('s1', markerText)]) };
+    m.selfChecks = withRecord ? [await currentRecord(PLAIN_OCCURRENCE, 'f1', PLAIN_CITE, plainText)] : [];
+    return m;
+  };
+
+  it('takes the plain occurrence\'s side from the listed authority, so the download stays stopped', async () => {
+    const m = await matterFor(true);
+    const runChecksFn = vi.fn(async () => notFoundRows('s1', markerText));
+    const h = await setup({ matter: m, runChecksFn: runChecksFn as unknown as RunChecks, active: true });
+    // The one citation, however it is spelled, has one Indian Kanoon side: NOT FOUND.
+    await waitFor(() => expect(h.result.current.outcomeOf(PLAIN_OCCURRENCE).status).toBe('problem'));
+    // The row is a definite problem, and no form may be opened over it.
+    expect(h.result.current.outcomeOf(PLAIN_OCCURRENCE)).toMatchObject({ status: 'problem', blocks: 'not_found', mayRecord: false });
+    // The petition's own exit: the citation it prints was not found, and the planted current self-check does not lift
+    // it (before the shared key: allowed, unlisted 0, it named the plain citation as covered).
+    const gate = h.result.current.gateFor('petition');
+    expect(gate.allowed).toBe(false);
+    expect(gate.unlisted).toBe(1);
+    expect((gate as { selfChecked?: string[] }).selfChecked ?? []).not.toContain(PLAIN_OCCURRENCE);
+    // The same, through the export gate the Download button asks.
+    const decision = exportDecision(m, gate, h.result.current.selfCheckedCitations);
+    expect(decision.canExport).toBe(false);
+    expect(decision.items.find((item) => item.id === 'citations')?.status).toBe('block');
+  });
+
+  it('writes no record for a row the rule table says may not be recorded', async () => {
+    const m = await matterFor(false);
+    const runChecksFn = vi.fn(async () => notFoundRows('s1', markerText));
+    const h = await setup({ matter: m, runChecksFn: runChecksFn as unknown as RunChecks, active: true });
+    await waitFor(() => expect(h.result.current.outcomeOf(PLAIN_OCCURRENCE).status).toBe('problem'));
+    await act(async () => { h.result.current.recordSelfCheck(PLAIN_OCCURRENCE, PAGE); });
+    // Long enough for the three hashes a write would take; nothing may be written.
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(h.editWith).not.toHaveBeenCalled();
+  });
+
+  it('still records the advocate\'s own check where the table allows one', async () => {
+    const m = await matterFor(false);
+    const h = await setup({ matter: m });
+    expect(h.result.current.outcomeOf(PLAIN_OCCURRENCE).mayRecord).toBe(true);
+    await act(async () => { h.result.current.recordSelfCheck(PLAIN_OCCURRENCE, PAGE); });
+    await waitFor(() => expect(h.editWith).toHaveBeenCalledTimes(1));
+    const change = h.editWith.mock.calls[0]![0] as (current: M.MatterBodyV1) => M.MatterBodyV1;
+    const next = change(m);
+    expect(next.selfChecks).toHaveLength(1);
+    expect(next.selfChecks![0]).toMatchObject({ key: PLAIN_OCCURRENCE, paragraphId: 'f1', reference: 'page 14, para 9' });
+  });
+});
+
+describe('useAuthorities: a paragraph id standing in the petition and the stay counts for both files', () => {
+  const MARKER_OCCURRENCE = 'g1:a1#p1:0';
+  const plainText = `The rule in ${PLAIN_CITE} applies here.`;
+
+  it('counts the citation and the plain citation the stay application really prints', async () => {
+    const m = matter(paragraphText, SLICE);
+    m.authorities[0]!.passages[0]!.sha256 = await hex(SLICE);
+    // The same two paragraph ids stand in the petition's grounds and in the stay application: both files print them.
+    m.sections = {
+      grounds: drafted('grounds', [para('g1', paragraphText), para('g2', plainText)]),
+      stay_application: drafted('stay_application', [para('g1', paragraphText), para('g2', plainText)]),
+    };
+    const h = await setup({ matter: m });
+    await waitFor(() => expect(h.result.current.gate.unlisted).toBe(1));
+    // The petition prints them: a marker with nothing behind it and a plain citation of a listed judgment.
+    expect(h.result.current.gateFor('petition').blocking.map((entry) => entry.key)).toContain(MARKER_OCCURRENCE);
+    expect(h.result.current.gateFor('petition')).toMatchObject({ allowed: false, unlisted: 1 });
+    // The stay prints its own copy of both, so its own exit is stopped the same way (before: allowed, unlisted 0).
+    expect(h.result.current.gateFor('stay').blocking.map((entry) => entry.key)).toContain(MARKER_OCCURRENCE);
+    expect(h.result.current.gateFor('stay')).toMatchObject({ allowed: false, unlisted: 1 });
   });
 });

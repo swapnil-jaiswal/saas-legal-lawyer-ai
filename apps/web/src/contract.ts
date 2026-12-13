@@ -131,7 +131,7 @@ export type SyncDrafts = (store: DraftStore, drive: DriveApi, merge: MergeDrafts
   // deviceId: this browser's own device id for this account (see GetDeviceId), so a local record its own counter in
   // Drive is ahead of can be told apart (step 0). Without it every record is treated by its counts alone.
   opts?: { signal?: AbortSignal; deviceId?: DeviceId }) => Promise<SyncReport>;
-export type MetaPatch = Partial<Pick<DraftMeta, 'status' | 'dueDate' | 'urgent' | 'nextDate' | 'orderNote'>>;
+export type MetaPatch = Partial<Pick<DraftMeta, 'status' | 'dueDate' | 'urgent' | 'nextDate' | 'nextDateFrom' | 'orderNote'>>;
 export interface SignInScreenProps { status: 'loading' | 'signed_out' | 'not_allowed' | 'error'; message?: string; renderGoogleButton(el: HTMLElement): void }
 export interface NavItem { id: string; label: string }
 export interface AppLayoutProps { email: string | null; nav: NavItem[]; current: string; onNavigate(id: string): void; onSignOut(): void; banner?: ReactNode; children: ReactNode }
@@ -288,8 +288,11 @@ export interface SectionsScreenProps { catalogue: readonly SectionSpec[]; docume
 export interface QuestionsPanelProps { questions: M.Question[]; contradictions: M.Contradiction[]; limit: { total: number; warnRemaining: number } | null;
   onAnswer(id: string, answer: string): void; onDismiss(id: string): void }
 export interface AuthoritiesPanelProps { entries: C.AuthorityEntry[]; attribution: IkAttribution | null;
+  // The rule the body builder refuses a search with, so the screen can say it instead: false means the register holds
+  // no party name, so no query could be masked and no search is offered. Absent: the search box is shown as before.
+  registerHasParty?: boolean;
   onSearch(q: string, page: number): Promise<CallResult<IkSearchResponse>>; onAddHit(h: IkSearchHit): Promise<void>;
-  onAddLink(url: string): Promise<{ ok: boolean; message: string }>; onRemove(authorityId: string): void; onOpen(authorityId: string): void }
+  onAddLink(url: string): Promise<{ ok: boolean; message: string; code?: ClientErrorCode }>; onRemove(authorityId: string): void; onOpen(authorityId: string): void }
 export interface JudgmentViewerProps { authority: C.Authority; text: string | null;
   status: 'loading' | 'ready' | 'lookup_failed' | 'not_found' | 'not_permitted';
   passages: C.AuthorityPassage[]; attribution: IkAttribution | null; onMark(start: number, end: number): void;

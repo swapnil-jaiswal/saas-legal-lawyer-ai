@@ -146,6 +146,11 @@ export const ImportPanel: FC<ImportPanelProps> = ({
         </p>
       ) : null}
 
+      {/* A PDF the reader found no text in: the plain sentence says so, beside the paste box above. */}
+      {lastResult !== null && lastResult.annexure?.scanned === true ? (
+        <p style={{ marginTop: 8 }}>{t('annexures.import.pdf_scanned')}</p>
+      ) : null}
+
       {pending ? (
         <div style={questionStyle} role="group" aria-labelledby={ids.question} aria-describedby={ids.questionHint}>
           <h3 id={ids.question} style={{ fontSize: 16, margin: '0 0 4px' }}>

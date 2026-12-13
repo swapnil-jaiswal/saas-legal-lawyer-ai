@@ -218,7 +218,7 @@ export const PAGES: readonly PageSpec[] = [
   {
     file: '10-the-word-file.md',
     subject: 'the Word file and what to check in Word',
-    mustSay: ['Microsoft Word', 'Press F9', 'index'],
+    mustSay: ['Microsoft Word', 'update the fields', 'Press F9', 'index'],
     mustQuote: [
       'Before the file is written',
       'File name:',

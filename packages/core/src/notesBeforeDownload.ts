@@ -1,0 +1,587 @@
+// Piece N13. The notes an advocate reads before the download: what is odd, where it stands, and a link to the place.
+//
+// What this file is, in one paragraph. A paper can be complete enough for the download gate and still leave the reader
+// with questions: a part the type of paper normally carries is empty, a reference says "the said order" while nothing
+// in the paper dates an order, one date is written two ways, a date cannot be right against the filing date, the text
+// speaks of petitioners while the register holds one, or a party has no address. The gate is right to let all of these
+// through: none of them stops a file that is free today, and none of them changes a word of the text. They are notes,
+// not checks, so they are gathered here and shown as one calm list beside the download.
+//
+// Two rules decide every note. First, a note is only given when the paper really leaves the question open: false
+// alarms matter more than finding everything, so a reference counts as identified when ANY sentence of the printed
+// text, the facts or the impugned order dates or numbers it. Second, a note the advocate leaves stays left until the
+// text it was found in changes: the record holds the note's key and a fingerprint of the text, so an edit lapses it
+// and a note with no edit never comes back.
+//
+// Nothing here is stored in the matter except the advocate's own "Leave it" record, which travels with the draft to
+// the advocate's own Drive and nowhere else. Nothing here is sent to the relay or to a model, nothing here is printed,
+// and a damaged record is dropped: it never blocks opening a draft and never blocks a download.
+import { sha256Hex } from './hash'
+import type { CourtTemplateV1 } from './courtFormat'
+import type { ChronologyEntry, DocumentId, MatterBodyV1 } from './matter'
+import { revisionInForce } from './sections'
+import { definitionFor, printsListOfDates, sectionHasText } from './buildDocument'
+import { PRINTED_ROLES, asciiDigits, byRegisterOrder, printedChronology, printedTexts } from './printedTexts'
+import { realParties } from './hiddenWords'
+import { isIsoDate } from './drafts'
+
+// ---- what a note is -----------------------------------------------------------------------------------------------
+
+export type NoteKind =
+  | 'part_missing'          // a part this kind of paper normally carries, empty or absent here
+  | 'reference_undefined'   // "the said order", "the notice" ... with no date and no number anywhere
+  | 'date_two_forms'        // one date written two ways in one paper
+  | 'date_order'            // a date that cannot be right against the filing date or another date
+  | 'party_count'           // one petitioner but "petitioners", or the other way round
+  | 'party_address'         // a printed party with no address in the register
+
+/** A place no section can be edited at, and the tab it opens: the register, the impugned order and the list of dates. */
+export const PARTY_REGISTER_PLACE = 'party_register'
+export const IMPUGNED_ORDER_PLACE = 'impugned_order'
+
+export interface DownloadNote {
+  /** Stable across runs and independent of the text: the same oddity in the same place keeps its key. */
+  key: string
+  kind: NoteKind
+  /** The place as the checks name it: a fixed phrase and a number, never a value of the matter. */
+  place: string
+  /** The section the place prints in, or one of the two places above. The screen links the note by it. */
+  sectionId: string
+  /** The paragraph, row or party the place names, or null where the place is a whole part. */
+  itemId: string | null
+  /** A fixed word the screen turns into its own sentence: never matter text. */
+  detail: string
+  /** A short hash of the text the note was found in: the note lapses when that text changes. */
+  fingerprint: string
+  /** The document of the draft the note belongs to. */
+  document: DocumentId
+}
+
+export interface NotesBeforeDownloadInput {
+  matter: MatterBodyV1
+  document: DocumentId
+  template: CourtTemplateV1 | null
+  /** The records read from the draft (readLeftNotes): a note whose key and fingerprint are both held is not given. */
+  left?: readonly string[]
+}
+
+// ---- dates as a paper writes them ---------------------------------------------------------------------------------
+// One reader for the whole file. It reads FULL dates only, a day, a month and a four-digit year: a date without a
+// year says too little to be compared with another, and reading it anyway is how a check starts guessing. The same
+// reader answers the two questions this file asks: which dates a text holds, and in which shape it wrote them.
+
+export type DateForm = 'iso' | 'numbers' | 'names'
+
+interface WrittenDate { start: number; end: number; text: string; date: string; form: DateForm }
+
+const MONTH_NUMBER: Readonly<Record<string, number>> = {
+  january: 1, jan: 1, february: 2, feb: 2, march: 3, mar: 3, april: 4, apr: 4, may: 5, june: 6, jun: 6,
+  july: 7, jul: 7, august: 8, aug: 8, september: 9, sept: 9, sep: 9, october: 10, oct: 10,
+  november: 11, nov: 11, december: 12, dec: 12,
+}
+// The Hindi months, folded the same way as the text before they are matched (see fold). सितंबर and सितम्बर, अक्टूबर
+// and अक्तूबर, नवंबर and नवम्बर, दिसंबर and दिसम्बर are different letters, so both spellings are listed.
+const HINDI_MONTHS: readonly (readonly [string, number])[] = [
+  ['जनवरी', 1], ['फ़रवरी', 2], ['फरवरी', 2], ['मार्च', 3], ['अप्रैल', 4], ['मई', 5], ['जून', 6], ['जुलाई', 7],
+  ['अगस्त', 8], ['सितंबर', 9], ['सितम्बर', 9], ['अक्टूबर', 10], ['अक्तूबर', 10], ['नवंबर', 11], ['नवम्बर', 11],
+  ['दिसंबर', 12], ['दिसम्बर', 12],
+]
+
+// One spelling for every keyboard and both scripts: letters decomposed, the nukta and the joiners dropped, and
+// Devanagari digits read as the digits of the same value. Only the reading uses this copy; no text is ever rewritten.
+const DEVA_DIGIT = /[\u0966-\u096F]/g
+const fold = (text: string): string => text.normalize('NFD')
+  .replace(/\u200C/g, '').replace(/\u200D/g, '').replace(/\u093C/g, '')
+  .replace(DEVA_DIGIT, (digit) => String.fromCharCode(digit.charCodeAt(0) - 0x0966))
+
+const MONTH_WORDS: string = [
+  ...Object.keys(MONTH_NUMBER), ...HINDI_MONTHS.map(([name]) => fold(name)),
+].sort((a, b) => b.length - a.length).join('|')
+const MONTH_OF: ReadonlyMap<string, number> = new Map([
+  ...Object.entries(MONTH_NUMBER),
+  ...HINDI_MONTHS.map(([name, number]) => [fold(name), number] as const),
+])
+
+const DAYS_IN_MONTH: readonly number[] = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+const isLeap = (year: number): boolean => (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0
+const lastDay = (month: number, year: number): number =>
+  month === 2 && isLeap(year) ? 29 : (DAYS_IN_MONTH[month - 1] ?? 0)
+
+// A calendar date as the draft stores it, or null: a day the month does not hold is no date at all.
+const isoOf = (year: number, month: number, day: number): string | null => {
+  if (!(year >= 1000 && year <= 9999) || !(month >= 1 && month <= 12)) return null
+  if (!(day >= 1) || day > lastDay(month, year)) return null
+  return `${String(year)}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+}
+
+// A letter or a digit on either side of a match means the match stands inside a word: the classes are the Unicode
+// ones, because a Devanagari letter has no word edge for \b to find.
+const EDGE_BEFORE = '(?<![\\p{L}\\p{N}])'
+const EDGE_AFTER = '(?![\\p{L}\\p{N}])'
+
+const SOURCES: readonly { pattern: RegExp; form: DateForm; read: (m: RegExpExecArray) => string | null }[] = [
+  // 2021-04-12, the year first.
+  { pattern: new RegExp(`(?<!\\d)(\\d{4})-(\\d{1,2})-(\\d{1,2})${EDGE_AFTER}`, 'gu'), form: 'iso',
+    read: (m) => isoOf(Number(m[1]), Number(m[2]), Number(m[3])) },
+  // 12.04.2021, 12/04/2021, 12-04-2021, the day first; the month first where the day first is no date (04/12/2021 is
+  // not read twice: the first reading that makes a date wins, exactly as a reader of Indian papers reads it).
+  { pattern: new RegExp(`(?<!\\d)(\\d{1,2})[./-](\\d{1,2})[./-](\\d{4})${EDGE_AFTER}`, 'gu'), form: 'numbers',
+    read: (m) => isoOf(Number(m[3]), Number(m[2]), Number(m[1])) ?? isoOf(Number(m[3]), Number(m[1]), Number(m[2])) },
+  // 12 April 2021, 12th April, 2021, 12th day of April 2021, 12 अप्रैल 2021.
+  { pattern: new RegExp(`${EDGE_BEFORE}(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:day\\s+of\\s+|of\\s+)?(${MONTH_WORDS})\\.?[\\s,]+(\\d{4})${EDGE_AFTER}`, 'giu'),
+    form: 'names',
+    read: (m) => isoOf(Number(m[3]), MONTH_OF.get(fold(m[2] ?? '').toLowerCase()) ?? 0, Number(m[1])) },
+  // April 12, 2021 / April 12 2021 / April, 2021 is no full date and is left alone.
+  { pattern: new RegExp(`${EDGE_BEFORE}(${MONTH_WORDS})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?[\\s,]+(\\d{4})${EDGE_AFTER}`, 'giu'),
+    form: 'names',
+    read: (m) => isoOf(Number(m[3]), MONTH_OF.get(fold(m[1] ?? '').toLowerCase()) ?? 0, Number(m[2])) },
+]
+
+/** Every full date a text holds, in the order it stands in the text, longest written form first and never twice. */
+const writtenDates = (text: string): WrittenDate[] => {
+  const folded = fold(text)
+  const found: WrittenDate[] = []
+  for (const source of SOURCES) {
+    for (const match of folded.matchAll(source.pattern)) {
+      const date = source.read(match)
+      if (date === null) continue
+      const start = match.index
+      const end = start + match[0].length
+      found.push({ start, end, text: match[0], date, form: source.form })
+    }
+  }
+  // A span already read by a longer written form is never read again: '12 April 2021' is one date, not a day and a
+  // year. The sort is by where the span starts and then by length, so the reading is deterministic.
+  found.sort((a, b) => a.start - b.start || (b.end - b.start) - (a.end - a.start))
+  const out: WrittenDate[] = []
+  let covered = -1
+  for (const span of found) {
+    if (span.start < covered) continue
+    covered = span.end
+    out.push(span)
+  }
+  return out
+}
+
+/**
+ * A date a person typed, read as the paper writes it: the whole field, and only a whole field, gives a date. A field
+ * that holds anything else gives null, so a check that needs the filing date stays quiet instead of guessing it.
+ */
+export const readWrittenDate = (text: string): string | null => {
+  if (typeof text !== 'string') return null
+  const folded = fold(text).trim()
+  if (folded === '') return null
+  const dates = writtenDates(folded)
+  if (dates.length !== 1) return null
+  const only = dates[0]
+  if (only === undefined || only.start !== 0 || only.end !== folded.length) return null
+  return only.date
+}
+
+/** The dates of one text as the calendar values they name, never twice for one value, in text order. */
+const datesOf = (text: string): string[] => {
+  const out: string[] = []
+  for (const span of writtenDates(text)) if (!out.includes(span.date)) out.push(span.date)
+  return out
+}
+
+// ---- words this file reads -----------------------------------------------------------------------------------------
+// Families of reference: the words a paper uses for a thing it should be able to point to. The family of a phrase and
+// the family of an identifying sentence are the same table, so a reference and its identification can never disagree.
+type ReferenceWhat = 'order' | 'notice' | 'judgment' | 'application' | 'report' | 'letter'
+
+const FAMILIES: readonly { what: ReferenceWhat; word: RegExp; phrase: RegExp }[] = [
+  { what: 'order', word: /\borders?\b|आदेश/iu,
+    phrase: /\b(?:impugned|said|aforesaid|aforementioned|the)\s+orders?\b|(?:प्रश्नगत|उक्त|पूर्वोक्त|वर्णित)\s+आदेश|आदेश/u },
+  { what: 'notice', word: /\bnotices?\b|नोटिस|सूचना/iu,
+    phrase: /\b(?:impugned|said|aforesaid|aforementioned|the)\s+notices?\b|(?:प्रश्नगत|उक्त|पूर्वोक्त)\s+(?:नोटिस|सूचना)|नोटिस/iu },
+  { what: 'judgment', word: /\bjudg?ments?\b|निर्णय|फैसला/iu,
+    phrase: /\b(?:impugned|said|aforesaid|aforementioned|the)\s+judg?ments?\b|(?:प्रश्नगत|उक्त|पूर्वोक्त)\s+(?:निर्णय|फैसला)|निर्णय/iu },
+  { what: 'application', word: /\bapplications?\b|आवेदन|प्रार्थनापत्र/iu,
+    phrase: /\b(?:impugned|said|aforesaid|aforementioned|the)\s+applications?\b|(?:प्रश्नगत|उक्त)\s+(?:आवेदन|प्रार्थनापत्र)/iu },
+  { what: 'report', word: /\breports?\b|रिपोर्ट/iu,
+    phrase: /\b(?:said|aforesaid|aforementioned|the)\s+reports?\b|(?:उक्त)\s+रिपोर्ट/iu },
+  { what: 'letter', word: /\bletters?\b|पत्र/iu,
+    phrase: /\b(?:said|aforesaid|aforementioned|the)\s+letters?\b|(?:उक्त)\s+पत्र/iu },
+]
+
+// A sentence of a paper, cut at the stops both scripts use, Hindi prose ending at '।'. A full stop that closes a short
+// form ('No. 42'), a title ('Mr.') or a month ('12 Apr.') ends no sentence, and neither does the stop inside a number.
+const SENTENCE_SHORT_FORMS: ReadonlySet<string> = new Set(['no', 'nos', 'v', 'vs', 'dr', 'mr', 'mrs', 'ms', 'smt', 'sri',
+  'shri', 'adv', 'st', 'hon', 'sec', 'arts', 'art', 'paras', 'para', 'pg', 'pp', 'vol', 'ed', 'ors', 'anr', 'ltd', 'pvt',
+  'co', 'govt', 'dept', 'rs', 'viz', 'cf', 'crl', 'cr', 'civ', 'misc', 'appl', 'jan', 'feb', 'mar', 'apr', 'jun', 'jul',
+  'aug', 'sep', 'sept', 'oct', 'nov', 'dec'])
+
+const sentenceEndsAt = (text: string, at: number): boolean => {
+  const stop = text.charAt(at)
+  if (stop === '!' || stop === '?' || stop === '\u0964' || stop === '\u0965') return true
+  if (stop !== '.') return false
+  const next = text.charAt(at + 1)
+  if (next !== '' && !/\s/u.test(next)) return false
+  let from = at
+  while (from > 0 && at - from < 14 && /[\p{L}\p{M}./]/u.test(text.charAt(from - 1))) from -= 1
+  const word = text.slice(from, at).replace(/\.+$/u, '')
+  if (word === '') return true
+  return !SENTENCE_SHORT_FORMS.has(word.toLowerCase())
+}
+
+const sentencesOf = (text: string): string[] => {
+  const plain = asciiDigits(text)
+  const out: string[] = []
+  let from = 0
+  for (let at = 0; at < plain.length; at += 1) {
+    if (!sentenceEndsAt(plain, at)) continue
+    const sentence = plain.slice(from, at + 1).trim()
+    if (sentence !== '') out.push(sentence)
+    from = at + 1
+  }
+  const rest = plain.slice(from).trim()
+  if (rest !== '') out.push(rest)
+  return out
+}
+
+// A number that points to a thing: any digit at all. The reading is generous on purpose: a paragraph that numbers
+// anything is not the paragraph this note is about.
+const ANY_DIGIT = /\d/u
+
+// True when a text dates or numbers a thing of this family anywhere in one of its sentences: 'the order dated 12
+// April 2021', 'notice No. 42', 'आदेश दिनांक 12 अप्रैल 2021'.
+const identifies = (texts: readonly string[], what: ReferenceWhat): boolean => {
+  const family = FAMILIES.find((one) => one.what === what)
+  if (family === undefined) return false
+  return texts.some((text) => sentencesOf(text).some((sentence) =>
+    family.word.test(sentence) && (ANY_DIGIT.test(asciiDigits(sentence)) || datesOf(sentence).length > 0)))
+}
+
+// The words a party count is spoken in. The English plural and its Hindi forms; the English singular never matches
+// 'petitioners', because a word edge cannot fall before the s.
+const PETITIONERS = /\bpetitioners\b|याचिकाकर्तागण|याचिकाकर्ताओं|याचिकाकर्ताएँ|याचीगण|याचियों/iu
+const PETITIONER = /\bpetitioner\b/giu
+const HINDI_PETITIONER = /याचिकाकर्ता(?![\p{L}\p{M}\p{N}])/gu
+// A numbered petitioner is a single person named out of the side: 'the petitioner No. 2' is no fault at all.
+const PETITIONER_NUMBERED = /^\s*\.?\s*(?:nos?\.?|no\.?|\d)/iu
+const HINDI_NUMBERED = /^\s*(?:सं\.?|संख्या|क्रमांक|\d)/u
+
+const speaksOfPetitioners = (text: string): boolean => PETITIONERS.test(text)
+
+// True when the singular is used of the whole side somewhere in the text: 'the petitioner', but not 'the petitioner No. 2'.
+const speaksOfOnePetitioner = (text: string): boolean => {
+  for (const match of text.matchAll(PETITIONER)) {
+    const rest = text.slice(match.index + match[0].length)
+    if (!PETITIONER_NUMBERED.test(rest)) return true
+  }
+  for (const match of text.matchAll(HINDI_PETITIONER)) {
+    const rest = text.slice(match.index + match[0].length)
+    if (!HINDI_NUMBERED.test(rest)) return true
+  }
+  return false
+}
+
+// A sentence that says a licence, a lease or a stay is still running, and the words that make the claim.
+const STILL_VALID = /\b(?:is|are|remains?|shall\s+remain|continues?\s+to\s+be|subsists?)\b[^.!?\u0964]{0,40}\b(?:valid|in\s+force|effective|subsisting)\b|(?:वैध|प्रभावी)\b[^।]{0,40}तक/u
+const VALID_TILL = /\b(?:till|until|upto|up\s+to|expires?|expiry)\b|तक/u
+const VALID_THING = /\b(?:licen[cs]e|lease|stay|permit|registration|approval|sanction|order)\b|लाइसेंस|अनुज्ञा|पट्टा|स्थगन|रोक|वैधता/u
+// A date being fixed for later is not a hearing that already happened: 'the matter is listed on 12.03.2027'.
+const FOR_LATER = /\b(?:next|listed|posted|fixed|shall|will|is\s+to\s+be|would\s+be)\b|अगल[ीे]|तारीख|नियत|होगी|होगा/u
+const A_PROCEEDING = /\b(?:hearing|hearings|orders?|judg?ments?|arguments?)\b|सुनवाई|आदेश|निर्णय|बहस/iu
+
+// ---- the notes -----------------------------------------------------------------------------------------------
+const shortHash = (text: string): string => sha256Hex(text).slice(0, 16)
+
+interface Draft {
+  key: string; kind: NoteKind; place: string; sectionId: string; itemId: string | null; detail: string;
+  fingerprint: string; document: DocumentId
+}
+
+const noteOf = (document: DocumentId, kind: NoteKind, place: string, sectionId: string, itemId: string | null,
+  detail: string, text: string): Draft => ({
+  key: [kind, sectionId, itemId ?? '-', detail].join('|'),
+  kind, place, sectionId, itemId, detail, fingerprint: shortHash(text), document,
+})
+
+// The paragraphs of the facts, whichever document is being read: a reference in the grounds is defined by the facts
+// of the same draft, and the facts are one section of the petition the stay belongs to.
+const factsTexts = (m: MatterBodyV1): string[] => {
+  const revision = revisionInForce(m.sections?.facts)
+  return revision === null ? [] : revision.paragraphs.map((paragraph) => paragraph.text).filter((text) => text.trim() !== '')
+}
+
+const impugnedTexts = (m: MatterBodyV1): string[] => {
+  const order = m.impugnedOrder
+  if (order === null || order === undefined) return []
+  return [order.text, order.reference, order.authority, order.date ?? ''].filter((one) => typeof one === 'string' && one.trim() !== '')
+}
+
+// One entry for every place the file prints, in document order: the same paragraph is printed once even where the
+// template prints two columns of one row.
+interface Place { place: string; sectionId: string; itemId: string; texts: string[] }
+
+const placesOf = (m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null): Place[] => {
+  const out: Place[] = []
+  const at = new Map<string, Place>()
+  for (const printed of printedTexts(m, document, template)) {
+    const id = `${printed.sectionId}\u001f${printed.itemId}`
+    const held = at.get(id)
+    if (held !== undefined) {
+      held.texts.push(printed.text)
+      continue
+    }
+    const one = { place: printed.place, sectionId: printed.sectionId, itemId: printed.itemId, texts: [printed.text] }
+    at.set(id, one)
+    out.push(one)
+  }
+  return out
+}
+
+/** The parts this kind of paper normally carries that the file leaves empty, and that the download gate stays silent
+ *  about: the gate already names every required section, so naming those again would be one warning twice. */
+const partNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null): Draft[] => {
+  const definition = definitionFor(document)
+  if (definition === null) return []
+  const out: Draft[] = []
+  const drafted = new Set(definition.layout.flatMap((slot) =>
+    slot.kind === 'model' ? [slot.section] : slot.kind === 'part' && slot.sectionId !== null ? [slot.sectionId] : []))
+  for (const section of definition.sections) {
+    // A required section is the gate's own item; a code section is built from the matter and never drafted.
+    if (section.required || section.source !== 'model' || !drafted.has(section.key)) continue
+    if (sectionHasText(m, section.key)) continue
+    out.push(noteOf(document, 'part_missing', section.title, section.key, null, section.key, ''))
+  }
+  // The list of dates is not a section the advocate drafts: it prints the rows of the chronology, and with no row it is
+  // dropped from the file without a word. Only a file that really carries it is asked.
+  if (printsListOfDates(definition, template) && printedChronology(m).length === 0) {
+    const listed = definition.sections.find((section) => section.key === 'list_of_dates')
+    out.push(noteOf(document, 'part_missing', listed?.title ?? 'List of dates', 'list_of_dates', null, 'list_of_dates', ''))
+  }
+  return out
+}
+
+const referenceNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null): Draft[] => {
+  const places = placesOf(m, document, template)
+  // A row of the list of dates is read as one sentence of its own: its date and its event together name the order it
+  // speaks of. The facts and the impugned order are read as well, because a reference in the grounds is defined there.
+  const rows = printedChronology(m).map((entry) => `${entry.dateText ?? ''} ${entry.event ?? ''}`)
+  const corpus = [...places.flatMap((place) => place.texts), ...rows, ...factsTexts(m), ...impugnedTexts(m)]
+  const known = new Map<ReferenceWhat, boolean>()
+  const out: Draft[] = []
+  for (const place of places) {
+    for (const text of place.texts) {
+      const plain = asciiDigits(text)
+      const numbered = ANY_DIGIT.test(plain) || datesOf(text).length > 0
+      for (const family of FAMILIES) {
+        if (!family.phrase.test(plain)) continue
+        // A paragraph that dates or numbers anything is not a paragraph with a dangling reference.
+        if (numbered) continue
+        let identified = known.get(family.what)
+        if (identified === undefined) {
+          identified = identifies(corpus, family.what)
+          known.set(family.what, identified)
+        }
+        if (identified) continue
+        out.push(noteOf(document, 'reference_undefined', place.place, place.sectionId, place.itemId, family.what, text))
+      }
+    }
+  }
+  return out
+}
+
+const dateFormNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null): Draft[] => {
+  const seen = new Map<string, { form: DateForm; place: string }>()
+  const out: Draft[] = []
+  for (const printed of printedTexts(m, document, template)) {
+    for (const span of writtenDates(printed.text)) {
+      const held = seen.get(span.date)
+      if (held === undefined) {
+        seen.set(span.date, { form: span.form, place: printed.place })
+        continue
+      }
+      if (held.form === span.form) continue
+      out.push(noteOf(document, 'date_two_forms', printed.place, printed.sectionId, printed.itemId,
+        `${held.form}|${span.form}`, printed.text))
+    }
+  }
+  return out
+}
+
+// The date a row of the list of dates names: the stored date where the draft has one, else the date it wrote.
+const rowDate = (entry: ChronologyEntry): string | null => {
+  if (typeof entry.date === 'string' && isIsoDate(entry.date)) return entry.date
+  return typeof entry.dateText === 'string' ? readWrittenDate(entry.dateText) : null
+}
+
+const chronologyText = (entry: ChronologyEntry): string => `${entry.dateText ?? ''}\u001f${entry.event ?? ''}`
+
+const dateOrderNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null): Draft[] => {
+  const out: Draft[] = []
+  const typed = m.caseDetails?.date
+  const filing = typeof typed === 'string' ? readWrittenDate(typed) : null
+  const rows = printsListOfDates(definitionFor(document), template) ? printedChronology(m) : []
+  let latest: string | null = null
+  rows.forEach((entry, at) => {
+    const date = rowDate(entry)
+    if (date === null) return
+    const place = `List of dates, row ${String(at + 1)}`
+    const after = filing !== null && date > filing
+    const disorder = latest !== null && date < latest
+    if (disorder || after) {
+      out.push(noteOf(document, 'date_order', place, 'list_of_dates', entry.id,
+        disorder ? 'list_out_of_order' : 'list_after_filing', chronologyText(entry)))
+    }
+    if (latest === null || date > latest) latest = date
+  })
+  // The order the petition is against cannot be passed after the petition is filed. It is the one date of the file the
+  // advocate typed into the order itself, so the reading is exact.
+  const order = m.impugnedOrder
+  const orderDate = order !== null && order !== undefined && typeof order.date === 'string' && isIsoDate(order.date)
+    ? order.date : null
+  if (filing !== null && orderDate !== null && orderDate > filing) {
+    out.push(noteOf(document, 'date_order', 'Impugned order', IMPUGNED_ORDER_PLACE, null, 'order_after_filing',
+      `${orderDate}\u001f${order?.reference ?? ''}\u001f${order?.text ?? ''}`))
+  }
+  if (filing === null) return out
+  // A sentence of the paper that puts a hearing or an order after the filing date, and a licence, a lease or a stay
+  // said to run till a day that is already past, are dates that cannot be right in a paper filed on that day.
+  for (const printed of printedTexts(m, document, template)) {
+    for (const sentence of sentencesOf(printed.text)) {
+      const plain = asciiDigits(sentence)
+      const dates = datesOf(sentence)
+      if (dates.length === 0) continue
+      const allAfter = dates.every((date) => date > filing)
+      const anyBefore = dates.some((date) => date < filing)
+      if (allAfter && A_PROCEEDING.test(plain) && !FOR_LATER.test(plain)) {
+        out.push(noteOf(document, 'date_order', printed.place, printed.sectionId, printed.itemId,
+          'hearing_after_filing', printed.text))
+        continue
+      }
+      if (anyBefore && STILL_VALID.test(plain) && VALID_TILL.test(plain) && VALID_THING.test(plain)) {
+        out.push(noteOf(document, 'date_order', printed.place, printed.sectionId, printed.itemId,
+          'valid_ended', printed.text))
+      }
+    }
+  }
+  return out
+}
+
+const partyNotes = (m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null): Draft[] => {
+  const out: Draft[] = []
+  const register = [...realParties(m.parties)].sort(byRegisterOrder)
+  const petitioners = register.filter((party) => party.role === 'petitioner' && party.name.trim() !== '')
+  const one = petitioners.length === 1
+  // A printed place for a party, from the texts this file really prints: a name the file never prints is never a note.
+  const partyIds = new Set(register.map((party) => party.id))
+  const printedNames = new Set(printedTexts(m, document, template)
+    .map((printed) => printed.itemId).filter((id) => partyIds.has(id)))
+  const places = placesOf(m, document, template)
+  for (const place of places) {
+    for (const text of place.texts) {
+      // The party count is spoken about in the paper's prose, so a name stands no place for it.
+      if (place.sectionId === 'cause_title' && printedNames.has(place.itemId)) continue
+      if (one && speaksOfPetitioners(text)) {
+        out.push(noteOf(document, 'party_count', place.place, place.sectionId, place.itemId, 'one_petitioner', text))
+        continue
+      }
+      if (!one && speaksOfOnePetitioner(text)) {
+        out.push(noteOf(document, 'party_count', place.place, place.sectionId, place.itemId, 'many_petitioners', text))
+      }
+    }
+  }
+  register.forEach((party, at) => {
+    const shown = PRINTED_ROLES.includes(party.role) && party.name.trim() !== ''
+    if (!shown || !printedNames.has(party.id)) return
+    const address = typeof party.address === 'string' ? party.address.trim() : ''
+    if (address !== '') return
+    out.push(noteOf(document, 'party_address', `Party register, row ${String(at + 1)}`, PARTY_REGISTER_PLACE, party.id,
+      'party_address', `${party.name}\u001f${address}`))
+  })
+  return out
+}
+
+/** Every note this paper gives, before the advocate's own records are taken into account. */
+const allNotes = (input: NotesBeforeDownloadInput): Draft[] => {
+  const m = input.matter
+  // A body damaged by hand is no reason to fail: nothing is read from a shape this file cannot read, and the download
+  // goes on exactly as it did before.
+  if (!readable(m)) return []
+  return [
+    ...partNotes(m, input.document, input.template),
+    ...referenceNotes(m, input.document, input.template),
+    ...dateFormNotes(m, input.document, input.template),
+    ...dateOrderNotes(m, input.document, input.template),
+    ...partyNotes(m, input.document, input.template),
+  ]
+}
+
+// The shape every reader below relies on: a list of parties, a record of sections and a list of rows. A body that is
+// not one is not read at all.
+const readable = (m: MatterBodyV1): boolean => {
+  if (typeof m !== 'object' || m === null) return false
+  const raw = m as unknown as Record<string, unknown>
+  const isRecord = (value: unknown): boolean => typeof value === 'object' && value !== null && !Array.isArray(value)
+  const rows = raw.chronology === undefined || Array.isArray(raw.chronology)
+  return Array.isArray(raw.parties) && isRecord(raw.sections) && rows
+}
+
+// ---- the advocate's own record: "leave it" -----------------------------------------------------------------------
+
+/** Where a draft keeps the notes the advocate left. Absent on every draft made before this piece. */
+export const LEFT_NOTES_KEY = 'notesLeftBeforeDownload'
+
+const PLACE_SEPARATOR = '\u001f'
+const KEY_TEXT = /^[\w.@#|/ -]{1,300}$/u
+const FINGERPRINT = /^[0-9a-f]{16}$/
+
+const entryOf = (key: string, fingerprint: string): string => `${key}${PLACE_SEPARATOR}${fingerprint}`
+
+/** The records one draft holds. A damaged entry is dropped: it never blocks opening the draft. */
+export const readLeftNotes = (m: MatterBodyV1): string[] => {
+  const raw = (m as unknown as Record<string, unknown>)[LEFT_NOTES_KEY]
+  if (!Array.isArray(raw)) return []
+  const out: string[] = []
+  for (const entry of raw) {
+    if (typeof entry !== 'string') continue
+    const parts = entry.split(PLACE_SEPARATOR)
+    if (parts.length !== 2) continue
+    const key = parts[0] ?? ''
+    const fingerprint = parts[1] ?? ''
+    if (!KEY_TEXT.test(key) || !FINGERPRINT.test(fingerprint)) continue
+    if (!out.includes(entry)) out.push(entry)
+  }
+  return out
+}
+
+/** The body with one note left, or given back. The body is copied, never changed; nothing else is touched. */
+export const setLeftNote = (m: MatterBodyV1, key: string, fingerprint: string, left: boolean): MatterBodyV1 => {
+  const body: Record<string, unknown> = { ...(m as unknown as Record<string, unknown>) }
+  if (typeof key !== 'string' || !KEY_TEXT.test(key) || !FINGERPRINT.test(fingerprint)) return body as unknown as MatterBodyV1
+  const entry = entryOf(key, fingerprint)
+  const held = readLeftNotes(m)
+  const next = left ? (held.includes(entry) ? held : [...held, entry]) : held.filter((one) => one !== entry)
+  // A draft that has nothing left keeps no field at all, so it saves back exactly as it was.
+  if (next.length === 0) {
+    delete body[LEFT_NOTES_KEY]
+    return body as unknown as MatterBodyV1
+  }
+  Object.defineProperty(body, LEFT_NOTES_KEY, { value: next, enumerable: true, writable: true, configurable: true })
+  return body as unknown as MatterBodyV1
+}
+
+/** True when the advocate left this very note against this very text. A changed text carries another fingerprint. */
+export const noteIsLeft = (records: readonly string[], note: DownloadNote): boolean =>
+  records.includes(entryOf(note.key, note.fingerprint))
+
+/**
+ * The notes of one paper, the ones the advocate left against the text as it stands now left out. A note left against
+ * an older text comes back: the record is remembered by the fingerprint of the words it was read in.
+ */
+export const notesBeforeDownload = (input: NotesBeforeDownloadInput): DownloadNote[] => {
+  const left = Array.isArray(input.left) ? input.left : []
+  const out: DownloadNote[] = []
+  const seen = new Set<string>()
+  for (const note of allNotes(input)) {
+    const id = entryOf(note.key, note.fingerprint)
+    if (seen.has(id) || left.includes(id)) continue
+    seen.add(id)
+    out.push(note)
+  }
+  return out
+}

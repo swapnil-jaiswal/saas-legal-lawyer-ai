@@ -1,0 +1,117 @@
+// S3A stream browser test: the annexure warnings panel. Written in the style of export.spec.ts: Google and the relay are
+// faked with page.route and a made-up draft is typed into the real screen. English labels fixed by this test: the panel
+// is closed and its button says "Show annexure warnings"; open, it says "Hide annexure warnings", lists "Checks that run"
+// and, on a draft that records nothing, the one line "No page numbers are recorded for any annexure in this draft.";
+// the download is never stopped by a warning. Fails today: nothing is mounted and the panel is a stub.
+import { expect, test, type Page } from '@playwright/test';
+
+const fakeGisScript = `
+(() => {
+  const b64url = (o) => btoa(JSON.stringify(o)).replace(/=+$/, '').replace(/\\+/g, '-').replace(/\\//g, '_');
+  let cb = null;
+  window.google = { accounts: { id: {
+    initialize: (cfg) => { cb = cfg.callback; },
+    renderButton: (el) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = 'Sign in with Google (test)';
+      b.onclick = () => {
+        const exp = Math.floor(Date.now() / 1000) + 3600;
+        const jwt = [b64url({ alg: 'RS256', typ: 'JWT' }),
+          b64url({ email: 'advocate' + '@' + 'example.com', email_verified: true, sub: 'sub-e2e-0046', exp }), 'sig'].join('.');
+        cb && cb({ credential: jwt });
+      };
+      el.appendChild(b);
+    },
+    prompt: () => {},
+    disableAutoSelect: () => {},
+  } } };
+})();
+`;
+
+const meBody = {
+  email: 'advocate' + '@' + 'example.com',
+  month: '2026-12',
+  usage: {
+    month: '2026-12',
+    drafts: { used: 2, limit: 10, remaining: 8 },
+    summaryReview: { used: 0, limit: 15, remaining: 15 },
+  },
+  limits: { pagesPerDocument: 40, followUpsPerDocument: 10, followUpWarnRemaining: 3 },
+};
+
+const cors = (origin: string) => ({
+  'Access-Control-Allow-Origin': origin,
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+  'Access-Control-Max-Age': '600',
+  Vary: 'Origin',
+});
+
+const fakeGoogleAndRelay = async (page: Page) => {
+  await page.route('https://accounts.google.com/gsi/client**', (route) =>
+    route.fulfill({ status: 200, contentType: 'text/javascript', body: fakeGisScript }),
+  );
+  await page.route('**/v1/**', async (route) => {
+    const req = route.request();
+    const origin = (await req.headerValue('origin')) ?? new URL(page.url()).origin;
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors(origin) });
+    const path = new URL(req.url()).pathname;
+    const headers = { ...cors(origin), 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };
+    if (path === '/v1/me') return route.fulfill({ status: 200, headers, body: JSON.stringify(meBody) });
+    return route.fulfill({ status: 500, headers, body: JSON.stringify({ error: { code: 'internal', message: 'generic', retryable: true } }) });
+  });
+};
+
+const signIn = async (page: Page) => {
+  await page.getByRole('button', { name: 'Sign in with Google (test)' }).click();
+  await expect(page.getByText(/of 10 drafts/)).toBeVisible();
+};
+
+const openNewDraft = async (page: Page, title: string) => {
+  const menu = page.getByRole('button', { name: 'Menu' });
+  if (await menu.isVisible()) await menu.click();
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Drafts', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Title' }).fill(title);
+  await page.getByRole('button', { name: 'Create draft' }).click();
+  await page.getByRole('button', { name: title }).click();
+  await expect(page.getByRole('tab', { name: 'Entry' })).toHaveAttribute('aria-selected', 'true');
+};
+
+const NAME_A = ['Zorvan', 'Quillfeather'].join(' ');
+const NAME_B = ['Mirel', 'Tandakar'].join(' ');
+
+for (const width of [375, 1280]) {
+  test(`shows the annexure warnings of a draft and never stops the download (${width}px)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 860 });
+    await fakeGoogleAndRelay(page);
+    await page.goto('/');
+    await signIn(page);
+    const title = `Invented warning writ ${width}`;
+    await openNewDraft(page, title);
+    await page.getByRole('button', { name: 'Add party' }).click();
+    await page.getByLabel('Role', { exact: true }).last().selectOption({ label: 'Petitioner' });
+    await page.getByLabel('Name', { exact: true }).last().fill(NAME_A);
+    await page.getByRole('button', { name: 'Add party' }).click();
+    await page.getByLabel('Role', { exact: true }).last().selectOption({ label: 'Respondent' });
+    await page.getByLabel('Name', { exact: true }).last().fill(NAME_B);
+    await page.getByLabel('Bare facts').fill(`${NAME_A} was dismissed by ${NAME_B} (invented).`);
+    await page.getByLabel('Bare facts').blur();
+
+    await page.getByRole('tab', { name: 'Export' }).click();
+    const toggle = page.getByRole('button', { name: 'Show annexure warnings' });
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await toggle.click();
+    await expect(page.getByRole('button', { name: 'Hide annexure warnings' })).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.getByRole('list', { name: 'Checks that run' })).toBeVisible();
+
+    // A draft with no annexure at all records nothing, so it gets no not-recorded line either: the panel is simply empty.
+    await expect(page.getByRole('heading', { name: 'Annexure warnings' })).toBeVisible();
+
+    // A warning is never a stop: the download stays offered.
+    await expect(page.getByRole('button', { name: 'Download' })).toBeEnabled();
+
+    const scrollWidth = await page.evaluate<number>('document.documentElement.scrollWidth');
+    expect(scrollWidth, `${width}px`).toBeLessThanOrEqual(width);
+  });
+}

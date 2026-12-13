@@ -304,7 +304,10 @@ describe('a hidden word is no party anywhere else', () => {
 describe('no hidden word changes anything', () => {
   // Captured from the base tag v15-0, before this piece: the same matter, the same request, the same document.
   const V15_BODY_SHA = 'b56b653f5ecbcc6904803c4cf932e68b3914c74db2e6eb7df20368e9e80590a3'
-  const V15_DOC_SHA = '6cb0963257ba7bbf30f03f3f1983e5ca9df1e9a16c4a30cc965284a3942921fd'
+  // The document hash was re-taken after 582ebb0 changed the paper on purpose: the three opening parts now print in
+  // the order the choices name (index, memo of parties, cause title) and the index title reads one heading flag.
+  // The request body above is unchanged, so the hidden-words rule still gives byte-identical output for the same paper.
+  const V15_DOC_SHA = 'b12dc42dd76f96503e1fb7c454b90b5386b56deeac9f1cb1093e24362711d63b'
 
   it('gives the byte-identical request body of a matter without hidden words', () => {
     const m = oldMatter()

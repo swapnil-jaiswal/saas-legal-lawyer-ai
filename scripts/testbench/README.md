@@ -1,0 +1,60 @@
+# The test bench
+
+A copy of Arzi that runs on this computer so an agent (or a person) can check features through the real screens.
+The relay is the real one — the same router, routes, ledger Durable Object, configuration and adapters as
+`apps/relay` — with only its edges replaced: sign-in, the prompts, and the two outside services. Nothing here is
+imported by the app, and `no-bench-word.test.ts` proves that neither the app's sources nor the built site hold this
+folder's name.
+
+## Run it
+
+    scripts/testbench/start.sh 5200          # site on 5202, relay on 5201, stand-ins on 5200
+    node scripts/testbench/smoke.mjs http://127.0.0.1:5202
+
+`start.sh` builds its own copy of the site with that relay's address, starts the stand-in services, the relay
+(`wrangler dev --local`, real Durable Object) and a small server for the built files, waits until all three
+answer, prints the address and stops everything when it is stopped. Each port base builds and keeps its own state
+(`${TMPDIR:-/tmp}/arzi-bench-<PORTBASE>`), so several benches run side by side; it starts from an empty ledger
+unless `TB_KEEP_STATE=1`. `HEADED=1` shows the smoke run, `TB_SHOTS=<dir>` saves screenshots and the stored draft.
+
+Nothing leaves this machine: the stand-ins listen on 127.0.0.1 only, and `relay-entry.ts` sends the two provider
+hosts there instead of the internet. No real key, prompt or case is anywhere in the folder.
+
+The built files are served by `site.mjs` rather than by vite's own preview, because two preview servers cannot
+share one project folder, and two benches must be able to run at once.
+
+## Signing in
+
+Three made-up people, chosen by the token the site sends: `testbench-a` and `testbench-b` are approved, and
+`testbench-stranger` signs in and is then refused by the allow-list. All three use `advocate@example.com`; the
+account id (`sub`) is what tells them apart, so each keeps its own meter.
+
+`signin.mjs` is a Playwright helper. `openApp(browser, siteUrl, 'a')` answers Google's script locally, signs in
+through the app's own path and gives back `{ page, escaped }`; `prepare(...)` stops before the click, so
+`signInExpectingRefusal(page)` can prove the stranger is refused; `screenshot(page, folder, name)` writes a
+full-page PNG; `saveDraft(page, folder, title)` writes one stored draft out of the browser's own IndexedDB as JSON.
+
+## Magic words
+
+Typed in the advocate's own text (the bare facts, usually), each makes one case happen in the stand-in services:
+
+| word | what comes back |
+| --- | --- |
+| `TB401` | the service refuses the key: the app shows the model-settings message |
+| `TB429` | the service is busy: the app asks for a few minutes |
+| `TB500` | the service failed: the app says the model could not answer |
+| `TBTIMEOUT` | the service is slower than the relay's 1.5 s: the app says it took too long |
+| `TBREFUSE` | a refusal with no output at all, which is the one free refusal |
+| `TBCUT` | an answer cut off by the output limit, marked truncated |
+| `TBSUM` | a sum the advocate never entered, which the money check should doubt |
+| `TBCITE` | a citation to an authority that does not exist |
+| `TBQUOTE` | a quotation that is not in the text it points at |
+| `TBEMPTY` | (in a search) no judgment, the definite miss |
+
+`answers.mjs` holds every answer, so a unit test asks for each case directly without a socket;
+`answers.test.ts` is that test and `smoke.mjs` drives the four that a screen shows.
+
+## Word files
+
+Test agents never start Microsoft Word or PowerShell: each start of Word writes about 80 MB of logs on drive C:. Check
+a downloaded .docx by its size and its XML (it is a zip file). Word itself runs once for each release, by the lead.

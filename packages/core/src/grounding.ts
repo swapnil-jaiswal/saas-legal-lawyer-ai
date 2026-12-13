@@ -155,7 +155,7 @@ const MONTH_PATTERN = Object.keys(MONTH_NUMBER).sort((a, b) => b.length - a.leng
 const DAYS_IN_MONTH: readonly number[] = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
 
 // A date as it means, with a part left out when the text leaves it out: a year-less or day-less date says less.
-interface ParsedDate { day: number | null; month: number; year: number | null }
+export interface ParsedDate { day: number | null; month: number; year: number | null }
 
 const isLeap = (year: number): boolean => (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0
 
@@ -206,7 +206,7 @@ const MONTH = `(${MONTH_PATTERN})`
 
 // The text as one spelling: letters decomposed, nukta and joiners dropped, Devanagari digits as Arabic digits. Only
 // the reading uses this copy; the text that came in is never rewritten, and no place in it is ever quoted back.
-const plainForReading = (text: string): string => text.normalize('NFD')
+export const plainForReading = (text: string): string => text.normalize('NFD')
   .replace(/\u200C/g, '').replace(/\u200D/g, '').replace(/\u093C/g, '')
   .replace(/[\u0966-\u096F]/g, (digit) => String(digit.charCodeAt(0) - 0x0966))
 
@@ -312,9 +312,13 @@ const UNREADABLE_DATE = new RegExp(`\\b${MONTH}\\.?(?:\\s+(?:of|the))?[^0-9A-Za-
 // by an ordinary number with a space between keeps its own reading.
 const HALF_READ_DATE = /^[^0-9A-Za-z\s]{0,3}\d{4}\b/
 
+// A stated date with the words it is written in, so a check can quote the fact back to the advocate as it reads
+// (factDetails.ts). `datesIn` is this reading with the writing dropped, kept for grounding and consistency.ts.
+export interface StatedDate { date: ParsedDate | null; written: string }
+
 // The dates a text states, longest written form first so a date is never read twice or in halves. A null entry is
 // a written date no calendar holds. The text is folded once, so one reading serves every keyboard and both scripts.
-const datesIn = (raw: string): (ParsedDate | null)[] => {
+export const statedDates = (raw: string): StatedDate[] => {
   const text = plainForReading(raw)
   const spans: { start: number; end: number; read: DateSource['read']; match: RegExpExecArray }[] = []
   for (const source of DATE_SOURCES) {
@@ -324,7 +328,7 @@ const datesIn = (raw: string): (ParsedDate | null)[] => {
   }
   spans.sort((a, b) => (b.end - b.start) - (a.end - a.start))
   const covered = new Uint8Array(text.length)
-  const dates: (ParsedDate | null)[] = []
+  const stated: StatedDate[] = []
   for (const span of spans) {
     // Prose that only looks like a number is dropped before it takes up space, so it hides no real date.
     const date = span.read(span.match, text)
@@ -332,17 +336,20 @@ const datesIn = (raw: string): (ParsedDate | null)[] => {
     if (covered.subarray(span.start, span.end).some((mark) => mark === 1)) continue
     covered.fill(1, span.start, span.end)
     // A date that runs into a further four-digit year was read in half, so nothing about its year is known.
-    dates.push(date !== null && HALF_READ_DATE.test(text.slice(span.end, span.end + 7)) ? null : date)
+    const written = collapse(text.slice(span.start, span.end))
+    stated.push({ date: date !== null && HALF_READ_DATE.test(text.slice(span.end, span.end + 7)) ? null : date, written })
   }
   for (const match of text.matchAll(UNREADABLE_DATE)) {
     const start = match.index
     const end = start + match[0].length
     if (covered.subarray(start, end).some((mark) => mark === 1)) continue
     covered.fill(1, start, end)
-    dates.push(null)
+    stated.push({ date: null, written: collapse(match[0]) })
   }
-  return dates
+  return stated
 }
+
+const datesIn = (raw: string): (ParsedDate | null)[] => statedDates(raw).map((stated) => stated.date)
 
 // A fact holds a stated date when every part the paragraph states agrees with it. A year-less date needs the day
 // and the month; a day-less one needs the month and the year.
@@ -778,6 +785,20 @@ const readText = (raw: string): TextReading => {
   for (const span of spans) values.add(Math.round(span.value * 100))
   return { values, speaksUnread: speaksUnread(text, tokens, spans), money: spans.some((span) => span.cls !== 'C') }
 }
+
+// ---- the readers a detail check uses (factDetails.ts) ----------------------------------------------------------
+// One fact and one drafted paragraph are compared by value, never by spelling, so the same two readings serve both
+// sides: a sum as it means, in paise, with the words it is written in; every figure a text holds, whatever class it is.
+
+/** The sums a text states (a figure with a money mark, a '/-', a scale word or a sum in words), each with its words. */
+export const statedSums = (raw: string): { value: number; written: string }[] => {
+  const { text, spans } = readAmounts(raw)
+  return spans.filter((span) => span.cls !== 'C')
+    .map((span) => ({ value: Math.round(span.value * 100), written: collapse(text.slice(span.start, span.end)) }))
+}
+
+/** Every figure a text holds, in paise, whatever class it is: the side that may hold a fact's sum by its value. */
+export const figureValues = (raw: string): Set<number> => readText(raw).values
 
 // The doubtful figures of a paragraph that no text holds, as they are written, less the two that are plainly no
 // question: a '/-' closed by a labelled number, and a lakh or crore that counts people or a measure.
