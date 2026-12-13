@@ -77,6 +77,8 @@ const walkTo = async (page: Page, name: RegExp, opts: { key?: 'Tab' | 'Shift+Tab
 
 /** Signs in with the keyboard only: the fake Google button is the first stop and Enter opens the account. */
 const signInByKeyboard = async (page: Page): Promise<void> => {
+  // The button is drawn once the sign-in script has answered; a Tab pressed before that has nowhere to go.
+  await expect(page.getByRole('button', { name: 'Sign in with Google (test)' })).toBeVisible();
   await walkTo(page, /^button "Sign in with Google \(test\)"$/, { max: 5 });
   await page.keyboard.press('Enter');
   await expect(page.getByText(/of 10 drafts/)).toBeVisible();
