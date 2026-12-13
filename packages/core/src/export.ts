@@ -5,7 +5,10 @@ import type { IsoDate } from './types';
 import type { CourtTemplateV1, DefectCheck } from './courtFormat';
 
 export type StandardPartId = 'index' | 'cause_title' | 'memo_of_parties' | 'earlier_proceedings' | 'alternative_remedy'
-  | 'advocate_block' | 'verification_block' | 'stay_title';
+  | 'advocate_block' | 'verification_block' | 'stay_title'
+  // Lines of template wording set inside a drafted section; each prints nothing when its block is absent from the
+  // template. affidavit_opening and deponent_signature go in the affidavit, prayer_lead under the prayer heading.
+  | 'affidavit_opening' | 'deponent_signature' | 'prayer_lead';
 // Wording of every part comes from template.parts; values for placeholders from PartValues. A missing value leaves
 // the placeholder in place and adds a placeholder_missing warning; nothing is guessed.
 export interface PartValues { advocateName: string | null; advocateEnrolment: string | null; place: string | null;

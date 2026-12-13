@@ -18,7 +18,12 @@ export type DocBlock = DocParagraph | DocTable | DocPageBreak;
 export interface DocSection { id: string; sectionId: SectionId | null; part: string | null; startOnNewPage: boolean; blocks: readonly DocBlock[] }
 
 export type ExportWarningCode = 'template_unconfirmed' | 'template_fallback' | 'index_pages_by_field' | 'annexure_gap'
-  | 'ref_missing' | 'placeholder_missing' | 'section_missing' | 'section_not_printed' | 'revision_missing';
+  | 'ref_missing' | 'placeholder_missing' | 'section_missing' | 'section_not_printed' | 'revision_missing'
+  // earlier_petition_unset: the advocate has not chosen whether an earlier petition was filed, so no declaration
+  // prints. earlier_petition_conflict: the choice and the record disagree ('none_filed' with an earlier case recorded,
+  // or 'filed' with nothing recorded), so no declaration prints. verification_empty: nothing sworn is held for the
+  // verification, so neither its heading nor its lines print.
+  | 'earlier_petition_unset' | 'earlier_petition_conflict' | 'verification_empty';
 export interface ExportWarning { code: ExportWarningCode; detail: string | null }   // detail: a path or id, never matter text
 export interface CaseDocument { kind: 'case-document'; version: 1; document: DocumentId; title: string;
   templateId: string; templateRevision: number; paperSize: PaperSize; sections: readonly DocSection[];

@@ -161,6 +161,15 @@ export const appendRevision: AppendRevisionFn = (m, sectionId, paragraphs, meta)
     sectionId, status: 'drafted', currentRev: rev, staleBecause: null, revisions } } }
 }
 
+// The last paragraph that prints text: the closing prayer of a section whose rule sets lastUnnumbered. A paragraph
+// with blank text is not the prayer, so it stays where it is and the search goes on above it.
+const lastPrinted = (paragraphs: readonly { id: string; text: string }[]): number => {
+  for (let index = paragraphs.length - 1; index >= 0; index -= 1) {
+    if ((paragraphs[index]?.text ?? '').trim() !== '') return index
+  }
+  return -1
+}
+
 // Numbering groups for one document, taken from the template alone. Sections the template does not number, or
 // that have no draft yet, take no part.
 export const numberingInput: NumberingInputFn = (m, doc, template: CourtTemplate) => {
@@ -172,7 +181,13 @@ export const numberingInput: NumberingInputFn = (m, doc, template: CourtTemplate
     if (!rule) continue
     const rev = currentRevision(m, spec.id)
     if (!rev || rev.paragraphs.length === 0) continue
-    const section = { sectionId: spec.id, paragraphs: rev.paragraphs.map((p) => ({ id: p.id, text: p.text })) }
+    const all = rev.paragraphs.map((p) => ({ id: p.id, text: p.text }))
+    // lastUnnumbered: the closing prayer takes no number, so it stays out of the map the screen and the file read
+    // and both print it without a label. A section that is only that paragraph is left out whole.
+    const last = rule.lastUnnumbered === true ? lastPrinted(all) : -1
+    const paragraphs = last < 0 ? all : [...all.slice(0, last), ...all.slice(last + 1)]
+    if (paragraphs.length === 0) continue
+    const section = { sectionId: spec.id, paragraphs }
     const group = byGroup.get(rule.group)
     if (group) group.sections.push(section)
     else {

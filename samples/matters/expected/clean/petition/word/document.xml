@@ -5,7 +5,6 @@
       <w:pPr>
         <w:pStyle w:val="Heading"/>
         <w:keepNext/>
-        <w:pageBreakBefore/>
         <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
         <w:jc w:val="center"/>
       </w:pPr>
@@ -132,7 +131,7 @@
                 <w:b/>
               </w:rPr>
               <w:t>
-                MEMO OF PARTIES
+                LIST OF DATES AND EVENTS
               </w:t>
             </w:r>
           </w:p>
@@ -157,7 +156,7 @@
               <w:pStyle w:val="Cell"/>
               <w:jc w:val="center"/>
             </w:pPr>
-            <w:fldSimple w:instr=" PAGEREF memo_of_parties_start \h ">
+            <w:fldSimple w:instr=" PAGEREF list_of_dates_heading \h ">
               <w:r>
                 <w:t xml:space="preserve">
                   ·
@@ -201,7 +200,7 @@
                 <w:b/>
               </w:rPr>
               <w:t>
-                LIST OF DATES AND EVENTS
+                MEMO OF PARTIES
               </w:t>
             </w:r>
           </w:p>
@@ -226,7 +225,7 @@
               <w:pStyle w:val="Cell"/>
               <w:jc w:val="center"/>
             </w:pPr>
-            <w:fldSimple w:instr=" PAGEREF list_of_dates_heading \h ">
+            <w:fldSimple w:instr=" PAGEREF memo_of_parties_start \h ">
               <w:r>
                 <w:t xml:space="preserve">
                   ·
@@ -408,75 +407,6 @@
                 <w:b/>
               </w:rPr>
               <w:t>
-                VERIFICATION
-              </w:t>
-            </w:r>
-          </w:p>
-        </w:tc>
-        <w:tc>
-          <w:tcPr>
-            <w:tcW w:w="750" w:type="pct"/>
-          </w:tcPr>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Cell"/>
-              <w:jc w:val="center"/>
-            </w:pPr>
-          </w:p>
-        </w:tc>
-        <w:tc>
-          <w:tcPr>
-            <w:tcW w:w="1000" w:type="pct"/>
-          </w:tcPr>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Cell"/>
-              <w:jc w:val="center"/>
-            </w:pPr>
-            <w:fldSimple w:instr=" PAGEREF verification_start \h ">
-              <w:r>
-                <w:t xml:space="preserve">
-                  ·
-                </w:t>
-              </w:r>
-            </w:fldSimple>
-          </w:p>
-        </w:tc>
-      </w:tr>
-      <w:tr>
-        <w:tc>
-          <w:tcPr>
-            <w:tcW w:w="500" w:type="pct"/>
-          </w:tcPr>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Cell"/>
-              <w:jc w:val="center"/>
-            </w:pPr>
-            <w:r>
-              <w:rPr>
-                <w:b/>
-              </w:rPr>
-              <w:t>
-                6
-              </w:t>
-            </w:r>
-          </w:p>
-        </w:tc>
-        <w:tc>
-          <w:tcPr>
-            <w:tcW w:w="2750" w:type="pct"/>
-          </w:tcPr>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Cell"/>
-              <w:jc w:val="left"/>
-            </w:pPr>
-            <w:r>
-              <w:rPr>
-                <w:b/>
-              </w:rPr>
-              <w:t>
                 Made-up cancellation order
               </w:t>
             </w:r>
@@ -516,139 +446,19 @@
     </w:tbl>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Body"/>
-        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
-        <w:ind w:firstLine="720"/>
-        <w:jc w:val="center"/>
-      </w:pPr>
-      <w:bookmarkStart w:id="1" w:name="cause_title_start"/>
-      <w:r>
-        <w:t>
-          __________
-        </w:t>
-      </w:r>
-      <w:bookmarkEnd w:id="1"/>
-    </w:p>
-    <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Body"/>
-        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
-        <w:ind w:firstLine="720"/>
-        <w:jc w:val="center"/>
-      </w:pPr>
-      <w:r>
-        <w:t>
-          __________
-        </w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Body"/>
-        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
-        <w:ind w:firstLine="720"/>
-        <w:jc w:val="center"/>
-      </w:pPr>
-      <w:r>
-        <w:t>
-          __________
-        </w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Body"/>
-        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
-        <w:ind w:firstLine="720"/>
-        <w:jc w:val="center"/>
-      </w:pPr>
-      <w:r>
-        <w:t>
-          Petitioner: Zorvan Quillfeather
-        </w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Body"/>
-        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
-        <w:ind w:firstLine="720"/>
-        <w:jc w:val="center"/>
-      </w:pPr>
-      <w:r>
-        <w:t>
-          Versus
-        </w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Body"/>
-        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
-        <w:ind w:firstLine="720"/>
-        <w:jc w:val="center"/>
-      </w:pPr>
-      <w:r>
-        <w:t>
-          Respondent: Mirel Tandakar
-        </w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:pPr>
         <w:pStyle w:val="Heading"/>
         <w:keepNext/>
+        <w:pageBreakBefore/>
         <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
         <w:jc w:val="center"/>
       </w:pPr>
-      <w:bookmarkStart w:id="2" w:name="memo_of_parties_start"/>
-      <w:r>
-        <w:t>
-          MEMO OF PARTIES
-        </w:t>
-      </w:r>
-      <w:bookmarkEnd w:id="2"/>
-    </w:p>
-    <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Body"/>
-        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
-        <w:ind w:firstLine="720"/>
-        <w:jc w:val="left"/>
-      </w:pPr>
-      <w:r>
-        <w:t>
-          Zorvan Quillfeather
-        </w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Body"/>
-        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
-        <w:ind w:firstLine="720"/>
-        <w:jc w:val="left"/>
-      </w:pPr>
-      <w:r>
-        <w:t>
-          Mirel Tandakar
-        </w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Heading"/>
-        <w:keepNext/>
-        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
-        <w:jc w:val="center"/>
-      </w:pPr>
-      <w:bookmarkStart w:id="3" w:name="list_of_dates_heading"/>
+      <w:bookmarkStart w:id="1" w:name="list_of_dates_heading"/>
       <w:r>
         <w:t>
           LIST OF DATES AND EVENTS
         </w:t>
       </w:r>
-      <w:bookmarkEnd w:id="3"/>
+      <w:bookmarkEnd w:id="1"/>
     </w:p>
     <w:tbl>
       <w:tblPr>
@@ -715,6 +525,194 @@
       <w:pPr>
         <w:pStyle w:val="Heading"/>
         <w:keepNext/>
+        <w:pageBreakBefore/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:jc w:val="center"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="2" w:name="memo_of_parties_start"/>
+      <w:r>
+        <w:t>
+          MEMO OF PARTIES
+        </w:t>
+      </w:r>
+      <w:bookmarkEnd w:id="2"/>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="left"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          1. Zorvan Quillfeather
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="right"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          …Petitioner(s)
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="center"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          VERSUS
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="left"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          1. Mirel Tandakar
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="right"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          …Respondent(s)
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:pageBreakBefore/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="center"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="3" w:name="cause_title_start"/>
+      <w:r>
+        <w:t>
+          __________
+        </w:t>
+      </w:r>
+      <w:bookmarkEnd w:id="3"/>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="center"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          __________
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="center"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          __________
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="left"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          1. Zorvan Quillfeather
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="right"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          …Petitioner(s)
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="center"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          VERSUS
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="left"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          1. Mirel Tandakar
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="right"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          …Respondent(s)
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Heading"/>
+        <w:keepNext/>
         <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
         <w:jc w:val="center"/>
       </w:pPr>
@@ -770,6 +768,7 @@
       <w:pPr>
         <w:pStyle w:val="Heading"/>
         <w:keepNext/>
+        <w:pageBreakBefore/>
         <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
         <w:jc w:val="center"/>
       </w:pPr>
@@ -780,6 +779,19 @@
         </w:t>
       </w:r>
       <w:bookmarkEnd w:id="7"/>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="both"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          I, __________, aged about __________ years, __________, resident of __________, the deponent, do hereby solemnly affirm and state as under:
+        </w:t>
+      </w:r>
     </w:p>
     <w:p>
       <w:pPr>
@@ -803,15 +815,28 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Heading"/>
-        <w:keepNext/>
+        <w:pStyle w:val="Body"/>
         <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
-        <w:jc w:val="center"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="right"/>
       </w:pPr>
-      <w:bookmarkStart w:id="9" w:name="verification_start"/>
       <w:r>
         <w:t>
-          VERIFICATION
+          DEPONENT
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="right"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="9" w:name="advocate_block_start"/>
+      <w:r>
+        <w:t>
+          __________
         </w:t>
       </w:r>
       <w:bookmarkEnd w:id="9"/>
@@ -821,60 +846,6 @@
         <w:pStyle w:val="Body"/>
         <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
         <w:ind w:firstLine="720"/>
-        <w:jc w:val="left"/>
-      </w:pPr>
-      <w:r>
-        <w:t>
-          __________
-        </w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Body"/>
-        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
-        <w:ind w:firstLine="720"/>
-        <w:jc w:val="left"/>
-      </w:pPr>
-      <w:r>
-        <w:t>
-          __________
-        </w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Body"/>
-        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
-        <w:ind w:firstLine="720"/>
-        <w:jc w:val="left"/>
-      </w:pPr>
-      <w:r>
-        <w:t>
-          __________
-        </w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Body"/>
-        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
-        <w:ind w:firstLine="720"/>
-        <w:jc w:val="right"/>
-      </w:pPr>
-      <w:bookmarkStart w:id="10" w:name="advocate_block_start"/>
-      <w:r>
-        <w:t>
-          __________
-        </w:t>
-      </w:r>
-      <w:bookmarkEnd w:id="10"/>
-    </w:p>
-    <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Body"/>
-        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
-        <w:ind w:firstLine="720"/>
         <w:jc w:val="right"/>
       </w:pPr>
       <w:r>
@@ -905,7 +876,7 @@
       </w:pPr>
       <w:r>
         <w:t>
-          __________
+          Place: __________
         </w:t>
       </w:r>
     </w:p>
@@ -918,7 +889,7 @@
       </w:pPr>
       <w:r>
         <w:t>
-          __________
+          Date: __________
         </w:t>
       </w:r>
     </w:p>

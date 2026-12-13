@@ -6,12 +6,13 @@ This page is about the register of parties, and about what the app hides before 
 
 The register sits on the "Entry" tab. It carries one line of its own: "Every name and alias here is always masked in anything sent out.".
 
-Each party has four fields.
+Each party has seven fields.
 
 - "Name": the name as the cause title should print it.
 - "Aliases": every other way that party is written in the order or the facts.
 - "Role": "Petitioner", "Respondent", "Proforma respondent", "Deponent" or "Other person".
 - "Description": a short note for you, such as the office the person holds.
+- "Age", "Parentage (for example son of ...)" and "Address": fill these in for the deponent. They print in the opening line of the affidavit and nowhere else, and they never leave your browser for a draft.
 
 Press "Add party" for the next one. "Move up" and "Move down" set the order of the parties, and "Remove" takes one away. With no party added you see "No parties yet".
 

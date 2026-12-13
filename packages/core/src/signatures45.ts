@@ -15,7 +15,8 @@ import type { ErrorCode } from './api';
 export type ParseCourtTemplateFn = (raw: unknown) => TemplateLoadResult;
 export type LoadCatalogueFn = (raws: readonly unknown[]) => TemplateCatalogue;            // invalid data is rejected, never patched
 export type UnconfirmedPathsFn = (t: CourtTemplateV1) => string[];                         // sorted leaf paths whose covering provenance is not confirmed
-// Unknown or missing id → the catalogue's default id with usedFallback true; no valid template at all → null (export blocked).
+// No id (the matter names none) → the default template with usedFallback false: absent selects the default, which is not
+// a fallback. An id the catalogue does not hold → the default with usedFallback true; no valid template at all → null.
 export type ResolveTemplateFn = (id: string | undefined, c: TemplateCatalogue, defaultId: string) => { template: CourtTemplateV1; usedFallback: boolean } | null;
 export type PaperSpecFn = (t: CourtTemplateV1, size: T.PaperSize) => { widthMm: number; heightMm: number };   // throws Error('unknown paper: <size>')
 export type FillPlaceholdersFn = (line: string, values: Readonly<Record<string, string | null>>) => { text: string; missing: string[] };
@@ -27,7 +28,10 @@ export type ResolveExportRefsFn = (text: string, labels: ReadonlyMap<string, str
 // parts.ts (P4-CORE-PARTS)
 export type BuildPartFn = (id: E.StandardPartId, ctx: E.PartContext, newId: () => string) => { blocks: D.DocBlock[]; warnings: D.ExportWarning[] };
 // indexPlan.ts (P4-CORE-INDEX)
-export type BuildIndexPlanFn = (sections: readonly D.DocSection[], m: M.MatterBodyV1, t: CourtTemplateV1) => E.IndexPlan;
+// document: the file being planned. Only the petition file carries the matter's annexures, so only its index lists
+// them; absent counts as 'petition' for callers written before the stay file had its own index.
+export type BuildIndexPlanFn = (sections: readonly D.DocSection[], m: M.MatterBodyV1, t: CourtTemplateV1,
+  document?: M.DocumentId) => E.IndexPlan;
 export type BookmarkNameFn = (seed: string, taken: ReadonlySet<string>) => string;         // Word-safe: [A-Za-z][A-Za-z0-9_]{0,39}
 // buildDocument.ts (P4-CORE-DOC)
 export type BuildCaseDocumentFn = (i: { matter: M.MatterBodyV1; document: M.DocumentId; template: CourtTemplateV1;

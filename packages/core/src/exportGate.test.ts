@@ -305,11 +305,28 @@ describe('exportGate: the texts the file prints', () => {
   })
 
   it('blocks a citation in the earlier proceedings the advocate wrote out', () => {
-    const g = exportGate(input({ matter: printedMatter({ earlierProceedingRefs: ['A made-up earlier matter'],
+    const g = exportGate(input({ matter: printedMatter({ caseDetails: { ...DETAILS, earlierPetition: 'filed' }, 
+      earlierProceedingRefs: ['A made-up earlier matter'],
       interview: [{ key: 'earlier_proceedings', answer: `No petition on ${U} was filed.`, notApplicable: false,
         answeredAt: AT }] }) }))
     expect(item(g, 'citations')?.status).toBe('block')
     expect(item(g, 'citations')?.detail).toEqual(['Earlier proceedings, written answer'])
+  })
+
+  it('reads the written answer on an earlier petition exactly when the file prints it', () => {
+    const answered = (earlierPetition: 'filed' | 'none_filed' | undefined, refs: string[]): ReturnType<typeof exportGate> =>
+      exportGate(input({ matter: printedMatter({ earlierProceedingRefs: refs,
+        caseDetails: { ...DETAILS, ...(earlierPetition === undefined ? {} : { earlierPetition }) },
+        interview: [{ key: 'earlier_proceedings', answer: `The earlier petition ${U} was withdrawn.`, notApplicable: false,
+          answeredAt: AT }] }) }))
+    // Printed with no case listed beside it, and printed with one.
+    for (const refs of [[], ['A made-up earlier matter']]) {
+      expect(item(answered('filed', refs), 'citations')?.detail, String(refs.length)).toEqual(['Earlier proceedings, written answer'])
+    }
+    // No choice, or a choice the record contradicts: nothing prints, so nothing is read.
+    for (const choice of [undefined, 'none_filed'] as const) {
+      expect(item(answered(choice, []), 'citations')?.detail, String(choice)).toEqual([])
+    }
   })
 
   it('lets an earlier proceeding reference stand wherever it prints', () => {
@@ -536,7 +553,8 @@ const SPOTS: readonly Spot[] = [
     counselFor: `Zq Invented Side, per ${text}` } }) },
   { place: 'Party register, row 1, name', matter: (text) => printedMatter({ parties: [
     { ...SIDES[0]!, name: `Zorvan Quillfeather ${text}` }, SIDES[1]!] }) },
-  { place: 'Earlier proceedings, written answer', matter: (text) => printedMatter({ earlierProceedingRefs: ['A made-up earlier matter'],
+  { place: 'Earlier proceedings, written answer', matter: (text) => printedMatter({ caseDetails: { ...DETAILS, earlierPetition: 'filed' }, 
+      earlierProceedingRefs: ['A made-up earlier matter'],
     interview: [{ key: 'earlier_proceedings', answer: `No petition on ${text} was filed.`, notApplicable: false,
       answeredAt: AT }] }) },
 ]
@@ -587,7 +605,7 @@ describe('exportGate: a placeholder left in the text', () => {
   it('names each other place the same text reaches: a dated event, a case detail and an answer', () => {
     const g = exportGate(input({ matter: printedMatter({
       chronology: [row('ch-1', 'A date.'), row('ch-2', `The order reads ${takenOut}.`)],
-      caseDetails: { ...DETAILS, counselFor: `Zq Invented Side ${takenOut}` },
+      caseDetails: { ...DETAILS, counselFor: `Zq Invented Side ${takenOut}`, earlierPetition: 'filed' },
       earlierProceedingRefs: ['A made-up earlier matter'],
       interview: [{ key: 'earlier_proceedings', answer: `Nothing was filed ${takenOut}.`, notApplicable: false, answeredAt: AT }] }) }))
     // In the order the file prints them: the case details, the row of the list of dates, then the answer.
@@ -673,7 +691,7 @@ describe('exportGate: the neighbours of a placeholder and of a token', () => {
       sections: requiredSections({ grounds: section('grounds', [{ id: 'g-1', text: `As in ${marker} above.`,
         factIds: [], basis: null }]) }),
       chronology: [row('ch-1', `The order came after ${marker}.`)],
-      caseDetails: { ...DETAILS, counselFor: `Zq Invented Side, per ${marker}` },
+      caseDetails: { ...DETAILS, counselFor: `Zq Invented Side, per ${marker}`, earlierPetition: 'filed' },
       earlierProceedingRefs: ['A made-up earlier matter'],
       interview: [{ key: 'earlier_proceedings', answer: `Nothing was filed, see ${marker}.`, notApplicable: false,
         answeredAt: AT }] }) }))
@@ -772,7 +790,7 @@ describe('exportGate: a citation marker outside the paragraphs the check reads',
   it('blocks one in a cell, a detail, an annexure description and an answer, naming each place', () => {
     const g = exportGate(input({ matter: printedMatter({
       chronology: [row('ch-1', `The order was passed ${marker}.`)],
-      caseDetails: { ...DETAILS, counselFor: `Zq Invented Side ${marker}` },
+      caseDetails: { ...DETAILS, counselFor: `Zq Invented Side ${marker}`, earlierPetition: 'filed' },
       annexures: [{ id: 'an-1', label: 'Made-up 1', description: `A receipt ${marker}`, date: null, attached: true, scanned: false }],
       earlierProceedingRefs: ['A made-up earlier matter'],
       interview: [{ key: 'earlier_proceedings', answer: `Nothing was filed ${marker}.`, notApplicable: false, answeredAt: AT }] }) }))

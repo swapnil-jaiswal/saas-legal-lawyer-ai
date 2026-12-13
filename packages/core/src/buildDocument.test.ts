@@ -58,7 +58,7 @@ function deps() {
 }
 
 function build(o: { m?: MatterBodyV1; t?: CourtTemplateV1; document?: DocumentId; usedFallback?: boolean;
-  unconfirmed?: string[]; paperSize?: PaperSize; labels?: Map<string, string>;
+  unconfirmed?: string[]; paperSize?: PaperSize; labels?: Map<string, string>; deponent?: string;
   d?: { refs: ResolveExportRefsFn; part: BuildPartFn; indexPlan: BuildIndexPlanFn } } = {}): CaseDocument {
   let n = 0
   const d = o.d ?? deps()
@@ -66,7 +66,7 @@ function build(o: { m?: MatterBodyV1; t?: CourtTemplateV1; document?: DocumentId
     matter: o.m ?? matter(), document: o.document ?? 'petition', template: o.t ?? tpl(), usedFallback: o.usedFallback ?? false,
     unconfirmed: o.unconfirmed ?? [], paperSize: o.paperSize ?? 'A4', title: 'Invented petition',
     labels: o.labels ?? new Map([['f1', 'L-f1'], ['f2', 'L-f2'], ['g1', 'L-g1'], ['pr1', 'L-pr1']]),
-    values, now: NOW, newId: () => `id-${++n}`,
+    values: { ...values, deponent: o.deponent ?? null }, now: NOW, newId: () => `id-${++n}`,
   }, { refs: d.refs, part: d.part, indexPlan: d.indexPlan })
 }
 
@@ -342,7 +342,8 @@ describe('buildCaseDocument: every index target is a bookmark the file places', 
       const annexAt = t.index.columns.findIndex((c) => c.key === 'annexure')
       const rows = indexTable(doc).rows.filter((r) => !r.header)
       const annexRows = rows.filter((r) => (r.cells[annexAt]?.value as { text?: string } | undefined)?.text !== '')
-      expect(annexRows).toHaveLength(2)
+      // The annexures belong to the writ: the stay's own index lists none of them.
+      expect(annexRows).toHaveLength(document === 'petition' ? 2 : 0)
       for (const row of annexRows) expect(row.cells[pageAt]?.value).toEqual({ text: '' })
     })
   }
@@ -371,13 +372,13 @@ describe('buildCaseDocument: the drafted verification is printed, once, under th
     expect(texts.filter((x) => x === 'Invented verification paragraph.')).toHaveLength(1)
   })
 
-  it('prints the template block as it is when the matter has no verification text', () => {
+  it('prints no verification at all when the matter holds nothing sworn, and says so', () => {
     const m = fullMatter(); delete m.sections.verification
     const doc = build({ m, d: realDeps() })
-    const texts = sectionTexts(doc, 'verification')
-    expect(texts[0]).toContain('VERIFICATION')
-    expect(texts.length).toBe(4)
-    expect(texts).not.toContain('Invented verification paragraph.')
+    // Nothing sworn is held, so neither the heading nor the template's own lines print under it.
+    expect(doc.sections.some((s) => s.part === 'verification_block')).toBe(false)
+    expect(sectionTexts(doc, 'verification')).toEqual([])
+    expect(doc.warnings.filter((w) => w.code === 'verification_empty')).toEqual([{ code: 'verification_empty', detail: null }])
   })
 
   it('prints nothing twice when the drafted text repeats a template line', () => {
@@ -386,15 +387,15 @@ describe('buildCaseDocument: the drafted verification is printed, once, under th
     const doc = build({ m, d: realDeps() })
     const texts = sectionTexts(doc, 'verification')
     // The drafted paragraph is printed once, and the template's own blanks still follow it.
-    expect(texts.filter((x) => x === '__________').length).toBe(4)
+    expect(texts.filter((x) => x === '__________').length).toBe(1)   // Place and Date now carry labels (FMT contract)
   })
 
-  it('prints the template block of the stay document, whose verification slot names no section', () => {
+  it('prints no verification in the stay document, whose verification slot names no section', () => {
     const doc = build({ m: fullMatter(), document: 'stay', d: realDeps() })
-    const texts = partTexts(doc, 'verification_block')
-    expect(texts).toContain('VERIFICATION')
-    // No section of the stay document is that block, so there is no drafted text to print under it.
-    expect(texts).not.toContain('Invented verification paragraph.')
+    // The stay file names no verification section, so nothing is sworn for it and nothing prints under that heading.
+    expect(doc.sections.some((s) => s.part === 'verification_block')).toBe(false)
+    expect(partTexts(doc, 'verification_block')).toEqual([])
+    expect(doc.warnings.filter((w) => w.code === 'verification_empty')).toHaveLength(1)
   })
 })
 
@@ -657,7 +658,7 @@ describe('buildCaseDocument: a reference in a cell', () => {
 
   it('prints the number in a case detail and in a written answer', () => {
     const m = fullMatter({
-      caseDetails: { court: 'Zq Invented Court', counselFor: `Zq Invented Side, as in ${REF}` },
+      caseDetails: { court: 'Zq Invented Court', counselFor: `Zq Invented Side, as in ${REF}`, earlierPetition: 'filed' },
       earlierProceedingRefs: ['A made-up earlier matter'],
       interview: [{ key: 'earlier_proceedings', answer: `Nothing was filed, see ${REF}.`, notApplicable: false,
         answeredAt: NOW }],
@@ -714,4 +715,33 @@ describe('buildCaseDocument: the list of dates prints the fields its columns nam
       }
     })
   }
+})
+
+// ---- the template's own lines inside a drafted section, against the real template and the real parts ------------
+describe('buildCaseDocument: the wording the template sets around a drafted section', () => {
+  it('sets the prayer lead between the heading and the reliefs', () => {
+    expect(sectionTexts(build({ m: fullMatter(), d: realDeps() }), 'prayer'))
+      .toEqual(['PRAYER', 'It is, therefore, most respectfully prayed that this Hon\'ble Court may be pleased to:', 'Invented prayer.'])
+  })
+
+  it('opens and signs the affidavit around its paragraph', () => {
+    expect(sectionTexts(build({ m: fullMatter(), d: realDeps(), deponent: 'Zq Typed Deponent' }), 'affidavit'))
+      .toEqual(['AFFIDAVIT', expect.stringMatching(/^I, Zq Typed Deponent, aged about _+ years, .* solemnly affirm and state as under:$/),
+        'Invented affidavit paragraph.', 'DEPONENT'])
+  })
+
+  it('ends the printed verification with the signature, after the template lines it prints', () => {
+    const texts = sectionTexts(build({ m: fullMatter(), d: realDeps() }), 'verification')
+    expect(texts[0]).toContain('VERIFICATION')
+    expect(texts).toContain('Invented verification paragraph.')
+    expect(texts[texts.length - 1]).toBe('DEPONENT')
+  })
+
+  it('sets no line around a stay affidavit with no paragraph of its own', () => {
+    const m = fullMatter(); delete m.sections.stay_affidavit
+    const doc = build({ m, document: 'stay', d: realDeps() })
+    const texts = doc.sections.flatMap((s) => (s.sectionId === 'stay_affidavit' ? [s.blocks.length] : []))
+    expect(texts).toEqual([])
+    expect(doc.warnings.filter((w) => w.code === 'section_missing' && w.detail === 'stay_affidavit')).toHaveLength(1)
+  })
 })

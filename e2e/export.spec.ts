@@ -179,10 +179,14 @@ for (const width of [375, 1280]) {
     expect(doc).toContain(NAME_A);   // the advocate's own file holds the real names
     expect(doc).toContain(NAME_B);
     // The role chosen in the form decides which side of the cause title a party is printed on.
-    expect(doc).toMatch(new RegExp(`Petitioner[^<]*${NAME_A}`));
-    expect(doc).toMatch(new RegExp(`Respondent[^<]*${NAME_B}`));
+    const said = doc.replace(/<\/w:p>/g, '\n').replace(/<[^>]+>/g, '');
+    expect(said).toMatch(new RegExp(`1\\. ${NAME_A}\\n[^\\n]*Petitioner[^\\n]*\\nVERSUS\\n1\\. ${NAME_B}\\n[^\\n]*Respondent`));
     // Every case detail typed into the form is in the file, and no placeholder of any kind reached it.
-    for (const { value } of CASE_DETAILS) expect(doc, value).toContain(value);
+    // The deponent is named by the affidavit and the verification. This draft holds neither, so nobody is named there.
+    for (const { value } of CASE_DETAILS) {
+      if (value === 'Invented Deponent Name') expect(doc, value).not.toContain(value);
+      else expect(doc, value).toContain(value);
+    }
     expect(doc).not.toMatch(/\{\{/);
     expect(doc).not.toMatch(/\}\}/);
     expect(doc).not.toMatch(/\[\[|\]\]/);

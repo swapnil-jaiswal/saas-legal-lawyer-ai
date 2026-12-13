@@ -11,6 +11,7 @@ import type { CitationConfirmation } from './citations';
 import type { CitationRender, IndexPlan, IndexRow, StandardPartId } from './export';
 import { SECTION_CATALOGUE, revisionInForce } from './sections';
 import { CHRONOLOGY_COLUMN_FIELD } from './printedTexts';
+import { earlierPetitionStatement } from './filingChoices';
 
 // The order in which the pieces of a filing reach the reader. Structure only: which parts a template prints, and how
 // each one is laid out, still comes from the template data.
@@ -21,19 +22,22 @@ type Slot =
   | { kind: 'earlier_proceedings' }
   | { kind: 'alternative_remedy' };
 
+// Filing order of a petition: the index and the list of dates, the synopsis, the memo of parties and the cause title
+// that name the parties, then the body, then the two maintainability declarations, the prayer, the affidavit, the
+// verification and the advocate's block.
 const PETITION_SLOTS: readonly Slot[] = [
   { kind: 'part', part: 'index', sectionId: null, component: 'index' },   // planned last, printed first
-  { kind: 'part', part: 'cause_title', sectionId: 'cause_title' },
-  { kind: 'part', part: 'memo_of_parties', sectionId: null, component: 'memoOfParties' },
   { kind: 'list_of_dates' },
   { kind: 'model', section: 'synopsis', required: true },
+  { kind: 'part', part: 'memo_of_parties', sectionId: null, component: 'memoOfParties' },
+  { kind: 'part', part: 'cause_title', sectionId: 'cause_title' },
   { kind: 'model', section: 'facts', required: true },
   { kind: 'model', section: 'grounds', required: true },
+  { kind: 'earlier_proceedings' },
+  { kind: 'alternative_remedy' },
   { kind: 'model', section: 'prayer', required: true },
   { kind: 'model', section: 'affidavit', required: true },
   { kind: 'part', part: 'verification_block', sectionId: 'verification' },
-  { kind: 'earlier_proceedings' },
-  { kind: 'alternative_remedy' },
   { kind: 'part', part: 'advocate_block', sectionId: null },
 ];
 
@@ -74,10 +78,34 @@ function bookmarkName(seed: string, taken: ReadonlySet<string>): string {
   return name;
 }
 
-// The declaration on an earlier proceeding is printed only when the matter records one.
-function wantsEarlierProceedings(m: MatterBodyV1): boolean {
-  return m.earlierProceedingRefs.length > 0;
+// Where each printed section starts. The key of a printed section is its sectionId, else its standard part. A template
+// with a layout puts the first printed member of each group on a new page, and every other section runs on; the first
+// section of the file is never marked, so no file opens on a blank page. A template written before layouts kept its
+// old rule: the file's first section is marked and nothing else.
+function placePageStarts(sections: readonly DocSection[], t: CourtTemplateV1): readonly DocSection[] {
+  if (t.layout === undefined) return sections.map((section, at) => ({ ...section, startOnNewPage: at === 0 }));
+  const groupOf = new Map<string, number>();
+  t.layout.pageGroups.forEach((group, at) => {
+    for (const key of group) if (!groupOf.has(key)) groupOf.set(key, at);
+  });
+  const started = new Set<number>();
+  return sections.map((section, at) => {
+    const group = groupOf.get(section.sectionId ?? section.part ?? section.id);
+    const first = at > 0 && group !== undefined && !started.has(group);
+    if (group !== undefined) started.add(group);
+    return { ...section, startOnNewPage: first };
+  });
 }
+
+// The lines of template wording a drafted section is set inside: the deponent's opening under the affidavit heading,
+// his signature after its paragraphs, and the prayer's unnumbered opening line under the prayer heading. Which
+// sections those are is structure and lives here; the wording itself is the template's.
+const SECTION_LINES: Partial<Record<SectionId, { lead?: StandardPartId; close?: StandardPartId }>> = {
+  prayer: { lead: 'prayer_lead' },
+  affidavit: { lead: 'affidavit_opening', close: 'deponent_signature' },
+  stay_affidavit: { lead: 'affidavit_opening', close: 'deponent_signature' },
+  verification: { close: 'deponent_signature' },
+};
 
 // The maintainability declaration is printed only when the advocate answered the question about another remedy.
 function wantsAlternativeRemedy(m: MatterBodyV1): boolean {
@@ -185,6 +213,17 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     return out.text;
   };
 
+  // A block a part prints, from whatever it builds out of the template and the matter: resolved like any other printed
+  // text, with every warning the part raised kept. One route for every part, so the lines set inside a drafted section
+  // cannot be printed by a looser rule than the parts that stand alone.
+  const partBlocks = (part: StandardPartId): DocBlock[] => {
+    const out = d.part(part, { matter: m, template: t, labels: i.labels, values: i.values }, i.newId);
+    warnings.push(...out.warnings);
+    return out.blocks.map(blockReferenced);
+  };
+
+  // What the advocate wrote in answer to a question, trimmed, or the empty string when the question was left alone or
+  // marked not applicable. Nothing is stated here that the matter does not hold.
   const table = (columns: readonly TableColumnSpec[], rows: readonly { cells: readonly DocCell[]; header: boolean }[]): DocTable => ({
     kind: 'table',
     id: i.newId(),
@@ -247,7 +286,17 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     const blocks: DocBlock[] = [];
     const title = t.sectionTitles[sectionId];
     if (title !== undefined) blocks.push(heading(title, sectionId, `${sectionId}_heading`));
-    blocks.push(...draftedParagraphs(sectionId, revision));
+    const drafted = draftedParagraphs(sectionId, revision);
+    // The template's own lines are set around the advocate's text, and only where there is text: a section with no
+    // paragraph prints nothing, so an opening line under an empty heading never appears.
+    const lines = SECTION_LINES[sectionId];
+    if (drafted.length > 0 && lines?.lead !== undefined) {
+      const at = blocks.findIndex((block) => block.kind === 'heading');
+      if (at >= 0) blocks.splice(at + 1, 0, ...partBlocks(lines.lead));
+      else blocks.push(...partBlocks(lines.lead));
+    }
+    blocks.push(...drafted);
+    if (drafted.length > 0 && lines?.close !== undefined) blocks.push(...partBlocks(lines.close));
     return { id: i.newId(), sectionId, part: null, startOnNewPage: false, blocks };
   };
 
@@ -258,12 +307,12 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     SECTION_CATALOGUE.some((spec) => spec.id === sectionId && spec.source === 'model' && spec.document === i.document);
 
   const partSection = (part: StandardPartId, sectionId: SectionId | null): DocSection => {
-    const out = d.part(part, { matter: m, template: t, labels: i.labels, values: i.values }, i.newId);
-    warnings.push(...out.warnings);
-    const blocks: DocBlock[] = out.blocks.map(blockReferenced);
+    const blocks: DocBlock[] = partBlocks(part);
+    let draftedCount = 0;
     if (sectionId !== null && carriesModelText(sectionId)) {
       const { revision } = revisionOf(sectionId);
       const drafted = revision === null ? [] : draftedParagraphs(sectionId, revision);
+      draftedCount = drafted.length;
       if (drafted.length > 0) {
         const at = blocks.findIndex((block) => block.kind === 'heading');
         if (at >= 0) blocks.splice(at + 1, 0, ...drafted);
@@ -274,6 +323,10 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
         }
       }
     }
+    // The verification's own lines end the block: the signature follows the paragraphs, as it does in the affidavit.
+    // A block that prints no paragraph keeps nothing but what the template holds.
+    const close = sectionId === null ? undefined : SECTION_LINES[sectionId]?.close;
+    if (draftedCount > 0 && close !== undefined) blocks.push(...partBlocks(close));
     return { id: i.newId(), sectionId, part, startOnNewPage: false, blocks };
   };
 
@@ -311,7 +364,9 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   // Planned last, printed first: the index points at the bookmarks the body sections claimed.
   const indexSection = (body: readonly DocSection[]): DocSection | null => {
     if (!t.components.index) return null;
-    const plan = d.indexPlan(body, m, t);
+    // The file being planned is named, so the index lists what only that file carries: the stay file's index has no
+    // annexure rows of the petition.
+    const plan = d.indexPlan(body, m, t, i.document);
     if (plan.pageSource === 'field') warnings.push({ code: 'index_pages_by_field', detail: null });
     const columns = t.index.columns;
     const headerBold = t.emphasis.bold.includes('heading');
@@ -337,18 +392,41 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     };
   };
 
+  // The declaration on an earlier petition is the advocate's own statement. Nothing is declared for a choice not made,
+  // and a statement the record contradicts is refused: the record either names an earlier case or holds written text
+  // about one, and that is what the choice has to agree with.
+  const earlierProceedingsSection = (): DocSection | null => {
+    const statement = earlierPetitionStatement(m);
+    if (statement === 'unset' || statement === 'conflict') {
+      warnings.push({ code: statement === 'unset' ? 'earlier_petition_unset' : 'earlier_petition_conflict', detail: null });
+      return null;
+    }
+    return partSection('earlier_proceedings', null);
+  };
+
+  // Nothing is sworn that the advocate did not draft: the verification prints only where the matter holds written text
+  // for the verification of this document. The stay file's slot names no such section, so it never prints one.
+  const verificationSection = (sectionId: SectionId | null): DocSection | null => {
+    if (sectionId === null || !carriesModelText(sectionId) || !sectionHasText(m, sectionId)) {
+      warnings.push({ code: 'verification_empty', detail: null });
+      return null;
+    }
+    return partSection('verification_block', sectionId);
+  };
+
   const slotSection = (slot: Slot): DocSection | null => {
     switch (slot.kind) {
       case 'part':
         if (slot.component === 'index') return null;
         if (slot.component === 'memoOfParties' && !t.components.memoOfParties) return null;
+        if (slot.part === 'verification_block') return verificationSection(slot.sectionId);
         return partSection(slot.part, slot.sectionId);
       case 'model':
         return modelSection(slot.section, slot.required);
       case 'list_of_dates':
         return listOfDatesSection();
       case 'earlier_proceedings':
-        return wantsEarlierProceedings(m) ? partSection('earlier_proceedings', null) : null;
+        return i.document === 'petition' ? earlierProceedingsSection() : null;
       case 'alternative_remedy':
         return wantsAlternativeRemedy(m) ? partSection('alternative_remedy', null) : null;
     }
@@ -392,8 +470,8 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
 
   const placedBody = body.map(withStartBookmark);
   const index = indexSection(placedBody);
-  const sections: readonly DocSection[] = (index === null ? placedBody : [index, ...placedBody])
-    .map((section, at) => (at === 0 && !section.startOnNewPage ? { ...section, startOnNewPage: true } : section));
+  const inFile: readonly DocSection[] = index === null ? placedBody : [index, ...placedBody];
+  const sections = placePageStarts(inFile, t);
 
   return {
     kind: 'case-document',

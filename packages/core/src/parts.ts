@@ -10,9 +10,13 @@ import type { CaseDetails } from './matter';
 import type { DocBlock, DocParagraph, DocRun, DocTable, ExportWarning } from './document';
 import type { InterviewKey, MatterBodyV1, Party, PartyRole } from './matter';
 import type { PartContext } from './export';
+import { deponentEntry, earlierPetitionChoice } from './filingChoices';
 
-// A line that holds nothing but a party list prints one paragraph per party, in register order.
-const LIST_LINE = /^\{\{(petitioners|respondents)\}\}$/;
+// A line that holds nothing but a party list prints the parties, in register order: {{parties}} is both sides, the two
+// others one side.
+const LIST_LINE = /^\{\{(parties|petitioners|respondents)\}\}$/;
+// The number the data's pattern carries for the place of a party's number: the first, second, third party of a side.
+const PARTY_NUMBER = /\{n\}/g;
 const PLACEHOLDER = /\{\{([a-z_]+)\}\}/g;
 // Set between two names that share one line. Punctuation only, no wording.
 const LIST_SEPARATOR = '; ';
@@ -49,8 +53,10 @@ const names = (parties: readonly Party[]): string =>
 const onTheOtherSide = (r: Register): Party[] => [...r.respondents, ...r.proforma];
 
 // The value of every placeholder a template line may hold, taken from the case details the advocate typed. A field
-// they left blank, and a detail the part values do not carry either, prints as the blank. The two party lists are the
-// register itself; a list line is printed one name to a paragraph further down.
+// they left blank, and a detail the part values do not carry either, prints as the blank. The deponent's particulars
+// are the register entry of the name the file prints, read through deponentEntry so the parts and the gate agree; a
+// value the register does not hold is the blank, never another party's. The party lists are the register itself; a
+// list line is printed as a block of its own further down.
 function placeholderValues(c: PartContext, r: Register): Record<string, string | null> {
   const v = c.values;
   const d: CaseDetails = c.matter.caseDetails ?? {};
@@ -59,18 +65,29 @@ function placeholderValues(c: PartContext, r: Register): Record<string, string |
     if (typeof kept === 'string' && kept.trim() !== '') return kept;
     return BLANK_DETAIL;
   };
+  const deponent = or(d.deponent, v.deponent);
+  const entry = deponentEntry(c.matter, deponent);
+  const held = (value: string | undefined): string =>
+    typeof value === 'string' && value.trim() !== '' ? value : BLANK_DETAIL;
+  // Both sides in one line, for a line that mentions the parties without being a list line of its own.
+  const all = names([...r.petitioners, ...onTheOtherSide(r)]);
   return {
     court: or(d.court, null),
     bench: or(d.bench, null),
     counsel_for: or(d.counselFor, null),
     case_number: or(d.caseNumber, v.caseNumber),
+    application_number: or(d.applicationNumber, null),
     advocate_name: or(d.advocateName, v.advocateName),
     advocate_enrolment: or(d.advocateEnrolment, v.advocateEnrolment),
-    deponent: or(d.deponent, v.deponent),
+    deponent,
+    deponent_age: held(entry?.age),
+    deponent_parentage: held(entry?.parentage),
+    deponent_address: held(entry?.address),
     place: or(d.place, v.place),
     date: or(d.date, v.date),
     petitioners: names(r.petitioners),
     respondents: names(onTheOtherSide(r)),
+    parties: all,
   };
 }
 
@@ -98,6 +115,39 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
     kind: 'paragraph', id: newId(), label: null, runs: [run(text, null)], align, keepWithNext: false, bookmark: null,
   });
 
+  // The numbered party block of the cause title, the memo of parties and the stay title: each party of a side on its
+  // own line as the data's number + name, the side's label once at the data's side alignment, the data's word between
+  // the sides. Proforma respondents follow the respondents and continue their numbers. Numbers count the parties with
+  // a name, from 1 within a side, so a party the advocate has not named takes no number and prints nothing. One
+  // helper builds it for all three, so they cannot drift. `both` is the whole block; the two others are one side.
+  const partyBlock = (which: 'both' | 'petitioners' | 'respondents'): DocParagraph[] => {
+    const layout = t.causeTitle.partyLayout;
+    if (layout === undefined) return [];
+    const out: DocParagraph[] = [];
+    // Sets one side and, when it printed a party, its label once. Returns the last number used, for the side after it.
+    const side = (parties: readonly Party[], label: string, from: number): number => {
+      let n = from;
+      for (const p of parties) {
+        const name = p.name.trim();
+        if (name === '') continue;
+        n += 1;
+        out.push(paragraph(`${layout.number.replace(PARTY_NUMBER, String(n))} ${name}`, layout.partyAlign));
+      }
+      if (n > from) out.push(paragraph(label, layout.sideAlign));
+      return n;
+    };
+    const petitioned = which === 'respondents' ? [] : register.petitioners;
+    const answered = which === 'petitioners' ? [] : onTheOtherSide(register);
+    const last = side(petitioned, layout.petitionerSide, 0);
+    const other = answered.filter((p) => p.name.trim() !== '');
+    if (which === 'both' && last > 0 && other.length > 0 && t.causeTitle.versus.trim() !== '') {
+      out.push(paragraph(t.causeTitle.versus, t.causeTitle.align));
+    }
+    const lastRespondent = side(which === 'petitioners' ? [] : register.respondents, layout.respondentSide, 0);
+    side(which === 'petitioners' ? [] : register.proforma, layout.proformaSide, lastRespondent);
+    return out;
+  };
+
   // The paragraphs for one template line: a blank line prints nothing, a party-list line prints the parties, anything
   // else is filled and printed as one line.
   const lineParagraphs = (raw: string, align: BlockAlign): DocParagraph[] => {
@@ -105,17 +155,24 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
     if (line === '') return [];
     const list = LIST_LINE.exec(line);
     if (list !== null) {
-      const which = list[1] === 'petitioners' ? register.petitioners : onTheOtherSide(register);
-      return which.filter((p) => p.name.trim() !== '').map((p) => paragraph(p.name, align));
+      const which = list[1] === 'parties' ? 'both' : list[1] === 'petitioners' ? 'petitioners' : 'respondents';
+      if (t.causeTitle.partyLayout !== undefined) return partyBlock(which);
+      // No party layout: the flat list, one name to a paragraph, both sides for {{parties}}.
+      const flat = which === 'petitioners' ? register.petitioners : which === 'respondents' ? onTheOtherSide(register)
+        : [...register.petitioners, ...onTheOtherSide(register)];
+      return flat.filter((p) => p.name.trim() !== '').map((p) => paragraph(p.name, align));
     }
     const text = fillLine(raw, values, missing);
     return text.trim() === '' ? [] : [paragraph(text, align)];
   };
 
+  // The body of a block without its heading: where a choice decides which wording prints under one heading.
+  const lines = (spec: BlockSpec): DocParagraph[] => spec.lines.flatMap((raw) => lineParagraphs(raw, spec.align));
+
   // A block of template lines with its heading. Nothing to print means the part is left out, not printed empty: a
   // heading on its own is not a part.
   const block = (spec: BlockSpec, extra: readonly DocParagraph[] = []): DocBlock[] => {
-    const body = [...spec.lines.flatMap((raw) => lineParagraphs(raw, spec.align)), ...extra];
+    const body = [...lines(spec), ...extra];
     if (body.length === 0) return [];
     const head = spec.heading === null || spec.heading.trim() === '' ? [] : [heading(spec.heading, 'heading')];
     return [...head, ...body];
@@ -151,13 +208,18 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
       return done(blocks);
     }
 
-    // The cause title: the template's court lines and case-number line, then petitioners, the template's word between
-    // the sides, respondents and proforma respondents, each in register order under the template's label.
+    // The cause title: the template's court lines and case-number line, then the numbered parties when the template
+    // lays them out that way (each side labelled once), else petitioners, the template's word between the sides,
+    // respondents and proforma respondents, each in register order under the template's label.
     case 'cause_title': {
       const c = t.causeTitle;
       const blocks: DocBlock[] = [];
       for (const raw of c.courtLines) blocks.push(...lineParagraphs(raw, c.align));
       if (c.caseNumberLine.trim() !== '') blocks.push(...lineParagraphs(c.caseNumberLine, c.align));
+      if (c.partyLayout !== undefined) {
+        blocks.push(...partyBlock('both'));
+        return done(blocks);
+      }
       const group = (parties: readonly Party[], label: string): void => {
         for (const p of parties) {
           if (p.name.trim() === '') continue;
@@ -175,9 +237,19 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
     case 'memo_of_parties':
       return done(block(t.parts.memoOfParties));
 
-    case 'earlier_proceedings':
-      return done(block(t.parts.earlierProceedings,
-        answers('earlier_proceedings', t.parts.earlierProceedings.align, ctx.matter.earlierProceedingRefs)));
+    // The declaration about an earlier petition is the advocate's choice, not a default: 'filed' prints the cases they
+    // recorded and the answer they wrote, 'none_filed' prints the template's statement for it, no choice prints
+    // nothing. The warnings on a missing or conflicting choice belong to buildDocument.
+    case 'earlier_proceedings': {
+      const spec = t.parts.earlierProceedings;
+      const choice = earlierPetitionChoice(ctx.matter);
+      if (choice === 'filed') {
+        return done(block(spec, answers('earlier_proceedings', spec.align, ctx.matter.earlierProceedingRefs)));
+      }
+      const statement = t.parts.noEarlierPetition;
+      if (choice === 'none_filed') return done(block(spec, statement === undefined ? [] : lines(statement)));
+      return done([]);
+    }
 
     case 'alternative_remedy':
       return done(block(t.parts.alternativeRemedy,
@@ -191,5 +263,15 @@ export const buildPart: BuildPartFn = (id, ctx, newId) => {
 
     case 'stay_title':
       return done(block(t.parts.stayTitle));
+
+    // A line of template wording set inside a drafted section. A template written before these blocks prints none.
+    case 'affidavit_opening':
+      return done(t.parts.affidavitOpening === undefined ? [] : block(t.parts.affidavitOpening));
+
+    case 'deponent_signature':
+      return done(t.parts.deponentSignature === undefined ? [] : block(t.parts.deponentSignature));
+
+    case 'prayer_lead':
+      return done(t.parts.prayerLead === undefined ? [] : block(t.parts.prayerLead));
   }
 };

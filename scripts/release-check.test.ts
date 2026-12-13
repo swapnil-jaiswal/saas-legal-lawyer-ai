@@ -590,8 +590,13 @@ describe('the stored digest of a part', () => {
   it('keeps the readable copy of the required set as it stands under --update', async () => {
     const listFile = join(realSamples, 'required-samples.txt')
     const before = readFileSync(listFile, 'utf8')
-    expect((await runReleaseCheck({ build: realBuild, template: realTemplate, samples: realSamples, expected: realExpected, update: true })).ok).toBe(true)
+    // Into a folder of the test's own: a test never writes over the stored copies it is there to protect.
+    const copy = join(dir, 'updated-expected')
+    cpSync(realExpected, copy, { recursive: true })
+    const stored = readFileSync(join(realExpected, 'clean', 'sha256.txt'), 'utf8')
+    expect((await runReleaseCheck({ build: realBuild, template: realTemplate, samples: realSamples, expected: copy, update: true })).ok).toBe(true)
     expect(readFileSync(listFile, 'utf8')).toBe(before)
+    expect(readFileSync(join(realExpected, 'clean', 'sha256.txt'), 'utf8')).toBe(stored)
   }, 120_000)
 })
 
@@ -625,6 +630,16 @@ describe('the required sample set', () => {
     for (const name of ['full', 'missing-annexure', 'unknown-template']) expect(problems).toContain(name)
     expect(problems).toMatch(/required-samples\.txt|required sample/)
   }, 60_000)
+
+  it('stores nothing under --update when the sample set itself is refused', async () => {
+    write(join(opts.samples, 'one.json'), JSON.stringify(sample))
+    expect((await runReleaseCheck({ ...opts, update: true })).ok).toBe(true)
+    const kept = readFileSync(join(opts.expected, 'one', 'sha256.txt'), 'utf8')
+    write(join(opts.samples, 'one.json'), JSON.stringify({ ...sample, heading: 'GROUNDS' }))
+    write(join(opts.samples, 'required-samples.txt'), 'one\ntwo\n')
+    expect((await runReleaseCheck({ ...opts, update: true })).ok).toBe(false)
+    expect(readFileSync(join(opts.expected, 'one', 'sha256.txt'), 'utf8')).toBe(kept)
+  })
 
   it('is never changed by --update, and a missing list is still a failure', async () => {
     const one = join(dir, 'one-of-four')

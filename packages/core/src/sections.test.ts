@@ -197,8 +197,9 @@ describe('appendRevision', () => {
 })
 
 describe('numberingInput', () => {
+  // Two paragraphs in the stay application: its last one is the closing prayer, which the template leaves unnumbered.
   const drafted = () => matter({ sections: { synopsis: section('synopsis', [para('s1')]), facts: section('facts', [para('p1'), para('p2')]),
-    grounds: section('grounds', [para('g1')]), stay_application: section('stay_application', [para('st1')]) } })
+    grounds: section('grounds', [para('g1')]), stay_application: section('stay_application', [para('st1'), para('st2')]) } })
 
   it('takes groups and styles from the template for the chosen document', async () => {
     const groups = (await load()).numberingInput(drafted(), 'petition', DEFAULT_TEMPLATE)

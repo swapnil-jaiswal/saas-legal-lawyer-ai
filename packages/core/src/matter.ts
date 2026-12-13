@@ -2,7 +2,10 @@ import type { IsoDate, IsoDateTime } from './types';
 import type { AuthorityEntry, CitationConfirmation } from './citations';
 export type PartyRole = 'petitioner' | 'respondent' | 'proforma_respondent' | 'deponent' | 'other_person';
 export interface Party { id: string; role: PartyRole; order: number; name: string; aliases: string[];
-  description: string }   // every party's name and aliases are masked; there is no opt-out (a register name never leaves)
+  description: string;    // every party's name and aliases are masked; there is no opt-out (a register name never leaves)
+  // Typed by the advocate in the register, printed only in the deponent's affidavit line; absent or blank prints the
+  // blank rule, never a guessed value. A draft saved before these fields opens unchanged.
+  age?: string; parentage?: string; address?: string }
 export type FactSource = 'bare_facts' | 'impugned_order' | 'interview' | 'answer' | 'advocate';
 export interface Fact { id: string; text: string; source: FactSource; status: 'proposed' | 'confirmed'; quote: string | null; createdAt: IsoDateTime }
 export interface ChronologyEntry { id: string; date: IsoDate | null; dateText: string; event: string; factIds: string[];
@@ -33,8 +36,12 @@ export interface CauseTitle { petitioners: Party[]; respondents: Party[]; profor
 // The values a court file needs that the draft itself does not hold. Every field is optional text, typed by the
 // advocate on the Entry tab; nothing here is filled in for them and nothing here ever leaves the browser. A field
 // left blank is printed in the file as a run of underscores to fill in by hand.
+// applicationNumber: the stay application's own number. earlierPetition: the advocate's own choice on the declaration
+// about an earlier petition; absent prints no declaration and warns. Any other stored text counts as absent.
+export type EarlierPetitionChoice = 'none_filed' | 'filed';
 export interface CaseDetails { court?: string; bench?: string; caseNumber?: string; advocateName?: string;
-  advocateEnrolment?: string; counselFor?: string; deponent?: string; place?: string; date?: string }
+  advocateEnrolment?: string; counselFor?: string; deponent?: string; place?: string; date?: string;
+  applicationNumber?: string; earlierPetition?: string }
 export type MatterBodyV1 = {            // a type alias, not an interface, so it is assignable to DraftRecord.body
   templateId?: string; // absent selects the default template; paper choice stays in DraftMeta
   kind: 'matter'; version: 1; entryMode: 'interview' | 'full_form';

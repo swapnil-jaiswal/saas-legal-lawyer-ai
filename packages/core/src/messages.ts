@@ -34,6 +34,9 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
   ref_missing: 'A reference in the text points to nothing. Fix it or remove it before you export.',
   placeholder_missing: 'A placeholder has no value yet. Fill in the missing detail before you export.',
   section_missing: 'A section of the draft is empty. Write it, or remove it, before you export.',
+  earlier_petition_unset: 'Choose whether an earlier petition on this cause was filed. Until you do, the file states nothing about it.',
+  earlier_petition_conflict: 'Your answer on an earlier petition does not match the earlier cases recorded, so the file states nothing about it.',
+  verification_empty: 'Nothing sworn is held for the verification of this file, so no verification prints. Add one before you file if the court needs it.',
   section_not_printed: 'Part of the draft has no place in this file. Move it into a section this file prints, or remove it.',
 
   // Export gate items, each naming the step that clears it.

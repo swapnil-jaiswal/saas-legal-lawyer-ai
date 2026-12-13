@@ -3,7 +3,7 @@
   "version": 1,
   "id": "default",
   "name": "Lucknow Bench (provisional)",
-  "revision": 1,
+  "revision": 2,
   "paper": {
     "options": [
       {
@@ -149,7 +149,8 @@
       "group": "stay",
       "style": "arabic",
       "prefix": "",
-      "suffix": "."
+      "suffix": ".",
+      "lastUnnumbered": true
     },
     "stay_affidavit": {
       "group": "stay_affidavit",
@@ -175,23 +176,30 @@
       "{{bench}}"
     ],
     "caseNumberLine": "{{case_number}}",
-    "versus": "Versus",
+    "versus": "VERSUS",
     "petitionerLabel": "Petitioner",
     "respondentLabel": "Respondent",
     "proformaLabel": "Proforma Respondent",
-    "align": "center"
+    "align": "center",
+    "partyLayout": {
+      "number": "{n}.",
+      "partyAlign": "left",
+      "sideAlign": "right",
+      "petitionerSide": "…Petitioner(s)",
+      "respondentSide": "…Respondent(s)",
+      "proformaSide": "…Proforma Respondent(s)"
+    }
   },
   "parts": {
     "memoOfParties": {
       "heading": "MEMO OF PARTIES",
       "lines": [
-        "{{petitioners}}",
-        "{{respondents}}"
+        "{{parties}}"
       ],
       "align": "left"
     },
     "earlierProceedings": {
-      "heading": "DECLARATION ON EARLIER PROCEEDINGS",
+      "heading": null,
       "lines": [],
       "align": "left"
     },
@@ -206,17 +214,16 @@
         "{{advocate_name}}",
         "{{advocate_enrolment}}",
         "{{counsel_for}}",
-        "{{place}}",
-        "{{date}}"
+        "Place: {{place}}",
+        "Date: {{date}}"
       ],
       "align": "right"
     },
     "verification": {
       "heading": "VERIFICATION",
       "lines": [
-        "{{deponent}}",
-        "{{place}}",
-        "{{date}}"
+        "Place: {{place}}",
+        "Date: {{date}}"
       ],
       "align": "left"
     },
@@ -225,15 +232,81 @@
       "lines": [
         "{{court}}",
         "{{bench}}",
-        "{{case_number}}"
+        "Civil Misc. Stay Application No. {{application_number}}",
+        "In re:",
+        "{{case_number}}",
+        "{{parties}}"
       ],
       "align": "center"
+    },
+    "affidavitOpening": {
+      "heading": null,
+      "lines": [
+        "I, {{deponent}}, aged about {{deponent_age}} years, {{deponent_parentage}}, resident of {{deponent_address}}, the deponent, do hereby solemnly affirm and state as under:"
+      ],
+      "align": "justify"
+    },
+    "deponentSignature": {
+      "heading": null,
+      "lines": [
+        "DEPONENT"
+      ],
+      "align": "right"
+    },
+    "prayerLead": {
+      "heading": null,
+      "lines": [
+        "It is, therefore, most respectfully prayed that this Hon'ble Court may be pleased to:"
+      ],
+      "align": "justify"
+    },
+    "noEarlierPetition": {
+      "heading": null,
+      "lines": [
+        "No earlier petition on this cause has been filed by the petitioners in this Hon'ble Court or in any other court."
+      ],
+      "align": "justify"
     }
   },
   "components": {
     "index": true,
     "memoOfParties": true,
     "listOfDates": true
+  },
+  "layout": {
+    "pageGroups": [
+      [
+        "index"
+      ],
+      [
+        "list_of_dates",
+        "synopsis"
+      ],
+      [
+        "memo_of_parties"
+      ],
+      [
+        "cause_title",
+        "facts",
+        "grounds",
+        "earlier_proceedings",
+        "alternative_remedy",
+        "prayer"
+      ],
+      [
+        "affidavit"
+      ],
+      [
+        "verification"
+      ],
+      [
+        "stay_title",
+        "stay_application"
+      ],
+      [
+        "stay_affidavit"
+      ]
+    ]
   },
   "provenance": {
     "paper": {
@@ -368,6 +441,97 @@
       "checkedOn": null,
       "confirmed": false,
       "note": "not confirmed"
+    },
+    "layout": {
+      "origin": "provisional",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "where each part starts a new page; filing order of the parts not confirmed"
+    },
+    "numbering.stay_application.lastUnnumbered": {
+      "origin": "provisional",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "closing prayer of the stay application printed without a number; not confirmed"
+    },
+    "causeTitle.versus": {
+      "origin": "provisional",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "word between the sides; not confirmed"
+    },
+    "causeTitle.partyLayout": {
+      "origin": "provisional",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "numbered parties with the side named once at the right; wording and layout not confirmed"
+    },
+    "parts.memoOfParties": {
+      "origin": "provisional",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "memo of parties printed as the numbered cause-title parties; not confirmed"
+    },
+    "parts.earlierProceedings": {
+      "origin": "provisional",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "declaration printed inside the petition without a heading of its own; not confirmed"
+    },
+    "parts.advocateBlock": {
+      "origin": "provisional",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Place and Date labels; not confirmed"
+    },
+    "parts.verification": {
+      "origin": "provisional",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "Place and Date labels; not confirmed"
+    },
+    "parts.stayTitle": {
+      "origin": "provisional",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "stay application number line and the in re line; wording not confirmed"
+    },
+    "parts.affidavitOpening": {
+      "origin": "provisional",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "opening line naming the deponent; wording not confirmed"
+    },
+    "parts.deponentSignature": {
+      "origin": "provisional",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "signature line of the deponent; not confirmed"
+    },
+    "parts.prayerLead": {
+      "origin": "provisional",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "opening line of the prayer; wording not confirmed"
+    },
+    "parts.noEarlierPetition": {
+      "origin": "provisional",
+      "source": null,
+      "checkedOn": null,
+      "confirmed": false,
+      "note": "statement printed only when the advocate chooses it; wording not confirmed"
     }
   }
 }

@@ -844,7 +844,8 @@ export async function runReleaseCheck(options) {
         entry({ invalid: partInvalid })
         continue
       }
-      storeSample(storedDir, current, currentDigests)
+      // A sample set that is already refused stores nothing either: what --update writes is the next run's truth.
+      if (problems.length === 0) storeSample(storedDir, current, currentDigests)
       entry()
       continue
     }

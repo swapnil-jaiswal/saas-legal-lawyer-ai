@@ -43,6 +43,7 @@ describe('buildPart', () => {
     const t = tpl()
     t.causeTitle = { ...t.causeTitle, courtLines: ['Zq Invented Court Line'], petitionerLabel: 'Zq-PetLabel',
       respondentLabel: 'Zq-ResLabel', proformaLabel: 'Zq-ProLabel', versus: 'Zq-Versus' }
+    delete t.causeTitle.partyLayout   // this test is about the old labelled layout, not the numbered one
     const s = all(run('cause_title', { t }).blocks)
     const at = (x: string) => { const i = s.indexOf(x); expect(i, x).toBeGreaterThanOrEqual(0); return i }
     expect(at('Zorvan Quillfeather')).toBeLessThan(at('Mirel Tandakar'))
@@ -131,7 +132,8 @@ describe('buildPart', () => {
   it('renders an earlier-proceedings part when the matter has an answer for it', () => {
     const t = tpl(); t.parts = { ...t.parts, earlierProceedings: { heading: 'Zq Earlier Heading', lines: [], align: 'left' } }
     const earlier = 'earlier_proceedings' satisfies InterviewKey
-    const m = matter({ interview: [{ key: earlier, answer: 'Invented earlier writ was withdrawn.', notApplicable: false, answeredAt: NOW }] })
+    const m = matter({ caseDetails: { earlierPetition: 'filed' },   // the declaration prints only on the advocate's choice
+      interview: [{ key: earlier, answer: 'Invented earlier writ was withdrawn.', notApplicable: false, answeredAt: NOW }] })
     const s = all(run('earlier_proceedings', { t, m }).blocks)
     expect(s).toContain('Zq Earlier Heading')
     expect(s).toContain('Invented earlier writ was withdrawn.')

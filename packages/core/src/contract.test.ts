@@ -59,10 +59,13 @@ describe('shared contract', () => {
     expect(DEFAULT_TEMPLATE.defaultPaperSize).toBe(loaded.paper.defaultSize)
     expect(DEFAULT_TEMPLATE.annexure).toEqual({ pattern: loaded.annexures.labelPattern, style: loaded.annexures.style })
 
-    // every numbering rule the data carries, and no other
-    const expectedNumbering: Record<string, { group: string; style: string }> = {}
+    // every numbering rule the data carries, and no other; the flag travels only when the data sets it
+    const expectedNumbering: Record<string, { group: string; style: string; lastUnnumbered?: boolean }> = {}
     for (const [sectionId, rule] of Object.entries(loaded.numbering)) {
-      if (rule !== undefined) expectedNumbering[sectionId] = { group: rule.group, style: rule.style }
+      if (rule === undefined) continue
+      expectedNumbering[sectionId] = rule.lastUnnumbered === true
+        ? { group: rule.group, style: rule.style, lastUnnumbered: true }
+        : { group: rule.group, style: rule.style }
     }
     expect(DEFAULT_TEMPLATE.numbering).toEqual(expectedNumbering)
 

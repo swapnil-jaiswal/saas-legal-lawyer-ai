@@ -15,7 +15,8 @@ export interface CourtTemplate {
   id: string;
   defaultPaperSize: typeof PAPER_OPTIONS[number]['value'];
   annexure: { pattern: string; style: NumberStyle };   // '{n}' in pattern is replaced by formatNumber(order, style)
-  numbering: Partial<Record<SectionId, { group: string; style: NumberStyle }>>;
+  // lastUnnumbered: copied from the court-format data; the section's last paragraph takes no number.
+  numbering: Partial<Record<SectionId, { group: string; style: NumberStyle; lastUnnumbered?: boolean }>>;
   // Stage 4 defines this shape (margins, index, cover, list of dates, vakalatnama) as data in the template; stages 2
   // and 3 never read it and keep it unchanged. No margin or index value is ever written in code.
   layout?: Readonly<Record<string, unknown>>;
@@ -24,7 +25,11 @@ export interface CourtTemplate {
 const numberingOf = (t: CourtTemplateV1): CourtTemplate['numbering'] => {
   const out: CourtTemplate['numbering'] = {};
   for (const [id, rule] of Object.entries(t.numbering)) {
-    if (rule !== undefined) out[id as SectionId] = { group: rule.group, style: rule.style };
+    if (rule === undefined) continue;
+    // The flag travels only when the data sets it: a template that leaves it out numbers every paragraph.
+    out[id as SectionId] = rule.lastUnnumbered === true
+      ? { group: rule.group, style: rule.style, lastUnnumbered: true }
+      : { group: rule.group, style: rule.style };
   }
   return out;
 };

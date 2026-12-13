@@ -536,7 +536,11 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
           firstDifferenceAt: null,
           supportReason: gone ? PASSAGE_GONE : decided ? null : CHECKING,
           supportOutcome: 'not_run',
-          passageStatus: gone ? 'not_found' : decided && read === 'unreadable' ? 'lookup_failed' : 'available',
+          // The row says what this session read of the passage, not what a run has yet to say: a read that found the
+          // slice at another digest is changed, and calling it available would show the advocate a passage that
+          // matches while the citation this row stands for is already blocked.
+          passageStatus: gone ? 'not_found' : read === 'unreadable' ? 'lookup_failed'
+            : read === 'changed' ? 'changed' : 'available',
         });
       }
       if (cancelled || mine !== generation.current) return;

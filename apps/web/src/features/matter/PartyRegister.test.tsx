@@ -98,3 +98,54 @@ describe('PartyRegister', () => {
     expect(screen.queryByDisplayValue('Mirel Tandakar')).not.toBeInTheDocument();
   });
 });
+
+// FM4: the three particulars of a party, optional, printing in the deponent's affidavit line alone.
+describe('PartyRegister: the age, parentage and address of a party', () => {
+  const PARTICULARS = ['Age', 'Parentage (for example son of ...)', 'Address'] as const;
+
+  it('gives every party an empty box for each particular, and a hint saying where they print', () => {
+    setup();
+    for (const item of items()) {
+      for (const label of PARTICULARS) expect(within(item).getByRole('textbox', { name: label })).toHaveValue('');
+      const described = within(item).getByRole('textbox', { name: 'Age' }).getAttribute('aria-describedby');
+      expect(described).not.toBeNull();
+      const hint = document.getElementById(described!);
+      expect(hint).not.toBeNull();
+      expect(hint!.textContent!.trim().toLowerCase()).toContain("deponent's affidavit");
+    }
+  });
+
+  it('stores a particular as text on that party alone', () => {
+    const typed: readonly { label: string; value: string; field: 'age' | 'parentage' | 'address' }[] = [
+      { label: 'Age', value: 'Zq-age-41', field: 'age' },
+      { label: 'Parentage (for example son of ...)', value: 'Zq parentage', field: 'parentage' },
+      { label: 'Address', value: 'Zq address', field: 'address' },
+    ];
+    for (const { label, value, field } of typed) {
+      const { onChange, view } = setup();
+      const rows = within(view.container).getAllByRole('listitem');
+      fireEvent.change(within(rows[1]!).getByRole('textbox', { name: label }), { target: { value } });
+      const updated = onChange.mock.calls.at(-1)![0];
+      expect(updated.find((p) => p.id === 'p2'), label).toMatchObject({ [field]: value });
+      expect(updated.find((p) => p.id === 'p1'), label).toEqual(zorvan);
+      view.unmount();
+    }
+  });
+
+  it('adds no particular to a party the advocate did not type one into', () => {
+    const { last } = setup();
+    fireEvent.change(within(items()[0]!).getByRole('textbox', { name: 'Age' }), { target: { value: 'Zq-age-30' } });
+    expect(Object.keys(last().find((p) => p.id === 'p2')!).sort())
+      .toEqual(['aliases', 'description', 'id', 'name', 'order', 'role']);
+    expect(Object.keys(last().find((p) => p.id === 'p1')!).sort()).toEqual(['age', 'aliases', 'description', 'id',
+      'name', 'order', 'role']);
+  });
+
+  it('shows the particulars it was given and replaces them when a new prop arrives', () => {
+    const { view } = setup([{ ...zorvan, age: 'Zq-age-41', parentage: 'Zq parentage', address: 'Zq address' }]);
+    expect(within(items()[0]!).getByRole('textbox', { name: 'Age' })).toHaveValue('Zq-age-41');
+    view.rerender(<PartyRegister parties={[{ ...zorvan, age: 'Zq-age-42' }]} onChange={vi.fn()} />);
+    expect(within(items()[0]!).getByRole('textbox', { name: 'Age' })).toHaveValue('Zq-age-42');
+    expect(within(items()[0]!).getByRole('textbox', { name: 'Address' })).toHaveValue('');
+  });
+});

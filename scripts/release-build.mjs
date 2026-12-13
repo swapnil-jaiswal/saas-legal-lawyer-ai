@@ -186,7 +186,8 @@ export async function buildParts(matter, templateRaw, fixtures) {
     const labels = new Map(numberGroups(numberingInput(matter, document, template))
       .map((entry) => [entry.id, entry.label]))
     const details = matter.caseDetails === undefined ? {} : matter.caseDetails
-    const deponent = matter.parties.find((party) => party.role === 'deponent')
+    const deponent = matter.parties.filter((party) => party.role === 'deponent')
+      .sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))[0]
     let n = 0
     const document_ = buildCaseDocument({
       matter, document, template, usedFallback, unconfirmed,

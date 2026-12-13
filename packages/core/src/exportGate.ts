@@ -11,7 +11,7 @@ import { findPrintedTokens } from './masking';
 import { leftoverPlaceholders } from './exportRefs';
 import type { PlaceholderKind } from './exportRefs';
 import { requiredSectionsFor, sectionHasText } from './buildDocument';
-import { DETAIL_LABELS, PRINTED_ROLES, asRead, printedTexts, readings } from './printedTexts';
+import { DETAIL_LABELS, PRINTED_ROLES, asRead, holdsPlaceholder, printedTexts, readings } from './printedTexts';
 
 // The order the panel shows and the order blockedBy is reported in.
 const ITEM_ORDER: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures',
@@ -150,7 +150,7 @@ function annexureGaps(report: AnnexureReport): { gap: boolean; detail: string[] 
 
 // What the file will print as a blank: a detail left empty, a side the cause title has no party for, and how many
 // parties have a role the cause title does not print. The count is a number; no name is ever listed.
-function detailGaps(m: MatterBodyV1): string[] {
+function detailGaps(m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null): string[] {
   const typed = m.caseDetails ?? {};
   const detail: string[] = [];
   for (const { field, label } of DETAIL_LABELS) {
@@ -158,6 +158,9 @@ function detailGaps(m: MatterBodyV1): string[] {
     // Read as the file prints it: a detail holding nothing but a mark that prints nothing is still a blank line.
     if (typeof value !== 'string' || asRead(value).trim() === '') detail.push(label);
   }
+  // The stay application's own number is a blank of the stay file alone, and only where the template prints it.
+  if (document === 'stay' && holdsPlaceholder(template?.parts?.stayTitle, 'application_number')
+    && asRead(typed.applicationNumber ?? '').trim() === '') detail.push('stay application number');
   const named = (role: MatterBodyV1['parties'][number]['role']): boolean =>
     m.parties.some((party) => party.role === role && party.name.trim() !== '');
   if (!named('petitioner')) detail.push('petitioner');
@@ -176,7 +179,7 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGate => 
   // screen. The detail says where each citation stands, in the words the panel shows.
   const citations = citationPlaces(input.matter, document, input.template);
   const annexures = annexureGaps(input.annexures);
-  const details = detailGaps(input.matter);
+  const details = detailGaps(input.matter, document, input.template);
   const refs = missingReferences(input.matter, document, input.template);
   const tokens = tokenPlaces(input.matter, document, input.template);
   const placeholders = placeholderPlaces(input.matter, document, input.template);
