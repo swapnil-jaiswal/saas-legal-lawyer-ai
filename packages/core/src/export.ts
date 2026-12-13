@@ -34,7 +34,8 @@ export interface ImportResult { kind: ImportKind; text: string; paragraphCount: 
 export type UnzipEntryFn = (zip: Uint8Array, entry: string) => Promise<Uint8Array | null>;
 
 export type ExportGateItemId = 'citations' | 'sworn_basis' | 'revision_missing' | 'annexures' | 'details_missing'
-  | 'sections_missing' | 'format_unconfirmed' | 'import_pending' | 'registry_defects' | 'template_invalid';
+  | 'sections_missing' | 'format_unconfirmed' | 'import_pending' | 'registry_defects' | 'template_invalid'
+  | 'refs_missing' | 'token_unknown';
 export interface ExportGateItem { id: ExportGateItemId; status: 'pass' | 'warn' | 'block'; detail: readonly string[] }   // detail: ids, paths or short plain labels only, never matter text
 export interface ExportGate { canExport: boolean; items: readonly ExportGateItem[]; blockedBy: readonly ExportGateItemId[] }
 // documentId: the document about to be saved; without it the gate checks the petition.

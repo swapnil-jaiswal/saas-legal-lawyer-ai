@@ -48,6 +48,19 @@ describe('ExportPanel', () => {
     expect(screen.getByRole('button', { name: 'Download' })).toBeEnabled()
   })
 
+  it('names the places a citation, a reference or a missing name stands at', () => {
+    const gate: ExportGate = { canExport: false, blockedBy: ['token_unknown'], items: [
+      { id: 'citations', status: 'block', detail: ['List of dates, row 3'] },
+      { id: 'refs_missing', status: 'warn', detail: ['Grounds: 2 references'] },
+      { id: 'token_unknown', status: 'block', detail: ['Grounds, paragraph 2'] }] }
+    renderPanel({ gate })
+    expect(within(checkItem('citations')).getByText('List of dates, row 3')).toBeInTheDocument()
+    expect(within(checkItem('refs_missing')).getByText('Grounds: 2 references')).toBeInTheDocument()
+    expect(within(checkItem('token_unknown')).getByText('Grounds, paragraph 2')).toBeInTheDocument()
+    // A warning never stops the download; the blocking token does.
+    expect(screen.getByRole('button', { name: 'Download' })).toBeDisabled()
+  })
+
   it('Download is enabled when the gate allows and calls onExport once', async () => {
     const props = renderPanel()
     const button = screen.getByRole('button', { name: 'Download' })

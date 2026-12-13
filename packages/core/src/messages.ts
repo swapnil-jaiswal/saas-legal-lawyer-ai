@@ -47,6 +47,8 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
   details_missing: 'Some case details are empty. Fill them in on the Entry tab, or the file will show a line to write on.',
   sections_missing: 'Some required sections have no text yet. Write them, or file without them if the court allows it.',
   template_invalid: 'The template has a fault. Fix the template or choose another one, then export again.',
+  refs_missing: 'A reference in the draft will print as a blank line. Write out which paragraph is meant, or remove the reference, before you export.',
+  token_unknown: 'A masked name was never put back, so its token would print. Add that party to the register, or write the name out, before you export.',
   gate_blocked: 'Export is blocked. Clear the items marked in the list, then try again.',
 
   // What an import produced.

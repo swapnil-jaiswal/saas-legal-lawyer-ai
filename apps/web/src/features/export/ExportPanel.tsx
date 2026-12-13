@@ -20,6 +20,17 @@ const STATUS_TEXT: Readonly<Record<ExportGateItem['status'], string>> = {
   block: 'Blocked',
 };
 
+/**
+ * The items whose detail is a list of places in the advocate's own file, with the name the list is read out as. Each
+ * entry is a short fixed phrase: never a value from the matter and never a name.
+ */
+const PLACES: Partial<Record<ExportGateItem['id'], string>> = {
+  citations: 'Where each citation stands',
+  details_missing: 'Case details still to fill in',
+  refs_missing: 'Where a reference will print a blank line',
+  token_unknown: 'Where a name is missing',
+};
+
 const pageStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', minWidth: 0 };
 
 const sectionStyle: CSSProperties = { ...pageStyle, marginBottom: 20 };
@@ -164,10 +175,11 @@ export const ExportPanel: FC<ExportPanelProps> = ({
             <li style={itemStyle} key={item.id}>
               <div style={itemTextStyle}>
                 {gateText(item.id) === '' ? null : <span>{gateText(item.id)}</span>}
-                {/* The details still to fill in are named one by one, so the advocate knows what is blank before
-                    the file is written. Labels only: never a value and never a name. */}
-                {item.id === 'details_missing' && item.detail.length > 0 ? (
-                  <ul style={{ ...listStyle, marginTop: 4 }} aria-label="Case details still to fill in">
+                {/* The details still to fill in and the places a citation, a reference or a missing name stands at are
+                    named one by one, so the advocate knows what is blank before the file is written. Labels only:
+                    never a value and never a name. */}
+                {PLACES[item.id] !== undefined && item.detail.length > 0 ? (
+                  <ul style={{ ...listStyle, marginTop: 4 }} aria-label={PLACES[item.id]}>
                     {item.detail.map((label) => (
                       <li style={pathStyle} key={label}>
                         {label}

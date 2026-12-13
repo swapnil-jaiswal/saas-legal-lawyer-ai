@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { exportGate } from './exportGate'
+import { stripUnlisted } from './citations'
 import type { AnnexureReport, ExportGateInput, ExportGateItemId } from './export'
 import type { CourtTemplateV1, DefectCheck } from './courtFormat'
-import type { Basis, MatterBodyV1, Paragraph, SectionDraft, SectionId } from './matter'
+import type { Basis, ChronologyEntry, MatterBodyV1, Paragraph, SectionDraft, SectionId } from './matter'
 
 const ORDER: ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures', 'details_missing',
-  'sections_missing', 'format_unconfirmed', 'import_pending', 'registry_defects', 'template_invalid']
+  'sections_missing', 'format_unconfirmed', 'import_pending', 'registry_defects', 'template_invalid',
+  'refs_missing', 'token_unknown']
 const AT = '2099-01-01T00:00:00Z'
 // A made-up template: the gate only needs a valid one, never its values.
 const template = { kind: 'court-template', version: 1, id: 'made-up', name: 'Made-up Bench', revision: 3 } as CourtTemplateV1
@@ -230,7 +232,8 @@ describe('exportGate', () => {
     const g = exportGate(input({ matter: matter(requiredSections({ grounds })) }))
     expect(g.canExport).toBe(false)
     expect(item(g, 'citations')?.status).toBe('block')
-    expect(item(g, 'citations')?.detail).toEqual(['g-plain'])
+    // The place, in the words the panel shows: never the paragraph id and never the matter text.
+    expect(item(g, 'citations')?.detail).toEqual(['Grounds, paragraph 2'])
     expect(g.blockedBy).toEqual(['citations'])
   })
 
@@ -251,5 +254,237 @@ describe('exportGate', () => {
       stay_application: section('stay_application', [{ id: 's-plain', text: `Stay ground on ${CITE}.`,
         factIds: [], basis: null }]) })) }))
     expect(item(otherDocument, 'citations')?.status).toBe('pass')
+  })
+})
+
+// ---- every text this document really prints ---------------------------------------------------------------
+// Two citations assembled from parts, so no citation-shaped text is ever committed to this public repository.
+const U = ['(2032)', '9', 'ZQX', '13'].join(' ')
+// One citation cut by a line break inside one paragraph: the check joins the two lines, the draft keeps them.
+const WRAPPED = ['(2033)', '5', 'SCC'].join(' ') + '\n' + '41'
+const row = (id: string, event: string): ChronologyEntry =>
+  ({ id, date: null, dateText: 'Zq 1 of Month, 2030', event, factIds: [], annexureId: null, quote: null, status: 'confirmed' })
+const printedMatter = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({ ...matter(requiredSections()), ...over })
+// The numbering rules of a real template: facts and grounds share one run, nothing else is numbered.
+const numbered = { ...template, numbering: {
+  facts: { group: 'body', style: 'arabic', prefix: '', suffix: '.' },
+  grounds: { group: 'body', style: 'arabic', prefix: '', suffix: '.' },
+} } as CourtTemplateV1
+
+describe('exportGate: the texts the file prints', () => {
+  it('blocks a citation in a list of dates row and names the row', () => {
+    const g = exportGate(input({ matter: printedMatter({ chronology: [
+      row('ch-1', 'The order was passed.'), row('ch-2', `The court doubted ${U}.`)] }) }))
+    expect(g.canExport).toBe(false)
+    expect(item(g, 'citations')?.status).toBe('block')
+    expect(item(g, 'citations')?.detail).toEqual(['List of dates, row 2'])
+    expect(g.blockedBy).toEqual(['citations'])
+  })
+
+  it('blocks a citation in an annexure description and names the annexure', () => {
+    const g = exportGate(input({ matter: printedMatter({ annexures: [
+      { id: 'an-1', label: 'Made-up 1', description: 'A receipt.', date: null, attached: true, scanned: false },
+      { id: 'an-2', label: 'Made-up 2', description: `The order in ${U}.`, date: null, attached: true, scanned: false }] }) }))
+    expect(item(g, 'citations')?.status).toBe('block')
+    expect(item(g, 'citations')?.detail).toEqual(['Annexure list, row 2'])
+  })
+
+  it('blocks a citation in a case detail and in a party field, and names each one', () => {
+    const detail = exportGate(input({ matter: printedMatter({
+      caseDetails: { ...DETAILS, counselFor: `Zq Invented Side, per ${U}` } }) }))
+    expect(item(detail, 'citations')?.detail).toEqual(['Case details, counsel for'])
+    const party = exportGate(input({ matter: printedMatter({ parties: [
+      { ...SIDES[0]!, name: `Zorvan Quillfeather ${U}` }, SIDES[1]!] }) }))
+    expect(item(party, 'citations')?.detail).toEqual(['Party register, row 1, name'])
+  })
+
+  it('blocks a citation in the earlier proceedings the advocate wrote out', () => {
+    const g = exportGate(input({ matter: printedMatter({ earlierProceedingRefs: ['A made-up earlier matter'],
+      interview: [{ key: 'earlier_proceedings', answer: `No petition on ${U} was filed.`, notApplicable: false,
+        answeredAt: AT }] }) }))
+    expect(item(g, 'citations')?.status).toBe('block')
+    expect(item(g, 'citations')?.detail).toEqual(['Earlier proceedings, written answer'])
+  })
+
+  it('lets an earlier proceeding reference stand wherever it prints', () => {
+    const g = exportGate(input({ matter: printedMatter({ earlierProceedingRefs: [U],
+      chronology: [row('ch-1', `The earlier matter is ${U}.`)] }) }))
+    expect(item(g, 'citations')?.status).toBe('pass')
+    expect(g.canExport).toBe(true)
+  })
+
+  it('leaves facts, the bare facts, the impugned order and the relief alone: they are not printed', () => {
+    const g = exportGate(input({ matter: printedMatter({ bareFacts: `Bare facts on ${U}.`,
+      reliefSought: `Relief on ${U}.`, impugnedOrder: { text: `Order on ${U}.`, date: null, authority: '', reference: '' },
+      facts: [{ id: 'f-1', text: `A fact on ${U}.`, source: 'advocate', status: 'confirmed', quote: null, createdAt: AT }],
+      questions: [{ id: 'q-1', origin: 'model', sectionId: null, text: `A question on ${U}.`, factKey: null,
+        status: 'open', answer: null, createdAt: AT, answeredAt: null }] }) }))
+    expect(item(g, 'citations')?.status).toBe('pass')
+    expect(g.canExport).toBe(true)
+  })
+
+  it('leaves a case number and a filing sentence alone', () => {
+    const g = exportGate(input({ matter: printedMatter({
+      caseDetails: { ...DETAILS, caseNumber: 'O.S. No. 123/2031' },
+      chronology: [row('ch-1', 'The petitioner filed SLP No. 456 of 2031 before the Supreme Court.')] }) }))
+    expect(item(g, 'citations')?.status).toBe('pass')
+    expect(g.canExport).toBe(true)
+  })
+
+  it('reads a citation cut by a line break inside one paragraph, and still leaves the draft alone', () => {
+    const grounds = section('grounds', [para('g-1', null), { id: 'g-wrapped', text: `Relied on ${WRAPPED} here.`,
+      factIds: [], basis: null }])
+    const g = exportGate(input({ matter: matter(requiredSections({ grounds })) }))
+    expect(item(g, 'citations')?.status).toBe('block')
+    expect(item(g, 'citations')?.detail).toEqual(['Grounds, paragraph 2'])
+    // The joining is for the check only: stripUnlisted still never removes text across a line break.
+    const kept = stripUnlisted(`Relied on ${WRAPPED} here.`, [], [])
+    expect(kept.text).toBe(`Relied on ${WRAPPED} here.`)
+    expect(kept.blocking).toBe(0)
+  })
+
+  it('reads the same break with spaces, a carriage return and a tab around it', () => {
+    const spaced = ['(2035)', '7', 'ZQX'].join(' ') + ' \r\n\t' + '19'
+    const grounds = section('grounds', [{ id: 'g-1', text: `Relied on ${spaced} here.`, factIds: [], basis: null }])
+    const g = exportGate(input({ matter: matter(requiredSections({ grounds })) }))
+    expect(item(g, 'citations')?.status).toBe('block')
+    expect(item(g, 'citations')?.detail).toEqual(['Grounds, paragraph 1'])
+  })
+
+  // ---- a reference that will print as a blank line is said before the download, and never blocks ------------------
+  it('warns when a reference names a paragraph of the other document', () => {
+    const stay = section('stay_application', [{ id: 's-1', text: 'As stated in {{para:g-1}} above.',
+      factIds: [], basis: null }])
+    const g = exportGate(input({ template: numbered, documentId: 'stay',
+      matter: matter(requiredSections({ stay_application: stay })) }))
+    expect(item(g, 'refs_missing')?.status).toBe('warn')
+    expect(item(g, 'refs_missing')?.detail).toEqual(['Application for stay: 1 reference'])
+    expect(g.canExport).toBe(true)
+  })
+
+  it('warns when a reference names a paragraph of a section the template does not number', () => {
+    const grounds = section('grounds', [para('g-1', null), { id: 'g-ref',
+      text: 'As stated in {{para:sy-1}} above.', factIds: [], basis: null }])
+    const g = exportGate(input({ template: numbered, matter: matter(requiredSections({ grounds })) }))
+    expect(item(g, 'refs_missing')?.status).toBe('warn')
+    expect(item(g, 'refs_missing')?.detail).toEqual(['Grounds: 1 reference'])
+    expect(g.canExport).toBe(true)
+  })
+
+  it('warns when a reference names a paragraph that is gone', () => {
+    const grounds = section('grounds', [para('g-1', null), { id: 'g-ref',
+      text: 'As stated in {{para:gone-9}} above.', factIds: [], basis: null }])
+    const g = exportGate(input({ template: numbered, matter: matter(requiredSections({ grounds })) }))
+    expect(item(g, 'refs_missing')?.detail).toEqual(['Grounds: 1 reference'])
+  })
+
+  it('counts the references of each section, and passes when every one resolves', () => {
+    const grounds = section('grounds', [para('g-1', null), { id: 'g-ref',
+      text: 'As stated in {{para:gone-1}} and {{para:gone-2}} above.', factIds: [], basis: null }])
+    const g = exportGate(input({ template: numbered, matter: matter(requiredSections({ grounds })) }))
+    expect(item(g, 'refs_missing')?.detail).toEqual(['Grounds: 2 references'])
+
+    const sound = section('grounds', [para('g-1', null), { id: 'g-ref',
+      text: 'As stated in {{para:f-1}} above.', factIds: [], basis: null }])
+    const kept = exportGate(input({ template: numbered, matter: matter(requiredSections({ grounds: sound })) }))
+    expect(item(kept, 'refs_missing')?.status).toBe('pass')
+    expect(item(kept, 'refs_missing')?.detail).toEqual([])
+  })
+
+  // ---- a leftover party token that no party of the register explains blocks --------------------------------------
+  it('blocks a party token the register cannot explain and says where it stands', () => {
+    const token = ['[[PARTY_', '987', ']]'].join('')
+    const grounds = section('grounds', [para('g-1', null), { id: 'g-token',
+      text: `The name ${token} was never filled in.`, factIds: [], basis: null }])
+    const g = exportGate(input({ matter: matter(requiredSections({ grounds })) }))
+    expect(g.canExport).toBe(false)
+    expect(item(g, 'token_unknown')?.status).toBe('block')
+    expect(item(g, 'token_unknown')?.detail).toEqual(['Grounds, paragraph 2'])
+    expect(g.blockedBy).toEqual(['token_unknown'])
+  })
+
+  it('blocks a leftover token in a list of dates row and passes one the register explains', () => {
+    const token = ['[[PARTY_', '987', ']]'].join('')
+    const broken = exportGate(input({ matter: printedMatter({ chronology: [row('ch-1', 'A date.'),
+      row('ch-2', `The order names ${token}.`)] }) }))
+    expect(item(broken, 'token_unknown')?.detail).toEqual(['List of dates, row 2'])
+
+    const known = exportGate(input({ matter: printedMatter({ chronology: [
+      row('ch-1', 'The petitioner [[PARTY_1]] filed, and the respondent [[PARTY_2]] replied.')] }) }))
+    expect(item(known, 'token_unknown')?.status).toBe('pass')
+    expect(known.canExport).toBe(true)
+  })
+
+  it('takes no name and no matter text into either new item', () => {
+    const token = ['[[PARTY_', '987', ']]'].join('')
+    const printed = exportGate(input({ template: numbered, matter: { ...matter(requiredSections({
+      grounds: section('grounds', [{ id: 'g-1', text: `A name ${token} and {{para:gone-9}}.`, factIds: [], basis: null }]) })),
+      caseDetails: { ...DETAILS, counselFor: `Zq Invented Side ${token}` } } }))
+    const text = JSON.stringify(printed.items.filter((i) => i.id === 'token_unknown' || i.id === 'refs_missing'))
+    expect(text).toContain('Case details, counsel for')
+    for (const s of ['Zorvan', 'Quillfeather', 'Mirel', 'Tandakar', 'Zq Invented Side', 'PARTY_987', 'gone-9']) {
+      expect(text).not.toContain(s)
+    }
+  })
+
+  // ---- both directions: what is not printed stays free, and a near miss is still caught ----------------------
+  it('leaves a citation in an alias or a description alone, and catches one in an annexure description', () => {
+    const aliasOnly = exportGate(input({ matter: printedMatter({ parties: [
+      { ...SIDES[0]!, aliases: [U], description: `Known as ${U}` }, SIDES[1]!] }) }))
+    expect(item(aliasOnly, 'citations')?.status).toBe('pass')
+    const description = exportGate(input({ matter: printedMatter({ annexures: [
+      { id: 'an-1', label: 'Made-up 1', description: `The order in ${U}.`, date: null, attached: true, scanned: false }] }) }))
+    expect(item(description, 'citations')?.detail).toEqual(['Annexure list, row 1'])
+  })
+
+  it('leaves the list of dates and the annexures alone in the stay application, which prints neither', () => {
+    const g = exportGate(input({ documentId: 'stay', matter: printedMatter({
+      chronology: [row('ch-1', `The court doubted ${U}.`)],
+      annexures: [{ id: 'an-1', label: 'Made-up 1', description: `The order in ${U}.`, date: null, attached: true, scanned: false }] }) }))
+    expect(item(g, 'citations')?.status).toBe('pass')
+  })
+
+  it('does not let one earlier proceeding entry excuse another citation beside it', () => {
+    const g = exportGate(input({ matter: printedMatter({ earlierProceedingRefs: [U],
+      chronology: [row('ch-1', `The earlier matter is ${U}, and the court doubted ${['(2034)', '6', 'ZQX', '2'].join(' ')}.`)] }) }))
+    expect(item(g, 'citations')?.status).toBe('block')
+    expect(item(g, 'citations')?.detail).toEqual(['List of dates, row 1'])
+  })
+
+  it('leaves a confirmed marker alone and blocks the plain citation printed beside it', () => {
+    const marker = `{{cite:a-1#ps-1}}`
+    const grounds = section('grounds', [{ id: 'g-1', text: `The marker ${marker} stands, the plain one ${U} does not.`,
+      factIds: [], basis: null }])
+    const g = exportGate(input({ matter: matter(requiredSections({ grounds })) }))
+    expect(item(g, 'citations')?.detail).toEqual(['Grounds, paragraph 1'])
+  })
+
+  it('counts no reference in a paragraph the file does not print', () => {
+    const grounds = section('grounds', [para('g-1', null), { id: 'g-blank', text: '   ', factIds: [], basis: null },
+      { id: 'g-ref', text: '', factIds: [], basis: null }])
+    const g = exportGate(input({ template: numbered, matter: matter(requiredSections({ grounds })) }))
+    expect(item(g, 'refs_missing')?.status).toBe('pass')
+  })
+
+  it('warns for a reference in an annexure description, which the index prints', () => {
+    const g = exportGate(input({ template: numbered, matter: printedMatter({ annexures: [
+      { id: 'an-1', label: 'Made-up 1', description: 'As in {{para:gone-4}}.', date: null, attached: true, scanned: false }] }) }))
+    expect(item(g, 'refs_missing')?.detail).toEqual(['Annexure list: 1 reference'])
+  })
+
+  it('blocks a bare token without brackets and leaves a pair of brackets that is no token alone', () => {
+    const bare = exportGate(input({ matter: printedMatter({ chronology: [row('ch-1', 'The name PARTY_9 was left bare.')] }) }))
+    expect(item(bare, 'token_unknown')?.status).toBe('block')
+    const other = exportGate(input({ matter: printedMatter({ chronology: [row('ch-1', 'See [[the note]] and {{the marker}}.')] }) }))
+    expect(item(other, 'token_unknown')?.status).toBe('pass')
+    expect(other.canExport).toBe(true)
+  })
+
+  it('blocks a token in a case detail and in a paragraph of the other document', () => {
+    const token = ['[[PARTY_', '987', ']]'].join('')
+    const detail = exportGate(input({ matter: printedMatter({ caseDetails: { ...DETAILS, advocateName: token } }) }))
+    expect(item(detail, 'token_unknown')?.detail).toEqual(['Case details, advocate name'])
+    const other = exportGate(input({ documentId: 'stay', matter: printedMatter({ chronology: [row('ch-1', token)] }) }))
+    expect(item(other, 'token_unknown')?.status).toBe('pass')
   })
 })
