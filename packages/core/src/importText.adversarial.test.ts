@@ -29,11 +29,18 @@ const PDF = enc('%PDF-1.7\n1 0 obj << /Length 44 >> stream\nBT /F1 12 Tf 72 712 
 
 const WML = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
 // The addresses a real Word file declares on its root: the compatibility rules (mc), DrawingML text boxes (wps),
-// the older vector markup (v), the drawing position (wp) and the package relations (r). A part that names one of
-// these prefixes without declaring it is not XML, and is refused, so every fixture declares what it uses.
+// the DrawingML main part (a), the older vector markup (v), the drawing position (wp) and the package relations
+// (r). A part that names one of these prefixes without declaring it is not XML, and is refused, so every fixture
+// declares what it uses. They are the real addresses Word writes, because what a branch of mc:Choice asks for is
+// decided by the namespace its prefix is bound to.
 const MC = 'http://schemas.openxmlformats.org/markup-compatibility/2006'
-const ROOT = `<w:document xmlns:w="${WML}" xmlns:mc="${MC}" xmlns:wps="urn:made-up:wps"`
-  + ` xmlns:v="urn:made-up:v" xmlns:wp="urn:made-up:wp" xmlns:r="urn:made-up:r">`
+const WPS = 'http://schemas.microsoft.com/office/word/2010/wordprocessingShape'
+const VML = 'urn:schemas-microsoft-com:vml'
+const WP = 'http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing'
+const A = 'http://schemas.openxmlformats.org/drawingml/2006/main'
+const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+const ROOT = `<w:document xmlns:w="${WML}" xmlns:mc="${MC}" xmlns:wps="${WPS}"`
+  + ` xmlns:v="${VML}" xmlns:wp="${WP}" xmlns:a="${A}" xmlns:r="${REL}">`
 const docx = (body: string): string =>
   `<?xml version="1.0" encoding="UTF-8"?>${ROOT}<w:body>${body}</w:body></w:document>`
 const unzipWith = (xml: string | null): UnzipEntryFn =>
@@ -145,14 +152,32 @@ describe('a Word file as Word writes it: text in every place it can sit', () => 
     expect(r.paragraphCount).toBe(2)
   })
 
-  // Changed where it asserted the defect: this case used to require that a w:sym gave no character at all. A symbol
-  // element carries its own character code in w:char, so the character it names is kept; a drawing holds no text
-  // character and still gives none, and the words either side are untouched.
-  it('keeps the character a symbol names, invents nothing for a drawing, and keeps the text around them', async () => {
+  // Changed where it asserted the defect (review op-14b minor 3): this case used to require that a w:sym gave no
+  // character at all, then was changed again to keep the private-use code F0B7 that prints as a box in any font.
+  // A symbol element carries its own character code in w:char, and the bullet of Wingdings is certain, so it is
+  // written as the ordinary bullet; a code that is not certain is left out; a drawing holds no text character and
+  // still gives none, and the words either side are untouched.
+  it('writes a symbol as the character it is certain to stand for, and nothing for one it is not', async () => {
     const r = await readDocx(docx(
       '<w:p><w:r><w:t>Before</w:t></w:r><w:r><w:sym w:font="Wingdings" w:char="F0B7"/></w:r>'
       + '<w:r><w:t> after</w:t></w:r><w:r><w:drawing><wp:inline/></w:drawing></w:r><w:r><w:t> and last</w:t></w:r></w:p>'))
-    expect(r.text).toBe('Before\uF0B7 after and last')
+    expect(r.text).toBe('Before\u2022 after and last')
+
+    const certain = await readDocx(docx('<w:p><w:r><w:sym w:font="Wingdings" w:char="F0FC"/></w:r>'
+      + '<w:r><w:sym w:font="Symbol" w:char="F0B7"/></w:r><w:r><w:sym w:font="symbol" w:char="F0FC"/></w:r>'
+      + '<w:r><w:sym w:font="Wingdings" w:char="F0FE"/></w:r><w:r><w:t>done</w:t></w:r></w:p>'))
+    expect(certain.text).toBe('\u2713\u2022\u2713\u2611done')
+
+    // A code that is not certain stands for nothing: no box, no replacement mark, and the words around it stay.
+    const unsure = await readDocx(docx('<w:p><w:r><w:t>a</w:t></w:r><w:r><w:sym w:font="Wingdings" w:char="F0A8"/></w:r>'
+      + '<w:r><w:sym w:font="Symbol" w:char="F061"/></w:r><w:r><w:sym w:char="F0B7"/></w:r>'
+      + '<w:r><w:sym w:font="Invented" w:char="F041"/></w:r><w:r><w:t>b</w:t></w:r></w:p>'))
+    expect(unsure.text).toBe('ab')
+    expect(unsure.text).not.toMatch(/[\uE000-\uF8FF]/)
+
+    // The same code written straight into the words is a box elsewhere too, so it does not reach the draft.
+    const inText = await readDocx(docx('<w:p><w:r><w:t>a\uF0B7<![CDATA[b\uF0FC]]>c</w:t></w:r></w:p>'))
+    expect(inText.text).toBe('abc')
   })
 
   it('keeps an inserted paragraph and drops a deleted one, however a program marks the deletion', async () => {
@@ -330,6 +355,231 @@ describe('what the result tells the advocate, and what it never carries', () => 
       .toEqual({ key: 'pdf_attached_not_read', scanned: false, text: '' })
     const scanned = await extractImportText(file('order.pdf', enc('%PDF-1.4\n1 0 obj << /Subtype /Image >> stream\n\u0001\u0002\nendstream\n%%EOF')), { unzip: refusesUnzip })
     expect({ key: scanned.messageKey, scanned: scanned.annexure?.scanned }).toEqual({ key: 'pdf_attached_not_read', scanned: true })
+  })
+})
+
+// The second round of the import finding (sol-14b finding 3, op-14b minors 2, 3 and 5): a correct file must be
+// read whatever spelling of the addresses it uses, whatever encoding its part is written in, and whichever branch
+// of a markup-compatibility choice the standard says to take; a damaged one must still be refused.
+describe('a correct part in every spelling the standard allows, and the damage XML 1.0 calls damage', () => {
+  const STRICT_WML = 'http://purl.oclc.org/ooxml/wordprocessingml/main'
+  const STRICT_REL = 'http://purl.oclc.org/ooxml/officeDocument/relationships'
+  const utf16 = (text: string, big: boolean): Uint8Array => {
+    const units: number[] = []
+    for (let i = 0; i < text.length; i += 1) {
+      const code = text.charCodeAt(i)
+      if (big) units.push(code >> 8, code & 0xff)
+      else units.push(code & 0xff, code >> 8)
+    }
+    return Uint8Array.from(units)
+  }
+  const unzipBytes = (bytes: Uint8Array | null): UnzipEntryFn =>
+    vi.fn(async (_zip: Uint8Array, entry: string) => (entry === 'word/document.xml' ? bytes : null))
+  const readBytes = (bytes: Uint8Array | null) => extractImportText(file('invented-order.docx', PK), { unzip: unzipBytes(bytes) })
+  const parts = (body: string): string => '<w:body>' + body + '</w:body>'
+  const words = '<w:p><w:r><w:t>Zorvan Quillfeather was heard</w:t></w:r></w:p>'
+
+  // op-14b minor 2: Word offers "Strict Open XML Document" under Save As, and every address in the part then takes
+  // the ISO/IEC 29500 strict spelling. The elements and the words are the same, so the part is read the same way.
+  it('reads a Strict Open XML part, naming the main part and the relationships by their strict addresses', async () => {
+    for (const preamble of ['', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>']) {
+      const xml = `${preamble}<w:document xmlns:w="${STRICT_WML}" xmlns:r="${STRICT_REL}">`
+        + parts('<w:p><w:r><w:t xml:space="preserve">Strict wording</w:t></w:r></w:p>')
+        + '</w:document>'
+      const r = await readDocx(xml)
+      expect({ preamble, key: r.messageKey, text: r.text }).toEqual({ preamble, key: 'imported', text: 'Strict wording' })
+    }
+
+    // The strict address is the WordprocessingML one; another address with the same shape is still not ours.
+    const near = `<w:document xmlns:w="http://purl.oclc.org/ooxml/wordprocessingml/2006/main">${parts(words)}</w:document>`
+    expect((await readDocx(near)).messageKey).toBe('unreadable')
+  })
+
+  it('reads a part in a markup-compatibility choice written with the strict addresses', async () => {
+    const xml = `<w:document xmlns:w="${STRICT_WML}" xmlns:mc="${MC}" xmlns:wps="${WPS}" xmlns:v="${VML}">`
+      + parts('<w:p><mc:AlternateContent><mc:Choice Requires="wps"><w:p><w:r><w:t>Strict box</w:t></w:r></w:p>'
+        + '</mc:Choice><mc:Fallback><w:p><w:r><w:t>Strict box</w:t></w:r></w:p></mc:Fallback></mc:AlternateContent></w:p>')
+      + '</w:document>'
+    const r = await readDocx(xml)
+    expect({ key: r.messageKey, text: r.text }).toEqual({ key: 'imported', text: 'Strict box' })
+    expect(r.text.match(/Strict box/g)).toHaveLength(1)
+  })
+
+  // sol-14b finding 3: a UTF-16 part with a byte order mark was refused, and the mark was read as two replacement
+  // marks. Word reads and writes all four forms, so all four are read.
+  it('reads the document part in UTF-16 with a mark in either order, and UTF-8 with or without one', async () => {
+    const body = `<w:document xmlns:w="${WML}">${parts(words)}</w:document>`
+    const declared = (encoding: string): string => `<?xml version="1.0" encoding="${encoding}"?>` + body
+    const cases: { what: string; bytes: Uint8Array }[] = [
+      { what: 'UTF-16LE with a mark', bytes: cat([0xff, 0xfe], utf16(declared('UTF-16'), false)) },
+      { what: 'UTF-16BE with a mark', bytes: cat([0xfe, 0xff], utf16(declared('UTF-16BE'), true)) },
+      { what: 'UTF-16LE with a mark and no declaration', bytes: cat([0xff, 0xfe], utf16(body, false)) },
+      { what: 'UTF-8 with a mark', bytes: cat([0xef, 0xbb, 0xbf], enc(declared('UTF-8'))) },
+      { what: 'UTF-8 without a mark', bytes: enc(declared('UTF-8')) },
+      { what: 'UTF-8 with a lower-case name', bytes: enc(declared('utf-8')) },
+    ]
+    for (const { what, bytes } of cases) {
+      const r = await readBytes(bytes)
+      expect({ what, key: r.messageKey, text: r.text })
+        .toEqual({ what, key: 'imported', text: 'Zorvan Quillfeather was heard' })
+    }
+  })
+
+  // A declaration that names an encoding the bytes are not in is a wrong file, and reading it would give noise.
+  it('refuses a declaration that names an encoding the part is not written in', async () => {
+    const body = `<w:document xmlns:w="${WML}">${parts(words)}</w:document>`
+    const wrong = [
+      enc(`<?xml version="1.0" encoding="UTF-16"?>${body}`),                       // UTF-8 bytes, UTF-16 declared
+      cat([0xff, 0xfe], utf16(`<?xml version="1.0" encoding="UTF-8"?>${body}`, false)),
+      cat([0xef, 0xbb, 0xbf], enc(`<?xml version="1.0" encoding="windows-1252"?>${body}`)),
+      cat([0xc3, 0x28], enc('<w:document')),                                        // not UTF-8 at all
+      enc(`<?xml version="1.0" encoding="UTF-8"?><?xml version="1.0"?>${body}`),    // a second declaration
+    ]
+    for (const bytes of wrong) {
+      const r = await readBytes(bytes)
+      expect({ key: r.messageKey, text: r.text }).toEqual({ key: 'unreadable', text: '' })
+    }
+  })
+
+  // sol-14b finding 3: a namespace address written with a valid character reference was refused, because the
+  // address was compared as it stood rather than as the characters it stands for.
+  it('reads a namespace address and an attribute written with character references and entities', async () => {
+    const referenced = `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/ma&#105;n">`
+      + parts('<w:p><w:r><w:t>address by reference</w:t></w:r></w:p>') + '</w:document>'
+    const r = await readDocx(referenced)
+    expect({ key: r.messageKey, text: r.text }).toEqual({ key: 'imported', text: 'address by reference' })
+
+    // Any prefix, and an entity inside its address.
+    const entity = `<zx:document xmlns:zx="urn:made-up:order&amp;receipt">`
+      + parts('<zx:p><zx:r><zx:t>entity in an address</zx:t></zx:r></zx:p>') + '</zx:document>'
+    const other = await readDocx(entity)
+    expect({ key: other.messageKey, text: other.text }).toEqual({ key: 'unreadable', text: '' })   // not our address
+
+    const oursEntity = `<w:document xmlns:w="urn:made-up:w"><w:body><w:p><w:r><w:t>other address</w:t></w:r></w:p>`
+      + `</w:body></w:document>`
+    expect((await readDocx(oursEntity)).messageKey).toBe('unreadable')
+
+    // A reference in an ordinary attribute value is the character it names, not the four characters of the code.
+    const attribute = await readDocx(docx('<w:p><w:pPr><w:pStyle w:val="a&#45;b&amp;c"/></w:pPr>'
+      + '<w:r><w:t>after the attribute</w:t></w:r></w:p>'))
+    expect({ key: attribute.messageKey, text: attribute.text }).toEqual({ key: 'imported', text: 'after the attribute' })
+  })
+
+  // op-14b minor 5: two attributes with no white space between them is damage, and the browser's parser refuses it.
+  it('refuses attributes written without white space between them, and a raw control character', async () => {
+    const damaged = [
+      docx('<w:p w:rsidR="00A1"w:rsidRDefault="00B2"><w:r><w:t>words</w:t></w:r></w:p>'),
+      docx('<w:p w:val="a"w:val2="b"><w:r><w:t>words</w:t></w:r></w:p>'),
+      docx('<w:p><w:r><w:t>one\u0007two</w:t></w:r></w:p>'),
+      docx('<w:p><w:r><w:pStyle w:val="a\u0001b"/></w:r></w:p>'),
+    ]
+    for (const xml of damaged) {
+      const r = await readDocx(xml)
+      expect({ xml: xml.slice(-30), key: r.messageKey, text: r.text }).toEqual({ xml: xml.slice(-30), key: 'unreadable', text: '' })
+    }
+    // White space, of every kind, still separates attributes.
+    const spaced = await readDocx(docx('<w:p\tw:rsidR="00A1"\n  w:rsidRDefault="00B2" ><w:r><w:t>words</w:t></w:r></w:p>'))
+    expect({ key: spaced.messageKey, text: spaced.text }).toEqual({ key: 'imported', text: 'words' })
+  })
+})
+
+// Markup compatibility is decided by the standard (ISO/IEC 29500-3): the first mc:Choice whose Requires names only
+// namespaces this reader understands is taken, otherwise the mc:Fallback; never both, and never a choice this
+// reader does not understand. The reviewer's proof was an unsupported Choice that said "not the chosen branch"
+// beside a Fallback that said "approved", and Arzi read the choice.
+describe('markup compatibility: one branch, and the one the standard names', () => {
+  const alternate = (inner: string): string => `<mc:AlternateContent>${inner}</mc:AlternateContent>`
+  const choice = (requires: string, words: string): string =>
+    `<mc:Choice Requires="${requires}"><w:p><w:r><w:t>${words}</w:t></w:r></w:p></mc:Choice>`
+  const fallback = (words: string): string => `<mc:Fallback><w:p><w:r><w:t>${words}</w:t></w:r></w:p></mc:Fallback>`
+  const unknownRoot = `<w:document xmlns:w="${WML}" xmlns:mc="${MC}" xmlns:wps="${WPS}" xmlns:zz="urn:made-up:not-understood">`
+  const unknownDoc = (body: string): string => `${unknownRoot}<w:body>${body}</w:body></w:document>`
+
+  it('takes the Fallback when the Choice asks for a namespace this reader does not know', async () => {
+    const r = await readDocx(unknownDoc('<w:p><w:r>' + alternate(choice('zz', 'not the chosen branch') + fallback('approved'))
+      + '</w:r></w:p>'))
+    expect({ key: r.messageKey, text: r.text }).toEqual({ key: 'imported', text: 'approved' })
+    expect(r.text).not.toContain('not the chosen branch')
+  })
+
+  it('decides by the namespace a branch asks for, whatever prefix names the rules', async () => {
+    const r = await readDocx(docx('<w:p><w:r>'
+      + `<m:AlternateContent xmlns:m="${MC}" xmlns:yy="urn:made-up:not-understood">`
+      + '<m:Choice Requires="yy"><w:p><w:r><w:t>unknown branch</w:t></w:r></w:p></m:Choice>'
+      + '<m:Choice Requires="wps"><w:p><w:r><w:t>taken</w:t></w:r></w:p></m:Choice>'
+      + '<m:Fallback><w:p><w:r><w:t>fallback</w:t></w:r></w:p></m:Fallback></m:AlternateContent></w:r></w:p>'))
+    expect({ key: r.messageKey, text: r.text }).toEqual({ key: 'imported', text: 'taken' })
+
+    const invented = await readDocx(unknownDoc('<w:p><w:r>' + alternate(choice('zz', 'unknown branch') + fallback('the fallback'))
+      + '</w:r></w:p>'))
+    expect({ key: invented.messageKey, text: invented.text }).toEqual({ key: 'imported', text: 'the fallback' })
+  })
+
+  it('takes the first Choice it understands, and never a later one, and never the Fallback beside it', async () => {
+    const r = await readDocx(unknownDoc('<w:p><w:r>' + alternate(
+      choice('zz', 'first unknown') + choice('wps', 'first known') + choice('wps', 'second known') + fallback('the fallback'))
+      + '</w:r></w:p>'))
+    expect(r.text).toBe('first known')
+
+    const known = await readDocx(docx('<w:p><w:r>' + alternate(choice('wps', 'taken') + fallback('dropped')) + '</w:r></w:p>'))
+    expect(known.text).toBe('taken')
+  })
+
+  it('gives nothing from content whose every choice is unsupported and which has no Fallback', async () => {
+    const r = await readDocx(unknownDoc('<w:p><w:r><w:t>before</w:t></w:r><w:r>'
+      + alternate(choice('zz', 'unknown branch')) + '</w:r><w:r><w:t>after</w:t></w:r></w:p>'))
+    expect({ key: r.messageKey, text: r.text }).toEqual({ key: 'imported', text: 'beforeafter' })
+  })
+
+  // The shape Word really writes for a text box: the DrawingML branch in the Choice, the same box in older VML in
+  // the Fallback. Both branches hold the same words, so the words must come exactly once, whichever is taken.
+  it('reads a text box exactly once in the shape Word writes it, with its real drawing namespaces', async () => {
+    const box = (branch: 'choice' | 'fallback', words: string): string => branch === 'choice'
+      ? `<mc:Choice Requires="wps"><w:drawing><wp:anchor><a:graphic><a:graphicData uri="${WPS}"><wps:wsp><wps:txbx>`
+        + `<w:txbxContent><w:p><w:r><w:t>${words}</w:t></w:r></w:p></w:txbxContent></wps:txbx></wps:wsp>`
+        + '</a:graphicData></a:graphic></wp:anchor></w:drawing></mc:Choice>'
+      : `<mc:Fallback><w:pict><v:shape><v:textbox><w:txbxContent><w:p><w:r><w:t>${words}</w:t></w:r></w:p>`
+        + '</w:txbxContent></v:textbox></v:shape></w:pict></mc:Fallback>'
+    const r = await readDocx(docx('<w:p><w:r>' + alternate(box('choice', 'Boxed words')) + '</w:r></w:p>'
+      + '<w:p><w:r><w:t>Body words</w:t></w:r></w:p>'))
+    expect(r.messageKey).toBe('imported')
+    expect(r.text.match(/Boxed words/g)).toHaveLength(1)
+    expect(r.text).toContain('Body words')
+
+    // The same file with a choice this reader cannot take prints the words of the fallback, once.
+    const unsupported = await readDocx(docx('<w:p><w:r>' + alternate(
+      `<mc:Choice Requires="zz"><w:drawing><wps:txbx><w:txbxContent><w:p><w:r><w:t>Dropped words</w:t></w:r></w:p>`
+      + '</w:txbxContent></wps:txbx></w:drawing></mc:Choice>' + box('fallback', 'Boxed words')) + '</w:r></w:p>'))
+    expect(unsupported.text).toBe('Boxed words')
+    expect(unsupported.text).not.toContain('Dropped')
+  })
+
+  it('never takes a choice whose prefixes are not bound at all, and never mixes two branches', async () => {
+    const unbound = await readDocx(docx('<w:p><w:r>' + alternate(choice('not-declared', 'unbound branch') + fallback('the fallback'))
+      + '</w:r></w:p>'))
+    expect(unbound.text).toBe('the fallback')
+
+    const both = await readDocx(docx('<w:p><w:r>' + alternate(choice('wps', 'the choice') + fallback('the fallback'))
+      + '</w:r></w:p>'))
+    expect(both.text).toBe('the choice')
+    expect(both.text).not.toContain('the fallback')
+  })
+
+  // The same rule one step further: a choice that names two namespaces is taken only when both are understood,
+  // and content nested inside a branch is decided by its own choice.
+  it('takes a choice only when every namespace it names is understood, down to the nested content', async () => {
+    const mixed = await readDocx(unknownDoc('<w:p><w:r>'
+      + alternate(choice('wps zz', 'partly unknown') + choice('wps wps', 'both known') + fallback('the fallback'))
+      + '</w:r></w:p>'))
+    expect(mixed.text).toBe('both known')
+
+    const nested = await readDocx(unknownDoc('<w:p><w:r>' + alternate(
+      `<mc:Choice Requires="wps"><w:p><w:r><w:t>outer</w:t></w:r>`
+      + alternate(choice('zz', 'inner unknown') + fallback('inner fallback')) + '</w:p></mc:Choice>' + fallback('outer fallback'))
+      + '</w:r></w:p>'))
+    expect(nested.text).toBe('outerinner fallback')
+    expect(nested.text).not.toContain('outer fallback')
+    expect(nested.text).not.toContain('inner unknown')
   })
 })
 

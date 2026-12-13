@@ -53,8 +53,6 @@ export const classifyImport: ClassifyImportFn = (input) => {
   return 'unsupported';
 };
 
-const decodeUtf8 = (bytes: Uint8Array): string => new TextDecoder('utf-8').decode(bytes);
-
 /** A text file as its program saved it: Windows writes UTF-16 with a mark ("Unicode") or its own code page ("ANSI"). */
 const decodeTextFile = (bytes: Uint8Array): string => {
   if (startsWith(bytes, [0xff, 0xfe])) return new TextDecoder('utf-16le').decode(bytes);
@@ -154,11 +152,101 @@ const referencesAreWellFormed = (text: string): boolean => {
   return true;
 };
 
+// The bytes of a document part as its words. The mark decides the encoding, and Word writes the part as UTF-8
+// with a mark, UTF-8 without one, or UTF-16 with a mark in either order; all four are read. Bytes that are not
+// UTF-8 at all are refused here rather than turned into replacement marks, as the browser's parser refuses them.
+const UTF16LE_MARK: readonly number[] = [0xff, 0xfe];
+const UTF16BE_MARK: readonly number[] = [0xfe, 0xff];
+interface PartText { readonly text: string; readonly encoding: 'utf-8' | 'utf-16' }
+
+const decodePart = (bytes: Uint8Array): PartText | null => {
+  if (startsWith(bytes, UTF16LE_MARK)) return { text: new TextDecoder('utf-16le').decode(bytes), encoding: 'utf-16' };
+  if (startsWith(bytes, UTF16BE_MARK)) return { text: new TextDecoder('utf-16be').decode(bytes), encoding: 'utf-16' };
+  try {
+    // A UTF-8 mark, when there is one, is dropped by the decoder.
+    return { text: new TextDecoder('utf-8', { fatal: true }).decode(bytes), encoding: 'utf-8' };
+  } catch {
+    return null;
+  }
+};
+
+// The names a declaration may give for an encoding, and the encoding each one means. A declaration naming a
+// different encoding than the bytes are written in is refused: the text would be read as noise by a strict
+// parser, and the browser refuses the part.
+const ENCODING_NAMES: Readonly<Record<string, PartText['encoding']>> = {
+  'utf-8': 'utf-8', utf8: 'utf-8',
+  'utf-16': 'utf-16', utf16: 'utf-16', 'utf-16le': 'utf-16', 'utf-16be': 'utf-16',
+};
+
+// The declaration, read the way XML 1.0 writes it: `version` first and once, then `encoding` and `standalone`
+// in that order, each quoted, separated by white space, and nothing else. It says nothing about the root element.
+const DECLARATION_PART = /^(?:[ \t\r\n]+)(version|encoding|standalone)[ \t\r\n]*=[ \t\r\n]*("([^"]*)"|'([^']*)')/;
+const DECLARATION_ORDER: Readonly<Record<string, number>> = { version: 0, encoding: 1, standalone: 2 };
+
+/** The offset where the markup starts, or -1 when the declaration is not one XML allows, or names another encoding. */
+const declarationStart = (xml: string, encoding: PartText['encoding']): number => {
+  // The decoder drops the mark, but a part may also carry one as a character of its own.
+  const head = xml.length > 0 && xml.charCodeAt(0) === BOM_CODE ? 1 : 0;
+  if (!xml.startsWith('<?xml', head)) return head;
+  const after = xml[head + '<?xml'.length];
+  if (after !== undefined && !isSpace(after)) return head;   // `<?xmlfoo` is a processing instruction, not a declaration
+  const close = xml.indexOf('?>', head + '<?xml'.length);
+  if (close < 0) return -1;
+  let body = xml.slice(head + '<?xml'.length, close);
+  let last = -1;
+  let sawVersion = false;
+  while (body.length > 0) {
+    const part = DECLARATION_PART.exec(body);
+    if (part === null) return -1;
+    const which = part[1] as string;
+    const order = DECLARATION_ORDER[which];
+    if (order === undefined || order <= last) return -1;        // out of order, or given twice
+    last = order;
+    const value = (part[3] ?? part[4]) as string;
+    if (which === 'version') {
+      if (value !== '1.0' && value !== '1.1') return -1;
+      sawVersion = true;
+    } else if (which === 'encoding') {
+      // The name must be the encoding the bytes really are: a wrong name is a wrong file, not a hint.
+      if ((ENCODING_NAMES[value.trim().toLowerCase()] ?? null) !== encoding) return -1;
+    } else if (value !== 'yes' && value !== 'no') return -1;
+    body = body.slice(part[0].length);
+  }
+  if (!sawVersion) return -1;
+  return close + 2;
+};
+
 // The WordprocessingML address. A part may bind it to any prefix; only the address decides what w:p means here.
+// Word writes two spellings of it: the transitional one in every .docx it saves, and the strict one (ISO/IEC
+// 29500) under "Strict Open XML Document". The elements and the text are the same, so both are read the same way.
 const WML_NAMESPACE = ['http://schemas.openxmlformats.org', 'wordprocessingml', '2006', 'main'].join('/');
-// The address of the markup-compatibility rules, and the one address every part already holds.
+const WML_STRICT_NAMESPACE = ['http://purl.oclc.org', 'ooxml', 'wordprocessingml', 'main'].join('/');
+// The address of the markup-compatibility rules, and the one address every part already holds in both spellings.
 const MC_NAMESPACE = ['http://schemas.openxmlformats.org', 'markup-compatibility', '2006'].join('/');
 const XML_NAMESPACE = ['http://www.w3.org', 'XML', '1998', 'namespace'].join('/');
+
+// The families of namespaces this reader understands, asked for by an mc:Choice through its Requires attribute.
+// A choice asks for a namespace, not for a feature: the document itself and the drawings, text boxes, shapes,
+// pictures, relationships and older VML rendering Word wraps the same words in are all read here, because every
+// one of them holds ordinary WordprocessingML runs. The families are matched by their leading address rather
+// than one URI each: Microsoft adds a year to the address with every Word release (w14, w15, w16se and the rest)
+// and each one carries text the same way. A namespace outside these families belongs to a producer this reader
+// knows nothing about, so a choice that asks for it is not the branch to take.
+const UNDERSTOOD_FAMILIES: readonly string[] = [
+  ['http://schemas.openxmlformats.org', ''].join('/'),
+  ['http://purl.oclc.org', 'ooxml', ''].join('/'),
+  ['http://schemas.microsoft.com', 'office', ''].join('/'),
+  ['urn:schemas-microsoft-com', ''].join('/'),
+];
+
+const isUnderstoodNamespace = (address: string): boolean =>
+  address.length > 0 && UNDERSTOOD_FAMILIES.some((family) => address.startsWith(family));
+
+// The characters XML forbids in character data and in an attribute value: the C0 controls other than tab, line
+// feed and carriage return. A raw one means the part was written by something that is not an XML writer, and the
+// browser's parser refuses the part; if the code was meant, a writer escapes it as a character reference.
+// eslint-disable-next-line no-control-regex
+const FORBIDDEN_CHAR = /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/;
 
 // The five elements that carry the text. Each must open and close in order before any text is accepted: a file that
 // leaves one of them open, or closes one that is not open, is damaged as a whole and gives no text at all.
@@ -218,7 +306,6 @@ const T_NO_BREAK_HYPHEN = 'noBreakHyphen';
 const T_SYMBOL = 'sym';
 const T_DELETED = 'del';
 const T_MOVED_AWAY = 'moveFrom';
-const T_FALLBACK = 'Fallback';
 // No-break hyphen: the character Word writes for a hyphen that may not end a line.
 const NO_BREAK_HYPHEN = '\u2011';
 
@@ -229,39 +316,70 @@ const NO_BREAK_HYPHEN = '\u2011';
 // it, so a large damaged file cannot freeze the page. Text in a deleted revision is dropped; text in an inserted
 // revision (w:ins) is kept, because it is in the document the advocate is reading. Tabs and line breaks inside runs
 // become a tab and a newline.
-const documentParagraphs = (xml: string): string[] | null => {
+//
+// A symbol font writes a character of its own in the private use area: that code prints as a box in any other
+// font, so nothing is written for it unless the character it stands for is certain. The bullet and the check
+// marks of the two symbol fonts Word documents use are certain, and are written as the ordinary character.
+// Keys are the code Word writes in w:char; the font name is compared without case or surrounding space.
+const SYMBOL_CHARACTERS: Readonly<Record<string, Readonly<Record<number, string>>>> = {
+  symbol: { 0xb7: '\u2022', 0xfc: '\u2713' },
+  wingdings: { 0xb7: '\u2022', 0xfc: '\u2713', 0xfd: '\u2612', 0xfe: '\u2611' },
+};
+
+const isPrivateUse = (code: number): boolean =>
+  (code >= 0xe000 && code <= 0xf8ff) || (code >= 0xf0000 && code <= 0xffffd) || (code >= 0x100000 && code <= 0x10fffd);
+
+// The same characters as a pattern, for text that arrives as words rather than as a symbol element: a private-use
+// code is a box in any font but the symbol font that wrote it, so it does not reach the draft.
+const PRIVATE_USE = /[\u{E000}-\u{F8FF}\u{F0000}-\u{FFFFD}\u{100000}-\u{10FFFD}]/gu;
+
+const documentParagraphs = (xml: string, start: number): string[] | null => {
   const namespaces = new Map<string, string>([['xml', XML_NAMESPACE]]);
   const declared: NamespaceChange[][] = [];
   const open: string[] = [];               // every element still open, outermost first
   const openCollects: boolean[] = [];      // for each open w:p, whether its text is being collected
   const textOpens: boolean[] = [];         // for each open w:t, whether it was counted as readable text
+  const suppressAdds: number[] = [];       // for each open element, how many suppressions it added
   const attrNames: string[] = [];          // the attributes of the tag being read
   const attrValues: string[] = [];
   const paragraphs: string[] = [];
+  // One frame for each mc:AlternateContent still open: `choosing` is true until a branch has been taken, and
+  // `depth` is the place the AlternateContent itself holds in `open`, so a branch is told from a grandchild.
+  const frames: { choosing: boolean; depth: number }[] = [];
   let current: string | null = null;
   let insideText = 0;
   let insideDeleted = 0;
-  let insideFallback = 0;
+  let insideSuppressed = 0;
   let sawDocument = false;
   let sawBody = false;
   let roots = 0;
 
-  const inParagraph = (): boolean => current !== null && insideDeleted === 0 && insideFallback === 0;
+  const inParagraph = (): boolean => current !== null && insideDeleted === 0 && insideSuppressed === 0;
 
   // The character a w:sym stands for, or null when the file names none it can be read as. A symbol's code is written
-  // in hexadecimal in w:char; when it is missing or not a character, nothing is written for it and the text around it
-  // is kept.
-  const symbolChar = (prefix: string): number | null => {
-    const wanted = `${prefix}:char`;
+  // in hexadecimal in w:char and its font in w:font; a private-use code is written only when the character is known.
+  const symbolChar = (prefix: string): string | null => {
+    let code: number | null = null;
+    let font = '';
     for (let i = 0; i < attrNames.length; i += 1) {
-      if (attrNames[i] !== wanted) continue;
-      const value = attrValues[i] as string;
-      if (!/^[0-9A-Fa-f]{1,6}$/.test(value)) return null;
-      const code = Number.parseInt(value, 16);
-      if (code < 0x20 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) return null;
-      return code;
+      if (attrNames[i] === `${prefix}:char`) {
+        const value = attrValues[i] as string;
+        if (!/^[0-9A-Fa-f]{1,6}$/.test(value)) return null;
+        const parsed = Number.parseInt(value, 16);
+        if (parsed < 0x20 || parsed > 0x10ffff || (parsed >= 0xd800 && parsed <= 0xdfff)) return null;
+        code = parsed;
+      } else if (attrNames[i] === `${prefix}:font`) {
+        font = (attrValues[i] as string).trim().toLowerCase();
+      }
     }
-    return null;
+    if (code === null) return null;
+    const family = SYMBOL_CHARACTERS[font];
+    // Word writes the code with the private-use page as its first byte (F0B7 for the bullet), and other writers
+    // write the font's own code (B7), so both spellings are looked up.
+    const known = family === undefined ? undefined : (family[code] ?? family[code - 0xf000]);
+    if (known !== undefined) return known;
+    // Any other private-use code is a box elsewhere, and nothing unprintable may enter the draft.
+    return isPrivateUse(code) ? null : String.fromCodePoint(code);
   };
 
   // An opening tag, in order: the balanced elements are stacked, and an element that stands for a character or a
@@ -272,24 +390,24 @@ const documentParagraphs = (xml: string): string[] | null => {
       if (local === 'document') sawDocument = true;
       if (local === 'body') sawBody = true;
       if (local === 'p') {
-        const collects = insideDeleted === 0 && insideFallback === 0 && current === null;
+        const collects = insideDeleted === 0 && insideSuppressed === 0 && current === null;
         openCollects.push(collects);
         if (collects) current = '';
       }
       if (local === 't') {
-        const counted = insideDeleted === 0 && insideFallback === 0;
+        const counted = insideDeleted === 0 && insideSuppressed === 0;
         textOpens.push(counted);
         if (counted) insideText += 1;
       }
     }
     if (local === T_DELETED || local === T_MOVED_AWAY) insideDeleted += 1;
-    if (insideDeleted > 0 || insideFallback > 0 || current === null) return;
+    if (insideDeleted > 0 || insideSuppressed > 0 || current === null) return;
     if (local === T_TAB) { current += '\t'; return; }
     if (local === T_BREAK || local === T_CARRIAGE_RETURN) { current += '\n'; return; }
     if (local === T_NO_BREAK_HYPHEN) { current += NO_BREAK_HYPHEN; return; }
     if (local === T_SYMBOL) {
-      const code = symbolChar(prefix);
-      if (code !== null) current += String.fromCodePoint(code);
+      const written = symbolChar(prefix);
+      if (written !== null) current += written;
     }
     // w:softHyphen writes nothing: a soft hyphen marks where a word may break, not a mark inside the word.
   };
@@ -309,6 +427,40 @@ const documentParagraphs = (xml: string): string[] | null => {
     if (local === T_DELETED || local === T_MOVED_AWAY) { if (insideDeleted > 0) insideDeleted -= 1; }
   };
 
+  // Markup compatibility, as ISO/IEC 29500-3 says: the first mc:Choice whose Requires names only namespaces this
+  // reader understands is taken; when no choice can be taken, the mc:Fallback is; never both, and never a branch
+  // that asks for something this reader does not know. The words of the branch taken are the words of the box.
+  const enterMarkup = (local: string, address: string): number => {
+    if (address !== MC_NAMESPACE) return 0;
+    if (local === 'AlternateContent') {
+      frames.push({ choosing: true, depth: open.length });
+      return 0;
+    }
+    if (local !== 'Choice' && local !== 'Fallback') return 0;
+    const frame = frames[frames.length - 1];
+    if (frame === undefined || frame.depth !== open.length - 1) return 0;   // not a branch of that content
+    const take = local === 'Fallback' ? frame.choosing : frame.choosing && requiresUnderstood();
+    if (take) {
+      frame.choosing = false;
+      return 0;
+    }
+    return 1;
+  };
+
+  // Every prefix named in mc:Choice/@Requires must be bound, in the scope of that element, to a namespace this
+  // reader understands. A choice that names none, or names one that is not bound, is not a branch to take.
+  const requiresUnderstood = (): boolean => {
+    let value: string | null = null;
+    for (let i = 0; i < attrNames.length; i += 1) {
+      const name = attrNames[i] as string;
+      if (name === 'Requires' || name.endsWith(`:${'Requires'}`)) { value = attrValues[i] as string; break; }
+    }
+    if (value === null) return false;
+    const prefixes = value.split(/[ \t\r\n]+/).filter((p) => p.length > 0);
+    if (prefixes.length === 0) return false;
+    return prefixes.every((p) => isUnderstoodNamespace(namespaces.get(p) ?? ''));
+  };
+
   // Character data between tags. Outside the root only whitespace may stand, and every `&` must open a reference.
   // The scan stays inside this piece of text: a search that ran to the end of the part for every paragraph would
   // cost the square of the size.
@@ -320,12 +472,13 @@ const documentParagraphs = (xml: string): string[] | null => {
     const chunk = xml.slice(from, to);
     // The two characters `]]>` may not stand in character data; a writer escapes the greater-than sign.
     if (chunk.includes(']]>')) return false;
+    if (FORBIDDEN_CHAR.test(chunk)) return false;
     if (chunk.includes('&') && !referencesAreWellFormed(chunk)) return false;
-    if (insideText > 0 && inParagraph()) current = (current ?? '') + decodeEntities(chunk);
+    if (insideText > 0 && inParagraph()) current = (current ?? '') + decodeEntities(chunk).replace(PRIVATE_USE, '');
     return true;
   };
 
-  let at = 0;
+  let at = start;
   while (at < xml.length) {
     const lt = xml.indexOf('<', at);
     if (lt < 0) {
@@ -348,7 +501,7 @@ const documentParagraphs = (xml: string): string[] | null => {
       const close = xml.indexOf(']]>', lt + 9);
       if (close < 0) return null;
       // CDATA is character data as XML says: what it holds is text, and nothing inside it is markup.
-      if (insideText > 0 && inParagraph()) current = (current ?? '') + xml.slice(lt + 9, close);
+      if (insideText > 0 && inParagraph()) current = (current ?? '') + xml.slice(lt + 9, close).replace(PRIVATE_USE, '');
       at = close + 3;
       continue;
     }
@@ -360,6 +513,11 @@ const documentParagraphs = (xml: string): string[] | null => {
     if (xml.startsWith('<?', lt)) {
       const close = xml.indexOf('?>', lt + 2);
       if (close < 0) return null;
+      const target = xml.slice(lt + 2, close).split(/[ \t\r\n]/, 1)[0] ?? '';
+      if (!isName(target)) return null;
+      // A declaration may stand only at the very start of the part, and there it has been read already. A second
+      // one, or one anywhere else, is refused: `xml` is a target XML reserves.
+      if (/^xml$/i.test(target)) return null;
       at = close + 2;
       continue;
     }
@@ -378,11 +536,14 @@ const documentParagraphs = (xml: string): string[] | null => {
       const colon = name.indexOf(':');
       const prefix = colon < 0 ? '' : name.slice(0, colon);
       const local = colon < 0 ? name : name.slice(colon + 1);
-      const isWml = namespaces.get(prefix) === WML_NAMESPACE;
-      const fallback = local === T_FALLBACK && namespaces.get(prefix) === MC_NAMESPACE;
-      if (fallback && insideFallback > 0) insideFallback -= 1;
+      const address = namespaces.get(prefix) ?? '';
+      const isWml = address === WML_NAMESPACE || address === WML_STRICT_NAMESPACE;
       restoreNamespaces(changes, namespaces);
       if (open.pop() !== name) return null;
+      // The branch that was not taken gives its words back, and an AlternateContent frame closes with its element.
+      const suppressed = suppressAdds.pop() ?? 0;
+      if (suppressed > 0 && insideSuppressed > 0) insideSuppressed -= suppressed;
+      if (address === MC_NAMESPACE && local === 'AlternateContent' && frames.length > 0) frames.pop();
       if (isWml) leave(local);
       continue;
     }
@@ -399,6 +560,9 @@ const documentParagraphs = (xml: string): string[] | null => {
     attrValues.length = 0;
     const changes: NamespaceChange[] = [];
     while (cursor < inner.length) {
+      // Every attribute after the element name starts after white space: `<w:p w:a="1"w:b="2">` is damage, and the
+      // browser's parser refuses it.
+      if (!isSpace(inner[cursor] as string)) return null;
       while (cursor < inner.length && isSpace(inner[cursor] as string)) cursor += 1;
       if (cursor >= inner.length) break;
       const nameStart = cursor;
@@ -416,19 +580,24 @@ const documentParagraphs = (xml: string): string[] | null => {
       if (valueEnd < 0) return null;
       const value = inner.slice(valueStart, valueEnd);
       if (value.includes('<')) return null;
+      if (FORBIDDEN_CHAR.test(value)) return null;
       cursor = valueEnd + 1;
       for (let i = 0; i < attrNames.length; i += 1) if (attrNames[i] === attrName) return null;   // named twice
       if (value.indexOf('&') >= 0 && !referencesAreWellFormed(value)) return null;
+      // A reference stands for a character here too: a namespace address or any other value may be written with
+      // `&amp;` or `&#47;` and means the same as the character it names.
+      const decoded = decodeEntities(value);
       attrNames.push(attrName);
-      attrValues.push(value);
+      attrValues.push(decoded);
       if (attrName === 'xmlns') {
         changes.push({ prefix: '', previous: namespaces.get('') });
-        namespaces.set('', value);
+        namespaces.set('', decoded);
       } else if (attrName.startsWith('xmlns:')) {
         const bound = attrName.slice('xmlns:'.length);
-        if (bound.length === 0) return null;
+        // A prefix is never undeclared: only the default namespace may be bound to no address.
+        if (bound.length === 0 || decoded.length === 0) return null;
         changes.push({ prefix: bound, previous: namespaces.get(bound) });
-        namespaces.set(bound, value);
+        namespaces.set(bound, decoded);
       }
     }
 
@@ -470,30 +639,35 @@ const documentParagraphs = (xml: string): string[] | null => {
       if (roots > 1) return null;
     }
 
-    const isWml = namespaces.get(prefix) === WML_NAMESPACE;
-    const fallback = local === T_FALLBACK && namespaces.get(prefix) === MC_NAMESPACE;
+    const address = namespaces.get(prefix) ?? '';
+    const isWml = address === WML_NAMESPACE || address === WML_STRICT_NAMESPACE;
+    const suppressed = enterMarkup(local, address);
     open.push(name);
     declared.push(changes);
-    // The second copy of a text box sits inside mc:Fallback; it is never text of its own.
-    if (fallback) insideFallback += 1;
+    suppressAdds.push(suppressed);
+    if (suppressed > 0) insideSuppressed += suppressed;
     if (isWml) enter(local, prefix);
     if (selfClosing) {
       declared.pop();
       open.pop();
       if (isWml) leave(local);
-      if (fallback && insideFallback > 0) insideFallback -= 1;
+      const added = suppressAdds.pop() ?? 0;
+      if (added > 0 && insideSuppressed > 0) insideSuppressed -= added;
+      if (address === MC_NAMESPACE && local === 'AlternateContent' && frames.length > 0) frames.pop();
       restoreNamespaces(changes, namespaces);
     }
   }
 
   if (open.length > 0 || current !== null || declared.length > 0) return null;
-  if (openCollects.length > 0 || textOpens.length > 0) return null;
+  if (openCollects.length > 0 || textOpens.length > 0 || suppressAdds.length > 0) return null;
   if (roots !== 1 || !sawDocument || !sawBody) return null;
   return paragraphs;
 };
 
-const docxText = (xml: string): string | null => {
-  const paragraphs = documentParagraphs(xml);
+const docxText = (xml: string, encoding: PartText['encoding']): string | null => {
+  const start = declarationStart(xml, encoding);
+  if (start < 0) return null;
+  const paragraphs = documentParagraphs(xml, start);
   return paragraphs === null ? null : paragraphs.join('\n');
 };
 
@@ -508,7 +682,9 @@ export const extractImportText: ExtractImportTextFn = async (input, deps) => {
       if (zip === null) return unreadable('docx');
       const part = await deps.unzip(zip, DOCX_DOCUMENT_PART);
       if (part === null) return unreadable('docx');
-      const text = docxText(decodeUtf8(part));
+      const decoded = decodePart(part);
+      if (decoded === null) return unreadable('docx');
+      const text = docxText(decoded.text, decoded.encoding);
       if (text === null) return unreadable('docx');
       return textOnly('docx', text);
     }
