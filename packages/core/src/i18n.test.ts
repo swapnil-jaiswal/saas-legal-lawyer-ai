@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { UI_LANGS } from './signaturesNext'
 import type { MessageKey } from './signatures45'
 import { UI_CATALOGUE, translate } from './i18n'
+import { AREA_WORDS } from './i18n-areas/index'
 import { hindiMessageFor } from './messagesHi'
 import { messageFor } from './messages'
 
@@ -113,5 +114,13 @@ describe('hindiMessageFor', () => {
     const text = hindiMessageFor('no_such_key' as MessageKey)
     expect(text).toMatch(DEVANAGARI)
     expect(text).not.toContain('no_such_key')
+  })
+})
+
+describe('the words of each area', () => {
+  it('start with the name of their area, so no area can replace the words of another', () => {
+    for (const [area, words] of Object.entries(AREA_WORDS)) {
+      for (const key of Object.keys(words)) expect(key.startsWith(`${area}.`), key).toBe(true)
+    }
   })
 })

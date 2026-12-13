@@ -31,6 +31,7 @@ import { TrackerTable } from '../features/drafts/TrackerTable';
 import { WeekView } from '../features/drafts/WeekView';
 import { LanguageSettings } from '../features/settings/LanguageSettings';
 import { createUiLanguageStore, applyDocumentLang } from '../lib/uiLanguage';
+import { UiLangProvider } from '../i18n/language';
 import type { DocTypeChoice, T } from '../contractNext';
 import { requestPersistentStorage } from '../storage/persist';
 import type { PersistState } from '../contract';
@@ -184,6 +185,16 @@ const AccountGate = ({ gate, onRetry }: { gate: 'checking' | 'unreachable'; onRe
 );
 
 export function App(p: AppProps) {
+  // The interface language is a display choice this browser keeps; loading and saving it are the store's own job.
+  const [uiLang, setUiLang] = useState<UiLang>(() => uiLanguageStore().load());
+  return (
+    <UiLangProvider value={uiLang}>
+      <AppScreen {...p} uiLang={uiLang} setUiLang={setUiLang} />
+    </UiLangProvider>
+  );
+}
+
+function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; setUiLang(lang: UiLang): void }) {
   const { auth, relay, openStore, deviceIdFor, startSync, clientId, today, now, newId } = p;
   const requestPersistence = p.requestPersistence ?? requestPersistentStorage;
   const approval = p.approval ?? defaultApproval();
@@ -207,10 +218,8 @@ export function App(p: AppProps) {
   const [draftView, setDraftView] = useState<DraftView>('list');
   const [filter, setFilter] = useState<TrackerFilter>({});
 
-  // The interface language is a display choice this browser keeps; loading and saving it are the store's own job. The
-  // draft language and the Devanagari numerals are only the defaults a new draft starts from: the language a draft is
+  // The draft language and the Devanagari numerals are only the defaults a new draft starts from: the language a draft is
   // written in belongs to that draft.
-  const [uiLang, setUiLang] = useState<UiLang>(() => uiLanguageStore().load());
   const [draftLanguage, setDraftLanguage] = useState<'en' | 'hi'>(readDraftLanguage);
   const [devanagariNumerals, setDevanagariNumerals] = useState<boolean>(readDevanagariNumerals);
 
@@ -226,7 +235,7 @@ export function App(p: AppProps) {
   const chooseUiLang = useCallback((lang: UiLang): void => {
     setUiLang(lang);
     uiLanguageStore().save(lang);
-  }, []);
+  }, [setUiLang]);
 
   const chooseDraftLanguage = useCallback((lang: 'en' | 'hi'): void => {
     setDraftLanguage(lang);

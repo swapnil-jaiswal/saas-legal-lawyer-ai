@@ -22,6 +22,7 @@
 // Close waits for the flush. If the hook answers false, the workspace stays open with a plain message and the
 // choices "Try again" and "Close without saving the last change".
 // Judgment text lives only in this workspace's memory cache, never in the matter, the store or a backup.
+import { UiLangProvider, useUiLang } from '../i18n/language';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
 import type { IsoDate, DeviceId, DraftMeta, DraftRecord, IsoDateTime, PaperSize } from '@arzi/core/types';
@@ -280,6 +281,18 @@ const localDay = (at: IsoDateTime): IsoDate => {
 };
 
 export function MatterWorkspace(p: MatterWorkspaceProps) {
+  // The app's language arrives as a prop, so a change of it while this draft is open reaches every screen at once; the
+  // language this browser kept is only the fallback for a workspace opened on its own.
+  const [kept] = useState<UiLang>(storedUiLang);
+  const uiLang = p.uiLang ?? kept;
+  return (
+    <UiLangProvider value={uiLang}>
+      <WorkspaceScreen {...p} uiLang={uiLang} />
+    </UiLangProvider>
+  );
+}
+
+function WorkspaceScreen(p: MatterWorkspaceProps) {
   const [initial, setInitial] = useState<DraftRecord | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   // {} opens the Entry tab, and so does every draft: the advocate starts at the text they pasted.
@@ -495,10 +508,8 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   const [document, setDocument] = useState<DocumentId>(docType);
   const documentChoices = useMemo(() => documentsFor(docType), [docType]);
   // The new screens read in the interface language the app is showing; the version 1 screens stay in English. The
-  // app's language arrives as a prop, so a change of it while this draft is open reaches every new screen at once;
-  // the language this browser kept is only the fallback for a workspace opened on its own.
-  const [keptUiLang] = useState<UiLang>(storedUiLang);
-  const uiLang: UiLang = p.uiLang ?? keptUiLang;
+  // language of the interface comes from the provider around this screen.
+  const uiLang = useUiLang();
   const t = useMemo<T>((): T => (key, params) => translate(uiLang, key, params), [uiLang]);
   metaWanted.current = { docType: chosenType ?? matter.docTypeId ?? null, court: (matter.caseDetails?.court ?? '').trim() };
   // The paper choice lives in DraftMeta, so it follows the draft and is never lost by a tab change.
