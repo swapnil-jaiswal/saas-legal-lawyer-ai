@@ -1,7 +1,220 @@
-// Piece PG4-WEB-SETS: the named page sets on the settings screen. Stub until the piece is built.
-import type { FC } from 'react'
-import type { PageSetsSettingsProps } from '../../contractPages'
+// Piece PG4-WEB-SETS: the named page sets on the settings screen (props: apps/web/src/contractPages.ts, decisions:
+// packages/core/src/pageFormat.ts). Every change goes through the pure functions of pageSets.ts and leaves as a whole
+// new library through onChange; a change the library refuses shows its problem in one role="alert" line. Every word
+// comes through `t` (catalogue area pages_sets), so the screen reads in English or Hindi, and the set names, document
+// titles and numbers stay data in both.
+import { useId, useState } from 'react';
+import type { CSSProperties, FC } from 'react';
+import type { PageSet, SetNameProblem } from '@arzi/core/pageFormat';
+import { MAX_PAGE_SETS, MAX_SET_NAME } from '@arzi/core/pageFormat';
+import { copyPageSet, createPageSet, removePageSet, setDefaultPageSet, updatePageSet } from '@arzi/core/pageSets';
+import type { LibraryResult } from '@arzi/core/pageFormat';
+import type { PageSetsSettingsProps } from '../../contractPages';
+import { PageValuesForm } from './PageValuesForm';
 
-export const PageSetsSettings: FC<PageSetsSettingsProps> = () => {
-  throw new Error('not built yet')
-}
+const styles = {
+  panel: { boxSizing: 'border-box', maxWidth: '100%' },
+  heading: { margin: '0 0 12px', maxWidth: '100%', fontSize: 18, overflowWrap: 'anywhere' },
+  subheading: { margin: '0 0 8px', maxWidth: '100%', fontSize: 15, overflowWrap: 'anywhere' },
+  row: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, margin: '0 0 10px', maxWidth: '100%' },
+  label: { minWidth: 0, overflowWrap: 'anywhere' },
+  input: { boxSizing: 'border-box', flex: '1 1 160px', minWidth: 0, maxWidth: '100%', padding: '4px 6px' },
+  select: { boxSizing: 'border-box', flex: '1 1 160px', minWidth: 0, maxWidth: '100%', padding: '4px 6px' },
+  actions: { display: 'flex', flexWrap: 'wrap', gap: 8, margin: '0 0 10px', maxWidth: '100%' },
+  button: { maxWidth: '100%', overflowWrap: 'anywhere' },
+  card: { boxSizing: 'border-box', maxWidth: '100%', margin: '0 0 12px', padding: 12, border: '1px solid #ccc' },
+  setName: { margin: '0 0 8px', maxWidth: '100%', fontSize: 15, overflowWrap: 'anywhere' },
+  note: { margin: '0 0 10px', maxWidth: '100%', color: '#444', overflowWrap: 'anywhere' },
+  alert: { margin: '0 0 12px', maxWidth: '100%', color: '#8a1c1c', overflowWrap: 'anywhere' },
+} as const satisfies Record<string, CSSProperties>;
+
+/** The catalogue key of a refusal, and the number it names where its words name one. */
+const problemKey = (problem: SetNameProblem): string => `pages_sets.${problem}`;
+const problemParams = (problem: SetNameProblem): Readonly<Record<string, string | number>> | undefined => {
+  if (problem === 'name_too_long') return { max: MAX_SET_NAME };
+  if (problem === 'too_many_sets') return { max: MAX_PAGE_SETS };
+  return undefined;
+};
+
+export const PageSetsSettings: FC<PageSetsSettingsProps> = ({
+  t, library, standard, paperSize, docTypes, onChange, newId, now,
+}) => {
+  const baseId = useId();
+  const nameId = `${baseId}-new-name`;
+  /** The name typed for a new set. */
+  const [newName, setNewName] = useState('');
+  /** The last change the library refused, shown in words under the screen. */
+  const [problem, setProblem] = useState<SetNameProblem | null>(null);
+  /** The set whose values are open in the form, if any. */
+  const [editingId, setEditingId] = useState<string | null>(null);
+  /** The set being renamed, and the name typed for it. */
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameName, setRenameName] = useState('');
+  /** The set whose removal is waiting for the advocate's answer. */
+  const [removingId, setRemovingId] = useState<string | null>(null);
+
+  /** A whole library leaves on success; a refusal stays on this screen in its own words. */
+  const apply = (result: LibraryResult): boolean => {
+    if (result.ok) {
+      setProblem(null);
+      onChange(result.library);
+      return true;
+    }
+    setProblem(result.problem);
+    return false;
+  };
+
+  const makeSet = (): void => {
+    if (apply(createPageSet(library, newName, {}, newId(), now()))) setNewName('');
+  };
+
+  const copySet = (set: PageSet): void => {
+    apply(copyPageSet(library, set.id, newId(), t('pages_sets.copy_name', { name: set.name }), now()));
+  };
+
+  const renameSet = (set: PageSet): void => {
+    if (apply(updatePageSet(library, set.id, { name: renameName }, now()))) setRenamingId(null);
+  };
+
+  const confirmRemove = (set: PageSet): void => {
+    if (apply(removePageSet(library, set.id))) setRemovingId(null);
+  };
+
+  return (
+    <div style={styles.panel}>
+      <h2 style={styles.heading}>{t('pages_sets.heading')}</h2>
+
+      <div style={styles.row}>
+        <label htmlFor={nameId} style={styles.label}>
+          {t('pages_sets.new_name')}
+        </label>
+        <input
+          id={nameId}
+          type="text"
+          value={newName}
+          onChange={(event) => setNewName(event.target.value)}
+          style={styles.input}
+        />
+        <button type="button" onClick={makeSet} style={styles.button}>
+          {t('pages_sets.create')}
+        </button>
+      </div>
+
+      {problem === null ? null : (
+        <p role="alert" style={styles.alert}>
+          {t(problemKey(problem), problemParams(problem))}
+        </p>
+      )}
+
+      {library.sets.length === 0 ? <p style={styles.note}>{t('pages_sets.none_yet')}</p> : null}
+
+      {library.sets.map((set) => {
+        const headingId = `${baseId}-set-${set.id}`;
+        const renameId = `${baseId}-rename-${set.id}`;
+        return (
+          <section key={set.id} aria-labelledby={headingId} style={styles.card}>
+            <h3 id={headingId} style={styles.setName}>
+              {set.name}
+            </h3>
+
+            <div style={styles.actions}>
+              <button type="button" style={styles.button} onClick={() => setEditingId(editingId === set.id ? null : set.id)}>
+                {t('pages_sets.edit')}
+              </button>
+              <button
+                type="button"
+                style={styles.button}
+                onClick={() => {
+                  setRenamingId(set.id);
+                  setRenameName(set.name);
+                }}
+              >
+                {t('pages_sets.rename')}
+              </button>
+              <button type="button" style={styles.button} onClick={() => copySet(set)}>
+                {t('pages_sets.copy')}
+              </button>
+              <button type="button" style={styles.button} onClick={() => setRemovingId(set.id)}>
+                {t('pages_sets.remove')}
+              </button>
+            </div>
+
+            {renamingId === set.id ? (
+              <div style={styles.row}>
+                <label htmlFor={renameId} style={styles.label}>
+                  {t('pages_sets.rename_label', { name: set.name })}
+                </label>
+                <input
+                  id={renameId}
+                  type="text"
+                  value={renameName}
+                  onChange={(event) => setRenameName(event.target.value)}
+                  style={styles.input}
+                />
+                <button type="button" style={styles.button} onClick={() => renameSet(set)}>
+                  {t('pages_sets.rename_confirm')}
+                </button>
+                <button type="button" style={styles.button} onClick={() => setRenamingId(null)}>
+                  {t('pages_sets.cancel')}
+                </button>
+              </div>
+            ) : null}
+
+            {removingId === set.id ? (
+              <div>
+                <p style={styles.note}>{t('pages_sets.remove_note')}</p>
+                <div style={styles.actions}>
+                  <button type="button" style={styles.button} onClick={() => confirmRemove(set)}>
+                    {t('pages_sets.remove_confirm')}
+                  </button>
+                  <button type="button" style={styles.button} onClick={() => setRemovingId(null)}>
+                    {t('pages_sets.cancel')}
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
+            {editingId === set.id ? (
+              <PageValuesForm
+                t={t}
+                legend={t('pages_sets.values_legend', { name: set.name })}
+                values={set.values}
+                standard={standard}
+                paperSize={paperSize}
+                onChange={(next) => apply(updatePageSet(library, set.id, { values: next }, now()))}
+                onReset={() => apply(updatePageSet(library, set.id, { values: {} }, now()))}
+              />
+            ) : null}
+          </section>
+        );
+      })}
+
+      <h3 style={styles.subheading}>{t('pages_sets.defaults_heading')}</h3>
+      {docTypes.map((docType) => {
+        const selectId = `${baseId}-default-${docType.id}`;
+        return (
+          <div key={docType.id} style={styles.row}>
+            <label htmlFor={selectId} style={styles.label}>
+              {t('pages_sets.default_for', { doc_type: docType.title })}
+            </label>
+            <select
+              id={selectId}
+              value={library.defaults[docType.id] ?? ''}
+              onChange={(event) =>
+                apply(setDefaultPageSet(library, docType.id, event.target.value === '' ? null : event.target.value))
+              }
+              style={styles.select}
+            >
+              <option value="">{t('pages_sets.no_default')}</option>
+              {library.sets.map((set) => (
+                <option key={set.id} value={set.id}>
+                  {set.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        );
+      })}
+    </div>
+  );
+};
