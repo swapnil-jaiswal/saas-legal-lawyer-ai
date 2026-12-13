@@ -359,41 +359,151 @@ const factDates = (texts: readonly string[]): ParsedDate[] =>
 
 // ---- amounts -------------------------------------------------------------------------------------------------------
 // A figure the advocate never gave is as much an invention as a date no fact holds, so a paragraph that states a rupee
-// amount none of its cited facts carries is left out and asked about, the way an unsupported date is. Values are
-// compared, never spellings: 'Rs 1,20,000', 'Rs. 1,20,000/-', '₹1,20,000.00', 'INR 120000' and '1.2 lakh' are one sum.
+// amount none of its texts carries is left out and asked about, the way an unsupported date is. Values are compared,
+// never spellings: 'Rs 1,20,000', 'Rs. 1,20,000/-', '1,20,000/-', '50,000 rupees', '₹1,20,000.00', 'INR 120000',
+// '1.2 lakh', '1 lakh 25 thousand', '₹200K', 'Rs. 2.5 cr', 'rupees one lakh twenty thousand' and
+// 'रुपये एक लाख बीस हजार' are sums, each read by value.
 //
-// A figure is read as an amount only where the text marks it as money: after Rs, Rs., INR, ₹, रु or रुपये, or with an
-// Indian scale word after it (lakh, crore and their Hindi spellings). Two things are therefore never amounts: a number
-// with no money mark at all, which leaves paragraph numbers, section numbers, years, dates, percentages, phone-like
-// numbers and annexure numbers alone; and a sum written in words ('rupees one lakh twenty thousand'), which this
-// reader cannot weigh surely, so it is passed over instead of guessed at. A fact that speaks of money in words and
-// carries no figure is unreadable in the same way, and then no paragraph is dropped on this ground at all.
+// A figure is read as an amount only where the text marks it as money: after Rs, Rs., INR, ₹, रु or रुपये, before a
+// trailing 'rupees', 'रुपये' or '/-', or with an Indian scale word of a lakh or more beside it (lakh, crore, cr and
+// their Hindi spellings). A number with no money mark and no such scale word is never an amount, which leaves
+// paragraph numbers, section numbers, survey and case numbers, years, dates, percentages, phone-like numbers, areas,
+// distances, pages and annexure numbers alone. 'thousand' and 'K' are money only beside a money mark, so
+// '5 thousand people' and 'Model K2' stay prose.
+//
+// A minus is a sign of direction, not of size: '₹-5,000' is read as the sum of 5,000, so a refund written that way is
+// judged by the same value as a payment written '₹5,000', and only a different figure is ever asked about.
 interface ParsedAmount { paise: number; text: string }
 
-const NUMBER_WITH_GROUPING = '(?:\\d{1,3}(?:,\\d{2,3})+|\\d+)(?:\\.\\d+)?'
-const MONEY_MARK = '(?:(?<![A-Za-z])(?:rs|inr)\\.?|₹|(?<![\\p{L}\\p{N}])(?:रु|रुपये|रुपए|रुपया)\\.?)'
-const SCALE_WORD = '(lakh|lakhs|crore|crores|thousand|million|लाख|करोड़|करोड|हज़ार|हजार)'
-const BARE_SCALE_WORD = '(lakh|lakhs|crore|crores|लाख|करोड़|करोड)'
-const NO_LETTER_AFTER = '(?![\\p{L}\\p{N}])'
+const NUM = '\\d+(?:,\\d{2,3})*(?:\\.\\d+)?'
+// Every way a text marks a sum as money. The letters of a mark are a word of their own: the 'rs' of 'cars' is no mark.
+// The longer Hindi spellings stand first, so 'रुपये' is read whole and not as 'रु' beside the letters of its own tail.
+const MONEY = '₹|(?<![\\p{L}])(?:rs|inr)\\.?|(?<![\\p{L}\\p{N}])(?:रुपये|रुपए|रुपया|रु)\\.?|/-'
+  + '|(?<![\\p{L}\\p{N}])rupees?(?![\\p{L}\\p{N}])'
+const AMOUNT_TOKEN = new RegExp(`(?<num>${NUM})|(?<money>${MONEY})|(?<word>[\\p{L}\\p{M}]+)`, 'giu')
 
-const AMOUNT_SOURCES: readonly RegExp[] = [
-  // Rs 1,20,000 / Rs. 1,20,000/- / ₹1,20,000.00 / INR 120000 / रु 1,20,000 / Rs 1.2 lakh.
-  new RegExp(`${MONEY_MARK}\\s*(${NUMBER_WITH_GROUPING})\\s*(?:/-)?\\s*(?:${SCALE_WORD}${NO_LETTER_AFTER})?`, 'giu'),
-  // 1.2 lakh / 12 crore, where the scale word itself says the figure is an amount. A figure is never read from the
-  // middle of a decimal: the 425 of 1.425 is no sum of its own.
-  new RegExp(`(?<![\\p{L}\\p{N}.])(${NUMBER_WITH_GROUPING})\\s*${BARE_SCALE_WORD}${NO_LETTER_AFTER}`, 'giu'),
-]
+interface Token { kind: 'num' | 'money' | 'word'; text: string; start: number; end: number }
 
-const SCALE: Readonly<Record<string, number>> = {
-  lakh: 1e5, lakhs: 1e5, लाख: 1e5,
-  crore: 1e7, crores: 1e7, करोड़: 1e7, करोड: 1e7,
-  thousand: 1e3, हज़ार: 1e3, हजार: 1e3,
-  million: 1e6,
+const tokensOf = (text: string): Token[] => {
+  const tokens: Token[] = []
+  for (const match of text.matchAll(AMOUNT_TOKEN)) {
+    const groups = match.groups ?? {}
+    const kind: Token['kind'] = groups.num !== undefined ? 'num' : groups.money !== undefined ? 'money' : 'word'
+    tokens.push({ kind, text: match[0], start: match.index, end: match.index + match[0].length })
+  }
+  return tokens
 }
 
-// A sum in paise, so two spellings of one amount compare equal without a rounding guess.
-const amountPaise = (figures: string, scale: string | undefined): number =>
-  Math.round(Number(figures.replace(/,/g, '')) * (SCALE[(scale ?? '').toLowerCase()] ?? 1) * 100)
+// Two tokens written one after the other with nothing but space between them are one phrase.
+const adjacent = (text: string, a: Token, b: Token): boolean => {
+  const [left, right] = a.start < b.start ? [a, b] : [b, a]
+  return /^\s*$/.test(text.slice(left.end, right.start))
+}
+
+// A quantity in words, one to twenty and the tens of each language. A word this reader does not hold is no quantity.
+const WORD_NUMBERS: readonly (readonly [string, number])[] = [
+  ['one', 1], ['two', 2], ['three', 3], ['four', 4], ['five', 5], ['six', 6], ['seven', 7], ['eight', 8],
+  ['nine', 9], ['ten', 10], ['eleven', 11], ['twelve', 12], ['thirteen', 13], ['fourteen', 14], ['fifteen', 15],
+  ['sixteen', 16], ['seventeen', 17], ['eighteen', 18], ['nineteen', 19], ['twenty', 20], ['thirty', 30],
+  ['forty', 40], ['fifty', 50], ['sixty', 60], ['seventy', 70], ['eighty', 80], ['ninety', 90],
+  ['एक', 1], ['दो', 2], ['तीन', 3], ['चार', 4], ['पांच', 5], ['पाँच', 5], ['छह', 6], ['छे', 6], ['सात', 7],
+  ['आठ', 8], ['नौ', 9], ['दस', 10], ['ग्यारह', 11], ['बारह', 12], ['तेरह', 13], ['चौदह', 14], ['पंद्रह', 15],
+  ['सोलह', 16], ['सत्रह', 17], ['अठारह', 18], ['उन्नीस', 19], ['बीस', 20], ['तीस', 30], ['चालीस', 40],
+  ['पचास', 50], ['साठ', 60], ['सत्तर', 70], ['अस्सी', 80], ['नब्बे', 90],
+]
+
+// The scale words, longest use first: hundred, thousand, lakh, crore, and the short forms 'k' and 'cr'.
+const SCALE_WORDS: readonly (readonly [string, number])[] = [
+  ['hundred', 100], ['thousand', 1e3], ['million', 1e6], ['lakh', 1e5], ['lakhs', 1e5], ['crore', 1e7],
+  ['crores', 1e7], ['k', 1e3], ['cr', 1e7],
+  ['सौ', 100], ['सो', 100], ['हजार', 1e3], ['हज़ार', 1e3], ['लाख', 1e5], ['करोड़', 1e7], ['करोड', 1e7],
+]
+
+const keyed = (rows: readonly (readonly [string, number])[]): Map<string, number> => {
+  const table = new Map<string, number>()
+  for (const [word, value] of rows) table.set(plainForReading(word).toLowerCase(), value)
+  return table
+}
+
+const WORD_NUMBER = keyed(WORD_NUMBERS)
+const SCALE_WORD = keyed(SCALE_WORDS)
+// A lakh or a crore says the figure is money by itself; a thousand, a hundred, a million or a 'k' does not.
+const BIG_SCALE: ReadonlySet<string> = new Set(['lakh', 'lakhs', 'crore', 'crores', 'cr', 'लाख', 'करोड़', 'करोड'])
+
+const quantityOf = (token: Token | undefined): number | null => {
+  if (token === undefined) return null
+  if (token.kind === 'num') return Number(token.text.replace(/,/g, ''))
+  if (token.kind === 'word') return WORD_NUMBER.get(token.text.toLowerCase()) ?? null
+  return null
+}
+
+interface Part { value: number; next: number; scaled: boolean; big: boolean }
+
+// One quantity, with the scale word that may sit straight after it: '25 thousand' is 25000. A scale word alone is no
+// quantity, so a bare 'lakh' or 'crore' names no sum by itself.
+const readPart = (text: string, tokens: readonly Token[], at: number): Part | null => {
+  const token = tokens[at]
+  const quantity = quantityOf(token)
+  if (token === undefined || quantity === null) return null
+  const after = tokens[at + 1]
+  if (after !== undefined && after.kind === 'word' && adjacent(text, token, after)) {
+    const name = after.text.toLowerCase()
+    const scale = SCALE_WORD.get(name)
+    if (scale !== undefined) return { value: quantity * scale, next: at + 2, scaled: true, big: BIG_SCALE.has(name) }
+  }
+  return { value: quantity, next: at + 1, scaled: false, big: false }
+}
+
+interface Group { value: number; first: number; last: number; big: boolean }
+
+// A sum as it is written: one quantity, then each further quantity that carries its own scale word. '1 lakh 25
+// thousand' is one sum of 1,25,000, while '1,20,000 and 25,000' is two, because the second carries no scale word.
+const readGroup = (text: string, tokens: readonly Token[], at: number): Group | null => {
+  const first = readPart(text, tokens, at)
+  if (first === null) return null
+  let value = first.value
+  let big = first.big
+  let last = first.next - 1
+  let cursor = first.next
+  for (;;) {
+    const token = tokens[cursor]
+    const previous = tokens[cursor - 1]
+    if (token === undefined || previous === undefined || !adjacent(text, previous, token)) break
+    const part = readPart(text, tokens, cursor)
+    if (part === null || !part.scaled) break
+    value += part.value
+    big = big || part.big
+    last = part.next - 1
+    cursor = part.next
+  }
+  return { value, first: at, last, big }
+}
+
+interface Span { start: number; end: number; value: number }
+
+// Every sum the text states. A money mark beside a figure, or a lakh or a crore scale word, is what makes a figure an
+// amount; the mark before a sum is part of it, so a row is quoted back the way it was written.
+const amountSpans = (text: string): Span[] => {
+  const tokens = tokensOf(text)
+  const spans: Span[] = []
+  for (let at = 0; at < tokens.length; at += 1) {
+    const group = readGroup(text, tokens, at)
+    if (group === null) continue
+    at = group.last
+    const first = tokens[group.first]
+    const last = tokens[group.last]
+    if (first === undefined || last === undefined) continue
+    const before = tokens[group.first - 1]
+    const after = tokens[group.last + 1]
+    const markBefore = before !== undefined && before.kind === 'money'
+      && /^\s*-?\s*$/.test(text.slice(before.end, first.start)) ? before : undefined
+    const markAfter = after !== undefined && after.kind === 'money' && adjacent(text, last, after) ? after : undefined
+    if (markBefore === undefined && markAfter === undefined && !group.big) continue
+    spans.push({ start: markBefore?.start ?? first.start, end: markAfter?.end ?? last.end, value: group.value })
+  }
+  return spans
+}
+
 
 // True when the span sits inside a placeholder: the digits of [[PARTY_1]] or {{cite:a1#p2}} are no sum of the advocate's.
 const insideToken = (text: string, start: number, end: number): boolean => {
@@ -406,43 +516,68 @@ const insideToken = (text: string, start: number, end: number): boolean => {
 // The amounts a text states, longest written form first so one sum is never read twice or in halves.
 const amountsIn = (raw: string): ParsedAmount[] => {
   const text = plainForReading(raw)
-  const spans: { start: number; end: number; paise: number }[] = []
-  for (const pattern of AMOUNT_SOURCES) {
-    for (const match of text.matchAll(pattern)) {
-      const figures = match[1] ?? ''
-      if (figures === '') continue
-      const start = match.index
-      const end = start + match[0].length
-      if (insideToken(text, start, end)) continue
-      spans.push({ start, end, paise: amountPaise(figures, match[2]) })
-    }
-  }
-  spans.sort((a, b) => (b.end - b.start) - (a.end - a.start))
+  const spans = amountSpans(text).sort((a, b) => (b.end - b.start) - (a.end - a.start))
   const covered = new Uint8Array(text.length)
   const amounts: ParsedAmount[] = []
   for (const span of spans) {
     if (covered.subarray(span.start, span.end).some((mark) => mark === 1)) continue
+    if (insideToken(text, span.start, span.end)) continue
     covered.fill(1, span.start, span.end)
-    amounts.push({ paise: span.paise, text: collapse(text.slice(span.start, span.end)) })
+    amounts.push({ paise: Math.round(span.value * 100), text: collapse(text.slice(span.start, span.end)) })
   }
   return amounts
 }
 
-// A text that speaks of money, in figures or in words.
-const MONEY_SPOKEN = new RegExp(
-  `(?:${MONEY_MARK}|(?<![\\p{L}\\p{N}])(?:rupees?|lakh|lakhs|crore|crores|लाख|करोड़|करोड)(?![\\p{L}\\p{N}]))`, 'iu')
+const coveredBy = (spans: readonly Span[], start: number, end: number): boolean =>
+  spans.some((span) => start < span.end && end > span.start)
 
-// A cited fact whose sum is written in words cannot be weighed, so no amount is judged against it.
-const speaksOfMoneyUnread = (text: string): boolean =>
-  MONEY_SPOKEN.test(plainForReading(text)) && amountsIn(text).length === 0
+// True when every token from `from` to `to` stands in one phrase: nothing but space between each pair.
+const onePhrase = (text: string, tokens: readonly Token[], from: number, to: number): boolean => {
+  for (let at = Math.min(from, to) + 1; at <= Math.max(from, to); at += 1) {
+    const left = tokens[at - 1]
+    const right = tokens[at]
+    if (left === undefined || right === undefined || !adjacent(text, left, right)) return false
+  }
+  return true
+}
 
-// A paragraph that is nothing but the figure ('Rs. 4,00,000') is a fragment the advocate is still writing, not a sum
-// stated in a sentence, so no amount is judged in it. The app already keeps a paragraph of numbers rather than treating
-// it as empty (an existing test holds that), and a fragment carries no words to be asked about.
-const nothingButTheFigure = (raw: string): boolean => {
-  let text = plainForReading(raw)
-  for (const pattern of AMOUNT_SOURCES) text = text.replace(pattern, ' ')
-  return !/\p{L}/u.test(text)
+// A money phrase that names a sum this reader cannot weigh ('rupees सवा लाख', 'rupees one lakh odd') cannot be judged,
+// so no amount is judged against a text that holds one. A phrase that names money and no sum at all — 'an amount in
+// rupees' — is no such excuse: a figure beside it is still judged, and asked about when nothing else carries it.
+const speaksOfMoneyUnread = (raw: string): boolean => {
+  const text = plainForReading(raw)
+  const tokens = tokensOf(text)
+  const spans = amountSpans(text)
+  for (let at = 0; at < tokens.length; at += 1) {
+    const token = tokens[at]
+    if (token === undefined || token.kind !== 'money') continue
+    for (const side of [tokens[at - 1], tokens[at + 1]]) {
+      if (side === undefined || side.kind === 'money' || !adjacent(text, token, side)) continue
+      const name = side.text.toLowerCase()
+      const weight = side.kind === 'num' ? 1 : (WORD_NUMBER.get(name) ?? SCALE_WORD.get(name) ?? 0)
+      if (weight > 0 && !coveredBy(spans, side.start, side.end)) return true
+    }
+    // A scale word further along the same phrase is the sum's own word, so an unread one is an unread sum too.
+    for (let step = 1; step <= 3; step += 1) {
+      const near = tokens[at + step]
+      if (near === undefined || near.kind !== 'word' || !onePhrase(text, tokens, at, at + step)) break
+      const name = near.text.toLowerCase()
+      if (SCALE_WORD.get(name) !== undefined && !coveredBy(spans, near.start, near.end)) return true
+    }
+  }
+  return false
+}
+
+// A paragraph that is nothing but a figure ('Rs. 4,00,000') is a fragment the advocate is still writing, so it is left
+// alone where there is no sum for it to answer to. It is judged like any other paragraph as soon as a text it may
+// stand on holds a sum: then a figure the facts do not carry is asked about like any other.
+const onlyAFigure = (raw: string): boolean => {
+  const text = plainForReading(raw)
+  const rest = [...text]
+  for (const span of amountSpans(text)) {
+    for (let at = span.start; at < span.end; at += 1) rest[at] = ' '
+  }
+  return !/\p{L}/u.test(rest.join(''))
 }
 
 // A paragraph holds an amount when one text it may stand on states the same sum. A sum the model worked out by adding
@@ -534,12 +669,16 @@ export const enforceGrounding: EnforceGroundingFn = (out, ctx) => {
       if (datesIn(para.text).some((date) => date === null || !holdsDate(held, date))) reason = 'unsupported_date'
     }
     // Every amount it states must be held by a fact it cites or by one of the advocate's other own texts, on the same
-    // rule. A cited fact that speaks of money in words is unreadable, so no amount is judged while one of them is cited.
+    // rule. A text that speaks of money in a sum this reader cannot weigh is unreadable, so no amount is judged while
+    // one of those is cited; a text that names money and no sum at all is no such excuse.
     if (reason === null && !hasBadToken(para.text, ctx.knownTokens)) {
       const stated = amountsIn(para.text)
-      if (stated.length > 0 && !nothingButTheFigure(para.text) && !factTexts.some(speaksOfMoneyUnread)
-        && !holdsAmounts([...factTexts, ...advocateTexts], stated)) {
-        reason = 'unsupported_amount'
+      const standOn = [...factTexts, ...advocateTexts]
+      if (stated.length > 0 && !standOn.some(speaksOfMoneyUnread) && !holdsAmounts(standOn, stated)) {
+        // A fragment that is nothing but a figure is left alone only where nothing it may stand on holds a sum;
+        // beside a stated sum it is judged like any other paragraph.
+        const answersNothing = onlyAFigure(para.text) && !standOn.some((text) => amountsIn(text).length > 0)
+        if (!answersNothing) reason = 'unsupported_amount'
       }
     }
     if (reason === null && hasBadToken(para.text, ctx.knownTokens)) reason = 'unknown_token'

@@ -384,14 +384,18 @@ function buildDocxPartsFor(doc: CaseDocument, t: CourtTemplateV1,
   const textWidth = spec === null ? 0 : twips(spec.widthMm) - twips(t.margins.leftMm) - twips(t.margins.rightMm);
   const ctx: Ctx = { t, bookmarks: placed, textWidth, nextBookmarkId: 1, hasPageRef: false };
 
-  // The index is the first section of the file, and a template can ask that its pages carry no page number. Word
-  // prints a run of pages without a number only by making that run a section of its own: the index then ends with a
-  // section break whose header and footer hold the template's lines and no PAGE field, and the numbering is started
-  // there, so the pages after it keep the numbers they had. With the shipped flag the file is what it always was:
-  // one section, one header part, one footer part.
-  let indexEnd = 0;
+  // The index part, wherever it stands: a run of sections the document marks as the index. A template can ask that its
+  // pages carry no page number, and Word prints a run of pages without a number only by making that run a section of
+  // its own: the index then ends with a section break whose header and footer hold the template's lines and no PAGE
+  // field, and the numbering is started at the top of the file, so the pages after the index keep the numbers they had.
+  // Where the file prints something before the index, the run before it ends with a break of its own carrying the
+  // body's own header and footer: without it those pages would take the index's lines and its missing number. With the
+  // shipped flag the file is what it always was: one section, one header part, one footer part.
+  const indexStart = doc.sections.findIndex((section) => section.part === 'index');
+  let indexEnd = indexStart < 0 ? 0 : indexStart;
   while (indexEnd < doc.sections.length && doc.sections[indexEnd]?.part === 'index') indexEnd += 1;
-  const hidesIndexNumbers = t.pageNumbers.show && !t.pageNumbers.numberIndexPages && indexEnd > 0;
+  const hasIndex = indexStart >= 0 && indexEnd > indexStart;
+  const hidesIndexNumbers = t.pageNumbers.show && !t.pageNumbers.numberIndexPages && hasIndex;
   const numberInHeader = t.pageNumbers.show && isHeaderPlace(t.pageNumbers.place);
 
   const headerPart = t.header !== null || numberInHeader;
@@ -446,14 +450,23 @@ function buildDocxPartsFor(doc: CaseDocument, t: CourtTemplateV1,
     }
   }
   const indexSectPr = hidesIndexNumbers
-    ? sectPrXml(doc, t, indexReferences, { restarts: true, continuous: true }) : '';
+    ? sectPrXml(doc, t, indexReferences, { restarts: indexStart === 0, continuous: true }) : '';
+  // The run that ends where the index begins keeps the body's own header and footer, and starts the numbering: the
+  // index pages then neither repeat a number the pages before them already printed nor take their lines.
+  const beforeIndexSectPr = hidesIndexNumbers && indexStart > 0
+    ? sectPrXml(doc, t, references, { restarts: true, continuous: false }) : '';
 
   let body = '';
   for (let at = 0; at < doc.sections.length; at += 1) {
     const section = doc.sections[at];
     if (section === undefined) continue;
-    // The section that ends the index carries its break; no other section does.
-    const closesIndex = hidesIndexNumbers && at === indexEnd - 1;
+    // The section that ends a run carries its break; no other section does. A run ends at the last section of the
+    // index, with the index pages' own lines and no number, or — where the index does not stand first — at the section
+    // just before it, with the body's own lines and the number the file starts at.
+    const closingSectPr = !hidesIndexNumbers ? ''
+      : at === indexEnd - 1 ? indexSectPr
+        : indexStart > 0 && at === indexStart - 1 ? beforeIndexSectPr : '';
+    const closesRun = closingSectPr !== '';
     const first = section.blocks[0];
     // A section that starts on a new page breaks before its first block; a page-break block brings its own break.
     const needsBreak = section.startOnNewPage && first !== undefined && first.kind !== 'pageBreak';
@@ -461,11 +474,11 @@ function buildDocxPartsFor(doc: CaseDocument, t: CourtTemplateV1,
     let seen = 0;
     for (const block of section.blocks) {
       seen += 1;
-      const endsSection = closesIndex && seen === section.blocks.length;
+      const endsSection = closesRun && seen === section.blocks.length;
       if (block.kind === 'paragraph' || block.kind === 'heading') {
         const atStart = needsBreak && !breakPlaced;
         if (atStart) breakPlaced = true;
-        body += paragraphXml(block, ctx, atStart, endsSection ? indexSectPr : '');
+        body += paragraphXml(block, ctx, atStart, endsSection ? closingSectPr : '');
         continue;
       }
       if (needsBreak && !breakPlaced) {
@@ -473,11 +486,11 @@ function buildDocxPartsFor(doc: CaseDocument, t: CourtTemplateV1,
         breakPlaced = true;
       }
       body += block.kind === 'table' ? tableXml(block, ctx) : PAGE_BREAK;
-      // A section break lives in a paragraph and a table cannot hold one, so a table that ends the index is followed
-      // by the paragraph that ends the section: the index pages finish on the page the table ends on.
-      if (endsSection) body += `<w:p><w:pPr>${indexSectPr}</w:pPr></w:p>`;
+      // A section break lives in a paragraph and a table cannot hold one, so a table that ends a run is followed
+      // by the paragraph that ends the section: the pages of that run finish on the page the table ends on.
+      if (endsSection) body += `<w:p><w:pPr>${closingSectPr}</w:pPr></w:p>`;
     }
-    if (closesIndex && section.blocks.length === 0) body += `<w:p><w:pPr>${indexSectPr}</w:pPr></w:p>`;
+    if (closesRun && section.blocks.length === 0) body += `<w:p><w:pPr>${closingSectPr}</w:pPr></w:p>`;
   }
 
   // The body's own section ends the file. When the index carries the page numbers' start, this one only continues:

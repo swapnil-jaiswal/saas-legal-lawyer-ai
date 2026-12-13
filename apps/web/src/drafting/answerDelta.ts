@@ -5,6 +5,7 @@
 // functions take the snapshot the call was built from and the answer, and return only the new part; the workspace
 // then applies it to the version it was asked for through autosave.editLine.
 import type { ChronologyEntry, Fact, MatterBodyV1, ModelSectionId, Question, SectionDraft, SectionId } from '@arzi/core/matter';
+import type { DocTypeId } from '@arzi/core/doctype';
 import { definitionFor } from '@arzi/core/buildDocument';
 import { withDateFacts } from '@arzi/core/dateFacts';
 import { toPromptMatter } from '@arzi/core/sections';
@@ -92,15 +93,17 @@ const registerChanged = (sent: MatterBodyV1, current: MatterBodyV1): boolean =>
  * compares exactly the text the model was given and nothing it was not: the bare facts and a proposed entry are not in
  * a request and never mark an answer out of date.
  *
- * The typed dates are added the same way runSection adds them (withDateFacts), because the request carried them and
- * grounding judged the paragraph against them: a date corrected while the call ran therefore marks the answer stale,
- * where before the section read as current and could be approved over a date it was never judged against.
+ * The typed dates are added the same way runSection adds them (withDateFacts), and from the same document type, so the
+ * two cannot judge one draft against two sets of dates: `docType` is the type the call was made for, exactly as
+ * runSection takes it, and a matter that names none falls back to its own. A date corrected while the call ran
+ * therefore marks the answer stale, where before the section read as current and could be approved over a date it was
+ * never judged against.
  */
-const promptView = (m: MatterBodyV1): string =>
-  JSON.stringify(toPromptMatter(withDateFacts(m, definitionFor(m.docTypeId ?? ''))));
+const promptView = (m: MatterBodyV1, docType: DocTypeId | undefined): string =>
+  JSON.stringify(toPromptMatter(withDateFacts(m, definitionFor(docType ?? m.docTypeId ?? ''))));
 
-const inputsMoved = (sent: MatterBodyV1, current: MatterBodyV1): boolean =>
-  promptView(sent) !== promptView(current);
+const inputsMoved = (sent: MatterBodyV1, current: MatterBodyV1, docType: DocTypeId | undefined): boolean =>
+  promptView(sent, docType) !== promptView(current, docType);
 
 /**
  * The newest section draft with the answer's new revision added.
@@ -108,9 +111,12 @@ const inputsMoved = (sent: MatterBodyV1, current: MatterBodyV1): boolean =>
  * The revision number comes from the highest stored revision of the NEWEST body, never from the snapshot, so a
  * revision made in another tab in the meantime never shares its number. When the facts or the register moved while
  * the call ran, the new revision is marked stale, because it was drafted from text that is no longer current.
+ *
+ * `docType` is the document type runSection drafted under, so the typed dates it judged the answer against are the
+ * same dates weighed here. Left out, the matter's own type is used, as before.
  */
 export const withSectionAnswer = (current: MatterBodyV1, sent: MatterBodyV1, answer: MatterBodyV1,
-  sectionId: ModelSectionId, reason: string): MatterBodyV1 | null => {
+  sectionId: ModelSectionId, reason: string, docType?: DocTypeId): MatterBodyV1 | null => {
   const adding = sectionDelta(sent, answer, sectionId);
   const incoming = adding !== null && adding.kind === 'section'
     ? adding.draft.revisions[adding.draft.revisions.length - 1]
@@ -135,7 +141,7 @@ export const withSectionAnswer = (current: MatterBodyV1, sent: MatterBodyV1, ans
 
   const rev = highestRev(existing) + 1;
   const stale = changedFactIds(sent, current).length > 0 || registerChanged(sent, current)
-    || inputsMoved(sent, current);
+    || inputsMoved(sent, current, docType);
   const draft: SectionDraft = {
     sectionId,
     status: stale ? 'stale' : 'drafted',

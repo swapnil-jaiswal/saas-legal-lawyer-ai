@@ -121,8 +121,13 @@ describe('grounding: the field is optional and adds only amounts', () => {
       .toEqual([]);
   });
 
-  it('still leaves a paragraph that is nothing but the figure', () => {
-    expect(run('Rs. 4,00,000', NO_FIGURE, ['The advance was Rs 5,000.']).dropped).toEqual([]);
+  it('still leaves a paragraph that is nothing but the figure, where no text it stands on holds a sum', () => {
+    // F152A: the fragment is left alone only where there is no sum for it to answer to. Beside a stated sum it is
+    // judged like any other paragraph, so the older line here — a bare 'Rs. 4,00,000' beside an advance of Rs 5,000 —
+    // asserted the very exemption the review asked to narrow, and is corrected rather than weakened: both directions
+    // are held now.
+    expect(run('Rs. 4,00,000', NO_FIGURE, ['The advance was paid in cash.']).dropped).toEqual([]);
+    expect(reasons(run('Rs. 4,00,000', NO_FIGURE, ['The advance was Rs 5,000.']))).toEqual(['unsupported_amount']);
   });
 
   it('drops nothing when the paragraph states no amount at all', () => {

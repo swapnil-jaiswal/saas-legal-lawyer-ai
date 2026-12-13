@@ -43,14 +43,15 @@ export const bookmarkName: BookmarkNameFn = (seed, taken) => {
 const runText = (runs: readonly { text: string }[]): string =>
   runs.map((r) => r.text).join('').replace(/\s+/g, ' ').trim();
 
-// The name the file prints above this section: the template's title for it, else the heading block it carries. A
-// paragraph is never a name: the first paragraph of the facts is a sentence of the pleading, not its title, and the
-// index that printed it sent the reader to a line the file gives no name for. Empty when the file prints no name.
+// The name the file prints above this section: the heading block it carries, else the template's title for it. The
+// printed heading wins, because the row must name the line the reader will find in the file and not the template's
+// other title for the same part. A paragraph is never a name: the first paragraph of the facts is a sentence of the
+// pleading, not its title, and the index that printed it sent the reader to a line the file gives no name for. Empty
+// when the file prints no name.
 const sectionName = (s: DocSection, t: CourtTemplateV1): string => {
+  for (const b of s.blocks) if (b.kind === 'heading') return runText(b.runs).trim();
   const title = s.sectionId ? t.sectionTitles[s.sectionId] : undefined;
-  if (title !== undefined) return title.trim();
-  for (const b of s.blocks) if (b.kind === 'heading') return runText(b.runs);
-  return '';
+  return title === undefined ? '' : title.trim();
 };
 
 const firstBookmark = (s: DocSection): string | null => {
