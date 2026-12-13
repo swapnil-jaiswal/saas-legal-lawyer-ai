@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DeviceId, DraftMeta, DraftRecord, IsoDateTime, PaperSize } from '@arzi/core/types';
 import { bumpVersion } from '@arzi/core/drafts';
+import type { DocTypeId } from '@arzi/core/doctype';
 import type { DraftStore, MetaPatch, StartSync, SyncSession, SyncSnapshot } from '../contract';
 
 const MAX_WRITE_ATTEMPTS = 3;
@@ -79,7 +80,7 @@ export interface DraftsApi {
   retry(): void;
   reload(): Promise<void>;
   isOpen(store: DraftStore): boolean;
-  createDraft(input: { title: string; paperSize: PaperSize }): Promise<void>;
+  createDraft(input: { title: string; paperSize: PaperSize; docType?: DocTypeId }): Promise<void>;
   updateMeta(id: string, patch: MetaPatch): Promise<void>;
   removeDraft(id: string): Promise<void>;
   connectDrive(): void;
@@ -219,7 +220,7 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
   }, [reload]);
 
   const createDraft = useCallback(
-    async (input: { title: string; paperSize: PaperSize }): Promise<void> => {
+    async (input: { title: string; paperSize: PaperSize; docType?: DocTypeId }): Promise<void> => {
       const current = accountRef.current;
       if (current === null) return;
 
@@ -233,6 +234,8 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
         nextDate: null,
         orderNote: '',
         paperSize: input.paperSize,
+        // Only when the form asked for a type: a draft made without one is stored exactly as version 1 stored it.
+        ...(input.docType === undefined ? {} : { docType: input.docType }),
         createdAt: at,
         updatedAt: at,
         versions: { [current.deviceId]: 1 },

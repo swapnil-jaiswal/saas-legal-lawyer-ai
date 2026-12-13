@@ -69,6 +69,31 @@ export const UI_CATALOGUE: UiCatalogue = {
 
   // The tab bar.
   'nav.drafts': { en: 'Drafts', hi: 'मसौदे' },
+  'nav.due': { en: 'Due', hi: 'देय' },
+  'nav.backup': { en: 'Backup', hi: 'बैकअप' },
+  'drafts.view.label': { en: 'View', hi: 'दृश्य' },
+
+  // The drafts view: the version 1 row, the new-draft form and the switch between the list, the tracker and the week.
+  'drafts.open_heading': { en: 'Open draft', hi: 'खुला मसौदा' },
+  'drafts.delete': { en: 'Delete draft', hi: 'मसौदा हटाएँ' },
+  'drafts.empty': { en: 'No drafts yet', hi: 'अभी कोई मसौदा नहीं है' },
+  'drafts.field.status': { en: 'Status', hi: 'स्थिति' },
+  'drafts.field.due_date': { en: 'Due date', hi: 'देय तिथि' },
+  'drafts.field.urgent': { en: 'Urgent', hi: 'अत्यावश्यक' },
+  'drafts.field.next_date': { en: 'Next date', hi: 'अगली तिथि' },
+  'drafts.field.note': { en: 'Note', hi: 'नोट' },
+  'drafts.form.title': { en: 'Title', hi: 'शीर्षक' },
+  'drafts.form.paper_size': { en: 'Paper size', hi: 'पेपर का आकार' },
+  'drafts.form.create': { en: 'Create draft', hi: 'मसौदा बनाएँ' },
+  'drafts.form.title_required': {
+    en: 'Enter a title before creating the draft.',
+    hi: 'मसौदा बनाने से पहले शीर्षक लिखें।',
+  },
+  'drafts.view.list': { en: 'List', hi: 'सूची' },
+  'drafts.view.tracker': { en: 'Tracker', hi: 'ट्रैकर' },
+  'drafts.view.week': { en: 'Week', hi: 'सप्ताह' },
+  'drafts.filters_label': { en: 'Filters', hi: 'फ़िल्टर' },
+
   'nav.entry': { en: 'Entry', hi: 'प्रविष्टि' },
   'nav.sections': { en: 'Sections', hi: 'खंड' },
   'nav.authorities': { en: 'Authorities', hi: 'प्राधिकार' },

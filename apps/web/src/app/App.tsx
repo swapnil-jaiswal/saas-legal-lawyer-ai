@@ -6,6 +6,10 @@ import type { DraftMeta, DraftRecord, DraftStatus, DeviceId, IsoDate, IsoDateTim
 import type { CourtTemplate } from '@arzi/core/template';
 import { mergeDrafts } from '@arzi/core/drafts';
 import { decryptBackup, encryptBackup } from '@arzi/core/backup';
+import { translate } from '@arzi/core/i18n';
+import type { TrackerFilter, UiLang } from '@arzi/core/signaturesNext';
+import { trackerOptions, trackerRows, weekView } from '@arzi/core/tracker';
+import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
 import type {
   DraftStore,
   GoogleAuth,
@@ -22,6 +26,12 @@ import { BackupPanel } from '../features/backup/BackupPanel';
 import { DraftsList } from '../features/drafts/DraftsList';
 import { DueList } from '../features/drafts/DueList';
 import { NewDraftForm } from '../features/drafts/NewDraftForm';
+import { TrackerFilters } from '../features/drafts/TrackerFilters';
+import { TrackerTable } from '../features/drafts/TrackerTable';
+import { WeekView } from '../features/drafts/WeekView';
+import { LanguageSettings } from '../features/settings/LanguageSettings';
+import { createUiLanguageStore, applyDocumentLang } from '../lib/uiLanguage';
+import type { DocTypeChoice, T } from '../contractNext';
 import { requestPersistentStorage } from '../storage/persist';
 import type { PersistState } from '../contract';
 
@@ -60,13 +70,76 @@ export interface AppProps {
   workspace?: AppWorkspace;
 }
 
-type View = 'due' | 'drafts' | 'backup';
+type View = 'due' | 'drafts' | 'backup' | 'settings';
 
-const NAV = [
-  { id: 'due', label: 'Due' },
-  { id: 'drafts', label: 'Drafts' },
-  { id: 'backup', label: 'Backup' },
+// The catalogue keys of the navigation, in the order the tabs are shown.
+const NAV: { id: View; labelKey: string }[] = [
+  { id: 'due', labelKey: 'nav.due' },
+  { id: 'drafts', labelKey: 'nav.drafts' },
+  { id: 'backup', labelKey: 'nav.backup' },
+  { id: 'settings', labelKey: 'nav.settings' },
 ];
+
+// The three ways the drafts view shows the same drafts: the version 1 list, the tracker table and the week.
+type DraftView = 'list' | 'tracker' | 'week';
+
+const DRAFT_VIEWS: { id: DraftView; labelKey: string }[] = [
+  { id: 'list', labelKey: 'drafts.view.list' },
+  { id: 'tracker', labelKey: 'drafts.view.tracker' },
+  { id: 'week', labelKey: 'drafts.view.week' },
+];
+
+// The switch is a row of buttons that wraps at 375 px; each is at least 44 px tall so a thumb can hit it.
+const viewSwitchStyle = { display: 'flex', flexWrap: 'wrap', gap: 8, margin: '0 0 12px', maxWidth: '100%' } as const;
+const viewButtonStyle = { minHeight: 44, padding: '6px 12px', fontSize: 15, cursor: 'pointer' } as const;
+const pressedButtonStyle = { ...viewButtonStyle, fontWeight: 700, textDecoration: 'underline' } as const;
+
+// The definitions a new draft may be started as, in picker order: petition first, as version 1 could only make one.
+const DOC_TYPE_CHOICES: DocTypeChoice[] = ALL_DEFINITIONS.map((definition) => ({
+  id: definition.id,
+  title: definition.title,
+  confirmed: definition.confirmed,
+  family: definition.family,
+}));
+
+// The draft language and the numerals are defaults for the next new draft, kept in this browser and nowhere else:
+// the language a draft is actually written in is stored with that draft.
+const DRAFT_LANGUAGE_KEY = 'arzi.draftLanguage';
+const DEVANAGARI_NUMERALS_KEY = 'arzi.devanagariNumerals';
+
+const readStorage = (key: string): string | null => {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    // A browser that refuses storage starts on the defaults: English interface, English draft, Latin numerals.
+    return null;
+  }
+};
+
+const writeStorage = (key: string, value: string): void => {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // Quota or private mode: the choice lasts for this page only.
+  }
+};
+
+const readDraftLanguage = (): 'en' | 'hi' => (readStorage(DRAFT_LANGUAGE_KEY) === 'hi' ? 'hi' : 'en');
+const readDevanagariNumerals = (): boolean => readStorage(DEVANAGARI_NUMERALS_KEY) === 'true';
+
+// Built once, on first use: importing the module never reads storage, so a page in a browser that denies it starts
+// in English without a failed read at load time.
+let cachedUiLanguage: ReturnType<typeof createUiLanguageStore> | null = null;
+const uiLanguageStore = (): ReturnType<typeof createUiLanguageStore> =>
+  (cachedUiLanguage ??= createUiLanguageStore(
+    (() => {
+      try {
+        return window.localStorage;
+      } catch {
+        return null;
+      }
+    })(),
+  ));
 
 const STATUSES: DraftStatus[] = ['in_progress', 'ready', 'filed', 'archived'];
 
@@ -129,6 +202,41 @@ export function App(p: AppProps) {
   const [persistence, setPersistence] = useState<PersistState>('unknown');
   const [editingRecord, setEditingRecord] = useState<DraftRecord | null>(null);
   const [restoreNotice, setRestoreNotice] = useState<string | null>(null);
+
+  // What the drafts view is showing: the version 1 list of editable rows first, then the tracker and the week.
+  const [draftView, setDraftView] = useState<DraftView>('list');
+  const [filter, setFilter] = useState<TrackerFilter>({});
+
+  // The interface language is a display choice this browser keeps; loading and saving it are the store's own job. The
+  // draft language and the Devanagari numerals are only the defaults a new draft starts from: the language a draft is
+  // written in belongs to that draft.
+  const [uiLang, setUiLang] = useState<UiLang>(() => uiLanguageStore().load());
+  const [draftLanguage, setDraftLanguage] = useState<'en' | 'hi'>(readDraftLanguage);
+  const [devanagariNumerals, setDevanagariNumerals] = useState<boolean>(readDevanagariNumerals);
+
+  // Every new screen takes its words through this, so the same code reads in English or Hindi.
+  const t = useCallback<T>((key, params) => translate(uiLang, key, params), [uiLang]);
+
+  // The page says which language it is in, so a screen reader reads Hindi with the Hindi voice and the line breaks
+  // follow the chosen language.
+  useEffect(() => {
+    applyDocumentLang(document, uiLang);
+  }, [uiLang]);
+
+  const chooseUiLang = useCallback((lang: UiLang): void => {
+    setUiLang(lang);
+    uiLanguageStore().save(lang);
+  }, []);
+
+  const chooseDraftLanguage = useCallback((lang: 'en' | 'hi'): void => {
+    setDraftLanguage(lang);
+    writeStorage(DRAFT_LANGUAGE_KEY, lang);
+  }, []);
+
+  const chooseDevanagariNumerals = useCallback((on: boolean): void => {
+    setDevanagariNumerals(on);
+    writeStorage(DEVANAGARI_NUMERALS_KEY, on ? 'true' : 'false');
+  }, []);
 
   // An account approved on this device before opens at once, also offline: the relay is
   // asked again in the background and its answer can still close the workspace.
@@ -400,12 +508,41 @@ export function App(p: AppProps) {
   const openPanel =
     opened === null ? null : (
       <section className="draft-open" aria-labelledby="open-draft-heading">
-        <h2 id="open-draft-heading">Open draft</h2>
+        <h2 id="open-draft-heading">{t('drafts.open_heading')}</h2>
         <p className="draft-open__title">{opened.title}</p>
         <button type="button" className="draft-open__delete" onClick={() => void drafts.removeDraft(opened.id)}>
-          Delete draft
+          {t('drafts.delete')}
         </button>
       </section>
+    );
+
+  // The drafts view. The list comes first because that is what an advocate's six drafts looked like before; the
+  // tracker and the week are one press away, over the same drafts and the same store.
+  const draftsBody =
+    draftView === 'list' ? (
+      <DraftsList
+        drafts={rows}
+        today={today()}
+        onOpen={drafts.open}
+        onUpdateMeta={drafts.updateMeta}
+        statuses={STATUSES}
+        t={t}
+      />
+    ) : draftView === 'tracker' ? (
+      // The filters sit in their own labelled region: a screen reader says where it is, and the new-draft form's own
+      // document type picker above it is a different control with the same name.
+      <section aria-label={t('drafts.filters_label')}>
+        <TrackerFilters
+          t={t}
+          value={filter}
+          options={trackerOptions(rows)}
+          statuses={STATUSES}
+          onChange={setFilter}
+        />
+        <TrackerTable t={t} rows={trackerRows(rows, filter, today())} today={today()} onOpen={drafts.open} />
+      </section>
+    ) : (
+      <WeekView t={t} week={weekView(rows, today())} onOpen={drafts.open} />
     );
 
   const workspace = p.workspace;
@@ -436,7 +573,7 @@ export function App(p: AppProps) {
       // Keyed by account, so a finished link, a typed password or a notice never survives
       // into the next account at the same position in the tree.
       <section key={session.sub} aria-labelledby="backup-heading">
-        <h1 id="backup-heading" className="view-heading">Backup</h1>
+        <h1 id="backup-heading" className="view-heading">{t('nav.backup')}</h1>
         <BackupPanel
           onExport={exportBackup}
           onImport={importBackup}
@@ -444,20 +581,47 @@ export function App(p: AppProps) {
           onRequestPersistence={askForPersistence}
         />
       </section>
+    ) : view === 'settings' ? (
+      <section aria-labelledby="settings-heading">
+        <h1 id="settings-heading" className="view-heading">{t('nav.settings')}</h1>
+        <LanguageSettings
+          t={t}
+          uiLang={uiLang}
+          onUiLang={chooseUiLang}
+          draftLanguage={draftLanguage}
+          onDraftLanguage={chooseDraftLanguage}
+          devanagariNumerals={devanagariNumerals}
+          onDevanagariNumerals={chooseDevanagariNumerals}
+        />
+      </section>
     ) : view === 'drafts' ? (
       <section aria-labelledby="drafts-heading">
-        <h1 id="drafts-heading" className="view-heading">Drafts</h1>
-        <NewDraftForm onCreate={drafts.createDraft} />
-        {loading ? (
-          loadingDrafts
-        ) : (
-          <DraftsList drafts={rows} today={today()} onOpen={drafts.open} onUpdateMeta={drafts.updateMeta} statuses={STATUSES} />
-        )}
+        <h1 id="drafts-heading" className="view-heading">{t('nav.drafts')}</h1>
+        <NewDraftForm
+          onCreate={drafts.createDraft}
+          docTypeChoices={DOC_TYPE_CHOICES}
+          defaultDocType={DOC_TYPE_CHOICES[0]?.id}
+          t={t}
+        />
+        <div role="group" aria-label={t('drafts.view.label')} style={viewSwitchStyle}>
+          {DRAFT_VIEWS.map((option) => (
+            <button
+              key={option.id}
+              type="button"
+              aria-pressed={draftView === option.id}
+              onClick={() => setDraftView(option.id)}
+              style={draftView === option.id ? pressedButtonStyle : viewButtonStyle}
+            >
+              {t(option.labelKey)}
+            </button>
+          ))}
+        </div>
+        {loading ? loadingDrafts : draftsBody}
         {openPanel}
       </section>
     ) : (
       <section aria-labelledby="due-heading">
-        <h1 id="due-heading" className="view-heading">Due</h1>
+        <h1 id="due-heading" className="view-heading">{t('nav.due')}</h1>
         {loading ? loadingDrafts : <DueList items={rows} today={today()} onOpen={drafts.open} />}
         {openPanel}
       </section>
@@ -466,9 +630,9 @@ export function App(p: AppProps) {
   return (
     <AppLayout
       email={session.email}
-      nav={NAV}
+      nav={NAV.map((item) => ({ id: item.id, label: t(item.labelKey) }))}
       current={view}
-      onNavigate={(id) => setView(id === 'drafts' || id === 'backup' ? id : 'due')}
+      onNavigate={(id) => setView(NAV.find((item) => item.id === id)?.id ?? 'due')}
       onSignOut={signOut}
       banner={banner}
     >

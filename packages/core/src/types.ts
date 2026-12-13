@@ -11,6 +11,10 @@ export interface DraftMeta {
   dueDate: IsoDate | null; urgent: boolean; nextDate: IsoDate | null;
   orderNote: string;            // max 280 chars
   paperSize: PaperSize;
+  // The kind of filing this draft is, and the court it names. Both are optional: a record stored before document
+  // types existed holds neither and is a version 1 petition, so it validates, merges, syncs and backs up as before.
+  docType?: string;             // a DocTypeId; absent means the version 1 petition
+  court?: string;               // the court as the drafts list shows it; absent means not known
   createdAt: IsoDateTime; updatedAt: IsoDateTime;
   versions: Record<DeviceId, number>; // version vector: device id to the number of saves made on that device
   revision: number;             // always equals the sum of versions (+1 on every save); for display and listing only

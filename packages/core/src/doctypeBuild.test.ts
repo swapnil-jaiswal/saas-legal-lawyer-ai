@@ -252,6 +252,7 @@ describe('a stored body of a document type this build does not know', () => {
 })
 
 describe('the numerals of a Hindi draft', () => {
+  // The template puts a full stop behind the number of a fact.
   const labels = new Map([['f1', 'A-1'], ['f2', '(ii) 12.']])
   const matterWith = (over: Partial<MatterBodyV1>): MatterBodyV1 =>
     ({ ...emptyMatter(), sections: { facts: sec('facts', [para('f1', 'Invented fact.'), para('f2', 'Invented again.')]) }, ...over })
@@ -260,9 +261,9 @@ describe('the numerals of a Hindi draft', () => {
     const doc = build({ m: matterWith({ draftLanguage: 'hi' }), document: 'petition', labels })
     const text = doc.sections.flatMap((s) => s.blocks)
       .flatMap((b) => (b.kind === 'table' || b.kind === 'pageBreak' ? [] : [b.label ?? '']))
-    expect(text).toContain('A-१')
+    expect(text).toContain('A-१.')
     // A label that holds no digit keeps its letters and its brackets as they were written.
-    expect(text).toContain('(ii) १२.')
+    expect(text).toContain('(ii) १२..')
   })
 
   it('change only the ASCII digits: a Devanagari or an Arabic-Indic digit is already what it is', () => {
@@ -270,23 +271,23 @@ describe('the numerals of a Hindi draft', () => {
     const doc = build({ m: matterWith({ draftLanguage: 'hi' }), document: 'petition', labels: mixed })
     const out = doc.sections.flatMap((s) => s.blocks)
       .flatMap((b) => (b.kind === 'table' || b.kind === 'pageBreak' ? [] : [b.label ?? '']))
-    expect(out).toContain('१२ and ४')
-    expect(out).toContain('٣ ५')
+    expect(out).toContain('१२ and ४.')
+    expect(out).toContain('٣ ५.')
   })
 
   it('are Latin when the matter names no language, as every version 1 matter does', () => {
     const doc = build({ m: matterWith({}), document: 'petition', labels })
     const out = doc.sections.flatMap((s) => s.blocks)
       .flatMap((b) => (b.kind === 'table' || b.kind === 'pageBreak' ? [] : [b.label ?? '']))
-    expect(out).toContain('A-1')
-    expect(out).toContain('(ii) 12.')
+    expect(out).toContain('A-1.')
+    expect(out).toContain('(ii) 12..')
   })
 
   it('are Latin when the draft language is English', () => {
     const doc = build({ m: matterWith({ draftLanguage: 'en' }), document: 'petition', labels })
     const out = doc.sections.flatMap((s) => s.blocks)
       .flatMap((b) => (b.kind === 'table' || b.kind === 'pageBreak' ? [] : [b.label ?? '']))
-    expect(out).toContain('A-1')
+    expect(out).toContain('A-1.')
   })
 
   it('reach a reference in the text too, so a Hindi file names its paragraphs the same way twice', () => {
