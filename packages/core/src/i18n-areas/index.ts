@@ -13,6 +13,10 @@ import { backupWords } from './backup'
 import { frameWords } from './frame'
 import { workspaceWords } from './workspace'
 import { filingWords } from './filing'
+import { pagesCheckWords } from './pages_check'
+import { pagesFormWords } from './pages_form'
+import { pagesSetsWords } from './pages_sets'
+import { pagesDraftWords } from './pages_draft'
 
 export const AREA_WORDS: Readonly<Record<string, UiCatalogue>> = {
   parties: partiesWords,
@@ -28,4 +32,8 @@ export const AREA_WORDS: Readonly<Record<string, UiCatalogue>> = {
   frame: frameWords,
   workspace: workspaceWords,
   filing: filingWords,
+  pages_check: pagesCheckWords,
+  pages_form: pagesFormWords,
+  pages_sets: pagesSetsWords,
+  pages_draft: pagesDraftWords,
 }
