@@ -10,7 +10,7 @@
 //                                      // createIkClient), every body made by buildOutgoing
 //     now(): IsoDateTime; newId(): string;
 //     onRelayCall(): void;             // after every finished /v1/model or /v1/ik call: App refreshes /v1/me
-//     onClose(): void;                 // the "Close" button; pending edits are flushed first
+//     onClose(): void;                 // the "Back to drafts" button; pending edits are flushed first
 //   }
 // Everything else is the REAL joined code: runExtract, runSection, runChecks, the core functions, the screens and a
 // memory-only judgment cache made per workspace. Tabs (role tab): "Entry", "Preview", "Sections", "Questions",
@@ -202,7 +202,7 @@ describe('MatterWorkspace: opening and autosave', () => {
     expect(bodyOf(rows)?.bareFacts).toBe('typed then hidden');
 
     fireEvent.change(bareFacts(), { target: { value: 'typed then closed' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back to drafts' }));
     await tick(10);
     expect(bodyOf(rows)?.bareFacts).toBe('typed then closed');
     expect(onClose).toHaveBeenCalled();

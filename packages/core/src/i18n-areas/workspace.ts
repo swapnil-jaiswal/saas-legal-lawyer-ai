@@ -14,8 +14,9 @@ export const workspaceWords: UiCatalogue = {
   'workspace.tab.authorities': { en: 'Authorities', hi: 'प्राधिकार' },
   'workspace.tab.export': { en: 'Export', hi: 'निर्यात' },
 
-  // The bar above the tab list.
-  'workspace.close': { en: 'Close', hi: 'बंद करें' },
+  // The bar above the tab list. Closing a draft puts the drafts view back in front of the advocate, so the button
+  // says where the press goes rather than what it does.
+  'workspace.close': { en: 'Back to drafts', hi: 'मसौदों पर वापस' },
   'workspace.saving': { en: 'Saving…', hi: 'सहेजा जा रहा है…' },
   'workspace.opening': { en: 'Opening draft…', hi: 'मसौदा खुल रहा है…' },
   'workspace.load_failed': { en: 'This draft could not be read. Try again.', hi: 'यह मसौदा पढ़ा नहीं जा सका। फिर से कोशिश करें।' },

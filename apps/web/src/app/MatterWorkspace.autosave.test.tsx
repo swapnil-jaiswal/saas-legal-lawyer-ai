@@ -106,9 +106,9 @@ describe('MatterWorkspace: Close and the flush', () => {
     const { store } = fakeStore([record({ id: 'd1' }, {})]);
     const onClose = vi.fn();
     mount({ store, onClose });
-    await screen.findByRole('button', { name: 'Close' });
+    await screen.findByRole('button', { name: 'Back to drafts' });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back to drafts' }));
     await screen.findByText(/not saved/i);
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
@@ -116,13 +116,13 @@ describe('MatterWorkspace: Close and the flush', () => {
     // Trying again with a flush that works closes the workspace.
     hook.flush.mockImplementation(async () => true);
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    await screen.findByRole('button', { name: 'Close' });
+    await screen.findByRole('button', { name: 'Back to drafts' });
     expect(onClose).toHaveBeenCalledTimes(1);
 
     // The other choice closes without saving.
     onClose.mockClear();
     hook.flush.mockImplementation(async () => false);
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back to drafts' }));
     await screen.findByText(/not saved/i);
     fireEvent.click(screen.getByRole('button', { name: 'Close without saving the last change' }));
     expect(onClose).toHaveBeenCalledTimes(1);
