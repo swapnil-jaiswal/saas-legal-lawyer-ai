@@ -1,6 +1,7 @@
 import { useId } from 'react';
 import type { CSSProperties, ChangeEvent } from 'react';
 import type { PasteEntryProps } from '../../contract';
+import { useT } from '../../i18n/language';
 
 const fieldStyle: CSSProperties = { marginBottom: 12, minWidth: 0 };
 
@@ -39,32 +40,31 @@ export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasPa
   const factsId = `${fieldId}-facts`;
   const hintId = `${fieldId}-hint`;
   const staleId = `${fieldId}-stale`;
+  const t = useT();
 
   const canSend = registerHasParty && !busy && !stalePreview;
   const describedBy = [registerHasParty ? null : hintId, stalePreview ? staleId : null].filter(Boolean).join(' ');
 
   return (
     <div style={{ boxSizing: 'border-box', maxWidth: '100%' }}>
-      <h2>Paste the matter</h2>
-      <p style={{ margin: '0 0 12px', color: '#555' }}>
-        Paste the impugned order and the bare facts as you have them. The interview follows.
-      </p>
+      <h2>{t('facts.paste_heading')}</h2>
+      <p style={{ margin: '0 0 12px', color: '#555' }}>{t('facts.paste_intro')}</p>
 
       {!registerHasParty ? (
         <p id={hintId} role="status" style={hintStyle}>
-          Add at least one party to the register.
+          {t('facts.need_party')}
         </p>
       ) : null}
 
       {stalePreview ? (
         <p id={staleId} role="status" style={hintStyle}>
-          The preview is out of date. Refresh it before you send.
+          {t('facts.stale_preview')}
         </p>
       ) : null}
 
       <div style={fieldStyle}>
         <label style={labelStyle} htmlFor={orderId}>
-          Impugned order
+          {t('facts.impugned_order')}
         </label>
         <textarea
           id={orderId}
@@ -77,7 +77,7 @@ export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasPa
 
       <div style={fieldStyle}>
         <label style={labelStyle} htmlFor={factsId}>
-          Bare facts
+          {t('facts.bare_facts')}
         </label>
         <textarea
           id={factsId}
@@ -90,10 +90,10 @@ export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasPa
 
       {suggestedNames.length > 0 ? (
         <fieldset style={namesStyle}>
-          <legend style={labelStyle}>Names found in the text</legend>
+          <legend style={labelStyle}>{t('facts.names_found')}</legend>
           {suggestedNames.map((name) => (
             <button key={name} type="button" style={nameButtonStyle} onClick={() => onAddName(name)}>
-              Add {name} to register
+              {t('facts.add_name_to_register', { name })}
             </button>
           ))}
         </fieldset>
@@ -106,7 +106,7 @@ export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasPa
           disabled={busy}
           style={changedSinceSnapshot ? { borderColor: '#2a5a8f', fontWeight: 600 } : undefined}
         >
-          Refresh preview
+          {t('facts.refresh_preview')}
         </button>
         <button
           type="button"
@@ -115,12 +115,12 @@ export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasPa
           aria-describedby={describedBy === '' ? undefined : describedBy}
           style={{ fontWeight: 600 }}
         >
-          Send
+          {t('facts.send')}
         </button>
       </div>
 
       {changedSinceSnapshot && !stalePreview ? (
-        <p style={noteStyle}>The text changed after the preview was made. Refresh it to see the current wording.</p>
+        <p style={noteStyle}>{t('facts.changed_since_preview')}</p>
       ) : null}
     </div>
   );

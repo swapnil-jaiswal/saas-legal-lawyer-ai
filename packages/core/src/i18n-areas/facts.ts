@@ -2,4 +2,44 @@
 // The Hindi text waits for a check by a native speaker.
 import type { UiCatalogue } from '../signaturesNext'
 
-export const factsWords: UiCatalogue = {}
+export const factsWords: UiCatalogue = {
+  // The facts and dates editor.
+  'facts.heading': { en: 'Facts', hi: 'तथ्य' },
+  'facts.fact_label': { en: 'Fact', hi: 'तथ्य' },
+  'facts.confirm': { en: 'Confirm', hi: 'पुष्ट करें' },
+  'facts.confirmed': { en: 'Confirmed', hi: 'पुष्ट' },
+  'facts.delete': { en: 'Delete', hi: 'हटाएँ' },
+  'facts.no_facts': { en: 'No facts yet', hi: 'अभी कोई तथ्य नहीं है।' },
+  'facts.add_fact': { en: 'Add fact', hi: 'तथ्य जोड़ें' },
+  'facts.dates_heading': { en: 'List of dates', hi: 'तिथियों की सूची' },
+  'facts.date_as_written': { en: 'Date as written', hi: 'तिथि जैसी लिखी है' },
+  'facts.date_label': { en: 'Date', hi: 'तिथि' },
+  'facts.event_label': { en: 'Event', hi: 'घटना' },
+  'facts.no_dates': { en: 'No dates yet', hi: 'अभी कोई तिथि नहीं है।' },
+  'facts.add_date': { en: 'Add date', hi: 'तिथि जोड़ें' },
+
+  // The paste screen.
+  'facts.paste_heading': { en: 'Paste the matter', hi: 'मुकदमा चिपकाएँ' },
+  'facts.paste_intro': {
+    en: 'Paste the impugned order and the bare facts as you have them. The interview follows.',
+    hi: 'आक्षेपित आदेश और जो मूल तथ्य आपके पास हैं, उन्हें चिपकाएँ। इसके बाद सवाल-जवाब का दौर चलेगा।',
+  },
+  'facts.need_party': {
+    en: 'Add at least one party to the register.',
+    hi: 'रजिस्टर में कम से कम एक पक्ष जोड़ें।',
+  },
+  'facts.stale_preview': {
+    en: 'The preview is out of date. Refresh it before you send.',
+    hi: 'पूर्वावलोकन पुराना हो गया है। भेजने से पहले उसे ताज़ा करें।',
+  },
+  'facts.impugned_order': { en: 'Impugned order', hi: 'आक्षेपित आदेश' },
+  'facts.bare_facts': { en: 'Bare facts', hi: 'मूल तथ्य' },
+  'facts.names_found': { en: 'Names found in the text', hi: 'पाठ में मिले नाम' },
+  'facts.add_name_to_register': { en: 'Add {name} to register', hi: '{name} को रजिस्टर में जोड़ें' },
+  'facts.refresh_preview': { en: 'Refresh preview', hi: 'पूर्वावलोकन ताज़ा करें' },
+  'facts.send': { en: 'Send', hi: 'भेजें' },
+  'facts.changed_since_preview': {
+    en: 'The text changed after the preview was made. Refresh it to see the current wording.',
+    hi: 'पूर्वावलोकन बनने के बाद पाठ बदल गया है। मौजूदा शब्द देखने के लिए उसे ताज़ा करें।',
+  },
+}

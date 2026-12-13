@@ -7,6 +7,7 @@ import { useId } from 'react';
 import type { CSSProperties, FC } from 'react';
 import type { FactsAndDatesProps } from '../../contract';
 import type { ChronologyEntry, Contradiction, Fact, SectionId } from '@arzi/core/matter';
+import { useT } from '../../i18n/language';
 
 /** Ids for rows the advocate adds here; the workspace may replace them on save. */
 let added = 0;
@@ -37,6 +38,7 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
 }: FactsAndDatesProps) => {
   const factsLabelId = useId();
   const datesLabelId = useId();
+  const t = useT();
 
   /** A contradiction marks a row only when it names both the section and the row id. */
   const marksFor = (section: SectionId, id: string): Contradiction[] =>
@@ -65,13 +67,13 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
   return (
     <div style={stack}>
       <section aria-labelledby={factsLabelId}>
-        <h3 id={factsLabelId}>Facts</h3>
+        <h3 id={factsLabelId}>{t('facts.heading')}</h3>
         <ul aria-labelledby={factsLabelId} style={list}>
           {facts.map((fact, index) => {
             const textId = `${factsLabelId}-fact-${index}`;
             return (
               <li key={fact.id} style={row}>
-                <label htmlFor={textId}>Fact</label>
+                <label htmlFor={textId}>{t('facts.fact_label')}</label>
                 <textarea
                   id={textId}
                   rows={3}
@@ -88,27 +90,27 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
                 <div style={buttons}>
                   {fact.status === 'proposed' ? (
                     <button type="button" onClick={() => editFact(fact.id, { status: 'confirmed' })}>
-                      Confirm
+                      {t('facts.confirm')}
                     </button>
                   ) : (
-                    <span>Confirmed</span>
+                    <span>{t('facts.confirmed')}</span>
                   )}
                   <button type="button" onClick={() => onChange({ facts: facts.filter((f) => f.id !== fact.id) })}>
-                    Delete
+                    {t('facts.delete')}
                   </button>
                 </div>
               </li>
             );
           })}
         </ul>
-        {facts.length === 0 ? <p>No facts yet</p> : null}
+        {facts.length === 0 ? <p>{t('facts.no_facts')}</p> : null}
         <button type="button" onClick={addFact} style={{ marginTop: '0.5rem' }}>
-          Add fact
+          {t('facts.add_fact')}
         </button>
       </section>
 
       <section aria-labelledby={datesLabelId}>
-        <h3 id={datesLabelId}>List of dates</h3>
+        <h3 id={datesLabelId}>{t('facts.dates_heading')}</h3>
         <ul aria-labelledby={datesLabelId} style={list}>
           {chronology.map((entry, index) => {
             const writtenId = `${datesLabelId}-written-${index}`;
@@ -118,7 +120,7 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
               <li key={entry.id} style={row}>
                 <div style={fields}>
                   <div style={fieldBox}>
-                    <label htmlFor={writtenId}>Date as written</label>
+                    <label htmlFor={writtenId}>{t('facts.date_as_written')}</label>
                     <input
                       id={writtenId}
                       type="text"
@@ -128,7 +130,7 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
                     />
                   </div>
                   <div style={fieldBox}>
-                    <label htmlFor={dateId}>Date</label>
+                    <label htmlFor={dateId}>{t('facts.date_label')}</label>
                     <input
                       id={dateId}
                       type="date"
@@ -140,7 +142,7 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
                     />
                   </div>
                 </div>
-                <label htmlFor={eventId}>Event</label>
+                <label htmlFor={eventId}>{t('facts.event_label')}</label>
                 <textarea
                   id={eventId}
                   rows={2}
@@ -157,25 +159,25 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
                 <div style={buttons}>
                   {entry.status === 'proposed' ? (
                     <button type="button" onClick={() => editEntry(entry.id, { status: 'confirmed' })}>
-                      Confirm
+                      {t('facts.confirm')}
                     </button>
                   ) : (
-                    <span>Confirmed</span>
+                    <span>{t('facts.confirmed')}</span>
                   )}
                   <button
                     type="button"
                     onClick={() => onChange({ chronology: chronology.filter((e) => e.id !== entry.id) })}
                   >
-                    Delete
+                    {t('facts.delete')}
                   </button>
                 </div>
               </li>
             );
           })}
         </ul>
-        {chronology.length === 0 ? <p>No dates yet</p> : null}
+        {chronology.length === 0 ? <p>{t('facts.no_dates')}</p> : null}
         <button type="button" onClick={addDate} style={{ marginTop: '0.5rem' }}>
-          Add date
+          {t('facts.add_date')}
         </button>
       </section>
     </div>
