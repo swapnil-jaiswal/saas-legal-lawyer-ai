@@ -144,7 +144,7 @@ function signatureBlocks(of: CaseDocument): DocParagraph[][] {
     const blocks = section.blocks;
     // The advocate's own block at the end of a filing is a part of its own: the whole part is the block.
     if (section.part === 'advocate_block') {
-      const own = blocks.flatMap((block) => (block.kind === 'paragraph' ? [block] : []));
+      const own = blocks.flatMap((block) => (block.kind === 'paragraph' || block.kind === 'heading' ? [block] : []));
       if (own.length > 0) out.push(own);
       continue;
     }
@@ -157,9 +157,11 @@ function signatureBlocks(of: CaseDocument): DocParagraph[][] {
     if (lastWritten < 0) continue;
     const after = blocks.slice(lastWritten + 1);
     // A part of the template that opens with its own lines has no drafted paragraph before its tail, so it is no
-    // block; a tail with a table or a break in it is not the closing run either.
+    // block; a tail with a table or a break in it is not the closing run either. A heading of the template inside the
+    // tail is a line of the block: a titled signature is kept whole, heading and all.
     if (after.length === 0) continue;
-    if (!after.every((block) => block.kind === 'paragraph' && block.bookmark === null)) continue;
+    if (!after.every((block) => (block.kind === 'paragraph' || block.kind === 'heading')
+      && block.bookmark === null)) continue;
     out.push(after as DocParagraph[]);
   }
   return out;
@@ -388,11 +390,18 @@ async function checkDocument(document: DocTypeDefinition['id'], pageSet: PageSet
     }
   }
 
-  // The page the set names: size, margins and the one section properties. The body's properties are the last the file
-  // states; a template that leaves the index pages unnumbered adds a break of its own before the body.
+  // The page the set names: size, margins and the section properties. A template that leaves the index pages
+  // unnumbered makes the index a run of its own, so the file states exactly two sections there — the index's own break
+  // and the body's — and exactly one anywhere else. A third would move the numbering; a missing one would print the
+  // index inside the body's section.
   const doc = parse(read.get('word/document.xml') ?? '');
   const sect = els(doc, 'w:sectPr');
-  expect(sect.length, `${tag}: the file states the page`).toBeGreaterThan(0);
+  const indexSections = built.doc.sections.filter((section) => section.part === 'index');
+  const hidesIndexNumbers = template.pageNumbers.show && !template.pageNumbers.numberIndexPages
+    && indexSections.length > 0;
+  expect(sect.length, hidesIndexNumbers
+    ? `${tag}: the index break of its own and the body's own section, and no third`
+    : `${tag}: exactly one section`).toBe(hidesIndexNumbers ? 2 : 1);
   const bodySect = sect[sect.length - 1] as Element;
   const spec = template.paper.options.find((option) => option.size === built.paperSize);
   expect(spec, `${tag}: the paper the set names`).toBeDefined();
@@ -515,6 +524,33 @@ async function checkDocument(document: DocTypeDefinition['id'], pageSet: PageSet
   }
   expect(paired, `${tag}: every paragraph of the model reaches the file`).toBe(model.length);
 
+  // The index break stands after the index and before the body's own section, in a paragraph of its own: an index that
+  // borrowed the body's break would print inside the body's section and take its number.
+  if (hidesIndexNumbers) {
+    const indexBreak = sect[0] as Element;
+    // A section break lives in a paragraph, as its pPr's child; the body's own stands as the last child of w:body.
+    const owner = indexBreak.parentElement?.parentElement ?? null;
+    expect(owner?.tagName, `${tag}: the index break lives in a paragraph`).toBe('w:p');
+    expect(words(text(owner as Element)), `${tag}: the index break holds no text of its own`).toBe('');
+    const order = Array.from(doc.getElementsByTagName('*'));
+    const indexLabel = template.index.columns[0]?.label ?? '';
+    const indexTable = els(doc, 'w:tbl').find((table) => words(text(table)).startsWith(indexLabel));
+    expect(indexTable, `${tag}: the index prints its table`).toBeDefined();
+    expect(order.indexOf(owner as Element), `${tag}: the index break comes after the index`)
+      .toBeGreaterThan(order.indexOf(indexTable as Element));
+  }
+
+  // Every page break of the file is one the model holds: a break inside a section's paragraphs would split a run the
+  // model prints whole, and a section that starts a page breaks before its first block exactly once.
+  const breaks = built.doc.sections.flatMap((section) => section.blocks)
+    .filter((block) => block.kind === 'pageBreak').length;
+  expect(els(doc, 'w:br').filter((br) => br.getAttribute('w:type') === 'page').length,
+    `${tag}: one page break for each break of the model, and no other`).toBe(breaks);
+  const startsPage = built.doc.sections.filter((section) => section.startOnNewPage
+    && section.blocks[0] !== undefined && section.blocks[0].kind !== 'pageBreak').length;
+  expect(els(doc, 'w:pageBreakBefore').length, `${tag}: a section that starts a page breaks before its first block`)
+    .toBe(startsPage);
+
   // The signature block stays on one page: keepLines on every paragraph of it, keepNext on every one but the last, and
   // the paragraph before it keeps at least two lines with it.
   const keepLines = (p: Element): boolean => {
@@ -546,7 +582,9 @@ async function checkDocument(document: DocTypeDefinition['id'], pageSet: PageSet
       `${where}: the paragraph before it keeps two lines with it`).toBe(true);
   }
   // Nothing else carries these flags, so a block cannot be half-flagged and the check cannot pass on an empty find.
-  const headings = model.filter((paragraph) => paragraph.kind === 'heading').length;
+  // A heading that is a line of a block is counted with the block, not with the section headings.
+  const inBlock = new Set<DocParagraph>(blocks.flat());
+  const headings = model.filter((paragraph) => paragraph.kind === 'heading' && !inBlock.has(paragraph)).length;
   expect(els(doc, 'w:keepLines').length, `${tag}: keepLines on the signature block and nowhere else`)
     .toBe(blocks.reduce((sum, block) => sum + block.length, 0));
   expect(els(doc, 'w:widowControl').length, `${tag}: widowControl before a block and nowhere else`)

@@ -719,9 +719,10 @@ describe('buildDocxParts: the signature block is kept on one page', () => {
     expect(flags.filter((f) => has(f, 'w:widowControl')).length).toBe(1);
   });
 
-  it('does not force a block longer than the text height of one page', () => {
-    // Ten lines of three hundred characters are about 19200 twips: more than the 13380 of the A4 text frame.
-    const long = Array.from({ length: 10 }, (_, at) => `Mirel Tandakar line ${at + 1} ` + 'and '.repeat(74));
+  it('does not force a block surely longer than the text height of one page', () => {
+    // Fourteen lines of three hundred characters take about 20000 twips at the low estimate: surely more than the
+    // 13380 of the A4 text frame, so the block is left to break where the page ends.
+    const long = Array.from({ length: 14 }, (_, at) => `Mirel Tandakar line ${at + 1} ` + 'and '.repeat(74));
     const flags = flagsOf(withClosingLines(long));
     expect(flags.filter((f) => has(f, 'w:keepLines'))).toEqual([]);
     expect(flags.filter((f) => has(f, 'w:widowControl'))).toEqual([]);
@@ -743,6 +744,115 @@ describe('buildDocxParts: the signature block is kept on one page', () => {
     // The heading keeps with what follows it, and the four lines of the block keep with the one after them.
     expect(flags.filter((f) => has(f, 'w:keepNext')).length).toBe(5);
     expect(flags.filter((f) => has(f, 'w:widowControl')).length).toBe(1);
+  });
+
+  it('keeps a titled signature as one block: the place, the date, the heading and the deponent', () => {
+    // The template of the review: Place and Date, then a heading of the template's own and the line the deponent
+    // signs. Every line before the heading is template wording too, so the walk back crosses the heading and the
+    // block runs from the place to the deponent.
+    const base = doc();
+    const built: CaseDocument = { ...base, sections: [{ id: 's1', sectionId: 'verification',
+      part: 'verification_block', startOnNewPage: false, blocks: [
+        { kind: 'paragraph', id: 'p1', label: null, runs: [run('Mirel Tandakar verification paragraph.')],
+          align: 'justify', keepWithNext: false, bookmark: 'verification_p1' },
+        { kind: 'paragraph', id: 'pl', label: null, runs: [run('Place: Lucknow')], align: 'left',
+          keepWithNext: false, bookmark: null },
+        { kind: 'paragraph', id: 'dt', label: null, runs: [run('Date: 01-02-2099')], align: 'left',
+          keepWithNext: false, bookmark: null },
+        { kind: 'heading', id: 'sg', label: null, runs: [run('Signature of the deponent')], align: 'left',
+          keepWithNext: false, bookmark: null },
+        { kind: 'paragraph', id: 'dp', label: null, runs: [run('DEPONENT')], align: 'left', keepWithNext: false,
+          bookmark: null },
+      ] }] };
+    const flags = flagsOf(built);
+    expect(flags.map((f) => has(f, 'w:keepLines'))).toEqual([false, true, true, true, true]);
+    expect(flags.map((f) => has(f, 'w:keepNext'))).toEqual([false, true, true, true, false]);
+    expect(flags.map((f) => has(f, 'w:widowControl'))).toEqual([true, false, false, false, false]);
+  });
+
+  it('never takes the heading a section opens with into the block', () => {
+    // The opening heading carries the bookmark the index points at, so the walk back stops at it: the block is the
+    // template's closing lines only and the heading stays where the section prints it.
+    const base = doc();
+    const built: CaseDocument = { ...base, sections: [{ id: 's1', sectionId: 'verification',
+      part: 'verification_block', startOnNewPage: false, blocks: [
+        { kind: 'heading', id: 'h0', label: null, runs: [run('VERIFICATION')], align: 'center',
+          keepWithNext: true, bookmark: 'verification_heading' },
+        { kind: 'paragraph', id: 'p1', label: null, runs: [run('Mirel Tandakar verification paragraph.')],
+          align: 'justify', keepWithNext: false, bookmark: 'verification_p1' },
+        { kind: 'paragraph', id: 'pl', label: null, runs: [run('Place: Lucknow')], align: 'left',
+          keepWithNext: false, bookmark: null },
+        { kind: 'paragraph', id: 'dt', label: null, runs: [run('Date: 01-02-2099')], align: 'left',
+          keepWithNext: false, bookmark: null },
+      ] }] };
+    const flags = flagsOf(built);
+    expect(flags.map((f) => has(f, 'w:keepLines'))).toEqual([false, false, true, true]);
+    expect(flags.map((f) => has(f, 'w:widowControl'))).toEqual([false, true, false, false]);
+  });
+
+  it('keeps five right-aligned initials lines on the paper of the review, which fit a page', () => {
+    // 190 mm by 150 mm paper, 25 mm at the top and the bottom: a text frame of 5670 twips. Five initials lines of 12 pt
+    // with 30 pt after them take about 4440 of it, so the block is kept. The estimate errs low on purpose, so a block
+    // that is only just shorter than the page is never left to split.
+    const small = template({
+      paper: { options: [{ size: 'A4', widthMm: 190, heightMm: 150 }], defaultSize: 'A4' },
+      margins: { topMm: 25, bottomMm: 25, leftMm: 37.5, rightMm: 19, headerMm: 10, footerMm: 10 },
+      body: { fontFamily: 'Quillface Serif', fontSizePt: 12, lineSpacingMultiple: 1, spaceAfterPt: 30,
+        firstLineIndentMm: 12, alignment: 'justify' },
+    });
+    const base = doc();
+    const lines = Array.from({ length: 5 }, (_, at) => `Witness initials ${at + 1} ` + 'S. J. S. '.repeat(7));
+    const built: CaseDocument = { ...base, sections: [{ id: 's1', sectionId: 'verification',
+      part: 'verification_block', startOnNewPage: false, blocks: [
+        { kind: 'paragraph', id: 'p1', label: null, runs: [run('Mirel Tandakar verification paragraph.')],
+          align: 'justify', keepWithNext: false, bookmark: 'verification_p1' },
+        ...lines.map((line, at) => ({ kind: 'paragraph' as const, id: `c${at}`, label: null, runs: [run(line)],
+          align: 'right' as const, keepWithNext: false, bookmark: null })),
+      ] }] };
+    const flags = flagsIn(built, small);
+    expect(flags.filter((f) => has(f, 'w:keepLines')).length).toBe(5);
+    expect(flags.filter((f) => has(f, 'w:widowControl')).length).toBe(1);
+  });
+
+  it('keeps no line with a page break or a table that stands between them', () => {
+    // The advocate's own block is a part of its own, so a page break or a table inside it is no reason to give up its
+    // lines: every line keeps its own lines, and a line keeps with the next only when that next line is a paragraph.
+    const base = doc();
+    const table: DocBlock = { kind: 'table', id: 't9', bookmark: null,
+      columns: [{ label: 'What', widthPct: 100, align: 'left' }],
+      rows: [{ header: false, cells: [{ value: { text: 'Invented paper' }, bold: false }] }] };
+    const advocated: CaseDocument = { ...base, sections: [{ id: 's1', sectionId: null, part: 'advocate_block',
+      startOnNewPage: false, blocks: [
+        { kind: 'paragraph', id: 'a1', label: null, runs: [run('Mirel Tandakar, Advocate')], align: 'right',
+          keepWithNext: false, bookmark: 'advocate_block_start' },
+        { kind: 'pageBreak', id: 'b9' },
+        { kind: 'paragraph', id: 'a2', label: null, runs: [run('Enrolment 0000')], align: 'right',
+          keepWithNext: false, bookmark: null },
+        table,
+      ] }] };
+    const flags = flagsOf(advocated);
+    // The page break holds no property: the lines are the two paragraphs, and only the first of them has a line after
+    // it that can carry keepNext.
+    expect(flags.map((f) => has(f, 'w:keepLines'))).toEqual([true, false, true, false]);
+    expect(flags.map((f) => has(f, 'w:keepNext'))).toEqual([false, false, false, false]);
+
+    // A closing run that follows a table: the table cannot carry a paragraph property, so the run's own lines carry
+    // the flags and nothing asks the table for one.
+    const closing: CaseDocument = { ...base, sections: [{ id: 's1', sectionId: 'verification',
+      part: 'verification_block', startOnNewPage: false, blocks: [
+        { kind: 'paragraph', id: 'p1', label: null, runs: [run('Mirel Tandakar verification paragraph.')],
+          align: 'justify', keepWithNext: false, bookmark: 'verification_p1' },
+        table,
+        { kind: 'paragraph', id: 'pl', label: null, runs: [run('Place: Lucknow')], align: 'left',
+          keepWithNext: false, bookmark: null },
+        { kind: 'paragraph', id: 'dt', label: null, runs: [run('Date: 01-02-2099')], align: 'left',
+          keepWithNext: false, bookmark: null },
+        { kind: 'paragraph', id: 'dp', label: null, runs: [run('DEPONENT')], align: 'left', keepWithNext: false,
+          bookmark: null },
+      ] }] };
+    const closingFlags = flagsOf(closing);
+    expect(closingFlags.filter((f) => has(f, 'w:keepLines')).length).toBe(3);
+    expect(closingFlags.filter((f) => has(f, 'w:widowControl'))).toEqual([]);
   });
 
   it('finds no block when the section ends with the paragraph the matter wrote', () => {

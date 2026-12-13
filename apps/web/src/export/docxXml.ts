@@ -3,7 +3,7 @@
 // document or from CourtTemplateV1; this file holds only what the OOXML schema itself asks for.
 import type { BuildDocxPartsFn, DocxParts, EscapeXmlFn } from '../contract45';
 import type { BlockAlign, CourtTemplateV1, PageNumberPlace, PaperSpec } from '@arzi/core/courtFormat';
-import type { CaseDocument, DocCell, DocParagraph, DocRun, DocTable } from '@arzi/core/document';
+import type { CaseDocument, DocBlock, DocCell, DocParagraph, DocRun, DocTable } from '@arzi/core/document';
 import type { DraftLanguageSettings } from '@arzi/core/signaturesNext';
 import { styleFonts } from '@arzi/core/draftLanguage';
 
@@ -135,28 +135,50 @@ interface KeepPlan {
 
 const NO_KEEP: KeepPlan = { lines: new Set(), next: new Set(), widow: new Set() };
 
-// An average glyph is about half an em wide and Word sets a line of a font at about 1.2 em: enough to tell a signature
-// block from one longer than the page it stands on, which is the only question asked of an estimate here.
-const CHARS_PER_EM = 2;
+// An average glyph is narrower than an em: about a third of an em for Latin text, and a space or a dot narrower still.
+// The estimate errs low on purpose. A block is left without its flags only when it is SURELY longer than a page, and a
+// block slightly longer than a page that keeps its flags does no harm: Word breaks it where the page ends.
+const GLYPH_EM = 1 / 3;
 const LINE_EM = 1.2;
+const NARROW_GLYPHS: Readonly<Record<string, number>> = { ' ': 0.5, '.': 0.35, ',': 0.35, "'": 0.35 };
 
-const paragraphLength = (p: DocParagraph): number =>
-  (p.label === null ? 0 : labelText(p.label).length) + p.runs.reduce((sum, run) => sum + [...run.text].length, 0);
+// The width of a line of text in glyphs, counted low: a combining mark is no glyph of its own, so Devanagari counts
+// only its base letters and its matras add nothing.
+function glyphUnits(value: string): number {
+  let units = 0;
+  for (const ch of value) {
+    if (/\p{M}$/u.test(ch)) continue;
+    units += NARROW_GLYPHS[ch] ?? 1;
+  }
+  return units;
+}
+
+// The text a paragraph prints, label and runs, in glyphs.
+const paragraphWidth = (p: DocParagraph): number =>
+  glyphUnits((p.label === null ? '' : labelText(p.label)) + p.runs.map((run) => run.text).join(''));
+
+// A block line is a paragraph or a heading of the template: both carry paragraph properties, a table and a page break
+// carry none.
+const isBlockLine = (block: DocBlock): block is DocParagraph =>
+  block.kind === 'paragraph' || block.kind === 'heading';
 
 // The height the block takes on the page, in twips, from the page set's own text width, font, line spacing and space
 // after. This is a measurement of a block the model already holds, not a layout decision: no layout value comes of it.
-function blockHeightTwips(block: readonly DocParagraph[], t: CourtTemplateV1, textWidth: number): number {
+function blockHeightTwips(block: readonly DocBlock[], t: CourtTemplateV1, textWidth: number): number {
   if (textWidth <= 0) return 0;
   const em = t.body.fontSizePt * TWENTIETHS_PER_POINT;
-  const perLine = Math.max(1, Math.floor(textWidth / (em / CHARS_PER_EM)));
+  const perLine = Math.max(1, textWidth / (em * GLYPH_EM));
   const line = Math.max(Math.round(t.body.lineSpacingMultiple * TWIPS_PER_LINE), Math.round(LINE_EM * em));
   const after = Math.round(t.body.spaceAfterPt * TWENTIETHS_PER_POINT);
-  return block.reduce((sum, p) => sum + Math.max(1, Math.ceil(paragraphLength(p) / perLine)) * line + after, 0);
+  return block.reduce((sum, item) => (isBlockLine(item)
+    ? sum + Math.max(1, Math.ceil(paragraphWidth(item) / perLine)) * line + after : sum), 0);
 }
 
-// The blocks the file keeps whole: every line of a block carries keepLines, every line but the last carries keepNext,
-// and the paragraph before the block carries widowControl, so at least two of its lines stay with the block. A block
-// taller than the text height of one page is not forced: it would push more than a page and Word would break it anyway.
+// The blocks the file keeps whole: every line of a block carries keepLines, every line that has another line right
+// after it carries keepNext, and the paragraph before the block carries widowControl, so at least two of its lines
+// stay with the block. A block surely taller than the text height of one page is not forced: it would push more than a
+// page and Word would break it anyway. Nothing is asked of a table or of a page break, which carry no paragraph
+// property of their own.
 function keepPlan(doc: CaseDocument, t: CourtTemplateV1, textWidth: number): KeepPlan {
   const spec = paperSpec(doc, t);
   if (spec === null) return NO_KEEP;   // no paper named: nothing to measure the page against, so nothing is forced
@@ -164,13 +186,17 @@ function keepPlan(doc: CaseDocument, t: CourtTemplateV1, textWidth: number): Kee
   const lines = new Set<DocParagraph>();
   const next = new Set<DocParagraph>();
   const widow = new Set<DocParagraph>();
-  const keep = (block: readonly DocParagraph[], precedes: DocParagraph | null): void => {
+  const keep = (block: readonly DocBlock[], precedes: DocBlock | null): void => {
     if (block.length === 0 || blockHeightTwips(block, t, textWidth) > textHeight) return;
-    for (const [at, paragraph] of block.entries()) {
-      lines.add(paragraph);
-      if (at < block.length - 1) next.add(paragraph);
+    for (const [at, item] of block.entries()) {
+      if (!isBlockLine(item)) continue;
+      lines.add(item);
+      // keepNext holds a line to the line that follows it on the page. A table or a page break between them cannot
+      // carry a paragraph property, so the paragraph before one keeps nothing.
+      const following = block[at + 1];
+      if (following !== undefined && isBlockLine(following)) next.add(item);
     }
-    if (precedes !== null) widow.add(precedes);
+    if (precedes !== null && isBlockLine(precedes)) widow.add(precedes);
   };
   let lastPrinted: DocParagraph | null = null;   // the last paragraph of the section before this one
   for (const section of doc.sections) {
@@ -179,23 +205,26 @@ function keepPlan(doc: CaseDocument, t: CourtTemplateV1, textWidth: number): Kee
     const before: DocParagraph | null = lastPrinted;
     lastPrinted = last !== undefined && last.kind === 'paragraph' ? last : null;
     // The advocate's own block at the end of a filing is a part of its own: name, enrolment, place and date stay on
-    // one page, whatever stands before them.
+    // one page, whatever stands before them, and a table or a page break inside the part splits no line from its own.
     if (section.part === 'advocate_block') {
-      keep(blocks.filter((b): b is DocParagraph => b.kind === 'paragraph'), before);
+      keep(blocks, before);
       continue;
     }
-    if (last === undefined || last.kind !== 'paragraph') continue;
-    // Walk back over the template lines that close the section; the matter's own paragraph stops the walk.
+    if (last === undefined || (last.kind !== 'paragraph' && last.kind !== 'heading')) continue;
+    // Walk back over the template lines that close the section; the matter's own paragraph stops the walk. A heading of
+    // the template inside the closing run is one of its lines: a titled signature — the place, the date, a heading of
+    // its own and the line the deponent signs — is one block. A heading that opens a section carries the bookmark the
+    // index points at, so the walk stops at it, and a heading the matter's own text follows is never reached.
     let start = blocks.length - 1;
     while (start > 0) {
       const previous = blocks[start - 1];
-      if (previous === undefined || previous.kind !== 'paragraph' || previous.bookmark !== null) break;
+      if (previous === undefined || !isBlockLine(previous) || previous.bookmark !== null) break;
       start -= 1;
     }
     const first = blocks[start];
     const precedes = start === 0 ? undefined : blocks[start - 1];
-    if (first === undefined || first.kind !== 'paragraph' || first.bookmark !== null) continue;
-    if (precedes === undefined || (precedes.kind !== 'paragraph' && precedes.kind !== 'heading')) continue;
+    if (first === undefined || !isBlockLine(first) || first.bookmark !== null) continue;
+    if (precedes === undefined) continue;
     // Every section opens with a bookmark the index points at, so template lines that begin right after a part's own
     // first block are that part's opening lines, not a signature closing the matter's text: a stay title, a memo of
     // parties or an advocate block is printed there and is left where it stands. A section of the matter is different:
@@ -205,8 +234,7 @@ function keepPlan(doc: CaseDocument, t: CourtTemplateV1, textWidth: number): Kee
     const draftedInto = section.part === null || section.part === 'verification_block';
     const opensAfterMatter = draftedInto && start === 1 && precedes.kind === 'paragraph' && precedes.bookmark !== null;
     if (start < 2 && !opensAfterMatter) continue;
-    const block = blocks.slice(start).filter((b): b is DocParagraph => b.kind === 'paragraph');
-    keep(block, precedes);
+    keep(blocks.slice(start), precedes);
   }
   return { lines, next, widow };
 }
