@@ -10,6 +10,7 @@ import type { ChronologyEntry, DocumentId, MatterBodyV1, SectionId, SectionRevis
 import type { CitationConfirmation } from './citations';
 import type { CitationRender, IndexPlan, IndexRow, StandardPartId } from './export';
 import { SECTION_CATALOGUE, revisionInForce } from './sections';
+import { CHRONOLOGY_COLUMN_FIELD } from './printedTexts';
 
 // The order in which the pieces of a filing reach the reader. Structure only: which parts a template prints, and how
 // each one is laid out, still comes from the template data.
@@ -276,14 +277,15 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     return { id: i.newId(), sectionId, part, startOnNewPage: false, blocks };
   };
 
+  // A row of the list of dates is printed text like a paragraph: a reference in it prints the paragraph number,
+  // and one that resolves to nothing is said before the file is written. The annexure column prints the label the
+  // register holds, never the words of the row. Which field each column prints comes from the record the export gate
+  // reads too, so a column a template leaves out is neither printed here nor checked there.
   const chronologyCell = (key: IndexColumnKey, entry: ChronologyEntry, serial: number): DocCell => {
-    switch (key) {
+    switch (CHRONOLOGY_COLUMN_FIELD[key]) {
       case 'serial': return textCell(String(serial), false);
-      // A row of the list of dates is printed text like a paragraph: a reference in it prints the paragraph number,
-      // and one that resolves to nothing is said before the file is written. The annexure column prints the label the
-      // register holds, never the words of the row.
-      case 'date': return textCell(referencesOf(entry.dateText).text, false);
-      case 'description': return textCell(referencesOf(entry.event).text, false);
+      case 'dateText': return textCell(referencesOf(entry.dateText).text, false);
+      case 'event': return textCell(referencesOf(entry.event).text, false);
       case 'annexure': return textCell(m.annexures.find((a) => a.id === entry.annexureId)?.label ?? '', false);
       case 'page': return textCell('', false);
     }

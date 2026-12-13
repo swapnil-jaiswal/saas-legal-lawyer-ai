@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { exportGate } from './exportGate'
 import { stripUnlisted } from './citations'
 import type { AnnexureReport, ExportGateInput, ExportGateItemId } from './export'
-import type { CourtTemplateV1, DefectCheck } from './courtFormat'
+import type { CourtTemplateV1, DefectCheck, IndexColumnKey } from './courtFormat'
 import type { Basis, ChronologyEntry, MatterBodyV1, Paragraph, SectionDraft, SectionId } from './matter'
 
 const ORDER: ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures', 'details_missing',
@@ -760,5 +760,159 @@ describe('every text the file prints is read, whatever the template prints', () 
     const status = (line: string) => item(exportGate(input({ matter: named, documentId: 'stay', template: title(line) })), 'token_unknown')?.status
     expect(status('{{petitioners}}')).toBe('block')
     expect(status('{{court}}')).not.toBe('block')
+  })
+})
+
+// ---- point 2: a citation marker in a field the citation check does not read -------------------------------------
+// The check reads the paragraphs of the sections. A marker in a cell, a detail or an answer is printed through with
+// nothing examining it, so the download stops and the place is named. A paragraph reference is not a citation.
+describe('exportGate: a citation marker outside the paragraphs the check reads', () => {
+  const marker = '{{cite:a-1#ps-1}}'
+
+  it('blocks one in a cell, a detail, an annexure description and an answer, naming each place', () => {
+    const g = exportGate(input({ matter: printedMatter({
+      chronology: [row('ch-1', `The order was passed ${marker}.`)],
+      caseDetails: { ...DETAILS, counselFor: `Zq Invented Side ${marker}` },
+      annexures: [{ id: 'an-1', label: 'Made-up 1', description: `A receipt ${marker}`, date: null, attached: true, scanned: false }],
+      earlierProceedingRefs: ['A made-up earlier matter'],
+      interview: [{ key: 'earlier_proceedings', answer: `Nothing was filed ${marker}.`, notApplicable: false, answeredAt: AT }] }) }))
+    expect(g.canExport).toBe(false)
+    expect(item(g, 'citations')?.status).toBe('block')
+    // In the order the file prints them.
+    expect(item(g, 'citations')?.detail).toEqual(['Annexure list, row 1', 'Case details, counsel for',
+      'List of dates, row 1', 'Earlier proceedings, written answer'])
+  })
+
+  it('blocks one in a party name and in an annexure date', () => {
+    const party = exportGate(input({ matter: printedMatter({ parties: [
+      { ...SIDES[0]!, name: `Zorvan Quillfeather ${marker}` }, SIDES[1]!] }) }))
+    expect(item(party, 'citations')?.detail).toEqual(['Party register, row 1, name'])
+    const dated = exportGate(input({ matter: printedMatter({ annexures: [
+      { id: 'an-1', label: 'Made-up 1', description: 'A receipt.', date: marker, attached: true, scanned: false }] }) }))
+    expect(item(dated, 'citations')?.detail).toEqual(['Annexure list, row 1'])
+  })
+
+  it('leaves a marker standing in a paragraph alone: the check reads every paragraph of the file', () => {
+    const grounds = section('grounds', [{ id: 'g-1', text: `The order was passed ${marker}.`, factIds: [], basis: null }])
+    const g = exportGate(input({ matter: matter(requiredSections({ grounds })) }))
+    expect(item(g, 'citations')?.status).toBe('pass')
+    expect(item(g, 'citations')?.detail).toEqual([])
+    expect(g.canExport).toBe(true)
+  })
+
+  it('never stops on a paragraph reference in the same fields, which prints a number', () => {
+    const ref = '{{para:g-1}}'
+    const g = exportGate(input({ template: numbered, matter: printedMatter({
+      chronology: [row('ch-1', `The order came after ${ref}.`)],
+      caseDetails: { ...DETAILS, counselFor: `Zq Invented Side, per ${ref}` } }) }))
+    expect(item(g, 'citations')?.status).toBe('pass')
+    expect(item(g, 'citations')?.detail).toEqual([])
+    expect(g.canExport).toBe(true)
+  })
+
+  it('leaves a cite marker in the other document alone when that document is what is exported', () => {
+    const stay = section('stay_application', [{ id: 's-1', text: `The order was passed ${marker}.`, factIds: [], basis: null }])
+    const g = exportGate(input({ documentId: 'stay', matter: matter(requiredSections({ stay_application: stay })) }))
+    expect(item(g, 'citations')?.status).toBe('pass')
+  })
+})
+
+// ---- point 3: the gate reads exactly the fields the list of dates prints ----------------------------------------
+// The writer builds one cell per column the template names. A field no column prints reaches no page, so a citation in
+// it stops nothing, and a field a column prints is read as before. Both sides take the fields from one record.
+describe('exportGate: the list of dates is read column by column', () => {
+  const templateOf = (keys: readonly IndexColumnKey[]): CourtTemplateV1 => ({ ...template,
+    components: { index: false, memoOfParties: false, listOfDates: true },
+    listOfDates: { title: 'Dates', columns: keys.map((key, at) => ({ key, label: `Column ${String(at)}`,
+      widthPct: 100 / keys.length, align: 'left' })) },
+  } as unknown as CourtTemplateV1)
+  const oneRow = (dateText: string, event: string): MatterBodyV1 => printedMatter({ chronology: [
+    { id: 'ch-1', date: null, dateText, event, factIds: [], annexureId: null, quote: null, status: 'confirmed' }] })
+
+  const CASES: readonly { keys: readonly IndexColumnKey[]; date: boolean; event: boolean }[] = [
+    { keys: ['date', 'description'], date: true, event: true },
+    { keys: ['description'], date: false, event: true },
+    { keys: ['date'], date: true, event: false },
+    { keys: ['serial', 'annexure'], date: false, event: false },
+    { keys: ['page'], date: false, event: false },
+  ]
+  for (const one of CASES) {
+    it(`with the columns ${one.keys.join(', ')}: the date text ${one.date ? 'blocks' : 'is left alone'} and the event `
+      + `${one.event ? 'blocks' : 'is left alone'}`, () => {
+      const t = templateOf(one.keys)
+      const inDate = exportGate(input({ template: t, matter: oneRow(`Dated on ${U}.`, 'A plain event.') }))
+      expect(item(inDate, 'citations')?.status).toBe(one.date ? 'block' : 'pass')
+      expect(item(inDate, 'citations')?.detail).toEqual(one.date ? ['List of dates, row 1'] : [])
+      const inEvent = exportGate(input({ template: t, matter: oneRow('A plain date.', `The court doubted ${U}.`) }))
+      expect(item(inEvent, 'citations')?.status).toBe(one.event ? 'block' : 'pass')
+      expect(item(inEvent, 'citations')?.detail).toEqual(one.event ? ['List of dates, row 1'] : [])
+    })
+  }
+
+  it('reads every field of a template that names no columns at all, as a document written before them does', () => {
+    const g = exportGate(input({ matter: printedMatter({ chronology: [
+      { id: 'ch-1', date: null, dateText: `Dated on ${U}.`, event: 'A plain event.', factIds: [], annexureId: null,
+        quote: null, status: 'confirmed' }] }) }))
+    expect(item(g, 'citations')?.detail).toEqual(['List of dates, row 1'])
+  })
+
+  it('reads the annexure list by the index columns too', () => {
+    const indexTemplate = (keys: readonly IndexColumnKey[]): CourtTemplateV1 => ({ ...template,
+      components: { index: true, memoOfParties: false, listOfDates: false },
+      index: { title: 'Index', pageSource: 'blank', columns: keys.map((key, at) => ({ key, label: `Column ${String(at)}`,
+        widthPct: 100 / keys.length, align: 'left' })) },
+      listOfDates: { title: 'Dates', columns: [] },
+    } as unknown as CourtTemplateV1)
+    const annexures = [{ id: 'an-1', label: 'Made-up 1', description: 'A receipt.', date: `Dated ${U}.`,
+      attached: true, scanned: false }]
+    const withoutDate = exportGate(input({ template: indexTemplate(['description']),
+      matter: printedMatter({ annexures }) }))
+    expect(item(withoutDate, 'citations')?.status).toBe('pass')
+    const withDate = exportGate(input({ template: indexTemplate(['description', 'date']),
+      matter: printedMatter({ annexures }) }))
+    expect(item(withDate, 'citations')?.detail).toEqual(['Annexure list, row 1'])
+  })
+})
+
+describe('exportGate: the neighbours of an unchecked marker and of an unprinted column', () => {
+  const marker = '{{cite:a-1#ps-1}}'
+  it('blocks a marker in the annexure label the register prints, and one beside an earlier proceeding', () => {
+    const labelled = exportGate(input({ matter: printedMatter({
+      annexures: [{ id: 'an-1', label: marker, description: 'A receipt.', date: null, attached: true, scanned: false }],
+      chronology: [{ id: 'ch-1', date: null, dateText: 'A date.', event: 'The order was passed.', factIds: [],
+        annexureId: 'an-1', quote: null, status: 'confirmed' }] }) }))
+    // One row, one place: the label reaches the page through the index and through the annexure column of the row.
+    expect(item(labelled, 'citations')?.detail).toEqual(['Annexure list, row 1', 'List of dates, row 1'])
+    const exempt = exportGate(input({ matter: printedMatter({ earlierProceedingRefs: [U],
+      chronology: [row('ch-1', `The earlier matter is ${U}, marked ${marker}.`)] }) }))
+    // An earlier proceeding excuses a plain citation, never a marker nothing has examined.
+    expect(item(exempt, 'citations')?.detail).toEqual(['List of dates, row 1'])
+  })
+
+  it('leaves a paragraph reference in a field no column prints alone, exactly as the writer does', () => {
+    const t = { ...template, components: { index: false, memoOfParties: false, listOfDates: true },
+      listOfDates: { title: 'Dates', columns: [{ key: 'description' as const, label: 'Event', widthPct: 100, align: 'left' as const }] },
+    } as unknown as CourtTemplateV1
+    const m = printedMatter({ chronology: [{ id: 'ch-1', date: null, dateText: 'As in {{para:gone-9}}.',
+      event: 'The order was passed.', factIds: [], annexureId: null, quote: null, status: 'confirmed' }] })
+    const g = exportGate(input({ template: t, matter: m }))
+    expect(item(g, 'refs_missing')?.status).toBe('pass')
+    expect(item(g, 'citations')?.status).toBe('pass')
+    expect(g.canExport).toBe(true)
+  })
+
+  it('leaves a party token in a field no column prints alone, since no page carries it', () => {
+    const token = ['[[PARTY_', '987', ']]'].join('')
+    const t = { ...template, components: { index: false, memoOfParties: false, listOfDates: true },
+      listOfDates: { title: 'Dates', columns: [{ key: 'description' as const, label: 'Event', widthPct: 100, align: 'left' as const }] },
+    } as unknown as CourtTemplateV1
+    const m = printedMatter({ chronology: [{ id: 'ch-1', date: null, dateText: `Signed ${token}.`,
+      event: 'The order was passed.', factIds: [], annexureId: null, quote: null, status: 'confirmed' }] })
+    expect(item(exportGate(input({ template: t, matter: m })), 'token_unknown')?.status).toBe('pass')
+    // With the column there, the same text prints and the same token blocks.
+    const dated = { ...t, listOfDates: { title: 'Dates', columns: [
+      { key: 'date' as const, label: 'Date', widthPct: 40, align: 'left' as const },
+      { key: 'description' as const, label: 'Event', widthPct: 60, align: 'left' as const }] } } as unknown as CourtTemplateV1
+    expect(item(exportGate(input({ template: dated, matter: m })), 'token_unknown')?.detail).toEqual(['List of dates, row 1'])
   })
 })

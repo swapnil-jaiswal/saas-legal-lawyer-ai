@@ -111,6 +111,8 @@ export interface Authorities {
   passageFor(authorityId: string, passageId: string): string | null;
   /** What this session made of a marked passage, by its own ids: what a draft leaves out, and why. */
   passageStateOf(authorityId: string, passageId: string): PassageState;
+  /** The terms of a judgment as this app has learned them, from every way it can learn them. Unknown means no. */
+  termsOf(authorityId: string): DocPermissions;
   onConfirm(key: string): void;
   onRecheck(key: string): void;
   runChecksNow(): Promise<void>;
@@ -136,6 +138,12 @@ interface HeldDoc {
 
 /** A read of one marked passage. */
 type PassageReadResult = { status: PassageRead; text: string | null };
+
+/** Two answers about one judgment's terms, kept as the stricter of the two: a refusal is never undone by an older
+ *  permission, and a judgment nothing is known about allows nothing. */
+const stricter = (a: DocPermissions, b: DocPermissions): DocPermissions =>
+  ({ allowModelTransfer: a.allowModelTransfer && b.allowModelTransfer,
+    allowSessionCache: a.allowSessionCache && b.allowSessionCache });
 
 /** What this visit's one request for one judgment ended as. A failure is never remembered as an answer. */
 type FetchOutcome = { status: 'ok'; text: string } | { status: 'not_found' } | { status: 'failed' };
@@ -215,6 +223,11 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
   // A judgment the terms forbid keeping, held only from the read until the checks that follow have used it: one
   // visit asks for each judgment once, and afterwards nothing of that text is kept.
   const transient = useRef<Map<string, { meta: unknown; text: string }>>(new Map());
+  // The one record of what this app has learned about each judgment's terms, whoever learned it: a read, an open, a
+  // check, a support check or a stored record. Every one of them writes here, so the drafting side asks one question and
+  // gets one answer whichever way the terms arrived. A refusal is never undone by an older permission, and a judgment
+  // nothing was learned about allows nothing, which is what NO_PERMISSIONS says.
+  const terms = useRef<Map<string, DocPermissions>>(new Map());
   // One fetch per judgment at a time, held as the promise itself: a read, a second press of Open and the checks that
   // follow all wait for the request already in flight instead of paying for another.
   const fetching = useRef<Map<string, Promise<FetchOutcome>>>(new Map());
@@ -235,11 +248,13 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     // are let go with it.
     const heldDocs = docs.current;
     const heldTransient = transient.current;
+    const heldTerms = terms.current;
     return () => {
       own.abort();
       inView.current = null;
       heldTransient.clear();
       heldDocs.clear();
+      heldTerms.clear();
     };
   }, []);
   useEffect(() => {
@@ -272,6 +287,17 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
   }, [occurrences, byId]);
 
   /**
+   * Records what one reply said about a judgment's terms. Every answer goes into the one record, so a refusal learned
+   * through a check is the same fact as a refusal learned through opening the judgment, and a later permission never
+   * undoes an earlier refusal.
+   */
+  const noteTerms = useCallback((docId: string, permissions: DocPermissions): void => {
+    if (docId === '') return;
+    const held = terms.current.get(docId);
+    terms.current.set(docId, held === undefined ? permissions : stricter(held, permissions));
+  }, []);
+
+  /**
    * One fetch of one judgment. Its text is held for the session only when the terms allow it; a text the terms do
    * not allow to be kept is returned to the caller and held only until the checks that follow have used it.
    */
@@ -286,6 +312,9 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
       if (!result.data.found) return { status: 'not_found' };
       setAttribution(result.data.attribution);
       const permissions = permissionsOf(result.data.permissions);
+      // Opening the judgment or reading a passage from it is one way the app learns its terms; it goes into the one
+      // record, so the drafting side reads the same answer this tab does.
+      noteTerms(docId, permissions);
       const kept = { meta: envelope(result.data.meta, permissions), text: result.data.text };
       if (permissions.allowSessionCache) {
         cache.set(docId, kept);
@@ -300,7 +329,7 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     } catch {
       return { status: 'failed' };
     }
-  }, [build, ik, cache, map, refreshMe, stopped]);
+  }, [build, ik, cache, map, refreshMe, noteTerms, stopped]);
 
   /**
    * This visit's request for one judgment, made once. A read that starts while the request is in flight, a second
@@ -392,12 +421,12 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     passageRef.current[`${authorityId}#${passageId}`] ?? passages.texts[`${authorityId}#${passageId}`] ?? null, [passages]);
 
   /**
-   * What the service allowed for this judgment, as far as this session read it. A judgment nothing was read of
-   * allowed nothing, so its text never travels and is never kept.
+   * What the service allowed for this judgment: the one record, then a stored record of it, and nothing known means
+   * none. It is read by the drafting side as well as this tab, so the answer may not depend on which screen asked.
    */
   const permissionsFor = useCallback((docId: string): DocPermissions => {
-    const held = docs.current.get(docId);
-    if (held !== undefined) return held.permissions;
+    const known = terms.current.get(docId);
+    if (known !== undefined) return known;
     const cached = cache.get(docId);
     return cached === undefined ? NO_PERMISSIONS : readEnvelope(cached.meta).permissions;
   }, [cache]);
@@ -759,6 +788,12 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
    * What this session made of a stored passage, by its own ids: 'unread' until the passage has been
    * read at all. A draft asks this so it can say, in words, which marked passages it left out.
    */
+  /** What the app has learned about this judgment's terms, by authority id: unknown means no. */
+  const termsOf = useCallback((authorityId: string): DocPermissions => {
+    const docId = byId(authorityId)?.authority.ikDocId;
+    return docId === undefined ? NO_PERMISSIONS : permissionsFor(docId);
+  }, [byId, permissionsFor]);
+
   const passageStateOf = useCallback((authorityId: string, passageId: string): PassageState => {
     const key = `${authorityId}#${passageId}`;
     return readsRef.current[key] ?? passages.reads[key] ?? 'unread';
@@ -838,12 +873,34 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
       // One read of each judgment for the whole visit: the checks are given the texts this session already fetched
       // (also a text the terms forbid keeping) before the cache, and the cache's own answers otherwise.
       const heldForRun: JudgmentCache = {
-        get: (docId) => cache.get(docId) ?? transient.current.get(docId),
-        set: (docId, value) => cache.set(docId, value),
+        get: (docId) => {
+          const held = cache.get(docId) ?? transient.current.get(docId);
+          // A stored record is a way the app learns the terms too, so it is noted before the checks use it.
+          if (held !== undefined) noteTerms(docId, readEnvelope(held.meta).permissions);
+          return held;
+        },
+        set: (docId, value) => {
+          noteTerms(docId, readEnvelope(value.meta).permissions);
+          cache.set(docId, value);
+        },
         clear: () => cache.clear(),
       };
+      // The checks fetch judgments of their own when nothing is held. Their replies say what the terms allow just as a
+      // reply to Open does, so each one is recorded in the same place: a refusal found while checking citations stops
+      // the drafting side exactly as a refusal found while opening the judgment does. The reply names the judgment it
+      // is about, so nothing has to be read out of the request.
+      const checkingIk: IkClient = {
+        search: (body) => ik.search(body),
+        meta: (body) => ik.meta(body),
+        fragment: (body) => ik.fragment(body),
+        doc: async (body) => {
+          const reply = await ik.doc(body);
+          if (reply.ok && reply.data.found) noteTerms(reply.data.meta.docId, permissionsOf(reply.data.permissions));
+          return reply;
+        },
+      };
       const rows = await runChecksFn({ matterId, matter: snapshot, only, support },
-        { ik, cache: heldForRun, model, build, core, now, signal });
+        { ik: checkingIk, cache: heldForRun, model, build, core, now, signal });
       if (stopped()) return;
       refreshMe?.();
       const next = new Map<string, string>();
@@ -891,7 +948,7 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
       if (inFlight.current.size === 0) transient.current.clear();
       if (!stopped()) { setChecksBusy(false); if (support) setSupportBusy(false); }
     }
-  }, [runChecksFn, matterId, matter, ik, cache, model, build, core, now, signal, refreshMe, entries, currentPassageText, stopped]);
+  }, [runChecksFn, matterId, matter, ik, cache, model, build, core, now, signal, refreshMe, entries, currentPassageText, noteTerms, stopped]);
 
   /** The tab's own checks: local only, no paid call. */
   const runChecksNow = useCallback(async (): Promise<void> => {
@@ -962,6 +1019,7 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     hasLocatableText,
     passageFor,
     passageStateOf,
+    termsOf,
     onConfirm,
     onRecheck,
     runChecksNow,

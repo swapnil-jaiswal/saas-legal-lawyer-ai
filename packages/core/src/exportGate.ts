@@ -4,7 +4,7 @@ import type { AnnexureReport, ExportGate, ExportGateInput, ExportGateItem, Expor
 import type { DocumentId, MatterBodyV1, SectionId } from './matter';
 import type { CourtTemplateV1 } from './courtFormat';
 import type { CourtTemplate } from './template';
-import { stripUnlisted } from './citations';
+import { stripUnlisted, CITE_MARKER_SOURCE } from './citations';
 import { numberingInput, revisionInForce } from './sections';
 import { numberGroups } from './numbering';
 import { findPrintedTokens } from './masking';
@@ -57,16 +57,22 @@ function sectionsWithoutText(m: MatterBodyV1, document: DocumentId): SectionId[]
 const PARA_REF = /\{\{para:([A-Za-z0-9_-]+)\}\}/g;
 const refIdsIn = (text: string): string[] => [...text.matchAll(PARA_REF)].flatMap((match) => (match[1] === undefined ? [] : [match[1]]));
 
-// Where a citation the list does not back stands, in the words of the panel: a plain citation or a listed one left as
-// plain text both count, because nobody can confirm a citation from a marker that is not there. The file must not
-// depend on the citation screen being open. Places only, each once, in document order.
-function unlistedPlaces(m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null): string[] {
+// A citation marker, exactly the form the export resolves into a citation.
+const CITE_MARKER = new RegExp(CITE_MARKER_SOURCE);
+
+// Where the citations item stops the download, in the words of the panel: a plain citation the list does not back, a
+// listed one left as plain text, or a citation marker standing in a field the citation check does not read. The check
+// reads the paragraphs of the sections; a marker in a cell or a detail is printed through with nothing examining it,
+// so it may not be exported. Places only, each once, in document order. A paragraph reference is not a citation and is
+// never stopped here: it prints a number, and a missing one is the refs item's business.
+function citationPlaces(m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null): string[] {
   const list = m.authorities.map((entry) => entry.authority);
   const places: string[] = [];
   for (const printed of printedTexts(m, document, template)) {
-    const unlisted = readings(printed.text).some((text) =>
-      stripUnlisted(text, list, m.earlierProceedingRefs).blocking > 0);
-    if (unlisted && !places.includes(printed.place)) places.push(printed.place);
+    const texts = readings(printed.text);
+    const unlisted = texts.some((text) => stripUnlisted(text, list, m.earlierProceedingRefs).blocking > 0);
+    const unchecked = !printed.checked && texts.some((text) => CITE_MARKER.test(text));
+    if ((unlisted || unchecked) && !places.includes(printed.place)) places.push(printed.place);
   }
   return places;
 }
@@ -168,7 +174,7 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGate => 
   const unstored = sectionsWithoutText(input.matter, document);
   // The matter's own printed text is checked here as well as on the citation screen, so the block never depends on a
   // screen. The detail says where each citation stands, in the words the panel shows.
-  const citations = unlistedPlaces(input.matter, document, input.template);
+  const citations = citationPlaces(input.matter, document, input.template);
   const annexures = annexureGaps(input.annexures);
   const details = detailGaps(input.matter);
   const refs = missingReferences(input.matter, document, input.template);

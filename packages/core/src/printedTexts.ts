@@ -1,7 +1,7 @@
 // The texts of the matter that one document really prints, with the place each can be found at. One list for every
 // reader: the download gate (citations, names, references) and the annexure numbering both read it.
 import type { CaseDetails, DocumentId, InterviewKey, MatterBodyV1, Party, SectionId } from './matter';
-import type { CourtTemplateV1 } from './courtFormat';
+import type { CourtTemplateV1, IndexColumnKey } from './courtFormat';
 import { SECTION_CATALOGUE, revisionInForce } from './sections';
 
 // The roles the cause title prints. Every other role is left out of it, and the gate says how many there are.
@@ -58,8 +58,34 @@ export const DETAIL_LABELS: readonly { field: keyof NonNullable<MatterBodyV1['ca
 // One piece of the matter's own text that this file prints, with the place the advocate can find it at. The place is
 // a short fixed phrase and a row or paragraph number: never a value from the matter and never a name.
 // sectionId and itemId say the same place to the code: the section it prints in, and the paragraph, row or field.
+// checked says whether the citation check reads this text: it reads the paragraphs of the sections, and nothing else.
+// A citation marker anywhere else is printed by the file without anything having examined it, so the gate refuses it.
 export interface PrintedText { readonly place: string; readonly section: string; readonly text: string;
-  readonly sectionId: string; readonly itemId: string }
+  readonly sectionId: string; readonly itemId: string; readonly checked: boolean }
+
+// The field of the matter each column of a table prints. One record for every reader: the writer builds its cells from
+// it and the gate reads exactly the fields it names, so a column a template leaves out is neither printed nor checked.
+export type ChronologyField = 'serial' | 'dateText' | 'event' | 'annexure' | 'page';
+export const CHRONOLOGY_COLUMN_FIELD: Readonly<Record<IndexColumnKey, ChronologyField>> = {
+  serial: 'serial', date: 'dateText', description: 'event', annexure: 'annexure', page: 'page',
+};
+export type IndexField = 'serial' | 'label' | 'description' | 'date' | 'page';
+export const INDEX_COLUMN_FIELD: Readonly<Record<IndexColumnKey, IndexField>> = {
+  serial: 'serial', description: 'description', date: 'date', annexure: 'label', page: 'page',
+};
+
+// The fields of the matter a table prints, in the order its columns print them, once each. A template that names no
+// columns at all prints every field the table can hold, which is what a document written before columns existed does.
+export const fieldsOfColumns = <Field extends string>(columns: readonly { readonly key: IndexColumnKey }[] | undefined,
+  map: Readonly<Record<IndexColumnKey, Field>>, all: readonly Field[]): Field[] => {
+  if (columns === undefined || columns === null) return [...all];
+  const out: Field[] = [];
+  for (const column of columns) {
+    const field: Field | undefined = map[column.key];
+    if (field !== undefined && !out.includes(field)) out.push(field);
+  }
+  return out;
+};
 
 // The answers a part prints in the advocate's own words.
 const PRINTED_ANSWERS: readonly { key: InterviewKey; place: string; section: string }[] = [
@@ -86,11 +112,16 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   const typed: CaseDetails = m.caseDetails ?? {};
 
   // The index lists one row per annexure: its label, its description and, where the template has the column, its date.
+  // The columns are the writer's own, read from the one record above, so a field the index does not print is not read.
   if (document === 'petition' && prints(template?.components?.index)) {
+    const fields = fieldsOfColumns(template?.index?.columns, INDEX_COLUMN_FIELD, ['label', 'description', 'date'] as const);
     m.annexures.forEach((annexure, at) => {
       const place = `Annexure list, row ${String(at + 1)}`;
-      for (const text of [annexure.label, annexure.description, annexure.date]) {
-        if (typeof text === 'string' && text.trim() !== '') out.push({ place, section: 'Annexure list', text, sectionId: 'index', itemId: annexure.id });
+      for (const field of fields) {
+        // A serial and a page are numbers the file makes, not text of the matter: they print nothing of it.
+        const text = field === 'label' ? annexure.label : field === 'description' ? annexure.description
+          : field === 'date' ? annexure.date : '';
+        if (typeof text === 'string' && text.trim() !== '') out.push({ place, section: 'Annexure list', text, sectionId: 'index', itemId: annexure.id, checked: false });
       }
     });
   }
@@ -99,7 +130,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   for (const { field, label } of DETAIL_LABELS) {
     const value = typed[field];
     if (typeof value === 'string' && value.trim() !== '') {
-      out.push({ place: `Case details, ${label}`, section: 'Case details', text: value, sectionId: 'cause_title', itemId: field });
+      out.push({ place: `Case details, ${label}`, section: 'Case details', text: value, sectionId: 'cause_title', itemId: field, checked: false });
     }
   }
 
@@ -110,17 +141,22 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
     const here = ((document === 'petition' || stayTitleNamesParties(template)) && PRINTED_ROLES.includes(party.role))
       || (party.role === 'deponent' && deponentFromRegister(typed));
     if (here && party.name.trim() !== '') {
-      out.push({ place: `Party register, row ${String(at + 1)}, name`, section: 'Party register', text: party.name, sectionId: 'cause_title', itemId: party.id });
+      out.push({ place: `Party register, row ${String(at + 1)}, name`, section: 'Party register', text: party.name, sectionId: 'cause_title', itemId: party.id, checked: false });
     }
   });
 
-  // The list of dates prints one row per chronology entry: its date, its event and the annexure it names.
+  // The list of dates prints one row per chronology entry: its date, its event and the annexure it names, each one only
+  // where the template has the column for it. A citation in a field no column prints reaches no page and stops nothing.
   if (document === 'petition' && prints(template?.components?.listOfDates)) {
+    const fields = fieldsOfColumns(template?.listOfDates?.columns, CHRONOLOGY_COLUMN_FIELD, ['dateText', 'event', 'annexure'] as const);
     m.chronology.forEach((entry, at) => {
       const place = `List of dates, row ${String(at + 1)}`;
       const label = m.annexures.find((annexure) => annexure.id === entry.annexureId)?.label ?? '';
-      for (const text of [entry.dateText, entry.event, label]) {
-        if (typeof text === 'string' && text.trim() !== '') out.push({ place, section: 'List of dates', text, sectionId: 'list_of_dates', itemId: entry.id });
+      for (const field of fields) {
+        // A serial and a page are numbers the file makes, not text of the matter: they print nothing of it.
+        const text = field === 'dateText' ? entry.dateText : field === 'event' ? entry.event
+          : field === 'annexure' ? label : '';
+        if (typeof text === 'string' && text.trim() !== '') out.push({ place, section: 'List of dates', text, sectionId: 'list_of_dates', itemId: entry.id, checked: false });
       }
     });
   }
@@ -132,7 +168,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
     revision.paragraphs.forEach((paragraph, at) => {
       if (paragraph.text.trim() === '') return;
       out.push({ place: `${titleOf(sectionId)}, paragraph ${String(at + 1)}`, section: titleOf(sectionId), text: paragraph.text,
-        sectionId, itemId: paragraph.id });
+        sectionId, itemId: paragraph.id, checked: true });
     });
   }
 
@@ -140,7 +176,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   if (document === 'petition' && m.earlierProceedingRefs.length > 0) {
     m.earlierProceedingRefs.forEach((ref, at) => {
       if (ref.trim() !== '') out.push({ place: `Earlier proceedings, row ${String(at + 1)}`, section: 'Earlier proceedings', text: ref,
-        sectionId: 'earlier_proceedings', itemId: `ref-${String(at + 1)}` });
+        sectionId: 'earlier_proceedings', itemId: `ref-${String(at + 1)}`, checked: false });
     });
   }
 
@@ -151,7 +187,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
       for (const given of m.interview) {
         if (given.key === answer.key && !given.notApplicable && given.answer.trim() !== '') {
           out.push({ place: answer.place, section: answer.section, text: given.answer,
-            sectionId: answer.key === 'earlier_proceedings' ? 'earlier_proceedings' : 'alternative_remedy', itemId: given.key });
+            sectionId: answer.key === 'earlier_proceedings' ? 'earlier_proceedings' : 'alternative_remedy', itemId: given.key, checked: false });
         }
       }
     }

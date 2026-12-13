@@ -14,6 +14,7 @@ import type * as M from '@arzi/core/matter';
 import type { AuthoritiesOptions } from './useAuthorities';
 import { useAuthorities } from './useAuthorities';
 import { runChecks } from '../authorities/runChecks';
+import { envelope } from '../authorities/docPermissions';
 import type { BuildOutgoing, CallResult, ChecksCore, IkClient, JudgmentCache, OutgoingBody, RunChecks } from '../contract';
 
 const AT = '2026-12-13T10:00:00.000Z';
@@ -1057,5 +1058,110 @@ describe('useAuthorities: every mark in one judgment reads the same one request'
     h.rerender(h.options(later));
     await waitFor(() => expect(h.result.current.passageStateOf('a1', 'p2')).toBe('available'));
     expect(h.ik.doc).toHaveBeenCalledTimes(2);
+  });
+});
+
+// ---- A refusal learned anywhere reaches the one permission lookup drafting reads (point 1) ------------------------
+// The lookup is the same whichever way the app learned the terms: a read, an open, a local check, a support check or a
+// stored record. A refusal found while checking citations stops the drafting side exactly as one found while opening
+// the judgment does, and a judgment nothing was learned about allows nothing.
+describe('useAuthorities: the terms of a judgment reach one lookup, however they were learned (point 1)', () => {
+  const REFUSE = { allowModelTransfer: false, allowSessionCache: true };
+  const REFUSE_AND_KEEP_NOTHING = { allowModelTransfer: false, allowSessionCache: false };
+  const UNKNOWN = { allowModelTransfer: false, allowSessionCache: false };
+
+  const marked = async (): Promise<M.MatterBodyV1> => {
+    const m = matter(paragraphText, SLICE);
+    m.authorities[0]!.passages[0]!.sha256 = await hex(SLICE);
+    return m;
+  };
+
+  // One way the app learns the terms of the judgment, and the press that makes it learn them.
+  const SOURCES: { name: string; learn: (h: Awaited<ReturnType<typeof setup>>) => Promise<void> }[] = [
+    { name: 'opening the judgment', learn: async (h) => {
+      await act(async () => { h.result.current.open('a1'); });
+      await waitFor(() => expect(h.result.current.viewer.status).toBe('ready'));
+    } },
+    { name: 'the tab\'s own citation check', learn: async (h) => {
+      await act(async () => { await h.result.current.runChecksNow(); });
+    } },
+    { name: 'a paid support check', learn: async (h) => {
+      await act(async () => { await h.result.current.checkSupport(KEY); });
+    } },
+  ];
+
+  for (const source of SOURCES) {
+    it(`reaches the lookup from ${source.name}, in both directions`, async () => {
+      const m = await marked();
+      const allows = await setup({ matter: m, doc: docWith(SLICE, { allowModelTransfer: true, allowSessionCache: true }),
+        runChecksFn: runChecks });
+      await source.learn(allows);
+      expect(allows.result.current.termsOf('a1')).toEqual({ allowModelTransfer: true, allowSessionCache: true });
+      expect(allows.result.current.termsOf('a9').allowModelTransfer).toBe(false);
+
+      const refuses = await setup({ matter: m, doc: docWith(SLICE, REFUSE), runChecksFn: runChecks });
+      await source.learn(refuses);
+      expect(refuses.result.current.termsOf('a1')).toEqual(REFUSE);
+    });
+  }
+
+  it('reads a stored record, and refuses one that carries no permission at all', async () => {
+    const m = await marked();
+    const h = await setup({ matter: m, active: false });
+    h.cache.set('123456', { meta: envelope(meta, { allowModelTransfer: true, allowSessionCache: true }), text: docText(SLICE) });
+    expect(h.result.current.termsOf('a1')).toEqual({ allowModelTransfer: true, allowSessionCache: true });
+    // Another reader left the judgment in the cache without saying what the terms allowed.
+    h.cache.set('123456', { meta, text: docText(SLICE) });
+    expect(h.result.current.termsOf('a1')).toEqual(UNKNOWN);
+    expect(h.ik.doc).not.toHaveBeenCalled();
+  });
+
+  it('refuses a judgment it has learned nothing about, and allows it once a reply says so', async () => {
+    const m = await marked();
+    const h = await setup({ matter: m, active: false });
+    // Added from a search hit: a search says nothing about the terms of the judgment it names.
+    expect(h.result.current.termsOf('a1')).toEqual(UNKNOWN);
+    expect(h.result.current.termsOf('not-on-the-list')).toEqual(UNKNOWN);
+    await act(async () => { h.result.current.open('a1'); });
+    await waitFor(() => expect(h.result.current.termsOf('a1'))
+      .toEqual({ allowModelTransfer: true, allowSessionCache: true }));
+  });
+
+  it('never lets a later permission undo a refusal', async () => {
+    const m = await marked();
+    let asked = 0;
+    const doc = vi.fn(async () => (asked++ === 0 ? docWith(SLICE, REFUSE_AND_KEEP_NOTHING)
+      : docWith(SLICE, { allowModelTransfer: true, allowSessionCache: true })));
+    const h = await setup({ matter: m, doc, runChecksFn: runChecks });
+    await act(async () => { h.result.current.open('a1'); });
+    await waitFor(() => expect(h.result.current.termsOf('a1')).toEqual(REFUSE_AND_KEEP_NOTHING));
+    // The checks that follow have had their use of a text the terms forbade keeping, so it is let go. The judgment is
+    // then asked for again, and this reply allows the transfer.
+    await act(async () => { await h.result.current.runChecksNow(); });
+    await act(async () => { h.result.current.closeViewer(); });
+    await act(async () => { h.result.current.open('a1'); });
+    await waitFor(() => expect(asked).toBe(2));
+    expect(h.result.current.termsOf('a1').allowModelTransfer).toBe(false);
+  });
+
+  it('stops the drafting side on a refusal found by the checks, though the first read allowed the passage', async () => {
+    const m = await marked();
+    let asked = 0;
+    // The read that fills the tab allowed the transfer and forbade keeping the text, so nothing of it is cached and the
+    // checks that follow have to ask for the judgment again.
+    const doc = vi.fn(async () => (asked++ === 0 ? docWith(SLICE, NO_CACHE) : docWith(SLICE, REFUSE_AND_KEEP_NOTHING)));
+    const h = await setup({ matter: m, doc, runChecksFn: runChecks, active: true });
+    await waitFor(() => expect(h.result.current.passagesLoaded).toBe(true));
+    // The tab's own check has run by now, and it reused the text the read fetched rather than asking again.
+    await waitFor(() => expect(h.result.current.checks[0]?.identity).toBe('found'));
+    expect(asked).toBe(1);
+    // The preview the advocate sees carries the passage, because the terms read so far allowed it.
+    expect(h.result.current.passageFor('a1', 'p1')).toBe(SLICE);
+    expect(draftRequest(m, h).authorities.map((entry) => entry.passages.map((p) => p.text))).toEqual([[SLICE]]);
+
+    await act(async () => { await h.result.current.runChecksNow(); });
+    // The body built again at Confirm no longer carries the passage, so the preview is out of date and nothing is sent.
+    expect(h.result.current.passageFor('a1', 'p1')).toBeNull();
+    expect(draftRequest(m, h).authorities).toEqual([]);
   });
 });

@@ -3,8 +3,9 @@ import { buildCaseDocument, requiredSectionsFor } from './buildDocument'
 import { buildPart } from './parts'
 import { buildIndexPlan } from './indexPlan'
 import { resolveExportRefs } from './exportRefs'
+import { printedTexts } from './printedTexts'
 import { COURT_TEMPLATE_DATA } from './templateData'
-import type { CourtTemplateV1, EmphasisUse } from './courtFormat'
+import type { CourtTemplateV1, EmphasisUse, IndexColumnKey } from './courtFormat'
 import type { Annexure, MatterBodyV1, SectionDraft, SectionId, DocumentId } from './matter'
 import type { CaseDocument, DocBlock, DocCell, DocParagraph, DocTable } from './document'
 import type { AuthorityEntry, CitationConfirmation } from './citations'
@@ -674,4 +675,43 @@ describe('buildCaseDocument: a reference in a cell', () => {
     const doc = build({ m: whenDated('The order was passed as stated in {{para:gone-9}} above.'), d: realDeps() })
     expect(doc.warnings.filter((w) => w.code === 'ref_missing')).toEqual([{ code: 'ref_missing', detail: 'gone-9' }])
   })
+})
+
+// ---- point 3: the writer and the gate take the list of dates' fields from one record ---------------------------
+// A column a template names is a cell the file prints, and the gate reads exactly those fields. A field no column
+// prints reaches no page, so it is neither written nor checked: the two cannot drift apart.
+describe('buildCaseDocument: the list of dates prints the fields its columns name', () => {
+  const FIELDS: readonly { key: IndexColumnKey; text: string }[] = [
+    { key: 'date', text: '2 of Month, 2030' },
+    { key: 'description', text: 'Invented event.' },
+    { key: 'annexure', text: 'Zq-1' },
+  ]
+  const withColumns = (keys: readonly IndexColumnKey[]): CourtTemplateV1 => {
+    const t = tpl()
+    t.listOfDates = { title: 'Dates', columns: keys.map((key, at) => ({ key, label: `Column ${String(at)}`,
+      widthPct: 100 / keys.length, align: 'left' })) }
+    return t
+  }
+  const listCells = (doc: CaseDocument): string[] => {
+    const section = doc.sections.find((x) => x.sectionId === 'list_of_dates')
+    const table = section?.blocks.find((b) => b.kind === 'table')
+    return table?.kind === 'table' ? table.rows.flatMap((r) => r.cells.map((c) => ('text' in c.value ? c.value.text : ''))) : []
+  }
+  const SETS: readonly IndexColumnKey[][] = [['date', 'description', 'annexure'], ['description'],
+    ['annexure', 'serial'], ['date'], ['page']]
+  for (const keys of SETS) {
+    it(`with the columns ${keys.join(', ')}: one cell per column, and no other field of the matter`, () => {
+      const t = withColumns(keys)
+      const m = fullMatter()
+      const cells = listCells(build({ m, t }))
+      expect(cells).toHaveLength(keys.length)
+      const printed = cells.join('\n')
+      // The gate's own list for the same row names the same texts, which is what keeps the two from drifting apart.
+      const gated = printedTexts(m, 'petition', t).filter((p) => p.place === 'List of dates, row 1').map((p) => p.text)
+      for (const field of FIELDS) {
+        expect(printed.includes(field.text), field.key).toBe(keys.includes(field.key))
+        expect(gated.includes(field.text), field.key).toBe(keys.includes(field.key))
+      }
+    })
+  }
 })
