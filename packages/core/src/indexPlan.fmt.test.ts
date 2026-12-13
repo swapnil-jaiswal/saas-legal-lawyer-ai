@@ -212,10 +212,10 @@ describe('FM3 point 6: the flag reaches the map of one section only', () => {
   } }
 
   it('marks the stay application alone as carrying an unnumbered close', () => {
-    const marked = Object.entries(DEFAULT_TEMPLATE.numbering).filter(([, rule]) => rule.lastUnnumbered === true).map(([id]) => id)
+    const marked = Object.entries(DEFAULT_TEMPLATE.numbering).filter(([, rule]) => rule?.lastUnnumbered === true).map(([id]) => id)
     expect(marked).toEqual(['stay_application'])
     for (const [id, rule] of Object.entries(DEFAULT_TEMPLATE.numbering)) {
-      if (id !== 'stay_application') expect(rule.lastUnnumbered, id).toBeUndefined()
+      if (id !== 'stay_application') expect(rule?.lastUnnumbered, id).toBeUndefined()
     }
   })
 

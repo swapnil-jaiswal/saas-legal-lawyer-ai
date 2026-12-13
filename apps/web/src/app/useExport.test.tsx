@@ -8,6 +8,7 @@ import type { ExportGate } from '@arzi/core/export'
 import type { CaseDocument, ExportWarning } from '@arzi/core/document'
 import { emptyMatter } from '@arzi/core/matterOps'
 import { messageFor } from '@arzi/core/messages'
+import { exportGate } from '@arzi/core/exportGate'
 import type { RunExport } from '../contract45'
 import { useExport, warningLines } from './useExport'
 
@@ -103,3 +104,54 @@ describe('useExport warnings', () => {
     expect(result.current.exportWarnings).toEqual(warningLines(warnings))
   })
 })
+
+describe('the gate of a document type other than petition', () => {
+  // The real gate and the real template data; only the document build and the browser save are stubbed.
+  const realGate = (): Parameters<RunExport>[1] => ({
+    gate: exportGate,
+    buildDocument: () => ({ kind: 'case-document', sections: [], warnings: [] } as unknown as CaseDocument),
+    parts: () => new Map(),
+    write: () => new Uint8Array([1, 2, 3]),
+    save: vi.fn(),
+  });
+
+  const mountFor = (documentId: string, matter = emptyMatter()) => renderHook(() => useExport({
+    matter, title: 'Invented filing', labels: new Map(), documentId,
+    onDocument: () => undefined, paperSize: 'A4', onPaperSize: () => undefined,
+    citationGate: { allowed: true, blocking: [], unlisted: 0 }, importPending: false,
+    now: () => NOW, newId: () => 'n1', onBackup: () => undefined, steps: realGate(),
+  }));
+
+  const detail = (items: ExportGate['items'], id: string): readonly string[] =>
+    items.find((item) => item.id === id)?.detail ?? [];
+
+  it("names the required sections of that type, not the petition's", () => {
+    const { result } = mountFor('notice_tpa_106');
+    expect(detail(result.current.gate.items, 'sections_missing')).toEqual(['notice_subject', 'notice_body']);
+    // Both are advisories: the notice can still be written.
+    expect(result.current.gate.canExport).toBe(true);
+  });
+
+  it('gives an appeal its own required sections and readies the file', () => {
+    const { result } = mountFor('second_appeal');
+    expect(detail(result.current.gate.items, 'sections_missing')).toEqual(['facts', 'questions_of_law', 'grounds_of_appeal', 'prayer']);
+    expect(result.current.gate.canExport).toBe(true);
+  });
+
+  it('a type this build does not know blocks the file and writes nothing', async () => {
+    const steps = realGate();
+    const { result } = renderHook(() => useExport({
+      matter: emptyMatter(), title: 'Invented filing', labels: new Map(), documentId: 'later_type',
+      onDocument: () => undefined, paperSize: 'A4', onPaperSize: () => undefined,
+      citationGate: { allowed: true, blocking: [], unlisted: 0 }, importPending: false,
+      now: () => NOW, newId: () => 'n1', onBackup: () => undefined, steps,
+    }));
+    // The type is the fault: its own item names it, and the template's item says nothing.
+    expect(detail(result.current.gate.items, 'doctype_unknown')).toEqual(['later_type']);
+    expect(result.current.gate.items.find((item) => item.id === 'template_invalid')?.status).toBe('pass');
+    expect(result.current.gate.canExport).toBe(false);
+    await act(async () => { result.current.onExport() });
+    await waitFor(() => { expect(result.current.error).toBe(messageFor('gate_blocked')) });
+    expect(steps.save).not.toHaveBeenCalled();
+  });
+});

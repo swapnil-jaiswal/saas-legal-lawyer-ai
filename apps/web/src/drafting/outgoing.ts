@@ -1,5 +1,7 @@
 import { MAX_IK_QUERY_CHARS } from '@arzi/core/api';
 import type { IkOperation, ModelTask, OutgoingBodies } from '@arzi/core/api';
+import { V1_DOC_TYPES } from '@arzi/core/apiNext';
+import { DOC_KEY_PATTERN } from '@arzi/core/doctype';
 import { findUnmasked, maskDeep } from '@arzi/core/masking';
 import type { MaskMap } from '@arzi/core/masking';
 import type { BuildOutgoing, OutgoingBody } from '../contract';
@@ -34,8 +36,8 @@ const IK_OPS: readonly IkOperation[] = ['search', 'meta', 'doc', 'fragment'];
 
 const MODEL_KEYS: Readonly<Record<ModelTask, readonly string[]>> = {
   extract: ['matterId', 'requestId', 'task', 'maskedText'],
-  draft_section: ['matterId', 'requestId', 'task', 'sectionId', 'matter', 'context', 'authorities'],
-  revise_section: ['matterId', 'requestId', 'task', 'sectionId', 'matter', 'context', 'authorities', 'current', 'instruction'],
+  draft_section: ['matterId', 'requestId', 'task', 'sectionId', 'matter', 'context', 'authorities', 'docType'],
+  revise_section: ['matterId', 'requestId', 'task', 'sectionId', 'matter', 'context', 'authorities', 'current', 'instruction', 'docType'],
   support_check: ['matterId', 'requestId', 'task', 'proposition', 'passage'],
 };
 
@@ -94,6 +96,15 @@ const validateDraftSection = (request: Record<string, unknown>): string | null =
   if (!hasText(request.sectionId) || !isRecord(request.matter)) return 'The request is missing its section or matter';
   if (!Array.isArray(request.context)) return 'The request carries unreadable context';
   if (!Array.isArray(request.authorities)) return 'The request carries unreadable authorities';
+  // A request of a document type after version 1 names its type, and both the type and the section are section
+  // keys (apiNext.ts). A version 1 request carries no docType at all and keeps its own rule.
+  const docType = request.docType;
+  if (docType !== undefined) {
+    if (!isText(docType) || !DOC_KEY_PATTERN.test(docType)) return 'The request names a document type the relay does not accept';
+    if (!V1_DOC_TYPES.includes(docType) && !DOC_KEY_PATTERN.test(request.sectionId as string)) {
+      return 'The request names a section the relay does not accept';
+    }
+  }
   return null;
 };
 

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import type { DeviceId, DraftMeta, DraftRecord, DraftStatus, IsoDate, IsoDateTime, PaperSize, UsageSnapshot } from '@arzi/core/types';
 import type { ErrorCode, HealthResponse, MeResponse } from '@arzi/core/api';
 import type { CourtTemplate } from '@arzi/core/template';
+import type { DocTypeId } from '@arzi/core/doctype';
 import type { MergeDraftsFn, EnforceGroundingFn, GroundExtractionFn, AppendRevisionFn, BuildSectionRequestFn,
   IdentityFromMetaFn, CiteOccurrencesFn, PropositionForFn } from '@arzi/core/signatures';
 import type { OutgoingBodies, ModelResponse, ModelUsage, IkSearchResponse, IkMetaResponse, IkDocResponse,
@@ -11,6 +12,7 @@ import type * as C from '@arzi/core/citations';
 import type { SectionSpec } from '@arzi/core/matter';
 import type { extractQuotations } from '@arzi/core/quotation';
 import type * as K from '@arzi/core/masking';
+import type { DocTypeChoice, T } from './contractNext';
 
 export type RelayResult<T> = { ok: true; data: T } | { ok: false; status: number; code: ErrorCode | 'network'; message: string };
 export interface RelayClient { health(): Promise<RelayResult<HealthResponse>>; me(): Promise<RelayResult<MeResponse>> }
@@ -134,8 +136,14 @@ export interface AppLayoutProps { email: string | null; nav: NavItem[]; current:
 export interface UsageMeterProps { usage: UsageSnapshot | null; loading: boolean; error?: string }
 export interface SyncStatusProps { state: 'not_connected' | 'idle' | 'syncing' | 'error' | 'offline'; lastSyncedAt: IsoDateTime | null; onSyncNow(): void; onConnect(): void }
 export interface DueListProps { items: DraftMeta[]; today: IsoDate; onOpen(id: string): void }
-export interface DraftsListProps { drafts: DraftMeta[]; today: IsoDate; onOpen(id: string): void; onUpdateMeta(id: string, patch: MetaPatch): void; statuses: DraftStatus[] }
-export interface NewDraftFormProps { onCreate(input: { title: string; paperSize: PaperSize }): void; defaultPaperSize?: PaperSize }
+// `t` binds the catalogue. Without it the list reads in English, exactly as version 1 did.
+export interface DraftsListProps { drafts: DraftMeta[]; today: IsoDate; onOpen(id: string): void; onUpdateMeta(id: string, patch: MetaPatch): void; statuses: DraftStatus[];
+  t?: T }
+// docTypeChoices: the definitions the new-draft form offers, in the order given (petition first). Absent or empty: the
+// version 1 form, with no picker and no docType in what onCreate receives. defaultDocType: chosen to begin with; the
+// first choice when absent.
+export interface NewDraftFormProps { onCreate(input: { title: string; paperSize: PaperSize; docType?: DocTypeId }): void;
+  defaultPaperSize?: PaperSize; docTypeChoices?: DocTypeChoice[]; defaultDocType?: DocTypeId; t?: T }
 export interface BackupPanelProps { onExport(password: string): Promise<Blob>; onImport(file: File, password: string): Promise<{ imported: number; conflictCopies: number }>;
   persistence: PersistState; onRequestPersistence(): void }
 // Drive sync for one signed-in account: apps/web/src/app/syncSession.ts exports createSyncSession: CreateSyncSession.

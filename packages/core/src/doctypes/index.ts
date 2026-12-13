@@ -1,0 +1,11 @@
+// Every shipped document type definition, in picker order. Planner-owned: pieces add definitions in their own files.
+import type { DocTypeDefinition } from '../doctype'
+import { V1_DEFINITIONS } from './v1'
+import { APPLICATION_DEFINITIONS } from './applications'
+import { NOTICE_DEFINITIONS } from './notices'
+import { PLEADING_DEFINITIONS } from './pleadings'
+import { APPEAL_DEFINITIONS } from './appeals'
+
+export const ALL_DEFINITIONS: readonly DocTypeDefinition[] = [
+  ...V1_DEFINITIONS, ...APPLICATION_DEFINITIONS, ...NOTICE_DEFINITIONS, ...PLEADING_DEFINITIONS, ...APPEAL_DEFINITIONS,
+]

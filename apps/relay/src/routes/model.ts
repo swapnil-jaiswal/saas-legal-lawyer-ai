@@ -8,11 +8,18 @@
  * is answered with one of the fixed texts below.
  */
 import { ERROR_STATUS, MAX_MODEL_BODY_BYTES } from '@arzi/core/api'
-import type { ErrorBody, ErrorCode, ModelRequest, ModelResponse, ModelUsage, PromptAuthority } from '@arzi/core/api'
+import type { ErrorBody, ErrorCode, ModelResponse, ModelUsage, PromptAuthority } from '@arzi/core/api'
+import type { AnyModelRequest, DocDraftRequest } from '@arzi/core/apiNext'
+import { V1_DOC_TYPES } from '@arzi/core/apiNext'
+import { DOC_KEY_PATTERN } from '@arzi/core/doctype'
+import type { SectionKey } from '@arzi/core/doctype'
 import type { ModelSectionId, PromptMatter, PromptSection } from '@arzi/core/matter'
 import { usageSnapshot } from '@arzi/core/quota'
 import type { TokenUsage } from '@arzi/core/types'
-import type { AnthropicCall, AnthropicOutcome, ClaimResult, HandleModel, ModelRouteDeps, PromptRecord } from '../signatures'
+import { docPromptName, isDocRequest } from '../docPrompts'
+import type { AnthropicCall, AnthropicOutcome, ClaimResult, HandleModel, ModelRouteDeps, PromptName, PromptRecord }
+  from '../signatures'
+import { NO_DOC_PROMPT_MESSAGE } from '../signaturesNext'
 
 /** Fixed texts only: no part of a request or of an upstream answer ever reaches a reply. */
 const MESSAGES = {
@@ -65,11 +72,29 @@ const isPromptSection = (value: unknown): value is PromptSection =>
 const isAuthorityList = (value: unknown): value is PromptAuthority[] =>
   Array.isArray(value) && value.every((entry) => isObject(entry) && typeof entry.id === 'string')
 
+/** A section key of a document type after version 1: the definition's own key, checked by shape only. */
+const isDocKey = (value: unknown): value is SectionKey =>
+  typeof value === 'string' && DOC_KEY_PATTERN.test(value)
+
+type DocSection = DocDraftRequest['context'][number]
+
+/** One context or current entry of such a document: its key is a section key, never a version 1 section id. */
+const isDocSection = (value: unknown): value is DocSection =>
+  isObject(value) && isDocKey(value.sectionId) && Array.isArray(value.paragraphs)
+
+const isDocSectionList = (value: unknown): value is DocSection[] =>
+  Array.isArray(value) && value.every(isDocSection)
+
+/** No document type, or one of the two version 1 types: the request keeps every version 1 rule, unchanged. */
+const isVersionOneDoc = (docType: unknown): boolean =>
+  docType === undefined || (typeof docType === 'string' && V1_DOC_TYPES.includes(docType))
+
 /**
  * The shape check. A field that is missing, of the wrong type or out of range makes the whole request a bad
- * request, so nothing downstream has to trust the body. The task picks the fields that must be there.
+ * request, so nothing downstream has to trust the body. The task picks the fields that must be there, and a draft or
+ * revision of a document type after version 1 picks the section key rule: DOC_KEY_PATTERN instead of a version 1 id.
  */
-function parseRequest(value: unknown): ModelRequest | null {
+function parseRequest(value: unknown): AnyModelRequest | null {
   if (!isObject(value)) return null
   const { requestId, task } = value
   if (typeof value.matterId !== 'string' || !UUID.test(value.matterId)) return null
@@ -79,18 +104,36 @@ function parseRequest(value: unknown): ModelRequest | null {
   switch (task) {
     case 'extract':
       return isText(value.maskedText) ? { task, matterId, requestId, maskedText: value.maskedText } : null
-    case 'draft_section':
-      if (!isSectionId(value.sectionId) || !isPromptMatter(value.matter)) return null
+    case 'draft_section': {
+      if (!isPromptMatter(value.matter)) return null
       if (!Array.isArray(value.context) || !isAuthorityList(value.authorities)) return null
-      return { task, matterId, requestId, sectionId: value.sectionId, matter: value.matter,
-        context: value.context as PromptSection[], authorities: value.authorities }
-    case 'revise_section':
-      if (!isSectionId(value.sectionId) || !isPromptMatter(value.matter)) return null
+      if (isVersionOneDoc(value.docType)) {
+        if (!isSectionId(value.sectionId)) return null
+        return { task, matterId, requestId, sectionId: value.sectionId, matter: value.matter,
+          context: value.context as PromptSection[], authorities: value.authorities }
+      }
+      // After version 1 the section is the document type's own: the type, the section and every context key are
+      // section keys, and a key of the wrong shape makes the whole request bad.
+      if (!isDocKey(value.docType) || !isDocKey(value.sectionId) || !isDocSectionList(value.context)) return null
+      return { task, matterId, requestId, docType: value.docType, sectionId: value.sectionId, matter: value.matter,
+        context: value.context, authorities: value.authorities }
+    }
+    case 'revise_section': {
+      if (!isPromptMatter(value.matter)) return null
       if (!Array.isArray(value.context) || !isAuthorityList(value.authorities)) return null
-      if (!isPromptSection(value.current) || !isText(value.instruction)) return null
-      return { task, matterId, requestId, sectionId: value.sectionId, matter: value.matter,
-        context: value.context as PromptSection[], authorities: value.authorities, current: value.current,
+      if (!isText(value.instruction)) return null
+      if (isVersionOneDoc(value.docType)) {
+        if (!isSectionId(value.sectionId) || !isPromptSection(value.current)) return null
+        return { task, matterId, requestId, sectionId: value.sectionId, matter: value.matter,
+          context: value.context as PromptSection[], authorities: value.authorities, current: value.current,
+          instruction: value.instruction }
+      }
+      if (!isDocKey(value.docType) || !isDocKey(value.sectionId) || !isDocSection(value.current)) return null
+      if (!isDocSectionList(value.context)) return null
+      return { task, matterId, requestId, docType: value.docType, sectionId: value.sectionId, matter: value.matter,
+        context: value.context, authorities: value.authorities, current: value.current,
         instruction: value.instruction }
+    }
     case 'support_check':
       return isText(value.proposition) && isText(value.passage)
         ? { task, matterId, requestId, proposition: value.proposition, passage: value.passage }
@@ -104,7 +147,7 @@ function parseRequest(value: unknown): ModelRequest | null {
  * The user message is the data of the request and nothing more: the instructions are the prompt records in KV.
  * It carries the already masked text exactly as the browser sent it, with no field dropped and no field added.
  */
-function userText(request: ModelRequest): string {
+function userText(request: AnyModelRequest): string {
   switch (request.task) {
     case 'extract':
       return request.maskedText
@@ -181,16 +224,23 @@ export const handleModel: HandleModel = async (req, env, deps) => {
     return fail(deps, 'not_configured', MESSAGES.notConfigured)
   }
 
+  // A document type after version 1 asks for its own prompt name; every other request keeps the version 1 name.
+  // A prompt that is missing for such a type is answered with the plain NO_DOC_PROMPT_MESSAGE, which names neither
+  // the type nor the section.
+  const docRequest = isDocRequest(request)
+  const missingPromptMessage = docRequest ? NO_DOC_PROMPT_MESSAGE : MESSAGES.notConfigured
   let common: PromptRecord | null
   let task: PromptRecord | null
   try {
-    const name = deps.promptNameFor(request)
+    let name: PromptName
+    if (isDocRequest(request)) name = docPromptName(request)
+    else name = deps.promptNameFor(request)
     common = await deps.prompts.get('system.common')
     task = await deps.prompts.get(name)
   } catch {
     return fail(deps, 'not_configured', MESSAGES.notConfigured)
   }
-  if (common === null || task === null) return fail(deps, 'not_configured', MESSAGES.notConfigured)
+  if (common === null || task === null) return fail(deps, 'not_configured', missingPromptMessage)
 
   const model = task.tier === 'drafting' ? config.drafting : config.light
   const price = prices.models[model]

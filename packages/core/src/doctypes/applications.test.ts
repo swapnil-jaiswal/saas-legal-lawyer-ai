@@ -1,0 +1,120 @@
+// Piece N-3-doctype-applications. Fails today: APPLICATION_DEFINITIONS is empty.
+import { describe, expect, it } from 'vitest'
+import type { DocTypeDefinition } from '../doctype'
+import { APPLICATION_DEFINITIONS } from './applications'
+
+const KEY = /^[a-z][a-z0-9_]{0,39}$/
+// The structural rules every definition keeps, checked here without the registry so this file stands alone.
+const assertWellFormed = (d: DocTypeDefinition): void => {
+  expect(d.kind).toBe('arzi-doctype')
+  expect(d.version).toBe(1)
+  expect(d.id).toMatch(KEY)
+  expect(d.confirmed).toBe(false)
+  expect(d.parent).toBeNull()
+  const keys = d.sections.map((s) => s.key)
+  expect(new Set(keys).size).toBe(keys.length)
+  for (const k of keys) expect(k).toMatch(KEY)
+  for (const s of d.sections) for (const c of s.contextFrom) expect(keys).toContain(c)
+  for (const slot of d.layout) {
+    if (slot.kind === 'model') {
+      expect(keys).toContain(slot.section)
+      expect(d.sections.find((s) => s.key === slot.section)?.source).toBe('model')
+    }
+    if (slot.kind === 'part' && slot.sectionId !== null) expect(keys).toContain(slot.sectionId)
+  }
+  // Every model section is printed somewhere.
+  for (const s of d.sections.filter((x) => x.source === 'model')) {
+    expect(d.layout.some((slot) => (slot.kind === 'model' && slot.section === s.key)
+      || (slot.kind === 'part' && slot.sectionId === s.key))).toBe(true)
+  }
+  const roles = d.parties.map((p) => p.role)
+  expect(new Set(roles).size).toBe(roles.length)
+  const dates = d.dateFields.map((f) => f.key)
+  expect(new Set(dates).size).toBe(dates.length)
+  for (const k of Object.keys(d.numbering)) expect(keys).toContain(k)
+  // Neutral placeholders: no period, no section of a statute as a number of days, no citation, no address.
+  const text = JSON.stringify(d)
+  expect(text).not.toMatch(/\bdays?\b/i)
+  expect(text).not.toMatch(/\b(months?|years?)\b/i)
+  expect(text).not.toMatch(/@|\bv\.\s|\bvs\.?\s|\bAIR\b|\bSCC\b/)
+}
+const sworn = (d: DocTypeDefinition): string[] => d.sections.filter((s) => s.sworn).map((s) => s.key)
+const parts = (d: DocTypeDefinition): string[] => d.layout.flatMap((s) => (s.kind === 'part' ? [s.part] : []))
+
+const byId = (id: string): DocTypeDefinition => {
+  const d = APPLICATION_DEFINITIONS.find((x) => x.id === id)
+  if (!d) throw new Error(`no definition ${id}`)
+  return d
+}
+
+describe('application definitions', () => {
+  it('are the five applications, in this order', () => {
+    expect(APPLICATION_DEFINITIONS.map((d) => d.id)).toEqual(['misc_application', 'condonation_application',
+      'early_hearing_application', 'amendment_application', 'substitution_application'])
+  })
+
+  it('are well formed, unconfirmed neutral placeholders in a court', () => {
+    for (const d of APPLICATION_DEFINITIONS) {
+      assertWellFormed(d)
+      expect(d.family).toBe('application')
+      expect(d.forum).not.toBe('no_forum')
+    }
+  })
+
+  it('each carries a sworn, required affidavit printed after the application, and the standard closing parts', () => {
+    for (const d of APPLICATION_DEFINITIONS) {
+      expect(sworn(d)).toHaveLength(1)
+      const affidavit = d.sections.find((s) => s.sworn)!
+      expect(affidavit.source).toBe('model')
+      expect(affidavit.required).toBe(true)
+      expect(parts(d)[0]).toBe('cause_title')
+      expect(parts(d).slice(-2)).toEqual(['verification_block', 'advocate_block'])
+      const order = d.layout.flatMap((s) => (s.kind === 'model' ? [s.section] : []))
+      expect(order[order.length - 1]).toBe(affidavit.key)
+      expect(order.length).toBeGreaterThanOrEqual(2)
+      expect(parts(d)).not.toContain('stay_title')
+      expect(parts(d)).not.toContain('index')
+    }
+  })
+
+  it('sides are applicant and opposite party', () => {
+    for (const d of APPLICATION_DEFINITIONS) {
+      expect(d.parties).toEqual([{ role: 'petitioner', label: 'Applicant' }, { role: 'respondent', label: 'Opposite party' }])
+    }
+  })
+
+  it('condonation of delay shows dates and the limitation notice, and computes nothing', () => {
+    const d = byId('condonation_application')
+    expect(d.limitationCheck).toBe(true)
+    expect(d.dateFields.map((f) => [f.key, f.required])).toEqual([
+      ['order_date', true], ['knowledge_date', false], ['filing_date', false]])
+    expect(d.questions.map((q) => q.key)).toContain('delay')
+    expect(d.questions.find((q) => q.key === 'delay')?.interviewKey).toBe('delay')
+  })
+
+  it('substitution asks for the date of death and shows the limitation notice', () => {
+    const d = byId('substitution_application')
+    expect(d.limitationCheck).toBe(true)
+    expect(d.dateFields.map((f) => f.key)).toEqual(['death_date', 'knowledge_date'])
+    expect(d.questions.map((q) => q.key)).toEqual(['deceased_party', 'legal_representatives'])
+    for (const q of d.questions) expect(q.interviewKey).toBeNull()
+  })
+
+  it('amendment asks for the proposed amendment; early hearing asks why it is urgent', () => {
+    expect(byId('amendment_application').questions.map((q) => q.key)).toEqual(['proposed_amendment'])
+    expect(byId('early_hearing_application').questions.map((q) => [q.key, q.interviewKey])).toEqual([['urgency', 'urgency']])
+  })
+
+  it('only condonation and substitution show the limitation notice', () => {
+    expect(APPLICATION_DEFINITIONS.filter((d) => d.limitationCheck).map((d) => d.id))
+      .toEqual(['condonation_application', 'substitution_application'])
+  })
+
+  it('number every model section that is not sworn in arabic numerals, in a group of its own', () => {
+    for (const d of APPLICATION_DEFINITIONS) {
+      for (const s of d.sections.filter((x) => x.source === 'model')) {
+        expect(d.numbering[s.key]).toEqual({ group: s.key, style: 'arabic' })
+      }
+    }
+  })
+})

@@ -21,7 +21,13 @@
 import { useCallback, useRef, useState } from 'react';
 import type { IsoDateTime } from '@arzi/core/types';
 import type { MatterBodyV1, ModelSectionId } from '@arzi/core/matter';
+import type { ModelRequest, PromptAuthority } from '@arzi/core/api';
 import type { CourtTemplate } from '@arzi/core/template';
+import type { DocDraftRequest, DocReviseRequest } from '@arzi/core/apiNext';
+import { V1_DOC_TYPES } from '@arzi/core/apiNext';
+import type { DocTypeDefinition, DocTypeId, SectionKey } from '@arzi/core/doctype';
+import { definitionFor } from '@arzi/core/buildDocument';
+import { revisionInForce, toPromptMatter } from '@arzi/core/sections';
 import type {
   DraftingCore,
   DraftingDeps,
@@ -148,6 +154,8 @@ export interface SendPreview {
 export interface DraftingOptions {
   matterId: string;
   matter: MatterBodyV1;
+  /** The document type of the open draft, as DraftMeta names it; absent falls back on the matter's own type. */
+  docType?: DocTypeId;
   template: CourtTemplate;
   runSectionFn: RunSection;
   runExtractFn: RunExtract;
@@ -230,9 +238,67 @@ const omittedText = (m: MatterBodyV1, text: DraftingOptions['passageText'],
   return parts.length === 0 ? null : `${parts.join('. ')}.`;
 };
 
+/** One section of a document type after version 1, as a request carries it: its own key and its paragraphs. */
+type DocSection = DocDraftRequest['context'][number];
+type PassageText = (authorityId: string, passageId: string) => string | null;
+
+/** The current revision of one section, as the request carries it, or null while it has no text to carry. */
+const promptSectionOf = (m: MatterBodyV1, key: SectionKey): DocSection | null => {
+  const revision = revisionInForce(m.sections[key]);
+  if (revision === null) return null;
+  return { sectionId: key, paragraphs: revision.paragraphs.map((p) =>
+    ({ id: p.id, text: p.text, factIds: [...p.factIds], basis: p.basis })) };
+};
+
+/** Fetched passage text is the only authority text that travels, exactly as the version 1 builder decides it. */
+const authoritiesFor = (m: MatterBodyV1, passageText: PassageText): PromptAuthority[] =>
+  m.authorities.flatMap((entry) => {
+    const passages = entry.passages
+      .map((p) => ({ id: p.id, text: passageText(entry.authority.id, p.id) }))
+      .filter((p): p is { id: string; text: string } => typeof p.text === 'string');
+    return passages.length === 0 ? []
+      : [{ id: entry.authority.id, title: entry.authority.title, citation: entry.authority.citation, passages }];
+  });
+
+/**
+ * The request of one section of a document type after version 1 (apiNext.ts): the type's own id, the section's own
+ * key, the sections its definition allows as context and the same prompt matter and fetched authorities the version 1
+ * builder sends. No request of a version 1 type goes through here, so a version 1 body stays byte for byte as it was.
+ * A sworn section of such a type keeps the version 1 rule: it is never built without a basis for every paragraph.
+ */
+export const buildDocRequest = (i: { matter: MatterBodyV1; matterId: string; docType: DocTypeId;
+  sectionId: SectionKey; instruction: string | null; requestId: string; passageText: PassageText;
+}): DocDraftRequest | DocReviseRequest => {
+  const definition: DocTypeDefinition | null = definitionFor(i.docType);
+  if (definition === null) throw new Error(`unknown document type: ${i.docType}`);
+  const section = definition.sections.find((entry) => entry.key === i.sectionId);
+  if (section === undefined) throw new Error(`unknown section: ${i.sectionId}`);
+  const context = section.contextFrom.flatMap((key) => {
+    const carried = promptSectionOf(i.matter, key);
+    return carried === null ? [] : [carried];
+  });
+  const current = promptSectionOf(i.matter, i.sectionId);
+  const adopted = section.key === 'verification'
+    ? context.flatMap((c) => c.paragraphs.filter((p) => p.basis === null).map((p) => `${c.sectionId}/${p.id}`))
+    : [];
+  const own = section.sworn
+    ? (current?.paragraphs ?? []).filter((p) => p.factIds.length === 0 && p.basis === null)
+      .map((p) => `${i.sectionId}/${p.id}`)
+    : [];
+  if (adopted.length + own.length > 0) {
+    throw new Error(`a sworn section needs a basis for every paragraph: ${[...adopted, ...own].join(', ')}`);
+  }
+  const base: DocDraftRequest = { task: 'draft_section', matterId: i.matterId, requestId: i.requestId,
+    docType: i.docType, sectionId: i.sectionId, matter: toPromptMatter(i.matter), context,
+    authorities: authoritiesFor(i.matter, i.passageText) };
+  // A revision needs both an instruction and a current draft to revise; otherwise this is a fresh draft.
+  if (i.instruction === null || current === null) return base;
+  return { ...base, task: 'revise_section', current, instruction: i.instruction };
+};
+
 export const useDrafting = (o: DraftingOptions): Drafting => {
   const { matterId, matter, template, runSectionFn, runExtractFn, core, client, deps, passageText, passageState,
-    currentLine, editLine, refreshMe, signal } = o;
+    currentLine, editLine, refreshMe, signal, docType: chosenDocType } = o;
 
   const [busy, setBusy] = useState<ModelSectionId | null>(null);
   const [extracting, setExtracting] = useState(false);
@@ -261,6 +327,18 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   // The version on screen, read when a request goes out: the answer is written into that one and no other.
   const lineOf = useCallback((): string => currentLine(), [currentLine]);
 
+  // One builder for the preview and for the look at Confirm. The type of the open draft is the one DraftMeta names, else
+  // the one the matter was saved with. A version 1 draft (no type, or petition or stay) keeps the version 1 request
+  // builder, so its body is exactly what it was before document types existed. The shared body builder is typed for the
+  // version 1 request shape; the other shape travels through the same mask guard and the same last check, unchanged.
+  const requestOf = useCallback((m: MatterBodyV1, sectionId: ModelSectionId, instruction: string | null): ModelRequest => {
+    const docType = chosenDocType ?? m.docTypeId;
+    return docType !== undefined && !V1_DOC_TYPES.includes(docType)
+      ? buildDocRequest({ matter: m, matterId, docType, sectionId, instruction,
+        requestId: deps.newId(), passageText }) as unknown as ModelRequest
+      : core.buildSectionRequest({ m, matterId, sectionId, instruction, requestId: deps.newId(), passageText });
+  }, [chosenDocType, core, deps, matterId, passageText]);
+
   const showPreview = useCallback((sectionId: ModelSectionId, instruction: string | null): void => {
     // A new action: the result of the last one is no longer what the advocate is waiting for.
     setStatus(null);
@@ -272,14 +350,15 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       setError(NO_REGISTER);
       return;
     }
-    let request: ReturnType<typeof core.buildSectionRequest>;
+    let request: ReturnType<typeof requestOf>;
     try {
-      request = core.buildSectionRequest({
-        m: basedOn, matterId, sectionId, instruction, requestId: deps.newId(), passageText,
-      });
+      request = requestOf(basedOn, sectionId, instruction);
     } catch (cause) {
+      // A sworn section with no basis says what to do about it. A section this document type does not hold is named
+      // as it is. Nothing is sent in either case.
       setPreview(null);
-      setError(cause instanceof Error && cause.message.startsWith('a sworn section needs a basis') ? BASIS_MISSING : SECTION_FAILED);
+      const said = cause instanceof Error ? cause.message : '';
+      setError(said.startsWith('a sworn section needs a basis') ? BASIS_MISSING : said !== '' ? said : SECTION_FAILED);
       return;
     }
     const built = deps.build('model', request, map);
@@ -290,7 +369,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     setError(null);
     setPreview({ sectionId, instruction, json: built.body.json, body: built.body, basedOn,
       omitted: omittedText(basedOn, passageText, passageState) });
-  }, [core, deps, matterId, passageText, passageState]);
+  }, [core, deps, requestOf, passageText, passageState]);
 
   const generate = useCallback((sectionId: ModelSectionId): void => showPreview(sectionId, null), [showPreview]);
 
@@ -345,10 +424,15 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       setError(NO_REGISTER);
       return;
     }
-    const rebuilt = deps.build('model', core.buildSectionRequest({
-      m: currentMatter, matterId, sectionId: sending.sectionId, instruction: sending.instruction,
-      requestId: deps.newId(), passageText,
-    }), map);
+    let request;
+    try {
+      request = requestOf(currentMatter, sending.sectionId, sending.instruction);
+    } catch {
+      setPreviewStale(true);
+      setError(PREVIEW_OUT_OF_DATE);
+      return;
+    }
+    const rebuilt = deps.build('model', request, map);
     if (!rebuilt.ok) {
       setError(rebuilt.message === '' ? SECTION_FAILED : rebuilt.message);
       return;
@@ -434,7 +518,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       setError(result.message === '' ? SECTION_FAILED : result.message);
     }
   }, [preview, previewStale, runSectionFn, matterId, template, passageText, depsOf, deps, core, editLine, lineOf,
-    refreshMe, stopped, instructionMoved]);
+    refreshMe, stopped, instructionMoved, requestOf]);
 
   const extract = useCallback(async (): Promise<void> => {
     setStatus(null);

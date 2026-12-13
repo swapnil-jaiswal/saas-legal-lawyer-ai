@@ -1,16 +1,15 @@
 import { useId } from 'react';
 import type { CSSProperties } from 'react';
 import type { DraftMeta, DraftStatus } from '@arzi/core/types';
+import { translate } from '@arzi/core/i18n';
+import type { T } from '../../contractNext';
 import type { DraftsListProps } from '../../contract';
 
 const NOTE_MAX = 280;
 
-const statusLabels: Record<DraftStatus, string> = {
-  in_progress: 'In progress',
-  ready: 'Ready',
-  filed: 'Filed',
-  archived: 'Archived',
-};
+// Every word on this list comes from the catalogue. Without a `t` the list reads in English, which is what a version 1
+// screen showed: the same labels the advocate already knows, and no second English string in this file to drift.
+const englishT: T = (key) => translate('en', key);
 
 const listStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, maxWidth: '100%' };
 
@@ -25,7 +24,14 @@ const cardStyle: CSSProperties = {
 
 const fieldStyle: CSSProperties = { marginBottom: 8, minWidth: 0 };
 
-const labelStyle: CSSProperties = { display: 'block', fontSize: 13, marginBottom: 4 };
+const labelStyle: CSSProperties = {
+  display: 'block',
+  fontSize: 13,
+  // A whole-pixel line box: a label's height is then a whole number, so a long screen above another one never leaves
+  // it a fraction of a pixel off, which is what makes a browser scroll a focused field just past the top edge.
+  lineHeight: '20px',
+  marginBottom: 4,
+};
 
 const controlStyle: CSSProperties = {
   boxSizing: 'border-box',
@@ -67,12 +73,14 @@ const DraftRow = ({
   statuses,
   onOpen,
   onUpdateMeta,
+  t,
 }: {
   draft: DraftMeta;
   today: string;
   statuses: DraftStatus[];
   onOpen(id: string): void;
   onUpdateMeta(id: string, patch: Parameters<DraftsListProps['onUpdateMeta']>[1]): void;
+  t: T;
 }) => {
   const fieldId = useId();
 
@@ -82,13 +90,15 @@ const DraftRow = ({
         <button type="button" style={titleButtonStyle} onClick={() => onOpen(draft.id)}>
           {draft.title}
         </button>
-        {draft.status === 'archived' ? <span style={{ fontSize: 13, color: '#666' }}> Archived</span> : null}
-        {isOverdue(draft.dueDate, today) ? <div style={dueBadgeStyle}>Overdue</div> : null}
+        {draft.status === 'archived' ? (
+          <span style={{ fontSize: 13, color: '#666' }}> {t('status.archived')}</span>
+        ) : null}
+        {isOverdue(draft.dueDate, today) ? <div style={dueBadgeStyle}>{t('tracker.overdue')}</div> : null}
       </div>
 
       <div style={fieldStyle}>
         <label style={labelStyle} htmlFor={`${fieldId}-status`}>
-          Status
+          {t('drafts.field.status')}
         </label>
         <select
           id={`${fieldId}-status`}
@@ -98,7 +108,7 @@ const DraftRow = ({
         >
           {statuses.map((status) => (
             <option key={status} value={status}>
-              {statusLabels[status] ?? status}
+              {t(`status.${status}`)}
             </option>
           ))}
         </select>
@@ -106,7 +116,7 @@ const DraftRow = ({
 
       <div style={fieldStyle}>
         <label style={labelStyle} htmlFor={`${fieldId}-due`}>
-          Due date
+          {t('drafts.field.due_date')}
         </label>
         <input
           id={`${fieldId}-due`}
@@ -125,13 +135,13 @@ const DraftRow = ({
           onChange={(event) => onUpdateMeta(draft.id, { urgent: event.target.checked })}
         />
         <label style={{ ...labelStyle, marginBottom: 0 }} htmlFor={`${fieldId}-urgent`}>
-          Urgent
+          {t('drafts.field.urgent')}
         </label>
       </div>
 
       <div style={fieldStyle}>
         <label style={labelStyle} htmlFor={`${fieldId}-next`}>
-          Next date
+          {t('drafts.field.next_date')}
         </label>
         <input
           id={`${fieldId}-next`}
@@ -144,7 +154,7 @@ const DraftRow = ({
 
       <div style={{ ...fieldStyle, marginBottom: 0 }}>
         <label style={labelStyle} htmlFor={`${fieldId}-note`}>
-          Note
+          {t('drafts.field.note')}
         </label>
         <input
           id={`${fieldId}-note`}
@@ -159,11 +169,11 @@ const DraftRow = ({
   );
 };
 
-export const DraftsList = ({ drafts, today, onOpen, onUpdateMeta, statuses }: DraftsListProps) => {
+export const DraftsList = ({ drafts, today, onOpen, onUpdateMeta, statuses, t = englishT }: DraftsListProps) => {
   const visible = drafts.filter((draft) => !draft.deleted);
 
   if (visible.length === 0) {
-    return <p style={{ margin: 0, color: '#666' }}>No drafts yet</p>;
+    return <p style={{ margin: 0, color: '#666' }}>{t('drafts.empty')}</p>;
   }
 
   return (
@@ -176,6 +186,7 @@ export const DraftsList = ({ drafts, today, onOpen, onUpdateMeta, statuses }: Dr
           statuses={statuses}
           onOpen={onOpen}
           onUpdateMeta={onUpdateMeta}
+          t={t}
         />
       ))}
     </ul>

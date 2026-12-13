@@ -1,0 +1,125 @@
+// Piece N-11-web-settings: the edge cases of the language settings, the picker and the store that
+// the piece test does not reach. Same fake `t`, no other fixture.
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { LanguageSettings } from './LanguageSettings';
+import { DocTypePicker } from '../doctype/DocTypePicker';
+import { UI_LANG_STORAGE_KEY } from '../../contractNext';
+import type { DocTypeChoice } from '../../contractNext';
+
+const t = (key: string): string => `[${key}]`;
+const base = {
+  t,
+  uiLang: 'en' as const,
+  onUiLang: () => undefined,
+  draftLanguage: 'en' as const,
+  onDraftLanguage: () => undefined,
+  devanagariNumerals: false,
+  onDevanagariNumerals: () => undefined,
+};
+
+describe('LanguageSettings side by side', () => {
+  it('gives every radio a name of its own, so two screens never share a group', () => {
+    const first = vi.fn();
+    const second = vi.fn();
+    const { container } = render(
+      <>
+        <LanguageSettings {...base} onDraftLanguage={first} />
+        <LanguageSettings {...base} onDraftLanguage={second} />
+      </>,
+    );
+
+    const radios = [...container.querySelectorAll('input[type="radio"]')];
+    expect(radios).toHaveLength(8);
+    const names = radios.map((radio) => radio.getAttribute('name'));
+    expect(new Set(names).size).toBe(4);
+
+    const groups = screen.getAllByRole('radiogroup', { name: '[settings.draft_language]' });
+    fireEvent.click(within(groups[1]!).getByLabelText('[settings.lang.hi]'));
+    expect(second).toHaveBeenCalledWith('hi');
+    expect(first).not.toHaveBeenCalled();
+  });
+
+  it('keeps the legacy font off even when the numerals option is on', () => {
+    render(<LanguageSettings {...base} draftLanguage="hi" devanagariNumerals />);
+    expect(screen.getByLabelText('[settings.devanagari_numerals]')).toBeChecked();
+    const legacy = screen.getByLabelText('[settings.legacy_font]');
+    expect(legacy).not.toBeChecked();
+    expect(legacy).toBeDisabled();
+  });
+
+  it('says nothing about variants when the draft is in English', () => {
+    render(<LanguageSettings {...base} />);
+    // The numerals option is there but off limits; the warning about the old font is always said.
+    expect(screen.getByLabelText('[settings.devanagari_numerals]')).toBeDisabled();
+    expect(screen.getByText('[settings.legacy_font_warning]')).toBeInTheDocument();
+  });
+});
+
+describe('DocTypePicker as the choice changes', () => {
+  const choices: DocTypeChoice[] = [
+    { id: 'petition', title: 'Writ petition', confirmed: true, family: 'petition' },
+    { id: 'condonation_application', title: 'Condonation of delay', confirmed: false, family: 'application' },
+  ];
+
+  it('takes the badge away again when a confirmed type is chosen back', () => {
+    const { rerender } = render(
+      <DocTypePicker t={t} choices={choices} value="condonation_application" onChange={() => undefined} />,
+    );
+    expect(screen.getByRole('status')).toBeInTheDocument();
+    rerender(<DocTypePicker t={t} choices={choices} value="petition" onChange={() => undefined} />);
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('shows nothing for a value that is not in the list, and keeps the order it was given', () => {
+    render(<DocTypePicker t={t} choices={[...choices].reverse()} value="stay" onChange={() => undefined} />);
+    expect(screen.queryByRole('status')).toBeNull();
+    const options = screen.getAllByRole('option').map((option) => (option as HTMLOptionElement).value);
+    expect(options).toEqual(['condonation_application', 'petition']);
+    expect(screen.getByLabelText('[doctype.label]')).toHaveValue('');
+  });
+});
+
+describe('the store with a storage it cannot trust', () => {
+  it('reads nothing when the module is imported, only when load() is called', async () => {
+    const getItem = vi.spyOn(Storage.prototype, 'getItem');
+    const setItem = vi.spyOn(Storage.prototype, 'setItem');
+    vi.resetModules();
+    try {
+      await import('../../lib/uiLanguage');
+      expect(getItem).not.toHaveBeenCalled();
+      expect(setItem).not.toHaveBeenCalled();
+    } finally {
+      getItem.mockRestore();
+      setItem.mockRestore();
+    }
+  });
+
+  it('accepts only the exact saved value', () => {
+    const withValue = (value: unknown) => ({
+      getItem: () => value as string,
+      setItem: () => undefined,
+    });
+    const parse = async (): Promise<(value: unknown) => string> => {
+      const { createUiLanguageStore } = await import('../../lib/uiLanguage');
+      return (value) => createUiLanguageStore(withValue(value)).load();
+    };
+    return parse().then((load) => {
+      expect(load('hi')).toBe('hi');
+      expect(load('HI')).toBe('en');
+      expect(load('')).toBe('en');
+      expect(load(undefined)).toBe('en');
+      expect(load(null)).toBe('en');
+    });
+  });
+
+  it('writes under the contract key and reports no failure', () => {
+    const setItem = vi.fn();
+    const failing = { getItem: () => null, setItem };
+    return import('../../lib/uiLanguage').then(({ createUiLanguageStore }) => {
+      createUiLanguageStore(failing).save('en');
+      expect(setItem).toHaveBeenCalledWith(UI_LANG_STORAGE_KEY, 'en');
+      expect(UI_LANG_STORAGE_KEY).toBe('arzi.uiLang');
+    });
+  });
+});

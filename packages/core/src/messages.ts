@@ -1,7 +1,10 @@
 // Plain-English text for every MessageKey: what happened and what to do about it. No key echoes matter text, a name,
 // a file name or any input, because no parameter carries one. The record is keyed by the contract union, so a key
-// added to the contract fails to compile until its message is written here.
+// added to the contract fails to compile until its message is written here. messageIn is the same text in the
+// interface language the advocate chose: Hindi comes from messagesHi.ts, key for key.
 import type { MessageKey, MessageFor } from './signatures45';
+import type { UiLang } from './signaturesNext';
+import { hindiMessageFor } from './messagesHi';
 
 const TEXTS: Readonly<Record<MessageKey, string>> = {
   // Requests the relay turned down.
@@ -49,6 +52,7 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
   registry_defects: 'The defect list has checks that are not done. Do them, then export again.',
   details_missing: 'Some case details are empty. Fill them in on the Entry tab, or the file will show a line to write on.',
   sections_missing: 'Some required sections have no text yet. Write them, or file without them if the court allows it.',
+  doctype_unknown: 'This app version does not know this document type. Update the app, then open the draft again.',
   template_invalid: 'The template has a fault. Fix the template or choose another one, then export again.',
   refs_missing: 'A reference in the draft will print as a blank line. Write out which paragraph is meant, or remove the reference, before you export.',
   token_unknown: 'A masked name was never put back, so its token would print. Write the name out in that place, then export again.',
@@ -77,3 +81,8 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
 const UNKNOWN = 'Something went wrong. Try again, and tell the person who runs the app if it repeats.';
 
 export const messageFor: MessageFor = (key) => TEXTS[key] ?? UNKNOWN;
+
+/** The message for one key in the interface language: English as written here, Hindi from messagesHi.ts. */
+export type MessageIn = (lang: UiLang, key: MessageKey) => string;
+
+export const messageIn: MessageIn = (lang, key) => (lang === 'hi' ? hindiMessageFor(key) : messageFor(key));

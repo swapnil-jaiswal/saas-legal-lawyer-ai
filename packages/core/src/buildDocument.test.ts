@@ -219,13 +219,25 @@ describe('buildCaseDocument', () => {
     }
   })
 
-  it('prints a section heading from template.sectionTitles and none when it is omitted', () => {
+  it('prints a section heading from template.sectionTitles, falls back to the definition title and prints none for an empty one', () => {
     const t = tpl(); t.sectionTitles = { ...t.sectionTitles, facts: 'Zq Invented Facts Heading' }; delete t.sectionTitles.grounds
     const doc = build({ t })
     const all = paras(doc).map(textOf)
     expect(all.some((x) => x.includes('Zq Invented Facts Heading'))).toBe(true)
+    // The template's title wins over the definition's own.
+    expect(all).not.toContain('FACTS')
+    // A section the template names no title for prints the title from its own definition.
     const gr = doc.sections.filter((s) => s.sectionId === 'grounds').flatMap((s) => s.blocks)
-    expect(gr.filter((b) => b.kind === 'heading')).toEqual([])
+    const heads = gr.filter((b) => b.kind === 'heading')
+    expect(heads).toHaveLength(1)
+    expect(heads.flatMap((b) => (b.kind === 'heading' ? b.runs.map((r) => r.text) : []))).toEqual(['Grounds'])
+    // A section that is meant to have no heading says so in data: an empty title in the template.
+    const quiet = tpl(); quiet.sectionTitles = { ...quiet.sectionTitles, facts: '', grounds: '' }
+    const bare = build({ t: quiet })
+    for (const id of ['facts', 'grounds'] as const) {
+      const blocks = bare.sections.filter((s) => s.sectionId === id).flatMap((s) => s.blocks)
+      expect(blocks.filter((b) => b.kind === 'heading'), id).toEqual([])
+    }
   })
 
   it('calls the injected index planner and index part only when the template asks for an index', () => {
@@ -347,6 +359,12 @@ describe('buildCaseDocument: every index target is a bookmark the file places', 
       for (const row of annexRows) expect(row.cells[pageAt]?.value).toEqual({ text: '' })
     })
   }
+
+  it('prints no index when the template turns the component off, a layout that holds one included', () => {
+    const t = tpl(); t.components.index = false
+    const doc = build({ m: fullMatter(), document: 'petition', t, d: realDeps() })
+    expect(doc.sections.some((s) => s.part === 'index')).toBe(false)
+  })
 
   it('still gives a page cell to a section row, since the section heading is in the file', () => {
     const doc = build({ m: fullMatter(), d: realDeps() })

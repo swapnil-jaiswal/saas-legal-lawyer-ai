@@ -1,0 +1,14 @@
+{
+  "kind": "arzi-language",
+  "version": 1,
+  "language": "hi",
+  "fontFamily": "Times New Roman",
+  "complexScriptFont": "Mangal",
+  "numeralScript": "latin",
+  "legacyFont": {
+    "name": "Shusha",
+    "enabled": false,
+    "warningKey": "settings.legacy_font_warning"
+  },
+  "confirmed": false
+}

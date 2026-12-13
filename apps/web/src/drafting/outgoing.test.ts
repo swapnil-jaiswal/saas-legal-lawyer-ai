@@ -4,6 +4,7 @@ import type { MaskMap } from '@arzi/core/masking';
 import * as masking from '@arzi/core/masking';
 import type { DraftSectionRequest, ReviseSectionRequest, OutgoingBodies } from '@arzi/core/api';
 import type { PromptMatter } from '@arzi/core/matter';
+import { buildSectionRequest } from '@arzi/core/sections';
 import type { BuildOutgoing } from '../contract';
 import * as outgoing from './outgoing';
 
@@ -189,5 +190,49 @@ describe('buildOutgoing', () => {
     const req = structuredClone(revise);
     okJson('model', req);
     expect(req).toEqual(revise);
+  });
+});
+
+describe('a request of a document type after version 1', () => {
+  const docRequest = () => ({ ...ids, task: 'draft_section' as const, docType: 'notice_tpa_106', sectionId: 'notice_subject',
+    matter, context: [{ sectionId: 'notice_subject', paragraphs: [{ id: 'p1', text: 'The tenancy of Zorvan Quillfeather.', factIds: [], basis: null }] }],
+    authorities: [] });
+
+  it('is accepted and masked: its docType and its section key reach the body unchanged', () => {
+    // The `model` shape is written for the version 1 request; a document type request travels through the same guard.
+    const json = okJson('model', docRequest() as unknown as OutgoingBodies['model']);
+    expect(leaks(json)).toEqual([]);
+    const sent = JSON.parse(json) as Record<string, unknown>;
+    expect(sent.docType).toBe('notice_tpa_106');
+    expect(sent.sectionId).toBe('notice_subject');
+    expect((JSON.parse(json) as { context: { paragraphs: { text: string }[] }[] }).context[0]?.paragraphs[0]?.text)
+      .toBe('The tenancy of [[PARTY_1]].');
+  });
+
+  it('refuses a type or a section that is not a key, and still refuses an unknown field beside it', () => {
+    const bad = (over: Record<string, unknown>) =>
+      buildOutgoing('model', { ...docRequest(), ...over } as unknown as OutgoingBodies['model'], MAP);
+    for (const r of [bad({ docType: 'Not A Key' }), bad({ sectionId: 'has spaces' }), bad({ preview: 'x' })]) {
+      expect(r.ok).toBe(false);
+      if (!r.ok) expect(r.code).toBe('bad_request');
+    }
+    // A version 1 type keeps the version 1 rule: its section id is not held to the key pattern here.
+    expect(buildOutgoing('model', { ...draft, docType: 'petition' } as unknown as OutgoingBodies['model'], MAP).ok).toBe(true);
+  });
+
+  it('the recorded version 1 body is byte for byte what it was, with no docType in it', () => {
+    // Recorded on the base: a petition section, built by the version 1 builder and masked by the one outgoing producer.
+    const RECORDED = `{"task":"draft_section","matterId":"d1","requestId":"r-1","sectionId":"facts","matter":{"parties":[{"name":"[[PARTY_1]]","role":"petitioner","description":""}],"facts":[],"chronology":[],"annexures":[],"interview":[],"impugnedOrder":null,"reliefSought":"","stay":{"sought":false,"interimRelief":""},"answers":[]},"context":[],"authorities":[]}`;
+    const parties = [{ id: 'p1', role: 'petitioner' as const, order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' }];
+    const m = {
+      kind: 'matter' as const, version: 1 as const, entryMode: 'interview' as const, impugnedOrder: null,
+      bareFacts: 'An invented order was passed.', reliefSought: '', stay: { sought: false, interimRelief: '' },
+      parties, facts: [], chronology: [], annexures: [], interview: [], sections: {}, questions: [],
+      earlierProceedingRefs: [], authorities: [], confirmations: [],
+    };
+    const request = buildSectionRequest({ m, matterId: 'd1', sectionId: 'facts', instruction: null, requestId: 'r-1',
+      passageText: () => null });
+    // The mask map of this one party, as buildMaskMapFromParties makes it.
+    expect(okJson('model', request, { entries: [{ original: 'Zorvan Quillfeather', token: '[[PARTY_1]]' }] })).toBe(RECORDED);
   });
 });

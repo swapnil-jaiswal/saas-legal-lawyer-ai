@@ -8,29 +8,16 @@ import type { DraftSectionRequest, PromptAuthority, ReviseSectionRequest } from 
 import type { NumberingGroup } from './numbering'
 import type { CourtTemplate } from './template'
 import type { AppendRevisionFn, BuildSectionRequestFn, NumberingInputFn, ToPromptMatterFn } from './signatures'
+import { V1_DEFINITIONS } from './doctypes/v1'
+import { catalogueOf, swornSectionsOf } from './doctypeRegistry'
 
 // matter.ts keeps at most 20 revisions per section.
 const MAX_REVISIONS = 20
 
 // What each section needs, what it may see and who writes it. Order here is document order, and numberingInput
-// follows it so a shared numbering group lists its sections in reading order.
-export const SECTION_CATALOGUE: readonly SectionSpec[] = [
-  { id: 'cause_title', document: 'petition', title: 'Cause title', source: 'code', requiresFacts: false, contextFrom: [] },
-  { id: 'synopsis', document: 'petition', title: 'Synopsis', source: 'model', requiresFacts: true,
-    contextFrom: ['facts', 'grounds', 'prayer'] },
-  { id: 'list_of_dates', document: 'petition', title: 'List of dates', source: 'code', requiresFacts: false, contextFrom: [] },
-  { id: 'facts', document: 'petition', title: 'Facts', source: 'model', requiresFacts: true, contextFrom: [] },
-  { id: 'grounds', document: 'petition', title: 'Grounds', source: 'model', requiresFacts: true, contextFrom: ['facts'] },
-  { id: 'prayer', document: 'petition', title: 'Prayer', source: 'model', requiresFacts: true, contextFrom: ['facts', 'grounds'] },
-  { id: 'affidavit', document: 'petition', title: 'Affidavit', source: 'model', requiresFacts: true,
-    contextFrom: ['facts', 'grounds'] },
-  { id: 'verification', document: 'petition', title: 'Verification', source: 'model', requiresFacts: false,
-    contextFrom: ['facts', 'affidavit'] },
-  { id: 'stay_application', document: 'stay', title: 'Application for stay', source: 'model', requiresFacts: true,
-    contextFrom: ['facts', 'grounds', 'prayer'] },
-  { id: 'stay_affidavit', document: 'stay', title: 'Affidavit in support of the stay application', source: 'model',
-    requiresFacts: true, contextFrom: ['facts', 'grounds', 'stay_application'] },
-]
+// follows it so a shared numbering group lists its sections in reading order. The rows are the version 1 definitions
+// themselves, so the catalogue and the definitions can never drift apart.
+export const SECTION_CATALOGUE: readonly SectionSpec[] = catalogueOf(V1_DEFINITIONS)
 
 const specOf = (sectionId: SectionId): SectionSpec | undefined => SECTION_CATALOGUE.find((s) => s.id === sectionId)
 
@@ -111,8 +98,9 @@ const authoritiesFor = (m: MatterBodyV1, passageText: PassageText): PromptAuthor
 }
 
 // Verification and both affidavits are sworn. Their own paragraphs come from the model, which states no basis, so
-// a paragraph with no confirmed fact behind it stays unsworn until the advocate states one.
-const SWORN_SECTIONS: ReadonlySet<SectionId> = new Set(['verification', 'affidavit', 'stay_affidavit'])
+// a paragraph with no confirmed fact behind it stays unsworn until the advocate states one. The set is read from the
+// version 1 definitions, so a section marked sworn there is sworn here.
+export const SWORN_SECTIONS: ReadonlySet<SectionId> = new Set(swornSectionsOf(V1_DEFINITIONS))
 
 // Verification is sworn: every paragraph it reads into itself needs a basis the advocate chose. A missing basis is
 // an error, never something this module fills in. A sworn section's own drafted paragraphs are held to the rule

@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { exportGate } from './exportGate'
+import { messageFor } from './messages'
 import { stripUnlisted } from './citations'
 import type { AnnexureReport, ExportGateInput, ExportGateItemId } from './export'
 import type { CourtTemplateV1, DefectCheck, IndexColumnKey } from './courtFormat'
 import type { Basis, ChronologyEntry, MatterBodyV1, Paragraph, SectionDraft, SectionId } from './matter'
 
 const ORDER: ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures', 'details_missing',
-  'sections_missing', 'format_unconfirmed', 'import_pending', 'registry_defects', 'template_invalid',
+  'sections_missing', 'format_unconfirmed', 'import_pending', 'registry_defects', 'doctype_unknown', 'template_invalid',
   'refs_missing', 'token_unknown', 'placeholder_left']
 const AT = '2099-01-01T00:00:00Z'
 // A made-up template: the gate only needs a valid one, never its values.
@@ -101,6 +102,20 @@ describe('exportGate', () => {
     expect(item(g, 'template_invalid')?.status).toBe('block')
     expect(g.canExport).toBe(false)
     expect(g.blockedBy).toEqual(['template_invalid'])
+  })
+
+  it('a type this build does not know has an item of its own, and the template is left alone', () => {
+    const g = exportGate(input({ documentId: 'frobnicate_filing' }))
+    expect(g.canExport).toBe(false)
+    expect(item(g, 'doctype_unknown')?.status).toBe('block')
+    expect(item(g, 'doctype_unknown')?.detail).toEqual(['frobnicate_filing'])
+    // No template is at fault: choosing another one cannot help, so that item is not raised.
+    expect(item(g, 'template_invalid')?.status).toBe('pass')
+    expect(g.blockedBy).toEqual(['doctype_unknown'])
+    // The message says what to do about an old app, not what to do about a template.
+    expect(messageFor('doctype_unknown'))
+      .toBe('This app version does not know this document type. Update the app, then open the draft again.')
+    expect(messageFor('doctype_unknown')).not.toBe(messageFor('template_invalid'))
   })
 
   it('annexure gaps, unconfirmed format and defect checks only warn', () => {

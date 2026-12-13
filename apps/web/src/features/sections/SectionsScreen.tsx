@@ -5,7 +5,12 @@ import type { SectionsScreenProps } from '../../contract';
 import { tabIndexOf, tabStop } from '../../app/tabKeys';
 import { SectionCard } from './SectionCard';
 
-const documents: readonly { id: DocumentId; label: string }[] = [
+/** One document tab: the document and the words the tab shows. */
+export interface DocumentChoice { id: DocumentId; label: string }
+
+// The two documents version 1 had, kept exactly as they were. The workspace passes the documents of the draft's own
+// definition instead; a screen without them still draws the version 1 pair.
+const V1_DOCUMENTS: readonly DocumentChoice[] = [
   { id: 'petition', label: 'Petition' },
   { id: 'stay', label: 'Stay application' },
 ];
@@ -54,7 +59,8 @@ export const SectionsScreen = ({
   onApprove,
   onAnalyzeContradictions,
   onSetBasis,
-}: SectionsScreenProps & SectionsScreenInstructionProps) => {
+  documents = V1_DOCUMENTS,
+}: SectionsScreenProps & SectionsScreenInstructionProps & { documents?: readonly DocumentChoice[] }) => {
   // Catalogue order is the order on the page: filter, never sort.
   const shown = catalogue.filter((spec) => spec.document === document);
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});

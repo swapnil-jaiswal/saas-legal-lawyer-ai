@@ -1,0 +1,104 @@
+// Contract for the phases after version 1: a document type as data. Planner-owned: no piece edits this file.
+// A DocTypeDefinition says everything a kind of filing needs: its forum, its sides and their role names, its sections
+// in order (who writes each, which are sworn and required), the filing layout with its standard parts, the questions
+// it asks, the date fields it shows and its default numbering. Code reads definitions; no definition lives in code
+// outside packages/core/src/doctypes/.
+//
+// Version 1 becomes two definitions with ids 'petition' and 'stay' (the DocumentId values stored matters, the export
+// gate and the release check already use), and their output must stay byte for byte what version 1 prints.
+// Every other definition is a neutral placeholder: confirmed is false, titles and labels are plain descriptions, and no
+// court-specific format value, legal wording, statutory period or prompt text is in it.
+import type { InterviewKey, PartyRole } from './matter'
+import type { StandardPartId } from './export'
+import type { NumberStyle } from './numbering'
+
+/** lower_snake_case, 1 to 40 characters, a letter first: /^[a-z][a-z0-9_]{0,39}$/. 'petition' and 'stay' are v1. */
+export type DocTypeId = string
+/** A section's key inside a matter. Same pattern as DocTypeId. The v1 keys are exactly the v1 SectionId values. */
+export type SectionKey = string
+export const DOC_KEY_PATTERN = /^[a-z][a-z0-9_]{0,39}$/
+
+export type ForumKind = 'high_court' | 'district_court' | 'tribunal' | 'appellate_court' | 'no_forum'
+export type DocFamily = 'petition' | 'application' | 'notice' | 'pleading' | 'affidavit' | 'appeal'
+
+/** One side of the matter as this document names it. role is the register role it maps to; label is the screen name. */
+export interface DocPartySide { role: PartyRole; label: string }
+
+export interface DocSectionDef {
+  key: SectionKey
+  title: string                       // screen title; the printed heading still comes from the court template
+  source: 'code' | 'model'            // 'code' sections are built by the app and never sent to a model
+  sworn: boolean                      // sworn sections need a basis for every paragraph (v1 rule in sections.ts)
+  required: boolean                   // the export gate names it when empty
+  requiresFacts: boolean
+  contextFrom: readonly SectionKey[]  // keys of this definition, or of its parent definition
+}
+
+/** One place in the filing order. Same meaning as the private Slot of buildDocument.ts, with `required` read from the
+ * section definition instead of being repeated here. */
+export type DocSlot =
+  | { kind: 'part'; part: StandardPartId; sectionId: SectionKey | null; component?: 'index' | 'memoOfParties' }
+  | { kind: 'model'; section: SectionKey }
+  | { kind: 'list_of_dates' }
+  | { kind: 'earlier_proceedings' }
+  | { kind: 'alternative_remedy' }
+
+/** interviewKey: the v1 interview question this reuses, or null for a question of this type only. */
+export interface DocQuestion { key: string; label: string; interviewKey: InterviewKey | null }
+
+/** A date the advocate types. The app shows the field and never computes a period or a last day from it. */
+export interface DateFieldDef { key: string; label: string; required: boolean }
+
+/** Default numbering for a section the court template has no rule for. The template always wins. */
+export interface DocNumberingRule { group: string; style: NumberStyle }
+
+export interface DocTypeDefinition {
+  kind: 'arzi-doctype'
+  version: 1
+  id: DocTypeId
+  title: string
+  family: DocFamily
+  forum: ForumKind
+  confirmed: boolean                  // false: a neutral placeholder no advocate has checked; the screen says so
+  parent: DocTypeId | null            // a document filed with another one (v1: 'stay' has parent 'petition')
+  parties: readonly DocPartySide[]    // in display order; at most one side per role
+  sections: readonly DocSectionDef[]  // in document order
+  layout: readonly DocSlot[]          // filing order, standard parts included
+  questions: readonly DocQuestion[]
+  dateFields: readonly DateFieldDef[]
+  limitationCheck: boolean            // true: show LIMITATION_NOTICE_KEY beside the date fields
+  numbering: Readonly<Record<SectionKey, DocNumberingRule>>
+}
+
+/** The section catalogue row version 1 uses (SectionSpec), with a string document id. */
+export interface DocSectionSpec { id: SectionKey; document: DocTypeId; title: string; source: 'code' | 'model';
+  requiresFacts: boolean; contextFrom: SectionKey[] }
+
+/** The slot shape buildDocument.ts uses today, `required` included, so the wiring piece can swap its constants. */
+export type ResolvedSlot =
+  | { kind: 'part'; part: StandardPartId; sectionId: SectionKey | null; component?: 'index' | 'memoOfParties' }
+  | { kind: 'model'; section: SectionKey; required: boolean }
+  | { kind: 'list_of_dates' }
+  | { kind: 'earlier_proceedings' }
+  | { kind: 'alternative_remedy' }
+
+export type DefinitionCheck = { ok: true; definition: DocTypeDefinition } | { ok: false; errors: string[] }
+export interface DocTypeRegistry { definitions: readonly DocTypeDefinition[]; rejected: { index: number; errors: string[] }[] }
+
+// doctypeRegistry.ts
+// Error strings: `invalid doctype: <path> (<why>)`, the same form as courtTemplate.ts. Never throws on bad data.
+export type ValidateDefinitionFn = (raw: unknown) => DefinitionCheck
+// Validates each; a later definition with an id already taken is rejected with `invalid doctype: id (repeated id)`.
+// A definition whose parent is not in the list is rejected with `invalid doctype: parent (unknown parent)`.
+export type BuildRegistryFn = (raws: readonly unknown[]) => DocTypeRegistry
+export type DefinitionByIdFn = (registry: DocTypeRegistry, id: DocTypeId) => DocTypeDefinition | null
+export type CatalogueOfFn = (definitions: readonly DocTypeDefinition[]) => DocSectionSpec[]
+export type ResolveSlotsFn = (definition: DocTypeDefinition) => ResolvedSlot[]
+export type RequiredSectionsOfFn = (definition: DocTypeDefinition) => SectionKey[]
+export type SwornSectionsOfFn = (definitions: readonly DocTypeDefinition[]) => SectionKey[]
+export type StandardPartsOfFn = (definition: DocTypeDefinition) => StandardPartId[]
+
+/** The message key the date fields show when limitationCheck is true. Its text lives in the i18n catalogue. */
+export const LIMITATION_NOTICE_KEY = 'doctype.limitation_notice' as const
+/** The badge key every definition with confirmed false shows. */
+export const UNCONFIRMED_BADGE_KEY = 'doctype.unconfirmed' as const

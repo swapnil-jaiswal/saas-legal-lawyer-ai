@@ -66,7 +66,8 @@ export interface CourtTemplateV1 {
   // numbering map (so the screen and the file agree) and prints without one.
   numbering: Partial<Record<SectionId, { group: string; style: NumberStyle; prefix: string; suffix: string;
     lastUnnumbered?: boolean }>>;
-  sectionTitles: Partial<Record<SectionId, string>>;       // headings printed in the file; omitted: no heading
+  sectionTitles: Partial<Record<SectionId, string>>;       // headings printed in the file; the definition's own
+                                                          // title when omitted, an empty string for no heading
   causeTitle: { courtLines: readonly string[]; caseNumberLine: string; versus: string; petitionerLabel: string;
     respondentLabel: string; proformaLabel: string; align: BlockAlign; partyLayout?: PartyLayout };
   // The optional blocks are absent from a template written before them: such a template prints none of these lines. The
