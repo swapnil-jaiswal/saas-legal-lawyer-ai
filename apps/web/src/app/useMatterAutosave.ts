@@ -18,6 +18,11 @@
 // refused the copy moved or was deleted meanwhile, and the loop makes a new one. flush() therefore never answers
 // true on the strength of a snapshot alone.
 //
+// A copy the store refuses to prove, while that copy itself still holds the words this tab wrote into it, is a copy
+// of the advocate's words all the same. Such a copy is named with the app's own line for a copy, so the words typed
+// here are never left in a copy that no line on the screen mentions; the notice beside it says only that the change
+// was not saved. Where the copy cannot be read back at all, nothing is claimed about it.
+//
 // An answer that arrives late for one version is written into the copy that holds its words only while that copy is
 // exactly the record this tab wrote itself: its own version vector, nothing newer. Another editor may have changed
 // the copy after it was made (an amount corrected there while an answer made from the old one is still running), so
@@ -257,11 +262,12 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
      * this tab remembers of a copy proves nothing, because another tab may have changed or deleted it meanwhile. Such
      * a copy is left alone and a new one is made. `alongside` runs before the last look; `take` runs in the same turn
      * as the conditional write that proves the words are live, and text typed while that write waits is written into
-     * the copy on the next turn instead of being replaced on screen. Null: it could not be stored; the record that was
-     * already saved is never touched here.
+     * the copy on the next turn instead of being replaced on screen. `held` names the copy whose proof write the store
+     * refused while the words it holds are still there: the words are then in a copy of their own, even though the
+     * save did not land. Null: it could not be stored; the record that was already saved is never touched here.
      */
     const keepEditorVersion = async (from: DraftRecord, alongside: () => Promise<void>,
-      take: (kept: DraftRecord) => void): Promise<DraftRecord | null> => {
+      take: (kept: DraftRecord) => void, held: (copy: DraftRecord) => void): Promise<DraftRecord | null> => {
       try {
         let copy = copiedRef.current;
         if (copy !== null && !sameBody(copy.body, bodyOf(matterRef.current))) copy = null;
@@ -295,7 +301,12 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
             const after = await store.get(stored.meta.id);
             const untouched = after !== null && !after.meta.deleted && sameBody(after.body, stored.body)
               && sortedJson(after.meta.versions) === sortedJson(stored.meta.versions);
-            if (untouched) return null;
+            if (untouched) {
+              // The copy stands in the store with these words: only the proof write was refused. The words are in a
+              // copy of their own, so a copy that holds them is named rather than the save being called nothing.
+              held(after);
+              return null;
+            }
             copy = null;
             continue;
           }
@@ -314,6 +325,22 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
       } catch {
         return null;
       }
+    };
+
+    /**
+     * Words that could not be stored as the draft's own may still stand in a copy of their own: the store refused the
+     * copy's proof write while the copy itself stayed as this tab wrote it. Such a copy is named with the line the
+     * app already has for a copy, and the notice says only that the change was not saved. With no such copy the
+     * notice is the one for a copy that could not be written.
+     */
+    const sayNotSaved = (copy: DraftRecord | null): void => {
+      if (copy !== null && sameBody(copy.body, bodyOf(matterRef.current))) {
+        setConflictCopyId(copy.meta.id);
+        linesRef.current.set(lineRef.current, copy.meta.id);
+        setNotice(AUTOSAVE_FAILED);
+        return;
+      }
+      setNotice(AUTOSAVE_COPY_FAILED);
     };
 
     setSaving(true);
@@ -389,6 +416,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
         if (fresh === null || fresh.meta.deleted) {
           // A tombstone, or no record at all: nothing here may be written over a deleted draft, and the text on
           // screen must not die with it. It is kept as one new draft, and the editor goes on with that copy.
+          let named: DraftRecord | null = null;
           const kept = await keepEditorVersion(fresh ?? base, async () => undefined, (copy) => {
             // The same words go on under another id, so a late answer still belongs to them. It is this editor's
             // own draft from here, so the fields beside the body follow the words onto it.
@@ -396,11 +424,11 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
             setMovedToCopy(true);
             setNotice(DRAFT_GONE);
             pendingRef.current = false;
-          });
+          }, (copy) => { named = copy });
           if (kept === null) {
-            // The copy could not be written: nothing was overwritten, the text on screen stays pending and the
-            // workspace keeps itself open.
-            setNotice(AUTOSAVE_COPY_FAILED);
+            // Nothing was overwritten, the text on screen stays pending and the workspace keeps itself open. A copy
+            // the store already holds is named, so no word of the advocate's sits in a copy nobody names.
+            sayNotSaved(named);
             pendingRef.current = true;
             return false;
           }
@@ -419,13 +447,14 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
           };
           if (sameBody(bodyOf(matterRef.current), base.body)) close();
           else {
+            let named: DraftRecord | null = null;
             const kept = await keepEditorVersion(base, async () => undefined, (copy) => {
               linesRef.current.set(lineRef.current, copy.meta.id);
               setConflictCopyId(copy.meta.id);
               close();
-            });
+            }, (copy) => { named = copy });
             if (kept === null) {
-              setNotice(AUTOSAVE_COPY_FAILED);
+              sayNotSaved(named);
               pendingRef.current = true;
               return false;
             }
@@ -452,6 +481,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
         // the one conflict copy. The editor then goes on with fresh, and the workspace says which text is which.
         // A third save may land while the copy is written: the editor goes on with the newest readable record.
         let current = fresh;
+        let named: DraftRecord | null = null;
         const kept = await keepEditorVersion(fresh, async () => {
           const again = await store.get(targetId);
           if (again !== null && !again.meta.deleted && readMatter(again.body).ok) current = again;
@@ -463,10 +493,11 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
           adopt(current, false);
           setNotice(null);
           pendingRef.current = false;
-        });
+        }, (copy) => { named = copy });
         if (kept === null) {
-          // fresh is untouched, the text on screen stays pending and the editor stays open.
-          setNotice(AUTOSAVE_COPY_FAILED);
+          // fresh is untouched, the text on screen stays pending and the editor stays open. A copy the store holds
+          // the words in is named, so the words typed here are not left in a copy nobody is told about.
+          sayNotSaved(named);
           pendingRef.current = true;
           return false;
         }

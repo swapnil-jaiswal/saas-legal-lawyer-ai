@@ -371,6 +371,17 @@ const factDates = (texts: readonly string[]): ParsedDate[] =>
 // distances, pages and annexure numbers alone. 'thousand' and 'K' are money only beside a money mark, so
 // '5 thousand people' and 'Model K2' stay prose.
 //
+// A trailing '/-' is the mark of a sum only where the figure beside it is a sum: 'a fee of 1,20,000/-', 'paid 500/-',
+// 'Rs. 45/-' and 'शुल्क ५००/-' are money. After a word that names a number — 'No.', 'number', 'नं.', 'संख्या' — the
+// '/-' closes the number instead ('Khasra No. 123/-', 'O.S. No. 100/- of 2031', 'House No. 45/-A',
+// 'वाद संख्या १००/-'), and the figure is no sum at all. Where the text leaves it uncertain, no sum is read: a
+// paragraph kept whole is a smaller fault than one dropped for a number that was never money.
+//
+// A lakh or crore figure with no money word of its own is a sum only where nothing after it names another thing:
+// the 'lakh' of 'over 1 lakh people', '2 lakh square feet', '1.5 lakh litres' and 'एक लाख लोग' counts people, area
+// or volume, while 'compensation of 5 lakh', 'a loan of 2 crore' and '५ लाख का मुआवज़ा' are money. A word that joins
+// or points on ('was', 'in', 'का') names no thing, so the money reading stands; a word that names something does.
+//
 // A minus is a sign of direction, not of size: '₹-5,000' is read as the sum of 5,000, so a refund written that way is
 // judged by the same value as a payment written '₹5,000', and only a different figure is ever asked about.
 interface ParsedAmount { paise: number; text: string }
@@ -479,10 +490,89 @@ const readGroup = (text: string, tokens: readonly Token[], at: number): Group | 
   return { value, first: at, last, big }
 }
 
+// The words that name a number rather than a sum. A figure written after one of them is a serial or a survey number,
+// and the '/-' an advocate writes after it closes the number the way 'No.' opened it. Folded like every other word.
+const NUMBER_NAME_WORDS: readonly string[] = [
+  'no', 'nos', 'number', 'numbers', 'नं', 'नंबर', 'नम्बर', 'संख्या', 'क्रमांक',
+]
+const NUMBER_NAME = new Set(NUMBER_NAME_WORDS.map((word) => plainForReading(word).toLowerCase()))
+
+// Words that join, point on or weigh a figure and name nothing by themselves. A lakh figure followed by one of these
+// is still money ('compensation of 5 lakh was paid', '1 lakh 25 thousand in all'); a lakh figure followed by any
+// other word counts that thing ('1 lakh people', '2 lakh square feet', '1.5 lakh litres') and is no sum.
+const NAMING_NONE: readonly string[] = [
+  // Articles, determiners, pronouns.
+  'a', 'an', 'the', 'this', 'that', 'these', 'those', 'each', 'every', 'some', 'any', 'no', 'all', 'both', 'either',
+  'neither', 'such', 'another', 'same', 'own', 'it', 'they', 'he', 'she', 'we', 'you', 'i', 'them', 'him', 'her', 'us',
+  'its', 'their', 'his', 'our', 'your', 'my', 'mine', 'theirs', 'ours', 'yours', 'who', 'whom', 'whose', 'which',
+  'what', 'someone', 'something', 'anyone', 'anything', 'everyone', 'everything', 'nothing', 'nobody', 'none',
+  // Prepositions.
+  'of', 'in', 'on', 'at', 'to', 'for', 'from', 'by', 'with', 'without', 'within', 'into', 'onto', 'upon', 'under',
+  'over', 'above', 'below', 'beneath', 'beside', 'besides', 'between', 'among', 'amongst', 'during', 'before', 'after',
+  'against', 'about', 'around', 'through', 'throughout', 'across', 'along', 'behind', 'beyond', 'despite', 'except',
+  'inside', 'outside', 'past', 'per', 'since', 'till', 'until', 'via', 'towards', 'toward', 'amid', 'amidst',
+  'regarding', 'concerning', 'respecting', 'versus', 'vs', 'than', 'like', 'off', 'out', 'up', 'down', 'near',
+  // Conjunctions and linkers.
+  'and', 'or', 'nor', 'but', 'so', 'yet', 'because', 'as', 'if', 'though', 'although', 'while', 'whereas', 'when',
+  'whenever', 'unless', 'whether', 'then', 'else', 'plus', 'namely',
+  // Auxiliaries, modals and the verbs pleadings use beside a sum.
+  'is', 'was', 'were', 'are', 'am', 'be', 'been', 'being', 'has', 'have', 'had', 'having', 'do', 'does', 'did', 'done',
+  'will', 'would', 'shall', 'should', 'may', 'might', 'must', 'can', 'could', 'ought', 'remain', 'remains', 'remained',
+  'remaining', 'stand', 'stands', 'stood', 'come', 'comes', 'came', 'give', 'gives', 'gave', 'given', 'go', 'goes',
+  'went', 'gone', 'lie', 'lies', 'lay', 'follow', 'follows', 'followed', 'include', 'includes', 'included', 'mean',
+  'means', 'meant', 'exceed', 'exceeds', 'exceeded', 'reach', 'reaches', 'reached', 'total', 'totals', 'totalled',
+  'add', 'adds', 'added', 'pay', 'pays', 'paid', 'receive', 'receives', 'received', 'spend', 'spent', 'worth',
+  // Adverbs and other words that weigh or point without naming a thing.
+  'not', 'only', 'also', 'too', 'just', 'even', 'still', 'already', 'again', 'once', 'twice', 'thrice',
+  'approximately', 'roughly', 'nearly', 'almost', 'more', 'less', 'most', 'least', 'much', 'many', 'few', 'little',
+  'enough', 'entirely', 'fully', 'partly', 'wholly', 'here', 'there', 'now', 'where', 'why', 'how', 'very', 'quite',
+  'rather', 'indeed', 'perhaps', 'probably', 'certainly', 'respectively', 'together', 'alone', 'instead', 'therefore',
+  'however', 'moreover', 'furthermore', 'accordingly', 'hence', 'thus', 'thereof', 'therein', 'thereon', 'thereafter',
+  'aforesaid', 'said', 'same', 'such', 'etc',
+  // Hindi: the postpositions, copulas, participles and quantifiers that stand beside a figure.
+  'का', 'की', 'के', 'में', 'से', 'को', 'पर', 'तक', 'और', 'या', 'अथवा', 'व', 'एवं', 'भी', 'ही', 'तो', 'नहीं',
+  'है', 'हैं', 'था', 'थी', 'थे', 'हो', 'होगा', 'होगी', 'होगे', 'हुआ', 'हुई', 'हुए', 'गया', 'गई', 'गए', 'दिया', 'दिए',
+  'दी', 'लिया', 'लिए', 'ली', 'किया', 'किए', 'कर', 'करने', 'करके', 'जो', 'कि', 'क्योंकि', 'अगर', 'यदि', 'जब', 'तब',
+  'बाद', 'पहले', 'साथ', 'बीच', 'लगभग', 'करीब', 'तकरीबन', 'अनुमानित', 'प्रति', 'बराबर', 'मात्र', 'सिर्फ', 'केवल', 'भर',
+  'अपने', 'अपना', 'अपनी', 'इस', 'उस', 'यह', 'वह', 'ये', 'वे', 'इन', 'उन', 'कोई', 'कुछ', 'सभी', 'सब', 'हर', 'प्रत्येक',
+  'दोनों', 'बहुत', 'कम', 'ज्यादा', 'अधिक', 'कुल', 'समेत', 'सहित', 'तथा',
+]
+const NAMES_NOTHING = new Set(NAMING_NONE.map((word) => plainForReading(word).toLowerCase()))
+
 interface Span { start: number; end: number; value: number }
 
+// True when the figure closes a number that a word named a step or two before it: 'No. 45/-', 'number is 12/-',
+// 'नं. ४५/-', 'संख्या १००/-'. Only a joining word may stand between the two ('is', 'was'); any word that names
+// something ends the search, so the 'fee' of 'the number of shares is 500/-' is never a name for the figure.
+const namedNumber = (text: string, tokens: readonly Token[], at: number): boolean => {
+  let cursor = at - 1
+  for (let step = 0; step < 3; step += 1) {
+    const token = tokens[cursor]
+    const next = tokens[cursor + 1]
+    if (token === undefined || next === undefined || token.kind !== 'word') return false
+    if (/[\p{L}\p{N}]/u.test(text.slice(token.end, next.start))) return false
+    const name = plainForReading(token.text).toLowerCase()
+    if (NUMBER_NAME.has(name)) return true
+    if (!NAMES_NOTHING.has(name)) return false
+    cursor -= 1
+  }
+  return false
+}
+
+// True when the word written straight after the group names a thing of its own ('people', 'square', 'litres',
+// 'लोग'). Only a lakh or crore figure with no money mark of its own is weighed this way, and only by the word
+// written directly after it: a comma, a full stop or any other token between them ends the question.
+const namesAnotherThing = (text: string, tokens: readonly Token[], at: number): boolean => {
+  const figure = tokens[at]
+  const after = tokens[at + 1]
+  if (figure === undefined || after === undefined || after.kind !== 'word') return false
+  if (!adjacent(text, figure, after)) return false
+  return !NAMES_NOTHING.has(plainForReading(after.text).toLowerCase())
+}
+
 // Every sum the text states. A money mark beside a figure, or a lakh or a crore scale word, is what makes a figure an
-// amount; the mark before a sum is part of it, so a row is quoted back the way it was written.
+// amount; the mark before a sum is part of it, so a row is quoted back the way it was written. A trailing '/-' that
+// closes a named number is no mark, and a lakh figure that counts a thing is no sum.
 const amountSpans = (text: string): Span[] => {
   const tokens = tokensOf(text)
   const spans: Span[] = []
@@ -498,8 +588,16 @@ const amountSpans = (text: string): Span[] => {
     const markBefore = before !== undefined && before.kind === 'money'
       && /^\s*-?\s*$/.test(text.slice(before.end, first.start)) ? before : undefined
     const markAfter = after !== undefined && after.kind === 'money' && adjacent(text, last, after) ? after : undefined
-    if (markBefore === undefined && markAfter === undefined && !group.big) continue
-    spans.push({ start: markBefore?.start ?? first.start, end: markAfter?.end ?? last.end, value: group.value })
+    // The '/-' of 'Khasra No. 123/-' closes the number, and a lakh that counts people is no sum.
+    const closingSlash = markAfter !== undefined && markAfter.text === '/-'
+      && namedNumber(text, tokens, group.first)
+    const counted = group.big && namesAnotherThing(text, tokens, group.last)
+    if (markBefore === undefined && (markAfter === undefined || closingSlash) && !(group.big && !counted)) continue
+    spans.push({
+      start: markBefore?.start ?? first.start,
+      end: markAfter !== undefined && !closingSlash ? markAfter.end : last.end,
+      value: group.value,
+    })
   }
   return spans
 }
