@@ -75,6 +75,9 @@ export type MatterBodyV1 = {            // a type alias, not an interface, so it
   // themselves: they are never printed, never block a download and never leave the browser. Absent on a matter that
   // has none, so every matter saved before this field opens and saves exactly as it was.
   filingChecks?: string[];
+  // The same, for the stay application of a petition draft. The two documents are filed separately, so each keeps its
+  // own ticks: a point ticked for the petition is never shown on the stay. Absent on a matter whose stay has none.
+  stayFilingChecks?: string[];
 };
 // Unmasked here; the browser masks it with maskDeep only via the shared outgoing body builder:
 export interface PromptMatter { parties: { name: string; role: PartyRole; description: string }[];

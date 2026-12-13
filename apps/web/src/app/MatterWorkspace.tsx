@@ -556,6 +556,9 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   // The fixed messages of the core (messages.ts), in the interface language: the annexure checks and the fallback note.
   const message = useMessage();
   const documentChoices = useMemo(() => documentsFor(docType, t), [docType, t]);
+  // The stay application of a petition draft is the one other file of the same draft: it keeps its own before-filing
+  // ticks. Any other type's one document, including a draft filed as a stay application, keeps them in filingChecks.
+  const stayDocument = document === 'stay' && docType === 'petition';
   metaWanted.current = { docType: chosenType ?? matter.docTypeId ?? null, court: (matter.caseDetails?.court ?? '').trim() };
   // The paper choice lives in DraftMeta, so it follows the draft and is never lost by a tab change.
   const [paperSize, setPaperSize] = useState<PaperSize>(initial.meta.paperSize);
@@ -774,7 +777,9 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
 
   const exporter = useExport({
     matter: printedMatter, title: initial.meta.title, labels, documentId: document, onDocument: setDocument,
-    paperSize, onPaperSize, citationGate: authorities.gate, importPending: importer.open,
+    // The citation result of the file this screen is about, never the whole matter: a citation that stands only in
+    // the other document of a petition draft is no reason to stop this download. The tab keeps its own view.
+    paperSize, onPaperSize, citationGate: authorities.gateFor(document), importPending: importer.open,
     now, newId, onBackup: () => setBackupNote(true), steps: exportSteps,
   });
 
@@ -1168,12 +1173,16 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
               ) : null}
             </div>
           )}
-          {/* A reminder of what to check before filing, above the checks that can hold the file back. It stores its
-              ticks through this workspace's own edit, and it blocks nothing. */}
+          {/* A reminder of what to check before filing, above the checks that can hold the file back. The ticks belong
+              to the document chosen in Export: the petition keeps its own and the stay application of a petition draft
+              keeps its own, so a point ticked for one file is never shown on the other. It stores them through this
+              workspace's own edit, and it blocks nothing. */}
           <FilingChecklistPanel
             docTypeId={docType}
-            checked={matter.filingChecks ?? []}
-            onChange={(next) => edit({ ...matter, filingChecks: next })}
+            checked={(stayDocument ? matter.stayFilingChecks : matter.filingChecks) ?? []}
+            onChange={(next) => edit(stayDocument
+              ? { ...matter, stayFilingChecks: next }
+              : { ...matter, filingChecks: next })}
           />
           {exporter.pageNotes.map((note) => <p key={note} role="status">{note}</p>)}
           {/* A version 1 document keeps the panel it always had. A draft of another type has no document switch: its

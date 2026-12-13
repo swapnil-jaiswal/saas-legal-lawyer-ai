@@ -104,4 +104,54 @@ describe('the before-filing checklist in the workspace', () => {
     const panel = screen.getByRole('region', { name: 'Before filing' });
     for (const box of within(panel).getAllByRole('checkbox')) expect(box).not.toBeChecked();
   });
+
+  it('keeps the ticks of the petition and of the stay application apart, showing the document chosen in Export', async () => {
+    const { rows } = mount(matter());
+    await tick(10);
+    fireEvent.click(screen.getByRole('tab', { name: 'Export' }));
+    await tick(10);
+
+    const items = filingChecklistFor('petition');
+    const panel = () => within(screen.getByRole('region', { name: 'Before filing' }));
+    const boxes = () => panel().getAllByRole('checkbox');
+    // Two points ticked for the petition.
+    fireEvent.click(boxes()[0]!);
+    await tick(1500);
+    fireEvent.click(boxes()[1]!);
+    await tick(1500);
+    expect(bodyOf(rows)?.filingChecks).toEqual([items[0]!.id, items[1]!.id]);
+
+    // The stay application is a separate file, so it starts with none of them.
+    fireEvent.change(screen.getByLabelText('Document'), { target: { value: 'stay' } });
+    await tick(10);
+    for (const box of boxes()) expect(box).not.toBeChecked();
+    fireEvent.click(boxes()[2]!);
+    await tick(1500);
+    expect(bodyOf(rows)?.stayFilingChecks).toEqual([items[2]!.id]);
+    expect(bodyOf(rows)?.filingChecks).toEqual([items[0]!.id, items[1]!.id]);
+
+    // Back on the petition, its own ticks are still the two it had.
+    fireEvent.change(screen.getByLabelText('Document'), { target: { value: 'petition' } });
+    await tick(10);
+    expect(boxes()[0]).toBeChecked();
+    expect(boxes()[1]).toBeChecked();
+    expect(boxes()[2]).not.toBeChecked();
+  });
+
+  it('opens a matter whose stay ticks were stored with them on the stay alone', async () => {
+    const items = filingChecklistFor('petition');
+    mount(matter({ filingChecks: [items[0]!.id], stayFilingChecks: [items[4]!.id] }));
+    await tick(10);
+    fireEvent.click(screen.getByRole('tab', { name: 'Export' }));
+    await tick(10);
+
+    const panel = () => within(screen.getByRole('region', { name: 'Before filing' }));
+    expect(panel().getAllByRole('checkbox')[0]).toBeChecked();
+    expect(panel().getAllByRole('checkbox')[4]).not.toBeChecked();
+
+    fireEvent.change(screen.getByLabelText('Document'), { target: { value: 'stay' } });
+    await tick(10);
+    expect(panel().getAllByRole('checkbox')[0]).not.toBeChecked();
+    expect(panel().getAllByRole('checkbox')[4]).toBeChecked();
+  });
 });

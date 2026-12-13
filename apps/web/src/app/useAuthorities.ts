@@ -27,7 +27,9 @@
 // each judgment once and nothing of that text outlives the visit.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { IsoDate, IsoDateTime } from '@arzi/core/types';
-import type { MatterBodyV1 } from '@arzi/core/matter';
+import type { DocumentId, MatterBodyV1 } from '@arzi/core/matter';
+import { sectionsOf } from '@arzi/core/printedTexts';
+import { revisionInForce } from '@arzi/core/sections';
 import type {
   Authority,
   AuthorityEntry,
@@ -94,6 +96,8 @@ export interface Authorities {
   passagesLoaded: boolean;
   states: ReadonlyMap<string, ConfirmationState>;
   gate: DownloadGate;
+  /** What the citation check says about the texts ONE document prints: the result that file's export gate may use. */
+  gateFor(document: DocumentId): DownloadGate;
   /** What this session made of each marked passage, by `authorityId#passageId`. */
   passageReads: ReadonlyMap<string, PassageRead>;
   viewer: { authorityId: string | null; status: ViewerStatus; text: string | null };
@@ -441,6 +445,19 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     return markers + plain;
   }, [occurrences, entries, matter]);
 
+  // The section each paragraph in force stands in, read the way allParagraphs reads them: the first section that holds
+  // the id. A citation is placed in one document's text by the section it stands in, so the export gate of one file
+  // never reads the paragraphs of the other file.
+  const sectionOfParagraph = useMemo((): ReadonlyMap<string, string> => {
+    const where = new Map<string, string>();
+    for (const [sectionId, draft] of Object.entries(matter.sections)) {
+      for (const paragraph of revisionInForce(draft)?.paragraphs ?? []) {
+        if (!where.has(paragraph.id)) where.set(paragraph.id, sectionId);
+      }
+    }
+    return where;
+  }, [matter]);
+
   // A digest is never computed twice for the same text in one session: the checks, the fingerprints and the
   // prints all ask for the same few strings, and a hash is the slowest thing here.
   const digests = useRef<Map<string, Promise<string>>>(new Map());
@@ -628,6 +645,31 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
   const gate = useMemo(() => (live === null
     ? downloadGate(displayChecks, NO_STATES, unlistedRemaining, occurrences)
     : live.gate), [live, displayChecks, unlistedRemaining, occurrences]);
+
+  /**
+   * The citation result one document's export gate may use: the same rules as the tab's own gate, read over the texts
+   * this file prints and the check reads. That is exactly the paragraphs of the sections the document's own filing
+   * order holds (printedTexts.sectionsOf); every other section belongs to another file of the same matter, and a
+   * citation standing only there is no reason to stop this download. A citation in a text both files print (parties,
+   * case details, annexures, dates) is left to the export gate, which reads printedTexts per document, so nothing the
+   * file really prints escapes the check. The Authorities tab keeps the matter-wide `gate`.
+   */
+  const gateFor = useCallback((document: DocumentId): DownloadGate => {
+    const printedHere = new Set<string>(sectionsOf(document));
+    const holds = (paragraphId: string): boolean =>
+      printedHere.has(sectionOfParagraph.get(paragraphId) ?? '');
+    const mine = occurrences.filter((occurrence) => holds(occurrence.paragraphId));
+    // A marker the list does not back counts for this file, exactly as it does for the whole matter.
+    const known = new Set(entries.map((entry) => entry.authority.id));
+    const markers = mine.filter((occurrence) => !known.has(occurrence.authorityId)).length;
+    // A listed citation left standing as plain text counts too, in the same texts.
+    const listed = entries.map((entry) => entry.authority);
+    const plain = allParagraphs(matter).reduce((sum, paragraph) => (holds(paragraph.id)
+      ? sum + stripUnlisted(paragraph.text, listed, matter.earlierProceedingRefs).blocking : sum), 0);
+    const keys = new Set(mine.map((occurrence) => occurrence.key));
+    const rows = displayChecks.filter((row) => keys.has(row.occurrence.key));
+    return downloadGate(rows, states, markers + plain, mine);
+  }, [entries, matter, occurrences, sectionOfParagraph, displayChecks, states]);
 
   /** The read state of the passage a key points at, from this session. */
   const readStateOf = useCallback((key: string): PassageRead => {
@@ -1009,6 +1051,7 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     passagesLoaded: passages.loaded,
     states,
     gate,
+    gateFor,
     passageReads: reads,
     viewer,
     search,
