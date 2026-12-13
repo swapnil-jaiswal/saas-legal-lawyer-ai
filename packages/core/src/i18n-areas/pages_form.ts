@@ -4,7 +4,7 @@ import type { UiCatalogue } from '../signaturesNext'
 
 export const pagesFormWords: UiCatalogue = {
   'pages_form.paper': { en: 'Paper', hi: 'काग़ज़' },
-  'pages_form.paper_size': { en: 'Paper size', hi: 'काग़ज़ का आकार' },
+  'pages_form.paper_size': { en: 'Size of the page', hi: 'पृष्ठ का आकार' },
   'pages_form.paper_custom': { en: 'Custom size', hi: 'अपना आकार' },
   'pages_form.paper_width': { en: 'Width (mm)', hi: 'चौड़ाई (mm)' },
   'pages_form.paper_height': { en: 'Height (mm)', hi: 'ऊँचाई (mm)' },

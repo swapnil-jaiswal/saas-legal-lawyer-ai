@@ -141,6 +141,7 @@ const noticeStyle: CSSProperties = { margin: '0 0 12px', color: '#a33', overflow
 const statusStyle: CSSProperties = { margin: '0 0 12px', overflowWrap: 'anywhere' };
 const statusEmptyStyle: CSSProperties = { margin: 0, height: 0 };
 const sectionStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', minWidth: 0, overflowWrap: 'anywhere' };
+const pageToggleStyle: CSSProperties = { minHeight: 44, maxWidth: '100%', padding: '0 12px', fontSize: 16, overflowWrap: 'anywhere' };
 // A title with no space to break at must not widen the page on a phone.
 const titleStyle: CSSProperties = { margin: 0, maxWidth: '100%', minWidth: 0, overflowWrap: 'anywhere', wordBreak: 'break-word' };
 
@@ -537,11 +538,11 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     }
   }, [matter.templateId]);
   const draftPages = readDraftPageSettings(matter);
-  // The panel is shown only when there is something to choose from: this draft already prints with a set's copy, or
-  // this device holds a set to choose. Otherwise the Export tab is the screen it always was.
-  const pagePanel = pageStandard === null || (draftPages === null && pageLibrary.sets.length === 0)
-    ? null
-    : pageStandard;
+  // Every draft can change its page values. The panel stays folded on a device that holds no set while the draft prints
+  // with the standard values, so the Export tab is as short as it was for an advocate who needs none of it.
+  // Once the advocate folds or unfolds it, that stands until the draft is closed.
+  const [pagePanelChoice, setPagePanelChoice] = useState<boolean | null>(null);
+  const pagePanelOpen = pagePanelChoice ?? (draftPages !== null || pageLibrary.sets.length > 0);
   // The type of this draft: the one chosen when it was made, else the one stored in the matter, else the version 1
   // petition. A type this build has no definition for is shown as it is and is never edited here.
   const chosenType = initial.meta.docType === undefined || initial.meta.docType === '' ? undefined : initial.meta.docType;
@@ -1148,19 +1149,23 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
       <TabPanel id="export" shown={tab === 'export'}>
         <div style={sectionStyle}>
           {/* The page values this draft prints with, above the panel that builds the file: the set chosen when the
-              draft was made, the values changed here, and the ways back to the standard. A device that holds no set
-              and a draft that uses none have nothing to choose, so the screen is exactly the one it was: that keeps a
-              single "Paper size" on this tab, which the export screen and its tests expect. */}
-          {pagePanel === null ? null : (
+              draft was made, the values changed here, and the ways back to the standard. */}
+          {pageStandard === null ? null : (
             <div style={sectionStyle}>
-              <DraftPagePanel
-                t={t}
-                settings={draftPages}
-                library={pageLibrary}
-                standard={pagePanel}
-                paperSize={paperSize}
-                onChange={onDraftPageSettings}
-              />
+              <button type="button" style={pageToggleStyle} aria-expanded={pagePanelOpen}
+                onClick={() => setPagePanelChoice(!pagePanelOpen)}>
+                {t('pages_draft.summary')}
+              </button>
+              {pagePanelOpen ? (
+                <DraftPagePanel
+                  t={t}
+                  settings={draftPages}
+                  library={pageLibrary}
+                  standard={pageStandard}
+                  paperSize={paperSize}
+                  onChange={onDraftPageSettings}
+                />
+              ) : null}
             </div>
           )}
           {/* A reminder of what to check before filing, above the checks that can hold the file back. It stores its

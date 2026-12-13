@@ -4,6 +4,7 @@ import type { UiCatalogue } from '../signaturesNext'
 
 export const pagesDraftWords: UiCatalogue = {
   // The choice of a set. Set names are data and are never translated.
+  'pages_draft.summary': { en: 'Page settings of this draft', hi: 'इस मसौदे की पृष्ठ सेटिंग' },
   'pages_draft.set': { en: 'Set of page values', hi: 'पेज के मानों का सेट' },
   'pages_draft.standard': { en: 'Standard values', hi: 'मानक मान' },
 
