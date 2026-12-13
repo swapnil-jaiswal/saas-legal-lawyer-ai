@@ -5,6 +5,7 @@ import type * as E from './export'
 import type { CourtTemplateV1 } from './courtFormat'
 import type * as M from './matter'
 import type { CheckAnnexuresFn } from './signatures45'
+import { revisionInForce } from './sections'
 
 // The one placeholder a label pattern may hold.
 const SLOT = '{n}'
@@ -44,7 +45,7 @@ export const annexureReferences = (sections: M.MatterBodyV1['sections'],
   if (!matcher) return references
   for (const section of Object.values(sections)) {
     if (!section) continue
-    const current: M.SectionRevision | undefined = section.revisions.find((r) => r.rev === section.currentRev)
+    const current = revisionInForce(section)
     if (!current) continue
     for (const paragraph of current.paragraphs) {
       const seen = new Set<string>()
@@ -130,6 +131,16 @@ export const numberAnnexures = (annexures: readonly M.Annexure[], references: re
     differs: resolved.some((annexure, index) => annexure.label !== labelOf(index + 1)),
     nextNumber: highest + 1,
   }
+}
+
+// The list as the screen shows it and the file prints it. Stored labels are shown as they are, also when the last text
+// that referred to them is gone: they change only when the list itself is changed. Only a list with a missing or a
+// repeated label is completed here.
+export const annexuresToRead = (annexures: M.Annexure[], references: readonly AnnexureReference[],
+  labelOf: (n: number) => string): M.Annexure[] => {
+  const labels = new Set(annexures.map((annexure) => annexure.label))
+  return labels.size === annexures.length && !labels.has('') ? annexures
+    : numberAnnexures(annexures, references, labelOf).annexures
 }
 
 // The advocate's second press: number the list in this order again. Every number whose annexure changes is named, so

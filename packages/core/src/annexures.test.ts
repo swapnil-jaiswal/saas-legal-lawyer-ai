@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { annexureReferences, checkAnnexures, numberAnnexures, renumberInOrder } from './annexures'
+import { annexureReferences, annexuresToRead, checkAnnexures, numberAnnexures, renumberInOrder } from './annexures'
 import { COURT_TEMPLATE_DATA } from './templateData'
 import type { CourtTemplateV1 } from './courtFormat'
 import type { Annexure, MatterBodyV1, SectionDraft, SectionId } from './matter'
@@ -287,3 +287,30 @@ describe('numberAnnexures, hard cases', () => {
   })
 })
 
+describe('annexureReferences: the revision in force', () => {
+  it('reads the later of two revisions that carry one number, as every other reader does', () => {
+    const labelOf = (n: number): string => `Annexure No. ${String(n)}`
+    const text = (id: string, words: string) => ({ id, text: words, factIds: [], citations: [], basis: null })
+    const sections = { grounds: { sectionId: 'grounds', status: 'drafted', currentRev: 1, staleBecause: null, revisions: [
+      { rev: 1, origin: 'model', instruction: null, createdAt: '2031-01-01T00:00:00Z', paragraphs: [text('a', 'See Annexure No. 1.')] },
+      { rev: 1, origin: 'model', instruction: null, createdAt: '2031-01-02T00:00:00Z', paragraphs: [text('b', 'See Annexure No. 2.')] },
+    ] } } as unknown as Parameters<typeof annexureReferences>[0]
+    expect(annexureReferences(sections, labelOf).map((row) => row.label)).toEqual(['Annexure No. 2'])
+  })
+})
+
+describe('annexuresToRead: the screen and the file show the stored numbers', () => {
+  const labelOf = (n: number): string => `Annexure No. ${String(n)}`
+  const row = (id: string, label: string) =>
+    ({ id, label, description: id, date: null, attached: true, scanned: false })
+  it('leaves complete labels alone, also when no text refers to them any more', () => {
+    const list = [row('b', 'Annexure No. 2'), row('a', 'Annexure No. 1')]
+    expect(annexuresToRead(list, [], labelOf)).toBe(list)
+  })
+  it('fills labels in when one is missing or stands twice', () => {
+    expect(annexuresToRead([row('a', ''), row('b', '')], [], labelOf).map((a) => a.label))
+      .toEqual(['Annexure No. 1', 'Annexure No. 2'])
+    expect(annexuresToRead([row('a', 'Annexure No. 1'), row('b', 'Annexure No. 1')], [], labelOf).map((a) => a.label))
+      .toEqual(['Annexure No. 1', 'Annexure No. 2'])
+  })
+})

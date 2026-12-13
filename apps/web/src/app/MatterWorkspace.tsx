@@ -31,7 +31,7 @@ import { SECTION_CATALOGUE, appendRevision, buildSectionRequest, numberingInput 
 import { formatNumber, numberGroups, resolveCrossRefLabels } from '@arzi/core/numbering';
 import { findContradictions } from '@arzi/core/consistency';
 import { answerQuestion, markStale } from '@arzi/core/matterOps';
-import { annexureLabelMaker, annexureReferences, numberAnnexures } from '@arzi/core/annexures';
+import { annexureLabelMaker, annexureReferences, annexuresToRead, numberAnnexures } from '@arzi/core/annexures';
 import { buildMaskMapFromParties, findUnmasked, maskDeep, previewMask, suggestNames, unmaskDeep, visibleNameParts } from '@arzi/core/masking';
 import { messageFor } from '@arzi/core/messages';
 import type { ImportResult } from '@arzi/core/export';
@@ -399,9 +399,11 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   );
   const annexureRefs = useMemo(() => annexureReferences(matter.sections, annexureLabelOf),
     [matter.sections, annexureLabelOf]);
-  const annexureNumbers = useMemo(() => numberAnnexures(matter.annexures, annexureRefs, annexureLabelOf),
+  const labelledAnnexures = useMemo(() => annexuresToRead(matter.annexures, annexureRefs, annexureLabelOf),
     [matter.annexures, annexureRefs, annexureLabelOf]);
-  const labelledAnnexures = annexureNumbers.annexures;
+  // The file prints the numbers the list shows, also for an old draft whose labels were never stored.
+  const printedMatter = useMemo(() => labelledAnnexures === matter.annexures ? matter
+    : { ...matter, annexures: labelledAnnexures }, [matter, labelledAnnexures]);
 
   const labels = useMemo(() => {
     const groups = numberingInput(matter, document, template);
@@ -449,7 +451,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   const importer = useImport({ onKeep: onKeepImport });
 
   const exporter = useExport({
-    matter, title: initial.meta.title, labels, documentId: document, onDocument: setDocument,
+    matter: printedMatter, title: initial.meta.title, labels, documentId: document, onDocument: setDocument,
     paperSize, onPaperSize, citationGate: authorities.gate, importPending: importer.open,
     now, newId, onBackup: () => setBackupNote(true),
   });

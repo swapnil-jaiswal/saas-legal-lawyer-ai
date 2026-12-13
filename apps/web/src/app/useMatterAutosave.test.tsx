@@ -134,6 +134,29 @@ describe('a keystroke typed while a save waits', () => {
     expect(h.result.current.matter.bareFacts).toBe('written elsewhere');
   });
 
+  it('is kept when it comes while the saved record is read again after the copy', async () => {
+    const opening = initial({ bareFacts: '' });
+    const fake = fakeStore([opening]);
+    const { store, hold } = gated(fake.store);
+    const h = mount(store, opening);
+
+    elsewhere(fake.rows, { body: body({ bareFacts: 'written elsewhere' }) });
+    act(() => h.result.current.edit(matterOf({ bareFacts: 'mine' })));
+    const put = hold('put');
+    const flushed = h.result.current.flush();
+    await tick();
+    const again = hold('get');
+    put.resolve();
+    await tick();
+    act(() => h.result.current.edit(matterOf({ bareFacts: 'mine, and the last words' })));
+    again.resolve();
+    await act(async () => { await flushed; });
+
+    const copies = [...fake.rows.values()].filter((r) => r.meta.id !== 'd1') as DraftRecord[];
+    expect(copies.map((copy) => copy.body.bareFacts)).toEqual(['mine, and the last words']);
+    expect((fake.rows.get('d1') as DraftRecord).body.bareFacts).toBe('written elsewhere');
+  });
+
   it('is never replaced by the older snapshot a refused save carries', async () => {
     const fake = fakeStore([initial({ bareFacts: '' })]);
     const { store, hold } = gated(fake.store);
