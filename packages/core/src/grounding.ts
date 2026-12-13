@@ -358,33 +358,37 @@ const factDates = (texts: readonly string[]): ParsedDate[] =>
   texts.flatMap((text) => datesIn(text)).filter((date): date is ParsedDate => date !== null)
 
 // ---- amounts -------------------------------------------------------------------------------------------------------
-// A figure the advocate never gave is as much an invention as a date no fact holds, so a paragraph that states a rupee
-// amount none of its texts carries is left out and asked about, the way an unsupported date is. Values are compared,
-// never spellings: 'Rs 1,20,000', 'Rs. 1,20,000/-', '1,20,000/-', '50,000 rupees', '₹1,20,000.00', 'INR 120000',
-// '1.2 lakh', '1 lakh 25 thousand', '₹200K', 'Rs. 2.5 cr', 'rupees one lakh twenty thousand' and
-// 'रुपये एक लाख बीस हजार' are sums, each read by value.
+// No list of words can tell for certain whether '5 lakh compensation', '1 lakh people' or 'Khasra 123/-' is money, so
+// this reader no longer tries. Every figure is read by value and put in one of three classes, and the class alone
+// decides what happens to the paragraph:
 //
-// A figure is read as an amount only where the text marks it as money: after Rs, Rs., INR, ₹, रु or रुपये, before a
-// trailing 'rupees', 'रुपये' or '/-', or with an Indian scale word of a lakh or more beside it (lakh, crore, cr and
-// their Hindi spellings). A number with no money mark and no such scale word is never an amount, which leaves
-// paragraph numbers, section numbers, survey and case numbers, years, dates, percentages, phone-like numbers, areas,
-// distances, pages and annexure numbers alone. 'thousand' and 'K' are money only beside a money mark, so
-// '5 thousand people' and 'Model K2' stay prose.
+//   A. SURELY MONEY: a money mark or word stands directly at the figure (₹, Rs, INR, रु, रुपये, rupees), also around
+//      a lakh or crore figure, or the sum is written in words.
+//   B. DOUBTFUL: a figure closed with '/-' and no money mark, or a lakh or crore figure without a money word (in
+//      words too, and 'cr' and 'K').
+//   C. NO SUM: every other number — a serial, a section, a share, an area, a date, a percentage.
 //
-// A trailing '/-' is the mark of a sum only where the figure beside it is a sum: 'a fee of 1,20,000/-', 'paid 500/-',
-// 'Rs. 45/-' and 'शुल्क ५००/-' are money. After a word that names a number — 'No.', 'number', 'नं.', 'संख्या' — the
-// '/-' closes the number instead ('Khasra No. 123/-', 'O.S. No. 100/- of 2031', 'House No. 45/-A',
-// 'वाद संख्या १००/-'), and the figure is no sum at all. Where the text leaves it uncertain, no sum is read: a
-// paragraph kept whole is a smaller fault than one dropped for a number that was never money.
+// A class A figure that none of the cited facts and none of the advocate's other own texts holds drops the paragraph,
+// the way an unsupported date does. A class B figure never drops a paragraph: the paragraph is kept and one question
+// beside it names the doubtful figures, in plain words. A class C figure is never judged; it is read only because a
+// plain number of a fact holds the same value as a sum. (A class A phrase with a value no reader can weigh, such as
+// 'रुपये सवा लाख', still leaves every figure of that text unjudged: guessing would delete a right paragraph. A '/-'
+// or a label never does that.)
 //
-// A lakh or crore figure with no money word of its own is a sum only where nothing after it names another thing:
-// the 'lakh' of 'over 1 lakh people', '2 lakh square feet', '1.5 lakh litres' and 'एक लाख लोग' counts people, area
-// or volume, while 'compensation of 5 lakh', 'a loan of 2 crore' and '५ लाख का मुआवज़ा' are money. A word that joins
-// or points on ('was', 'in', 'का') names no thing, so the money reading stands; a word that names something does.
+// Two short lists only spare the advocate a needless question about a class B figure, one question for a paragraph:
+//   - a '/-' that closes a number whose label ('No.', 'Nos', 'Khasra', 'Survey', 'Plot', 'House', 'संख्या', 'नं०',
+//     'खसरा') stands before it in the same list of numbers;
+//   - a lakh or crore figure directly followed by people, persons or members, or a measure of land, weight, volume or
+//     distance ('people', 'square feet', 'litres', 'bighas', 'लोग', 'वर्ग फीट').
+// These lists never decide a drop: they only keep a question the advocate does not need.
 //
-// A minus is a sign of direction, not of size: '₹-5,000' is read as the sum of 5,000, so a refund written that way is
-// judged by the same value as a payment written '₹5,000', and only a different figure is ever asked about.
-interface ParsedAmount { paise: number; text: string }
+// Values are compared, never spellings: 'Rs 1,20,000', 'Rs. 1,20,000/-', '1,20,000/-', '50,000 rupees',
+// '₹1,20,000.00', 'INR 120000', '1.2 lakh', '1 lakh 25 thousand', '₹200K', 'Rs. 2.5 cr', 'rupees one lakh twenty
+// thousand' and 'रुपये एक लाख बीस हजार' are read by value. A minus is a sign of direction, not of size: '₹-5,000' is
+// the sum of 5,000, so a refund written that way is judged by the same value as a payment written '₹5,000'.
+type FigureClass = 'A' | 'B' | 'C'
+
+interface Figure { paise: number; text: string; cls: FigureClass }
 
 const NUM = '\\d+(?:,\\d{2,3})*(?:\\.\\d+)?'
 // Every way a text marks a sum as money. The letters of a mark are a word of their own: the 'rs' of 'cars' is no mark.
@@ -448,7 +452,7 @@ const quantityOf = (token: Token | undefined): number | null => {
   return null
 }
 
-interface Part { value: number; next: number; scaled: boolean; big: boolean }
+interface Part { value: number; next: number; scaled: boolean; big: boolean; kilo: boolean }
 
 // One quantity, with the scale word that may sit straight after it: '25 thousand' is 25000. A scale word alone is no
 // quantity, so a bare 'lakh' or 'crore' names no sum by itself.
@@ -460,12 +464,14 @@ const readPart = (text: string, tokens: readonly Token[], at: number): Part | nu
   if (after !== undefined && after.kind === 'word' && adjacent(text, token, after)) {
     const name = after.text.toLowerCase()
     const scale = SCALE_WORD.get(name)
-    if (scale !== undefined) return { value: quantity * scale, next: at + 2, scaled: true, big: BIG_SCALE.has(name) }
+    if (scale !== undefined) {
+      return { value: quantity * scale, next: at + 2, scaled: true, big: BIG_SCALE.has(name), kilo: name === 'k' }
+    }
   }
-  return { value: quantity, next: at + 1, scaled: false, big: false }
+  return { value: quantity, next: at + 1, scaled: false, big: false, kilo: false }
 }
 
-interface Group { value: number; first: number; last: number; big: boolean }
+interface Group { value: number; first: number; last: number; big: boolean; kilo: boolean }
 
 // A sum as it is written: one quantity, then each further quantity that carries its own scale word. '1 lakh 25
 // thousand' is one sum of 1,25,000, while '1,20,000 and 25,000' is two, because the second carries no scale word.
@@ -474,6 +480,7 @@ const readGroup = (text: string, tokens: readonly Token[], at: number): Group | 
   if (first === null) return null
   let value = first.value
   let big = first.big
+  let kilo = first.kilo
   let last = first.next - 1
   let cursor = first.next
   for (;;) {
@@ -484,98 +491,91 @@ const readGroup = (text: string, tokens: readonly Token[], at: number): Group | 
     if (part === null || !part.scaled) break
     value += part.value
     big = big || part.big
+    kilo = kilo || part.kilo
     last = part.next - 1
     cursor = part.next
   }
-  return { value, first: at, last, big }
+  return { value, first: at, last, big, kilo }
 }
 
-// The words that name a number rather than a sum. A figure written after one of them is a serial or a survey number,
-// and the '/-' an advocate writes after it closes the number the way 'No.' opened it. Folded like every other word.
-const NUMBER_NAME_WORDS: readonly string[] = [
-  'no', 'nos', 'number', 'numbers', 'नं', 'नंबर', 'नम्बर', 'संख्या', 'क्रमांक',
+// The words that name a number rather than a sum: a label before a figure with a '/-' after it. Folded like every
+// other word, so 'नं०' is met as its letters 'नं' and the zero beside them.
+const NUMBER_LABELS: readonly string[] = [
+  'no', 'nos', 'number', 'numbers', 'khasra', 'khasras', 'survey', 'plot', 'house', 'gata', 'khata', 'khatoni', 'dag',
+  'item', 'serial', 'नं', 'नंबर', 'नम्बर', 'संख्या', 'क्रमांक', 'खसरा', 'खसरे', 'गाटा', 'भूखंड', 'प्लॉट', 'मकान',
 ]
-const NUMBER_NAME = new Set(NUMBER_NAME_WORDS.map((word) => plainForReading(word).toLowerCase()))
+const NUMBER_LABEL = new Set(NUMBER_LABELS.map((word) => plainForReading(word).toLowerCase()))
 
-// Words that join, point on or weigh a figure and name nothing by themselves. A lakh figure followed by one of these
-// is still money ('compensation of 5 lakh was paid', '1 lakh 25 thousand in all'); a lakh figure followed by any
-// other word counts that thing ('1 lakh people', '2 lakh square feet', '1.5 lakh litres') and is no sum.
-const NAMING_NONE: readonly string[] = [
-  // Articles, determiners, pronouns.
-  'a', 'an', 'the', 'this', 'that', 'these', 'those', 'each', 'every', 'some', 'any', 'no', 'all', 'both', 'either',
-  'neither', 'such', 'another', 'same', 'own', 'it', 'they', 'he', 'she', 'we', 'you', 'i', 'them', 'him', 'her', 'us',
-  'its', 'their', 'his', 'our', 'your', 'my', 'mine', 'theirs', 'ours', 'yours', 'who', 'whom', 'whose', 'which',
-  'what', 'someone', 'something', 'anyone', 'anything', 'everyone', 'everything', 'nothing', 'nobody', 'none',
-  // Prepositions.
-  'of', 'in', 'on', 'at', 'to', 'for', 'from', 'by', 'with', 'without', 'within', 'into', 'onto', 'upon', 'under',
-  'over', 'above', 'below', 'beneath', 'beside', 'besides', 'between', 'among', 'amongst', 'during', 'before', 'after',
-  'against', 'about', 'around', 'through', 'throughout', 'across', 'along', 'behind', 'beyond', 'despite', 'except',
-  'inside', 'outside', 'past', 'per', 'since', 'till', 'until', 'via', 'towards', 'toward', 'amid', 'amidst',
-  'regarding', 'concerning', 'respecting', 'versus', 'vs', 'than', 'like', 'off', 'out', 'up', 'down', 'near',
-  // Conjunctions and linkers.
-  'and', 'or', 'nor', 'but', 'so', 'yet', 'because', 'as', 'if', 'though', 'although', 'while', 'whereas', 'when',
-  'whenever', 'unless', 'whether', 'then', 'else', 'plus', 'namely',
-  // Auxiliaries, modals and the verbs pleadings use beside a sum.
-  'is', 'was', 'were', 'are', 'am', 'be', 'been', 'being', 'has', 'have', 'had', 'having', 'do', 'does', 'did', 'done',
-  'will', 'would', 'shall', 'should', 'may', 'might', 'must', 'can', 'could', 'ought', 'remain', 'remains', 'remained',
-  'remaining', 'stand', 'stands', 'stood', 'come', 'comes', 'came', 'give', 'gives', 'gave', 'given', 'go', 'goes',
-  'went', 'gone', 'lie', 'lies', 'lay', 'follow', 'follows', 'followed', 'include', 'includes', 'included', 'mean',
-  'means', 'meant', 'exceed', 'exceeds', 'exceeded', 'reach', 'reaches', 'reached', 'total', 'totals', 'totalled',
-  'add', 'adds', 'added', 'pay', 'pays', 'paid', 'receive', 'receives', 'received', 'spend', 'spent', 'worth',
-  // Adverbs and other words that weigh or point without naming a thing.
-  'not', 'only', 'also', 'too', 'just', 'even', 'still', 'already', 'again', 'once', 'twice', 'thrice',
-  'approximately', 'roughly', 'nearly', 'almost', 'more', 'less', 'most', 'least', 'much', 'many', 'few', 'little',
-  'enough', 'entirely', 'fully', 'partly', 'wholly', 'here', 'there', 'now', 'where', 'why', 'how', 'very', 'quite',
-  'rather', 'indeed', 'perhaps', 'probably', 'certainly', 'respectively', 'together', 'alone', 'instead', 'therefore',
-  'however', 'moreover', 'furthermore', 'accordingly', 'hence', 'thus', 'thereof', 'therein', 'thereon', 'thereafter',
-  'aforesaid', 'said', 'same', 'such', 'etc',
-  // Hindi: the postpositions, copulas, participles and quantifiers that stand beside a figure.
-  'का', 'की', 'के', 'में', 'से', 'को', 'पर', 'तक', 'और', 'या', 'अथवा', 'व', 'एवं', 'भी', 'ही', 'तो', 'नहीं',
-  'है', 'हैं', 'था', 'थी', 'थे', 'हो', 'होगा', 'होगी', 'होगे', 'हुआ', 'हुई', 'हुए', 'गया', 'गई', 'गए', 'दिया', 'दिए',
-  'दी', 'लिया', 'लिए', 'ली', 'किया', 'किए', 'कर', 'करने', 'करके', 'जो', 'कि', 'क्योंकि', 'अगर', 'यदि', 'जब', 'तब',
-  'बाद', 'पहले', 'साथ', 'बीच', 'लगभग', 'करीब', 'तकरीबन', 'अनुमानित', 'प्रति', 'बराबर', 'मात्र', 'सिर्फ', 'केवल', 'भर',
-  'अपने', 'अपना', 'अपनी', 'इस', 'उस', 'यह', 'वह', 'ये', 'वे', 'इन', 'उन', 'कोई', 'कुछ', 'सभी', 'सब', 'हर', 'प्रत्येक',
-  'दोनों', 'बहुत', 'कम', 'ज्यादा', 'अधिक', 'कुल', 'समेत', 'सहित', 'तथा',
-]
-const NAMES_NOTHING = new Set(NAMING_NONE.map((word) => plainForReading(word).toLowerCase()))
+// The words that join two numbers of one list, or a label to the number it names ('Khasra number is 123/-'):
+// 'Khasra Nos. 122/-, 123/- and 124/-' is one list with one label.
+const LIST_JOINERS = new Set(['and', 'or', 'to', 'is', 'was', 'are', 'were', 'be', 'है', 'हैं', 'था', 'थी', 'थे',
+  'व', 'एवं', 'तथा', 'और', 'या', 'अथवा']
+  .map((word) => plainForReading(word).toLowerCase()))
 
-interface Span { start: number; end: number; value: number }
+// Things a lakh or crore figure counts instead of naming money: people, members, and a measure of land, weight,
+// volume or distance. A lakh directly followed by one of these is no question, though it is still no drop either.
+const COUNTED_THINGS = new Set([
+  'people', 'person', 'persons', 'members', 'member', 'residents', 'voters', 'workers', 'families', 'households',
+  'square', 'sq', 'sqft', 'sqm', 'sqmt', 'acres', 'acre', 'hectare', 'hectares', 'bigha', 'bighas', 'biswa',
+  'metres', 'meters', 'kilometres', 'kilometers', 'km', 'miles', 'litres', 'liters', 'tonnes', 'tons', 'quintals',
+  'kgs', 'kilos', 'grams', 'bags', 'sacks', 'trucks', 'cubic', 'feet', 'foot',
+  'लोग', 'लोगों', 'व्यक्ति', 'व्यक्तियों', 'सदस्य', 'सदस्यों', 'परिवार', 'परिवारों', 'मजदूर', 'निवासी', 'वर्ग',
+  'फीट', 'मीटर', 'मीटरों', 'किलोमीटर', 'हेक्टेयर', 'हेक्टेयरों', 'बीघा', 'बीघे', 'एकड़', 'लीटर', 'लीटरों', 'टन',
+  'क्विंटल', 'किलो', 'किलोग्राम', 'ग्राम', 'बोरी', 'बोरियां', 'थैले',
+].map((word) => plainForReading(word).toLowerCase()))
 
-// True when the figure closes a number that a word named a step or two before it: 'No. 45/-', 'number is 12/-',
-// 'नं. ४५/-', 'संख्या १००/-'. Only a joining word may stand between the two ('is', 'was'); any word that names
-// something ends the search, so the 'fee' of 'the number of shares is 500/-' is never a name for the figure.
-const namedNumber = (text: string, tokens: readonly Token[], at: number): boolean => {
-  let cursor = at - 1
-  for (let step = 0; step < 3; step += 1) {
+// True when a label that names a number stands before this figure in the same list of numbers: 'No. 45/-',
+// 'Khasra Nos. 122/-, 123/-', 'संख्या १००/-'. Only the words of the list are walked — the '/-' that closes a number,
+// earlier numbers and the words that join them — so an unrelated 'No.' in an earlier sentence never answers for it.
+const labelledNumber = (text: string, tokens: readonly Token[], from: number): boolean => {
+  let cursor = from - 1
+  for (let steps = 0; steps < 32 && cursor >= 0; steps += 1) {
     const token = tokens[cursor]
+    if (token === undefined) return false
+    if (token.kind === 'word') {
+      const name = plainForReading(token.text).toLowerCase()
+      if (NUMBER_LABEL.has(name)) return true
+      if (!LIST_JOINERS.has(name)) return false
+      cursor -= 1
+      continue
+    }
+    // A figure of the same list, or the '/-' that closes one: nothing but a comma, a slash or a space between them.
     const next = tokens[cursor + 1]
-    if (token === undefined || next === undefined || token.kind !== 'word') return false
-    if (/[\p{L}\p{N}]/u.test(text.slice(token.end, next.start))) return false
-    const name = plainForReading(token.text).toLowerCase()
-    if (NUMBER_NAME.has(name)) return true
-    if (!NAMES_NOTHING.has(name)) return false
+    if (next !== undefined && !/^[\s,/-]*$/.test(text.slice(token.end, next.start))) return false
     cursor -= 1
   }
   return false
 }
 
-// True when the word written straight after the group names a thing of its own ('people', 'square', 'litres',
-// 'लोग'). Only a lakh or crore figure with no money mark of its own is weighed this way, and only by the word
-// written directly after it: a comma, a full stop or any other token between them ends the question.
-const namesAnotherThing = (text: string, tokens: readonly Token[], at: number): boolean => {
-  const figure = tokens[at]
-  const after = tokens[at + 1]
-  if (figure === undefined || after === undefined || after.kind !== 'word') return false
-  if (!adjacent(text, figure, after)) return false
-  return !NAMES_NOTHING.has(plainForReading(after.text).toLowerCase())
+// True when the word written straight after a lakh or crore figure names what it counts, not what it buys: '1 lakh
+// people', '2 lakh square feet'. A comma, a full stop or any other word ends the question.
+const countedThing = (text: string, tokens: readonly Token[], from: number): boolean => {
+  const figure = tokens[from]
+  const after = tokens[from + 1]
+  if (figure === undefined || after === undefined || after.kind !== 'word' || !adjacent(text, figure, after)) return false
+  return COUNTED_THINGS.has(plainForReading(after.text).toLowerCase())
 }
 
-// Every sum the text states. A money mark beside a figure, or a lakh or a crore scale word, is what makes a figure an
-// amount; the mark before a sum is part of it, so a row is quoted back the way it was written. A trailing '/-' that
-// closes a named number is no mark, and a lakh figure that counts a thing is no sum.
-const amountSpans = (text: string): Span[] => {
+interface AmountSpan {
+  start: number; end: number; value: number; cls: FigureClass; first: number; last: number
+  closedBySlash: boolean; scale: boolean
+}
+
+// True when the span sits inside a placeholder: the digits of [[PARTY_1]] or {{cite:a1#p2}} are no sum of the advocate's.
+const insideToken = (text: string, start: number, end: number): boolean => {
+  const openSquare = text.lastIndexOf('[[', start)
+  if (openSquare !== -1 && text.lastIndexOf(']]', start) < openSquare && text.indexOf(']]', end - 1) !== -1) return true
+  const openCurly = text.lastIndexOf('{{', start)
+  return openCurly !== -1 && text.lastIndexOf('}}', start) < openCurly && text.indexOf('}}', end - 1) !== -1
+}
+
+// Every figure the text states, with the class that decides what may be done about it. A money mark beside the figure
+// makes it class A, and the mark before a sum is part of the span, so the figure is quoted back as it was written. A
+// '/-' with no money mark, or a lakh, crore, 'cr' or 'K' figure with no money word, is class B. Every other number is
+// class C. Two readings of one written figure are kept once, longest first, so '1,20,000' is never also read as '20,000'.
+const amountSpans = (text: string): AmountSpan[] => {
   const tokens = tokensOf(text)
-  const spans: Span[] = []
+  const written: AmountSpan[] = []
   for (let at = 0; at < tokens.length; at += 1) {
     const group = readGroup(text, tokens, at)
     if (group === null) continue
@@ -588,45 +588,81 @@ const amountSpans = (text: string): Span[] => {
     const markBefore = before !== undefined && before.kind === 'money'
       && /^\s*-?\s*$/.test(text.slice(before.end, first.start)) ? before : undefined
     const markAfter = after !== undefined && after.kind === 'money' && adjacent(text, last, after) ? after : undefined
-    // The '/-' of 'Khasra No. 123/-' closes the number, and a lakh that counts people is no sum.
-    const closingSlash = markAfter !== undefined && markAfter.text === '/-'
-      && namedNumber(text, tokens, group.first)
-    const counted = group.big && namesAnotherThing(text, tokens, group.last)
-    if (markBefore === undefined && (markAfter === undefined || closingSlash) && !(group.big && !counted)) continue
-    spans.push({
-      start: markBefore?.start ?? first.start,
-      end: markAfter !== undefined && !closingSlash ? markAfter.end : last.end,
+    const closing = [markBefore, markAfter].find((mark) => mark !== undefined && mark.text === '/-')
+    const marked = [markBefore, markAfter].some((mark) => mark !== undefined && mark.text !== '/-')
+    const scale = group.big || group.kilo
+    written.push({
+      start: markBefore !== undefined ? markBefore.start : first.start,
+      end: markAfter !== undefined ? markAfter.end : last.end,
       value: group.value,
+      cls: marked ? 'A' : closing !== undefined || scale ? 'B' : 'C',
+      first: group.first,
+      last: group.last,
+      closedBySlash: closing !== undefined,
+      scale,
     })
   }
-  return spans
-}
-
-
-// True when the span sits inside a placeholder: the digits of [[PARTY_1]] or {{cite:a1#p2}} are no sum of the advocate's.
-const insideToken = (text: string, start: number, end: number): boolean => {
-  const openSquare = text.lastIndexOf('[[', start)
-  if (openSquare !== -1 && text.lastIndexOf(']]', start) < openSquare && text.indexOf(']]', end - 1) !== -1) return true
-  const openCurly = text.lastIndexOf('{{', start)
-  return openCurly !== -1 && text.lastIndexOf('}}', start) < openCurly && text.indexOf('}}', end - 1) !== -1
-}
-
-// The amounts a text states, longest written form first so one sum is never read twice or in halves.
-const amountsIn = (raw: string): ParsedAmount[] => {
-  const text = plainForReading(raw)
-  const spans = amountSpans(text).sort((a, b) => (b.end - b.start) - (a.end - a.start))
+  const ordered = [...written].sort((a, b) => (b.end - b.start) - (a.end - a.start))
   const covered = new Uint8Array(text.length)
-  const amounts: ParsedAmount[] = []
-  for (const span of spans) {
+  const kept: AmountSpan[] = []
+  for (const span of ordered) {
     if (covered.subarray(span.start, span.end).some((mark) => mark === 1)) continue
     if (insideToken(text, span.start, span.end)) continue
     covered.fill(1, span.start, span.end)
-    amounts.push({ paise: Math.round(span.value * 100), text: collapse(text.slice(span.start, span.end)) })
+    kept.push(span)
   }
-  return amounts
+  return kept.sort((a, b) => a.start - b.start)
 }
 
-const coveredBy = (spans: readonly Span[], start: number, end: number): boolean =>
+// The figures a text states, by value and by class.
+const figuresIn = (raw: string): Figure[] => {
+  const text = plainForReading(raw)
+  return amountSpans(text).map((span) => ({
+    paise: Math.round(span.value * 100),
+    cls: span.cls,
+    text: collapse(text.slice(span.start, span.end)),
+  }))
+}
+
+// The values the texts hold, generously: a class A or a class B figure of a fact or of the advocate's own text counts,
+// and so does a plain class C number with the same value.
+const heldValues = (texts: readonly string[]): Set<number> => {
+  const held = new Set<number>()
+  for (const text of texts) for (const figure of figuresIn(text)) held.add(figure.paise)
+  return held
+}
+
+// True when a text states a figure that reads as money at all. A paragraph of nothing but a figure stands on a text
+// only where one does.
+const holdsMoney = (raw: string): boolean => amountSpans(plainForReading(raw)).some((span) => span.cls !== 'C')
+
+// The doubtful figures of a paragraph that no text holds, as they are written, less the two that are plainly no
+// question: a '/-' closed by a labelled number, and a lakh or crore that counts people or a measure.
+const doubtfulFigures = (raw: string, held: ReadonlySet<number>): string[] => {
+  const text = plainForReading(raw)
+  const tokens = tokensOf(text)
+  const doubtful: string[] = []
+  for (const span of amountSpans(text)) {
+    if (span.cls !== 'B' || held.has(Math.round(span.value * 100))) continue
+    if (span.closedBySlash && labelledNumber(text, tokens, span.first)) continue
+    if (span.scale && countedThing(text, tokens, span.last)) continue
+    doubtful.push(collapse(text.slice(span.start, span.end)))
+  }
+  return doubtful
+}
+
+// 'This paragraph says 5 lakh. Your facts do not show this figure. Please check it.' One question for a paragraph,
+// naming the figures it doubts. The words are in the catalogue too, English and Hindi, under
+// sections.doubtful_amount_one and sections.doubtful_amount_many.
+const doubtfulQuestion = (figures: readonly string[]): string => {
+  const last = figures[figures.length - 1] ?? ''
+  const named = figures.length === 1 ? last : `${figures.slice(0, -1).join(', ')} and ${last}`
+  return figures.length === 1
+    ? `This paragraph says ${named}. Your facts do not show this figure. Please check it.`
+    : `This paragraph says ${named}. Your facts do not show these figures. Please check it.`
+}
+
+const coveredBy = (spans: readonly AmountSpan[], start: number, end: number): boolean =>
   spans.some((span) => start < span.end && end > span.start)
 
 // True when every token from `from` to `to` stands in one phrase: nothing but space between each pair.
@@ -639,16 +675,17 @@ const onePhrase = (text: string, tokens: readonly Token[], from: number, to: num
   return true
 }
 
-// A money phrase that names a sum this reader cannot weigh ('rupees सवा लाख', 'rupees one lakh odd') cannot be judged,
-// so no amount is judged against a text that holds one. A phrase that names money and no sum at all — 'an amount in
-// rupees' — is no such excuse: a figure beside it is still judged, and asked about when nothing else carries it.
+// A money phrase that names a sum this reader cannot weigh ('रुपये सवा लाख', 'rupees one lakh odd') cannot be judged,
+// so no figure is judged against a text that holds one. Only a money word can say this: a '/-' or a label never does,
+// so 'Khasra No. 123/-' in a fact no longer switches the whole check off. A phrase that names money and no sum at all
+// — 'an amount in rupees' — is no such excuse either: a figure beside it is still judged.
 const speaksOfMoneyUnread = (raw: string): boolean => {
   const text = plainForReading(raw)
   const tokens = tokensOf(text)
   const spans = amountSpans(text)
   for (let at = 0; at < tokens.length; at += 1) {
     const token = tokens[at]
-    if (token === undefined || token.kind !== 'money') continue
+    if (token === undefined || token.kind !== 'money' || token.text === '/-') continue
     for (const side of [tokens[at - 1], tokens[at + 1]]) {
       if (side === undefined || side.kind === 'money' || !adjacent(text, token, side)) continue
       const name = side.text.toLowerCase()
@@ -667,8 +704,8 @@ const speaksOfMoneyUnread = (raw: string): boolean => {
 }
 
 // A paragraph that is nothing but a figure ('Rs. 4,00,000') is a fragment the advocate is still writing, so it is left
-// alone where there is no sum for it to answer to. It is judged like any other paragraph as soon as a text it may
-// stand on holds a sum: then a figure the facts do not carry is asked about like any other.
+// alone where there is no money figure for it to answer to. It is judged like any other paragraph as soon as a text it
+// may stand on holds one.
 const onlyAFigure = (raw: string): boolean => {
   const text = plainForReading(raw)
   const rest = [...text]
@@ -676,17 +713,6 @@ const onlyAFigure = (raw: string): boolean => {
     for (let at = span.start; at < span.end; at += 1) rest[at] = ' '
   }
   return !/\p{L}/u.test(rest.join(''))
-}
-
-// A paragraph holds an amount when one text it may stand on states the same sum. A sum the model worked out by adding
-// two of them is in none of them, so it is not held and is asked about. The texts are the facts the paragraph cites and,
-// when the caller gives them, the advocate's other own texts (the chronology, the annexure descriptions, the interview
-// answers, the impugned order, this section's instruction): those are the advocate's statements too, so a figure found
-// in them was not invented by the model. A figure that differs from the one in a cited fact is still dropped when
-// neither the cited facts nor those texts carry it.
-const holdsAmounts = (texts: readonly string[], stated: readonly ParsedAmount[]): boolean => {
-  const held = new Set(texts.flatMap((text) => amountsIn(text).map((amount) => amount.paise)))
-  return stated.every((amount) => held.has(amount.paise))
 }
 
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -766,17 +792,22 @@ export const enforceGrounding: EnforceGroundingFn = (out, ctx) => {
       const held = factDates(factTexts)
       if (datesIn(para.text).some((date) => date === null || !holdsDate(held, date))) reason = 'unsupported_date'
     }
-    // Every amount it states must be held by a fact it cites or by one of the advocate's other own texts, on the same
-    // rule. A text that speaks of money in a sum this reader cannot weigh is unreadable, so no amount is judged while
-    // one of those is cited; a text that names money and no sum at all is no such excuse.
+    // Every figure the paragraph states is read into one of three classes. A class A figure that no text holds drops
+    // the paragraph, the way an unsupported date does. A class B figure never drops it: the doubt is put to the
+    // advocate as one question beside the kept paragraph. A class C figure is no sum and is judged by nothing.
+    // A text that speaks of money in a sum this reader cannot weigh leaves every figure of it unjudged; a '/-' or a
+    // label beside a figure says nothing of the kind.
+    let doubtful: readonly string[] = []
     if (reason === null && !hasBadToken(para.text, ctx.knownTokens)) {
-      const stated = amountsIn(para.text)
       const standOn = [...factTexts, ...advocateTexts]
-      if (stated.length > 0 && !standOn.some(speaksOfMoneyUnread) && !holdsAmounts(standOn, stated)) {
-        // A fragment that is nothing but a figure is left alone only where nothing it may stand on holds a sum;
-        // beside a stated sum it is judged like any other paragraph.
-        const answersNothing = onlyAFigure(para.text) && !standOn.some((text) => amountsIn(text).length > 0)
-        if (!answersNothing) reason = 'unsupported_amount'
+      if (!standOn.some(speaksOfMoneyUnread)) {
+        const held = heldValues(standOn)
+        const missing = figuresIn(para.text).some((figure) => figure.cls === 'A' && !held.has(figure.paise))
+        // A fragment that is nothing but a figure is left alone only where nothing it may stand on states money;
+        // beside a money figure it is judged like any other paragraph.
+        const answersNothing = missing && onlyAFigure(para.text) && !standOn.some(holdsMoney)
+        if (missing && !answersNothing) reason = 'unsupported_amount'
+        else doubtful = doubtfulFigures(para.text, held)
       }
     }
     if (reason === null && hasBadToken(para.text, ctx.knownTokens)) reason = 'unknown_token'
@@ -795,6 +826,23 @@ export const enforceGrounding: EnforceGroundingFn = (out, ctx) => {
         answeredAt: null,
       })
       continue
+    }
+
+    // A paragraph kept whole with a figure that may or may not be money: the advocate is asked to check it, and the
+    // question stands beside the paragraph rather than in place of it. Its origin is its own, so the list can tell a
+    // kept paragraph's doubt from a paragraph that was left out.
+    if (doubtful.length > 0) {
+      questions.push({
+        id: ctx.newId(),
+        origin: 'grounding_check',
+        sectionId: ctx.sectionId,
+        text: doubtfulQuestion(doubtful),
+        factKey: null,
+        status: 'open',
+        answer: null,
+        createdAt: ctx.now,
+        answeredAt: null,
+      })
     }
 
     // A paragraph keeps its id only when the section already holds it; 'new-*' and unknown ids are replaced.

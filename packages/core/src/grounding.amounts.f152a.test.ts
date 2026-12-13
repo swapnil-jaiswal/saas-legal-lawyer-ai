@@ -3,6 +3,10 @@
 // two added by the advocate's own way of writing ('1 lakh 25 thousand'). A plain number that is no money at all — a
 // section, a survey number, a case number, a year, a phone number, an area, a distance, a page — is never a sum, so a
 // right paragraph is never lost to one. Invented names and sums only.
+//
+// F152D changed two expectations in this file, and nothing else. A figure written '1,20,000/-' and a figure written
+// '1 lakh 25 thousand', both with no money word at all, are now class B (doubtful) rather than class A (words around a
+// figure): they no longer drop a paragraph and are asked about beside it instead. Every class A row here is unchanged.
 import { describe, expect, it } from 'vitest';
 import { enforceGrounding } from './grounding';
 import type { GroundingResult, ModelSectionId } from './matter';
@@ -24,10 +28,12 @@ const run = (text: string, fact: string): GroundingResult =>
     ctx(new Map([['f1', fact]])));
 
 const reasons = (result: GroundingResult): string[] => result.dropped.map((entry) => entry.reason);
+const checks = (result: GroundingResult): string[] =>
+  result.questions.filter((entry) => entry.origin === 'grounding_check').map((entry) => entry.text);
 
 describe('an amount is read with the money word before it, after it, or not at all', () => {
   const KEEPS: readonly (readonly [string, string])[] = [
-    // The trailing '/' that says a sum is a sum.
+    // The trailing '/' that says a sum is a sum: a doubtful figure now, but held by the fact, so no question either.
     ['The fee was 1,20,000/- as agreed.', 'The fee was Rs 1,20,000 as agreed.'],
     ['The fee was 1,20,000/- as agreed.', 'The advocate received ₹1,20,000.'],
     // The money word after the figure, in English and in Hindi.
@@ -44,23 +50,40 @@ describe('an amount is read with the money word before it, after it, or not at a
 
   for (const [text, fact] of KEEPS) {
     it(`keeps "${text}" over "${fact}"`, () => {
-      expect(run(text, fact).dropped, text).toEqual([]);
+      const result = run(text, fact);
+      expect(result.dropped, text).toEqual([]);
+      // The value is in the fact, so the paragraph stands and nothing is asked about it.
+      expect(checks(result), text).toEqual([]);
     });
   }
 
   const DROPS: readonly (readonly [string, string])[] = [
-    ['The fee was 1,20,000/- as agreed.', 'The fee was Rs 1,10,000 as agreed.'],
     ['The fee was 50,000 rupees as agreed.', 'The fee was ₹40,000 as agreed.'],
     ['The advocate received rupees 50,000 in all.', 'The advocate received ₹40,000 in all.'],
     ['शुल्क ५०,००० रुपये था।', 'शुल्क ₹40,000 था।'],
     ['रुपये ५०,००० दिए गए।', 'रुपये 40,000 दिए गए।'],
-    ['The fee was 1 lakh 25 thousand in all.', 'The fee was Rs 1,20,000 in all.'],
     ['शुल्क १ लाख २५ हजार रुपये था।', 'शुल्क ₹1,26,000 था।'],
   ];
 
   for (const [text, fact] of DROPS) {
     it(`asks about "${text}" over "${fact}"`, () => {
       expect(reasons(run(text, fact))).toEqual(['unsupported_amount']);
+    });
+  }
+
+  // F152D: the two rows below were 'drops' rows until this piece. A '/-' and a lakh with no money word are doubtful
+  // sums, and a doubtful sum never drops a paragraph: the paragraph stands and the doubt is one question beside it.
+  const DOUBTFUL: readonly (readonly [string, string])[] = [
+    ['The fee was 1,20,000/- as agreed.', 'The fee was Rs 1,10,000 as agreed.'],
+    ['The fee was 1 lakh 25 thousand in all.', 'The fee was Rs 1,20,000 in all.'],
+  ];
+
+  for (const [text, fact] of DOUBTFUL) {
+    it(`keeps "${text}" and asks about the figure in it, over "${fact}"`, () => {
+      const result = run(text, fact);
+      expect(result.dropped, text).toEqual([]);
+      expect(result.paragraphs.map((p) => p.text), text).toEqual([text]);
+      expect(checks(result), text).toHaveLength(1);
     });
   }
 
@@ -75,6 +98,7 @@ describe('an amount is read with the money word before it, after it, or not at a
       'The petitioner is aged 47 years and holds 3 shares.',
     ]) {
       expect(run(text, fact).dropped, text).toEqual([]);
+      expect(checks(run(text, fact)), text).toEqual([]);
     }
   });
 });

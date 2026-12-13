@@ -36,9 +36,6 @@ describe('grounding: an amount the cited facts do not carry is dropped', () => {
     ['The fee was ₹12,00,000.', 'The fee was Rs 1,20,000.'],
     ['The fee was ₹ 12,00,000.00.', 'The fee was 1.2 lakh.'],
     ['A sum of INR 1200000 was paid.', 'A sum of INR 120000 was paid.'],
-    ['A sum of 12 lakh was paid.', 'A sum of 1.2 lakh was paid.'],
-    ['A sum of 2 crore was paid.', 'A sum of 1 crore was paid.'],
-    ['The cost was 2.5 crore.', 'The cost was Rs 1,50,00,000.'],
     ['Their fee was rs 12,00,000.', 'Their fee was Rs 1,20,000.'],
     ['Their fee was Rs\t12,00,000.', 'Their fee was Rs 1,20,000.'],
     // Devanagari digits are the same figure.
@@ -51,8 +48,6 @@ describe('grounding: an amount the cited facts do not carry is dropped', () => {
       'The petitioner paid Rs 1,20,000 and the respondent paid Rs 60,000.'],
     // Paise are compared too.
     ['The office refunded ₹4,00,000.50.', 'The office refunded ₹4,00,000.00.'],
-    // A tenth of a lakh is a lakh.
-    ['The payment was 1.25 lakh.', 'The payment was 1.2 lakh.'],
   ];
 
   for (const [text, fact] of DROPS) {
@@ -87,6 +82,35 @@ describe('grounding: an amount the cited facts do not carry is dropped', () => {
     expect(result.paragraphs.map((p) => p.text)).toEqual(['The fee was Rs 1,20,000.']);
     expect(result.dropped).toEqual([{ paragraphId: 'p2', reason: 'unsupported_amount' }]);
   });
+});
+
+// F152D: the rows of this block were 'drops' rows until this piece, and every one of them is unchanged in value: a
+// lakh or a crore with no money word is a doubtful sum now, so the paragraph is kept and one question beside it names
+// the figure. No money word was added or removed in the rows themselves.
+describe('grounding: a doubtful figure is kept and asked about', () => {
+  const DOUBTFUL: readonly (readonly [string, string, string])[] = [
+    // The same figure written as a lakh on both sides is still a differing value.
+    ['A sum of 12 lakh was paid.', 'A sum of 1.2 lakh was paid.', '12 lakh'],
+    ['A sum of 2 crore was paid.', 'A sum of 1 crore was paid.', '2 crore'],
+    ['The cost was 2.5 crore.', 'The cost was Rs 1,50,00,000.', '2.5 crore'],
+    // A tenth of a lakh is a lakh, and a tenth of a lakh differs from a fifth.
+    ['The payment was 1.25 lakh.', 'The payment was 1.2 lakh.', '1.25 lakh'],
+  ];
+
+  for (const [text, fact, figure] of DOUBTFUL) {
+    it(`keeps "${text}" and asks about "${figure}", over "${fact}"`, () => {
+      const result = run(text, one(fact));
+      expect(result.dropped).toEqual([]);
+      expect(result.paragraphs.map((p) => p.text)).toEqual([text]);
+      const asked = result.questions.filter((q) => q.origin === 'grounding_check');
+      expect(asked).toHaveLength(1);
+      expect(asked[0]?.text).toBe(
+        `This paragraph says ${figure}. Your facts do not show this figure. Please check it.`,
+      );
+      // The paragraph's own words are not taken away: no question of the drop kind stands for it.
+      expect(result.questions.filter((q) => q.origin === 'grounding')).toEqual([]);
+    });
+  }
 });
 
 describe('grounding: an amount the cited facts do carry is kept, however it is written', () => {

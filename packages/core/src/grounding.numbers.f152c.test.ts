@@ -3,6 +3,12 @@
 // of them must survive a fact that carries one sum (Rs 1,20,000). The second table holds one sum, and every one of
 // them must be asked about. The same fact is used throughout, and it also carries the one date the first table
 // writes (4 April 2031), so a sentence can only be dropped for a figure wrongly read as money.
+//
+// F152D split the second table in two, because a figure no longer drops a paragraph unless a money word stands at it.
+// The first part carries a money word (₹, Rs, INR, रु, रुपये, rupees) and still drops the paragraph, exactly as this
+// file expected before. The second part is a '/-' or a lakh with no money word: it is class B, so the paragraph is
+// KEPT and one question beside it names the figure, where this file used to expect a drop. No row was dropped from the
+// file and no class A expectation changed. The last table's pairs hold either way, and ask nothing.
 // Invented parties, invented plots and invented sums only.
 import { describe, expect, it } from 'vitest';
 import { enforceGrounding } from './grounding';
@@ -22,6 +28,13 @@ const ctx = (fact: string) => ({
 
 const run = (text: string, fact: string): GroundingResult =>
   enforceGrounding({ paragraphs: [{ id: 'p1', text, factIds: ['f1'] }], questions: [] }, ctx(fact));
+
+// The one question a kept paragraph carries when its doubtful figure is in no text it stands on.
+const checks = (result: GroundingResult): string[] =>
+  result.questions.filter((entry) => entry.origin === 'grounding_check').map((entry) => entry.text);
+// Every question of the amount check, whichever side of the paragraph it stands on.
+const amountQuestions = (result: GroundingResult): number =>
+  result.questions.filter((entry) => entry.origin === 'grounding' || entry.origin === 'grounding_check').length;
 
 const MONEY_FACT = 'The fee of Rs 1,20,000 was paid on 4 April 2031.';
 // No sum here at all: a figure taken for money has nothing to stand on, and a date read wrongly has nothing either.
@@ -143,66 +156,75 @@ describe('a paragraph that states no sum is never dropped', () => {
     it(`keeps "${text}"`, () => {
       const result = run(text, MONEY_FACT);
       expect(result.dropped, text).toEqual([]);
-      expect(result.questions.filter((entry) => entry.origin === 'grounding'), text).toEqual([]);
+      // Neither a dropped paragraph's question nor a kept one's doubt is raised by a figure that is no sum.
+      expect(amountQuestions(result), text).toBe(0);
     });
   }
 });
 
 // One sum each, written the many ways a pleading writes one, and none of them in the fact.
-const WITH_SUM: readonly string[] = [
-  'The fee was 1,20,000/- as agreed.',
-  'The petitioner paid 500/- in cash at the counter.',
+const WITH_MONEY_MARK: readonly string[] = [
   'Rs. 45/- was refunded to the petitioner.',
-  'The advocate received 50,000/- towards his fee.',
-  'The balance of 25,000/- remains unpaid.',
-  'A fee of 1,20,000/- was settled between the parties.',
-  'शुल्क ५००/- था।',
-  'शुल्क ५०,०००/- दिया गया।',
   'रुपये १,२०,०००/- का भुगतान किया गया।',
-  'The compensation of 5 lakh was awarded by the tribunal.',
-  'The petitioner took a loan of 2 crore from the bank.',
-  '५ लाख का मुआवज़ा याची को दिया गया।',
-  'The costs were 2 crore 50 lakh.',
-  'The amount of 1.2 lakh was transferred on 4 April 2031.',
   'The fee was rupees one lakh twenty thousand.',
   'The fee was ₹1,20,000.',
   'The office refunded ₹-5,000 to the petitioner.',
   'The fee was ₹200K.',
   'The costs were Rs. 2.5 cr.',
-  'The plaintiff deposited 12 lakh in court.',
-  'The defendant paid 3 crore as damages.',
   'The fee was fifty thousand rupees.',
-  'The petitioner paid 1 lakh 25 thousand in all.',
   'शुल्क १ लाख २५ हजार रुपये था।',
   'The sum of INR 75000 was paid.',
-  'The petitioner remitted 75,000/- to the respondent.',
-  'The rent of 15,000/- per month was agreed.',
-  'The earnest money of 2,00,000/- was forfeited.',
-  'A sum of 2 lakh was paid as advance.',
-  'The hospital charges came to 4.5 lakh.',
   'The petitioner was paid 80,000 rupees as compensation.',
-  'The cheque was for 1,50,000/-.',
-  'The society demanded 18,000/- as maintenance.',
-  'The award of 1 crore was challenged in appeal.',
-  'The tribunal granted 2 crore as compensation.',
   'The fee of रु ५०० was paid today.',
-  'The petitioner spent 3,50,000/- on repairs.',
-  'The school charged 1.5 lakh as fees.',
-  'The plot was sold for 40 lakh.',
-  'The respondent owes 6 lakh to the petitioner.',
-  'The sum of 3,000/- was paid at the counter.',
-  'The premium of 1,20,000/- was paid on 4 April 2031.',
-  'मुआवज़ा २ करोड़ का दिया गया।',
   'याची ने ५ लाख रुपये दिए।',
 ];
+
+// F152D: these rows were rows of the single 'wrong sum' table until this piece. They carry no money word, so they are
+// doubtful sums: the paragraph is KEPT and one question names the figure. The figure named is the one the advocate
+// wrote, so a '/-' keeps its slash and a Devanagari figure is named as it was typed.
+const DOUBTFUL: readonly (readonly [string, string])[] = [
+  ['The fee was 1,20,000/- as agreed.', '1,20,000/-'],
+  ['The petitioner paid 500/- in cash at the counter.', '500/-'],
+  ['The advocate received 50,000/- towards his fee.', '50,000/-'],
+  ['The balance of 25,000/- remains unpaid.', '25,000/-'],
+  ['A fee of 1,20,000/- was settled between the parties.', '1,20,000/-'],
+  ['शुल्क ५००/- था।', '500/-'],
+  ['शुल्क ५०,०००/- दिया गया।', '50,000/-'],
+  ['The compensation of 5 lakh was awarded by the tribunal.', '5 lakh'],
+  ['The petitioner took a loan of 2 crore from the bank.', '2 crore'],
+  ['५ लाख का मुआवज़ा याची को दिया गया।', '5 लाख'],
+  ['The costs were 2 crore 50 lakh.', '2 crore 50 lakh'],
+  ['The amount of 1.2 lakh was transferred on 4 April 2031.', '1.2 lakh'],
+  ['The plaintiff deposited 12 lakh in court.', '12 lakh'],
+  ['The defendant paid 3 crore as damages.', '3 crore'],
+  ['The petitioner paid 1 lakh 25 thousand in all.', '1 lakh 25 thousand'],
+  ['The petitioner remitted 75,000/- to the respondent.', '75,000/-'],
+  ['The rent of 15,000/- per month was agreed.', '15,000/-'],
+  ['The earnest money of 2,00,000/- was forfeited.', '2,00,000/-'],
+  ['A sum of 2 lakh was paid as advance.', '2 lakh'],
+  ['The hospital charges came to 4.5 lakh.', '4.5 lakh'],
+  ['The cheque was for 1,50,000/-.', '1,50,000/-'],
+  ['The society demanded 18,000/- as maintenance.', '18,000/-'],
+  ['The award of 1 crore was challenged in appeal.', '1 crore'],
+  ['The tribunal granted 2 crore as compensation.', '2 crore'],
+  ['The petitioner spent 3,50,000/- on repairs.', '3,50,000/-'],
+  ['The school charged 1.5 lakh as fees.', '1.5 lakh'],
+  ['The plot was sold for 40 lakh.', '40 lakh'],
+  ['The respondent owes 6 lakh to the petitioner.', '6 lakh'],
+  ['The sum of 3,000/- was paid at the counter.', '3,000/-'],
+  ['The premium of 1,20,000/- was paid on 4 April 2031.', '1,20,000/-'],
+  ['मुआवज़ा २ करोड़ का दिया गया।', '2 करोड'],
+];
+
+const WITH_SUM: readonly string[] = [...WITH_MONEY_MARK, ...DOUBTFUL.map(([text]) => text)];
 
 describe('a paragraph that states a wrong sum is asked about', () => {
   it('holds at least forty ordinary sentences', () => {
     expect(WITH_SUM.length).toBeGreaterThanOrEqual(40);
   });
 
-  for (const text of WITH_SUM) {
-    it(`asks about "${text}"`, () => {
+  for (const text of WITH_MONEY_MARK) {
+    it(`drops and asks about "${text}"`, () => {
       const result = run(text, PLAIN_FACT);
       expect(result.dropped.map((entry) => entry.reason), text).toEqual(['unsupported_amount']);
       // The screen says which paragraph it was and what is wrong with it, in words the advocate reads.
@@ -210,6 +232,19 @@ describe('a paragraph that states a wrong sum is asked about', () => {
       expect(result.questions[0]?.origin, text).toBe('grounding');
       expect(result.questions[0]?.text, text).toContain('amount');
       expect(result.questions[0]?.text, text).toContain(text.trim());
+    });
+  }
+
+  for (const [text, figure] of DOUBTFUL) {
+    it(`keeps "${text}" and asks about the figure in it`, () => {
+      const result = run(text, PLAIN_FACT);
+      // Kept whole: a doubtful figure never drops a paragraph.
+      expect(result.dropped, text).toEqual([]);
+      expect(result.paragraphs.map((p) => p.text), text).toEqual([text]);
+      // One question for the paragraph, naming the figure the advocate wrote, in the words of the catalogue.
+      expect(checks(result), text).toEqual([
+        `This paragraph says ${figure}. Your facts do not show this figure. Please check it.`,
+      ]);
     });
   }
 
@@ -225,7 +260,10 @@ describe('a paragraph that states a wrong sum is asked about', () => {
       ['The premium of 1,20,000/- was paid on 4 April 2031.', 'The premium of ₹1,20,000 was paid on 4 April 2031.'],
     ];
     for (const [text, fact] of pairs) {
-      expect(run(text, fact).dropped, `${text} over ${fact}`).toEqual([]);
+      const result = run(text, fact);
+      expect(result.dropped, `${text} over ${fact}`).toEqual([]);
+      // The value is held, so neither a drop nor a doubt is raised.
+      expect(checks(result), `${text} over ${fact}`).toEqual([]);
     }
   });
 });

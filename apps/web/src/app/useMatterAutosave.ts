@@ -332,9 +332,13 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
      * copy's proof write while the copy itself stayed as this tab wrote it. Such a copy is named with the line the
      * app already has for a copy, and the notice says only that the change was not saved. With no such copy the
      * notice is the one for a copy that could not be written.
+     *
+     * The copy is compared with the words the save was carrying, never with the screen: `held` names only a copy the
+     * store holds with those very words, and a keystroke that lands after the last look puts newer words on the
+     * screen while leaving the copy as it was. The copy still holds the advocate's words, so it is still named.
      */
     const sayNotSaved = (copy: DraftRecord | null): void => {
-      if (copy !== null && sameBody(copy.body, bodyOf(matterRef.current))) {
+      if (copy !== null) {
         setConflictCopyId(copy.meta.id);
         linesRef.current.set(lineRef.current, copy.meta.id);
         setNotice(AUTOSAVE_FAILED);
