@@ -486,6 +486,14 @@
               <w:pStyle w:val="Cell"/>
               <w:jc w:val="center"/>
             </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:b/>
+              </w:rPr>
+              <w:t>
+                Annexure No. 1
+              </w:t>
+            </w:r>
           </w:p>
         </w:tc>
         <w:tc>
@@ -548,6 +556,14 @@
               <w:pStyle w:val="Cell"/>
               <w:jc w:val="center"/>
             </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:b/>
+              </w:rPr>
+              <w:t>
+                Annexure No. 2
+              </w:t>
+            </w:r>
           </w:p>
         </w:tc>
         <w:tc>
@@ -610,6 +626,14 @@
               <w:pStyle w:val="Cell"/>
               <w:jc w:val="center"/>
             </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:b/>
+              </w:rPr>
+              <w:t>
+                Annexure No. 3
+              </w:t>
+            </w:r>
           </w:p>
         </w:tc>
         <w:tc>
@@ -672,6 +696,14 @@
               <w:pStyle w:val="Cell"/>
               <w:jc w:val="center"/>
             </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:b/>
+              </w:rPr>
+              <w:t>
+                Annexure No. 4
+              </w:t>
+            </w:r>
           </w:p>
         </w:tc>
         <w:tc>
