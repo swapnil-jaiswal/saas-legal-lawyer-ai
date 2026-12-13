@@ -1,0 +1,84 @@
+// The written forms of one date: the reader the export gate uses to say whether the printed text holds a date the
+// advocate entered for this document type. Nothing here computes a period from a date and nothing prints one.
+import { describe, expect, it } from 'vitest'
+import { asciiDigits, holdsWrittenDate } from './printedTexts'
+import type { IsoDate } from './types'
+
+const DATE = '2026-10-13' as IsoDate
+
+// Every form a completed file may hold the date in: the day and month with one or two digits, the English month names
+// and their usual short forms, the month first, and the Hindi months with Latin or Devanagari digits.
+const HELD = [
+  'The cheque is dated 13 October 2026.',
+  'The cheque is dated 13th October 2026.',
+  'Dated 13 October, 2026.',
+  'Dated October 13 2026.',
+  'Dated October 13, 2026.',
+  'Dated 13 Oct 2026.',
+  'Dated 13 Oct. 2026.',
+  'Dated Oct 13, 2026.',
+  'Dated 13.10.2026.',
+  'Dated 13/10/2026.',
+  'Dated 13-10-2026.',
+  'Dated 2026-10-13.',
+  'दिनांक 13 अक्तूबर 2026 को।',
+  'दिनांक १३ अक्तूबर २०२६ को।',
+  'दिनांक १३.१०.२०२६ को।',
+  'दिनांक १३/१०/२०२६ को।',
+  'दिनांक २०२६-१०-१३ को।',
+  'दिनांक १३ अक्टूबर 2026 को।',
+]
+// Wording that states some other date, or no whole date: the reader must not answer for it.
+const NOT_HELD = [
+  'The cheque is dated 14 October 2026.',
+  'The cheque is dated 13 October 2025.',
+  'The cheque is dated 13 November 2026.',
+  'The cheque is dated 1 October 2026.',
+  'The cheque is dated 31 October 2026.',
+  'The cheque is dated 13 October 26.',
+  'The cheque is dated 13.10.',
+  'The cheque is dated 13.10.26.',
+  'The cheque is dated 10.13.2026.',
+  'दिनांक १३ नवंबर २०२६ को।',
+  'No date is written here at all.',
+  '113 October 2026.',
+  'The cheque is dated 13 October 20260.',
+]
+
+describe('holdsWrittenDate', () => {
+  it.each(HELD)('reads %s', (text) => {
+    expect(holdsWrittenDate(text, DATE)).toBe(true)
+  })
+
+  it.each(NOT_HELD)('does not read %s', (text) => {
+    expect(holdsWrittenDate(text, DATE)).toBe(false)
+  })
+
+  it('reads a day and month of one digit written with or without a leading zero', () => {
+    const first = '2026-10-01' as IsoDate
+    for (const text of ['Dated 1 October 2026.', 'Dated 01 October 2026.', 'Dated 1.10.2026.', 'Dated 01/10/2026.'])
+      expect(holdsWrittenDate(text, first), text).toBe(true)
+    expect(holdsWrittenDate('Dated 11 October 2026.', first)).toBe(false)
+  })
+
+  it('answers for one date only, whatever else the text holds', () => {
+    const text = 'The cheque is dated 13 October 2026 and the notice is dated 1 December 2026.'
+    expect(holdsWrittenDate(text, DATE)).toBe(true)
+    expect(holdsWrittenDate(text, '2026-12-01' as IsoDate)).toBe(true)
+    expect(holdsWrittenDate(text, '2026-12-02' as IsoDate)).toBe(false)
+  })
+
+  it('answers no for a value that is not a date at all', () => {
+    for (const value of ['', '13 October 2026', '2026-13-01', '2026-10-32', '2026-1-1']) {
+      expect(holdsWrittenDate('Dated 13 October 2026.', value as IsoDate), value).toBe(false)
+    }
+  })
+})
+
+describe('asciiDigits', () => {
+  it('reads Devanagari digits as the same numbers and leaves everything else alone', () => {
+    expect(asciiDigits('दिनांक १३.१०.२०२६')).toBe('दिनांक 13.10.2026')
+    expect(asciiDigits('Annexure No. 2')).toBe('Annexure No. 2')
+    expect(asciiDigits('अनुलग्नक क')).toBe('अनुलग्नक क')
+  })
+})

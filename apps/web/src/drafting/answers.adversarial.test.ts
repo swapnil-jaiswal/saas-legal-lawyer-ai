@@ -188,7 +188,10 @@ describe('extract: an invented fact, an invented date and an invented amount', (
     if (!r.ok) throw new Error(r.code)
     const added = r.matter.facts.filter((f) => f.id !== 'f1')
     expect(added).toHaveLength(1)
-    expect(added[0]).toMatchObject({ status: 'proposed', source: 'bare_facts', quote: 'Zorvan Quillfeather shall vacate the shop' })
+    // The quotation is the paste's own words at the span the masked quote matched ('ORDER: zorvan quillfeather shall
+    // vacate the shop within 7 days.'), never the register's spelling put back. It used to read
+    // 'Zorvan Quillfeather shall vacate the shop'; that statement was the defect reported as finding 3 of Part A.
+    expect(added[0]).toMatchObject({ status: 'proposed', source: 'bare_facts', quote: 'zorvan quillfeather shall vacate the shop' })
     // The extra fields of the answer are not written into the matter.
     expect(Object.keys(added[0] ?? {}).sort()).toEqual(['createdAt', 'id', 'quote', 'source', 'status', 'text'])
     expect(r.matter.facts[0]).toEqual(FACT_CONFIRMED)

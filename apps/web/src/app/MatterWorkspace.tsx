@@ -74,7 +74,7 @@ import { QuestionsPanel } from '../features/questions/QuestionsPanel';
 import { AuthoritiesPanel } from '../features/authorities/AuthoritiesPanel';
 import { JudgmentViewer } from '../features/authorities/JudgmentViewer';
 import { CitationCheckPanel } from '../features/authorities/CitationCheckPanel';
-import { ExportPanel } from '../features/export/ExportPanel';
+import { ExportPanel, PLACES } from '../features/export/ExportPanel';
 import { AnnexureCheckPanel } from '../features/export/AnnexureCheckPanel';
 import { ImportPanel } from '../features/matter/ImportPanel';
 import { allParagraphs } from './matterBody';
@@ -247,7 +247,14 @@ function DocTypeExport({ t, definition, exporter }: { t: T; definition: DocTypeD
         <ul aria-label={t('workspace.export.checks_label')} style={{ listStyle: 'none', margin: 0, padding: 0 }}>
           {exporter.gate.items.map((item) => (
             <li key={item.id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: 8, padding: '6px 0', borderBottom: '1px solid currentColor' }}>
-              <span style={{ flex: '1 1 auto', overflowWrap: 'anywhere' }}>{exporter.gateText(item.id)}</span>
+              <div style={{ flex: '1 1 auto', minWidth: 0, overflowWrap: 'anywhere' }}>
+                {exporter.gateText(item.id)}
+                {PLACES[item.id] !== undefined && item.detail.length > 0 ? (
+                  <ul aria-label={t(PLACES[item.id] ?? '')} style={{ margin: '4px 0 0', paddingLeft: 20 }}>
+                    {item.detail.map((place, at) => <li key={`${place}-${String(at)}`}>{place}</li>)}
+                  </ul>
+                ) : null}
+              </div>
               <span style={{ flex: '0 0 auto', fontWeight: 600 }}>{statusText[item.status]}</span>
             </li>
           ))}
@@ -556,6 +563,9 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   // The fixed messages of the core (messages.ts), in the interface language: the annexure checks and the fallback note.
   const message = useMessage();
   const documentChoices = useMemo(() => documentsFor(docType, t), [docType, t]);
+  // The stay application of a petition draft is the one other file of the same draft: it keeps its own before-filing
+  // ticks. Any other type's one document, including a draft filed as a stay application, keeps them in filingChecks.
+  const stayDocument = document === 'stay' && docType === 'petition';
   metaWanted.current = { docType: chosenType ?? matter.docTypeId ?? null, court: (matter.caseDetails?.court ?? '').trim() };
   // The paper choice lives in DraftMeta, so it follows the draft and is never lost by a tab change.
   const [paperSize, setPaperSize] = useState<PaperSize>(initial.meta.paperSize);
@@ -774,7 +784,9 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
 
   const exporter = useExport({
     matter: printedMatter, title: initial.meta.title, labels, documentId: document, onDocument: setDocument,
-    paperSize, onPaperSize, citationGate: authorities.gate, importPending: importer.open,
+    // The citation result of the file this screen is about, never the whole matter: a citation that stands only in
+    // the other document of a petition draft is no reason to stop this download. The tab keeps its own view.
+    paperSize, onPaperSize, citationGate: authorities.gateFor(document), importPending: importer.open,
     now, newId, onBackup: () => setBackupNote(true), steps: exportSteps,
   });
 
@@ -1168,13 +1180,18 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
               ) : null}
             </div>
           )}
-          {/* A reminder of what to check before filing, above the checks that can hold the file back. It stores its
-              ticks through this workspace's own edit, and it blocks nothing. */}
+          {/* A reminder of what to check before filing, above the checks that can hold the file back. The ticks belong
+              to the document chosen in Export: the petition keeps its own and the stay application of a petition draft
+              keeps its own, so a point ticked for one file is never shown on the other. It stores them through this
+              workspace's own edit, and it blocks nothing. */}
           <FilingChecklistPanel
             docTypeId={docType}
-            checked={matter.filingChecks ?? []}
-            onChange={(next) => edit({ ...matter, filingChecks: next })}
+            checked={(stayDocument ? matter.stayFilingChecks : matter.filingChecks) ?? []}
+            onChange={(next) => edit(stayDocument
+              ? { ...matter, stayFilingChecks: next }
+              : { ...matter, filingChecks: next })}
           />
+          {exporter.pageNotes.map((note) => <p key={note} role="status">{note}</p>)}
           {/* A version 1 document keeps the panel it always had. A draft of another type has no document switch: its
               type is fixed, its gate names its own required sections, and its unconfirmed badge stays in sight. */}
           {document === 'petition' || document === 'stay' ? (

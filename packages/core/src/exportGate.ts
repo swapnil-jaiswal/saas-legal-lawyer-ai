@@ -9,13 +9,15 @@ import { paragraphLabels } from './paragraphLabels';
 import { findPrintedTokens } from './masking';
 import { leftoverPlaceholders } from './exportRefs';
 import type { PlaceholderKind } from './exportRefs';
-import { definitionFor, requiredSectionsFor, sectionHasText } from './buildDocument';
-import { DETAIL_LABELS, PRINTED_ROLES, asRead, holdsPlaceholder, printedTexts, readings } from './printedTexts';
+import { definitionFor, printsListOfDates, requiredSectionsFor, sectionHasText } from './buildDocument';
+import { DETAIL_LABELS, PRINTED_ROLES, asRead, holdsPlaceholder, holdsWrittenDate, printedTexts, readings,
+  unconfirmedChronology } from './printedTexts';
+import { isIsoDate } from './drafts';
 
 // The order the panel shows and the order blockedBy is reported in.
 const ITEM_ORDER: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures',
-  'details_missing', 'sections_missing', 'format_unconfirmed', 'import_pending', 'registry_defects', 'doctype_unknown', 'template_invalid',
-  'refs_missing', 'token_unknown', 'placeholder_left'];
+  'details_missing', 'sections_missing', 'dates_unconfirmed', 'dates_not_printed', 'format_unconfirmed', 'import_pending',
+  'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left'];
 // Ids of the current-revision paragraphs that swear to something without a stated basis. Older revisions are kept
 // for history only and never reach the file, so they do not count. The revision is the one revisionInForce names.
 // A sworn section is one the definition marks sworn: every version 1 sworn section, whichever document is being
@@ -130,6 +132,32 @@ function placeholderPlaces(m: MatterBodyV1, document: DocumentId, template: Cour
   return lines;
 }
 
+// The rows of the list of dates the model proposed and the advocate has not confirmed: the file leaves them out, so the
+// same fact is on the export screen before the download. The detail names how many, never the words of a row, and the
+// item never stops the file: which rows the advocate wants is the advocate's question.
+function unconfirmedDates(m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null): string[] {
+  if (!printsListOfDates(definitionFor(document), template)) return [];
+  const left = unconfirmedChronology(m).length;
+  return left === 0 ? [] : [`${String(left)} ${left === 1 ? 'date' : 'dates'} not confirmed`];
+}
+
+// The dates this document kind asks the advocate for that the printed text does not hold in any written form. The
+// detail names the type's own labels for those fields, never a date and never matter text: nothing is computed from a
+// date here, and the app prints none of its own.
+function datesNotPrinted(m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null): string[] {
+  const definition = definitionFor(document);
+  if (definition === null || template === null || definition.dateFields.length === 0) return [];
+  const entered: { label: string; date: string }[] = [];
+  for (const field of definition.dateFields) {
+    const value = (m.dateValues?.[field.key] ?? '').trim();
+    // A value that is no date is the dates screen's check, not this one's: only a date entered as one is looked for.
+    if (value !== '' && isIsoDate(value)) entered.push({ label: field.label, date: value });
+  }
+  if (entered.length === 0) return [];
+  const printed = printedTexts(m, document, template).map((one) => one.text).join('\n');
+  return entered.filter((field) => !holdsWrittenDate(printed, field.date)).map((field) => field.label);
+}
+
 // An annexure is settled when it is attached and the report found no other gap. Detail names annexure ids only.
 function annexureGaps(report: AnnexureReport): { gap: boolean; detail: string[] } {
   const detail: string[] = [];
@@ -179,6 +207,8 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGate => 
   const refs = missingReferences(input.matter, document, input.template);
   const tokens = tokenPlaces(input.matter, document, input.template);
   const placeholders = placeholderPlaces(input.matter, document, input.template);
+  const leftOut = unconfirmedDates(input.matter, document, input.template);
+  const unprintedDates = datesNotPrinted(input.matter, document, input.template);
   const state: Record<ExportGateItemId, { status: ExportGateItem['status']; detail: readonly string[] }> = {
     citations: { status: input.citationGate.allowed && citations.length === 0 ? 'pass' : 'block', detail: citations },
     sworn_basis: { status: sworn.length > 0 ? 'block' : 'pass', detail: sworn },
@@ -188,6 +218,12 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGate => 
     details_missing: { status: details.length > 0 ? 'warn' : 'pass', detail: details },
     // What is missing is said before the download: the file can still be written, it just says so.
     sections_missing: { status: unstored.length > 0 ? 'warn' : 'pass', detail: unstored },
+    // Rows of the list of dates the advocate has not confirmed are left out of the file, so they are named here, with
+    // the count, before the download. The file is written either way.
+    dates_unconfirmed: { status: leftOut.length > 0 ? 'warn' : 'pass', detail: leftOut },
+    // A date the advocate entered for this document kind that the printed text does not hold in any written form: the
+    // file would go out without it. Advisories only, and nothing is computed from a date.
+    dates_not_printed: { status: unprintedDates.length > 0 ? 'warn' : 'pass', detail: unprintedDates },
     format_unconfirmed: { status: input.unconfirmed.length > 0 ? 'warn' : 'pass', detail: [...input.unconfirmed] },
     import_pending: { status: input.importPending ? 'block' : 'pass', detail: [] },
     registry_defects: { status: input.defects.length > 0 ? 'warn' : 'pass',

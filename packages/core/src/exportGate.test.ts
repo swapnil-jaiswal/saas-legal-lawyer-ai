@@ -7,8 +7,8 @@ import type { CourtTemplateV1, DefectCheck, IndexColumnKey } from './courtFormat
 import type { Basis, ChronologyEntry, MatterBodyV1, Paragraph, SectionDraft, SectionId } from './matter'
 
 const ORDER: ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures', 'details_missing',
-  'sections_missing', 'format_unconfirmed', 'import_pending', 'registry_defects', 'doctype_unknown', 'template_invalid',
-  'refs_missing', 'token_unknown', 'placeholder_left']
+  'sections_missing', 'dates_unconfirmed', 'dates_not_printed', 'format_unconfirmed', 'import_pending',
+  'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left']
 const AT = '2099-01-01T00:00:00Z'
 // A made-up template: the gate only needs a valid one, never its values.
 const template = { kind: 'court-template', version: 1, id: 'made-up', name: 'Made-up Bench', revision: 3 } as CourtTemplateV1
@@ -947,5 +947,98 @@ describe('exportGate: the neighbours of an unchecked marker and of an unprinted 
       { key: 'date' as const, label: 'Date', widthPct: 40, align: 'left' as const },
       { key: 'description' as const, label: 'Event', widthPct: 60, align: 'left' as const }] } } as unknown as CourtTemplateV1
     expect(item(exportGate(input({ template: dated, matter: m })), 'token_unknown')?.detail).toEqual(['List of dates, row 1'])
+  })
+})
+
+// ---- point 1: the rows of the list of dates the advocate has not confirmed ---------------------------------------
+// The file leaves them out, so the same fact is on the export screen before the download, with the count. It never
+// stops the file: which row is meant is the lawyer's question.
+describe('exportGate: the dates the advocate has not confirmed', () => {
+  // A row the model proposed carries the passage it was read from; a row the advocate typed carries none.
+  const PROPOSED = 'Invented passage of the source.'
+  const row = (id: string, dateText: string, status: ChronologyEntry['status'],
+    quote: string | null = null): ChronologyEntry =>
+    ({ id, date: null, dateText, event: `Invented event ${id}.`, factIds: [], annexureId: null, quote, status })
+
+  it('warns with the count, and never blocks the download', () => {
+    const m = { ...matter(requiredSections()), chronology: [row('ch-1', '1 January 2099', 'confirmed'),
+      row('ch-2', '31 February 2031', 'proposed', PROPOSED)] }
+    const g = exportGate(input({ matter: m }))
+    expect(item(g, 'dates_unconfirmed')).toEqual({ id: 'dates_unconfirmed', status: 'warn', detail: ['1 date not confirmed'] })
+    expect(g.blockedBy).toEqual([])
+    expect(g.canExport).toBe(true)
+  })
+
+  it('names the plural for more than one row, and does not count a row still being typed', () => {
+    const blank: ChronologyEntry = { id: 'ch-9', date: null, dateText: '', event: '', factIds: [], annexureId: null,
+      quote: null, status: 'proposed' }
+    const m = { ...matter(requiredSections()), chronology: [row('ch-1', '1 January 2099', 'proposed', PROPOSED),
+      row('ch-2', '2 January 2099', 'proposed', PROPOSED), blank] }
+    expect(item(exportGate(input({ matter: m })), 'dates_unconfirmed')?.detail).toEqual(['2 dates not confirmed'])
+  })
+
+  it('passes when every row is confirmed or the advocate typed it, and for a file that prints no list of dates', () => {
+    const own = { ...matter(requiredSections()), chronology: [row('ch-1', '1 January 2099', 'confirmed'),
+      row('ch-2', '2 January 2099', 'proposed')] }
+    expect(item(exportGate(input({ matter: own })), 'dates_unconfirmed')?.status).toBe('pass')
+    // The stay application's filing order holds no list of dates, so no row of it reaches that file.
+    const stay = { ...own, chronology: [row('ch-1', '1 January 2099', 'proposed', PROPOSED)] }
+    expect(item(exportGate(input({ matter: stay, documentId: 'stay' })), 'dates_unconfirmed')?.status).toBe('pass')
+  })
+})
+
+// ---- point 4: the dates a document type asks for, and whether the file holds them --------------------------------
+// The file side of the missing dates: the advocate hears, before the download, which entered date their printed text
+// does not hold in any written form. The labels are the type's own words; no date is computed and none is printed.
+describe('exportGate: the dates the document type asks for', () => {
+  const notice = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({
+    ...matter({ notice_subject: section('notice_subject', [para('ns-1', null)]),
+      notice_body: section('notice_body', [para('nb-1', null)]) }),
+    docTypeId: 'notice_ni_138',
+    ...over,
+  })
+  const gateFor = (m: MatterBodyV1, documentId: 'notice_ni_138' | 'petition' = 'notice_ni_138') =>
+    exportGate(input({ matter: m, documentId }))
+
+  it('names the labels of the entered dates the printed text does not hold, and never blocks', () => {
+    const g = gateFor(notice({ dateValues: { cheque_date: '2026-10-13', notice_date: '2026-12-01' } }))
+    expect(item(g, 'dates_not_printed')).toEqual({ id: 'dates_not_printed', status: 'warn',
+      detail: ['Date on the cheque', 'Date of the notice'] })
+    expect(g.blockedBy).toEqual([])
+    expect(g.canExport).toBe(true)
+  })
+
+  it('passes when the text holds every entered date, in the forms an advocate writes them', () => {
+    const m = notice({
+      dateValues: { cheque_date: '2026-10-13', notice_date: '2026-12-01' },
+      sections: {
+        notice_subject: section('notice_subject', [para('ns-1', null)]),
+        notice_body: section('notice_body', [{ id: 'nb-1', text: 'The cheque dated 13.10.2026 was returned, and this notice is dated 1st December 2026.',
+          factIds: [], basis: null }]),
+      },
+    })
+    expect(item(gateFor(m), 'dates_not_printed')?.detail).toEqual([])
+  })
+
+  it('names only the fields the advocate filled in', () => {
+    const m = notice({ dateValues: { cheque_date: '', notice_date: '2026-12-01' } })
+    expect(item(gateFor(m), 'dates_not_printed')?.detail).toEqual(['Date of the notice'])
+  })
+
+  it('says nothing for a document type that asks for no dates', () => {
+    const m = notice({ dateValues: { cheque_date: '2026-10-13' } })
+    expect(item(gateFor(m, 'petition'), 'dates_not_printed')?.status).toBe('pass')
+  })
+})
+
+// ---- point 3: a reference in an annexure description is printed text --------------------------------------------
+describe('exportGate: a reference in the index', () => {
+  it('reports a reference in an annexure description that will print as a blank line', () => {
+    const m = { ...matter(requiredSections()),
+      annexures: [{ id: 'an-1', label: 'Made-up 1', description: 'Copy of the order described in {{para:gone-9}}',
+        date: null, attached: true, scanned: false }] }
+    const g = exportGate(input({ matter: m, annexures: completeReport }))
+    expect(item(g, 'refs_missing')).toEqual({ id: 'refs_missing', status: 'warn', detail: ['Annexure list: 1 reference'] })
+    expect(g.blockedBy).toEqual([])
   })
 })

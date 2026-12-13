@@ -154,7 +154,7 @@ export interface AnthropicDeps { apiKey: string; version: string; timeoutMs: num
   messagesUrl: string; outputMode: ModelConfig['outputMode'] }
 export type CallAnthropic = (call: AnthropicCall, deps: AnthropicDeps) => Promise<AnthropicOutcome>;   // upstream/anthropic.ts: callAnthropic
 // `doc.<docType>.<sectionKey>`: a section of a document type after version 1 (see signaturesNext.ts).
-export type PromptName = 'system.common' | 'extract' | `section.${ModelSectionId}` | 'revise' | 'support_check'
+export type PromptName = 'system.common' | 'system.language.hi' | 'extract' | `section.${ModelSectionId}` | 'revise' | 'support_check'
   | `doc.${string}.${string}`;
 export interface PromptRecord { version: string; text: string; tier: 'drafting' | 'light'; maxOutputTokens: number; toolDescription: string }
 export interface PromptStore { get(name: PromptName): Promise<PromptRecord | null> }               // invalid JSON → null

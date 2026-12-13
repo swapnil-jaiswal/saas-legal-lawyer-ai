@@ -197,6 +197,41 @@ const isReferenceNumber = (text: string, at: number): boolean =>
 
 const MONTH = `(${MONTH_PATTERN})`
 
+// ---- Hindi -------------------------------------------------------------------------------------------------------
+// A Hindi date is read at the same strictness as an English one. Two keyboard facts shape the reading. A Devanagari
+// letter is not a word character, so `\b` finds no edge beside one and the edges are stated with the Unicode letter
+// and number classes instead. And फ़ may arrive as one code point or as फ with a nukta, so the nukta, the zero-width
+// joiners and the Devanagari digits are all made plain before anything is matched.
+
+// The text as one spelling: letters decomposed, nukta and joiners dropped, Devanagari digits as Arabic digits. Only
+// the reading uses this copy; the text that came in is never rewritten, and no place in it is ever quoted back.
+const plainForReading = (text: string): string => text.normalize('NFD')
+  .replace(/\u200C/g, '').replace(/\u200D/g, '').replace(/\u093C/g, '')
+  .replace(/[\u0966-\u096F]/g, (digit) => String(digit.charCodeAt(0) - 0x0966))
+
+// The Hindi months in their usual spellings, each folded the same way, with the number it stands for. सितंबर and
+// सितम्बर are different letters, so both are listed.
+const HINDI_MONTH_NUMBER: Readonly<Record<string, number>> = (() => {
+  const table: Record<string, number> = {}
+  const rows: readonly (readonly [string, number])[] = [
+    ['जनवरी', 1], ['फ़रवरी', 2], ['मार्च', 3], ['अप्रैल', 4], ['मई', 5], ['जून', 6], ['जुलाई', 7],
+    ['अगस्त', 8], ['सितंबर', 9], ['सितम्बर', 9], ['अक्टूबर', 10], ['अक्तूबर', 10],
+    ['नवंबर', 11], ['नवम्बर', 11], ['दिसंबर', 12], ['दिसम्बर', 12],
+  ]
+  for (const [name, number] of rows) table[plainForReading(name)] = number
+  return table
+})()
+
+// Longest spelling first, so no month is read as the start of another.
+const HINDI_MONTH_PATTERN = Object.keys(HINDI_MONTH_NUMBER).sort((a, b) => b.length - a.length).join('|')
+const HINDI_MONTH = `(${HINDI_MONTH_PATTERN})`
+// Edges that hold beside Devanagari: a letter or a digit on either side means the match is the middle of a word.
+const HINDI_EDGE_BEFORE = '(?<![\\p{L}\\p{N}])'
+const HINDI_EDGE_AFTER = '(?![\\p{L}\\p{N}])'
+// 'सन्' is written before a year in a formal Hindi date.
+const HINDI_ERA = '(?:सन्\\s*)?'
+const hindiMonth = (name: string | undefined): number => HINDI_MONTH_NUMBER[name ?? ''] ?? 0
+
 // A day or a month, then the month or the day, then the year: the comma takes a space or none at all, so
 // '15 March,2099' and 'March 15,2099' are read whole rather than half-read without their year.
 const YEAR_AFTER_COMMA_OR_SPACE = `(?:(?:\\s*,\\s*|\\s+)(\\d{4}|\\d{2}))?`
@@ -248,6 +283,15 @@ const DATE_SOURCES: readonly DateSource[] = [
       if (year.length === 2 && !joined) return undefined
       return CALENDAR(null, MONTH_NUMBER[name.toLowerCase()] ?? 0, fullYear(year))
     } },
+  // 13 अक्टूबर 2026 / १३ अक्टूबर, २०२६ / 13 अक्टूबर सन् 2026.
+  { pattern: new RegExp(`${HINDI_EDGE_BEFORE}(\\d{1,2})\\s+${HINDI_MONTH}\\s*,?\\s*${HINDI_ERA}(\\d{4})${HINDI_EDGE_AFTER}`, 'gu'),
+    read: (m) => CALENDAR(Number(m[1]), hindiMonth(m[2]), Number(m[3])) },
+  // 13 अक्टूबर / १३ अक्टूबर, with no year.
+  { pattern: new RegExp(`${HINDI_EDGE_BEFORE}(\\d{1,2})\\s+${HINDI_MONTH}${HINDI_EDGE_AFTER}`, 'gu'),
+    read: (m) => CALENDAR(Number(m[1]), hindiMonth(m[2]), null) },
+  // अक्टूबर 2026 / अक्टूबर, 2026, with no day.
+  { pattern: new RegExp(`${HINDI_EDGE_BEFORE}${HINDI_MONTH}\\s*,?\\s*${HINDI_ERA}(\\d{4})${HINDI_EDGE_AFTER}`, 'gu'),
+    read: (m) => CALENDAR(null, hindiMonth(m[1]), Number(m[2])) },
 ]
 
 // A month name with a year that no reader could read is unsupported, never invisible. The gap between the two may
@@ -261,8 +305,9 @@ const UNREADABLE_DATE = new RegExp(`\\b${MONTH}\\.?(?:\\s+(?:of|the))?[^0-9A-Za-
 const HALF_READ_DATE = /^[^0-9A-Za-z\s]{0,3}\d{4}\b/
 
 // The dates a text states, longest written form first so a date is never read twice or in halves. A null entry is
-// a written date no calendar holds.
-const datesIn = (text: string): (ParsedDate | null)[] => {
+// a written date no calendar holds. The text is folded once, so one reading serves every keyboard and both scripts.
+const datesIn = (raw: string): (ParsedDate | null)[] => {
+  const text = plainForReading(raw)
   const spans: { start: number; end: number; read: DateSource['read']; match: RegExpExecArray }[] = []
   for (const source of DATE_SOURCES) {
     for (const match of text.matchAll(source.pattern)) {

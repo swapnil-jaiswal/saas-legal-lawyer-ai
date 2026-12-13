@@ -236,3 +236,31 @@ describe('a request of a document type after version 1', () => {
     expect(okJson('model', request, { entries: [{ original: 'Zorvan Quillfeather', token: '[[PARTY_1]]' }] })).toBe(RECORDED);
   });
 });
+
+describe('the language a request asks for (part B finding 5)', () => {
+  it('lets language hi through on a draft and on a revision, masked with the rest', () => {
+    const drafted = JSON.parse(okJson('model', { ...draft, language: 'hi' } as DraftSectionRequest)) as Record<string, unknown>;
+    const revised = JSON.parse(okJson('model', { ...revise, language: 'hi' } as ReviseSectionRequest)) as Record<string, unknown>;
+    expect(drafted.language).toBe('hi');
+    expect(revised.language).toBe('hi');
+    expect(leaks(JSON.stringify(drafted))).toEqual([]);
+  });
+
+  it('refuses any other value, and the field on a task that does not ask for one', () => {
+    const bad = (req: unknown) => buildOutgoing('model', req as OutgoingBodies['model'], MAP);
+    for (const r of [
+      bad({ ...draft, language: 'en' }), bad({ ...draft, language: 'HI' }), bad({ ...draft, language: 1 }),
+      bad({ ...draft, language: 'hi-IN' }),
+      bad({ ...revise, language: 'hindi' }),
+      bad({ ...ids, task: 'extract', maskedText: 'text', language: 'hi' }),
+      bad({ ...ids, task: 'support_check', proposition: 'a', passage: 'b', language: 'hi' }),
+    ]) {
+      expect(r.ok).toBe(false);
+      if (!r.ok) { expect(r.code).toBe('bad_request'); expect(leaks(r.message)).toEqual([]); }
+    }
+  });
+
+  it('sends no language for an English request, whose bytes are exactly as they were', () => {
+    expect(JSON.parse(okJson('model', draft))).not.toHaveProperty('language');
+  });
+});

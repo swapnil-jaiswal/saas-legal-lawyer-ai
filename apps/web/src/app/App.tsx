@@ -10,7 +10,7 @@ import { translate } from '@arzi/core/i18n';
 import type { PageSetLibrary } from '@arzi/core/pageFormat';
 import { loadCatalogue, resolveTemplate } from '@arzi/core/courtTemplate';
 import { COURT_TEMPLATE_DATA, DEFAULT_COURT_TEMPLATE_ID } from '@arzi/core/templateData';
-import { defaultPageSetFor, draftSettingsFromSet } from '@arzi/core/pageSets';
+import { defaultPageSetFor, draftSettingsFromSet, setOwnPageValue } from '@arzi/core/pageSets';
 import type { TrackerFilter, UiLang } from '@arzi/core/signaturesNext';
 import { trackerOptions, trackerRows, weekView } from '@arzi/core/tracker';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
@@ -44,6 +44,7 @@ import type { PersistState } from '../contract';
 
 import { restoreBackup } from './restoreBackup';
 import { useDrafts } from './useDrafts';
+import { useLocalDay } from './useLocalDay';
 import { browserApprovalStore } from './approval';
 import type { ApprovalStore } from './approval';
 import { MatterWorkspace } from './MatterWorkspace';
@@ -260,6 +261,10 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
 
   // Every new screen takes its words through this, so the same code reads in English or Hindi.
   const t = useCallback<T>((key, params) => translate(uiLang, key, params), [uiLang]);
+
+  // One local day for the whole screen, read again at local midnight and on every return to the window. The tracker,
+  // the week, the due list and the draft list all take their day from here, so no two of them can say different days.
+  const day = useLocalDay(today);
 
   // The page says which language it is in, so a screen reader reads Hindi with the Hindi voice and the line breaks
   // follow the chosen language.
@@ -571,7 +576,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     draftView === 'list' ? (
       <DraftsList
         drafts={rows}
-        today={today()}
+        today={day}
         onOpen={drafts.open}
         onUpdateMeta={drafts.updateMeta}
         statuses={STATUSES}
@@ -588,10 +593,10 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           statuses={STATUSES}
           onChange={setFilter}
         />
-        <TrackerTable t={t} rows={trackerRows(rows, filter, today())} today={today()} onOpen={drafts.open} />
+        <TrackerTable t={t} rows={trackerRows(rows, filter, day)} today={day} onOpen={drafts.open} />
       </section>
     ) : (
-      <WeekView t={t} week={weekView(rows, today())} onOpen={drafts.open} />
+      <WeekView t={t} week={weekView(rows, day)} onOpen={drafts.open} />
     );
 
   const workspace = p.workspace;
@@ -667,9 +672,26 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           onCreate={(input) => {
             const docType = input.docType ?? DOC_TYPE_CHOICES[0]?.id;
             const set = docType === undefined ? null : defaultPageSetFor(pageLibrary, docType);
-            return drafts.createDraft({ ...input, draftLanguage,
+            const copy = set === null ? undefined : draftSettingsFromSet(set);
+            // A paper the advocate picked is the draft's own paper, written beside the copy of the set: the stored meta
+            // paper, the form and the file then agree, because useDrafts reads the paper from these very values.
+            const settings = copy === undefined || input.ownPaper === undefined
+              ? copy
+              : setOwnPageValue(copy, 'paper', { size: input.ownPaper });
+            return drafts.createDraft({
+              title: input.title,
+              paperSize: input.paperSize,
+              ...(input.docType === undefined ? {} : { docType: input.docType }),
+              draftLanguage,
               draftNumerals: devanagariNumerals ? 'devanagari' : 'latin',
-              ...(set === null ? {} : { pageSettings: draftSettingsFromSet(set) }) });
+              ...(settings === undefined ? {} : { pageSettings: settings }),
+            });
+          }}
+          // The paper control starts on the paper of the type's default set, and moves with the type until the
+          // advocate picks one; a set that prints on its own size is named in the form, with that size.
+          setPaperFor={(docType) => {
+            const set = docType === undefined ? null : defaultPageSetFor(pageLibrary, docType);
+            return set === null ? null : { paper: set.values.paper, setName: set.name };
           }}
           docTypeChoices={DOC_TYPE_CHOICES}
           defaultDocType={DOC_TYPE_CHOICES[0]?.id}
@@ -694,7 +716,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     ) : (
       <section aria-labelledby="due-heading">
         <h1 id="due-heading" className="view-heading">{t('nav.due')}</h1>
-        {loading ? loadingDrafts : <DueList items={rows} today={today()} onOpen={drafts.open} />}
+        {loading ? loadingDrafts : <DueList items={rows} today={day} onOpen={drafts.open} />}
         {openPanel}
       </section>
     );

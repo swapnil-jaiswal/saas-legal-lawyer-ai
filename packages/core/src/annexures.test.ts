@@ -839,3 +839,96 @@ describe('numberAnnexures counts a stored label the template writes differently'
     expect(highestNumber([empty('a', 'Annexure 5')], digits)).toBe(5)
   })
 })
+
+// Part B finding 4: a number written in Devanagari digits names the same annexure as the template's own digits. The
+// comparison reads it as a Latin digit; the text and every stored label keep the digits they were written with. All
+// names, numbers and documents below are invented.
+describe('a number written in Devanagari digits is the number the template writes', () => {
+  const digits = (n: number): string => `Annexure No. ${String(n)}`
+  const arabic = (n: number, style: string): string => (style === 'arabic' ? String(n) : `wrong-style-${String(n)}`)
+  const template = (): CourtTemplateV1 => {
+    const t = structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1
+    t.annexures = { ...t.annexures, labelPattern: 'Annexure No. {n}', style: 'arabic' }
+    return t
+  }
+  const row = (id: string, n: number, over: Partial<Annexure> = {}): Annexure =>
+    ({ id, label: digits(n), description: `Invented document ${id}`, date: null, attached: true, scanned: false, ...over })
+  const stored = (id: string, label: string): Annexure =>
+    ({ id, label, description: `Invented document ${id}`, date: null, attached: true, scanned: false })
+  const blank = (id: string): Annexure =>
+    ({ id, label: '', description: '', date: null, attached: false, scanned: false })
+  const typed = (text: string): MatterBodyV1 => plain({ bareFacts: text })
+
+  it('reports a missing annexure that the text names in Devanagari digits', () => {
+    const m = matter([row('a1', 1)], { facts: sec('facts', [['f1', 'See Annexure No. 1 and Annexure No. २.']]) })
+    const before = JSON.stringify(m)
+    const r = checkAnnexures(m, template(), arabic)
+    expect(item(r, digits(2))?.status).toBe('referenced_not_listed')
+    expect(item(r, digits(2))?.annexureId).toBeNull()
+    expect(item(r, digits(2))?.referencedIn).toEqual([{ sectionId: 'facts', paragraphId: 'f1' }])
+    expect(item(r, digits(1))?.status).toBe('attached')
+    expect(r.complete).toBe(false)
+    // The text keeps its own digits: the comparison never changes what the file prints.
+    expect(JSON.stringify(m)).toBe(before)
+  })
+
+  it('matches a stored label written in Devanagari digits to a reference written in Latin digits', () => {
+    const m = matter([stored('a2', 'Annexure No. २')], { facts: sec('facts', [['f1', 'See Annexure No. 2.']]) })
+    const r = checkAnnexures(m, template(), arabic)
+    expect(r.items.map((i) => [i.label, i.status])).toEqual([['Annexure No. २', 'attached']])
+    expect(r.complete).toBe(true)
+  })
+
+  it('reads the number in either spelling and counts one place once', () => {
+    expect(annexureReferences(typed('See Annexure No. २.'), digits).map((ref) => ref.label)).toEqual([digits(2)])
+    expect(annexureReferences(typed('See Annexure No. २ and Annexure No. 2.'), digits).map((ref) => ref.label))
+      .toEqual([digits(2)])
+    expect(annexureReferences(typed('See Annexure No. २ and Annexure No. 4.'), digits).map((ref) => ref.label))
+      .toEqual([digits(2), digits(4)])
+  })
+
+  it('never reads number 1 out of number 11 written in Devanagari digits', () => {
+    expect(annexureReferences(typed('See Annexure No. ११, Annexure No. १२ and Annexure No. १.'), digits)
+      .map((ref) => ref.label)).toEqual([digits(11), digits(12), digits(1)])
+  })
+
+  it('reads a list of numbers written in Devanagari digits', () => {
+    const pattern = (n: number): string => `Annexure ${String(n)}`
+    expect(annexureReferences(typed('See Annexures १, २ and ४ are filed.'), pattern).map((ref) => ref.label))
+      .toEqual([pattern(1), pattern(2), pattern(4)])
+  })
+
+  it('counts a number written in Devanagari digits as used, so a new annexure goes past it', () => {
+    const out = numberAnnexures([row('a1', 1), blank('n')],
+      annexureReferences(typed('See Annexure No. २ and Annexure No. ४.'), digits), digits)
+    expect(out.annexures.map((a) => a.label)).toEqual([digits(1), digits(5)])
+    expect(out.nextNumber).toBe(6)
+  })
+
+  it('reads a stored label written in Devanagari digits as its own number, in the list and in its order', () => {
+    expect(highestNumber([stored('a5', 'Annexure No. ५')], digits)).toBe(5)
+    const out = numberAnnexures([row('a1', 1), stored('a2', 'Annexure No. २'), blank('n')], [], digits)
+    // Number 2 is taken, so the new row goes to 3, and the list is already in order.
+    expect(out.annexures.map((a) => [a.id, a.label]))
+      .toEqual([['a1', digits(1)], ['a2', 'Annexure No. २'], ['n', digits(3)]])
+    expect(out.differs).toBe(false)
+    expect(out.nextNumber).toBe(4)
+  })
+
+  it('treats two spellings of one number as one number, so no second row takes it', () => {
+    const out = numberAnnexures([row('a1', 1), stored('a1b', 'Annexure No. १')], [], digits)
+    expect(out.annexures.map((a) => [a.id, a.label])).toEqual([['a1', digits(1)], ['a1b', digits(2)]])
+  })
+
+  it('renumbers a list whose stored labels are written in Devanagari digits, and names each number as the template writes it', () => {
+    const out = renumberInOrder([stored('b', 'Annexure No. २'), row('a', 1)], digits)
+    expect(out.annexures.map((a) => [a.id, a.label])).toEqual([['b', digits(1)], ['a', digits(2)]])
+    expect(out.changed).toEqual([{ label: digits(1), wasId: 'a', nowId: 'b' },
+      { label: digits(2), wasId: 'b', nowId: 'a' }])
+  })
+
+  it('leaves a complete list of Devanagari digits alone on the screen and in the file', () => {
+    const list = [stored('b', 'Annexure No. २'), stored('a', 'Annexure No. १')]
+    expect(annexuresToRead(list, [], digits)).toBe(list)
+  })
+})

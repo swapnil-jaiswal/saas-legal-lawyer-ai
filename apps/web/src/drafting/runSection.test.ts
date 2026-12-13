@@ -138,6 +138,21 @@ describe('runSection', () => {
     expect(r.addedQuestions).toBe(2);
   });
 
+  it('gives the grounding check the dates the advocate entered, so a paragraph may stand on one', async () => {
+    const { deps, core } = setup({ output: { paragraphs: [
+      { id: 'new-1', text: 'The cheque is dated [[DATE_ONE]].', factIds: ['date:cheque_date'] }], questions: [] } });
+    const dated = { ...matter(), docTypeId: 'notice_ni_138', dateValues: { cheque_date: '2026-10-13' } };
+    const call = { ...input(dated, null), sectionId: 'notice_body' as M.SectionId };
+    const r = await runSection(call as unknown as Parameters<typeof runSection>[0], deps);
+    if (!r.ok) throw new Error(r.code);
+    const [, ctx] = core.enforceGrounding.mock.calls[0] ?? [];
+    // The date fact is not stored in the matter; it is there for this one check.
+    expect([...(ctx?.facts.keys() ?? [])]).toEqual(['f1', 'date:cheque_date']);
+    expect(dated.facts.map((f) => f.id)).toEqual(['f1', 'f2']);
+    const saved = r.matter.sections.notice_body?.revisions.at(-1)?.paragraphs ?? [];
+    expect(saved.map((p) => p.factIds)).toEqual([['date:cheque_date']]);
+  });
+
   it('grounds the masked output against confirmed facts and every register token', async () => {
     const { deps, core } = setup();
     await runSection(input(matter()), deps);

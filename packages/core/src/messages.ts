@@ -37,11 +37,12 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
   ref_missing: 'A reference in the text points to nothing. Fix it or remove it before you export.',
   placeholder_missing: 'A placeholder has no value yet. Fill in the missing detail before you export.',
   section_missing: 'A section of the draft is empty. Write it, or remove it, before you export.',
-  earlier_petition_unset: 'Choose whether an earlier petition on this cause was filed. Until you do, the file states nothing about it.',
+  earlier_petition_unset: 'Choose whether an earlier petition on this cause was filed. Until you do, the file prints the cases you recorded and declares nothing else.',
   earlier_petition_conflict: 'Your answer on an earlier petition does not match the earlier cases recorded, so the file states nothing about it.',
   verification_empty: 'Nothing sworn is held for the verification of this file, so no verification prints. Add one before you file if the court needs it.',
   annexures_not_listed: 'This file has no index, so it does not list the annexures you entered. Name them in the text, or attach a list yourself.',
   section_not_printed: 'Part of the draft has no place in this file. Move it into a section this file prints, or remove it.',
+  dates_not_confirmed: 'A date on the list is not confirmed, so the file leaves it out. Confirm the date, then export again.',
 
   // Export gate items, each naming the step that clears it.
   citations: 'Citations need work: add the missing authorities to the list, then export again.',
@@ -53,6 +54,8 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
   registry_defects: 'The defect list has checks that are not done. Do them, then export again.',
   details_missing: 'Some case details are empty. Fill them in on the Entry tab, or the file will show a line to write on.',
   sections_missing: 'Some required sections have no text yet. Write them, or file without them if the court allows it.',
+  dates_unconfirmed: 'Some dates on the list are not confirmed, so the file leaves them out. Confirm them, then export again.',
+  dates_not_printed: 'A date you entered for this document is not in the text, so the file does not show it. Write the date in the text, then export again.',
   doctype_unknown: 'This app version does not know this document type. Update the app, then open the draft again.',
   template_invalid: 'The template has a fault. Fix the template or choose another one, then export again.',
   refs_missing: 'A reference in the draft will print as a blank line. Write out which paragraph is meant, or remove the reference, before you export.',

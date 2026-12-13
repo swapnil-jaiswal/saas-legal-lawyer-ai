@@ -80,10 +80,26 @@ describe('SendPreview in Hindi', () => {
     expect(englishLeft(document.body, DATA)).toEqual([]);
   });
 
-  it('says in Hindi what the body leaves out, in the words it was given', () => {
-    setup({ omitted: OMITTED });
-    expect(screen.getByRole('status').textContent).toContain('1 marked passage is not included');
-    expect(englishLeft(document.body, DATA)).toEqual([]);
+  it('says in Hindi what the body leaves out, from the catalogue, and switches with the language', () => {
+    setup({ omitted: [{ kind: 'changed', count: 1 }] });
+    expect(screen.getByRole('status').textContent)
+      .toBe('1 चिह्नित अंश शामिल नहीं है क्योंकि उसका पाठ चिह्नित करने के बाद बदल गया।');
+    cleanup();
+    setup({ omitted: [{ kind: 'changed', count: 1 }] }, false);
+    expect(screen.getByRole('status').textContent)
+      .toBe('1 marked passage is not included because its text changed after it was marked.');
+  });
+
+  it('says in Hindi that the text is asked for in Hindi, and says it of a Hindi body only', () => {
+    const hindiBody = '{"task":"draft_section","language":"hi","maskedText":"[[PARTY_1]] was dismissed."}';
+    setup({ json: hindiBody });
+    expect(screen.getByText('यह अनुरोध पाठ हिंदी में लिखने के लिए कहता है।')).toBeInTheDocument();
+    cleanup();
+    setup({ json: hindiBody }, false);
+    expect(screen.getByText('This request asks for the text in Hindi.')).toBeInTheDocument();
+    cleanup();
+    setup();
+    expect(screen.queryByText('This request asks for the text in Hindi.')).toBeNull();
   });
 
   it('keeps the notice about a visible name and its own words in Hindi', () => {

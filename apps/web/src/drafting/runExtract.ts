@@ -22,12 +22,125 @@ const pastedText = (matter: M.MatterBodyV1): string =>
     .filter((part) => part !== '')
     .join('\n\n');
 
+// ---- A quotation is the advocate's own words --------------------------------------------------------
+// Masking replaces a registered name with a token and copies every character outside a name as typed. So the masked
+// text can be walked beside the paste, and each token put back on the very name it stands for. A quotation is then cut
+// from the paste at the span of the masked quote: never rebuilt from the register, which would print the party's main
+// spelling where the advocate's paste said something else (an alias, a lowercase form, a line break).
+
+const TOKEN_ANYWHERE = /\[\[PARTY_\d+\]\]/g;
+
+// A name is short. A token whose name cannot be found within this many characters is not placed, and its quotation is
+// left out rather than guessed.
+const NAME_LIMIT = 400;
+// How many places the text after a token is tried in before its name is called uncertain.
+const NAME_TRIES = 16;
+
+const escapePattern = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** The masked text in pieces: a token, then the text between tokens, in order, both ends included. */
+const maskPieces = (masked: string): { token: string | null; text: string }[] => {
+  const pieces: { token: string | null; text: string }[] = [];
+  let last = 0;
+  for (const match of masked.matchAll(TOKEN_ANYWHERE)) {
+    const at = match.index ?? 0;
+    pieces.push({ token: null, text: masked.slice(last, at) });
+    pieces.push({ token: match[0], text: '' });
+    last = at + match[0].length;
+  }
+  pieces.push({ token: null, text: masked.slice(last) });
+  return pieces;
+};
+
+/**
+ * Where the name behind one token ends in the paste: the first place at or after `from` where the text after the
+ * token resumes, and where the text between masks to that very token. Null when no such place can be shown, so a
+ * quotation is left out instead of pointing at the wrong words.
+ */
+const nameEnd = (pasted: string, from: number, token: string, after: string,
+  masks: (text: string) => string): number | null => {
+  const ends: number[] = [];
+  if (after === '') {
+    // Nothing follows the token: the name runs to the end, or up to the next token.
+    ends.push(pasted.length);
+    for (let end = from + 1; end < pasted.length && ends.length <= NAME_LIMIT; end += 1) ends.push(end);
+  } else {
+    let seek = from;
+    while (ends.length < NAME_TRIES) {
+      const at = pasted.indexOf(after, seek);
+      if (at < 0) break;
+      ends.push(at);
+      seek = at + 1;
+    }
+  }
+  for (const end of ends) {
+    if (end > from && masks(pasted.slice(from, end)) === token) return end;
+  }
+  return null;
+};
+
+/**
+ * Where every point of the masked text sits in the advocate's paste, or null where a token's name could not be
+ * placed. Nothing after an unplaced token is placed either, so a span that crosses it is never quoted.
+ */
+const pasteOffsets = (pasted: string, masked: string, masks: (text: string) => string): (number | null)[] => {
+  const offsets: (number | null)[] = new Array<number | null>(masked.length + 1).fill(null);
+  const pieces = maskPieces(masked);
+  let at = 0;   // point in the masked text
+  let inPaste = 0;   // the same point in the paste
+  for (let index = 0; index < pieces.length; index += 1) {
+    const piece = pieces[index] as { token: string | null; text: string };
+    if (piece.token === null) {
+      if (!pasted.startsWith(piece.text, inPaste)) return offsets;
+      for (let step = 0; step <= piece.text.length; step += 1) offsets[at + step] = inPaste + step;
+      at += piece.text.length;
+      inPaste += piece.text.length;
+      continue;
+    }
+    const after = pieces[index + 1]?.text ?? '';
+    const end = nameEnd(pasted, inPaste, piece.token, after, masks);
+    if (end === null) return offsets;
+    offsets[at] = inPaste;
+    offsets[at + piece.token.length] = end;
+    at += piece.token.length;
+    inPaste = end;
+  }
+  return offsets;
+};
+
+/** The spans of the masked text the quote stands at, a run of whitespace standing for each space the model typed. */
+const quoteSpans = (masked: string, quote: string): { start: number; end: number }[] => {
+  const words = quote.replace(/\s+/gu, ' ').trim().split(' ').filter((word) => word !== '');
+  if (words.length === 0) return [];
+  const pattern = new RegExp(words.map(escapePattern).join('\\s+'), 'gu');
+  return [...masked.matchAll(pattern)].map((match) => ({ start: match.index ?? 0, end: (match.index ?? 0) + match[0].length }));
+};
+
+/**
+ * The quotation a fact or an entry may show: the advocate's own words at the span of the masked quote. None when the
+ * span is not certain, which is when the quote stands nowhere in the paste, at no place that can be shown, or at
+ * several places with different words. A fact then keeps its text and carries no quotation, as one typed by the
+ * advocate does (matter.ts: Fact.quote) and is shown without a blockquote (FactsAndDates.tsx).
+ */
+const quotationOf = (masked: string, pasted: string, quote: string, offsets: readonly (number | null)[]): string | null => {
+  const found = new Set<string>();
+  for (const span of quoteSpans(masked, quote)) {
+    const start = offsets[span.start];
+    const end = offsets[span.end];
+    // A span that cannot be placed leaves the whole quotation uncertain: another place may say it otherwise.
+    if (start === null || start === undefined || end === null || end === undefined || end <= start) return null;
+    found.add(pasted.slice(start, end));
+  }
+  return found.size === 1 ? ([...found][0] ?? null) : null;
+};
+
 /**
  * Extracts from the pasted order and bare facts.
  *
  * The order is fixed: mask the whole register, mask the pasted text, build, call, parse, ground on the
  * masked text that was sent, then unmask. Everything grounded is added as proposed; a quote that is not
- * verbatim becomes a question instead of a fact. The given matter is never changed, and nothing is
+ * verbatim becomes a question instead of a fact. A quotation is cut from the advocate's own paste where the
+ * masked quote matched, never put back from the register. The given matter is never changed, and nothing is
  * written to storage.
  */
 export const runExtract: RunExtract = async ({ matterId, matter }, deps) => {
@@ -74,19 +187,31 @@ export const runExtract: RunExtract = async ({ matterId, matter }, deps) => {
   });
   const notices = [...(leftOut > 0 ? [ask(LEFT_OUT)] : []), ...(answer.data.truncated ? [ask(CUT_OFF)] : [])];
 
-  // Real names come back only here, after grounding has run on the masked text.
-  const added = core.unmaskDeep(
+  // Real names come back only here, after grounding has run on the masked text. A quotation is never put back from
+  // the register: it is cut from the advocate's own paste, where the masked quote matched.
+  const named = core.unmaskDeep(
     { facts: grounded.facts, chronology: grounded.chronology, questions: [...grounded.questions, ...notices] }, map);
+
+  // The offsets are worked out once, and only when something grounded carries a quotation to place.
+  let offsets: readonly (number | null)[] | null = null;
+  const offsetsOf = (): readonly (number | null)[] =>
+    (offsets ??= pasteOffsets(pasted, maskedText, (text) => core.maskDeep(text, map)));
+  const quotation = (quote: string): string | null => quotationOf(maskedText, pasted, quote, offsetsOf());
 
   return {
     ok: true,
     matter: {
       ...matter,
-      facts: [...matter.facts, ...added.facts],
-      chronology: [...matter.chronology, ...added.chronology],
-      questions: [...matter.questions, ...added.questions],
+      facts: [...matter.facts, ...named.facts.map((fact, at) =>
+        ({ ...fact, quote: quotation(grounded.facts[at]?.quote ?? '') }))],
+      chronology: [...matter.chronology, ...named.chronology.map((entry, at) => {
+        const quote = quotation(grounded.chronology[at]?.quote ?? '');
+        // Without a quote a row reads as one the advocate typed, and prints: this one is still only proposed.
+        return quote === null ? { ...entry, quote, proposedBy: 'model' as const } : { ...entry, quote };
+      })],
+      questions: [...matter.questions, ...named.questions],
     },
     usage: answer.data.usage,
-    addedQuestions: added.questions.length,
+    addedQuestions: named.questions.length,
   };
 };

@@ -22,24 +22,39 @@ const controlStyle: CSSProperties = {
   fontSize: 16,
 };
 
-// Every word comes from the catalogue; an English form without a `t` reads exactly as version 1 did.
-const englishT: T = (key) => translate('en', key);
+// Every word comes from the catalogue; an English form without a `t` reads exactly as version 1 did. The parameters
+// travel too, so a sentence with the set's name and its size is filled in on the default reader as well.
+const englishT: T = (key, params) => translate('en', key, params);
 
 export const NewDraftForm = ({
   onCreate,
   defaultPaperSize = DEFAULT_TEMPLATE.defaultPaperSize,
   docTypeChoices = [],
   defaultDocType,
+  setPaperFor,
   t = englishT,
 }: NewDraftFormProps) => {
   const fieldId = useId();
   const [title, setTitle] = useState('');
-  const [paperSize, setPaperSize] = useState<PaperSize>(defaultPaperSize);
+  // The paper the advocate picked, if they picked one: it wins over the paper of the set, and over the standard one.
+  const [ownPaper, setOwnPaper] = useState<PaperSize | null>(null);
   const [error, setError] = useState<string | null>(null);
   // petition first: the definitions arrive in picker order and the first is what a new draft is until the advocate
   // says otherwise, so the common case is one click.
   const [docType, setDocType] = useState(() => defaultDocType ?? docTypeChoices[0]?.id);
   const chooseDocType = docTypeChoices.length > 0;
+
+  // The paper the default set of the chosen type prints on, asked again on every change of the type. Until the
+  // advocate picks a paper this is the paper the control shows; a set that prints on its own size has no radio here.
+  const setPaper = setPaperFor === undefined ? null : setPaperFor(docType);
+  const setSize = setPaper?.paper?.size;
+  const setNamed = setSize === undefined || setSize === 'custom' ? null : setSize;
+  const setOwnSize = setPaper?.paper !== undefined && setSize === 'custom' ? setPaper.paper : null;
+  // No radio can stand for a set's own size, so none is shown as chosen until the advocate picks one.
+  const shownPaper: PaperSize | null = ownPaper ?? setNamed ?? (setOwnSize === null ? defaultPaperSize : null);
+  // What the draft is made on: the pick, else the set's named paper, else the standard paper (a set's own size is
+  // carried by the copy of the set itself, so the draft's meta keeps the paper it was handed).
+  const paperSize: PaperSize = ownPaper ?? setNamed ?? defaultPaperSize;
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -48,8 +63,12 @@ export const NewDraftForm = ({
       setError(t('drafts.form.title_required'));
       return;
     }
-    // No picker means the version 1 form: the type key is absent rather than a guessed 'petition'.
-    onCreate(docType === undefined ? { title: trimmed, paperSize } : { title: trimmed, paperSize, docType });
+    // No picker means the version 1 form: the type key is absent rather than a guessed 'petition'. ownPaper travels
+    // only when the advocate chose a paper, so a draft on its set's paper is not given a paper it does not own.
+    const picked = ownPaper === null ? {} : { ownPaper };
+    onCreate(docType === undefined
+      ? { title: trimmed, paperSize, ...picked }
+      : { title: trimmed, paperSize, docType, ...picked });
     setTitle('');
     setError(null);
   };
@@ -88,14 +107,24 @@ export const NewDraftForm = ({
               type="radio"
               name={`${fieldId}-paper`}
               value={option.value}
-              checked={paperSize === option.value}
-              onChange={() => setPaperSize(option.value)}
+              checked={shownPaper === option.value}
+              onChange={() => setOwnPaper(option.value)}
             />
             <label style={{ ...labelStyle, marginBottom: 0, display: 'inline-flex', alignItems: 'center', minHeight: 44 }} htmlFor={`${fieldId}-${option.value}`}>
               {option.label}
             </label>
           </div>
         ))}
+        {setOwnSize !== null && setPaper !== null ? (
+          // A set that prints on its own size is said in plain words, with that size: no paper of the list is its paper.
+          <p style={{ margin: '4px 0 0', fontSize: 13, lineHeight: '20px', color: '#555' }}>
+            {t('drafts.form.set_custom_paper', {
+              set: setPaper.setName,
+              width: setOwnSize.widthMm,
+              height: setOwnSize.heightMm,
+            })}
+          </p>
+        ) : null}
       </fieldset>
 
       {error !== null ? (

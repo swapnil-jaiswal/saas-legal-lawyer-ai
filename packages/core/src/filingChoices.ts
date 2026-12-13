@@ -39,3 +39,17 @@ export const earlierPetitionStatement = (m: MatterBodyV1): EarlierPetitionStatem
   const recorded = (m.earlierProceedingRefs ?? []).some((ref) => ref.trim() !== '') || answered;
   return (choice === 'filed') === recorded ? choice : 'conflict';
 };
+
+// The earlier cases the file prints, one to a line, blank lines dropped. A declaration the advocate made prints them,
+// and so does no choice at all: a draft written before the choice existed recorded these cases and its file printed
+// them, and it keeps every line it printed. A choice the record contradicts prints none of them, because the file then
+// states nothing about an earlier petition. The warning that the choice is still open is the writer's to raise.
+export const earlierPetitionRefsPrinted = (m: MatterBodyV1): readonly string[] => {
+  const statement = earlierPetitionStatement(m);
+  if (statement !== 'filed' && statement !== 'unset') return [];
+  return (m.earlierProceedingRefs ?? []).filter((ref) => ref.trim() !== '');
+};
+
+// The written answer about an earlier petition prints only where the advocate declared one. With no choice made it is a
+// sentence about an earlier petition that nobody made, so it stays out even where the recorded cases print.
+export const earlierPetitionAnswerPrinted = (m: MatterBodyV1): boolean => earlierPetitionStatement(m) === 'filed';

@@ -109,6 +109,24 @@ describe('buildSectionRequest', () => {
     expect(passages).toEqual([{ id: 's1', text: 'fetched passage' }])
   })
 
+  // Finding 5, the request side: a Hindi draft asks for the text in Hindi, on a draft and on a revision alike.
+  it('carries language hi on a draft and on a revision of a Hindi draft', async () => {
+    const { buildSectionRequest } = await load()
+    const hi = matter({ draftLanguage: 'hi', sections: { facts: section('facts', [para('p1')]) } })
+    const drafted = buildSectionRequest(req(hi, 'facts'))
+    const revised = buildSectionRequest(req(hi, 'facts', 'make it shorter'))
+    expect(drafted.language).toBe('hi')
+    expect(revised.language).toBe('hi')
+  })
+
+  it('carries no language on an English draft, whose request is exactly as it was', async () => {
+    const { buildSectionRequest } = await load()
+    const english = buildSectionRequest(req(matter({ draftLanguage: 'en' }), 'facts'))
+    const unnamed = buildSectionRequest(req(matter(), 'facts'))
+    expect('language' in english).toBe(false)
+    expect('language' in unnamed).toBe(false)
+  })
+
   it('takes context only from the catalogue dependencies', async () => {
     const { buildSectionRequest, SECTION_CATALOGUE } = await load()
     const m = matter({ sections: { facts: section('facts', [para('p1')]), prayer: section('prayer', [para('p3')]), grounds: section('grounds', [para('p2')]) } })

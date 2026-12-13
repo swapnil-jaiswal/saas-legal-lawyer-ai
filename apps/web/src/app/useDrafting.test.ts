@@ -230,11 +230,10 @@ describe('useDrafting: a marked passage whose text is not in hand (point 5)', ()
     source: 'search', addedAt: AT, identity: 'found', passages: [{ id: 'ps1', start: 0, end: 10, sha256: '' }],
   } as MatterBodyV1['authorities'][number]] });
 
-  it('leaves a changed passage out of the request and says so in the preview', () => {
+  it('leaves a changed passage out of the request and names the reason, with its count, for the preview', () => {
     const t = setup({ matter: withPassages(), passageState: () => 'changed' });
     act(() => t.result.current.generate('facts'));
-    expect(t.result.current.preview?.omitted)
-      .toBe('1 marked passage is not included because its text changed after it was marked.');
+    expect(t.result.current.preview?.omitted).toEqual([{ kind: 'changed', count: 1 }]);
   });
 
   it('says nothing when every marked passage is in the body', () => {
@@ -248,8 +247,7 @@ describe('useDrafting: a marked passage whose text is not in hand (point 5)', ()
     two.authorities[0]!.passages.push({ id: 'ps2', start: 20, end: 30, sha256: '' });
     const t = setup({ matter: two, passageState: (_a, p) => (p === 'ps1' ? 'changed' : 'unread') });
     act(() => t.result.current.generate('facts'));
-    expect(t.result.current.preview?.omitted).toBe('1 marked passage is not included because its text changed after it was marked. '
-      + '1 marked passage is not included because it has not been read in this session. Open the Authorities tab to read it.');
+    expect(t.result.current.preview?.omitted).toEqual([{ kind: 'changed', count: 1 }, { kind: 'unread', count: 1 }]);
   });
 
   // Finding 2: the terms of use can forbid sending a passage the session has read, and the preview must say so.
@@ -258,15 +256,13 @@ describe('useDrafting: a marked passage whose text is not in hand (point 5)', ()
     const t = setup({ matter: withPassages(), passageText: () => null, passageState: () => 'available' });
     act(() => t.result.current.generate('facts'));
     expect(t.result.current.preview?.json).not.toContain('a passage');
-    expect(t.result.current.preview?.omitted)
-      .toBe('1 marked passage is not included because the terms of use do not allow its text to be sent to a model.');
+    expect(t.result.current.preview?.omitted).toEqual([{ kind: 'not_permitted', count: 1 }]);
   });
 
   it('says the same when the resolver names the refusal itself', () => {
     const t = setup({ matter: withPassages(), passageText: () => null, passageState: () => 'not_permitted' });
     act(() => t.result.current.generate('facts'));
-    expect(t.result.current.preview?.omitted)
-      .toBe('1 marked passage is not included because the terms of use do not allow its text to be sent to a model.');
+    expect(t.result.current.preview?.omitted).toEqual([{ kind: 'not_permitted', count: 1 }]);
   });
 
   it('counts each reason apart when one passage is withheld by the terms and another changed', () => {
@@ -275,8 +271,7 @@ describe('useDrafting: a marked passage whose text is not in hand (point 5)', ()
     const t = setup({ matter: two, passageText: () => null,
       passageState: (_a, p) => (p === 'ps1' ? 'available' : 'changed') });
     act(() => t.result.current.generate('facts'));
-    expect(t.result.current.preview?.omitted).toBe('1 marked passage is not included because its text changed after it was marked. '
-      + '1 marked passage is not included because the terms of use do not allow its text to be sent to a model.');
+    expect(t.result.current.preview?.omitted).toEqual([{ kind: 'changed', count: 1 }, { kind: 'not_permitted', count: 1 }]);
   });
 
   it('does not count a passage whose text is in hand, whatever the state says', () => {
@@ -907,7 +902,7 @@ describe('useDrafting: the neighbours of the two findings', () => {
     act(() => t.result.current.refreshPreview());
     expect(t.result.current.previewOutOfDate).toBe(false);
     expect(t.result.current.preview?.json).not.toContain('a passage the model may read');
-    expect(t.result.current.preview?.omitted).toMatch(/terms of use/);
+    expect(t.result.current.preview?.omitted).toEqual([{ kind: 'not_permitted', count: 1 }]);
     await act(async () => { void t.result.current.confirmSend(); });
     expect(t.runSectionFn).toHaveBeenCalledTimes(1);
     const call = (t.runSectionFn.mock.calls as unknown as [Record<string, unknown>][])[0]?.[0];

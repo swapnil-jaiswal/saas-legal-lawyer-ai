@@ -13,6 +13,7 @@ import type { CourtTemplateV1, DefectCheck } from '@arzi/core/courtFormat';
 import { checkAnnexures } from '@arzi/core/annexures';
 import { loadCatalogue, resolveTemplate, unconfirmedPaths } from '@arzi/core/courtTemplate';
 import { applyPageValues } from '@arzi/core/pageSettings';
+import { languageSettingsFor } from '@arzi/core/draftLanguage';
 import { effectivePageValues, readDraftPageSettings } from '@arzi/core/pageSets';
 import { parseDefectChecklist } from '@arzi/core/defects';
 import { deponentOnRegister } from '@arzi/core/filingChoices';
@@ -69,6 +70,8 @@ export interface ExportState {
   /** The template the export will print, or null when the data holds no valid one (the gate then blocks). */
   template: CourtTemplateV1 | null;
   usedFallback: boolean;
+  /** What the file prints with where the paper list or the page form alone would say something else. */
+  pageNotes: readonly string[];
   report: E.AnnexureReport;
   defects: readonly DefectCheck[];
 }
@@ -128,6 +131,17 @@ export const useExport = (o: ExportOptions): ExportState => {
   );
   const printed = applied?.template ?? null;
   const printedPaper = applied?.paperSize ?? paperSize;
+  const dropped = applied?.dropped ?? [];
+  const ownPaper = pageValues.paper;
+  const hindi = languageSettingsFor(matter);
+  const pageNotes: string[] = [];
+  if (dropped.length > 0) pageNotes.push(t('pages_draft.values_dropped'));
+  if (ownPaper?.size === 'custom' && !dropped.includes('paper')) {
+    pageNotes.push(t('pages_draft.custom_paper', { width: String(ownPaper.widthMm), height: String(ownPaper.heightMm) }));
+  }
+  if (hindi !== null && pageValues.fontFamily !== undefined) {
+    pageNotes.push(t('pages_draft.hindi_font', { font: hindi.complexScriptFont }));
+  }
 
   // The registry-defect list ships empty; an unreadable one is reported as no checks rather than invented.
   const defects = useMemo<readonly DefectCheck[]>(() => {
@@ -236,6 +250,7 @@ export const useExport = (o: ExportOptions): ExportState => {
     error,
     lastExportAt,
     exportWarnings,
+    pageNotes,
     onExport,
     onBackup,
     template: printed,

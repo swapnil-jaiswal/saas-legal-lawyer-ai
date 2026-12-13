@@ -52,7 +52,7 @@ const KNOWN_KEYS: ReadonlySet<string> = new Set([
   'templateId', 'kind', 'version', 'entryMode', 'impugnedOrder', 'bareFacts', 'reliefSought', 'stay', 'parties',
   'facts', 'chronology', 'annexures', 'interview', 'sections', 'questions', 'earlierProceedingRefs', 'authorities',
   'confirmations', 'caseDetails', 'annexureNumberUsed', 'docTypeId', 'dateValues', 'draftLanguage', 'draftNumerals',
-  'filingChecks',
+  'filingChecks', 'stayFilingChecks',
 ])
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -234,6 +234,7 @@ const parseChronology = (value: unknown, errors: string[]): ChronologyEntry[] =>
         : readText(raw.annexureId, `${at}.annexureId`, errors),
       quote: raw.quote === undefined || raw.quote === null ? null : readText(raw.quote, `${at}.quote`, errors),
       status: readEnum(raw.status, `${at}.status`, ['proposed', 'confirmed'] as const, errors, 'proposed'),
+      ...(raw.proposedBy === 'model' ? { proposedBy: 'model' as const } : {}),
     })
   })
   return entries
@@ -491,9 +492,12 @@ export const parseMatterBody: ParseMatterBodyFn = (body) => {
   if (isOneOf(body.draftLanguage, DRAFT_LANGUAGES)) matter.draftLanguage = body.draftLanguage
   if (isOneOf(body.draftNumerals, ['latin', 'devanagari'] as const)) matter.draftNumerals = body.draftNumerals
   // The ticks are read against the type this matter is filed as, which the docTypeId check above has settled: a matter
-  // with no type is the version 1 petition, exactly as the rest of this file reads it.
+  // with no type is the version 1 petition, exactly as the rest of this file reads it. The stay application of a
+  // petition draft keeps its own ticks, read by the same rule, so a tick of one file never shows on the other.
   const filingChecks = parseFilingChecks(body.filingChecks, matter.docTypeId ?? DEFAULT_DOC_TYPE)
   if (filingChecks !== null) matter.filingChecks = filingChecks
+  const stayFilingChecks = parseFilingChecks(body.stayFilingChecks, matter.docTypeId ?? DEFAULT_DOC_TYPE)
+  if (stayFilingChecks !== null) matter.stayFilingChecks = stayFilingChecks
 
   // A damaged value is dropped, never an error: the list itself still says which numbers are used.
   const used = body.annexureNumberUsed

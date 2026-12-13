@@ -104,7 +104,8 @@ export const createExportDeps = (browser: DownloadBrowser): Parameters<RunExport
   gate: exportGate,
   // Every stage-4 core step, in the order buildDocument asks for them.
   buildDocument: (input) => buildCaseDocument(input, { refs: resolveExportRefs, part: buildPart, indexPlan: buildIndexPlan }),
-  parts: (document, template) => buildDocxParts(document, template),
+  // The draft's own language settings are handed on to the writer (runExport.ts computes them from the matter built).
+  parts: (document, template, language) => buildDocxParts(document, template, language),
   write: (parts) => writeDocx(parts, { zip: writeZipStore }),
   save: (file) => {
     saveFile(file, browser);

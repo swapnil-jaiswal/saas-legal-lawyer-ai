@@ -10,7 +10,10 @@ export interface Party { id: string; role: PartyRole; order: number; name: strin
 export type FactSource = 'bare_facts' | 'impugned_order' | 'interview' | 'answer' | 'advocate';
 export interface Fact { id: string; text: string; source: FactSource; status: 'proposed' | 'confirmed'; quote: string | null; createdAt: IsoDateTime }
 export interface ChronologyEntry { id: string; date: IsoDate | null; dateText: string; event: string; factIds: string[];
-  annexureId: string | null; quote: string | null; status: 'proposed' | 'confirmed' }
+  annexureId: string | null; quote: string | null; status: 'proposed' | 'confirmed';
+  // Set only on a row the model proposed whose words could not be placed in the source, so it has no quote to show.
+  // Without it such a row would look like one the advocate typed, and would print before anyone confirmed it.
+  proposedBy?: 'model' }
 export interface Annexure { id: string; label: string; description: string; date: IsoDate | null; attached: boolean; scanned: boolean }
 export type InterviewKey =
   | 'territorial_jurisdiction' | 'maintainability_alternative_remedy' | 'delay' | 'earlier_proceedings'
@@ -75,6 +78,9 @@ export type MatterBodyV1 = {            // a type alias, not an interface, so it
   // themselves: they are never printed, never block a download and never leave the browser. Absent on a matter that
   // has none, so every matter saved before this field opens and saves exactly as it was.
   filingChecks?: string[];
+  // The same, for the stay application of a petition draft. The two documents are filed separately, so each keeps its
+  // own ticks: a point ticked for the petition is never shown on the stay. Absent on a matter whose stay has none.
+  stayFilingChecks?: string[];
 };
 // Unmasked here; the browser masks it with maskDeep only via the shared outgoing body builder:
 export interface PromptMatter { parties: { name: string; role: PartyRole; description: string }[];

@@ -20,7 +20,8 @@ describe('NewDraftForm', () => {
     await userEvent.type(screen.getByRole('textbox', { name: 'Title' }), 'Invented petition');
     await userEvent.click(screen.getByRole('radio', { name: 'Legal' }));
     await userEvent.click(screen.getByRole('button', { name: 'Create draft' }));
-    expect(onCreate).toHaveBeenCalledWith({ title: 'Invented petition', paperSize: 'legal' });
+    // The paper the advocate picks travels as their own paper as well: it is what wins over a set's paper.
+    expect(onCreate).toHaveBeenCalledWith({ title: 'Invented petition', paperSize: 'legal', ownPaper: 'legal' });
   });
 
   it('checks A4 by default', () => {

@@ -360,6 +360,38 @@ describe('exportDeps: createExportDeps with the real runExport', () => {
   });
 });
 
+describe('exportDeps: the draft language reaches the file (Part B finding 5)', () => {
+  // The defect: languageSettingsFor was computed on the screen and never handed to the writer, so a Hindi draft's
+  // file carried the Hindi text but not the Hindi language tag or the Devanagari font the writer emits for it.
+  const stylesOf = async (fb: ReturnType<typeof fakeBrowser>): Promise<string> =>
+    decode(await readZipEntry(await blobBytes(fb.blobs[0]!), 'word/styles.xml', inflateRaw)) ?? '';
+
+  it('a Hindi draft writes the Hindi language tag and the Devanagari font', async () => {
+    const t = madeUpTemplate();
+    const fb = fakeBrowser();
+    const out = await runExport(exportInput(t, matter({ draftLanguage: 'hi' })), createExportDeps(fb.browser));
+    expect(out.ok).toBe(true);
+    const styles = await stylesOf(fb);
+    expect(styles).toContain('w:bidi="hi-IN"');
+    expect(styles).toContain('w:cs="Mangal"');
+    // The template's own body font stays the Latin font of the file.
+    expect(styles).toContain('w:ascii="Zeta Serif"');
+  });
+
+  it('an English draft, and a draft that chose nothing, write the same file with no Hindi tag and no Hindi font', async () => {
+    const t = madeUpTemplate();
+    const none = fakeBrowser();
+    const english = fakeBrowser();
+    await runExport(exportInput(t, matter()), createExportDeps(none.browser));
+    await runExport(exportInput(t, matter({ draftLanguage: 'en' })), createExportDeps(english.browser));
+    expect(await blobBytes(english.blobs[0]!)).toEqual(await blobBytes(none.blobs[0]!));
+    const styles = await stylesOf(none);
+    expect(styles).not.toContain('w:bidi');
+    expect(styles).not.toContain('Mangal');
+    expect(styles).toContain('w:cs="Zeta Serif"');
+  });
+});
+
 describe('exportDeps: browserDownload', () => {
   it('makes an object URL, clicks an <a> with href and download, and revokes the URL', () => {
     const create = vi.fn(() => 'blob:fake-url');

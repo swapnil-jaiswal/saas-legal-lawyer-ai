@@ -1,5 +1,6 @@
-import { useEffect, useId, useRef } from 'react';
+import { useEffect, useId, useMemo, useRef } from 'react';
 import type { CSSProperties } from 'react';
+import type { Omission, OmissionKind } from '../../contract';
 import { useT } from '../../i18n/language';
 import { VisibleNameNotice, type HideNamePartProps } from '../matter/MaskPreview';
 
@@ -22,6 +23,26 @@ const bodyStyle: CSSProperties = {
 const warnStyle: CSSProperties = { margin: '0 0 8px', color: '#8a5a00' };
 const noteStyle: CSSProperties = { margin: '0 0 8px', color: '#6b4b00' };
 
+// The catalogue line that says why one reason left passages out. The words are the area's own, in both languages,
+// so a preview read in Hindi says the same thing in Hindi.
+const REASON_KEY: Readonly<Record<OmissionKind, string>> = {
+  changed: 'sections.preview.omitted_reason.changed',
+  unreadable: 'sections.preview.omitted_reason.unreadable',
+  unread: 'sections.preview.omitted_reason.unread',
+  not_permitted: 'sections.preview.omitted_reason.not_permitted',
+};
+
+/** True when the body being previewed asks for its text in Hindi, read from the body itself. */
+const asksForHindi = (json: string): boolean => {
+  try {
+    const parsed: unknown = JSON.parse(json);
+    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
+      && (parsed as Record<string, unknown>).language === 'hi';
+  } catch {
+    return false;
+  }
+};
+
 export interface SendPreviewProps extends HideNamePartProps {
   /** The masked body, as it will be sent. */
   json: string;
@@ -30,8 +51,8 @@ export interface SendPreviewProps extends HideNamePartProps {
   busy: boolean;
   /** Why it cannot be sent yet, in plain words, else null. */
   busyReason: string | null;
-  /** Marked passages this body leaves out, said in plain words, else null. */
-  omitted: string | null;
+  /** Marked passages this body leaves out, as a reason and a count for each, else null. */
+  omitted: Omission[] | null;
   onConfirm(): void;
   onCancel(): void;
   onRefresh(): void;
@@ -42,6 +63,7 @@ export const SendPreview = ({ json, outOfDate, busy, busyReason, omitted, onConf
   const headingId = useId();
   const boxRef = useRef<HTMLDivElement>(null);
   const t = useT();
+  const hindi = useMemo(() => asksForHindi(json), [json]);
 
   // Focus goes into the panel when it opens and back to the button that opened it when it goes away.
   useEffect(() => {
@@ -51,6 +73,12 @@ export const SendPreview = ({ json, outOfDate, busy, busyReason, omitted, onConf
       if (opener !== null && document.contains(opener)) opener.focus();
     };
   }, []);
+
+  // One whole sentence per reason, from the catalogue: the count and the reason are named, never written here.
+  const omittedWords = omitted === null ? null : omitted
+    .map((o) => t(o.count === 1 ? 'sections.preview.omitted_one' : 'sections.preview.omitted_many',
+      { count: o.count, reason: t(REASON_KEY[o.kind]) }))
+    .join(' ');
 
   return (
     <div
@@ -70,7 +98,9 @@ export const SendPreview = ({ json, outOfDate, busy, busyReason, omitted, onConf
       <p style={{ margin: '0 0 8px', fontSize: 13 }}>
         {t('sections.preview.masked_note')}
       </p>
-      {omitted !== null ? <p role="status" style={noteStyle}>{omitted}</p> : null}
+      {/* A Hindi draft asks the model for Hindi text. The advocate is told in plain words, before anything is sent. */}
+      {hindi ? <p style={{ margin: '0 0 8px', fontSize: 13 }}>{t('sections.preview.language_hi')}</p> : null}
+      {omittedWords !== null ? <p role="status" style={noteStyle}>{omittedWords}</p> : null}
       <VisibleNameNotice visibleParts={visibleParts} parties={parties} onHidePart={onHidePart} />
       {busy && busyReason !== null ? <p role="alert" style={warnStyle}>{busyReason}</p> : null}
       {outOfDate ? (

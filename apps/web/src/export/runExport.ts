@@ -2,6 +2,7 @@
 // memory, and only then save. Failures leave as reason codes; the messages that explain them live in messages.ts.
 import { scrubExportText } from '@arzi/core/exportRefs';
 import { findPrintedTokens } from '@arzi/core/masking';
+import { languageSettingsFor } from '@arzi/core/draftLanguage';
 import type { CourtTemplateV1 } from '@arzi/core/courtFormat';
 import { DOCX_MIME } from '../contract45';
 import type { DocxParts, ExportOutcome, RunExport } from '../contract45';
@@ -124,7 +125,10 @@ export const runExport: RunExport = async (i, d) => {
     const clean = documentClean(doc);
     const templated = templateClean(i.build.template);
     removed = clean.pieces + templated.pieces;
-    parts = d.parts(clean.doc, templated.template);
+    // The draft's own language settings reach the writer, so a Hindi draft's file carries the Hindi language tag and
+    // the Devanagari font it names. An English draft, or one with no choice stored, hands in none and its parts are
+    // exactly what they were.
+    parts = d.parts(clean.doc, templated.template, languageSettingsFor(i.build.matter));
   } catch {
     return failed('build_failed');
   }

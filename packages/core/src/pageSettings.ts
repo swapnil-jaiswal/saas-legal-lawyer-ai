@@ -292,13 +292,20 @@ export const applyPageValues: ApplyPageValuesFn = (template, values, paperSize) 
     dropped.push('paper')
   }
 
-  if (roomAcross() < MIN_TEXT_WIDTH_MM) {
-    putBack('leftMm', 'rightMm')
-    if (roomAcross() < MIN_TEXT_WIDTH_MM) dropPaper()
-  }
-  if (roomDown() < MIN_TEXT_HEIGHT_MM) {
-    putBack('topMm', 'bottomMm')
-    if (roomDown() < MIN_TEXT_HEIGHT_MM) dropPaper()
+  // The text room, both ways. The margins of a direction that leave too little are put back first; if the room is
+  // still short, the advocate's paper goes back to the standard one. A paper fallback changes the width and the height
+  // at once, so both are checked again after it, and the page this returns always passes checkPageValues: the width
+  // that fitted on a wide custom paper is never left unread on the narrower standard one.
+  for (let round = 0; round < 3; round += 1) {
+    const narrow = roomAcross() < MIN_TEXT_WIDTH_MM
+    const short = roomDown() < MIN_TEXT_HEIGHT_MM
+    if (!narrow && !short) break
+    if (narrow) putBack('leftMm', 'rightMm')
+    if (short) putBack('topMm', 'bottomMm')
+    if (roomAcross() >= MIN_TEXT_WIDTH_MM && roomDown() >= MIN_TEXT_HEIGHT_MM) break
+    // Nothing more can be put back on the standard paper itself, so the loop ends there.
+    if (!paperLaid) break
+    dropPaper()
   }
 
   copy.margins = { topMm: margins.topMm, bottomMm: margins.bottomMm, leftMm: margins.leftMm,

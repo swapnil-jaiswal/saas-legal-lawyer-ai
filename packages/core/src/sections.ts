@@ -127,6 +127,8 @@ export const buildSectionRequest: BuildSectionRequestFn = (i) => {
   const authorities = authoritiesFor(i.m, i.passageText)
   const base: DraftSectionRequest = { task: 'draft_section', matterId: i.matterId, requestId: i.requestId,
     sectionId: i.sectionId, matter, context, authorities }
+  // A Hindi draft asks for the text in Hindi; an English one carries no language field at all, so its body is as it was.
+  if (i.m.draftLanguage === 'hi') base.language = 'hi'
   // A revision needs both an instruction and a current draft to revise; otherwise this is a fresh draft.
   if (i.instruction === null || current === null) return base
   const revise: ReviseSectionRequest = { ...base, task: 'revise_section',
