@@ -386,6 +386,10 @@ const pointsTo = (word: string): boolean => {
 const BEFORE_TOKEN = /([\p{L}\p{M}]+)[^\p{L}\p{N}]{0,12}$/u;
 const AFTER_TOKEN = /^[^\p{L}\p{N}]{0,12}([\p{L}\p{M}]+)/u;
 
+// Tokens with nothing typed between them but marks, spaces, line ends as a request writes them, and tags.
+const BETWEEN_TOKENS = '(?:\\\\(?:u[0-9a-fA-F]{4}|[bfnrt"\\\\/])|</?[a-zA-Z][^<>\\[\\]]{0,200}>|&nbsp;|[^\\p{L}\\p{N}\\[\\]\\\\])*';
+const TOKENS_TOGETHER = new RegExp(`\\[\\[PARTY_\\d+\\]\\](?:${BETWEEN_TOKENS}\\[\\[PARTY_\\d+\\]\\])*`, 'gu');
+
 /** True when a word of the name, or a piece of one beside a hidden word, can be read in the masked text. */
 const partlyRead = (name: string, text: string, hidden: ReadonlySet<string>): boolean => {
   const words = matchForm(name).split(/[^\p{L}\p{M}\p{N}]+/u).filter(pointsTo);
@@ -418,9 +422,18 @@ const besideHidden = (text: string, map: MaskMap): string[] => {
     phrases.set(entry.token, mask(entry.original, names));
   }
   if (phrases.size === 0 || names.entries.length === 0) return [];
-  const asTyped = text.replace(TOKEN_REFERENCE, (token) => phrases.get(token) ?? token);
+  const restore = (masked: string): string => masked.replace(TOKEN_REFERENCE, (token) => phrases.get(token) ?? token);
+  const suspects = namesIn(restore(text), names);
+  if (suspects.length === 0) return [];
   const hidden = new Set(phrases.keys());
-  return namesIn(asTyped, names).filter((name) => partlyRead(name, text, hidden));
+  return suspects.filter((name) => {
+    if (partlyRead(name, text, hidden)) return true;
+    // Where hidden words that stand together hold the whole name between them, they stay tokens. Found all the same,
+    // the name runs out of them into what was typed, if only by one letter.
+    const only: MaskMap = { entries: names.entries.filter((entry) => entry.original === name) };
+    const left = text.replace(TOKENS_TOGETHER, (run) => (namesIn(restore(run), only).length > 0 ? APART : restore(run)));
+    return namesIn(left, only).length > 0;
+  });
 };
 
 interface Piece { text: string; originals: string[] | null }   // originals: what a token stands for, null for typed text

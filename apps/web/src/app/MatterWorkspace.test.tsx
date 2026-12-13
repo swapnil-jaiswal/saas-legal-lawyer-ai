@@ -1292,6 +1292,26 @@ describe('MatterWorkspace: a word the advocate hides', () => {
     expect(await saved(rows)).toHaveLength(2);
   });
 
+  it('sends nothing made before a word was hidden on another device, even before this editor heard of it', async () => {
+    const fake = fakeStore([record({ id: 'd1' }, matter({ bareFacts: text }))]);
+    let sent = 0;
+    const inner = fakeFetch(() => ({ status: 500, json: errorBody('internal') })).impl;
+    mount({ store: fake.store, fetchImpl: ((...args: Parameters<typeof fetch>) => { sent += 1; return inner(...args); }) as typeof fetch });
+    await waitFor(() => expect(bareFacts()).toBeTruthy(), { timeout: 5000 });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(screen.getByRole('region', { name: 'Masked text' }).textContent).toContain(ZENT);
+    // The other device's record lands in the store. No sync notice reaches this editor.
+    const row = [...fake.rows.values()][0]!;
+    const body = row.body as unknown as MatterBodyV1;
+    fake.rows.set(row.meta.id, { ...row, meta: { ...row.meta, versions: { ...row.meta.versions, other: 1 } },
+      body: { ...body, parties: [...parties, { id: 'h9', role: 'other_person', order: 3, name: ZENT, aliases: [], description: '', hidden: true }] } as unknown as DraftRecord['body'] });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' })); await new Promise((done) => setTimeout(done, 60)); });
+    expect(sent).toBe(0);
+    expect(await screen.findByText(/^Nothing was sent\. Names or hidden words were changed/)).toBeTruthy();
+    // The stored register is on the screen now, so the next press sends the word hidden.
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Masked text' }).textContent).not.toContain(ZENT));
+  });
+
   it('gives a name added from the text an order number of its own', async () => {
     // One party is registered: the name the text holds is offered, and it must not take a number a party has.
     const { rows } = await hidePlace(matter({ parties: [parties[1]!], bareFacts: text }));

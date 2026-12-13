@@ -56,10 +56,14 @@ const REQUEST_WORDS: ReadonlySet<string> = new Set((
   + 'evidence particulars statement documents relied closing first second questions law fafo special'
 ).split(' '))
 
+/** True when the phrase, read without joiners, marks and spaces, is one of those fixed words: "Ex-tract", "masked text". */
+const isRequestWord = (text: string): boolean =>
+  REQUEST_WORDS.has(text.normalize('NFKC').replace(/[^\p{L}\p{N}]/gu, '').toLowerCase())
+
 /** True when the phrase is nothing but ordinary words, months, job titles or fixed words of a request. */
 const onlyCommonWords = (text: string): boolean => {
   const words = wordsIn(text)
-  return words.length > 0 && words.every((word) => isCommonWord(word) || REQUEST_WORDS.has(compareForm(word)))
+  return isRequestWord(text) || words.length > 0 && words.every((word) => isCommonWord(word) || REQUEST_WORDS.has(compareForm(word)))
 }
 
 /** True when the phrase holds a placeholder or is a token itself. */

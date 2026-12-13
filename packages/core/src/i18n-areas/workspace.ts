@@ -99,6 +99,10 @@ export const workspaceWords: UiCatalogue = {
     en: 'No party name is in the register yet, so no request can be sent.',
     hi: 'पक्ष रजिस्टर में अभी कोई नाम नहीं है, इसलिए कोई अनुरोध नहीं भेजा जा सकता।',
   },
+  'workspace.msg.register_moved': {
+    en: 'Nothing was sent. Names or hidden words were changed on another device, or this draft could not be read. Check the preview and send again.',
+    hi: 'कुछ भी नहीं भेजा गया। किसी दूसरे उपकरण पर नाम या छिपाए गए शब्द बदले गए हैं, या यह ड्राफ़्ट पढ़ा नहीं जा सका। पूर्वावलोकन देखें और फिर भेजें।',
+  },
   'workspace.msg.preview_out_of_date': {
     en: 'The matter or a marked passage changed after this preview was made. Make the preview again before sending.',
     hi: 'यह पूर्वावलोकन बनने के बाद मामला या कोई चिह्नित अंश बदल गया। भेजने से पहले पूर्वावलोकन फिर से बनाएँ।',

@@ -256,8 +256,6 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const [frontSignal, setFrontSignal] = useState(0);
   // The question that deletes the open draft. It is a question, not a step: nothing is deleted until it is answered.
   const [deleteAsking, setDeleteAsking] = useState(false);
-  // True while the open workspace holds words that are not stored yet, or a notice about them.
-  const [unsavedOpen, setUnsavedOpen] = useState(false);
 
   // What the drafts view is showing: the version 1 list of editable rows first, then the tracker and the week.
   const [draftView, setDraftView] = useState<DraftView>('list');
@@ -696,11 +694,11 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const opened = drafts.openId === null ? null : (rows.find((draft) => draft.id === drafts.openId && !draft.deleted) ?? null);
 
   // The record of the open draft, once it has been read: the page the advocate works on. While it is still being read,
-  // and after it was deleted elsewhere, this is null, so the drafts view is what shows and never an empty page. Words
-  // typed here that are not stored yet keep the page open after such a deletion, until they are safe.
+  // this is null, so the drafts view is what shows and never an empty page. A draft deleted elsewhere stays on its page
+  // until it is closed, because words typed here may not be stored anywhere yet.
   const openRecord =
-    editingRecord !== null && editingRecord.meta.id === drafts.openId && !editingRecord.meta.deleted
-      && (opened !== null || unsavedOpen) ? editingRecord : null;
+    editingRecord !== null && editingRecord.meta.id === drafts.openId && !editingRecord.meta.deleted ? editingRecord : null;
+  const deletedElsewhere = openRecord !== null && opened === null && drafts.drafts !== null;
   // The page in front. A view the advocate chose is in front until a draft is opened or brought back.
   const draftShown = openRecord !== null && draftInFront;
 
@@ -741,7 +739,6 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         draftId={openRecord.meta.id}
         store={account.store}
         {...(opened === null ? {} : { storedVersions: JSON.stringify(opened.versions) })}
-        onUnsaved={setUnsavedOpen}
         deviceId={account.deviceId}
         templates={workspace.templates}
         relayBaseUrl={workspace.relayBaseUrl}
@@ -763,8 +760,9 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const draftPage =
     openRecord === null ? null : (
       <div hidden={!draftShown}>
+        {deletedElsewhere ? <p className="app-banner" role="status">{t('drafts.deleted_elsewhere')}</p> : null}
         {workspaceView}
-        {deleteAsking ? (
+        {deletedElsewhere ? null : deleteAsking ? (
           <div className="app-banner" role="group" aria-labelledby="delete-question" style={deleteRowStyle}>
             <p id="delete-question" role="alert" style={{ margin: 0 }}>
               {t('drafts.delete_question', { title: openRecord.meta.title })}

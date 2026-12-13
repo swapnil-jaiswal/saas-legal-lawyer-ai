@@ -91,6 +91,10 @@ const BASE_WORDS: UiCatalogue = {
   'drafts.delete': { en: 'Delete draft', hi: 'मसौदा हटाएँ' },
   // The open draft is the page the advocate works on. While a view is in front of it, a bar says it is still open,
   // and the draft's own page carries the one control that deletes it.
+  'drafts.deleted_elsewhere': {
+    en: 'This draft was deleted on another device. It stays here until you go back to your drafts. If you change it, your version is kept as a new draft.',
+    hi: 'यह ड्राफ़्ट किसी दूसरे उपकरण पर हटा दिया गया। जब तक आप ड्राफ़्ट सूची पर वापस नहीं जाते, यह यहाँ रहेगा। इसे बदलने पर आपका रूप नए ड्राफ़्ट के रूप में रखा जाएगा।',
+  },
   'drafts.still_open': { en: 'Still open: {title}', hi: 'मसौदा अभी खुला है: {title}' },
   'drafts.back_to_draft': { en: 'Back to the draft', hi: 'मसौदे पर वापस' },
   'drafts.delete_this': { en: 'Delete this draft', hi: 'यह मसौदा हटाएँ' },

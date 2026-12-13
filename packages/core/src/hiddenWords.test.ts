@@ -448,6 +448,38 @@ describe('a hidden phrase that overlaps a name', () => {
       expect(findUnmasked(JSON.stringify({ t: mask(text, after) }), after)).toContain(name)
     })
 
+  // What is left may be one letter, or the middle of a word, or words grown together with others.
+  it.each([['Zorvan Q.', ['Zentapur Zorvan'], 'Zentapur Zorvan, Q signed.'],
+    ['Zorvan Quillfeather', ['span'], 'See reZorvan<span></span>QuillfeatherAffidavit.pdf now.'],
+    ['Quillfeather', ['Quill', 'ther'], 'Then Quill-\nfea-\nther met.']])(
+    'with party %j and hidden %j refuses %j, whatever is left', (name, words, text) => {
+      const real = [party('a', 'petitioner', 1, name)]
+      const before = buildMaskMapFromParties(real)
+      const after = buildMaskMapFromParties([...real, ...words.map((word, i) => hidden(`h${i}`, 2 + i, word))])
+      expect(findUnmasked(mask(text, before), before)).toHaveLength(1)
+      expect(findUnmasked(mask(text, after), after), mask(text, after)).not.toEqual([])
+      expect(findUnmasked(JSON.stringify({ t: mask(text, after) }), after)).not.toEqual([])
+    })
+
+  it('lets a name go that several hidden words hold between them, also inside a request', () => {
+    const map = buildMaskMapFromParties([party('a', 'petitioner', 1, 'Zorvan Quillfeather'), hidden('h1', 2, 'Zorvan'), hidden('h2', 3, 'Quillfeather')])
+    for (const text of ['Then Zorvan, Quillfeather met.', 'Then Zorvan;\n"Quillfeather" met.', '<b>Zorvan,</b> <b>Quillfeather</b>']) {
+      expect(findUnmasked(mask(text, map), map), text).toEqual([])
+      expect(findUnmasked(JSON.stringify({ t: mask(text, map) }), map), text).toEqual([])
+    }
+  })
+
+  it('reads a long run of marks between tokens quickly', () => {
+    const map = buildMaskMapFromParties([party('a', 'petitioner', 1, 'Zorvan Quillfeather'), hidden('h1', 2, 'Zorvan')])
+    const from = performance.now()
+    findUnmasked(JSON.stringify(`${mask('Zorvan', map)}${'"\\\n/'.repeat(4000)} Quillfeather`), map)
+    expect(performance.now() - from).toBeLessThan(2000)
+  })
+
+  it.each(['Ex\u00adtract', 'masked-text', 'Masked Text', 'date text', 'Cause-Title'])('refuses %j, a fixed word of a request', (text) => {
+    expect(addHiddenWord(REGISTER, text, ids())).toEqual({ ok: false, problem: 'common_word' })
+  })
+
   it('lets a text go once no part of the name can be read', () => {
     for (const [word, text] of [['Mirel Tandakarji House', 'He lives at Mirel Tandakarji House now.'],
       ['Mirel, Tandakar House', 'The gate of Mirel, Tandakar House stood open.']] as const) {

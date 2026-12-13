@@ -312,7 +312,7 @@ describe('closing the draft', () => {
     expect(screen.queryByLabelText('Bare facts')).toBeNull();
   });
 
-  it('shows the list, never an empty page, when the draft was deleted elsewhere', async () => {
+  it('keeps the page of a draft that was deleted elsewhere, says so, and shows the list once it is closed', async () => {
     const fake = fakeStore([record({ id: 'd1', title: TITLE }, {})]);
     const { sync } = renderApp({ fake });
     await openDraft();
@@ -324,6 +324,12 @@ describe('closing the draft', () => {
       sync.last().opts.onSynced();
     });
 
+    expect(await screen.findByText(/^This draft was deleted on another device/)).toBeVisible();
+    expect(screen.getByLabelText('Bare facts')).toBeVisible();
+    // There is nothing left to delete here.
+    expect(screen.queryByRole('button', { name: 'Delete this draft' })).toBeNull();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Back to drafts' }));
     expect(await screen.findByRole('heading', { name: 'Drafts' })).toBeVisible();
     expect(screen.queryByLabelText('Bare facts')).toBeNull();
     expect(screen.queryByRole('button', { name: TITLE })).toBeNull();

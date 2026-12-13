@@ -53,7 +53,7 @@ import { compareQuotation, stripUnlisted, validateCiteMarkers } from '@arzi/core
 import { citeOccurrences, identityFromMeta, overallStatus, propositionFor } from '@arzi/core/checks';
 import { extractQuotations } from '@arzi/core/quotation';
 import { bumpVersion } from '@arzi/core/drafts';
-import type { DraftStore } from '../contract';
+import type { CallResult, DraftStore } from '../contract';
 import { createModelClient } from '../drafting/modelClient';
 import { buildOutgoing } from '../drafting/outgoing';
 import { runExtract } from '../drafting/runExtract';
@@ -112,6 +112,9 @@ export type WorkspaceTab = 'entry' | 'preview' | 'sections' | 'questions' | 'aut
  * A word the advocate hid is never a party: the real parties keep their own order numbers, which decide their tokens,
  * and the hidden words come after them with numbers of their own.
  */
+/** Every name, alias and hidden word of a register, as the advocate typed it. */
+const registerNamesOf = (parties: readonly Party[]): string[] =>
+  parties.flatMap((party) => [party.name, ...party.aliases]).map((name) => name.trim()).filter((name) => name !== '');
 const highestOrder = (parties: readonly Party[]): number =>
   parties.reduce((highest, party) => Math.max(highest, party.order), 0);
 const realFirstThenHidden = (real: readonly Party[], hidden: readonly Party[]): Party[] =>
@@ -122,8 +125,6 @@ export interface MatterWorkspaceProps {
   store: DraftStore;
   /** The versions of this draft as the drafts list last read them. A change means a sync stored another record. */
   storedVersions?: string;
-  /** Told whether words typed here are not safely stored yet, or a notice about them is still on screen. */
-  onUnsaved?(unsaved: boolean): void;
   deviceId: DeviceId;
   templates: readonly CourtTemplate[];
   relayBaseUrl: string;
@@ -428,6 +429,9 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   const tokenRef = useRef(getIdToken);
   tokenRef.current = getIdToken;
 
+  // The screens of this workspace read in the interface language the app is showing; the language of the interface
+  // comes from the provider around this screen.
+  const uiLang = useUiLang();
   // One controller and one account binding for this workspace, made once, when it opens.
   const abortRef = useRef<AbortController | null>(null);
   if (abortRef.current === null) abortRef.current = new AbortController();
@@ -448,16 +452,26 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     bindingRef.current?.close();
   }, []);
 
+  // Set once the draft is read, further down. A refused request says why in the interface language.
+  const registerIsCurrent = useRef<() => Promise<boolean>>(async () => false);
+  const langRef = useRef(uiLang);
+  langRef.current = uiLang;
+  const ifCurrent = useCallback(async <T,>(send: () => Promise<CallResult<T>>): Promise<CallResult<T>> => {
+    if (await registerIsCurrent.current()) return send();
+    return { ok: false, status: 0, code: 'unmasked_name', message: translate(langRef.current, 'workspace.msg.register_moved'),
+      retryable: true };
+  }, []);
+
   const model = useMemo(() => {
     const inner = createModelClient({ baseUrl: relayBaseUrl, getIdToken: () => binding.token(), fetchImpl: guardedFetch });
     return {
       call: async (body: Parameters<typeof inner.call>[0]) => {
-        const result = await inner.call(body);
+        const result = await ifCurrent(() => inner.call(body));
         onRelayCallRef.current();
         return result;
       },
     };
-  }, [relayBaseUrl, guardedFetch, binding]);
+  }, [relayBaseUrl, guardedFetch, binding, ifCurrent]);
 
   const ik = useMemo(() => {
     const inner = createIkClient({ baseUrl: relayBaseUrl, getIdToken: () => binding.token(), fetchImpl: guardedFetch });
@@ -466,12 +480,12 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
       return result;
     });
     return {
-      search: (body: Parameters<typeof inner.search>[0]) => wrap(() => inner.search(body)),
+      search: (body: Parameters<typeof inner.search>[0]) => wrap(() => ifCurrent(() => inner.search(body))),
       meta: (body: Parameters<typeof inner.meta>[0]) => wrap(() => inner.meta(body)),
       doc: (body: Parameters<typeof inner.doc>[0]) => wrap(() => inner.doc(body)),
-      fragment: (body: Parameters<typeof inner.fragment>[0]) => wrap(() => inner.fragment(body)),
+      fragment: (body: Parameters<typeof inner.fragment>[0]) => wrap(() => ifCurrent(() => inner.fragment(body))),
     };
-  }, [relayBaseUrl, guardedFetch, binding]);
+  }, [relayBaseUrl, guardedFetch, binding, ifCurrent]);
 
   const draftingCore = useMemo(() => ({
     buildMaskMapFromParties, maskDeep, unmaskDeep, findUnmasked, buildSectionRequest,
@@ -534,32 +548,42 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   // A sync can store a newer record of the draft that is open here. Names and hidden words added on the other device
   // must be masked in the next request of this one, so when the stored register holds one this editor does not have,
   // the stored record is taken up at once. Words typed here are written first (reload), as at any other save.
-  const { reload: takeUpStored } = autosave;
-  const { storedVersions, onUnsaved } = p;
+  const { reload: takeUpStored, flush: writeTyped, recordId } = autosave;
+  const { storedVersions } = p;
   const registerHere = useRef(matter.parties);
   registerHere.current = matter.parties;
+  /** False when the stored register holds a name or a hidden word that is not among `here`, or cannot be read. */
+  const holdsStoredNames = useCallback(async (here: readonly Party[]): Promise<boolean> => {
+    const record = await store.get(recordId());
+    // A draft that is gone has no register of its own any more: this editor holds the only one.
+    if (record === null || record.meta.deleted) return true;
+    const read = readMatter(record.body);
+    if (!read.ok) return false;
+    const known = new Set(registerNamesOf(here));
+    return registerNamesOf(read.matter.parties).every((name) => known.has(name));
+  }, [store, recordId]);
   useEffect(() => {
     if (storedVersions === undefined) return undefined;
     let left = false;
-    void store.get(autosave.recordId()).then(async (record) => {
-      const read = record === null || record.meta.deleted ? null : readMatter(record.body);
-      if (left || read === null || !read.ok) return;
-      const namesOf = (parties: readonly Party[]): string[] =>
-        parties.flatMap((party) => [party.name, ...party.aliases]).map((name) => name.trim()).filter((name) => name !== '');
-      const here = new Set(namesOf(registerHere.current));
-      if (namesOf(read.matter.parties).some((name) => !here.has(name))) await takeUpStored();
-    }).catch(() => {
-      // A store that cannot be read says so at the next save.
+    void holdsStoredNames(registerHere.current).then((holds) => (left || holds ? undefined : takeUpStored())).catch(() => {
+      // A store that cannot be read is met again before anything is sent (registerIsCurrent).
     });
     return () => { left = true; };
-    // Only a change of the stored record asks this.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [storedVersions, store]);
-  const unsavedHere = autosave.unstored || autosave.saving || autosave.notice !== null;
-  useEffect(() => {
-    onUnsaved?.(unsavedHere);
-    return () => onUnsaved?.(false);
-  }, [unsavedHere, onUnsaved]);
+  }, [storedVersions, holdsStoredNames, takeUpStored]);
+  // Asked before every request that carries text, whatever made it: a body made from a register that lacks a stored
+  // name or hidden word is not sent. The names are the ones the body was made with, read before anything is waited for.
+  registerIsCurrent.current = async (): Promise<boolean> => {
+    const madeWith = registerHere.current;
+    try {
+      // A name changed here a moment ago is stored first, so the stored register is the newest one.
+      await writeTyped();
+      if (await holdsStoredNames(madeWith)) return true;
+      void takeUpStored();
+      return false;
+    } catch {
+      return false;
+    }
+  };
   const template = useMemo(() => templateOf(templates, matter.templateId), [templates, matter.templateId]);
   // The named page sets of this device, and the shipped template the page values are laid over: the standard the panel
   // shows and checks against, whatever this draft has chosen.
@@ -584,9 +608,6 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   const docType: DocumentId = chosenType ?? matter.docTypeId ?? 'petition';
   const definition: DocTypeDefinition | null = definitionFor(docType);
   const [document, setDocument] = useState<DocumentId>(docType);
-  // The screens of this workspace read in the interface language the app is showing; the language of the interface
-  // comes from the provider around this screen.
-  const uiLang = useUiLang();
   const t = useMemo<T>((): T => (key, params) => translate(uiLang, key, params), [uiLang]);
   // The fixed messages of the core (messages.ts), in the interface language: the annexure checks and the fallback note.
   const message = useMessage();
