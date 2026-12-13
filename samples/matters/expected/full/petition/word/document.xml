@@ -5,7 +5,6 @@
       <w:pPr>
         <w:pStyle w:val="Heading"/>
         <w:keepNext/>
-        <w:pageBreakBefore/>
         <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
         <w:jc w:val="center"/>
       </w:pPr>
@@ -132,75 +131,6 @@
                 <w:b/>
               </w:rPr>
               <w:t>
-                MEMO OF PARTIES
-              </w:t>
-            </w:r>
-          </w:p>
-        </w:tc>
-        <w:tc>
-          <w:tcPr>
-            <w:tcW w:w="750" w:type="pct"/>
-          </w:tcPr>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Cell"/>
-              <w:jc w:val="center"/>
-            </w:pPr>
-          </w:p>
-        </w:tc>
-        <w:tc>
-          <w:tcPr>
-            <w:tcW w:w="1000" w:type="pct"/>
-          </w:tcPr>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Cell"/>
-              <w:jc w:val="center"/>
-            </w:pPr>
-            <w:fldSimple w:instr=" PAGEREF memo_of_parties_start \h ">
-              <w:r>
-                <w:t xml:space="preserve">
-                  ·
-                </w:t>
-              </w:r>
-            </w:fldSimple>
-          </w:p>
-        </w:tc>
-      </w:tr>
-      <w:tr>
-        <w:tc>
-          <w:tcPr>
-            <w:tcW w:w="500" w:type="pct"/>
-          </w:tcPr>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Cell"/>
-              <w:jc w:val="center"/>
-            </w:pPr>
-            <w:r>
-              <w:rPr>
-                <w:b/>
-              </w:rPr>
-              <w:t>
-                2
-              </w:t>
-            </w:r>
-          </w:p>
-        </w:tc>
-        <w:tc>
-          <w:tcPr>
-            <w:tcW w:w="2750" w:type="pct"/>
-          </w:tcPr>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Cell"/>
-              <w:jc w:val="left"/>
-            </w:pPr>
-            <w:r>
-              <w:rPr>
-                <w:b/>
-              </w:rPr>
-              <w:t>
                 LIST OF DATES AND EVENTS
               </w:t>
             </w:r>
@@ -251,7 +181,7 @@
                 <w:b/>
               </w:rPr>
               <w:t>
-                3
+                2
               </w:t>
             </w:r>
           </w:p>
@@ -296,6 +226,75 @@
               <w:jc w:val="center"/>
             </w:pPr>
             <w:fldSimple w:instr=" PAGEREF synopsis_heading \h ">
+              <w:r>
+                <w:t xml:space="preserve">
+                  ·
+                </w:t>
+              </w:r>
+            </w:fldSimple>
+          </w:p>
+        </w:tc>
+      </w:tr>
+      <w:tr>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="500" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:b/>
+              </w:rPr>
+              <w:t>
+                3
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="2750" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="left"/>
+            </w:pPr>
+            <w:r>
+              <w:rPr>
+                <w:b/>
+              </w:rPr>
+              <w:t>
+                MEMO OF PARTIES
+              </w:t>
+            </w:r>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="750" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+          </w:p>
+        </w:tc>
+        <w:tc>
+          <w:tcPr>
+            <w:tcW w:w="1000" w:type="pct"/>
+          </w:tcPr>
+          <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Cell"/>
+              <w:jc w:val="center"/>
+            </w:pPr>
+            <w:fldSimple w:instr=" PAGEREF memo_of_parties_start \h ">
               <w:r>
                 <w:t xml:space="preserve">
                   ·
@@ -933,217 +932,19 @@
     </w:tbl>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Body"/>
-        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
-        <w:ind w:firstLine="720"/>
-        <w:jc w:val="center"/>
-      </w:pPr>
-      <w:bookmarkStart w:id="1" w:name="cause_title_start"/>
-      <w:r>
-        <w:t>
-          Made-up High Court
-        </w:t>
-      </w:r>
-      <w:bookmarkEnd w:id="1"/>
-    </w:p>
-    <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Body"/>
-        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
-        <w:ind w:firstLine="720"/>
-        <w:jc w:val="center"/>
-      </w:pPr>
-      <w:r>
-        <w:t>
-          Made-up Bench
-        </w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Body"/>
-        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
-        <w:ind w:firstLine="720"/>
-        <w:jc w:val="center"/>
-      </w:pPr>
-      <w:r>
-        <w:t>
-          Made-up writ 7 of 2099
-        </w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Body"/>
-        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
-        <w:ind w:firstLine="720"/>
-        <w:jc w:val="center"/>
-      </w:pPr>
-      <w:r>
-        <w:t>
-          Petitioner: Zorvan Quillfeather
-        </w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Body"/>
-        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
-        <w:ind w:firstLine="720"/>
-        <w:jc w:val="center"/>
-      </w:pPr>
-      <w:r>
-        <w:t>
-          Petitioner: Mirel Tandakar
-        </w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Body"/>
-        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
-        <w:ind w:firstLine="720"/>
-        <w:jc w:val="center"/>
-      </w:pPr>
-      <w:r>
-        <w:t>
-          Versus
-        </w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Body"/>
-        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
-        <w:ind w:firstLine="720"/>
-        <w:jc w:val="center"/>
-      </w:pPr>
-      <w:r>
-        <w:t>
-          Respondent: Rovan Selk
-        </w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Body"/>
-        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
-        <w:ind w:firstLine="720"/>
-        <w:jc w:val="center"/>
-      </w:pPr>
-      <w:r>
-        <w:t>
-          Respondent: Zorvan Quillfeather
-        </w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Body"/>
-        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
-        <w:ind w:firstLine="720"/>
-        <w:jc w:val="center"/>
-      </w:pPr>
-      <w:r>
-        <w:t>
-          Respondent: Mirel Tandakar
-        </w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:pPr>
         <w:pStyle w:val="Heading"/>
         <w:keepNext/>
+        <w:pageBreakBefore/>
         <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
         <w:jc w:val="center"/>
       </w:pPr>
-      <w:bookmarkStart w:id="2" w:name="memo_of_parties_start"/>
-      <w:r>
-        <w:t>
-          MEMO OF PARTIES
-        </w:t>
-      </w:r>
-      <w:bookmarkEnd w:id="2"/>
-    </w:p>
-    <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Body"/>
-        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
-        <w:ind w:firstLine="720"/>
-        <w:jc w:val="left"/>
-      </w:pPr>
-      <w:r>
-        <w:t>
-          Zorvan Quillfeather
-        </w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Body"/>
-        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
-        <w:ind w:firstLine="720"/>
-        <w:jc w:val="left"/>
-      </w:pPr>
-      <w:r>
-        <w:t>
-          Mirel Tandakar
-        </w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Body"/>
-        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
-        <w:ind w:firstLine="720"/>
-        <w:jc w:val="left"/>
-      </w:pPr>
-      <w:r>
-        <w:t>
-          Rovan Selk
-        </w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Body"/>
-        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
-        <w:ind w:firstLine="720"/>
-        <w:jc w:val="left"/>
-      </w:pPr>
-      <w:r>
-        <w:t>
-          Zorvan Quillfeather
-        </w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Body"/>
-        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
-        <w:ind w:firstLine="720"/>
-        <w:jc w:val="left"/>
-      </w:pPr>
-      <w:r>
-        <w:t>
-          Mirel Tandakar
-        </w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Heading"/>
-        <w:keepNext/>
-        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
-        <w:jc w:val="center"/>
-      </w:pPr>
-      <w:bookmarkStart w:id="3" w:name="list_of_dates_heading"/>
+      <w:bookmarkStart w:id="1" w:name="list_of_dates_heading"/>
       <w:r>
         <w:t>
           LIST OF DATES AND EVENTS
         </w:t>
       </w:r>
-      <w:bookmarkEnd w:id="3"/>
+      <w:bookmarkEnd w:id="1"/>
     </w:p>
     <w:tbl>
       <w:tblPr>
@@ -1703,13 +1504,13 @@
         <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
         <w:jc w:val="center"/>
       </w:pPr>
-      <w:bookmarkStart w:id="4" w:name="synopsis_heading"/>
+      <w:bookmarkStart w:id="2" w:name="synopsis_heading"/>
       <w:r>
         <w:t>
           SYNOPSIS
         </w:t>
       </w:r>
-      <w:bookmarkEnd w:id="4"/>
+      <w:bookmarkEnd w:id="2"/>
     </w:p>
     <w:p>
       <w:pPr>
@@ -1718,10 +1519,41 @@
         <w:ind w:firstLine="720"/>
         <w:jc w:val="both"/>
       </w:pPr>
-      <w:bookmarkStart w:id="5" w:name="synopsis_sp_1"/>
+      <w:bookmarkStart w:id="3" w:name="synopsis_sp_1"/>
       <w:r>
         <w:t>
           This writ asks the Court to set aside a made-up suspension order of 2 May 2099.
+        </w:t>
+      </w:r>
+      <w:bookmarkEnd w:id="3"/>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="both"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="4" w:name="synopsis_sp_2"/>
+      <w:r>
+        <w:t>
+          The made-up order was passed without a reasoned hearing, as the facts below show.
+        </w:t>
+      </w:r>
+      <w:bookmarkEnd w:id="4"/>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Heading"/>
+        <w:keepNext/>
+        <w:pageBreakBefore/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:jc w:val="center"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="5" w:name="memo_of_parties_start"/>
+      <w:r>
+        <w:t>
+          MEMO OF PARTIES
         </w:t>
       </w:r>
       <w:bookmarkEnd w:id="5"/>
@@ -1731,15 +1563,250 @@
         <w:pStyle w:val="Body"/>
         <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
         <w:ind w:firstLine="720"/>
-        <w:jc w:val="both"/>
+        <w:jc w:val="left"/>
       </w:pPr>
-      <w:bookmarkStart w:id="6" w:name="synopsis_sp_2"/>
       <w:r>
         <w:t>
-          The made-up order was passed without a reasoned hearing, as the facts below show.
+          1. Zorvan Quillfeather
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="left"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          2. Mirel Tandakar
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="right"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          …Petitioner(s)
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="center"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          VERSUS
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="left"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          1. Rovan Selk
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="left"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          2. Zorvan Quillfeather
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="left"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          3. Mirel Tandakar
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="right"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          …Respondent(s)
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:pageBreakBefore/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="center"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="6" w:name="cause_title_start"/>
+      <w:r>
+        <w:t>
+          Made-up High Court
         </w:t>
       </w:r>
       <w:bookmarkEnd w:id="6"/>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="center"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          Made-up Bench
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="center"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          Made-up writ 7 of 2099
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="left"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          1. Zorvan Quillfeather
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="left"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          2. Mirel Tandakar
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="right"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          …Petitioner(s)
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="center"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          VERSUS
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="left"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          1. Rovan Selk
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="left"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          2. Zorvan Quillfeather
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="left"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          3. Mirel Tandakar
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="right"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          …Respondent(s)
+        </w:t>
+      </w:r>
     </w:p>
     <w:p>
       <w:pPr>
@@ -2193,6 +2260,19 @@
         <w:ind w:firstLine="720"/>
         <w:jc w:val="both"/>
       </w:pPr>
+      <w:r>
+        <w:t>
+          It is, therefore, most respectfully prayed that this Hon&apos;ble Court may be pleased to:
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="both"/>
+      </w:pPr>
       <w:bookmarkStart w:id="30" w:name="prayer_pp_1"/>
       <w:r>
         <w:t xml:space="preserve">
@@ -2250,6 +2330,7 @@
       <w:pPr>
         <w:pStyle w:val="Heading"/>
         <w:keepNext/>
+        <w:pageBreakBefore/>
         <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
         <w:jc w:val="center"/>
       </w:pPr>
@@ -2260,6 +2341,19 @@
         </w:t>
       </w:r>
       <w:bookmarkEnd w:id="33"/>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="both"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          I, Zorvan Quillfeather, aged about __________ years, __________, resident of __________, the deponent, do hereby solemnly affirm and state as under:
+        </w:t>
+      </w:r>
     </w:p>
     <w:p>
       <w:pPr>
@@ -2323,8 +2417,22 @@
     </w:p>
     <w:p>
       <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="right"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          DEPONENT
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
         <w:pStyle w:val="Heading"/>
         <w:keepNext/>
+        <w:pageBreakBefore/>
         <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
         <w:jc w:val="center"/>
       </w:pPr>
@@ -2390,7 +2498,7 @@
       </w:pPr>
       <w:r>
         <w:t>
-          Zorvan Quillfeather
+          Place: Made-up city
         </w:t>
       </w:r>
     </w:p>
@@ -2403,7 +2511,7 @@
       </w:pPr>
       <w:r>
         <w:t>
-          Made-up city
+          Date: 2099-06-01
         </w:t>
       </w:r>
     </w:p>
@@ -2412,11 +2520,11 @@
         <w:pStyle w:val="Body"/>
         <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
         <w:ind w:firstLine="720"/>
-        <w:jc w:val="left"/>
+        <w:jc w:val="right"/>
       </w:pPr>
       <w:r>
         <w:t>
-          2099-06-01
+          DEPONENT
         </w:t>
       </w:r>
     </w:p>
@@ -2470,7 +2578,7 @@
       </w:pPr>
       <w:r>
         <w:t>
-          Made-up city
+          Place: Made-up city
         </w:t>
       </w:r>
     </w:p>
@@ -2483,7 +2591,7 @@
       </w:pPr>
       <w:r>
         <w:t>
-          2099-06-01
+          Date: 2099-06-01
         </w:t>
       </w:r>
     </w:p>

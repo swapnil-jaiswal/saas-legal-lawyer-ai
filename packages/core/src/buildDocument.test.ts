@@ -352,7 +352,8 @@ describe('buildCaseDocument: every index target is a bookmark the file places', 
       const annexAt = t.index.columns.findIndex((c) => c.key === 'annexure')
       const rows = indexTable(doc).rows.filter((r) => !r.header)
       const annexRows = rows.filter((r) => (r.cells[annexAt]?.value as { text?: string } | undefined)?.text !== '')
-      expect(annexRows).toHaveLength(2)
+      // The annexures belong to the writ: the stay's own index lists none of them.
+      expect(annexRows).toHaveLength(document === 'petition' ? 2 : 0)
       for (const row of annexRows) expect(row.cells[pageAt]?.value).toEqual({ text: '' })
     })
   }

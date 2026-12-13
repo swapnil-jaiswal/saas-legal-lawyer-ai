@@ -5,7 +5,6 @@
       <w:pPr>
         <w:pStyle w:val="Heading"/>
         <w:keepNext/>
-        <w:pageBreakBefore/>
         <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
         <w:jc w:val="center"/>
       </w:pPr>
@@ -98,219 +97,11 @@
           </w:p>
         </w:tc>
       </w:tr>
-      <w:tr>
-        <w:tc>
-          <w:tcPr>
-            <w:tcW w:w="500" w:type="pct"/>
-          </w:tcPr>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Cell"/>
-              <w:jc w:val="center"/>
-            </w:pPr>
-            <w:r>
-              <w:rPr>
-                <w:b/>
-              </w:rPr>
-              <w:t>
-                1
-              </w:t>
-            </w:r>
-          </w:p>
-        </w:tc>
-        <w:tc>
-          <w:tcPr>
-            <w:tcW w:w="2750" w:type="pct"/>
-          </w:tcPr>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Cell"/>
-              <w:jc w:val="left"/>
-            </w:pPr>
-            <w:r>
-              <w:rPr>
-                <w:b/>
-              </w:rPr>
-              <w:t>
-                VERIFICATION
-              </w:t>
-            </w:r>
-          </w:p>
-        </w:tc>
-        <w:tc>
-          <w:tcPr>
-            <w:tcW w:w="750" w:type="pct"/>
-          </w:tcPr>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Cell"/>
-              <w:jc w:val="center"/>
-            </w:pPr>
-          </w:p>
-        </w:tc>
-        <w:tc>
-          <w:tcPr>
-            <w:tcW w:w="1000" w:type="pct"/>
-          </w:tcPr>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Cell"/>
-              <w:jc w:val="center"/>
-            </w:pPr>
-            <w:fldSimple w:instr=" PAGEREF verification_block_start \h ">
-              <w:r>
-                <w:t xml:space="preserve">
-                  ·
-                </w:t>
-              </w:r>
-            </w:fldSimple>
-          </w:p>
-        </w:tc>
-      </w:tr>
-      <w:tr>
-        <w:tc>
-          <w:tcPr>
-            <w:tcW w:w="500" w:type="pct"/>
-          </w:tcPr>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Cell"/>
-              <w:jc w:val="center"/>
-            </w:pPr>
-            <w:r>
-              <w:rPr>
-                <w:b/>
-              </w:rPr>
-              <w:t>
-                2
-              </w:t>
-            </w:r>
-          </w:p>
-        </w:tc>
-        <w:tc>
-          <w:tcPr>
-            <w:tcW w:w="2750" w:type="pct"/>
-          </w:tcPr>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Cell"/>
-              <w:jc w:val="left"/>
-            </w:pPr>
-            <w:r>
-              <w:rPr>
-                <w:b/>
-              </w:rPr>
-              <w:t>
-                Made-up cancellation order
-              </w:t>
-            </w:r>
-          </w:p>
-        </w:tc>
-        <w:tc>
-          <w:tcPr>
-            <w:tcW w:w="750" w:type="pct"/>
-          </w:tcPr>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Cell"/>
-              <w:jc w:val="center"/>
-            </w:pPr>
-            <w:r>
-              <w:rPr>
-                <w:b/>
-              </w:rPr>
-              <w:t>
-                Made-up label 1
-              </w:t>
-            </w:r>
-          </w:p>
-        </w:tc>
-        <w:tc>
-          <w:tcPr>
-            <w:tcW w:w="1000" w:type="pct"/>
-          </w:tcPr>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Cell"/>
-              <w:jc w:val="center"/>
-            </w:pPr>
-          </w:p>
-        </w:tc>
-      </w:tr>
-      <w:tr>
-        <w:tc>
-          <w:tcPr>
-            <w:tcW w:w="500" w:type="pct"/>
-          </w:tcPr>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Cell"/>
-              <w:jc w:val="center"/>
-            </w:pPr>
-            <w:r>
-              <w:rPr>
-                <w:b/>
-              </w:rPr>
-              <w:t>
-                3
-              </w:t>
-            </w:r>
-          </w:p>
-        </w:tc>
-        <w:tc>
-          <w:tcPr>
-            <w:tcW w:w="2750" w:type="pct"/>
-          </w:tcPr>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Cell"/>
-              <w:jc w:val="left"/>
-            </w:pPr>
-            <w:r>
-              <w:rPr>
-                <w:b/>
-              </w:rPr>
-              <w:t>
-                Made-up reply letter
-              </w:t>
-            </w:r>
-          </w:p>
-        </w:tc>
-        <w:tc>
-          <w:tcPr>
-            <w:tcW w:w="750" w:type="pct"/>
-          </w:tcPr>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Cell"/>
-              <w:jc w:val="center"/>
-            </w:pPr>
-            <w:r>
-              <w:rPr>
-                <w:b/>
-              </w:rPr>
-              <w:t>
-                Made-up label 2
-              </w:t>
-            </w:r>
-          </w:p>
-        </w:tc>
-        <w:tc>
-          <w:tcPr>
-            <w:tcW w:w="1000" w:type="pct"/>
-          </w:tcPr>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Cell"/>
-              <w:jc w:val="center"/>
-            </w:pPr>
-          </w:p>
-        </w:tc>
-      </w:tr>
     </w:tbl>
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Body"/>
+        <w:pageBreakBefore/>
         <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
         <w:ind w:firstLine="720"/>
         <w:jc w:val="center"/>
@@ -345,21 +136,113 @@
       </w:pPr>
       <w:r>
         <w:t>
+          Civil Misc. Stay Application No. __________
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="center"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          In re:
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="center"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
           __________
         </w:t>
       </w:r>
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Heading"/>
-        <w:keepNext/>
+        <w:pStyle w:val="Body"/>
         <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
-        <w:jc w:val="center"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="left"/>
       </w:pPr>
-      <w:bookmarkStart w:id="2" w:name="verification_block_start"/>
       <w:r>
         <w:t>
-          VERIFICATION
+          1. Zorvan Quillfeather
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="right"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          …Petitioner(s)
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="center"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          VERSUS
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="left"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          1. Mirel Tandakar
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="right"/>
+      </w:pPr>
+      <w:r>
+        <w:t>
+          …Respondent(s)
+        </w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Body"/>
+        <w:pageBreakBefore/>
+        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
+        <w:ind w:firstLine="720"/>
+        <w:jc w:val="right"/>
+      </w:pPr>
+      <w:bookmarkStart w:id="2" w:name="advocate_block_start"/>
+      <w:r>
+        <w:t>
+          __________
         </w:t>
       </w:r>
       <w:bookmarkEnd w:id="2"/>
@@ -369,60 +252,6 @@
         <w:pStyle w:val="Body"/>
         <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
         <w:ind w:firstLine="720"/>
-        <w:jc w:val="left"/>
-      </w:pPr>
-      <w:r>
-        <w:t>
-          __________
-        </w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Body"/>
-        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
-        <w:ind w:firstLine="720"/>
-        <w:jc w:val="left"/>
-      </w:pPr>
-      <w:r>
-        <w:t>
-          __________
-        </w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Body"/>
-        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
-        <w:ind w:firstLine="720"/>
-        <w:jc w:val="left"/>
-      </w:pPr>
-      <w:r>
-        <w:t>
-          __________
-        </w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Body"/>
-        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
-        <w:ind w:firstLine="720"/>
-        <w:jc w:val="right"/>
-      </w:pPr>
-      <w:bookmarkStart w:id="3" w:name="advocate_block_start"/>
-      <w:r>
-        <w:t>
-          __________
-        </w:t>
-      </w:r>
-      <w:bookmarkEnd w:id="3"/>
-    </w:p>
-    <w:p>
-      <w:pPr>
-        <w:pStyle w:val="Body"/>
-        <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
-        <w:ind w:firstLine="720"/>
         <w:jc w:val="right"/>
       </w:pPr>
       <w:r>
@@ -453,7 +282,7 @@
       </w:pPr>
       <w:r>
         <w:t>
-          __________
+          Place: __________
         </w:t>
       </w:r>
     </w:p>
@@ -466,7 +295,7 @@
       </w:pPr>
       <w:r>
         <w:t>
-          __________
+          Date: __________
         </w:t>
       </w:r>
     </w:p>

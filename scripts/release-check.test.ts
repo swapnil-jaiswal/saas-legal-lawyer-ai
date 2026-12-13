@@ -631,6 +631,16 @@ describe('the required sample set', () => {
     expect(problems).toMatch(/required-samples\.txt|required sample/)
   }, 60_000)
 
+  it('stores nothing under --update when the sample set itself is refused', async () => {
+    write(join(opts.samples, 'one.json'), JSON.stringify(sample))
+    expect((await runReleaseCheck({ ...opts, update: true })).ok).toBe(true)
+    const kept = readFileSync(join(opts.expected, 'one', 'sha256.txt'), 'utf8')
+    write(join(opts.samples, 'one.json'), JSON.stringify({ ...sample, heading: 'GROUNDS' }))
+    write(join(opts.samples, 'required-samples.txt'), 'one\ntwo\n')
+    expect((await runReleaseCheck({ ...opts, update: true })).ok).toBe(false)
+    expect(readFileSync(join(opts.expected, 'one', 'sha256.txt'), 'utf8')).toBe(kept)
+  })
+
   it('is never changed by --update, and a missing list is still a failure', async () => {
     const one = join(dir, 'one-of-four')
     mkdirSync(one, { recursive: true })
