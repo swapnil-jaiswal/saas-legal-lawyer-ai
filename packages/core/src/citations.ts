@@ -167,16 +167,37 @@ const isClassicCapsShape = (run: string): boolean => {
   return words.split(/[ \t\u00A0]+/).filter((word) => word !== '').every((word) => !FILING_WORDS.has(tokenKey(word)))
 }
 
-// A matched run is a citation only when it is certainly one: a certain reporter, an ambiguous reporter in a
-// citation-shaped run, or the classic shape in capitals.
-// "the assessment year (2024) ITR 2" names a tax return, so a year that its own words call a tax year opens no
-// citation with an ambiguous abbreviation.
+// The volume that opens a run, captured: the number between the year and the reporter, bare or in round brackets.
+const VOLUME_BODY = '(' + SPACE + '*\\(' + SPACE + '*\\d{1,4}' + SPACE + '*\\)|' + SPACE + '*\\d{1,4}(?![\\d]))'
+
+// The opening of a run, read the way the pattern reads it: the year, then the volume if there is one, then the
+// reporter words. Nothing here decides anything; it only lets a rule ask what the run itself says.
+const RUN_OPENING = new RegExp('^' + YEAR_PART + '(?:' + VOLUME_BODY + ')?'
+  + '((?:' + SPACE + '*' + BRACKET_PART + '|' + SPACE + '+' + REPORTER_ABB + ')*)')
+
+/** The volume and the reporter words a run opens with, as the pattern split them. */
+const openingOf = (run: string): { volume: string | null; reporter: string } => {
+  const opening = RUN_OPENING.exec(run)
+  return opening === null ? { volume: null, reporter: '' } : { volume: opening[1] ?? null, reporter: opening[2] ?? '' }
+}
+
+// "For the assessment year (2025) ITR 3 was filed" names a tax return, so a run with no volume that its own words
+// call a tax year is no citation. A report names its volume, so a volume silences those words: ITR is a form number
+// without one ("ITR 2", "ITR 7") and a reporter with one ("(2025) 3 ITR 2").
 const TAX_YEAR_BEFORE = /(?:\b(?:assessment|financial|accounting|previous|tax)\s+years?|\b[AF]\.?\s?Y\.?)\s*[:,-]?\s*$/iu
+const ITR_KEYS: ReadonlySet<string> = keysOf(['ITR'])
 
 const isCitationRun = (run: string, before: string): boolean => {
   if (hasCertainToken(run)) return true
-  if (hasAmbiguousToken(run) && TAX_YEAR_BEFORE.test(before.slice(-40))) return false
-  if (hasAmbiguousToken(run)) return bracketedYear(run) || bracketedVolumeAfterYear(run)
+  if (hasAmbiguousToken(run)) {
+    const opening = openingOf(run)
+    if (opening.volume === null) {
+      // The reporter ITR without a volume is the form number of a return, never a report.
+      if (hasTokenIn(opening.reporter, ITR_KEYS)) return false
+      if (TAX_YEAR_BEFORE.test(before.slice(-40))) return false
+    }
+    return bracketedYear(run) || bracketedVolumeAfterYear(run)
+  }
   return isClassicCapsShape(run)
 }
 

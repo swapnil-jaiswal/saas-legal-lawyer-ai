@@ -6,6 +6,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { IkDocResponse, IkMetaResponse, SupportCheckRequest } from '@arzi/core/api';
 import type { CitationCheck, CitationConfirmation, CiteOccurrence } from '@arzi/core/citations';
+import type { AuthorityPassage } from '@arzi/core/citations';
 import type { MaskMap } from '@arzi/core/masking';
 import { propositionFor } from '@arzi/core/checks';
 import { buildSectionRequest } from '@arzi/core/sections';
@@ -903,5 +904,158 @@ describe('useAuthorities: one visit asks for each judgment once, also with no se
     expect(h.cache.set).not.toHaveBeenCalled();
     // The local run carries no claim about support at all.
     expect(h.model.call).not.toHaveBeenCalled();
+  });
+});
+
+// ---- One judgment, one request: every mark in it and the checks read the same text ----
+// The reviewer's case: two marks saved in one judgment the terms do not allow to be kept cost two document requests on
+// one visit, before any Check was pressed. The neighbours of that case are here too: three marks, two judgments, a tab
+// opened twice while the first request is still running and a mark added later.
+
+const SECOND = 'An introductory paragraph';
+const THIRD = 'A closing paragraph';
+
+/** A mark of the same judgment: the text it points at, with its digest. */
+const markAt = async (id: string, text: string): Promise<AuthorityPassage> => {
+  const start = docText(SLICE).indexOf(text);
+  return { id, start, end: start + text.length, sha256: await hex(text) };
+};
+
+/** The matter with one paragraph that marks every passage given, in one judgment, each on its own words. */
+const withMarks = async (ids: readonly string[], texts: readonly string[]): Promise<M.MatterBodyV1> => {
+  const m = matter(ids.map((id) => `It was held {{cite:a1#${id}}}.`).join(' '), SLICE);
+  m.authorities[0]!.passages = await Promise.all(ids.map((id, index) => markAt(id, texts[index] ?? SECOND)));
+  return m;
+};
+
+describe('useAuthorities: every mark in one judgment reads the same one request', () => {
+  it('two marks in one uncached judgment: one document request for the visit', async () => {
+    const m = await withMarks(['p1', 'p2'], [SLICE, SECOND]);
+    const h = await setup({ matter: m, doc: docWith(SLICE, NO_CACHE), runChecksFn: runChecks, active: true });
+    await waitFor(() => expect(h.result.current.passagesLoaded).toBe(true));
+    await waitFor(() => expect(h.result.current.checks.every((row) => row.identity === 'found')).toBe(true));
+    expect(h.result.current.passageStateOf('a1', 'p2')).toBe('available');
+    expect(h.result.current.passageText('g1:a1#p2:1')).toBe(SECOND);
+    // The reviewer's count: two requests on one visit, before any Check.
+    expect(h.ik.doc).toHaveBeenCalledTimes(1);
+    expect(h.ik.meta).not.toHaveBeenCalled();
+  });
+
+  it('three marks in one uncached judgment: still one document request', async () => {
+    const m = await withMarks(['p1', 'p2', 'p3'], [SLICE, SECOND, THIRD]);
+    const h = await setup({ matter: m, doc: docWith(SLICE, NO_CACHE), runChecksFn: runChecks, active: true });
+    await waitFor(() => expect(h.result.current.passagesLoaded).toBe(true));
+    await waitFor(() => expect(h.result.current.checks).toHaveLength(3));
+    expect(h.result.current.passageText('g1:a1#p3:2')).toBe(THIRD);
+    expect(h.ik.doc).toHaveBeenCalledTimes(1);
+  });
+
+  it('two judgments with two marks each: one document request for each judgment', async () => {
+    const m = await withMarks(['p1', 'p2'], [SLICE, SECOND]);
+    m.authorities.push({ authority: { id: 'a2', ikDocId: '654321', title: 'Alpha v. Beta (second)',
+      citation: '(2020) 1 ABC 2', court: 'High Court', date: '2020-02-02', fetchedAt: AT }, source: 'search',
+      addedAt: AT, identity: 'found', passages: [await markAt('q1', SLICE), await markAt('q2', SECOND)] });
+    m.sections.grounds!.revisions[0]!.paragraphs[0]!.text = `One {{cite:a1#p1}}, two {{cite:a1#p2}}, three {{cite:a2#q1}} and four {{cite:a2#q2}}.`;
+    const h = await setup({ matter: m, doc: docWith(SLICE, NO_CACHE), runChecksFn: runChecks, active: true });
+    await waitFor(() => expect(h.result.current.passagesLoaded).toBe(true));
+    await waitFor(() => expect(h.result.current.checks).toHaveLength(4));
+    expect(h.ik.doc).toHaveBeenCalledTimes(2);
+  });
+
+  it('a tab opened twice while the first request is still running: one document request', async () => {
+    const m = await withMarks(['p1'], [SLICE]);
+    const held = deferred<DocAnswer>();
+    const doc = vi.fn(() => held.promise);
+    const h = await setup({ matter: m, doc, runChecksFn: vi.fn(async () => []) as unknown as RunChecks, active: false });
+    // The advocate presses Open twice before the judgment arrives.
+    await act(async () => {
+      h.result.current.open('a1');
+      h.result.current.open('a1');
+    });
+    await act(async () => { held.resolve(docWith(SLICE, NO_CACHE)); await held.promise; });
+    await waitFor(() => expect(h.result.current.viewer.status).toBe('ready'));
+    expect(h.ik.doc).toHaveBeenCalledTimes(1);
+    expect(h.result.current.viewer.text).toBe(docText(SLICE));
+  });
+
+  it('a mark added later, while that judgment is on screen: no request of its own', async () => {
+    const m = await withMarks(['p1'], [SLICE]);
+    const h = await setup({ matter: m, doc: docWith(SLICE, NO_CACHE), runChecksFn: runChecks, active: true });
+    await waitFor(() => expect(h.result.current.checks[0]?.identity).toBe('found'));
+    // The advocate opens the judgment and marks another passage in it. The read pass let go of the text the terms
+    // forbid keeping, so opening the judgment asks once; the mark inside the open text asks for nothing more.
+    await act(async () => { h.result.current.open('a1'); });
+    await waitFor(() => expect(h.result.current.viewer.status).toBe('ready'));
+    const beforeMark = h.ik.doc.mock.calls.length;
+    await act(async () => { h.result.current.mark('a1', 0, SECOND.length); });
+    const later = { ...m, authorities: [{ ...m.authorities[0]!, passages: [...m.authorities[0]!.passages,
+      await markAt('p2', SECOND)] }] };
+    later.sections.grounds!.revisions[0]!.paragraphs[0]!.text = 'One {{cite:a1#p1}} and two {{cite:a1#p2}}.';
+    h.rerender(h.options(later));
+    await waitFor(() => expect(h.result.current.passageText('g1:a1#p2:1')).toBe(SECOND));
+    await waitFor(() => expect(h.result.current.passageStateOf('a1', 'p2')).toBe('available'));
+    expect(h.ik.doc.mock.calls.length).toBe(beforeMark);
+  });
+
+  it('an open pressed while the read is fetching waits for the same request', async () => {
+    const m = await withMarks(['p1', 'p2'], [SLICE, SECOND]);
+    const held = deferred<DocAnswer>();
+    const doc = vi.fn(() => held.promise);
+    const h = await setup({ matter: m, doc, runChecksFn: vi.fn(async () => []) as unknown as RunChecks, active: true });
+    // The read pass starts the one request; the advocate presses Open while it is still running.
+    await act(async () => { await new Promise((r) => setTimeout(r, 5)); h.result.current.open('a1'); });
+    await act(async () => { held.resolve(docWith(SLICE, NO_CACHE)); await held.promise; });
+    await waitFor(() => expect(h.result.current.viewer.status).toBe('ready'));
+    await waitFor(() => expect(h.result.current.passagesLoaded).toBe(true));
+    expect(h.ik.doc).toHaveBeenCalledTimes(1);
+    expect([h.result.current.passageStateOf('a1', 'p1'), h.result.current.passageStateOf('a1', 'p2')])
+      .toEqual(['available', 'available']);
+  });
+
+  it('a mark whose slice the judgment no longer carries: one request, and no read claimed', async () => {
+    const m = await withMarks(['p1', 'p2'], [SLICE, SECOND]);
+    m.authorities[0]!.passages[1]!.sha256 = await hex('words that were never there');
+    const h = await setup({ matter: m, doc: docWith(SLICE, NO_CACHE), runChecksFn: runChecks, active: true });
+    await waitFor(() => expect(h.result.current.passagesLoaded).toBe(true));
+    expect(h.result.current.passageStateOf('a1', 'p2')).toBe('changed');
+    expect(h.result.current.passageStateOf('a1', 'p1')).toBe('available');
+    expect(h.result.current.passageFor('a1', 'p2')).toBeNull();
+    expect(h.ik.doc).toHaveBeenCalledTimes(1);
+  });
+
+  it('one judgment failing does not spoil the other: the good one is asked once and is kept', async () => {
+    const m = await withMarks(['p1'], [SLICE]);
+    m.authorities.push({ authority: { id: 'a2', ikDocId: '654321', title: 'Alpha v. Beta (second)',
+      citation: '(2020) 1 ABC 2', court: 'High Court', date: '2020-02-02', fetchedAt: AT }, source: 'search',
+      addedAt: AT, identity: 'found', passages: [await markAt('q1', SLICE)] });
+    m.sections.grounds!.revisions[0]!.paragraphs[0]!.text = 'One {{cite:a1#p1}} and two {{cite:a2#q1}}.';
+    const doc = vi.fn(async (body: unknown) => {
+      const asked = JSON.parse((body as { json: string }).json) as { docId?: string };
+      return asked.docId === '654321' ? FAIL : docWith(SLICE, NO_CACHE);
+    });
+    const h = await setup({ matter: m, doc, runChecksFn: runChecks, active: true });
+    await waitFor(() => expect(h.result.current.passagesLoaded).toBe(true));
+    expect(h.result.current.passageStateOf('a1', 'p1')).toBe('available');
+    expect(h.result.current.passageStateOf('a2', 'q1')).toBe('unreadable');
+    const asked = doc.mock.calls.map(([body]) => (JSON.parse((body as { json: string }).json) as { docId?: string }).docId);
+    // The judgment that answered was asked once. The one that failed is asked again by the checks that follow: a
+    // failed read is never handed on as an answer.
+    expect(asked.filter((docId) => docId === '123456')).toHaveLength(1);
+    expect(asked.filter((docId) => docId === '654321')).toHaveLength(2);
+  });
+
+  it('a mark read after the terms let the text go asks once more, and says why', async () => {
+    const m = await withMarks(['p1'], [SLICE]);
+    const h = await setup({ matter: m, doc: docWith(SLICE, NO_CACHE), runChecksFn: runChecks, active: true });
+    await waitFor(() => expect(h.result.current.checks[0]?.identity).toBe('found'));
+    expect(h.ik.doc).toHaveBeenCalledTimes(1);
+    // Nothing of that text is held now: a judgment the terms forbid keeping is fetched again for a new read, and only
+    // for a new read.
+    const later = { ...m, authorities: [{ ...m.authorities[0]!, passages: [...m.authorities[0]!.passages,
+      await markAt('p2', SECOND)] }] };
+    later.sections.grounds!.revisions[0]!.paragraphs[0]!.text = 'One {{cite:a1#p1}} and two {{cite:a1#p2}}.';
+    h.rerender(h.options(later));
+    await waitFor(() => expect(h.result.current.passageStateOf('a1', 'p2')).toBe('available'));
+    expect(h.ik.doc).toHaveBeenCalledTimes(2);
   });
 });

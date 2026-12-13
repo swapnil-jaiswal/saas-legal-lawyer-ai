@@ -137,6 +137,9 @@ interface HeldDoc {
 /** A read of one marked passage. */
 type PassageReadResult = { status: PassageRead; text: string | null };
 
+/** What this visit's one request for one judgment ended as. A failure is never remembered as an answer. */
+type FetchOutcome = { status: 'ok'; text: string } | { status: 'not_found' } | { status: 'failed' };
+
 /** What this session read of every stored passage, and whether the read is over. */
 interface PassagesState {
   texts: Record<string, string>;
@@ -212,9 +215,11 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
   // A judgment the terms forbid keeping, held only from the read until the checks that follow have used it: one
   // visit asks for each judgment once, and afterwards nothing of that text is kept.
   const transient = useRef<Map<string, { meta: unknown; text: string }>>(new Map());
-  // One fetch per judgment at a time, held as the promise itself: a read that starts while a fetch is still in
-  // flight waits for that same fetch instead of answering 'unreadable' or paying for a second one.
-  const fetching = useRef<Map<string, Promise<string | null>>>(new Map());
+  // One fetch per judgment at a time, held as the promise itself: a read, a second press of Open and the checks that
+  // follow all wait for the request already in flight instead of paying for another.
+  const fetching = useRef<Map<string, Promise<FetchOutcome>>>(new Map());
+  /** The judgment the open view is showing: what is on screen is read from there, never fetched a second time. */
+  const inView = useRef<{ docId: string; text: string } | null>(null);
   const passageRef = useRef<Record<string, string>>({});
   const readsRef = useRef<Record<string, PassageRead>>({});
   const inFlight = useRef<Set<string>>(new Set());
@@ -226,7 +231,16 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
   const controller = useRef<AbortController>(new AbortController());
   useEffect(() => {
     const own = controller.current;
-    return () => { own.abort(); };
+    // Nothing of a judgment's text outlives the workspace: the view's copy and the texts the terms let the checks use
+    // are let go with it.
+    const heldDocs = docs.current;
+    const heldTransient = transient.current;
+    return () => {
+      own.abort();
+      inView.current = null;
+      heldTransient.clear();
+      heldDocs.clear();
+    };
   }, []);
   useEffect(() => {
     const outside = o.signal;
@@ -259,16 +273,17 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
 
   /**
    * One fetch of one judgment. Its text is held for the session only when the terms allow it; a text the terms do
-   * not allow to be kept is returned to the caller and never stored.
+   * not allow to be kept is returned to the caller and held only until the checks that follow have used it.
    */
-  const fetchDoc = useCallback(async (docId: string): Promise<string | null> => {
+  const fetchDoc = useCallback(async (docId: string): Promise<FetchOutcome> => {
     try {
       const built = build('doc', { docId }, map);
-      if (!built.ok) return null;
+      if (!built.ok) return { status: 'failed' };
       const result = await ik.doc(built.body);
-      if (stopped()) return null;
+      if (stopped()) return { status: 'failed' };
       refreshMe?.();
-      if (!result.ok || !result.data.found) return null;
+      if (!result.ok) return { status: 'failed' };
+      if (!result.data.found) return { status: 'not_found' };
       setAttribution(result.data.attribution);
       const permissions = permissionsOf(result.data.permissions);
       const kept = { meta: envelope(result.data.meta, permissions), text: result.data.text };
@@ -281,38 +296,50 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
         docs.current.set(docId, { text: null, permissions });
         transient.current.set(docId, kept);
       }
-      return result.data.text;
+      return { status: 'ok', text: result.data.text };
     } catch {
-      return null;
+      return { status: 'failed' };
     }
   }, [build, ik, cache, map, refreshMe, stopped]);
 
   /**
+   * This visit's request for one judgment, made once. A read that starts while the request is in flight, a second
+   * press of Open and the checks that follow all wait for the same answer instead of paying for another. Whatever the
+   * request ended as is forgotten here at once: a failed fetch is retried rather than remembered, and a text the terms
+   * forbid keeping does not stay alive in this map.
+   */
+  const fetchOnce = useCallback((docId: string): Promise<FetchOutcome> => {
+    const pending = fetching.current.get(docId);
+    if (pending !== undefined) return pending;
+    const started = fetchDoc(docId);
+    fetching.current.set(docId, started);
+    const forget = (): void => { if (fetching.current.get(docId) === started) fetching.current.delete(docId); };
+    void started.then(forget, forget);
+    return started;
+  }, [fetchDoc]);
+
+  /** The text of one judgment this visit already holds, wherever it is held. */
+  const heldText = useCallback((docId: string): string | null =>
+    docs.current.get(docId)?.text ?? cache.get(docId)?.text ?? transient.current.get(docId)?.text
+      ?? (inView.current?.docId === docId ? inView.current.text : null), [cache]);
+
+  /**
    * The text of a stored passage, read against its digest. Three states, never two: a slice
    * that is there with another digest is 'changed'; a judgment that cannot be read is
-   * 'unreadable'. A document the terms do not allow to be kept is read once for its slices.
+   * 'unreadable'. Every mark of one judgment is read from one text, fetched once for the visit.
    */
   const readPassage = useCallback(async (entry: AuthorityEntry, passage: AuthorityPassage): Promise<PassageReadResult> => {
     const docId = entry.authority.ikDocId;
-    // This session's memory first, the open view's copy of it second: a judgment already held is never fetched again.
-    let text: string | null = docs.current.get(docId)?.text ?? cache.get(docId)?.text ?? null;
+    // This visit's memory first, wherever it is held: the completed fetch, the cache, the text the terms let the
+    // checks use, the judgment on screen. A judgment this visit once asked for is never asked for again.
+    let text: string | null = heldText(docId);
     if (text === null) {
       if (stopped()) return { status: 'unreadable', text: null };
       // A read that starts while this judgment is being fetched waits for that same fetch: it is the same judgment,
       // so a second request would buy nothing, and 'unreadable' would be untrue while it is still running.
-      let pending = fetching.current.get(docId);
-      if (pending === undefined) {
-        const started = fetchDoc(docId);
-        fetching.current.set(docId, started);
-        pending = started;
-        // Whatever the fetch ended as, it is forgotten here: a later read may try again, and a text the terms do
-        // not allow to be kept does not stay alive in this map.
-        const forget = (): void => { if (fetching.current.get(docId) === started) fetching.current.delete(docId); };
-        void started.then(forget, forget);
-      }
-      const fetched = await pending;
-      if (stopped() || fetched === null) return { status: 'unreadable', text: null };
-      text = fetched;
+      const fetched = await fetchOnce(docId);
+      if (stopped() || fetched.status !== 'ok') return { status: 'unreadable', text: null };
+      text = fetched.text;
     }
     if (passage.start < 0 || passage.end > text.length || passage.start >= passage.end) {
       return { status: 'changed', text: null };
@@ -320,7 +347,7 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     const slice = text.slice(passage.start, passage.end);
     if ((await sha256Hex(contextText(slice))) !== passage.sha256) return { status: 'changed', text: slice };
     return { status: 'available', text: slice };
-  }, [fetchDoc, cache, stopped]);
+  }, [fetchOnce, heldText, stopped]);
 
   /**
    * Fill the memory of passage texts for every stored mark it can read. Nothing is fetched until the
@@ -666,48 +693,30 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     const entry = byId(authorityId);
     if (entry === undefined) return;
     const docId = entry.authority.ikDocId;
-    const held = docs.current.get(docId)?.text ?? cache.get(docId)?.text;
-    if (held !== undefined && held !== null) {
+    const held = heldText(docId);
+    if (held !== null) {
+      inView.current = { docId, text: held };
       setViewer({ authorityId, status: 'ready', text: held });
       return;
     }
     setViewer({ authorityId, status: 'loading', text: null });
     void (async () => {
-      const built = build('doc', { docId }, map);
-      if (!built.ok) {
-        setViewer({ authorityId, status: 'lookup_failed', text: null });
+      // A judgment already being fetched for this visit is the same request, not a second one.
+      const outcome = await fetchOnce(docId);
+      if (stopped()) return;
+      if (outcome.status !== 'ok') {
+        setViewer({ authorityId, status: outcome.status === 'not_found' ? 'not_found' : 'lookup_failed', text: null });
         return;
       }
-      if (stopped()) return;
-      try {
-        const result = await ik.doc(built.body);
-        if (stopped()) return;
-        refreshMe?.();
-        if (!result.ok) {
-          setViewer({ authorityId, status: 'lookup_failed', text: null });
-          return;
-        }
-        if (!result.data.found) {
-          setViewer({ authorityId, status: 'not_found', text: null });
-          return;
-        }
-        setAttribution(result.data.attribution);
-        const permissions = permissionsOf(result.data.permissions);
-        if (permissions.allowSessionCache) {
-          cache.set(docId, { meta: envelope(result.data.meta, permissions), text: result.data.text });
-          docs.current.set(docId, { text: result.data.text, permissions });
-        } else {
-          // The opened view is the only place this text lives.
-          docs.current.set(docId, { text: null, permissions });
-        }
-        setViewer({ authorityId, status: 'ready', text: result.data.text });
-      } catch {
-        if (!stopped()) setViewer({ authorityId, status: 'lookup_failed', text: null });
-      }
+      inView.current = { docId, text: outcome.text };
+      setViewer({ authorityId, status: 'ready', text: outcome.text });
     })();
-  }, [byId, build, ik, cache, map, refreshMe, stopped]);
+  }, [byId, heldText, fetchOnce, stopped]);
 
-  const closeViewer = useCallback((): void => setViewer({ authorityId: null, status: 'loading', text: null }), []);
+  const closeViewer = useCallback((): void => {
+    inView.current = null;
+    setViewer({ authorityId: null, status: 'loading', text: null });
+  }, []);
 
   const mark = useCallback((authorityId: string, start: number, end: number): void => {
     if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end <= start) return;

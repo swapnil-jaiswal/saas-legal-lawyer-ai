@@ -539,3 +539,73 @@ describe('stripUnlisted: a tax year is not a citation', () => {
     expect(stripUnlisted('The assessment year is settled by (2024) ' + '2 ITR 55.', [], []).blocking).toBe(1)
   })
 })
+
+// The reporter ITR without a volume is the form number of a return, not a report: "ITR 2" is a form, and a report
+// always carries its volume ("(2025) 3 ITR 2"). So the rule is the reporter and the volume, never the words before
+// it. Twenty invented sentences each way, each citation put together from parts.
+const form = (year: string, number: number): string => ['(' + year + ')', 'ITR', String(number)].join(' ')
+const report = (year: string, volume: number): string => ['(' + year + ')', String(volume), 'ITR', '2'].join(' ')
+
+describe('stripUnlisted: a tax return is a form, not a report', () => {
+  const returns = (): string[] => [
+    `For the year ${form('2025', 2)} was filed on time.`,
+    `The return in ${form('2025', 2)} was filed late.`,
+    `For the assessment year ${form('2025', 3)} was filed by the assessee.`,
+    `For A.Y. ${form('2025', 4)} the return was filed in July.`,
+    `For FY ${form('2025', 2)} the form was filed after the notice.`,
+    `For F.Y. ${form('2024', 5)} the audit report was attached.`,
+    `In the previous year ${form('2024', 1)} was filed with the department.`,
+    `For the tax year ${form('2023', 4)} the refund was claimed.`,
+    `For the accounting year ${form('2022', 1)} the loss was carried forward.`,
+    `For the financial year ${form('2021', 6)} the return was revised once.`,
+    `The form ${form('2026', 5)} was filed after the extension.`,
+    `The assessee filed ${form('2026', 7)} with the department in March.`,
+    `Under ${form('2027', 2)} the form is chosen for the filing.`,
+    `He filed ${form('2024', 6)} for the company on time.`,
+    `A revised ${form('2025', 4)} was filed in March.`,
+    `The department accepted the ${form('2020', 3)} filed by the firm.`,
+    `She filed ${form('2025', 3)} and ${form('2026', 4)} for the two years.`,
+    `Between ${form('2024', 1)} and ${form('2025', 2)} both returns were filed.`,
+    `For the year ${form('2025', 2)} was filed, and ${form('2025', 3)} was revised.`,
+    `The clerk typed ${form('2028', 1)} into the wrong box.`,
+  ]
+
+  it('holds twenty sentences about a return', () => expect(returns()).toHaveLength(20))
+
+  it.each(returns())('keeps every word of "%s"', (text) => {
+    expect(stripAll(text)).toEqual({ text, removed: 0, blocking: 0 })
+  })
+})
+
+describe('findCitations: the report is still found, a volume or not, whatever the words before it', () => {
+  const reports = (): string[] => [
+    `In the same year, ${report('2025', 3)} was reported.`,
+    `For the year ${report('2025', 3)} was filed in the record.`,
+    `For the tax year ${report('2024', 2)} was followed by the court.`,
+    `For A.Y. ${report('2024', 2)} the passage is at page two.`,
+    `For FY ${report('2025', 4)} the passage is quoted in the record.`,
+    `For the previous year ${report('2023', 1)} the passage stands.`,
+    `In the assessment year, ${report('2022', 4)} was cited to us.`,
+    `The financial year is no bar: ${report('2025', 3)} governs.`,
+    `The accounting year closed with ${report('2021', 5)} in the record.`,
+    `Whatever the previous year, ${report('2022', 1)} applies.`,
+    `After the tax year ended, ${report('2020', 2)} was reported.`,
+    `The words "for the year" do not save it: ${report('2025', 2)} was removed.`,
+    `For the year (2026) 3 ITR 4 was followed in the record.`,
+    `In the same year, ${['(2025)', '3', 'SCC', '2'].join(' ')} was decided.`,
+    `In the same year, ${['[2025]', '3', 'SCC', '2'].join(' ')} was followed.`,
+    `For the assessment year, ${['(2026)', '2', 'SCC', '9'].join(' ')} was applied.`,
+    `For the previous year, ${'[2025] ' + '3 ITR 2'} was cited.`,
+    `In the financial year, ${'[2026] ' + '4 ITR 5'} was reported.`,
+    `The year of the report does not matter: ${report('2019', 7)} stands.`,
+    `Later in the same year, ${report('2031', 3)} was reported whole.`,
+  ]
+
+  it('holds twenty sentences about a report', () => expect(reports()).toHaveLength(20))
+
+  it.each(reports())('finds and removes the report in "%s"', (text) => {
+    const found = findCitations(text)
+    expect(found.length, text).toBe(1)
+    expect(stripUnlisted(text, [], []).blocking).toBe(1)
+  })
+})

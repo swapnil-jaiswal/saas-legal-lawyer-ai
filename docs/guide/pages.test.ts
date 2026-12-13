@@ -189,7 +189,9 @@ export const PAGES: readonly PageSpec[] = [
       'Not checked by the app',
       'Check citations',
       'Download check',
+      'Download allowed',
       'Download blocked',
+      'Citations need work: add the missing authorities to the list, then export again.',
     ],
   },
   {
@@ -204,6 +206,11 @@ export const PAGES: readonly PageSpec[] = [
       'Annexure check',
       'Open annexures',
       'This annexure is a scanned image, so its text was not read. Check it yourself.',
+      'Number again in this order',
+      'The numbers stay as they are, because the text refers to them.',
+      'The text refers to these places. Correct those sentences yourself first.',
+      'These places must be checked: their number now belongs to another annexure.',
+      'The draft still prints the old wording. Read each sentence and correct it before the draft is downloaded.',
     ],
   },
   {
@@ -216,6 +223,7 @@ export const PAGES: readonly PageSpec[] = [
       'The index will show page numbers that Word fills in. Update the fields in Word before you file.',
       'Blocked',
       'The file was written. It still needs this before you file it:',
+      'Back up from the Backup view before you clear this browser. Nothing leaves this device.',
     ],
   },
   {
