@@ -67,7 +67,10 @@ const matter = (texts: string[]): M.MatterBodyV1 => ({
   sections: { grounds: { sectionId: 'grounds', status: 'drafted', currentRev: 1, staleBecause: null, revisions: [{ rev: 1, createdAt: AT,
     instruction: null, model: 'm', promptVersion: 'v', paragraphs: texts.map((text, i) => ({ id: `g${i + 1}`, text, factIds: [], basis: null })) }] } } });
 
-const setup = (o: { meta?: CallResult<IkMetaResponse>; doc?: CallResult<IkDocResponse>; verdict?: string; model?: 'fail'; cache?: JudgmentCache } = {}) => {
+/** What the relay says besides the output: the task, the request it belongs to, and whether it was cut off. */
+type Reply = { task?: string; requestId?: string; truncated?: boolean };
+const setup = (o: { meta?: CallResult<IkMetaResponse>; doc?: CallResult<IkDocResponse>; verdict?: string; model?: 'fail';
+  cache?: JudgmentCache; reply?: Reply } = {}) => {
   const sent: string[] = [];
   const ik = { search: vi.fn(), fragment: vi.fn(), meta: vi.fn(async (b: OutgoingBody<'meta'>) => { sent.push(b.json); return o.meta ?? META_OK; }),
     doc: vi.fn(async (b: OutgoingBody<'doc'>) => { sent.push(b.json); return o.doc ?? DOC_OK; }) };
@@ -75,7 +78,9 @@ const setup = (o: { meta?: CallResult<IkMetaResponse>; doc?: CallResult<IkDocRes
     sent.push(b.json);
     if (o.model === 'fail') return FAIL;
     const req = JSON.parse(b.json) as SupportCheckRequest;
-    return { ok: true, data: { task: 'support_check', requestId: req.requestId, truncated: false, output: { verdict: o.verdict ?? 'supports', reason: 'it says so' },
+    return { ok: true, data: { task: (o.reply?.task ?? 'support_check') as 'support_check',
+      requestId: o.reply?.requestId ?? req.requestId, truncated: o.reply?.truncated ?? false,
+      output: { verdict: o.verdict ?? 'supports', reason: 'it says so' },
       usage: { model: 'light', promptVersion: 's1', inputTokens: 1, outputTokens: 1, costMicroUsd: 1 }, drafts: { used: 1, limit: 10, remaining: 9 } } };
   });
   const store = new Map<string, { meta: unknown; text: string }>();
@@ -301,5 +306,140 @@ describe('runChecks: a claim with no sentence to send', () => {
     const [row] = await run(['{{cite:a1#p1}}'], s.deps);
     expect(row?.support).toBe('not_checked');
     expect(row?.supportReason).toMatch(/could not be prepared|not sent/i);
+  });
+});
+
+// ---- The answer to a support check belongs to this request or it counts for nothing ----
+
+// The relay's reply has to say that it answers this task, for this request, and that nothing was cut off. Anything
+// else is a check that brought no verdict: the row stays Not checked, with a plain reason, and a retry is offered.
+describe('runChecks: a support answer counts only when it is this request\'s own and whole (point 3)', () => {
+  it('an answer carrying another request id leaves support Not checked, and the verdict is not read', async () => {
+    const parse = vi.spyOn(core, 'parseSupportOutput');
+    const s = setup({ reply: { requestId: 'check-another-request' } });
+    const [row] = await run([NO_QUOTE], s.deps);
+    expect(s.call).toHaveBeenCalledTimes(1);
+    expect(row?.support).toBe('not_checked');
+    expect(row?.supportOutcome).toBe('lookup_failed');
+    expect(row?.supportReason).toMatch(/another request|did not belong|not this request/i);
+    // The verdict in that reply is never read: a stranger's answer cannot support anything.
+    expect(parse).not.toHaveBeenCalled();
+  });
+
+  it('a reply that answers another task leaves support Not checked', async () => {
+    const s = setup({ reply: { task: 'draft_section' } });
+    const [row] = await run([NO_QUOTE], s.deps);
+    expect(row?.support).toBe('not_checked');
+    expect(row?.supportOutcome).toBe('lookup_failed');
+    expect(row?.supportReason).toMatch(/another task|did not belong|not this check/i);
+  });
+
+  it('a cut-off reply leaves support Not checked, and it is refused before the verdict is parsed', async () => {
+    const parse = vi.spyOn(core, 'parseSupportOutput');
+    const s = setup({ reply: { truncated: true } });
+    const [row] = await run([NO_QUOTE], s.deps);
+    expect(row?.support).toBe('not_checked');
+    expect(row?.supportOutcome).toBe('lookup_failed');
+    expect(row?.supportReason).toMatch(/cut off|truncat/i);
+    expect(parse).not.toHaveBeenCalled();
+  });
+
+  it('a matching, whole reply still counts, and a verdict against the claim still counts', async () => {
+    const [yes] = await run([NO_QUOTE], setup().deps);
+    expect(yes).toMatchObject({ support: 'supported', supportOutcome: 'supports' });
+    const [no] = await run([NO_QUOTE], setup({ verdict: 'does_not_support' }).deps);
+    expect(no).toMatchObject({ support: 'unsupported', supportOutcome: 'does_not_support' });
+  });
+
+  it('a reply with no request id at all leaves support Not checked', async () => {
+    const s = setup();
+    s.call.mockImplementation(async () => ({ ok: true as const, data: {
+      task: 'support_check' as const, truncated: false, output: { verdict: 'supports', reason: 'r' },
+      usage: { model: 'light', promptVersion: 's1', inputTokens: 1, outputTokens: 1, costMicroUsd: 1 },
+      drafts: { used: 1, limit: 10, remaining: 9 } } as unknown as ModelResponse }));
+    const [row] = await run([NO_QUOTE], s.deps);
+    expect(row?.support).toBe('not_checked');
+    expect(row?.supportReason).toMatch(/another request|did not belong|not this request/i);
+  });
+
+  it('a cut-off reply is never read as a verdict against the claim either', async () => {
+    const [row] = await run([NO_QUOTE], setup({ verdict: 'does_not_support', reply: { truncated: true } }).deps);
+    expect(row?.support).not.toBe('unsupported');
+    expect(row?.support).toBe('not_checked');
+    expect(row?.supportOutcome).toBe('lookup_failed');
+  });
+
+  it('a stranger\'s answer that is also cut off is refused once, with the cut-off reason', async () => {
+    const [row] = await run([NO_QUOTE], setup({ reply: { requestId: 'other', truncated: true } }).deps);
+    expect(row?.support).toBe('not_checked');
+    expect(row?.supportReason).toMatch(/cut off|truncat/i);
+  });
+});
+
+// ---- The revision in force is the core's choice, not one of this file's own ----
+
+// Older matters store two revisions with the same number; the core reads the later text. The checks read exactly
+// what ./sections revisionInForce names, so the row and the export can never describe two different drafts.
+describe('runChecks: the text checked is the revision in force (point 4)', () => {
+  const revision = (paragraphs: M.Paragraph[], rev = 1) => ({ rev, createdAt: AT, instruction: null, model: 'm',
+    promptVersion: 'v', paragraphs });
+  const para = (id: string, text: string): M.Paragraph => ({ id, text, factIds: [], basis: null });
+
+  it('checks the later text when a legacy draft holds two revisions numbered 1', async () => {
+    const m = matter(['A placeholder.']);
+    m.sections.grounds!.revisions = [
+      revision([para('g1', 'An earlier text with no marker in it.')]),
+      revision([para('g2', `${NO_QUOTE}`)]),
+    ];
+    m.sections.grounds!.currentRev = 1;
+    const s = setup();
+    const rows = await runChecks({ matterId: MATTER_ID, matter: m }, s.deps);
+    expect(rows.map((row) => row.occurrence.paragraphId)).toEqual(['g2']);
+    expect(rows[0]?.identity).toBe('found');
+  });
+
+  it('checks nothing in the earlier text when the later duplicate carries no marker', async () => {
+    const m = matter(['A placeholder.']);
+    m.sections.grounds!.revisions = [
+      revision([para('g1', `${NO_QUOTE}`)]),
+      revision([para('g2', 'A later text with no marker in it.')]),
+    ];
+    m.sections.grounds!.currentRev = 1;
+    const s = setup();
+    expect(await runChecks({ matterId: MATTER_ID, matter: m }, s.deps)).toEqual([]);
+    expect(s.ik.doc).not.toHaveBeenCalled();
+  });
+
+  it('never reads a revision that is not in force', async () => {
+    const m = matter(['A placeholder.']);
+    m.sections.grounds!.revisions = [
+      revision([para('g1', 'A first text with no marker in it.')], 1),
+      revision([para('g2', `${NO_QUOTE}`)], 2),
+    ];
+    m.sections.grounds!.currentRev = 1;
+    expect(await runChecks({ matterId: MATTER_ID, matter: m }, setup().deps)).toEqual([]);
+  });
+
+  it('reads nothing from a draft whose current revision is not stored at all', async () => {
+    const m = matter(['A placeholder.']);
+    m.sections.grounds!.revisions = [revision([para('g1', `${NO_QUOTE}`)], 1)];
+    m.sections.grounds!.currentRev = 3;
+    const s = setup();
+    // The core names no revision here, so the screen shows nothing and the checks check nothing.
+    expect(await runChecks({ matterId: MATTER_ID, matter: m }, s.deps)).toEqual([]);
+    expect(s.ik.meta).not.toHaveBeenCalled();
+  });
+
+  it('reads the later duplicate in one section and the only revision of another', async () => {
+    const m = matter(['A placeholder.']);
+    m.sections.grounds!.revisions = [
+      revision([para('g1', `${NO_QUOTE}`)]),
+      revision([para('p1', `The order was quashed. {{cite:a1#p1}}`)]),
+    ];
+    m.sections.grounds!.currentRev = 1;
+    m.sections.facts = { sectionId: 'facts', status: 'drafted', currentRev: 1, staleBecause: null,
+      revisions: [revision([para('f1', `Again {{cite:a1#p1}}.`)])] };
+    const rows = await runChecks({ matterId: MATTER_ID, matter: m }, setup().deps);
+    expect(rows.map((row) => row.occurrence.paragraphId).sort()).toEqual(['f1', 'p1']);
   });
 });
