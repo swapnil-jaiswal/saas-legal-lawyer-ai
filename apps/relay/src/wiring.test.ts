@@ -262,7 +262,10 @@ function makeWorld(o: { env?: EnvPatch; limits?: Partial<Limits>; ik?: Reply; mo
   }
   const ik = o.ik ?? defaultIk
   const model = o.model ?? defaultModel
-  const fakeFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+  const fakeFetch = vi.fn(async function (this: unknown, input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+    // Cloudflare's fetch refuses to run as a method of another object; Node's does not. Without this line a call
+    // written deps.fetchImpl(...) passes every test and fails on every live request.
+    if (this !== undefined && this !== globalThis) throw new TypeError('Illegal invocation')
     const req = input instanceof Request ? input : new Request(input, init)
     const url = new URL(req.url)
     const headers: Record<string, string> = {}
@@ -753,6 +756,22 @@ describe.each(ENTRIES)('POST /v1/model through the whole path (%s)', (_name, cal
     const price = PRICES.models['model-l-test']
     if (price === undefined) throw new Error('test prices')
     expect(await spend(w)).toBe(estimateMaxCost({ maxInputTokens: 10_000, maxOutputTokens: 500, price }))
+  })
+
+  it.each([
+    [401, 503, 'not_configured'], [402, 503, 'not_configured'], [403, 503, 'not_configured'], [404, 503, 'not_configured'],
+    [429, 503, 'upstream_unavailable'], [529, 503, 'upstream_unavailable'],
+    [400, 502, 'upstream_error'], [500, 502, 'upstream_error'],
+  ])('a model answer of %i is told apart as %i %s, and only its kind and status are written to the log', async (status, sent, code) => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const w = makeWorld({ model: () => jsonReply(status, { type: 'error', error: { type: 'x', message: 'UPSTREAM-' + 'DETAIL' } }) })
+    const res = await call(req('/v1/model', { token: await idToken(), body: extractBody() }), w)
+    expect(res.status).toBe(sent)
+    expect(await errorCode(res)).toBe(code)
+    expect(await res.text()).not.toContain('UPSTREAM-' + 'DETAIL')
+    expect(log.mock.calls).toEqual([[JSON.stringify({ event: 'model_call_failed', task: 'extract', model: 'model-l-test',
+      kind: 'http_error', status })]])
+    log.mockRestore()
   })
 
   it('a model timeout-like failure with unknown billing settles the full bound; a 502 carries no upstream text', async () => {

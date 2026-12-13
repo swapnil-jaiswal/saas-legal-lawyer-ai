@@ -254,7 +254,7 @@ describe('handleModel: settlement', () => {
 
   it('an HTTP error from the adapter settles in full, never releases', async () => {
     const s = setup({ outcome: { ok: false, kind: 'http_error', status: 529, retryable: true, billing: 'unknown' } })
-    expect((await run(s)).status).toBe(502)
+    expect((await run(s)).status).toBe(503)
     expect(s.ledger.settle).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1', microUsd: 5000 }), 5000)
     expect(s.ledger.release).not.toHaveBeenCalled()
   })

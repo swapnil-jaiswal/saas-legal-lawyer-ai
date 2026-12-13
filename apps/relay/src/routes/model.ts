@@ -36,7 +36,14 @@ const MESSAGES = {
   upstreamUnavailable: 'A service the relay needs could not be reached.',
   upstreamError: 'The model could not answer this request.',
   upstreamTimeout: 'The model did not answer in time.',
+  modelRefusedRelay: 'The model service did not accept the key, the account or the model name set for this app. The owner needs to check the model settings.',
+  modelBusy: 'The model service is busy. Please try again in a few minutes.',
 } as const satisfies Record<string, string>
+
+/** The service refused the key (401), the account's payment (402), its rights (403) or the model name (404). */
+const SETTINGS_STATUSES: ReadonlySet<number> = new Set([401, 402, 403, 404])
+/** The service asked for less traffic (429) or is overloaded (529). */
+const BUSY_STATUSES: ReadonlySet<number> = new Set([429, 529])
 
 /** A matter id is an opaque UUID (the draft's id), never a title or a name. */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -403,9 +410,16 @@ export const handleModel: HandleModel = async (req, env, deps) => {
   const { outcome, costMicroUsd } = await paid
 
   if (!outcome.ok) {
-    return outcome.kind === 'timeout'
-      ? fail(deps, 'upstream_timeout', MESSAGES.upstreamTimeout)
-      : fail(deps, 'upstream_error', MESSAGES.upstreamError)
+    // The kind and the status only, so a fault can be found: never the request, the reply, the key or the account.
+    // eslint-disable-next-line no-console -- the one line the owner can read when the live model call fails
+    console.error(JSON.stringify({ event: 'model_call_failed', task: request.task, model, kind: outcome.kind,
+      status: outcome.status }))
+    if (outcome.kind === 'timeout') return fail(deps, 'upstream_timeout', MESSAGES.upstreamTimeout)
+    if (outcome.kind === 'http_error' && outcome.status !== null) {
+      if (SETTINGS_STATUSES.has(outcome.status)) return fail(deps, 'not_configured', MESSAGES.modelRefusedRelay)
+      if (BUSY_STATUSES.has(outcome.status)) return fail(deps, 'upstream_unavailable', MESSAGES.modelBusy)
+    }
+    return fail(deps, 'upstream_error', MESSAGES.upstreamError)
   }
 
   const usage: ModelUsage = { model, promptVersion: task.version, inputTokens: outcome.usage.inputTokens,
