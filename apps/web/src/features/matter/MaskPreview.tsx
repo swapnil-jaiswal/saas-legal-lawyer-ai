@@ -273,6 +273,7 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps> = ({
   onRefresh,
   onHideWord,
   onShowWord,
+  holdsWord,
   visibleParts,
   parties,
   onHidePart,
@@ -312,8 +313,9 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps> = ({
   const hideWord = (asked: string): void => {
     const text = asked.trim().replace(/\s+/g, ' ');
     if (text === '') return;
-    // The text as it will leave the browser: read without regard to case, it holds the word or it does not.
-    const found = preview.masked.toLowerCase().includes(text.toLowerCase());
+    // Read without regard to case, the text holds the word or it does not. The masked text alone cannot say it: a
+    // word inside a party's name stands there as a token.
+    const found = holdsWord?.(text) ?? preview.masked.toLowerCase().includes(text.toLowerCase());
     const answer = onHideWord === undefined ? null : onHideWord(text);
     if (answer !== null) {
       setProblem(answer);

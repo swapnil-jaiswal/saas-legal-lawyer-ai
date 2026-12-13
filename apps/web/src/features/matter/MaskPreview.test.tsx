@@ -233,6 +233,15 @@ describe('MaskPreview: a word of their own to hide', () => {
     expect(said()).toBe('"contact" is hidden now.');
   });
 
+  it('asks the text as typed, so a word that already stands inside a token is not called missing', async () => {
+    const holdsWord = vi.fn(() => true);
+    setup({ onHideWord: vi.fn(() => null), holdsWord });
+    await userEvent.type(wordBox(), ZENT);
+    await userEvent.click(hideIt());
+    expect(holdsWord).toHaveBeenCalledWith(ZENT);
+    expect(said()).toBe(`"${ZENT}" is hidden now.`);
+  });
+
   it('is stale only until the new preview arrives, so no button is left blocked', async () => {
     const onHideWord = vi.fn(() => null);
     const { props, view } = setup({ onHideWord });

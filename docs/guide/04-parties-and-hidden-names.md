@@ -65,6 +65,8 @@ A word you hide becomes a token like a name does. It is not a party: it never pr
 
 The app refuses a word of one letter, an everyday word and a word that is already hidden, and it says why.
 
+A word you hide can overlap a party's name in the text. If a part of that name would then still be readable, the app holds the send back and lists the name. Hide the part that is left and the text can go.
+
 ## Before you send
 
 Press "Confirm and send" only when the masked text reads as it should. The button is held back while a name is still listed as unmasked, and while the preview is out of date.

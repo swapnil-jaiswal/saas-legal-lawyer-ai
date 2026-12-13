@@ -274,7 +274,9 @@ export interface MaskPreviewProps { preview: K.MaskPreview; suggestedNotInRegist
   // never a party. These four are what the preview needs for that: the places the text offers, the words hidden so
   // far, the way to hide one (null when it is hidden, else why it cannot be) and the way to show one again.
   suggestedPlaces?: string[]; hiddenWords?: readonly HiddenWord[];
-  onHideWord?(text: string): HideProblem | null; onShowWord?(id: string): void }
+  onHideWord?(text: string): HideProblem | null; onShowWord?(id: string): void;
+  // whether the advocate's own text holds the word, also where a name already stands as a token
+  holdsWord?(text: string): boolean }
 /** A word the advocate hid, as the list of them names it. */
 export interface HiddenWord { id: string; name: string }
 export interface SectionsScreenProps { catalogue: readonly SectionSpec[]; document: M.DocumentId; onDocument(d: M.DocumentId): void;

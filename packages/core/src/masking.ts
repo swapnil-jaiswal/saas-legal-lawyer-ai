@@ -333,8 +333,99 @@ export function findUnmasked(text: string, map: MaskMap): string[] {
     const patterns = [...new Set(sources)].filter((source) => source !== null).map((source) => new RegExp(source, 'iu'));
     if (readings.some((reading) => patterns.some((pattern) => pattern.test(reading)))) hits.push(entry.original);
   }
+  for (const original of brokenNames(text, map)) if (!hits.includes(original)) hits.push(original);
   return hits;
 }
+
+interface Piece { text: string; originals: string[] | null }   // originals: what a token stands for, null for typed text
+
+/**
+ * Names that stand half hidden. Two registered names can share a word in one text ("Zentapur Quillfeather" hidden as a
+ * phrase, "Quillfeather Morvek" a party: "Zentapur Quillfeather Morvek"). Only one of them becomes a token, and the
+ * rest of the other would be read ("[[PARTY_2]] Morvek"). Each token is put back in its own surroundings, and a name
+ * that then runs from inside the token into the words beside it is reported, when one of those words says something: a
+ * title, an ordinary word or a word of an office left over names nobody.
+ */
+const brokenNames = (text: string, map: MaskMap): string[] => {
+  const byToken = new Map<string, string[]>();
+  const names = new Map<string, { original: string; regex: RegExp }>();
+  let reach = 0;
+  for (const entry of map.entries) {
+    const original = collapse(entry.original);
+    if (original === '' || !TOKEN_EXACT.test(entry.token)) continue;
+    byToken.set(entry.token, [...(byToken.get(entry.token) ?? []), original]);
+    const key = keyOf(original);
+    if (!key.includes(' ') || names.has(key)) continue;
+    names.set(key, { original: entry.original, regex: new RegExp(namePattern(original), 'giu') });
+    reach = Math.max(reach, original.length * 2 + 40);
+  }
+  if (names.size === 0) return [];
+  const plain = unescapeJson(text).normalize('NFC');
+  const pieces: Piece[] = [];
+  let at = 0;
+  for (const match of plain.matchAll(TOKEN_REFERENCE)) {
+    const start = match.index ?? 0;
+    if (start > at) pieces.push({ text: plain.slice(at, start), originals: null });
+    pieces.push({ text: match[0], originals: byToken.get(match[0]) ?? null });
+    at = start + match[0].length;
+  }
+  if (at < plain.length) pieces.push({ text: plain.slice(at), originals: null });
+
+  const found: string[] = [];
+  const read = new Set<string>();
+  pieces.forEach((piece, index) => {
+    for (const original of piece.originals ?? []) {
+      // The token's own words with what stands on both sides of it, as far as the longest name reaches.
+      const parts: { text: string; typed: boolean }[] = [{ text: original, typed: false }];
+      const wordsOf = (other: Piece): { text: string; typed: boolean } =>
+        ({ text: other.originals?.[0] ?? other.text, typed: other.originals === null });
+      for (let before = index - 1, room = reach; before >= 0 && room > 0; before -= 1) {
+        const other = wordsOf(pieces[before] as Piece);
+        parts.unshift({ text: other.text.slice(-room), typed: other.typed });
+        room -= other.text.length;
+      }
+      for (let after = index + 1, room = reach; after < pieces.length && room > 0; after += 1) {
+        const other = wordsOf(pieces[after] as Piece);
+        parts.push({ text: other.text.slice(0, room), typed: other.typed });
+        room -= other.text.length;
+      }
+      const whole = parts.map((part) => part.text).join('');
+      const once = parts.map((part) => `${part.typed ? 't' : 'n'}${part.text}`).join('\u0000');
+      if (read.has(once)) continue;
+      read.add(once);
+      for (const name of names.values()) {
+        if (found.includes(name.original)) continue;
+        for (const match of whole.matchAll(name.regex)) {
+          const from = match.index ?? 0;
+          const to = from + match[0].length;
+          let start = 0;
+          let typed = '';
+          let token = false;
+          for (const part of parts) {
+            const piecePart = part.text.slice(Math.max(0, from - start), Math.max(0, to - start));
+            if (piecePart !== '' && part.typed) typed += ` ${piecePart}`;
+            if (piecePart !== '' && !part.typed) token = true;
+            start += part.text.length;
+          }
+          if (token && (typed.match(WORD_RUN) ?? []).some(saysSomething)) {
+            found.push(name.original);
+            break;
+          }
+        }
+      }
+    }
+  });
+  return found;
+};
+
+/** A word left over from a name that could still point to it: two letters or more and no title, ordinary or office word. */
+const saysSomething = (word: string): boolean => {
+  const key = matchForm(word).toLowerCase();
+  return Array.from(lettersOf(key)).length >= 2 && !NAME_TITLES.has(key) && !OFFICE_WORDS.has(key) && !isCommonWord(key);
+};
+
+/** The form in which a typed word is compared with a registered name: without the titles the masker leaves standing. */
+export const untitledForm = (text: string): string => keyOf(plainName(collapse(text)));
 
 // Matching is whole-word, case-insensitive, longest first, on NFC text on both sides; the words of a name may be
 // joined by whitespace or by '.', '-', '_' or '/', and a mark or a zero-width joiner never ends a word.

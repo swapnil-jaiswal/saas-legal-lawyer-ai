@@ -380,3 +380,56 @@ describe('suggestNames', () => {
     expect(suggestNames('Assistant Teacher Zorvan Quillfeather of the Zentapur school.')).toContain('Zorvan Quillfeather')
   })
 })
+
+// Review of version 1.5: two names that share a word in one text. One becomes a token and the rest of the other would
+// be read by the model, so the last check refuses it until the advocate hides that rest too.
+describe('a hidden phrase that overlaps a name', () => {
+  const TEXT = 'On Monday Zentapur Zorvan Quillfeather met the clerk.'
+  const held = [...REGISTER, hidden('h1', 3, 'Zentapur Zorvan')]
+
+  it('refuses the rest of the party name, also in a request body and over a line break', () => {
+    const map = buildMaskMapFromParties(held)
+    const masked = mask(TEXT, map)
+    expect(masked).not.toContain('Zorvan')
+    expect(masked).toMatch(/Quillfeather|Zentapur/)
+    expect(findUnmasked(masked, map)).not.toEqual([])
+    expect(findUnmasked(JSON.stringify({ a: 'x', facts: [masked.replace(' met', '\nmet')] }), map)).not.toEqual([])
+    expect(findUnmasked(mask('Zentapur Zorvan\nQuillfeather met.', map), map)).not.toEqual([])
+  })
+
+  it('lets the text go once the rest is hidden as well', () => {
+    const map = buildMaskMapFromParties([...held, hidden('h2', 4, 'Quillfeather'), hidden('h3', 5, 'Zentapur')])
+    const masked = mask(TEXT, map)
+    expect(masked).not.toMatch(/Quillfeather|Zentapur|Zorvan/)
+    expect(findUnmasked(masked, map)).toEqual([])
+    expect(unmaskDeep(masked, map)).toBe(TEXT)
+  })
+
+  it('refuses two overlapping parties in the same way, on either side of the token', () => {
+    const both = [party('a', 'petitioner', 1, 'Rovan Selk Tandakar'), party('b', 'respondent', 2, 'Lysa Rovan')]
+    const map = buildMaskMapFromParties(both)
+    const masked = mask('Then Lysa Rovan Selk Tandakar spoke.', map)
+    expect(masked).toBe('Then [[PARTY_2]] Selk Tandakar spoke.')
+    expect(findUnmasked(masked, map)).toEqual(['Rovan Selk Tandakar'])
+    const other = buildMaskMapFromParties([party('a', 'petitioner', 1, 'Rovan Selk'), hidden('h', 2, 'Lysa Brenwick Rovan')])
+    expect(findUnmasked('Then Lysa Brenwick [[PARTY_1]] spoke.', other)).toEqual(['Lysa Brenwick Rovan'])
+  })
+
+  it('is quiet where nothing is left over that names anybody', () => {
+    const offices = [party('a', 'respondent', 1, 'Principal Secretary Zentapur'), party('b', 'respondent', 2, 'Zentapur Board')]
+    const map = buildMaskMapFromParties(offices)
+    expect(findUnmasked(mask('The Principal Secretary Zentapur Board sat.', map), map)).toEqual([])
+    const plain = buildMaskMapFromParties([...REGISTER, hidden('h1', 3, 'Zentapur school')])
+    for (const text of ['Zorvan Quillfeather, Mirel Tandakar and the Zentapur school.',
+      'Mirel Tandakar Zorvan Quillfeather', 'Z. Quillfeather taught at Zentapur school. Mirel Tandakar wrote.',
+      'The Zentapur school\'s gate', 'Shri Zorvan Quillfeather of Zentapur']) {
+      expect(findUnmasked(mask(text, plain), plain), text).toEqual([])
+      expect(findUnmasked(JSON.stringify({ t: mask(text, plain) }), plain), text).toEqual([])
+    }
+  })
+
+  it('never hides a party again under a title', () => {
+    expect(addHiddenWord(REGISTER, 'Shri Zorvan Quillfeather', ids())).toEqual({ ok: false, problem: 'already_hidden' })
+    expect(addHiddenWord(REGISTER, 'Zorvan Quillfeather House', ids()).ok).toBe(true)
+  })
+})

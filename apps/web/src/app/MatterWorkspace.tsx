@@ -44,7 +44,7 @@ import { paragraphLabels } from '@arzi/core/paragraphLabels';
 import { findContradictions } from '@arzi/core/consistency';
 import { answerQuestion, markStale } from '@arzi/core/matterOps';
 import { annexureLabelMaker, annexureReferences, annexuresToRead, highestNumber, numberAnnexures } from '@arzi/core/annexures';
-import { buildMaskMapFromParties, findUnmasked, maskDeep, previewMask, suggestNames, unmaskDeep, visibleNameParts } from '@arzi/core/masking';
+import { buildMaskMapFromParties, compareForm, findUnmasked, maskDeep, previewMask, suggestNames, unmaskDeep, visibleNameParts } from '@arzi/core/masking';
 import { addHiddenWord, hiddenWordsOf, realParties, removeHiddenWord, suggestPlaces, withRealParties } from '@arzi/core/hiddenWords';
 import type { HideProblem } from '@arzi/core/hiddenWords';
 import type { ImportResult } from '@arzi/core/export';
@@ -692,6 +692,8 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
 
   // Showing a word again takes it out of the register, so the text holds it as typed on the next preview; the send
   // preview is made again once that write has landed, as hiding a part of a name does.
+  const holdsWord = useCallback((text: string): boolean => compareForm(maskSource).includes(compareForm(text)),
+    [maskSource]);
   const onShowWord = useCallback((id: string): void => {
     pendingSendRemake.current = true;
     const kept = removeHiddenWord(matter.parties, id);
@@ -1086,6 +1088,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
           onHidePart={onHideNamePart}
           onHideWord={onHideWord}
           onShowWord={onShowWord}
+          holdsWord={holdsWord}
           onConfirm={runExtraction}
           onCancel={() => setTab('entry')}
           onAddName={onAddName}
