@@ -18,7 +18,7 @@ import type { DocTypeDefinition } from '@arzi/core/doctype';
 import type { CourtTemplateV1 } from '@arzi/core/courtFormat';
 import type { PageValues } from '@arzi/core/pageFormat';
 import type { MatterBodyV1, SectionDraft, SectionId } from '@arzi/core/matter';
-import type { CaseDocument } from '@arzi/core/document';
+import type { CaseDocument, DocParagraph } from '@arzi/core/document';
 import type { PartValues } from '@arzi/core/export';
 import type { PaperSize } from '@arzi/core/types';
 import type { DocxParts } from '../contract45';
@@ -99,7 +99,7 @@ function matterFor(definition: DocTypeDefinition, language: 'en' | 'hi'): Matter
 }
 
 function build(documentId: DocTypeDefinition['id'], pageSet: PageSet, language: 'en' | 'hi'): {
-  parts: DocxParts; template: CourtTemplateV1; paperSize: PaperSize
+  parts: DocxParts; template: CourtTemplateV1; paperSize: PaperSize; doc: CaseDocument
 } {
   const definition = ALL_DEFINITIONS.find((candidate) => candidate.id === documentId);
   if (definition === undefined) throw new Error(`no definition ${documentId}`);
@@ -116,9 +116,45 @@ function build(documentId: DocTypeDefinition['id'], pageSet: PageSet, language: 
   }, { refs: resolveExportRefs, part: buildPart, indexPlan: buildIndexPlan });
   return {
     parts: buildDocxParts(doc, applied.template, languageSettingsFor(matter)),
-    template: applied.template, paperSize: applied.paperSize,
+    template: applied.template, paperSize: applied.paperSize, doc,
   };
 }
+
+// ---- the signature block, found by where it sits in the document model, never by its words -----------------------
+// The run of template lines that closes a section after the last paragraph the matter wrote: the place and date of the
+// verification, the deponent's line, the closing lines a template puts there.
+function signatureBlocks(of: CaseDocument): DocParagraph[][] {
+  const out: DocParagraph[][] = [];
+  for (const section of of.sections) {
+    const blocks = section.blocks;
+    let start = blocks.length - 1;
+    if (blocks[start]?.kind !== 'paragraph') continue;
+    while (start > 0) {
+      const prev = blocks[start - 1];
+      if (prev === undefined || prev.kind !== 'paragraph' || prev.bookmark !== null) break;
+      start -= 1;
+    }
+    const first = blocks[start];
+    const before = start === 0 ? undefined : blocks[start - 1];
+    if (first === undefined || first.kind !== 'paragraph' || first.bookmark !== null) continue;
+    if (before === undefined || before.kind === 'pageBreak' || before.kind === 'table') continue;
+    // A section opens with the bookmark its index row points at, so lines that begin right after the first block are
+    // that section's own opening, not a signature closing the matter's text.
+    if (start < 2) continue;
+    out.push(blocks.slice(start).flatMap((block) => (block.kind === 'paragraph' ? [block] : [])));
+  }
+  return out;
+}
+
+// Every printed paragraph of the model, in the order the file writes them.
+const printedParagraphs = (of: CaseDocument): DocParagraph[] => of.sections.flatMap((section) =>
+  section.blocks.flatMap((block) => (block.kind === 'paragraph' || block.kind === 'heading' ? [block] : [])));
+
+// The body's own paragraphs. A break paragraph holds no text; every paragraph of the model holds some.
+const bodyParagraphs = (of: Document): Element[] => {
+  const body = els(of, 'w:body')[0];
+  return body === undefined ? [] : Array.from(body.children).filter((el) => el.tagName === 'w:p');
+};
 
 const parse = (xml: string): Document => {
   const d = new DOMParser().parseFromString(xml, 'application/xml');
@@ -280,6 +316,18 @@ async function checkDocument(document: DocTypeDefinition['id'], pageSet: PageSet
   // No field is ever marked for update, and nothing is dirty: Word must open the file without a question.
   const settings = read.get('word/settings.xml') ?? '';
   expect(settings, `${tag}: settings never asks Word to update fields`).not.toContain('updateFields');
+
+  // Word opens the file as a Word document: the compatibility mode is stated, and the shift-return setting stays.
+  const settingsDoc = parse(settings);
+  const compat = els(settingsDoc, 'w:compat');
+  expect(compat.length, `${tag}: settings carries one w:compat`).toBe(1);
+  expect(Array.from((compat[0] as Element).children).map((node) => node.tagName),
+    `${tag}: w:compat children, in the schema's order`).toEqual(['w:doNotExpandShiftReturn', 'w:compatSetting']);
+  const mode = els(settingsDoc, 'w:compatSetting')[0];
+  expect(mode?.getAttribute('w:name'), `${tag}: the setting is the compatibility mode`).toBe('compatibilityMode');
+  expect(mode?.getAttribute('w:uri'), `${tag}: the compatibility mode's uri`)
+    .toBe('http://schemas.microsoft.com/office/word');
+  expect(mode?.getAttribute('w:val'), `${tag}: the compatibility mode of Word 2013 and later`).toBe('15');
   for (const [name, xml] of read) {
     const d = parse(xml);
     for (const el of [d.documentElement, ...Array.from(d.getElementsByTagName('*'))]) {
@@ -417,6 +465,63 @@ async function checkDocument(document: DocTypeDefinition['id'], pageSet: PageSet
     }
   }
 
+  // Each printed paragraph of the model finds its own element in the file, so a flag written on the wrong paragraph
+  // is seen: a break paragraph holds no text, and every paragraph of the model holds some.
+  const model = printedParagraphs(built.doc);
+  const elementOf = new Map<DocParagraph, Element>();
+  let paired = 0;
+  for (const p of bodyParagraphs(doc)) {
+    if (els(p, 'w:t').length === 0) {
+      expect(els(p, 'w:br').length + els(p, 'w:pageBreakBefore').length,
+        `${tag}: a paragraph with no text is a break`).toBeGreaterThan(0);
+      continue;
+    }
+    const paragraph = model[paired];
+    expect(paragraph, `${tag}: the file prints no paragraph the model does not hold`).toBeDefined();
+    if (paragraph !== undefined) elementOf.set(paragraph, p);
+    paired += 1;
+  }
+  expect(paired, `${tag}: every paragraph of the model reaches the file`).toBe(model.length);
+
+  // The signature block stays on one page: keepLines on every paragraph of it, keepNext on every one but the last, and
+  // the paragraph before it keeps at least two lines with it.
+  const keepLines = (p: Element): boolean => {
+    const pPr = child(p, 'w:pPr');
+    return pPr !== null && els(pPr, 'w:keepLines').length > 0;
+  };
+  const hasIn = (p: Element, name: string): boolean => {
+    const pPr = child(p, 'w:pPr');
+    return pPr !== null && els(pPr, name).length > 0;
+  };
+  const blocks = signatureBlocks(built.doc);
+  for (const block of blocks) {
+    const elements = block.map((paragraph) => elementOf.get(paragraph));
+    const words = block.map((paragraph) => paragraph.runs.map((run) => run.text).join('')).join(' ');
+    const where = `${tag} / signature block "${words.trim().replace(/\s+/g, ' ').slice(0, 60)}"`;
+    for (const [at, element] of elements.entries()) {
+      expect(element, `${where}: paragraph ${at + 1} of ${elements.length} is in the file`).toBeDefined();
+      const p = element as Element;
+      expect(keepLines(p), `${where}: line ${at + 1} keeps its own lines together`).toBe(true);
+      expect(hasIn(p, 'w:keepNext'), `${where}: line ${at + 1} keeps with the line after it`)
+        .toBe(at < elements.length - 1);
+    }
+    // The paragraph before the block keeps at least two of its lines with the block.
+    const first = block[0] as DocParagraph;
+    const before = model[model.indexOf(first) - 1];
+    const beforeElement = before === undefined ? undefined : elementOf.get(before);
+    expect(beforeElement, `${where}: the paragraph before it is in the file`).toBeDefined();
+    expect(hasIn(beforeElement as Element, 'w:widowControl'),
+      `${where}: the paragraph before it keeps two lines with it`).toBe(true);
+  }
+  // Nothing else carries these flags, so a block cannot be half-flagged and the check cannot pass on an empty find.
+  const headings = model.filter((paragraph) => paragraph.kind === 'heading').length;
+  expect(els(doc, 'w:keepLines').length, `${tag}: keepLines on the signature block and nowhere else`)
+    .toBe(blocks.reduce((sum, block) => sum + block.length, 0));
+  expect(els(doc, 'w:widowControl').length, `${tag}: widowControl before a block and nowhere else`)
+    .toBe(blocks.length);
+  expect(els(doc, 'w:keepNext').length, `${tag}: keepNext on headings and inside the block`)
+    .toBe(headings + blocks.reduce((sum, block) => sum + Math.max(0, block.length - 1), 0));
+
   // Every table starts at the margin and stays inside the text width.
   for (const table of els(doc, 'w:tbl')) {
     const tableAt = text(table).trim().replace(/\s+/g, ' ').slice(0, 45);
@@ -434,6 +539,25 @@ async function checkDocument(document: DocTypeDefinition['id'], pageSet: PageSet
 }
 
 // The stored zip reader is async; the check awaits it part by part.
+
+// A locator that found nothing would pass every count above without checking anything, so the block is named here for
+// one document type the app ships: the verification of a petition, in both languages.
+describe('the signature block the check looks for', () => {
+  it('closes the verification of a petition, in English and in Hindi', () => {
+    for (const language of LANGUAGES) {
+      const set = PAGE_SETS[0];
+      if (set === undefined) throw new Error('no page set');
+      const built = build('petition', set, language);
+      const blocks = signatureBlocks(built.doc);
+      const lines = blocks.flat().map((paragraph) => paragraph.runs.map((run) => run.text).join(''));
+      // The place and the date the template prints, then the line the deponent signs.
+      expect(lines.length, `${language}: the block's lines`).toBeGreaterThanOrEqual(3);
+      const xml = built.parts.get('word/document.xml') ?? '';
+      expect(xml.match(/<w:keepLines\/>/g)?.length, `${language}: keepLines in the file`).toBe(lines.length);
+      expect(xml.match(/<w:widowControl\/>/g)?.length, `${language}: widowControl in the file`).toBe(blocks.length);
+    }
+  });
+});
 
 describe('the downloaded layout, over every document type and page set', () => {
   for (const pageSet of PAGE_SETS) {

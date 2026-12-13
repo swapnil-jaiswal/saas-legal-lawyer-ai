@@ -550,6 +550,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Body"/>
+        <w:widowControl/>
         <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
         <w:ind w:firstLine="720"/>
         <w:jc w:val="both"/>
@@ -570,6 +571,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Body"/>
+        <w:keepLines/>
         <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
         <w:ind w:firstLine="0"/>
         <w:jc w:val="right"/>

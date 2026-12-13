@@ -19,6 +19,8 @@ const CUSTOM_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/custom-
 const VT_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes';
 const CUSTOM_FMTID = '{D5CDD505-2E9C-101B-9397-08002B2CF9AE}';
 const FIRST_CUSTOM_PID = 2;
+// The namespace the compatibility mode is named in: the one Word writes for a compatible document.
+const COMPAT_URI = 'http://schemas.microsoft.com/office/word';
 
 const CT_RELS = 'application/vnd.openxmlformats-package.relationships+xml';
 const CT_XML = 'application/xml';
@@ -73,6 +75,7 @@ interface Ctx {
   readonly t: CourtTemplateV1;
   readonly bookmarks: ReadonlySet<string>;   // the bookmark names the body places, so a page field always has a target
   readonly textWidth: number;                // page width less the margins, in twips; 0 when the template names no paper
+  readonly keep: KeepPlan;                   // the signature blocks, kept whole (see below)
   nextBookmarkId: number;
 }
 
@@ -119,13 +122,90 @@ const paragraphIndent = (p: DocParagraph, t: CourtTemplateV1): string =>
     ? `<w:ind${attr('w:firstLine', 0)}/>`
     : p.kind === 'heading' ? '' : `<w:ind${attr('w:firstLine', twips(t.body.firstLineIndentMm))}/>`);
 
-// pPr children in schema order: pStyle, keepNext, pageBreakBefore, spacing, ind, jc, sectPr. The section break a
-// section ends with lives in the last paragraph of that section, so it is passed in here as that paragraph's sectPr.
+// ---- keeping the signature block on one page ---------------------------------------------------------------
+// The signature block is the run of template lines a section ends with, after the last paragraph the matter wrote: the
+// place and date lines of the verification, the deponent's line, and whatever else the template closes with there. It
+// is found by where it sits in the document model, never by its words, so a template translated into Hindi is found
+// the same way an English one is, and rewording a template never moves the block.
+interface KeepPlan {
+  readonly lines: ReadonlySet<DocParagraph>;   // keepLines: the paragraph's own lines stay on one page
+  readonly next: ReadonlySet<DocParagraph>;    // keepNext: the paragraph stays on the page of the one after it
+  readonly widow: ReadonlySet<DocParagraph>;   // widowControl: two lines of it stay with what follows
+}
+
+const NO_KEEP: KeepPlan = { lines: new Set(), next: new Set(), widow: new Set() };
+
+// An average glyph is about half an em wide and Word sets a line of a font at about 1.2 em: enough to tell a signature
+// block from one longer than half a page, which is the only question asked of an estimate here.
+const CHARS_PER_EM = 2;
+const LINE_EM = 1.2;
+
+const paragraphLength = (p: DocParagraph): number =>
+  (p.label === null ? 0 : labelText(p.label).length) + p.runs.reduce((sum, run) => sum + [...run.text].length, 0);
+
+// The height the block takes on the page, in twips, from the page set's own text width, font, line spacing and space
+// after. This is a measurement of a block the model already holds, not a layout decision: no layout value comes of it.
+function blockHeightTwips(block: readonly DocParagraph[], t: CourtTemplateV1, textWidth: number): number {
+  if (textWidth <= 0) return 0;
+  const em = t.body.fontSizePt * TWENTIETHS_PER_POINT;
+  const perLine = Math.max(1, Math.floor(textWidth / (em / CHARS_PER_EM)));
+  const line = Math.max(Math.round(t.body.lineSpacingMultiple * TWIPS_PER_LINE), Math.round(LINE_EM * em));
+  const after = Math.round(t.body.spaceAfterPt * TWENTIETHS_PER_POINT);
+  return block.reduce((sum, p) => sum + Math.max(1, Math.ceil(paragraphLength(p) / perLine)) * line + after, 0);
+}
+
+// The blocks the file keeps whole: every line of a block carries keepLines, every line but the last carries keepNext,
+// and the paragraph before the block carries widowControl, so at least two of its lines stay with the block. A block
+// longer than half the text frame is not forced: it would push more of the page than it holds. A part that stands
+// alone, with no paragraph of the matter before it, closes nothing and is not forced either, so the advocate's own
+// block at the end of a filing keeps the position it was written with.
+function keepPlan(doc: CaseDocument, t: CourtTemplateV1, textWidth: number): KeepPlan {
+  const spec = paperSpec(doc, t);
+  if (spec === null) return NO_KEEP;   // no paper named: nothing to measure half of, so nothing is forced
+  const textHeight = twips(spec.heightMm) - twips(t.margins.topMm) - twips(t.margins.bottomMm);
+  const lines = new Set<DocParagraph>();
+  const next = new Set<DocParagraph>();
+  const widow = new Set<DocParagraph>();
+  for (const section of doc.sections) {
+    const blocks = section.blocks;
+    const last = blocks[blocks.length - 1];
+    if (last === undefined || last.kind !== 'paragraph') continue;
+    // Walk back over the template lines that close the section; the matter's own paragraph stops the walk.
+    let start = blocks.length - 1;
+    while (start > 0) {
+      const before = blocks[start - 1];
+      if (before === undefined || before.kind !== 'paragraph' || before.bookmark !== null) break;
+      start -= 1;
+    }
+    const first = blocks[start];
+    const precedes = start === 0 ? undefined : blocks[start - 1];
+    if (first === undefined || first.kind !== 'paragraph' || first.bookmark !== null) continue;
+    if (precedes === undefined || (precedes.kind !== 'paragraph' && precedes.kind !== 'heading')) continue;
+    // Every section opens with a bookmark the index points at, so template lines that begin right after a section's
+    // first block are that section's own opening lines, not a signature closing the matter's text: a stay title, a
+    // memo of parties or an advocate block is printed there and is left where it stands.
+    if (start < 2) continue;
+    const block = blocks.slice(start).filter((b): b is DocParagraph => b.kind === 'paragraph');
+    if (block.length === 0) continue;
+    if (blockHeightTwips(block, t, textWidth) > textHeight / 2) continue;
+    for (const [at, paragraph] of block.entries()) {
+      lines.add(paragraph);
+      if (at < block.length - 1) next.add(paragraph);
+    }
+    widow.add(precedes);
+  }
+  return { lines, next, widow };
+}
+
+// pPr children in schema order: pStyle, keepNext, keepLines, pageBreakBefore, widowControl, spacing, ind, jc, sectPr.
+// The section break a section ends with lives in its last paragraph, so it is passed in here as that paragraph's sectPr.
 function paragraphXml(p: DocParagraph, ctx: Ctx, pageBreakBefore: boolean, sect: string = ''): string {
   const heading = p.kind === 'heading';
   const props = `<w:pStyle${attr('w:val', heading ? STYLE_HEADING : STYLE_BODY)}/>`
-    + (p.keepWithNext ? '<w:keepNext/>' : '')
+    + (p.keepWithNext || ctx.keep.next.has(p) ? '<w:keepNext/>' : '')
+    + (ctx.keep.lines.has(p) ? '<w:keepLines/>' : '')
     + (pageBreakBefore ? '<w:pageBreakBefore/>' : '')
+    + (ctx.keep.widow.has(p) ? '<w:widowControl/>' : '')
     + bodySpacing(ctx.t)
     + paragraphIndent(p, ctx.t)
     + `<w:jc${attr('w:val', just(p.align))}/>`
@@ -328,8 +408,12 @@ function stylesXml(t: CourtTemplateV1, language: DraftLanguageSettings | null): 
 // settings carries w:updateFields. It is never written: the page fields keep their blank stored result, and the
 // advocate fills them with Ctrl+A and then F9 when the draft is final. No field is marked dirty either.
 function settingsXml(): string {
-  // Without this setting Word stretches a justified line that ends in a line break across the page.
-  return `${XML_DECL}<w:settings xmlns:w="${W_NS}"><w:compat><w:doNotExpandShiftReturn/></w:compat></w:settings>`;
+  // doNotExpandShiftReturn: without it Word stretches a justified line that ends in a line break across the page.
+  // compatibilityMode 15: the mode Word 2013 and later write into every file they save, so this file opens as a Word
+  // document and not in Compatibility Mode. The schema puts a compatSetting after the individual settings of w:compat.
+  return `${XML_DECL}<w:settings xmlns:w="${W_NS}"><w:compat><w:doNotExpandShiftReturn/>`
+    + `<w:compatSetting${attr('w:name', 'compatibilityMode')}${attr('w:uri', COMPAT_URI)}${attr('w:val', '15')}/>`
+    + '</w:compat></w:settings>';
 }
 
 function contentTypesXml(headers: readonly string[], footers: readonly string[], custom: boolean): string {
@@ -392,7 +476,7 @@ function buildDocxPartsFor(doc: CaseDocument, t: CourtTemplateV1,
   }
   const spec = paperSpec(doc, t);
   const textWidth = spec === null ? 0 : twips(spec.widthMm) - twips(t.margins.leftMm) - twips(t.margins.rightMm);
-  const ctx: Ctx = { t, bookmarks: placed, textWidth, nextBookmarkId: 1 };
+  const ctx: Ctx = { t, bookmarks: placed, textWidth, keep: keepPlan(doc, t, textWidth), nextBookmarkId: 1 };
 
   // The index part, wherever it stands: a run of sections the document marks as the index. A template can ask that its
   // pages carry no page number, and Word prints a run of pages without a number only by making that run a section of

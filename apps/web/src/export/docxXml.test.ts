@@ -351,6 +351,7 @@ describe('buildDocxParts: required attributes and child order (ECMA-376)', () =>
     'w:style': ['w:type', 'w:styleId'], 'w:name': ['w:val'], 'w:basedOn': ['w:val'], 'w:next': ['w:val'],
     'w:qFormat': [], 'w:rFonts': ['w:ascii', 'w:hAnsi', 'w:cs', 'w:eastAsia'], 'w:sz': ['w:val'],
     'w:szCs': ['w:val'], 'w:color': ['w:val'], 'w:settings': [], 'w:updateFields': ['w:val'], 'w:compat': [], 'w:doNotExpandShiftReturn': [],
+    'w:compatSetting': ['w:name', 'w:uri', 'w:val'], 'w:keepLines': [], 'w:widowControl': [],
     'w:hdr': [], 'w:ftr': [],
   };
   const TBLPR = ['w:tblStyle', 'w:tblpPr', 'w:tblOverlap', 'w:bidiVisual', 'w:tblStyleRowBandSize',
@@ -622,6 +623,105 @@ describe('buildDocxParts: the time of each confirmation, in the file and nowhere
     const got = await readZipEntry(bytes, CUSTOM, async () => null);
     expect(got).not.toBeNull();
     expect(new TextDecoder().decode(got as Uint8Array)).toBe(parts.get(CUSTOM));
+  });
+});
+
+describe('buildDocxParts: the settings part', () => {
+  const settings = () => part(buildDocxParts(doc(), template()), 'word/settings.xml');
+
+  it('states the compatibility mode of Word 2013 and later, after the shift-return setting', () => {
+    const compat = at(els(settings(), 'w:compat'), 0);
+    expect(kids(compat).map((k) => k.tagName)).toEqual(['w:doNotExpandShiftReturn', 'w:compatSetting']);
+    const mode = at(kids(compat), 1);
+    expect(mode.getAttribute('w:name')).toBe('compatibilityMode');
+    expect(mode.getAttribute('w:uri')).toBe('http://schemas.microsoft.com/office/word');
+    expect(mode.getAttribute('w:val')).toBe('15');
+  });
+
+  it('keeps the file free of updateFields, with one compat element and nothing else in settings', () => {
+    const xml = buildDocxParts(doc(), template()).get('word/settings.xml') as string;
+    expect(xml).not.toContain('updateFields');
+    expect(els(settings(), 'w:compat').length).toBe(1);
+    expect(at(els(settings(), 'w:compatSetting'), 0).parentElement?.tagName).toBe('w:compat');
+  });
+});
+
+describe('buildDocxParts: the signature block is kept on one page', () => {
+  const run = (held: string): { text: string; use: null; bold: boolean; italic: boolean } =>
+    ({ text: held, use: null, bold: false, italic: false });
+
+  // A section that closes with template lines after the paragraph the matter wrote: the shape of every signature.
+  const withClosingLines = (lines: readonly string[]): CaseDocument => {
+    const blocks: DocBlock[] = [
+      { kind: 'heading', id: 'h1', label: null, runs: [run('Mirel Tandakar heading')], align: 'center',
+        keepWithNext: true, bookmark: 'sec_heading' },
+      { kind: 'paragraph', id: 'p1', label: null, runs: [run('Mirel Tandakar closing paragraph.')], align: 'justify',
+        keepWithNext: false, bookmark: 'sec_para' },
+      ...lines.map((line, at) => ({ kind: 'paragraph' as const, id: `c${at}`, label: null, runs: [run(line)],
+        align: 'left' as const, keepWithNext: false, bookmark: null })),
+    ];
+    const base = doc();
+    return { ...base, sections: [{ id: 's1', sectionId: 'verification', part: 'verification_block',
+      startOnNewPage: false, blocks }] };
+  };
+  const flagsOf = (built: CaseDocument): { tag: string; on: boolean }[][] => {
+    const d = part(buildDocxParts(built, template()), 'word/document.xml');
+    return els(d, 'w:p').map((p) => {
+      const pPr = Array.from(p.children).find((k) => k.tagName === 'w:pPr');
+      const inside = pPr === undefined ? [] : kids(pPr).map((k) => k.tagName);
+      return inside.map((tag) => ({ tag, on: true }));
+    });
+  };
+  const has = (flags: { tag: string }[], tag: string): boolean => flags.some((flag) => flag.tag === tag);
+
+  it('puts keepLines on every line of it and keepNext on every line but the last', () => {
+    const flags = flagsOf(withClosingLines(['Place: Lucknow', 'Date: 01-02-2099', 'MADAN TANDAKAR']));
+    // heading, the paragraph before, then the three lines of the block
+    expect(flags.map((f) => has(f, 'w:keepLines'))).toEqual([false, false, true, true, true]);
+    expect(flags.map((f) => has(f, 'w:keepNext'))).toEqual([true, false, true, true, false]);
+  });
+
+  it('leaves at least two lines of the paragraph before it on the same page', () => {
+    const flags = flagsOf(withClosingLines(['Place: Lucknow', 'Date: 01-02-2099']));
+    expect(flags.map((f) => has(f, 'w:widowControl'))).toEqual([false, true, false, false]);
+  });
+
+  it('does not force a block longer than half a page', () => {
+    // Ten lines of three hundred characters are far past half of the text frame of A4 with this template.
+    const long = Array.from({ length: 10 }, (_, at) => `Mirel Tandakar line ${at + 1} ` + 'and '.repeat(74));
+    const flags = flagsOf(withClosingLines(long));
+    expect(flags.filter((f) => has(f, 'w:keepLines'))).toEqual([]);
+    expect(flags.filter((f) => has(f, 'w:widowControl'))).toEqual([]);
+  });
+
+  it('finds no block when the section ends with the paragraph the matter wrote', () => {
+    const base = doc();
+    const built: CaseDocument = { ...base, sections: [{ id: 's1', sectionId: 'facts', part: null,
+      startOnNewPage: false, blocks: [
+        { kind: 'heading', id: 'h1', label: null, runs: [run('FACTS')], align: 'center', keepWithNext: true,
+          bookmark: 'sec_heading' },
+        { kind: 'paragraph', id: 'p1', label: null, runs: [run('Mirel Tandakar last words.')], align: 'justify',
+          keepWithNext: false, bookmark: 'sec_para' },
+      ] }] };
+    const flags = flagsOf(built);
+    expect(flags.filter((f) => has(f, 'w:keepLines'))).toEqual([]);
+    expect(flags.filter((f) => has(f, 'w:widowControl'))).toEqual([]);
+  });
+
+  it('finds no block in a part that stands alone, with no paragraph of the matter before it', () => {
+    const base = doc();
+    // The shape a stay title, a memo of parties or an advocate block has: the section's opening line carries the
+    // bookmark its index row points at, and every line after it is template wording.
+    const built: CaseDocument = { ...base, sections: [{ id: 's1', sectionId: null, part: 'advocate_block',
+      startOnNewPage: false, blocks: [
+        { kind: 'paragraph', id: 'a1', label: null, runs: [run('Mirel Tandakar, Advocate')], align: 'right',
+          keepWithNext: false, bookmark: 'advocate_block_start' },
+        { kind: 'paragraph', id: 'a2', label: null, runs: [run('Enrolment 0000')], align: 'right',
+          keepWithNext: false, bookmark: null },
+      ] }] };
+    const flags = flagsOf(built);
+    expect(flags.filter((f) => has(f, 'w:keepLines'))).toEqual([]);
+    expect(flags.filter((f) => has(f, 'w:widowControl'))).toEqual([]);
   });
 });
 
