@@ -569,3 +569,16 @@ describe('a hidden phrase that overlaps a name', () => {
     expect(addHiddenWord(one('Mirel Tandakar @ Mirelo'), 'Smt Mirelo', ids())).toEqual(problem)
   })
 })
+
+describe('a long name hidden word by word', () => {
+  const words = Array.from({ length: 13 }, (_, i) => `Quor${String.fromCharCode(97 + i)}vek`)
+  const people = (hidden: string[]): Party[] => [{ id: 'p1', role: 'petitioner', order: 1, name: words.join(' '), aliases: [], description: '' },
+    ...hidden.map((name, i) => ({ id: `h${i}`, role: 'other_person', order: i + 2, name, aliases: [], description: '', hidden: true }) as Party)]
+  it('may go when all thirteen words are hidden, and not when one can be read', () => {
+    const text = `Then ${words.join(', ')} met.`
+    const all = buildMaskMapFromParties(people(words))
+    expect(findUnmasked(mask(text, all), all)).toEqual([])
+    const some = buildMaskMapFromParties(people(words.slice(0, 12)))
+    expect(findUnmasked(mask(text, some), some).length).toBeGreaterThan(0)
+  })
+})

@@ -32,4 +32,6 @@ Status, later on 2026-12-13: the third reviewer was still at its usage limit whe
 
 Status, evening of 2026-12-13: the limit reset and the third reviewer looked at pull requests 19, 20 and 21. It had no findings on pull request 20. It asked for changes in pull request 19; those fixes go into the follow-up, version 1.5.1. It looked at pull request 21 at 80344d6, 3aedc43 and 662c72d and its findings are fixed in pull request 21. Its limit was reached again before its look at the last round, 662c72d..8050c9b, so that one is pending. The other two reviewers approved it.
 
-Status, night of 2026-12-13: the third reviewer's limit reset and it looked at the last round of pull request 21, 662c72d..da3d993. It had no major findings and four minor ones; two of those are fixed in version 1.5.1. What merged after da3d993 in pull request 21 is one test helper and this log. No review is pending for pull requests 1 to 21.
+Status, night of 2026-12-13: the third reviewer's limit reset and it looked at the last round of pull request 21, 662c72d..da3d993. It had no major findings and four minor ones; one of those, on very long names, is fixed in version 1.5.1 (pull request 22). A fix of a second one, a changed note beside a name, was taken out again there because it could interrupt typing. What merged after da3d993 in pull request 21 is one test helper and this log. No review is pending for pull requests 1 to 21.
+
+Pull request 22 (version 1.5.1) was reviewed by all three. The last commit only takes out the change the third reviewer objected to and edits this log.
