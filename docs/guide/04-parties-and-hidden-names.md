@@ -65,7 +65,7 @@ A word you hide becomes a token like a name does. It is not a party: it never pr
 
 The app refuses a word of one letter, an everyday word and a word that is already hidden, and it says why.
 
-A word you hide can overlap a party's name in the text. If a part of that name would then still be readable, the app holds the send back and lists the name. Hide the part that is left and the text can go.
+A phrase you hide never uncovers a party's name. Where the two share a word, the party keeps its own token. If the rest of your phrase would then still be readable, the app holds the send back and lists the phrase. Type the part that is left into the same box and the text can go.
 
 ## Before you send
 

@@ -2,7 +2,7 @@
 // matter's register with `hidden: true`, so the one mask map covers it on every path. It is never printed, never shown
 // as a party and never counted as one.
 import type { Party } from './matter'
-import { compareForm, isCommonWord, NOT_A_NAME, untitledForm } from './masking'
+import { compareForm, buildMaskMapFromParties, isCommonWord, namesOnly, NOT_A_NAME } from './masking'
 
 export type HideProblem = 'too_short' | 'common_word' | 'already_hidden' | 'looks_like_code'
 
@@ -53,10 +53,11 @@ const looksLikeCode = (text: string): boolean => CODE_MARKS.test(text) || CODE_N
 
 // Two spellings of one name are the same name here: case, spacing and the punctuation of an address are folded, the
 // same form the mask map compares with, so a phrase it would mask is a phrase the register already holds. A title is
-// folded too: "Shri" before a party's name is still that party, who is hidden already and must stay a party.
+// folded too, and a register field that holds more than the name is read as the mask map reads it: "Smt. Kesar Devi" is
+// the party registered as "Kesar Devi w/o ...", who is hidden already and must stay a party.
 const alreadyHeld = (parties: readonly Party[], text: string): boolean =>
-  parties.some((party) => [party.name, ...party.aliases].some((raw) => compareForm(raw ?? '') === compareForm(text)
-    || (compareForm(raw ?? '') !== '' && untitledForm(raw ?? '') === untitledForm(text))))
+  parties.some((party) => [party.name, ...party.aliases].some((raw) => compareForm(raw ?? '') === compareForm(text)))
+  || namesOnly(text, buildMaskMapFromParties([...realParties(parties)]))
 
 /**
  * The register with one hidden word added: a Party of role 'other_person', hidden, with no aliases, last in the

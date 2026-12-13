@@ -6,7 +6,6 @@
 // that is not in the page.
 import type { CSSProperties } from 'react';
 import { dateInWords } from '@arzi/core/dateWords';
-import { isIsoDate } from '@arzi/core/drafts';
 import { useUiLang } from '../../i18n/language';
 
 const lineStyle: CSSProperties = {
@@ -28,7 +27,7 @@ export interface DateWordsProps {
 export const dateWordsId = (boxId: string): string => `${boxId}-words`;
 
 /** True when a box holding this value carries a line of words under it. */
-export const hasDateWords = (value: string): boolean => isIsoDate(value);
+export const hasDateWords = (value: string): boolean => dateInWords(value, 'en') !== null;
 
 /**
  * The ids a date box hands to aria-describedby: the ones it already had, then its own line of words. A box with no

@@ -18,8 +18,8 @@ const MONTH_KEYS: readonly string[] = [
  */
 export const dateInWords = (iso: string, lang: UiLang): string | null => {
   // The same check the drafts use: 2026-02-31 and 2026-02-29 are not dates, so they get no words.
-  // There is no year 0000; a date box holds it for a moment while the year is typed.
-  if (!isIsoDate(iso) || iso.startsWith('0000')) return null
+  // A date box holds 0002-01-01 for a moment while a year is typed: no words until the year has four digits.
+  if (!isIsoDate(iso) || iso.startsWith('0')) return null
   const month = MONTH_KEYS[Number(iso.slice(5, 7)) - 1] ?? ''
   return `${Number(iso.slice(8, 10))} ${translate(lang, month)} ${iso.slice(0, 4)}`
 }

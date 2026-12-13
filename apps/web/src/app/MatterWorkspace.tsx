@@ -44,7 +44,7 @@ import { paragraphLabels } from '@arzi/core/paragraphLabels';
 import { findContradictions } from '@arzi/core/consistency';
 import { answerQuestion, markStale } from '@arzi/core/matterOps';
 import { annexureLabelMaker, annexureReferences, annexuresToRead, highestNumber, numberAnnexures } from '@arzi/core/annexures';
-import { buildMaskMapFromParties, compareForm, findUnmasked, maskDeep, previewMask, suggestNames, unmaskDeep, visibleNameParts } from '@arzi/core/masking';
+import { buildMaskMap, buildMaskMapFromParties, findUnmasked, mask, maskDeep, previewMask, suggestNames, unmaskDeep, visibleNameParts } from '@arzi/core/masking';
 import { addHiddenWord, hiddenWordsOf, realParties, removeHiddenWord, suggestPlaces, withRealParties } from '@arzi/core/hiddenWords';
 import type { HideProblem } from '@arzi/core/hiddenWords';
 import type { ImportResult } from '@arzi/core/export';
@@ -692,7 +692,8 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
 
   // Showing a word again takes it out of the register, so the text holds it as typed on the next preview; the send
   // preview is made again once that write has landed, as hiding a part of a name does.
-  const holdsWord = useCallback((text: string): boolean => compareForm(maskSource).includes(compareForm(text)),
+  // Read as the masker reads it: whole words, so "Ram" is not found in "Program".
+  const holdsWord = useCallback((text: string): boolean => mask(maskSource, buildMaskMap([text])) !== maskSource,
     [maskSource]);
   const onShowWord = useCallback((id: string): void => {
     pendingSendRemake.current = true;

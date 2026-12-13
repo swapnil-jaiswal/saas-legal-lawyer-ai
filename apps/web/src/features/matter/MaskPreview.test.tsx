@@ -258,7 +258,7 @@ describe('MaskPreview: a word of their own to hide', () => {
     setup({ hiddenWords: [{ id: 'hw1', name: ZENT }], onShowWord });
     expect(screen.getByRole('heading', { name: 'Words you hid' })).toBeInTheDocument();
     expect(screen.getByText(ZENT)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: `Show ${ZENT} again` }));
+    await userEvent.click(screen.getByRole('button', { name: `Show again: ${ZENT}` }));
     expect(onShowWord).toHaveBeenCalledWith('hw1');
     expect(screen.getByRole('button', { name: 'Confirm and send' })).toBeDisabled();
   });

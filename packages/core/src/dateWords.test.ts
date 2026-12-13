@@ -35,7 +35,7 @@ describe('dateInWords', () => {
   it('writes a one-digit day as a person says it and keeps the year as stored', () => {
     expect(dateInWords('2026-03-04', 'en')).toBe('4 March 2026')
     expect(dateInWords('2026-03-04', 'hi')).toBe('4 मार्च 2026')
-    expect(dateInWords('0026-01-01', 'en')).toBe('1 January 0026')
+    expect(dateInWords('1926-01-01', 'en')).toBe('1 January 1926')
   })
 
   it('reads a leap day that exists in that year', () => {
@@ -44,7 +44,7 @@ describe('dateInWords', () => {
   })
 
   it('gives null for anything that is not a real calendar date', () => {
-    for (const bad of ['', '0000-01-01', ' 2026-10-13', '2026-10-13 ', '31/12', '13.10.2026', '2026-2-3', '2026-13-01',
+    for (const bad of ['', '0000-01-01', '0002-01-01', '0202-01-01', ' 2026-10-13', '2026-10-13 ', '31/12', '13.10.2026', '2026-2-3', '2026-13-01',
       '2026-00-10', '2026-10-00', '2026-02-31', '2026-02-29', '2026-04-31', '2026-06-31', '2026-11-31',
       '20260213', '2026-10-13T00:00:00Z', '2026-10', 'abcd-ef-gh', 'today']) {
       expect(dateInWords(bad, 'en'), bad).toBeNull()

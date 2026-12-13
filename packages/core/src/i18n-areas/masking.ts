@@ -80,7 +80,7 @@ export const maskingWords: UiCatalogue = {
   },
   'masking.hidden_heading': { en: 'Words you hid', hi: 'आपने जो शब्द छिपाए' },
   'masking.show_again': { en: 'Show again', hi: 'फिर दिखाएँ' },
-  'masking.show_word_again': { en: 'Show {name} again', hi: '{name} को फिर दिखाएँ' },
+  'masking.show_word_again': { en: 'Show again: {name}', hi: 'फिर दिखाएँ: {name}' },
 
   // One sentence per reason a word cannot be hidden. The reason is said in full, never as a code.
   'masking.problem.too_short': {

@@ -1,6 +1,6 @@
 import type { Party } from './matter';
 // Stage-2 stubs. Each contract line is kept word for word as an overload signature.
-export interface MaskEntry { original: string; token: string }   // token format: [[PARTY_<n>]]
+export interface MaskEntry { original: string; token: string; hidden?: true }   // token format: [[PARTY_<n>]]; hidden: a word the advocate hid (hiddenWords.ts)
 export interface MaskMap { entries: MaskEntry[] }
 
 const TOKEN_PREFIX = '[[PARTY_';
@@ -212,26 +212,36 @@ const shadowOf = (text: string): Shadow => {
   return { text: out, from, to };
 };
 
-interface Matcher { regex: RegExp | null; byKey: Map<string, string> }
+interface HiddenPattern { regex: RegExp; token: string }
+interface Matcher { regex: RegExp | null; byKey: Map<string, string>; hidden: HiddenPattern[] }
 
 // Longest first, so a full name is tried before a name that is part of it. A repeated name keeps its first token.
+// The words the advocate hid are kept apart: they are laid over the names, never mixed with them.
 const buildMatcher = (map: MaskMap): Matcher => {
   const byKey = new Map<string, string>();
+  const seen = new Set<string>();
   const patterns: { key: string; pattern: string; weight: number }[] = [];
+  const hidden: (HiddenPattern & { key: string; weight: number })[] = [];
   for (const entry of map.entries) {
     const original = collapse(entry.original);
     if (original === '' || !TOKEN_EXACT.test(entry.token)) continue;
     const key = keyOf(original);
-    if (key === '' || byKey.has(key)) continue;
-    byKey.set(key, entry.token);
+    if (key === '' || seen.has(key)) continue;
+    seen.add(key);
     const words = matchForm(original).split(' ').filter((word) => word !== '');
+    if (entry.hidden !== true) byKey.set(key, entry.token);
     if (words.length === 0) continue;
-    patterns.push({ key, pattern: namePattern(original), weight: words.length * 100_000 + key.length });
+    const weight = words.length * 100_000 + key.length;
+    if (entry.hidden === true) hidden.push({ key, regex: new RegExp(namePattern(original), 'giu'), token: entry.token, weight });
+    else patterns.push({ key, pattern: namePattern(original), weight });
   }
-  if (patterns.length === 0) return { regex: null, byKey };
-  patterns.sort((a, b) => b.weight - a.weight || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-  const alternation = patterns.map((p) => p.pattern).join('|');
-  return { regex: new RegExp(`(?:${alternation})(?:['’]s)?`, 'giu'), byKey };
+  const longestFirst = (x: { key: string; weight: number }, y: { key: string; weight: number }): number =>
+    y.weight - x.weight || (x.key < y.key ? -1 : x.key > y.key ? 1 : 0);
+  patterns.sort(longestFirst);
+  hidden.sort(longestFirst);
+  const regex = patterns.length === 0 ? null
+    : new RegExp(`(?:${patterns.map((p) => p.pattern).join('|')})(?:['’]s)?`, 'giu');
+  return { regex, byKey, hidden };
 };
 
 interface Resolution { token: string; body: string; tail: string }
@@ -253,25 +263,45 @@ const resolveMatch = (raw: string, matcher: Matcher): Resolution | null => {
 // The possessive of a masked name stays outside the token: "Ram Kumar's" becomes "[[PARTY_1]]'s".
 // Matches are found on the normalised shadow text; tokens are spliced into the text as typed, so every character
 // outside a name is the advocate's own and the spans index into the masked text.
+//
+// Hiding a word only ever hides more. A hidden word is laid over the text after the names: it takes a place that holds
+// no name, or holds each name whole ("Mirel Tandakar House"). Where it would cut a name in two, the name keeps its own
+// token and the hidden word gives way there, so no part of a name is read because a word beside it was hidden.
 const replaceNames = (text: string, matcher: Matcher): { masked: string; spans: { start: number; end: number; token: string }[] } => {
-  if (matcher.regex === null || text === '') return { masked: text, spans: [] };
+  if ((matcher.regex === null && matcher.hidden.length === 0) || text === '') return { masked: text, spans: [] };
   const shadow = shadowOf(text);
+  let matches: { from: number; to: number; token: string }[] = [];   // offsets into the shadow, without a possessive
+  if (matcher.regex !== null) {
+    for (const match of shadow.text.matchAll(new RegExp(matcher.regex.source, matcher.regex.flags))) {
+      const at = match.index ?? 0;
+      const found = resolveMatch(match[0], matcher);
+      if (found !== null) matches.push({ from: at, to: at + found.body.length, token: found.token });
+    }
+  }
+  const laid: { from: number; to: number; token: string }[] = [];
+  for (const { regex, token } of matcher.hidden) {
+    for (const match of shadow.text.matchAll(new RegExp(regex.source, regex.flags))) {
+      const from = match.index ?? 0;
+      const to = from + match[0].length;
+      const meets = (other: { from: number; to: number }): boolean => other.from < to && from < other.to;
+      if (laid.some(meets) || matches.some((name) => meets(name) && (name.from < from || name.to > to))) continue;
+      laid.push({ from, to, token });
+    }
+  }
+  if (laid.length > 0) {
+    matches = [...matches.filter((name) => !laid.some((word) => word.from < name.to && name.from < word.to)), ...laid]
+      .sort((a, b) => a.from - b.from);
+  }
   const spans: { start: number; end: number; token: string }[] = [];
   let masked = '';
   let last = 0;
-  const regex = new RegExp(matcher.regex.source, matcher.regex.flags);
-  for (const match of shadow.text.matchAll(regex)) {
-    const raw = match[0];
-    const at = match.index ?? 0;
-    const found = resolveMatch(raw, matcher);
-    if (found === null) continue;
-    const start = shadow.from[at] as number;
-    const end = shadow.to[at + raw.length - 1] as number;
-    const bodyEnd = shadow.to[at + found.body.length - 1] as number;
+  for (const { from, to, token } of matches) {
+    const start = shadow.from[from] as number;
+    const end = shadow.to[to - 1] as number;
     // Two matches can never share one normalised cluster, because a word edge is checked on both sides.
-    if (start < last || bodyEnd < start) continue;
-    masked += text.slice(last, start) + found.token + text.slice(bodyEnd, end);
-    spans.push({ start: masked.length - (end - bodyEnd) - found.token.length, end: masked.length - (end - bodyEnd), token: found.token });
+    if (start < last || end < start) continue;
+    masked += text.slice(last, start) + token;
+    spans.push({ start: masked.length - token.length, end: masked.length, token });
     last = end;
   }
   if (last === 0) return { masked: text, spans: [] };
@@ -312,6 +342,15 @@ export function unmask(text: string, map: MaskMap): string {
 
 export function findUnmasked(text: string, map: MaskMap): string[];
 export function findUnmasked(text: string, map: MaskMap): string[] {
+  const hits = namesIn(text, map);
+  for (const original of [...besideHidden(text, map), ...brokenHidden(text, map)]) {
+    if (!hits.includes(original)) hits.push(original);
+  }
+  return hits;
+}
+
+/** Every name of the map that can be read in the text, in any of its readings. */
+const namesIn = (text: string, map: MaskMap): string[] => {
   if (text === '') return [];
   // The guard needs no offsets, so it carries no shadow: it looks for every name in each reading of the text.
   const readings = readingsOf(text);
@@ -333,33 +372,64 @@ export function findUnmasked(text: string, map: MaskMap): string[] {
     const patterns = [...new Set(sources)].filter((source) => source !== null).map((source) => new RegExp(source, 'iu'));
     if (readings.some((reading) => patterns.some((pattern) => pattern.test(reading)))) hits.push(entry.original);
   }
-  for (const original of brokenNames(text, map)) if (!hits.includes(original)) hits.push(original);
   return hits;
-}
+};
+
+// A word that stands between two passages checked together, so no name is read from the end of one into the next.
+const APART = ' zzqzz ';
+const PASSAGE = 240;
+
+/**
+ * Names that can be read only because a hidden word took a part of them. The masker does not see every name the guard
+ * sees: one cut at a line end or split by a comma is refused, not masked. Hiding a phrase that holds the first half of
+ * such a name must not make the refusal go away, so each hidden phrase is put back where it stood, one at a time, and
+ * the same guard reads the passage again for the names of the parties. A phrase that holds a whole name is left out:
+ * the name is hidden inside it.
+ */
+const besideHidden = (text: string, map: MaskMap): string[] => {
+  const names: MaskMap = { entries: map.entries.filter((entry) => entry.hidden !== true) };
+  const found: string[] = [];
+  if (names.entries.length === 0) return found;
+  for (const entry of map.entries) {
+    if (entry.hidden !== true || !TOKEN_EXACT.test(entry.token) || !text.includes(entry.token)) continue;
+    if (namesIn(entry.original, names).length > 0) continue;
+    const passages = new Set<string>();
+    for (let at = text.indexOf(entry.token); at >= 0; at = text.indexOf(entry.token, at + entry.token.length)) {
+      const after = at + entry.token.length;
+      // Whole words only: a passage that starts inside a word could show a name that is not there.
+      const before = text.slice(Math.max(0, at - PASSAGE), at).replace(at > PASSAGE ? /^\S*/u : /^/u, '');
+      const behind = text.slice(after, after + PASSAGE).replace(after + PASSAGE < text.length ? /\S*$/u : /$/u, '');
+      passages.add(before + entry.original + behind);
+    }
+    for (const original of namesIn([...passages].join(APART), names)) if (!found.includes(original)) found.push(original);
+  }
+  return found;
+};
 
 interface Piece { text: string; originals: string[] | null }   // originals: what a token stands for, null for typed text
 
 /**
- * Names that stand half hidden. Two registered names can share a word in one text ("Zentapur Quillfeather" hidden as a
- * phrase, "Quillfeather Morvek" a party: "Zentapur Quillfeather Morvek"). Only one of them becomes a token, and the
- * rest of the other would be read ("[[PARTY_2]] Morvek"). Each token is put back in its own surroundings, and a name
- * that then runs from inside the token into the words beside it is reported, when one of those words says something: a
- * title, an ordinary word or a word of an office left over names nobody.
+ * Hidden phrases that gave way to a name they share a word with: "Zentapur Quillfeather" in "Zentapur Quillfeather
+ * Morvek", where the party keeps the token. The rest of the phrase ("Zentapur") would be read, so the phrase is
+ * reported until that word is hidden as well. Each token that shares a word with a hidden phrase is put back among the
+ * words beside it, and a phrase that runs out of the token into them counts when one of those words says something.
  */
-const brokenNames = (text: string, map: MaskMap): string[] => {
+const brokenHidden = (text: string, map: MaskMap): string[] => {
   const byToken = new Map<string, string[]>();
-  const names = new Map<string, { original: string; regex: RegExp }>();
+  const phrases = new Map<string, { original: string; regex: RegExp }>();
+  const shared = new Set<string>();
   let reach = 0;
   for (const entry of map.entries) {
     const original = collapse(entry.original);
     if (original === '' || !TOKEN_EXACT.test(entry.token)) continue;
     byToken.set(entry.token, [...(byToken.get(entry.token) ?? []), original]);
     const key = keyOf(original);
-    if (!key.includes(' ') || names.has(key)) continue;
-    names.set(key, { original: entry.original, regex: new RegExp(namePattern(original), 'giu') });
+    if (entry.hidden !== true || !key.includes(' ') || phrases.has(key)) continue;
+    phrases.set(key, { original: entry.original, regex: new RegExp(namePattern(original), 'giu') });
+    for (const word of key.split(' ')) shared.add(word);
     reach = Math.max(reach, original.length * 2 + 40);
   }
-  if (names.size === 0) return [];
+  if (phrases.size === 0) return [];
   const plain = unescapeJson(text).normalize('NFC');
   const pieces: Piece[] = [];
   let at = 0;
@@ -375,7 +445,8 @@ const brokenNames = (text: string, map: MaskMap): string[] => {
   const read = new Set<string>();
   pieces.forEach((piece, index) => {
     for (const original of piece.originals ?? []) {
-      // The token's own words with what stands on both sides of it, as far as the longest name reaches.
+      if (!keyOf(original).split(' ').some((word) => shared.has(word))) continue;
+      // The token's own words with what stands on both sides of it, as far as the longest phrase reaches.
       const parts: { text: string; typed: boolean }[] = [{ text: original, typed: false }];
       const wordsOf = (other: Piece): { text: string; typed: boolean } =>
         ({ text: other.originals?.[0] ?? other.text, typed: other.originals === null });
@@ -393,22 +464,22 @@ const brokenNames = (text: string, map: MaskMap): string[] => {
       const once = parts.map((part) => `${part.typed ? 't' : 'n'}${part.text}`).join('\u0000');
       if (read.has(once)) continue;
       read.add(once);
-      for (const name of names.values()) {
-        if (found.includes(name.original)) continue;
-        for (const match of whole.matchAll(name.regex)) {
+      for (const phrase of phrases.values()) {
+        if (found.includes(phrase.original)) continue;
+        for (const match of whole.matchAll(phrase.regex)) {
           const from = match.index ?? 0;
           const to = from + match[0].length;
           let start = 0;
           let typed = '';
           let token = false;
           for (const part of parts) {
-            const piecePart = part.text.slice(Math.max(0, from - start), Math.max(0, to - start));
-            if (piecePart !== '' && part.typed) typed += ` ${piecePart}`;
-            if (piecePart !== '' && !part.typed) token = true;
+            const inside = part.text.slice(Math.max(0, from - start), Math.max(0, to - start));
+            if (inside !== '' && part.typed) typed += ` ${inside}`;
+            if (inside !== '' && !part.typed) token = true;
             start += part.text.length;
           }
           if (token && (typed.match(WORD_RUN) ?? []).some(saysSomething)) {
-            found.push(name.original);
+            found.push(phrase.original);
             break;
           }
         }
@@ -418,14 +489,18 @@ const brokenNames = (text: string, map: MaskMap): string[] => {
   return found;
 };
 
-/** A word left over from a name that could still point to it: two letters or more and no title, ordinary or office word. */
+/** A word left over from a hidden phrase that could still point to it: no title, no ordinary word, no word of an office. */
 const saysSomething = (word: string): boolean => {
   const key = matchForm(word).toLowerCase();
-  return Array.from(lettersOf(key)).length >= 2 && !NAME_TITLES.has(key) && !OFFICE_WORDS.has(key) && !isCommonWord(key);
+  return Array.from(lettersOf(key)).length >= 3 && !NAME_TITLES.has(key) && !OFFICE_WORDS.has(key) && !isCommonWord(key);
 };
 
-/** The form in which a typed word is compared with a registered name: without the titles the masker leaves standing. */
-export const untitledForm = (text: string): string => keyOf(plainName(collapse(text)));
+/** True when a typed phrase is nothing but names the map hides already, with or without a title before them. */
+export const namesOnly = (text: string, map: MaskMap): boolean => {
+  const masked = mask(text, map);
+  if (masked === text) return false;
+  return `${collapse(masked.replace(TOKEN_REFERENCE, ' '))} zzqzz`.trim().replace(LEADING_TITLES, '') === 'zzqzz';
+};
 
 // Matching is whole-word, case-insensitive, longest first, on NFC text on both sides; the words of a name may be
 // joined by whitespace or by '.', '-', '_' or '/', and a mark or a zero-width joiner never ends a word.
@@ -559,7 +634,11 @@ export function buildMaskMapFromParties(parties: Pick<Party, 'id' | 'name' | 'al
   // number comes after every party and every relative, so no other token of the map moves.
   for (const party of ordered) {
     if (party.hidden !== true) continue;
-    for (const raw of typedOf(party)) if (add(raw, tokenFor(next))) next += 1;
+    for (const raw of typedOf(party)) {
+      if (!add(raw, tokenFor(next))) continue;
+      (entries[entries.length - 1] as MaskEntry).hidden = true;
+      next += 1;
+    }
   }
   return { entries };
 }

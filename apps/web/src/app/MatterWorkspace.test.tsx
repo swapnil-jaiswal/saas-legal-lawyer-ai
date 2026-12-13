@@ -1279,15 +1279,15 @@ describe('MatterWorkspace: a word the advocate hides', () => {
     expect(masked).toContain('[[PARTY_3]]');
     // The preview was made again, so the one next step is open again at once.
     expect((screen.getByRole('button', { name: 'Confirm and send' }) as HTMLButtonElement).disabled).toBe(false);
-    expect(screen.getByRole('button', { name: `Show ${ZENT} again` })).toBeTruthy();
+    expect(screen.getByRole('button', { name: `Show again: ${ZENT}` })).toBeTruthy();
 
     const hiddenParties = await saved(rows);
     expect(hiddenParties.map((party) => [party.name, party.hidden === true]))
       .toEqual([[NAME_A, false], [NAME_B, false], [ZENT, true]]);
 
-    fireEvent.click(screen.getByRole('button', { name: `Show ${ZENT} again` }));
+    fireEvent.click(screen.getByRole('button', { name: `Show again: ${ZENT}` }));
     expect(screen.getByRole('region', { name: 'Masked text' }).textContent).toContain(ZENT);
-    expect(screen.queryByRole('button', { name: `Show ${ZENT} again` })).toBeNull();
+    expect(screen.queryByRole('button', { name: `Show again: ${ZENT}` })).toBeNull();
     expect(await saved(rows)).toHaveLength(2);
   });
 

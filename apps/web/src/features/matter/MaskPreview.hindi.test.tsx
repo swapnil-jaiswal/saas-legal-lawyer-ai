@@ -282,7 +282,7 @@ describe('MaskPreview in Hindi', () => {
     const hideSection = screen.getByRole('heading', { name: 'एक और शब्द छिपाएँ' }).closest('section') as HTMLElement;
     expect(within(hideSection).getByRole('status').textContent)
       .toBe(`"${ZENT}" अब छिपा दिया गया है। यह इस पाठ में नहीं मिला, पर जहाँ भी आएगा वहाँ छिपा रहेगा।`);
-    expect(screen.getByRole('button', { name: `${ZENT} को फिर दिखाएँ` })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: `फिर दिखाएँ: ${ZENT}` })).toBeInTheDocument();
     expect(englishLeft(second.view.container, DATA)).toEqual([]);
   });
 });
