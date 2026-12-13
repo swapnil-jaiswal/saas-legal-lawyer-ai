@@ -139,7 +139,7 @@ describe('ExportPanel in Hindi', () => {
 
     expect(screen.getByText(/फ़ाइल नहीं लिखी जा सकती/)).toBeInTheDocument()
     // Each list of places is named in Hindi, so it can be read aloud.
-    expect(screen.getByRole('list', { name: 'हर हवाला कहाँ पर है' })).toBeInTheDocument()
+    expect(screen.getByRole('list', { name: 'हर हवाले की स्थिति' })).toBeInTheDocument()
     expect(screen.getByRole('list', { name: 'जहाँ संदर्भ की जगह खाली पंक्ति छपेगी' })).toBeInTheDocument()
     expect(screen.getByRole('list', { name: 'जहाँ नाम छूट गया है' })).toBeInTheDocument()
     expect(screen.getByRole('list', { name: 'जहाँ रिक्त-चिह्न छपेगा' })).toBeInTheDocument()

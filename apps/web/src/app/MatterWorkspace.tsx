@@ -1175,6 +1175,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
             checked={matter.filingChecks ?? []}
             onChange={(next) => edit({ ...matter, filingChecks: next })}
           />
+          {exporter.pageNotes.map((note) => <p key={note} role="status">{note}</p>)}
           {/* A version 1 document keeps the panel it always had. A draft of another type has no document switch: its
               type is fixed, its gate names its own required sections, and its unconfirmed badge stays in sight. */}
           {document === 'petition' || document === 'stay' ? (

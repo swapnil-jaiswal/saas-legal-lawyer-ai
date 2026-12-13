@@ -137,4 +137,23 @@ describe('useExport and the page values of a draft', () => {
     const { result } = mount(broken, capture().steps);
     expect(result.current.template).toEqual(shipped());
   });
+
+  it('says when the file prints on a paper, a margin or a font other than the screen names', () => {
+    const { steps } = capture();
+    expect(mount(withSet(), steps).result.current.pageNotes).toEqual([]);
+
+    const custom = mount(withSet({ paper: { size: 'custom', widthMm: 203, heightMm: 330 } }), steps);
+    expect(custom.result.current.pageNotes.join(' ')).toContain('203 × 330 mm');
+
+    // Margins that fit legal paper and leave too little room on A4 go back to the standard ones, and that is said.
+    const wide = { leftMm: 77, rightMm: 78 };
+    expect(mount(withSet(wide), steps, 'legal').result.current.pageNotes).toEqual([]);
+    const onA4 = mount(withSet(wide), steps, 'A4').result.current;
+    expect(onA4.template?.margins.leftMm).toBe(shipped().margins.leftMm);
+    expect(onA4.pageNotes).toHaveLength(1);
+    expect(onA4.pageNotes[0]).toContain('standard');
+
+    const hindi = mount({ ...withSet({ fontFamily: 'Georgia' }), draftLanguage: 'hi' }, steps);
+    expect(hindi.result.current.pageNotes.join(' ')).toContain('Mangal');
+  });
 });

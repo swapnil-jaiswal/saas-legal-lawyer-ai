@@ -40,7 +40,8 @@ export const DraftPagePanel: FC<DraftPagePanelProps> = ({ t, settings, library, 
   const selectId = useId()
   const link = draftSetLink(settings, library)
   const setId = settings?.setId ?? null
-  const setName = settings?.setName ?? ''
+  // A set renamed on this device is shown under the name it has now, the one the list beside it shows.
+  const setName = library.sets.find((set) => set.id === setId)?.name ?? settings?.setName ?? ''
   const fromSet = settings?.fromSet ?? {}
   const own = settings?.own ?? {}
   const ownKeys = Object.keys(own) as PageValueKey[]

@@ -20,7 +20,7 @@ export const exportPanelWords: UiCatalogue = {
   'export_panel.status.block': { en: 'Blocked', hi: 'रुका हुआ' },
 
   // The name each list of places is read aloud as. The places themselves are labels from the matter, never words.
-  'export_panel.places.citations': { en: 'Where each citation stands', hi: 'हर हवाला कहाँ पर है' },
+  'export_panel.places.citations': { en: 'Where each citation stands', hi: 'हर हवाले की स्थिति' },
   'export_panel.places.details_missing': { en: 'Case details still to fill in', hi: 'मुकदमे की जो जानकारी अभी भरनी है' },
   'export_panel.places.refs_missing': {
     en: 'Where a reference will print a blank line',
