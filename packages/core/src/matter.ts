@@ -71,6 +71,10 @@ export type MatterBodyV1 = {            // a type alias, not an interface, so it
   // the settings never reaches them, so an existing draft's file never changes under the advocate.
   docTypeId?: DocTypeId; dateValues?: Record<string, string>; draftLanguage?: 'en' | 'hi';
   draftNumerals?: 'latin' | 'devanagari';
+  // The ids of the "Before filing" points this advocate has ticked (filingChecklist.ts). Ticks are a note to
+  // themselves: they are never printed, never block a download and never leave the browser. Absent on a matter that
+  // has none, so every matter saved before this field opens and saves exactly as it was.
+  filingChecks?: string[];
 };
 // Unmasked here; the browser masks it with maskDeep only via the shared outgoing body builder:
 export interface PromptMatter { parties: { name: string; role: PartyRole; description: string }[];

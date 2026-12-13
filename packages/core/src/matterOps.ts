@@ -13,6 +13,7 @@ import { isIsoDate, isIsoDateTime } from './drafts'
 import { revisionInForce } from './sections'
 import { annexureLabelMaker } from './annexures'
 import { DOC_KEY_PATTERN } from './doctype'
+import { filingChecklistFor } from './filingChecklist'
 import { ALL_DEFINITIONS } from './doctypes'
 
 const PARTY_ROLES: readonly PartyRole[] = ['petitioner', 'respondent', 'proforma_respondent', 'deponent', 'other_person']
@@ -51,6 +52,7 @@ const KNOWN_KEYS: ReadonlySet<string> = new Set([
   'templateId', 'kind', 'version', 'entryMode', 'impugnedOrder', 'bareFacts', 'reliefSought', 'stay', 'parties',
   'facts', 'chronology', 'annexures', 'interview', 'sections', 'questions', 'earlierProceedingRefs', 'authorities',
   'confirmations', 'caseDetails', 'annexureNumberUsed', 'docTypeId', 'dateValues', 'draftLanguage', 'draftNumerals',
+  'filingChecks',
 ])
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -410,6 +412,24 @@ const parseDateValues = (value: unknown): Record<string, string> | null => {
   return out
 }
 
+// The ticks of the "Before filing" checklist. A tick is kept only when the checklist of this matter's document type
+// names it, so a stored tick that names nothing is dropped here; a duplicate, a value that is not text and everything
+// past the cap are dropped too. The field is never refused: a body that opens is worth more than a tick of a list
+// that only reminds the advocate, and a matter saved without ticks saves back without them.
+const MAX_FILING_CHECKS = 200 as const
+const DEFAULT_DOC_TYPE = 'petition'
+const parseFilingChecks = (value: unknown, docTypeId: string): string[] | null => {
+  if (!Array.isArray(value)) return null
+  const known = new Set(filingChecklistFor(docTypeId).map((item) => item.id))
+  const kept: string[] = []
+  // The cap counts the entries the stored list holds, so an entry past it is dropped whatever it names.
+  for (const raw of value.slice(0, MAX_FILING_CHECKS)) {
+    if (typeof raw !== 'string' || !known.has(raw) || kept.includes(raw)) continue
+    kept.push(raw)
+  }
+  return kept
+}
+
 export const parseMatterBody: ParseMatterBodyFn = (body) => {
   if (!isRecord(body)) return { ok: false, errors: ['body is not an object'] }
   // {} is a valid empty matter: a draft is stored with an empty body before entry starts.
@@ -470,6 +490,10 @@ export const parseMatterBody: ParseMatterBodyFn = (body) => {
   if (dateValues !== null) matter.dateValues = dateValues
   if (isOneOf(body.draftLanguage, DRAFT_LANGUAGES)) matter.draftLanguage = body.draftLanguage
   if (isOneOf(body.draftNumerals, ['latin', 'devanagari'] as const)) matter.draftNumerals = body.draftNumerals
+  // The ticks are read against the type this matter is filed as, which the docTypeId check above has settled: a matter
+  // with no type is the version 1 petition, exactly as the rest of this file reads it.
+  const filingChecks = parseFilingChecks(body.filingChecks, matter.docTypeId ?? DEFAULT_DOC_TYPE)
+  if (filingChecks !== null) matter.filingChecks = filingChecks
 
   // A damaged value is dropped, never an error: the list itself still says which numbers are used.
   const used = body.annexureNumberUsed
