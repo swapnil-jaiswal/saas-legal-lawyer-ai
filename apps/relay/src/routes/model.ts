@@ -94,6 +94,14 @@ const isVersionOneDoc = (docType: unknown): boolean =>
   docType === undefined || (typeof docType === 'string' && V1_DOC_TYPES.includes(docType))
 
 /**
+ * The one language a request may ask its text in: the exact string 'hi'. Only a draft and a revision carry the field,
+ * because only they ask for text. Any other value, and the field on any other task, is a bad request.
+ */
+const LANGUAGE_PROMPT = 'system.language.hi' as const
+const asksForHindi = (value: unknown, task: unknown): boolean =>
+  value === 'hi' && (task === 'draft_section' || task === 'revise_section')
+
+/**
  * The section keys every shipped document type knows, its parent's keys included, built once from the same data the app
  * reads. A type the registry refused is not here, so nothing can be drafted under a definition that is not in force.
  */
@@ -133,6 +141,10 @@ function parseRequest(value: unknown): AnyModelRequest | null {
   // One draft is one id, in whatever case it is written.
   const matterId = value.matterId.toLowerCase()
   if (!isText(requestId) || requestId.length > MAX_REQUEST_ID_CHARS) return null
+  // The language a request asks its text in. 'hi' belongs to a draft and a revision only; anything else, and the field
+  // beside any other task, is a bad request here, so no prompt is read and nothing is claimed for it.
+  if (value.language !== undefined && !asksForHindi(value.language, task)) return null
+  const language = value.language === 'hi' ? { language: 'hi' as const } : {}
   switch (task) {
     case 'extract':
       return isText(value.maskedText) ? { task, matterId, requestId, maskedText: value.maskedText } : null
@@ -142,13 +154,13 @@ function parseRequest(value: unknown): AnyModelRequest | null {
       if (isVersionOneDoc(value.docType)) {
         if (!isSectionId(value.sectionId)) return null
         return { task, matterId, requestId, sectionId: value.sectionId, matter: value.matter,
-          context: value.context as PromptSection[], authorities: value.authorities }
+          context: value.context as PromptSection[], authorities: value.authorities, ...language }
       }
       // After version 1 the section is the document type's own: the type, the section and every context key are
       // section keys, and a key of the wrong shape makes the whole request bad.
       if (!isDocKey(value.docType) || !isDocKey(value.sectionId) || !isDocSectionList(value.context)) return null
       return { task, matterId, requestId, docType: value.docType, sectionId: value.sectionId, matter: value.matter,
-        context: value.context, authorities: value.authorities }
+        context: value.context, authorities: value.authorities, ...language }
     }
     case 'revise_section': {
       if (!isPromptMatter(value.matter)) return null
@@ -158,13 +170,13 @@ function parseRequest(value: unknown): AnyModelRequest | null {
         if (!isSectionId(value.sectionId) || !isPromptSection(value.current)) return null
         return { task, matterId, requestId, sectionId: value.sectionId, matter: value.matter,
           context: value.context as PromptSection[], authorities: value.authorities, current: value.current,
-          instruction: value.instruction }
+          instruction: value.instruction, ...language }
       }
       if (!isDocKey(value.docType) || !isDocKey(value.sectionId) || !isDocSection(value.current)) return null
       if (!isDocSectionList(value.context)) return null
       return { task, matterId, requestId, docType: value.docType, sectionId: value.sectionId, matter: value.matter,
         context: value.context, authorities: value.authorities, current: value.current,
-        instruction: value.instruction }
+        instruction: value.instruction, ...language }
     }
     case 'support_check':
       return isText(value.proposition) && isText(value.passage)
@@ -263,18 +275,26 @@ export const handleModel: HandleModel = async (req, env, deps) => {
   // the type nor the section.
   const docRequest = isDocRequest(request)
   const missingPromptMessage = docRequest ? NO_DOC_PROMPT_MESSAGE : MESSAGES.notConfigured
+  // A request that asks for its text in Hindi needs the language record as well: three records, and a missing one is
+  // answered the plain way, before anything is claimed or sent.
+  const needsLanguage = (request.task === 'draft_section' || request.task === 'revise_section')
+    && request.language === 'hi'
   let common: PromptRecord | null
   let task: PromptRecord | null
+  let language: PromptRecord | null = null
   try {
     let name: PromptName
     if (isDocRequest(request)) name = docPromptName(request)
     else name = deps.promptNameFor(request)
     common = await deps.prompts.get('system.common')
     task = await deps.prompts.get(name)
+    if (needsLanguage) language = await deps.prompts.get(LANGUAGE_PROMPT)
   } catch {
     return fail(deps, 'not_configured', MESSAGES.notConfigured)
   }
-  if (common === null || task === null) return fail(deps, 'not_configured', missingPromptMessage)
+  if (common === null || task === null || (needsLanguage && language === null)) {
+    return fail(deps, 'not_configured', missingPromptMessage)
+  }
 
   const model = task.tier === 'drafting' ? config.drafting : config.light
   const price = prices.models[model]
@@ -291,7 +311,8 @@ export const handleModel: HandleModel = async (req, env, deps) => {
 
   const call: AnthropicCall = {
     model,
-    system: common.text + '\n\n' + task.text,
+    // The records in order, joined by a blank line: common, task, and the language record when one was asked for.
+    system: [common.text, task.text, ...(language === null ? [] : [language.text])].join('\n\n'),
     user: userText(request),
     tool: deps.toolFor(request.task, task.toolDescription),
     maxOutputTokens: task.maxOutputTokens,

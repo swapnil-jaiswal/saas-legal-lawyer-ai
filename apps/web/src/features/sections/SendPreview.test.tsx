@@ -79,9 +79,15 @@ describe('SendPreview', () => {
     expect(p.props.onConfirm).not.toHaveBeenCalled();
   });
 
-  it('says which marked passages the body leaves out', () => {
-    setup({ omitted: '1 marked passage is not included because its text changed after it was marked.' });
-    expect(screen.getByText(/1 marked passage is not included because its text changed after it was marked/)).toBeTruthy();
+  it('says which marked passages the body leaves out, one sentence per reason and in the same words as before', () => {
+    setup({ omitted: [{ kind: 'changed', count: 1 }] });
+    expect(screen.getByRole('status').textContent)
+      .toBe('1 marked passage is not included because its text changed after it was marked.');
+    cleanup();
+    setup({ omitted: [{ kind: 'changed', count: 1 }, { kind: 'unread', count: 2 }] });
+    expect(screen.getByRole('status').textContent)
+      .toBe('1 marked passage is not included because its text changed after it was marked. '
+        + '2 marked passages are not included because it has not been read in this session. Open the Authorities tab to read it.');
   });
 
   it('takes the focus when it opens and gives it back when it goes', () => {

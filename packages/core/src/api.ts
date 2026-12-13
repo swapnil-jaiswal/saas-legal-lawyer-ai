@@ -21,10 +21,13 @@ export const MAX_IK_QUERY_CHARS = 300 as const;
 export type ModelTask = 'extract' | 'draft_section' | 'revise_section' | 'support_check';
 export interface PromptAuthority { id: string; title: string; citation: string; passages: { id: string; text: string }[] } // fetched text only
 interface ModelReqBase { matterId: string; requestId: string }                    // matterId = DraftMeta.id (UUID); requestId also opaque
+// The language the text is asked for in. Only 'hi' exists after version 1: an English draft sends no field at all, so
+// its request bytes stay exactly as they were.
+interface LanguageChoice { language?: 'hi' }
 export interface ExtractRequest extends ModelReqBase { task: 'extract'; maskedText: string }
-export interface DraftSectionRequest extends ModelReqBase { task: 'draft_section'; sectionId: ModelSectionId; matter: PromptMatter;
+export interface DraftSectionRequest extends ModelReqBase, LanguageChoice { task: 'draft_section'; sectionId: ModelSectionId; matter: PromptMatter;
   context: PromptSection[]; authorities: PromptAuthority[] }
-export interface ReviseSectionRequest extends ModelReqBase { task: 'revise_section'; sectionId: ModelSectionId; matter: PromptMatter;
+export interface ReviseSectionRequest extends ModelReqBase, LanguageChoice { task: 'revise_section'; sectionId: ModelSectionId; matter: PromptMatter;
   context: PromptSection[]; authorities: PromptAuthority[]; current: PromptSection; instruction: string }
 export interface SupportCheckRequest extends ModelReqBase { task: 'support_check'; proposition: string; passage: string }
 export type ModelRequest = ExtractRequest | DraftSectionRequest | ReviseSectionRequest | SupportCheckRequest;

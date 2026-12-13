@@ -224,8 +224,14 @@ export type DraftingResult = { ok: true; matter: M.MatterBodyV1; usage: ModelUsa
 // applies only the part that is new (drafting/answerDelta.ts).
 export type RunSection = (i: { matterId: string; matter: M.MatterBodyV1; sectionId: M.ModelSectionId; instruction: string | null;
   template: CourtTemplate; passageText(authorityId: string, passageId: string): string | null;
-  body?: OutgoingBody<'model'> }, d: DraftingDeps) => Promise<DraftingResult>;
+  // The type of the open draft, as DraftMeta names it. It decides which dates the advocate entered stand behind a
+  // paragraph, so the grounding check sees them; absent falls back on the matter's own type.
+  docType?: DocTypeId; body?: OutgoingBody<'model'> }, d: DraftingDeps) => Promise<DraftingResult>;
 export type RunExtract = (i: { matterId: string; matter: M.MatterBodyV1 }, d: DraftingDeps) => Promise<DraftingResult>;
+// Why a marked passage is not in a request, and how many passages answer to it. Reasons and counts, never words: the
+// send preview puts them into the language the advocate is reading, from the catalogue, when it shows them.
+export type OmissionKind = 'changed' | 'unreadable' | 'unread' | 'not_permitted';
+export interface Omission { kind: OmissionKind; count: number }
 export interface ChecksCore { citeOccurrences: CiteOccurrencesFn; propositionFor: PropositionForFn;
   identityFromMeta: IdentityFromMetaFn; compareQuotation: typeof C.compareQuotation; extractQuotations: typeof extractQuotations;
   parseSupportOutput: (raw: unknown) => M.SupportOutput | null; maskDeep: typeof K.maskDeep;

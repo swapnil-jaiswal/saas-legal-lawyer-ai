@@ -275,3 +275,82 @@ describe('handleModel: settlement', () => {
     expect(s.ledger.settle).toHaveBeenCalledTimes(1)
   })
 })
+
+// Part B finding 5: a Hindi draft asks for its text in Hindi, so the route reads one more prompt record and puts it
+// between the common text and the task text. An English draft reads nothing more and sends the same bytes as before.
+describe('handleModel: the language the text is asked for in', () => {
+  const languageDeps = (text: string | null) => ({
+    prompts: { get: vi.fn(async (n: PromptName) => {
+      if (n === 'system.language.hi') return text === null ? null : prompt(text, 'drafting')
+      if (n === 'doc.notice_tpa_106.notice_subject') return prompt('DOC-SUBJECT', 'drafting')
+      return PROMPTS[n] ?? null
+    }) },
+  })
+  const hindi = { ...bodies.draft_section, language: 'hi' }
+
+  it('puts the language text after the common text and before the task text, and claims once', async () => {
+    const s = setup({ deps: languageDeps('LANGUAGE-HI') })
+    expect((await run(s, hindi)).status).toBe(200)
+    const [call] = vi.mocked(s.deps.callAnthropic).mock.calls[0] ?? []
+    expect(call?.system).toBe('COMMON\n\nGROUNDS\n\nLANGUAGE-HI')
+    expect(s.ledger.claim).toHaveBeenCalledTimes(1)
+    // The user text is the data of the request and nothing more: the language never reaches it.
+    expect(call?.user).not.toContain('LANGUAGE-HI')
+  })
+
+  it('asks a revision and a document type draft in Hindi the same way', async () => {
+    const revised = setup({ deps: languageDeps('LANGUAGE-HI') })
+    await run(revised, { ...bodies.revise_section, language: 'hi' })
+    const [revisionCall] = vi.mocked(revised.deps.callAnthropic).mock.calls[0] ?? []
+    expect(revisionCall?.system).toBe('COMMON\n\nREVISE\n\nLANGUAGE-HI')
+
+    const typed = setup({ deps: languageDeps('LANGUAGE-HI') })
+    await run(typed, { ...hindi, docType: 'notice_tpa_106', sectionId: 'notice_subject' })
+    const [docCall] = vi.mocked(typed.deps.callAnthropic).mock.calls[0] ?? []
+    expect(docCall?.system).toBe('COMMON\n\nDOC-SUBJECT\n\nLANGUAGE-HI')
+  })
+
+  it('reads no language record for an English draft and builds the system text exactly as before', async () => {
+    const s = setup({ deps: languageDeps('LANGUAGE-HI') })
+    await run(s, bodies.draft_section)
+    const [call] = vi.mocked(s.deps.callAnthropic).mock.calls[0] ?? []
+    expect(call?.system).toBe('COMMON\n\nGROUNDS')
+    const asked = vi.mocked(s.deps.prompts.get).mock.calls.map(([name]) => name)
+    expect(asked).not.toContain('system.language.hi')
+  })
+
+  it('refuses any language but the exact hi before reading a prompt or claiming a draft', async () => {
+    for (const language of ['en', 'HI', 'hi-IN', 'hindi', true, 1, null]) {
+      const s = setup({ deps: languageDeps('LANGUAGE-HI') })
+      const r = await run(s, { ...bodies.draft_section, language })
+      expect(r.status).toBe(400)
+      expect(r.json.error?.code).toBe('bad_request')
+      expect(s.deps.prompts.get).not.toHaveBeenCalled()
+      noSpend(s)
+    }
+    // A task that asks for no language refuses the field rather than passing it on.
+    const other = setup({ deps: languageDeps('LANGUAGE-HI') })
+    expect((await run(other, { ...bodies.extract, language: 'hi' })).status).toBe(400)
+    noSpend(other)
+  })
+
+  it('a missing language record is answered like any other missing prompt, before any claim of spend', async () => {
+    const s = setup({ deps: languageDeps(null) })
+    const r = await run(s, hindi)
+    expect(r.status).toBe(503)
+    expect(r.json.error?.code).toBe('not_configured')
+    noSpend(s)
+  })
+
+  it('counts the added language text in the size bound of the call', async () => {
+    const tight = { ...config, maxInputTokens: { ...config.maxInputTokens, 'model-l': 2000, 'model-d': 2000 } }
+    // The same request without a language fits the same ceiling: only the added text crosses it.
+    const plain = setup({ deps: { config: tight, ...languageDeps('L'.repeat(4000)) } })
+    expect((await run(plain, bodies.draft_section)).status).toBe(200)
+    const s = setup({ deps: { config: tight, ...languageDeps('L'.repeat(4000)) } })
+    const r = await run(s, hindi)
+    expect(r.status).toBe(413)
+    expect(r.json.error?.code).toBe('payload_too_large')
+    noSpend(s)
+  })
+})

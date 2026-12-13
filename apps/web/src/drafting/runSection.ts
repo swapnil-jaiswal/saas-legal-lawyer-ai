@@ -1,5 +1,7 @@
 import type { IsoDateTime } from '@arzi/core/types';
 import type * as M from '@arzi/core/matter';
+import { definitionFor } from '@arzi/core/buildDocument';
+import { withDateFacts } from '@arzi/core/dateFacts';
 import type { ClientErrorCode, DraftingResult, RunSection } from '../contract';
 import { answersThis } from './answerChecks';
 import { hasWording } from './answerDelta';
@@ -25,7 +27,7 @@ const openQuestion = (origin: M.QuestionOrigin, text: string, sectionId: M.Secti
  * is never changed: a new body is built from it, and any failure leaves it as it was.
  */
 export const runSection: RunSection = async (input, deps) => {
-  const { matterId, matter, sectionId, instruction, passageText } = input;
+  const { matterId, matter, sectionId, instruction, passageText, docType } = input;
   const { build, client, core } = deps;
 
   // An empty register means no name can be masked, so the call is refused before anything is built.
@@ -58,8 +60,11 @@ export const runSection: RunSection = async (input, deps) => {
   if (parsed === null) return failed('invalid_output', INVALID_OUTPUT, false);
 
   const at = deps.now();
+  // A date the advocate typed in this type's date fields is a statement they made, so it stands behind a paragraph
+  // the way a confirmed fact does. It is added here for this check only: the matter keeps exactly its own facts.
+  const definition = definitionFor(docType ?? matter.docTypeId ?? '');
   const facts = new Map<string, string>(
-    matter.facts.filter((f) => f.status === 'confirmed').map((f) => [f.id, f.text] as [string, string]),
+    withDateFacts(matter, definition).facts.filter((f) => f.status === 'confirmed').map((f) => [f.id, f.text] as [string, string]),
   );
   const knownTokens = new Set(map.entries.map((e) => e.token));
   const previous = matter.sections[sectionId]?.revisions.at(-1)?.paragraphs ?? [];

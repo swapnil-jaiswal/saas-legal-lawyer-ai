@@ -81,6 +81,36 @@ export const sectionsWords: UiCatalogue = {
     hi: 'यह पूर्वावलोकन बनने के बाद मामला बदल गया। भेजने से पहले पूर्वावलोकन फिर से बनाएँ।',
   },
   'sections.preview.body': { en: 'Body to be sent', hi: 'भेजा जाने वाला पाठ' },
+  // A Hindi draft asks the model for Hindi text, and the advocate is told so in plain words before it goes.
+  'sections.preview.language_hi': {
+    en: 'This request asks for the text in Hindi.',
+    hi: 'यह अनुरोध पाठ हिंदी में लिखने के लिए कहता है।',
+  },
+  // A marked passage the request leaves out. One whole sentence per reason, so a language orders it its own way.
+  'sections.preview.omitted_one': {
+    en: '{count} marked passage is not included because {reason}.',
+    hi: '{count} चिह्नित अंश शामिल नहीं है क्योंकि {reason}।',
+  },
+  'sections.preview.omitted_many': {
+    en: '{count} marked passages are not included because {reason}.',
+    hi: '{count} चिह्नित अंश शामिल नहीं हैं क्योंकि {reason}।',
+  },
+  'sections.preview.omitted_reason.changed': {
+    en: 'its text changed after it was marked',
+    hi: 'उसका पाठ चिह्नित करने के बाद बदल गया',
+  },
+  'sections.preview.omitted_reason.unreadable': {
+    en: 'the judgment could not be read in this session',
+    hi: 'इस सत्र में निर्णय पढ़ा नहीं जा सका',
+  },
+  'sections.preview.omitted_reason.unread': {
+    en: 'it has not been read in this session. Open the Authorities tab to read it',
+    hi: 'इसे इस सत्र में पढ़ा नहीं गया। इसे पढ़ने के लिए प्राधिकार टैब खोलें',
+  },
+  'sections.preview.omitted_reason.not_permitted': {
+    en: 'the terms of use do not allow its text to be sent to a model',
+    hi: 'उपयोग की शर्तें उसका पाठ मॉडल को भेजने की अनुमति नहीं देतीं',
+  },
   'sections.preview.confirm': { en: 'Confirm and send', hi: 'पुष्टि करके भेजें' },
   'sections.preview.make_again': { en: 'Make the preview again', hi: 'पूर्वावलोकन फिर बनाएँ' },
   'sections.cancel': { en: 'Cancel', hi: 'रद्द करें' },

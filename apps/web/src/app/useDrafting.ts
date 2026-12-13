@@ -27,6 +27,7 @@ import type { DocDraftRequest, DocReviseRequest } from '@arzi/core/apiNext';
 import { V1_DOC_TYPES } from '@arzi/core/apiNext';
 import type { DocTypeDefinition, DocTypeId, SectionKey } from '@arzi/core/doctype';
 import { definitionFor } from '@arzi/core/buildDocument';
+import { withDateFacts } from '@arzi/core/dateFacts';
 import { revisionInForce, toPromptMatter } from '@arzi/core/sections';
 import { useT } from '../i18n/language';
 import type { T } from '../contractNext';
@@ -34,6 +35,8 @@ import type {
   DraftingCore,
   DraftingDeps,
   ModelClient,
+  Omission,
+  OmissionKind,
   OutgoingBody,
   RunExtract,
   RunSection,
@@ -129,15 +132,7 @@ const extractStatus = (sent: MatterBodyV1, answer: MatterBodyV1, t: T): string =
  */
 export type PassageState = 'available' | 'changed' | 'unreadable' | 'unread' | 'not_permitted';
 
-/** Why a marked passage is not in the request, in the advocate's words. */
-const OMIT_REASON = {
-  changed: 'its text changed after it was marked',
-  unreadable: 'the judgment could not be read in this session',
-  unread: 'it has not been read in this session. Open the Authorities tab to read it',
-  not_permitted: 'the terms of use do not allow its text to be sent to a model',
-} as const;
-
-type OmitKind = keyof typeof OMIT_REASON;
+type OmitKind = OmissionKind;
 
 /** The kind of omission one marked passage answers to, from the state the resolver reported. */
 const omitKind = (state: string): OmitKind => {
@@ -156,8 +151,8 @@ export interface SendPreview {
   body: OutgoingBody<'model'>;
   /** The matter the body was built from. Any other body means the preview is out of date. */
   basedOn: MatterBodyV1;
-  /** Marked passages this body leaves out, in plain words, or null when every one is in it. */
-  omitted: string | null;
+  /** Marked passages this body leaves out, as a reason and a count for each; null when every one is in it. */
+  omitted: Omission[] | null;
 }
 
 export interface DraftingOptions {
@@ -225,11 +220,12 @@ export interface Drafting {
 }
 
 /**
- * The marked passages a request leaves out of itself, said in plain words: one sentence per reason, so
- * nothing the model was not given is passed over in silence. Null when every marked passage is in it.
+ * The marked passages a request leaves out of itself, as a reason and a count for each: nothing the model was not
+ * given is passed over in silence, and the preview says it in whichever language the advocate is reading. Null when
+ * every marked passage is in the request.
  */
-const omittedText = (m: MatterBodyV1, text: DraftingOptions['passageText'],
-  state: DraftingOptions['passageState']): string | null => {
+const omittedReasons = (m: MatterBodyV1, text: DraftingOptions['passageText'],
+  state: DraftingOptions['passageState']): Omission[] | null => {
   const counts: Record<OmitKind, number> = { changed: 0, unreadable: 0, unread: 0, not_permitted: 0 };
   for (const entry of m.authorities) {
     for (const passage of entry.passages) {
@@ -238,13 +234,11 @@ const omittedText = (m: MatterBodyV1, text: DraftingOptions['passageText'],
       counts[omitKind(read)] += 1;
     }
   }
-  const parts = (['changed', 'unreadable', 'not_permitted', 'unread'] as const)
+  // One reason for each kind that has a passage, in a fixed order, so the line reads the same way every time.
+  const out = (['changed', 'unreadable', 'not_permitted', 'unread'] as const)
     .filter((kind) => counts[kind] > 0)
-    .map((kind) => {
-      const n = counts[kind];
-      return `${n} marked passage${n === 1 ? ' is' : 's are'} not included because ${OMIT_REASON[kind]}`;
-    });
-  return parts.length === 0 ? null : `${parts.join('. ')}.`;
+    .map((kind) => ({ kind, count: counts[kind] }));
+  return out.length === 0 ? null : out;
 };
 
 /** One section of a document type after version 1, as a request carries it: its own key and its paragraphs. */
@@ -298,8 +292,10 @@ export const buildDocRequest = (i: { matter: MatterBodyV1; matterId: string; doc
     throw new Error(`a sworn section needs a basis for every paragraph: ${[...adopted, ...own].join(', ')}`);
   }
   const base: DocDraftRequest = { task: 'draft_section', matterId: i.matterId, requestId: i.requestId,
-    docType: i.docType, sectionId: i.sectionId, matter: toPromptMatter(i.matter), context,
-    authorities: authoritiesFor(i.matter, i.passageText) };
+    docType: i.docType, sectionId: i.sectionId, matter: toPromptMatter(withDateFacts(i.matter, definition)), context,
+    authorities: authoritiesFor(i.matter, i.passageText) }
+  // A Hindi draft asks for the text in Hindi; an English one carries no language field at all, so its body is as it was.
+  if (i.matter.draftLanguage === 'hi') base.language = 'hi';
   // A revision needs both an instruction and a current draft to revise; otherwise this is a fresh draft.
   if (i.instruction === null || current === null) return base;
   return { ...base, task: 'revise_section', current, instruction: i.instruction };
@@ -379,7 +375,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     }
     setError(null);
     setPreview({ sectionId, instruction, json: built.body.json, body: built.body, basedOn,
-      omitted: omittedText(basedOn, passageText, passageState) });
+      omitted: omittedReasons(basedOn, passageText, passageState) });
   }, [core, deps, requestOf, passageText, passageState, t]);
 
   const generate = useCallback((sectionId: ModelSectionId): void => showPreview(sectionId, null), [showPreview]);
@@ -470,6 +466,8 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
         instruction: sending.instruction,
         template,
         passageText,
+        // The dates the advocate entered stand behind a paragraph only for the type they were entered under.
+        docType: chosenDocType ?? sending.basedOn.docTypeId,
         body: sending.body,
       }, depsOf());
     } catch {
@@ -529,7 +527,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       setError(result.message === '' ? t(SECTION_FAILED) : result.message);
     }
   }, [preview, previewStale, runSectionFn, matterId, template, passageText, depsOf, deps, core, editLine, lineOf,
-    refreshMe, stopped, instructionMoved, requestOf, t]);
+    refreshMe, stopped, instructionMoved, requestOf, chosenDocType, t]);
 
   const extract = useCallback(async (): Promise<void> => {
     setStatus(null);
