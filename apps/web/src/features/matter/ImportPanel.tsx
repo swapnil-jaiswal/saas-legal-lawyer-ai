@@ -5,6 +5,7 @@
 import { useId, useState } from 'react';
 import type { ChangeEvent, CSSProperties, FC } from 'react';
 import type { ImportPanelProps } from '../../contract45';
+import { useT } from '../../i18n/language';
 
 const sectionStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', minWidth: 0 };
 
@@ -40,6 +41,8 @@ const buttonStyle: CSSProperties = {
 
 const questionStyle: CSSProperties = { ...sectionStyle, marginTop: 16 };
 
+// The same words the screen shows, kept for the pieces that name the notice without rendering the panel. The screen
+// takes the text from the catalogue in the interface language instead.
 export const PDF_NOT_STORED =
   'The app does not keep the PDF. It adds a line to the list of annexures; attach the file yourself when you file.';
 
@@ -64,6 +67,7 @@ export const ImportPanel: FC<ImportPanelProps> = ({
     question: useId(),
     questionHint: useId(),
   };
+  const t = useT();
   const [pasted, setPasted] = useState('');
 
   const importPasted = (): void => {
@@ -82,15 +86,12 @@ export const ImportPanel: FC<ImportPanelProps> = ({
 
   return (
     <section style={sectionStyle} aria-labelledby={ids.heading}>
-      <h2 id={ids.heading}>Import text</h2>
-      <p>
-        Paste the text of an order, or choose a file. The file stays on this computer and is not sent
-        anywhere. A .pdf file is listed as an annexure but is never read, so its text still has to be pasted.
-      </p>
+      <h2 id={ids.heading}>{t('annexures.import.heading')}</h2>
+      <p>{t('annexures.import.intro')}</p>
 
       <div style={{ boxSizing: 'border-box', maxWidth: '100%', marginBottom: 16 }}>
         <label style={labelStyle} htmlFor={ids.paste}>
-          Paste text
+          {t('annexures.import.paste_label')}
         </label>
         <textarea
           id={ids.paste}
@@ -100,7 +101,7 @@ export const ImportPanel: FC<ImportPanelProps> = ({
           onChange={(event) => setPasted(event.target.value)}
         />
         <span id={ids.pasteHint} style={{ display: 'block', fontSize: 13, marginTop: 4 }}>
-          Blank space on its own is not imported.
+          {t('annexures.import.paste_hint')}
         </span>
         <div style={actionRowStyle}>
           <button
@@ -110,14 +111,14 @@ export const ImportPanel: FC<ImportPanelProps> = ({
             disabled={busy || pending}
             onClick={importPasted}
           >
-            Import pasted text
+            {t('annexures.import.import_pasted')}
           </button>
         </div>
       </div>
 
       <div style={{ boxSizing: 'border-box', maxWidth: '100%' }}>
         <label style={labelStyle} htmlFor={ids.file}>
-          Choose a file
+          {t('annexures.import.choose_file')}
         </label>
         <input
           id={ids.file}
@@ -129,7 +130,7 @@ export const ImportPanel: FC<ImportPanelProps> = ({
           onChange={pickFile}
         />
         <span id={ids.fileHint} style={{ display: 'block', fontSize: 13, marginTop: 4 }}>
-          Accepted types: {accept.join(', ')}.
+          {t('annexures.import.accepted_types', { types: accept.join(', ') })}
         </span>
       </div>
 
@@ -148,20 +149,20 @@ export const ImportPanel: FC<ImportPanelProps> = ({
       {pending ? (
         <div style={questionStyle} role="group" aria-labelledby={ids.question} aria-describedby={ids.questionHint}>
           <h3 id={ids.question} style={{ fontSize: 16, margin: '0 0 4px' }}>
-            Text waiting
+            {t('annexures.import.waiting_heading')}
           </h3>
           <p id={ids.questionHint} style={{ margin: '0 0 8px' }}>
-            Keep the imported text, or discard it and go back to what was there before? The next text can be read after that.
+            {t('annexures.import.waiting_hint')}
           </p>
           {lastResult !== null && lastResult.annexure !== null ? (
-            <p style={{ margin: '0 0 8px' }}>{PDF_NOT_STORED}</p>
+            <p style={{ margin: '0 0 8px' }}>{t('annexures.import.pdf_not_stored')}</p>
           ) : null}
           <div style={actionRowStyle}>
             <button type="button" style={buttonStyle} disabled={busy} onClick={() => onResolvePending(true)}>
-              Keep imported text
+              {t('annexures.import.keep')}
             </button>
             <button type="button" style={buttonStyle} disabled={busy} onClick={() => onResolvePending(false)}>
-              Discard imported text
+              {t('annexures.import.discard')}
             </button>
           </div>
         </div>

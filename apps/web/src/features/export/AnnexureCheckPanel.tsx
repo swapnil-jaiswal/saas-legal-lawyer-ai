@@ -6,9 +6,13 @@
 import { useId } from 'react';
 import type { CSSProperties, FC } from 'react';
 import type { AnnexureCheckPanelProps } from '../../contract45';
+import type { T } from '../../contractNext';
+import { useT } from '../../i18n/language';
 
-/** Severity shown as a word, so the mark does not rest on colour. */
-const severityText = (severity: 'stop' | 'fix'): string => (severity === 'stop' ? 'Stop' : 'Fix');
+/** Severity shown as a word, so the mark does not rest on colour. Looked up while rendering, in the interface language. */
+const severityKey = (severity: 'stop' | 'fix'): string =>
+  (severity === 'stop' ? 'annexures.check.severity_stop' : 'annexures.check.severity_fix');
+const severityText = (t: T, severity: 'stop' | 'fix'): string => t(severityKey(severity));
 
 const headingStyle: CSSProperties = { fontSize: 15, margin: '0 0 8px' };
 
@@ -65,6 +69,7 @@ export const AnnexureCheckPanel: FC<AnnexureCheckPanelProps> = ({
   defects,
   onOpenAnnexures,
 }: AnnexureCheckPanelProps) => {
+  const t = useT();
   const prefix = useId();
   const checkHeadingId = `${prefix}-check`;
   const defectsHeadingId = `${prefix}-defects`;
@@ -73,24 +78,24 @@ export const AnnexureCheckPanel: FC<AnnexureCheckPanelProps> = ({
     <div style={{ boxSizing: 'border-box', maxWidth: '100%' }}>
       <section aria-labelledby={checkHeadingId}>
         <h2 id={checkHeadingId} style={headingStyle}>
-          Annexure check
+          {t('annexures.check.heading')}
         </h2>
 
         {report.items.length === 0 ? (
-          <p style={{ margin: '0 0 8px', fontSize: 14 }}>No annexures to check.</p>
+          <p style={{ margin: '0 0 8px', fontSize: 14 }}>{t('annexures.check.empty')}</p>
         ) : (
           <div style={scrollStyle}>
             <table aria-labelledby={checkHeadingId} style={tableStyle}>
               <thead>
                 <tr>
                   <th scope="col" style={cellStyle}>
-                    Annexure
+                    {t('annexures.check.col_annexure')}
                   </th>
                   <th scope="col" style={cellStyle}>
-                    Status
+                    {t('annexures.check.col_status')}
                   </th>
                   <th scope="col" style={cellStyle}>
-                    Query
+                    {t('annexures.check.col_query')}
                   </th>
                 </tr>
               </thead>
@@ -108,21 +113,21 @@ export const AnnexureCheckPanel: FC<AnnexureCheckPanelProps> = ({
         )}
 
         <button type="button" style={buttonStyle} onClick={onOpenAnnexures}>
-          Open annexures
+          {t('annexures.check.open')}
         </button>
       </section>
 
       {defects.length > 0 ? (
         <section aria-labelledby={defectsHeadingId} style={{ marginTop: 20 }}>
           <h3 id={defectsHeadingId} style={headingStyle}>
-            Registry defects
+            {t('annexures.check.defects')}
           </h3>
           <ul aria-labelledby={defectsHeadingId} style={listStyle}>
             {defects.map((check) => (
               <li key={check.id} style={listItemStyle}>
                 <p style={questionStyle}>{check.question}</p>
                 <p style={lookAtStyle}>{check.lookAt}</p>
-                <span style={severityStyle}>{severityText(check.severity)}</span>
+                <span style={severityStyle}>{severityText(t, check.severity)}</span>
               </li>
             ))}
           </ul>

@@ -8,6 +8,8 @@ import { formatNumber } from '@arzi/core/numbering';
 import { annexureLabelMaker, numberAnnexures, renumberInOrder } from '@arzi/core/annexures';
 import type { AnnexureReference } from '@arzi/core/annexures';
 import type { AnnexureListProps } from '../../contract';
+import type { T } from '../../contractNext';
+import { useT } from '../../i18n/language';
 
 const listStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, maxWidth: '100%' };
 
@@ -53,9 +55,12 @@ const newAnnexureId = (): string => {
   return `annexure-${Date.now().toString(36)}-${sequence.toString(36)}`;
 };
 
-// An empty label: the text speaks of an annexure, and its number could not be read.
-const place = (reference: AnnexureReference): string =>
-  reference.label === '' ? `An annexure is mentioned in ${reference.place}` : `${reference.label} is named in ${reference.place}`;
+// An empty label: the text speaks of an annexure, and its number could not be read. The label and the place are data:
+// they go into the sentence as written and are never looked up as words of the interface.
+const place = (t: T, reference: AnnexureReference): string =>
+  reference.label === ''
+    ? t('annexures.list.place_unnamed', { place: reference.place })
+    : t('annexures.list.place_named', { label: reference.label, place: reference.place });
 
 interface AnnexureRowProps {
   annexure: Annexure;
@@ -68,6 +73,7 @@ interface AnnexureRowProps {
 
 const AnnexureRow = ({ annexure, canMoveUp, canMoveDown, onPatch, onMove, onRemove }: AnnexureRowProps) => {
   const fieldId = useId();
+  const t = useT();
 
   return (
     <li style={cardStyle}>
@@ -75,7 +81,7 @@ const AnnexureRow = ({ annexure, canMoveUp, canMoveDown, onPatch, onMove, onRemo
 
       <div style={fieldStyle}>
         <label style={labelStyle} htmlFor={`${fieldId}-description`}>
-          Description
+          {t('annexures.list.description')}
         </label>
         <input
           id={`${fieldId}-description`}
@@ -88,7 +94,7 @@ const AnnexureRow = ({ annexure, canMoveUp, canMoveDown, onPatch, onMove, onRemo
 
       <div style={fieldStyle}>
         <label style={labelStyle} htmlFor={`${fieldId}-date`}>
-          Date
+          {t('annexures.list.date')}
         </label>
         <input
           id={`${fieldId}-date`}
@@ -107,7 +113,7 @@ const AnnexureRow = ({ annexure, canMoveUp, canMoveDown, onPatch, onMove, onRemo
           onChange={(event) => onPatch({ attached: event.target.checked })}
         />
         <label style={{ ...labelStyle, marginBottom: 0, display: 'inline-flex', alignItems: 'center', minHeight: 44 }} htmlFor={`${fieldId}-attached`}>
-          Attached
+          {t('annexures.list.attached')}
         </label>
       </div>
 
@@ -119,19 +125,19 @@ const AnnexureRow = ({ annexure, canMoveUp, canMoveDown, onPatch, onMove, onRemo
           onChange={(event) => onPatch({ scanned: event.target.checked })}
         />
         <label style={{ ...labelStyle, marginBottom: 0, display: 'inline-flex', alignItems: 'center', minHeight: 44 }} htmlFor={`${fieldId}-scanned`}>
-          Scanned
+          {t('annexures.list.scanned')}
         </label>
       </div>
 
       <div style={buttonRowStyle}>
         <button type="button" style={buttonStyle} disabled={!canMoveUp} onClick={() => onMove(-1)}>
-          Move up
+          {t('annexures.list.move_up')}
         </button>
         <button type="button" style={buttonStyle} disabled={!canMoveDown} onClick={() => onMove(1)}>
-          Move down
+          {t('annexures.list.move_down')}
         </button>
         <button type="button" style={buttonStyle} onClick={onRemove}>
-          Remove
+          {t('annexures.list.remove')}
         </button>
       </div>
     </li>
@@ -141,21 +147,24 @@ const AnnexureRow = ({ annexure, canMoveUp, canMoveDown, onPatch, onMove, onRemo
 // The places a text in force refers to an annexure, so the advocate can correct them by hand before a renumber.
 // The places are shown, never rewritten: only the advocate may change a sentence in the draft.
 const Places = ({ references, heading, note }: { references: readonly AnnexureReference[];
-  heading: string; note: string }) => (
-  <div style={{ boxSizing: 'border-box', maxWidth: '100%' }} aria-label={heading}>
-    <p style={noteStyle}>
-      <strong>{heading}</strong>
-    </p>
-    {references.length === 0 ? null : (
-      <ul style={placeListStyle}>
-        {references.map((reference) => (
-          <li key={`${reference.sectionId}-${reference.paragraphId}-${reference.label}`}>{place(reference)}</li>
-        ))}
-      </ul>
-    )}
-    <p style={noteStyle}>{note}</p>
-  </div>
-);
+  heading: string; note: string }) => {
+  const t = useT();
+  return (
+    <div style={{ boxSizing: 'border-box', maxWidth: '100%' }} aria-label={heading}>
+      <p style={noteStyle}>
+        <strong>{heading}</strong>
+      </p>
+      {references.length === 0 ? null : (
+        <ul style={placeListStyle}>
+          {references.map((reference) => (
+            <li key={`${reference.sectionId}-${reference.paragraphId}-${reference.label}`}>{place(t, reference)}</li>
+          ))}
+        </ul>
+      )}
+      <p style={noteStyle}>{note}</p>
+    </div>
+  );
+};
 
 // Props the workspace passes on top of the contract: the places a text refers to an annexure. Optional, so the list
 // still works where no text is at hand.
@@ -165,6 +174,7 @@ export interface AnnexureListReferencesProps { references?: readonly AnnexureRef
   onChange(annexures: Annexure[], numberedAgain?: boolean): void }
 
 export const AnnexureList = ({ annexures, onChange, template, references = [], used = 0 }: Omit<AnnexureListProps, 'onChange'> & AnnexureListReferencesProps) => {
+  const t = useT();
   // The first press of "Number again in this order" only shows the sentences to correct; the second press renumbers.
   const [askedOnce, setAskedOnce] = useState(false);
   // The places whose number now belongs to another annexure than before, kept here rather than in the matter.
@@ -215,7 +225,7 @@ export const AnnexureList = ({ annexures, onChange, template, references = [], u
   return (
     <div style={{ boxSizing: 'border-box', maxWidth: '100%' }}>
       {annexures.length === 0 ? (
-        <p style={{ margin: '0 0 8px', color: '#666' }}>No annexures yet</p>
+        <p style={{ margin: '0 0 8px', color: '#666' }}>{t('annexures.list.empty')}</p>
       ) : (
         <ul style={listStyle}>
           {annexures.map((annexure, index) => (
@@ -232,16 +242,16 @@ export const AnnexureList = ({ annexures, onChange, template, references = [], u
         </ul>
       )}
       <button type="button" style={buttonStyle} onClick={add}>
-        Add annexure
+        {t('annexures.list.add')}
       </button>
 
       {labelsInForce ? (
-        <p style={noteStyle}>The numbers stay as they are, because the text refers to them.</p>
+        <p style={noteStyle}>{t('annexures.list.labels_in_force')}</p>
       ) : null}
 
       {numbering.differs ? (
         <button type="button" style={buttonStyle} onClick={numberAgain}>
-          Number again in this order
+          {t('annexures.list.number_again')}
         </button>
       ) : null}
 
@@ -249,17 +259,17 @@ export const AnnexureList = ({ annexures, onChange, template, references = [], u
         <Places
           references={references}
           heading={references.length === 0
-            ? 'No text was found that names an annexure. Read the draft for one yourself first.'
-            : 'The text refers to these places. Correct those sentences yourself first.'}
-          note="Then press “Number again in this order” a second time to number the list in this order."
+            ? t('annexures.list.places_none')
+            : t('annexures.list.places_heading')}
+          note={t('annexures.list.places_note')}
         />
       ) : null}
 
       {toCheck.length > 0 ? (
         <Places
           references={toCheck}
-          heading="These places must be checked: their number now belongs to another annexure."
-          note="The draft still prints the old wording. Read each sentence and correct it before the draft is downloaded."
+          heading={t('annexures.list.check_heading')}
+          note={t('annexures.list.check_note')}
         />
       ) : null}
     </div>
