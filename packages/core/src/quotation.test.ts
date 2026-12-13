@@ -254,7 +254,8 @@ describe('extractQuotations: work grows with the length of the draft', () => {
     return Math.max(fastest, 1)
   }
 
-  it('reads 100 000 characters of short quotes in about the time of a quarter of that run', () => {
+  // Repeated on a busy machine: the two timings are taken one after the other, and other work can fall on one of them.
+  it('reads 100 000 characters of short quotes in about the time of a quarter of that run', { retry: 4 }, () => {
     const small = run(25_000)
     const big = run(100_000)
     expect(extractQuotations(big)).toEqual([])

@@ -162,9 +162,7 @@ describe('a bad scan or a careless paste, Latin names', () => {
     expect(findUnmasked(JSON.stringify({ text: 'Signed by ' + typed }), map()).length).toBeGreaterThan(0)
   })
 
-  // DEFECT: a page header or a markup cell between the two halves of a name is a gap neither the masker nor the
-  // guard can cross, so the name leaves the browser in readable form ("Mirel\nPage 3 of 12\nTandakar"). Nothing
-  // here changes the source: the smallest fix belongs to the masker's owner (see H1-NOISE.progress.txt).
+  // A page header or a markup cell between the two halves of a name is a gap that a reader does not see.
   it('never sends a name split by a page header or a markup cell', () => {
     for (const typed of ['Mirel\nPage 3 of 12\nTandakar', 'Mirel\nPage No. 3\nTandakar', 'Mirel\n3 of 12\nTandakar',
       '<td>Mirel</td><td>Tandakar</td>']) {

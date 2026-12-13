@@ -676,74 +676,6 @@
                 <w:b/>
               </w:rPr>
               <w:t>
-                Made-up Advocate
-              </w:t>
-            </w:r>
-          </w:p>
-        </w:tc>
-        <w:tc>
-          <w:tcPr>
-            <w:tcW w:w="750" w:type="pct"/>
-          </w:tcPr>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Cell"/>
-              <w:jc w:val="center"/>
-            </w:pPr>
-          </w:p>
-        </w:tc>
-        <w:tc>
-          <w:tcPr>
-            <w:tcW w:w="1000" w:type="pct"/>
-          </w:tcPr>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Cell"/>
-              <w:jc w:val="center"/>
-            </w:pPr>
-            <w:fldSimple w:instr=" PAGEREF advocate_block_start \h ">
-              <w:r>
-                <w:t xml:space="preserve">
-                </w:t>
-              </w:r>
-            </w:fldSimple>
-          </w:p>
-        </w:tc>
-      </w:tr>
-      <w:tr>
-        <w:tc>
-          <w:tcPr>
-            <w:tcW w:w="500" w:type="pct"/>
-          </w:tcPr>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Cell"/>
-              <w:jc w:val="center"/>
-            </w:pPr>
-            <w:r>
-              <w:rPr>
-                <w:b/>
-              </w:rPr>
-              <w:t>
-                10
-              </w:t>
-            </w:r>
-          </w:p>
-        </w:tc>
-        <w:tc>
-          <w:tcPr>
-            <w:tcW w:w="2750" w:type="pct"/>
-          </w:tcPr>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Cell"/>
-              <w:jc w:val="left"/>
-            </w:pPr>
-            <w:r>
-              <w:rPr>
-                <w:b/>
-              </w:rPr>
-              <w:t>
                 Made-up licence 41 of 2098
               </w:t>
             </w:r>
@@ -795,7 +727,7 @@
                 <w:b/>
               </w:rPr>
               <w:t>
-                11
+                10
               </w:t>
             </w:r>
           </w:p>
@@ -865,7 +797,7 @@
                 <w:b/>
               </w:rPr>
               <w:t>
-                12
+                11
               </w:t>
             </w:r>
           </w:p>
@@ -935,7 +867,7 @@
                 <w:b/>
               </w:rPr>
               <w:t>
-                13
+                12
               </w:t>
             </w:r>
           </w:p>
@@ -1826,7 +1758,7 @@
       <w:bookmarkStart w:id="8" w:name="facts_fp_1"/>
       <w:r>
         <w:t xml:space="preserve">
-          1
+          1.
         </w:t>
       </w:r>
       <w:r>
@@ -1846,7 +1778,7 @@
       <w:bookmarkStart w:id="9" w:name="facts_fp_2"/>
       <w:r>
         <w:t xml:space="preserve">
-          2
+          2.
         </w:t>
       </w:r>
       <w:r>
@@ -1866,7 +1798,7 @@
       <w:bookmarkStart w:id="10" w:name="facts_fp_3"/>
       <w:r>
         <w:t xml:space="preserve">
-          3
+          3.
         </w:t>
       </w:r>
       <w:r>
@@ -1886,7 +1818,7 @@
       <w:bookmarkStart w:id="11" w:name="facts_fp_4"/>
       <w:r>
         <w:t xml:space="preserve">
-          4
+          4.
         </w:t>
       </w:r>
       <w:r>
@@ -1906,7 +1838,7 @@
       <w:bookmarkStart w:id="12" w:name="facts_fp_5"/>
       <w:r>
         <w:t xml:space="preserve">
-          5
+          5.
         </w:t>
       </w:r>
       <w:r>
@@ -1926,7 +1858,7 @@
       <w:bookmarkStart w:id="13" w:name="facts_fp_6"/>
       <w:r>
         <w:t xml:space="preserve">
-          6
+          6.
         </w:t>
       </w:r>
       <w:r>
@@ -1946,7 +1878,7 @@
       <w:bookmarkStart w:id="14" w:name="facts_fp_7"/>
       <w:r>
         <w:t xml:space="preserve">
-          7
+          7.
         </w:t>
       </w:r>
       <w:r>
@@ -1966,7 +1898,7 @@
       <w:bookmarkStart w:id="15" w:name="facts_fp_8"/>
       <w:r>
         <w:t xml:space="preserve">
-          8
+          8.
         </w:t>
       </w:r>
       <w:r>
@@ -1986,7 +1918,7 @@
       <w:bookmarkStart w:id="16" w:name="facts_fp_9"/>
       <w:r>
         <w:t xml:space="preserve">
-          9
+          9.
         </w:t>
       </w:r>
       <w:r>
@@ -2006,7 +1938,7 @@
       <w:bookmarkStart w:id="17" w:name="facts_fp_10"/>
       <w:r>
         <w:t xml:space="preserve">
-          10
+          10.
         </w:t>
       </w:r>
       <w:r>
@@ -2026,7 +1958,7 @@
       <w:bookmarkStart w:id="18" w:name="facts_fp_11"/>
       <w:r>
         <w:t xml:space="preserve">
-          11
+          11.
         </w:t>
       </w:r>
       <w:r>
@@ -2046,7 +1978,7 @@
       <w:bookmarkStart w:id="19" w:name="facts_fp_12"/>
       <w:r>
         <w:t xml:space="preserve">
-          12
+          12.
         </w:t>
       </w:r>
       <w:r>
@@ -2081,7 +2013,7 @@
       <w:bookmarkStart w:id="21" w:name="grounds_gp1"/>
       <w:r>
         <w:t xml:space="preserve">
-          A
+          A.
         </w:t>
       </w:r>
       <w:r>
@@ -2101,7 +2033,7 @@
       <w:bookmarkStart w:id="22" w:name="grounds_gp2"/>
       <w:r>
         <w:t xml:space="preserve">
-          B
+          B.
         </w:t>
       </w:r>
       <w:r>
@@ -2121,7 +2053,7 @@
       <w:bookmarkStart w:id="23" w:name="grounds_gp3"/>
       <w:r>
         <w:t xml:space="preserve">
-          C
+          C.
         </w:t>
       </w:r>
       <w:r>
@@ -2141,7 +2073,7 @@
       <w:bookmarkStart w:id="24" w:name="grounds_gp4"/>
       <w:r>
         <w:t xml:space="preserve">
-          D
+          D.
         </w:t>
       </w:r>
       <w:r>
@@ -2161,7 +2093,7 @@
       <w:bookmarkStart w:id="25" w:name="grounds_gp5"/>
       <w:r>
         <w:t xml:space="preserve">
-          E
+          E.
         </w:t>
       </w:r>
       <w:r>
@@ -2181,7 +2113,7 @@
       <w:bookmarkStart w:id="26" w:name="grounds_gp6"/>
       <w:r>
         <w:t xml:space="preserve">
-          F
+          F.
         </w:t>
       </w:r>
       <w:r>
@@ -2201,7 +2133,7 @@
       <w:bookmarkStart w:id="27" w:name="grounds_gp7"/>
       <w:r>
         <w:t xml:space="preserve">
-          G
+          G.
         </w:t>
       </w:r>
       <w:r>
@@ -2221,7 +2153,7 @@
       <w:bookmarkStart w:id="28" w:name="grounds_gp8"/>
       <w:r>
         <w:t xml:space="preserve">
-          H
+          H.
         </w:t>
       </w:r>
       <w:r>
@@ -2256,7 +2188,7 @@
       <w:bookmarkStart w:id="30" w:name="prayer_pp_1"/>
       <w:r>
         <w:t xml:space="preserve">
-          a
+          (a)
         </w:t>
       </w:r>
       <w:r>
@@ -2276,7 +2208,7 @@
       <w:bookmarkStart w:id="31" w:name="prayer_pp_2"/>
       <w:r>
         <w:t xml:space="preserve">
-          b
+          (b)
         </w:t>
       </w:r>
       <w:r>
@@ -2296,7 +2228,7 @@
       <w:bookmarkStart w:id="32" w:name="prayer_pp_3"/>
       <w:r>
         <w:t xml:space="preserve">
-          c
+          (c)
         </w:t>
       </w:r>
       <w:r>
@@ -2331,7 +2263,7 @@
       <w:bookmarkStart w:id="34" w:name="affidavit_ap_1"/>
       <w:r>
         <w:t xml:space="preserve">
-          1
+          1.
         </w:t>
       </w:r>
       <w:r>
@@ -2351,7 +2283,7 @@
       <w:bookmarkStart w:id="35" w:name="affidavit_ap_2"/>
       <w:r>
         <w:t xml:space="preserve">
-          2
+          2.
         </w:t>
       </w:r>
       <w:r>
@@ -2371,7 +2303,7 @@
       <w:bookmarkStart w:id="36" w:name="affidavit_ap_3"/>
       <w:r>
         <w:t xml:space="preserve">
-          3
+          3.
         </w:t>
       </w:r>
       <w:r>

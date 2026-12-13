@@ -472,74 +472,6 @@
                 <w:b/>
               </w:rPr>
               <w:t>
-                __________
-              </w:t>
-            </w:r>
-          </w:p>
-        </w:tc>
-        <w:tc>
-          <w:tcPr>
-            <w:tcW w:w="750" w:type="pct"/>
-          </w:tcPr>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Cell"/>
-              <w:jc w:val="center"/>
-            </w:pPr>
-          </w:p>
-        </w:tc>
-        <w:tc>
-          <w:tcPr>
-            <w:tcW w:w="1000" w:type="pct"/>
-          </w:tcPr>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Cell"/>
-              <w:jc w:val="center"/>
-            </w:pPr>
-            <w:fldSimple w:instr=" PAGEREF advocate_block_start \h ">
-              <w:r>
-                <w:t xml:space="preserve">
-                </w:t>
-              </w:r>
-            </w:fldSimple>
-          </w:p>
-        </w:tc>
-      </w:tr>
-      <w:tr>
-        <w:tc>
-          <w:tcPr>
-            <w:tcW w:w="500" w:type="pct"/>
-          </w:tcPr>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Cell"/>
-              <w:jc w:val="center"/>
-            </w:pPr>
-            <w:r>
-              <w:rPr>
-                <w:b/>
-              </w:rPr>
-              <w:t>
-                7
-              </w:t>
-            </w:r>
-          </w:p>
-        </w:tc>
-        <w:tc>
-          <w:tcPr>
-            <w:tcW w:w="2750" w:type="pct"/>
-          </w:tcPr>
-          <w:p>
-            <w:pPr>
-              <w:pStyle w:val="Cell"/>
-              <w:jc w:val="left"/>
-            </w:pPr>
-            <w:r>
-              <w:rPr>
-                <w:b/>
-              </w:rPr>
-              <w:t>
                 Made-up cancellation order
               </w:t>
             </w:r>
@@ -591,7 +523,7 @@
                 <w:b/>
               </w:rPr>
               <w:t>
-                8
+                7
               </w:t>
             </w:r>
           </w:p>
@@ -869,7 +801,7 @@
       <w:bookmarkStart w:id="5" w:name="facts_fp_1"/>
       <w:r>
         <w:t xml:space="preserve">
-          1
+          1.
         </w:t>
       </w:r>
       <w:r>
@@ -889,7 +821,7 @@
       <w:bookmarkStart w:id="6" w:name="facts_fp_2"/>
       <w:r>
         <w:t xml:space="preserve">
-          2
+          2.
         </w:t>
       </w:r>
       <w:r>
@@ -924,7 +856,7 @@
       <w:bookmarkStart w:id="8" w:name="affidavit_ap_1"/>
       <w:r>
         <w:t xml:space="preserve">
-          1
+          1.
         </w:t>
       </w:r>
       <w:r>

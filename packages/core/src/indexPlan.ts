@@ -12,8 +12,9 @@ const WORD_CHAR = /[A-Za-z0-9_]/;
 const WORD_SAFE = /^[A-Za-z][A-Za-z0-9_]{0,39}$/;
 const FALLBACK_SEED = 'bm';
 
-// Structural parts that are never listed in the index: the head of the file and the index itself.
-const UNLISTED_PARTS: ReadonlySet<string> = new Set(['cause_title', 'index']);
+// Structural parts that are never listed in the index: the head of the file, the index itself and the signature of the
+// advocate, which has no title and printed a blank line as its description.
+const UNLISTED_PARTS: ReadonlySet<string> = new Set(['cause_title', 'index', 'advocate_block']);
 
 const baseName = (seed: string): string => {
   let out = '';

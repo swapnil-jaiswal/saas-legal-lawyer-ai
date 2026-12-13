@@ -17,7 +17,7 @@ Open "Drafts" and fill the new draft form: a title you will recognise later and 
 
 ## 3. Put in the order and the facts
 
-Paste the text of the impugned order and the bare facts, or attach the file. The app reads typed Word and PDF files. A scanned page is listed as an annexure and not read, so look at that page yourself.
+Paste the text of the impugned order and the bare facts, or attach the file. The app reads typed Word (.docx) and text (.txt) files. A PDF is added to the annexure list, but the app does not read it and does not keep the file: paste the text you need, and keep the PDF yourself.
 
 Then answer the short interview. It covers territorial jurisdiction, maintainability and the alternative remedy, delay, earlier proceedings, the parties who must be joined, urgency and the deponent's authority. A full form stays available if you would rather type everything at once.
 
@@ -31,13 +31,14 @@ For the authorities, add each judgment to the matter's list by searching inside 
 
 ## 5. Check the lists, then download
 
-Before a file is written, the app shows three lists.
+Before a file is written, the app shows these lists.
 
 - The annexure check: which annexures are referred to, which are attached, which are missing and a question for each gap.
 - The registry-defect checklist, when the owner has supplied one.
+- The sections that have no text yet and the case details that are empty. An empty detail prints a blank line.
 - The format values that are not yet confirmed. These are the template's own marks; they are a to-do list for the owner and the lawyer, not a fault in your draft.
 
-Gaps in those lists are warnings to read. The download itself is held back while a citation is still unconfirmed, while a sworn statement has no basis in the facts you gave, while an import is half done, or while the template cannot be read.
+Gaps in those lists are warnings to read. The download itself is held back while a citation is still unconfirmed, while a sworn statement has no basis in the facts you gave, while an import is half done, when a section points at a saved version that is no longer there, or while the template cannot be read.
 
 When nothing holds it back, download the Word file. It is built in this browser and saved to your downloads folder. No draft, name or file name is sent anywhere to make it.
 
