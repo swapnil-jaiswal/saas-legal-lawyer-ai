@@ -1,8 +1,8 @@
 // A hostile look at every document type after version 1: the text of the matter that the file prints, the download
 // gate that must see the same text, the date fields, the sworn sections, the backup and the long draft. Every string
 // here is invented (Zorvan Quillfeather, Mirel Tandakar, Rovan Selk) and the only address is advocate@example.com.
-// Nothing in this file changes the product: a check that fails records a defect in the progress file, and its test
-// stays here as `it.fails` with the proof beside it.
+// Nothing in this file changes the product: a fault the file prints that the gate does not read is a red test, and the
+// fault is fixed in the code rather than excused here.
 import { describe, expect, it } from 'vitest';
 import { ALL_DEFINITIONS } from './doctypes';
 import type { DocTypeDefinition } from './doctype';
@@ -275,30 +275,42 @@ it('carries every document type through backup and restore unchanged, later fiel
   }
 });
 
-// ---- A defect this file proves: the annexure rows of a type with no index part ----------------------------
-// buildDocument.ts:392 calls indexSection(placedBody) for every type, and indexSection returns null only when the
-// template has no index (indexSection, buildDocument.ts:305-331). So the court template's index page is written into
-// a notice, an application or a pleading although the definition's own filing order holds no index part, and the
-// index lists each annexure's label and description. printedTexts (printedTexts.ts:98) reads the annexure rows only
-// when the layout holds an index, so the gate is blind to them: a citation in an annexure description reaches the
-// file and the download still says Pass. Proof: the file prints the planted text, the gate blocks on nothing.
-const indexless = ALL_DEFINITIONS.filter((d) =>
-  !resolveSlots(d).some((slot) => slot.kind === 'part' && slot.part === 'index'));
-it.fails.each(indexless.map((d) => [d.id, d] as const))(
-  'reads the annexure rows %s prints although its layout holds no index', (id, definition) => {
-    const m = matterFor(definition, LANGUAGES[0]);
-    expect(builtText(buildOf(m, id))).toContain('Invented text of annexure description.');
+// ---- the index page: printed only where the type's filing order holds an index part --------------------------
+// The index used to be printed for every type, although the filing order of an application, a notice or a pleading
+// holds no index part, and printedTexts did not read its annexure rows: a citation in an annexure description reached
+// the file and the download still said Pass. The file and the gate now take one answer (printsIndex, buildDocument.ts),
+// so a type with no index part prints no annexure row at all, and a type that does hold one prints the rows the gate
+// reads. Both halves are proved here.
+const holdsIndex = (definition: DocTypeDefinition): boolean =>
+  resolveSlots(definition).some((slot) => slot.kind === 'part' && slot.part === 'index');
+const WITH_INDEX = ALL_DEFINITIONS.filter(holdsIndex);
+const WITHOUT_INDEX = ALL_DEFINITIONS.filter((d) => !holdsIndex(d));
+// The same matter with a citation written into the annexure description, the field the index page prints.
+const citedAnnexure = (definition: DocTypeDefinition): MatterBodyV1 => {
+  const m = matterFor(definition, LANGUAGES[0]);
+  return { ...m, annexures: m.annexures.map((annexure) => ({ ...annexure, description: CITATION })) };
+};
+it.each(WITHOUT_INDEX.map((d) => [d.id, d] as const))(
+  'prints no annexure row of a %s, which its own filing order holds no index for', (id, definition) => {
+    const m = citedAnnexure(definition);
+    // The index page is where an annexure description reached the paper. With no index part in the filing order the
+    // page is not printed, so the citation never gets into the file and the gate has nothing to block on.
+    expect(builtText(buildOf(m, id))).not.toContain(CITATION);
+    expect(gateOf(m, id).items.find((item) => item.id === 'citations')?.status).toBe('pass');
+  });
+it.each(WITH_INDEX.map((d) => [d.id, d] as const))(
+  'prints the annexure rows of a %s, which holds an index, and the gate reads them', (id, definition) => {
+    const m = citedAnnexure(definition);
+    expect(builtText(buildOf(m, id))).toContain(CITATION);
     expect(gateOf(m, id).items.find((item) => item.id === 'citations')?.status).toBe('block');
   });
 
-// ---- A defect this file proves ---------------------------------------------------------------------------
-// The printed heading of a section comes from the court template by contract, and the template carries titles for
-// the nine version 1 keys only (packages/core/src/templateData/court-default.v1.json, "sectionTitles"). A section of
-// any type after version 1 therefore prints its paragraphs with no heading at all: the text of "Questions of law"
-// reaches the page directly under the paragraph above it, so the advocate cannot see where one section ends. The
-// gate cannot catch it either: no text is wrong, only the heading is missing. Proof: the section's first block is
-// not a heading for every key the template has no title for, in every type after version 1.
-it.fails('prints a heading above every model section of a type after version 1', () => {
+// ---- a heading above every model section, including the sections a type after version 1 added ---------------
+// The printed heading comes from the court template by contract, and the shipped template names titles for the nine
+// version 1 keys only. A section of a later type therefore printed its paragraphs with no heading above them, so the
+// advocate could not see where one section ended. The template's title still wins; a section the template names no
+// title for prints the title from its own definition (buildDocument.ts, headingTitle).
+it('prints a heading above every model section of a type after version 1', () => {
   const naked: string[] = [];
   for (const definition of ALL_DEFINITIONS) {
     const doc = buildOf(matterFor(definition, LANGUAGES[0]), definition.id);

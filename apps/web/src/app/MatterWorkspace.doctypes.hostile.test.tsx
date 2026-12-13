@@ -186,18 +186,12 @@ describe.each(['notice_tpa_106', 'second_appeal', 'evidence_affidavit', 'substit
   });
 
 // ---- a stored body of every type, read and written back ---------------------------------------------------
-// A defect this file proves: matterOps.ts:302 writes `sectionId = isOneOf(key, SECTION_IDS) ? key : 'facts'`, and
-// SECTION_IDS (matterOps.ts:23) lists the ten version 1 keys only. Every section of every type after version 1 is
-// therefore read back labelled 'facts': a notice's `notice_subject` draft comes back as `sectionId: 'facts'`, and the
-// save that follows writes that label over the stored one. The text stays under its own key, so nothing is lost, but
-// the field every reader of a draft trusts now names another section. Proof: bodyOf(read) differs from the stored body
-// in exactly that field. A type whose keys are all version 1 keys reads back unchanged, so its own test is strict.
-const V1_KEYS = new Set(['cause_title', 'synopsis', 'list_of_dates', 'facts', 'grounds', 'prayer', 'affidavit',
-  'verification', 'stay_application', 'stay_affidavit']);
-describe.each(ALL_DEFINITIONS.map((d) => [d.id, d] as const))('a stored body of a %s', (id, definition) => {
-  const clean = definition.sections.every((s) => V1_KEYS.has(s.key));
-  const its = clean ? it : it.fails;
-  its('is read and saved back unchanged, later fields included', () => {
+// matterOps.ts reads a section back under the key it was stored under: parseSections keeps the key when any definition
+// names it (KNOWN_SECTION_IDS) and reads a key no definition names as 'facts', as it always did. Before this, only the
+// ten version 1 keys were known, so a notice's `notice_subject` draft came back as `sectionId: 'facts'` and the save
+// that followed wrote that label over the stored one. Every type is strict here now, the version 1 types included.
+describe.each(ALL_DEFINITIONS.map((d) => [d.id] as const))('a stored body of a %s', (id) => {
+  it('is read and saved back unchanged, later fields included', () => {
     const body = { ...matterFor(id), laterField: 'saved by a later build', draftLanguage: 'hi',
       draftNumerals: 'devanagari' } as unknown as Record<string, unknown>;
     const read = readMatter(body);

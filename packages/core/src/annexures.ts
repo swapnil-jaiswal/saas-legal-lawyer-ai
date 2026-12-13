@@ -327,9 +327,9 @@ export const highestNumber = (annexures: readonly M.Annexure[], labelOf: (n: num
 // The map must reach past any list a file holds: a number it cannot read back is a number a new row may be given twice.
 const NUMBER_SCAN_TO = 2000
 
-// A label read as its words and their digits, without the "No." a template may write or leave out: a stored "Annexure 2"
-// and a template that writes "Annexure No. 2" name the same number of the same list. Letters and roman numbers are read
-// the same way, in one case and without spacing.
+// A label read as its words and their digits, without the number word a template may write or leave out: a stored
+// "Annexure 2" and a template that writes the same label with the number word "No." between them name the same number
+// of the same list. Letters and roman numbers are read the same way, in one case and without spacing.
 const numberKeyOfLabel = (label: string): string =>
   labelWords(label).filter((word) => !NUMBER_WORD.test(word)).join('')
 
@@ -365,9 +365,9 @@ export const numberAnnexures = (annexures: readonly M.Annexure[], references: re
 
   const numbers = numbersByLabel(labelOf)
   let highest = used
-  // A stored label counts whatever way the template writes it now, so a row that was written "Annexure 2" under a
-  // template that now writes "Annexure No. {n}" still holds number 2 and no new row is given it again. The stored label
-  // itself never changes here.
+  // A stored label counts whatever way the template writes it now, so a row written under an earlier label pattern
+  // still holds its number under one that now names the number word too, and no new row is given it again. The stored
+  // label itself never changes here.
   const note = (label: string): void => {
     const n = numberOfLabel(numbers, label)
     if (n !== undefined && n > highest) highest = n
