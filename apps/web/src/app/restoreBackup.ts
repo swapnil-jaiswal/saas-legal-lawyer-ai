@@ -2,7 +2,13 @@
 // read and the write, so a refused write is read again and merged onto the fresh
 // record. A draft whose conflict copy cannot be kept is left exactly as it was:
 // half a restore must never cost the advocate the copy already on this device.
+//
+// A list that names one id twice with two different drafts is refused whole before a record is written, by the same
+// rule and with the same error the file gets on the way in (duplicateDraftTitles in the core's backup.ts). The
+// second draft would otherwise be read as an older save of the first and its text would never be written. Restoring
+// a later save of the same draft listed twice is not that case: the merge brings the draft up to date.
 import type { DraftRecord, IsoDateTime } from '@arzi/core/types';
+import { duplicateDraftRefusal, duplicateDraftTitles } from '@arzi/core/backup';
 import type { MergeDraftsFn } from '@arzi/core/signatures';
 import type { DraftStore } from '../contract';
 import { editedKey } from '../sync/sync';
@@ -105,37 +111,17 @@ const restoreOne = async (remote: DraftRecord, d: RestoreDeps): Promise<OneDraft
   return giveUp();
 };
 
-/** A draft the file names twice gets an id of its own, so its text is written instead of being read
- *  as an older save of the first and dropped. */
-const ownCopy = (record: DraftRecord, newId: () => string): DraftRecord => {
-  const id = newId();
-  return {
-    schemaVersion: 1,
-    meta: { ...record.meta, id, versions: { [id]: 1 }, revision: 1 },
-    body: record.body,
-  };
-};
-
-/** Every save the earlier draft has, the later one has too: the later is a newer save of the same draft,
- *  and the merge brings the draft up to date with no text lost. */
-const holdsEverySave = (later: DraftRecord, earlier: DraftRecord): boolean =>
-  Object.entries(earlier.meta.versions).every(([device, count]) => (later.meta.versions[device] ?? 0) >= count);
-
 export const restoreBackup = async (drafts: DraftRecord[], d: RestoreDeps): Promise<RestoreOutcome> => {
   const outcome: RestoreOutcome = { imported: 0, conflictCopies: 0, failed: 0 };
 
-  // The draft that first carried each id. A file is checked for this before a restore starts, and a
-  // caller that hands records over already read gets the same care here: a later, different draft under one
-  // id would be read as an older save of the first and dropped, so it keeps its text under an id of its own.
-  // The same draft listed twice, and a later save of it, are left to the merge as before.
-  const seen = new Map<string, DraftRecord>();
+  // The file is checked for a repeated id on the way in, and a caller that hands records over already read gets the
+  // same refusal here: nothing is written before it, so no half restore is left on the device.
+  const duplicated = duplicateDraftTitles(drafts);
+  if (duplicated !== null) throw duplicateDraftRefusal(duplicated);
 
   for (const remote of drafts) {
     if (!d.isCurrent()) break;
-    const earlier = seen.get(remote.meta.id);
-    if (earlier === undefined) seen.set(remote.meta.id, remote);
-    const lostText = earlier !== undefined && !sameRecord(earlier, remote) && !holdsEverySave(remote, earlier);
-    const one = await restoreOne(lostText ? ownCopy(remote, d.newId) : remote, d);
+    const one = await restoreOne(remote, d);
     outcome.imported += one.written;
     outcome.conflictCopies += one.copies;
     if (one.failed) outcome.failed += 1;

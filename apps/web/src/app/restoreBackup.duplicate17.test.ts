@@ -18,11 +18,12 @@ const restore = (store: Parameters<typeof restoreBackup>[1]['store'], drafts: Dr
 };
 
 describe('restoreBackup, one id twice where the later record is the newer save', () => {
-  it('brings the draft up to date instead of keeping a copy of it', async () => {
-    // Input: the older save (1 save) first and the newer save (2 saves) second, which is the order an
-    //   export writes when it lists the newest last.
-    // Expected: one draft, holding the newer text, and no copy: nothing was lost, so nothing is kept twice.
-    //   (The copy is only for a record whose text the merge would otherwise never write.)
+  it('is refused by the same rule as the file, because the two records cannot be told apart', async () => {
+    // Input: the older save (1 save) first and the newer save (2 saves) second, which is the order an export
+    //   writes when it lists the newest last.
+    // Corrected by F152B point 5: the file refuses any id that carries two different records (a later save counts
+    //   as different: backup.duplicateId.test.ts holds that), and the restore now refuses the same list by the same
+    //   rule instead of merging it. Nothing is written, so nothing is lost, and the two doors agree.
     const { store, rows } = fakeStore();
     const older: DraftRecord = record(
       { id: 'd1', title: 'Invented plea', versions: { [DEVICE]: 1 }, revision: 1 },
@@ -33,13 +34,8 @@ describe('restoreBackup, one id twice where the later record is the newer save',
       { note: 'invented newer text' },
     );
 
-    const outcome = await restore(store, [older, newer]);
-
-    // Two writes to the same draft (the older save, then the newer one), so imported counts two records
-    // written; what matters is one row holding the newer text and no copy.
-    expect(outcome).toMatchObject({ imported: 2, conflictCopies: 0, failed: 0 });
-    expect(rows.size).toBe(1);
-    expect(rows.get('d1')?.body.note).toBe('invented newer text');
+    await expect(restore(store, [older, newer])).rejects.toMatchObject({ code: 'bad_format' });
+    expect(rows.size, 'nothing is written before the refusal').toBe(0);
   });
 
   it('writes nothing extra when the same draft is listed twice', async () => {

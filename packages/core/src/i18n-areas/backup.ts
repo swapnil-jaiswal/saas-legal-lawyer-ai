@@ -64,11 +64,14 @@ export const backupWords: UiCatalogue = {
     en: 'This backup was made by a newer version of Arzi. Update the app and try again.',
     hi: 'यह बैकअप Arzi के नए संस्करण से बना है। ऐप को अपडेट करके फिर कोशिश करें।',
   },
-  // A file that names one id twice with two different drafts. Nothing on the device was written.
+  // A file that names one id twice with two different drafts. Nothing on the device was written, and the sentence
+  // names the drafts it is about: {titles} is built from the advocate's own draft titles.
   'backup.error_duplicate_drafts': {
-    en: 'This file is damaged: two different drafts in it are marked as one draft. Nothing on this device was changed. Choose another backup file.',
-    hi: 'यह फ़ाइल खराब है: इसमें दो अलग मसौदे एक ही मसौदा बताए गए हैं। इस डिवाइस पर कुछ नहीं बदला। कोई दूसरी बैकअप फ़ाइल चुनें।',
+    en: 'This file is damaged: two different drafts in it are marked as one draft. They are named {titles}. Nothing on this device was changed. Choose another backup file.',
+    hi: 'यह फ़ाइल खराब है: इसमें दो अलग मसौदे एक ही मसौदा बताए गए हैं। उनके नाम {titles} हैं। इस डिवाइस पर कुछ नहीं बदला। कोई दूसरी बैकअप फ़ाइल चुनें।',
   },
+  // A draft whose title the advocate never typed, named inside the sentence above.
+  'backup.draft_without_title': { en: 'a draft with no name', hi: 'बिना नाम का मसौदा' },
   'backup.error_invalid_backup': {
     en: 'That file is not an Arzi backup. Choose a backup file and try again.',
     hi: 'यह फ़ाइल Arzi का बैकअप नहीं है। बैकअप फ़ाइल चुनकर फिर कोशिश करें।',

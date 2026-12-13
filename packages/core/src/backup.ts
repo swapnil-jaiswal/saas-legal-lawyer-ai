@@ -1,4 +1,4 @@
-import type { BackupError, BackupErrorCode, BackupFileV1, BackupPayload, DraftMeta } from './types'
+import type { BackupError, BackupErrorCode, BackupFileV1, BackupPayload, DraftMeta, DraftRecord } from './types'
 import type { DecryptBackupFn, EncryptBackupFn } from './signatures'
 import { isIsoTimestamp, validateMeta } from './drafts'
 
@@ -15,16 +15,23 @@ const IV_BYTES = 12
 const B64_CHUNK = 8 * 1024
 
 // One file, two different drafts under one id. The code cannot grow a member, so the screen is told
-// which bad_format this is through an extra field beside it.
+// which bad_format this is through an extra field beside it, and the titles of the drafts concerned
+// through a second one, so the sentence can name them.
 export const DUPLICATE_DRAFT_ID = 'duplicate_draft_id'
 
-type BackupFailure = BackupError & { reason?: string }
+/** A failed backup call: the code the screen switches on, with the mark and the titles this refusal carries. */
+export type BackupFailure = BackupError & { reason?: string; titles?: string[] }
 
-function fail(code: BackupErrorCode, message: string, reason?: string): never {
+function failed(code: BackupErrorCode, message: string, reason?: string, titles?: string[]): BackupFailure {
   const error = new Error(message) as BackupFailure
   error.code = code
   if (reason !== undefined) error.reason = reason
-  throw error
+  if (titles !== undefined) error.titles = titles
+  return error
+}
+
+function fail(code: BackupErrorCode, message: string, reason?: string, titles?: string[]): never {
+  throw failed(code, message, reason, titles)
 }
 
 function toBase64(bytes: Uint8Array<ArrayBuffer>): string {
@@ -79,6 +86,36 @@ function sameData(value: unknown): string {
   return JSON.stringify(value) ?? 'null'
 }
 
+/**
+ * The titles of the drafts a list names more than once with different contents, or null when every id carries one
+ * draft. A list with one id twice cannot be told apart when it is restored, so both doors use this one rule: the
+ * file is refused whole before a record is handed back, and a list handed over already read is refused before a
+ * record is written. The same draft listed twice is not damage.
+ */
+export function duplicateDraftTitles(drafts: readonly DraftRecord[]): string[] | null {
+  const seen = new Map<string, { data: string; title: string }>()
+  let concerned: string[] | null = null
+  for (const draft of drafts) {
+    const data = sameData(draft)
+    const earlier = seen.get(draft.meta.id)
+    if (earlier === undefined) {
+      seen.set(draft.meta.id, { data, title: draft.meta.title })
+      continue
+    }
+    if (earlier.data === data) continue
+    concerned ??= []
+    for (const title of [earlier.title, draft.meta.title]) {
+      if (!concerned.includes(title)) concerned.push(title)
+    }
+  }
+  return concerned
+}
+
+/** The refusal both doors throw, so a damaged file and a damaged list say the same thing and name the drafts. */
+export const duplicateDraftRefusal = (titles: readonly string[]): BackupFailure =>
+  failed('bad_format', `two different drafts in this backup share one id: ${titles.join(', ')}`, DUPLICATE_DRAFT_ID,
+    [...titles])
+
 // The cipher proves the bytes were not changed; it does not prove they describe drafts. Everything is checked
 // before a single record is handed back, and fields this version does not know are kept, not refused.
 function checkPayload(payload: unknown): BackupPayload {
@@ -87,22 +124,18 @@ function checkPayload(payload: unknown): BackupPayload {
   // The export time may carry any number of fraction digits, but it must be a real date and time.
   if (!isIsoTimestamp(payload.exportedAt)) fail('bad_format', unreadable)
   if (!Array.isArray(payload.drafts)) fail('bad_format', unreadable)
-  // Each id, and the draft that first carried it. Two different drafts under one id cannot be told apart
-  // when they are restored, so the file is refused before anything on the device is touched. The same
-  // draft listed twice is not damage: the second one writes nothing.
-  const seen = new Map<string, string>()
   for (const draft of payload.drafts) {
     if (!isPlainObject(draft) || draft.schemaVersion !== 1) fail('bad_format', unreadable)
     if (!isPlainObject(draft.meta) || validateMeta(draft.meta as unknown as DraftMeta).length > 0) {
       fail('bad_format', unreadable)
     }
     if (!isPlainObject(draft.body)) fail('bad_format', unreadable)
-    const id = (draft.meta as unknown as DraftMeta).id
-    const data = sameData(draft)
-    const earlier = seen.get(id)
-    if (earlier === undefined) seen.set(id, data)
-    else if (earlier !== data) fail('bad_format', 'two different drafts in this backup share one id', DUPLICATE_DRAFT_ID)
   }
+  // Each id, and the draft that first carried it. Two different drafts under one id cannot be told apart when
+  // they are restored, so the file is refused before anything on the device is touched, and the refusal names
+  // the drafts it is about. The same draft listed twice is not damage: the second one writes nothing.
+  const titles = duplicateDraftTitles(payload.drafts as unknown as DraftRecord[])
+  if (titles !== null) throw duplicateDraftRefusal(titles)
   return payload as unknown as BackupPayload
 }
 

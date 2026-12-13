@@ -19,17 +19,18 @@ const restore = (store: Parameters<typeof restoreBackup>[1]['store'], drafts: Dr
 };
 
 describe('restoreBackup, a damaged backup file', () => {
-  it('keeps the text of both drafts when one file names two of them under one id', async () => {
-    // Input: a decrypted backup whose drafts list holds two different drafts with the same meta.id,
-    //   the later save (versions {devA: 2}) first and the older one (versions {devA: 1}) second.
-    //   checkPayload (packages/core/src/backup.ts:63) checks each draft but never looks for a repeated id,
-    //   so both reach restoreBackup.
+  it('refuses a list that names two different drafts under one id, and keeps every text by writing nothing', async () => {
+    // Input: a decrypted backup whose drafts list holds two different drafts with the same meta.id, the later
+    //   save (versions {devA: 2}) first and the older one (versions {devA: 1}) second.
     // Result today: the first is written. For the second, mergeDrafts sees the local record already ahead of it
     //   (2 saves against 1), so nothing is written and no conflict copy is made. outcome says imported: 1,
     //   conflictCopies: 0, failed: 0 and the panel says "Imported 1 draft": the second draft's text is gone
     //   and the screen reports a clean import.
-    // Expected: no text is lost. Either the file is refused (bad_format, as every other damaged part is) or the
-    //   second draft is kept as its own copy. Refusing a repeated id in checkPayload is the smallest fix.
+    // Corrected by F152B point 5: the file is refused whole on the way in, and this list — reached only by a caller
+    //   that hands records over already read — is refused by the same rule, with the same error and the two titles.
+    //   The test above said "Either the file is refused (bad_format, as every other damaged part is) or the second
+    //   draft is kept as its own copy"; refusing is the branch that is now used, so no text is lost either way and
+    //   nothing at all is written.
     const first: DraftRecord = record(
       { id: 'd1', title: 'Invented eviction plea', versions: { [DEVICE]: 2 }, revision: 2 },
       { note: 'invented first text' },
@@ -40,12 +41,8 @@ describe('restoreBackup, a damaged backup file', () => {
     );
     const { store, rows } = fakeStore();
 
-    const outcome = await restore(store, [first, second]);
-
-    const notes = [...rows.values()].map((row) => row.body.note);
-    expect(notes).toContain('invented first text');
-    expect(notes).toContain('invented second text');
-    expect(outcome.failed).toBe(0);
+    await expect(restore(store, [first, second])).rejects.toMatchObject({ code: 'bad_format' });
+    expect(rows.size, 'nothing is written before the refusal').toBe(0);
   });
 });
 
