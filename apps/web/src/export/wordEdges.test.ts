@@ -483,7 +483,7 @@ describe('the .docx at its edges: content', () => {
 });
 
 describe('the .docx at its edges: text the writer must not flatten', () => {
-  it.fails('DEFECT: a line break or a tab inside a run survives as a break and a tab', () => {
+  it('a line break or a tab inside a run survives as a break and a tab', () => {
     // Input: one run whose text holds a newline and a tab, as pasted from a party's address.
     // Now: both are written into w:t as raw whitespace, which Word prints as a space, so three lines of an address
     // come out on one line.

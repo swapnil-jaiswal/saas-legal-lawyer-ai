@@ -84,8 +84,14 @@ function bookmarkEnd(id: number): string {
 function textRun(text: string, bold: boolean, italic: boolean): string {
   if (text === '') return '';
   const props = bold || italic ? `<w:rPr>${bold ? '<w:b/>' : ''}${italic ? '<w:i/>' : ''}</w:rPr>` : '';
-  const space = text !== text.trim() ? ' xml:space="preserve"' : '';
-  return `<w:r>${props}<w:t${space}>${escapeXml(text)}</w:t></w:r>`;
+  // Word shows a line break or a tab inside w:t as a space, so an address of three lines would come out as one.
+  const content = text.split(/(\r\n|[\r\n\t\u2028])/u).map((piece) => {
+    if (piece === '') return '';
+    if (piece === '\t') return '<w:tab/>';
+    if (/^[\r\n\u2028]+$/u.test(piece)) return '<w:br/>';
+    return `<w:t${piece !== piece.trim() ? ' xml:space="preserve"' : ''}>${escapeXml(piece)}</w:t>`;
+  }).join('');
+  return `<w:r>${props}${content}</w:r>`;
 }
 
 function docRun(run: DocRun, t: CourtTemplateV1): string {
@@ -282,7 +288,8 @@ function stylesXml(t: CourtTemplateV1): string {
 
 function settingsXml(updateFields: boolean): string {
   const update = updateFields ? '<w:updateFields w:val="true"/>' : '';
-  return `${XML_DECL}<w:settings xmlns:w="${W_NS}">${update}</w:settings>`;
+  // Without this setting Word stretches a justified line that ends in a line break across the page.
+  return `${XML_DECL}<w:settings xmlns:w="${W_NS}">${update}<w:compat><w:doNotExpandShiftReturn/></w:compat></w:settings>`;
 }
 
 function contentTypesXml(header: boolean, footer: boolean): string {

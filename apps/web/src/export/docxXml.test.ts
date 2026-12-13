@@ -344,7 +344,7 @@ describe('buildDocxParts: required attributes and child order (ECMA-376)', () =>
     'w:styles': [], 'w:docDefaults': [], 'w:rPrDefault': [], 'w:pPrDefault': [],
     'w:style': ['w:type', 'w:styleId'], 'w:name': ['w:val'], 'w:basedOn': ['w:val'], 'w:next': ['w:val'],
     'w:qFormat': [], 'w:rFonts': ['w:ascii', 'w:hAnsi', 'w:cs', 'w:eastAsia'], 'w:sz': ['w:val'],
-    'w:szCs': ['w:val'], 'w:color': ['w:val'], 'w:settings': [], 'w:updateFields': ['w:val'],
+    'w:szCs': ['w:val'], 'w:color': ['w:val'], 'w:settings': [], 'w:updateFields': ['w:val'], 'w:compat': [], 'w:doNotExpandShiftReturn': [],
     'w:hdr': [], 'w:ftr': [],
   };
   const TBLPR = ['w:tblStyle', 'w:tblpPr', 'w:tblOverlap', 'w:bidiVisual', 'w:tblStyleRowBandSize',

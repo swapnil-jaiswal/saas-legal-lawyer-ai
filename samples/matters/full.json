@@ -303,7 +303,7 @@
   "annexures": [
     {
       "id": "an-1",
-      "label": "",
+      "label": "Annexure No. 1",
       "description": "Made-up licence 41 of 2098",
       "date": "2098-06-01",
       "attached": true,
@@ -311,7 +311,7 @@
     },
     {
       "id": "an-2",
-      "label": "",
+      "label": "Annexure No. 2",
       "description": "Made-up inspection note of 4 April 2099",
       "date": "2099-04-04",
       "attached": true,
@@ -319,7 +319,7 @@
     },
     {
       "id": "an-3",
-      "label": "",
+      "label": "Annexure No. 3",
       "description": "Made-up show-cause notice of 11 April 2099",
       "date": "2099-04-11",
       "attached": true,
@@ -327,7 +327,7 @@
     },
     {
       "id": "an-4",
-      "label": "",
+      "label": "Annexure No. 4",
       "description": "Made-up suspension order of 2 May 2099",
       "date": "2099-05-02",
       "attached": true,
