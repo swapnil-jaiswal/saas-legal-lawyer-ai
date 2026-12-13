@@ -1,0 +1,60 @@
+# The sections and revising them
+
+The draft is built in sections. Each one can be read, revised and approved on its own.
+
+## The two documents
+
+At the top of the "Sections" tab is a switch with two choices: "Petition" and "Stay application".
+
+Both documents are drafted from the same matter, so one change to a party or a date reaches both. The switch only decides which one you are reading.
+
+## What you see
+
+Each section is a card with a title. Inside are its paragraphs, numbered as the court format numbers them.
+
+- A section the drafting step writes has a "Generate" button.
+- A section the app builds itself, such as the cause title and the list of dates, has none. Its parts come from the register, the facts and the format.
+- A section with nothing in it yet says "No draft yet".
+
+## Generating a section
+
+Press "Generate". The section is drafted from the matter, the template and the answers you gave.
+
+The words come back masked on the way out and are put back in your browser on the way in. Nothing of the section is sent with a real name in it.
+
+## Revising a section
+
+Under a drafted section there are two controls and two buttons.
+
+1. "Revision" chooses which version you are reading. Revision 1 is the first.
+2. "Revision instruction" is the box for what you want changed: shorter, add the date, drop the third ground.
+
+Press "Revise" and a new revision is made. The earlier revisions stay in the list, so nothing you had is lost. Choose an older one in "Revision" to go back to it.
+
+"Revise" is held back while the instruction box is empty.
+
+## Approving a section
+
+Press "Approve" when the section reads as you want it. The button then reads "Approved", and the section is marked as read.
+
+A section that was approved and then has to change shows a "Stale" badge with the reason beside it, such as a fact that changed. Read it again and approve it once more.
+
+## When the facts change
+
+A change to a fact marks the sections that lean on it as stale. The app does not rewrite them behind your back. It tells you which ones to read.
+
+## Sending one section
+
+A section is drafted by a service outside your browser, and every request is shown before it goes.
+
+Press a button that drafts or revises, and the app first shows "What will be sent" with one line under it: "Party names are masked. Nothing is sent until you press Confirm and send.".
+
+The body is shown as it is. Press "Confirm and send" to send it, or "Cancel" to drop it. If the matter changed while the preview sat there, the app says so and offers "Make the preview again".
+
+## A section you cannot draft
+
+If the request fails, the words are not lost and the section is as it was. A line at the top says what happened.
+
+The messages you may see are "That section could not be drafted. Try again.", "The facts are being read out of the order. Wait for that to finish, then send this section." and "A section is being drafted. Wait for that to finish before the facts are read.". The last two mean one step at a time.
+
+Next: [the basis of a sworn paragraph](07-basis-of-a-sworn-paragraph.md).

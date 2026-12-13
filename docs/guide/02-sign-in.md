@@ -1,0 +1,63 @@
+# Signing in and the approved list
+
+The app opens on a sign-in screen. It works for the accounts the office has approved, and for no others.
+
+## The screen you see first
+
+The heading is "Sign in to Arzi". Below it is one line and one button.
+
+- "Use the Google account the office has approved for you."
+- The button is Google's own sign-in button. Choose the account there.
+
+While the app is reading your earlier session you see "Checking your session...". Then either the button appears or the app opens.
+
+## If the account is not on the list
+
+The screen says "This account is not on the approved list. Ask the office to add it, then sign in again.". It adds "Sign in with another account, or sign out of this one.".
+
+Two ways out:
+
+1. Press the account that is on the list.
+2. Press "Sign out", then sign in again with the right account.
+
+There is no other way in. The office adds the address, and the app only reads that list. Nothing you type in the app changes it.
+
+## While the office is asked
+
+After you choose an account, the app asks the office about it. The line you see is "Checking your account…".
+
+- If the answer is yes, the drafts open.
+- If the office cannot be reached, you see "Your account could not be checked with the office. Check the connection, then retry." and a "Try again" button.
+
+An account that was approved on this device once opens at once, even without a connection. The app still asks again when it can, and closes the drafts if the answer is no.
+
+## When the sign-in itself fails
+
+If Google's sign-in cannot start, the screen says "Google sign-in could not start. Check the connection and reload the page.". Reload the page, then press the button again.
+
+If you are signed out in the middle of work, the app says "You are signed out. Sign in again to carry on.". Sign in again. Your drafts are on this device and in your Drive, so nothing is lost.
+
+## The top of every screen
+
+Once you are in, the header shows four things.
+
+- "Menu" on a narrow screen. It opens and closes the list of views.
+- "Arzi", the name of the app.
+- The address of the signed-in account, so you can see at a glance which account is open.
+- "Sign out".
+
+The list of views is "Due", "Drafts" and "Backup". The tab you are on is marked for a screen reader as the current page.
+
+## Which account to use
+
+Use one account for your work. The drafts of an account are kept apart from the drafts of every other account, on the device and in Drive.
+
+If the office has approved a shared address such as advocate@example.com, use that one everywhere. Two accounts mean two separate lists of drafts, and no way to see one from the other.
+
+## What the office controls
+
+The office approves the addresses, sets the monthly limits and supplies the court format. You control the matters, the parties, the facts and the words.
+
+If a limit is reached, the page [the monthly limits](14-monthly-limits.md) says what waits until next month.
+
+Next: [pasting the order and the facts](03-order-and-facts.md).

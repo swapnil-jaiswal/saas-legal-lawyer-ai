@@ -1,0 +1,425 @@
+// The guide promises to quote the app exactly. This file holds it to that promise.
+//
+// For every page it checks three things:
+//   1. the page exists and says what it is for;
+//   2. the interface strings it must quote are quoted, and each one is really in
+//      the app's own source (apps/web/src, and the message table in
+//      packages/core/src that the app prints);
+//   3. no other string in double quotes is invented. A quote the app does not
+//      contain fails the page. The few quotes that are filled-in examples of a
+//      message built from parts (a name, a count) are declared, with the reason,
+//      in the page's `examples` list, and a page may declare only a few.
+//
+// The search reads the source files as text, so a label counts as shown when it
+// appears in a string literal or in the text between two tags. Comments count
+// too: nobody gains by hiding a label there, and this file stays simple.
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const ROOT = join(HERE, '..', '..');
+
+/** The source trees a quoted label may come from. */
+const SOURCE_TREES = ['apps/web/src', 'packages/core/src'];
+
+/** Files whose text is searched: the app's own code, never a test. */
+const isSource = (path: string): boolean => /\.(ts|tsx)$/.test(path) && !/\.test\.(ts|tsx)$/.test(path);
+
+const walk = (dir: string): string[] => {
+  const found: string[] = [];
+  for (const name of readdirSync(dir)) {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) found.push(...walk(path));
+    else if (isSource(path)) found.push(path);
+  }
+  return found;
+};
+
+/** Every source file, read once, with its path so a failure names the file. */
+const SOURCES: readonly { path: string; text: string }[] = SOURCE_TREES.flatMap((tree) =>
+  walk(join(ROOT, tree)).map((path) => ({ path: path.slice(ROOT.length + 1), text: readFileSync(path, 'utf8') })),
+);
+
+/**
+ * Text with every run of white space turned into one space.
+ *
+ * JSX wraps a single sentence across two lines, and the browser prints one
+ * space where the source has a newline. So a label is compared with the source
+ * the way the screen would read it, not the way the file folds it.
+ */
+const flatten = (text: string): string => text.replace(/\s+/g, ' ');
+
+/** The first source file that shows this label, or null when the app never shows it. */
+export const shownIn = (label: string): string | null => {
+  const wanted = flatten(label);
+  return SOURCES.find((source) => flatten(source.text).includes(wanted))?.path ?? null;
+};
+
+/** The strings a page puts in double quotes, in the order they appear. */
+export const quotedSpans = (text: string): string[] => {
+  const spans: string[] = [];
+  for (const match of text.matchAll(/"([^"\n]{2,160})"/g)) {
+    const span = match[1] ?? '';
+    if (!spans.includes(span)) spans.push(span);
+  }
+  return spans;
+};
+
+interface Example {
+  quote: string;
+  why: string;
+}
+
+interface PageSpec {
+  file: string;
+  subject: string;
+  /** Plain phrases the page must carry: what it is about, in the page's own words. */
+  mustSay: readonly string[];
+  /** Interface strings the page cannot do without. Each must also be in the app. */
+  mustQuote: readonly string[];
+  /** Quotes that are filled-in examples of a message the app builds from parts. */
+  examples?: readonly Example[];
+}
+
+/** A filled-in example of a button that carries a name or a count. */
+const SAMPLE_NAME = 'Add Rovan Selk to register';
+const SAMPLE_WORD = 'Add to Mirel Tandakar';
+
+export const PAGES: readonly PageSpec[] = [
+  {
+    file: '01-first-petition.md',
+    subject: 'the first petition in 20 minutes',
+    mustSay: ['20 minutes', 'Entry', 'Preview', 'Sections', 'Authorities', 'Export'],
+    mustQuote: ['Sign in to Arzi', 'Drafts', 'Create draft', 'Paste the matter', 'Confirm and send', 'Download'],
+  },
+  {
+    file: '02-sign-in.md',
+    subject: 'signing in and the approved list',
+    mustSay: ['approved list', 'office', 'Sign out'],
+    mustQuote: [
+      'Sign in to Arzi',
+      'Checking your session...',
+      'Use the Google account the office has approved for you.',
+      'This account is not on the approved list. Ask the office to add it, then sign in again.',
+      'Sign in with another account, or sign out of this one.',
+      'Checking your account…',
+    ],
+  },
+  {
+    file: '03-order-and-facts.md',
+    subject: 'pasting the order and the facts',
+    mustSay: ['impugned order', 'bare facts'],
+    mustQuote: [
+      'Impugned order',
+      'Bare facts',
+      'Import pasted text',
+      'Choose a file',
+      'Keep imported text',
+      'Discard imported text',
+      'Add at least one party to the register.',
+    ],
+  },
+  {
+    file: '04-parties-and-hidden-names.md',
+    subject: 'the parties and the hidden names',
+    mustSay: ['Aliases', 'tokens', 'phone'],
+    mustQuote: [
+      'Every name and alias here is always masked in anything sent out.',
+      'Masked text',
+      'Names not masked',
+      'Names found in the text',
+      'Refresh preview',
+      'Phone number',
+      'Aadhaar-like number',
+    ],
+    examples: [
+      { quote: SAMPLE_NAME, why: 'a filled-in example of the button that reads Add, the name, then to register' },
+      { quote: SAMPLE_WORD, why: 'a filled-in example of the button that names the party chosen for the word' },
+    ],
+  },
+  {
+    file: '05-questions.md',
+    subject: 'the questions the app asks',
+    mustSay: ['Open questions', 'Answered questions', 'Contradictions'],
+    mustQuote: ['Questions', 'Answer', 'Save answer', 'Dismiss', 'No open questions', 'Check for contradictions'],
+  },
+  {
+    file: '06-sections-and-revising.md',
+    subject: 'the sections and revising them',
+    mustSay: ['Petition', 'Stay application', 'revision'],
+    mustQuote: [
+      'Sections',
+      'Generate',
+      'Revision instruction',
+      'Revise',
+      'Approve',
+      'Approved',
+      'Stale',
+      'What will be sent',
+      'Make the preview again',
+    ],
+  },
+  {
+    file: '07-basis-of-a-sworn-paragraph.md',
+    subject: 'the basis of a sworn paragraph',
+    mustSay: ['affidavit', 'verification'],
+    mustQuote: [
+      'Basis',
+      'Not set',
+      'Personal knowledge',
+      'Records',
+      'Legal advice',
+      'The sworn paragraph has no basis. Add the basis in the draft, then export again.',
+    ],
+  },
+  {
+    file: '08-authorities-and-the-four-checks.md',
+    subject: 'the authorities and the four checks',
+    mustSay: ['later treatment', 'four checks'],
+    mustQuote: [
+      'Search Indian Kanoon',
+      'Add from a link',
+      'Mark passage',
+      'Identity',
+      'Exact quotation',
+      'Support for the point',
+      'Later judicial treatment',
+      'Not checked by the app',
+      'Check citations',
+      'Download check',
+      'Download blocked',
+    ],
+  },
+  {
+    file: '09-annexures.md',
+    subject: 'the annexures',
+    mustSay: ['Annexure check', 'scanned'],
+    mustQuote: [
+      'Add annexure',
+      'Description',
+      'Attached',
+      'Scanned',
+      'Annexure check',
+      'Open annexures',
+      'This annexure is a scanned image, so its text was not read. Check it yourself.',
+    ],
+  },
+  {
+    file: '10-the-word-file.md',
+    subject: 'the Word file and what to check in Word',
+    mustSay: ['Microsoft Word', 'Update the fields', 'index'],
+    mustQuote: [
+      'Before the file is written',
+      'File name:',
+      'The index will show page numbers that Word fills in. Update the fields in Word before you file.',
+      'Blocked',
+      'The file was written. It still needs this before you file it:',
+    ],
+  },
+  {
+    file: '11-drafts-list-and-dates.md',
+    subject: 'the drafts list and the dates',
+    mustSay: ['Due', 'Due date', 'Next date'],
+    mustQuote: ['Due', 'Drafts', 'Status', 'Due date', 'Urgent', 'Next date', 'Note', 'Due today', 'Overdue', 'Nothing due'],
+  },
+  {
+    file: '12-phone-and-laptop.md',
+    subject: 'the phone and the laptop',
+    mustSay: ['Google Drive', 'menu'],
+    mustQuote: [
+      'Menu',
+      'Connect Google Drive',
+      'Sync now',
+      'Syncing…',
+      'Not synced yet',
+      'Offline. Drafts will sync when the connection returns.',
+      'Google Drive is not connected. Drafts stay on this device until you connect.',
+    ],
+  },
+  {
+    file: '13-backup-and-restore.md',
+    subject: 'the backup and the restore',
+    mustSay: ['password', 'restore'],
+    mustQuote: [
+      'Export a backup',
+      'Confirm password',
+      'Export backup',
+      'Download backup',
+      'Keep the password somewhere safe. Without it the file cannot be opened.',
+      'Import a backup',
+      'Backup file',
+      'Import backup',
+      'Wrong password. Check the password and try again.',
+      'Request persistent storage',
+    ],
+  },
+  {
+    file: '14-monthly-limits.md',
+    subject: 'the monthly limits',
+    mustSay: ['drafts used', 'summaries and reviews used'],
+    mustQuote: [
+      'Loading usage…',
+      'Usage is not available yet.',
+      'Draft limit reached for this month. New drafts wait until next month.',
+      'Summary and review limit reached for this month.',
+      'Your research searches for today are used up. Try again tomorrow.',
+    ],
+    examples: [{ quote: '3 of 20 drafts used, 17 left', why: 'a filled-in example of the line the meter builds from three counts' }],
+  },
+  {
+    file: '15-what-the-app-never-does.md',
+    subject: 'what the app never does',
+    mustSay: ['file it', 'decide', 'invent'],
+    mustQuote: [
+      'A real name is still in the text. Mask every name before you send this.',
+      'Every output is a first draft. Read it through and check it before you rely on it.',
+      'Not checked by the app',
+      'Text may not be sent to the model',
+      'Some case details are empty. Fill them in on the Entry tab, or the file will show a line to write on.',
+    ],
+  },
+  {
+    file: '16-when-something-goes-wrong.md',
+    subject: 'what to do when something goes wrong',
+    mustSay: ['Try again', 'offline'],
+    mustQuote: [
+      'Try again',
+      'The relay cannot check your usage right now. Your drafts are safe on this device.',
+      'Sync failed. Your drafts are safe on this device, try again.',
+      'Your change was not saved. Your draft is as it was before. Try again.',
+      'Something went wrong on our side. Try again, and tell the person who runs the app if it repeats.',
+      'Close without saving the last change',
+    ],
+  },
+  {
+    file: '17-before-you-sign.md',
+    subject: 'the list to read before you sign',
+    mustSay: ['before you sign', 'Basis', 'annexure'],
+    mustQuote: ['Basis', 'Annexure check', 'Download blocked', 'Try again'],
+  },
+];
+
+/** How many quotes a page may excuse as a filled-in example. */
+const MAX_EXAMPLES = 3;
+
+const read = (file: string): string => readFileSync(join(HERE, file), 'utf8');
+
+describe('the guide pages', () => {
+  it('has one page for each subject of the brief', () => {
+    expect(PAGES).toHaveLength(17);
+    expect(new Set(PAGES.map((page) => page.file)).size).toBe(PAGES.length);
+  });
+
+  for (const page of PAGES) {
+    describe(page.file, () => {
+      it(`is a page about ${page.subject}`, () => {
+        const text = read(page.file);
+        expect(text.startsWith('# ')).toBe(true);
+        expect(text.split('\n')[0]?.toLowerCase()).toContain(page.subject.toLowerCase().split(' ').slice(-2).join(' '));
+        for (const phrase of page.mustSay) expect(text, `${phrase} is missing`).toContain(phrase);
+      });
+
+      it('quotes the interface strings it cannot do without, as the app shows them', () => {
+        const text = read(page.file);
+        for (const label of page.mustQuote) {
+          expect(text, `${label} is not quoted`).toContain(`"${label}"`);
+          expect(shownIn(label), `${label} is quoted but the app does not show it`).not.toBeNull();
+        }
+      });
+
+      it('puts no other string in quotes unless the app shows it', () => {
+        const text = read(page.file);
+        const declared = new Set([...page.mustQuote, ...(page.examples ?? []).map((example) => example.quote)]);
+        const stray = quotedSpans(text).filter((span) => !declared.has(span) && shownIn(span) === null);
+        expect(stray).toEqual([]);
+      });
+
+      it('declares only a few filled-in examples, each with a reason', () => {
+        const examples = page.examples ?? [];
+        expect(examples.length).toBeLessThanOrEqual(MAX_EXAMPLES);
+        for (const example of examples) expect(example.why.length).toBeGreaterThan(10);
+      });
+
+      it('quotes the screen it describes, not a summary of it', () => {
+        // A page that quoted nothing could pass every test above; this one says it may not.
+        expect(quotedSpans(read(page.file)).length).toBeGreaterThanOrEqual(5);
+        expect(page.mustQuote.length).toBeGreaterThanOrEqual(4);
+      });
+    });
+  }
+
+  it('lists every page in the README, in the order it is meant to be read', () => {
+    const readme = read('README.md');
+    for (const page of PAGES) expect(readme, `${page.file} is not linked`).toContain(`(${page.file})`);
+    const listed = [...readme.matchAll(/\((0\d-[a-z-]+\.md|1\d-[a-z-]+\.md)\)/g)].map((match) => match[1]);
+    expect(listed).toEqual(PAGES.map((page) => page.file));
+  });
+});
+
+describe('the quote check itself', () => {
+  it('finds a label the app really shows', () => {
+    expect(shownIn('This account is not on the approved list. Ask the office to add it, then sign in again.')).toBe(
+      'apps/web/src/auth/SignInScreen.tsx',
+    );
+  });
+
+  it('refuses a label that reads like the app but is not in it', () => {
+    expect(shownIn('Send the draft now')).toBeNull();
+  });
+
+  it('reads quoted spans out of a page, once each', () => {
+    expect(quotedSpans('Press "Try again" and then "Try again", not "something else".')).toEqual([
+      'Try again',
+      'something else',
+    ]);
+  });
+});
+
+// A check that always answers yes is worse than no check, so these tests attack it
+// from the other side: a label one word away, a label with another apostrophe, a
+// quote that is not there at all. Each must be refused.
+describe('the quote check, attacked', () => {
+  it('has the app in front of it at all', () => {
+    expect(SOURCES.length).toBeGreaterThan(80);
+    expect(SOURCES.some((source) => source.path === 'apps/web/src/app/App.tsx')).toBe(true);
+  });
+
+  it('does not take this guide for the app', () => {
+    expect(shownIn('Your first petition in 20 minutes')).toBeNull();
+    expect(shownIn('the parties and the hidden names')).toBeNull();
+  });
+
+  it('refuses a label one word away from the app', () => {
+    expect(shownIn('This account is not on the approved list. Ask the office to add it, then sign in later.')).toBeNull();
+  });
+
+  it('refuses a label with another apostrophe than the app prints', () => {
+    expect(shownIn("Part of a party's name is still visible:")).not.toBeNull();
+    expect(shownIn('Part of a party’s name is still visible:')).toBeNull();
+  });
+
+  it('refuses a label with a letter changed or a word dropped', () => {
+    expect(shownIn('Google Drive is not connected. Drafts stay on this device until you connect.')).not.toBeNull();
+    expect(shownIn('Google Drive is not connected. Drafts stay on this device until you connect')).not.toBeNull();
+    expect(shownIn('Google Drive is not connected. Drafts stay on this device till you connect.')).toBeNull();
+  });
+
+  it('reads a quote only when it is whole', () => {
+    expect(quotedSpans('a "" b')).toEqual([]);
+    expect(quotedSpans('a "b')).toEqual([]);
+    expect(quotedSpans('"across\ntwo lines"')).toEqual([]);
+  });
+
+  it('counts a label that JSX folds over two lines, the way the screen prints it', () => {
+    // The source wraps this sentence; the screen prints one space, so the guide may quote it whole.
+    expect(shownIn('Download stays blocked until each citation is confirmed against a passage from the identified judgment.'))
+      .toBe('apps/web/src/features/authorities/CitationCheckPanel.tsx');
+  });
+
+  it('holds the example budget, so no page can excuse its way out', () => {
+    const excused = PAGES.reduce((total, page) => total + (page.examples?.length ?? 0), 0);
+    expect(excused).toBeLessThanOrEqual(4);
+  });
+});

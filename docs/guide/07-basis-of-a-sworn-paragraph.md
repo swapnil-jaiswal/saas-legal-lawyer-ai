@@ -1,0 +1,47 @@
+# The basis of a sworn paragraph
+
+Some paragraphs are on oath. Each of those needs a basis before the file can be downloaded.
+
+## Which sections are sworn
+
+- The affidavit.
+- The verification.
+- The stay affidavit, when a stay application is drafted.
+
+In those sections every paragraph carries a "Basis" box of its own. No other section carries one.
+
+## The three choices
+
+The box starts as "Not set" and offers three values.
+
+- "Personal knowledge": the deponent knows the fact from their own knowledge.
+- "Records": the fact comes from a record the deponent has seen, such as the order or a receipt.
+- "Legal advice": the statement is what the deponent is advised, as a pleader's statement usually is.
+
+Choose the one that is true for that paragraph. The app does not choose for you, and it does not turn a "Not set" into a guess.
+
+## Why it matters
+
+A sworn paragraph that rests on nothing is a risk for you and for the deponent. The app treats it as one.
+
+While any sworn paragraph has no basis, the "Export" tab holds the file back. The line under "Before the file is written" reads "The sworn paragraph has no basis. Add the basis in the draft, then export again.".
+
+That is a block, not a warning. Nothing is written while it stands.
+
+## A change of basis
+
+The basis belongs to the paragraph, not to the section. A revision makes new paragraphs, so a revised paragraph starts again as "Not set" and asks for its basis once more.
+
+That is deliberate. A paragraph rewritten with different words may no longer rest on what the old one rested on.
+
+## When the deponent is not the petitioner
+
+The deponent is a party in the register, with the role "Deponent". The "Case details" area on the "Entry" tab has a "Deponent" field for the name as it should be printed.
+
+The basis is a statement about that person. Read the affidavit with the deponent before it is signed, and change a basis you cannot explain to them.
+
+## An open point
+
+The court format decides how a basis is shown in the file. Where the format does not print it, the basis stays in the matter and in the checks, and it is your word on the affidavit that carries it.
+
+Next: [the authorities and the four checks](08-authorities-and-the-four-checks.md).
