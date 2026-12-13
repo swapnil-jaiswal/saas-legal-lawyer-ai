@@ -4,6 +4,7 @@ import { useId } from 'react';
 import type { CSSProperties } from 'react';
 import type { DateFieldRow } from '@arzi/core/signaturesNext';
 import type { DateFieldsPanelProps } from '../../contractNext';
+import { DateWords, dateBoxDescribedBy } from '../shared/DateWords';
 
 const listStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, maxWidth: '100%' };
 
@@ -56,9 +57,10 @@ export const DateFieldsPanel = ({ t, view, onChange }: DateFieldsPanelProps) => 
                   style={controlStyle}
                   value={row.value}
                   required={row.required}
-                  aria-describedby={problem === null ? undefined : messageId}
+                  aria-describedby={dateBoxDescribedBy(inputId, row.value, problem === null ? null : messageId)}
                   onChange={(event) => onChange(row.key, event.target.value)}
                 />
+                <DateWords id={inputId} value={row.value} />
                 {problem === null ? null : (
                   <p id={messageId} style={messageStyle}>
                     {t(problem)}

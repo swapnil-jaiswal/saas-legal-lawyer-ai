@@ -40,6 +40,23 @@ const renderList = (drafts: DraftMeta[]) => {
 };
 
 describe('DraftsList', () => {
+  const idsOf = (element: Element): string[] =>
+    (element.getAttribute('aria-describedby') ?? '').split(' ').filter((id) => id !== '');
+
+  // The line of words a box points at, or null when it points at none.
+  const wordsUnder = (input: Element): string | null => {
+    const lines = idsOf(input).map((id) => document.getElementById(id)).filter((line) => line?.id.endsWith('-words') === true);
+    return lines.length === 0 ? null : lines.map((line) => line!.textContent).join(' ');
+  };
+
+  const idsAreThereAndUnique = (): void => {
+    const ids = Array.from(document.querySelectorAll('[id]')).map((element) => element.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const input of Array.from(document.querySelectorAll('input'))) {
+      for (const id of idsOf(input)) expect(document.getElementById(id), id).not.toBeNull();
+    }
+  };
+
   it('shows status, due date, urgent, next date and note', () => {
     renderList([meta()]);
     expect(screen.getByLabelText(/Status/)).toHaveValue('in_progress');
@@ -80,5 +97,19 @@ describe('DraftsList', () => {
   it('hides deleted drafts', () => {
     renderList([meta({ deleted: true })]);
     expect(screen.queryByText('Invented writ petition')).not.toBeInTheDocument();
+  });
+
+  it('writes the due date and the next date in words under their own boxes', () => {
+    renderList([meta()]);
+    expect(wordsUnder(screen.getByLabelText(/Due date/))).toBe('20 December 2026');
+    expect(wordsUnder(screen.getByLabelText(/Next date/))).toBe('5 January 2027');
+    idsAreThereAndUnique();
+  });
+
+  it('writes no line for the dates a draft does not carry', () => {
+    renderList([meta({ dueDate: null, nextDate: null })]);
+    expect(wordsUnder(screen.getByLabelText(/Due date/))).toBeNull();
+    expect(wordsUnder(screen.getByLabelText(/Next date/))).toBeNull();
+    expect(screen.queryAllByText(/^\d{1,2} [A-Z][a-z]+ \d{4}$/)).toHaveLength(0);
   });
 });
