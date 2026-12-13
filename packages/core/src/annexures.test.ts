@@ -674,3 +674,52 @@ describe('an annexure number is read however advocates write it', () => {
     expect(annexureReferences(m, labelOf).map((row) => row.label)).toEqual(['Annexure B'])
   })
 })
+
+describe('whatever stands between the word and the number, the number is read', () => {
+  const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V']
+  const STYLES: readonly { name: string; pattern: string; of: (n: number) => string; written: (n: number) => string[] }[] = [
+    { name: 'No. {n}', pattern: 'Annexure No. {n}', of: String, written: (n) => [String(n)] },
+    { name: '{n}', pattern: 'Annexure {n}', of: String, written: (n) => [String(n)] },
+    { name: 'P-{n}', pattern: 'Annexure P-{n}', of: String, written: (n) => [`P-${n}`, `P${n}`, `P ${n}`, `P\u2011${n}`, `P\u2013${n}`] },
+    { name: 'letters', pattern: 'Annexure {n}', of: (n) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'[(n - 1) % 26] + (n > 26 ? String(n) : ''),
+      written: (n) => ['ABCDE'[n - 1] ?? ''] },
+    { name: 'roman', pattern: 'Annexure {n}', of: (n) => ROMAN[n] ?? `X${n}`, written: (n) => [ROMAN[n] ?? ''] },
+  ]
+  const GAPS = [' ', '  ', '\u00A0', '\n', '-', ' - ', '- ', '\u2013', ' \u2013 ', '\u2014', '\u2011', ': ', ' : ', ' No. ', ' No.', '-No. ', ' No.-', ' No: ']
+  const read = (style: (typeof STYLES)[number], text: string): string[] => {
+    const labelOf = (n: number): string => style.pattern.replace('{n}', style.of(n))
+    const m = { kind: 'matter', version: 1, entryMode: 'full_form', impugnedOrder: null, bareFacts: text, reliefSought: '',
+      stay: { sought: false, interimRelief: '' }, parties: [], facts: [], chronology: [], annexures: [], interview: [],
+      sections: {}, questions: [], earlierProceedingRefs: [], authorities: [], confirmations: [] } as unknown as MatterBodyV1
+    return annexureReferences(m, labelOf).map((row) => row.label)
+  }
+  it.each(STYLES)('$name', (style) => {
+    const missed: string[] = []
+    for (const gap of GAPS) for (const word of ['Annexure', 'ANNEXURE', 'annexure']) for (const n of [1, 2, 3]) {
+      for (const written of style.written(n)) {
+        // "No:" before a letter is too close to the plain word "no", so only the form with a full stop counts there.
+        if (gap === ' No: ' && !/\d/.test(written)) continue
+        const text = `the order (${word}${gap}${written}) was served.`
+        const got = read(style, text)
+        if (got.length !== 1 || got[0] !== style.pattern.replace('{n}', style.of(n))) missed.push(`${JSON.stringify(text)} -> ${got.join('|')}`)
+      }
+    }
+    expect(missed).toEqual([])
+  })
+  it.each(['Annexures-1 to 3 are filed.', 'Annexures: 1, 2 and 3.', 'Annexure-1, Annexure-2 and Annexure-3', 'Annexure Nos.-1-3', 'Annexures - 1\u20133'])(
+    'a list: %s', (text) => {
+      expect(read(STYLES[0]!, text).sort()).toEqual(['Annexure No. 1', 'Annexure No. 2', 'Annexure No. 3'])
+    })
+  it.each(['The annexures are 3 in number.', 'annexure - the 2 orders', 'Annexure-1A', 'Annexure-1.2', 'Annexure-1/2', 'three annexures. 2 orders follow',
+    'the annexures: copies of 2 orders'])('names none: %s', (text) => {
+    expect(read(STYLES[0]!, text)).toEqual([])
+  })
+  it.each(['Annexure P-1 to P-3', 'Annexures P1-P3', 'Annexure-P1, P2 and P3', 'Annexure P-1-P-3', 'Annexures P 1, P 2 & P 3', 'Annexures P\u20111 \u2013 P\u20113'])(
+    'a lettered list: %s', (text) => {
+      expect(read(STYLES[2]!, text).sort()).toEqual(['Annexure P-1', 'Annexure P-2', 'Annexure P-3'])
+    })
+  it('a bare number under a lettered prefix is that annexure', () => {
+    expect(read(STYLES[2]!, 'See Annexure 2.')).toEqual(['Annexure P-2'])
+    expect(read(STYLES[2]!, 'Annexure P-1 and 2 others were there.')).toEqual(['Annexure P-1'])
+  })
+})

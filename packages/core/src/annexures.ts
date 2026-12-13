@@ -22,13 +22,16 @@ const escapeRegex = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$
 const labelWords = (label: string): string[] =>
   asRead(label).trim().toLowerCase().split(' ').filter((word) => word !== '')
 
-// The gap between two words of a label. It may be missing after a full stop and before a digit ("Annexure No.1"), and
-// nowhere else, so a letter label is never read out of a longer word.
-const GAP = '(?:[\\s\\u0085\\u180E]+|(?<=\\.)|(?=\\d))'
-// One spelling for every way a label is written: no white space, no full stop and no hyphen.
-const labelKey = (text: string): string => text.replace(/[\s\u0085\u180E.-]+/g, '')
+// What may stand between two words of a label: white space, a colon, a hyphen or a dash, in any mix ("Annexure-1",
+// "Annexure : 1"). It may be missing after a full stop and before a digit ("Annexure No.1"), and nowhere else, so a
+// letter label is never read out of a longer word. A full stop of its own ends a sentence and is never a gap.
+const DASHES = '\\-\\u2010-\\u2015'
+const BETWEEN = `[\\s\\u0085\\u180E:${DASHES}]`
+const GAP = `(?:${BETWEEN}+|(?<=\\.)|(?=\\d))`
+// One spelling for every way a label is written: no white space, no full stop, no colon and no hyphen or dash.
+const labelKey = (text: string): string => text.replace(/[\s\u0085\u180E.:\-\u2010-\u2015]+/g, '')
 // A word of a label as it may be written: its full stop and its hyphen may be left out.
-const wordPattern = (word: string): string => escapeRegex(word).replace(/\\\./g, '\\.?').replace(/-/g, '-?')
+const wordPattern = (word: string): string => escapeRegex(word).replace(/\\\./g, '\\.?').replace(/-/g, `${BETWEEN}*`)
 const BEFORE_LABEL = '(?<![\\w])'
 // A label sits in a text only as a whole: number 1 is never read out of number 11, out of "1A", out of "1/2" or of "1.2".
 const AFTER_LABEL = '(?![\\w]|[-./][\\w])'
@@ -44,7 +47,8 @@ const labelScan = (labelOf: (n: number) => string): LabelScan | null => {
     const parts = labelWords(labelOf(n))
     if (parts.length === 0) continue
     const read = labelKey(parts.join(''))
-    if (read === '' || labelOfText.has(read)) continue
+    // "Annexure No" is the start of a number in words, not the annexure a letter style would call NO.
+    if (read === '' || parts.at(-1) === 'no' || labelOfText.has(read)) continue
     labelOfText.set(read, labelOf(n))
     forms.push({ length: parts.join('').length, pattern: parts.map(wordPattern).join(GAP) })
   }
@@ -57,6 +61,8 @@ const labelScan = (labelOf: (n: number) => string): LabelScan | null => {
 // Several annexures named at once: "Annexures P-1 and P-2", "Annexure Nos. 1, 2 and 4", "Annexures 1 to 3". The words
 // before the number may stand in the plural; the numbers follow one another with a comma, a joining word or a range.
 interface ListScan { head: RegExp; item: RegExp; full: ReadonlyMap<string, number>; bare: ReadonlyMap<string, number>;
+  /** Writes every spelling of the letters before a number ("P 1", "P1") the way the template writes them. */
+  prefixed: (read: string) => string;
   labelOf: (n: number) => string }
 
 const NUMBER_WORD = /^nos?\.?$/
@@ -81,31 +87,40 @@ const listScan = (labelOf: (n: number) => string): ListScan | null => {
     if (!full.has(closed)) full.set(closed, n)
     if (!bare.has(tail.slice(shared))) bare.set(tail.slice(shared), n)
   }
-  const word = (w: string): string => `${escapeRegex(w.replace(/\.$/, ''))}(s?)\\.?`
+  // A full stop after an ordinary word ends a sentence; it belongs to the label only after a short form.
+  const word = (w: string): string =>
+    `${escapeRegex(w.replace(/\.$/, ''))}(s?)${w.endsWith('.') || NUMBER_WORD.test(w) ? '\\.?' : ''}`
   // "No." may be written or left out before a number in digits, whatever the template prints.
   const named = before.filter((w) => !NUMBER_WORD.test(w))
   const numbered = /\d/.test(first) && named.length > 0
-  const heads = numbered ? `${named.map(word).join(GAP)}${GAP}(?:no(s?)\\.?${GAP})?` : `${before.map(word).join(GAP)}${GAP}`
+  const heads = named.length === 0 ? `${before.map(word).join(GAP)}${GAP}`
+    : `${named.map(word).join(GAP)}${GAP}(?:no(s?)\\.${numbered ? '?' : ''}${GAP})?`
   const last = escapeRegex((before.at(-1) ?? '').replace(/\.$/, ''))
-  return { head: new RegExp(`${BEFORE_LABEL}${heads}`, 'g'),
+  const prefix = first.slice(0, shared)
+  const letters = prefix.replace(/[^\p{L}]+$/u, '')
+  const spelled = numbered && /^\p{L}+$/u.test(letters) ? new RegExp(`${BEFORE_LABEL}${letters}${BETWEEN}*(?=\\d)`, 'gu') : null
+  return { prefixed: (read) => (spelled === null ? read : read.replace(spelled, prefix)),
+    head: new RegExp(`${BEFORE_LABEL}${heads}`, 'g'),
     item: new RegExp(`^(?:(?:${last}|${numbered ? 'no' : last})s?\\.?${GAP})?([^\\s,;:&()\u2013\u2014]+)`, 'u'), full, bare, labelOf }
 }
 
-const listedLabels = (read: string, scan: ListScan): string[] => {
+const listedLabels = (text: string, scan: ListScan): string[] => {
   const out: string[] = []
+  const read = scan.prefixed(text)
   scan.head.lastIndex = 0
   for (const match of read.matchAll(scan.head)) {
     const plural = match.slice(1).some((ending) => ending === 's')
     let rest = read.slice(match.index + match[0].length)
     let previous: number | null = null
     let range = false
+    let opening = true
     for (;;) {
       const item = scan.item.exec(rest)
       if (item === null) break
       const token = (item[1] ?? '').replace(/[.'"\u2019\u201D\]]+$/u, '')
       // "1-3" is one token: a range of two numbers, unless the whole token is a number of this template.
-      const pair = /^(.+?)-([^-]+)$/.exec(token)
-      const numberOf = (text: string): number | undefined => scan.full.get(text) ?? (plural ? scan.bare.get(text) : undefined)
+      const pair = /^(.*?\d)-(.+)$/.exec(token) ?? /^(.+?)-([^-]+)$/.exec(token)
+      const numberOf = (text: string): number | undefined => scan.full.get(text) ?? (plural || opening ? scan.bare.get(text) : undefined)
       const whole = numberOf(token)
       const from = whole ?? (pair === null ? undefined : numberOf(pair[1] ?? ''))
       const to = whole ?? (pair === null ? undefined : numberOf(pair[2] ?? '') ?? scan.bare.get(pair[2] ?? ''))
@@ -113,6 +128,7 @@ const listedLabels = (read: string, scan: ListScan): string[] => {
       const start: number = range && previous !== null && previous < from ? previous : from
       for (let n = start; n <= Math.max(from, to); n += 1) out.push(scan.labelOf(n))
       previous = to
+      opening = false
       rest = rest.slice(item[0].length)
       const join = LIST_JOIN.exec(rest)
       if (join === null) break
