@@ -229,12 +229,13 @@ const HINDI_MONTH = `(${HINDI_MONTH_PATTERN})`
 // Edges that hold beside Devanagari: a letter or a digit on either side means the match is the middle of a word.
 const HINDI_EDGE_BEFORE = '(?<![\\p{L}\\p{N}])'
 const HINDI_EDGE_AFTER = '(?![\\p{L}\\p{N}])'
-// The gap before a year: a comma and a few spaces. It is bounded, so a long run of spaces stays quick to read.
-const HINDI_GAP = '\\s{0,20},?\\s{0,20}'
-// Two digits after a Hindi date are a year only where the sentence says so: after an era word, or when the clause ends
-// there or goes on with the word that closes a date (को, का, की, के, में, तक). "१३ अक्टूबर १० बजे", "१३ अक्टूबर, १४ अक्टूबर" and
-// "१३ अक्टूबर ४५ दिन बाद" go on with an hour, another day or a count, and the date is read with no year.
-const HINDI_SHORT_YEAR = `(?:\\s+(\\d{2})(?=\\s*(?:$|[।;)\\n]|[.,](?!\\s*\\d)|(?:को|का|की|के|में|तक)(?![\\p{L}\\p{M}\\p{N}]))))`
+// The gap before a year. The comma brings its own spaces, so a long run of spaces is walked once and not once for
+// every place it could be cut at.
+const HINDI_GAP = '(?:\\s*,)?\\s*'
+// Two digits after a Hindi date are a year only where the sentence says so: after an era word, or where the clause ends
+// there or goes on with को, का or की. Anything else may be an hour, another day or a count ("१३ अक्टूबर १० बजे",
+// "१३ अक्टूबर, १४ अक्टूबर", "१३ अक्टूबर २० में से १५"), and the date is read with no year.
+const HINDI_SHORT_YEAR = `(?:\\s+(\\d{2})(?=\\s*(?:$|[।|;)\\n]|[.,:](?!\\s*\\d)|(?:को|का|की)(?![\\p{L}\\p{M}\\p{N}]))))`
 const hindiMonth = (name: string | undefined): number => HINDI_MONTH_NUMBER[name ?? ''] ?? 0
 
 // A day or a month, then the month or the day, then the year: the comma takes a space or none at all, so

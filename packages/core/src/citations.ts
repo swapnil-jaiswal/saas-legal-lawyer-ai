@@ -89,9 +89,7 @@ const REPORTER_RUN = '(?:(?:' + SPACE + '+' + REPORTER_ABB + ')|(?:' + SPACE + '
 // The page, with an optional trailing lettered part such as a short capitalised abbreviation in brackets. A numeric
 // part may not follow the page, so the year of the next citation is never swallowed into this one.
 // The page is a whole number: never the start of a lettered part ("3B") or an ordinal ("45th").
-// Nor is it an hour or a length of time: ए आई आर is also the radio, and "2026 ए आई आर 10 बजे से" is a broadcast.
-const NOT_A_TIME = '(?!(?:[:.][0-5]\\d)?' + SPACE + '*(?:बजे|बजकर|मिनट|घंटे|घण्टे)(?![\\u0900-\\u097F]))'
-const PAGE_PART = SPACE + '+' + PART_NUMBER + '(?![\\dA-Za-z])' + NOT_A_TIME + '(?:' + SPACE + '*\\(' + SPACE + '*[A-Za-z&]{1,4}' + SPACE + '*\\))?'
+const PAGE_PART = SPACE + '+' + PART_NUMBER + '(?![\\dA-Za-z])' + '(?:' + SPACE + '*\\(' + SPACE + '*[A-Za-z&]{1,4}' + SPACE + '*\\))?'
 
 // Year first: a year in round or square brackets or bare, an optional volume, reporter tokens with any bracketed part,
 // then a page. This covers a reporter with no volume, a dotted reporter, a Supp form and an online reporter.
@@ -99,9 +97,9 @@ const PAGE_PART = SPACE + '+' + PART_NUMBER + '(?![\\dA-Za-z])' + NOT_A_TIME + '
 // because a whole citation is often set in brackets.
 const YEAR_FIRST_SOURCE = ['(?<![\\w/])(?<!\\d[.-])', YEAR_PART, VOLUME_PART, REPORTER_RUN, PAGE_PART].join('')
 
-// Reporter first: AIR (also its online series) and ILR, plain, dotted or spaced (A.I.R., A. I. R.), each with a year, an optional volume, reporter tokens and a page, so an ILR report
+// Reporter first: AIR (also its online series) and ILR, plain or dotted (A.I.R., A. I. R.; never bare letters, which a plan or a table may hold), each with a year, an optional volume, reporter tokens and a page, so an ILR report
 // with a volume and a court abbreviation is taken whole.
-const REPORTER_FIRST_SOURCE = ['(?<![\\w])(?:A[.]?' + SPACE + '?I[.]?' + SPACE + '?R[.]?(?:' + SPACE + '?ONLINE)?|I[.]?' + SPACE + '?L[.]?' + SPACE + '?R[.]?)(?![A-Za-z])', SPACE + '*-*', YEAR_PART, VOLUME_PART, REPORTER_RUN, PAGE_PART].join('')
+const REPORTER_FIRST_SOURCE = ['(?<![\\w])(?:(?:AIR|A\\.' + SPACE + '?I\\.' + SPACE + '?R\\.?)(?:' + SPACE + '?ONLINE)?|ILR|I\\.' + SPACE + '?L\\.' + SPACE + '?R\\.?)(?![A-Za-z])', SPACE + '*-*', YEAR_PART, VOLUME_PART, REPORTER_RUN, PAGE_PART].join('')
 
 // A Manupatra id: the word MANU followed by three or four slash-separated parts.
 const MANU_SOURCE = '(?<![\\w/])MANU\\/[A-Za-z]{1,8}(?:\\/[A-Za-z0-9]{1,8}){1,4}(?![\\w/])'
@@ -267,7 +265,12 @@ const TAX_YEAR_BEFORE = /(?:\b(?:assessment|financial|accounting|previous|tax)\s
 const ITR_KEYS: ReadonlySet<string> = keysOf(['ITR'])
 const RETURN_FORM = new RegExp(SPACE + '[1-7]$')
 
+// ए आई आर typed as three words is also the radio: "2026 ए आई आर 10 से 12 बजे तक" is a broadcast. With a bare year before it,
+// no volume and only a number after it, it is no citation.
+const RADIO_HOUR = new RegExp('^' + YEAR_TOKEN + SPACE + '+ए' + SPACE + '+आई' + SPACE + '+आर' + SPACE + '+' + PART_NUMBER + '$')
+
 const isCitationRun = (run: string, before: string): boolean => {
+  if (RADIO_HOUR.test(run.trim())) return false
   if (hasCertainToken(run)) return true
   if (hasAmbiguousToken(run)) {
     const opening = openingOf(run)
@@ -497,8 +500,11 @@ export const normalizeCitation = (c: string): string => {
   return text
 }
 
-// For comparing only: capitals never make another citation, so SCC OnLine and SCC ONLINE are one reporter.
+// For comparing only: neither capitals nor the dots of an abbreviation make another citation, so SCC OnLine and SCC
+// ONLINE are one reporter and so are A.I.R., A. I. R. and AIR.
+const DOTTED_LETTERS = /(?<![A-Z.])(?:[A-Z]\.\s?){1,6}[A-Z](?![A-Z])\.?/g
 const citationKey = (c: string): string => normalizeCitation(plainDigits(c)).replace(/[a-z]/g, (letter) => letter.toUpperCase())
+  .replace(DOTTED_LETTERS, (letters) => letters.replace(/[.\s]/g, ''))
 
 // removed: unlisted citations replaced by [citation removed]. unmarked: listed citations left standing in plain text,
 // which no confirmation can cover. blocking = removed + unmarked, and that total is what downloadGate takes as

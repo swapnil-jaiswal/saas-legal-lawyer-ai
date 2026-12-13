@@ -620,9 +620,13 @@ describe('enforceGrounding a two-digit year after a Hindi date', () => {
   it.each(['१३ अक्टूबर ३१ लोग आए।', '१३ अक्टूबर, ४५ लोग आए।', '13 अक्टूबर, 14 अक्टूबर और 15 अक्टूबर को सुनवाई हुई।',
     '13 अक्टूबर 14 अक्टूबर को सुनवाई हुई।', 'आदेश 13 अक्टूबर 10 बजे पारित हुआ।', 'सुनवाई १३ अक्टूबर १०:३० बजे हुई।',
     'सुनवाई १३ अक्टूबर १०.३० बजे हुई।', '13 अक्टूबर 15 दिन बाद नोटिस भेजा।', '१३ अक्टूबर, २० गवाह उपस्थित हुए।',
-    '13 अक्टूबर, 14 को सुनवाई हुई।', '13 अक्टूबर 10 से 12 बजे तक सुनवाई हुई।'])('reads no year in "%s"', async (text) => {
+    '13 अक्टूबर, 14 को सुनवाई हुई।', '१३ अक्टूबर २० में से १५ गवाह उपस्थित हुए।', '13 अक्टूबर 12 तक का समय दिया।', '13 अक्टूबर 10 से 12 बजे तक सुनवाई हुई।'])('reads no year in "%s"', async (text) => {
     const fact = 'The hearings were on 13 October 2026, 14 October 2026 and 15 October 2026.'
     expect((await draftFor(fact, text)).dropped).toEqual([])
+  })
+
+  it.each([`13 अक्टूबर${' '.repeat(41)}2027 को`, '१३ अक्टूबर २७: इसी दिन', '13 अक्टूबर 27 को'])('reads the year of "%s"', async (date) => {
+    expect((await draftFor('The order is dated 13 October 2026.', `आदेश की तारीख ${date} पारित हुआ।`)).dropped).toEqual(UNSUPPORTED)
   })
 
   it.each(['ईस्वी सन् 2027', 'ईसवी 2027', 'ई० 2027', 'सन. 2027', 'सन्\u200d 2027', 'सन् २७'])('reads the year after "%s"', async (year) => {

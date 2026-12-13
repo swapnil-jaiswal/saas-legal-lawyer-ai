@@ -266,7 +266,6 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
     ...(printsAdvocate ? [parts?.advocateBlock] : []),
     ...(printsVerification ? [parts?.verification, parts?.deponentSignature] : []),
     ...(swears ? [parts?.affidavitOpening, parts?.deponentSignature] : []),
-    parts?.prayerLead, parts?.earlierProceedings, parts?.alternativeRemedy, parts?.noEarlierPetition,
   ];
   const namedInPrintedBlock = (field: string): boolean => {
     const placeholder = field.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);

@@ -1206,8 +1206,16 @@ describe('findings of the second look at the Hindi citations', () => {
     ['I.L.R.', '(2031)', 4, 'ABC', 12].join(' ')])('reads %s whole', (citation) => {
     expect(findCitations(`See ${citation} again.`).map((match) => match.text)).toEqual([citation])
   })
-  it.each(['दिनांक 1 जून 2026 ए आई आर 10 बजे से समाचार प्रसारित करेगा।', 'वर्ष 2026 एआईआर 10:30 बजे प्रसारित करेगा।',
-    'वर्ष 2026 ए.आई.आर. 45 मिनट का कार्यक्रम देगा।'])('keeps every word of "%s"', (text) => {
+  it('matches a dotted citation to the same one listed or allowed without dots', () => {
+    const dotted = ['A.I.R.', 2031, 'SCC', 45].join(' ')
+    const plain = ['AIR', 2031, 'SCC', 45].join(' ')
+    const list = [{ id: 'a1', ikDocId: '1', title: 'Made up', citation: plain, court: 'Made-up Court', date: '2031-01-01', fetchedAt: '' }] as never
+    expect(stripUnlisted(`See ${dotted} again.`, list, []).removed).toEqual([])
+    expect(stripUnlisted(`See ${dotted} again.`, [], [plain])).toMatchObject({ text: `See ${dotted} again.`, blocking: 0 })
+    expect(stripUnlisted(`See ${plain} again.`, [], [dotted])).toMatchObject({ blocking: 0 })
+  })
+  it.each(['दिनांक 1 जून 2026 ए आई आर 10 बजे से समाचार प्रसारित करेगा।', '2026 ए आई आर 10 से 12 बजे तक कार्यक्रम प्रसारित करेगा।',
+    '2026 ए आई आर 10 घंटों तक कार्यक्रम देगा।', 'See A I R 2025 Schedule 4 now.', 'See I L R 2025 Form 3 now.'])('keeps every word of "%s"', (text) => {
     expect(stripUnlisted(text, [], []).text).toBe(text)
   })
 })
