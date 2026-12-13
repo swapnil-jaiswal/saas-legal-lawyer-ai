@@ -156,9 +156,7 @@ function blockHeightTwips(block: readonly DocParagraph[], t: CourtTemplateV1, te
 
 // The blocks the file keeps whole: every line of a block carries keepLines, every line but the last carries keepNext,
 // and the paragraph before the block carries widowControl, so at least two of its lines stay with the block. A block
-// longer than half the text frame is not forced: it would push more of the page than it holds. A part that stands
-// alone, with no paragraph of the matter before it, closes nothing and is not forced either, so the advocate's own
-// block at the end of a filing keeps the position it was written with.
+// longer than half the text frame is not forced: it would push more of the page than it holds.
 function keepPlan(doc: CaseDocument, t: CourtTemplateV1, textWidth: number): KeepPlan {
   const spec = paperSpec(doc, t);
   if (spec === null) return NO_KEEP;   // no paper named: nothing to measure half of, so nothing is forced
@@ -166,9 +164,26 @@ function keepPlan(doc: CaseDocument, t: CourtTemplateV1, textWidth: number): Kee
   const lines = new Set<DocParagraph>();
   const next = new Set<DocParagraph>();
   const widow = new Set<DocParagraph>();
+  const keep = (block: readonly DocParagraph[], precedes: DocParagraph | null): void => {
+    if (block.length === 0 || blockHeightTwips(block, t, textWidth) > textHeight / 2) return;
+    for (const [at, paragraph] of block.entries()) {
+      lines.add(paragraph);
+      if (at < block.length - 1) next.add(paragraph);
+    }
+    if (precedes !== null) widow.add(precedes);
+  };
+  let lastPrinted: DocParagraph | null = null;   // the last paragraph of the section before this one
   for (const section of doc.sections) {
     const blocks = section.blocks;
     const last = blocks[blocks.length - 1];
+    const before: DocParagraph | null = lastPrinted;
+    lastPrinted = last !== undefined && last.kind === 'paragraph' ? last : null;
+    // The advocate's own block at the end of a filing is a part of its own: name, enrolment, place and date stay on
+    // one page, whatever stands before them.
+    if (section.part === 'advocate_block') {
+      keep(blocks.filter((b): b is DocParagraph => b.kind === 'paragraph'), before);
+      continue;
+    }
     if (last === undefined || last.kind !== 'paragraph') continue;
     // Walk back over the template lines that close the section; the matter's own paragraph stops the walk.
     let start = blocks.length - 1;
@@ -186,13 +201,7 @@ function keepPlan(doc: CaseDocument, t: CourtTemplateV1, textWidth: number): Kee
     // memo of parties or an advocate block is printed there and is left where it stands.
     if (start < 2) continue;
     const block = blocks.slice(start).filter((b): b is DocParagraph => b.kind === 'paragraph');
-    if (block.length === 0) continue;
-    if (blockHeightTwips(block, t, textWidth) > textHeight / 2) continue;
-    for (const [at, paragraph] of block.entries()) {
-      lines.add(paragraph);
-      if (at < block.length - 1) next.add(paragraph);
-    }
-    widow.add(precedes);
+    keep(block, precedes);
   }
   return { lines, next, widow };
 }

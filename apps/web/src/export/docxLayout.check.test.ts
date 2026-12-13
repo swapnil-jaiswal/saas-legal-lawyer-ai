@@ -127,6 +127,12 @@ function signatureBlocks(of: CaseDocument): DocParagraph[][] {
   const out: DocParagraph[][] = [];
   for (const section of of.sections) {
     const blocks = section.blocks;
+    // The advocate's own block at the end of a filing is a part of its own: the whole part is the block.
+    if (section.part === 'advocate_block') {
+      const own = blocks.flatMap((block) => (block.kind === 'paragraph' ? [block] : []));
+      if (own.length > 0) out.push(own);
+      continue;
+    }
     let start = blocks.length - 1;
     if (blocks[start]?.kind !== 'paragraph') continue;
     while (start > 0) {
@@ -543,6 +549,19 @@ async function checkDocument(document: DocTypeDefinition['id'], pageSet: PageSet
 // A locator that found nothing would pass every count above without checking anything, so the block is named here for
 // one document type the app ships: the verification of a petition, in both languages.
 describe('the signature block the check looks for', () => {
+  it('is also the advocate\'s own block at the end of a petition, so a name never parts from its place and date', () => {
+    for (const language of LANGUAGES) {
+      const set = PAGE_SETS[0];
+      if (set === undefined) throw new Error('no page set');
+      const built = build('petition', set, language);
+      const own = built.doc.sections.filter((section) => section.part === 'advocate_block')
+        .flatMap((section) => section.blocks.flatMap((block) => (block.kind === 'paragraph' ? [block] : [])));
+      expect(own.length, `${language}: lines of the advocate's block`).toBeGreaterThanOrEqual(2);
+      const found = signatureBlocks(built.doc).find((block) => block[0] === own[0]);
+      expect(found, `${language}: the block is found whole`).toEqual(own);
+    }
+  });
+
   it('closes the verification of a petition, in English and in Hindi', () => {
     for (const language of LANGUAGES) {
       const set = PAGE_SETS[0];
