@@ -19,7 +19,8 @@ Pull requests that merged with two of the three reviews, because the third revie
 | 2026-12-13 | 13: hostile tests, phone and keyboard tests, guide | 314f962..47d0db3 | caf5e67 |
 | 2026-12-13 | 14: fixes of the combined review, last round before version 1 | caf5e67..4ac047b | d5f4c8a |
 | 2026-12-13 | 15: the Word file as a filed petition | d5f4c8a..70cfa62 | 85e5177 |
+| 2026-12-13 | 16: document types, work tracker, Hindi drafts | 85e5177..796d155 | d5f724a |
 
 The combined review of pull requests 7, 8 and 12 ran on 2026-12-13 at 0f360ad, in three parts. It asked for changes in all three parts (18 findings). The fixes are in pull request 14. The same reviewer looked at the first rounds of pull request 14 and its findings were fixed there. Its last look, at 4ac047b, did not complete because its usage limit was reached. The other two reviewers approved 4ac047b.
 
-Status: third review pending for pull request 13, for the last round of pull request 14 and for pull request 15. Versions 1.0 and 1.1 were deployed on 2026-12-13 with the owner's approval, without waiting for it. Findings go into follow-up pull requests.
+Status: third review pending for pull request 13, for the last round of pull request 14 and for pull requests 15 and 16. Versions 1.0 and 1.1 were deployed on 2026-12-13 with the owner's approval, without waiting for it. Findings go into follow-up pull requests.

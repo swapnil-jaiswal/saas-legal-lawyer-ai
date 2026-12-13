@@ -31,7 +31,7 @@ const MESSAGE_KEYS: MessageKey[] = [
   'quota_exceeded', 'spend_ceiling_reached', 'ik_cap_reached', 'upstream_unavailable', 'internal',
   'payload_too_large', 'not_configured', 'upstream_error', 'upstream_timeout', 'network', 'unmasked_name',
   'invalid_output', 'template_unconfirmed', 'template_fallback', 'index_pages_by_field', 'annexure_gap',
-  'ref_missing', 'placeholder_missing', 'section_missing', 'section_not_printed', 'citations', 'sworn_basis',
+  'ref_missing', 'placeholder_missing', 'section_missing', 'section_not_printed', 'annexures_not_listed', 'citations', 'sworn_basis',
   'revision_missing', 'annexures', 'format_unconfirmed', 'import_pending', 'registry_defects', 'details_missing',
   'sections_missing', 'template_invalid', 'gate_blocked', 'imported', 'pdf_attached_not_read', 'unreadable',
   'unsupported', 'empty', 'attached', 'not_attached', 'scanned_not_read', 'referenced_not_listed',

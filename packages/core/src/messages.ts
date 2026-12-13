@@ -40,6 +40,7 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
   earlier_petition_unset: 'Choose whether an earlier petition on this cause was filed. Until you do, the file states nothing about it.',
   earlier_petition_conflict: 'Your answer on an earlier petition does not match the earlier cases recorded, so the file states nothing about it.',
   verification_empty: 'Nothing sworn is held for the verification of this file, so no verification prints. Add one before you file if the court needs it.',
+  annexures_not_listed: 'This file has no index, so it does not list the annexures you entered. Name them in the text, or attach a list yourself.',
   section_not_printed: 'Part of the draft has no place in this file. Move it into a section this file prints, or remove it.',
 
   // Export gate items, each naming the step that clears it.

@@ -480,6 +480,11 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     if (!revision.paragraphs.some((p) => p.text.trim() !== '')) continue;
     warnings.push({ code: 'section_not_printed', detail: key });
   }
+  // A paper whose filing order holds no index lists no annexure anywhere, so annexures entered for it are named once.
+  // The stay is filed with its writ, whose index lists them.
+  if (m.annexures.length > 0 && definition.parent === null && !printsIndex(definition, t)) {
+    warnings.push({ code: 'annexures_not_listed', detail: null });
+  }
 
   const body: DocSection[] = [];
   for (const slot of slots) {

@@ -319,6 +319,8 @@ describe('an annexure row is read by the gate exactly when the file prints it', 
       const m: MatterBodyV1 = { ...filled(definition), annexures: [{ id: 'x-probe', label: 'Made-up 1', description,
         date: null, attached: true, scanned: false }] }
       const printed = JSON.stringify(build({ m, document: definition.id }).sections).includes(description)
+      const warned = build({ m, document: definition.id }).warnings.some((w) => w.code === 'annexures_not_listed')
+      expect(warned).toBe(!printed && definition.parent === null)
       const read = gate({ matter: m, documentId: definition.id }).items.find((item) => item.id === 'citations')?.detail ?? []
       expect(read.some((place) => place.startsWith('Annexure list'))).toBe(printed)
     })
