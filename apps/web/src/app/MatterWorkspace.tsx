@@ -24,7 +24,7 @@
 // Judgment text lives only in this workspace's memory cache, never in the matter, the store or a backup.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
-import type { DeviceId, DraftMeta, DraftRecord, IsoDateTime, PaperSize } from '@arzi/core/types';
+import type { IsoDate, DeviceId, DraftMeta, DraftRecord, IsoDateTime, PaperSize } from '@arzi/core/types';
 import type { Basis, Contradiction, DocumentId, MatterBodyV1, SectionId } from '@arzi/core/matter';
 import { DEFAULT_TEMPLATE, type CourtTemplate } from '@arzi/core/template';
 import { appendRevision, buildSectionRequest } from '@arzi/core/sections';
@@ -270,6 +270,14 @@ function DocTypeExport({ t, definition, exporter }: { t: T; definition: DocTypeD
     </div>
   );
 }
+
+// The day the advocate's own clock shows at this instant, as the tracker reads it: just after midnight in India the
+// UTC day is still the day before, and a date typed for today must not read as a later one.
+const localDay = (at: IsoDateTime): IsoDate => {
+  const day = new Date(at);
+  const pad = (value: number): string => String(value).padStart(2, '0');
+  return `${String(day.getFullYear())}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`;
+};
 
 export function MatterWorkspace(p: MatterWorkspaceProps) {
   const [initial, setInitial] = useState<DraftRecord | null>(null);
@@ -625,7 +633,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   // The dates this document type asks for. The advocate types each one; nothing here works out a period or a last day,
   // and the limitation notice is shown only because the definition asks for it.
   const dateView = useMemo(() => (definition === null ? null
-    : dateFieldsView(definition.dateFields, matter.dateValues ?? {}, now().slice(0, 10), definition.limitationCheck)),
+    : dateFieldsView(definition.dateFields, matter.dateValues ?? {}, localDay(now()), definition.limitationCheck)),
     [definition, matter.dateValues, now]);
 
   const onDateValue = useCallback((key: string, value: string): void => {

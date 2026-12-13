@@ -311,3 +311,16 @@ describe('the numerals of a Hindi draft', () => {
     expect(seen).toContain('A-१')
   })
 })
+
+describe('an annexure row is read by the gate exactly when the file prints it', () => {
+  for (const definition of ALL_DEFINITIONS) {
+    it(`holds for ${definition.id}`, () => {
+      const description = 'Copy of order, see (2031) 4 ZQX 912'
+      const m: MatterBodyV1 = { ...filled(definition), annexures: [{ id: 'x-probe', label: 'Made-up 1', description,
+        date: null, attached: true, scanned: false }] }
+      const printed = JSON.stringify(build({ m, document: definition.id }).sections).includes(description)
+      const read = gate({ matter: m, documentId: definition.id }).items.find((item) => item.id === 'citations')?.detail ?? []
+      expect(read.some((place) => place.startsWith('Annexure list'))).toBe(printed)
+    })
+  }
+})
