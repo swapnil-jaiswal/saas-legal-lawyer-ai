@@ -146,17 +146,19 @@ const Places = ({ references, heading, note }: { references: readonly AnnexureRe
     <p style={noteStyle}>
       <strong>{heading}</strong>
     </p>
-    <ul style={placeListStyle}>
-      {references.map((reference) => (
-        <li key={`${reference.sectionId}-${reference.paragraphId}-${reference.label}`}>{place(reference)}</li>
-      ))}
-    </ul>
+    {references.length === 0 ? null : (
+      <ul style={placeListStyle}>
+        {references.map((reference) => (
+          <li key={`${reference.sectionId}-${reference.paragraphId}-${reference.label}`}>{place(reference)}</li>
+        ))}
+      </ul>
+    )}
     <p style={noteStyle}>{note}</p>
   </div>
 );
 
 // Props the workspace passes on top of the contract: the places a text refers to an annexure. Optional, so the list
-// still works where no text is at hand, and it numbers in the list order as it always did.
+// still works where no text is at hand.
 export interface AnnexureListReferencesProps { references?: readonly AnnexureReference[] }
 
 export const AnnexureList = ({ annexures, onChange, template, references = [] }: AnnexureListProps & AnnexureListReferencesProps) => {
@@ -243,7 +245,9 @@ export const AnnexureList = ({ annexures, onChange, template, references = [] }:
       {askedOnce ? (
         <Places
           references={references}
-          heading="The text refers to these places. Correct those sentences yourself first."
+          heading={references.length === 0
+            ? 'No text was found that names an annexure. Read the draft for one yourself first.'
+            : 'The text refers to these places. Correct those sentences yourself first.'}
           note="Then press “Number again in this order” a second time to number the list in this order."
         />
       ) : null}

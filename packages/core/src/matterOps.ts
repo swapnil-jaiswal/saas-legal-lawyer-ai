@@ -11,7 +11,7 @@ import type {
 } from './signatures'
 import { isIsoDate, isIsoDateTime } from './drafts'
 import { revisionInForce } from './sections'
-import { annexureLabelMaker, numberAnnexures } from './annexures'
+import { annexureLabelMaker } from './annexures'
 
 const PARTY_ROLES: readonly PartyRole[] = ['petitioner', 'respondent', 'proforma_respondent', 'deponent', 'other_person']
 const FACT_SOURCES: readonly FactSource[] = ['bare_facts', 'impugned_order', 'interview', 'answer', 'advocate']
@@ -509,6 +509,8 @@ export const causeTitle: CauseTitleFn = (m): CauseTitle => {
 
 // -- annexure labels --------------------------------------------------------------------------------------------
 
-// The one rule lives in annexures.ts. With no text at hand, no label is in force, so the list is numbered in its order.
-export const labelAnnexures: LabelAnnexuresFn = (annexures, template, format) =>
-  numberAnnexures(annexures, [], annexureLabelMaker(template.annexure.pattern, format, template.annexure.style)).annexures
+// Numbers a list in its order, from the template. The rule for a list that already has numbers is in annexures.ts.
+export const labelAnnexures: LabelAnnexuresFn = (annexures, template, format) => {
+  const labelOf = annexureLabelMaker(template.annexure.pattern, format, template.annexure.style)
+  return annexures.map((annexure, index) => ({ ...annexure, label: labelOf(index + 1) }))
+}

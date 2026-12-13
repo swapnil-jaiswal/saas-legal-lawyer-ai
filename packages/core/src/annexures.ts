@@ -144,12 +144,11 @@ const listedLabels = (text: string, scan: ListScan): string[] => {
   return out
 }
 
-// True when a text speaks of an annexure at all, in the template's own word or a usual short form. No list of spellings
-// is ever complete, so this is the safe side of the rule below: a text that speaks of an annexure whose number could not
-// be read still keeps every number where it is.
+// True when a text speaks of an annexure at all, in the template's own word, a usual short form or a usual misspelling,
+// so the place can be shown to the advocate even when its number could not be read. No number depends on it.
 const annexureWord = (labelOf: (n: number) => string): RegExp => {
   const own = (labelWords(labelOf(1))[0] ?? '').replace(/[^\p{L}\p{M}]+/gu, '')
-  const words = ['annexures?', 'annex(?:es)?', 'annx', 'anx', ...(own.length > 1 ? [`${own}s?`] : [])]
+  const words = ['ann?e?x(?:t?ure?s?|es|s)?', 'ann\\.?(?=\\s*(?:no|\\d))', 'अनुलग्नक', ...(own.length > 1 ? [`${own}s?`] : [])]
   return new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(?:${words.join('|')})(?![\\p{L}\\p{M}])`, 'u')
 }
 
@@ -328,10 +327,10 @@ const numbersByLabel = (labelOf: (n: number) => string): Map<string, number> => 
 }
 
 // The one rule every caller uses.
-// While no text refers to a label, the list is numbered in its order, as it always was. As soon as a text refers to
-// any annexure, also in a spelling this reader cannot read, a label that exists stays with its annexure: a move changes the order of the list and of the index, never
-// a number, and removing one leaves a gap. A new annexure takes the next number that was never used in the list or in
-// a text, so a number a sentence already names is never handed to a different document.
+// A label that exists stays with its annexure, whatever the texts say: a move changes the order of the list and of the
+// index, never a number, and removing one leaves a gap. No reader finds every way a text can name an annexure, so no
+// number may depend on what was found. Only the advocate's own second press (renumberInOrder) changes a number. A new
+// annexure takes the next number that was never used in the list or in a text that was read.
 export const numberAnnexures = (annexures: readonly M.Annexure[], references: readonly AnnexureReference[],
   labelOf: (n: number) => string): AnnexureNumbering => {
   const referencedLabels: string[] = []
@@ -339,13 +338,6 @@ export const numberAnnexures = (annexures: readonly M.Annexure[], references: re
     if (reference.label !== '' && !referencedLabels.includes(reference.label)) referencedLabels.push(reference.label)
   }
   const labelsInForce = references.length > 0
-
-  if (!labelsInForce) {
-    return {
-      annexures: annexures.map((annexure, index) => ({ ...annexure, label: labelOf(index + 1) })),
-      references, referencedLabels, labelsInForce: false, differs: false, nextNumber: annexures.length + 1,
-    }
-  }
 
   const numbers = numbersByLabel(labelOf)
   let highest = 0
@@ -375,7 +367,7 @@ export const numberAnnexures = (annexures: readonly M.Annexure[], references: re
   })
 
   return {
-    annexures: resolved, references, referencedLabels, labelsInForce: true,
+    annexures: resolved, references, referencedLabels, labelsInForce,
     differs: resolved.some((annexure, index) => annexure.label !== labelOf(index + 1)),
     nextNumber: highest + 1,
   }

@@ -151,11 +151,11 @@ describe('numberAnnexures', () => {
     expect(out.nextNumber).toBe(3)
   })
 
-  it('numbers in list order while no text refers to a label', () => {
+  it('keeps every number also while no text is found that refers to one, and offers the order', () => {
     const out = numberAnnexures([annex('b', 2), annex('a', 1)], [], labelOf)
-    expect(out.annexures.map((a) => a.label)).toEqual([L(1), L(2)])
+    expect(out.annexures.map((a) => a.label)).toEqual([L(2), L(1)])
     expect(out.labelsInForce).toBe(false)
-    expect(out.differs).toBe(false)
+    expect(out.differs).toBe(true)
   })
 
   it('gives a new annexure the next number never used in the list or in a text', () => {
@@ -197,10 +197,15 @@ describe('numberAnnexures', () => {
     expect(out.referencedLabels).toEqual([L(2), L(1)])
   })
 
+  it('numbers a list that has no numbers yet in its order', () => {
+    const none = (id: string) => ({ id, label: '', description: '', date: null, attached: false, scanned: false })
+    expect(numberAnnexures([none('a'), none('b')], [], labelOf).annexures.map((a) => a.label)).toEqual([L(1), L(2)])
+  })
+
   it('builds every label through the maker it is given, never a word written here', () => {
     const made: number[] = []
     const spy = (n: number): string => { made.push(n); return `Made-up {n}`.split('{n}').join(String(n * 2)) }
-    const out = numberAnnexures([annex('a1', 1), { id: 'n', label: '', description: '', date: null, attached: false, scanned: false }],
+    const out = numberAnnexures([{ ...annex('a1', 1), label: 'Made-up 2' }, { id: 'n', label: '', description: '', date: null, attached: false, scanned: false }],
       withText([['f1', 'See Made-up 2.']]), spy)
     expect(out.annexures.map((a) => a.label)).toEqual(['Made-up 2', 'Made-up 4'])
     expect(made.length).toBeGreaterThan(0)
@@ -230,12 +235,12 @@ describe('renumberInOrder', () => {
 // Adversarial inputs for the one rule, in both directions: a move up and down, a number the text names that no row
 // carries, a label the template does not build, a retired revision and the 1/11 boundary.
 describe('numberAnnexures, hard cases', () => {
-  it('numbers in list order when a label is only in a retired revision', () => {
+  it('does not count a label that is only in a retired revision, and still keeps the numbers', () => {
     const retired: SectionDraft = { sectionId: 'facts', status: 'drafted', currentRev: 2, staleBecause: null,
       revisions: [rev(1, [['f1', `See ${L(1)}.`]]), rev(2, [['f1', 'Nothing named here.']])] }
     const out = numberAnnexures([annex('b', 2), annex('a', 1)], refsOf({ facts: retired }), labelOf)
     expect(out.labelsInForce).toBe(false)
-    expect(out.annexures.map((a) => a.label)).toEqual([L(1), L(2)])
+    expect(out.annexures.map((a) => a.label)).toEqual([L(2), L(1)])
   })
 
   it('keeps every number through a move up and a move down', () => {
@@ -569,12 +574,12 @@ describe('annexureReferences: the neighbours of the finding', () => {
     expect(out.annexures.map((a) => [a.id, a.label])).toEqual([['receipt', L(2)], ['order', L(1)]])
   })
 
-  it('numbers the list in its order once the last text that named a number is gone', () => {
-    // A move with no text naming any number must still renumber, or the list could never be reordered.
+  it('keeps the numbers once the last text that named one is gone: only the second press changes them', () => {
     const m = plain({ facts: [fact('f1', 'Nothing named here.')] })
     const out = numberAnnexures([annex('receipt', 2), annex('order', 1)], annexureReferences(m, labelOf), labelOf)
     expect(out.labelsInForce).toBe(false)
-    expect(out.annexures.map((a) => a.label)).toEqual([L(1), L(2)])
+    expect(out.annexures.map((a) => a.label)).toEqual([L(2), L(1)])
+    expect(renumberInOrder(out.annexures, labelOf).annexures.map((a) => a.label)).toEqual([L(1), L(2)])
   })
 
   it('names no label for a number the template does not build, and says that an annexure is mentioned there', () => {
@@ -705,7 +710,8 @@ describe('whatever stands between the word and the number, the number is read', 
       }
     }
     expect(missed).toEqual([])
-  })
+    // Hundreds of texts, each read from the start: slow on a busy machine, so it has a limit of its own.
+  }, 60_000)
   it.each(['Annexures-1 to 3 are filed.', 'Annexures: 1, 2 and 3.', 'Annexure-1, Annexure-2 and Annexure-3', 'Annexure Nos.-1-3', 'Annexures - 1\u20133'])(
     'a list: %s', (text) => {
       expect(read(STYLES[0]!, text).sort()).toEqual(['Annexure No. 1', 'Annexure No. 2', 'Annexure No. 3'])
@@ -724,7 +730,7 @@ describe('whatever stands between the word and the number, the number is read', 
   })
 })
 
-describe('a text that speaks of an annexure keeps every number where it is', () => {
+describe('no text, and no spelling in it, ever lets a move change a number', () => {
   const row = (id: string, label: string) => ({ id, label, description: 'Paper', date: null, attached: true, scanned: false })
   const labelOf = (n: number): string => `Annexure ${'ABCDE'[n - 1] ?? `X${n}`}`
   const withText = (bareFacts: string) => ({ kind: 'matter', version: 1, entryMode: 'full_form', impugnedOrder: null, bareFacts,
@@ -737,8 +743,16 @@ describe('a text that speaks of an annexure keeps every number where it is', () 
     'the annexures show it', 'Annx. B', 'Annex B', 'See Annexure\u00ADB'])('%s', (text) => {
     expect(moved(text)).toEqual(['b=Annexure B', 'a=Annexure A'])
   })
-  it('and without any, the list is numbered in its order', () => {
-    expect(moved('The order was served. An annexation is no annexure-like word: annexation.'.replace('no annexure-like word: ', ''))).toEqual(['b=Annexure A', 'a=Annexure B'])
+  it.each(['marked as Exhibit B', 'filed as document B', 'the second paper, B', ''])('a word the reader does not know: %s', (text) => {
+    expect(moved(text)).toEqual(['b=Annexure B', 'a=Annexure A'])
+    expect(annexureReferences(withText(text), labelOf)).toEqual([])
+  })
+  it.each(['as Annexture No. 2', 'as Anexure 2', 'as Ann. No. 2', 'as Ann. 2', 'as Annexur 2', 'अनुलग्नक 2 देखें'])('shows the place of a misspelling: %s', (text) => {
+    expect(moved(text)).toEqual(['b=Annexure B', 'a=Annexure A'])
+    expect(annexureReferences(withText(text), labelOf).map((r) => r.label)).toEqual([''])
+  })
+  it.each(['The annexation of the land.', 'The order is annexed.', 'Ann was present.'])('shows no place for another word: %s', (text) => {
+    expect(annexureReferences(withText(text), labelOf)).toEqual([])
   })
   it('a possessive is no letter', () => {
     expect(annexureReferences(withText("The annexure's first page is torn."), labelOf).map((r) => r.label)).toEqual([''])

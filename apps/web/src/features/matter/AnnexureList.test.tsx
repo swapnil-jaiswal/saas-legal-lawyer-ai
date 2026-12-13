@@ -45,11 +45,20 @@ describe('AnnexureList', () => {
     expect(last()[2]!.label).toBe('Exhibit Q-3');
   });
 
-  it('relabels by position from the template after a move', async () => {
+  it('keeps every number after a move, also when no text was found that names one', async () => {
     const { last } = setup();
     await userEvent.click(within(items()[0]!).getByRole('button', { name: 'Move down' }));
     expect(last().map((a) => a.id)).toEqual(['a2', 'a1']);
-    expect(last().map((a) => a.label)).toEqual(['Exhibit Q-1', 'Exhibit Q-2']);
+    expect(last().map((a) => a.label)).toEqual(['Exhibit Q-2', 'Exhibit Q-1']);
+  });
+
+  it('asks the advocate to read the draft first when no text was found that names an annexure', async () => {
+    const { onChange, last } = setup([a2, a1]);
+    await userEvent.click(screen.getByRole('button', { name: 'Number again in this order' }));
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getByText('No text was found that names an annexure. Read the draft for one yourself first.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Number again in this order' }));
+    expect(last().map((a) => [a.id, a.label])).toEqual([['a2', 'Exhibit Q-1'], ['a1', 'Exhibit Q-2']]);
   });
 
   it('reports description and attached through onChange', async () => {
