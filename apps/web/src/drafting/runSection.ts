@@ -2,6 +2,7 @@ import type { IsoDateTime } from '@arzi/core/types';
 import type * as M from '@arzi/core/matter';
 import { definitionFor } from '@arzi/core/buildDocument';
 import { withDateFacts } from '@arzi/core/dateFacts';
+import { toPromptMatter } from '@arzi/core/sections';
 import type { ClientErrorCode, DraftingResult, RunSection } from '../contract';
 import { answersThis } from './answerChecks';
 import { hasWording } from './answerDelta';
@@ -9,6 +10,32 @@ import { hasWording } from './answerDelta';
 const NO_REGISTER = 'No party name is in the register yet, so no request can be sent';
 const CUT_OFF = 'The answer stopped before its end, so it was not used. Your section is as it was. Draft it again, or ask for a shorter section';
 const INVALID_OUTPUT = 'The model answer is not a section this app can read';
+
+/**
+ * The advocate's own texts that a figure in a drafted paragraph may stand on: everything the section request carries
+ * from the advocate's own hand — the confirmed facts, the confirmed chronology, the annexure descriptions, the
+ * interview answers, the impugned order, the relief and the stay sought, and the answers to questions.
+ *
+ * They are read through toPromptMatter, the very view buildSectionRequest builds the request from, so the check and
+ * the request cannot disagree about which entry is in the matter: a proposed chronology entry is in neither, a
+ * confirmed one is in both. The question beside an answer is the model's own text, so only the answer is taken. The
+ * instruction for this section is the advocate's too and is added beside the view, since a first draft leaves it out
+ * of the body. Nothing read here is sent anywhere: it widens only what a paragraph is judged against.
+ */
+export const advocateTextsOf = (m: M.MatterBodyV1, instruction: string | null = null): string[] => {
+  const view = toPromptMatter(m);
+  return [
+    ...view.facts.map((fact) => fact.text),
+    ...view.chronology.flatMap((entry) => [entry.dateText, entry.event]),
+    ...view.annexures.map((entry) => entry.description),
+    ...view.interview.map((entry) => entry.answer),
+    ...(view.impugnedOrder === null ? [] : [view.impugnedOrder.text]),
+    view.reliefSought,
+    view.stay.sought ? view.stay.interimRelief : '',
+    ...view.answers.map((entry) => entry.answer),
+    ...(instruction === null ? [] : [instruction]),
+  ].filter((text) => text.trim() !== '');
+};
 
 /** A refusal before or during the call. The matter is never touched on this path. */
 const failed = (code: ClientErrorCode, message: string, retryable: boolean): DraftingResult =>
@@ -69,11 +96,18 @@ export const runSection: RunSection = async (input, deps) => {
   const knownTokens = new Set(map.entries.map((e) => e.token));
   const previous = matter.sections[sectionId]?.revisions.at(-1)?.paragraphs ?? [];
 
+  // The texts of the advocate's own that a figure may stand on but that are no confirmed fact: the chronology, the
+  // annexure descriptions, the interview answers, the impugned order, the relief and the stay sought, the answers and
+  // this section's instruction. They are read through the request's own view of the matter, so a proposed entry is in
+  // neither and a confirmed one is in both. Read here for this check only; the body that goes out is built as before.
+  const advocateTexts = advocateTextsOf(matter, instruction);
+
   // Grounding judges the masked answer against confirmed facts only; a paragraph it drops becomes a question.
   const grounded = core.enforceGrounding(parsed, {
     sectionId,
     requiresFacts: core.catalogue.find((spec) => spec.id === sectionId)?.requiresFacts ?? true,
     facts,
+    advocateTexts,
     knownTokens,
     existingIds: new Set(previous.map((p) => p.id)),
     now: at,

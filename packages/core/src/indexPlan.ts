@@ -43,26 +43,21 @@ export const bookmarkName: BookmarkNameFn = (seed, taken) => {
 const runText = (runs: readonly { text: string }[]): string =>
   runs.map((r) => r.text).join('').replace(/\s+/g, ' ').trim();
 
-// The heading as the file prints it; the template title is preferred when the template names this section.
-const sectionHeading = (s: DocSection): string => {
-  for (const b of s.blocks) if (b.kind === 'heading') return runText(b.runs);
-  for (const b of s.blocks) if (b.kind === 'paragraph') return runText(b.runs);
-  return '';
-};
-
-const sectionDescription = (s: DocSection, t: CourtTemplateV1): string => {
+// The name the file prints above this section: the heading block it carries, else the template's title for it. The
+// printed heading wins, because the row must name the line the reader will find in the file and not the template's
+// other title for the same part. A paragraph is never a name: the first paragraph of the facts is a sentence of the
+// pleading, not its title, and the index that printed it sent the reader to a line the file gives no name for. Empty
+// when the file prints no name.
+const sectionName = (s: DocSection, t: CourtTemplateV1): string => {
+  for (const b of s.blocks) if (b.kind === 'heading') return runText(b.runs).trim();
   const title = s.sectionId ? t.sectionTitles[s.sectionId] : undefined;
-  if (title !== undefined && title.trim() !== '') return title.trim();
-  const heading = sectionHeading(s);
-  return heading !== '' ? heading : s.id;
+  return title === undefined ? '' : title.trim();
 };
 
 const firstBookmark = (s: DocSection): string | null => {
   for (const b of s.blocks) if (b.kind !== 'pageBreak' && b.bookmark) return b.bookmark;
   return null;
 };
-
-const printsHeading = (s: DocSection): boolean => s.blocks.some((b) => b.kind === 'heading');
 
 export const buildIndexPlan: BuildIndexPlanFn = (sections, m, t, document = 'petition') => {
   const taken = new Set<string>();
@@ -72,15 +67,17 @@ export const buildIndexPlan: BuildIndexPlanFn = (sections, m, t, document = 'pet
     if (s.blocks.length === 0) continue;                              // a skipped part gets no row
     if (s.part !== null && UNLISTED_PARTS.has(s.part)) continue;      // the index never lists itself
     if (s.sectionId === 'cause_title') continue;
-    // A part that prints no heading of its own (the earlier-petition statement, the alternative remedy) has no name
-    // to list: its first paragraph would stand in for a title the file never prints.
-    if (s.part !== null && !printsHeading(s)) continue;
+    // A section the file gives no name has nothing to list, whether it is a part (the earlier-petition statement,
+    // the alternative remedy) or a model section whose template title is empty: its first paragraph would stand in
+    // for a title the file never prints, and its page cell would send the reader to a line under a borrowed name.
+    const name = sectionName(s, t);
+    if (name === '') continue;
 
     const stated = firstBookmark(s);
     const usable = stated !== null && !taken.has(stated);
     const target = usable ? (stated as string) : bookmarkName(`section_${s.id}`, taken);
     taken.add(target);
-    rows.push({ serial: rows.length + 1, description: sectionDescription(s, t), dateText: '',
+    rows.push({ serial: rows.length + 1, description: name, dateText: '',
       annexureLabel: null, targetBookmark: target });
   }
 

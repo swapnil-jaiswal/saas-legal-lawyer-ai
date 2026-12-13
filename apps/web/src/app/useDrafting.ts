@@ -487,7 +487,8 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       // version it is given, so a store that runs it later, or more than once, is reported by its last call.
       const calls: { added: boolean; questions: number; stale: boolean }[] = [];
       const change = (current: MatterBodyV1): MatterBodyV1 => {
-        const next = withSectionAnswer(current, sending.basedOn, answer, sending.sectionId, STALE_REASON);
+        const next = withSectionAnswer(current, sending.basedOn, answer, sending.sectionId, STALE_REASON,
+            chosenDocType ?? sending.basedOn.docTypeId);
         if (next === null) {
           calls.push({ added: false, questions: 0, stale: false });
           return current;

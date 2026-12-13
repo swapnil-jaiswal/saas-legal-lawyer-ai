@@ -5,6 +5,9 @@
 // functions take the snapshot the call was built from and the answer, and return only the new part; the workspace
 // then applies it to the version it was asked for through autosave.editLine.
 import type { ChronologyEntry, Fact, MatterBodyV1, ModelSectionId, Question, SectionDraft, SectionId } from '@arzi/core/matter';
+import type { DocTypeId } from '@arzi/core/doctype';
+import { definitionFor } from '@arzi/core/buildDocument';
+import { withDateFacts } from '@arzi/core/dateFacts';
 import { toPromptMatter } from '@arzi/core/sections';
 
 /** The part of an answer that is new; everything else in the answer is the old snapshot. */
@@ -36,6 +39,31 @@ export const hasWording = (text: string): boolean =>
 const added = <T extends { id: string }>(before: readonly T[], after: readonly T[]): T[] => {
   const known = idsOf(before);
   return after.filter((row) => !known.has(row.id));
+};
+
+/**
+ * The words of a question, as one key: the section it stands in and its text, with white space made one space. A
+ * question the matter already holds is the same question, whether it is open, answered or dismissed.
+ */
+const questionKey = (question: Question): string =>
+  `${question.sectionId ?? ''}\u0000${question.text.replace(/\s+/g, ' ').trim()}`;
+
+/**
+ * The answer's questions that the newest body does not already hold, by id and by the question itself: the same
+ * question for the same section is asked once, so a new draft that doubts the same figure does not add a second copy
+ * of a question the advocate already answered, and two identical questions of one answer land as one.
+ */
+const freshQuestions = (before: readonly Question[], after: readonly Question[]): Question[] => {
+  const seen = new Set(before.map(questionKey));
+  const kept: Question[] = [];
+  for (const question of after) {
+    if (before.some((row) => row.id === question.id)) continue;
+    const key = questionKey(question);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    kept.push(question);
+  }
+  return kept;
 };
 
 /** The extraction answer's new facts, chronology entries and questions. */
@@ -85,12 +113,22 @@ const registerChanged = (sent: MatterBodyV1, current: MatterBodyV1): boolean =>
 
 /**
  * True when anything else the section request carries moved: the confirmed chronology, the annexures, the interview
- * answers, the impugned order, the relief, the stay and the answered questions. Read through the request builder's own
- * view of the matter (toPromptMatter), so this compares exactly the text the model was given and nothing it was not:
- * the bare facts and a proposed entry are not in a request and never mark an answer out of date.
+ * answers, the impugned order, the relief, the stay, the answered questions and the dates the advocate typed in this
+ * document type's date fields. Read through the request builder's own view of the matter (toPromptMatter), so this
+ * compares exactly the text the model was given and nothing it was not: the bare facts and a proposed entry are not in
+ * a request and never mark an answer out of date.
+ *
+ * The typed dates are added the same way runSection adds them (withDateFacts), and from the same document type, so the
+ * two cannot judge one draft against two sets of dates: `docType` is the type the call was made for, exactly as
+ * runSection takes it, and a matter that names none falls back to its own. A date corrected while the call ran
+ * therefore marks the answer stale, where before the section read as current and could be approved over a date it was
+ * never judged against.
  */
-const inputsMoved = (sent: MatterBodyV1, current: MatterBodyV1): boolean =>
-  JSON.stringify(toPromptMatter(sent)) !== JSON.stringify(toPromptMatter(current));
+const promptView = (m: MatterBodyV1, docType: DocTypeId | undefined): string =>
+  JSON.stringify(toPromptMatter(withDateFacts(m, definitionFor(docType ?? m.docTypeId ?? ''))));
+
+const inputsMoved = (sent: MatterBodyV1, current: MatterBodyV1, docType: DocTypeId | undefined): boolean =>
+  promptView(sent, docType) !== promptView(current, docType);
 
 /**
  * The newest section draft with the answer's new revision added.
@@ -98,9 +136,12 @@ const inputsMoved = (sent: MatterBodyV1, current: MatterBodyV1): boolean =>
  * The revision number comes from the highest stored revision of the NEWEST body, never from the snapshot, so a
  * revision made in another tab in the meantime never shares its number. When the facts or the register moved while
  * the call ran, the new revision is marked stale, because it was drafted from text that is no longer current.
+ *
+ * `docType` is the document type runSection drafted under, so the typed dates it judged the answer against are the
+ * same dates weighed here. Left out, the matter's own type is used, as before.
  */
 export const withSectionAnswer = (current: MatterBodyV1, sent: MatterBodyV1, answer: MatterBodyV1,
-  sectionId: ModelSectionId, reason: string): MatterBodyV1 | null => {
+  sectionId: ModelSectionId, reason: string, docType?: DocTypeId): MatterBodyV1 | null => {
   const adding = sectionDelta(sent, answer, sectionId);
   const incoming = adding !== null && adding.kind === 'section'
     ? adding.draft.revisions[adding.draft.revisions.length - 1]
@@ -110,8 +151,7 @@ export const withSectionAnswer = (current: MatterBodyV1, sent: MatterBodyV1, ans
   // are still worth keeping, once each.
   if (adding === null || adding.kind !== 'section' || incoming === undefined
     || !incoming.paragraphs.some((paragraph) => hasWording(paragraph.text))) {
-    const kept = added(sent.questions, answer.questions)
-      .filter((question) => !current.questions.some((row) => row.id === question.id));
+    const kept = freshQuestions(current.questions, added(sent.questions, answer.questions));
     return kept.length === 0 ? null : { ...current, questions: [...current.questions, ...kept] };
   }
 
@@ -119,13 +159,13 @@ export const withSectionAnswer = (current: MatterBodyV1, sent: MatterBodyV1, ans
   if (existing !== undefined && existing.revisions.some((revision) => sameParagraphs(revision, incoming))) {
     // Already on the newest body: only the questions the body does not hold yet can still be new. Called a second time
     // on the body this call made, it writes nothing at all, which is what a store that runs it twice needs.
-    const fresh = adding.questions.filter((question) => !current.questions.some((row) => row.id === question.id));
+    const fresh = freshQuestions(current.questions, adding.questions);
     return fresh.length === 0 ? current : { ...current, questions: [...current.questions, ...fresh] };
   }
 
   const rev = highestRev(existing) + 1;
   const stale = changedFactIds(sent, current).length > 0 || registerChanged(sent, current)
-    || inputsMoved(sent, current);
+    || inputsMoved(sent, current, docType);
   const draft: SectionDraft = {
     sectionId,
     status: stale ? 'stale' : 'drafted',
@@ -136,7 +176,7 @@ export const withSectionAnswer = (current: MatterBodyV1, sent: MatterBodyV1, ans
   return {
     ...current,
     sections: { ...current.sections, [sectionId as SectionId]: draft },
-    questions: [...current.questions, ...adding.questions],
+    questions: [...current.questions, ...freshQuestions(current.questions, adding.questions)],
   };
 };
 
@@ -149,7 +189,6 @@ export const withExtractAnswer = (current: MatterBodyV1, sent: MatterBodyV1, ans
     facts: [...current.facts, ...adding.facts.filter((fact) => !current.facts.some((row) => row.id === fact.id))],
     chronology: [...current.chronology,
       ...adding.chronology.filter((entry) => !current.chronology.some((row) => row.id === entry.id))],
-    questions: [...current.questions,
-      ...adding.questions.filter((question) => !current.questions.some((row) => row.id === question.id))],
+    questions: [...current.questions, ...freshQuestions(current.questions, adding.questions)],
   };
 };

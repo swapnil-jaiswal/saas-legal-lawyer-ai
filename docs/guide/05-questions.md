@@ -31,7 +31,9 @@ Use it with care. A dismissed question is not answered, and no sentence is writt
 
 The "Sections" tab has a "Check for contradictions" button. It compares the sections with each other and with the facts and the list of dates.
 
-The result appears under the heading "Contradictions". Two dates that disagree, a party named in two roles or a figure that changes are the usual findings. When nothing is found the panel says "No contradictions found".
+The result appears under the heading "Contradictions". Two dates that disagree or a party named in two roles are the usual findings. When nothing is found the panel says "No contradictions found".
+
+A figure the facts do not carry is caught before it reaches the draft: the paragraph that states it is left out, and a question under "Open questions" says so. The panel itself does not compare figures.
 
 A contradiction is shown, never repaired. The app does not choose which of the two versions is right. You do.
 

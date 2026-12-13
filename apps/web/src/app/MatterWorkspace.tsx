@@ -557,13 +557,12 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   const autosave = useMatterAutosave({ store, deviceId, draftId, initial, now, newId, onSaved: patchMeta });
   const matter = autosave.matter;
 
-  // A sync can store a newer record of the draft that is open here. Names and hidden words added on the other device
-  // must be masked in the next request of this one, so when the stored register holds one this editor does not have,
-  // the stored record is taken up at once. Words typed here are written first (reload), as at any other save.
+  // A sync can store a newer record of the draft that is open here: a note beside a party's name, a name or a hidden
+  // word. It is taken up as soon as nothing typed here waits to be written; while words do wait, autosave writes
+  // nothing, says so, and joins the two at the next save (useMatterAutosave). Names and hidden words added on the
+  // other device are then masked in the next request of this one.
   const { reload: takeUpStored, flush: writeTyped, recordId } = autosave;
   const { storedVersions } = p;
-  const registerHere = useRef(matter.parties);
-  registerHere.current = matter.parties;
   /** False when the stored register masks a name or a hidden word that is not among `names`, or cannot be read. */
   const holdsStoredNames = useCallback(async (names: ReadonlySet<string>): Promise<boolean> => {
     const record = await store.get(recordId());
@@ -574,13 +573,11 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   }, [store, recordId]);
   useEffect(() => {
     if (storedVersions === undefined) return undefined;
-    let left = false;
-    void holdsStoredNames(new Set(maskedNames(registerHere.current)))
-      .then((holds) => (left || holds ? undefined : takeUpStored())).catch(() => {
-        // A store that cannot be read is met again before anything is sent (registerIsCurrent).
-      });
-    return () => { left = true; };
-  }, [storedVersions, holdsStoredNames, takeUpStored]);
+    void takeUpStored().catch(() => {
+      // A store that cannot be read is met again before anything is sent (registerIsCurrent).
+    });
+    return undefined;
+  }, [storedVersions, takeUpStored]);
   // Asked before every request that carries text: a body that was not masked with a name or hidden word the stored
   // register holds is not sent.
   registerIsCurrent.current = async (names): Promise<boolean> => {

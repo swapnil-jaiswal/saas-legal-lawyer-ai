@@ -40,6 +40,10 @@ export interface SectionRevision { rev: number; createdAt: IsoDateTime; paragrap
   model: string | null; promptVersion: string | null }
 export interface SectionDraft { sectionId: SectionId; status: 'drafted' | 'stale' | 'approved'; currentRev: number;
   revisions: SectionRevision[]; staleBecause: string | null }   // at most 20 revisions kept
+// 'grounding' is a question the check raised about a paragraph: either a paragraph it left out, or a paragraph it kept
+// while a figure in it may or may not be money, which the advocate is asked to check. The words of the question say
+// which. There is no separate origin for the kept one, so a draft holding such a question opens in every version of
+// the app that reads a 'grounding' question, including 1.5.1.
 export type QuestionOrigin = 'model' | 'grounding' | 'extraction' | 'citation' | 'contradiction';
 export interface Question { id: string; origin: QuestionOrigin; sectionId: SectionId | null; text: string; factKey: string | null;
   status: 'open' | 'answered' | 'dismissed'; answer: string | null; createdAt: IsoDateTime; answeredAt: IsoDateTime | null }
@@ -99,4 +103,4 @@ export interface SupportOutput { verdict: 'supports' | 'does_not_support' | 'unc
 export interface SectionSpec { id: SectionId; document: DocumentId; title: string; source: 'code' | 'model';
   requiresFacts: boolean; contextFrom: SectionId[] }
 export interface GroundingResult { paragraphs: Paragraph[]; questions: Question[];
-  dropped: { paragraphId: string; reason: 'no_fact' | 'unknown_fact' | 'unsupported_date' | 'unknown_token' }[] }
+  dropped: { paragraphId: string; reason: 'no_fact' | 'unknown_fact' | 'unsupported_date' | 'unsupported_amount' | 'unknown_token' }[] }

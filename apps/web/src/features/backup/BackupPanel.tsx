@@ -2,6 +2,7 @@
 // the browser to keep draft storage safe from cleanup.
 import { useEffect, useId, useState } from 'react';
 import type { FC } from 'react';
+import { DUPLICATE_DRAFT_ID } from '@arzi/core/backup';
 import type { BackupPanelProps } from '../../contract';
 import { useT } from '../../i18n/language';
 import type { T } from '../../contractNext';
@@ -37,14 +38,43 @@ const errorCodeOf = (err: unknown): string | undefined => {
   return undefined;
 };
 
-const importErrorMessage = (err: unknown): Words => {
-  if (errorCodeOf(err) === 'wrong_password') {
-    return { key: 'backup.error_wrong_password' };
+const reasonOf = (err: unknown): string | undefined => {
+  if (typeof err === 'object' && err !== null && 'reason' in err) {
+    const reason = (err as { reason?: unknown }).reason;
+    return typeof reason === 'string' ? reason : undefined;
   }
-  if (errorCodeOf(err) === 'invalid_backup') {
-    return { key: 'backup.error_invalid_backup' };
+  return undefined;
+};
+
+/** The titles of the drafts a damaged file marks as one, as the error carries them. */
+const titlesOf = (err: unknown): string[] => {
+  if (typeof err !== 'object' || err === null || !('titles' in err)) return [];
+  const titles = (err as { titles?: unknown }).titles;
+  return Array.isArray(titles) ? titles.filter((title): title is string => typeof title === 'string') : [];
+};
+
+/** The titles in the sentence, quoted as the advocate's own words, or named as a draft that has no name. */
+const namedTitles = (titles: readonly string[], t: T): string => {
+  const named = titles.map((title) => (title.trim() === '' ? t('backup.draft_without_title') : `"${title.trim()}"`));
+  return (named.length === 0 ? [t('backup.draft_without_title')] : named).join(' and ');
+};
+
+const importErrorMessage = (err: unknown, t: T): Words => {
+  switch (errorCodeOf(err)) {
+    case 'wrong_password':
+      return { key: 'backup.error_wrong_password' };
+    case 'unsupported_version':
+      // The file and the password are sound: this app is older than the file.
+      return { key: 'backup.error_newer_version' };
+    case 'bad_format':
+    case 'invalid_backup':
+      // Two different drafts under one id is a damaged file of its own kind, and the screen says so, naming them.
+      return reasonOf(err) === DUPLICATE_DRAFT_ID
+        ? { key: 'backup.error_duplicate_drafts', params: { titles: namedTitles(titlesOf(err), t) } }
+        : { key: 'backup.error_invalid_backup' };
+    default:
+      return { key: 'backup.error_import_failed' };
   }
-  return { key: 'backup.error_import_failed' };
 };
 
 const pad = (value: number): string => String(value).padStart(2, '0');
@@ -172,7 +202,7 @@ export const BackupPanel: FC<BackupPanelProps> = ({
       setImportNotice(result);
       setImportPassword('');
     } catch (err) {
-      setImportError(importErrorMessage(err));
+      setImportError(importErrorMessage(err, t));
     } finally {
       setImporting(false);
     }

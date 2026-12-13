@@ -569,7 +569,9 @@ describe('enforceGrounding Hindi dates', () => {
   })
 
   it('leaves Hindi prose that is no date alone', async () => {
-    const fact = 'आदेश 13 अक्टूबर 2026 को पारित हुआ।'
+    // F152A: the sum in the second line is now read as an amount, so the fact carries it; the test still asks what it
+    // always asked — that none of these lines is read as a date.
+    const fact = 'आदेश 13 अक्टूबर 2026 को पारित हुआ और राशि ५०,००० रुपये दी गई।'
     for (const text of ['धारा 138(1)(b) के अंतर्गत शिकायत दर्ज की गई।', 'राशि ५०,००० रुपये का भुगतान किया गया।',
       'अनुसूची ४ की प्रति संलग्न है।', 'प्रतिवादी सं. 2 को नोटिस जारी किया गया।',
       'याची ने 12 दिन का समय माँगा।']) {

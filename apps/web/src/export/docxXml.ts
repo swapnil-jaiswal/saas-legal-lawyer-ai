@@ -113,15 +113,17 @@ function bodySpacing(t: CourtTemplateV1): string {
   return `<w:spacing${attr('w:after', after)}${attr('w:line', line)} w:lineRule="auto"/>`;
 }
 
-// pPr children in schema order: pStyle, keepNext, pageBreakBefore, spacing, ind, jc.
-function paragraphXml(p: DocParagraph, ctx: Ctx, pageBreakBefore: boolean): string {
+// pPr children in schema order: pStyle, keepNext, pageBreakBefore, spacing, ind, jc, sectPr. The section break a
+// section ends with lives in the last paragraph of that section, so it is passed in here as that paragraph's sectPr.
+function paragraphXml(p: DocParagraph, ctx: Ctx, pageBreakBefore: boolean, sect: string = ''): string {
   const heading = p.kind === 'heading';
   const props = `<w:pStyle${attr('w:val', heading ? STYLE_HEADING : STYLE_BODY)}/>`
     + (p.keepWithNext ? '<w:keepNext/>' : '')
     + (pageBreakBefore ? '<w:pageBreakBefore/>' : '')
     + bodySpacing(ctx.t)
     + (heading ? '' : `<w:ind${attr('w:firstLine', twips(ctx.t.body.firstLineIndentMm))}/>`)
-    + `<w:jc${attr('w:val', just(p.align))}/>`;
+    + `<w:jc${attr('w:val', just(p.align))}/>`
+    + sect;
 
   const bookmark = p.bookmark;
   const id = bookmark === null ? null : ctx.nextBookmarkId;
@@ -174,7 +176,9 @@ function gridWidths(widthPct: readonly number[], textWidth: number): number[] {
 function tableXml(tbl: DocTable, ctx: Ctx): string {
   const widths = tbl.columns.map((column) => Math.round(column.widthPct * PCT_PER_WHOLE));
   const twipWidths = gridWidths(tbl.columns.map((column) => column.widthPct), ctx.textWidth);
-  const grid = twipWidths.length === 0 ? ''
+  // ECMA-376 makes w:tblGrid a required child of w:tbl, so it is written even when no column can be measured: an
+  // empty grid is a table Word opens, while a table with no grid at all is one Word has to repair.
+  const grid = twipWidths.length === 0 ? '<w:tblGrid/>'
     : `<w:tblGrid>${twipWidths.map((width) => `<w:gridCol${attr('w:w', width)}/>`).join('')}</w:tblGrid>`;
   const rows = tbl.rows.map((row) => {
     const rowProps = row.header ? '<w:trPr><w:tblHeader/></w:trPr>' : '';
@@ -216,17 +220,23 @@ function partXml(root: 'w:hdr' | 'w:ftr', content: string): string {
   return `${XML_DECL}<${root} xmlns:w="${W_NS}" xmlns:r="${R_NS}">${content}</${root}>`;
 }
 
-function headerPartXml(t: CourtTemplateV1): string {
+// The part the header or the footer of the body prints. A part written for the index pages carries the template's
+// lines and no number, so the same function writes both with the page field asked for or left out.
+function headerPartXml(t: CourtTemplateV1, withPageField = true): string {
   const lines = t.header === null ? '' : linesXml(t.header.lines, t.header.align);
-  const page = t.pageNumbers.show && isHeaderPlace(t.pageNumbers.place) ? pageFieldXml(t.pageNumbers.place) : '';
+  const page = withPageField && t.pageNumbers.show && isHeaderPlace(t.pageNumbers.place) ? pageFieldXml(t.pageNumbers.place) : '';
   return partXml('w:hdr', lines + page);
 }
 
-function footerPartXml(t: CourtTemplateV1): string {
+function footerPartXml(t: CourtTemplateV1, withPageField = true): string {
   const lines = t.footer === null ? '' : linesXml(t.footer.lines, t.footer.align);
-  const page = t.pageNumbers.show && !isHeaderPlace(t.pageNumbers.place) ? pageFieldXml(t.pageNumbers.place) : '';
+  const page = withPageField && t.pageNumbers.show && !isHeaderPlace(t.pageNumbers.place) ? pageFieldXml(t.pageNumbers.place) : '';
   return partXml('w:ftr', lines + page);
 }
+
+/** True when a header or footer block carries a line worth printing: an empty part prints nothing either way. */
+const printsLines = (block: CourtTemplateV1['header']): boolean =>
+  block !== null && block.lines.some((line) => line !== '');
 
 // The paper the file is set on: what the document asks for, else the template's default, else its first option.
 function paperSpec(doc: CaseDocument, t: CourtTemplateV1): PaperSpec | null {
@@ -244,9 +254,14 @@ function gutterTwips(m: CourtTemplateV1['margins']): number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? twips(value) : 0;
 }
 
-// sectPr children in schema order: the header and footer references, pgSz, pgMar, pgNumType.
-function sectPrXml(doc: CaseDocument, t: CourtTemplateV1, references: readonly string[]): string {
+// sectPr children in schema order: the header and footer references, the section type, pgSz, pgMar, pgNumType.
+// `restarts` writes the page number the template starts the file at, and `continuous` keeps this break from starting
+// a page of its own: the section after the index begins on a new page already, by its own pageBreakBefore or by its
+// own page-break block, so the numbering of the pages after it does not move.
+function sectPrXml(doc: CaseDocument, t: CourtTemplateV1, references: readonly string[],
+  settings: { restarts: boolean; continuous: boolean } = { restarts: true, continuous: false }): string {
   const spec = paperSpec(doc, t);
+  const type = settings.continuous ? '<w:type w:val="continuous"/>' : '';
   const pgSz = spec === null ? '' : `<w:pgSz${attr('w:w', twips(spec.widthMm))}${attr('w:h', twips(spec.heightMm))}`
     + `${spec.widthMm > spec.heightMm ? ' w:orient="landscape"' : ''}/>`;
   const m = t.margins;
@@ -254,8 +269,8 @@ function sectPrXml(doc: CaseDocument, t: CourtTemplateV1, references: readonly s
     + `${attr('w:bottom', twips(m.bottomMm))}${attr('w:left', twips(m.leftMm))}`
     + `${attr('w:header', twips(m.headerMm))}${attr('w:footer', twips(m.footerMm))}`
     + `${attr('w:gutter', gutterTwips(m))}/>`;
-  const pgNumType = t.pageNumbers.show ? `<w:pgNumType${attr('w:start', t.pageNumbers.startAt)}/>` : '';
-  return `<w:sectPr>${references.join('')}${pgSz}${pgMar}${pgNumType}</w:sectPr>`;
+  const pgNumType = settings.restarts && t.pageNumbers.show ? `<w:pgNumType${attr('w:start', t.pageNumbers.startAt)}/>` : '';
+  return `<w:sectPr>${references.join('')}${type}${pgSz}${pgMar}${pgNumType}</w:sectPr>`;
 }
 
 // Every style this file uses is defined here in full: fonts, size, colour, bold and italic stated outright, and the
@@ -307,14 +322,14 @@ function settingsXml(updateFields: boolean): string {
   return `${XML_DECL}<w:settings xmlns:w="${W_NS}">${update}<w:compat><w:doNotExpandShiftReturn/></w:compat></w:settings>`;
 }
 
-function contentTypesXml(header: boolean, footer: boolean, custom: boolean): string {
+function contentTypesXml(headers: readonly string[], footers: readonly string[], custom: boolean): string {
   const overrides = [
     `<Override PartName="/word/document.xml" ContentType="${CT_MAIN}"/>`,
     `<Override PartName="/word/styles.xml" ContentType="${CT_STYLES}"/>`,
     `<Override PartName="/word/settings.xml" ContentType="${CT_SETTINGS}"/>`,
   ];
-  if (header) overrides.push(`<Override PartName="/word/header1.xml" ContentType="${CT_HEADER}"/>`);
-  if (footer) overrides.push(`<Override PartName="/word/footer1.xml" ContentType="${CT_FOOTER}"/>`);
+  for (const name of headers) overrides.push(`<Override PartName="/word/${name}" ContentType="${CT_HEADER}"/>`);
+  for (const name of footers) overrides.push(`<Override PartName="/word/${name}" ContentType="${CT_FOOTER}"/>`);
   // A part under docProps/ carries no extension of its own kind, so it is named by an Override as the package asks.
   if (custom) overrides.push(`<Override PartName="/docProps/custom.xml" ContentType="${CT_CUSTOM}"/>`);
   return `${XML_DECL}<Types xmlns="${CT_NS}">`
@@ -369,17 +384,101 @@ function buildDocxPartsFor(doc: CaseDocument, t: CourtTemplateV1,
   const textWidth = spec === null ? 0 : twips(spec.widthMm) - twips(t.margins.leftMm) - twips(t.margins.rightMm);
   const ctx: Ctx = { t, bookmarks: placed, textWidth, nextBookmarkId: 1, hasPageRef: false };
 
+  // The index part, wherever it stands: a run of sections the document marks as the index. A template can ask that its
+  // pages carry no page number, and Word prints a run of pages without a number only by making that run a section of
+  // its own: the index then ends with a section break whose header and footer hold the template's lines and no PAGE
+  // field, and the numbering is started at the top of the file, so the pages after the index keep the numbers they had.
+  // Where the file prints something before the index, the run before it ends with a break of its own carrying the
+  // body's own header and footer: without it those pages would take the index's lines and its missing number. With the
+  // shipped flag the file is what it always was: one section, one header part, one footer part.
+  const indexStart = doc.sections.findIndex((section) => section.part === 'index');
+  let indexEnd = indexStart < 0 ? 0 : indexStart;
+  while (indexEnd < doc.sections.length && doc.sections[indexEnd]?.part === 'index') indexEnd += 1;
+  const hasIndex = indexStart >= 0 && indexEnd > indexStart;
+  const hidesIndexNumbers = t.pageNumbers.show && !t.pageNumbers.numberIndexPages && hasIndex;
+  const numberInHeader = t.pageNumbers.show && isHeaderPlace(t.pageNumbers.place);
+
+  const headerPart = t.header !== null || numberInHeader;
+  const footerPart = t.footer !== null || (t.pageNumbers.show && !isHeaderPlace(t.pageNumbers.place));
+  const headers: string[] = headerPart ? ['header1.xml'] : [];
+  const footers: string[] = footerPart ? ['footer1.xml'] : [];
+  const rels: Rel[] = [
+    { id: 'rId1', type: `${DOC_REL}/styles`, target: 'styles.xml' },
+    { id: 'rId2', type: `${DOC_REL}/settings`, target: 'settings.xml' },
+  ];
+  let lastRel = 2;
+  const addRel = (type: string, target: string): string => {
+    lastRel += 1;
+    const id = `rId${lastRel}`;
+    rels.push({ id, type: `${DOC_REL}/${type}`, target });
+    return id;
+  };
+  const references: string[] = [];
+  const indexReferences: string[] = [];
+  let headerRel: string | null = null;
+  if (headerPart) {
+    headerRel = addRel('header', 'header1.xml');
+    references.push(`<w:headerReference w:type="default" r:id="${headerRel}"/>`);
+  }
+  let footerRel: string | null = null;
+  if (footerPart) {
+    footerRel = addRel('footer', 'footer1.xml');
+    references.push(`<w:footerReference w:type="default" r:id="${footerRel}"/>`);
+  }
+  if (hidesIndexNumbers) {
+    // The index pages print the template's own lines and no number. A part the body prints no number in either is
+    // referenced as it stands; a part that would print the number is written again beside it, with the lines and no
+    // field. Where the template has no lines there is nothing to reference: the index section prints no header or
+    // footer at all, which is what the flag asks for.
+    if (printsLines(t.header)) {
+      if (headerRel !== null && !numberInHeader) {
+        indexReferences.push(`<w:headerReference w:type="default" r:id="${headerRel}"/>`);
+      } else {
+        const id = addRel('header', 'header2.xml');
+        headers.push('header2.xml');
+        indexReferences.push(`<w:headerReference w:type="default" r:id="${id}"/>`);
+      }
+    }
+    if (printsLines(t.footer)) {
+      if (footerRel !== null && numberInHeader) {
+        indexReferences.push(`<w:footerReference w:type="default" r:id="${footerRel}"/>`);
+      } else {
+        const id = addRel('footer', 'footer2.xml');
+        footers.push('footer2.xml');
+        indexReferences.push(`<w:footerReference w:type="default" r:id="${id}"/>`);
+      }
+    }
+  }
+  const indexSectPr = hidesIndexNumbers
+    ? sectPrXml(doc, t, indexReferences, { restarts: indexStart === 0, continuous: true }) : '';
+  // The run that ends where the index begins keeps the body's own header and footer, and starts the numbering: the
+  // index pages then neither repeat a number the pages before them already printed nor take their lines.
+  const beforeIndexSectPr = hidesIndexNumbers && indexStart > 0
+    ? sectPrXml(doc, t, references, { restarts: true, continuous: false }) : '';
+
   let body = '';
-  for (const section of doc.sections) {
+  for (let at = 0; at < doc.sections.length; at += 1) {
+    const section = doc.sections[at];
+    if (section === undefined) continue;
+    // The section that ends a run carries its break; no other section does. A run ends at the last section of the
+    // index, with the index pages' own lines and no number, or — where the index does not stand first — at the section
+    // just before it, with the body's own lines and the number the file starts at.
+    const closingSectPr = !hidesIndexNumbers ? ''
+      : at === indexEnd - 1 ? indexSectPr
+        : indexStart > 0 && at === indexStart - 1 ? beforeIndexSectPr : '';
+    const closesRun = closingSectPr !== '';
     const first = section.blocks[0];
     // A section that starts on a new page breaks before its first block; a page-break block brings its own break.
     const needsBreak = section.startOnNewPage && first !== undefined && first.kind !== 'pageBreak';
     let breakPlaced = false;
+    let seen = 0;
     for (const block of section.blocks) {
+      seen += 1;
+      const endsSection = closesRun && seen === section.blocks.length;
       if (block.kind === 'paragraph' || block.kind === 'heading') {
         const atStart = needsBreak && !breakPlaced;
         if (atStart) breakPlaced = true;
-        body += paragraphXml(block, ctx, atStart);
+        body += paragraphXml(block, ctx, atStart, endsSection ? closingSectPr : '');
         continue;
       }
       if (needsBreak && !breakPlaced) {
@@ -387,35 +486,25 @@ function buildDocxPartsFor(doc: CaseDocument, t: CourtTemplateV1,
         breakPlaced = true;
       }
       body += block.kind === 'table' ? tableXml(block, ctx) : PAGE_BREAK;
+      // A section break lives in a paragraph and a table cannot hold one, so a table that ends a run is followed
+      // by the paragraph that ends the section: the pages of that run finish on the page the table ends on.
+      if (endsSection) body += `<w:p><w:pPr>${closingSectPr}</w:pPr></w:p>`;
     }
+    if (closesRun && section.blocks.length === 0) body += `<w:p><w:pPr>${closingSectPr}</w:pPr></w:p>`;
   }
 
-  const headerPart = t.header !== null || (t.pageNumbers.show && isHeaderPlace(t.pageNumbers.place));
-  const footerPart = t.footer !== null || (t.pageNumbers.show && !isHeaderPlace(t.pageNumbers.place));
-  const rels: Rel[] = [
-    { id: 'rId1', type: `${DOC_REL}/styles`, target: 'styles.xml' },
-    { id: 'rId2', type: `${DOC_REL}/settings`, target: 'settings.xml' },
-  ];
-  const references: string[] = [];
-  if (headerPart) {
-    rels.push({ id: 'rId3', type: `${DOC_REL}/header`, target: 'header1.xml' });
-    references.push('<w:headerReference w:type="default" r:id="rId3"/>');
-  }
-  if (footerPart) {
-    const id = headerPart ? 'rId4' : 'rId3';
-    rels.push({ id, type: `${DOC_REL}/footer`, target: 'footer1.xml' });
-    references.push(`<w:footerReference w:type="default" r:id="${id}"/>`);
-  }
-
+  // The body's own section ends the file. When the index carries the page numbers' start, this one only continues:
+  // the numbers of the pages after the index are the numbers they were.
   const documentXml = `${XML_DECL}<w:document xmlns:w="${W_NS}" xmlns:r="${R_NS}"><w:body>`
-    + `${body}${sectPrXml(doc, t, references)}</w:body></w:document>`;
+    + `${body}${sectPrXml(doc, t, references, { restarts: !hidesIndexNumbers, continuous: false })}`
+    + '</w:body></w:document>';
 
   const parts = new Map<string, string>();
   // The confirmation times the document carries, and nothing when it carries none: then this part is absent, the
   // package relationships and content types are written as before, and every other part is byte for byte the same.
   const confirmed = Array.isArray(doc.confirmedCitations) ? doc.confirmedCitations : [];
   const carriesCustom = confirmed.length > 0;
-  parts.set('[Content_Types].xml', contentTypesXml(headerPart, footerPart, carriesCustom));
+  parts.set('[Content_Types].xml', contentTypesXml(headers, footers, carriesCustom));
   parts.set('_rels/.rels', rootRelsXml(carriesCustom));
   parts.set('word/document.xml', documentXml);
   parts.set('word/styles.xml', stylesXml(t, language));
@@ -423,6 +512,9 @@ function buildDocxPartsFor(doc: CaseDocument, t: CourtTemplateV1,
   parts.set('word/_rels/document.xml.rels', documentRelsXml(rels));
   if (headerPart) parts.set('word/header1.xml', headerPartXml(t));
   if (footerPart) parts.set('word/footer1.xml', footerPartXml(t));
+  // The index pages' own parts, when the template's flag needed them.
+  if (headers.includes('header2.xml')) parts.set('word/header2.xml', headerPartXml(t, false));
+  if (footers.includes('footer2.xml')) parts.set('word/footer2.xml', footerPartXml(t, false));
   if (carriesCustom) parts.set('docProps/custom.xml', customPropsXml(confirmed));
   return parts;
 }

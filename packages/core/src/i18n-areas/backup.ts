@@ -53,10 +53,25 @@ export const backupWords: UiCatalogue = {
   'backup.import_button': { en: 'Import backup', hi: 'बैकअप आयात करें' },
   'backup.error_no_file': { en: 'Choose a backup file first.', hi: 'पहले बैकअप फ़ाइल चुनें।' },
   'backup.error_no_password': { en: 'Enter the backup password.', hi: 'बैकअप का पासवर्ड लिखें।' },
+  // A password that is right can still meet a file whose bytes were cut short: AES-GCM cannot tell the two
+  // apart, so the sentence names both causes and offers a next step for each.
   'backup.error_wrong_password': {
-    en: 'Wrong password. Check the password and try again.',
-    hi: 'पासवर्ड ग़लत है। पासवर्ड जाँचकर फिर कोशिश करें।',
+    en: 'Wrong password. Check the password and try again. If the password is right, the file may be damaged, so try another copy of the backup.',
+    hi: 'पासवर्ड ग़लत है। पासवर्ड जाँचकर फिर कोशिश करें। अगर पासवर्ड सही है तो फ़ाइल खराब हो सकती है, इसलिए बैकअप की दूसरी प्रति चुनें।',
   },
+  // A file from a later app: the password is right and the file is sound, so the next step is an update.
+  'backup.error_newer_version': {
+    en: 'This backup was made by a newer version of Arzi. Update the app and try again.',
+    hi: 'यह बैकअप Arzi के नए संस्करण से बना है। ऐप को अपडेट करके फिर कोशिश करें।',
+  },
+  // A file that names one id twice with two different drafts. Nothing on the device was written, and the sentence
+  // names the drafts it is about: {titles} is built from the advocate's own draft titles.
+  'backup.error_duplicate_drafts': {
+    en: 'This file is damaged: two different drafts in it are marked as one draft. They are named {titles}. Nothing on this device was changed. Choose another backup file.',
+    hi: 'यह फ़ाइल खराब है: इसमें दो अलग मसौदे एक ही मसौदा बताए गए हैं। उनके नाम {titles} हैं। इस डिवाइस पर कुछ नहीं बदला। कोई दूसरी बैकअप फ़ाइल चुनें।',
+  },
+  // A draft whose title the advocate never typed, named inside the sentence above.
+  'backup.draft_without_title': { en: 'a draft with no name', hi: 'बिना नाम का मसौदा' },
   'backup.error_invalid_backup': {
     en: 'That file is not an Arzi backup. Choose a backup file and try again.',
     hi: 'यह फ़ाइल Arzi का बैकअप नहीं है। बैकअप फ़ाइल चुनकर फिर कोशिश करें।',
