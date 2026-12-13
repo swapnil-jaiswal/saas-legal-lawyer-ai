@@ -33,7 +33,8 @@ const props = (auth: GoogleAuth, store: ReturnType<typeof fakeStore>['store']) =
 });
 
 const goTo = async (label: string) => {
-  const nav = await screen.findByRole('navigation', { name: 'Main' });
+  // The landmark's name reads in the interface language, as every other word of the frame does.
+  const nav = await screen.findByRole('navigation', { name: /^(Main|मुख्य)$/ });
   await userEvent.click(within(nav).getByRole('button', { name: label }));
 };
 

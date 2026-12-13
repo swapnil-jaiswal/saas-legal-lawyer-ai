@@ -1,0 +1,94 @@
+// Parties and case details: the interface words of this area in English and Hindi. Every key starts with "parties.".
+// The Hindi text waits for a check by a native speaker.
+import type { UiCatalogue } from '../signaturesNext'
+
+export const partiesWords: UiCatalogue = {
+  // The party register. Every name and alias is masked; the label the masker gives a party is a token, not a word,
+  // so it is not in the catalogue.
+  'parties.register.mask_note': {
+    en: 'Every name and alias here is always masked in anything sent out.',
+    hi: 'यहाँ का हर नाम और उपनाम बाहर भेजी जाने वाली हर चीज़ में हमेशा छिपाया जाता है।',
+  },
+  'parties.register.empty': { en: 'No parties yet', hi: 'अभी कोई पक्षकार नहीं है' },
+  'parties.register.add': { en: 'Add party', hi: 'पक्षकार जोड़ें' },
+  'parties.register.name': { en: 'Name', hi: 'नाम' },
+  'parties.register.aliases': { en: 'Aliases', hi: 'अन्य नाम' },
+  'parties.register.role': { en: 'Role', hi: 'भूमिका' },
+  'parties.register.description': { en: 'Description', hi: 'विवरण' },
+  'parties.register.move_up': { en: 'Move up', hi: 'ऊपर ले जाएँ' },
+  'parties.register.move_down': { en: 'Move down', hi: 'नीचे ले जाएँ' },
+  'parties.register.remove': { en: 'Remove', hi: 'हटाएँ' },
+
+  // The role a party has. The value stored in the matter stays the code's own word in either language.
+  'parties.role.petitioner': { en: 'Petitioner', hi: 'याचिकाकर्ता' },
+  'parties.role.respondent': { en: 'Respondent', hi: 'प्रतिवादी' },
+  'parties.role.proforma_respondent': { en: 'Proforma respondent', hi: 'प्रपत्र प्रतिवादी' },
+  'parties.role.deponent': { en: 'Deponent', hi: 'शपथकर्ता' },
+  'parties.role.other_person': { en: 'Other person', hi: 'अन्य व्यक्ति' },
+
+  // The case details form: one label and one line of help for each detail.
+  'parties.case.heading': { en: 'Case details', hi: 'मुकदमे का विवरण' },
+  'parties.case.intro': {
+    en: 'These values are printed on the file. They stay in this browser, and a field left empty prints as a line to fill in by hand.',
+    hi: 'ये जानकारियाँ फ़ाइल पर छपती हैं। ये इसी ब्राउज़र में रहती हैं, और खाली छोड़ा गया खाना हाथ से भरने के लिए एक खाली पंक्ति के रूप में छपता है।',
+  },
+  'parties.case.court': { en: 'Court', hi: 'न्यायालय' },
+  'parties.case.court_hint': {
+    en: 'The court the file goes to, in the words the court uses.',
+    hi: 'वह न्यायालय जहाँ फ़ाइल जाती है, उन्हीं शब्दों में जो न्यायालय खुद इस्तेमाल करता है।',
+  },
+  'parties.case.bench': { en: 'Bench', hi: 'न्यायपीठ' },
+  'parties.case.bench_hint': {
+    en: 'The bench, if the court sits in more than one.',
+    hi: 'न्यायपीठ, अगर न्यायालय की एक से ज़्यादा पीठें हों।',
+  },
+  'parties.case.case_number': { en: 'Case number', hi: 'वाद संख्या' },
+  'parties.case.case_number_hint': {
+    en: 'The number on the file, if the registry has given one.',
+    hi: 'फ़ाइल पर लिखी संख्या, अगर रजिस्ट्री ने कोई संख्या दी हो।',
+  },
+  'parties.case.advocate_name': { en: 'Advocate name', hi: 'अधिवक्ता का नाम' },
+  'parties.case.advocate_name_hint': {
+    en: 'Your name as it should appear on the file.',
+    hi: 'आपका नाम जैसा वह फ़ाइल पर दिखना चाहिए।',
+  },
+  'parties.case.advocate_enrolment': { en: 'Advocate enrolment', hi: 'अधिवक्ता का नामांकन' },
+  'parties.case.advocate_enrolment_hint': {
+    en: 'Your enrolment number, as your certificate shows it.',
+    hi: 'आपका नामांकन क्रमांक, जैसा आपका प्रमाणपत्र दिखाता है।',
+  },
+  'parties.case.counsel_for': { en: 'Counsel for', hi: 'किसकी ओर से' },
+  'parties.case.counsel_for_hint': {
+    en: 'The side you appear for, in your own words.',
+    hi: 'जिस पक्ष की ओर से आप उपस्थित होते हैं, आपके अपने शब्दों में।',
+  },
+  'parties.case.deponent': { en: 'Deponent', hi: 'शपथकर्ता' },
+  'parties.case.deponent_hint': {
+    en: 'The person who signs the affidavit.',
+    hi: 'जो व्यक्ति हलफ़नामे पर हस्ताक्षर करता है।',
+  },
+  'parties.case.application_number': { en: 'Stay application number', hi: 'स्थगन प्रार्थना-पत्र संख्या' },
+  'parties.case.application_number_hint': {
+    en: 'The number on the stay application, if the registry has given one.',
+    hi: 'स्थगन प्रार्थना-पत्र की संख्या, यदि रजिस्ट्री ने दी हो।',
+  },
+  'parties.case.earlier': { en: 'Earlier petition on this cause', hi: 'इस वाद-कारण पर पूर्व याचिका' },
+  'parties.case.earlier_hint': {
+    en: 'Answered here, the file states it; left unanswered, the file states nothing.',
+    hi: 'यहाँ उत्तर देने पर फ़ाइल में वही लिखा जाता है; उत्तर न देने पर फ़ाइल कुछ नहीं कहती।',
+  },
+  'parties.case.earlier_unanswered': { en: 'Not answered yet', hi: 'अभी उत्तर नहीं दिया' },
+  'parties.case.earlier_none': { en: 'No earlier petition was filed', hi: 'पहले कोई याचिका दाख़िल नहीं हुई' },
+  'parties.case.earlier_filed': { en: 'An earlier petition was filed', hi: 'पहले एक याचिका दाख़िल हुई थी' },
+  'parties.register.age': { en: 'Age', hi: 'आयु' },
+  'parties.register.parentage': { en: 'Parentage (for example son of ...)', hi: 'माता-पिता का नाम (जैसे पुत्र श्री ...)' },
+  'parties.register.address': { en: 'Address', hi: 'पता' },
+  'parties.register.particulars_hint': { en: 'These print only in the deponent\'s affidavit line.', hi: 'केवल शपथपत्र में छपता है।' },
+  'parties.case.place': { en: 'Place', hi: 'स्थान' },
+  'parties.case.place_hint': { en: 'The place written above the signature.', hi: 'हस्ताक्षर के ऊपर लिखा गया स्थान।' },
+  'parties.case.date': { en: 'Date', hi: 'दिनांक' },
+  'parties.case.date_hint': {
+    en: 'The date written above the signature, as you want it written.',
+    hi: 'हस्ताक्षर के ऊपर लिखी गई तिथि, जैसे आप उसे लिखना चाहते हैं।',
+  },
+}

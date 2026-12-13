@@ -1,4 +1,5 @@
 // The drafts list as a work tracker (piece N-7-tracker-core). Pure: no I/O, no clock; today arrives as a parameter.
+import { DOC_KEY_PATTERN } from './doctype'
 import type { DocTypeId } from './doctype'
 import type { IsoDate } from './types'
 import type {
@@ -49,8 +50,18 @@ const dueOf = (meta: TrackedMeta): IsoDate | null => {
   return dates.reduce((earliest, next) => (next < earliest ? next : earliest))
 }
 
-const docTypeOf = (meta: TrackedMeta): DocTypeId =>
-  typeof meta.docType === 'string' && meta.docType.trim() !== '' ? meta.docType : V1_DOC_TYPE
+// A stored value that could never be a document type is shown as ONE fixed value, never as the version 1 petition: a
+// draft of an unknown type is not a petition, and saying it is would print the wrong kind of filing on the screen. The
+// unknown value is not offered as a filter option, so no advocate can filter the list down to a type they cannot name.
+const UNKNOWN_DOC_TYPE: DocTypeId = 'unknown'
+// A name that is a JavaScript prototype key is never a document type, whatever its letters look like.
+const PROTOTYPE_KEYS = new Set(['__proto__', 'constructor'])
+
+const docTypeOf = (meta: TrackedMeta): DocTypeId => {
+  const stored = typeof meta.docType === 'string' ? meta.docType : ''
+  if (stored.trim() === '') return V1_DOC_TYPE
+  return DOC_KEY_PATTERN.test(stored) && !PROTOTYPE_KEYS.has(stored) ? stored : UNKNOWN_DOC_TYPE
+}
 
 const courtOf = (meta: TrackedMeta): string | null => {
   const court = typeof meta.court === 'string' ? meta.court.trim() : ''
@@ -66,14 +77,15 @@ const isOpen = (meta: TrackedMeta): boolean =>
 const isVisible = (meta: TrackedMeta, filter: TrackerFilter): boolean =>
   !meta.deleted && (filter.status === undefined ? isOpen(meta) : meta.status === filter.status)
 
-const rowOf = (meta: TrackedMeta, today: IsoDate): TrackerRow => {
+const rowOf = (meta: TrackedMeta, today: IsoDate | null): TrackerRow => {
   const due = dueOf(meta)
   return {
     meta,
     docType: docTypeOf(meta),
     court: courtOf(meta),
     due,
-    overdue: due !== null && due < today,
+    // Nothing is overdue without a real day to compare against: an unreal today marks no row at all.
+    overdue: due !== null && today !== null && due < today,
   }
 }
 
@@ -107,12 +119,17 @@ const inDueRange = (due: IsoDate | null, filter: TrackerFilter): boolean => {
   return true
 }
 
+// The one rule for an unreal `today`: it is read as no date at all, so neither function works a date out from it and no
+// NaN ever reaches a row or a week. The caller's own dates are shown as they are stored.
+const dayOrNull = (today: IsoDate): IsoDate | null => (isIsoDate(today) ? today : null)
+
 export const trackerRows: TrackerRowsFn = (drafts, filter, today) => {
+  const day = dayOrNull(today)
   const wantedCourt = courtWanted(filter)
   // filter and map always build a new array, so sorting it leaves the caller's list as it was.
   return drafts
     .filter((meta) => isVisible(meta, filter))
-    .map((meta) => rowOf(meta, today))
+    .map((meta) => rowOf(meta, day))
     .filter((row) => filter.docType === undefined || row.docType === filter.docType)
     .filter((row) => wantedCourt === null || (row.court !== null && caseKey(row.court) === wantedCourt))
     .filter((row) => filter.urgentOnly !== true || row.meta.urgent)
@@ -121,19 +138,21 @@ export const trackerRows: TrackerRowsFn = (drafts, filter, today) => {
 }
 
 export const weekView: WeekViewFn = (drafts, today) => {
-  const monday = mondayOf(today)
-  const sunday = addDays(monday, 6)
+  const day = dayOrNull(today)
+  // With no real today there is no week to show: its dates are empty rather than worked out, and no row is placed.
+  const monday = day === null ? '' : mondayOf(day)
+  const sunday = day === null ? '' : addDays(monday, 6)
   // Sorted once, so every day and the overdue list keep the tracker order without sorting again.
   const rows = drafts
     .filter((meta) => isOpen(meta))
-    .map((meta) => rowOf(meta, today))
+    .map((meta) => rowOf(meta, day))
     .filter((row): row is TrackerRow & { due: IsoDate } => row.due !== null)
     .sort(compareRows)
   const days = Array.from({ length: 7 }, (_, offset) => {
-    const date = addDays(monday, offset)
+    const date = day === null ? '' : addDays(monday, offset)
     return { date, rows: rows.filter((row) => row.due === date) }
   })
-  return { monday, sunday, overdue: rows.filter((row) => row.due < monday), days }
+  return { monday, sunday, overdue: rows.filter((row) => monday !== '' && row.due < monday), days }
 }
 
 export const trackerOptions: TrackerOptionsFn = (drafts) => {
@@ -142,7 +161,9 @@ export const trackerOptions: TrackerOptionsFn = (drafts) => {
   const courts = new Map<string, string>()
   for (const meta of drafts) {
     if (meta.deleted) continue
-    docTypes.add(docTypeOf(meta))
+    // The unknown value is a display fallback, never a choice of the advocate's, so it is not offered.
+    const docType = docTypeOf(meta)
+    if (docType !== UNKNOWN_DOC_TYPE) docTypes.add(docType)
     const court = courtOf(meta)
     if (court === null) continue
     const key = court.toLowerCase()

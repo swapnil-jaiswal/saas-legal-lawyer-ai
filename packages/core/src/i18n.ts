@@ -1,8 +1,9 @@
 // The interface string catalogue in English and Hindi (piece N-9-i18n-catalogue).
 // One entry per key, both languages filled. Parameters are written {name} and are the same in both languages.
 import type { TranslateFn, UiCatalogue } from './signaturesNext'
+import { AREA_WORDS } from './i18n-areas/index'
 
-export const UI_CATALOGUE: UiCatalogue = {
+const BASE_WORDS: UiCatalogue = {
   // Work tracker: the filter row.
   'tracker.filter.doc_type': { en: 'Document type', hi: 'दस्तावेज़ का प्रकार' },
   'tracker.filter.court': { en: 'Court', hi: 'न्यायालय' },
@@ -112,6 +113,9 @@ export const UI_CATALOGUE: UiCatalogue = {
   'nav.export': { en: 'Export', hi: 'निर्यात' },
   'nav.settings': { en: 'Settings', hi: 'सेटिंग्स' },
 }
+
+/** The words of every screen: the ones above and one file per area. */
+export const UI_CATALOGUE: UiCatalogue = Object.assign({}, BASE_WORDS, ...Object.values(AREA_WORDS)) as UiCatalogue
 
 // One {name} placeholder. Only lower_snake names count, as the contract says.
 const PARAM = /\{([a-z_]+)\}/g

@@ -1,0 +1,82 @@
+// Annexures, import and the annexure check: the interface words of this area in English and Hindi. Every key starts with "annexures.".
+// The English is the text these screens showed before the language was chosen, word for word. The Hindi text waits for a
+// check by a native speaker.
+import type { UiCatalogue } from '../signaturesNext'
+
+export const annexuresWords: UiCatalogue = {
+  // The annexure list: what each row says.
+  'annexures.list.empty': { en: 'No annexures yet', hi: 'अभी कोई अनुलग्नक नहीं है' },
+  'annexures.list.description': { en: 'Description', hi: 'विवरण' },
+  'annexures.list.date': { en: 'Date', hi: 'दिनांक' },
+  'annexures.list.attached': { en: 'Attached', hi: 'संलग्न' },
+  'annexures.list.scanned': { en: 'Scanned', hi: 'स्कैन किया गया' },
+  'annexures.list.move_up': { en: 'Move up', hi: 'ऊपर ले जाएँ' },
+  'annexures.list.move_down': { en: 'Move down', hi: 'नीचे ले जाएँ' },
+  'annexures.list.remove': { en: 'Remove', hi: 'हटाएँ' },
+  'annexures.list.add': { en: 'Add annexure', hi: 'अनुलग्नक जोड़ें' },
+  'annexures.list.labels_in_force': {
+    en: 'The numbers stay as they are, because the text refers to them.',
+    hi: 'अंक वैसे ही रहेंगे, क्योंकि पाठ में उनका ज़िक्र है।',
+  },
+  'annexures.list.number_again': { en: 'Number again in this order', hi: 'इसी क्रम में फिर से अंक दें' },
+
+  // The annexure list: the places a text names an annexure, which the advocate corrects by hand.
+  'annexures.list.places_none': {
+    en: 'No text was found that names an annexure. Read the draft for one yourself first.',
+    hi: 'ऐसा कोई पाठ नहीं मिला जिसमें किसी अनुलग्नक का नाम हो। पहले मसौदा खुद पढ़कर देखें।',
+  },
+  'annexures.list.places_heading': {
+    en: 'The text refers to these places. Correct those sentences yourself first.',
+    hi: 'पाठ इन जगहों का ज़िक्र करता है। पहले वे वाक्य खुद ठीक करें।',
+  },
+  'annexures.list.places_note': {
+    en: 'Then press “Number again in this order” a second time to number the list in this order.',
+    hi: 'फिर सूची को इसी क्रम में अंक देने के लिए “इसी क्रम में फिर से अंक दें” दूसरी बार दबाएँ।',
+  },
+  'annexures.list.check_heading': {
+    en: 'These places must be checked: their number now belongs to another annexure.',
+    hi: 'ये जगहें जाँची जानी चाहिए: इनका अंक अब किसी दूसरे अनुलग्नक का है।',
+  },
+  'annexures.list.check_note': {
+    en: 'The draft still prints the old wording. Read each sentence and correct it before the draft is downloaded.',
+    hi: 'मसौदे में अब भी पुराने शब्द छपेंगे। मसौदा डाउनलोड करने से पहले हर वाक्य पढ़कर उसे ठीक करें।',
+  },
+  // One place a text names: the label and the place are data and go in as written.
+  'annexures.list.place_named': { en: '{label} is named in {place}', hi: '{label} का ज़िक्र {place} में है' },
+  'annexures.list.place_unnamed': { en: 'An annexure is mentioned in {place}', hi: '{place} में एक अनुलग्नक का ज़िक्र है' },
+
+  // The import panel.
+  'annexures.import.heading': { en: 'Import text', hi: 'पाठ आयात करें' },
+  'annexures.import.intro': {
+    en: 'Paste the text of an order, or choose a file. The file stays on this computer and is not sent anywhere. A .pdf file is listed as an annexure but is never read, so its text still has to be pasted.',
+    hi: 'किसी आदेश का पाठ चिपकाएँ, या फ़ाइल चुनें। फ़ाइल इसी कंप्यूटर पर रहती है और कहीं नहीं भेजी जाती। .pdf फ़ाइल अनुलग्नक के रूप में सूची में जुड़ती है पर पढ़ी नहीं जाती, इसलिए उसका पाठ चिपकाना ही पड़ेगा।',
+  },
+  'annexures.import.paste_label': { en: 'Paste text', hi: 'पाठ चिपकाएँ' },
+  'annexures.import.paste_hint': { en: 'Blank space on its own is not imported.', hi: 'अकेली खाली जगह आयात नहीं होती।' },
+  'annexures.import.import_pasted': { en: 'Import pasted text', hi: 'चिपकाया पाठ आयात करें' },
+  'annexures.import.choose_file': { en: 'Choose a file', hi: 'फ़ाइल चुनें' },
+  // The accepted types come from the props, so they are inserted as written.
+  'annexures.import.accepted_types': { en: 'Accepted types: {types}.', hi: 'स्वीकार किए जाने वाले प्रकार: {types}।' },
+  'annexures.import.pdf_not_stored': {
+    en: 'The app does not keep the PDF. It adds a line to the list of annexures; attach the file yourself when you file.',
+    hi: 'ऐप PDF नहीं रखता। यह अनुलग्नकों की सूची में एक पंक्ति जोड़ता है; दायर करते समय फ़ाइल आप खुद जोड़ें।',
+  },
+  'annexures.import.waiting_heading': { en: 'Text waiting', hi: 'पाठ प्रतीक्षा में है' },
+  'annexures.import.waiting_hint': {
+    en: 'Keep the imported text, or discard it and go back to what was there before? The next text can be read after that.',
+    hi: 'आयात किया हुआ पाठ रखें, या उसे हटाकर पहले जैसा कर दें? उसके बाद अगला पाठ पढ़ा जा सकेगा।',
+  },
+  'annexures.import.keep': { en: 'Keep imported text', hi: 'आयात किया पाठ रखें' },
+  'annexures.import.discard': { en: 'Discard imported text', hi: 'आयात किया पाठ हटाएँ' },
+
+  // The annexure check. The labels, the status words and the queries come from the report and are never translated here.
+  'annexures.check.heading': { en: 'Annexure check', hi: 'अनुलग्नक की जाँच' },
+  'annexures.check.empty': { en: 'No annexures to check.', hi: 'जाँचने के लिए कोई अनुलग्नक नहीं है।' },
+  'annexures.check.col_annexure': { en: 'Annexure', hi: 'अनुलग्नक' },
+  'annexures.check.col_status': { en: 'Status', hi: 'स्थिति' },
+  'annexures.check.col_query': { en: 'Query', hi: 'प्रश्न' },
+  'annexures.check.open': { en: 'Open annexures', hi: 'अनुलग्नक खोलें' },
+  'annexures.check.defects': { en: 'Registry defects', hi: 'रजिस्ट्री की त्रुटियाँ' },
+  'annexures.check.severity_stop': { en: 'Stop', hi: 'रोकें' },
+  'annexures.check.severity_fix': { en: 'Fix', hi: 'ठीक करें' },
+}

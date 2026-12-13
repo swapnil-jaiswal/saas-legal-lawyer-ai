@@ -1,0 +1,140 @@
+// Piece PG5-WEB-DRAFT: inside one draft, on the Export tab: the page values this draft prints with. It chooses a set
+// (a copy of the set's values, kept with the draft), says how the draft stands to that copy, offers the set's new
+// values when the set was edited, changes single values for this draft only, and offers the two ways back. Every
+// change leaves as a whole DraftPageSettings (or null), so this screen keeps no state of its own.
+// Contract: apps/web/src/contractPages.ts. Decisions: packages/core/src/pageFormat.ts.
+import { useId } from 'react'
+import type { CSSProperties, FC } from 'react'
+import type { PageValueKey, PageValues } from '@arzi/core/pageFormat'
+import { PAGE_VALUE_KEYS } from '@arzi/core/pageFormat'
+import {
+  draftSettingsFromSet, draftSetLink, effectivePageValues, refreshFromSet, setOwnPageValue,
+} from '@arzi/core/pageSets'
+import type { DraftPagePanelProps } from '../../contractPages'
+import { PageValuesForm } from './PageValuesForm'
+
+const styles = {
+  box: { boxSizing: 'border-box', maxWidth: '100%' },
+  label: { display: 'block', fontSize: 13, marginBottom: 4 },
+  select: { boxSizing: 'border-box', maxWidth: '100%', minHeight: 44, padding: '4px 8px', fontSize: 15 },
+  line: { margin: '8px 0 0', maxWidth: '100%', overflowWrap: 'anywhere' },
+  quiet: { margin: '4px 0 0', maxWidth: '100%', overflowWrap: 'anywhere' },
+  action: {
+    boxSizing: 'border-box', maxWidth: '100%', margin: '8px 0 0', minHeight: 44, padding: '4px 12px', fontSize: 15,
+    whiteSpace: 'normal', overflowWrap: 'anywhere',
+  },
+  form: { marginTop: 16, maxWidth: '100%' },
+} as const satisfies Record<string, CSSProperties>
+
+// Two page values are the same when every field of the one is the field of the other. A paper choice is an object.
+const sameValue = (a: unknown, b: unknown): boolean => {
+  if (a === b) return true
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false
+  const left = a as Record<string, unknown>
+  const right = b as Record<string, unknown>
+  const keys = Object.keys(left)
+  return keys.length === Object.keys(right).length && keys.every((key) => sameValue(left[key], right[key]))
+}
+
+export const DraftPagePanel: FC<DraftPagePanelProps> = ({ t, settings, library, standard, paperSize, onChange }) => {
+  const selectId = useId()
+  const link = draftSetLink(settings, library)
+  const setId = settings?.setId ?? null
+  const setName = settings?.setName ?? ''
+  const fromSet = settings?.fromSet ?? {}
+  const own = settings?.own ?? {}
+  const ownKeys = Object.keys(own) as PageValueKey[]
+  // The draft's set may be gone from this device; the select still shows the name the draft keeps.
+  const inLibrary = setId !== null && library.sets.some((set) => set.id === setId)
+
+  const statusLine = link === 'same'
+    ? t('pages_draft.using_set', { name: setName })
+    : link === 'set_changed'
+      ? t('pages_draft.set_changed', { name: setName })
+      : link === 'set_missing'
+        ? t('pages_draft.set_missing', { name: setName })
+        : ownKeys.length > 0
+          ? t('pages_draft.own_values')
+          : t('pages_draft.using_standard')
+
+  const chooseSet = (value: string): void => {
+    if (value === '') {
+      onChange(null)
+      return
+    }
+    const set = library.sets.find((candidate) => candidate.id === value)
+    if (set !== undefined) onChange(draftSettingsFromSet(set))
+  }
+
+  // The form holds the effective values of this draft. What differs from the set's copy becomes the draft's own;
+  // a value the advocate put back to the set's becomes the set's again.
+  const changeValues = (next: PageValues): void => {
+    const wanted = PAGE_VALUE_KEYS.filter((key) => !sameValue(next[key], fromSet[key]))
+    let draft = settings
+    for (const key of ownKeys) if (!wanted.includes(key)) draft = setOwnPageValue(draft, key, undefined)
+    for (const key of wanted) draft = setOwnPageValue(draft, key, next[key])
+    onChange(draft)
+  }
+
+  const backToSet = (): void => {
+    if (settings === null) return
+    let draft = settings
+    for (const key of ownKeys) draft = setOwnPageValue(draft, key, undefined)
+    onChange(draft)
+  }
+
+  return (
+    <div style={styles.box}>
+      <label htmlFor={selectId} style={styles.label}>
+        {t('pages_draft.set')}
+      </label>
+      <select
+        id={selectId}
+        value={setId ?? ''}
+        onChange={(event) => {
+          chooseSet(event.currentTarget.value)
+        }}
+        style={styles.select}
+      >
+        <option value="">{t('pages_draft.standard')}</option>
+        {/* The draft's own set, shown as the choice in hand even when it is no longer on this device. */}
+        {setId === null || inLibrary ? null : (
+          <option value={setId} hidden>
+            {setName}
+          </option>
+        )}
+        {library.sets.map((set) => (
+          <option key={set.id} value={set.id}>
+            {set.name}
+          </option>
+        ))}
+      </select>
+
+      <p style={styles.line}>{statusLine}</p>
+      {link === 'set_changed' && settings !== null ? (
+        <button type="button" style={styles.action} onClick={() => onChange(refreshFromSet(settings, library))}>
+          {t('pages_draft.take_new')}
+        </button>
+      ) : null}
+      <p style={styles.quiet}>{t('pages_draft.text_unchanged')}</p>
+
+      <div style={styles.form}>
+        <PageValuesForm
+          t={t}
+          legend={t('pages_draft.values_legend')}
+          values={effectivePageValues(settings)}
+          standard={standard}
+          paperSize={paperSize}
+          onChange={changeValues}
+          onReset={() => onChange(null)}
+        />
+      </div>
+
+      {setId !== null && ownKeys.length > 0 ? (
+        <button type="button" style={styles.action} onClick={backToSet}>
+          {t('pages_draft.back_to_set')}
+        </button>
+      ) : null}
+    </div>
+  )
+}

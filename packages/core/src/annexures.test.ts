@@ -788,3 +788,54 @@ describe('a number that was used once is never given to another paper', () => {
       expect(annexureReferences(m, digits).map((r) => r.label).sort()).toEqual([1, 2, 3].map(digits))
     })
 })
+
+// A stored label is read back as the number it was written with, however the template writes it now: a new row never
+// takes a number the list already holds, and no stored label changes.
+describe('numberAnnexures counts a stored label the template writes differently', () => {
+  const empty = (id: string, label = ''): Annexure => ({ id, label, description: 'Invented document', date: null,
+    attached: true, scanned: false })
+  const digits = (n: number): string => `Annexure No. ${n}`
+  const alpha = (n: number): string => {
+    let left = n
+    let out = ''
+    while (left > 0) {
+      const rest = (left - 1) % 26
+      out = String.fromCharCode(65 + rest) + out
+      left = Math.floor((left - 1) / 26)
+    }
+    return out
+  }
+  const letters = (n: number): string => `Annexure No. ${alpha(n)}`
+  const ROMAN = ['i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix', 'x']
+  const roman = (n: number): string => `Annexure No. ${ROMAN[n - 1] ?? `X${String(n)}`}`
+
+  it('counts "Annexure 2" beside a template that writes "Annexure No. {n}"', () => {
+    const out = numberAnnexures([empty('a', 'Annexure 2'), empty('new')], [], digits)
+    expect(out.annexures.map((a) => a.label)).toEqual(['Annexure 2', 'Annexure No. 3'])
+    expect(out.nextNumber).toBe(4)
+  })
+
+  it('counts a stored label in letters', () => {
+    const out = numberAnnexures([empty('a', 'Annexure C'), empty('new')], [], letters)
+    expect(out.annexures.map((a) => a.label)).toEqual(['Annexure C', 'Annexure No. D'])
+  })
+
+  it('counts a stored label in small roman numbers', () => {
+    const out = numberAnnexures([empty('a', 'Annexure iv'), empty('new')], [], roman)
+    expect(out.annexures.map((a) => a.label)).toEqual(['Annexure iv', 'Annexure No. v'])
+  })
+
+  it.each([[digits], [letters], [roman]])('gives no repeated number to 501 stored rows, and changes none', (labelOf) => {
+    const rows = Array.from({ length: 501 }, (_, i) => empty(`a${String(i + 1)}`, labelOf(i + 1)))
+    const out = numberAnnexures([...rows, empty('new')], [], labelOf)
+    const labels = out.annexures.map((a) => a.label)
+    expect(labels).toHaveLength(502)
+    expect(new Set(labels).size).toBe(502)
+    expect(labels.slice(0, 501)).toEqual(rows.map((a) => a.label))
+    expect(labels[501]).toBe(labelOf(502))
+  })
+
+  it('reads the highest number ever used from a label in another style, so a removed one never comes back', () => {
+    expect(highestNumber([empty('a', 'Annexure 5')], digits)).toBe(5)
+  })
+})

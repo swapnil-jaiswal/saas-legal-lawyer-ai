@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { UI_LANGS } from './signaturesNext'
 import type { MessageKey } from './signatures45'
 import { UI_CATALOGUE, translate } from './i18n'
+import { AREA_WORDS } from './i18n-areas/index'
 import { hindiMessageFor } from './messagesHi'
 import { messageFor } from './messages'
 
@@ -30,7 +31,7 @@ const MESSAGE_KEYS: MessageKey[] = [
   'quota_exceeded', 'spend_ceiling_reached', 'ik_cap_reached', 'upstream_unavailable', 'internal',
   'payload_too_large', 'not_configured', 'upstream_error', 'upstream_timeout', 'network', 'unmasked_name',
   'invalid_output', 'template_unconfirmed', 'template_fallback', 'index_pages_by_field', 'annexure_gap',
-  'ref_missing', 'placeholder_missing', 'section_missing', 'section_not_printed', 'citations', 'sworn_basis',
+  'ref_missing', 'placeholder_missing', 'section_missing', 'section_not_printed', 'annexures_not_listed', 'citations', 'sworn_basis',
   'revision_missing', 'annexures', 'format_unconfirmed', 'import_pending', 'registry_defects', 'details_missing',
   'sections_missing', 'template_invalid', 'gate_blocked', 'imported', 'pdf_attached_not_read', 'unreadable',
   'unsupported', 'empty', 'attached', 'not_attached', 'scanned_not_read', 'referenced_not_listed',
@@ -113,5 +114,13 @@ describe('hindiMessageFor', () => {
     const text = hindiMessageFor('no_such_key' as MessageKey)
     expect(text).toMatch(DEVANAGARI)
     expect(text).not.toContain('no_such_key')
+  })
+})
+
+describe('the words of each area', () => {
+  it('start with the name of their area, so no area can replace the words of another', () => {
+    for (const [area, words] of Object.entries(AREA_WORDS)) {
+      for (const key of Object.keys(words)) expect(key.startsWith(`${area}.`), key).toBe(true)
+    }
   })
 })

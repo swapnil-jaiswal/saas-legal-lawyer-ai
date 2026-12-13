@@ -7,6 +7,10 @@ import type { CourtTemplate } from '@arzi/core/template';
 import { mergeDrafts } from '@arzi/core/drafts';
 import { decryptBackup, encryptBackup } from '@arzi/core/backup';
 import { translate } from '@arzi/core/i18n';
+import type { PageSetLibrary } from '@arzi/core/pageFormat';
+import { loadCatalogue, resolveTemplate } from '@arzi/core/courtTemplate';
+import { COURT_TEMPLATE_DATA, DEFAULT_COURT_TEMPLATE_ID } from '@arzi/core/templateData';
+import { defaultPageSetFor, draftSettingsFromSet } from '@arzi/core/pageSets';
 import type { TrackerFilter, UiLang } from '@arzi/core/signaturesNext';
 import { trackerOptions, trackerRows, weekView } from '@arzi/core/tracker';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
@@ -30,7 +34,10 @@ import { TrackerFilters } from '../features/drafts/TrackerFilters';
 import { TrackerTable } from '../features/drafts/TrackerTable';
 import { WeekView } from '../features/drafts/WeekView';
 import { LanguageSettings } from '../features/settings/LanguageSettings';
+import { PageSetsSettings } from '../features/pages/PageSetsSettings';
 import { createUiLanguageStore, applyDocumentLang } from '../lib/uiLanguage';
+import { createPageSetStore } from '../lib/pageSetStore';
+import { UiLangProvider, showInLang, useT } from '../i18n/language';
 import type { DocTypeChoice, T } from '../contractNext';
 import { requestPersistentStorage } from '../storage/persist';
 import type { PersistState } from '../contract';
@@ -141,14 +148,36 @@ const uiLanguageStore = (): ReturnType<typeof createUiLanguageStore> =>
     })(),
   ));
 
+// The named page sets this browser keeps, built once on first use for the same reason as the language store: importing
+// the module never reads storage, so a browser that denies it starts with no sets and no failed read at load time.
+let cachedPageSetStore: ReturnType<typeof createPageSetStore> | null = null;
+const pageSetStore = (): ReturnType<typeof createPageSetStore> =>
+  (cachedPageSetStore ??= createPageSetStore(
+    (() => {
+      try {
+        return window.localStorage;
+      } catch {
+        return null;
+      }
+    })(),
+  ));
+
+// The shipped court template the page values are laid over: the standard the settings screen shows, and the paper the
+// sets are checked on. It is the same validated template the export builds from, read once.
+const standardTemplate = (() => {
+  try {
+    const catalogue = loadCatalogue(COURT_TEMPLATE_DATA);
+    return resolveTemplate(DEFAULT_COURT_TEMPLATE_ID, catalogue, DEFAULT_COURT_TEMPLATE_ID)?.template ?? null;
+  } catch {
+    return null;
+  }
+})();
+
 const STATUSES: DraftStatus[] = ['in_progress', 'ready', 'filed', 'archived'];
 
 const USAGE_UNAVAILABLE = 'The relay cannot check your usage right now. Your drafts are safe on this device.';
 const PART_OF_BACKUP_LOST =
   'The backup was restored only in part: not every draft could be saved. The rest are on this device.';
-const CHECKING_ACCOUNT = 'Checking your account…';
-const ACCOUNT_UNCHECKED =
-  'Your account could not be checked with the office. Check the connection, then retry.';
 const DELETED_ELSEWHERE = 'This draft was deleted in another tab. Your change was not saved.';
 
 /** How far the relay has got with approving the signed-in account on this device. */
@@ -167,23 +196,36 @@ const defaultApproval = (): ApprovalStore => (cachedApproval ??= browserApproval
  * The screen between sign-in and the drafts: nothing of the account is opened until the
  * relay has confirmed the account, and a check that could not run says so and offers a retry.
  */
-const AccountGate = ({ gate, onRetry }: { gate: 'checking' | 'unreachable'; onRetry(): void }) => (
-  <main className="sign-in">
-    <h1>Sign in to Arzi</h1>
-    {gate === 'checking' ? (
-      <p role="status">{CHECKING_ACCOUNT}</p>
-    ) : (
-      <>
-        <p role="alert">{ACCOUNT_UNCHECKED}</p>
-        <button type="button" onClick={onRetry}>
-          Try again
-        </button>
-      </>
-    )}
-  </main>
-);
+const AccountGate = ({ gate, onRetry }: { gate: 'checking' | 'unreachable'; onRetry(): void }) => {
+  const t = useT();
+  return (
+    <main className="sign-in">
+      <h1>{t('workspace.app.sign_in_heading')}</h1>
+      {gate === 'checking' ? (
+        <p role="status">{t('workspace.app.checking_account')}</p>
+      ) : (
+        <>
+          <p role="alert">{t('workspace.app.account_unchecked')}</p>
+          <button type="button" onClick={onRetry}>
+            {t('workspace.try_again')}
+          </button>
+        </>
+      )}
+    </main>
+  );
+};
 
 export function App(p: AppProps) {
+  // The interface language is a display choice this browser keeps; loading and saving it are the store's own job.
+  const [uiLang, setUiLang] = useState<UiLang>(() => uiLanguageStore().load());
+  return (
+    <UiLangProvider value={uiLang}>
+      <AppScreen {...p} uiLang={uiLang} setUiLang={setUiLang} />
+    </UiLangProvider>
+  );
+}
+
+function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; setUiLang(lang: UiLang): void }) {
   const { auth, relay, openStore, deviceIdFor, startSync, clientId, today, now, newId } = p;
   const requestPersistence = p.requestPersistence ?? requestPersistentStorage;
   const approval = p.approval ?? defaultApproval();
@@ -207,12 +249,14 @@ export function App(p: AppProps) {
   const [draftView, setDraftView] = useState<DraftView>('list');
   const [filter, setFilter] = useState<TrackerFilter>({});
 
-  // The interface language is a display choice this browser keeps; loading and saving it are the store's own job. The
-  // draft language and the Devanagari numerals are only the defaults a new draft starts from: the language a draft is
+  // The draft language and the Devanagari numerals are only the defaults a new draft starts from: the language a draft is
   // written in belongs to that draft.
-  const [uiLang, setUiLang] = useState<UiLang>(() => uiLanguageStore().load());
   const [draftLanguage, setDraftLanguage] = useState<'en' | 'hi'>(readDraftLanguage);
   const [devanagariNumerals, setDevanagariNumerals] = useState<boolean>(readDevanagariNumerals);
+
+  // The named page sets, read from this browser once and saved back on every change: like the language, they stay on
+  // this device (decision 1 of pageFormat.ts).
+  const [pageLibrary, setPageLibrary] = useState<PageSetLibrary>(() => pageSetStore().load());
 
   // Every new screen takes its words through this, so the same code reads in English or Hindi.
   const t = useCallback<T>((key, params) => translate(uiLang, key, params), [uiLang]);
@@ -226,7 +270,7 @@ export function App(p: AppProps) {
   const chooseUiLang = useCallback((lang: UiLang): void => {
     setUiLang(lang);
     uiLanguageStore().save(lang);
-  }, []);
+  }, [setUiLang]);
 
   const chooseDraftLanguage = useCallback((lang: 'en' | 'hi'): void => {
     setDraftLanguage(lang);
@@ -236,6 +280,11 @@ export function App(p: AppProps) {
   const chooseDevanagariNumerals = useCallback((on: boolean): void => {
     setDevanagariNumerals(on);
     writeStorage(DEVANAGARI_NUMERALS_KEY, on ? 'true' : 'false');
+  }, []);
+
+  const choosePageLibrary = useCallback((next: PageSetLibrary): void => {
+    setPageLibrary(next);
+    pageSetStore().save(next);
   }, []);
 
   // An account approved on this device before opens at once, also offline: the relay is
@@ -450,7 +499,7 @@ export function App(p: AppProps) {
 
   if (!ready) return <SignInScreen status="loading" renderGoogleButton={auth.renderButton} />;
   if (authError !== null) {
-    return <SignInScreen status="error" message={authError} renderGoogleButton={auth.renderButton} />;
+    return <SignInScreen status="error" message={showInLang(t, authError)} renderGoogleButton={auth.renderButton} />;
   }
   if (session === null) {
     return <SignInScreen status="signed_out" renderGoogleButton={auth.renderButton} />;
@@ -469,10 +518,10 @@ export function App(p: AppProps) {
   const banner =
     notice === null ? undefined : (
       <p className="app-banner" role="status">
-        {notice}{' '}
+        {showInLang(t, notice)}{' '}
         {noticeRetryable ? (
           <button type="button" onClick={retry}>
-            Try again
+            {t('workspace.try_again')}
           </button>
         ) : null}
       </p>
@@ -557,6 +606,7 @@ export function App(p: AppProps) {
         relayBaseUrl={workspace.relayBaseUrl}
         getIdToken={workspace.getIdToken}
         accountKey={session.sub}
+        pageLibrary={pageLibrary}
         fetchImpl={workspace.fetchImpl}
         now={now}
         newId={newId}
@@ -594,14 +644,33 @@ export function App(p: AppProps) {
           devanagariNumerals={devanagariNumerals}
           onDevanagariNumerals={chooseDevanagariNumerals}
         />
+        {/* The named sets carry their own heading (pages_sets.heading) and their own words. */}
+        {standardTemplate === null ? null : (
+          <PageSetsSettings
+            t={t}
+            library={pageLibrary}
+            standard={standardTemplate}
+            paperSize={standardTemplate.paper.defaultSize}
+            docTypes={DOC_TYPE_CHOICES}
+            onChange={choosePageLibrary}
+            newId={newId}
+            now={now}
+          />
+        )}
       </section>
     ) : view === 'drafts' ? (
       <section aria-labelledby="drafts-heading">
         <h1 id="drafts-heading" className="view-heading">{t('nav.drafts')}</h1>
         <NewDraftForm
-          // A new draft takes the language and the numerals chosen at this moment, and keeps them from then on.
-          onCreate={(input) => drafts.createDraft({ ...input, draftLanguage,
-            draftNumerals: devanagariNumerals ? 'devanagari' : 'latin' })}
+          // A new draft takes the language and the numerals chosen at this moment, and keeps them from then on. It also
+          // starts with a copy of the default set of page values of its document type, when one is named.
+          onCreate={(input) => {
+            const docType = input.docType ?? DOC_TYPE_CHOICES[0]?.id;
+            const set = docType === undefined ? null : defaultPageSetFor(pageLibrary, docType);
+            return drafts.createDraft({ ...input, draftLanguage,
+              draftNumerals: devanagariNumerals ? 'devanagari' : 'latin',
+              ...(set === null ? {} : { pageSettings: draftSettingsFromSet(set) }) });
+          }}
           docTypeChoices={DOC_TYPE_CHOICES}
           defaultDocType={DOC_TYPE_CHOICES[0]?.id}
           t={t}
@@ -651,7 +720,7 @@ export function App(p: AppProps) {
       {unsavedField}
       {body}
       {workspaceView}
-      <p className="app-note">Every output is a first draft. Read it through and check it before you rely on it.</p>
+      <p className="app-note">{t('workspace.app.first_draft_note')}</p>
     </AppLayout>
   );
 }

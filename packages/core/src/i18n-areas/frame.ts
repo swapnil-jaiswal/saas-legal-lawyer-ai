@@ -1,0 +1,55 @@
+// Drafts list, due list, usage, sync and the page frame: the interface words of this area in English and Hindi. Every key starts with "frame.".
+// The Hindi text waits for a check by a native speaker.
+import type { UiCatalogue } from '../signaturesNext'
+
+export const frameWords: UiCatalogue = {
+  // The due list: how near a date is, said as one whole sentence. `days` is always two or more, so the noun does not
+  // change with the count; a date today, tomorrow or already gone has a sentence of its own.
+  'frame.due.overdue': { en: 'Overdue', hi: 'अतिदेय' },
+  'frame.due.today': { en: 'Due today', hi: 'आज देय' },
+  'frame.due.tomorrow': { en: 'Due tomorrow', hi: 'कल देय' },
+  'frame.due.in_days': { en: 'Due in {days} days', hi: '{days} दिन में देय' },
+  'frame.due.nothing': { en: 'Nothing due', hi: 'कुछ भी देय नहीं' },
+  'frame.due.urgent': { en: 'Urgent', hi: 'अत्यावश्यक' },
+
+  // The usage line. Hindi needs the noun of one for a count of one and the noun of many for any other count, so each
+  // count has two keys and the screen picks one.
+  'frame.usage.loading': { en: 'Loading usage…', hi: 'उपयोग लोड हो रहा है…' },
+  'frame.usage.not_available': { en: 'Usage is not available yet.', hi: 'उपयोग अभी उपलब्ध नहीं है।' },
+  'frame.usage.drafts_one': { en: '{used} of {limit} drafts used, {left} left', hi: '{limit} में से {used} मसौदा इस्तेमाल हुआ, {left} शेष' },
+  'frame.usage.drafts_many': { en: '{used} of {limit} drafts used, {left} left', hi: '{limit} में से {used} मसौदे इस्तेमाल हुए, {left} शेष' },
+  'frame.usage.summaries_one': { en: '{used} of {limit} summaries and reviews used', hi: '{limit} में से {used} सारांश और समीक्षा इस्तेमाल हुई' },
+  'frame.usage.summaries_many': { en: '{used} of {limit} summaries and reviews used', hi: '{limit} में से {used} सारांश और समीक्षाएँ इस्तेमाल हुईं' },
+  'frame.usage.drafts_at_limit': {
+    en: 'Draft limit reached for this month. New drafts wait until next month.',
+    hi: 'इस महीने मसौदों की सीमा पूरी हो गई है। नए मसौदे अगले महीने तक रुकेंगे।',
+  },
+  'frame.usage.summaries_at_limit': {
+    en: 'Summary and review limit reached for this month.',
+    hi: 'इस महीने सारांश और समीक्षाओं की सीमा पूरी हो गई है।',
+  },
+
+  // Sync with Drive. {time} is a time as the clock shows it, not a word.
+  'frame.sync.not_connected': {
+    en: 'Google Drive is not connected. Drafts stay on this device until you connect.',
+    hi: 'Google Drive जुड़ा नहीं है। जब तक आप नहीं जोड़ते, मसौदे इसी डिवाइस पर रहते हैं।',
+  },
+  'frame.sync.connect': { en: 'Connect Google Drive', hi: 'Google Drive जोड़ें' },
+  'frame.sync.never': { en: 'Not synced yet', hi: 'अभी सिंक नहीं हुआ' },
+  'frame.sync.last_synced': { en: 'Last synced {time}', hi: 'अंतिम सिंक {time}' },
+  'frame.sync.failed': {
+    en: 'Sync failed. Your drafts are safe on this device, try again.',
+    hi: 'सिंक नहीं हो सका। आपके मसौदे इसी डिवाइस पर सुरक्षित हैं, फिर कोशिश करें।',
+  },
+  'frame.sync.offline': {
+    en: 'Offline. Drafts will sync when the connection returns.',
+    hi: 'ऑफ़लाइन। कनेक्शन लौटने पर मसौदे सिंक हो जाएँगे।',
+  },
+  'frame.sync.syncing': { en: 'Syncing…', hi: 'सिंक हो रहा है…' },
+  'frame.sync.now': { en: 'Sync now', hi: 'अभी सिंक करें' },
+
+  // The frame around the page. The destinations in the navigation arrive as they are and are never translated here.
+  // The navigation landmark keeps the name "Main": the app's own screens find it by that name in both languages.
+  'frame.layout.menu': { en: 'Menu', hi: 'मेन्यू' },
+  'frame.layout.sign_out': { en: 'Sign out', hi: 'साइन आउट' },
+}

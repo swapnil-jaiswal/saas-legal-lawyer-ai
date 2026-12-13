@@ -107,6 +107,60 @@ describe('weekView', () => {
   })
 })
 
+describe('a today that is not a real date', () => {
+  const drafts = [meta('late', { dueDate: '2026-12-01' }), meta('soon', { nextDate: '2026-12-20' }), meta('none')]
+  const unreal = ['not-a-date', '2026-02-30', '']
+
+  // The chosen rule: an unreal today is no date at all, so nothing is overdue and no date is worked out from it.
+  it.each(unreal)('marks nothing overdue when today is %j', (today) => {
+    const rows = trackerRows(drafts, {}, today)
+    expect(rows.map((r) => r.meta.id)).toEqual(['late', 'soon', 'none'])
+    expect(rows.map((r) => r.due)).toEqual(['2026-12-01', '2026-12-20', null])
+    expect(rows.every((r) => r.overdue === false)).toBe(true)
+  })
+
+  it.each(unreal)('returns no NaN date from weekView when today is %j', (today) => {
+    const week = weekView(drafts, today)
+    expect(JSON.stringify(week)).not.toContain('NaN')
+    expect([week.monday, week.sunday]).toEqual(['', ''])
+    expect(week.days).toHaveLength(7)
+    expect(week.days.every((day) => day.date === '' && day.rows.length === 0)).toBe(true)
+    expect(week.overdue).toEqual([])
+  })
+
+  it('leaves a real today working as before', () => {
+    const week = weekView(drafts, '2026-12-16')
+    expect([week.monday, week.sunday]).toEqual(['2026-12-14', '2026-12-20'])
+    expect(ids(week.overdue)).toEqual(['late'])
+    expect(week.overdue[0]!.overdue).toBe(true)
+  })
+})
+
+describe('a stored docType that is not a document type', () => {
+  const drafts = [
+    meta('space', { docType: 'Not A Type' }), meta('long', { docType: 'a'.repeat(41) }),
+    meta('proto', { docType: '__proto__' }), meta('ctor', { docType: 'constructor' }), meta('v1'),
+  ]
+
+  it('is one unknown value, never the version 1 petition', () => {
+    expect(trackerRows(drafts, {}, '2026-12-16').map((r) => [r.meta.id, r.docType])).toEqual([
+      ['ctor', 'unknown'], ['long', 'unknown'], ['proto', 'unknown'], ['space', 'unknown'], ['v1', 'petition'],
+    ])
+  })
+
+  it('is not offered as a filter option', () => {
+    expect(trackerOptions(drafts)).toEqual({ docTypes: ['petition'], courts: [] })
+  })
+
+  it('does no harm as a prototype key', () => {
+    trackerRows(drafts, { docType: '__proto__' }, '2026-12-16')
+    trackerOptions(drafts)
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined()
+    expect(Object.getPrototypeOf({})).toBe(Object.prototype)
+    expect(Object.keys(Object.prototype)).toEqual([])
+  })
+})
+
 describe('trackerOptions', () => {
   it('lists the types and courts of live drafts, sorted, courts trimmed and told apart without case', () => {
     const drafts = [

@@ -18,7 +18,7 @@ export type DocBlock = DocParagraph | DocTable | DocPageBreak;
 export interface DocSection { id: string; sectionId: SectionId | null; part: string | null; startOnNewPage: boolean; blocks: readonly DocBlock[] }
 
 export type ExportWarningCode = 'template_unconfirmed' | 'template_fallback' | 'index_pages_by_field' | 'annexure_gap'
-  | 'ref_missing' | 'placeholder_missing' | 'section_missing' | 'section_not_printed' | 'revision_missing'
+  | 'ref_missing' | 'placeholder_missing' | 'section_missing' | 'section_not_printed' | 'annexures_not_listed' | 'revision_missing'
   // earlier_petition_unset: the advocate has not chosen whether an earlier petition was filed, so no declaration
   // prints. earlier_petition_conflict: the choice and the record disagree ('none_filed' with an earlier case recorded,
   // or 'filed' with nothing recorded), so no declaration prints. verification_empty: nothing sworn is held for the

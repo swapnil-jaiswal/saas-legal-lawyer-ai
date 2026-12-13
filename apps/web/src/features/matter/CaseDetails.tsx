@@ -6,32 +6,41 @@
 import { useId } from 'react';
 import type { CSSProperties } from 'react';
 import type { CaseDetails as CaseDetailsValue } from '@arzi/core/matter';
+import { useT } from '../../i18n/language';
 
 export interface CaseDetailsProps {
   details: CaseDetailsValue;
   onChange(details: CaseDetailsValue): void;
 }
 
-/** One row of the form: which field, its label, and the one line that explains it. */
-const FIELDS: readonly { field: keyof CaseDetailsValue; label: string; hint: string }[] = [
-  { field: 'court', label: 'Court', hint: 'The court the file goes to, in the words the court uses.' },
-  { field: 'bench', label: 'Bench', hint: 'The bench, if the court sits in more than one.' },
-  { field: 'caseNumber', label: 'Case number', hint: 'The number on the file, if the registry has given one.' },
-  { field: 'applicationNumber', label: 'Stay application number', hint: 'The number on the stay application, if the registry has given one.' },
-  { field: 'advocateName', label: 'Advocate name', hint: 'Your name as it should appear on the file.' },
-  { field: 'advocateEnrolment', label: 'Advocate enrolment', hint: 'Your enrolment number, as your certificate shows it.' },
-  { field: 'counselFor', label: 'Counsel for', hint: 'The side you appear for, in your own words.' },
-  { field: 'deponent', label: 'Deponent', hint: 'The person who signs the affidavit.' },
-  { field: 'place', label: 'Place', hint: 'The place written above the signature.' },
-  { field: 'date', label: 'Date', hint: 'The date written above the signature, as you want it written.' },
+/** One row of the form: which field, the key of its label, and the key of the one line that explains it. */
+const FIELDS: readonly { field: keyof CaseDetailsValue; labelKey: string; hintKey: string }[] = [
+  { field: 'court', labelKey: 'parties.case.court', hintKey: 'parties.case.court_hint' },
+  { field: 'bench', labelKey: 'parties.case.bench', hintKey: 'parties.case.bench_hint' },
+  { field: 'caseNumber', labelKey: 'parties.case.case_number', hintKey: 'parties.case.case_number_hint' },
+  {
+    field: 'applicationNumber',
+    labelKey: 'parties.case.application_number',
+    hintKey: 'parties.case.application_number_hint',
+  },
+  { field: 'advocateName', labelKey: 'parties.case.advocate_name', hintKey: 'parties.case.advocate_name_hint' },
+  {
+    field: 'advocateEnrolment',
+    labelKey: 'parties.case.advocate_enrolment',
+    hintKey: 'parties.case.advocate_enrolment_hint',
+  },
+  { field: 'counselFor', labelKey: 'parties.case.counsel_for', hintKey: 'parties.case.counsel_for_hint' },
+  { field: 'deponent', labelKey: 'parties.case.deponent', hintKey: 'parties.case.deponent_hint' },
+  { field: 'place', labelKey: 'parties.case.place', hintKey: 'parties.case.place_hint' },
+  { field: 'date', labelKey: 'parties.case.date', hintKey: 'parties.case.date_hint' },
 ];
 
 // The advocate's own answer on an earlier petition. Only a chosen answer is stored; 'Not answered yet' stores nothing
 // at all, so the file says nothing about an earlier petition and no guess stands in its place.
-const EARLIER_PETITION_CHOICES: readonly { value: string; label: string }[] = [
-  { value: '', label: 'Not answered yet' },
-  { value: 'none_filed', label: 'No earlier petition was filed' },
-  { value: 'filed', label: 'An earlier petition was filed' },
+const EARLIER_PETITION_CHOICES: readonly { value: string; labelKey: string }[] = [
+  { value: '', labelKey: 'parties.case.earlier_unanswered' },
+  { value: 'none_filed', labelKey: 'parties.case.earlier_none' },
+  { value: 'filed', labelKey: 'parties.case.earlier_filed' },
 ];
 
 const chosenEarlierPetition = (details: CaseDetailsValue): string =>
@@ -71,6 +80,7 @@ const controlStyle: CSSProperties = {
 };
 
 export const CaseDetails = ({ details, onChange }: CaseDetailsProps) => {
+  const t = useT();
   const id = useId();
   const headingId = `${id}-heading`;
   const choiceHintId = `${id}-earlier-hint`;
@@ -91,23 +101,20 @@ export const CaseDetails = ({ details, onChange }: CaseDetailsProps) => {
   return (
     <section style={pageStyle} aria-labelledby={headingId}>
       <h2 style={headingStyle} id={headingId}>
-        Case details
+        {t('parties.case.heading')}
       </h2>
-      <p style={introStyle}>
-        These values are printed on the file. They stay in this browser, and a field left empty prints as a line to
-        fill in by hand.
-      </p>
+      <p style={introStyle}>{t('parties.case.intro')}</p>
 
-      {FIELDS.map(({ field, label, hint }) => {
+      {FIELDS.map(({ field, labelKey, hintKey }) => {
         const fieldId = `${id}-${field}`;
         const hintId = `${fieldId}-hint`;
         return (
           <div style={fieldStyle} key={field}>
             <label style={labelStyle} htmlFor={fieldId}>
-              {label}
+              {t(labelKey)}
             </label>
             <span style={hintStyle} id={hintId}>
-              {hint}
+              {t(hintKey)}
             </span>
             <input
               id={fieldId}
@@ -122,14 +129,14 @@ export const CaseDetails = ({ details, onChange }: CaseDetailsProps) => {
       })}
 
       <fieldset style={choiceSetStyle}>
-        <legend style={labelStyle}>Earlier petition on this cause</legend>
+        <legend style={labelStyle}>{t('parties.case.earlier')}</legend>
         <span style={hintStyle} id={choiceHintId}>
-          Answered here, the file states it; left unanswered, the file states nothing.
+          {t('parties.case.earlier_hint')}
         </span>
         {EARLIER_PETITION_CHOICES.map((choice) => {
           const choiceId = `${id}-earlier-${choice.value === '' ? 'unanswered' : choice.value}`;
           return (
-            <div style={choiceRowStyle} key={choice.label}>
+            <div style={choiceRowStyle} key={choice.labelKey}>
               <input
                 id={choiceId}
                 style={radioStyle}
@@ -141,7 +148,7 @@ export const CaseDetails = ({ details, onChange }: CaseDetailsProps) => {
                 onChange={() => setEarlierPetition(choice.value)}
               />
               <label style={choiceLabelStyle} htmlFor={choiceId}>
-                {choice.label}
+                {t(choice.labelKey)}
               </label>
             </div>
           );

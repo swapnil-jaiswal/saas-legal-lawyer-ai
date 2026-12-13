@@ -149,6 +149,24 @@ describe('prototype keys in numbering', () => {
   })
 })
 
+describe('a numbering style is checked against the styles the formatter has', () => {
+  it('accepts each style numbering.ts formats', () => {
+    for (const style of ['arabic', 'upper_alpha', 'lower_alpha', 'lower_roman']) {
+      expect(errorsOf({ ...base(), numbering: { sample_body: { group: 'sample_body', style } } })).toEqual([])
+    }
+  })
+
+  it.each(['roman_upper', 'ARABIC', 'arabic ', '', 7, null])('refuses the style %j', (style) => {
+    expect(errorsOf({ ...base(), numbering: { sample_body: { group: 'sample_body', style } } }))
+      .toContain('invalid doctype: numbering.sample_body.style (unexpected value)')
+  })
+
+  it('still refuses a group that is not a string', () => {
+    expect(errorsOf({ ...base(), numbering: { sample_body: { group: 7, style: 'arabic' } } }))
+      .toContain('invalid doctype: numbering.sample_body.group (not a string)')
+  })
+})
+
 describe('resolveSlots leaves component off a part that has none', () => {
   it('keeps component only where the definition has one', () => {
     const definition = base({

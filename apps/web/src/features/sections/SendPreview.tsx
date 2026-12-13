@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef } from 'react';
 import type { CSSProperties } from 'react';
+import { useT } from '../../i18n/language';
 import { VisibleNameNotice, type HideNamePartProps } from '../matter/MaskPreview';
 
 // The preview of one outgoing request: the exact masked body that "Confirm and send" sends, byte for byte.
@@ -40,6 +41,7 @@ export const SendPreview = ({ json, outOfDate, busy, busyReason, omitted, onConf
   visibleParts, parties, onHidePart }: SendPreviewProps) => {
   const headingId = useId();
   const boxRef = useRef<HTMLDivElement>(null);
+  const t = useT();
 
   // Focus goes into the panel when it opens and back to the button that opened it when it goes away.
   useEffect(() => {
@@ -64,25 +66,25 @@ export const SendPreview = ({ json, outOfDate, busy, busyReason, omitted, onConf
         }
       }}
     >
-      <h3 id={headingId} style={{ margin: '0 0 8px', fontSize: 16 }}>What will be sent</h3>
+      <h3 id={headingId} style={{ margin: '0 0 8px', fontSize: 16 }}>{t('sections.preview.heading')}</h3>
       <p style={{ margin: '0 0 8px', fontSize: 13 }}>
-        Party names are masked. Nothing is sent until you press Confirm and send.
+        {t('sections.preview.masked_note')}
       </p>
       {omitted !== null ? <p role="status" style={noteStyle}>{omitted}</p> : null}
       <VisibleNameNotice visibleParts={visibleParts} parties={parties} onHidePart={onHidePart} />
       {busy && busyReason !== null ? <p role="alert" style={warnStyle}>{busyReason}</p> : null}
       {outOfDate ? (
         <p role="alert" style={warnStyle}>
-          The matter changed after this preview was made. Make the preview again before sending.
+          {t('sections.preview.out_of_date')}
         </p>
       ) : null}
-      <pre style={bodyStyle} tabIndex={0} aria-label="Body to be sent">{json}</pre>
+      <pre style={bodyStyle} tabIndex={0} aria-label={t('sections.preview.body')}>{json}</pre>
       <div style={barStyle}>
-        <button type="button" onClick={onConfirm} disabled={outOfDate || busy}>Confirm and send</button>
+        <button type="button" onClick={onConfirm} disabled={outOfDate || busy}>{t('sections.preview.confirm')}</button>
         {/* Only "Confirm and send" waits for a running call. Cancel always works, so a preview can be dismissed at
             any moment, and making an out-of-date preview again only reads what is already on screen. */}
         <button type="button" onClick={outOfDate ? onRefresh : onCancel}>
-          {outOfDate ? 'Make the preview again' : 'Cancel'}
+          {outOfDate ? t('sections.preview.make_again') : t('sections.cancel')}
         </button>
       </div>
     </div>

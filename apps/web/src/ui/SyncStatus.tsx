@@ -1,6 +1,7 @@
 import type { FC } from 'react';
 import type { IsoDateTime } from '@arzi/core/types';
 import type { SyncStatusProps } from '../contract';
+import { useT } from '../i18n/language';
 
 const pad = (value: number): string => String(value).padStart(2, '0');
 
@@ -16,12 +17,14 @@ export const formatSyncTime = (iso: IsoDateTime): string => {
 };
 
 export const SyncStatus: FC<SyncStatusProps> = ({ state, lastSyncedAt, onSyncNow, onConnect }) => {
+  const t = useT();
+
   if (state === 'not_connected') {
     return (
       <div className="sync-status">
-        <p>Google Drive is not connected. Drafts stay on this device until you connect.</p>
+        <p>{t('frame.sync.not_connected')}</p>
         <button type="button" onClick={onConnect}>
-          Connect Google Drive
+          {t('frame.sync.connect')}
         </button>
       </div>
     );
@@ -34,17 +37,16 @@ export const SyncStatus: FC<SyncStatusProps> = ({ state, lastSyncedAt, onSyncNow
     <div className="sync-status">
       <p>
         {lastSyncedAt === null ? (
-          'Not synced yet'
+          t('frame.sync.never')
         ) : (
-          <time dateTime={lastSyncedAt}>{`Last synced ${formatSyncTime(lastSyncedAt)}`}</time>
+          // The time is a record of the last upload, not a word: it stays the same in both languages.
+          <time dateTime={lastSyncedAt}>{t('frame.sync.last_synced', { time: formatSyncTime(lastSyncedAt) })}</time>
         )}
       </p>
-      {state === 'error' && (
-        <p role="alert">Sync failed. Your drafts are safe on this device, try again.</p>
-      )}
-      {offline && <p>Offline. Drafts will sync when the connection returns.</p>}
+      {state === 'error' && <p role="alert">{t('frame.sync.failed')}</p>}
+      {offline && <p>{t('frame.sync.offline')}</p>}
       <button type="button" onClick={onSyncNow} disabled={syncing || offline}>
-        {syncing ? 'Syncing…' : 'Sync now'}
+        {syncing ? t('frame.sync.syncing') : t('frame.sync.now')}
       </button>
     </div>
   );

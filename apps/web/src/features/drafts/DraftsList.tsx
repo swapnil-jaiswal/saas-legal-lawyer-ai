@@ -1,15 +1,14 @@
 import { useId } from 'react';
 import type { CSSProperties } from 'react';
 import type { DraftMeta, DraftStatus } from '@arzi/core/types';
-import { translate } from '@arzi/core/i18n';
 import type { T } from '../../contractNext';
 import type { DraftsListProps } from '../../contract';
+import { useT } from '../../i18n/language';
 
 const NOTE_MAX = 280;
 
-// Every word on this list comes from the catalogue. Without a `t` the list reads in English, which is what a version 1
-// screen showed: the same labels the advocate already knows, and no second English string in this file to drift.
-const englishT: T = (key) => translate('en', key);
+// The words of the list come from the catalogue: the `t` a caller binds, or the one of the interface language around
+// the list, which reads in English when nothing sets it.
 
 const listStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, maxWidth: '100%' };
 
@@ -32,6 +31,13 @@ const labelStyle: CSSProperties = {
   lineHeight: '20px',
   marginBottom: 4,
 };
+
+// The urgent row is a target in its own right: a 24 px box on a row at least 32 px tall, and a label that covers the
+// row, so a thumb that lands beside the word still marks the draft.
+const checkRowStyle: CSSProperties = { ...fieldStyle, display: 'flex', alignItems: 'stretch', gap: 8, minHeight: 32 };
+const checkBoxStyle: CSSProperties = { boxSizing: 'border-box', flex: '0 0 auto', width: 24, height: 24, margin: 0 };
+const checkLabelStyle: CSSProperties = { ...labelStyle, display: 'flex', alignItems: 'center', minHeight: 24,
+  marginBottom: 0, padding: '4px 0', cursor: 'pointer' };
 
 const controlStyle: CSSProperties = {
   boxSizing: 'border-box',
@@ -127,14 +133,15 @@ const DraftRow = ({
         />
       </div>
 
-      <div style={{ ...fieldStyle, display: 'flex', alignItems: 'center', gap: 8 }}>
+      <div style={checkRowStyle}>
         <input
           id={`${fieldId}-urgent`}
           type="checkbox"
+          style={checkBoxStyle}
           checked={draft.urgent}
           onChange={(event) => onUpdateMeta(draft.id, { urgent: event.target.checked })}
         />
-        <label style={{ ...labelStyle, marginBottom: 0 }} htmlFor={`${fieldId}-urgent`}>
+        <label style={checkLabelStyle} htmlFor={`${fieldId}-urgent`}>
           {t('drafts.field.urgent')}
         </label>
       </div>
@@ -169,7 +176,10 @@ const DraftRow = ({
   );
 };
 
-export const DraftsList = ({ drafts, today, onOpen, onUpdateMeta, statuses, t = englishT }: DraftsListProps) => {
+export const DraftsList = ({ drafts, today, onOpen, onUpdateMeta, statuses, t: boundT }: DraftsListProps) => {
+  // A caller that binds the catalogue keeps that binding; otherwise the list reads in the interface language.
+  const fromLang = useT();
+  const t = boundT ?? fromLang;
   const visible = drafts.filter((draft) => !draft.deleted);
 
   if (visible.length === 0) {

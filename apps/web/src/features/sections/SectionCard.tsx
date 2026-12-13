@@ -2,6 +2,18 @@ import { useId } from 'react';
 import type { CSSProperties } from 'react';
 import type { Basis, SectionDraft, SectionId, SectionRevision, SectionSpec } from '@arzi/core/matter';
 import { revisionInForce } from '@arzi/core/sections';
+import { UI_CATALOGUE } from '@arzi/core/i18n';
+import { useT } from '../../i18n/language';
+
+/**
+ * The heading of a section card, read in the interface language. A section title is a word of the screen and is
+ * translated here only: the title the definition carries and the title the file prints never change with the
+ * interface language, so a Hindi draft still prints its own heading.
+ */
+const titleInLang = (t: ReturnType<typeof useT>, title: string): string => {
+  const key = `sections.title.${title.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')}`;
+  return Object.hasOwn(UI_CATALOGUE, key) ? t(key) : title;
+};
 
 // A paragraph on oath needs a basis (personal knowledge, records or legal advice); no other
 // section does. A stay application carries its own affidavit, so that section is sworn too.
@@ -10,12 +22,12 @@ const SWORN: readonly SectionId[] = ['affidavit', 'verification', 'stay_affidavi
 // The verification is sworn on the facts, paragraph by paragraph, and buildSectionRequest refuses it while one of them
 // has no basis. So the facts ask for one too, though nothing but the verification needs it.
 const ASKS_BASIS: readonly SectionId[] = [...SWORN, 'facts'];
-const FACTS_BASIS_HINT = 'The verification is sworn on these paragraphs. Choose a basis for each before you generate it.';
 
-const basisOptions: readonly { value: Basis; label: string }[] = [
-  { value: 'personal_knowledge', label: 'Personal knowledge' },
-  { value: 'records', label: 'Records' },
-  { value: 'legal_advice', label: 'Legal advice' },
+// The value is what the record holds and never changes with the language; the words are the catalogue's.
+const basisOptions: readonly { value: Basis; labelKey: string }[] = [
+  { value: 'personal_knowledge', labelKey: 'sections.basis.personal_knowledge' },
+  { value: 'records', labelKey: 'sections.basis.records' },
+  { value: 'legal_advice', labelKey: 'sections.basis.legal_advice' },
 ];
 
 const cardStyle: CSSProperties = {
@@ -111,6 +123,7 @@ export const SectionCard = ({
   onSetBasis,
 }: SectionCardProps) => {
   const fieldId = useId();
+  const t = useT();
 
   const approved = draft !== undefined && draft.status === 'approved';
   const stale = draft !== undefined && draft.status === 'stale';
@@ -126,19 +139,19 @@ export const SectionCard = ({
   const withoutBasis = asksBasis && current !== null ? current.paragraphs.filter((p) => p.basis === null).length : 0;
 
   return (
-    <section aria-label={spec.title} style={cardStyle}>
+    <section aria-label={titleInLang(t, spec.title)} style={cardStyle}>
       <div style={headerStyle}>
-        <h2 style={titleStyle}>{spec.title}</h2>
+        <h2 style={titleStyle}>{titleInLang(t, spec.title)}</h2>
         {stale ? (
           <p style={staleStyle}>
-            <span style={staleBadgeStyle}>Stale</span>{' '}
+            <span style={staleBadgeStyle}>{t('sections.stale')}</span>{' '}
             <span>{draft.staleBecause}</span>
           </p>
         ) : null}
       </div>
 
       {draft === undefined ? (
-        <p style={emptyStyle}>No draft yet</p>
+        <p style={emptyStyle}>{t('sections.no_draft')}</p>
       ) : (
         <ul style={paragraphListStyle}>
           {current === null
@@ -154,7 +167,7 @@ export const SectionCard = ({
                   {asksBasis ? (
                     <div style={{ ...fieldStyle, marginTop: 6 }}>
                       <label style={labelStyle} htmlFor={`${fieldId}-basis-${paragraph.id}`}>
-                        Basis
+                        {t('sections.basis')}
                       </label>
                       <select
                         id={`${fieldId}-basis-${paragraph.id}`}
@@ -162,10 +175,10 @@ export const SectionCard = ({
                         value={paragraph.basis ?? ''}
                         onChange={(event) => onSetBasis(paragraph.id, event.target.value as Basis)}
                       >
-                        <option value="">Not set</option>
+                        <option value="">{t('sections.basis_not_set')}</option>
                         {basisOptions.map((option) => (
                           <option key={option.value} value={option.value}>
-                            {option.label}
+                            {t(option.labelKey)}
                           </option>
                         ))}
                       </select>
@@ -178,11 +191,11 @@ export const SectionCard = ({
 
       {withoutBasis > 0 ? (
         <div style={fieldStyle}>
-          {spec.id === 'facts' ? <p style={emptyStyle}>{FACTS_BASIS_HINT}</p> : null}
+          {spec.id === 'facts' ? <p style={emptyStyle}>{t('sections.facts_basis_hint')}</p> : null}
           {withoutBasis > 1 ? (
             <>
               <label style={labelStyle} htmlFor={`${fieldId}-basis-all`}>
-                Set every paragraph that has no basis to
+                {t('sections.basis_set_all')}
               </label>
               <select
                 id={`${fieldId}-basis-all`}
@@ -192,10 +205,10 @@ export const SectionCard = ({
                   if (event.target.value !== '') onSetBasis(null, event.target.value as Basis);
                 }}
               >
-                <option value="">Choose a basis</option>
+                <option value="">{t('sections.basis_choose')}</option>
                 {basisOptions.map((option) => (
                   <option key={option.value} value={option.value}>
-                    {option.label}
+                    {t(option.labelKey)}
                   </option>
                 ))}
               </select>
@@ -207,7 +220,7 @@ export const SectionCard = ({
       {canGenerate ? (
         <div style={buttonRowStyle}>
           <button type="button" onClick={onGenerate} disabled={busy}>
-            Generate
+            {t('sections.generate')}
           </button>
         </div>
       ) : null}
@@ -216,7 +229,7 @@ export const SectionCard = ({
         <div style={{ marginTop: 12 }}>
           <div style={fieldStyle}>
             <label style={labelStyle} htmlFor={`${fieldId}-revision`}>
-              Revision
+              {t('sections.revision')}
             </label>
             <select
               id={`${fieldId}-revision`}
@@ -226,7 +239,7 @@ export const SectionCard = ({
             >
               {revisions.map((revision, index) => (
                 <option key={`${revision.rev}-${index}`} value={String(revision.rev)}>
-                  Revision {revision.rev}
+                  {t('sections.revision_number', { rev: revision.rev })}
                 </option>
               ))}
             </select>
@@ -234,7 +247,7 @@ export const SectionCard = ({
 
           <div style={fieldStyle}>
             <label style={labelStyle} htmlFor={`${fieldId}-instruction`}>
-              Revision instruction
+              {t('sections.revision_instruction')}
             </label>
             <textarea
               id={`${fieldId}-instruction`}
@@ -251,10 +264,10 @@ export const SectionCard = ({
               onClick={() => onRevise(instruction.trim())}
               disabled={instructionIsBlank || busy}
             >
-              Revise
+              {t('sections.revise')}
             </button>
             <button type="button" onClick={onApprove} disabled={busy}>
-              {approved ? 'Approved' : 'Approve'}
+              {approved ? t('sections.approved') : t('sections.approve')}
             </button>
           </div>
         </div>

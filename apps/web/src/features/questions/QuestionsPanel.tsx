@@ -2,6 +2,8 @@ import { useId, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { Question } from '@arzi/core/matter';
 import type { QuestionsPanelProps } from '../../contract';
+import { contradictionIn } from '../../i18n/contradictions';
+import { useT } from '../../i18n/language';
 
 const listStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, maxWidth: '100%' };
 
@@ -28,7 +30,13 @@ const controlStyle: CSSProperties = {
   overflowWrap: 'anywhere',
 };
 
-const labelStyle: CSSProperties = { display: 'block', fontSize: 13, marginBottom: 4 };
+const labelStyle: CSSProperties = {
+  display: 'block',
+  fontSize: 13,
+  marginBottom: 4,
+  overflowWrap: 'anywhere',
+  wordBreak: 'break-word',
+};
 
 const rowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 };
 
@@ -65,6 +73,7 @@ const OpenQuestion = ({
   onAnswer(id: string, answer: string): void;
   onDismiss(id: string): void;
 }) => {
+  const t = useT();
   const fieldId = useId();
   const [answer, setAnswer] = useState('');
 
@@ -72,7 +81,7 @@ const OpenQuestion = ({
     <li style={cardStyle}>
       <p style={textStyle}>{question.text}</p>
       <label style={labelStyle} htmlFor={`${fieldId}-answer`}>
-        Answer
+        {t('interview.answer')}
       </label>
       <textarea
         id={`${fieldId}-answer`}
@@ -92,24 +101,28 @@ const OpenQuestion = ({
             setAnswer('');
           }}
         >
-          Save answer
+          {t('interview.save_answer')}
         </button>
         <button type="button" style={quietButtonStyle} onClick={() => onDismiss(question.id)}>
-          Dismiss
+          {t('interview.dismiss')}
         </button>
       </div>
     </li>
   );
 };
 
-const AnsweredItem = ({ question }: { question: Question }) => (
-  <li style={cardStyle}>
-    <p style={textStyle}>{question.text}</p>
-    {question.answer ? <p style={smallTextStyle}>Answer: {question.answer}</p> : null}
-  </li>
-);
+const AnsweredItem = ({ question }: { question: Question }) => {
+  const t = useT();
+  return (
+    <li style={cardStyle}>
+      <p style={textStyle}>{question.text}</p>
+      {question.answer ? <p style={smallTextStyle}>{t('interview.answer_of', { answer: question.answer })}</p> : null}
+    </li>
+  );
+};
 
 export const QuestionsPanel = ({ questions, contradictions, limit, onAnswer, onDismiss }: QuestionsPanelProps) => {
+  const t = useT();
   const [showAnswered, setShowAnswered] = useState(false);
 
   const open = questions.filter((question) => question.status === 'open');
@@ -118,22 +131,24 @@ export const QuestionsPanel = ({ questions, contradictions, limit, onAnswer, onD
   const used = questions.length;
   const left = limit ? limit.total - used : 0;
   const nearLimit = limit !== null && left <= limit.warnRemaining;
+  // One question left reads differently from more than one, so the two texts are separate keys.
+  const leftKey = Math.max(0, left) === 1 ? 'interview.questions_left_one' : 'interview.questions_left_many';
 
   return (
-    <section aria-label="Questions">
+    <section aria-label={t('interview.questions_label')}>
       {limit ? (
         <p style={headingStyle}>
-          Questions: {used} of {limit.total}
+          {t('interview.questions_count', { used, total: limit.total })}
         </p>
       ) : null}
       {nearLimit ? (
         <p role="status" style={{ ...smallTextStyle, color: '#a33' }}>
-          {`${Math.max(0, left)} ${Math.max(0, left) === 1 ? 'question' : 'questions'} left before the limit`}
+          {t(leftKey, { left: Math.max(0, left) })}
         </p>
       ) : null}
 
-      {open.length === 0 ? <p style={smallTextStyle}>No open questions</p> : null}
-      <ul aria-label="Open questions" style={listStyle}>
+      {open.length === 0 ? <p style={smallTextStyle}>{t('interview.no_open_questions')}</p> : null}
+      <ul aria-label={t('interview.open_questions_label')} style={listStyle}>
         {open.map((question) => (
           <OpenQuestion key={question.id} question={question} onAnswer={onAnswer} onDismiss={onDismiss} />
         ))}
@@ -147,7 +162,7 @@ export const QuestionsPanel = ({ questions, contradictions, limit, onAnswer, onD
             aria-expanded={showAnswered}
             onClick={() => setShowAnswered((shown) => !shown)}
           >
-            Answered questions
+            {t('interview.answered_questions')}
           </button>
           {showAnswered ? (
             <ul style={listStyle}>
@@ -159,14 +174,14 @@ export const QuestionsPanel = ({ questions, contradictions, limit, onAnswer, onD
         </div>
       ) : null}
 
-      <h3 style={{ ...headingStyle, marginTop: 16 }}>Contradictions</h3>
+      <h3 style={{ ...headingStyle, marginTop: 16 }}>{t('interview.contradictions')}</h3>
       {contradictions.length === 0 ? (
-        <p style={smallTextStyle}>No contradictions found</p>
+        <p style={smallTextStyle}>{t('interview.no_contradictions')}</p>
       ) : (
-        <ul aria-label="Contradictions" style={listStyle}>
+        <ul aria-label={t('interview.contradictions')} style={listStyle}>
           {contradictions.map((contradiction) => (
             <li key={contradiction.id} style={cardStyle}>
-              <p style={{ ...textStyle, marginBottom: 0 }}>{contradiction.message}</p>
+              <p style={{ ...textStyle, marginBottom: 0 }}>{contradictionIn(t, contradiction)}</p>
             </li>
           ))}
         </ul>

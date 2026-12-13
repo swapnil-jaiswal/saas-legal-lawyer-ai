@@ -1,0 +1,43 @@
+# Hindi screens and the language of a draft
+
+Two choices in "Settings" put the app into Hindi. They are two settings, not one, and they answer different questions.
+
+## The interface language
+
+The first is "Interface language". It chooses the words of the screens, and its two choices are "English" and "हिन्दी".
+
+A press changes the screens at once, and the choice is kept in this browser. It does not touch the words of any draft.
+
+## The language of a draft
+
+The second is "Draft language". Its two choices are the same two words.
+
+This one is a default for the next draft you make. It is not a switch for the draft in your hand. The app says so on the screen: "The draft language and the numerals apply to new drafts. A draft keeps the language and the numerals it was made with, so changing these never alters a draft you already have."
+
+So an advocate may read the screens in Hindi and draft in English, or the other way round. Neither choice waits on the other.
+
+## Numbers in Devanagari
+
+"Write numbers in Devanagari" is a tick under the two choices. It applies to a Hindi draft, so the box is greyed while the draft language is English.
+
+Like the draft language, it is a default for the next draft. A draft keeps the numerals it was made with.
+
+## What the Hindi is today
+
+The Hindi words of the screen are a first pass. Each area of the interface carries them beside the English, and the note in the source says the Hindi text waits for a check by a native speaker.
+
+Treat a Hindi label as unfinished until that check is done. Every quoted word in this guide is the English one, because that is the text the office has read.
+
+## The old font
+
+"Legacy font (Shusha)" is a box that is always empty and cannot be ticked. It is not a choice the app offers, and it stays off.
+
+The line beside it says why: "Legacy fonts such as Shusha are not supported. Drafts are written in Unicode, which Word and the e-filing portal read."
+
+So a draft is written in Unicode from the start. There is nothing to switch on later, and no draft is held back for a font.
+
+## What a language does not change
+
+The language of a draft is not the language of the file it makes. Both are Unicode text, and the file carries the words of the draft as they stand.
+
+Next: [what the app never does](15-what-the-app-never-does.md).

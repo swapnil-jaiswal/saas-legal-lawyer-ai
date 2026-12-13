@@ -3,16 +3,20 @@ import type { CSSProperties, KeyboardEvent } from 'react';
 import type { DocumentId, ModelSectionId, SectionSpec } from '@arzi/core/matter';
 import type { SectionsScreenProps } from '../../contract';
 import { tabIndexOf, tabStop } from '../../app/tabKeys';
+import { useT } from '../../i18n/language';
 import { SectionCard } from './SectionCard';
 
 /** One document tab: the document and the words the tab shows. */
 export interface DocumentChoice { id: DocumentId; label: string }
 
+// A document the screen names itself: its words live in the catalogue and are looked up while rendering.
+interface NamedDocumentChoice { id: DocumentId; labelKey: string }
+
 // The two documents version 1 had, kept exactly as they were. The workspace passes the documents of the draft's own
 // definition instead; a screen without them still draws the version 1 pair.
-const V1_DOCUMENTS: readonly DocumentChoice[] = [
-  { id: 'petition', label: 'Petition' },
-  { id: 'stay', label: 'Stay application' },
+const V1_DOCUMENTS: readonly NamedDocumentChoice[] = [
+  { id: 'petition', labelKey: 'sections.doc.petition' },
+  { id: 'stay', labelKey: 'sections.doc.stay' },
 ];
 
 // Only a model-built section can be drafted or revised; the others are put together by code.
@@ -60,7 +64,11 @@ export const SectionsScreen = ({
   onAnalyzeContradictions,
   onSetBasis,
   documents = V1_DOCUMENTS,
-}: SectionsScreenProps & SectionsScreenInstructionProps & { documents?: readonly DocumentChoice[] }) => {
+}: SectionsScreenProps & SectionsScreenInstructionProps & { documents?: readonly (DocumentChoice | NamedDocumentChoice)[] }) => {
+  const t = useT();
+  // A document choice the workspace sends carries its own label, which is data and is never translated.
+  const labelOf = (entry: DocumentChoice | NamedDocumentChoice): string =>
+    ('labelKey' in entry ? t(entry.labelKey) : entry.label);
   // Catalogue order is the order on the page: filter, never sort.
   const shown = catalogue.filter((spec) => spec.document === document);
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
@@ -86,7 +94,7 @@ export const SectionsScreen = ({
 
   return (
     <div style={screenStyle}>
-      <div role="tablist" aria-label="Document" style={tabListStyle} onKeyDown={moveTab}>
+      <div role="tablist" aria-label={t('sections.documents_label')} style={tabListStyle} onKeyDown={moveTab}>
         {documents.map((entry) => (
           <button
             key={entry.id}
@@ -101,14 +109,14 @@ export const SectionsScreen = ({
             tabIndex={tabStop(document === entry.id)}
             onClick={() => onDocument(entry.id)}
           >
-            {entry.label}
+            {labelOf(entry)}
           </button>
         ))}
       </div>
 
       <div style={toolbarStyle}>
         <button type="button" onClick={onAnalyzeContradictions} disabled={busy !== null}>
-          Check for contradictions
+          {t('sections.check_contradictions')}
         </button>
       </div>
 
@@ -118,7 +126,7 @@ export const SectionsScreen = ({
         </p>
       ) : null}
 
-      {shown.length === 0 ? <p style={emptyStyle}>No sections in this document</p> : null}
+      {shown.length === 0 ? <p style={emptyStyle}>{t('sections.no_sections')}</p> : null}
 
       {/* One panel per document, so every document tab points at a panel and back. Only the shown document's cards
           are mounted, as before: a press on a tab changes which list is drawn, never what is held in it. */}

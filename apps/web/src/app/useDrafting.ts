@@ -28,6 +28,8 @@ import { V1_DOC_TYPES } from '@arzi/core/apiNext';
 import type { DocTypeDefinition, DocTypeId, SectionKey } from '@arzi/core/doctype';
 import { definitionFor } from '@arzi/core/buildDocument';
 import { revisionInForce, toPromptMatter } from '@arzi/core/sections';
+import { useT } from '../i18n/language';
+import type { T } from '../contractNext';
 import type {
   DraftingCore,
   DraftingDeps,
@@ -38,40 +40,43 @@ import type {
 } from '../contract';
 import { extractDelta, withExtractAnswer, withSectionAnswer } from '../drafting/answerDelta';
 
-const SECTION_FAILED = 'That section could not be drafted. Try again.';
+const SECTION_FAILED = 'workspace.msg.section_failed';
 // The request builder refuses a sworn section while a paragraph it swears to has no basis. The press says so.
-const BASIS_MISSING = 'A sworn paragraph has no basis yet. Choose a basis for each paragraph of this section and, for the verification, of the facts and the affidavit. Then try again.';
-const EXTRACT_FAILED = 'The facts could not be read out of the order and facts you entered. Try again.';
-const NO_REGISTER = 'No party name is in the register yet, so no request can be sent.';
-const PREVIEW_OUT_OF_DATE = 'The matter or a marked passage changed after this preview was made. Make the preview again before sending.';
+const BASIS_MISSING = 'workspace.msg.basis_missing';
+const EXTRACT_FAILED = 'workspace.msg.facts_not_read';
+const NO_REGISTER = 'workspace.msg.no_register';
+const PREVIEW_OUT_OF_DATE = 'workspace.msg.preview_out_of_date';
 const STALE_REASON = 'what this section was drafted from changed while it was drafted';
 // One call at a time: a press that cannot run says why instead of doing nothing.
-const WAIT_FOR_EXTRACTION = 'The facts are being read out of the order. Wait for that to finish, then send this section.';
-const WAIT_FOR_SECTION = 'A section is being drafted. Wait for that to finish before the facts are read.';
+const WAIT_FOR_EXTRACTION = 'workspace.msg.wait_for_extraction';
+const WAIT_FOR_SECTION = 'workspace.msg.wait_for_section';
 // What came of a finished call, said in plain words: a reader who cannot see the panel that changed is told.
-const SECTION_DRAFTED = 'The section was drafted. Read it before you approve it.';
-const SECTION_DRAFTED_STALE = 'The section was drafted, but what it was drafted from changed meanwhile. Check it, or draft it again.';
-const SECTION_NOTHING_NEW = 'Nothing new came back, so the section is as it was.';
+const SECTION_DRAFTED = 'workspace.msg.section_drafted';
+const SECTION_DRAFTED_STALE = 'workspace.msg.section_drafted_stale';
+const SECTION_NOTHING_NEW = 'workspace.msg.section_nothing_new';
+const TRY_AGAIN_SENTENCE = 'workspace.msg.try_again';
+const TRY_GENERATE_SENTENCE = 'workspace.msg.try_generate';
+const QUESTION_ADDED_ONE = 'workspace.msg.question_added_one';
+const QUESTION_ADDED_MANY = 'workspace.msg.question_added_many';
 // Where a late answer landed: written into the version on screen, into the copy this editor made, or nowhere at all.
-const ANSWER_TO_COPY = 'The answer was added to your conflict copy, because this draft now shows the other version.';
-const ANSWER_GONE = 'The draft changed to another version while this was written, so the answer was not added.';
+const ANSWER_TO_COPY = 'workspace.msg.answer_to_copy';
+const ANSWER_GONE = 'workspace.msg.answer_gone';
 // The store refused the write outright. Nothing was written anywhere, so the advocate is told to press again.
-const ANSWER_NOT_WRITTEN = 'The answer could not be added to this draft, which is as it was. Try again.';
-const EXTRACT_NOTHING_NEW = 'No new facts or dates were added. Open the Entry tab to check the text.';
-
-/** `3 facts`, `1 fact`: the count and the word that goes with it. */
-const counted = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;
+const ANSWER_NOT_WRITTEN = 'workspace.msg.answer_not_written';
+const EXTRACT_NOTHING_NEW = 'workspace.msg.extract_nothing_new';
 
 /**
  * What a section answer with no new revision leaves behind, in plain words: the questions that came with it, counted
  * from the version that was really written. A press of Generate is asked to Generate again; a revision is asked to try
- * again, because it was not Generate that was pressed.
+ * again, because it was not Generate that was pressed. Every part is a whole sentence of the catalogue, so a language
+ * that puts the count somewhere else in the line can say it its own way.
  */
-const nothingNew = (questions: number, revised: boolean): string => {
-  const again = revised ? 'Try again.' : 'Try Generate again.';
-  if (questions === 0) return `${SECTION_NOTHING_NEW} ${again}`;
-  return `${SECTION_NOTHING_NEW} ${counted(questions, 'question', 'questions')} `
-    + `${questions === 1 ? 'was' : 'were'} added to the Questions tab. ${again}`;
+const nothingNew = (questions: number, revised: boolean, t: T): string => {
+  const again = t(revised ? TRY_AGAIN_SENTENCE : TRY_GENERATE_SENTENCE);
+  const base = t(SECTION_NOTHING_NEW);
+  if (questions === 0) return `${base} ${again}`;
+  const added = questions === 1 ? t(QUESTION_ADDED_ONE) : t(QUESTION_ADDED_MANY, { count: questions });
+  return `${base} ${added} ${again}`;
 };
 
 /**
@@ -98,18 +103,22 @@ const sameApartFromRequestId = (a: string, b: string): boolean => {
  * What an extraction added, in plain words, taken from the answer itself: the rows the answer brought that the
  * matter it was built from did not hold. A call that brought nothing says so just the same.
  */
-const extractStatus = (sent: MatterBodyV1, answer: MatterBodyV1): string => {
+const extractStatus = (sent: MatterBodyV1, answer: MatterBodyV1, t: T): string => {
   const delta = extractDelta(sent, answer);
-  if (delta.kind !== 'extract') return EXTRACT_NOTHING_NEW;
+  if (delta.kind !== 'extract') return t(EXTRACT_NOTHING_NEW);
   const facts = delta.facts.length;
   const dates = delta.chronology.length;
-  if (facts === 0 && dates === 0) return EXTRACT_NOTHING_NEW;
-  const what = facts > 0 && dates > 0
-    ? `${counted(facts, 'fact', 'facts')} and ${counted(dates, 'date', 'dates')} were added`
-    : facts > 0
-      ? `${counted(facts, 'fact', 'facts')} ${facts === 1 ? 'was' : 'were'} added`
-      : `${counted(dates, 'date', 'dates')} ${dates === 1 ? 'was' : 'were'} added`;
-  return `${what}. Open the Entry tab to check ${facts + dates === 1 ? 'it' : 'them'}.`;
+  if (facts === 0 && dates === 0) return t(EXTRACT_NOTHING_NEW);
+  // Every part is a whole phrase of the catalogue: the count with its word, the addition, and the line that sends the
+  // reader to the Entry tab, so a language can order and inflect them its own way.
+  const factText = facts === 0 ? null : facts === 1 ? t('workspace.msg.fact_one') : t('workspace.msg.facts_many', { count: facts });
+  const dateText = dates === 0 ? null : dates === 1 ? t('workspace.msg.date_one') : t('workspace.msg.dates_many', { count: dates });
+  const what = factText !== null && dateText !== null
+    ? t('workspace.msg.added_both', { facts: factText, dates: dateText })
+    : factText !== null
+      ? t(facts === 1 ? 'workspace.msg.added_one' : 'workspace.msg.added_many', { what: factText })
+      : t(dates === 1 ? 'workspace.msg.added_one_dates' : 'workspace.msg.added_many_dates', { what: dateText ?? '' });
+  return t(facts + dates === 1 ? 'workspace.msg.check_one' : 'workspace.msg.check_many', { what });
 };
 
 
@@ -297,6 +306,8 @@ export const buildDocRequest = (i: { matter: MatterBodyV1; matterId: string; doc
 };
 
 export const useDrafting = (o: DraftingOptions): Drafting => {
+  // Every answer this hook gives is a catalogue line, read in the interface language the workspace is showing.
+  const t = useT();
   const { matterId, matter, template, runSectionFn, runExtractFn, core, client, deps, passageText, passageState,
     currentLine, editLine, refreshMe, signal, docType: chosenDocType } = o;
 
@@ -347,7 +358,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     const basedOn = latest.current;
     const map = core.buildMaskMapFromParties(basedOn.parties);
     if (map.entries.length === 0) {
-      setError(NO_REGISTER);
+      setError(t(NO_REGISTER));
       return;
     }
     let request: ReturnType<typeof requestOf>;
@@ -358,18 +369,18 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       // as it is. Nothing is sent in either case.
       setPreview(null);
       const said = cause instanceof Error ? cause.message : '';
-      setError(said.startsWith('a sworn section needs a basis') ? BASIS_MISSING : said !== '' ? said : SECTION_FAILED);
+      setError(said.startsWith('a sworn section needs a basis') ? t(BASIS_MISSING) : said !== '' ? said : t(SECTION_FAILED));
       return;
     }
     const built = deps.build('model', request, map);
     if (!built.ok) {
-      setError(built.message === '' ? SECTION_FAILED : built.message);
+      setError(built.message === '' ? t(SECTION_FAILED) : built.message);
       return;
     }
     setError(null);
     setPreview({ sectionId, instruction, json: built.body.json, body: built.body, basedOn,
       omitted: omittedText(basedOn, passageText, passageState) });
-  }, [core, deps, requestOf, passageText, passageState]);
+  }, [core, deps, requestOf, passageText, passageState, t]);
 
   const generate = useCallback((sectionId: ModelSectionId): void => showPreview(sectionId, null), [showPreview]);
 
@@ -405,14 +416,14 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     if (sending === null) return;
     // One call at a time, and never a silent press: the advocate is told which call is in the way.
     if (running.current) {
-      setError(extractingRef.current ? WAIT_FOR_EXTRACTION : WAIT_FOR_SECTION);
+      setError(extractingRef.current ? t(WAIT_FOR_EXTRACTION) : t(WAIT_FOR_SECTION));
       return;
     }
     if (latest.current !== sending.basedOn || instructionMoved(sending.sectionId, sending.instruction) || previewStale) {
       // The matter moved on, the instruction was changed after the preview, or the body built again at the last
       // Confirm said something else: the previewed body no longer says what the advocate is asking for, so it is not
       // sent, and a new preview is made only when it is asked for.
-      setError(PREVIEW_OUT_OF_DATE);
+      setError(t(PREVIEW_OUT_OF_DATE));
       return;
     }
     // The body is built once more, from the matter and the passages as they are now: a passage whose terms or text
@@ -421,7 +432,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     const currentMatter = latest.current;
     const map = core.buildMaskMapFromParties(currentMatter.parties);
     if (map.entries.length === 0) {
-      setError(NO_REGISTER);
+      setError(t(NO_REGISTER));
       return;
     }
     let request;
@@ -429,19 +440,19 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       request = requestOf(currentMatter, sending.sectionId, sending.instruction);
     } catch {
       setPreviewStale(true);
-      setError(PREVIEW_OUT_OF_DATE);
+      setError(t(PREVIEW_OUT_OF_DATE));
       return;
     }
     const rebuilt = deps.build('model', request, map);
     if (!rebuilt.ok) {
-      setError(rebuilt.message === '' ? SECTION_FAILED : rebuilt.message);
+      setError(rebuilt.message === '' ? t(SECTION_FAILED) : rebuilt.message);
       return;
     }
     if (!sameApartFromRequestId(rebuilt.body.json, sending.json)) {
       // A passage was withheld or changed, or the register moved, since the preview: this body would send something the
       // advocate has not seen.
       setPreviewStale(true);
-      setError(PREVIEW_OUT_OF_DATE);
+      setError(t(PREVIEW_OUT_OF_DATE));
       return;
     }
     // The version the answer belongs to, read now that the request is about to go out.
@@ -462,7 +473,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
         body: sending.body,
       }, depsOf());
     } catch {
-      if (!stopped()) setError(SECTION_FAILED);
+      if (!stopped()) setError(t(SECTION_FAILED));
       setBusy(null);
       running.current = false;
       return;
@@ -492,21 +503,21 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       const where = await editLine(line, change).catch(() => null);
       if (where === null) {
         // The store refused the write itself: nothing was written, and the advocate is told to press again.
-        if (!stopped()) setError(ANSWER_NOT_WRITTEN);
+        if (!stopped()) setError(t(ANSWER_NOT_WRITTEN));
         return;
       }
       if (stopped()) return;
       const last = calls.at(-1) ?? null;
       const added = last?.added === true;
       if (where === 'gone') {
-        setStatus(ANSWER_GONE);
+        setStatus(t(ANSWER_GONE));
       } else if (where === 'copy') {
-        setStatus(ANSWER_TO_COPY);
+        setStatus(t(ANSWER_TO_COPY));
       } else {
         // The status is read off what was really written: an answer with the words of a stored revision adds nothing.
         setStatus(added
-          ? (last?.stale === true ? SECTION_DRAFTED_STALE : SECTION_DRAFTED)
-          : nothingNew(last?.questions ?? 0, sending.instruction !== null));
+          ? (last?.stale === true ? t(SECTION_DRAFTED_STALE) : t(SECTION_DRAFTED))
+          : nothingNew(last?.questions ?? 0, sending.instruction !== null, t));
       }
       // A sent revision leaves the box empty, because those words have been used. Words typed meanwhile are the
       // advocate's next instruction and are never cleared from under them.
@@ -515,16 +526,16 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
           ? { ...held, [sending.sectionId]: '' } : held));
       }
     } else if (!stopped()) {
-      setError(result.message === '' ? SECTION_FAILED : result.message);
+      setError(result.message === '' ? t(SECTION_FAILED) : result.message);
     }
   }, [preview, previewStale, runSectionFn, matterId, template, passageText, depsOf, deps, core, editLine, lineOf,
-    refreshMe, stopped, instructionMoved, requestOf]);
+    refreshMe, stopped, instructionMoved, requestOf, t]);
 
   const extract = useCallback(async (): Promise<void> => {
     setStatus(null);
     // The other way round: while a section is being drafted, the facts are not read, and the press says why.
     if (running.current) {
-      setError(extractingRef.current ? WAIT_FOR_EXTRACTION : WAIT_FOR_SECTION);
+      setError(extractingRef.current ? t(WAIT_FOR_EXTRACTION) : t(WAIT_FOR_SECTION));
       return;
     }
     running.current = true;
@@ -538,7 +549,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     try {
       result = await runExtractFn({ matterId, matter: sent }, depsOf());
     } catch {
-      if (!stopped()) setError(EXTRACT_FAILED);
+      if (!stopped()) setError(t(EXTRACT_FAILED));
       setExtracting(false);
       extractingRef.current = false;
       running.current = false;
@@ -554,22 +565,22 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       const where = await editLine(line, (current: MatterBodyV1) => withExtractAnswer(current, sent, answer))
         .catch(() => null);
       if (where === null) {
-        if (!stopped()) setError(ANSWER_NOT_WRITTEN);
+        if (!stopped()) setError(t(ANSWER_NOT_WRITTEN));
         return;
       }
       if (stopped()) return;
-      if (where === 'gone') setStatus(ANSWER_GONE);
-      else if (where === 'copy') setStatus(ANSWER_TO_COPY);
-      else setStatus(extractStatus(sent, answer));
+      if (where === 'gone') setStatus(t(ANSWER_GONE));
+      else if (where === 'copy') setStatus(t(ANSWER_TO_COPY));
+      else setStatus(extractStatus(sent, answer, t));
     } else {
-      setError(result.message === '' ? EXTRACT_FAILED : result.message);
+      setError(result.message === '' ? t(EXTRACT_FAILED) : result.message);
     }
-  }, [runExtractFn, matterId, depsOf, editLine, lineOf, refreshMe, stopped]);
+  }, [runExtractFn, matterId, depsOf, editLine, lineOf, refreshMe, stopped, t]);
 
   const clearError = useCallback((): void => setError(null), []);
 
   return {
-    busy, extracting, busyReason: extracting ? WAIT_FOR_EXTRACTION : null, error, status, preview,
+    busy, extracting, busyReason: extracting ? t(WAIT_FOR_EXTRACTION) : null, error, status, preview,
     previewOutOfDate: preview !== null
       && (previewStale || matter !== preview.basedOn || instructionMoved(preview.sectionId, preview.instruction)),
     instructions,

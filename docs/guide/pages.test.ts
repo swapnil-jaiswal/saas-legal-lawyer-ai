@@ -311,6 +311,89 @@ export const PAGES: readonly PageSpec[] = [
     mustSay: ['before you sign', 'Basis', 'annexure'],
     mustQuote: ['Basis', 'Annexure check', 'Download blocked', 'Try again'],
   },
+  {
+    file: '18-document-types.md',
+    subject: 'the document types and their layout',
+    mustSay: ['sixteen', 'placeholder', 'lawyer', 'limitation'],
+    mustQuote: [
+      'Title',
+      'Document type',
+      'Paper size',
+      'Create draft',
+      'Not yet confirmed',
+      'Writ petition',
+      'Stay application',
+      'Miscellaneous application',
+      'Condonation of delay',
+      'Early hearing application',
+      'Amendment application',
+      'Substitution application',
+      'Notice under section 106 of the Transfer of Property Act',
+      'Notice under section 138 of the Negotiable Instruments Act',
+      'Replication to a written statement',
+      'Rejoinder to a replication',
+      'Evidence affidavit',
+      'First appeal',
+      'Second appeal',
+      'First appeal from order',
+      'Special appeal',
+      'Export',
+      'Download',
+      'Not confirmed',
+      'Entry',
+      'Dates this document type asks for',
+      'The app does not work out limitation. Check the limitation period and any delay yourself before you file.',
+    ],
+  },
+  {
+    file: '19-tracker-and-week.md',
+    subject: 'the tracker and the week',
+    mustSay: ['Monday', 'Overdue drafts', 'filters'],
+    mustQuote: [
+      'Drafts',
+      'List',
+      'Tracker',
+      'Week',
+      'View',
+      'Draft',
+      'Document type',
+      'Court',
+      'Status',
+      'Due',
+      'Next date',
+      'Order note',
+      'Due from',
+      'Due to',
+      'Urgent only',
+      'Any',
+      'Clear',
+      'Overdue',
+      'Due date',
+      'This week',
+      'Week of {monday} to {sunday}',
+      'Nothing is due on this day.',
+      'Overdue drafts',
+      'No drafts yet.',
+      'Filed',
+      'Archived',
+    ],
+  },
+  {
+    file: '20-hindi.md',
+    subject: 'Hindi screens and the language of a draft',
+    mustSay: ['two settings', 'native speaker', 'Unicode'],
+    mustQuote: [
+      'Settings',
+      'Interface language',
+      'Draft language',
+      'English',
+      'हिन्दी',
+      'Write numbers in Devanagari',
+      'The draft language and the numerals apply to new drafts. A draft keeps the language and the numerals it was made with, so changing these never alters a draft you already have.',
+      'Legacy font (Shusha)',
+      'Legacy fonts such as Shusha are not supported. Drafts are written in Unicode, which Word and the e-filing portal read.',
+    ],
+  },
 ];
 
 /** How many quotes a page may excuse as a filled-in example. */
@@ -320,7 +403,7 @@ const read = (file: string): string => readFileSync(join(HERE, file), 'utf8');
 
 describe('the guide pages', () => {
   it('has one page for each subject of the brief', () => {
-    expect(PAGES).toHaveLength(17);
+    expect(PAGES).toHaveLength(20);
     expect(new Set(PAGES.map((page) => page.file)).size).toBe(PAGES.length);
   });
 
@@ -365,15 +448,17 @@ describe('the guide pages', () => {
   it('lists every page in the README, in the order it is meant to be read', () => {
     const readme = read('README.md');
     for (const page of PAGES) expect(readme, `${page.file} is not linked`).toContain(`(${page.file})`);
-    const listed = [...readme.matchAll(/\((0\d-[a-z-]+\.md|1\d-[a-z-]+\.md)\)/g)].map((match) => match[1]);
+    const listed = [...readme.matchAll(/\((0\d-[a-z-]+\.md|1\d-[a-z-]+\.md|2\d-[a-z-]+\.md)\)/g)].map((match) => match[1]);
     expect(listed).toEqual(PAGES.map((page) => page.file));
   });
 });
 
 describe('the quote check itself', () => {
   it('finds a label the app really shows', () => {
+    // The words live in the interface catalogue now, so the check points at their new home and stays as strict: the
+    // sentence is still found in a source file, and the file it is found in is still named.
     expect(shownIn('This account is not on the approved list. Ask the office to add it, then sign in again.')).toBe(
-      'apps/web/src/auth/SignInScreen.tsx',
+      'packages/core/src/i18n-areas/backup.ts',
     );
   });
 
@@ -426,8 +511,10 @@ describe('the quote check, attacked', () => {
 
   it('counts a label that JSX folds over two lines, the way the screen prints it', () => {
     // The source wraps this sentence; the screen prints one space, so the guide may quote it whole.
+    // The sentence lives in the citations area of the catalogue now, wrapped the same way, so the check keeps its
+    // strictness and names the new home.
     expect(shownIn('Download stays blocked until each citation is confirmed against a passage from the identified judgment.'))
-      .toBe('apps/web/src/features/authorities/CitationCheckPanel.tsx');
+      .toBe('packages/core/src/i18n-areas/citations.ts');
   });
 
   it('holds the example budget, so no page can excuse its way out', () => {

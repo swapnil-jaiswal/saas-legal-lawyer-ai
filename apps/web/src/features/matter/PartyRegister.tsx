@@ -5,13 +5,15 @@ import { useId } from 'react';
 import type { CSSProperties } from 'react';
 import type { Party, PartyRole } from '@arzi/core/matter';
 import type { PartyRegisterProps } from '../../contract';
+import { useT } from '../../i18n/language';
 
-const ROLES: readonly { value: PartyRole; label: string }[] = [
-  { value: 'petitioner', label: 'Petitioner' },
-  { value: 'respondent', label: 'Respondent' },
-  { value: 'proforma_respondent', label: 'Proforma respondent' },
-  { value: 'deponent', label: 'Deponent' },
-  { value: 'other_person', label: 'Other person' },
+// The role's value is what a matter stores and never changes with the language; labelKey is what the option shows.
+const ROLES: readonly { value: PartyRole; labelKey: string }[] = [
+  { value: 'petitioner', labelKey: 'parties.role.petitioner' },
+  { value: 'respondent', labelKey: 'parties.role.respondent' },
+  { value: 'proforma_respondent', labelKey: 'parties.role.proforma_respondent' },
+  { value: 'deponent', labelKey: 'parties.role.deponent' },
+  { value: 'other_person', labelKey: 'parties.role.other_person' },
 ];
 
 const listStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, maxWidth: '100%' };
@@ -44,10 +46,10 @@ const hintStyle: CSSProperties = { display: 'block', fontSize: 13, color: '#555'
 
 // The particulars a party may carry. All three are optional and print in one place only: the affidavit's opening line
 // names the deponent. A party who is not the deponent prints none of them.
-const PARTICULARS: readonly { field: 'age' | 'parentage' | 'address'; label: string }[] = [
-  { field: 'age', label: 'Age' },
-  { field: 'parentage', label: 'Parentage (for example son of ...)' },
-  { field: 'address', label: 'Address' },
+const PARTICULARS: readonly { field: 'age' | 'parentage' | 'address'; labelKey: string }[] = [
+  { field: 'age', labelKey: 'parties.register.age' },
+  { field: 'parentage', labelKey: 'parties.register.parentage' },
+  { field: 'address', labelKey: 'parties.register.address' },
 ];
 
 const buttonStyle: CSSProperties = { minHeight: 44, padding: '6px 10px', fontSize: 14 };
@@ -89,6 +91,7 @@ interface PartyRowProps {
 
 const PartyRow = ({ party, position, canMoveUp, canMoveDown, onPatch, onMove, onRemove }: PartyRowProps) => {
   const fieldId = useId();
+  const t = useT();
 
   return (
     <li style={cardStyle}>
@@ -96,7 +99,7 @@ const PartyRow = ({ party, position, canMoveUp, canMoveDown, onPatch, onMove, on
 
       <div style={fieldStyle}>
         <label style={labelStyle} htmlFor={`${fieldId}-name`}>
-          Name
+          {t('parties.register.name')}
         </label>
         <input
           id={`${fieldId}-name`}
@@ -109,7 +112,7 @@ const PartyRow = ({ party, position, canMoveUp, canMoveDown, onPatch, onMove, on
 
       <div style={fieldStyle}>
         <label style={labelStyle} htmlFor={`${fieldId}-aliases`}>
-          Aliases
+          {t('parties.register.aliases')}
         </label>
         <textarea
           id={`${fieldId}-aliases`}
@@ -122,7 +125,7 @@ const PartyRow = ({ party, position, canMoveUp, canMoveDown, onPatch, onMove, on
 
       <div style={fieldStyle}>
         <label style={labelStyle} htmlFor={`${fieldId}-role`}>
-          Role
+          {t('parties.register.role')}
         </label>
         <select
           id={`${fieldId}-role`}
@@ -132,7 +135,7 @@ const PartyRow = ({ party, position, canMoveUp, canMoveDown, onPatch, onMove, on
         >
           {ROLES.map((role) => (
             <option key={role.value} value={role.value}>
-              {role.label}
+              {t(role.labelKey)}
             </option>
           ))}
         </select>
@@ -140,7 +143,7 @@ const PartyRow = ({ party, position, canMoveUp, canMoveDown, onPatch, onMove, on
 
       <div style={fieldStyle}>
         <label style={labelStyle} htmlFor={`${fieldId}-description`}>
-          Description
+          {t('parties.register.description')}
         </label>
         <input
           id={`${fieldId}-description`}
@@ -152,12 +155,12 @@ const PartyRow = ({ party, position, canMoveUp, canMoveDown, onPatch, onMove, on
       </div>
 
       <span style={hintStyle} id={`${fieldId}-particulars-hint`}>
-        These print only in the deponent's affidavit line.
+        {t('parties.register.particulars_hint')}
       </span>
-      {PARTICULARS.map(({ field, label }) => (
+      {PARTICULARS.map(({ field, labelKey }) => (
         <div style={fieldStyle} key={field}>
           <label style={labelStyle} htmlFor={`${fieldId}-${field}`}>
-            {label}
+            {t(labelKey)}
           </label>
           <input
             id={`${fieldId}-${field}`}
@@ -172,13 +175,13 @@ const PartyRow = ({ party, position, canMoveUp, canMoveDown, onPatch, onMove, on
 
       <div style={buttonRowStyle}>
         <button type="button" style={buttonStyle} disabled={!canMoveUp} onClick={() => onMove(-1)}>
-          Move up
+          {t('parties.register.move_up')}
         </button>
         <button type="button" style={buttonStyle} disabled={!canMoveDown} onClick={() => onMove(1)}>
-          Move down
+          {t('parties.register.move_down')}
         </button>
         <button type="button" style={buttonStyle} onClick={onRemove}>
-          Remove
+          {t('parties.register.remove')}
         </button>
       </div>
     </li>
@@ -186,6 +189,7 @@ const PartyRow = ({ party, position, canMoveUp, canMoveDown, onPatch, onMove, on
 };
 
 export const PartyRegister = ({ parties, onChange }: PartyRegisterProps) => {
+  const t = useT();
   const ordered = byOrder(parties);
 
   const emit = (next: readonly Party[]) => onChange(renumbered(next));
@@ -214,10 +218,10 @@ export const PartyRegister = ({ parties, onChange }: PartyRegisterProps) => {
   return (
     <div style={{ boxSizing: 'border-box', maxWidth: '100%' }}>
       <p style={{ margin: '0 0 8px', fontSize: 13, color: '#555' }}>
-        Every name and alias here is always masked in anything sent out.
+        {t('parties.register.mask_note')}
       </p>
       {ordered.length === 0 ? (
-        <p style={{ margin: '0 0 8px', color: '#666' }}>No parties yet</p>
+        <p style={{ margin: '0 0 8px', color: '#666' }}>{t('parties.register.empty')}</p>
       ) : (
         <ul style={listStyle}>
           {ordered.map((party, index) => (
@@ -235,7 +239,7 @@ export const PartyRegister = ({ parties, onChange }: PartyRegisterProps) => {
         </ul>
       )}
       <button type="button" style={buttonStyle} onClick={add}>
-        Add party
+        {t('parties.register.add')}
       </button>
     </div>
   );

@@ -155,4 +155,40 @@ describe('handleModel with a document type', () => {
     const call = (s.deps.callAnthropic as ReturnType<typeof vi.fn>).mock.calls[0]![0] as { system: string }
     expect(call.system).toBe('COMMON\n\nREVISE')
   })
+
+  it.each([
+    ['a type no definition knows', { ...DOC, docType: 'condonation_request' }],
+    ['a section no definition knows', { ...DOC, sectionId: 'no_such_section' }],
+    ['a context section no definition knows', { ...DOC, context: [{ sectionId: 'no_such_section', paragraphs: [] }] }],
+  ])('%s is 400 before a prompt is read', async (_n, body) => {
+    const s = setup({ deps: withDocPrompt })
+    const r = await run(s, body)
+    expect(r.status).toBe(400)
+    expect(r.json.error?.code).toBe('bad_request')
+    expect(s.deps.prompts.get).not.toHaveBeenCalled()
+    noSpend(s)
+  })
+
+  it('a type a definition knows, with no prompt stored for it, keeps the plain 503', async () => {
+    // 'misc_application' is a shipped type; PROMPTS holds no doc prompt for it.
+    const s = setup()
+    const r = await run(s, { ...DOC, docType: 'misc_application' })
+    expect(r.status).toBe(503)
+    expect(r.json.error).toEqual({ code: 'not_configured', message: NO_DOC_PROMPT_MESSAGE })
+    noSpend(s)
+  })
+
+  it('refuses a revision whose current section is not the section it names, spending nothing', async () => {
+    const s = setup()
+    const r = await run(s, { ...DOC_REVISE, current: { sectionId: 'application_affidavit', paragraphs: [] } })
+    expect(r.status).toBe(400)
+    expect(r.json.error?.code).toBe('bad_request')
+    noSpend(s)
+  })
+
+  it('version 1 keeps the rule it has today: a differing current section is accepted', async () => {
+    const s = setup()
+    const r = await run(s, { ...bodies.revise_section, sectionId: 'grounds', current: { sectionId: 'facts', paragraphs: [] } })
+    expect(r.status).toBe(200)
+  })
 })

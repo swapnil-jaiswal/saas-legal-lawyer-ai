@@ -12,7 +12,11 @@ import type { ErrorBody, ErrorCode, ModelResponse, ModelUsage, PromptAuthority }
 import type { AnyModelRequest, DocDraftRequest } from '@arzi/core/apiNext'
 import { V1_DOC_TYPES } from '@arzi/core/apiNext'
 import { DOC_KEY_PATTERN } from '@arzi/core/doctype'
-import type { SectionKey } from '@arzi/core/doctype'
+import type { DocTypeId, SectionKey } from '@arzi/core/doctype'
+// The document types the app ships, as data: the route refuses a key no definition knows before it reads a prompt or
+// spends a draft. Nothing here is browser code: every file under doctypes/ imports only types.
+import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index'
+import { buildRegistry } from '@arzi/core/doctypeRegistry'
 import type { ModelSectionId, PromptMatter, PromptSection } from '@arzi/core/matter'
 import { usageSnapshot } from '@arzi/core/quota'
 import type { TokenUsage } from '@arzi/core/types'
@@ -88,6 +92,34 @@ const isDocSectionList = (value: unknown): value is DocSection[] =>
 /** No document type, or one of the two version 1 types: the request keeps every version 1 rule, unchanged. */
 const isVersionOneDoc = (docType: unknown): boolean =>
   docType === undefined || (typeof docType === 'string' && V1_DOC_TYPES.includes(docType))
+
+/**
+ * The section keys every shipped document type knows, its parent's keys included, built once from the same data the app
+ * reads. A type the registry refused is not here, so nothing can be drafted under a definition that is not in force.
+ */
+const KNOWN_SECTIONS = new Map<DocTypeId, ReadonlySet<SectionKey>>()
+for (const definition of buildRegistry(ALL_DEFINITIONS).definitions) {
+  const keys = new Set<SectionKey>(definition.sections.map((section) => section.key))
+  if (definition.parent !== null) for (const key of KNOWN_SECTIONS.get(definition.parent) ?? []) keys.add(key)
+  KNOWN_SECTIONS.set(definition.id, keys)
+}
+
+/**
+ * True when every type and section key a request of a document type names is one the shipped definitions know. A key of
+ * the right shape that no definition knows is a bad request, not a missing prompt: it is refused before any prompt is
+ * read, any draft is claimed or anything is sent upstream. Version 1 keeps its own rules, which check nothing more than
+ * the shape of its section id — and a revision of version 1 is accepted even when `current` names another section.
+ */
+const isKnownDocRequest = (request: AnyModelRequest): boolean => {
+  if (!isDocRequest(request)) return true
+  const keys = KNOWN_SECTIONS.get(request.docType)
+  if (keys === undefined) return false
+  // A revision rewrites the section it names, so a current section that is another one is refused. Version 1 does not
+  // compare them, and is left as it is.
+  if (request.task === 'revise_section' && request.current.sectionId !== request.sectionId) return false
+  const named = [request.sectionId, ...request.context.map((section) => section.sectionId)]
+  return named.every((key) => keys.has(key))
+}
 
 /**
  * The shape check. A field that is missing, of the wrong type or out of range makes the whole request a bad
@@ -203,6 +235,8 @@ export const handleModel: HandleModel = async (req, env, deps) => {
   }
   const request = parseRequest(raw)
   if (request === null) return fail(deps, 'bad_request', MESSAGES.badRequest)
+  // A well-formed key of a type or a section no definition knows stops here: no prompt read, no claim, no upstream call.
+  if (!isKnownDocRequest(request)) return fail(deps, 'bad_request', MESSAGES.badRequest)
 
   // Sign-in and the usage read first, without a need: this route claims later, once it knows the upper bound.
   let signedIn: Awaited<ReturnType<ModelRouteDeps['authorize']>>

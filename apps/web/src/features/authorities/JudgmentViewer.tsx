@@ -6,6 +6,7 @@
 import { useId, useRef } from 'react';
 import type { CSSProperties, FC, ReactNode } from 'react';
 import type { JudgmentViewerProps } from '../../contract';
+import { useT } from '../../i18n/language';
 
 type Passages = JudgmentViewerProps['passages'];
 type ViewerStatus = JudgmentViewerProps['status'];
@@ -147,20 +148,25 @@ const excerptOf = (text: string, start: number, end: number): string => {
   return `${source.slice(0, 77)}...`;
 };
 
-const statusNotice = (status: ViewerStatus): string | null => {
+/** The key of the line a status shows, or null when the status shows none. The words are read at render. */
+const statusKey = (status: ViewerStatus): string | null => {
   switch (status) {
     case 'loading':
       return null;
     case 'lookup_failed':
-      return 'Lookup failed';
+      return 'authorities.viewer.lookup_failed';
     case 'not_found':
-      return 'Not found';
+      return 'authorities.viewer.not_found';
     case 'not_permitted':
-      return 'The terms do not permit showing this text';
+      return 'authorities.viewer.not_permitted';
     case 'ready':
       return null;
   }
 };
+
+/** The limit is a number with a sentence of its own for one and for many. */
+const limitKey = (count: number): string =>
+  count === 1 ? 'authorities.viewer.limit.one' : 'authorities.viewer.limit.many';
 
 export const JudgmentViewer: FC<JudgmentViewerProps> = ({
   authority,
@@ -172,12 +178,13 @@ export const JudgmentViewer: FC<JudgmentViewerProps> = ({
   onRemovePassage,
   onRetry,
 }: JudgmentViewerProps) => {
+  const t = useT();
   const headingId = useId();
   const textRef = useRef<HTMLDivElement | null>(null);
 
   const showsText = status === 'ready' && text !== null;
   const spans = showsText ? markedSpans(text.length, passages) : [];
-  const notice = statusNotice(status);
+  const notice = statusKey(status);
 
   const handleMark = (): void => {
     const container = textRef.current;
@@ -196,45 +203,42 @@ export const JudgmentViewer: FC<JudgmentViewerProps> = ({
         {[authority.citation, authority.court, authority.date].filter((part): part is string => Boolean(part)).join(' · ')}
       </p>
 
-      {status === 'loading' ? <p role="status" style={noticeStyle}>Loading judgment</p> : null}
+      {status === 'loading' ? <p role="status" style={noticeStyle}>{t('authorities.viewer.loading')}</p> : null}
 
       {notice ? (
         <p role={status === 'lookup_failed' || status === 'not_permitted' ? 'alert' : undefined} style={noticeStyle}>
-          {notice}
+          {t(notice)}
         </p>
       ) : null}
 
       {status === 'lookup_failed' ? (
         <button type="button" onClick={onRetry}>
-          Retry
+          {t('authorities.viewer.retry')}
         </button>
       ) : null}
 
       {showsText ? (
         <>
-          <div ref={textRef} role="region" aria-label="Judgment text" tabIndex={0} style={textStyle}
+          <div ref={textRef} role="region" aria-label={t('authorities.viewer.text')} tabIndex={0} style={textStyle}
             onKeyDown={(event) => { if (event.key === 'Enter') handleMark(); }}>
             {splitText(text, spans)}
           </div>
           <button type="button" onClick={handleMark} disabled={passages.length >= MAX_MARKED_PASSAGES}>
-            Mark passage
+            {t('authorities.viewer.mark')}
           </button>
-          <p style={hintStyle}>
-            Select a passage in the judgment text, then choose Mark passage. The text can take the
-            focus: Tab to it and use the arrow keys with Shift to select a passage, then Mark passage.
-          </p>
-          <ul aria-label="Marked passages" style={listStyle}>
+          <p style={hintStyle}>{t('authorities.viewer.mark_hint', { action: t('authorities.viewer.mark') })}</p>
+          <ul aria-label={t('authorities.viewer.marked')} style={listStyle}>
             {passages.map((passage) => (
               <li key={passage.id} style={rowStyle}>
                 <span style={excerptStyle}>{excerptOf(text, passage.start, passage.end)}</span>
                 <button type="button" onClick={() => onRemovePassage(passage.id)}>
-                  Remove passage
+                  {t('authorities.viewer.remove')}
                 </button>
               </li>
             ))}
           </ul>
           {passages.length >= MAX_MARKED_PASSAGES ? (
-            <p style={hintStyle}>The limit of {MAX_MARKED_PASSAGES} marked passages is reached.</p>
+            <p style={hintStyle}>{t(limitKey(passages.length), { max: MAX_MARKED_PASSAGES })}</p>
           ) : null}
           {attribution ? (
             <p style={hintStyle}>
@@ -247,9 +251,9 @@ export const JudgmentViewer: FC<JudgmentViewerProps> = ({
         </>
       ) : null}
 
-      {status === 'not_found' ? <p style={noticeStyle}>Check the citation or add the judgment by link.</p> : null}
+      {status === 'not_found' ? <p style={noticeStyle}>{t('authorities.viewer.not_found_hint')}</p> : null}
       {status === 'not_permitted' ? (
-        <p style={hintStyle}>Only the citation and the details above are shown.</p>
+        <p style={hintStyle}>{t('authorities.viewer.permitted_hint')}</p>
       ) : null}
     </section>
   );

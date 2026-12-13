@@ -1,0 +1,54 @@
+// Interview and questions: the interface words of this area in English and Hindi. Every key starts with "interview.".
+// The Hindi text waits for a check by a native speaker.
+import type { UiCatalogue } from '../signaturesNext'
+
+export const interviewWords: UiCatalogue = {
+  // The interview screen: its heading, the switch between the two ways of filling it, and the walk from topic to topic.
+  'interview.heading': { en: 'The interview', hi: 'प्रश्नोत्तर' },
+  'interview.mode.full_form': { en: 'Show full form', hi: 'पूरा फ़ॉर्म दिखाएँ' },
+  'interview.mode.interview': { en: 'Show interview', hi: 'प्रश्नोत्तर दिखाएँ' },
+  'interview.topic_of': { en: 'Topic {current} of {total}', hi: 'विषय {current} / {total}' },
+  'interview.previous': { en: 'Previous', hi: 'पिछला' },
+  'interview.next': { en: 'Next', hi: 'अगला' },
+  'interview.not_applicable': { en: 'Not applicable', hi: 'लागू नहीं' },
+
+  // The seven topics, in plan order. The topic key stays as it is; only its name changes with the language.
+  'interview.topic.territorial_jurisdiction': { en: 'Territorial jurisdiction', hi: 'क्षेत्रीय अधिकारिता' },
+  'interview.topic.maintainability_alternative_remedy': {
+    en: 'Maintainability and alternative remedy',
+    hi: 'ग्राह्यता और वैकल्पिक उपचार',
+  },
+  'interview.topic.delay': { en: 'Delay', hi: 'देरी' },
+  'interview.topic.earlier_proceedings': { en: 'Earlier proceedings', hi: 'पूर्व कार्यवाहियाँ' },
+  'interview.topic.necessary_parties': { en: 'Necessary parties', hi: 'आवश्यक पक्षकार' },
+  'interview.topic.urgency': { en: 'Urgency', hi: 'तात्कालिकता' },
+  'interview.topic.deponent_authority': { en: "Deponent's authority", hi: 'शपथकर्ता का अधिकार' },
+
+  // Stay and the relief asked for with it.
+  'interview.stay': { en: 'Stay', hi: 'स्थगन' },
+  'interview.stay_sought': { en: 'Stay sought', hi: 'स्थगन माँगा गया' },
+  'interview.interim_relief': { en: 'Interim relief', hi: 'अंतरिम राहत' },
+
+  // The questions panel: its lists, the one question and the two actions, and the count against the limit.
+  'interview.questions_label': { en: 'Questions', hi: 'प्रश्न' },
+  'interview.questions_count': { en: 'Questions: {used} of {total}', hi: 'प्रश्न: {used} / {total}' },
+  'interview.questions_left_one': {
+    en: '{left} question left before the limit',
+    hi: 'सीमा तक {left} प्रश्न बाकी है',
+  },
+  'interview.questions_left_many': {
+    en: '{left} questions left before the limit',
+    hi: 'सीमा तक {left} प्रश्न बाकी हैं',
+  },
+  'interview.no_open_questions': { en: 'No open questions', hi: 'कोई खुला प्रश्न नहीं है' },
+  'interview.open_questions_label': { en: 'Open questions', hi: 'खुले प्रश्न' },
+  'interview.answer': { en: 'Answer', hi: 'उत्तर' },
+  'interview.save_answer': { en: 'Save answer', hi: 'उत्तर सहेजें' },
+  'interview.dismiss': { en: 'Dismiss', hi: 'खारिज करें' },
+  'interview.answered_questions': { en: 'Answered questions', hi: 'उत्तर दिए गए प्रश्न' },
+  'interview.answer_of': { en: 'Answer: {answer}', hi: 'उत्तर: {answer}' },
+
+  // The contradictions: the heading, the list name and the answer when none was found.
+  'interview.contradictions': { en: 'Contradictions', hi: 'विरोधाभास' },
+  'interview.no_contradictions': { en: 'No contradictions found', hi: 'कोई विरोधाभास नहीं मिला' },
+}

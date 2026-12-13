@@ -1,0 +1,371 @@
+// Piece PG3-WEB-FORM: the form for one set of page values. Props and the contract: ../../contractPages.ts.
+// Decisions: packages/core/src/pageFormat.ts. Every word comes through `t` (catalogue area pages_form). A field whose
+// text cannot be used shows the reason from checkPageValues beside it and is not sent; an emptied field means "the
+// standard value" and its key is left out.
+import { useId, useState } from 'react';
+import type { CSSProperties } from 'react';
+import { PAPER_OPTIONS } from '@arzi/core/template';
+import type { PageNumberPlace } from '@arzi/core/courtFormat';
+import { SAFE_FONTS } from '@arzi/core/pageFormat';
+import type { BodyAlignment, PageProblem, PageValueKey, PageValues } from '@arzi/core/pageFormat';
+import { checkPageValues, standardPageValues } from '@arzi/core/pageSettings';
+import type { PageValuesFormProps } from '../../contractPages';
+
+type NumberFieldName = 'topMm' | 'bottomMm' | 'leftMm' | 'rightMm' | 'headerMm' | 'footerMm' | 'fontSizePt'
+  | 'lineSpacingMultiple' | 'spaceAfterPt' | 'firstLineIndentMm';
+
+const MARGIN_FIELDS: readonly { field: NumberFieldName; label: string }[] = [
+  { field: 'topMm', label: 'pages_form.top' },
+  { field: 'bottomMm', label: 'pages_form.bottom' },
+  { field: 'leftMm', label: 'pages_form.left' },
+  { field: 'rightMm', label: 'pages_form.right' },
+  { field: 'headerMm', label: 'pages_form.header' },
+  { field: 'footerMm', label: 'pages_form.footer' },
+];
+
+const TEXT_FIELDS: readonly { field: NumberFieldName; label: string }[] = [
+  { field: 'fontSizePt', label: 'pages_form.font_size' },
+  { field: 'lineSpacingMultiple', label: 'pages_form.line_spacing' },
+  { field: 'spaceAfterPt', label: 'pages_form.space_after' },
+  { field: 'firstLineIndentMm', label: 'pages_form.first_line_indent' },
+];
+
+const PLACES: readonly PageNumberPlace[] = ['header_left', 'header_center', 'header_right',
+  'footer_left', 'footer_center', 'footer_right'];
+
+const PLACE_LABELS: Readonly<Record<PageNumberPlace, string>> = {
+  header_left: 'pages_form.place_header_left',
+  header_center: 'pages_form.place_header_center',
+  header_right: 'pages_form.place_header_right',
+  footer_left: 'pages_form.place_footer_left',
+  footer_center: 'pages_form.place_footer_center',
+  footer_right: 'pages_form.place_footer_right',
+};
+
+const ALIGNMENTS: readonly { value: BodyAlignment; label: string }[] = [
+  { value: 'justify', label: 'pages_form.align_justify' },
+  { value: 'left', label: 'pages_form.align_left' },
+];
+
+// A plain decimal, or an empty text: anything else is "not a number" and is said so beside the field.
+const DECIMAL = /^(?:\d+(?:\.\d*)?|\.\d+)$/;
+
+const numberOf = (raw: string): number | null => (DECIMAL.test(raw.trim()) ? Number(raw.trim()) : null);
+
+const withValue = (base: PageValues, key: PageValueKey, value: PageValues[PageValueKey] | undefined): PageValues => {
+  const next: Record<string, unknown> = { ...base };
+  if (value === undefined) delete next[key];
+  else next[key] = value;
+  return next as PageValues;
+};
+
+const notANumber = (key: PageValueKey): PageProblem =>
+  ({ key, code: 'not_a_number', messageKey: 'pages_check.not_a_number', params: {} });
+
+// The text on the way in: kept here so a half-typed number never leaves the form, and dropped whenever the values
+// themselves arrive from outside (a reset, or the screen applying what this form sent).
+interface LocalText {
+  snapshot: string;
+  numbers: Partial<Record<NumberFieldName, string>>;
+  otherFont: string | null;
+  paper: { width: string; height: string } | null;
+}
+
+const groupStyle: CSSProperties = { border: 'none', padding: 0, margin: '0 0 16px', minWidth: 0 };
+const legendStyle: CSSProperties = { padding: 0, fontSize: 14, fontWeight: 600, lineHeight: '20px', marginBottom: 8 };
+const fieldStyle: CSSProperties = { marginBottom: 12, minWidth: 0 };
+const labelStyle: CSSProperties = { display: 'block', fontSize: 13, lineHeight: '20px', marginBottom: 4 };
+const controlStyle: CSSProperties = {
+  boxSizing: 'border-box', display: 'block', width: '100%', minWidth: 0, padding: '6px 8px', fontSize: 16,
+};
+const problemStyle: CSSProperties = { margin: '4px 0 0', fontSize: 13, color: '#a33' };
+const checkRowStyle: CSSProperties = { display: 'flex', alignItems: 'center', gap: 8, minHeight: 44 };
+const pairStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 12, minWidth: 0 };
+const pairFieldStyle: CSSProperties = { ...fieldStyle, flex: '1 1 120px' };
+
+export const PageValuesForm = ({ t, legend, values, standard, paperSize, onChange, onReset }: PageValuesFormProps) => {
+  const id = useId();
+  const standardValues = standardPageValues(standard, paperSize);
+  const snapshot = JSON.stringify(values);
+  const [local, setLocal] = useState<LocalText>(() => ({ snapshot, numbers: {}, otherFont: null, paper: null }));
+  if (local.snapshot !== snapshot) setLocal({ snapshot, numbers: {}, otherFont: null, paper: null });
+
+  const send = (patch: Partial<Record<PageValueKey, PageValues[PageValueKey] | undefined>>): void => {
+    const next: Record<string, unknown> = { ...values };
+    for (const [key, value] of Object.entries(patch)) {
+      if (value === undefined) delete next[key];
+      else next[key] = value;
+    }
+    onChange(next as PageValues);
+  };
+
+  // The problem that keeps this field from being sent: its own, or the text room the value would leave. The room is
+  // the page's problem and checkPageValues may name any key for it, so it is shown beside the field that changed.
+  const problemOf = (key: PageValueKey, candidate: PageValues): PageProblem | null => {
+    const problems = checkPageValues(candidate, standard, paperSize);
+    return problems.find((problem) => problem.key === key)
+      ?? problems.find((problem) => problem.code === 'text_too_narrow' || problem.code === 'text_too_short')
+      ?? null;
+  };
+
+  const numberField = (field: { field: NumberFieldName; label: string }, style = fieldStyle) => {
+    const raw = local.numbers[field.field] ?? (values[field.field] === undefined ? '' : String(values[field.field]));
+    const typed = raw.trim() === '';
+    const number = typed ? null : numberOf(raw);
+    const problem = typed ? null : number === null ? notANumber(field.field) : problemOf(field.field, withValue(values, field.field, number));
+    const fieldId = `${id}-${field.field}`;
+    const problemId = `${fieldId}-problem`;
+    return (
+      <div key={field.field} style={style}>
+        <label style={labelStyle} htmlFor={fieldId}>{t(field.label)}</label>
+        <input
+          id={fieldId}
+          style={controlStyle}
+          type="text"
+          inputMode="decimal"
+          value={raw}
+          placeholder={String(standardValues[field.field])}
+          aria-invalid={problem !== null}
+          aria-describedby={problem === null ? undefined : problemId}
+          onChange={(event) => {
+            const nextText = event.target.value;
+            setLocal((prev) => ({ ...prev, numbers: { ...prev.numbers, [field.field]: nextText } }));
+            if (nextText.trim() === '') { send({ [field.field]: undefined }); return; }
+            const next = numberOf(nextText);
+            if (next === null) return;
+            if (problemOf(field.field, withValue(values, field.field, next)) !== null) return;
+            send({ [field.field]: next });
+          }}
+        />
+        {problem === null ? null : (
+          <p id={problemId} role="alert" style={problemStyle}>{t(problem.messageKey, problem.params)}</p>
+        )}
+      </div>
+    );
+  };
+
+  // Paper: a named size the template offers, or a width and height in mm.
+  const standardPaper = standard.paper.options.find((option) => option.size === paperSize);
+  const customOpen = local.paper !== null || values.paper?.size === 'custom';
+  const fromValues = values.paper?.size === 'custom'
+    ? { width: String(values.paper.widthMm), height: String(values.paper.heightMm) }
+    : { width: '', height: '' };
+  const custom = local.paper ?? fromValues;
+  const widthNumber = numberOf(custom.width);
+  const heightNumber = numberOf(custom.height);
+  const customPaper = widthNumber !== null && heightNumber !== null
+    ? { size: 'custom' as const, widthMm: widthNumber, heightMm: heightNumber }
+    : null;
+  const paperProblem = customPaper === null ? null : problemOf('paper', withValue(values, 'paper', customPaper));
+  const namedPaper = values.paper === undefined || values.paper.size === 'custom' ? paperSize : values.paper.size;
+  const paperWidthId = `${id}-paperWidth`;
+  const paperHeightId = `${id}-paperHeight`;
+  const paperProblemId = `${id}-paper-problem`;
+
+  const changeCustomNumber = (which: 'width' | 'height', raw: string): void => {
+    const next = { ...custom, [which]: raw };
+    setLocal((prev) => ({ ...prev, paper: next }));
+    const width = numberOf(next.width);
+    const height = numberOf(next.height);
+    if (width === null || height === null) return;
+    const paper = { size: 'custom' as const, widthMm: width, heightMm: height };
+    if (problemOf('paper', withValue(values, 'paper', paper)) !== null) return;
+    send({ paper });
+  };
+
+  // Font: the short safe list, or any other name typed by hand.
+  const safe = values.fontFamily !== undefined && SAFE_FONTS.includes(values.fontFamily) ? values.fontFamily : '';
+  const otherFont = local.otherFont
+    ?? (values.fontFamily !== undefined && !SAFE_FONTS.includes(values.fontFamily) ? values.fontFamily : '');
+  const fontOtherId = `${id}-fontOther`;
+  const fontOtherProblem = otherFont.trim() === '' ? null
+    : problemOf('fontFamily', withValue(values, 'fontFamily', otherFont.trim()));
+
+  const showNumbers = values.pageNumbers ?? standardValues.pageNumbers;
+  const place = values.pageNumberPlace ?? standardValues.pageNumberPlace;
+  const alignment = values.alignment ?? standardValues.alignment;
+
+  return (
+    <div role="group" aria-label={legend} style={{ boxSizing: 'border-box', maxWidth: '100%', minWidth: 0 }}>
+      <fieldset style={groupStyle}>
+        <legend style={legendStyle}>{t('pages_form.paper')}</legend>
+        <div style={fieldStyle}>
+          <label style={labelStyle} htmlFor={`${id}-paper`}>{t('pages_form.paper_size')}</label>
+          <select
+            id={`${id}-paper`}
+            style={controlStyle}
+            value={namedPaper}
+            disabled={customOpen}
+            onChange={(event) => {
+              const size = event.target.value;
+              send({ paper: size === paperSize ? undefined : { size: size as typeof paperSize } });
+            }}
+          >
+            {PAPER_OPTIONS.filter((option) => standard.paper.options.some((spec) => spec.size === option.value))
+              .map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+          </select>
+        </div>
+        <div style={checkRowStyle}>
+          <input
+            id={`${id}-paperCustom`}
+            type="checkbox"
+            checked={customOpen}
+            onChange={(event) => {
+              if (!event.target.checked) {
+                setLocal((prev) => ({ ...prev, paper: null }));
+                send({ paper: undefined });
+                return;
+              }
+              setLocal((prev) => ({ ...prev, paper: { width: '', height: '' } }));
+            }}
+          />
+          <label style={{ ...labelStyle, marginBottom: 0 }} htmlFor={`${id}-paperCustom`}>
+            {t('pages_form.paper_custom')}
+          </label>
+        </div>
+        {customOpen ? (
+          <div style={pairStyle}>
+            <div style={pairFieldStyle}>
+              <label style={labelStyle} htmlFor={paperWidthId}>{t('pages_form.paper_width')}</label>
+              <input
+                id={paperWidthId}
+                style={controlStyle}
+                type="text"
+                inputMode="decimal"
+                value={custom.width}
+                placeholder={standardPaper === undefined ? '' : String(standardPaper.widthMm)}
+                aria-invalid={paperProblem !== null}
+                aria-describedby={paperProblemId}
+                onChange={(event) => changeCustomNumber('width', event.target.value)}
+              />
+            </div>
+            <div style={pairFieldStyle}>
+              <label style={labelStyle} htmlFor={paperHeightId}>{t('pages_form.paper_height')}</label>
+              <input
+                id={paperHeightId}
+                style={controlStyle}
+                type="text"
+                inputMode="decimal"
+                value={custom.height}
+                placeholder={standardPaper === undefined ? '' : String(standardPaper.heightMm)}
+                aria-invalid={paperProblem !== null}
+                aria-describedby={paperProblemId}
+                onChange={(event) => changeCustomNumber('height', event.target.value)}
+              />
+            </div>
+            {paperProblem === null ? null : (
+              <p id={paperProblemId} role="alert" style={problemStyle}>{t(paperProblem.messageKey, paperProblem.params)}</p>
+            )}
+          </div>
+        ) : null}
+      </fieldset>
+
+      <fieldset style={groupStyle}>
+        <legend style={legendStyle}>{t('pages_form.margins')}</legend>
+        {MARGIN_FIELDS.map((field) => numberField(field))}
+      </fieldset>
+
+      <fieldset style={groupStyle}>
+        <legend style={legendStyle}>{t('pages_form.text')}</legend>
+        <div style={fieldStyle}>
+          <label style={labelStyle} htmlFor={`${id}-font`}>{t('pages_form.font')}</label>
+          <select
+            id={`${id}-font`}
+            style={controlStyle}
+            value={safe}
+            onChange={(event) => {
+              const name = event.target.value;
+              setLocal((prev) => ({ ...prev, otherFont: null }));
+              if (name === '') return;
+              send({ fontFamily: name === standardValues.fontFamily ? undefined : name });
+            }}
+          >
+            <option value="">{t('pages_form.font_other')}</option>
+            {SAFE_FONTS.map((name) => <option key={name} value={name}>{name}</option>)}
+          </select>
+        </div>
+        {safe !== '' ? null : (
+          <div style={fieldStyle}>
+            <label style={labelStyle} htmlFor={fontOtherId}>{t('pages_form.font_other')}</label>
+            <input
+              id={fontOtherId}
+              style={controlStyle}
+              type="text"
+              value={otherFont}
+              placeholder={String(standardValues.fontFamily)}
+              aria-invalid={fontOtherProblem !== null}
+              aria-describedby={fontOtherProblem === null ? undefined : `${fontOtherId}-problem`}
+              onChange={(event) => {
+                const next = event.target.value;
+                setLocal((prev) => ({ ...prev, otherFont: next }));
+                const trimmed = next.trim();
+                if (trimmed === '') { send({ fontFamily: undefined }); return; }
+                if (problemOf('fontFamily', withValue(values, 'fontFamily', trimmed)) !== null) return;
+                send({ fontFamily: trimmed });
+              }}
+            />
+            {fontOtherProblem === null ? null : (
+              <p id={`${fontOtherId}-problem`} role="alert" style={problemStyle}>
+                {t(fontOtherProblem.messageKey, fontOtherProblem.params)}
+              </p>
+            )}
+          </div>
+        )}
+        {TEXT_FIELDS.map((field) => numberField(field))}
+        <div style={fieldStyle}>
+          <label style={labelStyle} htmlFor={`${id}-alignment`}>{t('pages_form.alignment')}</label>
+          <select
+            id={`${id}-alignment`}
+            style={controlStyle}
+            value={alignment}
+            onChange={(event) => {
+              const choice = event.target.value as BodyAlignment;
+              send({ alignment: choice === standardValues.alignment ? undefined : choice });
+            }}
+          >
+            {ALIGNMENTS.map((option) => <option key={option.value} value={option.value}>{t(option.label)}</option>)}
+          </select>
+        </div>
+      </fieldset>
+
+      <fieldset style={groupStyle}>
+        <legend style={legendStyle}>{t('pages_form.page_numbering')}</legend>
+        <div style={checkRowStyle}>
+          <input
+            id={`${id}-pageNumbers`}
+            type="checkbox"
+            checked={showNumbers}
+            onChange={(event) => {
+              send({ pageNumbers: event.target.checked === standardValues.pageNumbers ? undefined : event.target.checked });
+            }}
+          />
+          <label style={{ ...labelStyle, marginBottom: 0 }} htmlFor={`${id}-pageNumbers`}>
+            {t('pages_form.page_numbers')}
+          </label>
+        </div>
+        <div style={fieldStyle}>
+          <label style={labelStyle} htmlFor={`${id}-place`}>{t('pages_form.page_number_place')}</label>
+          <select
+            id={`${id}-place`}
+            style={controlStyle}
+            value={place}
+            onChange={(event) => {
+              const next = event.target.value as PageNumberPlace;
+              send({ pageNumberPlace: next === standardValues.pageNumberPlace ? undefined : next });
+            }}
+          >
+            {PLACES.map((value) => <option key={value} value={value}>{t(PLACE_LABELS[value])}</option>)}
+          </select>
+        </div>
+      </fieldset>
+
+      <button
+        type="button"
+        onClick={onReset}
+        style={{ boxSizing: 'border-box', width: '100%', padding: '10px 12px', fontSize: 16, cursor: 'pointer' }}
+      >
+        {t('pages_form.reset')}
+      </button>
+    </div>
+  );
+};

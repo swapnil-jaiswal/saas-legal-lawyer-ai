@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { ReactElement } from 'react';
 import type { SignInScreenProps } from '../contract';
+import { useT } from '../i18n/language';
 
 /**
  * On the not-allowed screen the advocate needs a way out: sign out of the account
@@ -17,6 +18,7 @@ export const SignInScreen = ({
   renderGoogleButton,
   onSignOut,
 }: SignInScreenProps & SignInScreenActions): ReactElement => {
+  const t = useT();
   const buttonHost = useRef<HTMLDivElement | null>(null);
 
   // Google renders its button into a real element, so the element has to be
@@ -28,30 +30,29 @@ export const SignInScreen = ({
 
   return (
     <main className="sign-in">
-      <h1>Sign in to Arzi</h1>
-      {status === 'loading' && <p role="status">Checking your session...</p>}
+      <h1>{t('backup.sign_in_heading')}</h1>
+      {status === 'loading' && <p role="status">{t('backup.sign_in_checking')}</p>}
       {status === 'signed_out' && (
         <>
-          <p>Use the Google account the office has approved for you.</p>
+          <p>{t('backup.sign_in_use_approved_account')}</p>
           <div ref={buttonHost} />
+          {/* The caller's own words: a message from the sign-in service is data, not a label of this screen. */}
           {message ? <p>{message}</p> : null}
         </>
       )}
       {status === 'not_allowed' && (
         <>
-          <p>This account is not on the approved list. Ask the office to add it, then sign in again.</p>
-          <p>Sign in with another account, or sign out of this one.</p>
+          <p>{t('backup.sign_in_not_allowed')}</p>
+          <p>{t('backup.sign_in_other_account')}</p>
           <div ref={buttonHost} />
           {onSignOut ? (
             <button type="button" onClick={onSignOut}>
-              Sign out
+              {t('backup.sign_in_sign_out')}
             </button>
           ) : null}
         </>
       )}
-      {status === 'error' && (
-        <p role="alert">{message ?? 'Sign in did not finish. Please try again.'}</p>
-      )}
+      {status === 'error' && <p role="alert">{message ?? t('backup.sign_in_error')}</p>}
     </main>
   );
 };

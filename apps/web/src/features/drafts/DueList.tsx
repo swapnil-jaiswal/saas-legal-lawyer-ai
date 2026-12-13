@@ -1,6 +1,8 @@
 import type { CSSProperties } from 'react';
 import type { DraftMeta } from '@arzi/core/types';
+import type { T } from '../../contractNext';
 import type { DueListProps } from '../../contract';
+import { useT } from '../../i18n/language';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -37,13 +39,14 @@ const daysBetween = (from: string, to: string): number | null => {
   return Math.round((end - start) / DAY_MS);
 };
 
-const dueLabel = (dueDate: string, today: string): { text: string; overdue: boolean } => {
+// Each sign is one whole sentence from the catalogue. A date that is not a date is shown as it came, never as words.
+const dueLabel = (dueDate: string, today: string, t: T): { text: string; overdue: boolean } => {
   const days = daysBetween(today, dueDate);
   if (days === null) return { text: dueDate, overdue: false };
-  if (days < 0) return { text: 'Overdue', overdue: true };
-  if (days === 0) return { text: 'Due today', overdue: false };
-  if (days === 1) return { text: 'Due tomorrow', overdue: false };
-  return { text: `Due in ${days} days`, overdue: false };
+  if (days < 0) return { text: t('frame.due.overdue'), overdue: true };
+  if (days === 0) return { text: t('frame.due.today'), overdue: false };
+  if (days === 1) return { text: t('frame.due.tomorrow'), overdue: false };
+  return { text: t('frame.due.in_days', { days }), overdue: false };
 };
 
 // Soonest first. Drafts without a due date cannot be due, so they go last.
@@ -55,18 +58,20 @@ const byDueDate = (a: DraftMeta, b: DraftMeta): number => {
 };
 
 export const DueList = ({ items, today, onOpen }: DueListProps) => {
+  const t = useT();
   const rows = items.filter((item) => !item.deleted).sort(byDueDate);
 
   if (rows.length === 0) {
-    return <p style={{ margin: 0, color: '#666' }}>Nothing due</p>;
+    return <p style={{ margin: 0, color: '#666' }}>{t('frame.due.nothing')}</p>;
   }
 
   return (
     <ul style={listStyle}>
       {rows.map((item) => {
-        const label = item.dueDate ? dueLabel(item.dueDate, today) : null;
+        const label = item.dueDate ? dueLabel(item.dueDate, today, t) : null;
         return (
           <li key={item.id} style={rowStyle}>
+            {/* The title is the advocate's own words: shown as they came. */}
             <button type="button" style={titleButtonStyle} onClick={() => onOpen(item.id)}>
               {item.title}
             </button>
@@ -76,7 +81,7 @@ export const DueList = ({ items, today, onOpen }: DueListProps) => {
                 <span style={{ color: '#777' }}> · {item.dueDate}</span>
               </div>
             ) : null}
-            {item.urgent ? <div style={{ fontSize: 13, color: '#a33' }}>Urgent</div> : null}
+            {item.urgent ? <div style={{ fontSize: 13, color: '#a33' }}>{t('frame.due.urgent')}</div> : null}
           </li>
         );
       })}

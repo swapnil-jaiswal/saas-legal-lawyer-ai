@@ -212,8 +212,16 @@ for (const width of WIDTHS) {
     const targets = panel.locator('button, select, input, textarea');
     const t = await targets.count();
     for (let i = 0; i < t; i += 1) {
-      const box = await targets.nth(i).boundingBox();
+      let box = await targets.nth(i).boundingBox();
       if (box === null) continue;
+      // A tick box is pressed through its label too, so the two together are the target, as in phone.spec.ts.
+      const label = await targets.nth(i).evaluate((el) => {
+        const input = el as unknown as { type: string; labels: ArrayLike<{ getBoundingClientRect(): { width: number; height: number } }> | null };
+        if (input.type !== 'checkbox' && input.type !== 'radio') return null;
+        const r = input.labels?.[0]?.getBoundingClientRect();
+        return r === undefined ? null : { width: r.width, height: r.height };
+      });
+      if (label !== null) box = { ...box, width: box.width + label.width, height: Math.max(box.height, label.height) };
       const html = await targets.nth(i).evaluate((el) => el.outerHTML.slice(0, 80));
       expect(box.height, `height of ${html}`).toBeGreaterThanOrEqual(44);
       expect(box.width, `width of ${html}`).toBeGreaterThanOrEqual(44);
