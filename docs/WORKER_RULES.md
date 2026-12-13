@@ -33,3 +33,4 @@ These rules apply to every person and every agent that changes this repository. 
 9. Never log request bodies in the relay, and never send unmasked client names to the relay or to a model. Real names may be stored in the advocate's own Google Drive and in password-encrypted backup files.
 10. Keep content original. No copied third-party code, text, images, names or brands without a licence that allows it.
 11. Writing style in documents and interface text: plain English, prefer " and" over ", and", check grammar.
+12. Never start Microsoft Word, also not to test a script: each start writes about 80 MB of logs on the owner's computer. Check a `.docx` by its XML or from PDFs and page images that Word has already made. Only the lead runs Word: one hidden Word for the whole batch, once for each release and never while the owner has Word open. After that Word has closed, the lead deletes only the log files created during the run.
