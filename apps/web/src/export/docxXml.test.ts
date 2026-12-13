@@ -719,13 +719,12 @@ describe('buildDocxParts: the signature block is kept on one page', () => {
     expect(flags.filter((f) => has(f, 'w:widowControl')).length).toBe(1);
   });
 
-  it('does not force a block surely longer than the text height of one page', () => {
-    // Ninety paragraphs, each at least one line of type, are surely more than the 13380 twips of the A4 text frame, so
-    // the block is left to break where the page ends.
+  it('keeps the flags of a block longer than a page too, for Word breaks it where the page ends', () => {
+    // Ninety paragraphs are more than any page holds. The block is not measured, so no block that fits can be refused.
     const long = Array.from({ length: 90 }, (_, at) => `Mirel Tandakar line ${at + 1}`);
     const flags = flagsOf(withClosingLines(long));
-    expect(flags.filter((f) => has(f, 'w:keepLines'))).toEqual([]);
-    expect(flags.filter((f) => has(f, 'w:widowControl'))).toEqual([]);
+    expect(flags.filter((f) => has(f, 'w:keepLines')).length).toBe(90);
+    expect(flags.filter((f) => has(f, 'w:widowControl')).length).toBe(1);
   });
 
   it('keeps the block whatever its font, for the width of its letters is not guessed', () => {

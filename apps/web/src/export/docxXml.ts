@@ -133,39 +133,22 @@ interface KeepPlan {
   readonly widow: ReadonlySet<DocParagraph>;   // widowControl: two lines of it stay with what follows
 }
 
-const NO_KEEP: KeepPlan = { lines: new Set(), next: new Set(), widow: new Set() };
-
 // A block line is a paragraph or a heading of the template: both carry paragraph properties, a table and a page break
 // carry none.
 const isBlockLine = (block: DocBlock): block is DocParagraph =>
   block.kind === 'paragraph' || block.kind === 'heading';
 
-// The least height the block can take on the page, in twips: every paragraph counts as one line of type no higher than
-// its own size, with the space after it, but for the last one. How a font fills a line is not
-// known here, so nothing is guessed: a block that fits a page is never counted as longer than one. A block longer than
-// a page that keeps its flags does no harm: Word breaks it where the page ends. No layout value comes of this number.
-function leastHeightTwips(block: readonly DocBlock[], t: CourtTemplateV1): number {
-  const printed = block.filter(isBlockLine).length;
-  if (printed === 0) return 0;
-  const line = Math.floor(Math.min(1, t.body.lineSpacingMultiple) * t.body.fontSizePt * TWENTIETHS_PER_POINT);
-  const after = Math.floor(t.body.spaceAfterPt * TWENTIETHS_PER_POINT);
-  return printed * line + (printed - 1) * after;
-}
-
 // The blocks the file keeps whole: every line of a block carries keepLines, every line that has another line right
 // after it carries keepNext, and the paragraph before the block carries widowControl, so at least two of its lines
-// stay with the block. A block surely taller than the text height of one page is not forced: it would push more than a
-// page and Word would break it anyway. Nothing is asked of a table or of a page break, which carry no paragraph
-// property of their own.
-function keepPlan(doc: CaseDocument, t: CourtTemplateV1): KeepPlan {
-  const spec = paperSpec(doc, t);
-  if (spec === null) return NO_KEEP;   // no paper named: nothing to measure the page against, so nothing is forced
-  const textHeight = twips(spec.heightMm) - twips(t.margins.topMm) - twips(t.margins.bottomMm);
+// stay with the block. A block is never measured: Word breaks one that is longer than a page where the page ends, so the
+// flags do no harm there, and a size worked out here could only be wrong for some font. Nothing is asked of a table or of
+// a page break, which carry no paragraph property of their own.
+function keepPlan(doc: CaseDocument): KeepPlan {
   const lines = new Set<DocParagraph>();
   const next = new Set<DocParagraph>();
   const widow = new Set<DocParagraph>();
   const keep = (block: readonly DocBlock[], precedes: DocBlock | null): void => {
-    if (block.length === 0 || leastHeightTwips(block, t) > textHeight) return;
+    if (block.length === 0) return;
     for (const [at, item] of block.entries()) {
       if (!isBlockLine(item)) continue;
       lines.add(item);
@@ -496,7 +479,7 @@ function buildDocxPartsFor(doc: CaseDocument, t: CourtTemplateV1,
   }
   const spec = paperSpec(doc, t);
   const textWidth = spec === null ? 0 : twips(spec.widthMm) - twips(t.margins.leftMm) - twips(t.margins.rightMm);
-  const ctx: Ctx = { t, bookmarks: placed, textWidth, keep: keepPlan(doc, t), nextBookmarkId: 1 };
+  const ctx: Ctx = { t, bookmarks: placed, textWidth, keep: keepPlan(doc), nextBookmarkId: 1 };
 
   // The index part, wherever it stands: a run of sections the document marks as the index. A template can ask that its
   // pages carry no page number, and Word prints a run of pages without a number only by making that run a section of
