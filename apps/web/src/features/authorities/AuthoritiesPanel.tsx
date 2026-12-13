@@ -48,7 +48,10 @@ const controlStyle: CSSProperties = {
   fontSize: 16,
 };
 
-const labelStyle: CSSProperties = { display: 'block', fontSize: 13, marginBottom: 4, flexBasis: '100%' };
+const labelStyle: CSSProperties = { display: 'block', fontSize: 14, marginBottom: 4, flexBasis: '100%' };
+
+// A heading that a reader moves to after the block above it: twenty pixels of room keeps the two from running together.
+const sectionHeadingStyle: CSSProperties = { margin: '20px 0 8px' };
 
 const titleStyle: CSSProperties = { fontWeight: 600, overflowWrap: 'anywhere' };
 
@@ -210,7 +213,7 @@ export const AuthoritiesPanel: FC<AuthoritiesPanelProps> = ({
               value={query}
               onChange={(event) => setQuery(event.target.value)}
             />
-            <button type="submit" disabled={searching}>
+            <button type="submit" className="btn-primary" disabled={searching}>
               {t('authorities.search.submit')}
             </button>
           </div>
@@ -224,7 +227,7 @@ export const AuthoritiesPanel: FC<AuthoritiesPanelProps> = ({
 
       {results ? (
         <section aria-labelledby={`${ids.results}-heading`}>
-          <h3 id={`${ids.results}-heading`}>{t('authorities.search.results')}</h3>
+          <h3 id={`${ids.results}-heading`} style={sectionHeadingStyle}>{t('authorities.search.results')}</h3>
           <Attribution attribution={results.attribution} />
           {results.permissions.allowModelTransfer ? null : <p style={metaStyle}>{t('authorities.search.model_blocked')}</p>}
           {results.permissions.allowSessionCache ? null : <p style={metaStyle}>{t('authorities.search.not_cached')}</p>}
@@ -248,7 +251,7 @@ export const AuthoritiesPanel: FC<AuthoritiesPanelProps> = ({
       ) : null}
 
       <section aria-labelledby={`${ids.link}-heading`}>
-        <h2 id={`${ids.link}-heading`}>{t('authorities.link.heading')}</h2>
+        <h2 id={`${ids.link}-heading`} style={sectionHeadingStyle}>{t('authorities.link.heading')}</h2>
         <div style={rowStyle}>
           <label style={labelStyle} htmlFor={ids.link}>
             {t('authorities.link.label')}
@@ -277,7 +280,7 @@ export const AuthoritiesPanel: FC<AuthoritiesPanelProps> = ({
       </section>
 
       <section aria-labelledby={`${ids.list}-heading`}>
-        <h2 id={`${ids.list}-heading`}>{t('authorities.title')}</h2>
+        <h2 id={`${ids.list}-heading`} style={sectionHeadingStyle}>{t('authorities.title')}</h2>
         {listAttribution ? <Attribution attribution={listAttribution} /> : null}
         {entries.length === 0 ? (
           <p style={emptyStyle}>{t('authorities.empty')}</p>

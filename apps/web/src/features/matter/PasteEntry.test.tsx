@@ -81,4 +81,17 @@ describe('PasteEntry', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Add Mirel Tandakar to register' }));
     expect(p.onAddName).toHaveBeenCalledWith('Mirel Tandakar');
   });
+
+  // Version 1.5: one clear next step. Sending is it; refreshing the preview stays plain.
+  it('marks Send as the one next step and leaves Refresh preview plain', () => {
+    setup();
+    expect((send() as HTMLElement).className).toContain('btn-primary');
+    expect((screen.getByRole('button', { name: 'Refresh preview' }) as HTMLElement).className).not.toContain('btn-primary');
+    expect(screen.getAllByRole('button').filter((b) => b.className.includes('btn-primary'))).toHaveLength(1);
+  });
+
+  it('still marks Send while it cannot be pressed, so the way forward does not move', () => {
+    setup({ registerHasParty: false });
+    expect((send() as HTMLElement).className).toContain('btn-primary');
+  });
 });

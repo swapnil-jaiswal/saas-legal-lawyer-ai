@@ -16,7 +16,8 @@ import type { SectionDraft, SectionSpec } from '@arzi/core/matter';
 const modPath = './SectionsScreen';
 const { SectionsScreen } = (await import(/* @vite-ignore */ modPath)) as { SectionsScreen: ComponentType<SectionsScreenProps> };
 
-const spec = (id: SectionSpec['id'], title: string): SectionSpec => ({ id, document: 'petition', title, source: 'model', requiresFacts: false, contextFrom: [] });
+const spec = (id: SectionSpec['id'], title: string, source: SectionSpec['source'] = 'model'): SectionSpec =>
+  ({ id, document: 'petition', title, source, requiresFacts: false, contextFrom: [] });
 const catalogue = [spec('grounds', 'Grounds'), spec('affidavit', 'Affidavit')];
 const at = '2026-02-01T10:00:00.000Z';
 const rev = (n: number, text: string) => ({ rev: n, createdAt: at, paragraphs: [{ id: 'g1', text, factIds: ['f1'], basis: null }],
@@ -108,5 +109,75 @@ describe('SectionCard', () => {
     setup({ sections: { grounds: { ...grounds, currentRev: 1, revisions: [rev(1, 'The earlier ground.'), rev(1, 'The later ground.')] } } });
     expect(card('Grounds').getByText(/The later ground\./)).toBeInTheDocument();
     expect(card('Grounds').queryByText(/The earlier ground\./)).not.toBeInTheDocument();
+  });
+});
+
+// Version 1.5: one clear next step in each card. The class is the only thing a reader of the screen sees, so every
+// state names the one button that carries it, and a card never carries it twice.
+const hasPrimary = (element: HTMLElement): boolean => element.className.includes('btn-primary');
+const primaryIn = (region: ReturnType<typeof card>) => region.queryAllByRole('button').filter(hasPrimary);
+const FILLED_BY_THE_APP = 'The app fills this in from the Entry tab when the file is made.';
+
+describe('SectionCard: the one next step', () => {
+  it('marks Generate while the section has no draft, and nothing else', () => {
+    setup({ catalogue: [spec('grounds', 'Grounds'), spec('affidavit', 'Affidavit')], sections: {} });
+    expect(hasPrimary(card('Grounds').getByRole('button', { name: 'Generate' }) as HTMLElement)).toBe(true);
+    expect(primaryIn(card('Grounds'))).toHaveLength(1);
+    expect(primaryIn(card('Affidavit'))).toHaveLength(1);
+  });
+
+  it('marks Approve while the draft is not approved, and leaves Generate and Revise plain', () => {
+    setup();
+    expect(hasPrimary(card('Grounds').getByRole('button', { name: 'Approve' }) as HTMLElement)).toBe(true);
+    expect(hasPrimary(card('Grounds').getByRole('button', { name: 'Generate' }) as HTMLElement)).toBe(false);
+    expect(hasPrimary(card('Grounds').getByRole('button', { name: 'Revise' }) as HTMLElement)).toBe(false);
+    expect(primaryIn(card('Grounds'))).toHaveLength(1);
+  });
+
+  it('counts a stale section as not approved, as the card already did', () => {
+    setup({ sections: { grounds: { ...grounds, status: 'stale', staleBecause: 'Facts changed' }, affidavit } });
+    expect(hasPrimary(card('Grounds').getByRole('button', { name: 'Approve' }) as HTMLElement)).toBe(true);
+    expect(primaryIn(card('Grounds'))).toHaveLength(1);
+  });
+
+  it('marks no button once the section is approved', () => {
+    setup({ sections: { grounds: { ...grounds, status: 'approved' }, affidavit } });
+    expect(card('Grounds').getByRole('button', { name: 'Approved' })).toBeInTheDocument();
+    expect(primaryIn(card('Grounds'))).toHaveLength(0);
+  });
+
+  it('says where a section the model never writes comes from, instead of only "No draft yet"', () => {
+    setup({ catalogue: [spec('cause_title', 'Cause title', 'code'), spec('list_of_dates', 'List of dates', 'code')], sections: {} });
+    expect(card('Cause title').getByText(FILLED_BY_THE_APP)).toBeInTheDocument();
+    expect(card('List of dates').getByText(FILLED_BY_THE_APP)).toBeInTheDocument();
+    expect(card('Cause title').queryByText('No draft yet')).not.toBeInTheDocument();
+    expect(card('List of dates').queryByText('No draft yet')).not.toBeInTheDocument();
+    expect(primaryIn(card('Cause title'))).toHaveLength(0);
+  });
+
+  it('keeps "No draft yet" for a section the model writes', () => {
+    setup({ sections: {} });
+    expect(card('Grounds').getByText('No draft yet')).toBeInTheDocument();
+    expect(card('Grounds').queryByText(FILLED_BY_THE_APP)).not.toBeInTheDocument();
+  });
+
+  it('puts the hint on the basis, and the set-all control, above the paragraphs of the facts', () => {
+    const facts = { ...grounds, sectionId: 'facts' as const, currentRev: 1, revisions: [{ ...rev(1, 'One.'),
+      paragraphs: [{ id: 'f1', text: 'One.', factIds: ['x'], basis: null }, { id: 'f2', text: 'Two.', factIds: ['x'], basis: null }] }] };
+    setup({ catalogue: [spec('facts', 'Facts'), ...catalogue], sections: { facts, affidavit } });
+    const region = card('Facts');
+    const list = region.getByRole('list');
+    const hint = region.getByText(/The verification is sworn on these paragraphs/);
+    const setAll = region.getByRole('combobox', { name: /every paragraph that has no basis/ });
+    // A node that comes before the list has the list among the nodes that follow it.
+    expect(hint.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(setAll.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The paragraphs themselves still carry their own basis control, below the hint.
+    expect(region.getAllByRole('combobox', { name: 'Basis' })).toHaveLength(2);
+  });
+
+  it('reads the label of a field at fourteen pixels', () => {
+    setup();
+    expect((card('Affidavit').getByText('Basis', { selector: 'label' }) as HTMLElement).style.fontSize).toBe('14px');
   });
 });

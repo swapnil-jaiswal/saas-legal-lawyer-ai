@@ -28,4 +28,19 @@ describe('NewDraftForm', () => {
     render(<NewDraftForm onCreate={vi.fn()} />);
     expect(screen.getByRole('radio', { name: 'A4' })).toBeChecked();
   });
+
+  // Version 1.5: the view switch that follows the form sits against Create draft, so the form keeps room below it.
+  it('leaves twenty pixels below the form', () => {
+    render(<NewDraftForm onCreate={vi.fn()} />);
+    const form = screen.getByRole('button', { name: 'Create draft' }).closest('form');
+    expect(form).not.toBeNull();
+    expect(Number.parseFloat((form as HTMLElement).style.marginBottom || '0')).toBeGreaterThanOrEqual(20);
+  });
+
+  // Version 1.5: a label a reader has to read is never smaller than fourteen pixels.
+  it('reads its labels at fourteen pixels', () => {
+    render(<NewDraftForm onCreate={vi.fn()} />);
+    expect((screen.getByText('Title', { selector: 'label' }) as HTMLElement).style.fontSize).toBe('14px');
+    expect((screen.getByText('Paper size', { selector: 'legend' }) as HTMLElement).style.fontSize).toBe('14px');
+  });
 });

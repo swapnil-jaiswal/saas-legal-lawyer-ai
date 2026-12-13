@@ -47,6 +47,12 @@ export const sectionsWords: UiCatalogue = {
 
   // One section card. A section is a खंड, a draft of one is a मसौदा, and a revision is a संस्करण.
   'sections.no_draft': { en: 'No draft yet', hi: 'अभी कोई मसौदा नहीं' },
+  // A section the model never writes (the cause title, the list of dates): the app fills it in from what was entered on
+  // the Entry tab, so the card says where it comes from instead of saying there is no draft.
+  'sections.app_fills_in': {
+    en: 'The app fills this in from the Entry tab when the file is made.',
+    hi: 'ऐप इसे फ़ाइल बनाते समय प्रविष्टि टैब से भर देता है।',
+  },
   'sections.stale': { en: 'Stale', hi: 'पुराना' },
   'sections.generate': { en: 'Generate', hi: 'तैयार करें' },
   'sections.revision': { en: 'Revision', hi: 'संस्करण' },

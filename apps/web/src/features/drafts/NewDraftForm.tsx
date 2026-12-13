@@ -11,7 +11,7 @@ const fieldStyle: CSSProperties = { marginBottom: 12, minWidth: 0 };
 
 // A whole-pixel line box, so every control this form holds is a whole number of pixels tall: a fraction left here
 // moves everything below it, and a browser then scrolls a field below it a fraction past the top edge.
-const labelStyle: CSSProperties = { display: 'block', fontSize: 13, lineHeight: '20px', marginBottom: 4 };
+const labelStyle: CSSProperties = { display: 'block', fontSize: 14, lineHeight: '20px', marginBottom: 4 };
 
 const controlStyle: CSSProperties = {
   boxSizing: 'border-box',
@@ -73,8 +73,9 @@ export const NewDraftForm = ({
     setError(null);
   };
 
+  // Twenty pixels below the form: the view switch that follows it sits against the Create draft button otherwise.
   return (
-    <form onSubmit={handleSubmit} style={{ boxSizing: 'border-box', maxWidth: '100%' }}>
+    <form onSubmit={handleSubmit} style={{ boxSizing: 'border-box', maxWidth: '100%', marginBottom: 20 }}>
       <div style={fieldStyle}>
         <label style={labelStyle} htmlFor={`${fieldId}-title`}>
           {t('drafts.form.title')}

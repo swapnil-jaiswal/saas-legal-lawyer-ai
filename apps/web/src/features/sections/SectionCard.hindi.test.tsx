@@ -15,8 +15,8 @@ const DATA = ['Facts changed', 'The order was not complied with.', 'I am the pet
 const GROUNDS = 'आधार';
 const AFFIDAVIT = 'शपथपत्र';
 
-const spec = (id: SectionSpec['id'], title: string): SectionSpec =>
-  ({ id, document: 'petition', title, source: 'model', requiresFacts: false, contextFrom: [] });
+const spec = (id: SectionSpec['id'], title: string, source: SectionSpec['source'] = 'model'): SectionSpec =>
+  ({ id, document: 'petition', title, source, requiresFacts: false, contextFrom: [] });
 const catalogue: SectionSpec[] = [spec('grounds', 'Grounds'), spec('affidavit', 'Affidavit')];
 
 const at = '2026-02-01T10:00:00.000Z';
@@ -113,6 +113,32 @@ describe('SectionCard in Hindi', () => {
 
     renderHindi(<SectionsScreen {...props({ sections: { grounds: { ...grounds, status: 'approved' }, affidavit } })} />);
     expect(card(GROUNDS).getByRole('button', { name: 'स्वीकृत' })).toBeInTheDocument();
+    expect(englishLeft(document.body, DATA)).toEqual([]);
+  });
+});
+
+// Version 1.5, in Hindi: the one next step of a card, and the sentence a section the model never writes carries.
+const FILLED_HI = 'ऐप इसे फ़ाइल बनाते समय प्रविष्टि टैब से भर देता है।';
+const CAUSE_TITLE = 'पक्षों का शीर्ष';
+
+describe('SectionCard in Hindi: the one next step', () => {
+  it('marks तैयार करें while the section has no draft', () => {
+    renderHindi(<SectionsScreen {...props({ sections: {} })} />);
+    expect((card(GROUNDS).getByRole('button', { name: 'तैयार करें' }) as HTMLElement).className).toContain('btn-primary');
+  });
+
+  it('marks स्वीकृत करें while the draft is not approved, and nothing once it is', () => {
+    renderHindi(<SectionsScreen {...props()} />);
+    expect((card(GROUNDS).getByRole('button', { name: 'स्वीकृत करें' }) as HTMLElement).className).toContain('btn-primary');
+    cleanup();
+    renderHindi(<SectionsScreen {...props({ sections: { grounds: { ...grounds, status: 'approved' }, affidavit } })} />);
+    expect(card(GROUNDS).getAllByRole('button').filter((b) => b.className.includes('btn-primary'))).toHaveLength(0);
+  });
+
+  it('says in Hindi where a section the model never writes comes from', () => {
+    renderHindi(<SectionsScreen {...props({ catalogue: [spec('cause_title', 'Cause title', 'code')], sections: {} })} />);
+    expect(card(CAUSE_TITLE).getByText(FILLED_HI)).toBeInTheDocument();
+    expect(card(CAUSE_TITLE).queryByText('अभी कोई मसौदा नहीं')).not.toBeInTheDocument();
     expect(englishLeft(document.body, DATA)).toEqual([]);
   });
 });
