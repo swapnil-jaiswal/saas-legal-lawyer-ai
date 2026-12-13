@@ -23,15 +23,16 @@ const noticeStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', 
 
 const listStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, maxWidth: '100%' };
 
-const rowStyle: CSSProperties = { display: 'flex', alignItems: 'flex-start', gap: 8, maxWidth: '100%', minWidth: 0,
-  marginBottom: 8 };
+const rowStyle: CSSProperties = { display: 'flex', alignItems: 'center', gap: 8, maxWidth: '100%', minWidth: 0,
+  minHeight: 44 };
 
 // A box that keeps its size in a flex row, with the line height of the text beside it, so the row stays readable on a
 // narrow screen without a fixed row width.
 const boxStyle: CSSProperties = { boxSizing: 'border-box', flex: '0 0 auto', width: 24, height: 24, margin: 0 };
 
-const labelStyle: CSSProperties = { flex: '1 1 auto', maxWidth: '100%', minWidth: 0, fontSize: 16,
-  lineHeight: '24px', overflowWrap: 'anywhere' };
+// The label fills the row, so the whole row is the target a finger needs (44 px).
+const labelStyle: CSSProperties = { display: 'flex', alignItems: 'center', flex: '1 1 auto', maxWidth: '100%', minWidth: 0,
+  minHeight: 44, fontSize: 16, lineHeight: '24px', overflowWrap: 'anywhere' };
 
 export const FilingChecklistPanel = ({ docTypeId, checked, onChange }: FilingChecklistPanelProps) => {
   const t = useT();
@@ -50,9 +51,9 @@ export const FilingChecklistPanel = ({ docTypeId, checked, onChange }: FilingChe
 
   return (
     <section style={sectionStyle} aria-labelledby={headingId}>
-      <h3 style={headingStyle} id={headingId}>
+      <h2 style={headingStyle} id={headingId}>
         {t(FILING_HEADING_KEY)}
-      </h3>
+      </h2>
       <p role="note" style={noticeStyle}>
         {t(FILING_NOTICE_KEY)}
       </p>

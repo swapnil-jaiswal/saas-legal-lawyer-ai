@@ -406,7 +406,9 @@ test('a Hindi draft prints Devanagari paragraph numbers in the file and says its
   expect(xml).not.toBeNull();
   const text = wordText(xml ?? '');
   // A paragraph number written in Devanagari digits: the draft's own numeral choice reached the file.
-  expect(text, 'a paragraph number in Devanagari digits').toMatch(/(^|\s)[०-९]+(\s|$)/);
+  // The heading of the section stands right before it: the text of the file is read as one run of words.
+  expect(text, 'a paragraph number in Devanagari digits').toMatch(/[०-९]+\s/);
+  expect(text, 'no paragraph number in other digits').not.toMatch(/(^|[a-z\s])\d+\.?\s+Zorvan/);
   expect(text).not.toContain('{{');
   // The Hindi language mark the writer puts on the run properties, beside the Devanagari font.
   const styles = await readDocxPart(bytes, 'word/styles.xml');
