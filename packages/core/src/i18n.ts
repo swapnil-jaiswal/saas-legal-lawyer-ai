@@ -102,6 +102,11 @@ const BASE_WORDS: UiCatalogue = {
     en: 'Enter a title before creating the draft.',
     hi: 'मसौदा बनाने से पहले शीर्षक लिखें।',
   },
+  // Said beside the list of papers when the default set of the type prints on a size no radio of the list holds.
+  'drafts.form.set_custom_paper': {
+    en: 'The set "{set}" prints on your own paper size, {width} × {height} mm. Choose a paper below to print on a different one.',
+    hi: 'सेट "{set}" आपके अपने काग़ज़ के आकार, {width} × {height} mm, पर छपता है। किसी दूसरे काग़ज़ पर छापने के लिए नीचे पेपर चुनें।',
+  },
   'drafts.view.list': { en: 'List', hi: 'सूची' },
   'drafts.view.tracker': { en: 'Tracker', hi: 'ट्रैकर' },
   'drafts.view.week': { en: 'Week', hi: 'सप्ताह' },
