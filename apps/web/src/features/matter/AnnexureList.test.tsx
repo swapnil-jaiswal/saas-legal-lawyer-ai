@@ -31,6 +31,23 @@ const named = (label: string, paragraphId: string, place: string, sectionId: Ann
 const bothNames = [named('Exhibit Q-1', 'f1', 'Facts, paragraph 1'), named('Exhibit Q-2', 'f2', 'Grounds, paragraph 3')];
 const items = () => screen.getAllByRole('listitem');
 
+const idsOf = (element: Element): string[] =>
+  (element.getAttribute('aria-describedby') ?? '').split(' ').filter((id) => id !== '');
+
+// The line of words a box points at, or null when it points at none.
+const wordsUnder = (input: Element): string | null => {
+  const lines = idsOf(input).map((id) => document.getElementById(id)).filter((line) => line?.id.endsWith('-words') === true);
+  return lines.length === 0 ? null : lines.map((line) => line!.textContent).join(' ');
+};
+
+const idsAreThereAndUnique = (): void => {
+  const ids = Array.from(document.querySelectorAll('[id]')).map((element) => element.id);
+  expect(new Set(ids).size).toBe(ids.length);
+  for (const input of Array.from(document.querySelectorAll('input'))) {
+    for (const id of idsOf(input)) expect(document.getElementById(id), id).not.toBeNull();
+  }
+};
+
 describe('AnnexureList', () => {
   it('shows labels as code assigned them, not as an editable field', () => {
     setup();
@@ -67,6 +84,16 @@ describe('AnnexureList', () => {
     expect(last()[1]!.description).toBe('Reply dated later');
     await userEvent.click(within(items()[1]!).getByRole('checkbox', { name: 'Attached' }));
     expect(last()[1]!.attached).toBe(true);
+  });
+
+  it('writes the date of an annexure in words under its own box, and no line when it has none', () => {
+    setup();
+    const dated = within(items()[0]!).getByLabelText('Date');
+    const undated = within(items()[1]!).getByLabelText('Date');
+    // a1 is dated 2025-03-01 and a2 carries no date.
+    expect(wordsUnder(dated)).toBe('1 March 2025');
+    expect(wordsUnder(undated)).toBeNull();
+    idsAreThereAndUnique();
   });
 
   it('removes an annexure', async () => {

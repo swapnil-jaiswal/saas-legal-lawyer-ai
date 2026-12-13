@@ -1,0 +1,199 @@
+// The part the two Export screens share, read on its own: the checks with the blocked rows first, then the warnings,
+// then one quiet button that unfolds the rows that passed; the one primary Download with its reason directly under it;
+// and the paper control, which shows the size the draft's own page values really print on.
+import { describe, expect, it, vi } from 'vitest'
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import type { ExportGate, ExportGateItem, ExportGateItemId } from '@arzi/core/export'
+import { UI_CATALOGUE } from '@arzi/core/i18n'
+import type { PaperSize } from '@arzi/core/types'
+import { DownloadAction, ExportChecks, ExportLayoutNote, PaperField } from './ExportChecks'
+
+const ALL_IDS: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures',
+  'details_missing', 'sections_missing', 'dates_unconfirmed', 'dates_not_printed', 'format_unconfirmed',
+  'import_pending', 'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown',
+  'placeholder_left']
+const gateText = (id: ExportGateItemId): string => `Made-up step for ${id.replace(/_/g, ' ')}.`
+const item = (id: ExportGateItemId, status: ExportGateItem['status'], detail: readonly string[] = []): ExportGateItem =>
+  ({ id, status, detail })
+const gateOf = (items: readonly ExportGateItem[]): ExportGate =>
+  ({ canExport: items.every((one) => one.status !== 'block'), items, blockedBy: [] })
+const nameOf = (id: ExportGateItemId): string => UI_CATALOGUE[`export_panel.check.${id}`]?.en ?? ''
+
+const renderChecks = (gate: ExportGate) => render(<ExportChecks gate={gate} gateText={gateText} />)
+/** The row a name stands in, wherever it is: a check that needs something, or one that passed. */
+const rowOf = (id: ExportGateItemId): HTMLElement => screen.getByText(nameOf(id)).closest('li') as HTMLElement
+
+describe('the checks of an export', () => {
+  it('puts the blocked row first, then the warnings, then the count of the ones that passed', () => {
+    // The gate reports the warning first and the block last: the screen orders the rows itself.
+    renderChecks(gateOf([
+      item('annexures', 'warn', ['ann-1']),
+      item('import_pending', 'pass'),
+      item('citations', 'block', ['List of dates, row 3']),
+      item('details_missing', 'warn', ['court']),
+    ]))
+    const rows = [...screen.getByRole('list', { name: 'Export checks' }).children].map((row) => row.textContent ?? '')
+    expect(rows).toHaveLength(3)
+    expect(rows[0]).toContain('Citations')
+    expect(rows[1]).toContain('Annexures')
+    expect(rows[2]).toContain('Case details')
+    expect(screen.getByRole('button', { name: '1 check passed' })).toBeInTheDocument()
+  })
+
+  it('folds the rows that passed until the quiet button is pressed, and folds them again', async () => {
+    renderChecks(gateOf([
+      item('citations', 'block'),
+      item('annexures', 'pass'),
+      item('details_missing', 'pass'),
+      item('registry_defects', 'pass'),
+    ]))
+    const button = screen.getByRole('button', { name: '3 checks passed' })
+    expect(button).toHaveAttribute('aria-expanded', 'false')
+    expect(button).toHaveClass('btn-quiet')
+    // Nothing of a passed row is in sight: the word of the check is not on the screen at all.
+    for (const id of ['annexures', 'details_missing', 'registry_defects'] as const) {
+      expect(screen.queryByText(nameOf(id))).not.toBeInTheDocument()
+    }
+    await userEvent.click(button)
+    expect(button).toHaveAttribute('aria-expanded', 'true')
+    expect(rowOf('annexures')).toHaveTextContent(nameOf('annexures'))
+    expect(within(rowOf('annexures')).getByText('Pass')).toBeInTheDocument()
+    await userEvent.click(button)
+    expect(button).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByText(nameOf('annexures'))).not.toBeInTheDocument()
+  })
+
+  it('gives every row words and the status as a word, and a row that passed carries no step to take', async () => {
+    renderChecks(gateOf([
+      ...ALL_IDS.filter((id) => id !== 'citations' && id !== 'refs_missing').map((id) => item(id, 'pass')),
+      item('citations', 'block', ['List of dates, row 3']),
+      item('refs_missing', 'warn', ['Grounds: 2 references']),
+    ]))
+    // A warning says its name, the step to take and the place: three things, each of them words.
+    const warning = rowOf('refs_missing')
+    expect(within(warning).getByText(nameOf('refs_missing'))).toBeInTheDocument()
+    expect(within(warning).getByText(gateText('refs_missing'))).toBeInTheDocument()
+    expect(within(warning).getByText('Grounds: 2 references')).toBeInTheDocument()
+    expect(within(warning).getByText('Warning')).toBeInTheDocument()
+    const blocked = rowOf('citations')
+    expect(within(blocked).getByText(nameOf('citations'))).toBeInTheDocument()
+    expect(within(blocked).getByText('List of dates, row 3')).toBeInTheDocument()
+    expect(within(blocked).getByText('Blocked')).toBeInTheDocument()
+    // Every id the gate can report is named in plain words, never by the key it is filed under.
+    await userEvent.click(screen.getByRole('button', { name: '14 checks passed' }))
+    for (const id of ALL_IDS) {
+      const row = rowOf(id)
+      expect(within(row).getByText(nameOf(id)), id).toBeInTheDocument()
+      expect(nameOf(id), id).not.toBe(`export_panel.check.${id}`)
+    }
+    // A passed row says only its name and its status: no step is invented for it.
+    expect(rowOf('dates_not_printed')).not.toHaveTextContent(gateText('dates_not_printed'))
+  })
+
+  it('says nothing of a count when every check passed, and keeps the one that passed countable', () => {
+    renderChecks(gateOf([item('citations', 'pass')]))
+    expect(screen.queryByRole('list', { name: 'Export checks' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '1 check passed' })).toBeInTheDocument()
+  })
+
+  it('is never folded while a check blocks the file', () => {
+    renderChecks(gateOf([item('citations', 'block'), item('annexures', 'pass')]))
+    const blocked = rowOf('citations')
+    expect(within(blocked).getByText('Blocked')).toBeInTheDocument()
+    expect(screen.getByText(gateText('citations'))).toBeVisible()
+  })
+})
+
+describe('the layout note', () => {
+  it('says in one sentence that the layout is not confirmed, and folds its settings', async () => {
+    render(<ExportLayoutNote unconfirmed={['margins.topMm', 'body.fontFamily']} templateName="Made-up Bench Format"
+      templateRevision={7} />)
+    expect(screen.getByText(/has not been confirmed by an advocate yet/)).toBeInTheDocument()
+    expect(screen.getByText(/Made-up Bench Format/)).toBeInTheDocument()
+    expect(screen.getByText(/revision 7/)).toBeInTheDocument()
+    // No internal setting name is on the screen before the button is pressed.
+    expect(screen.queryByText('margins.topMm')).not.toBeInTheDocument()
+    const show = screen.getByRole('button', { name: 'Show the 2 layout settings' })
+    expect(show).toHaveClass('btn-quiet')
+    expect(show).toHaveAttribute('aria-expanded', 'false')
+    await userEvent.click(show)
+    expect(screen.getByText('margins.topMm')).toBeInTheDocument()
+    expect(screen.getByText('body.fontFamily')).toBeInTheDocument()
+    const hide = screen.getByRole('button', { name: 'Hide the layout settings' })
+    expect(hide).toHaveAttribute('aria-expanded', 'true')
+    await userEvent.click(hide)
+    expect(screen.queryByText('margins.topMm')).not.toBeInTheDocument()
+  })
+})
+
+describe('the Download of an export', () => {
+  it('is the one primary button and calls back once', async () => {
+    const onExport = vi.fn()
+    render(<DownloadAction canExport busy={false} onExport={onExport} />)
+    const button = screen.getByRole('button', { name: 'Download' })
+    expect(button).toHaveClass('btn-primary')
+    expect(button).toBeEnabled()
+    expect(button).not.toHaveAttribute('aria-describedby')
+    await userEvent.click(button)
+    expect(onExport).toHaveBeenCalledTimes(1)
+  })
+
+  it('says why it is off when a check blocks, in a line the button points at', () => {
+    render(<DownloadAction canExport={false} busy={false} onExport={vi.fn()} />)
+    const button = screen.getByRole('button', { name: 'Download' })
+    expect(button).toBeDisabled()
+    const reason = screen.getByText('Download is off until the blocked points above are cleared.')
+    expect(button).toHaveAttribute('aria-describedby', reason.id)
+    // The reason stands directly under the button.
+    expect(button.nextElementSibling).toBe(reason)
+  })
+
+  it('says that the file is being made while it is busy', () => {
+    render(<DownloadAction canExport busy onExport={vi.fn()} />)
+    const button = screen.getByRole('button', { name: 'Download' })
+    expect(button).toBeDisabled()
+    expect(button).toHaveAttribute('aria-busy', 'true')
+    const reason = screen.getByText('The file is being made. Download is off until it is ready.')
+    expect(button).toHaveAttribute('aria-describedby', reason.id)
+  })
+})
+
+describe('the paper control', () => {
+  const options = [{ value: 'A4' as PaperSize, label: 'Sheet Alpha' }, { value: 'legal' as PaperSize, label: 'Sheet Beta' }]
+  const renderPaper = (over: Partial<Parameters<typeof PaperField>[0]> = {}) =>
+    render(<PaperField id="paper-field" label="Paper size" value="A4" options={options} onPaperSize={vi.fn()} {...over} />)
+
+  it('shows the named sizes as they are when the file prints on one of them', () => {
+    renderPaper()
+    const select = screen.getByRole('combobox', { name: 'Paper size' })
+    expect(within(select).getAllByRole('option').map((option) => option.textContent)).toEqual(['Sheet Alpha', 'Sheet Beta'])
+    expect((select as HTMLSelectElement).selectedOptions[0]?.textContent).toBe('Sheet Alpha')
+  })
+
+  it('shows the size of the draft as the chosen one when the file really prints on a custom size', () => {
+    renderPaper({ customPaper: { widthMm: 203, heightMm: 330 } })
+    const select = screen.getByRole('combobox', { name: 'Paper size' }) as HTMLSelectElement
+    expect(within(select).getAllByRole('option').map((option) => option.textContent))
+      .toEqual(['Own size: 203 x 330 mm', 'Sheet Alpha', 'Sheet Beta'])
+    // What the reader sees is the paper the file prints on, not a named size beside it.
+    expect(select.selectedOptions[0]?.textContent).toBe('Own size: 203 x 330 mm')
+  })
+
+  it('still calls back with a named size, and the own size goes once the draft prints on a named one', async () => {
+    const onPaperSize = vi.fn()
+    const { rerender } = render(<PaperField id="paper-field" label="Paper size" value="A4" options={options}
+      customPaper={{ widthMm: 203, heightMm: 330 }} onPaperSize={onPaperSize} />)
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Paper size' }), 'Sheet Beta')
+    expect(onPaperSize).toHaveBeenCalledWith('legal')
+    // Picking the own size again is not a choice the paper list can carry: nothing is called.
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Paper size' }),
+      screen.getByRole('option', { name: 'Own size: 203 x 330 mm' }))
+    expect(onPaperSize).toHaveBeenCalledTimes(1)
+    rerender(<PaperField id="paper-field" label="Paper size" value="legal" options={options}
+      customPaper={null} onPaperSize={onPaperSize} />)
+    const select = screen.getByRole('combobox', { name: 'Paper size' })
+    expect(within(select).getAllByRole('option').map((option) => option.textContent)).toEqual(['Sheet Alpha', 'Sheet Beta'])
+    expect((select as HTMLSelectElement).selectedOptions[0]?.textContent).toBe('Sheet Beta')
+  })
+})

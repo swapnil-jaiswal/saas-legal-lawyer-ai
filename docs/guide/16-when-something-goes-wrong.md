@@ -45,7 +45,7 @@ The "Export" tab will not write a file while a line under "Before the file is wr
 
 Nothing on the tab is lost while you go and fix it.
 
-## When Close will not close
+## When a draft will not close
 
 "Your last change was not saved. The draft is still open." means the save was refused. Press "Try again".
 

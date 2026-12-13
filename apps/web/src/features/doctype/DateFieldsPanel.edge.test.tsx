@@ -53,7 +53,10 @@ describe('DateFieldsPanel, hard edges', () => {
     const input = screen.getByLabelText(/Date of the order/)
     const describedBy = input.getAttribute('aria-describedby')
     expect(describedBy).not.toBeNull()
-    expect(document.getElementById(describedBy!)).toHaveTextContent('[date.after_today]')
+    // The box names its message and the line of words under it, so the message is one of the ids it names.
+    const message = describedBy!.split(' ').map((id) => document.getElementById(id))
+      .find((element) => element?.textContent === '[date.after_today]')
+    expect(message).toHaveTextContent('[date.after_today]')
   })
 
   it('says date.required on the field itself and no other date message beside it', () => {

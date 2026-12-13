@@ -148,6 +148,12 @@ describe('FactsAndDates in Hindi', () => {
     expect(props.onChange).toHaveBeenCalledWith({ facts: [{ ...f1, text: 'नया तथ्य' }, f2] });
   });
 
+  it('writes the stored date in words in Hindi under its box, and counts the facts in Hindi', () => {
+    renderHindi(<FactsAndDates {...propsOf()} />);
+    expect(screen.getByText('10 अप्रैल 2025')).toBeInTheDocument();
+    expect(screen.getByText(hi('facts.count', { confirmed: 1, total: 2 }))).toBeInTheDocument();
+  });
+
   it('keeps what was typed when the interface language changes under it', async () => {
     const Harness = () => {
       const [lang, setLang] = useState<UiLang>('hi');

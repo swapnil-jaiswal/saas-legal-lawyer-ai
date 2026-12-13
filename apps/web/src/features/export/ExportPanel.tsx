@@ -1,38 +1,20 @@
-// Export screen: the document switch, the paper choice, one line per export check, the values still to
-// confirm, the index note, the back-up-first line, the file name preview and Download.
-// Controlled: every action is a prop and nothing here knows a court, a paper size or a format value.
+// Export screen: the document switch, the paper choice, the checks that hold the file back, the layout nobody has
+// confirmed, the index note, the back-up-first line, the file name preview and one Download.
+// Controlled: every action is a prop and nothing here knows a court, a paper size or a format value. The checks, the
+// paper control, the layout note and Download are the parts the document type panel draws as well: one file, one set of
+// words, so the two screens never disagree about the same file.
 import { useId } from 'react';
 import type { CSSProperties, FC } from 'react';
 import type { ExportPanelProps } from '../../contract45';
 import type { DocumentId } from '@arzi/core/matter';
-import type { ExportGateItem } from '@arzi/core/export';
 import { useT } from '../../i18n/language';
+import { DownloadAction, ExportChecks, ExportLayoutNote, PaperField } from './ExportChecks';
 
 /** The two documents a draft can be exported as. Navigation text only, no court wording; the value never changes. */
 const DOCUMENT_OPTIONS: readonly { value: DocumentId; key: string }[] = [
   { value: 'petition', key: 'export_panel.document.petition' },
   { value: 'stay', key: 'export_panel.document.stay' },
 ];
-
-/** Status is always a word, so it never depends on colour alone. */
-const STATUS_KEY: Readonly<Record<ExportGateItem['status'], string>> = {
-  pass: 'export_panel.status.pass',
-  warn: 'export_panel.status.warn',
-  block: 'export_panel.status.block',
-};
-
-/**
- * The items whose detail is a list of places in the advocate's own file, with the name the list is read out as. Each
- * entry is a short fixed phrase: never a value from the matter and never a name.
- */
-export const PLACES: Partial<Record<ExportGateItem['id'], string>> = {
-  citations: 'export_panel.places.citations',
-  details_missing: 'export_panel.places.details_missing',
-  refs_missing: 'export_panel.places.refs_missing',
-  token_unknown: 'export_panel.places.token_unknown',
-  placeholder_left: 'export_panel.places.placeholder_left',
-  dates_not_printed: 'export_panel.places.dates_not_printed',
-};
 
 const pageStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', minWidth: 0 };
 
@@ -68,20 +50,6 @@ const buttonStyle: CSSProperties = {
 
 const listStyle: CSSProperties = { ...pageStyle, listStyle: 'none', margin: 0, padding: 0 };
 
-const itemStyle: CSSProperties = {
-  ...pageStyle,
-  display: 'flex',
-  flexWrap: 'wrap',
-  alignItems: 'baseline',
-  gap: 8,
-  padding: '6px 0',
-  borderBottom: '1px solid currentColor',
-};
-
-const itemTextStyle: CSSProperties = { ...pageStyle, flex: '1 1 auto', overflowWrap: 'anywhere' };
-
-const statusStyle: CSSProperties = { flex: '0 0 auto', fontWeight: 600 };
-
 const pathStyle: CSSProperties = { ...pageStyle, display: 'block', overflowWrap: 'anywhere' };
 
 /** The locale time is only a reading aid; the value itself is the stored timestamp. */
@@ -95,6 +63,7 @@ export const ExportPanel: FC<ExportPanelProps> = ({
   onDocument,
   paperOptions,
   paperSize,
+  customPaper,
   onPaperSize,
   gate,
   gateText,
@@ -149,57 +118,22 @@ export const ExportPanel: FC<ExportPanelProps> = ({
           </select>
         </div>
 
-        <div style={fieldStyle}>
-          <label style={labelStyle} htmlFor={ids.paper}>
-            {t('export_panel.paper_size')}
-          </label>
-          <select
-            id={ids.paper}
-            style={controlStyle}
-            value={paperSize}
-            disabled={busy}
-            onChange={(event) => {
-              onPaperSize(event.target.value as ExportPanelProps['paperSize']);
-            }}
-          >
-            {paperOptions.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </div>
+        <PaperField
+          id={ids.paper}
+          label={t('export_panel.paper_size')}
+          value={paperSize}
+          options={paperOptions}
+          customPaper={customPaper}
+          disabled={busy}
+          onPaperSize={onPaperSize}
+        />
       </section>
 
       <section style={sectionStyle} aria-labelledby={`${ids.checks}-heading`}>
         <h2 style={headingStyle} id={`${ids.checks}-heading`}>
           {t('export_panel.checks_heading')}
         </h2>
-        <ul style={listStyle} aria-label={t('export_panel.checks_label')}>
-          {gate.items.map((item) => {
-            const placesKey = PLACES[item.id];
-            return (
-              <li style={itemStyle} key={item.id}>
-                <div style={itemTextStyle}>
-                  {gateText(item.id) === '' ? null : <span>{gateText(item.id)}</span>}
-                  {/* The details still to fill in and the places a citation, a reference or a missing name stands at are
-                      named one by one, so the advocate knows what is blank before the file is written. Labels only:
-                      never a value and never a name. */}
-                  {placesKey !== undefined && item.detail.length > 0 ? (
-                    <ul style={{ ...listStyle, marginTop: 4 }} aria-label={t(placesKey)}>
-                      {item.detail.map((label) => (
-                        <li style={pathStyle} key={label}>
-                          {label}
-                        </li>
-                      ))}
-                    </ul>
-                  ) : null}
-                </div>
-                <span style={statusStyle}>{t(STATUS_KEY[item.status])}</span>
-              </li>
-            );
-          })}
-        </ul>
+        <ExportChecks gate={gate} gateText={gateText} />
         {!gate.canExport ? (
           <p style={lineStyle}>{t('export_panel.blocked_note')}</p>
         ) : null}
@@ -210,17 +144,11 @@ export const ExportPanel: FC<ExportPanelProps> = ({
           <h2 style={headingStyle} id={`${ids.unconfirmed}-heading`}>
             {t('export_panel.unconfirmed_heading')}
           </h2>
-          <p style={lineStyle}>
-            {t('export_panel.template_revision', { template_name: templateName, template_revision: templateRevision })}
-          </p>
-          <p style={lineStyle}>{t('export_panel.unconfirmed_note')}</p>
-          <ul style={{ ...listStyle, margin: 0 }} aria-label={t('export_panel.unconfirmed_label')}>
-            {unconfirmed.map((path) => (
-              <li style={pathStyle} key={path}>
-                {path}
-              </li>
-            ))}
-          </ul>
+          <ExportLayoutNote
+            unconfirmed={unconfirmed}
+            templateName={templateName}
+            templateRevision={templateRevision}
+          />
         </section>
       ) : null}
 
@@ -245,17 +173,9 @@ export const ExportPanel: FC<ExportPanelProps> = ({
           {t('export_panel.file_name_label')}{' '}
           <span style={{ ...pageStyle, overflowWrap: 'anywhere' }}>{fileNamePreview}</span>
         </p>
-        <p style={fieldStyle}>
-          <button
-            type="button"
-            style={buttonStyle}
-            disabled={!gate.canExport || busy}
-            aria-busy={busy ? true : undefined}
-            onClick={onExport}
-          >
-            {t('export_panel.download_button')}
-          </button>
-        </p>
+        <div style={fieldStyle}>
+          <DownloadAction canExport={gate.canExport} busy={busy} onExport={onExport} />
+        </div>
         {lastExportAt !== null ? (
           <p style={lineStyle}>{t('export_panel.last_export', { when: exportTimeText(lastExportAt) })}</p>
         ) : null}

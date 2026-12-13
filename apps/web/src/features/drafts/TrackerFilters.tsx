@@ -5,6 +5,7 @@ import type { CSSProperties } from 'react';
 import type { TrackerFilter } from '@arzi/core/signaturesNext';
 import type { TrackerFiltersProps } from '../../contractNext';
 import { docTypeTitle } from './TrackerTable';
+import { DateWords, dateBoxDescribedBy } from '../shared/DateWords';
 
 const gridStyle: CSSProperties = {
   boxSizing: 'border-box',
@@ -38,9 +39,15 @@ const checkStyle: CSSProperties = {
   alignItems: 'center',
   gap: 8,
   paddingBottom: 6,
+  // It keeps the same line's room as a field, so its own control stays level with the controls beside it.
+  marginBottom: 20,
 };
 
 const clearStyle: CSSProperties = { flex: '0 0 auto', minWidth: 0, padding: '6px 12px', fontSize: 15 };
+
+// Every field keeps one line's room under its control, whether or not it holds a date to write out. The row is then
+// the same height with a date typed or not, so no control of the row moves under the finger while a date is typed.
+const wordsRoom: CSSProperties = { minHeight: 20, minWidth: 0 };
 
 // Drops every field left empty, so a cleared filter is exactly {} and an unset urgentOnly never travels as false.
 const compact = (filter: TrackerFilter): TrackerFilter => {
@@ -56,6 +63,8 @@ const compact = (filter: TrackerFilter): TrackerFilter => {
 
 export const TrackerFilters = ({ t, value, options, statuses, onChange }: TrackerFiltersProps) => {
   const fieldId = useId();
+  const fromId = `${fieldId}-from`;
+  const toId = `${fieldId}-to`;
   const send = (patch: Partial<TrackerFilter>): void => onChange(compact({ ...value, ...patch }));
 
   return (
@@ -77,6 +86,7 @@ export const TrackerFilters = ({ t, value, options, statuses, onChange }: Tracke
             </option>
           ))}
         </select>
+        <div style={wordsRoom} />
       </div>
 
       <div style={fieldStyle}>
@@ -96,6 +106,7 @@ export const TrackerFilters = ({ t, value, options, statuses, onChange }: Tracke
             </option>
           ))}
         </select>
+        <div style={wordsRoom} />
       </div>
 
       <div style={fieldStyle}>
@@ -115,32 +126,41 @@ export const TrackerFilters = ({ t, value, options, statuses, onChange }: Tracke
             </option>
           ))}
         </select>
+        <div style={wordsRoom} />
       </div>
 
       <div style={fieldStyle}>
-        <label style={labelStyle} htmlFor={`${fieldId}-from`}>
+        <label style={labelStyle} htmlFor={fromId}>
           {t('tracker.filter.due_from')}
         </label>
         <input
-          id={`${fieldId}-from`}
+          id={fromId}
           style={controlStyle}
           type="date"
           value={value.dueFrom ?? ''}
+          aria-describedby={dateBoxDescribedBy(fromId, value.dueFrom ?? '')}
           onChange={(event) => send({ dueFrom: event.target.value || undefined })}
         />
+        <div style={wordsRoom}>
+          <DateWords id={fromId} value={value.dueFrom ?? ''} />
+        </div>
       </div>
 
       <div style={fieldStyle}>
-        <label style={labelStyle} htmlFor={`${fieldId}-to`}>
+        <label style={labelStyle} htmlFor={toId}>
           {t('tracker.filter.due_to')}
         </label>
         <input
-          id={`${fieldId}-to`}
+          id={toId}
           style={controlStyle}
           type="date"
           value={value.dueTo ?? ''}
+          aria-describedby={dateBoxDescribedBy(toId, value.dueTo ?? '')}
           onChange={(event) => send({ dueTo: event.target.value || undefined })}
         />
+        <div style={wordsRoom}>
+          <DateWords id={toId} value={value.dueTo ?? ''} />
+        </div>
       </div>
 
       <div style={checkStyle}>
@@ -155,7 +175,7 @@ export const TrackerFilters = ({ t, value, options, statuses, onChange }: Tracke
         </label>
       </div>
 
-      <div style={{ flex: '0 0 auto' }}>
+      <div style={{ flex: '0 0 auto', marginBottom: 20 }}>
         <button type="button" style={clearStyle} onClick={() => onChange({})}>
           {t('tracker.filter.clear')}
         </button>

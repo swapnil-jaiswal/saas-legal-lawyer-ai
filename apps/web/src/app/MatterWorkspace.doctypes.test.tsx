@@ -235,7 +235,11 @@ describe('a new draft of another type, from empty to a downloaded file', () => {
     expect(screen.getByText(NOTICE_TITLE)).toBeTruthy();
     expect(screen.getAllByText(/Not yet confirmed/).length).toBeGreaterThan(1);
     const checks = screen.getByRole('list', { name: 'Export checks' });
-    expect(checks.textContent).toContain('Pass');
+    expect(checks.textContent).toContain('Warning');
+    // Every check that passed is counted rather than given a row of its own.
+    expect(screen.getByRole('button', { name: / checks? passed$/ })).toBeTruthy();
+    // The layout note is the one the version 1 panel draws, in the same words.
+    expect(screen.getByText(/has not been confirmed by an advocate yet/)).toBeTruthy();
     const download = screen.getByRole('button', { name: 'Download' }) as HTMLButtonElement;
     expect(download.disabled).toBe(false);
     await clickDownload();

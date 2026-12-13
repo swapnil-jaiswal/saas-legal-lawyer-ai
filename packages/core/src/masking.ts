@@ -1,6 +1,6 @@
 import type { Party } from './matter';
 // Stage-2 stubs. Each contract line is kept word for word as an overload signature.
-export interface MaskEntry { original: string; token: string }   // token format: [[PARTY_<n>]]
+export interface MaskEntry { original: string; token: string; hidden?: true }   // token format: [[PARTY_<n>]]; hidden: a word the advocate hid (hiddenWords.ts)
 export interface MaskMap { entries: MaskEntry[] }
 
 const TOKEN_PREFIX = '[[PARTY_';
@@ -142,6 +142,8 @@ const ANY_APOSTROPHE = '[\'\\u2018\\u2019\\u02bc`\\u00b4]';
 const matchForm = (text: string): string =>
   text.normalize('NFC').replace(JOINER, '').replace(APOSTROPHE, "'").replace(SEPARATOR_RUN, ' ').trim();
 const keyOf = (text: string): string => matchForm(text).toLowerCase();
+/** The form in which two spellings of one name are compared: case, spacing, joiners and address separators folded. */
+export const compareForm = (text: string): string => keyOf(text);
 
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 
@@ -210,26 +212,36 @@ const shadowOf = (text: string): Shadow => {
   return { text: out, from, to };
 };
 
-interface Matcher { regex: RegExp | null; byKey: Map<string, string> }
+interface HiddenPattern { regex: RegExp; token: string }
+interface Matcher { regex: RegExp | null; byKey: Map<string, string>; hidden: HiddenPattern[] }
 
 // Longest first, so a full name is tried before a name that is part of it. A repeated name keeps its first token.
+// The words the advocate hid are kept apart: they are laid over the names, never mixed with them.
 const buildMatcher = (map: MaskMap): Matcher => {
   const byKey = new Map<string, string>();
+  const seen = new Set<string>();
   const patterns: { key: string; pattern: string; weight: number }[] = [];
+  const hidden: (HiddenPattern & { key: string; weight: number })[] = [];
   for (const entry of map.entries) {
     const original = collapse(entry.original);
     if (original === '' || !TOKEN_EXACT.test(entry.token)) continue;
     const key = keyOf(original);
-    if (key === '' || byKey.has(key)) continue;
-    byKey.set(key, entry.token);
+    if (key === '' || seen.has(key)) continue;
+    seen.add(key);
     const words = matchForm(original).split(' ').filter((word) => word !== '');
+    if (entry.hidden !== true) byKey.set(key, entry.token);
     if (words.length === 0) continue;
-    patterns.push({ key, pattern: namePattern(original), weight: words.length * 100_000 + key.length });
+    const weight = words.length * 100_000 + key.length;
+    if (entry.hidden === true) hidden.push({ key, regex: new RegExp(namePattern(original), 'giu'), token: entry.token, weight });
+    else patterns.push({ key, pattern: namePattern(original), weight });
   }
-  if (patterns.length === 0) return { regex: null, byKey };
-  patterns.sort((a, b) => b.weight - a.weight || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-  const alternation = patterns.map((p) => p.pattern).join('|');
-  return { regex: new RegExp(`(?:${alternation})(?:['’]s)?`, 'giu'), byKey };
+  const longestFirst = (x: { key: string; weight: number }, y: { key: string; weight: number }): number =>
+    y.weight - x.weight || (x.key < y.key ? -1 : x.key > y.key ? 1 : 0);
+  patterns.sort(longestFirst);
+  hidden.sort(longestFirst);
+  const regex = patterns.length === 0 ? null
+    : new RegExp(`(?:${patterns.map((p) => p.pattern).join('|')})(?:['’]s)?`, 'giu');
+  return { regex, byKey, hidden };
 };
 
 interface Resolution { token: string; body: string; tail: string }
@@ -251,25 +263,45 @@ const resolveMatch = (raw: string, matcher: Matcher): Resolution | null => {
 // The possessive of a masked name stays outside the token: "Ram Kumar's" becomes "[[PARTY_1]]'s".
 // Matches are found on the normalised shadow text; tokens are spliced into the text as typed, so every character
 // outside a name is the advocate's own and the spans index into the masked text.
+//
+// Hiding a word only ever hides more. A hidden word is laid over the text after the names: it takes a place that holds
+// no name, or holds each name whole ("Mirel Tandakar House"). Where it would cut a name in two, the name keeps its own
+// token and the hidden word gives way there, so no part of a name is read because a word beside it was hidden.
 const replaceNames = (text: string, matcher: Matcher): { masked: string; spans: { start: number; end: number; token: string }[] } => {
-  if (matcher.regex === null || text === '') return { masked: text, spans: [] };
+  if ((matcher.regex === null && matcher.hidden.length === 0) || text === '') return { masked: text, spans: [] };
   const shadow = shadowOf(text);
+  let matches: { from: number; to: number; token: string }[] = [];   // offsets into the shadow, without a possessive
+  if (matcher.regex !== null) {
+    for (const match of shadow.text.matchAll(new RegExp(matcher.regex.source, matcher.regex.flags))) {
+      const at = match.index ?? 0;
+      const found = resolveMatch(match[0], matcher);
+      if (found !== null) matches.push({ from: at, to: at + found.body.length, token: found.token });
+    }
+  }
+  const laid: { from: number; to: number; token: string }[] = [];
+  for (const { regex, token } of matcher.hidden) {
+    for (const match of shadow.text.matchAll(new RegExp(regex.source, regex.flags))) {
+      const from = match.index ?? 0;
+      const to = from + match[0].length;
+      const meets = (other: { from: number; to: number }): boolean => other.from < to && from < other.to;
+      if (laid.some(meets) || matches.some((name) => meets(name) && (name.from < from || name.to > to))) continue;
+      laid.push({ from, to, token });
+    }
+  }
+  if (laid.length > 0) {
+    matches = [...matches.filter((name) => !laid.some((word) => word.from < name.to && name.from < word.to)), ...laid]
+      .sort((a, b) => a.from - b.from);
+  }
   const spans: { start: number; end: number; token: string }[] = [];
   let masked = '';
   let last = 0;
-  const regex = new RegExp(matcher.regex.source, matcher.regex.flags);
-  for (const match of shadow.text.matchAll(regex)) {
-    const raw = match[0];
-    const at = match.index ?? 0;
-    const found = resolveMatch(raw, matcher);
-    if (found === null) continue;
-    const start = shadow.from[at] as number;
-    const end = shadow.to[at + raw.length - 1] as number;
-    const bodyEnd = shadow.to[at + found.body.length - 1] as number;
+  for (const { from, to, token } of matches) {
+    const start = shadow.from[from] as number;
+    const end = shadow.to[to - 1] as number;
     // Two matches can never share one normalised cluster, because a word edge is checked on both sides.
-    if (start < last || bodyEnd < start) continue;
-    masked += text.slice(last, start) + found.token + text.slice(bodyEnd, end);
-    spans.push({ start: masked.length - (end - bodyEnd) - found.token.length, end: masked.length - (end - bodyEnd), token: found.token });
+    if (start < last || end < start) continue;
+    masked += text.slice(last, start) + token;
+    spans.push({ start: masked.length - token.length, end: masked.length, token });
     last = end;
   }
   if (last === 0) return { masked: text, spans: [] };
@@ -310,6 +342,15 @@ export function unmask(text: string, map: MaskMap): string {
 
 export function findUnmasked(text: string, map: MaskMap): string[];
 export function findUnmasked(text: string, map: MaskMap): string[] {
+  const hits = namesIn(text, map);
+  for (const original of [...besideHidden(text, map), ...brokenHidden(text, map)]) {
+    if (!hits.includes(original)) hits.push(original);
+  }
+  return hits;
+}
+
+/** Every name of the map that can be read in the text, in any of its readings. */
+const namesIn = (text: string, map: MaskMap): string[] => {
   if (text === '') return [];
   // The guard needs no offsets, so it carries no shadow: it looks for every name in each reading of the text.
   const readings = readingsOf(text);
@@ -332,13 +373,195 @@ export function findUnmasked(text: string, map: MaskMap): string[] {
     if (readings.some((reading) => patterns.some((pattern) => pattern.test(reading)))) hits.push(entry.original);
   }
   return hits;
-}
+};
+
+// What a token leaves behind when only the typed words are read: a word no name holds, so no name is read across it.
+const APART = ' zzqzz ';
+// Words that point to nobody when they are what is left of a name.
+const SMALL_WORDS = new Set(['of', 'the', 'and', 'for', 'at', 'in', 'on', 'to', 'by', 'through', 'with']);
+const pointsTo = (word: string): boolean => {
+  const key = keyOf(word);
+  return Array.from(lettersOf(key)).length >= 2 && !NAME_TITLES.has(key) && !SMALL_WORDS.has(key);
+};
+const BEFORE_TOKEN = /([\p{L}\p{M}]+)[^\p{L}\p{N}]{0,12}$/u;
+const AFTER_TOKEN = /^[^\p{L}\p{N}]{0,12}([\p{L}\p{M}]+)/u;
+
+// Tokens with nothing typed between them but marks, spaces, line ends as a request writes them, and tags.
+const BETWEEN_TOKENS = '(?:\\\\(?:u[0-9a-fA-F]{4}|[bfnrt"\\\\/])|</?[a-zA-Z][^<>\\[\\]]{0,200}>|&nbsp;|\\[(?!\\[PARTY_)|[^\\p{L}\\p{N}\\[\\\\])*';
+const TOKENS_TOGETHER = new RegExp(`\\[\\[PARTY_\\d+\\]\\](?:${BETWEEN_TOKENS}\\[\\[PARTY_\\d+\\]\\])*`, 'gu');
+
+/**
+ * A run of tokens with each stretch that holds the whole name taken out, and only that stretch: the shortest one, so a
+ * token before or after it is still read together with the words typed beside it.
+ */
+const withoutWhole = (run: string, holds: (part: string) => boolean): string => {
+  if (!holds(run)) return run;
+  const tokens = [...run.matchAll(TOKEN_REFERENCE)].map((match) => ({ from: match.index ?? 0, to: (match.index ?? 0) + match[0].length }));
+  let out = '';
+  let written = 0;
+  let first = 0;
+  for (let last = 0; last < tokens.length; last += 1) {
+    const end = tokens[last]!.to;
+    // No name is longer than this many hidden words, so a long list of tokens stays quick to read.
+    first = Math.max(first, last - 11);
+    if (!holds(run.slice(tokens[first]!.from, end))) continue;
+    let start = first;
+    while (start < last && holds(run.slice(tokens[start + 1]!.from, end))) start += 1;
+    out += run.slice(written, tokens[start]!.from) + APART;
+    written = end;
+    first = last + 1;
+  }
+  return out + run.slice(written);
+};
+
+/** True when a word of the name, or a piece of one beside a hidden word, can be read in the masked text. */
+const partlyRead = (name: string, text: string, hidden: ReadonlySet<string>): boolean => {
+  const words = matchForm(name).split(/[^\p{L}\p{M}\p{N}]+/u).filter(pointsTo);
+  const typed = text.replace(TOKEN_REFERENCE, APART);
+  if (namesIn(typed, { entries: words.map((original) => ({ original, token: '[[PARTY_1]]' })) }).length > 0) return true;
+  const keys = words.map(keyOf);
+  return readingsOf(text).some((reading) => [...reading.matchAll(TOKEN_REFERENCE)].some((match) => {
+    if (!hidden.has(match[0])) return false;
+    const at = match.index ?? 0;
+    const before = keyOf(BEFORE_TOKEN.exec(reading.slice(Math.max(0, at - 80), at))?.[1] ?? '');
+    const behind = keyOf(AFTER_TOKEN.exec(reading.slice(at + match[0].length, at + match[0].length + 80))?.[1] ?? '');
+    return (before.length >= 2 && keys.some((key) => key.startsWith(before)))
+      || (behind.length >= 2 && keys.some((key) => key.endsWith(behind)));
+  }));
+};
+
+/**
+ * Names that can be read only because hidden words took a part of them. The masker does not see every name the guard
+ * sees: one cut at a line end or split by a comma is refused, not masked. Hiding a word beside or inside such a name
+ * must not make the refusal go away. So every hidden word is put back where it stood, all of them together, and the
+ * same guard reads the text again for the names of the parties, as it would if nothing had been hidden. A name found
+ * that way counts while any part of it can still be read; once every part is hidden the text may go.
+ */
+const besideHidden = (text: string, map: MaskMap): string[] => {
+  const names: MaskMap = { entries: map.entries.filter((entry) => entry.hidden !== true) };
+  const phrases = new Map<string, string>();
+  for (const entry of map.entries) {
+    if (entry.hidden !== true || !TOKEN_EXACT.test(entry.token) || !text.includes(entry.token)) continue;
+    // A name the phrase holds whole stays a token in it; any other part of the phrase is read again.
+    phrases.set(entry.token, mask(entry.original, names));
+  }
+  if (phrases.size === 0 || names.entries.length === 0) return [];
+  const restore = (masked: string): string => masked.replace(TOKEN_REFERENCE, (token) => phrases.get(token) ?? token);
+  const suspects = namesIn(restore(text), names);
+  if (suspects.length === 0) return [];
+  const hidden = new Set(phrases.keys());
+  return suspects.filter((name) => {
+    if (partlyRead(name, text, hidden)) return true;
+    // Where hidden words that stand together hold the whole name between them, they stay tokens. Found all the same,
+    // the name runs out of them into what was typed, if only by one letter.
+    const only: MaskMap = { entries: names.entries.filter((entry) => entry.original === name) };
+    const left = text.replace(TOKENS_TOGETHER, (run) => withoutWhole(run, (part) => namesIn(restore(part), only).length > 0));
+    return namesIn(restore(left), only).length > 0;
+  });
+};
+
+interface Piece { text: string; originals: string[] | null }   // originals: what a token stands for, null for typed text
+
+/**
+ * Hidden phrases that gave way to a name they share a word with: "Zentapur Quillfeather" in "Zentapur Quillfeather
+ * Morvek", where the party keeps the token. The rest of the phrase ("Zentapur") would be read, so the phrase is
+ * reported until that word is hidden as well. Each token that shares a word with a hidden phrase is put back among the
+ * words beside it, and a phrase that runs out of the token into them counts when one of those words says something.
+ */
+const brokenHidden = (text: string, map: MaskMap): string[] => {
+  const byToken = new Map<string, string[]>();
+  const phrases = new Map<string, { original: string; regex: RegExp }>();
+  const shared = new Set<string>();
+  let reach = 0;
+  for (const entry of map.entries) {
+    const original = collapse(entry.original);
+    if (original === '' || !TOKEN_EXACT.test(entry.token)) continue;
+    byToken.set(entry.token, [...(byToken.get(entry.token) ?? []), original]);
+    const key = keyOf(original);
+    if (entry.hidden !== true || !key.includes(' ') || phrases.has(key)) continue;
+    phrases.set(key, { original: entry.original, regex: new RegExp(namePattern(original), 'giu') });
+    for (const word of key.split(' ')) shared.add(word);
+    reach = Math.max(reach, original.length * 2 + 40);
+  }
+  if (phrases.size === 0) return [];
+  const plain = unescapeJson(text).normalize('NFC');
+  const pieces: Piece[] = [];
+  let at = 0;
+  for (const match of plain.matchAll(TOKEN_REFERENCE)) {
+    const start = match.index ?? 0;
+    if (start > at) pieces.push({ text: plain.slice(at, start), originals: null });
+    pieces.push({ text: match[0], originals: byToken.get(match[0]) ?? null });
+    at = start + match[0].length;
+  }
+  if (at < plain.length) pieces.push({ text: plain.slice(at), originals: null });
+
+  const found: string[] = [];
+  const read = new Set<string>();
+  pieces.forEach((piece, index) => {
+    for (const original of piece.originals ?? []) {
+      if (!keyOf(original).split(' ').some((word) => shared.has(word))) continue;
+      // The token's own words with what stands on both sides of it, as far as the longest phrase reaches.
+      const parts: { text: string; typed: boolean }[] = [{ text: original, typed: false }];
+      const wordsOf = (other: Piece): { text: string; typed: boolean } =>
+        ({ text: other.originals?.[0] ?? other.text, typed: other.originals === null });
+      for (let before = index - 1, room = reach; before >= 0 && room > 0; before -= 1) {
+        const other = wordsOf(pieces[before] as Piece);
+        parts.unshift({ text: other.text.slice(-room), typed: other.typed });
+        room -= other.text.length;
+      }
+      for (let after = index + 1, room = reach; after < pieces.length && room > 0; after += 1) {
+        const other = wordsOf(pieces[after] as Piece);
+        parts.push({ text: other.text.slice(0, room), typed: other.typed });
+        room -= other.text.length;
+      }
+      const whole = parts.map((part) => part.text).join('');
+      const once = parts.map((part) => `${part.typed ? 't' : 'n'}${part.text}`).join('\u0000');
+      if (read.has(once)) continue;
+      read.add(once);
+      for (const phrase of phrases.values()) {
+        if (found.includes(phrase.original)) continue;
+        for (const match of whole.matchAll(phrase.regex)) {
+          const from = match.index ?? 0;
+          const to = from + match[0].length;
+          let start = 0;
+          let typed = '';
+          let token = false;
+          for (const part of parts) {
+            const inside = part.text.slice(Math.max(0, from - start), Math.max(0, to - start));
+            if (inside !== '' && part.typed) typed += ` ${inside}`;
+            if (inside !== '' && !part.typed) token = true;
+            start += part.text.length;
+          }
+          if (token && (typed.match(WORD_RUN) ?? []).some(saysSomething)) {
+            found.push(phrase.original);
+            break;
+          }
+        }
+      }
+    }
+  });
+  return found;
+};
+
+/** A word left over from a hidden phrase that could still point to it: no title, no ordinary word, no word of an office. */
+const saysSomething = (word: string): boolean => {
+  const key = matchForm(word).toLowerCase();
+  return Array.from(lettersOf(key)).length >= 3 && !NAME_TITLES.has(key) && !OFFICE_WORDS.has(key) && !isCommonWord(key);
+};
+
+/** True when a typed phrase is nothing but names the map hides already, with or without a title before them. */
+export const namesOnly = (text: string, map: MaskMap): boolean => {
+  const masked = mask(text, map);
+  if (masked === text) return false;
+  return `${collapse(masked.replace(TOKEN_REFERENCE, ' '))} zzqzz`.trim().replace(LEADING_TITLES, '') === 'zzqzz';
+};
 
 // Matching is whole-word, case-insensitive, longest first, on NFC text on both sides; the words of a name may be
 // joined by whitespace or by '.', '-', '_' or '/', and a mark or a zero-width joiner never ends a word.
 // The possessive 's stays outside the token; unmask restores the first entry for each token.
-// n = 1.. over ALL parties by order; aliases share the token; blank names and aliases are skipped. A relative named
-// inside an entry ("s/o", "w/o") follows after the last party with a number of their own.
+// n = 1.. over the parties the advocate registered, in register order; aliases share the token; blank names and aliases
+// are skipped. A relative named inside an entry ("s/o", "w/o") follows after the last party with a number of their own,
+// and a hidden word (hiddenWords.ts) comes after every one of them, masked whole.
 // The same map feeds maskDeep and the last guard (findUnmasked); the guard is the stronger of the two, so what the
 // masker cannot reach is still refused.
 const TITLE = '(?:the|shri|sri|shree|smt|shrimati|srimati|km|kumari|mr|mrs|ms|miss|dr|prof|late|master|adv|justice|\u0936\u094d\u0930\u0940|\u0936\u094d\u0930\u0940\u092e\u0924\u0940|\u0938\u094d\u0935|\u0921\u0949|\u0915\u0941\u092e\u093e\u0930\u0940)';
@@ -429,9 +652,14 @@ const addressesIn = (typed: string): string[] =>
   collapse(typed).split(ADDRESS).slice(1).map((part) => (part.split(/[\s,]+aged\s/iu)[0] ?? '').replace(/[),.\s]+$/u, '').trim())
     .filter((part) => /\p{N}/u.test(part) && part.split(' ').length >= 2);
 
-export function buildMaskMapFromParties(parties: Pick<Party, 'id' | 'name' | 'aliases' | 'order'>[]): MaskMap;
-export function buildMaskMapFromParties(parties: Pick<Party, 'id' | 'name' | 'aliases' | 'order'>[]): MaskMap {
-  const ordered = parties.slice().sort((a, b) => a.order - b.order);
+export function buildMaskMapFromParties(parties: Pick<Party, 'id' | 'name' | 'aliases' | 'order' | 'hidden'>[]): MaskMap;
+export function buildMaskMapFromParties(parties: Pick<Party, 'id' | 'name' | 'aliases' | 'order' | 'hidden'>[]): MaskMap {
+  // The parties the advocate registered come first, in register order, then the relatives named inside their entries,
+  // then the hidden words, in the order they were hidden, whatever order number one is stored with. A hidden word
+  // therefore takes a number past every party and every relative, so hiding a word never moves a real party's token:
+  // the numbers the model reads stay the same.
+  const ordered = parties.slice().sort((a, b) => (a.hidden === true ? 1 : 0) - (b.hidden === true ? 1 : 0) || a.order - b.order);
+  const real = ordered.filter((party) => party.hidden !== true);
   const entries: MaskEntry[] = [];
   const seen = new Set<string>();
   const add = (raw: string, token: string): boolean => {
@@ -446,15 +674,25 @@ export function buildMaskMapFromParties(parties: Pick<Party, 'id' | 'name' | 'al
   // The main name of every party comes first: unmask puts back the first entry of a token, and another name worked out
   // from one party's field never takes the name of another party.
   // Two parties with one main name ("Union of India through ...") stay apart where the text gives the whole field.
-  ordered.forEach((party, index) => {
+  real.forEach((party, index) => {
     if (!add(ownNamesIn(party.name ?? '')[0] ?? '', tokenFor(index + 1))) add(party.name ?? '', tokenFor(index + 1));
   });
-  ordered.forEach((party, index) => { for (const raw of typedOf(party).flatMap(ownNamesIn)) add(raw, tokenFor(index + 1)); });
+  real.forEach((party, index) => { for (const raw of typedOf(party).flatMap(ownNamesIn)) add(raw, tokenFor(index + 1)); });
   // A relative who is no party gets a number of their own after the parties, so they stay hidden and stay themselves.
-  let next = ordered.length + 1;
-  for (const raw of [...ordered.flatMap(typedOf).flatMap(relativesIn), ...ordered.flatMap(typedOf).flatMap(throughIn),
-    ...ordered.flatMap(typedOf).flatMap(addressesIn)]) {
+  let next = real.length + 1;
+  for (const raw of [...real.flatMap(typedOf).flatMap(relativesIn), ...real.flatMap(typedOf).flatMap(throughIn),
+    ...real.flatMap(typedOf).flatMap(addressesIn)]) {
     if (add(raw, tokenFor(next))) next += 1;
+  }
+  // A hidden word is masked whole, word for word as the advocate hid it, and never split into the names it holds: its
+  // number comes after every party and every relative, so no other token of the map moves.
+  for (const party of ordered) {
+    if (party.hidden !== true) continue;
+    for (const raw of typedOf(party)) {
+      if (!add(raw, tokenFor(next))) continue;
+      (entries[entries.length - 1] as MaskEntry).hidden = true;
+      next += 1;
+    }
   }
   return { entries };
 }
@@ -480,7 +718,7 @@ const walkStrings = (value: unknown, onString: (text: string) => string): unknow
 export function maskDeep<T>(value: T, map: MaskMap): T;
 export function maskDeep<T>(value: T, map: MaskMap): T {
   const matcher = buildMatcher(map);
-  if (matcher.regex === null) return value;
+  if (matcher.regex === null && matcher.hidden.length === 0) return value;
   return walkStrings(value, (text) => replaceNames(text, matcher).masked) as T;
 }
 
@@ -589,7 +827,7 @@ export function previewMask(text: string, map: MaskMap): MaskPreview {
 
 const HONORIFICS = new Set(['shri', 'sri', 'smt', 'mr', 'mrs', 'ms', 'dr', 'prof', 'late', 'master']);
 // Words that are capitalized by grammar, not because they name a person.
-const NOT_A_NAME = new Set([
+export const NOT_A_NAME = new Set([
   'the', 'a', 'an', 'and', 'or', 'nor', 'not', 'no', 'of', 'in', 'on', 'at', 'to', 'for', 'from', 'by', 'with', 'as',
   'is', 'are', 'was', 'were', 'be', 'been', 'being', 'has', 'have', 'had', 'do', 'does', 'did', 'shall', 'will', 'would',
   'should', 'may', 'might', 'must', 'can', 'could', 'this', 'that', 'these', 'those', 'it', 'its', 'he', 'she', 'they',
@@ -611,6 +849,37 @@ const NOT_A_NAME = new Set([
 
 const baseWord = (word: string): string => word.replace(/[.'’.-]+$/u, '').toLowerCase();
 
+// A job title or an office. A run of capitalised words may begin with one or more of them ("Assistant Teacher Zorvan
+// Quillfeather" is the name "Zorvan Quillfeather"), and a run made only of them names nobody. A title word that is
+// also a common Indian surname is never here (Chaudhary, Patwari, Munshi, Vakil): stripping it could leave a run too
+// short to offer, and a missed real name is worse than an extra suggestion. The one list serves the suggestions and
+// the word an advocate may hide, so a word refused here is refused in both places.
+export const JOB_TITLES: ReadonlySet<string> = new Set([
+  'assistant', 'deputy', 'additional', 'joint', 'senior', 'junior', 'sub', 'head', 'chief', 'principal', 'vice',
+  'general', 'executive', 'medical', 'zonal', 'regional', 'circle', 'centre', 'center', 'unit',
+  'teacher', 'lecturer', 'professor', 'headmaster', 'headmistress', 'officer', 'engineer', 'doctor', 'nurse', 'clerk',
+  'cashier', 'accountant', 'typist', 'stenographer', 'peon', 'constable', 'inspector', 'collector',
+  'magistrate', 'registrar', 'superintendent', 'commissioner', 'director', 'manager', 'secretary', 'treasurer',
+  'convener', 'convenor', 'member', 'chairman', 'chairperson', 'president', 'administrator', 'controller', 'commandant',
+  'supervisor', 'technician', 'operator', 'foreman', 'surveyor', 'pharmacist', 'attendant', 'watchman', 'instructor',
+  'librarian', 'warden', 'counsellor', 'counselor',
+  'office', 'department', 'division', 'branch', 'directorate', 'corporation', 'board', 'council', 'commission',
+  'authority', 'institute', 'institution', 'committee', 'society', 'trust', 'factory', 'mill', 'workshop', 'godown',
+  'depot', 'store',
+]);
+
+// The months, in the spellings a date is written with. A month is no name to hide: it would mask every date.
+const MONTHS: ReadonlySet<string> = new Set([
+  'january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november',
+  'december', 'jan', 'feb', 'mar', 'apr', 'jun', 'jul', 'aug', 'sept', 'sep', 'oct', 'nov', 'dec',
+]);
+
+/** A word that names no place, no office and nobody: an ordinary word, a month or a job title. */
+export const isCommonWord = (word: string): boolean => {
+  const key = keyOf(word);
+  return NOT_A_NAME.has(key) || MONTHS.has(key) || JOB_TITLES.has(key);
+};
+
 // local heuristic; output never leaves the browser
 export function suggestNames(text: string): string[];
 export function suggestNames(text: string): string[] {
@@ -622,7 +891,14 @@ export function suggestNames(text: string): string[] {
   const flush = (): void => {
     let words = run;
     run = [];
-    if (words.length > 0 && HONORIFICS.has(baseWord(words[0]!.word))) words = words.slice(1);
+    // A title or an office at the front of a run is not part of the name it introduces: "Assistant Teacher Zorvan
+    // Quillfeather" offers "Zorvan Quillfeather". A run made only of titles names nobody and is dropped; a run that
+    // holds any other word is kept whole, because a missed real name is worse than an extra suggestion.
+    while (words.length > 0) {
+      const first = baseWord(words[0]!.word);
+      if (!HONORIFICS.has(first) && !JOB_TITLES.has(first)) break;
+      words = words.slice(1);
+    }
     if (words.length < 2) return;
     const name = words.map((w) => w.word).join(' ');
     const key = name.toLowerCase();
@@ -703,15 +979,19 @@ const isNameWord = (word: string): boolean => {
 /**
  * The single words of a registered name that still stand, as whole words, in masked text, so the advocate can hide
  * each one before it is sent. Four letters at least, three in Devanagari; never a title, an ordinary word, a word of
- * an office or anything inside a placeholder. One pair per party and word, in the order of the text, the word spelled
- * as the register spells it. Local only: the answer is read on screen and never sent, stored or logged.
+ * an office or anything inside a placeholder. A hidden word is no name of a person and no word of it is ever named.
+ * One pair per party and word, in the order of the text, the word spelled as the register spells it. Local only: the
+ * answer is read on screen and never sent, stored or logged.
  */
-export function visibleNameParts(masked: string, parties: Pick<Party, 'id' | 'name' | 'aliases'>[]): VisibleNamePart[];
-export function visibleNameParts(masked: string, parties: Pick<Party, 'id' | 'name' | 'aliases'>[]): VisibleNamePart[] {
+export function visibleNameParts(masked: string, parties: Pick<Party, 'id' | 'name' | 'aliases' | 'hidden'>[]): VisibleNamePart[];
+export function visibleNameParts(masked: string, parties: Pick<Party, 'id' | 'name' | 'aliases' | 'hidden'>[]): VisibleNamePart[] {
   if (masked === '') return [];
   // word key -> the parties whose name holds it, each with the register's own spelling of the word
   const owners = new Map<string, Map<string, string>>();
   for (const party of parties) {
+    // A hidden word is no name of a person (hiddenWords.ts): it is masked as one whole phrase, so a single word of it
+    // left elsewhere in the text ("the Vidyalaya bell") is never offered as the visible part of a name.
+    if (party.hidden === true) continue;
     for (const raw of [party.name, ...party.aliases]) {
       for (const match of (raw ?? '').matchAll(WORD_RUN)) {
         const word = match[0];

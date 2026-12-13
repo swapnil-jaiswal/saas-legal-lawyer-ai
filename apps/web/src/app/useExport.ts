@@ -52,6 +52,7 @@ export interface ExportState {
   onDocument(document: DocumentId): void;
   paperOptions: readonly { value: PaperSize; label: string }[];
   paperSize: PaperSize;
+  customPaper: { widthMm: number; heightMm: number } | null;
   onPaperSize(paper: PaperSize): void;
   gate: E.ExportGate;
   gateText(id: E.ExportGateItemId): string;
@@ -142,6 +143,12 @@ export const useExport = (o: ExportOptions): ExportState => {
   if (hindi !== null && pageValues.fontFamily !== undefined) {
     pageNotes.push(t('pages_draft.hindi_font', { font: hindi.complexScriptFont }));
   }
+
+  // The size the page values in force really print on, when it is one of the advocate's own. A named paper, or a custom
+  // value the lay-over dropped, says nothing here, so the paper control keeps showing the named size the file is on.
+  const customPaper = ownPaper?.size === 'custom' && !dropped.includes('paper')
+    ? { widthMm: ownPaper.widthMm, heightMm: ownPaper.heightMm }
+    : null;
 
   // The registry-defect list ships empty; an unreadable one is reported as no checks rather than invented.
   const defects = useMemo<readonly DefectCheck[]>(() => {
@@ -238,6 +245,7 @@ export const useExport = (o: ExportOptions): ExportState => {
     onDocument: o.onDocument,
     paperOptions,
     paperSize,
+    customPaper,
     onPaperSize: o.onPaperSize,
     gate,
     gateText,

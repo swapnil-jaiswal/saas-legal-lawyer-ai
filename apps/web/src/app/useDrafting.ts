@@ -353,7 +353,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     setPreviewStale(false);
     const basedOn = latest.current;
     const map = core.buildMaskMapFromParties(basedOn.parties);
-    if (map.entries.length === 0) {
+    if (map.entries.every((entry) => entry.hidden === true)) {
       setError(t(NO_REGISTER));
       return;
     }
@@ -427,7 +427,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     // are sent are still the bytes the advocate was shown.
     const currentMatter = latest.current;
     const map = core.buildMaskMapFromParties(currentMatter.parties);
-    if (map.entries.length === 0) {
+    if (map.entries.every((entry) => entry.hidden === true)) {
       setError(t(NO_REGISTER));
       return;
     }

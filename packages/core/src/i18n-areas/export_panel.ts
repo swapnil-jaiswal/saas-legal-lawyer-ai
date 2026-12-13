@@ -11,6 +11,9 @@ export const exportPanelWords: UiCatalogue = {
   'export_panel.document.petition': { en: 'Petition', hi: 'याचिका' },
   'export_panel.document.stay': { en: 'Stay application', hi: 'स्थगन आवेदन' },
   'export_panel.paper_size': { en: 'Paper size', hi: 'पेपर का आकार' },
+  // The paper the draft's own page values print on, shown first in the paper list. It is a size, not a choice of the
+  // list: picking a named size below is what changes the file.
+  'export_panel.own_paper': { en: 'Own size: {width} x {height} mm', hi: 'अपना आकार: {width} x {height} mm' },
 
   // The checks before the file is written, and the word each check ends with.
   'export_panel.checks_heading': { en: 'Before the file is written', hi: 'फ़ाइल लिखने से पहले' },
@@ -18,6 +21,31 @@ export const exportPanelWords: UiCatalogue = {
   'export_panel.status.pass': { en: 'Pass', hi: 'ठीक' },
   'export_panel.status.warn': { en: 'Warning', hi: 'चेतावनी' },
   'export_panel.status.block': { en: 'Blocked', hi: 'रुका हुआ' },
+
+  // What each check looks at, in the words a clerk reads: one name for every id the gate can report, so no row of
+  // the list is left without words. A name never repeats the id it is filed under.
+  'export_panel.check.citations': { en: 'Citations', hi: 'हवाले' },
+  'export_panel.check.sworn_basis': { en: 'Basis of sworn paragraphs', hi: 'शपथ वाले अनुच्छेदों का आधार' },
+  'export_panel.check.revision_missing': { en: 'Approved text of each section', hi: 'हर खंड का स्वीकृत पाठ' },
+  'export_panel.check.annexures': { en: 'Annexures', hi: 'अनुलग्नक' },
+  'export_panel.check.details_missing': { en: 'Case details', hi: 'मुकदमे की जानकारी' },
+  'export_panel.check.sections_missing': { en: 'Required sections', hi: 'ज़रूरी खंड' },
+  'export_panel.check.dates_unconfirmed': { en: 'Dates on the list', hi: 'सूची की तारीखें' },
+  'export_panel.check.dates_not_printed': { en: 'Dates in the text', hi: 'पाठ में तारीखें' },
+  'export_panel.check.format_unconfirmed': { en: 'Layout settings', hi: 'लेआउट सेटिंग' },
+  'export_panel.check.import_pending': { en: 'A file still being read', hi: 'अभी पढ़ी जा रही फ़ाइल' },
+  'export_panel.check.registry_defects': { en: 'Registry checklist', hi: 'रजिस्ट्री जाँच सूची' },
+  'export_panel.check.doctype_unknown': { en: 'Document type', hi: 'दस्तावेज़ का प्रकार' },
+  'export_panel.check.template_invalid': { en: 'Format of the file', hi: 'फ़ाइल का प्रारूप' },
+  'export_panel.check.refs_missing': { en: 'References to other paragraphs', hi: 'दूसरे अनुच्छेदों के संदर्भ' },
+  'export_panel.check.token_unknown': { en: 'Names in the text', hi: 'पाठ में नाम' },
+  'export_panel.check.placeholder_left': { en: 'Placeholders in the text', hi: 'पाठ में रिक्त चिह्न' },
+
+  // The rows of the checks that passed, counted and folded behind one quiet button. Two keys: English marks one and
+  // many on the noun, and a language that marks the number on the verb has its own line for one.
+  'export_panel.check_passed': { en: '1 check passed', hi: '1 जाँच ठीक मिली' },
+  'export_panel.checks_passed': { en: '{count} checks passed', hi: '{count} जाँचें ठीक मिलीं' },
+  'export_panel.passed_label': { en: 'Checks that passed', hi: 'जो जाँचें ठीक मिलीं' },
 
   // The name each list of places is read aloud as. The places themselves are labels from the matter, never words.
   'export_panel.places.citations': { en: 'Where each citation stands', hi: 'हर हवाले की स्थिति' },
@@ -34,16 +62,15 @@ export const exportPanelWords: UiCatalogue = {
     hi: 'जब तक ऊपर बताई रुकी हुई चीज़ें पूरी नहीं होतीं, तब तक फ़ाइल नहीं लिखी जा सकती। जब तक कोई जाँच रुकी है, कुछ भी सहेजा नहीं जाता।',
   },
 
-  // The values the format came with and nobody has checked yet.
+  // The values the format came with and nobody has checked yet: one sentence naming the layout, and the settings
+  // behind a quiet button, so no internal setting name is in sight until the advocate asks for it.
   'export_panel.unconfirmed_heading': { en: 'Not confirmed', hi: 'पुष्ट नहीं' },
-  'export_panel.template_revision': {
-    en: '{template_name}, revision {template_revision}',
-    hi: '{template_name}, संस्करण {template_revision}',
+  'export_panel.unconfirmed_sentence': {
+    en: 'The layout "{template_name}" (revision {template_revision}) has not been confirmed by an advocate yet. Check the printed file against your court\'s format.',
+    hi: 'लेआउट "{template_name}" (संस्करण {template_revision}) को अभी तक किसी अधिवक्ता ने पुष्ट नहीं किया है। छपी फ़ाइल को अपने न्यायालय के प्रारूप से मिलाकर जाँचें।',
   },
-  'export_panel.unconfirmed_note': {
-    en: 'These values come from the format and have not been checked yet. The file prints them as they are.',
-    hi: 'ये मान प्रारूप से आते हैं और अभी जाँचे नहीं गए हैं। फ़ाइल इन्हें जैसा है वैसा ही छापती है।',
-  },
+  'export_panel.show_layout_settings': { en: 'Show the {count} layout settings', hi: '{count} लेआउट सेटिंग दिखाएँ' },
+  'export_panel.hide_layout_settings': { en: 'Hide the layout settings', hi: 'लेआउट सेटिंग छिपाएँ' },
   'export_panel.unconfirmed_label': { en: 'Not confirmed values', hi: 'जो मान पुष्ट नहीं हैं' },
 
   // The index and the download.
@@ -56,6 +83,15 @@ export const exportPanelWords: UiCatalogue = {
   'export_panel.backup_first': { en: 'Back up first', hi: 'पहले बैकअप लें' },
   'export_panel.file_name_label': { en: 'File name:', hi: 'फ़ाइल का नाम:' },
   'export_panel.download_button': { en: 'Download', hi: 'डाउनलोड करें' },
+  // Why the one button of this panel is off, in a line directly under it that the button points at.
+  'export_panel.download_off_blocked': {
+    en: 'Download is off until the blocked points above are cleared.',
+    hi: 'ऊपर बताई रुकी हुई चीज़ें पूरी होने तक डाउनलोड बंद है।',
+  },
+  'export_panel.download_off_busy': {
+    en: 'The file is being made. Download is off until it is ready.',
+    hi: 'फ़ाइल बन रही है। तैयार होने तक डाउनलोड बंद है।',
+  },
   'export_panel.last_export': { en: 'Last export: {when}', hi: 'पिछला निर्यात: {when}' },
 
   // What the written file still needs, one line per kind, counted. Two keys: English counts one time and many

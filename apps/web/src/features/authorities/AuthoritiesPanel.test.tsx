@@ -99,4 +99,25 @@ describe('AuthoritiesPanel', () => {
     expect(p.onRemove).toHaveBeenCalledWith('a');
     expect(p.onRemove).toHaveBeenCalledTimes(1);
   });
+
+  // Version 1.5: one clear next step, and room above each heading a reader moves to.
+  it('marks Search as the one next step and leaves Add link, Add and Next page plain', async () => {
+    setup({ entries: [entry('a', 'found')] });
+    expect((screen.getByRole('button', { name: 'Search' }) as HTMLElement).className).toContain('btn-primary');
+    expect((screen.getByRole('button', { name: 'Add link' }) as HTMLElement).className).not.toContain('btn-primary');
+    await search();
+    const results = within(await screen.findByRole('list', { name: 'Search results' }));
+    expect((results.getByRole('button', { name: 'Add' }) as HTMLElement).className).not.toContain('btn-primary');
+    expect((screen.getByRole('button', { name: 'Next page' }) as HTMLElement).className).not.toContain('btn-primary');
+  });
+
+  it('gives the three headings of the panel twenty pixels of room above', async () => {
+    setup({ entries: [entry('a', 'found')] });
+    const room = (name: string): number =>
+      Number.parseFloat((screen.getByRole('heading', { name }) as HTMLElement).style.marginTop || '0');
+    expect(room('Add from a link')).toBeGreaterThanOrEqual(20);
+    expect(room('Authorities')).toBeGreaterThanOrEqual(20);
+    await search();
+    expect(room('Search results')).toBeGreaterThanOrEqual(20);
+  });
 });

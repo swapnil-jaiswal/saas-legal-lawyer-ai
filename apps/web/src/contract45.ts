@@ -54,6 +54,8 @@ export interface ExportWarningLine { code: D.ExportWarningCode; text: string; co
 
 export interface ExportPanelProps { documentId: M.DocumentId; onDocument(d: M.DocumentId): void;
   paperOptions: readonly { value: PaperSize; label: string }[]; paperSize: PaperSize; onPaperSize(p: PaperSize): void;
+  // Set when this draft prints on a paper size of its own: the paper control then shows that size, never a named one.
+  customPaper?: { widthMm: number; heightMm: number } | null;
   gate: E.ExportGate; gateText(id: E.ExportGateItemId): string; unconfirmed: readonly string[]; templateName: string;
   templateRevision: number; indexNote: string; fileNamePreview: string; busy: boolean; error: string | null;
   lastExportAt: IsoDateTime | null; exportWarnings: readonly ExportWarningLine[]; onExport(): void; onBackup(): void }

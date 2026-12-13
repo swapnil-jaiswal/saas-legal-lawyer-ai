@@ -109,10 +109,36 @@ button:disabled {
   cursor: not-allowed;
 }
 
+/* The one next step of a screen. At most one is in sight in each panel; every other button stays plain. */
+button.btn-primary,
 button[type='submit'] {
   background: var(--accent);
   border-color: var(--accent);
   color: #fff;
+}
+
+button.btn-primary:disabled {
+  background: #e7e3dc;
+  border-color: var(--line);
+  color: var(--ink-soft);
+}
+
+/* A control that folds a list away: plain text, so it never looks like the next step. */
+button.btn-quiet {
+  background: transparent;
+  border-color: transparent;
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+/* The chosen tab or view is filled, the same way everywhere. */
+[role='tab'][aria-selected='true'],
+button[aria-pressed='true'],
+button[aria-current='page'] {
+  background: #e3ecf6;
+  border-color: var(--accent);
+  color: var(--ink);
+  font-weight: 600;
 }
 
 input,
@@ -194,6 +220,8 @@ video {
   background: #fff4e5;
   border: 1px solid #e0c9a0;
   border-radius: 8px;
+  /* A draft's title can be one long run of letters; it wraps instead of widening the page. */
+  overflow-wrap: anywhere;
 }
 
 /* An opened draft, with the one control the list does not carry. */

@@ -32,7 +32,7 @@ export const runSection: RunSection = async (input, deps) => {
 
   // An empty register means no name can be masked, so the call is refused before anything is built.
   const map = core.buildMaskMapFromParties(matter.parties);
-  if (map.entries.length === 0) return failed('unmasked_name', NO_REGISTER, false);
+  if (map.entries.every((entry) => entry.hidden === true)) return failed('unmasked_name', NO_REGISTER, false);
 
   // The previewed body is the one that goes out, byte for byte; otherwise this runner builds its own.
   let outgoing = input.body;

@@ -3,13 +3,17 @@
 // buttons "Confirm and send", "Cancel", "Refresh preview" and, per suggested name, "Add <name> to register"; a list
 // named "Warnings" with one item per warning reading "Phone number" or "Aadhaar-like number" (never the digits);
 // unmasked hits make the text "Names not masked" appear. After "Add … to register" the preview is stale: "Confirm and
-// send" stays disabled until a new preview prop arrives.
+// send" stays disabled until a new preview prop arrives. Under the masked text a section "Hide another word" holds a
+// labelled box ("Word or name to hide") and "Hide it"; a selection in the masked text fills the box, a problem comes
+// back as one sentence in an alert, and a word hidden now is said in words. "Words you hid" offers "Show again" per
+// word, and "Places and offices found in the text" offers "Hide <name>" per place.
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ComponentType } from 'react';
 import type { MaskPreviewProps } from '../../contract';
 import type { MaskPreview as Preview } from '@arzi/core/masking';
+import type { HideProblem } from '@arzi/core/hiddenWords';
 import type { HideNamePartProps, NamedParty } from './MaskPreview';
 
 const modPath = './MaskPreview';
@@ -33,7 +37,8 @@ const QUIL: NamedParty = { id: 'pa', name: 'Zorvan Quillfeather', aliases: [] };
 
 function setup(over: Partial<MaskPreviewProps & HideNamePartProps> = {}) {
   const props: MaskPreviewProps & HideNamePartProps = { preview, suggestedNotInRegister: [], onConfirm: vi.fn(), onCancel: vi.fn(),
-    onAddName: vi.fn(), onRefresh: vi.fn(), visibleParts: [], parties: [], onHidePart: vi.fn(), ...over };
+    onAddName: vi.fn(), onRefresh: vi.fn(), visibleParts: [], parties: [], onHidePart: vi.fn(),
+    suggestedPlaces: [], hiddenWords: [], onHideWord: vi.fn(() => null), onShowWord: vi.fn(), ...over };
   const view = render(<MaskPreview {...props} />);
   return { props, view };
 }
@@ -98,7 +103,8 @@ describe('MaskPreview: a part of a name that is still visible', () => {
 
   it('draws nothing when every name is masked', () => {
     setup();
-    expect(screen.queryByRole('button', { name: /^Hide / })).toBeNull();
+    // The hide box's own "Hide it" is always there; no button names a word of a party.
+    expect(screen.queryByRole('button', { name: /^Hide (?!it$)/ })).toBeNull();
     expect(screen.queryByText(/still visible/)).toBeNull();
   });
 
@@ -141,7 +147,137 @@ describe('MaskPreview: a part of a name that is still visible', () => {
 
   it('names each word once even when a party has it twice', () => {
     setup({ visibleParts: [TAND, TAND, { partyId: 'pa', word: 'Quillfeather' }], parties: [MIREL, QUIL] });
-    expect(screen.getAllByRole('button', { name: /^Hide / })).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: /^Hide (?!it$)/ })).toHaveLength(2);
     expect(screen.getByText(/Parts of a party's names are still visible: Tandakar, Quillfeather\./)).toBeInTheDocument();
+  });
+});
+
+describe('MaskPreview: a word of their own to hide', () => {
+  const ZENT = 'Zentapur school';
+  const wordBox = () => screen.getByLabelText('Word or name to hide') as HTMLInputElement;
+  const hideIt = () => screen.getByRole('button', { name: 'Hide it' });
+  const maskedText = () => screen.getByRole('region', { name: 'Masked text' }).querySelector('pre') as HTMLElement;
+  // The box's own section, so its status is told apart from the one that says the preview is stale.
+  const hideBox = () => screen.getByRole('heading', { name: 'Hide another word' }).closest('section') as HTMLElement;
+  const said = () => within(hideBox()).getByRole('status').textContent;
+
+  it('holds one labelled box and one button under the masked text', () => {
+    setup();
+    expect(screen.getByRole('heading', { name: 'Hide another word' })).toBeInTheDocument();
+    expect(wordBox().value).toBe('');
+    expect(hideIt()).toBeInTheDocument();
+  });
+
+  it('fills the box from a selection in the masked text and presses nothing', () => {
+    const { props } = setup();
+    const chosen = `  ${tok1}\n  ${ZENT}  `;
+    const spy = vi.spyOn(window, 'getSelection').mockReturnValue({ toString: () => chosen } as unknown as Selection);
+    fireEvent.mouseUp(maskedText());
+    expect(wordBox().value).toBe(ZENT);
+    fireEvent.touchEnd(maskedText());
+    expect(wordBox().value).toBe(ZENT);
+    expect(props.onHideWord).not.toHaveBeenCalled();
+    spy.mockRestore();
+  });
+
+  it('leaves the box alone when the selection was only a token', () => {
+    setup();
+    const spy = vi.spyOn(window, 'getSelection').mockReturnValue({ toString: () => ` ${tok2} ` } as unknown as Selection);
+    fireEvent.mouseUp(maskedText());
+    expect(wordBox().value).toBe('');
+    spy.mockRestore();
+  });
+
+  it('says what stopped it, one sentence per problem, beside the box', async () => {
+    const cases: [HideProblem, string][] = [
+      ['too_short', 'A word to hide needs at least two letters.'],
+      ['common_word', 'That is a common word and hiding it would hide it everywhere in your text.'],
+      ['already_hidden', 'That word is already hidden.'],
+      ['looks_like_code', 'That looks like a number or a code, so hiding it would change figures in the text.'],
+    ];
+    for (const [problem, sentence] of cases) {
+      const onHideWord = vi.fn(() => problem);
+      const { view } = setup({ onHideWord });
+      await userEvent.type(wordBox(), 'Zentapur');
+      await userEvent.click(hideIt());
+      expect(onHideWord).toHaveBeenCalledWith('Zentapur');
+      expect(screen.getByRole('alert').textContent).toBe(sentence);
+      expect(wordBox().value).toBe('Zentapur'); // the words are kept, so they can be corrected
+      view.unmount();
+    }
+  });
+
+  it('says the word is hidden now, clears the box and keeps the focus in it', async () => {
+    const onHideWord = vi.fn(() => null);
+    setup({ onHideWord });
+    await userEvent.type(wordBox(), 'contact');
+    await userEvent.click(hideIt());
+    expect(onHideWord).toHaveBeenCalledWith('contact');
+    expect(wordBox().value).toBe('');
+    expect(said()).toBe('"contact" is hidden now.');
+    expect(document.activeElement).toBe(wordBox());
+  });
+
+  it('says plainly that a word the text does not hold is hidden all the same', async () => {
+    const onHideWord = vi.fn(() => null);
+    const { view } = setup({ onHideWord });
+    await userEvent.type(wordBox(), ZENT);
+    await userEvent.click(hideIt());
+    expect(said())
+      .toBe(`"${ZENT}" is hidden now. It was not found in this text, but it will be hidden wherever it appears.`);
+    // A word the text does hold is never given that sentence.
+    view.unmount();
+    setup({ onHideWord });
+    await userEvent.type(wordBox(), 'contact');
+    await userEvent.click(hideIt());
+    expect(said()).toBe('"contact" is hidden now.');
+  });
+
+  it('asks the text as typed, so a word that already stands inside a token is not called missing', async () => {
+    const holdsWord = vi.fn(() => true);
+    setup({ onHideWord: vi.fn(() => null), holdsWord });
+    await userEvent.type(wordBox(), ZENT);
+    await userEvent.click(hideIt());
+    expect(holdsWord).toHaveBeenCalledWith(ZENT);
+    expect(said()).toBe(`"${ZENT}" is hidden now.`);
+  });
+
+  it('is stale only until the new preview arrives, so no button is left blocked', async () => {
+    const onHideWord = vi.fn(() => null);
+    const { props, view } = setup({ onHideWord });
+    await userEvent.type(wordBox(), 'contact');
+    await userEvent.click(hideIt());
+    expect(confirmBtn()).toBeDisabled();
+    // The parent made the preview again: a new object, the same words, because the word it hid was not in this text.
+    view.rerender(<MaskPreview {...props} preview={{ ...preview }} />);
+    expect(screen.getByRole('button', { name: 'Confirm and send' })).toBeEnabled();
+  });
+
+  it('lists the words hidden so far and shows one again', async () => {
+    const onShowWord = vi.fn();
+    setup({ hiddenWords: [{ id: 'hw1', name: ZENT }], onShowWord });
+    expect(screen.getByRole('heading', { name: 'Words you hid' })).toBeInTheDocument();
+    expect(screen.getByText(ZENT)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: `Show again: ${ZENT}` }));
+    expect(onShowWord).toHaveBeenCalledWith('hw1');
+    expect(screen.getByRole('button', { name: 'Confirm and send' })).toBeDisabled();
+  });
+
+  it('offers the places and offices found in the text beside the names', async () => {
+    const onHideWord = vi.fn(() => null);
+    setup({ suggestedPlaces: [ZENT], suggestedNotInRegister: ['Mirel Tandakar'], onHideWord });
+    expect(screen.getByRole('heading', { name: 'Places and offices found in the text' })).toBeInTheDocument();
+    expect(screen.getByText('The model will see these as typed. Hide the ones that could point to your client.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: `Hide ${ZENT}` }));
+    expect(onHideWord).toHaveBeenCalledWith(ZENT);
+    // A name keeps its own button and is never mixed up with a place.
+    expect(screen.getByRole('button', { name: 'Add Mirel Tandakar to register' })).toBeInTheDocument();
+  });
+
+  it('keeps Confirm and send as the one next step and the other two plain', () => {
+    setup();
+    expect(confirmBtn().className).toContain('btn-primary');
+    expect(screen.getByRole('button', { name: 'Refresh preview' }).className).toContain('btn-quiet');
+    expect(screen.getByRole('button', { name: 'Cancel' }).className).toContain('btn-quiet');
   });
 });

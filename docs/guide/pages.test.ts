@@ -339,7 +339,6 @@ export const PAGES: readonly PageSpec[] = [
       'Special appeal',
       'Export',
       'Download',
-      'Not confirmed',
       'Entry',
       'Dates this document type asks for',
       'The app does not work out limitation. Check the limitation period and any delay yourself before you file.',

@@ -10,6 +10,7 @@ import type { AnnexureReference } from '@arzi/core/annexures';
 import type { AnnexureListProps } from '../../contract';
 import type { T } from '../../contractNext';
 import { useT } from '../../i18n/language';
+import { DateWords, dateBoxDescribedBy } from '../shared/DateWords';
 
 const listStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, maxWidth: '100%' };
 
@@ -73,6 +74,7 @@ interface AnnexureRowProps {
 
 const AnnexureRow = ({ annexure, canMoveUp, canMoveDown, onPatch, onMove, onRemove }: AnnexureRowProps) => {
   const fieldId = useId();
+  const dateId = `${fieldId}-date`;
   const t = useT();
 
   return (
@@ -93,16 +95,18 @@ const AnnexureRow = ({ annexure, canMoveUp, canMoveDown, onPatch, onMove, onRemo
       </div>
 
       <div style={fieldStyle}>
-        <label style={labelStyle} htmlFor={`${fieldId}-date`}>
+        <label style={labelStyle} htmlFor={dateId}>
           {t('annexures.list.date')}
         </label>
         <input
-          id={`${fieldId}-date`}
+          id={dateId}
           style={controlStyle}
           type="date"
           value={annexure.date ?? ''}
+          aria-describedby={dateBoxDescribedBy(dateId, annexure.date ?? '')}
           onChange={(event) => onPatch({ date: event.target.value || null })}
         />
+        <DateWords id={dateId} value={annexure.date ?? ''} />
       </div>
 
       <div style={checkRowStyle}>

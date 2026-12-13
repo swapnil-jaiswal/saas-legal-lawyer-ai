@@ -15,8 +15,9 @@
 //     newId(): string;           // ids for new drafts and restore conflict copies
 //   }
 // Labels chosen for this test: navigation "Main" with items "Due", "Drafts" and "Backup"; header button "Sign out";
-// the new-draft form uses "Title", radio "Legal" and button "Create draft"; opening a draft (its title button)
-// shows a button "Delete draft". SyncStatus is shown whenever a store is open.
+// the new-draft form uses "Title", radio "Legal" and button "Create draft"; opening a draft (its title button) shows
+// the draft's own page, whose one control is the button "Delete this draft", and the question it asks carries
+// "Delete draft". SyncStatus is shown whenever a store is open.
 // No store is opened before sign-in; a 503 upstream_unavailable from /v1/me shows a retry message and keeps the session.
 // Backup export and import use encryptBackup/decryptBackup from @arzi/core/backup on the open account's store;
 // a restored record goes through mergeDrafts and store.replaceIf, never store.put, and its conflict copy is stored.
@@ -239,10 +240,13 @@ describe('App', () => {
       renderApp({ auth: fakeAuth(sessionA).auth, store });
       await goTo('Drafts');
       await userEvent.click(await screen.findByRole('button', { name: 'Invented bail plea' }));
+      // One press asks the question; the delete is the second press.
+      await userEvent.click(await screen.findByRole('button', { name: 'Delete this draft' }));
       await userEvent.click(await screen.findByRole('button', { name: 'Delete draft' }));
       await vi.waitFor(() => expect(store.remove).toHaveBeenCalledWith('d1', { [DEVICE]: 1 }, DEVICE, NOW));
       await expect(store.remove.mock.results[0]?.value).resolves.toBe(true);
       expect(rows.get('d1')?.meta).toMatchObject({ deleted: true, versions: { [DEVICE]: 2 } });
+      // A deleted draft leaves the drafts view, which is where the advocate lands.
       await goTo('Drafts');
       await vi.waitFor(() => expect(screen.queryByText('Invented bail plea')).not.toBeInTheDocument());
     });
@@ -654,14 +658,14 @@ describe('App', () => {
   describe('session renewal', () => {
     const renewed = { ...sessionA, idToken: 'fake-renewed', expiresAtMs: sessionA.expiresAtMs + 3_600_000 };
 
-    /** Signed in, on Drafts, with d1 open and Drive connected. */
+    /** Signed in, on Drafts, with d1 open on its own page and a synced Drive session. */
     const openWorkspace = async (auth: GoogleAuth, openStore?: (key: string) => Promise<DraftStore>) => {
       const rendered = renderApp({ auth, store: fakeStore([record({})]).store, ...(openStore ? { openStore } : {}) });
       await goTo('Drafts');
       await userEvent.click(await screen.findByRole('button', { name: 'Invented bail plea' }));
-      await screen.findByRole('heading', { name: 'Open draft' });
+      // The open draft is the page in front: it carries the one control that deletes it.
+      await screen.findByRole('button', { name: 'Delete this draft' });
       rendered.sync.last().opts.onChange({ state: 'idle', lastSyncedAt: NOW, message: null });
-      await screen.findByRole('button', { name: 'Sync now' });
       return rendered;
     };
 
@@ -673,8 +677,12 @@ describe('App', () => {
       expect(openStore).toHaveBeenCalledTimes(1);
       expect(sync.started).toHaveLength(1);
       expect(sync.last().session.stop).not.toHaveBeenCalled();
-      expect(screen.getByRole('heading', { name: 'Drafts' })).toBeInTheDocument();
-      expect(screen.getByRole('heading', { name: 'Open draft' })).toBeInTheDocument();
+      // The draft is still the page in front.
+      expect(screen.getByRole('button', { name: 'Delete this draft' })).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Drafts' })).not.toBeInTheDocument();
+      // The view the advocate chose, with its Drive box, is kept behind it and comes back on one press.
+      await goTo('Drafts');
+      expect(await screen.findByRole('heading', { name: 'Drafts' })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Sync now' })).toBeInTheDocument();
     });
 
@@ -687,7 +695,8 @@ describe('App', () => {
       emit(sessionB);
       await vi.waitFor(() => expect(first.session.stop).toHaveBeenCalled());
       await vi.waitFor(() => expect(openStore).toHaveBeenCalledWith('sub-0002'));
-      await vi.waitFor(() => expect(screen.queryByRole('heading', { name: 'Open draft' })).not.toBeInTheDocument());
+      // The page of the draft that was open is gone with the account that owned it.
+      await vi.waitFor(() => expect(screen.queryByRole('button', { name: 'Delete this draft' })).not.toBeInTheDocument());
       expect(await screen.findByRole('button', { name: 'Connect Google Drive' })).toBeInTheDocument();
       expect(screen.queryByText('Invented bail plea')).not.toBeInTheDocument();
     });
@@ -763,10 +772,12 @@ describe('App', () => {
       renderApp({ auth: fakeAuth(sessionA).auth, store });
       await goTo('Drafts');
       await userEvent.click(await screen.findByRole('button', { name: 'Invented bail plea' }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Delete this draft' }));
       await userEvent.click(await screen.findByRole('button', { name: 'Delete draft' }));
       await expectStorageNotice();
       expect(rows.get('d1')?.meta.deleted).toBe(false);
-      expect(screen.getByRole('heading', { name: 'Open draft' })).toBeInTheDocument();
+      // The draft is still the page in front, so it can be asked about again.
+      expect(screen.getByRole('button', { name: 'Delete this draft' })).toBeInTheDocument();
     });
 
     it('reports a list that cannot be read on open, and Try again reads it again', async () => {
@@ -821,9 +832,10 @@ describe('App', () => {
     renderApp({ auth: fakeAuth(sessionA).auth, store });
     await goTo('Drafts');
     await userEvent.click(await screen.findByRole('button', { name: 'Invented bail plea' }));
-    await screen.findByRole('heading', { name: 'Open draft' });
+    await screen.findByRole('button', { name: 'Delete this draft' });
     // A sync or another tab saves d1 while the advocate looks at the old version.
     rows.set('d1', record({ title: 'Invented changed elsewhere', versions: { [DEVICE]: 1, 'device-other': 1 }, revision: 2 }));
+    await userEvent.click(screen.getByRole('button', { name: 'Delete this draft' }));
     await userEvent.click(screen.getByRole('button', { name: 'Delete draft' }));
     expect(await screen.findByText(/delete again/i)).toBeInTheDocument();
     // The delete went to the store with the versions the advocate saw, and the store refused it.
@@ -831,6 +843,8 @@ describe('App', () => {
     await expect(store.remove.mock.results[0]?.value).resolves.toBe(false);
     expect(rows.get('d1')?.meta.deleted).toBe(false);
     expect((await screen.findAllByText('Invented changed elsewhere')).length).toBeGreaterThan(0);
+    // The refused delete leaves the page on the draft, so the newer draft can be read and deleted again.
+    await userEvent.click(screen.getByRole('button', { name: 'Delete this draft' }));
     await userEvent.click(screen.getByRole('button', { name: 'Delete draft' }));
     await vi.waitFor(() => expect(rows.get('d1')?.meta.deleted).toBe(true));
     expect(store.remove).toHaveBeenLastCalledWith('d1', { [DEVICE]: 1, 'device-other': 1 }, DEVICE, NOW);
@@ -841,13 +855,14 @@ describe('App', () => {
     renderApp({ auth: fakeAuth(sessionA).auth, store });
     await goTo('Drafts');
     await userEvent.click(await screen.findByRole('button', { name: 'Invented bail plea' }));
-    await screen.findByRole('heading', { name: 'Open draft' });
+    await screen.findByRole('button', { name: 'Delete this draft' });
     // The other tab's edit lands between any read App makes and the store's own check.
     const base = store.remove.getMockImplementation();
     store.remove.mockImplementationOnce(async (id, expected, device, now) => {
       rows.set('d1', record({ title: 'Invented edit in another tab', versions: { [DEVICE]: 2 }, revision: 2 }));
       return (await base?.(id, expected, device, now)) ?? false;
     });
+    await userEvent.click(screen.getByRole('button', { name: 'Delete this draft' }));
     await userEvent.click(screen.getByRole('button', { name: 'Delete draft' }));
     expect(await screen.findByText(/delete again/i)).toBeInTheDocument();
     expect(rows.get('d1')?.meta.deleted).toBe(false);

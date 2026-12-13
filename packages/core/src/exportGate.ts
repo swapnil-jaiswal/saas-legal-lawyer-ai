@@ -13,6 +13,7 @@ import { definitionFor, printsListOfDates, requiredSectionsFor, sectionHasText }
 import { DETAIL_LABELS, PRINTED_ROLES, asRead, holdsPlaceholder, holdsWrittenDate, printedTexts, readings,
   unconfirmedChronology } from './printedTexts';
 import { isIsoDate } from './drafts';
+import { realParties } from './hiddenWords';
 
 // The order the panel shows and the order blockedBy is reported in.
 const ITEM_ORDER: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures',
@@ -169,9 +170,11 @@ function annexureGaps(report: AnnexureReport): { gap: boolean; detail: string[] 
 }
 
 // What the file will print as a blank: a detail left empty, a side the cause title has no party for, and how many
-// parties have a role the cause title does not print. The count is a number; no name is ever listed.
+// parties have a role the cause title does not print. The count is a number; no name is ever listed. A hidden word is
+// no party and is never counted (hiddenWords.ts).
 function detailGaps(m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null): string[] {
   const typed = m.caseDetails ?? {};
+  const real = realParties(m.parties);
   const detail: string[] = [];
   for (const { field, label } of DETAIL_LABELS) {
     const value = typed[field];
@@ -182,10 +185,10 @@ function detailGaps(m: MatterBodyV1, document: DocumentId, template: CourtTempla
   if (document === 'stay' && holdsPlaceholder(template?.parts?.stayTitle, 'application_number')
     && asRead(typed.applicationNumber ?? '').trim() === '') detail.push('stay application number');
   const named = (role: MatterBodyV1['parties'][number]['role']): boolean =>
-    m.parties.some((party) => party.role === role && party.name.trim() !== '');
+    real.some((party) => party.role === role && party.name.trim() !== '');
   if (!named('petitioner')) detail.push('petitioner');
   if (!named('respondent')) detail.push('respondent');
-  const unprinted = m.parties.filter((party) => !PRINTED_ROLES.includes(party.role)).length;
+  const unprinted = real.filter((party) => !PRINTED_ROLES.includes(party.role)).length;
   if (unprinted > 0) detail.push(`${String(unprinted)} ${unprinted === 1 ? 'party' : 'parties'} whose role is not printed`);
   return detail;
 }

@@ -110,10 +110,10 @@ export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasPa
         </button>
         <button
           type="button"
+          className="btn-primary"
           onClick={onSubmit}
           disabled={!canSend}
           aria-describedby={describedBy === '' ? undefined : describedBy}
-          style={{ fontWeight: 600 }}
         >
           {t('facts.send')}
         </button>

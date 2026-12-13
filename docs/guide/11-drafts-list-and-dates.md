@@ -32,15 +32,19 @@ Under the title of each draft are five fields, and a change is saved as you make
 - "Next date": the next date in the matter, such as a listing date.
 - "Note": one short line of your own, such as the stage the matter has reached.
 
+Every date box shows its date in words below it, such as 4 March 2026, so a day and a month cannot be mixed up.
+
 None of these is read by the draft. They are for you and for the calendar in your head.
 
 ## Opening and closing
 
-Press a title to open the draft. The workspace opens on the "Entry" tab, with "Close" at the top left of the work area.
+Press a title to open the draft. The open draft then has the page to itself, starting on the "Entry" tab, with "Back to drafts" at the top.
 
-A press on "Close" saves first. If the last change could not be saved, the app keeps the draft open and says "Your last change was not saved. The draft is still open.". It then offers "Try again" and "Close without saving the last change".
+You can look at another view without closing the draft. A bar at the top then names the draft that is still open, and "Back to the draft" returns you to it. Nothing you typed is lost.
 
-Below the list, the open draft is named under the heading "Open draft", with a "Delete draft" button. A deleted draft leaves the list, and the "Due" view with it.
+A press on "Back to drafts" saves first. If the last change could not be saved, the app keeps the draft open and says "Your last change was not saved. The draft is still open.". It then offers "Try again" and "Close without saving the last change".
+
+At the foot of the open draft is "Delete this draft". The app asks once more: "Delete draft" deletes it and "Keep it" goes back. A deleted draft leaves the list, and the "Due" view with it.
 
 Deleting is the one step that cannot be undone in the app. A backup taken before the deletion can bring the draft back.
 

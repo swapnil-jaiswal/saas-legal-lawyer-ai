@@ -77,6 +77,8 @@ const walkTo = async (page: Page, name: RegExp, opts: { key?: 'Tab' | 'Shift+Tab
 
 /** Signs in with the keyboard only: the fake Google button is the first stop and Enter opens the account. */
 const signInByKeyboard = async (page: Page): Promise<void> => {
+  // The button is drawn once the sign-in script has answered; a Tab pressed before that has nowhere to go.
+  await expect(page.getByRole('button', { name: 'Sign in with Google (test)' })).toBeVisible();
   await walkTo(page, /^button "Sign in with Google \(test\)"$/, { max: 5 });
   await page.keyboard.press('Enter');
   await expect(page.getByText(/of 10 drafts/)).toBeVisible();
@@ -443,7 +445,7 @@ test('the tracker over three drafts: a filter, a clear, the week and an open fro
     await page.getByRole('region', { name: 'Case details' }).getByLabel('Court', { exact: true }).fill(draft.court);
     await expect.poll(() => storedDrafts(page), { message: `the court of ${draft.title} is stored` })
       .toContain(draft.court);
-    await page.getByRole('button', { name: 'Close' }).click();
+    await page.getByRole('button', { name: 'Back to drafts' }).click();
   }
 
   // The due dates are the version 1 row's own fields, on the list the drafts view opens with. A row is found by its

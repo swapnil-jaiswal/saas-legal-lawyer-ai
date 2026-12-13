@@ -9,6 +9,7 @@ import type { FactsAndDatesProps } from '../../contract';
 import type { ChronologyEntry, Contradiction, Fact, SectionId } from '@arzi/core/matter';
 import { contradictionIn } from '../../i18n/contradictions';
 import { useT } from '../../i18n/language';
+import { DateWords, dateBoxDescribedBy } from '../shared/DateWords';
 
 /** Ids for rows the advocate adds here; the workspace may replace them on save. */
 let added = 0;
@@ -28,6 +29,7 @@ const quote: CSSProperties = { margin: 0, paddingLeft: '0.5rem', borderLeft: '3p
   overflowWrap: 'anywhere', fontSize: '0.9em' };
 const marker: CSSProperties = { margin: 0, overflowWrap: 'anywhere', fontWeight: 600 };
 const buttons: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: '0.4rem', alignItems: 'center' };
+const count: CSSProperties = { margin: '0 0 0.5rem', color: '#475467' };
 
 const contains = (ids: readonly string[], id: string): boolean => ids.includes(id);
 
@@ -40,6 +42,15 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
   const factsLabelId = useId();
   const datesLabelId = useId();
   const t = useT();
+
+  // The count of facts confirmed, in one line above the list. One fact is said in words, not counted; a screen with
+  // no fact at all has nothing to count, and the words that say the list is empty stand there already.
+  const confirmedFacts = facts.filter((fact) => fact.status === 'confirmed').length;
+  const countLine = facts.length === 0
+    ? null
+    : facts.length === 1
+      ? t(confirmedFacts === 1 ? 'facts.count_one_confirmed' : 'facts.count_one_unconfirmed')
+      : t('facts.count', { confirmed: confirmedFacts, total: facts.length });
 
   /** A contradiction marks a row only when it names both the section and the row id. */
   const marksFor = (section: SectionId, id: string): Contradiction[] =>
@@ -69,6 +80,7 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
     <div style={stack}>
       <section aria-labelledby={factsLabelId}>
         <h3 id={factsLabelId}>{t('facts.heading')}</h3>
+        {countLine === null ? null : <p style={count}>{countLine}</p>}
         <ul aria-labelledby={factsLabelId} style={list}>
           {facts.map((fact, index) => {
             const textId = `${factsLabelId}-fact-${index}`;
@@ -137,10 +149,12 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
                       type="date"
                       style={field}
                       value={entry.date ?? ''}
+                      aria-describedby={dateBoxDescribedBy(dateId, entry.date ?? '')}
                       onChange={(event) =>
                         editEntry(entry.id, { date: event.target.value === '' ? null : event.target.value })
                       }
                     />
+                    <DateWords id={dateId} value={entry.date ?? ''} />
                   </div>
                 </div>
                 <label htmlFor={eventId}>{t('facts.event_label')}</label>

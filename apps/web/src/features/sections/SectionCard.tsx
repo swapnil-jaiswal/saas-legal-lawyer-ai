@@ -70,7 +70,7 @@ const paragraphBodyStyle: CSSProperties = {
 
 const fieldStyle: CSSProperties = { marginBottom: 8, minWidth: 0, maxWidth: '100%' };
 
-const labelStyle: CSSProperties = { display: 'block', fontSize: 13, marginBottom: 4 };
+const labelStyle: CSSProperties = { display: 'block', fontSize: 14, marginBottom: 4 };
 
 const controlStyle: CSSProperties = {
   boxSizing: 'border-box',
@@ -138,6 +138,40 @@ export const SectionCard = ({
   const current: SectionRevision | null = revisionInForce(draft);
   const withoutBasis = asksBasis && current !== null ? current.paragraphs.filter((p) => p.basis === null).length : 0;
 
+  // Version 1.5: one clear next step in the card. Generate while the section has no draft; Approve while it has one that
+  // is not approved (a stale draft counts as unapproved, as this card always counted it); none once it is approved.
+  const primary: 'generate' | 'approve' | null = draft === undefined ? 'generate' : approved ? null : 'approve';
+
+  // The hint on why a basis is asked, and the set-all control. On the facts they are read before the paragraphs, so a
+  // reader meets the reason first; every other sworn section keeps them under its paragraphs, as before.
+  const basisAll = withoutBasis > 0 ? (
+    <div style={fieldStyle}>
+      {spec.id === 'facts' ? <p style={emptyStyle}>{t('sections.facts_basis_hint')}</p> : null}
+      {withoutBasis > 1 ? (
+        <>
+          <label style={labelStyle} htmlFor={`${fieldId}-basis-all`}>
+            {t('sections.basis_set_all')}
+          </label>
+          <select
+            id={`${fieldId}-basis-all`}
+            style={controlStyle}
+            value=""
+            onChange={(event) => {
+              if (event.target.value !== '') onSetBasis(null, event.target.value as Basis);
+            }}
+          >
+            <option value="">{t('sections.basis_choose')}</option>
+            {basisOptions.map((option) => (
+              <option key={option.value} value={option.value}>
+                {t(option.labelKey)}
+              </option>
+            ))}
+          </select>
+        </>
+      ) : null}
+    </div>
+  ) : null;
+
   return (
     <section aria-label={titleInLang(t, spec.title)} style={cardStyle}>
       <div style={headerStyle}>
@@ -151,75 +185,53 @@ export const SectionCard = ({
       </div>
 
       {draft === undefined ? (
-        <p style={emptyStyle}>{t('sections.no_draft')}</p>
+        // A section the model never writes (the cause title, the list of dates) says where it does come from instead.
+        <p style={emptyStyle}>{canGenerate ? t('sections.no_draft') : t('sections.app_fills_in')}</p>
       ) : (
-        <ul style={paragraphListStyle}>
-          {current === null
-            ? null
-            : current.paragraphs.map((paragraph) => (
-                <li key={paragraph.id} style={paragraphStyle}>
-                  <div style={paragraphTextStyle}>
-                    {labels.has(paragraph.id) ? (
-                      <span style={paragraphLabelStyle}>{labels.get(paragraph.id)}</span>
-                    ) : null}
-                    <span style={paragraphBodyStyle}>{render(paragraph.text)}</span>
-                  </div>
-                  {asksBasis ? (
-                    <div style={{ ...fieldStyle, marginTop: 6 }}>
-                      <label style={labelStyle} htmlFor={`${fieldId}-basis-${paragraph.id}`}>
-                        {t('sections.basis')}
-                      </label>
-                      <select
-                        id={`${fieldId}-basis-${paragraph.id}`}
-                        style={controlStyle}
-                        value={paragraph.basis ?? ''}
-                        onChange={(event) => onSetBasis(paragraph.id, event.target.value as Basis)}
-                      >
-                        <option value="">{t('sections.basis_not_set')}</option>
-                        {basisOptions.map((option) => (
-                          <option key={option.value} value={option.value}>
-                            {t(option.labelKey)}
-                          </option>
-                        ))}
-                      </select>
+        <>
+          {spec.id === 'facts' ? basisAll : null}
+          <ul style={paragraphListStyle}>
+            {current === null
+              ? null
+              : current.paragraphs.map((paragraph) => (
+                  <li key={paragraph.id} style={paragraphStyle}>
+                    <div style={paragraphTextStyle}>
+                      {labels.has(paragraph.id) ? (
+                        <span style={paragraphLabelStyle}>{labels.get(paragraph.id)}</span>
+                      ) : null}
+                      <span style={paragraphBodyStyle}>{render(paragraph.text)}</span>
                     </div>
-                  ) : null}
-                </li>
-              ))}
-        </ul>
+                    {asksBasis ? (
+                      <div style={{ ...fieldStyle, marginTop: 6 }}>
+                        <label style={labelStyle} htmlFor={`${fieldId}-basis-${paragraph.id}`}>
+                          {t('sections.basis')}
+                        </label>
+                        <select
+                          id={`${fieldId}-basis-${paragraph.id}`}
+                          style={controlStyle}
+                          value={paragraph.basis ?? ''}
+                          onChange={(event) => onSetBasis(paragraph.id, event.target.value as Basis)}
+                        >
+                          <option value="">{t('sections.basis_not_set')}</option>
+                          {basisOptions.map((option) => (
+                            <option key={option.value} value={option.value}>
+                              {t(option.labelKey)}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    ) : null}
+                  </li>
+                ))}
+          </ul>
+        </>
       )}
 
-      {withoutBasis > 0 ? (
-        <div style={fieldStyle}>
-          {spec.id === 'facts' ? <p style={emptyStyle}>{t('sections.facts_basis_hint')}</p> : null}
-          {withoutBasis > 1 ? (
-            <>
-              <label style={labelStyle} htmlFor={`${fieldId}-basis-all`}>
-                {t('sections.basis_set_all')}
-              </label>
-              <select
-                id={`${fieldId}-basis-all`}
-                style={controlStyle}
-                value=""
-                onChange={(event) => {
-                  if (event.target.value !== '') onSetBasis(null, event.target.value as Basis);
-                }}
-              >
-                <option value="">{t('sections.basis_choose')}</option>
-                {basisOptions.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {t(option.labelKey)}
-                  </option>
-                ))}
-              </select>
-            </>
-          ) : null}
-        </div>
-      ) : null}
+      {spec.id === 'facts' ? null : basisAll}
 
       {canGenerate ? (
         <div style={buttonRowStyle}>
-          <button type="button" onClick={onGenerate} disabled={busy}>
+          <button type="button" className={primary === 'generate' ? 'btn-primary' : undefined} onClick={onGenerate} disabled={busy}>
             {t('sections.generate')}
           </button>
         </div>
@@ -266,7 +278,8 @@ export const SectionCard = ({
             >
               {t('sections.revise')}
             </button>
-            <button type="button" onClick={onApprove} disabled={busy}>
+            <button type="button" onClick={onApprove} disabled={busy}
+              className={primary === 'approve' ? 'btn-primary' : undefined}>
               {approved ? t('sections.approved') : t('sections.approve')}
             </button>
           </div>

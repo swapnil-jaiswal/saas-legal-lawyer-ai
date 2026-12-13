@@ -10,7 +10,7 @@
 //                                      // createIkClient), every body made by buildOutgoing
 //     now(): IsoDateTime; newId(): string;
 //     onRelayCall(): void;             // after every finished /v1/model or /v1/ik call: App refreshes /v1/me
-//     onClose(): void;                 // the "Close" button; pending edits are flushed first
+//     onClose(): void;                 // the "Back to drafts" button; pending edits are flushed first
 //   }
 // Everything else is the REAL joined code: runExtract, runSection, runChecks, the core functions, the screens and a
 // memory-only judgment cache made per workspace. Tabs (role tab): "Entry", "Preview", "Sections", "Questions",
@@ -20,6 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { DraftRecord } from '@arzi/core/types';
 import type { MatterBodyV1, Party } from '@arzi/core/matter';
+import { buildMaskMapFromParties } from '@arzi/core/masking';
 import { DEFAULT_TEMPLATE, type CourtTemplate } from '@arzi/core/template';
 import { emptyMatter } from '@arzi/core/matterOps';
 import { contextText, propositionFor, sha256Hex } from '@arzi/core/checks';
@@ -177,7 +178,7 @@ describe('MatterWorkspace: opening and autosave', () => {
     expect(bodyOf(rows)?.bareFacts).toBe('typed then hidden');
 
     fireEvent.change(bareFacts(), { target: { value: 'typed then closed' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back to drafts' }));
     await tick(10);
     expect(bodyOf(rows)?.bareFacts).toBe('typed then closed');
     expect(onClose).toHaveBeenCalled();
@@ -481,6 +482,43 @@ describe('MatterWorkspace: authorities and the download gate', () => {
     }
   }, 40_000);
 
+  it('sends no support check that began before another device hid a word in its sentence', async () => {
+    cleanup();
+    const place = 'Zentapur school';
+    const stored = await authMatterFor(`The order of the ${place} is void for want of notice. {{cite:a1#ps1}}`);
+    const fake = fakeStore([record({ id: 'd1' }, stored)]);
+    const f = ikFetch();
+    const view = (storedVersions: string) => (
+      <MatterWorkspace draftId="d1" store={fake.store} storedVersions={storedVersions} deviceId={DEVICE} templates={[DEFAULT_TEMPLATE]}
+        relayBaseUrl="https://relay.example.com" getIdToken={() => 'fake-id-token'} accountKey="sub-0001" fetchImpl={f.impl}
+        now={() => NOW} newId={() => `id-${++idn}`} onRelayCall={() => undefined} onClose={() => undefined} />
+    );
+    const { rerender } = render(view('1'));
+    await openAuthorities();
+    const press = await screen.findByRole('button', { name: 'Check support' });
+    await waitFor(() => expect((press as HTMLButtonElement).disabled).toBe(false));
+    // The run takes its names when it begins and then reads the passage's fingerprint; it is held there.
+    let open = (): void => undefined;
+    const wait = new Promise<void>((done) => { open = done; });
+    const digest = crypto.subtle.digest.bind(crypto.subtle);
+    const held = vi.spyOn(crypto.subtle, 'digest').mockImplementation(async (...args) => { await wait; return digest(...args); });
+    try {
+      await act(async () => { fireEvent.click(press); await new Promise((done) => setTimeout(done, 50)); });
+      expect(held).toHaveBeenCalled();
+      // A sync stores a register that hides the place, and the editor takes it up while the run waits.
+      const row = fake.rows.get('d1')!;
+      fake.rows.set('d1', { ...row, meta: { ...row.meta, versions: { ...row.meta.versions, other: 1 } },
+        body: { ...stored, parties: [...parties, { id: 'h9', role: 'other_person', order: 3, name: place, aliases: [], description: '', hidden: true }] } as unknown as DraftRecord['body'] });
+      rerender(view('2'));
+      await act(async () => { await new Promise((done) => setTimeout(done, 200)); });
+      await act(async () => { open(); await new Promise((done) => setTimeout(done, 500)); });
+    } finally {
+      held.mockRestore();
+    }
+    expect(f.calls.filter((call) => call.url.endsWith('/v1/model'))).toHaveLength(0);
+    for (const call of f.calls) expect(call.body).not.toContain('Zentapur');
+  });
+
   it('lapses the confirmation when one word of that sentence changes', async () => {
     cleanup();
     const confirmed = 'The order is void for want of notice. {{cite:a1#ps1}}';
@@ -706,8 +744,8 @@ describe('MatterWorkspace: export and import (stage 4)', () => {
   it('exports a .docx from the draft template: labels and cross references agree, the file name stays local, no relay call', async () => {
     const { f } = await open(exportable());
     await goTab('Export');
-    // the template shown is the draft's own (made-up) one, with its revision
-    expect(pageText()).toContain('Zeta format (made up), revision 7');
+    // the template shown is the draft's own (made-up) one, with its revision, in the one sentence on the layout
+    expect(pageText()).toContain('The layout "Zeta format (made up)" (revision 7) has not been confirmed by an advocate yet.');
     const fileName = exportFileName('Invented writ', 'petition', NOW.slice(0, 10));
     expect(pageText()).toContain(fileName);
     expect(downloadButton().disabled).toBe(false);
@@ -1209,5 +1247,140 @@ describe('the number of an annexure that was removed', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Add annexure' }));
     await waitFor(() => expect(bodyOf(rows)?.annexures.map((a) => a.label))
       .toEqual(['Annexure No. 1', 'Annexure No. 2', 'Annexure No. 4']), { timeout: 4000 });
+  });
+});
+
+// A word the advocate hides lives in the register with hidden: true, so the one mask map covers it on every path. It is
+// never a party: the register, the preview notice and the send preview are all given the real parties only. Every
+// hidden word here is made through the preview, as the advocate makes it.
+describe('MatterWorkspace: a word the advocate hides', () => {
+  const ZENT = 'Zentapur school';
+  const text = `${NAME_A} met ${NAME_B} at the ${ZENT}.`;
+
+  const openWith = async (body: MatterBodyV1) => {
+    const fake = fakeStore([record({ id: 'd1' }, body)]);
+    mount({ store: fake.store });
+    await waitFor(() => expect(bareFacts()).toBeTruthy(), { timeout: 5000 });
+    return fake;
+  };
+  // The register's own rows: the name box of each party, never the hidden words.
+  const nameInputs = (): HTMLInputElement[] =>
+    screen.queryAllByLabelText('Name', { exact: true }) as HTMLInputElement[];
+  const saved = async (rows: Map<string, DraftRecord>) => {
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1300)); });
+    return bodyOf(rows)?.parties ?? [];
+  };
+  const goTab = (name: string) => fireEvent.click(screen.getByRole('tab', { name }));
+  // The one place the text names is offered under the preview; hiding it is the advocate's own press.
+  const hidePlace = async (body: MatterBodyV1 = matter({ bareFacts: text })) => {
+    const fake = await openWith(body);
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(screen.getByRole('region', { name: 'Masked text' }).textContent).toContain(ZENT);
+    fireEvent.click(screen.getByRole('button', { name: `Hide ${ZENT}` }));
+    return fake;
+  };
+
+  it('never draws a hidden word in the party register', async () => {
+    await hidePlace();
+    goTab('Entry');
+    expect(nameInputs().map((input) => input.value)).toEqual([NAME_A, NAME_B]);
+    expect(screen.queryByDisplayValue(ZENT)).toBeNull();
+  });
+
+  it('keeps the hidden words when the register is edited', async () => {
+    const { rows } = await hidePlace();
+    goTab('Entry');
+    const first = nameInputs()[0]!;
+    fireEvent.change(first, { target: { value: 'Zorvan Quillfeather Rao' } });
+    fireEvent.blur(first);
+    const parties2 = await saved(rows);
+    expect(parties2.map((party) => party.name)).toEqual(['Zorvan Quillfeather Rao', NAME_B, ZENT]);
+    expect(parties2.filter((party) => party.hidden === true)).toHaveLength(1);
+    expect(parties2.map((party) => party.order)).toEqual([1, 2, 3]);
+  });
+
+  it('keeps them when every party is removed from the register', async () => {
+    const { rows } = await hidePlace();
+    goTab('Entry');
+    fireEvent.click(within(nameInputs()[0]!.closest('li') as HTMLElement).getByRole('button', { name: 'Remove' }));
+    fireEvent.click(within(nameInputs()[0]!.closest('li') as HTMLElement).getByRole('button', { name: 'Remove' }));
+    expect(nameInputs()).toHaveLength(0);
+    const parties2 = await saved(rows);
+    expect(parties2.map((party) => party.name)).toEqual([ZENT]);
+    expect(parties2[0]?.hidden).toBe(true);
+  });
+
+  it('hides a place from the preview, keeps it in the register and shows it again', async () => {
+    const { rows } = await hidePlace();
+    const masked = screen.getByRole('region', { name: 'Masked text' }).textContent ?? '';
+    expect(masked).not.toContain('Zentapur');
+    expect(masked).toContain('[[PARTY_3]]');
+    // The preview was made again, so the one next step is open again at once.
+    expect((screen.getByRole('button', { name: 'Confirm and send' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.getByRole('button', { name: `Show again: ${ZENT}` })).toBeTruthy();
+
+    const hiddenParties = await saved(rows);
+    expect(hiddenParties.map((party) => [party.name, party.hidden === true]))
+      .toEqual([[NAME_A, false], [NAME_B, false], [ZENT, true]]);
+
+    fireEvent.click(screen.getByRole('button', { name: `Show again: ${ZENT}` }));
+    expect(screen.getByRole('region', { name: 'Masked text' }).textContent).toContain(ZENT);
+    expect(screen.queryByRole('button', { name: `Show again: ${ZENT}` })).toBeNull();
+    expect(await saved(rows)).toHaveLength(2);
+  });
+
+  it('sends nothing made before a word was hidden on another device, even before this editor heard of it', async () => {
+    const fake = fakeStore([record({ id: 'd1' }, matter({ bareFacts: text }))]);
+    let sent = 0;
+    const inner = fakeFetch(() => ({ status: 500, json: errorBody('internal') })).impl;
+    mount({ store: fake.store, fetchImpl: ((...args: Parameters<typeof fetch>) => { sent += 1; return inner(...args); }) as typeof fetch });
+    await waitFor(() => expect(bareFacts()).toBeTruthy(), { timeout: 5000 });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(screen.getByRole('region', { name: 'Masked text' }).textContent).toContain(ZENT);
+    // The other device's record lands in the store. No sync notice reaches this editor.
+    const row = [...fake.rows.values()][0]!;
+    const body = row.body as unknown as MatterBodyV1;
+    fake.rows.set(row.meta.id, { ...row, meta: { ...row.meta, versions: { ...row.meta.versions, other: 1 } },
+      body: { ...body, parties: [...parties, { id: 'h9', role: 'other_person', order: 3, name: ZENT, aliases: [], description: '', hidden: true }] } as unknown as DraftRecord['body'] });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' })); await new Promise((done) => setTimeout(done, 60)); });
+    expect(sent).toBe(0);
+    expect(await screen.findByText(/^Nothing was sent\. Names or hidden words were changed/)).toBeTruthy();
+    // The stored register is on the screen now, so the next press sends the word hidden.
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Masked text' }).textContent).not.toContain(ZENT));
+  });
+
+  it('gives a name added from the text an order number of its own', async () => {
+    // One party is registered: the name the text holds is offered, and it must not take a number a party has.
+    const { rows } = await hidePlace(matter({ parties: [parties[1]!], bareFacts: text }));
+    fireEvent.click(screen.getByRole('button', { name: `Add ${NAME_A} to register` }));
+    const parties2 = await saved(rows);
+    expect(parties2.map((party) => party.name)).toEqual([NAME_B, NAME_A, ZENT]);
+    expect(new Set(parties2.map((party) => party.order)).size).toBe(3);
+    // The party keeps its own number, and the others come after it.
+    expect(parties2.map((party) => party.order)).toEqual([2, 3, 4]);
+    expect(parties2.filter((party) => party.hidden === true)).toHaveLength(1);
+  });
+
+  it('gives it one when the stored numbers are not 1..n', async () => {
+    // A stored register numbered 1 and 3: counting the parties would give the new name a number that is taken.
+    const { rows } = await openWith(matter({
+      parties: [{ ...parties[0]!, name: 'Rovan Tandakar', order: 1 }, { ...parties[1]!, order: 3 }],
+      bareFacts: `${NAME_A} signed the order.`,
+    }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    fireEvent.click(screen.getByRole('button', { name: `Add ${NAME_A} to register` }));
+    const parties2 = await saved(rows);
+    expect(parties2.map((party) => party.order)).toEqual([1, 3, 4]);
+    expect(parties2.map((party) => party.name)).toEqual(['Rovan Tandakar', NAME_B, NAME_A]);
+  });
+
+  it('leaves every party its token when a word is hidden and shown again, whatever order the register is stored in', async () => {
+    const stored = [parties[1]!, parties[0]!];   // respondent (2) stored before petitioner (1)
+    const before = buildMaskMapFromParties(stored).entries;
+    const { rows } = await hidePlace(matter({ parties: stored, bareFacts: text }));
+    const tokens = (list: Party[]) => buildMaskMapFromParties(list).entries.filter((entry) => entry.hidden !== true);
+    expect(tokens(await saved(rows))).toEqual(before);
+    fireEvent.click(screen.getByRole('button', { name: `Show again: ${ZENT}` }));
+    expect(tokens(await saved(rows))).toEqual(before);
   });
 });

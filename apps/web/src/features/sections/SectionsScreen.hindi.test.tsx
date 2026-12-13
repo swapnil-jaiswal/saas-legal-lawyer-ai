@@ -63,7 +63,7 @@ describe('SectionsScreen in Hindi', () => {
     expect(groundsCard.getByRole('textbox', { name: 'संस्करण के लिए निर्देश' })).toBeInTheDocument();
     expect(groundsCard.getByRole('button', { name: 'संशोधित करें' })).toBeInTheDocument();
     expect(groundsCard.getByRole('button', { name: 'स्वीकृत करें' })).toBeInTheDocument();
-    expect(card(CAUSE_TITLE).getByText('अभी कोई मसौदा नहीं')).toBeInTheDocument();
+    expect(card(CAUSE_TITLE).getByText('ऐप इसे फ़ाइल बनाते समय प्रविष्टि टैब से भर देता है।')).toBeInTheDocument();
     expect(englishLeft(document.body, [...TITLES, 'The order was not complied with.'])).toEqual([]);
   });
 

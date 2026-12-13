@@ -1,14 +1,17 @@
 // Labels chosen for this test: combobox "Document" with options "Petition" and "Stay application"; combobox
-// "Paper size" whose options are the paperOptions labels; a list "Export checks" with one listitem per gate item,
-// each showing gateText(id) and the status as the text "Pass", "Warning" or "Blocked"; when unconfirmed is not
-// empty, a heading "Not confirmed" followed by the template name, "revision <n>" and one listitem per path in a
-// list "Not confirmed values"; the indexNote text; button "Back up first" (onBackup); the fileNamePreview text;
-// button "Download" (onExport). An error has role alert.
+// "Paper size" whose options are the paperOptions labels, with the draft's own size first when the file prints on one;
+// a list "Export checks" holding the blocked rows and then the warnings, each showing the name of the check, the step
+// to take, the places and the status as the text "Warning" or "Blocked", then a quiet button "N checks passed" that
+// unfolds the rows that passed; when unconfirmed is not empty, a heading "Not confirmed", one sentence naming the
+// layout and its revision, and a quiet button that unfolds the paths in a list "Not confirmed values"; the indexNote
+// text; button "Back up first" (onBackup); the fileNamePreview text; button "Download" (onExport) with its reason
+// under it while it is off. An error has role alert.
 import { describe, expect, it, vi } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ExportPanelProps } from '../../contract45'
 import type { ExportGate, ExportGateItemId } from '@arzi/core/export'
+import { UI_CATALOGUE } from '@arzi/core/i18n'
 import { ExportPanel } from './ExportPanel'
 
 const ids: ExportGateItemId[] = ['citations', 'sworn_basis', 'annexures', 'details_missing', 'format_unconfirmed',
@@ -17,6 +20,7 @@ const passGate: ExportGate = { canExport: true, blockedBy: [], items: ids.map((i
 const mixedGate: ExportGate = { canExport: false, blockedBy: ['citations'], items: ids.map((id) => ({ id,
   status: id === 'citations' ? 'block' : id === 'annexures' ? 'warn' : 'pass', detail: [] })) }
 const gateText = (id: ExportGateItemId) => `Made-up step for ${id.replace(/_/g, ' ')}.`
+const nameOf = (id: ExportGateItemId): string => UI_CATALOGUE[`export_panel.check.${id}`]?.en ?? ''
 
 const renderPanel = (over: Partial<ExportPanelProps> = {}) => {
   const props: ExportPanelProps = {
@@ -30,8 +34,12 @@ const renderPanel = (over: Partial<ExportPanelProps> = {}) => {
   render(<ExportPanel {...props} />)
   return props
 }
-const checkItem = (id: ExportGateItemId) =>
-  within(screen.getByRole('list', { name: 'Export checks' })).getByText(gateText(id)).closest('li') as HTMLElement
+/** The row a check stands in: a blocked or warning check, or one that passed after the quiet button was pressed. */
+const rowOf = (id: ExportGateItemId): HTMLElement => screen.getByText(nameOf(id)).closest('li') as HTMLElement
+/** Presses the quiet button that unfolds the rows that passed. */
+const unfoldPassed = async (): Promise<void> => {
+  await userEvent.click(screen.getByRole('button', { name: / checks? passed$/ }))
+}
 
 describe('ExportPanel', () => {
   it('names the case details still to fill in, beside the warning, and never blocks the download', () => {
@@ -39,7 +47,8 @@ describe('ExportPanel', () => {
       status: id === 'details_missing' ? 'warn' : 'pass',
       detail: id === 'details_missing' ? ['court', 'bench', '2 parties whose role is not printed'] : [] })) }
     renderPanel({ gate })
-    const item = checkItem('details_missing')
+    const item = rowOf('details_missing')
+    expect(within(item).getByText(nameOf('details_missing'))).toBeInTheDocument()
     expect(within(item).getByText(gateText('details_missing'))).toBeInTheDocument()
     expect(within(item).getByText('court')).toBeInTheDocument()
     expect(within(item).getByText('bench')).toBeInTheDocument()
@@ -54,9 +63,9 @@ describe('ExportPanel', () => {
       { id: 'refs_missing', status: 'warn', detail: ['Grounds: 2 references'] },
       { id: 'token_unknown', status: 'block', detail: ['Grounds, paragraph 2'] }] }
     renderPanel({ gate })
-    expect(within(checkItem('citations')).getByText('List of dates, row 3')).toBeInTheDocument()
-    expect(within(checkItem('refs_missing')).getByText('Grounds: 2 references')).toBeInTheDocument()
-    expect(within(checkItem('token_unknown')).getByText('Grounds, paragraph 2')).toBeInTheDocument()
+    expect(within(rowOf('citations')).getByText('List of dates, row 3')).toBeInTheDocument()
+    expect(within(rowOf('refs_missing')).getByText('Grounds: 2 references')).toBeInTheDocument()
+    expect(within(rowOf('token_unknown')).getByText('Grounds, paragraph 2')).toBeInTheDocument()
     // A warning never stops the download; the blocking token does.
     expect(screen.getByRole('button', { name: 'Download' })).toBeDisabled()
   })
@@ -82,18 +91,66 @@ describe('ExportPanel', () => {
     expect(screen.getByRole('button', { name: 'Download' })).toBeDisabled()
   })
 
-  it('shows one line per gate item with a text status for pass, warn and block', () => {
+  // Point 3: Download is the one primary button, and while it is off the reason stands directly under it.
+  it('puts the reason for a closed Download directly under it, in a line the button points at', () => {
     renderPanel({ gate: mixedGate })
-    expect(within(screen.getByRole('list', { name: 'Export checks' })).getAllByRole('listitem')).toHaveLength(ids.length)
-    expect(within(checkItem('citations')).getByText('Blocked')).toBeInTheDocument()
-    expect(within(checkItem('annexures')).getByText('Warning')).toBeInTheDocument()
-    expect(within(checkItem('import_pending')).getByText('Pass')).toBeInTheDocument()
+    const button = screen.getByRole('button', { name: 'Download' })
+    expect(button).toHaveClass('btn-primary')
+    const reason = screen.getByText('Download is off until the blocked points above are cleared.')
+    expect(button.nextElementSibling).toBe(reason)
+    expect(button).toHaveAttribute('aria-describedby', reason.id)
+  })
+
+  it('says the file is being made while it is busy, under the button', () => {
+    renderPanel({ busy: true })
+    const button = screen.getByRole('button', { name: 'Download' })
+    const reason = screen.getByText('The file is being made. Download is off until it is ready.')
+    expect(button).toHaveAttribute('aria-describedby', reason.id)
+  })
+
+  it('says nothing under Download when it is on', () => {
+    renderPanel()
+    expect(screen.getByRole('button', { name: 'Download' })).not.toHaveAttribute('aria-describedby')
+    expect(screen.queryByText(/Download is off/)).not.toBeInTheDocument()
+  })
+
+  // Point 4: the size the draft's own page values print on is the one the paper select shows.
+  it('shows the draft own paper size as the chosen one, and a named size still calls back', async () => {
+    const props = renderPanel({ customPaper: { widthMm: 203, heightMm: 330 } })
+    const select = screen.getByRole('combobox', { name: 'Paper size' }) as HTMLSelectElement
+    expect(within(select).getAllByRole('option').map((option) => option.textContent))
+      .toEqual(['Own size: 203 x 330 mm', 'Sheet Alpha', 'Sheet Beta'])
+    expect(select.selectedOptions[0]?.textContent).toBe('Own size: 203 x 330 mm')
+    await userEvent.selectOptions(select, 'Sheet Beta')
+    expect(props.onPaperSize).toHaveBeenCalledWith('legal')
+  })
+
+  it('shows no own size when the draft prints on a named one', () => {
+    renderPanel({ customPaper: null })
+    const select = screen.getByRole('combobox', { name: 'Paper size' })
+    expect(within(select).getAllByRole('option').map((option) => option.textContent)).toEqual(['Sheet Alpha', 'Sheet Beta'])
+  })
+
+  it('shows the blocked rows first, then the warnings, then how many checks passed, each with a status word', async () => {
+    renderPanel({ gate: mixedGate })
+    const rows = [...screen.getByRole('list', { name: 'Export checks' }).children].map((row) => row.textContent ?? '')
+    expect(rows).toHaveLength(2)
+    expect(rows[0]).toContain('Citations')
+    expect(rows[1]).toContain('Annexures')
+    expect(within(rowOf('citations')).getByText('Blocked')).toBeInTheDocument()
+    expect(within(rowOf('annexures')).getByText('Warning')).toBeInTheDocument()
+    // Every other check passed, and none of them takes a row of its own until the quiet button is pressed.
+    const passed = ids.length - 2
+    expect(screen.queryByText(nameOf('import_pending'))).not.toBeInTheDocument()
+    await unfoldPassed()
+    expect(within(rowOf('import_pending')).getByText('Pass')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: `${String(passed)} checks passed` })).toBeInTheDocument()
   })
 
   it('a blocked item names the step to take through gateText', () => {
     const props = renderPanel({ gate: mixedGate })
     expect(props.gateText).toHaveBeenCalledWith('citations')
-    expect(checkItem('citations')).toHaveTextContent(gateText('citations'))
+    expect(rowOf('citations')).toHaveTextContent(gateText('citations'))
   })
 
   it('paper options come from props and a choice calls onPaperSize', async () => {
@@ -110,13 +167,29 @@ describe('ExportPanel', () => {
     expect(props.onDocument).toHaveBeenCalledWith('stay')
   })
 
-  it('lists unconfirmed paths with the template name and revision', () => {
+  // Point 2: one sentence names the layout and its revision, and the settings it came with are folded behind a quiet
+  // button, so no internal setting name is in sight until the advocate asks for it.
+  it('says the layout is not confirmed in one sentence and folds its settings', async () => {
     renderPanel({ unconfirmed: ['margins.topMm', 'body.fontFamily'] })
     expect(screen.getByRole('heading', { name: /Not confirmed/ })).toBeInTheDocument()
+    expect(screen.getByText(/The layout "Made-up Bench Format" \(revision 7\) has not been confirmed by an advocate yet\./))
+      .toBeInTheDocument()
+    expect(screen.getByText(/Check the printed file against your court's format\./)).toBeInTheDocument()
+    // Not one internal setting name before the button is pressed.
+    expect(screen.queryByText('margins.topMm')).not.toBeInTheDocument()
+    expect(screen.queryByText('body.fontFamily')).not.toBeInTheDocument()
+    expect(screen.queryByRole('list', { name: 'Not confirmed values' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Show the 2 layout settings' }))
     const list = screen.getByRole('list', { name: 'Not confirmed values' })
     expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['margins.topMm', 'body.fontFamily'])
-    expect(screen.getByText(/Made-up Bench Format/)).toBeInTheDocument()
-    expect(screen.getByText(/revision 7/i)).toBeInTheDocument()
+  })
+
+  it('folds the settings again on Hide the layout settings, and counts them in the button', async () => {
+    renderPanel({ unconfirmed: ['margins.topMm'] })
+    expect(screen.getByRole('button', { name: 'Show the 1 layout settings' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Show the 1 layout settings' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Hide the layout settings' }))
+    expect(screen.queryByText('margins.topMm')).not.toBeInTheDocument()
   })
 
   it('shows no not-confirmed notice when every value is confirmed', () => {

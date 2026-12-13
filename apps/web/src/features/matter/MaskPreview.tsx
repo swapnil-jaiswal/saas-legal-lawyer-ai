@@ -7,6 +7,7 @@ import type { FC, ReactNode } from 'react';
 import type { Party } from '@arzi/core/matter';
 import type { MaskPreviewProps } from '../../contract';
 import type { MaskPreview as MaskPreviewData, VisibleNamePart } from '@arzi/core/masking';
+import type { HideProblem } from '@arzi/core/hiddenWords';
 import { useT } from '../../i18n/language';
 
 /** The register as the notice reads it: which party a word belongs to, by name. */
@@ -61,7 +62,8 @@ const styles = {
   sectionTitle: { fontSize: 15, margin: '0 0 6px' },
   list: { margin: 0, paddingLeft: 20, maxWidth: '100%', overflowWrap: 'anywhere' },
   actions: { display: 'flex', flexWrap: 'wrap', gap: 8, margin: '16px 0 0' },
-  button: { boxSizing: 'border-box', padding: '8px 12px', fontSize: 15, minWidth: 0, maxWidth: '100%' },
+  // No colour here: the style classes btn-primary and btn-quiet own their own.
+  button: { boxSizing: 'border-box', minHeight: 44, padding: '8px 12px', fontSize: 15, minWidth: 0, maxWidth: '100%' },
 } as const;
 
 /**
@@ -114,6 +116,30 @@ const noticeStyles = {
 
 /** One word the advocate can still read, with the parties whose name holds it. */
 interface WordGroup { word: string; partyIds: string[] }
+
+// Why a word cannot be hidden, said as one whole sentence. The reason is never shown as a code.
+const problemKeys: Record<HideProblem, string> = {
+  too_short: 'masking.problem.too_short',
+  common_word: 'masking.problem.common_word',
+  already_hidden: 'masking.problem.already_hidden',
+  looks_like_code: 'masking.problem.looks_like_code',
+};
+
+// The box that hides a word of the advocate's own. Every control keeps a 44 px height on a phone, and no colour of a
+// style class is overridden here.
+const wordStyles = {
+  section: { margin: '16px 0 0', maxWidth: '100%' } as const,
+  field: { boxSizing: 'border-box', flex: '1 1 220px', minWidth: 0, maxWidth: '100%' } as const,
+  label: { display: 'block', fontSize: 13, marginBottom: 4, overflowWrap: 'anywhere' } as const,
+  input: { boxSizing: 'border-box', width: '100%', minWidth: 0, minHeight: 44, padding: '6px 8px', fontSize: 16 } as const,
+  row: { display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: 8 } as const,
+  button: { boxSizing: 'border-box', minHeight: 44, padding: '6px 12px', fontSize: 15, maxWidth: '100%' } as const,
+  problem: {
+    boxSizing: 'border-box', maxWidth: '100%', margin: '8px 0 0', padding: 8, border: '1px solid #c66',
+    borderRadius: 6, background: '#fdf1f1', color: '#7a1f1f', overflowWrap: 'anywhere',
+  } as const,
+  done: { margin: '8px 0 0', maxWidth: '100%', overflowWrap: 'anywhere' } as const,
+} as const;
 
 /**
  * The visible parts of a party's name, with a Hide button for each. Hiding a word adds it to that party's aliases and
@@ -239,10 +265,15 @@ export const VisibleNameNotice = ({ visibleParts = [], parties = [], onHidePart 
 export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps> = ({
   preview,
   suggestedNotInRegister,
+  suggestedPlaces = [],
+  hiddenWords = [],
   onConfirm,
   onCancel,
   onAddName,
   onRefresh,
+  onHideWord,
+  onShowWord,
+  holdsWord,
   visibleParts,
   parties,
   onHidePart,
@@ -250,18 +281,64 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps> = ({
   const t = useT();
   const headingId = useId();
   const suggestionsId = useId();
+  const hideId = useId();
+  const placesId = useId();
+  const hiddenId = useId();
+  const wordRef = useRef<HTMLInputElement>(null);
   // Set when the advocate adds a name: from then on this very preview may no longer
   // match the register, so it may not be sent until a new one arrives.
   const [staleFor, setStaleFor] = useState<{ preview: MaskPreviewData; signature: string } | null>(null);
+  // The preview a word was hidden on or shown on. The very same object means no new preview has arrived yet, so this
+  // one may not be sent. Its words are not the sign of that: a word this text did not hold changes none of them.
+  const [changedOn, setChangedOn] = useState<MaskPreviewData | null>(null);
+  const [word, setWord] = useState('');
+  const [problem, setProblem] = useState<HideProblem | null>(null);
+  // The word hidden at the last press, and whether this text held it: the advocate is told plainly when it did not.
+  const [hidden, setHidden] = useState<{ word: string; found: boolean } | null>(null);
 
   const signature = signatureOf(preview);
-  const stale = staleFor !== null && (staleFor.preview === preview || staleFor.signature === signature);
+  const stale = (staleFor !== null && (staleFor.preview === preview || staleFor.signature === signature))
+    || changedOn === preview;
   const leaks = preview.unmaskedHits.length > 0;
   const blocked = stale || leaks;
 
   const handleAddName = (name: string): void => {
     setStaleFor({ preview, signature });
     onAddName(name);
+  };
+
+  // Hiding a word of their own leaves through onHideWord, which answers null or the reason it cannot be hidden. A
+  // reason is said in one sentence and the words stay in the box, so they can be put right; a word hidden is said in
+  // words, the box is cleared and the focus stays in it.
+  const hideWord = (asked: string): void => {
+    const text = asked.trim().replace(/\s+/g, ' ');
+    if (text === '') return;
+    // Read without regard to case, the text holds the word or it does not. The masked text alone cannot say it: a
+    // word inside a party's name stands there as a token.
+    const found = holdsWord?.(text) ?? preview.masked.toLowerCase().includes(text.toLowerCase());
+    const answer = onHideWord === undefined ? null : onHideWord(text);
+    if (answer !== null) {
+      setProblem(answer);
+      setHidden(null);
+      return;
+    }
+    setProblem(null);
+    setHidden({ word: text, found });
+    setWord('');
+    setChangedOn(preview);
+    wordRef.current?.focus();
+  };
+
+  // A selected passage of the masked text fills the box with the words it holds, and every [[PARTY_n]] token in it
+  // falls away: the advocate is choosing words, never a placeholder. Nothing is pressed here.
+  const fillFromSelection = (): void => {
+    const chosen = (window.getSelection()?.toString() ?? '')
+      .replace(/\[\[PARTY_\d+\]\]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (chosen === '') return;
+    setWord(chosen);
+    setProblem(null);
   };
 
   return (
@@ -274,7 +351,50 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps> = ({
       </p>
 
       <section aria-labelledby={headingId}>
-        <pre style={styles.text}>{segmentsOf(preview)}</pre>
+        <pre style={styles.text} onMouseUp={fillFromSelection} onTouchEnd={fillFromSelection}>{segmentsOf(preview)}</pre>
+      </section>
+
+      <section aria-labelledby={hideId} style={wordStyles.section}>
+        <h3 id={hideId} style={styles.sectionTitle}>
+          {t('masking.hide_another_heading')}
+        </h3>
+        <div style={wordStyles.row}>
+          <div style={wordStyles.field}>
+            <label style={wordStyles.label} htmlFor={`${hideId}-word`}>
+              {t('masking.word_label')}
+            </label>
+            <input
+              id={`${hideId}-word`}
+              ref={wordRef}
+              style={wordStyles.input}
+              type="text"
+              value={word}
+              onChange={(event) => {
+                setWord(event.target.value);
+                setProblem(null);
+              }}
+            />
+          </div>
+          <button
+            type="button"
+            style={wordStyles.button}
+            disabled={word.trim() === ''}
+            onClick={() => hideWord(word)}
+          >
+            {t('masking.hide_it')}
+          </button>
+        </div>
+        {problem === null ? null : (
+          <p role="alert" style={wordStyles.problem}>
+            {t(problemKeys[problem])}
+          </p>
+        )}
+        {hidden === null ? null : (
+          <p role="status" style={wordStyles.done}>
+            {t('masking.hidden_ok', { word: hidden.word })}
+            {hidden.found ? null : ` ${t('masking.hidden_not_found')}`}
+          </p>
+        )}
       </section>
 
       {leaks ? (
@@ -334,9 +454,56 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps> = ({
         </section>
       ) : null}
 
+      {suggestedPlaces.length > 0 ? (
+        <section style={styles.section} aria-labelledby={placesId}>
+          <h3 id={placesId} style={styles.sectionTitle}>
+            {t('masking.places_heading')}
+          </h3>
+          <p style={{ margin: '0 0 6px' }}>
+            {t('masking.places_help')}
+          </p>
+          <ul style={styles.list}>
+            {suggestedPlaces.map((place) => (
+              <li key={place} style={{ marginBottom: 6 }}>
+                <button type="button" style={wordStyles.button} onClick={() => hideWord(place)}>
+                  {t('masking.hide_word', { word: place })}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      {hiddenWords.length > 0 ? (
+        <section style={styles.section} aria-labelledby={hiddenId}>
+          <h3 id={hiddenId} style={styles.sectionTitle}>
+            {t('masking.hidden_heading')}
+          </h3>
+          <ul style={styles.list}>
+            {hiddenWords.map((one) => (
+              <li key={one.id} style={{ marginBottom: 6 }}>
+                <span>{one.name}</span>{' '}
+                <button
+                  type="button"
+                  style={wordStyles.button}
+                  aria-label={t('masking.show_word_again', { name: one.name })}
+                  onClick={() => {
+                    setChangedOn(preview);
+                    onShowWord?.(one.id);
+                  }}
+                >
+                  {t('masking.show_again')}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
       <div style={styles.actions}>
         <button
           type="button"
+          className="btn-primary"
           style={styles.button}
           onClick={() => {
             if (blocked) return;
@@ -346,10 +513,10 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps> = ({
         >
           {t('masking.confirm')}
         </button>
-        <button type="button" style={styles.button} onClick={onRefresh}>
+        <button type="button" className="btn-quiet" style={styles.button} onClick={onRefresh}>
           {t('masking.refresh')}
         </button>
-        <button type="button" style={styles.button} onClick={onCancel}>
+        <button type="button" className="btn-quiet" style={styles.button} onClick={onCancel}>
           {t('masking.cancel')}
         </button>
       </div>

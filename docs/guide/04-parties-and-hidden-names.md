@@ -34,7 +34,7 @@ Three things are not hidden, and the app says so at the time.
 
 The two numbers are listed under "Check before sending" as "Phone number" and "Aadhaar-like number". The line beside each one is "It is not masked. Remove it from the text before sending.".
 
-An address, an amount or a case number is also sent as you typed it. The app does not warn about those, so read the masked text yourself. Take out what should not travel.
+An address, an amount or a case number is also sent as you typed it, unless you hide it. The app does not warn about those, so read the masked text yourself. Take out what should not travel.
 
 ## How to add another name
 
@@ -54,6 +54,18 @@ Under "Masked text" the app lists the words of a registered name that are still 
 The preview is then made again, and a line says: "The register changed after this preview was made. Refresh the preview before sending.". Press "Refresh preview" to see the new text.
 
 Hiding a word adds it to that party's aliases, and an alias is hidden everywhere it appears in the text. So choose the party it belongs to: the app does not know which of two people the word belongs to, and it will not guess.
+
+## Hiding any other word
+
+A school, an office or a village can point to your client too, though it is not a party. On the "Preview" tab, type the word under "Hide another word" and press "Hide it". You can also select it in the masked text first, which fills the box for you.
+
+Under "Places and offices found in the text" the app offers the places it noticed, each with a button that hides it. It offers none for Hindi text, so type those yourself.
+
+A word you hide becomes a token like a name does. It is not a party: it never prints in the cause title or in the list of parties. It stands under "Words you hid", and "Show again" beside it takes it off.
+
+The app refuses a word of one letter, an everyday word, a month, a job title, a plain word of drafting such as petition, order or extract, and a word that is already hidden. It says why. When the app puts text back for you, a hidden word comes back as you typed it in the box, so type it the way you want it printed.
+
+A phrase you hide never uncovers a party's name. Where the two share a word, the party keeps its own token. If the rest of your phrase would then still be readable, the app holds the send back and lists the phrase. Type the part that is left into the same box and the text can go.
 
 ## Before you send
 

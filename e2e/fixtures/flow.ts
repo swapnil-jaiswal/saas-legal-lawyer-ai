@@ -174,7 +174,7 @@ export const signIn = async (page: Page): Promise<void> => {
 export const showDrafts = async (page: Page): Promise<void> => {
   const menu = page.getByRole('button', { name: 'Menu' });
   if (await menu.isVisible()) await menu.click();
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Drafts' }).click();
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Drafts', exact: true }).click();
 };
 
 export const openNewDraft = async (page: Page, title: string): Promise<void> => {

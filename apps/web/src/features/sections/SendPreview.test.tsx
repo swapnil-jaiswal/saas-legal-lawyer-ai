@@ -119,4 +119,17 @@ describe('SendPreview', () => {
     setup();
     expect(screen.queryByRole('button', { name: /^Hide / })).toBeNull();
   });
+
+  // Version 1.5: one clear next step. Sending is the panel's next step; Cancel and Make the preview again stay plain.
+  it('marks Confirm and send as the one next step, and leaves Cancel and the refresh plain', () => {
+    setup();
+    expect((screen.getByRole('button', { name: 'Confirm and send' }) as HTMLElement).className).toContain('btn-primary');
+    expect((screen.getByRole('button', { name: 'Cancel' }) as HTMLElement).className).not.toContain('btn-primary');
+    expect(screen.getAllByRole('button').filter((b) => b.className.includes('btn-primary'))).toHaveLength(1);
+    cleanup();
+    setup({ outOfDate: true });
+    expect((screen.getByRole('button', { name: 'Make the preview again' }) as HTMLElement).className)
+      .not.toContain('btn-primary');
+    expect((screen.getByRole('button', { name: 'Confirm and send' }) as HTMLElement).className).toContain('btn-primary');
+  });
 });

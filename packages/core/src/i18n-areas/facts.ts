@@ -17,6 +17,23 @@ export const factsWords: UiCatalogue = {
   'facts.event_label': { en: 'Event', hi: 'घटना' },
   'facts.no_dates': { en: 'No dates yet', hi: 'अभी कोई तिथि नहीं है।' },
   'facts.add_date': { en: 'Add date', hi: 'तिथि जोड़ें' },
+  // The count of facts confirmed, one line above the list of facts. One fact is said in words, not counted.
+  'facts.count': { en: '{confirmed} of {total} facts confirmed', hi: '{total} में से {confirmed} तथ्य पुष्ट' },
+  'facts.count_one_unconfirmed': { en: '1 fact, not confirmed yet', hi: '1 तथ्य, अभी पुष्ट नहीं' },
+  'facts.count_one_confirmed': { en: '1 fact, confirmed', hi: '1 तथ्य, पुष्ट' },
+  // The month names, for a date written out in words under its box (dateWords.ts), in calendar order.
+  'facts.month.january': { en: 'January', hi: 'जनवरी' },
+  'facts.month.february': { en: 'February', hi: 'फरवरी' },
+  'facts.month.march': { en: 'March', hi: 'मार्च' },
+  'facts.month.april': { en: 'April', hi: 'अप्रैल' },
+  'facts.month.may': { en: 'May', hi: 'मई' },
+  'facts.month.june': { en: 'June', hi: 'जून' },
+  'facts.month.july': { en: 'July', hi: 'जुलाई' },
+  'facts.month.august': { en: 'August', hi: 'अगस्त' },
+  'facts.month.september': { en: 'September', hi: 'सितंबर' },
+  'facts.month.october': { en: 'October', hi: 'अक्टूबर' },
+  'facts.month.november': { en: 'November', hi: 'नवंबर' },
+  'facts.month.december': { en: 'December', hi: 'दिसंबर' },
 
   // The paste screen.
   'facts.paste_heading': { en: 'Paste the matter', hi: 'मुकदमा चिपकाएँ' },

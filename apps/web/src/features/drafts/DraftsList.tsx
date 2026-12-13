@@ -4,6 +4,7 @@ import type { DraftMeta, DraftStatus } from '@arzi/core/types';
 import type { T } from '../../contractNext';
 import type { DraftsListProps } from '../../contract';
 import { useT } from '../../i18n/language';
+import { DateWords, dateBoxDescribedBy } from '../shared/DateWords';
 
 const NOTE_MAX = 280;
 
@@ -89,6 +90,8 @@ const DraftRow = ({
   t: T;
 }) => {
   const fieldId = useId();
+  const dueId = `${fieldId}-due`;
+  const nextId = `${fieldId}-next`;
 
   return (
     <li style={cardStyle}>
@@ -121,16 +124,18 @@ const DraftRow = ({
       </div>
 
       <div style={fieldStyle}>
-        <label style={labelStyle} htmlFor={`${fieldId}-due`}>
+        <label style={labelStyle} htmlFor={dueId}>
           {t('drafts.field.due_date')}
         </label>
         <input
-          id={`${fieldId}-due`}
+          id={dueId}
           style={controlStyle}
           type="date"
           value={draft.dueDate ?? ''}
+          aria-describedby={dateBoxDescribedBy(dueId, draft.dueDate ?? '')}
           onChange={(event) => onUpdateMeta(draft.id, { dueDate: event.target.value || null })}
         />
+        <DateWords id={dueId} value={draft.dueDate ?? ''} />
       </div>
 
       <div style={checkRowStyle}>
@@ -147,16 +152,18 @@ const DraftRow = ({
       </div>
 
       <div style={fieldStyle}>
-        <label style={labelStyle} htmlFor={`${fieldId}-next`}>
+        <label style={labelStyle} htmlFor={nextId}>
           {t('drafts.field.next_date')}
         </label>
         <input
-          id={`${fieldId}-next`}
+          id={nextId}
           style={controlStyle}
           type="date"
           value={draft.nextDate ?? ''}
+          aria-describedby={dateBoxDescribedBy(nextId, draft.nextDate ?? '')}
           onChange={(event) => onUpdateMeta(draft.id, { nextDate: event.target.value || null })}
         />
+        <DateWords id={nextId} value={draft.nextDate ?? ''} />
       </div>
 
       <div style={{ ...fieldStyle, marginBottom: 0 }}>

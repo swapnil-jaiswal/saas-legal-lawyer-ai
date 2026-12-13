@@ -14,8 +14,9 @@ export const workspaceWords: UiCatalogue = {
   'workspace.tab.authorities': { en: 'Authorities', hi: 'प्राधिकार' },
   'workspace.tab.export': { en: 'Export', hi: 'निर्यात' },
 
-  // The bar above the tab list.
-  'workspace.close': { en: 'Close', hi: 'बंद करें' },
+  // The bar above the tab list. Closing a draft puts the drafts view back in front of the advocate, so the button
+  // says where the press goes rather than what it does.
+  'workspace.close': { en: 'Back to drafts', hi: 'मसौदों पर वापस' },
   'workspace.saving': { en: 'Saving…', hi: 'सहेजा जा रहा है…' },
   'workspace.opening': { en: 'Opening draft…', hi: 'मसौदा खुल रहा है…' },
   'workspace.load_failed': { en: 'This draft could not be read. Try again.', hi: 'यह मसौदा पढ़ा नहीं जा सका। फिर से कोशिश करें।' },
@@ -97,6 +98,10 @@ export const workspaceWords: UiCatalogue = {
   'workspace.msg.no_register': {
     en: 'No party name is in the register yet, so no request can be sent.',
     hi: 'पक्ष रजिस्टर में अभी कोई नाम नहीं है, इसलिए कोई अनुरोध नहीं भेजा जा सकता।',
+  },
+  'workspace.msg.register_moved': {
+    en: 'Nothing was sent. Names or hidden words were changed on another device, or this draft could not be read. Check the preview and send again.',
+    hi: 'कुछ भी नहीं भेजा गया। किसी दूसरे उपकरण पर नाम या छिपाए गए शब्द बदले गए हैं, या यह ड्राफ़्ट पढ़ा नहीं जा सका। पूर्वावलोकन देखें और फिर भेजें।',
   },
   'workspace.msg.preview_out_of_date': {
     en: 'The matter or a marked passage changed after this preview was made. Make the preview again before sending.',
@@ -260,6 +265,7 @@ export const workspaceWords: UiCatalogue = {
   },
 
   // The app's own frame: the navigation landmark that every screen goes from page to page through, and its notices.
+  'workspace.citation_unknown': { en: 'citation not on the list', hi: 'यह हवाला सूची में नहीं है' },
   'workspace.nav.main': { en: 'Main', hi: 'मुख्य' },
   'workspace.app.usage_unavailable': {
     en: 'The relay cannot check your usage right now. Your drafts are safe on this device.',

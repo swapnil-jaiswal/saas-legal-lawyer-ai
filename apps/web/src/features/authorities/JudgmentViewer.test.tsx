@@ -112,4 +112,24 @@ describe('JudgmentViewer', () => {
     expect(p.onMark).toHaveBeenCalledWith(start, start + 'transfer order'.length);
     expect(screen.getByText(/arrow keys/i)).toBeInTheDocument();
   });
+
+  // Version 1.5: marking is the next step only while there is a passage to mark.
+  it('marks Mark passage as the next step while a passage is selected, and not before', () => {
+    setup();
+    const region = screen.getByRole('region', { name: 'Judgment text' });
+    const mark = (): HTMLElement => screen.getByRole('button', { name: 'Mark passage' });
+    expect(mark().className).not.toContain('btn-primary');
+
+    select(region, 'transfer order');
+    act(() => {
+      document.dispatchEvent(new Event('selectionchange'));
+    });
+    expect(mark().className).toContain('btn-primary');
+
+    act(() => {
+      window.getSelection()!.removeAllRanges();
+      document.dispatchEvent(new Event('selectionchange'));
+    });
+    expect(mark().className).not.toContain('btn-primary');
+  });
 });

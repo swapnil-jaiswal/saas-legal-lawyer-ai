@@ -32,9 +32,10 @@ const MIREL: NamedParty = { id: 'pb', name: 'Mirel Tandakar', aliases: [] };
 const ROVAN: NamedParty = { id: 'pe', name: 'Rovan Tandakar', aliases: [] };
 const TAND = { partyId: 'pb', word: 'Tandakar' };
 const QUIL = 'Zorvan Quillfeather';
+const ZENT = 'Zentapur school';
 
 // What the test itself put on the screen: the draft text and the names. Everything else must be Hindi.
-const DATA = [head, tok1, mid, tok2, '; contact ', phone, 'Mirel Tandakar', 'Rovan Tandakar', 'Tandakar', QUIL];
+const DATA = [head, tok1, mid, tok2, '; contact ', phone, 'Mirel Tandakar', 'Rovan Tandakar', 'Tandakar', QUIL, ZENT];
 
 function propsOf(over: Partial<MaskPreviewProps & HideNamePartProps> = {}): MaskPreviewProps & HideNamePartProps {
   return {
@@ -81,6 +82,8 @@ describe('MaskPreview in Hindi', () => {
       { visibleParts: [TAND, { partyId: 'pe', word: 'Tandakar' }], parties: [MIREL, ROVAN] },
       { preview: { ...preview, warnings: ['phone'], unmaskedHits: [QUIL] }, suggestedNotInRegister: [QUIL],
         visibleParts: [TAND], parties: [MIREL] },
+      { suggestedPlaces: [ZENT] },
+      { hiddenWords: [{ id: 'hw1', name: ZENT }] },
     ];
     for (const over of states) {
       const { view } = setup(over);
@@ -259,5 +262,27 @@ describe('MaskPreview in Hindi', () => {
     );
     expect(screen.getByText(/The register changed after this preview was made/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Confirm and send' })).toBeDisabled();
+  });
+
+  it('hides a word in Hindi: the box, a problem, and the word that is hidden now', async () => {
+    const first = setup({ onHideWord: () => 'looks_like_code' });
+    expect(screen.getByRole('heading', { name: 'एक और शब्द छिपाएँ' })).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText('छिपाने के लिए शब्द या नाम'), ZENT);
+    await userEvent.click(screen.getByRole('button', { name: 'इसे छिपाएँ' }));
+    expect(screen.getByRole('alert').textContent)
+      .toBe('यह किसी अंक या कोड जैसा दिखता है और इसे छिपाने से पाठ के आँकड़े बदल जाएँगे।');
+    expect(englishLeft(first.view.container, DATA)).toEqual([]);
+    first.view.unmount();
+
+    const second = setup({ onHideWord: () => null, hiddenWords: [{ id: 'hw1', name: ZENT }] });
+    expect(screen.getByRole('heading', { name: 'आपने जो शब्द छिपाए' })).toBeInTheDocument();
+    expect(screen.getByText('फिर दिखाएँ')).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText('छिपाने के लिए शब्द या नाम'), ZENT);
+    await userEvent.click(screen.getByRole('button', { name: 'इसे छिपाएँ' }));
+    const hideSection = screen.getByRole('heading', { name: 'एक और शब्द छिपाएँ' }).closest('section') as HTMLElement;
+    expect(within(hideSection).getByRole('status').textContent)
+      .toBe(`"${ZENT}" अब छिपा दिया गया है। यह इस पाठ में नहीं मिला, पर जहाँ भी आएगा वहाँ छिपा रहेगा।`);
+    expect(screen.getByRole('button', { name: `फिर दिखाएँ: ${ZENT}` })).toBeInTheDocument();
+    expect(englishLeft(second.view.container, DATA)).toEqual([]);
   });
 });

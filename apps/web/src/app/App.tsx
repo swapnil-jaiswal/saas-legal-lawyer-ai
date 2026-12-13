@@ -1,7 +1,7 @@
 // The signed-in workspace: drafts list, due list, backup and Drive sync for one
 // Google account. The account's store, device id and sync session live in
 // useDrafts; this file is the frame around them.
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DraftMeta, DraftRecord, DraftStatus, DeviceId, IsoDate, IsoDateTime, UsageSnapshot } from '@arzi/core/types';
 import type { CourtTemplate } from '@arzi/core/template';
 import { mergeDrafts } from '@arzi/core/drafts';
@@ -101,6 +101,9 @@ const DRAFT_VIEWS: { id: DraftView; labelKey: string }[] = [
 const viewSwitchStyle = { display: 'flex', flexWrap: 'wrap', gap: 8, margin: '0 0 12px', maxWidth: '100%' } as const;
 const viewButtonStyle = { minHeight: 44, padding: '6px 12px', fontSize: 15, cursor: 'pointer' } as const;
 const pressedButtonStyle = { ...viewButtonStyle, fontWeight: 700, textDecoration: 'underline' } as const;
+
+// The one control that deletes the draft sits at the foot of its page, a step away from the work above it.
+const deleteRowStyle = { marginTop: 16 } as const;
 
 // The definitions a new draft may be started as, in picker order: petition first, as version 1 could only make one.
 const DOC_TYPE_CHOICES: DocTypeChoice[] = ALL_DEFINITIONS.map((definition) => ({
@@ -245,6 +248,14 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const [persistence, setPersistence] = useState<PersistState>('unknown');
   const [editingRecord, setEditingRecord] = useState<DraftRecord | null>(null);
   const [restoreNotice, setRestoreNotice] = useState<string | null>(null);
+
+  // The open draft is in front, or the view the advocate chose is. The draft's own page stays mounted either way, so
+  // nothing typed into it and no request it has running is lost when a view comes in front of it.
+  const [draftInFront, setDraftInFront] = useState(false);
+  // Counts the presses that bring the draft to the front: each one starts at the top of it, with the focus on its name.
+  const [frontSignal, setFrontSignal] = useState(0);
+  // The question that deletes the open draft. It is a question, not a step: nothing is deleted until it is answered.
+  const [deleteAsking, setDeleteAsking] = useState(false);
 
   // What the drafts view is showing: the version 1 list of editable rows first, then the tracker and the week.
   const [draftView, setDraftView] = useState<DraftView>('list');
@@ -502,6 +513,129 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     void requestPersistence().then((state) => setPersistence(state));
   }, [requestPersistence]);
 
+  // --- The open draft, the view in front of it, and the question that deletes it. Every hook lives here, above the
+  // early returns, so the order of the hooks is the same whatever the account is doing.
+
+  // Opening a draft, or coming back to it, starts at the top of it: the first words read are the draft's own name.
+  const bringDraftToFront = useCallback((): void => {
+    setDraftInFront(true);
+    setFrontSignal((count) => count + 1);
+  }, []);
+
+  const openById = drafts.open;
+  // Any list of drafts opens the same way: the draft comes to the front, whatever was in front before it.
+  const openDraft = useCallback(
+    (id: string): void => {
+      // A question asked about one draft is never left open on another.
+      setDeleteAsking(false);
+      openById(id);
+      bringDraftToFront();
+    },
+    [openById, bringDraftToFront],
+  );
+
+  // Closing a draft puts the drafts view in front: the meter and the list are what the advocate works from next.
+  const closeDraft = useCallback((): void => {
+    setDeleteAsking(false);
+    openById(null);
+    void reload();
+    setView('drafts');
+    setDraftInFront(false);
+  }, [openById, reload]);
+
+  // A press on a view puts that view in front of the open draft, which is folded away and kept, not closed.
+  const chooseView = useCallback((id: string): void => {
+    setDeleteAsking(false);
+    setView(NAV.find((item) => item.id === id)?.id ?? 'due');
+    setDraftInFront(false);
+  }, []);
+
+  const deleteButtonRef = useRef<HTMLButtonElement | null>(null);
+  const keepButtonRef = useRef<HTMLButtonElement | null>(null);
+  const returnFocusToDelete = useRef(false);
+  const focusedForSignal = useRef(0);
+
+  // The heading takes the focus with tabindex -1, and the page its top. MatterWorkspace is not touched: the heading
+  // is its own, and this only says where reading starts. The workspace reads its own record before it draws that
+  // heading, so this asks again for a moment rather than once.
+  useEffect(() => {
+    if (!routed || !draftInFront || frontSignal === 0 || focusedForSignal.current === frontSignal) return undefined;
+    let tries = 0;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const start = (): void => {
+      const heading = document.getElementById('workspace-heading');
+      if (heading === null) {
+        // A store that has not answered within a second and a half has its own notice on screen, and nothing to focus.
+        tries += 1;
+        if (tries < 60) timer = setTimeout(start, 25);
+        return;
+      }
+      focusedForSignal.current = frontSignal;
+      if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
+      heading.focus();
+      try {
+        window.scrollTo(0, 0);
+      } catch {
+        // A browser that will not scroll has the focus in the right place all the same.
+      }
+    };
+    start();
+    return () => {
+      if (timer !== null) clearTimeout(timer);
+    };
+  }, [routed, draftInFront, frontSignal]);
+
+  // The question takes the focus on the answer that keeps the draft, so a second press is always a considered one.
+  useEffect(() => {
+    if (deleteAsking) keepButtonRef.current?.focus();
+  }, [deleteAsking]);
+
+  // Escape is the same answer as "Keep it": the question closes and the focus goes back to the press that asked.
+  useEffect(() => {
+    if (!deleteAsking) return undefined;
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return;
+      setDeleteAsking(false);
+      returnFocusToDelete.current = true;
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [deleteAsking]);
+
+  useEffect(() => {
+    if (deleteAsking || !returnFocusToDelete.current) return;
+    returnFocusToDelete.current = false;
+    deleteButtonRef.current?.focus();
+  }, [deleteAsking]);
+
+  const keepDraft = useCallback((): void => {
+    setDeleteAsking(false);
+    returnFocusToDelete.current = true;
+  }, []);
+
+  // The second press, and only it, deletes. A delete the store refuses leaves the page on the draft, where its notice
+  // says what happened, so the advocate can look at the newer draft and delete again.
+  const deleteThisDraft = useCallback((): void => {
+    setDeleteAsking(false);
+    const id = drafts.openId;
+    if (id === null || account === null) return;
+    const store = account.store;
+    void drafts.removeDraft(id).then(async () => {
+      let gone: boolean;
+      try {
+        const record = await store.get(id);
+        gone = record === null || record.meta.deleted;
+      } catch {
+        // A store that cannot be read keeps the draft page, where the notice of the failed delete is in sight.
+        gone = false;
+      }
+      // The account may have been left while the delete ran: the next account's screen is told nothing.
+      if (!gone || !isOpen(store)) return;
+      setView('drafts');
+      setDraftInFront(false);
+    });
+  }, [account, drafts, isOpen]);
+
   if (!ready) return <SignInScreen status="loading" renderGoogleButton={auth.renderButton} />;
   if (authError !== null) {
     return <SignInScreen status="error" message={showInLang(t, authError)} renderGoogleButton={auth.renderButton} />;
@@ -559,16 +693,14 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   );
   const opened = drafts.openId === null ? null : (rows.find((draft) => draft.id === drafts.openId && !draft.deleted) ?? null);
 
-  const openPanel =
-    opened === null ? null : (
-      <section className="draft-open" aria-labelledby="open-draft-heading">
-        <h2 id="open-draft-heading">{t('drafts.open_heading')}</h2>
-        <p className="draft-open__title">{opened.title}</p>
-        <button type="button" className="draft-open__delete" onClick={() => void drafts.removeDraft(opened.id)}>
-          {t('drafts.delete')}
-        </button>
-      </section>
-    );
+  // The record of the open draft, once it has been read: the page the advocate works on. While it is still being read,
+  // this is null, so the drafts view is what shows and never an empty page. A draft deleted elsewhere stays on its page
+  // until it is closed, because words typed here may not be stored anywhere yet.
+  const openRecord =
+    editingRecord !== null && editingRecord.meta.id === drafts.openId && !editingRecord.meta.deleted ? editingRecord : null;
+  const deletedElsewhere = openRecord !== null && opened === null && drafts.drafts !== null;
+  // The page in front. A view the advocate chose is in front until a draft is opened or brought back.
+  const draftShown = openRecord !== null && draftInFront;
 
   // The drafts view. The list comes first because that is what an advocate's six drafts looked like before; the
   // tracker and the week are one press away, over the same drafts and the same store.
@@ -577,7 +709,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       <DraftsList
         drafts={rows}
         today={day}
-        onOpen={drafts.open}
+        onOpen={openDraft}
         onUpdateMeta={drafts.updateMeta}
         statuses={STATUSES}
         t={t}
@@ -593,19 +725,20 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           statuses={STATUSES}
           onChange={setFilter}
         />
-        <TrackerTable t={t} rows={trackerRows(rows, filter, day)} today={day} onOpen={drafts.open} />
+        <TrackerTable t={t} rows={trackerRows(rows, filter, day)} today={day} onOpen={openDraft} />
       </section>
     ) : (
-      <WeekView t={t} week={weekView(rows, day)} onOpen={drafts.open} />
+      <WeekView t={t} week={weekView(rows, day)} onOpen={openDraft} />
     );
 
   const workspace = p.workspace;
   const workspaceView =
-    routed && workspace !== undefined && account !== null && editingRecord !== null && !editingRecord.meta.deleted ? (
+    routed && workspace !== undefined && account !== null && openRecord !== null ? (
       <MatterWorkspace
-        key={editingRecord.meta.id}
-        draftId={editingRecord.meta.id}
+        key={openRecord.meta.id}
+        draftId={openRecord.meta.id}
         store={account.store}
+        {...(opened === null ? {} : { storedVersions: JSON.stringify(opened.versions) })}
         deviceId={account.deviceId}
         templates={workspace.templates}
         relayBaseUrl={workspace.relayBaseUrl}
@@ -617,12 +750,51 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         newId={newId}
         onRelayCall={refreshMe}
         uiLang={uiLang}
-        onClose={() => {
-          drafts.open(null);
-          void reload();
-        }}
+        onClose={closeDraft}
       />
     ) : null;
+
+  // The draft's own page: the workspace, and under it the one control that deletes the draft. Both live in a wrapper
+  // that is hidden, not unmounted, while a view is in front, so a typed word and a running request are still there
+  // when the advocate comes back to it.
+  const draftPage =
+    openRecord === null ? null : (
+      <div hidden={!draftShown}>
+        {deletedElsewhere ? <p className="app-banner" role="status">{t('drafts.deleted_elsewhere')}</p> : null}
+        {workspaceView}
+        {deletedElsewhere ? null : deleteAsking ? (
+          <div className="app-banner" role="group" aria-labelledby="delete-question" style={deleteRowStyle}>
+            <p id="delete-question" role="alert" style={{ margin: 0 }}>
+              {t('drafts.delete_question', { title: openRecord.meta.title })}
+            </p>
+            <button type="button" onClick={deleteThisDraft}>
+              {t('drafts.delete')}
+            </button>
+            <button type="button" ref={keepButtonRef} onClick={keepDraft}>
+              {t('drafts.delete_keep')}
+            </button>
+          </div>
+        ) : (
+          <div style={deleteRowStyle}>
+            <button type="button" className="btn-quiet" ref={deleteButtonRef} onClick={() => setDeleteAsking(true)}>
+              {t('drafts.delete_this')}
+            </button>
+          </div>
+        )}
+      </div>
+    );
+
+  // The bar at the top that says the draft is still open while a view is in front of it, with the one press that
+  // brings it back. It is not the drafts view and not the draft: it is the way between them.
+  const stillOpenBar =
+    openRecord === null || draftShown ? null : (
+      <div className="app-banner" role="status">
+        <p style={{ margin: 0 }}>{t('drafts.still_open', { title: openRecord.meta.title })}</p>
+        <button type="button" className="btn-primary" onClick={bringDraftToFront}>
+          {t('drafts.back_to_draft')}
+        </button>
+      </div>
+    );
 
   const body =
     view === 'backup' ? (
@@ -711,13 +883,11 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           ))}
         </div>
         {loading ? loadingDrafts : draftsBody}
-        {openPanel}
       </section>
     ) : (
       <section aria-labelledby="due-heading">
         <h1 id="due-heading" className="view-heading">{t('nav.due')}</h1>
-        {loading ? loadingDrafts : <DueList items={rows} today={day} onOpen={drafts.open} />}
-        {openPanel}
+        {loading ? loadingDrafts : <DueList items={rows} today={day} onOpen={openDraft} />}
       </section>
     );
 
@@ -725,23 +895,29 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     <AppLayout
       email={session.email}
       nav={NAV.map((item) => ({ id: item.id, label: t(item.labelKey) }))}
-      current={view}
-      onNavigate={(id) => setView(NAV.find((item) => item.id === id)?.id ?? 'due')}
+      // While the draft is in front, no view is the page the advocate is on: the draft is.
+      current={draftShown ? '' : view}
+      onNavigate={chooseView}
       onSignOut={signOut}
       banner={banner}
     >
-      <UsageMeter usage={usage} loading={usageLoading} />
-      {account !== null ? (
+      {stillOpenBar}
+      {/* The meter and the Drive box belong to the views the navigation opens: the open draft is not one of them, so
+          they are not on its page. Neither holds anything the advocate typed. */}
+      {draftShown ? null : <UsageMeter usage={usage} loading={usageLoading} />}
+      {draftShown || account === null ? null : (
         <SyncStatus
           state={drafts.sync.state}
           lastSyncedAt={drafts.sync.lastSyncedAt}
           onSyncNow={drafts.syncNow}
           onConnect={drafts.connectDrive}
         />
-      ) : null}
+      )}
       {unsavedField}
-      {body}
-      {workspaceView}
+      {/* The list, the tracker, the week and the due list, folded away under the open draft rather than unmounted: a
+          title half typed into the new-draft form and the filters the advocate chose are still there when it closes. */}
+      <div hidden={draftShown}>{body}</div>
+      {draftPage}
       <p className="app-note">{t('workspace.app.first_draft_note')}</p>
     </AppLayout>
   );

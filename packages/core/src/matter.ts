@@ -6,7 +6,9 @@ export interface Party { id: string; role: PartyRole; order: number; name: strin
   description: string;    // every party's name and aliases are masked; there is no opt-out (a register name never leaves)
   // Typed by the advocate in the register, printed only in the deponent's affidavit line; absent or blank prints the
   // blank rule, never a guessed value. A draft saved before these fields opens unchanged.
-  age?: string; parentage?: string; address?: string }
+  age?: string; parentage?: string; address?: string;
+  // Set only on a word the advocate hid that is not a party (hiddenWords.ts): masked like a name, never printed.
+  hidden?: true }
 export type FactSource = 'bare_facts' | 'impugned_order' | 'interview' | 'answer' | 'advocate';
 export interface Fact { id: string; text: string; source: FactSource; status: 'proposed' | 'confirmed'; quote: string | null; createdAt: IsoDateTime }
 export interface ChronologyEntry { id: string; date: IsoDate | null; dateText: string; event: string; factIds: string[];

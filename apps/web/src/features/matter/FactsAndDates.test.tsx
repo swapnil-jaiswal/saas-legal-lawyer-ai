@@ -6,7 +6,7 @@
 // A contradiction marks a fact row when its sectionIds hold 'facts' and its paragraphIds hold the fact id, and a date
 // row when they hold 'list_of_dates' and the entry id; the marker shows the contradiction message in that row.
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ComponentType } from 'react';
 import type { FactsAndDatesProps } from '../../contract';
@@ -30,6 +30,23 @@ function setup(over: Partial<FactsAndDatesProps> = {}) {
 }
 const factRows = () => within(screen.getByRole('list', { name: 'Facts' })).getAllByRole('listitem');
 const dateRows = () => within(screen.getByRole('list', { name: 'List of dates' })).getAllByRole('listitem');
+
+const idsOf = (element: Element): string[] =>
+  (element.getAttribute('aria-describedby') ?? '').split(' ').filter((id) => id !== '');
+
+// The line of words a box points at, or null when it points at none.
+const wordsUnder = (input: Element): string | null => {
+  const lines = idsOf(input).map((id) => document.getElementById(id)).filter((line) => line?.id.endsWith('-words') === true);
+  return lines.length === 0 ? null : lines.map((line) => line!.textContent).join(' ');
+};
+
+const idsAreThereAndUnique = (): void => {
+  const ids = Array.from(document.querySelectorAll('[id]')).map((element) => element.id);
+  expect(new Set(ids).size).toBe(ids.length);
+  for (const input of Array.from(document.querySelectorAll('input'))) {
+    for (const id of idsOf(input)) expect(document.getElementById(id), id).not.toBeNull();
+  }
+};
 
 describe('FactsAndDates', () => {
   it('shows each fact with its quote', () => {
@@ -93,5 +110,41 @@ describe('FactsAndDates', () => {
     setup({ facts: [], chronology: [] });
     expect(screen.getByText('No facts yet')).toBeInTheDocument();
     expect(screen.getByText('No dates yet')).toBeInTheDocument();
+  });
+
+  it('writes the stored date in words under its own box, and no line when the row has none', () => {
+    setup();
+    // c1 is dated 2025-04-10 and c2 carries no date, only the words written by hand.
+    expect(wordsUnder(within(dateRows()[0]!).getByLabelText('Date'))).toBe('10 April 2025');
+    expect(wordsUnder(within(dateRows()[1]!).getByLabelText('Date'))).toBeNull();
+    idsAreThereAndUnique();
+  });
+
+  it('counts the facts confirmed, above the list of facts', () => {
+    setup();
+    // f1 is proposed and f2 is confirmed.
+    const line = screen.getByText('1 of 2 facts confirmed');
+    const list = screen.getByRole('list', { name: 'Facts' });
+    expect(line.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('counts a single fact in words, confirmed or not', () => {
+    setup({ facts: [f1] });
+    expect(screen.getByText('1 fact, not confirmed yet')).toBeInTheDocument();
+    cleanup();
+    setup({ facts: [f2] });
+    expect(screen.getByText('1 fact, confirmed')).toBeInTheDocument();
+  });
+
+  it('says nothing of a count when there is no fact at all', () => {
+    setup({ facts: [] });
+    expect(screen.queryByText(/facts? confirmed|not confirmed yet/)).toBeNull();
+  });
+
+  it('leaves every Confirm plain, because several rows may be waiting for one', () => {
+    setup({ facts: [f1, { ...f2, id: 'f3', status: 'proposed' }], chronology: [c1] });
+    const confirms = screen.getAllByRole('button', { name: 'Confirm' });
+    expect(confirms.length).toBeGreaterThan(1);
+    for (const button of confirms) expect(button).not.toHaveClass('btn-primary');
   });
 });

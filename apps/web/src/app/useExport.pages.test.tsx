@@ -156,4 +156,30 @@ describe('useExport and the page values of a draft', () => {
     const hindi = mount({ ...withSet({ fontFamily: 'Georgia' }), draftLanguage: 'hi' }, steps);
     expect(hindi.result.current.pageNotes.join(' ')).toContain('Mangal');
   });
+
+  // Point 4: the paper control is told the size the draft's own page values really print on, and told nothing when
+  // the file prints on a named size or when the custom size was dropped.
+  it('hands out the size of the draft own paper when the values in force really print on it', () => {
+    const { steps } = capture();
+    // A named paper, and a draft with no page values at all: the control keeps showing the named size.
+    expect(mount(withSet(), steps).result.current.customPaper).toBeNull();
+    expect(mount(withSet({ paper: { size: 'legal' } }), steps).result.current.customPaper).toBeNull();
+    expect(mount(emptyMatter(), steps).result.current.customPaper).toBeNull();
+    const own = mount(withSet({ paper: { size: 'custom', widthMm: 203, heightMm: 330 } }), steps);
+    expect(own.result.current.customPaper).toEqual({ widthMm: 203, heightMm: 330 });
+    // The paper the file is set on is still the named one the export list offers.
+    expect(own.result.current.paperSize).toBe('A4');
+  });
+
+  it('says nothing of a custom size when that value was dropped', () => {
+    const { steps } = capture();
+    // A paper too small for the text room: the standard paper is printed instead, and the note says so.
+    const dropped = mount(withSet({ paper: { size: 'custom', widthMm: 100, heightMm: 100 } }), steps).result.current;
+    expect(dropped.customPaper).toBeNull();
+    expect(dropped.pageNotes.join(' ')).toContain('standard');
+    // A size out of the safe range is dropped where it is read, and the panel is told nothing of it either.
+    const refused = mount(withSet({ paper: { size: 'custom', widthMm: 40, heightMm: 330 } }), steps).result.current;
+    expect(refused.customPaper).toBeNull();
+    expect(refused.template?.paper.defaultSize).toBe('A4');
+  });
 });

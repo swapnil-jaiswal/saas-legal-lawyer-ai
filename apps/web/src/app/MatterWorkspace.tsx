@@ -26,7 +26,7 @@ import { UiLangProvider, showInLang, useMessage, useT, useUiLang } from '../i18n
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
 import type { IsoDate, DeviceId, DraftMeta, DraftRecord, IsoDateTime, PaperSize } from '@arzi/core/types';
-import type { Basis, Contradiction, DocumentId, MatterBodyV1, SectionId } from '@arzi/core/matter';
+import type { Basis, Contradiction, DocumentId, MatterBodyV1, Party, SectionId } from '@arzi/core/matter';
 import { DEFAULT_TEMPLATE, type CourtTemplate } from '@arzi/core/template';
 import { appendRevision, buildSectionRequest } from '@arzi/core/sections';
 import { formatNumber, resolveCrossRefLabels } from '@arzi/core/numbering';
@@ -36,6 +36,7 @@ import { definitionFor } from '@arzi/core/buildDocument';
 import type { DocTypeDefinition } from '@arzi/core/doctype';
 import { dateFieldsView } from '@arzi/core/dateFields';
 import { translate } from '@arzi/core/i18n';
+import { citesForScreen } from '@arzi/core/screenCites';
 import type { UiLang } from '@arzi/core/signaturesNext';
 import { createUiLanguageStore } from '../lib/uiLanguage';
 import type { T } from '../contractNext';
@@ -43,14 +44,16 @@ import { paragraphLabels } from '@arzi/core/paragraphLabels';
 import { findContradictions } from '@arzi/core/consistency';
 import { answerQuestion, markStale } from '@arzi/core/matterOps';
 import { annexureLabelMaker, annexureReferences, annexuresToRead, highestNumber, numberAnnexures } from '@arzi/core/annexures';
-import { buildMaskMapFromParties, findUnmasked, maskDeep, previewMask, suggestNames, unmaskDeep, visibleNameParts } from '@arzi/core/masking';
+import { buildMaskMap, buildMaskMapFromParties, compareForm, findUnmasked, mask, maskDeep, previewMask, suggestNames, unmaskDeep, visibleNameParts } from '@arzi/core/masking';
+import { addHiddenWord, hiddenWordsOf, realParties, removeHiddenWord, suggestPlaces, withRealParties } from '@arzi/core/hiddenWords';
+import type { HideProblem } from '@arzi/core/hiddenWords';
 import type { ImportResult } from '@arzi/core/export';
 import { enforceGrounding, groundExtraction, parseExtractOutput, parseSectionOutput, parseSupportOutput } from '@arzi/core/grounding';
 import { compareQuotation, stripUnlisted, validateCiteMarkers } from '@arzi/core/citations';
 import { citeOccurrences, identityFromMeta, overallStatus, propositionFor } from '@arzi/core/checks';
 import { extractQuotations } from '@arzi/core/quotation';
 import { bumpVersion } from '@arzi/core/drafts';
-import type { DraftStore } from '../contract';
+import type { BuildOutgoing, CallResult, DraftStore } from '../contract';
 import { createModelClient } from '../drafting/modelClient';
 import { buildOutgoing } from '../drafting/outgoing';
 import { runExtract } from '../drafting/runExtract';
@@ -74,11 +77,13 @@ import { QuestionsPanel } from '../features/questions/QuestionsPanel';
 import { AuthoritiesPanel } from '../features/authorities/AuthoritiesPanel';
 import { JudgmentViewer } from '../features/authorities/JudgmentViewer';
 import { CitationCheckPanel } from '../features/authorities/CitationCheckPanel';
-import { ExportPanel, PLACES } from '../features/export/ExportPanel';
+import { ExportPanel } from '../features/export/ExportPanel';
+import { DownloadAction, ExportChecks, ExportLayoutNote, PaperField } from '../features/export/ExportChecks';
 import { AnnexureCheckPanel } from '../features/export/AnnexureCheckPanel';
 import { ImportPanel } from '../features/matter/ImportPanel';
 import { allParagraphs } from './matterBody';
 import { useMatterAutosave } from './useMatterAutosave';
+import { readMatter } from './matterBody';
 import { useDrafting } from './useDrafting';
 import { useAuthorities } from './useAuthorities';
 import { useExport } from './useExport';
@@ -103,9 +108,23 @@ import type { CourtTemplateV1 } from '@arzi/core/courtFormat';
 
 export type WorkspaceTab = 'entry' | 'preview' | 'sections' | 'questions' | 'authorities' | 'export';
 
+/**
+ * A word the advocate hid is never a party: the real parties keep their own order numbers, which decide their tokens,
+ * and the hidden words come after them with numbers of their own.
+ */
+/** Every name the mask map of a register hides, in the form names are compared in. */
+const maskedNames = (parties: readonly Party[]): string[] =>
+  buildMaskMapFromParties([...parties]).entries.map((entry) => compareForm(entry.original));
+const highestOrder = (parties: readonly Party[]): number =>
+  parties.reduce((highest, party) => Math.max(highest, party.order), 0);
+const realFirstThenHidden = (real: readonly Party[], hidden: readonly Party[]): Party[] =>
+  [...real, ...hidden.map((party, index) => ({ ...party, order: highestOrder(real) + index + 1 }))];
+
 export interface MatterWorkspaceProps {
   draftId: string;
   store: DraftStore;
+  /** The versions of this draft as the drafts list last read them. A change means a sync stored another record. */
+  storedVersions?: string;
   deviceId: DeviceId;
   templates: readonly CourtTemplate[];
   relayBaseUrl: string;
@@ -209,14 +228,10 @@ function TabPanel({ id, shown, children }: { id: WorkspaceTab; shown: boolean; c
 /**
  * The Export screen of a draft whose type is not a version 1 document. It is the same set of steps as the version 1
  * panel, without the document switch (the type is fixed when the draft is made): the gate of that type's own required
- * sections, the paper choice, the file name preview and the one Download. The type's unconfirmed badge stays in sight.
+ * sections, the paper choice, the file name preview and the one Download. The checks, the paper control, the note on a
+ * layout nobody has confirmed and Download are the parts both panels draw, so the two screens read alike.
  */
 function DocTypeExport({ t, definition, exporter }: { t: T; definition: DocTypeDefinition; exporter: ExportState }) {
-  const statusText: Readonly<Record<'pass' | 'warn' | 'block', string>> = {
-    pass: t('workspace.export.status.pass'),
-    warn: t('workspace.export.status.warn'),
-    block: t('workspace.export.status.block'),
-  };
   return (
     <div style={sectionStyle}>
       <h2 style={{ fontSize: 16, margin: '0 0 6px' }}>{t('workspace.export.heading')}</h2>
@@ -225,46 +240,37 @@ function DocTypeExport({ t, definition, exporter }: { t: T; definition: DocTypeD
         {definition.confirmed ? null : ` — ${t('doctype.unconfirmed')}`}
       </p>
 
-      <div style={{ marginBottom: 12 }}>
-        <label htmlFor="doctype-paper" style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>
-          {t('workspace.export.paper_size')}
-        </label>
-        <select
-          id="doctype-paper"
-          value={exporter.paperSize}
-          disabled={exporter.busy}
-          onChange={(event) => exporter.onPaperSize(event.target.value as PaperSize)}
-          style={{ boxSizing: 'border-box', display: 'block', width: '100%', maxWidth: 320, minHeight: 44, padding: '8px 10px', fontSize: 16 }}
-        >
-          {exporter.paperOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-        </select>
-      </div>
+      <PaperField
+        id="doctype-paper"
+        label={t('workspace.export.paper_size')}
+        value={exporter.paperSize}
+        options={exporter.paperOptions}
+        customPaper={exporter.customPaper}
+        disabled={exporter.busy}
+        onPaperSize={exporter.onPaperSize}
+      />
 
       <section aria-labelledby="doctype-checks-heading" style={{ marginBottom: 20 }}>
         <h2 id="doctype-checks-heading" style={{ fontSize: 16, margin: '0 0 6px' }}>
           {t('workspace.export.checks_heading')}
         </h2>
-        <ul aria-label={t('workspace.export.checks_label')} style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-          {exporter.gate.items.map((item) => (
-            <li key={item.id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: 8, padding: '6px 0', borderBottom: '1px solid currentColor' }}>
-              <div style={{ flex: '1 1 auto', minWidth: 0, overflowWrap: 'anywhere' }}>
-                {exporter.gateText(item.id)}
-                {PLACES[item.id] !== undefined && item.detail.length > 0 ? (
-                  <ul aria-label={t(PLACES[item.id] ?? '')} style={{ margin: '4px 0 0', paddingLeft: 20 }}>
-                    {item.detail.map((place, at) => <li key={`${place}-${String(at)}`}>{place}</li>)}
-                  </ul>
-                ) : null}
-              </div>
-              <span style={{ flex: '0 0 auto', fontWeight: 600 }}>{statusText[item.status]}</span>
-            </li>
-          ))}
-        </ul>
+        <ExportChecks gate={exporter.gate} gateText={exporter.gateText} />
         {exporter.gate.canExport ? null : (
           <p style={{ margin: '6px 0 0' }}>
             {t('workspace.export.blocked_note')}
           </p>
         )}
       </section>
+
+      {exporter.unconfirmed.length === 0 ? null : (
+        <div style={{ marginBottom: 20 }}>
+          <ExportLayoutNote
+            unconfirmed={exporter.unconfirmed}
+            templateName={exporter.templateName}
+            templateRevision={exporter.templateRevision}
+          />
+        </div>
+      )}
 
       <p style={{ margin: '0 0 6px', overflowWrap: 'anywhere' }}>{exporter.indexNote}</p>
       <p style={{ margin: '0 0 12px', overflowWrap: 'anywhere' }}>
@@ -273,16 +279,9 @@ function DocTypeExport({ t, definition, exporter }: { t: T; definition: DocTypeD
       <p style={{ margin: '0 0 12px' }}>
         <button type="button" onClick={exporter.onBackup}>{t('workspace.export.backup_first')}</button>
       </p>
-      <p style={{ margin: '0 0 12px' }}>
-        <button
-          type="button"
-          disabled={!exporter.gate.canExport || exporter.busy}
-          aria-busy={exporter.busy ? true : undefined}
-          onClick={exporter.onExport}
-        >
-          {t('workspace.export.download')}
-        </button>
-      </p>
+      <div style={{ margin: '0 0 12px' }}>
+        <DownloadAction canExport={exporter.gate.canExport} busy={exporter.busy} onExport={exporter.onExport} />
+      </div>
       {exporter.lastExportAt === null ? null : (
         <p style={{ margin: '0 0 6px' }}>{t('workspace.export.last_export', { when: exporter.lastExportAt })}</p>
       )}
@@ -402,7 +401,12 @@ function WorkspaceScreen(p: MatterWorkspaceProps) {
       </div>
       )}
 
-      {loadFailed ? <p role="alert">{t('workspace.load_failed')}</p> : null}
+      {loadFailed ? (
+        <>
+          <p role="alert">{t('workspace.load_failed')}</p>
+          <button type="button" onClick={p.onClose}>{t('workspace.close')}</button>
+        </>
+      ) : null}
       {loadFailed || initial !== null ? null : <p role="status">{t('workspace.opening')}</p>}
       {initial === null ? null : (
         <WorkspaceBody key={initial.meta.id} props={p} initial={initial} tab={tab} onTab={showTab}
@@ -430,6 +434,9 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   const tokenRef = useRef(getIdToken);
   tokenRef.current = getIdToken;
 
+  // The screens of this workspace read in the interface language the app is showing; the language of the interface
+  // comes from the provider around this screen.
+  const uiLang = useUiLang();
   // One controller and one account binding for this workspace, made once, when it opens.
   const abortRef = useRef<AbortController | null>(null);
   if (abortRef.current === null) abortRef.current = new AbortController();
@@ -450,16 +457,33 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     bindingRef.current?.close();
   }, []);
 
+  // Each body is kept with the names it was masked with, so a body made a while ago (a long run of citation checks) is
+  // held against its own names and never against the ones on screen when it is sent.
+  const madeWith = useRef(new WeakMap<object, ReadonlySet<string>>());
+  const build = useCallback<BuildOutgoing>((op, request, map) => {
+    const built = buildOutgoing(op, request, map);
+    if (built.ok) madeWith.current.set(built.body, new Set(map.entries.map((entry) => compareForm(entry.original))));
+    return built;
+  }, []);
+  // Set once the draft is read, further down. A refused request says why in the interface language.
+  const registerIsCurrent = useRef<(names: ReadonlySet<string>) => Promise<boolean>>(async () => false);
+  const langRef = useRef(uiLang);
+  langRef.current = uiLang;
+  const ifCurrent = useCallback(async <T,>(body: object, send: () => Promise<CallResult<T>>): Promise<CallResult<T>> => {
+    const names = madeWith.current.get(body);
+    if (names !== undefined && await registerIsCurrent.current(names)) {
+      const result = await send();
+      onRelayCallRef.current();
+      return result;
+    }
+    return { ok: false, status: 0, code: 'unmasked_name', message: translate(langRef.current, 'workspace.msg.register_moved'),
+      retryable: true };
+  }, []);
+
   const model = useMemo(() => {
     const inner = createModelClient({ baseUrl: relayBaseUrl, getIdToken: () => binding.token(), fetchImpl: guardedFetch });
-    return {
-      call: async (body: Parameters<typeof inner.call>[0]) => {
-        const result = await inner.call(body);
-        onRelayCallRef.current();
-        return result;
-      },
-    };
-  }, [relayBaseUrl, guardedFetch, binding]);
+    return { call: (body: Parameters<typeof inner.call>[0]) => ifCurrent(body, () => inner.call(body)) };
+  }, [relayBaseUrl, guardedFetch, binding, ifCurrent]);
 
   const ik = useMemo(() => {
     const inner = createIkClient({ baseUrl: relayBaseUrl, getIdToken: () => binding.token(), fetchImpl: guardedFetch });
@@ -468,12 +492,12 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
       return result;
     });
     return {
-      search: (body: Parameters<typeof inner.search>[0]) => wrap(() => inner.search(body)),
+      search: (body: Parameters<typeof inner.search>[0]) => ifCurrent(body, () => inner.search(body)),
       meta: (body: Parameters<typeof inner.meta>[0]) => wrap(() => inner.meta(body)),
       doc: (body: Parameters<typeof inner.doc>[0]) => wrap(() => inner.doc(body)),
-      fragment: (body: Parameters<typeof inner.fragment>[0]) => wrap(() => inner.fragment(body)),
+      fragment: (body: Parameters<typeof inner.fragment>[0]) => ifCurrent(body, () => inner.fragment(body)),
     };
-  }, [relayBaseUrl, guardedFetch, binding]);
+  }, [relayBaseUrl, guardedFetch, binding, ifCurrent]);
 
   const draftingCore = useMemo(() => ({
     buildMaskMapFromParties, maskDeep, unmaskDeep, findUnmasked, buildSectionRequest,
@@ -532,6 +556,44 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
 
   const autosave = useMatterAutosave({ store, deviceId, draftId, initial, now, newId, onSaved: patchMeta });
   const matter = autosave.matter;
+
+  // A sync can store a newer record of the draft that is open here. Names and hidden words added on the other device
+  // must be masked in the next request of this one, so when the stored register holds one this editor does not have,
+  // the stored record is taken up at once. Words typed here are written first (reload), as at any other save.
+  const { reload: takeUpStored, flush: writeTyped, recordId } = autosave;
+  const { storedVersions } = p;
+  const registerHere = useRef(matter.parties);
+  registerHere.current = matter.parties;
+  /** False when the stored register masks a name or a hidden word that is not among `names`, or cannot be read. */
+  const holdsStoredNames = useCallback(async (names: ReadonlySet<string>): Promise<boolean> => {
+    const record = await store.get(recordId());
+    // A draft that is gone has no register of its own any more: this editor holds the only one.
+    if (record === null || record.meta.deleted) return true;
+    const read = readMatter(record.body);
+    return read.ok && maskedNames(read.matter.parties).every((name) => names.has(name));
+  }, [store, recordId]);
+  useEffect(() => {
+    if (storedVersions === undefined) return undefined;
+    let left = false;
+    void holdsStoredNames(new Set(maskedNames(registerHere.current)))
+      .then((holds) => (left || holds ? undefined : takeUpStored())).catch(() => {
+        // A store that cannot be read is met again before anything is sent (registerIsCurrent).
+      });
+    return () => { left = true; };
+  }, [storedVersions, holdsStoredNames, takeUpStored]);
+  // Asked before every request that carries text: a body that was not masked with a name or hidden word the stored
+  // register holds is not sent.
+  registerIsCurrent.current = async (names): Promise<boolean> => {
+    try {
+      // A name changed here a moment ago is stored first, so the stored register is the newest one.
+      await writeTyped();
+      if (await holdsStoredNames(names)) return true;
+      void takeUpStored();
+      return false;
+    } catch {
+      return false;
+    }
+  };
   const template = useMemo(() => templateOf(templates, matter.templateId), [templates, matter.templateId]);
   // The named page sets of this device, and the shipped template the page values are laid over: the standard the panel
   // shows and checks against, whatever this draft has chosen.
@@ -556,9 +618,6 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   const docType: DocumentId = chosenType ?? matter.docTypeId ?? 'petition';
   const definition: DocTypeDefinition | null = definitionFor(docType);
   const [document, setDocument] = useState<DocumentId>(docType);
-  // The screens of this workspace read in the interface language the app is showing; the language of the interface
-  // comes from the provider around this screen.
-  const uiLang = useUiLang();
   const t = useMemo<T>((): T => (key, params) => translate(uiLang, key, params), [uiLang]);
   // The fixed messages of the core (messages.ts), in the interface language: the annexure checks and the fallback note.
   const message = useMessage();
@@ -604,7 +663,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     runExtractFn: runExtract,
     core: draftingCore,
     client: model,
-    deps: { build: buildOutgoing, now, newId },
+    deps: { build, now, newId },
     passageText: (authorityId, passageId) => passageLookup.current?.passageFor(authorityId, passageId) ?? null,
     passageState: (authorityId, passageId) => passageLookup.current?.passageStateOf(authorityId, passageId) ?? 'unread',
     // The version whose words are on screen is the one an answer is written into, and a body for this workspace may
@@ -620,7 +679,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     matter,
     ik,
     model,
-    build: buildOutgoing,
+    build,
     core: checksCore,
     runChecksFn: runChecks,
     cache: cacheRef.current,
@@ -639,7 +698,9 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     autosave.edit(next);
   }, [autosave]);
 
-  const registerNames = matter.parties.flatMap((party) => [party.name, ...party.aliases]);
+  // Every name the register holds, hidden words included: a name or a place already there is never offered again.
+  const registerNames = useMemo(() => matter.parties.flatMap((party) => [party.name, ...party.aliases]),
+    [matter.parties]);
   const maskMap = useMemo(() => buildMaskMapFromParties(matter.parties), [matter.parties]);
   const orderText = matter.impugnedOrder?.text ?? '';
   const maskSource = `${orderText}\n\n${matter.bareFacts}`;
@@ -648,6 +709,14 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     const known = new Set(registerNames.map((name) => name.toLowerCase()));
     return suggestNames(maskSource).filter((name) => !known.has(name.toLowerCase()));
   }, [maskSource, registerNames]);
+  // A place or an office the text names is offered for hiding until it is registered or hidden.
+  const suggestedPlaces = useMemo(() => {
+    const known = new Set(registerNames.map((name) => name.toLowerCase()));
+    return suggestPlaces(maskSource).filter((place) => !known.has(place.toLowerCase()));
+  }, [maskSource, registerNames]);
+  // The words the advocate hid, as the preview's own list names them. They are never parties.
+  const hiddenWords = useMemo(() => hiddenWordsOf(matter.parties).map((party) => ({ id: party.id, name: party.name })),
+    [matter.parties]);
 
   // The words of a registered name that each preview still shows, so the advocate can hide one before sending.
   const visibleInPreview = useMemo(() => visibleNameParts(preview.masked, matter.parties),
@@ -676,6 +745,35 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     pendingSendRemake.current = false;
     refreshSendPreview();
   }, [matter, refreshSendPreview]);
+
+  // A word of the advocate's own joins the register with hidden: true, last, and the one mask map then covers it on
+  // every path. A reason it cannot be hidden is answered to the preview, which says it in one sentence.
+  const onHideWord = useCallback((text: string): HideProblem | null => {
+    const answer = addHiddenWord(matter.parties, text, newId);
+    if (!answer.ok) return answer.problem;
+    pendingSendRemake.current = true;
+    const kept = answer.parties;
+    edit({ ...matter, parties: realFirstThenHidden(realParties(kept), hiddenWordsOf(kept)) });
+    return null;
+  }, [edit, matter, newId]);
+
+  // Showing a word again takes it out of the register, so the text holds it as typed on the next preview; the send
+  // preview is made again once that write has landed, as hiding a part of a name does.
+  // Read as the masker reads it: whole words, so "Ram" is not found in "Program".
+  const holdsWord = useCallback((text: string): boolean => mask(maskSource, buildMaskMap([text])) !== maskSource,
+    [maskSource]);
+  const onShowWord = useCallback((id: string): void => {
+    pendingSendRemake.current = true;
+    const kept = removeHiddenWord(matter.parties, id);
+    edit({ ...matter, parties: realFirstThenHidden(realParties(kept), hiddenWordsOf(kept)) });
+  }, [edit, matter]);
+
+  // An edit of the register never loses a hidden word: they are written back after the real parties, and no order
+  // number is shared.
+  const writeRegister = useCallback((real: readonly Party[]): void => {
+    const next = withRealParties(matter.parties, real);
+    edit({ ...matter, parties: realFirstThenHidden(realParties(next), hiddenWordsOf(next)) });
+  }, [edit, matter]);
 
   // One rule labels an annexure everywhere: the same function the list uses, over every text the two documents print
   // and every text the advocate typed. While no text refers to a label, the list is numbered in its order; once one
@@ -790,7 +888,10 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     now, newId, onBackup: () => setBackupNote(true), steps: exportSteps,
   });
 
-  const renderText = useCallback((text: string): string => resolveCrossRefLabels(text, labels).text, [labels]);
+  // The advocate reads the case a paragraph cites, never the marker the app stores for it.
+  const renderText = useCallback((text: string): string =>
+    citesForScreen(resolveCrossRefLabels(text, labels).text, matter.authorities, t('workspace.citation_unknown')),
+    [labels, matter.authorities, t]);
 
   const baseParagraphs = useCallback((occurrence: { paragraphId: string }): string[] => {
     const paragraph = allParagraphs(matter).find((entry) => entry.id === occurrence.paragraphId);
@@ -846,12 +947,11 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   }, [matter, template, newId]);
 
   const onAddName = useCallback((name: string): void => {
-    edit({
-      ...matter,
-      parties: [...matter.parties, {
-        id: newId(), role: 'other_person', order: matter.parties.length + 1, name, aliases: [], description: '',
-      }],
-    });
+    // A name from the text joins the parties, never the hidden words, with a number past every party's own.
+    const next: Party = {
+      id: newId(), role: 'other_person', order: highestOrder(realParties(matter.parties)) + 1, name, aliases: [], description: '',
+    };
+    edit({ ...matter, parties: realFirstThenHidden([...realParties(matter.parties), next], hiddenWordsOf(matter.parties)) });
   }, [edit, matter, newId]);
 
   const runExtraction = useCallback((): void => {
@@ -956,7 +1056,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
             orderText={orderText}
             bareFacts={matter.bareFacts}
             suggestedNames={suggestedNotInRegister}
-            registerHasParty={matter.parties.length > 0}
+            registerHasParty={realParties(matter.parties).length > 0}
             changedSinceSnapshot={false}
             stalePreview={previewStale}
             onChange={(change) => edit({
@@ -998,7 +1098,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
             onStayChange={(stay) => edit({ ...matter, stay })}
           />
 
-          <PartyRegister parties={matter.parties} onChange={(parties) => edit({ ...matter, parties })} />
+          <PartyRegister parties={[...realParties(matter.parties)]} onChange={writeRegister} />
 
           <CaseDetails details={matter.caseDetails ?? {}} onChange={(caseDetails) => edit({ ...matter, caseDetails })} />
 
@@ -1048,9 +1148,14 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
         <MaskPreview
           preview={preview}
           suggestedNotInRegister={suggestedNotInRegister}
+          suggestedPlaces={suggestedPlaces}
+          hiddenWords={hiddenWords}
           visibleParts={visibleInPreview}
-          parties={matter.parties}
+          parties={[...realParties(matter.parties)]}
           onHidePart={onHideNamePart}
+          onHideWord={onHideWord}
+          onShowWord={onShowWord}
+          holdsWord={holdsWord}
           onConfirm={runExtraction}
           onCancel={() => setTab('entry')}
           onAddName={onAddName}
@@ -1069,7 +1174,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
               busyReason={drafting.busyReason === null ? null : showInLang(t, drafting.busyReason)}
               omitted={drafting.preview.omitted}
               visibleParts={visibleInSend}
-              parties={matter.parties}
+              parties={[...realParties(matter.parties)]}
               onHidePart={onHideNamePart}
               onConfirm={() => void drafting.confirmSend()}
               onCancel={drafting.cancelPreview}
@@ -1200,6 +1305,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
               onDocument={exporter.onDocument}
               paperOptions={exporter.paperOptions}
               paperSize={exporter.paperSize}
+              customPaper={exporter.customPaper}
               onPaperSize={exporter.onPaperSize}
               gate={exporter.gate}
               gateText={exporter.gateText}

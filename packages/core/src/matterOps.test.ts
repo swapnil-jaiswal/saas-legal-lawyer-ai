@@ -47,6 +47,43 @@ describe('emptyMatter and parseMatterBody', () => {
     expect(parseMatterBody(m)).toEqual({ ok: true, matter: m })
   })
 
+  // A hidden word is a Party with hidden: true (hiddenWords.ts). The flag is read like every other field: the one
+  // value that means something is kept, an absent or false one writes no key, and anything else is a bad field.
+  it('keeps hidden: true through a save, a backup and a sync', async () => {
+    const { parseMatterBody, emptyMatter } = await load()
+    const body = { ...emptyMatter(), parties: [party('p1', 'petitioner', 1, 'Zorvan Quillfeather'),
+      { id: 'h1', role: 'other_person', order: 3, name: 'Zentapur school', aliases: [], description: '', hidden: true }] }
+    const read = parseMatterBody(body)
+    expect(read.ok).toBe(true)
+    if (!read.ok) return
+    expect(read.matter.parties[1]).toMatchObject({ id: 'h1', name: 'Zentapur school', hidden: true })
+    // Read back what the file writes: the flag survives a save, a backup and a sync unchanged.
+    const again = parseMatterBody(JSON.parse(JSON.stringify(read.matter)) as Record<string, unknown>)
+    expect(again).toEqual(read)
+    expect(JSON.stringify(again.ok ? again.matter : {})).toContain('"hidden":true')
+  })
+
+  it('writes no hidden key for a party that is not hidden', async () => {
+    const { parseMatterBody, emptyMatter } = await load()
+    for (const value of [undefined, false, null]) {
+      const body = { ...emptyMatter(), parties: [{ id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather',
+        aliases: [], description: '', hidden: value }] }
+      const read = parseMatterBody(body as Record<string, unknown>)
+      expect(read.ok).toBe(true)
+      if (read.ok) expect(read.matter.parties[0]).not.toHaveProperty('hidden')
+    }
+  })
+
+  it('refuses a hidden value that is neither true nor false', async () => {
+    const { parseMatterBody, emptyMatter } = await load()
+    for (const value of ['true', 1, {}, []]) {
+      const read = parseMatterBody({ ...emptyMatter(), parties: [{ id: 'p1', role: 'petitioner', order: 1,
+        name: 'Zorvan Quillfeather', aliases: [], description: '', hidden: value }] })
+      expect(read.ok).toBe(false)
+      if (!read.ok) expect(read.errors).toContain('parties[0].hidden is not true or false')
+    }
+  })
+
   it('rejects an unsupported version or a wrong kind without inventing a matter', async () => {
     const { parseMatterBody, emptyMatter } = await load()
     for (const body of [{ ...emptyMatter(), version: 2 }, { ...emptyMatter(), kind: 'note' }, { ...emptyMatter(), parties: 'none' }]) {

@@ -3,7 +3,7 @@
 // action is a prop and the parent owns the passes and the fetch state.
 // Judgment text is only ever rendered from props. It is never copied into state,
 // storage or a cache, and it is never shown when the terms do not permit it.
-import { useId, useRef } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties, FC, ReactNode } from 'react';
 import type { JudgmentViewerProps } from '../../contract';
 import { useT } from '../../i18n/language';
@@ -181,8 +181,22 @@ export const JudgmentViewer: FC<JudgmentViewerProps> = ({
   const t = useT();
   const headingId = useId();
   const textRef = useRef<HTMLDivElement | null>(null);
-
   const showsText = status === 'ready' && text !== null;
+  // Whether a passage of the text is selected. Marking is the next step only while one is, so the panel reads the
+  // selection as it is made instead of waiting for the press that marks it.
+  const [hasSelection, setHasSelection] = useState(false);
+
+  useEffect(() => {
+    if (!showsText) return;
+    const read = (): void => {
+      const container = textRef.current;
+      setHasSelection(container !== null && selectionOffsets(container) !== null);
+    };
+    // selectionchange is the one event a browser fires when a selection is made, whichever way it was made, and when
+    // it is dropped again.
+    document.addEventListener('selectionchange', read);
+    return () => document.removeEventListener('selectionchange', read);
+  }, [showsText]);
   const spans = showsText ? markedSpans(text.length, passages) : [];
   const notice = statusKey(status);
 
@@ -223,7 +237,8 @@ export const JudgmentViewer: FC<JudgmentViewerProps> = ({
             onKeyDown={(event) => { if (event.key === 'Enter') handleMark(); }}>
             {splitText(text, spans)}
           </div>
-          <button type="button" onClick={handleMark} disabled={passages.length >= MAX_MARKED_PASSAGES}>
+          <button type="button" className={hasSelection ? 'btn-primary' : undefined} onClick={handleMark}
+            disabled={passages.length >= MAX_MARKED_PASSAGES}>
             {t('authorities.viewer.mark')}
           </button>
           <p style={hintStyle}>{t('authorities.viewer.mark_hint', { action: t('authorities.viewer.mark') })}</p>

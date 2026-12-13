@@ -110,7 +110,9 @@ export const SendPreview = ({ json, outOfDate, busy, busyReason, omitted, onConf
       ) : null}
       <pre style={bodyStyle} tabIndex={0} aria-label={t('sections.preview.body')}>{json}</pre>
       <div style={barStyle}>
-        <button type="button" onClick={onConfirm} disabled={outOfDate || busy}>{t('sections.preview.confirm')}</button>
+        <button type="button" className="btn-primary" onClick={onConfirm} disabled={outOfDate || busy}>
+          {t('sections.preview.confirm')}
+        </button>
         {/* Only "Confirm and send" waits for a running call. Cancel always works, so a preview can be dismissed at
             any moment, and making an out-of-date preview again only reads what is already on screen. */}
         <button type="button" onClick={outOfDate ? onRefresh : onCancel}>

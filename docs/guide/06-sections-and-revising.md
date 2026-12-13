@@ -14,7 +14,7 @@ Each section is a card with a title. Inside are its paragraphs, numbered as the 
 
 - A section the drafting step writes has a "Generate" button.
 - A section the app builds itself, such as the cause title and the list of dates, has none. Its parts come from the register, the facts and the format.
-- A section with nothing in it yet says "No draft yet".
+- A section the drafting step writes says "No draft yet" while it is empty. A section the app builds itself says "The app fills this in from the Entry tab when the file is made.".
 
 ## Generating a section
 

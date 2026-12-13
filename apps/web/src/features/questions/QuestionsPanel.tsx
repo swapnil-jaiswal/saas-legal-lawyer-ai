@@ -32,7 +32,7 @@ const controlStyle: CSSProperties = {
 
 const labelStyle: CSSProperties = {
   display: 'block',
-  fontSize: 13,
+  fontSize: 14,
   marginBottom: 4,
   overflowWrap: 'anywhere',
   wordBreak: 'break-word',
