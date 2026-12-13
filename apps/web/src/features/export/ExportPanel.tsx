@@ -6,18 +6,19 @@ import type { CSSProperties, FC } from 'react';
 import type { ExportPanelProps } from '../../contract45';
 import type { DocumentId } from '@arzi/core/matter';
 import type { ExportGateItem } from '@arzi/core/export';
+import { useT } from '../../i18n/language';
 
-/** The two documents a draft can be exported as. Navigation text only, no court wording. */
-const DOCUMENT_OPTIONS: readonly { value: DocumentId; label: string }[] = [
-  { value: 'petition', label: 'Petition' },
-  { value: 'stay', label: 'Stay application' },
+/** The two documents a draft can be exported as. Navigation text only, no court wording; the value never changes. */
+const DOCUMENT_OPTIONS: readonly { value: DocumentId; key: string }[] = [
+  { value: 'petition', key: 'export_panel.document.petition' },
+  { value: 'stay', key: 'export_panel.document.stay' },
 ];
 
 /** Status is always a word, so it never depends on colour alone. */
-const STATUS_TEXT: Readonly<Record<ExportGateItem['status'], string>> = {
-  pass: 'Pass',
-  warn: 'Warning',
-  block: 'Blocked',
+const STATUS_KEY: Readonly<Record<ExportGateItem['status'], string>> = {
+  pass: 'export_panel.status.pass',
+  warn: 'export_panel.status.warn',
+  block: 'export_panel.status.block',
 };
 
 /**
@@ -25,11 +26,11 @@ const STATUS_TEXT: Readonly<Record<ExportGateItem['status'], string>> = {
  * entry is a short fixed phrase: never a value from the matter and never a name.
  */
 const PLACES: Partial<Record<ExportGateItem['id'], string>> = {
-  citations: 'Where each citation stands',
-  details_missing: 'Case details still to fill in',
-  refs_missing: 'Where a reference will print a blank line',
-  token_unknown: 'Where a name is missing',
-  placeholder_left: 'Where a placeholder would print',
+  citations: 'export_panel.places.citations',
+  details_missing: 'export_panel.places.details_missing',
+  refs_missing: 'export_panel.places.refs_missing',
+  token_unknown: 'export_panel.places.token_unknown',
+  placeholder_left: 'export_panel.places.placeholder_left',
 };
 
 const pageStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', minWidth: 0 };
@@ -117,16 +118,18 @@ export const ExportPanel: FC<ExportPanelProps> = ({
     last: useId(),
   };
 
+  const t = useT();
+
   return (
     <div style={pageStyle}>
       <section style={sectionStyle} aria-labelledby={`${ids.document}-heading`}>
         <h2 style={headingStyle} id={`${ids.document}-heading`}>
-          Export
+          {t('export_panel.heading')}
         </h2>
 
         <div style={fieldStyle}>
           <label style={labelStyle} htmlFor={ids.document}>
-            Document
+            {t('export_panel.document_label')}
           </label>
           <select
             id={ids.document}
@@ -139,7 +142,7 @@ export const ExportPanel: FC<ExportPanelProps> = ({
           >
             {DOCUMENT_OPTIONS.map((option) => (
               <option key={option.value} value={option.value}>
-                {option.label}
+                {t(option.key)}
               </option>
             ))}
           </select>
@@ -147,7 +150,7 @@ export const ExportPanel: FC<ExportPanelProps> = ({
 
         <div style={fieldStyle}>
           <label style={labelStyle} htmlFor={ids.paper}>
-            Paper size
+            {t('export_panel.paper_size')}
           </label>
           <select
             id={ids.paper}
@@ -169,50 +172,48 @@ export const ExportPanel: FC<ExportPanelProps> = ({
 
       <section style={sectionStyle} aria-labelledby={`${ids.checks}-heading`}>
         <h2 style={headingStyle} id={`${ids.checks}-heading`}>
-          Before the file is written
+          {t('export_panel.checks_heading')}
         </h2>
-        <ul style={listStyle} aria-label="Export checks">
-          {gate.items.map((item) => (
-            <li style={itemStyle} key={item.id}>
-              <div style={itemTextStyle}>
-                {gateText(item.id) === '' ? null : <span>{gateText(item.id)}</span>}
-                {/* The details still to fill in and the places a citation, a reference or a missing name stands at are
-                    named one by one, so the advocate knows what is blank before the file is written. Labels only:
-                    never a value and never a name. */}
-                {PLACES[item.id] !== undefined && item.detail.length > 0 ? (
-                  <ul style={{ ...listStyle, marginTop: 4 }} aria-label={PLACES[item.id]}>
-                    {item.detail.map((label) => (
-                      <li style={pathStyle} key={label}>
-                        {label}
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
-              </div>
-              <span style={statusStyle}>{STATUS_TEXT[item.status]}</span>
-            </li>
-          ))}
+        <ul style={listStyle} aria-label={t('export_panel.checks_label')}>
+          {gate.items.map((item) => {
+            const placesKey = PLACES[item.id];
+            return (
+              <li style={itemStyle} key={item.id}>
+                <div style={itemTextStyle}>
+                  {gateText(item.id) === '' ? null : <span>{gateText(item.id)}</span>}
+                  {/* The details still to fill in and the places a citation, a reference or a missing name stands at are
+                      named one by one, so the advocate knows what is blank before the file is written. Labels only:
+                      never a value and never a name. */}
+                  {placesKey !== undefined && item.detail.length > 0 ? (
+                    <ul style={{ ...listStyle, marginTop: 4 }} aria-label={t(placesKey)}>
+                      {item.detail.map((label) => (
+                        <li style={pathStyle} key={label}>
+                          {label}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </div>
+                <span style={statusStyle}>{t(STATUS_KEY[item.status])}</span>
+              </li>
+            );
+          })}
         </ul>
         {!gate.canExport ? (
-          <p style={lineStyle}>
-            The file cannot be written until the blocked items above are cleared. Nothing is saved while a
-            check blocks.
-          </p>
+          <p style={lineStyle}>{t('export_panel.blocked_note')}</p>
         ) : null}
       </section>
 
       {unconfirmed.length > 0 ? (
         <section style={sectionStyle} aria-labelledby={`${ids.unconfirmed}-heading`}>
           <h2 style={headingStyle} id={`${ids.unconfirmed}-heading`}>
-            Not confirmed
+            {t('export_panel.unconfirmed_heading')}
           </h2>
           <p style={lineStyle}>
-            {templateName}, revision {templateRevision}
+            {t('export_panel.template_revision', { template_name: templateName, template_revision: templateRevision })}
           </p>
-          <p style={lineStyle}>
-            These values come from the format and have not been checked yet. The file prints them as they are.
-          </p>
-          <ul style={{ ...listStyle, margin: 0 }} aria-label="Not confirmed values">
+          <p style={lineStyle}>{t('export_panel.unconfirmed_note')}</p>
+          <ul style={{ ...listStyle, margin: 0 }} aria-label={t('export_panel.unconfirmed_label')}>
             {unconfirmed.map((path) => (
               <li style={pathStyle} key={path}>
                 {path}
@@ -224,25 +225,24 @@ export const ExportPanel: FC<ExportPanelProps> = ({
 
       <section style={sectionStyle} aria-labelledby={`${ids.file}-heading`}>
         <h2 style={headingStyle} id={`${ids.file}-heading`}>
-          Index
+          {t('export_panel.index_heading')}
         </h2>
         <p style={lineStyle}>{indexNote}</p>
       </section>
 
       <section style={sectionStyle} aria-labelledby={`${ids.last}-heading`}>
         <h2 style={headingStyle} id={`${ids.last}-heading`}>
-          Download
+          {t('export_panel.download_heading')}
         </h2>
-        <p style={lineStyle}>
-          Keep a backup first. The export lives in the browser until you move it, and a cleared browser loses it.
-        </p>
+        <p style={lineStyle}>{t('export_panel.backup_note')}</p>
         <p style={fieldStyle}>
           <button type="button" style={buttonStyle} onClick={onBackup}>
-            Back up first
+            {t('export_panel.backup_first')}
           </button>
         </p>
         <p style={lineStyle}>
-          File name: <span style={{ ...pageStyle, overflowWrap: 'anywhere' }}>{fileNamePreview}</span>
+          {t('export_panel.file_name_label')}{' '}
+          <span style={{ ...pageStyle, overflowWrap: 'anywhere' }}>{fileNamePreview}</span>
         </p>
         <p style={fieldStyle}>
           <button
@@ -252,21 +252,22 @@ export const ExportPanel: FC<ExportPanelProps> = ({
             aria-busy={busy ? true : undefined}
             onClick={onExport}
           >
-            Download
+            {t('export_panel.download_button')}
           </button>
         </p>
         {lastExportAt !== null ? (
-          <p style={lineStyle}>Last export: {exportTimeText(lastExportAt)}</p>
+          <p style={lineStyle}>{t('export_panel.last_export', { when: exportTimeText(lastExportAt) })}</p>
         ) : null}
         {/* What the file still needs, beside the last export. One line per kind with the count, and the message
             never carries a name, a path or paragraph text, so it can be read aloud. role="status" is polite. */}
         {exportWarnings.length > 0 ? (
           <div role="status">
-            <p style={lineStyle}>The file was written. It still needs this before you file it:</p>
-            <ul style={{ ...listStyle, margin: 0 }} aria-label="Export warnings">
+            <p style={lineStyle}>{t('export_panel.warnings_heading')}</p>
+            <ul style={{ ...listStyle, margin: 0 }} aria-label={t('export_panel.warnings_label')}>
               {exportWarnings.map((warning) => (
                 <li style={pathStyle} key={warning.code}>
-                  {warning.text} This came up {warning.count} {warning.count === 1 ? 'time' : 'times'}.
+                  {t(warning.count === 1 ? 'export_panel.warning_once' : 'export_panel.warning_many',
+                    { text: warning.text, count: warning.count })}
                 </li>
               ))}
             </ul>

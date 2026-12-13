@@ -1,0 +1,232 @@
+// The export screen read in Hindi: every section in every state, the actions called back with the same values as in
+// English, and a change of the interface language while the screen is open. Every name, file name and line of text
+// below is made up for this test. What the screen is handed through props is data and may stay as it is: the gate
+// step text, the paper labels, the template name, the index note, the file name, the paths, the warnings and the error.
+import { describe, expect, it, vi } from 'vitest'
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
+import type { ExportPanelProps } from '../../contract45'
+import type { ExportGate, ExportGateItemId } from '@arzi/core/export'
+import type { DocumentId } from '@arzi/core/matter'
+import type { UiLang } from '@arzi/core/signaturesNext'
+import { UiLangProvider } from '../../i18n/language'
+import { englishLeft, renderHindi } from '../../i18n/testing'
+import { ExportPanel } from './ExportPanel'
+
+const IDS: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 'annexures', 'details_missing',
+  'format_unconfirmed', 'import_pending', 'registry_defects', 'template_invalid']
+const gateText = (id: ExportGateItemId): string => `Made-up step for ${id.replace(/_/g, ' ')}.`
+
+const passGate = (): ExportGate => ({
+  canExport: true, blockedBy: [], items: IDS.map((id) => ({ id, status: 'pass', detail: [] })),
+})
+const mixedGate = (): ExportGate => ({
+  canExport: false,
+  blockedBy: ['citations', 'token_unknown'],
+  items: IDS.map((id) => ({
+    id,
+    status: id === 'citations' || id === 'token_unknown' ? 'block' : id === 'annexures' ? 'warn' : 'pass',
+    detail: id === 'citations' ? ['List of dates, row 3'] : id === 'token_unknown' ? ['Grounds, paragraph 2'] : [],
+  })),
+})
+
+const LAST = '2026-12-12T10:00:00.000Z'
+
+const props = (over: Partial<ExportPanelProps> = {}): ExportPanelProps => ({
+  documentId: 'petition', onDocument: vi.fn(),
+  paperOptions: [{ value: 'A4', label: 'Sheet Alpha' }, { value: 'legal', label: 'Sheet Beta' }],
+  paperSize: 'A4', onPaperSize: vi.fn(), gate: passGate(), gateText: vi.fn(gateText), unconfirmed: [],
+  templateName: 'Made-up Bench Format', templateRevision: 7,
+  indexNote: 'Made-up index note: page numbers fill on open.',
+  fileNamePreview: 'zorvan-quillfeather-petition.docx', busy: false, error: null, lastExportAt: null,
+  exportWarnings: [], onExport: vi.fn(), onBackup: vi.fn(), ...over,
+})
+
+/** Every word this test itself puts on the screen. Nothing else may stay in English. */
+const dataOf = (p: ExportPanelProps): string[] => [
+  'Sheet Alpha', 'Sheet Beta',
+  ...p.gate.items.map((item) => gateText(item.id)),
+  p.templateName,
+  p.indexNote,
+  p.fileNamePreview,
+  ...p.unconfirmed,
+  ...p.gate.items.flatMap((item) => item.detail),
+  ...p.exportWarnings.map((warning) => warning.text),
+  ...(p.error === null ? [] : [p.error]),
+  ...(p.lastExportAt === null ? [] : [new Date(p.lastExportAt).toLocaleString()]),
+]
+
+/** A screen whose interface language can be changed while it is open, holding what the advocate chose. */
+const Switching = ({ initial }: { initial: UiLang }) => {
+  const [lang, setLang] = useState<UiLang>(initial)
+  const [documentId, setDocumentId] = useState<DocumentId>('petition')
+  const [paperSize, setPaperSize] = useState<ExportPanelProps['paperSize']>('A4')
+  return (
+    <UiLangProvider value={lang}>
+      <button type="button" onClick={() => { setLang(lang === 'hi' ? 'en' : 'hi') }}>change language</button>
+      <ExportPanel
+        {...props()}
+        documentId={documentId}
+        onDocument={setDocumentId}
+        paperSize={paperSize}
+        onPaperSize={setPaperSize}
+      />
+    </UiLangProvider>
+  )
+}
+
+const checkItem = (id: ExportGateItemId): HTMLElement =>
+  within(screen.getByRole('list', { name: 'निर्यात की जाँचें' })).getByText(gateText(id)).closest('li') as HTMLElement
+
+describe('ExportPanel in Hindi', () => {
+  it('says every part in Hindi, with no English left but the data it was handed', () => {
+    const p = props({
+      gate: mixedGate(),
+      unconfirmed: ['margins.topMm', 'body.fontFamily'],
+      error: 'Made-up failure text.',
+      lastExportAt: LAST,
+      exportWarnings: [
+        { code: 'ref_missing', text: 'Made-up line about a reference.', count: 3 },
+        { code: 'annexure_gap', text: 'Made-up line about an annexure.', count: 1 },
+      ],
+    })
+    const { container } = renderHindi(<ExportPanel {...p} />)
+
+    expect(englishLeft(container, dataOf(p))).toEqual([])
+    // The words of the screen are the Hindi ones, not English that happens to be allowed.
+    expect(screen.getByRole('heading', { name: 'निर्यात' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'फ़ाइल लिखने से पहले' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'पुष्ट नहीं' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'अनुक्रमणिका' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'डाउनलोड' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'पहले बैकअप लें' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'डाउनलोड करें' })).toBeInTheDocument()
+    expect(within(checkItem('citations')).getByText('रुका हुआ')).toBeInTheDocument()
+    expect(within(checkItem('annexures')).getByText('चेतावनी')).toBeInTheDocument()
+    expect(within(checkItem('import_pending')).getByText('ठीक')).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('फ़ाइल लिख दी गई।')
+    expect(screen.getByRole('alert')).toHaveTextContent('Made-up failure text.')
+  })
+
+  it('says nothing it does not have to say when every value is confirmed and the gate passes', () => {
+    const p = props()
+    const { container } = renderHindi(<ExportPanel {...p} />)
+
+    expect(englishLeft(container, dataOf(p))).toEqual([])
+    expect(screen.queryByRole('heading', { name: 'पुष्ट नहीं' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(screen.queryByText(/बार आया/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/फ़ाइल नहीं लिखी जा सकती/)).not.toBeInTheDocument()
+  })
+
+  it('says why the file cannot be written when a check blocks, and names each place', () => {
+    const p = props({
+      gate: {
+        canExport: false,
+        blockedBy: ['citations', 'refs_missing', 'token_unknown', 'placeholder_left', 'details_missing'],
+        items: [
+          { id: 'citations', status: 'block', detail: ['List of dates, row 3'] },
+          { id: 'refs_missing', status: 'warn', detail: ['Grounds: 2 references'] },
+          { id: 'token_unknown', status: 'block', detail: ['Grounds, paragraph 2'] },
+          { id: 'placeholder_left', status: 'warn', detail: ['Grounds, line 4'] },
+          { id: 'details_missing', status: 'warn', detail: ['court', 'bench'] },
+        ],
+      },
+    })
+    const { container } = renderHindi(<ExportPanel {...p} />)
+
+    expect(screen.getByText(/फ़ाइल नहीं लिखी जा सकती/)).toBeInTheDocument()
+    // Each list of places is named in Hindi, so it can be read aloud.
+    expect(screen.getByRole('list', { name: 'हर हवाला कहाँ पर है' })).toBeInTheDocument()
+    expect(screen.getByRole('list', { name: 'जहाँ संदर्भ की जगह खाली पंक्ति छपेगी' })).toBeInTheDocument()
+    expect(screen.getByRole('list', { name: 'जहाँ नाम छूट गया है' })).toBeInTheDocument()
+    expect(screen.getByRole('list', { name: 'जहाँ रिक्त-चिह्न छपेगा' })).toBeInTheDocument()
+    expect(screen.getByRole('list', { name: 'मुकदमे की जो जानकारी अभी भरनी है' })).toBeInTheDocument()
+    expect(englishLeft(container, dataOf(p))).toEqual([])
+  })
+
+  it('finds the switch, the paper choice and the statuses by their Hindi names', async () => {
+    renderHindi(<ExportPanel {...props({ gate: mixedGate() })} />)
+
+    const document = screen.getByRole('combobox', { name: 'दस्तावेज़' })
+    expect(within(document).getAllByRole('option').map((option) => option.textContent))
+      .toEqual(['याचिका', 'स्थगन आवेदन'])
+    const paper = screen.getByRole('combobox', { name: 'पेपर का आकार' })
+    expect(within(paper).getAllByRole('option').map((option) => option.textContent))
+      .toEqual(['Sheet Alpha', 'Sheet Beta'])
+    expect(screen.getByRole('list', { name: 'निर्यात की जाँचें' }).children.length).toBe(IDS.length)
+  })
+
+  it('counts the warnings in Hindi, one line for one and one line for many', () => {
+    const p = props({
+      lastExportAt: LAST,
+      exportWarnings: [
+        { code: 'ref_missing', text: 'Made-up line about a reference.', count: 3 },
+        { code: 'annexure_gap', text: 'Made-up line about an annexure.', count: 1 },
+      ],
+    })
+    renderHindi(<ExportPanel {...p} />)
+
+    const list = within(screen.getByRole('status')).getByRole('list', { name: 'निर्यात की चेतावनियाँ' })
+    const lines = within(list).getAllByRole('listitem').map((item) => item.textContent)
+    expect(lines).toEqual([
+      'Made-up line about a reference. यह 3 बार आया।',
+      'Made-up line about an annexure. यह 1 बार आया।',
+    ])
+    expect(screen.getByText(/पिछला निर्यात:/)).toBeInTheDocument()
+  })
+
+  it('waits while busy and says so on the Hindi download button', () => {
+    const p = props({ busy: true })
+    const { container } = renderHindi(<ExportPanel {...p} />)
+
+    const button = screen.getByRole('button', { name: 'डाउनलोड करें' })
+    expect(button).toBeDisabled()
+    expect(button).toHaveAttribute('aria-busy', 'true')
+    expect(screen.getByRole('combobox', { name: 'दस्तावेज़' })).toBeDisabled()
+    expect(englishLeft(container, dataOf(p))).toEqual([])
+  })
+
+  it('calls back with exactly the values it calls back with in English', async () => {
+    const hindi = props()
+    const view = renderHindi(<ExportPanel {...hindi} />)
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'दस्तावेज़' }), 'स्थगन आवेदन')
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'पेपर का आकार' }), 'Sheet Beta')
+    await userEvent.click(screen.getByRole('button', { name: 'डाउनलोड करें' }))
+    await userEvent.click(screen.getByRole('button', { name: 'पहले बैकअप लें' }))
+    view.unmount()
+
+    const english = props()
+    render(<ExportPanel {...english} />)
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Document' }), 'Stay application')
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Paper size' }), 'Sheet Beta')
+    await userEvent.click(screen.getByRole('button', { name: 'Download' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Back up first' }))
+
+    // The same values, word for word: the language never reaches what is stored.
+    expect(vi.mocked(hindi.onDocument).mock.calls).toEqual(vi.mocked(english.onDocument).mock.calls)
+    expect(vi.mocked(hindi.onPaperSize).mock.calls).toEqual(vi.mocked(english.onPaperSize).mock.calls)
+    expect(hindi.onExport).toHaveBeenCalledTimes(1)
+    expect(hindi.onBackup).toHaveBeenCalledTimes(1)
+    expect(english.onExport).toHaveBeenCalledTimes(1)
+    expect(english.onBackup).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the document and the paper it was given when the language changes while it is open', async () => {
+    render(<Switching initial="hi" />)
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'दस्तावेज़' }), 'स्थगन आवेदन')
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'पेपर का आकार' }), 'Sheet Beta')
+
+    await userEvent.click(screen.getByRole('button', { name: 'change language' }))
+
+    expect(screen.getByRole('combobox', { name: 'Document' })).toHaveValue('stay')
+    expect(screen.getByRole('combobox', { name: 'Paper size' })).toHaveValue('legal')
+    expect(screen.getByRole('button', { name: 'Download' })).toBeEnabled()
+
+    await userEvent.click(screen.getByRole('button', { name: 'change language' }))
+    expect(screen.getByRole('combobox', { name: 'दस्तावेज़' })).toHaveValue('stay')
+    expect(screen.getByRole('combobox', { name: 'पेपर का आकार' })).toHaveValue('legal')
+  })
+})
