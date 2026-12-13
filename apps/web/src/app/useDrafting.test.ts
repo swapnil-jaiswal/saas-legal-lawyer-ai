@@ -898,3 +898,46 @@ describe('useDrafting: the neighbours of the two findings', () => {
     await act(async () => { t.sectionCall.resolve({ ok: true, matter: sent(), usage, addedQuestions: 0 }); });
   });
 });
+
+// Point 2: an answer that comes back after the advocate changed an input of that section in the same editor. The
+// answer is stored on the body on screen, and it says it is out of date: the words on screen are the newest, the
+// revision was made from older ones. A change the request never carried leaves it current.
+describe('useDrafting: an input changed in this editor while the call ran', () => {
+  const draftedFacts = (): MatterBodyV1['sections'] => ({ facts: { sectionId: 'facts', status: 'drafted' as const,
+    currentRev: 1, staleBecause: null, revisions: [revision(1, 'a1', 'A paragraph from the model.')] } });
+
+  it('stores the answer and marks it out of date when a relief typed meanwhile moved an input of the request',
+    async () => {
+      const t = setup();
+      act(() => t.result.current.generate('facts'));
+      await act(async () => { void t.result.current.confirmSend(); });
+      // Typed in this editor while the call is open: the relief the request carried.
+      t.type(sent({ reliefSought: 'a stay of the order' }));
+      await act(async () => {
+        t.sectionCall.resolve({ ok: true, usage, addedQuestions: 0, matter: { ...sent(), sections: draftedFacts() } });
+      });
+      // Stored: the revision is on the body on screen, and the typed relief is still there beside it.
+      expect(t.current().reliefSought).toBe('a stay of the order');
+      expect(t.current().sections.facts?.revisions.map((row) => row.paragraphs[0]?.text))
+        .toEqual(['A paragraph from the model.']);
+      // And it is marked, with the reason, so it is never read as the current wording.
+      expect(t.current().sections.facts?.status).toBe('stale');
+      expect(t.current().sections.facts?.staleBecause).toBe('what this section was drafted from changed while it was drafted');
+      expect(t.result.current.status).toBe('The section was drafted, but what it was drafted from changed meanwhile. Check it, or draft it again.');
+    });
+
+  it('leaves the answer current when the words typed meanwhile are not in the request at all', async () => {
+    const t = setup();
+    act(() => t.result.current.generate('facts'));
+    await act(async () => { void t.result.current.confirmSend(); });
+    // The bare facts are typed here, and no section request carries them.
+    t.type(sent({ bareFacts: 'typed while the call ran' }));
+    await act(async () => {
+      t.sectionCall.resolve({ ok: true, usage, addedQuestions: 0, matter: { ...sent(), sections: draftedFacts() } });
+    });
+    expect(t.current().bareFacts).toBe('typed while the call ran');
+    expect(t.current().sections.facts?.status).toBe('drafted');
+    expect(t.current().sections.facts?.staleBecause).toBeNull();
+    expect(t.result.current.status).toBe('The section was drafted. Read it before you approve it.');
+  });
+});

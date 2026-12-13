@@ -230,3 +230,61 @@ describe('rows with the same id are not new', () => {
     expect(next.facts).toHaveLength(1);
   });
 });
+
+// The inputs of a section are everything the request carries: the parties, the confirmed facts, the confirmed
+// chronology, the annexures, the interview answers, the impugned order, the relief, the stay and the answered
+// questions. An answer made from inputs that have since moved must say so, whatever moved; text no request carries
+// must never make it say so for no reason.
+describe('withSectionAnswer: an answer made from inputs that moved meanwhile', () => {
+  const confirmed = (over: Partial<ChronologyEntry> = {}): ChronologyEntry =>
+    ({ id: 'c1', date: '2026-01-05', dateText: '5 January 2026', event: 'The order was served', factIds: [],
+      annexureId: null, quote: null, status: 'confirmed', ...over });
+  const annexure = () => ({ id: 'an1', label: 'Annexure 1', description: 'the order', date: null,
+    attached: false, scanned: false });
+  const answered = (): Question => ({ id: 'q1', origin: 'model', sectionId: 'facts', text: 'Who served it?',
+    factKey: null, status: 'answered', answer: 'The clerk of the court', createdAt: AT, answeredAt: AT });
+  const draftedAnswer = (from: MatterBodyV1): MatterBodyV1 => ({ ...from,
+    sections: { facts: { sectionId: 'facts', status: 'drafted', currentRev: 1, staleBecause: null,
+      revisions: [revision(1, 'a1', 'drafted from the old inputs')] } } });
+
+  const moved: [string, MatterBodyV1][] = [
+    ['a confirmed chronology entry', base({ chronology: [confirmed({ event: 'The order was served late' })] })],
+    ['an annexure', base({ annexures: [annexure()] })],
+    ['an interview answer', base({ interview: [{ key: 'urgency', answer: 'monetary loss', notApplicable: false,
+      answeredAt: AT } as MatterBodyV1['interview'][number]] })],
+    ['the impugned order', base({ impugnedOrder: { text: 'the order', date: null, authority: 'the court',
+      reference: '1' } })],
+    ['the relief sought', base({ reliefSought: 'a stay of the order' })],
+    ['the stay', base({ stay: { sought: true, interimRelief: 'until the next date' } })],
+    ['an answered question', base({ questions: [answered()] })],
+    ['the parties', base({ parties: [{ id: 'pa', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather',
+      aliases: ['Z. Q.'], description: '' }] })],
+    ['a confirmed fact', base({ facts: [{ id: 'f1', text: 'a newer fact', source: 'bare_facts', status: 'confirmed',
+      quote: null, createdAt: AT }] })],
+  ];
+
+  it.each(moved)('is stored, and marked out of date, when %s changed while the call ran', (_what, current) => {
+    const sent = base();
+    const next = withSectionAnswer(current, sent, draftedAnswer(sent), 'facts', 'an input changed');
+
+    // Stored: the words are kept and the section holds the new revision.
+    expect(next?.sections.facts?.revisions.map((row) => row.paragraphs[0]?.text)).toEqual(['drafted from the old inputs']);
+    // Marked out of date, with the reason, so the advocate is not shown an answer as current when it is not.
+    expect(next?.sections.facts?.status).toBe('stale');
+    expect(next?.sections.facts?.staleBecause).toBe('an input changed');
+  });
+
+  it.each([
+    ['the bare facts', base({ bareFacts: 'typed during the call' })],
+    ['a chronology entry that is not confirmed', base({ chronology: [confirmed({ status: 'proposed',
+      event: 'an unconfirmed note' })] })],
+    ['a question that is only open', base({ questions: [q('q2', 'still open?')] })],
+  ])('is stored as drafted when only %s changed, because no request carries it', (_what, current) => {
+    const sent = base();
+    const next = withSectionAnswer(current, sent, draftedAnswer(sent), 'facts', 'an input changed');
+
+    expect(next?.sections.facts?.revisions.map((row) => row.paragraphs[0]?.text)).toEqual(['drafted from the old inputs']);
+    expect(next?.sections.facts?.status).toBe('drafted');
+    expect(next?.sections.facts?.staleBecause).toBeNull();
+  });
+});

@@ -268,3 +268,212 @@ describe('a late answer after the typing was taken back', () => {
     expect(live(fake).some((text) => text.includes('answer'))).toBe(false);
   });
 });
+
+// Point 1: the answer was made from the words of the copy as this tab wrote them. Once another editor has changed
+// that copy, those words may be gone (an amount corrected in the copy, and the answer still speaks of the old one),
+// so the copy is left exactly as it is and the answer is written nowhere.
+describe('a late answer into a copy another editor changed', () => {
+  const add = (m: ReturnType<typeof matterOf>) => ({ ...m, bareFacts: `${m.bareFacts} + answer` });
+  const second = (m: ReturnType<typeof matterOf>) => ({ ...m, bareFacts: `${m.bareFacts} + again` });
+
+  it('writes nothing into a copy that was changed after this tab made it', async () => {
+    const opening = record({}, body('start'));
+    const fake = fakeStore([opening]);
+    const h = mount(fake.store, opening);
+    const line = h.result.current.currentLine();
+    expect(await conflict(fake, h, 'the fee is 700', 'their permit text')).toBe(true);
+    expect(h.result.current.currentLine()).not.toBe(line);
+    // The copy is opened in another editor and its amount is corrected.
+    elsewhere(fake, 'copy-1', 'the fee is 70');
+    const before = structuredClone(fake.rows.get('copy-1'));
+
+    let went = '';
+    await act(async () => { went = await h.result.current.editLine(line, add); });
+
+    expect(went).toBe('gone');
+    // The copy is byte for byte what the other editor left, so the answer never rests on words that are gone.
+    expect(fake.rows.get('copy-1')).toEqual(before);
+    expect(live(fake)).not.toContain('the fee is 700 + answer');
+    expect(live(fake)).toContain('the fee is 70');
+  });
+
+  it('merges nothing when the copy moves between the look and the write, and reads it again first', async () => {
+    const opening = record({}, body('start'));
+    const fake = fakeStore([opening]);
+    let moved = false;
+    // The store accepts the write only if the copy is still this tab's: another editor's save lands first here.
+    // The liveness write of a copy carries the words already stored; only a write that carries new words is moved on.
+    const store: DraftStore = { ...fake.store, replaceIf: async (id, expected, next) => {
+      const cur = fake.rows.get(id) as DraftRecord | undefined;
+      const carriesNewWords = id !== 'd1' && cur !== undefined
+        && String(next.body.bareFacts) !== String(cur.body.bareFacts);
+      if (carriesNewWords && !moved) {
+        moved = true;
+        elsewhere(fake, id, 'the fee is 70');
+        return false;
+      }
+      return fake.store.replaceIf(id, expected, next);
+    } };
+    const h = mount(store, opening);
+    const line = h.result.current.currentLine();
+    expect(await conflict(fake, h, 'the fee is 700', 'their permit text')).toBe(true);
+
+    let went = '';
+    await act(async () => { went = await h.result.current.editLine(line, add); });
+
+    expect(went).toBe('gone');
+    expect(live(fake)).toContain('the fee is 70');
+    expect(live(fake).some((text) => text.includes('answer'))).toBe(false);
+    // Never merged: the other editor's corrected copy keeps its own words and nothing else.
+    expect(String((fake.rows.get('copy-1') as DraftRecord).body.bareFacts)).toBe('the fee is 70');
+  });
+
+  it('still lands in the copy this tab wrote itself, also on a second answer', async () => {
+    const opening = record({}, body('start'));
+    const fake = fakeStore([opening]);
+    const h = mount(fake.store, opening);
+    const line = h.result.current.currentLine();
+    expect(await conflict(fake, h, 'the fee is 700', 'their permit text')).toBe(true);
+
+    let went = '';
+    await act(async () => { went = await h.result.current.editLine(line, add); });
+    expect(went).toBe('copy');
+    await act(async () => { went = await h.result.current.editLine(line, second); });
+    expect(went).toBe('copy');
+
+    expect(live(fake)).toContain('the fee is 700 + answer + again');
+    expect(String((fake.rows.get('d1') as DraftRecord).body.bareFacts)).toBe('their permit text');
+  });
+
+  it('refuses a copy whose words are the same but whose record moved, because its inputs are not known here',
+    async () => {
+      const opening = record({}, body('start'));
+      const fake = fakeStore([opening]);
+      const h = mount(fake.store, opening);
+      const line = h.result.current.currentLine();
+      expect(await conflict(fake, h, 'the fee is 700', 'their permit text')).toBe(true);
+      // Another editor saves the same words again, after reading them without this tab's look: the record is no
+      // longer the one this tab wrote, so nothing here can say the words are still the ones the answer was made from.
+      elsewhere(fake, 'copy-1', 'the fee is 700');
+
+      let went = '';
+      await act(async () => { went = await h.result.current.editLine(line, add); });
+
+      expect(went).toBe('gone');
+      expect(live(fake).some((text) => text.includes('answer'))).toBe(false);
+      expect(live(fake)).toEqual(expect.arrayContaining(['the fee is 700', 'their permit text']));
+    });
+});
+
+// Point 3: flush answers true only when a live record holds the words. The last look cannot be one step with the
+// words going on screen without a lock, so the words are written once more under the versions just read, and that
+// conditional write is the proof. A copy deleted under it is replaced, never reported as stored.
+describe('a copy deleted between the last look and the words on screen', () => {
+  it('does not report the words as stored while no live record holds them', async () => {
+    const opening = record({}, body('start'));
+    const fake = fakeStore([opening]);
+    // The last look captures the copy live, and the copy is tombstoned in another tab before that snapshot returns.
+    const store: DraftStore = { ...fake.store, get: async (id) => {
+      const row = await fake.store.get(id);
+      if (id === 'copy-1' && row !== null) remove(fake, id);
+      return row;
+    } };
+    const h = mount(store, opening);
+
+    expect(await conflict(fake, h, 'mine', 'theirs')).toBe(true);
+
+    expect(live(fake)).toContain('mine');
+    const row = fake.rows.get(h.result.current.conflictCopyId ?? '') as DraftRecord;
+    expect(row.meta.deleted).toBe(false);
+    expect(String(row.body.bareFacts)).toBe('mine');
+  });
+
+  it('writes the words again at the next save when the copy the editor sits on is deleted elsewhere', async () => {
+    const opening = record({}, body('start'));
+    const fake = fakeStore([opening]);
+    const h = mount(fake.store, opening);
+    remove(fake, 'd1');
+    act(() => h.result.current.edit(matterOf('mine')));
+    await act(async () => { await h.result.current.flush(); });
+    expect(h.result.current.recordId()).toBe('copy-1');
+    // The copy the editor went on with is deleted in another tab.
+    remove(fake, 'copy-1');
+    act(() => h.result.current.edit(matterOf('mine, and more')));
+    expect(await act(async () => h.result.current.flush())).toBe(true);
+
+    expect(live(fake)).toContain('mine, and more');
+    const row = fake.rows.get(h.result.current.recordId()) as DraftRecord;
+    expect(row.meta.deleted).toBe(false);
+  });
+});
+
+describe('the proof write, in both directions', () => {
+  const add = (m: ReturnType<typeof matterOf>) => ({ ...m, bareFacts: `${m.bareFacts} + answer` });
+
+  it('keeps words typed while the proof write waits on screen, and stores them', async () => {
+    const opening = record({}, body('start'));
+    const fake = fakeStore([opening]);
+    let open: (() => void) | null = null;
+    let gated = false;
+    // The proof write of the copy waits here, so the advocate's next keystroke lands in the middle of it.
+    const store: DraftStore = { ...fake.store, replaceIf: async (id, expected, next) => {
+      if (id === 'copy-1' && !gated) {
+        gated = true;
+        await new Promise<void>((go) => { open = go; });
+      }
+      return fake.store.replaceIf(id, expected, next);
+    } };
+    const h = mount(store, opening);
+    elsewhere(fake, 'd1', 'theirs');
+    act(() => h.result.current.edit(matterOf('mine')));
+    let saving: Promise<boolean> | null = null;
+    await act(async () => { saving = h.result.current.flush(); });
+    for (let turn = 0; turn < 20 && open === null; turn += 1) {
+      await act(async () => { await Promise.resolve(); });
+    }
+    expect(open).not.toBeNull();
+    expect(h.result.current.matter.bareFacts).toBe('mine');
+    act(() => h.result.current.edit(matterOf('mine, typed during the proof write')));
+    await act(async () => {
+      (open as unknown as () => void)();
+      await saving;
+    });
+
+    // The words typed during the proof write are stored in the copy, which is this editor's version; the record
+    // that was already saved keeps its own words, and the editor goes on with those.
+    expect(live(fake)).toContain('mine, typed during the proof write');
+    expect(live(fake)).toContain('theirs');
+    expect(h.result.current.matter.bareFacts).toBe('theirs');
+  });
+
+  it('makes one copy, not a row of them, when the store refuses every write to a copy', async () => {
+    const opening = record({}, body('start'));
+    const fake = fakeStore([opening]);
+    const store: DraftStore = { ...fake.store, replaceIf: async (id, expected, next) =>
+      (id === 'd1' ? fake.store.replaceIf(id, expected, next) : false) };
+    const h = mount(store, opening);
+
+    expect(await conflict(fake, h, 'mine', 'theirs')).toBe(false);
+
+    // One copy holds the words, and the store's refusal did not leave a row of them behind.
+    expect([...fake.rows.keys()].sort()).toEqual(['copy-1', 'd1']);
+    expect(String((fake.rows.get('copy-1') as DraftRecord).body.bareFacts)).toBe('mine');
+    expect(h.result.current.matter.bareFacts).toBe('mine');
+    expect(h.result.current.notice).not.toBeNull();
+  });
+
+  it('does not write the answer anywhere when the copy it was asked for holds another editor\'s words', async () => {
+    // The same rule read from the other side: an answer asked for a line whose copy is gone stays unwritten, and a
+    // copy made later for the same words is a new record that no older answer may be written into.
+    const opening = record({}, body('start'));
+    const fake = fakeStore([opening]);
+    const h = mount(fake.store, opening);
+    const line = h.result.current.currentLine();
+    expect(await conflict(fake, h, 'mine', 'theirs')).toBe(true);
+    remove(fake, 'copy-1');
+    let went = '';
+    await act(async () => { went = await h.result.current.editLine(line, add); });
+    expect(went).toBe('gone');
+    expect(live(fake)).toEqual(['theirs']);
+  });
+});

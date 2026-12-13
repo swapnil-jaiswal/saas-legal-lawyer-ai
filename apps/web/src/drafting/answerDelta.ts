@@ -5,6 +5,7 @@
 // functions take the snapshot the call was built from and the answer, and return only the new part; the workspace
 // then applies it to the version it was asked for through autosave.editLine.
 import type { ChronologyEntry, Fact, MatterBodyV1, ModelSectionId, Question, SectionDraft, SectionId } from '@arzi/core/matter';
+import { toPromptMatter } from '@arzi/core/sections';
 
 /** The part of an answer that is new; everything else in the answer is the old snapshot. */
 export type AnswerDelta =
@@ -83,6 +84,15 @@ const registerChanged = (sent: MatterBodyV1, current: MatterBodyV1): boolean =>
   JSON.stringify(sent.parties) !== JSON.stringify(current.parties);
 
 /**
+ * True when anything else the section request carries moved: the confirmed chronology, the annexures, the interview
+ * answers, the impugned order, the relief, the stay and the answered questions. Read through the request builder's own
+ * view of the matter (toPromptMatter), so this compares exactly the text the model was given and nothing it was not:
+ * the bare facts and a proposed entry are not in a request and never mark an answer out of date.
+ */
+const inputsMoved = (sent: MatterBodyV1, current: MatterBodyV1): boolean =>
+  JSON.stringify(toPromptMatter(sent)) !== JSON.stringify(toPromptMatter(current));
+
+/**
  * The newest section draft with the answer's new revision added.
  *
  * The revision number comes from the highest stored revision of the NEWEST body, never from the snapshot, so a
@@ -114,7 +124,8 @@ export const withSectionAnswer = (current: MatterBodyV1, sent: MatterBodyV1, ans
   }
 
   const rev = highestRev(existing) + 1;
-  const stale = changedFactIds(sent, current).length > 0 || registerChanged(sent, current);
+  const stale = changedFactIds(sent, current).length > 0 || registerChanged(sent, current)
+    || inputsMoved(sent, current);
   const draft: SectionDraft = {
     sectionId,
     status: stale ? 'stale' : 'drafted',

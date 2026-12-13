@@ -13,6 +13,18 @@
 // so the older body is never written to the screen, and text typed while a conflict copy is written is stored in
 // that copy (the editor's own version), never on the record that was already saved.
 //
+// The last look at a copy cannot be the same step as the words going on screen without a lock, so the words are
+// written once more under the versions that look returned, and that conditional write is the proof: when it is
+// refused the copy moved or was deleted meanwhile, and the loop makes a new one. flush() therefore never answers
+// true on the strength of a snapshot alone.
+//
+// An answer that arrives late for one version is written into the copy that holds its words only while that copy is
+// exactly the record this tab wrote itself: its own version vector, nothing newer. Another editor may have changed
+// the copy after it was made (an amount corrected there while an answer made from the old one is still running), so
+// its inputs may be gone; such a copy is left byte for byte as it is and the answer is written nowhere, which the
+// editor reports as 'gone'. Every retry inside editLine reads the copy again and applies the same rule again, never
+// a merge onto words the answer was not made from.
+//
 // A draft that was deleted elsewhere is never written over: the editor's own version is kept as one new draft and
 // the editor goes on with that copy, so the text typed here survives the deletion too.
 //
@@ -27,7 +39,7 @@ import type { MatterBodyV1 } from '@arzi/core/matter';
 import { emptyMatter } from '@arzi/core/matterOps';
 import { bumpVersion } from '@arzi/core/drafts';
 import type { DraftStore } from '../contract';
-import { bodyOf, matterOf, readMatter, sameBody } from './matterBody';
+import { bodyOf, matterOf, readMatter, sameBody, sortedJson } from './matterBody';
 import { planRefusedSave } from './autosavePlan';
 
 const IDLE_MS = 1000;
@@ -122,6 +134,12 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
   /** The version on screen, and for each earlier one the copy that holds its words. */
   const lineRef = useRef(draftId);
   const linesRef = useRef(new Map<string, string>());
+  /**
+   * For each copy this tab wrote, the record exactly as this tab wrote it. Its version vector is the proof that the
+   * copy still holds the words an answer was made from: a copy whose versions have moved was changed by someone else
+   * and is never written into.
+   */
+  const wroteRef = useRef(new Map<string, DraftRecord>());
   const [movedToCopy, setMovedToCopy] = useState(false);
   const idleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const maxTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -160,7 +178,9 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
       Promise<DraftRecord | null> => {
       if (copy !== null) {
         const next: DraftRecord = { ...copy, meta: bumpVersion(copy.meta, deviceId, now()), body: screen };
-        return await store.replaceIf(copy.meta.id, { ...copy.meta.versions }, next) ? next : null;
+        if (!await store.replaceIf(copy.meta.id, { ...copy.meta.versions }, next)) return null;
+        wroteRef.current.set(next.meta.id, next);
+        return next;
       }
       const at = now();
       const id = newId();
@@ -171,14 +191,16 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
         body: screen,
       };
       await store.put(first);
+      wroteRef.current.set(id, first);
       return first;
     };
     /**
      * Keeps the words on screen in a draft of their own and answers it only when the STORE holds exactly them: what
      * this tab remembers of a copy proves nothing, because another tab may have changed or deleted it meanwhile. Such
      * a copy is left alone and a new one is made. `alongside` runs before the last look; `take` runs in the same turn
-     * as that look, so nothing can be typed or answered between it and the new words on screen. Null: it could not be stored;
-     * the record that was already saved is never touched here.
+     * as the conditional write that proves the words are live, and text typed while that write waits is written into
+     * the copy on the next turn instead of being replaced on screen. Null: it could not be stored; the record that was
+     * already saved is never touched here.
      */
     const keepEditorVersion = async (from: DraftRecord, alongside: () => Promise<void>,
       take: (kept: DraftRecord) => void): Promise<DraftRecord | null> => {
@@ -198,12 +220,37 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
             copy = null;
             continue;
           }
-          copy = stored;
-          copiedRef.current = stored;
-          if (sameBody(stored.body, bodyOf(matterRef.current))) {
-            take(stored);
-            return stored;
+          if (!sameBody(stored.body, bodyOf(matterRef.current))) {
+            copy = stored;
+            copiedRef.current = stored;
+            continue;
           }
+          // Last look: the words are the ones on screen. The look proves only what was stored at that moment, and
+          // the copy can be deleted in another tab between this look and the words going on screen; no store here
+          // can read and write in one step without a lock. So the words are written once more under the versions
+          // just read: that conditional write is the proof a live record holds them, and a refusal means the copy
+          // moved or was deleted, so the loop starts again from a new one.
+          const touch: DraftRecord = { ...stored, meta: bumpVersion(stored.meta, deviceId, now()) };
+          if (!await store.replaceIf(stored.meta.id, { ...stored.meta.versions }, touch)) {
+            // Nothing was written. Tell a copy that moved on from a store that refuses every write apart, so a store
+            // that never accepts one cannot make a row of copies: only a copy that moved is replaced by a new one.
+            const after = await store.get(stored.meta.id);
+            const untouched = after !== null && !after.meta.deleted && sameBody(after.body, stored.body)
+              && sortedJson(after.meta.versions) === sortedJson(stored.meta.versions);
+            if (untouched) return null;
+            copy = null;
+            continue;
+          }
+          copiedRef.current = touch;
+          wroteRef.current.set(touch.meta.id, touch);
+          // Typed while the proof write waited: that text is newer than what was stored, so it stays on screen and
+          // the next turn writes it into the copy, which is still this tab's to write.
+          if (!sameBody(touch.body, bodyOf(matterRef.current))) {
+            copy = touch;
+            continue;
+          }
+          take(touch);
+          return touch;
         }
         return null;
       } catch {
@@ -462,13 +509,24 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
       }
       const copyId = linesRef.current.get(line);
       if (copyId === undefined) return 'gone';
+      // The copy must be the record this tab wrote itself. A copy this tab never wrote, or one whose versions have
+      // moved since, was changed by another editor: the words the answer was made from may be gone from it, so the
+      // answer is written nowhere rather than onto a body it was not made from.
+      const mine = wroteRef.current.get(copyId);
+      if (mine === undefined) return 'gone';
       try {
         const copy = await store.get(copyId);
         if (copy === null || copy.meta.deleted || !readMatter(copy.body).ok) return 'gone';
+        if (sortedJson(copy.meta.versions) !== sortedJson(mine.meta.versions)) return 'gone';
         const body = bodyOf(change(matterOf(copy.body)));
         if (sameBody(body, copy.body)) return 'copy';
         const next: DraftRecord = { ...copy, meta: bumpVersion(copy.meta, deviceId, now()), body };
-        if (await store.replaceIf(copyId, { ...copy.meta.versions }, next)) return 'copy';
+        if (await store.replaceIf(copyId, { ...copy.meta.versions }, next)) {
+          wroteRef.current.set(copyId, next);
+          return 'copy';
+        }
+        // Refused: the copy moved between this look and the write. The next turn reads it again and applies the same
+        // rule again; the answer is never merged onto words it was not made from.
       } catch {
         return 'gone';
       }

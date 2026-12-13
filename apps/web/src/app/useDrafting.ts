@@ -36,13 +36,13 @@ const SECTION_FAILED = 'That section could not be drafted. Try again.';
 const EXTRACT_FAILED = 'The facts could not be read out of the order and facts you entered. Try again.';
 const NO_REGISTER = 'No party name is in the register yet, so no request can be sent.';
 const PREVIEW_OUT_OF_DATE = 'The matter or a marked passage changed after this preview was made. Make the preview again before sending.';
-const STALE_REASON = 'the facts or the parties changed while this section was drafted';
+const STALE_REASON = 'what this section was drafted from changed while it was drafted';
 // One call at a time: a press that cannot run says why instead of doing nothing.
 const WAIT_FOR_EXTRACTION = 'The facts are being read out of the order. Wait for that to finish, then send this section.';
 const WAIT_FOR_SECTION = 'A section is being drafted. Wait for that to finish before the facts are read.';
 // What came of a finished call, said in plain words: a reader who cannot see the panel that changed is told.
 const SECTION_DRAFTED = 'The section was drafted. Read it before you approve it.';
-const SECTION_DRAFTED_STALE = 'The section was drafted, but the facts or the parties changed meanwhile. Check it, or draft it again.';
+const SECTION_DRAFTED_STALE = 'The section was drafted, but what it was drafted from changed meanwhile. Check it, or draft it again.';
 const SECTION_NOTHING_NEW = 'Nothing new came back, so the section is as it was.';
 // Where a late answer landed: written into the version on screen, into the copy this editor made, or nowhere at all.
 const ANSWER_TO_COPY = 'The answer was added to your conflict copy, because this draft now shows the other version.';
