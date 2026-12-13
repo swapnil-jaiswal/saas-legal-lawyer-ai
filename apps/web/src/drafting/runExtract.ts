@@ -148,7 +148,7 @@ export const runExtract: RunExtract = async ({ matterId, matter }, deps) => {
 
   // An empty register means no name can be masked, so no request is built or sent.
   const map = core.buildMaskMapFromParties(matter.parties);
-  if (map.entries.length === 0) return failed('unmasked_name', NO_REGISTER, false);
+  if (map.entries.every((entry) => entry.hidden === true)) return failed('unmasked_name', NO_REGISTER, false);
 
   const pasted = pastedText(matter);
   if (pasted === '') return failed('bad_request', NOTHING_PASTED, false);

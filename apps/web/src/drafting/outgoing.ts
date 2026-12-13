@@ -134,7 +134,9 @@ const validateIk = (op: IkOperation, request: Record<string, unknown>): string |
 };
 
 /** A map with no entry cannot mask anything, so any text at all is refused. */
-const registerIsEmpty = (map: MaskMap): boolean => !isRecord(map) || !Array.isArray(map.entries) || map.entries.length === 0;
+// Hidden words are no party: with only those in the register the names in a text are still unknown to the app.
+const registerIsEmpty = (map: MaskMap): boolean => !isRecord(map) || !Array.isArray(map.entries)
+  || map.entries.every((entry) => isRecord(entry) && entry.hidden === true);
 
 // Canonical spelling for a name comparison: NFC, the space-like no-break characters made one
 // space, whitespace collapsed, case folded. The same text written with a combining mark or a

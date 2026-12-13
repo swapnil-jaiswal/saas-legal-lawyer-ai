@@ -63,7 +63,7 @@ Under "Places and offices found in the text" the app offers the places it notice
 
 A word you hide becomes a token like a name does. It is not a party: it never prints in the cause title or in the list of parties. It stands under "Words you hid", and "Show again" beside it takes it off.
 
-The app refuses a word of one letter, an everyday word and a word that is already hidden, and it says why.
+The app refuses a word of one letter, a plain court word such as petition or order, and a word that is already hidden. It says why.
 
 A phrase you hide never uncovers a party's name. Where the two share a word, the party keeps its own token. If the rest of your phrase would then still be readable, the app holds the send back and lists the phrase. Type the part that is left into the same box and the text can go.
 

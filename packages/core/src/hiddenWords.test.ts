@@ -422,6 +422,23 @@ describe('a hidden phrase that overlaps a name', () => {
       expect(findUnmasked(JSON.stringify({ t: mask(text, map) }), map)).toContain('Zorvan Quillfeather')
     })
 
+  // The hidden phrase holds one party whole and cuts another that only the last check can read.
+  it.each([['Zentapur', 'Zentapur Zorvan', 'The land of Zentapur Zorvan, Quillfeather lies east.'],
+    ['Mirel Tandakar', 'Mirel Tandakar Zorvan', 'Notice to Mirel Tandakar Zorvan, Quillfeather.'],
+    ['Zentapur', 'Zentapur Zorvan', 'The land of Zentapur Zorvan Quill-\nfeather lies east.']])(
+    'with party %j and hidden %j still refuses %j', (name, phrase, text) => {
+      const real = [party('a', 'petitioner', 1, name), party('b', 'respondent', 2, 'Zorvan Quillfeather')]
+      const before = buildMaskMapFromParties(real)
+      const after = buildMaskMapFromParties([...real, hidden('h', 3, phrase)])
+      expect(findUnmasked(mask(text, before), before)).toEqual(['Zorvan Quillfeather'])
+      expect(findUnmasked(mask(text, after), after), mask(text, after)).toContain('Zorvan Quillfeather')
+    })
+
+  it('masks every text of a request when the register holds only hidden words', () => {
+    const only = buildMaskMapFromParties([hidden('h', 1, 'Zentapur school')])
+    expect(maskDeep({ t: ['Fees of Zentapur school'] }, only)).toEqual({ t: ['Fees of [[PARTY_1]]'] })
+  })
+
   it('lets such a text go once the other half is hidden too', () => {
     const more = buildMaskMapFromParties([...held, hidden('h2', 4, 'Quillfeather')])
     expect(findUnmasked(mask('Zentapur Zorvan, Quillfeather met.', more), more)).toEqual([])
@@ -431,6 +448,7 @@ describe('a hidden phrase that overlaps a name', () => {
     const words = ['Zorvan', 'Quillfeather', 'Mirel', 'Tandakar', 'Zentapur', 'Gautam', 'Nagar', 'school', 'met', 'the']
     const breaks = [' ', ' ', ' ', ', ', '\n', '-', '. ']
     const wrong: string[] = []
+    const passed: string[] = []
     let rounds = 0
     let seed = 20261213
     const next = (n: number): number => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 65536) % n }
@@ -448,9 +466,15 @@ describe('a hidden phrase that overlaps a name', () => {
         if (count(left, word) > count(shown, word)) wrong.push(JSON.stringify({ word, text, map: after.entries }))
       }
       const plainWords = (value: string): string => value.toLowerCase().replace(/[^a-z]+/g, ' ')
+      // A name the check refused is refused still, unless every word of it in this text is hidden now.
+      for (const name of findUnmasked(mask(text, before), before)) {
+        const open = name.split(' ').some((word) => left.includes(word))
+        if (open && findUnmasked(mask(text, after), after).length === 0) passed.push(JSON.stringify({ name, text, masked: mask(text, after), map: after.entries }))
+      }
       if (plainWords(unmaskDeep(mask(text, after), after)) !== plainWords(text)) wrong.push(JSON.stringify({ text, map: after.entries }))
       rounds += 1
     }
+    expect(passed).toEqual([])
     expect(wrong).toEqual([])
     expect(rounds).toBe(3000)
   }, 30_000)

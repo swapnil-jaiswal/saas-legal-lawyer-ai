@@ -383,8 +383,7 @@ const PASSAGE = 240;
  * Names that can be read only because a hidden word took a part of them. The masker does not see every name the guard
  * sees: one cut at a line end or split by a comma is refused, not masked. Hiding a phrase that holds the first half of
  * such a name must not make the refusal go away, so each hidden phrase is put back where it stood, one at a time, and
- * the same guard reads the passage again for the names of the parties. A phrase that holds a whole name is left out:
- * the name is hidden inside it.
+ * the same guard reads the passage again for the names of the parties.
  */
 const besideHidden = (text: string, map: MaskMap): string[] => {
   const names: MaskMap = { entries: map.entries.filter((entry) => entry.hidden !== true) };
@@ -392,14 +391,15 @@ const besideHidden = (text: string, map: MaskMap): string[] => {
   if (names.entries.length === 0) return found;
   for (const entry of map.entries) {
     if (entry.hidden !== true || !TOKEN_EXACT.test(entry.token) || !text.includes(entry.token)) continue;
-    if (namesIn(entry.original, names).length > 0) continue;
+    // A name the phrase holds whole stays a token in it; any other part of the phrase is read again.
+    const phrase = mask(entry.original, names);
     const passages = new Set<string>();
     for (let at = text.indexOf(entry.token); at >= 0; at = text.indexOf(entry.token, at + entry.token.length)) {
       const after = at + entry.token.length;
       // Whole words only: a passage that starts inside a word could show a name that is not there.
       const before = text.slice(Math.max(0, at - PASSAGE), at).replace(at > PASSAGE ? /^\S*/u : /^/u, '');
       const behind = text.slice(after, after + PASSAGE).replace(after + PASSAGE < text.length ? /\S*$/u : /$/u, '');
-      passages.add(before + entry.original + behind);
+      passages.add(before + phrase + behind);
     }
     for (const original of namesIn([...passages].join(APART), names)) if (!found.includes(original)) found.push(original);
   }
@@ -664,7 +664,7 @@ const walkStrings = (value: unknown, onString: (text: string) => string): unknow
 export function maskDeep<T>(value: T, map: MaskMap): T;
 export function maskDeep<T>(value: T, map: MaskMap): T {
   const matcher = buildMatcher(map);
-  if (matcher.regex === null) return value;
+  if (matcher.regex === null && matcher.hidden.length === 0) return value;
   return walkStrings(value, (text) => replaceNames(text, matcher).masked) as T;
 }
 
