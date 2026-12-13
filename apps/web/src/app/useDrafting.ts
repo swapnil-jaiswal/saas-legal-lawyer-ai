@@ -329,11 +329,13 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
 
   // One builder for the preview and for the look at Confirm. The type of the open draft is the one DraftMeta names, else
   // the one the matter was saved with. A version 1 draft (no type, or petition or stay) keeps the version 1 request
-  // builder, so its body is exactly what it was before document types existed.
-  const requestOf = useCallback((m: MatterBodyV1, sectionId: ModelSectionId, instruction: string | null) => {
+  // builder, so its body is exactly what it was before document types existed. The shared body builder is typed for the
+  // version 1 request shape; the other shape travels through the same mask guard and the same last check, unchanged.
+  const requestOf = useCallback((m: MatterBodyV1, sectionId: ModelSectionId, instruction: string | null): ModelRequest => {
     const docType = chosenDocType ?? m.docTypeId;
     return docType !== undefined && !V1_DOC_TYPES.includes(docType)
-      ? buildDocRequest({ matter: m, matterId, docType, sectionId, instruction, requestId: deps.newId(), passageText })
+      ? buildDocRequest({ matter: m, matterId, docType, sectionId, instruction,
+        requestId: deps.newId(), passageText }) as unknown as ModelRequest
       : core.buildSectionRequest({ m, matterId, sectionId, instruction, requestId: deps.newId(), passageText });
   }, [chosenDocType, core, deps, matterId, passageText]);
 
@@ -359,9 +361,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       setError(said.startsWith('a sworn section needs a basis') ? BASIS_MISSING : said !== '' ? said : SECTION_FAILED);
       return;
     }
-    // The shared body builder is typed for the version 1 request shape; a document type request travels through the
-    // same mask guard and the same last check, unchanged. The two shapes are told apart above and by the relay.
-    const built = deps.build('model', request as unknown as ModelRequest, map);
+    const built = deps.build('model', request, map);
     if (!built.ok) {
       setError(built.message === '' ? SECTION_FAILED : built.message);
       return;

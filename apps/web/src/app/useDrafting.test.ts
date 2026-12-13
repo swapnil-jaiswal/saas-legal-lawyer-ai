@@ -991,7 +991,7 @@ describe('a draft of a document type after version 1', () => {
 
   it('is sent on Confirm, byte for byte as it was shown', async () => {
     const t = setup({ matter: notice() });
-    act(() => t.result.current.generate('notice_subject'));
+    act(() => t.result.current.generate('notice_subject' as ModelSectionId));
     const shown = t.result.current.preview!.json;
     await act(async () => { void t.result.current.confirmSend(); });
     expect(t.result.current.error).toBeNull();

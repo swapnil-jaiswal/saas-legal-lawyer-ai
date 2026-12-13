@@ -26,7 +26,7 @@ const LOOKUP_FAILED: MessageKey[] = ['upstream_unavailable', 'upstream_error', '
 
 describe('messageFor', () => {
   it('has a non-empty message for every key', () => {
-    expect(ALL.length).toBe(55)
+    expect(ALL.length).toBe(56)
     for (const k of ALL) {
       const m = messageFor(k)
       expect(typeof m, k).toBe('string')

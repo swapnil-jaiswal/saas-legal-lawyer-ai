@@ -282,7 +282,7 @@ const typedReferences = (m: M.MatterBodyV1): ReferenceText[] => {
   return out
 }
 
-// The scan every caller shares: every text the two documents print, and every text the advocate typed that a draft
+// The scan every caller shares: every text the documents print, and every text the advocate typed that a draft
 // repeats, read the way the file prints them. The list, the numbering, the import of a PDF and the check all read this
 // one list, so no place can number an annexure differently.
 export const annexureReferences = (m: M.MatterBodyV1, labelOf: (n: number) => string): AnnexureReference[] => {
