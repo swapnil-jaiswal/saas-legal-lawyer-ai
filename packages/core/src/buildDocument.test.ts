@@ -112,14 +112,21 @@ describe('buildCaseDocument', () => {
     expect(out).not.toContain('Old invented text.')
   })
 
+  it('puts the marks of the template around a label', () => {
+    const t = tpl()
+    t.numbering = { ...t.numbering, prayer: { group: 'prayer', style: 'lower_alpha', prefix: '<', suffix: '>' } }
+    const ps = paras(build({ t, labels: new Map([['f1', 'ZZ-9'], ['pr1', 'x']]) }))
+    expect(ps.find((p) => textOf(p) === 'R(Invented prayer.)')!.label).toBe('<x>')
+  })
+
   it('takes paragraph labels from the map as given, never computing them', () => {
     const labels = new Map([['f1', 'ZZ-9'], ['f2', 'QQ'], ['g1', '§'], ['pr1', '(x)']])
     const ps = paras(build({ labels }))
     const by = (txt: string) => ps.find((p) => textOf(p) === `R(${txt})`)!
-    expect(by('Invented fact one.').label).toBe('ZZ-9')
-    expect(by('Invented fact two.').label).toBe('QQ')
-    expect(by('Invented ground.').label).toBe('§')
-    expect(by('Invented prayer.').label).toBe('(x)')
+    expect(by('Invented fact one.').label).toBe('ZZ-9.')
+    expect(by('Invented fact two.').label).toBe('QQ.')
+    expect(by('Invented ground.').label).toBe('§.')
+    expect(by('Invented prayer.').label).toBe('((x))')
   })
 
   it('leaves a paragraph without a label in the map unlabelled', () => {

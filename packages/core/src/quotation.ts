@@ -220,7 +220,8 @@ export function sentenceSpanForMarker(text: string, at: number): { from: number;
 }
 
 /** An ellipsis separates the segments of one continuous quotation. */
-const ELLIPSIS_PATTERN = /\.\.\.|\u2026/g
+// A single full stop right after the dots closes the words left out, so it belongs to the elision.
+const ELLIPSIS_PATTERN = /(?:\.\.\.|\u2026)(?:\.(?!\.))?/g
 
 /** Straight forms of the curly characters the normalisation folds together. */
 const FOLDED: Readonly<Record<string, string>> = {
@@ -309,10 +310,6 @@ export const compareQuotation: (quote: string, source: string) => QuotationCompa
   if (normalisedQuote.length === 0) return { exact: false, firstDifferenceAt: 0 }
   const segments = splitSegments(normalisedQuote)
   if (segments.length === 0) return { exact: false, firstDifferenceAt: 0 }
-  if (segments.length === 1) {
-    if (boundedIndex(normalisedSource, normalisedQuote, 0) >= 0) return { exact: true, firstDifferenceAt: null }
-    return { exact: false, firstDifferenceAt: longestOccurringPrefix(normalisedQuote, normalisedSource) }
-  }
   let cursor = 0
   for (const segment of segments) {
     const at = boundedIndex(normalisedSource, segment.text, cursor)

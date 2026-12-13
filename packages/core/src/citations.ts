@@ -274,12 +274,12 @@ export const resolveAuthorities = (matches: CitationMatch[], list: Authority[]):
   if (!Array.isArray(matches)) return []
   const byCitation = new Map<string, string>()
   for (const authority of authorityList(list)) {
-    const key = normalizeCitation(authority.citation)
+    const key = citationKey(authority.citation)
     if (key !== '' && !byCitation.has(key)) byCitation.set(key, authority.id)
   }
   return matches.map((match) => {
     if (!isSpan(match)) return { match, authorityId: null }
-    const key = normalizeCitation(match.text)
+    const key = citationKey(match.text)
     if (key === '') return { match, authorityId: null }
     const exact = byCitation.get(key)
     if (exact !== undefined) return { match, authorityId: exact }
@@ -379,6 +379,9 @@ export const normalizeCitation = (c: string): string => {
   return text
 }
 
+// For comparing only: capitals never make another citation, so SCC OnLine and SCC ONLINE are one reporter.
+const citationKey = (c: string): string => normalizeCitation(c).toUpperCase()
+
 // removed: unlisted citations replaced by [citation removed]. unmarked: listed citations left standing in plain text,
 // which no confirmation can cover. blocking = removed + unmarked, and that total is what downloadGate takes as
 // unlistedRemaining. An allow entry (an earlier proceeding reference) is neither removed nor counted.
@@ -386,12 +389,12 @@ export const stripUnlisted = (text: string, list: Authority[], allow: string[]):
   text: string; removed: CitationMatch[]; unmarked: CitationMatch[]; blocking: number
 } => {
   const source = typeof text === 'string' ? text : ''
-  const exempt = new Set((Array.isArray(allow) ? allow : []).map((entry) => normalizeCitation(entry)))
+  const exempt = new Set((Array.isArray(allow) ? allow : []).map((entry) => citationKey(entry)))
   const resolved = resolveAuthorities(findCitations(source), list)
   const spans: RawSpan[] = []
   const unmarked: CitationMatch[] = []
   for (const entry of resolved) {
-    if (exempt.has(normalizeCitation(entry.match.text))) continue
+    if (exempt.has(citationKey(entry.match.text))) continue
     if (entry.authorityId === null) {
       spans.push({ start: entry.match.start, end: entry.match.end })
     } else {

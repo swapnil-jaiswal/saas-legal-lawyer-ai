@@ -185,6 +185,7 @@ for (const width of [375, 1280]) {
     for (const { value } of CASE_DETAILS) expect(doc, value).toContain(value);
     expect(doc).not.toMatch(/\{\{/);
     expect(doc).not.toMatch(/\}\}/);
+    expect(doc).not.toMatch(/\[\[|\]\]/);
 
     // Export is local: nothing reached the relay, and neither the file name nor a party name was sent anywhere.
     expect(relay.sent).toHaveLength(0);

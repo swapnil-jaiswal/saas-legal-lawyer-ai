@@ -851,7 +851,11 @@ describe('MatterWorkspace: export and import (stage 4)', () => {
     await act(async () => {
       fireEvent.change(screen.getByLabelText('Choose a file'), { target: { files: [file] } });
     });
-    await settle(20);
+    // The browser unpacks the file on its own time, which the fake clock does not move.
+    for (let n = 0; n < 400 && !pageText().includes(messageFor('imported')); n += 1) {
+      await act(async () => { await new Promise<void>((done) => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); done(); }; c.port2.postMessage(0); }); });
+      await tick(5);
+    }
     expect(pageText()).toContain(messageFor('imported'));
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Keep imported text' }));

@@ -165,6 +165,14 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   const revisionOf = (sectionId: SectionId): { revision: SectionRevision | null; broken: boolean } =>
     ({ revision: revisionInForce(m.sections[sectionId]), broken: broken.has(sectionId) });
 
+  // The map holds the bare number, which a cross-reference prints; before its own paragraph the number also gets the
+  // marks the template asks for, such as "1." or "(a)".
+  const printedLabel = (sectionId: SectionId, label: string | undefined): string | null => {
+    if (label === undefined) return null;
+    const rule = t.numbering[sectionId];
+    return rule === undefined ? label : `${rule.prefix}${label}${rule.suffix}`;
+  };
+
   const draftedParagraphs = (sectionId: SectionId, revision: SectionRevision): DocParagraph[] => {
     const out: DocParagraph[] = [];
     for (const p of revision.paragraphs) {
@@ -173,7 +181,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
       out.push({
         kind: 'paragraph',
         id: i.newId(),
-        label: i.labels.get(p.id) ?? null,
+        label: printedLabel(sectionId, i.labels.get(p.id)),
         runs: [runFor(text, null, sectionId)],
         align: t.body.alignment,
         keepWithNext: false,
