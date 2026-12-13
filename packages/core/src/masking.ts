@@ -403,7 +403,7 @@ const withoutWhole = (run: string, holds: (part: string) => boolean): string => 
   for (let last = 0; last < tokens.length; last += 1) {
     const end = tokens[last]!.to;
     // No name is longer than this many hidden words, so a long list of tokens stays quick to read.
-    first = Math.max(first, last - 11);
+    first = Math.max(first, last - 23);
     if (!holds(run.slice(tokens[first]!.from, end))) continue;
     let start = first;
     while (start < last && holds(run.slice(tokens[start + 1]!.from, end))) start += 1;

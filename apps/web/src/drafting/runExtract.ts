@@ -108,12 +108,26 @@ const pasteOffsets = (pasted: string, masked: string, masks: (text: string) => s
   return offsets;
 };
 
-/** The spans of the masked text the quote stands at, a run of whitespace standing for each space the model typed. */
+/**
+ * The spans of the masked text the quote stands at, a run of whitespace standing for each space the model typed.
+ * The pattern is looked for at every place it could start, so two passages that overlap are both found. A quote of
+ * two tokens side by side in a run of same-named tokens stands at two overlapping passages, and the first one found
+ * is not the whole answer: the advocate's words differ at the second, so both are cut and compared.
+ */
 const quoteSpans = (masked: string, quote: string): { start: number; end: number }[] => {
   const words = quote.replace(/\s+/gu, ' ').trim().split(' ').filter((word) => word !== '');
   if (words.length === 0) return [];
-  const pattern = new RegExp(words.map(escapePattern).join('\\s+'), 'gu');
-  return [...masked.matchAll(pattern)].map((match) => ({ start: match.index ?? 0, end: (match.index ?? 0) + match[0].length }));
+  const pattern = new RegExp(`(?=(${words.map(escapePattern).join('\\s+')}))`, 'gu');
+  const spans: { start: number; end: number }[] = [];
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(masked)) !== null) {
+    const found = match[1] ?? '';
+    spans.push({ start: match.index, end: match.index + found.length });
+    // A lookahead match is empty, so the search is moved on by hand: one whole character past this place. One half of a
+    // character of two units (an emoji) would send the search back to where it stands, for ever.
+    pattern.lastIndex = match.index + ((masked.codePointAt(match.index) ?? 0) > 0xffff ? 2 : 1);
+  }
+  return spans;
 };
 
 /**

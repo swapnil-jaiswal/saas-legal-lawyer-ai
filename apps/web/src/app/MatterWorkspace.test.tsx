@@ -495,29 +495,34 @@ describe('MatterWorkspace: authorities and the download gate', () => {
     );
     const { rerender } = render(view('1'));
     await openAuthorities();
-    const press = await screen.findByRole('button', { name: 'Check support' });
-    await waitFor(() => expect((press as HTMLButtonElement).disabled).toBe(false));
+    // The free checks of the opened tab end first: a press while they run is refused, and then nothing would be tested.
+    await waitFor(() => expect(screen.getByText(/^Overall: Found$/)).toBeTruthy(), { timeout: 10_000 });
+    const press = () => screen.getByRole('button', { name: 'Check support' }) as HTMLButtonElement;
+    await waitFor(() => expect(press().disabled).toBe(false), { timeout: 10_000 });
     // The run takes its names when it begins and then reads the passage's fingerprint; it is held there.
     let open = (): void => undefined;
     const wait = new Promise<void>((done) => { open = done; });
     const digest = crypto.subtle.digest.bind(crypto.subtle);
     const held = vi.spyOn(crypto.subtle, 'digest').mockImplementation(async (...args) => { await wait; return digest(...args); });
     try {
-      await act(async () => { fireEvent.click(press); await new Promise((done) => setTimeout(done, 50)); });
-      expect(held).toHaveBeenCalled();
+      await act(async () => { fireEvent.click(press()); });
+      await waitFor(() => expect(held).toHaveBeenCalled(), { timeout: 10_000 });
+      expect(press().disabled, 'the support check is running').toBe(true);
       // A sync stores a register that hides the place, and the editor takes it up while the run waits.
       const row = fake.rows.get('d1')!;
       fake.rows.set('d1', { ...row, meta: { ...row.meta, versions: { ...row.meta.versions, other: 1 } },
         body: { ...stored, parties: [...parties, { id: 'h9', role: 'other_person', order: 3, name: place, aliases: [], description: '', hidden: true }] } as unknown as DraftRecord['body'] });
       rerender(view('2'));
       await act(async () => { await new Promise((done) => setTimeout(done, 200)); });
-      await act(async () => { open(); await new Promise((done) => setTimeout(done, 500)); });
+      await act(async () => { open(); });
+      // The run is over: the button can be pressed again.
+      await waitFor(() => expect(press().disabled).toBe(false), { timeout: 10_000 });
     } finally {
       held.mockRestore();
     }
     expect(f.calls.filter((call) => call.url.endsWith('/v1/model'))).toHaveLength(0);
     for (const call of f.calls) expect(call.body).not.toContain('Zentapur');
-  });
+  }, 60_000);
 
   it('lapses the confirmation when one word of that sentence changes', async () => {
     cleanup();

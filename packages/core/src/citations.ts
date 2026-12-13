@@ -45,17 +45,22 @@ const PART_NUMBER = '\\d{1,6}'
 // A reporter abbreviation or a court token. It must start with a capital, which is what keeps prose words out.
 const REPORTER_ABB = '[A-Z][A-Za-z.&]{0,11}'
 
-// A reporter's name as Hindi types it and the report it names. The dots are optional, because both the dotted and
-// the plain spelling are usual on a keyboard. The list runs longest name first, so 'एस.सी.सी.' is never read as
-// 'एस.सी.' and a stray 'सी.'. The key is the name with its dots and spaces taken out, the key a Latin token gets
-// too, so 'ए.आई.आर.' and 'एआईआर' are one name.
+// A gap inside a reporter's name: a full stop, a run of spaces, a full stop and spaces, or nothing at all. An advocate
+// types 'एस.सी.', 'एस. सी.', 'एस सी' and 'एससी' for one report and reads them alike. A line break is never a gap, so a
+// name broken across two lines is prose.
+const HINDI_NAME_GAP = '(?:[.]' + SPACE + '*|' + SPACE + '+)?'
+const hindiName = (...letters: string[]): string => letters.join(HINDI_NAME_GAP)
+
+// A reporter's name as Hindi types it and the report it names. The list runs longest name first, so 'एस.सी.सी.' is
+// never read as 'एस.सी.' and a stray 'सी.'. The key is the name with its dots and spaces taken out, the key a Latin
+// token gets too, so 'ए.आई.आर.', 'ए आई आर' and 'एआईआर' are one name.
 const HINDI_REPORTERS: readonly (readonly [string, string, string])[] = [
-  ['सीआरआईएलजे', 'Cri LJ', 'सी\\.?आर\\.?आई\\.?एल\\.?जे'],
-  ['एससीसी', 'SCC', 'एस\\.?सी\\.?सी'],
-  ['एससीआर', 'SCR', 'एस\\.?सी\\.?आर'],
-  ['एआईआर', 'AIR', 'ए\\.?आई\\.?आर'],
-  ['आईएलआर', 'ILR', 'आई\\.?एल\\.?आर'],
-  ['एससी', 'SC', 'एस\\.?सी'],
+  ['सीआरआईएलजे', 'Cri LJ', hindiName('सी', 'आर', 'आई', 'एल', 'जे')],
+  ['एससीसी', 'SCC', hindiName('एस', 'सी', 'सी')],
+  ['एससीआर', 'SCR', hindiName('एस', 'सी', 'आर')],
+  ['एआईआर', 'AIR', hindiName('ए', 'आई', 'आर')],
+  ['आईएलआर', 'ILR', hindiName('आई', 'एल', 'आर')],
+  ['एससी', 'SC', hindiName('एस', 'सी')],
 ]
 // The trailing stop is optional too: 'एस.सी.सी. 912' ends its name with a dot that belongs to the name, not to prose.
 const HINDI_REPORTER_ABB = '(?:' + HINDI_REPORTERS.map(([, , pattern]) => pattern).join('|') + ')\\.?'
@@ -76,13 +81,15 @@ const VOLUME_PART = '(?:' + SPACE + '*\\(' + SPACE + '*' + PART_NUMBER + SPACE +
 
 // A run of reporter tokens and bracketed parts, at least one, so a bare year is never a citation. It is not greedy:
 // it stops at the shortest form that puts a page after the run, so a capitalised word after the citation is never
-// swallowed into it.
-const REPORTER_RUN = '(?:(?:' + SPACE + '+' + REPORTER_ABB + ')|' + SPACE + '*' + BRACKET_PART + '){1,5}?'
+// swallowed into it. A reporter's name may be Latin or Devanagari, so a citation whose parts stand in either script
+// is read as one run and one span.
+const REPORTER_RUN = '(?:(?:' + SPACE + '+' + REPORTER_ABB + ')|(?:' + SPACE + '*' + BRACKET_PART + ')|(?:'
+  + SPACE + '+' + HINDI_REPORTER_ABB + ')){1,5}?'
 
 // The page, with an optional trailing lettered part such as a short capitalised abbreviation in brackets. A numeric
 // part may not follow the page, so the year of the next citation is never swallowed into this one.
 // The page is a whole number: never the start of a lettered part ("3B") or an ordinal ("45th").
-const PAGE_PART = SPACE + '+' + PART_NUMBER + '(?![\\dA-Za-z])(?:' + SPACE + '*\\(' + SPACE + '*[A-Za-z&]{1,4}' + SPACE + '*\\))?'
+const PAGE_PART = SPACE + '+' + PART_NUMBER + '(?![\\dA-Za-z])' + '(?:' + SPACE + '*\\(' + SPACE + '*[A-Za-z&]{1,4}' + SPACE + '*\\))?'
 
 // Year first: a year in round or square brackets or bare, an optional volume, reporter tokens with any bracketed part,
 // then a page. This covers a reporter with no volume, a dotted reporter, a Supp form and an online reporter.
@@ -90,9 +97,9 @@ const PAGE_PART = SPACE + '+' + PART_NUMBER + '(?![\\dA-Za-z])(?:' + SPACE + '*\
 // because a whole citation is often set in brackets.
 const YEAR_FIRST_SOURCE = ['(?<![\\w/])(?<!\\d[.-])', YEAR_PART, VOLUME_PART, REPORTER_RUN, PAGE_PART].join('')
 
-// Reporter first: AIR (also its online series) and ILR, each with a year, an optional volume, reporter tokens and a page, so an ILR report
+// Reporter first: AIR (also its online series) and ILR, plain or dotted (A.I.R., A. I. R.; never bare letters, which a plan or a table may hold), each with a year, an optional volume, reporter tokens and a page, so an ILR report
 // with a volume and a court abbreviation is taken whole.
-const REPORTER_FIRST_SOURCE = ['(?<![\\w])(?:AIR(?:' + SPACE + '?ONLINE)?|ILR)\\b', SPACE + '*-*', YEAR_PART, VOLUME_PART, REPORTER_RUN, PAGE_PART].join('')
+const REPORTER_FIRST_SOURCE = ['(?<![\\w])(?:(?:AIR|A\\.' + SPACE + '?I\\.' + SPACE + '?R\\.?)(?:' + SPACE + '?ONLINE)?|ILR|I\\.' + SPACE + '?L\\.' + SPACE + '?R\\.?)(?![A-Za-z])', SPACE + '*-*', YEAR_PART, VOLUME_PART, REPORTER_RUN, PAGE_PART].join('')
 
 // A Manupatra id: the word MANU followed by three or four slash-separated parts.
 const MANU_SOURCE = '(?<![\\w/])MANU\\/[A-Za-z]{1,8}(?:\\/[A-Za-z0-9]{1,8}){1,4}(?![\\w/])'
@@ -103,20 +110,18 @@ const MANU_SOURCE = '(?<![\\w/])MANU\\/[A-Za-z]{1,8}(?:\\/[A-Za-z0-9]{1,8}){1,4}
 // Latin citation, so 'FIR/(2031) 4 एस.सी.सी. 912' starts no citation.
 const HINDI_EDGE_BEFORE = '(?<![\\w/\\u0900-\\u097F])'
 
-// A run of reporter tokens in either script: the Latin abbreviation, a bracketed part, or a name Hindi writes. Not
-// greedy, so a capitalised word after the citation is never swallowed into it.
-const HINDI_REPORTER_RUN = '(?:(?:' + SPACE + '+' + REPORTER_ABB + ')|(?:' + SPACE + '*' + BRACKET_PART + ')|(?:'
-  + SPACE + '+' + HINDI_REPORTER_ABB + ')){1,5}?'
-
 // Year first in Hindi: (2031) 4 एस.सी.सी. 912, and the same with Devanagari digits, which are read as Arabic digits
 // before this runs.
-const HINDI_YEAR_FIRST_SOURCE = [HINDI_EDGE_BEFORE, '(?<!\\d[.-])', YEAR_PART, VOLUME_PART, HINDI_REPORTER_RUN,
+const HINDI_YEAR_FIRST_SOURCE = [HINDI_EDGE_BEFORE, '(?<!\\d[.-])', YEAR_PART, VOLUME_PART, REPORTER_RUN,
   PAGE_PART].join('')
 
 // Reporter first in Hindi: ए.आई.आर. 1987 एस.सी. 123, where the court is named in Hindi too, and आई.एल.आर. with a
-// court abbreviation after its year.
-const HINDI_REPORTER_FIRST_SOURCE = [HINDI_EDGE_BEFORE, '(?:ए\\.?आई\\.?आर|आई\\.?एल\\.?आर)\\.?', SPACE + '*-*',
-  YEAR_PART, VOLUME_PART, HINDI_REPORTER_RUN, PAGE_PART].join('')
+// court abbreviation after its year. The opener is the same name the list holds, so its letters may be spaced and
+// dotted as they may anywhere else.
+const hindiReporterName = (latin: string): string => HINDI_REPORTERS.find(([, name]) => name === latin)?.[2] ?? ''
+const HINDI_REPORTER_FIRST_SOURCE = [HINDI_EDGE_BEFORE,
+  '(?:' + hindiReporterName('AIR') + '|' + hindiReporterName('ILR') + ')\\.?', SPACE + '*-*',
+  YEAR_PART, VOLUME_PART, REPORTER_RUN, PAGE_PART].join('')
 
 // A neutral citation: a known court code and a number, colon-separated, with an optional bench part. The code is
 // INSC, or a High Court code such as AHC or BHC written as letters ending in HC. White space of any kind may stand
@@ -199,9 +204,13 @@ const hasTokenIn = (run: string, keys: ReadonlySet<string>): boolean => {
 
 // True when the run holds a known reporter or court token in any dotted or spaced spelling.
 export const hasReporterToken = (run: string): boolean => hasTokenIn(run, TOKEN_KEYS)
-// A report named in Hindi counts beside a year, the way a certain Latin token does. It is kept out of
+// A report named in Hindi counts beside a year, the way a certain Latin token does, except a name Hindi also uses
+// for an ordinary thing: एससी is the Scheduled Caste, as SC is in English. That one is no token at all, so it counts
+// only where the English SC counts, inside a citation opened by a certain report. The Hindi names are kept out of
 // REPORTER_TOKENS, which names the reporters as a Latin draft writes them.
-const HINDI_TOKEN_KEYS: ReadonlySet<string> = keysOf(HINDI_REPORTERS.map(([key]) => key))
+const HINDI_ORDINARY_KEYS: ReadonlySet<string> = keysOf(['एससी'])
+const HINDI_TOKEN_KEYS: ReadonlySet<string> =
+  keysOf(HINDI_REPORTERS.map(([key]) => key).filter((key) => !HINDI_ORDINARY_KEYS.has(key)))
 const hasCertainToken = (run: string): boolean => hasTokenIn(run, CERTAIN_KEYS) || hasTokenIn(run, HINDI_TOKEN_KEYS)
 const hasAmbiguousToken = (run: string): boolean => hasTokenIn(run, AMBIGUOUS_KEYS)
 
@@ -256,7 +265,12 @@ const TAX_YEAR_BEFORE = /(?:\b(?:assessment|financial|accounting|previous|tax)\s
 const ITR_KEYS: ReadonlySet<string> = keysOf(['ITR'])
 const RETURN_FORM = new RegExp(SPACE + '[1-7]$')
 
+// ए आई आर typed as three words, with dots or without, is also the radio: "2026 ए आई आर 10 से 12 बजे तक" is a broadcast. With a bare year before it,
+// no volume and only a number after it, it is no citation.
+const RADIO_HOUR = new RegExp('^' + YEAR_TOKEN + SPACE + '+ए[.]?' + SPACE + '+आई[.]?' + SPACE + '+आर[.]?' + SPACE + '+' + PART_NUMBER + '$')
+
 const isCitationRun = (run: string, before: string): boolean => {
+  if (RADIO_HOUR.test(run.trim())) return false
   if (hasCertainToken(run)) return true
   if (hasAmbiguousToken(run)) {
     const opening = openingOf(run)
@@ -486,8 +500,12 @@ export const normalizeCitation = (c: string): string => {
   return text
 }
 
-// For comparing only: capitals never make another citation, so SCC OnLine and SCC ONLINE are one reporter.
+// For comparing only: neither capitals nor the dots of an abbreviation make another citation, so SCC OnLine and SCC
+// ONLINE are one reporter and so are A.I.R., A. I. R. and AIR, or All. and All. Letters are joined across a space only
+// where every one of them stands apart, so M.P. D.B. stays two words.
+const DOTTED_LETTERS = /(?<![A-Z.])(?:(?:[A-Z]\.){1,6}[A-Z]|(?:[A-Z]\.\s){1,6}[A-Z])(?![A-Z])\.?/g
 const citationKey = (c: string): string => normalizeCitation(plainDigits(c)).replace(/[a-z]/g, (letter) => letter.toUpperCase())
+  .replace(DOTTED_LETTERS, (letters) => letters.replace(/[.\s]/g, '')).replace(/(?<=[A-Z])\./g, '')
 
 // removed: unlisted citations replaced by [citation removed]. unmarked: listed citations left standing in plain text,
 // which no confirmation can cover. blocking = removed + unmarked, and that total is what downloadGate takes as

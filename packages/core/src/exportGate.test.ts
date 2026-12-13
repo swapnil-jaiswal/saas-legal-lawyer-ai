@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { exportGate } from './exportGate'
+import { printedTexts } from './printedTexts'
 import { messageFor } from './messages'
 import { stripUnlisted } from './citations'
 import type { AnnexureReport, ExportGateInput, ExportGateItemId } from './export'
@@ -1023,6 +1024,28 @@ describe('exportGate: the dates the document type asks for', () => {
   it('names only the fields the advocate filled in', () => {
     const m = notice({ dateValues: { cheque_date: '', notice_date: '2026-12-01' } })
     expect(item(gateFor(m), 'dates_not_printed')?.detail).toEqual(['Date of the notice'])
+  })
+
+  it('does not look for an entered date in a case detail the document never prints', () => {
+    // A notice leaves the sender and reaches the addressee: its filing order holds no cause title, so the court,
+    // the bench and the case number reach no page of it. A date standing only in the court field is not in the
+    // file, and the cheque date it was entered for is still named.
+    const m = notice({ dateValues: { cheque_date: '2026-10-13' },
+      caseDetails: { ...DETAILS, court: 'Zq District Court, dated 13 October 2026' } })
+    expect(item(gateFor(m), 'dates_not_printed')).toEqual({ id: 'dates_not_printed', status: 'warn',
+      detail: ['Date on the cheque'] })
+  })
+
+  it('still looks for it in the causes a petition prints, and not in the one it does not', () => {
+    // The same dated text in the court field of a petition: the petition opens with its cause title, so the field is
+    // a text of that file. The notice's list of printed texts holds neither the court nor the date.
+    const petition = { ...matter(requiredSections()), caseDetails: { ...DETAILS, court: 'Zq District Court, dated 13 October 2026' } }
+    const texts = (m: MatterBodyV1, document: 'petition' | 'notice_ni_138') =>
+      printedTexts(m, document, template).map((one) => one.text)
+    expect(texts(petition, 'petition')).toContain('Zq District Court, dated 13 October 2026')
+    expect(texts(petition, 'notice_ni_138')).not.toContain('Zq District Court, dated 13 October 2026')
+    // A party name is a text of both files, so the reading is a rule about the field, not about the matter.
+    expect(texts(petition, 'notice_ni_138')).toContain(DETAILS.advocateName)
   })
 
   it('says nothing for a document type that asks for no dates', () => {

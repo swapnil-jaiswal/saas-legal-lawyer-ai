@@ -299,4 +299,34 @@ describe('runExtract: a quotation is cut from the advocate own paste', () => {
     expect(r.matter.chronology).toHaveLength(1);
     expect(r.matter.chronology[0]?.quote).toBe('Quillfeather received the order on 5 January 2026');
   });
+
+  it('leaves a quotation out when it stands at two overlapping places that say different words', async () => {
+    // One party is registered under two spellings, so every mention masks to the same token. A quote of two tokens
+    // side by side then stands at two places, and they overlap: the words are "Zorvan Quillfeather Quillfeather" at
+    // the first and "Quillfeather Zorvan Quillfeather" at the second. The answer does not say which, so no quote.
+    const order = 'Zorvan Quillfeather Quillfeather Zorvan Quillfeather';
+    const output = { facts: [{ text: '[[PARTY_1]] and [[PARTY_1]] met.', quote: '[[PARTY_1]] [[PARTY_1]]' }],
+      chronology: [], questions: [] };
+    const r = await runExtract(input(orderOnly(order)), realSetup(output).deps);
+    const fact = addedFact(r);
+    expect(fact.text).toBe('Zorvan Quillfeather and Zorvan Quillfeather met.');
+    expect(fact.status).toBe('proposed');
+    expect(fact.quote).toBeNull();
+  });
+
+  it('keeps a quotation that starts with a character of two units', async () => {
+    const order = '\u{1F4CC} Quillfeather received the order.';
+    const output = { facts: [{ text: '[[PARTY_1]] received the order.', quote: '\u{1F4CC} [[PARTY_1]] received the order' }],
+      chronology: [], questions: [] };
+    const r = await runExtract(input(orderOnly(order)), realSetup(output).deps);
+    expect(addedFact(r).quote).toBe('\u{1F4CC} Quillfeather received the order');
+  });
+
+  it('keeps a quotation of two tokens side by side that stands at one place only', async () => {
+    const order = 'Quillfeather and Zorvan Quillfeather met.';
+    const output = { facts: [{ text: '[[PARTY_1]] and [[PARTY_1]] met.', quote: '[[PARTY_1]] and [[PARTY_1]]' }],
+      chronology: [], questions: [] };
+    const r = await runExtract(input(orderOnly(order)), realSetup(output).deps);
+    expect(addedFact(r).quote).toBe('Quillfeather and Zorvan Quillfeather');
+  });
 });

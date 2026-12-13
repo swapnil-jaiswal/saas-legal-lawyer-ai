@@ -1,5 +1,6 @@
 // The texts of the matter that one document really prints, with the place each can be found at. One list for every
 // reader: the download gate (citations, names, references) and the annexure numbering both read it.
+import { HINDI_ERA } from './hindiEra';
 import type { CaseDetails, ChronologyEntry, DocumentId, InterviewKey, MatterBodyV1, Party, SectionId } from './matter';
 import type { BlockSpec, CourtTemplateV1, IndexColumnKey } from './courtFormat';
 import type { IsoDate } from './types';
@@ -143,9 +144,9 @@ export const holdsWrittenDate = (text: string, date: IsoDate): boolean => {
   // One or two digits, with the ordinary ordinal marks after the day: '13', '3rd', '03'.
   const dayPart = `0?${dayNumber}(?:st|nd|rd|th)?`;
   const forms = [
-    `${dayPart}\\s+${monthWord}[\\s,]+${year}`,           // 13 October 2026, 13th Oct. 2026
-    `${dayPart}\\s+day\\s+of\\s+${monthWord}[\\s,]+${year}`, // 13th day of October, 2026
-    `${monthWord}\\s+${dayPart}[\\s,]+${year}`,           // October 13 2026
+    `${dayPart}\\s+${monthWord}[\\s,]+${HINDI_ERA}${year}`,           // 13 October 2026, 13th Oct. 2026, १३ अक्टूबर सन् २०२६
+    `${dayPart}\\s+day\\s+of\\s+${monthWord}[\\s,]+${HINDI_ERA}${year}`, // 13th day of October, 2026
+    `${monthWord}\\s+${dayPart}[\\s,]+${HINDI_ERA}${year}`,           // October 13 2026
     `0?${dayNumber}[./-]0?${monthNumber}[./-]${year}`,    // 13.10.2026, 13/10/2026, 13-10-2026
     `${year}-0?${monthNumber}-0?${dayNumber}`,            // 2026-10-13
   ];
@@ -236,8 +237,44 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
     });
   }
 
-  // The cause title, the stay title, the advocate block and the verification block print the case details.
+  // A case detail reaches the page only through a part of this document that prints it. The cause title and the stay
+  // title print the court, the bench and the case number; the advocate's block prints the advocate's name, enrolment
+  // and side, with the place and the date; the verification prints the place and the date; the affidavit's opening line
+  // prints the deponent. A detail no part of this document prints is no text of the file, so no check reads it: a
+  // notice, which leaves the sender and reaches the addressee, prints no court, and a date standing only in that field
+  // is not in the notice.
+  const printsCourt = holdsPart('cause_title', 'stay_title');
+  const printsAdvocate = holdsPart('advocate_block');
+  const printsVerification = holdsPart('verification_block');
+  const swears = sectionsOf(document).some((id) => id === 'affidavit' || id === 'stay_affidavit');
+  const detailPrinted = (field: (typeof DETAIL_LABELS)[number]['field']): boolean => {
+    switch (field) {
+      case 'court': case 'bench': case 'caseNumber': return printsCourt;
+      case 'advocateName': case 'advocateEnrolment': case 'counselFor': return printsAdvocate;
+      case 'deponent': return swears;
+      case 'place': case 'date': return printsAdvocate || printsVerification;
+      default: return false;
+    }
+  };
+
+  // A template's own lines may name a detail anywhere (a case number in the advocate's block), so each block this
+  // document prints is asked as well.
+  const parts = template?.parts;
+  const printedBlocks = [
+    ...(holdsPart('memo_of_parties') ? [parts?.memoOfParties] : []),
+    ...(holdsPart('stay_title') ? [parts?.stayTitle] : []),
+    ...(printsAdvocate ? [parts?.advocateBlock] : []),
+    ...(sectionsOf(document).some((id) => id === 'prayer') ? [parts?.prayerLead] : []),
+    ...(printsVerification ? [parts?.verification, parts?.deponentSignature] : []),
+    ...(swears ? [parts?.affidavitOpening, parts?.deponentSignature] : []),
+  ];
+  const namedInPrintedBlock = (field: string): boolean => {
+    const placeholder = field.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
+    return printedBlocks.some((block) => holdsPlaceholder(block, placeholder));
+  };
+
   for (const { field, label } of DETAIL_LABELS) {
+    if (!detailPrinted(field) && !namedInPrintedBlock(field)) continue;
     const value = typed[field];
     if (typeof value === 'string' && value.trim() !== '') {
       out.push({ place: `Case details, ${label}`, section: 'Case details', text: value, sectionId: 'cause_title', itemId: field, checked: false });
@@ -272,7 +309,6 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   // prints, so a party who is not the deponent never prints them, and a particular the register does not hold prints
   // as the blank (parts.BLANK_DETAIL), never another's.
   const deponent = deponentEntry(m, printedDeponentName(typed, register));
-  const swears = sectionsOf(document).some((id) => id === 'affidavit' || id === 'stay_affidavit');
   if (deponent !== null && swears) {
     for (const { placeholder, field, label } of DEPONENT_PARTICULARS) {
       const at = lineOfPlaceholder(template?.parts?.affidavitOpening, placeholder);
