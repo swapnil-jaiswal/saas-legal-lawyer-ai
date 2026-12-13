@@ -416,15 +416,16 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     void (async (): Promise<void> => {
       await autosave.flush();
       try {
-        const fresh = await store.get(draftId);
-        if (fresh === null) return;
+        const id = autosave.recordId();
+        const fresh = await store.get(id);
+        if (fresh === null || fresh.meta.deleted) return;
         const next: DraftRecord = { ...fresh, meta: bumpVersion({ ...fresh.meta, paperSize: paper }, deviceId, now()) };
-        await store.replaceIf(draftId, { ...fresh.meta.versions }, next);
+        await store.replaceIf(id, { ...fresh.meta.versions }, next);
       } catch {
         // A refused paper write leaves the draft as it was; autosave rebases the next edit onto fresh.
       }
     })();
-  }, [autosave, store, draftId, deviceId, now]);
+  }, [autosave, store, deviceId, now]);
 
   // An imported text waits until the advocate keeps it: nothing enters the matter before that. Kept text joins the
   // impugned order, and an attached PDF joins the annexure list, labelled by the template like every other annexure.
@@ -562,6 +563,12 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
           This draft was saved in a form this version cannot read. It is left exactly as it is and cannot be edited
           here. Update the app, or open another draft.
         </p>
+        {autosave.conflictCopyId === null ? null : (
+          <p role="status" style={noticeStyle}>
+            The words you typed here that were not saved yet are kept in a draft of their own. Its title ends in
+            &quot;(conflict copy)&quot;.
+          </p>
+        )}
       </div>
     );
   }
@@ -589,6 +596,11 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
       {/* What the last call brought, in words: seen and read out whatever tab is shown. The next action clears it. */}
       {/* The line stays mounted: some screen readers stay silent when a region appears together with its words. */}
       <p role="status" aria-label="Result of the last request" style={drafting.status === null ? statusEmptyStyle : statusStyle}>{drafting.status ?? ''}</p>
+      {autosave.movedToCopy ? (
+        <p role="status" style={noticeStyle}>
+          This draft was deleted elsewhere. Your text was kept as a new draft, and you are working in that one.
+        </p>
+      ) : null}
       {autosave.conflictCopyId !== null ? (
         <p role="status" style={noticeStyle}>
           This draft changed elsewhere. Your version was kept as a conflict copy, and you are now on the newer one.
