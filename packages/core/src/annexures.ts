@@ -17,10 +17,18 @@ const LABEL_SCAN_TO = 500
 
 const escapeRegex = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
+// Devanagari digits, one code point each, name the same numbers as the Latin ones, so a text or a stored label that
+// writes a number in them names the same annexure as one that writes it in the template's own digits. The comparison
+// reads them as Latin digits; the filed text and every stored label keep the digits they were written with.
+const DEVANAGARI_DIGITS = /[\u0966-\u096F]/g
+const latinDigits = (text: string): string =>
+  text.replace(DEVANAGARI_DIGITS, (digit) => String.fromCharCode(0x30 + digit.charCodeAt(0) - 0x0966))
+
 // White space of any kind, a line break and letter case between the words of a label do not matter, so a label is read
 // the way the file prints it (asRead) and in lower case, and each gap between its words matches any run of white space.
+// The digits are read as the Latin ones, so a label the template writes in Devanagari digits matches either spelling.
 const labelWords = (label: string): string[] =>
-  asRead(label).trim().toLowerCase().split(' ').filter((word) => word !== '')
+  asRead(latinDigits(label)).trim().toLowerCase().split(' ').filter((word) => word !== '')
 
 // What may stand between two words of a label: white space, a colon, a hyphen or a dash, a slash, an opening bracket or
 // a quotation mark, in any mix ("Annexure-1", "Annexure : 1", "Annexure 'A'"), but never a possessive. It may be missing after a full stop and before a digit ("Annexure No.1"), and nowhere else, so a
@@ -29,8 +37,13 @@ const DASHES = '\\-\\u2010-\\u2015'
 const QUOTES = '\'"\\u2018\\u2019\\u201C\\u201D'
 const BETWEEN = `[\\s\\u0085\\u180E:/(\\[${QUOTES}${DASHES}]`
 const GAP = `(?:(?!['\\u2019]s(?![\\w]))${BETWEEN}+|(?<=\\.)|(?=\\d))`
-// One spelling for every way a label is written: only its letters and digits.
-const labelKey = (text: string): string => text.replace(/[^\p{L}\p{M}\p{N}]+/gu, '')
+// One spelling for every way a label is written: only its letters and digits, with a Devanagari digit read as the
+// Latin one it names.
+const labelKey = (text: string): string => latinDigits(text).replace(/[^\p{L}\p{M}\p{N}]+/gu, '')
+
+// The words and digits of a label, in one case and with the digits read as Latin ones: two labels name the same
+// annexure exactly when this is the same for both, and the label itself is never changed by the comparison.
+const labelIdentity = (label: string): string => labelKey(labelWords(label).join(''))
 // A word of a label as it may be written: its full stop and its hyphen may be left out.
 const wordPattern = (word: string): string => escapeRegex(word).replace(/\\\./g, '\\.?').replace(/-/g, `${BETWEEN}*`)
 const BEFORE_LABEL = '(?<![\\w])'
@@ -152,11 +165,12 @@ const annexureWord = (labelOf: (n: number) => string): RegExp => {
   return new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(?:${words.join('|')})(?![\\p{L}\\p{M}])`, 'u')
 }
 
-// Every label one text names, once each, in the order they are read.
+// Every label one text names, once each, in the order they are read. The text is read with its Devanagari digits as
+// Latin ones, so a number is matched however it is written, and the text itself is never changed.
 const labelsIn = (text: string, scan: LabelScan): string[] => {
   const found = new Set<string>()
   for (const reading of readings(text)) {
-    const read = reading.toLowerCase().replace(/[\u2010\u2011]/g, '-')
+    const read = latinDigits(reading.toLowerCase().replace(/[\u2010\u2011]/g, '-'))
     scan.matcher.lastIndex = 0
     for (const match of read.matchAll(scan.matcher)) {
       const label = scan.labelOfText.get(labelKey(match[0]))
@@ -379,9 +393,11 @@ export const numberAnnexures = (annexures: readonly M.Annexure[], references: re
   const taken = new Set<string>()
   for (const annexure of annexures) {
     const label = annexure.label
-    const known = label !== '' && !taken.has(label)
+    // Two spellings of one number, in either script, are one label: the second row takes a number of its own.
+    const identity = labelIdentity(label)
+    const known = label !== '' && !taken.has(identity)
     if (known) {
-      taken.add(label)
+      taken.add(identity)
       note(label)
     }
     keep.push(known)
@@ -395,7 +411,7 @@ export const numberAnnexures = (annexures: readonly M.Annexure[], references: re
 
   return {
     annexures: resolved, references, referencedLabels, labelsInForce,
-    differs: resolved.some((annexure, index) => annexure.label !== labelOf(index + 1)),
+    differs: resolved.some((annexure, index) => labelIdentity(annexure.label) !== labelIdentity(labelOf(index + 1))),
     nextNumber: highest + 1,
   }
 }
@@ -405,7 +421,9 @@ export const numberAnnexures = (annexures: readonly M.Annexure[], references: re
 // repeated label is completed here.
 export const annexuresToRead = (annexures: M.Annexure[], references: readonly AnnexureReference[],
   labelOf: (n: number) => string, used = 0): M.Annexure[] => {
-  const labels = new Set(annexures.map((annexure) => annexure.label))
+  // A missing or a repeated number is read the same way the list itself reads it: two spellings of one number are one
+  // label, so both have to be completed.
+  const labels = new Set(annexures.map((annexure) => labelIdentity(annexure.label)))
   return labels.size === annexures.length && !labels.has('')
     ? annexures
     : numberAnnexures(annexures, references, labelOf, used).annexures
@@ -420,21 +438,34 @@ export interface AnnexureRenumbering {
 
 export const renumberInOrder = (annexures: readonly M.Annexure[],
   labelOf: (n: number) => string): AnnexureRenumbering => {
-  const ownerBefore = new Map<string, string>()
-  for (const annexure of annexures) if (annexure.label !== '' && !ownerBefore.has(annexure.label)) ownerBefore.set(annexure.label, annexure.id)
+  // A number is the same number however its digits are written, so the list before and after is read through the words
+  // and digits of every label: a stored Devanagari label and the template's Latin one are one number.
+  const ownerBefore = new Map<string, { id: string; label: string }>()
+  for (const annexure of annexures) {
+    const identity = labelIdentity(annexure.label)
+    if (annexure.label !== '' && !ownerBefore.has(identity)) ownerBefore.set(identity, { id: annexure.id, label: annexure.label })
+  }
   const resolved = annexures.map((annexure, index) => ({ ...annexure, label: labelOf(index + 1) }))
-  const ownerAfter = new Map<string, string>()
-  for (const annexure of resolved) if (!ownerAfter.has(annexure.label)) ownerAfter.set(annexure.label, annexure.id)
+  const ownerAfter = new Map<string, { id: string; label: string }>()
+  for (const annexure of resolved) {
+    const identity = labelIdentity(annexure.label)
+    if (!ownerAfter.has(identity)) ownerAfter.set(identity, { id: annexure.id, label: annexure.label })
+  }
 
   const numbers = numbersByLabel(labelOf)
-  const labels = [...new Set([...ownerBefore.keys(), ...ownerAfter.keys()])]
-  const rank = (label: string): number => numbers.get(label) ?? Number.MAX_SAFE_INTEGER
-  labels.sort((a, b) => rank(a) - rank(b))
+  const identities = [...new Set([...ownerBefore.keys(), ...ownerAfter.keys()])]
+  const rank = (identity: string): number =>
+    numberOfLabel(numbers, (ownerBefore.get(identity) ?? ownerAfter.get(identity))?.label ?? '') ?? Number.MAX_SAFE_INTEGER
+  identities.sort((a, b) => rank(a) - rank(b))
   const changed: { label: string; wasId: string | null; nowId: string | null }[] = []
-  for (const label of labels) {
-    const wasId = ownerBefore.get(label) ?? null
-    const nowId = ownerAfter.get(label) ?? null
-    if (wasId !== nowId) changed.push({ label, wasId, nowId })
+  for (const identity of identities) {
+    const before = ownerBefore.get(identity) ?? null
+    const after = ownerAfter.get(identity) ?? null
+    if (before?.id === after?.id) continue
+    // The number in the template's own spelling, so the caller can point at the sentences that print it.
+    const number = numberOfLabel(numbers, (before ?? after)?.label ?? '')
+    changed.push({ label: number === undefined ? (before ?? after)?.label ?? '' : labelOf(number),
+      wasId: before?.id ?? null, nowId: after?.id ?? null })
   }
   return { annexures: resolved, changed }
 }
@@ -459,12 +490,14 @@ export const checkAnnexures: CheckAnnexuresFn = (m: M.MatterBodyV1, t: CourtTemp
   const labelOf = annexureLabelMaker(labelPattern, format, style)
 
   // Every place any text of the matter names a label, in the order the texts are read: the drafted sections, the list
-  // of dates, the annexure list and the texts the advocate typed.
+  // of dates, the annexure list and the texts the advocate typed. The places are kept by the words and digits of the
+  // label, so a number written in Devanagari digits is the same number as the template's Latin one.
   const places = new Map<string, AnnexureReference[]>()
   for (const reference of annexureReferences(m, labelOf)) {
     if (reference.label === '') continue
-    const found = places.get(reference.label)
-    if (found === undefined) places.set(reference.label, [reference])
+    const identity = labelIdentity(reference.label)
+    const found = places.get(identity)
+    if (found === undefined) places.set(identity, [reference])
     else found.push(reference)
   }
   // The report points at a section and a paragraph; a place outside the body is still counted as a place that names the
@@ -474,12 +507,15 @@ export const checkAnnexures: CheckAnnexuresFn = (m: M.MatterBodyV1, t: CourtTemp
       : [{ sectionId: reference.sectionId, paragraphId: reference.paragraphId }])
 
   const listedByLabel = new Map<string, M.Annexure>()
-  for (const annexure of m.annexures) if (!listedByLabel.has(annexure.label)) listedByLabel.set(annexure.label, annexure)
+  for (const annexure of m.annexures) {
+    const identity = labelIdentity(annexure.label)
+    if (!listedByLabel.has(identity)) listedByLabel.set(identity, annexure)
+  }
 
   const items: E.AnnexureReportItem[] = []
   for (const annexure of m.annexures) {
-    if (listedByLabel.get(annexure.label) !== annexure) continue
-    const named = places.get(annexure.label) ?? []
+    if (listedByLabel.get(labelIdentity(annexure.label)) !== annexure) continue
+    const named = places.get(labelIdentity(annexure.label)) ?? []
     const status: E.AnnexureStatus = !annexure.attached
       ? 'not_attached'
       : annexure.scanned
@@ -490,8 +526,9 @@ export const checkAnnexures: CheckAnnexuresFn = (m: M.MatterBodyV1, t: CourtTemp
     items.push({ annexureId: annexure.id, label: annexure.label, status, referencedIn: pointers(named),
       query: queryFor(status, annexure.label) })
   }
-  for (const [label, named] of places) {
-    if (listedByLabel.has(label)) continue
+  for (const [identity, named] of places) {
+    if (listedByLabel.has(identity)) continue
+    const label = named[0]?.label ?? ''
     items.push({ annexureId: null, label, status: 'referenced_not_listed', referencedIn: pointers(named),
       query: queryFor('referenced_not_listed', label) })
   }

@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest'
 import { loadCatalogue, parseCourtTemplate, unconfirmedPaths } from './courtTemplate'
 import { COURT_TEMPLATE_DATA } from './templateData'
 import type { CourtTemplateV1 } from './courtFormat'
-import { PAGE_VALUES_SOURCE } from './pageFormat'
-import type { PageValues } from './pageFormat'
+import { MIN_TEXT_HEIGHT_MM, MIN_TEXT_WIDTH_MM, PAGE_VALUES_SOURCE } from './pageFormat'
+import type { PageValues, PaperChoice } from './pageFormat'
 import { applyPageValues, checkPageValues, parsePageValues, standardPageValues } from './pageSettings'
 import { translate } from './i18n'
 
@@ -135,6 +135,111 @@ describe('applyPageValues', () => {
     expect(applied.template.body.fontSizePt).toBe(t.body.fontSizePt)
     expect(parseCourtTemplate(applied.template).ok).toBe(true)
   })
+})
+
+// Part C finding 1: when the paper of the second direction falls back to the standard one, the width is checked
+// again. A custom 230 x 150 mm paper with 80 mm side margins keeps 70 mm across and passes that check, then loses
+// its height and falls back to A4, where the same side margins leave 50 mm: below the 60 mm minimum. All numbers here
+// are invented.
+describe('the page it lays always passes its own check', () => {
+  // The paper values the returned layout really holds, as the check would be given them.
+  const valuesOf = (applied: ReturnType<typeof applyPageValues>, base: CourtTemplateV1): PageValues => {
+    const option = applied.template.paper.options.find((o) => o.size === applied.paperSize)
+    const original = base.paper.options.find((o) => o.size === applied.paperSize)
+    if (option === undefined || original === undefined) throw new Error('the paper size is not in the template')
+    const custom = option.widthMm !== original.widthMm || option.heightMm !== original.heightMm
+    const m = applied.template.margins
+    return {
+      paper: custom ? { size: 'custom', widthMm: option.widthMm, heightMm: option.heightMm } : { size: applied.paperSize },
+      topMm: m.topMm, bottomMm: m.bottomMm, leftMm: m.leftMm, rightMm: m.rightMm, headerMm: m.headerMm, footerMm: m.footerMm,
+    }
+  }
+  const room = (applied: ReturnType<typeof applyPageValues>): { across: number; down: number } => {
+    const option = applied.template.paper.options.find((o) => o.size === applied.paperSize)
+    if (option === undefined) throw new Error('the paper size is not in the template')
+    const m = applied.template.margins
+    return { across: Math.round((option.widthMm - m.leftMm - m.rightMm) * 100) / 100,
+      down: Math.round((option.heightMm - m.topMm - m.bottomMm) * 100) / 100 }
+  }
+
+  it('checks the width again after the paper falls back to the standard one', () => {
+    const t = shipped()
+    const applied = applyPageValues(t,
+      { paper: { size: 'custom', widthMm: 230, heightMm: 150 }, leftMm: 80, rightMm: 80, topMm: 40 }, 'A4')
+    expect(applied.paperSize).toBe('A4')
+    expect(applied.dropped).toContain('paper')
+    expect([...applied.dropped].sort()).toEqual(['leftMm', 'paper', 'rightMm', 'topMm'])
+    expect(applied.template.margins).toMatchObject({ leftMm: t.margins.leftMm, rightMm: t.margins.rightMm,
+      topMm: t.margins.topMm })
+    const laid = room(applied)
+    expect(laid.across).toBeGreaterThanOrEqual(MIN_TEXT_WIDTH_MM)
+    expect(laid.down).toBeGreaterThanOrEqual(MIN_TEXT_HEIGHT_MM)
+    expect(checkPageValues(valuesOf(applied, t), t, applied.paperSize)).toEqual([])
+    expect(parseCourtTemplate(applied.template).ok).toBe(true)
+  })
+
+  // One seeded generator, no dependency. Every combination of a paper and up to four margins, each of them written,
+  // left out or put back to the standard page.
+  const seeded = (seed: number): (() => number) => {
+    let state = seed
+    return () => {
+      state = (state + 0x6D2B79F5) | 0
+      let t = Math.imul(state ^ (state >>> 15), 1 | state)
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+    }
+  }
+
+  it('holds through many invented combinations of paper and margins', () => {
+    const base = shipped()
+    const next = seeded(20310617)
+    const at = (length: number): number => Math.floor(next() * length)
+    const pick = <T>(list: readonly T[]): T => list[at(list.length)] as T
+    const papers: readonly PaperChoice[] = [
+      { size: 'A4' }, { size: 'legal' },
+      { size: 'custom', widthMm: 100, heightMm: 100 }, { size: 'custom', widthMm: 110, heightMm: 150 },
+      { size: 'custom', widthMm: 150, heightMm: 140 }, { size: 'custom', widthMm: 150, heightMm: 300 },
+      { size: 'custom', widthMm: 210, heightMm: 120 }, { size: 'custom', widthMm: 230, heightMm: 150 },
+      { size: 'custom', widthMm: 230, heightMm: 300 }, { size: 'custom', widthMm: 300, heightMm: 180 },
+      { size: 'custom', widthMm: 400, heightMm: 400 }, { size: 'custom', widthMm: 500, heightMm: 500 },
+    ]
+    const marginValues = [0, 5, 10, 15, 20, 25.4, 30, 38.1, 40, 50, 60, 70, 80] as const
+    const marginKeys = ['topMm', 'bottomMm', 'leftMm', 'rightMm'] as const
+
+    // First the combinations the fault lives in: a wide page, wide side margins and a tall top margin, side by side
+    // with the same page and no margins at all. Then the same generator's free combinations.
+    const cases: PageValues[] = []
+    const sides: readonly [number, number][] = [[80, 80], [70, 70], [60, 60], [80, 0], [0, 80], [0, 0]]
+    const tops = [0, 30, 40, 50, 60, 80] as const
+    for (const paper of papers.slice(2)) {
+      for (const [leftMm, rightMm] of sides) for (const topMm of tops) cases.push({ paper, leftMm, rightMm, topMm })
+    }
+    for (let step = 0; step < 300; step += 1) {
+      const values: PageValues = { paper: pick(papers) }
+      for (const key of marginKeys) if (next() < 0.6) values[key] = pick(marginValues)
+      if (next() < 0.3) values.fontSizePt = 8 + at(17)
+      cases.push(values)
+    }
+
+    const bad: string[] = []
+    for (const values of cases) {
+      for (const paperSize of ['A4', 'legal'] as const) {
+        const applied = applyPageValues(base, values, paperSize)
+        const laid = room(applied)
+        const problems = checkPageValues(valuesOf(applied, base), base, applied.paperSize)
+        const valid = parseCourtTemplate(applied.template).ok
+        if (problems.length > 0 || !valid || laid.across < MIN_TEXT_WIDTH_MM || laid.down < MIN_TEXT_HEIGHT_MM) {
+          bad.push(`${JSON.stringify(values)} on ${paperSize}: across ${String(laid.across)}, down ${String(laid.down)}, ` +
+            `problems ${problems.map((p) => p.code).join('/')}, valid ${String(valid)}, dropped ${applied.dropped.join('/')}`)
+        }
+        // Every key it names as dropped is a key the advocate wrote.
+        for (const key of applied.dropped) if (!Object.hasOwn(values, key)) bad.push(`${JSON.stringify(values)}: dropped ${key} was never written`)
+      }
+    }
+    expect(bad.slice(0, 5)).toEqual([])
+    expect(bad).toHaveLength(0)
+    // Hundreds of combinations of paper and margins, each checked by the module itself.
+  }, 30_000)
 })
 
 describe('standardPageValues', () => {
