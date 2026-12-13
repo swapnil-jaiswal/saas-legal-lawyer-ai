@@ -348,6 +348,12 @@ describe('buildCaseDocument: every index target is a bookmark the file places', 
     })
   }
 
+  it('prints no index when the template turns the component off, a layout that holds one included', () => {
+    const t = tpl(); t.components.index = false
+    const doc = build({ m: fullMatter(), document: 'petition', t, d: realDeps() })
+    expect(doc.sections.some((s) => s.part === 'index')).toBe(false)
+  })
+
   it('still gives a page cell to a section row, since the section heading is in the file', () => {
     const doc = build({ m: fullMatter(), d: realDeps() })
     const t = tpl()

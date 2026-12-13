@@ -13,6 +13,7 @@ import { isIsoDate, isIsoDateTime } from './drafts'
 import { revisionInForce } from './sections'
 import { annexureLabelMaker } from './annexures'
 import { DOC_KEY_PATTERN } from './doctype'
+import { ALL_DEFINITIONS } from './doctypes'
 
 const PARTY_ROLES: readonly PartyRole[] = ['petitioner', 'respondent', 'proforma_respondent', 'deponent', 'other_person']
 const FACT_SOURCES: readonly FactSource[] = ['bare_facts', 'impugned_order', 'interview', 'answer', 'advocate']
@@ -25,6 +26,14 @@ const SECTION_IDS: readonly SectionId[] = [
   'stay_application', 'stay_affidavit',
 ]
 const SECTION_STATUSES = ['drafted', 'stale', 'approved'] as const
+
+// Every section key this build knows, the ten version 1 keys first and then every key a definition after version 1
+// adds. A stored draft keeps the key it was saved under, so reading a newer type back never relabels its sections; a
+// key no definition names is still read as 'facts', as it always was.
+const KNOWN_SECTION_IDS: ReadonlySet<string> = new Set<string>([
+  ...SECTION_IDS,
+  ...ALL_DEFINITIONS.flatMap((definition) => definition.sections.map((section) => section.key)),
+])
 
 // The case-detail fields the contract names, in the order the Entry form asks for them. applicationNumber is the stay
 // application's own number and earlierPetition the advocate's answer on an earlier petition: both are stored as text,
@@ -286,7 +295,7 @@ const parseQuestions = (value: unknown, errors: string[]): Question[] => {
     if (id === '') errors.push(`${at}.id is required`)
     const sectionId = raw.sectionId === undefined || raw.sectionId === null
       ? null
-      : readEnum(raw.sectionId, `${at}.sectionId`, SECTION_IDS, errors, 'facts')
+      : readEnum(raw.sectionId, `${at}.sectionId`, [...KNOWN_SECTION_IDS], errors, 'facts')
     questions.push({
       id,
       origin: readEnum(raw.origin, `${at}.origin`,
@@ -317,7 +326,7 @@ const parseSections = (value: unknown, errors: string[]): Partial<Record<Section
       errors.push(`${at} is not an object`)
       continue
     }
-    const sectionId: SectionId = isOneOf(key, SECTION_IDS) ? key : 'facts'
+    const sectionId: SectionId = (KNOWN_SECTION_IDS.has(key) ? key : 'facts') as SectionId
     const revisions = readList(raw.revisions, `${at}.revisions`, errors)
     const revisionList = (revisions ?? []).filter(isRecord)
     const section: SectionDraft = {

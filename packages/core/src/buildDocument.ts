@@ -25,6 +25,14 @@ const REGISTRY = buildRegistry(ALL_DEFINITIONS);
 /** The definition of one document type, or null when this build has none (a type a later build added). */
 export const definitionFor = (document: DocumentId): DocTypeDefinition | null => definitionById(REGISTRY, document);
 
+// True when this file prints the index page: the filing order of the document type holds the index part, and the
+// template prints it. One answer for the two readers that must never disagree, the file (indexSection) and the
+// download gate (printedTexts), so the index is printed exactly where the gate reads it and nowhere else.
+export const printsIndex = (definition: DocTypeDefinition | null, template: CourtTemplateV1 | null): boolean =>
+  definition !== null
+  && resolveSlots(definition).some((slot) => slot.kind === 'part' && slot.part === 'index')
+  && template?.components?.index !== false;
+
 // The sections a document of this kind cannot be filed without: every required model slot of its own layout and
 // nothing else, read from the definition. The export gate names the empty ones before a download, so the advocate
 // hears about them before the file is written. A type this build does not know has no sections to name.
@@ -268,6 +276,17 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     return out;
   };
 
+  // The heading one model section prints. The template's own title for the section wins; a section a type after
+  // version 1 added, which the template names no title for, prints the title of its own definition instead, so its
+  // text never arrives with no heading above it. A section that is meant to have no heading says so in data: an empty
+  // title in the template.
+  const headingTitle = (sectionId: SectionId): string | null => {
+    const fromTemplate = t.sectionTitles[sectionId];
+    if (fromTemplate !== undefined) return fromTemplate.trim() === '' ? null : fromTemplate;
+    const fromDefinition = sectionDefs.get(sectionId)?.title;
+    return fromDefinition === undefined || fromDefinition.trim() === '' ? null : fromDefinition;
+  };
+
   const modelSection = (sectionId: SectionId, required: boolean): DocSection | null => {
     const { revision, broken } = revisionOf(sectionId);
     if (revision === null) {
@@ -276,8 +295,8 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
       return null;
     }
     const blocks: DocBlock[] = [];
-    const title = t.sectionTitles[sectionId];
-    if (title !== undefined) blocks.push(heading(title, sectionId, `${sectionId}_heading`));
+    const title = headingTitle(sectionId);
+    if (title !== null) blocks.push(heading(title, sectionId, `${sectionId}_heading`));
     const drafted = draftedParagraphs(sectionId, revision);
     // The template's own lines are set around the advocate's text, and only where there is text: a section with no
     // paragraph prints nothing, so an opening line under an empty heading never appears.
@@ -309,8 +328,8 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
         const at = blocks.findIndex((block) => block.kind === 'heading');
         if (at >= 0) blocks.splice(at + 1, 0, ...drafted);
         else {
-          const title = t.sectionTitles[sectionId];
-          const head = title === undefined || title.trim() === '' ? [] : [heading(title, sectionId, `${sectionId}_heading`)];
+          const title = headingTitle(sectionId);
+          const head = title === null ? [] : [heading(title, sectionId, `${sectionId}_heading`)];
           blocks.splice(0, 0, ...head, ...drafted);
         }
       }
@@ -355,9 +374,10 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     };
   };
 
-  // Planned last, printed first: the index points at the bookmarks the body sections claimed.
+  // Planned last, printed first: the index points at the bookmarks the body sections claimed. It is printed only
+  // where the type's own filing order holds an index part, the same answer printedTexts reads.
   const indexSection = (body: readonly DocSection[]): DocSection | null => {
-    if (!t.components.index) return null;
+    if (!printsIndex(definition, t)) return null;
     // The file being planned is named, so the index lists what only that file carries: the stay file's index has no
     // annexure rows of the petition.
     const plan = d.indexPlan(body, m, t, i.document);

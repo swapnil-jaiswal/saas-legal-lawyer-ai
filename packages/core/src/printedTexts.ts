@@ -5,7 +5,7 @@ import type { BlockSpec, CourtTemplateV1, IndexColumnKey } from './courtFormat';
 import { revisionInForce } from './sections';
 import type { ResolvedSlot } from './doctype';
 import { resolveSlots } from './doctypeRegistry';
-import { definitionFor } from './buildDocument';
+import { definitionFor, printsIndex } from './buildDocument';
 import { deponentEntry, deponentOnRegister, earlierPetitionStatement } from './filingChoices';
 import { listsAnnexures } from './indexPlan';
 
@@ -146,8 +146,10 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   const holdsPart = (...parts: string[]): boolean => slots.some((slot) => slot.kind === 'part' && parts.includes(slot.part));
 
   // The index lists one row per annexure: its label, its description and, where the template has the column, its date.
-  // The columns are the writer's own, read from the one record above, so a field the index does not print is not read.
-  if (holdsPart('index') && listsAnnexures(document) && prints(template?.components?.index)) {
+  // The file prints that page only where the type's own filing order holds an index part (printsIndex, buildDocument.ts),
+  // so the rows are read here under the same answer: what the gate reads and what the file prints are one list.
+  if (printsIndex(definition, template) && listsAnnexures(document)) {
+    // The columns are the writer's own, so a field the index does not print is not read.
     const fields = fieldsOfColumns(template?.index?.columns, INDEX_COLUMN_FIELD, ['label', 'description', 'date'] as const);
     m.annexures.forEach((annexure, at) => {
       const place = `Annexure list, row ${String(at + 1)}`;

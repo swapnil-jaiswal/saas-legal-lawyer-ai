@@ -97,9 +97,10 @@ describe('a document type other than version 1 comes from its definition', () =>
       const doc = build({ m: emptyMatter(), document: id })
       expect(doc.document).toBe(id)
       // No model section has text yet, so only the standard parts of this layout reach the paper. The index is
-      // planned last and printed first whenever the template prints one, exactly as a version 1 stay file does, and
-      // an index slot in the layout is where it is asked for, never a second one.
-      const index = templateHasIndex() ? ['index'] : []
+      // planned last and printed first for a type whose own layout asks for one, and only there: a type whose filing
+      // order holds no index part prints no index page, though the template carries one.
+      const asksForIndex = resolveSlots(definition).some((slot) => slot.kind === 'part' && slot.part === 'index')
+      const index = asksForIndex && templateHasIndex() ? ['index'] : []
       // Nothing sworn is held yet, so no verification prints, and the file says so.
       const parts = [...index, ...resolveSlots(definition)
         .flatMap((slot) => (slot.kind === 'part' && slot.component !== 'index' && slot.part !== 'verification_block' ? [slot.part] : []))]
