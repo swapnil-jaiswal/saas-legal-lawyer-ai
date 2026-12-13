@@ -3,6 +3,8 @@
 import { useEffect, useId, useState } from 'react';
 import type { FC } from 'react';
 import type { BackupPanelProps } from '../../contract';
+import { useT } from '../../i18n/language';
+import type { T } from '../../contractNext';
 
 /** Shortest password the panel accepts. The backup is the only copy of the key, so
  *  a short one cannot be recovered by guessing. */
@@ -13,6 +15,20 @@ interface Download {
   fileName: string;
 }
 
+/** A sentence the panel is showing, kept as a key and its numbers so a change of the language re-reads it. */
+interface Words {
+  key: string;
+  params?: Readonly<Record<string, string | number>>;
+}
+
+/** A count decides which of two whole sentences is used, so the number agrees with the noun. */
+const oneOrMany = (count: number, one: string, many: string): Words => ({
+  key: count === 1 ? one : many,
+  params: { count },
+});
+
+const say = (words: Words, t: T): string => t(words.key, words.params);
+
 const errorCodeOf = (err: unknown): string | undefined => {
   if (typeof err === 'object' && err !== null && 'code' in err) {
     const code = (err as { code?: unknown }).code;
@@ -21,14 +37,14 @@ const errorCodeOf = (err: unknown): string | undefined => {
   return undefined;
 };
 
-const importErrorMessage = (err: unknown): string => {
+const importErrorMessage = (err: unknown): Words => {
   if (errorCodeOf(err) === 'wrong_password') {
-    return 'Wrong password. Check the password and try again.';
+    return { key: 'backup.error_wrong_password' };
   }
   if (errorCodeOf(err) === 'invalid_backup') {
-    return 'That file is not an Arzi backup. Choose a backup file and try again.';
+    return { key: 'backup.error_invalid_backup' };
   }
-  return 'The backup could not be imported. Check the file and the password.';
+  return { key: 'backup.error_import_failed' };
 };
 
 const pad = (value: number): string => String(value).padStart(2, '0');
@@ -48,25 +64,24 @@ const releaseUrl = (url: string): void => {
   }
 };
 
-const describeImport = (result: { imported: number; conflictCopies: number }): string => {
-  const drafts = `${result.imported} ${result.imported === 1 ? 'draft' : 'drafts'}`;
-  const copies =
-    result.conflictCopies > 0
-      ? ` ${result.conflictCopies} ${result.conflictCopies === 1 ? 'conflict copy was' : 'conflict copies were'} kept as a separate draft.`
-      : '';
-  return `Imported ${drafts}.${copies}`;
+/** Two complete sentences: how many drafts came in, and the copy kept because both places differ. */
+const describeImport = (result: { imported: number; conflictCopies: number }, t: T): string => {
+  const imported = say(oneOrMany(result.imported, 'backup.imported_one', 'backup.imported_many'), t);
+  if (result.conflictCopies <= 0) return imported;
+  const copies = say(oneOrMany(result.conflictCopies, 'backup.conflict_one', 'backup.conflict_many'), t);
+  return `${imported} ${copies}`;
 };
 
-const persistenceText = (persistence: BackupPanelProps['persistence']): string => {
+const persistenceText = (persistence: BackupPanelProps['persistence'], t: T): string => {
   switch (persistence) {
     case 'granted':
-      return 'Storage is protected. The browser will not clear your drafts to free space.';
+      return t('backup.storage_granted');
     case 'denied':
-      return 'The browser can clear your drafts when space runs low. Ask it to keep them, and export a backup now and then.';
+      return t('backup.storage_denied');
     case 'unsupported':
-      return 'This browser cannot protect storage from cleanup. Export a backup regularly.';
+      return t('backup.storage_unsupported');
     case 'unknown':
-      return 'The browser has not said yet whether it will keep your drafts. You can ask it to keep them.';
+      return t('backup.storage_unknown');
   }
 };
 
@@ -79,6 +94,7 @@ export const BackupPanel: FC<BackupPanelProps> = ({
   persistence,
   onRequestPersistence,
 }: BackupPanelProps) => {
+  const t = useT();
   const ids = {
     password: useId(),
     confirm: useId(),
@@ -89,14 +105,14 @@ export const BackupPanel: FC<BackupPanelProps> = ({
 
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
-  const [exportError, setExportError] = useState<string | null>(null);
+  const [exportError, setExportError] = useState<Words | null>(null);
   const [exporting, setExporting] = useState(false);
   const [download, setDownload] = useState<Download | null>(null);
 
   const [file, setFile] = useState<File | null>(null);
   const [importPassword, setImportPassword] = useState('');
-  const [importError, setImportError] = useState<string | null>(null);
-  const [importNotice, setImportNotice] = useState<string | null>(null);
+  const [importError, setImportError] = useState<Words | null>(null);
+  const [importNotice, setImportNotice] = useState<{ imported: number; conflictCopies: number } | null>(null);
   const [importing, setImporting] = useState(false);
   // True while the panel asks whether to add the chosen file's drafts. Nothing is read or written until the answer.
   const [asking, setAsking] = useState(false);
@@ -110,11 +126,13 @@ export const BackupPanel: FC<BackupPanelProps> = ({
   const handleExport = async (): Promise<void> => {
     setExportError(null);
     if (password.length < MIN_PASSWORD_LENGTH) {
-      setExportError(`Use a password of at least ${MIN_PASSWORD_LENGTH} characters.`);
+      setExportError(
+        oneOrMany(MIN_PASSWORD_LENGTH, 'backup.error_password_short_one', 'backup.error_password_short_many'),
+      );
       return;
     }
     if (password !== confirm) {
-      setExportError('The two passwords do not match.');
+      setExportError({ key: 'backup.error_password_mismatch' });
       return;
     }
     setExporting(true);
@@ -124,7 +142,7 @@ export const BackupPanel: FC<BackupPanelProps> = ({
       setPassword('');
       setConfirm('');
     } catch {
-      setExportError('The backup could not be prepared. Try again.');
+      setExportError({ key: 'backup.error_export_failed' });
     } finally {
       setExporting(false);
     }
@@ -135,11 +153,11 @@ export const BackupPanel: FC<BackupPanelProps> = ({
     setImportNotice(null);
     setAsking(false);
     if (!file) {
-      setImportError('Choose a backup file first.');
+      setImportError({ key: 'backup.error_no_file' });
       return;
     }
     if (importPassword.length === 0) {
-      setImportError('Enter the backup password.');
+      setImportError({ key: 'backup.error_no_password' });
       return;
     }
     setAsking(true);
@@ -151,7 +169,7 @@ export const BackupPanel: FC<BackupPanelProps> = ({
     setImporting(true);
     try {
       const result = await onImport(file, importPassword);
-      setImportNotice(describeImport(result));
+      setImportNotice(result);
       setImportPassword('');
     } catch (err) {
       setImportError(importErrorMessage(err));
@@ -163,8 +181,8 @@ export const BackupPanel: FC<BackupPanelProps> = ({
   return (
     <div>
       <section aria-labelledby={`${ids.password}-heading`}>
-        <h2 id={`${ids.password}-heading`}>Export a backup</h2>
-        <p>Save every draft to one encrypted file, so a cleared browser cannot lose your work.</p>
+        <h2 id={`${ids.password}-heading`}>{t('backup.export_heading')}</h2>
+        <p>{t('backup.export_intro')}</p>
 
         <form
           onSubmit={(event) => {
@@ -173,7 +191,7 @@ export const BackupPanel: FC<BackupPanelProps> = ({
           }}
         >
           <p>
-            <label htmlFor={ids.password}>Password</label>
+            <label htmlFor={ids.password}>{t('backup.password_label')}</label>
             <input
               id={ids.password}
               type="password"
@@ -182,10 +200,12 @@ export const BackupPanel: FC<BackupPanelProps> = ({
               onChange={(event) => setPassword(event.target.value)}
               aria-describedby={`${ids.password}-hint`}
             />
-            <span id={`${ids.password}-hint`}>At least {MIN_PASSWORD_LENGTH} characters.</span>
+            <span id={`${ids.password}-hint`}>
+              {say(oneOrMany(MIN_PASSWORD_LENGTH, 'backup.password_hint_one', 'backup.password_hint_many'), t)}
+            </span>
           </p>
           <p>
-            <label htmlFor={ids.confirm}>Confirm password</label>
+            <label htmlFor={ids.confirm}>{t('backup.confirm_password_label')}</label>
             <input
               id={ids.confirm}
               type="password"
@@ -195,28 +215,25 @@ export const BackupPanel: FC<BackupPanelProps> = ({
             />
           </p>
           <button type="submit" disabled={exporting}>
-            Export backup
+            {t('backup.export_button')}
           </button>
         </form>
 
-        {exportError ? <p role="alert">{exportError}</p> : null}
+        {exportError ? <p role="alert">{say(exportError, t)}</p> : null}
         {download ? (
           <p role="status">
-            Your backup is ready.{' '}
+            {t('backup.export_ready')}{' '}
             <a href={download.url} download={download.fileName}>
-              Download backup
+              {t('backup.download_link')}
             </a>
           </p>
         ) : null}
-        <p>Keep the password somewhere safe. Without it the file cannot be opened.</p>
+        <p>{t('backup.keep_password_note')}</p>
       </section>
 
       <section aria-labelledby={`${ids.file}-heading`}>
-        <h2 id={`${ids.file}-heading`}>Import a backup</h2>
-        <p>
-          You are asked before anything is added. A draft changed in both places is kept as a second
-          copy, so no work is lost.
-        </p>
+        <h2 id={`${ids.file}-heading`}>{t('backup.import_heading')}</h2>
+        <p>{t('backup.import_intro')}</p>
 
         <form
           onSubmit={(event) => {
@@ -225,7 +242,7 @@ export const BackupPanel: FC<BackupPanelProps> = ({
           }}
         >
           <p>
-            <label htmlFor={ids.file}>Backup file</label>
+            <label htmlFor={ids.file}>{t('backup.file_label')}</label>
             <input
               id={ids.file}
               type="file"
@@ -240,7 +257,7 @@ export const BackupPanel: FC<BackupPanelProps> = ({
             {file ? <span>{file.name}</span> : null}
           </p>
           <p>
-            <label htmlFor={ids.importPassword}>Backup password</label>
+            <label htmlFor={ids.importPassword}>{t('backup.import_password_label')}</label>
             <input
               id={ids.importPassword}
               type="password"
@@ -253,34 +270,33 @@ export const BackupPanel: FC<BackupPanelProps> = ({
             />
           </p>
           <button type="submit" disabled={importing}>
-            Import backup
+            {t('backup.import_button')}
           </button>
         </form>
 
         {asking && file ? (
           <div role="group" aria-labelledby={`${ids.file}-question`}>
             <p id={`${ids.file}-question`} role="status">
-              Add the drafts in {file.name} to this device? A draft that is already here is updated when the
-              backup holds a newer save of it. If both were changed, yours is kept as a second copy.
+              {t('backup.import_question', { file: file.name })}
             </p>
             <button type="button" onClick={() => void handleImport()}>
-              Yes, add these drafts
+              {t('backup.import_yes')}
             </button>{' '}
             <button type="button" onClick={() => setAsking(false)}>
-              Cancel
+              {t('backup.import_cancel')}
             </button>
           </div>
         ) : null}
-        {importError ? <p role="alert">{importError}</p> : null}
-        {importNotice ? <p role="status">{importNotice}</p> : null}
+        {importError ? <p role="alert">{say(importError, t)}</p> : null}
+        {importNotice ? <p role="status">{describeImport(importNotice, t)}</p> : null}
       </section>
 
       <section aria-labelledby={`${ids.persistenceHint}-heading`}>
-        <h2 id={`${ids.persistenceHint}-heading`}>Storage</h2>
-        <p id={ids.persistenceHint}>{persistenceText(persistence)}</p>
+        <h2 id={`${ids.persistenceHint}-heading`}>{t('backup.storage_heading')}</h2>
+        <p id={ids.persistenceHint}>{persistenceText(persistence, t)}</p>
         {canRequest(persistence) ? (
           <button type="button" onClick={onRequestPersistence}>
-            Request persistent storage
+            {t('backup.request_storage_button')}
           </button>
         ) : null}
       </section>

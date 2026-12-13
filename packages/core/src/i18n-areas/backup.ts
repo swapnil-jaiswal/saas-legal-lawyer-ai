@@ -2,4 +2,119 @@
 // The Hindi text waits for a check by a native speaker.
 import type { UiCatalogue } from '../signaturesNext'
 
-export const backupWords: UiCatalogue = {}
+export const backupWords: UiCatalogue = {
+  // Export a backup.
+  'backup.export_heading': { en: 'Export a backup', hi: 'बैकअप निर्यात करें' },
+  'backup.export_intro': {
+    en: 'Save every draft to one encrypted file, so a cleared browser cannot lose your work.',
+    hi: 'हर मसौदे को एक एन्क्रिप्टेड फ़ाइल में सहेजें, ताकि ब्राउज़र साफ़ होने पर भी आपका काम न खोए।',
+  },
+  'backup.password_label': { en: 'Password', hi: 'पासवर्ड' },
+  // One key for one character and one for many: the number carries its own agreement.
+  'backup.password_hint_one': { en: 'At least {count} character.', hi: 'कम से कम {count} अक्षर।' },
+  'backup.password_hint_many': { en: 'At least {count} characters.', hi: 'कम से कम {count} अक्षर।' },
+  'backup.confirm_password_label': { en: 'Confirm password', hi: 'पासवर्ड दोबारा लिखें' },
+  'backup.export_button': { en: 'Export backup', hi: 'बैकअप निर्यात करें' },
+  'backup.error_password_short_one': {
+    en: 'Use a password of at least {count} character.',
+    hi: 'कम से कम {count} अक्षर का पासवर्ड रखें।',
+  },
+  'backup.error_password_short_many': {
+    en: 'Use a password of at least {count} characters.',
+    hi: 'कम से कम {count} अक्षरों का पासवर्ड रखें।',
+  },
+  'backup.error_password_mismatch': { en: 'The two passwords do not match.', hi: 'दोनों पासवर्ड एक जैसे नहीं हैं।' },
+  'backup.error_export_failed': {
+    en: 'The backup could not be prepared. Try again.',
+    hi: 'बैकअप तैयार नहीं हो सका। फिर कोशिश करें।',
+  },
+  'backup.export_ready': { en: 'Your backup is ready.', hi: 'आपका बैकअप तैयार है।' },
+  'backup.download_link': { en: 'Download backup', hi: 'बैकअप डाउनलोड करें' },
+  'backup.keep_password_note': {
+    en: 'Keep the password somewhere safe. Without it the file cannot be opened.',
+    hi: 'पासवर्ड कहीं सुरक्षित रखें। इसके बिना फ़ाइल नहीं खुलेगी।',
+  },
+
+  // Import a backup.
+  'backup.import_heading': { en: 'Import a backup', hi: 'बैकअप आयात करें' },
+  'backup.import_intro': {
+    en: 'You are asked before anything is added. A draft changed in both places is kept as a second copy, so no work is lost.',
+    hi: 'कुछ भी जोड़ने से पहले आपसे पूछा जाता है। जो मसौदा दोनों जगह बदला है, वह दूसरी प्रति के रूप में रखा जाता है, इसलिए कोई काम नहीं खोता।',
+  },
+  // The question before a restore. {file} is the advocate's own file name.
+  'backup.import_question': {
+    en: 'Add the drafts in {file} to this device? A draft that is already here is updated when the backup holds a newer save of it. If both were changed, yours is kept as a second copy.',
+    hi: '{file} के मसौदे इस डिवाइस में जोड़ें? जो मसौदा यहाँ पहले से है, वह तब बदला जाता है जब बैकअप में उसकी नई प्रति हो। यदि दोनों बदले हैं, तो आपका मसौदा दूसरी प्रति के रूप में रखा जाता है।',
+  },
+  'backup.import_yes': { en: 'Yes, add these drafts', hi: 'हाँ, ये मसौदे जोड़ें' },
+  'backup.import_cancel': { en: 'Cancel', hi: 'रद्द करें' },
+  'backup.file_label': { en: 'Backup file', hi: 'बैकअप फ़ाइल' },
+  'backup.import_password_label': { en: 'Backup password', hi: 'बैकअप का पासवर्ड' },
+  'backup.import_button': { en: 'Import backup', hi: 'बैकअप आयात करें' },
+  'backup.error_no_file': { en: 'Choose a backup file first.', hi: 'पहले बैकअप फ़ाइल चुनें।' },
+  'backup.error_no_password': { en: 'Enter the backup password.', hi: 'बैकअप का पासवर्ड लिखें।' },
+  'backup.error_wrong_password': {
+    en: 'Wrong password. Check the password and try again.',
+    hi: 'पासवर्ड ग़लत है। पासवर्ड जाँचकर फिर कोशिश करें।',
+  },
+  'backup.error_invalid_backup': {
+    en: 'That file is not an Arzi backup. Choose a backup file and try again.',
+    hi: 'यह फ़ाइल Arzi का बैकअप नहीं है। बैकअप फ़ाइल चुनकर फिर कोशिश करें।',
+  },
+  'backup.error_import_failed': {
+    en: 'The backup could not be imported. Check the file and the password.',
+    hi: 'बैकअप आयात नहीं हो सका। फ़ाइल और पासवर्ड जाँचें।',
+  },
+  // What an import did. One draft and many are separate sentences, and so is a copy kept because both places differ.
+  'backup.imported_one': { en: 'Imported {count} draft.', hi: '{count} मसौदा आयात हुआ।' },
+  'backup.imported_many': { en: 'Imported {count} drafts.', hi: '{count} मसौदे आयात हुए।' },
+  'backup.conflict_one': {
+    en: '{count} conflict copy was kept as a separate draft.',
+    hi: 'टकराव वाली {count} प्रति अलग मसौदे के रूप में रखी गई।',
+  },
+  'backup.conflict_many': {
+    en: '{count} conflict copies were kept as a separate draft.',
+    hi: 'टकराव वाली {count} प्रतियाँ अलग मसौदे के रूप में रखी गईं।',
+  },
+
+  // Storage, the third part of the panel.
+  'backup.storage_heading': { en: 'Storage', hi: 'भंडारण' },
+  'backup.storage_granted': {
+    en: 'Storage is protected. The browser will not clear your drafts to free space.',
+    hi: 'भंडारण सुरक्षित है। जगह खाली करने के लिए ब्राउज़र आपके मसौदे नहीं मिटाएगा।',
+  },
+  'backup.storage_denied': {
+    en: 'The browser can clear your drafts when space runs low. Ask it to keep them, and export a backup now and then.',
+    hi: 'जगह कम होने पर ब्राउज़र आपके मसौदे मिटा सकता है। ब्राउज़र से इन्हें रखने के लिए कहें, और समय-समय पर बैकअप निर्यात करते रहें।',
+  },
+  'backup.storage_unsupported': {
+    en: 'This browser cannot protect storage from cleanup. Export a backup regularly.',
+    hi: 'यह ब्राउज़र भंडारण को सफ़ाई से नहीं बचा सकता। नियमित रूप से बैकअप निर्यात करें।',
+  },
+  'backup.storage_unknown': {
+    en: 'The browser has not said yet whether it will keep your drafts. You can ask it to keep them.',
+    hi: 'ब्राउज़र ने अभी नहीं बताया कि वह आपके मसौदे रखेगा या नहीं। आप उससे इन्हें रखने के लिए कह सकते हैं।',
+  },
+  'backup.request_storage_button': { en: 'Request persistent storage', hi: 'पक्का भंडारण माँगें' },
+
+  // Sign-in. The message the screen is given is data and is shown as it comes.
+  'backup.sign_in_heading': { en: 'Sign in to Arzi', hi: 'Arzi में साइन इन करें' },
+  'backup.sign_in_checking': { en: 'Checking your session...', hi: 'आपका सत्र जाँचा जा रहा है...' },
+  'backup.sign_in_use_approved_account': {
+    en: 'Use the Google account the office has approved for you.',
+    hi: 'वही Google खाता इस्तेमाल करें जो दफ़्तर ने आपके लिए मंज़ूर किया है।',
+  },
+  'backup.sign_in_not_allowed': {
+    en: 'This account is not on the approved list. Ask the office to add it, then sign in again.',
+    hi: 'यह खाता मंज़ूर सूची में नहीं है। दफ़्तर से इसे जोड़ने के लिए कहें, फिर दोबारा साइन इन करें।',
+  },
+  'backup.sign_in_other_account': {
+    en: 'Sign in with another account, or sign out of this one.',
+    hi: 'किसी दूसरे खाते से साइन इन करें, या इस खाते से साइन आउट करें।',
+  },
+  'backup.sign_in_sign_out': { en: 'Sign out', hi: 'साइन आउट' },
+  'backup.sign_in_error': {
+    en: 'Sign in did not finish. Please try again.',
+    hi: 'साइन इन पूरा नहीं हुआ। कृपया फिर कोशिश करें।',
+  },
+}
