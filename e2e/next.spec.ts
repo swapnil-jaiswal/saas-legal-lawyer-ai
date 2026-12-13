@@ -424,6 +424,8 @@ test('a Hindi draft prints Devanagari paragraph numbers in the file and says its
 test('the tracker over three drafts: a filter, a clear, the week and an open from the week', async ({ page }) => {
   test.setTimeout(180_000);
   await page.setViewportSize({ width: 1280, height: 860 });
+  // The dates below are written out, so the day is too: Sunday 2026-12-13, whatever day the test runs on.
+  await page.clock.setFixedTime(new Date('2026-12-13T06:00:00Z'));
   const world = await fakeWorld(page);
   await page.goto('/');
   await signIn(page);
@@ -483,7 +485,7 @@ test('the tracker over three drafts: a filter, a clear, the week and an open fro
   await expect(filters.getByLabel('Court')).toHaveValue('');
   await expect(rowsIn).toHaveCount(3);
 
-  // The week that holds today, 2026-12-13 (a Sunday): the Monday to Sunday week starts on 2026-12-07.
+  // The week that holds the fixed day, 2026-12-13 (a Sunday): the Monday to Sunday week starts on 2026-12-07.
   await page.getByRole('button', { name: 'Week', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'This week' })).toBeVisible();
   await expect(page.getByText('Week of 2026-12-07 to 2026-12-13')).toBeVisible();

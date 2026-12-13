@@ -708,20 +708,25 @@ describe('buildDocxParts: the signature block is kept on one page', () => {
     expect(flags.filter((f) => has(f, 'w:widowControl'))).toEqual([]);
   });
 
-  it('finds no block in a part that stands alone, with no paragraph of the matter before it', () => {
+  it('finds no block in a memo of parties, and keeps the advocate\'s own block whole', () => {
     const base = doc();
-    // The shape a stay title, a memo of parties or an advocate block has: the section's opening line carries the
+    // The shape a stay title, a memo of parties and an advocate block have: the section's opening line carries the
     // bookmark its index row points at, and every line after it is template wording.
-    const built: CaseDocument = { ...base, sections: [{ id: 's1', sectionId: null, part: 'advocate_block',
+    const standing = (part: string): CaseDocument => ({ ...base, sections: [{ id: 's1', sectionId: null, part,
       startOnNewPage: false, blocks: [
         { kind: 'paragraph', id: 'a1', label: null, runs: [run('Mirel Tandakar, Advocate')], align: 'right',
           keepWithNext: false, bookmark: 'advocate_block_start' },
         { kind: 'paragraph', id: 'a2', label: null, runs: [run('Enrolment 0000')], align: 'right',
           keepWithNext: false, bookmark: null },
-      ] }] };
-    const flags = flagsOf(built);
-    expect(flags.filter((f) => has(f, 'w:keepLines'))).toEqual([]);
-    expect(flags.filter((f) => has(f, 'w:widowControl'))).toEqual([]);
+      ] }] });
+    const memo = flagsOf(standing('memo_of_parties'));
+    expect(memo.filter((f) => has(f, 'w:keepLines'))).toEqual([]);
+    expect(memo.filter((f) => has(f, 'w:widowControl'))).toEqual([]);
+    // The advocate's name never parts from the enrolment number below it; nothing stands before the block here.
+    const own = flagsOf(standing('advocate_block'));
+    expect(own.filter((f) => has(f, 'w:keepLines')).length).toBe(2);
+    expect(own.filter((f) => has(f, 'w:keepNext')).length).toBe(1);
+    expect(own.filter((f) => has(f, 'w:widowControl'))).toEqual([]);
   });
 });
 

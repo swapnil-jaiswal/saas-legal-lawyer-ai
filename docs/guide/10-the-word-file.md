@@ -58,7 +58,7 @@ Each paragraph is numbered from one place, so a cross reference in the text prin
 
 An index in Word can carry page numbers in two ways, and the template decides which.
 
-- A page column that Word fills in. Then the "Index" panel says "The index will show page numbers that Word fills in. Update the fields in Word before you file.".
+- A page column that Word fills in. Then the "Index" panel says "The page column of the index is empty when the file opens. Press Ctrl+A and then F9 in Word to fill it in after the last change.".
 - A page column that is left blank. Then it says "The index leaves the page column blank, so nothing has to be updated in Word.".
 
 In the first case, open the file in Microsoft Word and update every field before you print or file.

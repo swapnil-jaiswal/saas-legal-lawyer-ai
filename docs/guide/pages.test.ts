@@ -218,11 +218,11 @@ export const PAGES: readonly PageSpec[] = [
   {
     file: '10-the-word-file.md',
     subject: 'the Word file and what to check in Word',
-    mustSay: ['Microsoft Word', 'Update the fields', 'index'],
+    mustSay: ['Microsoft Word', 'Press F9', 'index'],
     mustQuote: [
       'Before the file is written',
       'File name:',
-      'The index will show page numbers that Word fills in. Update the fields in Word before you file.',
+      'The page column of the index is empty when the file opens. Press Ctrl+A and then F9 in Word to fill it in after the last change.',
       'Blocked',
       'The file was written. It still needs this before you file it:',
       'Back up from the Backup view before you clear this browser. Nothing leaves this device.',
