@@ -49,7 +49,7 @@ const deferred = <T,>() => {
   return { promise, resolve };
 };
 
-const setup = (o: { matter?: MatterBodyV1; core?: DraftingCore; signal?: AbortSignal;
+const setup = (o: { matter?: MatterBodyV1; core?: DraftingCore; docType?: string; signal?: AbortSignal;
   passageText?: (authorityId: string, passageId: string) => string | null;
   passageState?: NonNullable<DraftingOptions['passageState']>;
   line?: string;
@@ -70,7 +70,7 @@ const setup = (o: { matter?: MatterBodyV1; core?: DraftingCore; signal?: AbortSi
   // A test's own store, so it can apply the change to whichever body it is given.
   const mirror = { get: (): MatterBodyV1 => current, set: (next: MatterBodyV1): void => { current = next; } };
   const options = (matter: MatterBodyV1): DraftingOptions => ({
-    matterId: 'd1', matter, template: DEFAULT_TEMPLATE, runSectionFn, runExtractFn, core: o.core ?? core,
+    matterId: 'd1', matter, docType: o.docType, template: DEFAULT_TEMPLATE, runSectionFn, runExtractFn, core: o.core ?? core,
     client: { call: vi.fn() }, deps: { build, now: () => AT, newId: () => `id-${++n}` },
     passageText: o.passageText ?? (() => null), passageState: o.passageState, signal: o.signal,
     currentLine: () => line.current, editLine,
@@ -956,5 +956,69 @@ describe('useDrafting: an input changed in this editor while the call ran', () =
     expect(t.current().sections.facts?.status).toBe('drafted');
     expect(t.current().sections.facts?.staleBecause).toBeNull();
     expect(t.result.current.status).toBe('The section was drafted. Read it before you approve it.');
+  });
+});
+
+describe('a draft of a document type after version 1', () => {
+  const notice = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => sent({ docTypeId: 'notice_tpa_106', ...over });
+
+  it("builds the request of its own type: its docType, its section key and the context its definition allows", () => {
+    const t = setup({ matter: notice({ sections: { notice_subject: { sectionId: 'notice_subject', status: 'drafted',
+      currentRev: 1, staleBecause: null, revisions: [revision(1, 'p1', 'The tenancy is invented.')] } } }) });
+    act(() => t.result.current.generate('notice_body'));
+    const preview = t.result.current.preview;
+    expect(preview).not.toBeNull();
+    const body = JSON.parse(preview!.json) as Record<string, unknown>;
+    expect(body).toMatchObject({ task: 'draft_section', docType: 'notice_tpa_106', sectionId: 'notice_body' });
+    expect(body.context).toEqual([{ sectionId: 'notice_subject',
+      paragraphs: [{ id: 'p1', text: 'The tenancy is invented.', factIds: [], basis: null }] }]);
+    // The body the producer builds still holds the real name: masking is buildOutgoing's job, once, on the way out.
+    expect((body.matter as { parties: { name: string }[] }).parties[0]?.name).toBe('Zorvan Quillfeather');
+  });
+
+  it('a revision of its own type carries the current section and the instruction', () => {
+    const t = setup({ matter: notice({ sections: { notice_subject: { sectionId: 'notice_subject', status: 'drafted',
+      currentRev: 1, staleBecause: null, revisions: [revision(1, 'p1', 'The tenancy is invented.')] } } }) });
+    act(() => t.result.current.revise('notice_subject', 'Shorten it.'));
+    const body = JSON.parse(t.result.current.preview!.json) as Record<string, unknown>;
+    expect(body.task).toBe('revise_section');
+    expect(body.instruction).toBe('Shorten it.');
+    expect(body.current).toEqual({ sectionId: 'notice_subject',
+      paragraphs: [{ id: 'p1', text: 'The tenancy is invented.', factIds: [], basis: null }] });
+  });
+
+  it('is sent on Confirm, byte for byte as it was shown', async () => {
+    const t = setup({ matter: notice() });
+    act(() => t.result.current.generate('notice_subject'));
+    const shown = t.result.current.preview!.json;
+    await act(async () => { void t.result.current.confirmSend(); });
+    expect(t.result.current.error).toBeNull();
+    expect(t.runSectionFn).toHaveBeenCalledTimes(1);
+    const call = (t.runSectionFn.mock.calls as unknown as [{ body: { json: string } }][])[0]?.[0];
+    expect(call?.body.json).toBe(shown);
+  });
+
+  it('a section its definition does not hold is refused in plain words and nothing is sent', () => {
+    const t = setup({ matter: notice() });
+    act(() => t.result.current.generate('synopsis'));
+    expect(t.result.current.preview).toBeNull();
+    expect(t.result.current.error).toContain('unknown section');
+    expect(t.runSectionFn).not.toHaveBeenCalled();
+  });
+
+  it('the type DraftMeta names decides the request, even where the matter carries another', () => {
+    const t = setup({ matter: sent({ docTypeId: 'petition' }), docType: 'notice_tpa_106' });
+    act(() => t.result.current.generate('notice_subject'));
+    const body = JSON.parse(t.result.current.preview!.json) as Record<string, unknown>;
+    expect(body.docType).toBe('notice_tpa_106');
+    expect(body.sectionId).toBe('notice_subject');
+  });
+
+  it('a version 1 matter keeps the version 1 builder: its request carries no docType at all', () => {
+    const t = setup({ matter: sent() });
+    act(() => t.result.current.generate('facts'));
+    const body = JSON.parse(t.result.current.preview!.json) as Record<string, unknown>;
+    expect(body).not.toHaveProperty('docType');
+    expect(body).toMatchObject({ sectionId: 'facts', instruction: null });
   });
 });

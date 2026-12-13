@@ -24,11 +24,21 @@
 // Judgment text lives only in this workspace's memory cache, never in the matter, the store or a backup.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
-import type { DeviceId, DraftRecord, IsoDateTime, PaperSize } from '@arzi/core/types';
+import type { DeviceId, DraftMeta, DraftRecord, IsoDateTime, PaperSize } from '@arzi/core/types';
 import type { Basis, Contradiction, DocumentId, MatterBodyV1, SectionId } from '@arzi/core/matter';
 import { DEFAULT_TEMPLATE, type CourtTemplate } from '@arzi/core/template';
-import { SECTION_CATALOGUE, appendRevision, buildSectionRequest, numberingInput } from '@arzi/core/sections';
-import { formatNumber, numberGroups, resolveCrossRefLabels } from '@arzi/core/numbering';
+import { appendRevision, buildSectionRequest } from '@arzi/core/sections';
+import { formatNumber, resolveCrossRefLabels } from '@arzi/core/numbering';
+import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
+import { catalogueOf } from '@arzi/core/doctypeRegistry';
+import { definitionFor } from '@arzi/core/buildDocument';
+import type { DocTypeDefinition } from '@arzi/core/doctype';
+import { dateFieldsView } from '@arzi/core/dateFields';
+import { translate } from '@arzi/core/i18n';
+import type { UiLang } from '@arzi/core/signaturesNext';
+import { createUiLanguageStore } from '../lib/uiLanguage';
+import type { T } from '../contractNext';
+import { paragraphLabels } from '@arzi/core/paragraphLabels';
 import { findContradictions } from '@arzi/core/consistency';
 import { answerQuestion, markStale } from '@arzi/core/matterOps';
 import { annexureLabelMaker, annexureReferences, annexuresToRead, highestNumber, numberAnnexures } from '@arzi/core/annexures';
@@ -56,6 +66,8 @@ import { AnnexureList } from '../features/matter/AnnexureList';
 import { FactsAndDates } from '../features/matter/FactsAndDates';
 import { MaskPreview } from '../features/matter/MaskPreview';
 import { SectionsScreen } from '../features/sections/SectionsScreen';
+import type { DocumentChoice } from '../features/sections/SectionsScreen';
+import { DateFieldsPanel } from '../features/doctype/DateFieldsPanel';
 import { SendPreview } from '../features/sections/SendPreview';
 import { QuestionsPanel } from '../features/questions/QuestionsPanel';
 import { AuthoritiesPanel } from '../features/authorities/AuthoritiesPanel';
@@ -69,6 +81,7 @@ import { useMatterAutosave } from './useMatterAutosave';
 import { useDrafting } from './useDrafting';
 import { useAuthorities } from './useAuthorities';
 import { useExport } from './useExport';
+import type { ExportState } from './useExport';
 import { useImport } from './useImport';
 import type { Authorities } from './useAuthorities';
 import { createAccountBinding } from './accountBinding';
@@ -120,6 +133,32 @@ const templateOf = (templates: readonly CourtTemplate[], templateId: string | un
   return templates.find((template) => template.id === DEFAULT_TEMPLATE.id) ?? DEFAULT_TEMPLATE;
 };
 
+// Every shipped section, in definition order. The workspace shows one document's rows, chosen by the draft's type.
+const ALL_CATALOGUE = catalogueOf(ALL_DEFINITIONS);
+
+// The two version 1 documents, worded exactly as version 1 worded them: a petition keeps its stay application.
+const V1_DOCUMENTS: readonly DocumentChoice[] = [
+  { id: 'petition', label: 'Petition' },
+  { id: 'stay', label: 'Stay application' },
+];
+
+/** The document tabs of one draft: a petition keeps both version 1 documents, any other type has only itself. */
+const documentsFor = (docType: DocumentId): readonly DocumentChoice[] => {
+  if (docType === 'petition') return V1_DOCUMENTS;
+  const definition = definitionFor(docType);
+  return definition === null ? [] : [{ id: definition.id, label: definition.title }];
+};
+
+/** The stored interface language, read once when the workspace opens. A browser that refuses storage reads English. */
+const storedUiLang = (): UiLang => {
+  if (typeof window === 'undefined') return 'en';
+  try {
+    return createUiLanguageStore(window.localStorage).load();
+  } catch {
+    return 'en';
+  }
+};
+
 /**
  * One tab's panel. While the tab is shown the panel holds that screen; while it is not, the panel is an empty hidden
  * element, so every tab points at something and no tab is left without a panel to open. The Entry panel is not made
@@ -129,6 +168,84 @@ function TabPanel({ id, shown, children }: { id: WorkspaceTab; shown: boolean; c
   return (
     <div role="tabpanel" id={`panel-${id}`} aria-labelledby={`tab-${id}`} hidden={!shown}>
       {shown ? children : null}
+    </div>
+  );
+}
+
+/**
+ * The Export screen of a draft whose type is not a version 1 document. It is the same set of steps as the version 1
+ * panel, without the document switch (the type is fixed when the draft is made): the gate of that type's own required
+ * sections, the paper choice, the file name preview and the one Download. The type's unconfirmed badge stays in sight.
+ */
+function DocTypeExport({ t, definition, exporter }: { t: T; definition: DocTypeDefinition; exporter: ExportState }) {
+  const statusText: Readonly<Record<'pass' | 'warn' | 'block', string>> = { pass: 'Pass', warn: 'Warning', block: 'Blocked' };
+  return (
+    <div style={sectionStyle}>
+      <h2 style={{ fontSize: 16, margin: '0 0 6px' }}>Export</h2>
+      <p style={{ margin: '0 0 12px', overflowWrap: 'anywhere' }}>
+        {t('doctype.label')}: <strong>{definition.title}</strong>
+        {definition.confirmed ? null : ` — ${t('doctype.unconfirmed')}`}
+      </p>
+
+      <div style={{ marginBottom: 12 }}>
+        <label htmlFor="doctype-paper" style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>Paper size</label>
+        <select
+          id="doctype-paper"
+          value={exporter.paperSize}
+          disabled={exporter.busy}
+          onChange={(event) => exporter.onPaperSize(event.target.value as PaperSize)}
+          style={{ boxSizing: 'border-box', display: 'block', width: '100%', maxWidth: 320, minHeight: 44, padding: '8px 10px', fontSize: 16 }}
+        >
+          {exporter.paperOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+        </select>
+      </div>
+
+      <section aria-labelledby="doctype-checks-heading" style={{ marginBottom: 20 }}>
+        <h2 id="doctype-checks-heading" style={{ fontSize: 16, margin: '0 0 6px' }}>Before the file is written</h2>
+        <ul aria-label="Export checks" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+          {exporter.gate.items.map((item) => (
+            <li key={item.id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: 8, padding: '6px 0', borderBottom: '1px solid currentColor' }}>
+              <span style={{ flex: '1 1 auto', overflowWrap: 'anywhere' }}>{exporter.gateText(item.id)}</span>
+              <span style={{ flex: '0 0 auto', fontWeight: 600 }}>{statusText[item.status]}</span>
+            </li>
+          ))}
+        </ul>
+        {exporter.gate.canExport ? null : (
+          <p style={{ margin: '6px 0 0' }}>
+            The file cannot be written until the blocked items above are cleared. Nothing is saved while a check blocks.
+          </p>
+        )}
+      </section>
+
+      <p style={{ margin: '0 0 6px', overflowWrap: 'anywhere' }}>{exporter.indexNote}</p>
+      <p style={{ margin: '0 0 12px', overflowWrap: 'anywhere' }}>File name: {exporter.fileNamePreview}</p>
+      <p style={{ margin: '0 0 12px' }}>
+        <button type="button" onClick={exporter.onBackup}>Back up first</button>
+      </p>
+      <p style={{ margin: '0 0 12px' }}>
+        <button
+          type="button"
+          disabled={!exporter.gate.canExport || exporter.busy}
+          aria-busy={exporter.busy ? true : undefined}
+          onClick={exporter.onExport}
+        >
+          Download
+        </button>
+      </p>
+      {exporter.lastExportAt === null ? null : <p style={{ margin: '0 0 6px' }}>Last export: {exporter.lastExportAt}</p>}
+      {exporter.exportWarnings.length === 0 ? null : (
+        <div role="status">
+          <p style={{ margin: '0 0 6px' }}>The file was written. It still needs this before you file it:</p>
+          <ul style={{ listStyle: 'none', margin: 0, padding: 0 }} aria-label="Export warnings">
+            {exporter.exportWarnings.map((warning) => (
+              <li key={warning.code} style={{ overflowWrap: 'anywhere' }}>
+                {warning.text} This came up {warning.count} {warning.count === 1 ? 'time' : 'times'}.
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {exporter.error === null ? null : <p role="alert" style={noticeStyle}>{exporter.error}</p>}
     </div>
   );
 }
@@ -181,9 +298,13 @@ export function MatterWorkspace(p: MatterWorkspaceProps) {
     };
   }, [p.store, p.draftId]);
 
+  // A record whose type this build has no definition for has no screens to switch between: the body says so in words
+  // and the tab list is not drawn at all.
+  const typeKnown = initial === null || initial.meta.docType === undefined || definitionFor(initial.meta.docType) !== null;
+
   return (
     <section style={sectionStyle}>
-      {unreadable ? null : (
+      {unreadable || !typeKnown ? null : (
       <div role="tablist" aria-label="Workspace" style={barStyle} onKeyDown={moveTab}>
         {TABS.map((entry) => (
           <button
@@ -221,7 +342,6 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     = p;
   const setTab = onTab;
 
-  const [document, setDocument] = useState<DocumentId>('petition');
   const [contradictions, setContradictions] = useState<Contradiction[]>([]);
   const [previewStale, setPreviewStale] = useState(false);
   const [closeUnsaved, setCloseUnsaved] = useState(false);
@@ -282,7 +402,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   const draftingCore = useMemo(() => ({
     buildMaskMapFromParties, maskDeep, unmaskDeep, findUnmasked, buildSectionRequest,
     parseSectionOutput, parseExtractOutput, enforceGrounding, groundExtraction,
-    validateCiteMarkers, stripUnlisted, appendRevision, catalogue: SECTION_CATALOGUE,
+    validateCiteMarkers, stripUnlisted, appendRevision, catalogue: ALL_CATALOGUE,
   }), []);
 
   const checksCore = useMemo(() => ({
@@ -290,9 +410,51 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     parseSupportOutput, maskDeep, buildMaskMapFromParties, findUnmasked,
   }), []);
 
-  const autosave = useMatterAutosave({ store, deviceId, draftId, initial, now, newId });
+  // The tracker filters a draft by its type and its court, so both are written to DraftMeta on save. The type is the
+  // one chosen when the draft was made (else the one stored in the matter); the court is the case detail the advocate
+  // typed. A version 1 draft with neither is written exactly as before.
+  const metaWanted = useRef<{ docType: string | null; court: string }>({ docType: null, court: '' });
+  const metaWriting = useRef(false);
+  const patchMeta = useCallback((written: DraftRecord): void => {
+    const wanted = metaWanted.current;
+    if ((wanted.docType === null || written.meta.docType === wanted.docType)
+      && (written.meta.court ?? '') === wanted.court) return;
+    // One patch at a time; a refused one is simply written again at the next save.
+    if (metaWriting.current) return;
+    metaWriting.current = true;
+    void (async () => {
+      try {
+        const fresh = await store.get(draftId);
+        if (fresh === null || fresh.meta.deleted) return;
+        const want = metaWanted.current;
+        const patch: Partial<DraftMeta> = {};
+        if (want.docType !== null && fresh.meta.docType !== want.docType) patch.docType = want.docType;
+        if ((fresh.meta.court ?? '') !== want.court) patch.court = want.court;
+        if (Object.keys(patch).length === 0) return;
+        await store.replaceIf(draftId, { ...fresh.meta.versions },
+          { ...fresh, meta: bumpVersion({ ...fresh.meta, ...patch }, deviceId, now()) });
+      } catch {
+        // The draft body is what matters; the tracker's fields are written again at the next save.
+      } finally {
+        metaWriting.current = false;
+      }
+    })();
+  }, [store, draftId, deviceId, now]);
+
+  const autosave = useMatterAutosave({ store, deviceId, draftId, initial, now, newId, onSaved: patchMeta });
   const matter = autosave.matter;
   const template = useMemo(() => templateOf(templates, matter.templateId), [templates, matter.templateId]);
+  // The type of this draft: the one chosen when it was made, else the one stored in the matter, else the version 1
+  // petition. A type this build has no definition for is shown as it is and is never edited here.
+  const chosenType = initial.meta.docType === undefined || initial.meta.docType === '' ? undefined : initial.meta.docType;
+  const docType: DocumentId = chosenType ?? matter.docTypeId ?? 'petition';
+  const definition: DocTypeDefinition | null = definitionFor(docType);
+  const [document, setDocument] = useState<DocumentId>(docType);
+  const documentChoices = useMemo(() => documentsFor(docType), [docType]);
+  // The new screens read in the interface language this browser keeps; the version 1 screens stay in English.
+  const [uiLang] = useState<UiLang>(storedUiLang);
+  const t = useMemo<T>((): T => (key, params) => translate(uiLang, key, params), [uiLang]);
+  metaWanted.current = { docType: chosenType ?? matter.docTypeId ?? null, court: (matter.caseDetails?.court ?? '').trim() };
   // The paper choice lives in DraftMeta, so it follows the draft and is never lost by a tab change.
   const [paperSize, setPaperSize] = useState<PaperSize>(initial.meta.paperSize);
   const [backupNote, setBackupNote] = useState(false);
@@ -305,6 +467,18 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   // A model answer changes the body only while this workspace is still open and still on its own account: the drafting
   // hook writes through editLine below, which is the same rule for the same reason.
 
+  // The type chosen when the draft was made is written into the matter on the first save after that choice, and it is
+  // never written again: once the matter names a type, this leaves it alone.
+  const typePending = chosenType !== undefined && definition !== null && matter.docTypeId === undefined;
+  const editMatter = useRef(autosave.editWith);
+  editMatter.current = autosave.editWith;
+  useEffect(() => {
+    if (!typePending || chosenType === undefined) return;
+    // A workspace that is no longer bound to its own account writes nothing of its own.
+    if (binding.token() === null) return;
+    editMatter.current((current) => (current.docTypeId === undefined ? { ...current, docTypeId: chosenType } : current));
+  }, [typePending, chosenType, binding]);
+
   // The drafting hook reads passage text from the authorities hook and the authorities hook
   // needs none of the drafting state, so a ref carries the lookup without a second fetch.
   const passageLookup = useRef<Authorities | null>(null);
@@ -312,6 +486,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   const drafting = useDrafting({
     matterId: draftId,
     matter,
+    docType,
     template,
     runSectionFn: runSection,
     runExtractFn: runExtract,
@@ -407,10 +582,17 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   const printedMatter = useMemo(() => labelledAnnexures === matter.annexures ? matter
     : { ...matter, annexures: labelledAnnexures }, [matter, labelledAnnexures]);
 
-  const labels = useMemo(() => {
-    const groups = numberingInput(matter, document, template);
-    return new Map(numberGroups(groups).map((entry) => [entry.id, entry.label]));
-  }, [matter, document, template]);
+  const labels = useMemo(() => paragraphLabels(matter, document, template.numbering), [matter, document, template]);
+
+  // The dates this document type asks for. The advocate types each one; nothing here works out a period or a last day,
+  // and the limitation notice is shown only because the definition asks for it.
+  const dateView = useMemo(() => (definition === null ? null
+    : dateFieldsView(definition.dateFields, matter.dateValues ?? {}, now().slice(0, 10), definition.limitationCheck)),
+    [definition, matter.dateValues, now]);
+
+  const onDateValue = useCallback((key: string, value: string): void => {
+    edit({ ...matter, dateValues: { ...(matter.dateValues ?? {}), [key]: value } });
+  }, [edit, matter]);
 
   // A pending write is flushed first, so the paper change never races the autosave for the same versions.
   const onPaperSize = useCallback((paper: PaperSize): void => {
@@ -576,6 +758,20 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     );
   }
 
+  // A document type this build has no definition for is opened read-only, in words: nothing is edited, nothing is
+  // written over it, and the export gate refuses the file because it cannot be laid out.
+  if (definition === null) {
+    return (
+      <div style={sectionStyle}>
+        <div style={barStyle}>
+          <h1 id="workspace-heading" className="view-heading" style={titleStyle}>{initial.meta.title}</h1>
+          <button type="button" onClick={onClose}>Close</button>
+        </div>
+        <p role="alert" style={noticeStyle}>{t('doctype.unknown_readonly', { doc_type: docType })}</p>
+      </div>
+    );
+  }
+
   return (
     <div style={sectionStyle}>
       <div style={barStyle}>
@@ -583,6 +779,8 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
         <button type="button" onClick={close}>Close</button>
         {/* The indicator keeps its space, so the page never shifts under a click while a save runs. */}
         <span role="status" style={{ visibility: autosave.saving ? 'visible' : 'hidden' }}>Saving…</span>
+        {/* A definition nobody has confirmed says so, on every screen of its draft. */}
+        {definition.confirmed ? null : <p role="status" style={{ margin: 0 }}>{t('doctype.unconfirmed')}</p>}
       </div>
 
       {closeUnsaved ? (
@@ -663,6 +861,13 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
 
           <CaseDetails details={matter.caseDetails ?? {}} onChange={(caseDetails) => edit({ ...matter, caseDetails })} />
 
+          {dateView === null || dateView.rows.length === 0 ? null : (
+            <section aria-labelledby="dates-heading">
+              <h2 id="dates-heading" style={{ fontSize: 16, margin: '0 0 8px' }}>{t('doctype.dates_heading')}</h2>
+              <DateFieldsPanel t={t} view={dateView} onChange={onDateValue} />
+            </section>
+          )}
+
           <AnnexureList
             annexures={labelledAnnexures}
             onChange={(annexures, numberedAgain) => {
@@ -731,7 +936,8 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
             />
           ) : null}
           <SectionsScreen
-            catalogue={SECTION_CATALOGUE}
+            catalogue={ALL_CATALOGUE}
+            documents={documentChoices}
             document={document}
             onDocument={setDocument}
             sections={matter.sections}
@@ -813,26 +1019,32 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
 
       <TabPanel id="export" shown={tab === 'export'}>
         <div style={sectionStyle}>
-          <ExportPanel
-            documentId={exporter.documentId}
-            onDocument={exporter.onDocument}
-            paperOptions={exporter.paperOptions}
-            paperSize={exporter.paperSize}
-            onPaperSize={exporter.onPaperSize}
-            gate={exporter.gate}
-            gateText={exporter.gateText}
-            unconfirmed={exporter.unconfirmed}
-            templateName={exporter.templateName}
-            templateRevision={exporter.templateRevision}
-            indexNote={exporter.indexNote}
-            fileNamePreview={exporter.fileNamePreview}
-            busy={exporter.busy}
-            error={exporter.error}
-            lastExportAt={exporter.lastExportAt}
-            exportWarnings={exporter.exportWarnings}
-            onExport={exporter.onExport}
-            onBackup={exporter.onBackup}
-          />
+          {/* A version 1 document keeps the panel it always had. A draft of another type has no document switch: its
+              type is fixed, its gate names its own required sections, and its unconfirmed badge stays in sight. */}
+          {document === 'petition' || document === 'stay' ? (
+            <ExportPanel
+              documentId={exporter.documentId}
+              onDocument={exporter.onDocument}
+              paperOptions={exporter.paperOptions}
+              paperSize={exporter.paperSize}
+              onPaperSize={exporter.onPaperSize}
+              gate={exporter.gate}
+              gateText={exporter.gateText}
+              unconfirmed={exporter.unconfirmed}
+              templateName={exporter.templateName}
+              templateRevision={exporter.templateRevision}
+              indexNote={exporter.indexNote}
+              fileNamePreview={exporter.fileNamePreview}
+              busy={exporter.busy}
+              error={exporter.error}
+              lastExportAt={exporter.lastExportAt}
+              exportWarnings={exporter.exportWarnings}
+              onExport={exporter.onExport}
+              onBackup={exporter.onBackup}
+            />
+          ) : (
+            <DocTypeExport t={t} definition={definition} exporter={exporter} />
+          )}
 
           <AnnexureCheckPanel
             report={exporter.report}

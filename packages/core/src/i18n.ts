@@ -50,6 +50,13 @@ export const UI_CATALOGUE: UiCatalogue = {
     hi: 'यह ऐप परिसीमा की गणना नहीं करता। दायर करने से पहले परिसीमा की अवधि और कोई भी देरी आप स्वयं जाँच लें।',
   },
 
+  // The open draft of a document type: its dates and a type this build does not know.
+  'doctype.dates_heading': { en: 'Dates this document type asks for', hi: 'इस दस्तावेज़ के प्रकार की तिथियाँ' },
+  'doctype.unknown_readonly': {
+    en: 'This draft is filed as {doc_type}, a document type this version of the app does not know. It is left exactly as it is: nothing here can edit it, and it cannot be exported.',
+    hi: 'यह मसौदा {doc_type} के रूप में है, जिस दस्तावेज़ प्रकार को ऐप का यह संस्करण नहीं जानता। इसे जैसा है वैसा ही रखा गया है: यहाँ इसे संपादित नहीं किया जा सकता और इसे निर्यात भी नहीं किया जा सकता।',
+  },
+
   // Date fields. A date is typed as YYYY-MM-DD and is never turned into a period.
   'date.not_a_date': { en: 'Write a real date as YYYY-MM-DD.', hi: 'असली तिथि YYYY-MM-DD के रूप में लिखें।' },
   'date.after_today': { en: 'This date is after today. Check it.', hi: 'यह तिथि आज के बाद की है। इसे जाँच लें।' },
