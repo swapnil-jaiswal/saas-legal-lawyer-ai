@@ -628,3 +628,50 @@ describe('requiredSectionsFor', () => {
     expect(requiredSectionsFor('stay')).toEqual(['stay_application', 'stay_affidavit'])
   })
 })
+
+// ---- a reference prints the same paragraph number wherever the matter's own text reaches the page ---------------
+// The index, the cause title, the advocate block and the two written answers are cells of a table or lines of a part,
+// and a {{para:...}} there must print the number a paragraph prints, not the mark itself and not a blank line.
+describe('buildCaseDocument: a reference in a cell', () => {
+  const REF = '{{para:g1}}'
+  const cell = (doc: CaseDocument, wanted: string): string | undefined =>
+    cellsOf(doc).map((c) => ('text' in c.value ? c.value.text : '')).find((text) => text.includes(wanted))
+  const whenDated = (event: string): MatterBodyV1 => fullMatter({ chronology: [{ id: 'c1', date: '2030-01-02',
+    dateText: '2 of Month, 2030', event, factIds: [], annexureId: 'an1', quote: null, status: 'confirmed' }] })
+
+  it('prints the number in a dated event, and the mark itself nowhere', () => {
+    const doc = build({ m: whenDated(`The order was passed as stated in ${REF} above.`), d: realDeps() })
+    expect(cell(doc, 'The order was passed')).toBe('The order was passed as stated in L-g1 above.')
+    expect(JSON.stringify(doc)).not.toContain('{{para:')
+    expect(doc.warnings.filter((w) => w.code === 'ref_missing')).toEqual([])
+  })
+
+  it('prints the same number a paragraph of the same document prints', () => {
+    const m = whenDated(`The order was passed as stated in ${REF} above.`)
+    m.sections.grounds = sec('grounds', [['g1', `The ground relies on ${REF}.`]])
+    const doc = build({ m, d: realDeps() })
+    expect(sectionTexts(doc, 'grounds').join('\n')).toContain('The ground relies on L-g1.')
+    expect(cell(doc, 'The order was passed')).toBe('The order was passed as stated in L-g1 above.')
+  })
+
+  it('prints the number in a case detail and in a written answer', () => {
+    const m = fullMatter({
+      caseDetails: { court: 'Zq Invented Court', counselFor: `Zq Invented Side, as in ${REF}` },
+      earlierProceedingRefs: ['A made-up earlier matter'],
+      interview: [{ key: 'earlier_proceedings', answer: `Nothing was filed, see ${REF}.`, notApplicable: false,
+        answeredAt: NOW }],
+    })
+    const doc = build({ m, d: realDeps() })
+    // The case detail prints in whichever part of the template carries it, so every part is read.
+    const partLines = doc.sections.flatMap((section) => section.blocks.flatMap((block) => (block.kind === 'table' || block.kind === 'pageBreak' ? []
+      : [block.runs.map((run) => run.text).join('')])))
+    expect(partLines.join('\n')).toContain('Zq Invented Side, as in L-g1')
+    expect(partTexts(doc, 'earlier_proceedings').join('\n')).toContain('Nothing was filed, see L-g1.')
+    expect(JSON.stringify(doc)).not.toContain('{{para:')
+  })
+
+  it('says so when the number cannot be found, wherever the reference stands', () => {
+    const doc = build({ m: whenDated('The order was passed as stated in {{para:gone-9}} above.'), d: realDeps() })
+    expect(doc.warnings.filter((w) => w.code === 'ref_missing')).toEqual([{ code: 'ref_missing', detail: 'gone-9' }])
+  })
+})

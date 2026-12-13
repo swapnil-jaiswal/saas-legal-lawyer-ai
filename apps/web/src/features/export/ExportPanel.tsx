@@ -29,6 +29,7 @@ const PLACES: Partial<Record<ExportGateItem['id'], string>> = {
   details_missing: 'Case details still to fill in',
   refs_missing: 'Where a reference will print a blank line',
   token_unknown: 'Where a name is missing',
+  placeholder_left: 'Where a placeholder would print',
 };
 
 const pageStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', minWidth: 0 };

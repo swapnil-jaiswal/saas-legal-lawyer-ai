@@ -20,10 +20,16 @@ export const titleOf = (sectionId: SectionId): string =>
 export const byRegisterOrder = (a: Party, b: Party): number =>
   a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
-// A printed text as a reader sees it, for checks only: every kind of white space the file prints as a space or as a
-// line break is one space, and characters that print nothing are gone. The stored and the printed text never change.
-export const asRead = (text: string): string =>
-  text.replace(/[\u00AD\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/g, '').replace(/[\s\u0085\u180E]+/g, ' ');
+// A printed text as a reader sees it, for checks only: every character the file prints as a space or a line break is
+// one space, and so is every character that prints nothing at all. The stored and the printed text never change.
+// The classes are the Unicode ones, not a chosen list: a zero-width joiner, an Arabic letter mark, a variation
+// selector and a figure space all reach the page as nothing or as a space, and a mark that prints nothing keeps the
+// words on either side apart on the page as firmly as a space does, so a citation held together by invisible marks is
+// read as one citation here. A braille blank prints as a blank cell in the fonts that carry no braille, so it is read
+// as a space too.
+const PRINTS_NOTHING = /[\p{Default_Ignorable_Code_Point}\u2800]+/gu;
+const PRINTS_SPACE = /[\p{Zs}\p{Zl}\p{Zp}\t\n\v\f\r\u0085\u180E]+/gu;
+export const asRead = (text: string): string => text.replace(PRINTS_NOTHING, ' ').replace(PRINTS_SPACE, ' ');
 
 // The case details the court file prints, in the order the Entry form asks for them. The label is a short fixed
 // phrase: never a value from the matter, and never a name.

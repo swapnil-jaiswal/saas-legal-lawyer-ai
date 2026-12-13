@@ -7,14 +7,16 @@ import type { CourtTemplate } from './template';
 import { stripUnlisted } from './citations';
 import { numberingInput, revisionInForce } from './sections';
 import { numberGroups } from './numbering';
-import { buildMaskMapFromParties, findUnknownTokens } from './masking';
+import { findPrintedTokens } from './masking';
+import { leftoverPlaceholders } from './exportRefs';
+import type { PlaceholderKind } from './exportRefs';
 import { requiredSectionsFor, sectionHasText } from './buildDocument';
 import { DETAIL_LABELS, PRINTED_ROLES, asRead, printedTexts } from './printedTexts';
 
 // The order the panel shows and the order blockedBy is reported in.
 const ITEM_ORDER: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures',
   'details_missing', 'sections_missing', 'format_unconfirmed', 'import_pending', 'registry_defects', 'template_invalid',
-  'refs_missing', 'token_unknown'];
+  'refs_missing', 'token_unknown', 'placeholder_left'];
 // A sworn statement must say where each paragraph's knowledge comes from.
 const SWORN_SECTIONS: readonly SectionId[] = ['affidavit', 'verification', 'stay_affidavit'];
 // Ids of the current-revision paragraphs that swear to something without a stated basis. Older revisions are kept
@@ -86,7 +88,7 @@ function missingReferences(m: MatterBodyV1, document: DocumentId, template: Cour
   if (labels === null) return [];
   const counts = new Map<string, number>();
   for (const printed of printedTexts(m, document, template)) {
-    for (const id of refIdsIn(printed.text)) {
+    for (const id of refIdsIn(asRead(printed.text))) {
       if (labels.has(id)) continue;
       counts.set(printed.section, (counts.get(printed.section) ?? 0) + 1);
     }
@@ -95,15 +97,38 @@ function missingReferences(m: MatterBodyV1, document: DocumentId, template: Cour
     `${section}: ${String(count)} ${count === 1 ? 'reference' : 'references'}`);
 }
 
-// Places where a party token stands that no party of the register explains: the register builds the same tokens the
-// masker does, so a token it does not hold is a name missing from the cause title where that token will print.
-function unknownTokenPlaces(m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null): string[] {
-  const map = buildMaskMapFromParties(m.parties);
+// Places where a party token would print as it stands. The register makes no difference: nothing in the export puts a
+// name back into a token, so a token the register does know would print as "PARTY_1" just as one it does not know
+// would. Either way a name is missing from the page, so this blocks and the detail says where.
+function tokenPlaces(m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null): string[] {
   const places: string[] = [];
   for (const printed of printedTexts(m, document, template)) {
-    if (findUnknownTokens(printed.text, map).length > 0 && !places.includes(printed.place)) places.push(printed.place);
+    // Read twice: as the page has it, and as stored. A token split by a character that prints nothing is one token to
+    // the reader, and a token written with a space inside its name is one token to the register.
+    const found = [...findPrintedTokens(asRead(printed.text)), ...findPrintedTokens(printed.text)];
+    if (found.length > 0 && !places.includes(printed.place)) places.push(printed.place);
   }
   return places;
+}
+
+// What each placeholder prints as, and what the advocate can do about it. The words are fixed phrases: never a value
+// from the matter and never a name.
+const PLACEHOLDER_TEXT: Readonly<Record<PlaceholderKind, string>> = {
+  citation_removed: 'a citation was taken out here. Write the sentence without it, or add the judgment.',
+  marker: 'a placeholder is still in the text here. Write the words out, or remove it.',
+};
+
+// Places where the page would carry a placeholder the advocate did not write: a citation the app took out, or a marker
+// the export cannot settle, which prints as a blank line. One line per place and kind, in document order.
+function placeholderPlaces(m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null): string[] {
+  const lines: string[] = [];
+  for (const printed of printedTexts(m, document, template)) {
+    for (const kind of leftoverPlaceholders(asRead(printed.text))) {
+      const line = `${printed.place}: ${PLACEHOLDER_TEXT[kind]}`;
+      if (!lines.includes(line)) lines.push(line);
+    }
+  }
+  return lines;
 }
 
 // An annexure is settled when it is attached and the report found no other gap. Detail names annexure ids only.
@@ -123,7 +148,8 @@ function detailGaps(m: MatterBodyV1): string[] {
   const detail: string[] = [];
   for (const { field, label } of DETAIL_LABELS) {
     const value = typed[field];
-    if (typeof value !== 'string' || value.trim() === '') detail.push(label);
+    // Read as the file prints it: a detail holding nothing but a mark that prints nothing is still a blank line.
+    if (typeof value !== 'string' || asRead(value).trim() === '') detail.push(label);
   }
   const named = (role: MatterBodyV1['parties'][number]['role']): boolean =>
     m.parties.some((party) => party.role === role && party.name.trim() !== '');
@@ -145,7 +171,8 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGate => 
   const annexures = annexureGaps(input.annexures);
   const details = detailGaps(input.matter);
   const refs = missingReferences(input.matter, document, input.template);
-  const tokens = unknownTokenPlaces(input.matter, document, input.template);
+  const tokens = tokenPlaces(input.matter, document, input.template);
+  const placeholders = placeholderPlaces(input.matter, document, input.template);
   const state: Record<ExportGateItemId, { status: ExportGateItem['status']; detail: readonly string[] }> = {
     citations: { status: input.citationGate.allowed && citations.length === 0 ? 'pass' : 'block', detail: citations },
     sworn_basis: { status: sworn.length > 0 ? 'block' : 'pass', detail: sworn },
@@ -163,8 +190,10 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGate => 
     // A reference that will print as a blank line: the advocate hears about it before the file is written, and it
     // never stops the file.
     refs_missing: { status: refs.length > 0 ? 'warn' : 'pass', detail: refs },
-    // A party token no party of the register explains means a name is missing where it prints, so this blocks.
+    // A party token that would print means a name is missing where it prints, so this blocks.
     token_unknown: { status: tokens.length > 0 ? 'block' : 'pass', detail: tokens },
+    // A placeholder the advocate did not write would print as their own words or as a blank line, so this blocks too.
+    placeholder_left: { status: placeholders.length > 0 ? 'block' : 'pass', detail: placeholders },
   };
   const items: ExportGateItem[] = ITEM_ORDER.map((id) => ({ id, status: state[id].status, detail: state[id].detail }));
   const blockedBy = items.filter((item) => item.status === 'block').map((item) => item.id);

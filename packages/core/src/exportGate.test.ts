@@ -7,7 +7,7 @@ import type { Basis, ChronologyEntry, MatterBodyV1, Paragraph, SectionDraft, Sec
 
 const ORDER: ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures', 'details_missing',
   'sections_missing', 'format_unconfirmed', 'import_pending', 'registry_defects', 'template_invalid',
-  'refs_missing', 'token_unknown']
+  'refs_missing', 'token_unknown', 'placeholder_left']
 const AT = '2099-01-01T00:00:00Z'
 // A made-up template: the gate only needs a valid one, never its values.
 const template = { kind: 'court-template', version: 1, id: 'made-up', name: 'Made-up Bench', revision: 3 } as CourtTemplateV1
@@ -137,6 +137,12 @@ describe('exportGate', () => {
       'advocate enrolment', 'counsel for', 'deponent', 'place', 'date'])
     expect(g.canExport).toBe(true)
     expect(g.blockedBy).toEqual([])
+  })
+
+  // A detail that holds nothing but a mark which prints nothing is a blank line on the page, so it is named too.
+  it('names a detail whose only characters print nothing', () => {
+    const g = exportGate(input({ matter: { ...matter(), caseDetails: { ...DETAILS, place: '\u200B\u2060', bench: ' ' } } }))
+    expect(item(g, 'details_missing')?.detail).toEqual(['bench', 'place'])
   })
 
   it('names only the details still empty', () => {
@@ -403,7 +409,10 @@ describe('exportGate: the texts the file prints', () => {
     expect(g.blockedBy).toEqual(['token_unknown'])
   })
 
-  it('blocks a leftover token in a list of dates row and passes one the register explains', () => {
+  // Changed in this round: this test used to say a token the register holds passes, and the file then printed
+  // "PARTY_1" where the name belonged. Nothing in the export puts a name back, so the register's knowledge is no help
+  // and the token blocks like any other.
+  it('blocks a leftover token in a list of dates row, and one the register explains just as firmly', () => {
     const token = ['[[PARTY_', '987', ']]'].join('')
     const broken = exportGate(input({ matter: printedMatter({ chronology: [row('ch-1', 'A date.'),
       row('ch-2', `The order names ${token}.`)] }) }))
@@ -411,8 +420,9 @@ describe('exportGate: the texts the file prints', () => {
 
     const known = exportGate(input({ matter: printedMatter({ chronology: [
       row('ch-1', 'The petitioner [[PARTY_1]] filed, and the respondent [[PARTY_2]] replied.')] }) }))
-    expect(item(known, 'token_unknown')?.status).toBe('pass')
-    expect(known.canExport).toBe(true)
+    expect(item(known, 'token_unknown')?.status).toBe('block')
+    expect(item(known, 'token_unknown')?.detail).toEqual(['List of dates, row 1'])
+    expect(known.canExport).toBe(false)
   })
 
   it('takes no name and no matter text into either new item', () => {
@@ -475,9 +485,18 @@ describe('exportGate: the texts the file prints', () => {
   it('blocks a bare token without brackets and leaves a pair of brackets that is no token alone', () => {
     const bare = exportGate(input({ matter: printedMatter({ chronology: [row('ch-1', 'The name PARTY_9 was left bare.')] }) }))
     expect(item(bare, 'token_unknown')?.status).toBe('block')
+    const words = exportGate(input({ matter: printedMatter({ chronology: [row('ch-1', 'See [[the note]] for the rest.')] }) }))
+    expect(item(words, 'token_unknown')?.status).toBe('pass')
+    expect(words.canExport).toBe(true)
+  })
+
+  // Changed in this round: the same row used to hold "{{the marker}}" and pass. A marker the export cannot settle
+  // prints as a blank line, so it is a placeholder left in the text and it blocks.
+  it('blocks a marker the export cannot settle beside a pair of brackets that is no token', () => {
     const other = exportGate(input({ matter: printedMatter({ chronology: [row('ch-1', 'See [[the note]] and {{the marker}}.')] }) }))
     expect(item(other, 'token_unknown')?.status).toBe('pass')
-    expect(other.canExport).toBe(true)
+    expect(item(other, 'placeholder_left')?.status).toBe('block')
+    expect(other.canExport).toBe(false)
   })
 
   it('blocks a token in a case detail and in a paragraph of the other document', () => {
@@ -486,5 +505,219 @@ describe('exportGate: the texts the file prints', () => {
     expect(item(detail, 'token_unknown')?.detail).toEqual(['Case details, advocate name'])
     const other = exportGate(input({ documentId: 'stay', matter: printedMatter({ chronology: [row('ch-1', token)] }) }))
     expect(item(other, 'token_unknown')?.status).toBe('pass')
+  })
+})
+
+// ---- point 1: every check reads the text as the file prints it ---------------------------------------------
+// One citation whose parts stand apart by one character. A character of white space prints as a space or a line
+// break. A character that prints nothing holds the parts apart on the page just as a space does, and Word prints it
+// as nothing at all. Both kinds must be read the way the file prints them, in every place the matter reaches the page.
+const SPACE_CHARS: readonly string[] = ['\u0020', '\u0009', '\u000A', '\u000B', '\u000C', '\u000D', '\u0085', '\u00A0',
+  '\u1680', '\u2000', '\u2001', '\u2002', '\u2003', '\u2004', '\u2005', '\u2006', '\u2007', '\u2008', '\u2009', '\u200A',
+  '\u2028', '\u2029', '\u202F', '\u205F', '\u3000']
+const INVISIBLE_CHARS: readonly string[] = ['\u00AD', '\u034F', '\u061C', '\u115F', '\u1160', '\u17B4', '\u17B5', '\u180B',
+  '\u180E', '\u200B', '\u200C', '\u200D', '\u200E', '\u200F', '\u202A', '\u202B', '\u202C', '\u202D', '\u202E', '\u2060',
+  '\u2061', '\u2062', '\u2063', '\u2064', '\u2065', '\u2066', '\u2067', '\u2068', '\u2069', '\u2800', '\u3164', '\uFE00',
+  '\uFE0F', '\uFEFF', '\uFFA0', '\u{1BCA0}', '\u{E0100}']
+const GAPS: readonly { name: string; char: string }[] = [...SPACE_CHARS, ...INVISIBLE_CHARS].map((char) => ({
+  name: `U+${(char.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}`, char }))
+// Parts assembled from pieces: no citation-shaped text and no token is ever committed to this public repository.
+const splitCitation = (gap: string): string => ['(2036)', '4', 'ZQX', '912'].join(gap)
+interface Spot { readonly place: string; readonly matter: (text: string) => MatterBodyV1 }
+const SPOTS: readonly Spot[] = [
+  { place: 'Grounds, paragraph 2', matter: (text) => matter(requiredSections({ grounds: section('grounds', [para('g-1', null),
+    { id: 'g-split', text: `Relied on ${text} here.`, factIds: [], basis: null }]) })) },
+  { place: 'List of dates, row 2', matter: (text) => printedMatter({ chronology: [row('ch-1', 'A date.'),
+    row('ch-2', `The court doubted ${text}.`)] }) },
+  { place: 'Annexure list, row 2', matter: (text) => printedMatter({ annexures: [
+    { id: 'an-1', label: 'Made-up 1', description: 'A receipt.', date: null, attached: true, scanned: false },
+    { id: 'an-2', label: 'Made-up 2', description: `The order in ${text}.`, date: null, attached: true, scanned: false }] }) },
+  { place: 'Case details, counsel for', matter: (text) => printedMatter({ caseDetails: { ...DETAILS,
+    counselFor: `Zq Invented Side, per ${text}` } }) },
+  { place: 'Party register, row 1, name', matter: (text) => printedMatter({ parties: [
+    { ...SIDES[0]!, name: `Zorvan Quillfeather ${text}` }, SIDES[1]!] }) },
+  { place: 'Earlier proceedings, written answer', matter: (text) => printedMatter({ earlierProceedingRefs: ['A made-up earlier matter'],
+    interview: [{ key: 'earlier_proceedings', answer: `No petition on ${text} was filed.`, notApplicable: false,
+      answeredAt: AT }] }) },
+]
+
+describe('exportGate: a citation split by any white space or invisible character', () => {
+  for (const spot of SPOTS) {
+    it(`blocks one in ${spot.place}`, () => {
+      for (const gap of GAPS) {
+        const g = exportGate(input({ matter: spot.matter(splitCitation(gap.char)) }))
+        const where = `${spot.place} split by ${gap.name}`
+        expect(item(g, 'citations')?.status, where).toBe('block')
+        expect(item(g, 'citations')?.detail, where).toEqual([spot.place])
+        expect(g.canExport, where).toBe(false)
+      }
+    })
+  }
+
+  // The same characters inside a token and inside a reference: the readers of those two must read the page too.
+  it('reads a token and a reference held apart by an invisible character', () => {
+    const token = ['[[PARTY_', '\u2060', '987', '\u200B', ']]'].join('')
+    const tokenGate = exportGate(input({ matter: printedMatter({ chronology: [row('ch-1', `The name ${token} stands.`)] }) }))
+    expect(item(tokenGate, 'token_unknown')?.detail).toEqual(['List of dates, row 1'])
+    const ref = `As stated in {{para:${'\u200B'}gone-9}} above.`
+    const refGate = exportGate(input({ template: numbered, matter: matter(requiredSections({ grounds: section('grounds',
+      [para('g-1', null), { id: 'g-ref', text: ref, factIds: [], basis: null }]) })) }))
+    // The mark breaks the reference, so the export cannot settle it and the page would print a blank line.
+    expect(item(refGate, 'placeholder_left')?.detail).toEqual(['Grounds, paragraph 2: a placeholder is still in '
+      + 'the text here. Write the words out, or remove it.'])
+  })
+})
+
+// ---- point 3: a placeholder the app wrote itself stops the download ------------------------------------------
+// The app writes "[citation removed]" where it took a citation out, and a marker it cannot settle prints as a blank
+// line. Both are placeholders, and neither may reach the filing copy.
+describe('exportGate: a placeholder left in the text', () => {
+  const takenOut = ['[citation', 'removed]'].join(' ')
+  it('blocks a citation the app took out and says where it stands', () => {
+    const grounds = section('grounds', [para('g-1', null), { id: 'g-gone', text: `The court doubted ${takenOut} here.`,
+      factIds: [], basis: null }])
+    const g = exportGate(input({ matter: matter(requiredSections({ grounds })) }))
+    expect(g.canExport).toBe(false)
+    expect(item(g, 'placeholder_left')?.status).toBe('block')
+    expect(item(g, 'placeholder_left')?.detail).toEqual(['Grounds, paragraph 2: a citation was taken out here. '
+      + 'Write the sentence without it, or add the judgment.'])
+    expect(g.blockedBy).toEqual(['placeholder_left'])
+  })
+
+  it('names each other place the same text reaches: a dated event, a case detail and an answer', () => {
+    const g = exportGate(input({ matter: printedMatter({
+      chronology: [row('ch-1', 'A date.'), row('ch-2', `The order reads ${takenOut}.`)],
+      caseDetails: { ...DETAILS, counselFor: `Zq Invented Side ${takenOut}` },
+      earlierProceedingRefs: ['A made-up earlier matter'],
+      interview: [{ key: 'earlier_proceedings', answer: `Nothing was filed ${takenOut}.`, notApplicable: false, answeredAt: AT }] }) }))
+    // In the order the file prints them: the case details, the row of the list of dates, then the answer.
+    expect(item(g, 'placeholder_left')?.detail).toEqual([
+      'Case details, counsel for: a citation was taken out here. Write the sentence without it, or add the judgment.',
+      'List of dates, row 2: a citation was taken out here. Write the sentence without it, or add the judgment.',
+      'Earlier proceedings, written answer: a citation was taken out here. Write the sentence without it, or add the judgment.'])
+  })
+
+  it('reads the same words with other capitals and other spaces around them', () => {
+    const spaced = `The court doubted ${['[ Citation', ' Removed ]'].join('')} here.`
+    const grounds = section('grounds', [{ id: 'g-1', text: spaced, factIds: [], basis: null }])
+    const g = exportGate(input({ matter: matter(requiredSections({ grounds })) }))
+    expect(item(g, 'placeholder_left')?.status).toBe('block')
+  })
+
+  it('blocks a marker the export cannot settle, whole or half, and one the draft typed itself', () => {
+    for (const text of ['See {{the marker}} here.', 'See {{cite:a1#p here.', 'See {{para:}} here.']) {
+      const grounds = section('grounds', [{ id: 'g-1', text, factIds: [], basis: null }])
+      const g = exportGate(input({ matter: matter(requiredSections({ grounds })) }))
+      expect(item(g, 'placeholder_left')?.status, text).toBe('block')
+      expect(item(g, 'placeholder_left')?.detail, text).toEqual(['Grounds, paragraph 1: a placeholder is still in '
+        + 'the text here. Write the words out, or remove it.'])
+    }
+  })
+
+  it('leaves a marker that resolves, and a blank line to fill in by hand, alone', () => {
+    const goes = `As stated in {{para:f-1}} above.`
+    const blank = `Dated this ${'__________'} at ${'__________'}.`
+    const grounds = section('grounds', [{ id: 'g-1', text: goes, factIds: [], basis: null },
+      { id: 'g-2', text: blank, factIds: [], basis: null }])
+    const g = exportGate(input({ template: numbered, matter: matter(requiredSections({ grounds })) }))
+    expect(item(g, 'placeholder_left')?.status).toBe('pass')
+    expect(item(g, 'placeholder_left')?.detail).toEqual([])
+    expect(g.canExport).toBe(true)
+  })
+
+  // The neighbours: a placeholder in the document that is not exported is not this file's business.
+  it('leaves a placeholder in the other document alone', () => {
+    const g = exportGate(input({ documentId: 'stay', matter: printedMatter({
+      chronology: [row('ch-1', `The order reads ${takenOut}.`)] }) }))
+    expect(item(g, 'placeholder_left')?.status).toBe('pass')
+  })
+})
+
+// ---- point 4: any party token that would print blocks, known to the register or not ---------------------------
+describe('exportGate: a party token that would print', () => {
+  const tokenOf = (n: string): string => ['[[PARTY_', n, ']]'].join('')
+  it('blocks a token the register does explain, which nothing puts back before the file is written', () => {
+    const facts = section('facts', [para('f-1', null), { id: 'f-token',
+      text: `The petitioner ${tokenOf('1')} filed it.`, factIds: [], basis: null }])
+    const g = exportGate(input({ matter: matter(requiredSections({ facts })) }))
+    expect(g.canExport).toBe(false)
+    expect(item(g, 'token_unknown')?.status).toBe('block')
+    expect(item(g, 'token_unknown')?.detail).toEqual(['Facts, paragraph 2'])
+    expect(g.blockedBy).toEqual(['token_unknown'])
+  })
+
+  it('blocks a token of another kind and one in another letter case with spaces inside the brackets', () => {
+    for (const text of [['[[RESPONDENT_', '2', ']]'].join(''), ['[[ respondent_', '2', ' ]]'].join('')]) {
+      const g = exportGate(input({ matter: printedMatter({ chronology: [row('ch-1', `The side ${text} replied.`)] }) }))
+      expect(item(g, 'token_unknown')?.status, text).toBe('block')
+      expect(item(g, 'token_unknown')?.detail, text).toEqual(['List of dates, row 1'])
+    }
+  })
+
+  it('leaves double brackets that hold words alone, and names no token in the detail', () => {
+    const note = ['[[', 'the note', ']]'].join('')
+    const g = exportGate(input({ matter: printedMatter({ chronology: [row('ch-1', `See ${note} for the rest.`)] }) }))
+    expect(item(g, 'token_unknown')?.status).toBe('pass')
+    expect(g.canExport).toBe(true)
+    const blocked = exportGate(input({ matter: printedMatter({ chronology: [row('ch-1', `The side ${tokenOf('987')} replied.`)] }) }))
+    expect(JSON.stringify(blocked)).not.toContain('987')
+  })
+})
+
+// ---- both directions of the new rules: what must not block, and the neighbours that must --------------------
+describe('exportGate: the neighbours of a placeholder and of a token', () => {
+  const takenOut = ['[citation', 'removed]'].join(' ')
+  it('leaves a settled marker in each place it can stand: a paragraph, a dated event, a case detail and an answer', () => {
+    const marker = '{{para:f-1}}'
+    const g = exportGate(input({ template: numbered, matter: printedMatter({
+      sections: requiredSections({ grounds: section('grounds', [{ id: 'g-1', text: `As in ${marker} above.`,
+        factIds: [], basis: null }]) }),
+      chronology: [row('ch-1', `The order came after ${marker}.`)],
+      caseDetails: { ...DETAILS, counselFor: `Zq Invented Side, per ${marker}` },
+      earlierProceedingRefs: ['A made-up earlier matter'],
+      interview: [{ key: 'earlier_proceedings', answer: `Nothing was filed, see ${marker}.`, notApplicable: false,
+        answeredAt: AT }] }) }))
+    expect(item(g, 'placeholder_left')?.status).toBe('pass')
+    expect(g.canExport).toBe(true)
+  })
+
+  it('leaves a placeholder and a token in text this file does not print alone', () => {
+    const token = ['[[PARTY_', '987', ']]'].join('')
+    const g = exportGate(input({ matter: printedMatter({ bareFacts: `Bare facts ${takenOut} and ${token}.`,
+      reliefSought: `Relief {{the marker}} and ${token}.`,
+      facts: [{ id: 'f-1', text: `${takenOut} ${token}`, source: 'advocate', status: 'confirmed', quote: null, createdAt: AT }] }) }))
+    expect(item(g, 'placeholder_left')?.status).toBe('pass')
+    expect(item(g, 'token_unknown')?.status).toBe('pass')
+    expect(g.canExport).toBe(true)
+  })
+
+  it('tells a token from a word, a name in brackets and the word party', () => {
+    const name = ['[[', 'Zorvan Quillfeather', ']]'].join('')
+    for (const text of [`the party met the other side ${name}`, 'PARTY and PARTY NO. 4', 'see [[the note]]']) {
+      const g = exportGate(input({ matter: printedMatter({ chronology: [row('ch-1', text)] }) }))
+      expect(item(g, 'token_unknown')?.status, text).toBe('pass')
+      expect(g.canExport, text).toBe(true)
+    }
+  })
+
+  it('says a place once when the same paragraph holds two placeholders of one kind', () => {
+    const g = exportGate(input({ matter: matter(requiredSections({ grounds: section('grounds', [{ id: 'g-1',
+      text: `It doubted ${takenOut} and again ${takenOut}.`, factIds: [], basis: null }]) })) }))
+    expect(item(g, 'placeholder_left')?.detail).toHaveLength(1)
+  })
+
+  it('reads a citation held apart by two invisible marks at once', () => {
+    const g = exportGate(input({ matter: printedMatter({ chronology: [row('ch-1',
+      `The court doubted ${['(2037)', '3', 'ZQX', '7'].join('\u200B\u2060')}.`)] }) }))
+    expect(item(g, 'citations')?.detail).toEqual(['List of dates, row 1'])
+  })
+
+  it('names a citation taken out in an annexure description and in a party name too', () => {
+    const g = exportGate(input({ matter: printedMatter({
+      annexures: [{ id: 'an-1', label: 'Made-up 1', description: `A receipt ${takenOut}.`, date: null, attached: true, scanned: false }],
+      parties: [{ ...SIDES[0]!, name: `Zorvan Quillfeather ${takenOut}` }, SIDES[1]!] }) }))
+    expect(item(g, 'placeholder_left')?.detail).toEqual([
+      'Annexure list, row 1: a citation was taken out here. Write the sentence without it, or add the judgment.',
+      'Party register, row 1, name: a citation was taken out here. Write the sentence without it, or add the judgment.'])
   })
 })

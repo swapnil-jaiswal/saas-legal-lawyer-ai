@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest'
 import type { Party } from './matter'
 import type { MaskMap } from './masking'
 import {
-  buildMaskMap, buildMaskMapFromParties, findUnknownTokens, findUnmasked, mask, maskDeep, previewMask, suggestNames,
-  unmask, unmaskDeep, visibleNameParts,
+  buildMaskMap, buildMaskMapFromParties, findPrintedTokens, findUnknownTokens, findUnmasked, mask, maskDeep, previewMask,
+  suggestNames, unmask, unmaskDeep, visibleNameParts,
 } from './masking'
 
 type P = Pick<Party, 'id' | 'name' | 'aliases' | 'order'>
@@ -93,6 +93,20 @@ describe('guards', () => {
     expect(findUnknownTokens('see [[PARTY_9]]', map()).length).toBe(1)
     expect(findUnknownTokens('see [[PARTY_1] here', map()).length).toBe(1)
     expect(findUnknownTokens('see PARTY_1 here', map()).length).toBe(1)
+  })
+
+  // The reader the download gate uses: it asks the register nothing, because nothing in the export puts a name back.
+  it('findPrintedTokens reports every token that would print, the register regardless', () => {
+    expect(findPrintedTokens(`${T1} and ${T2}`)).toEqual([T1, T2])
+    expect(findPrintedTokens('see PARTY_7 here')).toEqual(['PARTY_7'])
+    expect(findPrintedTokens('see [[party_7]] here')).toEqual(['[[party_7]]'])
+    expect(findPrintedTokens('see [[ PARTY_ 7 ]] here')).toEqual(['[[ PARTY_ 7 ]]'])
+    expect(findPrintedTokens(['see [[RESPONDENT_', '2', ']] here'].join(''))).toEqual([['[[RESPONDENT_', '2', ']]'].join('')])
+    // A name in brackets and words in brackets are nobody's token: the export drops the brackets and the words stand.
+    expect(findPrintedTokens('see [[the note]] and [[Zorvan Quillfeather]] and [[Annexure 1]] here')).toEqual([])
+    expect(findPrintedTokens(['[[PARTY', '9', ']]'].join(''))).toEqual(['[[PARTY9]]'])
+    expect(findPrintedTokens('plain invented words')).toEqual([])
+    expect(findPrintedTokens('')).toEqual([])
   })
 })
 

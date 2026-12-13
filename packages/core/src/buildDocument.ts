@@ -153,10 +153,28 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     return found === undefined ? null : { citation, confirmedAt: found.confirmedAt };
   };
 
-  const referenced = (text: string, paragraphId: string): string => {
+  // One text resolved by the injected refs function, with every reference it could not settle reported once. The
+  // paragraph case adds the confirmation times it carries; a cell of a table or a line of a part carries none.
+  const referencesOf = (text: string): ReturnType<typeof d.refs> => {
     const out = d.refs(text, i.labels, m.authorities);
     for (const ref of out.missingRefs) warnings.push({ code: 'ref_missing', detail: ref });
     for (const fragment of out.damaged) warnings.push({ code: 'ref_missing', detail: fragment });
+    return out;
+  };
+
+  // A block a part built out of the template and the matter: a case detail or an answer the advocate wrote can hold a
+  // reference just as a paragraph can, so every text of the part is resolved the same way and prints the same number.
+  const blockReferenced = (block: DocBlock): DocBlock => {
+    if (block.kind === 'pageBreak') return block;
+    if (block.kind === 'table') {
+      return { ...block, rows: block.rows.map((row) => ({ ...row, cells: row.cells.map((cell) =>
+        ('text' in cell.value ? { ...cell, value: { text: referencesOf(cell.value.text).text } } : cell)) })) };
+    }
+    return { ...block, runs: block.runs.map((run) => ({ ...run, text: referencesOf(run.text).text })) };
+  };
+
+  const referenced = (text: string, paragraphId: string): string => {
+    const out = referencesOf(text);
     // The refs function reports the citations it printed in the order they print, so the times the file carries are
     // collected in that same order.
     for (const render of out.citations) {
@@ -241,7 +259,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   const partSection = (part: StandardPartId, sectionId: SectionId | null): DocSection => {
     const out = d.part(part, { matter: m, template: t, labels: i.labels, values: i.values }, i.newId);
     warnings.push(...out.warnings);
-    const blocks: DocBlock[] = [...out.blocks];
+    const blocks: DocBlock[] = out.blocks.map(blockReferenced);
     if (sectionId !== null && carriesModelText(sectionId)) {
       const { revision } = revisionOf(sectionId);
       const drafted = revision === null ? [] : draftedParagraphs(sectionId, revision);
@@ -261,8 +279,11 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   const chronologyCell = (key: IndexColumnKey, entry: ChronologyEntry, serial: number): DocCell => {
     switch (key) {
       case 'serial': return textCell(String(serial), false);
-      case 'date': return textCell(entry.dateText, false);
-      case 'description': return textCell(entry.event, false);
+      // A row of the list of dates is printed text like a paragraph: a reference in it prints the paragraph number,
+      // and one that resolves to nothing is said before the file is written. The annexure column prints the label the
+      // register holds, never the words of the row.
+      case 'date': return textCell(referencesOf(entry.dateText).text, false);
+      case 'description': return textCell(referencesOf(entry.event).text, false);
       case 'annexure': return textCell(m.annexures.find((a) => a.id === entry.annexureId)?.label ?? '', false);
       case 'page': return textCell('', false);
     }
