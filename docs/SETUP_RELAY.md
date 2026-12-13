@@ -212,6 +212,7 @@ The prompts are records in the private `ARZI_PROMPTS` namespace, one record per 
     prompt:section.stay_application                           prompt:section.stay_affidavit
     prompt:revise
     prompt:support_check
+    prompt:system.language.hi     (added to the system text of every Hindi draft and revision)
 
 Each value is one JSON object:
 

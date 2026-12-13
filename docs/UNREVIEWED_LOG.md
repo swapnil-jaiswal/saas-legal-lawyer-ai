@@ -21,7 +21,8 @@ Pull requests that merged with two of the three reviews, because the third revie
 | 2026-12-13 | 15: the Word file as a filed petition | d5f4c8a..70cfa62 | 85e5177 |
 | 2026-12-13 | 16: document types, work tracker, Hindi drafts | 85e5177..796d155 | d5f724a |
 | 2026-12-13 | 17: Hindi screens, page settings, points before filing | d5f724a..d02d75c | 459ed7c |
+| 2026-12-13 | 19: fixes of the third review's 14 findings | 459ed7c..0c64596 | d7261d8 |
 
 The combined review of pull requests 7, 8 and 12 ran on 2026-12-13 at 0f360ad, in three parts. It asked for changes in all three parts (18 findings). The fixes are in pull request 14. The same reviewer looked at the first rounds of pull request 14 and its findings were fixed there. Its last look, at 4ac047b, did not complete because its usage limit was reached. The other two reviewers approved 4ac047b.
 
-Status: the third review of pull requests 13, 15, 16 and 17 and of the last round of pull request 14 ran on 2026-12-13 at d02d75c, in three parts. It asked for changes in all three parts (14 findings). The fixes are in pull request 18. Versions 1.0 to 1.3 were deployed on 2026-12-13 with the owner's approval, before that review.
+Status: the third review of pull requests 13, 15, 16 and 17 and of the last round of pull request 14 ran on 2026-12-13 at d02d75c, in three parts. It asked for changes in all three parts (14 findings). The fixes are in pull request 19. Versions 1.0 to 1.3 were deployed on 2026-12-13 with the owner's approval, before that review. Pull request 19 merged with the approval of the other two reviewers, because the third reviewer reached its usage limit as that review started. Its look at 459ed7c..0c64596 is pending.
