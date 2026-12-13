@@ -6,7 +6,7 @@ import type { CourtTemplateV1 } from './courtFormat'
 import type * as M from './matter'
 import type { CheckAnnexuresFn } from './signatures45'
 import { SECTION_CATALOGUE } from './sections'
-import { asRead, printedTexts } from './printedTexts'
+import { asRead, printedTexts, readings } from './printedTexts'
 
 // The one placeholder a label pattern may hold.
 const SLOT = '{n}'
@@ -29,7 +29,7 @@ const AFTER_LABEL = '(?![\\w]|[-./][\\w])'
 
 // The labels the template builds, as one matcher over the texts and the label each way of writing it belongs to. Longest
 // first, so label 1 is never read out of label 11.
-interface LabelScan { matcher: RegExp; labelOfText: ReadonlyMap<string, string> }
+interface LabelScan { matcher: RegExp; labelOfText: ReadonlyMap<string, string>; lists: ListScan | null }
 
 const labelScan = (labelOf: (n: number) => string): LabelScan | null => {
   const forms: { length: number; pattern: string }[] = []
@@ -45,19 +45,84 @@ const labelScan = (labelOf: (n: number) => string): LabelScan | null => {
   if (forms.length === 0) return null
   forms.sort((a, b) => b.length - a.length)
   return { matcher: new RegExp(`${BEFORE_LABEL}(?:${forms.map((form) => form.pattern).join('|')})${AFTER_LABEL}`, 'g'),
-    labelOfText }
+    labelOfText, lists: listScan(labelOf) }
+}
+
+// Several annexures named at once: "Annexures P-1 and P-2", "Annexure Nos. 1, 2 and 4", "Annexures 1 to 3". The words
+// before the number may stand in the plural; the numbers follow one another with a comma, a joining word or a range.
+interface ListScan { head: RegExp; item: RegExp; full: ReadonlyMap<string, number>; bare: ReadonlyMap<string, number>;
+  labelOf: (n: number) => string }
+
+const LIST_JOIN = /^\s*(,\s*(?:and|or|&)|,|&|and(?=\s)|or(?=\s)|to(?=\s)|-|\u2013|\u2014)\s*/u
+
+const listScan = (labelOf: (n: number) => string): ListScan | null => {
+  const words = labelWords(labelOf(1))
+  const second = labelWords(labelOf(2))
+  const before = words.slice(0, -1)
+  const first = words.at(-1) ?? ''
+  const next = second.at(-1) ?? ''
+  if (before.length === 0 || before.join(' ') !== second.slice(0, -1).join(' ')) return null
+  // What every number of this template starts with, such as the "p-" of "p-1".
+  let shared = 0
+  while (shared < first.length - 1 && shared < next.length - 1 && first[shared] === next[shared]) shared += 1
+  const full = new Map<string, number>()
+  const bare = new Map<string, number>()
+  for (let n = 1; n <= LABEL_SCAN_TO; n += 1) {
+    const tail = labelWords(labelOf(n)).at(-1) ?? ''
+    if (!full.has(tail)) full.set(tail, n)
+    if (!bare.has(tail.slice(shared))) bare.set(tail.slice(shared), n)
+  }
+  const word = (w: string): string => `${escapeRegex(w.replace(/\.$/, ''))}(s?)\\.?`
+  const last = escapeRegex((before.at(-1) ?? '').replace(/\.$/, ''))
+  return { head: new RegExp(`${BEFORE_LABEL}${before.map(word).join(ANY_SPACE)}${ANY_SPACE}`, 'g'),
+    item: new RegExp(`^(?:${last}s?\\.?\\s+)?([^\\s,;:&()\u2013\u2014]+)`, 'u'), full, bare, labelOf }
+}
+
+const listedLabels = (read: string, scan: ListScan): string[] => {
+  const out: string[] = []
+  scan.head.lastIndex = 0
+  for (const match of read.matchAll(scan.head)) {
+    const plural = match.slice(1).some((ending) => ending === 's')
+    let rest = read.slice(match.index + match[0].length)
+    let previous: number | null = null
+    let range = false
+    for (;;) {
+      const item = scan.item.exec(rest)
+      if (item === null) break
+      const token = (item[1] ?? '').replace(/[.'"\u2019\u201D\]]+$/u, '')
+      // "1-3" is one token: a range of two numbers, unless the whole token is a number of this template.
+      const pair = /^(.+?)-([^-]+)$/.exec(token)
+      const numberOf = (text: string): number | undefined => scan.full.get(text) ?? (plural ? scan.bare.get(text) : undefined)
+      const whole = numberOf(token)
+      const from = whole ?? (pair === null ? undefined : numberOf(pair[1] ?? ''))
+      const to = whole ?? (pair === null ? undefined : numberOf(pair[2] ?? '') ?? scan.bare.get(pair[2] ?? ''))
+      if (from === undefined || to === undefined) break
+      const start: number = range && previous !== null && previous < from ? previous : from
+      for (let n = start; n <= Math.max(from, to); n += 1) out.push(scan.labelOf(n))
+      previous = to
+      rest = rest.slice(item[0].length)
+      const join = LIST_JOIN.exec(rest)
+      if (join === null) break
+      range = /^(?:to|-|\u2013|\u2014)$/u.test((join[1] ?? '').trim())
+      rest = rest.slice(join[0].length)
+    }
+  }
+  return out
 }
 
 // Every label one text names, once each, in the order they are read.
 const labelsIn = (text: string, scan: LabelScan): string[] => {
-  const found: string[] = []
-  const read = asRead(text).toLowerCase()
-  scan.matcher.lastIndex = 0
-  for (const match of read.matchAll(scan.matcher)) {
-    const label = scan.labelOfText.get(match[0])
-    if (label !== undefined && !found.includes(label)) found.push(label)
+  const found = new Set<string>()
+  for (const reading of readings(text)) {
+    const read = reading.toLowerCase()
+    scan.matcher.lastIndex = 0
+    for (const match of read.matchAll(scan.matcher)) {
+      const label = scan.labelOfText.get(match[0])
+      if (label !== undefined) found.add(label)
+    }
+    if (scan.lists !== null) for (const label of listedLabels(read, scan.lists)) found.add(label)
   }
-  return found
+  return [...found]
 }
 
 // The labels the template builds, numbered from 1 to the scan limit. The caller owns the template and the formatter,

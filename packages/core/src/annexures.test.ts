@@ -610,3 +610,30 @@ describe('annexureReferences and numberAnnexures: the same fault one step furthe
     expect(annexureReferences(m, labelOf)).toHaveLength(1)
   })
 })
+
+describe('several annexures named at once', () => {
+  const numbers = (pattern: string, text: string): number[] => {
+    const labelOf = (n: number): string => pattern.replace('{n}', String(n))
+    const m = { kind: 'matter', version: 1, entryMode: 'full_form', impugnedOrder: null, bareFacts: text, reliefSought: '',
+      stay: { sought: false, interimRelief: '' }, parties: [], facts: [], chronology: [], annexures: [], interview: [],
+      sections: {}, questions: [], earlierProceedingRefs: [], authorities: [], confirmations: [] } as unknown as MatterBodyV1
+    const labels = annexureReferences(m, labelOf).map((row) => row.label)
+    return Array.from({ length: 30 }, (_, at) => at + 1).filter((n) => labels.includes(labelOf(n)))
+  }
+  it.each([
+    ['Annexure P-{n}', 'See Annexures P-1 and P-2.', [1, 2]],
+    ['Annexure P-{n}', 'See Annexure P-1, P-3 & P-4 (copies).', [1, 3, 4]],
+    ['Annexure P-{n}', 'ANNEXURES P-2 to P-4 are filed.', [2, 3, 4]],
+    ['Annexure P-{n}', 'Annexures P-1 to 3 are filed.', [1, 2, 3]],
+    ['Annexure P-{n}', 'Annexure P-1 and 2 others were there.', [1]],
+    ['Annexure No. {n}', 'See Annexure Nos. 1, 2 and 4.', [1, 2, 4]],
+    ['Annexure No. {n}', 'See Annexure No. 1 and No. 3.', [1, 3]],
+    ['Annexure {n}', 'See Annexures 1-3.', [1, 2, 3]],
+    ['Annexure {n}', 'See Annexures 2 \u2013 4, as filed.', [2, 3, 4]],
+    ['Annexure {n}', 'See annexure 11, not the first.', [11]],
+    ['Annexure {n}', 'The annexures are 3 in number.', []],
+    ['Annexure {n}', 'Annexure 1 and the order of 2 March.', [1]],
+  ] as const)('%s: %s', (pattern, text, wanted) => {
+    expect(numbers(pattern, text)).toEqual([...wanted])
+  })
+})
