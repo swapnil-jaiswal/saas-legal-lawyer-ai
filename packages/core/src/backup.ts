@@ -14,9 +14,16 @@ const IV_BYTES = 12
 // backup does not overflow the call stack while being turned into base64.
 const B64_CHUNK = 8 * 1024
 
-function fail(code: BackupErrorCode, message: string): never {
-  const error = new Error(message) as BackupError
+// One file, two different drafts under one id. The code cannot grow a member, so the screen is told
+// which bad_format this is through an extra field beside it.
+export const DUPLICATE_DRAFT_ID = 'duplicate_draft_id'
+
+type BackupFailure = BackupError & { reason?: string }
+
+function fail(code: BackupErrorCode, message: string, reason?: string): never {
+  const error = new Error(message) as BackupFailure
   error.code = code
+  if (reason !== undefined) error.reason = reason
   throw error
 }
 
@@ -58,6 +65,20 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return isRecord(value) && !Array.isArray(value)
 }
 
+// The same data whatever order the keys were written in, so a repeated draft that is truly the same
+// draft is not refused over key order.
+function sameData(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(sameData).join(',')}]`
+  if (isRecord(value)) {
+    const pairs = Object.keys(value)
+      .filter((key) => value[key] !== undefined)
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${sameData(value[key])}`)
+    return `{${pairs.join(',')}}`
+  }
+  return JSON.stringify(value) ?? 'null'
+}
+
 // The cipher proves the bytes were not changed; it does not prove they describe drafts. Everything is checked
 // before a single record is handed back, and fields this version does not know are kept, not refused.
 function checkPayload(payload: unknown): BackupPayload {
@@ -66,12 +87,21 @@ function checkPayload(payload: unknown): BackupPayload {
   // The export time may carry any number of fraction digits, but it must be a real date and time.
   if (!isIsoTimestamp(payload.exportedAt)) fail('bad_format', unreadable)
   if (!Array.isArray(payload.drafts)) fail('bad_format', unreadable)
+  // Each id, and the draft that first carried it. Two different drafts under one id cannot be told apart
+  // when they are restored, so the file is refused before anything on the device is touched. The same
+  // draft listed twice is not damage: the second one writes nothing.
+  const seen = new Map<string, string>()
   for (const draft of payload.drafts) {
     if (!isPlainObject(draft) || draft.schemaVersion !== 1) fail('bad_format', unreadable)
     if (!isPlainObject(draft.meta) || validateMeta(draft.meta as unknown as DraftMeta).length > 0) {
       fail('bad_format', unreadable)
     }
     if (!isPlainObject(draft.body)) fail('bad_format', unreadable)
+    const id = (draft.meta as unknown as DraftMeta).id
+    const data = sameData(draft)
+    const earlier = seen.get(id)
+    if (earlier === undefined) seen.set(id, data)
+    else if (earlier !== data) fail('bad_format', 'two different drafts in this backup share one id', DUPLICATE_DRAFT_ID)
   }
   return payload as unknown as BackupPayload
 }

@@ -2,6 +2,7 @@
 // the browser to keep draft storage safe from cleanup.
 import { useEffect, useId, useState } from 'react';
 import type { FC } from 'react';
+import { DUPLICATE_DRAFT_ID } from '@arzi/core/backup';
 import type { BackupPanelProps } from '../../contract';
 import { useT } from '../../i18n/language';
 import type { T } from '../../contractNext';
@@ -37,14 +38,30 @@ const errorCodeOf = (err: unknown): string | undefined => {
   return undefined;
 };
 
+const reasonOf = (err: unknown): string | undefined => {
+  if (typeof err === 'object' && err !== null && 'reason' in err) {
+    const reason = (err as { reason?: unknown }).reason;
+    return typeof reason === 'string' ? reason : undefined;
+  }
+  return undefined;
+};
+
 const importErrorMessage = (err: unknown): Words => {
-  if (errorCodeOf(err) === 'wrong_password') {
-    return { key: 'backup.error_wrong_password' };
+  switch (errorCodeOf(err)) {
+    case 'wrong_password':
+      return { key: 'backup.error_wrong_password' };
+    case 'unsupported_version':
+      // The file and the password are sound: this app is older than the file.
+      return { key: 'backup.error_newer_version' };
+    case 'bad_format':
+    case 'invalid_backup':
+      // Two different drafts under one id is a damaged file of its own kind, and the screen says so.
+      return {
+        key: reasonOf(err) === DUPLICATE_DRAFT_ID ? 'backup.error_duplicate_drafts' : 'backup.error_invalid_backup',
+      };
+    default:
+      return { key: 'backup.error_import_failed' };
   }
-  if (errorCodeOf(err) === 'invalid_backup') {
-    return { key: 'backup.error_invalid_backup' };
-  }
-  return { key: 'backup.error_import_failed' };
 };
 
 const pad = (value: number): string => String(value).padStart(2, '0');

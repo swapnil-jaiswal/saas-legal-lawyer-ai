@@ -105,12 +105,37 @@ const restoreOne = async (remote: DraftRecord, d: RestoreDeps): Promise<OneDraft
   return giveUp();
 };
 
+/** A draft the file names twice gets an id of its own, so its text is written instead of being read
+ *  as an older save of the first and dropped. */
+const ownCopy = (record: DraftRecord, newId: () => string): DraftRecord => {
+  const id = newId();
+  return {
+    schemaVersion: 1,
+    meta: { ...record.meta, id, versions: { [id]: 1 }, revision: 1 },
+    body: record.body,
+  };
+};
+
+/** Every save the earlier draft has, the later one has too: the later is a newer save of the same draft,
+ *  and the merge brings the draft up to date with no text lost. */
+const holdsEverySave = (later: DraftRecord, earlier: DraftRecord): boolean =>
+  Object.entries(earlier.meta.versions).every(([device, count]) => (later.meta.versions[device] ?? 0) >= count);
+
 export const restoreBackup = async (drafts: DraftRecord[], d: RestoreDeps): Promise<RestoreOutcome> => {
   const outcome: RestoreOutcome = { imported: 0, conflictCopies: 0, failed: 0 };
 
+  // The draft that first carried each id. A file is checked for this before a restore starts, and a
+  // caller that hands records over already read gets the same care here: a later, different draft under one
+  // id would be read as an older save of the first and dropped, so it keeps its text under an id of its own.
+  // The same draft listed twice, and a later save of it, are left to the merge as before.
+  const seen = new Map<string, DraftRecord>();
+
   for (const remote of drafts) {
     if (!d.isCurrent()) break;
-    const one = await restoreOne(remote, d);
+    const earlier = seen.get(remote.meta.id);
+    if (earlier === undefined) seen.set(remote.meta.id, remote);
+    const lostText = earlier !== undefined && !sameRecord(earlier, remote) && !holdsEverySave(remote, earlier);
+    const one = await restoreOne(lostText ? ownCopy(remote, d.newId) : remote, d);
     outcome.imported += one.written;
     outcome.conflictCopies += one.copies;
     if (one.failed) outcome.failed += 1;
