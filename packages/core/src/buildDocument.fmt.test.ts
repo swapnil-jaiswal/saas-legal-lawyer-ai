@@ -175,7 +175,8 @@ describe('FM2 point 10: the declaration on an earlier petition is the advocate\'
   }
   it.each([
     ['unset, nothing recorded', undefined, [], '', false, 'earlier_petition_unset'],
-    ['unset, a case recorded', undefined, ['Zq case'], '', false, 'earlier_petition_unset'],
+    // The cases a draft recorded print without a choice, as references, and the choice is still asked for.
+    ['unset, a case recorded', undefined, ['Zq case'], '', true, 'earlier_petition_unset'],
     ['other text', 'yes', [], '', false, 'earlier_petition_unset'],
     ['none filed, nothing recorded', 'none_filed', [], '', true, null],
     ['none filed, a case recorded', 'none_filed', ['Zq case'], '', false, 'earlier_petition_conflict'],

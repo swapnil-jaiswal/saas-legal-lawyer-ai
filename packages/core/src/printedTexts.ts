@@ -1,12 +1,13 @@
 // The texts of the matter that one document really prints, with the place each can be found at. One list for every
 // reader: the download gate (citations, names, references) and the annexure numbering both read it.
-import type { CaseDetails, DocumentId, InterviewKey, MatterBodyV1, Party, SectionId } from './matter';
+import type { CaseDetails, ChronologyEntry, DocumentId, InterviewKey, MatterBodyV1, Party, SectionId } from './matter';
 import type { BlockSpec, CourtTemplateV1, IndexColumnKey } from './courtFormat';
+import type { IsoDate } from './types';
 import { revisionInForce } from './sections';
 import type { ResolvedSlot } from './doctype';
 import { resolveSlots } from './doctypeRegistry';
 import { definitionFor, printsIndex } from './buildDocument';
-import { deponentEntry, deponentOnRegister, earlierPetitionStatement } from './filingChoices';
+import { deponentEntry, deponentOnRegister, earlierPetitionAnswerPrinted, earlierPetitionRefsPrinted } from './filingChoices';
 import { listsAnnexures } from './indexPlan';
 
 // The roles the cause title prints. Every other role is left out of it, and the gate says how many there are.
@@ -79,6 +80,77 @@ export type IndexField = 'serial' | 'label' | 'description' | 'date' | 'page';
 export const INDEX_COLUMN_FIELD: Readonly<Record<IndexColumnKey, IndexField>> = {
   serial: 'serial', description: 'description', date: 'date', annexure: 'label', page: 'page',
 };
+
+// ---- the rows of the list of dates -------------------------------------------------------------------------------
+// One rule for the writer and for every reader of printed texts: the list is built from what the advocate typed and what
+// the advocate confirmed. A row the model proposed carries the passage it was read from (its quote) and waits for that
+// confirmation: until then it reaches no page, and the readers of printed texts do not read it either, so the checks
+// and the file never disagree. A proposed row the advocate typed carries no passage from a source, so it is their own
+// entry and it prints as it always did. A row whose status is anything but 'proposed', a row stored with no status at
+// all included, prints as before: nothing is worked out about it, and no row a file printed before is lost.
+export const chronologyPrints = (entry: ChronologyEntry): boolean =>
+  entry.status !== 'proposed' || entry.quote === null;
+
+/** The rows of the list of dates one document prints, in the order the matter holds them. */
+export const printedChronology = (m: MatterBodyV1): ChronologyEntry[] =>
+  (m.chronology ?? []).filter(chronologyPrints);
+
+/** The rows the list leaves out: proposed rows that hold something to print. A row still being typed is no loss. */
+export const unconfirmedChronology = (m: MatterBodyV1): ChronologyEntry[] =>
+  (m.chronology ?? []).filter((entry) => !chronologyPrints(entry)
+    && (entry.dateText.trim() !== '' || entry.event.trim() !== ''));
+
+// ---- the written forms of one date -------------------------------------------------------------------------------
+// The reader behind one export check: does a printed text hold this date in a form an advocate writes it in? It reads
+// the day and month with one or two digits, the English month names and their usual short forms, the month before the
+// day, the three-part number with stops, strokes or dashes, the year-first form, the Hindi month names and Devanagari
+// digits. It answers about one date only: no period, no deadline and no other date is worked out from it, and the app
+// prints no date of its own.
+const DEVANAGARI_DIGIT = /[\u0966-\u096F]/g;
+const DEVANAGARI_ZERO = 0x0966;
+const ASCII_ZERO = 0x30;
+
+/** The same text with every Devanagari digit read as the ASCII digit of the same value. */
+export const asciiDigits = (text: string): string => text.replace(DEVANAGARI_DIGIT,
+  (digit) => String.fromCharCode(digit.charCodeAt(0) - DEVANAGARI_ZERO + ASCII_ZERO));
+
+// The month names a date may be written with, January first. The usual short forms of English, and the Hindi months.
+const MONTH_NAMES: readonly (readonly string[])[] = [
+  ['january', 'jan'], ['february', 'feb'], ['march', 'mar'], ['april', 'apr'], ['may'], ['june', 'jun'],
+  ['july', 'jul'], ['august', 'aug'], ['september', 'sept', 'sep'], ['october', 'oct'], ['november', 'nov'],
+  ['december', 'dec'],
+];
+const MONTH_NAMES_HI: readonly (readonly string[])[] = [
+  ['जनवरी'], ['फ़रवरी', 'फरवरी'], ['मार्च'], ['अप्रैल'], ['मई'], ['जून'], ['जुलाई'], ['अगस्त'],
+  ['सितंबर', 'सितम्बर'], ['अक्टूबर', 'अक्तूबर'], ['नवंबर', 'नवम्बर'], ['दिसंबर', 'दिसम्बर'],
+];
+const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** True when this text holds the date in one of the usual written forms. */
+export const holdsWrittenDate = (text: string, date: IsoDate): boolean => {
+  const parts = ISO_DATE.exec(date);
+  if (parts === null) return false;
+  const year = parts[1] ?? '';
+  const month = Number(parts[2]);
+  const day = Number(parts[3]);
+  // A day or a month no calendar holds is nothing to look for: the check names no date of its own, it only looks for
+  // one the advocate entered, and a value that is not a date is the dates screen's business, not this reader's.
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const dayNumber = String(day);
+  const monthNumber = String(month);
+  const monthWord = `(?:${[...MONTH_NAMES[month - 1] ?? [], ...MONTH_NAMES_HI[month - 1] ?? []].join('|')})\\.?`;
+  // One or two digits, with the ordinary ordinal marks after the day: '13', '3rd', '03'.
+  const dayPart = `0?${dayNumber}(?:st|nd|rd|th)?`;
+  const forms = [
+    `${dayPart}\\s+${monthWord}[\\s,]+${year}`,           // 13 October 2026, 13th Oct. 2026
+    `${monthWord}\\s+${dayPart}[\\s,]+${year}`,           // October 13 2026
+    `0?${dayNumber}[./-]0?${monthNumber}[./-]${year}`,    // 13.10.2026, 13/10/2026, 13-10-2026
+    `${year}-0?${monthNumber}-0?${dayNumber}`,            // 2026-10-13
+  ];
+  // A digit on either side would make a longer number: '113 October 2026' states no thirteenth of October.
+  return new RegExp(`(?<!\\d)(?:${forms.join('|')})(?!\\d)`, 'iu').test(asciiDigits(text));
+};
+
 
 // The fields of the matter a table prints, in the order its columns print them, once each. A template that names no
 // columns at all prints every field the table can hold, which is what a document written before columns existed does.
@@ -208,11 +280,12 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
     }
   }
 
-  // The list of dates prints one row per chronology entry: its date, its event and the annexure it names, each one only
-  // where the template has the column for it. A citation in a field no column prints reaches no page and stops nothing.
+  // The list of dates prints one row per confirmed chronology entry: its date, its event and the annexure it names,
+  // each one only where the template has the column for it. A citation in a field no column prints reaches no page and
+  // stops nothing, and a row the advocate has not confirmed reaches no page at all (printedChronology).
   if (holds('list_of_dates') && prints(template?.components?.listOfDates)) {
     const fields = fieldsOfColumns(template?.listOfDates?.columns, CHRONOLOGY_COLUMN_FIELD, ['dateText', 'event', 'annexure'] as const);
-    m.chronology.forEach((entry, at) => {
+    printedChronology(m).forEach((entry, at) => {
       const place = `List of dates, row ${String(at + 1)}`;
       const label = m.annexures.find((annexure) => annexure.id === entry.annexureId)?.label ?? '';
       for (const field of fields) {
@@ -236,14 +309,16 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   }
 
   // The declaration on an earlier petition prints the references the advocate listed, one to a line, and the written
-  // answer, and only where the writer prints it: one rule for both (filingChoices.earlierPetitionStatement).
-  const declaresEarlier = holds('earlier_proceedings') && earlierPetitionStatement(m) === 'filed';
-  if (declaresEarlier) {
-    m.earlierProceedingRefs.forEach((ref, at) => {
-      if (ref.trim() !== '') out.push({ place: `Earlier proceedings, row ${String(at + 1)}`, section: 'Earlier proceedings', text: ref,
-        sectionId: 'earlier_proceedings', itemId: `ref-${String(at + 1)}`, checked: false });
-    });
-  }
+  // answer, and only where the writer prints them: one rule for both (filingChoices.earlierPetitionRefsPrinted,
+  // filingChoices.earlierPetitionAnswerPrinted). The references print with no choice made as well, because a draft made
+  // before the choice existed recorded them and its file printed them; the answer is a sentence about an earlier
+  // petition and prints only where the advocate declared one.
+  const earlierRefs = holds('earlier_proceedings') ? earlierPetitionRefsPrinted(m) : [];
+  earlierRefs.forEach((ref, at) => {
+    out.push({ place: `Earlier proceedings, row ${String(at + 1)}`, section: 'Earlier proceedings', text: ref,
+      sectionId: 'earlier_proceedings', itemId: `ref-${String(at + 1)}`, checked: false });
+  });
+  const declaresEarlier = holds('earlier_proceedings') && earlierPetitionAnswerPrinted(m);
 
   // The two written answers a part prints, when the part prints at all.
   for (const answer of PRINTED_ANSWERS) {

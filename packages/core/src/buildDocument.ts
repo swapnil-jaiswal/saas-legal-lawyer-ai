@@ -11,8 +11,8 @@ import type { CitationConfirmation } from './citations';
 import type { CitationRender, IndexPlan, IndexRow, StandardPartId } from './export';
 import type { DocTypeDefinition, ResolvedSlot } from './doctype';
 import { revisionInForce } from './sections';
-import { CHRONOLOGY_COLUMN_FIELD } from './printedTexts';
-import { earlierPetitionStatement } from './filingChoices';
+import { CHRONOLOGY_COLUMN_FIELD, printedChronology, unconfirmedChronology } from './printedTexts';
+import { earlierPetitionRefsPrinted, earlierPetitionStatement } from './filingChoices';
 import { ALL_DEFINITIONS } from './doctypes';
 import { buildRegistry, definitionById, requiredSectionsOf, resolveSlots } from './doctypeRegistry';
 import { applyNumeralScript } from './devanagari';
@@ -32,6 +32,14 @@ export const printsIndex = (definition: DocTypeDefinition | null, template: Cour
   definition !== null
   && resolveSlots(definition).some((slot) => slot.kind === 'part' && slot.part === 'index')
   && template?.components?.index !== false;
+
+// True when this file prints the list of dates: the filing order of the document type holds it, and the template prints
+// it. The writer and the download gate ask this one question, so the rows the gate reports as left out are the rows of
+// a list this file really carries.
+export const printsListOfDates = (definition: DocTypeDefinition | null, template: CourtTemplateV1 | null): boolean =>
+  definition !== null
+  && resolveSlots(definition).some((slot) => slot.kind === 'list_of_dates')
+  && template?.components?.listOfDates !== false;
 
 // The sections a document of this kind cannot be filed without: every required model slot of its own layout and
 // nothing else, read from the definition. The export gate names the empty ones before a download, so the advocate
@@ -358,10 +366,16 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   };
 
   const listOfDatesSection = (): DocSection | null => {
-    if (!t.components.listOfDates || m.chronology.length === 0) return null;
+    if (!printsListOfDates(definition, t)) return null;
+    // The rows the list leaves out are never silent: the count of rows the model proposed and the advocate has not
+    // confirmed is reported, and a list with no row to print does not print at all.
+    const left = unconfirmedChronology(m);
+    if (left.length > 0) warnings.push({ code: 'dates_not_confirmed', detail: String(left.length) });
+    const entries = printedChronology(m);
+    if (entries.length === 0) return null;
     const title = t.sectionTitles.list_of_dates ?? t.listOfDates.title;
     const columns = t.listOfDates.columns;
-    const rows = m.chronology.map((entry, at) => ({
+    const rows = entries.map((entry, at) => ({
       header: false,
       cells: columns.map((c) => chronologyCell(c.key, entry, at + 1)),
     }));
@@ -389,7 +403,13 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
       { header: true, cells: columns.map((c) => textCell(c.label, headerBold)) },
       ...plan.rows.map((row) => ({
         header: false,
-        cells: columns.map((c) => indexCell(c.key, row, plan.pageSource, rowBold)),
+        // A text cell of the index is printed text like a paragraph: a reference in the advocate's own description
+        // prints the paragraph number, with the same resolver and the same label map as the body, and one that
+        // resolves to nothing is reported before the file is written.
+        cells: columns.map((c) => {
+          const cell = indexCell(c.key, row, plan.pageSource, rowBold);
+          return 'text' in cell.value ? { ...cell, value: { text: referencesOf(cell.value.text).text } } : cell;
+        }),
       })),
     ];
     const out = d.part('index', { matter: m, template: t, labels, values: i.values }, i.newId);
@@ -408,14 +428,30 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
 
   // The declaration on an earlier petition is the advocate's own statement. Nothing is declared for a choice not made,
   // and a statement the record contradicts is refused: the record either names an earlier case or holds written text
-  // about one, and that is what the choice has to agree with.
+  // about one, and that is what the choice has to agree with. The cases the record names print without a choice as
+  // well, as references and with no sentence around them: a draft written before the choice existed recorded them and
+  // its file printed them, and it keeps every line it printed. The warning that the choice is still open stays.
   const earlierProceedingsSection = (): DocSection | null => {
     const statement = earlierPetitionStatement(m);
-    if (statement === 'unset' || statement === 'conflict') {
-      warnings.push({ code: statement === 'unset' ? 'earlier_petition_unset' : 'earlier_petition_conflict', detail: null });
+    if (statement === 'conflict') {
+      warnings.push({ code: 'earlier_petition_conflict', detail: null });
       return null;
     }
-    return partSection('earlier_proceedings', null);
+    if (statement !== 'unset') return partSection('earlier_proceedings', null);
+    warnings.push({ code: 'earlier_petition_unset', detail: null });
+    const refs = earlierPetitionRefsPrinted(m);
+    if (refs.length === 0) return null;
+    const align = t.parts.earlierProceedings.align;
+    const blocks: DocBlock[] = refs.map((ref) => ({
+      kind: 'paragraph',
+      id: i.newId(),
+      label: null,
+      runs: [runFor(referencesOf(ref).text, null, 'earlier_proceedings')],
+      align,
+      keepWithNext: false,
+      bookmark: null,
+    }));
+    return { id: i.newId(), sectionId: null, part: 'earlier_proceedings', startOnNewPage: false, blocks };
   };
 
   // Nothing is sworn that the advocate did not draft: the verification prints only where the matter holds written text

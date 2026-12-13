@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
 import { buildCaseDocument, requiredSectionsFor } from './buildDocument'
-import { buildPart } from './parts'
+import { BLANK_DETAIL, buildPart } from './parts'
 import { buildIndexPlan } from './indexPlan'
 import { resolveExportRefs } from './exportRefs'
 import { printedTexts } from './printedTexts'
 import { COURT_TEMPLATE_DATA } from './templateData'
 import type { CourtTemplateV1, EmphasisUse, IndexColumnKey } from './courtFormat'
-import type { Annexure, MatterBodyV1, SectionDraft, SectionId, DocumentId } from './matter'
+import type { Annexure, ChronologyEntry, MatterBodyV1, SectionDraft, SectionId, DocumentId } from './matter'
 import type { CaseDocument, DocBlock, DocCell, DocParagraph, DocTable } from './document'
 import type { AuthorityEntry, CitationConfirmation } from './citations'
 import type { BuildIndexPlanFn, BuildPartFn, ResolveExportRefsFn } from './signatures45'
@@ -694,6 +694,25 @@ describe('buildCaseDocument: a reference in a cell', () => {
     const doc = build({ m: whenDated('The order was passed as stated in {{para:gone-9}} above.'), d: realDeps() })
     expect(doc.warnings.filter((w) => w.code === 'ref_missing')).toEqual([{ code: 'ref_missing', detail: 'gone-9' }])
   })
+
+  // The index lists an annexure in the advocate's own description, so a reference there is printed text like any
+  // other: it prints the paragraph number, and one that resolves to nothing is said before the file is written.
+  it('prints the number in an annexure description the index lists', () => {
+    const m = fullMatter({ annexures: [annexure('an1', 'Zq-1', { description: `Copy of the order described in ${REF}` })] })
+    const doc = build({ m, d: realDeps() })
+    expect(cell(doc, 'Copy of the order')).toBe('Copy of the order described in L-g1')
+    expect(JSON.stringify(doc)).not.toContain('{{para:')
+    expect(doc.warnings.filter((w) => w.code === 'ref_missing')).toEqual([])
+  })
+
+  it('says so when a reference in an annexure description points at nothing', () => {
+    const m = fullMatter({ annexures: [annexure('an1', 'Zq-1', { description: 'See the order in {{para:gone-9}}' })] })
+    const doc = build({ m, d: realDeps() })
+    expect(cell(doc, 'See the order in')).toBe(`See the order in ${BLANK_DETAIL}`)
+    expect(doc.warnings.filter((w) => w.code === 'ref_missing')).toEqual([{ code: 'ref_missing', detail: 'gone-9' }])
+    expect(printedTexts(m, 'petition', tpl()).filter((p) => p.place === 'Annexure list, row 1').map((p) => p.text))
+      .toContain('See the order in {{para:gone-9}}')
+  })
 })
 
 // ---- point 3: the writer and the gate take the list of dates' fields from one record ---------------------------
@@ -761,5 +780,124 @@ describe('buildCaseDocument: the wording the template sets around a drafted sect
     const texts = doc.sections.flatMap((s) => (s.sectionId === 'stay_affidavit' ? [s.blocks.length] : []))
     expect(texts).toEqual([])
     expect(doc.warnings.filter((w) => w.code === 'section_missing' && w.detail === 'stay_affidavit')).toHaveLength(1)
+  })
+})
+
+// ---- point 1: the list of dates prints the rows the advocate confirmed, and says what it left out -----------------
+// One rule, read by the writer and by every reader of printed texts: a row the model proposed and the advocate has not
+// confirmed reaches no page, and a section with no confirmed row does not print at all.
+describe('buildCaseDocument: the list of dates prints the rows the advocate confirmed', () => {
+  // A row the model proposed carries the passage it was read from; a row the advocate typed carries none.
+  const PROPOSED = 'Invented passage of the source.'
+  const row = (id: string, dateText: string, status: ChronologyEntry['status'],
+    quote: string | null = null): ChronologyEntry =>
+    ({ id, date: null, dateText, event: `Invented event ${id}.`, factIds: [], annexureId: null, quote, status })
+  const listCells = (doc: CaseDocument): string[] => {
+    const section = doc.sections.find((x) => x.sectionId === 'list_of_dates')
+    const table = section?.blocks.find((b) => b.kind === 'table')
+    return table?.kind === 'table' ? table.rows.flatMap((r) => r.cells.map((c) => ('text' in c.value ? c.value.text : ''))) : []
+  }
+  const leftOut = (doc: CaseDocument) => doc.warnings.filter((w) => w.code === 'dates_not_confirmed')
+
+  it('leaves a row the model proposed out of the file, and says how many rows it left out', () => {
+    const m = fullMatter({ chronology: [row('c1', '2 of Month, 2030', 'confirmed'),
+      row('c2', '31 February 2031', 'proposed', PROPOSED)] })
+    const doc = build({ m, d: realDeps() })
+    const cells = listCells(doc)
+    expect(cells).toContain('2 of Month, 2030')
+    expect(cells).not.toContain('31 February 2031')
+    expect(cells.join('\n')).not.toContain('Invented event c2.')
+    expect(leftOut(doc)).toEqual([{ code: 'dates_not_confirmed', detail: '1' }])
+  })
+
+  it('says nothing when every row is confirmed', () => {
+    const m = fullMatter({ chronology: [row('c1', '2 of Month, 2030', 'confirmed')] })
+    const doc = build({ m, d: realDeps() })
+    expect(listCells(doc)).toContain('2 of Month, 2030')
+    expect(leftOut(doc)).toEqual([])
+  })
+
+  it('prints no list of dates at all when no row is confirmed, and still says how many were left out', () => {
+    const m = fullMatter({ chronology: [row('c1', '2 of Month, 2030', 'proposed', PROPOSED),
+      row('c2', '3 of Month, 2030', 'proposed', PROPOSED)] })
+    const doc = build({ m, d: realDeps() })
+    expect(doc.sections.some((s) => s.sectionId === 'list_of_dates')).toBe(false)
+    expect(leftOut(doc)).toEqual([{ code: 'dates_not_confirmed', detail: '2' }])
+  })
+
+  it('keeps printing a row the advocate typed by hand, and one an older draft stored with no status', () => {
+    // A row the panel adds is the advocate's own: it carries no passage from a source, so nothing holds it back, and
+    // the file prints it before any confirmation. A row an older draft holds may carry no status at all, and a file
+    // that printed it keeps printing it.
+    const typed = row('c1', '2 of Month, 2030', 'proposed')
+    const noStatus = { ...row('c2', '3 of Month, 2030', 'confirmed', PROPOSED) } as unknown as Record<string, unknown>
+    delete noStatus.status
+    const alsoNoStatus = { ...row('c3', '4 of Month, 2030', 'confirmed') } as unknown as Record<string, unknown>
+    delete alsoNoStatus.status
+    const doc = build({ m: fullMatter({ chronology: [typed, noStatus as unknown as ChronologyEntry,
+      alsoNoStatus as unknown as ChronologyEntry] }), d: realDeps() })
+    const cells = listCells(doc)
+    expect(cells).toContain('2 of Month, 2030')
+    expect(cells).toContain('3 of Month, 2030')
+    expect(cells).toContain('4 of Month, 2030')
+    expect(leftOut(doc)).toEqual([])
+  })
+
+  it('prints a proposed row as soon as the advocate confirms it', () => {
+    const proposed = row('c2', '31 February 2031', 'proposed', PROPOSED)
+    const before = build({ m: fullMatter({ chronology: [proposed] }), d: realDeps() })
+    expect(before.sections.some((x) => x.sectionId === 'list_of_dates')).toBe(false)
+    const after = build({ m: fullMatter({ chronology: [{ ...proposed, status: 'confirmed' }] }), d: realDeps() })
+    expect(listCells(after)).toContain('31 February 2031')
+    expect(leftOut(after)).toEqual([])
+  })
+
+  it('the gate reads exactly the rows the file prints', () => {
+    const m = fullMatter({ chronology: [row('c1', '2 of Month, 2030', 'confirmed'),
+      row('c2', '31 February 2031', 'proposed', PROPOSED)] })
+    const read = printedTexts(m, 'petition', tpl()).filter((p) => p.section === 'List of dates')
+    expect(read.map((p) => p.text)).toContain('2 of Month, 2030')
+    expect(read.map((p) => p.text)).not.toContain('31 February 2031')
+    expect(read.map((p) => p.text)).not.toContain('Invented event c2.')
+  })
+})
+
+// ---- point 2: an old draft keeps the earlier cases it recorded, as references -------------------------------------
+// The choice was never made, so the file states nothing about an earlier petition; the cases the record names still
+// print, one to a line, as the build before the choice printed them.
+describe('buildCaseDocument: the earlier cases an old draft recorded', () => {
+  const REFS = ['Invented Writ Petition No. 701 of 2021', 'Invented Appeal No. 402 of 2022']
+
+  it('prints the references when no choice was made, and still asks for the choice', () => {
+    const m = fullMatter({ earlierProceedingRefs: [...REFS] })
+    const doc = build({ m, d: realDeps() })
+    expect(partTexts(doc, 'earlier_proceedings')).toEqual(REFS)
+    expect(doc.warnings.filter((w) => w.code === 'earlier_petition_unset')).toEqual([{ code: 'earlier_petition_unset', detail: null }])
+  })
+
+  it('adds no sentence of its own: the template line for the opposite answer never prints', () => {
+    const m = fullMatter({ earlierProceedingRefs: [...REFS] })
+    const texts = partTexts(build({ m, d: realDeps() }), 'earlier_proceedings').join('\n')
+    expect(texts).not.toContain('No earlier petition on this cause has been filed')
+  })
+
+  it('prints them as references, so the gate reads them too', () => {
+    const m = fullMatter({ earlierProceedingRefs: [...REFS] })
+    const read = printedTexts(m, 'petition', tpl()).filter((p) => p.section === 'Earlier proceedings')
+    expect(read.map((p) => p.text)).toEqual(REFS)
+    expect(read.map((p) => p.place)).toEqual(['Earlier proceedings, row 1', 'Earlier proceedings, row 2'])
+  })
+
+  it('states nothing at all when the choice contradicts the record', () => {
+    const m = fullMatter({ earlierProceedingRefs: [...REFS], caseDetails: { earlierPetition: 'none_filed' } })
+    const doc = build({ m, d: realDeps() })
+    expect(partTexts(doc, 'earlier_proceedings')).toEqual([])
+    expect(doc.warnings.filter((w) => w.code === 'earlier_petition_conflict')).toEqual([{ code: 'earlier_petition_conflict', detail: null }])
+  })
+
+  it('keeps printing the references and the written answer when the advocate declared one', () => {
+    const m = fullMatter({ earlierProceedingRefs: [...REFS], caseDetails: { earlierPetition: 'filed' },
+      interview: [{ key: 'earlier_proceedings', answer: 'Invented written answer.', notApplicable: false, answeredAt: NOW }] })
+    expect(partTexts(build({ m, d: realDeps() }), 'earlier_proceedings')).toEqual([...REFS, 'Invented written answer.'])
   })
 })
