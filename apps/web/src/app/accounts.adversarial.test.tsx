@@ -370,6 +370,7 @@ describe("a backup of A restored in B's account", () => {
     await userEvent.upload(await screen.findByLabelText('Backup file'), file);
     await userEvent.type(screen.getByLabelText('Backup password'), PASSWORD);
     await userEvent.click(screen.getByRole('button', { name: 'Import backup' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Yes, add these drafts' }));
   };
 
   it("adds A's drafts to B's store and keeps every draft B already had", async () => {
