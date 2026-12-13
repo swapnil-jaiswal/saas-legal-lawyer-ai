@@ -5,7 +5,7 @@
 // Labels come from the real screens: the Document tab list, the section regions by their definition titles, the
 // Entry date fields by their definition labels, "Generate", "Confirm and send", the Export tab and "Download".
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { DraftRecord } from '@arzi/core/types';
 import type { MatterBodyV1, Party } from '@arzi/core/matter';
 import { DEFAULT_TEMPLATE, type CourtTemplate } from '@arzi/core/template';
@@ -29,6 +29,11 @@ vi.mock('@arzi/core/templateData', async (importOriginal) => {
   const real = await importOriginal<typeof import('@arzi/core/templateData')>();
   return real;
 });
+
+// Every test here renders the whole workspace and most of them write a real .docx and read it back: measured at 0.6–4.5 s
+// each on an idle machine, and the heaviest alone is already over the 5 s default once the processor is busy. The room
+// is for that work alone: each step below waits for the state it needs and never counts milliseconds.
+vi.setConfig({ testTimeout: 20000 });
 
 const parties: Party[] = [
   { id: 'p1', role: 'petitioner', order: 1, name: NAME_A, aliases: [], description: 'the sender' },
@@ -117,6 +122,11 @@ const goTab = async (name: string) => {
   fireEvent.click(screen.getByRole('tab', { name }));
   await tick(20);
 };
+/** The draft is read and its first screen laid out asynchronously: that first load is the slow part here, so every
+ *  test waits for the draft to be open instead of counting milliseconds that a loaded processor does not honour. */
+const opened = async (): Promise<void> => {
+  await waitFor(() => expect(screen.queryByText('Opening draft…')).toBeNull());
+};
 const bridgeZip = async (b: Blob): Promise<Uint8Array> => new Promise((resolve, reject) => {
   const reader = new FileReader();
   reader.onload = () => resolve(new Uint8Array(reader.result as ArrayBuffer));
@@ -170,7 +180,7 @@ describe('a new draft of another type, from empty to a downloaded file', () => {
     const { store, rows } = fakeStore([record({ id: 'd1', title: 'Invented notice', docType: NOTICE }, {})]);
     const f = modelFetch('The tenancy is an invented tenancy of a made-up shop.');
     mount({ store, fetchImpl: f.impl });
-    await tick(50);
+    await opened();
 
     // The Document tab list is the definition's own: one tab, named by it, and already chosen.
     await goTab('Sections');
@@ -246,7 +256,7 @@ describe('a new draft of another type, from empty to a downloaded file', () => {
     const { store } = fakeStore([record({ id: 'd1', title: 'Invented appeal', docType: APPEAL }, {})]);
     const f = modelFetch('Whether an invented question of law arises for decision.');
     mount({ store, fetchImpl: f.impl });
-    await tick(50);
+    await opened();
 
     addParty(NAME_A);
     await flushEdits();
@@ -287,7 +297,7 @@ describe('a version 1 draft', () => {
         status: 'confirmed', quote: null, createdAt: NOW }] }))]);
     const f = modelFetch('A paragraph grounded in the confirmed fact.');
     mount({ store, fetchImpl: f.impl });
-    await tick(50);
+    await opened();
 
     await goTab('Sections');
     expect(screen.getByRole('tab', { name: 'Petition' }).getAttribute('aria-selected')).toBe('true');
@@ -327,7 +337,7 @@ describe('a type this build does not know', () => {
     const body = matter({ bareFacts: 'Text saved by a later version.' , docTypeId: UNKNOWN });
     const { store, rows } = fakeStore([record({ id: 'd1', title: 'Invented later filing', docType: UNKNOWN }, body)]);
     mount({ store, fetchImpl: modelFetch('unused').impl });
-    await tick(50);
+    await opened();
 
     expect(screen.getByRole('alert').textContent).toContain(UNKNOWN);
     expect(screen.queryByRole('tablist', { name: 'Workspace' })).toBeNull();
@@ -347,7 +357,7 @@ describe('a model that has no prompt for the type', () => {
     const impl = (async () => new Response(JSON.stringify({ error: { code: 'not_configured', message: plain } }),
       { status: 503, headers: { 'content-type': 'application/json' } })) as unknown as typeof fetch;
     mount({ store, fetchImpl: impl });
-    await tick(50);
+    await opened();
     addParty(NAME_A);
     await flushEdits();
     await goTab('Sections');
@@ -373,7 +383,7 @@ describe('the account the draft was opened with', () => {
     const f = modelFetch('This must never arrive.');
     const before = structuredClone(rows.get('d1'));
     mount({ store, fetchImpl: f.impl, token: tokenFor('sub-0002'), accountKey: 'sub-0001' });
-    await tick(50);
+    await opened();
     await goTab('Sections');
     fireEvent.click(within(screen.getByRole('region', { name: 'Subject of the notice' })).getByRole('button', { name: 'Generate' }));
     await screen.findByRole('region', { name: 'What will be sent' });
@@ -394,7 +404,7 @@ describe('the interface language of an open draft', () => {
     const { store } = fakeStore([record({ id: 'd1', title: 'Invented notice', docType: NOTICE }, matter())]);
     const f = modelFetch('unused');
     const r = render(view({ store, fetchImpl: f.impl, uiLang: 'en' }));
-    await tick(50);
+    await opened();
     expect(screen.getByText('Not yet confirmed')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Dates this document type asks for' })).toBeInTheDocument();
 
@@ -412,7 +422,7 @@ describe('a record that names its type only in its body', () => {
     const body = matter({ bareFacts: 'Text saved by a later version.', docTypeId: UNKNOWN });
     const { store, rows } = fakeStore([record({ id: 'd1', title: 'Invented later filing' }, body)]);
     mount({ store, fetchImpl: modelFetch('unused').impl });
-    await tick(50);
+    await opened();
 
     expect(screen.getByRole('alert').textContent).toContain(UNKNOWN);
     // No tabs at all: a tab that points at a panel nothing renders is worse than no tab.
@@ -429,6 +439,7 @@ describe('a draft of an unknown type with nothing in it yet', () => {
   it('is never written to, not even when it closes', async () => {
     const { store, rows } = fakeStore([record({ id: 'd1', title: 'Invented later filing', docType: UNKNOWN }, {})]);
     const view = mount({ store, fetchImpl: modelFetch('unused').impl });
+    await opened();
     await tick(600);
     view.unmount();
     await settle();
@@ -460,7 +471,7 @@ describe('the tracker fields of a draft', () => {
     });
 
     mount({ store, fetchImpl: modelFetch('unused').impl });
-    await tick(50);
+    await opened();
     fireEvent.change(screen.getByLabelText('Court'), { target: { value: FIRST } });
     await flushEdits();
     fireEvent.change(screen.getByLabelText('Court'), { target: { value: SECOND } });
@@ -479,7 +490,7 @@ describe('the file of a draft written in Hindi', () => {
     const hindi = fakeStore([record({ id: 'd1', title: 'Invented Hindi writ' },
       matter({ bareFacts: 'An invented tenancy.', draftLanguage: 'hi', draftNumerals: 'devanagari' }))]);
     mount({ store: hindi.store, fetchImpl: modelFetch('unused').impl });
-    await tick(50);
+    await opened();
     await goTab('Export');
     await clickDownload();
     expect(saved).toHaveLength(1);
@@ -492,7 +503,7 @@ describe('the file of a draft written in Hindi', () => {
     const english = fakeStore([record({ id: 'd1', title: 'Invented English writ' },
       matter({ bareFacts: 'An invented tenancy.' }))]);
     mount({ store: english.store, fetchImpl: modelFetch('unused').impl });
-    await tick(50);
+    await opened();
     await goTab('Export');
     await clickDownload();
     expect(saved).toHaveLength(2);
