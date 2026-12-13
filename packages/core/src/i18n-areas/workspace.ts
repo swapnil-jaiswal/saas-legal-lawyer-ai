@@ -112,8 +112,8 @@ export const workspaceWords: UiCatalogue = {
   },
   'workspace.msg.section_drafted': { en: 'The section was drafted. Read it before you approve it.', hi: 'खंड तैयार हो गया। स्वीकृति देने से पहले उसे पढ़ लें।' },
   'workspace.msg.section_drafted_stale': {
-    en: 'The section was drafted, but the facts or the parties changed meanwhile. Check it, or draft it again.',
-    hi: 'खंड तैयार हुआ, पर इस बीच तथ्य या पक्ष बदल गए। उसे जाँच लें, या फिर से तैयार करें।',
+    en: 'The section was drafted, but what it was drafted from changed meanwhile. Check it, or draft it again.',
+    hi: 'खंड तैयार हुआ, पर इस बीच वह सामग्री बदल गई जिससे वह बना था। उसे जाँच लें, या फिर से तैयार करें।',
   },
   'workspace.msg.section_nothing_new': {
     en: 'Nothing new came back, so the section is as it was.',
