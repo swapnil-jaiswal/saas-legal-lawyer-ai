@@ -577,3 +577,55 @@ describe('enforceGrounding Hindi dates', () => {
     }
   })
 })
+
+// ---- A two-digit year after a Hindi date is read exactly as the English one ---------------------------------------
+
+describe('enforceGrounding a two-digit year after a Hindi date', () => {
+  const UNSUPPORTED = [{ paragraphId: 'p1', reason: 'unsupported_date' }]
+  const draftFor = async (fact: string, text: string) => {
+    const g = await load()
+    return g.enforceGrounding(out([{ id: 'p1', text, factIds: ['f1'] }]), ctx({ facts: new Map([['f1', fact]]) }))
+  }
+
+  it('reads १३ अक्टूबर ३१ as the year 2031, as the English twin is read', async () => {
+    const fact = 'The order is dated 13 October 2026.'
+    const HINDI = ['आदेश १३ अक्टूबर ३१ को पारित हुआ।', 'आदेश १३ अक्टूबर ईस्वी सन् ३१ को पारित हुआ।',
+      'आदेश १३ अक्टूबर सन् ३१ को पारित हुआ।', 'आदेश १३ अक्टूबर ३१।']
+    for (const text of HINDI) {
+      expect({ text, dropped: (await draftFor(fact, text)).dropped }).toEqual({ text, dropped: UNSUPPORTED })
+    }
+    // The English twin of every one of them: a year the fact does not carry.
+    for (const text of ['It was passed on 13 October 31.', 'It was passed on 13 Oct. 31.']) {
+      expect({ text, dropped: (await draftFor(fact, text)).dropped }).toEqual({ text, dropped: UNSUPPORTED })
+    }
+    // A fact that does carry that year keeps the same paragraph, in either script.
+    const later = 'The order is dated 13 October 2031.'
+    for (const text of ['आदेश १३ अक्टूबर ३१ को पारित हुआ।', 'आदेश १३ अक्टूबर ईस्वी सन् ३१ को पारित हुआ।',
+      'आदेश १३ अक्टूबर सन् ३१ को पारित हुआ।', 'It was passed on 13 October 31.']) {
+      expect({ text, kept: (await draftFor(later, text)).dropped }).toEqual({ text, kept: [] })
+    }
+  })
+
+  it('reads a two-digit year before 70 as the last century, as the English one is read', async () => {
+    const fact = 'The order is dated 13 October 1998.'
+    for (const text of ['आदेश १३ अक्टूबर ९८ को पारित हुआ।', 'It was passed on 13 October 98.']) {
+      expect({ text, kept: (await draftFor(fact, text)).dropped }).toEqual({ text, kept: [] })
+    }
+    for (const text of ['आदेश १३ अक्टूबर ९८ को पारित हुआ।', 'It was passed on 13 October 98.']) {
+      expect({ text, refused: (await draftFor('The order is dated 13 October 2098.', text)).dropped })
+        .toEqual({ text, refused: UNSUPPORTED })
+    }
+  })
+
+  it.each(['१३ अक्टूबर ३१ लोग आए।', '१३ अक्टूबर, ४५ लोग आए।', '13 अक्टूबर, 14 अक्टूबर और 15 अक्टूबर को सुनवाई हुई।',
+    '13 अक्टूबर 14 अक्टूबर को सुनवाई हुई।', 'आदेश 13 अक्टूबर 10 बजे पारित हुआ।', 'सुनवाई १३ अक्टूबर १०:३० बजे हुई।',
+    'सुनवाई १३ अक्टूबर १०.३० बजे हुई।', '13 अक्टूबर 15 दिन बाद नोटिस भेजा।', '१३ अक्टूबर, २० गवाह उपस्थित हुए।',
+    '13 अक्टूबर, 14 को सुनवाई हुई।', '13 अक्टूबर 10 से 12 बजे तक सुनवाई हुई।'])('reads no year in "%s"', async (text) => {
+    const fact = 'The hearings were on 13 October 2026, 14 October 2026 and 15 October 2026.'
+    expect((await draftFor(fact, text)).dropped).toEqual([])
+  })
+
+  it.each(['ईस्वी सन् 2027', 'ईसवी 2027', 'ई० 2027', 'सन. 2027', 'सन्\u200d 2027', 'सन् २७'])('reads the year after "%s"', async (year) => {
+    expect((await draftFor('The order is dated 13 October 2026.', `आदेश 13 अक्टूबर ${year} को पारित हुआ।`)).dropped).toEqual(UNSUPPORTED)
+  })
+})

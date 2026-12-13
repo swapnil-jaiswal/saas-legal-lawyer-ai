@@ -1005,3 +1005,208 @@ describe('findCitations: a citation typed in Hindi', () => {
     expect(r.text).toBe(`याची ने ${REMOVED} का हवाला दिया।`)
   })
 })
+
+// ---- Version 1.5.1, piece F1: the spaced spelling of a Hindi reporter, the short form that is also an ordinary
+// abbreviation, and a citation whose parts stand in either script. ----
+
+// Every Hindi reporter the file knows: its joined name, its letters spaced, and a full stop and a space between its
+// letters. A name carries no year and no page, so it is a word, never a citation.
+const spacedHindiNames = (): [string, string, string][] => [
+  ['सीआरआईएलजे', 'सी आर आई एल जे', 'सी. आर. आई. एल. जे.'],
+  ['एससीसी', 'एस सी सी', 'एस. सी. सी.'],
+  ['एससीआर', 'एस सी आर', 'एस. सी. आर.'],
+  ['एआईआर', 'ए आई आर', 'ए. आई. आर.'],
+  ['आईएलआर', 'आई एल आर', 'आई. एल. आर.'],
+  ['एससी', 'एस सी', 'एस. सी.'],
+]
+
+describe('findCitations: a Hindi reporter with its letters spaced', () => {
+  const year = 2031
+  const volume = 4
+  const page = 912
+
+  it('names every Hindi reporter the file knows', () => {
+    expect(spacedHindiNames().map(([name]) => name)).toEqual(
+      ['सीआरआईएलजे', 'एससीसी', 'एससीआर', 'एआईआर', 'आईएलआर', 'एससी'])
+  })
+
+  // A certain reporter stands beside a year in English too, so its Hindi name is read in every year-first form the
+  // file already reads: a round-bracketed year, a square-bracketed year, and a bare year with a bracketed volume.
+  const certainNames = (): [string, string, string][] => spacedHindiNames().filter(([name]) => name !== 'एससी')
+
+  it.each(certainNames())('reads %s with its letters spaced, in every year-first form', (_name, spaced, dotted) => {
+    for (const citation of [`(${year}) ${volume} ${spaced} ${page}`, `[${year}] ${volume} ${spaced} ${page}`,
+      `${year} (${volume}) ${spaced} ${page}`, `(${year}) ${volume} ${dotted} ${page}`,
+      `[${year}] ${volume} ${dotted} ${page}`, `${year} (${volume}) ${spaced.replace(/ /g, '  ')} ${page}`]) {
+      const text = `इस निर्णय में ${citation} पर भरोसा किया गया है।`
+      expect(findCitations(text).map((match) => match.text), citation).toEqual([citation])
+      expect(stripUnlisted(text, [], []).text, citation).toBe(`इस निर्णय में ${REMOVED} पर भरोसा किया गया है।`)
+    }
+  })
+
+  it.each([['एआईआर', 'ए आई आर', 'ए. आई. आर.'], ['आईएलआर', 'आई एल आर', 'आई. एल. आर.']])(
+    'reads the spaced %s as the opener of a citation', (_name, spaced, dotted) => {
+      for (const opener of [spaced, dotted]) for (const citation of [`${opener} ${year} ${volume} एस सी सी ${page}`,
+        `${opener} (${year}) ${volume} एस सी सी ${page}`]) {
+        const text = `देखिए ${citation} आगे।`
+        expect(findCitations(text).map((match) => match.text), citation).toEqual([citation])
+        expect(stripUnlisted(text, [], []).text, citation).toBe(`देखिए ${REMOVED} आगे।`)
+      }
+    })
+
+  it('reads the joined and the dotted spellings exactly as before', () => {
+    for (const citation of [`(${year}) ${volume} एससीसी ${page}`, `(${year}) ${volume} एस.सी.सी. ${page}`,
+      `[${year}] ${volume} एस.सी.आर. ${page}`]) {
+      expect(findCitations(`देखिए ${citation} आगे।`).map((match) => match.text), citation).toEqual([citation])
+    }
+  })
+
+  it('reads a spaced name only where a year and a page stand around it', () => {
+    for (const text of ['विद्वान अधिवक्ता ने एस सी सी का उल्लेख किया।', 'धारा ४५ और एस सी सी लागू है।',
+      'एस. सी. सी. और एस. सी. आर. की प्रतियाँ रखी गईं।'])
+      expect(stripAll(text), text).toEqual({ text, removed: 0, blocking: 0 })
+  })
+})
+
+// The short form that is also an ordinary abbreviation is read exactly where its English twin is read, and nowhere
+// else. Both sides are asserted in one row, so the two rules cannot drift apart.
+describe('findCitations: the Hindi short form is read as the English short form is', () => {
+  const pairs = (): [string, string, string, number][] => [
+    ['a bare year', '2031 SC 456', dev('२०३१ एससी ४५६'), 0],
+    ['a bare year, dotted', '2031 SC 456', dev('२०३१ एस.सी. ४५६'), 0],
+    ['a bare year, spaced', '2031 SC 456', dev('२०३१ एस सी ४५६'), 0],
+    ['a square-bracketed year and a volume', '[2031] 4 SC 456', dev('[२०३१] ४ एससी ४५६'), 0],
+    ['a round-bracketed year and a volume', '(2031) 4 SC 456', dev('(२०३१) ४ एससी ४५६'), 0],
+    ['a bare year and a bracketed volume', '2031 (4) SC 456', dev('२०३१ (४) एससी ४५६'), 0],
+    ['an AIR citation', air(2031, 'SC', 456), dev(`एआईआर ${2031} एससी ${456}`), 1],
+  ]
+
+  it.each(pairs())('agrees with the English twin: %s', (_form, english, hindi, read) => {
+    expect(findCitations(english), english).toHaveLength(read)
+    expect(findCitations(hindi), hindi).toHaveLength(read)
+    for (const text of [english, hindi]) expect(stripUnlisted(text, [], []).blocking, text).toBe(read)
+  })
+
+  it('keeps the sentence of the brief in each writing of the short form', () => {
+    for (const sentence of ['वर्ष २०२६ एससी १० छात्रों को छात्रवृत्ति मिली।',
+      'वर्ष २०२६ एस.सी. १० छात्रों को छात्रवृत्ति मिली।', 'वर्ष २०२६ एस सी १० छात्रों को छात्रवृत्ति मिली।',
+      'In 2026 SC 10 students were given the scholarship.'])
+      expect(stripAll(sentence), sentence).toEqual({ text: sentence, removed: 0, blocking: 0 })
+  })
+
+  it('still reads a real citation that carries the short form beside a certain report', () => {
+    for (const citation of [air(2031, 'SC', 456), dev(`एआईआर ${2031} एससी ${456}`),
+      `[2031] ${4} SCC ${456}`, dev('[२०३१] ४ एससीआर ४५६')])
+      expect(stripUnlisted(`देखिए ${citation} आगे।`, [], []).text, citation).toBe(`देखिए ${REMOVED} आगे।`)
+  })
+})
+
+// A citation whose parts stand in either script is one span, from its first part to its last, however many times the
+// script changes inside it.
+describe('findCitations: a citation mixed of Devanagari and Latin', () => {
+  const mixed = (): string[] => [
+    `AIR ${dev('1987')} एस.सी. ${dev('123')}`,
+    `AIR 2035 एस.सी. 456`,
+    `एआईआर 2035 SC 456`,
+    `AIR 2031 एस सी 456`,
+    `AIR 2031 एस.सी.सी. 456`,
+    `एआईआर ${dev('1987')} एससी ${dev('123')}`,
+  ]
+
+  it.each(mixed())('reads %s as one span and removes it whole', (citation) => {
+    const text = `इस निर्णय में ${citation} पर भरोसा किया गया है।`
+    const found = findCitations(text)
+    expect(found.map((match) => match.text), citation).toEqual([citation])
+    expect(text.slice(found[0]!.start, found[0]!.end), citation).toBe(citation)
+    expect(stripUnlisted(text, [], []).text, citation).toBe(`इस निर्णय में ${REMOVED} पर भरोसा किया गया है।`)
+    expect(blockUnlisted(text, []).blocked, citation).toHaveLength(1)
+  })
+})
+
+// The table the brief asks for: twenty-four citations, in the writings an advocate really types, each read whole and
+// removed whole, and twenty-two ordinary sentences, in Hindi and English, that lose no word.
+const readWhole = (): [string, string][] => {
+  const year = 2031
+  const volume = 4
+  const page = 912
+  const rows: [string, string][] = []
+  for (const [name, spaced, dotted] of spacedHindiNames().slice(0, 3)) {
+    rows.push([`the spaced name of ${name} with a round-bracketed year`, `(${year}) ${volume} ${spaced} ${page}`])
+    rows.push([`the spaced name of ${name} with a square-bracketed year`, `[${year}] ${volume} ${spaced} ${page}`])
+    rows.push([`the dotted name of ${name} with a bare year and a bracketed volume`, `${year} (${volume}) ${dotted} ${page}`])
+  }
+  rows.push(
+    ['a spaced AIR opener', `ए आई आर ${year} ${volume} एस सी सी ${page}`],
+    ['a spaced AIR opener in dotted letters', `ए. आई. आर. ${year} एस सी ${page}`],
+    ['a spaced ILR opener', `आई एल आर (${year}) ${volume} एस सी सी ${page}`],
+    ['a Devanagari year opening a Latin AIR citation', `AIR ${dev(String(year))} SC ${dev(String(page))}`],
+    ['a Devanagari year opening a Hindi AIR citation', `एआईआर ${dev(String(year))} एससी ${dev(String(page))}`],
+    ['a Latin AIR citation with a Devanagari year and a Hindi reporter', `AIR ${dev('1987')} एस.सी. ${dev('123')}`],
+    ['a Latin AIR citation with a Hindi reporter', 'AIR 2035 एस.सी. 456'],
+    ['a Hindi AIR citation with a Latin reporter', 'एआईआर 2035 SC 456'],
+    ['a Latin AIR citation with a spaced Hindi reporter', 'AIR 2031 एस सी 456'],
+    ['a Latin AIR citation with a dotted Hindi reporter', 'AIR 2031 एस.सी.सी. 456'],
+    ['a Latin AIR citation with a Latin reporter', air(2031, 'SC', 456)],
+    ['a Devanagari year with a Latin AIR citation', `AIR ${dev('1999')} SC ${dev('77')}`],
+    ['a square-bracketed Devanagari year with a spaced reporter', `[${dev('2034')}] 5 एस सी सी 88`],
+    ['a square-bracketed year with the letters dotted and spaced', `[${2032}] ${6} एस. सी. सी. ${55}`],
+    ['an all-Devanagari citation with a spaced reporter', dev(`२०३१ (४) एस सी आर ९१२`)],
+  )
+  return rows
+}
+
+const ordinarySentences = (): string[] => [
+  'वर्ष २०२६ एससी १० छात्रों को छात्रवृत्ति मिली।',
+  'वर्ष २०२६ एस.सी. १० छात्रों को छात्रवृत्ति मिली।',
+  'वर्ष २०२६ एस सी १० छात्रों को छात्रवृत्ति मिली।',
+  'इस वर्ष २०२६ में एसटी वर्ग के १२ छात्रों ने प्रवेश लिया।',
+  'आरक्षण में ओबीसी को २७ प्रतिशत स्थान दिया गया है।',
+  'याची १५ अगस्त २०२६ को एससी प्रमाण पत्र लेकर आया।',
+  'सूची में ४५ एससी और १२ एसटी पद रिक्त हैं।',
+  'ओबीसी सूची में २०२६ की कुल ८००० रिक्तियाँ सम्मिलित हैं।',
+  'विद्वान अधिवक्ता ने एस सी सी का उल्लेख किया।',
+  'धारा ४५ और एस सी सी लागू है।',
+  'एस.सी.आर. और एस सी आर की प्रतियाँ न्यायालय में रखी गईं।',
+  'प्रतिवादी ने २०२५ में एसटी प्रमाण पत्र प्रस्तुत किया।',
+  'In 2026 SC 10 students were given the scholarship.',
+  'In 2026, 10 SC students were given the scholarship.',
+  'The 2026 list has 45 ST and 12 SC vacancies.',
+  'In 2025 OBC candidates were given 27 per cent reservation.',
+  'The appellant belongs to the Scheduled Caste category and joined in 2024.',
+  'Section 45 of the Act was applied to SC and ST candidates in 2026.',
+  'The welfare scheme of 2026 covers OBC families with an income below Rs. 1,50,000.',
+  'In 2026 ST 12 students attended the camp.',
+  'The report of 2027 counts 450 SC households in the village.',
+  'Under the rules of 2025 an OBC certificate is needed for the post.',
+]
+
+describe('findCitations: twenty-four citations of either script are read whole', () => {
+  it('holds at least twenty-four rows', () => expect(readWhole().length).toBeGreaterThanOrEqual(24))
+
+  it.each(readWhole())('reads %s whole', (_name, citation) => {
+    const text = `इस निर्णय में ${citation} पर भरोसा किया गया है।`
+    const found = findCitations(text)
+    expect(found.map((match) => match.text), citation).toEqual([citation])
+    expect(text.slice(found[0]!.start, found[0]!.end), citation).toBe(citation)
+    expect(stripUnlisted(text, [], []).text, citation).toBe(`इस निर्णय में ${REMOVED} पर भरोसा किया गया है।`)
+  })
+})
+
+describe('stripUnlisted: twenty-two ordinary sentences of either script keep every word', () => {
+  it('holds at least twenty-two sentences', () => expect(ordinarySentences().length).toBeGreaterThanOrEqual(22))
+
+  it.each(ordinarySentences())('keeps every word of "%s"', (text) => {
+    expect(stripAll(text)).toEqual({ text, removed: 0, blocking: 0 })
+    expect(blockUnlisted(text, [])).toEqual({ blocked: [] })
+  })
+})
+
+describe('findings of the second look at the Hindi citations', () => {
+  it.each(['A.I.R. 1987 एस.सी. 123', 'A. I. R. 1987 SC 123', 'A.I.R. 1987 S.C. 123', 'I.L.R. (2031) 4 ABC 12'])('reads %s whole', (citation) => {
+    expect(findCitations(`See ${citation} again.`).map((match) => match.text)).toEqual([citation])
+  })
+  it.each(['दिनांक 1 जून 2026 ए आई आर 10 बजे से समाचार प्रसारित करेगा।', 'वर्ष 2026 एआईआर 10:30 बजे प्रसारित करेगा।',
+    'वर्ष 2026 ए.आई.आर. 45 मिनट का कार्यक्रम देगा।'])('keeps every word of "%s"', (text) => {
+    expect(stripUnlisted(text, [], []).text).toBe(text)
+  })
+})

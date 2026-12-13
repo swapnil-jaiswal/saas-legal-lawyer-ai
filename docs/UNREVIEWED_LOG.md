@@ -23,7 +23,7 @@ Pull requests that merged with two of the three reviews, because the third revie
 | 2026-12-13 | 17: Hindi screens, page settings, points before filing | d5f724a..d02d75c | 459ed7c |
 | 2026-12-13 | 19: fixes of the third review's 14 findings | 459ed7c..0c64596 | d7261d8 |
 | 2026-12-13 | 20: one date form and setup notes | d7261d8..ca5dd71 | 4ce7bde |
-| 2026-12-13 | 21: last round of version 1.5 | 662c72d..head of pull request 21 | the merge of pull request 21 |
+| 2026-12-13 | 21: last round of version 1.5 | 662c72d..8050c9b | 8336dee |
 
 The combined review of pull requests 7, 8 and 12 ran on 2026-12-13 at 0f360ad, in three parts. It asked for changes in all three parts (18 findings). The fixes are in pull request 14. The same reviewer looked at the first rounds of pull request 14 and its findings were fixed there. Its last look, at 4ac047b, did not complete because its usage limit was reached. The other two reviewers approved 4ac047b.
 
@@ -31,4 +31,4 @@ Status: the third review of pull requests 13, 15, 16 and 17 and of the last roun
 
 Status, later on 2026-12-13: the third reviewer was still at its usage limit when its look at 459ed7c..0c64596 was started again, so that look is pending, and so is its look at pull requests 20 and 21. Each range gets that review when the limit resets, and any finding is fixed in a follow-up.
 
-Status, evening of 2026-12-13: the limit reset and the third reviewer looked at pull requests 19, 20 and 21. It had no findings on pull request 20. It asked for changes in pull request 19; those fixes go into the follow-up, version 1.5.1. It looked at pull request 21 at 80344d6, 3aedc43 and 662c72d and its findings are fixed in pull request 21. Its limit was reached again before its look at the last round, 662c72d..head of pull request 21, so that one is pending. The other two reviewers approved it.
+Status, evening of 2026-12-13: the limit reset and the third reviewer looked at pull requests 19, 20 and 21. It had no findings on pull request 20. It asked for changes in pull request 19; those fixes go into the follow-up, version 1.5.1. It looked at pull request 21 at 80344d6, 3aedc43 and 662c72d and its findings are fixed in pull request 21. Its limit was reached again before its look at the last round, 662c72d..8050c9b, so that one is pending. The other two reviewers approved it.

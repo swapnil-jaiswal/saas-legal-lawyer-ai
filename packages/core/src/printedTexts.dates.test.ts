@@ -2,6 +2,8 @@
 // advocate entered for this document type. Nothing here computes a period from a date and nothing prints one.
 import { describe, expect, it } from 'vitest'
 import { asciiDigits, holdsWrittenDate } from './printedTexts'
+import { enforceGrounding } from './grounding'
+import type { EnforceGroundingFn } from './signatures'
 import type { IsoDate } from './types'
 
 const DATE = '2026-10-13' as IsoDate
@@ -29,6 +31,19 @@ const HELD = [
   'दिनांक १३/१०/२०२६ को।',
   'दिनांक २०२६-१०-१३ को।',
   'दिनांक १३ अक्टूबर 2026 को।',
+]
+
+// The spellings a formal Hindi date is written with: the era word before the year, its usual short forms, and the
+// abbreviation after the year. The gate and grounding must read one set, so each row is put to both below.
+const HINDI_EPOCH: readonly { form: string; right: string; wrong: string }[] = [
+  { form: 'no era word', right: 'दिनांक १३ अक्टूबर २०२६ को।', wrong: 'दिनांक १३ अक्टूबर २०२७ को।' },
+  { form: 'सन् before the year', right: 'दिनांक १३ अक्टूबर सन् २०२६ को।', wrong: 'दिनांक १३ अक्टूबर सन् २०२७ को।' },
+  { form: 'सन before the year', right: 'दिनांक १३ अक्टूबर सन २०२६ को।', wrong: 'दिनांक १३ अक्टूबर सन २०२७ को।' },
+  { form: 'ई. before the year', right: 'दिनांक १३ अक्टूबर ई. २०२६ को।', wrong: 'दिनांक १३ अक्टूबर ई. २०२७ को।' },
+  { form: 'ईस्वी before the year', right: 'दिनांक १३ अक्टूबर ईस्वी २०२६ को।', wrong: 'दिनांक १३ अक्टूबर ईस्वी २०२७ को।' },
+  { form: 'ई. after the year', right: 'दिनांक १३ अक्टूबर २०२६ ई. को।', wrong: 'दिनांक १३ अक्टूबर २०२७ ई. को।' },
+  { form: 'a comma before the year', right: 'दिनांक १३ अक्टूबर, २०२६ को।', wrong: 'दिनांक १३ अक्टूबर, २०२७ को।' },
+  { form: 'Latin digits with सन्', right: 'दिनांक 13 अक्टूबर सन् 2026 को।', wrong: 'दिनांक 13 अक्टूबर सन् 2027 को।' },
 ]
 // Wording that states some other date, or no whole date: the reader must not answer for it.
 const NOT_HELD = [
@@ -83,5 +98,27 @@ describe('asciiDigits', () => {
     expect(asciiDigits('दिनांक १३.१०.२०२६')).toBe('दिनांक 13.10.2026')
     expect(asciiDigits('Annexure No. 2')).toBe('Annexure No. 2')
     expect(asciiDigits('अनुलग्नक क')).toBe('अनुलग्नक क')
+  })
+})
+
+// ---- One table, two readers --------------------------------------------------------------------------------------
+// The gate's reader and grounding's reader must read one set of spellings. A spelling grounding reads and the gate
+// does not is a false warning before a download; a spelling the gate reads and grounding does not would be a date
+// quietly gone from a draft. Each row is therefore put to both, and the year is changed in the same spelling.
+describe('the Hindi spellings of a date, read by the gate and by grounding alike', () => {
+  const FACT = 'The order is dated 13 October 2026.'
+  const UNSUPPORTED = [{ paragraphId: 'p1', reason: 'unsupported_date' }]
+  const context: Parameters<EnforceGroundingFn>[1] = {
+    sectionId: 'facts', requiresFacts: true, facts: new Map([['f1', FACT]]), knownTokens: new Set(['[[PARTY_1]]']),
+    existingIds: new Set(['p1']), now: '2030-02-01T10:00:00Z', newId: () => 'id-1',
+  }
+  const dropped = (text: string) =>
+    enforceGrounding({ paragraphs: [{ id: 'p1', text, factIds: ['f1'] }], questions: [] }, context).dropped
+
+  it.each(HINDI_EPOCH)('reads $form, and no other year in it', ({ right, wrong }) => {
+    expect({ right, read: holdsWrittenDate(right, DATE) }).toEqual({ right, read: true })
+    expect({ right, dropped: dropped(right) }).toEqual({ right, dropped: [] })
+    expect({ wrong, read: holdsWrittenDate(wrong, DATE) }).toEqual({ wrong, read: false })
+    expect({ wrong, dropped: dropped(wrong) }).toEqual({ wrong, dropped: UNSUPPORTED })
   })
 })
