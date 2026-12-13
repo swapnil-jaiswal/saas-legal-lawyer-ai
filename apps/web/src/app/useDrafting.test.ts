@@ -262,6 +262,34 @@ describe('useDrafting: what came of a call is said in words (D3)', () => {
     expect(t.result.current.status).toBe('3 facts and 2 dates were added. Open the Entry tab to check them.');
   });
 
+  it('counts only what is new when the matter holds facts and dates already', async () => {
+    const before = sent({ facts: [fact('f1'), fact('f2')], chronology: [date('c1')] });
+    const t = setup({ matter: before });
+    await act(async () => { void t.result.current.extract(); });
+    await act(async () => { t.extractCall.resolve({ ok: true, usage, addedQuestions: 0,
+      matter: { ...before, facts: [...before.facts, fact('f3')], chronology: [...before.chronology, date('c2')] } }); });
+    expect(t.result.current.status).toBe('1 fact and 1 date were added. Open the Entry tab to check them.');
+  });
+
+  it('does not say drafted when the same words come back, and says so when the facts moved', async () => {
+    const stored = { sectionId: 'facts' as const, status: 'drafted' as const, currentRev: 1, staleBecause: null,
+      revisions: [revision(1, 'p1', 'A drafted paragraph.')] };
+    const answerOf = (text: string): MatterBodyV1 => ({ ...sent(), sections: { facts: { ...stored, currentRev: 2,
+      revisions: [...stored.revisions, revision(2, 'p1', text)] } } });
+    const run = async (text: string, meanwhile?: MatterBodyV1) => {
+      const t = setup({ matter: sent({ sections: { facts: stored } }) });
+      act(() => t.result.current.generate('facts'));
+      await act(async () => { void t.result.current.confirmSend(); });
+      if (meanwhile !== undefined) await act(async () => { t.type(meanwhile); });
+      await act(async () => { t.sectionCall.resolve({ ok: true, usage, addedQuestions: 0, matter: answerOf(text) }); });
+      return t.result.current.status;
+    };
+    expect(await run('A drafted paragraph.')).toMatch(/^Nothing new came back/);
+    expect(await run('Another paragraph.')).toBe('The section was drafted. Read it before you approve it.');
+    expect(await run('Another paragraph.', sent({ facts: [fact('f9')], sections: { facts: stored } })))
+      .toMatch(/changed meanwhile/);
+  });
+
   it('says one fact in the singular', async () => {
     const t = await afterExtract(sent({ facts: [fact('f1')] }));
     expect(t.result.current.status).toBe('1 fact was added. Open the Entry tab to check it.');

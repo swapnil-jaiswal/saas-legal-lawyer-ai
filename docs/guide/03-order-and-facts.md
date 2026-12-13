@@ -18,7 +18,7 @@ Type, or paste, and carry on. There is no save button. The word "Saving…" show
 - Short lines, in the order things happened.
 - The names as they appear in the register.
 
-The app reads these two boxes to draft the sections. A gap in them becomes a question to you, not a sentence in the draft. It also never writes a step of the history you did not give it.
+The app reads these two boxes to draft the sections. A gap in them becomes a question to you, not a sentence in the draft. It is told not to write a step of the history you did not give, so read the list of dates against your papers.
 
 ## Bringing the text in from a file
 

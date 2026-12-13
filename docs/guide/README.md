@@ -55,9 +55,7 @@ The two files beside these pages are tests, and they are as much a part of the g
 
 `wording.test.ts` holds the guide to the house rules: short sentences, made-up names only, and not one citation, address or number that the privacy check would refuse.
 
-Both are plain test files for the repository's test runner. That runner reads the folders its own settings name, and this folder is not one of them yet. The owner has one line to add there, and then the two files run with the rest:
-
-    include: ['docs/guide/**/*.test.ts']
+Both run with the rest of the tests, so a label that changes in the app fails here until the page is put right.
 
 ## Where this guide stops
 

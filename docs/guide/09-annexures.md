@@ -52,6 +52,6 @@ The list belongs to the office, not to you. A line you cannot answer is a questi
 
 A gap in the annexure check is a warning to read. It does not stop the download. The block that stops a file comes from an unconfirmed citation, a sworn paragraph with no basis, a half done import or a format that cannot be read.
 
-A filing with a missing annexure is refused at the counter, so read the panel before you download.
+A missing annexure can cost you a trip to the registry, so read the panel before you download.
 
 Next: [the Word file and what to check in Word](10-the-word-file.md).

@@ -20,23 +20,25 @@ The app shows and asks. It does not choose.
 
 Where the app is unsure it asks a question. A question is never a decision.
 
-## It never invents
+## What it is held back from inventing
 
-- No fact you did not give it. A gap becomes a question.
-- No step in the history. The list of dates is built from what you typed.
-- No contents of an annexure. A scanned page is a line in the list, not text.
-- No sworn statement on a basis you did not set.
-- No citation. A citation that is on no list blocks the download.
+The drafting step is told to use only your facts, and the app checks its answer. The check can miss something, so compare every fact, date and name with what you gave.
 
-The drafting step writes words from the matter in front of it. It does not go looking for facts, and it does not fill a blank with something plausible.
+- A fact you did not give. A gap should become a question.
+- A step in the history. The list of dates is built from what you typed and what you confirmed.
+- The contents of an annexure. A scanned page is a line in the list, not text.
+- The basis of a sworn statement. Only you set it.
+- A citation. One that is not on your list is taken out of the drafted text and becomes a question. One that you type yourself blocks the download until it is on the list and confirmed.
 
-## It never sends a name
+The drafting step works from the matter in front of it and does not look anything up.
 
-The names in the register are masked in your browser before any text leaves it. The tokens are put back here.
+## It hides the names in the register
+
+The names and aliases in the register are masked in your browser before any text leaves it. The tokens are put back here. A person who is not in the register, or a form of a name that is not there, is not hidden.
 
 That is not a promise on trust. The "Preview" tab shows the exact text that would go, and you can read it word for word.
 
-If a name is still visible the app refuses the send, with "A real name is still in the text. Mask every name before you send this.".
+If a name from the register is still visible the app refuses the send, with "A real name is still in the text. Mask every name before you send this.".
 
 ## It never recalls case law
 

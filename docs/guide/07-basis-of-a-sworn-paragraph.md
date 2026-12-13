@@ -16,7 +16,7 @@ The box starts as "Not set" and offers three values.
 
 - "Personal knowledge": the deponent knows the fact from their own knowledge.
 - "Records": the fact comes from a record the deponent has seen, such as the order or a receipt.
-- "Legal advice": the statement is what the deponent is advised, as a pleader's statement usually is.
+- "Legal advice": the statement rests on advice the deponent was given.
 
 Choose the one that is true for that paragraph. The app does not choose for you, and it does not turn a "Not set" into a guess.
 

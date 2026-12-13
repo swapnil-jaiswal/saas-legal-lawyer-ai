@@ -1,6 +1,6 @@
 # The list to read before you sign
 
-One page, seventeen lines. Read it with the file open in front of you, before your signature goes on it.
+One page, nineteen lines. Read it with the file open in front of you, before your signature goes on it.
 
 ## The matter
 

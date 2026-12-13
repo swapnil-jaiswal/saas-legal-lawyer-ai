@@ -103,6 +103,7 @@ const TABS: readonly { id: WorkspaceTab; label: string }[] = [
 const barStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12, alignItems: 'center' };
 const noticeStyle: CSSProperties = { margin: '0 0 12px', color: '#a33', overflowWrap: 'anywhere' };
 const statusStyle: CSSProperties = { margin: '0 0 12px', overflowWrap: 'anywhere' };
+const statusEmptyStyle: CSSProperties = { margin: 0, height: 0 };
 const sectionStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', minWidth: 0, overflowWrap: 'anywhere' };
 // A title with no space to break at must not widen the page on a phone.
 const titleStyle: CSSProperties = { margin: 0, maxWidth: '100%', minWidth: 0, overflowWrap: 'anywhere', wordBreak: 'break-word' };
@@ -572,7 +573,8 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
 
       {notice !== null ? <p role="alert" style={noticeStyle}>{notice}</p> : null}
       {/* What the last call brought, in words: seen and read out whatever tab is shown. The next action clears it. */}
-      {drafting.status === null ? null : <p role="status" style={statusStyle}>{drafting.status}</p>}
+      {/* The line stays mounted: some screen readers stay silent when a region appears together with its words. */}
+      <p role="status" aria-label="Result of the last request" style={drafting.status === null ? statusEmptyStyle : statusStyle}>{drafting.status ?? ''}</p>
       {autosave.conflictCopyId !== null ? (
         <p role="status" style={noticeStyle}>
           This draft changed elsewhere. Your version was kept as a conflict copy, and you are now on the newer one.

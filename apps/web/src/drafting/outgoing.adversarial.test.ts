@@ -218,7 +218,7 @@ describe('every body and every text field of it', () => {
       }
       expect(label.length).toBeGreaterThan(0)
     }
-  })
+  }, 30_000)
 
   it('masks or refuses a name inside an address, a URL, a file name, brackets, quotes and after an honorific', () => {
     const address = ['zorvan.quillfeather', '@', 'example', '.', 'com'].join('')

@@ -21,7 +21,7 @@ import type {
   RunExtract,
   RunSection,
 } from '../contract';
-import { extractDelta, sectionDelta, withExtractAnswer, withSectionAnswer } from '../drafting/answerDelta';
+import { extractDelta, withExtractAnswer, withSectionAnswer } from '../drafting/answerDelta';
 
 const SECTION_FAILED = 'That section could not be drafted. Try again.';
 const EXTRACT_FAILED = 'The facts could not be read out of the order and facts you entered. Try again.';
@@ -33,6 +33,7 @@ const WAIT_FOR_EXTRACTION = 'The facts are being read out of the order. Wait for
 const WAIT_FOR_SECTION = 'A section is being drafted. Wait for that to finish before the facts are read.';
 // What came of a finished call, said in plain words: a reader who cannot see the panel that changed is told.
 const SECTION_DRAFTED = 'The section was drafted. Read it before you approve it.';
+const SECTION_DRAFTED_STALE = 'The section was drafted, but the facts or the parties changed meanwhile. Check it, or draft it again.';
 const SECTION_NOTHING_NEW = 'Nothing new came back, so the section is as it was. Try Generate again.';
 const EXTRACT_NOTHING_NEW = 'No new facts or dates were added. Open the Entry tab to check the text.';
 
@@ -255,9 +256,17 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     if (stopped()) return;
     if (result.ok) {
       const answer = result.matter;
-      // The status is read off the same answer the write is made from, so the two can never say different things.
-      setStatus(sectionDelta(sending.basedOn, answer, sending.sectionId) === null ? SECTION_NOTHING_NEW : SECTION_DRAFTED);
-      editWith((current) => withSectionAnswer(current, sending.basedOn, answer, sending.sectionId, STALE_REASON) ?? current);
+      // The status is read off what was really written: an answer with the words of a stored revision adds nothing.
+      let said = SECTION_NOTHING_NEW;
+      editWith((current) => {
+        const next = withSectionAnswer(current, sending.basedOn, answer, sending.sectionId, STALE_REASON);
+        if (next === null) return current;
+        const written = next.sections[sending.sectionId];
+        const added = (written?.revisions.length ?? 0) > (current.sections[sending.sectionId]?.revisions.length ?? 0);
+        if (added) said = written?.status === 'stale' ? SECTION_DRAFTED_STALE : SECTION_DRAFTED;
+        return next;
+      });
+      setStatus(said);
     } else if (!stopped()) {
       setError(result.message === '' ? SECTION_FAILED : result.message);
     }
