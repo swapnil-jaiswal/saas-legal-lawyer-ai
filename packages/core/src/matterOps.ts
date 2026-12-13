@@ -12,6 +12,7 @@ import type {
 import { isIsoDate, isIsoDateTime } from './drafts'
 import { revisionInForce } from './sections'
 import { annexureLabelMaker } from './annexures'
+import { DOC_KEY_PATTERN } from './doctype'
 
 const PARTY_ROLES: readonly PartyRole[] = ['petitioner', 'respondent', 'proforma_respondent', 'deponent', 'other_person']
 const FACT_SOURCES: readonly FactSource[] = ['bare_facts', 'impugned_order', 'interview', 'answer', 'advocate']
@@ -31,11 +32,16 @@ const SECTION_STATUSES = ['drafted', 'stale', 'approved'] as const
 export const CASE_DETAIL_FIELDS = ['court', 'bench', 'caseNumber', 'applicationNumber', 'advocateName',
   'advocateEnrolment', 'counselFor', 'deponent', 'place', 'date', 'earlierPetition'] as const
 
+// The draft languages the contract names, and the three names that must never be written into a stored record as
+// plain keys: a body arrives from storage, so a key such as __proto__ is data, never a written property.
+const DRAFT_LANGUAGES = ['en', 'hi'] as const
+const GUARDED_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype'])
+
 // Every key the contract names. Anything else on a stored body is an extension field and is kept as it is.
 const KNOWN_KEYS: ReadonlySet<string> = new Set([
   'templateId', 'kind', 'version', 'entryMode', 'impugnedOrder', 'bareFacts', 'reliefSought', 'stay', 'parties',
   'facts', 'chronology', 'annexures', 'interview', 'sections', 'questions', 'earlierProceedingRefs', 'authorities',
-  'confirmations', 'caseDetails', 'annexureNumberUsed',
+  'confirmations', 'caseDetails', 'annexureNumberUsed', 'docTypeId', 'dateValues', 'draftLanguage',
 ])
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -377,6 +383,24 @@ const parseCaseDetails = (value: unknown, errors: string[]): CaseDetails => {
   return details
 }
 
+// The three fields a build after version 1 added. A value of the wrong type is dropped here and never refuses the
+// matter: a body that opens is worth more than a field this build cannot read, and the field is written back by the
+// build that understands it. An absent field writes nothing, so an older body saves exactly as it was.
+const isDocTypeId = (value: unknown): value is string =>
+  typeof value === 'string' && DOC_KEY_PATTERN.test(value)
+
+// Every date value is text and every key is a plain key. One malformed value drops the whole field, because a record
+// that holds a number where a date belongs is not the record the document type asked for.
+const parseDateValues = (value: unknown): Record<string, string> | null => {
+  if (!isRecord(value)) return null
+  const out: Record<string, string> = {}
+  for (const [key, held] of Object.entries(value)) {
+    if (typeof held !== 'string' || GUARDED_KEYS.has(key)) return null
+    out[key] = held
+  }
+  return out
+}
+
 export const parseMatterBody: ParseMatterBodyFn = (body) => {
   if (!isRecord(body)) return { ok: false, errors: ['body is not an object'] }
   // {} is a valid empty matter: a draft is stored with an empty body before entry starts.
@@ -430,6 +454,12 @@ export const parseMatterBody: ParseMatterBodyFn = (body) => {
   if (body.confirmations !== undefined && !Array.isArray(body.confirmations)) errors.push('confirmations is not a list')
   // Absent case details add no key, so a matter saved before stage 4 saves back exactly as it was.
   if (body.caseDetails !== undefined) matter.caseDetails = parseCaseDetails(body.caseDetails, errors)
+  // The same rule for the three fields of a later version: kept when they are well formed, dropped when they are not,
+  // and never written when the body does not hold them.
+  if (isDocTypeId(body.docTypeId)) matter.docTypeId = body.docTypeId
+  const dateValues = parseDateValues(body.dateValues)
+  if (dateValues !== null) matter.dateValues = dateValues
+  if (isOneOf(body.draftLanguage, DRAFT_LANGUAGES)) matter.draftLanguage = body.draftLanguage
 
   // A damaged value is dropped, never an error: the list itself still says which numbers are used.
   const used = body.annexureNumberUsed

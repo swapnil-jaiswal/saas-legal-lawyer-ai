@@ -12,23 +12,24 @@ const byId = (id: string): DocTypeDefinition => {
   return d
 }
 
-// Copied from buildDocument.ts PETITION_SLOTS and STAY_SLOTS, with `required` moved to the section definitions.
+// The filing order of the version 1 papers, as a petition and a stay application are filed, with `required` moved to the section definitions.
 const PETITION_LAYOUT: DocSlot[] = [
   { kind: 'part', part: 'index', sectionId: null, component: 'index' },
-  { kind: 'part', part: 'cause_title', sectionId: 'cause_title' },
-  { kind: 'part', part: 'memo_of_parties', sectionId: null, component: 'memoOfParties' },
   { kind: 'list_of_dates' },
   { kind: 'model', section: 'synopsis' },
+  { kind: 'part', part: 'memo_of_parties', sectionId: null, component: 'memoOfParties' },
+  { kind: 'part', part: 'cause_title', sectionId: 'cause_title' },
   { kind: 'model', section: 'facts' },
   { kind: 'model', section: 'grounds' },
+  { kind: 'earlier_proceedings' },
+  { kind: 'alternative_remedy' },
   { kind: 'model', section: 'prayer' },
   { kind: 'model', section: 'affidavit' },
   { kind: 'part', part: 'verification_block', sectionId: 'verification' },
-  { kind: 'earlier_proceedings' },
-  { kind: 'alternative_remedy' },
   { kind: 'part', part: 'advocate_block', sectionId: null },
 ]
 const STAY_LAYOUT: DocSlot[] = [
+  { kind: 'part', part: 'index', sectionId: null, component: 'index' },
   { kind: 'part', part: 'stay_title', sectionId: null },
   { kind: 'model', section: 'stay_application' },
   { kind: 'model', section: 'stay_affidavit' },

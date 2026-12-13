@@ -9,52 +9,28 @@ import type { CourtTemplateV1, EmphasisUse, IndexColumnKey, TableColumnSpec } fr
 import type { ChronologyEntry, DocumentId, MatterBodyV1, SectionId, SectionRevision } from './matter';
 import type { CitationConfirmation } from './citations';
 import type { CitationRender, IndexPlan, IndexRow, StandardPartId } from './export';
-import { SECTION_CATALOGUE, revisionInForce } from './sections';
+import type { DocTypeDefinition, ResolvedSlot } from './doctype';
+import { revisionInForce } from './sections';
 import { CHRONOLOGY_COLUMN_FIELD } from './printedTexts';
 import { earlierPetitionStatement } from './filingChoices';
+import { ALL_DEFINITIONS } from './doctypes';
+import { buildRegistry, definitionById, requiredSectionsOf, resolveSlots } from './doctypeRegistry';
+import { applyNumeralScript } from './devanagari';
 
-// The order in which the pieces of a filing reach the reader. Structure only: which parts a template prints, and how
-// each one is laid out, still comes from the template data.
-type Slot =
-  | { kind: 'part'; part: StandardPartId; sectionId: SectionId | null; component?: 'index' | 'memoOfParties' }
-  | { kind: 'model'; section: SectionId; required: boolean }
-  | { kind: 'list_of_dates' }
-  | { kind: 'earlier_proceedings' }
-  | { kind: 'alternative_remedy' };
+// The shipped definitions, checked once at load. Every layout this file prints comes from the definition of the
+// document being built, so the filing order, the required sections and the sections a slot carries are data.
+const REGISTRY = buildRegistry(ALL_DEFINITIONS);
 
-// Filing order of a petition: the index and the list of dates, the synopsis, the memo of parties and the cause title
-// that name the parties, then the body, then the two maintainability declarations, the prayer, the affidavit, the
-// verification and the advocate's block.
-const PETITION_SLOTS: readonly Slot[] = [
-  { kind: 'part', part: 'index', sectionId: null, component: 'index' },   // planned last, printed first
-  { kind: 'list_of_dates' },
-  { kind: 'model', section: 'synopsis', required: true },
-  { kind: 'part', part: 'memo_of_parties', sectionId: null, component: 'memoOfParties' },
-  { kind: 'part', part: 'cause_title', sectionId: 'cause_title' },
-  { kind: 'model', section: 'facts', required: true },
-  { kind: 'model', section: 'grounds', required: true },
-  { kind: 'earlier_proceedings' },
-  { kind: 'alternative_remedy' },
-  { kind: 'model', section: 'prayer', required: true },
-  { kind: 'model', section: 'affidavit', required: true },
-  { kind: 'part', part: 'verification_block', sectionId: 'verification' },
-  { kind: 'part', part: 'advocate_block', sectionId: null },
-];
+/** The definition of one document type, or null when this build has none (a type a later build added). */
+export const definitionFor = (document: DocumentId): DocTypeDefinition | null => definitionById(REGISTRY, document);
 
-const STAY_SLOTS: readonly Slot[] = [
-  { kind: 'part', part: 'stay_title', sectionId: null },
-  { kind: 'model', section: 'stay_application', required: true },
-  { kind: 'model', section: 'stay_affidavit', required: true },
-  { kind: 'part', part: 'verification_block', sectionId: null },
-  { kind: 'part', part: 'advocate_block', sectionId: null },
-];
-
-const slotsFor = (document: DocumentId): readonly Slot[] => (document === 'petition' ? PETITION_SLOTS : STAY_SLOTS);
-
-// The sections a document of this kind cannot be filed without: every required model slot and nothing else. The export
-// gate names the empty ones before a download, so the advocate hears about them before the file is written.
-export const requiredSectionsFor = (document: DocumentId): SectionId[] =>
-  slotsFor(document).flatMap((slot) => (slot.kind === 'model' && slot.required ? [slot.section] : []));
+// The sections a document of this kind cannot be filed without: every required model slot of its own layout and
+// nothing else, read from the definition. The export gate names the empty ones before a download, so the advocate
+// hears about them before the file is written. A type this build does not know has no sections to name.
+export const requiredSectionsFor = (document: DocumentId): SectionId[] => {
+  const definition = definitionFor(document);
+  return definition === null ? [] : requiredSectionsOf(definition);
+};
 
 // A section has text when the revision in force prints at least one paragraph. The rule for which revision that is
 // lives in sections.ts, so this answer and the exported file always agree.
@@ -132,6 +108,20 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   const taken = new Set<string>();
   const bookmarks: string[] = [];
 
+  // The layout and the sections of this document come from its definition. A type this build does not know has no
+  // filing order at all, so no file is written for it: the export gate refuses it first, and this is the last guard.
+  const definition = definitionFor(i.document);
+  if (definition === null) throw new Error(`unknown document type: ${i.document}`);
+  const slots: readonly ResolvedSlot[] = resolveSlots(definition);
+  const sectionDefs = new Map(definition.sections.map((section) => [section.key, section]));
+
+  // The draft language chooses the numerals of the labels this file prints: a Hindi draft numbers its paragraphs in
+  // Devanagari, an English one, and every version 1 matter, in the digits the labels already hold.
+  const numerals = m.draftLanguage === 'hi' ? 'devanagari' : 'latin';
+  const labels: ReadonlyMap<string, string> = numerals === 'latin'
+    ? i.labels
+    : new Map([...i.labels].map(([id, label]) => [id, applyNumeralScript(label, numerals)]));
+
   if (i.usedFallback) warnings.push({ code: 'template_fallback', detail: null });
   if (i.unconfirmed.length > 0) warnings.push({ code: 'template_unconfirmed', detail: null });
 
@@ -185,7 +175,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   // One text resolved by the injected refs function, with every reference it could not settle reported once. The
   // paragraph case adds the confirmation times it carries; a cell of a table or a line of a part carries none.
   const referencesOf = (text: string): ReturnType<typeof d.refs> => {
-    const out = d.refs(text, i.labels, m.authorities);
+    const out = d.refs(text, labels, m.authorities);
     for (const ref of out.missingRefs) warnings.push({ code: 'ref_missing', detail: ref });
     for (const fragment of out.damaged) warnings.push({ code: 'ref_missing', detail: fragment });
     return out;
@@ -266,7 +256,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
       out.push({
         kind: 'paragraph',
         id: i.newId(),
-        label: printedLabel(sectionId, i.labels.get(p.id)),
+        label: printedLabel(sectionId, labels.get(p.id)),
         runs: [runFor(text, null, sectionId)],
         align: t.body.alignment,
         keepWithNext: false,
@@ -302,9 +292,9 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
 
   // A standard part that carries a model section of this document (the verification): the drafted paragraphs go
   // under the part's heading, and the template's closing lines, the place, the date and the signature, follow them.
-  // Without text from the matter the part prints exactly its template block.
-  const carriesModelText = (sectionId: SectionId): boolean =>
-    SECTION_CATALOGUE.some((spec) => spec.id === sectionId && spec.source === 'model' && spec.document === i.document);
+  // Without text from the matter the part prints exactly its template block. Whether the part carries drafted text is
+  // a fact of this document's definition, not of the catalogue: a code section prints nothing from the matter.
+  const carriesModelText = (sectionId: SectionId): boolean => sectionDefs.get(sectionId)?.source === 'model';
 
   const partSection = (part: StandardPartId, sectionId: SectionId | null): DocSection => {
     const blocks: DocBlock[] = partBlocks(part);
@@ -325,7 +315,9 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     }
     // The verification's own lines end the block: the signature follows the paragraphs, as it does in the affidavit.
     // A block that prints no paragraph keeps nothing but what the template holds.
-    const close = sectionId === null ? undefined : SECTION_LINES[sectionId]?.close;
+    // A pleading is verified by the party and holds no affidavit, so nobody signs it as a deponent.
+    const close = sectionId === null || (sectionId === 'verification' && !sectionDefs.has('affidavit')) ? undefined
+      : SECTION_LINES[sectionId]?.close;
     if (draftedCount > 0 && close !== undefined) blocks.push(...partBlocks(close));
     return { id: i.newId(), sectionId, part, startOnNewPage: false, blocks };
   };
@@ -378,7 +370,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
         cells: columns.map((c) => indexCell(c.key, row, plan.pageSource, rowBold)),
       })),
     ];
-    const out = d.part('index', { matter: m, template: t, labels: i.labels, values: i.values }, i.newId);
+    const out = d.part('index', { matter: m, template: t, labels, values: i.values }, i.newId);
     warnings.push(...out.warnings);
     // The part carries the template's title; its table is an empty shell, so the plan's rows replace it. Printing both
     // would put the title and a header-only table in the file twice.
@@ -414,7 +406,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     return partSection('verification_block', sectionId);
   };
 
-  const slotSection = (slot: Slot): DocSection | null => {
+  const slotSection = (slot: ResolvedSlot): DocSection | null => {
     switch (slot.kind) {
       case 'part':
         if (slot.component === 'index') return null;
@@ -426,7 +418,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
       case 'list_of_dates':
         return listOfDatesSection();
       case 'earlier_proceedings':
-        return i.document === 'petition' ? earlierProceedingsSection() : null;
+        return earlierProceedingsSection();
       case 'alternative_remedy':
         return wantsAlternativeRemedy(m) ? partSection('alternative_remedy', null) : null;
     }
@@ -445,17 +437,22 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   };
 
   // Anything the matter holds for this document that no slot prints would be dropped without a word, so it is
-  // reported. section_missing keeps its own meaning: a required section with nothing in it.
+  // reported. section_missing keeps its own meaning: a required section with nothing in it. A key that belongs to
+  // another definition is that document's text and not this file's, so it is left alone in silence.
+  const otherSectionKeys = new Set<string>();
+  for (const other of REGISTRY.definitions) {
+    if (other.id === definition.id) continue;
+    for (const section of other.sections) otherSectionKeys.add(section.key);
+  }
   const printed = new Set<SectionId>();
-  for (const slot of slotsFor(i.document)) {
+  for (const slot of slots) {
     if (slot.kind === 'model') printed.add(slot.section);
     else if (slot.kind === 'list_of_dates') printed.add('list_of_dates');
     else if (slot.kind === 'part' && slot.sectionId !== null) printed.add(slot.sectionId);
   }
   for (const [key, draft] of Object.entries(m.sections)) {
     if (draft === undefined || printed.has(key as SectionId)) continue;
-    const spec = SECTION_CATALOGUE.find((s) => s.id === key);
-    if (spec !== undefined && spec.document !== i.document) continue;   // the other document's sections are not this file's
+    if (!sectionDefs.has(key) && otherSectionKeys.has(key)) continue;   // the other document's sections are not this file's
     const revision = revisionInForce(draft);
     if (revision === null) continue;                                    // a pointer that names nothing is revision_missing
     if (!revision.paragraphs.some((p) => p.text.trim() !== '')) continue;
@@ -463,7 +460,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   }
 
   const body: DocSection[] = [];
-  for (const slot of slotsFor(i.document)) {
+  for (const slot of slots) {
     const section = slotSection(slot);
     if (section !== null) body.push(section);
   }

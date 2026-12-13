@@ -2,20 +2,24 @@
 // reader: the download gate (citations, names, references) and the annexure numbering both read it.
 import type { CaseDetails, DocumentId, InterviewKey, MatterBodyV1, Party, SectionId } from './matter';
 import type { BlockSpec, CourtTemplateV1, IndexColumnKey } from './courtFormat';
-import { SECTION_CATALOGUE, revisionInForce } from './sections';
+import { revisionInForce } from './sections';
+import type { ResolvedSlot } from './doctype';
+import { resolveSlots } from './doctypeRegistry';
+import { definitionFor } from './buildDocument';
 import { deponentEntry, deponentOnRegister, earlierPetitionStatement } from './filingChoices';
 
 // The roles the cause title prints. Every other role is left out of it, and the gate says how many there are.
 export const PRINTED_ROLES: readonly MatterBodyV1['parties'][number]['role'][] =
   ['petitioner', 'respondent', 'proforma_respondent'];
 
-// The sections of one document kind, in catalogue order: what this file may print and what its pointers must resolve.
+// The sections of one document kind, in definition order: what this file may print and what its pointers must
+// resolve. A type this build does not know has no sections, and the gate refuses it before that empty answer matters.
 export const sectionsOf = (document: DocumentId): SectionId[] =>
-  SECTION_CATALOGUE.filter((spec) => spec.document === document).map((spec) => spec.id);
+  (definitionFor(document)?.sections ?? []).map((section) => section.key);
 
-// The section's own name, from the catalogue: a fixed phrase, never a value from the matter.
-export const titleOf = (sectionId: SectionId): string =>
-  SECTION_CATALOGUE.find((spec) => spec.id === sectionId)?.title ?? 'Section';
+// The section's own name, from the definition: a fixed phrase, never a value from the matter.
+export const titleOf = (document: DocumentId, sectionId: SectionId): string =>
+  definitionFor(document)?.sections.find((section) => section.key === sectionId)?.title ?? 'Section';
 
 // The register order every reader uses: the mask map numbers the parties in it and the parts print them in it.
 export const byRegisterOrder = (a: Party, b: Party): number =>
@@ -89,9 +93,9 @@ export const fieldsOfColumns = <Field extends string>(columns: readonly { readon
 };
 
 // The answers a part prints in the advocate's own words.
-const PRINTED_ANSWERS: readonly { key: InterviewKey; place: string; section: string }[] = [
-  { key: 'earlier_proceedings', place: 'Earlier proceedings, written answer', section: 'Earlier proceedings' },
-  { key: 'maintainability_alternative_remedy', place: 'Alternative remedy, written answer', section: 'Alternative remedy' },
+const PRINTED_ANSWERS: readonly { key: InterviewKey; slot: ResolvedSlot['kind']; place: string; section: string }[] = [
+  { key: 'earlier_proceedings', slot: 'earlier_proceedings', place: 'Earlier proceedings, written answer', section: 'Earlier proceedings' },
+  { key: 'maintainability_alternative_remedy', slot: 'alternative_remedy', place: 'Alternative remedy, written answer', section: 'Alternative remedy' },
 ];
 
 // True when the matter holds no deponent detail, so the verification prints the deponent party's name instead. An empty
@@ -134,10 +138,15 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   // A component the template leaves out is not printed; a template that does not carry the flags prints it.
   const prints = (component: boolean | undefined): boolean => component !== false;
   const typed: CaseDetails = m.caseDetails ?? {};
+  // What the filing order of this document type holds: a piece it does not hold is never printed.
+  const definition = definitionFor(document);
+  const slots: readonly ResolvedSlot[] = definition === null ? [] : resolveSlots(definition);
+  const holds = (kind: ResolvedSlot['kind']): boolean => slots.some((slot) => slot.kind === kind);
+  const holdsPart = (...parts: string[]): boolean => slots.some((slot) => slot.kind === 'part' && parts.includes(slot.part));
 
   // The index lists one row per annexure: its label, its description and, where the template has the column, its date.
   // The columns are the writer's own, read from the one record above, so a field the index does not print is not read.
-  if (document === 'petition' && prints(template?.components?.index)) {
+  if (holdsPart('index') && prints(template?.components?.index)) {
     const fields = fieldsOfColumns(template?.index?.columns, INDEX_COLUMN_FIELD, ['label', 'description', 'date'] as const);
     m.annexures.forEach((annexure, at) => {
       const place = `Annexure list, row ${String(at + 1)}`;
@@ -160,7 +169,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
 
   // The stay application's own number prints in the stay title alone, and only when the template's title asks for it by
   // name. The petition never prints it, so a number there is no reason to stop either download.
-  if (document === 'stay') {
+  if (holdsPart('stay_title')) {
     const at = lineOfPlaceholder(template?.parts?.stayTitle, 'application_number');
     const number = typed.applicationNumber;
     if (at !== null && typeof number === 'string' && number.trim() !== '') {
@@ -173,7 +182,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   // when no deponent detail was typed. An alias and a description are never printed.
   const register = [...m.parties].sort(byRegisterOrder);
   register.forEach((party, at) => {
-    const here = ((document === 'petition' || stayTitleNamesParties(template)) && PRINTED_ROLES.includes(party.role))
+    const here = ((holdsPart('cause_title', 'memo_of_parties') || stayTitleNamesParties(template)) && PRINTED_ROLES.includes(party.role))
       || (party.role === 'deponent' && deponentFromRegister(typed));
     if (here && party.name.trim() !== '') {
       out.push({ place: `Party register, row ${String(at + 1)}, name`, section: 'Party register', text: party.name, sectionId: 'cause_title', itemId: party.id, checked: false });
@@ -185,7 +194,8 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   // prints, so a party who is not the deponent never prints them, and a particular the register does not hold prints
   // as the blank (parts.BLANK_DETAIL), never another's.
   const deponent = deponentEntry(m, printedDeponentName(typed, register));
-  if (deponent !== null) {
+  const swears = sectionsOf(document).some((id) => id === 'affidavit' || id === 'stay_affidavit');
+  if (deponent !== null && swears) {
     for (const { placeholder, field, label } of DEPONENT_PARTICULARS) {
       const at = lineOfPlaceholder(template?.parts?.affidavitOpening, placeholder);
       const text = deponent[field];
@@ -197,7 +207,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
 
   // The list of dates prints one row per chronology entry: its date, its event and the annexure it names, each one only
   // where the template has the column for it. A citation in a field no column prints reaches no page and stops nothing.
-  if (document === 'petition' && prints(template?.components?.listOfDates)) {
+  if (holds('list_of_dates') && prints(template?.components?.listOfDates)) {
     const fields = fieldsOfColumns(template?.listOfDates?.columns, CHRONOLOGY_COLUMN_FIELD, ['dateText', 'event', 'annexure'] as const);
     m.chronology.forEach((entry, at) => {
       const place = `List of dates, row ${String(at + 1)}`;
@@ -217,14 +227,14 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
     if (revision === null) continue;
     revision.paragraphs.forEach((paragraph, at) => {
       if (paragraph.text.trim() === '') return;
-      out.push({ place: `${titleOf(sectionId)}, paragraph ${String(at + 1)}`, section: titleOf(sectionId), text: paragraph.text,
+      out.push({ place: `${titleOf(document, sectionId)}, paragraph ${String(at + 1)}`, section: titleOf(document, sectionId), text: paragraph.text,
         sectionId, itemId: paragraph.id, checked: true });
     });
   }
 
   // The declaration on an earlier petition prints the references the advocate listed, one to a line, and the written
   // answer, and only where the writer prints it: one rule for both (filingChoices.earlierPetitionStatement).
-  const declaresEarlier = document === 'petition' && earlierPetitionStatement(m) === 'filed';
+  const declaresEarlier = holds('earlier_proceedings') && earlierPetitionStatement(m) === 'filed';
   if (declaresEarlier) {
     m.earlierProceedingRefs.forEach((ref, at) => {
       if (ref.trim() !== '') out.push({ place: `Earlier proceedings, row ${String(at + 1)}`, section: 'Earlier proceedings', text: ref,
@@ -233,8 +243,8 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   }
 
   // The two written answers a part prints, when the part prints at all.
-  if (document === 'petition') {
-    for (const answer of PRINTED_ANSWERS) {
+  for (const answer of PRINTED_ANSWERS) {
+    if (holds(answer.slot)) {
       if (answer.key === 'earlier_proceedings' && !declaresEarlier) continue;
       for (const given of m.interview) {
         if (given.key === answer.key && !given.notApplicable && given.answer.trim() !== '') {

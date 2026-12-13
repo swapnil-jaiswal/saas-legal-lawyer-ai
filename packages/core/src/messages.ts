@@ -1,7 +1,10 @@
 // Plain-English text for every MessageKey: what happened and what to do about it. No key echoes matter text, a name,
 // a file name or any input, because no parameter carries one. The record is keyed by the contract union, so a key
-// added to the contract fails to compile until its message is written here.
+// added to the contract fails to compile until its message is written here. messageIn is the same text in the
+// interface language the advocate chose: Hindi comes from messagesHi.ts, key for key.
 import type { MessageKey, MessageFor } from './signatures45';
+import type { UiLang } from './signaturesNext';
+import { hindiMessageFor } from './messagesHi';
 
 const TEXTS: Readonly<Record<MessageKey, string>> = {
   // Requests the relay turned down.
@@ -77,3 +80,8 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
 const UNKNOWN = 'Something went wrong. Try again, and tell the person who runs the app if it repeats.';
 
 export const messageFor: MessageFor = (key) => TEXTS[key] ?? UNKNOWN;
+
+/** The message for one key in the interface language: English as written here, Hindi from messagesHi.ts. */
+export type MessageIn = (lang: UiLang, key: MessageKey) => string;
+
+export const messageIn: MessageIn = (lang, key) => (lang === 'hi' ? hindiMessageFor(key) : messageFor(key));

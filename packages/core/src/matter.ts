@@ -1,5 +1,6 @@
 import type { IsoDate, IsoDateTime } from './types';
 import type { AuthorityEntry, CitationConfirmation } from './citations';
+import type { DocTypeId, SectionKey } from './doctype';
 export type PartyRole = 'petitioner' | 'respondent' | 'proforma_respondent' | 'deponent' | 'other_person';
 export interface Party { id: string; role: PartyRole; order: number; name: string; aliases: string[];
   description: string;    // every party's name and aliases are masked; there is no opt-out (a register name never leaves)
@@ -16,9 +17,13 @@ export type InterviewKey =
   | 'necessary_parties' | 'urgency' | 'deponent_authority';
 export interface InterviewAnswer { key: InterviewKey; answer: string; notApplicable: boolean; answeredAt: IsoDateTime }
 export interface ImpugnedOrder { text: string; date: IsoDate | null; authority: string; reference: string }
-export type DocumentId = 'petition' | 'stay';
+// A document type is a definition id, so any id the registry holds is a DocumentId. The two version 1 ids stay named
+// here, and nothing about their behaviour changes.
+export type DocumentId = 'petition' | 'stay' | DocTypeId;
+// A section is a definition's section key. The ten version 1 keys stay named, and a section of any other definition
+// is a SectionId too; which keys a particular document holds is the definition's business, not this type's.
 export type SectionId = 'cause_title' | 'synopsis' | 'list_of_dates' | 'facts' | 'grounds' | 'prayer' | 'affidavit'
-  | 'verification' | 'stay_application' | 'stay_affidavit';
+  | 'verification' | 'stay_application' | 'stay_affidavit' | SectionKey;
 export type ModelSectionId = Exclude<SectionId, 'cause_title' | 'list_of_dates'>;   // these two are built by code
 export type Basis = 'personal_knowledge' | 'records' | 'legal_advice';
 export interface Paragraph { id: string; text: string; factIds: string[]; basis: Basis | null }
@@ -56,6 +61,10 @@ export type MatterBodyV1 = {            // a type alias, not an interface, so it
   // numbered past it. Absent: nothing was removed yet, and the list itself says which numbers are used.
   annexureNumberUsed?: number;
   caseDetails?: CaseDetails;   // optional, so a matter saved before stage 4 opens unchanged and CONTRACT_VERSION stays
+  // After version 1, all three optional, so a matter saved before them opens and saves back exactly as it was. No
+  // key means the version 1 petition, no date values and an English draft. docTypeId may name a document type this
+  // build has no definition for: the matter still opens, and the export gate refuses the file with a plain message.
+  docTypeId?: DocTypeId; dateValues?: Record<string, string>; draftLanguage?: 'en' | 'hi';
 };
 // Unmasked here; the browser masks it with maskDeep only via the shared outgoing body builder:
 export interface PromptMatter { parties: { name: string; role: PartyRole; description: string }[];

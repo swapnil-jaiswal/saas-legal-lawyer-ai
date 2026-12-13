@@ -3,27 +3,28 @@ import type { ExportGateFn } from './signatures45';
 import type { AnnexureReport, ExportGate, ExportGateInput, ExportGateItem, ExportGateItemId } from './export';
 import type { DocumentId, MatterBodyV1, SectionId } from './matter';
 import type { CourtTemplateV1 } from './courtFormat';
-import type { CourtTemplate } from './template';
 import { stripUnlisted, CITE_MARKER_SOURCE } from './citations';
-import { numberingInput, revisionInForce } from './sections';
-import { numberGroups } from './numbering';
+import { SWORN_SECTIONS, revisionInForce } from './sections';
+import { paragraphLabels } from './paragraphLabels';
 import { findPrintedTokens } from './masking';
 import { leftoverPlaceholders } from './exportRefs';
 import type { PlaceholderKind } from './exportRefs';
-import { requiredSectionsFor, sectionHasText } from './buildDocument';
+import { definitionFor, requiredSectionsFor, sectionHasText } from './buildDocument';
 import { DETAIL_LABELS, PRINTED_ROLES, asRead, holdsPlaceholder, printedTexts, readings } from './printedTexts';
 
 // The order the panel shows and the order blockedBy is reported in.
 const ITEM_ORDER: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures',
   'details_missing', 'sections_missing', 'format_unconfirmed', 'import_pending', 'registry_defects', 'template_invalid',
   'refs_missing', 'token_unknown', 'placeholder_left'];
-// A sworn statement must say where each paragraph's knowledge comes from.
-const SWORN_SECTIONS: readonly SectionId[] = ['affidavit', 'verification', 'stay_affidavit'];
 // Ids of the current-revision paragraphs that swear to something without a stated basis. Older revisions are kept
 // for history only and never reach the file, so they do not count. The revision is the one revisionInForce names.
-function swornWithoutBasis(m: MatterBodyV1): string[] {
+// A sworn section is one the definition marks sworn: every version 1 sworn section, whichever document is being
+// exported, and the sworn sections of the document in hand.
+function swornWithoutBasis(m: MatterBodyV1, document: DocumentId): string[] {
+  const sworn = new Set<SectionId>(SWORN_SECTIONS);
+  for (const section of definitionFor(document)?.sections ?? []) if (section.sworn) sworn.add(section.key);
   const ids: string[] = [];
-  for (const sectionId of SWORN_SECTIONS) {
+  for (const sectionId of sworn) {
     const current = revisionInForce(m.sections[sectionId]);
     if (current === null) continue;
     for (const paragraph of current.paragraphs) if (paragraph.basis === null) ids.push(paragraph.id);
@@ -77,22 +78,13 @@ function citationPlaces(m: MatterBodyV1, document: DocumentId, template: CourtTe
   return places;
 }
 
-// The paragraph labels the file prints for a cross-reference, computed by the same numbering the screen uses. A
-// template with no numbering rules numbers nothing, so every reference is reported, which is what it prints.
-function labelsFor(m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null): ReadonlyMap<string, string> | null {
-  if (template === null) return null;
-  const rules = template.numbering;
-  const numbering = (rules === undefined || rules === null) ? {} : rules;
-  const groups = numberingInput(m, document, { numbering } as CourtTemplate);
-  return new Map(numberGroups(groups).map((entry) => [entry.id, entry.label]));
-}
-
 // A reference that will print as a blank line: one to a paragraph of the other document, to a paragraph whose section
 // the template does not number, or to a paragraph that is gone. Said before the download, one line per section, and
 // never blocking: which paragraph is meant is the lawyer's question, not the app's.
 function missingReferences(m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null): string[] {
-  const labels = labelsFor(m, document, template);
-  if (labels === null) return [];
+  if (template === null) return [];
+  // The same labels the screen shows and the file prints.
+  const labels = paragraphLabels(m, document, template.numbering);
   const counts = new Map<string, number>();
   for (const printed of printedTexts(m, document, template)) {
     for (const id of refIdsIn(asRead(printed.text))) {
@@ -172,7 +164,11 @@ function detailGaps(m: MatterBodyV1, document: DocumentId, template: CourtTempla
 
 export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGate => {
   const document = input.documentId ?? 'petition';
-  const sworn = swornWithoutBasis(input.matter);
+  // A document type this build has no definition for cannot be laid out at all: no filing order, no sections, no
+  // file. The download is refused before it is built, and the panel says so in a sentence: the template item is the
+  // one that blocks a file the app cannot lay out, and its detail names the type.
+  const unknownType = definitionFor(document) === null;
+  const sworn = swornWithoutBasis(input.matter, document);
   const broken = brokenRevisions(input.matter);
   const unstored = sectionsWithoutText(input.matter, document);
   // The matter's own printed text is checked here as well as on the citation screen, so the block never depends on a
@@ -196,7 +192,8 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGate => 
     import_pending: { status: input.importPending ? 'block' : 'pass', detail: [] },
     registry_defects: { status: input.defects.length > 0 ? 'warn' : 'pass',
       detail: input.defects.map((check) => check.id) },
-    template_invalid: { status: input.template === null ? 'block' : 'pass', detail: [] },
+    template_invalid: { status: input.template === null || unknownType ? 'block' : 'pass',
+      detail: unknownType ? [document] : [] },
     // A reference that will print as a blank line: the advocate hears about it before the file is written, and it
     // never stops the file.
     refs_missing: { status: refs.length > 0 ? 'warn' : 'pass', detail: refs },

@@ -289,7 +289,8 @@ export const annexureReferences = (m: M.MatterBodyV1, labelOf: (n: number) => st
   const scan = labelScan(labelOf)
   const references: AnnexureReference[] = []
   if (scan === null) return references
-  const texts = [...printedReferences(m, 'petition'), ...printedReferences(m, 'stay'), ...typedReferences(m)]
+  const own = m.docTypeId === undefined || m.docTypeId === 'petition' || m.docTypeId === 'stay' ? [] : [m.docTypeId]
+  const texts = [...['petition', 'stay', ...own].flatMap((document) => printedReferences(m, document)), ...typedReferences(m)]
   const seen = new Set<string>()
   const word = annexureWord(labelOf)
   for (const text of texts) {
