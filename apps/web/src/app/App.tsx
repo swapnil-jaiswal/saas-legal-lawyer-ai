@@ -31,7 +31,7 @@ import { TrackerTable } from '../features/drafts/TrackerTable';
 import { WeekView } from '../features/drafts/WeekView';
 import { LanguageSettings } from '../features/settings/LanguageSettings';
 import { createUiLanguageStore, applyDocumentLang } from '../lib/uiLanguage';
-import { UiLangProvider } from '../i18n/language';
+import { UiLangProvider, showInLang, useT } from '../i18n/language';
 import type { DocTypeChoice, T } from '../contractNext';
 import { requestPersistentStorage } from '../storage/persist';
 import type { PersistState } from '../contract';
@@ -147,9 +147,6 @@ const STATUSES: DraftStatus[] = ['in_progress', 'ready', 'filed', 'archived'];
 const USAGE_UNAVAILABLE = 'The relay cannot check your usage right now. Your drafts are safe on this device.';
 const PART_OF_BACKUP_LOST =
   'The backup was restored only in part: not every draft could be saved. The rest are on this device.';
-const CHECKING_ACCOUNT = 'Checking your account…';
-const ACCOUNT_UNCHECKED =
-  'Your account could not be checked with the office. Check the connection, then retry.';
 const DELETED_ELSEWHERE = 'This draft was deleted in another tab. Your change was not saved.';
 
 /** How far the relay has got with approving the signed-in account on this device. */
@@ -168,21 +165,24 @@ const defaultApproval = (): ApprovalStore => (cachedApproval ??= browserApproval
  * The screen between sign-in and the drafts: nothing of the account is opened until the
  * relay has confirmed the account, and a check that could not run says so and offers a retry.
  */
-const AccountGate = ({ gate, onRetry }: { gate: 'checking' | 'unreachable'; onRetry(): void }) => (
-  <main className="sign-in">
-    <h1>Sign in to Arzi</h1>
-    {gate === 'checking' ? (
-      <p role="status">{CHECKING_ACCOUNT}</p>
-    ) : (
-      <>
-        <p role="alert">{ACCOUNT_UNCHECKED}</p>
-        <button type="button" onClick={onRetry}>
-          Try again
-        </button>
-      </>
-    )}
-  </main>
-);
+const AccountGate = ({ gate, onRetry }: { gate: 'checking' | 'unreachable'; onRetry(): void }) => {
+  const t = useT();
+  return (
+    <main className="sign-in">
+      <h1>{t('workspace.app.sign_in_heading')}</h1>
+      {gate === 'checking' ? (
+        <p role="status">{t('workspace.app.checking_account')}</p>
+      ) : (
+        <>
+          <p role="alert">{t('workspace.app.account_unchecked')}</p>
+          <button type="button" onClick={onRetry}>
+            {t('workspace.try_again')}
+          </button>
+        </>
+      )}
+    </main>
+  );
+};
 
 export function App(p: AppProps) {
   // The interface language is a display choice this browser keeps; loading and saving it are the store's own job.
@@ -459,7 +459,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
 
   if (!ready) return <SignInScreen status="loading" renderGoogleButton={auth.renderButton} />;
   if (authError !== null) {
-    return <SignInScreen status="error" message={authError} renderGoogleButton={auth.renderButton} />;
+    return <SignInScreen status="error" message={showInLang(t, authError)} renderGoogleButton={auth.renderButton} />;
   }
   if (session === null) {
     return <SignInScreen status="signed_out" renderGoogleButton={auth.renderButton} />;
@@ -478,10 +478,10 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const banner =
     notice === null ? undefined : (
       <p className="app-banner" role="status">
-        {notice}{' '}
+        {showInLang(t, notice)}{' '}
         {noticeRetryable ? (
           <button type="button" onClick={retry}>
-            Try again
+            {t('workspace.try_again')}
           </button>
         ) : null}
       </p>
@@ -660,7 +660,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       {unsavedField}
       {body}
       {workspaceView}
-      <p className="app-note">Every output is a first draft. Read it through and check it before you rely on it.</p>
+      <p className="app-note">{t('workspace.app.first_draft_note')}</p>
     </AppLayout>
   );
 }

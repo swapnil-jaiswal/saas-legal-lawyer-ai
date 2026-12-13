@@ -7,7 +7,7 @@ import type { AuthoritiesPanelProps, CallResult } from '../../contract';
 import type { T } from '../../contractNext';
 import type { IkAttribution, IkSearchResponse } from '@arzi/core/api';
 import type { AuthorityEntry } from '@arzi/core/citations';
-import { useT } from '../../i18n/language';
+import { showInLang, useT } from '../../i18n/language';
 
 /** The identity badges. 'pending' is what the list shows until the lookup answers. Keys: the words are read at render. */
 const IDENTITY_KEYS: Record<AuthorityEntry['identity'], string> = {
@@ -111,7 +111,7 @@ type SearchError = Extract<CallResult<IkSearchResponse>, { ok: false }>;
  */
 type Line = { key: string } | { text: string };
 
-const lineText = (line: Line, t: T): string => ('key' in line ? t(line.key) : line.text);
+const lineText = (line: Line, t: T): string => ('key' in line ? t(line.key) : showInLang(t, line.text));
 
 /** A refused query for unmasked names gets the instruction, every other failure its own message. */
 const searchErrorMessage = (answer: SearchError): Line =>

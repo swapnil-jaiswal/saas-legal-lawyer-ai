@@ -7,6 +7,7 @@ import { useId } from 'react';
 import type { CSSProperties, FC } from 'react';
 import type { FactsAndDatesProps } from '../../contract';
 import type { ChronologyEntry, Contradiction, Fact, SectionId } from '@arzi/core/matter';
+import { contradictionIn } from '../../i18n/contradictions';
 import { useT } from '../../i18n/language';
 
 /** Ids for rows the advocate adds here; the workspace may replace them on save. */
@@ -84,7 +85,7 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
                 {fact.quote === null ? null : <blockquote style={quote}>{fact.quote}</blockquote>}
                 {marksFor('facts', fact.id).map((c) => (
                   <p key={c.id} role="alert" style={marker}>
-                    {c.message}
+                    {contradictionIn(t, c)}
                   </p>
                 ))}
                 <div style={buttons}>
@@ -153,7 +154,7 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
                 {entry.quote === null ? null : <blockquote style={quote}>{entry.quote}</blockquote>}
                 {marksFor('list_of_dates', entry.id).map((c) => (
                   <p key={c.id} role="alert" style={marker}>
-                    {c.message}
+                    {contradictionIn(t, c)}
                   </p>
                 ))}
                 <div style={buttons}>

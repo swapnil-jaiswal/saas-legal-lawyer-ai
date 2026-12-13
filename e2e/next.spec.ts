@@ -260,9 +260,10 @@ test('keyboard only: a notice from the new-draft form to the downloaded file', a
 });
 
 // ---- 2. an appeal at 375 px and at 320 px ------------------------------------------------------------------
-// The sideways scroll and the reachability of every control pass on every tab at both widths. The 24 px target
-// rule does not: three checkboxes are 20 x 20 px, with no label padding to grow the target. That is a real defect,
-// named in the test below and left as test.fixme until the product is fixed.
+// The sideways scroll, the reachability of every control and the 24 px target all hold on every tab at both widths.
+// The three checkboxes that used to be 20 x 20 px — "Urgent" in a drafts list row, "Not applicable" and "Stay
+// sought" in the entry interview — now carry a 24 px box on a row at least 32 px tall with a label that covers the
+// row, and the second test below proves it at both widths.
 
 /** Opens an appeal draft at `width` and walks its six tabs, measuring each one. */
 const walkAppeal = async (page: Page, width: number, measure: (view: string) => Promise<void>): Promise<void> => {
@@ -297,15 +298,10 @@ for (const width of [375, 320]) {
     });
   });
 
-  // DEFECT: three checkboxes are a 20 x 20 px target at 375 px and at 320 px, under the 24 px rule of this test.
-  //  1. "Urgent", the drafts list row (apps/web/src/features/drafts/DraftsList.tsx:133): the box is 20 px and the
-  //     label beside it is 18 px tall on a row with no min height, so a finger has 20 px to hit.
-  //  2. "Not applicable" and "Stay sought", the entry interview (apps/web/src/features/matter/Interview.tsx:96 and
-  //     :155): the same 20 px box on a row with no min height.
-  // A mistap on "Urgent" marks the wrong file urgent; a mistap on "Stay sought" changes what is filed. Smallest fix:
-  // give each of those rows a min height of 24 px (44 px on a phone, as the annexure rows already have). This case
-  // is kept as it fails today, so fixing the rows turns it green and this mark must then come off.
-  test.fixme(`an appeal at ${width}px: every control is at least 24 px high`, async ({ page }) => {
+  // The 24 px rule, on every control of every tab and of the drafts list. A mistap on "Urgent" marks the wrong file
+  // urgent, and a mistap on "Stay sought" changes what is filed, so the three checkboxes it once failed on are the
+  // reason this test exists.
+  test(`an appeal at ${width}px: every control is at least 24 px high`, async ({ page }) => {
     test.setTimeout(120_000);
     await walkAppeal(page, width, async (view) => {
       const found = await audit24(page);

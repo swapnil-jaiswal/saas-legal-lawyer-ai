@@ -42,11 +42,11 @@ export function AppLayout({ email, nav, current, onNavigate, onSignOut, banner, 
           </button>
         </div>
       </header>
-      {/* The landmark keeps the name "Main" in both languages: the screens that go from one page to another find it,
-          and an existing test pins that name. It is not a button and not a word the advocate reads to act. */}
+      {/* The landmark's name is a catalogue word: English reads "Main", so the screens that go from one page to
+          another and the tests that pin that name find it. It is not a button and not a word the advocate reads. */}
       <nav
         id={navId}
-        aria-label="Main"
+        aria-label={t('workspace.nav.main')}
         className={menuOpen ? 'app-layout__nav app-layout__nav--open' : 'app-layout__nav'}
       >
         {nav.map((item) => (

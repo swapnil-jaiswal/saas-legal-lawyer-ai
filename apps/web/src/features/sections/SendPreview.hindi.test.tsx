@@ -102,7 +102,9 @@ describe('SendPreview in Hindi', () => {
       visibleParts: [{ partyId: 'pb', word: 'Tandakar' }],
       parties: [{ id: 'pb', name: 'Mirel Tandakar', aliases: [] }] };
     const hindi = setup({ ...words, onHidePart: vi.fn() });
-    fireEvent.click(screen.getByRole('button', { name: 'Hide Tandakar' }));
+    // The notice about a visible part of a name is the masking area's own screen, and it reads in Hindi too: the
+    // button names the word first and asks to hide it in Hindi, and the value handed back is the same word.
+    fireEvent.click(screen.getByRole('button', { name: 'Tandakar छिपाएँ' }));
     expect(hindi.onHidePart).toHaveBeenCalledWith('pb', 'Tandakar');
     cleanup();
 

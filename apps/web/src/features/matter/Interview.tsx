@@ -59,7 +59,12 @@ const controlStyle: CSSProperties = {
   wordBreak: 'break-word',
 };
 
-const checkRowStyle: CSSProperties = { display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 };
+// The row is the target, not the box alone: a 24 px box on a row at least 32 px tall, and the label covers the row, so
+// a thumb that lands beside the word still ticks it.
+const checkRowStyle: CSSProperties = { display: 'flex', alignItems: 'stretch', gap: 8, marginTop: 8, minHeight: 32 };
+const checkBoxStyle: CSSProperties = { boxSizing: 'border-box', flex: '0 0 auto', width: 24, height: 24, margin: 0 };
+const checkLabelStyle: CSSProperties = { ...labelStyle, display: 'flex', alignItems: 'center', minHeight: 24,
+  marginBottom: 0, padding: '4px 0', cursor: 'pointer' };
 
 const buttonRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 4 };
 
@@ -111,10 +116,11 @@ export const Interview = ({ answers, mode, onModeChange, onAnswer, stay, onStayC
           <input
             id={checkId}
             type="checkbox"
+            style={checkBoxStyle}
             checked={stored?.notApplicable ?? false}
             onChange={(event: ChangeEvent<HTMLInputElement>) => reportAnswer(topic.topic, { notApplicable: event.target.checked })}
           />
-          <label style={{ ...labelStyle, marginBottom: 0 }} htmlFor={checkId}>
+          <label style={checkLabelStyle} htmlFor={checkId}>
             {t('interview.not_applicable')}
           </label>
         </div>
@@ -170,10 +176,11 @@ export const Interview = ({ answers, mode, onModeChange, onAnswer, stay, onStayC
           <input
             id={stayFieldId}
             type="checkbox"
+            style={checkBoxStyle}
             checked={stay.sought}
             onChange={(event: ChangeEvent<HTMLInputElement>) => onStayChange({ sought: event.target.checked, interimRelief: stay.interimRelief })}
           />
-          <label style={{ ...labelStyle, marginBottom: 0 }} htmlFor={stayFieldId}>
+          <label style={checkLabelStyle} htmlFor={stayFieldId}>
             {t('interview.stay_sought')}
           </label>
         </div>

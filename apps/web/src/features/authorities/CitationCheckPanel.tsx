@@ -8,7 +8,7 @@ import { useId } from 'react';
 import type { CSSProperties } from 'react';
 import type { CitationCheckPanelProps } from '../../contract';
 import type { SupportControls, SupportPreview } from './supportControls';
-import { useT } from '../../i18n/language';
+import { showInLang, useT } from '../../i18n/language';
 import type { T } from '../../contractNext';
 import type {
   CitationStatus,
@@ -128,7 +128,7 @@ const SupportSent = ({ preview }: { preview: SupportPreview }) => {
       <pre style={sentStyle}>{preview.text}</pre>
     </details>
   ) : (
-    <p style={hintStyle}>{preview.message}</p>
+    <p style={hintStyle}>{showInLang(t, preview.message)}</p>
   );
 };
 
@@ -301,7 +301,7 @@ export const CitationCheckPanel = ({
 
                 {/* The reason comes from the caller and is shown as it arrives: data, not a key. */}
                 {check.support === 'not_checked' && check.supportReason !== null ? (
-                  <p style={hintStyle}>{check.supportReason}</p>
+                  <p style={hintStyle}>{showInLang(t, check.supportReason)}</p>
                 ) : null}
 
                 {!locatable && check.passageStatus !== 'lookup_failed' ? (

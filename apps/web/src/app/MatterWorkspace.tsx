@@ -22,7 +22,7 @@
 // Close waits for the flush. If the hook answers false, the workspace stays open with a plain message and the
 // choices "Try again" and "Close without saving the last change".
 // Judgment text lives only in this workspace's memory cache, never in the matter, the store or a backup.
-import { UiLangProvider, useUiLang } from '../i18n/language';
+import { UiLangProvider, showInLang, useMessage, useT, useUiLang } from '../i18n/language';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
 import type { IsoDate, DeviceId, DraftMeta, DraftRecord, IsoDateTime, PaperSize } from '@arzi/core/types';
@@ -44,7 +44,6 @@ import { findContradictions } from '@arzi/core/consistency';
 import { answerQuestion, markStale } from '@arzi/core/matterOps';
 import { annexureLabelMaker, annexureReferences, annexuresToRead, highestNumber, numberAnnexures } from '@arzi/core/annexures';
 import { buildMaskMapFromParties, findUnmasked, maskDeep, previewMask, suggestNames, unmaskDeep, visibleNameParts } from '@arzi/core/masking';
-import { messageFor } from '@arzi/core/messages';
 import type { ImportResult } from '@arzi/core/export';
 import { enforceGrounding, groundExtraction, parseExtractOutput, parseSectionOutput, parseSupportOutput } from '@arzi/core/grounding';
 import { compareQuotation, stripUnlisted, validateCiteMarkers } from '@arzi/core/citations';
@@ -69,6 +68,7 @@ import { MaskPreview } from '../features/matter/MaskPreview';
 import { SectionsScreen } from '../features/sections/SectionsScreen';
 import type { DocumentChoice } from '../features/sections/SectionsScreen';
 import { DateFieldsPanel } from '../features/doctype/DateFieldsPanel';
+import { FilingChecklistPanel } from '../features/doctype/FilingChecklistPanel';
 import { SendPreview } from '../features/sections/SendPreview';
 import { QuestionsPanel } from '../features/questions/QuestionsPanel';
 import { AuthoritiesPanel } from '../features/authorities/AuthoritiesPanel';
@@ -116,13 +116,14 @@ export interface MatterWorkspaceProps {
   uiLang?: UiLang;
 }
 
-const TABS: readonly { id: WorkspaceTab; label: string }[] = [
-  { id: 'entry', label: 'Entry' },
-  { id: 'preview', label: 'Preview' },
-  { id: 'sections', label: 'Sections' },
-  { id: 'questions', label: 'Questions' },
-  { id: 'authorities', label: 'Authorities' },
-  { id: 'export', label: 'Export' },
+// Every tab keeps its key, not its words: the bar is drawn in the interface language.
+const TABS: readonly { id: WorkspaceTab; labelKey: string }[] = [
+  { id: 'entry', labelKey: 'workspace.tab.entry' },
+  { id: 'preview', labelKey: 'workspace.tab.preview' },
+  { id: 'sections', labelKey: 'workspace.tab.sections' },
+  { id: 'questions', labelKey: 'workspace.tab.questions' },
+  { id: 'authorities', labelKey: 'workspace.tab.authorities' },
+  { id: 'export', labelKey: 'workspace.tab.export' },
 ];
 
 const barStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12, alignItems: 'center' };
@@ -132,8 +133,6 @@ const statusEmptyStyle: CSSProperties = { margin: 0, height: 0 };
 const sectionStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', minWidth: 0, overflowWrap: 'anywhere' };
 // A title with no space to break at must not widen the page on a phone.
 const titleStyle: CSSProperties = { margin: 0, maxWidth: '100%', minWidth: 0, overflowWrap: 'anywhere', wordBreak: 'break-word' };
-
-const CLOSE_UNSAVED = 'Your last change was not saved. The draft is still open.';
 
 /** The template of a draft: its own templateId, else the one whose id is the default, else the default template. */
 const templateOf = (templates: readonly CourtTemplate[], templateId: string | undefined): CourtTemplate => {
@@ -147,15 +146,17 @@ const templateOf = (templates: readonly CourtTemplate[], templateId: string | un
 // Every shipped section, in definition order. The workspace shows one document's rows, chosen by the draft's type.
 const ALL_CATALOGUE = catalogueOf(ALL_DEFINITIONS);
 
-// The two version 1 documents, worded exactly as version 1 worded them: a petition keeps its stay application.
-const V1_DOCUMENTS: readonly DocumentChoice[] = [
-  { id: 'petition', label: 'Petition' },
-  { id: 'stay', label: 'Stay application' },
+// The two version 1 documents, worded exactly as version 1 worded them: a petition keeps its stay application. Their
+// names are the workspace's own words, so they are read from the catalogue; the name of any other type is the word its
+// definition carries, which is the type's own and not this screen's.
+const V1_DOCUMENT_KEYS: readonly { id: DocumentId; labelKey: string }[] = [
+  { id: 'petition', labelKey: 'workspace.document.petition' },
+  { id: 'stay', labelKey: 'workspace.document.stay' },
 ];
 
 /** The document tabs of one draft: a petition keeps both version 1 documents, any other type has only itself. */
-const documentsFor = (docType: DocumentId): readonly DocumentChoice[] => {
-  if (docType === 'petition') return V1_DOCUMENTS;
+const documentsFor = (docType: DocumentId, t: T): readonly DocumentChoice[] => {
+  if (docType === 'petition') return V1_DOCUMENT_KEYS.map((entry) => ({ id: entry.id, label: t(entry.labelKey) }));
   const definition = definitionFor(docType);
   return definition === null ? [] : [{ id: definition.id, label: definition.title }];
 };
@@ -200,17 +201,23 @@ function TabPanel({ id, shown, children }: { id: WorkspaceTab; shown: boolean; c
  * sections, the paper choice, the file name preview and the one Download. The type's unconfirmed badge stays in sight.
  */
 function DocTypeExport({ t, definition, exporter }: { t: T; definition: DocTypeDefinition; exporter: ExportState }) {
-  const statusText: Readonly<Record<'pass' | 'warn' | 'block', string>> = { pass: 'Pass', warn: 'Warning', block: 'Blocked' };
+  const statusText: Readonly<Record<'pass' | 'warn' | 'block', string>> = {
+    pass: t('workspace.export.status.pass'),
+    warn: t('workspace.export.status.warn'),
+    block: t('workspace.export.status.block'),
+  };
   return (
     <div style={sectionStyle}>
-      <h2 style={{ fontSize: 16, margin: '0 0 6px' }}>Export</h2>
+      <h2 style={{ fontSize: 16, margin: '0 0 6px' }}>{t('workspace.export.heading')}</h2>
       <p style={{ margin: '0 0 12px', overflowWrap: 'anywhere' }}>
         {t('doctype.label')}: <strong>{definition.title}</strong>
         {definition.confirmed ? null : ` — ${t('doctype.unconfirmed')}`}
       </p>
 
       <div style={{ marginBottom: 12 }}>
-        <label htmlFor="doctype-paper" style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>Paper size</label>
+        <label htmlFor="doctype-paper" style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>
+          {t('workspace.export.paper_size')}
+        </label>
         <select
           id="doctype-paper"
           value={exporter.paperSize}
@@ -223,8 +230,10 @@ function DocTypeExport({ t, definition, exporter }: { t: T; definition: DocTypeD
       </div>
 
       <section aria-labelledby="doctype-checks-heading" style={{ marginBottom: 20 }}>
-        <h2 id="doctype-checks-heading" style={{ fontSize: 16, margin: '0 0 6px' }}>Before the file is written</h2>
-        <ul aria-label="Export checks" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+        <h2 id="doctype-checks-heading" style={{ fontSize: 16, margin: '0 0 6px' }}>
+          {t('workspace.export.checks_heading')}
+        </h2>
+        <ul aria-label={t('workspace.export.checks_label')} style={{ listStyle: 'none', margin: 0, padding: 0 }}>
           {exporter.gate.items.map((item) => (
             <li key={item.id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: 8, padding: '6px 0', borderBottom: '1px solid currentColor' }}>
               <span style={{ flex: '1 1 auto', overflowWrap: 'anywhere' }}>{exporter.gateText(item.id)}</span>
@@ -234,15 +243,17 @@ function DocTypeExport({ t, definition, exporter }: { t: T; definition: DocTypeD
         </ul>
         {exporter.gate.canExport ? null : (
           <p style={{ margin: '6px 0 0' }}>
-            The file cannot be written until the blocked items above are cleared. Nothing is saved while a check blocks.
+            {t('workspace.export.blocked_note')}
           </p>
         )}
       </section>
 
       <p style={{ margin: '0 0 6px', overflowWrap: 'anywhere' }}>{exporter.indexNote}</p>
-      <p style={{ margin: '0 0 12px', overflowWrap: 'anywhere' }}>File name: {exporter.fileNamePreview}</p>
+      <p style={{ margin: '0 0 12px', overflowWrap: 'anywhere' }}>
+        {t('workspace.export.file_name')} {exporter.fileNamePreview}
+      </p>
       <p style={{ margin: '0 0 12px' }}>
-        <button type="button" onClick={exporter.onBackup}>Back up first</button>
+        <button type="button" onClick={exporter.onBackup}>{t('workspace.export.backup_first')}</button>
       </p>
       <p style={{ margin: '0 0 12px' }}>
         <button
@@ -251,17 +262,20 @@ function DocTypeExport({ t, definition, exporter }: { t: T; definition: DocTypeD
           aria-busy={exporter.busy ? true : undefined}
           onClick={exporter.onExport}
         >
-          Download
+          {t('workspace.export.download')}
         </button>
       </p>
-      {exporter.lastExportAt === null ? null : <p style={{ margin: '0 0 6px' }}>Last export: {exporter.lastExportAt}</p>}
+      {exporter.lastExportAt === null ? null : (
+        <p style={{ margin: '0 0 6px' }}>{t('workspace.export.last_export', { when: exporter.lastExportAt })}</p>
+      )}
       {exporter.exportWarnings.length === 0 ? null : (
         <div role="status">
-          <p style={{ margin: '0 0 6px' }}>The file was written. It still needs this before you file it:</p>
-          <ul style={{ listStyle: 'none', margin: 0, padding: 0 }} aria-label="Export warnings">
+          <p style={{ margin: '0 0 6px' }}>{t('workspace.export.warnings_heading')}</p>
+          <ul style={{ listStyle: 'none', margin: 0, padding: 0 }} aria-label={t('workspace.export.warnings_label')}>
             {exporter.exportWarnings.map((warning) => (
               <li key={warning.code} style={{ overflowWrap: 'anywhere' }}>
-                {warning.text} This came up {warning.count} {warning.count === 1 ? 'time' : 'times'}.
+                {t(warning.count === 1 ? 'workspace.export.warned_once' : 'workspace.export.warned_many',
+                  { text: warning.text, count: warning.count })}
               </li>
             ))}
           </ul>
@@ -293,6 +307,7 @@ export function MatterWorkspace(p: MatterWorkspaceProps) {
 }
 
 function WorkspaceScreen(p: MatterWorkspaceProps) {
+  const t = useT();
   const [initial, setInitial] = useState<DraftRecord | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   // {} opens the Entry tab, and so does every draft: the advocate starts at the text they pasted.
@@ -348,7 +363,7 @@ function WorkspaceScreen(p: MatterWorkspaceProps) {
   return (
     <section style={sectionStyle}>
       {unreadable || !known ? null : (
-      <div role="tablist" aria-label="Workspace" style={barStyle} onKeyDown={moveTab}>
+      <div role="tablist" aria-label={t('workspace.label')} style={barStyle} onKeyDown={moveTab}>
         {TABS.map((entry) => (
           <button
             key={entry.id}
@@ -363,14 +378,14 @@ function WorkspaceScreen(p: MatterWorkspaceProps) {
             tabIndex={tabStop(tab === entry.id)}
             onClick={() => showTab(entry.id)}
           >
-            {entry.label}
+            {t(entry.labelKey)}
           </button>
         ))}
       </div>
       )}
 
-      {loadFailed ? <p role="alert">This draft could not be read. Try again.</p> : null}
-      {loadFailed || initial !== null ? null : <p role="status">Opening draft…</p>}
+      {loadFailed ? <p role="alert">{t('workspace.load_failed')}</p> : null}
+      {loadFailed || initial !== null ? null : <p role="status">{t('workspace.opening')}</p>}
       {initial === null ? null : (
         <WorkspaceBody key={initial.meta.id} props={p} initial={initial} tab={tab} onTab={showTab}
           onUnreadable={setUnreadable} />
@@ -506,11 +521,13 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   const docType: DocumentId = chosenType ?? matter.docTypeId ?? 'petition';
   const definition: DocTypeDefinition | null = definitionFor(docType);
   const [document, setDocument] = useState<DocumentId>(docType);
-  const documentChoices = useMemo(() => documentsFor(docType), [docType]);
-  // The new screens read in the interface language the app is showing; the version 1 screens stay in English. The
-  // language of the interface comes from the provider around this screen.
+  // The screens of this workspace read in the interface language the app is showing; the language of the interface
+  // comes from the provider around this screen.
   const uiLang = useUiLang();
   const t = useMemo<T>((): T => (key, params) => translate(uiLang, key, params), [uiLang]);
+  // The fixed messages of the core (messages.ts), in the interface language: the annexure checks and the fallback note.
+  const message = useMessage();
+  const documentChoices = useMemo(() => documentsFor(docType, t), [docType, t]);
   metaWanted.current = { docType: chosenType ?? matter.docTypeId ?? null, court: (matter.caseDetails?.court ?? '').trim() };
   // The paper choice lives in DraftMeta, so it follows the draft and is never lost by a tab change.
   const [paperSize, setPaperSize] = useState<PaperSize>(initial.meta.paperSize);
@@ -813,17 +830,11 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
       <div style={sectionStyle}>
         <div style={barStyle}>
           <h1 id="workspace-heading" className="view-heading" style={titleStyle}>{initial.meta.title}</h1>
-          <button type="button" onClick={onClose}>Close</button>
+          <button type="button" onClick={onClose}>{t('workspace.close')}</button>
         </div>
-        <p role="alert" style={noticeStyle}>
-          This draft was saved in a form this version cannot read. It is left exactly as it is and cannot be edited
-          here. Update the app, or open another draft.
-        </p>
+        <p role="alert" style={noticeStyle}>{t('workspace.unreadable')}</p>
         {autosave.conflictCopyId === null ? null : (
-          <p role="status" style={noticeStyle}>
-            The words you typed here that were not saved yet are kept in a draft of their own. Its title ends in
-            &quot;(conflict copy)&quot;.
-          </p>
+          <p role="status" style={noticeStyle}>{t('workspace.conflict_copy_kept')}</p>
         )}
       </div>
     );
@@ -836,7 +847,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
       <div style={sectionStyle}>
         <div style={barStyle}>
           <h1 id="workspace-heading" className="view-heading" style={titleStyle}>{initial.meta.title}</h1>
-          <button type="button" onClick={onClose}>Close</button>
+          <button type="button" onClick={onClose}>{t('workspace.close')}</button>
         </div>
         <p role="alert" style={noticeStyle}>{t('doctype.unknown_readonly', { doc_type: docType })}</p>
       </div>
@@ -847,36 +858,34 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     <div style={sectionStyle}>
       <div style={barStyle}>
         <h1 id="workspace-heading" className="view-heading" style={titleStyle}>{initial.meta.title}</h1>
-        <button type="button" onClick={close}>Close</button>
+        <button type="button" onClick={close}>{t('workspace.close')}</button>
         {/* The indicator keeps its space, so the page never shifts under a click while a save runs. */}
-        <span role="status" style={{ visibility: autosave.saving ? 'visible' : 'hidden' }}>Saving…</span>
+        <span role="status" style={{ visibility: autosave.saving ? 'visible' : 'hidden' }}>{t('workspace.saving')}</span>
         {/* A definition nobody has confirmed says so, on every screen of its draft. */}
         {definition.confirmed ? null : <p role="status" style={{ margin: 0 }}>{t('doctype.unconfirmed')}</p>}
       </div>
 
       {closeUnsaved ? (
         <div role="alert" style={noticeStyle}>
-          <p style={{ margin: '0 0 8px' }}>{CLOSE_UNSAVED}</p>
+          <p style={{ margin: '0 0 8px' }}>{t('workspace.close_unsaved')}</p>
           <div style={barStyle}>
-            <button type="button" onClick={close}>Try again</button>
-            <button type="button" onClick={onClose}>Close without saving the last change</button>
+            <button type="button" onClick={close}>{t('workspace.try_again')}</button>
+            <button type="button" onClick={onClose}>{t('workspace.close_without_saving')}</button>
           </div>
         </div>
       ) : null}
 
-      {notice !== null ? <p role="alert" style={noticeStyle}>{notice}</p> : null}
+      {notice !== null ? <p role="alert" style={noticeStyle}>{showInLang(t, notice)}</p> : null}
       {/* What the last call brought, in words: seen and read out whatever tab is shown. The next action clears it. */}
       {/* The line stays mounted: some screen readers stay silent when a region appears together with its words. */}
-      <p role="status" aria-label="Result of the last request" style={drafting.status === null ? statusEmptyStyle : statusStyle}>{drafting.status ?? ''}</p>
+      <p role="status" aria-label={t('workspace.last_request_label')} style={drafting.status === null ? statusEmptyStyle : statusStyle}>
+        {drafting.status === null ? '' : showInLang(t, drafting.status)}
+      </p>
       {autosave.movedToCopy ? (
-        <p role="status" style={noticeStyle}>
-          This draft was deleted elsewhere. Your text was kept as a new draft, and you are working in that one.
-        </p>
+        <p role="status" style={noticeStyle}>{t('workspace.moved_to_copy')}</p>
       ) : null}
       {autosave.conflictCopyId !== null ? (
-        <p role="status" style={noticeStyle}>
-          This draft changed elsewhere. Your version was kept as a conflict copy, and you are now on the newer one.
-        </p>
+        <p role="status" style={noticeStyle}>{t('workspace.changed_elsewhere')}</p>
       ) : null}
 
       {/* Mounted even while another tab is shown: the paste box keeps what was typed into it. */}
@@ -996,7 +1005,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
               json={drafting.preview.json}
               outOfDate={drafting.previewOutOfDate}
               busy={drafting.busy !== null || drafting.extracting}
-              busyReason={drafting.busyReason}
+              busyReason={drafting.busyReason === null ? null : showInLang(t, drafting.busyReason)}
               omitted={drafting.preview.omitted}
               visibleParts={visibleInSend}
               parties={matter.parties}
@@ -1016,7 +1025,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
             render={renderText}
             baseParagraphs={baseParagraphs}
             busy={drafting.busy}
-            error={drafting.error}
+            error={drafting.error === null ? null : showInLang(t, drafting.error)}
             instructions={drafting.instructions}
             onGenerate={drafting.generate}
             onRevise={drafting.revise}
@@ -1031,7 +1040,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
 
       <TabPanel id="questions" shown={tab === 'questions'}>
         {/* A panel's own heading: the level under the draft's name is never skipped. */}
-        <h2 style={titleStyle}>Questions</h2>
+        <h2 style={titleStyle}>{t('workspace.questions_heading')}</h2>
         <QuestionsPanel
           questions={matter.questions}
           contradictions={matterContradictions}
@@ -1067,7 +1076,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
           ) : null}
 
           <div style={barStyle}>
-            <button type="button" onClick={runChecksNow} disabled={checkBusy}>Check citations</button>
+            <button type="button" onClick={runChecksNow} disabled={checkBusy}>{t('workspace.check_citations')}</button>
           </div>
 
           <CitationCheckPanel
@@ -1090,6 +1099,13 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
 
       <TabPanel id="export" shown={tab === 'export'}>
         <div style={sectionStyle}>
+          {/* A reminder of what to check before filing, above the checks that can hold the file back. It stores its
+              ticks through this workspace's own edit, and it blocks nothing. */}
+          <FilingChecklistPanel
+            docTypeId={docType}
+            checked={matter.filingChecks ?? []}
+            onChange={(next) => edit({ ...matter, filingChecks: next })}
+          />
           {/* A version 1 document keeps the panel it always had. A draft of another type has no document switch: its
               type is fixed, its gate names its own required sections, and its unconfirmed badge stays in sight. */}
           {document === 'petition' || document === 'stay' ? (
@@ -1119,15 +1135,13 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
 
           <AnnexureCheckPanel
             report={exporter.report}
-            statusText={messageFor}
+            statusText={message}
             defects={exporter.defects}
             onOpenAnnexures={() => setTab('entry')}
           />
 
-          {exporter.usedFallback ? <p role="status">{messageFor('template_fallback')}</p> : null}
-          {backupNote ? (
-            <p role="status">Back up from the Backup view before you clear this browser. Nothing leaves this device.</p>
-          ) : null}
+          {exporter.usedFallback ? <p role="status">{message('template_fallback')}</p> : null}
+          {backupNote ? <p role="status">{t('workspace.export.backup_note')}</p> : null}
         </div>
       </TabPanel>
     </div>

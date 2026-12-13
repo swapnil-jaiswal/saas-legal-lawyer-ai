@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { Question } from '@arzi/core/matter';
 import type { QuestionsPanelProps } from '../../contract';
+import { contradictionIn } from '../../i18n/contradictions';
 import { useT } from '../../i18n/language';
 
 const listStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, maxWidth: '100%' };
@@ -180,7 +181,7 @@ export const QuestionsPanel = ({ questions, contradictions, limit, onAnswer, onD
         <ul aria-label={t('interview.contradictions')} style={listStyle}>
           {contradictions.map((contradiction) => (
             <li key={contradiction.id} style={cardStyle}>
-              <p style={{ ...textStyle, marginBottom: 0 }}>{contradiction.message}</p>
+              <p style={{ ...textStyle, marginBottom: 0 }}>{contradictionIn(t, contradiction)}</p>
             </li>
           ))}
         </ul>

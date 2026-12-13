@@ -41,7 +41,8 @@ const renderApp = (o: { auth?: GoogleAuth; store?: ReturnType<typeof fakeStore> 
 };
 
 const goTo = async (label: string) => {
-  const nav = await screen.findByRole('navigation', { name: 'Main' });
+  // The landmark's name reads in the interface language, as every other word of the frame does.
+  const nav = await screen.findByRole('navigation', { name: /^(Main|मुख्य)$/ });
   await userEvent.click(within(nav).getByRole('button', { name: label }));
 };
 
@@ -219,8 +220,8 @@ describe('the settings screen', () => {
   it('opens on the language this browser kept, also after the page is loaded again', async () => {
     localStorage.setItem('arzi.uiLang', 'hi');
     renderApp();
-    // The navigation itself reads in the language the browser kept.
-    const nav = await screen.findByRole('navigation', { name: 'Main' });
+    // The navigation reads in the language the browser kept, its landmark's name included.
+    const nav = await screen.findByRole('navigation', { name: 'मुख्य' });
     await userEvent.click(within(nav).getByRole('button', { name: 'सेटिंग्स' }));
     const ui = screen.getByRole('radiogroup', { name: 'इंटरफ़ेस की भाषा' });
     expect(within(ui).getByRole('radio', { name: 'हिन्दी' })).toBeChecked();

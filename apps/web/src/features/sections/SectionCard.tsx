@@ -2,7 +2,18 @@ import { useId } from 'react';
 import type { CSSProperties } from 'react';
 import type { Basis, SectionDraft, SectionId, SectionRevision, SectionSpec } from '@arzi/core/matter';
 import { revisionInForce } from '@arzi/core/sections';
+import { UI_CATALOGUE } from '@arzi/core/i18n';
 import { useT } from '../../i18n/language';
+
+/**
+ * The heading of a section card, read in the interface language. A section title is a word of the screen and is
+ * translated here only: the title the definition carries and the title the file prints never change with the
+ * interface language, so a Hindi draft still prints its own heading.
+ */
+const titleInLang = (t: ReturnType<typeof useT>, title: string): string => {
+  const key = `sections.title.${title.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')}`;
+  return Object.hasOwn(UI_CATALOGUE, key) ? t(key) : title;
+};
 
 // A paragraph on oath needs a basis (personal knowledge, records or legal advice); no other
 // section does. A stay application carries its own affidavit, so that section is sworn too.
@@ -128,9 +139,9 @@ export const SectionCard = ({
   const withoutBasis = asksBasis && current !== null ? current.paragraphs.filter((p) => p.basis === null).length : 0;
 
   return (
-    <section aria-label={spec.title} style={cardStyle}>
+    <section aria-label={titleInLang(t, spec.title)} style={cardStyle}>
       <div style={headerStyle}>
-        <h2 style={titleStyle}>{spec.title}</h2>
+        <h2 style={titleStyle}>{titleInLang(t, spec.title)}</h2>
         {stale ? (
           <p style={staleStyle}>
             <span style={staleBadgeStyle}>{t('sections.stale')}</span>{' '}

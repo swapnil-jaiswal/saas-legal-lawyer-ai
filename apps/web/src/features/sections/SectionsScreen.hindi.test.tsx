@@ -11,8 +11,12 @@ import { UiLangProvider } from '../../i18n/language';
 import { englishLeft, renderHindi } from '../../i18n/testing';
 import { SectionsScreen } from './SectionsScreen';
 
-// The section titles and the draft text come from the workspace, so they are data and stay as they are.
-const TITLES = ['Cause title', 'Synopsis', 'List of dates', 'Grounds'];
+// The draft text comes from the workspace, so it is data and stays as it is. A section's title is a word of the screen
+// and reads in the interface language, so the cards below are found by the Hindi name the catalogue gives them.
+const TITLES: readonly string[] = [];
+const CAUSE_TITLE = 'पक्षों का शीर्ष';
+const SYNOPSIS = 'संक्षेप';
+const GROUNDS = 'आधार';
 
 const spec = (id: SectionSpec['id'], title: string, source: SectionSpec['source']): SectionSpec =>
   ({ id, document: 'petition', title, source, requiresFacts: false, contextFrom: [] });
@@ -52,14 +56,14 @@ describe('SectionsScreen in Hindi', () => {
   it('reads a filled card in Hindi with nothing English left but the data', () => {
     const p = props({ sections: { grounds }, instructions: { grounds: '' } });
     renderHindi(<SectionsScreen {...p} />);
-    const groundsCard = card('Grounds');
+    const groundsCard = card(GROUNDS);
     expect(groundsCard.getByText('The order was not complied with.')).toBeInTheDocument();
     expect(groundsCard.getByRole('button', { name: 'तैयार करें' })).toBeInTheDocument();
     expect(groundsCard.getByRole('combobox', { name: 'संस्करण' })).toBeInTheDocument();
     expect(groundsCard.getByRole('textbox', { name: 'संस्करण के लिए निर्देश' })).toBeInTheDocument();
     expect(groundsCard.getByRole('button', { name: 'संशोधित करें' })).toBeInTheDocument();
     expect(groundsCard.getByRole('button', { name: 'स्वीकृत करें' })).toBeInTheDocument();
-    expect(card('Cause title').getByText('अभी कोई मसौदा नहीं')).toBeInTheDocument();
+    expect(card(CAUSE_TITLE).getByText('अभी कोई मसौदा नहीं')).toBeInTheDocument();
     expect(englishLeft(document.body, [...TITLES, 'The order was not complied with.'])).toEqual([]);
   });
 
@@ -71,15 +75,15 @@ describe('SectionsScreen in Hindi', () => {
 
   it('keeps Generate disabled in Hindi while that section is busy', () => {
     renderHindi(<SectionsScreen {...props({ busy: 'synopsis' })} />);
-    expect(card('Synopsis').getByRole('button', { name: 'तैयार करें' })).toBeDisabled();
-    expect(card('Grounds').getByRole('button', { name: 'तैयार करें' })).not.toBeDisabled();
+    expect(card(SYNOPSIS).getByRole('button', { name: 'तैयार करें' })).toBeDisabled();
+    expect(card(GROUNDS).getByRole('button', { name: 'तैयार करें' })).not.toBeDisabled();
     expect(englishLeft(document.body, TITLES)).toEqual([]);
   });
 
   it('sends the same section id from Hindi as from English', async () => {
     const hindi = props({ sections: { grounds } });
     renderHindi(<SectionsScreen {...hindi} />);
-    await userEvent.click(card('Grounds').getByRole('button', { name: 'तैयार करें' }));
+    await userEvent.click(card(GROUNDS).getByRole('button', { name: 'तैयार करें' }));
     cleanup();
 
     const english = props({ sections: { grounds } });

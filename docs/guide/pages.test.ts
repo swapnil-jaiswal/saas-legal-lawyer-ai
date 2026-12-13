@@ -455,8 +455,10 @@ describe('the guide pages', () => {
 
 describe('the quote check itself', () => {
   it('finds a label the app really shows', () => {
+    // The words live in the interface catalogue now, so the check points at their new home and stays as strict: the
+    // sentence is still found in a source file, and the file it is found in is still named.
     expect(shownIn('This account is not on the approved list. Ask the office to add it, then sign in again.')).toBe(
-      'apps/web/src/auth/SignInScreen.tsx',
+      'packages/core/src/i18n-areas/backup.ts',
     );
   });
 
@@ -509,8 +511,10 @@ describe('the quote check, attacked', () => {
 
   it('counts a label that JSX folds over two lines, the way the screen prints it', () => {
     // The source wraps this sentence; the screen prints one space, so the guide may quote it whole.
+    // The sentence lives in the citations area of the catalogue now, wrapped the same way, so the check keeps its
+    // strictness and names the new home.
     expect(shownIn('Download stays blocked until each citation is confirmed against a passage from the identified judgment.'))
-      .toBe('apps/web/src/features/authorities/CitationCheckPanel.tsx');
+      .toBe('packages/core/src/i18n-areas/citations.ts');
   });
 
   it('holds the example budget, so no page can excuse its way out', () => {

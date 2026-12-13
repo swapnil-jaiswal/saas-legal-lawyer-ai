@@ -7,7 +7,23 @@ import { useId } from 'react';
 import type { CSSProperties, FC } from 'react';
 import type { AnnexureCheckPanelProps } from '../../contract45';
 import type { T } from '../../contractNext';
+import { UI_CATALOGUE, translate } from '@arzi/core/i18n';
 import { useT } from '../../i18n/language';
+
+/**
+ * What the report says about one annexure, in the interface language. The report carries the line in English with the
+ * annexure's own label in it; the same line is a catalogue frame keyed by the status, so the label stays data and the
+ * words around it are read in the language the screen is showing. A status the catalogue does not know is shown as
+ * the report wrote it.
+ */
+const queryInLang = (t: T, item: { status: string; label: string; query: string | null }): string => {
+  if (item.query === null) return '';
+  const key = `workspace.annexure.${item.status}`;
+  if (!Object.hasOwn(UI_CATALOGUE, key)) return item.query;
+  // Only the report's own line is reworded: a query the report writes itself, for a status this build does not know,
+  // is shown as the report wrote it and is never replaced.
+  return translate('en', key, { label: item.label }) === item.query ? t(key, { label: item.label }) : item.query;
+};
 
 /** Severity shown as a word, so the mark does not rest on colour. Looked up while rendering, in the interface language. */
 const severityKey = (severity: 'stop' | 'fix'): string =>
@@ -104,7 +120,7 @@ export const AnnexureCheckPanel: FC<AnnexureCheckPanelProps> = ({
                   <tr key={item.annexureId ?? `${index}-${item.label}`}>
                     <td style={cellStyle}>{item.label}</td>
                     <td style={cellStyle}>{statusText(item.status)}</td>
-                    <td style={cellStyle}>{item.query ?? ''}</td>
+                    <td style={cellStyle}>{queryInLang(t, item)}</td>
                   </tr>
                 ))}
               </tbody>

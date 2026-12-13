@@ -8,6 +8,39 @@ export const sectionsWords: UiCatalogue = {
   'sections.doc.stay': { en: 'Stay application', hi: 'स्थगन आवेदन' },
   'sections.documents_label': { en: 'Document', hi: 'दस्तावेज़' },
 
+  // The heading of a section card. The key is the title's own slug, so the definition keeps the English it prints and
+  // this table only says how the heading reads on the screen. A title the table does not know is shown as it is.
+  'sections.title.cause_title': { en: 'Cause title', hi: 'पक्षों का शीर्ष' },
+  'sections.title.synopsis': { en: 'Synopsis', hi: 'संक्षेप' },
+  'sections.title.list_of_dates': { en: 'List of dates', hi: 'तिथियों की सूची' },
+  'sections.title.facts': { en: 'Facts', hi: 'तथ्य' },
+  'sections.title.grounds': { en: 'Grounds', hi: 'आधार' },
+  'sections.title.prayer': { en: 'Prayer', hi: 'प्रार्थना' },
+  'sections.title.affidavit': { en: 'Affidavit', hi: 'शपथपत्र' },
+  'sections.title.verification': { en: 'Verification', hi: 'सत्यापन' },
+  'sections.title.application': { en: 'Application', hi: 'आवेदन' },
+  'sections.title.application_for_stay': { en: 'Application for stay', hi: 'स्थगन के लिए आवेदन' },
+  'sections.title.affidavit_in_support': { en: 'Affidavit in support', hi: 'समर्थन में शपथपत्र' },
+  'sections.title.closing_of_the_affidavit': { en: 'Closing of the affidavit', hi: 'शपथपत्र का समापन' },
+  'sections.title.affidavit_in_support_of_the_stay_application': {
+    en: 'Affidavit in support of the stay application',
+    hi: 'स्थगन आवेदन के समर्थन में शपथपत्र',
+  },
+  'sections.title.affidavit_in_support_of_the_rejoinder': {
+    en: 'Affidavit in support of the rejoinder',
+    hi: 'पुनः उत्तर के समर्थन में शपथपत्र',
+  },
+  'sections.title.the_deponent_and_their_particulars': {
+    en: 'The deponent and their particulars',
+    hi: 'शपथकर्ता और उसका विवरण',
+  },
+  'sections.title.statement_of_the_deponent': { en: 'Statement of the deponent', hi: 'शपथकर्ता का कथन' },
+  'sections.title.documents_relied_on': { en: 'Documents relied on', hi: 'जिन दस्तावेज़ों पर भरोसा है' },
+  'sections.title.subject_of_the_notice': { en: 'Subject of the notice', hi: 'नोटिस का विषय' },
+  'sections.title.body_of_the_notice': { en: 'Body of the notice', hi: 'नोटिस का मुख्य भाग' },
+  'sections.title.reply_to_the_written_statement': { en: 'Reply to the written statement', hi: 'लिखित कथन का उत्तर' },
+  'sections.title.reply_to_the_replication': { en: 'Reply to the replication', hi: 'प्रतिक्रिया का उत्तर' },
+
   // The toolbar and an empty document.
   'sections.check_contradictions': { en: 'Check for contradictions', hi: 'अंतर्विरोध जाँचें' },
   'sections.no_sections': { en: 'No sections in this document', hi: 'इस दस्तावेज़ में कोई खंड नहीं है' },

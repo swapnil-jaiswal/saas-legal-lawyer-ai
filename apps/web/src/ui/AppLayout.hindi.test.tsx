@@ -25,11 +25,12 @@ const DESTINATIONS = [
 ];
 const BANNER = 'अदालत की छुट्टी';
 const BODY = 'पृष्ठ का भाग';
-// The navigation landmark is named "Main" in both languages: the app's own screens go from page to page through it by
-// that name, and the tests of the whole app find it that way. It is a name for assistive software, not a word of the
-// screen, so it is allowed here the way a data value is.
-const LANDMARK = 'Main';
-const data = [BRAND, EMAIL, DUE_LABEL, DRAFTS_LABEL, BACKUP_LABEL, BANNER, BODY, LANDMARK];
+// The navigation landmark's name is a word of the catalogue like any other, so it reads in Hindi here and nothing English
+// is left on the frame: a name for assistive software is still a word the screen says, and it is translated with the rest.
+const LANDMARK = 'मुख्य';
+// The same landmark in English, for the test that changes the language under an open menu.
+const LANDMARK_EN = 'Main';
+const data = [BRAND, EMAIL, DUE_LABEL, DRAFTS_LABEL, BACKUP_LABEL, BANNER, BODY];
 
 const layout = (over: Partial<AppLayoutProps> = {}): AppLayoutProps => ({
   email: EMAIL,
@@ -79,7 +80,7 @@ describe('AppLayout in Hindi', () => {
     rerender(<Screen lang="en" />);
     const englishMenu = screen.getByRole('button', { name: 'Menu' });
     expect(englishMenu).toHaveAttribute('aria-expanded', 'true');
-    const navigation = screen.getByRole('navigation', { name: LANDMARK });
+    const navigation = screen.getByRole('navigation', { name: LANDMARK_EN });
     expect(englishMenu).toHaveAttribute('aria-controls', navigation.id);
     expect(within(navigation).getByRole('button', { name: DRAFTS_LABEL })).toBeInTheDocument();
   });
