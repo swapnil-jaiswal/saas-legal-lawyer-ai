@@ -25,8 +25,10 @@ function setup(annexures: Annexure[] = [a1, a2], references: AnnexureReference[]
   render(<AnnexureList annexures={annexures} onChange={onChange} template={template} references={references} />);
   return { onChange, last: () => onChange.mock.calls.at(-1)![0] };
 }
-const named = (label: string, paragraphId: string): AnnexureReference => ({ label, sectionId: 'facts', paragraphId });
-const bothNames = [named('Exhibit Q-1', 'f1'), named('Exhibit Q-2', 'f2')];
+// A place is shown to the advocate in plain words, so the test reads one back exactly as the workspace passes it on.
+const named = (label: string, paragraphId: string, place: string, sectionId: AnnexureReference['sectionId'] = 'facts'): AnnexureReference =>
+  ({ label, place, sectionId, paragraphId });
+const bothNames = [named('Exhibit Q-1', 'f1', 'Facts, paragraph 1'), named('Exhibit Q-2', 'f2', 'Grounds, paragraph 3')];
 const items = () => screen.getAllByRole('listitem');
 
 describe('AnnexureList', () => {
@@ -81,7 +83,7 @@ describe('AnnexureList', () => {
   });
 
   it('numbers a new annexure past a number a text already names', async () => {
-    const { last } = setup([a1], [named('Exhibit Q-1', 'f1'), named('Exhibit Q-5', 'f2')]);
+    const { last } = setup([a1], [named('Exhibit Q-1', 'f1', 'Facts, paragraph 1'), named('Exhibit Q-5', 'f2', 'Facts, paragraph 2')]);
     await userEvent.click(screen.getByRole('button', { name: 'Add annexure' }));
     expect(last()).toHaveLength(2);
     expect(last()[1]!.label).toBe('Exhibit Q-6');
@@ -89,7 +91,7 @@ describe('AnnexureList', () => {
 
   it('leaves a gap when an annexure is removed and a text refers to the labels', async () => {
     const a3: Annexure = { ...a2, id: 'a3', label: 'Exhibit Q-3' };
-    const { last } = setup([a1, a2, a3], [named('Exhibit Q-1', 'f1')]);
+    const { last } = setup([a1, a2, a3], [named('Exhibit Q-1', 'f1', 'Facts, paragraph 1')]);
     await userEvent.click(within(items()[1]!).getByRole('button', { name: 'Remove' }));
     expect(last().map((a) => a.label)).toEqual(['Exhibit Q-1', 'Exhibit Q-3']);
   });
@@ -102,14 +104,14 @@ describe('AnnexureList', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Number again in this order' }));
     expect(onChange).not.toHaveBeenCalled();
     expect(screen.getByText(/Correct those sentences yourself first/)).toBeInTheDocument();
-    expect(screen.getByText('Exhibit Q-1 is named in section facts, paragraph f1')).toBeInTheDocument();
-    expect(screen.getByText('Exhibit Q-2 is named in section facts, paragraph f2')).toBeInTheDocument();
+    expect(screen.getByText('Exhibit Q-1 is named in Facts, paragraph 1')).toBeInTheDocument();
+    expect(screen.getByText('Exhibit Q-2 is named in Grounds, paragraph 3')).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'Number again in this order' }));
     expect(last().map((a) => [a.id, a.label])).toEqual([['r1', 'Exhibit Q-1'], ['o1', 'Exhibit Q-2']]);
     // Every place whose number now belongs to another annexure is marked to be checked.
     expect(screen.getByText(/These places must be checked/)).toBeInTheDocument();
-    expect(screen.getByText('Exhibit Q-1 is named in section facts, paragraph f1')).toBeInTheDocument();
+    expect(screen.getByText('Exhibit Q-1 is named in Facts, paragraph 1')).toBeInTheDocument();
   });
 
   it('offers no second numbering while the labels already follow the order', () => {
@@ -120,7 +122,7 @@ describe('AnnexureList', () => {
   it('keeps the numbers through a move up, then a second move from what the workspace stored', async () => {
     // As the workspace does it: the list is controlled, so the moved list comes back as the props.
     const a3: Annexure = { ...a2, id: 'a3', label: 'Exhibit Q-3' };
-    const references = [named('Exhibit Q-1', 'f1'), named('Exhibit Q-3', 'f3')];
+    const references = [named('Exhibit Q-1', 'f1', 'Facts, paragraph 1'), named('Exhibit Q-3', 'f3', 'Facts, paragraph 3')];
     const onChange = vi.fn<(a: Annexure[]) => void>();
     const view = render(<AnnexureList annexures={[a1, a2, a3]} onChange={onChange} template={template} references={references} />);
     await userEvent.click(within(items()[2]!).getByRole('button', { name: 'Move up' }));
@@ -137,6 +139,17 @@ describe('AnnexureList', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Add annexure' }));
     expect(last().map((a) => a.label)).toEqual(['Exhibit Q-1']);
     expect(screen.queryByRole('button', { name: 'Number again in this order' })).not.toBeInTheDocument();
+  });
+
+  it('names a place of the list of dates in plain words, never in a section id', async () => {
+    const receipt: Annexure = { ...a1, id: 'r1', label: 'Exhibit Q-2' };
+    const order: Annexure = { ...a2, id: 'o1', label: 'Exhibit Q-1' };
+    const references = [named('Exhibit Q-1', 'd2', 'List of dates, row 2', 'list_of_dates'),
+      named('Exhibit Q-2', 'd2', 'List of dates, row 2', 'list_of_dates')];
+    setup([receipt, order], references);
+    await userEvent.click(screen.getByRole('button', { name: 'Number again in this order' }));
+    expect(screen.getByText('Exhibit Q-1 is named in List of dates, row 2')).toBeInTheDocument();
+    expect(screen.queryByText(/list_of_dates|section facts/)).not.toBeInTheDocument();
   });
 
   it('marks nothing to check until the second press', async () => {

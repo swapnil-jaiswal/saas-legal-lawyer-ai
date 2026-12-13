@@ -54,7 +54,7 @@ const newAnnexureId = (): string => {
 };
 
 const place = (reference: AnnexureReference): string =>
-  `${reference.label} is named in section ${reference.sectionId}, paragraph ${reference.paragraphId}`;
+  `${reference.label} is named in ${reference.place}`;
 
 interface AnnexureRowProps {
   annexure: Annexure;

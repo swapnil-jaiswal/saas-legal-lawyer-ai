@@ -5,7 +5,8 @@ import type * as E from './export'
 import type { CourtTemplateV1 } from './courtFormat'
 import type * as M from './matter'
 import type { CheckAnnexuresFn } from './signatures45'
-import { revisionInForce } from './sections'
+import { SECTION_CATALOGUE } from './sections'
+import { asRead, printedTexts } from './printedTexts'
 
 // The one placeholder a label pattern may hold.
 const SLOT = '{n}'
@@ -16,45 +17,178 @@ const LABEL_SCAN_TO = 500
 
 const escapeRegex = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
-// A pattern such as "<word> <word> {n}" becomes a matcher over the labels the formatter builds. Longest labels come
-// first and each must sit on a word boundary, so label 1 is never read out of label 11.
-const referenceMatcher = (labelOf: (n: number) => string): RegExp | null => {
-  const labels: string[] = []
+// White space of any kind, a line break and letter case between the words of a label do not matter, so a label is read
+// the way the file prints it (asRead) and in lower case, and each gap between its words matches any run of white space.
+const labelWords = (label: string): string[] =>
+  asRead(label).trim().toLowerCase().split(' ').filter((word) => word !== '')
+
+const ANY_SPACE = '[\\s\\u0085\\u180E]+'
+const BEFORE_LABEL = '(?<![\\w])'
+// A label sits in a text only as a whole: number 1 is never read out of number 11, out of "1A", out of "1/2" or of "1.2".
+const AFTER_LABEL = '(?![\\w]|[-./][\\w])'
+
+// The labels the template builds, as one matcher over the texts and the label each way of writing it belongs to. Longest
+// first, so label 1 is never read out of label 11.
+interface LabelScan { matcher: RegExp; labelOfText: ReadonlyMap<string, string> }
+
+const labelScan = (labelOf: (n: number) => string): LabelScan | null => {
+  const forms: { length: number; pattern: string }[] = []
+  const labelOfText = new Map<string, string>()
   for (let n = 1; n <= LABEL_SCAN_TO; n += 1) {
-    const label = labelOf(n)
-    if (label.length > 0 && !labels.includes(label)) labels.push(label)
+    const parts = labelWords(labelOf(n))
+    if (parts.length === 0) continue
+    const read = parts.join(' ')
+    if (labelOfText.has(read)) continue
+    labelOfText.set(read, labelOf(n))
+    forms.push({ length: parts.join('').length, pattern: parts.map(escapeRegex).join(ANY_SPACE) })
   }
-  if (labels.length === 0) return null
-  labels.sort((a, b) => b.length - a.length)
-  return new RegExp(`(?<![\\w])(${labels.map(escapeRegex).join('|')})(?![\\w])`, 'g')
+  if (forms.length === 0) return null
+  forms.sort((a, b) => b.length - a.length)
+  return { matcher: new RegExp(`${BEFORE_LABEL}(?:${forms.map((form) => form.pattern).join('|')})${AFTER_LABEL}`, 'g'),
+    labelOfText }
 }
 
-// A place in a text in force that names an annexure. One paragraph counts once per label.
-export interface AnnexureReference { label: string; sectionId: M.SectionId; paragraphId: string }
+// Every label one text names, once each, in the order they are read.
+const labelsIn = (text: string, scan: LabelScan): string[] => {
+  const found: string[] = []
+  const read = asRead(text).toLowerCase()
+  scan.matcher.lastIndex = 0
+  for (const match of read.matchAll(scan.matcher)) {
+    const label = scan.labelOfText.get(match[0])
+    if (label !== undefined && !found.includes(label)) found.push(label)
+  }
+  return found
+}
 
 // The labels the template builds, numbered from 1 to the scan limit. The caller owns the template and the formatter,
 // so this file still names no court.
 export const annexureLabelMaker = <S>(pattern: string, format: (n: number, style: S) => string,
   style: S): ((n: number) => string) => (n: number) => pattern.split(SLOT).join(format(n, style))
 
-// The scan every caller shares: the labels referred to by the current revision of each section, in text order.
-export const annexureReferences = (sections: M.MatterBodyV1['sections'],
-  labelOf: (n: number) => string): AnnexureReference[] => {
-  const matcher = referenceMatcher(labelOf)
+// One text that names an annexure, with the place the advocate finds it at. The place is plain words for every kind of
+// text ("List of dates, row 2"); sectionId and paragraphId say the same place to the code, and sectionId is null where
+// the place is not a paragraph of the body (the annexure list, the case details, a written answer).
+interface ReferenceText { text: string; place: string; sectionId: M.SectionId | null; paragraphId: string }
+
+// A place in a text in force that names an annexure. One place counts once per label.
+export interface AnnexureReference { label: string; place: string; sectionId: M.SectionId | null; paragraphId: string }
+
+const SECTION_IDS = new Set<string>(SECTION_CATALOGUE.map((spec) => spec.id))
+const asSectionId = (id: string): M.SectionId | null => (SECTION_IDS.has(id) ? id as M.SectionId : null)
+
+// The label the index or the list of dates prints for one annexure, read from the list itself: the row's own business,
+// never a reference to it.
+const labelOfAnnexure = (m: M.MatterBodyV1, id: string | null): string =>
+  id === null ? '' : m.annexures.find((annexure) => annexure.id === id)?.label ?? ''
+
+// The one text of a row that is the label the row prints in its own column, or -1 when the row prints no own label.
+// The index prints its own label first and a row of the list of dates prints it last, in the order printedTexts reads
+// them. Neither column is a text that names another annexure's number, so neither is a reference.
+const ownLabelPlace = (m: M.MatterBodyV1, sectionId: string, itemId: string, texts: readonly string[]): number => {
+  if (sectionId === 'index') {
+    const label = labelOfAnnexure(m, itemId)
+    return label !== '' && texts[0] === label ? 0 : -1
+  }
+  if (sectionId === 'list_of_dates') {
+    const entry = m.chronology.find((row) => row.id === itemId)
+    const label = labelOfAnnexure(m, entry?.annexureId ?? null)
+    const last = texts.length - 1
+    return label !== '' && texts[last] === label ? last : -1
+  }
+  return -1
+}
+
+// The texts one document prints, in the order it prints them, with each row's own label column left out. Every
+// component is read as printed: the one list must not depend on which template a caller happens to hold, and a number
+// kept one time too many never changes a document behind a sentence.
+const printedReferences = (m: M.MatterBodyV1, document: M.DocumentId): ReferenceText[] => {
+  const rows = new Map<string, { place: string; sectionId: string; itemId: string; texts: string[] }>()
+  const order: string[] = []
+  for (const printed of printedTexts(m, document, null)) {
+    const key = `${printed.sectionId}\u0000${printed.itemId}`
+    const row = rows.get(key)
+    if (row === undefined) {
+      rows.set(key, { place: printed.place, sectionId: printed.sectionId, itemId: printed.itemId, texts: [printed.text] })
+      order.push(key)
+    } else {
+      row.texts.push(printed.text)
+    }
+  }
+  const out: ReferenceText[] = []
+  for (const key of order) {
+    const row = rows.get(key)
+    if (row === undefined) continue
+    const own = ownLabelPlace(m, row.sectionId, row.itemId, row.texts)
+    row.texts.forEach((text, at) => {
+      if (at === own) return
+      out.push({ text, place: row.place, sectionId: asSectionId(row.sectionId), paragraphId: row.itemId })
+    })
+  }
+  return out
+}
+
+// The place each written answer is shown at, in the interview's own words.
+const ANSWER_PLACES: Readonly<Record<M.InterviewKey, string>> = {
+  territorial_jurisdiction: 'Territorial jurisdiction, written answer',
+  maintainability_alternative_remedy: 'Maintainability and alternative remedy, written answer',
+  delay: 'Delay, written answer',
+  earlier_proceedings: 'Earlier proceedings, written answer',
+  necessary_parties: 'Necessary parties, written answer',
+  urgency: 'Urgency, written answer',
+  deponent_authority: "Deponent's authority, written answer",
+}
+
+// The texts the advocate typed that a draft later repeats: a section drafted from one of them prints the number it
+// names, so the annexure behind that number must not change while the text holds it.
+const typedReferences = (m: M.MatterBodyV1): ReferenceText[] => {
+  const out: ReferenceText[] = []
+  m.facts.forEach((fact, at) => out.push({ text: fact.text, place: `Facts, row ${String(at + 1)}`,
+    sectionId: 'facts', paragraphId: fact.id }))
+  if (m.bareFacts.trim() !== '') {
+    out.push({ text: m.bareFacts, place: 'Bare facts, typed text', sectionId: 'facts', paragraphId: 'bare_facts' })
+  }
+  if (m.impugnedOrder !== null && m.impugnedOrder.text.trim() !== '') {
+    out.push({ text: m.impugnedOrder.text, place: 'Impugned order, typed text', sectionId: 'facts', paragraphId: 'impugned_order' })
+  }
+  if (m.reliefSought.trim() !== '') {
+    out.push({ text: m.reliefSought, place: 'Relief sought, typed text', sectionId: 'prayer', paragraphId: 'relief_sought' })
+  }
+  if (m.stay.interimRelief.trim() !== '') {
+    out.push({ text: m.stay.interimRelief, place: 'Interim relief, typed text', sectionId: 'stay_application',
+      paragraphId: 'interim_relief' })
+  }
+  for (const answer of m.interview) {
+    if (answer.notApplicable || answer.answer.trim() === '') continue
+    out.push({ text: answer.answer, place: ANSWER_PLACES[answer.key], sectionId: null, paragraphId: answer.key })
+  }
+  const answered = m.questions.filter((question) => question.status === 'answered' && question.answer !== null)
+  answered.forEach((question, at) => {
+    const row = String(at + 1)
+    if (question.text.trim() !== '') {
+      out.push({ text: question.text, place: `Answered questions, row ${row}, question`, sectionId: null,
+        paragraphId: `${question.id}-question` })
+    }
+    out.push({ text: question.answer ?? '', place: `Answered questions, row ${row}, answer`, sectionId: null,
+      paragraphId: question.id })
+  })
+  return out
+}
+
+// The scan every caller shares: every text the two documents print, and every text the advocate typed that a draft
+// repeats, read the way the file prints them. The list, the numbering, the import of a PDF and the check all read this
+// one list, so no place can number an annexure differently.
+export const annexureReferences = (m: M.MatterBodyV1, labelOf: (n: number) => string): AnnexureReference[] => {
+  const scan = labelScan(labelOf)
   const references: AnnexureReference[] = []
-  if (!matcher) return references
-  for (const section of Object.values(sections)) {
-    if (!section) continue
-    const current = revisionInForce(section)
-    if (!current) continue
-    for (const paragraph of current.paragraphs) {
-      const seen = new Set<string>()
-      for (const match of paragraph.text.matchAll(matcher)) {
-        const label = match[1]
-        if (label === undefined || seen.has(label)) continue
-        seen.add(label)
-        references.push({ label, sectionId: section.sectionId, paragraphId: paragraph.id })
-      }
+  if (scan === null) return references
+  const texts = [...printedReferences(m, 'petition'), ...printedReferences(m, 'stay'), ...typedReferences(m)]
+  const seen = new Set<string>()
+  for (const text of texts) {
+    for (const label of labelsIn(text.text, scan)) {
+      const key = `${label}\u0000${text.place}\u0000${text.paragraphId}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      references.push({ label, place: text.place, sectionId: text.sectionId, paragraphId: text.paragraphId })
     }
   }
   return references
@@ -139,7 +273,8 @@ export const numberAnnexures = (annexures: readonly M.Annexure[], references: re
 export const annexuresToRead = (annexures: M.Annexure[], references: readonly AnnexureReference[],
   labelOf: (n: number) => string): M.Annexure[] => {
   const labels = new Set(annexures.map((annexure) => annexure.label))
-  return labels.size === annexures.length && !labels.has('') ? annexures
+  return labels.size === annexures.length && !labels.has('')
+    ? annexures
     : numberAnnexures(annexures, references, labelOf).annexures
 }
 
@@ -190,14 +325,19 @@ export const checkAnnexures: CheckAnnexuresFn = (m: M.MatterBodyV1, t: CourtTemp
   const { labelPattern, style } = t.annexures
   const labelOf = annexureLabelMaker(labelPattern, format, style)
 
-  // Labels referred to by the current revision of each section, in the order they first appear.
-  const references = new Map<string, E.AnnexureReportItem['referencedIn']>()
-  for (const reference of annexureReferences(m.sections, labelOf)) {
-    const found = references.get(reference.label)
-    const where = { sectionId: reference.sectionId, paragraphId: reference.paragraphId }
-    if (found) found.push(where)
-    else references.set(reference.label, [where])
+  // Every place any text of the matter names a label, in the order the texts are read: the drafted sections, the list
+  // of dates, the annexure list and the texts the advocate typed.
+  const places = new Map<string, AnnexureReference[]>()
+  for (const reference of annexureReferences(m, labelOf)) {
+    const found = places.get(reference.label)
+    if (found === undefined) places.set(reference.label, [reference])
+    else found.push(reference)
   }
+  // The report points at a section and a paragraph; a place outside the body is still counted as a place that names the
+  // label, and the plain words of its place are shown by the list, so it adds no pointer here.
+  const pointers = (named: readonly AnnexureReference[]): E.AnnexureReportItem['referencedIn'] =>
+    named.flatMap((reference) => reference.sectionId === null ? []
+      : [{ sectionId: reference.sectionId, paragraphId: reference.paragraphId }])
 
   const listedByLabel = new Map<string, M.Annexure>()
   for (const annexure of m.annexures) if (!listedByLabel.has(annexure.label)) listedByLabel.set(annexure.label, annexure)
@@ -205,19 +345,20 @@ export const checkAnnexures: CheckAnnexuresFn = (m: M.MatterBodyV1, t: CourtTemp
   const items: E.AnnexureReportItem[] = []
   for (const annexure of m.annexures) {
     if (listedByLabel.get(annexure.label) !== annexure) continue
-    const referencedIn = references.get(annexure.label) ?? []
+    const named = places.get(annexure.label) ?? []
     const status: E.AnnexureStatus = !annexure.attached
       ? 'not_attached'
       : annexure.scanned
         ? 'scanned_not_read'
-        : referencedIn.length === 0
+        : named.length === 0
           ? 'listed_not_referenced'
           : 'attached'
-    items.push({ annexureId: annexure.id, label: annexure.label, status, referencedIn: [...referencedIn], query: queryFor(status, annexure.label) })
+    items.push({ annexureId: annexure.id, label: annexure.label, status, referencedIn: pointers(named),
+      query: queryFor(status, annexure.label) })
   }
-  for (const [label, referencedIn] of references) {
+  for (const [label, named] of places) {
     if (listedByLabel.has(label)) continue
-    items.push({ annexureId: null, label, status: 'referenced_not_listed', referencedIn: [...referencedIn],
+    items.push({ annexureId: null, label, status: 'referenced_not_listed', referencedIn: pointers(named),
       query: queryFor('referenced_not_listed', label) })
   }
 

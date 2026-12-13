@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { annexureReferences, annexuresToRead, checkAnnexures, numberAnnexures, renumberInOrder } from './annexures'
 import { COURT_TEMPLATE_DATA } from './templateData'
 import type { CourtTemplateV1 } from './courtFormat'
-import type { Annexure, MatterBodyV1, SectionDraft, SectionId } from './matter'
+import type { Annexure, ChronologyEntry, Fact, MatterBodyV1, SectionDraft, SectionId } from './matter'
 
 const NOW = '2030-01-10T10:00:00.000Z'
 const tpl = (): CourtTemplateV1 => {
@@ -18,13 +18,18 @@ const rev = (r: number, paras: [string, string][]) => ({ rev: r, createdAt: NOW,
   paragraphs: paras.map(([id, text]) => ({ id, text, factIds: [], basis: null })) })
 const sec = (sectionId: SectionId, paras: [string, string][]): SectionDraft =>
   ({ sectionId, status: 'approved', currentRev: 1, staleBecause: null, revisions: [rev(1, paras)] })
-const matter = (annexures: Annexure[], sections: MatterBodyV1['sections']): MatterBodyV1 => ({
+const matter = (annexures: Annexure[], sections: MatterBodyV1['sections'], over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({
   kind: 'matter', version: 1, entryMode: 'full_form', impugnedOrder: null, bareFacts: '', reliefSought: '',
   stay: { sought: false, interimRelief: '' },
   parties: [{ id: 'p1', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: ['Zorvan Q'], description: '' },
     { id: 'r1', role: 'respondent', order: 1, name: 'Mirel Tandakar', aliases: [], description: '' }],
   facts: [], chronology: [], annexures, interview: [], sections, questions: [], earlierProceedingRefs: [], authorities: [], confirmations: [],
+  ...over,
 })
+const fact = (id: string, text: string): Fact =>
+  ({ id, text, source: 'advocate', status: 'confirmed', quote: null, createdAt: NOW })
+const dateRow = (id: string, event: string, annexureId: string | null): ChronologyEntry =>
+  ({ id, date: null, dateText: '02.01.2031', event, factIds: [], annexureId, quote: null, status: 'confirmed' })
 const item = (r: ReturnType<typeof checkAnnexures>, label: string) => r.items.find((i) => i.label === label)
 
 describe('checkAnnexures', () => {
@@ -131,7 +136,8 @@ describe('checkAnnexures', () => {
 // text refers to any label is the list numbered in its order.
 const labelOf = (n: number): string => L(n)
 const withText = (paras: [string, string][]) => refsOf({ facts: sec('facts', paras) })
-const refsOf = (sections: MatterBodyV1['sections']) => annexureReferences(sections, labelOf)
+const refsOf = (sections: MatterBodyV1['sections'], over: Partial<MatterBodyV1> = {}): ReturnType<typeof annexureReferences> =>
+  annexureReferences(matter([], sections, over), labelOf)
 
 describe('numberAnnexures', () => {
   it('keeps the number the text refers to when a row moves', () => {
@@ -184,9 +190,9 @@ describe('numberAnnexures', () => {
       facts: sec('facts', [['f1', `See ${L(2)}.`]]), grounds: sec('grounds', [['g1', `See ${L(1)} and ${L(2)}.`]]),
     }), labelOf)
     expect(out.references).toEqual([
-      { label: L(2), sectionId: 'facts', paragraphId: 'f1' },
-      { label: L(1), sectionId: 'grounds', paragraphId: 'g1' },
-      { label: L(2), sectionId: 'grounds', paragraphId: 'g1' },
+      { label: L(2), place: 'Facts, paragraph 1', sectionId: 'facts', paragraphId: 'f1' },
+      { label: L(1), place: 'Grounds, paragraph 1', sectionId: 'grounds', paragraphId: 'g1' },
+      { label: L(2), place: 'Grounds, paragraph 1', sectionId: 'grounds', paragraphId: 'g1' },
     ])
     expect(out.referencedLabels).toEqual([L(2), L(1)])
   })
@@ -227,14 +233,14 @@ describe('numberAnnexures, hard cases', () => {
   it('numbers in list order when a label is only in a retired revision', () => {
     const retired: SectionDraft = { sectionId: 'facts', status: 'drafted', currentRev: 2, staleBecause: null,
       revisions: [rev(1, [['f1', `See ${L(1)}.`]]), rev(2, [['f1', 'Nothing named here.']])] }
-    const out = numberAnnexures([annex('b', 2), annex('a', 1)], annexureReferences({ facts: retired }, labelOf), labelOf)
+    const out = numberAnnexures([annex('b', 2), annex('a', 1)], refsOf({ facts: retired }), labelOf)
     expect(out.labelsInForce).toBe(false)
     expect(out.annexures.map((a) => a.label)).toEqual([L(1), L(2)])
   })
 
   it('keeps every number through a move up and a move down', () => {
     const sections = { facts: sec('facts', [['f1', `See ${L(1)}, ${L(2)} and ${L(3)}.`]]) }
-    const refs = annexureReferences(sections, labelOf)
+    const refs = refsOf(sections)
     const three = [annex('a1', 1), annex('a2', 2), annex('a3', 3)]
     const down = [three[1]!, three[2]!, three[0]!]
     const up = [three[2]!, three[0]!, three[1]!]
@@ -271,7 +277,7 @@ describe('numberAnnexures, hard cases', () => {
 
   it('counts one place once when a paragraph names the same label twice', () => {
     const refs = withText([['f1', `See ${L(1)} and again ${L(1)}.`]])
-    expect(refs).toEqual([{ label: L(1), sectionId: 'facts', paragraphId: 'f1' }])
+    expect(refs).toEqual([{ label: L(1), place: 'Facts, paragraph 1', sectionId: 'facts', paragraphId: 'f1' }])
   })
 
   it('does not hand a removed number to a new annexure', () => {
@@ -283,7 +289,7 @@ describe('numberAnnexures, hard cases', () => {
   it('reads no reference from a section whose current revision is not stored', () => {
     const missing: SectionDraft = { sectionId: 'facts', status: 'drafted', currentRev: 7, staleBecause: null,
       revisions: [rev(1, [['f1', `See ${L(1)}.`]])] }
-    expect(annexureReferences({ facts: missing }, labelOf)).toEqual([])
+    expect(refsOf({ facts: missing })).toEqual([])
   })
 })
 
@@ -294,8 +300,8 @@ describe('annexureReferences: the revision in force', () => {
     const sections = { grounds: { sectionId: 'grounds', status: 'drafted', currentRev: 1, staleBecause: null, revisions: [
       { rev: 1, origin: 'model', instruction: null, createdAt: '2031-01-01T00:00:00Z', paragraphs: [text('a', 'See Annexure No. 1.')] },
       { rev: 1, origin: 'model', instruction: null, createdAt: '2031-01-02T00:00:00Z', paragraphs: [text('b', 'See Annexure No. 2.')] },
-    ] } } as unknown as Parameters<typeof annexureReferences>[0]
-    expect(annexureReferences(sections, labelOf).map((row) => row.label)).toEqual(['Annexure No. 2'])
+    ] } } as unknown as MatterBodyV1['sections']
+    expect(annexureReferences(matter([], sections), labelOf).map((row) => row.label)).toEqual(['Annexure No. 2'])
   })
 })
 
@@ -312,5 +318,295 @@ describe('annexuresToRead: the screen and the file show the stored numbers', () 
       .toEqual(['Annexure No. 1', 'Annexure No. 2'])
     expect(annexuresToRead([row('a', 'Annexure No. 1'), row('b', 'Annexure No. 1')], [], labelOf).map((a) => a.label))
       .toEqual(['Annexure No. 1', 'Annexure No. 2'])
+  })
+})
+
+// The reviewers' finding, from both reports: the only text that named a number was a row of the list of dates, so a
+// move changed the annexure behind that number and the same row printed one number in its sentence and another in its
+// annexure column. Everything below is invented data.
+const PL = (n: number): string => `Annexure No. ${String(n)}`
+const plain = (over: Partial<MatterBodyV1>): MatterBodyV1 => matter([], {}, over)
+
+describe('annexureReferences: every text a document prints names a number', () => {
+  it('counts a label a row of the list of dates names in its own sentence', () => {
+    const m = plain({ chronology: [dateRow('d1', `Order passed (${L(1)})`, 'order')] })
+    expect(annexureReferences(m, labelOf).map((r) => [r.label, r.place])).toEqual([[L(1), 'List of dates, row 1']])
+  })
+
+  it('leaves out the label a row prints in its own column, and the label of an index row', () => {
+    // The list of dates prints the label of the annexure its row points at, and an index row prints its own label.
+    // Neither is a text that names someone else's number, so neither is a reference.
+    const m = matter([annex('a', 1), annex('b', 2)], {}, { chronology: [dateRow('d1', 'Order passed', 'a')] })
+    expect(annexureReferences(m, labelOf)).toEqual([])
+  })
+
+  it('counts a label named in an annexure description', () => {
+    const m = matter([annex('a', 1, { description: `Receipt for ${L(2)}` }), annex('b', 2)], {})
+    expect(annexureReferences(m, labelOf).map((r) => [r.label, r.place]))
+      .toEqual([[L(2), 'Annexure list, row 1']])
+  })
+
+  it('counts the texts the advocate typed that a draft repeats, each with its own plain words', () => {
+    const m = plain({
+      facts: [fact('f1', `See ${L(1)}.`)],
+      bareFacts: `The order is ${L(2)}.`,
+      impugnedOrder: { text: `Order marked ${L(3)}.`, date: null, authority: '', reference: '' },
+      reliefSought: `Hand over ${L(4)}.`,
+      stay: { sought: true, interimRelief: `Stay of ${L(5)}.` },
+      interview: [{ key: 'delay', answer: `Explained by ${L(6)}.`, notApplicable: false, answeredAt: NOW }],
+      questions: [{ id: 'q1', origin: 'model', sectionId: 'facts', text: 'Is it true?', factKey: null,
+        status: 'answered', answer: `It is ${L(7)}.`, createdAt: NOW, answeredAt: NOW }],
+    })
+    expect(annexureReferences(m, labelOf).map((r) => [r.label, r.place])).toEqual([
+      [L(1), 'Facts, row 1'],
+      [L(2), 'Bare facts, typed text'],
+      [L(3), 'Impugned order, typed text'],
+      [L(4), 'Relief sought, typed text'],
+      [L(5), 'Interim relief, typed text'],
+      [L(6), 'Delay, written answer'],
+      [L(7), 'Answered questions, row 1, answer'],
+    ])
+  })
+
+  it('leaves out a written answer the advocate marked not applicable', () => {
+    const m = plain({ interview: [{ key: 'urgency', answer: `See ${L(1)}.`, notApplicable: true, answeredAt: NOW }] })
+    expect(annexureReferences(m, labelOf)).toEqual([])
+  })
+
+  it('reads white space of any kind, a line break and letter case between the words of a label', () => {
+    const m = plain({ facts: [fact('f1', 'See annexure\u00A0no.\u2003 1, ANNEXURE NO. 1 and Annexure\u2028No. 1.')] })
+    expect(annexureReferences(m, PL).map((r) => r.label)).toEqual([PL(1)])
+  })
+
+  it('never reads number 1 out of number 11, out of 1A or out of 1/2', () => {
+    const m = plain({ facts: [fact('f1', 'See Annexure No. 11, Annexure No. 1A, Annexure No. 1/2 and Annexure No. 1.2.')] })
+    expect(annexureReferences(m, PL).map((r) => r.label)).toEqual([PL(11)])
+  })
+
+  it('names a section paragraph in plain words, never in its ids', () => {
+    const m = matter([], { grounds: sec('grounds', [['g1', `As ${L(1)} shows.`]]) })
+    expect(annexureReferences(m, labelOf).map((r) => r.place)).toEqual(['Grounds, paragraph 1'])
+  })
+})
+
+describe('the reviewer\'s move through the list of dates', () => {
+  // The order carries number 1 and the receipt number 2; the only text that names a number is the event of a date row.
+  const moved = (): MatterBodyV1 => matter([annex('order', 1), annex('receipt', 2)], {},
+    { chronology: [dateRow('d1', `Order passed (${L(1)})`, 'order')] })
+
+  it('keeps the number the date row names when the receipt moves above the order', () => {
+    const out = numberAnnexures([annex('receipt', 2), annex('order', 1)], annexureReferences(moved(), labelOf), labelOf)
+    expect(out.annexures.map((a) => [a.id, a.label])).toEqual([['receipt', L(2)], ['order', L(1)]])
+    // The row's sentence and its annexure column print the same number.
+    const column = out.annexures.find((a) => a.id === 'order')
+    expect(column?.label).toBe(L(1))
+  })
+
+  it('keeps that number when the order is removed and a PDF is imported in its place', () => {
+    const m = moved()
+    const imported = { id: 'pdf', label: '', description: 'Imported copy', date: null, attached: false, scanned: true }
+    const out = numberAnnexures([annex('receipt', 2), imported], annexureReferences(m, labelOf), labelOf)
+    // Number 1 is named by the row, so the imported copy never takes it.
+    expect(out.annexures.map((a) => [a.id, a.label])).toEqual([['receipt', L(2)], ['pdf', L(3)]])
+  })
+
+  it('reads that number through a no-break space and a line break in the row', () => {
+    const order: Annexure = { id: 'order', label: PL(1), description: 'Order', date: null, attached: true, scanned: false }
+    const receipt: Annexure = { id: 'receipt', label: PL(2), description: 'Receipt', date: null, attached: true, scanned: false }
+    const m = plain({ chronology: [dateRow('d1', 'Order passed (Annexure\u00A0No.\u2003\n1)', 'order')] })
+    const out = numberAnnexures([receipt, order], annexureReferences(m, PL), PL)
+    expect(out.annexures.map((a) => [a.id, a.label])).toEqual([['receipt', PL(2)], ['order', PL(1)]])
+  })
+
+  it('reports a number a date row names that no annexure carries', () => {
+    const m = matter([annex('order', 1)], {}, { chronology: [dateRow('d1', `Receipt (${L(2)})`, null)] })
+    const r = checkAnnexures(m, tpl(), fmt)
+    expect(item(r, L(2))?.status).toBe('referenced_not_listed')
+    expect(r.complete).toBe(false)
+  })
+
+  it('counts a row of the list of dates when it checks the list', () => {
+    const m = matter([annex('order', 1)], {}, { chronology: [dateRow('d1', `Order passed (${L(1)})`, 'order')] })
+    const r = checkAnnexures(m, tpl(), fmt)
+    expect(item(r, L(1))?.status).toBe('attached')
+    expect(item(r, L(1))?.referencedIn).toEqual([{ sectionId: 'list_of_dates', paragraphId: 'd1' }])
+  })
+
+  it('counts a typed fact when it checks the list', () => {
+    const m = matter([annex('order', 1)], {}, { facts: [fact('f1', `See ${L(1)}.`)] })
+    const r = checkAnnexures(m, tpl(), fmt)
+    expect(item(r, L(1))?.status).toBe('attached')
+    expect(item(r, L(1))?.referencedIn).toEqual([{ sectionId: 'facts', paragraphId: 'f1' }])
+  })
+})
+
+// One seeded generator, no dependency. Moves, removals, additions and edits, in both directions: as long as a text
+// names a number, the annexure behind it never changes, and a row of the list of dates prints in its column the number
+// its sentence names.
+const seeded = (seed: number): (() => number) => {
+  let state = seed
+  return () => {
+    state = (state + 0x6D2B79F5) | 0
+    let t = Math.imul(state ^ (state >>> 15), 1 | state)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+describe('the rule holds through random moves, removals, additions and edits', () => {
+  it('never changes the annexure behind a number a text names', () => {
+    const next = seeded(20310401)
+    const at = (length: number): number => Math.floor(next() * length)
+    let list: Annexure[] = [annex('a1', 1), annex('a2', 2), annex('a3', 3)]
+    let facts: Fact[] = []
+    let chronology: ChronologyEntry[] = [dateRow('d1', `Order passed (${L(2)})`, 'a2')]
+    // The rows whose sentence names the number their own annexure carries, and that number.
+    const named = new Map<string, { id: string; label: string }>([['d1', { id: 'a2', label: L(2) }]])
+    const steps = 300
+
+    for (let step = 0; step < steps; step += 1) {
+      const op = at(6)
+      if (op === 0 && list.length > 1) {
+        const floor = at(list.length - 1)
+        const copy = [...list]
+        const hold = copy[floor]!
+        copy[floor] = copy[floor + 1]!
+        copy[floor + 1] = hold
+        list = copy
+      } else if (op === 1 && list.length > 1) {
+        const gone = at(list.length)
+        list = list.filter((_row, index) => index !== gone)
+      } else if (op === 2) {
+        list = [...list, { id: `n${String(step)}`, label: '', description: `Added ${String(step)}`,
+          date: null, attached: true, scanned: false }]
+      } else if (op === 3) {
+        facts = [fact('f1', `Order dated 02.01.2031 (${L(1 + at(12))}).`)]
+      } else if (op === 4 && list.length > 0) {
+        const target = list[at(list.length)]!
+        const label = L(1 + at(12))
+        chronology = [dateRow('d1', `Receipt (${label})`, target.id)]
+        // Pinned only while the row really names the number its own annexure carries.
+        if (target.label === label) named.set('d1', { id: target.id, label })
+        else named.delete('d1')
+      } else if (op === 5 && list.length > 0 && chronology.length < 5) {
+        const target = list[at(list.length)]!
+        const id = `d${String(step)}`
+        chronology = [...chronology, dateRow(id, `Event (${target.label})`, target.id)]
+        if (target.label !== '') named.set(id, { id: target.id, label: target.label })
+      }
+
+      const before = new Map(list.filter((row) => row.label !== '').map((row) => [row.label, row.id]))
+      const m = matter(list, {}, { facts, chronology })
+      const refs = annexureReferences(m, labelOf)
+      list = numberAnnexures(list, refs, labelOf).annexures
+
+      // (1) A number a text names stays with the annexure that carried it.
+      for (const label of new Set(refs.map((reference) => reference.label))) {
+        const was = before.get(label)
+        const carrier = list.find((row) => row.label === label)
+        if (was === undefined || carrier === undefined) continue
+        expect([label, carrier.id]).toEqual([label, was])
+      }
+      // (2) A row of the list of dates prints in its column the number its sentence names.
+      for (const [id, pin] of named) {
+        const row = chronology.find((entry) => entry.id === id)
+        const carrier = list.find((row2) => row2.id === pin.id)
+        if (row === undefined || carrier === undefined || !row.event.includes(pin.label)) {
+          named.delete(id)
+          continue
+        }
+        expect([id, carrier.label]).toEqual([id, pin.label])
+      }
+    }
+
+    expect(list.length).toBeGreaterThan(0)
+    expect(named.size).toBeGreaterThan(0)
+    // Every annexure carries a label, and no two carry the same one.
+    expect(new Set(list.map((row) => row.label)).size).toBe(list.length)
+  })
+})
+
+// The neighbours of the finding, one step further in each direction: the other document, a name at the end of a
+// sentence, the number after number 9, and the two columns of a row of the list of dates that disagree.
+describe('annexureReferences: the neighbours of the finding', () => {
+  it('reads a label named in a section of the stay application', () => {
+    const m = matter([], { stay_application: sec('stay_application', [['s1', `Stay of ${L(1)}.`]]) })
+    expect(annexureReferences(m, labelOf).map((r) => [r.label, r.place]))
+      .toEqual([[L(1), 'Application for stay, paragraph 1']])
+  })
+
+  it('reads a label in a row of the earlier proceedings, which the file also prints', () => {
+    const m = plain({ earlierProceedingRefs: [`Invented suit about ${L(3)}`] })
+    expect(annexureReferences(m, labelOf).map((r) => [r.label, r.place]))
+      .toEqual([[L(3), 'Earlier proceedings, row 1']])
+  })
+
+  it('reads a label at the end of a sentence, in brackets and after a comma', () => {
+    const m = plain({ facts: [fact('f1', `See (${L(1)}), then ${L(2)}, and finally ${L(3)}.`)] })
+    expect(annexureReferences(m, labelOf).map((r) => r.label)).toEqual([L(1), L(2), L(3)])
+  })
+
+  it('never reads number 1 out of number 10', () => {
+    const m = plain({ facts: [fact('f1', 'See Zq Exhibit Q10 and Zq Exhibit Q100.')] })
+    expect(annexureReferences(m, labelOf).map((r) => r.label)).toEqual([L(10), L(100)])
+  })
+
+  it('names only the number its event holds when the column prints another', () => {
+    const m = matter([annex('order', 1), annex('receipt', 2)], {},
+      { chronology: [dateRow('d1', `Receipt for ${L(2)}`, 'order')] })
+    expect(annexureReferences(m, labelOf).map((r) => [r.label, r.place]))
+      .toEqual([[L(2), 'List of dates, row 1']])
+  })
+
+  it('reads nothing from a row whose event is blank and whose column prints its own label', () => {
+    const m = matter([annex('a', 1)], {}, { chronology: [dateRow('d1', '', 'a')] })
+    expect(annexureReferences(m, labelOf)).toEqual([])
+  })
+
+  it('keeps the number a typed fact names when the rows move under it', () => {
+    const m = plain({ facts: [fact('f1', `See ${L(2)}.`)] })
+    const out = numberAnnexures([annex('receipt', 2), annex('order', 1)], annexureReferences(m, labelOf), labelOf)
+    expect(out.annexures.map((a) => [a.id, a.label])).toEqual([['receipt', L(2)], ['order', L(1)]])
+  })
+
+  it('numbers the list in its order once the last text that named a number is gone', () => {
+    // A move with no text naming any number must still renumber, or the list could never be reordered.
+    const m = plain({ facts: [fact('f1', 'Nothing named here.')] })
+    const out = numberAnnexures([annex('receipt', 2), annex('order', 1)], annexureReferences(m, labelOf), labelOf)
+    expect(out.labelsInForce).toBe(false)
+    expect(out.annexures.map((a) => a.label)).toEqual([L(1), L(2)])
+  })
+
+  it('leaves a label the template does not build out of the scan, as before', () => {
+    const m = plain({ facts: [fact('f1', 'See Annexure No. 4 and Schedule A.')] })
+    expect(annexureReferences(m, labelOf)).toEqual([])
+  })
+})
+
+// Two more neighbours: a repeated label, and a label whose own words hold characters a regular expression would read.
+describe('annexureReferences and numberAnnexures: the same fault one step further', () => {
+  it('never hands a repeated label to a new annexure while a date row names it', () => {
+    const twice = [annex('a', 1), annex('b', 1)]
+    const m = matter(twice, {}, { chronology: [dateRow('d1', `Order passed (${L(1)})`, 'a')] })
+    const out = numberAnnexures([...twice, { id: 'n', label: '', description: '', date: null, attached: false, scanned: false }],
+      annexureReferences(m, labelOf), labelOf)
+    // Number 1 belongs to the annexure the row names, so the second row takes 2 and the new one 3.
+    expect(out.annexures.map((a) => [a.id, a.label])).toEqual([['a', L(1)], ['b', L(2)], ['n', L(3)]])
+  })
+
+  it('reads a label whose own words hold characters a regular expression would read', () => {
+    const odd = (n: number): string => `Exhibit ${String(n)} (marked) [q]`
+    const m = plain({ facts: [fact('f1', 'See Exhibit 2 (marked) [q].')] })
+    expect(annexureReferences(m, odd).map((r) => r.label)).toEqual([odd(2)])
+  })
+
+  it('reads a date row that points at no annexure', () => {
+    const m = matter([annex('a', 1)], {}, { chronology: [dateRow('d1', `Order passed (${L(1)})`, null)] })
+    expect(annexureReferences(m, labelOf).map((r) => [r.label, r.place])).toEqual([[L(1), 'List of dates, row 1']])
+  })
+
+  it('counts one place once, however many times the text names the same number', () => {
+    const m = matter([annex('a', 1)], {}, { chronology: [dateRow('d1', `${L(1)} and ${L(1)} again`, 'a')] })
+    expect(annexureReferences(m, labelOf)).toHaveLength(1)
   })
 })

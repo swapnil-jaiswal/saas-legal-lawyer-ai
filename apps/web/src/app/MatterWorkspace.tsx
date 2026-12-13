@@ -390,15 +390,15 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     refreshSendPreview();
   }, [matter, refreshSendPreview]);
 
-  // One rule labels an annexure everywhere: the same function the list uses, over the text in force. While no section
-  // refers to a label, the list is numbered in its order; once a text refers to one, a label stays with its annexure,
-  // so a move changes the order of the list and of the index and never a number.
+  // One rule labels an annexure everywhere: the same function the list uses, over every text the two documents print
+  // and every text the advocate typed. While no text refers to a label, the list is numbered in its order; once one
+  // does, a label stays with its annexure, so a move changes the order of the list and of the index and never a number.
   const annexureLabelOf = useMemo(
     () => annexureLabelMaker(template.annexure.pattern, formatNumber, template.annexure.style),
     [template],
   );
-  const annexureRefs = useMemo(() => annexureReferences(matter.sections, annexureLabelOf),
-    [matter.sections, annexureLabelOf]);
+  const annexureRefs = useMemo(() => annexureReferences(matter, annexureLabelOf),
+    [matter, annexureLabelOf]);
   const labelledAnnexures = useMemo(() => annexuresToRead(matter.annexures, annexureRefs, annexureLabelOf),
     [matter.annexures, annexureRefs, annexureLabelOf]);
   // The file prints the numbers the list shows, also for an old draft whose labels were never stored.
