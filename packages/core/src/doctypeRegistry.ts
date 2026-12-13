@@ -9,6 +9,7 @@ import type {
   ResolveSlotsFn, SectionKey, StandardPartsOfFn, SwornSectionsOfFn, ValidateDefinitionFn,
 } from './doctype'
 import { DOC_KEY_PATTERN } from './doctype'
+import type { NumberStyle } from './numbering'
 
 type Obj = Record<string, unknown>
 type Source = 'code' | 'model'
@@ -28,6 +29,8 @@ const STANDARD_PART_IDS: readonly StandardPartId[] = ['index', 'cause_title', 'm
   'alternative_remedy', 'advocate_block', 'verification_block', 'stay_title']
 const SLOT_KINDS = ['part', 'model', 'list_of_dates', 'earlier_proceedings', 'alternative_remedy'] as const
 const COMPONENTS = ['index', 'memoOfParties'] as const
+// The styles formatNumber in numbering.ts formats; only types cross the contract boundary, so they are written out here.
+const NUMBER_STYLES: readonly NumberStyle[] = ['arabic', 'upper_alpha', 'lower_alpha', 'lower_roman']
 // A definition is data, so a key may arrive from JSON with one of these names. They are never sections.
 const GUARDED_KEYS = new Set(['__proto__', 'constructor'])
 
@@ -200,7 +203,8 @@ function check(raw: unknown, parent: ParentSections | null): string[] {
       }
       if (!isObj(rule)) { out.push(fault(p, 'not a numbering rule')); continue }
       strField(out, at(p, 'group'), rule.group)
-      strField(out, at(p, 'style'), rule.style)
+      // The formatter throws on a style it does not have, so a definition may only name one it does.
+      oneOf(out, at(p, 'style'), rule.style, NUMBER_STYLES)
     }
   }
 

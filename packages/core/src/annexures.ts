@@ -320,15 +320,31 @@ export interface AnnexureNumbering {
 /** The highest number a list carries. The matter keeps the highest one ever used, so a removed number never comes back. */
 export const highestNumber = (annexures: readonly M.Annexure[], labelOf: (n: number) => string): number => {
   const numbers = numbersByLabel(labelOf)
-  return annexures.reduce((highest, annexure) => Math.max(highest, numbers.get(annexure.label) ?? 0), 0)
+  return annexures.reduce((highest, annexure) => Math.max(highest, numberOfLabel(numbers, annexure.label) ?? 0), 0)
 }
 
 // The numbers the template's labels carry, so a stored label can be read back as the number it was written with.
+// The map must reach past any list a file holds: a number it cannot read back is a number a new row may be given twice.
+const NUMBER_SCAN_TO = 2000
+
+// A label read as its words and their digits, without the "No." a template may write or leave out: a stored "Annexure 2"
+// and a template that writes "Annexure No. 2" name the same number of the same list. Letters and roman numbers are read
+// the same way, in one case and without spacing.
+const numberKeyOfLabel = (label: string): string =>
+  labelWords(label).filter((word) => !NUMBER_WORD.test(word)).join('')
+
+// The number a stored label carries, or undefined: the exact spelling of the template first, then its words.
+const numberOfLabel = (numbers: ReadonlyMap<string, number>, label: string): number | undefined =>
+  numbers.get(label) ?? numbers.get(numberKeyOfLabel(label))
+
 const numbersByLabel = (labelOf: (n: number) => string): Map<string, number> => {
   const numbers = new Map<string, number>()
-  for (let n = 1; n <= LABEL_SCAN_TO; n += 1) {
+  for (let n = 1; n <= NUMBER_SCAN_TO; n += 1) {
     const label = labelOf(n)
-    if (label.length > 0 && !numbers.has(label)) numbers.set(label, n)
+    if (label.length === 0) continue
+    if (!numbers.has(label)) numbers.set(label, n)
+    const key = numberKeyOfLabel(label)
+    if (key !== '' && !numbers.has(key)) numbers.set(key, n)
   }
   return numbers
 }
@@ -349,8 +365,11 @@ export const numberAnnexures = (annexures: readonly M.Annexure[], references: re
 
   const numbers = numbersByLabel(labelOf)
   let highest = used
+  // A stored label counts whatever way the template writes it now, so a row that was written "Annexure 2" under a
+  // template that now writes "Annexure No. {n}" still holds number 2 and no new row is given it again. The stored label
+  // itself never changes here.
   const note = (label: string): void => {
-    const n = numbers.get(label)
+    const n = numberOfLabel(numbers, label)
     if (n !== undefined && n > highest) highest = n
   }
   // A number a sentence names is used even when no row carries it yet.
