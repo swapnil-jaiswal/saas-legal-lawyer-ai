@@ -27,11 +27,20 @@ export interface CitationConfirmation { key: string; passageId: string; paragrap
 // A span of the source text. Offsets index into the string that was searched.
 interface RawSpan { start: number; end: number }
 
-// Spaces inside one citation: a space, a tab or a no-break space. Never a line break, so a run broken across two
-// lines is prose, not a citation, and no source can match across a paragraph break.
-const SPACE = '[ \\t\\u00A0]'
+// Spaces inside one citation: a space, a tab, a no-break space, or any other space a word processor writes (an en
+// space, a thin space, a narrow no-break space, an ideographic space). Never a line break, so a run broken across
+// two lines is prose, not a citation, and no source can match across a paragraph break.
+const SPACE = '[ \\t\\u00A0\\u1680\\u2000-\\u200A\\u202F\\u205F\\u3000]'
+
+// A dash an advocate or a word processor writes where a hyphen belongs: a neutral citation's bench part is joined by
+// one, and normalizeCitation reads all of these as a plain hyphen.
+const DASH = '[\\-\\u2010-\\u2015\\u2212\\u2043]'
 
 const YEAR_TOKEN = '(?:19|20)\\d{2}'
+
+// The digits of one part of a citation: a volume, a page or an online number. An online report's number may run past
+// four digits, and six are common, so the cap is six; a part is a whole number, never the start of a longer one.
+const PART_NUMBER = '\\d{1,6}'
 
 // A reporter abbreviation or a court token. It must start with a capital, which is what keeps prose words out.
 const REPORTER_ABB = '[A-Z][A-Za-z.&]{0,11}'
@@ -48,7 +57,7 @@ const YEAR_PART = '(?:[\\[(]' + SPACE + '*' + YEAR_TOKEN + SPACE + '*[\\])]|' + 
 
 // An optional volume: a bare number or a bracketed one, with or without a space after the closing bracket of the
 // year, as in a year in round brackets written straight against its volume.
-const VOLUME_PART = '(?:' + SPACE + '*\\(' + SPACE + '*\\d{1,4}' + SPACE + '*\\)|' + SPACE + '*\\d{1,4}(?![\\d]))?'
+const VOLUME_PART = '(?:' + SPACE + '*\\(' + SPACE + '*' + PART_NUMBER + SPACE + '*\\)|' + SPACE + '*' + PART_NUMBER + '(?![\\d]))?'
 
 // A run of reporter tokens and bracketed parts, at least one, so a bare year is never a citation. It is not greedy:
 // it stops at the shortest form that puts a page after the run, so a capitalised word after the citation is never
@@ -58,7 +67,7 @@ const REPORTER_RUN = '(?:(?:' + SPACE + '+' + REPORTER_ABB + ')|' + SPACE + '*' 
 // The page, with an optional trailing lettered part such as a short capitalised abbreviation in brackets. A numeric
 // part may not follow the page, so the year of the next citation is never swallowed into this one.
 // The page is a whole number: never the start of a lettered part ("3B") or an ordinal ("45th").
-const PAGE_PART = SPACE + '+\\d{1,4}(?![\\dA-Za-z])(?:' + SPACE + '*\\(' + SPACE + '*[A-Za-z&]{1,4}' + SPACE + '*\\))?'
+const PAGE_PART = SPACE + '+' + PART_NUMBER + '(?![\\dA-Za-z])(?:' + SPACE + '*\\(' + SPACE + '*[A-Za-z&]{1,4}' + SPACE + '*\\))?'
 
 // Year first: a year in round or square brackets or bare, an optional volume, reporter tokens with any bracketed part,
 // then a page. This covers a reporter with no volume, a dotted reporter, a Supp form and an online reporter.
@@ -74,9 +83,14 @@ const REPORTER_FIRST_SOURCE = ['(?<![\\w])(?:AIR(?:' + SPACE + '?ONLINE)?|ILR)\\
 const MANU_SOURCE = '(?<![\\w/])MANU\\/[A-Za-z]{1,8}(?:\\/[A-Za-z0-9]{1,8}){1,4}(?![\\w/])'
 
 // A neutral citation: a known court code and a number, colon-separated, with an optional bench part. The code is
-// INSC, or a High Court code such as AHC or BHC written as letters ending in HC. A file number such as 2098:GST:42
-// carries no court code, so it stays where it is.
-const NEUTRAL_SOURCE = '(?<![\\w:])' + YEAR_TOKEN + ':(?:INSC|[A-Z]{1,6}HC)(?:-[A-Z0-9]{1,6})?:\\d{1,8}(?![\\d])'
+// INSC, or a High Court code such as AHC or BHC written as letters ending in HC. White space of any kind may stand
+// around a colon or the hyphen of a bench part, because a word processor puts it there ("2031 : DHC : 1234"), and
+// the bench part may be joined by a colon instead of a hyphen ("2031:AHC:LKO:1234"). A file number such as
+// 2098:GST:42 carries no court code, so it stays where it is.
+const NEUTRAL_GAP = SPACE + '*'
+const NEUTRAL_BENCH = NEUTRAL_GAP + '(?:' + DASH + '|:)' + NEUTRAL_GAP + '[A-Z0-9]{1,6}'
+const NEUTRAL_SOURCE = '(?<![\\w:])' + YEAR_TOKEN + NEUTRAL_GAP + ':' + NEUTRAL_GAP
+  + '(?:INSC|[A-Z]{1,6}HC)' + '(?:' + NEUTRAL_BENCH + ')?' + NEUTRAL_GAP + ':' + NEUTRAL_GAP + '\\d{1,8}(?![\\d])'
 
 // A source whose match must still carry a known reporter token, and one that is a citation by its own shape alone.
 interface CitationSource { source: string; needsKnownReporter: boolean }
@@ -148,7 +162,7 @@ const bracketedYear = (run: string): boolean => BRACKETED_YEAR_OPENER.test(run)
 const bracketedVolumeAfterYear = (run: string): boolean => {
   const year = new RegExp('^' + YEAR_PART).exec(run)
   if (year === null) return false
-  return new RegExp('^' + SPACE + '*\\(\\s*\\d{1,4}\\s*\\)').test(run.slice(year[0].length))
+  return new RegExp('^' + SPACE + '*\\(\\s*' + PART_NUMBER + '\\s*\\)').test(run.slice(year[0].length))
 }
 
 // The classic shape without a listed token: a round-bracketed year, a volume, and reporter words that are all in
@@ -156,7 +170,7 @@ const bracketedVolumeAfterYear = (run: string): boolean => {
 // not a reporter, and neither is a filing word in capitals.
 const CAPS_REPORTER = '[A-Z][A-Z.]{1,7}'
 const CLASSIC_SHAPE = new RegExp('^\\(' + SPACE + '*' + YEAR_TOKEN + SPACE + '*\\)' + SPACE + '*'
-  + '(?:\\(' + SPACE + '*\\d{1,4}' + SPACE + '*\\)|\\d{1,4})'
+  + '(?:\\(' + SPACE + '*' + PART_NUMBER + SPACE + '*\\)|' + PART_NUMBER + ')'
   + '((' + SPACE + '+' + CAPS_REPORTER + '){1,5})' + PAGE_PART)
 const FILING_WORDS: ReadonlySet<string> = new Set(['FIR', 'PW', 'DW', 'CW', 'SLP', 'GST', 'CBI', 'PIL', 'IPC', 'BNS', 'BNSS',
   'CRPC', 'CPC', 'CS', 'OS', 'WP', 'CA', 'UP', 'PS', 'NO', 'RS', 'AM', 'PM', 'SDM', 'DM', 'CRL', 'CC', 'ST', 'SC', 'HC',
@@ -170,7 +184,7 @@ const isClassicCapsShape = (run: string): boolean => {
 }
 
 // The volume that opens a run, captured: the number between the year and the reporter, bare or in round brackets.
-const VOLUME_BODY = '(' + SPACE + '*\\(' + SPACE + '*\\d{1,4}' + SPACE + '*\\)|' + SPACE + '*\\d{1,4}(?![\\d]))'
+const VOLUME_BODY = '(' + SPACE + '*\\(' + SPACE + '*' + PART_NUMBER + SPACE + '*\\)|' + SPACE + '*' + PART_NUMBER + '(?![\\d]))'
 
 // The opening of a run, read the way the pattern reads it: the year, then the volume if there is one, then the
 // reporter words. Nothing here decides anything; it only lets a rule ask what the run itself says.
@@ -183,22 +197,25 @@ const openingOf = (run: string): { volume: string | null; reporter: string } => 
   return opening === null ? { volume: null, reporter: '' } : { volume: opening[1] ?? null, reporter: opening[2] ?? '' }
 }
 
-// "For the assessment year (2025) ITR 3 was filed" names a tax return, so a run with no volume that its own words
-// call a tax year is no citation. A report names its volume, so a volume silences those words: ITR is a form number
-// without one ("ITR 2", "ITR 7") and a reporter with one ("(2025) 3 ITR 2").
+// "For the assessment year (2025) ITR 3 was filed" names a tax return, so a run with no volume that ends in one of
+// the numbers a return form carries is no citation, whether its own words say ITR ("ITR 2", "ITR 7") or the words
+// before it call the year a tax year. A report names its volume, and a volume silences those words ("(2025) 3 ITR 2").
+// The words before may decide that a bare year is a tax year; they never decide that a reporter with a number after
+// it is not a citation, so "For the assessment year (2031) ITR 777" is still the report it looks like.
 const TAX_YEAR_BEFORE = /(?:\b(?:assessment|financial|accounting|previous|tax)\s+years?|\b[AF]\.?\s?Y\.?)\s*[:,-]?\s*$/iu
 const ITR_KEYS: ReadonlySet<string> = keysOf(['ITR'])
-const RETURN_FORM = /[ \t\u00A0][1-7]$/
+const RETURN_FORM = new RegExp(SPACE + '[1-7]$')
 
 const isCitationRun = (run: string, before: string): boolean => {
   if (hasCertainToken(run)) return true
   if (hasAmbiguousToken(run)) {
     const opening = openingOf(run)
     if (opening.volume === null) {
-      // ITR without a volume and with one of the numbers a return form carries is that form, never a report. Any other
-      // number is a report that lost its volume, so it is still named to the advocate.
-      if (hasTokenIn(opening.reporter, ITR_KEYS) && RETURN_FORM.test(run)) return false
-      if (TAX_YEAR_BEFORE.test(before.slice(-40))) return false
+      // A run that ends in a number a return form carries is that form when its own words say ITR or the words before
+      // call the year a tax year. Any other number is a report that lost its volume, so it is still named to the
+      // advocate: the words before never hide a reporter.
+      const formNumber = RETURN_FORM.test(run)
+      if (formNumber && (hasTokenIn(opening.reporter, ITR_KEYS) || TAX_YEAR_BEFORE.test(before.slice(-40)))) return false
     }
     return bracketedYear(run) || bracketedVolumeAfterYear(run)
   }

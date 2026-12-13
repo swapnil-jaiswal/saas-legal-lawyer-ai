@@ -632,3 +632,250 @@ describe('a citation is found where advocates really write it', () => {
     }
   })
 })
+
+// ---- Fourth round: a long page or online number, a spaced neutral citation, a tax year that never hides a
+// reporter, and one table of every reporter in every usual form. Nothing here writes a citation whole: each one is
+// joined from its parts at run time, as the privacy check requires.
+
+// A year, a volume, a reporter and a page, joined: this file holds no citation as a piece of text.
+const pieces = (...parts: (string | number)[]): string => parts.map(String).join(' ')
+const wideDigits = (text: string): string => text.replace(/\d/g, (digit) => String.fromCharCode(digit.charCodeAt(0) + 0xFEE0))
+const devanagariDigits = (text: string): string =>
+  text.replace(/\d/g, (digit) => String.fromCharCode(0x0966 + Number(digit)))
+
+
+describe('findCitations: a page or an online number of five or six digits', () => {
+  // An online reporter's number runs past four digits, with a court in the reference and without one.
+  it.each([
+    ['an online reporter with no court', ['SCC', 'OnLine']],
+    ['an online reporter with a court', ['SCC', 'OnLine', 'Bom']],
+    ['an online reporter with another court', ['SCC', 'OnLine', 'Del']],
+  ])('finds %s, whole and removed', (_name, reporter) => {
+    for (const page of ['12345', '123456', '98765']) {
+      const citation = pieces(2035, ...reporter, page)
+      const text = `Relied on ${citation} here.`
+      expect(findCitations(text).map((m) => m.text), citation).toEqual([citation])
+      expect(stripUnlisted(text, [], []).text, citation).toBe(`Relied on ${REMOVED} here.`)
+      expect(blockUnlisted(text, []).blocked, citation).toHaveLength(1)
+    }
+  })
+
+  it('finds a five-digit page after a volume, and a five-digit volume', () => {
+    for (const citation of [pieces(2035, 4, 'SCC', 54321), pieces(2035, 12345, 'SCC', 7), pieces('[2035]', 2, 'SCR', 60501)]) {
+      expect(findCitations(`As held in ${citation}.`).map((m) => m.text), citation).toEqual([citation])
+      expect(stripUnlisted(`As held in ${citation}.`, [], []).text, citation).toBe(`As held in ${REMOVED}.`)
+    }
+  })
+
+  it('finds a six-digit page in an ILR report taken whole', () => {
+    const citation = pieces('ILR', '(2035)', 1, 'All', 123456)
+    expect(findCitations(`As held in ${citation}.`).map((m) => m.text)).toEqual([citation])
+  })
+
+  it('finds a long number after a Devanagari or a full-width year', () => {
+    const wide = wideDigits(pieces(`[${2035}]`, 4, 'SCC', 54321))
+    const deva = devanagariDigits(pieces(`(${2035})`, 4, 'SCC', 54321))
+    for (const citation of [wide, deva]) expect(findCitations(`As held in ${citation}.`).map((m) => m.text)).toEqual([citation])
+  })
+})
+
+describe('findCitations: a neutral citation however its colons and its hyphen are spaced', () => {
+  // White space of any kind around the colons: none, spaces, a tab, a no-break space, a thin space, an ideographic
+  // space. A line break is excluded on purpose: a citation broken over two lines is prose.
+  const gaps = ['', ' ', '   ', '\t', '\u00A0', '\u2009', '\u3000']
+  const neutralOf = (gap: string, court: string, number: number): string =>
+    [2036, gap + ':' + gap, court, gap + ':' + gap, number].join('')
+
+  it.each(['DHC', 'AHC', 'BHC', 'INSC', 'AHC-LKO'])('finds a %s citation however its colons are spaced', (court) => {
+    for (const gap of gaps) {
+      const citation = neutralOf(gap, court, 1234)
+      const text = `Relied on ${citation} here.`
+      const found = findCitations(text)
+      expect(found.map((m) => m.text), citation).toEqual([citation])
+      expect(text.slice(found[0]!.start, found[0]!.end)).toBe(citation)
+      expect(stripUnlisted(text, [], []).text, citation).toBe(`Relied on ${REMOVED} here.`)
+    }
+  })
+
+  it.each([
+    ['a hyphen', '-'],
+    ['an en dash', '\u2013'],
+    ['a colon', ':'],
+    ['a spaced hyphen', ' - '],
+    ['a spaced colon', ' : '],
+    ['a spaced en dash', ' \u2013 '],
+    ['a no-break space round a hyphen', '\u00A0-\u00A0'],
+  ])('finds a bench part joined by %s, with and without space round the colons', (_name, joint) => {
+    for (const gap of ['', ' ', '\u00A0']) {
+      const citation = [2036, gap + ':' + gap, 'AHC', gap + joint + gap, 'LKO', gap + ':' + gap, 1234].join('')
+      const text = `Relied on ${citation} here.`
+      expect(findCitations(text).map((m) => m.text), citation).toEqual([citation])
+      expect(stripUnlisted(text, [], []).text, citation).toBe(`Relied on ${REMOVED} here.`)
+    }
+  })
+
+  it('reads two neutral citations on one line, and refuses one broken by a line break', () => {
+    const first = neutralOf(' ', 'DHC', 1234)
+    const second = neutralOf('', 'INSC', 1057)
+    const text = `Relied on ${first} and ${second} here.`
+    expect(findCitations(text).map((m) => m.text)).toEqual([first, second])
+    expect(stripUnlisted(text, [], []).text).toBe(`Relied on ${REMOVED} and ${REMOVED} here.`)
+    // A citation broken over two lines is prose: no source reads across the break, the neutral form included.
+    for (const gap of ['\n', '\r\n']) expect(findCitations([2036, gap + ':', 'DHC', ':', 1234].join('')), gap).toEqual([])
+  })
+
+  it('keeps a file number and ordinary ratios, spaced or not', () => {
+    for (const text of [
+      ['The reference', ['2098', 'GST', '42'].join(':'), 'was entered.'].join(' '),
+      ['The reference', ['2098', ':', 'GST', ':', '42'].join(' '), 'was entered.'].join(' '),
+      ['The ratio', ['2036', ':', '45', ':', '12'].join(' '), 'was applied.'].join(' '),
+      ['The ratio of', ['1', ':', '2', ':', '3'].join(' '), 'was applied.'].join(' '),
+    ])
+      expect(stripAll(text), text).toEqual({ text, removed: 0, blocking: 0 })
+  })
+})
+
+describe('stripUnlisted: a tax year never hides a reporter', () => {
+  const leads = ['For the assessment year', 'For assessment year', 'For the financial year', 'For A.Y.', 'For the tax year',
+    'For the previous year', 'In the accounting year']
+  const reports = [45, 77, 87, 777, 1234, 12345]
+
+  it.each(leads)('%s, a report is still a citation', (lead) => {
+    for (const number of reports) {
+      for (const year of ['(2031)', '[2033]']) {
+        const citation = pieces(year, 'ITR', number)
+        const text = `${lead} ${citation}, the earlier ruling was applied.`
+        expect(findCitations(text).map((m) => m.text), text).toEqual([citation])
+        expect(stripUnlisted(text, [], []).blocking, text).toBe(1)
+      }
+    }
+  })
+
+  it('finds the same report with no tax words before it', () => {
+    for (const number of reports) {
+      const citation = pieces('(2031)', 'ITR', number)
+      expect(stripUnlisted(`See ${citation} here.`, [], []).blocking).toBe(1)
+    }
+  })
+
+  it('keeps every return form a form, with a tax year before it and without', () => {
+    for (const number of [1, 2, 3, 4, 5, 6, 7]) {
+      for (const lead of ['', ...leads]) {
+        const text = `${lead} (2031) ITR ${number} was filed.`
+        expect(stripAll(text), text).toEqual({ text, removed: 0, blocking: 0 })
+      }
+    }
+  })
+
+  it('reads a report as a report when it carries its volume, whatever the words before it', () => {
+    for (const lead of leads) {
+      const citation = pieces('(2031)', 3, 'ITR', 2)
+      expect(stripUnlisted(`${lead} ${citation} was applied.`, [], []).blocking, lead).toBe(1)
+    }
+  })
+})
+
+// One row for every reporter the scanner knows, in every usual form: a year in round brackets, in square brackets or
+// in none, with its volume, a supplement, the dots put in the letters, a line break at either end of the citation, a
+// no-break space, a tab, full-width digits and Devanagari digits. Every citation is joined from its parts.
+const REPORTER_FORM_YEAR = 2037
+const REPORTER_FORM_VOLUME = 11
+const REPORTER_FORM_PAGE = 569
+
+// The dots are put in a word of up to five letters: a fully dotted word longer than that is longer than the reporter
+// word the scanner reads, and no advocate writes one.
+const dottedWord = (token: string): string =>
+  token.split(' ').map((word) => (word.length <= 5 ? word.split('').join('.') + '.' : word)).join(' ')
+
+interface ReporterRow { token: string; form: string; text: string; expected: string }
+
+const reporterRows = (): ReporterRow[] => {
+  const year = REPORTER_FORM_YEAR
+  const volume = REPORTER_FORM_VOLUME
+  const page = REPORTER_FORM_PAGE
+  const rows: ReporterRow[] = []
+  for (const token of REPORTER_TOKENS) {
+    // A lone Supp is prose; it is read only beside another token, as the supplement row writes it.
+    if (token === 'Supp') continue
+    const row = (form: string, citation: string, text = `As held in ${citation}, the order fails.`, expected = citation): void => {
+      rows.push({ token, form, text, expected })
+    }
+    const square = pieces(`[${year}]`, volume, token, page)
+    row('a round-bracketed year and a volume', pieces(`(${year})`, volume, token, page))
+    row('a square-bracketed year and a volume', square)
+    row('a bare year and a volume in round brackets', pieces(year, `(${volume})`, token, page))
+    row('a supplement with a square-bracketed year', pieces(`[${year}]`, 'Supp', '(3)', token, page))
+    row('the dots put in the letters', pieces(`[${year}]`, volume, dottedWord(token), page))
+    row('a no-break space between the parts', [`[${year}]`, volume, token, page].join('\u00A0'))
+    row('a tab between the parts', [`[${year}]`, volume, token, page].join('\t'))
+    row('full-width digits', wideDigits(square))
+    row('Devanagari digits', devanagariDigits(pieces(`(${year})`, volume, token, page)))
+    row('a citation that ends a line', `${square}\nand the sentence goes on.`, `${square}\nand the sentence goes on.`, square)
+    row('a citation that begins the next line', `As held in\n${square}`, `As held in\n${square}`, square)
+  }
+  return rows
+}
+
+describe('findCitations: every reporter in every usual form', () => {
+  const forms = 11
+  it('holds a row for every reporter the scanner knows, in every form', () => {
+    const rows = reporterRows()
+    const reporters = REPORTER_TOKENS.filter((token) => token !== 'Supp')
+    expect(rows).toHaveLength(reporters.length * forms)
+    for (const token of reporters) expect(rows.filter((row) => row.token === token), token).toHaveLength(forms)
+    expect(new Set(rows.map((row) => row.form)).size).toBe(forms)
+    for (const row of reporterRows()) expect(row.text, `${row.token} ${row.form}`).toContain(row.expected)
+  })
+
+  it.each(reporterRows())('finds $token in $form', (row) => {
+    const found = findCitations(row.text)
+    expect(found.map((m) => m.text)).toEqual([row.expected])
+    expect(row.text.slice(found[0]!.start, found[0]!.end)).toBe(row.expected)
+    expect(stripUnlisted(row.text, [], []).text).toBe(row.text.replace(row.expected, REMOVED))
+    expect(blockUnlisted(row.text, []).blocked).toHaveLength(1)
+  })
+})
+
+// The other direction: ordinary filing text that the scanner does not need to report today, and must not start to
+// report now that a page may be longer, a colon may be spaced and a tax year has lost its hold on a report.
+describe('findCitations: ordinary text with long numbers, colons and form numbers is still left alone', () => {
+  const sentences = (): string[] => [
+    // amounts and numbers of five and six digits
+    'The property bearing number 123456 was sold for Rs. 12,34,567 in 2031.',
+    'An amount of Rs. 1,23,456 was sanctioned for the year 2031.',
+    'The appellant deposited Rs. 2,34,567 on 4 April 2031.',
+    'The refund of Rs. 45,678 was adjusted against the demand of 2031.',
+    'In 2031 the officer recorded 123456 entries in the register.',
+    'The record is at page 123456 of volume 4 of the paper book.',
+    'The pin code 226010 lies in the Lucknow district.',
+    'The account number 1234567 was quoted in the notice.',
+    'The charge sheet lists 12 witnesses and 45 exhibits.',
+    // ratios, references and clauses written with colons
+    'The ratio of 1 : 2 : 3 was applied by the court.',
+    'The estimate of 2031 : 45 : 12 was accepted by the committee.',
+    'Clause 2031 : 1234 of the agreement was invoked by the defendant.',
+    'The 2031 : AHC : register was signed by the officer.',
+    'The meeting of 2031: AHC members took place at Lucknow.',
+    // a tax year and a return form
+    'For the assessment year (2031) ITR 3 the return was filed.',
+    'For AY 2031 ITR 5 was filed by the assessee.',
+    'The ITR 4 for AY 2031 was filed late by the assessee.',
+    'For assessment year 2031-32 the return was filed under Form 4.',
+    // sections, rules, case numbers and vehicles
+    'Section 45(3) of the Act, Rule 12 and Form 10 apply to this case.',
+    'The case was numbered O.S. No. 12345 of 2031 in the civil court.',
+    'The matter was listed before the AHC on 4 April 2031.',
+    'The survey number 123/45 of 2031 lies in village Bakshi Ka Talab.',
+    'The vehicle bearing number UP 32 AB 1234 was seized in 2031.',
+    'The MACT 45 claim was dismissed by the tribunal in 2031.',
+    'He cited SCC OnLine in his argument in 2031.',
+  ]
+
+  it('holds twenty-five sentences', () => expect(sentences()).toHaveLength(25))
+
+  it.each(sentences())('reports nothing in "%s"', (text) => {
+    expect(findCitations(text)).toEqual([])
+    expect(blockUnlisted(text, [])).toEqual({ blocked: [] })
+    expect(stripAll(text)).toEqual({ text, removed: 0, blocking: 0 })
+  })
+})
