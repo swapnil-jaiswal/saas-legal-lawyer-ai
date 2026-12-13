@@ -11,7 +11,8 @@ type Deps = Parameters<RunExport>[1];
 // Opaque made-up inputs: runExport only passes them on.
 const template = { id: 'made-up-template' } as unknown as Input['build']['template'];
 const gateInput = { marker: 'gate-input' } as unknown as ExportGateInput;
-const build = { marker: 'build-input', template } as unknown as Input['build'];
+// The matter is the draft being built: runExport reads its own language choice from it.
+const build = { marker: 'build-input', template, matter: { draftLanguage: 'en' } } as unknown as Input['build'];
 const warnings: ExportWarning[] = [{ code: 'template_unconfirmed', detail: 'margins.topMm' }, { code: 'annexure_gap', detail: 'ann-2' }];
 const doc = { kind: 'case-document', warnings, sections: [] } as unknown as CaseDocument;
 const parts: DocxParts = new Map([['[Content_Types].xml', '<x/>']]);
@@ -67,7 +68,8 @@ describe('runExport', () => {
     await runExport(input, d);
     expect(d.gate).toHaveBeenCalledWith(gateInput);
     expect(d.buildDocument).toHaveBeenCalledWith(build);
-    expect(d.parts).toHaveBeenCalledWith(doc, template);
+    // The draft's language settings are the third argument; this draft chose English, so there are none.
+    expect(d.parts).toHaveBeenCalledWith(doc, template, null);
     expect(d.write).toHaveBeenCalledWith(parts);
     expect(d.save).toHaveBeenCalledTimes(1);
     expect(d.save).toHaveBeenCalledWith({ bytes, fileName: 'zorvan-writ.docx', mime: DOCX_MIME });
