@@ -28,8 +28,14 @@ const OLE_PROTECTED = cat([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1], enc(
 const PDF = enc('%PDF-1.7\n1 0 obj << /Length 44 >> stream\nBT /F1 12 Tf 72 712 Td (Zorvan Quillfeather) Tj ET\nendstream endobj\n%%EOF\n')
 
 const WML = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
+// The addresses a real Word file declares on its root: the compatibility rules (mc), DrawingML text boxes (wps),
+// the older vector markup (v), the drawing position (wp) and the package relations (r). A part that names one of
+// these prefixes without declaring it is not XML, and is refused, so every fixture declares what it uses.
+const MC = 'http://schemas.openxmlformats.org/markup-compatibility/2006'
+const ROOT = `<w:document xmlns:w="${WML}" xmlns:mc="${MC}" xmlns:wps="urn:made-up:wps"`
+  + ` xmlns:v="urn:made-up:v" xmlns:wp="urn:made-up:wp" xmlns:r="urn:made-up:r">`
 const docx = (body: string): string =>
-  `<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="${WML}"><w:body>${body}</w:body></w:document>`
+  `<?xml version="1.0" encoding="UTF-8"?>${ROOT}<w:body>${body}</w:body></w:document>`
 const unzipWith = (xml: string | null): UnzipEntryFn =>
   vi.fn(async (_zip: Uint8Array, entry: string) => (entry === 'word/document.xml' && xml !== null ? enc(xml) : null))
 // A file that names no part at all: any request for a part is an error, so a case that must not unzip fails loudly.
@@ -139,11 +145,14 @@ describe('a Word file as Word writes it: text in every place it can sit', () => 
     expect(r.paragraphCount).toBe(2)
   })
 
-  it('invents no character for a symbol or a drawing, and keeps the text around them', async () => {
+  // Changed where it asserted the defect: this case used to require that a w:sym gave no character at all. A symbol
+  // element carries its own character code in w:char, so the character it names is kept; a drawing holds no text
+  // character and still gives none, and the words either side are untouched.
+  it('keeps the character a symbol names, invents nothing for a drawing, and keeps the text around them', async () => {
     const r = await readDocx(docx(
       '<w:p><w:r><w:t>Before</w:t></w:r><w:r><w:sym w:font="Wingdings" w:char="F0B7"/></w:r>'
       + '<w:r><w:t> after</w:t></w:r><w:r><w:drawing><wp:inline/></w:drawing></w:r><w:r><w:t> and last</w:t></w:r></w:p>'))
-    expect(r.text).toBe('Before after and last')
+    expect(r.text).toBe('Before\uF0B7 after and last')
   })
 
   it('keeps an inserted paragraph and drops a deleted one, however a program marks the deletion', async () => {
@@ -322,4 +331,61 @@ describe('what the result tells the advocate, and what it never carries', () => 
     const scanned = await extractImportText(file('order.pdf', enc('%PDF-1.4\n1 0 obj << /Subtype /Image >> stream\n\u0001\u0002\nendstream\n%%EOF')), { unzip: refusesUnzip })
     expect({ key: scanned.messageKey, scanned: scanned.annexure?.scanned }).toEqual({ key: 'pdf_attached_not_read', scanned: true })
   })
+})
+
+// Trying to break the reader's own fix: the same answers written in ways a real Word file never writes them.
+describe('the reader at the edges of its own rules', () => {
+  const MC_URI = 'http://schemas.openxmlformats.org/markup-compatibility/2006'
+
+  it('reads the second copy of a text box once even when its branch is named by another prefix', async () => {
+    const r = await readDocx(docx(
+      `<m:AlternateContent xmlns:m="${MC_URI}"><m:Choice Requires="wps"><w:p><w:r><w:t>Boxed words</w:t></w:r></w:p></m:Choice>`
+      + '<m:Fallback><w:p><w:r><w:t>Boxed words</w:t></w:r></w:p></m:Fallback></m:AlternateContent>'
+      + '<w:p><w:r><w:t>Body words</w:t></w:r></w:p>'))
+    expect(r.text.match(/Boxed words/g)).toHaveLength(1)
+    expect(r.text).toContain('Body words')
+  })
+
+  it('takes no character from a symbol, a tab or a break that sits in a deleted run', async () => {
+    const r = await readDocx(docx('<w:p><w:del w:id="1"><w:r><w:t>gone</w:t><w:noBreakHyphen/><w:tab/>'
+      + '<w:cr/><w:sym w:font="Invented" w:char="00A7"/></w:r></w:del><w:r><w:t>kept</w:t></w:r></w:p>'))
+    expect(r.text).toBe('kept')
+  })
+
+  it('keeps a nonbreaking hyphen and a carriage return inside a text box, which is a paragraph of its own', async () => {
+    const r = await readDocx(docx('<w:p><w:r><w:drawing><wps:txbx><w:txbxContent>'
+      + '<w:p><w:r><w:t>non</w:t><w:noBreakHyphen/><w:t>payment</w:t><w:cr/><w:t>Second line</w:t></w:r></w:p>'
+      + '</w:txbxContent></wps:txbx></w:drawing></w:r></w:p>'))
+    expect(r.text).toBe('non\u2011payment\nSecond line')
+  })
+
+  it('refuses the same attribute given twice under two prefixes bound to one address', async () => {
+    const r = await readDocx(docx(`<w:p w:rsidR="00A1" z:rsidR="00B2" xmlns:z="${WML}"><w:r><w:t>x</w:t></w:r></w:p>`))
+    expect({ key: r.messageKey, text: r.text }).toEqual({ key: 'unreadable', text: '' })
+  })
+
+  it('refuses an element closed under a prefix other than the one it opened with', async () => {
+    const r = await readDocx(docx(`<w:p xmlns:z="${WML}"><w:r><w:t>x</w:t></z:r></w:p>`))
+    expect({ key: r.messageKey, text: r.text }).toEqual({ key: 'unreadable', text: '' })
+  })
+
+  it('reads text under the WordprocessingML address however a program binds it, and not under another one', async () => {
+    const shadowed = `<w:document xmlns:w="${WML}" xmlns:o="urn:made-up:other"><w:body>`
+      + '<o:p><o:r><o:t>not ours</o:t></o:r></o:p><w:p><w:r><w:t>ours</w:t></w:r></w:p></w:body></w:document>'
+    const r = await readDocx(shadowed)
+    expect({ key: r.messageKey, text: r.text }).toEqual({ key: 'imported', text: 'ours' })
+  })
+
+  // A quarter of a million paragraphs is the largest part the app is built to read. The reader walks every tag once,
+  // so this costs about a second and a half here; the ceiling is wide enough for a loaded machine and still catches
+  // a reader that looks to the end of the part for each paragraph, which would take a minute.
+  it('reads two hundred and fifty thousand paragraphs in one walk', async () => {
+    const paragraph = '<w:p><w:r><w:t>x</w:t></w:r></w:p>'
+    const xml = `<w:document xmlns:w="${WML}"><w:body>${paragraph.repeat(250_000)}</w:body></w:document>`
+    const start = performance.now()
+    const r = await readDocx(xml)
+    const took = performance.now() - start
+    expect({ key: r.messageKey, count: r.paragraphCount }).toEqual({ key: 'imported', count: 250_000 })
+    expect(took).toBeLessThan(10_000)
+  }, 30_000)
 })

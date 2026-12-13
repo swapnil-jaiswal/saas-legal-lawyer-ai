@@ -116,9 +116,10 @@ const pdfOnly = (bytes: Uint8Array): E.ImportResult => ({
   messageKey: notRead,
 });
 
-const ENTITY = /&(#x[0-9A-Fa-f]+|#[0-9]+|[A-Za-z][A-Za-z0-9]*);/g;
+// The five references XML defines without a declaration, and a character reference. Any other `&` is damage.
+const ENTITY = /&(amp|lt|gt|quot|apos|#x[0-9A-Fa-f]+|#[0-9]+);/g;
 const NAMED_ENTITIES: Readonly<Record<string, string>> = {
-  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0',
+  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'",
 };
 
 const fromCodePoint = (code: number, whole: string): string => {
@@ -129,23 +130,61 @@ const fromCodePoint = (code: number, whole: string): string => {
 
 const decodeEntities = (text: string): string =>
   text.replace(ENTITY, (whole, body: string) => {
-    if (body.startsWith('#x') || body.startsWith('#X')) return fromCodePoint(Number.parseInt(body.slice(2), 16), whole);
+    if (body.startsWith('#x')) return fromCodePoint(Number.parseInt(body.slice(2), 16), whole);
     if (body.startsWith('#')) return fromCodePoint(Number.parseInt(body.slice(1), 10), whole);
-    return NAMED_ENTITIES[body.toLowerCase()] ?? whole;
+    return NAMED_ENTITIES[body] ?? whole;
   });
+
+// The same references, matched where they stand, so a stray `&` or an undeclared entity can be refused before any
+// text is accepted. A document that holds one is damaged as a whole, the way a real XML parser treats it.
+const REFERENCE = /&(?:(amp|lt|gt|quot|apos)|#([0-9]+)|#x([0-9A-Fa-f]+));/y;
+
+const referencesAreWellFormed = (text: string): boolean => {
+  let at = text.indexOf('&');
+  while (at >= 0) {
+    REFERENCE.lastIndex = at;
+    const match = REFERENCE.exec(text);
+    if (match === null) return false;
+    if (match[1] === undefined) {
+      const code = match[2] !== undefined ? Number(match[2]) : Number.parseInt(match[3] as string, 16);
+      if (!Number.isInteger(code) || code < 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) return false;
+    }
+    at = text.indexOf('&', REFERENCE.lastIndex);
+  }
+  return true;
+};
 
 // The WordprocessingML address. A part may bind it to any prefix; only the address decides what w:p means here.
 const WML_NAMESPACE = ['http://schemas.openxmlformats.org', 'wordprocessingml', '2006', 'main'].join('/');
+// The address of the markup-compatibility rules, and the one address every part already holds.
+const MC_NAMESPACE = ['http://schemas.openxmlformats.org', 'markup-compatibility', '2006'].join('/');
+const XML_NAMESPACE = ['http://www.w3.org', 'XML', '1998', 'namespace'].join('/');
 
 // The five elements that carry the text. Each must open and close in order before any text is accepted: a file that
 // leaves one of them open, or closes one that is not open, is damaged as a whole and gives no text at all.
 const BALANCED: ReadonlySet<string> = new Set(['document', 'body', 'p', 'r', 't']);
 
-// A declaration that could make a reader expand an entity, or fetch one from outside the part. Never needed in a
-// document part, so it is refused before the walk starts.
-const DTD = /<!\s*(?:DOCTYPE|ENTITY)\b/i;
+const isSpace = (c: string): boolean => c === ' ' || c === '\t' || c === '\n' || c === '\r';
 
-const NAME_END = /[\s/>]/;
+// The characters an XML name cannot hold. A name has at most one colon, and neither side of it may be empty.
+const NAME_FORBIDDEN = '<>"\'=/!?&;#';
+
+const isName = (name: string): boolean => {
+  if (name.length === 0) return false;
+  const first = name[0] as string;
+  if ((first >= '0' && first <= '9') || first === '-' || first === '.' || first === ':') return false;
+  let colons = 0;
+  for (let i = 0; i < name.length; i += 1) {
+    const c = name[i] as string;
+    if (c === ':') {
+      colons += 1;
+      if (colons > 1) return false;
+      continue;
+    }
+    if (isSpace(c) || NAME_FORBIDDEN.includes(c)) return false;
+  }
+  return (name[name.length - 1] as string) !== ':';
+};
 
 // Where a tag that starts at `at` ends: the first `>` that is not inside a quoted attribute value. Linear in the tag.
 const tagEnd = (xml: string, at: number): number => {
@@ -161,23 +200,7 @@ const tagEnd = (xml: string, at: number): number => {
   return -1;
 };
 
-const XMLNS = /\sxmlns(?::([^\s=/>]+))?\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
-
 interface NamespaceChange { readonly prefix: string; readonly previous: string | undefined }
-
-// Reads `xmlns` and `xmlns:prefix` declarations of one tag, folding them into `into`, and returns what to restore.
-const applyNamespaces = (attrs: string, into: Map<string, string>): NamespaceChange[] => {
-  XMLNS.lastIndex = 0;
-  const changes: NamespaceChange[] = [];
-  let m: RegExpExecArray | null;
-  while ((m = XMLNS.exec(attrs)) !== null) {
-    const prefix = m[1] ?? '';
-    const value = m[2] ?? m[3] ?? '';
-    changes.push({ prefix, previous: into.get(prefix) });
-    into.set(prefix, value);
-  }
-  return changes;
-};
 
 const restoreNamespaces = (changes: readonly NamespaceChange[], from: Map<string, string>): void => {
   for (let i = changes.length - 1; i >= 0; i -= 1) {
@@ -187,59 +210,93 @@ const restoreNamespaces = (changes: readonly NamespaceChange[], from: Map<string
   }
 };
 
+// The elements of a run that stand for a character, and the two that hold a deleted one.
 const T_BREAK = 'br';
+const T_CARRIAGE_RETURN = 'cr';
 const T_TAB = 'tab';
+const T_NO_BREAK_HYPHEN = 'noBreakHyphen';
+const T_SYMBOL = 'sym';
 const T_DELETED = 'del';
+const T_MOVED_AWAY = 'moveFrom';
+const T_FALLBACK = 'Fallback';
+// No-break hyphen: the character Word writes for a hyphen that may not end a line.
+const NO_BREAK_HYPHEN = '\u2011';
 
-// The text of every w:p in one pass, or null when the part is damaged. Nothing here looks to the end of the part for
-// a closing tag: an unclosed paragraph costs the steps it took to read it, so a large damaged file cannot freeze the
-// page. Text in a deleted revision is dropped; text in an inserted revision (w:ins) is kept, because it is in the
-// document the advocate is reading. Tabs and line breaks inside runs become a tab and a newline.
+// The text of every w:p in one pass, or null when the part is damaged. The whole part is read, not only the five
+// elements that carry text: every tag must nest, every attribute must be quoted once, every prefix must be declared,
+// and every `&` must open a reference, so a file a real XML parser refuses is refused here too, with no text at all.
+// Nothing here looks to the end of the part for a closing tag: an unclosed paragraph costs the steps it took to read
+// it, so a large damaged file cannot freeze the page. Text in a deleted revision is dropped; text in an inserted
+// revision (w:ins) is kept, because it is in the document the advocate is reading. Tabs and line breaks inside runs
+// become a tab and a newline.
 const documentParagraphs = (xml: string): string[] | null => {
-  if (DTD.test(xml)) return null;
-
-  const namespaces = new Map<string, string>();
+  const namespaces = new Map<string, string>([['xml', XML_NAMESPACE]]);
   const declared: NamespaceChange[][] = [];
-  const open: string[] = [];              // the balanced elements still open, outermost first
+  const open: string[] = [];               // every element still open, outermost first
   const openCollects: boolean[] = [];      // for each open w:p, whether its text is being collected
   const textOpens: boolean[] = [];         // for each open w:t, whether it was counted as readable text
+  const attrNames: string[] = [];          // the attributes of the tag being read
+  const attrValues: string[] = [];
   const paragraphs: string[] = [];
   let current: string | null = null;
   let insideText = 0;
   let insideDeleted = 0;
+  let insideFallback = 0;
   let sawDocument = false;
   let sawBody = false;
+  let roots = 0;
 
-  const inParagraph = (): boolean => current !== null && insideDeleted === 0;
+  const inParagraph = (): boolean => current !== null && insideDeleted === 0 && insideFallback === 0;
+
+  // The character a w:sym stands for, or null when the file names none it can be read as. A symbol's code is written
+  // in hexadecimal in w:char; when it is missing or not a character, nothing is written for it and the text around it
+  // is kept.
+  const symbolChar = (prefix: string): number | null => {
+    const wanted = `${prefix}:char`;
+    for (let i = 0; i < attrNames.length; i += 1) {
+      if (attrNames[i] !== wanted) continue;
+      const value = attrValues[i] as string;
+      if (!/^[0-9A-Fa-f]{1,6}$/.test(value)) return null;
+      const code = Number.parseInt(value, 16);
+      if (code < 0x20 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) return null;
+      return code;
+    }
+    return null;
+  };
 
   // An opening tag, in order: the balanced elements are stacked, and an element that stands for a character or a
   // paragraph is acted on at once. A paragraph opened inside another one is not collected on its own; the file is
-  // refused at the end anyway, because the paragraph that holds it never closes in the right order.
-  const enter = (local: string): void => {
+  // refused at the end anyway if the paragraph that holds it never closes in the right order.
+  const enter = (local: string, prefix: string): void => {
     if (BALANCED.has(local)) {
       if (local === 'document') sawDocument = true;
       if (local === 'body') sawBody = true;
       if (local === 'p') {
-        const collects = insideDeleted === 0 && current === null;
+        const collects = insideDeleted === 0 && insideFallback === 0 && current === null;
         openCollects.push(collects);
         if (collects) current = '';
       }
       if (local === 't') {
-        const counted = insideDeleted === 0;
+        const counted = insideDeleted === 0 && insideFallback === 0;
         textOpens.push(counted);
         if (counted) insideText += 1;
       }
-      open.push(local);
     }
-    if (local === T_DELETED) insideDeleted += 1;
-    if (local === T_TAB && inParagraph()) current += '\t';
-    if (local === T_BREAK && inParagraph()) current += '\n';
+    if (local === T_DELETED || local === T_MOVED_AWAY) insideDeleted += 1;
+    if (insideDeleted > 0 || insideFallback > 0 || current === null) return;
+    if (local === T_TAB) { current += '\t'; return; }
+    if (local === T_BREAK || local === T_CARRIAGE_RETURN) { current += '\n'; return; }
+    if (local === T_NO_BREAK_HYPHEN) { current += NO_BREAK_HYPHEN; return; }
+    if (local === T_SYMBOL) {
+      const code = symbolChar(prefix);
+      if (code !== null) current += String.fromCodePoint(code);
+    }
+    // w:softHyphen writes nothing: a soft hyphen marks where a word may break, not a mark inside the word.
   };
 
   // A closing tag must match the element that is open: anything else is damage, not a paragraph to guess at.
-  const leave = (local: string): boolean => {
+  const leave = (local: string): void => {
     if (BALANCED.has(local)) {
-      if (open.pop() !== local) return false;
       if (local === 'p') {
         const collects = openCollects.pop() ?? false;
         if (collects) {
@@ -249,85 +306,189 @@ const documentParagraphs = (xml: string): string[] | null => {
       }
       if (local === 't' && textOpens.pop() === true) insideText -= 1;
     }
-    if (local === T_DELETED && insideDeleted > 0) insideDeleted -= 1;
+    if (local === T_DELETED || local === T_MOVED_AWAY) { if (insideDeleted > 0) insideDeleted -= 1; }
+  };
+
+  // Character data between tags. Outside the root only whitespace may stand, and every `&` must open a reference.
+  // The scan stays inside this piece of text: a search that ran to the end of the part for every paragraph would
+  // cost the square of the size.
+  const takeText = (from: number, to: number): boolean => {
+    if (open.length === 0) {
+      for (let i = from; i < to; i += 1) if (!isSpace(xml[i] as string)) return false;
+      return true;
+    }
+    const chunk = xml.slice(from, to);
+    // The two characters `]]>` may not stand in character data; a writer escapes the greater-than sign.
+    if (chunk.includes(']]>')) return false;
+    if (chunk.includes('&') && !referencesAreWellFormed(chunk)) return false;
+    if (insideText > 0 && inParagraph()) current = (current ?? '') + decodeEntities(chunk);
     return true;
   };
 
   let at = 0;
   while (at < xml.length) {
     const lt = xml.indexOf('<', at);
-    const textEnd = lt < 0 ? xml.length : lt;
-    if (textEnd > at && insideText > 0 && insideDeleted === 0 && inParagraph()) {
-      current = (current ?? '') + decodeEntities(xml.slice(at, textEnd));
+    if (lt < 0) {
+      if (!takeText(at, xml.length)) return null;
+      break;
     }
-    if (lt < 0) break;
+    if (lt > at && !takeText(at, lt)) return null;
 
     if (xml.startsWith('<!--', lt)) {
       const close = xml.indexOf('-->', lt + 4);
       if (close < 0) return null;
+      // XML allows no double hyphen inside a comment.
+      const doubleHyphen = xml.indexOf('--', lt + 4);
+      if (doubleHyphen >= 0 && doubleHyphen < close) return null;
       at = close + 3;
+      continue;
+    }
+
+    if (xml.startsWith('<![CDATA[', lt)) {
+      const close = xml.indexOf(']]>', lt + 9);
+      if (close < 0) return null;
+      // CDATA is character data as XML says: what it holds is text, and nothing inside it is markup.
+      if (insideText > 0 && inParagraph()) current = (current ?? '') + xml.slice(lt + 9, close);
+      at = close + 3;
+      continue;
+    }
+
+    // A DOCTYPE, an ENTITY or any other declaration could make a reader expand or fetch a definition it did not
+    // hold, and a document part never needs one.
+    if (xml.startsWith('<!', lt)) return null;
+
+    if (xml.startsWith('<?', lt)) {
+      const close = xml.indexOf('?>', lt + 2);
+      if (close < 0) return null;
+      at = close + 2;
       continue;
     }
 
     const end = tagEnd(xml, lt);
     if (end < 0) return null;
-    const body = xml.slice(lt + 1, end);
+    const content = xml.slice(lt + 1, end);
     at = end + 1;
-    if (body.startsWith('!') || body.startsWith('?')) continue;   // a declaration or processing instruction
+    if (content.length === 0) return null;
 
-    const closing = body.startsWith('/');
-    const nameStart = closing ? 1 : 0;
-    let nameEnd = nameStart;
-    while (nameEnd < body.length && !NAME_END.test(body[nameEnd] as string)) nameEnd += 1;
-    const name = body.slice(nameStart, nameEnd);
-    if (name.length === 0) return null;
-    const trimmed = body.trimEnd();
-    const selfClosing = !closing && trimmed.endsWith('/');
-    const attrs = body.slice(nameEnd, selfClosing ? trimmed.length - 1 : body.length);
+    if ((content[0] as string) === '/') {
+      const name = content.slice(1).trimEnd();
+      if (!isName(name)) return null;
+      const changes = declared.pop();
+      if (changes === undefined) return null;   // a closing tag with nothing open
+      const colon = name.indexOf(':');
+      const prefix = colon < 0 ? '' : name.slice(0, colon);
+      const local = colon < 0 ? name : name.slice(colon + 1);
+      const isWml = namespaces.get(prefix) === WML_NAMESPACE;
+      const fallback = local === T_FALLBACK && namespaces.get(prefix) === MC_NAMESPACE;
+      if (fallback && insideFallback > 0) insideFallback -= 1;
+      restoreNamespaces(changes, namespaces);
+      if (open.pop() !== name) return null;
+      if (isWml) leave(local);
+      continue;
+    }
 
+    const selfClosing = (content[content.length - 1] as string) === '/';
+    const inner = selfClosing ? content.slice(0, -1) : content;
+
+    let cursor = 0;
+    while (cursor < inner.length && !isSpace(inner[cursor] as string)) cursor += 1;
+    const name = inner.slice(0, cursor);
+    if (!isName(name)) return null;
+
+    attrNames.length = 0;
+    attrValues.length = 0;
+    const changes: NamespaceChange[] = [];
+    while (cursor < inner.length) {
+      while (cursor < inner.length && isSpace(inner[cursor] as string)) cursor += 1;
+      if (cursor >= inner.length) break;
+      const nameStart = cursor;
+      while (cursor < inner.length && !isSpace(inner[cursor] as string) && inner[cursor] !== '=') cursor += 1;
+      const attrName = inner.slice(nameStart, cursor);
+      if (!isName(attrName)) return null;
+      while (cursor < inner.length && isSpace(inner[cursor] as string)) cursor += 1;
+      if (inner[cursor] !== '=') return null;                 // a name with no value at all
+      cursor += 1;
+      while (cursor < inner.length && isSpace(inner[cursor] as string)) cursor += 1;
+      const quote = inner[cursor];
+      if (quote !== '"' && quote !== "'") return null;        // a value that is not in quotes
+      const valueStart = cursor + 1;
+      const valueEnd = inner.indexOf(quote, valueStart);
+      if (valueEnd < 0) return null;
+      const value = inner.slice(valueStart, valueEnd);
+      if (value.includes('<')) return null;
+      cursor = valueEnd + 1;
+      for (let i = 0; i < attrNames.length; i += 1) if (attrNames[i] === attrName) return null;   // named twice
+      if (value.indexOf('&') >= 0 && !referencesAreWellFormed(value)) return null;
+      attrNames.push(attrName);
+      attrValues.push(value);
+      if (attrName === 'xmlns') {
+        changes.push({ prefix: '', previous: namespaces.get('') });
+        namespaces.set('', value);
+      } else if (attrName.startsWith('xmlns:')) {
+        const bound = attrName.slice('xmlns:'.length);
+        if (bound.length === 0) return null;
+        changes.push({ prefix: bound, previous: namespaces.get(bound) });
+        namespaces.set(bound, value);
+      }
+    }
+
+    // Declarations bind before the element they sit on is read, so a root element may name its own prefix. Every
+    // prefix, on an element or on an attribute, must be declared by an element above it.
     const colon = name.indexOf(':');
     const prefix = colon < 0 ? '' : name.slice(0, colon);
     const local = colon < 0 ? name : name.slice(colon + 1);
-
-    if (closing) {
-      const changes = declared.pop();
-      if (changes === undefined) return null;   // a closing tag with nothing open
-      const isWml = namespaces.get(prefix) === WML_NAMESPACE;
-      restoreNamespaces(changes, namespaces);
-      if (isWml && !leave(local)) return null;
-      continue;
+    if (prefix !== '' && !namespaces.has(prefix)) return null;
+    for (let i = 0; i < attrNames.length; i += 1) {
+      const attrName = attrNames[i] as string;
+      if (attrName === 'xmlns' || attrName.startsWith('xmlns:')) continue;
+      const attrColon = attrName.indexOf(':');
+      if (attrColon < 0) continue;
+      const attrPrefix = attrName.slice(0, attrColon);
+      if (attrPrefix !== 'xml' && !namespaces.has(attrPrefix)) return null;
     }
-
-    // Declarations bind before the element they sit on is read, so a root element may name its own prefix.
-    const changes = applyNamespaces(attrs, namespaces);
-    declared.push(changes);
-    // Word writes a text box twice, the second time for older programs: only the first one is read.
-    if (name === 'mc:Fallback' && !selfClosing) {
-      let depth = 1;
-      const edge = /<(\/?)mc:Fallback(?=[\s/>])[^<>]*?(\/?)>/gu;
-      edge.lastIndex = at;
-      for (let hit = edge.exec(xml); hit !== null; hit = edge.exec(xml)) {
-        if (hit[2] !== '/') depth += hit[1] === '/' ? -1 : 1;
-        if (depth === 0) break;
+    // An attribute may not be given twice. Two prefixes bound to one address name the same attribute, so the pair is
+    // compared by address and local name, not by the spelling of the prefix.
+    for (let i = 0; i < attrNames.length; i += 1) {
+      const nameA = attrNames[i] as string;
+      if (nameA === 'xmlns' || nameA.startsWith('xmlns:')) continue;
+      const colonA = nameA.indexOf(':');
+      const bindA = colonA < 0 ? '' : (namespaces.get(nameA.slice(0, colonA)) ?? '');
+      const localA = colonA < 0 ? nameA : nameA.slice(colonA + 1);
+      for (let j = i + 1; j < attrNames.length; j += 1) {
+        const nameB = attrNames[j] as string;
+        if (nameB === 'xmlns' || nameB.startsWith('xmlns:')) continue;
+        const colonB = nameB.indexOf(':');
+        const bindB = colonB < 0 ? '' : (namespaces.get(nameB.slice(0, colonB)) ?? '');
+        const localB = colonB < 0 ? nameB : nameB.slice(colonB + 1);
+        if (bindA === bindB && localA === localB) return null;
       }
-      if (depth !== 0) return null;
-      at = edge.lastIndex;
-      restoreNamespaces(changes, namespaces);
-      declared.pop();
-      continue;
     }
+
+    // One element outside every other element is the root, and there may be only one.
+    if (open.length === 0) {
+      roots += 1;
+      if (roots > 1) return null;
+    }
+
     const isWml = namespaces.get(prefix) === WML_NAMESPACE;
-    if (isWml) enter(local);
+    const fallback = local === T_FALLBACK && namespaces.get(prefix) === MC_NAMESPACE;
+    open.push(name);
+    declared.push(changes);
+    // The second copy of a text box sits inside mc:Fallback; it is never text of its own.
+    if (fallback) insideFallback += 1;
+    if (isWml) enter(local, prefix);
     if (selfClosing) {
-      if (isWml && !leave(local)) return null;
-      restoreNamespaces(changes, namespaces);
       declared.pop();
+      open.pop();
+      if (isWml) leave(local);
+      if (fallback && insideFallback > 0) insideFallback -= 1;
+      restoreNamespaces(changes, namespaces);
     }
   }
 
   if (open.length > 0 || current !== null || declared.length > 0) return null;
   if (openCollects.length > 0 || textOpens.length > 0) return null;
-  if (!sawDocument || !sawBody) return null;
+  if (roots !== 1 || !sawDocument || !sawBody) return null;
   return paragraphs;
 };
 

@@ -298,6 +298,155 @@ describe('a damaged or hostile document part gives no text, never half of it', (
   })
 })
 
+// The reviewer's finding 2, first half: a valid Word file wrote `non` + a nonbreaking hyphen + `payment` + a
+// carriage return + `Second line`, and the import came back as `nonpaymentSecond line`. Every element a run may
+// hold is decided here, one test each, in both directions: what it writes and what it must not.
+describe('a run writes every character it holds, and never one it does not', () => {
+  it('keeps a nonbreaking hyphen as U+2011 and reads a carriage return as a line break', async () => {
+    const r = await readDocx(docx(
+      '<w:p><w:r><w:t>non</w:t><w:noBreakHyphen/><w:t>payment</w:t><w:cr/><w:t>Second line</w:t></w:r></w:p>'))
+    expect(r.messageKey).toBe('imported')
+    expect(r.text).toBe('non\u2011payment\nSecond line')
+    expect(r.text).not.toContain('nonpayment')
+    expect(r.paragraphCount).toBe(2)
+  })
+
+  it('writes nothing for a soft hyphen, so the word stays one word and no mark is added', async () => {
+    const r = await readDocx(docx('<w:p><w:r><w:t>extra</w:t><w:softHyphen/><w:t>ordinary</w:t></w:r></w:p>'))
+    expect(r.text).toBe('extraordinary')
+    expect(r.text).not.toContain('\u00ad')
+  })
+
+  it('reads a carriage return written as an empty element and one closed on itself alike', async () => {
+    for (const cr of ['<w:cr/>', '<w:cr></w:cr>']) {
+      const r = await readDocx(docx(`<w:p><w:r><w:t>one</w:t>${cr}<w:t>two</w:t></w:r></w:p>`))
+      expect({ cr, text: r.text }).toEqual({ cr, text: 'one\ntwo' })
+    }
+  })
+
+  it('keeps a nonbreaking hyphen, a tab and a break in the order the run writes them', async () => {
+    const r = await readDocx(docx('<w:p><w:r><w:t>a</w:t><w:noBreakHyphen/><w:t>b</w:t><w:tab/>'
+      + '<w:t>c</w:t><w:br/><w:t>d</w:t><w:cr/><w:t>e</w:t><w:softHyphen/><w:t>f</w:t></w:r></w:p>'))
+    expect(r.text).toBe('a\u2011b\tc\nd\nef')
+  })
+
+  it('writes a symbol as the character the file gives, and invents nothing when it gives none', async () => {
+    const withChar = await readDocx(docx('<w:p><w:r><w:t>Before</w:t><w:sym w:font="Invented" w:char="00A7"/>'
+      + '<w:t> after</w:t></w:r></w:p>'))
+    expect(withChar.text).toBe('Before\u00a7 after')
+
+    for (const attr of ['', ' w:char=""', ' w:char="not hex"', ' w:char="110000"', ' w:char="D800"', ' w:char="-"']) {
+      const r = await readDocx(docx(`<w:p><w:r><w:t>Before</w:t><w:sym w:font="Invented"${attr}/><w:t> after</w:t></w:r></w:p>`))
+      expect({ attr, key: r.messageKey, text: r.text }).toEqual({ attr, key: 'imported', text: 'Before after' })
+    }
+  })
+
+  it('takes no character from a mark that only points at a note, and no drawing either', async () => {
+    const withDrawingNamespaces = `<w:document xmlns:w="${WML}" xmlns:wp="urn:made-up:wp" xmlns:v="urn:made-up:v">`
+    const r = await readDocx(docx('<w:p><w:r><w:t>the order</w:t></w:r>'
+      + '<w:r><w:footnoteReference w:id="2"/></w:r><w:r><w:endnoteReference w:id="3"/></w:r>'
+      + '<w:r><w:drawing><wp:inline/></w:drawing></w:r><w:r><w:pict><v:shape/></w:pict></w:r>'
+      + '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:pgNum/></w:r>'
+      + '<w:r><w:fldChar w:fldCharType="end"/></w:r><w:r><w:t> stands</w:t></w:r></w:p>', withDrawingNamespaces))
+    expect(r.text).toBe('the order stands')
+  })
+
+  it('keeps the visible text of a simple field and a hyperlink and never the instruction', async () => {
+    const withRelationNamespace = `<w:document xmlns:w="${WML}" xmlns:r="urn:made-up:r">`
+    const r = await readDocx(docx(
+      '<w:p><w:fldSimple w:instr=" HYPERLINK &quot;made-up&quot; "><w:r><w:t>the linked words</w:t></w:r></w:fldSimple>'
+      + '<w:hyperlink r:id="rId7"><w:r><w:t> and the link</w:t></w:r></w:hyperlink></w:p>', withRelationNamespace))
+    expect(r.text).toBe('the linked words and the link')
+  })
+})
+
+// The reviewer's finding 2, second half: a CRC-valid part whose tags do not nest failed a real XML parser and was
+// still imported with part of its text. Every element is checked now, not only the five that carry text.
+describe('the whole part is well-formed, not only the tags that carry text', () => {
+  it('refuses a part whose formatting tags do not nest, wherever the mismatch sits', async () => {
+    const damaged = [
+      docx('<w:p><w:r><w:rPr><w:b></w:i></w:rPr><w:t>wording</w:t></w:r></w:p>'),      // the two marks swapped
+      docx('<w:p><w:pPr><w:jc w:val="both"></w:pPr></w:p>'),                            // a property never closed
+      docx('<w:p><w:r><w:t>x</w:t></w:r></w:p><w:tbl><w:tr><w:tc></w:tr></w:tbl>'),      // a cell closed after its row
+      docx('<w:p><w:r><w:t>x</w:t></w:r></w:p><w:sectPr><w:pgSz/></w:sectPr></w:sectPr>'), // one close too many
+      docx('<w:p><w:r><w:t>x</w:r></w:p>'),                                              // a text element closed by a run
+    ]
+    for (const xml of damaged) {
+      const r = await readDocx(xml)
+      expect({ xml: xml.slice(-30), key: r.messageKey, text: r.text, count: r.paragraphCount })
+        .toEqual({ xml: xml.slice(-30), key: 'unreadable', text: '', count: 0 })
+    }
+  })
+
+  it('refuses two roots, text outside the root, an unquoted attribute and a repeated one', async () => {
+    const root = `<w:document xmlns:w="${WML}"><w:body><w:p><w:r><w:t>words</w:t></w:r></w:p></w:body></w:document>`
+    const damaged = [
+      root + root,
+      `before the root${root}`,
+      `${root}after the root`,
+      docx('<w:p w:rsidR=00A1B2C3><w:r><w:t>words</w:t></w:r></w:p>'),
+      docx('<w:p w:rsidR="00A1" w:rsidR="00B2"><w:r><w:t>words</w:t></w:r></w:p>'),
+      docx('<w:p w:rsidR><w:r><w:t>words</w:t></w:r></w:p>'),
+      docx('<w:p w:rsidR="00A1" w:rsidRDefault=><w:r><w:t>words</w:t></w:r></w:p>'),
+    ]
+    for (const xml of damaged) {
+      const r = await readDocx(xml)
+      expect({ xml: xml.slice(-30), key: r.messageKey, text: r.text }).toEqual({ xml: xml.slice(-30), key: 'unreadable', text: '' })
+    }
+  })
+
+  it('refuses a stray ampersand, an undeclared entity and a stray less-than in text', async () => {
+    for (const body of ['<w:p><w:r><w:t>Mirel &amp; Zorvan</w:t></w:r></w:p>',    // this one is fine
+      '<w:p><w:r><w:t>Mirel & Zorvan</w:t></w:r></w:p>',
+      '<w:p><w:r><w:t>a&nbsp;b</w:t></w:r></w:p>',
+      '<w:p><w:r><w:t>a &#xZZ; b</w:t></w:r></w:p>',
+      '<w:p><w:r><w:t>a &#x110000; b</w:t></w:r></w:p>',
+      '<w:p><w:r><w:t>a < b</w:t></w:r></w:p>',
+      '<w:p><w:r><w:t>a <b and c> d</w:t></w:r></w:p>']) {
+      const r = await readDocx(docx(body))
+      const expected = body.includes('&amp;') ? 'Mirel & Zorvan' : ''
+      expect({ body, key: r.messageKey, text: r.text })
+        .toEqual({ body, key: expected === '' ? 'unreadable' : 'imported', text: expected })
+    }
+  })
+
+  it('refuses a prefix no element declared, on an element and on an attribute', async () => {
+    const damaged = [
+      docx('<x:p><w:r><w:t>words</w:t></w:r></x:p>'),
+      docx('<w:p><w:r><w:t>words</w:t></w:r></w:p>', `<w:document xmlns:zx="${WML}">`),
+      docx('<w:p><w:pPr><w:jc zx:val="both"/></w:pPr><w:r><w:t>words</w:t></w:r></w:p>'),
+    ]
+    for (const xml of damaged) {
+      const r = await readDocx(xml)
+      expect({ xml: xml.slice(-30), key: r.messageKey, text: r.text }).toEqual({ xml: xml.slice(-30), key: 'unreadable', text: '' })
+    }
+  })
+
+  it('reads a comment, a processing instruction and CDATA as XML says', async () => {
+    const r = await readDocx(docx('<!-- before the paragraph -->'
+      + '<w:p><?made up instruction?><w:r><w:t>a <![CDATA[<b> & c]]> d</w:t></w:r></w:p>'))
+    expect(r.messageKey).toBe('imported')
+    expect(r.text).toBe('a <b> & c d')
+
+    const unclosed = await readDocx(docx('<w:p><w:r><w:t>x</w:t></w:r></w:p><!-- never closed'))
+    expect({ key: unclosed.messageKey, text: unclosed.text }).toEqual({ key: 'unreadable', text: '' })
+    const unclosedData = await readDocx(docx('<w:p><w:r><w:t><![CDATA[never closed</w:t></w:r></w:p>'))
+    expect({ key: unclosedData.messageKey, text: unclosedData.text }).toEqual({ key: 'unreadable', text: '' })
+  })
+
+  it('gives no partial text when the damage sits at the end of a long part', async () => {
+    const good = '<w:p><w:r><w:t>a paragraph of invented words</w:t></w:r></w:p>'.repeat(500)
+    const r = await readDocx(docx(good + '<w:p><w:r><w:rPr><w:b></w:i></w:rPr><w:t>and the last</w:t></w:r></w:p>'))
+    expect({ key: r.messageKey, text: r.text, count: r.paragraphCount }).toEqual({ key: 'unreadable', text: '', count: 0 })
+  })
+
+  it('still reads a part whose attribute values hold spaces, newlines and a greater-than sign', async () => {
+    const r = await readDocx(docx('<w:p\n  w:rsidR="00A1"\n  w:rsidRDefault=\'a>b\'>\n'
+      + '<w:r><w:t xml:space="preserve"> indented words </w:t></w:r></w:p>'))
+    expect({ key: r.messageKey, text: r.text }).toEqual({ key: 'imported', text: ' indented words ' })
+  })
+})
+
 describe('extractImportText: characters nobody can see', () => {
   const none: UnzipEntryFn = async () => null
   const unseen = 'One\u0000two\u0001\u0080\u009b\u0007\u000b\u001b\u007f￾ three\tfour नाम ‍–'
