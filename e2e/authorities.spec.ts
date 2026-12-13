@@ -92,7 +92,7 @@ const openNewDraft = async (page: Page, title: string) => {
 
 const addParty = async (page: Page, name: string) => {
   await page.getByRole('button', { name: 'Add party' }).click();
-  await page.getByLabel('Name').last().fill(name);
+  await page.getByLabel('Name', { exact: true }).last().fill(name);
 };
 
 const expectNoHorizontalScroll = async (page: Page, width: number, view: string) => {

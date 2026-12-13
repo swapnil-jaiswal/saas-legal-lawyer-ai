@@ -1,0 +1,81 @@
+import { describe, expect, it } from 'vitest'
+import { messageFor } from './messages'
+import type { MessageKey } from './signatures45'
+
+// Typed list: adding a MessageKey to the contract without adding it here fails to compile, and so does a stray key.
+const KEYS: Record<MessageKey, true> = {
+  bad_request: true, unauthenticated: true, not_allowed: true, origin_not_allowed: true, not_found: true,
+  method_not_allowed: true, quota_exceeded: true, spend_ceiling_reached: true, ik_cap_reached: true,
+  upstream_unavailable: true, internal: true, payload_too_large: true, not_configured: true, upstream_error: true,
+  upstream_timeout: true, network: true, unmasked_name: true, invalid_output: true,
+  template_unconfirmed: true, template_fallback: true, index_pages_by_field: true, annexure_gap: true, ref_missing: true,
+  placeholder_missing: true, section_missing: true, section_not_printed: true, revision_missing: true,
+  citations: true, sworn_basis: true, annexures: true, details_missing: true, format_unconfirmed: true,
+  import_pending: true, registry_defects: true, template_invalid: true, sections_missing: true,
+  imported: true, pdf_attached_not_read: true, unreadable: true, unsupported: true, empty: true,
+  attached: true, not_attached: true, scanned_not_read: true, referenced_not_listed: true, listed_not_referenced: true,
+  gate_blocked: true, write_failed: true, save_failed: true,
+}
+const ALL = Object.keys(KEYS) as MessageKey[]
+const GATE: MessageKey[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures', 'details_missing',
+  'sections_missing', 'format_unconfirmed', 'import_pending', 'registry_defects', 'template_invalid']
+const LOOKUP_FAILED: MessageKey[] = ['upstream_unavailable', 'upstream_error', 'upstream_timeout', 'network', 'internal']
+
+describe('messageFor', () => {
+  it('has a non-empty message for every key', () => {
+    expect(ALL.length).toBe(49)
+    for (const k of ALL) {
+      const m = messageFor(k)
+      expect(typeof m, k).toBe('string')
+      expect(m.trim().length, k).toBeGreaterThan(10)
+    }
+  })
+
+  it('every message is under 160 characters, starts with a capital and ends with a full stop', () => {
+    for (const k of ALL) {
+      const m = messageFor(k)
+      expect(m.length, k).toBeLessThan(160)
+      expect(m, k).toMatch(/^[A-Z]/)
+      expect(m, k).toMatch(/[^.]\.$/)
+      expect(m, k).toBe(m.trim())
+    }
+  })
+
+  it('no message holds a code, an underscore or stack words', () => {
+    for (const k of ALL) {
+      const m = messageFor(k)
+      expect(m, k).not.toContain('_')
+      expect(m, k).not.toMatch(/error code|\bcode\b|stack|exception|undefined|\bnull\b|NaN|TypeError|\bat \w+\.\w+|[{}<>`]/i)
+      expect(m, k).not.toMatch(/\b[1-5]\d\d\b/)
+    }
+  })
+
+  it('a failed lookup is never worded as not found', () => {
+    const notFound = messageFor('not_found')
+    for (const k of LOOKUP_FAILED) {
+      expect(messageFor(k), k).not.toMatch(/not found|no such|does not exist/i)
+      expect(messageFor(k), k).not.toBe(notFound)
+    }
+  })
+
+  it('each gate item says which step to take, not just that export is blocked', () => {
+    const texts = GATE.map((k) => messageFor(k))
+    expect(new Set(texts).size).toBe(GATE.length)
+    for (const t of texts) {
+      expect(t).not.toBe(messageFor('gate_blocked'))
+      expect(t.replace(/\b(export|download|is|are|was|blocked|the|file)\b|[^a-z]/gi, '').length).toBeGreaterThan(8)
+    }
+  })
+
+  it('the message depends only on the key: one parameter, same text every time', () => {
+    expect(messageFor.length).toBeLessThanOrEqual(1)
+    for (const k of ALL) expect(messageFor(k)).toBe(messageFor(k))
+  })
+
+  it('import and annexure status texts are distinct within their group', () => {
+    const imports: MessageKey[] = ['imported', 'pdf_attached_not_read', 'unreadable', 'unsupported', 'empty']
+    const statuses: MessageKey[] = ['attached', 'not_attached', 'scanned_not_read', 'referenced_not_listed', 'listed_not_referenced']
+    expect(new Set(imports.map((k) => messageFor(k))).size).toBe(imports.length)
+    expect(new Set(statuses.map((k) => messageFor(k))).size).toBe(statuses.length)
+  })
+})

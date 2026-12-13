@@ -1,0 +1,73 @@
+// Plain-English text for every MessageKey: what happened and what to do about it. No key echoes matter text, a name,
+// a file name or any input, because no parameter carries one. The record is keyed by the contract union, so a key
+// added to the contract fails to compile until its message is written here.
+import type { MessageKey, MessageFor } from './signatures45';
+
+const TEXTS: Readonly<Record<MessageKey, string>> = {
+  // Requests the relay turned down.
+  bad_request: 'The request could not be understood. Reload the page and try again.',
+  unauthenticated: 'You are signed out. Sign in again to carry on.',
+  not_allowed: 'Your account may not do this. Ask the person who owns the account for access.',
+  origin_not_allowed: 'This page may not talk to the service. Open the app from its usual address and try again.',
+  not_found: 'That item was not found. It may have been deleted, so go back and choose another.',
+  method_not_allowed: 'This address does not accept that action. Use the buttons in the app instead.',
+  quota_exceeded: 'You have used your allowance for this month. Wait for the month to start again, or ask for more.',
+  spend_ceiling_reached: 'The spending limit for this month is reached. Raise the limit or wait for the next month.',
+  ik_cap_reached: 'Your research searches for today are used up. Try again tomorrow.',
+  upstream_unavailable: 'A service the app needs cannot be reached right now. Try again in a few minutes.',
+  internal: 'Something went wrong on our side. Try again, and tell the person who runs the app if it repeats.',
+  payload_too_large: 'The text you sent is too long. Shorten it and try again.',
+  not_configured: 'This feature is not set up yet. Ask the person who runs the app to finish the setup.',
+  upstream_error: 'A service the app needs sent a bad answer. Try again in a few minutes.',
+  upstream_timeout: 'A service the app needs took too long to answer. Try again in a few minutes.',
+
+  // The browser's own checks.
+  network: 'Your device is offline or the connection dropped. Check the connection and try again.',
+  unmasked_name: 'A real name is still in the text. Mask every name before you send this.',
+  invalid_output: 'The draft that came back could not be used. Try again, or make the section shorter.',
+
+  // Warnings about the document being built.
+  template_unconfirmed: 'Part of the court format is not confirmed. Confirm it in the template before you export.',
+  template_fallback: 'The template you picked was not available, so the default one was used. Check the format before you export.',
+  index_pages_by_field: 'The index will show page numbers that Word fills in. Update the fields in Word before you file.',
+  annexure_gap: 'An annexure in the text has no file behind it. Attach the file, or remove the mention, before you export.',
+  ref_missing: 'A reference in the text points to nothing. Fix it or remove it before you export.',
+  placeholder_missing: 'A placeholder has no value yet. Fill in the missing detail before you export.',
+  section_missing: 'A section of the draft is empty. Write it, or remove it, before you export.',
+  section_not_printed: 'Part of the draft has no place in this file. Move it into a section this file prints, or remove it.',
+
+  // Export gate items, each naming the step that clears it.
+  citations: 'Citations need work: add the missing authorities to the list, then export again.',
+  sworn_basis: 'The sworn paragraph has no basis. Add the basis in the draft, then export again.',
+  revision_missing: 'The version chosen for a section is not saved. Open the section and choose a version, then export again.',
+  annexures: 'The annexures and the text do not agree. Fix the annexure list, then export again.',
+  format_unconfirmed: 'The format has not been confirmed. Confirm it in the template, then export again.',
+  import_pending: 'An import is still being read. Wait for it to finish, then export again.',
+  registry_defects: 'The defect list has checks that are not done. Do them, then export again.',
+  details_missing: 'Some case details are empty. Fill them in on the Entry tab, or the file will show a line to write on.',
+  sections_missing: 'Some required sections have no text yet. Write them, or file without them if the court allows it.',
+  template_invalid: 'The template has a fault. Fix the template or choose another one, then export again.',
+  gate_blocked: 'Export is blocked. Clear the items marked in the list, then try again.',
+
+  // What an import produced.
+  imported: 'The text was imported. Read it through before you draft from it.',
+  pdf_attached_not_read: 'The PDF was not read and its file is not kept. It is added to the list of annexures; type or paste the text you need.',
+  unreadable: 'That file could not be read. Try another file, or paste the text instead.',
+  unsupported: 'That kind of file is not supported. Use a text file or a Word file, or paste the text.',
+  empty: 'That file holds no text. Choose another file, or paste the text.',
+
+  // Where one annexure stands.
+  attached: 'The annexure is attached to the draft.',
+  not_attached: 'The annexure is noted in the text but no file is attached. Add the file to the annexure list.',
+  scanned_not_read: 'This annexure is a scanned image, so its text was not read. Check it yourself.',
+  referenced_not_listed: 'The text mentions this annexure but the list does not have it. Add it to the list.',
+  listed_not_referenced: 'The list has this annexure but the text never mentions it. Add a mention or remove it.',
+
+  // Writing files out.
+  write_failed: 'The file could not be written. Try again, and pick a different folder if it happens once more.',
+  save_failed: 'Your changes were not saved. Keep this page open and try again.',
+};
+
+const UNKNOWN = 'Something went wrong. Try again, and tell the person who runs the app if it repeats.';
+
+export const messageFor: MessageFor = (key) => TEXTS[key] ?? UNKNOWN;

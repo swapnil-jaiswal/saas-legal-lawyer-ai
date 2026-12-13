@@ -1,0 +1,208 @@
+// End-to-end stage 4 and 5 flow (P5-E2E-FLOW) at 375 and 1280 px. Only the outside world is faked (see
+// fixtures/flow.ts): Google, the relay and the browser's save, which Playwright catches as a download. The app's own
+// store, masking, numbering, gate, document builder, .docx writer and ZIP reader are the real ones.
+// Steps: sign in, new draft, paste, interview, preview, draft a section, add and confirm an authority, export,
+// download, unzip, and prove that names stay local.
+// Export screen labels come from the real ExportPanel: heading "Export", select "Document" and "Paper size", list
+// "Export checks" with the words Pass / Warning / Blocked, buttons "Back up first" and "Download". The tab itself
+// is "Export" in the workspace tab list (P4-WEB-WIRING).
+import { expect, test, type Page } from '@playwright/test';
+import { messageFor } from '../packages/core/src/messages';
+import {
+  BARE_FACTS, NAME_A, NAME_B, NAME_PARTS, PASSAGE, addParty, docMeta, expectNoHorizontalScroll, expectNoNameSent,
+  fakeWorld, openNewDraft, openTab, readDocxPart, reopenDraft, selectInJudgment, setStoredTemplateId, signIn,
+  wordText, type World,
+} from './fixtures/flow';
+
+const modelCalls = (world: World, task: string): number =>
+  world.sent.filter((s) => s.path === '/v1/model' && s.body.includes(`"task":"${task}"`)).length;
+
+/** Entry, interview, preview and extraction; the extracted fact is confirmed so a section can stand on it. */
+const enterMatter = async (page: Page, world: World, width: number): Promise<void> => {
+  await addParty(page, NAME_A);
+  await addParty(page, NAME_B);
+  await page.getByLabel('Bare facts').fill(BARE_FACTS);
+
+  // The interview: one topic answered as not applicable, then the next topic shown.
+  await expect(page.getByRole('heading', { name: 'The interview' })).toBeVisible();
+  await page.getByLabel('Not applicable').first().check();
+  await page.getByRole('button', { name: 'Next' }).click();
+  await expect(page.getByText(/^Topic 2 of \d+$/)).toBeVisible();
+  await expectNoHorizontalScroll(page, width, 'Entry');
+
+  // Send opens the preview first; nothing reaches the model until the advocate confirms.
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page.getByRole('tab', { name: 'Preview' })).toHaveAttribute('aria-selected', 'true');
+  expect(modelCalls(world, 'extract')).toBe(0);
+  await expectNoHorizontalScroll(page, width, 'Preview');
+  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await expect.poll(() => modelCalls(world, 'extract')).toBe(1);
+
+  await openTab(page, 'Entry');
+  const facts = page.getByRole('list', { name: 'Facts' });
+  await expect(facts.getByRole('button', { name: 'Confirm' }).first()).toBeVisible();
+  while (await facts.getByRole('button', { name: 'Confirm' }).count() > 0) {
+    await facts.getByRole('button', { name: 'Confirm' }).first().click();
+  }
+  await expect(facts.getByText('Confirmed').first()).toBeVisible();
+};
+
+/** Search, add, open the judgment and mark the passage the section will cite. */
+const addAuthority = async (page: Page, width: number): Promise<void> => {
+  await openTab(page, 'Authorities');
+  await page.getByLabel('Search Indian Kanoon').fill('dismissal without notice');
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  const results = page.getByRole('list', { name: 'Search results' });
+  await expect(results).toContainText(docMeta.title);
+  await results.getByRole('button', { name: 'Add' }).first().click();
+  const list = page.getByRole('list', { name: 'Authorities' });
+  await expect(list).toContainText(docMeta.title);
+  await list.getByRole('button', { name: 'Open' }).first().click();
+  await expect(page.getByRole('region', { name: 'Judgment text' })).toContainText(PASSAGE);
+  await selectInJudgment(page, PASSAGE);
+  await page.getByRole('button', { name: 'Mark passage' }).click();
+  await expect(page.getByRole('list', { name: 'Marked passages' })).toContainText(PASSAGE);
+  await expectNoHorizontalScroll(page, width, 'Authorities');
+};
+
+/** The Facts section of the petition, drafted by the fake model from the confirmed fact and the marked passage. */
+const draftFacts = async (page: Page, world: World): Promise<void> => {
+  await openTab(page, 'Sections');
+  const card = page.getByRole('region', { name: 'Facts', exact: true });
+  await card.getByRole('button', { name: 'Generate' }).click();
+  // Generate makes the preview first: the exact masked body, byte for byte, and nothing is sent until the
+  // advocate presses Confirm and send on it.
+  expect(modelCalls(world, 'draft_section')).toBe(0);
+  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await expect.poll(() => modelCalls(world, 'draft_section')).toBe(1);
+  // The answer came back masked; the card shows the real names again, in the browser only.
+  await expect(card).toContainText(NAME_A);
+  await expect(card).toContainText(NAME_B);
+};
+
+const checkCitations = async (page: Page): Promise<void> => {
+  await openTab(page, 'Authorities');
+  await page.getByRole('button', { name: 'Check citations' }).click();
+  const checks = page.getByRole('list', { name: 'Citation checks' });
+  await expect(checks.getByRole('listitem')).toHaveCount(1);
+  await expect(page.getByRole('region', { name: 'Download check' })).toContainText('Download blocked');
+};
+
+const exportScreen = async (page: Page) => {
+  await openTab(page, 'Export');
+  await expect(page.getByRole('heading', { name: 'Export', exact: true })).toBeVisible();
+  return {
+    checks: page.getByRole('list', { name: 'Export checks' }),
+    download: page.getByRole('button', { name: 'Download', exact: true }),
+  };
+};
+
+const downloadBytes = async (page: Page, click: () => Promise<void>): Promise<{ name: string; bytes: Uint8Array }> => {
+  const [download] = await Promise.all([page.waitForEvent('download'), click()]);
+  const stream = await download.createReadStream();
+  const chunks: Buffer[] = [];
+  for await (const chunk of stream) chunks.push(chunk as Buffer);
+  return { name: download.suggestedFilename(), bytes: new Uint8Array(Buffer.concat(chunks)) };
+};
+
+for (const width of [375, 1280]) {
+  test(`full flow: paste to downloaded .docx, names stay local (${width}px)`, async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize({ width, height: 860 });
+    const world = await fakeWorld(page);
+    let downloads = 0;
+    page.on('download', () => { downloads += 1; });
+
+    await page.goto('/');
+    await signIn(page);
+    const title = `Invented full flow writ ${width}`;
+    await openNewDraft(page, title);
+    await enterMatter(page, world, width);
+    await addAuthority(page, width);
+    await draftFacts(page, world);
+    await checkCitations(page);
+
+    // A blocked citation gate: the export screen says so in words, Download is disabled and nothing is saved.
+    let screen = await exportScreen(page);
+    await expect(screen.checks).toContainText('Blocked');
+    await expect(screen.download).toBeDisabled();
+    await screen.download.click({ force: true }).catch(() => undefined);
+    await page.waitForTimeout(300);
+    expect(downloads, 'no download while the gate blocks').toBe(0);
+    await expectNoHorizontalScroll(page, width, 'Export');
+
+    // Confirm the citation against the marked passage; the gate opens.
+    await openTab(page, 'Authorities');
+    await page.getByRole('list', { name: 'Citation checks' }).getByRole('button', { name: 'Confirm' }).click();
+    await expect(page.getByRole('region', { name: 'Download check' })).toContainText('Download allowed');
+
+    screen = await exportScreen(page);
+    await expect(screen.download).toBeEnabled();
+    const relayBefore = world.sent.length;
+    const meBefore = world.meCalls();
+    const file = await downloadBytes(page, () => screen.download.click());
+    expect(downloads).toBe(1);
+    expect(file.name).toMatch(/\.docx$/);
+    for (const n of NAME_PARTS) expect(file.name, 'the file name carries no client name').not.toContain(n);
+    // The export never calls the relay.
+    expect(world.sent.length).toBe(relayBefore);
+    expect(world.meCalls()).toBe(meBefore);
+
+    // The bytes open with the app's own ZIP reader and hold a complete Word package with the real names.
+    expect(Array.from(file.bytes.slice(0, 4))).toEqual([0x50, 0x4b, 0x03, 0x04]);
+    const types = await readDocxPart(file.bytes, '[Content_Types].xml');
+    expect(types, '[Content_Types].xml').not.toBeNull();
+    expect(await readDocxPart(file.bytes, '_rels/.rels'), '_rels/.rels').not.toBeNull();
+    const xml = await readDocxPart(file.bytes, 'word/document.xml');
+    expect(xml, 'word/document.xml').not.toBeNull();
+    const text = wordText(xml ?? '');
+    expect(text).toContain(NAME_A);
+    expect(text).toContain(NAME_B);
+    // No marker or mask token survives into the file.
+    expect(text).not.toMatch(/\{\{\s*(cite|para)\s*:/);
+    expect(text).not.toMatch(/\[\[PARTY_\d+\]\]/);
+
+    // Names never left the browser: no /v1/model or /v1/ik body holds either name, and nothing else escaped.
+    expect(world.sent.some((s) => s.path === '/v1/model')).toBe(true);
+    expect(world.sent.some((s) => s.path.startsWith('/v1/ik/'))).toBe(true);
+    expectNoNameSent(world);
+    expect(world.escaped, 'no real network').toEqual([]);
+  });
+}
+
+test('a draft whose templateId is unknown exports with the fallback warning', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1280, height: 860 });
+  const world = await fakeWorld(page);
+  await page.goto('/');
+  await signIn(page);
+  const title = 'Invented fallback writ';
+  await openNewDraft(page, title);
+  await enterMatter(page, world, 1280);
+  await addAuthority(page, 1280);
+  await draftFacts(page, world);
+  await checkCitations(page);
+  await page.getByRole('list', { name: 'Citation checks' }).getByRole('button', { name: 'Confirm' }).click();
+  await expect(page.getByRole('region', { name: 'Download check' })).toContainText('Download allowed');
+  await page.getByRole('button', { name: 'Close' }).click();
+
+  // The stored draft now names a template this build does not have, as a copy from elsewhere would.
+  await setStoredTemplateId(page, title, ['invented', 'missing', 'template'].join('-'));
+  await page.reload();
+  await signIn(page);
+  await reopenDraft(page, title);
+  // The judgment text lives in memory only, so the Authorities tab fetches it again before the export.
+  await openTab(page, 'Authorities');
+  await expect(page.getByRole('region', { name: 'Download check' })).toContainText('Download allowed');
+
+  const screen = await exportScreen(page);
+  // A fallback is a warning, never a block.
+  await expect(screen.download).toBeEnabled();
+  const file = await downloadBytes(page, () => screen.download.click());
+  await expect(page.getByText(messageFor('template_fallback')).first()).toBeVisible();
+  const xml = await readDocxPart(file.bytes, 'word/document.xml');
+  expect(xml).not.toBeNull();
+  expect(wordText(xml ?? '')).toContain(NAME_A);
+  expectNoNameSent(world);
+  expect(world.escaped).toEqual([]);
+});

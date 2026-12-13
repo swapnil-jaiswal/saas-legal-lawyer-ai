@@ -1,0 +1,286 @@
+// Shared fakes for the stage 5 browser tests (P5-E2E-FLOW, P5-A11Y). Only the outside world is faked: the Google
+// Identity Services script, the relay (/v1/me, /v1/model, /v1/ik/*) and every other off-origin request, which is
+// refused and recorded so a test can prove that nothing left the browser. The app, its store, its masking and its
+// export are the real ones. Labels come from the real screens (MatterWorkspace, PasteEntry, MaskPreview,
+// FactsAndDates, AuthoritiesPanel, JudgmentViewer, SectionCard, CitationCheckPanel, ExportPanel).
+// Every name here is made up; the only email is advocate@example.com, assembled from parts.
+import { inflateRawSync } from 'node:zlib';
+import { expect, type Page } from '@playwright/test';
+import { readZipEntry } from '../../apps/web/src/export/zip';
+
+export const EMAIL = ['advocate', 'example.com'].join('@');
+export const ACCOUNT_SUB = ['sub', 'e2e', '0001'].join('-');
+export const NAME_A = ['Zorvan', 'Quillfeather'].join(' ');
+export const NAME_B = ['Mirel', 'Tandakar'].join(' ');
+export const NAME_PARTS = ['Zorvan', 'Quillfeather', 'Mirel', 'Tandakar'];
+export const BARE_FACTS = `${NAME_A} was dismissed by ${NAME_B} on 3 March 2026.`;
+
+const fakeGisScript = `
+(() => {
+  const b64url = (o) => btoa(JSON.stringify(o)).replace(/=+$/, '').replace(/\\+/g, '-').replace(/\\//g, '_');
+  let cb = null;
+  window.google = { accounts: { id: {
+    initialize: (cfg) => { cb = cfg.callback; },
+    renderButton: (el) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = 'Sign in with Google (test)';
+      b.onclick = () => {
+        const exp = Math.floor(Date.now() / 1000) + 3600;
+        const jwt = [b64url({ alg: 'RS256', typ: 'JWT' }),
+          b64url({ email: ${JSON.stringify(EMAIL)}, email_verified: true, sub: ${JSON.stringify(ACCOUNT_SUB)}, exp }), 'sig'].join('.');
+        cb && cb({ credential: jwt });
+      };
+      el.appendChild(b);
+    },
+    prompt: () => {},
+    disableAutoSelect: () => {},
+  } } };
+})();
+`;
+
+const meBody = {
+  email: EMAIL,
+  month: '2026-12',
+  usage: {
+    month: '2026-12',
+    drafts: { used: 2, limit: 10, remaining: 8 },
+    summaryReview: { used: 0, limit: 15, remaining: 15 },
+  },
+  limits: { pagesPerDocument: 40, followUpsPerDocument: 10, followUpWarnRemaining: 3 },
+};
+
+// The fake relay echoes the page's origin, as the real relay does for ALLOWED_ORIGINS.
+const cors = (origin: string) => ({
+  'Access-Control-Allow-Origin': origin,
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+  'Access-Control-Max-Age': '600',
+  Vary: 'Origin',
+});
+
+// ---- the invented judgment ------------------------------------------------------------------------------------
+
+export const PASSAGE = 'A dismissal without notice is void.';
+export const DOC_TEXT = `First paragraph of the invented judgment.\n\n${PASSAGE}\n\nLast paragraph.`;
+const attribution = { text: 'Source attribution', url: 'https://example.com/source' };
+const permissions = { allowModelTransfer: true, allowSessionCache: true };
+export const docMeta = { docId: '4242', title: 'Invented Board v. Invented Clerk', court: 'Invented High Court',
+  date: '2001-01-01', citations: ['(2001) 1 INV 1'] };
+const hit = { docId: docMeta.docId, title: docMeta.title, court: docMeta.court, date: docMeta.date,
+  citation: docMeta.citations[0], snippet: 'invented snippet' };
+
+// ---- the fake model -------------------------------------------------------------------------------------------
+
+const usage = { model: 'm-test', promptVersion: 'v-test', inputTokens: 10, outputTokens: 10, costMicroUsd: 1 };
+const counter = { used: 3, limit: 10, remaining: 7 };
+
+type Json = Record<string, unknown>;
+const ok = (req: Json, output: unknown) => ({ status: 200, json: { task: req.task, requestId: req.requestId,
+  truncated: false, usage, drafts: counter, output } });
+
+/**
+ * Answers like a model that follows the rules: extract quotes the masked line back as one fact; a section is one
+ * paragraph made of the first confirmed (masked) fact plus a cite marker for the first marked passage it was given;
+ * a support check says the passage supports the point. Everything it returns comes from the masked request.
+ */
+export const modelAnswer = (req: Json): { status: number; json: unknown } => {
+  if (req.task === 'extract') {
+    const line = String(req.maskedText).trim();
+    return ok(req, { facts: [{ text: line, quote: line }], chronology: [], questions: [] });
+  }
+  if (req.task === 'draft_section' || req.task === 'revise_section') {
+    const matter = req.matter as { facts: { id: string; text: string }[] };
+    const authorities = (req.authorities ?? []) as { id: string; passages: { id: string }[] }[];
+    const fact = matter.facts[0];
+    if (fact === undefined) return ok(req, { paragraphs: [], questions: [] });
+    const first = authorities[0];
+    const cite = first === undefined || first.passages[0] === undefined ? ''
+      : ` {{cite:${first.id}#${first.passages[0].id}}}`;
+    return ok(req, { paragraphs: [{ id: 'new-1', text: `${fact.text}${cite}`, factIds: [fact.id] }], questions: [] });
+  }
+  if (req.task === 'support_check') return ok(req, { verdict: 'supports', reason: 'The invented passage states it.' });
+  return { status: 400, json: { error: { code: 'bad_request', message: 'generic' } } };
+};
+
+export const ikAnswer = (path: string): { status: number; json: unknown } => {
+  if (path === '/v1/ik/search') return { status: 200, json: { attribution, costMicroUsd: 1, permissions, hits: [hit] } };
+  if (path === '/v1/ik/meta') return { status: 200, json: { attribution, costMicroUsd: 1, permissions, found: true, meta: docMeta } };
+  if (path === '/v1/ik/doc') {
+    return { status: 200, json: { attribution, costMicroUsd: 1, permissions, found: true, meta: docMeta, text: DOC_TEXT } };
+  }
+  return { status: 404, json: { error: { code: 'not_found', message: 'generic' } } };
+};
+
+// ---- the outside world ----------------------------------------------------------------------------------------
+
+export type Sent = { path: string; body: string };
+export interface World {
+  /** Every body that reached the fake relay, /v1/me excluded. */
+  sent: Sent[];
+  /** Every off-origin request that was not one of the fakes; each one was refused. */
+  escaped: string[];
+  meCalls(): number;
+}
+
+export interface WorldOptions {
+  me?: { status: number; json: unknown };
+}
+
+/**
+ * Fakes Google and the relay and refuses every other request that leaves the app's origin. Routes are matched
+ * newest first, so the catch-all is registered before the fakes.
+ */
+export const fakeWorld = async (page: Page, opts: WorldOptions = {}): Promise<World> => {
+  const sent: Sent[] = [];
+  const escaped: string[] = [];
+  let meCalls = 0;
+  await page.route('**/*', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.hostname === '127.0.0.1' || url.hostname === 'localhost') return route.fallback();
+    escaped.push(`${url.origin}${url.pathname}`);
+    return route.abort('blockedbyclient');
+  });
+  await page.route('https://accounts.google.com/gsi/client**', (route) =>
+    route.fulfill({ status: 200, contentType: 'text/javascript', body: fakeGisScript }),
+  );
+  await page.route('**/v1/**', async (route) => {
+    const req = route.request();
+    const origin = (await req.headerValue('origin')) ?? new URL(page.url()).origin;
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors(origin) });
+    const path = new URL(req.url()).pathname;
+    const headers = { ...cors(origin), 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };
+    if (path === '/v1/me') {
+      meCalls += 1;
+      const me = opts.me ?? { status: 200, json: meBody };
+      return route.fulfill({ status: me.status, headers, body: JSON.stringify(me.json) });
+    }
+    const body = req.postData() ?? '';
+    sent.push({ path, body });
+    const parsed = body === '' ? {} : (JSON.parse(body) as Json);
+    const a = path === '/v1/model' ? modelAnswer(parsed) : ikAnswer(path);
+    return route.fulfill({ status: a.status, headers, body: JSON.stringify(a.json) });
+  });
+  return { sent, escaped, meCalls: () => meCalls };
+};
+
+// ---- steps taken from the real screens ------------------------------------------------------------------------
+
+export const signIn = async (page: Page): Promise<void> => {
+  await page.getByRole('button', { name: 'Sign in with Google (test)' }).click();
+  await expect(page.getByText(/of 10 drafts/)).toBeVisible();
+};
+
+export const showDrafts = async (page: Page): Promise<void> => {
+  const menu = page.getByRole('button', { name: 'Menu' });
+  if (await menu.isVisible()) await menu.click();
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Drafts' }).click();
+};
+
+export const openNewDraft = async (page: Page, title: string): Promise<void> => {
+  await showDrafts(page);
+  await page.getByRole('textbox', { name: 'Title' }).fill(title);
+  await page.getByRole('button', { name: 'Create draft' }).click();
+  await page.getByRole('button', { name: title }).click();
+  await expect(page.getByRole('tab', { name: 'Entry' })).toHaveAttribute('aria-selected', 'true');
+};
+
+export const reopenDraft = async (page: Page, title: string): Promise<void> => {
+  await showDrafts(page);
+  await page.getByRole('button', { name: title }).click();
+  await expect(page.getByRole('tab', { name: 'Entry' })).toHaveAttribute('aria-selected', 'true');
+};
+
+export const addParty = async (page: Page, name: string): Promise<void> => {
+  await page.getByRole('button', { name: 'Add party' }).click();
+  // exact: true, so the Case details box "Advocate name" is never the match for "Name".
+  await page.getByLabel('Name', { exact: true }).last().fill(name);
+};
+
+export const openTab = async (page: Page, name: string): Promise<void> => {
+  await page.getByRole('tablist', { name: 'Workspace' }).getByRole('tab', { name, exact: true }).click({ timeout: 10_000 });
+  await expect(page.getByRole('tab', { name, exact: true })).toHaveAttribute('aria-selected', 'true');
+};
+
+/** Selects `needle` inside the judgment text, as a mouse would, so the viewer's own offsets are used. */
+export const selectInJudgment = async (page: Page, needle: string): Promise<void> => {
+  // Browser code is a string: the e2e programme has no DOM types (tsconfig.json), as in the other specs.
+  await expect(page.getByRole('region', { name: 'Judgment text' })).toBeVisible();
+  const found = await page.evaluate<boolean>(`((text) => {
+    const root = document.querySelector('[role="region"][aria-label="Judgment text"]');
+    if (root === null) return false;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+      const at = (node.textContent || '').indexOf(text);
+      if (at < 0) continue;
+      const range = document.createRange();
+      range.setStart(node, at);
+      range.setEnd(node, at + text.length);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      return true;
+    }
+    return false;
+  })(${JSON.stringify(needle)})`);
+  expect(found, 'passage text is in the judgment').toBe(true);
+};
+
+export const expectNoHorizontalScroll = async (page: Page, width: number, view: string): Promise<void> => {
+  const scrollWidth = await page.evaluate<number>('document.documentElement.scrollWidth');
+  expect(scrollWidth, `${view} at ${width}px`).toBeLessThanOrEqual(width);
+};
+
+export const expectNoNameSent = (world: World): void => {
+  for (const s of world.sent) {
+    if (!s.path.startsWith('/v1/model') && !s.path.startsWith('/v1/ik')) continue;
+    for (const n of NAME_PARTS) expect(s.body, `${s.path} carries no client name`).not.toContain(n);
+  }
+};
+
+/**
+ * Rewrites one stored draft's templateId straight in the account's IndexedDB, as an older or foreign copy of the
+ * draft would carry it. The database name comes from the account key (the session's sub), as draftStore.ts does.
+ */
+export const setStoredTemplateId = async (page: Page, title: string, templateId: string): Promise<void> => {
+  const args = JSON.stringify({ dbName: `arzi-${ACCOUNT_SUB}`, title, templateId });
+  const done = await page.evaluate<boolean>(`(async ({ dbName, title, templateId }) => {
+    const db = await new Promise((resolve, reject) => {
+      const open = indexedDB.open(dbName);
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    const tx = db.transaction('drafts', 'readwrite');
+    const store = tx.objectStore('drafts');
+    const records = await new Promise((resolve, reject) => {
+      const all = store.getAll();
+      all.onsuccess = () => resolve(all.result);
+      all.onerror = () => reject(all.error);
+    });
+    const record = records.find((r) => r.meta.title === title);
+    if (record === undefined) return false;
+    store.put({ ...record, body: { ...record.body, templateId } }, record.meta.id);
+    await new Promise((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+    return true;
+  })(${args})`);
+  expect(done, 'the stored draft was found').toBe(true);
+};
+
+// ---- the downloaded file --------------------------------------------------------------------------------------
+
+/** Node's raw inflate stands in for the browser's DecompressionStream('deflate-raw'); the reader is the app's own. */
+const inflateRaw = (b: Uint8Array): Promise<Uint8Array> => Promise.resolve(new Uint8Array(inflateRawSync(b)));
+
+export const readDocxPart = async (bytes: Uint8Array, name: string): Promise<string | null> => {
+  const entry = await readZipEntry(bytes, name, inflateRaw);
+  return entry === null ? null : new TextDecoder().decode(entry);
+};
+
+/** The visible text of a WordprocessingML part: every w:t run joined, so a name split across runs still matches. */
+export const wordText = (xml: string): string =>
+  Array.from(xml.matchAll(/<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>/g), (m) => m[1] ?? '').join('')
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');

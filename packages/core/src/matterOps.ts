@@ -2,7 +2,7 @@
 // dates, the cause title, annexure labels and staleness. Pure: no I/O, no clock, no crypto. Ids and times arrive
 // as parameters. Text is masked or unmasked as the caller holds it; nothing here assumes names are absent.
 import type {
-  Annexure, CauseTitle, ChronologyEntry, Fact, FactSource, InterviewAnswer, InterviewKey, MatterBodyV1, Party,
+  Annexure, CaseDetails, CauseTitle, ChronologyEntry, Fact, FactSource, InterviewAnswer, InterviewKey, MatterBodyV1, Party,
   PartyRole, Question, SectionDraft, SectionId,
 } from './matter'
 import type { IsoDate, IsoDateTime } from './types'
@@ -24,11 +24,15 @@ const SECTION_IDS: readonly SectionId[] = [
 ]
 const SECTION_STATUSES = ['drafted', 'stale', 'approved'] as const
 
+// The case-detail fields the contract names, in the order the Entry form asks for them.
+export const CASE_DETAIL_FIELDS = ['court', 'bench', 'caseNumber', 'advocateName', 'advocateEnrolment', 'counselFor',
+  'deponent', 'place', 'date'] as const
+
 // Every key the contract names. Anything else on a stored body is an extension field and is kept as it is.
 const KNOWN_KEYS: ReadonlySet<string> = new Set([
   'templateId', 'kind', 'version', 'entryMode', 'impugnedOrder', 'bareFacts', 'reliefSought', 'stay', 'parties',
   'facts', 'chronology', 'annexures', 'interview', 'sections', 'questions', 'earlierProceedingRefs', 'authorities',
-  'confirmations',
+  'confirmations', 'caseDetails',
 ])
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -330,6 +334,30 @@ const parseSections = (value: unknown, errors: string[]): Partial<Record<Section
   return sections
 }
 
+const parseCaseDetails = (value: unknown, errors: string[]): CaseDetails => {
+  const details: CaseDetails = {}
+  if (!isRecord(value)) {
+    errors.push('caseDetails is not an object')
+    return details
+  }
+  // Each field is optional text. A wrong type is refused like every other field; an empty string is allowed and
+  // prints as a line to fill in by hand.
+  for (const field of CASE_DETAIL_FIELDS) {
+    const raw = value[field]
+    if (raw === undefined) continue
+    if (typeof raw !== 'string') {
+      errors.push(`caseDetails.${field} is not text`)
+      continue
+    }
+    details[field] = raw
+  }
+  // A key caseDetails does not name is an extension field and is kept exactly as it was stored.
+  for (const [key, extra] of Object.entries(value)) {
+    if (!(CASE_DETAIL_FIELDS as readonly string[]).includes(key)) (details as Record<string, unknown>)[key] = extra
+  }
+  return details
+}
+
 export const parseMatterBody: ParseMatterBodyFn = (body) => {
   if (!isRecord(body)) return { ok: false, errors: ['body is not an object'] }
   // {} is a valid empty matter: a draft is stored with an empty body before entry starts.
@@ -381,6 +409,8 @@ export const parseMatterBody: ParseMatterBodyFn = (body) => {
   }
   if (body.authorities !== undefined && !Array.isArray(body.authorities)) errors.push('authorities is not a list')
   if (body.confirmations !== undefined && !Array.isArray(body.confirmations)) errors.push('confirmations is not a list')
+  // Absent case details add no key, so a matter saved before stage 4 saves back exactly as it was.
+  if (body.caseDetails !== undefined) matter.caseDetails = parseCaseDetails(body.caseDetails, errors)
 
   if (errors.length > 0) return { ok: false, errors }
 

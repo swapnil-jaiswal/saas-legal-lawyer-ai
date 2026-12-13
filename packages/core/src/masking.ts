@@ -79,6 +79,10 @@ const decodeWeb = (text: string): string => text
   .replace(ENTITY, (_all, decimal: string | undefined, hex: string | undefined) =>
     decimal !== undefined ? codePoint(Number.parseInt(decimal, 10)) : hex !== undefined ? codePoint(Number.parseInt(hex, 16)) : ' ');
 
+// What stands between the two halves of a name when a page ends or a table cell closes inside it.
+const PAGE_NUMBER_LINE = /\n[^\S\n]*[-\u2013(]?[^\S\n]*(?:page|pg\.?|p\.)?[^\S\n]*(?:no\.?)?[^\S\n]*\d{1,4}(?:[^\S\n]*(?:of|\/)[^\S\n]*\d{1,4})?[^\S\n]*[-\u2013)]?[^\S\n]*(?=\n)/giu;
+const MARKUP_TAG = /<\/?[a-z][^<>]{0,200}>/giu;
+
 /** The readings of one text. A name found in any of them is in the text. */
 const readingsOf = (text: string): string[] => {
   const plain = decodeWeb(unescapeJson(text));
@@ -90,6 +94,7 @@ const readingsOf = (text: string): string[] => {
     closed,                                                             // marks inside a word
     plain.replace(DRAWS_NOTHING, ' ').normalize('NFC'),                 // marks between two words
     closed.replace(CUT_WORD, ''),                                       // a word cut at a line end
+    closed.replace(/\r\n?/gu, '\n').replace(MARKUP_TAG, ' ').replace(PAGE_NUMBER_LINE, ' '),   // a page or a cell that ends inside a name
   ];
   return [...new Set([...readings, ...readings.map((reading) => reading.normalize('NFKC'))])];
 };
@@ -352,15 +357,17 @@ const NOT_THE_PERSON = new Set(`his her its their and the of for in cum ex natur
   proprietress prop partner signatory heir heirs director manager representative trustee secretary president chairman chairperson
   principal general chief executive additional addl joint deputy under special assistant senior junior vice karta pairokar
   headmaster headmistress officer engineer commissioner collector magistrate registrar chancellor superintendent inspector
-  treasurer convener convenor member governor administrator controller incharge head area zonal constituted clerk stenographer accountant cashier pradhan sarpanch mutawalli sarvarakar commandant owner occupier agent caretaker counsel advocate
+  treasurer convener convenor member governor administrator controller incharge head area zonal constituted clerk stenographer typist reader driver peon jamadar chowkidar guard section accountant cashier pradhan sarpanch mutawalli sarvarakar commandant owner occupier agent caretaker counsel advocate
   ministry department deptt dept government govt directorate office board education basic secondary higher technical medical health family
   welfare affairs finance revenue home works public irrigation power energy defence railway railways police station house law justice
   agriculture cooperative panchayati panchayat rural urban development shiksha personnel labour transport forest excise food civil
   supplies corporation university college school institution committee commission authority parishad municipal district division
   region regional circle branch tehsil railways force sabha samiti state union india uttar pradesh u.p up lucknow allahabad prayagraj new delhi company
   limited ltd pvt private bank society trust`.split(/\s+/u));
+/** A role that is also a given name: "through its Pradhan, X" but "through his father Pradhan Kumar". */
+const ALSO_A_NAME = new Set(['pradhan', 'guard', 'law', 'justice', 'reader', 'driver']);
 /** Words that only an institution has in its name. "Nigam" is not one of them: it is a common surname. */
-const INSTITUTION = /(?<!\p{L})(?:ministry|department|deptt|government|govt|directorate|office|board|corporation|university|college|committee|commission|parishad|municipal|railways?|sabha|samiti)(?!\p{L})/iu;
+const INSTITUTION = /(?<!\p{L})(?:ministry|department|deptt|government|govt|directorate|office|board|corporation|university|college|committee|commission|parishad|municipal|railways?|force|sabha|samiti)(?!\p{L})/iu;
 /** Roles of a private person: a single word behind one of them is a name, not a place. */
 const PRIVATE_ROLE = /(?<!\p{L})(?:mother|father|brother|sister|uncle|aunt|husband|wife|son|daughter|guardian|friend|proprietor|proprietress|partner|karta|pairokar|heirs?|holder|signatory)(?!\p{L})/iu;
 const TITLE_INSIDE = new RegExp(`(?<![\\p{L}\\p{M}.])(?!the\\s)${TITLE}(?:\\.\\s*|\\s+)(?=\\p{L})`, 'iu');
@@ -406,7 +413,10 @@ const throughIn = (typed: string): string[] =>
       const words = (titled === null ? piece : piece.slice(titled.index)).split(' ');
       const isRole = (word: string): boolean =>
         word.split(/[/\-&]/u).every((bit) => bit === '' || NOT_THE_PERSON.has(bit.toLowerCase().replace(/[.:]+$/u, '')));
+      const all = [...words];
       while (titled === null && words.length > 0 && isRole(words[0] ?? '')) words.shift();
+      const before = all[all.length - words.length - 1];
+      if (words.length === 1 && before !== undefined && ALSO_A_NAME.has(before.toLowerCase())) words.unshift(before);
       const name = plainName(words.join(' ')).replace(AND_OTHERS, '');
       // One bare word after a comma is a place or a department ("through Collector, Unnao").
       const place = index > 0 && titled === null && !isPrivate && !/\s/u.test(name);
@@ -603,3 +613,87 @@ export function suggestNames(text: string): string[] {
 }
 
 // Warnings are local only and do not redact numbers. Never send a preview, a map or suggestions as metadata.
+
+/** One word of a registered name that the advocate can still read in masked text. */
+export interface VisibleNamePart { partyId: string; word: string }
+
+// A title stands before a name and is never a name of its own.
+const NAME_TITLES = new Set([
+  'shri', 'sri', 'shree', 'smt', 'shrimati', 'srimati', 'km', 'kumari', 'mr', 'mrs', 'ms', 'miss', 'dr', 'prof',
+  'late', 'master', 'adv', 'advocate', 'justice',
+  '\u0936\u094d\u0930\u0940', '\u0936\u094d\u0930\u0940\u092e\u0924\u0940', '\u0938\u094d\u0935',
+  '\u0921\u0949', '\u0915\u0941\u092e\u093e\u0930\u0940',
+]);
+// An ordinary word of an office or an institution names no person: "State", "Bank" and "Board" stay as typed and are
+// never offered as the visible part of somebody's name. Hindi words of the same kind are here too.
+const OFFICE_WORDS = new Set([
+  'state', 'union', 'board', 'bank', 'secretary', 'department', 'company', 'limited', 'ltd', 'district', 'magistrate',
+  'commission', 'commissioner', 'corporation', 'authority', 'office', 'officer', 'municipal', 'municipality', 'nagar',
+  'gram', 'panchayat', 'trust', 'society', 'institute', 'university', 'college', 'school', 'hospital', 'council',
+  'tribunal', 'ministry', 'director', 'inspector', 'collector', 'tehsildar', 'registrar', 'treasury', 'village',
+  '\u0930\u093e\u091c\u094d\u092f', '\u0938\u0902\u0918', '\u092c\u094b\u0930\u094d\u0921',
+  '\u092c\u0948\u0902\u0915', '\u0938\u091a\u093f\u0935', '\u0935\u093f\u092d\u093e\u0917',
+  '\u0915\u0902\u092a\u0928\u0940', '\u0915\u092e\u094d\u092a\u0928\u0940', '\u0932\u093f\u092e\u093f\u091f\u0947\u0921',
+  '\u091c\u093f\u0932\u093e', '\u092e\u091c\u093f\u0938\u094d\u091f\u094d\u0930\u0947\u091f',
+  '\u0928\u093f\u0917\u092e', '\u0906\u092f\u094b\u0917', '\u0905\u0927\u093f\u0915\u093e\u0930\u0940',
+  '\u0915\u093e\u0930\u094d\u092f\u093e\u0932\u092f', '\u0928\u0917\u0930',
+]);
+const DEVANAGARI = /[\u0900-\u097f]/u;
+// A run of letters and the marks that belong to them, with the invisible joiners a paste leaves inside a word: by
+// construction it is a whole word, never part of a longer one. A zero-width space or a byte-order mark is no joiner
+// here either, so it still ends a word.
+const WORD_RUN = /[\p{L}\p{M}](?:[\p{L}\p{M}]|[\u200c-\u200d\u2060\u00ad])*/gu;
+
+// Four letters are asked of a word before it is offered, three in Devanagari, where a letter carries its marks.
+const enoughLetters = (word: string): boolean => {
+  const letters = Array.from(lettersOf(word)).length;
+  return letters >= 4 || (letters >= 3 && DEVANAGARI.test(word));
+};
+
+// A word that may be shown as the visible part of a name: long enough, and not a title, an ordinary word or a word of
+// an office. Compared by its own letters, so "Tandakar," and "Tandakar" are one word.
+const isNameWord = (word: string): boolean => {
+  const key = matchForm(word).toLowerCase();
+  return key !== '' && enoughLetters(key) && !NAME_TITLES.has(key) && !NOT_A_NAME.has(key) && !OFFICE_WORDS.has(key);
+};
+
+/**
+ * The single words of a registered name that still stand, as whole words, in masked text, so the advocate can hide
+ * each one before it is sent. Four letters at least, three in Devanagari; never a title, an ordinary word, a word of
+ * an office or anything inside a placeholder. One pair per party and word, in the order of the text, the word spelled
+ * as the register spells it. Local only: the answer is read on screen and never sent, stored or logged.
+ */
+export function visibleNameParts(masked: string, parties: Pick<Party, 'id' | 'name' | 'aliases'>[]): VisibleNamePart[];
+export function visibleNameParts(masked: string, parties: Pick<Party, 'id' | 'name' | 'aliases'>[]): VisibleNamePart[] {
+  if (masked === '') return [];
+  // word key -> the parties whose name holds it, each with the register's own spelling of the word
+  const owners = new Map<string, Map<string, string>>();
+  for (const party of parties) {
+    for (const raw of [party.name, ...party.aliases]) {
+      for (const match of (raw ?? '').matchAll(WORD_RUN)) {
+        const word = match[0];
+        if (!isNameWord(word)) continue;
+        const key = matchForm(word).toLowerCase();
+        const spellings = owners.get(key) ?? new Map<string, string>();
+        if (!spellings.has(party.id)) spellings.set(party.id, word);
+        owners.set(key, spellings);
+      }
+    }
+  }
+  if (owners.size === 0) return [];
+  // A placeholder is not the advocate's text: the words inside it are read as the gap between two words.
+  const scan = masked.replace(TOKEN_REFERENCE, ' ');
+  const found: VisibleNamePart[] = [];
+  const seen = new Set<string>();
+  for (const match of scan.matchAll(WORD_RUN)) {
+    const spellings = owners.get(matchForm(match[0]).toLowerCase());
+    if (spellings === undefined) continue;
+    for (const [partyId, word] of spellings) {
+      const once = `${partyId}\u0000${word.toLowerCase()}`;
+      if (seen.has(once)) continue;
+      seen.add(once);
+      found.push({ partyId, word });
+    }
+  }
+  return found;
+}

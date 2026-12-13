@@ -254,7 +254,8 @@ describe('extractQuotations: work grows with the length of the draft', () => {
     return Math.max(fastest, 1)
   }
 
-  it('reads 100 000 characters of short quotes in about the time of a quarter of that run', () => {
+  // Repeated on a busy machine: the two timings are taken one after the other, and other work can fall on one of them.
+  it('reads 100 000 characters of short quotes in about the time of a quarter of that run', { retry: 4 }, () => {
     const small = run(25_000)
     const big = run(100_000)
     expect(extractQuotations(big)).toEqual([])
@@ -264,5 +265,23 @@ describe('extractQuotations: work grows with the length of the draft', () => {
     // sentence costs sixteen times as much, which this bound refuses.
     expect(bigMs).toBeLessThan(smallMs * 10)
     expect(bigMs).toBeLessThan(1_000)
+  })
+})
+
+describe('compareQuotation: a quotation of dots', () => {
+  it('is never exact, whatever dots the source holds', () => {
+    const source = 'Notes.. are here. The order ... was made\u2026 and served.'
+    for (const quote of ['...', '....', '.....', '......', '\u2026', '\u2026..', '... .', '. ...', '... .. ...', '\u2026 ,']) {
+      expect(compareQuotation(quote, source).exact, quote).toBe(false)
+    }
+  })
+
+  it('still reports a changed word beside the dots', () => {
+    const source = 'the officer recorded that the respondent had failed to appear'
+    expect(compareQuotation('...the officer stated that', source).exact).toBe(false)
+    expect(compareQuotation('the officer recorded... the petitioner had failed.', source).exact).toBe(false)
+    expect(compareQuotation('...the officer recorded that...', source).exact).toBe(true)
+    expect(compareQuotation('the officer recorded ... ; ... had failed', source).exact).toBe(false)
+    expect(compareQuotation('the officer recorded ... . ... had failed', source).exact).toBe(true)
   })
 })

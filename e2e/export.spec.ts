@@ -1,0 +1,226 @@
+// End-to-end export (P4-WEB-WIRING). Google and the relay are faked with page.route; every request to /v1/ is
+// recorded. The downloaded file is unzipped with the app's REAL reader (apps/web/src/export/zip.ts readZipEntry) and
+// its word/document.xml, [Content_Types].xml and relations are checked. The shipped template data is used as it is:
+// no court-format value is asserted here, only structure and the matter's own text.
+// Labels come from the real screens: tabs "Entry", "Export"; ExportPanel "Paper size", "Download"; ImportPanel
+// "Paste text", "Import pasted text", "Keep imported text"; PartyRegister "Add party", "Name", "Role"; CaseDetails
+// region "Case details" with its own labels; PasteEntry "Bare facts".
+// The parties are given the roles the cause title prints (Petitioner, Respondent) through the form, and the case
+// details are typed into the form, so the file can be checked for both.
+import { readFile } from 'node:fs/promises';
+import { inflateRawSync } from 'node:zlib';
+import { expect, test, type Page } from '@playwright/test';
+import { readZipEntry } from '../apps/web/src/export/zip';
+
+const fakeGisScript = `
+(() => {
+  const b64url = (o) => btoa(JSON.stringify(o)).replace(/=+$/, '').replace(/\\+/g, '-').replace(/\\//g, '_');
+  let cb = null;
+  window.google = { accounts: { id: {
+    initialize: (cfg) => { cb = cfg.callback; },
+    renderButton: (el) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = 'Sign in with Google (test)';
+      b.onclick = () => {
+        const exp = Math.floor(Date.now() / 1000) + 3600;
+        const jwt = [b64url({ alg: 'RS256', typ: 'JWT' }),
+          b64url({ email: 'advocate' + '@' + 'example.com', email_verified: true, sub: 'sub-e2e-0045', exp }), 'sig'].join('.');
+        cb && cb({ credential: jwt });
+      };
+      el.appendChild(b);
+    },
+    prompt: () => {},
+    disableAutoSelect: () => {},
+  } } };
+})();
+`;
+
+const meBody = {
+  email: 'advocate' + '@' + 'example.com',
+  month: '2026-12',
+  usage: {
+    month: '2026-12',
+    drafts: { used: 2, limit: 10, remaining: 8 },
+    summaryReview: { used: 0, limit: 15, remaining: 15 },
+  },
+  limits: { pagesPerDocument: 40, followUpsPerDocument: 10, followUpWarnRemaining: 3 },
+};
+
+const cors = (origin: string) => ({
+  'Access-Control-Allow-Origin': origin,
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+  'Access-Control-Max-Age': '600',
+  Vary: 'Origin',
+});
+
+type Sent = { path: string; body: string };
+const fakeGoogleAndRelay = async (page: Page) => {
+  const sent: Sent[] = [];
+  await page.route('https://accounts.google.com/gsi/client**', (route) =>
+    route.fulfill({ status: 200, contentType: 'text/javascript', body: fakeGisScript }),
+  );
+  await page.route('**/v1/**', async (route) => {
+    const req = route.request();
+    const origin = (await req.headerValue('origin')) ?? new URL(page.url()).origin;
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors(origin) });
+    const path = new URL(req.url()).pathname;
+    const headers = { ...cors(origin), 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };
+    if (path === '/v1/me') return route.fulfill({ status: 200, headers, body: JSON.stringify(meBody) });
+    sent.push({ path, body: req.postData() ?? '' });
+    return route.fulfill({ status: 500, headers, body: JSON.stringify({ error: { code: 'internal', message: 'generic', retryable: true } }) });
+  });
+  return { sent };
+};
+
+const signIn = async (page: Page) => {
+  await page.getByRole('button', { name: 'Sign in with Google (test)' }).click();
+  await expect(page.getByText(/of 10 drafts/)).toBeVisible();
+};
+
+const openNewDraft = async (page: Page, title: string) => {
+  const menu = page.getByRole('button', { name: 'Menu' });
+  if (await menu.isVisible()) await menu.click();
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Drafts' }).click();
+  await page.getByRole('textbox', { name: 'Title' }).fill(title);
+  await page.getByRole('button', { name: 'Create draft' }).click();
+  await page.getByRole('button', { name: title }).click();
+  await expect(page.getByRole('tab', { name: 'Entry' })).toHaveAttribute('aria-selected', 'true');
+};
+
+const addParty = async (page: Page, name: string, role?: 'Petitioner' | 'Respondent') => {
+  await page.getByRole('button', { name: 'Add party' }).click();
+  // The role goes first and the name last: the register rebuilds the row on every change, so the value typed last
+  // is the one that stays.
+  if (role !== undefined) await page.getByLabel('Role', { exact: true }).last().selectOption({ label: role });
+  // exact: true, so the form's own "Advocate name" box is never a match for "Name".
+  await page.getByLabel('Name', { exact: true }).last().fill(name);
+};
+
+// Invented values only. They are typed into the real "Case details" form on the Entry tab.
+const CASE_DETAILS: readonly { label: string; value: string }[] = [
+  { label: 'Court', value: 'Invented Court Line' },
+  { label: 'Bench', value: 'Invented Bench Line' },
+  { label: 'Case number', value: 'Invented Case 42' },
+  { label: 'Advocate name', value: 'Invented Advocate Name' },
+  { label: 'Advocate enrolment', value: 'ENR-0-0' },
+  { label: 'Counsel for', value: 'Invented Side' },
+  { label: 'Deponent', value: 'Invented Deponent Name' },
+  { label: 'Place', value: 'Invented Town' },
+  { label: 'Date', value: '1 of Invented Month, 2030' },
+];
+
+const fillCaseDetails = async (page: Page) => {
+  const form = page.getByRole('region', { name: 'Case details' });
+  for (const { label, value } of CASE_DETAILS) await form.getByLabel(label, { exact: true }).fill(value);
+};
+
+const expectNoHorizontalScroll = async (page: Page, width: number, view: string) => {
+  const scrollWidth = await page.evaluate<number>('document.documentElement.scrollWidth');
+  expect(scrollWidth, `${view} at ${width}px`).toBeLessThanOrEqual(width);
+};
+
+const inflate = async (b: Uint8Array): Promise<Uint8Array> => new Uint8Array(inflateRawSync(b));
+const entryText = async (zip: Uint8Array, name: string): Promise<string | null> => {
+  const bytes = await readZipEntry(zip, name, inflate);
+  return bytes === null ? null : new TextDecoder().decode(bytes);
+};
+
+const NAME_A = ['Zorvan', 'Quillfeather'].join(' ');
+const NAME_B = ['Mirel', 'Tandakar'].join(' ');
+const NAME_PARTS = ['Zorvan', 'Quillfeather', 'Mirel', 'Tandakar'];
+
+for (const width of [375, 1280]) {
+  test(`exports a .docx that opens, built in the browser with no relay call (${width}px)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 860 });
+    const relay = await fakeGoogleAndRelay(page);
+    await page.goto('/');
+    await signIn(page);
+    const title = `Invented export writ ${width}`;
+    await openNewDraft(page, title);
+    await addParty(page, NAME_A, 'Petitioner');
+    await addParty(page, NAME_B, 'Respondent');
+    await page.getByLabel('Bare facts').fill(`${NAME_A} was dismissed by ${NAME_B} (invented).`);
+    await page.getByLabel('Bare facts').blur();
+    await fillCaseDetails(page);
+
+    await page.getByRole('tab', { name: 'Export' }).click();
+    await expect(page.getByRole('tab', { name: 'Export' })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByLabel('Paper size')).toBeVisible();
+    await expectNoHorizontalScroll(page, width, 'Export');
+    const download = page.getByRole('button', { name: 'Download' });
+    await expect(download).toBeEnabled();
+
+    const [file] = await Promise.all([page.waitForEvent('download'), download.click()]);
+    const fileName = file.suggestedFilename();
+    expect(fileName).toMatch(/\.docx$/);
+    const path = await file.path();
+    const zip = new Uint8Array(await readFile(path));
+    expect(zip.length).toBeGreaterThan(0);
+
+    const types = await entryText(zip, '[Content_Types].xml');
+    expect(types).toContain('PartName="/word/document.xml"');
+    expect(types).toContain('application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml');
+    const rootRels = await entryText(zip, '_rels/.rels');
+    expect(rootRels).toContain('Target="word/document.xml"');
+    const docRels = (await entryText(zip, 'word/_rels/document.xml.rels')) ?? '';
+    expect(docRels).toContain('<Relationships');
+    for (const m of docRels.matchAll(/Target="([^"]+)"/g)) {
+      if (/^https?:/.test(m[1]!)) continue;
+      expect(await entryText(zip, `word/${m[1]!.replace(/^\.\//, '')}`), `relation target ${m[1]!}`).not.toBeNull();
+    }
+    for (const m of (types ?? '').matchAll(/PartName="\/([^"]+)"/g)) {
+      expect(await entryText(zip, m[1]!), `content type part ${m[1]!}`).not.toBeNull();
+    }
+    const doc = (await entryText(zip, 'word/document.xml')) ?? '';
+    expect(doc).toContain('<w:body>');
+    expect(doc).toContain('<w:sectPr');
+    expect(doc).toContain(NAME_A);   // the advocate's own file holds the real names
+    expect(doc).toContain(NAME_B);
+    // The role chosen in the form decides which side of the cause title a party is printed on.
+    expect(doc).toMatch(new RegExp(`Petitioner[^<]*${NAME_A}`));
+    expect(doc).toMatch(new RegExp(`Respondent[^<]*${NAME_B}`));
+    // Every case detail typed into the form is in the file, and no placeholder of any kind reached it.
+    for (const { value } of CASE_DETAILS) expect(doc, value).toContain(value);
+    expect(doc).not.toMatch(/\{\{/);
+    expect(doc).not.toMatch(/\}\}/);
+    expect(doc).not.toMatch(/\[\[|\]\]/);
+
+    // Export is local: nothing reached the relay, and neither the file name nor a party name was sent anywhere.
+    expect(relay.sent).toHaveLength(0);
+    for (const s of relay.sent) {
+      expect(s.body).not.toContain(fileName);
+      for (const n of NAME_PARTS) expect(s.body).not.toContain(n);
+    }
+
+    // Nothing lost between tabs.
+    await page.getByRole('tab', { name: 'Entry' }).click();
+    await expect(page.getByLabel('Bare facts')).toHaveValue(`${NAME_A} was dismissed by ${NAME_B} (invented).`);
+  });
+}
+
+test('pasted text blocks the download until it is kept', async ({ page }) => {
+  const relay = await fakeGoogleAndRelay(page);
+  await page.goto('/');
+  await signIn(page);
+  await openNewDraft(page, 'Invented import writ');
+  await addParty(page, NAME_A);
+  await page.getByLabel('Paste text').fill(`${NAME_A} was dismissed by an invented order.`);
+  await page.getByRole('button', { name: 'Import pasted text' }).click();
+  await expect(page.getByRole('button', { name: 'Keep imported text' })).toBeVisible();
+
+  await page.getByRole('tab', { name: 'Export' }).click();
+  await expect(page.getByRole('button', { name: 'Download' })).toBeDisabled();
+
+  await page.getByRole('tab', { name: 'Entry' }).click();
+  await page.getByRole('button', { name: 'Keep imported text' }).click();
+  await expect(page.getByRole('button', { name: 'Keep imported text' })).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Export' }).click();
+  const download = page.getByRole('button', { name: 'Download' });
+  await expect(download).toBeEnabled();
+  const [file] = await Promise.all([page.waitForEvent('download'), download.click()]);
+  const zip = new Uint8Array(await readFile(await file.path()));
+  expect(await entryText(zip, 'word/document.xml')).not.toBeNull();
+  expect(relay.sent).toHaveLength(0);
+});

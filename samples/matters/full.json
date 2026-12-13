@@ -1,0 +1,864 @@
+{
+  "kind": "matter",
+  "version": 1,
+  "entryMode": "full_form",
+  "impugnedOrder": {
+    "text": "A made-up order stopping a made-up service licence for six months.",
+    "date": "2099-05-02",
+    "authority": "Made-up licensing office",
+    "reference": "Made-up order 8"
+  },
+  "bareFacts": "Zorvan Quillfeather runs a made-up seed shop. Mirel Tandakar inspected it and Rovan Selk signed a made-up order.",
+  "reliefSought": "Set aside the made-up suspension order.",
+  "stay": {
+    "sought": true,
+    "interimRelief": "Stay the made-up order until the writ is decided."
+  },
+  "parties": [
+    {
+      "id": "p-1",
+      "role": "petitioner",
+      "order": 1,
+      "name": "Zorvan Quillfeather",
+      "aliases": [],
+      "description": "Holder of a made-up service licence"
+    },
+    {
+      "id": "p-2",
+      "role": "petitioner",
+      "order": 2,
+      "name": "Mirel Tandakar",
+      "aliases": [],
+      "description": "Helper at the made-up seed shop"
+    },
+    {
+      "id": "p-3",
+      "role": "respondent",
+      "order": 1,
+      "name": "Rovan Selk",
+      "aliases": [],
+      "description": "Made-up licensing officer"
+    },
+    {
+      "id": "p-4",
+      "role": "respondent",
+      "order": 2,
+      "name": "Zorvan Quillfeather",
+      "aliases": [],
+      "description": "Made-up licensing office"
+    },
+    {
+      "id": "p-5",
+      "role": "respondent",
+      "order": 3,
+      "name": "Mirel Tandakar",
+      "aliases": [],
+      "description": "Made-up appellate authority"
+    }
+  ],
+  "facts": [
+    {
+      "id": "f-1",
+      "text": "Zorvan Quillfeather holds a made-up service licence numbered 41 of 2098.",
+      "source": "bare_facts",
+      "status": "confirmed",
+      "quote": null,
+      "createdAt": "2099-01-02T10:00:00Z"
+    },
+    {
+      "id": "f-2",
+      "text": "Mirel Tandakar holds the made-up post of licensing officer.",
+      "source": "bare_facts",
+      "status": "confirmed",
+      "quote": null,
+      "createdAt": "2099-01-02T10:00:00Z"
+    },
+    {
+      "id": "f-3",
+      "text": "On 4 April 2099 the made-up shop of Zorvan Quillfeather was inspected.",
+      "source": "impugned_order",
+      "status": "confirmed",
+      "quote": null,
+      "createdAt": "2099-01-02T10:00:00Z"
+    },
+    {
+      "id": "f-4",
+      "text": "The made-up inspection note records a shelf that was labelled twice.",
+      "source": "impugned_order",
+      "status": "confirmed",
+      "quote": null,
+      "createdAt": "2099-01-02T10:00:00Z"
+    },
+    {
+      "id": "f-5",
+      "text": "On 11 April 2099 Mirel Tandakar issued a made-up show-cause notice.",
+      "source": "impugned_order",
+      "status": "confirmed",
+      "quote": null,
+      "createdAt": "2099-01-02T10:00:00Z"
+    },
+    {
+      "id": "f-6",
+      "text": "Zorvan Quillfeather answered the made-up notice on 18 April 2099.",
+      "source": "advocate",
+      "status": "confirmed",
+      "quote": null,
+      "createdAt": "2099-01-02T10:00:00Z"
+    },
+    {
+      "id": "f-7",
+      "text": "The answer said the second label was a made-up delivery slip.",
+      "source": "advocate",
+      "status": "confirmed",
+      "quote": null,
+      "createdAt": "2099-01-02T10:00:00Z"
+    },
+    {
+      "id": "f-8",
+      "text": "On 2 May 2099 Rovan Selk signed a made-up suspension order.",
+      "source": "impugned_order",
+      "status": "confirmed",
+      "quote": null,
+      "createdAt": "2099-01-02T10:00:00Z"
+    },
+    {
+      "id": "f-9",
+      "text": "The made-up suspension order stopped the licence for six months.",
+      "source": "impugned_order",
+      "status": "confirmed",
+      "quote": null,
+      "createdAt": "2099-01-02T10:00:00Z"
+    },
+    {
+      "id": "f-10",
+      "text": "Zorvan Quillfeather asked for a copy of the made-up inspection note.",
+      "source": "advocate",
+      "status": "confirmed",
+      "quote": null,
+      "createdAt": "2099-01-02T10:00:00Z"
+    },
+    {
+      "id": "f-11",
+      "text": "The made-up office supplied the note on 9 May 2099.",
+      "source": "advocate",
+      "status": "confirmed",
+      "quote": null,
+      "createdAt": "2099-01-02T10:00:00Z"
+    },
+    {
+      "id": "f-12",
+      "text": "Rovan Selk has not passed any made-up reasoned order since.",
+      "source": "advocate",
+      "status": "confirmed",
+      "quote": null,
+      "createdAt": "2099-01-02T10:00:00Z"
+    }
+  ],
+  "chronology": [
+    {
+      "id": "c-1",
+      "date": "2099-01-02",
+      "dateText": "2 January 2099",
+      "event": "Zorvan Quillfeather holds a made-up service licence numbered 41 of 2098.",
+      "factIds": [
+        "f-1"
+      ],
+      "annexureId": null,
+      "quote": null,
+      "status": "confirmed"
+    },
+    {
+      "id": "c-2",
+      "date": "2099-01-03",
+      "dateText": "3 January 2099",
+      "event": "Mirel Tandakar holds the made-up post of licensing officer.",
+      "factIds": [
+        "f-2"
+      ],
+      "annexureId": null,
+      "quote": null,
+      "status": "confirmed"
+    },
+    {
+      "id": "c-3",
+      "date": "2099-01-04",
+      "dateText": "4 January 2099",
+      "event": "On 4 April 2099 the made-up shop of Zorvan Quillfeather was inspected.",
+      "factIds": [
+        "f-3"
+      ],
+      "annexureId": null,
+      "quote": null,
+      "status": "confirmed"
+    },
+    {
+      "id": "c-4",
+      "date": "2099-01-05",
+      "dateText": "5 January 2099",
+      "event": "The made-up inspection note records a shelf that was labelled twice.",
+      "factIds": [
+        "f-4"
+      ],
+      "annexureId": null,
+      "quote": null,
+      "status": "confirmed"
+    },
+    {
+      "id": "c-5",
+      "date": "2099-01-06",
+      "dateText": "6 January 2099",
+      "event": "On 11 April 2099 Mirel Tandakar issued a made-up show-cause notice.",
+      "factIds": [
+        "f-5"
+      ],
+      "annexureId": null,
+      "quote": null,
+      "status": "confirmed"
+    },
+    {
+      "id": "c-6",
+      "date": "2099-01-07",
+      "dateText": "7 January 2099",
+      "event": "Zorvan Quillfeather answered the made-up notice on 18 April 2099.",
+      "factIds": [
+        "f-6"
+      ],
+      "annexureId": null,
+      "quote": null,
+      "status": "confirmed"
+    },
+    {
+      "id": "c-7",
+      "date": "2099-01-08",
+      "dateText": "8 January 2099",
+      "event": "The answer said the second label was a made-up delivery slip.",
+      "factIds": [
+        "f-7"
+      ],
+      "annexureId": null,
+      "quote": null,
+      "status": "confirmed"
+    },
+    {
+      "id": "c-8",
+      "date": "2099-01-09",
+      "dateText": "9 January 2099",
+      "event": "On 2 May 2099 Rovan Selk signed a made-up suspension order.",
+      "factIds": [
+        "f-8"
+      ],
+      "annexureId": null,
+      "quote": null,
+      "status": "confirmed"
+    },
+    {
+      "id": "c-9",
+      "date": "2099-01-10",
+      "dateText": "10 January 2099",
+      "event": "The made-up suspension order stopped the licence for six months.",
+      "factIds": [
+        "f-9"
+      ],
+      "annexureId": null,
+      "quote": null,
+      "status": "confirmed"
+    },
+    {
+      "id": "c-10",
+      "date": "2099-01-11",
+      "dateText": "11 January 2099",
+      "event": "Zorvan Quillfeather asked for a copy of the made-up inspection note.",
+      "factIds": [
+        "f-10"
+      ],
+      "annexureId": null,
+      "quote": null,
+      "status": "confirmed"
+    },
+    {
+      "id": "c-11",
+      "date": "2099-01-12",
+      "dateText": "12 January 2099",
+      "event": "The made-up office supplied the note on 9 May 2099.",
+      "factIds": [
+        "f-11"
+      ],
+      "annexureId": null,
+      "quote": null,
+      "status": "confirmed"
+    },
+    {
+      "id": "c-12",
+      "date": "2099-01-13",
+      "dateText": "13 January 2099",
+      "event": "Rovan Selk has not passed any made-up reasoned order since.",
+      "factIds": [
+        "f-12"
+      ],
+      "annexureId": null,
+      "quote": null,
+      "status": "confirmed"
+    }
+  ],
+  "annexures": [
+    {
+      "id": "an-1",
+      "label": "Annexure No. 1",
+      "description": "Made-up licence 41 of 2098",
+      "date": "2098-06-01",
+      "attached": true,
+      "scanned": false
+    },
+    {
+      "id": "an-2",
+      "label": "Annexure No. 2",
+      "description": "Made-up inspection note of 4 April 2099",
+      "date": "2099-04-04",
+      "attached": true,
+      "scanned": false
+    },
+    {
+      "id": "an-3",
+      "label": "Annexure No. 3",
+      "description": "Made-up show-cause notice of 11 April 2099",
+      "date": "2099-04-11",
+      "attached": true,
+      "scanned": false
+    },
+    {
+      "id": "an-4",
+      "label": "Annexure No. 4",
+      "description": "Made-up suspension order of 2 May 2099",
+      "date": "2099-05-02",
+      "attached": true,
+      "scanned": true
+    }
+  ],
+  "interview": [
+    {
+      "key": "territorial_jurisdiction",
+      "answer": "The made-up office sits in the made-up district.",
+      "notApplicable": false,
+      "answeredAt": "2099-01-02T10:00:00Z"
+    },
+    {
+      "key": "delay",
+      "answer": "The writ follows the order inside the made-up period.",
+      "notApplicable": false,
+      "answeredAt": "2099-01-02T10:00:00Z"
+    },
+    {
+      "key": "necessary_parties",
+      "answer": "Both made-up offices are respondents.",
+      "notApplicable": false,
+      "answeredAt": "2099-01-02T10:00:00Z"
+    },
+    {
+      "key": "urgency",
+      "answer": "The made-up shop stops trading while the order stands.",
+      "notApplicable": false,
+      "answeredAt": "2099-01-02T10:00:00Z"
+    },
+    {
+      "key": "deponent_authority",
+      "answer": "The deponent is the licence holder.",
+      "notApplicable": false,
+      "answeredAt": "2099-01-02T10:00:00Z"
+    }
+  ],
+  "sections": {
+    "synopsis": {
+      "sectionId": "synopsis",
+      "status": "approved",
+      "currentRev": 1,
+      "staleBecause": null,
+      "revisions": [
+        {
+          "rev": 1,
+          "createdAt": "2099-01-02T10:00:00Z",
+          "instruction": null,
+          "model": null,
+          "promptVersion": null,
+          "paragraphs": [
+            {
+              "id": "sp-1",
+              "text": "This writ asks the Court to set aside a made-up suspension order of 2 May 2099.",
+              "factIds": [
+                "f-8",
+                "f-9"
+              ],
+              "basis": null
+            },
+            {
+              "id": "sp-2",
+              "text": "The made-up order was passed without a reasoned hearing, as the facts below show.",
+              "factIds": [
+                "f-10",
+                "f-11",
+                "f-12"
+              ],
+              "basis": null
+            }
+          ]
+        }
+      ]
+    },
+    "facts": {
+      "sectionId": "facts",
+      "status": "approved",
+      "currentRev": 1,
+      "staleBecause": null,
+      "revisions": [
+        {
+          "rev": 1,
+          "createdAt": "2099-01-02T10:00:00Z",
+          "instruction": null,
+          "model": null,
+          "promptVersion": null,
+          "paragraphs": [
+            {
+              "id": "fp-1",
+              "text": "Zorvan Quillfeather holds a made-up service licence numbered 41 of 2098.",
+              "factIds": [
+                "f-1"
+              ],
+              "basis": null
+            },
+            {
+              "id": "fp-2",
+              "text": "Mirel Tandakar holds the made-up post of licensing officer.",
+              "factIds": [
+                "f-2"
+              ],
+              "basis": null
+            },
+            {
+              "id": "fp-3",
+              "text": "On 4 April 2099 the made-up shop of Zorvan Quillfeather was inspected.",
+              "factIds": [
+                "f-3"
+              ],
+              "basis": null
+            },
+            {
+              "id": "fp-4",
+              "text": "The made-up inspection note records a shelf that was labelled twice.",
+              "factIds": [
+                "f-4"
+              ],
+              "basis": null
+            },
+            {
+              "id": "fp-5",
+              "text": "On 11 April 2099 Mirel Tandakar issued a made-up show-cause notice.",
+              "factIds": [
+                "f-5"
+              ],
+              "basis": null
+            },
+            {
+              "id": "fp-6",
+              "text": "Zorvan Quillfeather answered the made-up notice on 18 April 2099.",
+              "factIds": [
+                "f-6"
+              ],
+              "basis": null
+            },
+            {
+              "id": "fp-7",
+              "text": "The answer said the second label was a made-up delivery slip.",
+              "factIds": [
+                "f-7"
+              ],
+              "basis": null
+            },
+            {
+              "id": "fp-8",
+              "text": "On 2 May 2099 Rovan Selk signed a made-up suspension order.",
+              "factIds": [
+                "f-8"
+              ],
+              "basis": null
+            },
+            {
+              "id": "fp-9",
+              "text": "The made-up suspension order stopped the licence for six months.",
+              "factIds": [
+                "f-9"
+              ],
+              "basis": null
+            },
+            {
+              "id": "fp-10",
+              "text": "Zorvan Quillfeather asked for a copy of the made-up inspection note.",
+              "factIds": [
+                "f-10"
+              ],
+              "basis": null
+            },
+            {
+              "id": "fp-11",
+              "text": "The made-up office supplied the note on 9 May 2099.",
+              "factIds": [
+                "f-11"
+              ],
+              "basis": null
+            },
+            {
+              "id": "fp-12",
+              "text": "Rovan Selk has not passed any made-up reasoned order since.",
+              "factIds": [
+                "f-12"
+              ],
+              "basis": null
+            }
+          ]
+        }
+      ]
+    },
+    "grounds": {
+      "sectionId": "grounds",
+      "status": "approved",
+      "currentRev": 1,
+      "staleBecause": null,
+      "revisions": [
+        {
+          "rev": 1,
+          "createdAt": "2099-01-02T10:00:00Z",
+          "instruction": null,
+          "model": null,
+          "promptVersion": null,
+          "paragraphs": [
+            {
+              "id": "gp1",
+              "text": "Because the made-up suspension order was passed without a hearing, it is against the made-up rules, as paragraph {{para:fp-8}} shows.",
+              "factIds": [
+                "f-8"
+              ],
+              "basis": null
+            },
+            {
+              "id": "gp2",
+              "text": "Because the made-up show-cause notice never named the second label as a charge, the answer at {{para:fp-6}} was never met.",
+              "factIds": [
+                "f-5",
+                "f-6"
+              ],
+              "basis": null
+            },
+            {
+              "id": "gp3",
+              "text": "Because the made-up inspection note is dated after the notice it supports, the sequence at {{para:fp-3}} cannot stand.",
+              "factIds": [
+                "f-3",
+                "f-5"
+              ],
+              "basis": null
+            },
+            {
+              "id": "gp4",
+              "text": "Because the made-up office kept the note back until 9 May 2099, the reply at {{para:fp-10}} was made without it.",
+              "factIds": [
+                "f-10",
+                "f-11"
+              ],
+              "basis": null
+            },
+            {
+              "id": "gp5",
+              "text": "Because Rovan Selk signed the made-up order without reasons, the order at {{para:fp-8}} is a bare conclusion.",
+              "factIds": [
+                "f-8",
+                "f-12"
+              ],
+              "basis": null
+            },
+            {
+              "id": "gp6",
+              "text": "Because the made-up delivery slip explains the second label, paragraph {{para:fp-7}} answers the whole charge.",
+              "factIds": [
+                "f-4",
+                "f-7"
+              ],
+              "basis": null
+            },
+            {
+              "id": "gp7",
+              "text": "Because the made-up suspension runs for six months, its effect at {{para:fp-9}} is disproportionate to one label.",
+              "factIds": [
+                "f-9"
+              ],
+              "basis": null
+            },
+            {
+              "id": "gp8",
+              "text": "Because a reasoned order is needed before a licence is stopped, the made-up ruling in the made-up judgment at {{cite:au1#ps1}} applies, and this ground rests on paragraph {{para:gp4}}.",
+              "factIds": [
+                "f-12"
+              ],
+              "basis": null
+            }
+          ]
+        }
+      ]
+    },
+    "prayer": {
+      "sectionId": "prayer",
+      "status": "approved",
+      "currentRev": 1,
+      "staleBecause": null,
+      "revisions": [
+        {
+          "rev": 1,
+          "createdAt": "2099-01-02T10:00:00Z",
+          "instruction": null,
+          "model": null,
+          "promptVersion": null,
+          "paragraphs": [
+            {
+              "id": "pp-1",
+              "text": "Issue a writ setting aside the made-up suspension order of 2 May 2099.",
+              "factIds": [
+                "f-8"
+              ],
+              "basis": null
+            },
+            {
+              "id": "pp-2",
+              "text": "Direct the made-up office to return the licence covered by paragraph {{para:fp-1}}.",
+              "factIds": [
+                "f-1"
+              ],
+              "basis": null
+            },
+            {
+              "id": "pp-3",
+              "text": "Grant such further relief as the Court thinks fit.",
+              "factIds": [],
+              "basis": null
+            }
+          ]
+        }
+      ]
+    },
+    "affidavit": {
+      "sectionId": "affidavit",
+      "status": "approved",
+      "currentRev": 1,
+      "staleBecause": null,
+      "revisions": [
+        {
+          "rev": 1,
+          "createdAt": "2099-01-02T10:00:00Z",
+          "instruction": null,
+          "model": null,
+          "promptVersion": null,
+          "paragraphs": [
+            {
+              "id": "ap-1",
+              "text": "I, Zorvan Quillfeather, state that the facts in paragraphs {{para:fp-1}} to {{para:fp-5}} are true to my own knowledge.",
+              "factIds": [
+                "f-1",
+                "f-2",
+                "f-3",
+                "f-4",
+                "f-5"
+              ],
+              "basis": "personal_knowledge"
+            },
+            {
+              "id": "ap-2",
+              "text": "I state that the inspection note at annexure two is the document it says it is.",
+              "factIds": [
+                "f-3"
+              ],
+              "basis": "records"
+            },
+            {
+              "id": "ap-3",
+              "text": "I state that the answer at paragraph {{para:fp-6}} was drafted on the advice of my made-up counsel.",
+              "factIds": [
+                "f-6"
+              ],
+              "basis": "legal_advice"
+            }
+          ]
+        }
+      ]
+    },
+    "verification": {
+      "sectionId": "verification",
+      "status": "approved",
+      "currentRev": 1,
+      "staleBecause": null,
+      "revisions": [
+        {
+          "rev": 1,
+          "createdAt": "2099-01-02T10:00:00Z",
+          "instruction": null,
+          "model": null,
+          "promptVersion": null,
+          "paragraphs": [
+            {
+              "id": "vp-1",
+              "text": "I, Zorvan Quillfeather, verify that the contents of paragraphs {{para:fp-1}} to {{para:fp-12}} are true to my own knowledge.",
+              "factIds": [
+                "f-1"
+              ],
+              "basis": "personal_knowledge"
+            },
+            {
+              "id": "vp-2",
+              "text": "I verify that the statement at paragraph {{para:vp-1}} is also supported by the made-up record at annexure three.",
+              "factIds": [
+                "f-5"
+              ],
+              "basis": "records"
+            },
+            {
+              "id": "vp-3",
+              "text": "I verify that the prayer rests on the made-up advice given to me for this writ.",
+              "factIds": [
+                "f-12"
+              ],
+              "basis": "legal_advice"
+            }
+          ]
+        }
+      ]
+    },
+    "stay_application": {
+      "sectionId": "stay_application",
+      "status": "approved",
+      "currentRev": 1,
+      "staleBecause": null,
+      "revisions": [
+        {
+          "rev": 1,
+          "createdAt": "2099-01-02T10:00:00Z",
+          "instruction": null,
+          "model": null,
+          "promptVersion": null,
+          "paragraphs": [
+            {
+              "id": "sa-1",
+              "text": "The made-up suspension order at paragraph {{para:fp-8}} stops the made-up shop from trading while this writ is heard.",
+              "factIds": [
+                "f-8",
+                "f-9"
+              ],
+              "basis": null
+            },
+            {
+              "id": "sa-2",
+              "text": "The made-up answer at paragraph {{para:fp-6}} was never met, so the order is likely to be set aside.",
+              "factIds": [
+                "f-6"
+              ],
+              "basis": null
+            },
+            {
+              "id": "sa-3",
+              "text": "Unless the order is stayed, the made-up shop loses its stock before the writ is decided.",
+              "factIds": [
+                "f-9"
+              ],
+              "basis": null
+            }
+          ]
+        }
+      ]
+    },
+    "stay_affidavit": {
+      "sectionId": "stay_affidavit",
+      "status": "approved",
+      "currentRev": 1,
+      "staleBecause": null,
+      "revisions": [
+        {
+          "rev": 1,
+          "createdAt": "2099-01-02T10:00:00Z",
+          "instruction": null,
+          "model": null,
+          "promptVersion": null,
+          "paragraphs": [
+            {
+              "id": "stp-1",
+              "text": "I, Zorvan Quillfeather, state that paragraph {{para:sa-1}} is true to my own knowledge.",
+              "factIds": [
+                "f-8"
+              ],
+              "basis": "personal_knowledge"
+            },
+            {
+              "id": "stp-2",
+              "text": "I state that the made-up trading figures at annexure four are a record kept in the ordinary course.",
+              "factIds": [
+                "f-9"
+              ],
+              "basis": "records"
+            },
+            {
+              "id": "stp-3",
+              "text": "I state that the stay rests on the made-up advice given to me for this application.",
+              "factIds": [
+                "f-12"
+              ],
+              "basis": "legal_advice"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "questions": [],
+  "earlierProceedingRefs": [],
+  "authorities": [
+    {
+      "authority": {
+        "id": "au1",
+        "ikDocId": "made-up-1",
+        "title": "Made-up judgment on seed licences",
+        "citation": "(2031) 4 ZQX 912",
+        "court": "Made-up High Court",
+        "date": "2031-05-04",
+        "fetchedAt": "2099-01-02T10:00:00Z"
+      },
+      "source": "search",
+      "identity": "found",
+      "addedAt": "2099-01-02T10:00:00Z",
+      "passages": [
+        {
+          "id": "ps1",
+          "start": 0,
+          "end": 42,
+          "sha256": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
+        }
+      ]
+    }
+  ],
+  "confirmations": [
+    {
+      "key": "gp8:au1#ps1:0",
+      "passageId": "ps1",
+      "paragraphId": "gp8",
+      "authorityId": "au1",
+      "ikDocId": "made-up-1",
+      "paragraphHash": "1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b",
+      "propositionHash": "2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c",
+      "passageHash": "3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d",
+      "confirmedAt": "2099-01-02T10:00:00Z"
+    }
+  ],
+  "caseDetails": {
+    "court": "Made-up High Court",
+    "bench": "Made-up Bench",
+    "caseNumber": "Made-up writ 7 of 2099",
+    "advocateName": "Made-up Advocate",
+    "advocateEnrolment": "Made-up enrolment 41",
+    "counselFor": "Petitioners",
+    "deponent": "Zorvan Quillfeather",
+    "place": "Made-up city",
+    "date": "2099-06-01"
+  }
+}

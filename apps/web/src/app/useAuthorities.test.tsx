@@ -426,6 +426,250 @@ describe('useAuthorities: a passage travels only when its text still matches (po
   });
 });
 
+describe('useAuthorities: the rows of the last snapshot while a new one is hashed (point 5)', () => {
+  const S1 = 'No order of eviction is valid without a hearing';
+  const S2 = 'Silence of the record cannot cure a want of notice';
+  const TWO_DOC = `An introductory paragraph.\n\n${S1}\n\n${S2}\n\nA closing paragraph.`;
+  const P1_TEXT = 'It was held that the order was void {{cite:a1#p1}}.';
+  const P2_TEXT = 'The record is silent, so it cannot cure this {{cite:a1#p2}}.';
+
+  /** Two paragraphs, each with its own mark, both pointing at the same judgment. */
+  const twoParagphMatter = (second: string): M.MatterBodyV1 => {
+    const m = matter(P1_TEXT, S1);
+    const at1 = TWO_DOC.indexOf(S1);
+    const at2 = TWO_DOC.indexOf(S2);
+    m.authorities[0]!.passages = [
+      { id: 'p1', start: at1, end: at1 + S1.length, sha256: '' },
+      { id: 'p2', start: at2, end: at2 + S2.length, sha256: '' },
+    ];
+    m.sections.grounds!.revisions[0]!.paragraphs = [
+      { id: 'g1', text: P1_TEXT, factIds: [], basis: null },
+      { id: 'g2', text: second, factIds: [], basis: null },
+    ];
+    return m;
+  };
+
+  const twoConfirmations = async (m: M.MatterBodyV1): Promise<CitationConfirmation[]> => {
+    const paragraphs = new Map(m.sections.grounds!.revisions[0]!.paragraphs.map((paragraph) => [paragraph.id, paragraph]));
+    const slices: Record<string, string> = { p1: S1, p2: S2 };
+    return Promise.all(core.citeOccurrences([...paragraphs.values()]).map(async (occurrence) => {
+      const paragraph = paragraphs.get(occurrence.paragraphId)!;
+      return {
+        key: occurrence.key, passageId: occurrence.passageId, paragraphId: paragraph.id, authorityId: 'a1',
+        ikDocId: '123456', confirmedAt: AT, paragraphHash: await hex(paragraph.text),
+        propositionHash: await hex(propositionFor(paragraph.text, occurrence.start)),
+        passageHash: await hex(slices[occurrence.passageId]!),
+      };
+    }));
+  };
+
+  it('keeps the row of an untouched paragraph visible and the gate shut until the new snapshot lands', async () => {
+    const m = twoParagphMatter(P2_TEXT);
+    m.authorities[0]!.passages[0]!.sha256 = await hex(S1);
+    m.authorities[0]!.passages[1]!.sha256 = await hex(S2);
+    m.confirmations = await twoConfirmations(m);
+    const doc = (): Promise<DocAnswer> => Promise.resolve({
+      ok: true, data: { ...base, found: true, meta, text: TWO_DOC } } as DocAnswer);
+    const runner = vi.fn(async (input: { matter: M.MatterBodyV1 }) => rowsFor(input.matter)) as unknown as RunChecks;
+    const h = await setup({ matter: m, doc, runChecksFn: runner, active: true });
+    await act(async () => { await h.result.current.runChecksNow(); });
+    await waitFor(() => expect(h.result.current.gate.allowed).toBe(true));
+    expect(h.result.current.checks.map((check) => check.identity)).toEqual(['found', 'found']);
+
+    // One paragraph is edited while the new snapshot is still being hashed: the other row stays as it read, the
+    // edited row says Checking, nothing shows a stale approval and the gate is shut.
+    const sections = m.sections.grounds!;
+    const edited = 'The record is silent, so it cannot cure the want of notice {{cite:a1#p2}}.';
+    const changed: M.MatterBodyV1 = {
+      ...m,
+      sections: {
+        ...m.sections,
+        grounds: {
+          ...sections,
+          revisions: [{ ...sections.revisions[0]!, paragraphs: [
+            sections.revisions[0]!.paragraphs[0]!,
+            { ...sections.revisions[0]!.paragraphs[1]!, text: edited },
+          ] }],
+        },
+      },
+    };
+    h.rerender(h.options(changed));
+    expect(h.result.current.states.size).toBe(0);
+    expect(h.result.current.checks[0]?.identity).toBe('found');
+    expect(h.result.current.checks[1]?.identity).toBe('not_checked');
+    expect(h.result.current.checks[1]?.supportReason).toMatch(/^Checking/);
+    expect(h.result.current.gate.allowed).toBe(false);
+
+    // Once the new snapshot lands every row comes from it, and the edited paragraph is not shown as found.
+    await waitFor(() => expect(h.result.current.states.size).toBe(2));
+    expect(h.result.current.checks[0]?.identity).toBe('found');
+    expect(h.result.current.checks[1]?.identity).toBe('not_checked');
+    expect(h.result.current.gate.allowed).toBe(false);
+  });
+
+  it('shows nothing old when the register or the read of the passages moved', async () => {
+    const m = twoParagphMatter(P2_TEXT);
+    m.authorities[0]!.passages[0]!.sha256 = await hex(S1);
+    m.authorities[0]!.passages[1]!.sha256 = await hex(S2);
+    const runner = vi.fn(async (input: { matter: M.MatterBodyV1 }) => rowsFor(input.matter)) as unknown as RunChecks;
+    const h = await setup({ matter: m, doc: (): Promise<DocAnswer> => Promise.resolve(docOk(S1)), runChecksFn: runner, active: true });
+    await act(async () => { await h.result.current.runChecksNow(); });
+    await waitFor(() => expect(h.result.current.checks[0]?.identity).toBe('found'));
+
+    // A mark is removed from the register: every row goes back to Checking rather than showing what it read before.
+    const without = twoParagphMatter(P2_TEXT);
+    without.authorities[0]!.passages = [m.authorities[0]!.passages[0]!];
+    h.rerender(h.options(without));
+    expect(h.result.current.checks.every((check) => check.identity === 'not_checked')).toBe(true);
+    expect(h.result.current.gate.allowed).toBe(false);
+    await waitFor(() => expect(h.result.current.passagesLoaded).toBe(true));
+  });
+});
+
+describe('useAuthorities: a marker whose passage left the register (point 3)', () => {
+  it('is decided once the passages are read: the row says so and the gate stays shut', async () => {
+    const m = matter(paragraphText, SLICE);
+    m.authorities[0]!.passages[0]!.sha256 = await hex(SLICE);
+    const h = await setup({ matter: m, active: true });
+    await waitFor(() => expect(h.result.current.passagesLoaded).toBe(true));
+    await waitFor(() => expect(h.result.current.checks[0]?.supportReason).toBeNull());
+
+    // The mark is removed and the marker stays in the paragraph: nothing is being read for it any more.
+    const without = matter(paragraphText, SLICE);
+    without.authorities[0]!.passages = [];
+    h.rerender(h.options(without));
+    await waitFor(() => expect(h.result.current.checks[0]?.supportReason).toMatch(/no longer in the list/));
+    expect(h.result.current.checks[0]?.identity).toBe('not_checked');
+    expect(h.result.current.checks[0]?.passageStatus).toBe('not_found');
+    expect(h.result.current.gate.allowed).toBe(false);
+    expect(h.result.current.gate.blocking).toContainEqual({ key: KEY, reason: 'missing' });
+  });
+
+  it('still says Checking while the passages have not been read at all', async () => {
+    const m = matter(paragraphText, SLICE);
+    m.authorities[0]!.passages = [];
+    const h = await setup({ matter: m, active: false });
+    expect(h.result.current.checks[0]?.supportReason).toMatch(/^Checking/);
+    expect(h.result.current.gate.allowed).toBe(false);
+  });
+
+  it('names only the row whose passage went, and leaves the other marker as it was', async () => {
+    const BOTH = 'It was held that the order was void {{cite:a1#p1}} and again {{cite:a1#p9}}.';
+    const m = matter(BOTH, SLICE);
+    m.authorities[0]!.passages[0]!.sha256 = await hex(SLICE);
+    const h = await setup({ matter: m, active: true });
+    await waitFor(() => expect(h.result.current.passagesLoaded).toBe(true));
+    await waitFor(() => expect(h.result.current.checks).toHaveLength(2));
+    const [kept, gone] = h.result.current.checks;
+    expect(kept?.supportReason).toBeNull();
+    expect(kept?.passageStatus).toBe('available');
+    expect(gone?.supportReason).toMatch(/no longer in the list/);
+    expect(gone?.passageStatus).toBe('not_found');
+    expect(h.result.current.gate.allowed).toBe(false);
+  });
+});
+
+describe('useAuthorities: a read restarted while the judgment is still being fetched (point 4)', () => {
+  const copiedRegister = (m: M.MatterBodyV1): M.MatterBodyV1 =>
+    ({ ...m, authorities: m.authorities.map((entry) => ({ ...entry })) });
+
+  it('waits for the same fetch, then reads the passage instead of saying it could not be read', async () => {
+    const m = matter(paragraphText, SLICE);
+    m.authorities[0]!.passages[0]!.sha256 = await hex(SLICE);
+    m.confirmations = [await confirmationFor(SLICE)];
+    const heldDoc = deferred<DocAnswer>();
+    const doc = vi.fn(async () => heldDoc.promise);
+    const h = await setup({ matter: m, doc, active: true });
+    await waitFor(() => expect(doc).toHaveBeenCalledTimes(1));
+
+    // The register gets a new identity while the first fetch still runs: the read effect starts again.
+    h.rerender(h.options(copiedRegister(m)));
+    expect(h.result.current.passageStateOf('a1', 'p1')).toBe('unread');
+
+    await act(async () => { heldDoc.resolve(docOk(SLICE)); });
+    await waitFor(() => expect(h.result.current.passageStateOf('a1', 'p1')).toBe('available'));
+    expect(doc).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(h.result.current.states.get(KEY)).toBe('current'));
+  });
+
+  it('forgets a failed fetch, so a later read tries again', async () => {
+    const m = matter(paragraphText, SLICE);
+    m.authorities[0]!.passages[0]!.sha256 = await hex(SLICE);
+    const answers: DocAnswer[] = [FAIL, docOk(SLICE)];
+    const doc = vi.fn(async () => answers.shift() ?? docOk(SLICE));
+    const h = await setup({ matter: m, doc, active: true });
+    await waitFor(() => expect(h.result.current.passageStateOf('a1', 'p1')).toBe('unreadable'));
+    expect(doc).toHaveBeenCalledTimes(1);
+    h.rerender(h.options(copiedRegister(m)));
+    await waitFor(() => expect(doc).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(h.result.current.passageStateOf('a1', 'p1')).toBe('available'));
+  });
+
+  it('drops everything when the workspace closes while the fetch runs', async () => {
+    const m = matter(paragraphText, SLICE);
+    m.authorities[0]!.passages[0]!.sha256 = await hex(SLICE);
+    const heldDoc = deferred<DocAnswer>();
+    const doc = vi.fn(async () => heldDoc.promise);
+    const h = await setup({ matter: m, doc, active: true });
+    await waitFor(() => expect(doc).toHaveBeenCalledTimes(1));
+    h.unmount();
+    await act(async () => { heldDoc.resolve(docOk(SLICE)); });
+    expect(doc).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('useAuthorities: only the run that took the slots owns the busy flags (point 1)', () => {
+  it('leaves the flags of a held "Check all" set when a recheck is refused', async () => {
+    const m = matter(`${paragraphText} Again {{cite:a1#p1}}.`, SLICE);
+    const pending = deferred<CitationCheck[]>();
+    const runner = vi.fn(async (_input: unknown, _deps: unknown): Promise<CitationCheck[]> => pending.promise);
+    const h = await setup({ matter: m, runChecksFn: runner as unknown as RunChecks });
+    const keys = h.result.current.occurrences.map((occurrence) => occurrence.key);
+    await act(async () => { void h.result.current.checkAll(); });
+    expect(h.result.current.supportBusy).toBe(true);
+    expect(h.result.current.checksBusy).toBe(true);
+
+    // A refused press runs no work: it may not clear the flags of the run that is still going.
+    await act(async () => { await h.result.current.checkSupport(keys[1]!); });
+    expect(runner).toHaveBeenCalledTimes(1);
+    expect(h.result.current.checksError).toMatch(/already running/);
+    expect(h.result.current.supportBusy).toBe(true);
+    expect(h.result.current.checksBusy).toBe(true);
+
+    await act(async () => { pending.resolve([]); });
+    expect(h.result.current.supportBusy).toBe(false);
+    expect(h.result.current.checksBusy).toBe(false);
+  });
+
+  it('leaves the flag of a held local run set when another local run is refused', async () => {
+    const m = matter(paragraphText, SLICE);
+    const pending = deferred<CitationCheck[]>();
+    const runner = vi.fn(async (_input: unknown, _deps: unknown): Promise<CitationCheck[]> => pending.promise);
+    const h = await setup({ matter: m, runChecksFn: runner as unknown as RunChecks });
+    await act(async () => { void h.result.current.runChecksNow(); });
+    expect(h.result.current.checksBusy).toBe(true);
+    await act(async () => { await h.result.current.runChecksNow(); });
+    expect(runner).toHaveBeenCalledTimes(1);
+    expect(h.result.current.checksError).toMatch(/already running/);
+    expect(h.result.current.checksBusy).toBe(true);
+    await act(async () => { pending.resolve([]); });
+    expect(h.result.current.checksBusy).toBe(false);
+  });
+
+  it('sets no flag at all for a press refused while a paid run holds every key', async () => {
+    const m = matter(`${paragraphText} Again {{cite:a1#p1}}.`, SLICE);
+    const pending = deferred<CitationCheck[]>();
+    const runner = vi.fn(async (_input: unknown, _deps: unknown): Promise<CitationCheck[]> => pending.promise);
+    const h = await setup({ matter: m, runChecksFn: runner as unknown as RunChecks });
+    await act(async () => { void h.result.current.checkAll(); });
+    await act(async () => { await h.result.current.checkAll(); });
+    expect(runner).toHaveBeenCalledTimes(1);
+    expect(h.result.current.supportBusy).toBe(true);
+    await act(async () => { pending.resolve([]); });
+    expect(h.result.current.supportBusy).toBe(false);
+  });
+});
+
 describe('useAuthorities: the workspace closing (point 3)', () => {
   it('aborts its own work on unmount and passes the signal to the runner', async () => {
     const m = matter(paragraphText, SLICE);

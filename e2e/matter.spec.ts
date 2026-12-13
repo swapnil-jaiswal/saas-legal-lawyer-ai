@@ -93,7 +93,7 @@ const openNewDraft = async (page: Page, title: string) => {
 
 const addParty = async (page: Page, name: string) => {
   await page.getByRole('button', { name: 'Add party' }).click();
-  await page.getByLabel('Name').last().fill(name);
+  await page.getByLabel('Name', { exact: true }).last().fill(name);
 };
 
 const expectNoHorizontalScroll = async (page: Page, width: number, view: string) => {
@@ -158,4 +158,30 @@ test('typed text survives a reload once the workspace has saved it', async ({ pa
   await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Drafts' }).click();
   await page.getByRole('button', { name: 'Invented reload writ' }).click();
   await expect(page.getByLabel('Bare facts')).toHaveValue('Invented facts typed before the reload.');
+});
+
+test('a surname left in the facts is hidden before anything leaves the browser', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 860 });
+  const relay = await fakeGoogleAndRelay(page, extractAnswer);
+  await page.goto('/');
+  await signIn(page);
+  await openNewDraft(page, 'Invented surname writ');
+  await addParty(page, NAME_A);
+  await addParty(page, NAME_B);
+  await page.getByLabel('Bare facts').fill(`${NAME_A} was dismissed; Tandakar signed the order on 3 March 2026.`);
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page.getByRole('tab', { name: 'Preview' })).toHaveAttribute('aria-selected', 'true');
+
+  const notice = page.getByText(/Part of a party's name is still visible: Tandakar\./);
+  await expect(notice).toBeVisible();
+  await expectNoHorizontalScroll(page, 375, 'Preview with a visible part of a name');
+  expect(relay.sent.filter((s) => s.path === '/v1/model')).toHaveLength(0);
+
+  await page.getByRole('button', { name: 'Hide Tandakar' }).click();
+  await expect(page.getByRole('button', { name: 'Hide Tandakar' })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Masked text' })).not.toContainText('Tandakar');
+
+  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await expect.poll(() => relay.sent.filter((s) => s.path === '/v1/model').length).toBe(1);
+  for (const s of relay.sent) expect(s.body).not.toContain('Tandakar');
 });

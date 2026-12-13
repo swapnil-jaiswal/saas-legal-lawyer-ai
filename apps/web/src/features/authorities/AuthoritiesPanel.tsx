@@ -74,7 +74,7 @@ const emptyStyle: CSSProperties = { margin: 0, color: '#666' };
 /** The Indian Kanoon attribution. Its wording and address come from the response or the prop, never from here. */
 const Attribution = ({ attribution }: { attribution: IkAttribution }) => (
   <p style={attributionStyle}>
-    <a href={attribution.url} target="_blank" rel="noreferrer">
+    <a href={attribution.url} target="_blank" rel="noreferrer" style={{ display: 'inline-flex', alignItems: 'center', minHeight: 44 }}>
       {attribution.text}
     </a>
   </p>

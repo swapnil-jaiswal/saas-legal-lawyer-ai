@@ -24,18 +24,21 @@
 // Judgment text lives only in this workspace's memory cache, never in the matter, the store or a backup.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent } from 'react';
-import type { DeviceId, DraftRecord, IsoDateTime } from '@arzi/core/types';
+import type { DeviceId, DraftRecord, IsoDateTime, PaperSize } from '@arzi/core/types';
 import type { Basis, Contradiction, DocumentId, MatterBodyV1, SectionId } from '@arzi/core/matter';
 import { DEFAULT_TEMPLATE, type CourtTemplate } from '@arzi/core/template';
 import { SECTION_CATALOGUE, appendRevision, buildSectionRequest, numberingInput } from '@arzi/core/sections';
 import { formatNumber, numberGroups, resolveCrossRefLabels } from '@arzi/core/numbering';
 import { findContradictions } from '@arzi/core/consistency';
 import { answerQuestion, labelAnnexures, markStale } from '@arzi/core/matterOps';
-import { buildMaskMapFromParties, findUnmasked, maskDeep, previewMask, suggestNames, unmaskDeep } from '@arzi/core/masking';
+import { buildMaskMapFromParties, findUnmasked, maskDeep, previewMask, suggestNames, unmaskDeep, visibleNameParts } from '@arzi/core/masking';
+import { messageFor } from '@arzi/core/messages';
+import type { ImportResult } from '@arzi/core/export';
 import { enforceGrounding, groundExtraction, parseExtractOutput, parseSectionOutput, parseSupportOutput } from '@arzi/core/grounding';
 import { compareQuotation, stripUnlisted, validateCiteMarkers } from '@arzi/core/citations';
 import { citeOccurrences, identityFromMeta, overallStatus, propositionFor } from '@arzi/core/checks';
 import { extractQuotations } from '@arzi/core/quotation';
+import { bumpVersion } from '@arzi/core/drafts';
 import type { DraftStore } from '../contract';
 import { createModelClient } from '../drafting/modelClient';
 import { buildOutgoing } from '../drafting/outgoing';
@@ -47,6 +50,7 @@ import { runChecks } from '../authorities/runChecks';
 import { PasteEntry } from '../features/matter/PasteEntry';
 import { Interview } from '../features/matter/Interview';
 import { PartyRegister } from '../features/matter/PartyRegister';
+import { CaseDetails } from '../features/matter/CaseDetails';
 import { AnnexureList } from '../features/matter/AnnexureList';
 import { FactsAndDates } from '../features/matter/FactsAndDates';
 import { MaskPreview } from '../features/matter/MaskPreview';
@@ -56,15 +60,20 @@ import { QuestionsPanel } from '../features/questions/QuestionsPanel';
 import { AuthoritiesPanel } from '../features/authorities/AuthoritiesPanel';
 import { JudgmentViewer } from '../features/authorities/JudgmentViewer';
 import { CitationCheckPanel } from '../features/authorities/CitationCheckPanel';
+import { ExportPanel } from '../features/export/ExportPanel';
+import { AnnexureCheckPanel } from '../features/export/AnnexureCheckPanel';
+import { ImportPanel } from '../features/matter/ImportPanel';
 import { allParagraphs } from './matterBody';
 import { useMatterAutosave } from './useMatterAutosave';
 import { useDrafting } from './useDrafting';
 import { useAuthorities } from './useAuthorities';
+import { useExport } from './useExport';
+import { useImport } from './useImport';
 import type { Authorities } from './useAuthorities';
 import { createAccountBinding } from './accountBinding';
 import { tabIndexOf, tabStop } from './tabKeys';
 
-export type WorkspaceTab = 'entry' | 'preview' | 'sections' | 'questions' | 'authorities';
+export type WorkspaceTab = 'entry' | 'preview' | 'sections' | 'questions' | 'authorities' | 'export';
 
 export interface MatterWorkspaceProps {
   draftId: string;
@@ -88,6 +97,7 @@ const TABS: readonly { id: WorkspaceTab; label: string }[] = [
   { id: 'sections', label: 'Sections' },
   { id: 'questions', label: 'Questions' },
   { id: 'authorities', label: 'Authorities' },
+  { id: 'export', label: 'Export' },
 ];
 
 const barStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12, alignItems: 'center' };
@@ -257,6 +267,9 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   const autosave = useMatterAutosave({ store, deviceId, draftId, initial, now, newId });
   const matter = autosave.matter;
   const template = useMemo(() => templateOf(templates, matter.templateId), [templates, matter.templateId]);
+  // The paper choice lives in DraftMeta, so it follows the draft and is never lost by a tab change.
+  const [paperSize, setPaperSize] = useState<PaperSize>(initial.meta.paperSize);
+  const [backupNote, setBackupNote] = useState(false);
   const { unreadable } = autosave;
   // The tab list lives above this body, so the workspace is told when there is no form to show.
   useEffect(() => {
@@ -323,6 +336,34 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     return suggestNames(maskSource).filter((name) => !known.has(name.toLowerCase()));
   }, [maskSource, registerNames]);
 
+  // The words of a registered name that each preview still shows, so the advocate can hide one before sending.
+  const visibleInPreview = useMemo(() => visibleNameParts(preview.masked, matter.parties),
+    [preview.masked, matter.parties]);
+  const visibleInSend = useMemo(() => (drafting.preview === null ? []
+    : visibleNameParts(drafting.preview.json, matter.parties)), [drafting.preview, matter.parties]);
+
+  // Hiding a word takes the path a typed alias takes: the word joins that party's aliases and the register keeps its
+  // order. The masked preview is made again on the spot; the send preview is made again once the write has landed.
+  const editNamePart = useCallback((partyId: string, word: string): void => {
+    edit({
+      ...matter,
+      parties: matter.parties.map((party) => party.id !== partyId ? party
+        : { ...party, aliases: [...party.aliases, word] }),
+    });
+  }, [edit, matter]);
+  const pendingSendRemake = useRef(false);
+  const onHideNamePart = useCallback((partyId: string, word: string): void => {
+    pendingSendRemake.current = true;
+    editNamePart(partyId, word);
+  }, [editNamePart]);
+  // The body is built from the newest matter, so the word is hidden in it once the alias is in the register.
+  const refreshSendPreview = drafting.refreshPreview;
+  useEffect(() => {
+    if (!pendingSendRemake.current) return;
+    pendingSendRemake.current = false;
+    refreshSendPreview();
+  }, [matter, refreshSendPreview]);
+
   const labelledAnnexures = useMemo(() => labelAnnexures(matter.annexures, template, formatNumber),
     [matter.annexures, template]);
 
@@ -330,6 +371,51 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     const groups = numberingInput(matter, document, template);
     return new Map(numberGroups(groups).map((entry) => [entry.id, entry.label]));
   }, [matter, document, template]);
+
+  // A pending write is flushed first, so the paper change never races the autosave for the same versions.
+  const onPaperSize = useCallback((paper: PaperSize): void => {
+    setPaperSize(paper);
+    void (async (): Promise<void> => {
+      await autosave.flush();
+      try {
+        const fresh = await store.get(draftId);
+        if (fresh === null) return;
+        const next: DraftRecord = { ...fresh, meta: bumpVersion({ ...fresh.meta, paperSize: paper }, deviceId, now()) };
+        await store.replaceIf(draftId, { ...fresh.meta.versions }, next);
+      } catch {
+        // A refused paper write leaves the draft as it was; autosave rebases the next edit onto fresh.
+      }
+    })();
+  }, [autosave, store, draftId, deviceId, now]);
+
+  // An imported text waits until the advocate keeps it: nothing enters the matter before that. Kept text joins the
+  // impugned order, and an attached PDF joins the annexure list, labelled by the template like every other annexure.
+  const onKeepImport = useCallback((result: ImportResult): void => {
+    const order = matter.impugnedOrder;
+    edit({
+      ...matter,
+      ...(result.text === '' ? {} : {
+        impugnedOrder: {
+          text: order === null || order.text.trim() === '' ? result.text : `${order.text}\n\n${result.text}`,
+          date: order?.date ?? null, authority: order?.authority ?? '', reference: order?.reference ?? '',
+        },
+      }),
+      ...(result.annexure === null ? {} : {
+        annexures: labelAnnexures([...matter.annexures, {
+          id: newId(), label: '', description: result.annexure.description, date: null,
+          attached: false, scanned: result.annexure.scanned,
+        }], template, formatNumber),
+      }),
+    });
+  }, [edit, matter, template, newId]);
+
+  const importer = useImport({ onKeep: onKeepImport });
+
+  const exporter = useExport({
+    matter, title: initial.meta.title, labels, documentId: document, onDocument: setDocument,
+    paperSize, onPaperSize, citationGate: authorities.gate, importPending: importer.pending,
+    now, newId, onBackup: () => setBackupNote(true),
+  });
 
   const renderText = useCallback((text: string): string => resolveCrossRefLabels(text, labels).text, [labels]);
 
@@ -407,10 +493,17 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     });
   }, [autosave, onClose]);
 
+  // A press of "Check citations" here: the count keeps the flag up while any pressed run is still going, so a press
+  // the hook refuses (another run holds the slots) leaves the flag of that run alone.
+  const presses = useRef(0);
   const [checkBusy, setCheckBusy] = useState(false);
   const runChecksNow = useCallback((): void => {
+    presses.current += 1;
     setCheckBusy(true);
-    void authorities.runChecksNow().finally(() => setCheckBusy(false));
+    void authorities.runChecksNow().finally(() => {
+      presses.current -= 1;
+      if (presses.current === 0) setCheckBusy(false);
+    });
   }, [authorities]);
 
   const notice = autosave.notice ?? drafting.error ?? authorities.checksError;
@@ -460,7 +553,8 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
         </p>
       ) : null}
 
-      {tab === 'entry' ? (
+      {/* Mounted even while another tab is shown: the paste box keeps what was typed into it. */}
+      <div hidden={tab !== 'entry'}>
         <div>
           <PasteEntry
             orderText={orderText}
@@ -484,6 +578,18 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
             busy={drafting.extracting}
           />
 
+          <ImportPanel
+            accept={importer.accept}
+            busy={importer.busy}
+            error={importer.error}
+            lastResult={importer.lastResult}
+            resultText={importer.resultText}
+            onPick={importer.onPick}
+            onPaste={importer.onPaste}
+            pending={importer.pending}
+            onResolvePending={importer.onResolvePending}
+          />
+
           <Interview
             answers={matter.interview}
             mode={matter.entryMode}
@@ -497,6 +603,8 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
           />
 
           <PartyRegister parties={matter.parties} onChange={(parties) => edit({ ...matter, parties })} />
+
+          <CaseDetails details={matter.caseDetails ?? {}} onChange={(caseDetails) => edit({ ...matter, caseDetails })} />
 
           <AnnexureList
             annexures={labelledAnnexures}
@@ -519,12 +627,15 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
             }}
           />
         </div>
-      ) : null}
+      </div>
 
       {tab === 'preview' ? (
         <MaskPreview
           preview={preview}
           suggestedNotInRegister={suggestedNotInRegister}
+          visibleParts={visibleInPreview}
+          parties={matter.parties}
+          onHidePart={onHideNamePart}
           onConfirm={runExtraction}
           onCancel={() => setTab('entry')}
           onAddName={onAddName}
@@ -542,6 +653,9 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
               busy={drafting.busy !== null || drafting.extracting}
               busyReason={drafting.busyReason}
               omitted={drafting.preview.omitted}
+              visibleParts={visibleInSend}
+              parties={matter.parties}
+              onHidePart={onHideNamePart}
               onConfirm={() => void drafting.confirmSend()}
               onCancel={drafting.cancelPreview}
               onRefresh={drafting.refreshPreview}
@@ -621,6 +735,43 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
             supportPreview={authorities.supportPreview}
             supportBusy={authorities.supportBusy}
           />
+        </div>
+      ) : null}
+
+      {tab === 'export' ? (
+        <div style={sectionStyle}>
+          <ExportPanel
+            documentId={exporter.documentId}
+            onDocument={exporter.onDocument}
+            paperOptions={exporter.paperOptions}
+            paperSize={exporter.paperSize}
+            onPaperSize={exporter.onPaperSize}
+            gate={exporter.gate}
+            gateText={exporter.gateText}
+            unconfirmed={exporter.unconfirmed}
+            templateName={exporter.templateName}
+            templateRevision={exporter.templateRevision}
+            indexNote={exporter.indexNote}
+            fileNamePreview={exporter.fileNamePreview}
+            busy={exporter.busy}
+            error={exporter.error}
+            lastExportAt={exporter.lastExportAt}
+            exportWarnings={exporter.exportWarnings}
+            onExport={exporter.onExport}
+            onBackup={exporter.onBackup}
+          />
+
+          <AnnexureCheckPanel
+            report={exporter.report}
+            statusText={messageFor}
+            defects={exporter.defects}
+            onOpenAnnexures={() => setTab('entry')}
+          />
+
+          {exporter.usedFallback ? <p role="status">{messageFor('template_fallback')}</p> : null}
+          {backupNote ? (
+            <p role="status">Back up from the Backup view before you clear this browser. Nothing leaves this device.</p>
+          ) : null}
         </div>
       ) : null}
     </div>

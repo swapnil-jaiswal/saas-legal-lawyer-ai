@@ -1,0 +1,88 @@
+// P4-CORE-INDEX: plan the index honestly. One row per document section and per annexure, each pointing at a bookmark.
+// Page numbers are never estimated here: the template chooses a PAGEREF field or a blank page column.
+// Pure: no I/O, no clock, no DOM. Bookmark names are Word-safe and unique; wording comes from the template only.
+import type { BuildIndexPlanFn, BookmarkNameFn } from './signatures45';
+import type { CourtTemplateV1 } from './courtFormat';
+import type { DocSection } from './document';
+import type { IndexPlan, IndexRow } from './export';
+
+const MAX_NAME = 40;
+const WORD_START = /^[A-Za-z]/;
+const WORD_CHAR = /[A-Za-z0-9_]/;
+const WORD_SAFE = /^[A-Za-z][A-Za-z0-9_]{0,39}$/;
+const FALLBACK_SEED = 'bm';
+
+// Structural parts that are never listed in the index: the heads of both files, the index itself and the signature of the
+// advocate. They have no title of their own, and printed a blank line or the name of the court as their description.
+const UNLISTED_PARTS: ReadonlySet<string> = new Set(['cause_title', 'index', 'advocate_block', 'stay_title']);
+
+const baseName = (seed: string): string => {
+  let out = '';
+  for (const ch of seed) out += WORD_CHAR.test(ch) ? ch : '_';
+  out = out.replace(/_+/g, '_').replace(/^_+|_+$/g, '');
+  if (out === '') out = FALLBACK_SEED;
+  if (!WORD_START.test(out)) out = `b${out}`;
+  return out.slice(0, MAX_NAME);
+};
+
+export const bookmarkName: BookmarkNameFn = (seed, taken) => {
+  const base = baseName(seed);
+  let name = base;
+  for (let n = 2; taken.has(name); n += 1) {
+    const suffix = `_${n}`;
+    name = `${base.slice(0, Math.max(0, MAX_NAME - suffix.length))}${suffix}`;
+  }
+  if (!WORD_SAFE.test(name)) throw new Error('bookmark name is not Word-safe');
+  return name;
+};
+
+const runText = (runs: readonly { text: string }[]): string =>
+  runs.map((r) => r.text).join('').replace(/\s+/g, ' ').trim();
+
+// The heading as the file prints it; the template title is preferred when the template names this section.
+const sectionHeading = (s: DocSection): string => {
+  for (const b of s.blocks) if (b.kind === 'heading') return runText(b.runs);
+  for (const b of s.blocks) if (b.kind === 'paragraph') return runText(b.runs);
+  return '';
+};
+
+const sectionDescription = (s: DocSection, t: CourtTemplateV1): string => {
+  const title = s.sectionId ? t.sectionTitles[s.sectionId] : undefined;
+  if (title !== undefined && title.trim() !== '') return title.trim();
+  const heading = sectionHeading(s);
+  return heading !== '' ? heading : s.id;
+};
+
+const firstBookmark = (s: DocSection): string | null => {
+  for (const b of s.blocks) if (b.kind !== 'pageBreak' && b.bookmark) return b.bookmark;
+  return null;
+};
+
+export const buildIndexPlan: BuildIndexPlanFn = (sections, m, t) => {
+  const taken = new Set<string>();
+  const rows: IndexRow[] = [];
+
+  for (const s of sections) {
+    if (s.blocks.length === 0) continue;                              // a skipped part gets no row
+    if (s.part !== null && UNLISTED_PARTS.has(s.part)) continue;      // the index never lists itself
+    if (s.sectionId === 'cause_title') continue;
+
+    const stated = firstBookmark(s);
+    const usable = stated !== null && !taken.has(stated);
+    const target = usable ? (stated as string) : bookmarkName(`section_${s.id}`, taken);
+    taken.add(target);
+    rows.push({ serial: rows.length + 1, description: sectionDescription(s, t), dateText: '',
+      annexureLabel: null, targetBookmark: target });
+  }
+
+  // An annexure has no pages in this file: the file lists it, but Word has nothing to point at, so the row carries no
+  // target and its page cell stays empty. Inventing a name here is what printed the error in the Page column.
+  for (const a of m.annexures) {
+    rows.push({ serial: rows.length + 1, description: a.description, dateText: a.date ?? '',
+      annexureLabel: a.label, targetBookmark: null });
+  }
+
+  const pageSource = t.index.pageSource;
+  const plan: IndexPlan = { rows, pageSource, noteKey: pageSource === 'blank' ? 'index_blank' : 'index_by_field' };
+  return plan;
+};

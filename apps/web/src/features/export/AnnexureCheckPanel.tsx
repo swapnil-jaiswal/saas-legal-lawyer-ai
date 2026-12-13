@@ -1,0 +1,133 @@
+// Annexure check panel: one row per item of the annexure report, then the registry-defect
+// checklist when the loaded checklist has entries. Read-only on purpose: a change belongs in
+// the stage-2 annexure editor, so nothing here edits, and every action is a prop. Labels that
+// the wording of a court document owns (annexure labels, status words, queries) arrive through
+// the report and statusText; this file holds only screen chrome.
+import { useId } from 'react';
+import type { CSSProperties, FC } from 'react';
+import type { AnnexureCheckPanelProps } from '../../contract45';
+
+/** Severity shown as a word, so the mark does not rest on colour. */
+const severityText = (severity: 'stop' | 'fix'): string => (severity === 'stop' ? 'Stop' : 'Fix');
+
+const headingStyle: CSSProperties = { fontSize: 15, margin: '0 0 8px' };
+
+const scrollStyle: CSSProperties = { overflowX: 'auto', maxWidth: '100%' };
+
+const tableStyle: CSSProperties = {
+  borderCollapse: 'collapse',
+  tableLayout: 'fixed',
+  width: '100%',
+  fontSize: 14,
+};
+
+const cellStyle: CSSProperties = {
+  borderBottom: '1px solid #ddd',
+  padding: '8px 6px',
+  textAlign: 'left',
+  verticalAlign: 'top',
+  overflowWrap: 'anywhere',
+  wordBreak: 'break-word',
+};
+
+const buttonStyle: CSSProperties = {
+  boxSizing: 'border-box',
+  minHeight: 44,
+  minWidth: 44,
+  marginTop: 12,
+  padding: '10px 16px',
+  fontSize: 16,
+  cursor: 'pointer',
+};
+
+const listStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0 };
+
+const listItemStyle: CSSProperties = {
+  borderTop: '1px solid #ddd',
+  padding: '10px 0',
+};
+
+const questionStyle: CSSProperties = { margin: '0 0 4px', fontSize: 15 };
+
+const lookAtStyle: CSSProperties = { margin: '0 0 6px', fontSize: 13, color: '#444' };
+
+const severityStyle: CSSProperties = {
+  display: 'inline-block',
+  border: '1px solid currentColor',
+  borderRadius: 4,
+  padding: '2px 8px',
+  fontSize: 13,
+};
+
+export const AnnexureCheckPanel: FC<AnnexureCheckPanelProps> = ({
+  report,
+  statusText,
+  defects,
+  onOpenAnnexures,
+}: AnnexureCheckPanelProps) => {
+  const prefix = useId();
+  const checkHeadingId = `${prefix}-check`;
+  const defectsHeadingId = `${prefix}-defects`;
+
+  return (
+    <div style={{ boxSizing: 'border-box', maxWidth: '100%' }}>
+      <section aria-labelledby={checkHeadingId}>
+        <h2 id={checkHeadingId} style={headingStyle}>
+          Annexure check
+        </h2>
+
+        {report.items.length === 0 ? (
+          <p style={{ margin: '0 0 8px', fontSize: 14 }}>No annexures to check.</p>
+        ) : (
+          <div style={scrollStyle}>
+            <table aria-labelledby={checkHeadingId} style={tableStyle}>
+              <thead>
+                <tr>
+                  <th scope="col" style={cellStyle}>
+                    Annexure
+                  </th>
+                  <th scope="col" style={cellStyle}>
+                    Status
+                  </th>
+                  <th scope="col" style={cellStyle}>
+                    Query
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {report.items.map((item, index) => (
+                  <tr key={item.annexureId ?? `${index}-${item.label}`}>
+                    <td style={cellStyle}>{item.label}</td>
+                    <td style={cellStyle}>{statusText(item.status)}</td>
+                    <td style={cellStyle}>{item.query ?? ''}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        <button type="button" style={buttonStyle} onClick={onOpenAnnexures}>
+          Open annexures
+        </button>
+      </section>
+
+      {defects.length > 0 ? (
+        <section aria-labelledby={defectsHeadingId} style={{ marginTop: 20 }}>
+          <h3 id={defectsHeadingId} style={headingStyle}>
+            Registry defects
+          </h3>
+          <ul aria-labelledby={defectsHeadingId} style={listStyle}>
+            {defects.map((check) => (
+              <li key={check.id} style={listItemStyle}>
+                <p style={questionStyle}>{check.question}</p>
+                <p style={lookAtStyle}>{check.lookAt}</p>
+                <span style={severityStyle}>{severityText(check.severity)}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+    </div>
+  );
+};

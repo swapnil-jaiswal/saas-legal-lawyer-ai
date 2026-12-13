@@ -1,0 +1,361 @@
+// Stage 4: put one CaseDocument together in filing order, from the matter, the court-format template and the injected
+// refs, part and index functions. Pure: no I/O, no clock, no DOM; `now` and `newId` arrive as parameters.
+// Every layout value is read from CourtTemplateV1; paragraph labels come from the stage-2 numbering map as given and
+// are never computed here; paragraph text stays unnumbered and unresolved until the refs function resolves it.
+// The revision a section prints is the one revisionInForce names, the same one the screen and the export gate read.
+import type { BuildCaseDocumentFn } from './signatures45';
+import type { DocBlock, DocCell, DocParagraph, DocRun, DocSection, DocTable, ExportWarning } from './document';
+import type { CourtTemplateV1, EmphasisUse, IndexColumnKey, TableColumnSpec } from './courtFormat';
+import type { ChronologyEntry, DocumentId, MatterBodyV1, SectionId, SectionRevision } from './matter';
+import type { IndexPlan, IndexRow, StandardPartId } from './export';
+import { SECTION_CATALOGUE, revisionInForce } from './sections';
+
+// The order in which the pieces of a filing reach the reader. Structure only: which parts a template prints, and how
+// each one is laid out, still comes from the template data.
+type Slot =
+  | { kind: 'part'; part: StandardPartId; sectionId: SectionId | null; component?: 'index' | 'memoOfParties' }
+  | { kind: 'model'; section: SectionId; required: boolean }
+  | { kind: 'list_of_dates' }
+  | { kind: 'earlier_proceedings' }
+  | { kind: 'alternative_remedy' };
+
+const PETITION_SLOTS: readonly Slot[] = [
+  { kind: 'part', part: 'index', sectionId: null, component: 'index' },   // planned last, printed first
+  { kind: 'part', part: 'cause_title', sectionId: 'cause_title' },
+  { kind: 'part', part: 'memo_of_parties', sectionId: null, component: 'memoOfParties' },
+  { kind: 'list_of_dates' },
+  { kind: 'model', section: 'synopsis', required: true },
+  { kind: 'model', section: 'facts', required: true },
+  { kind: 'model', section: 'grounds', required: true },
+  { kind: 'model', section: 'prayer', required: true },
+  { kind: 'model', section: 'affidavit', required: true },
+  { kind: 'part', part: 'verification_block', sectionId: 'verification' },
+  { kind: 'earlier_proceedings' },
+  { kind: 'alternative_remedy' },
+  { kind: 'part', part: 'advocate_block', sectionId: null },
+];
+
+const STAY_SLOTS: readonly Slot[] = [
+  { kind: 'part', part: 'stay_title', sectionId: null },
+  { kind: 'model', section: 'stay_application', required: true },
+  { kind: 'model', section: 'stay_affidavit', required: true },
+  { kind: 'part', part: 'verification_block', sectionId: null },
+  { kind: 'part', part: 'advocate_block', sectionId: null },
+];
+
+const slotsFor = (document: DocumentId): readonly Slot[] => (document === 'petition' ? PETITION_SLOTS : STAY_SLOTS);
+
+// The sections a document of this kind cannot be filed without: every required model slot and nothing else. The export
+// gate names the empty ones before a download, so the advocate hears about them before the file is written.
+export const requiredSectionsFor = (document: DocumentId): SectionId[] =>
+  slotsFor(document).flatMap((slot) => (slot.kind === 'model' && slot.required ? [slot.section] : []));
+
+// A section has text when the revision in force prints at least one paragraph. The rule for which revision that is
+// lives in sections.ts, so this answer and the exported file always agree.
+export const sectionHasText = (m: MatterBodyV1, sectionId: SectionId): boolean => {
+  const revision = revisionInForce(m.sections[sectionId]);
+  return revision !== null && revision.paragraphs.some((p) => p.text.trim() !== '');
+};
+
+// Word-safe bookmark name: a letter first, then letters, digits and underscores, at most forty characters. Uniqueness
+// is settled against the names already taken in this document.
+function bookmarkName(seed: string, taken: ReadonlySet<string>): string {
+  const cleaned = seed.replace(/[^A-Za-z0-9_]+/g, '_').replace(/^_+|_+$/g, '');
+  const stem = (/^[A-Za-z]/.test(cleaned) ? cleaned : `b_${cleaned}`).slice(0, 36);
+  let name = stem;
+  let n = 1;
+  while (taken.has(name)) {
+    const tail = `_${String(n)}`;
+    name = `${stem.slice(0, 36 - tail.length)}${tail}`;
+    n += 1;
+  }
+  return name;
+}
+
+// The declaration on an earlier proceeding is printed only when the matter records one.
+function wantsEarlierProceedings(m: MatterBodyV1): boolean {
+  return m.earlierProceedingRefs.length > 0;
+}
+
+// The maintainability declaration is printed only when the advocate answered the question about another remedy.
+function wantsAlternativeRemedy(m: MatterBodyV1): boolean {
+  const answer = m.interview.find((a) => a.key === 'maintainability_alternative_remedy');
+  return answer !== undefined && !answer.notApplicable && answer.answer.trim() !== '';
+}
+
+function indexCell(key: IndexColumnKey, row: IndexRow, pageSource: IndexPlan['pageSource'], bold: boolean): DocCell {
+  switch (key) {
+    case 'serial': return { value: { text: String(row.serial) }, bold };
+    case 'description': return { value: { text: row.description }, bold };
+    case 'date': return { value: { text: row.dateText }, bold };
+    case 'annexure': return { value: { text: row.annexureLabel ?? '' }, bold };
+    // A field only where the file really places a bookmark: Word prints an error over a name it cannot find.
+    case 'page': return { value: pageSource === 'field' && row.targetBookmark !== null
+      ? { pageRef: row.targetBookmark } : { text: '' }, bold };
+  }
+}
+
+export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
+  const t: CourtTemplateV1 = i.template;
+  const m = i.matter;
+  const warnings: ExportWarning[] = [];
+  const taken = new Set<string>();
+  const bookmarks: string[] = [];
+
+  if (i.usedFallback) warnings.push({ code: 'template_fallback', detail: null });
+  if (i.unconfirmed.length > 0) warnings.push({ code: 'template_unconfirmed', detail: null });
+
+  const claimBookmark = (seed: string): string => {
+    const name = bookmarkName(seed, taken);
+    taken.add(name);
+    bookmarks.push(name);
+    return name;
+  };
+
+  // Emphasis is a template permission: a run is bold or italic only where the template allows that use, and never
+  // italic in a section the template lists as neverItalic.
+  const runFor = (text: string, use: EmphasisUse | null, sectionId: SectionId | null): DocRun => ({
+    text,
+    use,
+    bold: use !== null && t.emphasis.bold.includes(use),
+    italic: use !== null && t.emphasis.italic.includes(use)
+      && !(sectionId !== null && t.emphasis.neverItalic.includes(sectionId)),
+  });
+
+  const heading = (text: string, sectionId: SectionId | null, seed: string): DocParagraph => ({
+    kind: 'heading',
+    id: i.newId(),
+    label: null,
+    runs: [runFor(text, 'heading', sectionId)],
+    align: t.headings.align,
+    keepWithNext: true,
+    bookmark: claimBookmark(seed),
+  });
+
+  const referenced = (text: string): string => {
+    const out = d.refs(text, i.labels, m.authorities);
+    for (const ref of out.missingRefs) warnings.push({ code: 'ref_missing', detail: ref });
+    for (const fragment of out.damaged) warnings.push({ code: 'ref_missing', detail: fragment });
+    return out.text;
+  };
+
+  const table = (columns: readonly TableColumnSpec[], rows: readonly { cells: readonly DocCell[]; header: boolean }[]): DocTable => ({
+    kind: 'table',
+    id: i.newId(),
+    columns: columns.map((c) => ({ label: c.label, widthPct: c.widthPct, align: c.align })),
+    rows,
+    bookmark: null,
+  });
+
+  const textCell = (text: string, bold: boolean): DocCell => ({ value: { text }, bold });
+
+  // One rule for every section, whether a slot prints it or not: the pointer either names a stored revision, or the
+  // file prints none of that section and the fault is reported once. The export gate reads the same rule, so the
+  // screen, the checks and the file never disagree.
+  const broken = new Set<SectionId>();
+  for (const [key, draft] of Object.entries(m.sections)) {
+    if (draft === undefined || draft.revisions.length === 0) continue;
+    if (revisionInForce(draft) !== null) continue;
+    broken.add(key as SectionId);
+    warnings.push({ code: 'revision_missing', detail: key });
+  }
+
+  // The revision one section prints. A pointer that names no stored revision is never papered over with an older
+  // text: revisionInForce returns nothing and the section prints nothing at all.
+  const revisionOf = (sectionId: SectionId): { revision: SectionRevision | null; broken: boolean } =>
+    ({ revision: revisionInForce(m.sections[sectionId]), broken: broken.has(sectionId) });
+
+  // The map holds the bare number, which a cross-reference prints; before its own paragraph the number also gets the
+  // marks the template asks for, such as "1." or "(a)".
+  const printedLabel = (sectionId: SectionId, label: string | undefined): string | null => {
+    if (label === undefined) return null;
+    const rule = t.numbering[sectionId];
+    return rule === undefined ? label : `${rule.prefix}${label}${rule.suffix}`;
+  };
+
+  const draftedParagraphs = (sectionId: SectionId, revision: SectionRevision): DocParagraph[] => {
+    const out: DocParagraph[] = [];
+    for (const p of revision.paragraphs) {
+      const text = referenced(p.text);
+      if (text.trim() === '') continue;
+      out.push({
+        kind: 'paragraph',
+        id: i.newId(),
+        label: printedLabel(sectionId, i.labels.get(p.id)),
+        runs: [runFor(text, null, sectionId)],
+        align: t.body.alignment,
+        keepWithNext: false,
+        bookmark: claimBookmark(`${sectionId}_${p.id}`),
+      });
+    }
+    return out;
+  };
+
+  const modelSection = (sectionId: SectionId, required: boolean): DocSection | null => {
+    const { revision, broken } = revisionOf(sectionId);
+    if (revision === null) {
+      // An empty section and a pointer that names nothing are two different faults, and the messages say so.
+      if (required && !broken) warnings.push({ code: 'section_missing', detail: sectionId });
+      return null;
+    }
+    const blocks: DocBlock[] = [];
+    const title = t.sectionTitles[sectionId];
+    if (title !== undefined) blocks.push(heading(title, sectionId, `${sectionId}_heading`));
+    blocks.push(...draftedParagraphs(sectionId, revision));
+    return { id: i.newId(), sectionId, part: null, startOnNewPage: false, blocks };
+  };
+
+  // A standard part that carries a model section of this document (the verification): the drafted paragraphs go
+  // under the part's heading, and the template's closing lines, the place, the date and the signature, follow them.
+  // Without text from the matter the part prints exactly its template block.
+  const carriesModelText = (sectionId: SectionId): boolean =>
+    SECTION_CATALOGUE.some((spec) => spec.id === sectionId && spec.source === 'model' && spec.document === i.document);
+
+  const partSection = (part: StandardPartId, sectionId: SectionId | null): DocSection => {
+    const out = d.part(part, { matter: m, template: t, labels: i.labels, values: i.values }, i.newId);
+    warnings.push(...out.warnings);
+    const blocks: DocBlock[] = [...out.blocks];
+    if (sectionId !== null && carriesModelText(sectionId)) {
+      const { revision } = revisionOf(sectionId);
+      const drafted = revision === null ? [] : draftedParagraphs(sectionId, revision);
+      if (drafted.length > 0) {
+        const at = blocks.findIndex((block) => block.kind === 'heading');
+        if (at >= 0) blocks.splice(at + 1, 0, ...drafted);
+        else {
+          const title = t.sectionTitles[sectionId];
+          const head = title === undefined || title.trim() === '' ? [] : [heading(title, sectionId, `${sectionId}_heading`)];
+          blocks.splice(0, 0, ...head, ...drafted);
+        }
+      }
+    }
+    return { id: i.newId(), sectionId, part, startOnNewPage: false, blocks };
+  };
+
+  const chronologyCell = (key: IndexColumnKey, entry: ChronologyEntry, serial: number): DocCell => {
+    switch (key) {
+      case 'serial': return textCell(String(serial), false);
+      case 'date': return textCell(entry.dateText, false);
+      case 'description': return textCell(entry.event, false);
+      case 'annexure': return textCell(m.annexures.find((a) => a.id === entry.annexureId)?.label ?? '', false);
+      case 'page': return textCell('', false);
+    }
+  };
+
+  const listOfDatesSection = (): DocSection | null => {
+    if (!t.components.listOfDates || m.chronology.length === 0) return null;
+    const title = t.sectionTitles.list_of_dates ?? t.listOfDates.title;
+    const columns = t.listOfDates.columns;
+    const rows = m.chronology.map((entry, at) => ({
+      header: false,
+      cells: columns.map((c) => chronologyCell(c.key, entry, at + 1)),
+    }));
+    return {
+      id: i.newId(),
+      sectionId: 'list_of_dates',
+      part: null,
+      startOnNewPage: false,
+      blocks: [heading(title, 'list_of_dates', 'list_of_dates_heading'), table(columns, rows)],
+    };
+  };
+
+  // Planned last, printed first: the index points at the bookmarks the body sections claimed.
+  const indexSection = (body: readonly DocSection[]): DocSection | null => {
+    if (!t.components.index) return null;
+    const plan = d.indexPlan(body, m, t);
+    if (plan.pageSource === 'field') warnings.push({ code: 'index_pages_by_field', detail: null });
+    const columns = t.index.columns;
+    const headerBold = t.emphasis.bold.includes('heading');
+    const rowBold = t.emphasis.bold.includes('index');
+    const rows = [
+      { header: true, cells: columns.map((c) => textCell(c.label, headerBold)) },
+      ...plan.rows.map((row) => ({
+        header: false,
+        cells: columns.map((c) => indexCell(c.key, row, plan.pageSource, rowBold)),
+      })),
+    ];
+    const out = d.part('index', { matter: m, template: t, labels: i.labels, values: i.values }, i.newId);
+    warnings.push(...out.warnings);
+    // The part carries the template's title; its table is an empty shell, so the plan's rows replace it. Printing both
+    // would put the title and a header-only table in the file twice.
+    const shell = out.blocks.filter((block) => block.kind !== 'table');
+    return {
+      id: i.newId(),
+      sectionId: null,
+      part: 'index',
+      startOnNewPage: false,
+      blocks: [...shell, ...(columns.length === 0 ? [] : [table(columns, rows)])],
+    };
+  };
+
+  const slotSection = (slot: Slot): DocSection | null => {
+    switch (slot.kind) {
+      case 'part':
+        if (slot.component === 'index') return null;
+        if (slot.component === 'memoOfParties' && !t.components.memoOfParties) return null;
+        return partSection(slot.part, slot.sectionId);
+      case 'model':
+        return modelSection(slot.section, slot.required);
+      case 'list_of_dates':
+        return listOfDatesSection();
+      case 'earlier_proceedings':
+        return wantsEarlierProceedings(m) ? partSection('earlier_proceedings', null) : null;
+      case 'alternative_remedy':
+        return wantsAlternativeRemedy(m) ? partSection('alternative_remedy', null) : null;
+    }
+  };
+
+  // Every section the index can list must carry a bookmark this file really places, and a part's own template lines
+  // carry none. The first block of a section that has none takes the section's start mark.
+  const withStartBookmark = (section: DocSection): DocSection => {
+    const at = section.blocks.findIndex((block) => block.kind !== 'pageBreak');
+    if (at < 0) return section;
+    const block = section.blocks[at];
+    if (block === undefined || block.kind === 'pageBreak' || block.bookmark !== null) return section;
+    const blocks = [...section.blocks];
+    blocks[at] = { ...block, bookmark: claimBookmark(`${section.sectionId ?? section.part ?? section.id}_start`) };
+    return { ...section, blocks };
+  };
+
+  // Anything the matter holds for this document that no slot prints would be dropped without a word, so it is
+  // reported. section_missing keeps its own meaning: a required section with nothing in it.
+  const printed = new Set<SectionId>();
+  for (const slot of slotsFor(i.document)) {
+    if (slot.kind === 'model') printed.add(slot.section);
+    else if (slot.kind === 'list_of_dates') printed.add('list_of_dates');
+    else if (slot.kind === 'part' && slot.sectionId !== null) printed.add(slot.sectionId);
+  }
+  for (const [key, draft] of Object.entries(m.sections)) {
+    if (draft === undefined || printed.has(key as SectionId)) continue;
+    const spec = SECTION_CATALOGUE.find((s) => s.id === key);
+    if (spec !== undefined && spec.document !== i.document) continue;   // the other document's sections are not this file's
+    const revision = revisionInForce(draft);
+    if (revision === null) continue;                                    // a pointer that names nothing is revision_missing
+    if (!revision.paragraphs.some((p) => p.text.trim() !== '')) continue;
+    warnings.push({ code: 'section_not_printed', detail: key });
+  }
+
+  const body: DocSection[] = [];
+  for (const slot of slotsFor(i.document)) {
+    const section = slotSection(slot);
+    if (section !== null) body.push(section);
+  }
+
+  const placedBody = body.map(withStartBookmark);
+  const index = indexSection(placedBody);
+  const sections: readonly DocSection[] = (index === null ? placedBody : [index, ...placedBody])
+    .map((section, at) => (at === 0 && !section.startOnNewPage ? { ...section, startOnNewPage: true } : section));
+
+  return {
+    kind: 'case-document',
+    version: 1,
+    document: i.document,
+    title: i.title,
+    templateId: t.id,
+    templateRevision: t.revision,
+    paperSize: i.paperSize,
+    sections,
+    bookmarks,
+    warnings,
+    builtAt: i.now,
+  };
+};

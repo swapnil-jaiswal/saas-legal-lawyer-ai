@@ -220,7 +220,8 @@ export function sentenceSpanForMarker(text: string, at: number): { from: number;
 }
 
 /** An ellipsis separates the segments of one continuous quotation. */
-const ELLIPSIS_PATTERN = /\.\.\.|\u2026/g
+// A single full stop right after the dots closes the words left out, so it belongs to the elision.
+const ELLIPSIS_PATTERN = /(?:\.\.\.|\u2026)(?:\.(?!\.))?/g
 
 /** Straight forms of the curly characters the normalisation folds together. */
 const FOLDED: Readonly<Record<string, string>> = {
@@ -285,8 +286,9 @@ function splitSegments(quote: string): QuoteSegment[] {
     const match = ELLIPSIS_PATTERN.exec(quote)
     const slice = quote.slice(from, match ? match.index : quote.length)
     const text = slice.trim()
-    if (text.length > 0) segments.push({ text, startInQuote: from + (slice.length - slice.trimStart().length) })
-    if (!match) return segments
+    if (/[^.\s]/u.test(text)) segments.push({ text, startInQuote: from + (slice.length - slice.trimStart().length) })
+    // Without a letter or a digit nothing is quoted: dots alone are never an exact quotation.
+    if (!match) return segments.some((segment) => /[\p{L}\p{N}]/u.test(segment.text)) ? segments : []
     from = match.index + match[0].length
   }
 }
@@ -309,10 +311,6 @@ export const compareQuotation: (quote: string, source: string) => QuotationCompa
   if (normalisedQuote.length === 0) return { exact: false, firstDifferenceAt: 0 }
   const segments = splitSegments(normalisedQuote)
   if (segments.length === 0) return { exact: false, firstDifferenceAt: 0 }
-  if (segments.length === 1) {
-    if (boundedIndex(normalisedSource, normalisedQuote, 0) >= 0) return { exact: true, firstDifferenceAt: null }
-    return { exact: false, firstDifferenceAt: longestOccurringPrefix(normalisedQuote, normalisedSource) }
-  }
   let cursor = 0
   for (const segment of segments) {
     const at = boundedIndex(normalisedSource, segment.text, cursor)

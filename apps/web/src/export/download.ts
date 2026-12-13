@@ -1,0 +1,42 @@
+// P4-WEB-DOWNLOAD: turns export bytes into a local file, and a title into a safe, sortable file name.
+// The work stays in the browser: nothing here calls the relay, and no title or file name reaches a log.
+import type { ExportFileNameFn, SaveFileFn } from '../contract45';
+
+const SUFFIX = '.docx';
+const MAX_BEFORE_SUFFIX = 80;                                   // characters the stem may use, suffix excluded
+const REFUSED = /[/\\:*?"<>|]/g;                                // characters a file system refuses
+const FALLBACK = 'draft';
+
+// Control characters (newline, tab, DEL) would reach the file system as surprises, so each becomes a space.
+const noControl = (s: string): string => Array.from(s, (c) => {
+  const code = c.charCodeAt(0);
+  return code < 32 || code === 127 ? ' ' : c;
+}).join('');
+
+// One pass keeps a name stable: refused characters and control characters become separators, runs of spaces and
+// separators collapse to one dash, and leading or trailing dashes and dots go (Windows trims dots, a leading dot hides).
+const safe = (s: string): string => noControl(s).replace(REFUSED, ' ').replace(/[.\s]+/g, ' ')
+  .trim().replace(/[ -]+/g, '-').replace(/^-+|-+$/g, '');
+
+// Cut to the room the date leaves, then drop a dash the cut may have left at the end.
+const fit = (s: string, room: number): string => (room > 0 ? s.slice(0, room).replace(/-+$/, '') : '');
+
+export const exportFileName: ExportFileNameFn = (title, document, date) => {
+  const day = safe(date);
+  const room = MAX_BEFORE_SUFFIX - (day.length + 1);
+  const fallback = safe(`${FALLBACK}-${document}`);
+  const base = fit(safe(title), room) || fit(fallback, room) || FALLBACK;
+  return `${base}${day ? `-${day}` : ''}${SUFFIX}`;
+};
+
+// A block is built, one click hands the bytes to the browser, and the object URL is revoked whatever the click does,
+// so a refused download cannot leak the URL. The file name rides on the click, never on a log line.
+export const saveFile: SaveFileFn = (i, d) => {
+  // A copy of the bytes: the Blob then owns a plain ArrayBuffer and no later edit of the source can change the file.
+  const url = d.createUrl(new Blob([new Uint8Array(i.bytes)], { type: i.mime }));
+  try {
+    d.click(url, i.fileName);
+  } finally {
+    d.revokeUrl(url);
+  }
+};

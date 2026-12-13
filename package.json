@@ -17,7 +17,8 @@
     "test": "vitest run --maxWorkers=2",
     "build": "node scripts/build-app.mjs web && node scripts/build-app.mjs relay",
     "e2e": "playwright test",
-    "privacy": "node scripts/privacy-check.mjs"
+    "privacy": "node scripts/privacy-check.mjs",
+    "release-check": "node scripts/release-check.mjs --build scripts/release-build.mjs --template packages/core/src/templateData/court-default.v1.json --samples samples/matters --expected samples/matters/expected"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

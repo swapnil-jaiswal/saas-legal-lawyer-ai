@@ -30,6 +30,11 @@ export interface Question { id: string; origin: QuestionOrigin; sectionId: Secti
 export type ContradictionKind = 'date_not_in_chronology' | 'party_role_mismatch' | 'annexure_unknown' | 'para_ref_unknown';
 export interface Contradiction { id: string; kind: ContradictionKind; sectionIds: SectionId[]; paragraphIds: string[]; message: string }
 export interface CauseTitle { petitioners: Party[]; respondents: Party[]; proforma: Party[] }   // layout belongs to stage 4
+// The values a court file needs that the draft itself does not hold. Every field is optional text, typed by the
+// advocate on the Entry tab; nothing here is filled in for them and nothing here ever leaves the browser. A field
+// left blank is printed in the file as a run of underscores to fill in by hand.
+export interface CaseDetails { court?: string; bench?: string; caseNumber?: string; advocateName?: string;
+  advocateEnrolment?: string; counselFor?: string; deponent?: string; place?: string; date?: string }
 export type MatterBodyV1 = {            // a type alias, not an interface, so it is assignable to DraftRecord.body
   templateId?: string; // absent selects the default template; paper choice stays in DraftMeta
   kind: 'matter'; version: 1; entryMode: 'interview' | 'full_form';
@@ -40,6 +45,7 @@ export type MatterBodyV1 = {            // a type alias, not an interface, so it
   sections: Partial<Record<SectionId, SectionDraft>>; questions: Question[];
   earlierProceedingRefs: string[];                    // allowed by the citation blocker (E17)
   authorities: AuthorityEntry[]; confirmations: CitationConfirmation[];   // stage 3
+  caseDetails?: CaseDetails;   // optional, so a matter saved before stage 4 opens unchanged and CONTRACT_VERSION stays
 };
 // Unmasked here; the browser masks it with maskDeep only via the shared outgoing body builder:
 export interface PromptMatter { parties: { name: string; role: PartyRole; description: string }[];
