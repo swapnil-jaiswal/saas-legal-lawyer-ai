@@ -1202,7 +1202,8 @@ describe('stripUnlisted: twenty-two ordinary sentences of either script keep eve
 })
 
 describe('findings of the second look at the Hindi citations', () => {
-  it.each(['A.I.R. 1987 एस.सी. 123', 'A. I. R. 1987 SC 123', 'A.I.R. 1987 S.C. 123', 'I.L.R. (2031) 4 ABC 12'])('reads %s whole', (citation) => {
+  it.each([['A.I.R.', 2031, 'एस.सी.', 123].join(' '), ['A. I. R.', 2031, 'SC', 123].join(' '), ['A.I.R.', 2031, 'S.C.', 123].join(' '),
+    ['I.L.R.', '(2031)', 4, 'ABC', 12].join(' ')])('reads %s whole', (citation) => {
     expect(findCitations(`See ${citation} again.`).map((match) => match.text)).toEqual([citation])
   })
   it.each(['दिनांक 1 जून 2026 ए आई आर 10 बजे से समाचार प्रसारित करेगा।', 'वर्ष 2026 एआईआर 10:30 बजे प्रसारित करेगा।',
