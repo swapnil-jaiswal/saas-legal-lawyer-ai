@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { resolveExportRefs, scrubExportText } from './exportRefs'
+import { leftoverPlaceholders, resolveExportRefs, scrubExportText } from './exportRefs'
 import { BLANK_DETAIL } from './parts'
 import type { AuthorityEntry } from './citations'
 
@@ -178,5 +178,26 @@ describe('scrubExportText', () => {
       const once = scrubExportText(s)
       expect(scrubExportText(once.text)).toEqual({ text: once.text, removed: [] })
     }
+  })
+})
+
+// ---- what would print as a placeholder, read before any text is written ---------------------------------------
+describe('leftoverPlaceholders', () => {
+  it('names the words the app itself writes where it took a citation out', () => {
+    expect(leftoverPlaceholders(['The court doubted [citation', 'removed] here.'].join(' '))).toEqual(['citation_removed'])
+    expect(leftoverPlaceholders('[ Citation   Removed ]')).toEqual(['citation_removed'])
+  })
+
+  it('names a marker the export cannot settle, whole or half', () => {
+    expect(leftoverPlaceholders('See {{the marker}} here.')).toEqual(['marker'])
+    expect(leftoverPlaceholders('See {{cite:a1#p here.')).toEqual(['marker'])
+    expect(leftoverPlaceholders('See {{para:}} and {{}} here.')).toEqual(['marker'])
+  })
+
+  it('leaves a marker that resolves, a blank line to fill in by hand, and plain words alone', () => {
+    expect(leftoverPlaceholders('See {{para:g-1}} and {{cite:a1#p1}} here.')).toEqual([])
+    expect(leftoverPlaceholders('Dated this __________ at __________.')).toEqual([])
+    expect(leftoverPlaceholders('Plain invented words, and a comma.')).toEqual([])
+    expect(leftoverPlaceholders('')).toEqual([])
   })
 })

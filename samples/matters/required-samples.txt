@@ -1,0 +1,6 @@
+# The samples a release must keep. Every name here needs its <name>.json in this folder, and every matter in this
+# folder has to be named here, so a release cannot lose an input and still pass on the goldens that are left behind.
+clean
+full
+missing-annexure
+unknown-template

@@ -253,7 +253,7 @@ export interface SectionsScreenProps { catalogue: readonly SectionSpec[]; docume
   baseParagraphs(a: C.CiteOccurrence): string[]; busy: M.SectionId | null; error: string | null; onGenerate(id: M.ModelSectionId): void;
   onRevise(id: M.ModelSectionId, instruction: string): void; onSelectRevision(id: M.SectionId, rev: number): void;
   onApprove(id: M.SectionId): void; onAnalyzeContradictions(): void;
-  onSetBasis(sectionId: M.SectionId, paragraphId: string, b: M.Basis): void }
+  onSetBasis(sectionId: M.SectionId, paragraphId: string | null, b: M.Basis): void }   // null: every paragraph with no basis yet
 export interface QuestionsPanelProps { questions: M.Question[]; contradictions: M.Contradiction[]; limit: { total: number; warnRemaining: number } | null;
   onAnswer(id: string, answer: string): void; onDismiss(id: string): void }
 export interface AuthoritiesPanelProps { entries: C.AuthorityEntry[]; attribution: IkAttribution | null;

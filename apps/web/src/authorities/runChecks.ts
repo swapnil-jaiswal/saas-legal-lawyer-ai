@@ -10,13 +10,17 @@
 // same text `mark` hashed, so a passage across a line break is not called changed. A passage
 // the service does not allow to be cached or sent to the model is treated as not permitted:
 // the document's permissions are read from the fetched reply and kept with the cached document.
-// Every follow-on request waits for deps.signal: once the workspace has closed, nothing more is
-// read or sent, and no result is written anywhere.
+// The text checked is the core's revisionInForce, never a search of this file's own, so the checks
+// read exactly the revision the screen and the export gate read. A support answer counts only when
+// it answers this task, for this request, and was not cut off. Every follow-on request waits for
+// deps.signal: once the workspace has closed, nothing more is read or sent, and no result is written
+// anywhere.
 
 import type { IkDocMeta, SupportCheckRequest } from '@arzi/core/api';
 import { contextText } from '@arzi/core/checks';
 import type { AuthorityEntry, CitationCheck, CiteOccurrence, QuotationCheck, SupportCheck } from '@arzi/core/citations';
 import type * as M from '@arzi/core/matter';
+import { revisionInForce } from '@arzi/core/sections';
 import type { RunChecks } from '../contract';
 import { envelope, permissionsOf, readEnvelope } from './docPermissions';
 import type { DocPermissions } from './docPermissions';
@@ -38,13 +42,17 @@ const NEVER_CHECKED = 'not_checked' as const;
 const NO_MODEL_PERMISSION = 'The service permissions do not allow sending this passage to the model, so support was not checked.';
 const BODY_REFUSED = 'The claim could not be prepared to send, so support was not checked.';
 const CHANGED_PASSAGE = 'The passage has changed since it was marked, so support was not checked.';
+/** An answer that does not belong to this check, or that was cut off, leaves the row unchecked with a retry. */
+const CUT_OFF_ANSWER = 'The answer was cut off before it was complete, so support was not checked. Check support again.';
+const OTHER_ANSWER = 'The answer did not belong to this check, so support was not checked. Check support again.';
 
 /** The current revision of every section, in the order the matter holds its sections. */
 const currentParagraphs = (matter: M.MatterBodyV1): M.Paragraph[] => {
   const paragraphs: M.Paragraph[] = [];
   for (const draft of Object.values(matter.sections)) {
-    if (!draft) continue;
-    const revision = draft.revisions.find((r) => r.rev === draft.currentRev) ?? draft.revisions[draft.revisions.length - 1];
+    // The core's own selector, so a legacy draft that stores two revisions with the same number is read the
+    // same way here as it is by the screen, the export gate and the printed document.
+    const revision = revisionInForce(draft);
     if (revision) paragraphs.push(...revision.paragraphs);
   }
   return paragraphs;
@@ -208,6 +216,14 @@ export const runChecks: RunChecks = async (input, deps) => {
         if (stopped()) return rows;
         if (!answer.ok) {
           supportOutcome = 'lookup_failed';
+        } else if (answer.data.truncated !== false) {
+          // A reply that was cut off has no verdict to trust, and it is refused before anything parses it.
+          supportOutcome = 'lookup_failed';
+          supportReason = CUT_OFF_ANSWER;
+        } else if (answer.data.task !== request.task || answer.data.requestId !== request.requestId) {
+          // An answer to another request says nothing about this claim, whatever it holds.
+          supportOutcome = 'lookup_failed';
+          supportReason = OTHER_ANSWER;
         } else {
           const output = deps.core.parseSupportOutput(answer.data.output);
           if (output) {

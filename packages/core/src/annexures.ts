@@ -1,10 +1,12 @@
-// P4-CORE-ANNEX: check the annexures before download.
-// Pure TypeScript: no I/O, no clock, no ids. Every label is built from template.annexures through the formatter the
-// caller passes in, so no court's naming is written here.
+// P4-CORE-ANNEX: check the annexures before download, and the one rule that labels them.
+// Pure TypeScript: no I/O, no clock, no ids. Every label is built from the template by the label maker the caller
+// passes in, so no court's naming is written here.
 import type * as E from './export'
 import type { CourtTemplateV1 } from './courtFormat'
 import type * as M from './matter'
 import type { CheckAnnexuresFn } from './signatures45'
+import { SECTION_CATALOGUE } from './sections'
+import { asRead, printedTexts, readings } from './printedTexts'
 
 // The one placeholder a label pattern may hold.
 const SLOT = '{n}'
@@ -15,17 +17,406 @@ const LABEL_SCAN_TO = 500
 
 const escapeRegex = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
-// A pattern such as "<word> <word> {n}" becomes a matcher over the labels the formatter builds. Longest labels come
-// first and each must sit on a word boundary, so label 1 is never read out of label 11.
-const referenceMatcher = (pattern: string, labelOf: (n: number) => string): RegExp | null => {
-  const labels: string[] = []
+// White space of any kind, a line break and letter case between the words of a label do not matter, so a label is read
+// the way the file prints it (asRead) and in lower case, and each gap between its words matches any run of white space.
+const labelWords = (label: string): string[] =>
+  asRead(label).trim().toLowerCase().split(' ').filter((word) => word !== '')
+
+// What may stand between two words of a label: white space, a colon, a hyphen or a dash, a slash, an opening bracket or
+// a quotation mark, in any mix ("Annexure-1", "Annexure : 1", "Annexure 'A'"), but never a possessive. It may be missing after a full stop and before a digit ("Annexure No.1"), and nowhere else, so a
+// letter label is never read out of a longer word. A full stop of its own ends a sentence and is never a gap.
+const DASHES = '\\-\\u2010-\\u2015'
+const QUOTES = '\'"\\u2018\\u2019\\u201C\\u201D'
+const BETWEEN = `[\\s\\u0085\\u180E:/(\\[${QUOTES}${DASHES}]`
+const GAP = `(?:(?!['\\u2019]s(?![\\w]))${BETWEEN}+|(?<=\\.)|(?=\\d))`
+// One spelling for every way a label is written: only its letters and digits.
+const labelKey = (text: string): string => text.replace(/[^\p{L}\p{M}\p{N}]+/gu, '')
+// A word of a label as it may be written: its full stop and its hyphen may be left out.
+const wordPattern = (word: string): string => escapeRegex(word).replace(/\\\./g, '\\.?').replace(/-/g, `${BETWEEN}*`)
+const BEFORE_LABEL = '(?<![\\w])'
+// A label sits in a text only as a whole: number 1 is never read out of number 11, out of "1A", out of "1/2" or of "1.2".
+const AFTER_LABEL = '(?![\\w]|[-./][\\w])'
+
+// The labels the template builds, as one matcher over the texts and the label each way of writing it belongs to. Longest
+// first, so label 1 is never read out of label 11.
+interface LabelScan { matcher: RegExp; labelOfText: ReadonlyMap<string, string>; lists: ListScan | null }
+
+const labelScan = (labelOf: (n: number) => string): LabelScan | null => {
+  const forms: { length: number; pattern: string }[] = []
+  const labelOfText = new Map<string, string>()
+  for (let n = 1; n <= LABEL_SCAN_TO; n += 1) {
+    const parts = labelWords(labelOf(n))
+    if (parts.length === 0) continue
+    const read = labelKey(parts.join(''))
+    // "Annexure No" is the start of a number in words, not the annexure a letter style would call NO.
+    if (read === '' || parts.at(-1) === 'no' || labelOfText.has(read)) continue
+    labelOfText.set(read, labelOf(n))
+    forms.push({ length: parts.join('').length, pattern: parts.map(wordPattern).join(GAP) })
+  }
+  if (forms.length === 0) return null
+  forms.sort((a, b) => b.length - a.length)
+  return { matcher: new RegExp(`${BEFORE_LABEL}(?:${forms.map((form) => form.pattern).join('|')})${AFTER_LABEL}`, 'g'),
+    labelOfText, lists: listScan(labelOf) }
+}
+
+// Several annexures named at once: "Annexures P-1 and P-2", "Annexure Nos. 1, 2 and 4", "Annexures 1 to 3". The words
+// before the number may stand in the plural; the numbers follow one another with a comma, a joining word or a range.
+interface ListScan { head: RegExp; item: RegExp; full: ReadonlyMap<string, number>; bare: ReadonlyMap<string, number>;
+  /** Writes every spelling of the letters before a number ("P 1", "P1") the way the template writes them. */
+  prefixed: (read: string) => string;
+  labelOf: (n: number) => string }
+
+// How far one list of numbers is followed, in characters.
+const LIST_REACH = 4000
+const NUMBER_WORD = /^nos?\.?$/
+const LIST_JOIN = /^\s*(,\s*(?:and|or|&)|,|&|and(?=\s)|or(?=\s)|to(?=\s)|-|\u2013|\u2014)\s*/u
+
+const listScan = (labelOf: (n: number) => string): ListScan | null => {
+  const words = labelWords(labelOf(1))
+  const second = labelWords(labelOf(2))
+  const before = words.slice(0, -1)
+  const first = words.at(-1) ?? ''
+  const next = second.at(-1) ?? ''
+  if (before.length === 0 || before.join(' ') !== second.slice(0, -1).join(' ')) return null
+  // What every number of this template starts with, such as the "p-" of "p-1".
+  let shared = 0
+  while (shared < first.length - 1 && shared < next.length - 1 && first[shared] === next[shared]) shared += 1
+  const full = new Map<string, number>()
+  const bare = new Map<string, number>()
+  for (let n = 1; n <= LABEL_SCAN_TO; n += 1) {
+    const tail = labelWords(labelOf(n)).at(-1) ?? ''
+    if (!full.has(tail)) full.set(tail, n)
+    const closed = tail.replace(/-/g, '')
+    if (!full.has(closed)) full.set(closed, n)
+    if (!bare.has(tail.slice(shared))) bare.set(tail.slice(shared), n)
+  }
+  // A full stop after an ordinary word ends a sentence; it belongs to the label only after a short form.
+  const word = (w: string): string =>
+    `${escapeRegex(w.replace(/\.$/, ''))}(s?)${w.endsWith('.') || NUMBER_WORD.test(w) ? '\\.?' : ''}`
+  // "No." may be written or left out before a number in digits, whatever the template prints.
+  const named = before.filter((w) => !NUMBER_WORD.test(w))
+  const numbered = /\d/.test(first) && named.length > 0
+  const heads = named.length === 0 ? `${before.map(word).join(GAP)}${GAP}`
+    : `${named.map(word).join(GAP)}${GAP}(?:no(s?)\\.${numbered ? '?' : ''}${GAP})?`
+  // A later item may repeat the words of the label, or only its "No.".
+  const again = `(?:${heads.replace(/\(s\?\)/g, 's?')}|no(?:s?)\\.${GAP}|${numbered ? `nos?\\.?${GAP}` : '(?!)'})?`
+  const prefix = first.slice(0, shared)
+  const letters = prefix.replace(/[^\p{L}]+$/u, '')
+  const spelled = numbered && /^\p{L}+$/u.test(letters) ? new RegExp(`${BEFORE_LABEL}${letters}${BETWEEN}*(?=\\d)`, 'gu') : null
+  return { prefixed: (read) => (spelled === null ? read : read.replace(spelled, prefix)),
+    head: new RegExp(`${BEFORE_LABEL}${heads}`, 'g'),
+    item: new RegExp(`^[(\\[${QUOTES}]*${again}[(\\[${QUOTES}]*([^\\s,;:&()\u2013\u2014]+)[)\\]${QUOTES}]*`, 'u'), full, bare, labelOf }
+}
+
+const listedLabels = (text: string, scan: ListScan): string[] => {
+  const out: string[] = []
+  const read = scan.prefixed(text)
+  scan.head.lastIndex = 0
+  for (const match of read.matchAll(scan.head)) {
+    const plural = match.slice(1).some((ending) => ending === 's')
+    const from0 = match.index + match[0].length
+    let rest = read.slice(from0, from0 + LIST_REACH)
+    let previous: number | null = null
+    let range = false
+    let opening = true
+    for (;;) {
+      const item = scan.item.exec(rest)
+      if (item === null) break
+      const token = (item[1] ?? '').replace(/[.'"\u2019\u201D\]]+$/u, '')
+      // "1-3" is one token: a range of two numbers, unless the whole token is a number of this template.
+      const pair = /^(.*?\d)-(.+)$/.exec(token) ?? /^(.+?)-([^-]+)$/.exec(token)
+      const numberOf = (text: string): number | undefined => scan.full.get(text) ?? (plural || opening || range ? scan.bare.get(text) : undefined)
+      const whole = numberOf(token)
+      const from = whole ?? (pair === null ? undefined : numberOf(pair[1] ?? ''))
+      const to = whole ?? (pair === null ? undefined : numberOf(pair[2] ?? '') ?? scan.bare.get(pair[2] ?? ''))
+      if (from === undefined || to === undefined) break
+      const start: number = range && previous !== null && previous < from ? previous : from
+      for (let n = start; n <= Math.max(from, to); n += 1) out.push(scan.labelOf(n))
+      previous = to
+      opening = false
+      rest = rest.slice(item[0].length)
+      const join = LIST_JOIN.exec(rest)
+      if (join === null) break
+      range = /^(?:to|-|\u2013|\u2014)$/u.test((join[1] ?? '').trim())
+      rest = rest.slice(join[0].length)
+    }
+  }
+  return out
+}
+
+// True when a text speaks of an annexure at all, in the template's own word, a usual short form or a usual misspelling,
+// so the place can be shown to the advocate even when its number could not be read. No number depends on it.
+const annexureWord = (labelOf: (n: number) => string): RegExp => {
+  const own = (labelWords(labelOf(1))[0] ?? '').replace(/[^\p{L}\p{M}]+/gu, '')
+  const words = ['ann?e?x(?:t?ure?s?|es|s)?', 'ann\\.?(?=\\s*(?:no|\\d))', 'अनुलग्नक', ...(own.length > 1 ? [`${own}s?`] : [])]
+  return new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])(?:${words.join('|')})(?![\\p{L}\\p{M}])`, 'u')
+}
+
+// Every label one text names, once each, in the order they are read.
+const labelsIn = (text: string, scan: LabelScan): string[] => {
+  const found = new Set<string>()
+  for (const reading of readings(text)) {
+    const read = reading.toLowerCase().replace(/[\u2010\u2011]/g, '-')
+    scan.matcher.lastIndex = 0
+    for (const match of read.matchAll(scan.matcher)) {
+      const label = scan.labelOfText.get(labelKey(match[0]))
+      if (label !== undefined) found.add(label)
+    }
+    if (scan.lists !== null) for (const label of listedLabels(read, scan.lists)) found.add(label)
+  }
+  return [...found]
+}
+
+// The labels the template builds, numbered from 1 to the scan limit. The caller owns the template and the formatter,
+// so this file still names no court.
+export const annexureLabelMaker = <S>(pattern: string, format: (n: number, style: S) => string,
+  style: S): ((n: number) => string) => (n: number) => pattern.split(SLOT).join(format(n, style))
+
+// One text that names an annexure, with the place the advocate finds it at. The place is plain words for every kind of
+// text ("List of dates, row 2"); sectionId and paragraphId say the same place to the code, and sectionId is null where
+// the place is not a paragraph of the body (the annexure list, the case details, a written answer).
+interface ReferenceText { text: string; place: string; sectionId: M.SectionId | null; paragraphId: string }
+
+// A place in a text in force that names an annexure. One place counts once per label. An empty label: the text speaks of
+// an annexure, and its number could not be read.
+export interface AnnexureReference { label: string; place: string; sectionId: M.SectionId | null; paragraphId: string }
+
+const SECTION_IDS = new Set<string>(SECTION_CATALOGUE.map((spec) => spec.id))
+const asSectionId = (id: string): M.SectionId | null => (SECTION_IDS.has(id) ? id as M.SectionId : null)
+
+// The label the index or the list of dates prints for one annexure, read from the list itself: the row's own business,
+// never a reference to it.
+const labelOfAnnexure = (m: M.MatterBodyV1, id: string | null): string =>
+  id === null ? '' : m.annexures.find((annexure) => annexure.id === id)?.label ?? ''
+
+// The one text of a row that is the label the row prints in its own column, or -1 when the row prints no own label.
+// The index prints its own label first and a row of the list of dates prints it last, in the order printedTexts reads
+// them. Neither column is a text that names another annexure's number, so neither is a reference.
+const ownLabelPlace = (m: M.MatterBodyV1, sectionId: string, itemId: string, texts: readonly string[]): number => {
+  if (sectionId === 'index') {
+    const label = labelOfAnnexure(m, itemId)
+    return label !== '' && texts[0] === label ? 0 : -1
+  }
+  if (sectionId === 'list_of_dates') {
+    const entry = m.chronology.find((row) => row.id === itemId)
+    const label = labelOfAnnexure(m, entry?.annexureId ?? null)
+    const last = texts.length - 1
+    return label !== '' && texts[last] === label ? last : -1
+  }
+  return -1
+}
+
+// The texts one document prints, in the order it prints them, with each row's own label column left out. Every
+// component is read as printed: the one list must not depend on which template a caller happens to hold, and a number
+// kept one time too many never changes a document behind a sentence.
+const printedReferences = (m: M.MatterBodyV1, document: M.DocumentId): ReferenceText[] => {
+  const rows = new Map<string, { place: string; sectionId: string; itemId: string; texts: string[] }>()
+  const order: string[] = []
+  for (const printed of printedTexts(m, document, null)) {
+    const key = `${printed.sectionId}\u0000${printed.itemId}`
+    const row = rows.get(key)
+    if (row === undefined) {
+      rows.set(key, { place: printed.place, sectionId: printed.sectionId, itemId: printed.itemId, texts: [printed.text] })
+      order.push(key)
+    } else {
+      row.texts.push(printed.text)
+    }
+  }
+  const out: ReferenceText[] = []
+  for (const key of order) {
+    const row = rows.get(key)
+    if (row === undefined) continue
+    const own = ownLabelPlace(m, row.sectionId, row.itemId, row.texts)
+    row.texts.forEach((text, at) => {
+      if (at === own) return
+      out.push({ text, place: row.place, sectionId: asSectionId(row.sectionId), paragraphId: row.itemId })
+    })
+  }
+  return out
+}
+
+// The place each written answer is shown at, in the interview's own words.
+const ANSWER_PLACES: Readonly<Record<M.InterviewKey, string>> = {
+  territorial_jurisdiction: 'Territorial jurisdiction, written answer',
+  maintainability_alternative_remedy: 'Maintainability and alternative remedy, written answer',
+  delay: 'Delay, written answer',
+  earlier_proceedings: 'Earlier proceedings, written answer',
+  necessary_parties: 'Necessary parties, written answer',
+  urgency: 'Urgency, written answer',
+  deponent_authority: "Deponent's authority, written answer",
+}
+
+// The texts the advocate typed that a draft later repeats: a section drafted from one of them prints the number it
+// names, so the annexure behind that number must not change while the text holds it.
+const typedReferences = (m: M.MatterBodyV1): ReferenceText[] => {
+  const out: ReferenceText[] = []
+  m.facts.forEach((fact, at) => out.push({ text: fact.text, place: `Facts, row ${String(at + 1)}`,
+    sectionId: 'facts', paragraphId: fact.id }))
+  if (m.bareFacts.trim() !== '') {
+    out.push({ text: m.bareFacts, place: 'Bare facts, typed text', sectionId: 'facts', paragraphId: 'bare_facts' })
+  }
+  if (m.impugnedOrder !== null && m.impugnedOrder.text.trim() !== '') {
+    out.push({ text: m.impugnedOrder.text, place: 'Impugned order, typed text', sectionId: 'facts', paragraphId: 'impugned_order' })
+  }
+  if (m.reliefSought.trim() !== '') {
+    out.push({ text: m.reliefSought, place: 'Relief sought, typed text', sectionId: 'prayer', paragraphId: 'relief_sought' })
+  }
+  if (m.stay.interimRelief.trim() !== '') {
+    out.push({ text: m.stay.interimRelief, place: 'Interim relief, typed text', sectionId: 'stay_application',
+      paragraphId: 'interim_relief' })
+  }
+  for (const answer of m.interview) {
+    if (answer.notApplicable || answer.answer.trim() === '') continue
+    out.push({ text: answer.answer, place: ANSWER_PLACES[answer.key], sectionId: null, paragraphId: answer.key })
+  }
+  const answered = m.questions.filter((question) => question.status === 'answered' && question.answer !== null)
+  answered.forEach((question, at) => {
+    const row = String(at + 1)
+    if (question.text.trim() !== '') {
+      out.push({ text: question.text, place: `Answered questions, row ${row}, question`, sectionId: null,
+        paragraphId: `${question.id}-question` })
+    }
+    out.push({ text: question.answer ?? '', place: `Answered questions, row ${row}, answer`, sectionId: null,
+      paragraphId: question.id })
+  })
+  return out
+}
+
+// The scan every caller shares: every text the two documents print, and every text the advocate typed that a draft
+// repeats, read the way the file prints them. The list, the numbering, the import of a PDF and the check all read this
+// one list, so no place can number an annexure differently.
+export const annexureReferences = (m: M.MatterBodyV1, labelOf: (n: number) => string): AnnexureReference[] => {
+  const scan = labelScan(labelOf)
+  const references: AnnexureReference[] = []
+  if (scan === null) return references
+  const texts = [...printedReferences(m, 'petition'), ...printedReferences(m, 'stay'), ...typedReferences(m)]
+  const seen = new Set<string>()
+  const word = annexureWord(labelOf)
+  for (const text of texts) {
+    const labels = labelsIn(text.text, scan)
+    if (labels.length === 0 && readings(text.text).some((reading) => word.test(reading.toLowerCase()))) labels.push('')
+    for (const label of labels) {
+      const key = `${label}\u0000${text.place}\u0000${text.paragraphId}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      references.push({ label, place: text.place, sectionId: text.sectionId, paragraphId: text.paragraphId })
+    }
+  }
+  return references
+}
+
+// What the list needs to know after the rule has run: the labels in force, the places that refer to a label, whether
+// the labels differ from the list order, and the number a new annexure must take.
+export interface AnnexureNumbering {
+  annexures: M.Annexure[]
+  references: readonly AnnexureReference[]
+  referencedLabels: readonly string[]
+  labelsInForce: boolean
+  differs: boolean
+  nextNumber: number
+}
+
+/** The highest number a list carries. The matter keeps the highest one ever used, so a removed number never comes back. */
+export const highestNumber = (annexures: readonly M.Annexure[], labelOf: (n: number) => string): number => {
+  const numbers = numbersByLabel(labelOf)
+  return annexures.reduce((highest, annexure) => Math.max(highest, numbers.get(annexure.label) ?? 0), 0)
+}
+
+// The numbers the template's labels carry, so a stored label can be read back as the number it was written with.
+const numbersByLabel = (labelOf: (n: number) => string): Map<string, number> => {
+  const numbers = new Map<string, number>()
   for (let n = 1; n <= LABEL_SCAN_TO; n += 1) {
     const label = labelOf(n)
-    if (label.length > 0 && !labels.includes(label)) labels.push(label)
+    if (label.length > 0 && !numbers.has(label)) numbers.set(label, n)
   }
-  if (labels.length === 0) return null
-  labels.sort((a, b) => b.length - a.length)
-  return new RegExp(`(?<![\\w])(${labels.map(escapeRegex).join('|')})(?![\\w])`, 'g')
+  return numbers
+}
+
+// The one rule every caller uses.
+// A label that exists stays with its annexure, whatever the texts say: a move changes the order of the list and of the
+// index, never a number, and removing one leaves a gap. No reader finds every way a text can name an annexure, so no
+// number may depend on what was found. Only the advocate's own second press (renumberInOrder) changes a number. A new
+// annexure takes the next number that was never used: not in the list, not in a text that was read, and not by an
+// annexure that was removed since (`used`, kept in the matter), because a text nobody could read may still name it.
+export const numberAnnexures = (annexures: readonly M.Annexure[], references: readonly AnnexureReference[],
+  labelOf: (n: number) => string, used = 0): AnnexureNumbering => {
+  const referencedLabels: string[] = []
+  for (const reference of references) {
+    if (reference.label !== '' && !referencedLabels.includes(reference.label)) referencedLabels.push(reference.label)
+  }
+  const labelsInForce = references.length > 0
+
+  const numbers = numbersByLabel(labelOf)
+  let highest = used
+  const note = (label: string): void => {
+    const n = numbers.get(label)
+    if (n !== undefined && n > highest) highest = n
+  }
+  // A number a sentence names is used even when no row carries it yet.
+  for (const label of referencedLabels) note(label)
+
+  const keep: boolean[] = []
+  const taken = new Set<string>()
+  for (const annexure of annexures) {
+    const label = annexure.label
+    const known = label !== '' && !taken.has(label)
+    if (known) {
+      taken.add(label)
+      note(label)
+    }
+    keep.push(known)
+  }
+
+  const resolved = annexures.map((annexure, index) => {
+    if (keep[index] === true) return { ...annexure, label: annexure.label }
+    highest += 1
+    return { ...annexure, label: labelOf(highest) }
+  })
+
+  return {
+    annexures: resolved, references, referencedLabels, labelsInForce,
+    differs: resolved.some((annexure, index) => annexure.label !== labelOf(index + 1)),
+    nextNumber: highest + 1,
+  }
+}
+
+// The list as the screen shows it and the file prints it. Stored labels are shown as they are, also when the last text
+// that referred to them is gone: they change only when the list itself is changed. Only a list with a missing or a
+// repeated label is completed here.
+export const annexuresToRead = (annexures: M.Annexure[], references: readonly AnnexureReference[],
+  labelOf: (n: number) => string, used = 0): M.Annexure[] => {
+  const labels = new Set(annexures.map((annexure) => annexure.label))
+  return labels.size === annexures.length && !labels.has('')
+    ? annexures
+    : numberAnnexures(annexures, references, labelOf, used).annexures
+}
+
+// The advocate's second press: number the list in this order again. Every number whose annexure changes is named, so
+// the caller can point at the sentences that must be corrected.
+export interface AnnexureRenumbering {
+  annexures: M.Annexure[]
+  changed: readonly { label: string; wasId: string | null; nowId: string | null }[]
+}
+
+export const renumberInOrder = (annexures: readonly M.Annexure[],
+  labelOf: (n: number) => string): AnnexureRenumbering => {
+  const ownerBefore = new Map<string, string>()
+  for (const annexure of annexures) if (annexure.label !== '' && !ownerBefore.has(annexure.label)) ownerBefore.set(annexure.label, annexure.id)
+  const resolved = annexures.map((annexure, index) => ({ ...annexure, label: labelOf(index + 1) }))
+  const ownerAfter = new Map<string, string>()
+  for (const annexure of resolved) if (!ownerAfter.has(annexure.label)) ownerAfter.set(annexure.label, annexure.id)
+
+  const numbers = numbersByLabel(labelOf)
+  const labels = [...new Set([...ownerBefore.keys(), ...ownerAfter.keys()])]
+  const rank = (label: string): number => numbers.get(label) ?? Number.MAX_SAFE_INTEGER
+  labels.sort((a, b) => rank(a) - rank(b))
+  const changed: { label: string; wasId: string | null; nowId: string | null }[] = []
+  for (const label of labels) {
+    const wasId = ownerBefore.get(label) ?? null
+    const nowId = ownerAfter.get(label) ?? null
+    if (wasId !== nowId) changed.push({ label, wasId, nowId })
+  }
+  return { annexures: resolved, changed }
 }
 
 const queryFor = (status: E.AnnexureStatus, label: string): string | null => {
@@ -45,30 +436,22 @@ const queryFor = (status: E.AnnexureStatus, label: string): string | null => {
 
 export const checkAnnexures: CheckAnnexuresFn = (m: M.MatterBodyV1, t: CourtTemplateV1, format) => {
   const { labelPattern, style } = t.annexures
-  const labelOf = (n: number): string => labelPattern.split(SLOT).join(format(n, style))
-  const matcher = referenceMatcher(labelPattern, labelOf)
+  const labelOf = annexureLabelMaker(labelPattern, format, style)
 
-  // Labels referred to by the current revision of each section, in the order they first appear.
-  const references = new Map<string, E.AnnexureReportItem['referencedIn']>()
-  if (matcher) {
-    for (const section of Object.values(m.sections)) {
-      if (!section) continue
-      const current: M.SectionRevision | undefined = section.revisions.find((r) => r.rev === section.currentRev)
-      if (!current) continue
-      for (const paragraph of current.paragraphs) {
-        const seen = new Set<string>()
-        for (const match of paragraph.text.matchAll(matcher)) {
-          const label = match[1]
-          if (label === undefined || seen.has(label)) continue
-          seen.add(label)
-          const found = references.get(label)
-          const where = { sectionId: section.sectionId, paragraphId: paragraph.id }
-          if (found) found.push(where)
-          else references.set(label, [where])
-        }
-      }
-    }
+  // Every place any text of the matter names a label, in the order the texts are read: the drafted sections, the list
+  // of dates, the annexure list and the texts the advocate typed.
+  const places = new Map<string, AnnexureReference[]>()
+  for (const reference of annexureReferences(m, labelOf)) {
+    if (reference.label === '') continue
+    const found = places.get(reference.label)
+    if (found === undefined) places.set(reference.label, [reference])
+    else found.push(reference)
   }
+  // The report points at a section and a paragraph; a place outside the body is still counted as a place that names the
+  // label, and the plain words of its place are shown by the list, so it adds no pointer here.
+  const pointers = (named: readonly AnnexureReference[]): E.AnnexureReportItem['referencedIn'] =>
+    named.flatMap((reference) => reference.sectionId === null ? []
+      : [{ sectionId: reference.sectionId, paragraphId: reference.paragraphId }])
 
   const listedByLabel = new Map<string, M.Annexure>()
   for (const annexure of m.annexures) if (!listedByLabel.has(annexure.label)) listedByLabel.set(annexure.label, annexure)
@@ -76,19 +459,20 @@ export const checkAnnexures: CheckAnnexuresFn = (m: M.MatterBodyV1, t: CourtTemp
   const items: E.AnnexureReportItem[] = []
   for (const annexure of m.annexures) {
     if (listedByLabel.get(annexure.label) !== annexure) continue
-    const referencedIn = references.get(annexure.label) ?? []
+    const named = places.get(annexure.label) ?? []
     const status: E.AnnexureStatus = !annexure.attached
       ? 'not_attached'
       : annexure.scanned
         ? 'scanned_not_read'
-        : referencedIn.length === 0
+        : named.length === 0
           ? 'listed_not_referenced'
           : 'attached'
-    items.push({ annexureId: annexure.id, label: annexure.label, status, referencedIn: [...referencedIn], query: queryFor(status, annexure.label) })
+    items.push({ annexureId: annexure.id, label: annexure.label, status, referencedIn: pointers(named),
+      query: queryFor(status, annexure.label) })
   }
-  for (const [label, referencedIn] of references) {
+  for (const [label, named] of places) {
     if (listedByLabel.has(label)) continue
-    items.push({ annexureId: null, label, status: 'referenced_not_listed', referencedIn: [...referencedIn],
+    items.push({ annexureId: null, label, status: 'referenced_not_listed', referencedIn: pointers(named),
       query: queryFor('referenced_not_listed', label) })
   }
 

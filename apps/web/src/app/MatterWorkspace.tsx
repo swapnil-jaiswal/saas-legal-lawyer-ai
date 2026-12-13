@@ -30,7 +30,8 @@ import { DEFAULT_TEMPLATE, type CourtTemplate } from '@arzi/core/template';
 import { SECTION_CATALOGUE, appendRevision, buildSectionRequest, numberingInput } from '@arzi/core/sections';
 import { formatNumber, numberGroups, resolveCrossRefLabels } from '@arzi/core/numbering';
 import { findContradictions } from '@arzi/core/consistency';
-import { answerQuestion, labelAnnexures, markStale } from '@arzi/core/matterOps';
+import { answerQuestion, markStale } from '@arzi/core/matterOps';
+import { annexureLabelMaker, annexureReferences, annexuresToRead, highestNumber, numberAnnexures } from '@arzi/core/annexures';
 import { buildMaskMapFromParties, findUnmasked, maskDeep, previewMask, suggestNames, unmaskDeep, visibleNameParts } from '@arzi/core/masking';
 import { messageFor } from '@arzi/core/messages';
 import type { ImportResult } from '@arzi/core/export';
@@ -301,11 +302,8 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     onUnreadable(unreadable);
   }, [unreadable, onUnreadable]);
 
-  // A model answer changes the body only while this workspace is still open and still on its own account.
-  const applyToNewest = useCallback((change: (current: MatterBodyV1) => MatterBodyV1): void => {
-    if (binding.token() === null) return;
-    autosave.editWith(change);
-  }, [autosave, binding]);
+  // A model answer changes the body only while this workspace is still open and still on its own account: the drafting
+  // hook writes through editLine below, which is the same rule for the same reason.
 
   // The drafting hook reads passage text from the authorities hook and the authorities hook
   // needs none of the drafting state, so a ref carries the lookup without a second fetch.
@@ -322,7 +320,10 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     deps: { build: buildOutgoing, now, newId },
     passageText: (authorityId, passageId) => passageLookup.current?.passageFor(authorityId, passageId) ?? null,
     passageState: (authorityId, passageId) => passageLookup.current?.passageStateOf(authorityId, passageId) ?? 'unread',
-    editWith: applyToNewest,
+    // The version whose words are on screen is the one an answer is written into, and a body for this workspace may
+    // only be written while its own account still holds the token.
+    currentLine: () => autosave.currentLine(),
+    editLine: async (line, change) => (binding.token() === null ? 'gone' : autosave.editLine(line, change)),
     refreshMe: onRelayCall,
     signal,
   });
@@ -389,8 +390,22 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     refreshSendPreview();
   }, [matter, refreshSendPreview]);
 
-  const labelledAnnexures = useMemo(() => labelAnnexures(matter.annexures, template, formatNumber),
-    [matter.annexures, template]);
+  // One rule labels an annexure everywhere: the same function the list uses, over every text the two documents print
+  // and every text the advocate typed. While no text refers to a label, the list is numbered in its order; once one
+  // does, a label stays with its annexure, so a move changes the order of the list and of the index and never a number.
+  const annexureLabelOf = useMemo(
+    () => annexureLabelMaker(template.annexure.pattern, formatNumber, template.annexure.style),
+    [template],
+  );
+  const annexureRefs = useMemo(() => annexureReferences(matter, annexureLabelOf),
+    [matter, annexureLabelOf]);
+  // Every number this matter ever used, also those of annexures that were removed: none is given to another paper.
+  const annexureUsed = Math.max(matter.annexureNumberUsed ?? 0, highestNumber(matter.annexures, annexureLabelOf));
+  const labelledAnnexures = useMemo(() => annexuresToRead(matter.annexures, annexureRefs, annexureLabelOf, annexureUsed),
+    [matter.annexures, annexureRefs, annexureLabelOf, annexureUsed]);
+  // The file prints the numbers the list shows, also for an old draft whose labels were never stored.
+  const printedMatter = useMemo(() => labelledAnnexures === matter.annexures ? matter
+    : { ...matter, annexures: labelledAnnexures }, [matter, labelledAnnexures]);
 
   const labels = useMemo(() => {
     const groups = numberingInput(matter, document, template);
@@ -403,15 +418,16 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     void (async (): Promise<void> => {
       await autosave.flush();
       try {
-        const fresh = await store.get(draftId);
-        if (fresh === null) return;
+        const id = autosave.recordId();
+        const fresh = await store.get(id);
+        if (fresh === null || fresh.meta.deleted) return;
         const next: DraftRecord = { ...fresh, meta: bumpVersion({ ...fresh.meta, paperSize: paper }, deviceId, now()) };
-        await store.replaceIf(draftId, { ...fresh.meta.versions }, next);
+        await store.replaceIf(id, { ...fresh.meta.versions }, next);
       } catch {
         // A refused paper write leaves the draft as it was; autosave rebases the next edit onto fresh.
       }
     })();
-  }, [autosave, store, draftId, deviceId, now]);
+  }, [autosave, store, deviceId, now]);
 
   // An imported text waits until the advocate keeps it: nothing enters the matter before that. Kept text joins the
   // impugned order, and an attached PDF joins the annexure list, labelled by the template like every other annexure.
@@ -426,19 +442,20 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
         },
       }),
       ...(result.annexure === null ? {} : {
-        annexures: labelAnnexures([...matter.annexures, {
+        // The imported PDF takes its label from the same rule, so it never takes a number a sentence already names.
+        annexures: numberAnnexures([...matter.annexures, {
           id: newId(), label: '', description: result.annexure.description, date: null,
           attached: false, scanned: result.annexure.scanned,
-        }], template, formatNumber),
+        }], annexureRefs, annexureLabelOf, annexureUsed).annexures,
       }),
     });
-  }, [edit, matter, template, newId]);
+  }, [edit, matter, annexureRefs, annexureLabelOf, annexureUsed, newId]);
 
   const importer = useImport({ onKeep: onKeepImport });
 
   const exporter = useExport({
-    matter, title: initial.meta.title, labels, documentId: document, onDocument: setDocument,
-    paperSize, onPaperSize, citationGate: authorities.gate, importPending: importer.pending,
+    matter: printedMatter, title: initial.meta.title, labels, documentId: document, onDocument: setDocument,
+    paperSize, onPaperSize, citationGate: authorities.gate, importPending: importer.open,
     now, newId, onBackup: () => setBackupNote(true),
   });
 
@@ -474,7 +491,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     edit({ ...matter, sections: { ...matter.sections, [sectionId]: { ...draft, status: 'approved' } } });
   }, [edit, matter]);
 
-  const onSetBasis = useCallback((sectionId: SectionId, paragraphId: string, basis: Basis): void => {
+  const onSetBasis = useCallback((sectionId: SectionId, paragraphId: string | null, basis: Basis): void => {
     const draft = matter.sections[sectionId];
     if (draft === undefined) return;
     edit({
@@ -485,7 +502,8 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
           ...draft,
           revisions: draft.revisions.map((revision) => revision.rev !== draft.currentRev ? revision : {
             ...revision,
-            paragraphs: revision.paragraphs.map((paragraph) => paragraph.id !== paragraphId ? paragraph : { ...paragraph, basis }),
+            paragraphs: revision.paragraphs.map((paragraph) =>
+              (paragraphId === null ? paragraph.basis === null : paragraph.id === paragraphId) ? { ...paragraph, basis } : paragraph),
           }),
         },
       },
@@ -548,6 +566,12 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
           This draft was saved in a form this version cannot read. It is left exactly as it is and cannot be edited
           here. Update the app, or open another draft.
         </p>
+        {autosave.conflictCopyId === null ? null : (
+          <p role="status" style={noticeStyle}>
+            The words you typed here that were not saved yet are kept in a draft of their own. Its title ends in
+            &quot;(conflict copy)&quot;.
+          </p>
+        )}
       </div>
     );
   }
@@ -575,6 +599,11 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
       {/* What the last call brought, in words: seen and read out whatever tab is shown. The next action clears it. */}
       {/* The line stays mounted: some screen readers stay silent when a region appears together with its words. */}
       <p role="status" aria-label="Result of the last request" style={drafting.status === null ? statusEmptyStyle : statusStyle}>{drafting.status ?? ''}</p>
+      {autosave.movedToCopy ? (
+        <p role="status" style={noticeStyle}>
+          This draft was deleted elsewhere. Your text was kept as a new draft, and you are working in that one.
+        </p>
+      ) : null}
       {autosave.conflictCopyId !== null ? (
         <p role="status" style={noticeStyle}>
           This draft changed elsewhere. Your version was kept as a conflict copy, and you are now on the newer one.
@@ -636,8 +665,15 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
 
           <AnnexureList
             annexures={labelledAnnexures}
-            onChange={(annexures) => edit({ ...matter, annexures: labelAnnexures(annexures, template, formatNumber) })}
+            onChange={(annexures, numberedAgain) => {
+              const next = numberAnnexures(annexures, annexureRefs, annexureLabelOf, annexureUsed).annexures;
+              const inList = highestNumber(next, annexureLabelOf);
+              edit({ ...matter, annexures: next,
+                annexureNumberUsed: numberedAgain === true ? inList : Math.max(annexureUsed, inList) });
+            }}
             template={template}
+            references={annexureRefs}
+            used={annexureUsed}
           />
 
           <FactsAndDates
@@ -647,9 +683,14 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
             onChange={(change) => {
               const facts = change.facts ?? matter.facts;
               const chronology = change.chronology ?? matter.chronology;
-              const changedIds = change.facts === undefined ? [] : facts
-                .filter((fact) => !matter.facts.some((old) => old.id === fact.id && old.text === fact.text))
-                .map((fact) => fact.id);
+              // A fact whose words moved, and a fact that is no longer in the list: a paragraph that rests on
+              // either is resting on text that is not there any more, so the sections that use it go out of date.
+              const changedIds = change.facts === undefined ? [] : [
+                ...facts
+                  .filter((fact) => !matter.facts.some((old) => old.id === fact.id && old.text === fact.text))
+                  .map((fact) => fact.id),
+                ...matter.facts.filter((old) => !facts.some((fact) => fact.id === old.id)).map((old) => old.id),
+              ];
               const next = { ...matter, facts, chronology };
               edit(changedIds.length === 0 ? next : markStale(next, changedIds, 'a fact changed'));
             }}
@@ -699,8 +740,10 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
             baseParagraphs={baseParagraphs}
             busy={drafting.busy}
             error={drafting.error}
+            instructions={drafting.instructions}
             onGenerate={drafting.generate}
             onRevise={drafting.revise}
+            onInstruction={drafting.setInstruction}
             onSelectRevision={onSelectRevision}
             onApprove={onApproveSection}
             onAnalyzeContradictions={onAnalyzeContradictions}

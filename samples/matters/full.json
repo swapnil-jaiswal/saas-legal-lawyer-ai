@@ -831,8 +831,8 @@
         {
           "id": "ps1",
           "start": 0,
-          "end": 42,
-          "sha256": "0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"
+          "end": 63,
+          "sha256": "83ad5a7b9949ca40ca50dadbc139b88732a504ce3a791d77f472c380e69a5eed"
         }
       ]
     }
@@ -844,9 +844,9 @@
       "paragraphId": "gp8",
       "authorityId": "au1",
       "ikDocId": "made-up-1",
-      "paragraphHash": "1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b",
-      "propositionHash": "2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c",
-      "passageHash": "3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d",
+      "paragraphHash": "c4d38be53935b41ca8406bb3d34e72ef0d6eab1de5ef4545440c565e4de9c35a",
+      "propositionHash": "d54af5c3c4e04863dc915de6484f4bf2f0fab81164dd6f5ef0b7d443a9f339cd",
+      "passageHash": "83ad5a7b9949ca40ca50dadbc139b88732a504ce3a791d77f472c380e69a5eed",
       "confirmedAt": "2099-01-02T10:00:00Z"
     }
   ],

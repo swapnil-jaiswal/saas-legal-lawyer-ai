@@ -160,6 +160,7 @@
             <w:fldSimple w:instr=" PAGEREF stay_application_heading \h ">
               <w:r>
                 <w:t xml:space="preserve">
+                  ·
                 </w:t>
               </w:r>
             </w:fldSimple>
@@ -228,6 +229,7 @@
             <w:fldSimple w:instr=" PAGEREF stay_affidavit_heading \h ">
               <w:r>
                 <w:t xml:space="preserve">
+                  ·
                 </w:t>
               </w:r>
             </w:fldSimple>
@@ -296,6 +298,7 @@
             <w:fldSimple w:instr=" PAGEREF verification_block_start \h ">
               <w:r>
                 <w:t xml:space="preserve">
+                  ·
                 </w:t>
               </w:r>
             </w:fldSimple>
@@ -649,7 +652,7 @@
       <w:bookmarkStart w:id="3" w:name="stay_application_sa_1"/>
       <w:r>
         <w:t xml:space="preserve">
-          1.
+          1.·
         </w:t>
       </w:r>
       <w:r>
@@ -669,7 +672,7 @@
       <w:bookmarkStart w:id="4" w:name="stay_application_sa_2"/>
       <w:r>
         <w:t xml:space="preserve">
-          2.
+          2.·
         </w:t>
       </w:r>
       <w:r>
@@ -689,7 +692,7 @@
       <w:bookmarkStart w:id="5" w:name="stay_application_sa_3"/>
       <w:r>
         <w:t xml:space="preserve">
-          3.
+          3.·
         </w:t>
       </w:r>
       <w:r>
@@ -724,7 +727,7 @@
       <w:bookmarkStart w:id="7" w:name="stay_affidavit_stp_1"/>
       <w:r>
         <w:t xml:space="preserve">
-          1.
+          1.·
         </w:t>
       </w:r>
       <w:r>
@@ -744,7 +747,7 @@
       <w:bookmarkStart w:id="8" w:name="stay_affidavit_stp_2"/>
       <w:r>
         <w:t xml:space="preserve">
-          2.
+          2.·
         </w:t>
       </w:r>
       <w:r>
@@ -764,7 +767,7 @@
       <w:bookmarkStart w:id="9" w:name="stay_affidavit_stp_3"/>
       <w:r>
         <w:t xml:space="preserve">
-          3.
+          3.·
         </w:t>
       </w:r>
       <w:r>

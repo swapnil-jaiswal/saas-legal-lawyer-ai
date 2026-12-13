@@ -25,7 +25,7 @@ import { emptyMatter } from '@arzi/core/matterOps';
 import { contextText, propositionFor, sha256Hex } from '@arzi/core/checks';
 import { DEVICE, NOW, fakeStore, record } from './appFakes';
 import { MatterWorkspace } from './MatterWorkspace';
-import type { Paragraph, SectionId } from '@arzi/core/matter';
+import type { Fact, Paragraph, SectionId } from '@arzi/core/matter';
 import { messageFor } from '@arzi/core/messages';
 import { crc32, readZipEntry } from '../export/zip';
 import { exportFileName } from '../export/download';
@@ -249,6 +249,22 @@ describe('MatterWorkspace: opening and autosave', () => {
       expect(bareFacts().value).toBe('mine and more');
       expect(bodyOf(rows)?.bareFacts).toBe('mine and more');
     });
+    it('says which text is which: the saved one on screen, the editor’s own one in the copy', async () => {
+      const { store, rows } = fakeStore([record({ id: 'd1', title: 'Invented writ' }, matter())]);
+      mount({ store });
+      await tick(10);
+      background(rows, (r) => ({ ...r, body: { ...(r.body as MatterBodyV1), bareFacts: 'written elsewhere' } }));
+      fireEvent.change(bareFacts(), { target: { value: 'mine' } });
+      await tick(1500);
+
+      // The advocate is told, and is on the text that was already saved; the typed text is in the one copy.
+      expect(screen.getByText(/Your version was kept as a conflict copy/)).toBeTruthy();
+      expect(bareFacts().value).toBe('written elsewhere');
+      expect(bodyOf(rows)?.bareFacts).toBe('written elsewhere');
+      const copies = [...rows.values()].filter((r) => r.meta.id !== 'd1');
+      expect(copies).toHaveLength(1);
+      expect((copies[0]?.body as MatterBodyV1).bareFacts).toBe('mine');
+    });
   });
 
   it('takes the template from the draft templateId, not a constant', async () => {
@@ -279,7 +295,7 @@ describe('MatterWorkspace: sending to the model', () => {
     const f = extractFetch();
     const onRelayCall = vi.fn();
     mount({ store, fetchImpl: f.impl, onRelayCall });
-    await new Promise((r) => setTimeout(r, 20));
+    await waitFor(() => expect(bareFacts()).toBeTruthy(), { timeout: 5000 });
     await act(async () => {
       fireEvent.change(bareFacts(), { target: { value: `${NAME_A} was dismissed by ${NAME_B} on 3 March 2026.` } });
     });
@@ -314,7 +330,7 @@ describe('MatterWorkspace: sending to the model', () => {
     const { store, rows } = fakeStore([record({ id: 'd1' }, matter())]);
     const f = extractFetch();
     mount({ store, fetchImpl: f.impl });
-    await new Promise((r) => setTimeout(r, 20));
+    await waitFor(() => expect(bareFacts()).toBeTruthy(), { timeout: 5000 });
     await act(async () => {
       fireEvent.change(bareFacts(), { target: { value: `${NAME_A} was dismissed; Tandakar signed the order.` } });
     });
@@ -1095,5 +1111,103 @@ describe('MatterWorkspace: typing while a call runs is never replaced', () => {
     expect((screen.getByLabelText('Bare facts') as HTMLTextAreaElement).value).toBe(typed);
     expect(bodyOf(rows)?.bareFacts).toBe(typed);
     expect(bodyOf(rows)?.facts.map((row) => row.text)).toEqual(['Zorvan Quillfeather was dismissed.']);
+  });
+});
+
+// Finding 5: a fact removed (or changed) must mark every section whose paragraphs in force rest on it, or an
+// approved section is left approved on text that no longer has its fact behind it.
+describe('MatterWorkspace: a fact removed or changed marks the sections that rest on it (finding 5)', () => {
+  const fact = (id: string, text: string): Fact =>
+    ({ id, text, source: 'bare_facts', status: 'confirmed', quote: null, createdAt: NOW });
+  const grounds = {
+    sectionId: 'grounds' as const, status: 'approved' as const, currentRev: 1, staleBecause: null,
+    revisions: [{ rev: 1, createdAt: NOW, instruction: null, model: null, promptVersion: null,
+      paragraphs: [{ id: 'g1', text: 'Because the notice was served by hand.', factIds: ['fa1'], basis: null }] }],
+  };
+  const open = async (body: MatterBodyV1) => {
+    const s = fakeStore([record({ id: 'd1' }, body)]);
+    mount({ store: s.store });
+    await tick(20);
+    return s;
+  };
+  const goTab = async (name: string) => {
+    fireEvent.click(screen.getByRole('tab', { name }));
+    await tick(20);
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+  });
+
+  it('deleting the only fact behind an approved section marks it stale, with the reason', async () => {
+    await open(matter({ facts: [fact('fa1', 'The notice was delivered on Tuesday.')], sections: { grounds } }));
+    await goTab('Sections');
+    expect(within(screen.getByRole('region', { name: 'Grounds' })).getByRole('button', { name: 'Approved' })).toBeTruthy();
+
+    await goTab('Entry');
+    fireEvent.click(within(screen.getByRole('region', { name: 'Facts' })).getByRole('button', { name: 'Delete' }));
+    await tick(20);
+
+    await goTab('Sections');
+    const card = within(screen.getByRole('region', { name: 'Grounds' }));
+    expect(card.getByText('Stale')).toBeTruthy();
+    expect(card.getByText('a fact changed')).toBeTruthy();
+  });
+
+  it('changing the text of that fact also marks it stale', async () => {
+    await open(matter({ facts: [fact('fa1', 'The notice was delivered on Tuesday.')], sections: { grounds } }));
+    await goTab('Sections');
+    expect(screen.queryByText('Stale')).toBeNull();
+
+    await goTab('Entry');
+    const box = within(screen.getByRole('region', { name: 'Facts' })).getByLabelText('Fact') as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: 'The notice was delivered by hand.' } });
+    await tick(20);
+
+    await goTab('Sections');
+    expect(within(screen.getByRole('region', { name: 'Grounds' })).getByText('Stale')).toBeTruthy();
+  });
+
+  it('deleting a fact no section rests on leaves the approved section approved', async () => {
+    await open(matter({ facts: [fact('fa1', 'A fact in the grounds.'), fact('fa2', 'A fact nothing rests on.')],
+      sections: { grounds } }));
+    await goTab('Entry');
+    const rows = within(screen.getByRole('region', { name: 'Facts' })).getAllByLabelText('Fact') as HTMLTextAreaElement[];
+    expect(rows).toHaveLength(2);
+    fireEvent.click(within(rows[1]!.closest('li') as HTMLElement).getByRole('button', { name: 'Delete' }));
+    await tick(20);
+
+    await goTab('Sections');
+    expect(screen.queryByText('Stale')).toBeNull();
+    expect(within(screen.getByRole('region', { name: 'Grounds' })).getByRole('button', { name: 'Approved' })).toBeTruthy();
+  });
+
+  it('writes the empty fact list and the stale mark to the store', async () => {
+    const { rows } = await open(matter({ facts: [fact('fa1', 'The notice was delivered on Tuesday.')], sections: { grounds } }));
+    await goTab('Entry');
+    fireEvent.click(within(screen.getByRole('region', { name: 'Facts' })).getByRole('button', { name: 'Delete' }));
+    await tick(1200);
+    expect(bodyOf(rows)?.facts).toEqual([]);
+    expect(bodyOf(rows)?.sections.grounds).toMatchObject({ status: 'stale', staleBecause: 'a fact changed' });
+  });
+});
+
+describe('the number of an annexure that was removed', () => {
+  it('stays used in the saved draft, so a paper added after reopening takes the next one', async () => {
+    const row = (id: string, n: number) => ({ id, label: `Annexure No. ${n}`, description: `Paper ${n}`, date: null, attached: true, scanned: false });
+    const { store, rows } = fakeStore([record({ id: 'd1', title: 'Invented' },
+      matter({ bareFacts: 'See the papers (1), (2) and (3).', annexures: [row('a1', 1), row('a2', 2), row('a3', 3)] }))]);
+    const first = mount({ store });
+    await screen.findByRole('button', { name: 'Add annexure' });
+    const remove = screen.getAllByRole('button', { name: 'Remove' })
+      .filter((button) => button.closest('li')?.textContent?.includes('Annexure No. 3'));
+    fireEvent.click(remove[0]!);
+    await waitFor(() => expect(bodyOf(rows)?.annexures).toHaveLength(2), { timeout: 4000 });
+    expect(bodyOf(rows)?.annexureNumberUsed).toBe(3);
+    first.unmount();
+    mount({ store });
+    fireEvent.click(await screen.findByRole('button', { name: 'Add annexure' }));
+    await waitFor(() => expect(bodyOf(rows)?.annexures.map((a) => a.label))
+      .toEqual(['Annexure No. 1', 'Annexure No. 2', 'Annexure No. 4']), { timeout: 4000 });
   });
 });

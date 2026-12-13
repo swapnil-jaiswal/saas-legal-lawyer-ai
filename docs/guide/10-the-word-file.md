@@ -31,7 +31,7 @@ Changing either one changes only the file in your hand. The matter is untouched.
 
 The "Download" panel carries two buttons and one line.
 
-- "Back up first" takes you to the "Backup" view, because a cleared browser loses what it had. The line above it says "Keep a backup first. The export lives in the browser until you move it, and a cleared browser loses it.".
+- "Back up first" shows a line under the panel and leaves you on the "Export" tab: "Back up from the Backup view before you clear this browser. Nothing leaves this device.". Press it, then choose "Backup" in the list of views and export the backup there, as [the backup and the restore](13-backup-and-restore.md) says. The button does not open that view for you.
 - "Download" writes the file. The line above it reads "File name:" and then the name the file will get.
 
 The name is your title with dashes, then the date, then .docx. Refused characters become dashes, and a long title is cut short, so the name is safe on any computer.

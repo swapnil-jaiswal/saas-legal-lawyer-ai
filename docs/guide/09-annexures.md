@@ -16,9 +16,13 @@ Press "Add annexure" for the next one. "Move up" and "Move down" set the order, 
 
 ## Numbering and order
 
-The template decides how an annexure is named. The number follows the row's place in the list, so moving a row up renumbers it.
+The template decides how an annexure is named. A new annexure takes the next number that was not used yet.
 
-The draft refers to an annexure by that name. When a paragraph mentions Annexure 3, the app reads the list to print the right words.
+A number stays with its annexure. "Move up" and "Move down" change the order of the list and of the index, never a number, and "Remove" leaves a gap. So a sentence that names an annexure still points at the same paper. Where a text of the draft speaks of an annexure, the list says "The numbers stay as they are, because the text refers to them.".
+
+When the order and the numbers disagree, the list offers "Number again in this order". The first press changes nothing. It shows the places that name or mention an annexure, under "The text refers to these places. Correct those sentences yourself first.", so you can correct them. If the app found no such place, it says "No text was found that names an annexure. Read the draft for one yourself first.". The second press numbers the list in its order. The places whose number then belongs to another annexure are listed under "These places must be checked: their number now belongs to another annexure.".
+
+The app never rewrites those sentences. It says so: "The draft still prints the old wording. Read each sentence and correct it before the draft is downloaded.".
 
 ## What the app keeps
 

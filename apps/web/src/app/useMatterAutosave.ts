@@ -4,13 +4,29 @@
 // at the moment of the decision as `edited`:
 //   screen equals base or fresh  -> adopt the fresh record, no copy
 //   fresh body equals base body  -> write screen on the fresh versions, no copy
-//   otherwise                    -> exactly one conflict copy of screen, then screen rebased onto fresh is written
-// So a divergence makes at most one copy per divergence, never one per keystroke, and typed text is never dropped.
+//   otherwise                    -> exactly one conflict copy of screen; fresh is NOT written, the editor adopts it
+// So a divergence makes at most one copy per divergence, never one per keystroke, and the record that is already
+// saved keeps every word of its own text: the editor's text lives in the copy, fresh's text lives in fresh.
 //
 // Every wait inside a save (replaceIf, the re-read, the copy's put, the re-read of a reload) is followed by a check
 // of the edit generation: when the advocate typed meanwhile, the body on screen is newer than the one being saved,
-// so the older body is never written to the screen; the newer one is rebased onto what was stored and stays pending,
-// and the save loop writes it before it returns.
+// so the older body is never written to the screen, and text typed while a conflict copy is written is stored in
+// that copy (the editor's own version), never on the record that was already saved.
+//
+// The last look at a copy cannot be the same step as the words going on screen without a lock, so the words are
+// written once more under the versions that look returned, and that conditional write is the proof: when it is
+// refused the copy moved or was deleted meanwhile, and the loop makes a new one. flush() therefore never answers
+// true on the strength of a snapshot alone.
+//
+// An answer that arrives late for one version is written into the copy that holds its words only while that copy is
+// exactly the record this tab wrote itself: its own version vector, nothing newer. Another editor may have changed
+// the copy after it was made (an amount corrected there while an answer made from the old one is still running), so
+// its inputs may be gone; such a copy is left byte for byte as it is and the answer is written nowhere, which the
+// editor reports as 'gone'. Every retry inside editLine reads the copy again and applies the same rule again, never
+// a merge onto words the answer was not made from.
+//
+// A draft that was deleted elsewhere is never written over: the editor's own version is kept as one new draft and
+// the editor goes on with that copy, so the text typed here survives the deletion too.
 //
 // flush() answers true only when the newest text is stored and false when it is not. A rejected or refused write
 // stays pending and is tried again at the next edit, at the next flush and after a short wait.
@@ -24,7 +40,7 @@ import { emptyMatter } from '@arzi/core/matterOps';
 import { bumpVersion } from '@arzi/core/drafts';
 import type { DraftStore } from '../contract';
 import { bodyOf, matterOf, readMatter, sameBody, sortedJson } from './matterBody';
-import { planRefusedSave, rebaseOnto } from './autosavePlan';
+import { planRefusedSave } from './autosavePlan';
 
 const IDLE_MS = 1000;
 const MAX_MS = 5000;
@@ -32,11 +48,19 @@ const RETRY_MS = 2000;
 // A save that keeps being refused makes at most one copy per divergence, so it settles in a round or two. The
 // bound is only a stop for a store that answers nonsense; the text stays pending and the next flush tries again.
 const MAX_ROUNDS = 6;
+const MAX_COPY_TRIES = 20;
 
 export const AUTOSAVE_FAILED = 'Your change was not saved. Your draft is as it was before. Try again.';
+// The conflict copy could not be written, so nothing was written at all: fresh is untouched and the text on screen
+// stays pending, so the workspace keeps itself open.
+export const AUTOSAVE_COPY_FAILED = 'Your change was not saved: the conflict copy could not be written. '
+  + 'This draft is as it was before. Try again.';
 export const AUTOSAVE_UNREADABLE = 'This draft was saved by a newer version of the app, so it cannot be opened here. '
   + 'It has not been changed.';
-const DRAFT_GONE = 'This draft is no longer on this device. It may have been deleted elsewhere.';
+// The draft is gone: a tombstone was read back, or no record at all. The editor's text is kept as a new draft and
+// the editor now sits on that copy.
+const DRAFT_GONE = 'This draft is no longer on this device, so it may have been deleted elsewhere. Your text was '
+  + 'kept as a new draft, and you are now editing that copy.';
 
 export interface AutosaveOptions {
   store: DraftStore;
@@ -72,6 +96,20 @@ export interface Autosave {
   /** Reads the stored record again and takes it as the new base. */
   reload(): Promise<void>;
   dismissNotice(): void;
+  /**
+   * Names the version whose words are on screen now. It changes only when the editor goes over to words that another
+   * editor wrote (a conflict), never with typing. Read it when a request is sent.
+   */
+  currentLine(): string;
+  /** The record this editor saves to: the draft it opened, or the copy it went on with after a deletion elsewhere. */
+  recordId(): string;
+  /** True once the draft was deleted elsewhere and the editor went on with a copy. It stays true. */
+  movedToCopy: boolean;
+  /**
+   * Applies a late answer to the version it was asked for. 'here': that version is still on screen. 'copy': it is
+   * the conflict copy by now, and the answer was stored there. 'gone': neither is possible and nothing was written.
+   */
+  editLine(line: string, change: (current: MatterBodyV1) => MatterBodyV1): Promise<'here' | 'copy' | 'gone'>;
 }
 
 export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
@@ -92,7 +130,17 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
   const pendingRef = useRef(false);
   const unreadableRef = useRef(!opened.ok);
   /** The body already written as a conflict copy, so one divergence never makes two copies. */
-  const copiedRef = useRef<string | null>(null);
+  const copiedRef = useRef<DraftRecord | null>(null);
+  /** The version on screen, and for each earlier one the copy that holds its words. */
+  const lineRef = useRef(draftId);
+  const linesRef = useRef(new Map<string, string>());
+  /**
+   * For each copy this tab wrote, the record exactly as this tab wrote it. Its version vector is the proof that the
+   * copy still holds the words an answer was made from: a copy whose versions have moved was changed by someone else
+   * and is never written into.
+   */
+  const wroteRef = useRef(new Map<string, DraftRecord>());
+  const [movedToCopy, setMovedToCopy] = useState(false);
   const idleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const maxTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -116,9 +164,100 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
     onSaved?.(record);
   }, [onSaved]);
 
+  /** Takes a record saved elsewhere on screen. Other words are another version: a late answer is not put under them. */
+  const takeOther = useCallback((record: DraftRecord): void => {
+    if (!sameBody(record.body, bodyOf(matterRef.current))) lineRef.current = `${lineRef.current}+`;
+    adopt(record);
+  }, [adopt]);
+
   const write = useCallback(async (): Promise<boolean> => {
     // An unreadable draft cannot be typed into, so there is nothing to store. Nothing is ever written over it.
     if (unreadableRef.current) return !pendingRef.current;
+    /** One write of the editor's words as a draft of its own, or onto the copy that holds them already. */
+    const writeCopy = async (from: DraftRecord, copy: DraftRecord | null, screen: Record<string, unknown>):
+      Promise<DraftRecord | null> => {
+      if (copy !== null) {
+        const next: DraftRecord = { ...copy, meta: bumpVersion(copy.meta, deviceId, now()), body: screen };
+        if (!await store.replaceIf(copy.meta.id, { ...copy.meta.versions }, next)) return null;
+        wroteRef.current.set(next.meta.id, next);
+        return next;
+      }
+      const at = now();
+      const id = newId();
+      const first: DraftRecord = {
+        schemaVersion: 1,
+        meta: { ...from.meta, id, title: `${from.meta.title} (conflict copy)`, versions: { [id]: 1 }, revision: 1,
+          createdAt: at, updatedAt: at, deleted: false },
+        body: screen,
+      };
+      await store.put(first);
+      wroteRef.current.set(id, first);
+      return first;
+    };
+    /**
+     * Keeps the words on screen in a draft of their own and answers it only when the STORE holds exactly them: what
+     * this tab remembers of a copy proves nothing, because another tab may have changed or deleted it meanwhile. Such
+     * a copy is left alone and a new one is made. `alongside` runs before the last look; `take` runs in the same turn
+     * as the conditional write that proves the words are live, and text typed while that write waits is written into
+     * the copy on the next turn instead of being replaced on screen. Null: it could not be stored; the record that was
+     * already saved is never touched here.
+     */
+    const keepEditorVersion = async (from: DraftRecord, alongside: () => Promise<void>,
+      take: (kept: DraftRecord) => void): Promise<DraftRecord | null> => {
+      try {
+        let copy = copiedRef.current;
+        if (copy !== null && !sameBody(copy.body, bodyOf(matterRef.current))) copy = null;
+        for (let tries = 0; tries < MAX_COPY_TRIES; tries += 1) {
+          const screen = bodyOf(matterRef.current);
+          if (copy === null || !sameBody(copy.body, screen)) {
+            copy = await writeCopy(from, copy, screen);
+            if (copy === null) continue;
+            copiedRef.current = copy;
+          }
+          await alongside();
+          const stored = await store.get(copy.meta.id);
+          if (stored === null || stored.meta.deleted || !sameBody(stored.body, copy.body)) {
+            copy = null;
+            continue;
+          }
+          if (!sameBody(stored.body, bodyOf(matterRef.current))) {
+            copy = stored;
+            copiedRef.current = stored;
+            continue;
+          }
+          // Last look: the words are the ones on screen. The look proves only what was stored at that moment, and
+          // the copy can be deleted in another tab between this look and the words going on screen; no store here
+          // can read and write in one step without a lock. So the words are written once more under the versions
+          // just read: that conditional write is the proof a live record holds them, and a refusal means the copy
+          // moved or was deleted, so the loop starts again from a new one.
+          const touch: DraftRecord = { ...stored, meta: bumpVersion(stored.meta, deviceId, now()) };
+          if (!await store.replaceIf(stored.meta.id, { ...stored.meta.versions }, touch)) {
+            // Nothing was written. Tell a copy that moved on from a store that refuses every write apart, so a store
+            // that never accepts one cannot make a row of copies: only a copy that moved is replaced by a new one.
+            const after = await store.get(stored.meta.id);
+            const untouched = after !== null && !after.meta.deleted && sameBody(after.body, stored.body)
+              && sortedJson(after.meta.versions) === sortedJson(stored.meta.versions);
+            if (untouched) return null;
+            copy = null;
+            continue;
+          }
+          copiedRef.current = touch;
+          wroteRef.current.set(touch.meta.id, touch);
+          // Typed while the proof write waited: that text is newer than what was stored, so it stays on screen and
+          // the next turn writes it into the copy, which is still this tab's to write.
+          if (!sameBody(touch.body, bodyOf(matterRef.current))) {
+            copy = touch;
+            continue;
+          }
+          take(touch);
+          return touch;
+        }
+        return null;
+      } catch {
+        return null;
+      }
+    };
+
     setSaving(true);
     let rounds = 0;
     try {
@@ -133,6 +272,8 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
         const gen = genRef.current;
         const snapshot = bodyOf(matterRef.current);
         const base = baseRef.current;
+        // The record this editor saves to: the draft it opened, or the copy it sits on after a deletion elsewhere.
+        const targetId = base.meta.id;
         pendingRef.current = false;
         // A change back to what is already stored needs no write.
         if (sameBody(snapshot, base.body)) continue;
@@ -140,7 +281,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
         const next: DraftRecord = { ...base, meta: bumpVersion(base.meta, deviceId, now()), body: snapshot };
         let written: boolean;
         try {
-          written = await store.replaceIf(draftId, { ...base.meta.versions }, next);
+          written = await store.replaceIf(targetId, { ...base.meta.versions }, next);
         } catch {
           setNotice(AUTOSAVE_FAILED);
           pendingRef.current = true;
@@ -161,28 +302,62 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
         // Refused: someone else wrote first. Read the fresh record and apply the three-body rule to the newest body.
         let fresh: DraftRecord | null;
         try {
-          fresh = await store.get(draftId);
+          fresh = await store.get(targetId);
         } catch {
           setNotice(AUTOSAVE_FAILED);
           pendingRef.current = true;
           return false;
         }
-        if (fresh === null) {
-          setNotice(DRAFT_GONE);
-          return false;
+
+        if (fresh === null || fresh.meta.deleted) {
+          // A tombstone, or no record at all: nothing here may be written over a deleted draft, and the text on
+          // screen must not die with it. It is kept as one new draft, and the editor goes on with that copy.
+          const kept = await keepEditorVersion(fresh ?? base, async () => undefined, (copy) => {
+            // The same words go on under another id, so a late answer still belongs to them.
+            adopt(copy);
+            setMovedToCopy(true);
+            setNotice(DRAFT_GONE);
+            pendingRef.current = false;
+          });
+          if (kept === null) {
+            // The copy could not be written: nothing was overwritten, the text on screen stays pending and the
+            // workspace keeps itself open.
+            setNotice(AUTOSAVE_COPY_FAILED);
+            pendingRef.current = true;
+            return false;
+          }
+          continue;
         }
+
         if (!readMatter(fresh.body).ok) {
           // A body this build cannot read was stored elsewhere. It is left exactly as it is and the form closes
-          // to editing, rather than being replaced by this editor's older body.
-          unreadableRef.current = true;
-          setUnreadable(true);
-          setNotice(AUTOSAVE_UNREADABLE);
+          // to editing, rather than being replaced by this editor's older body. Words that are not stored anywhere
+          // yet are kept in a draft of their own first; while that fails, the editor stays open with them.
+          const close = (): void => {
+            pendingRef.current = false;
+            unreadableRef.current = true;
+            setUnreadable(true);
+            setNotice(AUTOSAVE_UNREADABLE);
+          };
+          if (sameBody(bodyOf(matterRef.current), base.body)) close();
+          else {
+            const kept = await keepEditorVersion(base, async () => undefined, (copy) => {
+              linesRef.current.set(lineRef.current, copy.meta.id);
+              setConflictCopyId(copy.meta.id);
+              close();
+            });
+            if (kept === null) {
+              setNotice(AUTOSAVE_COPY_FAILED);
+              pendingRef.current = true;
+              return false;
+            }
+          }
           return false;
         }
 
         const plan = planRefusedSave({ base, fresh, screen: bodyOf(matterRef.current) });
         if (plan.action === 'adopt') {
-          adopt(fresh);
+          takeOther(fresh);
           setNotice(null);
           pendingRef.current = false;
           continue;
@@ -195,54 +370,34 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
           continue;
         }
 
-        // A true difference: exactly one conflict copy of the body on screen, and the editor goes on with fresh.
-        const copyBody = bodyOf(matterRef.current);
-        const copyJson = sortedJson(copyBody);
-        if (copiedRef.current !== copyJson) {
-          const at = now();
-          const copyId = newId();
-          const copy: DraftRecord = {
-            schemaVersion: 1,
-            meta: {
-              ...fresh.meta,
-              id: copyId,
-              title: `${fresh.meta.title} (conflict copy)`,
-              versions: { [copyId]: 1 },
-              revision: 1,
-              createdAt: at,
-              updatedAt: at,
-              deleted: false,
-            },
-            body: copyBody,
-          };
-          try {
-            await store.put(copy);
-          } catch {
-            setNotice(AUTOSAVE_FAILED);
-            pendingRef.current = true;
-            return false;
-          }
-          copiedRef.current = copyJson;
-          setConflictCopyId(copyId);
+        // A true difference: the record that was already saved stays exactly as it is, and the body on screen becomes
+        // the one conflict copy. The editor then goes on with fresh, and the workspace says which text is which.
+        // A third save may land while the copy is written: the editor goes on with the newest readable record.
+        let current = fresh;
+        const kept = await keepEditorVersion(fresh, async () => {
+          const again = await store.get(targetId);
+          if (again !== null && !again.meta.deleted && readMatter(again.body).ok) current = again;
+        }, (copy) => {
+          setConflictCopyId(copy.meta.id);
+          // From here the screen shows words another editor wrote: what was asked for the old ones belongs to the copy.
+          linesRef.current.set(lineRef.current, copy.meta.id);
+          lineRef.current = `${lineRef.current}+`;
+          adopt(current);
+          setNotice(null);
+          pendingRef.current = false;
+        });
+        if (kept === null) {
+          // fresh is untouched, the text on screen stays pending and the editor stays open.
+          setNotice(AUTOSAVE_COPY_FAILED);
+          pendingRef.current = true;
+          return false;
         }
-
-        // The editor goes on with fresh: its body, plus the keys this editor changed, so the typed text is kept and
-        // fresh's own changes are not written over. That body is stored on the next round, so the rebased text
-        // reaches the main record without another keystroke.
-        baseRef.current = fresh;
-        const rebased = rebaseOnto(fresh.body, base.body, bodyOf(matterRef.current));
-        const nextMatter = matterOf(rebased);
-        matterRef.current = nextMatter;
-        setMatter(nextMatter);
-        setNotice(null);
-        onSaved?.(fresh);
-        pendingRef.current = true;
       }
       return !pendingRef.current;
     } finally {
       setSaving(false);
     }
-  }, [store, draftId, deviceId, now, newId, onSaved, adopt]);
+  }, [store, deviceId, now, newId, onSaved, adopt, takeOther]);
 
   const flush = useCallback((): Promise<boolean> => {
     clearTimers();
@@ -291,34 +446,33 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
 
   const reload = useCallback(async (): Promise<void> => {
     // Pending text is written first, so a reload never drops it.
+    if (!await flush()) return;
     const gen = genRef.current;
-    const before = baseRef.current;
-    await flush();
     let record: DraftRecord | null;
     try {
-      record = await store.get(draftId);
+      record = await store.get(baseRef.current.meta.id);
     } catch {
       setNotice(AUTOSAVE_FAILED);
       return;
     }
-    if (record === null) return;
+    // A tombstone is never opened as the current draft: the editor keeps the text it holds.
+    if (record === null || record.meta.deleted) return;
+    if (genRef.current !== gen) {
+      // Typed while the re-read waited: the newer body stays on screen and stays pending against the base it was
+      // typed on. It is never folded into the record just read, because that would write this editor's text over a
+      // record it has not met; the next save meets it and follows the same rule as any other save (one copy at most).
+      pendingRef.current = true;
+      schedule();
+      return;
+    }
     if (!readMatter(record.body).ok) {
       unreadableRef.current = true;
       setUnreadable(true);
       setNotice(AUTOSAVE_UNREADABLE);
       return;
     }
-    if (genRef.current !== gen) {
-      // Typed while the re-read waited: the newer body stays on screen, rebased onto the record just read.
-      baseRef.current = record;
-      matterRef.current = matterOf(rebaseOnto(record.body, before.body, bodyOf(matterRef.current)));
-      setMatter(matterRef.current);
-      pendingRef.current = true;
-      schedule();
-      return;
-    }
-    adopt(record);
-  }, [flush, store, draftId, adopt, schedule]);
+    takeOther(record);
+  }, [flush, store, takeOther, schedule]);
 
   // Flush on blur, on tab hide, on unload and when the workspace leaves.
   useEffect(() => {
@@ -344,5 +498,42 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
 
   const dismissNotice = useCallback((): void => setNotice(null), []);
 
-  return { matter, saving, notice, conflictCopyId, unreadable, edit, editWith, flush, reload, dismissNotice };
+  const currentLine = useCallback((): string => lineRef.current, []);
+  const recordId = useCallback((): string => baseRef.current.meta.id, []);
+  const editLine = useCallback(async (line: string, change: (current: MatterBodyV1) => MatterBodyV1):
+    Promise<'here' | 'copy' | 'gone'> => {
+    for (let tries = 0; tries < MAX_ROUNDS; tries += 1) {
+      if (line === lineRef.current && !unreadableRef.current) {
+        editWith(change);
+        return 'here';
+      }
+      const copyId = linesRef.current.get(line);
+      if (copyId === undefined) return 'gone';
+      // The copy must be the record this tab wrote itself. A copy this tab never wrote, or one whose versions have
+      // moved since, was changed by another editor: the words the answer was made from may be gone from it, so the
+      // answer is written nowhere rather than onto a body it was not made from.
+      const mine = wroteRef.current.get(copyId);
+      if (mine === undefined) return 'gone';
+      try {
+        const copy = await store.get(copyId);
+        if (copy === null || copy.meta.deleted || !readMatter(copy.body).ok) return 'gone';
+        if (sortedJson(copy.meta.versions) !== sortedJson(mine.meta.versions)) return 'gone';
+        const body = bodyOf(change(matterOf(copy.body)));
+        if (sameBody(body, copy.body)) return 'copy';
+        const next: DraftRecord = { ...copy, meta: bumpVersion(copy.meta, deviceId, now()), body };
+        if (await store.replaceIf(copyId, { ...copy.meta.versions }, next)) {
+          wroteRef.current.set(copyId, next);
+          return 'copy';
+        }
+        // Refused: the copy moved between this look and the write. The next turn reads it again and applies the same
+        // rule again; the answer is never merged onto words it was not made from.
+      } catch {
+        return 'gone';
+      }
+    }
+    return 'gone';
+  }, [store, deviceId, now, editWith]);
+
+  return { matter, saving, notice, conflictCopyId, unreadable, edit, editWith, flush, reload, dismissNotice,
+    currentLine, editLine, recordId, movedToCopy };
 };

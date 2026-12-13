@@ -65,8 +65,36 @@ describe('BackupPanel', () => {
     await userEvent.upload(screen.getByLabelText('Backup file'), file);
     await userEvent.type(screen.getByLabelText('Backup password'), 'correct horse 1');
     await userEvent.click(screen.getByRole('button', { name: 'Import backup' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Yes, add these drafts' }));
     expect(props.onImport).toHaveBeenCalledWith(file, 'correct horse 1');
     expect(await screen.findByText(/Imported 2 drafts/)).toBeInTheDocument();
+  });
+
+  it('adds nothing until the advocate says yes, and nothing at all after Cancel or another choice of file', async () => {
+    const props = renderPanel();
+    const file = new File(['{}'], 'backup.arzi.json', { type: 'application/json' });
+    await userEvent.upload(screen.getByLabelText('Backup file'), file);
+    await userEvent.type(screen.getByLabelText('Backup password'), 'correct horse 1');
+    const ask = () => userEvent.click(screen.getByRole('button', { name: 'Import backup' }));
+    const yes = () => screen.queryByRole('button', { name: 'Yes, add these drafts' });
+
+    await ask();
+    expect(screen.getByText(/Add the drafts in backup\.arzi\.json to this device\?/)).toBeInTheDocument();
+    expect(props.onImport).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(yes()).toBeNull();
+
+    await ask();
+    const other = new File(['{}'], 'other.arzi.json', { type: 'application/json' });
+    await userEvent.upload(screen.getByLabelText('Backup file'), other);
+    expect(yes()).toBeNull();
+    expect(props.onImport).not.toHaveBeenCalled();
+
+    await ask();
+    await userEvent.click(yes() as HTMLElement);
+    expect(props.onImport).toHaveBeenCalledTimes(1);
+    expect(props.onImport).toHaveBeenCalledWith(other, 'correct horse 1');
+    expect(yes()).toBeNull();
   });
 
   it('says Wrong password when import rejects with wrong_password', async () => {
@@ -79,6 +107,7 @@ describe('BackupPanel', () => {
     await userEvent.upload(screen.getByLabelText('Backup file'), file);
     await userEvent.type(screen.getByLabelText('Backup password'), 'correct horse 9');
     await userEvent.click(screen.getByRole('button', { name: 'Import backup' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Yes, add these drafts' }));
     expect(await screen.findByText(/Wrong password/)).toBeInTheDocument();
   });
 

@@ -98,6 +98,8 @@ export const BackupPanel: FC<BackupPanelProps> = ({
   const [importError, setImportError] = useState<string | null>(null);
   const [importNotice, setImportNotice] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
+  // True while the panel asks whether to add the chosen file's drafts. Nothing is read or written until the answer.
+  const [asking, setAsking] = useState(false);
 
   // A new export replaces the old one; drop the stale object URL.
   useEffect(() => {
@@ -128,9 +130,10 @@ export const BackupPanel: FC<BackupPanelProps> = ({
     }
   };
 
-  const handleImport = async (): Promise<void> => {
+  const askBeforeImport = (): void => {
     setImportError(null);
     setImportNotice(null);
+    setAsking(false);
     if (!file) {
       setImportError('Choose a backup file first.');
       return;
@@ -139,6 +142,12 @@ export const BackupPanel: FC<BackupPanelProps> = ({
       setImportError('Enter the backup password.');
       return;
     }
+    setAsking(true);
+  };
+
+  const handleImport = async (): Promise<void> => {
+    setAsking(false);
+    if (!file) return;
     setImporting(true);
     try {
       const result = await onImport(file, importPassword);
@@ -205,14 +214,14 @@ export const BackupPanel: FC<BackupPanelProps> = ({
       <section aria-labelledby={`${ids.file}-heading`}>
         <h2 id={`${ids.file}-heading`}>Import a backup</h2>
         <p>
-          Drafts that are already here stay as they are. A draft that differs in both places is kept
-          as a second copy.
+          You are asked before anything is added. A draft changed in both places is kept as a second
+          copy, so no work is lost.
         </p>
 
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            void handleImport();
+            askBeforeImport();
           }}
         >
           <p>
@@ -221,7 +230,12 @@ export const BackupPanel: FC<BackupPanelProps> = ({
               id={ids.file}
               type="file"
               accept=".json,application/json"
-              onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+              disabled={importing}
+              onChange={(event) => {
+                // The question names one file, so another choice takes the question away.
+                setAsking(false);
+                setFile(event.target.files?.[0] ?? null);
+              }}
             />
             {file ? <span>{file.name}</span> : null}
           </p>
@@ -232,7 +246,10 @@ export const BackupPanel: FC<BackupPanelProps> = ({
               type="password"
               autoComplete="off"
               value={importPassword}
-              onChange={(event) => setImportPassword(event.target.value)}
+              onChange={(event) => {
+                setAsking(false);
+                setImportPassword(event.target.value);
+              }}
             />
           </p>
           <button type="submit" disabled={importing}>
@@ -240,6 +257,20 @@ export const BackupPanel: FC<BackupPanelProps> = ({
           </button>
         </form>
 
+        {asking && file ? (
+          <div role="group" aria-labelledby={`${ids.file}-question`}>
+            <p id={`${ids.file}-question`} role="status">
+              Add the drafts in {file.name} to this device? A draft that is already here is updated when the
+              backup holds a newer save of it. If both were changed, yours is kept as a second copy.
+            </p>
+            <button type="button" onClick={() => void handleImport()}>
+              Yes, add these drafts
+            </button>{' '}
+            <button type="button" onClick={() => setAsking(false)}>
+              Cancel
+            </button>
+          </div>
+        ) : null}
         {importError ? <p role="alert">{importError}</p> : null}
         {importNotice ? <p role="status">{importNotice}</p> : null}
       </section>

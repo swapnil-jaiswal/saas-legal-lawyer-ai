@@ -229,3 +229,33 @@ describe('runExport: tokens never reach a part', () => {
     expect(written.get('word/document.xml')).toBe('<w:document w:val="a [[b]] c"><w:body/></w:document>');
   });
 });
+
+// ---- a token is never printed as the number it holds ----------------------------------------------------------
+describe('runExport: a token that reached the document model', () => {
+  const token = ['[[PARTY_', '1', ']]'].join('')
+  it('refuses the file and names the item that blocks it', async () => {
+    const draft = texty({ run: `The petitioner ${token} filed it` })
+    const { d, calls } = deps({ buildDocument: vi.fn(() => draft) })
+    const out = await runExport(input, d)
+    expect(out).toEqual({ ok: false, reason: 'gate_blocked', blockedBy: ['token_unknown'] })
+    expect(d.buildDocument).toHaveBeenCalledTimes(1)
+    expect(calls).toEqual(['gate'])
+    expect(d.save).not.toHaveBeenCalled()
+  })
+
+  it('refuses a token in a cell of a table and in a label just as firmly', async () => {
+    for (const texts of [{ cell: `Reply of ${token}` }, { label: `${token}.` }]) {
+      const { d } = deps({ buildDocument: vi.fn(() => texty(texts)) })
+      const out = await runExport(input, d)
+      expect(out, JSON.stringify(texts)).toEqual({ ok: false, reason: 'gate_blocked', blockedBy: ['token_unknown'] })
+      expect(d.parts, JSON.stringify(texts)).not.toHaveBeenCalled()
+    }
+  })
+
+  it('writes the file when the words in brackets are words', async () => {
+    const note = ['[[', 'the note', ']]'].join('')
+    const { d } = deps({ buildDocument: vi.fn(() => texty({ run: `See ${note} for the rest` })) })
+    const out = await runExport(input, d)
+    expect(out.ok).toBe(true)
+  })
+})

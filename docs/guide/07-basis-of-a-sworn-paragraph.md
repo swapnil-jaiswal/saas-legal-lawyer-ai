@@ -8,7 +8,9 @@ Some paragraphs are on oath. Each of those needs a basis before the file can be 
 - The verification.
 - The stay affidavit, when a stay application is drafted.
 
-In those sections every paragraph carries a "Basis" box of its own. No other section carries one.
+In those sections every paragraph carries a "Basis" box of its own. So does every paragraph of the facts, because the verification is sworn on them: the app says "The verification is sworn on these paragraphs. Choose a basis for each before you generate it.".
+
+When several paragraphs rest on the same thing, use "Set every paragraph that has no basis to". It fills only the boxes that still say "Not set".
 
 ## The three choices
 

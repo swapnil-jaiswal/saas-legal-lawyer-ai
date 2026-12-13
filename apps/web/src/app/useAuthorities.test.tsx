@@ -6,11 +6,15 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { IkDocResponse, IkMetaResponse, SupportCheckRequest } from '@arzi/core/api';
 import type { CitationCheck, CitationConfirmation, CiteOccurrence } from '@arzi/core/citations';
+import type { AuthorityPassage } from '@arzi/core/citations';
 import type { MaskMap } from '@arzi/core/masking';
 import { propositionFor } from '@arzi/core/checks';
+import { buildSectionRequest } from '@arzi/core/sections';
 import type * as M from '@arzi/core/matter';
 import type { AuthoritiesOptions } from './useAuthorities';
 import { useAuthorities } from './useAuthorities';
+import { runChecks } from '../authorities/runChecks';
+import { envelope } from '../authorities/docPermissions';
 import type { BuildOutgoing, CallResult, ChecksCore, IkClient, JudgmentCache, OutgoingBody, RunChecks } from '../contract';
 
 const AT = '2026-12-13T10:00:00.000Z';
@@ -684,5 +688,480 @@ describe('useAuthorities: the workspace closing (point 3)', () => {
     // The work that was already running finishes on an aborted signal: nothing is applied.
     await act(async () => { held.resolve([]); });
     expect(h.result.current.checks[0]?.identity).toBe('not_checked');
+  });
+});
+
+// ---- A passage travels to the model only when the terms allow it (finding 2) ----
+
+/** The same document, with the permissions the service gave it. */
+const docWith = (slice: string, permissions: { allowModelTransfer: boolean; allowSessionCache: boolean }): DocAnswer =>
+  ({ ok: true, data: { ...base, permissions, found: true, meta, text: docText(slice) } });
+const NO_TRANSFER = { allowModelTransfer: false, allowSessionCache: true };
+const NO_CACHE = { allowModelTransfer: true, allowSessionCache: false };
+
+/** The bodies a first draft would send, built the way the drafting side builds them, from this hook's resolver. */
+const draftRequest = (m: M.MatterBodyV1, h: { result: { current: { passageFor(a: string, p: string): string | null } } }) =>
+  buildSectionRequest({ m, matterId: MATTER_ID, sectionId: 'grounds', instruction: null, requestId: 'r-1',
+    passageText: (authorityId, passageId) => h.result.current.passageFor(authorityId, passageId) });
+
+describe('useAuthorities: a passage goes to the model only when its digest matches and the terms allow it (point 2)', () => {
+  it('gives no passage when the service forbids sending the text to a model', async () => {
+    const m = matter(paragraphText, SLICE);
+    m.authorities[0]!.passages[0]!.sha256 = await hex(SLICE);
+    const h = await setup({ matter: m, doc: docWith(SLICE, NO_TRANSFER), active: true });
+    await waitFor(() => expect(h.result.current.passagesLoaded).toBe(true));
+    // The read itself was fine: the passage is in the tab, and its own row can show it.
+    expect(h.result.current.passageStateOf('a1', 'p1')).toBe('available');
+    expect(h.result.current.passageText(KEY)).toBe(SLICE);
+    // But it may not travel.
+    expect(h.result.current.passageFor('a1', 'p1')).toBeNull();
+  });
+
+  it('leaves that passage out of the first-draft request the drafting side builds', async () => {
+    const m = matter(paragraphText, SLICE);
+    m.authorities[0]!.passages[0]!.sha256 = await hex(SLICE);
+    const h = await setup({ matter: m, doc: docWith(SLICE, NO_TRANSFER), active: true });
+    await waitFor(() => expect(h.result.current.passagesLoaded).toBe(true));
+    const request = draftRequest(m, h);
+    expect(request.authorities).toEqual([]);
+    const built = build('model', request, core.buildMaskMapFromParties(m.parties));
+    expect(built.ok).toBe(true);
+    if (!built.ok) return;
+    expect(built.body.json).not.toContain(SLICE);
+  });
+
+  it('gives the passage when the terms allow the transfer (the other direction)', async () => {
+    const m = matter(paragraphText, SLICE);
+    m.authorities[0]!.passages[0]!.sha256 = await hex(SLICE);
+    const h = await setup({ matter: m, doc: docWith(SLICE, { allowModelTransfer: true, allowSessionCache: true }), active: true });
+    await waitFor(() => expect(h.result.current.passagesLoaded).toBe(true));
+    expect(h.result.current.passageFor('a1', 'p1')).toBe(SLICE);
+    const request = draftRequest(m, h);
+    expect(request.authorities.map((entry) => entry.passages.map((p) => p.text))).toEqual([[SLICE]]);
+  });
+
+  it('gives no passage when the service allows the transfer but the text no longer matches its digest', async () => {
+    const m = matter(paragraphText, SLICE);
+    m.authorities[0]!.passages[0]!.sha256 = await hex(CHANGED);
+    const h = await setup({ matter: m, doc: docWith(SLICE, { allowModelTransfer: true, allowSessionCache: true }), active: true });
+    await waitFor(() => expect(h.result.current.passageStateOf('a1', 'p1')).toBe('changed'));
+    expect(h.result.current.passageFor('a1', 'p1')).toBeNull();
+    expect(draftRequest(m, h).authorities).toEqual([]);
+  });
+
+  it('needs both permissions: a cache without a transfer, and a transfer without a cache', async () => {
+    const m = matter(paragraphText, SLICE);
+    m.authorities[0]!.passages[0]!.sha256 = await hex(SLICE);
+    // Forbidden to keep the text: it is handed on once, if the transfer is allowed at all.
+    const once = await setup({ matter: m, doc: docWith(SLICE, NO_CACHE), active: true });
+    await waitFor(() => expect(once.result.current.passagesLoaded).toBe(true));
+    expect(once.result.current.passageFor('a1', 'p1')).toBe(SLICE);
+    // Allowed to keep it, but forbidden to send it: the cache is no permission to transfer.
+    const held = await setup({ matter: m, doc: docWith(SLICE, NO_TRANSFER), active: true });
+    await waitFor(() => expect(held.result.current.passagesLoaded).toBe(true));
+    expect(held.result.current.passageFor('a1', 'p1')).toBeNull();
+  });
+
+  it('offers no support-preview body the terms forbid sending', async () => {
+    const m = matter(paragraphText, SLICE);
+    m.authorities[0]!.passages[0]!.sha256 = await hex(SLICE);
+    const h = await setup({ matter: m, doc: docWith(SLICE, NO_TRANSFER), active: true });
+    await waitFor(() => expect(h.result.current.passagesLoaded).toBe(true));
+    const preview = h.result.current.supportPreview(KEY);
+    expect(preview.ok).toBe(false);
+    if (preview.ok) return;
+    expect(preview.message).toMatch(/permission|may not be sent|model/i);
+  });
+
+  it('keeps one judgment\'s permission off another judgment\'s passage', async () => {
+    const m = matter('One {{cite:a1#p1}} and two {{cite:a2#p2}}.', SLICE);
+    const start = docText(SLICE).indexOf(SLICE);
+    m.authorities[0]!.passages[0]!.sha256 = await hex(SLICE);
+    m.authorities.push({ authority: { id: 'a2', ikDocId: '654321', title: 'Alpha v. Beta (second)',
+      citation: '(2020) 1 ABC 2', court: 'High Court', date: '2020-02-02', fetchedAt: AT }, source: 'search',
+      addedAt: AT, identity: 'found', passages: [{ id: 'p2', start, end: start + SLICE.length, sha256: await hex(SLICE) }] });
+    // The first judgment may be sent to a model, the second may not.
+    const doc = vi.fn(async (body: unknown) => {
+      const asked = JSON.parse((body as { json: string }).json) as { docId?: string };
+      return asked.docId === '654321' ? docWith(SLICE, NO_TRANSFER) : docWith(SLICE, { allowModelTransfer: true, allowSessionCache: true });
+    });
+    const h = await setup({ matter: m, doc, active: true });
+    await waitFor(() => expect(h.result.current.passagesLoaded).toBe(true));
+    expect(h.result.current.passageFor('a1', 'p1')).toBe(SLICE);
+    expect(h.result.current.passageFor('a2', 'p2')).toBeNull();
+  });
+
+  it('treats a cached document with no permission envelope as no permission to transfer', async () => {
+    const m = matter(paragraphText, SLICE);
+    m.authorities[0]!.passages[0]!.sha256 = await hex(SLICE);
+    // Another reader left this judgment in the cache without saying what the terms allowed.
+    const h = await setup({ matter: m, active: false });
+    h.cache.set('123456', { meta, text: docText(SLICE) });
+    h.rerender({ ...h.options(m), active: true });
+    await waitFor(() => expect(h.result.current.passagesLoaded).toBe(true));
+    expect(h.result.current.passageStateOf('a1', 'p1')).toBe('available');
+    expect(h.result.current.passageFor('a1', 'p1')).toBeNull();
+    expect(h.ik.doc).not.toHaveBeenCalled();
+  });
+
+  it('still hands a permitted passage on after the checks have let the fetched text go', async () => {
+    const m = matter(paragraphText, SLICE);
+    m.authorities[0]!.passages[0]!.sha256 = await hex(SLICE);
+    const h = await setup({ matter: m, doc: docWith(SLICE, NO_CACHE), runChecksFn: runChecks, active: true });
+    await waitFor(() => expect(h.result.current.checks[0]?.identity).toBe('found'));
+    // The full text is gone by now; the marked passage it read is what a draft is given.
+    expect(h.cache.set).not.toHaveBeenCalled();
+    expect(h.result.current.passageFor('a1', 'p1')).toBe(SLICE);
+  });
+});
+
+// ---- One visit, one request for each judgment, even when the cache is forbidden (finding 7) ----
+
+// The requests are counted on the fakes the hook really uses, with the real runChecks behind it: the passage read
+// and the checks that follow share one fetched judgment instead of buying it twice.
+describe('useAuthorities: one visit asks for each judgment once, also with no session cache (point 7)', () => {
+  const marked = async (over: Partial<M.MatterBodyV1> = {}): Promise<M.MatterBodyV1> => {
+    const m = matter(paragraphText, SLICE);
+    m.authorities[0]!.passages[0]!.sha256 = await hex(SLICE);
+    return { ...m, ...over };
+  };
+
+  it('one marked passage: one document request, and no metadata request at all', async () => {
+    const h = await setup({ matter: await marked(), doc: docWith(SLICE, NO_CACHE), runChecksFn: runChecks, active: true });
+    await waitFor(() => expect(h.result.current.checks[0]?.identity).toBe('found'));
+    // The document reply already carries the metadata, so the checks need no second lookup of it.
+    expect(h.ik.doc).toHaveBeenCalledTimes(1);
+    expect(h.ik.meta).not.toHaveBeenCalled();
+    // Nothing of the text was kept where the terms forbid it.
+    expect(h.cache.set).not.toHaveBeenCalled();
+  });
+
+  it('two marks in one judgment: still one document request and no metadata request', async () => {
+    const m = matter(`Two marks {{cite:a1#p1}} and {{cite:a1#p1}}.`, SLICE);
+    m.authorities[0]!.passages[0]!.sha256 = await hex(SLICE);
+    const h = await setup({ matter: m, doc: docWith(SLICE, NO_CACHE), runChecksFn: runChecks, active: true });
+    await waitFor(() => expect(h.result.current.checks).toHaveLength(2));
+    await waitFor(() => expect(h.result.current.checks.every((row) => row.identity === 'found')).toBe(true));
+    expect(h.ik.doc).toHaveBeenCalledTimes(1);
+    expect(h.ik.meta).not.toHaveBeenCalled();
+  });
+
+  it('two judgments: one document request for each, and no metadata request', async () => {
+    const m = matter('Two marks {{cite:a1#p1}} and {{cite:a2#p2}}.', SLICE);
+    const start = docText(SLICE).indexOf(SLICE);
+    m.authorities[0]!.passages[0]!.sha256 = await hex(SLICE);
+    m.authorities.push({ authority: { id: 'a2', ikDocId: '654321', title: 'Alpha v. Beta (second)',
+      citation: '(2020) 1 ABC 2', court: 'High Court', date: '2020-02-02', fetchedAt: AT }, source: 'search',
+      addedAt: AT, identity: 'found', passages: [{ id: 'p2', start, end: start + SLICE.length, sha256: await hex(SLICE) }] });
+    const h = await setup({ matter: m, doc: docWith(SLICE, NO_CACHE), runChecksFn: runChecks, active: true });
+    await waitFor(() => expect(h.result.current.checks).toHaveLength(2));
+    await waitFor(() => expect(h.result.current.checks.every((row) => row.identity === 'found')).toBe(true));
+    expect(h.ik.doc).toHaveBeenCalledTimes(2);
+    expect(h.ik.meta).not.toHaveBeenCalled();
+  });
+
+  it('a failed fetch keeps nothing, so its retry asks again, and it asks once', async () => {
+    const m = await marked();
+    const answers: DocAnswer[] = [FAIL, FAIL, docOk(SLICE)];
+    const doc = vi.fn(async () => answers.shift() ?? docOk(SLICE));
+    const h = await setup({ matter: m, doc, runChecksFn: runChecks, active: true });
+    await waitFor(() => expect(h.result.current.checks[0]?.passageStatus).toBe('lookup_failed'));
+    const afterFailure = { doc: doc.mock.calls.length, meta: h.ik.meta.mock.calls.length };
+    // The reader and the checks each asked once: a failed read is not an answer to hand on.
+    expect(afterFailure).toEqual({ doc: 2, meta: 1 });
+
+    // The retry asks once more, and nothing was kept from the failure.
+    await act(async () => { await h.result.current.runChecksNow(); });
+    expect(doc.mock.calls.length).toBe(afterFailure.doc + 1);
+    expect(h.ik.meta.mock.calls.length).toBe(afterFailure.meta + 1);
+  });
+
+  it('a tab opened, closed and opened again asks for nothing more', async () => {
+    const m = await marked();
+    const h = await setup({ matter: m, doc: docWith(SLICE, NO_CACHE), runChecksFn: runChecks, active: true });
+    await waitFor(() => expect(h.result.current.checks[0]?.identity).toBe('found'));
+    const first = { doc: h.ik.doc.mock.calls.length, meta: h.ik.meta.mock.calls.length };
+    h.rerender({ ...h.options(m), active: false });
+    h.rerender({ ...h.options(m), active: true });
+    await waitFor(() => expect(h.result.current.passagesLoaded).toBe(true));
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect({ doc: h.ik.doc.mock.calls.length, meta: h.ik.meta.mock.calls.length }).toEqual(first);
+  });
+
+  it('asks once for each judgment when the cache is allowed too, and keeps it there', async () => {
+    const h = await setup({ matter: await marked(), runChecksFn: runChecks, active: true });
+    await waitFor(() => expect(h.result.current.checks[0]?.identity).toBe('found'));
+    expect(h.ik.doc).toHaveBeenCalledTimes(1);
+    expect(h.ik.meta).not.toHaveBeenCalled();
+    expect(h.cache.set).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks once for a judgment whose text may be neither kept nor sent', async () => {
+    const h = await setup({ matter: await marked(), doc: docWith(SLICE, { allowModelTransfer: false, allowSessionCache: false }),
+      runChecksFn: runChecks, active: true });
+    await waitFor(() => expect(h.result.current.checks[0]?.identity).toBe('found'));
+    expect(h.ik.doc).toHaveBeenCalledTimes(1);
+    expect(h.ik.meta).not.toHaveBeenCalled();
+    expect(h.cache.set).not.toHaveBeenCalled();
+    // The local run carries no claim about support at all.
+    expect(h.model.call).not.toHaveBeenCalled();
+  });
+});
+
+// ---- One judgment, one request: every mark in it and the checks read the same text ----
+// The reviewer's case: two marks saved in one judgment the terms do not allow to be kept cost two document requests on
+// one visit, before any Check was pressed. The neighbours of that case are here too: three marks, two judgments, a tab
+// opened twice while the first request is still running and a mark added later.
+
+const SECOND = 'An introductory paragraph';
+const THIRD = 'A closing paragraph';
+
+/** A mark of the same judgment: the text it points at, with its digest. */
+const markAt = async (id: string, text: string): Promise<AuthorityPassage> => {
+  const start = docText(SLICE).indexOf(text);
+  return { id, start, end: start + text.length, sha256: await hex(text) };
+};
+
+/** The matter with one paragraph that marks every passage given, in one judgment, each on its own words. */
+const withMarks = async (ids: readonly string[], texts: readonly string[]): Promise<M.MatterBodyV1> => {
+  const m = matter(ids.map((id) => `It was held {{cite:a1#${id}}}.`).join(' '), SLICE);
+  m.authorities[0]!.passages = await Promise.all(ids.map((id, index) => markAt(id, texts[index] ?? SECOND)));
+  return m;
+};
+
+describe('useAuthorities: every mark in one judgment reads the same one request', () => {
+  it('two marks in one uncached judgment: one document request for the visit', async () => {
+    const m = await withMarks(['p1', 'p2'], [SLICE, SECOND]);
+    const h = await setup({ matter: m, doc: docWith(SLICE, NO_CACHE), runChecksFn: runChecks, active: true });
+    await waitFor(() => expect(h.result.current.passagesLoaded).toBe(true));
+    await waitFor(() => expect(h.result.current.checks.every((row) => row.identity === 'found')).toBe(true));
+    expect(h.result.current.passageStateOf('a1', 'p2')).toBe('available');
+    expect(h.result.current.passageText('g1:a1#p2:1')).toBe(SECOND);
+    // The reviewer's count: two requests on one visit, before any Check.
+    expect(h.ik.doc).toHaveBeenCalledTimes(1);
+    expect(h.ik.meta).not.toHaveBeenCalled();
+  });
+
+  it('three marks in one uncached judgment: still one document request', async () => {
+    const m = await withMarks(['p1', 'p2', 'p3'], [SLICE, SECOND, THIRD]);
+    const h = await setup({ matter: m, doc: docWith(SLICE, NO_CACHE), runChecksFn: runChecks, active: true });
+    await waitFor(() => expect(h.result.current.passagesLoaded).toBe(true));
+    await waitFor(() => expect(h.result.current.checks).toHaveLength(3));
+    expect(h.result.current.passageText('g1:a1#p3:2')).toBe(THIRD);
+    expect(h.ik.doc).toHaveBeenCalledTimes(1);
+  });
+
+  it('two judgments with two marks each: one document request for each judgment', async () => {
+    const m = await withMarks(['p1', 'p2'], [SLICE, SECOND]);
+    m.authorities.push({ authority: { id: 'a2', ikDocId: '654321', title: 'Alpha v. Beta (second)',
+      citation: '(2020) 1 ABC 2', court: 'High Court', date: '2020-02-02', fetchedAt: AT }, source: 'search',
+      addedAt: AT, identity: 'found', passages: [await markAt('q1', SLICE), await markAt('q2', SECOND)] });
+    m.sections.grounds!.revisions[0]!.paragraphs[0]!.text = `One {{cite:a1#p1}}, two {{cite:a1#p2}}, three {{cite:a2#q1}} and four {{cite:a2#q2}}.`;
+    const h = await setup({ matter: m, doc: docWith(SLICE, NO_CACHE), runChecksFn: runChecks, active: true });
+    await waitFor(() => expect(h.result.current.passagesLoaded).toBe(true));
+    await waitFor(() => expect(h.result.current.checks).toHaveLength(4));
+    expect(h.ik.doc).toHaveBeenCalledTimes(2);
+  });
+
+  it('a tab opened twice while the first request is still running: one document request', async () => {
+    const m = await withMarks(['p1'], [SLICE]);
+    const held = deferred<DocAnswer>();
+    const doc = vi.fn(() => held.promise);
+    const h = await setup({ matter: m, doc, runChecksFn: vi.fn(async () => []) as unknown as RunChecks, active: false });
+    // The advocate presses Open twice before the judgment arrives.
+    await act(async () => {
+      h.result.current.open('a1');
+      h.result.current.open('a1');
+    });
+    await act(async () => { held.resolve(docWith(SLICE, NO_CACHE)); await held.promise; });
+    await waitFor(() => expect(h.result.current.viewer.status).toBe('ready'));
+    expect(h.ik.doc).toHaveBeenCalledTimes(1);
+    expect(h.result.current.viewer.text).toBe(docText(SLICE));
+  });
+
+  it('a mark added later, while that judgment is on screen: no request of its own', async () => {
+    const m = await withMarks(['p1'], [SLICE]);
+    const h = await setup({ matter: m, doc: docWith(SLICE, NO_CACHE), runChecksFn: runChecks, active: true });
+    await waitFor(() => expect(h.result.current.checks[0]?.identity).toBe('found'));
+    // The advocate opens the judgment and marks another passage in it. The read pass let go of the text the terms
+    // forbid keeping, so opening the judgment asks once; the mark inside the open text asks for nothing more.
+    await act(async () => { h.result.current.open('a1'); });
+    await waitFor(() => expect(h.result.current.viewer.status).toBe('ready'));
+    const beforeMark = h.ik.doc.mock.calls.length;
+    await act(async () => { h.result.current.mark('a1', 0, SECOND.length); });
+    const later = { ...m, authorities: [{ ...m.authorities[0]!, passages: [...m.authorities[0]!.passages,
+      await markAt('p2', SECOND)] }] };
+    later.sections.grounds!.revisions[0]!.paragraphs[0]!.text = 'One {{cite:a1#p1}} and two {{cite:a1#p2}}.';
+    h.rerender(h.options(later));
+    await waitFor(() => expect(h.result.current.passageText('g1:a1#p2:1')).toBe(SECOND));
+    await waitFor(() => expect(h.result.current.passageStateOf('a1', 'p2')).toBe('available'));
+    expect(h.ik.doc.mock.calls.length).toBe(beforeMark);
+  });
+
+  it('an open pressed while the read is fetching waits for the same request', async () => {
+    const m = await withMarks(['p1', 'p2'], [SLICE, SECOND]);
+    const held = deferred<DocAnswer>();
+    const doc = vi.fn(() => held.promise);
+    const h = await setup({ matter: m, doc, runChecksFn: vi.fn(async () => []) as unknown as RunChecks, active: true });
+    // The read pass starts the one request; the advocate presses Open while it is still running.
+    await act(async () => { await new Promise((r) => setTimeout(r, 5)); h.result.current.open('a1'); });
+    await act(async () => { held.resolve(docWith(SLICE, NO_CACHE)); await held.promise; });
+    await waitFor(() => expect(h.result.current.viewer.status).toBe('ready'));
+    await waitFor(() => expect(h.result.current.passagesLoaded).toBe(true));
+    expect(h.ik.doc).toHaveBeenCalledTimes(1);
+    expect([h.result.current.passageStateOf('a1', 'p1'), h.result.current.passageStateOf('a1', 'p2')])
+      .toEqual(['available', 'available']);
+  });
+
+  it('a mark whose slice the judgment no longer carries: one request, and no read claimed', async () => {
+    const m = await withMarks(['p1', 'p2'], [SLICE, SECOND]);
+    m.authorities[0]!.passages[1]!.sha256 = await hex('words that were never there');
+    const h = await setup({ matter: m, doc: docWith(SLICE, NO_CACHE), runChecksFn: runChecks, active: true });
+    await waitFor(() => expect(h.result.current.passagesLoaded).toBe(true));
+    expect(h.result.current.passageStateOf('a1', 'p2')).toBe('changed');
+    expect(h.result.current.passageStateOf('a1', 'p1')).toBe('available');
+    expect(h.result.current.passageFor('a1', 'p2')).toBeNull();
+    expect(h.ik.doc).toHaveBeenCalledTimes(1);
+  });
+
+  it('one judgment failing does not spoil the other: the good one is asked once and is kept', async () => {
+    const m = await withMarks(['p1'], [SLICE]);
+    m.authorities.push({ authority: { id: 'a2', ikDocId: '654321', title: 'Alpha v. Beta (second)',
+      citation: '(2020) 1 ABC 2', court: 'High Court', date: '2020-02-02', fetchedAt: AT }, source: 'search',
+      addedAt: AT, identity: 'found', passages: [await markAt('q1', SLICE)] });
+    m.sections.grounds!.revisions[0]!.paragraphs[0]!.text = 'One {{cite:a1#p1}} and two {{cite:a2#q1}}.';
+    const doc = vi.fn(async (body: unknown) => {
+      const asked = JSON.parse((body as { json: string }).json) as { docId?: string };
+      return asked.docId === '654321' ? FAIL : docWith(SLICE, NO_CACHE);
+    });
+    const h = await setup({ matter: m, doc, runChecksFn: runChecks, active: true });
+    await waitFor(() => expect(h.result.current.passagesLoaded).toBe(true));
+    expect(h.result.current.passageStateOf('a1', 'p1')).toBe('available');
+    expect(h.result.current.passageStateOf('a2', 'q1')).toBe('unreadable');
+    const asked = doc.mock.calls.map(([body]) => (JSON.parse((body as { json: string }).json) as { docId?: string }).docId);
+    // The judgment that answered was asked once. The one that failed is asked again by the checks that follow: a
+    // failed read is never handed on as an answer.
+    expect(asked.filter((docId) => docId === '123456')).toHaveLength(1);
+    expect(asked.filter((docId) => docId === '654321')).toHaveLength(2);
+  });
+
+  it('a mark read after the terms let the text go asks once more, and says why', async () => {
+    const m = await withMarks(['p1'], [SLICE]);
+    const h = await setup({ matter: m, doc: docWith(SLICE, NO_CACHE), runChecksFn: runChecks, active: true });
+    await waitFor(() => expect(h.result.current.checks[0]?.identity).toBe('found'));
+    expect(h.ik.doc).toHaveBeenCalledTimes(1);
+    // Nothing of that text is held now: a judgment the terms forbid keeping is fetched again for a new read, and only
+    // for a new read.
+    const later = { ...m, authorities: [{ ...m.authorities[0]!, passages: [...m.authorities[0]!.passages,
+      await markAt('p2', SECOND)] }] };
+    later.sections.grounds!.revisions[0]!.paragraphs[0]!.text = 'One {{cite:a1#p1}} and two {{cite:a1#p2}}.';
+    h.rerender(h.options(later));
+    await waitFor(() => expect(h.result.current.passageStateOf('a1', 'p2')).toBe('available'));
+    expect(h.ik.doc).toHaveBeenCalledTimes(2);
+  });
+});
+
+// ---- A refusal learned anywhere reaches the one permission lookup drafting reads (point 1) ------------------------
+// The lookup is the same whichever way the app learned the terms: a read, an open, a local check, a support check or a
+// stored record. A refusal found while checking citations stops the drafting side exactly as one found while opening
+// the judgment does, and a judgment nothing was learned about allows nothing.
+describe('useAuthorities: the terms of a judgment reach one lookup, however they were learned (point 1)', () => {
+  const REFUSE = { allowModelTransfer: false, allowSessionCache: true };
+  const REFUSE_AND_KEEP_NOTHING = { allowModelTransfer: false, allowSessionCache: false };
+  const UNKNOWN = { allowModelTransfer: false, allowSessionCache: false };
+
+  const marked = async (): Promise<M.MatterBodyV1> => {
+    const m = matter(paragraphText, SLICE);
+    m.authorities[0]!.passages[0]!.sha256 = await hex(SLICE);
+    return m;
+  };
+
+  // One way the app learns the terms of the judgment, and the press that makes it learn them.
+  const SOURCES: { name: string; learn: (h: Awaited<ReturnType<typeof setup>>) => Promise<void> }[] = [
+    { name: 'opening the judgment', learn: async (h) => {
+      await act(async () => { h.result.current.open('a1'); });
+      await waitFor(() => expect(h.result.current.viewer.status).toBe('ready'));
+    } },
+    { name: 'the tab\'s own citation check', learn: async (h) => {
+      await act(async () => { await h.result.current.runChecksNow(); });
+    } },
+    { name: 'a paid support check', learn: async (h) => {
+      await act(async () => { await h.result.current.checkSupport(KEY); });
+    } },
+  ];
+
+  for (const source of SOURCES) {
+    it(`reaches the lookup from ${source.name}, in both directions`, async () => {
+      const m = await marked();
+      const allows = await setup({ matter: m, doc: docWith(SLICE, { allowModelTransfer: true, allowSessionCache: true }),
+        runChecksFn: runChecks });
+      await source.learn(allows);
+      expect(allows.result.current.termsOf('a1')).toEqual({ allowModelTransfer: true, allowSessionCache: true });
+      expect(allows.result.current.termsOf('a9').allowModelTransfer).toBe(false);
+
+      const refuses = await setup({ matter: m, doc: docWith(SLICE, REFUSE), runChecksFn: runChecks });
+      await source.learn(refuses);
+      expect(refuses.result.current.termsOf('a1')).toEqual(REFUSE);
+    });
+  }
+
+  it('reads a stored record, and refuses one that carries no permission at all', async () => {
+    const m = await marked();
+    const h = await setup({ matter: m, active: false });
+    h.cache.set('123456', { meta: envelope(meta, { allowModelTransfer: true, allowSessionCache: true }), text: docText(SLICE) });
+    expect(h.result.current.termsOf('a1')).toEqual({ allowModelTransfer: true, allowSessionCache: true });
+    // Another reader left the judgment in the cache without saying what the terms allowed.
+    h.cache.set('123456', { meta, text: docText(SLICE) });
+    expect(h.result.current.termsOf('a1')).toEqual(UNKNOWN);
+    expect(h.ik.doc).not.toHaveBeenCalled();
+  });
+
+  it('refuses a judgment it has learned nothing about, and allows it once a reply says so', async () => {
+    const m = await marked();
+    const h = await setup({ matter: m, active: false });
+    // Added from a search hit: a search says nothing about the terms of the judgment it names.
+    expect(h.result.current.termsOf('a1')).toEqual(UNKNOWN);
+    expect(h.result.current.termsOf('not-on-the-list')).toEqual(UNKNOWN);
+    await act(async () => { h.result.current.open('a1'); });
+    await waitFor(() => expect(h.result.current.termsOf('a1'))
+      .toEqual({ allowModelTransfer: true, allowSessionCache: true }));
+  });
+
+  it('never lets a later permission undo a refusal', async () => {
+    const m = await marked();
+    let asked = 0;
+    const doc = vi.fn(async () => (asked++ === 0 ? docWith(SLICE, REFUSE_AND_KEEP_NOTHING)
+      : docWith(SLICE, { allowModelTransfer: true, allowSessionCache: true })));
+    const h = await setup({ matter: m, doc, runChecksFn: runChecks });
+    await act(async () => { h.result.current.open('a1'); });
+    await waitFor(() => expect(h.result.current.termsOf('a1')).toEqual(REFUSE_AND_KEEP_NOTHING));
+    // The checks that follow have had their use of a text the terms forbade keeping, so it is let go. The judgment is
+    // then asked for again, and this reply allows the transfer.
+    await act(async () => { await h.result.current.runChecksNow(); });
+    await act(async () => { h.result.current.closeViewer(); });
+    await act(async () => { h.result.current.open('a1'); });
+    await waitFor(() => expect(asked).toBe(2));
+    expect(h.result.current.termsOf('a1').allowModelTransfer).toBe(false);
+  });
+
+  it('stops the drafting side on a refusal found by the checks, though the first read allowed the passage', async () => {
+    const m = await marked();
+    let asked = 0;
+    // The read that fills the tab allowed the transfer and forbade keeping the text, so nothing of it is cached and the
+    // checks that follow have to ask for the judgment again.
+    const doc = vi.fn(async () => (asked++ === 0 ? docWith(SLICE, NO_CACHE) : docWith(SLICE, REFUSE_AND_KEEP_NOTHING)));
+    const h = await setup({ matter: m, doc, runChecksFn: runChecks, active: true });
+    await waitFor(() => expect(h.result.current.passagesLoaded).toBe(true));
+    // The tab's own check has run by now, and it reused the text the read fetched rather than asking again.
+    await waitFor(() => expect(h.result.current.checks[0]?.identity).toBe('found'));
+    expect(asked).toBe(1);
+    // The preview the advocate sees carries the passage, because the terms read so far allowed it.
+    expect(h.result.current.passageFor('a1', 'p1')).toBe(SLICE);
+    expect(draftRequest(m, h).authorities.map((entry) => entry.passages.map((p) => p.text))).toEqual([[SLICE]]);
+
+    await act(async () => { await h.result.current.runChecksNow(); });
+    // The body built again at Confirm no longer carries the passage, so the preview is out of date and nothing is sent.
+    expect(h.result.current.passageFor('a1', 'p1')).toBeNull();
+    expect(draftRequest(m, h).authorities).toEqual([]);
   });
 });

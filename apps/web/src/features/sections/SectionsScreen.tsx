@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent } from 'react';
 import type { DocumentId, ModelSectionId, SectionSpec } from '@arzi/core/matter';
 import type { SectionsScreenProps } from '../../contract';
@@ -23,6 +23,16 @@ const errorStyle: CSSProperties = { margin: '0 0 12px', color: '#a33', overflowW
 
 const emptyStyle: CSSProperties = { margin: 0, fontSize: 13, color: '#666' };
 
+/**
+ * The revision instruction, held by the workspace: one box per section, and what is typed in it outlives a change
+ * of document or of tab. The contract type beside SectionsScreenProps does not name these yet, so they are optional
+ * here: without them the screen keeps a copy of its own rather than losing what was typed.
+ */
+export interface SectionsScreenInstructionProps {
+  instructions?: Readonly<Partial<Record<ModelSectionId, string>>>;
+  onInstruction?(sectionId: ModelSectionId, text: string): void;
+}
+
 // The sections of one document. State and persistence belong to the workspace: this screen only
 // shows what it is given and reports every action through a prop.
 // baseParagraphs (the paragraphs a citation sits in) is served by the workspace, which holds the
@@ -36,16 +46,25 @@ export const SectionsScreen = ({
   render,
   busy,
   error,
+  instructions,
   onGenerate,
   onRevise,
+  onInstruction,
   onSelectRevision,
   onApprove,
   onAnalyzeContradictions,
   onSetBasis,
-}: SectionsScreenProps) => {
+}: SectionsScreenProps & SectionsScreenInstructionProps) => {
   // Catalogue order is the order on the page: filter, never sort.
   const shown = catalogue.filter((spec) => spec.document === document);
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  // Stands in only when the workspace holds no instruction of its own for this render.
+  const [held, setHeld] = useState<Readonly<Record<string, string>>>({});
+  const instructionOf = (sectionId: string): string => instructions?.[sectionId as ModelSectionId] ?? held[sectionId] ?? '';
+  const writeInstruction = (sectionId: ModelSectionId, text: string): void => {
+    if (onInstruction !== undefined) onInstruction(sectionId, text);
+    else setHeld((copy) => ({ ...copy, [sectionId]: text }));
+  };
 
   // Arrow keys, Home and End move inside the document list; only the current one is a tab stop.
   const moveTab = (event: KeyboardEvent<HTMLDivElement>): void => {
@@ -113,11 +132,15 @@ export const SectionsScreen = ({
               labels={labels}
               render={render}
               busy={busy === spec.id}
+              instruction={instructionOf(spec.id)}
               onGenerate={() => {
                 if (isModelSection(spec)) onGenerate(spec.id);
               }}
               onRevise={(instruction) => {
                 if (isModelSection(spec)) onRevise(spec.id, instruction);
+              }}
+              onInstruction={(text) => {
+                if (isModelSection(spec)) writeInstruction(spec.id, text);
               }}
               onSelectRevision={(rev) => onSelectRevision(spec.id, rev)}
               onApprove={() => onApprove(spec.id)}

@@ -512,6 +512,49 @@ export function findUnknownTokens(text: string, map: MaskMap): string[] {
   return unknown;
 }
 
+// A token that would print as it stands, whatever the register holds: 'PARTY_<digits>' in any letter case and with
+// any spaces, in one pair of double brackets, in two or in none, plus a pair of double brackets whose words are
+// shaped like a token of any other kind ("[[RESPONDENT_2]]"). The register makes no difference here: nothing in the
+// export puts a name back, so a token on the page is a name missing from the page, and scrubExportText would leave
+// "PARTY_1" printed where the name should be. Words in double brackets that read as words ("[[the note]]") are not
+// tokens: the export drops the brackets and the words stand as the advocate wrote them.
+const SPACED_TOKEN_NAME = /PARTY[ \t\u00A0]*_[ \t\u00A0]*(\d+)/gi;
+const BRACKET_WORDS = /\[\[([^\n[\]]{0,60})\]\]/g;
+const TOKEN_WORDS = /^[A-Za-z0-9_]+(?: [A-Za-z0-9_]+){0,2}$/;
+// A shape a token has and a name does not: an underscore anywhere, or capitals and digits throughout. "Zorvan
+// Quillfeather", "the note" and "Annexure 1" are words, so the export drops their brackets and they print as written.
+const tokenShaped = (words: string): boolean => {
+  const trimmed = words.trim();
+  return TOKEN_WORDS.test(trimmed) && (trimmed.includes('_') || /^[A-Z0-9][A-Z0-9 ]*$/.test(trimmed));
+};
+
+export function findPrintedTokens(text: string): string[];
+export function findPrintedTokens(text: string): string[] {
+  if (typeof text !== 'string' || text === '') return [];
+  const found: string[] = [];
+  // One piece per token: the widest reading of it, brackets and spaces included, so the reader can see what prints.
+  const add = (piece: string): void => {
+    if (piece === '' || found.some((other) => other.includes(piece))) return;
+    for (let at = found.length - 1; at >= 0; at -= 1) {
+      const other = found[at];
+      if (other !== undefined && piece.includes(other)) found.splice(at, 1);
+    }
+    found.push(piece);
+  };
+  for (const match of text.matchAll(new RegExp(SPACED_TOKEN_NAME.source, 'gi'))) {
+    const at = match.index ?? 0;
+    let open = 0;
+    while (open < 2 && text[at - open - 1] === '[') open += 1;
+    let close = 0;
+    while (close < 2 && text[at + match[0].length + close] === ']') close += 1;
+    add(text.slice(at - open, at + match[0].length + close));
+  }
+  for (const match of text.matchAll(BRACKET_WORDS)) {
+    if (tokenShaped(match[1] ?? '')) add(match[0]);
+  }
+  return found;
+}
+
 export interface MaskPreview { masked: string; spans: { start: number; end: number; token: string }[]; unmaskedHits: string[]; warnings: ('phone' | 'aadhaar_like')[] } // spans index into masked
 
 // A number that looks like a phone or an Aadhaar is only reported, never redacted, and the number itself is not repeated.

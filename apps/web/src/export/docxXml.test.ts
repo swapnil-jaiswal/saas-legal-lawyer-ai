@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildDocxParts, escapeXml } from './docxXml';
+import { writeDocx } from './docxPackage';
+import { readZipEntry, writeZipStore } from './zip';
 import type { CourtTemplateV1 } from '@arzi/core/courtFormat';
 import type { CaseDocument, DocBlock } from '@arzi/core/document';
 import type { PaperSize } from '@arzi/core/types';
@@ -38,13 +40,15 @@ function template(over: Partial<CourtTemplateV1> = {}): CourtTemplateV1 {
 }
 
 const RUN_TEXT = 'The petitioner Zorvan Quillfeather & Sons <Ltd> said "yes" and it\'s done';
-function doc(o: { paperSize?: PaperSize; pageRef?: boolean; pageTarget?: string; extraBlocks?: DocBlock[] } = {}): CaseDocument {
+function doc(o: { paperSize?: PaperSize; pageRef?: boolean; pageTarget?: string; extraBlocks?: DocBlock[];
+  confirmed?: readonly { citation: string; confirmedAt: string }[] } = {}): CaseDocument {
   const pageRef = o.pageRef ?? true;
   const pageTarget = o.pageTarget ?? 'para_4';
   return {
     kind: 'case-document', version: 1, document: 'petition', title: 'Test draft', templateId: 'test-made-up', templateRevision: 7,
     paperSize: o.paperSize ?? 'A4', builtAt: '2026-01-02T03:04:05Z', warnings: [],
     bookmarks: ['sec_facts', 'para_4', 'tbl_index'],
+    ...(o.confirmed === undefined ? {} : { confirmedCitations: o.confirmed }),
     sections: [
       { id: 's1', sectionId: 'facts', part: null, startOnNewPage: false, blocks: [
         { kind: 'heading', id: 'h1', label: null, runs: [{ text: 'FACTS', use: 'heading', bold: true, italic: false }],
@@ -501,6 +505,121 @@ describe('buildDocxParts: table grid and page fields', () => {
     const row = at(els(d, 'w:tr'), 1);
     expect(text(at(els(row, 'w:tc'), 4))).toBe('');
     expect(els(part(p, 'word/settings.xml'), 'w:updateFields').length).toBe(0);
+  });
+});
+
+describe('buildDocxParts: the time of each confirmation, in the file and nowhere else', () => {
+  const CUSTOM = 'docProps/custom.xml';
+  const CUSTOM_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/custom-properties';
+  const VT_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes';
+  const CUSTOM_REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/custom-properties';
+  const CT_CUSTOM = 'application/vnd.openxmlformats-officedocument.custom-properties+xml';
+  const FMTID = '{D5CDD505-2E9C-101B-9397-08002B2CF9AE}';
+  const CITE = ['(2031)', '4', 'ZQX', '912'].join(' ');
+  const CITE_LATER = ['(2032)', '1', 'ZQX', '77'].join(' ');
+  const AT = '2030-01-05T06:07:08.000Z';
+  const AT_LATER = '2030-01-06T00:00:00.000Z';
+
+  it('writes one text property per confirmed citation, numbered in printing order, pid from 2', () => {
+    const p = buildDocxParts(doc({ confirmed: [
+      { citation: CITE, confirmedAt: AT }, { citation: CITE_LATER, confirmedAt: AT_LATER },
+    ] }), template());
+    expect(p.has(CUSTOM)).toBe(true);
+    const props = els(part(p, CUSTOM), 'property');
+    expect(props.map((x) => x.getAttribute('name'))).toEqual(['Citation 1', 'Citation 2']);
+    expect(props.map((x) => x.getAttribute('pid'))).toEqual(['2', '3']);
+    for (const prop of props) {
+      expect(prop.getAttribute('fmtid')).toBe(FMTID);
+      // The value element the standard defines for a string, and nothing beside it.
+      expect(kids(prop).map((k) => k.tagName)).toEqual(['vt:lpwstr']);
+    }
+    expect(at(props, 0).textContent).toBe(`${CITE} confirmed ${AT}`);
+    expect(at(props, 1).textContent).toBe(`${CITE_LATER} confirmed ${AT_LATER}`);
+  });
+
+  it('declares the custom-properties namespace and the value-type namespace the standard names', () => {
+    const root = part(buildDocxParts(doc({ confirmed: [{ citation: CITE, confirmedAt: AT }] }), template()), CUSTOM)
+      .documentElement;
+    expect(root.tagName).toBe('Properties');
+    expect(root.getAttribute('xmlns')).toBe(CUSTOM_NS);
+    expect(root.getAttribute('xmlns:vt')).toBe(VT_NS);
+    // Every child of the root is a property: nothing else travels in this part.
+    for (const child of kids(root)) expect(child.tagName).toBe('property');
+  });
+
+  it('gives the part its content type and its own relationship in _rels/.rels', () => {
+    const p = buildDocxParts(doc({ confirmed: [{ citation: CITE, confirmedAt: AT }] }), template());
+    const override = els(part(p, '[Content_Types].xml'), 'Override')
+      .find((o) => o.getAttribute('PartName') === '/docProps/custom.xml');
+    expect(override?.getAttribute('ContentType')).toBe(CT_CUSTOM);
+    const rels = els(part(p, '_rels/.rels'), 'Relationship');
+    const custom = rels.find((r) => r.getAttribute('Target') === 'docProps/custom.xml');
+    expect(custom?.getAttribute('Type')).toBe(CUSTOM_REL);
+    expect(custom?.getAttribute('TargetMode')).toBeNull();
+    expect(new Set(rels.map((r) => r.getAttribute('Id'))).size).toBe(rels.length);
+    for (const r of rels) expect(p.has(r.getAttribute('Target') ?? ''), String(r.getAttribute('Target'))).toBe(true);
+  });
+
+  it('leaves every part exactly as it was when nothing is confirmed', () => {
+    const plain = buildDocxParts(doc(), template());
+    expect([...plain.keys()]).not.toContain(CUSTOM);
+    for (const confirmed of [undefined, [] as const]) {
+      const p = buildDocxParts(doc(confirmed === undefined ? {} : { confirmed }), template());
+      expect([...p.keys()], String(confirmed)).toEqual([...plain.keys()]);
+      for (const [name, xml] of p) expect(xml, name).toBe(plain.get(name));
+    }
+  });
+
+  it('escapes the value, keeps a forbidden character out and carries no name of a party', () => {
+    const raw = `A & B <C> "q" 'r' नमस्ते 🌱 ${String.fromCharCode(1)}`;
+    const p = buildDocxParts(doc({ confirmed: [{ citation: raw, confirmedAt: AT }] }), template());
+    const prop = at(els(part(p, CUSTOM), 'property'), 0);
+    expect(kids(prop).map((k) => k.tagName)).toEqual(['vt:lpwstr']);
+    expect(at(kids(prop), 0).textContent).toBe(`A & B <C> "q" 'r' नमस्ते 🌱  confirmed ${AT}`);
+    const xml = p.get(CUSTOM) as string;
+    expect(xml).toContain('A &amp; B &lt;C&gt; &quot;q&quot; &apos;r&apos; नमस्ते 🌱');
+    expect(xml).not.toContain('Zorvan');
+    expect(xml).not.toContain('Mirel');
+  });
+
+  it('writes no part when the field is missing or not a list, as a document from an older build has it', () => {
+    const plain = buildDocxParts(doc(), template());
+    for (const broken of [null, {}, 'two', 7] as unknown[]) {
+      const d0 = { ...doc() } as Record<string, unknown>;
+      d0.confirmedCitations = broken;
+      const p = buildDocxParts(d0 as unknown as CaseDocument, template());
+      expect([...p.keys()], String(broken)).toEqual([...plain.keys()]);
+      for (const [name, xml] of p) expect(xml, name).toBe(plain.get(name));
+    }
+  });
+
+  it('keeps the citations in the order the document lists them, whatever the citation looks like', () => {
+    const many = Array.from({ length: 12 }, (_, i) => ({ citation: `Made-up report ${i + 1}`,
+      confirmedAt: `2030-02-${String(i + 1).padStart(2, '0')}T00:00:00.000Z` }));
+    const p = buildDocxParts(doc({ confirmed: many }), template());
+    const props = els(part(p, CUSTOM), 'property');
+    expect(props.map((x) => x.getAttribute('name'))).toEqual(many.map((_, i) => `Citation ${i + 1}`));
+    expect(props.map((x) => x.getAttribute('pid'))).toEqual(many.map((_, i) => String(i + 2)));
+    expect(props.map((x) => x.textContent)).toEqual(many.map((c) => `${c.citation} confirmed ${c.confirmedAt}`));
+  });
+
+  it('changes no part of the document itself, only the package index and the new part', () => {
+    const plain = buildDocxParts(doc(), template());
+    const withTimes = buildDocxParts(doc({ confirmed: [{ citation: CITE, confirmedAt: AT }] }), template());
+    expect([...withTimes.keys()]).toEqual([...plain.keys(), CUSTOM]);
+    for (const [name, xml] of plain) {
+      if (name === '[Content_Types].xml' || name === '_rels/.rels') continue;
+      expect(withTimes.get(name), name).toBe(xml);
+    }
+  });
+
+  it('reaches a real ZIP with a valid CRC, read back exactly', async () => {
+    const parts = buildDocxParts(doc({ confirmed: [{ citation: CITE, confirmedAt: AT }] }), template());
+    const bytes = writeDocx(parts, { zip: writeZipStore });
+    // A stored entry is never inflated, so the reader is handed a stub that would fail if it were asked.
+    const got = await readZipEntry(bytes, CUSTOM, async () => null);
+    expect(got).not.toBeNull();
+    expect(new TextDecoder().decode(got as Uint8Array)).toBe(parts.get(CUSTOM));
   });
 });
 

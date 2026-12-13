@@ -130,7 +130,7 @@ describe('two imports at the same time do not mix', () => {
     expect(read.text).toHaveBeenCalledTimes(1);
   });
 
-  it('a press made while the next import is being read keeps the text that was read, not the one arriving', async () => {
+  it('the next import starts only after the decision on the first, so no press can meet the wrong text', async () => {
     const first = deferred<ImportResult>();
     const second = deferred<ImportResult>();
     let started = 0;
@@ -145,14 +145,15 @@ describe('two imports at the same time do not mix', () => {
     expect(result.current.pending).toBe(true);
 
     act(() => result.current.onPaste('The second text, still being read.'));
-    expect(read.text).toHaveBeenCalledTimes(2);
-    expect(result.current.busy).toBe(true);
+    expect(read.text).toHaveBeenCalledTimes(1);
 
     act(() => result.current.onResolvePending(true));
     expect(onKeep).toHaveBeenCalledTimes(1);
     expect(onKeep.mock.calls[0]?.[0]).toEqual(imported('The first read text.'));
     expect(result.current.pending).toBe(false);
 
+    act(() => result.current.onPaste('The second text, still being read.'));
+    expect(read.text).toHaveBeenCalledTimes(2);
     second.resolve(imported('The second text, still being read.'));
     await settle();
     expect(result.current.pending).toBe(true);

@@ -11,7 +11,12 @@ import type { SectionsScreenProps } from '../../contract';
 import type { SectionSpec } from '@arzi/core/matter';
 
 const modPath = './SectionsScreen';
-const { SectionsScreen } = (await import(/* @vite-ignore */ modPath)) as { SectionsScreen: ComponentType<SectionsScreenProps> };
+// The screen also takes the workspace's instruction map (finding 6); the contract type does not name it yet.
+type ScreenProps = SectionsScreenProps & {
+  instructions?: Readonly<Record<string, string>>;
+  onInstruction?(id: string, text: string): void;
+};
+const { SectionsScreen } = (await import(/* @vite-ignore */ modPath)) as { SectionsScreen: ComponentType<ScreenProps> };
 
 const spec = (id: SectionSpec['id'], document: SectionSpec['document'], title: string, source: SectionSpec['source']): SectionSpec =>
   ({ id, document, title, source, requiresFacts: false, contextFrom: [] });
@@ -19,8 +24,8 @@ const catalogue: SectionSpec[] = [spec('cause_title', 'petition', 'Cause title',
   spec('list_of_dates', 'petition', 'List of dates', 'code'), spec('grounds', 'petition', 'Grounds', 'model'),
   spec('stay_application', 'stay', 'Stay application', 'model')];
 
-function setup(over: Partial<SectionsScreenProps> = {}) {
-  const props: SectionsScreenProps = { catalogue, document: 'petition', onDocument: vi.fn(), sections: {}, labels: new Map(),
+function setup(over: Partial<ScreenProps> = {}) {
+  const props: ScreenProps = { catalogue, document: 'petition', onDocument: vi.fn(), sections: {}, labels: new Map(),
     render: (t) => t, baseParagraphs: () => [], busy: null, error: null, onGenerate: vi.fn(), onRevise: vi.fn(),
     onSelectRevision: vi.fn(), onApprove: vi.fn(), onAnalyzeContradictions: vi.fn(), onSetBasis: vi.fn(), ...over };
   render(<SectionsScreen {...props} />);
@@ -90,5 +95,37 @@ describe('SectionsScreen', () => {
     const p = setup();
     await userEvent.click(screen.getByRole('button', { name: 'Check for contradictions' }));
     expect(p.onAnalyzeContradictions).toHaveBeenCalledTimes(1);
+  });
+});
+
+// Finding 6: the pending instruction is the workspace's, for each section, so a card that is unmounted and mounted
+// again (another document, another tab) reads it back, and every keystroke leaves through onInstruction.
+describe('SectionsScreen: the revision instruction', () => {
+  const at = '2026-12-13T10:00:00.000Z';
+  const grounds = { sectionId: 'grounds' as const, status: 'drafted' as const, currentRev: 1, staleBecause: null,
+    revisions: [{ rev: 1, createdAt: at, instruction: null, model: null, promptVersion: null,
+      paragraphs: [{ id: 'g1', text: 'The notice was served.', factIds: [], basis: null }] }] };
+  const props = (over: Partial<ScreenProps> = {}): ScreenProps => ({ catalogue, document: 'petition', onDocument: vi.fn(),
+    sections: { grounds }, labels: new Map(), render: (t) => t, baseParagraphs: () => [], busy: null, error: null,
+    onGenerate: vi.fn(), onRevise: vi.fn(), onSelectRevision: vi.fn(), onApprove: vi.fn(),
+    onAnalyzeContradictions: vi.fn(), onSetBasis: vi.fn(), onInstruction: vi.fn(), ...over });
+  const box = () => within(region('Grounds')).getByRole('textbox', { name: 'Revision instruction' });
+
+  it('reports every keystroke to the workspace', () => {
+    const p = props();
+    render(<SectionsScreen {...p} instructions={{}} />);
+    fireEvent.change(box(), { target: { value: 'Say the notice was posted' } });
+    expect(p.onInstruction).toHaveBeenCalledWith('grounds', 'Say the notice was posted');
+  });
+
+  it('reads the instruction back after the document is switched away and back', () => {
+    const p = props();
+    const held = { grounds: 'Say the notice was posted' };
+    const { rerender } = render(<SectionsScreen {...p} instructions={held} />);
+    expect(box()).toHaveValue('Say the notice was posted');
+    rerender(<SectionsScreen {...p} instructions={held} document="stay" />);
+    expect(screen.queryByRole('region', { name: 'Grounds' })).not.toBeInTheDocument();
+    rerender(<SectionsScreen {...p} instructions={held} />);
+    expect(box()).toHaveValue('Say the notice was posted');
   });
 });

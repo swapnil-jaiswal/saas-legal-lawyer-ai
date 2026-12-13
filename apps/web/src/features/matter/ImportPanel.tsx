@@ -107,7 +107,7 @@ export const ImportPanel: FC<ImportPanelProps> = ({
             id={ids.importPasted}
             type="button"
             style={buttonStyle}
-            disabled={busy}
+            disabled={busy || pending}
             onClick={importPasted}
           >
             Import pasted text
@@ -124,7 +124,7 @@ export const ImportPanel: FC<ImportPanelProps> = ({
           type="file"
           style={controlStyle}
           accept={accept.join(',')}
-          disabled={busy}
+          disabled={busy || pending}
           aria-describedby={ids.fileHint}
           onChange={pickFile}
         />
@@ -151,7 +151,7 @@ export const ImportPanel: FC<ImportPanelProps> = ({
             Text waiting
           </h3>
           <p id={ids.questionHint} style={{ margin: '0 0 8px' }}>
-            Keep the imported text, or discard it and go back to what was there before?
+            Keep the imported text, or discard it and go back to what was there before? The next text can be read after that.
           </p>
           {lastResult !== null && lastResult.annexure !== null ? (
             <p style={{ margin: '0 0 8px' }}>{PDF_NOT_STORED}</p>

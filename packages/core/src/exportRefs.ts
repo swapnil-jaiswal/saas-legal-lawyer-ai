@@ -65,6 +65,29 @@ export const scrubExportText = (text: string): ScrubResult => {
 
 const shapeOf = (piece: string): string => (piece.startsWith('[') ? BRACKET_SHAPE : TOKEN_SHAPE);
 
+// A marker the refs pass settles: exactly the contract form of a paragraph reference or a citation. Anything else in
+// double braces, whole or half, is left for the sweep and prints as the blank, so it is a placeholder.
+const SETTLED_PAIR = /^(?:\{\{para:[A-Za-z0-9_-]+\}\}|\{\{cite:[A-Za-z0-9_-]+#[A-Za-z0-9_-]+\}\})$/;
+// The words the app itself writes where it took a citation out of a draft.
+const CITATION_REMOVED = /\[\s*citation\s+removed\s*\]/i;
+const CITATION_REMOVED_ALL = /\[\s*citation\s+removed\s*\]/gi;
+
+// The kinds of placeholder a text holds. Each one prints as something the advocate did not write: a citation the app
+// took out, or a mark the export cannot settle, which prints as the blank line meant for a pen. A run of underscores
+// is not here: that is a blank line the advocate typed for their own pen, and it prints as it stands.
+export type PlaceholderKind = 'citation_removed' | 'marker';
+
+export const leftoverPlaceholders = (text: string): PlaceholderKind[] => {
+  if (typeof text !== 'string' || text === '') return [];
+  const kinds: PlaceholderKind[] = [];
+  const add = (kind: PlaceholderKind): void => { if (!kinds.includes(kind)) kinds.push(kind); };
+  if (CITATION_REMOVED.test(text)) add('citation_removed');
+  const pairs = text.replace(CITATION_REMOVED_ALL, ' ');
+  for (const match of pairs.matchAll(TOKEN_PAIR)) if (!SETTLED_PAIR.test(match[0])) add('marker');
+  if (new RegExp(HALF_TOKEN.source).test(pairs.replace(TOKEN_PAIR, ' '))) add('marker');
+  return kinds;
+};
+
 export const resolveExportRefs: ResolveExportRefsFn = (
   text: string,
   labels: ReadonlyMap<string, string>,

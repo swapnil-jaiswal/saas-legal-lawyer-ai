@@ -1,10 +1,12 @@
-// The annexure list editor. Controlled: every change leaves through onChange. A label is never typed here; new and
-// moved annexures take theirs from the template's own pattern and style, so no court format is written in this file.
-import { useId } from 'react';
+// The annexure list editor. Controlled: every change leaves through onChange. A label is never typed here; every
+// label comes from the template through the one rule in @arzi/core/annexures, so no court format is written in this
+// file and the workspace and this list never number an annexure differently.
+import { useId, useMemo, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { Annexure } from '@arzi/core/matter';
-import type { CourtTemplate } from '@arzi/core/template';
 import { formatNumber } from '@arzi/core/numbering';
+import { annexureLabelMaker, numberAnnexures, renumberInOrder } from '@arzi/core/annexures';
+import type { AnnexureReference } from '@arzi/core/annexures';
 import type { AnnexureListProps } from '../../contract';
 
 const listStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, maxWidth: '100%' };
@@ -39,6 +41,10 @@ const buttonStyle: CSSProperties = { minHeight: 44, padding: '6px 10px', fontSiz
 
 const buttonRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8 };
 
+const noteStyle: CSSProperties = { margin: '8px 0', fontSize: 13, overflowWrap: 'anywhere' };
+
+const placeListStyle: CSSProperties = { margin: '4px 0 8px', paddingLeft: 20, overflowWrap: 'anywhere' };
+
 let sequence = 0;
 
 // Ids for annexures the advocate adds here. The workspace keeps whatever id arrives, so it only has to be unique.
@@ -47,12 +53,9 @@ const newAnnexureId = (): string => {
   return `annexure-${Date.now().toString(36)}-${sequence.toString(36)}`;
 };
 
-const labelFor = (template: CourtTemplate, order: number): string =>
-  template.annexure.pattern.split('{n}').join(formatNumber(order, template.annexure.style));
-
-// Labels follow the list order, so a move renumbers and never renames or reorders anything else.
-const relabelled = (annexures: readonly Annexure[], template: CourtTemplate): Annexure[] =>
-  annexures.map((annexure, index) => ({ ...annexure, label: labelFor(template, index + 1) }));
+// An empty label: the text speaks of an annexure, and its number could not be read.
+const place = (reference: AnnexureReference): string =>
+  reference.label === '' ? `An annexure is mentioned in ${reference.place}` : `${reference.label} is named in ${reference.place}`;
 
 interface AnnexureRowProps {
   annexure: Annexure;
@@ -135,8 +138,47 @@ const AnnexureRow = ({ annexure, canMoveUp, canMoveDown, onPatch, onMove, onRemo
   );
 };
 
-export const AnnexureList = ({ annexures, onChange, template }: AnnexureListProps) => {
-  const emitStructure = (next: readonly Annexure[]) => onChange(relabelled(next, template));
+// The places a text in force refers to an annexure, so the advocate can correct them by hand before a renumber.
+// The places are shown, never rewritten: only the advocate may change a sentence in the draft.
+const Places = ({ references, heading, note }: { references: readonly AnnexureReference[];
+  heading: string; note: string }) => (
+  <div style={{ boxSizing: 'border-box', maxWidth: '100%' }} aria-label={heading}>
+    <p style={noteStyle}>
+      <strong>{heading}</strong>
+    </p>
+    {references.length === 0 ? null : (
+      <ul style={placeListStyle}>
+        {references.map((reference) => (
+          <li key={`${reference.sectionId}-${reference.paragraphId}-${reference.label}`}>{place(reference)}</li>
+        ))}
+      </ul>
+    )}
+    <p style={noteStyle}>{note}</p>
+  </div>
+);
+
+// Props the workspace passes on top of the contract: the places a text refers to an annexure. Optional, so the list
+// still works where no text is at hand.
+// `used` is the highest number ever used in this matter, so a removed number is never given to another paper. The
+// second argument of onChange is true only for the advocate's own "Number again in this order".
+export interface AnnexureListReferencesProps { references?: readonly AnnexureReference[]; used?: number;
+  onChange(annexures: Annexure[], numberedAgain?: boolean): void }
+
+export const AnnexureList = ({ annexures, onChange, template, references = [], used = 0 }: Omit<AnnexureListProps, 'onChange'> & AnnexureListReferencesProps) => {
+  // The first press of "Number again in this order" only shows the sentences to correct; the second press renumbers.
+  const [askedOnce, setAskedOnce] = useState(false);
+  // The places whose number now belongs to another annexure than before, kept here rather than in the matter.
+  const [toCheck, setToCheck] = useState<readonly AnnexureReference[]>([]);
+
+  const labelOf = useMemo(
+    () => annexureLabelMaker(template.annexure.pattern, formatNumber, template.annexure.style),
+    [template],
+  );
+  const numbering = useMemo(() => numberAnnexures(annexures, references, labelOf, used), [annexures, references, labelOf, used]);
+  const labelsInForce = numbering.labelsInForce;
+
+  // One rule for every change: add, move and remove all reach the workspace through it.
+  const emitStructure = (next: readonly Annexure[]) => onChange(numberAnnexures(next, references, labelOf, used).annexures);
 
   const patch = (id: string, change: Partial<Annexure>) =>
     onChange(annexures.map((annexure) => (annexure.id === id ? { ...annexure, ...change } : annexure)));
@@ -153,18 +195,22 @@ export const AnnexureList = ({ annexures, onChange, template }: AnnexureListProp
 
   const remove = (id: string) => emitStructure(annexures.filter((annexure) => annexure.id !== id));
 
-  const add = () =>
-    emitStructure([
-      ...annexures,
-      {
-        id: newAnnexureId(),
-        label: labelFor(template, annexures.length + 1),
-        description: '',
-        date: null,
-        attached: false,
-        scanned: false,
-      },
-    ]);
+  const add = () => emitStructure([
+    ...annexures,
+    { id: newAnnexureId(), label: '', description: '', date: null, attached: false, scanned: false },
+  ]);
+
+  const numberAgain = () => {
+    if (!askedOnce) {
+      setAskedOnce(true);
+      return;
+    }
+    const renumbered = renumberInOrder(annexures, labelOf);
+    setToCheck(references.filter((reference) =>
+      renumbered.changed.some((change) => reference.label === '' || change.label === reference.label)));
+    setAskedOnce(false);
+    onChange(renumbered.annexures, true);
+  };
 
   return (
     <div style={{ boxSizing: 'border-box', maxWidth: '100%' }}>
@@ -188,6 +234,34 @@ export const AnnexureList = ({ annexures, onChange, template }: AnnexureListProp
       <button type="button" style={buttonStyle} onClick={add}>
         Add annexure
       </button>
+
+      {labelsInForce ? (
+        <p style={noteStyle}>The numbers stay as they are, because the text refers to them.</p>
+      ) : null}
+
+      {numbering.differs ? (
+        <button type="button" style={buttonStyle} onClick={numberAgain}>
+          Number again in this order
+        </button>
+      ) : null}
+
+      {askedOnce ? (
+        <Places
+          references={references}
+          heading={references.length === 0
+            ? 'No text was found that names an annexure. Read the draft for one yourself first.'
+            : 'The text refers to these places. Correct those sentences yourself first.'}
+          note="Then press “Number again in this order” a second time to number the list in this order."
+        />
+      ) : null}
+
+      {toCheck.length > 0 ? (
+        <Places
+          references={toCheck}
+          heading="These places must be checked: their number now belongs to another annexure."
+          note="The draft still prints the old wording. Read each sentence and correct it before the draft is downloaded."
+        />
+      ) : null}
     </div>
   );
 };

@@ -1,6 +1,7 @@
 // P4-WEB-RUNEXPORT: one export, every step injected. Gate first, then build, clean the text, parts and write in
 // memory, and only then save. Failures leave as reason codes; the messages that explain them live in messages.ts.
 import { scrubExportText } from '@arzi/core/exportRefs';
+import { findPrintedTokens } from '@arzi/core/masking';
 import type { CourtTemplateV1 } from '@arzi/core/courtFormat';
 import { DOCX_MIME } from '../contract45';
 import type { DocxParts, ExportOutcome, RunExport } from '../contract45';
@@ -13,7 +14,6 @@ const failed = (reason: 'build_failed' | 'write_failed' | 'save_failed'): Export
 // a half one. The guard works on the document model and on the template's own lines, while they are still text, and
 // the parts are then written once from clean text. Nothing here edits XML, so no tag or attribute can be changed.
 interface Tally { pieces: number }
-
 const cleaned = (text: string, t: Tally): string => {
   const swept = scrubExportText(text);
   t.pieces += swept.removed.length;
@@ -81,6 +81,29 @@ const templateClean = (template: CourtTemplateV1): { template: CourtTemplateV1; 
   return { template: t.pieces === 0 ? template : { ...template, header, footer } as CourtTemplateV1, pieces: t.pieces };
 };
 
+// A token the gate did not stop is never printed as its number. The sweep would take the brackets out and leave
+// "PARTY_1" on the page, which names nobody, so the export stops instead with the item that would have stopped it.
+const textsOf = (doc: CaseDocument): string[] => doc.sections.flatMap((section) => section.blocks.flatMap((block) => {
+  if (block.kind === 'pageBreak') return [];
+  if (block.kind === 'table') {
+    return [...block.columns.map((column) => column.label),
+      ...block.rows.flatMap((row) => row.cells.flatMap((cell) => ('text' in cell.value ? [cell.value.text] : [])))];
+  }
+  return [block.label ?? '', ...block.runs.map((run) => run.text)];
+}));
+
+// The template's own header and footer lines reach a part too, so they are held to the same rule.
+const templateLinesOf = (template: CourtTemplateV1): string[] => {
+  const lines = (block: unknown): string[] => {
+    const held = (block as { lines?: unknown } | null)?.lines;
+    return Array.isArray(held) ? held.filter((line): line is string => typeof line === 'string') : [];
+  };
+  return [...lines(template.header), ...lines(template.footer)];
+};
+
+const printsAToken = (doc: CaseDocument, template: CourtTemplateV1): boolean =>
+  [...textsOf(doc), ...templateLinesOf(template)].some((text) => findPrintedTokens(text).length > 0);
+
 export const runExport: RunExport = async (i, d) => {
   const gate = d.gate(i.gateInput);
   if (!gate.canExport) return { ok: false, reason: 'gate_blocked', blockedBy: gate.blockedBy };
@@ -91,6 +114,9 @@ export const runExport: RunExport = async (i, d) => {
   } catch {
     return failed('build_failed');
   }
+
+  // Before anything is cleaned: a token that survived the gate is reported as the blocked item it is, never written.
+  if (printsAToken(doc, i.build.template)) return { ok: false, reason: 'gate_blocked', blockedBy: ['token_unknown'] };
 
   let parts: DocxParts;
   let removed: number;

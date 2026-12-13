@@ -1,10 +1,16 @@
-import { useId, useState } from 'react';
+import { useId } from 'react';
 import type { CSSProperties } from 'react';
 import type { Basis, SectionDraft, SectionId, SectionRevision, SectionSpec } from '@arzi/core/matter';
+import { revisionInForce } from '@arzi/core/sections';
 
 // A paragraph on oath needs a basis (personal knowledge, records or legal advice); no other
 // section does. A stay application carries its own affidavit, so that section is sworn too.
 const SWORN: readonly SectionId[] = ['affidavit', 'verification', 'stay_affidavit'];
+
+// The verification is sworn on the facts, paragraph by paragraph, and buildSectionRequest refuses it while one of them
+// has no basis. So the facts ask for one too, though nothing but the verification needs it.
+const ASKS_BASIS: readonly SectionId[] = [...SWORN, 'facts'];
+const FACTS_BASIS_HINT = 'The verification is sworn on these paragraphs. Choose a basis for each before you generate it.';
 
 const basisOptions: readonly { value: Basis; label: string }[] = [
   { value: 'personal_knowledge', label: 'Personal knowledge' },
@@ -75,11 +81,16 @@ export interface SectionCardProps {
   // Turns stored paragraph text into text for the screen: cross-references and citation markers.
   render(text: string): string;
   busy: boolean;
+  // What the advocate has typed towards a revision of this section. It is the workspace's, so it outlives a
+  // card that is unmounted by a change of tab or document.
+  instruction: string;
   onGenerate(): void;
   onRevise(instruction: string): void;
+  onInstruction(text: string): void;
   onSelectRevision(rev: number): void;
   onApprove(): void;
-  onSetBasis(paragraphId: string, basis: Basis): void;
+  // null: every paragraph of the section that has no basis yet.
+  onSetBasis(paragraphId: string | null, basis: Basis): void;
 }
 
 // One section of the document. Controlled from the workspace: every action is a prop and nothing
@@ -91,27 +102,28 @@ export const SectionCard = ({
   labels,
   render,
   busy,
+  instruction,
   onGenerate,
   onRevise,
+  onInstruction,
   onSelectRevision,
   onApprove,
   onSetBasis,
 }: SectionCardProps) => {
-  const [instruction, setInstruction] = useState('');
   const fieldId = useId();
 
   const approved = draft !== undefined && draft.status === 'approved';
   const stale = draft !== undefined && draft.status === 'stale';
   // A section built by code (cause title, list of dates) is never drafted by the model.
   const canGenerate = spec.source === 'model';
-  const sworn = SWORN.includes(spec.id);
+  const asksBasis = ASKS_BASIS.includes(spec.id);
   const instructionIsBlank = instruction.trim().length === 0;
 
   const revisions: SectionRevision[] = draft ? draft.revisions : [];
-  const current: SectionRevision | undefined =
-    draft === undefined
-      ? undefined
-      : draft.revisions.find((r) => r.rev === draft.currentRev) ?? draft.revisions[draft.revisions.length - 1];
+  // One rule for every reader of a draft: the revision in force is the one revisionInForce names, never a search
+  // of this card's own. An old record with two revisions numbered 1 is read here as the checks and the export read it.
+  const current: SectionRevision | null = revisionInForce(draft);
+  const withoutBasis = asksBasis && current !== null ? current.paragraphs.filter((p) => p.basis === null).length : 0;
 
   return (
     <section aria-label={spec.title} style={cardStyle}>
@@ -129,7 +141,7 @@ export const SectionCard = ({
         <p style={emptyStyle}>No draft yet</p>
       ) : (
         <ul style={paragraphListStyle}>
-          {current === undefined
+          {current === null
             ? null
             : current.paragraphs.map((paragraph) => (
                 <li key={paragraph.id} style={paragraphStyle}>
@@ -139,7 +151,7 @@ export const SectionCard = ({
                     ) : null}
                     <span style={paragraphBodyStyle}>{render(paragraph.text)}</span>
                   </div>
-                  {sworn ? (
+                  {asksBasis ? (
                     <div style={{ ...fieldStyle, marginTop: 6 }}>
                       <label style={labelStyle} htmlFor={`${fieldId}-basis-${paragraph.id}`}>
                         Basis
@@ -164,6 +176,34 @@ export const SectionCard = ({
         </ul>
       )}
 
+      {withoutBasis > 0 ? (
+        <div style={fieldStyle}>
+          {spec.id === 'facts' ? <p style={emptyStyle}>{FACTS_BASIS_HINT}</p> : null}
+          {withoutBasis > 1 ? (
+            <>
+              <label style={labelStyle} htmlFor={`${fieldId}-basis-all`}>
+                Set every paragraph that has no basis to
+              </label>
+              <select
+                id={`${fieldId}-basis-all`}
+                style={controlStyle}
+                value=""
+                onChange={(event) => {
+                  if (event.target.value !== '') onSetBasis(null, event.target.value as Basis);
+                }}
+              >
+                <option value="">Choose a basis</option>
+                {basisOptions.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </>
+          ) : null}
+        </div>
+      ) : null}
+
       {canGenerate ? (
         <div style={buttonRowStyle}>
           <button type="button" onClick={onGenerate} disabled={busy}>
@@ -181,11 +221,11 @@ export const SectionCard = ({
             <select
               id={`${fieldId}-revision`}
               style={controlStyle}
-              value={String(current === undefined ? draft.currentRev : current.rev)}
+              value={String(current === null ? draft.currentRev : current.rev)}
               onChange={(event) => onSelectRevision(Number(event.target.value))}
             >
-              {revisions.map((revision) => (
-                <option key={revision.rev} value={String(revision.rev)}>
+              {revisions.map((revision, index) => (
+                <option key={`${revision.rev}-${index}`} value={String(revision.rev)}>
                   Revision {revision.rev}
                 </option>
               ))}
@@ -201,7 +241,7 @@ export const SectionCard = ({
               style={{ ...controlStyle, font: 'inherit' }}
               rows={2}
               value={instruction}
-              onChange={(event) => setInstruction(event.target.value)}
+              onChange={(event) => onInstruction(event.target.value)}
             />
           </div>
 

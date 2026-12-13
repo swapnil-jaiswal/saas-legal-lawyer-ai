@@ -11,6 +11,7 @@ import type {
 } from './signatures'
 import { isIsoDate, isIsoDateTime } from './drafts'
 import { revisionInForce } from './sections'
+import { annexureLabelMaker } from './annexures'
 
 const PARTY_ROLES: readonly PartyRole[] = ['petitioner', 'respondent', 'proforma_respondent', 'deponent', 'other_person']
 const FACT_SOURCES: readonly FactSource[] = ['bare_facts', 'impugned_order', 'interview', 'answer', 'advocate']
@@ -32,7 +33,7 @@ export const CASE_DETAIL_FIELDS = ['court', 'bench', 'caseNumber', 'advocateName
 const KNOWN_KEYS: ReadonlySet<string> = new Set([
   'templateId', 'kind', 'version', 'entryMode', 'impugnedOrder', 'bareFacts', 'reliefSought', 'stay', 'parties',
   'facts', 'chronology', 'annexures', 'interview', 'sections', 'questions', 'earlierProceedingRefs', 'authorities',
-  'confirmations', 'caseDetails',
+  'confirmations', 'caseDetails', 'annexureNumberUsed',
 ])
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -412,6 +413,10 @@ export const parseMatterBody: ParseMatterBodyFn = (body) => {
   // Absent case details add no key, so a matter saved before stage 4 saves back exactly as it was.
   if (body.caseDetails !== undefined) matter.caseDetails = parseCaseDetails(body.caseDetails, errors)
 
+  // A damaged value is dropped, never an error: the list itself still says which numbers are used.
+  const used = body.annexureNumberUsed
+  if (typeof used === 'number' && Number.isSafeInteger(used) && used > 0 && used <= 10_000) matter.annexureNumberUsed = used
+
   if (errors.length > 0) return { ok: false, errors }
 
   // A field the contract does not name is an extension field and stays exactly as it was stored.
@@ -508,8 +513,8 @@ export const causeTitle: CauseTitleFn = (m): CauseTitle => {
 
 // -- annexure labels --------------------------------------------------------------------------------------------
 
-export const labelAnnexures: LabelAnnexuresFn = (annexures, template, format) =>
-  annexures.map((annexure, index) => ({
-    ...annexure,
-    label: template.annexure.pattern.split('{n}').join(format(index + 1, template.annexure.style)),
-  }))
+// Numbers a list in its order, from the template. The rule for a list that already has numbers is in annexures.ts.
+export const labelAnnexures: LabelAnnexuresFn = (annexures, template, format) => {
+  const labelOf = annexureLabelMaker(template.annexure.pattern, format, template.annexure.style)
+  return annexures.map((annexure, index) => ({ ...annexure, label: labelOf(index + 1) }))
+}

@@ -292,6 +292,7 @@ describe('App', () => {
       await userEvent.upload(await screen.findByLabelText('Backup file'), new File([JSON.stringify(backup)], 'arzi.backup.json'));
       await userEvent.type(screen.getByLabelText('Backup password'), password);
       await userEvent.click(screen.getByRole('button', { name: 'Import backup' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Yes, add these drafts' }));
       await vi.waitFor(() => expect(store.replaceIf).toHaveBeenCalled());
       await vi.waitFor(() => {
         const copy = [...rows.values()].find((r) => !['d1', 'd2'].includes(r.meta.id));
@@ -533,6 +534,7 @@ describe('App', () => {
       await userEvent.upload(await screen.findByLabelText('Backup file'), new File([JSON.stringify(backup)], 'arzi.backup.json'));
       await userEvent.type(screen.getByLabelText('Backup password'), password);
       await userEvent.click(screen.getByRole('button', { name: 'Import backup' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Yes, add these drafts' }));
     };
 
     /** Wraps the fake store's replaceIf; `write` decides per call and may hand over to the in-memory rules. */

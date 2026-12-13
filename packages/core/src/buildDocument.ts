@@ -7,8 +7,10 @@ import type { BuildCaseDocumentFn } from './signatures45';
 import type { DocBlock, DocCell, DocParagraph, DocRun, DocSection, DocTable, ExportWarning } from './document';
 import type { CourtTemplateV1, EmphasisUse, IndexColumnKey, TableColumnSpec } from './courtFormat';
 import type { ChronologyEntry, DocumentId, MatterBodyV1, SectionId, SectionRevision } from './matter';
-import type { IndexPlan, IndexRow, StandardPartId } from './export';
+import type { CitationConfirmation } from './citations';
+import type { CitationRender, IndexPlan, IndexRow, StandardPartId } from './export';
 import { SECTION_CATALOGUE, revisionInForce } from './sections';
+import { CHRONOLOGY_COLUMN_FIELD } from './printedTexts';
 
 // The order in which the pieces of a filing reach the reader. Structure only: which parts a template prints, and how
 // each one is laid out, still comes from the template data.
@@ -132,10 +134,54 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     bookmark: claimBookmark(seed),
   });
 
-  const referenced = (text: string): string => {
+  // What the file's own metadata may say about a citation: the citation exactly as the file prints it, and the stored
+  // time the advocate confirmed it. A confirmation stands while it names the same paragraph, authority and passage,
+  // and the same judgment as the entry on the list; anything else confirms nothing that printed, so it is left out
+  // rather than carried as if it did. A marker that printed the blank has no citation to carry.
+  const confirmations = Array.isArray(m.confirmations) ? m.confirmations : [];
+  const confirmedCitations: { citation: string; confirmedAt: CitationConfirmation['confirmedAt'] }[] = [];
+
+  const confirmedPrinting = (paragraphId: string,
+    render: CitationRender): { citation: string; confirmedAt: CitationConfirmation['confirmedAt'] } | null => {
+    if (render.unresolved) return null;
+    const entry = m.authorities.find((candidate) => candidate.authority.id === render.authorityId);
+    if (entry === undefined) return null;
+    const citation = entry.authority.citation;
+    if (typeof citation !== 'string' || citation.trim() === '') return null;
+    const found = confirmations.find((candidate) => candidate.paragraphId === paragraphId
+      && candidate.authorityId === render.authorityId && candidate.passageId === render.passageId
+      && candidate.ikDocId === entry.authority.ikDocId);
+    return found === undefined ? null : { citation, confirmedAt: found.confirmedAt };
+  };
+
+  // One text resolved by the injected refs function, with every reference it could not settle reported once. The
+  // paragraph case adds the confirmation times it carries; a cell of a table or a line of a part carries none.
+  const referencesOf = (text: string): ReturnType<typeof d.refs> => {
     const out = d.refs(text, i.labels, m.authorities);
     for (const ref of out.missingRefs) warnings.push({ code: 'ref_missing', detail: ref });
     for (const fragment of out.damaged) warnings.push({ code: 'ref_missing', detail: fragment });
+    return out;
+  };
+
+  // A block a part built out of the template and the matter: a case detail or an answer the advocate wrote can hold a
+  // reference just as a paragraph can, so every text of the part is resolved the same way and prints the same number.
+  const blockReferenced = (block: DocBlock): DocBlock => {
+    if (block.kind === 'pageBreak') return block;
+    if (block.kind === 'table') {
+      return { ...block, rows: block.rows.map((row) => ({ ...row, cells: row.cells.map((cell) =>
+        ('text' in cell.value ? { ...cell, value: { text: referencesOf(cell.value.text).text } } : cell)) })) };
+    }
+    return { ...block, runs: block.runs.map((run) => ({ ...run, text: referencesOf(run.text).text })) };
+  };
+
+  const referenced = (text: string, paragraphId: string): string => {
+    const out = referencesOf(text);
+    // The refs function reports the citations it printed in the order they print, so the times the file carries are
+    // collected in that same order.
+    for (const render of out.citations) {
+      const confirmed = confirmedPrinting(paragraphId, render);
+      if (confirmed !== null) confirmedCitations.push(confirmed);
+    }
     return out.text;
   };
 
@@ -176,7 +222,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   const draftedParagraphs = (sectionId: SectionId, revision: SectionRevision): DocParagraph[] => {
     const out: DocParagraph[] = [];
     for (const p of revision.paragraphs) {
-      const text = referenced(p.text);
+      const text = referenced(p.text, p.id);
       if (text.trim() === '') continue;
       out.push({
         kind: 'paragraph',
@@ -214,7 +260,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   const partSection = (part: StandardPartId, sectionId: SectionId | null): DocSection => {
     const out = d.part(part, { matter: m, template: t, labels: i.labels, values: i.values }, i.newId);
     warnings.push(...out.warnings);
-    const blocks: DocBlock[] = [...out.blocks];
+    const blocks: DocBlock[] = out.blocks.map(blockReferenced);
     if (sectionId !== null && carriesModelText(sectionId)) {
       const { revision } = revisionOf(sectionId);
       const drafted = revision === null ? [] : draftedParagraphs(sectionId, revision);
@@ -231,11 +277,15 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     return { id: i.newId(), sectionId, part, startOnNewPage: false, blocks };
   };
 
+  // A row of the list of dates is printed text like a paragraph: a reference in it prints the paragraph number,
+  // and one that resolves to nothing is said before the file is written. The annexure column prints the label the
+  // register holds, never the words of the row. Which field each column prints comes from the record the export gate
+  // reads too, so a column a template leaves out is neither printed here nor checked there.
   const chronologyCell = (key: IndexColumnKey, entry: ChronologyEntry, serial: number): DocCell => {
-    switch (key) {
+    switch (CHRONOLOGY_COLUMN_FIELD[key]) {
       case 'serial': return textCell(String(serial), false);
-      case 'date': return textCell(entry.dateText, false);
-      case 'description': return textCell(entry.event, false);
+      case 'dateText': return textCell(referencesOf(entry.dateText).text, false);
+      case 'event': return textCell(referencesOf(entry.event).text, false);
       case 'annexure': return textCell(m.annexures.find((a) => a.id === entry.annexureId)?.label ?? '', false);
       case 'page': return textCell('', false);
     }
@@ -357,5 +407,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     bookmarks,
     warnings,
     builtAt: i.now,
+    // Absent when nothing is confirmed, so a document that carries no confirmation is shaped exactly as before.
+    ...(confirmedCitations.length === 0 ? {} : { confirmedCitations }),
   };
 };

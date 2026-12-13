@@ -1,7 +1,8 @@
 // What the file holds for the case details, proved through the real export chain (gate, build, parts, write) for
 // both document kinds: every detail the advocate typed is printed where the template asks for it, an empty detail is
-// a run of underscores, and no {{placeholder}} of any kind survives anywhere in the file, even one a paragraph
-// happens to contain.
+// a run of underscores, and no {{placeholder}} of any kind survives anywhere in the file. A placeholder in a printed
+// paragraph now stops the export before a file exists, so the sweep is proved with the gate held open: it is the last
+// guard, and it must still work for text that reaches the document model from anywhere else.
 import { describe, expect, it } from 'vitest';
 import type { MatterBodyV1, DocumentId } from '@arzi/core/matter';
 import type { CourtTemplateV1 } from '@arzi/core/courtFormat';
@@ -26,11 +27,12 @@ const matter = (caseDetails: MatterBodyV1['caseDetails']): MatterBodyV1 => ({
     { id: 'p-2', role: 'respondent', order: 2, name: 'Mirel Tandakar', aliases: [], description: '' },
   ],
   facts: [], chronology: [], annexures: [], interview: [],
-  // A paragraph that happens to hold a brace pair: the file must still never show one.
+  // One printed paragraph, in words. A brace pair in a paragraph of this section now stops the export, so that case
+  // is proved on its own below, and the sweep is proved with the gate held open.
   sections: {
     facts: { sectionId: 'facts', status: 'drafted', currentRev: 1, staleBecause: null, revisions: [
       { rev: 1, createdAt: AT, instruction: null, model: null, promptVersion: null,
-        paragraphs: [{ id: 'f-1', text: 'An invented fact about {{court}} and {{not_a_placeholder}}.', factIds: [], basis: null }] },
+        paragraphs: [{ id: 'f-1', text: 'An invented fact about the matter.', factIds: [], basis: null }] },
     ] },
   },
   questions: [], earlierProceedingRefs: [], authorities: [], confirmations: [], caseDetails,
@@ -42,7 +44,7 @@ const storedInflate = async (): Promise<Uint8Array> => {
 };
 
 /** One export through the real steps; the parts and the saved bytes come back for inspection. */
-async function exportOnce(document: DocumentId, m: MatterBodyV1) {
+async function exportOnce(document: DocumentId, m: MatterBodyV1, options: { openGate?: boolean } = {}) {
   const seen: { parts?: ReadonlyMap<string, string>; bytes?: Uint8Array } = {};
   let n = 0;
   const browser: DownloadBrowser = { createUrl: () => 'blob:made-up', click: () => undefined, revokeUrl: () => undefined };
@@ -55,6 +57,8 @@ async function exportOnce(document: DocumentId, m: MatterBodyV1) {
     fileName: 'zq-invented.docx',
   }, {
     ...real,
+    // The sweep is the last guard, so it is proved without the gate in front of it.
+    gate: options.openGate === true ? () => ({ canExport: true, items: [], blockedBy: [] }) : real.gate,
     write: (parts) => {
       seen.parts = parts;
       seen.bytes = real.write(parts);
@@ -117,9 +121,27 @@ describe('the file the court details reach', () => {
   }
 
   it('builds a paragraph with a brace pair into the blank it stands for', async () => {
-    const { parts } = await exportOnce('petition', matter(typed));
+    const m = matter(typed);
+    const withBraces = { ...m, sections: { ...m.sections, facts: { ...m.sections.facts!, revisions: [
+      { rev: 1, createdAt: AT, instruction: null, model: null, promptVersion: null,
+        paragraphs: [{ id: 'f-1', text: 'An invented fact about {{court}} and {{not_a_placeholder}}.', factIds: [], basis: null }] },
+    ] } } };
+    const { parts } = await exportOnce('petition', withBraces, { openGate: true });
     const doc = (parts as unknown as ReadonlyMap<string, string>).get('word/document.xml') ?? '';
     expect(doc).toContain('An invented fact about __________ and __________.');
+  });
+
+  // The neighbours of the case above: the gate now stops this export, so no file is written at all.
+  it('stops the download when a printed paragraph holds a placeholder', async () => {
+    const m = matter(typed);
+    const withBraces = { ...m, sections: { ...m.sections, facts: { ...m.sections.facts!, revisions: [
+      { rev: 1, createdAt: AT, instruction: null, model: null, promptVersion: null,
+        paragraphs: [{ id: 'f-1', text: 'An invented fact about {{court}}.', factIds: [], basis: null }] },
+    ] } } };
+    const { outcome, parts, saved } = await exportOnce('petition', withBraces);
+    expect(outcome).toMatchObject({ ok: false, reason: 'gate_blocked', blockedBy: ['placeholder_left'] });
+    expect(parts).toBeUndefined();
+    expect(saved.length).toBe(0);
   });
 
   it('prints no brace or bracket delimiter in the written file and keeps the words a typed pair holds', async () => {
@@ -131,7 +153,7 @@ describe('the file the court details reach', () => {
     const withText = { ...m, sections: { ...m.sections, facts: { ...m.sections.facts!, revisions: [
       { rev: 1, createdAt: AT, instruction: null, model: null, promptVersion: null, paragraphs },
     ] } } };
-    const { outcome, parts, saved } = await exportOnce('petition', withText);
+    const { outcome, parts, saved } = await exportOnce('petition', withText, { openGate: true });
     expect(outcome.ok).toBe(true);
     for (const [name, xml] of parts as unknown as ReadonlyMap<string, string>) {
       expect(xml, name).not.toMatch(/\{\{|\}\}|\[\[|\]\]/);

@@ -8,7 +8,16 @@
 // Nothing is sent before the advocate has seen the body: generate() and revise() build the
 // guarded body and hold it as a preview, and only confirmSend() sends that exact body. A
 // change of the matter after the preview makes the preview out of date, and it has to be
-// made again before anything is sent.
+// made again before anything is sent. The body is also built once more at Confirm, from the
+// matter and the passages as they are then: a passage whose terms or text changed since the
+// preview stops the send, in case the preview has gone out of date without the matter moving.
+//
+// An answer belongs to the version it was asked for. The version on screen is named by
+// autosave.currentLine(), read when the request goes out; every answer is then handed to
+// autosave.editLine() with that name, so a reply asked for on one version is never written into
+// the other one the editor had gone over to. editLine says where the answer landed: on screen
+// ('here'), in a conflict 'copy', or nowhere ('gone'), and the status says the same in the
+// advocate's words.
 import { useCallback, useRef, useState } from 'react';
 import type { IsoDateTime } from '@arzi/core/types';
 import type { MatterBodyV1, ModelSectionId } from '@arzi/core/matter';
@@ -24,21 +33,60 @@ import type {
 import { extractDelta, withExtractAnswer, withSectionAnswer } from '../drafting/answerDelta';
 
 const SECTION_FAILED = 'That section could not be drafted. Try again.';
+// The request builder refuses a sworn section while a paragraph it swears to has no basis. The press says so.
+const BASIS_MISSING = 'A sworn paragraph has no basis yet. Choose a basis for each paragraph of this section and, for the verification, of the facts and the affidavit. Then try again.';
 const EXTRACT_FAILED = 'The facts could not be read out of the order and facts you entered. Try again.';
 const NO_REGISTER = 'No party name is in the register yet, so no request can be sent.';
-const PREVIEW_OUT_OF_DATE = 'The matter changed after this preview was made. Make the preview again before sending.';
-const STALE_REASON = 'the facts or the parties changed while this section was drafted';
+const PREVIEW_OUT_OF_DATE = 'The matter or a marked passage changed after this preview was made. Make the preview again before sending.';
+const STALE_REASON = 'what this section was drafted from changed while it was drafted';
 // One call at a time: a press that cannot run says why instead of doing nothing.
 const WAIT_FOR_EXTRACTION = 'The facts are being read out of the order. Wait for that to finish, then send this section.';
 const WAIT_FOR_SECTION = 'A section is being drafted. Wait for that to finish before the facts are read.';
 // What came of a finished call, said in plain words: a reader who cannot see the panel that changed is told.
 const SECTION_DRAFTED = 'The section was drafted. Read it before you approve it.';
-const SECTION_DRAFTED_STALE = 'The section was drafted, but the facts or the parties changed meanwhile. Check it, or draft it again.';
-const SECTION_NOTHING_NEW = 'Nothing new came back, so the section is as it was. Try Generate again.';
+const SECTION_DRAFTED_STALE = 'The section was drafted, but what it was drafted from changed meanwhile. Check it, or draft it again.';
+const SECTION_NOTHING_NEW = 'Nothing new came back, so the section is as it was.';
+// Where a late answer landed: written into the version on screen, into the copy this editor made, or nowhere at all.
+const ANSWER_TO_COPY = 'The answer was added to your conflict copy, because this draft now shows the other version.';
+const ANSWER_GONE = 'The draft changed to another version while this was written, so the answer was not added.';
+// The store refused the write outright. Nothing was written anywhere, so the advocate is told to press again.
+const ANSWER_NOT_WRITTEN = 'The answer could not be added to this draft, which is as it was. Try again.';
 const EXTRACT_NOTHING_NEW = 'No new facts or dates were added. Open the Entry tab to check the text.';
 
 /** `3 facts`, `1 fact`: the count and the word that goes with it. */
 const counted = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;
+
+/**
+ * What a section answer with no new revision leaves behind, in plain words: the questions that came with it, counted
+ * from the version that was really written. A press of Generate is asked to Generate again; a revision is asked to try
+ * again, because it was not Generate that was pressed.
+ */
+const nothingNew = (questions: number, revised: boolean): string => {
+  const again = revised ? 'Try again.' : 'Try Generate again.';
+  if (questions === 0) return `${SECTION_NOTHING_NEW} ${again}`;
+  return `${SECTION_NOTHING_NEW} ${counted(questions, 'question', 'questions')} `
+    + `${questions === 1 ? 'was' : 'were'} added to the Questions tab. ${again}`;
+};
+
+/**
+ * True when two built bodies say the same thing, apart from the id of the request: at Confirm only that may differ,
+ * because the body is built again and the request id of the old one is never sent twice.
+ */
+const sameApartFromRequestId = (a: string, b: string): boolean => {
+  const withoutId = (json: string): string | null => {
+    try {
+      const parsed: unknown = JSON.parse(json);
+      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
+      const rest: Record<string, unknown> = { ...(parsed as Record<string, unknown>) };
+      delete rest.requestId;
+      return JSON.stringify(rest);
+    } catch {
+      return null;
+    }
+  };
+  const left = withoutId(a);
+  return left !== null && left === withoutId(b);
+};
 
 /**
  * What an extraction added, in plain words, taken from the answer itself: the rows the answer brought that the
@@ -59,14 +107,29 @@ const extractStatus = (sent: MatterBodyV1, answer: MatterBodyV1): string => {
 };
 
 
-/** What this session made of one marked passage, as the authorities side of the app reports it. */
-export type PassageState = 'available' | 'changed' | 'unreadable' | 'unread';
+/**
+ * What this session made of one marked passage, as the authorities side of the app reports it. 'not_permitted' is
+ * a passage whose text was read but whose terms do not allow it to be sent; a resolver that withholds the text of a
+ * passage it calls 'available' is saying the same thing.
+ */
+export type PassageState = 'available' | 'changed' | 'unreadable' | 'unread' | 'not_permitted';
 
 /** Why a marked passage is not in the request, in the advocate's words. */
-const OMIT_REASON: Record<Exclude<PassageState, 'available'>, string> = {
+const OMIT_REASON = {
   changed: 'its text changed after it was marked',
   unreadable: 'the judgment could not be read in this session',
   unread: 'it has not been read in this session. Open the Authorities tab to read it',
+  not_permitted: 'the terms of use do not allow its text to be sent to a model',
+} as const;
+
+type OmitKind = keyof typeof OMIT_REASON;
+
+/** The kind of omission one marked passage answers to, from the state the resolver reported. */
+const omitKind = (state: string): OmitKind => {
+  if (state === 'changed' || state === 'unreadable' || state === 'unread' || state === 'not_permitted') return state;
+  // 'available', or a state this app does not know: the session reads the passage and is still handed no text for
+  // it, and only the terms of use withhold text that was read. Never call that 'not read' when it was.
+  return 'not_permitted';
 };
 
 /** One guarded body that was made for the preview and is not sent until the advocate confirms it. */
@@ -95,8 +158,17 @@ export interface DraftingOptions {
   passageText(authorityId: string, passageId: string): string | null;
   /** What this session made of that passage; 'unread' when its text is not in memory. */
   passageState?(authorityId: string, passageId: string): PassageState;
-  /** Applies a change to the newest body (autosave.editWith), never a whole older one. */
-  editWith(change: (current: MatterBodyV1) => MatterBodyV1): void;
+  /**
+   * The name of the version whose words are on screen now, read when a request is sent: the answer is written into
+   * that version, never into another one the editor has gone over to since.
+   */
+  currentLine(): string;
+  /**
+   * Applies a late answer to the version it was asked for, and says where it landed: 'here' (still on screen),
+   * 'copy' (the conflict copy by now, and the answer was stored there) or 'gone' (nothing was written). It may call the
+   * change later and more than once, so the change is pure and the last call is what is reported.
+   */
+  editLine(line: string, change: (current: MatterBodyV1) => MatterBodyV1): Promise<'here' | 'copy' | 'gone'>;
   /** Runs after every call that reached the relay, so the usage meter is current. */
   refreshMe?(): void;
   /** The workspace's own signal: aborted on close and on an account change. */
@@ -117,8 +189,12 @@ export interface Drafting {
   status: string | null;
   /** The body waiting for "Confirm and send", else null. */
   preview: SendPreview | null;
-  /** True when the matter changed after the preview was built, so it has to be made again. */
+  /** True when the matter, or the instruction the preview was made from, changed after the preview was built. */
   previewOutOfDate: boolean;
+  /** The pending revision instruction of each section, held here so a change of tab or document keeps it. */
+  instructions: Readonly<Partial<Record<ModelSectionId, string>>>;
+  /** Records what the advocate has typed towards a revision, and makes a preview built on other words out of date. */
+  setInstruction(sectionId: ModelSectionId, text: string): void;
   generate(sectionId: ModelSectionId): void;
   revise(sectionId: ModelSectionId, instruction: string): void;
   /** Makes the preview again from the newest body. */
@@ -137,15 +213,15 @@ export interface Drafting {
  */
 const omittedText = (m: MatterBodyV1, text: DraftingOptions['passageText'],
   state: DraftingOptions['passageState']): string | null => {
-  const counts: Record<Exclude<PassageState, 'available'>, number> = { changed: 0, unreadable: 0, unread: 0 };
+  const counts: Record<OmitKind, number> = { changed: 0, unreadable: 0, unread: 0, not_permitted: 0 };
   for (const entry of m.authorities) {
     for (const passage of entry.passages) {
       if (text(entry.authority.id, passage.id) !== null) continue;
       const read = state?.(entry.authority.id, passage.id) ?? 'unread';
-      counts[read === 'available' ? 'unread' : read] += 1;
+      counts[omitKind(read)] += 1;
     }
   }
-  const parts = (['changed', 'unreadable', 'unread'] as const)
+  const parts = (['changed', 'unreadable', 'not_permitted', 'unread'] as const)
     .filter((kind) => counts[kind] > 0)
     .map((kind) => {
       const n = counts[kind];
@@ -156,13 +232,19 @@ const omittedText = (m: MatterBodyV1, text: DraftingOptions['passageText'],
 
 export const useDrafting = (o: DraftingOptions): Drafting => {
   const { matterId, matter, template, runSectionFn, runExtractFn, core, client, deps, passageText, passageState,
-    editWith, refreshMe, signal } = o;
+    currentLine, editLine, refreshMe, signal } = o;
 
   const [busy, setBusy] = useState<ModelSectionId | null>(null);
   const [extracting, setExtracting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [preview, setPreview] = useState<SendPreview | null>(null);
+  // True when the body was built again at Confirm and said something else: a passage moved or was withheld, so this
+  // preview is out of date even though the matter itself did not move. A new preview clears it.
+  const [previewStale, setPreviewStale] = useState(false);
+  // The instruction the advocate is writing towards each section, kept here and not in a card: a card is unmounted
+  // by a change of document or tab, and the words would go with it.
+  const [instructions, setInstructions] = useState<Readonly<Partial<Record<ModelSectionId, string>>>>({});
   const running = useRef(false);
   // Which call holds `running`: the extraction, or a section. Read by the press that has to wait.
   const extractingRef = useRef(false);
@@ -176,18 +258,30 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   const depsOf = useCallback(() => ({ client, core, build: deps.build, now: deps.now, newId: deps.newId, signal }),
     [client, core, deps.build, deps.now, deps.newId, signal]);
 
+  // The version on screen, read when a request goes out: the answer is written into that one and no other.
+  const lineOf = useCallback((): string => currentLine(), [currentLine]);
+
   const showPreview = useCallback((sectionId: ModelSectionId, instruction: string | null): void => {
     // A new action: the result of the last one is no longer what the advocate is waiting for.
     setStatus(null);
+    // A fresh body, built from the matter and the passages as they are now.
+    setPreviewStale(false);
     const basedOn = latest.current;
     const map = core.buildMaskMapFromParties(basedOn.parties);
     if (map.entries.length === 0) {
       setError(NO_REGISTER);
       return;
     }
-    const request = core.buildSectionRequest({
-      m: basedOn, matterId, sectionId, instruction, requestId: deps.newId(), passageText,
-    });
+    let request: ReturnType<typeof core.buildSectionRequest>;
+    try {
+      request = core.buildSectionRequest({
+        m: basedOn, matterId, sectionId, instruction, requestId: deps.newId(), passageText,
+      });
+    } catch (cause) {
+      setPreview(null);
+      setError(cause instanceof Error && cause.message.startsWith('a sworn section needs a basis') ? BASIS_MISSING : SECTION_FAILED);
+      return;
+    }
     const built = deps.build('model', request, map);
     if (!built.ok) {
       setError(built.message === '' ? SECTION_FAILED : built.message);
@@ -203,13 +297,25 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   const revise = useCallback((sectionId: ModelSectionId, instruction: string): void =>
     showPreview(sectionId, instruction), [showPreview]);
 
+  const setInstruction = useCallback((sectionId: ModelSectionId, text: string): void => {
+    setInstructions((held) => (held[sectionId] === text ? held : { ...held, [sectionId]: text }));
+  }, []);
+
+  // A revision preview is made from the words in the box; once they are changed, that preview asks for the old ones.
+  const instructionMoved = useCallback((sectionId: ModelSectionId, instruction: string | null): boolean =>
+    instruction !== null && (instructions[sectionId] ?? '').trim() !== instruction, [instructions]);
+
   const refreshPreview = useCallback((): void => {
     if (preview === null) return;
-    showPreview(preview.sectionId, preview.instruction);
-  }, [preview, showPreview]);
+    // Remade from the words in the box as they are now, never from the older ones: an instruction that has been
+    // changed or cleared is not asked for a second time. A clear box makes a fresh draft of the section.
+    const words = preview.instruction === null ? null : (instructions[preview.sectionId] ?? '').trim();
+    showPreview(preview.sectionId, words === '' ? null : words);
+  }, [preview, showPreview, instructions]);
 
   const cancelPreview = useCallback((): void => {
     setPreview(null);
+    setPreviewStale(false);
     setError(null);
     setStatus(null);
   }, []);
@@ -223,11 +329,39 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       setError(extractingRef.current ? WAIT_FOR_EXTRACTION : WAIT_FOR_SECTION);
       return;
     }
-    if (latest.current !== sending.basedOn) {
-      // The matter moved on: the previewed body no longer describes it, so it is not sent.
+    if (latest.current !== sending.basedOn || instructionMoved(sending.sectionId, sending.instruction) || previewStale) {
+      // The matter moved on, the instruction was changed after the preview, or the body built again at the last
+      // Confirm said something else: the previewed body no longer says what the advocate is asking for, so it is not
+      // sent, and a new preview is made only when it is asked for.
       setError(PREVIEW_OUT_OF_DATE);
       return;
     }
+    // The body is built once more, from the matter and the passages as they are now: a passage whose terms or text
+    // changed since the preview must not go out on the older body. Only the request id may differ, and the bytes that
+    // are sent are still the bytes the advocate was shown.
+    const currentMatter = latest.current;
+    const map = core.buildMaskMapFromParties(currentMatter.parties);
+    if (map.entries.length === 0) {
+      setError(NO_REGISTER);
+      return;
+    }
+    const rebuilt = deps.build('model', core.buildSectionRequest({
+      m: currentMatter, matterId, sectionId: sending.sectionId, instruction: sending.instruction,
+      requestId: deps.newId(), passageText,
+    }), map);
+    if (!rebuilt.ok) {
+      setError(rebuilt.message === '' ? SECTION_FAILED : rebuilt.message);
+      return;
+    }
+    if (!sameApartFromRequestId(rebuilt.body.json, sending.json)) {
+      // A passage was withheld or changed, or the register moved, since the preview: this body would send something the
+      // advocate has not seen.
+      setPreviewStale(true);
+      setError(PREVIEW_OUT_OF_DATE);
+      return;
+    }
+    // The version the answer belongs to, read now that the request is about to go out.
+    const line = lineOf();
     setPreview(null);
     running.current = true;
     setBusy(sending.sectionId);
@@ -256,21 +390,51 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     if (stopped()) return;
     if (result.ok) {
       const answer = result.matter;
-      // The status is read off what was really written: an answer with the words of a stored revision adds nothing.
-      let said = SECTION_NOTHING_NEW;
-      editWith((current) => {
+      // What the version the answer was asked for would hold. The change itself writes nothing and answers only the
+      // version it is given, so a store that runs it later, or more than once, is reported by its last call.
+      const calls: { added: boolean; questions: number; stale: boolean }[] = [];
+      const change = (current: MatterBodyV1): MatterBodyV1 => {
         const next = withSectionAnswer(current, sending.basedOn, answer, sending.sectionId, STALE_REASON);
-        if (next === null) return current;
-        const written = next.sections[sending.sectionId];
-        const added = (written?.revisions.length ?? 0) > (current.sections[sending.sectionId]?.revisions.length ?? 0);
-        if (added) said = written?.status === 'stale' ? SECTION_DRAFTED_STALE : SECTION_DRAFTED;
+        if (next === null) {
+          calls.push({ added: false, questions: 0, stale: false });
+          return current;
+        }
+        const before = current.sections[sending.sectionId]?.revisions.length ?? 0;
+        const after = next.sections[sending.sectionId]?.revisions.length ?? 0;
+        calls.push({ added: after > before, questions: Math.max(0, next.questions.length - current.questions.length),
+          stale: next.sections[sending.sectionId]?.status === 'stale' });
         return next;
-      });
-      setStatus(said);
+      };
+      const where = await editLine(line, change).catch(() => null);
+      if (where === null) {
+        // The store refused the write itself: nothing was written, and the advocate is told to press again.
+        if (!stopped()) setError(ANSWER_NOT_WRITTEN);
+        return;
+      }
+      if (stopped()) return;
+      const last = calls.at(-1) ?? null;
+      const added = last?.added === true;
+      if (where === 'gone') {
+        setStatus(ANSWER_GONE);
+      } else if (where === 'copy') {
+        setStatus(ANSWER_TO_COPY);
+      } else {
+        // The status is read off what was really written: an answer with the words of a stored revision adds nothing.
+        setStatus(added
+          ? (last?.stale === true ? SECTION_DRAFTED_STALE : SECTION_DRAFTED)
+          : nothingNew(last?.questions ?? 0, sending.instruction !== null));
+      }
+      // A sent revision leaves the box empty, because those words have been used. Words typed meanwhile are the
+      // advocate's next instruction and are never cleared from under them.
+      if (added && where !== 'gone' && sending.instruction !== null) {
+        setInstructions((held) => ((held[sending.sectionId] ?? '').trim() === sending.instruction
+          ? { ...held, [sending.sectionId]: '' } : held));
+      }
     } else if (!stopped()) {
       setError(result.message === '' ? SECTION_FAILED : result.message);
     }
-  }, [preview, runSectionFn, matterId, template, passageText, depsOf, editWith, refreshMe, stopped]);
+  }, [preview, previewStale, runSectionFn, matterId, template, passageText, depsOf, deps, core, editLine, lineOf,
+    refreshMe, stopped, instructionMoved]);
 
   const extract = useCallback(async (): Promise<void> => {
     setStatus(null);
@@ -284,6 +448,8 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     setExtracting(true);
     setError(null);
     const sent = latest.current;
+    // The version the answer belongs to, read now that the request is about to go out.
+    const line = lineOf();
     let result;
     try {
       result = await runExtractFn({ matterId, matter: sent }, depsOf());
@@ -301,19 +467,29 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     if (stopped()) return;
     if (result.ok) {
       const answer = result.matter;
-      setStatus(extractStatus(sent, answer));
-      editWith((current) => withExtractAnswer(current, sent, answer));
+      const where = await editLine(line, (current: MatterBodyV1) => withExtractAnswer(current, sent, answer))
+        .catch(() => null);
+      if (where === null) {
+        if (!stopped()) setError(ANSWER_NOT_WRITTEN);
+        return;
+      }
+      if (stopped()) return;
+      if (where === 'gone') setStatus(ANSWER_GONE);
+      else if (where === 'copy') setStatus(ANSWER_TO_COPY);
+      else setStatus(extractStatus(sent, answer));
     } else {
       setError(result.message === '' ? EXTRACT_FAILED : result.message);
     }
-  }, [runExtractFn, matterId, depsOf, editWith, refreshMe, stopped]);
+  }, [runExtractFn, matterId, depsOf, editLine, lineOf, refreshMe, stopped]);
 
   const clearError = useCallback((): void => setError(null), []);
 
   return {
     busy, extracting, busyReason: extracting ? WAIT_FOR_EXTRACTION : null, error, status, preview,
-    previewOutOfDate: preview !== null && matter !== preview.basedOn,
-    generate, revise, refreshPreview, confirmSend, cancelPreview, extract, clearError,
+    previewOutOfDate: preview !== null
+      && (previewStale || matter !== preview.basedOn || instructionMoved(preview.sectionId, preview.instruction)),
+    instructions,
+    generate, revise, setInstruction, refreshPreview, confirmSend, cancelPreview, extract, clearError,
   };
 };
 

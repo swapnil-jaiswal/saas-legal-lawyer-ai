@@ -3,8 +3,9 @@
 // runSection and runExtract build their answer from the matter they were given, so their `matter` holds that old
 // snapshot plus the new part. Copying it back would drop everything the advocate typed while the call ran. These
 // functions take the snapshot the call was built from and the answer, and return only the new part; the workspace
-// then applies it to the newest body through autosave.editWith.
+// then applies it to the version it was asked for through autosave.editLine.
 import type { ChronologyEntry, Fact, MatterBodyV1, ModelSectionId, Question, SectionDraft, SectionId } from '@arzi/core/matter';
+import { toPromptMatter } from '@arzi/core/sections';
 
 /** The part of an answer that is new; everything else in the answer is the old snapshot. */
 export type AnswerDelta =
@@ -12,6 +13,24 @@ export type AnswerDelta =
   | { kind: 'section'; sectionId: ModelSectionId; draft: SectionDraft; questions: Question[] };
 
 const idsOf = (rows: readonly { id: string }[]): Set<string> => new Set(rows.map((row) => row.id));
+
+/**
+ * White space, and the characters that are invisible to a reader: a zero-width space, a word joiner, a soft hyphen,
+ * the byte-order mark. A paragraph made of these says nothing, whatever its bytes are.
+ */
+const INVISIBLE = /\s|\u00ad|\u180e|\u200b|\u200c|\u200d|\u2060|\ufeff/g;
+/** What the citation clean-up leaves where a citation it took out stood. */
+const REMOVED_PLACEHOLDER = /\[\s*citation\s+removed\s*\]/gi;
+
+/**
+ * True when a paragraph still says something to a reader.
+ *
+ * The clean-up can take away every word a paragraph held: an unknown marker leaves nothing at all, and an unlisted
+ * citation leaves its placeholder. A paragraph that is only space, only the placeholder and punctuation, or only
+ * characters no one can see must not be written into a revision: an empty revision would blank a section on screen.
+ */
+export const hasWording = (text: string): boolean =>
+  typeof text === 'string' && /[\p{L}\p{N}]/u.test(text.replace(REMOVED_PLACEHOLDER, ' ').replace(INVISIBLE, ' '));
 
 /** Rows of `after` whose id is not in `before`. Order and content come from the answer. */
 const added = <T extends { id: string }>(before: readonly T[], after: readonly T[]): T[] => {
@@ -65,6 +84,15 @@ const registerChanged = (sent: MatterBodyV1, current: MatterBodyV1): boolean =>
   JSON.stringify(sent.parties) !== JSON.stringify(current.parties);
 
 /**
+ * True when anything else the section request carries moved: the confirmed chronology, the annexures, the interview
+ * answers, the impugned order, the relief, the stay and the answered questions. Read through the request builder's own
+ * view of the matter (toPromptMatter), so this compares exactly the text the model was given and nothing it was not:
+ * the bare facts and a proposed entry are not in a request and never mark an answer out of date.
+ */
+const inputsMoved = (sent: MatterBodyV1, current: MatterBodyV1): boolean =>
+  JSON.stringify(toPromptMatter(sent)) !== JSON.stringify(toPromptMatter(current));
+
+/**
  * The newest section draft with the answer's new revision added.
  *
  * The revision number comes from the highest stored revision of the NEWEST body, never from the snapshot, so a
@@ -74,18 +102,30 @@ const registerChanged = (sent: MatterBodyV1, current: MatterBodyV1): boolean =>
 export const withSectionAnswer = (current: MatterBodyV1, sent: MatterBodyV1, answer: MatterBodyV1,
   sectionId: ModelSectionId, reason: string): MatterBodyV1 | null => {
   const adding = sectionDelta(sent, answer, sectionId);
-  if (adding === null || adding.kind !== 'section') return null;
-  const incoming = adding.draft.revisions[adding.draft.revisions.length - 1];
-  if (incoming === undefined) return null;
+  const incoming = adding !== null && adding.kind === 'section'
+    ? adding.draft.revisions[adding.draft.revisions.length - 1]
+    : undefined;
+  // The answer brought no revision at all, or one with no word left in it after the citation clean-up. An empty
+  // revision must never become the one in force: the section stays exactly as it is, and the questions that say why
+  // are still worth keeping, once each.
+  if (adding === null || adding.kind !== 'section' || incoming === undefined
+    || !incoming.paragraphs.some((paragraph) => hasWording(paragraph.text))) {
+    const kept = added(sent.questions, answer.questions)
+      .filter((question) => !current.questions.some((row) => row.id === question.id));
+    return kept.length === 0 ? null : { ...current, questions: [...current.questions, ...kept] };
+  }
 
   const existing = current.sections[sectionId];
   if (existing !== undefined && existing.revisions.some((revision) => sameParagraphs(revision, incoming))) {
-    // Already on the newest body: only the questions can still be new.
-    return { ...current, questions: [...current.questions, ...adding.questions] };
+    // Already on the newest body: only the questions the body does not hold yet can still be new. Called a second time
+    // on the body this call made, it writes nothing at all, which is what a store that runs it twice needs.
+    const fresh = adding.questions.filter((question) => !current.questions.some((row) => row.id === question.id));
+    return fresh.length === 0 ? current : { ...current, questions: [...current.questions, ...fresh] };
   }
 
   const rev = highestRev(existing) + 1;
-  const stale = changedFactIds(sent, current).length > 0 || registerChanged(sent, current);
+  const stale = changedFactIds(sent, current).length > 0 || registerChanged(sent, current)
+    || inputsMoved(sent, current);
   const draft: SectionDraft = {
     sectionId,
     status: stale ? 'stale' : 'drafted',

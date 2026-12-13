@@ -84,6 +84,107 @@ describe('withSectionAnswer', () => {
     const sent = base();
     expect(withSectionAnswer(sent, sent, sent, 'facts', 'changed')).toBeNull();
   });
+
+  // Finding 8: an answer that brought no paragraph keeps the revision in force and still keeps its questions.
+  it('keeps the revision in force and its status when the answer added no revision', () => {
+    const stored = { sectionId: 'facts' as const, status: 'approved' as const, currentRev: 2, staleBecause: null,
+      revisions: [revision(1, 'p1', 'the first wording'), revision(2, 'p1', 'the approved wording')] };
+    const current = base({ sections: { facts: stored } });
+    // What runSection returns when every paragraph was dropped: the snapshot's own section plus the new question.
+    const answer: MatterBodyV1 = { ...current, questions: [q('q1', 'Which fact supports it?')] };
+
+    const next = withSectionAnswer(current, current, answer, 'facts', 'changed');
+
+    expect(next?.sections.facts).toEqual(stored);
+    expect(next?.questions.map((row) => row.id)).toEqual(['q1']);
+  });
+
+  it('keeps the questions of an empty answer for a section that held no draft', () => {
+    const sent = base();
+    const answer: MatterBodyV1 = { ...sent, questions: [q('q1', 'why')] };
+
+    const next = withSectionAnswer(sent, sent, answer, 'facts', 'changed');
+
+    expect(next?.sections.facts).toBeUndefined();
+    expect(next?.questions.map((row) => row.id)).toEqual(['q1']);
+  });
+
+  it('leaves a stale section stale when the answer added no revision', () => {
+    const stored = { sectionId: 'facts' as const, status: 'stale' as const, currentRev: 1, staleBecause: 'a fact changed',
+      revisions: [revision(1, 'p1', 'the stale wording')] };
+    const current = base({ sections: { facts: stored } });
+    const answer: MatterBodyV1 = { ...current, questions: [q('q1', 'why')] };
+
+    const next = withSectionAnswer(current, current, answer, 'facts', 'the facts changed');
+
+    expect(next?.sections.facts).toEqual(stored);
+    expect(next?.questions.map((row) => row.id)).toEqual(['q1']);
+  });
+
+  it('applies nothing when the newest body already holds the question the answer brought', () => {
+    const sent = base();
+    const current = base({ questions: [q('q1', 'why')] });
+    const answer: MatterBodyV1 = { ...sent, questions: [q('q1', 'why')] };
+
+    const next = withSectionAnswer(current, sent, answer, 'facts', 'changed');
+
+    expect(next).toBeNull();
+  });
+});
+
+// Finding 5, second round: the guard belongs here too, not only in runSection. An answer whose new revision holds no
+// words would make an empty revision the one in force, and an approved section would blank on screen.
+describe('withSectionAnswer: a revision with no words is not applied (finding 5)', () => {
+  const stored = { sectionId: 'facts' as const, status: 'approved' as const, currentRev: 2, staleBecause: null,
+    revisions: [
+      { rev: 1, createdAt: '2026-12-13T09:00:00.000Z', paragraphs: [{ id: 'p1', text: 'the first wording.', factIds: [], basis: null }],
+        instruction: null, model: null, promptVersion: null },
+      { rev: 2, createdAt: '2026-12-13T09:30:00.000Z', paragraphs: [{ id: 'p1', text: 'the approved wording.', factIds: [], basis: null }],
+        instruction: null, model: null, promptVersion: null },
+    ] };
+  const current = (): MatterBodyV1 => base({ sections: { facts: stored } });
+  /** The answer as runSection returns it when the last revision holds these paragraphs. */
+  const answerOf = (paragraphs: { id: string; text: string; factIds: string[]; basis: null }[],
+    questions: Question[] = []): MatterBodyV1 => ({
+    ...current(),
+    questions,
+    sections: { facts: { ...stored, currentRev: 3, revisions: [...stored.revisions,
+      { rev: 3, createdAt: '2026-12-13T10:00:00.000Z', paragraphs, instruction: null, model: null, promptVersion: null }] } },
+  });
+
+  it('keeps the revision in force when the new revision holds no paragraph', () => {
+    const next = withSectionAnswer(current(), current(), answerOf([]), 'facts', 'changed');
+    expect(next).toBeNull();
+  });
+
+  it('keeps the revision in force when every paragraph is blank or the clean-up placeholder', () => {
+    for (const paragraphs of [
+      [{ id: 'p3', text: '', factIds: [], basis: null }],
+      [{ id: 'p3', text: '   ', factIds: [], basis: null }, { id: 'p4', text: '\n\t', factIds: [], basis: null }],
+      [{ id: 'p3', text: '\u00a0\u2003', factIds: [], basis: null }],
+      [{ id: 'p3', text: '[citation removed].', factIds: [], basis: null }],
+      [{ id: 'p3', text: '([citation removed]),', factIds: [], basis: null }],
+    ]) {
+      const next = withSectionAnswer(current(), current(), answerOf(paragraphs), 'facts', 'changed');
+      expect(next, JSON.stringify(paragraphs)).toBeNull();
+    }
+  });
+
+  it('still applies the revision when one paragraph holds words', () => {
+    const next = withSectionAnswer(current(), current(),
+      answerOf([{ id: 'p3', text: '   ', factIds: [], basis: null },
+        { id: 'p4', text: 'The ground as revised.', factIds: [], basis: null }]), 'facts', 'changed');
+    expect(next?.sections.facts?.currentRev).toBe(3);
+    expect(next?.sections.facts?.revisions.at(-1)?.paragraphs.map((row) => row.text))
+      .toEqual(['   ', 'The ground as revised.']);
+  });
+
+  it('keeps the questions of a new revision with no words', () => {
+    const next = withSectionAnswer(current(), current(), answerOf([], [q('q1', 'Which fact supports it?')]), 'facts',
+      'changed');
+    expect(next?.sections.facts).toEqual(stored);
+    expect(next?.questions.map((row) => row.id)).toEqual(['q1']);
+  });
 });
 
 describe('withExtractAnswer', () => {
@@ -127,5 +228,63 @@ describe('rows with the same id are not new', () => {
     const answer: MatterBodyV1 = { ...sent, facts: [fact] };
     const next = withExtractAnswer(sent, sent, answer);
     expect(next.facts).toHaveLength(1);
+  });
+});
+
+// The inputs of a section are everything the request carries: the parties, the confirmed facts, the confirmed
+// chronology, the annexures, the interview answers, the impugned order, the relief, the stay and the answered
+// questions. An answer made from inputs that have since moved must say so, whatever moved; text no request carries
+// must never make it say so for no reason.
+describe('withSectionAnswer: an answer made from inputs that moved meanwhile', () => {
+  const confirmed = (over: Partial<ChronologyEntry> = {}): ChronologyEntry =>
+    ({ id: 'c1', date: '2026-01-05', dateText: '5 January 2026', event: 'The order was served', factIds: [],
+      annexureId: null, quote: null, status: 'confirmed', ...over });
+  const annexure = () => ({ id: 'an1', label: 'Annexure 1', description: 'the order', date: null,
+    attached: false, scanned: false });
+  const answered = (): Question => ({ id: 'q1', origin: 'model', sectionId: 'facts', text: 'Who served it?',
+    factKey: null, status: 'answered', answer: 'The clerk of the court', createdAt: AT, answeredAt: AT });
+  const draftedAnswer = (from: MatterBodyV1): MatterBodyV1 => ({ ...from,
+    sections: { facts: { sectionId: 'facts', status: 'drafted', currentRev: 1, staleBecause: null,
+      revisions: [revision(1, 'a1', 'drafted from the old inputs')] } } });
+
+  const moved: [string, MatterBodyV1][] = [
+    ['a confirmed chronology entry', base({ chronology: [confirmed({ event: 'The order was served late' })] })],
+    ['an annexure', base({ annexures: [annexure()] })],
+    ['an interview answer', base({ interview: [{ key: 'urgency', answer: 'monetary loss', notApplicable: false,
+      answeredAt: AT } as MatterBodyV1['interview'][number]] })],
+    ['the impugned order', base({ impugnedOrder: { text: 'the order', date: null, authority: 'the court',
+      reference: '1' } })],
+    ['the relief sought', base({ reliefSought: 'a stay of the order' })],
+    ['the stay', base({ stay: { sought: true, interimRelief: 'until the next date' } })],
+    ['an answered question', base({ questions: [answered()] })],
+    ['the parties', base({ parties: [{ id: 'pa', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather',
+      aliases: ['Z. Q.'], description: '' }] })],
+    ['a confirmed fact', base({ facts: [{ id: 'f1', text: 'a newer fact', source: 'bare_facts', status: 'confirmed',
+      quote: null, createdAt: AT }] })],
+  ];
+
+  it.each(moved)('is stored, and marked out of date, when %s changed while the call ran', (_what, current) => {
+    const sent = base();
+    const next = withSectionAnswer(current, sent, draftedAnswer(sent), 'facts', 'an input changed');
+
+    // Stored: the words are kept and the section holds the new revision.
+    expect(next?.sections.facts?.revisions.map((row) => row.paragraphs[0]?.text)).toEqual(['drafted from the old inputs']);
+    // Marked out of date, with the reason, so the advocate is not shown an answer as current when it is not.
+    expect(next?.sections.facts?.status).toBe('stale');
+    expect(next?.sections.facts?.staleBecause).toBe('an input changed');
+  });
+
+  it.each([
+    ['the bare facts', base({ bareFacts: 'typed during the call' })],
+    ['a chronology entry that is not confirmed', base({ chronology: [confirmed({ status: 'proposed',
+      event: 'an unconfirmed note' })] })],
+    ['a question that is only open', base({ questions: [q('q2', 'still open?')] })],
+  ])('is stored as drafted when only %s changed, because no request carries it', (_what, current) => {
+    const sent = base();
+    const next = withSectionAnswer(current, sent, draftedAnswer(sent), 'facts', 'an input changed');
+
+    expect(next?.sections.facts?.revisions.map((row) => row.paragraphs[0]?.text)).toEqual(['drafted from the old inputs']);
+    expect(next?.sections.facts?.status).toBe('drafted');
+    expect(next?.sections.facts?.staleBecause).toBeNull();
   });
 });

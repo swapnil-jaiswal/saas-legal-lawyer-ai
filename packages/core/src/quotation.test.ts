@@ -285,3 +285,32 @@ describe('compareQuotation: a quotation of dots', () => {
     expect(compareQuotation('the officer recorded ... . ... had failed', source).exact).toBe(true)
   })
 })
+
+describe('compareQuotation: the marks around a quotation', () => {
+  const source = 'A written notice is required before any adverse order. He said "stop" and left.'
+
+  it('are the draft\'s own and are not looked for in the judgment', () => {
+    for (const [open, close] of [['"', '"'], ['“', '”']] as const) {
+      const quote = `${open}A written notice is required before any adverse order.${close}`
+      expect(compareQuotation(quote, source)).toEqual({ exact: true, firstDifferenceAt: null })
+      const found = findPassage(quote, source)
+      expect(source.slice(found?.start, found?.end)).toBe('A written notice is required before any adverse order.')
+    }
+  })
+
+  it('leave a changed word and its place as they were, and marks inside the quotation count', () => {
+    const changed = '"A written notice is needed before any adverse order."'
+    const at = compareQuotation(changed, source)
+    expect(at.exact).toBe(false)
+    expect(changed.slice(0, at.firstDifferenceAt ?? 0)).toMatch(/^"A written notice is/)
+    expect(compareQuotation('"He said "stop" and left."', source).exact).toBe(true)
+    expect(compareQuotation('"He said stop and left."', source).exact).toBe(false)
+    expect(compareQuotation('""', source).exact).toBe(false)
+  })
+
+  it('an extracted quotation of the same words is exact', () => {
+    const draft = 'The court held: "A written notice is required before any adverse order." {{cite:a1#p1}}'
+    const [span] = extractQuotations(draft)
+    expect(compareQuotation(span?.text ?? '', source).exact).toBe(true)
+  })
+})
