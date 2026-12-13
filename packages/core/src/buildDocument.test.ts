@@ -180,6 +180,16 @@ describe('buildCaseDocument', () => {
     expect(build({ unconfirmed: [] }).warnings.filter((w) => w.code === 'template_unconfirmed')).toHaveLength(0)
   })
 
+  it('names the F9 note only when the index really prints a page field', () => {
+    // A template whose index has no page column prints no PAGEREF at all, so there is nothing for F9 to fill in and
+    // the note would send the advocate to a key that changes nothing.
+    const t = tpl()
+    t.index = { ...t.index, columns: t.index.columns.filter((c) => c.key !== 'page') }
+    expect(build({ t }).warnings.filter((w) => w.code === 'index_pages_by_field')).toEqual([])
+    // The shipped columns do hold a page column, and the plan says the pages come from a field: the note prints.
+    expect(build({}).warnings.filter((w) => w.code === 'index_pages_by_field')).toHaveLength(1)
+  })
+
   it('carries warnings from the injected part function into the document', () => {
     const d = deps()
     d.part.mockImplementation(() => ({ blocks: [], warnings: [{ code: 'placeholder_missing', detail: '{{place}}' }] }))

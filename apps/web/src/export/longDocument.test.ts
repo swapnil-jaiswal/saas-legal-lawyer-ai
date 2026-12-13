@@ -300,8 +300,8 @@ describe('a 150-page matter on its way out and out to Word', () => {
     for (const relationship of Array.from(parse(read.get('_rels/.rels') as string).getElementsByTagName('Relationship'))) {
       expect(read.has(relationship.getAttribute('Target') ?? '')).toBe(true);
     }
-    // Word is asked to fill the page numbers in; the parts are the same bytes when built again.
-    expect(read.get('word/settings.xml')).toContain('updateFields');
+    // The page fields keep their blank result: Word is never asked to fill them in, so it does not ask on opening.
+    expect(read.get('word/settings.xml')).not.toContain('updateFields');
     expect(writeDocx(buildDocxParts(buildCaseDocument({ matter: m, document: 'petition', template: t,
       usedFallback: false, unconfirmed: [], paperSize: 'A4', title: 'Zq writ petition', labels: labelsOf(m, t),
       values, now: NOW, newId: newIds() },

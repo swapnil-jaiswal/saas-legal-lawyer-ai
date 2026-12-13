@@ -470,15 +470,14 @@ describe('the .docx at its edges: content', () => {
     }
   });
 
-  it('a live page field is a PAGEREF with \\h, and settings ask Word to refresh it', () => {
+  it('a live page field is a PAGEREF with \\h, and settings never ask Word to refresh it', () => {
     const p = buildDocxParts(hostileDoc({ livePageRefs: true }), template());
     const d = parse(p.get('word/document.xml') as string);
     const instrs = els(d, 'w:fldSimple').map((f) => (f.getAttribute('w:instr') ?? '').trim());
     expect(instrs.length).toBeGreaterThan(0);
     for (const i of instrs) expect(i).toMatch(/^PAGEREF facts_p1\b.*\\h$/);
     const upd = els(parse(p.get('word/settings.xml') as string), 'w:updateFields');
-    expect(upd.length).toBe(1);
-    expect(['true', '1', null]).toContain(upd[0]?.getAttribute('w:val'));
+    expect(upd.length).toBe(0);
   });
 });
 

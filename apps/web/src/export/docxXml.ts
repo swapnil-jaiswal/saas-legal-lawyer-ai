@@ -3,7 +3,7 @@
 // document or from CourtTemplateV1; this file holds only what the OOXML schema itself asks for.
 import type { BuildDocxPartsFn, DocxParts, EscapeXmlFn } from '../contract45';
 import type { BlockAlign, CourtTemplateV1, PageNumberPlace, PaperSpec } from '@arzi/core/courtFormat';
-import type { CaseDocument, DocCell, DocParagraph, DocRun, DocTable } from '@arzi/core/document';
+import type { CaseDocument, DocBlock, DocCell, DocParagraph, DocRun, DocTable } from '@arzi/core/document';
 import type { DraftLanguageSettings } from '@arzi/core/signaturesNext';
 import { styleFonts } from '@arzi/core/draftLanguage';
 
@@ -19,6 +19,8 @@ const CUSTOM_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/custom-
 const VT_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes';
 const CUSTOM_FMTID = '{D5CDD505-2E9C-101B-9397-08002B2CF9AE}';
 const FIRST_CUSTOM_PID = 2;
+// The namespace the compatibility mode is named in: the one Word writes for a compatible document.
+const COMPAT_URI = 'http://schemas.microsoft.com/office/word';
 
 const CT_RELS = 'application/vnd.openxmlformats-package.relationships+xml';
 const CT_XML = 'application/xml';
@@ -73,8 +75,8 @@ interface Ctx {
   readonly t: CourtTemplateV1;
   readonly bookmarks: ReadonlySet<string>;   // the bookmark names the body places, so a page field always has a target
   readonly textWidth: number;                // page width less the margins, in twips; 0 when the template names no paper
+  readonly keep: KeepPlan;                   // the signature blocks, kept whole (see below)
   nextBookmarkId: number;
-  hasPageRef: boolean;
 }
 
 const allowsBold = (t: CourtTemplateV1, use: DocRun['use']): boolean =>
@@ -113,15 +115,102 @@ function bodySpacing(t: CourtTemplateV1): string {
   return `<w:spacing${attr('w:after', after)}${attr('w:line', line)} w:lineRule="auto"/>`;
 }
 
-// pPr children in schema order: pStyle, keepNext, pageBreakBefore, spacing, ind, jc, sectPr. The section break a
-// section ends with lives in the last paragraph of that section, so it is passed in here as that paragraph's sectPr.
+// A centred or right-aligned paragraph takes no first-line indent: the body style would bring one back in, so the
+// paragraph states zero outright. Every other paragraph takes the body indent the page set names.
+const paragraphIndent = (p: DocParagraph, t: CourtTemplateV1): string =>
+  (p.kind === 'paragraph' && (p.align === 'center' || p.align === 'right')
+    ? `<w:ind${attr('w:firstLine', 0)}/>`
+    : p.kind === 'heading' ? '' : `<w:ind${attr('w:firstLine', twips(t.body.firstLineIndentMm))}/>`);
+
+// ---- keeping the signature block on one page ---------------------------------------------------------------
+// The signature block is the run of template lines a section ends with, after the last paragraph the matter wrote: the
+// place and date lines of the verification, the deponent's line, and whatever else the template closes with there. It
+// is found by where it sits in the document model, never by its words, so a template translated into Hindi is found
+// the same way an English one is, and rewording a template never moves the block.
+interface KeepPlan {
+  readonly lines: ReadonlySet<DocParagraph>;   // keepLines: the paragraph's own lines stay on one page
+  readonly next: ReadonlySet<DocParagraph>;    // keepNext: the paragraph stays on the page of the one after it
+  readonly widow: ReadonlySet<DocParagraph>;   // widowControl: two lines of it stay with what follows
+}
+
+// A block line is a paragraph or a heading of the template: both carry paragraph properties, a table and a page break
+// carry none.
+const isBlockLine = (block: DocBlock): block is DocParagraph =>
+  block.kind === 'paragraph' || block.kind === 'heading';
+
+// The blocks the file keeps whole: every line of a block carries keepLines, every line that has another line right
+// after it carries keepNext, and the paragraph before the block carries widowControl, so at least two of its lines
+// stay with the block. A block is never measured: Word breaks one that is longer than a page where the page ends, so the
+// flags do no harm there, and a size worked out here could only be wrong for some font. Nothing is asked of a table or of
+// a page break, which carry no paragraph property of their own.
+function keepPlan(doc: CaseDocument): KeepPlan {
+  const lines = new Set<DocParagraph>();
+  const next = new Set<DocParagraph>();
+  const widow = new Set<DocParagraph>();
+  const keep = (block: readonly DocBlock[], precedes: DocBlock | null): void => {
+    if (block.length === 0) return;
+    for (const [at, item] of block.entries()) {
+      if (!isBlockLine(item)) continue;
+      lines.add(item);
+      // keepNext holds a line to the line that follows it on the page. A table or a page break between them cannot
+      // carry a paragraph property, so the paragraph before one keeps nothing.
+      const following = block[at + 1];
+      if (following !== undefined && isBlockLine(following)) next.add(item);
+    }
+    if (precedes !== null && isBlockLine(precedes)) widow.add(precedes);
+  };
+  let lastPrinted: DocParagraph | null = null;   // the last paragraph of the section before this one
+  for (const section of doc.sections) {
+    const blocks = section.blocks;
+    const last = blocks[blocks.length - 1];
+    const before: DocParagraph | null = lastPrinted;
+    lastPrinted = last !== undefined && last.kind === 'paragraph' ? last : null;
+    // The advocate's own block at the end of a filing is a part of its own: name, enrolment, place and date stay on
+    // one page, whatever stands before them, and a table or a page break inside the part splits no line from its own.
+    if (section.part === 'advocate_block') {
+      keep(blocks, before);
+      continue;
+    }
+    if (last === undefined || (last.kind !== 'paragraph' && last.kind !== 'heading')) continue;
+    // Walk back over the template lines that close the section; the matter's own paragraph stops the walk. A heading of
+    // the template inside the closing run is one of its lines: a titled signature — the place, the date, a heading of
+    // its own and the line the deponent signs — is one block. A heading that opens a section carries the bookmark the
+    // index points at, so the walk stops at it, and a heading the matter's own text follows is never reached.
+    let start = blocks.length - 1;
+    while (start > 0) {
+      const previous = blocks[start - 1];
+      if (previous === undefined || !isBlockLine(previous) || previous.bookmark !== null) break;
+      start -= 1;
+    }
+    const first = blocks[start];
+    const precedes = start === 0 ? undefined : blocks[start - 1];
+    if (first === undefined || !isBlockLine(first) || first.bookmark !== null) continue;
+    if (precedes === undefined) continue;
+    // Every section opens with a bookmark the index points at, so template lines that begin right after a part's own
+    // first block are that part's opening lines, not a signature closing the matter's text: a stay title, a memo of
+    // parties or an advocate block is printed there and is left where it stands. A section of the matter is different:
+    // where the template gives it no heading, its one drafted paragraph can be the only block before the closing run,
+    // and the place, the date and the deponent's line must still be kept with it. The verification part is the one part
+    // that carries drafted text, so it is read the same way.
+    const draftedInto = section.part === null || section.part === 'verification_block';
+    const opensAfterMatter = draftedInto && start === 1 && precedes.kind === 'paragraph' && precedes.bookmark !== null;
+    if (start < 2 && !opensAfterMatter) continue;
+    keep(blocks.slice(start), precedes);
+  }
+  return { lines, next, widow };
+}
+
+// pPr children in schema order: pStyle, keepNext, keepLines, pageBreakBefore, widowControl, spacing, ind, jc, sectPr.
+// The section break a section ends with lives in its last paragraph, so it is passed in here as that paragraph's sectPr.
 function paragraphXml(p: DocParagraph, ctx: Ctx, pageBreakBefore: boolean, sect: string = ''): string {
   const heading = p.kind === 'heading';
   const props = `<w:pStyle${attr('w:val', heading ? STYLE_HEADING : STYLE_BODY)}/>`
-    + (p.keepWithNext ? '<w:keepNext/>' : '')
+    + (p.keepWithNext || ctx.keep.next.has(p) ? '<w:keepNext/>' : '')
+    + (ctx.keep.lines.has(p) ? '<w:keepLines/>' : '')
     + (pageBreakBefore ? '<w:pageBreakBefore/>' : '')
+    + (ctx.keep.widow.has(p) ? '<w:widowControl/>' : '')
     + bodySpacing(ctx.t)
-    + (heading ? '' : `<w:ind${attr('w:firstLine', twips(ctx.t.body.firstLineIndentMm))}/>`)
+    + paragraphIndent(p, ctx.t)
     + `<w:jc${attr('w:val', just(p.align))}/>`
     + sect;
 
@@ -148,8 +237,8 @@ function cellXml(cell: DocCell, align: BlockAlign, widthPct: number, ctx: Ctx): 
     // make Word show an error in the index, and a guessed number would be worse.
     content = '';
   } else if ('pageRef' in value) {
-    ctx.hasPageRef = true;
-    // The field carries a blank result, never a number and never error text; Word fills the page in on open.
+    // The field carries a blank result, never a number and never error text. Word does not fill it in on open (the
+    // file never sets w:updateFields): the advocate fills it with Ctrl+A and then F9 after the last change.
     content = `<w:fldSimple w:instr=" PAGEREF ${escapeXml(value.pageRef)} \\h ">`
       + '<w:r><w:t xml:space="preserve"> </w:t></w:r></w:fldSimple>';
   } else {
@@ -206,13 +295,15 @@ const isHeaderPlace = (place: PageNumberPlace): boolean => place.startsWith('hea
 const placeAlign = (place: PageNumberPlace): BlockAlign =>
   (place.endsWith('left') ? 'left' : place.endsWith('right') ? 'right' : 'center');
 
+// A header or footer line takes the body style's font and size, but no indent: the line stands at the margin, so it
+// states the zero the body style would otherwise bring in.
 function linesXml(lines: readonly string[], align: BlockAlign): string {
-  return lines.map((line) => `<w:p><w:pPr><w:jc${attr('w:val', just(align))}/></w:pPr>`
+  return lines.map((line) => `<w:p><w:pPr><w:ind${attr('w:firstLine', 0)}/><w:jc${attr('w:val', just(align))}/></w:pPr>`
     + `${textRun(line, false, false)}</w:p>`).join('');
 }
 
 function pageFieldXml(place: PageNumberPlace): string {
-  return `<w:p><w:pPr><w:jc${attr('w:val', placeAlign(place))}/></w:pPr>`
+  return `<w:p><w:pPr><w:ind${attr('w:firstLine', 0)}/><w:jc${attr('w:val', placeAlign(place))}/></w:pPr>`
     + '<w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p>';
 }
 
@@ -316,10 +407,16 @@ function stylesXml(t: CourtTemplateV1, language: DraftLanguageSettings | null): 
   return `${XML_DECL}<w:styles xmlns:w="${W_NS}">${defaults}${body}${heading}${cell}</w:styles>`;
 }
 
-function settingsXml(updateFields: boolean): string {
-  const update = updateFields ? '<w:updateFields w:val="true"/>' : '';
-  // Without this setting Word stretches a justified line that ends in a line break across the page.
-  return `${XML_DECL}<w:settings xmlns:w="${W_NS}">${update}<w:compat><w:doNotExpandShiftReturn/></w:compat></w:settings>`;
+// Word asks "This document contains fields that may refer to other files. Do you want to update the fields?" whenever
+// settings carries w:updateFields. It is never written: the page fields keep their blank stored result, and the
+// advocate fills them with Ctrl+A and then F9 when the draft is final. No field is marked dirty either.
+function settingsXml(): string {
+  // doNotExpandShiftReturn: without it Word stretches a justified line that ends in a line break across the page.
+  // compatibilityMode 15: the mode Word 2013 and later write into every file they save, so this file opens as a Word
+  // document and not in Compatibility Mode. The schema puts a compatSetting after the individual settings of w:compat.
+  return `${XML_DECL}<w:settings xmlns:w="${W_NS}"><w:compat><w:doNotExpandShiftReturn/>`
+    + `<w:compatSetting${attr('w:name', 'compatibilityMode')}${attr('w:uri', COMPAT_URI)}${attr('w:val', '15')}/>`
+    + '</w:compat></w:settings>';
 }
 
 function contentTypesXml(headers: readonly string[], footers: readonly string[], custom: boolean): string {
@@ -382,7 +479,7 @@ function buildDocxPartsFor(doc: CaseDocument, t: CourtTemplateV1,
   }
   const spec = paperSpec(doc, t);
   const textWidth = spec === null ? 0 : twips(spec.widthMm) - twips(t.margins.leftMm) - twips(t.margins.rightMm);
-  const ctx: Ctx = { t, bookmarks: placed, textWidth, nextBookmarkId: 1, hasPageRef: false };
+  const ctx: Ctx = { t, bookmarks: placed, textWidth, keep: keepPlan(doc), nextBookmarkId: 1 };
 
   // The index part, wherever it stands: a run of sections the document marks as the index. A template can ask that its
   // pages carry no page number, and Word prints a run of pages without a number only by making that run a section of
@@ -508,7 +605,7 @@ function buildDocxPartsFor(doc: CaseDocument, t: CourtTemplateV1,
   parts.set('_rels/.rels', rootRelsXml(carriesCustom));
   parts.set('word/document.xml', documentXml);
   parts.set('word/styles.xml', stylesXml(t, language));
-  parts.set('word/settings.xml', settingsXml(ctx.hasPageRef));
+  parts.set('word/settings.xml', settingsXml());
   parts.set('word/_rels/document.xml.rels', documentRelsXml(rels));
   if (headerPart) parts.set('word/header1.xml', headerPartXml(t));
   if (footerPart) parts.set('word/footer1.xml', footerPartXml(t));

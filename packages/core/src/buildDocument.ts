@@ -395,8 +395,12 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     // The file being planned is named, so the index lists what only that file carries: the stay file's index has no
     // annexure rows of the petition.
     const plan = d.indexPlan(body, m, t, i.document);
-    if (plan.pageSource === 'field') warnings.push({ code: 'index_pages_by_field', detail: null });
     const columns = t.index.columns;
+    // The note names F9 only where the file really holds page fields. A template whose index carries no page column
+    // prints no PAGEREF at all, and a note about a key that fills nothing sends the advocate after a blank.
+    if (plan.pageSource === 'field' && columns.some((column) => column.key === 'page')) {
+      warnings.push({ code: 'index_pages_by_field', detail: null });
+    }
     const headerBold = t.emphasis.bold.includes('heading');
     const rowBold = t.emphasis.bold.includes('index');
     const rows = [

@@ -272,7 +272,9 @@ function DocTypeExport({ t, definition, exporter }: { t: T; definition: DocTypeD
         </div>
       )}
 
-      <p style={{ margin: '0 0 6px', overflowWrap: 'anywhere' }}>{exporter.indexNote}</p>
+      {exporter.indexNote === '' ? null : (
+        <p style={{ margin: '0 0 6px', overflowWrap: 'anywhere' }}>{exporter.indexNote}</p>
+      )}
       <p style={{ margin: '0 0 12px', overflowWrap: 'anywhere' }}>
         {t('workspace.export.file_name')} {exporter.fileNamePreview}
       </p>

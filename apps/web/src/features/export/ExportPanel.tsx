@@ -156,7 +156,7 @@ export const ExportPanel: FC<ExportPanelProps> = ({
         <h2 style={headingStyle} id={`${ids.file}-heading`}>
           {t('export_panel.index_heading')}
         </h2>
-        <p style={lineStyle}>{indexNote}</p>
+        {indexNote === '' ? null : <p style={lineStyle}>{indexNote}</p>}
       </section>
 
       <section style={sectionStyle} aria-labelledby={`${ids.last}-heading`}>
