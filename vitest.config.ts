@@ -28,6 +28,13 @@ export default defineConfig({
       },
       {
         test: {
+          name: 'guide',
+          environment: 'node',
+          include: ['docs/guide/**/*.test.ts'],
+        },
+      },
+      {
+        test: {
           name: 'web',
           environment: 'jsdom',
           include: ['apps/web/src/**/*.test.{ts,tsx}'],

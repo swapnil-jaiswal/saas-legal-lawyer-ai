@@ -1,0 +1,65 @@
+# The backup and the restore
+
+A backup is one file that holds every draft of the account, locked with a password you choose. It is the copy to keep when a machine is replaced.
+
+## Making a backup
+
+Open "Backup" in the top list. The first panel is headed "Export a backup", with the line "Save every draft to one encrypted file, so a cleared browser cannot lose your work.".
+
+1. Type a password in "Password".
+2. Type it again in "Confirm password".
+3. Press "Export backup".
+4. Press "Download backup".
+
+The password needs at least ten characters. Two that differ give "The two passwords do not match.".
+
+The file name starts with arzi-backup and ends with .arzi.json. Keep it anywhere you keep important papers. It leaves your browser as it is, so the office does not receive it.
+
+The line under the buttons says the one thing that matters: "Keep the password somewhere safe. Without it the file cannot be opened.".
+
+## What is in the backup
+
+Every draft of the account: the parties, the facts, the answers, the sections, the annexures and the metadata.
+
+It is not in the backup: the text of a judgment, the Word files you downloaded, and the password itself.
+
+## Opening a backup on another device
+
+Sign in on the new device, open "Backup" and go to the panel headed "Import a backup".
+
+1. Choose the file in "Backup file".
+2. Type the password in "Backup password".
+3. Press "Import backup".
+
+The drafts on the device are kept. The panel says so: "Drafts that are already here stay as they are. A draft that differs in both places is kept as a second copy.".
+
+A draft that is the same on both sides is imported once. A draft that differs is imported as a second copy, so nothing of yours is overwritten.
+
+The messages you may see are these.
+
+- "Wrong password. Check the password and try again.".
+- "That file is not an Arzi backup. Choose a backup file and try again.".
+- "The backup could not be imported. Check the file and the password.".
+- "Choose a backup file first." and "Enter the backup password.".
+- "The backup could not be prepared. Try again." when the export fails.
+
+A restore that could not save every draft says "The backup was restored only in part: not every draft could be saved. The rest are on this device.". Take a fresh backup, then import again.
+
+## Keeping the browser from clearing the drafts
+
+The last panel is headed "Storage". A browser under pressure may clear what a site has stored, and a backup is the answer either way.
+
+Press "Request persistent storage" and the panel says where you stand.
+
+- "Storage is protected. The browser will not clear your drafts to free space.".
+- "The browser can clear your drafts when space runs low. Ask it to keep them, and export a backup now and then.".
+- "This browser cannot protect storage from cleanup. Export a backup regularly.".
+- "The browser has not said yet whether it will keep your drafts. You can ask it to keep them.".
+
+## How often
+
+Take one backup a week and one before any step you would not want to repeat: clearing a browser, changing a machine, handing a device to someone else.
+
+A backup file with no password is not something the app can produce. That is the point of it, and it is also the reason to keep the password where two people you trust can find it.
+
+Next: [the monthly limits](14-monthly-limits.md).

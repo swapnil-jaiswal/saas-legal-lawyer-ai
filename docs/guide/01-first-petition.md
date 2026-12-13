@@ -1,0 +1,69 @@
+# Your first petition in 20 minutes
+
+This page is for an advocate who has never used the app. It takes one matter from an empty screen to a Word file. Twenty minutes is enough for a short petition.
+
+Keep the impugned order to hand. Keep the bare facts in your head. Everything else can be typed in the app.
+
+## Minutes 0 to 2: sign in
+
+Open the site in your browser. The screen says "Sign in to Arzi". Press the Google button and choose the account the office approved for you.
+
+If the screen says "This account is not on the approved list. Ask the office to add it, then sign in again.", stop and ask the office. Nothing on your side will let that address in.
+
+The full account rules are on [signing in and the approved list](02-sign-in.md).
+
+## Minutes 2 to 4: start the draft
+
+The app opens on "Due". Choose "Drafts" and fill in "Title" and "Paper size". The paper sizes come from the court format.
+
+Press "Create draft". The new draft then appears in the list. Open it by its title.
+
+The draft opens on the "Entry" tab. The other tabs are "Preview", "Sections", "Questions", "Authorities" and "Export".
+
+## Minutes 4 to 8: paste the order and the facts
+
+The "Entry" tab opens on "Paste the matter". Paste the text of the order under "Impugned order". Type the facts you are willing to swear to under "Bare facts", one event per line.
+
+Then add the parties. Press "Add party", type the name in "Name" and pick the "Role". If a party is written in two ways, put the other spellings in "Aliases".
+
+The app then asks its questions. Answer what you can and leave the rest for later. The page [the questions the app asks](05-questions.md) explains them.
+
+## Minutes 8 to 10: read the masked text
+
+Open "Preview". The page shows "Masked text", which is the exact text that leaves your browser.
+
+Read it. Check that no name is still in plain view. If a heading says "Names not masked", add those names to the register, then press "Refresh preview".
+
+When the text looks right, press "Confirm and send".
+
+## Minutes 10 to 14: draft the sections
+
+Open "Sections". Each section that the drafting step writes has a "Generate" button. The parts the app builds itself, such as the cause title, have none.
+
+Read every paragraph. To change one, type an instruction in "Revision instruction" and press "Revise". A new revision is made and the old one is kept.
+
+When a section reads as you want it, press "Approve". The button then reads "Approved".
+
+## Minutes 14 to 17: the authorities
+
+Open "Authorities". Type in the search box, run the search and press "Add" beside each judgment you want. A pasted link under "Add from a link" works too.
+
+Open a judgment, select the passage that carries your point and press "Mark passage". Then press "Check citations" and confirm each citation against its passage.
+
+The four checks are explained on [the authorities and the four checks](08-authorities-and-the-four-checks.md).
+
+## Minutes 17 to 19: the Word file
+
+Open "Export". Read the list under "Before the file is written". Every line says "Pass", "Warning" or "Blocked".
+
+Press "Download" when no line is blocked. Your browser writes the file and saves it to your downloads folder.
+
+What to look at in Word is on [the Word file and what to check in Word](10-the-word-file.md).
+
+## Minutes 19 to 20: the backup
+
+Open "Backup". Type a password twice and press "Export backup", then "Download backup". Keep that password somewhere safe.
+
+## After the first one
+
+Read [the list to read before you sign](17-before-you-sign.md) before your first filing. Every output of the app is a first draft, and the last read is yours.

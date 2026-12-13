@@ -1,0 +1,55 @@
+# Pasting the order and the facts
+
+This page is about the first two boxes on the "Entry" tab. They hold the matter as you have it: the impugned order and the bare facts.
+
+## The two boxes
+
+The tab opens on "Paste the matter". Under it is one line of help and two boxes.
+
+- "Impugned order": paste the text of the order you are challenging.
+- "Bare facts": type the facts of your case, in your own words.
+
+Type, or paste, and carry on. There is no save button. The word "Saving…" shows in the top bar while the app writes, and the draft keeps itself.
+
+## What makes good bare facts
+
+- One event per line.
+- A date where you know it, the month where you do not.
+- Short lines, in the order things happened.
+- The names as they appear in the register.
+
+The app reads these two boxes to draft the sections. A gap in them becomes a question to you, not a sentence in the draft. It is told not to write a step of the history you did not give, so read the list of dates against your papers.
+
+## Bringing the text in from a file
+
+Below the two boxes is "Import text". It takes typed text, not a photograph of a page.
+
+1. Paste the text into "Paste text" and press "Import pasted text".
+2. Or press "Choose a file". A Word file or a text file is read. "Blank space on its own is not imported.".
+
+The text is then held to one side under "Text waiting". The app shows nothing of it in the matter until you press "Keep imported text". Press "Discard imported text" to drop it.
+
+Kept text is added to the impugned order. A text file stays on your computer and is not sent anywhere.
+
+## A PDF is listed, not read
+
+A .pdf file is not read. The app says so in one line: "The app does not keep the PDF. It adds a line to the list of annexures; attach the file yourself when you file.".
+
+So the annexure list gains a row for the PDF, and you attach the file by hand at the filing counter. If you need the words inside it, type or paste them.
+
+## Before you can send
+
+The "Send" button on this tab is offered only when two things are true.
+
+- The register has at least one party. Until then you see "Add at least one party to the register.".
+- The masked preview in your hand still matches the text in the boxes.
+
+A party is added with "Add party". The page [the parties and the hidden names](04-parties-and-hidden-names.md) covers the register, the aliases and the hiding.
+
+## What the app does with the text
+
+The text of both boxes is masked in your browser and then sent for the drafting steps. The masked copy is what you read on the "Preview" tab. Names in the register are replaced by tokens, and the tokens are put back before you read a section.
+
+Open the order text again as often as you like. An edit after the preview was made means the preview has to be made again before anything is sent.
+
+Next: [the parties and the hidden names](04-parties-and-hidden-names.md).

@@ -1,0 +1,65 @@
+# The authorities and the four checks
+
+The "Authorities" tab holds the judgments the draft relies on, and it checks each citation it finds in the text.
+
+## Adding a judgment
+
+There are two ways in, and both end in the list headed "Authorities".
+
+1. Search. The heading is "Search Indian Kanoon". Type in the box with the label "Case name, section or words" and press "Search". Under "Search results" each hit has an "Add" button. "Next page" moves on, and an empty page says "No results on this page.".
+2. A link. Paste a judgment's Indian Kanoon link under "Add from a link", in the box "Indian Kanoon link", then press "Add link".
+
+Two lines under the search box say what the search is: "Text may not be sent to the model" and "Results are not kept after this session".
+
+The search leaves your browser as words only. A registered party name is refused, and the app says "Remove party names from the search". The search also has a daily cap, which the page [the monthly limits](14-monthly-limits.md) explains.
+
+A link that is not a judgment gives "That link is not an Indian Kanoon judgment". An empty box gives "Paste an Indian Kanoon link first.". A good one gives "Authority added.".
+
+## The list
+
+Each judgment in the list has an "Open" button and a "Remove" button. With nothing added you see "No authorities yet.".
+
+A lookup that fails shows "Retry" beside the entry. The judgment is not dropped, and the app does not pretend it was found.
+
+## Marking a passage
+
+Open a judgment and its text appears under "Judgment text".
+
+1. Select the words that carry your point.
+2. Press "Mark passage".
+
+The passage joins the list under "Marked passages", where each one has a "Remove passage" button. That list is what a citation can be checked against.
+
+While the text is being fetched you see "Loading judgment". A judgment that cannot be shown says "Lookup failed", "Not found" or "The terms do not permit showing this text". Those three are kept apart on purpose: an error is never shown as a judgment that does not exist.
+
+The text of a judgment is kept only while the tab is open. It is never stored with the matter and never kept in a backup.
+
+## The four checks
+
+Press "Check citations" and the app reads the draft for citations. Each citation gets a row with four checks.
+
+- "Identity": is this the judgment the citation names, with the right court, year and number? The answers are "Found", "Found but details differ", "Not found", "Lookup failed" or "Not checked yet".
+- "Exact quotation": does the quoted words match the judgment text word for word? The answers are "Matches", "Does not match", "Not checked (source text unavailable)" or "Not applicable (no quotation)".
+- "Support for the point": does the marked passage carry the proposition the sentence makes? The answers are "Supports", "Does not support" or "Not checked yet". Press "Check support" for this one, or "Check all" for every citation at once. "See what is sent" shows the words before they leave.
+- "Later judicial treatment": the app shows the row and says "Not checked by the app".
+
+Then it asks you to "Confirm" a citation you have read against its passage. Once confirmed, the line reads "You confirmed this proposition against the passage above.". If the passage changes later the citation shows "Lapsed", with the advice to read the passage again and confirm once more.
+
+## The open points
+
+Two things are deliberately not done, and the screen says so.
+
+- Later treatment is not checked. Whether a judgment has been distinguished, doubted or overruled is your work. The row is there so nobody thinks the app did it. So later treatment is a reading you do yourself, and how it should be weighed later is a known open point for the project, not a hidden gap.
+- A judgment whose page numbers differ from the passage you marked cannot be reconciled by the app. It holds the citation back and says so, and you decide.
+
+## The download gate
+
+Under the checks is a panel headed "Download check". It reads "Download allowed" or "Download blocked".
+
+Every citation in the draft must be on the authorities list and confirmed against a marked passage. While one is not, the panel says "Download stays blocked until each citation is confirmed against a passage from the identified judgment.".
+
+A citation in the text that is on no list appears as an unlisted citation, with the advice to remove it or to cite a marked passage of a listed judgment instead. Nothing is quietly stripped from your draft.
+
+Clearing the block is the work of a minute per citation, and it is the check that matters most before a filing.
+
+Next: [the annexures](09-annexures.md).

@@ -1,0 +1,61 @@
+# The phone and the laptop
+
+The app runs in a browser, so the same drafts open on a phone and on a laptop. One account and one Google Drive keep them together.
+
+## Turning Drive on
+
+Sign in, then press "Connect Google Drive" under the line "Google Drive is not connected. Drafts stay on this device until you connect.".
+
+Google asks for permission to use a folder of its own in your Drive. Say yes to that folder only. The app asks for no other file. The drafts go into a folder Drive keeps out of your normal list, so nothing of yours is moved or shared.
+
+Do this once on each device, with the same Google account.
+
+## What sync does
+
+Every draft is copied to your Drive as it changes, and the copies from your other devices come back the same way.
+
+The line under the top bar says where the work has got to.
+
+- "Not synced yet" until the first copy is up.
+- "Syncing…" while it runs. The button reads the same word and cannot be pressed.
+- A time, such as the line Last synced and a date in UTC. UTC is used so the same words appear on every device.
+- "Offline. Drafts will sync when the connection returns.".
+- "Sync failed. Your drafts are safe on this device, try again.".
+
+"Sync now" asks for a sync at once. It is held back while a sync runs and while you are offline.
+
+Your drafts are always usable without Drive. A failure costs you the copy on the other device, never the draft in your hand.
+
+## Two devices at once
+
+Editing the same draft on two devices at the same time is the one case to avoid. The app keeps both versions rather than choosing.
+
+If a draft changed elsewhere while you had it open, the app says "This draft changed elsewhere. Your version was kept as a conflict copy, and you are now on the newer one.". The older version is a draft of its own, with the words conflict copy in its title.
+
+Close a draft on one device before you open it on the other. That is enough to keep the copies apart.
+
+## Two Google accounts
+
+Use one account. A second account has its own drafts and its own Drive folder, and the two never meet.
+
+If a device is signed in to the wrong account, Drive says "Google Drive is signed in with a different account.". Sign out and sign in with the right one.
+
+Two other Drive messages are worth knowing: "Google Drive could not be checked for this account. Try connecting again." and "Google Drive could not be reached. Nothing on this device was changed.".
+
+## On a phone
+
+The layout folds to one column. Below 640 pixels wide the list of views goes behind a button labelled "Menu" at the top left.
+
+The button is a menu, not a page. Press it, choose "Due", "Drafts" or "Backup", and it closes itself.
+
+Three habits that save trouble on a phone.
+
+- Keep the app open while a long step runs, such as reading the order.
+- Do not clear the browser's data for the site. That removes the drafts on the device.
+- Take a backup before a long journey, and keep the password where you can reach it.
+
+## The same file on both
+
+The Word file is built in the browser you press "Download" in. It is not stored on Drive and not kept by the app, so download it on the device you will print from.
+
+Next: [the backup and the restore](13-backup-and-restore.md).

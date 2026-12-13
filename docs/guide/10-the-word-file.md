@@ -1,0 +1,71 @@
+# The Word file and what to check in Word
+
+The "Export" tab turns the matter into a Word file. This page is about the file, and about the two minutes of work it needs in Microsoft Word before you file it.
+
+## Before the file is written
+
+The list headed "Before the file is written" carries one line per check, and each line ends in a word: "Pass", "Warning" or "Blocked".
+
+- "Pass" means the check found nothing.
+- "Warning" means read it and decide. A gap in the annexure list is a warning.
+- "Blocked" means no file is written while it stands.
+
+The four usual blocks are a citation that is not confirmed, a sworn paragraph with no basis, an import that is still being read and a format that cannot be read. While one stands the panel says "The file cannot be written until the blocked items above are cleared. Nothing is saved while a check blocks.".
+
+The block is also explained in words you can act on, such as "Citations need work: add the missing authorities to the list, then export again.".
+
+## The format values that are not confirmed
+
+A second list, headed "Not confirmed", names the template values the office has not checked yet: the court's heading, the spacing, an address line.
+
+These come from the court format and they print as they are. They are a to-do for the office, not a fault in your draft. Read the list once with the office before your first filing.
+
+## The two choices
+
+- "Document": "Petition" or "Stay application".
+- "Paper size". The list comes from the court format.
+
+Changing either one changes only the file in your hand. The matter is untouched.
+
+## Download
+
+The "Download" panel carries two buttons and one line.
+
+- "Back up first" takes you to the "Backup" view, because a cleared browser loses what it had. The line above it says "Keep a backup first. The export lives in the browser until you move it, and a cleared browser loses it.".
+- "Download" writes the file. The line above it reads "File name:" and then the name the file will get.
+
+The name is your title with dashes, then the date, then .docx. Refused characters become dashes, and a long title is cut short, so the name is safe on any computer.
+
+The file is built in your browser. No draft, name or file name is sent anywhere to make it.
+
+## What is in the file
+
+The document you chose, laid out as the court format asks. The index comes first, then the sections with their numbering, and the footer carries the page number.
+
+Each paragraph is numbered from one place, so a cross reference in the text prints the same number the list shows.
+
+## The index and the fields
+
+An index in Word can carry page numbers in two ways, and the template decides which.
+
+- A page column that Word fills in. Then the "Index" panel says "The index will show page numbers that Word fills in. Update the fields in Word before you file.".
+- A page column that is left blank. Then it says "The index leaves the page column blank, so nothing has to be updated in Word.".
+
+In the first case, open the file in Microsoft Word and update every field before you print or file.
+
+1. Press Ctrl and A together, so everything is selected.
+2. Press F9.
+
+Word asks whether to update the whole table or only the page numbers. Choose the whole table once, so the numbering follows the body. If a column still shows an old number, right-click the index and choose Update Field.
+
+Look at the page numbers in the index, the page numbers in the footer and the numbering of the paragraphs after updating.
+
+## What the file still needs
+
+Once the file is written, a line reads "The file was written. It still needs this before you file it:". Below it is one line per kind of gap, with how many times it came up.
+
+Those lines are the warnings from the same list you read before the download. Nothing is lost by downloading with a warning, and nothing is hidden by it either.
+
+"Last export:" shows the time of the last download, so you can tell which file is in your hand.
+
+Next: [the drafts list and the dates](11-drafts-list-and-dates.md).

@@ -1,0 +1,887 @@
+// Keyboard and screen-reader checks (P5-A11Y) of the work done from sign-in to the Word download, with the keyboard
+// only: Tab, Shift+Tab, Enter, Space, the arrow keys and Escape. Only the outside world is faked (fixtures/flow.ts:
+// Google, the relay, the browser's save); the app, its store, masking, gate and export are the real ones.
+//
+// What is checked here, which docs/ACCESSIBILITY.md and e2e/a11y.spec.ts do not check:
+//   - the whole path to the downloaded .docx by keyboard alone, every stop visible, no trap, Shift+Tab back;
+//   - the panel that takes the focus gives it back when it is dismissed with Escape;
+//   - every field has a label and every button a name on the screens the a11y spec does not name;
+//   - every tab says which panel it controls, and the panel is one;
+//   - headings start at level 1 and never skip a level, and each screen has one main landmark;
+//   - an error from the relay is announced, and so is the result of an extraction;
+//   - state is a word, not a colour: the number warning on the masked preview;
+//   - text at 200 per cent zoom (a viewport of half the width) loses nothing;
+//   - reduced motion is respected.
+//
+// The four defects this file once marked `test.fail` (D1 the focus after a tab opens, D2 one level-one heading per
+// screen, D3 the result of a call announced in words, D4 the panels the tabs point at) are fixed; each of their tests
+// now passes on its own terms, and every test here is held to the same standard: it says what it proves.
+import { stat } from 'node:fs/promises';
+import { expect, test, type Page } from '@playwright/test';
+import { BARE_FACTS, fakeWorld, NAME_A, NAME_B, NAME_PARTS, openTab, signIn } from './fixtures/flow';
+
+// The fake sign-in button is the first tab stop of the sign-in screen, so the whole path starts with one Tab.
+const SIGN_IN_BUTTON = /Sign in with Google \(test\)/;
+const WORKSPACE_TABS: readonly string[] = ['Entry', 'Preview', 'Sections', 'Questions', 'Authorities', 'Export'];
+
+/** One stop of the keyboard: what has the focus, and does it show it. */
+interface Stop {
+  index: number;
+  /** A short description of the element, for a failure message and for trap detection. */
+  what: string;
+  /** The focus indicator: an outline or a box shadow that is not none. */
+  ring: boolean;
+  /** The element is drawn and its text size is not zero. */
+  visible: boolean;
+  /**
+   * The focus is inside the browser's own part of the control (a date field's calendar button lives in a closed
+   * shadow tree): document.activeElement does not even match :focus, and no style of the app can reach it, so the
+   * browser draws that cue itself. Kept apart, so the fault is never blamed on the app.
+   */
+  innerFocus: boolean;
+}
+
+/** Every stop of one keyboard walk, in order, with the target's stop last; reached is true when it was found. */
+interface Walk {
+  stops: Stop[];
+  reached: boolean;
+}
+
+/**
+ * Reads the focused element. Browser code is a string: the e2e programme has no DOM types (tsconfig.json), as in
+ * the other specs.
+ */
+const focusedStop = (page: Page, index: number): Promise<Stop | null> =>
+  page.evaluate<Stop | null>(`(() => {
+    const el = document.activeElement;
+    if (el === null) return { index: ${index}, what: '(nothing)', ring: false, visible: false, innerFocus: false };
+    if (el === document.body) return { index: ${index}, what: '(body)', ring: false, visible: false, innerFocus: false };
+    const css = getComputedStyle(el);
+    const box = el.getBoundingClientRect();
+    const labelled = el.id === '' ? null : document.querySelector('label[for="' + CSS.escape(el.id) + '"]');
+    const labelIds = (el.getAttribute('aria-labelledby') || '').trim();
+    const labelledBy = labelIds === ''
+      ? ''
+      : labelIds.split(' ').filter((id) => id !== '').map((id) => (document.getElementById(id) || {}).textContent || '').join(' ');
+    const name = (el.getAttribute('aria-label') || labelledBy || (labelled && labelled.textContent) || el.textContent || '').trim();
+    const outline = css.outlineStyle !== 'none' && css.outlineWidth !== '0px' && css.outlineWidth !== '';
+    const ring = outline || (css.boxShadow !== '' && css.boxShadow !== 'none');
+    // A date field stops on its own parts one after another, and on the calendar button the element under the focus
+    // does not match :focus at all.
+    const holder = el.tagName.toLowerCase() + (el.getAttribute('role') === null ? '' : '[role=' + el.getAttribute('role') + ']');
+    return { index: ${index}, what: holder + ' "' + name.slice(0, 60) + '"',
+      ring: ring, visible: box.width > 0 && box.height > 0 && css.visibility !== 'hidden',
+      innerFocus: !el.matches(':focus') };
+  })()`);
+
+/** How many stops in a row may be the same element: a native date field stops on up to four of its own parts. */
+const SAME_STOP_LIMIT = 8;
+
+/**
+ * Presses `key` until the focus sits on an element whose name matches `name`, checking every stop on the way: the
+ * stop is drawn, it shows the focus, and the focus is moving (a run of the same stop longer than a date field's own
+ * parts is a trap and fails). `max` bounds the walk; a miss fails with the whole trail, so a trap or a lost focus is
+ * read straight off the message.
+ */
+const walkTo = async (page: Page, name: RegExp, opts: { key?: 'Tab' | 'Shift+Tab'; max?: number } = {}): Promise<Walk> => {
+  const key = opts.key ?? 'Tab';
+  const max = opts.max ?? 400;
+  const stops: Stop[] = [];
+  let same = 0;
+  for (let i = 0; i < max; i += 1) {
+    await page.keyboard.press(key);
+    const stop = await focusedStop(page, i);
+    if (stop === null) break;
+    // A Tab past the last control goes to the browser's own frame and comes back at the top: that is a wrap of the
+    // document, not a stop of the page, and the walk carries on through it.
+    if (stop.what !== '(body)') {
+      expect(stop.visible, `${key} stop ${i} is drawn: ${stop.what} (${key === 'Tab' ? 'forward' : 'backward'})`).toBe(true);
+      if (!stop.innerFocus) {
+        expect(stop.ring, `${key} stop ${i} shows the focus: ${stop.what}`).toBe(true);
+      }
+    }
+    stops.push(stop);
+    if (stops.length > 1 && stops[stops.length - 2]?.what === stop.what) same += 1;
+    else same = 0;
+    expect(same, `the focus is stuck on ${stop.what} after ${same + 1} presses of ${key}`)
+      .toBeLessThan(SAME_STOP_LIMIT);
+    if (name.test(stop.what)) return { stops, reached: true };
+  }
+  const trail = stops.slice(-25).map((stop) => stop.what).join(' -> ');
+  throw new Error(`${key} never reached ${String(name)} in ${max} presses; last stops: ${trail}`);
+};
+
+/** One number that looks like a phone but is not one, put together from parts as the other samples are. */
+const PHONE_PARTS = ['90000', '00001'];
+
+/** The visible text of every live region on the screen (role status or alert, or aria-live). */
+const announced = (page: Page): Promise<string[]> =>
+  page.evaluate<string[]>(`(() => {
+    const regions = [...document.querySelectorAll('[role="status"], [role="alert"], [aria-live]')];
+    return regions.filter((el) => {
+      const box = el.getBoundingClientRect();
+      const css = getComputedStyle(el);
+      return box.width > 0 && box.height > 0 && css.visibility !== 'hidden' && css.display !== 'none' &&
+        el.closest('[hidden]') === null;
+    }).map((el) => (el.textContent || '').trim()).filter((text) => text !== '');
+  })()`);
+
+/** Every visible heading, in reading order. A heading inside a hidden panel is not read and is left out. */
+const visibleHeadings = (page: Page): Promise<{ level: number; text: string }[]> =>
+  page.evaluate<{ level: number; text: string }[]>(`(() => {
+    const out = [];
+    for (const el of document.querySelectorAll('h1, h2, h3, h4, h5, h6')) {
+      const box = el.getBoundingClientRect();
+      const css = getComputedStyle(el);
+      if (box.width === 0 || box.height === 0) continue;
+      if (css.visibility === 'hidden' || css.display === 'none') continue;
+      if (el.closest('[hidden]') !== null) continue;
+      out.push({ level: Number(el.tagName.slice(1)), text: (el.textContent || '').trim() });
+    }
+    return out;
+  })()`);
+
+/**
+ * The level-one headings the reader hears, and the size the first is drawn at in root units: one name per screen,
+ * drawn at the size of a level-two heading (1.2rem), so the level changed with no change to the page's look.
+ */
+const levelOne = (page: Page): Promise<{ texts: string[]; sizeInRem: number }> =>
+  page.evaluate<{ texts: string[]; sizeInRem: number }>(`(() => {
+    const root = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+    const out = [];
+    for (const el of document.querySelectorAll('h1')) {
+      const box = el.getBoundingClientRect();
+      const css = getComputedStyle(el);
+      if (box.width === 0 || box.height === 0) continue;
+      if (css.visibility === 'hidden' || css.display === 'none') continue;
+      if (el.closest('[hidden]') !== null) continue;
+      out.push(el);
+    }
+    return { texts: out.map((el) => (el.textContent || '').trim()),
+      sizeInRem: out.length === 0 ? 0 : parseFloat(getComputedStyle(out[0]).fontSize) / root };
+  })()`);
+
+/** Visible fields (input, select, text area) that no label, aria-label or aria-labelledby names. */
+const fieldsWithoutLabel = (page: Page): Promise<string[]> =>
+  page.evaluate<string[]>(`(() => {
+    const out = [];
+    for (const el of document.querySelectorAll('input, select, textarea')) {
+      if (el.tagName === 'INPUT' && el.getAttribute('type') === 'hidden') continue;
+      const box = el.getBoundingClientRect();
+      const css = getComputedStyle(el);
+      if (box.width === 0 || box.height === 0 || css.visibility === 'hidden' || css.display === 'none') continue;
+      if (el.closest('[hidden]') !== null) continue;
+      const byFor = el.id === '' ? null : document.querySelector('label[for="' + CSS.escape(el.id) + '"]');
+      const byWrap = el.closest('label');
+      const labelledBy = (el.getAttribute('aria-labelledby') || '').trim();
+      const byLabel = (byFor !== null && (byFor.textContent || '').trim() !== '') || byWrap !== null ||
+        (labelledBy !== '' && labelledBy.split(' ').filter((id) => id !== '').every((id) => document.getElementById(id) !== null));
+      if (!byLabel && (el.getAttribute('aria-label') || '').trim() === '') out.push(el.outerHTML.slice(0, 120));
+    }
+    return out;
+  })()`);
+
+/** Every visible button on the screen must answer with a name the way a screen reader computes it. */
+const expectNamedButtons = async (page: Page, view: string): Promise<void> => {
+  const buttons = page.locator('main').locator('button');
+  const count = await buttons.count();
+  let checked = 0;
+  for (let i = 0; i < count; i += 1) {
+    const button = buttons.nth(i);
+    if (!(await button.isVisible())) continue;
+    const html = await button.evaluate((el) => el.outerHTML.slice(0, 100));
+    await expect(button, `${view}: ${html}`).toHaveAccessibleName(/\S/);
+    checked += 1;
+  }
+  expect(checked, `${view}: buttons were found`).toBeGreaterThan(0);
+};
+
+/** The screens one keyboard path visits, each with its own headings and one main landmark. */
+const expectOneMain = async (page: Page, view: string): Promise<void> => {
+  await expect(page.locator('main'), `${view}: exactly one main landmark`).toHaveCount(1);
+  await expect(page.locator('main')).toBeVisible();
+};
+
+/** Signs in with the keyboard only: the fake Google button is the first stop and Enter opens the account. */
+const signInByKeyboard = async (page: Page): Promise<void> => {
+  await walkTo(page, SIGN_IN_BUTTON, { max: 5 });
+  await page.keyboard.press('Enter');
+  await expect(page.getByText(/of 10 drafts/)).toBeVisible();
+};
+
+/** Creates a draft from the Drafts screen with the keyboard only and opens it; returns to the Entry tab. */
+const createDraftByKeyboard = async (page: Page, title: string): Promise<void> => {
+  await walkTo(page, /^button "Drafts"$/, { max: 20 });
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Drafts', exact: true })).toBeVisible();
+  await walkTo(page, /^input "Title"$/, { max: 20 });
+  await page.keyboard.type(title);
+  await walkTo(page, /^button "Create draft"$/, { max: 20 });
+  // Space, not Enter: a button takes both, and the path proves Space works as well.
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('button', { name: title })).toBeVisible();
+  await walkTo(page, new RegExp(`^button "${title}"$`), { max: 30 });
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('tab', { name: 'Entry', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
+};
+
+// ---- the whole path with the keyboard only ----------------------------------------------------------------------
+
+test('keyboard only: sign in, enter a matter and download the Word file', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1280, height: 860 });
+  const world = await fakeWorld(page);
+  await page.goto('/');
+  await expect(page.getByRole('heading', { level: 1, name: 'Sign in to Arzi' })).toBeVisible();
+  await expectOneMain(page, 'Sign-in');
+
+  // 1. Sign in, then open the drafts list; every stop on the way shows the focus.
+  await signInByKeyboard(page);
+  const title = 'Invented keyboard writ';
+  await createDraftByKeyboard(page, title);
+
+  // 2. The workspace tabs take the arrow keys, Home and End, and only the selected tab is a tab stop.
+  await walkTo(page, /^button\[role=tab\] "Entry"$/, { max: 60 });
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('tab', { name: 'Preview', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.getByRole('tab', { name: 'Entry', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('End');
+  await expect(page.getByRole('tab', { name: 'Export', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Home');
+  await expect(page.getByRole('tab', { name: 'Entry', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: 'Preview', exact: true })).toHaveAttribute('tabindex', '-1');
+
+  // 3. The bare facts, typed with the keyboard.
+  await walkTo(page, /^textarea "Bare facts"$/, { max: 30 });
+  await page.keyboard.type(BARE_FACTS);
+
+  // 4. Two parties are added, each one reached backwards with Shift+Tab from the Add party button: the backward
+  //    direction works and the register keeps both names. Both are registered, so the masked body below carries
+  //    neither of them.
+  for (const name of [NAME_A, NAME_B]) {
+    await walkTo(page, /^button "Add party"$/, { max: 60 });
+    await page.keyboard.press('Enter');
+    const back = await walkTo(page, /^input "Name"$/, { key: 'Shift+Tab', max: 30 });
+    expect(back.stops.length, 'Shift+Tab found the Name field behind Add party').toBeGreaterThan(0);
+    await page.keyboard.type(name);
+    await expect(page.getByLabel('Name', { exact: true }).last()).toHaveValue(name);
+  }
+
+  // 5. Send walks round the whole screen again (the paste box sits above the register), so the walk also proves
+  //    that no part of the page traps the focus.
+  const forward = await walkTo(page, /^button "Send"$/, { max: 200 });
+  expect(forward.stops.some((stop) => /\[role=tab\] "Entry"/.test(stop.what)),
+    'the walk back to Send passes the workspace tabs, so the whole page is reachable').toBe(true);
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('tab', { name: 'Preview', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('region', { name: 'Masked text' })).toBeVisible();
+
+  // 6. The preview names nothing and its own button sends; the model is called once.
+  await walkTo(page, /^button "Confirm and send"$/, { max: 60 });
+  await page.keyboard.press('Enter');
+  await expect.poll(() => world.sent.filter((s) => s.path === '/v1/model').length).toBe(1);
+  for (const s of world.sent) for (const n of NAME_PARTS) expect(s.body, `${s.path} carries no name`).not.toContain(n);
+
+  // 7. The extracted fact is confirmed from the Facts list, by keyboard.
+  await openTabByKeyboard(page, 'Entry');
+  await walkTo(page, /^button "Confirm"$/, { max: 120 });
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('list', { name: 'Facts' }).getByText('Confirmed').first()).toBeVisible();
+
+  // 8. The export screen, reached by arrow keys on the tab list, and the download pressed with Enter.
+  await openTabByKeyboard(page, 'Export');
+  await expect(page.getByRole('heading', { name: 'Export', exact: true })).toBeVisible();
+  const toDownload = await walkTo(page, /^button "Download"$/, { max: 60 });
+  expect(toDownload.stops.some((stop) => /"Back up first"/.test(stop.what)),
+    'Back up first stands between Paper size and Download').toBe(true);
+  const [file] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Enter')]);
+  expect(file.suggestedFilename()).toMatch(/\.docx$/);
+  const path = await file.path();
+  expect(path, 'the browser saved the file').not.toBeNull();
+  expect((await stat(String(path))).size, 'the file is not empty').toBeGreaterThan(0);
+
+  // 9. The way back: Shift+Tab from Download lands on Back up first, not on a hidden stop.
+  const backAgain = await walkTo(page, /^button "Back up first"$/, { key: 'Shift+Tab', max: 10 });
+  expect(backAgain.reached).toBe(true);
+  expect(world.escaped, 'no request left the fakes').toEqual([]);
+});
+
+/**
+ * Switches the workspace to `name` with the keyboard only. Only the selected tab is a tab stop, as the tab pattern
+ * says, so the walk lands on whichever tab is selected and the arrow keys carry it to the one wanted.
+ */
+async function openTabByKeyboard(page: Page, name: string): Promise<void> {
+  await walkTo(page, /^button\[role=tab\] "(Entry|Preview|Sections|Questions|Authorities|Export)"$/, { max: 300 });
+  for (let i = 0; i < WORKSPACE_TABS.length; i += 1) {
+    if ((await focusedStop(page, 0))?.what === `button[role=tab] "${name}"`) break;
+    await page.keyboard.press('ArrowRight');
+  }
+  expect((await focusedStop(page, 0))?.what, `the arrow keys reached the ${name} tab`).toBe(`button[role=tab] "${name}"`);
+  await expect(page.getByRole('tab', { name, exact: true })).toHaveAttribute('aria-selected', 'true');
+}
+
+test('keyboard only on a phone: Menu, the drafts list and a draft', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 375, height: 860 });
+  await fakeWorld(page);
+  await page.goto('/');
+  await expect(page.getByRole('heading', { level: 1, name: 'Sign in to Arzi' })).toBeVisible();
+  await signInByKeyboard(page);
+  await expectOneMain(page, 'Due (phone)');
+
+  // The navigation is folded behind Menu; Enter opens it, and the item is then in the tab order.
+  await walkTo(page, /^button "Menu"$/, { max: 10 });
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Menu' })).toHaveAttribute('aria-expanded', 'true');
+  await walkTo(page, /^button "Drafts"$/, { max: 10 });
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Drafts', exact: true })).toBeVisible();
+
+  const title = 'Invented phone writ';
+  await walkTo(page, /^input "Title"$/, { max: 20 });
+  await page.keyboard.type(title);
+  await walkTo(page, /^button "Create draft"$/, { max: 20 });
+  await page.keyboard.press('Enter');
+  await walkTo(page, new RegExp(`^button "${title}"$`), { max: 40 });
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('tab', { name: 'Entry', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expectOneMain(page, 'Workspace (phone)');
+});
+
+// ---- the panel that takes the focus -----------------------------------------------------------------------------
+
+test('the send preview takes the focus and gives it back on Escape', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await fakeWorld(page);
+  await page.goto('/');
+  await signIn(page);
+  // A draft with a confirmed fact, so a section can be generated.
+  await page.getByRole('button', { name: 'Drafts' }).click();
+  await page.getByRole('textbox', { name: 'Title' }).fill('Invented preview writ');
+  await page.getByRole('button', { name: 'Create draft' }).click();
+  await page.getByRole('button', { name: 'Invented preview writ' }).click();
+  await page.getByRole('button', { name: 'Add party' }).click();
+  await page.getByLabel('Name', { exact: true }).last().fill(NAME_A);
+  await page.getByLabel('Bare facts').fill(BARE_FACTS);
+  await page.getByRole('tab', { name: 'Preview', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await page.getByRole('tab', { name: 'Entry', exact: true }).click();
+  await page.getByRole('list', { name: 'Facts' }).getByRole('button', { name: 'Confirm' }).first().click();
+
+  await openTabByKeyboard(page, 'Sections');
+  await walkTo(page, /^button "Generate"$/, { max: 40 });
+  await page.keyboard.press('Enter');
+
+  // The focus moves into the panel that asks for the send, and the panel's own controls come next.
+  const panel = page.getByRole('region', { name: 'What will be sent' });
+  await expect(panel).toBeVisible();
+  const inside = await page.evaluate<boolean>(`(() => {
+    const region = [...document.querySelectorAll('[role="region"]')]
+      .find((el) => (el.textContent || '').startsWith('What will be sent'));
+    return region !== undefined && region.contains(document.activeElement);
+  })()`);
+  expect(inside, 'the preview panel holds the focus when it opens').toBe(true);
+  const next = await walkTo(page, /^button "Confirm and send"$/, { max: 6 });
+  expect(next.stops.length, 'the first Tab stops inside the panel').toBeGreaterThan(0);
+
+  // Escape dismisses it and the focus goes back to the button that opened it.
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  const back = await focusedStop(page, 0);
+  expect(back?.what, 'the focus is back on the Generate button that opened the panel').toBe('button "Generate"');
+});
+
+// ---- labels, names, headings and the main landmark --------------------------------------------------------------
+
+test('every field has a label and every button a name on the workspace screens', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await fakeWorld(page);
+  await page.goto('/');
+  await signIn(page);
+  await page.getByRole('button', { name: 'Drafts' }).click();
+  await page.getByRole('textbox', { name: 'Title' }).fill('Invented labelled writ');
+  await page.getByRole('button', { name: 'Create draft' }).click();
+
+  // The drafts list and its row controls.
+  expect(await fieldsWithoutLabel(page), 'drafts screen: every field is labelled').toEqual([]);
+  await expectNamedButtons(page, 'Drafts');
+
+  await page.getByRole('button', { name: 'Invented labelled writ' }).click();
+  await page.getByRole('button', { name: 'Add party' }).click();
+  await page.getByLabel('Name', { exact: true }).last().fill(NAME_A);
+
+  for (const tab of WORKSPACE_TABS) {
+    await openTab(page, tab);
+    expect(await fieldsWithoutLabel(page), `workspace ${tab}: every field is labelled`).toEqual([]);
+    await expectNamedButtons(page, `workspace ${tab}`);
+  }
+
+  // The other two signed-in screens: the due list and the backup view.
+  await page.getByRole('button', { name: 'Due' }).click();
+  expect(await fieldsWithoutLabel(page), 'Due: every field is labelled').toEqual([]);
+  await expectNamedButtons(page, 'Due');
+  await page.getByRole('button', { name: 'Backup' }).click();
+  expect(await fieldsWithoutLabel(page), 'Backup: every field is labelled').toEqual([]);
+  await expectNamedButtons(page, 'Backup');
+});
+
+test('one main landmark on every screen', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await fakeWorld(page);
+  await page.goto('/');
+  await expectOneMain(page, 'Sign-in');
+  await signIn(page);
+  for (const view of ['Due', 'Drafts', 'Backup']) {
+    await page.getByRole('button', { name: view }).click();
+    await expectOneMain(page, view);
+  }
+  await page.getByRole('button', { name: 'Drafts' }).click();
+  await page.getByRole('textbox', { name: 'Title' }).fill('Invented landmark writ');
+  await page.getByRole('button', { name: 'Create draft' }).click();
+  await page.getByRole('button', { name: 'Invented landmark writ' }).click();
+  for (const tab of WORKSPACE_TABS) {
+    await openTab(page, tab);
+    await expectOneMain(page, `Workspace ${tab}`);
+  }
+});
+
+// D2: each signed-in view, and an open draft, has exactly one level-one heading that names it, drawn at the size the
+// heading had before, and the levels under it never skip one. Drafts, Due and Backup name themselves in App.tsx; a
+// draft names itself by its title in MatterWorkspace.tsx; the panels below stay at level two.
+test('headings start at level 1 and never skip a level', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await fakeWorld(page);
+  await page.goto('/');
+  let headings = await visibleHeadings(page);
+  expect(headings.map((h) => h.level), 'sign-in: the headings in order').toEqual([1]);
+  expect(headings.every((h) => h.text !== ''), 'sign-in: every heading has text').toBe(true);
+
+  await signIn(page);
+
+  /**
+   * The headings of the screen now shown: level 1 first, no level skipped, and exactly one level-one heading that
+   * names it. An open draft is drawn under the list it was opened from, so its screen carries the view's level-one
+   * heading as well; `only` is true where nothing else on the screen has one.
+   */
+  const expectScreen = async (view: string, name: string, only = true): Promise<void> => {
+    headings = await visibleHeadings(page);
+    expect(headings.length, `${view}: headings were found`).toBeGreaterThan(0);
+    const levels = headings.map((h) => h.level);
+    expect(levels[0], `${view}: the first heading is level 1 (${headings[0]?.text ?? ''})`).toBe(1);
+    for (let i = 1; i < levels.length; i += 1) {
+      expect(levels[i], `${view}: "${headings[i]?.text ?? ''}" does not skip a level`)
+        .toBeLessThanOrEqual((levels[i - 1] ?? 1) + 1);
+    }
+    expect(headings.every((h) => h.text !== ''), `${view}: every heading has text`).toBe(true);
+
+    // Exactly one level-one heading names the screen, and it is drawn at the size the heading always had (1.2rem,
+    // the h2 size), so the level changed with no change a reader can see.
+    const named = await levelOne(page);
+    expect(named.texts.filter((text) => text === name), `${view}: exactly one level-one heading names it`)
+      .toEqual([name]);
+    if (only) expect(named.texts, `${view}: no other level-one heading is on the screen`).toEqual([name]);
+    expect(named.sizeInRem, `${view}: the name keeps the 1.2rem size the h2 had`).toBeCloseTo(1.2, 2);
+  };
+
+  // The three views, with no draft open: each names itself in one level-one heading.
+  await page.getByRole('button', { name: 'Drafts' }).click();
+  await page.getByRole('textbox', { name: 'Title' }).fill('Invented heading writ');
+  await page.getByRole('button', { name: 'Create draft' }).click();
+  await page.getByRole('button', { name: 'Invented heading writ' }).click();
+  await page.getByRole('button', { name: 'Close' }).click();
+  for (const view of ['Due', 'Drafts', 'Backup']) {
+    await page.getByRole('button', { name: view }).click();
+    await expectScreen(view, view);
+  }
+
+  // The open draft, on every one of its tabs, is named by its own title.
+  await page.getByRole('button', { name: 'Drafts' }).click();
+  await page.getByRole('button', { name: 'Invented heading writ' }).click();
+  for (const tab of WORKSPACE_TABS) {
+    await openTab(page, tab);
+    await expectScreen(`Workspace ${tab}`, 'Invented heading writ', false);
+  }
+});
+
+// ---- announcements ----------------------------------------------------------------------------------------------
+
+test('an error from the relay is announced', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await fakeWorld(page);
+  // The newest route wins: the model call fails with a service error, everything else is the usual fake.
+  await page.route('**/v1/model', async (route) => {
+    const origin = (await route.request().headerValue('origin')) ?? new URL(page.url()).origin;
+    const headers = { 'Access-Control-Allow-Origin': origin, 'Content-Type': 'application/json',
+      'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS' };
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+    return route.fulfill({ status: 500, headers,
+      body: JSON.stringify({ error: { code: 'internal', message: 'The service is unavailable. Try again.', retryable: true } }) });
+  });
+  await page.goto('/');
+  await signIn(page);
+  await page.getByRole('button', { name: 'Drafts' }).click();
+  await page.getByRole('textbox', { name: 'Title' }).fill('Invented failed call writ');
+  await page.getByRole('button', { name: 'Create draft' }).click();
+  await page.getByRole('button', { name: 'Invented failed call writ' }).click();
+  await page.getByRole('button', { name: 'Add party' }).click();
+  await page.getByLabel('Name', { exact: true }).last().fill(NAME_A);
+  await page.getByLabel('Bare facts').fill(BARE_FACTS);
+  await page.getByRole('tab', { name: 'Preview', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirm and send' }).click();
+
+  // The sentence for the failed call stands in a live region (role="alert"), so a screen reader reads it out.
+  await expect.poll(async () => (await announced(page)).join(' | '), { timeout: 20_000 })
+    .toMatch(/The service is unavailable\. Try again\./);
+  await expect(page.getByRole('alert').first()).toBeVisible();
+  await expect(page.getByRole('alert').first()).not.toBeEmpty();
+});
+
+// D3: after an extraction or a drafted section a visible status line says in plain words what came, with the counts
+// taken from the answer, also when nothing new came; the next action takes it away.
+test('the result of an extraction is announced', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1280, height: 860 });
+  const world = await fakeWorld(page);
+  await page.goto('/');
+  await signIn(page);
+  await page.getByRole('button', { name: 'Drafts' }).click();
+  await page.getByRole('textbox', { name: 'Title' }).fill('Invented result writ');
+  await page.getByRole('button', { name: 'Create draft' }).click();
+  await page.getByRole('button', { name: 'Invented result writ' }).click();
+  await page.getByRole('button', { name: 'Add party' }).click();
+  await page.getByLabel('Name', { exact: true }).last().fill(NAME_A);
+  await page.getByLabel('Bare facts').fill(BARE_FACTS);
+  await page.getByRole('tab', { name: 'Preview', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await expect.poll(() => world.sent.filter((s) => s.path === '/v1/model').length).toBe(1);
+
+  // The call finished; a visible status line says in words what came, in the counts the answer brought (the fake
+  // model brings one fact and no dates), and names the tab where the advocate can check it.
+  const STATUS = /1 fact was added\. Open the Entry tab to check it\./;
+  await expect.poll(async () => (await announced(page)).join(' | '), { timeout: 15_000 }).toMatch(STATUS);
+
+  // It stands on whichever tab is shown, not only on the one that sent the request.
+  await openTab(page, 'Sections');
+  await expect(page.getByRole('status').filter({ hasText: STATUS })).toBeVisible();
+
+  // The next action takes it away, so a result that is no longer the newest is never read as one.
+  await page.getByRole('button', { name: 'Generate' }).first().click();
+  await expect(page.getByRole('region', { name: 'What will be sent' })).toBeVisible();
+  await expect.poll(async () => (await announced(page)).join(' | '), { timeout: 15_000 })
+    .not.toMatch(/fact was added/);
+});
+
+/** The fake relay's answer to a model call that brings nothing: the same envelope, an empty extraction. */
+const emptyExtractRoute = async (page: Page): Promise<void> => {
+  await page.route('**/v1/model', async (route) => {
+    const origin = (await route.request().headerValue('origin')) ?? new URL(page.url()).origin;
+    const headers = { 'Access-Control-Allow-Origin': origin, 'Content-Type': 'application/json',
+      'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS' };
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+    const body = JSON.parse(route.request().postData() ?? '{}') as { task?: string; requestId?: string };
+    return route.fulfill({ status: 200, headers, body: JSON.stringify({
+      task: body.task ?? 'extract', requestId: body.requestId ?? 'req-1', truncated: false,
+      usage: { model: 'm-test', promptVersion: 'v-test', inputTokens: 10, outputTokens: 10, costMicroUsd: 1 },
+      drafts: { used: 3, limit: 10, remaining: 7 },
+      output: { facts: [], chronology: [], questions: [] },
+    }) });
+  });
+};
+
+// D3: a call that brings nothing new says so in the same place, so a silent call is never read as a lost one.
+test('an extraction that brings nothing new says so', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await fakeWorld(page);
+  // The newest route answers the call, so this one is not the fake world's and is not counted there: the status line
+  // below is what proves the call came back.
+  await emptyExtractRoute(page);
+  await page.goto('/');
+  await signIn(page);
+  await page.getByRole('button', { name: 'Drafts' }).click();
+  await page.getByRole('textbox', { name: 'Title' }).fill('Invented empty result writ');
+  await page.getByRole('button', { name: 'Create draft' }).click();
+  await page.getByRole('button', { name: 'Invented empty result writ' }).click();
+  await page.getByRole('button', { name: 'Add party' }).click();
+  await page.getByLabel('Name', { exact: true }).last().fill(NAME_A);
+  await page.getByLabel('Bare facts').fill(BARE_FACTS);
+  await page.getByRole('tab', { name: 'Preview', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirm and send' }).click();
+
+  // Nothing came back, and the status line says exactly that rather than staying silent.
+  await expect.poll(async () => (await announced(page)).join(' | '), { timeout: 15_000 })
+    .toMatch(/No new facts or dates were added\. Open the Entry tab to check the text\./);
+});
+
+// D3: a drafted section is announced in the same place, with the sentence that asks for it to be read first.
+test('the result of a drafted section is announced', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1280, height: 860 });
+  const world = await fakeWorld(page);
+  await page.goto('/');
+  await signIn(page);
+  await page.getByRole('button', { name: 'Drafts' }).click();
+  await page.getByRole('textbox', { name: 'Title' }).fill('Invented section result writ');
+  await page.getByRole('button', { name: 'Create draft' }).click();
+  await page.getByRole('button', { name: 'Invented section result writ' }).click();
+  await page.getByRole('button', { name: 'Add party' }).click();
+  await page.getByLabel('Name', { exact: true }).last().fill(NAME_A);
+  await page.getByLabel('Bare facts').fill(BARE_FACTS);
+  await page.getByRole('tab', { name: 'Preview', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await expect.poll(() => world.sent.filter((s) => s.path === '/v1/model').length).toBe(1);
+  await openTab(page, 'Entry');
+  await page.getByRole('list', { name: 'Facts' }).getByRole('button', { name: 'Confirm' }).first().click();
+
+  await openTab(page, 'Sections');
+  await page.getByRole('button', { name: 'Generate' }).first().click();
+  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await expect.poll(() => world.sent.filter((s) => s.path === '/v1/model').length).toBe(2);
+
+  // The section was written, and the advocate is told to read it before approving it.
+  await expect.poll(async () => (await announced(page)).join(' | '), { timeout: 15_000 })
+    .toMatch(/The section was drafted\. Read it before you approve it\./);
+});
+
+// D1: a tab opened by a press keeps the focus in the workspace, on the tab that opened. Three ways are tried: Enter
+// on Send, a click on a tab, and "Open annexures" on the export screen. The first drawing of a draft takes no focus,
+// so opening one never moves the advocate's place in the page.
+test('a tab opened from the keyboard keeps the focus in the workspace', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await fakeWorld(page);
+  await page.goto('/');
+  await signIn(page);
+  await page.getByRole('button', { name: 'Drafts' }).click();
+  await page.getByRole('textbox', { name: 'Title' }).fill('Invented focus writ');
+  await page.getByRole('button', { name: 'Create draft' }).click();
+  await page.getByRole('button', { name: 'Invented focus writ' }).click();
+  await page.getByRole('button', { name: 'Add party' }).click();
+  await page.getByLabel('Name', { exact: true }).last().fill(NAME_A);
+  await page.getByLabel('Bare facts').fill(BARE_FACTS);
+
+  // The draft is drawn for the first time: no panel and no tab takes the focus on its own.
+  expect((await focusedStop(page, 0))?.what, 'a draft drawn for the first time takes no focus')
+    .not.toBe('button[role=tab] "Entry"');
+
+  // Enter on Send opens the Preview tab, and the focus is on it: the next Tab goes into the panel that opened.
+  await walkTo(page, /^button "Send"$/, { max: 120 });
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('tab', { name: 'Preview', exact: true })).toHaveAttribute('aria-selected', 'true');
+  const stop = await focusedStop(page, 0);
+  expect(stop?.what, 'the focus stays in the workspace, on the tab that opened').toBe('button[role=tab] "Preview"');
+
+  // A click on a tab puts the focus on that tab.
+  await page.getByRole('tab', { name: 'Sections', exact: true }).click();
+  await expect(page.getByRole('tab', { name: 'Sections', exact: true })).toBeFocused();
+
+  // "Open annexures", on the export screen, opens the Entry tab, and the focus goes with it.
+  await page.getByRole('tab', { name: 'Export', exact: true }).click();
+  await page.getByRole('button', { name: 'Open annexures' }).click();
+  await expect(page.getByRole('tab', { name: 'Entry', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: 'Entry', exact: true })).toBeFocused();
+
+  // "Cancel" on the masked preview goes back to Entry, and the focus goes there with it, not back to the top.
+  await page.getByRole('tab', { name: 'Preview', exact: true }).click();
+  await expect(page.getByRole('tab', { name: 'Preview', exact: true })).toBeFocused();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.getByRole('tab', { name: 'Entry', exact: true })).toBeFocused();
+  // Pressing the tab that is already shown keeps the focus where it is.
+  await page.getByRole('tab', { name: 'Entry', exact: true }).click();
+  await expect(page.getByRole('tab', { name: 'Entry', exact: true })).toBeFocused();
+});
+
+// D4: every tab of the Workspace and of the Document list says which panel it controls, and each panel points back
+// at its tab and is a `role="tabpanel"`. The panel of a tab that is not shown exists as an empty element, so every tab
+// points at something, and nothing that is mounted today is mounted twice.
+test('every tab says which panel it controls', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await fakeWorld(page);
+  await page.goto('/');
+  await signIn(page);
+  await page.getByRole('button', { name: 'Drafts' }).click();
+  await page.getByRole('textbox', { name: 'Title' }).fill('Invented panel writ');
+  await page.getByRole('button', { name: 'Create draft' }).click();
+  await page.getByRole('button', { name: 'Invented panel writ' }).click();
+  await expect(page.getByRole('tablist', { name: 'Workspace' })).toBeVisible();
+
+  for (const tab of WORKSPACE_TABS) {
+    await openTab(page, tab);
+    const problems = await page.evaluate<string[]>(`(() => {
+      const out = [];
+      for (const list of document.querySelectorAll('[role="tablist"]')) {
+        for (const tab of list.querySelectorAll('[role="tab"]')) {
+          const name = (tab.textContent || '').trim();
+          const controls = tab.getAttribute('aria-controls');
+          if (controls === null || controls.trim() === '') { out.push(name + ': no aria-controls'); continue; }
+          const panel = document.getElementById(controls);
+          if (panel === null) { out.push(name + ': aria-controls points at nothing'); continue; }
+          if (tab.id === '') out.push(name + ': the tab has no id for its panel to name');
+          if (document.querySelectorAll('[id="' + controls.replace(/"/g, '') + '"]').length !== 1) {
+            out.push(name + ': more than one element holds the panel id');
+          }
+          if (panel.getAttribute('role') !== 'tabpanel') out.push(name + ': its panel is not role=tabpanel');
+          const by = (panel.getAttribute('aria-labelledby') || '').trim();
+          if (!by.split(' ').filter((id) => id !== '').includes(tab.id)) out.push(name + ': the panel is not labelled by its tab');
+          if (tab.getAttribute('aria-selected') === 'true') {
+            const box = panel.getBoundingClientRect();
+            if (box.width === 0 || box.height === 0) out.push(name + ': the selected panel is not drawn');
+          }
+        }
+      }
+      return out;
+    })()`);
+    expect(problems, `workspace ${tab}: the tab list names its panels`).toEqual([]);
+  }
+});
+
+// D4: a tab that is not shown still has a panel, and that panel is an empty hidden element. Nothing that is mounted
+// today is unmounted or mounted twice, so the Entry tab keeps what was typed into it across a tab change.
+test('a panel that is not shown is an empty hidden element, and the Entry tab keeps what was typed', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await fakeWorld(page);
+  await page.goto('/');
+  await signIn(page);
+  await page.getByRole('button', { name: 'Drafts' }).click();
+  await page.getByRole('textbox', { name: 'Title' }).fill('Invented hidden panel writ');
+  await page.getByRole('button', { name: 'Create draft' }).click();
+  await page.getByRole('button', { name: 'Invented hidden panel writ' }).click();
+  await page.getByRole('button', { name: 'Add party' }).click();
+  await page.getByLabel('Name', { exact: true }).last().fill(NAME_A);
+  await page.getByLabel('Bare facts').fill(BARE_FACTS);
+
+  for (const tab of WORKSPACE_TABS) {
+    if (tab !== 'Entry') await openTab(page, tab);
+    const hidden = await page.evaluate<string[]>(`(() => {
+      const out = [];
+      for (const name of ['preview', 'sections', 'questions', 'authorities', 'export']) {
+        const panel = document.getElementById('panel-' + name);
+        if (panel === null) { out.push(name + ': no panel'); continue; }
+        if (panel.getAttribute('role') !== 'tabpanel') out.push(name + ': not a tabpanel');
+        const shown = [...document.querySelectorAll('[role="tab"]')]
+          .some((t) => t.getAttribute('aria-controls') === 'panel-' + name && t.getAttribute('aria-selected') === 'true');
+        if (shown) continue;
+        const box = panel.getBoundingClientRect();
+        if (box.width !== 0 || box.height !== 0) out.push(name + ': a panel that is not shown is drawn');
+        if ((panel.textContent || '').trim() !== '') out.push(name + ': a panel that is not shown holds text');
+      }
+      return out;
+    })()`);
+    expect(hidden, `Workspace ${tab}: a tab that is not shown has an empty hidden panel`).toEqual([]);
+  }
+
+  // The Entry tab was drawn, hidden and drawn again; the paste box still holds the text typed into it.
+  await openTab(page, 'Preview');
+  await openTab(page, 'Entry');
+  await expect(page.getByLabel('Bare facts')).toHaveValue(BARE_FACTS);
+});
+
+// ---- state in words, not in colour ------------------------------------------------------------------------------
+
+test('a warned number is named in words, not shown by colour', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1280, height: 860 });
+  const world = await fakeWorld(page);
+  await page.goto('/');
+  await signIn(page);
+  await page.getByRole('button', { name: 'Drafts' }).click();
+  await page.getByRole('textbox', { name: 'Title' }).fill('Invented warned writ');
+  await page.getByRole('button', { name: 'Create draft' }).click();
+  await page.getByRole('button', { name: 'Invented warned writ' }).click();
+  await page.getByRole('button', { name: 'Add party' }).click();
+  await page.getByLabel('Name', { exact: true }).last().fill(NAME_A);
+  // A number that looks like a phone, put together from parts, is reported by kind and never repeated.
+  const phone = PHONE_PARTS.join('');
+  await page.getByLabel('Bare facts').fill(`${BARE_FACTS} The office number is ${phone}.`);
+  await page.getByRole('tab', { name: 'Preview', exact: true }).click();
+
+  const warnings = page.getByRole('list', { name: 'Warnings' });
+  await expect(warnings).toBeVisible();
+  await expect(warnings).toContainText('Phone number');
+  await expect(warnings).not.toContainText(phone);
+  // The words sit beside the colour, so the warning is clear in greyscale too.
+  const text = await warnings.innerText();
+  expect(text, 'the warning names the kind of number in words').toMatch(/Phone number: It is not masked/);
+  expect(world.escaped).toEqual([]);
+});
+
+// ---- 200 per cent zoom and reduced motion -----------------------------------------------------------------------
+
+test('text at 200 per cent of the width loses nothing and needs no sideways scroll', async ({ page }) => {
+  test.setTimeout(120_000);
+  // 640 px is half of a 1280 px laptop screen: page zoom at 200 per cent gives the layout exactly this width.
+  await page.setViewportSize({ width: 640, height: 860 });
+  await fakeWorld(page);
+  await page.goto('/');
+  await signIn(page);
+  await page.getByRole('button', { name: 'Drafts' }).click();
+  await page.getByRole('textbox', { name: 'Title' }).fill('Invented reflow writ');
+  await page.getByRole('button', { name: 'Create draft' }).click();
+  await page.getByRole('button', { name: 'Invented reflow writ' }).click();
+  await page.getByRole('button', { name: 'Add party' }).click();
+  await page.getByLabel('Name', { exact: true }).last().fill(NAME_A);
+  await page.getByLabel('Bare facts').fill(`${BARE_FACTS} ${BARE_FACTS}`);
+
+  const expectReflow = async (view: string): Promise<void> => {
+    const box = await page.evaluate<{ scrollWidth: number; wide: string[] }>(`(() => {
+      const wide = [];
+      for (const el of document.querySelectorAll('main *')) {
+        const box = el.getBoundingClientRect();
+        if (box.width === 0 || box.height === 0) continue;
+        const css = getComputedStyle(el);
+        if (css.visibility === 'hidden' || css.position === 'fixed') continue;
+        if (el.closest('[hidden]') !== null) continue;
+        if (box.right > window.innerWidth + 1) wide.push(el.tagName.toLowerCase() + ':' + (el.textContent || '').trim().slice(0, 40));
+      }
+      return { scrollWidth: document.documentElement.scrollWidth, wide: wide.slice(0, 5) };
+    })()`);
+    expect(box.scrollWidth, `${view} at 640px: no sideways scroll`).toBeLessThanOrEqual(640);
+    expect(box.wide, `${view} at 640px: nothing hangs over the edge`).toEqual([]);
+  };
+
+  for (const tab of WORKSPACE_TABS) {
+    await openTab(page, tab);
+    await expectReflow(`Workspace ${tab}`);
+  }
+  // The paper choice and the file name live on the export screen; both are read there, not cut off.
+  await expect(page.getByLabel('Paper size')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Download', exact: true })).toBeVisible();
+});
+
+test('reduced motion is respected', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await fakeWorld(page);
+  await page.goto('/');
+  await signIn(page);
+  await page.getByRole('button', { name: 'Drafts' }).click();
+  await page.getByRole('textbox', { name: 'Title' }).fill('Invented still writ');
+  await page.getByRole('button', { name: 'Create draft' }).click();
+  await page.getByRole('button', { name: 'Invented still writ' }).click();
+  const moving = await page.evaluate<string[]>(`(() => {
+    const out = [];
+    const seconds = (value) => Math.max(...value.split(',').map((part) => parseFloat(part) || 0));
+    for (const el of document.querySelectorAll('main *')) {
+      const css = getComputedStyle(el);
+      if (css.animationName !== 'none' && seconds(css.animationDuration) > 0) {
+        out.push('animation ' + css.animationName + ' ' + css.animationDuration);
+      }
+      if (seconds(css.transitionDuration) > 0) {
+        out.push('transition ' + css.transitionProperty + ' ' + css.transitionDuration);
+      }
+    }
+    return [...new Set(out)].slice(0, 5);
+  })()`);
+  expect(moving, 'nothing moves on its own when the system asks for less motion').toEqual([]);
+});

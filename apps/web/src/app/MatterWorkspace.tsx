@@ -23,7 +23,7 @@
 // choices "Try again" and "Close without saving the last change".
 // Judgment text lives only in this workspace's memory cache, never in the matter, the store or a backup.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { CSSProperties, KeyboardEvent } from 'react';
+import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
 import type { DeviceId, DraftRecord, IsoDateTime, PaperSize } from '@arzi/core/types';
 import type { Basis, Contradiction, DocumentId, MatterBodyV1, SectionId } from '@arzi/core/matter';
 import { DEFAULT_TEMPLATE, type CourtTemplate } from '@arzi/core/template';
@@ -102,6 +102,8 @@ const TABS: readonly { id: WorkspaceTab; label: string }[] = [
 
 const barStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12, alignItems: 'center' };
 const noticeStyle: CSSProperties = { margin: '0 0 12px', color: '#a33', overflowWrap: 'anywhere' };
+const statusStyle: CSSProperties = { margin: '0 0 12px', overflowWrap: 'anywhere' };
+const statusEmptyStyle: CSSProperties = { margin: 0, height: 0 };
 const sectionStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', minWidth: 0, overflowWrap: 'anywhere' };
 // A title with no space to break at must not widen the page on a phone.
 const titleStyle: CSSProperties = { margin: 0, maxWidth: '100%', minWidth: 0, overflowWrap: 'anywhere', wordBreak: 'break-word' };
@@ -116,6 +118,19 @@ const templateOf = (templates: readonly CourtTemplate[], templateId: string | un
   }
   return templates.find((template) => template.id === DEFAULT_TEMPLATE.id) ?? DEFAULT_TEMPLATE;
 };
+
+/**
+ * One tab's panel. While the tab is shown the panel holds that screen; while it is not, the panel is an empty hidden
+ * element, so every tab points at something and no tab is left without a panel to open. The Entry panel is not made
+ * this way: it is mounted for as long as the workspace is open, so the paste box keeps what was typed into it.
+ */
+function TabPanel({ id, shown, children }: { id: WorkspaceTab; shown: boolean; children: ReactNode }) {
+  return (
+    <div role="tabpanel" id={`panel-${id}`} aria-labelledby={`tab-${id}`} hidden={!shown}>
+      {shown ? children : null}
+    </div>
+  );
+}
 
 export function MatterWorkspace(p: MatterWorkspaceProps) {
   const [initial, setInitial] = useState<DraftRecord | null>(null);
@@ -137,6 +152,14 @@ export function MatterWorkspace(p: MatterWorkspaceProps) {
     setTab(target.id);
     tabRefs.current[target.id]?.focus();
   };
+
+  // A tab opened by a press on a tab, on Send or on "Open annexures" takes the focus, so a keyboard user is never
+  // thrown back to the top of the document. Nothing is focused when a draft is first drawn, so opening one leaves the
+  // focus where the advocate put it.
+  const showTab = useCallback((next: WorkspaceTab): void => {
+    setTab(next);
+    tabRefs.current[next]?.focus();
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -167,11 +190,13 @@ export function MatterWorkspace(p: MatterWorkspaceProps) {
             ref={(el) => {
               tabRefs.current[entry.id] = el;
             }}
+            id={`tab-${entry.id}`}
             type="button"
             role="tab"
             aria-selected={tab === entry.id}
+            aria-controls={`panel-${entry.id}`}
             tabIndex={tabStop(tab === entry.id)}
-            onClick={() => setTab(entry.id)}
+            onClick={() => showTab(entry.id)}
           >
             {entry.label}
           </button>
@@ -182,7 +207,7 @@ export function MatterWorkspace(p: MatterWorkspaceProps) {
       {loadFailed ? <p role="alert">This draft could not be read. Try again.</p> : null}
       {loadFailed || initial !== null ? null : <p role="status">Opening draft…</p>}
       {initial === null ? null : (
-        <WorkspaceBody key={initial.meta.id} props={p} initial={initial} tab={tab} onTab={setTab}
+        <WorkspaceBody key={initial.meta.id} props={p} initial={initial} tab={tab} onTab={showTab}
           onUnreadable={setUnreadable} />
       )}
     </section>
@@ -516,7 +541,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     return (
       <div style={sectionStyle}>
         <div style={barStyle}>
-          <h2 id="workspace-heading" style={titleStyle}>{initial.meta.title}</h2>
+          <h1 id="workspace-heading" className="view-heading" style={titleStyle}>{initial.meta.title}</h1>
           <button type="button" onClick={onClose}>Close</button>
         </div>
         <p role="alert" style={noticeStyle}>
@@ -530,7 +555,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   return (
     <div style={sectionStyle}>
       <div style={barStyle}>
-        <h2 id="workspace-heading" style={titleStyle}>{initial.meta.title}</h2>
+        <h1 id="workspace-heading" className="view-heading" style={titleStyle}>{initial.meta.title}</h1>
         <button type="button" onClick={close}>Close</button>
         {/* The indicator keeps its space, so the page never shifts under a click while a save runs. */}
         <span role="status" style={{ visibility: autosave.saving ? 'visible' : 'hidden' }}>Saving…</span>
@@ -547,6 +572,9 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
       ) : null}
 
       {notice !== null ? <p role="alert" style={noticeStyle}>{notice}</p> : null}
+      {/* What the last call brought, in words: seen and read out whatever tab is shown. The next action clears it. */}
+      {/* The line stays mounted: some screen readers stay silent when a region appears together with its words. */}
+      <p role="status" aria-label="Result of the last request" style={drafting.status === null ? statusEmptyStyle : statusStyle}>{drafting.status ?? ''}</p>
       {autosave.conflictCopyId !== null ? (
         <p role="status" style={noticeStyle}>
           This draft changed elsewhere. Your version was kept as a conflict copy, and you are now on the newer one.
@@ -554,7 +582,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
       ) : null}
 
       {/* Mounted even while another tab is shown: the paste box keeps what was typed into it. */}
-      <div hidden={tab !== 'entry'}>
+      <div role="tabpanel" id="panel-entry" aria-labelledby="tab-entry" hidden={tab !== 'entry'}>
         <div>
           <PasteEntry
             orderText={orderText}
@@ -629,7 +657,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
         </div>
       </div>
 
-      {tab === 'preview' ? (
+      <TabPanel id="preview" shown={tab === 'preview'}>
         <MaskPreview
           preview={preview}
           suggestedNotInRegister={suggestedNotInRegister}
@@ -641,9 +669,9 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
           onAddName={onAddName}
           onRefresh={() => setPreviewStale(false)}
         />
-      ) : null}
+      </TabPanel>
 
-      {tab === 'sections' ? (
+      <TabPanel id="sections" shown={tab === 'sections'}>
         <div>
           {/* The preview of the exact body that will be sent; nothing goes out before "Confirm and send". */}
           {drafting.preview !== null ? (
@@ -679,9 +707,11 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
             onSetBasis={onSetBasis}
           />
         </div>
-      ) : null}
+      </TabPanel>
 
-      {tab === 'questions' ? (
+      <TabPanel id="questions" shown={tab === 'questions'}>
+        {/* A panel's own heading: the level under the draft's name is never skipped. */}
+        <h2 style={titleStyle}>Questions</h2>
         <QuestionsPanel
           questions={matter.questions}
           contradictions={matterContradictions}
@@ -689,9 +719,9 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
           onAnswer={onAnswerQuestion}
           onDismiss={onDismissQuestion}
         />
-      ) : null}
+      </TabPanel>
 
-      {tab === 'authorities' ? (
+      <TabPanel id="authorities" shown={tab === 'authorities'}>
         <div style={sectionStyle}>
           <AuthoritiesPanel
             entries={authorities.entries}
@@ -736,9 +766,9 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
             supportBusy={authorities.supportBusy}
           />
         </div>
-      ) : null}
+      </TabPanel>
 
-      {tab === 'export' ? (
+      <TabPanel id="export" shown={tab === 'export'}>
         <div style={sectionStyle}>
           <ExportPanel
             documentId={exporter.documentId}
@@ -773,7 +803,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
             <p role="status">Back up from the Backup view before you clear this browser. Nothing leaves this device.</p>
           ) : null}
         </div>
-      ) : null}
+      </TabPanel>
     </div>
   );
 };
