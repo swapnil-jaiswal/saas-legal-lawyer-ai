@@ -1,0 +1,159 @@
+// The same interview screen read in Hindi. Every state is checked for English left behind, the two mode buttons and
+// the topic names are found by their Hindi names, an answer reaches the workspace with the same values as in English,
+// and typed text stays on the screen when the language changes under it.
+import { describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
+import type { InterviewAnswer } from '@arzi/core/matter';
+import type { MatterBodyV1 } from '@arzi/core/matter';
+import type { UiLang } from '@arzi/core/signaturesNext';
+import type { InterviewProps } from '../../contract';
+import { UiLangProvider } from '../../i18n/language';
+import { englishLeft, renderHindi } from '../../i18n/testing';
+import { Interview } from './Interview';
+
+// The seven topics in their Hindi names, in plan order.
+const TOPICS_HI = ['क्षेत्रीय अधिकारिता', 'ग्राह्यता और वैकल्पिक उपचार', 'देरी', 'पूर्व कार्यवाहियाँ',
+  'आवश्यक पक्षकार', 'तात्कालिकता', 'शपथकर्ता का अधिकार'];
+
+// What the advocate typed is data: it stays exactly as typed in both languages.
+const TYPED = 'Filed within time.';
+const RELIEF = 'Stay of the order';
+
+// The callbacks the screen reports through, held apart from the props so a test can read what they were given.
+function setup(over: Partial<InterviewProps> = {}) {
+  const onAnswer = vi.fn<(answer: InterviewAnswer) => void>();
+  const onModeChange = vi.fn<(mode: 'interview' | 'full_form') => void>();
+  const onStayChange = vi.fn<(stay: MatterBodyV1['stay']) => void>();
+  const props: InterviewProps = { answers: [], mode: 'full_form', onModeChange, onAnswer,
+    stay: { sought: false, interimRelief: '' }, onStayChange, ...over };
+  return { props, onAnswer, onModeChange, onStayChange };
+}
+
+// What arrived at the workspace, with the timestamp taken out: it is the hour of the click, not a value under test.
+const reported = (answers: InterviewAnswer[]) => answers.map(({ answeredAt, ...rest }) => ({ ...rest, at: typeof answeredAt }));
+
+// A provider whose language the test can change, standing in for the settings switch.
+let changeUiLang: (lang: UiLang) => void = () => {};
+
+// The smallest workspace this screen needs: it holds the answers and the language, as the real one does, so a change
+// of the language re-renders the screen with the answers still in hand.
+const Harness = () => {
+  const [lang, setLang] = useState<UiLang>('en');
+  const [answers, setAnswers] = useState<InterviewAnswer[]>([]);
+  changeUiLang = setLang;
+  return (
+    <UiLangProvider value={lang}>
+      <Interview
+        answers={answers}
+        mode="full_form"
+        onModeChange={() => {}}
+        onAnswer={(answer: InterviewAnswer) => setAnswers((all) => [...all.filter((a) => a.key !== answer.key), answer])}
+        stay={{ sought: false, interimRelief: '' }}
+        onStayChange={() => {}}
+      />
+    </UiLangProvider>
+  );
+};
+
+describe('Interview in Hindi', () => {
+  it('shows the full form in Hindi with no English left', () => {
+    const { props } = setup();
+    const { container } = renderHindi(<Interview {...props} />);
+    for (const title of TOPICS_HI) expect(screen.getByRole('textbox', { name: title })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'प्रश्नोत्तर दिखाएँ' })).toBeInTheDocument();
+    for (const box of screen.getAllByRole('checkbox')) expect(box).not.toBeChecked();
+    expect(englishLeft(container)).toEqual([]);
+  });
+
+  it('keeps the plan order of the topics in Hindi', () => {
+    const { props } = setup();
+    renderHindi(<Interview {...props} />);
+    const all = screen.getAllByRole('textbox');
+    const pos = TOPICS_HI.map((title) => all.indexOf(screen.getByRole('textbox', { name: title })));
+    expect(pos.every((p) => p >= 0)).toBe(true);
+    expect(pos).toEqual([...pos].sort((a, b) => a - b));
+  });
+
+  it('shows one topic at a time in Hindi, with the Hindi buttons', async () => {
+    const { props } = setup({ mode: 'interview' });
+    const { container } = renderHindi(<Interview {...props} />);
+    expect(screen.getByRole('textbox', { name: TOPICS_HI[0] })).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: TOPICS_HI[1] })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'पिछला' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'पूरा फ़ॉर्म दिखाएँ' })).toBeInTheDocument();
+    expect(englishLeft(container)).toEqual([]);
+
+    await userEvent.click(screen.getByRole('button', { name: 'अगला' }));
+    expect(screen.getByRole('textbox', { name: TOPICS_HI[1] })).toBeInTheDocument();
+  });
+
+  it('shows stored answers and ticks in Hindi, and leaves the typed words alone', () => {
+    const answers: InterviewAnswer[] = [
+      { key: 'delay', answer: TYPED, notApplicable: false, answeredAt: '2026-01-02T10:00:00.000Z' },
+      { key: 'urgency', answer: '', notApplicable: true, answeredAt: '2026-01-02T10:00:00.000Z' },
+    ];
+    const { props } = setup({ answers, stay: { sought: true, interimRelief: RELIEF } });
+    const { container } = renderHindi(<Interview {...props} />);
+    expect(screen.getByRole('textbox', { name: 'देरी' })).toHaveValue(TYPED);
+    expect(screen.getByRole('textbox', { name: 'अंतरिम राहत' })).toHaveValue(RELIEF);
+    const group = screen.getByRole('group', { name: 'तात्कालिकता' });
+    expect(within(group).getByRole('checkbox', { name: 'लागू नहीं' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'स्थगन माँगा गया' })).toBeChecked();
+    expect(englishLeft(container, [TYPED, RELIEF])).toEqual([]);
+  });
+
+  it('reports an answer with the same values in Hindi as in English', () => {
+    const callsIn = (hindi: boolean) => {
+      const { props, onAnswer } = setup();
+      if (hindi) renderHindi(<Interview {...props} />);
+      else render(<Interview {...props} />);
+      fireEvent.change(screen.getByRole('textbox', { name: hindi ? 'देरी' : 'Delay' }), { target: { value: TYPED } });
+      const calls = reported(onAnswer.mock.calls.map(([answer]) => answer));
+      cleanup();
+      return calls;
+    };
+    expect(callsIn(true)).toEqual(callsIn(false));
+    expect(callsIn(false)).toEqual([{ key: 'delay', answer: TYPED, notApplicable: false, at: 'string' }]);
+  });
+
+  it('marks a topic not applicable in Hindi and sends the same value as in English', async () => {
+    const { props, onAnswer } = setup();
+    renderHindi(<Interview {...props} />);
+    await userEvent.click(within(screen.getByRole('group', { name: 'आवश्यक पक्षकार' }))
+      .getByRole('checkbox', { name: 'लागू नहीं' }));
+    expect(onAnswer).toHaveBeenCalledWith(expect.objectContaining({ key: 'necessary_parties', notApplicable: true }));
+    const hindi = reported(onAnswer.mock.calls.map(([answer]) => answer));
+
+    cleanup();
+    const english = setup();
+    render(<Interview {...english.props} />);
+    await userEvent.click(within(screen.getByRole('group', { name: 'Necessary parties' }))
+      .getByRole('checkbox', { name: 'Not applicable' }));
+    expect(reported(english.onAnswer.mock.calls.map(([answer]) => answer))).toEqual(hindi);
+  });
+
+  it('switches the mode through the Hindi buttons with the same value as in English', async () => {
+    const { props, onModeChange } = setup({ mode: 'interview' });
+    renderHindi(<Interview {...props} />);
+    await userEvent.click(screen.getByRole('button', { name: 'पूरा फ़ॉर्म दिखाएँ' }));
+    expect(onModeChange).toHaveBeenCalledWith('full_form');
+
+    cleanup();
+    const english = setup({ mode: 'full_form' });
+    render(<Interview {...english.props} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Show interview' }));
+    expect(english.onModeChange).toHaveBeenCalledWith('interview');
+  });
+
+  it('keeps the typed answer when the language changes while the screen is open', () => {
+    render(<Harness />);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Delay' }), { target: { value: TYPED } });
+
+    act(() => changeUiLang('hi'));
+
+    expect(screen.getByRole('textbox', { name: 'देरी' })).toHaveValue(TYPED);
+    expect(screen.getByRole('button', { name: 'प्रश्नोत्तर दिखाएँ' })).toBeInTheDocument();
+  });
+});

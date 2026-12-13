@@ -2,18 +2,19 @@ import { useId, useState } from 'react';
 import type { CSSProperties, ChangeEvent } from 'react';
 import type { InterviewAnswer, InterviewKey } from '@arzi/core/matter';
 import type { InterviewProps } from '../../contract';
+import { useT } from '../../i18n/language';
 
-// The seven topics of the plan, in plan order. The title is the interview's own wording; the
-// topic is the contract's key, so an answer is stored against the right topic.
+// The seven topics of the plan, in plan order. The name is the interview's own wording, held as a key so it is read in
+// the interface language; the topic is the contract's key, so an answer is stored against the right topic.
 const TOPICS = [
-  { topic: 'territorial_jurisdiction', title: 'Territorial jurisdiction' },
-  { topic: 'maintainability_alternative_remedy', title: 'Maintainability and alternative remedy' },
-  { topic: 'delay', title: 'Delay' },
-  { topic: 'earlier_proceedings', title: 'Earlier proceedings' },
-  { topic: 'necessary_parties', title: 'Necessary parties' },
-  { topic: 'urgency', title: 'Urgency' },
-  { topic: 'deponent_authority', title: "Deponent's authority" },
-] as const satisfies readonly { topic: InterviewKey; title: string }[];
+  { topic: 'territorial_jurisdiction', titleKey: 'interview.topic.territorial_jurisdiction' },
+  { topic: 'maintainability_alternative_remedy', titleKey: 'interview.topic.maintainability_alternative_remedy' },
+  { topic: 'delay', titleKey: 'interview.topic.delay' },
+  { topic: 'earlier_proceedings', titleKey: 'interview.topic.earlier_proceedings' },
+  { topic: 'necessary_parties', titleKey: 'interview.topic.necessary_parties' },
+  { topic: 'urgency', titleKey: 'interview.topic.urgency' },
+  { topic: 'deponent_authority', titleKey: 'interview.topic.deponent_authority' },
+] as const satisfies readonly { topic: InterviewKey; titleKey: string }[];
 
 type Topic = (typeof TOPICS)[number];
 
@@ -27,9 +28,23 @@ const cardStyle: CSSProperties = {
   background: '#fff',
 };
 
-const legendStyle: CSSProperties = { padding: '0 4px', fontSize: 15, fontWeight: 600 };
+// Longer names in Hindi wrap rather than push past a narrow screen.
+const legendStyle: CSSProperties = {
+  padding: '0 4px',
+  fontSize: 15,
+  fontWeight: 600,
+  overflowWrap: 'anywhere',
+  wordBreak: 'break-word',
+};
 
-const labelStyle: CSSProperties = { display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 4 };
+const labelStyle: CSSProperties = {
+  display: 'block',
+  fontSize: 13,
+  fontWeight: 600,
+  marginBottom: 4,
+  overflowWrap: 'anywhere',
+  wordBreak: 'break-word',
+};
 
 const controlStyle: CSSProperties = {
   boxSizing: 'border-box',
@@ -55,6 +70,7 @@ const now = (): string => new Date().toISOString();
 // The seven-topic interview with a full-form switch. Answers and stay choices are controlled by
 // the workspace: the component only reports what the advocate typed or ticked, with the topic key.
 export const Interview = ({ answers, mode, onModeChange, onAnswer, stay, onStayChange }: InterviewProps) => {
+  const t = useT();
   const fieldId = useId();
   const [index, setIndex] = useState(0);
 
@@ -74,14 +90,15 @@ export const Interview = ({ answers, mode, onModeChange, onAnswer, stay, onStayC
   };
 
   const renderTopic = (topic: Topic) => {
+    const title = t(topic.titleKey);
     const stored = answerFor(topic.topic);
     const boxId = `${fieldId}-${topic.topic}`;
     const checkId = `${fieldId}-${topic.topic}-na`;
     return (
       <fieldset key={topic.topic} style={cardStyle}>
-        <legend style={legendStyle}>{topic.title}</legend>
+        <legend style={legendStyle}>{title}</legend>
         <label style={labelStyle} htmlFor={boxId}>
-          {topic.title}
+          {title}
         </label>
         <textarea
           id={boxId}
@@ -98,7 +115,7 @@ export const Interview = ({ answers, mode, onModeChange, onAnswer, stay, onStayC
             onChange={(event: ChangeEvent<HTMLInputElement>) => reportAnswer(topic.topic, { notApplicable: event.target.checked })}
           />
           <label style={{ ...labelStyle, marginBottom: 0 }} htmlFor={checkId}>
-            Not applicable
+            {t('interview.not_applicable')}
           </label>
         </div>
       </fieldset>
@@ -110,16 +127,16 @@ export const Interview = ({ answers, mode, onModeChange, onAnswer, stay, onStayC
 
   return (
     <div style={{ boxSizing: 'border-box', maxWidth: '100%' }}>
-      <h2>The interview</h2>
+      <h2>{t('interview.heading')}</h2>
 
       <div style={buttonRowStyle}>
         {mode === 'interview' ? (
           <button type="button" onClick={() => onModeChange('full_form')}>
-            Show full form
+            {t('interview.mode.full_form')}
           </button>
         ) : (
           <button type="button" onClick={() => onModeChange('interview')}>
-            Show interview
+            {t('interview.mode.interview')}
           </button>
         )}
       </div>
@@ -127,19 +144,19 @@ export const Interview = ({ answers, mode, onModeChange, onAnswer, stay, onStayC
       {mode === 'interview' ? (
         <div style={{ marginTop: 12 }}>
           <p style={progressStyle}>
-            Topic {index + 1} of {TOPICS.length}
+            {t('interview.topic_of', { current: index + 1, total: TOPICS.length })}
           </p>
           {renderTopic(current)}
           <div style={buttonRowStyle}>
             <button type="button" onClick={() => setIndex((n) => Math.max(0, n - 1))} disabled={index === 0}>
-              Previous
+              {t('interview.previous')}
             </button>
             <button
               type="button"
               onClick={() => setIndex((n) => Math.min(TOPICS.length - 1, n + 1))}
               disabled={index === TOPICS.length - 1}
             >
-              Next
+              {t('interview.next')}
             </button>
           </div>
         </div>
@@ -148,7 +165,7 @@ export const Interview = ({ answers, mode, onModeChange, onAnswer, stay, onStayC
       )}
 
       <fieldset style={cardStyle}>
-        <legend style={legendStyle}>Stay</legend>
+        <legend style={legendStyle}>{t('interview.stay')}</legend>
         <div style={checkRowStyle}>
           <input
             id={stayFieldId}
@@ -157,12 +174,12 @@ export const Interview = ({ answers, mode, onModeChange, onAnswer, stay, onStayC
             onChange={(event: ChangeEvent<HTMLInputElement>) => onStayChange({ sought: event.target.checked, interimRelief: stay.interimRelief })}
           />
           <label style={{ ...labelStyle, marginBottom: 0 }} htmlFor={stayFieldId}>
-            Stay sought
+            {t('interview.stay_sought')}
           </label>
         </div>
         <div style={{ marginTop: 8 }}>
           <label style={labelStyle} htmlFor={reliefId}>
-            Interim relief
+            {t('interview.interim_relief')}
           </label>
           <textarea
             id={reliefId}
