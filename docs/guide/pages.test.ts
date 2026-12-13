@@ -311,6 +311,89 @@ export const PAGES: readonly PageSpec[] = [
     mustSay: ['before you sign', 'Basis', 'annexure'],
     mustQuote: ['Basis', 'Annexure check', 'Download blocked', 'Try again'],
   },
+  {
+    file: '18-document-types.md',
+    subject: 'the document types and their layout',
+    mustSay: ['sixteen', 'placeholder', 'lawyer', 'limitation'],
+    mustQuote: [
+      'Title',
+      'Document type',
+      'Paper size',
+      'Create draft',
+      'Not yet confirmed',
+      'Writ petition',
+      'Stay application',
+      'Miscellaneous application',
+      'Condonation of delay',
+      'Early hearing application',
+      'Amendment application',
+      'Substitution application',
+      'Notice under section 106 of the Transfer of Property Act',
+      'Notice under section 138 of the Negotiable Instruments Act',
+      'Replication to a written statement',
+      'Rejoinder to a replication',
+      'Evidence affidavit',
+      'First appeal',
+      'Second appeal',
+      'First appeal from order',
+      'Special appeal',
+      'Export',
+      'Download',
+      'Not confirmed',
+      'Entry',
+      'Dates this document type asks for',
+      'The app does not work out limitation. Check the limitation period and any delay yourself before you file.',
+    ],
+  },
+  {
+    file: '19-tracker-and-week.md',
+    subject: 'the tracker and the week',
+    mustSay: ['Monday', 'Overdue drafts', 'filters'],
+    mustQuote: [
+      'Drafts',
+      'List',
+      'Tracker',
+      'Week',
+      'View',
+      'Draft',
+      'Document type',
+      'Court',
+      'Status',
+      'Due',
+      'Next date',
+      'Order note',
+      'Due from',
+      'Due to',
+      'Urgent only',
+      'Any',
+      'Clear',
+      'Overdue',
+      'Due date',
+      'This week',
+      'Week of {monday} to {sunday}',
+      'Nothing is due on this day.',
+      'Overdue drafts',
+      'No drafts yet.',
+      'Filed',
+      'Archived',
+    ],
+  },
+  {
+    file: '20-hindi.md',
+    subject: 'Hindi screens and the language of a draft',
+    mustSay: ['two settings', 'native speaker', 'Unicode'],
+    mustQuote: [
+      'Settings',
+      'Interface language',
+      'Draft language',
+      'English',
+      'हिन्दी',
+      'Write numbers in Devanagari',
+      'The draft language and the numerals apply to new drafts. A draft keeps the language and the numerals it was made with, so changing these never alters a draft you already have.',
+      'Legacy font (Shusha)',
+      'Legacy fonts such as Shusha are not supported. Drafts are written in Unicode, which Word and the e-filing portal read.',
+    ],
+  },
 ];
 
 /** How many quotes a page may excuse as a filled-in example. */
@@ -320,7 +403,7 @@ const read = (file: string): string => readFileSync(join(HERE, file), 'utf8');
 
 describe('the guide pages', () => {
   it('has one page for each subject of the brief', () => {
-    expect(PAGES).toHaveLength(17);
+    expect(PAGES).toHaveLength(20);
     expect(new Set(PAGES.map((page) => page.file)).size).toBe(PAGES.length);
   });
 
@@ -365,7 +448,7 @@ describe('the guide pages', () => {
   it('lists every page in the README, in the order it is meant to be read', () => {
     const readme = read('README.md');
     for (const page of PAGES) expect(readme, `${page.file} is not linked`).toContain(`(${page.file})`);
-    const listed = [...readme.matchAll(/\((0\d-[a-z-]+\.md|1\d-[a-z-]+\.md)\)/g)].map((match) => match[1]);
+    const listed = [...readme.matchAll(/\((0\d-[a-z-]+\.md|1\d-[a-z-]+\.md|2\d-[a-z-]+\.md)\)/g)].map((match) => match[1]);
     expect(listed).toEqual(PAGES.map((page) => page.file));
   });
 });

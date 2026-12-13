@@ -37,6 +37,9 @@ Where an example fills a name or a count into a message the app builds, the page
 15. [What the app never does](15-what-the-app-never-does.md): it does not file, decide, invent or sign.
 16. [What to do when something goes wrong](16-when-something-goes-wrong.md): every message that matters, and the step to take.
 17. [The list to read before you sign](17-before-you-sign.md): one page, to read with the file in front of you.
+18. [The document types and their layout](18-document-types.md): the sixteen types, the badge, and what is not confirmed.
+19. [The tracker and the week](19-tracker-and-week.md): the two new views, the filters and the order they keep.
+20. [Hindi screens and the language of a draft](20-hindi.md): two settings, the numerals, and the old font that stays off.
 
 ## The open points
 
