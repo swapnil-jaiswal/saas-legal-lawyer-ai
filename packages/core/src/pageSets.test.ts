@@ -142,3 +142,44 @@ describe('the matter body', () => {
     expect(rest).toEqual(approved)
   })
 })
+
+// Added for piece PG2-CORE-SETS: a stored library and a stored draft copy are data, so a key such as __proto__ is
+// never a written property, and copying a set that is not there says so.
+describe('keys that must never be written as properties', () => {
+  it('drops __proto__ from a stored library without reaching a prototype', () => {
+    const raw = JSON.parse(`{"kind":"arzi-page-sets","version":1,"defaults":{"__proto__":"good","stay":"good"},
+      "sets":[{"__proto__":{"polluted":true},"id":"good","name":"Good",
+      "values":{"__proto__":{"polluted":true},"topMm":30},"updatedAt":"${T1}"}]}`)
+    const read = parsePageSetLibrary(raw)
+    expect(read.library.sets).toEqual([{ id: 'good', name: 'Good', values: { topMm: 30 }, updatedAt: T1 }])
+    expect(read.library.defaults).toEqual({ stay: 'good' })
+    expect(read.dropped).toBe(0)
+    expect(Object.prototype).not.toHaveProperty('polluted')
+    expect(Object.getOwnPropertyNames(read.library.sets[0]!.values)).not.toContain('__proto__')
+  })
+
+  it('drops __proto__ from a stored draft copy and keeps the rest', () => {
+    const raw = JSON.parse(`{"kind":"arzi-draft-page","version":1,"setId":"good","setName":"Good",
+      "fromSet":{"__proto__":{"polluted":true},"leftMm":30},"own":{"__proto__":{"polluted":true}}}`)
+    const draft = readDraftPageSettings({ ...emptyMatter(), pageSettings: raw } as never)
+    expect(draft).toEqual({ kind: 'arzi-draft-page', version: 1, setId: 'good', setName: 'Good',
+      fromSet: { leftMm: 30 }, own: {} })
+    expect(Object.prototype).not.toHaveProperty('polluted')
+    const loose = setOwnPageValue(null, 'leftMm', 30)
+    const stored = withDraftPageSettings(emptyMatter(), loose)
+    expect(readDraftPageSettings(stored)).toEqual(loose)
+    expect(Object.prototype).not.toHaveProperty('polluted')
+  })
+})
+
+describe('a set that is not there', () => {
+  it('cannot be copied or removed, and the library comes back untouched', () => {
+    const lib = withTwo()
+    const before = structuredClone(lib)
+    expect(copyPageSet(lib, 'gone', 'set-z', 'Another copy', T2)).toEqual({ ok: false, problem: 'no_such_set' })
+    expect(removePageSet(lib, 'gone')).toEqual({ ok: false, problem: 'no_such_set' })
+    expect(lib).toEqual(before)
+    expect(copyPageSet(lib, 'set-a', 'set-z', 'High Court, Invented Bench', T2))
+      .toEqual({ ok: false, problem: 'name_taken' })
+  })
+})
