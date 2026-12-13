@@ -721,3 +721,15 @@ describe('exportGate: the neighbours of a placeholder and of a token', () => {
       'Party register, row 1, name: a citation was taken out here. Write the sentence without it, or add the judgment.'])
   })
 })
+
+describe('an invisible character inside a word hides nothing', () => {
+  const INSIDE = ['\u00AD', '\u034F', '\u200B', '\u200C', '\u200D', '\u2060', '\uFE0F', '\uFEFF', '\u{E0100}']
+  const gateOf = (text: string) => exportGate(input({ matter: matter(requiredSections({
+    grounds: section('grounds', [{ ...para('g-1', null), text }]) })) }))
+  it.each(INSIDE.map((mark) => [`U+${(mark.codePointAt(0) ?? 0).toString(16).toUpperCase()}`, mark]))('%s', (_name, mark) => {
+    expect(item(gateOf(`See (20${mark}31) 4 ZQ${mark}X 91${mark}2 on this.`), 'citations')?.status).toBe('block')
+    expect(item(gateOf(`[[PAR${mark}TY_9]] wrote.`), 'token_unknown')?.status).toBe('block')
+    expect(item(gateOf(`Held [cita${mark}tion removed] so.`), 'placeholder_left')?.status).toBe('block')
+    expect(gateOf(`A plain wo${mark}rd.`).canExport).toBe(true)
+  })
+})

@@ -11,7 +11,7 @@ import { findPrintedTokens } from './masking';
 import { leftoverPlaceholders } from './exportRefs';
 import type { PlaceholderKind } from './exportRefs';
 import { requiredSectionsFor, sectionHasText } from './buildDocument';
-import { DETAIL_LABELS, PRINTED_ROLES, asRead, printedTexts } from './printedTexts';
+import { DETAIL_LABELS, PRINTED_ROLES, asRead, printedTexts, readings } from './printedTexts';
 
 // The order the panel shows and the order blockedBy is reported in.
 const ITEM_ORDER: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures',
@@ -64,8 +64,9 @@ function unlistedPlaces(m: MatterBodyV1, document: DocumentId, template: CourtTe
   const list = m.authorities.map((entry) => entry.authority);
   const places: string[] = [];
   for (const printed of printedTexts(m, document, template)) {
-    const gate = stripUnlisted(asRead(printed.text), list, m.earlierProceedingRefs);
-    if (gate.blocking > 0 && !places.includes(printed.place)) places.push(printed.place);
+    const unlisted = readings(printed.text).some((text) =>
+      stripUnlisted(text, list, m.earlierProceedingRefs).blocking > 0);
+    if (unlisted && !places.includes(printed.place)) places.push(printed.place);
   }
   return places;
 }
@@ -105,7 +106,7 @@ function tokenPlaces(m: MatterBodyV1, document: DocumentId, template: CourtTempl
   for (const printed of printedTexts(m, document, template)) {
     // Read twice: as the page has it, and as stored. A token split by a character that prints nothing is one token to
     // the reader, and a token written with a space inside its name is one token to the register.
-    const found = [...findPrintedTokens(asRead(printed.text)), ...findPrintedTokens(printed.text)];
+    const found = [...readings(printed.text), printed.text].flatMap((text) => findPrintedTokens(text));
     if (found.length > 0 && !places.includes(printed.place)) places.push(printed.place);
   }
   return places;
@@ -123,7 +124,7 @@ const PLACEHOLDER_TEXT: Readonly<Record<PlaceholderKind, string>> = {
 function placeholderPlaces(m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null): string[] {
   const lines: string[] = [];
   for (const printed of printedTexts(m, document, template)) {
-    for (const kind of leftoverPlaceholders(asRead(printed.text))) {
+    for (const kind of readings(printed.text).flatMap((text) => leftoverPlaceholders(text))) {
       const line = `${printed.place}: ${PLACEHOLDER_TEXT[kind]}`;
       if (!lines.includes(line)) lines.push(line);
     }

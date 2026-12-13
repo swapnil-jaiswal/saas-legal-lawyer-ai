@@ -31,6 +31,15 @@ const PRINTS_NOTHING = /[\p{Default_Ignorable_Code_Point}\u2800]+/gu;
 const PRINTS_SPACE = /[\p{Zs}\p{Zl}\p{Zp}\t\n\v\f\r\u0085\u180E]+/gu;
 export const asRead = (text: string): string => text.replace(PRINTS_NOTHING, ' ').replace(PRINTS_SPACE, ' ');
 
+// Both ways a text with invisible characters can be read: they hold two words apart, or they stand inside one word. A
+// check that looks for something forbidden reads both, so no invisible character can hide it.
+const INVISIBLE = /\p{Default_Ignorable_Code_Point}+/gu;
+export const readings = (text: string): readonly string[] => {
+  const apart = asRead(text);
+  const closed = asRead(text.replace(INVISIBLE, ''));
+  return apart === closed ? [apart] : [apart, closed];
+};
+
 // The case details the court file prints, in the order the Entry form asks for them. The label is a short fixed
 // phrase: never a value from the matter, and never a name.
 export const DETAIL_LABELS: readonly { field: keyof NonNullable<MatterBodyV1['caseDetails']>; label: string }[] = [
