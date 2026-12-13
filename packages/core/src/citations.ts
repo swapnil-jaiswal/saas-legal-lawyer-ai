@@ -169,8 +169,13 @@ const isClassicCapsShape = (run: string): boolean => {
 
 // A matched run is a citation only when it is certainly one: a certain reporter, an ambiguous reporter in a
 // citation-shaped run, or the classic shape in capitals.
-const isCitationRun = (run: string): boolean => {
+// "the assessment year (2024) ITR 2" names a tax return, so a year that its own words call a tax year opens no
+// citation with an ambiguous abbreviation.
+const TAX_YEAR_BEFORE = /(?:\b(?:assessment|financial|accounting|previous|tax)\s+years?|\b[AF]\.?\s?Y\.?)\s*[:,-]?\s*$/iu
+
+const isCitationRun = (run: string, before: string): boolean => {
   if (hasCertainToken(run)) return true
+  if (hasAmbiguousToken(run) && TAX_YEAR_BEFORE.test(before.slice(-40))) return false
   if (hasAmbiguousToken(run)) return bracketedYear(run) || bracketedVolumeAfterYear(run)
   return isClassicCapsShape(run)
 }
@@ -260,7 +265,7 @@ export const findCitations = (text: string): CitationMatch[] => {
         pattern.lastIndex += 1
       } else {
         const span: RawSpan = { start: match.index, end: match.index + match[0].length }
-        if (!overlapsAny(span, skip) && (!source.needsKnownReporter || isCitationRun(match[0]))) found.push(span)
+        if (!overlapsAny(span, skip) && (!source.needsKnownReporter || isCitationRun(match[0], text.slice(0, match.index)))) found.push(span)
       }
       match = pattern.exec(text)
     }

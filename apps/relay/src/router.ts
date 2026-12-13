@@ -1,3 +1,4 @@
+import { IK_PROVIDER_HOST, isProviderAddress, MODEL_PROVIDER_HOST } from './upstream/providerAddress'
 import { API_PREFIX } from '@arzi/core/api'
 import type { ErrorCode, HealthResponse, IkOperation, MeResponse } from '@arzi/core/api'
 import { costMicroUsd, estimateMaxCost, ikCost, parsePrices } from '@arzi/core/prices'
@@ -187,7 +188,8 @@ const routeBase = (deps: RouterDeps, cors: Record<string, string>): RouteDepsBas
 
 /** The four lookups: one adapter over the configured base, paths, token and terms; null when any is missing. */
 const ikDeps = (deps: RouterDeps, env: Env, cors: Record<string, string>): IkRouteDeps => {
-  const config = parseIkConfig(env.IK_CONFIG_JSON)
+  const parsed = parseIkConfig(env.IK_CONFIG_JSON)
+  const config = parsed !== null && isProviderAddress(parsed.baseUrl, IK_PROVIDER_HOST) ? parsed : null
   const token = env.INDIAN_KANOON_API_TOKEN
   const ik = config !== null && token !== undefined && token !== ''
     ? createIkApi({ token, config, fetchImpl: fetch })
@@ -196,18 +198,22 @@ const ikDeps = (deps: RouterDeps, env: Env, cors: Record<string, string>): IkRou
 }
 
 /** The model route: prompts from KV, config and prices from the environment, the one Anthropic adapter. */
-const modelDeps = (deps: RouterDeps, env: Env, cors: Record<string, string>): ModelRouteDeps => ({
-  ...routeBase(deps, cors),
-  prompts: createPromptStore(env.ARZI_PROMPTS),
-  callAnthropic,
-  toolFor,
-  promptNameFor,
-  prices: readPrices(env.PRICES_JSON),
-  config: parseModelConfig(env.MODEL_CONFIG_JSON),
-  estimate: estimateMaxCost,
-  cost: costMicroUsd,
-  fetchImpl: fetch,
-})
+const modelDeps = (deps: RouterDeps, env: Env, cors: Record<string, string>): ModelRouteDeps => {
+  const config = parseModelConfig(env.MODEL_CONFIG_JSON)
+  return {
+    ...routeBase(deps, cors),
+    prompts: createPromptStore(env.ARZI_PROMPTS),
+    callAnthropic,
+    toolFor,
+    promptNameFor,
+    prices: readPrices(env.PRICES_JSON),
+    // Another address than the provider's is no configuration: refused before anything is reserved or sent.
+    config: config !== null && isProviderAddress(config.messagesUrl, MODEL_PROVIDER_HOST) ? config : null,
+    estimate: estimateMaxCost,
+    cost: costMicroUsd,
+    fetchImpl: fetch,
+  }
+}
 
 /** Exact paths only: an unknown /v1/ik/... is a 404, never a guess at an operation. */
 const ikOperation = (pathname: string): IkOperation | null => {

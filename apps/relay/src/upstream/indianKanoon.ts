@@ -263,7 +263,7 @@ export const createIkApi: CreateIkApi = ({ token, config, fetchImpl }): IkApi =>
         headers['content-type'] = 'application/x-www-form-urlencoded'
         body = new URLSearchParams(form).toString()
       }
-      const response = await fetchImpl(url, { method: 'POST', headers, body, signal: controller.signal })
+      const response = await fetchImpl(url, { method: 'POST', headers, body, redirect: 'manual', signal: controller.signal })
       if (response.status !== 200) return { ok: false, failure: failed('http_error', 'unknown') }
       const text = await response.text()
       let parsed: unknown

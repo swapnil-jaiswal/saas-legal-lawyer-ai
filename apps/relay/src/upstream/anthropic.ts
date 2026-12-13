@@ -246,6 +246,8 @@ export const callAnthropic: CallAnthropic = async (call, deps) => {
           'anthropic-version': deps.version,
         },
         body: JSON.stringify(buildBody(call, outputMode)),
+        // A redirect would carry the key to another address; it comes back as an answer that is no success.
+        redirect: 'manual',
         signal: controller.signal,
       })
       const text = await readBody(response)

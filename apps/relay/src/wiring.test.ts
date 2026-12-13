@@ -39,8 +39,8 @@ const QUERY = CLIENT_NAME + ' tenancy notice'
 const MASKED = 'PARTY_1 let the premises to PARTY_2 in 2019. ' + 'MASKED-' + 'MARKER'
 const IK_TOKEN = 'ik-' + 'tok-' + 'test'
 const MODEL_KEY = 'mk-' + 'test-' + 'key'
-const IK_HOST = 'ik.example'
-const MODEL_HOST = 'model.example'
+const IK_HOST = 'api.indiankanoon.org'
+const MODEL_HOST = 'api.anthropic.com'
 const GOOGLE_HOST = 'www.googleapis.com'
 const MONTH = () => monthKey(new Date())
 

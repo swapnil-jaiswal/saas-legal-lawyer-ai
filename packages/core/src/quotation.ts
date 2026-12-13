@@ -302,21 +302,30 @@ function longestOccurringPrefix(quote: string, source: string): number {
 }
 
 /**
+ * The quoted words without the one pair of quotation marks the draft puts around them: the marks belong to the draft,
+ * and no judgment holds them. Marks inside the quotation stay and are compared.
+ */
+const insideMarks = (normalisedQuote: string): { words: string; from: number } =>
+  (normalisedQuote.length > 2 && normalisedQuote.startsWith('"') && normalisedQuote.endsWith('"')
+    ? { words: normalisedQuote.slice(1, -1), from: 1 } : { words: normalisedQuote, from: 0 })
+
+/**
  * Exact when the normalised quote occurs in the normalised source, on word boundaries and with ellipsis segments in
  * order. Otherwise the index in the normalised quote where the longest match ends.
  */
 export const compareQuotation: (quote: string, source: string) => QuotationComparison = (quote, source) => {
   const normalisedQuote = normalizeForQuote(quote)
+  const { words, from } = insideMarks(normalisedQuote)
   const normalisedSource = normalizeForQuote(source)
   if (normalisedQuote.length === 0) return { exact: false, firstDifferenceAt: 0 }
-  const segments = splitSegments(normalisedQuote)
+  const segments = splitSegments(words)
   if (segments.length === 0) return { exact: false, firstDifferenceAt: 0 }
   let cursor = 0
   for (const segment of segments) {
     const at = boundedIndex(normalisedSource, segment.text, cursor)
     if (at < 0) {
       const matched = longestOccurringPrefix(segment.text, normalisedSource.slice(cursor))
-      return { exact: false, firstDifferenceAt: segment.startInQuote + matched }
+      return { exact: false, firstDifferenceAt: from + segment.startInQuote + matched }
     }
     cursor = at + segment.text.length
   }
@@ -329,7 +338,7 @@ export const compareQuotation: (quote: string, source: string) => QuotationCompa
  * end of the last. Null when a segment is absent or the segments are out of order.
  */
 export const findPassage: (quote: string, source: string) => PassageOffsets | null = (quote, source) => {
-  const normalisedQuote = normalizeForQuote(quote)
+  const normalisedQuote = insideMarks(normalizeForQuote(quote)).words
   const { text, sourceIndex } = normaliseWithOffsets(source)
   const segments = splitSegments(normalisedQuote)
   if (segments.length === 0) return null

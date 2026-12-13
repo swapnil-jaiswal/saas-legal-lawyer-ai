@@ -525,3 +525,17 @@ describe('findCitations: thirty citation shapes are still found whole', () => {
     expect(stripUnlisted(`As held in ${text}, the order fails.`, [], []).text).toBe(`As held in ${REMOVED}, the order fails.`)
   })
 })
+
+describe('stripUnlisted: a tax year is not a citation', () => {
+  it.each([
+    'For the assessment year (2024) ITR 2 was filed on time.',
+    'For A.Y. (2024) ITR 4 was filed late.', 'In the financial year (2023) GSTR 3 was filed.',
+  ])('keeps every word of: %s', (text) => {
+    expect(stripUnlisted(text, [], [])).toMatchObject({ text, blocking: 0 })
+  })
+
+  it('still removes the report', () => {
+    expect(stripUnlisted('See (2024) ' + '2 ITR 55 on this.', [], []).blocking).toBe(1)
+    expect(stripUnlisted('The assessment year is settled by (2024) ' + '2 ITR 55.', [], []).blocking).toBe(1)
+  })
+})
