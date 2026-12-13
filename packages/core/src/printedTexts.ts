@@ -1,8 +1,9 @@
 // The texts of the matter that one document really prints, with the place each can be found at. One list for every
 // reader: the download gate (citations, names, references) and the annexure numbering both read it.
 import type { CaseDetails, DocumentId, InterviewKey, MatterBodyV1, Party, SectionId } from './matter';
-import type { CourtTemplateV1, IndexColumnKey } from './courtFormat';
+import type { BlockSpec, CourtTemplateV1, IndexColumnKey } from './courtFormat';
 import { SECTION_CATALOGUE, revisionInForce } from './sections';
+import { deponentEntry } from './filingChoices';
 
 // The roles the cause title prints. Every other role is left out of it, and the gate says how many there are.
 export const PRINTED_ROLES: readonly MatterBodyV1['parties'][number]['role'][] =
@@ -98,9 +99,32 @@ const PRINTED_ANSWERS: readonly { key: InterviewKey; place: string; section: str
 const deponentFromRegister = (typed: CaseDetails): boolean =>
   typeof typed.deponent !== 'string' || typed.deponent.trim() === '';
 
-// True when the template's own stay title asks for the names of the parties.
+// True when one of the template's own block lines holds a placeholder. The block is read as data, never as wording.
+const holdsPlaceholder = (block: BlockSpec | undefined, name: string): boolean =>
+  (block?.lines ?? []).some((line) => new RegExp(`\\{\\{\\s*${name}\\s*\\}\\}`).test(line));
+
+// The 1-based line of the block that holds a placeholder, or null when the block holds none: the place a reader names
+// is a fixed phrase and a number, never a value from the matter.
+const lineOfPlaceholder = (block: BlockSpec | undefined, name: string): number | null => {
+  const at = (block?.lines ?? []).findIndex((line) => new RegExp(`\\{\\{\\s*${name}\\s*\\}\\}`).test(line));
+  return at < 0 ? null : at + 1;
+};
+
+// True when the template's own stay title asks for the names of the parties, one side at a time or both at once.
 const stayTitleNamesParties = (template: CourtTemplateV1 | null): boolean =>
-  /\{\{\s*(?:petitioners|respondents)\s*\}\}/.test(JSON.stringify(template?.parts?.stayTitle ?? null));
+  ['petitioners', 'respondents', 'parties'].some((name) => holdsPlaceholder(template?.parts?.stayTitle, name));
+
+// The deponent's particulars, each with the template placeholder that prints it and the words the place names it by.
+const DEPONENT_PARTICULARS: readonly { placeholder: string; field: 'age' | 'parentage' | 'address'; label: string }[] = [
+  { placeholder: 'deponent_age', field: 'age', label: 'deponent age' },
+  { placeholder: 'deponent_parentage', field: 'parentage', label: 'deponent parentage' },
+  { placeholder: 'deponent_address', field: 'address', label: 'deponent address' },
+];
+
+// The name the file prints for the deponent: the detail the advocate typed, else the first party with the role
+// 'deponent' in register order, exactly as the export fills it.
+const printedDeponentName = (typed: CaseDetails, register: readonly Party[]): string | null =>
+  deponentFromRegister(typed) ? register.find((party) => party.role === 'deponent')?.name ?? null : typed.deponent ?? null;
 
 // The texts of the matter this file really prints, in the order the file prints them. Facts, the bare facts, the
 // impugned order, the relief, the questions and the sections of the other document are never printed here, so a
@@ -134,6 +158,17 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
     }
   }
 
+  // The stay application's own number prints in the stay title alone, and only when the template's title asks for it by
+  // name. The petition never prints it, so a number there is no reason to stop either download.
+  if (document === 'stay') {
+    const at = lineOfPlaceholder(template?.parts?.stayTitle, 'application_number');
+    const number = typed.applicationNumber;
+    if (at !== null && typeof number === 'string' && number.trim() !== '') {
+      out.push({ place: `Stay title, line ${String(at)}, application number`, section: 'Stay title', text: number,
+        sectionId: 'stay_title', itemId: 'application_number', checked: false });
+    }
+  }
+
   // A party's name prints in the cause title and the memo of parties; the deponent's name prints in the verification
   // when no deponent detail was typed. An alias and a description are never printed.
   const register = [...m.parties].sort(byRegisterOrder);
@@ -144,6 +179,21 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
       out.push({ place: `Party register, row ${String(at + 1)}, name`, section: 'Party register', text: party.name, sectionId: 'cause_title', itemId: party.id, checked: false });
     }
   });
+
+  // The deponent's particulars print in the affidavit's opening line, in both files, and one at a time: only where the
+  // template's own line holds that placeholder. The entry is the one the filing choice names for the deponent the file
+  // prints, so a party who is not the deponent never prints them, and a particular the register does not hold prints
+  // as the blank (parts.BLANK_DETAIL), never another's.
+  const deponent = deponentEntry(m, printedDeponentName(typed, register));
+  if (deponent !== null) {
+    for (const { placeholder, field, label } of DEPONENT_PARTICULARS) {
+      const at = lineOfPlaceholder(template?.parts?.affidavitOpening, placeholder);
+      const text = deponent[field];
+      if (at === null || typeof text !== 'string' || text.trim() === '') continue;
+      out.push({ place: `Affidavit opening, line ${String(at)}, ${label}`, section: 'Affidavit', text,
+        sectionId: 'affidavit', itemId: placeholder, checked: false });
+    }
+  }
 
   // The list of dates prints one row per chronology entry: its date, its event and the annexure it names, each one only
   // where the template has the column for it. A citation in a field no column prints reaches no page and stops nothing.

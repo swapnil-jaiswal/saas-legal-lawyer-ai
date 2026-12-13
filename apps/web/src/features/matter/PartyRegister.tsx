@@ -40,6 +40,16 @@ const controlStyle: CSSProperties = {
 
 const maskStyle: CSSProperties = { display: 'block', fontSize: 13, color: '#555', overflowWrap: 'anywhere' };
 
+const hintStyle: CSSProperties = { display: 'block', fontSize: 13, color: '#555', marginBottom: 6, overflowWrap: 'anywhere' };
+
+// The particulars a party may carry. All three are optional and print in one place only: the affidavit's opening line
+// names the deponent. A party who is not the deponent prints none of them.
+const PARTICULARS: readonly { field: 'age' | 'parentage' | 'address'; label: string }[] = [
+  { field: 'age', label: 'Age' },
+  { field: 'parentage', label: 'Parentage (for example son of ...)' },
+  { field: 'address', label: 'Address' },
+];
+
 const buttonStyle: CSSProperties = { minHeight: 44, padding: '6px 10px', fontSize: 14 };
 
 const buttonRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8 };
@@ -140,6 +150,25 @@ const PartyRow = ({ party, position, canMoveUp, canMoveDown, onPatch, onMove, on
           onChange={(event) => onPatch({ description: event.target.value })}
         />
       </div>
+
+      <span style={hintStyle} id={`${fieldId}-particulars-hint`}>
+        These print only in the deponent's affidavit line.
+      </span>
+      {PARTICULARS.map(({ field, label }) => (
+        <div style={fieldStyle} key={field}>
+          <label style={labelStyle} htmlFor={`${fieldId}-${field}`}>
+            {label}
+          </label>
+          <input
+            id={`${fieldId}-${field}`}
+            style={controlStyle}
+            type="text"
+            value={party[field] ?? ''}
+            aria-describedby={`${fieldId}-particulars-hint`}
+            onChange={(event) => onPatch({ [field]: event.target.value } as Partial<Party>)}
+          />
+        </div>
+      ))}
 
       <div style={buttonRowStyle}>
         <button type="button" style={buttonStyle} disabled={!canMoveUp} onClick={() => onMove(-1)}>

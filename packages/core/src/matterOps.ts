@@ -25,9 +25,11 @@ const SECTION_IDS: readonly SectionId[] = [
 ]
 const SECTION_STATUSES = ['drafted', 'stale', 'approved'] as const
 
-// The case-detail fields the contract names, in the order the Entry form asks for them.
-export const CASE_DETAIL_FIELDS = ['court', 'bench', 'caseNumber', 'advocateName', 'advocateEnrolment', 'counselFor',
-  'deponent', 'place', 'date'] as const
+// The case-detail fields the contract names, in the order the Entry form asks for them. applicationNumber is the stay
+// application's own number and earlierPetition the advocate's answer on an earlier petition: both are stored as text,
+// and only the two exact earlier-petition values mean a choice (filingChoices.earlierPetitionChoice).
+export const CASE_DETAIL_FIELDS = ['court', 'bench', 'caseNumber', 'applicationNumber', 'advocateName',
+  'advocateEnrolment', 'counselFor', 'deponent', 'place', 'date', 'earlierPetition'] as const
 
 // Every key the contract names. Anything else on a stored body is an extension field and is kept as it is.
 const KNOWN_KEYS: ReadonlySet<string> = new Set([
@@ -127,6 +129,16 @@ const readEnum = <T extends string>(value: unknown, field: string, allowed: read
   return fallback
 }
 
+// A particular a party may carry, kept only when it is there: an absent one adds no key at all, so a draft saved
+// before the particulars existed opens and saves back exactly as it was. A value of the wrong type is an error that
+// names the field and never its value.
+const readParticular = (value: unknown, field: string, errors: string[]): string | undefined => {
+  if (value === undefined) return undefined
+  if (typeof value === 'string') return value
+  errors.push(`${field} is not text`)
+  return undefined
+}
+
 const parseParties = (value: unknown, errors: string[]): Party[] => {
   const list = readList(value, 'parties', errors)
   if (list === null) return []
@@ -143,10 +155,16 @@ const parseParties = (value: unknown, errors: string[]): Party[] => {
     if (name === '') errors.push(`${at}.name is required`)
     const role = readEnum(raw.role, `${at}.role`, PARTY_ROLES, errors, 'other_person')
     const order = typeof raw.order === 'number' && Number.isInteger(raw.order) ? raw.order : index + 1
+    const particulars: Pick<Party, 'age' | 'parentage' | 'address'> = {}
+    for (const field of ['age', 'parentage', 'address'] as const) {
+      const text = readParticular(raw[field], `${at}.${field}`, errors)
+      if (text !== undefined) particulars[field] = text
+    }
     parties.push({
       id, role, order, name,
       aliases: readTextList(raw.aliases, `${at}.aliases`, errors),
       description: readText(raw.description, `${at}.description`, errors),
+      ...particulars,
     })
   })
   return parties
