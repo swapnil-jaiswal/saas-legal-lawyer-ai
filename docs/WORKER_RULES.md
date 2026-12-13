@@ -33,6 +33,7 @@ These rules apply to every person and every agent that changes this repository. 
 9. Never log request bodies in the relay, and never send unmasked client names to the relay or to a model. Real names may be stored in the advocate's own Google Drive and in password-encrypted backup files.
 10. Keep content original. No copied third-party code, text, images, names or brands without a licence that allows it.
 11. Writing style in documents and interface text: plain English, prefer " and" over ", and", check grammar.
-12. Only the lead may start Microsoft Word. Every other person and agent that tests Word documents, also one that only reads, must get this rule in its brief and checks a `.docx` by its XML or from PDFs and page images that Word has already made. If a check needs Word itself, report it to the lead.
-    - The lead opens one Word for the whole batch, normally once for each release, and closes it when the batch is done. The lead does not start it while the owner has Word open.
-    - Each start of Word writes large log files. Once the lead's Word has closed, the lead deletes only the log files created by that run. If the owner has Word open then, no log files are deleted.
+12. Test Word documents without Microsoft Word wherever that is enough: read the XML of the `.docx` or the PDFs and page images that the lead has made with Word. Put this rule in the brief of every sub-agent that tests Word documents, including read-only testers.
+    - Sub-agents never start Word. If a check needs Word itself, they report it to the lead. The owner may open Word at any time.
+    - If any check of a batch needs Word, the lead starts it once, uses it for the whole batch and closes it at the end. Normally this happens once for each release. The lead does not start Word while the owner has it open.
+    - Each start of Word writes large log files in its diagnostics folder. Once the lead's Word has closed, the lead deletes only the files created in that folder by that run. If the owner has Word open at that time, no log files are deleted.
