@@ -491,7 +491,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     edit({ ...matter, sections: { ...matter.sections, [sectionId]: { ...draft, status: 'approved' } } });
   }, [edit, matter]);
 
-  const onSetBasis = useCallback((sectionId: SectionId, paragraphId: string, basis: Basis): void => {
+  const onSetBasis = useCallback((sectionId: SectionId, paragraphId: string | null, basis: Basis): void => {
     const draft = matter.sections[sectionId];
     if (draft === undefined) return;
     edit({
@@ -502,7 +502,8 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
           ...draft,
           revisions: draft.revisions.map((revision) => revision.rev !== draft.currentRev ? revision : {
             ...revision,
-            paragraphs: revision.paragraphs.map((paragraph) => paragraph.id !== paragraphId ? paragraph : { ...paragraph, basis }),
+            paragraphs: revision.paragraphs.map((paragraph) =>
+              (paragraphId === null ? paragraph.basis === null : paragraph.id === paragraphId) ? { ...paragraph, basis } : paragraph),
           }),
         },
       },

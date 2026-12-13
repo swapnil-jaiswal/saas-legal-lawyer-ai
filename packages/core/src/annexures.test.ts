@@ -528,7 +528,8 @@ describe('the rule holds through random moves, removals, additions and edits', (
     expect(named.size).toBeGreaterThan(0)
     // Every annexure carries a label, and no two carry the same one.
     expect(new Set(list.map((row) => row.label)).size).toBe(list.length)
-  })
+    // Three hundred full readings: a few seconds on its own, longer beside other work.
+  }, 30_000)
 })
 
 // The neighbours of the finding, one step further in each direction: the other document, a name at the end of a

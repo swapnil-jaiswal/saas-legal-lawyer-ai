@@ -33,6 +33,8 @@ import type {
 import { extractDelta, withExtractAnswer, withSectionAnswer } from '../drafting/answerDelta';
 
 const SECTION_FAILED = 'That section could not be drafted. Try again.';
+// The request builder refuses a sworn section while a paragraph it swears to has no basis. The press says so.
+const BASIS_MISSING = 'A sworn paragraph has no basis yet. Choose a basis for each paragraph of this section and, for the verification, of the facts and the affidavit. Then try again.';
 const EXTRACT_FAILED = 'The facts could not be read out of the order and facts you entered. Try again.';
 const NO_REGISTER = 'No party name is in the register yet, so no request can be sent.';
 const PREVIEW_OUT_OF_DATE = 'The matter or a marked passage changed after this preview was made. Make the preview again before sending.';
@@ -270,9 +272,16 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       setError(NO_REGISTER);
       return;
     }
-    const request = core.buildSectionRequest({
-      m: basedOn, matterId, sectionId, instruction, requestId: deps.newId(), passageText,
-    });
+    let request: ReturnType<typeof core.buildSectionRequest>;
+    try {
+      request = core.buildSectionRequest({
+        m: basedOn, matterId, sectionId, instruction, requestId: deps.newId(), passageText,
+      });
+    } catch (cause) {
+      setPreview(null);
+      setError(cause instanceof Error && cause.message.startsWith('a sworn section needs a basis') ? BASIS_MISSING : SECTION_FAILED);
+      return;
+    }
     const built = deps.build('model', request, map);
     if (!built.ok) {
       setError(built.message === '' ? SECTION_FAILED : built.message);

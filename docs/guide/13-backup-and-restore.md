@@ -29,11 +29,10 @@ Sign in on the new device, open "Backup" and go to the panel headed "Import a ba
 
 1. Choose the file in "Backup file".
 2. Type the password in "Backup password".
-3. Press "Import backup".
+3. Press "Import backup". The panel names the file and asks before anything is added.
+4. Press "Yes, add these drafts", or "Cancel" to leave everything as it is.
 
-The drafts on the device are kept. The panel says so: "Drafts that are already here stay as they are. A draft that differs in both places is kept as a second copy.".
-
-A draft that is the same on both sides is imported once. A draft that differs is imported as a second copy, so nothing of yours is overwritten.
+A draft that is the same on both sides is left alone. A draft with a newer save in the backup is brought up to date. A draft changed in both places is kept twice, the second time as a copy, so no work is lost.
 
 The messages you may see are these.
 

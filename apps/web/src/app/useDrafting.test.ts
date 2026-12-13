@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import type { ChronologyEntry, Fact, MatterBodyV1, Question } from '@arzi/core/matter';
 import { DEFAULT_TEMPLATE } from '@arzi/core/template';
+import { buildSectionRequest } from '@arzi/core/sections';
 import type { BuildOutgoing, DraftingCore, DraftingResult, OutgoingBody } from '../contract';
 import { useDrafting } from './useDrafting';
 import type { DraftingOptions } from './useDrafting';
@@ -48,7 +49,7 @@ const deferred = <T,>() => {
   return { promise, resolve };
 };
 
-const setup = (o: { matter?: MatterBodyV1; signal?: AbortSignal;
+const setup = (o: { matter?: MatterBodyV1; core?: DraftingCore; signal?: AbortSignal;
   passageText?: (authorityId: string, passageId: string) => string | null;
   passageState?: NonNullable<DraftingOptions['passageState']>;
   line?: string;
@@ -69,7 +70,7 @@ const setup = (o: { matter?: MatterBodyV1; signal?: AbortSignal;
   // A test's own store, so it can apply the change to whichever body it is given.
   const mirror = { get: (): MatterBodyV1 => current, set: (next: MatterBodyV1): void => { current = next; } };
   const options = (matter: MatterBodyV1): DraftingOptions => ({
-    matterId: 'd1', matter, template: DEFAULT_TEMPLATE, runSectionFn, runExtractFn, core,
+    matterId: 'd1', matter, template: DEFAULT_TEMPLATE, runSectionFn, runExtractFn, core: o.core ?? core,
     client: { call: vi.fn() }, deps: { build, now: () => AT, newId: () => `id-${++n}` },
     passageText: o.passageText ?? (() => null), passageState: o.passageState, signal: o.signal,
     currentLine: () => line.current, editLine,
@@ -101,6 +102,22 @@ describe('useDrafting: one section', () => {
     await act(async () => {
       t.sectionCall.resolve({ ok: true, matter: sent(), usage, addedQuestions: 0 });
     });
+  });
+
+  it('says what is missing when the verification is asked for before the facts have a basis, and previews it after', () => {
+    const real = { ...core, buildSectionRequest } as DraftingCore;
+    const facts = (basis: 'records' | null): MatterBodyV1 => sent({ sections: { facts: { sectionId: 'facts', status: 'drafted',
+      currentRev: 1, staleBecause: null, revisions: [{ ...revision(1, 'p1', 'The order came by post.'),
+        paragraphs: [{ id: 'p1', text: 'The order came by post.', factIds: [], basis }] }] } } });
+    const t = setup({ core: real, matter: facts(null) });
+    act(() => t.result.current.generate('verification'));
+    expect(t.result.current.preview).toBeNull();
+    expect(t.result.current.error).toMatch(/Choose a basis for each paragraph/);
+
+    t.rerender({ matter: facts('records') });
+    act(() => t.result.current.generate('verification'));
+    expect(t.result.current.error).toBeNull();
+    expect(t.result.current.preview?.sectionId).toBe('verification');
   });
 
   it('a cancel sends nothing and drops the preview', () => {

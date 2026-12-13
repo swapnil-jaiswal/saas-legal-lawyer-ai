@@ -81,7 +81,7 @@ describe('SectionCard', () => {
     expect(card('Grounds').getByText(/Facts changed/)).toBeInTheDocument();
   });
 
-  it('offers a basis only on sworn paragraphs', () => {
+  it('offers a basis on sworn paragraphs and, for the verification, on the facts', () => {
     setup();
     expect(card('Grounds').queryByRole('combobox', { name: 'Basis' })).not.toBeInTheDocument();
     expect(card('Affidavit').getByRole('combobox', { name: 'Basis' })).toBeInTheDocument();
@@ -91,6 +91,16 @@ describe('SectionCard', () => {
     const p = setup();
     await userEvent.selectOptions(card('Affidavit').getByRole('combobox', { name: 'Basis' }), 'Records');
     expect(p.onSetBasis).toHaveBeenCalledWith('affidavit', 'a1', 'records');
+  });
+
+  it('asks for a basis on the facts, says why, and sets every open one at once', async () => {
+    const facts = { ...grounds, sectionId: 'facts' as const, currentRev: 1, revisions: [{ ...rev(1, 'One.'),
+      paragraphs: [{ id: 'f1', text: 'One.', factIds: ['x'], basis: null }, { id: 'f2', text: 'Two.', factIds: ['x'], basis: null }] }] };
+    const p = setup({ catalogue: [spec('facts', 'Facts'), ...catalogue], sections: { facts, affidavit } });
+    expect(card('Facts').getAllByRole('combobox', { name: 'Basis' })).toHaveLength(2);
+    expect(card('Facts').getByText(/The verification is sworn on these paragraphs/)).toBeInTheDocument();
+    await userEvent.selectOptions(card('Facts').getByRole('combobox', { name: /every paragraph that has no basis/ }), 'Records');
+    expect(p.onSetBasis).toHaveBeenCalledWith('facts', null, 'records');
   });
 
   // Finding 4: an old record with two revisions numbered 1 must show the text the checks and the export read.
