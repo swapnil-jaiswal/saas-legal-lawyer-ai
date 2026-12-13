@@ -160,9 +160,9 @@ const UTF16BE_MARK: readonly number[] = [0xfe, 0xff];
 interface PartText { readonly text: string; readonly encoding: 'utf-8' | 'utf-16' }
 
 const decodePart = (bytes: Uint8Array): PartText | null => {
-  if (startsWith(bytes, UTF16LE_MARK)) return { text: new TextDecoder('utf-16le').decode(bytes), encoding: 'utf-16' };
-  if (startsWith(bytes, UTF16BE_MARK)) return { text: new TextDecoder('utf-16be').decode(bytes), encoding: 'utf-16' };
   try {
+    if (startsWith(bytes, UTF16LE_MARK)) return { text: new TextDecoder('utf-16le', { fatal: true }).decode(bytes), encoding: 'utf-16' };
+    if (startsWith(bytes, UTF16BE_MARK)) return { text: new TextDecoder('utf-16be', { fatal: true }).decode(bytes), encoding: 'utf-16' };
     // A UTF-8 mark, when there is one, is dropped by the decoder.
     return { text: new TextDecoder('utf-8', { fatal: true }).decode(bytes), encoding: 'utf-8' };
   } catch {
@@ -195,7 +195,8 @@ const declarationStart = (xml: string, encoding: PartText['encoding']): number =
   let body = xml.slice(head + '<?xml'.length, close);
   let last = -1;
   let sawVersion = false;
-  while (body.length > 0) {
+  // White space may stand before the closing mark.
+  while (/[^ \t\r\n]/.test(body)) {
     const part = DECLARATION_PART.exec(body);
     if (part === null) return -1;
     const which = part[1] as string;

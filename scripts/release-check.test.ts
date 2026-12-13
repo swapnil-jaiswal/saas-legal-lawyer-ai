@@ -22,7 +22,7 @@
 //     exit 0 when ok, 1 otherwise; a failing sample prints the sample, the part and at most twenty differing lines;
 //     a passing run prints "release-check: ok".
 import { spawnSync } from 'node:child_process'
-import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -482,6 +482,24 @@ describe('the declaration and the bytes of a part', () => {
     expect(r.ok).toBe(false)
     expect((r.samples[0]?.invalid ?? []).join('\n')).toMatch(/UTF-16/)
     expect(partProblems('word/document.xml', '<?xml version="1.0" encoding="UTF-16"?><w:document/>').join('\n')).toMatch(/UTF-16/)
+  }, 30_000)
+
+  it('never says ok when only the declaration of a stored part differs', async () => {
+    write(join(dir, 'utf8.mjs'), DECLARED('UTF-8'))
+    const o = { ...opts, build: join(dir, 'utf8.mjs') }
+    expect((await runReleaseCheck({ ...o, update: true })).ok).toBe(true)
+    expect((await runReleaseCheck(o)).ok).toBe(true)
+    let changed = 0
+    for (const name of readdirSync(o.expected, { recursive: true, encoding: 'utf8' })) {
+      const path = join(o.expected, name)
+      if (!statSync(path).isFile()) continue
+      const text = readFileSync(path, 'utf8')
+      if (!text.includes('UTF-8')) continue
+      writeFileSync(path, text.replace('UTF-8', 'UTF-16'))
+      changed += 1
+    }
+    expect(changed).toBeGreaterThan(0)
+    expect((await runReleaseCheck(o)).ok).toBe(false)
   }, 30_000)
 
   it('refuses an unknown encoding, a missing encoding, a bad version and a byte-order mark', () => {

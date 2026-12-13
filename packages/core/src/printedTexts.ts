@@ -67,9 +67,14 @@ const PRINTED_ANSWERS: readonly { key: InterviewKey; place: string; section: str
   { key: 'maintainability_alternative_remedy', place: 'Alternative remedy, written answer', section: 'Alternative remedy' },
 ];
 
-// True when the matter holds no deponent detail, so the verification prints the deponent party's name instead.
+// True when the matter holds no deponent detail, so the verification prints the deponent party's name instead. An empty
+// detail counts as none, exactly as the part that prints it reads it.
 const deponentFromRegister = (typed: CaseDetails): boolean =>
-  typed.deponent === undefined || typed.deponent === null;
+  typeof typed.deponent !== 'string' || typed.deponent.trim() === '';
+
+// True when the template's own stay title asks for the names of the parties.
+const stayTitleNamesParties = (template: CourtTemplateV1 | null): boolean =>
+  /\{\{\s*(?:petitioners|respondents)\s*\}\}/.test(JSON.stringify(template?.parts?.stayTitle ?? null));
 
 // The texts of the matter this file really prints, in the order the file prints them. Facts, the bare facts, the
 // impugned order, the relief, the questions and the sections of the other document are never printed here, so a
@@ -80,11 +85,11 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   const prints = (component: boolean | undefined): boolean => component !== false;
   const typed: CaseDetails = m.caseDetails ?? {};
 
-  // The index lists one row per annexure: its label and its description.
+  // The index lists one row per annexure: its label, its description and, where the template has the column, its date.
   if (document === 'petition' && prints(template?.components?.index)) {
     m.annexures.forEach((annexure, at) => {
       const place = `Annexure list, row ${String(at + 1)}`;
-      for (const text of [annexure.label, annexure.description]) {
+      for (const text of [annexure.label, annexure.description, annexure.date]) {
         if (typeof text === 'string' && text.trim() !== '') out.push({ place, section: 'Annexure list', text, sectionId: 'index', itemId: annexure.id });
       }
     });
@@ -102,7 +107,7 @@ export function printedTexts(m: MatterBodyV1, document: DocumentId, template: Co
   // when no deponent detail was typed. An alias and a description are never printed.
   const register = [...m.parties].sort(byRegisterOrder);
   register.forEach((party, at) => {
-    const here = (document === 'petition' && PRINTED_ROLES.includes(party.role))
+    const here = ((document === 'petition' || stayTitleNamesParties(template)) && PRINTED_ROLES.includes(party.role))
       || (party.role === 'deponent' && deponentFromRegister(typed));
     if (here && party.name.trim() !== '') {
       out.push({ place: `Party register, row ${String(at + 1)}, name`, section: 'Party register', text: party.name, sectionId: 'cause_title', itemId: party.id });

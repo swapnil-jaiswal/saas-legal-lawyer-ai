@@ -631,7 +631,10 @@ function diffParts(stored, current, storedDigests = {}, currentDigests = {}) {
     }
     // Both sides are in the stored form, so a difference of one space, one attribute or one element is a difference.
     if (before !== after) {
-      for (const change of diffXml(before, after)) changes.push({ part, ...change })
+      const found = diffXml(before, after)
+      for (const change of found) changes.push({ part, ...change })
+      // A difference outside the elements, such as the declaration, is a difference all the same.
+      if (found.length === 0) changes.push({ part, element: '(outside the elements)', attribute: null })
       const { rows, omitted: dropped } = changedLines(before, after)
       if (rows.length > 0) diffs.push({ part, modified: rows, omitted: dropped })
       continue

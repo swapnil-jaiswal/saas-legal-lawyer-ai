@@ -733,3 +733,32 @@ describe('an invisible character inside a word hides nothing', () => {
     expect(gateOf(`A plain wo${mark}rd.`).canExport).toBe(true)
   })
 })
+
+describe('every text the file prints is read, whatever the template prints', () => {
+  const cite = ['(2031)', '4', 'SCC', '777'].join(' ')
+  const deponent = { id: 'p-9', role: 'deponent', name: '[[RESPONDENT_2]]', aliases: [], description: '' } as unknown as MatterBodyV1['parties'][number]
+  it('the deponent of the register when the detail is there but empty', () => {
+    for (const typed of ['', '   ']) {
+      const base = matter(requiredSections())
+      const g = exportGate(input({ matter: { ...base, parties: [...base.parties, deponent],
+        caseDetails: { ...base.caseDetails, deponent: typed } } }))
+      expect(item(g, 'token_unknown')?.status).toBe('block')
+    }
+  })
+  it('the date of an annexure', () => {
+    const base = matter(requiredSections())
+    const annexures = [{ id: 'a-9', label: 'Annexure No. 1', description: 'Order', date: cite, attached: true, scanned: false }]
+    expect(item(exportGate(input({ matter: { ...base, annexures } })), 'citations')?.status).toBe('block')
+  })
+  it('the names of the parties in a stay title that asks for them, and only then', () => {
+    const base = matter({ ...requiredSections(), stay_application: section('stay_application', [para('s-1', null)]),
+      stay_affidavit: section('stay_affidavit', [para('s-2', 'personal_knowledge')]) })
+    const petitioner = { ...deponent, id: 'p-8', role: 'petitioner', name: '[[RESPONDENT_2]]' } as MatterBodyV1['parties'][number]
+    const named = { ...base, parties: [petitioner] }
+    const title = (line: string): CourtTemplateV1 => ({ ...template,
+      parts: { stayTitle: { heading: null, lines: [line], align: 'center' } } } as unknown as CourtTemplateV1)
+    const status = (line: string) => item(exportGate(input({ matter: named, documentId: 'stay', template: title(line) })), 'token_unknown')?.status
+    expect(status('{{petitioners}}')).toBe('block')
+    expect(status('{{court}}')).not.toBe('block')
+  })
+})

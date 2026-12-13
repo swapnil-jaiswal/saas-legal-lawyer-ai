@@ -382,7 +382,8 @@ describe('a correct part in every spelling the standard allows, and the damage X
   // op-14b minor 2: Word offers "Strict Open XML Document" under Save As, and every address in the part then takes
   // the ISO/IEC 29500 strict spelling. The elements and the words are the same, so the part is read the same way.
   it('reads a Strict Open XML part, naming the main part and the relationships by their strict addresses', async () => {
-    for (const preamble of ['', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>']) {
+    for (const preamble of ['', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>']) {
       const xml = `${preamble}<w:document xmlns:w="${STRICT_WML}" xmlns:r="${STRICT_REL}">`
         + parts('<w:p><w:r><w:t xml:space="preserve">Strict wording</w:t></w:r></w:p>')
         + '</w:document>'
@@ -393,6 +394,18 @@ describe('a correct part in every spelling the standard allows, and the damage X
     // The strict address is the WordprocessingML one; another address with the same shape is still not ours.
     const near = `<w:document xmlns:w="http://purl.oclc.org/ooxml/wordprocessingml/2006/main">${parts(words)}</w:document>`
     expect((await readDocx(near)).messageKey).toBe('unreadable')
+  })
+
+  it('refuses UTF-16 bytes that hold half a character', async () => {
+    const xml = `<w:document xmlns:w="${STRICT_WML}">${parts('<w:p><w:r><w:t>Zorvan X</w:t></w:r></w:p>')}</w:document>`
+    const bytes = (text: string): Uint8Array => {
+      const out = new Uint8Array(2 + text.length * 2)
+      out.set([0xff, 0xfe])
+      for (let i = 0; i < text.length; i += 1) out.set([text.charCodeAt(i) & 0xff, text.charCodeAt(i) >> 8], 2 + i * 2)
+      return out
+    }
+    expect((await readBytes(bytes(xml))).messageKey).toBe('imported')
+    expect((await readBytes(bytes(xml.replace('X', '\uD800')))).messageKey).toBe('unreadable')
   })
 
   it('reads a part in a markup-compatibility choice written with the strict addresses', async () => {
