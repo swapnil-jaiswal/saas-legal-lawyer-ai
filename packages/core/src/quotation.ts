@@ -286,9 +286,9 @@ function splitSegments(quote: string): QuoteSegment[] {
     const match = ELLIPSIS_PATTERN.exec(quote)
     const slice = quote.slice(from, match ? match.index : quote.length)
     const text = slice.trim()
-    // A piece without a letter or a digit quotes nothing: dots alone are never an exact quotation.
-    if (/[\p{L}\p{N}]/u.test(text)) segments.push({ text, startInQuote: from + (slice.length - slice.trimStart().length) })
-    if (!match) return segments
+    if (/[^.\s]/u.test(text)) segments.push({ text, startInQuote: from + (slice.length - slice.trimStart().length) })
+    // Without a letter or a digit nothing is quoted: dots alone are never an exact quotation.
+    if (!match) return segments.some((segment) => /[\p{L}\p{N}]/u.test(segment.text)) ? segments : []
     from = match.index + match[0].length
   }
 }

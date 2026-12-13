@@ -300,11 +300,12 @@ describe('a damaged or hostile document part gives no text, never half of it', (
 
 describe('extractImportText: characters nobody can see', () => {
   const none: UnzipEntryFn = async () => null
-  const unseen = 'One\u0000two\u0001\u0007\u000b\u001b\u007f￾ three\tfour नाम ‍–'
+  const unseen = 'One\u0000two\u0001\u0080\u009b\u0007\u000b\u001b\u007f￾ three\tfour नाम ‍–'
   const seen = 'Onetwo three\tfour नाम ‍–'
 
   it('are dropped from pasted text and from a text file, and nothing else is', async () => {
     expect((await extractImportText(paste(unseen), { unzip: none })).text).toBe(seen)
+    expect((await extractImportText(paste('One\u0085two'), { unzip: none })).text).toBe('One\ntwo')
     expect((await extractImportText(file('a.txt', enc(unseen)), { unzip: none })).text).toBe(seen)
   })
 

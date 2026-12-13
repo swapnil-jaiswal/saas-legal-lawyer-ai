@@ -281,5 +281,7 @@ describe('compareQuotation: a quotation of dots', () => {
     expect(compareQuotation('...the officer stated that', source).exact).toBe(false)
     expect(compareQuotation('the officer recorded... the petitioner had failed.', source).exact).toBe(false)
     expect(compareQuotation('...the officer recorded that...', source).exact).toBe(true)
+    expect(compareQuotation('the officer recorded ... ; ... had failed', source).exact).toBe(false)
+    expect(compareQuotation('the officer recorded ... . ... had failed', source).exact).toBe(true)
   })
 })

@@ -68,12 +68,13 @@ const decodeTextFile = (bytes: Uint8Array): string => {
 
 // Characters no document may hold: they cannot be seen, and they would travel with the text.
 // eslint-disable-next-line no-control-regex
-const UNSEEN = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\ufffe\uffff]/g;
+const UNSEEN = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\ufffe\uffff]/g;
 
 // One CRLF form only, and no leading byte order mark, whatever the source was.
 const visibleText = (raw: string): string => {
   const text = raw.length > 0 && raw.charCodeAt(0) === BOM_CODE ? raw.slice(1) : raw;
-  return text.replace(/\r\n?/g, '\n').replace(UNSEEN, '');
+  // U+0085 is the line end of some old systems.
+  return text.replace(/\r\n?|\u0085/g, '\n').replace(UNSEEN, '');
 };
 
 const countParagraphs = (text: string): number =>
