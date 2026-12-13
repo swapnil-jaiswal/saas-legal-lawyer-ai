@@ -146,6 +146,12 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
     onSaved?.(record);
   }, [onSaved]);
 
+  /** Takes a record saved elsewhere on screen. Other words are another version: a late answer is not put under them. */
+  const takeOther = useCallback((record: DraftRecord): void => {
+    if (!sameBody(record.body, bodyOf(matterRef.current))) lineRef.current = `${lineRef.current}+`;
+    adopt(record);
+  }, [adopt]);
+
   const write = useCallback(async (): Promise<boolean> => {
     // An unreadable draft cannot be typed into, so there is nothing to store. Nothing is ever written over it.
     if (unreadableRef.current) return !pendingRef.current;
@@ -170,11 +176,12 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
     /**
      * Keeps the words on screen in a draft of their own and answers it only when the STORE holds exactly them: what
      * this tab remembers of a copy proves nothing, because another tab may have changed or deleted it meanwhile. Such
-     * a copy is left alone and a new one is made. `alongside` runs before the last look, and nothing waits between
-     * that look and the answer, so the caller may take other words on screen at once. Null: it could not be stored;
+     * a copy is left alone and a new one is made. `alongside` runs before the last look; `take` runs in the same turn
+     * as that look, so nothing can be typed or answered between it and the new words on screen. Null: it could not be stored;
      * the record that was already saved is never touched here.
      */
-    const keepEditorVersion = async (from: DraftRecord, alongside: () => Promise<void>): Promise<DraftRecord | null> => {
+    const keepEditorVersion = async (from: DraftRecord, alongside: () => Promise<void>,
+      take: (kept: DraftRecord) => void): Promise<DraftRecord | null> => {
       try {
         let copy = copiedRef.current;
         if (copy !== null && !sameBody(copy.body, bodyOf(matterRef.current))) copy = null;
@@ -193,7 +200,10 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
           }
           copy = stored;
           copiedRef.current = stored;
-          if (sameBody(stored.body, bodyOf(matterRef.current))) return stored;
+          if (sameBody(stored.body, bodyOf(matterRef.current))) {
+            take(stored);
+            return stored;
+          }
         }
         return null;
       } catch {
@@ -255,7 +265,13 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
         if (fresh === null || fresh.meta.deleted) {
           // A tombstone, or no record at all: nothing here may be written over a deleted draft, and the text on
           // screen must not die with it. It is kept as one new draft, and the editor goes on with that copy.
-          const kept = await keepEditorVersion(fresh ?? base, async () => undefined);
+          const kept = await keepEditorVersion(fresh ?? base, async () => undefined, (copy) => {
+            // The same words go on under another id, so a late answer still belongs to them.
+            adopt(copy);
+            setMovedToCopy(true);
+            setNotice(DRAFT_GONE);
+            pendingRef.current = false;
+          });
           if (kept === null) {
             // The copy could not be written: nothing was overwritten, the text on screen stays pending and the
             // workspace keeps itself open.
@@ -263,11 +279,6 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
             pendingRef.current = true;
             return false;
           }
-          // The same words go on under another id, so a late answer still belongs to them.
-          adopt(kept);
-          setMovedToCopy(true);
-          setNotice(DRAFT_GONE);
-          pendingRef.current = false;
           continue;
         }
 
@@ -275,26 +286,31 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
           // A body this build cannot read was stored elsewhere. It is left exactly as it is and the form closes
           // to editing, rather than being replaced by this editor's older body. Words that are not stored anywhere
           // yet are kept in a draft of their own first; while that fails, the editor stays open with them.
-          if (!sameBody(bodyOf(matterRef.current), base.body)) {
-            const kept = await keepEditorVersion(base, async () => undefined);
+          const close = (): void => {
+            pendingRef.current = false;
+            unreadableRef.current = true;
+            setUnreadable(true);
+            setNotice(AUTOSAVE_UNREADABLE);
+          };
+          if (sameBody(bodyOf(matterRef.current), base.body)) close();
+          else {
+            const kept = await keepEditorVersion(base, async () => undefined, (copy) => {
+              linesRef.current.set(lineRef.current, copy.meta.id);
+              setConflictCopyId(copy.meta.id);
+              close();
+            });
             if (kept === null) {
               setNotice(AUTOSAVE_COPY_FAILED);
               pendingRef.current = true;
               return false;
             }
-            linesRef.current.set(lineRef.current, kept.meta.id);
-            setConflictCopyId(kept.meta.id);
           }
-          pendingRef.current = false;
-          unreadableRef.current = true;
-          setUnreadable(true);
-          setNotice(AUTOSAVE_UNREADABLE);
           return false;
         }
 
         const plan = planRefusedSave({ base, fresh, screen: bodyOf(matterRef.current) });
         if (plan.action === 'adopt') {
-          adopt(fresh);
+          takeOther(fresh);
           setNotice(null);
           pendingRef.current = false;
           continue;
@@ -314,6 +330,14 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
         const kept = await keepEditorVersion(fresh, async () => {
           const again = await store.get(targetId);
           if (again !== null && !again.meta.deleted && readMatter(again.body).ok) current = again;
+        }, (copy) => {
+          setConflictCopyId(copy.meta.id);
+          // From here the screen shows words another editor wrote: what was asked for the old ones belongs to the copy.
+          linesRef.current.set(lineRef.current, copy.meta.id);
+          lineRef.current = `${lineRef.current}+`;
+          adopt(current);
+          setNotice(null);
+          pendingRef.current = false;
         });
         if (kept === null) {
           // fresh is untouched, the text on screen stays pending and the editor stays open.
@@ -321,19 +345,12 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
           pendingRef.current = true;
           return false;
         }
-        setConflictCopyId(kept.meta.id);
-        // From here the screen shows words another editor wrote: what was asked for the old ones belongs to the copy.
-        linesRef.current.set(lineRef.current, kept.meta.id);
-        lineRef.current = `${lineRef.current}+`;
-        adopt(current);
-        setNotice(null);
-        pendingRef.current = false;
       }
       return !pendingRef.current;
     } finally {
       setSaving(false);
     }
-  }, [store, deviceId, now, newId, onSaved, adopt]);
+  }, [store, deviceId, now, newId, onSaved, adopt, takeOther]);
 
   const flush = useCallback((): Promise<boolean> => {
     clearTimers();
@@ -407,8 +424,8 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
       setNotice(AUTOSAVE_UNREADABLE);
       return;
     }
-    adopt(record);
-  }, [flush, store, adopt, schedule]);
+    takeOther(record);
+  }, [flush, store, takeOther, schedule]);
 
   // Flush on blur, on tab hide, on unload and when the workspace leaves.
   useEffect(() => {

@@ -609,3 +609,26 @@ describe('findCitations: the report is still found, a volume or not, whatever th
     expect(stripUnlisted(text, [], []).blocking).toBe(1)
   })
 })
+
+describe('a citation is found where advocates really write it', () => {
+  const cite = (...parts: string[]): string => parts.join(' ')
+  it.each([
+    ['after a case number and its year', `Civil Appeal No. 5 of 2031 ${cite('(2031)', '4', 'SCC', '777')} holds so.`],
+    ['after a bare year with a neutral form', `Writ Petition No. 12 of 2030 ${cite('2030', 'INSC', '45')} holds so.`],
+    ['after a bare year and a square bracket', `decided in 2031 ${cite('[2031]', '4', 'SCR', '77')}`],
+    ['in full-width digits', cite('(\uFF12\uFF10\uFF13\uFF11)', '\uFF14', 'SCC', '\uFF17\uFF17')],
+    ['in Devanagari digits', cite('(\u0968\u0966\u0969\u0967)', '\u096A', 'SCC', '\u096D\u096D')],
+    ['a tax report that lost its volume', `In an earlier decision, ${cite('(2025)', 'ITR', '287')}, the Court held so.`],
+  ])('%s', (_what, text) => {
+    expect(stripUnlisted(text, [], []).blocking).toBe(1)
+  })
+  it('the year of a case number is not taken into the citation that follows it', () => {
+    const text = `Writ Petition No. 12 of 2030 ${cite('2030', 'INSC', '45')} holds so.`
+    expect(findCitations(text).map((found) => found.text)).toEqual([cite('2030', 'INSC', '45')])
+  })
+  it('a tax return form stays a form', () => {
+    for (const n of [1, 2, 3, 4, 5, 6, 7]) {
+      expect(stripUnlisted(`For the year (2025) ITR ${n} was filed.`, [], []).blocking).toBe(0)
+    }
+  })
+})

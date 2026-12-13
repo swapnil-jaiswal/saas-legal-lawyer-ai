@@ -217,3 +217,54 @@ describe('in any order of typing, saving, other tabs and failures', () => {
     }
   }, 30_000);
 });
+
+describe('nothing fits between the last look at a copy and the new words on screen', () => {
+  it.each(Array.from({ length: 16 }, (_, turns) => turns))('words that arrive %i turns after the last look are stored', async (turns) => {
+    const opening = record({}, body('start'));
+    const fake = fakeStore([opening]);
+    let h: ReturnType<typeof mount> | null = null;
+    let done = false;
+    const store: DraftStore = { ...fake.store, get: (id) => {
+      const answer = fake.store.get(id);
+      if (id === 'copy-1' && !done) {
+        done = true;
+        void (async () => {
+          await answer;
+          for (let i = 0; i < turns; i += 1) await Promise.resolve();
+          h?.result.current.editWith((now) => ({ ...now, bareFacts: `${now.bareFacts} WORDX` }));
+        })();
+      }
+      return answer;
+    } };
+    h = mount(store, opening);
+    expect(await conflict(fake, h, 'mine', 'theirs')).toBe(true);
+    await act(async () => { await h?.result.current.flush(); });
+    expect(live(fake).some((text) => text.includes('WORDX'))).toBe(true);
+    expect(live(fake).some((text) => text.startsWith('mine'))).toBe(true);
+  });
+});
+
+describe('a late answer after the typing was taken back', () => {
+  it('is not put under words another tab wrote', async () => {
+    const opening = record({}, body('refuse the licence'));
+    const fake = fakeStore([opening]);
+    let held: (() => void) | null = null;
+    const store: DraftStore = { ...fake.store, replaceIf: async (id, versions, next) => {
+      await new Promise<void>((go) => { held = go; });
+      return fake.store.replaceIf(id, versions, next);
+    } };
+    const h = mount(store, opening);
+    const line = h.result.current.currentLine();
+    act(() => h.result.current.edit(matterOf('refuse the licence, typed')));
+    let saving: Promise<boolean> | null = null;
+    await act(async () => { saving = h.result.current.flush(); await Promise.resolve(); await Promise.resolve(); });
+    elsewhere(fake, 'd1', 'reduce the fee');
+    act(() => h.result.current.edit(matterOf('refuse the licence')));
+    await act(async () => { held?.(); await saving; });
+    expect(h.result.current.matter.bareFacts).toBe('reduce the fee');
+    let where = '';
+    await act(async () => { where = await h.result.current.editLine(line, (m) => ({ ...m, bareFacts: `${m.bareFacts} + answer` })); });
+    expect(where).toBe('gone');
+    expect(live(fake).some((text) => text.includes('answer'))).toBe(false);
+  });
+});

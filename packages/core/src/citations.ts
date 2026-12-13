@@ -41,8 +41,10 @@ const REPORTER_ABB = '[A-Z][A-Za-z.&]{0,11}'
 const BRACKET_PART = '\\(' + SPACE + '*[A-Za-z0-9&]{1,4}' + SPACE + '*\\)'
 
 // A year, bare or in round or square brackets, with or without a space inside them or after them. A bare year may
-// not be the leading digits of a longer number.
-const YEAR_PART = '(?:[\\[(]' + SPACE + '*' + YEAR_TOKEN + SPACE + '*[\\])]|' + YEAR_TOKEN + '(?![\\d]))'
+// not be the leading digits of a longer number, and it may not stand before another year: "Civil Appeal No. 5 of 2031
+// (2031) 4 ..." holds the year of a case number and then a citation of its own.
+const YEAR_PART = '(?:[\\[(]' + SPACE + '*' + YEAR_TOKEN + SPACE + '*[\\])]|' + YEAR_TOKEN + '(?![\\d])(?!' + SPACE + '*[\\[(]?'
+  + SPACE + '*' + YEAR_TOKEN + '(?![\\d])))'
 
 // An optional volume: a bare number or a bracketed one, with or without a space after the closing bracket of the
 // year, as in a year in round brackets written straight against its volume.
@@ -186,14 +188,16 @@ const openingOf = (run: string): { volume: string | null; reporter: string } => 
 // without one ("ITR 2", "ITR 7") and a reporter with one ("(2025) 3 ITR 2").
 const TAX_YEAR_BEFORE = /(?:\b(?:assessment|financial|accounting|previous|tax)\s+years?|\b[AF]\.?\s?Y\.?)\s*[:,-]?\s*$/iu
 const ITR_KEYS: ReadonlySet<string> = keysOf(['ITR'])
+const RETURN_FORM = /[ \t\u00A0][1-7]$/
 
 const isCitationRun = (run: string, before: string): boolean => {
   if (hasCertainToken(run)) return true
   if (hasAmbiguousToken(run)) {
     const opening = openingOf(run)
     if (opening.volume === null) {
-      // The reporter ITR without a volume is the form number of a return, never a report.
-      if (hasTokenIn(opening.reporter, ITR_KEYS)) return false
+      // ITR without a volume and with one of the numbers a return form carries is that form, never a report. Any other
+      // number is a report that lost its volume, so it is still named to the advocate.
+      if (hasTokenIn(opening.reporter, ITR_KEYS) && RETURN_FORM.test(run)) return false
       if (TAX_YEAR_BEFORE.test(before.slice(-40))) return false
     }
     return bracketedYear(run) || bracketedVolumeAfterYear(run)
@@ -274,24 +278,33 @@ const wholeWordAt = (haystack: string, needle: string): boolean => {
 
 // ---- findCitations -----------------------------------------------------------
 
-export const findCitations = (text: string): CitationMatch[] => {
-  if (typeof text !== 'string' || text.length === 0) return []
+// The same text with every full-width sign and every Devanagari digit as its plain form. One character stands for one
+// character, so a place found in the plain text is the same place in the text itself.
+const plainDigits = (text: string): string => text
+  .replace(/[\uFF01-\uFF5E]/g, (sign) => String.fromCharCode(sign.charCodeAt(0) - 0xFEE0))
+  .replace(/[\u0966-\u096F]/g, (digit) => String(digit.charCodeAt(0) - 0x0966))
+
+export const findCitations = (source: string): CitationMatch[] => {
+  if (typeof source !== 'string' || source.length === 0) return []
+  const text = plainDigits(source)
   const skip = markerSpans(text)
   const found: RawSpan[] = []
-  for (const source of citationSources()) {
-    const pattern = new RegExp(source.source, 'g')
+  for (const kind of citationSources()) {
+    const pattern = new RegExp(kind.source, 'g')
     let match: RegExpExecArray | null = pattern.exec(text)
     while (match !== null) {
       if (match[0].length === 0) {
         pattern.lastIndex += 1
       } else {
         const span: RawSpan = { start: match.index, end: match.index + match[0].length }
-        if (!overlapsAny(span, skip) && (!source.needsKnownReporter || isCitationRun(match[0], text.slice(0, match.index)))) found.push(span)
+        if (!overlapsAny(span, skip) && (!kind.needsKnownReporter || isCitationRun(match[0], text.slice(0, match.index)))) found.push(span)
+        // A run that is no citation may still hold the start of one, so the search goes on inside it.
+        else pattern.lastIndex = match.index + 1
       }
       match = pattern.exec(text)
     }
   }
-  return mergeSpans(found).map((span) => ({ text: text.slice(span.start, span.end), start: span.start, end: span.end }))
+  return mergeSpans(found).map((span) => ({ text: source.slice(span.start, span.end), start: span.start, end: span.end }))
 }
 
 // ---- resolveAuthorities -------------------------------------------------------
@@ -406,7 +419,7 @@ export const normalizeCitation = (c: string): string => {
 }
 
 // For comparing only: capitals never make another citation, so SCC OnLine and SCC ONLINE are one reporter.
-const citationKey = (c: string): string => normalizeCitation(c).replace(/[a-z]/g, (letter) => letter.toUpperCase())
+const citationKey = (c: string): string => normalizeCitation(plainDigits(c)).replace(/[a-z]/g, (letter) => letter.toUpperCase())
 
 // removed: unlisted citations replaced by [citation removed]. unmarked: listed citations left standing in plain text,
 // which no confirmation can cover. blocking = removed + unmarked, and that total is what downloadGate takes as

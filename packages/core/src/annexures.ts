@@ -22,7 +22,13 @@ const escapeRegex = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$
 const labelWords = (label: string): string[] =>
   asRead(label).trim().toLowerCase().split(' ').filter((word) => word !== '')
 
-const ANY_SPACE = '[\\s\\u0085\\u180E]+'
+// The gap between two words of a label. It may be missing after a full stop and before a digit ("Annexure No.1"), and
+// nowhere else, so a letter label is never read out of a longer word.
+const GAP = '(?:[\\s\\u0085\\u180E]+|(?<=\\.)|(?=\\d))'
+// One spelling for every way a label is written: no white space, no full stop and no hyphen.
+const labelKey = (text: string): string => text.replace(/[\s\u0085\u180E.-]+/g, '')
+// A word of a label as it may be written: its full stop and its hyphen may be left out.
+const wordPattern = (word: string): string => escapeRegex(word).replace(/\\\./g, '\\.?').replace(/-/g, '-?')
 const BEFORE_LABEL = '(?<![\\w])'
 // A label sits in a text only as a whole: number 1 is never read out of number 11, out of "1A", out of "1/2" or of "1.2".
 const AFTER_LABEL = '(?![\\w]|[-./][\\w])'
@@ -37,10 +43,10 @@ const labelScan = (labelOf: (n: number) => string): LabelScan | null => {
   for (let n = 1; n <= LABEL_SCAN_TO; n += 1) {
     const parts = labelWords(labelOf(n))
     if (parts.length === 0) continue
-    const read = parts.join(' ')
-    if (labelOfText.has(read)) continue
+    const read = labelKey(parts.join(''))
+    if (read === '' || labelOfText.has(read)) continue
     labelOfText.set(read, labelOf(n))
-    forms.push({ length: parts.join('').length, pattern: parts.map(escapeRegex).join(ANY_SPACE) })
+    forms.push({ length: parts.join('').length, pattern: parts.map(wordPattern).join(GAP) })
   }
   if (forms.length === 0) return null
   forms.sort((a, b) => b.length - a.length)
@@ -53,6 +59,7 @@ const labelScan = (labelOf: (n: number) => string): LabelScan | null => {
 interface ListScan { head: RegExp; item: RegExp; full: ReadonlyMap<string, number>; bare: ReadonlyMap<string, number>;
   labelOf: (n: number) => string }
 
+const NUMBER_WORD = /^nos?\.?$/
 const LIST_JOIN = /^\s*(,\s*(?:and|or|&)|,|&|and(?=\s)|or(?=\s)|to(?=\s)|-|\u2013|\u2014)\s*/u
 
 const listScan = (labelOf: (n: number) => string): ListScan | null => {
@@ -70,12 +77,18 @@ const listScan = (labelOf: (n: number) => string): ListScan | null => {
   for (let n = 1; n <= LABEL_SCAN_TO; n += 1) {
     const tail = labelWords(labelOf(n)).at(-1) ?? ''
     if (!full.has(tail)) full.set(tail, n)
+    const closed = tail.replace(/-/g, '')
+    if (!full.has(closed)) full.set(closed, n)
     if (!bare.has(tail.slice(shared))) bare.set(tail.slice(shared), n)
   }
   const word = (w: string): string => `${escapeRegex(w.replace(/\.$/, ''))}(s?)\\.?`
+  // "No." may be written or left out before a number in digits, whatever the template prints.
+  const named = before.filter((w) => !NUMBER_WORD.test(w))
+  const numbered = /\d/.test(first) && named.length > 0
+  const heads = numbered ? `${named.map(word).join(GAP)}${GAP}(?:no(s?)\\.?${GAP})?` : `${before.map(word).join(GAP)}${GAP}`
   const last = escapeRegex((before.at(-1) ?? '').replace(/\.$/, ''))
-  return { head: new RegExp(`${BEFORE_LABEL}${before.map(word).join(ANY_SPACE)}${ANY_SPACE}`, 'g'),
-    item: new RegExp(`^(?:${last}s?\\.?\\s+)?([^\\s,;:&()\u2013\u2014]+)`, 'u'), full, bare, labelOf }
+  return { head: new RegExp(`${BEFORE_LABEL}${heads}`, 'g'),
+    item: new RegExp(`^(?:(?:${last}|${numbered ? 'no' : last})s?\\.?${GAP})?([^\\s,;:&()\u2013\u2014]+)`, 'u'), full, bare, labelOf }
 }
 
 const listedLabels = (read: string, scan: ListScan): string[] => {
@@ -114,10 +127,10 @@ const listedLabels = (read: string, scan: ListScan): string[] => {
 const labelsIn = (text: string, scan: LabelScan): string[] => {
   const found = new Set<string>()
   for (const reading of readings(text)) {
-    const read = reading.toLowerCase()
+    const read = reading.toLowerCase().replace(/[\u2010\u2011]/g, '-')
     scan.matcher.lastIndex = 0
     for (const match of read.matchAll(scan.matcher)) {
-      const label = scan.labelOfText.get(match[0])
+      const label = scan.labelOfText.get(labelKey(match[0]))
       if (label !== undefined) found.add(label)
     }
     if (scan.lists !== null) for (const label of listedLabels(read, scan.lists)) found.add(label)

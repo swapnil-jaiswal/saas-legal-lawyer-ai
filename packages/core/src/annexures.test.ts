@@ -637,3 +637,40 @@ describe('several annexures named at once', () => {
     expect(numbers(pattern, text)).toEqual([...wanted])
   })
 })
+
+describe('an annexure number is read however advocates write it', () => {
+  const numbers = (pattern: string, text: string): number[] => {
+    const labelOf = (n: number): string => pattern.replace('{n}', String(n))
+    const m = { kind: 'matter', version: 1, entryMode: 'full_form', impugnedOrder: null, bareFacts: text, reliefSought: '',
+      stay: { sought: false, interimRelief: '' }, parties: [], facts: [], chronology: [], annexures: [], interview: [],
+      sections: {}, questions: [], earlierProceedingRefs: [], authorities: [], confirmations: [] } as unknown as MatterBodyV1
+    const labels = annexureReferences(m, labelOf).map((row) => row.label)
+    return Array.from({ length: 30 }, (_, at) => at + 1).filter((n) => labels.includes(labelOf(n)))
+  }
+  it.each([
+    ['Annexure No. {n}', 'the order (Annexure No.1).', [1]],
+    ['Annexure No. {n}', 'the order (ANNEXURE NO.12).', [12]],
+    ['Annexure No. {n}', 'See Annexure Nos.1 and 3.', [1, 3]],
+    ['Annexure No. {n}', 'See Annexure No.1 and No.3.', [1, 3]],
+    ['Annexure No. {n}', 'See Annexure No 2.', [2]],
+    ['Annexure No. {n}', 'See Annexure 2.', [2]],
+    ['Annexure No. {n}', 'Annexures 1, 2 and 4 are filed.', [1, 2, 4]],
+    ['Annexure No. {n}', 'Annexures 1 to 3 are filed.', [1, 2, 3]],
+    ['Annexure No. {n}', 'The annexures are 3 in number.', []],
+    ['Annexure No. {n}', 'See Annexure No.1A and Annexure No.1.2.', []],
+    ['Annexure {n}', 'See Annexure No.2.', [2]],
+    ['Annexure P-{n}', 'See Annexure P1.', [1]],
+    ['Annexure P-{n}', 'See Annexure P\u20111 and P\u20113.', [1, 3]],
+    ['Annexure P-{n}', 'See Annexure No. P-2.', [2]],
+  ] as const)('%s: %s', (pattern, text, wanted) => {
+    expect(numbers(pattern, text)).toEqual([...wanted])
+  })
+  it('a letter style is not read out of the plural word', () => {
+    const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+    const labelOf = (n: number): string => `Annexure ${letters[(n - 1) % 26] ?? ''}${n > 26 ? String(n) : ''}`
+    const m = { kind: 'matter', version: 1, entryMode: 'full_form', impugnedOrder: null, bareFacts: 'The annexures follow. See Annexure B.',
+      reliefSought: '', stay: { sought: false, interimRelief: '' }, parties: [], facts: [], chronology: [], annexures: [], interview: [],
+      sections: {}, questions: [], earlierProceedingRefs: [], authorities: [], confirmations: [] } as unknown as MatterBodyV1
+    expect(annexureReferences(m, labelOf).map((row) => row.label)).toEqual(['Annexure B'])
+  })
+})
