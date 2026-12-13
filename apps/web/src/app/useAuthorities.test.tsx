@@ -136,9 +136,24 @@ describe('useAuthorities: a passage whose text changed (point 1)', () => {
     await act(async () => { await h.result.current.runChecksNow(); });
     await waitFor(() => expect(h.result.current.states.get(KEY)).toBe('lapsed'));
     expect(h.result.current.passageText(KEY)).toBe(CHANGED);
+    // The row the run returned lands after its own hash pass: wait for that row, never for a moment in between.
+    await waitFor(() => expect(h.result.current.checks[0]?.identity).toBe('found'));
     expect(h.result.current.checks[0]?.passageStatus).toBe('changed');
     expect(h.result.current.gate.allowed).toBe(false);
     expect(h.result.current.gate.blocking).toContainEqual({ key: KEY, reason: 'lapsed' });
+  });
+
+  it('says changed as soon as the read finds it changed, before any run has a row', async () => {
+    const m = matter(paragraphText, SLICE);
+    m.authorities[0]!.passages[0]!.sha256 = await hex(SLICE);
+    m.confirmations = [await confirmationFor(SLICE)];
+    // No run is made: the row on screen is the snapshot's own, which has to say what the read found.
+    const h = await setup({ matter: m, doc: docOk(CHANGED), active: true });
+    await waitFor(() => expect(h.result.current.states.get(KEY)).toBe('lapsed'));
+    expect(h.result.current.checks[0]?.identity).toBe('not_checked');
+    expect(h.result.current.checks[0]?.passageStatus).toBe('changed');
+    expect(h.result.current.gate.allowed).toBe(false);
+    expect(h.result.current.gate.blocking.map((entry) => entry.key)).toContain(KEY);
   });
 
   it('keeps a confirmation current when the text it reads again is unchanged', async () => {
@@ -391,6 +406,10 @@ describe('useAuthorities: a free run keeps what was paid for (point 3)', () => {
       : rowsFor(input.matter, { support: 'not_checked', supportOutcome: 'not_run', supportReason: null })));
     const h = await setup({ matter: m, runChecksFn: runner as unknown as RunChecks, active: true });
     await waitFor(() => expect(h.result.current.passagesLoaded).toBe(true));
+    // Opening the tab starts its own free run, and a press made while a check runs is refused: wait for that run to
+    // be over before pressing, so the paid answer is a fact about the press and not about the processor's speed.
+    await waitFor(() => expect(runner).toHaveBeenCalledWith(expect.objectContaining({ support: false }), expect.anything()));
+    await waitFor(() => expect(h.result.current.checksBusy).toBe(false));
     await act(async () => { await h.result.current.checkSupport(KEY); });
     await waitFor(() => expect(h.result.current.checks[0]?.support).toBe('supported'));
 
