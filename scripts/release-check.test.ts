@@ -590,8 +590,13 @@ describe('the stored digest of a part', () => {
   it('keeps the readable copy of the required set as it stands under --update', async () => {
     const listFile = join(realSamples, 'required-samples.txt')
     const before = readFileSync(listFile, 'utf8')
-    expect((await runReleaseCheck({ build: realBuild, template: realTemplate, samples: realSamples, expected: realExpected, update: true })).ok).toBe(true)
+    // Into a folder of the test's own: a test never writes over the stored copies it is there to protect.
+    const copy = join(dir, 'updated-expected')
+    cpSync(realExpected, copy, { recursive: true })
+    const stored = readFileSync(join(realExpected, 'clean', 'sha256.txt'), 'utf8')
+    expect((await runReleaseCheck({ build: realBuild, template: realTemplate, samples: realSamples, expected: copy, update: true })).ok).toBe(true)
     expect(readFileSync(listFile, 'utf8')).toBe(before)
+    expect(readFileSync(join(realExpected, 'clean', 'sha256.txt'), 'utf8')).toBe(stored)
   }, 120_000)
 })
 

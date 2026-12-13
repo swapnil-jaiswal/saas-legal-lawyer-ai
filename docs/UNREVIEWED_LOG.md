@@ -17,5 +17,8 @@ Pull requests that merged with two of the three reviews, because the third revie
 | 2026-12-13 | 8: matter workspace (stages 2 and 3) | 482f2b7..9692383 | ccc87a1 |
 | 2026-12-13 | 12: Word file, import, annexure check and safe releases (stages 4 and 5) | ccc87a1..0f360ad | 314f962 |
 | 2026-12-13 | 13: hostile tests, phone and keyboard tests, guide | 314f962..47d0db3 | caf5e67 |
+| 2026-12-13 | 14: fixes of the combined review, last round before version 1 | caf5e67..4ac047b | d5f4c8a |
 
-The combined review of pull requests 7, 8 and 12 ran on 2026-12-13 at 0f360ad, in three parts. It asked for changes in all three parts (18 findings). The fixes are in the pull request `sol-fixes`, and the same reviewer checks them there, together with pull request 13. Until that review approves, nothing is released.
+The combined review of pull requests 7, 8 and 12 ran on 2026-12-13 at 0f360ad, in three parts. It asked for changes in all three parts (18 findings). The fixes are in pull request 14. The same reviewer looked at the first rounds of pull request 14 and its findings were fixed there. Its last look, at 4ac047b, did not complete because its usage limit was reached. The other two reviewers approved 4ac047b.
+
+Status: third review pending for pull request 13 and for the last round of pull request 14. Version 1 was deployed on 2026-12-13 with the owner's approval, without waiting for it. Findings go into follow-up pull requests.
