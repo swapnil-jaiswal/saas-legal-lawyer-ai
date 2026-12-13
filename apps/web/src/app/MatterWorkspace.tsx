@@ -83,6 +83,7 @@ import { AnnexureCheckPanel } from '../features/export/AnnexureCheckPanel';
 import { ImportPanel } from '../features/matter/ImportPanel';
 import { allParagraphs } from './matterBody';
 import { useMatterAutosave } from './useMatterAutosave';
+import { readMatter } from './matterBody';
 import { useDrafting } from './useDrafting';
 import { useAuthorities } from './useAuthorities';
 import { useExport } from './useExport';
@@ -108,16 +109,21 @@ import type { CourtTemplateV1 } from '@arzi/core/courtFormat';
 export type WorkspaceTab = 'entry' | 'preview' | 'sections' | 'questions' | 'authorities' | 'export';
 
 /**
- * A word the advocate hid is never a party: the real parties keep their order first and the hidden words come after
- * them, each with an order number of its own. The register, the notice and the send preview are then given the real
- * parties only, and the number a party shows (its place among them) is the number the mask gives it.
+ * A word the advocate hid is never a party: the real parties keep their own order numbers, which decide their tokens,
+ * and the hidden words come after them with numbers of their own.
  */
+const highestOrder = (parties: readonly Party[]): number =>
+  parties.reduce((highest, party) => Math.max(highest, party.order), 0);
 const realFirstThenHidden = (real: readonly Party[], hidden: readonly Party[]): Party[] =>
-  [...real, ...hidden].map((party, index) => ({ ...party, order: index + 1 }));
+  [...real, ...hidden.map((party, index) => ({ ...party, order: highestOrder(real) + index + 1 }))];
 
 export interface MatterWorkspaceProps {
   draftId: string;
   store: DraftStore;
+  /** The versions of this draft as the drafts list last read them. A change means a sync stored another record. */
+  storedVersions?: string;
+  /** Told whether words typed here are not safely stored yet, or a notice about them is still on screen. */
+  onUnsaved?(unsaved: boolean): void;
   deviceId: DeviceId;
   templates: readonly CourtTemplate[];
   relayBaseUrl: string;
@@ -524,6 +530,36 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
 
   const autosave = useMatterAutosave({ store, deviceId, draftId, initial, now, newId, onSaved: patchMeta });
   const matter = autosave.matter;
+
+  // A sync can store a newer record of the draft that is open here. Names and hidden words added on the other device
+  // must be masked in the next request of this one, so when the stored register holds one this editor does not have,
+  // the stored record is taken up at once. Words typed here are written first (reload), as at any other save.
+  const { reload: takeUpStored } = autosave;
+  const { storedVersions, onUnsaved } = p;
+  const registerHere = useRef(matter.parties);
+  registerHere.current = matter.parties;
+  useEffect(() => {
+    if (storedVersions === undefined) return undefined;
+    let left = false;
+    void store.get(autosave.recordId()).then(async (record) => {
+      const read = record === null || record.meta.deleted ? null : readMatter(record.body);
+      if (left || read === null || !read.ok) return;
+      const namesOf = (parties: readonly Party[]): string[] =>
+        parties.flatMap((party) => [party.name, ...party.aliases]).map((name) => name.trim()).filter((name) => name !== '');
+      const here = new Set(namesOf(registerHere.current));
+      if (namesOf(read.matter.parties).some((name) => !here.has(name))) await takeUpStored();
+    }).catch(() => {
+      // A store that cannot be read says so at the next save.
+    });
+    return () => { left = true; };
+    // Only a change of the stored record asks this.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [storedVersions, store]);
+  const unsavedHere = autosave.unstored || autosave.saving || autosave.notice !== null;
+  useEffect(() => {
+    onUnsaved?.(unsavedHere);
+    return () => onUnsaved?.(false);
+  }, [unsavedHere, onUnsaved]);
   const template = useMemo(() => templateOf(templates, matter.templateId), [templates, matter.templateId]);
   // The named page sets of this device, and the shipped template the page values are laid over: the standard the panel
   // shows and checks against, whatever this draft has chosen.
@@ -880,10 +916,9 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   }, [matter, template, newId]);
 
   const onAddName = useCallback((name: string): void => {
-    // A name from the text joins the parties, never the hidden words. Its order number is given below with every
-    // other party's, so a stored register whose numbers are not 1..n gives no party the number of another.
+    // A name from the text joins the parties, never the hidden words, with a number past every party's own.
     const next: Party = {
-      id: newId(), role: 'other_person', order: matter.parties.length + 1, name, aliases: [], description: '',
+      id: newId(), role: 'other_person', order: highestOrder(realParties(matter.parties)) + 1, name, aliases: [], description: '',
     };
     edit({ ...matter, parties: realFirstThenHidden([...realParties(matter.parties), next], hiddenWordsOf(matter.parties)) });
   }, [edit, matter, newId]);

@@ -80,6 +80,8 @@ export interface Autosave {
   matter: MatterBodyV1;
   /** True while a write is queued or running. */
   saving: boolean;
+  /** True from a change until the newest text is stored. */
+  unstored: boolean;
   /** Why the last write did not work, else null. */
   notice: string | null;
   /** The id of a conflict copy this session made, else null. */
@@ -119,6 +121,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
   const [opened] = useState(() => readMatter(initial.body));
   const [matter, setMatter] = useState<MatterBodyV1>(() => (opened.ok ? opened.matter : emptyMatter()));
   const [saving, setSaving] = useState(false);
+  const [unstored, setUnstored] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [conflictCopyId, setConflictCopyId] = useState<string | null>(null);
   const [unreadable, setUnreadable] = useState(!opened.ok);
@@ -396,6 +399,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
       return !pendingRef.current;
     } finally {
       setSaving(false);
+      setUnstored(pendingRef.current);
     }
   }, [store, deviceId, now, newId, onSaved, adopt, takeOther]);
 
@@ -436,6 +440,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
     matterRef.current = next;
     genRef.current += 1;
     setMatter(next);
+    setUnstored(true);
     pendingRef.current = true;
     schedule();
   }, [schedule]);
@@ -534,6 +539,6 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
     return 'gone';
   }, [store, deviceId, now, editWith]);
 
-  return { matter, saving, notice, conflictCopyId, unreadable, edit, editWith, flush, reload, dismissNotice,
+  return { matter, saving, unstored, notice, conflictCopyId, unreadable, edit, editWith, flush, reload, dismissNotice,
     currentLine, editLine, recordId, movedToCopy };
 };

@@ -434,6 +434,28 @@ describe('a hidden phrase that overlaps a name', () => {
       expect(findUnmasked(mask(text, after), after), mask(text, after)).toContain('Zorvan Quillfeather')
     })
 
+  // Several hidden words can cut one name together: a tag name on both sides of it, or phrases at both its ends.
+  it.each([['Zorvan Quillfeather', ['span'], 'Zorvan <span></span>Quillfeather signed.'],
+    ['Zorvan Quillfeather Morvek', ['Zentapur Zorvan', 'Morvek Nirev'], 'Zentapur Zorvan, Quillfeather, Morvek Nirev met.'],
+    ['Zorvan Quillfeather', ['feather'], 'Then Quill-\nfeather and Zorvan Quill-\nfeather met.'],
+    ['Quillfeather', ['feather'], 'Then Quill-\nfeather met.']])(
+    'with party %j and hidden %j still refuses %j', (name, words, text) => {
+      const real = [party('a', 'petitioner', 1, name)]
+      const before = buildMaskMapFromParties(real)
+      const after = buildMaskMapFromParties([...real, ...words.map((word, i) => hidden(`h${i}`, 2 + i, word))])
+      expect(findUnmasked(mask(text, before), before)).toEqual([name])
+      expect(findUnmasked(mask(text, after), after), mask(text, after)).toContain(name)
+      expect(findUnmasked(JSON.stringify({ t: mask(text, after) }), after)).toContain(name)
+    })
+
+  it('lets a text go once no part of the name can be read', () => {
+    for (const [word, text] of [['Mirel Tandakarji House', 'He lives at Mirel Tandakarji House now.'],
+      ['Mirel, Tandakar House', 'The gate of Mirel, Tandakar House stood open.']] as const) {
+      const one = buildMaskMapFromParties([party('a', 'petitioner', 1, 'Mirel Tandakar'), hidden('h', 2, word)])
+      expect(findUnmasked(mask(text, one), one), mask(text, one)).toEqual([])
+    }
+  })
+
   it('masks every text of a request when the register holds only hidden words', () => {
     const only = buildMaskMapFromParties([hidden('h', 1, 'Zentapur school')])
     expect(maskDeep({ t: ['Fees of Zentapur school'] }, only)).toEqual({ t: ['Fees of [[PARTY_1]]'] })

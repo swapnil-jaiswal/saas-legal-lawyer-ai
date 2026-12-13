@@ -256,6 +256,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const [frontSignal, setFrontSignal] = useState(0);
   // The question that deletes the open draft. It is a question, not a step: nothing is deleted until it is answered.
   const [deleteAsking, setDeleteAsking] = useState(false);
+  // True while the open workspace holds words that are not stored yet, or a notice about them.
+  const [unsavedOpen, setUnsavedOpen] = useState(false);
 
   // What the drafts view is showing: the version 1 list of editable rows first, then the tracker and the week.
   const [draftView, setDraftView] = useState<DraftView>('list');
@@ -526,6 +528,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // Any list of drafts opens the same way: the draft comes to the front, whatever was in front before it.
   const openDraft = useCallback(
     (id: string): void => {
+      // A question asked about one draft is never left open on another.
+      setDeleteAsking(false);
       openById(id);
       bringDraftToFront();
     },
@@ -543,6 +547,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
 
   // A press on a view puts that view in front of the open draft, which is folded away and kept, not closed.
   const chooseView = useCallback((id: string): void => {
+    setDeleteAsking(false);
     setView(NAV.find((item) => item.id === id)?.id ?? 'due');
     setDraftInFront(false);
   }, []);
@@ -691,9 +696,11 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const opened = drafts.openId === null ? null : (rows.find((draft) => draft.id === drafts.openId && !draft.deleted) ?? null);
 
   // The record of the open draft, once it has been read: the page the advocate works on. While it is still being read,
-  // and after it was deleted elsewhere, this is null, so the drafts view is what shows and never an empty page.
+  // and after it was deleted elsewhere, this is null, so the drafts view is what shows and never an empty page. Words
+  // typed here that are not stored yet keep the page open after such a deletion, until they are safe.
   const openRecord =
-    opened !== null && editingRecord !== null && editingRecord.meta.id === opened.id ? editingRecord : null;
+    editingRecord !== null && editingRecord.meta.id === drafts.openId && !editingRecord.meta.deleted
+      && (opened !== null || unsavedOpen) ? editingRecord : null;
   // The page in front. A view the advocate chose is in front until a draft is opened or brought back.
   const draftShown = openRecord !== null && draftInFront;
 
@@ -733,6 +740,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         key={openRecord.meta.id}
         draftId={openRecord.meta.id}
         store={account.store}
+        {...(opened === null ? {} : { storedVersions: JSON.stringify(opened.versions) })}
+        onUnsaved={setUnsavedOpen}
         deviceId={account.deviceId}
         templates={workspace.templates}
         relayBaseUrl={workspace.relayBaseUrl}

@@ -15,6 +15,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event';
 import { DEFAULT_TEMPLATE } from '@arzi/core/template';
 import type { DraftStore, GoogleAuth } from '../contract';
+import { emptyMatter } from '@arzi/core/matterOps';
 import { App } from './App';
 import { createApprovalStore } from './approval';
 import { DEVICE, NOW, fakeAuth, fakeRelay, fakeStartSync, fakeStore, meOk, record, sessionA, sessionB } from './appFakes';
@@ -400,6 +401,50 @@ describe('deleting the open draft', () => {
     // The page stays the draft's own: the notice is about this draft.
     expect(screen.getByLabelText('Bare facts')).toBeVisible();
     expect(screen.queryByRole('heading', { name: 'Drafts' })).toBeNull();
+  });
+});
+
+// Review of version 1.5.
+describe('what another draft or another device does to the open draft', () => {
+  const school = 'Zentapur Vidyalaya';
+  const person = { id: 'p1', role: 'petitioner' as const, order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' };
+  const body = (parties: object[]): Record<string, unknown> =>
+    ({ ...emptyMatter(), parties, bareFacts: `Zorvan Quillfeather visited ${school}.` }) as unknown as Record<string, unknown>;
+
+  it('never leaves the delete question of one draft open on another', async () => {
+    const fake = fakeStore([record({ id: 'd1', title: TITLE }, {}), record({ id: 'd2', title: 'Invented rent case' }, {})]);
+    renderApp({ fake });
+    await openDraft();
+    await userEvent.click(screen.getByRole('button', { name: 'Delete this draft' }));
+    expect(screen.getByRole('alert')).toBeVisible();
+    await openDraft('Invented rent case');
+    expect(document.getElementById('delete-question')).toBeNull();
+  });
+
+  it('masks a word that a sync hid while the draft was open here', async () => {
+    const fake = fakeStore([record({ id: 'd1', title: TITLE }, body([person]))]);
+    const { sync } = renderApp({ fake });
+    await openDraft();
+    await userEvent.click(screen.getByRole('tab', { name: 'Preview' }));
+    expect(screen.getByRole('region', { name: 'Masked text' }).textContent).toContain(school);
+    fake.rows.set('d1', record({ id: 'd1', title: TITLE, versions: { [DEVICE]: 1, other: 1 }, revision: 2 },
+      body([person, { ...person, id: 'h1', role: 'other_person', order: 2, name: school, hidden: true }])));
+    act(() => sync.last().opts.onSynced?.());
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Masked text' }).textContent).not.toContain(school));
+    expect(screen.getByRole('region', { name: 'Masked text' }).textContent).toContain('[[PARTY_2]]');
+    expect(fake.rows.size).toBe(1);
+  });
+
+  it('keeps typed words on the screen when the draft was deleted elsewhere and no copy can be stored', async () => {
+    const fake = fakeStore([record({ id: 'd1', title: TITLE }, {})]);
+    const { sync } = renderApp({ fake });
+    await openDraft();
+    fake.store.put.mockRejectedValue(new Error('invented full disk'));
+    fireEvent.change(screen.getByLabelText('Bare facts'), { target: { value: TYPED } });
+    fake.rows.set('d1', record({ id: 'd1', title: TITLE, deleted: true, versions: { [DEVICE]: 1, other: 1 }, revision: 2 }, {}));
+    act(() => sync.last().opts.onSynced?.());
+    await act(async () => { await new Promise((done) => setTimeout(done, 1500)); });
+    expect(screen.getByLabelText('Bare facts')).toHaveValue(TYPED);
   });
 });
 

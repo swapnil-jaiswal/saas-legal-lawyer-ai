@@ -42,10 +42,24 @@ const lettersIn = (text: string): number => Array.from(text).filter((char) => LE
 
 const wordsIn = (text: string): string[] => text.match(WORD) ?? []
 
-/** True when the phrase is nothing but ordinary words, months or job titles: no name, no place, no office of its own. */
+// The fixed words of a request: its field names, its tasks, the keys of the sections and the document types and the
+// fixed answers. A hidden word is replaced in every text of a request, so hiding one of these would break the request
+// itself. They are ordinary words of drafting and name nobody.
+const REQUEST_WORDS: ReadonlySet<string> = new Set((
+  'matterid requestid task extract draft revise section support check sectionid matter context authorities current '
+  + 'instruction doctype language maskedtext proposition passage passages query page docid parties name role description '
+  + 'facts id text chronology datetext event annexure annexures label interview key answer answers question '
+  + 'impugnedorder authority reliefsought stay sought interimrelief paragraphs factids basis title citation true false null '
+  + 'hi petitioner respondent proforma deponent other person territorial jurisdiction maintainability alternative remedy '
+  + 'delay earlier proceedings necessary urgency personal knowledge records legal advice '
+  + 'cause dates misc condonation early hearing amendment substitution notice tpa subject body ni replication reply rejoinder '
+  + 'evidence particulars statement documents relied closing first second questions law fafo special'
+).split(' '))
+
+/** True when the phrase is nothing but ordinary words, months, job titles or fixed words of a request. */
 const onlyCommonWords = (text: string): boolean => {
   const words = wordsIn(text)
-  return words.length > 0 && words.every(isCommonWord)
+  return words.length > 0 && words.every((word) => isCommonWord(word) || REQUEST_WORDS.has(compareForm(word)))
 }
 
 /** True when the phrase holds a placeholder or is a token itself. */

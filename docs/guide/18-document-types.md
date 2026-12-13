@@ -53,11 +53,11 @@ The badge stays on every screen of that draft. It is also on the "Export" tab, b
 
 The badge is about the layout, not about the text. It does not say the draft in your hand is wrong. It says nobody has confirmed where the parts go.
 
-## A second list called "Not confirmed"
+## A second note about the layout values
 
-The "Export" tab has a section headed "Not confirmed" of its own. It names the layout no advocate has confirmed yet. A button there lists the values that are not settled, such as the heading of a court, and the file prints them as they stand.
+The "Export" tab carries a note of its own when the layout your court uses has not been confirmed by an advocate. It names that layout. A button under it lists the values that are not settled, such as the heading of a court. The file prints them as they stand.
 
-That list is not the badge. The badge is about the arrangement of the document type. The list is about values inside the format.
+That note is not the badge. The badge is about the arrangement of the document type. The note is about values inside the format.
 
 ## The dates a type asks for
 

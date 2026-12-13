@@ -375,35 +375,52 @@ const namesIn = (text: string, map: MaskMap): string[] => {
   return hits;
 };
 
-// A word that stands between two passages checked together, so no name is read from the end of one into the next.
+// What a token leaves behind when only the typed words are read: a word no name holds, so no name is read across it.
 const APART = ' zzqzz ';
-const PASSAGE = 240;
+// Words that point to nobody when they are what is left of a name.
+const SMALL_WORDS = new Set(['of', 'the', 'and', 'for', 'at', 'in', 'on', 'to', 'by', 'through', 'with']);
+const pointsTo = (word: string): boolean => {
+  const key = keyOf(word);
+  return Array.from(lettersOf(key)).length >= 2 && !NAME_TITLES.has(key) && !SMALL_WORDS.has(key);
+};
+const BEFORE_TOKEN = /([\p{L}\p{M}]+)[^\p{L}\p{N}]{0,12}$/u;
+const AFTER_TOKEN = /^[^\p{L}\p{N}]{0,12}([\p{L}\p{M}]+)/u;
+
+/** True when a word of the name, or a piece of one beside a hidden word, can be read in the masked text. */
+const partlyRead = (name: string, text: string, hidden: ReadonlySet<string>): boolean => {
+  const words = matchForm(name).split(/[^\p{L}\p{M}\p{N}]+/u).filter(pointsTo);
+  const typed = text.replace(TOKEN_REFERENCE, APART);
+  if (namesIn(typed, { entries: words.map((original) => ({ original, token: '[[PARTY_1]]' })) }).length > 0) return true;
+  const keys = words.map(keyOf);
+  return readingsOf(text).some((reading) => [...reading.matchAll(TOKEN_REFERENCE)].some((match) => {
+    if (!hidden.has(match[0])) return false;
+    const at = match.index ?? 0;
+    const before = keyOf(BEFORE_TOKEN.exec(reading.slice(Math.max(0, at - 80), at))?.[1] ?? '');
+    const behind = keyOf(AFTER_TOKEN.exec(reading.slice(at + match[0].length, at + match[0].length + 80))?.[1] ?? '');
+    return (before.length >= 2 && keys.some((key) => key.startsWith(before)))
+      || (behind.length >= 2 && keys.some((key) => key.endsWith(behind)));
+  }));
+};
 
 /**
- * Names that can be read only because a hidden word took a part of them. The masker does not see every name the guard
- * sees: one cut at a line end or split by a comma is refused, not masked. Hiding a phrase that holds the first half of
- * such a name must not make the refusal go away, so each hidden phrase is put back where it stood, one at a time, and
- * the same guard reads the passage again for the names of the parties.
+ * Names that can be read only because hidden words took a part of them. The masker does not see every name the guard
+ * sees: one cut at a line end or split by a comma is refused, not masked. Hiding a word beside or inside such a name
+ * must not make the refusal go away. So every hidden word is put back where it stood, all of them together, and the
+ * same guard reads the text again for the names of the parties, as it would if nothing had been hidden. A name found
+ * that way counts while any part of it can still be read; once every part is hidden the text may go.
  */
 const besideHidden = (text: string, map: MaskMap): string[] => {
   const names: MaskMap = { entries: map.entries.filter((entry) => entry.hidden !== true) };
-  const found: string[] = [];
-  if (names.entries.length === 0) return found;
+  const phrases = new Map<string, string>();
   for (const entry of map.entries) {
     if (entry.hidden !== true || !TOKEN_EXACT.test(entry.token) || !text.includes(entry.token)) continue;
     // A name the phrase holds whole stays a token in it; any other part of the phrase is read again.
-    const phrase = mask(entry.original, names);
-    const passages = new Set<string>();
-    for (let at = text.indexOf(entry.token); at >= 0; at = text.indexOf(entry.token, at + entry.token.length)) {
-      const after = at + entry.token.length;
-      // Whole words only: a passage that starts inside a word could show a name that is not there.
-      const before = text.slice(Math.max(0, at - PASSAGE), at).replace(at > PASSAGE ? /^\S*/u : /^/u, '');
-      const behind = text.slice(after, after + PASSAGE).replace(after + PASSAGE < text.length ? /\S*$/u : /$/u, '');
-      passages.add(before + phrase + behind);
-    }
-    for (const original of namesIn([...passages].join(APART), names)) if (!found.includes(original)) found.push(original);
+    phrases.set(entry.token, mask(entry.original, names));
   }
-  return found;
+  if (phrases.size === 0 || names.entries.length === 0) return [];
+  const asTyped = text.replace(TOKEN_REFERENCE, (token) => phrases.get(token) ?? token);
+  const hidden = new Set(phrases.keys());
+  return namesIn(asTyped, names).filter((name) => partlyRead(name, text, hidden));
 };
 
 interface Piece { text: string; originals: string[] | null }   // originals: what a token stands for, null for typed text

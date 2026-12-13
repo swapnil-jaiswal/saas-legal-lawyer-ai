@@ -20,6 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { DraftRecord } from '@arzi/core/types';
 import type { MatterBodyV1, Party } from '@arzi/core/matter';
+import { buildMaskMapFromParties } from '@arzi/core/masking';
 import { DEFAULT_TEMPLATE, type CourtTemplate } from '@arzi/core/template';
 import { emptyMatter } from '@arzi/core/matterOps';
 import { contextText, propositionFor, sha256Hex } from '@arzi/core/checks';
@@ -1298,7 +1299,8 @@ describe('MatterWorkspace: a word the advocate hides', () => {
     const parties2 = await saved(rows);
     expect(parties2.map((party) => party.name)).toEqual([NAME_B, NAME_A, ZENT]);
     expect(new Set(parties2.map((party) => party.order)).size).toBe(3);
-    expect(parties2.map((party) => party.order)).toEqual([1, 2, 3]);
+    // The party keeps its own number, and the others come after it.
+    expect(parties2.map((party) => party.order)).toEqual([2, 3, 4]);
     expect(parties2.filter((party) => party.hidden === true)).toHaveLength(1);
   });
 
@@ -1311,7 +1313,17 @@ describe('MatterWorkspace: a word the advocate hides', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     fireEvent.click(screen.getByRole('button', { name: `Add ${NAME_A} to register` }));
     const parties2 = await saved(rows);
-    expect(parties2.map((party) => party.order)).toEqual([1, 2, 3]);
+    expect(parties2.map((party) => party.order)).toEqual([1, 3, 4]);
     expect(parties2.map((party) => party.name)).toEqual(['Rovan Tandakar', NAME_B, NAME_A]);
+  });
+
+  it('leaves every party its token when a word is hidden and shown again, whatever order the register is stored in', async () => {
+    const stored = [parties[1]!, parties[0]!];   // respondent (2) stored before petitioner (1)
+    const before = buildMaskMapFromParties(stored).entries;
+    const { rows } = await hidePlace(matter({ parties: stored, bareFacts: text }));
+    const tokens = (list: Party[]) => buildMaskMapFromParties(list).entries.filter((entry) => entry.hidden !== true);
+    expect(tokens(await saved(rows))).toEqual(before);
+    fireEvent.click(screen.getByRole('button', { name: `Show again: ${ZENT}` }));
+    expect(tokens(await saved(rows))).toEqual(before);
   });
 });
