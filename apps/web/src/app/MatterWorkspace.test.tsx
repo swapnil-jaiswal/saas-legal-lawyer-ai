@@ -52,6 +52,31 @@ vi.mock('@arzi/core/templateData', async (importOriginal) => {
   return { ...real, COURT_TEMPLATE_DATA: [...real.COURT_TEMPLATE_DATA, raw] };
 });
 
+// The two builders of hidden words belong to the piece that builds them (V6A). Until it lands they are stood in for
+// here, so this file proves the workspace's own wiring; nothing else of '@arzi/core/hiddenWords' is replaced.
+vi.mock('@arzi/core/hiddenWords', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@arzi/core/hiddenWords')>();
+  return {
+    ...real,
+    // A word of two letters or more that is not a name already there, kept last with the next order number.
+    addHiddenWord: (parties: readonly Party[], text: string, newId: () => string) => {
+      const word = text.trim().replace(/\s+/g, ' ');
+      if (word.replace(/[^\p{L}]/gu, '').length < 2) return { ok: false as const, problem: 'too_short' as const };
+      const known = parties.some((party) => [party.name, ...party.aliases]
+        .some((name) => name.toLowerCase() === word.toLowerCase()));
+      if (known) return { ok: false as const, problem: 'already_hidden' as const };
+      const order = parties.reduce((top, party) => Math.max(top, party.order), 0) + 1;
+      return { ok: true as const, parties: [...parties, {
+        id: newId(), role: 'other_person' as const, order, name: word, aliases: [], description: '',
+        hidden: true as const,
+      }] };
+    },
+    // A capitalised run followed by the place word, as the brief of that piece defines it.
+    suggestPlaces: (text: string): string[] =>
+      [...text.matchAll(/(?:\p{Lu}[\p{L}]*\s+){1,3}(?:school|college|office|bank)/gu)].map((match) => match[0].trim()),
+  };
+});
+
 const NAME_A = ['Zorvan', 'Quillfeather'].join(' ');
 const NAME_B = ['Mirel', 'Tandakar'].join(' ');
 const parties: Party[] = [
@@ -1209,5 +1234,109 @@ describe('the number of an annexure that was removed', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Add annexure' }));
     await waitFor(() => expect(bodyOf(rows)?.annexures.map((a) => a.label))
       .toEqual(['Annexure No. 1', 'Annexure No. 2', 'Annexure No. 4']), { timeout: 4000 });
+  });
+});
+
+// A word the advocate hides lives in the register with hidden: true, so the one mask map covers it on every path. It is
+// never a party: the register, the preview notice and the send preview are all given the real parties only. Every
+// hidden word here is made through the preview, as the advocate makes it.
+describe('MatterWorkspace: a word the advocate hides', () => {
+  const ZENT = 'Zentapur school';
+  const text = `${NAME_A} met ${NAME_B} at the ${ZENT}.`;
+
+  const openWith = async (body: MatterBodyV1) => {
+    const fake = fakeStore([record({ id: 'd1' }, body)]);
+    mount({ store: fake.store });
+    await waitFor(() => expect(bareFacts()).toBeTruthy(), { timeout: 5000 });
+    return fake;
+  };
+  // The register's own rows: the name box of each party, never the hidden words.
+  const nameInputs = (): HTMLInputElement[] =>
+    screen.queryAllByLabelText('Name', { exact: true }) as HTMLInputElement[];
+  const saved = async (rows: Map<string, DraftRecord>) => {
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1300)); });
+    return bodyOf(rows)?.parties ?? [];
+  };
+  const goTab = (name: string) => fireEvent.click(screen.getByRole('tab', { name }));
+  // The one place the text names is offered under the preview; hiding it is the advocate's own press.
+  const hidePlace = async (body: MatterBodyV1 = matter({ bareFacts: text })) => {
+    const fake = await openWith(body);
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(screen.getByRole('region', { name: 'Masked text' }).textContent).toContain(ZENT);
+    fireEvent.click(screen.getByRole('button', { name: `Hide ${ZENT}` }));
+    return fake;
+  };
+
+  it('never draws a hidden word in the party register', async () => {
+    await hidePlace();
+    goTab('Entry');
+    expect(nameInputs().map((input) => input.value)).toEqual([NAME_A, NAME_B]);
+    expect(screen.queryByDisplayValue(ZENT)).toBeNull();
+  });
+
+  it('keeps the hidden words when the register is edited', async () => {
+    const { rows } = await hidePlace();
+    goTab('Entry');
+    const first = nameInputs()[0]!;
+    fireEvent.change(first, { target: { value: 'Zorvan Quillfeather Rao' } });
+    fireEvent.blur(first);
+    const parties2 = await saved(rows);
+    expect(parties2.map((party) => party.name)).toEqual(['Zorvan Quillfeather Rao', NAME_B, ZENT]);
+    expect(parties2.filter((party) => party.hidden === true)).toHaveLength(1);
+    expect(parties2.map((party) => party.order)).toEqual([1, 2, 3]);
+  });
+
+  it('keeps them when every party is removed from the register', async () => {
+    const { rows } = await hidePlace();
+    goTab('Entry');
+    fireEvent.click(within(nameInputs()[0]!.closest('li') as HTMLElement).getByRole('button', { name: 'Remove' }));
+    fireEvent.click(within(nameInputs()[0]!.closest('li') as HTMLElement).getByRole('button', { name: 'Remove' }));
+    expect(nameInputs()).toHaveLength(0);
+    const parties2 = await saved(rows);
+    expect(parties2.map((party) => party.name)).toEqual([ZENT]);
+    expect(parties2[0]?.hidden).toBe(true);
+  });
+
+  it('hides a place from the preview, keeps it in the register and shows it again', async () => {
+    const { rows } = await hidePlace();
+    const masked = screen.getByRole('region', { name: 'Masked text' }).textContent ?? '';
+    expect(masked).not.toContain('Zentapur');
+    expect(masked).toContain('[[PARTY_3]]');
+    // The preview was made again, so the one next step is open again at once.
+    expect((screen.getByRole('button', { name: 'Confirm and send' }) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.getByRole('button', { name: `Show ${ZENT} again` })).toBeTruthy();
+
+    const hiddenParties = await saved(rows);
+    expect(hiddenParties.map((party) => [party.name, party.hidden === true]))
+      .toEqual([[NAME_A, false], [NAME_B, false], [ZENT, true]]);
+
+    fireEvent.click(screen.getByRole('button', { name: `Show ${ZENT} again` }));
+    expect(screen.getByRole('region', { name: 'Masked text' }).textContent).toContain(ZENT);
+    expect(screen.queryByRole('button', { name: `Show ${ZENT} again` })).toBeNull();
+    expect(await saved(rows)).toHaveLength(2);
+  });
+
+  it('gives a name added from the text an order number of its own', async () => {
+    // One party is registered: the name the text holds is offered, and it must not take a number a party has.
+    const { rows } = await hidePlace(matter({ parties: [parties[1]!], bareFacts: text }));
+    fireEvent.click(screen.getByRole('button', { name: `Add ${NAME_A} to register` }));
+    const parties2 = await saved(rows);
+    expect(parties2.map((party) => party.name)).toEqual([NAME_B, NAME_A, ZENT]);
+    expect(new Set(parties2.map((party) => party.order)).size).toBe(3);
+    expect(parties2.map((party) => party.order)).toEqual([1, 2, 3]);
+    expect(parties2.filter((party) => party.hidden === true)).toHaveLength(1);
+  });
+
+  it('gives it one when the stored numbers are not 1..n', async () => {
+    // A stored register numbered 1 and 3: counting the parties would give the new name a number that is taken.
+    const { rows } = await openWith(matter({
+      parties: [{ ...parties[0]!, name: 'Rovan Tandakar', order: 1 }, { ...parties[1]!, order: 3 }],
+      bareFacts: `${NAME_A} signed the order.`,
+    }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    fireEvent.click(screen.getByRole('button', { name: `Add ${NAME_A} to register` }));
+    const parties2 = await saved(rows);
+    expect(parties2.map((party) => party.order)).toEqual([1, 2, 3]);
+    expect(parties2.map((party) => party.name)).toEqual(['Rovan Tandakar', NAME_B, NAME_A]);
   });
 });

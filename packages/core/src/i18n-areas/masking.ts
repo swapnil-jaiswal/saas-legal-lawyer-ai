@@ -68,6 +68,42 @@ export const maskingWords: UiCatalogue = {
     hi: '{word} अब छिपा दिया गया है। नीचे पूर्वावलोकन फिर से बनाया जाएगा।',
   },
 
+  // A word or short phrase the advocate hides that is not a party: a school, an office, a village. It is masked like a
+  // name, so it never reaches the model, and it is never drawn as a party.
+  'masking.hide_another_heading': { en: 'Hide another word', hi: 'एक और शब्द छिपाएँ' },
+  'masking.word_label': { en: 'Word or name to hide', hi: 'छिपाने के लिए शब्द या नाम' },
+  'masking.hide_it': { en: 'Hide it', hi: 'इसे छिपाएँ' },
+  'masking.hidden_ok': { en: '"{word}" is hidden now.', hi: '"{word}" अब छिपा दिया गया है।' },
+  'masking.hidden_not_found': {
+    en: 'It was not found in this text, but it will be hidden wherever it appears.',
+    hi: 'यह इस पाठ में नहीं मिला, पर जहाँ भी आएगा वहाँ छिपा रहेगा।',
+  },
+  'masking.hidden_heading': { en: 'Words you hid', hi: 'आपने जो शब्द छिपाए' },
+  'masking.show_again': { en: 'Show again', hi: 'फिर दिखाएँ' },
+  'masking.show_word_again': { en: 'Show {name} again', hi: '{name} को फिर दिखाएँ' },
+
+  // One sentence per reason a word cannot be hidden. The reason is said in full, never as a code.
+  'masking.problem.too_short': {
+    en: 'A word to hide needs at least two letters.',
+    hi: 'छिपाने के लिए कम से कम दो अक्षर चाहिए।',
+  },
+  'masking.problem.common_word': {
+    en: 'That is a common word and hiding it would hide it everywhere in your text.',
+    hi: 'यह एक आम शब्द है और इसे छिपाने से यह आपके पाठ में हर जगह छिप जाएगा।',
+  },
+  'masking.problem.already_hidden': { en: 'That word is already hidden.', hi: 'यह शब्द पहले से छिपा हुआ है।' },
+  'masking.problem.looks_like_code': {
+    en: 'That looks like a number or a code, so hiding it would change figures in the text.',
+    hi: 'यह किसी अंक या कोड जैसा दिखता है और इसे छिपाने से पाठ के आँकड़े बदल जाएँगे।',
+  },
+
+  // Places and offices the text names, which the model will read as typed until they are hidden.
+  'masking.places_heading': { en: 'Places and offices found in the text', hi: 'पाठ में मिली जगहें और दफ़्तर' },
+  'masking.places_help': {
+    en: 'The model will see these as typed. Hide the ones that could point to your client.',
+    hi: 'मॉडल इन्हें वैसे ही देखेगा जैसे ये लिखे हैं। जो जगहें आपके मुवक्किल की ओर इशारा कर सकती हैं उन्हें छिपाएँ।',
+  },
+
   // One word that more than one party has. The party is never guessed at: the advocate chooses.
   'masking.which_party': { en: 'Which party has {word}', hi: '{word} किस पक्ष का है' },
   'masking.shared_word': {

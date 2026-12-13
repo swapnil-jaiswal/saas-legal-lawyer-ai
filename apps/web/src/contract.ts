@@ -13,6 +13,7 @@ import type * as C from '@arzi/core/citations';
 import type { SectionSpec } from '@arzi/core/matter';
 import type { extractQuotations } from '@arzi/core/quotation';
 import type * as K from '@arzi/core/masking';
+import type { HideProblem } from '@arzi/core/hiddenWords';
 import type { DocTypeChoice, T } from './contractNext';
 
 export type RelayResult<T> = { ok: true; data: T } | { ok: false; status: number; code: ErrorCode | 'network'; message: string };
@@ -268,7 +269,14 @@ export interface AnnexureListProps { annexures: M.Annexure[]; onChange(a: M.Anne
 export interface FactsAndDatesProps { facts: M.Fact[]; chronology: M.ChronologyEntry[]; contradictions: M.Contradiction[];
   onChange(p: { facts?: M.Fact[]; chronology?: M.ChronologyEntry[] }): void }
 export interface MaskPreviewProps { preview: K.MaskPreview; suggestedNotInRegister: string[]; onConfirm(): void; onCancel(): void;
-  onAddName(n: string): void; onRefresh(): void }
+  onAddName(n: string): void; onRefresh(): void;
+  // A word or phrase the advocate hides is kept in the register with hidden: true and masked like a name, but it is
+  // never a party. These four are what the preview needs for that: the places the text offers, the words hidden so
+  // far, the way to hide one (null when it is hidden, else why it cannot be) and the way to show one again.
+  suggestedPlaces?: string[]; hiddenWords?: readonly HiddenWord[];
+  onHideWord?(text: string): HideProblem | null; onShowWord?(id: string): void }
+/** A word the advocate hid, as the list of them names it. */
+export interface HiddenWord { id: string; name: string }
 export interface SectionsScreenProps { catalogue: readonly SectionSpec[]; document: M.DocumentId; onDocument(d: M.DocumentId): void;
   sections: Partial<Record<M.SectionId, M.SectionDraft>>; labels: ReadonlyMap<string, string>; render(text: string): string;
   baseParagraphs(a: C.CiteOccurrence): string[]; busy: M.SectionId | null; error: string | null; onGenerate(id: M.ModelSectionId): void;

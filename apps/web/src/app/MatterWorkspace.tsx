@@ -26,7 +26,7 @@ import { UiLangProvider, showInLang, useMessage, useT, useUiLang } from '../i18n
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
 import type { IsoDate, DeviceId, DraftMeta, DraftRecord, IsoDateTime, PaperSize } from '@arzi/core/types';
-import type { Basis, Contradiction, DocumentId, MatterBodyV1, SectionId } from '@arzi/core/matter';
+import type { Basis, Contradiction, DocumentId, MatterBodyV1, Party, SectionId } from '@arzi/core/matter';
 import { DEFAULT_TEMPLATE, type CourtTemplate } from '@arzi/core/template';
 import { appendRevision, buildSectionRequest } from '@arzi/core/sections';
 import { formatNumber, resolveCrossRefLabels } from '@arzi/core/numbering';
@@ -45,6 +45,8 @@ import { findContradictions } from '@arzi/core/consistency';
 import { answerQuestion, markStale } from '@arzi/core/matterOps';
 import { annexureLabelMaker, annexureReferences, annexuresToRead, highestNumber, numberAnnexures } from '@arzi/core/annexures';
 import { buildMaskMapFromParties, findUnmasked, maskDeep, previewMask, suggestNames, unmaskDeep, visibleNameParts } from '@arzi/core/masking';
+import { addHiddenWord, hiddenWordsOf, realParties, removeHiddenWord, suggestPlaces, withRealParties } from '@arzi/core/hiddenWords';
+import type { HideProblem } from '@arzi/core/hiddenWords';
 import type { ImportResult } from '@arzi/core/export';
 import { enforceGrounding, groundExtraction, parseExtractOutput, parseSectionOutput, parseSupportOutput } from '@arzi/core/grounding';
 import { compareQuotation, stripUnlisted, validateCiteMarkers } from '@arzi/core/citations';
@@ -103,6 +105,14 @@ import type { CaseDocument } from '@arzi/core/document';
 import type { CourtTemplateV1 } from '@arzi/core/courtFormat';
 
 export type WorkspaceTab = 'entry' | 'preview' | 'sections' | 'questions' | 'authorities' | 'export';
+
+/**
+ * A word the advocate hid is never a party: the real parties keep their order first and the hidden words come after
+ * them, each with an order number of its own. The register, the notice and the send preview are then given the real
+ * parties only, and the number a party shows (its place among them) is the number the mask gives it.
+ */
+const realFirstThenHidden = (real: readonly Party[], hidden: readonly Party[]): Party[] =>
+  [...real, ...hidden].map((party, index) => ({ ...party, order: index + 1 }));
 
 export interface MatterWorkspaceProps {
   draftId: string;
@@ -640,7 +650,9 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     autosave.edit(next);
   }, [autosave]);
 
-  const registerNames = matter.parties.flatMap((party) => [party.name, ...party.aliases]);
+  // Every name the register holds, hidden words included: a name or a place already there is never offered again.
+  const registerNames = useMemo(() => matter.parties.flatMap((party) => [party.name, ...party.aliases]),
+    [matter.parties]);
   const maskMap = useMemo(() => buildMaskMapFromParties(matter.parties), [matter.parties]);
   const orderText = matter.impugnedOrder?.text ?? '';
   const maskSource = `${orderText}\n\n${matter.bareFacts}`;
@@ -649,6 +661,14 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     const known = new Set(registerNames.map((name) => name.toLowerCase()));
     return suggestNames(maskSource).filter((name) => !known.has(name.toLowerCase()));
   }, [maskSource, registerNames]);
+  // A place or an office the text names is offered for hiding until it is registered or hidden.
+  const suggestedPlaces = useMemo(() => {
+    const known = new Set(registerNames.map((name) => name.toLowerCase()));
+    return suggestPlaces(maskSource).filter((place) => !known.has(place.toLowerCase()));
+  }, [maskSource, registerNames]);
+  // The words the advocate hid, as the preview's own list names them. They are never parties.
+  const hiddenWords = useMemo(() => hiddenWordsOf(matter.parties).map((party) => ({ id: party.id, name: party.name })),
+    [matter.parties]);
 
   // The words of a registered name that each preview still shows, so the advocate can hide one before sending.
   const visibleInPreview = useMemo(() => visibleNameParts(preview.masked, matter.parties),
@@ -677,6 +697,32 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     pendingSendRemake.current = false;
     refreshSendPreview();
   }, [matter, refreshSendPreview]);
+
+  // A word of the advocate's own joins the register with hidden: true, last, and the one mask map then covers it on
+  // every path. A reason it cannot be hidden is answered to the preview, which says it in one sentence.
+  const onHideWord = useCallback((text: string): HideProblem | null => {
+    const answer = addHiddenWord(matter.parties, text, newId);
+    if (!answer.ok) return answer.problem;
+    pendingSendRemake.current = true;
+    const kept = answer.parties;
+    edit({ ...matter, parties: realFirstThenHidden(realParties(kept), hiddenWordsOf(kept)) });
+    return null;
+  }, [edit, matter, newId]);
+
+  // Showing a word again takes it out of the register, so the text holds it as typed on the next preview; the send
+  // preview is made again once that write has landed, as hiding a part of a name does.
+  const onShowWord = useCallback((id: string): void => {
+    pendingSendRemake.current = true;
+    const kept = removeHiddenWord(matter.parties, id);
+    edit({ ...matter, parties: realFirstThenHidden(realParties(kept), hiddenWordsOf(kept)) });
+  }, [edit, matter]);
+
+  // An edit of the register never loses a hidden word: they are written back after the real parties, and no order
+  // number is shared.
+  const writeRegister = useCallback((real: readonly Party[]): void => {
+    const next = withRealParties(matter.parties, real);
+    edit({ ...matter, parties: realFirstThenHidden(realParties(next), hiddenWordsOf(next)) });
+  }, [edit, matter]);
 
   // One rule labels an annexure everywhere: the same function the list uses, over every text the two documents print
   // and every text the advocate typed. While no text refers to a label, the list is numbered in its order; once one
@@ -850,12 +896,12 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   }, [matter, template, newId]);
 
   const onAddName = useCallback((name: string): void => {
-    edit({
-      ...matter,
-      parties: [...matter.parties, {
-        id: newId(), role: 'other_person', order: matter.parties.length + 1, name, aliases: [], description: '',
-      }],
-    });
+    // A name from the text joins the parties, never the hidden words. Its order number is given below with every
+    // other party's, so a stored register whose numbers are not 1..n gives no party the number of another.
+    const next: Party = {
+      id: newId(), role: 'other_person', order: matter.parties.length + 1, name, aliases: [], description: '',
+    };
+    edit({ ...matter, parties: realFirstThenHidden([...realParties(matter.parties), next], hiddenWordsOf(matter.parties)) });
   }, [edit, matter, newId]);
 
   const runExtraction = useCallback((): void => {
@@ -960,7 +1006,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
             orderText={orderText}
             bareFacts={matter.bareFacts}
             suggestedNames={suggestedNotInRegister}
-            registerHasParty={matter.parties.length > 0}
+            registerHasParty={realParties(matter.parties).length > 0}
             changedSinceSnapshot={false}
             stalePreview={previewStale}
             onChange={(change) => edit({
@@ -1002,7 +1048,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
             onStayChange={(stay) => edit({ ...matter, stay })}
           />
 
-          <PartyRegister parties={matter.parties} onChange={(parties) => edit({ ...matter, parties })} />
+          <PartyRegister parties={[...realParties(matter.parties)]} onChange={writeRegister} />
 
           <CaseDetails details={matter.caseDetails ?? {}} onChange={(caseDetails) => edit({ ...matter, caseDetails })} />
 
@@ -1052,9 +1098,13 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
         <MaskPreview
           preview={preview}
           suggestedNotInRegister={suggestedNotInRegister}
+          suggestedPlaces={suggestedPlaces}
+          hiddenWords={hiddenWords}
           visibleParts={visibleInPreview}
-          parties={matter.parties}
+          parties={[...realParties(matter.parties)]}
           onHidePart={onHideNamePart}
+          onHideWord={onHideWord}
+          onShowWord={onShowWord}
           onConfirm={runExtraction}
           onCancel={() => setTab('entry')}
           onAddName={onAddName}
@@ -1073,7 +1123,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
               busyReason={drafting.busyReason === null ? null : showInLang(t, drafting.busyReason)}
               omitted={drafting.preview.omitted}
               visibleParts={visibleInSend}
-              parties={matter.parties}
+              parties={[...realParties(matter.parties)]}
               onHidePart={onHideNamePart}
               onConfirm={() => void drafting.confirmSend()}
               onCancel={drafting.cancelPreview}
