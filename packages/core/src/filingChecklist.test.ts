@@ -244,3 +244,63 @@ describe('a tick never blocks a download', () => {
     expect(withTicks.canExport).toBe(true)
   })
 })
+
+// -- the stay application keeps its own ticks ---------------------------------------------------------------------
+// The stay application of a petition draft is a separate file: the petition's ticks stay with the petition and the stay
+// keeps its own in its own optional field, read by the same rules as the field beside it.
+
+describe('the ticks of the stay application', () => {
+  it('reads a matter without a stay tick exactly as before, adding no key', () => {
+    const r = read({ filingChecks: ['signed_by_advocate'] })
+    expect(r.ok).toBe(true)
+    if (r.ok) {
+      expect(Object.hasOwn(r.matter, 'stayFilingChecks')).toBe(false)
+      expect(r.matter.filingChecks).toEqual(['signed_by_advocate'])
+    }
+  })
+
+  it('keeps the stay ticks apart from the petition ticks, in the order they were stored', () => {
+    const r = read({ filingChecks: ['signed_by_advocate'], stayFilingChecks: ['names_checked', 'affidavit_sworn'] })
+    expect(r.ok).toBe(true)
+    if (r.ok) {
+      expect(r.matter.filingChecks).toEqual(['signed_by_advocate'])
+      expect(r.matter.stayFilingChecks).toEqual(['names_checked', 'affidavit_sworn'])
+    }
+  })
+
+  it('drops a duplicate, a value that is not text and an id the list does not name, like its neighbour', () => {
+    const r = read({ stayFilingChecks: ['names_checked', 'names_checked', 7, null, 'not_a_point',
+      'page_numbers_checked'] })
+    expect(r.ok).toBe(true)
+    if (r.ok) expect(r.matter.stayFilingChecks).toEqual(['names_checked', 'page_numbers_checked'])
+  })
+
+  it('reads the stay ticks against the type the matter is filed as, not against another type', () => {
+    const r = read({ docTypeId: 'notice_tpa_106',
+      stayFilingChecks: ['dispatch_proof_kept', 'order_copy_attached'] })
+    expect(r.ok).toBe(true)
+    if (r.ok) expect(r.matter.stayFilingChecks).toEqual(['dispatch_proof_kept'])
+  })
+
+  it('drops the field, and never refuses the matter, when it is not a list', () => {
+    for (const wrong of ['signed_by_advocate', { at: 0 }, 42, null]) {
+      const r = read({ stayFilingChecks: wrong })
+      expect(r.ok).toBe(true)
+      if (r.ok) expect(Object.hasOwn(r.matter, 'stayFilingChecks')).toBe(false)
+    }
+  })
+
+  it('round-trips the stay ticks it kept, so a matter saves back what the advocate ticked', () => {
+    const first = read({ filingChecks: ['signed_by_advocate'], stayFilingChecks: ['names_checked'] })
+    expect(first.ok).toBe(true)
+    if (!first.ok) return
+    expect(parseMatterBody(first.matter)).toEqual(first)
+  })
+
+  it('builds the same model request and the same file with the stay ticks and without them', () => {
+    const i = { matterId: '5b0f8a52-4c1e-4c43-9d5e-0a1b2c3d4e5f', requestId: 'r-2', sectionId: 'facts' as const,
+      instruction: null, passageText: () => null }
+    expect(buildSectionRequest({ ...i, m: matter({ stayFilingChecks: TICKS }) }))
+      .toEqual(buildSectionRequest({ ...i, m: matter() }))
+  })
+})

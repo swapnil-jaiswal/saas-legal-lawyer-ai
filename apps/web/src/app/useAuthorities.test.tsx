@@ -1184,3 +1184,64 @@ describe('useAuthorities: the terms of a judgment reach one lookup, however they
     expect(draftRequest(m, h).authorities).toEqual([]);
   });
 });
+
+// -- one document's citation result (part A finding 2) -----------------------------------------------------------
+// The export gate of the selected file may be stopped only by a citation in a text that file prints. The Authorities
+// tab keeps the matter-wide gate, so both answers are asserted here: `gate` for the tab, `gateFor` for one document.
+
+const staySection = (text: string): M.SectionDraft => ({
+  sectionId: 'stay_application', status: 'drafted', currentRev: 1, staleBecause: null,
+  revisions: [{ rev: 1, createdAt: AT, instruction: null, model: null, promptVersion: null,
+    paragraphs: [{ id: 's1', text, factIds: [], basis: null }] }],
+});
+
+/** One paragraph in the petition's grounds and one in the stay application, over the same marked judgment. */
+const twoTexts = async (petitionText: string, stayText: string): Promise<M.MatterBodyV1> => {
+  const m = matter(petitionText, SLICE);
+  m.authorities[0]!.passages[0]!.sha256 = await hex(SLICE);
+  m.sections.stay_application = staySection(stayText);
+  return m;
+};
+
+describe('useAuthorities: the citation result of one document (part A finding 2)', () => {
+  const STAY_KEY = 's1:a1#p1:0';
+
+  it('leaves a marker that stands only in the stay out of the petition result, and keeps it in the tab', async () => {
+    const h = await setup({ matter: await twoTexts('The order is said to be void.', `The stay relies on it {{cite:a1#p1}}.`) });
+    await waitFor(() => expect(h.result.current.occurrences).toHaveLength(1));
+    // The tab's view is the whole matter: the stay stops it.
+    expect(h.result.current.gate.allowed).toBe(false);
+    expect(h.result.current.gate.blocking.map((entry) => entry.key)).toContain(STAY_KEY);
+    // The petition prints no stay text, so its own result is untouched by it.
+    expect(h.result.current.gateFor('petition')).toMatchObject({ allowed: true, blocking: [], unlisted: 0 });
+    // The stay prints it, so the stay's own result stops.
+    expect(h.result.current.gateFor('stay').allowed).toBe(false);
+    expect(h.result.current.gateFor('stay').blocking.map((entry) => entry.key)).toContain(STAY_KEY);
+  });
+
+  it('leaves a marker that stands only in the petition out of the stay result, and keeps it in the tab', async () => {
+    const h = await setup({ matter: await twoTexts(`The order is void {{cite:a1#p1}}.`, 'The stay relies on it.') });
+    await waitFor(() => expect(h.result.current.occurrences).toHaveLength(1));
+    expect(h.result.current.gate.allowed).toBe(false);
+    expect(h.result.current.gateFor('stay')).toMatchObject({ allowed: true, blocking: [], unlisted: 0 });
+    expect(h.result.current.gateFor('petition').allowed).toBe(false);
+  });
+
+  it('counts a plain citation of the petition for the petition alone', async () => {
+    const cite = ['(2031)', '4', 'ZQX', '912'].join(' ');
+    const h = await setup({ matter: await twoTexts(`The rule in ${cite} applies here.`, 'The stay relies on it.') });
+    await waitFor(() => expect(h.result.current.gate.unlisted).toBe(1));
+    expect(h.result.current.gate.allowed).toBe(false);
+    expect(h.result.current.gateFor('petition')).toMatchObject({ unlisted: 1, allowed: false });
+    expect(h.result.current.gateFor('stay')).toMatchObject({ unlisted: 0, allowed: true });
+  });
+
+  it('counts a plain citation of the stay for the stay alone', async () => {
+    const cite = ['(2032)', '4', 'ZQX', '912'].join(' ');
+    const h = await setup({ matter: await twoTexts('The order is said to be void.', `The stay relies on ${cite}.`) });
+    await waitFor(() => expect(h.result.current.gate.unlisted).toBe(1));
+    expect(h.result.current.gate.allowed).toBe(false);
+    expect(h.result.current.gateFor('stay')).toMatchObject({ unlisted: 1, allowed: false });
+    expect(h.result.current.gateFor('petition')).toMatchObject({ unlisted: 0, allowed: true });
+  });
+});
