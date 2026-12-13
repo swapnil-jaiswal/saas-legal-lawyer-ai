@@ -30,10 +30,11 @@ const FIELD_LABELS: Record<keyof MetaPatch, string> = {
   orderNote: 'Note',
 };
 
-/** A change that could not be saved, written out so the advocate can copy it. */
+/** What the new draft form and the settings decide for a draft made now. */
 export interface NewDraftInput { title: string; paperSize: PaperSize; docType?: DocTypeId;
   draftLanguage?: 'en' | 'hi'; draftNumerals?: 'latin' | 'devanagari' }
 
+/** A change that could not be saved, written out so the advocate can copy it. */
 export interface UnsavedChange {
   /** The field the change was made in. */
   label: string;
