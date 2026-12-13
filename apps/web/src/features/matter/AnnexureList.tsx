@@ -159,9 +159,12 @@ const Places = ({ references, heading, note }: { references: readonly AnnexureRe
 
 // Props the workspace passes on top of the contract: the places a text refers to an annexure. Optional, so the list
 // still works where no text is at hand.
-export interface AnnexureListReferencesProps { references?: readonly AnnexureReference[] }
+// `used` is the highest number ever used in this matter, so a removed number is never given to another paper. The
+// second argument of onChange is true only for the advocate's own "Number again in this order".
+export interface AnnexureListReferencesProps { references?: readonly AnnexureReference[]; used?: number;
+  onChange(annexures: Annexure[], numberedAgain?: boolean): void }
 
-export const AnnexureList = ({ annexures, onChange, template, references = [] }: AnnexureListProps & AnnexureListReferencesProps) => {
+export const AnnexureList = ({ annexures, onChange, template, references = [], used = 0 }: Omit<AnnexureListProps, 'onChange'> & AnnexureListReferencesProps) => {
   // The first press of "Number again in this order" only shows the sentences to correct; the second press renumbers.
   const [askedOnce, setAskedOnce] = useState(false);
   // The places whose number now belongs to another annexure than before, kept here rather than in the matter.
@@ -171,11 +174,11 @@ export const AnnexureList = ({ annexures, onChange, template, references = [] }:
     () => annexureLabelMaker(template.annexure.pattern, formatNumber, template.annexure.style),
     [template],
   );
-  const numbering = useMemo(() => numberAnnexures(annexures, references, labelOf), [annexures, references, labelOf]);
+  const numbering = useMemo(() => numberAnnexures(annexures, references, labelOf, used), [annexures, references, labelOf, used]);
   const labelsInForce = numbering.labelsInForce;
 
   // One rule for every change: add, move and remove all reach the workspace through it.
-  const emitStructure = (next: readonly Annexure[]) => onChange(numberAnnexures(next, references, labelOf).annexures);
+  const emitStructure = (next: readonly Annexure[]) => onChange(numberAnnexures(next, references, labelOf, used).annexures);
 
   const patch = (id: string, change: Partial<Annexure>) =>
     onChange(annexures.map((annexure) => (annexure.id === id ? { ...annexure, ...change } : annexure)));
@@ -206,7 +209,7 @@ export const AnnexureList = ({ annexures, onChange, template, references = [] }:
     setToCheck(references.filter((reference) =>
       renumbered.changed.some((change) => reference.label === '' || change.label === reference.label)));
     setAskedOnce(false);
-    onChange(renumbered.annexures);
+    onChange(renumbered.annexures, true);
   };
 
   return (

@@ -187,3 +187,20 @@ describe('a text that speaks of an annexure in a spelling the app cannot read', 
     expect(screen.getByText('An annexure is mentioned in Facts, paragraph 9')).toBeInTheDocument();
   });
 });
+
+describe('a removed number', () => {
+  it('is not given to the next annexure, and the advocate\'s own numbering says so', async () => {
+    const onChange = vi.fn();
+    const View = AnnexureList as ComponentType<Omit<AnnexureListProps, 'onChange'> & { used?: number; onChange: typeof onChange }>;
+    render(<View annexures={[a1, a2]} onChange={onChange} template={template} used={3} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Add annexure' }));
+    const [list, again] = onChange.mock.calls.at(-1) as [Annexure[], boolean | undefined];
+    expect(list.map((a) => a.label)).toEqual(['Exhibit Q-1', 'Exhibit Q-2', 'Exhibit Q-4']);
+    expect(again).not.toBe(true);
+    cleanup();
+    render(<View annexures={[a2, a1]} onChange={onChange} template={template} used={3} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Number again in this order' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Number again in this order' }));
+    expect(onChange.mock.calls.at(-1)![1]).toBe(true);
+  });
+});

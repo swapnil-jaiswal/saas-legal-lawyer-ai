@@ -1191,3 +1191,23 @@ describe('MatterWorkspace: a fact removed or changed marks the sections that res
     expect(bodyOf(rows)?.sections.grounds).toMatchObject({ status: 'stale', staleBecause: 'a fact changed' });
   });
 });
+
+describe('the number of an annexure that was removed', () => {
+  it('stays used in the saved draft, so a paper added after reopening takes the next one', async () => {
+    const row = (id: string, n: number) => ({ id, label: `Annexure No. ${n}`, description: `Paper ${n}`, date: null, attached: true, scanned: false });
+    const { store, rows } = fakeStore([record({ id: 'd1', title: 'Invented' },
+      matter({ bareFacts: 'See the papers (1), (2) and (3).', annexures: [row('a1', 1), row('a2', 2), row('a3', 3)] }))]);
+    const first = mount({ store });
+    await screen.findByRole('button', { name: 'Add annexure' });
+    const remove = screen.getAllByRole('button', { name: 'Remove' })
+      .filter((button) => button.closest('li')?.textContent?.includes('Annexure No. 3'));
+    fireEvent.click(remove[0]!);
+    await waitFor(() => expect(bodyOf(rows)?.annexures).toHaveLength(2), { timeout: 4000 });
+    expect(bodyOf(rows)?.annexureNumberUsed).toBe(3);
+    first.unmount();
+    mount({ store });
+    fireEvent.click(await screen.findByRole('button', { name: 'Add annexure' }));
+    await waitFor(() => expect(bodyOf(rows)?.annexures.map((a) => a.label))
+      .toEqual(['Annexure No. 1', 'Annexure No. 2', 'Annexure No. 4']), { timeout: 4000 });
+  });
+});

@@ -31,7 +31,7 @@ import { SECTION_CATALOGUE, appendRevision, buildSectionRequest, numberingInput 
 import { formatNumber, numberGroups, resolveCrossRefLabels } from '@arzi/core/numbering';
 import { findContradictions } from '@arzi/core/consistency';
 import { answerQuestion, markStale } from '@arzi/core/matterOps';
-import { annexureLabelMaker, annexureReferences, annexuresToRead, numberAnnexures } from '@arzi/core/annexures';
+import { annexureLabelMaker, annexureReferences, annexuresToRead, highestNumber, numberAnnexures } from '@arzi/core/annexures';
 import { buildMaskMapFromParties, findUnmasked, maskDeep, previewMask, suggestNames, unmaskDeep, visibleNameParts } from '@arzi/core/masking';
 import { messageFor } from '@arzi/core/messages';
 import type { ImportResult } from '@arzi/core/export';
@@ -399,8 +399,10 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   );
   const annexureRefs = useMemo(() => annexureReferences(matter, annexureLabelOf),
     [matter, annexureLabelOf]);
-  const labelledAnnexures = useMemo(() => annexuresToRead(matter.annexures, annexureRefs, annexureLabelOf),
-    [matter.annexures, annexureRefs, annexureLabelOf]);
+  // Every number this matter ever used, also those of annexures that were removed: none is given to another paper.
+  const annexureUsed = Math.max(matter.annexureNumberUsed ?? 0, highestNumber(matter.annexures, annexureLabelOf));
+  const labelledAnnexures = useMemo(() => annexuresToRead(matter.annexures, annexureRefs, annexureLabelOf, annexureUsed),
+    [matter.annexures, annexureRefs, annexureLabelOf, annexureUsed]);
   // The file prints the numbers the list shows, also for an old draft whose labels were never stored.
   const printedMatter = useMemo(() => labelledAnnexures === matter.annexures ? matter
     : { ...matter, annexures: labelledAnnexures }, [matter, labelledAnnexures]);
@@ -444,10 +446,10 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
         annexures: numberAnnexures([...matter.annexures, {
           id: newId(), label: '', description: result.annexure.description, date: null,
           attached: false, scanned: result.annexure.scanned,
-        }], annexureRefs, annexureLabelOf).annexures,
+        }], annexureRefs, annexureLabelOf, annexureUsed).annexures,
       }),
     });
-  }, [edit, matter, annexureRefs, annexureLabelOf, newId]);
+  }, [edit, matter, annexureRefs, annexureLabelOf, annexureUsed, newId]);
 
   const importer = useImport({ onKeep: onKeepImport });
 
@@ -662,12 +664,15 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
 
           <AnnexureList
             annexures={labelledAnnexures}
-            onChange={(annexures) => edit({
-              ...matter,
-              annexures: numberAnnexures(annexures, annexureRefs, annexureLabelOf).annexures,
-            })}
+            onChange={(annexures, numberedAgain) => {
+              const next = numberAnnexures(annexures, annexureRefs, annexureLabelOf, annexureUsed).annexures;
+              const inList = highestNumber(next, annexureLabelOf);
+              edit({ ...matter, annexures: next,
+                annexureNumberUsed: numberedAgain === true ? inList : Math.max(annexureUsed, inList) });
+            }}
             template={template}
             references={annexureRefs}
+            used={annexureUsed}
           />
 
           <FactsAndDates

@@ -105,7 +105,7 @@ const listScan = (labelOf: (n: number) => string): ListScan | null => {
   const spelled = numbered && /^\p{L}+$/u.test(letters) ? new RegExp(`${BEFORE_LABEL}${letters}${BETWEEN}*(?=\\d)`, 'gu') : null
   return { prefixed: (read) => (spelled === null ? read : read.replace(spelled, prefix)),
     head: new RegExp(`${BEFORE_LABEL}${heads}`, 'g'),
-    item: new RegExp(`^${again}[(\\[${QUOTES}]*([^\\s,;:&()\u2013\u2014]+)`, 'u'), full, bare, labelOf }
+    item: new RegExp(`^[(\\[${QUOTES}]*${again}[(\\[${QUOTES}]*([^\\s,;:&()\u2013\u2014]+)[)\\]${QUOTES}]*`, 'u'), full, bare, labelOf }
 }
 
 const listedLabels = (text: string, scan: ListScan): string[] => {
@@ -316,6 +316,12 @@ export interface AnnexureNumbering {
   nextNumber: number
 }
 
+/** The highest number a list carries. The matter keeps the highest one ever used, so a removed number never comes back. */
+export const highestNumber = (annexures: readonly M.Annexure[], labelOf: (n: number) => string): number => {
+  const numbers = numbersByLabel(labelOf)
+  return annexures.reduce((highest, annexure) => Math.max(highest, numbers.get(annexure.label) ?? 0), 0)
+}
+
 // The numbers the template's labels carry, so a stored label can be read back as the number it was written with.
 const numbersByLabel = (labelOf: (n: number) => string): Map<string, number> => {
   const numbers = new Map<string, number>()
@@ -330,9 +336,10 @@ const numbersByLabel = (labelOf: (n: number) => string): Map<string, number> => 
 // A label that exists stays with its annexure, whatever the texts say: a move changes the order of the list and of the
 // index, never a number, and removing one leaves a gap. No reader finds every way a text can name an annexure, so no
 // number may depend on what was found. Only the advocate's own second press (renumberInOrder) changes a number. A new
-// annexure takes the next number that was never used in the list or in a text that was read.
+// annexure takes the next number that was never used: not in the list, not in a text that was read, and not by an
+// annexure that was removed since (`used`, kept in the matter), because a text nobody could read may still name it.
 export const numberAnnexures = (annexures: readonly M.Annexure[], references: readonly AnnexureReference[],
-  labelOf: (n: number) => string): AnnexureNumbering => {
+  labelOf: (n: number) => string, used = 0): AnnexureNumbering => {
   const referencedLabels: string[] = []
   for (const reference of references) {
     if (reference.label !== '' && !referencedLabels.includes(reference.label)) referencedLabels.push(reference.label)
@@ -340,7 +347,7 @@ export const numberAnnexures = (annexures: readonly M.Annexure[], references: re
   const labelsInForce = references.length > 0
 
   const numbers = numbersByLabel(labelOf)
-  let highest = 0
+  let highest = used
   const note = (label: string): void => {
     const n = numbers.get(label)
     if (n !== undefined && n > highest) highest = n
@@ -377,11 +384,11 @@ export const numberAnnexures = (annexures: readonly M.Annexure[], references: re
 // that referred to them is gone: they change only when the list itself is changed. Only a list with a missing or a
 // repeated label is completed here.
 export const annexuresToRead = (annexures: M.Annexure[], references: readonly AnnexureReference[],
-  labelOf: (n: number) => string): M.Annexure[] => {
+  labelOf: (n: number) => string, used = 0): M.Annexure[] => {
   const labels = new Set(annexures.map((annexure) => annexure.label))
   return labels.size === annexures.length && !labels.has('')
     ? annexures
-    : numberAnnexures(annexures, references, labelOf).annexures
+    : numberAnnexures(annexures, references, labelOf, used).annexures
 }
 
 // The advocate's second press: number the list in this order again. Every number whose annexure changes is named, so

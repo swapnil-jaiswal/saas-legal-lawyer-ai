@@ -45,6 +45,9 @@ export type MatterBodyV1 = {            // a type alias, not an interface, so it
   sections: Partial<Record<SectionId, SectionDraft>>; questions: Question[];
   earlierProceedingRefs: string[];                    // allowed by the citation blocker (E17)
   authorities: AuthorityEntry[]; confirmations: CitationConfirmation[];   // stage 3
+  // The highest annexure number ever used in this matter, also by an annexure that was removed. A new annexure is
+  // numbered past it. Absent: nothing was removed yet, and the list itself says which numbers are used.
+  annexureNumberUsed?: number;
   caseDetails?: CaseDetails;   // optional, so a matter saved before stage 4 opens unchanged and CONTRACT_VERSION stays
 };
 // Unmasked here; the browser masks it with maskDeep only via the shared outgoing body builder:

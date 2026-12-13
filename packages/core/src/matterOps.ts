@@ -33,7 +33,7 @@ export const CASE_DETAIL_FIELDS = ['court', 'bench', 'caseNumber', 'advocateName
 const KNOWN_KEYS: ReadonlySet<string> = new Set([
   'templateId', 'kind', 'version', 'entryMode', 'impugnedOrder', 'bareFacts', 'reliefSought', 'stay', 'parties',
   'facts', 'chronology', 'annexures', 'interview', 'sections', 'questions', 'earlierProceedingRefs', 'authorities',
-  'confirmations', 'caseDetails',
+  'confirmations', 'caseDetails', 'annexureNumberUsed',
 ])
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -412,6 +412,10 @@ export const parseMatterBody: ParseMatterBodyFn = (body) => {
   if (body.confirmations !== undefined && !Array.isArray(body.confirmations)) errors.push('confirmations is not a list')
   // Absent case details add no key, so a matter saved before stage 4 saves back exactly as it was.
   if (body.caseDetails !== undefined) matter.caseDetails = parseCaseDetails(body.caseDetails, errors)
+
+  // A damaged value is dropped, never an error: the list itself still says which numbers are used.
+  const used = body.annexureNumberUsed
+  if (typeof used === 'number' && Number.isSafeInteger(used) && used > 0 && used <= 10_000) matter.annexureNumberUsed = used
 
   if (errors.length > 0) return { ok: false, errors }
 

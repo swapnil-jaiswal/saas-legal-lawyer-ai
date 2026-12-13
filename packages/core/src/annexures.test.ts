@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { annexureReferences, annexuresToRead, checkAnnexures, numberAnnexures, renumberInOrder } from './annexures'
+import { annexureReferences, annexuresToRead, checkAnnexures, highestNumber, numberAnnexures, renumberInOrder } from './annexures'
 import { COURT_TEMPLATE_DATA } from './templateData'
 import type { CourtTemplateV1 } from './courtFormat'
 import type { Annexure, ChronologyEntry, Fact, MatterBodyV1, SectionDraft, SectionId } from './matter'
@@ -764,4 +764,26 @@ describe('no text, and no spelling in it, ever lets a move change a number', () 
     expect(annexureReferences(withText('Annexure No. 1 to Annexure No. 3 are filed.'), digits).map((r) => r.label).sort())
       .toEqual(['Annexure No. 1', 'Annexure No. 2', 'Annexure No. 3'])
   })
+})
+
+describe('a number that was used once is never given to another paper', () => {
+  const none = (id: string) => ({ id, label: '', description: '', date: null, attached: false, scanned: false })
+  it('numbers a new annexure past a removed one, also when no text was read', () => {
+    const out = numberAnnexures([annex('a1', 1), annex('a2', 2), none('n')], [], labelOf, 3)
+    expect(out.annexures.map((a) => a.label)).toEqual([L(1), L(2), L(4)])
+    expect(out.nextNumber).toBe(5)
+    expect(numberAnnexures([none('n')], [], labelOf, 3).annexures[0]!.label).toBe(L(4))
+  })
+  it('knows the highest number of a list', () => {
+    expect(highestNumber([annex('a7', 7), annex('a2', 2), none('n')], labelOf)).toBe(7)
+    expect(highestNumber([], labelOf)).toBe(0)
+  })
+  it.each(['Annexure Nos. (1), (2) and (3)', 'Annexure Nos. "1", "2" and "3"', 'Annexure Nos. [1] to [3]', 'Annexure (No. 1), (No. 2), (No. 3)'])(
+    'reads a list in brackets or quotation marks in full: %s', (text) => {
+      const digits = (n: number): string => `Annexure No. ${n}`
+      const m = { kind: 'matter', version: 1, entryMode: 'full_form', impugnedOrder: null, bareFacts: `See ${text}.`, reliefSought: '',
+        stay: { sought: false, interimRelief: '' }, parties: [], facts: [], chronology: [], annexures: [], interview: [],
+        sections: {}, questions: [], earlierProceedingRefs: [], authorities: [], confirmations: [] } as unknown as MatterBodyV1
+      expect(annexureReferences(m, digits).map((r) => r.label).sort()).toEqual([1, 2, 3].map(digits))
+    })
 })
