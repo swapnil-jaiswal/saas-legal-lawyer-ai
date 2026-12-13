@@ -295,7 +295,7 @@ describe('MatterWorkspace: sending to the model', () => {
     const f = extractFetch();
     const onRelayCall = vi.fn();
     mount({ store, fetchImpl: f.impl, onRelayCall });
-    await new Promise((r) => setTimeout(r, 20));
+    await waitFor(() => expect(bareFacts()).toBeTruthy(), { timeout: 5000 });
     await act(async () => {
       fireEvent.change(bareFacts(), { target: { value: `${NAME_A} was dismissed by ${NAME_B} on 3 March 2026.` } });
     });
@@ -330,7 +330,7 @@ describe('MatterWorkspace: sending to the model', () => {
     const { store, rows } = fakeStore([record({ id: 'd1' }, matter())]);
     const f = extractFetch();
     mount({ store, fetchImpl: f.impl });
-    await new Promise((r) => setTimeout(r, 20));
+    await waitFor(() => expect(bareFacts()).toBeTruthy(), { timeout: 5000 });
     await act(async () => {
       fireEvent.change(bareFacts(), { target: { value: `${NAME_A} was dismissed; Tandakar signed the order.` } });
     });
