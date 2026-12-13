@@ -13,8 +13,9 @@
 //   - text at 200 per cent zoom (a viewport of half the width) loses nothing;
 //   - reduced motion is respected.
 //
-// A test marked `test.fail` names a real defect: the comment above it starts with DEFECT and says where the fault is
-// and the smallest fix. Source files are not changed by this piece.
+// The four defects this file once marked `test.fail` (D1 the focus after a tab opens, D2 one level-one heading per
+// screen, D3 the result of a call announced in words, D4 the panels the tabs point at) are fixed; each of their tests
+// now passes on its own terms, and every test here is held to the same standard: it says what it proves.
 import { stat } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import { BARE_FACTS, fakeWorld, NAME_A, NAME_B, NAME_PARTS, openTab, signIn } from './fixtures/flow';
@@ -138,6 +139,26 @@ const visibleHeadings = (page: Page): Promise<{ level: number; text: string }[]>
       out.push({ level: Number(el.tagName.slice(1)), text: (el.textContent || '').trim() });
     }
     return out;
+  })()`);
+
+/**
+ * The level-one headings the reader hears, and the size the first is drawn at in root units: one name per screen,
+ * drawn at the size of a level-two heading (1.2rem), so the level changed with no change to the page's look.
+ */
+const levelOne = (page: Page): Promise<{ texts: string[]; sizeInRem: number }> =>
+  page.evaluate<{ texts: string[]; sizeInRem: number }>(`(() => {
+    const root = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+    const out = [];
+    for (const el of document.querySelectorAll('h1')) {
+      const box = el.getBoundingClientRect();
+      const css = getComputedStyle(el);
+      if (box.width === 0 || box.height === 0) continue;
+      if (css.visibility === 'hidden' || css.display === 'none') continue;
+      if (el.closest('[hidden]') !== null) continue;
+      out.push(el);
+    }
+    return { texts: out.map((el) => (el.textContent || '').trim()),
+      sizeInRem: out.length === 0 ? 0 : parseFloat(getComputedStyle(out[0]).fontSize) / root };
   })()`);
 
 /** Visible fields (input, select, text area) that no label, aria-label or aria-labelledby names. */
@@ -430,13 +451,10 @@ test('one main landmark on every screen', async ({ page }) => {
   }
 });
 
-// DEFECT: apps/web/src/App.tsx:440 and :451 (and apps/web/src/app/MatterWorkspace.tsx:533) print the first heading of
-// every signed-in screen as an h2, and there is no h1 on the screen: a screen reader that lists headings starts at
-// level 2 and has nothing to tell the page by. The sign-in screen has its h1, so the level is right there and wrong
-// after it. Smallest fix: make the view heading of App.tsx the h1 (Drafts, Due, Backup) and the workspace title an h1
-// as well, then keep the panel headings as h2. The test asserts the level order the app should have, so it fails
-// until that is done.
-test.fail('headings start at level 1 and never skip a level', async ({ page }) => {
+// D2: each signed-in view, and an open draft, has exactly one level-one heading that names it, drawn at the size the
+// heading had before, and the levels under it never skip one. Drafts, Due and Backup name themselves in App.tsx; a
+// draft names itself by its title in MatterWorkspace.tsx; the panels below stay at level two.
+test('headings start at level 1 and never skip a level', async ({ page }) => {
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1280, height: 860 });
   await fakeWorld(page);
@@ -446,30 +464,49 @@ test.fail('headings start at level 1 and never skip a level', async ({ page }) =
   expect(headings.every((h) => h.text !== ''), 'sign-in: every heading has text').toBe(true);
 
   await signIn(page);
-  const screens: { view: string; open(): Promise<void> }[] = [
-    { view: 'Due', open: async () => { await page.getByRole('button', { name: 'Due' }).click(); } },
-    { view: 'Drafts', open: async () => { await page.getByRole('button', { name: 'Drafts' }).click(); } },
-    { view: 'Backup', open: async () => { await page.getByRole('button', { name: 'Backup' }).click(); } },
-  ];
+
+  /**
+   * The headings of the screen now shown: level 1 first, no level skipped, and exactly one level-one heading that
+   * names it. An open draft is drawn under the list it was opened from, so its screen carries the view's level-one
+   * heading as well; `only` is true where nothing else on the screen has one.
+   */
+  const expectScreen = async (view: string, name: string, only = true): Promise<void> => {
+    headings = await visibleHeadings(page);
+    expect(headings.length, `${view}: headings were found`).toBeGreaterThan(0);
+    const levels = headings.map((h) => h.level);
+    expect(levels[0], `${view}: the first heading is level 1 (${headings[0]?.text ?? ''})`).toBe(1);
+    for (let i = 1; i < levels.length; i += 1) {
+      expect(levels[i], `${view}: "${headings[i]?.text ?? ''}" does not skip a level`)
+        .toBeLessThanOrEqual((levels[i - 1] ?? 1) + 1);
+    }
+    expect(headings.every((h) => h.text !== ''), `${view}: every heading has text`).toBe(true);
+
+    // Exactly one level-one heading names the screen, and it is drawn at the size the heading always had (1.2rem,
+    // the h2 size), so the level changed with no change a reader can see.
+    const named = await levelOne(page);
+    expect(named.texts.filter((text) => text === name), `${view}: exactly one level-one heading names it`)
+      .toEqual([name]);
+    if (only) expect(named.texts, `${view}: no other level-one heading is on the screen`).toEqual([name]);
+    expect(named.sizeInRem, `${view}: the name keeps the 1.2rem size the h2 had`).toBeCloseTo(1.2, 2);
+  };
+
+  // The three views, with no draft open: each names itself in one level-one heading.
   await page.getByRole('button', { name: 'Drafts' }).click();
   await page.getByRole('textbox', { name: 'Title' }).fill('Invented heading writ');
   await page.getByRole('button', { name: 'Create draft' }).click();
   await page.getByRole('button', { name: 'Invented heading writ' }).click();
-  screens.push(
-    ...WORKSPACE_TABS.map((tab) => ({ view: `Workspace ${tab}`, open: async () => { await openTab(page, tab); } })),
-  );
   await page.getByRole('button', { name: 'Close' }).click();
-  for (const screen of screens) {
-    await screen.open();
-    headings = await visibleHeadings(page);
-    expect(headings.length, `${screen.view}: headings were found`).toBeGreaterThan(0);
-    const levels = headings.map((h) => h.level);
-    expect(levels[0], `${screen.view}: the first heading is level 1 (${headings[0]?.text ?? ''})`).toBe(1);
-    for (let i = 1; i < levels.length; i += 1) {
-      expect(levels[i], `${screen.view}: "${headings[i]?.text ?? ''}" does not skip a level`)
-        .toBeLessThanOrEqual((levels[i - 1] ?? 1) + 1);
-    }
-    expect(headings.every((h) => h.text !== ''), `${screen.view}: every heading has text`).toBe(true);
+  for (const view of ['Due', 'Drafts', 'Backup']) {
+    await page.getByRole('button', { name: view }).click();
+    await expectScreen(view, view);
+  }
+
+  // The open draft, on every one of its tabs, is named by its own title.
+  await page.getByRole('button', { name: 'Drafts' }).click();
+  await page.getByRole('button', { name: 'Invented heading writ' }).click();
+  for (const tab of WORKSPACE_TABS) {
+    await openTab(page, tab);
+    await expectScreen(`Workspace ${tab}`, 'Invented heading writ', false);
   }
 });
 
@@ -507,13 +544,9 @@ test('an error from the relay is announced', async ({ page }) => {
   await expect(page.getByRole('alert').first()).not.toBeEmpty();
 });
 
-// DEFECT: apps/web/src/app/useDrafting.ts (extract(), the success branch) writes the extracted facts into the matter
-// and nothing else: after "Confirm and send" no live region says the facts arrived, the Preview tab stays as it was,
-// and the new facts sit unseen on the Entry tab. A screen-reader user who presses the button hears nothing at all and
-// cannot tell the call worked or failed. Smallest fix: give the workspace a status line (role="status"), set from
-// useDrafting to "The facts were added. Open the Entry tab to read them." when extraction succeeds (and the same for
-// a drafted section), so the result is announced, exactly as the failure already is.
-test.fail('the result of an extraction is announced', async ({ page }) => {
+// D3: after an extraction or a drafted section a visible status line says in plain words what came, with the counts
+// taken from the answer, also when nothing new came; the next action takes it away.
+test('the result of an extraction is announced', async ({ page }) => {
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 1280, height: 860 });
   const world = await fakeWorld(page);
@@ -530,18 +563,98 @@ test.fail('the result of an extraction is announced', async ({ page }) => {
   await page.getByRole('button', { name: 'Confirm and send' }).click();
   await expect.poll(() => world.sent.filter((s) => s.path === '/v1/model').length).toBe(1);
 
-  // The call finished; a live region tells the advocate, in words, what came of it.
+  // The call finished; a visible status line says in words what came, in the counts the answer brought (the fake
+  // model brings one fact and no dates), and names the tab where the advocate can check it.
+  const STATUS = /1 fact was added\. Open the Entry tab to check it\./;
+  await expect.poll(async () => (await announced(page)).join(' | '), { timeout: 15_000 }).toMatch(STATUS);
+
+  // It stands on whichever tab is shown, not only on the one that sent the request.
+  await openTab(page, 'Sections');
+  await expect(page.getByRole('status').filter({ hasText: STATUS })).toBeVisible();
+
+  // The next action takes it away, so a result that is no longer the newest is never read as one.
+  await page.getByRole('button', { name: 'Generate' }).first().click();
+  await expect(page.getByRole('region', { name: 'What will be sent' })).toBeVisible();
   await expect.poll(async () => (await announced(page)).join(' | '), { timeout: 15_000 })
-    .toMatch(/facts/i);
+    .not.toMatch(/fact was added/);
 });
 
-// DEFECT: apps/web/src/app/MatterWorkspace.tsx:130-139 (moveTab) and :174 (onClick) change the tab, but nothing moves
-// the focus: a keyboard user who presses Enter on Send (PasteEntry) or on a tab is thrown back to the top of the
-// document, because the button that had the focus is unmounted and document.activeElement becomes body. The path
-// then restarts at Sign out, about forty stops before the panel that opened. Smallest fix: after the tab changes,
-// focus the selected tab: `tabRefs.current[next]?.focus()` in moveTab (already there) and the same one line in the
-// onClick that sets the tab, so the focus stays in the workspace.
-test.fail('a tab opened from the keyboard keeps the focus in the workspace', async ({ page }) => {
+/** The fake relay's answer to a model call that brings nothing: the same envelope, an empty extraction. */
+const emptyExtractRoute = async (page: Page): Promise<void> => {
+  await page.route('**/v1/model', async (route) => {
+    const origin = (await route.request().headerValue('origin')) ?? new URL(page.url()).origin;
+    const headers = { 'Access-Control-Allow-Origin': origin, 'Content-Type': 'application/json',
+      'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS' };
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+    const body = JSON.parse(route.request().postData() ?? '{}') as { task?: string; requestId?: string };
+    return route.fulfill({ status: 200, headers, body: JSON.stringify({
+      task: body.task ?? 'extract', requestId: body.requestId ?? 'req-1', truncated: false,
+      usage: { model: 'm-test', promptVersion: 'v-test', inputTokens: 10, outputTokens: 10, costMicroUsd: 1 },
+      drafts: { used: 3, limit: 10, remaining: 7 },
+      output: { facts: [], chronology: [], questions: [] },
+    }) });
+  });
+};
+
+// D3: a call that brings nothing new says so in the same place, so a silent call is never read as a lost one.
+test('an extraction that brings nothing new says so', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await fakeWorld(page);
+  // The newest route answers the call, so this one is not the fake world's and is not counted there: the status line
+  // below is what proves the call came back.
+  await emptyExtractRoute(page);
+  await page.goto('/');
+  await signIn(page);
+  await page.getByRole('button', { name: 'Drafts' }).click();
+  await page.getByRole('textbox', { name: 'Title' }).fill('Invented empty result writ');
+  await page.getByRole('button', { name: 'Create draft' }).click();
+  await page.getByRole('button', { name: 'Invented empty result writ' }).click();
+  await page.getByRole('button', { name: 'Add party' }).click();
+  await page.getByLabel('Name', { exact: true }).last().fill(NAME_A);
+  await page.getByLabel('Bare facts').fill(BARE_FACTS);
+  await page.getByRole('tab', { name: 'Preview', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirm and send' }).click();
+
+  // Nothing came back, and the status line says exactly that rather than staying silent.
+  await expect.poll(async () => (await announced(page)).join(' | '), { timeout: 15_000 })
+    .toMatch(/No new facts or dates were added\. Open the Entry tab to check the text\./);
+});
+
+// D3: a drafted section is announced in the same place, with the sentence that asks for it to be read first.
+test('the result of a drafted section is announced', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1280, height: 860 });
+  const world = await fakeWorld(page);
+  await page.goto('/');
+  await signIn(page);
+  await page.getByRole('button', { name: 'Drafts' }).click();
+  await page.getByRole('textbox', { name: 'Title' }).fill('Invented section result writ');
+  await page.getByRole('button', { name: 'Create draft' }).click();
+  await page.getByRole('button', { name: 'Invented section result writ' }).click();
+  await page.getByRole('button', { name: 'Add party' }).click();
+  await page.getByLabel('Name', { exact: true }).last().fill(NAME_A);
+  await page.getByLabel('Bare facts').fill(BARE_FACTS);
+  await page.getByRole('tab', { name: 'Preview', exact: true }).click();
+  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await expect.poll(() => world.sent.filter((s) => s.path === '/v1/model').length).toBe(1);
+  await openTab(page, 'Entry');
+  await page.getByRole('list', { name: 'Facts' }).getByRole('button', { name: 'Confirm' }).first().click();
+
+  await openTab(page, 'Sections');
+  await page.getByRole('button', { name: 'Generate' }).first().click();
+  await page.getByRole('button', { name: 'Confirm and send' }).click();
+  await expect.poll(() => world.sent.filter((s) => s.path === '/v1/model').length).toBe(2);
+
+  // The section was written, and the advocate is told to read it before approving it.
+  await expect.poll(async () => (await announced(page)).join(' | '), { timeout: 15_000 })
+    .toMatch(/The section was drafted\. Read it before you approve it\./);
+});
+
+// D1: a tab opened by a press keeps the focus in the workspace, on the tab that opened. Three ways are tried: Enter
+// on Send, a click on a tab, and "Open annexures" on the export screen. The first drawing of a draft takes no focus,
+// so opening one never moves the advocate's place in the page.
+test('a tab opened from the keyboard keeps the focus in the workspace', async ({ page }) => {
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 1280, height: 860 });
   await fakeWorld(page);
@@ -555,21 +668,41 @@ test.fail('a tab opened from the keyboard keeps the focus in the workspace', asy
   await page.getByLabel('Name', { exact: true }).last().fill(NAME_A);
   await page.getByLabel('Bare facts').fill(BARE_FACTS);
 
+  // The draft is drawn for the first time: no panel and no tab takes the focus on its own.
+  expect((await focusedStop(page, 0))?.what, 'a draft drawn for the first time takes no focus')
+    .not.toBe('button[role=tab] "Entry"');
+
+  // Enter on Send opens the Preview tab, and the focus is on it: the next Tab goes into the panel that opened.
   await walkTo(page, /^button "Send"$/, { max: 120 });
   await page.keyboard.press('Enter');
   await expect(page.getByRole('tab', { name: 'Preview', exact: true })).toHaveAttribute('aria-selected', 'true');
   const stop = await focusedStop(page, 0);
-  expect(stop?.what, 'the focus stays in the workspace after the tab changes').not.toBe('(body)');
+  expect(stop?.what, 'the focus stays in the workspace, on the tab that opened').toBe('button[role=tab] "Preview"');
+
+  // A click on a tab puts the focus on that tab.
+  await page.getByRole('tab', { name: 'Sections', exact: true }).click();
+  await expect(page.getByRole('tab', { name: 'Sections', exact: true })).toBeFocused();
+
+  // "Open annexures", on the export screen, opens the Entry tab, and the focus goes with it.
+  await page.getByRole('tab', { name: 'Export', exact: true }).click();
+  await page.getByRole('button', { name: 'Open annexures' }).click();
+  await expect(page.getByRole('tab', { name: 'Entry', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: 'Entry', exact: true })).toBeFocused();
+
+  // "Cancel" on the masked preview goes back to Entry, and the focus goes there with it, not back to the top.
+  await page.getByRole('tab', { name: 'Preview', exact: true }).click();
+  await expect(page.getByRole('tab', { name: 'Preview', exact: true })).toBeFocused();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.getByRole('tab', { name: 'Entry', exact: true })).toBeFocused();
+  // Pressing the tab that is already shown keeps the focus where it is.
+  await page.getByRole('tab', { name: 'Entry', exact: true }).click();
+  await expect(page.getByRole('tab', { name: 'Entry', exact: true })).toBeFocused();
 });
 
-// DEFECT: apps/web/src/app/MatterWorkspace.tsx:163-179 gives each tab `role="tab"`, `aria-selected` and a single tab
-// stop, but no tab carries `aria-controls` and no panel carries `role="tabpanel"` (the same is true of the Document
-// tab list, apps/web/src/features/sections/SectionsScreen.tsx:64-80). A screen reader says "Entry, tab, selected" and
-// then has nothing that the tab controls: the pattern (WAI-ARIA Authoring Practices, tabs) wants the tab to point at
-// its panel and the panel to point back at the tab, so a reader can step from one to the other. Smallest fix: give
-// each panel `<div role="tabpanel" id="panel-<id>" aria-labelledby="tab-<id>">` (the hidden Entry panels included) and
-// each tab `aria-controls="panel-<id>"`.
-test.fail('every tab says which panel it controls', async ({ page }) => {
+// D4: every tab of the Workspace and of the Document list says which panel it controls, and each panel points back
+// at its tab and is a `role="tabpanel"`. The panel of a tab that is not shown exists as an empty element, so every tab
+// points at something, and nothing that is mounted today is mounted twice.
+test('every tab says which panel it controls', async ({ page }) => {
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 1280, height: 860 });
   await fakeWorld(page);
@@ -592,6 +725,10 @@ test.fail('every tab says which panel it controls', async ({ page }) => {
           if (controls === null || controls.trim() === '') { out.push(name + ': no aria-controls'); continue; }
           const panel = document.getElementById(controls);
           if (panel === null) { out.push(name + ': aria-controls points at nothing'); continue; }
+          if (tab.id === '') out.push(name + ': the tab has no id for its panel to name');
+          if (document.querySelectorAll('[id="' + controls.replace(/"/g, '') + '"]').length !== 1) {
+            out.push(name + ': more than one element holds the panel id');
+          }
           if (panel.getAttribute('role') !== 'tabpanel') out.push(name + ': its panel is not role=tabpanel');
           const by = (panel.getAttribute('aria-labelledby') || '').trim();
           if (!by.split(' ').filter((id) => id !== '').includes(tab.id)) out.push(name + ': the panel is not labelled by its tab');
@@ -605,6 +742,48 @@ test.fail('every tab says which panel it controls', async ({ page }) => {
     })()`);
     expect(problems, `workspace ${tab}: the tab list names its panels`).toEqual([]);
   }
+});
+
+// D4: a tab that is not shown still has a panel, and that panel is an empty hidden element. Nothing that is mounted
+// today is unmounted or mounted twice, so the Entry tab keeps what was typed into it across a tab change.
+test('a panel that is not shown is an empty hidden element, and the Entry tab keeps what was typed', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await fakeWorld(page);
+  await page.goto('/');
+  await signIn(page);
+  await page.getByRole('button', { name: 'Drafts' }).click();
+  await page.getByRole('textbox', { name: 'Title' }).fill('Invented hidden panel writ');
+  await page.getByRole('button', { name: 'Create draft' }).click();
+  await page.getByRole('button', { name: 'Invented hidden panel writ' }).click();
+  await page.getByRole('button', { name: 'Add party' }).click();
+  await page.getByLabel('Name', { exact: true }).last().fill(NAME_A);
+  await page.getByLabel('Bare facts').fill(BARE_FACTS);
+
+  for (const tab of WORKSPACE_TABS) {
+    if (tab !== 'Entry') await openTab(page, tab);
+    const hidden = await page.evaluate<string[]>(`(() => {
+      const out = [];
+      for (const name of ['preview', 'sections', 'questions', 'authorities', 'export']) {
+        const panel = document.getElementById('panel-' + name);
+        if (panel === null) { out.push(name + ': no panel'); continue; }
+        if (panel.getAttribute('role') !== 'tabpanel') out.push(name + ': not a tabpanel');
+        const shown = [...document.querySelectorAll('[role="tab"]')]
+          .some((t) => t.getAttribute('aria-controls') === 'panel-' + name && t.getAttribute('aria-selected') === 'true');
+        if (shown) continue;
+        const box = panel.getBoundingClientRect();
+        if (box.width !== 0 || box.height !== 0) out.push(name + ': a panel that is not shown is drawn');
+        if ((panel.textContent || '').trim() !== '') out.push(name + ': a panel that is not shown holds text');
+      }
+      return out;
+    })()`);
+    expect(hidden, `Workspace ${tab}: a tab that is not shown has an empty hidden panel`).toEqual([]);
+  }
+
+  // The Entry tab was drawn, hidden and drawn again; the paste box still holds the text typed into it.
+  await openTab(page, 'Preview');
+  await openTab(page, 'Entry');
+  await expect(page.getByLabel('Bare facts')).toHaveValue(BARE_FACTS);
 });
 
 // ---- state in words, not in colour ------------------------------------------------------------------------------

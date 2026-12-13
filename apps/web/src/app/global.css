@@ -62,6 +62,11 @@ h2 {
   font-size: 1.2rem;
 }
 
+/* A view's name is the page's level-one heading and keeps the size this heading had, so the page looks the same. */
+h1.view-heading {
+  font-size: 1.2rem;
+}
+
 p {
   margin: 0 0 0.75rem;
   max-width: 60ch;

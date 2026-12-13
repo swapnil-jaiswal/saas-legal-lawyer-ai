@@ -3,7 +3,7 @@
 // involved: the test types while the promise is still open.
 import { describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
-import type { MatterBodyV1, Question } from '@arzi/core/matter';
+import type { ChronologyEntry, Fact, MatterBodyV1, Question } from '@arzi/core/matter';
 import { DEFAULT_TEMPLATE } from '@arzi/core/template';
 import type { BuildOutgoing, DraftingCore, DraftingResult, OutgoingBody } from '../contract';
 import { useDrafting } from './useDrafting';
@@ -239,5 +239,81 @@ describe('useDrafting: extraction', () => {
     expect(after.bareFacts).toBe('typed during extraction');
     expect(after.facts.map((row) => row.id)).toEqual(['f1']);
     expect(after.questions.map((row) => row.id)).toEqual(['q1']);
+  });
+});
+
+describe('useDrafting: what came of a call is said in words (D3)', () => {
+  const fact = (id: string): Fact =>
+    ({ id, text: `A fact ${id}.`, source: 'bare_facts', status: 'proposed', quote: null, createdAt: AT });
+  const date = (id: string): ChronologyEntry =>
+    ({ id, date: null, dateText: 'invented date', event: `An event ${id}.`, factIds: [], annexureId: null, quote: null,
+      status: 'proposed' });
+
+  const afterExtract = async (answer: MatterBodyV1) => {
+    const t = setup();
+    await act(async () => { void t.result.current.extract(); });
+    await act(async () => { t.extractCall.resolve({ ok: true, matter: answer, usage, addedQuestions: 0 }); });
+    return t;
+  };
+
+  it('counts the facts and the dates the answer brought, and names the tab to check them on', async () => {
+    const t = await afterExtract(sent({ facts: [fact('f1'), fact('f2'), fact('f3')],
+      chronology: [date('c1'), date('c2')] }));
+    expect(t.result.current.status).toBe('3 facts and 2 dates were added. Open the Entry tab to check them.');
+  });
+
+  it('says one fact in the singular', async () => {
+    const t = await afterExtract(sent({ facts: [fact('f1')] }));
+    expect(t.result.current.status).toBe('1 fact was added. Open the Entry tab to check it.');
+  });
+
+  it('says dates alone, and dates with no facts, in words that fit', async () => {
+    expect((await afterExtract(sent({ chronology: [date('c1')] }))).result.current.status)
+      .toBe('1 date was added. Open the Entry tab to check it.');
+    expect((await afterExtract(sent({ chronology: [date('c1'), date('c2'), date('c3')] }))).result.current.status)
+      .toBe('3 dates were added. Open the Entry tab to check them.');
+    expect((await afterExtract(sent({ facts: [fact('f1'), fact('f2')], chronology: [date('c1')] }))).result.current.status)
+      .toBe('2 facts and 1 date were added. Open the Entry tab to check them.');
+  });
+
+  it('says so when nothing new came, rather than staying silent', async () => {
+    const t = await afterExtract(sent());
+    expect(t.result.current.status).toBe('No new facts or dates were added. Open the Entry tab to check the text.');
+  });
+
+  it('says a drafted section was drafted and is to be read before it is approved', async () => {
+    const t = setup();
+    act(() => t.result.current.generate('facts'));
+    await act(async () => { void t.result.current.confirmSend(); });
+    await act(async () => {
+      t.sectionCall.resolve({ ok: true, usage, addedQuestions: 0,
+        matter: { ...sent(), sections: { facts: { sectionId: 'facts', status: 'drafted', currentRev: 1,
+          staleBecause: null, revisions: [revision(1, 'p1', 'A drafted paragraph.')] } } } });
+    });
+    expect(t.result.current.status).toBe('The section was drafted. Read it before you approve it.');
+  });
+
+  it('says so when a section answer holds no new revision', async () => {
+    const t = setup();
+    act(() => t.result.current.generate('facts'));
+    await act(async () => { void t.result.current.confirmSend(); });
+    await act(async () => { t.sectionCall.resolve({ ok: true, usage, addedQuestions: 0, matter: sent() }); });
+    expect(t.result.current.status).toBe('Nothing new came back, so the section is as it was. Try Generate again.');
+  });
+
+  it('the next action takes the last result away, so an old one is never read as the newest', async () => {
+    const t = await afterExtract(sent({ facts: [fact('f1')] }));
+    expect(t.result.current.status).toMatch(/1 fact was added/);
+    // A press of Generate is the next action: the old result is gone before the new one can come.
+    await act(async () => { t.result.current.generate('facts'); });
+    expect(t.result.current.status).toBeNull();
+  });
+
+  it('a failed call says the error and leaves no result behind', async () => {
+    const t = setup();
+    await act(async () => { void t.result.current.extract(); });
+    await act(async () => { t.extractCall.resolve({ ok: false, code: 'network', message: 'The service is unavailable. Try again.', retryable: true }); });
+    expect(t.result.current.error).toMatch(/unavailable/);
+    expect(t.result.current.status).toBeNull();
   });
 });

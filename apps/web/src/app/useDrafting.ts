@@ -21,7 +21,7 @@ import type {
   RunExtract,
   RunSection,
 } from '../contract';
-import { withExtractAnswer, withSectionAnswer } from '../drafting/answerDelta';
+import { extractDelta, sectionDelta, withExtractAnswer, withSectionAnswer } from '../drafting/answerDelta';
 
 const SECTION_FAILED = 'That section could not be drafted. Try again.';
 const EXTRACT_FAILED = 'The facts could not be read out of the order and facts you entered. Try again.';
@@ -31,6 +31,32 @@ const STALE_REASON = 'the facts or the parties changed while this section was dr
 // One call at a time: a press that cannot run says why instead of doing nothing.
 const WAIT_FOR_EXTRACTION = 'The facts are being read out of the order. Wait for that to finish, then send this section.';
 const WAIT_FOR_SECTION = 'A section is being drafted. Wait for that to finish before the facts are read.';
+// What came of a finished call, said in plain words: a reader who cannot see the panel that changed is told.
+const SECTION_DRAFTED = 'The section was drafted. Read it before you approve it.';
+const SECTION_NOTHING_NEW = 'Nothing new came back, so the section is as it was. Try Generate again.';
+const EXTRACT_NOTHING_NEW = 'No new facts or dates were added. Open the Entry tab to check the text.';
+
+/** `3 facts`, `1 fact`: the count and the word that goes with it. */
+const counted = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;
+
+/**
+ * What an extraction added, in plain words, taken from the answer itself: the rows the answer brought that the
+ * matter it was built from did not hold. A call that brought nothing says so just the same.
+ */
+const extractStatus = (sent: MatterBodyV1, answer: MatterBodyV1): string => {
+  const delta = extractDelta(sent, answer);
+  if (delta.kind !== 'extract') return EXTRACT_NOTHING_NEW;
+  const facts = delta.facts.length;
+  const dates = delta.chronology.length;
+  if (facts === 0 && dates === 0) return EXTRACT_NOTHING_NEW;
+  const what = facts > 0 && dates > 0
+    ? `${counted(facts, 'fact', 'facts')} and ${counted(dates, 'date', 'dates')} were added`
+    : facts > 0
+      ? `${counted(facts, 'fact', 'facts')} ${facts === 1 ? 'was' : 'were'} added`
+      : `${counted(dates, 'date', 'dates')} ${dates === 1 ? 'was' : 'were'} added`;
+  return `${what}. Open the Entry tab to check ${facts + dates === 1 ? 'it' : 'them'}.`;
+};
+
 
 /** What this session made of one marked passage, as the authorities side of the app reports it. */
 export type PassageState = 'available' | 'changed' | 'unreadable' | 'unread';
@@ -83,6 +109,11 @@ export interface Drafting {
   /** Why "Confirm and send" cannot be pressed, in plain words, while another call runs; else null. */
   busyReason: string | null;
   error: string | null;
+  /**
+   * What the last finished call brought, in plain words, from the answer itself; null until one finishes and
+   * cleared by the next action, so a stale result is never read as the newest one.
+   */
+  status: string | null;
   /** The body waiting for "Confirm and send", else null. */
   preview: SendPreview | null;
   /** True when the matter changed after the preview was built, so it has to be made again. */
@@ -129,6 +160,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   const [busy, setBusy] = useState<ModelSectionId | null>(null);
   const [extracting, setExtracting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [status, setStatus] = useState<string | null>(null);
   const [preview, setPreview] = useState<SendPreview | null>(null);
   const running = useRef(false);
   // Which call holds `running`: the extraction, or a section. Read by the press that has to wait.
@@ -144,6 +176,8 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     [client, core, deps.build, deps.now, deps.newId, signal]);
 
   const showPreview = useCallback((sectionId: ModelSectionId, instruction: string | null): void => {
+    // A new action: the result of the last one is no longer what the advocate is waiting for.
+    setStatus(null);
     const basedOn = latest.current;
     const map = core.buildMaskMapFromParties(basedOn.parties);
     if (map.entries.length === 0) {
@@ -176,9 +210,11 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   const cancelPreview = useCallback((): void => {
     setPreview(null);
     setError(null);
+    setStatus(null);
   }, []);
 
   const confirmSend = useCallback(async (): Promise<void> => {
+    setStatus(null);
     const sending = preview;
     if (sending === null) return;
     // One call at a time, and never a silent press: the advocate is told which call is in the way.
@@ -219,6 +255,8 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     if (stopped()) return;
     if (result.ok) {
       const answer = result.matter;
+      // The status is read off the same answer the write is made from, so the two can never say different things.
+      setStatus(sectionDelta(sending.basedOn, answer, sending.sectionId) === null ? SECTION_NOTHING_NEW : SECTION_DRAFTED);
       editWith((current) => withSectionAnswer(current, sending.basedOn, answer, sending.sectionId, STALE_REASON) ?? current);
     } else if (!stopped()) {
       setError(result.message === '' ? SECTION_FAILED : result.message);
@@ -226,6 +264,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   }, [preview, runSectionFn, matterId, template, passageText, depsOf, editWith, refreshMe, stopped]);
 
   const extract = useCallback(async (): Promise<void> => {
+    setStatus(null);
     // The other way round: while a section is being drafted, the facts are not read, and the press says why.
     if (running.current) {
       setError(extractingRef.current ? WAIT_FOR_EXTRACTION : WAIT_FOR_SECTION);
@@ -253,6 +292,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     if (stopped()) return;
     if (result.ok) {
       const answer = result.matter;
+      setStatus(extractStatus(sent, answer));
       editWith((current) => withExtractAnswer(current, sent, answer));
     } else {
       setError(result.message === '' ? EXTRACT_FAILED : result.message);
@@ -262,7 +302,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   const clearError = useCallback((): void => setError(null), []);
 
   return {
-    busy, extracting, busyReason: extracting ? WAIT_FOR_EXTRACTION : null, error, preview,
+    busy, extracting, busyReason: extracting ? WAIT_FOR_EXTRACTION : null, error, status, preview,
     previewOutOfDate: preview !== null && matter !== preview.basedOn,
     generate, revise, refreshPreview, confirmSend, cancelPreview, extract, clearError,
   };

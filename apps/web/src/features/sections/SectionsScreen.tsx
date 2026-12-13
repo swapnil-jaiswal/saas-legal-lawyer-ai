@@ -68,9 +68,11 @@ export const SectionsScreen = ({
             ref={(el) => {
               tabRefs.current[entry.id] = el;
             }}
+            id={`document-tab-${entry.id}`}
             type="button"
             role="tab"
             aria-selected={document === entry.id}
+            aria-controls={`document-panel-${entry.id}`}
             tabIndex={tabStop(document === entry.id)}
             onClick={() => onDocument(entry.id)}
           >
@@ -93,24 +95,36 @@ export const SectionsScreen = ({
 
       {shown.length === 0 ? <p style={emptyStyle}>No sections in this document</p> : null}
 
-      {shown.map((spec) => (
-        <SectionCard
-          key={spec.id}
-          spec={spec}
-          draft={sections[spec.id]}
-          labels={labels}
-          render={render}
-          busy={busy === spec.id}
-          onGenerate={() => {
-            if (isModelSection(spec)) onGenerate(spec.id);
-          }}
-          onRevise={(instruction) => {
-            if (isModelSection(spec)) onRevise(spec.id, instruction);
-          }}
-          onSelectRevision={(rev) => onSelectRevision(spec.id, rev)}
-          onApprove={() => onApprove(spec.id)}
-          onSetBasis={(paragraphId, basis) => onSetBasis(spec.id, paragraphId, basis)}
-        />
+      {/* One panel per document, so every document tab points at a panel and back. Only the shown document's cards
+          are mounted, as before: a press on a tab changes which list is drawn, never what is held in it. */}
+      {documents.map((entry) => (
+        <div
+          key={entry.id}
+          role="tabpanel"
+          id={`document-panel-${entry.id}`}
+          aria-labelledby={`document-tab-${entry.id}`}
+          hidden={document !== entry.id}
+        >
+          {document !== entry.id ? null : shown.map((spec) => (
+            <SectionCard
+              key={spec.id}
+              spec={spec}
+              draft={sections[spec.id]}
+              labels={labels}
+              render={render}
+              busy={busy === spec.id}
+              onGenerate={() => {
+                if (isModelSection(spec)) onGenerate(spec.id);
+              }}
+              onRevise={(instruction) => {
+                if (isModelSection(spec)) onRevise(spec.id, instruction);
+              }}
+              onSelectRevision={(rev) => onSelectRevision(spec.id, rev)}
+              onApprove={() => onApprove(spec.id)}
+              onSetBasis={(paragraphId, basis) => onSetBasis(spec.id, paragraphId, basis)}
+            />
+          ))}
+        </div>
       ))}
     </div>
   );

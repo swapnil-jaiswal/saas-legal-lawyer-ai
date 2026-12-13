@@ -435,16 +435,18 @@ export function App(p: AppProps) {
     view === 'backup' ? (
       // Keyed by account, so a finished link, a typed password or a notice never survives
       // into the next account at the same position in the tree.
-      <BackupPanel
-        key={session.sub}
-        onExport={exportBackup}
-        onImport={importBackup}
-        persistence={persistence}
-        onRequestPersistence={askForPersistence}
-      />
+      <section key={session.sub} aria-labelledby="backup-heading">
+        <h1 id="backup-heading" className="view-heading">Backup</h1>
+        <BackupPanel
+          onExport={exportBackup}
+          onImport={importBackup}
+          persistence={persistence}
+          onRequestPersistence={askForPersistence}
+        />
+      </section>
     ) : view === 'drafts' ? (
       <section aria-labelledby="drafts-heading">
-        <h2 id="drafts-heading">Drafts</h2>
+        <h1 id="drafts-heading" className="view-heading">Drafts</h1>
         <NewDraftForm onCreate={drafts.createDraft} />
         {loading ? (
           loadingDrafts
@@ -455,7 +457,7 @@ export function App(p: AppProps) {
       </section>
     ) : (
       <section aria-labelledby="due-heading">
-        <h2 id="due-heading">Due</h2>
+        <h1 id="due-heading" className="view-heading">Due</h1>
         {loading ? loadingDrafts : <DueList items={rows} today={today()} onOpen={drafts.open} />}
         {openPanel}
       </section>
