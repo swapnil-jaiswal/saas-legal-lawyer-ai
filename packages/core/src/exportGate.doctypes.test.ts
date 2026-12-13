@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { exportGate } from './exportGate'
 import { ALL_DEFINITIONS } from './doctypes'
+import { listsAnnexures } from './indexPlan'
 import type { ExportGateInput } from './export'
 import type { CourtTemplateV1 } from './courtFormat'
 import type { MatterBodyV1, SectionDraft } from './matter'
@@ -41,7 +42,7 @@ describe.each(ALL_DEFINITIONS.map((definition) => [definition.id, definition] as
     const annexures: MatterBodyV1['annexures'] = [{ id: 'x1', label: 'Made-up 1', description: PLAIN, date: null,
       attached: true, scanned: false }]
     expect(status(gate(id, { chronology }), 'citations')?.status).toBe(dates ? 'block' : 'pass')
-    expect(status(gate(id, { annexures }), 'citations')?.status).toBe(index ? 'block' : 'pass')
+    expect(status(gate(id, { annexures }), 'citations')?.status).toBe(index && listsAnnexures(id) ? 'block' : 'pass')
   })
 
   it('blocks a party token nobody explains and names a reference that prints as a blank', () => {
