@@ -9,7 +9,7 @@ import type { DocTypeDefinition } from './doctype';
 import { buildCaseDocument } from './buildDocument';
 import { resolveSlots } from './doctypeRegistry';
 import { buildPart } from './parts';
-import { buildIndexPlan } from './indexPlan';
+import { listsAnnexures, buildIndexPlan } from './indexPlan';
 import { resolveExportRefs } from './exportRefs';
 import { COURT_TEMPLATE_DATA } from './templateData';
 import { exportGate } from './exportGate';
@@ -283,15 +283,17 @@ it('carries every document type through backup and restore unchanged, later fiel
 // reads. Both halves are proved here.
 const holdsIndex = (definition: DocTypeDefinition): boolean =>
   resolveSlots(definition).some((slot) => slot.kind === 'part' && slot.part === 'index');
-const WITH_INDEX = ALL_DEFINITIONS.filter(holdsIndex);
-const WITHOUT_INDEX = ALL_DEFINITIONS.filter((d) => !holdsIndex(d));
+// The stay's own index lists no annexure: they belong to the writ (listsAnnexures, indexPlan.ts).
+const printsAnnexures = (d: DocTypeDefinition): boolean => holdsIndex(d) && listsAnnexures(d.id);
+const WITH_INDEX = ALL_DEFINITIONS.filter(printsAnnexures);
+const WITHOUT_INDEX = ALL_DEFINITIONS.filter((d) => !printsAnnexures(d));
 // The same matter with a citation written into the annexure description, the field the index page prints.
 const citedAnnexure = (definition: DocTypeDefinition): MatterBodyV1 => {
   const m = matterFor(definition, LANGUAGES[0]);
   return { ...m, annexures: m.annexures.map((annexure) => ({ ...annexure, description: CITATION })) };
 };
 it.each(WITHOUT_INDEX.map((d) => [d.id, d] as const))(
-  'prints no annexure row of a %s, which its own filing order holds no index for', (id, definition) => {
+  'prints no annexure row of a %s, whose index lists none or which holds no index', (id, definition) => {
     const m = citedAnnexure(definition);
     // The index page is where an annexure description reached the paper. With no index part in the filing order the
     // page is not printed, so the citation never gets into the file and the gate has nothing to block on.

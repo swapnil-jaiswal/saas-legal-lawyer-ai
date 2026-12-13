@@ -17,6 +17,7 @@ const LABELS_HI = [
   'न्यायालय',
   'न्यायपीठ',
   'वाद संख्या',
+  'स्थगन प्रार्थना-पत्र संख्या',
   'अधिवक्ता का नाम',
   'अधिवक्ता का नामांकन',
   'किसकी ओर से',
@@ -32,6 +33,8 @@ describe('CaseDetails in Hindi', () => {
     expect(screen.getByRole('heading', { name: 'मुकदमे का विवरण' })).toBeInTheDocument();
     for (const label of LABELS_HI) expect(screen.getByRole('textbox', { name: label })).toHaveValue('');
     expect(screen.getAllByRole('textbox')).toHaveLength(LABELS_HI.length);
+    expect(screen.getAllByRole('radio').map((radio) => radio.closest('div')?.textContent)).toEqual(
+      ['अभी उत्तर नहीं दिया', 'पहले कोई याचिका दाख़िल नहीं हुई', 'पहले एक याचिका दाख़िल हुई थी']);
     expect(englishLeft(container, TYPED)).toEqual([]);
   });
 
