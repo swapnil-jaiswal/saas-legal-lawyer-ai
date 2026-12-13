@@ -11,6 +11,7 @@ import type {
 } from './signatures'
 import { isIsoDate, isIsoDateTime } from './drafts'
 import { revisionInForce } from './sections'
+import { annexureLabelMaker, numberAnnexures } from './annexures'
 
 const PARTY_ROLES: readonly PartyRole[] = ['petitioner', 'respondent', 'proforma_respondent', 'deponent', 'other_person']
 const FACT_SOURCES: readonly FactSource[] = ['bare_facts', 'impugned_order', 'interview', 'answer', 'advocate']
@@ -508,8 +509,6 @@ export const causeTitle: CauseTitleFn = (m): CauseTitle => {
 
 // -- annexure labels --------------------------------------------------------------------------------------------
 
+// The one rule lives in annexures.ts. With no text at hand, no label is in force, so the list is numbered in its order.
 export const labelAnnexures: LabelAnnexuresFn = (annexures, template, format) =>
-  annexures.map((annexure, index) => ({
-    ...annexure,
-    label: template.annexure.pattern.split('{n}').join(format(index + 1, template.annexure.style)),
-  }))
+  numberAnnexures(annexures, [], annexureLabelMaker(template.annexure.pattern, format, template.annexure.style)).annexures

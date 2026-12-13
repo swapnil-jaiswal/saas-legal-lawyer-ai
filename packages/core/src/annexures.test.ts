@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { checkAnnexures } from './annexures'
+import { annexureReferences, checkAnnexures, numberAnnexures, renumberInOrder } from './annexures'
 import { COURT_TEMPLATE_DATA } from './templateData'
 import type { CourtTemplateV1 } from './courtFormat'
 import type { Annexure, MatterBodyV1, SectionDraft, SectionId } from './matter'
@@ -126,3 +126,164 @@ describe('checkAnnexures', () => {
     expect(JSON.stringify(m)).toBe(before)
   })
 })
+
+// One rule for every place that labels an annexure. The labels a text refers to stay with their annexure; only while no
+// text refers to any label is the list numbered in its order.
+const labelOf = (n: number): string => L(n)
+const withText = (paras: [string, string][]) => refsOf({ facts: sec('facts', paras) })
+const refsOf = (sections: MatterBodyV1['sections']) => annexureReferences(sections, labelOf)
+
+describe('numberAnnexures', () => {
+  it('keeps the number the text refers to when a row moves', () => {
+    const sections = { facts: sec('facts', [['f1', `See ${L(1)} and ${L(2)}.`]]) }
+    // The receipt is moved above the order, as the reviewer did in Chromium.
+    const moved = [annex('receipt', 2), annex('order', 1)]
+    const out = numberAnnexures(moved, refsOf(sections), labelOf)
+    expect(out.annexures.map((a) => [a.id, a.label])).toEqual([['receipt', L(2)], ['order', L(1)]])
+    expect(out.labelsInForce).toBe(true)
+    expect(out.differs).toBe(true)
+    expect(out.nextNumber).toBe(3)
+  })
+
+  it('numbers in list order while no text refers to a label', () => {
+    const out = numberAnnexures([annex('b', 2), annex('a', 1)], [], labelOf)
+    expect(out.annexures.map((a) => a.label)).toEqual([L(1), L(2)])
+    expect(out.labelsInForce).toBe(false)
+    expect(out.differs).toBe(false)
+  })
+
+  it('gives a new annexure the next number never used in the list or in a text', () => {
+    // The text refers to a number no annexure carries yet, so that number is used and the new one goes past it.
+    const out = numberAnnexures([annex('a1', 1), annex('a2', 2), { id: 'n', label: '', description: '', date: null, attached: false, scanned: false }],
+      withText([['f1', `See ${L(1)}.`]]), labelOf)
+    expect(out.annexures.map((a) => a.label)).toEqual([L(1), L(2), L(3)])
+    const gapped = numberAnnexures([annex('a1', 1), annex('a7', 7), { id: 'n', label: '', description: '', date: null, attached: false, scanned: false }],
+      withText([['f1', `See ${L(1)}.`]]), labelOf)
+    expect(gapped.annexures.map((a) => a.label)).toEqual([L(1), L(7), L(8)])
+  })
+
+  it('takes the next number from a text that refers to a number no row carries', () => {
+    const out = numberAnnexures([annex('a1', 1), { id: 'n', label: '', description: '', date: null, attached: false, scanned: false }],
+      withText([['f1', `See ${L(1)} and ${L(5)}.`]]), labelOf)
+    expect(out.annexures.map((a) => a.label)).toEqual([L(1), L(6)])
+  })
+
+  it('leaves a gap when an annexure is removed', () => {
+    const out = numberAnnexures([annex('a1', 1), annex('a3', 3)], withText([['f1', `See ${L(1)}.`]]), labelOf)
+    expect(out.annexures.map((a) => a.label)).toEqual([L(1), L(3)])
+    expect(out.differs).toBe(true)
+  })
+
+  it('gives a repeated label a number of its own', () => {
+    const out = numberAnnexures([annex('a1', 1), annex('a1b', 1)], withText([['f1', `See ${L(1)}.`]]), labelOf)
+    expect(out.annexures.map((a) => a.label)).toEqual([L(1), L(2)])
+  })
+
+  it('lists the places that refer to an annexure, in text order', () => {
+    const out = numberAnnexures([annex('a1', 1), annex('a2', 2)], refsOf({
+      facts: sec('facts', [['f1', `See ${L(2)}.`]]), grounds: sec('grounds', [['g1', `See ${L(1)} and ${L(2)}.`]]),
+    }), labelOf)
+    expect(out.references).toEqual([
+      { label: L(2), sectionId: 'facts', paragraphId: 'f1' },
+      { label: L(1), sectionId: 'grounds', paragraphId: 'g1' },
+      { label: L(2), sectionId: 'grounds', paragraphId: 'g1' },
+    ])
+    expect(out.referencedLabels).toEqual([L(2), L(1)])
+  })
+
+  it('builds every label through the maker it is given, never a word written here', () => {
+    const made: number[] = []
+    const spy = (n: number): string => { made.push(n); return `Made-up {n}`.split('{n}').join(String(n * 2)) }
+    const out = numberAnnexures([annex('a1', 1), { id: 'n', label: '', description: '', date: null, attached: false, scanned: false }],
+      withText([['f1', 'See Made-up 2.']]), spy)
+    expect(out.annexures.map((a) => a.label)).toEqual(['Made-up 2', 'Made-up 4'])
+    expect(made.length).toBeGreaterThan(0)
+  })
+
+  it('does not mutate the list it is given', () => {
+    const list = [annex('a1', 1), annex('a2', 2)]
+    const before = JSON.stringify(list)
+    numberAnnexures(list, withText([['f1', `See ${L(1)}.`]]), labelOf)
+    expect(JSON.stringify(list)).toBe(before)
+  })
+})
+
+describe('renumberInOrder', () => {
+  it('numbers in the list order and names each number whose annexure changes', () => {
+    const out = renumberInOrder([annex('receipt', 2), annex('order', 1)], labelOf)
+    expect(out.annexures.map((a) => [a.id, a.label])).toEqual([['receipt', L(1)], ['order', L(2)]])
+    expect(out.changed).toEqual([{ label: L(1), wasId: 'order', nowId: 'receipt' }, { label: L(2), wasId: 'receipt', nowId: 'order' }])
+  })
+
+  it('names nothing when the order already matches the labels', () => {
+    const out = renumberInOrder([annex('a1', 1), annex('a2', 2)], labelOf)
+    expect(out.changed).toEqual([])
+  })
+})
+
+// Adversarial inputs for the one rule, in both directions: a move up and down, a number the text names that no row
+// carries, a label the template does not build, a retired revision and the 1/11 boundary.
+describe('numberAnnexures, hard cases', () => {
+  it('numbers in list order when a label is only in a retired revision', () => {
+    const retired: SectionDraft = { sectionId: 'facts', status: 'drafted', currentRev: 2, staleBecause: null,
+      revisions: [rev(1, [['f1', `See ${L(1)}.`]]), rev(2, [['f1', 'Nothing named here.']])] }
+    const out = numberAnnexures([annex('b', 2), annex('a', 1)], annexureReferences({ facts: retired }, labelOf), labelOf)
+    expect(out.labelsInForce).toBe(false)
+    expect(out.annexures.map((a) => a.label)).toEqual([L(1), L(2)])
+  })
+
+  it('keeps every number through a move up and a move down', () => {
+    const sections = { facts: sec('facts', [['f1', `See ${L(1)}, ${L(2)} and ${L(3)}.`]]) }
+    const refs = annexureReferences(sections, labelOf)
+    const three = [annex('a1', 1), annex('a2', 2), annex('a3', 3)]
+    const down = [three[1]!, three[2]!, three[0]!]
+    const up = [three[2]!, three[0]!, three[1]!]
+    expect(numberAnnexures(down, refs, labelOf).annexures.map((a) => [a.id, a.label]))
+      .toEqual([['a2', L(2)], ['a3', L(3)], ['a1', L(1)]])
+    expect(numberAnnexures(up, refs, labelOf).annexures.map((a) => [a.id, a.label]))
+      .toEqual([['a3', L(3)], ['a1', L(1)], ['a2', L(2)]])
+  })
+
+  it('never reads label 1 out of label 11', () => {
+    const refs = withText([['f1', `See ${L(11)}.`]])
+    expect(refs.map((r) => r.label)).toEqual([L(11)])
+    const out = numberAnnexures([annex('a1', 1)], refs, labelOf)
+    // The text names number 11, so a new annexure goes past it and number 11 is not handed out.
+    expect(out.annexures.map((a) => a.label)).toEqual([L(1)])
+    expect(out.nextNumber).toBe(12)
+  })
+
+  it('gives the first annexure a number past a text that names one on an empty list', () => {
+    const out = numberAnnexures([], withText([['f1', `See ${L(4)}.`]]), labelOf)
+    expect(out.annexures).toEqual([])
+    expect(out.nextNumber).toBe(5)
+    const added = numberAnnexures([{ id: 'n', label: '', description: '', date: null, attached: false, scanned: false }],
+      withText([['f1', `See ${L(4)}.`]]), labelOf)
+    expect(added.annexures.map((a) => a.label)).toEqual([L(5)])
+  })
+
+  it('keeps a stored label this template does not build, and numbers a new one past the labels it does build', () => {
+    const stray: Annexure = { id: 's', label: 'Annexure No. 9', description: 'From another court', date: null, attached: true, scanned: false }
+    const out = numberAnnexures([annex('a1', 1), stray, { id: 'n', label: '', description: '', date: null, attached: false, scanned: false }],
+      withText([['f1', `See ${L(1)}.`]]), labelOf)
+    expect(out.annexures.map((a) => a.label)).toEqual([L(1), 'Annexure No. 9', L(2)])
+  })
+
+  it('counts one place once when a paragraph names the same label twice', () => {
+    const refs = withText([['f1', `See ${L(1)} and again ${L(1)}.`]])
+    expect(refs).toEqual([{ label: L(1), sectionId: 'facts', paragraphId: 'f1' }])
+  })
+
+  it('does not hand a removed number to a new annexure', () => {
+    const out = numberAnnexures([annex('a1', 1), annex('a3', 3), { id: 'n', label: '', description: '', date: null, attached: false, scanned: false }],
+      withText([['f1', `See ${L(1)}.`]]), labelOf)
+    expect(out.annexures.map((a) => a.label)).toEqual([L(1), L(3), L(4)])
+  })
+
+  it('reads no reference from a section whose current revision is not stored', () => {
+    const missing: SectionDraft = { sectionId: 'facts', status: 'drafted', currentRev: 7, staleBecause: null,
+      revisions: [rev(1, [['f1', `See ${L(1)}.`]])] }
+    expect(annexureReferences({ facts: missing }, labelOf)).toEqual([])
+  })
+})
+

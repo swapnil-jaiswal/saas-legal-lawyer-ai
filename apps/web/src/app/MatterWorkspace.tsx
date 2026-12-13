@@ -30,7 +30,8 @@ import { DEFAULT_TEMPLATE, type CourtTemplate } from '@arzi/core/template';
 import { SECTION_CATALOGUE, appendRevision, buildSectionRequest, numberingInput } from '@arzi/core/sections';
 import { formatNumber, numberGroups, resolveCrossRefLabels } from '@arzi/core/numbering';
 import { findContradictions } from '@arzi/core/consistency';
-import { answerQuestion, labelAnnexures, markStale } from '@arzi/core/matterOps';
+import { answerQuestion, markStale } from '@arzi/core/matterOps';
+import { annexureLabelMaker, annexureReferences, numberAnnexures } from '@arzi/core/annexures';
 import { buildMaskMapFromParties, findUnmasked, maskDeep, previewMask, suggestNames, unmaskDeep, visibleNameParts } from '@arzi/core/masking';
 import { messageFor } from '@arzi/core/messages';
 import type { ImportResult } from '@arzi/core/export';
@@ -389,8 +390,18 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     refreshSendPreview();
   }, [matter, refreshSendPreview]);
 
-  const labelledAnnexures = useMemo(() => labelAnnexures(matter.annexures, template, formatNumber),
-    [matter.annexures, template]);
+  // One rule labels an annexure everywhere: the same function the list uses, over the text in force. While no section
+  // refers to a label, the list is numbered in its order; once a text refers to one, a label stays with its annexure,
+  // so a move changes the order of the list and of the index and never a number.
+  const annexureLabelOf = useMemo(
+    () => annexureLabelMaker(template.annexure.pattern, formatNumber, template.annexure.style),
+    [template],
+  );
+  const annexureRefs = useMemo(() => annexureReferences(matter.sections, annexureLabelOf),
+    [matter.sections, annexureLabelOf]);
+  const annexureNumbers = useMemo(() => numberAnnexures(matter.annexures, annexureRefs, annexureLabelOf),
+    [matter.annexures, annexureRefs, annexureLabelOf]);
+  const labelledAnnexures = annexureNumbers.annexures;
 
   const labels = useMemo(() => {
     const groups = numberingInput(matter, document, template);
@@ -426,13 +437,14 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
         },
       }),
       ...(result.annexure === null ? {} : {
-        annexures: labelAnnexures([...matter.annexures, {
+        // The imported PDF takes its label from the same rule, so it never takes a number a sentence already names.
+        annexures: numberAnnexures([...matter.annexures, {
           id: newId(), label: '', description: result.annexure.description, date: null,
           attached: false, scanned: result.annexure.scanned,
-        }], template, formatNumber),
+        }], annexureRefs, annexureLabelOf).annexures,
       }),
     });
-  }, [edit, matter, template, newId]);
+  }, [edit, matter, annexureRefs, annexureLabelOf, newId]);
 
   const importer = useImport({ onKeep: onKeepImport });
 
@@ -636,8 +648,12 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
 
           <AnnexureList
             annexures={labelledAnnexures}
-            onChange={(annexures) => edit({ ...matter, annexures: labelAnnexures(annexures, template, formatNumber) })}
+            onChange={(annexures) => edit({
+              ...matter,
+              annexures: numberAnnexures(annexures, annexureRefs, annexureLabelOf).annexures,
+            })}
             template={template}
+            references={annexureRefs}
           />
 
           <FactsAndDates
