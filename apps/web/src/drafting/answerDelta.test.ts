@@ -84,6 +84,52 @@ describe('withSectionAnswer', () => {
     const sent = base();
     expect(withSectionAnswer(sent, sent, sent, 'facts', 'changed')).toBeNull();
   });
+
+  // Finding 8: an answer that brought no paragraph keeps the revision in force and still keeps its questions.
+  it('keeps the revision in force and its status when the answer added no revision', () => {
+    const stored = { sectionId: 'facts' as const, status: 'approved' as const, currentRev: 2, staleBecause: null,
+      revisions: [revision(1, 'p1', 'the first wording'), revision(2, 'p1', 'the approved wording')] };
+    const current = base({ sections: { facts: stored } });
+    // What runSection returns when every paragraph was dropped: the snapshot's own section plus the new question.
+    const answer: MatterBodyV1 = { ...current, questions: [q('q1', 'Which fact supports it?')] };
+
+    const next = withSectionAnswer(current, current, answer, 'facts', 'changed');
+
+    expect(next?.sections.facts).toEqual(stored);
+    expect(next?.questions.map((row) => row.id)).toEqual(['q1']);
+  });
+
+  it('keeps the questions of an empty answer for a section that held no draft', () => {
+    const sent = base();
+    const answer: MatterBodyV1 = { ...sent, questions: [q('q1', 'why')] };
+
+    const next = withSectionAnswer(sent, sent, answer, 'facts', 'changed');
+
+    expect(next?.sections.facts).toBeUndefined();
+    expect(next?.questions.map((row) => row.id)).toEqual(['q1']);
+  });
+
+  it('leaves a stale section stale when the answer added no revision', () => {
+    const stored = { sectionId: 'facts' as const, status: 'stale' as const, currentRev: 1, staleBecause: 'a fact changed',
+      revisions: [revision(1, 'p1', 'the stale wording')] };
+    const current = base({ sections: { facts: stored } });
+    const answer: MatterBodyV1 = { ...current, questions: [q('q1', 'why')] };
+
+    const next = withSectionAnswer(current, current, answer, 'facts', 'the facts changed');
+
+    expect(next?.sections.facts).toEqual(stored);
+    expect(next?.questions.map((row) => row.id)).toEqual(['q1']);
+  });
+
+  it('applies nothing when the newest body already holds the question the answer brought', () => {
+    const sent = base();
+    const current = base({ questions: [q('q1', 'why')] });
+    const answer: MatterBodyV1 = { ...sent, questions: [q('q1', 'why')] };
+
+    const next = withSectionAnswer(current, sent, answer, 'facts', 'changed');
+
+    expect(next).toBeNull();
+  });
 });
 
 describe('withExtractAnswer', () => {

@@ -25,7 +25,7 @@ import { emptyMatter } from '@arzi/core/matterOps';
 import { contextText, propositionFor, sha256Hex } from '@arzi/core/checks';
 import { DEVICE, NOW, fakeStore, record } from './appFakes';
 import { MatterWorkspace } from './MatterWorkspace';
-import type { Paragraph, SectionId } from '@arzi/core/matter';
+import type { Fact, Paragraph, SectionId } from '@arzi/core/matter';
 import { messageFor } from '@arzi/core/messages';
 import { crc32, readZipEntry } from '../export/zip';
 import { exportFileName } from '../export/download';
@@ -1111,5 +1111,83 @@ describe('MatterWorkspace: typing while a call runs is never replaced', () => {
     expect((screen.getByLabelText('Bare facts') as HTMLTextAreaElement).value).toBe(typed);
     expect(bodyOf(rows)?.bareFacts).toBe(typed);
     expect(bodyOf(rows)?.facts.map((row) => row.text)).toEqual(['Zorvan Quillfeather was dismissed.']);
+  });
+});
+
+// Finding 5: a fact removed (or changed) must mark every section whose paragraphs in force rest on it, or an
+// approved section is left approved on text that no longer has its fact behind it.
+describe('MatterWorkspace: a fact removed or changed marks the sections that rest on it (finding 5)', () => {
+  const fact = (id: string, text: string): Fact =>
+    ({ id, text, source: 'bare_facts', status: 'confirmed', quote: null, createdAt: NOW });
+  const grounds = {
+    sectionId: 'grounds' as const, status: 'approved' as const, currentRev: 1, staleBecause: null,
+    revisions: [{ rev: 1, createdAt: NOW, instruction: null, model: null, promptVersion: null,
+      paragraphs: [{ id: 'g1', text: 'Because the notice was served by hand.', factIds: ['fa1'], basis: null }] }],
+  };
+  const open = async (body: MatterBodyV1) => {
+    const s = fakeStore([record({ id: 'd1' }, body)]);
+    mount({ store: s.store });
+    await tick(20);
+    return s;
+  };
+  const goTab = async (name: string) => {
+    fireEvent.click(screen.getByRole('tab', { name }));
+    await tick(20);
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+  });
+
+  it('deleting the only fact behind an approved section marks it stale, with the reason', async () => {
+    await open(matter({ facts: [fact('fa1', 'The notice was delivered on Tuesday.')], sections: { grounds } }));
+    await goTab('Sections');
+    expect(within(screen.getByRole('region', { name: 'Grounds' })).getByRole('button', { name: 'Approved' })).toBeTruthy();
+
+    await goTab('Entry');
+    fireEvent.click(within(screen.getByRole('region', { name: 'Facts' })).getByRole('button', { name: 'Delete' }));
+    await tick(20);
+
+    await goTab('Sections');
+    const card = within(screen.getByRole('region', { name: 'Grounds' }));
+    expect(card.getByText('Stale')).toBeTruthy();
+    expect(card.getByText('a fact changed')).toBeTruthy();
+  });
+
+  it('changing the text of that fact also marks it stale', async () => {
+    await open(matter({ facts: [fact('fa1', 'The notice was delivered on Tuesday.')], sections: { grounds } }));
+    await goTab('Sections');
+    expect(screen.queryByText('Stale')).toBeNull();
+
+    await goTab('Entry');
+    const box = within(screen.getByRole('region', { name: 'Facts' })).getByLabelText('Fact') as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: 'The notice was delivered by hand.' } });
+    await tick(20);
+
+    await goTab('Sections');
+    expect(within(screen.getByRole('region', { name: 'Grounds' })).getByText('Stale')).toBeTruthy();
+  });
+
+  it('deleting a fact no section rests on leaves the approved section approved', async () => {
+    await open(matter({ facts: [fact('fa1', 'A fact in the grounds.'), fact('fa2', 'A fact nothing rests on.')],
+      sections: { grounds } }));
+    await goTab('Entry');
+    const rows = within(screen.getByRole('region', { name: 'Facts' })).getAllByLabelText('Fact') as HTMLTextAreaElement[];
+    expect(rows).toHaveLength(2);
+    fireEvent.click(within(rows[1]!.closest('li') as HTMLElement).getByRole('button', { name: 'Delete' }));
+    await tick(20);
+
+    await goTab('Sections');
+    expect(screen.queryByText('Stale')).toBeNull();
+    expect(within(screen.getByRole('region', { name: 'Grounds' })).getByRole('button', { name: 'Approved' })).toBeTruthy();
+  });
+
+  it('writes the empty fact list and the stale mark to the store', async () => {
+    const { rows } = await open(matter({ facts: [fact('fa1', 'The notice was delivered on Tuesday.')], sections: { grounds } }));
+    await goTab('Entry');
+    fireEvent.click(within(screen.getByRole('region', { name: 'Facts' })).getByRole('button', { name: 'Delete' }));
+    await tick(1200);
+    expect(bodyOf(rows)?.facts).toEqual([]);
+    expect(bodyOf(rows)?.sections.grounds).toMatchObject({ status: 'stale', staleBecause: 'a fact changed' });
   });
 });

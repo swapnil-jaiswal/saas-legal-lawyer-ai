@@ -427,7 +427,9 @@ describe('section: extra fields of the answer', () => {
     expect(new Set(saved.map((p) => p.id)).size).toBe(2)
   })
 
-  it('an empty section answer appends nothing but keeps every earlier revision of the advocate', async () => {
+  // Finding 8 changed this test: it asserted an empty revision appended as the current one, which blanked the
+  // section. An answer with no usable paragraph now appends nothing, and the wording in force stands.
+  it('an empty section answer appends nothing and keeps the revision in force', async () => {
     const first = await runSection(sectionOf(matter()), setup({ output: sectionOutput([
       { id: 'new-1', text: '[[PARTY_1]] received the order on 2026-01-05.', factIds: ['f1'] },
     ]) }).deps)
@@ -436,9 +438,10 @@ describe('section: extra fields of the answer', () => {
     const second = await runSection(sectionOf(first.matter), deps)
     if (!second.ok) throw new Error(second.code)
     const revisions = second.matter.sections.facts?.revisions ?? []
-    expect(revisions).toHaveLength(2)
+    expect(revisions).toHaveLength(1)
     expect(revisions[0]?.paragraphs.map((p) => p.text)).toEqual(['Zorvan Quillfeather received the order on 2026-01-05.'])
-    expect(revisions[1]?.paragraphs).toEqual([])
+    expect(second.matter.sections.facts?.currentRev).toBe(1)
+    expect(paragraphsOf(second.matter).map((p) => p.text)).toEqual(['Zorvan Quillfeather received the order on 2026-01-05.'])
   })
 })
 

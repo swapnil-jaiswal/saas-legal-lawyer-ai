@@ -92,4 +92,11 @@ describe('SectionCard', () => {
     await userEvent.selectOptions(card('Affidavit').getByRole('combobox', { name: 'Basis' }), 'Records');
     expect(p.onSetBasis).toHaveBeenCalledWith('affidavit', 'a1', 'records');
   });
+
+  // Finding 4: an old record with two revisions numbered 1 must show the text the checks and the export read.
+  it('shows the revision in force when two revisions carry the same number', () => {
+    setup({ sections: { grounds: { ...grounds, currentRev: 1, revisions: [rev(1, 'The earlier ground.'), rev(1, 'The later ground.')] } } });
+    expect(card('Grounds').getByText(/The later ground\./)).toBeInTheDocument();
+    expect(card('Grounds').queryByText(/The earlier ground\./)).not.toBeInTheDocument();
+  });
 });

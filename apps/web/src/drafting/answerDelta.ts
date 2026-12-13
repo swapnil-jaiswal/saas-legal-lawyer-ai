@@ -74,7 +74,13 @@ const registerChanged = (sent: MatterBodyV1, current: MatterBodyV1): boolean =>
 export const withSectionAnswer = (current: MatterBodyV1, sent: MatterBodyV1, answer: MatterBodyV1,
   sectionId: ModelSectionId, reason: string): MatterBodyV1 | null => {
   const adding = sectionDelta(sent, answer, sectionId);
-  if (adding === null || adding.kind !== 'section') return null;
+  if (adding === null || adding.kind !== 'section') {
+    // The answer brought no revision at all (every paragraph was dropped): the section stays as it is, and the
+    // questions that say why are still worth keeping, once each.
+    const kept = added(sent.questions, answer.questions)
+      .filter((question) => !current.questions.some((row) => row.id === question.id));
+    return kept.length === 0 ? null : { ...current, questions: [...current.questions, ...kept] };
+  }
   const incoming = adding.draft.revisions[adding.draft.revisions.length - 1];
   if (incoming === undefined) return null;
 

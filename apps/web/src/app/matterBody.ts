@@ -5,6 +5,7 @@
 import type { DraftRecord } from '@arzi/core/types';
 import type { MatterBodyV1, Paragraph, SectionId } from '@arzi/core/matter';
 import { emptyMatter, parseMatterBody } from '@arzi/core/matterOps';
+import { revisionInForce } from '@arzi/core/sections';
 
 const sorted = (value: unknown): unknown => {
   if (Array.isArray(value)) return value.map(sorted);
@@ -39,22 +40,16 @@ export const bodyOf = (matter: MatterBodyV1): Record<string, unknown> => matter 
 /** A record whose body is `{}` (a new draft) opens on the Entry tab. */
 export const isBlankRecord = (record: DraftRecord): boolean => !('kind' in record.body);
 
-/** Every paragraph of the new current revision of a section. */
-export const sectionParagraphs = (matter: MatterBodyV1, sectionId: SectionId): Paragraph[] => {
-  const draft = matter.sections[sectionId];
-  if (draft === undefined) return [];
-  const revision = draft.revisions.find((entry) => entry.rev === draft.currentRev);
-  return revision?.paragraphs ?? [];
-};
+/** Every paragraph of the revision in force of a section, as revisionInForce names it. */
+export const sectionParagraphs = (matter: MatterBodyV1, sectionId: SectionId): Paragraph[] =>
+  revisionInForce(matter.sections[sectionId])?.paragraphs ?? [];
 
-/** Every paragraph the draft holds, in catalogue order, without repeats. */
+/** Every paragraph in force across the draft, in catalogue order, without repeats. */
 export const allParagraphs = (matter: MatterBodyV1): Paragraph[] => {
   const out: Paragraph[] = [];
   const seen = new Set<string>();
   for (const draft of Object.values(matter.sections)) {
-    if (draft === undefined) continue;
-    const revision = draft.revisions.find((entry) => entry.rev === draft.currentRev);
-    for (const paragraph of revision?.paragraphs ?? []) {
+    for (const paragraph of revisionInForce(draft)?.paragraphs ?? []) {
       if (seen.has(paragraph.id)) continue;
       seen.add(paragraph.id);
       out.push(paragraph);

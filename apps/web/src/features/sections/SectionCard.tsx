@@ -1,6 +1,7 @@
-import { useId, useState } from 'react';
+import { useId } from 'react';
 import type { CSSProperties } from 'react';
 import type { Basis, SectionDraft, SectionId, SectionRevision, SectionSpec } from '@arzi/core/matter';
+import { revisionInForce } from '@arzi/core/sections';
 
 // A paragraph on oath needs a basis (personal knowledge, records or legal advice); no other
 // section does. A stay application carries its own affidavit, so that section is sworn too.
@@ -75,8 +76,12 @@ export interface SectionCardProps {
   // Turns stored paragraph text into text for the screen: cross-references and citation markers.
   render(text: string): string;
   busy: boolean;
+  // What the advocate has typed towards a revision of this section. It is the workspace's, so it outlives a
+  // card that is unmounted by a change of tab or document.
+  instruction: string;
   onGenerate(): void;
   onRevise(instruction: string): void;
+  onInstruction(text: string): void;
   onSelectRevision(rev: number): void;
   onApprove(): void;
   onSetBasis(paragraphId: string, basis: Basis): void;
@@ -91,13 +96,14 @@ export const SectionCard = ({
   labels,
   render,
   busy,
+  instruction,
   onGenerate,
   onRevise,
+  onInstruction,
   onSelectRevision,
   onApprove,
   onSetBasis,
 }: SectionCardProps) => {
-  const [instruction, setInstruction] = useState('');
   const fieldId = useId();
 
   const approved = draft !== undefined && draft.status === 'approved';
@@ -108,10 +114,9 @@ export const SectionCard = ({
   const instructionIsBlank = instruction.trim().length === 0;
 
   const revisions: SectionRevision[] = draft ? draft.revisions : [];
-  const current: SectionRevision | undefined =
-    draft === undefined
-      ? undefined
-      : draft.revisions.find((r) => r.rev === draft.currentRev) ?? draft.revisions[draft.revisions.length - 1];
+  // One rule for every reader of a draft: the revision in force is the one revisionInForce names, never a search
+  // of this card's own. An old record with two revisions numbered 1 is read here as the checks and the export read it.
+  const current: SectionRevision | null = revisionInForce(draft);
 
   return (
     <section aria-label={spec.title} style={cardStyle}>
@@ -129,7 +134,7 @@ export const SectionCard = ({
         <p style={emptyStyle}>No draft yet</p>
       ) : (
         <ul style={paragraphListStyle}>
-          {current === undefined
+          {current === null
             ? null
             : current.paragraphs.map((paragraph) => (
                 <li key={paragraph.id} style={paragraphStyle}>
@@ -181,11 +186,11 @@ export const SectionCard = ({
             <select
               id={`${fieldId}-revision`}
               style={controlStyle}
-              value={String(current === undefined ? draft.currentRev : current.rev)}
+              value={String(current === null ? draft.currentRev : current.rev)}
               onChange={(event) => onSelectRevision(Number(event.target.value))}
             >
-              {revisions.map((revision) => (
-                <option key={revision.rev} value={String(revision.rev)}>
+              {revisions.map((revision, index) => (
+                <option key={`${revision.rev}-${index}`} value={String(revision.rev)}>
                   Revision {revision.rev}
                 </option>
               ))}
@@ -201,7 +206,7 @@ export const SectionCard = ({
               style={{ ...controlStyle, font: 'inherit' }}
               rows={2}
               value={instruction}
-              onChange={(event) => setInstruction(event.target.value)}
+              onChange={(event) => onInstruction(event.target.value)}
             />
           </div>
 

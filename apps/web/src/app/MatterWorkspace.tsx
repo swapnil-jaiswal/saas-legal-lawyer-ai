@@ -663,9 +663,14 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
             onChange={(change) => {
               const facts = change.facts ?? matter.facts;
               const chronology = change.chronology ?? matter.chronology;
-              const changedIds = change.facts === undefined ? [] : facts
-                .filter((fact) => !matter.facts.some((old) => old.id === fact.id && old.text === fact.text))
-                .map((fact) => fact.id);
+              // A fact whose words moved, and a fact that is no longer in the list: a paragraph that rests on
+              // either is resting on text that is not there any more, so the sections that use it go out of date.
+              const changedIds = change.facts === undefined ? [] : [
+                ...facts
+                  .filter((fact) => !matter.facts.some((old) => old.id === fact.id && old.text === fact.text))
+                  .map((fact) => fact.id),
+                ...matter.facts.filter((old) => !facts.some((fact) => fact.id === old.id)).map((old) => old.id),
+              ];
               const next = { ...matter, facts, chronology };
               edit(changedIds.length === 0 ? next : markStale(next, changedIds, 'a fact changed'));
             }}
@@ -715,8 +720,10 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
             baseParagraphs={baseParagraphs}
             busy={drafting.busy}
             error={drafting.error}
+            instructions={drafting.instructions}
             onGenerate={drafting.generate}
             onRevise={drafting.revise}
+            onInstruction={drafting.setInstruction}
             onSelectRevision={onSelectRevision}
             onApprove={onApproveSection}
             onAnalyzeContradictions={onAnalyzeContradictions}

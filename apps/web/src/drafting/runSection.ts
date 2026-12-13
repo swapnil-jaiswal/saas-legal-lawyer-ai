@@ -97,6 +97,13 @@ export const runSection: RunSection = async (input, deps) => {
   const savedParagraphs = core.unmaskDeep(paragraphs, map);
   const questions = core.unmaskDeep([...grounded.questions, ...citeQuestions], map);
 
+  // No paragraph survived the checks: nothing is drafted, and an empty revision must never become the one in force.
+  // The questions that say why it came to nothing are kept, so the advocate can answer them.
+  if (savedParagraphs.length === 0) {
+    return { ok: true, matter: { ...matter, questions: [...matter.questions, ...questions] },
+      usage: answer.data.usage, addedQuestions: questions.length };
+  }
+
   const next = core.appendRevision({ ...matter, questions: [...matter.questions, ...questions] }, sectionId,
     savedParagraphs, {
       instruction,

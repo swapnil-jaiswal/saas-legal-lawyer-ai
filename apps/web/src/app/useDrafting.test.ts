@@ -44,7 +44,7 @@ const deferred = <T,>() => {
 
 const setup = (o: { matter?: MatterBodyV1; signal?: AbortSignal;
   passageText?: (authorityId: string, passageId: string) => string | null;
-  passageState?: (authorityId: string, passageId: string) => 'available' | 'changed' | 'unreadable' | 'unread' } = {}) => {
+  passageState?: NonNullable<DraftingOptions['passageState']> } = {}) => {
   const sectionCall = deferred<DraftingResult>();
   const extractCall = deferred<DraftingResult>();
   const runSectionFn = vi.fn(() => sectionCall.promise);
@@ -217,6 +217,154 @@ describe('useDrafting: a marked passage whose text is not in hand (point 5)', ()
     act(() => t.result.current.generate('facts'));
     expect(t.result.current.preview?.omitted).toBe('1 marked passage is not included because its text changed after it was marked. '
       + '1 marked passage is not included because it has not been read in this session. Open the Authorities tab to read it.');
+  });
+
+  // Finding 2: the terms of use can forbid sending a passage the session has read, and the preview must say so.
+  it('names a passage the terms do not allow to be sent, and says that is why', () => {
+    // The resolver gives no text although the passage was read against its digest: only permission withholds it.
+    const t = setup({ matter: withPassages(), passageText: () => null, passageState: () => 'available' });
+    act(() => t.result.current.generate('facts'));
+    expect(t.result.current.preview?.json).not.toContain('a passage');
+    expect(t.result.current.preview?.omitted)
+      .toBe('1 marked passage is not included because the terms of use do not allow its text to be sent to a model.');
+  });
+
+  it('says the same when the resolver names the refusal itself', () => {
+    const t = setup({ matter: withPassages(), passageText: () => null, passageState: () => 'not_permitted' });
+    act(() => t.result.current.generate('facts'));
+    expect(t.result.current.preview?.omitted)
+      .toBe('1 marked passage is not included because the terms of use do not allow its text to be sent to a model.');
+  });
+
+  it('counts each reason apart when one passage is withheld by the terms and another changed', () => {
+    const two = withPassages();
+    two.authorities[0]!.passages.push({ id: 'ps2', start: 20, end: 30, sha256: '' });
+    const t = setup({ matter: two, passageText: () => null,
+      passageState: (_a, p) => (p === 'ps1' ? 'available' : 'changed') });
+    act(() => t.result.current.generate('facts'));
+    expect(t.result.current.preview?.omitted).toBe('1 marked passage is not included because its text changed after it was marked. '
+      + '1 marked passage is not included because the terms of use do not allow its text to be sent to a model.');
+  });
+
+  it('does not count a passage whose text is in hand, whatever the state says', () => {
+    const t = setup({ matter: withPassages(), passageText: () => 'a passage', passageState: () => 'not_permitted' });
+    act(() => t.result.current.generate('facts'));
+    expect(t.result.current.preview?.omitted).toBeNull();
+  });
+});
+
+// Finding 6: the pending instruction belongs to the workspace, and a preview made from another one cannot be sent.
+describe('useDrafting: the revision instruction (finding 6)', () => {
+  it('holds the instruction for each section in the hook, so a change of tab or document keeps it', () => {
+    const t = setup();
+    act(() => t.result.current.setInstruction('grounds', 'Say the notice was posted'));
+    act(() => t.result.current.setInstruction('facts', 'Shorter'));
+    // A change of tab or document moves the matter on, but not what the advocate is writing.
+    act(() => { t.rerender({ matter: sent({ bareFacts: 'another document' }) }); });
+    expect(t.result.current.instructions).toEqual({ grounds: 'Say the notice was posted', facts: 'Shorter' });
+  });
+
+  it('a changed instruction makes the preview out of date, and the old request is not sent', async () => {
+    const t = setup();
+    act(() => t.result.current.setInstruction('grounds', 'Say the notice was posted'));
+    act(() => t.result.current.revise('grounds', 'Say the notice was posted'));
+    expect(t.result.current.preview?.instruction).toBe('Say the notice was posted');
+
+    act(() => t.result.current.setInstruction('grounds', 'Say the notice was delivered by hand'));
+    expect(t.result.current.previewOutOfDate).toBe(true);
+
+    await act(async () => { void t.result.current.confirmSend(); });
+    expect(t.runSectionFn).not.toHaveBeenCalled();
+    expect(t.result.current.error).toMatch(/changed after this preview/);
+  });
+
+  it('sends the same instruction when the box was not touched', async () => {
+    const t = setup();
+    act(() => t.result.current.setInstruction('grounds', 'Shorter'));
+    act(() => t.result.current.revise('grounds', 'Shorter'));
+    expect(t.result.current.previewOutOfDate).toBe(false);
+    await act(async () => { void t.result.current.confirmSend(); });
+    expect(t.runSectionFn).toHaveBeenCalledTimes(1);
+    await act(async () => { t.sectionCall.resolve({ ok: true, matter: sent(), usage, addedQuestions: 0 }); });
+  });
+
+  it('empties the box once the revision has been sent', async () => {
+    const t = setup();
+    act(() => t.result.current.setInstruction('grounds', 'Shorter'));
+    act(() => t.result.current.revise('grounds', 'Shorter'));
+    await act(async () => { void t.result.current.confirmSend(); });
+    await act(async () => {
+      t.sectionCall.resolve({ ok: true, usage, addedQuestions: 0,
+        matter: { ...sent(), sections: { grounds: { sectionId: 'grounds', status: 'drafted', currentRev: 1, staleBecause: null,
+          revisions: [revision(1, 'g1', 'The shorter ground.')] } } } });
+    });
+    expect(t.result.current.instructions.grounds).toBe('');
+    expect(t.result.current.preview).toBeNull();
+  });
+
+  it('lets the same preview be sent again when the words are put back', async () => {
+    const t = setup();
+    act(() => t.result.current.setInstruction('grounds', 'Say the notice was posted'));
+    act(() => t.result.current.revise('grounds', 'Say the notice was posted'));
+    act(() => t.result.current.setInstruction('grounds', 'Say the notice was delivered by hand'));
+    expect(t.result.current.previewOutOfDate).toBe(true);
+    act(() => t.result.current.setInstruction('grounds', 'Say the notice was posted'));
+    expect(t.result.current.previewOutOfDate).toBe(false);
+    await act(async () => { void t.result.current.confirmSend(); });
+    expect(t.runSectionFn).toHaveBeenCalledTimes(1);
+    await act(async () => { t.sectionCall.resolve({ ok: true, matter: sent(), usage, addedQuestions: 0 }); });
+  });
+
+  it('ignores space around the words when it decides whether the preview is out of date', () => {
+    const t = setup();
+    act(() => t.result.current.revise('grounds', 'Shorter'));
+    act(() => t.result.current.setInstruction('grounds', '   Shorter  '));
+    expect(t.result.current.previewOutOfDate).toBe(false);
+    act(() => t.result.current.setInstruction('grounds', ''));
+    expect(t.result.current.previewOutOfDate).toBe(true);
+  });
+
+  it('leaves a Generate preview alone when words are typed in the box, since it sends none', () => {
+    const t = setup();
+    act(() => t.result.current.generate('grounds'));
+    act(() => t.result.current.setInstruction('grounds', 'Say the notice was posted'));
+    expect(t.result.current.previewOutOfDate).toBe(false);
+    expect(t.result.current.preview?.instruction).toBeNull();
+  });
+
+  it('keeps the words when the send failed, so the advocate can press again', async () => {
+    const t = setup();
+    act(() => t.result.current.setInstruction('grounds', 'Shorter'));
+    act(() => t.result.current.revise('grounds', 'Shorter'));
+    await act(async () => { void t.result.current.confirmSend(); });
+    await act(async () => {
+      t.sectionCall.resolve({ ok: false, code: 'network', message: 'The service is unavailable. Try again.', retryable: true });
+    });
+    expect(t.result.current.instructions.grounds).toBe('Shorter');
+    expect(t.result.current.error).toMatch(/unavailable/);
+  });
+});
+
+// Finding 8: an answer with no usable paragraph changes nothing, and the advocate is told so.
+describe('useDrafting: an empty answer (finding 8)', () => {
+  it('keeps the revision in force and the questions, and says nothing was applied', async () => {
+    const approved = { sectionId: 'grounds' as const, status: 'approved' as const, currentRev: 1, staleBecause: null,
+      revisions: [revision(1, 'g1', 'The approved wording.')] };
+    const t = setup({ matter: sent({ sections: { grounds: approved } }) });
+    act(() => t.result.current.generate('grounds'));
+    await act(async () => { void t.result.current.confirmSend(); });
+    // What runSection returns when every paragraph was dropped: the same section, and the new questions.
+    await act(async () => {
+      t.sectionCall.resolve({ ok: true, usage, addedQuestions: 1,
+        matter: { ...sent({ sections: { grounds: approved } }), questions: [q('q1', 'Which fact supports it?')] } });
+    });
+    const after = t.current();
+    expect(after.sections.grounds?.status).toBe('approved');
+    expect(after.sections.grounds?.currentRev).toBe(1);
+    expect(after.sections.grounds?.revisions.map((row) => row.paragraphs[0]?.text)).toEqual(['The approved wording.']);
+    expect(after.questions.map((row) => row.id)).toEqual(['q1']);
+    expect(t.result.current.error).toBeNull();
+    expect(t.result.current.status).toMatch(/as it was/);
   });
 });
 

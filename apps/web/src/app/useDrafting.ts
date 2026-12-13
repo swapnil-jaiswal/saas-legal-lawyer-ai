@@ -59,14 +59,29 @@ const extractStatus = (sent: MatterBodyV1, answer: MatterBodyV1): string => {
 };
 
 
-/** What this session made of one marked passage, as the authorities side of the app reports it. */
-export type PassageState = 'available' | 'changed' | 'unreadable' | 'unread';
+/**
+ * What this session made of one marked passage, as the authorities side of the app reports it. 'not_permitted' is
+ * a passage whose text was read but whose terms do not allow it to be sent; a resolver that withholds the text of a
+ * passage it calls 'available' is saying the same thing.
+ */
+export type PassageState = 'available' | 'changed' | 'unreadable' | 'unread' | 'not_permitted';
 
 /** Why a marked passage is not in the request, in the advocate's words. */
-const OMIT_REASON: Record<Exclude<PassageState, 'available'>, string> = {
+const OMIT_REASON = {
   changed: 'its text changed after it was marked',
   unreadable: 'the judgment could not be read in this session',
   unread: 'it has not been read in this session. Open the Authorities tab to read it',
+  not_permitted: 'the terms of use do not allow its text to be sent to a model',
+} as const;
+
+type OmitKind = keyof typeof OMIT_REASON;
+
+/** The kind of omission one marked passage answers to, from the state the resolver reported. */
+const omitKind = (state: string): OmitKind => {
+  if (state === 'changed' || state === 'unreadable' || state === 'unread' || state === 'not_permitted') return state;
+  // 'available', or a state this app does not know: the session reads the passage and is still handed no text for
+  // it, and only the terms of use withhold text that was read. Never call that 'not read' when it was.
+  return 'not_permitted';
 };
 
 /** One guarded body that was made for the preview and is not sent until the advocate confirms it. */
@@ -117,8 +132,12 @@ export interface Drafting {
   status: string | null;
   /** The body waiting for "Confirm and send", else null. */
   preview: SendPreview | null;
-  /** True when the matter changed after the preview was built, so it has to be made again. */
+  /** True when the matter, or the instruction the preview was made from, changed after the preview was built. */
   previewOutOfDate: boolean;
+  /** The pending revision instruction of each section, held here so a change of tab or document keeps it. */
+  instructions: Readonly<Partial<Record<ModelSectionId, string>>>;
+  /** Records what the advocate has typed towards a revision, and makes a preview built on other words out of date. */
+  setInstruction(sectionId: ModelSectionId, text: string): void;
   generate(sectionId: ModelSectionId): void;
   revise(sectionId: ModelSectionId, instruction: string): void;
   /** Makes the preview again from the newest body. */
@@ -137,15 +156,15 @@ export interface Drafting {
  */
 const omittedText = (m: MatterBodyV1, text: DraftingOptions['passageText'],
   state: DraftingOptions['passageState']): string | null => {
-  const counts: Record<Exclude<PassageState, 'available'>, number> = { changed: 0, unreadable: 0, unread: 0 };
+  const counts: Record<OmitKind, number> = { changed: 0, unreadable: 0, unread: 0, not_permitted: 0 };
   for (const entry of m.authorities) {
     for (const passage of entry.passages) {
       if (text(entry.authority.id, passage.id) !== null) continue;
       const read = state?.(entry.authority.id, passage.id) ?? 'unread';
-      counts[read === 'available' ? 'unread' : read] += 1;
+      counts[omitKind(read)] += 1;
     }
   }
-  const parts = (['changed', 'unreadable', 'unread'] as const)
+  const parts = (['changed', 'unreadable', 'not_permitted', 'unread'] as const)
     .filter((kind) => counts[kind] > 0)
     .map((kind) => {
       const n = counts[kind];
@@ -163,6 +182,9 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [preview, setPreview] = useState<SendPreview | null>(null);
+  // The instruction the advocate is writing towards each section, kept here and not in a card: a card is unmounted
+  // by a change of document or tab, and the words would go with it.
+  const [instructions, setInstructions] = useState<Readonly<Partial<Record<ModelSectionId, string>>>>({});
   const running = useRef(false);
   // Which call holds `running`: the extraction, or a section. Read by the press that has to wait.
   const extractingRef = useRef(false);
@@ -203,10 +225,22 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   const revise = useCallback((sectionId: ModelSectionId, instruction: string): void =>
     showPreview(sectionId, instruction), [showPreview]);
 
+  const setInstruction = useCallback((sectionId: ModelSectionId, text: string): void => {
+    setInstructions((held) => (held[sectionId] === text ? held : { ...held, [sectionId]: text }));
+  }, []);
+
+  // A revision preview is made from the words in the box; once they are changed, that preview asks for the old ones.
+  const instructionMoved = useCallback((sectionId: ModelSectionId, instruction: string | null): boolean =>
+    instruction !== null && (instructions[sectionId] ?? '').trim() !== instruction, [instructions]);
+
   const refreshPreview = useCallback((): void => {
     if (preview === null) return;
-    showPreview(preview.sectionId, preview.instruction);
-  }, [preview, showPreview]);
+    // Remade from the words in the box now, or the new preview would be out of date as soon as it was made.
+    const words = preview.instruction === null
+      ? null
+      : (instructions[preview.sectionId] ?? '').trim() || preview.instruction;
+    showPreview(preview.sectionId, words);
+  }, [preview, showPreview, instructions]);
 
   const cancelPreview = useCallback((): void => {
     setPreview(null);
@@ -223,8 +257,9 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       setError(extractingRef.current ? WAIT_FOR_EXTRACTION : WAIT_FOR_SECTION);
       return;
     }
-    if (latest.current !== sending.basedOn) {
-      // The matter moved on: the previewed body no longer describes it, so it is not sent.
+    if (latest.current !== sending.basedOn || instructionMoved(sending.sectionId, sending.instruction)) {
+      // The matter moved on, or the instruction was changed after the preview: the previewed body no longer says
+      // what the advocate is asking for, so it is not sent.
       setError(PREVIEW_OUT_OF_DATE);
       return;
     }
@@ -258,19 +293,26 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       const answer = result.matter;
       // The status is read off what was really written: an answer with the words of a stored revision adds nothing.
       let said = SECTION_NOTHING_NEW;
+      let applied = false;
       editWith((current) => {
         const next = withSectionAnswer(current, sending.basedOn, answer, sending.sectionId, STALE_REASON);
         if (next === null) return current;
         const written = next.sections[sending.sectionId];
         const added = (written?.revisions.length ?? 0) > (current.sections[sending.sectionId]?.revisions.length ?? 0);
-        if (added) said = written?.status === 'stale' ? SECTION_DRAFTED_STALE : SECTION_DRAFTED;
+        if (added) {
+          applied = true;
+          said = written?.status === 'stale' ? SECTION_DRAFTED_STALE : SECTION_DRAFTED;
+        }
         return next;
       });
       setStatus(said);
+      // A sent revision leaves the box empty: those words have been used, and the next revision starts from nothing.
+      if (applied) setInstruction(sending.sectionId, '');
     } else if (!stopped()) {
       setError(result.message === '' ? SECTION_FAILED : result.message);
     }
-  }, [preview, runSectionFn, matterId, template, passageText, depsOf, editWith, refreshMe, stopped]);
+  }, [preview, runSectionFn, matterId, template, passageText, depsOf, editWith, refreshMe, stopped, instructionMoved,
+    setInstruction]);
 
   const extract = useCallback(async (): Promise<void> => {
     setStatus(null);
@@ -312,8 +354,10 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
 
   return {
     busy, extracting, busyReason: extracting ? WAIT_FOR_EXTRACTION : null, error, status, preview,
-    previewOutOfDate: preview !== null && matter !== preview.basedOn,
-    generate, revise, refreshPreview, confirmSend, cancelPreview, extract, clearError,
+    previewOutOfDate: preview !== null
+      && (matter !== preview.basedOn || instructionMoved(preview.sectionId, preview.instruction)),
+    instructions,
+    generate, revise, setInstruction, refreshPreview, confirmSend, cancelPreview, extract, clearError,
   };
 };
 

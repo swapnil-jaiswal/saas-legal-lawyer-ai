@@ -197,4 +197,52 @@ describe('runSection', () => {
     expect(r.ok).toBe(true);
     expect(m).toEqual(before);
   });
+
+  // Finding 8: every paragraph dropped means nothing was drafted, so no empty revision may become the current one.
+  it('an answer with no usable paragraph adds no revision and keeps the questions', async () => {
+    const output = { paragraphs: [{ id: 'new-1', text: '[[PARTY_2]] acted with malice.', factIds: [] }], questions: [] };
+    const m = matter();
+    const { deps, core } = setup({ output });
+    const r = await runSection(input(m), deps);
+    if (!r.ok) throw new Error(r.code);
+    expect(core.appendRevision).not.toHaveBeenCalled();
+    expect(r.matter.sections.facts).toBeUndefined();
+    expect(r.matter.questions.map((x) => x.text)).toEqual(['Which fact supports: Mirel Tandakar acted with malice.']);
+    expect(r.addedQuestions).toBe(1);
+  });
+
+  it('an empty answer leaves an approved revision as it stands', async () => {
+    const approved = { sectionId: 'facts' as const, status: 'approved' as const, currentRev: 2, staleBecause: null,
+      revisions: [{ rev: 1, createdAt: AT, instruction: null, model: null, promptVersion: null,
+        paragraphs: [{ id: 'p1', text: 'The first wording.', factIds: ['f1'], basis: null }] },
+      { rev: 2, createdAt: AT, instruction: null, model: null, promptVersion: null,
+        paragraphs: [{ id: 'p1', text: 'The approved wording.', factIds: ['f1'], basis: null }] }] };
+    const m = matter();
+    m.sections = { facts: approved };
+    const output = { paragraphs: [{ id: 'new-1', text: 'A sentence no confirmed fact supports.', factIds: [] }], questions: [] };
+    const r = await runSection(input(m, 'Shorten it'), setup({ output }).deps);
+    if (!r.ok) throw new Error(r.code);
+    expect(r.matter.sections.facts).toEqual(approved);
+    expect(r.matter.questions).toHaveLength(1);
+  });
+
+  it('an answer with no paragraphs at all adds no revision and no question', async () => {
+    const { deps, core } = setup({ output: { paragraphs: [], questions: [] } });
+    const r = await runSection(input(matter()), deps);
+    if (!r.ok) throw new Error(r.code);
+    expect(core.appendRevision).not.toHaveBeenCalled();
+    expect(r.matter.sections.facts).toBeUndefined();
+    expect(r.matter.questions).toEqual([]);
+    expect(r.addedQuestions).toBe(0);
+  });
+
+  it('still saves a revision when a paragraph survives with its citation taken out', async () => {
+    const output = { paragraphs: [{ id: 'new-1', text: '[[PARTY_1]] relies on (2019) 4 XYZ 210.', factIds: ['f1'] }], questions: [] };
+    const r = await runSection(input(matter()), setup({ output }).deps);
+    if (!r.ok) throw new Error(r.code);
+    expect(r.matter.sections.facts?.currentRev).toBe(1);
+    expect(paragraphsOf(r.matter)).toHaveLength(1);
+    expect(paragraphsOf(r.matter)[0]?.text).toContain('[citation removed]');
+    expect(r.matter.questions.filter((x) => x.origin === 'citation')).toHaveLength(1);
+  });
 });
