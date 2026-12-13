@@ -99,4 +99,4 @@ export interface SupportOutput { verdict: 'supports' | 'does_not_support' | 'unc
 export interface SectionSpec { id: SectionId; document: DocumentId; title: string; source: 'code' | 'model';
   requiresFacts: boolean; contextFrom: SectionId[] }
 export interface GroundingResult { paragraphs: Paragraph[]; questions: Question[];
-  dropped: { paragraphId: string; reason: 'no_fact' | 'unknown_fact' | 'unsupported_date' | 'unknown_token' }[] }
+  dropped: { paragraphId: string; reason: 'no_fact' | 'unknown_fact' | 'unsupported_date' | 'unsupported_amount' | 'unknown_token' }[] }

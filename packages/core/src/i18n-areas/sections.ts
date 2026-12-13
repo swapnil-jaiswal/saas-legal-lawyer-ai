@@ -45,6 +45,19 @@ export const sectionsWords: UiCatalogue = {
   'sections.check_contradictions': { en: 'Check for contradictions', hi: 'अंतर्विरोध जाँचें' },
   'sections.no_sections': { en: 'No sections in this document', hi: 'इस दस्तावेज़ में कोई खंड नहीं है' },
 
+  // Why a drafted paragraph was left out before it reached the draft (grounding.ts). The question the app puts to the
+  // advocate quotes the paragraph, so the question line itself is the advocate's data and reads as stored; these are
+  // the words of the reason on its own, and the English is the very sentence grounding.ts asks with. An amount and a
+  // date are two reasons, so each has its own line.
+  'sections.grounding_reason.unsupported_amount': {
+    en: 'It gave an amount that its facts do not carry.',
+    hi: 'उसने ऐसी राशि दी जो उसके तथ्यों में नहीं है।',
+  },
+  'sections.grounding_reason.unsupported_date': {
+    en: 'It gave a date that its facts do not carry.',
+    hi: 'उसने ऐसी तिथि दी जो उसके तथ्यों में नहीं है।',
+  },
+
   // One section card. A section is a खंड, a draft of one is a मसौदा, and a revision is a संस्करण.
   'sections.no_draft': { en: 'No draft yet', hi: 'अभी कोई मसौदा नहीं' },
   // A section the model never writes (the cause title, the list of dates): the app fills it in from what was entered on

@@ -243,8 +243,9 @@ const hindiMonth = (name: string | undefined): number => HINDI_MONTH_NUMBER[name
 const YEAR_AFTER_COMMA_OR_SPACE = `(?:(?:\\s*,\\s*|\\s+)(\\d{4}|\\d{2}))?`
 
 const DATE_SOURCES: readonly DateSource[] = [
-  // 2031-07-01, with or without a time and zone after it.
-  { pattern: /\b(\d{4})-(\d{2})-(\d{2})(?!\d)/g,
+  // 2031-07-01, with or without a time and zone after it, and 2031-7-1: a month or a day written with one digit is the
+  // same date, read by the same reader as consistency.ts so both checks see one date in one text.
+  { pattern: /\b(\d{4})-(\d{1,2})-(\d{1,2})(?!\d)/g,
     read: (m) => CALENDAR(Number(m[3]), Number(m[2]), Number(m[1])) },
   // 15-March-2031, 15.Mar.31, 15/March/2031.
   { pattern: new RegExp(`\\b(\\d{1,2})[./-]${MONTH}\\.?[./-](\\d{4}|\\d{2})(?!\\d)`, 'gi'),
@@ -356,6 +357,101 @@ const holdsDate = (facts: readonly ParsedDate[], wanted: ParsedDate): boolean =>
 const factDates = (texts: readonly string[]): ParsedDate[] =>
   texts.flatMap((text) => datesIn(text)).filter((date): date is ParsedDate => date !== null)
 
+// ---- amounts -------------------------------------------------------------------------------------------------------
+// A figure the advocate never gave is as much an invention as a date no fact holds, so a paragraph that states a rupee
+// amount none of its cited facts carries is left out and asked about, the way an unsupported date is. Values are
+// compared, never spellings: 'Rs 1,20,000', 'Rs. 1,20,000/-', '₹1,20,000.00', 'INR 120000' and '1.2 lakh' are one sum.
+//
+// A figure is read as an amount only where the text marks it as money: after Rs, Rs., INR, ₹, रु or रुपये, or with an
+// Indian scale word after it (lakh, crore and their Hindi spellings). Two things are therefore never amounts: a number
+// with no money mark at all, which leaves paragraph numbers, section numbers, years, dates, percentages, phone-like
+// numbers and annexure numbers alone; and a sum written in words ('rupees one lakh twenty thousand'), which this
+// reader cannot weigh surely, so it is passed over instead of guessed at. A fact that speaks of money in words and
+// carries no figure is unreadable in the same way, and then no paragraph is dropped on this ground at all.
+interface ParsedAmount { paise: number; text: string }
+
+const NUMBER_WITH_GROUPING = '(?:\\d{1,3}(?:,\\d{2,3})+|\\d+)(?:\\.\\d+)?'
+const MONEY_MARK = '(?:(?<![A-Za-z])(?:rs|inr)\\.?|₹|(?<![\\p{L}\\p{N}])(?:रु|रुपये|रुपए|रुपया)\\.?)'
+const SCALE_WORD = '(lakh|lakhs|crore|crores|thousand|million|लाख|करोड़|करोड|हज़ार|हजार)'
+const BARE_SCALE_WORD = '(lakh|lakhs|crore|crores|लाख|करोड़|करोड)'
+const NO_LETTER_AFTER = '(?![\\p{L}\\p{N}])'
+
+const AMOUNT_SOURCES: readonly RegExp[] = [
+  // Rs 1,20,000 / Rs. 1,20,000/- / ₹1,20,000.00 / INR 120000 / रु 1,20,000 / Rs 1.2 lakh.
+  new RegExp(`${MONEY_MARK}\\s*(${NUMBER_WITH_GROUPING})\\s*(?:/-)?\\s*(?:${SCALE_WORD}${NO_LETTER_AFTER})?`, 'giu'),
+  // 1.2 lakh / 12 crore, where the scale word itself says the figure is an amount. A figure is never read from the
+  // middle of a decimal: the 425 of 1.425 is no sum of its own.
+  new RegExp(`(?<![\\p{L}\\p{N}.])(${NUMBER_WITH_GROUPING})\\s*${BARE_SCALE_WORD}${NO_LETTER_AFTER}`, 'giu'),
+]
+
+const SCALE: Readonly<Record<string, number>> = {
+  lakh: 1e5, lakhs: 1e5, लाख: 1e5,
+  crore: 1e7, crores: 1e7, करोड़: 1e7, करोड: 1e7,
+  thousand: 1e3, हज़ार: 1e3, हजार: 1e3,
+  million: 1e6,
+}
+
+// A sum in paise, so two spellings of one amount compare equal without a rounding guess.
+const amountPaise = (figures: string, scale: string | undefined): number =>
+  Math.round(Number(figures.replace(/,/g, '')) * (SCALE[(scale ?? '').toLowerCase()] ?? 1) * 100)
+
+// True when the span sits inside a placeholder: the digits of [[PARTY_1]] or {{cite:a1#p2}} are no sum of the advocate's.
+const insideToken = (text: string, start: number, end: number): boolean => {
+  const openSquare = text.lastIndexOf('[[', start)
+  if (openSquare !== -1 && text.lastIndexOf(']]', start) < openSquare && text.indexOf(']]', end - 1) !== -1) return true
+  const openCurly = text.lastIndexOf('{{', start)
+  return openCurly !== -1 && text.lastIndexOf('}}', start) < openCurly && text.indexOf('}}', end - 1) !== -1
+}
+
+// The amounts a text states, longest written form first so one sum is never read twice or in halves.
+const amountsIn = (raw: string): ParsedAmount[] => {
+  const text = plainForReading(raw)
+  const spans: { start: number; end: number; paise: number }[] = []
+  for (const pattern of AMOUNT_SOURCES) {
+    for (const match of text.matchAll(pattern)) {
+      const figures = match[1] ?? ''
+      if (figures === '') continue
+      const start = match.index
+      const end = start + match[0].length
+      if (insideToken(text, start, end)) continue
+      spans.push({ start, end, paise: amountPaise(figures, match[2]) })
+    }
+  }
+  spans.sort((a, b) => (b.end - b.start) - (a.end - a.start))
+  const covered = new Uint8Array(text.length)
+  const amounts: ParsedAmount[] = []
+  for (const span of spans) {
+    if (covered.subarray(span.start, span.end).some((mark) => mark === 1)) continue
+    covered.fill(1, span.start, span.end)
+    amounts.push({ paise: span.paise, text: collapse(text.slice(span.start, span.end)) })
+  }
+  return amounts
+}
+
+// A text that speaks of money, in figures or in words.
+const MONEY_SPOKEN = new RegExp(
+  `(?:${MONEY_MARK}|(?<![\\p{L}\\p{N}])(?:rupees?|lakh|lakhs|crore|crores|लाख|करोड़|करोड)(?![\\p{L}\\p{N}]))`, 'iu')
+
+// A cited fact whose sum is written in words cannot be weighed, so no amount is judged against it.
+const speaksOfMoneyUnread = (text: string): boolean =>
+  MONEY_SPOKEN.test(plainForReading(text)) && amountsIn(text).length === 0
+
+// A paragraph that is nothing but the figure ('Rs. 4,00,000') is a fragment the advocate is still writing, not a sum
+// stated in a sentence, so no amount is judged in it. The app already keeps a paragraph of numbers rather than treating
+// it as empty (an existing test holds that), and a fragment carries no words to be asked about.
+const nothingButTheFigure = (raw: string): boolean => {
+  let text = plainForReading(raw)
+  for (const pattern of AMOUNT_SOURCES) text = text.replace(pattern, ' ')
+  return !/\p{L}/u.test(text)
+}
+
+// A paragraph holds an amount when one fact it cites states the same sum. A sum the model worked out by adding two of
+// them is in none of them, so it is not held and is asked about.
+const holdsAmounts = (factTexts: readonly string[], stated: readonly ParsedAmount[]): boolean => {
+  const held = new Set(factTexts.flatMap((text) => amountsIn(text).map((amount) => amount.paise)))
+  return stated.every((amount) => held.has(amount.paise))
+}
+
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 const hasBadToken = (text: string, known: ReadonlySet<string>): boolean => {
@@ -388,6 +484,7 @@ const DROP_MESSAGES: Record<GroundingResult['dropped'][number]['reason'], string
   no_fact: 'It gave no fact to stand on.',
   unknown_fact: 'It relied on a fact that is not confirmed in this matter.',
   unsupported_date: 'It gave a date that its facts do not carry.',
+  unsupported_amount: 'It gave an amount that its facts do not carry.',
   unknown_token: 'It used a placeholder that this matter does not define.',
 }
 
@@ -429,6 +526,15 @@ export const enforceGrounding: EnforceGroundingFn = (out, ctx) => {
       // A written date no calendar holds, or one no fact holds, is unsupported.
       const held = factDates(factTexts)
       if (datesIn(para.text).some((date) => date === null || !holdsDate(held, date))) reason = 'unsupported_date'
+    }
+    // Every amount it states must be held by a fact it cites, on the same rule. A cited fact that speaks of money in
+    // words is unreadable, so no amount is judged while one of them is cited.
+    if (reason === null && !hasBadToken(para.text, ctx.knownTokens)) {
+      const stated = amountsIn(para.text)
+      if (stated.length > 0 && !nothingButTheFigure(para.text) && !factTexts.some(speaksOfMoneyUnread)
+        && !holdsAmounts(factTexts, stated)) {
+        reason = 'unsupported_amount'
+      }
     }
     if (reason === null && hasBadToken(para.text, ctx.knownTokens)) reason = 'unknown_token'
 

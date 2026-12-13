@@ -5,6 +5,8 @@
 // functions take the snapshot the call was built from and the answer, and return only the new part; the workspace
 // then applies it to the version it was asked for through autosave.editLine.
 import type { ChronologyEntry, Fact, MatterBodyV1, ModelSectionId, Question, SectionDraft, SectionId } from '@arzi/core/matter';
+import { definitionFor } from '@arzi/core/buildDocument';
+import { withDateFacts } from '@arzi/core/dateFacts';
 import { toPromptMatter } from '@arzi/core/sections';
 
 /** The part of an answer that is new; everything else in the answer is the old snapshot. */
@@ -85,12 +87,20 @@ const registerChanged = (sent: MatterBodyV1, current: MatterBodyV1): boolean =>
 
 /**
  * True when anything else the section request carries moved: the confirmed chronology, the annexures, the interview
- * answers, the impugned order, the relief, the stay and the answered questions. Read through the request builder's own
- * view of the matter (toPromptMatter), so this compares exactly the text the model was given and nothing it was not:
- * the bare facts and a proposed entry are not in a request and never mark an answer out of date.
+ * answers, the impugned order, the relief, the stay, the answered questions and the dates the advocate typed in this
+ * document type's date fields. Read through the request builder's own view of the matter (toPromptMatter), so this
+ * compares exactly the text the model was given and nothing it was not: the bare facts and a proposed entry are not in
+ * a request and never mark an answer out of date.
+ *
+ * The typed dates are added the same way runSection adds them (withDateFacts), because the request carried them and
+ * grounding judged the paragraph against them: a date corrected while the call ran therefore marks the answer stale,
+ * where before the section read as current and could be approved over a date it was never judged against.
  */
+const promptView = (m: MatterBodyV1): string =>
+  JSON.stringify(toPromptMatter(withDateFacts(m, definitionFor(m.docTypeId ?? ''))));
+
 const inputsMoved = (sent: MatterBodyV1, current: MatterBodyV1): boolean =>
-  JSON.stringify(toPromptMatter(sent)) !== JSON.stringify(toPromptMatter(current));
+  promptView(sent) !== promptView(current);
 
 /**
  * The newest section draft with the answer's new revision added.
