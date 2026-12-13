@@ -10,6 +10,7 @@ import { PAGE_VALUE_KEYS } from '@arzi/core/pageFormat'
 import {
   draftSettingsFromSet, draftSetLink, effectivePageValues, refreshFromSet, setOwnPageValue,
 } from '@arzi/core/pageSets'
+import { standardPageValues } from '@arzi/core/pageSettings'
 import type { DraftPagePanelProps } from '../../contractPages'
 import { PageValuesForm } from './PageValuesForm'
 
@@ -67,13 +68,21 @@ export const DraftPagePanel: FC<DraftPagePanelProps> = ({ t, settings, library, 
     if (set !== undefined) onChange(draftSettingsFromSet(set))
   }
 
-  // The form holds the effective values of this draft. What differs from the set's copy becomes the draft's own;
-  // a value the advocate put back to the set's becomes the set's again.
+  // The form holds the effective values of this draft. The draft keeps its own value for a key when the value the
+  // advocate chose differs from what the draft would print without one: the set's copy of that value, or the standard
+  // value where the set names none. A key the form leaves out means the standard value, so it is the draft's own when
+  // the set says otherwise. A value equal to the set's copy is the set's again, not repeated in the draft.
+  const standardValues = standardPageValues(standard, paperSize)
+  const chosenOrStandard = (next: PageValues, key: PageValueKey): PageValues[PageValueKey] =>
+    next[key] === undefined ? standardValues[key] : next[key]
   const changeValues = (next: PageValues): void => {
-    const wanted = PAGE_VALUE_KEYS.filter((key) => !sameValue(next[key], fromSet[key]))
+    const wanted = PAGE_VALUE_KEYS.filter((key) => {
+      const inherited = Object.hasOwn(fromSet, key) ? fromSet[key] : standardValues[key]
+      return !sameValue(chosenOrStandard(next, key), inherited)
+    })
     let draft = settings
     for (const key of ownKeys) if (!wanted.includes(key)) draft = setOwnPageValue(draft, key, undefined)
-    for (const key of wanted) draft = setOwnPageValue(draft, key, next[key])
+    for (const key of wanted) draft = setOwnPageValue(draft, key, chosenOrStandard(next, key))
     onChange(draft)
   }
 
@@ -126,6 +135,7 @@ export const DraftPagePanel: FC<DraftPagePanelProps> = ({ t, settings, library, 
           values={effectivePageValues(settings)}
           standard={standard}
           paperSize={paperSize}
+          keepStandardValues
           onChange={changeValues}
           onReset={() => onChange(null)}
         />

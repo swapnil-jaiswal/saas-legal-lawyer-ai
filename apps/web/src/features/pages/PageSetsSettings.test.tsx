@@ -6,9 +6,12 @@ import { loadCatalogue } from '@arzi/core/courtTemplate'
 import { COURT_TEMPLATE_DATA } from '@arzi/core/templateData'
 import { translate } from '@arzi/core/i18n'
 import type { CourtTemplateV1 } from '@arzi/core/courtFormat'
+import type { PaperSize } from '@arzi/core/types'
 import { englishLeft, renderHindi } from '../../i18n/testing'
 import { EMPTY_PAGE_SET_LIBRARY } from '@arzi/core/pageFormat'
-import type { PageSetLibrary } from '@arzi/core/pageFormat'
+import type { PageSetLibrary, PageValueKey, PageValues } from '@arzi/core/pageFormat'
+import { PAGE_VALUE_KEYS } from '@arzi/core/pageFormat'
+import { applyPageValues, standardPageValues } from '@arzi/core/pageSettings'
 import { PageSetsSettings } from './PageSetsSettings'
 import { createPageSetStore } from '../../lib/pageSetStore'
 import { PAGE_SETS_STORAGE_KEY } from '../../contractPages'
@@ -25,6 +28,51 @@ const docTypes = [{ id: 'petition', title: 'Writ petition', confirmed: true, fam
   { id: 'stay', title: 'Stay application', confirmed: true, family: 'writ' }]
 const base = { t, library: lib, standard, paperSize: 'A4' as const, docTypes, onChange: () => undefined,
   newId: () => 'new-id', now: () => T1 }
+
+/** The value the built template prints for one page value, read the way the file reads it. */
+const printedValue = (template: CourtTemplateV1, paperSize: PaperSize, key: PageValueKey): unknown => {
+  switch (key) {
+    case 'paper': return { size: paperSize };
+    case 'topMm': case 'bottomMm': case 'leftMm': case 'rightMm': case 'headerMm': case 'footerMm':
+      return template.margins[key];
+    case 'fontFamily': return template.body.fontFamily;
+    case 'fontSizePt': return template.body.fontSizePt;
+    case 'lineSpacingMultiple': return template.body.lineSpacingMultiple;
+    case 'spaceAfterPt': return template.body.spaceAfterPt;
+    case 'firstLineIndentMm': return template.body.firstLineIndentMm;
+    case 'alignment': return template.body.alignment;
+    case 'pageNumbers': return template.pageNumbers.show;
+    case 'pageNumberPlace': return template.pageNumbers.place;
+  }
+};
+
+const standardValues = standardPageValues(standard, 'A4');
+const change = (label: string, value: string): void => {
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+};
+
+/** One page value: a set that says something other than the standard in it, and the gesture back to the standard. */
+interface KeyCase { key: PageValueKey; setValue: PageValues[PageValueKey]; back(): void }
+
+const KEYS: readonly KeyCase[] = [
+  { key: 'paper', setValue: { size: 'legal' }, back: () => change('[pages_form.paper_size]', 'A4') },
+  { key: 'topMm', setValue: 30, back: () => change('[pages_form.top]', '') },
+  { key: 'bottomMm', setValue: 20, back: () => change('[pages_form.bottom]', '') },
+  { key: 'leftMm', setValue: 35, back: () => change('[pages_form.left]', '') },
+  { key: 'rightMm', setValue: 20, back: () => change('[pages_form.right]', '') },
+  { key: 'headerMm', setValue: 15, back: () => change('[pages_form.header]', '') },
+  { key: 'footerMm', setValue: 15, back: () => change('[pages_form.footer]', '') },
+  { key: 'fontFamily', setValue: 'Georgia', back: () => change('[pages_form.font]', String(standardValues.fontFamily)) },
+  { key: 'fontSizePt', setValue: 12, back: () => change('[pages_form.font_size]', '') },
+  { key: 'lineSpacingMultiple', setValue: 1.5, back: () => change('[pages_form.line_spacing]', '') },
+  { key: 'spaceAfterPt', setValue: 6, back: () => change('[pages_form.space_after]', '') },
+  { key: 'firstLineIndentMm', setValue: 20, back: () => change('[pages_form.first_line_indent]', '') },
+  { key: 'alignment', setValue: 'left', back: () => change('[pages_form.alignment]', 'justify') },
+  { key: 'pageNumbers', setValue: false,
+    back: () => { fireEvent.click(screen.getByLabelText('[pages_form.page_numbers]')); } },
+  { key: 'pageNumberPlace', setValue: 'header_right',
+    back: () => change('[pages_form.page_number_place]', String(standardValues.pageNumberPlace)) },
+];
 
 describe('PageSetsSettings', () => {
   it('lists the sets by name', () => {
@@ -88,6 +136,35 @@ describe('PageSetsSettings', () => {
     fireEvent.change(stay, { target: { value: 'set-b' } })
     expect((onChange.mock.calls[0]![0] as PageSetLibrary).defaults).toEqual({ petition: 'set-a', stay: 'set-b' })
   })
+
+  it('names every page value once, so the loop below covers them all', () => {
+    expect(KEYS.map((one) => one.key)).toEqual([...PAGE_VALUE_KEYS]);
+  });
+
+  it.each(KEYS)('writes no $key into a set when the value equals the standard', (one) => {
+    const onChange = vi.fn();
+    const values = { [one.key]: one.setValue } as PageValues;
+    const oneSet: PageSetLibrary = { kind: 'arzi-page-sets', version: 1, defaults: {},
+      sets: [{ id: 'set-b', name: 'Invented Authority', values, updatedAt: T1 }] };
+    render(<PageSetsSettings {...base} library={oneSet} onChange={onChange} />);
+
+    // The set in hand says something other than the standard in that key.
+    expect(JSON.stringify(one.setValue)).not.toBe(JSON.stringify(standardValues[one.key]));
+
+    fireEvent.click(screen.getByRole('button', { name: '[pages_sets.edit]' }));
+    one.back();
+
+    const next = onChange.mock.calls.at(-1)?.[0] as PageSetLibrary | undefined;
+    expect(next).toBeDefined();
+    if (next === undefined) return;
+    const recorded = next.sets.find((set) => set.id === 'set-b');
+    expect(recorded).toBeDefined();
+    // The set keeps its present behaviour: a value equal to the standard is not written into it.
+    expect(recorded?.values).toEqual({});
+    // And what the set now lays over the template is the standard value for that key.
+    const applied = applyPageValues(standard, recorded?.values ?? {}, 'A4');
+    expect(printedValue(applied.template, applied.paperSize, one.key)).toEqual(standardValues[one.key]);
+  });
 
   it('reads in Hindi with no English left but the data', () => {
     const hi = (key: string, params?: Readonly<Record<string, string | number>>) => translate('hi', key, params)
