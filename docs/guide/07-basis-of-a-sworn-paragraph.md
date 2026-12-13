@@ -40,6 +40,8 @@ That is deliberate. A paragraph rewritten with different words may no longer res
 
 The deponent is a party in the register, with the role "Deponent". The "Case details" area on the "Entry" tab has a "Deponent" field for the name as it should be printed.
 
+Write the name there exactly as it stands in the register. The opening line of the affidavit then prints the age, the parentage and the address from that entry. A particular you did not enter prints as a line to fill in by hand.
+
 The basis is a statement about that person. Read the affidavit with the deponent before it is signed, and change a basis you cannot explain to them.
 
 ## An open point

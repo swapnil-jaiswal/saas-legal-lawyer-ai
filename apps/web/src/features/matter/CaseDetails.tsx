@@ -47,9 +47,12 @@ const fieldStyle: CSSProperties = { ...pageStyle, marginBottom: 12 };
 
 const choiceSetStyle: CSSProperties = { ...pageStyle, margin: '0 0 12px', padding: '8px 10px', border: '1px solid #d0d0d0', borderRadius: 8 };
 
-const choiceRowStyle: CSSProperties = { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 };
+// The whole row is the target, so an answer is as easy to press on a phone as any other control.
+const choiceRowStyle: CSSProperties = { display: 'flex', alignItems: 'center', gap: 8, minHeight: 44 };
 
-const choiceLabelStyle: CSSProperties = { fontSize: 16, overflowWrap: 'anywhere' };
+const choiceLabelStyle: CSSProperties = {
+  display: 'flex', alignItems: 'center', flex: '1 1 auto', minWidth: 0, minHeight: 44, fontSize: 16, overflowWrap: 'anywhere',
+};
 
 const radioStyle: CSSProperties = { minWidth: 20, minHeight: 20, margin: 0 };
 
