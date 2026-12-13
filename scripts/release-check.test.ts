@@ -9,16 +9,20 @@
 //     update:   true stores the current XML as expected and reports ok. A sample the gate blocks stores no file.
 //   Report: { ok: boolean; samples: { name: string; deterministic: boolean; missing: boolean; blocked?: string[];
 //     changes: { part: string; element: string; attribute: string | null }[];
-//     diffs?: { part: string; modified: { sign: '-' | '+'; text: string }[]; omitted: number }[] }[] }
+//     diffs?: { part: string; modified: { sign: '-' | '+'; text: string }[]; omitted: number }[] }[];
+//     problems?: string[] }[]
 //     name is the sample file name without .json; every sample is built twice and must give identical XML;
 //     missing: no stored XML for a sample that does build (never a pass); a change names the part, the element (tag
 //     name) and the attribute that differs, or attribute null when text or structure differs. blocked: the gate's
-//     reasons, reported and not a failure by itself; stored XML the sample no longer produces is a change.
+//     reasons, reported and not a failure by itself; stored XML the sample no longer produces is a change. invalid:
+//     the sample's own data does not hold together (a stored confirmation that no longer matches the draft, or a
+//     passage that is not marked), which always fails. problems: the sample set itself is wrong (a sample listed as
+//     required is missing, an input is not in the list, or stored XML belongs to no input), which always fails.
 //   CLI: node scripts/release-check.mjs --build <module> --template <file> --samples <dir> --expected <dir> [--update]
 //     exit 0 when ok, 1 otherwise; a failing sample prints the sample, the part and at most twenty differing lines;
 //     a passing run prints "release-check: ok".
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
+import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -26,18 +30,33 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 interface Change { part: string; element: string; attribute: string | null }
 interface DiffRow { sign: '-' | '+'; text: string }
-interface SampleReport { name: string; deterministic: boolean; missing: boolean; blocked?: string[]
+interface SampleReport { name: string; deterministic: boolean; missing: boolean; blocked?: string[]; invalid?: string[]
   changes: Change[]; diffs?: { part: string; modified: DiffRow[]; omitted: number }[] }
-interface Report { ok: boolean; samples: SampleReport[] }
+interface Report { ok: boolean; samples: SampleReport[]; problems?: string[] }
 interface Opts { build: string; template: string; samples: string; expected: string; update?: boolean }
 
 const root = join(fileURLToPath(new URL('.', import.meta.url)), '..')
 const scriptPath = join(root, 'scripts/release-check.mjs')
 const realBuild = join(root, 'scripts/release-build.mjs')
+const realTemplate = join(root, 'packages/core/src/templateData/court-default.v1.json')
+const realSamples = join(root, 'samples/matters')
+const realExpected = join(root, 'samples/matters/expected')
 const moduleSpecifier: string = './release-check.mjs'
 let runReleaseCheck: (o: Opts) => Promise<Report>
+let diffXml: (before: string, after: string) => Change[]
+let changedLines: (before: string, after: string, limit?: number) => { rows: DiffRow[]; omitted: number }
+let prettyXml: (xml: string) => string
 beforeAll(async () => {
-  runReleaseCheck = ((await import(moduleSpecifier)) as { runReleaseCheck: typeof runReleaseCheck }).runReleaseCheck
+  const mod = (await import(moduleSpecifier)) as unknown as {
+    runReleaseCheck: typeof runReleaseCheck
+    diffXml: typeof diffXml
+    changedLines: typeof changedLines
+    prettyXml: typeof prettyXml
+  }
+  runReleaseCheck = mod.runReleaseCheck
+  diffXml = mod.diffXml
+  changedLines = mod.changedLines
+  prettyXml = mod.prettyXml
 })
 
 // A fake build module: one attribute per template value, the matter's paragraphs as text under one heading.
@@ -230,20 +249,152 @@ describe('release-check CLI', () => {
 
   it('runs the smallest repository sample through the real export code', async () => {
     // The full comparison of every sample belongs to `npm run release-check`; one sample keeps the unit run quick.
+    // The stored XML of that one sample is copied beside it, because the check refuses stored XML that belongs to no
+    // sample in the folder: the samples and their goldens are counted together.
     const only = join(dir, 'smallest')
     mkdirSync(only, { recursive: true })
     writeFileSync(join(only, 'clean.json'), readFileSync(join(root, 'samples/matters/clean.json')))
+    const goldens = join(dir, 'smallest-expected')
+    cpSync(join(root, 'samples/matters/expected/clean'), join(goldens, 'clean'), { recursive: true })
     const r = await runReleaseCheck({
       build: realBuild,
       template: join(root, 'packages/core/src/templateData/court-default.v1.json'),
       samples: only,
-      expected: join(root, 'samples/matters/expected'),
+      expected: goldens,
     })
     expect(r.ok).toBe(true)
     expect(r.samples.map((s) => s.name)).toEqual(['clean'])
     expect(r.samples[0]?.changes).toEqual([])
     expect(r.samples[0]?.deterministic).toBe(true)
   }, 120_000)
+})
+
+describe('the release check sees changed output and reduced coverage', () => {
+  const realOpts = (samples: string, template = realTemplate): Opts =>
+    ({ build: realBuild, template, samples, expected: realExpected })
+  const copySamples = (name: string): string => {
+    const copy = join(dir, name)
+    cpSync(realSamples, copy, { recursive: true })
+    return copy
+  }
+  // The parts of a sample matter these tests move: its stored confirmations and the passages its judgments mark.
+  interface SampleMatter {
+    authorities: { passages: { id: string }[] }[]
+    confirmations: { paragraphHash: string; passageHash: string }[]
+  }
+  const edit = (file: string, change: (matter: SampleMatter) => void): void => {
+    const matter = JSON.parse(readFileSync(file, 'utf8')) as SampleMatter
+    change(matter)
+    writeFileSync(file, JSON.stringify(matter, null, 2))
+  }
+
+  // The reviewer's first mutation: one preserved space added inside a generated w:t. Trimming the text before it is
+  // compared hides it, so the run said ok over a changed file.
+  it('a paragraph whose text gains a leading space fails', async () => {
+    write(join(opts.samples, 'one.json'), JSON.stringify({ ...sample, paragraphs: [' Leading space.'] }))
+    expect((await runReleaseCheck({ ...opts, update: true })).ok).toBe(true)
+    write(join(opts.samples, 'one.json'), JSON.stringify({ ...sample, paragraphs: ['  Leading space.'] }))
+    const r = await runReleaseCheck(opts)
+    expect(r.ok).toBe(false)
+    expect(r.samples[0]?.changes).toContainEqual({ part: 'word/document.xml', element: 'w:t', attribute: null })
+  })
+
+  it('compares a text run character by character, with its spaces and its xml:space', () => {
+    const before = '<w:document><w:body><w:p><w:r><w:t xml:space="preserve"> </w:t></w:r></w:p></w:body></w:document>'
+    const after = before.replace('preserve"> </w:t>', 'preserve">  </w:t>')
+    expect(diffXml(before, after)).toEqual([{ element: 'w:t', attribute: null }])
+    expect(changedLines(prettyXml(before), prettyXml(after)).rows.length).toBeGreaterThan(0)
+    expect(diffXml(before, before)).toEqual([])
+  })
+
+  it('keeps one space apart from two, and ignores the indentation between child elements', () => {
+    // A run of one space and a run of two are two different files.
+    expect(prettyXml('<w:t xml:space="preserve"> </w:t>'))
+      .not.toBe(prettyXml('<w:t xml:space="preserve">  </w:t>'))
+    expect(prettyXml('<w:t xml:space="preserve"> </w:t>')).toContain('·')
+    // Indentation an element holds beside its child elements is not printed by Word, so it is not a change.
+    expect(prettyXml('<Types>\n  <Default Extension="xml"/>\n</Types>'))
+      .toBe(prettyXml('<Types>\n      <Default Extension="xml"/>\n</Types>'))
+  })
+
+  // The reviewer's second mutation: a template font, which only reaches word/styles.xml.
+  it('fails when the template font changes and names the styles part', async () => {
+    const template = JSON.parse(readFileSync(realTemplate, 'utf8'))
+    template.body.fontFamily = 'Made-up Serif'
+    const file = join(dir, 'changed-font.json')
+    writeFileSync(file, JSON.stringify(template))
+    const r = await runReleaseCheck(realOpts(realSamples, file))
+    expect(r.ok).toBe(false)
+    const clean = r.samples.find((s) => s.name === 'clean')
+    expect(clean?.changes.some((change) => change.part === 'petition/word/styles.xml')).toBe(true)
+  }, 60_000)
+
+  it('compares every part of the document, not only word/document.xml', async () => {
+    expect((await runReleaseCheck(realOpts(realSamples))).samples[0]?.changes).toEqual([])
+    const stored = readdirSync(join(realExpected, 'clean', 'petition'))
+    expect(stored.sort()).toEqual(['[Content_Types].xml', '_rels', 'word'])
+    const parts = readdirSync(join(realExpected, 'clean', 'petition', 'word')).sort()
+    expect(parts).toEqual(['_rels', 'document.xml', 'footer1.xml', 'settings.xml', 'styles.xml'])
+  }, 60_000)
+
+  it('passes twice on the unchanged samples through the real build', async () => {
+    const first = await runReleaseCheck(realOpts(realSamples))
+    const second = await runReleaseCheck(realOpts(realSamples))
+    expect(first.ok).toBe(true)
+    expect(second.ok).toBe(true)
+  }, 120_000)
+
+  // The reviewer's third mutation: three sample inputs removed, their stored XML left behind.
+  it('fails when a sample input is gone and its stored XML is left behind', async () => {
+    write(join(opts.samples, 'one.json'), JSON.stringify(sample))
+    write(join(opts.samples, 'two.json'), JSON.stringify({ ...sample, heading: 'GROUNDS' }))
+    expect((await runReleaseCheck({ ...opts, update: true })).ok).toBe(true)
+    rmSync(join(opts.samples, 'two.json'))
+    const r = await runReleaseCheck(opts)
+    expect(r.ok).toBe(false)
+    expect((r.problems ?? []).join('\n')).toContain('two')
+  })
+
+  it('fails when a sample named in the required list is missing', async () => {
+    write(join(opts.samples, 'one.json'), JSON.stringify(sample))
+    write(join(opts.samples, 'two.json'), JSON.stringify({ ...sample, heading: 'GROUNDS' }))
+    write(join(opts.samples, 'required-samples.txt'), 'one\ntwo\n')
+    expect((await runReleaseCheck({ ...opts, update: true })).ok).toBe(true)
+    rmSync(join(opts.samples, 'two.json'))
+    const r = await runReleaseCheck(opts)
+    expect(r.ok).toBe(false)
+    expect((r.problems ?? []).join('\n')).toContain('two')
+  })
+
+  it('fails when a sample carries a confirmation whose fingerprint does not match the draft', async () => {
+    const samples = copySamples('wrong-fingerprint')
+    edit(join(samples, 'full.json'), (matter) => {
+      matter.confirmations[0]!.paragraphHash = 'ff'.repeat(32)
+    })
+    const r = await runReleaseCheck(realOpts(samples))
+    expect(r.ok).toBe(false)
+    expect((r.samples.find((s) => s.name === 'full')?.invalid ?? []).join('\n')).toContain('gp8:au1#ps1:0')
+  }, 60_000)
+
+  it('fails when a confirmation points at a passage that is not marked in the judgment', async () => {
+    const samples = copySamples('unmarked-passage')
+    edit(join(samples, 'full.json'), (matter) => {
+      matter.authorities[0]!.passages = []
+    })
+    const r = await runReleaseCheck(realOpts(samples))
+    expect(r.ok).toBe(false)
+    expect((r.samples.find((s) => s.name === 'full')?.invalid ?? []).join('\n')).toContain('au1#ps1')
+  }, 60_000)
+
+  it('fails when a confirmation stores the wrong passage digest', async () => {
+    const samples = copySamples('wrong-passage')
+    edit(join(samples, 'full.json'), (matter) => {
+      matter.confirmations[0]!.passageHash = 'ee'.repeat(32)
+    })
+    const r = await runReleaseCheck(realOpts(samples))
+    expect(r.ok).toBe(false)
+    expect((r.samples.find((s) => s.name === 'full')?.invalid ?? []).join('\n')).toContain('gp8:au1#ps1:0')
+  }, 60_000)
 })
 
 describe('sample matters and release steps', () => {

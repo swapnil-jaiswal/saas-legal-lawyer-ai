@@ -160,6 +160,7 @@
             <w:fldSimple w:instr=" PAGEREF memo_of_parties_start \h ">
               <w:r>
                 <w:t xml:space="preserve">
+                  ·
                 </w:t>
               </w:r>
             </w:fldSimple>
@@ -228,6 +229,7 @@
             <w:fldSimple w:instr=" PAGEREF list_of_dates_heading \h ">
               <w:r>
                 <w:t xml:space="preserve">
+                  ·
                 </w:t>
               </w:r>
             </w:fldSimple>
@@ -296,6 +298,7 @@
             <w:fldSimple w:instr=" PAGEREF facts_heading \h ">
               <w:r>
                 <w:t xml:space="preserve">
+                  ·
                 </w:t>
               </w:r>
             </w:fldSimple>
@@ -364,6 +367,7 @@
             <w:fldSimple w:instr=" PAGEREF affidavit_heading \h ">
               <w:r>
                 <w:t xml:space="preserve">
+                  ·
                 </w:t>
               </w:r>
             </w:fldSimple>
@@ -432,6 +436,7 @@
             <w:fldSimple w:instr=" PAGEREF verification_start \h ">
               <w:r>
                 <w:t xml:space="preserve">
+                  ·
                 </w:t>
               </w:r>
             </w:fldSimple>
@@ -731,7 +736,7 @@
       <w:bookmarkStart w:id="5" w:name="facts_fp_1"/>
       <w:r>
         <w:t xml:space="preserve">
-          1.
+          1.·
         </w:t>
       </w:r>
       <w:r>
@@ -751,7 +756,7 @@
       <w:bookmarkStart w:id="6" w:name="facts_fp_2"/>
       <w:r>
         <w:t xml:space="preserve">
-          2.
+          2.·
         </w:t>
       </w:r>
       <w:r>
@@ -786,7 +791,7 @@
       <w:bookmarkStart w:id="8" w:name="affidavit_ap_1"/>
       <w:r>
         <w:t xml:space="preserve">
-          1.
+          1.·
         </w:t>
       </w:r>
       <w:r>

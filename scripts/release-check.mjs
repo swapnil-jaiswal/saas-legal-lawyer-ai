@@ -4,18 +4,26 @@
  *
  * A release must not change the generated Word XML by accident. This check builds every sample matter twice through
  * the real export steps (scripts/release-build.mjs), compares the two runs (the build has to be deterministic) and
- * compares `word/document.xml` with the copy stored for that sample.
+ * compares every part of the package (the document, the styles, the settings, the header, the footer, the
+ * relationships, the content types) with the copy stored for that sample. Nothing inside a run is trimmed: a space a
+ * run preserves is compared, character for character, with the stored one.
  *
  * Usage:
  *   node scripts/release-check.mjs --build <module> --template <file> \
  *     --samples <dir> --expected <dir> [--update]
  *
  * The build functions are injected as a module path. The module exports `buildParts(matter, template)`, sync or async,
- * returning either a map of part name to XML, or `{ parts, blocked }` where `blocked` names the reasons the export gate
- * gave for a document kind it refused. A refused kind stores nothing and is reported, never compared.
+ * returning either a map of part name to XML, or `{ parts, blocked, invalid }` where `blocked` names the reasons the
+ * export gate gave for a document kind it refused, and `invalid` names the ways the sample's own data does not hold
+ * together (a stored confirmation that no longer matches the draft, a passage that is not marked). A refused kind
+ * stores nothing and is reported, never compared. An invalid reason always fails the run.
  *
- * Stored XML lives in `<expected>/<sample>/<part>.xml`, one file per part, pretty-printed one element per line, so the
- * difference of a release reads like a normal text diff in a pull request.
+ * The sample set is counted, not assumed: a name in `required-samples.txt` with no matter, a matter that the list does
+ * not name, and stored XML that belongs to no matter are each reported as a problem, and a problem always fails.
+ *
+ * Stored XML lives in `<expected>/<sample>/<part>`, one file per part, pretty-printed one element per line, so the
+ * difference of a release reads like a normal text diff in a pull request. A space at either end of a run is stored
+ * as `·` so no trailing-space clean-up can lose it.
  *
  * Exit code 0 when nothing changed, 1 otherwise. A run that passes prints "release-check: ok".
  */
@@ -44,9 +52,11 @@ export function xmlEvents(xml) {
   const events = []
   const stack = []
   const source = String(xml)
+  // Every text token is kept as it stands, spaces and all: a space a run preserves is as much a part of the file as
+  // the words beside it, so only an empty token is not an event.
   /** @param {string} raw */
   const addText = (raw) => {
-    if (!raw.trim()) return
+    if (raw === '') return
     events.push({ kind: 'text', name: stack.length > 0 ? stack[stack.length - 1] : '', attrs: {}, text: raw })
   }
   let i = 0
@@ -117,43 +127,104 @@ function tagEnd(source, start) {
 }
 
 /**
+ * The text of one run as a stored file shows it: every character kept, with a space at either end written as a dot
+ * and a tab or a line break written as `\t`, `\n` or `\r`. Trimming the line would lose the space, and leaving it as
+ * a raw space would let a trailing-space clean-up lose it, so the significant whitespace is written where it can be
+ * read. A text with no whitespace at either end is written exactly as it stands.
+ *
+ * @param {string} text
+ * @returns {string}
+ */
+export function visibleText(text) {
+  const source = String(text)
+  const show = (char) => char === ' ' ? '\u00b7' : char === '\t' ? '\\t' : char === '\n' ? '\\n' : char === '\r' ? '\\r' : char
+  const isSpace = (char) => char === ' ' || char === '\t' || char === '\n' || char === '\r'
+  let head = 0
+  while (head < source.length && isSpace(source[head])) head += 1
+  if (head === source.length) return [...source].map(show).join('')
+  let tail = source.length
+  while (tail > head && isSpace(source[tail - 1])) tail -= 1
+  return [...source.slice(0, head)].map(show).join('') + source.slice(head, tail)
+    + [...source.slice(tail)].map(show).join('')
+}
+
+/**
  * Pretty-print one XML part: one element per line, indented by nesting depth, text kept on its own line (escaped
- * text stays escaped). The output is stable, so pretty-printing twice gives the same string, and a stored copy is
- * written in this form so a difference shows as one changed line per element.
+ * text stays escaped, and a space at either end of a run stays visible as a dot). The output is stable, so
+ * pretty-printing twice gives the same string, and a stored copy is written in this form so a difference shows as
+ * one changed line per element.
+ *
+ * Nothing inside a run is trimmed: a run of one space and a run of two are two different lines. The only text left
+ * out is the whitespace an element holds *beside* its child elements (`<Types>\n  <Default .../>`), which no reader
+ * of a Word package prints and which would otherwise put one blank line between every element.
  *
  * @param {string} xml
  * @returns {string}
  */
 export function prettyXml(xml) {
   const source = String(xml)
-  const lines = []
+  /** @type {{ kind: 'markup' | 'text', depth: number, body: string, frame: number }[]} */
+  const items = []
+  /** @type {{ id: number, elementChild: boolean }[]} */
+  const frames = []
+  /** @type {Map<number, { id: number, elementChild: boolean }>} */
+  const frameById = new Map()
+  let nextId = 1
   let depth = 0
   let i = 0
-  const push = (line) => {
-    if (line.trim() === '') return
-    lines.push(`${'  '.repeat(Math.max(depth, 0))}${line.trim()}`)
+  const pushMarkup = (body) => {
+    items.push({ kind: 'markup', depth: Math.max(depth, 0), body, frame: 0 })
+  }
+  const pushText = (body) => {
+    if (body === '') return
+    const top = frames[frames.length - 1]
+    items.push({ kind: 'text', depth: Math.max(depth, 0), body, frame: top === undefined ? -1 : top.id })
   }
   while (i < source.length) {
     const lt = source.indexOf('<', i)
     if (lt === -1) {
-      push(source.slice(i))
+      pushText(source.slice(i))
       break
     }
-    if (lt > i) push(source.slice(i, lt))
+    if (lt > i) pushText(source.slice(i, lt))
     const gt = tagEnd(source, lt)
     if (gt === -1) {
-      push(source.slice(lt))
+      pushText(source.slice(lt))
       break
     }
     const raw = source.slice(lt, gt + 1)
     i = gt + 1
     const closing = raw.startsWith('</')
-    if (closing) depth = Math.max(depth - 1, 0)
-    push(raw)
+    if (closing) {
+      depth = Math.max(depth - 1, 0)
+      frames.pop()
+    }
+    pushMarkup(raw.trim())
     const selfClosing = raw.endsWith('/>') || raw.startsWith('<?') || raw.startsWith('<!')
-    if (!closing && !selfClosing) depth += 1
+    if (!closing && !raw.startsWith('<?') && !raw.startsWith('<!')) {
+      // Any child element, self-closing or not, means this element holds elements beside its text.
+      const parent = frames[frames.length - 1]
+      if (parent !== undefined) parent.elementChild = true
+    }
+    if (!closing && !selfClosing) {
+      const frame = { id: nextId, elementChild: false }
+      nextId += 1
+      frames.push(frame)
+      frameById.set(frame.id, frame)
+      depth += 1
+    }
   }
-  return lines.join('\n')
+  const significant = items.filter((item) => {
+    if (item.kind === 'markup') return true
+    if (item.body.trim() !== '') return true
+    const frame = frameById.get(item.frame)
+    // Whitespace outside every element, or beside an element's child elements, is not printed by Word; whitespace
+    // that is a run's whole text is.
+    return frame !== undefined && !frame.elementChild
+  })
+  return significant
+    .map((item) => `${'  '.repeat(item.depth)}${item.kind === 'text' ? visibleText(item.body) : item.body}`)
+    .join('\n')
 }
 
 /**
@@ -210,8 +281,9 @@ export function diffXml(before, after) {
 }
 
 /**
- * The first differing lines of two XML strings, pretty-printed, at most `limit` of them. Lines that stand in the same
- * place are paired, so a changed margin reads as one `-` line and one `+` line rather than two unrelated blocks.
+ * The first differing lines of two stored parts, at most `limit` of them. Both sides are already in the stored form
+ * (prettyXml), so the lines are compared as they stand. Lines that stand in the same place are paired, so a changed
+ * margin reads as one `-` line and one `+` line rather than two unrelated blocks.
  *
  * @param {string} before
  * @param {string} after
@@ -219,8 +291,8 @@ export function diffXml(before, after) {
  * @returns {{ rows: { sign: '-' | '+', text: string }[], omitted: number }}
  */
 export function changedLines(before, after, limit = MAX_DIFF_LINES) {
-  const a = prettyXml(before).split('\n')
-  const b = prettyXml(after).split('\n')
+  const a = String(before) === '' ? [] : String(before).split('\n')
+  const b = String(after) === '' ? [] : String(after).split('\n')
   let start = 0
   while (start < a.length && start < b.length && a[start] === b[start]) start += 1
   let endA = a.length
@@ -261,8 +333,9 @@ function partFile(dir, part) {
       throw new Error(`release-check: unsafe part name ${part}`)
     }
   }
-  const name = part.endsWith('.xml') ? part : `${part}.xml`
-  return join(dir, ...name.split('/'))
+  // The file keeps the part's own name, `word/document.xml` and `_rels/.rels` alike, so a stored part is found by the
+  // name the package uses and never by a name this script made up.
+  return join(dir, ...segments)
 }
 
 /** Read the stored XML of one sample: part name to XML, empty when the sample has no stored file. */
@@ -277,9 +350,10 @@ function readStored(dir) {
         walk(full, prefix === '' ? entry : `${prefix}/${entry}`)
         continue
       }
-      if (!entry.endsWith('.xml')) continue
       const part = prefix === '' ? entry : `${prefix}/${entry}`
-      parts[part] = readFileSync(full, 'utf8')
+      const body = readFileSync(full, 'utf8')
+      // One newline ends the file; everything before it, spaces included, is the stored part.
+      parts[part] = body.endsWith('\n') ? body.slice(0, -1) : body
     }
   }
   walk(dir, '')
@@ -297,7 +371,9 @@ function storeSample(dir, parts) {
     const file = partFile(dir, part)
     keep.add(file)
     mkdirSync(dirname(file), { recursive: true })
-    writeFileSync(file, `${prettyXml(xml).trimEnd()}\n`)
+    // `parts` is already in the stored form, so it is written as it stands: printing it again would nest one
+    // indentation inside another and lose nothing but make the file unreadable.
+    writeFileSync(file, `${xml}\n`)
   }
   if (!existsSync(dir)) return
   const walk = (current) => {
@@ -338,7 +414,8 @@ function diffParts(stored, current) {
       diffs.push({ part, modified: changedLines(before, '').rows, omitted: 0 })
       continue
     }
-    if (before.trimEnd() === after.trimEnd()) continue
+    // Both sides are in the stored form, so a difference of one space, one attribute or one element is a difference.
+    if (before === after) continue
     for (const change of diffXml(before, after)) changes.push({ part, ...change })
     const { rows, omitted } = changedLines(before, after)
     if (rows.length > 0) diffs.push({ part, modified: rows, omitted })
@@ -369,18 +446,57 @@ async function buildOnce(buildParts, matter, template) {
   const parts = {}
   /** @type {string[]} */
   let blocked = []
+  /** @type {string[]} */
+  let invalid = []
   if (result instanceof Map) {
     for (const [name, xml] of result.entries()) parts[String(name)] = String(xml)
-    return { parts, blocked }
+    return { parts, blocked, invalid }
   }
   if (result !== null && typeof result === 'object' && Array.isArray(result.blocked)) {
     blocked = result.blocked.map((reason) => String(reason))
+    // A reason the build gives for the sample's own data not holding together, as against a document kind the gate
+    // refuses: this is always a failure, never a quiet report.
+    if (Array.isArray(result.invalid)) invalid = result.invalid.map((reason) => String(reason))
     const raw = result.parts instanceof Map ? [...result.parts.entries()] : Object.entries(result.parts ?? {})
     for (const [name, xml] of raw) parts[String(name)] = String(xml)
-    return { parts, blocked }
+    return { parts, blocked, invalid }
   }
   for (const [name, xml] of Object.entries(result ?? {})) parts[String(name)] = String(xml)
-  return { parts, blocked }
+  return { parts, blocked, invalid }
+}
+
+/**
+ * The sample names the folder holds, checked against the folder itself: a file listed as required must have its
+ * matter, a matter must be listed when a list exists, and stored XML must belong to a matter that is still there.
+ * A sample set that quietly lost an input keeps passing unless it is counted, so every gap is a problem.
+ *
+ * @param {{ samplesDir: string, expectedDir: string, names: string[] }} o
+ * @returns {string[]}
+ */
+function sampleProblems(o) {
+  const problems = []
+  const listFile = join(o.samplesDir, 'required-samples.txt')
+  if (existsSync(listFile)) {
+    const listed = readFileSync(listFile, 'utf8')
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line !== '' && !line.startsWith('#'))
+    const set = new Set(o.names)
+    for (const name of listed) {
+      if (!set.has(name)) problems.push(`the required sample ${name} has no ${name}.json in ${o.samplesDir}`)
+    }
+    for (const name of o.names) {
+      if (!listed.includes(name)) problems.push(`the sample ${name} is not in required-samples.txt in ${o.samplesDir}`)
+    }
+  }
+  if (existsSync(o.expectedDir)) {
+    const names = new Set(o.names)
+    for (const entry of readdirSync(o.expectedDir)) {
+      if (!statSync(join(o.expectedDir, entry)).isDirectory()) continue
+      if (!names.has(entry)) problems.push(`stored XML for ${entry} has no ${entry}.json in ${o.samplesDir}`)
+    }
+  }
+  return problems
 }
 
 /**
@@ -389,9 +505,10 @@ async function buildOnce(buildParts, matter, template) {
  * stored XML that the sample no longer produces is a change like any other.
  *
  * @param {{ build: string, template: string, samples: string, expected: string, update?: boolean }} options
- * @returns {Promise<{ ok: boolean, samples: { name: string, deterministic: boolean, missing: boolean,
- *   blocked?: string[], changes: { part: string, element: string, attribute: string | null }[],
- *   diffs?: { part: string, modified: { sign: '-' | '+', text: string }[], omitted: number }[] }[] }>}
+ * @returns {Promise<{ ok: boolean, problems: string[], samples: { name: string, deterministic: boolean,
+ *   missing: boolean, blocked?: string[], invalid?: string[], changes: { part: string, element: string,
+ *   attribute: string | null }[], diffs?: { part: string, modified: { sign: '-' | '+', text: string }[],
+ *   omitted: number }[] }[] }>}
  */
 export async function runReleaseCheck(options) {
   const { build, template, samples, expected } = options ?? {}
@@ -411,17 +528,21 @@ export async function runReleaseCheck(options) {
   // A folder with no sample passes nothing: say so rather than print ok over an empty comparison.
   if (names.length === 0) throw new Error(`release-check: no sample matters in ${samples}`)
 
-  /** @type {{ ok: boolean, samples: { name: string, deterministic: boolean, missing: boolean,
-   *   blocked?: string[], changes: { part: string, element: string, attribute: string | null }[],
-   *   diffs?: { part: string, modified: { sign: '-' | '+', text: string }[], omitted: number }[] }[] }} */
-  const report = { ok: true, samples: [] }
+  const problems = sampleProblems({ samplesDir: samples, expectedDir: expected, names })
+
+  /** @type {{ ok: boolean, problems: string[], samples: { name: string, deterministic: boolean,
+   *   missing: boolean, blocked?: string[], invalid?: string[], changes: { part: string, element: string,
+   *   attribute: string | null }[], diffs?: { part: string, modified: { sign: '-' | '+', text: string }[],
+   *   omitted: number }[] }[] }} */
+  const report = { ok: problems.length === 0, problems, samples: [] }
   for (const name of names) {
     const matter = JSON.parse(readFileSync(join(samples, `${name}.json`), 'utf8'))
     const first = await buildOnce(buildParts, matter, templateData)
     const second = await buildOnce(buildParts, matter, templateData)
     const deterministic =
       JSON.stringify(first.parts) === JSON.stringify(second.parts) &&
-      JSON.stringify(first.blocked) === JSON.stringify(second.blocked)
+      JSON.stringify(first.blocked) === JSON.stringify(second.blocked) &&
+      JSON.stringify(first.invalid) === JSON.stringify(second.invalid)
 
     /** @param {Partial<{ missing: boolean, changes: unknown[], diffs: unknown[] }>} extra */
     const entry = (extra = {}) => {
@@ -429,8 +550,11 @@ export async function runReleaseCheck(options) {
       // An empty list of differences is left out, so a passing sample keeps the report shape it always had.
       if (Array.isArray(sample.diffs) && sample.diffs.length === 0) delete sample.diffs
       if (first.blocked.length > 0) sample.blocked = first.blocked
+      if (first.invalid.length > 0) sample.invalid = first.invalid
       report.samples.push(sample)
       if (!deterministic) report.ok = false
+      // The sample's own data does not hold together: the file it would produce is not the one it says it is.
+      if (first.invalid.length > 0) report.ok = false
       // A template the app cannot read blocks every sample: that is a broken template file, never a quiet pass.
       if (first.blocked.some((reason) => reason.includes('template_invalid'))) report.ok = false
       return sample
@@ -500,9 +624,13 @@ function parseArgs(argv) {
  * read where it happens. At most MAX_DIFF_LINES lines are printed for one sample.
  */
 function printReport(report) {
+  for (const problem of report.problems ?? []) console.log(`${problem}`)
   for (const sample of report.samples) {
     for (const reason of sample.blocked ?? []) {
       console.log(`${sample.name}: blocked by the gate (${reason}), nothing stored`)
+    }
+    for (const reason of sample.invalid ?? []) {
+      console.log(`${sample.name}: the sample's own data does not hold (${reason})`)
     }
     if (sample.missing) console.log(`${sample.name}: no stored XML, run with --update once and review it`)
     if (!sample.deterministic) console.log(`${sample.name}: two runs gave different XML`)

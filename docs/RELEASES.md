@@ -27,9 +27,32 @@ The release check is the guard for Word output. It builds every sample matter in
 `samples/matters` for both document kinds, the petition and the stay
 application, through the real export steps: the same gate, the same document
 build and the same docx parts the Export tab uses. It then checks that two runs
-give the same XML and compares `word/document.xml` with the copy stored for that
-sample under `samples/matters/expected`. It needs no browser and no network, and
-it writes nothing outside that folder.
+give the same XML and compares every part of each package: the document, the
+styles, the settings, the headers and footers, the relationships, the content
+types and the properties, each against the copy stored for that sample under
+`samples/matters/expected`. A part that appears or disappears is a change like
+any other. It needs no browser and no network, and it writes nothing outside
+that folder.
+
+Text inside `w:t` is compared character by character, so a space a run preserves
+is part of the comparison and a stored file shows such a space as `·`. Nothing
+in a run is trimmed. The only whitespace the stored copy leaves out is the
+indentation an element holds beside its child elements, which no reader of a
+Word package prints.
+
+The samples are counted, never assumed. `samples/matters/required-samples.txt`
+lists the samples a release must keep; a name in that list with no matter, a
+matter that is not in the list, or stored XML that belongs to no matter all fail
+the run. Losing three inputs while their stored XML stays behind is exactly the
+kind of reduced coverage that must never pass.
+
+A sample that stores a citation confirmation is put through the app's own
+confirmation rule: the paragraph, the sentence that states the proposition and
+the passage text are hashed as the app hashes them and compared with the stored
+confirmation, and the passage must still be marked in its judgment. The passage
+text comes from a small invented fixture beside the release build, because this
+run has no session and no network to read the judgment. A confirmation with a
+wrong fingerprint, or a passage that is not marked, fails the run.
 
 A failing run names the sample, the part, the element and the attribute that
 moved, prints the first differing lines, at most twenty, and exits with code 1.
@@ -38,8 +61,10 @@ to section 6.
 
 A sample that the export gate refuses, for example one whose template the app
 cannot read, prints the gate's reasons and stores no XML. That is a report, not
-a failure. A run without `--update` fails when a sample that does build has no
-stored XML, because a sample with no stored XML proves nothing.
+a failure, unless the sample's own data does not hold together: a confirmation
+that no longer matches the draft is reported as such and fails the run. A run
+without `--update` fails when a sample that does build has no stored XML,
+because a sample with no stored XML proves nothing.
 
 ## 3. Version
 
@@ -65,11 +90,14 @@ eight grounds with cross references, four annexures, a verification that states
 every basis and one confirmed made-up citation. Together the samples cover the
 ordinary path, the largest file, a missing annexure and a template the app does
 not know. When a release changes the export code or the template data, the
-samples show the change before the advocate sees it.
+samples show the change before the advocate sees it. `required-samples.txt` names
+all four, so a release that loses one of them fails instead of passing on what is
+left.
 
-The stored XML lives in `samples/matters/expected`, one folder per sample and
-one file per document kind, for example
-`samples/matters/expected/full/petition/word/document.xml`. Each file is
+The stored XML lives in `samples/matters/expected`, one folder per sample, one
+folder per document kind and one file per part, for example
+`samples/matters/expected/full/petition/word/document.xml` and
+`samples/matters/expected/full/petition/word/styles.xml`. Each file is
 pretty-printed, one element per line, so a difference shows as one changed line
 in a pull request. The update step in section 6 writes these files. Read them
 before you commit them.

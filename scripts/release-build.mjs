@@ -41,7 +41,7 @@ import { parseDefectChecklist } from '@arzi/core/defects'
 import { formatNumber, numberGroups } from '@arzi/core/numbering'
 import { numberingInput, revisionInForce } from '@arzi/core/sections'
 import { DEFAULT_COURT_TEMPLATE_ID, DEFECT_CHECKLIST_DATA } from '@arzi/core/templateData'
-import { citeOccurrences, downloadGate } from '@arzi/core/checks'
+import { citeOccurrences, confirmationState, contextText, downloadGate, propositionFor, sha256Hex } from '@arzi/core/checks'
 import { stripUnlisted } from '@arzi/core/citations'
 import { buildDocxParts } from './apps/web/src/export/docxXml'
 
@@ -60,46 +60,86 @@ function paragraphsInForce(matter) {
   return out
 }
 
-// The citation gate the app shows, from the matter alone. A sample stores the confirmation it was made with; there is
-// no session in this run to re-read the judgment, so a stored confirmation counts as current and a marker with no
-// confirmation blocks, which is the app's own rule.
-function citationGateFor(matter) {
+// The citation gate the app shows, from the matter and the offline passages: each marked citation is fingerprinted
+// the way useAuthorities fingerprints it (the paragraph, the sentence that states the proposition, and the passage
+// text, all hashed as contextText leaves them) and the stored confirmation is put through the app's own
+// confirmationState. A confirmation that no longer matches, whose passage is not marked, or whose passage text is
+// not here to check is a fault in the sample itself, so it is reported as \`invalid\` and fails the run; the gate then
+// reports the same citation as blocking, which is what the app would do.
+async function citationGateFor(matter, fixtures) {
   const paragraphs = paragraphsInForce(matter)
+  const paragraphById = new Map(paragraphs.map((paragraph) => [paragraph.id, paragraph]))
   const occurrences = citeOccurrences(paragraphs)
+  const authorityById = new Map(matter.authorities.map((entry) => [entry.authority.id, entry]))
   const authorities = matter.authorities.map((entry) => entry.authority)
-  const confirmed = new Set(matter.confirmations.map((confirmation) => confirmation.key))
   const unlisted = paragraphs.reduce(
     (total, paragraph) => total + stripUnlisted(paragraph.text, authorities, matter.earlierProceedingRefs).blocking, 0)
   const states = new Map()
   const rows = []
+  const invalid = []
   for (const occurrence of occurrences) {
-    if (!confirmed.has(occurrence.key)) continue
-    if (!authorities.some((authority) => authority.id === occurrence.authorityId)) continue
-    states.set(occurrence.key, 'current')
-    rows.push({ occurrence, proposition: '', differingFields: [], firstDifferenceAt: null, supportReason: null,
-      supportOutcome: 'not_run', passageStatus: 'available', identity: 'found', quotation: 'not_checked',
-      support: 'not_checked', laterTreatment: 'not_checked' })
+    const entry = authorityById.get(occurrence.authorityId)
+    const paragraph = paragraphById.get(occurrence.paragraphId)
+    // An occurrence with no paragraph or no authority stays out of the rows, so the gate blocks it as missing.
+    if (entry === undefined || paragraph === undefined) continue
+    const inside = occurrence.authorityId + '#' + occurrence.passageId
+    const mark = entry.passages.find((candidate) => candidate.id === occurrence.passageId)
+    const text = Object.prototype.hasOwnProperty.call(fixtures, inside) ? fixtures[inside] : null
+    const stored = matter.confirmations.find((candidate) => candidate.key === occurrence.key)
+    const proposition = propositionFor(paragraph.text, occurrence.start)
+    const [paragraphHash, propositionHash] = await Promise.all([
+      sha256Hex(contextText(paragraph.text)),
+      sha256Hex(contextText(proposition)),
+    ])
+    let passageHash = stored === undefined ? '' : stored.passageHash
+    let passageStatus = 'available'
+    if (mark === undefined) {
+      passageStatus = 'not_found'
+      invalid.push('the passage ' + inside + ' of ' + occurrence.key + ' is not marked in the judgment any more')
+    } else if (text === null) {
+      passageStatus = 'lookup_failed'
+      invalid.push('no offline passage text is kept for ' + inside + ', so ' + occurrence.key + ' cannot be checked')
+    } else {
+      passageHash = await sha256Hex(contextText(text))
+      if (mark.sha256 !== passageHash) {
+        passageStatus = 'changed'
+        invalid.push('the marked passage ' + inside + ' no longer matches the text ' + occurrence.key + ' was confirmed against')
+      }
+    }
+    const state = confirmationState(stored, { key: occurrence.key, passageId: occurrence.passageId,
+      paragraphId: paragraph.id, authorityId: occurrence.authorityId, ikDocId: entry.authority.ikDocId,
+      paragraphHash, propositionHash, passageHash })
+    states.set(occurrence.key, state)
+    if (state !== 'current') {
+      invalid.push('the stored confirmation for ' + occurrence.key + ' is ' + state + ' against the draft as it stands')
+    }
+    rows.push({ occurrence, proposition, differingFields: [], firstDifferenceAt: null, supportReason: null,
+      supportOutcome: 'not_run', passageStatus, identity: entry.identity === 'found' ? 'found' : 'not_checked',
+      quotation: 'not_checked', support: 'not_checked', laterTreatment: 'not_checked' })
   }
-  return downloadGate(rows, states, unlisted, occurrences)
+  return { gate: downloadGate(rows, states, unlisted, occurrences), invalid }
 }
 
-export async function buildParts(matter, templateRaw) {
+export async function buildParts(matter, templateRaw, fixtures) {
   const catalogue = loadCatalogue([templateRaw])
   const resolved = resolveTemplate(matter.templateId, catalogue, DEFAULT_COURT_TEMPLATE_ID)
   const template = resolved === null ? null : resolved.template
   const usedFallback = resolved === null ? false : resolved.usedFallback
   const parts = {}
   const blocked = []
+  const invalid = []
   let defects = []
   try {
     defects = parseDefectChecklist(DEFECT_CHECKLIST_DATA).checks
   } catch {
     defects = []
   }
+  const citations = await citationGateFor(matter, fixtures === undefined ? {} : fixtures)
+  invalid.push(...citations.invalid)
   for (const document of DOCUMENTS) {
     const unconfirmed = template === null ? [] : unconfirmedPaths(template)
     const annexures = template === null ? NO_ANNEXURES : checkAnnexures(matter, template, formatNumber)
-    const gate = exportGate({ matter, template, unconfirmed, citationGate: citationGateFor(matter),
+    const gate = exportGate({ matter, template, unconfirmed, citationGate: citations.gate,
       annexures, importPending: false, defects, documentId: document })
     if (!gate.canExport) {
       blocked.push(document + ': ' + gate.blockedBy.join(', '))
@@ -126,14 +166,28 @@ export async function buildParts(matter, templateRaw) {
       now: NOW,
       newId: () => { n += 1; return 'sample-' + n },
     }, { refs: resolveExportRefs, part: buildPart, indexPlan: buildIndexPlan })
+    // Every part of the package is compared, not only the document: a font lives in styles, a setting in settings,
+    // a page field in the relationships, a header and a footer in their own parts, and each of them prints.
     const built = buildDocxParts(document_, template)
-    parts[document + '/word/document.xml'] = built.get('word/document.xml')
+    const entries = built instanceof Map ? [...built.entries()] : Object.entries(built)
+    for (const [name, xml] of entries) parts[document + '/' + name] = xml
   }
-  return { parts, blocked }
+  return { parts, blocked, invalid }
 }
 `
 
 let bundleUrl = null
+
+/**
+ * The passage text each sample's confirmation was made against, kept here because the release check has no network
+ * and no session: the app reads the judgment from Indian Kanoon and keeps only the offsets and the digest, so the
+ * offline stand-in is this small invented fixture. Every word and every id is made up, as every sample is. A
+ * confirmation whose passage is missing from this map cannot be checked offline, and the sample fails rather than
+ * passing on trust.
+ */
+export const PASSAGE_FIXTURES = {
+  'au1#ps1': 'A licence is stopped only by a reasoned order of the authority.',
+}
 
 /** Bundle the entry once and return the imported module. */
 async function loadBundle() {
@@ -177,8 +231,9 @@ async function loadBundle() {
  *
  * @param {unknown} matter parsed sample JSON
  * @param {unknown} template parsed template JSON
+ * @param {Record<string, string>} [fixtures] the offline passage text, keyed by `<authorityId>#<passageId>`
  */
-export async function buildParts(matter, template) {
+export async function buildParts(matter, template, fixtures = PASSAGE_FIXTURES) {
   const module = await loadBundle()
-  return module.buildParts(matter, template)
+  return module.buildParts(matter, template, fixtures)
 }
