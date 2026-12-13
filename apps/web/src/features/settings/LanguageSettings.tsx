@@ -22,6 +22,7 @@ const styles = {
   option: { display: 'flex', alignItems: 'center', gap: 8, margin: '0 0 6px', minWidth: 0 },
   input: { margin: 0, flex: '0 0 auto' },
   label: { minWidth: 0, overflowWrap: 'anywhere' },
+  note: { margin: '0 0 16px', maxWidth: '100%', color: '#444', overflowWrap: 'anywhere' },
   warning: { margin: '0 0 16px', maxWidth: '100%', color: '#5c4500', overflowWrap: 'anywhere' },
 } as const satisfies Record<string, CSSProperties>;
 
@@ -90,6 +91,8 @@ export const LanguageSettings: FC<LanguageSettingsProps> = ({
     <section style={styles.panel} aria-label={t('settings.draft_language')}>
       <LanguageGroup t={t} legend={t('settings.ui_language')} value={uiLang} onChange={onUiLang} />
       <LanguageGroup t={t} legend={t('settings.draft_language')} value={draftLanguage} onChange={onDraftLanguage} />
+      {/* Both choices below are defaults for the next new draft: the note says so, beside the controls it is about. */}
+      <p style={styles.note}>{t('settings.new_drafts_note')}</p>
 
       <div style={styles.option}>
         <input

@@ -3,7 +3,7 @@
 // involved: the test types while the promise is still open.
 import { describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
-import type { ChronologyEntry, Fact, MatterBodyV1, Question } from '@arzi/core/matter';
+import type { ChronologyEntry, Fact, MatterBodyV1, ModelSectionId, Question } from '@arzi/core/matter';
 import { DEFAULT_TEMPLATE } from '@arzi/core/template';
 import { buildSectionRequest } from '@arzi/core/sections';
 import type { BuildOutgoing, DraftingCore, DraftingResult, OutgoingBody } from '../contract';
@@ -965,7 +965,9 @@ describe('a draft of a document type after version 1', () => {
   it("builds the request of its own type: its docType, its section key and the context its definition allows", () => {
     const t = setup({ matter: notice({ sections: { notice_subject: { sectionId: 'notice_subject', status: 'drafted',
       currentRev: 1, staleBecause: null, revisions: [revision(1, 'p1', 'The tenancy is invented.')] } } }) });
-    act(() => t.result.current.generate('notice_body'));
+    // The key of a document type's own section: the hook takes any section the definition holds, though the type of
+    // its argument names the version 1 set.
+    act(() => t.result.current.generate('notice_body' as ModelSectionId));
     const preview = t.result.current.preview;
     expect(preview).not.toBeNull();
     const body = JSON.parse(preview!.json) as Record<string, unknown>;
@@ -979,7 +981,7 @@ describe('a draft of a document type after version 1', () => {
   it('a revision of its own type carries the current section and the instruction', () => {
     const t = setup({ matter: notice({ sections: { notice_subject: { sectionId: 'notice_subject', status: 'drafted',
       currentRev: 1, staleBecause: null, revisions: [revision(1, 'p1', 'The tenancy is invented.')] } } }) });
-    act(() => t.result.current.revise('notice_subject', 'Shorten it.'));
+    act(() => t.result.current.revise('notice_subject' as ModelSectionId, 'Shorten it.'));
     const body = JSON.parse(t.result.current.preview!.json) as Record<string, unknown>;
     expect(body.task).toBe('revise_section');
     expect(body.instruction).toBe('Shorten it.');
@@ -1008,7 +1010,7 @@ describe('a draft of a document type after version 1', () => {
 
   it('the type DraftMeta names decides the request, even where the matter carries another', () => {
     const t = setup({ matter: sent({ docTypeId: 'petition' }), docType: 'notice_tpa_106' });
-    act(() => t.result.current.generate('notice_subject'));
+    act(() => t.result.current.generate('notice_subject' as ModelSectionId));
     const body = JSON.parse(t.result.current.preview!.json) as Record<string, unknown>;
     expect(body.docType).toBe('notice_tpa_106');
     expect(body.sectionId).toBe('notice_subject');

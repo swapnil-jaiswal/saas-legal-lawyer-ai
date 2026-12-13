@@ -14,7 +14,7 @@ import { DETAIL_LABELS, PRINTED_ROLES, asRead, holdsPlaceholder, printedTexts, r
 
 // The order the panel shows and the order blockedBy is reported in.
 const ITEM_ORDER: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures',
-  'details_missing', 'sections_missing', 'format_unconfirmed', 'import_pending', 'registry_defects', 'template_invalid',
+  'details_missing', 'sections_missing', 'format_unconfirmed', 'import_pending', 'registry_defects', 'doctype_unknown', 'template_invalid',
   'refs_missing', 'token_unknown', 'placeholder_left'];
 // Ids of the current-revision paragraphs that swear to something without a stated basis. Older revisions are kept
 // for history only and never reach the file, so they do not count. The revision is the one revisionInForce names.
@@ -165,8 +165,8 @@ function detailGaps(m: MatterBodyV1, document: DocumentId, template: CourtTempla
 export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGate => {
   const document = input.documentId ?? 'petition';
   // A document type this build has no definition for cannot be laid out at all: no filing order, no sections, no
-  // file. The download is refused before it is built, and the panel says so in a sentence: the template item is the
-  // one that blocks a file the app cannot lay out, and its detail names the type.
+  // file. The download is refused before it is built, with an item of its own whose message says what to do, and its
+  // detail names the type. No template is at fault, so the template item is left out of it.
   const unknownType = definitionFor(document) === null;
   const sworn = swornWithoutBasis(input.matter, document);
   const broken = brokenRevisions(input.matter);
@@ -192,8 +192,10 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGate => 
     import_pending: { status: input.importPending ? 'block' : 'pass', detail: [] },
     registry_defects: { status: input.defects.length > 0 ? 'warn' : 'pass',
       detail: input.defects.map((check) => check.id) },
-    template_invalid: { status: input.template === null || unknownType ? 'block' : 'pass',
-      detail: unknownType ? [document] : [] },
+    // A type this build does not know is its own item: the message tells the advocate to update the app, and the
+    // detail names the type. The template item stays about the template, which is not at fault here.
+    doctype_unknown: { status: unknownType ? 'block' : 'pass', detail: unknownType ? [document] : [] },
+    template_invalid: { status: input.template === null ? 'block' : 'pass', detail: [] },
     // A reference that will print as a blank line: the advocate hears about it before the file is written, and it
     // never stops the file.
     refs_missing: { status: refs.length > 0 ? 'warn' : 'pass', detail: refs },

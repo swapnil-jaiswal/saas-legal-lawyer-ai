@@ -1,9 +1,15 @@
 // Piece N-8-tracker-web: one table row per TrackerRow, in the order given. Rows arrive computed; nothing here sorts
-// or filters. Text arrives through `t`, and the document type is shown by its id as given.
+// or filters. Text arrives through `t`, and the document type is shown by its title, as the picker and the workspace
+// show it; a type this build has no definition for is shown by the id it was stored with.
 import type { CSSProperties } from 'react';
 import type { IsoDate } from '@arzi/core/types';
 import type { TrackerRow } from '@arzi/core/signaturesNext';
 import type { TrackerTableProps } from '../../contractNext';
+import { definitionFor } from '@arzi/core/buildDocument';
+import type { DocTypeId } from '@arzi/core/doctype';
+
+/** The words for a document type: its definition's title, or the id itself when this build knows no such type. */
+export const docTypeTitle = (docType: DocTypeId): string => definitionFor(docType)?.title ?? docType;
 
 const wrapperStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', overflowX: 'auto' };
 
@@ -90,7 +96,7 @@ export const TrackerTable = ({ t, rows, today, onOpen }: TrackerTableProps) => {
                 </button>
                 {row.meta.urgent ? <span style={badgeStyle}>{t('tracker.urgent')}</span> : null}
               </td>
-              <td style={cellStyle}>{row.docType}</td>
+              <td style={cellStyle}>{docTypeTitle(row.docType)}</td>
               <td style={cellStyle}>{row.court ?? ''}</td>
               <td style={cellStyle}>{t(`status.${row.meta.status}`)}</td>
               <td style={dueCellStyle(row, today)}>

@@ -199,7 +199,8 @@ describe('a request of a document type after version 1', () => {
     authorities: [] });
 
   it('is accepted and masked: its docType and its section key reach the body unchanged', () => {
-    const json = okJson('model', docRequest());
+    // The `model` shape is written for the version 1 request; a document type request travels through the same guard.
+    const json = okJson('model', docRequest() as unknown as OutgoingBodies['model']);
     expect(leaks(json)).toEqual([]);
     const sent = JSON.parse(json) as Record<string, unknown>;
     expect(sent.docType).toBe('notice_tpa_106');

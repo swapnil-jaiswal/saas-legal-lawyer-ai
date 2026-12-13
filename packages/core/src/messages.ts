@@ -52,6 +52,7 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
   registry_defects: 'The defect list has checks that are not done. Do them, then export again.',
   details_missing: 'Some case details are empty. Fill them in on the Entry tab, or the file will show a line to write on.',
   sections_missing: 'Some required sections have no text yet. Write them, or file without them if the court allows it.',
+  doctype_unknown: 'This app version does not know this document type. Update the app, then open the draft again.',
   template_invalid: 'The template has a fault. Fix the template or choose another one, then export again.',
   refs_missing: 'A reference in the draft will print as a blank line. Write out which paragraph is meant, or remove the reference, before you export.',
   token_unknown: 'A masked name was never put back, so its token would print. Write the name out in that place, then export again.',

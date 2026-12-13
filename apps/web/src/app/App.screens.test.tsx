@@ -80,8 +80,8 @@ describe('the drafts view', () => {
     const table = screen.getByRole('table');
     expect(within(table).getByRole('columnheader', { name: 'Document type' })).toBeInTheDocument();
     expect(within(table).getByRole('columnheader', { name: 'Order note' })).toBeInTheDocument();
-    // A version 1 draft has no type of its own: the tracker shows the petition it was made as.
-    expect(within(table).getByText('petition')).toBeInTheDocument();
+    // A version 1 draft has no type of its own: the tracker shows the petition it was made as, by its title.
+    expect(within(table).getByText('Writ petition')).toBeInTheDocument();
     expect(within(table).getByRole('button', { name: 'Invented bail plea' })).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'Week' }));

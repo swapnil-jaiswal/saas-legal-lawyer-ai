@@ -23,7 +23,9 @@ describe('TrackerFilters', () => {
   it('offers a labelled select for type, court and status, with an "any" first choice', () => {
     render(<TrackerFilters t={t} value={{}} options={options} statuses={[...statuses]} onChange={() => undefined} />)
     const type = screen.getByLabelText('[tracker.filter.doc_type]')
-    expect(within(type).getAllByRole('option').map((o) => o.textContent)).toEqual(['[tracker.filter.any]', 'petition', 'stay'])
+    // A type is shown by its definition's title, as everywhere else; the value behind it stays the id.
+    expect(within(type).getAllByRole('option').map((o) => o.textContent))
+      .toEqual(['[tracker.filter.any]', 'Writ petition', 'Stay application'])
     const status = screen.getByLabelText('[tracker.filter.status]')
     expect(within(status).getAllByRole('option').map((o) => o.textContent))
       .toEqual(['[tracker.filter.any]', '[status.in_progress]', '[status.ready]', '[status.filed]', '[status.archived]'])
@@ -38,6 +40,16 @@ describe('TrackerFilters', () => {
     rerender(<TrackerFilters t={t} value={{ docType: 'stay' }} options={options} statuses={[...statuses]} onChange={onChange} />)
     fireEvent.change(screen.getByLabelText('[tracker.filter.doc_type]'), { target: { value: '' } })
     expect(onChange).toHaveBeenLastCalledWith({})
+  })
+
+  it('shows each type by its title and keeps the id as the value, and names an unknown one by its id', () => {
+    render(<TrackerFilters t={t} value={{ docType: 'retired_type' }}
+      options={{ docTypes: ['retired_type', 'stay'], courts: [] }} statuses={[...statuses]} onChange={() => undefined} />)
+    const type = screen.getByLabelText('[tracker.filter.doc_type]') as HTMLSelectElement
+    expect(within(type).getAllByRole('option').map((o) => o.textContent))
+      .toEqual(['[tracker.filter.any]', 'retired_type', 'Stay application'])
+    // The filter travels as the stored id, so a draft keeps being found by it.
+    expect([...type.options].map((o) => o.value)).toEqual(['', 'retired_type', 'stay'])
   })
 
   it('has an urgent-only checkbox, two date inputs and a clear button that empties the filter', () => {
@@ -79,6 +91,15 @@ describe('TrackerTable', () => {
     render(<TrackerTable t={t} rows={[row(meta('a'))]} today="2026-12-16" onOpen={onOpen} />)
     fireEvent.click(screen.getByRole('button', { name: 'Draft a' }))
     expect(onOpen).toHaveBeenCalledWith('a')
+  })
+
+  it('shows a type by the title of its definition, and one this build does not know by its id', () => {
+    const rows = [row(meta('a', { docType: 'stay' })), row(meta('b', { docType: 'retired_type' }))]
+    render(<TrackerTable t={t} rows={rows} today="2026-12-16" onOpen={() => undefined} />)
+    const body = screen.getAllByRole('row').slice(1)
+    expect(body[0]).toHaveTextContent('Stay application')
+    expect(body[0]).not.toHaveTextContent('stay')
+    expect(body[1]).toHaveTextContent('retired_type')
   })
 
   it('says there is nothing to show when there are no rows', () => {

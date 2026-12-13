@@ -68,6 +68,11 @@ export const UI_CATALOGUE: UiCatalogue = {
   'settings.lang.hi': { en: 'हिन्दी', hi: 'हिन्दी' },
   'settings.draft_language': { en: 'Draft language', hi: 'मसौदे की भाषा' },
   'settings.devanagari_numerals': { en: 'Write numbers in Devanagari', hi: 'अंक देवनागरी में लिखें' },
+  // The two choices above are defaults for the next new draft, and this says so in words.
+  'settings.new_drafts_note': {
+    en: 'The draft language and the numerals apply to new drafts. A draft keeps the language and the numerals it was made with, so changing these never alters a draft you already have.',
+    hi: 'मसौदे की भाषा और अंक नए मसौदों पर लागू होते हैं। हर मसौदा उसी भाषा और उन्हीं अंकों के साथ रहता है जिनके साथ वह बना था, इसलिए इन्हें बदलने से आपके मौजूदा मसौदे नहीं बदलते।',
+  },
   'settings.legacy_font': { en: 'Legacy font (Shusha)', hi: 'पुराना फ़ॉन्ट (Shusha)' },
   'settings.legacy_font_warning': {
     en: 'Legacy fonts such as Shusha are not supported. Drafts are written in Unicode, which Word and the e-filing portal read.',

@@ -12,7 +12,7 @@ const KEYS: Record<MessageKey, true> = {
   placeholder_missing: true, section_missing: true, section_not_printed: true, revision_missing: true,
   earlier_petition_unset: true, earlier_petition_conflict: true, verification_empty: true,
   citations: true, sworn_basis: true, annexures: true, details_missing: true, format_unconfirmed: true,
-  import_pending: true, registry_defects: true, template_invalid: true, sections_missing: true,
+  import_pending: true, registry_defects: true, doctype_unknown: true, template_invalid: true, sections_missing: true,
   refs_missing: true, token_unknown: true, placeholder_left: true,
   imported: true, pdf_attached_not_read: true, unreadable: true, unsupported: true, empty: true,
   attached: true, not_attached: true, scanned_not_read: true, referenced_not_listed: true, listed_not_referenced: true,
@@ -20,7 +20,7 @@ const KEYS: Record<MessageKey, true> = {
 }
 const ALL = Object.keys(KEYS) as MessageKey[]
 const GATE: MessageKey[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures', 'details_missing',
-  'sections_missing', 'format_unconfirmed', 'import_pending', 'registry_defects', 'template_invalid',
+  'sections_missing', 'format_unconfirmed', 'import_pending', 'registry_defects', 'doctype_unknown', 'template_invalid',
   'refs_missing', 'token_unknown', 'placeholder_left']
 const LOOKUP_FAILED: MessageKey[] = ['upstream_unavailable', 'upstream_error', 'upstream_timeout', 'network', 'internal']
 

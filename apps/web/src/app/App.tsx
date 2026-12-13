@@ -561,6 +561,8 @@ export function App(p: AppProps) {
         now={now}
         newId={newId}
         onRelayCall={refreshMe}
+        uiLang={uiLang}
+        newDraft={{ draftLanguage, draftNumerals: devanagariNumerals ? 'devanagari' : 'latin' }}
         onClose={() => {
           drafts.open(null);
           void reload();

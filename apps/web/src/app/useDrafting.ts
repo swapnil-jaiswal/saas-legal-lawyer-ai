@@ -21,7 +21,7 @@
 import { useCallback, useRef, useState } from 'react';
 import type { IsoDateTime } from '@arzi/core/types';
 import type { MatterBodyV1, ModelSectionId } from '@arzi/core/matter';
-import type { PromptAuthority } from '@arzi/core/api';
+import type { ModelRequest, PromptAuthority } from '@arzi/core/api';
 import type { CourtTemplate } from '@arzi/core/template';
 import type { DocDraftRequest, DocReviseRequest } from '@arzi/core/apiNext';
 import { V1_DOC_TYPES } from '@arzi/core/apiNext';
@@ -359,7 +359,9 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       setError(said.startsWith('a sworn section needs a basis') ? BASIS_MISSING : said !== '' ? said : SECTION_FAILED);
       return;
     }
-    const built = deps.build('model', request, map);
+    // The shared body builder is typed for the version 1 request shape; a document type request travels through the
+    // same mask guard and the same last check, unchanged. The two shapes are told apart above and by the relay.
+    const built = deps.build('model', request as unknown as ModelRequest, map);
     if (!built.ok) {
       setError(built.message === '' ? SECTION_FAILED : built.message);
       return;

@@ -208,7 +208,9 @@ describe('a stored body of a document type this build does not know', () => {
     if (!r.ok) throw new Error('the stored body did not open')
     const g = gate({ matter: r.matter, documentId: r.matter.docTypeId })
     expect(g.canExport).toBe(false)
-    expect(g.blockedBy).toContain('template_invalid')
+    // The type is the fault, not the template: its own item names it.
+    expect(g.blockedBy).toContain('doctype_unknown')
+    expect(g.blockedBy).not.toContain('template_invalid')
   })
 
   it('drops a field of the wrong type and keeps the matter', () => {
@@ -256,21 +258,31 @@ describe('the numerals of a Hindi draft', () => {
   const labels = new Map([['f1', 'A-1'], ['f2', '(ii) 12.']])
   const matterWith = (over: Partial<MatterBodyV1>): MatterBodyV1 =>
     ({ ...emptyMatter(), sections: { facts: sec('facts', [para('f1', 'Invented fact.'), para('f2', 'Invented again.')]) }, ...over })
+  const labelsOf = (doc: ReturnType<typeof build>): string[] => doc.sections.flatMap((s) => s.blocks)
+    .flatMap((b) => (b.kind === 'table' || b.kind === 'pageBreak' ? [] : [b.label ?? '']))
 
-  it('are Devanagari when the draft language is Hindi', () => {
-    const doc = build({ m: matterWith({ draftLanguage: 'hi' }), document: 'petition', labels })
-    const text = doc.sections.flatMap((s) => s.blocks)
-      .flatMap((b) => (b.kind === 'table' || b.kind === 'pageBreak' ? [] : [b.label ?? '']))
+  it('are Devanagari when the draft is Hindi and chose Devanagari', () => {
+    const doc = build({ m: matterWith({ draftLanguage: 'hi', draftNumerals: 'devanagari' }), document: 'petition', labels })
+    const text = labelsOf(doc)
     expect(text).toContain('A-१.')
     // A label that holds no digit keeps its letters and its brackets as they were written.
     expect(text).toContain('(ii) १२..')
   })
 
+  it('are Latin for a Hindi draft that chose Latin: the language alone no longer decides', () => {
+    // The shipped Hindi settings file asks for Latin numerals, so this is the ordinary Hindi draft.
+    const latin = build({ m: matterWith({ draftLanguage: 'hi', draftNumerals: 'latin' }), document: 'petition', labels })
+    expect(labelsOf(latin)).toContain('A-1.')
+    // A Hindi draft made before the choice was stored names no numerals: the digits the labels hold, as before.
+    const unnamed = build({ m: matterWith({ draftLanguage: 'hi' }), document: 'petition', labels })
+    expect(labelsOf(unnamed)).toContain('A-1.')
+    expect(labelsOf(unnamed)).not.toContain('A-१.')
+  })
+
   it('change only the ASCII digits: a Devanagari or an Arabic-Indic digit is already what it is', () => {
     const mixed = new Map([['f1', '१२ and 4'], ['f2', '٣ 5']])
-    const doc = build({ m: matterWith({ draftLanguage: 'hi' }), document: 'petition', labels: mixed })
-    const out = doc.sections.flatMap((s) => s.blocks)
-      .flatMap((b) => (b.kind === 'table' || b.kind === 'pageBreak' ? [] : [b.label ?? '']))
+    const doc = build({ m: matterWith({ draftLanguage: 'hi', draftNumerals: 'devanagari' }), document: 'petition', labels: mixed })
+    const out = labelsOf(doc)
     expect(out).toContain('१२ and ४.')
     expect(out).toContain('٣ ५.')
   })
@@ -292,7 +304,7 @@ describe('the numerals of a Hindi draft', () => {
 
   it('reach a reference in the text too, so a Hindi file names its paragraphs the same way twice', () => {
     const d = fakeDeps()
-    build({ m: matterWith({ draftLanguage: 'hi' }), document: 'petition', d, labels })
+    build({ m: matterWith({ draftLanguage: 'hi', draftNumerals: 'devanagari' }), document: 'petition', d, labels })
     const seen = d.refs.mock.calls.map((call) => call[1].get('f1'))
     expect(seen).toContain('A-१')
   })

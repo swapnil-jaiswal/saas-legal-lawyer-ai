@@ -108,7 +108,7 @@ describe('the screens outside an open draft, at their edges', () => {
     await goTo('मसौदे');
     await userEvent.click(screen.getByRole('button', { name: 'ट्रैकर' }));
     const table = screen.getByRole('table');
-    expect(within(table).getByText('stay')).toBeInTheDocument();
+    expect(within(table).getByText('Stay application')).toBeInTheDocument();
     expect(within(table).getByText('Invented Court, Zorvan')).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'सप्ताह' }));

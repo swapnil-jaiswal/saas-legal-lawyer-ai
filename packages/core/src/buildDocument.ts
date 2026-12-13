@@ -16,6 +16,7 @@ import { earlierPetitionStatement } from './filingChoices';
 import { ALL_DEFINITIONS } from './doctypes';
 import { buildRegistry, definitionById, requiredSectionsOf, resolveSlots } from './doctypeRegistry';
 import { applyNumeralScript } from './devanagari';
+import { draftNumerals } from './draftLanguage';
 
 // The shipped definitions, checked once at load. Every layout this file prints comes from the definition of the
 // document being built, so the filing order, the required sections and the sections a slot carries are data.
@@ -115,9 +116,10 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   const slots: readonly ResolvedSlot[] = resolveSlots(definition);
   const sectionDefs = new Map(definition.sections.map((section) => [section.key, section]));
 
-  // The draft language chooses the numerals of the labels this file prints: a Hindi draft numbers its paragraphs in
-  // Devanagari, an English one, and every version 1 matter, in the digits the labels already hold.
-  const numerals = m.draftLanguage === 'hi' ? 'devanagari' : 'latin';
+  // The numerals of the labels this file prints come from the draft itself: a Hindi draft that asked for Devanagari
+  // prints its paragraph numbers in Devanagari, an English draft and every version 1 matter keep the digits the labels
+  // already hold. The language alone never decides, and a change of the settings never reaches a draft already made.
+  const numerals = draftNumerals(m);
   const labels: ReadonlyMap<string, string> = numerals === 'latin'
     ? i.labels
     : new Map([...i.labels].map(([id, label]) => [id, applyNumeralScript(label, numerals)]));

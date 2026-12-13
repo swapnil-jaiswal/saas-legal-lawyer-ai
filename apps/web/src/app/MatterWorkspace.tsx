@@ -86,6 +86,11 @@ import { useImport } from './useImport';
 import type { Authorities } from './useAuthorities';
 import { createAccountBinding } from './accountBinding';
 import { tabIndexOf, tabStop } from './tabKeys';
+import { browserDownload, createExportDeps } from './exportDeps';
+import { buildDocxParts } from '../export/docxXml';
+import { languageSettingsFor } from '@arzi/core/draftLanguage';
+import type { CaseDocument } from '@arzi/core/document';
+import type { CourtTemplateV1 } from '@arzi/core/courtFormat';
 
 export type WorkspaceTab = 'entry' | 'preview' | 'sections' | 'questions' | 'authorities' | 'export';
 
@@ -103,6 +108,16 @@ export interface MatterWorkspaceProps {
   newId(): string;
   onRelayCall(): void;
   onClose(): void;
+  /**
+   * The interface language the app is showing at this moment. A change of it reaches every screen of the open draft
+   * at once, without closing and reopening the draft. Absent: the language this browser kept when the draft opened.
+   */
+  uiLang?: UiLang;
+  /**
+   * What a draft made now starts as. It is written into a draft whose body is still empty, once; a draft that holds a
+   * body keeps the language and the numerals it was made with, so a later change of the settings never reaches it.
+   */
+  newDraft?: { draftLanguage: 'en' | 'hi'; draftNumerals: 'latin' | 'devanagari' };
 }
 
 const TABS: readonly { id: WorkspaceTab; label: string }[] = [
@@ -157,6 +172,17 @@ const storedUiLang = (): UiLang => {
   } catch {
     return 'en';
   }
+};
+
+/**
+ * The document type a stored record names, from its meta or, when the meta names none, from its body. A record made
+ * before a type was chosen holds neither, and that is the version 1 petition.
+ */
+const storedDocType = (record: DraftRecord): string | undefined => {
+  const meta = record.meta.docType;
+  if (meta !== undefined && meta !== '') return meta;
+  const body = record.body.docTypeId;
+  return typeof body === 'string' && body !== '' ? body : undefined;
 };
 
 /**
@@ -299,12 +325,13 @@ export function MatterWorkspace(p: MatterWorkspaceProps) {
   }, [p.store, p.draftId]);
 
   // A record whose type this build has no definition for has no screens to switch between: the body says so in words
-  // and the tab list is not drawn at all.
-  const typeKnown = initial === null || initial.meta.docType === undefined || definitionFor(initial.meta.docType) !== null;
+  // and the tab list is not drawn at all. The type is read from the meta, or from the body when the meta names none:
+  // a synced or hand-written record may hold a type the meta never carries.
+  const known = initial === null || storedDocType(initial) === undefined || definitionFor(storedDocType(initial) ?? '') !== null;
 
   return (
     <section style={sectionStyle}>
-      {unreadable || !typeKnown ? null : (
+      {unreadable || !known ? null : (
       <div role="tablist" aria-label="Workspace" style={barStyle} onKeyDown={moveTab}>
         {TABS.map((entry) => (
           <button
@@ -415,24 +442,37 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   // typed. A version 1 draft with neither is written exactly as before.
   const metaWanted = useRef<{ docType: string | null; court: string }>({ docType: null, court: '' });
   const metaWriting = useRef(false);
+  // Set when a save asks for a patch while one is already running: the running loop reads the wanted fields again
+  // when its write lands, so a value typed meanwhile is never left for another edit.
+  const metaAgain = useRef(false);
   const patchMeta = useCallback((written: DraftRecord): void => {
+    if (metaWriting.current) {
+      metaAgain.current = true;
+      return;
+    }
     const wanted = metaWanted.current;
     if ((wanted.docType === null || written.meta.docType === wanted.docType)
       && (written.meta.court ?? '') === wanted.court) return;
-    // One patch at a time; a refused one is simply written again at the next save.
-    if (metaWriting.current) return;
     metaWriting.current = true;
     void (async () => {
       try {
-        const fresh = await store.get(draftId);
-        if (fresh === null || fresh.meta.deleted) return;
-        const want = metaWanted.current;
-        const patch: Partial<DraftMeta> = {};
-        if (want.docType !== null && fresh.meta.docType !== want.docType) patch.docType = want.docType;
-        if ((fresh.meta.court ?? '') !== want.court) patch.court = want.court;
-        if (Object.keys(patch).length === 0) return;
-        await store.replaceIf(draftId, { ...fresh.meta.versions },
-          { ...fresh, meta: bumpVersion({ ...fresh.meta, ...patch }, deviceId, now()) });
+        // Three rounds at most: one read and one write per round, and a further round only when a change landed while
+        // that write ran. A refused write ends the loop; the next save writes the fields again, as before.
+        for (let round = 0; round < 3; round += 1) {
+          metaAgain.current = false;
+          const fresh = await store.get(draftId);
+          if (fresh === null || fresh.meta.deleted) return;
+          const want = metaWanted.current;
+          const patch: Partial<DraftMeta> = {};
+          if (want.docType !== null && fresh.meta.docType !== want.docType) patch.docType = want.docType;
+          if ((fresh.meta.court ?? '') !== want.court) patch.court = want.court;
+          if (Object.keys(patch).length === 0) return;
+          const stored = await store.replaceIf(draftId, { ...fresh.meta.versions },
+            { ...fresh, meta: bumpVersion({ ...fresh.meta, ...patch }, deviceId, now()) });
+          // A refused write means the record moved on under us: the next round reads it again and patches that one.
+          // Otherwise a round follows only when a change landed while this write ran.
+          if (stored && !metaAgain.current) return;
+        }
       } catch {
         // The draft body is what matters; the tracker's fields are written again at the next save.
       } finally {
@@ -451,8 +491,11 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   const definition: DocTypeDefinition | null = definitionFor(docType);
   const [document, setDocument] = useState<DocumentId>(docType);
   const documentChoices = useMemo(() => documentsFor(docType), [docType]);
-  // The new screens read in the interface language this browser keeps; the version 1 screens stay in English.
-  const [uiLang] = useState<UiLang>(storedUiLang);
+  // The new screens read in the interface language the app is showing; the version 1 screens stay in English. The
+  // app's language arrives as a prop, so a change of it while this draft is open reaches every new screen at once;
+  // the language this browser kept is only the fallback for a workspace opened on its own.
+  const [keptUiLang] = useState<UiLang>(storedUiLang);
+  const uiLang: UiLang = p.uiLang ?? keptUiLang;
   const t = useMemo<T>((): T => (key, params) => translate(uiLang, key, params), [uiLang]);
   metaWanted.current = { docType: chosenType ?? matter.docTypeId ?? null, court: (matter.caseDetails?.court ?? '').trim() };
   // The paper choice lives in DraftMeta, so it follows the draft and is never lost by a tab change.
@@ -478,6 +521,21 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     if (binding.token() === null) return;
     editMatter.current((current) => (current.docTypeId === undefined ? { ...current, docTypeId: chosenType } : current));
   }, [typePending, chosenType, binding]);
+
+  // The draft language and the numerals chosen when this draft was made are written into it once, while its body is
+  // still empty. A draft that already holds a body keeps the language and the numerals it was made with, so a change
+  // of the settings afterwards never reaches it and never changes the file it prints.
+  const newLang = p.newDraft?.draftLanguage;
+  const newNumerals = p.newDraft?.draftNumerals;
+  const emptyBody = useRef(Object.keys(initial.body).length === 0);
+  const languagePending = emptyBody.current && newLang !== undefined && newNumerals !== undefined
+    && matter.draftLanguage === undefined;
+  useEffect(() => {
+    if (!languagePending || newLang === undefined || newNumerals === undefined) return;
+    if (binding.token() === null) return;
+    editMatter.current((current) => (current.draftLanguage !== undefined ? current
+      : { ...current, draftLanguage: newLang, draftNumerals: newNumerals }));
+  }, [languagePending, newLang, newNumerals, binding]);
 
   // The drafting hook reads passage text from the authorities hook and the authorities hook
   // needs none of the drafting state, so a ref carries the lookup without a second fetch.
@@ -635,10 +693,24 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
 
   const importer = useImport({ onKeep: onKeepImport });
 
+  // The file follows the draft's own language and numerals: a Hindi draft is written with the Hindi styles and the
+  // numerals it chose, an English draft and every version 1 matter exactly as before. The settings screen cannot
+  // reach a draft already made, so this never changes under the advocate while the draft is open.
+  const draftSettings = useMemo(
+    () => languageSettingsFor({ draftLanguage: matter.draftLanguage, draftNumerals: matter.draftNumerals }),
+    [matter.draftLanguage, matter.draftNumerals],
+  );
+  const exportSteps = useMemo((): Parameters<typeof useExport>[0]['steps'] => {
+    const real = createExportDeps(browserDownload);
+    if (draftSettings === null) return real;
+    return { ...real,
+      parts: (document: CaseDocument, template: CourtTemplateV1) => buildDocxParts(document, template, draftSettings) };
+  }, [draftSettings]);
+
   const exporter = useExport({
     matter: printedMatter, title: initial.meta.title, labels, documentId: document, onDocument: setDocument,
     paperSize, onPaperSize, citationGate: authorities.gate, importPending: importer.open,
-    now, newId, onBackup: () => setBackupNote(true),
+    now, newId, onBackup: () => setBackupNote(true), steps: exportSteps,
   });
 
   const renderText = useCallback((text: string): string => resolveCrossRefLabels(text, labels).text, [labels]);

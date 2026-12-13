@@ -10,6 +10,7 @@ import type { DraftRecord } from '@arzi/core/types';
 import type { MatterBodyV1, Party } from '@arzi/core/matter';
 import { DEFAULT_TEMPLATE, type CourtTemplate } from '@arzi/core/template';
 import { emptyMatter } from '@arzi/core/matterOps';
+import type { UiLang } from '@arzi/core/signaturesNext';
 import { DEVICE, NOW, fakeStore, record } from './appFakes';
 import { MatterWorkspace } from './MatterWorkspace';
 import { readZipEntry } from '../export/zip';
@@ -54,9 +55,11 @@ const modelFetch = (text: string) => {
 };
 
 let idn = 0;
-const mount = (o: { store: ReturnType<typeof fakeStore>['store']; fetchImpl: typeof fetch; templates?: CourtTemplate[];
-  token?: string | null; accountKey?: string; onClose?: () => void }) =>
-  render(
+interface MountOptions { store: ReturnType<typeof fakeStore>['store']; fetchImpl: typeof fetch; templates?: CourtTemplate[];
+  token?: string | null; accountKey?: string; onClose?: () => void; uiLang?: UiLang;
+  newDraft?: { draftLanguage: 'en' | 'hi'; draftNumerals: 'latin' | 'devanagari' } }
+const view = (o: MountOptions) =>
+  (
     <MatterWorkspace
       draftId="d1"
       store={o.store}
@@ -70,8 +73,11 @@ const mount = (o: { store: ReturnType<typeof fakeStore>['store']; fetchImpl: typ
       newId={() => `id-${++idn}`}
       onRelayCall={() => undefined}
       onClose={o.onClose ?? (() => undefined)}
-    />,
+      uiLang={o.uiLang}
+      newDraft={o.newDraft}
+    />
   );
+const mount = (o: MountOptions) => render(view(o));
 
 // Real timers: the workspace's own debounce is left to run, and a blur flushes a pending save at once.
 const tick = async (ms = 20) => {
@@ -130,6 +136,14 @@ const documentXml = async (blob: Blob): Promise<string> => {
   let bytes: Uint8Array | null = null;
   await act(async () => {
     bytes = await readZipEntry(await bridgeZip(blob), 'word/document.xml', inflate);
+  });
+  expect(bytes).not.toBeNull();
+  return new TextDecoder().decode(bytes!);
+};
+const partOf = async (blob: Blob, name: string): Promise<string> => {
+  let bytes: Uint8Array | null = null;
+  await act(async () => {
+    bytes = await readZipEntry(await bridgeZip(blob), name, inflate);
   });
   expect(bytes).not.toBeNull();
   return new TextDecoder().decode(bytes!);
@@ -374,5 +388,133 @@ describe('the account the draft was opened with', () => {
     expect(screen.getAllByText(/Sign in again/).length).toBeGreaterThan(0);
     // The record of the other account is not touched: no section, no meta, no version.
     expect(rows.get('d1')).toEqual(before);
+  });
+});
+
+describe('the interface language of an open draft', () => {
+  it('follows a change of the app language at once, without closing and reopening the draft', async () => {
+    const { store } = fakeStore([record({ id: 'd1', title: 'Invented notice', docType: NOTICE }, matter())]);
+    const f = modelFetch('unused');
+    const r = render(view({ store, fetchImpl: f.impl, uiLang: 'en' }));
+    await tick(50);
+    expect(screen.getByText('Not yet confirmed')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Dates this document type asks for' })).toBeInTheDocument();
+
+    // The same open draft, the app now in Hindi: every new screen of it reads Hindi on the next turn.
+    r.rerender(view({ store, fetchImpl: f.impl, uiLang: 'hi' }));
+    await tick(20);
+    expect(screen.getByText('अभी पुष्ट नहीं')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'इस दस्तावेज़ के प्रकार की तिथियाँ' })).toBeInTheDocument();
+    expect(screen.queryByText('Not yet confirmed')).toBeNull();
+  });
+});
+
+describe('a record that names its type only in its body', () => {
+  it('opens read-only with no tab list when that type is one this build does not know', async () => {
+    const body = matter({ bareFacts: 'Text saved by a later version.', docTypeId: UNKNOWN });
+    const { store, rows } = fakeStore([record({ id: 'd1', title: 'Invented later filing' }, body)]);
+    mount({ store, fetchImpl: modelFetch('unused').impl });
+    await tick(50);
+
+    expect(screen.getByRole('alert').textContent).toContain(UNKNOWN);
+    // No tabs at all: a tab that points at a panel nothing renders is worse than no tab.
+    expect(screen.queryByRole('tablist', { name: 'Workspace' })).toBeNull();
+    expect(screen.queryAllByRole('tab')).toHaveLength(0);
+    expect(screen.queryByLabelText('Bare facts')).toBeNull();
+    await tick(600);
+    expect(store.replaceIf).not.toHaveBeenCalled();
+    expect(bodyOf(rows)).toEqual(body);
+  });
+});
+
+describe('the language and the numerals a draft is made with', () => {
+  const hiDraft = { draftLanguage: 'hi', draftNumerals: 'devanagari' } as const;
+
+  it('are written into a draft that has never been saved, so a new draft takes them', async () => {
+    const { store, rows } = fakeStore([record({ id: 'd1', title: 'Invented notice', docType: NOTICE }, {})]);
+    mount({ store, fetchImpl: modelFetch('unused').impl, newDraft: hiDraft });
+    await tick(50);
+    await flushEdits();
+    await settle();
+    const body = bodyOf(rows) ?? {};
+    expect(body.draftLanguage).toBe('hi');
+    expect(body.draftNumerals).toBe('devanagari');
+  });
+
+  it('never reach a draft that already holds a body, however the settings move', async () => {
+    const stored = matter({ bareFacts: 'Typed before the settings changed.' });
+    const { store, rows } = fakeStore([record({ id: 'd1', title: 'Invented notice', docType: NOTICE }, stored)]);
+    mount({ store, fetchImpl: modelFetch('unused').impl, newDraft: hiDraft });
+    await tick(50);
+    await flushEdits();
+    await settle();
+    // An existing draft keeps the language and the numerals it was made with: the settings never reach it.
+    expect(bodyOf(rows)).not.toHaveProperty('draftLanguage');
+    expect(bodyOf(rows)).not.toHaveProperty('draftNumerals');
+  });
+});
+
+describe('the tracker fields of a draft', () => {
+  it('write a court typed while another meta write is running, without another edit', async () => {
+    const FIRST = 'Zq First Invented Court';
+    const SECOND = 'Zq Second Invented Court';
+    const { store, rows } = fakeStore([record({ id: 'd1', title: 'Invented notice', docType: NOTICE }, matter())]);
+    const real = store.replaceIf;
+    const original = real.getMockImplementation() as unknown as
+      (id: string, expected: Record<string, number> | null, next: DraftRecord) => Promise<boolean>;
+    let release = (): void => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = () => resolve();
+    });
+    let heldOnce = false;
+    real.mockImplementation(async (id, expected, next) => {
+      // The tracker's write for the first court is held open, so the second court is typed while it runs.
+      if (next.meta.court === FIRST && !heldOnce) {
+        heldOnce = true;
+        await held;
+      }
+      return original(id, expected, next);
+    });
+
+    mount({ store, fetchImpl: modelFetch('unused').impl });
+    await tick(50);
+    fireEvent.change(screen.getByLabelText('Court'), { target: { value: FIRST } });
+    await flushEdits();
+    fireEvent.change(screen.getByLabelText('Court'), { target: { value: SECOND } });
+    await flushEdits();
+    release();
+    await settle();
+
+    expect(heldOnce).toBe(true);
+    // The second court is written by the same run, with no further edit: the tracker row never keeps the old court.
+    expect(rows.get('d1')?.meta.court).toBe(SECOND);
+  });
+});
+
+describe('the file of a draft written in Hindi', () => {
+  it('carries the Hindi language marks and fonts, and the same draft in English is written as before', async () => {
+    const hindi = fakeStore([record({ id: 'd1', title: 'Invented Hindi writ' },
+      matter({ bareFacts: 'An invented tenancy.', draftLanguage: 'hi', draftNumerals: 'devanagari' }))]);
+    mount({ store: hindi.store, fetchImpl: modelFetch('unused').impl });
+    await tick(50);
+    await goTab('Export');
+    await clickDownload();
+    expect(saved).toHaveLength(1);
+    const styles = await partOf(saved[0]!.blob, 'word/styles.xml');
+    // The draft's own language reaches the writer: the Hindi fonts and the complex-script language mark.
+    expect(styles).toContain('w:bidi="hi-IN"');
+    expect(styles).toContain('w:cs=');
+    cleanup();
+
+    const english = fakeStore([record({ id: 'd1', title: 'Invented English writ' },
+      matter({ bareFacts: 'An invented tenancy.' }))]);
+    mount({ store: english.store, fetchImpl: modelFetch('unused').impl });
+    await tick(50);
+    await goTab('Export');
+    await clickDownload();
+    expect(saved).toHaveLength(2);
+    const plain = await partOf(saved[1]!.blob, 'word/styles.xml');
+    // An English draft and every version 1 matter are written without a language mark, byte for byte as before.
+    expect(plain).not.toContain('w:bidi');
   });
 });

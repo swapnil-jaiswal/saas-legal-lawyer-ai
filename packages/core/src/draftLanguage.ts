@@ -1,5 +1,5 @@
 // Draft language settings as template data and the style fonts they give (piece N-10-hindi-document). Pure.
-import type { DraftLanguageSettings, ParseLanguageSettingsFn, StyleFontsFn } from './signaturesNext'
+import type { DraftLanguageSettings, NumeralScript, ParseLanguageSettingsFn, StyleFontsFn } from './signaturesNext'
 import hindiSettings from './templateData/language-hi.v1.json'
 
 /** The shipped Hindi settings as raw data, read from the template data file so an edit needs no code change. */
@@ -74,4 +74,23 @@ export const styleFonts: StyleFontsFn = (settings, latinFont) => {
   const ltr = { ascii: latinFont, hAnsi: latinFont, eastAsia: latinFont }
   if (settings === null || settings.language === 'en') return { ...ltr, cs: latinFont, bidiLang: null }
   return { ...ltr, cs: settings.complexScriptFont, bidiLang: 'hi-IN' }
+}
+
+/**
+ * The numerals one draft asks for, read from the draft itself and never from the settings screen: Devanagari only when
+ * the draft is Hindi and its own stored choice says so. A version 1 matter names neither, so it keeps the digits its
+ * labels already hold, and a draft made in Hindi with Latin numerals prints Latin numerals however the settings change.
+ */
+export const draftNumerals = (m: { draftLanguage?: 'en' | 'hi'; draftNumerals?: NumeralScript }): NumeralScript =>
+  (m.draftLanguage === 'hi' && m.draftNumerals === 'devanagari' ? 'devanagari' : 'latin')
+
+/**
+ * The language settings one draft's file is written with: the shipped Hindi settings when the draft is Hindi, carrying
+ * the numerals that draft chose. None for an English draft and for every version 1 matter, whose file is written
+ * exactly as before. A settings file that does not parse gives none as well: no font is ever guessed.
+ */
+export const languageSettingsFor = (m: { draftLanguage?: 'en' | 'hi'; draftNumerals?: NumeralScript }): DraftLanguageSettings | null => {
+  if (m.draftLanguage !== 'hi') return null
+  const parsed = parseLanguageSettings(HINDI_SETTINGS_DATA)
+  return parsed.ok ? { ...parsed.settings, numeralScript: draftNumerals(m) } : null
 }

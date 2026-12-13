@@ -1,9 +1,10 @@
 // Piece N-8-tracker-web: the tracker filters. Every change sends the whole next filter, so the parent keeps one value.
-// Text arrives through `t`; no catalogue and no core function is imported here.
+// Text arrives through `t`; the only core reading here is the title of a document type.
 import { useId } from 'react';
 import type { CSSProperties } from 'react';
 import type { TrackerFilter } from '@arzi/core/signaturesNext';
 import type { TrackerFiltersProps } from '../../contractNext';
+import { docTypeTitle } from './TrackerTable';
 
 const gridStyle: CSSProperties = {
   boxSizing: 'border-box',
@@ -72,7 +73,7 @@ export const TrackerFilters = ({ t, value, options, statuses, onChange }: Tracke
           <option value="">{t('tracker.filter.any')}</option>
           {options.docTypes.map((docType) => (
             <option key={docType} value={docType}>
-              {docType}
+              {docTypeTitle(docType)}
             </option>
           ))}
         </select>

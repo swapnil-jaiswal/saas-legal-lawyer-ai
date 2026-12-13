@@ -146,7 +146,9 @@ describe('the gate of a document type other than petition', () => {
       citationGate: { allowed: true, blocking: [], unlisted: 0 }, importPending: false,
       now: () => NOW, newId: () => 'n1', onBackup: () => undefined, steps,
     }));
-    expect(detail(result.current.gate.items, 'template_invalid')).toEqual(['later_type']);
+    // The type is the fault: its own item names it, and the template's item says nothing.
+    expect(detail(result.current.gate.items, 'doctype_unknown')).toEqual(['later_type']);
+    expect(result.current.gate.items.find((item) => item.id === 'template_invalid')?.status).toBe('pass');
     expect(result.current.gate.canExport).toBe(false);
     await act(async () => { result.current.onExport() });
     await waitFor(() => { expect(result.current.error).toBe(messageFor('gate_blocked')) });
