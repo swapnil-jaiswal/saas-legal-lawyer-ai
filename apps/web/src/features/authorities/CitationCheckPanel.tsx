@@ -1,10 +1,15 @@
 // One citation at a time, in plain words: the draft's proposition beside the passage it points to,
 // the four checks the app makes on its own, the advocate's confirmation and the download gate.
 // Controlled: every action leaves through a prop, the workspace owns state and the store.
+// Every word comes from the catalogue (packages/core/src/i18n-areas/citations.ts) in the interface
+// language; the proposition, the passage, the reason from the caller and the sent body are data and
+// are shown exactly as they arrive.
 import { useId } from 'react';
 import type { CSSProperties } from 'react';
 import type { CitationCheckPanelProps } from '../../contract';
 import type { SupportControls, SupportPreview } from './supportControls';
+import { useT } from '../../i18n/language';
+import type { T } from '../../contractNext';
 import type {
   CitationStatus,
   IdentityCheck,
@@ -114,56 +119,58 @@ const sentStyle: CSSProperties = {
 };
 
 /** The exact masked body a support check would send, shown only when the advocate asks. */
-const SupportSent = ({ preview }: { preview: SupportPreview }) => (preview.ok ? (
-  <details style={noteStyle}>
-    <summary style={{ cursor: 'pointer' }}>See what is sent</summary>
-    <pre style={sentStyle}>{preview.text}</pre>
-  </details>
-) : (
-  <p style={hintStyle}>{preview.message}</p>
-));
+const SupportSent = ({ preview }: { preview: SupportPreview }) => {
+  const t = useT();
+  return preview.ok ? (
+    <details style={noteStyle}>
+      <summary style={{ cursor: 'pointer' }}>{t('citations.see_sent')}</summary>
+      {/* The masked body itself is data sent to the model: never translated. */}
+      <pre style={sentStyle}>{preview.text}</pre>
+    </details>
+  ) : (
+    <p style={hintStyle}>{preview.message}</p>
+  );
+};
 
 /** The words of BUILD_PLAN section 4 rule 4, one row per check, never folded together. */
-const identityText: Record<IdentityCheck, string> = {
-  found: 'Found',
-  details_differ: 'Found but details differ',
-  not_found: 'Not found',
-  lookup_failed: 'Lookup failed',
-  not_checked: 'Not checked yet',
+const identityKey: Record<IdentityCheck, string> = {
+  found: 'citations.identity.found',
+  details_differ: 'citations.identity.details_differ',
+  not_found: 'citations.identity.not_found',
+  lookup_failed: 'citations.identity.lookup_failed',
+  not_checked: 'citations.identity.not_checked',
 };
 
-const quotationText: Record<QuotationCheck, string> = {
-  exact: 'Matches',
-  differs: 'Does not match',
-  not_checked: 'Not checked (source text unavailable)',
-  not_applicable: 'Not applicable (no quotation)',
+const quotationKey: Record<QuotationCheck, string> = {
+  exact: 'citations.quotation.exact',
+  differs: 'citations.quotation.differs',
+  not_checked: 'citations.quotation.not_checked',
+  not_applicable: 'citations.quotation.not_applicable',
 };
 
-const supportText: Record<SupportCheck, string> = {
-  supported: 'Supports',
-  unsupported: 'Does not support',
-  not_checked: 'Not checked yet',
+const supportKey: Record<SupportCheck, string> = {
+  supported: 'citations.support.supported',
+  unsupported: 'citations.support.unsupported',
+  not_checked: 'citations.support.not_checked',
 };
 
-const statusText: Record<CitationStatus, string> = {
-  found: 'Found',
-  found_details_differ: 'Found but details differ',
-  found_passage_unsupported: 'Found, passage does not support',
-  not_found: 'Not found',
-  lookup_failed: 'Lookup failed',
-  not_checked: 'Not checked yet',
+const statusKey: Record<CitationStatus, string> = {
+  found: 'citations.status.found',
+  found_details_differ: 'citations.status.found_details_differ',
+  found_passage_unsupported: 'citations.status.found_passage_unsupported',
+  not_found: 'citations.status.not_found',
+  lookup_failed: 'citations.status.lookup_failed',
+  not_checked: 'citations.status.not_checked',
 };
 
-const attentionText = (count: number): string => {
-  if (count === 0) return 'No citation needs attention';
-  return count === 1 ? '1 citation needs attention' : `${count} citations need attention`;
-};
+// One key for none, one and many: Hindi needs a different word and a different number for each.
+const attentionKey = (count: number): string => (count === 0
+  ? 'citations.attention.none'
+  : count === 1 ? 'citations.attention.one' : 'citations.attention.many');
 
-const unlistedText = (count: number): string => {
-  if (count === 0) return 'No unlisted citations';
-  const advice = 'Remove it, or cite a marked passage of a listed judgment instead.';
-  return count === 1 ? `1 unlisted citation in the text. ${advice}` : `${count} unlisted citations in the text. ${advice.replace('it', 'each')}`;
-};
+const unlistedKey = (count: number): string => (count === 0
+  ? 'citations.unlisted.none'
+  : count === 1 ? 'citations.unlisted.one' : 'citations.unlisted.many');
 
 export const CitationCheckPanel = ({
   checks,
@@ -180,24 +187,25 @@ export const CitationCheckPanel = ({
   supportPreview,
   supportBusy,
 }: CitationCheckPanelProps & SupportControls) => {
+  const t: T = useT();
   const tableCaptionId = useId();
 
   return (
     <div style={{ maxWidth: '100%' }}>
-      <h2 style={{ fontSize: '1.1em' }}>Citations</h2>
+      <h2 style={{ fontSize: '1.1em' }}>{t('citations.title')}</h2>
 
       {onCheckAll !== undefined ? (
         <div style={buttonRowStyle}>
           <button type="button" onClick={onCheckAll} disabled={busy || supportBusy === true}>
-            Check all
+            {t('citations.check_all')}
           </button>
         </div>
       ) : null}
 
       {checks.length === 0 ? (
-        <p style={textStyle}>This draft cites no judgment on the authorities list.</p>
+        <p style={textStyle}>{t('citations.none')}</p>
       ) : (
-        <ul aria-label="Citation checks" style={listStyle}>
+        <ul aria-label={t('citations.list_label')} style={listStyle}>
           {checks.map((check) => {
             const key = check.occurrence.key;
             const state = states.get(key) ?? 'missing';
@@ -208,106 +216,96 @@ export const CitationCheckPanel = ({
 
             return (
               <li key={key} style={itemStyle}>
-                <p style={labelStyle}>Proposition</p>
+                <p style={labelStyle}>{t('citations.proposition')}</p>
+                {/* The advocate's own sentence: data, never translated. */}
                 <p style={textStyle}>{check.proposition}</p>
 
-                <p style={labelStyle}>Passage</p>
+                <p style={labelStyle}>{t('citations.passage')}</p>
                 <blockquote style={passageStyle}>
                   <p style={passageTextStyle}>
-                    {passage ?? (check.passageStatus === 'lookup_failed'
-                      ? 'This passage could not be read in this session.'
-                      : 'Passage not available')}
+                    {passage ?? t(check.passageStatus === 'lookup_failed'
+                      ? 'citations.passage_unread'
+                      : 'citations.passage_missing')}
                   </p>
                 </blockquote>
 
                 <table style={tableStyle}>
                   <caption id={tableCaptionId} style={captionStyle}>
-                    Checks for this citation
+                    {t('citations.table_caption')}
                   </caption>
                   <thead>
                     <tr>
                       <th scope="col" style={headCellStyle}>
-                        Check
+                        {t('citations.col_check')}
                       </th>
                       <th scope="col" style={cellStyle}>
-                        Result
+                        {t('citations.col_result')}
                       </th>
                     </tr>
                   </thead>
                   <tbody>
                     <tr>
                       <th scope="row" style={headCellStyle}>
-                        Identity
+                        {t('citations.row_identity')}
                       </th>
-                      <td style={cellStyle}>{identityText[check.identity]}</td>
+                      <td style={cellStyle}>{t(identityKey[check.identity])}</td>
                     </tr>
                     <tr>
                       <th scope="row" style={headCellStyle}>
-                        Exact quotation
+                        {t('citations.row_quotation')}
                       </th>
-                      <td style={cellStyle}>{quotationText[check.quotation]}</td>
+                      <td style={cellStyle}>{t(quotationKey[check.quotation])}</td>
                     </tr>
                     <tr>
                       <th scope="row" style={headCellStyle}>
-                        Support for the point
+                        {t('citations.row_support')}
                       </th>
-                      <td style={cellStyle}>{supportText[check.support]}</td>
+                      <td style={cellStyle}>{t(supportKey[check.support])}</td>
                     </tr>
                     <tr>
                       <th scope="row" style={headCellStyle}>
-                        Later judicial treatment
+                        {t('citations.row_later')}
                       </th>
-                      <td style={cellStyle}>Not checked by the app</td>
+                      <td style={cellStyle}>{t('citations.later_not_checked')}</td>
                     </tr>
                   </tbody>
                 </table>
 
-                <p style={textStyle}>{`Overall: ${statusText[status(check)]}`}</p>
+                <p style={textStyle}>{t('citations.overall', { status: t(statusKey[status(check)]) })}</p>
 
                 {state === 'current' ? (
                   <p style={noteStyle}>
-                    <span style={badgeStyle}>Confirmed</span>
-                    You confirmed this proposition against the passage above.
+                    <span style={badgeStyle}>{t('citations.badge.confirmed')}</span>
+                    {t('citations.confirmed_note')}
                   </p>
                 ) : null}
 
                 {state === 'lapsed' ? (
                   <p style={noteStyle}>
-                    <span style={badgeStyle}>Lapsed</span>
-                    The text changed since you confirmed. Read the passage again and confirm once more.
+                    <span style={badgeStyle}>{t('citations.badge.lapsed')}</span>
+                    {t('citations.lapsed_note')}
                   </p>
                 ) : null}
 
                 {lookupFailed ? (
-                  <p style={hintStyle}>
-                    The lookup failed, so the app cannot check identity or quotation yet. Recheck the
-                    citation.
-                  </p>
+                  <p style={hintStyle}>{t('citations.hint.lookup_failed')}</p>
                 ) : null}
 
                 {check.passageStatus === 'changed' ? (
-                  <p style={hintStyle}>
-                    The passage in the judgment text changed after it was marked, so the app cannot
-                    use it for this citation. Read it again and confirm once more.
-                  </p>
+                  <p style={hintStyle}>{t('citations.hint.passage_changed')}</p>
                 ) : null}
 
                 {check.passageStatus === 'lookup_failed' ? (
-                  <p style={hintStyle}>
-                    This passage could not be read in this session, so it is not shown and the download
-                    stays blocked until it is read again. Recheck the citation.
-                  </p>
+                  <p style={hintStyle}>{t('citations.hint.passage_unread')}</p>
                 ) : null}
 
+                {/* The reason comes from the caller and is shown as it arrives: data, not a key. */}
                 {check.support === 'not_checked' && check.supportReason !== null ? (
                   <p style={hintStyle}>{check.supportReason}</p>
                 ) : null}
 
                 {!locatable && check.passageStatus !== 'lookup_failed' ? (
-                  <p style={hintStyle}>
-                    The app cannot locate this passage in the fetched text, so it cannot confirm this
-                    citation. Recheck the citation, or replace it.
-                  </p>
+                  <p style={hintStyle}>{t('citations.hint.unlocatable')}</p>
                 ) : null}
 
                 <div style={buttonRowStyle}>
@@ -317,12 +315,12 @@ export const CitationCheckPanel = ({
                       onClick={() => onConfirm(key)}
                       disabled={busy || !locatable}
                     >
-                      Confirm
+                      {t('citations.confirm')}
                     </button>
                   )}
                   {lookupFailed ? (
                     <button type="button" onClick={() => onRecheck(key)} disabled={busy || supportBusy === true}>
-                      Recheck
+                      {t('citations.recheck')}
                     </button>
                   ) : null}
                   {onCheckSupport !== undefined ? (
@@ -331,7 +329,7 @@ export const CitationCheckPanel = ({
                       onClick={() => onCheckSupport(key)}
                       disabled={busy || !locatable || supportBusy === true}
                     >
-                      Check support
+                      {t('citations.check_support')}
                     </button>
                   ) : null}
                 </div>
@@ -345,18 +343,15 @@ export const CitationCheckPanel = ({
         </ul>
       )}
 
-      <section role="region" aria-label="Download check" style={gateStyle}>
-        <h3 style={gateHeadingStyle}>Download check</h3>
-        <p style={textStyle}>{gate.allowed ? 'Download allowed' : 'Download blocked'}</p>
-        <p style={textStyle}>{attentionText(gate.blocking.length)}</p>
-        <p style={textStyle}>{unlistedText(gate.unlisted)}</p>
+      <section role="region" aria-label={t('citations.gate')} style={gateStyle}>
+        <h3 style={gateHeadingStyle}>{t('citations.gate')}</h3>
+        <p style={textStyle}>{t(gate.allowed ? 'citations.gate_allowed' : 'citations.gate_blocked')}</p>
+        <p style={textStyle}>{t(attentionKey(gate.blocking.length), { count: gate.blocking.length })}</p>
+        <p style={textStyle}>{t(unlistedKey(gate.unlisted), { count: gate.unlisted })}</p>
         {gate.allowed ? (
-          <p style={textStyle}>Every citation is on the authorities list and confirmed.</p>
+          <p style={textStyle}>{t('citations.gate_allowed_note')}</p>
         ) : (
-          <p style={textStyle}>
-            Download stays blocked until each citation is confirmed against a passage from the
-            identified judgment.
-          </p>
+          <p style={textStyle}>{t('citations.gate_blocked_note')}</p>
         )}
       </section>
     </div>

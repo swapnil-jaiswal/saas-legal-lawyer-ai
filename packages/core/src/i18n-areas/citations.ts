@@ -2,4 +2,113 @@
 // The Hindi text waits for a check by a native speaker.
 import type { UiCatalogue } from '../signaturesNext'
 
-export const citationsWords: UiCatalogue = {}
+export const citationsWords: UiCatalogue = {
+  // The heading and the one action for the whole list.
+  'citations.title': { en: 'Citations', hi: 'हवाले' },
+  'citations.check_all': { en: 'Check all', hi: 'सभी जाँचें' },
+  'citations.none': {
+    en: 'This draft cites no judgment on the authorities list.',
+    hi: 'यह मसौदा प्राधिकार सूची के किसी निर्णय का हवाला नहीं देता।',
+  },
+  'citations.list_label': { en: 'Citation checks', hi: 'हवालों की जाँचें' },
+
+  // One citation: what the draft says, and the passage it points to.
+  'citations.proposition': { en: 'Proposition', hi: 'प्रतिपाद्य' },
+  'citations.passage': { en: 'Passage', hi: 'अंश' },
+  'citations.passage_unread': { en: 'This passage could not be read in this session.', hi: 'यह अंश इस सत्र में पढ़ा नहीं जा सका।' },
+  'citations.passage_missing': { en: 'Passage not available', hi: 'अंश उपलब्ध नहीं है' },
+
+  // The four checks, one row each.
+  'citations.table_caption': { en: 'Checks for this citation', hi: 'इस हवाले की जाँचें' },
+  'citations.col_check': { en: 'Check', hi: 'जाँच' },
+  'citations.col_result': { en: 'Result', hi: 'नतीजा' },
+  'citations.row_identity': { en: 'Identity', hi: 'पहचान' },
+  'citations.row_quotation': { en: 'Exact quotation', hi: 'अक्षरशः उद्धरण' },
+  'citations.row_support': { en: 'Support for the point', hi: 'प्रतिपाद्य का समर्थन' },
+  'citations.row_later': { en: 'Later judicial treatment', hi: 'बाद के निर्णयों का रुख' },
+  'citations.later_not_checked': { en: 'Not checked by the app', hi: 'ऐप ने जाँचा नहीं' },
+
+  'citations.identity.found': { en: 'Found', hi: 'मिला' },
+  'citations.identity.details_differ': { en: 'Found but details differ', hi: 'मिला पर ब्यौरा अलग है' },
+  'citations.identity.not_found': { en: 'Not found', hi: 'नहीं मिला' },
+  'citations.identity.lookup_failed': { en: 'Lookup failed', hi: 'खोज विफल रही' },
+  'citations.identity.not_checked': { en: 'Not checked yet', hi: 'अभी जाँचा नहीं गया' },
+
+  'citations.quotation.exact': { en: 'Matches', hi: 'मिलता है' },
+  'citations.quotation.differs': { en: 'Does not match', hi: 'नहीं मिलता' },
+  'citations.quotation.not_checked': { en: 'Not checked (source text unavailable)', hi: 'जाँचा नहीं गया (स्रोत का पाठ उपलब्ध नहीं)' },
+  'citations.quotation.not_applicable': { en: 'Not applicable (no quotation)', hi: 'लागू नहीं (कोई उद्धरण नहीं)' },
+
+  'citations.support.supported': { en: 'Supports', hi: 'समर्थन देता है' },
+  'citations.support.unsupported': { en: 'Does not support', hi: 'समर्थन नहीं देता' },
+  'citations.support.not_checked': { en: 'Not checked yet', hi: 'अभी जाँचा नहीं गया' },
+
+  'citations.status.found': { en: 'Found', hi: 'मिला' },
+  'citations.status.found_details_differ': { en: 'Found but details differ', hi: 'मिला पर ब्यौरा अलग है' },
+  'citations.status.found_passage_unsupported': { en: 'Found, passage does not support', hi: 'मिला, पर अंश समर्थन नहीं देता' },
+  'citations.status.not_found': { en: 'Not found', hi: 'नहीं मिला' },
+  'citations.status.lookup_failed': { en: 'Lookup failed', hi: 'खोज विफल रही' },
+  'citations.status.not_checked': { en: 'Not checked yet', hi: 'अभी जाँचा नहीं गया' },
+  'citations.overall': { en: 'Overall: {status}', hi: 'कुल मिलाकर: {status}' },
+
+  // The advocate's confirmation.
+  'citations.badge.confirmed': { en: 'Confirmed', hi: 'पुष्ट' },
+  'citations.confirmed_note': {
+    en: 'You confirmed this proposition against the passage above.',
+    hi: 'आपने ऊपर के अंश के सामने इस प्रतिपाद्य की पुष्टि की है।',
+  },
+  'citations.badge.lapsed': { en: 'Lapsed', hi: 'पुष्टि टूट गई' },
+  'citations.lapsed_note': {
+    en: 'The text changed since you confirmed. Read the passage again and confirm once more.',
+    hi: 'पुष्टि के बाद पाठ बदल गया है। अंश दोबारा पढ़ें और फिर से पुष्टि करें।',
+  },
+
+  // Why a check could not be made, each naming the step that clears it.
+  'citations.hint.lookup_failed': {
+    en: 'The lookup failed, so the app cannot check identity or quotation yet. Recheck the citation.',
+    hi: 'खोज विफल रही, इसलिए ऐप अभी पहचान या उद्धरण की जाँच नहीं कर सकता। हवाले की दोबारा जाँच करें।',
+  },
+  'citations.hint.passage_changed': {
+    en: 'The passage in the judgment text changed after it was marked, so the app cannot use it for this citation. Read it again and confirm once more.',
+    hi: 'चिह्नित करने के बाद निर्णय के पाठ में यह अंश बदल गया, इसलिए ऐप इस हवाले के लिए उसका इस्तेमाल नहीं कर सकता। इसे दोबारा पढ़ें और फिर से पुष्टि करें।',
+  },
+  'citations.hint.passage_unread': {
+    en: 'This passage could not be read in this session, so it is not shown and the download stays blocked until it is read again. Recheck the citation.',
+    hi: 'यह अंश इस सत्र में पढ़ा नहीं जा सका, इसलिए यह नहीं दिख रहा और जब तक इसे दोबारा न पढ़ा जाए, डाउनलोड रुका रहेगा। हवाले की दोबारा जाँच करें।',
+  },
+  'citations.hint.unlocatable': {
+    en: 'The app cannot locate this passage in the fetched text, so it cannot confirm this citation. Recheck the citation, or replace it.',
+    hi: 'ऐप लाए गए पाठ में यह अंश नहीं खोज पाता, इसलिए यह हवाले की पुष्टि नहीं कर सकता। हवाले की दोबारा जाँच करें, या उसे बदल दें।',
+  },
+
+  // The buttons of one citation and the paid check.
+  'citations.confirm': { en: 'Confirm', hi: 'पुष्टि करें' },
+  'citations.recheck': { en: 'Recheck', hi: 'दोबारा जाँचें' },
+  'citations.check_support': { en: 'Check support', hi: 'समर्थन जाँचें' },
+  'citations.see_sent': { en: 'See what is sent', hi: 'देखें क्या भेजा जाता है' },
+
+  // The gate on the download.
+  'citations.gate': { en: 'Download check', hi: 'डाउनलोड की जाँच' },
+  'citations.gate_allowed': { en: 'Download allowed', hi: 'डाउनलोड की अनुमति है' },
+  'citations.gate_blocked': { en: 'Download blocked', hi: 'डाउनलोड रुका हुआ है' },
+  'citations.attention.none': { en: 'No citation needs attention', hi: 'किसी हवाले पर ध्यान देने की ज़रूरत नहीं' },
+  'citations.attention.one': { en: '1 citation needs attention', hi: '1 हवाले पर ध्यान देना है' },
+  'citations.attention.many': { en: '{count} citations need attention', hi: '{count} हवालों पर ध्यान देना है' },
+  'citations.unlisted.none': { en: 'No unlisted citations', hi: 'ऐसा कोई हवाला नहीं जो सूची में न हो' },
+  'citations.unlisted.one': {
+    en: '1 unlisted citation in the text. Remove it, or cite a marked passage of a listed judgment instead.',
+    hi: 'पाठ में 1 ऐसा हवाला है जो सूची में नहीं है। उसे हटाएँ, या सूची में शामिल निर्णय के चिह्नित अंश का हवाला दें।',
+  },
+  'citations.unlisted.many': {
+    en: '{count} unlisted citations in the text. Remove each, or cite a marked passage of a listed judgment instead.',
+    hi: 'पाठ में {count} ऐसे हवाले हैं जो सूची में नहीं हैं। इन्हें हटाएँ, या सूची में शामिल निर्णय के चिह्नित अंश का हवाला दें।',
+  },
+  'citations.gate_allowed_note': {
+    en: 'Every citation is on the authorities list and confirmed.',
+    hi: 'हर हवाला प्राधिकार सूची में है और पुष्ट है।',
+  },
+  'citations.gate_blocked_note': {
+    en: 'Download stays blocked until each citation is confirmed against a passage from the identified judgment.',
+    hi: 'जब तक हर हवाले की पुष्टि पहचाने गए निर्णय के किसी अंश के सामने नहीं हो जाती, डाउनलोड रुका रहेगा।',
+  },
+}
