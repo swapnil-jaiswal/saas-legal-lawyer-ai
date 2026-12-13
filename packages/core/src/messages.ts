@@ -32,7 +32,7 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
   // Warnings about the document being built.
   template_unconfirmed: 'Part of the court format is not confirmed. Confirm it in the template before you export.',
   template_fallback: 'The template you picked was not available, so the default one was used. Check the format before you export.',
-  index_pages_by_field: 'The index will show page numbers that Word fills in. Update the fields in Word before you file.',
+  index_pages_by_field: 'The page column of the index is empty when the file opens. Press Ctrl+A and then F9 in Word to fill it in after the last change.',
   annexure_gap: 'An annexure in the text has no file behind it. Attach the file, or remove the mention, before you export.',
   ref_missing: 'A reference in the text points to nothing. Fix it or remove it before you export.',
   placeholder_missing: 'A placeholder has no value yet. Fill in the missing detail before you export.',

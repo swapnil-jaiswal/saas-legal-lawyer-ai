@@ -274,23 +274,25 @@ describe('buildDocxParts: content', () => {
     expect(ends.map((e) => e.getAttribute('w:id')).sort()).toEqual([...ids].sort());
   });
 
-  it('a pageRef cell is a w:fldSimple PAGEREF to the bookmark with \\h, and settings ask Word to update fields', () => {
+  it('a pageRef cell is a w:fldSimple PAGEREF to the bookmark with \\h, and settings never ask Word to update fields', () => {
     const p = buildDocxParts(doc(), template());
     const d = part(p, 'word/document.xml');
     const f = els(d, 'w:fldSimple').map((x) => (x.getAttribute('w:instr') ?? '').trim());
     expect(f.some((i) => /^PAGEREF\s+para_4\b.*\\h/.test(i))).toBe(true);
     const row = at(els(d, 'w:tr'), 1);
     expect(els(at(els(row, 'w:tc'), 4), 'w:fldSimple').length).toBe(1);
-    const upd = els(part(p, 'word/settings.xml'), 'w:updateFields');
-    expect(upd.length).toBe(1);
-    expect(['true', '1', null]).toContain(at(upd, 0).getAttribute('w:val'));
+    // No updateFields: Word must not ask on opening whether to update the fields. The field keeps a blank result and
+    // the advocate fills it with Ctrl+A and then F9.
+    expect(els(part(p, 'word/settings.xml'), 'w:updateFields').length).toBe(0);
+    expect(p.get('word/settings.xml')).not.toContain('updateFields');
+    expect(p.get('word/settings.xml')).not.toContain('dirty');
   });
 
-  it('no PAGEREF means no updateFields in settings', () => {
+  it('no PAGEREF means no updateFields in settings either', () => {
     const p = buildDocxParts(doc({ pageRef: false }), template());
     expect(p.get('word/document.xml')).not.toContain('PAGEREF');
     const upd = els(part(p, 'word/settings.xml'), 'w:updateFields');
-    expect(upd.filter((u) => !['false', '0'].includes(u.getAttribute('w:val') ?? '')).length).toBe(0);
+    expect(upd.length).toBe(0);
   });
 
   it('page breaks are written as Word page breaks', () => {

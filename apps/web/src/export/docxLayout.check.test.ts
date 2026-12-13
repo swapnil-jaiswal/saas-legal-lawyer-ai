@@ -1,0 +1,450 @@
+// Piece N9: one check that opens the real ZIP of every document type, on every page set, in English and Hindi, and
+// reads every paragraph the way Word reads it (direct format over style over the defaults). It names the document
+// type, the page set, the paragraph and the value in every failure. Every name, court and fact below is invented.
+import { describe, expect, it } from 'vitest';
+import { buildDocxParts } from './docxXml';
+import { writeDocx } from './docxPackage';
+import { readZipEntry, writeZipStore } from './zip';
+import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
+import { buildCaseDocument } from '@arzi/core/buildDocument';
+import { buildPart } from '@arzi/core/parts';
+import { buildIndexPlan } from '@arzi/core/indexPlan';
+import { resolveExportRefs } from '@arzi/core/exportRefs';
+import { applyPageValues } from '@arzi/core/pageSettings';
+import { languageSettingsFor } from '@arzi/core/draftLanguage';
+import { COURT_TEMPLATE_DATA } from '@arzi/core/templateData';
+import { emptyMatter } from '@arzi/core/matterOps';
+import type { DocTypeDefinition } from '@arzi/core/doctype';
+import type { CourtTemplateV1 } from '@arzi/core/courtFormat';
+import type { PageValues } from '@arzi/core/pageFormat';
+import type { MatterBodyV1, SectionDraft, SectionId } from '@arzi/core/matter';
+import type { CaseDocument } from '@arzi/core/document';
+import type { PartValues } from '@arzi/core/export';
+import type { PaperSize } from '@arzi/core/types';
+import type { DocxParts } from '../contract45';
+
+const NOW = '2031-04-05T09:00:00.000Z';
+const LANGUAGES = ['en', 'hi'] as const;
+
+// A page set as the app stores one: a full set of page values, laid over the shipped template by applyPageValues.
+// The four sets between them carry every paper, every margin, the font, the size, the line spacing, the space after,
+// the first-line indent, both body alignments and the page numbers on and off.
+interface PageSet { readonly name: string; readonly values: PageValues }
+const PAGE_SETS: readonly PageSet[] = [
+  { name: 'shipped', values: {} },
+  {
+    name: 'legal, left aligned, page number in the header',
+    values: { paper: { size: 'legal' }, topMm: 30, bottomMm: 20, leftMm: 35, rightMm: 15, headerMm: 10,
+      footerMm: 10, fontFamily: 'Arial', fontSizePt: 12, lineSpacingMultiple: 1.5, spaceAfterPt: 6,
+      firstLineIndentMm: 10, alignment: 'left', pageNumbers: true, pageNumberPlace: 'header_right' },
+  },
+  {
+    name: 'A4, no first-line indent, no page numbers',
+    values: { paper: { size: 'A4' }, topMm: 25, bottomMm: 25, leftMm: 25, rightMm: 25, headerMm: 12, footerMm: 12,
+      fontFamily: 'Georgia', fontSizePt: 13, lineSpacingMultiple: 1.15, spaceAfterPt: 3,
+      firstLineIndentMm: 0, alignment: 'justify', pageNumbers: false, pageNumberPlace: 'footer_center' },
+  },
+  {
+    name: 'own paper, wide indent, page number in the footer',
+    values: { paper: { size: 'custom', widthMm: 210, heightMm: 330 }, topMm: 35, bottomMm: 25, leftMm: 40,
+      rightMm: 20, headerMm: 12, footerMm: 12, fontFamily: 'Cambria', fontSizePt: 16, lineSpacingMultiple: 1.8,
+      spaceAfterPt: 8, firstLineIndentMm: 20, alignment: 'left', pageNumbers: true, pageNumberPlace: 'footer_left' },
+  },
+];
+
+const twips = (mm: number): number => Math.round((mm / 25.4) * 1440);
+const halfPoints = (pt: number): number => Math.round(pt * 2);
+
+const PARTIES = [
+  { id: 'p1', role: 'petitioner' as const, order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' },
+  { id: 'p2', role: 'petitioner' as const, order: 2, name: 'Mirel Tandakar', aliases: [], description: '' },
+  { id: 'r1', role: 'respondent' as const, order: 1, name: 'Ondra Vellwick', aliases: [], description: '' },
+  { id: 'r2', role: 'respondent' as const, order: 2, name: 'Sable Marrow', aliases: [], description: '' },
+  { id: 'pf1', role: 'proforma_respondent' as const, order: 1, name: 'Pell Ardent', aliases: [], description: '' },
+  { id: 'dep', role: 'deponent' as const, order: 1, name: 'Mardan Vellwick', aliases: [], description: '',
+    age: '41', parentage: 'son of Tovan Vellwick', address: '12 Invented Lane, Lucknow' },
+];
+
+const VALUES: PartValues = { advocateName: 'Zorvan Quillfeather', advocateEnrolment: 'UP/0000/2099',
+  place: 'Lucknow', date: null, caseNumber: 'W.P. No. 0000 of 2099', deponent: 'Mardan Vellwick' };
+
+const draft = (sectionId: SectionId): SectionDraft => ({
+  sectionId, status: 'drafted', currentRev: 1, staleBecause: null,
+  revisions: [{ rev: 1, createdAt: NOW, instruction: null, model: null, promptVersion: null, paragraphs: [
+    { id: `${sectionId}-p1`, text: `Invented ${sectionId} paragraph one.`, factIds: [], basis: 'personal_knowledge' },
+    { id: `${sectionId}-p2`, text: `Invented ${sectionId} paragraph two.`, factIds: [], basis: 'personal_knowledge' },
+  ] }],
+});
+
+// A matter with every section of the definition written, a full party register and made-up case details.
+function matterFor(definition: DocTypeDefinition, language: 'en' | 'hi'): MatterBodyV1 {
+  const sections: Partial<Record<SectionId, SectionDraft>> = {};
+  for (const section of definition.sections) sections[section.key] = draft(section.key);
+  return {
+    ...emptyMatter(), docTypeId: definition.id, sections, parties: PARTIES,
+    draftLanguage: language, draftNumerals: 'latin',
+    caseDetails: { court: 'Made-up Court', bench: 'Made-up Bench', caseNumber: 'W.P. No. 0000 of 2099',
+      applicationNumber: 'M.A. No. 0000 of 2099', advocateName: 'Zorvan Quillfeather',
+      advocateEnrolment: 'UP/0000/2099', counselFor: 'Petitioner', deponent: 'Mardan Vellwick',
+      place: 'Lucknow', date: '01-02-2099', earlierPetition: 'none_filed' },
+    chronology: [
+      { id: 'c1', date: null, dateText: '01-02-2099', event: 'Invented event one.', factIds: [], annexureId: null,
+        quote: null, status: 'confirmed' },
+      { id: 'c2', date: null, dateText: '02-03-2099', event: 'Invented event two.', factIds: [], annexureId: null,
+        quote: null, status: 'confirmed' },
+    ],
+    annexures: [{ id: 'ann-1', label: 'Annexure A', description: 'Invented paper', date: null, attached: true,
+      scanned: false }],
+  };
+}
+
+function build(documentId: DocTypeDefinition['id'], pageSet: PageSet, language: 'en' | 'hi'): {
+  parts: DocxParts; template: CourtTemplateV1; paperSize: PaperSize
+} {
+  const definition = ALL_DEFINITIONS.find((candidate) => candidate.id === documentId);
+  if (definition === undefined) throw new Error(`no definition ${documentId}`);
+  const shipped = structuredClone(COURT_TEMPLATE_DATA[0]) as CourtTemplateV1;
+  const applied = applyPageValues(shipped, pageSet.values, 'A4');
+  const matter = matterFor(definition, language);
+  let n = 0;
+  const doc: CaseDocument = buildCaseDocument({
+    matter, document: documentId, template: applied.template, usedFallback: false, unconfirmed: [],
+    paperSize: applied.paperSize, title: 'Invented filing', now: NOW,
+    labels: new Map(Object.values(matter.sections).flatMap((value) =>
+      (value?.revisions[0]?.paragraphs ?? []).map((paragraph, at) => [paragraph.id, String(at + 1)] as const))),
+    values: VALUES, newId: () => `id-${++n}`,
+  }, { refs: resolveExportRefs, part: buildPart, indexPlan: buildIndexPlan });
+  return {
+    parts: buildDocxParts(doc, applied.template, languageSettingsFor(matter)),
+    template: applied.template, paperSize: applied.paperSize,
+  };
+}
+
+const parse = (xml: string): Document => {
+  const d = new DOMParser().parseFromString(xml, 'application/xml');
+  expect(d.getElementsByTagName('parsererror').length, 'well-formed XML').toBe(0);
+  return d;
+};
+const els = (n: Document | Element, tag: string): Element[] => Array.from(n.getElementsByTagName(tag));
+const child = (n: Element, tag: string): Element | null =>
+  Array.from(n.children).find((c) => c.tagName === tag) ?? null;
+const text = (n: Element): string => els(n, 'w:t').map((t) => t.textContent ?? '').join('');
+const inTable = (p: Element): boolean => {
+  let at = p.parentElement;
+  while (at !== null) {
+    if (at.tagName === 'w:tbl') return true;
+    at = at.parentElement;
+  }
+  return false;
+};
+
+// ---- styles: direct format over style over defaults, as Word resolves it --------------------------------------
+
+interface Resolved { readonly left: number; readonly right: number; readonly firstLine: number; readonly hanging: number }
+
+interface StyleSheet {
+  readonly defaultPPr: Element | null;
+  readonly defaultRPr: Element | null;
+  readonly defaultStyleId: string | null;
+  readonly style: (id: string) => Element | null;
+  readonly chain: (id: string | null) => readonly Element[];
+}
+
+function styleSheet(stylesXml: string): StyleSheet {
+  const d = parse(stylesXml);
+  const styles = els(d, 'w:style').filter((s) => s.getAttribute('w:type') === 'paragraph');
+  const byId = new Map<string, Element>();
+  for (const style of styles) {
+    const id = style.getAttribute('w:styleId');
+    if (id !== null) byId.set(id, style);
+  }
+  const defaults = child(d.documentElement, 'w:docDefaults');
+  const style = (id: string): Element | null => byId.get(id) ?? null;
+  const chain = (id: string | null): readonly Element[] => {
+    const out: Element[] = [];
+    let current = id;
+    while (current !== null && out.length < 12) {
+      const found = style(current);
+      if (found === null || out.includes(found)) break;
+      out.push(found);
+      current = child(found, 'w:basedOn')?.getAttribute('w:val') ?? null;
+    }
+    return out;
+  };
+  return {
+    defaultPPr: defaults === null ? null : child(defaults, 'w:pPrDefault') === null
+      ? null : child(child(defaults, 'w:pPrDefault') as Element, 'w:pPr') ?? null,
+    defaultRPr: defaults === null ? null : child(defaults, 'w:rPrDefault') === null
+      ? null : child(child(defaults, 'w:rPrDefault') as Element, 'w:rPr') ?? null,
+    defaultStyleId: styles.find((s) => s.getAttribute('w:default') === '1')?.getAttribute('w:styleId') ?? null,
+    style, chain,
+  };
+}
+
+const IND_KEYS = { 'w:left': 'left', 'w:right': 'right', 'w:firstLine': 'firstLine', 'w:hanging': 'hanging' } as const;
+const IND_ATTRS = ['w:left', 'w:right', 'w:firstLine', 'w:hanging'] as const;
+
+/** The nearest value of one indent attribute: the paragraph's own, else its style chain, else the defaults. */
+function indentAttr(pPr: Element | null, sheet: StyleSheet, id: string | null, attr: string): number {
+  const sources: (Element | null)[] = [pPr];
+  for (const style of sheet.chain(id)) sources.push(child(style, 'w:pPr'));
+  sources.push(sheet.defaultPPr);
+  for (const source of sources) {
+    if (source === null) continue;
+    const ind = child(source, 'w:ind');
+    const value = ind?.getAttribute(attr);
+    if (value !== null && value !== undefined) return Number(value);
+  }
+  return 0;
+}
+
+function jcOf(pPr: Element | null, sheet: StyleSheet, id: string | null): string {
+  const sources: (Element | null)[] = [pPr];
+  for (const style of sheet.chain(id)) sources.push(child(style, 'w:pPr'));
+  sources.push(sheet.defaultPPr);
+  for (const source of sources) {
+    if (source === null) continue;
+    const value = child(source, 'w:jc')?.getAttribute('w:val');
+    if (value !== null && value !== undefined) return value;
+  }
+  return 'left';
+}
+
+function spacingOf(pPr: Element | null, sheet: StyleSheet, id: string | null, attr: 'w:line' | 'w:after'): number {
+  const sources: (Element | null)[] = [pPr];
+  for (const style of sheet.chain(id)) sources.push(child(style, 'w:pPr'));
+  sources.push(sheet.defaultPPr);
+  for (const source of sources) {
+    if (source === null) continue;
+    const value = child(source, 'w:spacing')?.getAttribute(attr);
+    if (value !== null && value !== undefined) return Number(value);
+  }
+  return 0;
+}
+
+/** The run property of one attribute: the run's own rPr, else its paragraph style chain, else the defaults. */
+function runAttr(rPr: Element | null, pPr: Element | null, sheet: StyleSheet, id: string | null,
+  tag: 'w:rFonts' | 'w:sz', attr: string): string | null {
+  const own = rPr === null ? null : child(rPr, tag);
+  if (own?.getAttribute(attr) !== null && own?.getAttribute(attr) !== undefined) return own.getAttribute(attr);
+  for (const style of sheet.chain(id)) {
+    const found = child(style, 'w:rPr');
+    const value = found === null ? null : child(found, tag)?.getAttribute(attr);
+    if (value !== null && value !== undefined) return value;
+  }
+  const fallback = sheet.defaultRPr === null ? null : child(sheet.defaultRPr, tag)?.getAttribute(attr);
+  return fallback ?? null;
+}
+
+interface Para { readonly part: string; readonly p: Element; readonly pPr: Element | null; readonly styleId: string | null;
+  readonly jc: string; readonly ind: Resolved; readonly directInd: number }
+
+function paragraphsOf(part: string, xml: string, sheet: StyleSheet): Para[] {
+  const d = parse(xml);
+  return els(d, 'w:p').map((p) => {
+    const pPr = child(p, 'w:pPr');
+    const styleId = pPr === null ? null : child(pPr, 'w:pStyle')?.getAttribute('w:val') ?? sheet.defaultStyleId;
+    const ind: Resolved = {
+      left: indentAttr(pPr, sheet, styleId, 'w:left'), right: indentAttr(pPr, sheet, styleId, 'w:right'),
+      firstLine: indentAttr(pPr, sheet, styleId, 'w:firstLine'), hanging: indentAttr(pPr, sheet, styleId, 'w:hanging'),
+    };
+    return { part, p, pPr, styleId, jc: jcOf(pPr, sheet, styleId), ind,
+      directInd: pPr === null ? 0 : els(pPr, 'w:ind').length };
+  });
+}
+
+const labelOf = (document: string, pageSet: string, language: string, para: Para): string => {
+  const words = text(para.p).trim().replace(/\s+/g, ' ').slice(0, 70);
+  return `${document} / ${pageSet} / ${language} / ${para.part} / "${words}"`;
+};
+
+// The whole check for one document type on one page set in one language.
+async function checkDocument(document: DocTypeDefinition['id'], pageSet: PageSet, language: 'en' | 'hi'): Promise<void> {
+  const built = build(document, pageSet, language);
+  const { parts, template } = built;
+  const tag = `${document} / ${pageSet.name} / ${language}`;
+
+  // Every part comes back out of a real ZIP, byte for byte, and parses.
+  const bytes = writeDocx(parts, { zip: writeZipStore });
+  const noInflate = async (): Promise<Uint8Array | null> => null;   // every entry is stored, so none is inflated
+  const read = new Map<string, string>();
+  for (const [name, xml] of parts) {
+    const raw = await readZipEntry(bytes, name, noInflate);
+    expect(raw, `${tag}: ${name} is in the zip`).not.toBeNull();
+    const back = new TextDecoder().decode(raw as Uint8Array);
+    expect(back, `${tag}: ${name} comes back byte for byte`).toBe(xml);
+    parse(back);
+    read.set(name, back);
+  }
+
+  // No field is ever marked for update, and nothing is dirty: Word must open the file without a question.
+  const settings = read.get('word/settings.xml') ?? '';
+  expect(settings, `${tag}: settings never asks Word to update fields`).not.toContain('updateFields');
+  for (const [name, xml] of read) {
+    const d = parse(xml);
+    for (const el of [d.documentElement, ...Array.from(d.getElementsByTagName('*'))]) {
+      for (const attr of Array.from(el.attributes)) {
+        expect(attr.localName, `${tag}: ${name}: ${el.tagName} is not dirty`).not.toBe('dirty');
+      }
+    }
+  }
+
+  // No external relationship: every target is a part of this package.
+  for (const rels of ['_rels/.rels', 'word/_rels/document.xml.rels']) {
+    const xml = read.get(rels) ?? '';
+    for (const rel of els(parse(xml), 'Relationship')) {
+      const target = rel.getAttribute('Target') ?? '';
+      expect(rel.getAttribute('TargetMode'), `${tag}: ${rels} ${target} is not external`).not.toBe('External');
+      expect(target, `${tag}: ${rels} ${target} stays in the package`).not.toMatch(/^[a-z][a-z0-9+.-]*:/i);
+      expect(target.startsWith('/'), `${tag}: ${rels} ${target} stays in the package`).toBe(false);
+    }
+  }
+
+  // A field is PAGE, NUMPAGES, or PAGEREF to a bookmark this file really places.
+  const placed = new Set<string>();
+  for (const [name, xml] of read) {
+    if (!name.endsWith('.xml')) continue;
+    for (const start of els(parse(xml), 'w:bookmarkStart')) placed.add(start.getAttribute('w:name') ?? '');
+  }
+  for (const [name, xml] of read) {
+    if (!name.endsWith('.xml')) continue;
+    const d = parse(xml);
+    const instrs = [...els(d, 'w:fldSimple').map((f) => f.getAttribute('w:instr') ?? ''),
+      ...els(d, 'w:instrText').map((f) => f.textContent ?? '')];
+    for (const instr of instrs) {
+      const words = instr.trim().split(/\s+/);
+      const field = words[0] ?? '';
+      expect(['PAGE', 'NUMPAGES', 'PAGEREF'], `${tag}: ${name}: field "${instr}" is allowed`).toContain(field);
+      if (field === 'PAGEREF') {
+        expect(placed.has(words[1] ?? ''), `${tag}: ${name}: PAGEREF target "${words[1] ?? ''}" exists`).toBe(true);
+      }
+    }
+  }
+
+  // The page the set names: size, margins and the one section properties.
+  const doc = parse(read.get('word/document.xml') ?? '');
+  const sect = els(doc, 'w:sectPr');
+  expect(sect.length, `${tag}: one sectPr`).toBe(1);
+  const spec = template.paper.options.find((option) => option.size === built.paperSize);
+  expect(spec, `${tag}: the paper the set names`).toBeDefined();
+  const pgSz = child(sect[0] as Element, 'w:pgSz') as Element;
+  expect(Number(pgSz.getAttribute('w:w')), `${tag}: page width`).toBe(twips(spec?.widthMm ?? 0));
+  expect(Number(pgSz.getAttribute('w:h')), `${tag}: page height`).toBe(twips(spec?.heightMm ?? 0));
+  const pgMar = child(sect[0] as Element, 'w:pgMar') as Element;
+  const margin = template.margins;
+  for (const [name, mm] of [['w:top', margin.topMm], ['w:right', margin.rightMm], ['w:bottom', margin.bottomMm],
+    ['w:left', margin.leftMm], ['w:header', margin.headerMm], ['w:footer', margin.footerMm]] as const) {
+    expect(Number(pgMar.getAttribute(name)), `${tag}: margin ${name}`).toBe(twips(mm));
+  }
+  const textWidth = twips(spec?.widthMm ?? 0) - twips(margin.leftMm) - twips(margin.rightMm);
+
+  // Every paragraph, the way Word lays it out.
+  const sheet = styleSheet(read.get('word/styles.xml') ?? '');
+  const wantedIndent = twips(template.body.firstLineIndentMm);
+  const wantedLine = Math.round(template.body.lineSpacingMultiple * 240);
+  const wantedAfter = Math.round(template.body.spaceAfterPt * 20);
+  const bodySize = halfPoints(template.body.fontSizePt);
+  const headingSize = halfPoints(template.headings.fontSizePt);
+
+  const paragraphs = [
+    ...paragraphsOf('word/document.xml', read.get('word/document.xml') ?? '', sheet),
+    ...(read.has('word/header1.xml')
+      ? paragraphsOf('word/header1.xml', read.get('word/header1.xml') as string, sheet) : []),
+    ...(read.has('word/footer1.xml')
+      ? paragraphsOf('word/footer1.xml', read.get('word/footer1.xml') as string, sheet) : []),
+  ];
+
+  for (const para of paragraphs) {
+    const where = labelOf(document, pageSet.name, language, para);
+    // A centred or right-aligned paragraph states no indent of any kind.
+    if (para.jc === 'center' || para.jc === 'right') {
+      for (const attr of IND_ATTRS) {
+        expect(para.ind[IND_KEYS[attr]], `${where}: ${attr} is zero`).toBe(0);
+      }
+    }
+    // A header or footer line stands at the margin.
+    if (para.part === 'word/header1.xml' || para.part === 'word/footer1.xml') {
+      for (const value of Object.values(para.ind)) expect(value, `${where}: no header or footer indent`).toBe(0);
+    }
+    if (inTable(para.p)) {
+      // A cell paragraph: the body font and size, no indent, and the single spacing the cell style states.
+      for (const run of els(para.p, 'w:r')) {
+        const rPr = child(run, 'w:rPr');
+        expect(runAttr(rPr, para.pPr, sheet, para.styleId, 'w:rFonts', 'w:ascii'), `${where}: cell font`)
+          .toBe(template.body.fontFamily);
+        expect(runAttr(rPr, para.pPr, sheet, para.styleId, 'w:sz', 'w:val'), `${where}: cell size`)
+          .toBe(String(bodySize));
+      }
+      for (const value of Object.values(para.ind)) expect(value, `${where}: no cell indent`).toBe(0);
+      continue;
+    }
+    // A body paragraph: exactly the indent the set names, stated once, and the set's spacing and font.
+    const heading = para.styleId === 'Heading';
+    if (!heading) {
+      // A header or footer line is not a body paragraph: it takes no indent at all, which is checked above.
+      if (para.part === 'word/document.xml') {
+        // A paragraph that carries text states its indent exactly once; a bare break paragraph states none.
+        expect(para.directInd, `${where}: the indent is written once`)
+          .toBe(text(para.p).trim() === '' ? 0 : 1);
+        if (para.jc === 'left' || para.jc === 'both') {
+          expect(para.ind.firstLine, `${where}: first-line indent ${para.ind.firstLine} is not ${wantedIndent}`)
+            .toBe(wantedIndent);
+          expect(para.ind.left + para.ind.right + para.ind.hanging, `${where}: no other indent`).toBe(0);
+        }
+      }
+      expect(spacingOf(para.pPr, sheet, para.styleId, 'w:line'), `${where}: line spacing`)
+        .toBe(wantedLine);
+      expect(spacingOf(para.pPr, sheet, para.styleId, 'w:after'), `${where}: space after`)
+        .toBe(wantedAfter);
+    } else {
+      expect(spacingOf(para.pPr, sheet, para.styleId, 'w:line'), `${where}: heading line spacing`)
+        .toBe(wantedLine);
+      expect(spacingOf(para.pPr, sheet, para.styleId, 'w:after'), `${where}: heading space after`)
+        .toBe(wantedAfter);
+    }
+    for (const run of els(para.p, 'w:r')) {
+      const rPr = child(run, 'w:rPr');
+      expect(runAttr(rPr, para.pPr, sheet, para.styleId, 'w:rFonts', 'w:ascii'), `${where}: font`)
+        .toBe(template.body.fontFamily);
+      expect(runAttr(rPr, para.pPr, sheet, para.styleId, 'w:rFonts', 'w:hAnsi'), `${where}: hAnsi font`)
+        .toBe(template.body.fontFamily);
+      expect(runAttr(rPr, para.pPr, sheet, para.styleId, 'w:sz', 'w:val'), `${where}: size`)
+        .toBe(String(heading ? headingSize : bodySize));
+      if (language === 'hi') {
+        expect(runAttr(rPr, para.pPr, sheet, para.styleId, 'w:rFonts', 'w:cs'), `${where}: Devanagari font`)
+          .toBe('Mangal');
+      }
+    }
+  }
+
+  // Every table starts at the margin and stays inside the text width.
+  for (const table of els(doc, 'w:tbl')) {
+    const tableAt = text(table).trim().replace(/\s+/g, ' ').slice(0, 45);
+    const where = `${document} / ${pageSet.name} / ${language} / table "${tableAt}"`;
+    const tblPr = child(table, 'w:tblPr') as Element;
+    const tblW = child(tblPr, 'w:tblW') as Element;
+    const stated = Number(tblW.getAttribute('w:w'));
+    const pct = Number(tblW.getAttribute('w:type') === 'pct' ? (stated / 5000) * textWidth : stated);
+    expect(pct, `${where}: width ${pct} twips is not wider than ${textWidth}`).toBeLessThanOrEqual(textWidth);
+    const grid = els(table, 'w:gridCol').reduce((sum, col) => sum + Number(col.getAttribute('w:w')), 0);
+    expect(grid, `${where}: grid ${grid} twips is not wider than ${textWidth}`).toBeLessThanOrEqual(textWidth);
+    const ind = child(tblPr, 'w:tblInd');
+    expect(Number(ind?.getAttribute('w:w') ?? 0), `${where}: starts at the margin`).toBe(0);
+  }
+}
+
+// The stored zip reader is async; the check awaits it part by part.
+
+describe('the downloaded layout, over every document type and page set', () => {
+  for (const pageSet of PAGE_SETS) {
+    for (const language of LANGUAGES) {
+      it(`opens without a question and lays every document on "${pageSet.name}" in ${language === 'hi' ? 'Hindi' : 'English'}`,
+        async () => {
+          for (const definition of ALL_DEFINITIONS) {
+            // The real ZIP is opened inside checkDocument; every failure there names document, set and paragraph.
+            await checkDocument(definition.id, pageSet, language);
+          }
+        }, 120_000);
+    }
+  }
+});

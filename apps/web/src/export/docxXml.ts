@@ -74,7 +74,6 @@ interface Ctx {
   readonly bookmarks: ReadonlySet<string>;   // the bookmark names the body places, so a page field always has a target
   readonly textWidth: number;                // page width less the margins, in twips; 0 when the template names no paper
   nextBookmarkId: number;
-  hasPageRef: boolean;
 }
 
 const allowsBold = (t: CourtTemplateV1, use: DocRun['use']): boolean =>
@@ -113,6 +112,13 @@ function bodySpacing(t: CourtTemplateV1): string {
   return `<w:spacing${attr('w:after', after)}${attr('w:line', line)} w:lineRule="auto"/>`;
 }
 
+// A centred or right-aligned paragraph takes no first-line indent: the body style would bring one back in, so the
+// paragraph states zero outright. Every other paragraph takes the body indent the page set names.
+const paragraphIndent = (p: DocParagraph, t: CourtTemplateV1): string =>
+  (p.kind === 'paragraph' && (p.align === 'center' || p.align === 'right')
+    ? `<w:ind${attr('w:firstLine', 0)}/>`
+    : p.kind === 'heading' ? '' : `<w:ind${attr('w:firstLine', twips(t.body.firstLineIndentMm))}/>`);
+
 // pPr children in schema order: pStyle, keepNext, pageBreakBefore, spacing, ind, jc, sectPr. The section break a
 // section ends with lives in the last paragraph of that section, so it is passed in here as that paragraph's sectPr.
 function paragraphXml(p: DocParagraph, ctx: Ctx, pageBreakBefore: boolean, sect: string = ''): string {
@@ -121,7 +127,7 @@ function paragraphXml(p: DocParagraph, ctx: Ctx, pageBreakBefore: boolean, sect:
     + (p.keepWithNext ? '<w:keepNext/>' : '')
     + (pageBreakBefore ? '<w:pageBreakBefore/>' : '')
     + bodySpacing(ctx.t)
-    + (heading ? '' : `<w:ind${attr('w:firstLine', twips(ctx.t.body.firstLineIndentMm))}/>`)
+    + paragraphIndent(p, ctx.t)
     + `<w:jc${attr('w:val', just(p.align))}/>`
     + sect;
 
@@ -148,8 +154,8 @@ function cellXml(cell: DocCell, align: BlockAlign, widthPct: number, ctx: Ctx): 
     // make Word show an error in the index, and a guessed number would be worse.
     content = '';
   } else if ('pageRef' in value) {
-    ctx.hasPageRef = true;
-    // The field carries a blank result, never a number and never error text; Word fills the page in on open.
+    // The field carries a blank result, never a number and never error text. Word does not fill it in on open (the
+    // file never sets w:updateFields): the advocate fills it with Ctrl+A and then F9 after the last change.
     content = `<w:fldSimple w:instr=" PAGEREF ${escapeXml(value.pageRef)} \\h ">`
       + '<w:r><w:t xml:space="preserve"> </w:t></w:r></w:fldSimple>';
   } else {
@@ -206,13 +212,15 @@ const isHeaderPlace = (place: PageNumberPlace): boolean => place.startsWith('hea
 const placeAlign = (place: PageNumberPlace): BlockAlign =>
   (place.endsWith('left') ? 'left' : place.endsWith('right') ? 'right' : 'center');
 
+// A header or footer line takes the body style's font and size, but no indent: the line stands at the margin, so it
+// states the zero the body style would otherwise bring in.
 function linesXml(lines: readonly string[], align: BlockAlign): string {
-  return lines.map((line) => `<w:p><w:pPr><w:jc${attr('w:val', just(align))}/></w:pPr>`
+  return lines.map((line) => `<w:p><w:pPr><w:ind${attr('w:firstLine', 0)}/><w:jc${attr('w:val', just(align))}/></w:pPr>`
     + `${textRun(line, false, false)}</w:p>`).join('');
 }
 
 function pageFieldXml(place: PageNumberPlace): string {
-  return `<w:p><w:pPr><w:jc${attr('w:val', placeAlign(place))}/></w:pPr>`
+  return `<w:p><w:pPr><w:ind${attr('w:firstLine', 0)}/><w:jc${attr('w:val', placeAlign(place))}/></w:pPr>`
     + '<w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p>';
 }
 
@@ -316,10 +324,12 @@ function stylesXml(t: CourtTemplateV1, language: DraftLanguageSettings | null): 
   return `${XML_DECL}<w:styles xmlns:w="${W_NS}">${defaults}${body}${heading}${cell}</w:styles>`;
 }
 
-function settingsXml(updateFields: boolean): string {
-  const update = updateFields ? '<w:updateFields w:val="true"/>' : '';
+// Word asks "This document contains fields that may refer to other files. Do you want to update the fields?" whenever
+// settings carries w:updateFields. It is never written: the page fields keep their blank stored result, and the
+// advocate fills them with Ctrl+A and then F9 when the draft is final. No field is marked dirty either.
+function settingsXml(): string {
   // Without this setting Word stretches a justified line that ends in a line break across the page.
-  return `${XML_DECL}<w:settings xmlns:w="${W_NS}">${update}<w:compat><w:doNotExpandShiftReturn/></w:compat></w:settings>`;
+  return `${XML_DECL}<w:settings xmlns:w="${W_NS}"><w:compat><w:doNotExpandShiftReturn/></w:compat></w:settings>`;
 }
 
 function contentTypesXml(headers: readonly string[], footers: readonly string[], custom: boolean): string {
@@ -382,7 +392,7 @@ function buildDocxPartsFor(doc: CaseDocument, t: CourtTemplateV1,
   }
   const spec = paperSpec(doc, t);
   const textWidth = spec === null ? 0 : twips(spec.widthMm) - twips(t.margins.leftMm) - twips(t.margins.rightMm);
-  const ctx: Ctx = { t, bookmarks: placed, textWidth, nextBookmarkId: 1, hasPageRef: false };
+  const ctx: Ctx = { t, bookmarks: placed, textWidth, nextBookmarkId: 1 };
 
   // The index part, wherever it stands: a run of sections the document marks as the index. A template can ask that its
   // pages carry no page number, and Word prints a run of pages without a number only by making that run a section of
@@ -508,7 +518,7 @@ function buildDocxPartsFor(doc: CaseDocument, t: CourtTemplateV1,
   parts.set('_rels/.rels', rootRelsXml(carriesCustom));
   parts.set('word/document.xml', documentXml);
   parts.set('word/styles.xml', stylesXml(t, language));
-  parts.set('word/settings.xml', settingsXml(ctx.hasPageRef));
+  parts.set('word/settings.xml', settingsXml());
   parts.set('word/_rels/document.xml.rels', documentRelsXml(rels));
   if (headerPart) parts.set('word/header1.xml', headerPartXml(t));
   if (footerPart) parts.set('word/footer1.xml', footerPartXml(t));

@@ -11,6 +11,7 @@ import type { DownloadGate } from '@arzi/core/citations';
 import type * as E from '@arzi/core/export';
 import type { CourtTemplateV1, DefectCheck } from '@arzi/core/courtFormat';
 import { checkAnnexures } from '@arzi/core/annexures';
+import { definitionFor, printsIndex } from '@arzi/core/buildDocument';
 import { loadCatalogue, resolveTemplate, unconfirmedPaths } from '@arzi/core/courtTemplate';
 import { applyPageValues } from '@arzi/core/pageSettings';
 import { languageSettingsFor } from '@arzi/core/draftLanguage';
@@ -182,9 +183,12 @@ export const useExport = (o: ExportOptions): ExportState => {
     return item === undefined || item.status === 'pass' ? '' : message(id);
   }, [gate, message]);
 
-  const indexNote = printed === null
-    ? t('workspace.export.index_blank')
-    : printed.index.pageSource === 'field' ? message('index_pages_by_field') : t('workspace.export.index_blank');
+  // A page field is printed only where this file really carries an index, and only a field index leaves its page
+  // column for the advocate to fill in Word. Any other file prints the blank index line.
+  const indexNote = printed !== null && printsIndex(definitionFor(documentId), printed)
+    && printed.index.pageSource === 'field'
+    ? message('index_pages_by_field')
+    : t('workspace.export.index_blank');
 
   const today: IsoDate = now().slice(0, 10);
   const fileNamePreview = exportFileName(title, documentId, today);

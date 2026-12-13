@@ -103,7 +103,7 @@
         <w:pStyle w:val="Body"/>
         <w:pageBreakBefore/>
         <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
-        <w:ind w:firstLine="720"/>
+        <w:ind w:firstLine="0"/>
         <w:jc w:val="center"/>
       </w:pPr>
       <w:bookmarkStart w:id="1" w:name="stay_title_start"/>
@@ -118,7 +118,7 @@
       <w:pPr>
         <w:pStyle w:val="Body"/>
         <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
-        <w:ind w:firstLine="720"/>
+        <w:ind w:firstLine="0"/>
         <w:jc w:val="center"/>
       </w:pPr>
       <w:r>
@@ -131,7 +131,7 @@
       <w:pPr>
         <w:pStyle w:val="Body"/>
         <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
-        <w:ind w:firstLine="720"/>
+        <w:ind w:firstLine="0"/>
         <w:jc w:val="center"/>
       </w:pPr>
       <w:r>
@@ -144,7 +144,7 @@
       <w:pPr>
         <w:pStyle w:val="Body"/>
         <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
-        <w:ind w:firstLine="720"/>
+        <w:ind w:firstLine="0"/>
         <w:jc w:val="center"/>
       </w:pPr>
       <w:r>
@@ -157,7 +157,7 @@
       <w:pPr>
         <w:pStyle w:val="Body"/>
         <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
-        <w:ind w:firstLine="720"/>
+        <w:ind w:firstLine="0"/>
         <w:jc w:val="center"/>
       </w:pPr>
       <w:r>
@@ -183,7 +183,7 @@
       <w:pPr>
         <w:pStyle w:val="Body"/>
         <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
-        <w:ind w:firstLine="720"/>
+        <w:ind w:firstLine="0"/>
         <w:jc w:val="right"/>
       </w:pPr>
       <w:r>
@@ -196,7 +196,7 @@
       <w:pPr>
         <w:pStyle w:val="Body"/>
         <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
-        <w:ind w:firstLine="720"/>
+        <w:ind w:firstLine="0"/>
         <w:jc w:val="center"/>
       </w:pPr>
       <w:r>
@@ -222,7 +222,7 @@
       <w:pPr>
         <w:pStyle w:val="Body"/>
         <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
-        <w:ind w:firstLine="720"/>
+        <w:ind w:firstLine="0"/>
         <w:jc w:val="right"/>
       </w:pPr>
       <w:r>
@@ -235,7 +235,7 @@
       <w:pPr>
         <w:pStyle w:val="Body"/>
         <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
-        <w:ind w:firstLine="720"/>
+        <w:ind w:firstLine="0"/>
         <w:jc w:val="right"/>
       </w:pPr>
       <w:bookmarkStart w:id="2" w:name="advocate_block_start"/>
@@ -250,7 +250,7 @@
       <w:pPr>
         <w:pStyle w:val="Body"/>
         <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
-        <w:ind w:firstLine="720"/>
+        <w:ind w:firstLine="0"/>
         <w:jc w:val="right"/>
       </w:pPr>
       <w:r>
@@ -263,7 +263,7 @@
       <w:pPr>
         <w:pStyle w:val="Body"/>
         <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
-        <w:ind w:firstLine="720"/>
+        <w:ind w:firstLine="0"/>
         <w:jc w:val="right"/>
       </w:pPr>
       <w:r>
@@ -276,7 +276,7 @@
       <w:pPr>
         <w:pStyle w:val="Body"/>
         <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
-        <w:ind w:firstLine="720"/>
+        <w:ind w:firstLine="0"/>
         <w:jc w:val="right"/>
       </w:pPr>
       <w:r>
@@ -289,7 +289,7 @@
       <w:pPr>
         <w:pStyle w:val="Body"/>
         <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
-        <w:ind w:firstLine="720"/>
+        <w:ind w:firstLine="0"/>
         <w:jc w:val="right"/>
       </w:pPr>
       <w:r>
