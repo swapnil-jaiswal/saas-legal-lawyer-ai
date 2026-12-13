@@ -720,12 +720,26 @@ describe('buildDocxParts: the signature block is kept on one page', () => {
   });
 
   it('does not force a block surely longer than the text height of one page', () => {
-    // Fourteen lines of three hundred characters take about 20000 twips at the low estimate: surely more than the
-    // 13380 of the A4 text frame, so the block is left to break where the page ends.
-    const long = Array.from({ length: 14 }, (_, at) => `Mirel Tandakar line ${at + 1} ` + 'and '.repeat(74));
+    // Ninety paragraphs, each at least one line of type, are surely more than the 13380 twips of the A4 text frame, so
+    // the block is left to break where the page ends.
+    const long = Array.from({ length: 90 }, (_, at) => `Mirel Tandakar line ${at + 1}`);
     const flags = flagsOf(withClosingLines(long));
     expect(flags.filter((f) => has(f, 'w:keepLines'))).toEqual([]);
     expect(flags.filter((f) => has(f, 'w:widowControl'))).toEqual([]);
+  });
+
+  it('keeps the block whatever its font, for the width of its letters is not guessed', () => {
+    // The page of the last review: 190 x 150 mm, side margins of 54 mm, a narrow font of 24 pt and 25 pt after each
+    // line. Five lines fit the page although a guess at the width of the long name made it two lines.
+    const narrow = template({
+      paper: { options: [{ size: 'A4', widthMm: 190, heightMm: 150 }], defaultSize: 'A4' },
+      margins: { topMm: 25, bottomMm: 25, leftMm: 54, rightMm: 54, headerMm: 10, footerMm: 10 },
+      body: { fontFamily: 'Quillface Narrow', fontSizePt: 24, lineSpacingMultiple: 1, spaceAfterPt: 25,
+        firstLineIndentMm: 0, alignment: 'left' },
+    });
+    const flags = flagsIn(withClosingLines(['Lilli Hill III Lilli Hill III Lilli', 'Enrolment 41', 'Petitioners',
+      'Place: Made-up city', 'Date: 01-02-2099']), narrow);
+    expect(flags.filter((f) => has(f, 'w:keepLines')).length).toBe(5);
   });
 
   it('keeps a five-line block on a paper 190 mm by 150 mm', () => {

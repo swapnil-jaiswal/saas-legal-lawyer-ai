@@ -61,6 +61,8 @@ An index in Word can carry page numbers in two ways, and the template decides wh
 - A page column that you fill in Word. Then the "Index" panel says "The page column of the index is empty when the file opens. Press Ctrl+A and then F9 in Word to fill it in after the last change.".
 - A page column that is left blank. Then it says "The index leaves the page column blank, so nothing has to be updated in Word.".
 
+A file without an index or without a page column says nothing about it.
+
 In the first case, open the file in Microsoft Word and update every field before you print or file.
 
 1. Press Ctrl and A together, so everything is selected.
