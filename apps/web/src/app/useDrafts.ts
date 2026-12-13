@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DeviceId, DraftMeta, DraftRecord, IsoDateTime, PaperSize } from '@arzi/core/types';
 import { bumpVersion } from '@arzi/core/drafts';
+import { emptyMatter } from '@arzi/core/matterOps';
 import type { DocTypeId } from '@arzi/core/doctype';
 import type { DraftStore, MetaPatch, StartSync, SyncSession, SyncSnapshot } from '../contract';
 
@@ -30,6 +31,9 @@ const FIELD_LABELS: Record<keyof MetaPatch, string> = {
 };
 
 /** A change that could not be saved, written out so the advocate can copy it. */
+export interface NewDraftInput { title: string; paperSize: PaperSize; docType?: DocTypeId;
+  draftLanguage?: 'en' | 'hi'; draftNumerals?: 'latin' | 'devanagari' }
+
 export interface UnsavedChange {
   /** The field the change was made in. */
   label: string;
@@ -80,7 +84,7 @@ export interface DraftsApi {
   retry(): void;
   reload(): Promise<void>;
   isOpen(store: DraftStore): boolean;
-  createDraft(input: { title: string; paperSize: PaperSize; docType?: DocTypeId }): Promise<void>;
+  createDraft(input: NewDraftInput): Promise<void>;
   updateMeta(id: string, patch: MetaPatch): Promise<void>;
   removeDraft(id: string): Promise<void>;
   connectDrive(): void;
@@ -220,7 +224,7 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
   }, [reload]);
 
   const createDraft = useCallback(
-    async (input: { title: string; paperSize: PaperSize; docType?: DocTypeId }): Promise<void> => {
+    async (input: NewDraftInput): Promise<void> => {
       const current = accountRef.current;
       if (current === null) return;
 
@@ -245,7 +249,12 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
 
       try {
         // A new draft has no earlier version, so put is the only writer it needs.
-        await current.store.put({ schemaVersion: 1, meta, body: {} });
+        // A draft made in Hindi holds its language and numerals from its first save: no other device and no later change
+        // of the settings decides them. An English draft is stored exactly as version 1 stored it.
+        const body: Record<string, unknown> = input.draftLanguage !== 'hi' ? {}
+          : { ...emptyMatter(), ...(input.docType === undefined ? {} : { docTypeId: input.docType }),
+            draftLanguage: 'hi', draftNumerals: input.draftNumerals ?? 'latin' };
+        await current.store.put({ schemaVersion: 1, meta, body });
       } catch {
         if (accountRef.current?.generation === current.generation) setNotice(NEW_DRAFT_LOST);
         return;

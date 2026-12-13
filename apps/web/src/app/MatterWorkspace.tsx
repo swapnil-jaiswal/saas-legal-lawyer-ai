@@ -113,11 +113,6 @@ export interface MatterWorkspaceProps {
    * at once, without closing and reopening the draft. Absent: the language this browser kept when the draft opened.
    */
   uiLang?: UiLang;
-  /**
-   * What a draft made now starts as. It is written into a draft whose body is still empty, once; a draft that holds a
-   * body keeps the language and the numerals it was made with, so a later change of the settings never reaches it.
-   */
-  newDraft?: { draftLanguage: 'en' | 'hi'; draftNumerals: 'latin' | 'devanagari' };
 }
 
 const TABS: readonly { id: WorkspaceTab; label: string }[] = [
@@ -521,21 +516,6 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     if (binding.token() === null) return;
     editMatter.current((current) => (current.docTypeId === undefined ? { ...current, docTypeId: chosenType } : current));
   }, [typePending, chosenType, binding]);
-
-  // The draft language and the numerals chosen when this draft was made are written into it once, while its body is
-  // still empty. A draft that already holds a body keeps the language and the numerals it was made with, so a change
-  // of the settings afterwards never reaches it and never changes the file it prints.
-  const newLang = p.newDraft?.draftLanguage;
-  const newNumerals = p.newDraft?.draftNumerals;
-  const emptyBody = useRef(Object.keys(initial.body).length === 0);
-  const languagePending = emptyBody.current && newLang !== undefined && newNumerals !== undefined
-    && matter.draftLanguage === undefined;
-  useEffect(() => {
-    if (!languagePending || newLang === undefined || newNumerals === undefined) return;
-    if (binding.token() === null) return;
-    editMatter.current((current) => (current.draftLanguage !== undefined ? current
-      : { ...current, draftLanguage: newLang, draftNumerals: newNumerals }));
-  }, [languagePending, newLang, newNumerals, binding]);
 
   // The drafting hook reads passage text from the authorities hook and the authorities hook
   // needs none of the drafting state, so a ref carries the lookup without a second fetch.

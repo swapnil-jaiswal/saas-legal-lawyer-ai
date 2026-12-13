@@ -562,7 +562,6 @@ export function App(p: AppProps) {
         newId={newId}
         onRelayCall={refreshMe}
         uiLang={uiLang}
-        newDraft={{ draftLanguage, draftNumerals: devanagariNumerals ? 'devanagari' : 'latin' }}
         onClose={() => {
           drafts.open(null);
           void reload();
@@ -600,7 +599,9 @@ export function App(p: AppProps) {
       <section aria-labelledby="drafts-heading">
         <h1 id="drafts-heading" className="view-heading">{t('nav.drafts')}</h1>
         <NewDraftForm
-          onCreate={drafts.createDraft}
+          // A new draft takes the language and the numerals chosen at this moment, and keeps them from then on.
+          onCreate={(input) => drafts.createDraft({ ...input, draftLanguage,
+            draftNumerals: devanagariNumerals ? 'devanagari' : 'latin' })}
           docTypeChoices={DOC_TYPE_CHOICES}
           defaultDocType={DOC_TYPE_CHOICES[0]?.id}
           t={t}

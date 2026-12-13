@@ -56,8 +56,7 @@ const modelFetch = (text: string) => {
 
 let idn = 0;
 interface MountOptions { store: ReturnType<typeof fakeStore>['store']; fetchImpl: typeof fetch; templates?: CourtTemplate[];
-  token?: string | null; accountKey?: string; onClose?: () => void; uiLang?: UiLang;
-  newDraft?: { draftLanguage: 'en' | 'hi'; draftNumerals: 'latin' | 'devanagari' } }
+  token?: string | null; accountKey?: string; onClose?: () => void; uiLang?: UiLang; }
 const view = (o: MountOptions) =>
   (
     <MatterWorkspace
@@ -74,7 +73,6 @@ const view = (o: MountOptions) =>
       onRelayCall={() => undefined}
       onClose={o.onClose ?? (() => undefined)}
       uiLang={o.uiLang}
-      newDraft={o.newDraft}
     />
   );
 const mount = (o: MountOptions) => render(view(o));
@@ -427,30 +425,15 @@ describe('a record that names its type only in its body', () => {
   });
 });
 
-describe('the language and the numerals a draft is made with', () => {
-  const hiDraft = { draftLanguage: 'hi', draftNumerals: 'devanagari' } as const;
-
-  it('are written into a draft that has never been saved, so a new draft takes them', async () => {
-    const { store, rows } = fakeStore([record({ id: 'd1', title: 'Invented notice', docType: NOTICE }, {})]);
-    mount({ store, fetchImpl: modelFetch('unused').impl, newDraft: hiDraft });
-    await tick(50);
-    await flushEdits();
+describe('a draft of an unknown type with nothing in it yet', () => {
+  it('is never written to, not even when it closes', async () => {
+    const { store, rows } = fakeStore([record({ id: 'd1', title: 'Invented later filing', docType: UNKNOWN }, {})]);
+    const view = mount({ store, fetchImpl: modelFetch('unused').impl });
+    await tick(600);
+    view.unmount();
     await settle();
-    const body = bodyOf(rows) ?? {};
-    expect(body.draftLanguage).toBe('hi');
-    expect(body.draftNumerals).toBe('devanagari');
-  });
-
-  it('never reach a draft that already holds a body, however the settings move', async () => {
-    const stored = matter({ bareFacts: 'Typed before the settings changed.' });
-    const { store, rows } = fakeStore([record({ id: 'd1', title: 'Invented notice', docType: NOTICE }, stored)]);
-    mount({ store, fetchImpl: modelFetch('unused').impl, newDraft: hiDraft });
-    await tick(50);
-    await flushEdits();
-    await settle();
-    // An existing draft keeps the language and the numerals it was made with: the settings never reach it.
-    expect(bodyOf(rows)).not.toHaveProperty('draftLanguage');
-    expect(bodyOf(rows)).not.toHaveProperty('draftNumerals');
+    expect(store.replaceIf).not.toHaveBeenCalled();
+    expect(bodyOf(rows)).toEqual({});
   });
 });
 

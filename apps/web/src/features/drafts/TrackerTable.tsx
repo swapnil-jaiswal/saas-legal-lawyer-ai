@@ -76,7 +76,8 @@ export const TrackerTable = ({ t, rows, today, onOpen }: TrackerTableProps) => {
   if (rows.length === 0) return <p style={emptyStyle}>{t('tracker.no_drafts')}</p>;
 
   return (
-    <div style={wrapperStyle}>
+    // Focusable, so a keyboard can scroll the columns that do not fit on a phone.
+    <div style={wrapperStyle} role="region" aria-label={t('nav.drafts')} tabIndex={0}>
       <table style={tableStyle}>
         <thead>
           <tr>
