@@ -1,8 +1,9 @@
 // F152D: a paragraph the amount check KEEPS while it doubts a figure in it. The kept paragraph and the question it
 // carries have to reach the three places the advocate meets them: the question list, the section card of the section
-// it belongs to, and the checks before the download. The question is an open question of its own origin
-// ('grounding_check'), so the list shows it like any other open question, the card still prints the paragraph it stands
-// beside, and the download checks are untouched by a question of any kind.
+// it belongs to, and the checks before the download. The question carries the origin 'grounding', which every version
+// of the parser knows (F152E: 1.5.1 refuses an origin it does not know), so the list shows it like any other open
+// question, the card still prints the paragraph it stands beside, and the download checks are untouched by a question
+// of any kind.
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -19,7 +20,7 @@ const KEPT = 'The compensation of 5 lakh was awarded by the tribunal.';
 const ASKED = 'This paragraph says 5 lakh. Your facts do not show this figure. Please check it.';
 
 const question = (status: Question['status'] = 'open'): Question =>
-  ({ id: 'q-1', origin: 'grounding_check', sectionId: 'facts', text: ASKED, factKey: null, status,
+  ({ id: 'q-1', origin: 'grounding', sectionId: 'facts', text: ASKED, factKey: null, status,
     answer: status === 'answered' ? 'The compensation was 5 lakh.' : null, createdAt: AT,
     answeredAt: status === 'answered' ? AT : null });
 

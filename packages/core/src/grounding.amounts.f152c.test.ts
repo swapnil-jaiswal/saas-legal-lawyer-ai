@@ -37,9 +37,10 @@ const run = (text: string, fact: string): GroundingResult =>
     ctx(new Map([['f1', fact]])));
 
 const reasons = (result: GroundingResult): string[] => result.dropped.map((entry) => entry.reason);
-// The one question a kept paragraph carries when its doubtful figure is in no text it stands on.
+// The one question a kept paragraph carries when its doubtful figure is in no text it stands on. Its origin is
+// 'grounding', as the question beside a left-out paragraph is, so its words are what tell the two apart.
 const checks = (result: GroundingResult): string[] =>
-  result.questions.filter((entry) => entry.origin === 'grounding_check').map((entry) => entry.text);
+  result.questions.filter((entry) => entry.text.startsWith('This paragraph says')).map((entry) => entry.text);
 
 // One sum and one date. A paragraph that states no sum must keep every word beside them.
 const MONEY_FACT = 'The fee of Rs 1,20,000 was paid on 4 April 2031.';

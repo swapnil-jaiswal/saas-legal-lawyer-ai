@@ -316,7 +316,7 @@ const parseQuestions = (value: unknown, errors: string[]): Question[] => {
     questions.push({
       id,
       origin: readEnum(raw.origin, `${at}.origin`,
-        ['model', 'grounding', 'grounding_check', 'extraction', 'citation', 'contradiction'] as const, errors, 'model'),
+        ['model', 'grounding', 'extraction', 'citation', 'contradiction'] as const, errors, 'model'),
       sectionId,
       text: readText(raw.text, `${at}.text`, errors),
       factKey: raw.factKey === undefined || raw.factKey === null

@@ -4,6 +4,22 @@ import type { Question } from '@arzi/core/matter';
 import type { QuestionsPanelProps } from '../../contract';
 import { contradictionIn } from '../../i18n/contradictions';
 import { useT } from '../../i18n/language';
+import type { T } from '../../contractNext';
+
+// The amount check's question beside a KEPT paragraph is built by grounding.ts in the words of the catalogue
+// (sections.doubtful_amount_one and sections.doubtful_amount_many), with the advocate's own figures placed in. Read
+// back here, the figures stay exactly as they were typed and the sentence around them is read in the screen's
+// language, so a Hindi screen asks the question in Hindi. A question of any other kind reads as it was stored.
+const DOUBTFUL_ONE = /^This paragraph says (.+)\. Your facts do not show this figure\. Please check it\.$/;
+const DOUBTFUL_MANY = /^This paragraph says (.+)\. Your facts do not show these figures\. Please check it\.$/;
+
+const questionWords = (t: T, text: string): string => {
+  const one = DOUBTFUL_ONE.exec(text);
+  if (one !== null) return t('sections.doubtful_amount_one', { figure: one[1] ?? '' });
+  const many = DOUBTFUL_MANY.exec(text);
+  if (many !== null) return t('sections.doubtful_amount_many', { figures: many[1] ?? '' });
+  return text;
+};
 
 const listStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, maxWidth: '100%' };
 
@@ -79,7 +95,7 @@ const OpenQuestion = ({
 
   return (
     <li style={cardStyle}>
-      <p style={textStyle}>{question.text}</p>
+      <p style={textStyle}>{questionWords(t, question.text)}</p>
       <label style={labelStyle} htmlFor={`${fieldId}-answer`}>
         {t('interview.answer')}
       </label>
@@ -115,7 +131,7 @@ const AnsweredItem = ({ question }: { question: Question }) => {
   const t = useT();
   return (
     <li style={cardStyle}>
-      <p style={textStyle}>{question.text}</p>
+      <p style={textStyle}>{questionWords(t, question.text)}</p>
       {question.answer ? <p style={smallTextStyle}>{t('interview.answer_of', { answer: question.answer })}</p> : null}
     </li>
   );

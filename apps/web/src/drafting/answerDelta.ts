@@ -41,6 +41,31 @@ const added = <T extends { id: string }>(before: readonly T[], after: readonly T
   return after.filter((row) => !known.has(row.id));
 };
 
+/**
+ * The words of a question, as one key: the section it stands in and its text, with white space made one space. A
+ * question the matter already holds is the same question, whether it is open, answered or dismissed.
+ */
+const questionKey = (question: Question): string =>
+  `${question.sectionId ?? ''}\u0000${question.text.replace(/\s+/g, ' ').trim()}`;
+
+/**
+ * The answer's questions that the newest body does not already hold, by id and by the question itself: the same
+ * question for the same section is asked once, so a new draft that doubts the same figure does not add a second copy
+ * of a question the advocate already answered, and two identical questions of one answer land as one.
+ */
+const freshQuestions = (before: readonly Question[], after: readonly Question[]): Question[] => {
+  const seen = new Set(before.map(questionKey));
+  const kept: Question[] = [];
+  for (const question of after) {
+    if (before.some((row) => row.id === question.id)) continue;
+    const key = questionKey(question);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    kept.push(question);
+  }
+  return kept;
+};
+
 /** The extraction answer's new facts, chronology entries and questions. */
 export const extractDelta = (sent: MatterBodyV1, answer: MatterBodyV1): AnswerDelta => ({
   kind: 'extract',
@@ -126,8 +151,7 @@ export const withSectionAnswer = (current: MatterBodyV1, sent: MatterBodyV1, ans
   // are still worth keeping, once each.
   if (adding === null || adding.kind !== 'section' || incoming === undefined
     || !incoming.paragraphs.some((paragraph) => hasWording(paragraph.text))) {
-    const kept = added(sent.questions, answer.questions)
-      .filter((question) => !current.questions.some((row) => row.id === question.id));
+    const kept = freshQuestions(current.questions, added(sent.questions, answer.questions));
     return kept.length === 0 ? null : { ...current, questions: [...current.questions, ...kept] };
   }
 
@@ -135,7 +159,7 @@ export const withSectionAnswer = (current: MatterBodyV1, sent: MatterBodyV1, ans
   if (existing !== undefined && existing.revisions.some((revision) => sameParagraphs(revision, incoming))) {
     // Already on the newest body: only the questions the body does not hold yet can still be new. Called a second time
     // on the body this call made, it writes nothing at all, which is what a store that runs it twice needs.
-    const fresh = adding.questions.filter((question) => !current.questions.some((row) => row.id === question.id));
+    const fresh = freshQuestions(current.questions, adding.questions);
     return fresh.length === 0 ? current : { ...current, questions: [...current.questions, ...fresh] };
   }
 
@@ -152,7 +176,7 @@ export const withSectionAnswer = (current: MatterBodyV1, sent: MatterBodyV1, ans
   return {
     ...current,
     sections: { ...current.sections, [sectionId as SectionId]: draft },
-    questions: [...current.questions, ...adding.questions],
+    questions: [...current.questions, ...freshQuestions(current.questions, adding.questions)],
   };
 };
 
@@ -165,7 +189,6 @@ export const withExtractAnswer = (current: MatterBodyV1, sent: MatterBodyV1, ans
     facts: [...current.facts, ...adding.facts.filter((fact) => !current.facts.some((row) => row.id === fact.id))],
     chronology: [...current.chronology,
       ...adding.chronology.filter((entry) => !current.chronology.some((row) => row.id === entry.id))],
-    questions: [...current.questions,
-      ...adding.questions.filter((question) => !current.questions.some((row) => row.id === question.id))],
+    questions: [...current.questions, ...freshQuestions(current.questions, adding.questions)],
   };
 };

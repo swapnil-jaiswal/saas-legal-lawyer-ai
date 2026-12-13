@@ -28,8 +28,10 @@ const run = (text: string, fact: string): GroundingResult =>
     ctx(new Map([['f1', fact]])));
 
 const reasons = (result: GroundingResult): string[] => result.dropped.map((entry) => entry.reason);
+// The one question a kept paragraph carries when its doubtful figure is in no text it stands on. Its origin is
+// 'grounding', as the question beside a left-out paragraph is, so its words are what tell the two apart.
 const checks = (result: GroundingResult): string[] =>
-  result.questions.filter((entry) => entry.origin === 'grounding_check').map((entry) => entry.text);
+  result.questions.filter((entry) => entry.text.startsWith('This paragraph says')).map((entry) => entry.text);
 
 describe('an amount is read with the money word before it, after it, or not at all', () => {
   const KEEPS: readonly (readonly [string, string])[] = [
@@ -112,10 +114,18 @@ describe('a sum written in words is read by value', () => {
   });
 
   it('asks about a paragraph whose words state another sum', () => {
-    expect(reasons(run('The fee was rupees one lakh thirty thousand.', 'The fee was rupees one lakh twenty thousand.')))
-      .toEqual(['unsupported_amount']);
-    expect(reasons(run('शुल्क एक लाख तीस हजार रुपये था।', 'शुल्क रुपये एक लाख बीस हजार था।')))
-      .toEqual(['unsupported_amount']);
+    // F152E: a sum written in words never drops a paragraph, so the two rows below are kept and the differing sum is
+    // put to the advocate as one question beside them. They were 'drops' rows before this piece.
+    const asked = run('The fee was rupees one lakh thirty thousand.', 'The fee was rupees one lakh twenty thousand.');
+    expect(asked.dropped).toEqual([]);
+    expect(checks(asked)).toEqual([
+      'This paragraph says rupees one lakh thirty thousand. Your facts do not show this figure. Please check it.',
+    ]);
+    const hindi = run('शुल्क एक लाख तीस हजार रुपये था।', 'शुल्क रुपये एक लाख बीस हजार था।');
+    expect(hindi.dropped).toEqual([]);
+    expect(checks(hindi)).toEqual([
+      'This paragraph says एक लाख तीस हजार रुपये. Your facts do not show this figure. Please check it.',
+    ]);
   });
 
   it('does not excuse a paragraph on a phrase that names money and no sum', () => {

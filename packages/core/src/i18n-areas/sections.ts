@@ -59,7 +59,8 @@ export const sectionsWords: UiCatalogue = {
   },
   // The question beside a paragraph that was KEPT while a figure in it may or may not be money (grounding.ts). One
   // figure reads one line and several read the other; the English is the very sentence grounding.ts asks with, and the
-  // figures named are the advocate's own words, so they are placed in and never translated.
+  // figures named are the advocate's own words, so they are placed in and never translated. The panel reads the stored
+  // sentence back through these two keys, which is how a Hindi screen asks the question in Hindi.
   'sections.doubtful_amount_one': {
     en: 'This paragraph says {figure}. Your facts do not show this figure. Please check it.',
     hi: 'इस अनुच्छेद में {figure} लिखा है। आपके तथ्यों में यह आंकड़ा नहीं है। कृपया इसे जाँच लें।',

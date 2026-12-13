@@ -40,9 +40,11 @@ export interface SectionRevision { rev: number; createdAt: IsoDateTime; paragrap
   model: string | null; promptVersion: string | null }
 export interface SectionDraft { sectionId: SectionId; status: 'drafted' | 'stale' | 'approved'; currentRev: number;
   revisions: SectionRevision[]; staleBecause: string | null }   // at most 20 revisions kept
-// 'grounding' is a paragraph the check left out; 'grounding_check' is a paragraph it kept while a figure in it may or
-// may not be money, and the advocate is asked to check that figure.
-export type QuestionOrigin = 'model' | 'grounding' | 'grounding_check' | 'extraction' | 'citation' | 'contradiction';
+// 'grounding' is a question the check raised about a paragraph: either a paragraph it left out, or a paragraph it kept
+// while a figure in it may or may not be money, which the advocate is asked to check. The words of the question say
+// which. There is no separate origin for the kept one, so a draft holding such a question opens in every version of
+// the app that reads a 'grounding' question, including 1.5.1.
+export type QuestionOrigin = 'model' | 'grounding' | 'extraction' | 'citation' | 'contradiction';
 export interface Question { id: string; origin: QuestionOrigin; sectionId: SectionId | null; text: string; factKey: string | null;
   status: 'open' | 'answered' | 'dismissed'; answer: string | null; createdAt: IsoDateTime; answeredAt: IsoDateTime | null }
 export type ContradictionKind = 'date_not_in_chronology' | 'party_role_mismatch' | 'annexure_unknown' | 'para_ref_unknown';

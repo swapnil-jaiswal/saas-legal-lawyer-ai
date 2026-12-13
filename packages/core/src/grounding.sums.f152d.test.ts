@@ -34,9 +34,14 @@ const run = (text: string, facts: readonly string[], advocateTexts?: readonly st
     questions: [] }, ctx(facts, advocateTexts));
 
 const reasons = (result: GroundingResult): string[] => result.dropped.map((entry) => entry.reason);
-// The one question a kept paragraph carries when a doubtful figure of it is in no text it stands on.
-const checks = (result: GroundingResult): Question[] => result.questions.filter((q) => q.origin === 'grounding_check');
+// The one question a kept paragraph carries when a doubtful figure of it is in no text it stands on. Its origin is
+// 'grounding', as the question beside a left-out paragraph is, so its words are what tell the two apart.
+const checks = (result: GroundingResult): Question[] =>
+  result.questions.filter((q) => q.text.startsWith('This paragraph says'));
 const askedFigures = (result: GroundingResult): string[] => checks(result).map((q) => q.text);
+// The question a paragraph that was left out carries.
+const drops = (result: GroundingResult): Question[] =>
+  result.questions.filter((q) => q.text.startsWith('A drafted paragraph was left out'));
 
 // One sum and one date: what a paragraph that states no sum must survive.
 const FEE = 'The fee of Rs 1,20,000 was paid on 4 April 2031.';
@@ -164,7 +169,7 @@ describe('the review of point 2 of fix152c: a "/-" or a label in a fact excuses 
     it(`drops "${text}" over a fact that holds "/-" but not the sum`, () => {
       const result = run(text, [fact]);
       expect(reasons(result)).toEqual(['unsupported_amount']);
-      expect(result.questions.filter((q) => q.origin === 'grounding')).toHaveLength(1);
+      expect(drops(result)).toHaveLength(1);
     });
   }
 
@@ -286,7 +291,7 @@ describe('a paragraph with both a surely money figure and a doubtful one', () =>
     expect(reasons(result)).toEqual(['unsupported_amount']);
     // The class A figure decides, and the question is the one for a paragraph left out.
     expect(checks(result)).toEqual([]);
-    expect(result.questions.filter((q) => q.origin === 'grounding')).toHaveLength(1);
+    expect(drops(result)).toHaveLength(1);
   });
 
   it('drops a paragraph whose doubtful figure is held while its money figure is not', () => {
@@ -348,7 +353,7 @@ describe('the question beside a kept paragraph', () => {
   it('is one open question of its own kind, of this section', () => {
     expect(ONE.questions).toHaveLength(1);
     const [question] = ONE.questions;
-    expect(question?.origin).toBe('grounding_check');
+    expect(question?.origin).toBe('grounding');
     expect(question?.sectionId).toBe('facts');
     expect(question?.status).toBe('open');
     expect(question?.answer).toBeNull();
@@ -394,7 +399,7 @@ describe('the question beside a kept paragraph', () => {
       newId,
     });
     expect(again.dropped).toEqual([]);
-    expect(again.questions.filter((q) => q.origin === 'grounding_check')).toEqual([]);
+    expect(checks(again)).toEqual([]);
   });
 });
 
@@ -408,12 +413,14 @@ describe('the forms the first review probed', () => {
     ['1.2 lakh', '1.2 lakh'],
     ['1 lakh 20 thousand', '1 lakh 20 thousand'],
     ['1.5 cr', '1.5 cr'],
+    ['one lakh twenty thousand rupees', 'one lakh twenty thousand rupees'],
   ];
+  // F152E moved the last row of this list, a sum written in words, to ASKED above: a sum in words never drops a
+  // paragraph now, it is kept and put to the advocate. Every row in digits is unchanged.
   const DROPPED: readonly string[] = [
     '120000 rupees',
     'शुल्क रुपये १,२०,०००',
     '120K rupees',
-    'one lakh twenty thousand rupees',
   ];
 
   for (const [text, figure] of ASKED) {

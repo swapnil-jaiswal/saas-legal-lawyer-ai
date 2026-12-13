@@ -29,12 +29,13 @@ const ctx = (fact: string) => ({
 const run = (text: string, fact: string): GroundingResult =>
   enforceGrounding({ paragraphs: [{ id: 'p1', text, factIds: ['f1'] }], questions: [] }, ctx(fact));
 
-// The one question a kept paragraph carries when its doubtful figure is in no text it stands on.
+// The one question a kept paragraph carries when its doubtful figure is in no text it stands on. Its origin is
+// 'grounding', as the question beside a left-out paragraph is, so its words are what tell the two apart.
 const checks = (result: GroundingResult): string[] =>
-  result.questions.filter((entry) => entry.origin === 'grounding_check').map((entry) => entry.text);
+  result.questions.filter((entry) => entry.text.startsWith('This paragraph says')).map((entry) => entry.text);
 // Every question of the amount check, whichever side of the paragraph it stands on.
 const amountQuestions = (result: GroundingResult): number =>
-  result.questions.filter((entry) => entry.origin === 'grounding' || entry.origin === 'grounding_check').length;
+  result.questions.filter((entry) => entry.origin === 'grounding').length;
 
 const MONEY_FACT = 'The fee of Rs 1,20,000 was paid on 4 April 2031.';
 // No sum here at all: a figure taken for money has nothing to stand on, and a date read wrongly has nothing either.
@@ -166,12 +167,10 @@ describe('a paragraph that states no sum is never dropped', () => {
 const WITH_MONEY_MARK: readonly string[] = [
   'Rs. 45/- was refunded to the petitioner.',
   'रुपये १,२०,०००/- का भुगतान किया गया।',
-  'The fee was rupees one lakh twenty thousand.',
   'The fee was ₹1,20,000.',
   'The office refunded ₹-5,000 to the petitioner.',
   'The fee was ₹200K.',
   'The costs were Rs. 2.5 cr.',
-  'The fee was fifty thousand rupees.',
   'शुल्क १ लाख २५ हजार रुपये था।',
   'The sum of INR 75000 was paid.',
   'The petitioner was paid 80,000 rupees as compensation.',
@@ -183,6 +182,10 @@ const WITH_MONEY_MARK: readonly string[] = [
 // doubtful sums: the paragraph is KEPT and one question names the figure. The figure named is the one the advocate
 // wrote, so a '/-' keeps its slash and a Devanagari figure is named as it was typed.
 const DOUBTFUL: readonly (readonly [string, string])[] = [
+  // F152E: a sum written in words never drops a paragraph, so the two word rows below stand here now: the paragraph
+  // is kept and one question names the sum in the words the advocate wrote.
+  ['The fee was rupees one lakh twenty thousand.', 'rupees one lakh twenty thousand'],
+  ['The fee was fifty thousand rupees.', 'fifty thousand rupees'],
   ['The fee was 1,20,000/- as agreed.', '1,20,000/-'],
   ['The petitioner paid 500/- in cash at the counter.', '500/-'],
   ['The advocate received 50,000/- towards his fee.', '50,000/-'],

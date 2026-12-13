@@ -102,13 +102,15 @@ describe('grounding: a doubtful figure is kept and asked about', () => {
       const result = run(text, one(fact));
       expect(result.dropped).toEqual([]);
       expect(result.paragraphs.map((p) => p.text)).toEqual([text]);
-      const asked = result.questions.filter((q) => q.origin === 'grounding_check');
+      // The question of a KEPT paragraph and the question of a left-out one share the origin 'grounding' (F152E), so
+      // the words of the question say which it is.
+      const asked = result.questions.filter((q) => q.text.startsWith('This paragraph says'));
       expect(asked).toHaveLength(1);
       expect(asked[0]?.text).toBe(
         `This paragraph says ${figure}. Your facts do not show this figure. Please check it.`,
       );
       // The paragraph's own words are not taken away: no question of the drop kind stands for it.
-      expect(result.questions.filter((q) => q.origin === 'grounding')).toEqual([]);
+      expect(result.questions.filter((q) => q.text.startsWith('A drafted paragraph was left out'))).toEqual([]);
     });
   }
 });
