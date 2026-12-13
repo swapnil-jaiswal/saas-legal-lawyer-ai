@@ -330,14 +330,17 @@ describe('a run writes every character it holds, and never one it does not', () 
     expect(r.text).toBe('a\u2011b\tc\nd\nef')
   })
 
-  it('writes a symbol as the character the file gives, and invents nothing when it gives none', async () => {
+  // Changed where it asserted the defect (review 14b finding 3): a code the font does not make certain used to be
+  // guessed at as its own character, and a code the file gave unreadably used to be dropped to nothing. A symbol is
+  // read by its font, and one that cannot be read is said aloud as [symbol], never dropped and never guessed.
+  it('writes a symbol by its font, and the words [symbol] when the file or the font makes it uncertain', async () => {
     const withChar = await readDocx(docx('<w:p><w:r><w:t>Before</w:t><w:sym w:font="Invented" w:char="00A7"/>'
       + '<w:t> after</w:t></w:r></w:p>'))
-    expect(withChar.text).toBe('Before\u00a7 after')
+    expect(withChar.text).toBe('Before[symbol] after')
 
     for (const attr of ['', ' w:char=""', ' w:char="not hex"', ' w:char="110000"', ' w:char="D800"', ' w:char="-"']) {
       const r = await readDocx(docx(`<w:p><w:r><w:t>Before</w:t><w:sym w:font="Invented"${attr}/><w:t> after</w:t></w:r></w:p>`))
-      expect({ attr, key: r.messageKey, text: r.text }).toEqual({ attr, key: 'imported', text: 'Before after' })
+      expect({ attr, key: r.messageKey, text: r.text }).toEqual({ attr, key: 'imported', text: 'Before[symbol] after' })
     }
   })
 

@@ -152,32 +152,44 @@ describe('a Word file as Word writes it: text in every place it can sit', () => 
     expect(r.paragraphCount).toBe(2)
   })
 
-  // Changed where it asserted the defect (review op-14b minor 3): this case used to require that a w:sym gave no
-  // character at all, then was changed again to keep the private-use code F0B7 that prints as a box in any font.
-  // A symbol element carries its own character code in w:char, and the bullet of Wingdings is certain, so it is
-  // written as the ordinary bullet; a code that is not certain is left out; a drawing holds no text character and
-  // still gives none, and the words either side are untouched.
-  it('writes a symbol as the character it is certain to stand for, and nothing for one it is not', async () => {
-    const r = await readDocx(docx(
+  // Changed where it asserted the defect (review 14b finding 3): this case used to require that Wingdings F0B7 was
+  // read as a bullet, which it is not in the Wingdings font, and that every other symbol gave nothing at all. A
+  // symbol is now read by its font, and a symbol whose character is not certain is said aloud as "[symbol]".
+  it('writes a symbol as the character its font is certain to give, and the words [symbol] for one it is not', async () => {
+    // Wingdings F0B7 is not a bullet in that font: it is no character this reader is sure of.
+    const notABullet = await readDocx(docx(
       '<w:p><w:r><w:t>Before</w:t></w:r><w:r><w:sym w:font="Wingdings" w:char="F0B7"/></w:r>'
       + '<w:r><w:t> after</w:t></w:r><w:r><w:drawing><wp:inline/></w:drawing></w:r><w:r><w:t> and last</w:t></w:r></w:p>'))
-    expect(r.text).toBe('Before\u2022 after and last')
+    expect(notABullet.text).toBe('Before[symbol] after and last')
 
-    const certain = await readDocx(docx('<w:p><w:r><w:sym w:font="Wingdings" w:char="F0FC"/></w:r>'
-      + '<w:r><w:sym w:font="Symbol" w:char="F0B7"/></w:r><w:r><w:sym w:font="symbol" w:char="F0FC"/></w:r>'
-      + '<w:r><w:sym w:font="Wingdings" w:char="F0FE"/></w:r><w:r><w:t>done</w:t></w:r></w:p>'))
-    expect(certain.text).toBe('\u2713\u2022\u2713\u2611done')
+    // The bullet of the Symbol font, and each mark of Wingdings this reader is sure of.
+    const certain = await readDocx(docx('<w:p><w:r><w:sym w:font="Symbol" w:char="F0B7"/></w:r>'
+      + '<w:r><w:sym w:font="symbol" w:char="B7"/></w:r>'
+      + '<w:r><w:sym w:font="Wingdings" w:char="F06C"/></w:r><w:r><w:sym w:font="Wingdings" w:char="F0A7"/></w:r>'
+      + '<w:r><w:sym w:font="Wingdings" w:char="F06E"/></w:r><w:r><w:sym w:font="wingdings" w:char="F0D8"/></w:r>'
+      + '<w:r><w:sym w:font="Wingdings" w:char="F0FC"/></w:r><w:r><w:sym w:font="Wingdings" w:char="F076"/></w:r>'
+      + '<w:r><w:sym w:font="Wingdings" w:char="F071"/></w:r><w:r><w:sym w:font="Wingdings" w:char="F0A8"/></w:r></w:p>'))
+    expect(certain.text).toBe('\u2022\u2022\u25cf\u25aa\u25a0\u27a4\u2713\u2756\u25a1\u25ab')
 
-    // A code that is not certain stands for nothing: no box, no replacement mark, and the words around it stay.
-    const unsure = await readDocx(docx('<w:p><w:r><w:t>a</w:t></w:r><w:r><w:sym w:font="Wingdings" w:char="F0A8"/></w:r>'
-      + '<w:r><w:sym w:font="Symbol" w:char="F061"/></w:r><w:r><w:sym w:char="F0B7"/></w:r>'
-      + '<w:r><w:sym w:font="Invented" w:char="F041"/></w:r><w:r><w:t>b</w:t></w:r></w:p>'))
-    expect(unsure.text).toBe('ab')
+    // A code this reader is not sure of is said aloud, never dropped and never guessed: no box, no replacement
+    // mark, and the words around it stay where they were.
+    const unsure = await readDocx(docx('<w:p><w:r><w:t>a</w:t></w:r><w:r><w:sym w:font="Symbol" w:char="F061"/></w:r>'
+      + '<w:r><w:sym w:char="F0B7"/></w:r><w:r><w:sym w:font="Invented" w:char="F041"/></w:r>'
+      + '<w:r><w:sym w:font="Wingdings 2" w:char="F06C"/></w:r><w:r><w:sym w:font="Wingdings" w:char="F0FE"/></w:r>'
+      + '<w:r><w:t>b</w:t></w:r></w:p>'))
+    expect(unsure.text).toBe('a[symbol][symbol][symbol][symbol][symbol]b')
     expect(unsure.text).not.toMatch(/[\uE000-\uF8FF]/)
 
-    // The same code written straight into the words is a box elsewhere too, so it does not reach the draft.
-    const inText = await readDocx(docx('<w:p><w:r><w:t>a\uF0B7<![CDATA[b\uF0FC]]>c</w:t></w:r></w:p>'))
-    expect(inText.text).toBe('abc')
+    // A private-use character written straight into the words is read by the font of its run, and the same code
+    // in a run with no symbol font is a box elsewhere, so it still does not reach the draft.
+    const inText = await readDocx(docx('<w:p><w:r><w:rPr><w:rFonts w:ascii="Wingdings" w:hAnsi="Wingdings"/></w:rPr>'
+      + '<w:t>a\uF06Cb\uF0A7c</w:t></w:r>'
+      + '<w:r><w:rPr><w:rFonts w:ascii="Symbol"/></w:rPr><w:t>\uF0B7</w:t></w:r>'
+      + '<w:r><w:rPr><w:rFonts w:ascii="Wingdings"/></w:rPr><w:t>\uF041</w:t></w:r></w:p>'))
+    expect(inText.text).toBe('a\u25cfb\u25aac\u2022[symbol]')
+
+    const plain = await readDocx(docx('<w:p><w:r><w:t>a\uF0B7<![CDATA[b\uF0FC]]>c</w:t></w:r></w:p>'))
+    expect(plain.text).toBe('abc')
   })
 
   it('keeps an inserted paragraph and drops a deleted one, however a program marks the deletion', async () => {
@@ -590,7 +602,9 @@ describe('markup compatibility: one branch, and the one the standard names', () 
       `<mc:Choice Requires="wps"><w:p><w:r><w:t>outer</w:t></w:r>`
       + alternate(choice('zz', 'inner unknown') + fallback('inner fallback')) + '</w:p></mc:Choice>' + fallback('outer fallback'))
       + '</w:r></w:p>'))
-    expect(nested.text).toBe('outerinner fallback')
+    // Changed where it asserted the defect (review 14b finding 3): the boxed paragraph used to be joined onto the
+    // word before it ("outerinner fallback"); each paragraph is now a line of its own.
+    expect(lines(nested.text)).toEqual(['outer', 'inner fallback'])
     expect(nested.text).not.toContain('outer fallback')
     expect(nested.text).not.toContain('inner unknown')
   })
@@ -651,4 +665,205 @@ describe('the reader at the edges of its own rules', () => {
     expect({ key: r.messageKey, count: r.paragraphCount }).toEqual({ key: 'imported', count: 250_000 })
     expect(took).toBeLessThan(10_000)
   }, 30_000)
+})
+
+// sol-14b finding 3, first half: a text box, a content control, a footnote body and any other block nested inside
+// a paragraph hold paragraphs of their own. The reader collected every w:t into the paragraph that held the box, so
+// two boxed paragraphs came back as one word ("Grant stayRefuse costs"), and a box in the middle of a sentence cut
+// that sentence where the box stood. Each boxed paragraph is now a paragraph of its own, placed after the paragraph
+// that holds it, and the words of the holding paragraph stay together.
+describe('a block nested inside a paragraph: its paragraphs are separate, and come after the one that holds it', () => {
+  const boxed = (sentences: readonly string[]): string =>
+    '<w:r><w:drawing><wps:txbx><w:txbxContent>'
+    + sentences.map((s) => `<w:p><w:r><w:t>${s}</w:t></w:r></w:p>`).join('')
+    + '</w:txbxContent></wps:txbx></w:drawing></w:r>'
+  const vmlBoxed = (sentences: readonly string[]): string =>
+    '<w:r><w:pict><v:shape><v:textbox><w:txbxContent>'
+    + sentences.map((s) => `<w:p><w:r><w:t>${s}</w:t></w:r></w:p>`).join('')
+    + '</w:txbxContent></v:textbox></v:shape></w:pict></w:r>'
+
+  it('keeps two paragraphs of a text box apart, and counts them apart', async () => {
+    const r = await readDocx(docx(`<w:p>${boxed(['Grant stay', 'Refuse costs'])}</w:p>`))
+    expect(r.messageKey).toBe('imported')
+    expect(r.text).toBe('Grant stay\nRefuse costs')
+    expect(r.paragraphCount).toBe(2)
+
+    const vml = await readDocx(docx(`<w:p>${vmlBoxed(['Grant stay', 'Refuse costs'])}</w:p>`))
+    expect(vml.text).toBe('Grant stay\nRefuse costs')
+  })
+
+  it('does not cut a sentence where a text box stands in it, and puts the box after the sentence', async () => {
+    const r = await readDocx(docx(
+      '<w:p><w:r><w:t>Costs are</w:t></w:r>' + boxed(['granted in the box'])
+      + '<w:r><w:t> payable by the State</w:t></w:r></w:p>'))
+    expect(lines(r.text)).toEqual(['Costs are payable by the State', 'granted in the box'])
+  })
+
+  it('keeps the paragraphs of a content control inside a paragraph apart from its words', async () => {
+    const r = await readDocx(docx(
+      '<w:p><w:r><w:t>Before</w:t></w:r><w:sdt><w:sdtPr><w:alias w:val="Party details"/></w:sdtPr><w:sdtContent>'
+      + '<w:p><w:r><w:t>One</w:t></w:r></w:p><w:p><w:r><w:t>Two</w:t></w:r></w:p>'
+      + '</w:sdtContent></w:sdt><w:r><w:t> after</w:t></w:r></w:p>'))
+    expect(lines(r.text)).toEqual(['Before after', 'One', 'Two'])
+    expect(r.text).not.toContain('Party details')
+  })
+
+  it('keeps the paragraphs of a footnote body inside a paragraph apart from its words', async () => {
+    const r = await readDocx(docx(
+      '<w:p><w:r><w:t>Seen</w:t></w:r><w:r><w:footnoteReference w:id="2"/></w:r>'
+      + '<w:footnote w:id="2"><w:p><w:r><w:t>Footnote words</w:t></w:r></w:p></w:footnote>'
+      + '<w:r><w:t> again</w:t></w:r></w:p>'))
+    expect(lines(r.text)).toEqual(['Seen again', 'Footnote words'])
+  })
+
+  it('keeps a box inside a box in reading order, each of its paragraphs after the one that holds it', async () => {
+    const outer = '<w:p><w:r><w:t>Outer</w:t></w:r><w:r><w:drawing><wps:txbx><w:txbxContent>'
+      + '<w:p><w:r><w:t>Middle</w:t></w:r>' + boxed(['Inner']) + '</w:p>'
+      + '<w:p><w:r><w:t>Middle again</w:t></w:r></w:p>'
+      + '</w:txbxContent></wps:txbx></w:drawing></w:r><w:r><w:t> after the box</w:t></w:r></w:p>'
+    const r = await readDocx(docx(outer))
+    expect(lines(r.text)).toEqual(['Outer after the box', 'Middle', 'Inner', 'Middle again'])
+  })
+
+  it('takes no paragraph from a branch of a choice it does not take, and keeps a plain blank paragraph', async () => {
+    const r = await readDocx(docx('<w:p><w:r><mc:AlternateContent><mc:Choice Requires="zz">'
+      + '<w:p><w:r><w:t>dropped branch</w:t></w:r></w:p></mc:Choice><mc:Fallback>'
+      + '<w:p><w:r><w:t>kept branch</w:t></w:r></w:p></mc:Fallback></mc:AlternateContent></w:r></w:p>'
+      + '<w:p/>'))
+    expect(lines(r.text)).toEqual(['kept branch', ''])
+    expect(r.text).not.toContain('dropped')
+  })
+})
+
+// sol-14b minor 2: the reader took a damaged namespace binding and an illegal name the browser's parser refuses.
+// A part that binds the reserved prefix `xml` to another address, binds another prefix to the `xml` address, uses
+// `xmlns` as a prefix, or gives an element or an attribute a name XML does not allow is refused whole.
+describe('damaged markup: the reserved prefix, its address, and names that are not XML names', () => {
+  const bad = async (body: string): Promise<void> => {
+    const r = await readDocx(docx(body))
+    expect({ body, key: r.messageKey, text: r.text }).toEqual({ body, key: 'unreadable', text: '' })
+  }
+
+  it('refuses the xml prefix bound to another address, and another prefix bound to its address', async () => {
+    const xmlAddress = 'http://www.w3.org/XML/1998/namespace'
+    await bad('<w:p xmlns:xml="urn:made-up:xml"><w:r><w:t>x</w:t></w:r></w:p>')
+    await bad('<w:p xmlns:f="' + xmlAddress + '"><w:r><w:t>x</w:t></w:r></w:p>')
+    await bad('<w:p xmlns="' + xmlAddress + '"><w:r><w:t>x</w:t></w:r></w:p>')
+    await bad('<w:p xmlns:f="' + xmlAddress + '" xml:lang="en"><w:r><w:t>x</w:t></w:r></w:p>')
+  })
+
+  it('refuses xmlns used as a prefix to bind, or to name an element or an attribute', async () => {
+    await bad('<w:p xmlns:xmlns="urn:made-up:x"><w:r><w:t>x</w:t></w:r></w:p>')
+    await bad('<xmlns:q/><w:p><w:r><w:t>x</w:t></w:r></w:p>')
+    await bad('<w:p xmlns:q="urn:made-up:q" xmlns:q="urn:made-up:r"><w:r><w:t>x</w:t></w:r></w:p>')
+  })
+
+  it('reads a correct part that binds xml to its own address', async () => {
+    const r = await readDocx(docx('<w:p xmlns:xml="http://www.w3.org/XML/1998/namespace">'
+      + '<w:r><w:t xml:space="preserve">bound the right way</w:t></w:r></w:p>'))
+    expect({ key: r.messageKey, text: r.text }).toEqual({ key: 'imported', text: 'bound the right way' })
+  })
+
+  it('refuses an element or an attribute name that is not a legal XML name', async () => {
+    await bad('<w:p\u00B2><w:r><w:t>x</w:t></w:r></w:p\u00B2>')          // a character no name may hold
+    await bad('<w:p*><w:r><w:t>x</w:t></w:r></w:p*>')
+    await bad('<w:1p><w:r><w:t>x</w:t></w:r></w:1p>')                    // a name may not begin with a digit
+    await bad('<w:-p><w:r><w:t>x</w:t></w:r></w:-p>')
+    await bad('<w:.p><w:r><w:t>x</w:t></w:r></w:.p>')
+    await bad('<w::p><w:r><w:t>x</w:t></w:r></w::p>')                    // two colons
+    await bad('<w:p a\u00B2b="1"><w:r><w:t>x</w:t></w:r></w:p>')
+    await bad('<w:p xmlns:q\u00B2="urn:made-up:q"><w:r><w:t>x</w:t></w:r></w:p>')
+  })
+
+  it('still reads every legal name, however unusual', async () => {
+    for (const name of ['_p', 'p-a.b1', 'p\u0300', 'p\u00B7', '\u00E9l', '\u4E2D\u6587', 'p\u{1F600}']) {
+      const onAttribute = await readDocx(docx(`<w:p ${name}="1"><w:r><w:t>named</w:t></w:r></w:p>`))
+      expect({ name, key: onAttribute.messageKey, text: onAttribute.text }).toEqual({ name, key: 'imported', text: 'named' })
+      const asElement = await readDocx(docx(`<w:${name}><w:p><w:r><w:t>named</w:t></w:r></w:p></w:${name}>`))
+      expect({ name, key: asElement.messageKey, text: asElement.text }).toEqual({ name, key: 'imported', text: 'named' })
+    }
+    const astral = await readDocx(docx('<w:p a\u{1F600}b="1"><w:r><w:t>x</w:t></w:r></w:p>'))
+    expect(astral.messageKey).toBe('imported')
+  })
+})
+
+// Trying to break each fix in the other direction: the same rules written in shapes a real file may hold, and the
+// correct files that must still be read after the rules were tightened.
+describe('the three fixes at their edges', () => {
+  const boxedWords = (words: string): string =>
+    '<w:drawing><wps:txbx><w:txbxContent><w:p><w:r><w:t>' + words + '</w:t></w:r></w:p></w:txbxContent></wps:txbx></w:drawing>'
+
+  it('reads two boxes in one paragraph in order, and a table inside a box cell by cell', async () => {
+    const twoBoxes = await readDocx(docx('<w:p><w:r><w:t>Hold</w:t></w:r><w:r>' + boxedWords('First box') + '</w:r>'
+      + '<w:r>' + boxedWords('Second box') + '</w:r><w:r><w:t> it</w:t></w:r></w:p>'))
+    expect(lines(twoBoxes.text)).toEqual(['Hold it', 'First box', 'Second box'])
+
+    const tableInBox = await readDocx(docx('<w:p><w:r>' + '<w:drawing><wps:txbx><w:txbxContent>'
+      + '<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Cell one</w:t></w:r></w:p></w:tc>'
+      + '<w:tc><w:p><w:r><w:t>Cell two</w:t></w:r></w:p></w:tc></w:tr></w:tbl>'
+      + '</w:txbxContent></wps:txbx></w:drawing>' + '</w:r></w:p>'))
+    expect(lines(tableInBox.text)).toEqual(['Cell one', 'Cell two'])
+  })
+
+  it('takes nothing from a box in a deleted run or in a branch it does not take', async () => {
+    const deleted = await readDocx(docx('<w:p><w:del w:id="1"><w:r>' + boxedWords('deleted box') + '</w:r></w:del>'
+      + '<w:r><w:t>kept</w:t></w:r></w:p>'))
+    expect(deleted.text).toBe('kept')
+
+    const suppressed = await readDocx(docx('<w:p><w:r><mc:AlternateContent><mc:Choice Requires="zz"><w:r>'
+      + boxedWords('unknown box') + '</w:r></mc:Choice><mc:Fallback><w:r>' + boxedWords('kept box')
+      + '</w:r></mc:Fallback></mc:AlternateContent></w:r></w:p>'))
+    expect(lines(suppressed.text)).toEqual(['kept box'])
+  })
+
+  it('keeps a blank paragraph blank, and a box with an empty paragraph as one blank line', async () => {
+    const blank = await readDocx(docx('<w:p><w:r><w:t>word</w:t></w:r></w:p><w:p><w:r>' + boxedWords('') + '</w:r></w:p><w:p/>'))
+    expect(lines(blank.text)).toEqual(['word', '', ''])
+    expect(blank.paragraphCount).toBe(1)
+  })
+
+  it('reads a box at the bottom of three levels in reading order', async () => {
+    const deepest = '<w:p><w:r><w:t>Third</w:t></w:r></w:p>'
+    const inner = '<w:p><w:r><w:t>Second</w:t></w:r><w:r><w:drawing><wps:txbx><w:txbxContent>' + deepest
+      + '</w:txbxContent></wps:txbx></w:drawing></w:r></w:p>'
+    const outer = '<w:p><w:r><w:t>First</w:t></w:r><w:r><w:drawing><wps:txbx><w:txbxContent>' + inner
+      + '</w:txbxContent></wps:txbx></w:drawing></w:r></w:p>'
+    const r = await readDocx(docx(outer))
+    expect(lines(r.text)).toEqual(['First', 'Second', 'Third'])
+  })
+
+  it('reads a symbol of a run by that run font, whatever the spelling of the code or the name', async () => {
+    const r = await readDocx(docx('<w:p><w:r><w:sym w:font=" Wingdings " w:char="f06c"/></w:r>'
+      + '<w:r><w:rPr><w:rFonts w:hAnsi="Wingdings"/></w:rPr><w:t>\uF0A7</w:t></w:r>'
+      + '<w:r><w:rPr><w:rFonts w:cs="Wingdings"/></w:rPr><w:t>\uF06C</w:t></w:r>'
+      + '<w:r><w:rPr><w:rFonts w:ascii="Webdings"/></w:rPr><w:t>\uF06C</w:t></w:r>'
+      + '<w:r><w:rPr><w:rFonts w:ascii="Wingdings"/></w:rPr><w:t>\uE010</w:t></w:r>'
+      + '<w:r><w:t>\uF06C</w:t></w:r></w:p>'))
+    // The font named with spaces, the high-ANSI font, then the complex-script font; a symbol font with no map of its
+    // own is said aloud; a private-use code outside the symbol page, and one in a run with no font, are still boxes.
+    expect(r.text).toBe('\u25cf\u25aa\u25cf[symbol]')
+  })
+
+  it('reads a symbol the same way in a table cell and in a text box', async () => {
+    const r = await readDocx(docx('<w:tbl><w:tr><w:tc><w:p><w:r><w:sym w:font="Wingdings" w:char="F0FC"/></w:r></w:p></w:tc></w:tr></w:tbl>'
+      + '<w:p><w:r><w:drawing><wps:txbx><w:txbxContent><w:p><w:r><w:sym w:font="Wingdings" w:char="F076"/></w:r></w:p>'
+      + '</w:txbxContent></wps:txbx></w:drawing></w:r></w:p>'))
+    expect(lines(r.text)).toEqual(['\u2713', '\u2756'])
+  })
+
+  it('reads a prefix whose name merely begins with xml, and the xml prefix used as declared', async () => {
+    const named = await readDocx(docx('<w:p xmlns:xmlx="urn:made-up:x"><xmlx:q/><w:r><w:t>read</w:t></w:r></w:p>'))
+    expect({ key: named.messageKey, text: named.text }).toEqual({ key: 'imported', text: 'read' })
+
+    const declared = await readDocx(docx('<w:p xmlns:xml="http://www.w3.org/XML/1998/namespace">'
+      + '<xml:q/><w:r><w:t xml:space="preserve"> still read</w:t></w:r></w:p>'))
+    expect({ key: declared.messageKey, text: declared.text }).toEqual({ key: 'imported', text: ' still read' })
+  })
+
+  it('refuses a damaged binding but reads the same element once it names its prefix legally', async () => {
+    const legal = await readDocx(docx('<x-a.b2 xmlns:x-a.b2="urn:made-up:n"><w:p><w:r><w:t>legal</w:t></w:r></w:p></x-a.b2>'))
+    expect({ key: legal.messageKey, text: legal.text }).toEqual({ key: 'imported', text: 'legal' })
+    const damaged = await readDocx(docx('<x-a.b*2 xmlns:x-a.b*2="urn:made-up:n"><w:p><w:r><w:t>no</w:t></w:r></w:p></x-a.b*2>'))
+    expect({ key: damaged.messageKey, text: damaged.text }).toEqual({ key: 'unreadable', text: '' })
+  })
 })

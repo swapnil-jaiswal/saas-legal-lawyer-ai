@@ -255,24 +255,38 @@ const BALANCED: ReadonlySet<string> = new Set(['document', 'body', 'p', 'r', 't'
 
 const isSpace = (c: string): boolean => c === ' ' || c === '\t' || c === '\n' || c === '\r';
 
-// The characters an XML name cannot hold. A name has at most one colon, and neither side of it may be empty.
-const NAME_FORBIDDEN = '<>"\'=/!?&;#';
+// The characters XML 1.0 calls NameStartChar and NameChar, as ranges of code points: a name begins with one of the
+// first set and continues with one of either. A colon separates a prefix from a local name, so it stands at most
+// once and neither side of it may be empty. A part whose element or attribute name breaks this rule is damage, and
+// the browser's parser refuses it, so it is refused here whole rather than guessed at.
+const NAME_START_RANGES: readonly (readonly [number, number])[] = [
+  [0x3a, 0x3a], [0x41, 0x5a], [0x5f, 0x5f], [0x61, 0x7a], [0xc0, 0xd6], [0xd8, 0xf6], [0xf8, 0x2ff],
+  [0x370, 0x37d], [0x37f, 0x1fff], [0x200c, 0x200d], [0x2070, 0x218f], [0x2c00, 0x2fef], [0x3001, 0xd7ff],
+  [0xf900, 0xfdcf], [0xfdf0, 0xfffd], [0x10000, 0xeffff],
+];
+const NAME_RANGES: readonly (readonly [number, number])[] = [
+  ...NAME_START_RANGES, [0x2d, 0x2e], [0x30, 0x39], [0xb7, 0xb7], [0x300, 0x36f], [0x203f, 0x2040],
+];
+
+const inRanges = (code: number, ranges: readonly (readonly [number, number])[]): boolean =>
+  ranges.some(([low, high]) => code >= low && code <= high);
 
 const isName = (name: string): boolean => {
   if (name.length === 0) return false;
-  const first = name[0] as string;
-  if ((first >= '0' && first <= '9') || first === '-' || first === '.' || first === ':') return false;
   let colons = 0;
-  for (let i = 0; i < name.length; i += 1) {
-    const c = name[i] as string;
-    if (c === ':') {
+  let start = true;   // the next character must be a NameStartChar: the first one, and the first after a colon
+  for (const character of name) {
+    const code = character.codePointAt(0) as number;
+    if (character === ':') {
+      if (start || colons > 0) return false;
       colons += 1;
-      if (colons > 1) return false;
+      start = true;
       continue;
     }
-    if (isSpace(c) || NAME_FORBIDDEN.includes(c)) return false;
+    if (!inRanges(code, start ? NAME_START_RANGES : NAME_RANGES)) return false;
+    start = false;
   }
-  return (name[name.length - 1] as string) !== ':';
+  return !start;   // a name may not end with a colon
 };
 
 // Where a tag that starts at `at` ends: the first `>` that is not inside a quoted attribute value. Linear in the tag.
@@ -316,23 +330,68 @@ const NO_BREAK_HYPHEN = '\u2011';
 // Nothing here looks to the end of the part for a closing tag: an unclosed paragraph costs the steps it took to read
 // it, so a large damaged file cannot freeze the page. Text in a deleted revision is dropped; text in an inserted
 // revision (w:ins) is kept, because it is in the document the advocate is reading. Tabs and line breaks inside runs
-// become a tab and a newline.
+// become a tab and a newline. A paragraph inside another paragraph — the words of a text box, a table cell, a content
+// control or a footnote body — is a paragraph of its own, written after the paragraph that holds it, so `Grant stay`
+// and `Refuse costs` of one box never come back as `Grant stayRefuse costs`, and a box in the middle of a sentence
+// does not cut that sentence in two.
 //
 // A symbol font writes a character of its own in the private use area: that code prints as a box in any other
-// font, so nothing is written for it unless the character it stands for is certain. The bullet and the check
-// marks of the two symbol fonts Word documents use are certain, and are written as the ordinary character.
-// Keys are the code Word writes in w:char; the font name is compared without case or surrounding space.
+// font, so what it stands for depends on the font that wrote it. Only the marks that are certain are mapped: the
+// bullet of the Symbol font, and the circle, squares, arrow head, tick and four-diamond sign of Wingdings. The
+// Wingdings font has no bullet at F0B7, so that code is not read as one. Every other symbol character is written
+// as the visible words [symbol]: never nothing, and never a guess.
+// Keys are the code Word writes in w:char with the private-use page as its first byte (F0B7), and the font's own
+// code (B7) is looked up too; the font name is compared without case or surrounding space.
+const SYMBOL_WORDS = '[symbol]';
 const SYMBOL_CHARACTERS: Readonly<Record<string, Readonly<Record<number, string>>>> = {
-  symbol: { 0xb7: '\u2022', 0xfc: '\u2713' },
-  wingdings: { 0xb7: '\u2022', 0xfc: '\u2713', 0xfd: '\u2612', 0xfe: '\u2611' },
+  symbol: { 0xb7: '\u2022' },
+  wingdings: {
+    0x6c: '\u25cf',   // filled circle
+    0x6e: '\u25a0',   // filled square
+    0x71: '\u25a1',   // open square
+    0x76: '\u2756',   // four-diamond sign
+    0xa7: '\u25aa',   // small filled square
+    0xa8: '\u25ab',   // small open square
+    0xd8: '\u27a4',   // arrow head
+    0xfc: '\u2713',   // tick
+  },
 };
+
+// The families whose private-use page holds characters of their own rather than a font's own glyphs. A code in
+// such a run is read by the map above; where the family has no map, the words [symbol] are written.
+const isSymbolFont = (font: string): boolean => /^(?:symbol|wingdings|webdings)/.test(font.trim().toLowerCase());
+
+const symbolCharacter = (font: string, code: number): string | null => {
+  const family = SYMBOL_CHARACTERS[font.trim().toLowerCase()];
+  if (family === undefined) return null;
+  return family[code] ?? family[code - 0xf000] ?? null;
+};
+
+const writtenSymbol = (font: string, code: number): string => symbolCharacter(font, code) ?? SYMBOL_WORDS;
 
 const isPrivateUse = (code: number): boolean =>
   (code >= 0xe000 && code <= 0xf8ff) || (code >= 0xf0000 && code <= 0xffffd) || (code >= 0x100000 && code <= 0x10fffd);
 
-// The same characters as a pattern, for text that arrives as words rather than as a symbol element: a private-use
-// code is a box in any font but the symbol font that wrote it, so it does not reach the draft.
-const PRIVATE_USE = /[\u{E000}-\u{F8FF}\u{F0000}-\u{FFFFD}\u{100000}-\u{10FFFD}]/gu;
+// The same characters as a pattern, for text that arrives as words rather than as a symbol element.
+const PRIVATE_USE = /[\u{E000}-\u{F8FF}\u{F0000}-\u{FFFFD}\u{100000}-\u{10FFFD}]/u;
+
+// A code of the page F000–F0FF in a run that names a symbol font is that font's character, and is read as the mark
+// the map gives or as [symbol]. Every other private-use code is a box in any font but the one that wrote it, so it
+// does not reach the draft, as before. A block with no such code at all is returned as it stands.
+const mapSymbolCharacters = (text: string, font: string | null): string => {
+  if (!PRIVATE_USE.test(text)) return text;
+  const symbolFont = font !== null && isSymbolFont(font) ? font : null;
+  let out = '';
+  for (const character of text) {
+    const code = character.codePointAt(0) as number;
+    if (code >= 0xf000 && code <= 0xf0ff) {
+      if (symbolFont !== null) out += writtenSymbol(symbolFont, code);
+    } else if (!isPrivateUse(code)) {
+      out += character;
+    }
+  }
+  return out;
+};
 
 const documentParagraphs = (xml: string, start: number): string[] | null => {
   const namespaces = new Map<string, string>([['xml', XML_NAMESPACE]]);
@@ -347,7 +406,14 @@ const documentParagraphs = (xml: string, start: number): string[] | null => {
   // One frame for each mc:AlternateContent still open: `choosing` is true until a branch has been taken, and
   // `depth` is the place the AlternateContent itself holds in `open`, so a branch is told from a grandchild.
   const frames: { choosing: boolean; depth: number }[] = [];
-  let current: string | null = null;
+  // One frame for each w:p whose text is being collected, innermost last. A paragraph that sits inside another
+  // paragraph — the words of a text box, a table cell, a content control or a footnote body — is a paragraph of its
+  // own, and its words stand after the paragraph that holds it: they are kept in `after` and written out when the
+  // holding paragraph closes, so they are never joined onto its last word.
+  const paraFrames: { text: string; after: string[] }[] = [];
+  // The font of the run being read, one entry for each open w:r, so a private-use character of a symbol font can be
+  // read by the font that wrote it.
+  const runFonts: (string | null)[] = [];
   let insideText = 0;
   let insideDeleted = 0;
   let insideSuppressed = 0;
@@ -355,45 +421,65 @@ const documentParagraphs = (xml: string, start: number): string[] | null => {
   let sawBody = false;
   let roots = 0;
 
-  const inParagraph = (): boolean => current !== null && insideDeleted === 0 && insideSuppressed === 0;
+  const currentFrame = (): { text: string; after: string[] } | null =>
+    paraFrames.length === 0 ? null : (paraFrames[paraFrames.length - 1] as { text: string; after: string[] });
 
-  // The character a w:sym stands for, or null when the file names none it can be read as. A symbol's code is written
-  // in hexadecimal in w:char and its font in w:font; a private-use code is written only when the character is known.
-  const symbolChar = (prefix: string): string | null => {
+  const runFont = (): string | null => (runFonts.length === 0 ? null : (runFonts[runFonts.length - 1] ?? null));
+
+  const inParagraph = (): boolean => paraFrames.length > 0 && insideDeleted === 0 && insideSuppressed === 0;
+
+  const appendText = (text: string): void => {
+    const frame = currentFrame();
+    if (frame !== null) frame.text += text;
+  };
+
+  // The character a w:sym stands for, read by the font it names: a symbol of a font this reader knows is the mark
+  // it is certain to give, and every other one is the words [symbol], so nothing is dropped and nothing guessed.
+  const symbolChar = (prefix: string): string => {
     let code: number | null = null;
     let font = '';
     for (let i = 0; i < attrNames.length; i += 1) {
       if (attrNames[i] === `${prefix}:char`) {
         const value = attrValues[i] as string;
-        if (!/^[0-9A-Fa-f]{1,6}$/.test(value)) return null;
+        if (!/^[0-9A-Fa-f]{1,6}$/.test(value)) return SYMBOL_WORDS;
         const parsed = Number.parseInt(value, 16);
-        if (parsed < 0x20 || parsed > 0x10ffff || (parsed >= 0xd800 && parsed <= 0xdfff)) return null;
+        if (parsed < 0x20 || parsed > 0x10ffff || (parsed >= 0xd800 && parsed <= 0xdfff)) return SYMBOL_WORDS;
         code = parsed;
       } else if (attrNames[i] === `${prefix}:font`) {
-        font = (attrValues[i] as string).trim().toLowerCase();
+        font = (attrValues[i] as string).trim();
       }
     }
-    if (code === null) return null;
-    const family = SYMBOL_CHARACTERS[font];
-    // Word writes the code with the private-use page as its first byte (F0B7 for the bullet), and other writers
-    // write the font's own code (B7), so both spellings are looked up.
-    const known = family === undefined ? undefined : (family[code] ?? family[code - 0xf000]);
-    if (known !== undefined) return known;
-    // Any other private-use code is a box elsewhere, and nothing unprintable may enter the draft.
-    return isPrivateUse(code) ? null : String.fromCodePoint(code);
+    if (code === null) return SYMBOL_WORDS;
+    return writtenSymbol(font, code);
+  };
+
+  // The font a w:rFonts names, in the order Word means it: the Latin and high-ANSI font first, then the complex
+  // script one, then the East Asian one.
+  const fontAttribute = (prefix: string): string | null => {
+    for (const which of ['ascii', 'hAnsi', 'cs', 'eastAsia']) {
+      for (let i = 0; i < attrNames.length; i += 1) {
+        if (attrNames[i] === `${prefix}:${which}`) return attrValues[i] as string;
+      }
+    }
+    return null;
   };
 
   // An opening tag, in order: the balanced elements are stacked, and an element that stands for a character or a
-  // paragraph is acted on at once. A paragraph opened inside another one is not collected on its own; the file is
-  // refused at the end anyway if the paragraph that holds it never closes in the right order.
+  // paragraph is acted on at once. A paragraph opens a frame of its own wherever it stands, even inside another
+  // paragraph: the words of a boxed paragraph are its own, not the last words of the paragraph around it.
   const enter = (local: string, prefix: string): void => {
+    if (local === 'r') runFonts.push(null);
+    if (local === 'rFonts' && runFonts.length > 0) {
+      const named = fontAttribute(prefix);
+      if (named !== null) runFonts[runFonts.length - 1] = named;
+    }
     if (BALANCED.has(local)) {
       if (local === 'document') sawDocument = true;
       if (local === 'body') sawBody = true;
       if (local === 'p') {
-        const collects = insideDeleted === 0 && insideSuppressed === 0 && current === null;
+        const collects = insideDeleted === 0 && insideSuppressed === 0;
         openCollects.push(collects);
-        if (collects) current = '';
+        if (collects) paraFrames.push({ text: '', after: [] });
       }
       if (local === 't') {
         const counted = insideDeleted === 0 && insideSuppressed === 0;
@@ -402,25 +488,29 @@ const documentParagraphs = (xml: string, start: number): string[] | null => {
       }
     }
     if (local === T_DELETED || local === T_MOVED_AWAY) insideDeleted += 1;
-    if (insideDeleted > 0 || insideSuppressed > 0 || current === null) return;
-    if (local === T_TAB) { current += '\t'; return; }
-    if (local === T_BREAK || local === T_CARRIAGE_RETURN) { current += '\n'; return; }
-    if (local === T_NO_BREAK_HYPHEN) { current += NO_BREAK_HYPHEN; return; }
-    if (local === T_SYMBOL) {
-      const written = symbolChar(prefix);
-      if (written !== null) current += written;
-    }
+    if (insideDeleted > 0 || insideSuppressed > 0 || paraFrames.length === 0) return;
+    if (local === T_TAB) { appendText('\t'); return; }
+    if (local === T_BREAK || local === T_CARRIAGE_RETURN) { appendText('\n'); return; }
+    if (local === T_NO_BREAK_HYPHEN) { appendText(NO_BREAK_HYPHEN); return; }
+    if (local === T_SYMBOL) appendText(symbolChar(prefix));
     // w:softHyphen writes nothing: a soft hyphen marks where a word may break, not a mark inside the word.
   };
 
-  // A closing tag must match the element that is open: anything else is damage, not a paragraph to guess at.
+  // A closing tag must match the element that is open: anything else is damage, not a paragraph to guess at. A
+  // paragraph that held another one gives its own words first, then the paragraphs of the block it held.
   const leave = (local: string): void => {
+    if (local === 'r' && runFonts.length > 0) runFonts.pop();
     if (BALANCED.has(local)) {
       if (local === 'p') {
         const collects = openCollects.pop() ?? false;
         if (collects) {
-          paragraphs.push(current ?? '');
-          current = null;
+          const frame = paraFrames.pop();
+          if (frame !== undefined) {
+            const written = frame.text.length > 0 || frame.after.length === 0 ? [frame.text, ...frame.after] : frame.after;
+            const parent = currentFrame();
+            if (parent === null) paragraphs.push(...written);
+            else parent.after.push(...written);
+          }
         }
       }
       if (local === 't' && textOpens.pop() === true) insideText -= 1;
@@ -475,7 +565,7 @@ const documentParagraphs = (xml: string, start: number): string[] | null => {
     if (chunk.includes(']]>')) return false;
     if (FORBIDDEN_CHAR.test(chunk)) return false;
     if (chunk.includes('&') && !referencesAreWellFormed(chunk)) return false;
-    if (insideText > 0 && inParagraph()) current = (current ?? '') + decodeEntities(chunk).replace(PRIVATE_USE, '');
+    if (insideText > 0 && inParagraph()) appendText(mapSymbolCharacters(decodeEntities(chunk), runFont()));
     return true;
   };
 
@@ -502,7 +592,7 @@ const documentParagraphs = (xml: string, start: number): string[] | null => {
       const close = xml.indexOf(']]>', lt + 9);
       if (close < 0) return null;
       // CDATA is character data as XML says: what it holds is text, and nothing inside it is markup.
-      if (insideText > 0 && inParagraph()) current = (current ?? '') + xml.slice(lt + 9, close).replace(PRIVATE_USE, '');
+      if (insideText > 0 && inParagraph()) appendText(mapSymbolCharacters(xml.slice(lt + 9, close), runFont()));
       at = close + 3;
       continue;
     }
@@ -591,22 +681,31 @@ const documentParagraphs = (xml: string, start: number): string[] | null => {
       attrNames.push(attrName);
       attrValues.push(decoded);
       if (attrName === 'xmlns') {
+        // The xml address is never a default namespace: it is the address of `xml` alone.
+        if (decoded === XML_NAMESPACE) return null;
         changes.push({ prefix: '', previous: namespaces.get('') });
         namespaces.set('', decoded);
       } else if (attrName.startsWith('xmlns:')) {
         const bound = attrName.slice('xmlns:'.length);
         // A prefix is never undeclared: only the default namespace may be bound to no address.
         if (bound.length === 0 || decoded.length === 0) return null;
+        // `xmlns` is never a prefix to bind, and the address of `xml` belongs to `xml` alone: the prefix may be
+        // declared, but only as itself, and no other prefix may take its address.
+        if (bound === 'xmlns') return null;
+        if (bound === 'xml') { if (decoded !== XML_NAMESPACE) return null; }
+        else if (decoded === XML_NAMESPACE) return null;
         changes.push({ prefix: bound, previous: namespaces.get(bound) });
         namespaces.set(bound, decoded);
       }
     }
 
     // Declarations bind before the element they sit on is read, so a root element may name its own prefix. Every
-    // prefix, on an element or on an attribute, must be declared by an element above it.
+    // prefix, on an element or on an attribute, must be declared by an element above it, and the prefix `xmlns` is
+    // a declaration's own name, never the prefix of an element or an attribute.
     const colon = name.indexOf(':');
     const prefix = colon < 0 ? '' : name.slice(0, colon);
     const local = colon < 0 ? name : name.slice(colon + 1);
+    if (prefix === 'xmlns') return null;
     if (prefix !== '' && !namespaces.has(prefix)) return null;
     for (let i = 0; i < attrNames.length; i += 1) {
       const attrName = attrNames[i] as string;
@@ -614,6 +713,7 @@ const documentParagraphs = (xml: string, start: number): string[] | null => {
       const attrColon = attrName.indexOf(':');
       if (attrColon < 0) continue;
       const attrPrefix = attrName.slice(0, attrColon);
+      if (attrPrefix === 'xmlns') return null;
       if (attrPrefix !== 'xml' && !namespaces.has(attrPrefix)) return null;
     }
     // An attribute may not be given twice. Two prefixes bound to one address name the same attribute, so the pair is
@@ -659,8 +759,8 @@ const documentParagraphs = (xml: string, start: number): string[] | null => {
     }
   }
 
-  if (open.length > 0 || current !== null || declared.length > 0) return null;
-  if (openCollects.length > 0 || textOpens.length > 0 || suppressAdds.length > 0) return null;
+  if (open.length > 0 || paraFrames.length > 0 || declared.length > 0) return null;
+  if (openCollects.length > 0 || textOpens.length > 0 || suppressAdds.length > 0 || runFonts.length > 0) return null;
   if (roots !== 1 || !sawDocument || !sawBody) return null;
   return paragraphs;
 };

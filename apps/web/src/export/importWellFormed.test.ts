@@ -98,7 +98,19 @@ const CASES: readonly Case[] = [
   { what: 'a declaration that is not the first thing in the part', xml: ` <?xml version="1.0"?>${emptyBody}`, real: false },
   { what: 'a declaration written with capital letters', xml: `<?XML version="1.0"?>${emptyBody}`, real: false },
   { what: 'a prefix bound to no address at all', xml: doc('<x:p xmlns:x=""><w:r><w:t>x</w:t></w:r></x:p>'), real: false },
-  { what: 'the xml prefix bound to another address', xml: doc('<x:p xmlns:xml="urn:made-up:xml"><w:r><w:t>x</w:t></w:r></x:p>'), real: false },
+  // One thing per case (review 14b minor 2): the reserved-prefix case below used an undeclared `x` prefix, so it
+  // was refused for that reason and the reserved prefix was never tested. Each case here states one fault, and the
+  // last one states that binding xml to its own address is correct.
+  { what: 'the xml prefix bound to another address', xml: doc('<w:p xmlns:xml="urn:made-up:xml"><w:r><w:t>x</w:t></w:r></w:p>'), real: false },
+  { what: 'another prefix bound to the xml address', xml: doc(`<w:p xmlns:f="http://www.w3.org/XML/1998/namespace"><w:r><w:t>x</w:t></w:r></w:p>`), real: false },
+  { what: 'the xml address declared as the default namespace', xml: doc(`<w:p xmlns="http://www.w3.org/XML/1998/namespace"><w:r><w:t>x</w:t></w:r></w:p>`), real: false },
+  { what: 'xmlns used as a prefix to bind', xml: doc('<w:p xmlns:xmlns="urn:made-up:x"><w:r><w:t>x</w:t></w:r></w:p>'), real: false },
+  { what: 'xmlns used to name an element', xml: doc('<xmlns:q/><w:p><w:r><w:t>x</w:t></w:r></w:p>'), real: false },
+  { what: 'the xml prefix bound to its own address', xml: doc(`<w:p xmlns:xml="http://www.w3.org/XML/1998/namespace"><w:r><w:t>x</w:t></w:r></w:p>`), real: true },
+  { what: 'an element name holding a character XML does not allow', xml: doc('<w:p\u00B2><w:r><w:t>x</w:t></w:r></w:p\u00B2>'), real: false },
+  { what: 'an element name holding an asterisk', xml: doc('<w:p*><w:r><w:t>x</w:t></w:r></w:p*>'), real: false },
+  { what: 'an attribute name holding a character XML does not allow', xml: doc('<w:p a\u00B2b="1"><w:r><w:t>x</w:t></w:r></w:p>'), real: false },
+  { what: 'a namespace prefix holding a character XML does not allow', xml: doc('<w:p xmlns:q\u00B2="urn:made-up:q"><w:r><w:t>x</w:t></w:r></w:p>'), real: false },
   { what: 'a namespace declaration with no prefix name', xml: doc('<w:p xmlns:="urn:made-up:n"><w:r><w:t>x</w:t></w:r></w:p>'), real: false },
   { what: 'the same namespace prefix declared twice', xml: doc('<w:p xmlns:x="urn:made-up:a" xmlns:x="urn:made-up:b"><w:r><w:t>x</w:t></w:r></w:p>'), real: false },
   { what: 'a raw control character in the text', xml: doc(`<w:p><w:r><w:t>one\u0007two</w:t></w:r></w:p>`), real: false },
