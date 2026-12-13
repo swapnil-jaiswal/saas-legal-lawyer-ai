@@ -9,6 +9,8 @@ import { ACCEPTED_IMPORT_TYPES, readImportText, readPickedFile } from './exportD
 
 const TOO_LARGE = 'That file is too large to read in the browser. Choose a smaller file, or paste the text instead.';
 
+const DECIDE_FIRST = 'Keep or discard the text you have already read, then read the next one.';
+
 export interface ImportOptions {
   /** Called only when the advocate keeps the imported text; an import never changes the matter on its own. */
   onKeep(result: E.ImportResult): void;
@@ -24,7 +26,10 @@ export interface ImportState {
   resultText(k: E.ImportResult['messageKey']): string;
   onPick(file: File): void;
   onPaste(text: string): void;
+  /** Read text waits for Keep or Discard. */
   pending: boolean;
+  /** True from the moment a read starts until the text is kept or discarded: nothing is exported meanwhile. */
+  open: boolean;
   onResolvePending(keep: boolean): void;
 }
 
@@ -38,9 +43,19 @@ export const useImport = (o: ImportOptions): ImportState => {
   const [lastResult, setLastResult] = useState<E.ImportResult | null>(null);
   const [waiting, setWaiting] = useState<E.ImportResult | null>(null);
   const busyRef = useRef(false);
+  // Read text waits for one decision: a second read must never take its place, whether it works or fails.
+  const waitingRef = useRef(false);
+  const hold = useCallback((result: E.ImportResult | null): void => {
+    waitingRef.current = result !== null;
+    setWaiting(result);
+  }, []);
 
   const run = useCallback((work: () => Promise<E.ImportResult | null>): void => {
     if (busyRef.current) return;
+    if (waitingRef.current) {
+      setError(DECIDE_FIRST);
+      return;
+    }
     busyRef.current = true;
     setBusy(true);
     setError(null);
@@ -48,16 +63,15 @@ export const useImport = (o: ImportOptions): ImportState => {
       if (result === null) return;
       setLastResult(result);
       // Text that was read, or a file that is attached and not read, waits for the advocate's decision.
-      setWaiting(result.text !== '' || result.annexure !== null ? result : null);
+      hold(result.text !== '' || result.annexure !== null ? result : null);
     }).catch(() => {
       setError(messageFor('unreadable'));
       setLastResult(null);
-      setWaiting(null);
     }).finally(() => {
       busyRef.current = false;
       setBusy(false);
     });
-  }, []);
+  }, [hold]);
 
   const onPaste = useCallback((text: string): void => {
     if (text.trim().length === 0) return;
@@ -78,8 +92,9 @@ export const useImport = (o: ImportOptions): ImportState => {
   const onResolvePending = useCallback((keep: boolean): void => {
     if (waiting === null) return;
     if (keep) onKeep(waiting);
-    setWaiting(null);
-  }, [waiting, onKeep]);
+    setError(null);
+    hold(null);
+  }, [waiting, onKeep, hold]);
 
   return {
     accept: ACCEPTED_IMPORT_TYPES,
@@ -90,6 +105,7 @@ export const useImport = (o: ImportOptions): ImportState => {
     onPick,
     onPaste,
     pending: waiting !== null,
+    open: busy || waiting !== null,
     onResolvePending,
   };
 };

@@ -438,7 +438,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
 
   const exporter = useExport({
     matter, title: initial.meta.title, labels, documentId: document, onDocument: setDocument,
-    paperSize, onPaperSize, citationGate: authorities.gate, importPending: importer.pending,
+    paperSize, onPaperSize, citationGate: authorities.gate, importPending: importer.open,
     now, newId, onBackup: () => setBackupNote(true),
   });
 
