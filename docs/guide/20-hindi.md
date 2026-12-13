@@ -16,6 +16,8 @@ This one is a default for the next draft you make. It is not a switch for the dr
 
 So an advocate may read the screens in Hindi and draft in English, or the other way round. Neither choice waits on the other.
 
+For a Hindi draft the app asks for every section in Hindi, and the preview says so before anything is sent. Check the Hindi as you check any draft: names, dates and figures first.
+
 ## Numbers in Devanagari
 
 "Write numbers in Devanagari" is a tick under the two choices. It applies to a Hindi draft, so the box is greyed while the draft language is English.

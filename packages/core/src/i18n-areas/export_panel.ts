@@ -28,6 +28,7 @@ export const exportPanelWords: UiCatalogue = {
   },
   'export_panel.places.token_unknown': { en: 'Where a name is missing', hi: 'जहाँ नाम छूट गया है' },
   'export_panel.places.placeholder_left': { en: 'Where a placeholder would print', hi: 'जहाँ रिक्त-चिह्न छपेगा' },
+  'export_panel.places.dates_not_printed': { en: 'Dates that are not in the text', hi: 'जो तारीखें पाठ में नहीं हैं' },
   'export_panel.blocked_note': {
     en: 'The file cannot be written until the blocked items above are cleared. Nothing is saved while a check blocks.',
     hi: 'जब तक ऊपर बताई रुकी हुई चीज़ें पूरी नहीं होतीं, तब तक फ़ाइल नहीं लिखी जा सकती। जब तक कोई जाँच रुकी है, कुछ भी सहेजा नहीं जाता।',

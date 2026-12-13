@@ -10,7 +10,10 @@ export interface Party { id: string; role: PartyRole; order: number; name: strin
 export type FactSource = 'bare_facts' | 'impugned_order' | 'interview' | 'answer' | 'advocate';
 export interface Fact { id: string; text: string; source: FactSource; status: 'proposed' | 'confirmed'; quote: string | null; createdAt: IsoDateTime }
 export interface ChronologyEntry { id: string; date: IsoDate | null; dateText: string; event: string; factIds: string[];
-  annexureId: string | null; quote: string | null; status: 'proposed' | 'confirmed' }
+  annexureId: string | null; quote: string | null; status: 'proposed' | 'confirmed';
+  // Set only on a row the model proposed whose words could not be placed in the source, so it has no quote to show.
+  // Without it such a row would look like one the advocate typed, and would print before anyone confirmed it.
+  proposedBy?: 'model' }
 export interface Annexure { id: string; label: string; description: string; date: IsoDate | null; attached: boolean; scanned: boolean }
 export type InterviewKey =
   | 'territorial_jurisdiction' | 'maintainability_alternative_remedy' | 'delay' | 'earlier_proceedings'

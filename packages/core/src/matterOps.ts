@@ -234,6 +234,7 @@ const parseChronology = (value: unknown, errors: string[]): ChronologyEntry[] =>
         : readText(raw.annexureId, `${at}.annexureId`, errors),
       quote: raw.quote === undefined || raw.quote === null ? null : readText(raw.quote, `${at}.quote`, errors),
       status: readEnum(raw.status, `${at}.status`, ['proposed', 'confirmed'] as const, errors, 'proposed'),
+      ...(raw.proposedBy === 'model' ? { proposedBy: 'model' as const } : {}),
     })
   })
   return entries
