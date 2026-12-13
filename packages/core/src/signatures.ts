@@ -86,7 +86,12 @@ export type ParseSectionOutputFn = (raw: unknown) => M.SectionOutput | null;
 export type ParseExtractOutputFn = (raw: unknown) => M.ExtractOutput | null;
 export type ParseSupportOutputFn = (raw: unknown) => M.SupportOutput | null;
 export type EnforceGroundingFn = (out: M.SectionOutput, ctx: { sectionId: M.SectionId; requiresFacts: boolean; facts: ReadonlyMap<string, string>;
-  knownTokens: ReadonlySet<string>; existingIds: ReadonlySet<string>; now: T.IsoDateTime; newId(): string }) => M.GroundingResult;
+  knownTokens: ReadonlySet<string>; existingIds: ReadonlySet<string>; now: T.IsoDateTime; newId(): string;
+  // Optional and additive: the advocate's other own texts that a figure may stand on — the chronology, the annexure
+  // descriptions, the interview answers, the impugned order and this section's instruction. An amount found in one of
+  // them is not called invented. Only ever widens what passes; nothing here is sent anywhere, and a figure that none
+  // of the cited facts and none of these texts carries is still dropped.
+  advocateTexts?: readonly string[] }) => M.GroundingResult;
   // Runs on masked output against confirmed facts only. No rejected paragraph enters any revision. A paragraph is dropped and turned into a question when: requiresFacts and no factIds; an unknown factId;
   // a date not present in its facts' text; an unknown or damaged token. 'new-*' and unknown ids get newId(). Model questions are carried over.
 export type GroundExtractionFn = (out: M.ExtractOutput, maskedInput: string, now: T.IsoDateTime, newId: () => string)

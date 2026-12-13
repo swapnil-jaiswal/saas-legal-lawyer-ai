@@ -209,6 +209,12 @@ export const workspaceWords: UiCatalogue = {
     en: 'This draft was saved by a newer version of the app, so it cannot be opened here. It has not been changed.',
     hi: 'यह मसौदा ऐप के नए संस्करण ने सहेजा है, इसलिए यहाँ नहीं खोला जा सकता। इसे बदला नहीं गया है।',
   },
+  // The draft moved on under this editor and words typed here still waited to be written: nothing was written and
+  // nothing was taken up, so the words on screen stay exactly as typed until they are saved.
+  'workspace.msg.autosave_elsewhere': {
+    en: 'This draft was changed on another device. Your words stay as you typed them, and the change appears as soon as they are saved.',
+    hi: 'यह मसौदा किसी दूसरे उपकरण पर बदला गया। आपके शब्द जैसे लिखे थे वैसे ही रहेंगे, और जैसे ही वे सहेजे जाएँगे वैसे ही यह बदलाव दिखेगा।',
+  },
   'workspace.msg.draft_gone': {
     en: 'This draft is no longer on this device, so it may have been deleted elsewhere. Your text was kept as a new draft, and you are now editing that copy.',
     hi: 'यह मसौदा अब इस डिवाइस पर नहीं है, इसलिए हो सकता है इसे कहीं और से हटाया गया हो। आपका पाठ एक नए मसौदे में रखा गया है, और अब आप उसी प्रतिलिपि को संपादित कर रहे हैं।',

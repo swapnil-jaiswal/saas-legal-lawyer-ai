@@ -69,11 +69,23 @@ export const runSection: RunSection = async (input, deps) => {
   const knownTokens = new Set(map.entries.map((e) => e.token));
   const previous = matter.sections[sectionId]?.revisions.at(-1)?.paragraphs ?? [];
 
+  // The texts of the advocate's own that a figure may stand on but that are no confirmed fact: the chronology, the
+  // annexure descriptions, the interview answers, the impugned order and the instruction for this section. They are read
+  // here for this check only; the request that goes out is built from the matter as before, so nothing new is sent.
+  const advocateTexts = [
+    ...matter.chronology.flatMap((entry) => [entry.dateText, entry.event]),
+    ...matter.annexures.map((entry) => entry.description),
+    ...matter.interview.map((entry) => entry.answer),
+    ...(matter.impugnedOrder === null ? [] : [matter.impugnedOrder.text]),
+    ...(instruction === null ? [] : [instruction]),
+  ].filter((text) => text.trim() !== '')
+
   // Grounding judges the masked answer against confirmed facts only; a paragraph it drops becomes a question.
   const grounded = core.enforceGrounding(parsed, {
     sectionId,
     requiresFacts: core.catalogue.find((spec) => spec.id === sectionId)?.requiresFacts ?? true,
     facts,
+    advocateTexts,
     knownTokens,
     existingIds: new Set(previous.map((p) => p.id)),
     now: at,

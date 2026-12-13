@@ -445,10 +445,14 @@ const nothingButTheFigure = (raw: string): boolean => {
   return !/\p{L}/u.test(text)
 }
 
-// A paragraph holds an amount when one fact it cites states the same sum. A sum the model worked out by adding two of
-// them is in none of them, so it is not held and is asked about.
-const holdsAmounts = (factTexts: readonly string[], stated: readonly ParsedAmount[]): boolean => {
-  const held = new Set(factTexts.flatMap((text) => amountsIn(text).map((amount) => amount.paise)))
+// A paragraph holds an amount when one text it may stand on states the same sum. A sum the model worked out by adding
+// two of them is in none of them, so it is not held and is asked about. The texts are the facts the paragraph cites and,
+// when the caller gives them, the advocate's other own texts (the chronology, the annexure descriptions, the interview
+// answers, the impugned order, this section's instruction): those are the advocate's statements too, so a figure found
+// in them was not invented by the model. A figure that differs from the one in a cited fact is still dropped when
+// neither the cited facts nor those texts carry it.
+const holdsAmounts = (texts: readonly string[], stated: readonly ParsedAmount[]): boolean => {
+  const held = new Set(texts.flatMap((text) => amountsIn(text).map((amount) => amount.paise)))
   return stated.every((amount) => held.has(amount.paise))
 }
 
@@ -506,6 +510,8 @@ export const enforceGrounding: EnforceGroundingFn = (out, ctx) => {
   }))
   const dropped: GroundingResult['dropped'] = []
   const usedIds = new Set<string>()
+  // The advocate's other own texts, when the caller gives them. Read here only: nothing of this goes into a request.
+  const advocateTexts = ctx.advocateTexts ?? []
 
   for (const para of out.paragraphs) {
     let reason: GroundingResult['dropped'][number]['reason'] | null = null
@@ -527,12 +533,12 @@ export const enforceGrounding: EnforceGroundingFn = (out, ctx) => {
       const held = factDates(factTexts)
       if (datesIn(para.text).some((date) => date === null || !holdsDate(held, date))) reason = 'unsupported_date'
     }
-    // Every amount it states must be held by a fact it cites, on the same rule. A cited fact that speaks of money in
-    // words is unreadable, so no amount is judged while one of them is cited.
+    // Every amount it states must be held by a fact it cites or by one of the advocate's other own texts, on the same
+    // rule. A cited fact that speaks of money in words is unreadable, so no amount is judged while one of them is cited.
     if (reason === null && !hasBadToken(para.text, ctx.knownTokens)) {
       const stated = amountsIn(para.text)
       if (stated.length > 0 && !nothingButTheFigure(para.text) && !factTexts.some(speaksOfMoneyUnread)
-        && !holdsAmounts(factTexts, stated)) {
+        && !holdsAmounts([...factTexts, ...advocateTexts], stated)) {
         reason = 'unsupported_amount'
       }
     }
