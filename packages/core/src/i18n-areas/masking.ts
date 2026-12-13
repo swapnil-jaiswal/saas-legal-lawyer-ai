@@ -1,5 +1,79 @@
 // Hidden names preview: the interface words of this area in English and Hindi. Every key starts with "masking.".
 // The Hindi text waits for a check by a native speaker.
+// The masked text, the party names, the words of a name and the names found in the text are data: they are never
+// translated and never used as a key.
 import type { UiCatalogue } from '../signaturesNext'
 
-export const maskingWords: UiCatalogue = {}
+export const maskingWords: UiCatalogue = {
+  // The screen.
+  'masking.heading': { en: 'Masked text', hi: 'छिपाया गया पाठ' },
+  'masking.intro': {
+    en: 'This is the exact text that leaves the browser. Names are replaced by tokens and restored on the way back.',
+    hi: 'यह ठीक वही पाठ है जो ब्राउज़र से बाहर जाता है। नामों की जगह संकेत रखे जाते हैं और लौटते समय नाम फिर लगा दिए जाते हैं।',
+  },
+  'masking.confirm': { en: 'Confirm and send', hi: 'पुष्टि करें और भेजें' },
+  'masking.refresh': { en: 'Refresh preview', hi: 'पूर्वावलोकन ताज़ा करें' },
+  'masking.cancel': { en: 'Cancel', hi: 'रद्द करें' },
+
+  // Names that would leave the browser unmasked.
+  'masking.not_masked_title': { en: 'Names not masked', hi: 'नाम छिपे नहीं हैं' },
+  'masking.not_masked_help': {
+    en: 'These names would be sent as they are. Add each one to the register, then refresh the preview.',
+    hi: 'ये नाम जैसे हैं वैसे ही भेजे जाएँगे। हर नाम रजिस्टर में जोड़ें, फिर पूर्वावलोकन ताज़ा करें।',
+  },
+  'masking.stale': {
+    en: 'The register changed after this preview was made. Refresh the preview before sending.',
+    hi: 'यह पूर्वावलोकन बनने के बाद रजिस्टर बदल गया। भेजने से पहले पूर्वावलोकन ताज़ा करें।',
+  },
+
+  // Numbers that look like a phone or an Aadhaar number. Each one is a whole sentence: a label and its warning.
+  'masking.warnings_heading': { en: 'Check before sending', hi: 'भेजने से पहले जाँचें' },
+  'masking.warnings_label': { en: 'Warnings', hi: 'चेतावनी' },
+  'masking.warning.phone': {
+    en: 'Phone number: It is not masked. Remove it from the text before sending.',
+    hi: 'फ़ोन नंबर: यह छिपा नहीं है। भेजने से पहले इसे पाठ में से हटाएँ।',
+  },
+  'masking.warning.aadhaar_like': {
+    en: 'Aadhaar-like number: It is not masked. Remove it from the text before sending.',
+    hi: 'आधार जैसा नंबर: यह छिपा नहीं है। भेजने से पहले इसे पाठ में से हटाएँ।',
+  },
+
+  // Names the text holds that the register does not.
+  'masking.suggestions_heading': { en: 'Names found in the text', hi: 'पाठ में मिले नाम' },
+  'masking.suggestions_help': {
+    en: 'These names are not in the party register. Add the ones that are parties, so they are masked too.',
+    hi: 'ये नाम पक्ष रजिस्टर में नहीं हैं। जो पक्ष हैं उन्हें जोड़ें, ताकि वे भी छिप जाएँ।',
+  },
+  'masking.add_to_register': { en: 'Add {name} to register', hi: '{name} को रजिस्टर में जोड़ें' },
+
+  // A part of a party's name that can still be read. One word and more than one word are said apart, so the number
+  // agrees with the words named.
+  'masking.visible_one': {
+    en: "Part of a party's name is still visible: {word}. Press Hide to add it as another name of that party.",
+    hi: 'किसी पक्ष के नाम का एक हिस्सा अभी दिख रहा है: {word}। उसे उस पक्ष के दूसरे नाम के रूप में जोड़ने के लिए छिपाएँ दबाएँ।',
+  },
+  'masking.visible_many': {
+    en: "Parts of a party's names are still visible: {words}. Press Hide to add each as another name of that party.",
+    hi: 'किसी पक्ष के नामों के कुछ हिस्से अभी दिख रहे हैं: {words}। हर हिस्से को उस पक्ष के दूसरे नाम के रूप में जोड़ने के लिए छिपाएँ दबाएँ।',
+  },
+  'masking.hidden_all': { en: 'A visible part of a name was hidden.', hi: 'नाम का एक दिखता हिस्सा छिपा दिया गया।' },
+  'masking.hide': { en: 'Hide', hi: 'छिपाएँ' },
+  'masking.hide_word': { en: 'Hide {word}', hi: '{word} छिपाएँ' },
+  'masking.hide_word_one_party': {
+    en: 'Hide {word} for one party',
+    hi: 'किसी एक पक्ष के लिए {word} छिपाएँ',
+  },
+  'masking.hidden_now': {
+    en: '{word} is now hidden. The preview is made again below.',
+    hi: '{word} अब छिपा दिया गया है। नीचे पूर्वावलोकन फिर से बनाया जाएगा।',
+  },
+
+  // One word that more than one party has. The party is never guessed at: the advocate chooses.
+  'masking.which_party': { en: 'Which party has {word}', hi: '{word} किस पक्ष का है' },
+  'masking.shared_word': {
+    en: 'More than one party has the word {word}: {names}. Choose the party it belongs to.',
+    hi: 'एक से अधिक पक्षों में {word} शब्द है: {names}। चुनें कि यह किस पक्ष का है।',
+  },
+  'masking.add_to_party': { en: 'Add to {name}', hi: '{name} में जोड़ें' },
+  'masking.that_party': { en: 'that party', hi: 'उस पक्ष' },
+}

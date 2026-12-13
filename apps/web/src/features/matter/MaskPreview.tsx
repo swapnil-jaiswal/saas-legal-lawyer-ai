@@ -7,6 +7,7 @@ import type { FC, ReactNode } from 'react';
 import type { Party } from '@arzi/core/matter';
 import type { MaskPreviewProps } from '../../contract';
 import type { MaskPreview as MaskPreviewData, VisibleNamePart } from '@arzi/core/masking';
+import { useT } from '../../i18n/language';
 
 /** The register as the notice reads it: which party a word belongs to, by name. */
 export type NamedParty = Pick<Party, 'id' | 'name' | 'aliases'>;
@@ -18,13 +19,11 @@ export interface HideNamePartProps {
   onHidePart?(partyId: string, word: string): void;
 }
 
-/** A warning names the kind of number, never the digits themselves. */
-const warningLabels: Record<MaskPreviewData['warnings'][number], string> = {
-  phone: 'Phone number',
-  aadhaar_like: 'Aadhaar-like number',
+/** A warning names the kind of number, never the digits themselves. Each kind is one whole sentence in the catalogue. */
+const warningKeys: Record<MaskPreviewData['warnings'][number], string> = {
+  phone: 'masking.warning.phone',
+  aadhaar_like: 'masking.warning.aadhaar_like',
 };
-
-const WARNING_HINT = 'It is not masked. Remove it from the text before sending.';
 
 // Long text has to stay readable on a narrow screen: it wraps inside the box instead
 // of scrolling sideways at 375 px.
@@ -123,6 +122,7 @@ interface WordGroup { word: string; partyIds: string[] }
  * keeps the focus when a word is hidden.
  */
 export const VisibleNameNotice = ({ visibleParts = [], parties = [], onHidePart }: HideNamePartProps) => {
+  const t = useT();
   const headingId = useId();
   const boxRef = useRef<HTMLDivElement>(null);
   const doneRef = useRef<HTMLParagraphElement>(null);
@@ -157,7 +157,7 @@ export const VisibleNameNotice = ({ visibleParts = [], parties = [], onHidePart 
 
   if (groups.length === 0 && hidden === null) return null;
 
-  const nameOf = (id: string): string => parties.find((party) => party.id === id)?.name ?? 'that party';
+  const nameOf = (id: string): string => parties.find((party) => party.id === id)?.name ?? t('masking.that_party');
 
   const hide = (partyId: string, word: string): void => {
     pendingFocus.current = word.toLowerCase();
@@ -167,14 +167,15 @@ export const VisibleNameNotice = ({ visibleParts = [], parties = [], onHidePart 
   };
 
   const words = groups.map((group) => group.word);
+  // One word and more than one are said in two keys, so the number of the words named agrees with the sentence.
   const sentence = words.length === 1
-    ? `Part of a party's name is still visible: ${words[0]}. Press Hide to add it as another name of that party.`
-    : `Parts of a party's names are still visible: ${words.join(', ')}. Press Hide to add each as another name of that party.`;
+    ? t('masking.visible_one', { word: words[0] ?? '' })
+    : t('masking.visible_many', { words: words.join(', ') });
 
   return (
     <div ref={boxRef} tabIndex={-1} style={noticeStyles.box} aria-labelledby={headingId}>
       <p id={headingId} role="status" style={{ margin: 0, fontWeight: 600 }}>
-        {groups.length === 0 ? 'A visible part of a name was hidden.' : sentence}
+        {groups.length === 0 ? t('masking.hidden_all') : sentence}
       </p>
 
       {groups.length === 0 ? null : (
@@ -190,7 +191,7 @@ export const VisibleNameNotice = ({ visibleParts = [], parties = [], onHidePart 
                     type="button"
                     style={noticeStyles.button}
                     data-word={key}
-                    aria-label={shared ? `Hide ${group.word} for one party` : `Hide ${group.word}`}
+                    aria-label={shared ? t('masking.hide_word_one_party', { word: group.word }) : t('masking.hide_word', { word: group.word })}
                     onClick={() => {
                       if (shared) {
                         setChoosing(key);
@@ -200,14 +201,13 @@ export const VisibleNameNotice = ({ visibleParts = [], parties = [], onHidePart 
                       if (only !== undefined) hide(only, group.word);
                     }}
                   >
-                    Hide
+                    {t('masking.hide')}
                   </button>
                 </div>
                 {shared && choosing === key ? (
-                  <div role="group" aria-label={`Which party has ${group.word}`} style={noticeStyles.choice}>
+                  <div role="group" aria-label={t('masking.which_party', { word: group.word })} style={noticeStyles.choice}>
                     <p style={{ margin: '0 0 4px' }}>
-                      {`More than one party has the word ${group.word}: ${group.partyIds.map(nameOf).join(', ')}. ` +
-                        'Choose the party it belongs to.'}
+                      {t('masking.shared_word', { word: group.word, names: group.partyIds.map(nameOf).join(', ') })}
                     </p>
                     {group.partyIds.map((partyId) => (
                       <button
@@ -216,7 +216,7 @@ export const VisibleNameNotice = ({ visibleParts = [], parties = [], onHidePart 
                         style={noticeStyles.button}
                         onClick={() => hide(partyId, group.word)}
                       >
-                        {`Add to ${nameOf(partyId)}`}
+                        {t('masking.add_to_party', { name: nameOf(partyId) })}
                       </button>
                     ))}
                   </div>
@@ -229,7 +229,7 @@ export const VisibleNameNotice = ({ visibleParts = [], parties = [], onHidePart 
 
       {hidden === null ? null : (
         <p ref={doneRef} tabIndex={-1} role="status" style={noticeStyles.done}>
-          {`${hidden} is now hidden. The preview is made again below.`}
+          {t('masking.hidden_now', { word: hidden })}
         </p>
       )}
     </div>
@@ -247,6 +247,7 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps> = ({
   parties,
   onHidePart,
 }: MaskPreviewProps & HideNamePartProps) => {
+  const t = useT();
   const headingId = useId();
   const suggestionsId = useId();
   // Set when the advocate adds a name: from then on this very preview may no longer
@@ -266,10 +267,10 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps> = ({
   return (
     <div>
       <h2 id={headingId} style={styles.heading}>
-        Masked text
+        {t('masking.heading')}
       </h2>
       <p style={{ margin: '0 0 6px' }}>
-        This is the exact text that leaves the browser. Names are replaced by tokens and restored on the way back.
+        {t('masking.intro')}
       </p>
 
       <section aria-labelledby={headingId}>
@@ -278,9 +279,9 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps> = ({
 
       {leaks ? (
         <div style={styles.alert} role="alert">
-          <p style={styles.alertTitle}>Names not masked</p>
+          <p style={styles.alertTitle}>{t('masking.not_masked_title')}</p>
           <p style={{ margin: '4px 0 0' }}>
-            These names would be sent as they are. Add each one to the register, then refresh the preview.
+            {t('masking.not_masked_help')}
           </p>
           <ul style={styles.list}>
             {preview.unmaskedHits.map((hit, index) => (
@@ -292,7 +293,7 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps> = ({
 
       {stale ? (
         <p style={styles.staleNote} role="status">
-          The register changed after this preview was made. Refresh the preview before sending.
+          {t('masking.stale')}
         </p>
       ) : null}
 
@@ -301,12 +302,12 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps> = ({
       {preview.warnings.length > 0 ? (
         <section style={styles.section} aria-labelledby={`${headingId}-warnings`}>
           <h3 id={`${headingId}-warnings`} style={styles.sectionTitle}>
-            Check before sending
+            {t('masking.warnings_heading')}
           </h3>
-          <ul aria-label="Warnings" style={styles.list}>
+          <ul aria-label={t('masking.warnings_label')} style={styles.list}>
             {preview.warnings.map((warning, index) => (
               <li key={`${warning}-${index}`}>
-                {warningLabels[warning]}: {WARNING_HINT}
+                {t(warningKeys[warning])}
               </li>
             ))}
           </ul>
@@ -316,16 +317,16 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps> = ({
       {suggestedNotInRegister.length > 0 ? (
         <section style={styles.section} aria-labelledby={suggestionsId}>
           <h3 id={suggestionsId} style={styles.sectionTitle}>
-            Names found in the text
+            {t('masking.suggestions_heading')}
           </h3>
           <p style={{ margin: '0 0 6px' }}>
-            These names are not in the party register. Add the ones that are parties, so they are masked too.
+            {t('masking.suggestions_help')}
           </p>
           <ul style={styles.list}>
             {suggestedNotInRegister.map((name) => (
               <li key={name} style={{ marginBottom: 6 }}>
                 <button type="button" style={styles.button} onClick={() => handleAddName(name)}>
-                  {`Add ${name} to register`}
+                  {t('masking.add_to_register', { name })}
                 </button>
               </li>
             ))}
@@ -343,13 +344,13 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps> = ({
           }}
           disabled={blocked}
         >
-          Confirm and send
+          {t('masking.confirm')}
         </button>
         <button type="button" style={styles.button} onClick={onRefresh}>
-          Refresh preview
+          {t('masking.refresh')}
         </button>
         <button type="button" style={styles.button} onClick={onCancel}>
-          Cancel
+          {t('masking.cancel')}
         </button>
       </div>
     </div>
