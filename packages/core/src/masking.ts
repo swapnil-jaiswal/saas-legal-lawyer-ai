@@ -1232,6 +1232,18 @@ const hiddenLandlineEnds = (map: MaskMap): string[] => {
   }
   return [...ends];
 };
+// The last 6, 7 or 8 digits of a hidden landline also count when they are grouped with a space, a dash, a dot or a
+// line break between them. The match must stand on its own: a digit on either side, with or without a separator,
+// makes it part of a longer number or a case number with a year, and a date is no telephone.
+const HIDDEN_END_GAP = '[ .\\-\\n]{0,3}';
+const hiddenEndAt = (text: string, end: string): boolean => {
+  const pattern = new RegExp(`(?<!\\d)(?<!\\d[ .\\-\\n/]{1,3})${Array.from(end).map(escapeRegExp).join(HIDDEN_END_GAP)}`
+    + '(?!\\d)(?![ .\\-/]\\d)(?![ \\n]{1,3}\\d)', 'gu');
+  for (const match of text.matchAll(pattern)) {
+    if (!DATE_LIKE.test(match[0])) return true;
+  }
+  return false;
+};
 const numberWarnings = (given: string, map: MaskMap = { entries: [] }): ('phone' | 'aadhaar_like')[] => {
   const text = plainSeparators(given).replace(/[०-९]/gu, (digit) => String(DEVANAGARI_DIGITS.indexOf(digit)));
   const spans: { start: number; end: number }[] = [];
@@ -1256,7 +1268,7 @@ const numberWarnings = (given: string, map: MaskMap = { entries: [] }): ('phone'
   found.sort((a, b) => a.at - b.at);
   const kinds: ('phone' | 'aadhaar_like')[] = [];
   for (const hit of found) if (!kinds.includes(hit.kind)) kinds.push(hit.kind);
-  if (!kinds.includes('phone') && hiddenLandlineEnds(map).some((end) => new RegExp(`(?<!\\d)${end}(?!\\d)`).test(text))) {
+  if (!kinds.includes('phone') && hiddenLandlineEnds(map).some((end) => hiddenEndAt(text, end))) {
     kinds.push('phone');
   }
   return kinds;
