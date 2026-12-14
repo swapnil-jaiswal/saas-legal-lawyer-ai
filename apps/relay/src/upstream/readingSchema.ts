@@ -55,11 +55,14 @@ const strictObject = (properties: Schema): Schema => ({
 /**
  * One point: a heading of the task, the text, the quote and ONE place numbered from 1 — page 3 of a PDF or paragraph
  * 12 of a Word or text file.
+ *
+ * The provider accepts no number limits in an output schema and refuses the whole request for one, so "from 1" is not
+ * written here. The browser's reader (reading/readingResult.ts) drops a point whose place is below 1.
  */
 const pointSchema = (headings: readonly string[]): Schema => {
   const head = (): Schema => ({ type: 'string', enum: [...headings] })
-  const pagePoint = strictObject({ heading: head(), text: text(), page: { type: 'integer', minimum: 1 }, quote: text() })
-  const paraPoint = strictObject({ heading: head(), text: text(), para: { type: 'integer', minimum: 1 }, quote: text() })
+  const pagePoint = strictObject({ heading: head(), text: text(), page: { type: 'integer' }, quote: text() })
+  const paraPoint = strictObject({ heading: head(), text: text(), para: { type: 'integer' }, quote: text() })
   return { anyOf: [pagePoint, paraPoint] }
 }
 
