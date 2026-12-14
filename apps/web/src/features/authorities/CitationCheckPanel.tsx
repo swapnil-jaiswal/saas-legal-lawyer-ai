@@ -30,8 +30,8 @@ const listStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, max
 // The words for a quotation that belongs to no single source of its sentence. They are here in both languages because
 // this screen carries this doubt of its own; the catalogue keeps the words of the four fixed checks.
 const QUOTATION_DOUBT: Readonly<Record<'en' | 'hi', string>> = {
-  en: 'The app cannot tell which source a quotation in this paragraph comes from, so confirm this citation yourself.',
-  hi: 'ऐप नहीं बता सकता कि इस अनुच्छेद का कोई उद्धरण किस स्रोत से है, इसलिए इस हवाले की पुष्टि स्वयं करें।',
+  en: 'The app cannot check a quotation in this paragraph for certain. Compare it with the judgment and confirm this citation yourself.',
+  hi: 'ऐप इस अनुच्छेद के किसी उद्धरण की पक्की जाँच नहीं कर सकता। उसे निर्णय से मिलाएँ और इस हवाले की पुष्टि स्वयं करें।',
 };
 
 const QUOTATION_OVERALL: Readonly<Record<'en' | 'hi', string>> = {
