@@ -122,7 +122,7 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
         </button>
       </section>
 
-      <section aria-labelledby={datesLabelId}>
+      <section id="chronology-list" aria-labelledby={datesLabelId}>
         <h3 id={datesLabelId}>{t('facts.dates_heading')}</h3>
         <ul aria-labelledby={datesLabelId} style={list}>
           {chronology.map((entry, index) => {

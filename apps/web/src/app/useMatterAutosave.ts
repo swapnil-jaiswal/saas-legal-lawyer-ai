@@ -250,7 +250,7 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
       const first: DraftRecord = {
         schemaVersion: 1,
         meta: { ...from.meta, id, title: `${from.meta.title} (conflict copy)`, versions: { [id]: 1 }, revision: 1,
-          createdAt: at, updatedAt: at, deleted: false },
+          createdAt: at, updatedAt: at, deleted: false, conflictOf: from.meta.id },
         body: screen,
       };
       await store.put(first);

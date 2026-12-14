@@ -193,7 +193,7 @@ export const PAGES: readonly PageSpec[] = [
       'Download check',
       'Download allowed',
       'Download blocked',
-      'Citations need work: add the missing authorities to the list, then export again.',
+      'Citations need work: add the missing authorities to the list and correct or remove any quotation that does not match, then export again.',
     ],
   },
   {
@@ -218,11 +218,11 @@ export const PAGES: readonly PageSpec[] = [
   {
     file: '10-the-word-file.md',
     subject: 'the Word file and what to check in Word',
-    mustSay: ['Microsoft Word', 'Press F9', 'index'],
+    mustSay: ['Microsoft Word', 'update the fields', 'Press F9', 'index'],
     mustQuote: [
       'Before the file is written',
       'File name:',
-      'The page column of the index is empty when the file opens. Press Ctrl+A and then F9 in Word to fill it in after the last change.',
+      'The page column is empty when the file opens. Press Ctrl+A and then F9 in Word to fill it in. Annexure rows have no page number here, so write them in by hand.',
       'Blocked',
       'The file was written. It still needs this before you file it:',
       'Back up from the Backup view before you clear this browser. Nothing leaves this device.',
@@ -393,6 +393,27 @@ export const PAGES: readonly PageSpec[] = [
       'Legacy fonts such as Shusha are not supported. Drafts are written in Unicode, which Word and the e-filing portal read.',
     ],
   },
+  {
+    file: '21-reading-a-document.md',
+    subject: 'reading a document',
+    mustSay: ['150 pages', '15 a month', 'addresses', 'spellings', 'follow-ups', 'judgment'],
+    mustQuote: [
+      'Read a document',
+      'Summary',
+      'Review',
+      'See what will be sent',
+      'This is exactly the text that leaves the browser. Nothing else from the file is sent.',
+      'Confirm and send',
+      'Not found in the document',
+      'Hide this word',
+      'Names that are not in the register, addresses and numbers are not hidden by themselves. Hide them with the word box.',
+      'Hide all of these',
+      'All summaries and reviews for this month are used. The count starts again on the first day of next month, at half past five in the morning.',
+      'Text as it was sent',
+      'This is the earlier result. The last run failed, so nothing here has changed.',
+      'An AI made working note. Check every point against the document before you rely on it.',
+    ],
+  },
 ];
 
 /** How many quotes a page may excuse as a filled-in example. */
@@ -402,7 +423,7 @@ const read = (file: string): string => readFileSync(join(HERE, file), 'utf8');
 
 describe('the guide pages', () => {
   it('has one page for each subject of the brief', () => {
-    expect(PAGES).toHaveLength(20);
+    expect(PAGES).toHaveLength(21);
     expect(new Set(PAGES.map((page) => page.file)).size).toBe(PAGES.length);
   });
 

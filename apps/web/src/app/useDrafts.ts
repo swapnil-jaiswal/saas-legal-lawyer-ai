@@ -30,6 +30,7 @@ const FIELD_LABELS: Record<keyof MetaPatch, string> = {
   dueDate: 'Due date',
   urgent: 'Urgent',
   nextDate: 'Next date',
+  nextDateFrom: 'Next date',
   orderNote: 'Note',
 };
 

@@ -118,26 +118,27 @@ describe('callAnthropic outcomes', () => {
     expect(o).toMatchObject({ kind: 'bad_response', billing: 'unknown' }); clean(o)
   })
 
-  // Contract (signatures.ts:149-152): a complete refusal is the one documented unbilled outcome. "Generic HTTP error
-  // billing is unverified: never infer free from status or retryability", so an error body that names a rejection is
-  // still unknown billing, and the route settles the reserved amount in full.
-  it('429 with a rate_limit_error body is retryable and settles in full (billing unknown)', async () => {
+  // PROV decision 6 (signatures.ts and signaturesProvider.ts UNBILLED_ERROR_STATUSES): the provider says failed requests
+  // are not charged, so a documented error body with no usage at 400, 401, 402, 403, 404, 413, 429, 503 or 529 is
+  // billing 'none' and the route releases. These three tests asserted the earlier rule (unknown) and were changed by the
+  // PROV contract; the other statuses and shapes are in anthropic.billing.test.ts.
+  it('429 with a rate_limit_error body is retryable and released (billing none)', async () => {
     const { fetchImpl, deps } = setup(json(429, { type: 'error', error: { type: 'rate_limit_error', message: LEAK } }))
     const o = failed(await callAnthropic(call(), deps))
-    expect(o).toMatchObject({ kind: 'http_error', status: 429, retryable: true, billing: 'unknown' })
+    expect(o).toMatchObject({ kind: 'http_error', status: 429, retryable: true, billing: 'none' })
     expect(fetchImpl).toHaveBeenCalledTimes(1); clean(o)
   })
 
-  it('529 with an overloaded_error body is retryable and settles in full (billing unknown)', async () => {
+  it('529 with an overloaded_error body is retryable and released (billing none)', async () => {
     const { deps } = setup(json(529, { type: 'error', error: { type: 'overloaded_error', message: LEAK } }))
-    expect(failed(await callAnthropic(call(), deps))).toMatchObject({ kind: 'http_error', status: 529, retryable: true, billing: 'unknown' })
+    expect(failed(await callAnthropic(call(), deps))).toMatchObject({ kind: 'http_error', status: 529, retryable: true, billing: 'none' })
   })
 
   it.each(['invalid_request_error', 'authentication_error', 'permission_error', 'not_found_error', 'request_too_large',
-    'something_new'])('an HTTP error naming %s is never inferred as free', async (type) => {
+    'something_new'])('a documented 400 error body naming %s, with no usage, is released (billing none)', async (type) => {
     const { deps } = setup(json(400, { type: 'error', error: { type, message: LEAK } }))
     const o = failed(await callAnthropic(call(), deps))
-    expect(o).toMatchObject({ kind: 'http_error', billing: 'unknown' }); clean(o)
+    expect(o).toMatchObject({ kind: 'http_error', billing: 'none' }); clean(o)
   })
 
   it('an HTTP error that also reports token counts settles on the counted usage', async () => {

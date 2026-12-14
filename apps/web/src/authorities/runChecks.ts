@@ -17,13 +17,19 @@
 // anywhere.
 
 import type { IkDocMeta, SupportCheckRequest } from '@arzi/core/api';
-import { contextText } from '@arzi/core/checks';
+import {
+  contextText, evaluateQuotations, indexDraftQuotations, otherSourceBeside, quotationCandidates,
+  quotationDoubtKey,
+} from '@arzi/core/checks';
+import type { DraftQuotationIndex } from '@arzi/core/checks';
 import type { AuthorityEntry, CitationCheck, CiteOccurrence, QuotationCheck, SupportCheck } from '@arzi/core/citations';
+import { s2CiteWords } from '@arzi/core/i18n-areas/s2cite';
 import type * as M from '@arzi/core/matter';
 import { revisionInForce } from '@arzi/core/sections';
 import type { RunChecks } from '../contract';
 import { envelope, permissionsOf, readEnvelope } from './docPermissions';
 import type { DocPermissions } from './docPermissions';
+import { supportFailureKey } from './supportFailure';
 
 /** What one judgment lookup gave back. Kept for the rest of the run, and in the session cache when it may be. */
 type Loaded = { kind: 'found'; meta: IkDocMeta; text: string; permissions: DocPermissions }
@@ -58,15 +64,6 @@ const currentParagraphs = (matter: M.MatterBodyV1): M.Paragraph[] => {
   return paragraphs;
 };
 
-/** The quotation a marker is about: the last one that ends before the marker begins. */
-const quotationBefore = (quotes: readonly { text: string; start: number; end: number }[], marker: CiteOccurrence) => {
-  let found: { text: string; start: number; end: number } | null = null;
-  for (const quote of quotes) {
-    if (quote.end <= marker.start && (found === null || quote.end > found.end)) found = quote;
-  }
-  return found;
-};
-
 /** The digest a passage was stored with, in hex. Null when the platform cannot compute one. */
 const sha256Hex = async (text: string): Promise<string | null> => {
   const subtle = globalThis.crypto?.subtle;
@@ -89,6 +86,20 @@ export const runChecks: RunChecks = async (input, deps) => {
 
   const map = deps.core.buildMaskMapFromParties(input.matter.parties);
   const texts = new Map(paragraphs.map((p) => [p.id, p.text] as const));
+  const markersByParagraph = new Map<string, CiteOccurrence[]>();
+  for (const occurrence of occurrences) {
+    const held = markersByParagraph.get(occurrence.paragraphId);
+    if (held === undefined) markersByParagraph.set(occurrence.paragraphId, [occurrence]);
+    else held.push(occurrence);
+  }
+  const quotationIndexes = new Map<string, DraftQuotationIndex>();
+  const quotationIndexFor = (paragraphId: string): DraftQuotationIndex => {
+    const held = quotationIndexes.get(paragraphId);
+    if (held !== undefined) return held;
+    const built = indexDraftQuotations(texts.get(paragraphId) ?? '');
+    quotationIndexes.set(paragraphId, built);
+    return built;
+  };
   const entries = new Map(input.matter.authorities.map((e) => [e.authority.id, e] as const));
   const loaded = new Map<string, Loaded>();
   const stamp = deps.now();
@@ -175,13 +186,17 @@ export const runChecks: RunChecks = async (input, deps) => {
 
     const located = await locate(entry, marker, doc);
     if (stopped()) return rows;
-    const quote = quotationBefore(deps.core.extractQuotations(paragraphText), marker);
-    let quotation: QuotationCheck = quote ? 'not_checked' : 'not_applicable';
+    const quoteIndex = quotationIndexFor(marker.paragraphId);
+    const candidates = quotationCandidates(quoteIndex, marker.start);
+    const otherSource = otherSourceBeside(quoteIndex, markersByParagraph.get(marker.paragraphId) ?? [marker], marker);
+    let quotation: QuotationCheck = candidates.length === 0 ? 'not_applicable' : 'not_checked';
     let firstDifferenceAt: number | null = null;
-    if (quote && located.status === 'available') {
-      const compared = deps.core.compareQuotation(quote.text, located.text);
-      quotation = compared.exact ? 'exact' : 'differs';
-      if (!compared.exact) firstDifferenceAt = compared.firstDifferenceAt;
+    let doubt = false;
+    if (candidates.length > 0 && located.status === 'available') {
+      const verdict = evaluateQuotations(candidates, located.text, otherSource, deps.core.compareQuotation);
+      quotation = verdict.quotation;
+      firstDifferenceAt = verdict.firstDifferenceAt;
+      doubt = verdict.doubt;
     }
 
     // Support is advisory and paid: it runs only when the caller asked for it. One masked
@@ -216,6 +231,9 @@ export const runChecks: RunChecks = async (input, deps) => {
         if (stopped()) return rows;
         if (!answer.ok) {
           supportOutcome = 'lookup_failed';
+          // The refusal becomes a plain reason of our own, in English, because a row carries English and the panel
+          // shows it to this reader in their language. The relay's message is never read, never shown and never kept.
+          supportReason = s2CiteWords[supportFailureKey(answer)]?.en ?? null;
         } else if (answer.data.truncated !== false) {
           // A reply that was cut off has no verdict to trust, and it is refused before anything parses it.
           supportOutcome = 'lookup_failed';
@@ -238,9 +256,11 @@ export const runChecks: RunChecks = async (input, deps) => {
       }
     }
 
-    rows.push({ identity: identity.identity, quotation, support, laterTreatment: NEVER_CHECKED, occurrence: marker,
-      proposition, differingFields: identity.differingFields, firstDifferenceAt, supportReason, supportOutcome,
-      passageStatus: located.status });
+    const row: CitationCheck = { identity: identity.identity, quotation, support, laterTreatment: NEVER_CHECKED,
+      occurrence: marker, proposition, differingFields: identity.differingFields, firstDifferenceAt, supportReason,
+      supportOutcome, passageStatus: located.status };
+    if (doubt) (row as CitationCheck & Record<string, unknown>)[quotationDoubtKey] = true;
+    rows.push(row);
   }
 
   return rows;

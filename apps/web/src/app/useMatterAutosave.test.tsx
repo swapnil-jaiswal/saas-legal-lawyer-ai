@@ -465,6 +465,7 @@ describe('a conflict copy', () => {
     const copy = [...fake.rows.values()].find((r) => r.meta.id !== 'd1') as DraftRecord;
     expect(copy.body.bareFacts).toBe('mine');
     expect(copy.meta.title).toContain('conflict copy');
+    expect(copy.meta.conflictOf).toBe('d1');
     expect((fake.rows.get('d1') as DraftRecord).body.bareFacts).toBe('written elsewhere');
     expect(h.result.current.conflictCopyId).toBe('copy-1');
     expect(h.result.current.matter.bareFacts).toBe('written elsewhere');

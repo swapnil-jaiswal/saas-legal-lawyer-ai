@@ -35,6 +35,26 @@ export const frameWords: UiCatalogue = {
     hi: 'Google Drive जुड़ा नहीं है। जब तक आप नहीं जोड़ते, मसौदे इसी डिवाइस पर रहते हैं।',
   },
   'frame.sync.connect': { en: 'Connect Google Drive', hi: 'Google Drive जोड़ें' },
+  // The lines syncSession.ts holds in English; showInLang finds them here by their English words.
+  'frame.sync.different_account': {
+    en: 'Google Drive is signed in with a different account.',
+    hi: 'Google Drive किसी दूसरे खाते से जुड़ा है।',
+  },
+  'frame.sync.check_failed': {
+    en: 'Google Drive could not be checked for this account. Try connecting again.',
+    hi: 'इस खाते के लिए Google Drive की जाँच नहीं हो सकी। फिर से जोड़ने की कोशिश करें।',
+  },
+  'frame.sync.unreachable': {
+    en: 'Google Drive could not be reached. Nothing on this device was changed.',
+    hi: 'Google Drive तक नहीं पहुँचा जा सका। इस डिवाइस पर कुछ नहीं बदला।',
+  },
+  'frame.sync.failed_safe': {
+    en: 'Sync failed. Your drafts are safe on this device.',
+    hi: 'सिंक नहीं हो सका। आपके मसौदे इसी डिवाइस पर सुरक्षित हैं।',
+  },
+  // A change typed for a draft that another device deleted.
+  'frame.unsaved.kept': { en: '{label}, kept here so you can copy it:', hi: '{label}, यहाँ रखा गया है ताकि आप इसे कॉपी कर सकें:' },
+  'frame.unsaved.field': { en: 'Your change, not saved', hi: 'आपका बदलाव, सहेजा नहीं गया' },
   'frame.sync.never': { en: 'Not synced yet', hi: 'अभी सिंक नहीं हुआ' },
   'frame.sync.last_synced': { en: 'Last synced {time}', hi: 'अंतिम सिंक {time}' },
   'frame.sync.failed': {

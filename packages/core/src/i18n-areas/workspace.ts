@@ -124,6 +124,66 @@ export const workspaceWords: UiCatalogue = {
     en: 'Nothing new came back, so the section is as it was.',
     hi: 'कुछ नया नहीं आया, इसलिए खंड जैसा था वैसा ही है।',
   },
+  'workspace.msg.confirm_fact_first': {
+    en: 'Confirm at least one fact on the Entry tab first.',
+    hi: 'पहले प्रविष्टि टैब पर कम से कम एक तथ्य की पुष्टि करें।',
+  },
+  'workspace.msg.open_entry_tab': { en: 'Open the Entry tab', hi: 'प्रविष्टि टैब खोलें' },
+  'workspace.msg.open_questions_tab': { en: 'Open the Questions tab', hi: 'प्रश्न टैब खोलें' },
+  // Why every drafted paragraph was left out, on the Sections screen; each line sends the advocate to the question
+  // that says the same on the Questions tab.
+  'workspace.msg.left_out.no_fact': {
+    en: 'A paragraph was left out because it gave no fact to stand on. See the Questions tab.',
+    hi: 'एक अनुच्छेद छोड़ दिया गया क्योंकि उसने कोई ऐसा तथ्य नहीं दिया जिस पर वह टिक सके। प्रश्न टैब देखें।',
+  },
+  'workspace.msg.left_out.unknown_fact': {
+    en: 'A paragraph was left out because it relied on a fact that is not confirmed in this matter. See the Questions tab.',
+    hi: 'एक अनुच्छेद छोड़ दिया गया क्योंकि वह किसी ऐसे तथ्य पर आधारित था जिसकी इस मामले में पुष्टि नहीं है। प्रश्न टैब देखें।',
+  },
+  'workspace.msg.left_out.unsupported_date': {
+    en: 'A paragraph was left out because it gave a date that your facts do not hold. See the Questions tab.',
+    hi: 'एक अनुच्छेद छोड़ दिया गया क्योंकि उसमें ऐसी तिथि दी गई थी जो आपके तथ्यों में नहीं है। प्रश्न टैब देखें।',
+  },
+  'workspace.msg.left_out.unsupported_amount': {
+    en: 'A paragraph was left out because it gave an amount that your facts do not hold. See the Questions tab.',
+    hi: 'एक अनुच्छेद छोड़ दिया गया क्योंकि उसमें ऐसी राशि दी गई थी जो आपके तथ्यों में नहीं है। प्रश्न टैब देखें।',
+  },
+  'workspace.msg.left_out.unknown_token': {
+    en: 'A paragraph was left out because it used a placeholder that this matter does not define. See the Questions tab.',
+    hi: 'एक अनुच्छेद छोड़ दिया गया क्योंकि उसमें ऐसा प्लेसहोल्डर था जिसे यह मामला परिभाषित नहीं करता। प्रश्न टैब देखें।',
+  },
+  'workspace.msg.left_out.citation_not_listed': {
+    en: 'A paragraph was left out because its citation is not on the authorities list. See the Questions tab.',
+    hi: 'एक अनुच्छेद छोड़ दिया गया क्योंकि उसका हवाला प्राधिकार सूची में नहीं है। प्रश्न टैब देखें।',
+  },
+  'workspace.msg.left_out.citation_marker': {
+    en: 'A paragraph was left out because its citation could not be checked. See the Questions tab.',
+    hi: 'एक अनुच्छेद छोड़ दिया गया क्योंकि उसके हवाले की जाँच नहीं हो सकी। प्रश्न टैब देखें।',
+  },
+  'workspace.msg.section_drafted_citation_one': {
+    en: 'The section was drafted. 1 citation was taken out and the question waits on the Questions tab. Read it before you approve it.',
+    hi: 'खंड तैयार हो गया। 1 हवाला हटाया गया और वह प्रश्न प्रश्न टैब पर है। स्वीकृति देने से पहले उसे पढ़ लें।',
+  },
+  'workspace.msg.section_drafted_citation_many': {
+    en: 'The section was drafted. {count} citations were taken out and the questions wait on the Questions tab. Read it before you approve it.',
+    hi: 'खंड तैयार हो गया। {count} हवाले हटाए गए और वे प्रश्न प्रश्न टैब पर हैं। स्वीकृति देने से पहले उसे पढ़ लें।',
+  },
+  'workspace.msg.section_drafted_stale_citation_one': {
+    en: 'The section was drafted, but what it was drafted from changed meanwhile. 1 citation was taken out and the question waits on the Questions tab. Check it, or draft it again.',
+    hi: 'खंड तैयार हुआ, पर इस बीच वह सामग्री बदल गई जिससे वह बना था। 1 हवाला हटाया गया और वह प्रश्न प्रश्न टैब पर है। उसे जाँच लें, या फिर से तैयार करें।',
+  },
+  'workspace.msg.section_drafted_stale_citation_many': {
+    en: 'The section was drafted, but what it was drafted from changed meanwhile. {count} citations were taken out and the questions wait on the Questions tab. Check it, or draft it again.',
+    hi: 'खंड तैयार हुआ, पर इस बीच वह सामग्री बदल गई जिससे वह बना था। {count} हवाले हटाए गए और वे प्रश्न प्रश्न टैब पर हैं। उसे जाँच लें, या फिर से तैयार करें।',
+  },
+  'workspace.export.citation_question_one': {
+    en: 'A citation was taken out and its question is still open on the Questions tab. Add the judgment to the authorities list or take the reference out.',
+    hi: 'एक हवाला हटाया गया और उसका प्रश्न अब भी प्रश्न टैब पर खुला है। निर्णय को प्राधिकार सूची में जोड़ें या उसका उल्लेख हटाएँ।',
+  },
+  'workspace.export.citation_question_many': {
+    en: '{count} citations were taken out and their questions are still open on the Questions tab. Add each judgment to the authorities list or take the reference out.',
+    hi: '{count} हवाले हटाए गए और उनके प्रश्न अब भी प्रश्न टैब पर खुले हैं। हर निर्णय को प्राधिकार सूची में जोड़ें या उसका उल्लेख हटाएँ।',
+  },
   // The two ways to ask for another try, and the line that says the questions came back with no new draft. Each one is
   // a whole sentence, so they join under a line without being cut into words a language cannot follow.
   // What an extraction brought, counted from the answer itself.

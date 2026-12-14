@@ -2,7 +2,7 @@
 <w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
   <w:p>
     <w:pPr>
-      <w:ind w:firstLine="0"/>
+      <w:pStyle w:val="HeaderFooter"/>
       <w:jc w:val="center"/>
     </w:pPr>
     <w:fldSimple w:instr=" PAGE ">

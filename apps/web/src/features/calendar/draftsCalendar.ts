@@ -1,0 +1,87 @@
+// The dates the drafts list can save as a calendar file (piece N2). The list holds each draft's meta, not its matter,
+// so a case here carries a neutral reference and no party names: the choice of the title and the names is offered
+// only when the advocate turns it on, and the file therefore never writes a title or a name by default.
+import { definitionFor } from '@arzi/core/buildDocument';
+import type { CalendarDateItem } from '@arzi/core/calendarFile';
+import type { DraftMeta } from '@arzi/core/types';
+import type { CalendarPanelCase } from './CalendarFilePanel';
+import { caseNumberOf, safeCourtName } from './caseReference';
+
+/** A draft that is finished, archived or deleted is not a coming date: it is left out of the file. */
+const isOpen = (meta: DraftMeta): boolean =>
+  !meta.deleted && meta.status !== 'filed' && meta.status !== 'archived';
+
+const courtOf = (meta: DraftMeta): string | null => {
+  const court = (meta.court ?? '').trim();
+  return court === '' ? null : court;
+};
+
+/** The kind of paper a draft is, as the document type names it; an absent type is the version 1 petition. */
+export const paperKindOf = (docType: string | undefined): string => {
+  const id = (docType ?? '').trim();
+  return definitionFor(id === '' ? 'petition' : id)?.title ?? 'Draft';
+};
+
+export interface ReferenceOptions {
+  /** The case number typed on an open draft. Kept only when its kind, number and year can be told apart safely. */
+  caseNumber?: string | null;
+  partyNames?: readonly string[];
+  title?: string;
+}
+
+/**
+ * The reference a calendar file shows by default: the safe case number part when the matter has one, else the kind
+ * of paper and the court when one is named. It names no party and no free title, so it is safe for a calendar file
+ * and a phone lock screen.
+ */
+export const neutralCaseReference = (
+  docType: string | undefined,
+  court: string | null,
+  options: ReferenceOptions = {},
+): string => {
+  const names = options.partyNames ?? [];
+  const casePart = caseNumberOf(options.caseNumber, names);
+  if (casePart !== null) return casePart;
+  const kind = paperKindOf(docType);
+  const named = safeCourtName(court, { partyNames: names, title: options.title });
+  return named === null ? `${kind}, case number not entered` : `${kind}, ${named}, case number not entered`;
+};
+
+/** The case reference of a draft whose matter is not open: no case number or party name is known here. */
+export const calendarCaseOfMeta = (meta: DraftMeta): CalendarPanelCase => {
+  const court = safeCourtName(courtOf(meta), { title: meta.title });
+  const reference = neutralCaseReference(meta.docType, court, { title: meta.title });
+  const title = meta.title.trim();
+  return {
+    id: meta.id,
+    reference,
+    namedReference: title === '' ? reference : title,
+    court,
+    parties: [],
+  };
+};
+
+export const calendarCasesOf = (drafts: readonly DraftMeta[]): CalendarPanelCase[] =>
+  drafts.filter(isOpen).map(calendarCaseOfMeta);
+
+/**
+ * The two dates of each open draft, as the list holds them: the next date the tracker reads, and the advocate's own due
+ * date. One day makes one event, so a draft whose next date and due date fall on the same day is offered once.
+ */
+export const calendarItemsOf = (drafts: readonly DraftMeta[]): CalendarDateItem[] => {
+  const seen = new Set<string>();
+  const out: CalendarDateItem[] = [];
+  const add = (caseId: string, date: string | null, kind: CalendarDateItem['kind']): void => {
+    if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
+    const key = `${caseId}\u0000${date}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push({ caseId, date, kind });
+  };
+  for (const meta of drafts) {
+    if (!isOpen(meta)) continue;
+    add(meta.id, meta.nextDate, 'next_date');
+    add(meta.id, meta.dueDate, 'due_date');
+  }
+  return out.sort((a, b) => (a.date === b.date ? 0 : a.date < b.date ? -1 : 1));
+};

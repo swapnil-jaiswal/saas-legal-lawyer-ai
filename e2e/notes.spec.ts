@@ -1,0 +1,87 @@
+// N13: the notes an advocate reads before the download. The main path, on the real screens: a draft with a party that
+// has no address, an empty verification and an empty list of dates shows the calm list on the Export tab; the file is
+// still free to download; one note is left and the list loses it; the place link opens the place it names; and a
+// reload proves the left note is remembered on the draft itself, not in the tab.
+// The outside world is faked, as in the other browser tests: nothing of this screen leaves the browser.
+import { expect, test } from '@playwright/test'
+import { expectNoHorizontalScroll, fakeWorld, NAME_A, NAME_B, openNewDraft, openTab, reopenDraft, signIn } from './fixtures/flow'
+
+/** A party with the role the cause title prints, so the file really names it: the form rebuilds the row on a change,
+ *  so the name is typed last. */
+const addParty = async (page: Parameters<typeof openNewDraft>[0], name: string,
+  role: 'Petitioner' | 'Respondent'): Promise<void> => {
+  await page.getByRole('button', { name: 'Add party' }).click()
+  await page.getByLabel('Role', { exact: true }).last().selectOption({ label: role })
+  await page.getByLabel('Name', { exact: true }).last().fill(name)
+}
+
+test('a note before the download is read, left, remembered and linked to its place', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 860 })
+  const world = await fakeWorld(page)
+  await page.goto('/')
+  await signIn(page)
+  const title = 'Invented notes draft'
+  await openNewDraft(page, title)
+  // A party the register holds with no address: the note this test leaves.
+  await addParty(page, NAME_A, 'Petitioner')
+  await addParty(page, NAME_B, 'Respondent')
+  await page.getByLabel('Bare facts').fill(`${NAME_A} asked the invented authority for the licence (invented).`)
+  await page.getByLabel('Bare facts').blur()
+
+  await openTab(page, 'Export')
+  await expectNoHorizontalScroll(page, 375, 'Export')
+
+  // The list names the parts this kind of paper normally has and this one has not, without a word about the text.
+  const heading = page.getByRole('heading', { name: 'Notes before the download' })
+  await expect(heading).toBeVisible()
+  await expect(page.getByText('This part is empty: Verification.')).toBeVisible()
+  await expect(page.getByText('This part is empty: List of dates.')).toBeVisible()
+  await expect(page.getByText('This party has no address in the register.').first()).toBeVisible()
+  // Nothing here holds the file back: the download is offered exactly as it was.
+  await expect(page.getByRole('button', { name: 'Download' })).toBeEnabled()
+
+  // Every control of the list is at least 44 px high, on a phone as on a laptop.
+  for (const button of [page.getByRole('button', { name: 'Open the place' }).first(),
+    page.getByRole('button', { name: 'Leave it' }).first()]) {
+    const box = await button.boundingBox()
+    expect(box?.height ?? 0).toBeGreaterThanOrEqual(44)
+  }
+
+  // The place link opens the tab the place is edited at, and puts the reader at it.
+  await page.getByRole('button', { name: 'Open the place' }).first().click()
+  await expect(page.getByRole('tab', { name: 'Sections' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.locator('#section-verification')).toBeInViewport()
+
+  // Leave the note about party 1: it leaves the list, and the quiet line counts it.
+  await openTab(page, 'Export')
+  const partyNote = page.getByRole('list', { name: 'Notes', exact: true }).locator('li')
+    .filter({ hasText: 'This party has no address in the register.' }).first()
+  await expect(partyNote).toBeVisible()
+  await partyNote.getByRole('button', { name: 'Leave it' }).click()
+  await expect(page.getByRole('button', { name: 'Show the notes you left (1)' })).toBeVisible()
+  await expect(page.getByRole('list', { name: 'Notes', exact: true }).locator('li')
+    .filter({ hasText: 'This party has no address in the register.' })).toHaveCount(1)
+
+  // A reload: the record lives on the draft's own body, so the note is still left after the browser is asked again.
+  // The save is settled before the browser is asked again, so the reload reads the stored body and not a pending one.
+  await page.waitForTimeout(1000)
+  await page.reload()
+  await signIn(page)
+  await reopenDraft(page, title)
+  await openTab(page, 'Export')
+  const folded = page.getByRole('button', { name: 'Show the notes you left (1)' })
+  await expect(folded).toBeVisible()
+  await folded.click()
+  const leftList = page.getByRole('list', { name: 'Notes you left', exact: true })
+  await expect(leftList.getByText('This party has no address in the register.')).toBeVisible()
+  // One note of the two parties is left, so the live list still names the other party.
+  await expect(page.getByRole('list', { name: 'Notes', exact: true }).getByText('This party has no address in the register.'))
+    .toHaveCount(1)
+  await leftList.getByRole('button', { name: 'Show it again' }).click()
+  await expect(page.getByRole('list', { name: 'Notes', exact: true }).getByText('This party has no address in the register.'))
+    .toHaveCount(2)
+
+  // Nothing of this screen left the browser.
+  expect(world.escaped).toEqual([])
+  expect(world.sent).toEqual([])
+})

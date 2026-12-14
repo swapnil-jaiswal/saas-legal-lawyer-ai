@@ -1,0 +1,228 @@
+// S1-8 CLIENT: one document read in this browser, part by part, every point checked against the document itself.
+// Contract: ../contractReading.ts. Decisions: packages/core/src/reading/contract.ts.
+//
+// The order is the whole point: mask first, let the advocate see every page that would leave the browser and approve
+// them once, then send part by part and stop at the first refusal. Nothing here calls fetch (the transport is given,
+// already signed), nothing is stored, and no name, question or page text is logged.
+//
+// Every page sent goes through findUnmasked as well as mask(): a word the masker could not hide is refused here rather
+// than sent, and the same guard is applied to a follow-up question before it goes out.
+import type { MaskMap } from '@arzi/core/masking'
+import { findUnmasked } from '@arzi/core/masking'
+import type { ReadingRequest, ReadingWirePage, ReadingWireTask } from '@arzi/core/apiReading'
+import type { MaskedPage, PlaceRef, ReadDocument, ReadingPoint, ReadingResult } from '@arzi/core/reading/contract'
+import { READING_PART_MAX_CHARS } from '@arzi/core/reading/contract'
+import { maskDocument, maskQuestion, pickPartForQuestion, planParts } from '@arzi/core/reading/docMask'
+import { checkPoints, parseReadingOutput } from '@arzi/core/reading/readingResult'
+import type { RunReading, RunReadingOutcome } from '../contractReading'
+
+// The wire name of each task. A follow-up has its own task, and a join is never a task of its own from the caller.
+const WIRE: Readonly<Record<'summary' | 'review' | 'followup', ReadingWireTask>> = {
+  summary: 'reading_summary',
+  review: 'reading_review',
+  followup: 'reading_followup',
+}
+
+// The refusals raised in this browser carry a code from the same set the relay uses, so one screen reads one list.
+const REFUSED = {
+  unmasked: 'A word in this document is still readable, so nothing was sent.',
+  nothing_readable: 'Nothing in this document can be sent.',
+  no_question: 'Ask a question first.',
+  network: 'Could not reach the relay',
+} as const
+
+const refused = (code: string, message: string): RunReadingOutcome =>
+  ({ ok: false, stage: 'refused', code, message })
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+// A place that can be sent and checked: a page or a para, numbered from 1. Damaged data is dropped, never thrown.
+const usableRef = (ref: unknown): ref is PlaceRef => {
+  if (!isRecord(ref)) return false
+  const n = ref['n']
+  return (ref['kind'] === 'page' || ref['kind'] === 'para') && typeof n === 'number' && Number.isInteger(n) && n >= 1
+}
+
+// A page of the masked document with something in it: an empty page would spend a place in a part and say nothing.
+const sendable = (page: MaskedPage): boolean => usableRef(page.ref) && typeof page.text === 'string'
+
+const wirePage = (page: MaskedPage): ReadingWirePage => ({ ref: page.ref.kind, n: page.ref.n, text: page.text })
+
+// A count from the relay, read as a whole number and nothing else. A damaged count is read as none rather than as a
+// limit that would let more follow-ups be asked than the plan allows.
+const whole = (value: unknown): number =>
+  (typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : 0)
+
+const followUpsOf = (body: unknown): { used: number; limit: number } => {
+  const counter = isRecord(body) ? body['followUps'] : undefined
+  return isRecord(counter) ? { used: whole(counter['used']), limit: whole(counter['limit']) } : { used: 0, limit: 0 }
+}
+
+export const runReading: RunReading = async (args, deps) => {
+  const { task, docId, doc, question } = args
+  // A map with no list of entries cannot hide anything, so it is read as an empty one and the guard below decides.
+  const map: MaskMap = args.map !== null && args.map !== undefined && Array.isArray(args.map.entries)
+    ? args.map
+    : { entries: [] }
+  const docHidden = Array.isArray(args.docHidden)
+    ? args.docHidden.filter((word): word is string => typeof word === 'string')
+    : []
+
+  // Nothing to read: a damaged document is refused before a part or a question is made.
+  if (!isRecord(doc) || !Array.isArray((doc as ReadDocument).pages)) {
+    return refused(REFUSED.nothing_readable, REFUSED.nothing_readable)
+  }
+
+  // 1. Mask the pages with the register and the words hidden for this document only.
+  let masked: ReturnType<typeof maskDocument>
+  try {
+    masked = maskDocument(doc, map, docHidden)
+  } catch {
+    return refused(REFUSED.nothing_readable, REFUSED.nothing_readable)
+  }
+  // The guard wins over the masker: a name it can still read never leaves the browser.
+  if (masked.unmaskedHits.length > 0) return refused('unmasked', REFUSED.unmasked)
+
+  // Only a page that was read has text to send; maskDocument already left the others out.
+  const pages = masked.pages.filter(sendable)
+  if (pages.length === 0) return refused('nothing_readable', REFUSED.nothing_readable)
+
+  // 2. Plan the parts. A document that cannot be sent whole or in parts is refused with the reason, before any
+  //    approval is asked for and before anything is sent.
+  const plan = planParts(pages, READING_PART_MAX_CHARS)
+  if (!plan.ok) return { ok: false, stage: 'too_long', code: plan.reason }
+
+  const parts = plan.parts
+  const first = parts[0] ?? []
+
+  // 3. A follow-up asks about one part of a long document, and says which pages it looked at. The question is masked
+  //    with the same map as the pages, then read again by the guard: a hidden word in a question never goes out. A
+  //    shortened name (a surname or a first name alone) is masked word by word, so the question carries the party's
+  //    token and not the name the advocate typed.
+  const ask = typeof question === 'string' ? question.trim() : ''
+  let maskedQuestion: string | null = null
+  if (task === 'followup') {
+    if (ask === '') return refused('no_question', REFUSED.no_question)
+    maskedQuestion = maskQuestion(ask, masked.map).text
+    if (findUnmasked(maskedQuestion, masked.map).length > 0) return refused('unmasked', REFUSED.unmasked)
+  }
+  const partIndex = task === 'followup' ? pickPartForQuestion(parts, ask) : 0
+  const chosen: MaskedPage[] = task === 'followup' ? (parts[partIndex] ?? first) : []
+  // Every page that would be sent, in the order it would be sent, before the first call.
+  const approving: MaskedPage[] = task === 'followup' ? chosen : parts.flat()
+
+  // 4. Approval once. A reader that throws has not approved, and a missing page list sends nothing.
+  const askApproval = async (): Promise<boolean> => {
+    if (approving.length === 0) return false
+    try {
+      return (await deps.approve(approving)) === true
+    } catch {
+      return false
+    }
+  }
+  if (!(await askApproval())) return { ok: false, stage: 'not_approved' }
+
+  // 5. Send, part by part in page order, and stop at the first refusal. Nothing sent earlier is dressed up as a
+  //    result: a refusal in the third part is the whole answer. An answer cut at the output limit is still a result:
+  //    it is marked not complete, and no further part or join is sent after it.
+  const outputs: unknown[] = []
+  let followUps = { used: 0, limit: 0 }
+
+  const once = async (body: ReadingRequest): Promise<{ ok: true; output: unknown; truncated: boolean }
+    | { ok: false; outcome: RunReadingOutcome; cut?: boolean }> => {
+    let reply: Awaited<ReturnType<typeof deps.transport.post>>
+    try {
+      reply = await deps.transport.post(body)
+    } catch {
+      return { ok: false, outcome: refused('network', REFUSED.network) }
+    }
+    if (!isRecord(reply)) return { ok: false, outcome: { ok: false, stage: 'bad_output', code: 'invalid_output' } }
+    if (reply.ok !== true) {
+      const code = typeof reply.code === 'string' ? reply.code : 'internal'
+      const message = typeof reply.message === 'string' ? reply.message : ''
+      return { ok: false, outcome: { ok: false, stage: 'refused', code, message } }
+    }
+    followUps = followUpsOf(reply.body)
+    const answer = reply.body
+    if (!isRecord(answer)) return { ok: false, outcome: { ok: false, stage: 'bad_output', code: 'invalid_output' } }
+    // A cut answer is kept only when its text still reads as a result; the result is marked not complete. Half a JSON
+    // object never becomes a point.
+    const truncated = answer['truncated'] === true
+    if (parseReadingOutput(task, answer['output']) === null) {
+      return { ok: false, outcome: { ok: false, stage: 'bad_output', code: 'invalid_output' }, cut: truncated }
+    }
+    return { ok: true, output: answer['output'], truncated }
+  }
+
+  const language = args.language === 'hi' ? { language: 'hi' as const } : {}
+
+  // A summary or a review sends every part in page order and then one join; a follow-up sends the one part it picked.
+  const collect = async (): Promise<{ ok: true; output: unknown; truncated: boolean }
+    | { ok: false; outcome: RunReadingOutcome }> => {
+    if (task === 'followup') {
+      return once({
+        task: WIRE.followup,
+        docId,
+        requestId: args.newRequestId(),
+        part: { index: 0, count: 1 },
+        pages: chosen.map(wirePage),
+        ...(maskedQuestion === null ? {} : { question: maskedQuestion }),
+        ...language,
+      })
+    }
+    for (let index = 0; index < parts.length; index += 1) {
+      const sent = await once({
+        task: WIRE[task],
+        docId,
+        requestId: args.newRequestId(),
+        part: { index, count: parts.length },
+        pages: (parts[index] ?? []).map(wirePage),
+        ...language,
+      })
+      // What the earlier parts gave was read and counted: it stays in the result that is marked not complete, also when
+      // the part cut at the output limit can no longer be read.
+      if (!sent.ok && !(sent.cut === true && outputs.length > 0)) return sent
+      if (sent.ok) outputs.push(sent.output)
+      if (!sent.ok || sent.truncated) {
+        const points = outputs.flatMap((one) => (isRecord(one) && Array.isArray(one['points']) ? one['points'] as unknown[] : []))
+        return { ok: true, output: { points }, truncated: true }
+      }
+    }
+    // More than one part: the parts are joined in one call, and the joined answer is the result. The part outputs go
+    // back exactly as the relay gave them.
+    if (parts.length > 1) {
+      return once({
+        task: 'reading_join',
+        docId,
+        requestId: args.newRequestId(),
+        part: { index: 0, count: 1 },
+        pages: [],
+        partResults: outputs,
+        purpose: task,
+        ...language,
+      })
+    }
+    return { ok: true, output: outputs[0] ?? null, truncated: false }
+  }
+
+  const answered = await collect()
+  if (!answered.ok) return answered.outcome
+
+  // 6. Check every point against the ORIGINAL document. The map that unmasks is the extended one, so a word hidden for
+  //    this document only comes back as the advocate typed it.
+  const points: ReadingPoint[] = parseReadingOutput(task, answered.output) ?? []
+  const lookedAt: PlaceRef[] | null = task === 'followup' && parts.length > 1
+    ? chosen.map((page) => page.ref)
+    : null
+  const result = checkPoints({
+    task,
+    question: task === 'followup' ? ask : null,
+    points,
+    doc,
+    map: masked.map,
+    lookedAt,
+  })
+  if (!answered.truncated) return { ok: true, result, followUps }
+  return { ok: true, result: { ...result, incomplete: true } as ReadingResult, followUps }
+}

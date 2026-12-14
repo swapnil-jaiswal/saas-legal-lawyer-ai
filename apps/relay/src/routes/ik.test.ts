@@ -14,7 +14,8 @@ const LEAK = 'UPSTREAM-' + 'TEXT-Zorvan'
 const ACCOUNT = 'sub-1'
 const MONTH = '2026-12'
 const limits: Limits = { draftsPerMonth: 10, summaryReviewPerMonth: 15, pagesPerDocument: 40, followUpsPerDocument: 10,
-  followUpWarnRemaining: 2, modelSpendCeilingMicroUsd: 20_000_000, ikSpendCapMicroUsdPerAccount: 2_000_000 }
+  followUpWarnRemaining: 2, modelSpendCeilingMicroUsd: 20_000_000, ikSpendCapMicroUsdPerAccount: 2_000_000,
+  ikSpendCapMicroUsdTotal: 10_000_000 }
 const prices: Prices = { models: {}, ik: { searchMicroUsd: 11, docMicroUsd: 22, fragmentMicroUsd: 33, metaMicroUsd: 44 } }
 const config: IkConfig = { baseUrl: 'https://ik.example', timeoutMs: 2000,
   paths: { search: '/s/', meta: '/m/{docId}/', doc: '/d/{docId}/', fragment: '/f/{docId}/' },
@@ -115,7 +116,7 @@ describe('handleIk: refusals before any lookup', () => {
   })
 
   it('a lookup price of 0 with the cap at 0 is left to the ledger, not refused as a price error', async () => {
-    const off = { ...limits, ikSpendCapMicroUsdPerAccount: 0 }
+    const off = { ...limits, ikSpendCapMicroUsdPerAccount: 0, ikSpendCapMicroUsdTotal: 0 }
     const s = setup({ deps: { ikCost: vi.fn(() => 0) }, auth: { ok: true, email: 'advocate@example.com', account: ACCOUNT,
       month: MONTH, record: record(), limits: off, countsNew: false, reservation: null } })
     const r = await run(s, 'doc')

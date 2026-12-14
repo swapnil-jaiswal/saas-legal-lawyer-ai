@@ -6,9 +6,11 @@ import { buildCaseDocument } from '@arzi/core/buildDocument';
 import { buildIndexPlan } from '@arzi/core/indexPlan';
 import { buildPart } from '@arzi/core/parts';
 import { resolveExportRefs } from '@arzi/core/exportRefs';
-import { extractImportText } from '@arzi/core/importText';
+import { classifyImport, extractImportText } from '@arzi/core/importText';
+import { DEFAULT_PAGES_PER_DOCUMENT } from '@arzi/core/reading/contract';
 import { DOCX_MIME } from '../contract45';
 import type { ExportFileNameFn, ReadImportFileFn, RunExport } from '../contract45';
+import type { PdfDeps } from '../contractReading';
 import type * as E from '@arzi/core/export';
 import { exportFileName, saveFile } from '../export/download';
 import { writeDocx } from '../export/docxPackage';
@@ -16,6 +18,7 @@ import { buildDocxParts } from '../export/docxXml';
 import { readImportFile } from '../export/readImportFile';
 import { readZipEntry, writeZipStore, MAX_ENTRY_BYTES } from '../export/zip';
 import type { InflateRawFn } from '../export/zip';
+import { readDocumentFile } from '../reading/pdfRead';
 
 /** The largest file an import may read, checked before a byte is read. */
 export const MAX_IMPORT_BYTES = 20 * 1024 * 1024;
@@ -65,9 +68,51 @@ export const inflateRaw: InflateRawFn = async (bytes, limit = MAX_ENTRY_BYTES, o
 /** One entry of an imported .docx, read in this browser. */
 export const unzipEntry: E.UnzipEntryFn = (zip, name) => readZipEntry(zip, name, inflateRaw);
 
-/** Classify and read a pasted or picked source. Local only. */
-export const readImportText = (input: E.ImportInput): Promise<E.ImportResult> =>
-  extractImportText(input, { unzip: unzipEntry });
+/** Classify and read a pasted or picked source. Local only. A PDF is read here too, by the reading stream's own reader. */
+export const readImportText = async (input: E.ImportInput, deps?: PdfDeps): Promise<E.ImportResult> => {
+  if (classifyImport(input) === 'pdf') return readImportPdf(input, deps);
+  return extractImportText(input, { unzip: unzipEntry });
+};
+
+/** The most pages the import box reads from a PDF: the reading stream's own limit, so both boxes agree. */
+export const IMPORT_PDF_PAGES = DEFAULT_PAGES_PER_DOCUMENT;
+
+const countParagraphs = (text: string): number => text.split('\n').filter((line) => line.trim().length > 0).length;
+
+/**
+ * A PDF that gave no text, or could not be opened: it is still an annexure, exactly as before this reader existed. The
+ * file is never stored, and its text is for the advocate to paste. Nothing about the failure is invented.
+ */
+const pdfNotRead: E.ImportResult = {
+  kind: 'pdf', text: '', paragraphCount: 0,
+  annexure: { description: 'PDF attachment', scanned: true },
+  messageKey: 'pdf_attached_not_read',
+};
+
+/**
+ * A PDF picked in the import box, read with the same reader the reading panel uses (readDocumentFile), in this browser.
+ * The annexure rule of the import is kept: the file is listed and never kept, and a PDF that cannot be read is listed
+ * and not read rather than refused. A scanned PDF says so through the annexure's own `scanned` flag and the
+ * `pdf_attached_not_read` words, which offer the paste box beside it.
+ */
+export const readImportPdf = async (input: E.ImportInput, deps?: PdfDeps): Promise<E.ImportResult> => {
+  if (input.bytes === null) return pdfNotRead;
+  const outcome = await readDocumentFile(
+    { name: input.fileName ?? '', type: input.mime ?? '', bytes: input.bytes },
+    { maxPages: IMPORT_PDF_PAGES, maxBytes: MAX_IMPORT_BYTES },
+    deps,
+  ).catch(() => null);
+  if (outcome === null || !outcome.ok) return pdfNotRead;
+  // Only the pages that were really read carry text; a scanned or unreadable page is left out and says nothing.
+  const text = outcome.doc.pages
+    .filter((page) => page.status === 'read' && page.text.trim() !== '')
+    .map((page) => page.text)
+    .join('\n\n');
+  const paragraphCount = countParagraphs(text);
+  if (paragraphCount === 0) return pdfNotRead;
+  return { kind: 'pdf', text, paragraphCount, annexure: { description: 'PDF attachment', scanned: false },
+    messageKey: 'imported' };
+};
 
 /** A picked File as an ImportInput. A file above the limit is refused before a byte is read. */
 export const readPickedFile = (file: File): ReturnType<ReadImportFileFn> =>

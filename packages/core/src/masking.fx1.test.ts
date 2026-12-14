@@ -1,8 +1,9 @@
 // FX1: alias tokens, numeric hidden words. Invented names only.
 import { describe, expect, it } from 'vitest'
 import type { Party } from './matter'
+import type { MaskMap } from './masking'
 import {
-  buildMaskMapFromParties, findPrintedTokens, findUnknownTokens, findUnmasked, mask, maskDeep,
+  buildMaskMap, buildMaskMapFromParties, findPrintedTokens, findUnknownTokens, findUnmasked, mask, maskDeep,
   previewMask, unmask, unmaskDeep,
 } from './masking'
 
@@ -113,6 +114,29 @@ describe('A: an alias that is a proper part of its party main name', () => {
     expect(preview.masked).toBe(`Balmir ${ALT}`)
     expect(preview.spans.map((s) => preview.masked.slice(s.start, s.end))).toEqual([ALT])
     expect(preview.unmaskedHits).toEqual([])
+  })
+})
+
+describe('C: a hidden number of six digits or more', () => {
+  const map = (): MaskMap => buildMaskMapFromParties([
+    { id: 'h', name: '24110 12345', aliases: [], order: 1, hidden: true },
+  ])
+  const TOKEN = '[[PARTY_1]]'
+
+  it.each(['24110 12345', '24110-12345', '24110.12345', '24110/12345', '2411012345',
+    '2 4 1 1 0 1 2 3 4 5', '24110--12345'])('masks %s in the masker and finds it in the guard', (typed) => {
+    expect(mask(`Call ${typed} now.`, map())).toBe(`Call ${TOKEN} now.`)
+    expect(findUnmasked(`Call ${typed} now.`, map())).toEqual(['24110 12345'])
+  })
+
+  it('does not match next to another digit, or four separators between two digits', () => {
+    expect(mask('Call 124110 123459 now.', map())).toBe('Call 124110 123459 now.')
+    expect(findUnmasked(mask('Call 24110----12345 now.', map()), map())).toEqual([])
+  })
+
+  it('still masks an ordinary hidden word as before', () => {
+    const ordinary = buildMaskMap(['Zentapur Quillfeather'])
+    expect(mask('At Zentapur Quillfeather.', ordinary)).toBe('At [[PARTY_1]].')
   })
 })
 

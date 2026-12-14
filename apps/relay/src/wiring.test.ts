@@ -52,6 +52,7 @@ const LIMITS: Limits = {
   followUpWarnRemaining: 2,
   modelSpendCeilingMicroUsd: 20_000_000,
   ikSpendCapMicroUsdPerAccount: 2_000_000,
+  ikSpendCapMicroUsdTotal: 10_000_000,
 }
 
 const PRICES: Prices = {
@@ -643,7 +644,9 @@ describe.each(ENTRIES)('POST /v1/model through the whole path (%s)', (_name, cal
     expect(body.output).toEqual(MODEL_OUTPUT)
     expect(body.truncated).toBe(false)
     expect(body.usage).toEqual({ model: 'model-l-test', promptVersion: 'v-test-1', inputTokens: 120, outputTokens: 34, costMicroUsd: cost })
-    expect(body.drafts.used).toBe(1)
+    // The draft this call was for counts when its answer settles, which is after this body is built: the screen
+    // re-reads /v1/me after every finished call, and that read is where the new number comes from.
+    expect(body.drafts.used).toBe(0)
     expect(body.drafts.limit).toBe(10)
 
     expect(paid(w)).toHaveLength(1)
@@ -783,7 +786,8 @@ describe.each(ENTRIES)('POST /v1/model through the whole path (%s)', (_name, cal
     const price = PRICES.models['model-l-test']
     if (price === undefined) throw new Error('test prices')
     expect(await spend(w)).toBe(estimateMaxCost({ maxInputTokens: 10_000, maxOutputTokens: 500, price }))
-    expect((await usage(w)).draftMatterIds).toEqual([MATTER_A])
+    // The money is kept because the bill is unknown, but no answer came back, so no draft is counted.
+    expect((await usage(w)).draftMatterIds).toEqual([])
   })
 
   it('an oversized body is 413 before sign-in and the ledger', async () => {

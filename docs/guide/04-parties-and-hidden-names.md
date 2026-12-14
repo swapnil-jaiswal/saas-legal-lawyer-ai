@@ -34,6 +34,8 @@ Three things are not hidden, and the app says so at the time.
 
 The two numbers are listed under "Check before sending" as "Phone number" and "Aadhaar-like number". The line beside each one is "It is not masked. Remove it from the text before sending.".
 
+While a part of a registered name or one of these numbers is still visible, "Confirm and send" stays off. Hide it or read it and tick "I have checked this". The tick counts only for the text on the screen: when the text changes, the app asks again. The preview of a section and the panel that reads a document ask in the same way.
+
 An address, an amount or a case number is also sent as you typed it, unless you hide it. The app does not warn about those, so read the masked text yourself. Take out what should not travel.
 
 ## How to add another name

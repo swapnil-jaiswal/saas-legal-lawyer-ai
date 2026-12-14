@@ -8,6 +8,7 @@ const JAN = '2030-01'
 const FEB = '2030-02'
 const M1 = '3f2b8c1e-5d4a-4c7b-9e1f-0a2b3c4d5e6f'
 const M2 = '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d'
+const M3 = '1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f'
 
 const limits: Limits = {
   draftsPerMonth: 10,
@@ -17,6 +18,7 @@ const limits: Limits = {
   followUpWarnRemaining: 2,
   modelSpendCeilingMicroUsd: 600_000,
   ikSpendCapMicroUsdPerAccount: 2_000_000,
+  ikSpendCapMicroUsdTotal: 10_000_000,
 }
 
 const draft = (matterId: string, maxCostMicroUsd = 100_000): UsageNeed => ({ kind: 'draft', matterId, maxCostMicroUsd })
@@ -138,7 +140,12 @@ describe('UsageLedgerDO and createDoLedger', () => {
     expect(results.filter((r) => r.ok)).toHaveLength(6)
     expect(results.filter((r) => !r.ok && r.reason === 'spend_ceiling_reached')).toHaveLength(14)
     expect(await ledger.totalSpend(JAN)).toBe(600_000)
+    // Each accepted claim holds a place for its draft; a place counts as a draft, and only an answer counts one.
     let counted = 0
+    for (let i = 0; i < 20; i++) counted += (await ledger.getUsage('sub-' + String(i), JAN)).draftMatterIds.length
+    expect(counted).toBe(0)
+    for (const r of results) if (r.ok) await ledger.settle(r.reservation, 100_000)
+    counted = 0
     for (let i = 0; i < 20; i++) counted += (await ledger.getUsage('sub-' + String(i), JAN)).draftMatterIds.length
     expect(counted).toBe(6)
   })
@@ -149,16 +156,26 @@ describe('UsageLedgerDO and createDoLedger', () => {
     const [x, y] = await Promise.all([ledger.claim(A, JAN, draft(M1, 0), limits), ledger.claim(A, JAN, draft(M2, 0), limits)])
     expect([x?.ok, y?.ok].filter(Boolean)).toHaveLength(1)
     expect([x, y].some((r) => r && !r.ok && r.reason === 'quota_exceeded')).toBe(true)
-    expect((await ledger.getUsage(A, JAN)).draftMatterIds).toHaveLength(limits.draftsPerMonth)
+    // The tenth place was taken by one of the two calls, so the tenth draft counts once it answers.
+    const won = [x, y].find((r) => r?.ok)
+    if (won?.ok) await ledger.settle(won.reservation, 0)
+    expect((await ledger.getUsage(A, JAN)).draftMatterIds).toHaveLength(1)
+    expect(await ledger.claim(A, JAN, draft(M3, 0), limits)).toMatchObject({ ok: false, reason: 'quota_exceeded' })
   })
 
-  it('two parallel first claims for the same matter count one unit', async () => {
+  it('two parallel claims for one matter hold one place, and one answer counts it once', async () => {
     const { ledger } = setup()
     const results = await Promise.all([ledger.claim(A, JAN, draft(M1), limits), ledger.claim(A, JAN, draft(M1), limits)])
     expect(results.every((r) => r.ok)).toBe(true)
     expect(results.filter((r) => r.ok && r.countsNew)).toHaveLength(1)
-    expect((await ledger.getUsage(A, JAN)).draftMatterIds).toEqual([M1])
+    expect((await ledger.getUsage(A, JAN)).draftMatterIds).toEqual([])
     expect(await ledger.totalSpend(JAN)).toBe(200_000)
+    // A success from either call counts the draft once, and a failure from the other takes nothing back.
+    const [first, second] = results
+    if (!first?.ok || !second?.ok) return
+    await ledger.settle(first.reservation, 1_000)
+    await ledger.settle(second.reservation, 1_000, 'failed')
+    expect((await ledger.getUsage(A, JAN)).draftMatterIds).toEqual([M1])
   })
 
   it('parallel settle and release of one reservation apply once', async () => {
@@ -171,15 +188,18 @@ describe('UsageLedgerDO and createDoLedger', () => {
     expect([JSON.stringify([100_000, [M1]]), JSON.stringify([0, []])]).toContain(JSON.stringify([total, counted]))
   })
 
-  it('the matter stays counted until its last claim is released', async () => {
+  it('two releases of one matter count nothing, and a later answer counts it once', async () => {
     const { ledger } = setup()
     const first = okReservation(await ledger.claim(A, JAN, draft(M1), limits))
     const later = okReservation(await ledger.claim(A, JAN, draft(M1), limits))
     await ledger.release(later)
-    expect((await ledger.getUsage(A, JAN)).draftMatterIds).toEqual([M1])
+    expect((await ledger.getUsage(A, JAN)).draftMatterIds).toEqual([])
     await ledger.release(first)
     expect((await ledger.getUsage(A, JAN)).draftMatterIds).toEqual([])
     expect(await ledger.totalSpend(JAN)).toBe(0)
+    const third = okReservation(await ledger.claim(A, JAN, draft(M1), limits))
+    await ledger.settle(third, 5_000)
+    expect((await ledger.getUsage(A, JAN)).draftMatterIds).toEqual([M1])
   })
 
   it('settle twice changes nothing the second time; release after settle changes nothing', async () => {
@@ -237,9 +257,11 @@ describe('UsageLedgerDO and createDoLedger', () => {
     await ledger.claim(A, JAN, { kind: 'summaryReview', maxCostMicroUsd: 1_000 }, limits)
     await ledger.claimIk(A, JAN, 5_000, limits)
     fake.restart()
-    expect(await ledger.getUsage(A, JAN)).toEqual({ month: JAN, draftMatterIds: [M1], summaryReview: 1, ikSpendMicroUsd: 5_000 })
+    // The draft's place and the review's unit survive the restart; the draft itself counts on the answer.
+    expect(await ledger.getUsage(A, JAN)).toEqual({ month: JAN, draftMatterIds: [], summaryReview: 1, ikSpendMicroUsd: 5_000 })
     expect(await ledger.totalSpend(JAN)).toBe(251_000)
     await ledger.settle(res, 50_000)
+    expect(await ledger.getUsage(A, JAN)).toEqual({ month: JAN, draftMatterIds: [M1], summaryReview: 1, ikSpendMicroUsd: 5_000 })
     fake.restart()
     await ledger.settle(res, 90_000) // still known as settled after another restart
     expect(await ledger.totalSpend(JAN)).toBe(51_000)
@@ -320,5 +342,90 @@ describe('UsageLedgerDO writes and stored values', () => {
     await expect(ledger.totalSpend(JAN)).rejects.toThrow()
     await expect(ledger.claim(A, JAN, draft(M2, 1_000), limits)).rejects.toThrow()
     expect(JSON.stringify([...fake.storages].map(([n, d]) => [n, [...d].sort()]))).toBe(before)
+  })
+})
+
+// ---------------------------------------------------------------------------------------------------------------
+// The owner's Indian Kanoon amount: one month total for every account, reserved in the same atomic step as the
+// account's own cap. These run over the real object and its one queue, so "at the same moment" means something.
+
+const ikLimits = (perAccount: number, total: number | undefined): Limits => {
+  const next: Limits = { ...limits, ikSpendCapMicroUsdPerAccount: perAccount }
+  if (total === undefined) delete next.ikSpendCapMicroUsdTotal
+  else next.ikSpendCapMicroUsdTotal = total
+  return next
+}
+
+const ACCOUNTS_50 = Array.from({ length: 5 }, (_, i) => 'sub-00' + String(i + 10))
+
+describe('Indian Kanoon spend over all accounts together', () => {
+  it('50 reservations at the same moment from 5 accounts: the owner s amount is granted exactly once over', async () => {
+    const { ledger, fake } = setup()
+    const l = ikLimits(20_000, 50_000)
+    const results = await Promise.all(ACCOUNTS_50.flatMap((account) =>
+      Array.from({ length: 10 }, () => ledger.claimIk(account, JAN, 1_000, l))))
+    expect(results.filter((r) => r.ok)).toHaveLength(50)
+    expect(results.filter((r) => !r.ok && r.reason === 'ik_cap_reached')).toHaveLength(0)
+    const data = fake.storages.get(LEDGER_OBJECT_NAME) ?? new Map<string, string>()
+    expect(JSON.parse(data.get('ikSpend:' + JAN) ?? 'null')).toBe(50_000)
+
+    // Every account still has room under its own cap, and the owner's amount is spent: all are refused by it.
+    const more = await Promise.all(ACCOUNTS_50.map((account) => ledger.claimIk(account, JAN, 1, l)))
+    expect(more.every((r) => !r.ok && r.reason === 'ik_cap_reached')).toBe(true)
+    expect(JSON.parse(data.get('ikSpend:' + JAN) ?? 'null')).toBe(50_000)
+  })
+
+  it('50 reservations at one micro-USD with an amount of one: exactly one is granted', async () => {
+    const { ledger, fake } = setup()
+    const l = ikLimits(20_000, 1)
+    const results = await Promise.all(ACCOUNTS_50.flatMap((account) =>
+      Array.from({ length: 10 }, () => ledger.claimIk(account, JAN, 1, l))))
+    expect(results.filter((r) => r.ok)).toHaveLength(1)
+    const data = fake.storages.get(LEDGER_OBJECT_NAME) ?? new Map<string, string>()
+    expect(JSON.parse(data.get('ikSpend:' + JAN) ?? 'null')).toBe(1)
+  })
+
+  it('a settle and a release keep the account and the month total in step, over the real object', async () => {
+    const { ledger, fake } = setup()
+    const l = ikLimits(20_000, 20_000)
+    const a = okReservation(await ledger.claimIk(A, JAN, 6_000, l))
+    const b = okReservation(await ledger.claimIk('sub-0002', JAN, 6_000, l))
+    const data = () => fake.storages.get(LEDGER_OBJECT_NAME) ?? new Map<string, string>()
+    const total = (): unknown => JSON.parse(data().get('ikSpend:' + JAN) ?? 'null')
+    expect(total()).toBe(12_000)
+    await ledger.settle(a, 2_000)
+    expect(total()).toBe(8_000)
+    await ledger.release(b)
+    expect(total()).toBe(2_000)
+    await ledger.settle(b, 1)
+    expect(total()).toBe(2_000) // a settle of a released reservation changes nothing, twice over
+    await ledger.settle(a, 5_000)
+    expect(total()).toBe(2_000) // and a repeated settle of a settled one changes nothing either
+    fake.restart()
+    expect(total()).toBe(2_000) // the total survives a new instance over the same storage
+  })
+
+  it('a month written by the old build starts from its spend, not from 0', async () => {
+    const { ledger, fake } = setup()
+    await ledger.getUsage(A, JAN) // creates the one storage the object uses
+    const data = fake.storages.get(LEDGER_OBJECT_NAME)
+    if (data === undefined) throw new Error('no storage')
+    data.set('usage:' + JAN + ':' + A, JSON.stringify({
+      month: JAN, draftMatterIds: [], summaryReview: 0, ikSpendMicroUsd: 7_000, openClaims: {},
+    }))
+    expect(data.get('ikSpend:' + JAN)).toBeUndefined()
+    const l = ikLimits(20_000, 10_000)
+    expect(await ledger.claimIk(A, JAN, 4_000, l)).toMatchObject({ ok: false, reason: 'ik_cap_reached' })
+    expect((await ledger.claimIk(A, JAN, 3_000, l)).ok).toBe(true)
+    expect(JSON.parse(data.get('ikSpend:' + JAN) ?? 'null')).toBe(10_000)
+  })
+
+  it('a missing field turns lookups off and leaves every other limit working', async () => {
+    const { ledger } = setup()
+    expect(await ledger.claimIk(A, JAN, 0, ikLimits(20_000, undefined))).toMatchObject({ ok: false, reason: 'ik_cap_reached' })
+    expect(await ledger.claimIk(A, JAN, 1_000, ikLimits(20_000, 0))).toMatchObject({ ok: false, reason: 'ik_cap_reached' })
+    // The draft allowance and the model ceiling are untouched by the missing lookup amount.
+    expect((await ledger.claim(A, JAN, draft(M1, 100_000), ikLimits(20_000, undefined))).ok).toBe(true)
+    expect(await ledger.totalSpend(JAN)).toBe(100_000)
   })
 })

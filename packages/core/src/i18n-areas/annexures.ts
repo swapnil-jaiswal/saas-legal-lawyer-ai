@@ -48,8 +48,12 @@ export const annexuresWords: UiCatalogue = {
   // The import panel.
   'annexures.import.heading': { en: 'Import text', hi: 'पाठ आयात करें' },
   'annexures.import.intro': {
-    en: 'Paste the text of an order, or choose a file. The file stays on this computer and is not sent anywhere. A .pdf file is listed as an annexure but is never read, so its text still has to be pasted.',
-    hi: 'किसी आदेश का पाठ चिपकाएँ, या फ़ाइल चुनें। फ़ाइल इसी कंप्यूटर पर रहती है और कहीं नहीं भेजी जाती। .pdf फ़ाइल अनुलग्नक के रूप में सूची में जुड़ती है पर पढ़ी नहीं जाती, इसलिए उसका पाठ चिपकाना ही पड़ेगा।',
+    en: 'Paste the text of an order, or choose a file. The file stays on this computer and is not sent anywhere. A .pdf file is read here, in this browser, and is also listed as an annexure; the file itself is never kept.',
+    hi: 'किसी आदेश का पाठ चिपकाएँ, या फ़ाइल चुनें। फ़ाइल इसी कंप्यूटर पर रहती है और कहीं नहीं भेजी जाती। .pdf फ़ाइल यहीं, इसी ब्राउज़र में पढ़ी जाती है, और अनुलग्नक के रूप में भी सूची में जुड़ती है; फ़ाइल खुद कभी नहीं रखी जाती।',
+  },
+  'annexures.import.pdf_scanned': {
+    en: 'This PDF gave no text, so it is probably a scan. Paste the text you need, or check the file yourself.',
+    hi: 'इस PDF से कोई पाठ नहीं मिला, इसलिए यह शायद स्कैन की हुई है। जो पाठ चाहिए वह चिपकाएँ, या फ़ाइल खुद जाँच लें।',
   },
   'annexures.import.paste_label': { en: 'Paste text', hi: 'पाठ चिपकाएँ' },
   'annexures.import.paste_hint': { en: 'Blank space on its own is not imported.', hi: 'अकेली खाली जगह आयात नहीं होती।' },

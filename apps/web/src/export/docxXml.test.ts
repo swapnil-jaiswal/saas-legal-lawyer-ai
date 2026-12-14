@@ -352,7 +352,15 @@ describe('buildDocxParts: required attributes and child order (ECMA-376)', () =>
     'w:qFormat': [], 'w:rFonts': ['w:ascii', 'w:hAnsi', 'w:cs', 'w:eastAsia'], 'w:sz': ['w:val'],
     'w:szCs': ['w:val'], 'w:color': ['w:val'], 'w:settings': [], 'w:updateFields': ['w:val'], 'w:compat': [], 'w:doNotExpandShiftReturn': [],
     'w:compatSetting': ['w:name', 'w:uri', 'w:val'], 'w:keepLines': [], 'w:widowControl': [],
-    'w:hdr': [], 'w:ftr': [],
+    'w:hdr': [], 'w:ftr': [], 'w:lang': ['w:bidi'],
+    'w:pBdr': [], 'w:bottom': ['w:val', 'w:sz', 'w:space', 'w:color'],
+    'w:tblBorders': [], 'w:top': ['w:val', 'w:sz', 'w:space', 'w:color'], 'w:left': ['w:val', 'w:sz', 'w:space', 'w:color'],
+    'w:right': ['w:val', 'w:sz', 'w:space', 'w:color'], 'w:insideH': ['w:val', 'w:sz', 'w:space', 'w:color'],
+    'w:insideV': ['w:val', 'w:sz', 'w:space', 'w:color'],
+    'cp:coreProperties': [], 'dc:title': [], 'dc:creator': [], 'dc:language': [],
+    'dcterms:created': ['xsi:type'], 'dcterms:modified': ['xsi:type'],
+    Properties: [], Application: [], DocSecurity: [], ScaleCrop: [], LinksUpToDate: [], SharedDoc: [],
+    HyperlinksChanged: [], AppVersion: [],
   };
   const TBLPR = ['w:tblStyle', 'w:tblpPr', 'w:tblOverlap', 'w:bidiVisual', 'w:tblStyleRowBandSize',
     'w:tblStyleColBandSize', 'w:tblW', 'w:jc', 'w:tblCellSpacing', 'w:tblInd', 'w:tblBorders', 'w:shd',
@@ -434,7 +442,7 @@ describe('buildDocxParts: emphasis and styles', () => {
 
   it('every style we use is defined here and in full: fonts, size, colour and an explicit bold and italic', () => {
     const s = part(buildDocxParts(doc(), template()), 'word/styles.xml');
-    for (const id of ['Body', 'Heading', 'Cell']) {
+    for (const id of ['Body', 'Heading', 'Cell', 'HeaderFooter']) {
       const st = at(els(s, 'w:style').filter((x) => x.getAttribute('w:styleId') === id), 0);
       expect(st.getAttribute('w:type'), id).toBe('paragraph');
       expect(at(els(st, 'w:name'), 0).getAttribute('w:val'), id).toBe(id);

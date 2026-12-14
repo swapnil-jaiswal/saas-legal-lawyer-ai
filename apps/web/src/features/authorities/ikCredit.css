@@ -1,0 +1,30 @@
+/*
+ * The Indian Kanoon credit logo, at its own size. The desktop file stands from 768 px width, the mobile file below it;
+ * the switch is this media query and never a script. Nothing filters, fades or resizes the image, and it stands on a
+ * plain light ground with room round it.
+ */
+.ik-credit-mark__ground {
+  display: inline-block;
+  padding: 8px;
+  background: #ffffff;
+  border-radius: 4px;
+  line-height: 0;
+}
+
+.ik-credit-mark__desktop {
+  display: none;
+}
+
+.ik-credit-mark__mobile {
+  display: inline-block;
+}
+
+@media (min-width: 768px) {
+  .ik-credit-mark__desktop {
+    display: inline-block;
+  }
+
+  .ik-credit-mark__mobile {
+    display: none;
+  }
+}

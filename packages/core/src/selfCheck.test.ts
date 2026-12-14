@@ -1,0 +1,272 @@
+// S2-2: the "I checked this citation myself" rules. Names are made up.
+import { describe, expect, it } from 'vitest'
+import type { CitationCheck, ConfirmationState, DownloadGate } from './citations'
+import { contextText, sha256Hex } from './checks'
+import { normalizeCitation } from './citations'
+import {
+  MAX_SELF_CHECK_REFERENCE, citationOutcome, gateWithSelfChecks, ikSideOf, plainCitationOccurrences, recordSelfCheck,
+  sanitizeSelfChecks, selfCheckFingerprint, selfCheckProposition, selfCheckState, validateSelfCheckEntry,
+} from './selfCheck'
+import type { IkSide, SelfCheckRecord } from './selfCheck'
+// Keys are built from parts, as exportGate.test.ts does, so the privacy scan never reads one as a secret.
+const k = (...parts: string[]): string => parts.join(':')
+
+const TODAY = '2031-03-14'
+// Citations are assembled from parts, so no citation-shaped text is committed to this public repository.
+const CITE = ['(2031)', '4', 'SCC', '912'].join(' ')
+const CITE2 = ['(2031)', '2', 'SCR', '77'].join(' ')
+const PARA = `The tenant was never served. See Quillmere v. Board of Varnal, ${CITE}. The notice is void.`
+
+const entry = { where: 'book', reference: ' page 14, para 9 ', checkedOn: '2031-03-10', affirmed: true }
+
+const record = (over: Partial<SelfCheckRecord> = {}): SelfCheckRecord => ({
+  key: k('p1', 'plain', '0'), paragraphId: 'p1', citationHash: 'c'.repeat(64), paragraphHash: 'a'.repeat(64),
+  propositionHash: 'b'.repeat(64), where: 'book', reference: 'page 14', checkedOn: '2031-03-10', affirmed: true,
+  recordedAt: '2031-03-14T10:00:00.000Z', ...over,
+})
+
+const check = (over: Partial<CitationCheck> = {}): CitationCheck => ({
+  identity: 'found', quotation: 'not_applicable', support: 'not_checked', laterTreatment: 'not_checked',
+  occurrence: { key: k('p1', 'a1#s1', '0'), paragraphId: 'p1', authorityId: 'a1', passageId: 's1', start: 0, end: 10 },
+  proposition: 'x', differingFields: [], firstDifferenceAt: null, supportReason: null, supportOutcome: 'not_run',
+  passageStatus: 'available', ...over,
+})
+
+describe('validateSelfCheckEntry', () => {
+  it('accepts a full entry and trims the reference', () => {
+    expect(validateSelfCheckEntry(entry, TODAY)).toEqual({ ok: true,
+      entry: { where: 'book', reference: 'page 14, para 9', checkedOn: '2031-03-10', affirmed: true } })
+  })
+  it('accepts each source and today itself', () => {
+    for (const where of ['book', 'website', 'certified_copy']) {
+      expect(validateSelfCheckEntry({ ...entry, where, checkedOn: TODAY }, TODAY).ok).toBe(true)
+    }
+  })
+  it.each([
+    [{ ...entry, where: 'memory' }, 'where'],
+    [{ ...entry, where: undefined }, 'where'],
+    [{ ...entry, reference: '   ' }, 'reference'],
+    [{ ...entry, reference: 'x'.repeat(MAX_SELF_CHECK_REFERENCE + 1) }, 'reference'],
+    [{ ...entry, reference: 'page 1\npage 2' }, 'reference'],
+    [{ ...entry, reference: 42 }, 'reference'],
+    [{ ...entry, checkedOn: '2031-02-30' }, 'date'],
+    [{ ...entry, checkedOn: '14/03/2031' }, 'date'],
+    [{ ...entry, checkedOn: '2031-03-15' }, 'future_date'],
+    [{ ...entry, affirmed: false }, 'not_affirmed'],
+    [{ ...entry, affirmed: 'true' }, 'not_affirmed'],
+  ])('refuses %j with %s', (raw, problem) => {
+    expect(validateSelfCheckEntry(raw, TODAY)).toEqual({ ok: false, problem })
+  })
+  it('keeps exactly 80 characters', () => {
+    expect(validateSelfCheckEntry({ ...entry, reference: 'y'.repeat(80) }, TODAY).ok).toBe(true)
+  })
+  it.each([null, undefined, 'book', [], 7])('refuses a non object %j', (raw) => {
+    expect(validateSelfCheckEntry(raw, TODAY).ok).toBe(false)
+  })
+})
+
+describe('sanitizeSelfChecks', () => {
+  it('reads nothing from an old draft', () => {
+    expect(sanitizeSelfChecks(undefined)).toEqual([])
+    expect(sanitizeSelfChecks(null)).toEqual([])
+    expect(sanitizeSelfChecks('x')).toEqual([])
+  })
+  it('keeps good records and drops damaged ones without throwing', () => {
+    const good = record()
+    const out = sanitizeSelfChecks([good, { ...good, key: k('p2', 'plain', '0'), where: 'radio' }, { ...good, key: 3 }, null,
+      { ...good, key: k('p3', 'plain', '0'), paragraphHash: 'short' }, { ...good, key: k('p4', 'plain', '0'), affirmed: false }])
+    expect(out).toEqual([good])
+  })
+  it('keeps one record per key, the latest', () => {
+    const early = record({ reference: 'early', recordedAt: '2031-03-14T09:00:00.000Z' })
+    const late = record({ reference: 'late', recordedAt: '2031-03-14T11:00:00.000Z' })
+    expect(sanitizeSelfChecks([late, early])).toEqual([late])
+    expect(sanitizeSelfChecks([early, late])).toEqual([late])
+  })
+  it('drops fields it does not know', () => {
+    const out = sanitizeSelfChecks([{ ...record(), judgmentText: 'Long passage of a judgment' }])
+    expect(out).toEqual([record()])
+    expect(JSON.stringify(out)).not.toContain('judgment')
+  })
+})
+
+describe('plainCitationOccurrences', () => {
+  it('finds plain citations with stable keys per paragraph', () => {
+    const out = plainCitationOccurrences([{ id: 'p1', text: PARA }, { id: 'p2', text: `Also ${CITE} and ${CITE2}.` }], [])
+    expect(out.map((o) => [o.key, o.text])).toEqual([
+      ['p1:plain:0', CITE], ['p2:plain:0', CITE], ['p2:plain:1', CITE2],
+    ])
+    expect(PARA.slice(out[0]?.start, out[0]?.end)).toBe(CITE)
+  })
+  it('skips citation markers and earlier proceeding references', () => {
+    const out = plainCitationOccurrences([{ id: 'p1', text: `See {{cite:a1#s1}} and ${CITE}.` }], [CITE])
+    expect(out).toEqual([])
+  })
+  it('finds nothing in empty or hostile input', () => {
+    expect(plainCitationOccurrences([], [])).toEqual([])
+    expect(plainCitationOccurrences([{ id: 'p1', text: '' }], [])).toEqual([])
+    expect(plainCitationOccurrences([{ id: 'p1', text: '{{cite:' + CITE }], [])).toEqual([])
+  })
+})
+
+describe('selfCheckProposition and fingerprint', () => {
+  it('takes the sentence and removes the citation', () => {
+    const start = PARA.indexOf(CITE)
+    expect(selfCheckProposition(PARA, start, start + CITE.length)).toBe('See Quillmere v. Board of Varnal.')
+  })
+  it('hashes the unnumbered paragraph, the proposition and the normalised citation', async () => {
+    const start = PARA.indexOf(CITE)
+    const fp = await selfCheckFingerprint({ key: k('p1', 'plain', '0'), paragraphId: 'p1', citation: CITE, start, end: start + CITE.length }, PARA)
+    expect(fp).toEqual({ key: k('p1', 'plain', '0'), paragraphId: 'p1',
+      citationHash: await sha256Hex(normalizeCitation(CITE)),
+      paragraphHash: await sha256Hex(contextText(PARA)),
+      propositionHash: await sha256Hex(selfCheckProposition(PARA, start, start + CITE.length)) })
+  })
+  it('a change of spacing alone does not change the hashes, a change of words does', async () => {
+    const start = PARA.indexOf(CITE)
+    const o = { key: k('p1', 'plain', '0'), paragraphId: 'p1', citation: CITE, start, end: start + CITE.length }
+    const a = await selfCheckFingerprint(o, PARA)
+    const b = await selfCheckFingerprint({ ...o, start: start + 1, end: start + 1 + CITE.length }, PARA.replace('The tenant', 'The  tenant'))
+    expect(b.paragraphHash).toBe(a.paragraphHash)
+    const c = await selfCheckFingerprint(o, PARA.replace('void', 'valid'))
+    expect(c.paragraphHash).not.toBe(a.paragraphHash)
+  })
+})
+
+describe('selfCheckState', () => {
+  const fp = { key: k('p1', 'plain', '0'), paragraphId: 'p1', citationHash: 'c'.repeat(64), paragraphHash: 'a'.repeat(64),
+    propositionHash: 'b'.repeat(64) }
+  it('missing, current and lapsed on every field', () => {
+    expect(selfCheckState(undefined, fp)).toBe('missing')
+    expect(selfCheckState(record(), fp)).toBe('current')
+    for (const field of ['key', 'paragraphId', 'citationHash', 'paragraphHash', 'propositionHash'] as const) {
+      expect(selfCheckState(record(), { ...fp, [field]: 'other' })).toBe('lapsed')
+    }
+  })
+  it('age alone never lapses it', () => {
+    expect(selfCheckState(record({ recordedAt: '2001-01-01T00:00:00.000Z', checkedOn: '2001-01-01' }), fp)).toBe('current')
+  })
+})
+
+describe('ikSideOf', () => {
+  it.each<[CitationCheck | undefined, ConfirmationState | undefined, IkSide]>([
+    [undefined, undefined, 'none'],
+    [check({ identity: 'not_checked' }), 'missing', 'none'],
+    [check({ identity: 'lookup_failed' }), 'missing', 'lookup_failed'],
+    [check({ passageStatus: 'lookup_failed' }), 'missing', 'lookup_failed'],
+    [check(), 'missing', 'found_unconfirmed'],
+    [check(), 'current', 'confirmed_current'],
+    [check(), 'lapsed', 'confirmed_lapsed'],
+    [check({ identity: 'not_found' }), 'current', 'not_found'],
+    [check({ identity: 'details_differ' }), 'missing', 'details_differ'],
+    [check({ quotation: 'differs' }), 'missing', 'quote_differs'],
+    [check({ passageStatus: 'not_found' }), 'missing', 'passage_not_found'],
+    [check({ passageStatus: 'changed' }), 'current', 'passage_changed'],
+  ])('%#', (c, s, side) => {
+    expect(ikSideOf(c, s)).toBe(side)
+  })
+})
+
+describe('citationOutcome: every row of the rule table', () => {
+  const rows: [IkSide, ConfirmationState, string, string | null, boolean][] = [
+    ['none', 'missing', 'unchecked', 'missing', true],
+    ['none', 'lapsed', 'lapsed', 'lapsed', true],
+    ['none', 'current', 'self_checked', null, true],
+    ['lookup_failed', 'missing', 'lookup_failed', 'lookup_failed', true],
+    ['lookup_failed', 'lapsed', 'lapsed', 'lapsed', true],
+    ['lookup_failed', 'current', 'self_checked', null, true],
+    ['found_unconfirmed', 'missing', 'unchecked', 'missing', true],
+    ['found_unconfirmed', 'lapsed', 'lapsed', 'lapsed', true],
+    ['found_unconfirmed', 'current', 'self_checked', null, true],
+    ['confirmed_current', 'missing', 'confirmed', null, false],
+    ['confirmed_current', 'current', 'confirmed', null, false],
+    ['confirmed_current', 'lapsed', 'confirmed', null, false],
+    ['confirmed_lapsed', 'missing', 'lapsed', 'lapsed', true],
+    ['confirmed_lapsed', 'lapsed', 'lapsed', 'lapsed', true],
+    ['confirmed_lapsed', 'current', 'self_checked', null, true],
+    ['not_found', 'current', 'problem', 'not_found', false],
+    ['not_found', 'missing', 'problem', 'not_found', false],
+    ['details_differ', 'current', 'problem', 'not_found', false],
+    ['quote_differs', 'current', 'problem', 'not_found', false],
+    ['passage_not_found', 'current', 'problem', 'not_found', false],
+    ['passage_changed', 'current', 'problem', 'lapsed', false],
+  ]
+  it.each(rows)('%s x %s -> %s', (ik, self, status, blocks, mayRecord) => {
+    expect(citationOutcome(ik, self, true)).toEqual({ status, blocks, mayRecord })
+  })
+  it('with the path off a current self-check counts for nothing and nothing may be recorded', () => {
+    expect(citationOutcome('none', 'current', false)).toEqual({ status: 'unchecked', blocks: 'missing', mayRecord: false })
+    expect(citationOutcome('lookup_failed', 'current', false)).toEqual({ status: 'lookup_failed', blocks: 'lookup_failed', mayRecord: false })
+    expect(citationOutcome('confirmed_current', 'missing', false)).toEqual({ status: 'confirmed', blocks: null, mayRecord: false })
+  })
+})
+
+describe('gateWithSelfChecks', () => {
+  const base = (blocking: DownloadGate['blocking'], unlisted: number): DownloadGate =>
+    ({ allowed: blocking.length === 0 && unlisted === 0, blocking, unlisted })
+  const plain = [{ key: k('p1', 'plain', '0'), paragraphId: 'p1', text: CITE, start: 0, end: CITE.length }]
+
+  it('a current self-check on a plain citation opens the gate and is listed as self checked', () => {
+    const out = gateWithSelfChecks({ base: base([], 1), sides: new Map(), plain, selfStates: new Map([['p1:plain:0', 'current']]), enabled: true })
+    expect(out).toEqual({ allowed: true, blocking: [], unlisted: 0, selfChecked: ['p1:plain:0'] })
+  })
+  it('a lapsed or missing self-check leaves the plain citation blocking', () => {
+    for (const s of ['lapsed', 'missing'] as const) {
+      const out = gateWithSelfChecks({ base: base([], 1), sides: new Map(), plain, selfStates: new Map([['p1:plain:0', s]]), enabled: true })
+      expect(out).toEqual({ allowed: false, blocking: [], unlisted: 1, selfChecked: [] })
+    }
+  })
+  it('the path off changes nothing at all', () => {
+    const b = base([{ key: k('k'), reason: 'lookup_failed' }], 1)
+    const out = gateWithSelfChecks({ base: b, sides: new Map([['k', 'lookup_failed']]), plain,
+      selfStates: new Map([['p1:plain:0', 'current'], ['k', 'current']]), enabled: false })
+    expect(out).toEqual({ ...b, selfChecked: [] })
+  })
+  it('a marker whose lookup failed opens with a current self-check', () => {
+    const out = gateWithSelfChecks({ base: base([{ key: k('k'), reason: 'lookup_failed' }], 0), sides: new Map([['k', 'lookup_failed']]),
+      plain: [], selfStates: new Map([['k', 'current']]), enabled: true })
+    expect(out).toEqual({ allowed: true, blocking: [], unlisted: 0, selfChecked: ['k'] })
+  })
+  it.each<IkSide>(['not_found', 'details_differ', 'quote_differs', 'passage_not_found', 'passage_changed'])(
+    'a definite problem (%s) is never opened by a self-check', (side) => {
+      const b = base([{ key: k('k'), reason: 'not_found' }], 0)
+      const out = gateWithSelfChecks({ base: b, sides: new Map([['k', side]]), plain: [], selfStates: new Map([['k', 'current']]), enabled: true })
+      expect(out.allowed).toBe(false)
+      expect(out.blocking).toEqual([{ key: k('k'), reason: 'not_found' }])
+      expect(out.selfChecked).toEqual([])
+    })
+  it('a plain citation of an authority Indian Kanoon did not find stays blocked', () => {
+    const out = gateWithSelfChecks({ base: base([], 1), sides: new Map([['p1:plain:0', 'not_found']]), plain,
+      selfStates: new Map([['p1:plain:0', 'current']]), enabled: true })
+    expect(out.allowed).toBe(false)
+    expect(out.unlisted).toBe(1)
+  })
+  it('citations outside paragraphs still block: unlisted never drops below what self-checks cover', () => {
+    const out = gateWithSelfChecks({ base: base([], 3), sides: new Map(), plain, selfStates: new Map([['p1:plain:0', 'current']]), enabled: true })
+    expect(out).toEqual({ allowed: false, blocking: [], unlisted: 2, selfChecked: ['p1:plain:0'] })
+  })
+  it('never goes below zero when the caller passes more plain occurrences than were counted', () => {
+    const two = [...plain, { ...plain[0]!, key: k('p2', 'plain', '0'), paragraphId: 'p2' }]
+    const out = gateWithSelfChecks({ base: base([], 1), sides: new Map(), plain: two,
+      selfStates: new Map([['p1:plain:0', 'current'], ['p2:plain:0', 'current']]), enabled: true })
+    expect(out.unlisted).toBe(0)
+  })
+  it('an empty base with no occurrences stays exactly as it was', () => {
+    const out = gateWithSelfChecks({ base: base([], 0), sides: new Map(), plain: [], selfStates: new Map(), enabled: true })
+    expect(out).toEqual({ allowed: true, blocking: [], unlisted: 0, selfChecked: [] })
+  })
+  it('a self-check on a key the gate does not know opens nothing', () => {
+    const out = gateWithSelfChecks({ base: base([{ key: k('k'), reason: 'missing' }], 0), sides: new Map(), plain: [],
+      selfStates: new Map([['other', 'current']]), enabled: true })
+    expect(out.allowed).toBe(false)
+  })
+})
+
+describe('recordSelfCheck', () => {
+  it('joins the entry, the fingerprint and the time, nothing else', () => {
+    const fp = { key: k('p1', 'plain', '0'), paragraphId: 'p1', citationHash: 'c'.repeat(64), paragraphHash: 'a'.repeat(64),
+      propositionHash: 'b'.repeat(64) }
+    const e = { where: 'website' as const, reference: 'para 9', checkedOn: '2031-03-10', affirmed: true as const }
+    expect(recordSelfCheck(e, fp, '2031-03-14T10:00:00.000Z')).toEqual({ ...fp, ...e, recordedAt: '2031-03-14T10:00:00.000Z' })
+  })
+})

@@ -281,7 +281,7 @@ function spacingOf(pPr: Element | null, sheet: StyleSheet, id: string | null, at
 
 /** The run property of one attribute: the run's own rPr, else its paragraph style chain, else the defaults. */
 function runAttr(rPr: Element | null, pPr: Element | null, sheet: StyleSheet, id: string | null,
-  tag: 'w:rFonts' | 'w:sz', attr: string): string | null {
+  tag: 'w:rFonts' | 'w:sz' | 'w:szCs', attr: string): string | null {
   const own = rPr === null ? null : child(rPr, tag);
   if (own?.getAttribute(attr) !== null && own?.getAttribute(attr) !== undefined) return own.getAttribute(attr);
   for (const style of sheet.chain(id)) {
@@ -314,6 +314,19 @@ const labelOf = (document: string, pageSet: string, language: string, para: Para
   const words = text(para.p).trim().replace(/\s+/g, ' ').slice(0, 70);
   return `${document} / ${pageSet} / ${language} / ${para.part} / "${words}"`;
 };
+
+// The bidi language a run resolves to: its own lang, else its paragraph style, else the document defaults.
+function langBidi(rPr: Element | null, pPr: Element | null, sheet: StyleSheet, id: string | null): string | null {
+  const own = rPr === null ? null : child(rPr, 'w:lang')?.getAttribute('w:bidi');
+  if (own !== null && own !== undefined) return own;
+  for (const style of sheet.chain(id)) {
+    const found = child(style, 'w:rPr');
+    const value = found === null ? null : child(found, 'w:lang')?.getAttribute('w:bidi');
+    if (value !== null && value !== undefined) return value;
+  }
+  const fallback = sheet.defaultRPr === null ? null : child(sheet.defaultRPr, 'w:lang')?.getAttribute('w:bidi');
+  return fallback ?? null;
+}
 
 // The whole check for one document type on one page set in one language.
 async function checkDocument(document: DocTypeDefinition['id'], pageSet: PageSet, language: 'en' | 'hi'): Promise<void> {
@@ -431,6 +444,11 @@ async function checkDocument(document: DocTypeDefinition['id'], pageSet: PageSet
     ...(read.has('word/footer1.xml')
       ? paragraphsOf('word/footer1.xml', read.get('word/footer1.xml') as string, sheet) : []),
   ];
+  const hasFlag = (p: Element, name: string): boolean => {
+    const pPr = child(p, 'w:pPr');
+    return pPr !== null && els(pPr, name).length > 0;
+  };
+  const singleLine = 240;
 
   for (const para of paragraphs) {
     const where = labelOf(document, pageSet.name, language, para);
@@ -454,26 +472,43 @@ async function checkDocument(document: DocTypeDefinition['id'], pageSet: PageSet
           .toBe(String(bodySize));
       }
       for (const value of Object.values(para.ind)) expect(value, `${where}: no cell indent`).toBe(0);
+      // A table cell stays single-spaced whatever the page set asks for the body.
+      expect(spacingOf(para.pPr, sheet, para.styleId, 'w:line'), `${where}: cell line spacing`).toBe(singleLine);
+      expect(spacingOf(para.pPr, sheet, para.styleId, 'w:after'), `${where}: cell space after`).toBe(0);
       continue;
     }
     // A body paragraph: exactly the indent the set names, stated once, and the set's spacing and font.
     const heading = para.styleId === 'Heading';
+    const pageLine = para.styleId === 'HeaderFooter';
+    const signature = hasFlag(para.p, 'w:keepLines') || hasFlag(para.p, 'w:keepNext');
     if (!heading) {
       // A header or footer line is not a body paragraph: it takes no indent at all, which is checked above.
       if (para.part === 'word/document.xml') {
         // A paragraph that carries text states its indent exactly once; a bare break paragraph states none.
         expect(para.directInd, `${where}: the indent is written once`)
           .toBe(text(para.p).trim() === '' ? 0 : 1);
-        if (para.jc === 'left' || para.jc === 'both') {
-          expect(para.ind.firstLine, `${where}: first-line indent ${para.ind.firstLine} is not ${wantedIndent}`)
-            .toBe(wantedIndent);
+        if (para.ind.hanging > 0) {
+          // A numbered party line: the second line stands under the name, so the first line starts at the margin and
+          // the rest at the width of the number.
+          expect(para.ind.left, `${where}: the hanging indent matches the left indent`).toBe(para.ind.hanging);
+          expect(para.ind.left, `${where}: the hanging indent has a width`).toBeGreaterThan(0);
+        } else if (para.jc === 'left' || para.jc === 'both') {
+          // A signature line stands at the margin; every other body line takes the page set's first-line indent.
+          expect(para.ind.firstLine, `${where}: first-line indent ${para.ind.firstLine} is not ${signature ? 0 : wantedIndent}`)
+            .toBe(signature ? 0 : wantedIndent);
           expect(para.ind.left + para.ind.right + para.ind.hanging, `${where}: no other indent`).toBe(0);
         }
       }
-      expect(spacingOf(para.pPr, sheet, para.styleId, 'w:line'), `${where}: line spacing`)
-        .toBe(wantedLine);
-      expect(spacingOf(para.pPr, sheet, para.styleId, 'w:after'), `${where}: space after`)
-        .toBe(wantedAfter);
+      if (pageLine || signature) {
+        // The page line and the signature block are single-spaced, whatever the page set asks for the body.
+        expect(spacingOf(para.pPr, sheet, para.styleId, 'w:line'), `${where}: single line spacing`).toBe(singleLine);
+        expect(spacingOf(para.pPr, sheet, para.styleId, 'w:after'), `${where}: no space after`).toBe(0);
+      } else {
+        expect(spacingOf(para.pPr, sheet, para.styleId, 'w:line'), `${where}: line spacing`)
+          .toBe(wantedLine);
+        expect(spacingOf(para.pPr, sheet, para.styleId, 'w:after'), `${where}: space after`)
+          .toBe(wantedAfter);
+      }
     } else {
       expect(spacingOf(para.pPr, sheet, para.styleId, 'w:line'), `${where}: heading line spacing`)
         .toBe(wantedLine);
@@ -488,10 +523,13 @@ async function checkDocument(document: DocTypeDefinition['id'], pageSet: PageSet
         .toBe(template.body.fontFamily);
       expect(runAttr(rPr, para.pPr, sheet, para.styleId, 'w:sz', 'w:val'), `${where}: size`)
         .toBe(String(heading ? headingSize : bodySize));
-      if (language === 'hi') {
-        expect(runAttr(rPr, para.pPr, sheet, para.styleId, 'w:rFonts', 'w:cs'), `${where}: Devanagari font`)
-          .toBe('Mangal');
-      }
+      // The complex-script font, its size and the bidi language are set in an English file too, so a Hindi name in
+      // an English draft prints in a font that has the glyphs. The Latin font above is unchanged by any of it.
+      expect(runAttr(rPr, para.pPr, sheet, para.styleId, 'w:rFonts', 'w:cs'), `${where}: Devanagari font`)
+        .toBe('Mangal');
+      expect(runAttr(rPr, para.pPr, sheet, para.styleId, 'w:szCs', 'w:val'), `${where}: Devanagari size`)
+        .toBe(String(heading ? headingSize : bodySize));
+      expect(langBidi(rPr, para.pPr, sheet, para.styleId), `${where}: bidi language`).toBe('hi-IN');
     }
   }
 
@@ -507,17 +545,27 @@ async function checkDocument(document: DocTypeDefinition['id'], pageSet: PageSet
   };
   let paired = 0;
   for (const p of bodyParagraphs(doc)) {
-    if (els(p, 'w:t').length === 0) {
+    // A typed separator is a paragraph of the model that prints no text: its border is the line. Every other
+    // paragraph with no text is a break, and a break is no paragraph of the model.
+    const bordered = els(p, 'w:pBdr').length > 0;
+    if (els(p, 'w:t').length === 0 && !bordered) {
       expect(els(p, 'w:br').length + els(p, 'w:pageBreakBefore').length + els(p, 'w:sectPr').length,
         `${tag}: a paragraph with no text is a break`).toBeGreaterThan(0);
       continue;
     }
     const paragraph = model[paired];
     expect(paragraph, `${tag}: the file prints no paragraph the model does not hold`).toBeDefined();
+    if (bordered) {
+      // A typed separator prints no underscore text: its border is the line.
+      expect(text(p).trim(), `${tag}: a separator prints no text`).toBe('');
+    }
     if (paragraph !== undefined) {
-      const wanted = printedText(paragraph);
-      expect(words(text(p)), `${tag}: paragraph ${paired + 1} of the model prints its own words, "${wanted.slice(0, 60)}"`)
-        .toBe(wanted);
+      // Every other paragraph of the model prints its own words, and only those: a separator is the one exception.
+      if (!bordered) {
+        const wanted = printedText(paragraph);
+        expect(words(text(p)), `${tag}: paragraph ${paired + 1} of the model prints its own words, "${wanted.slice(0, 60)}"`)
+          .toBe(wanted);
+      }
       elementOf.set(paragraph, p);
     }
     paired += 1;
@@ -638,6 +686,244 @@ describe('the signature block the check looks for', () => {
       const xml = built.parts.get('word/document.xml') ?? '';
       expect(xml.match(/<w:keepLines\/>/g)?.length, `${language}: keepLines in the file`).toBe(lines.length);
       expect(xml.match(/<w:widowControl\/>/g)?.length, `${language}: widowControl in the file`).toBe(blocks.length);
+    }
+  });
+});
+
+// ---- the look of the file, N11 a to h -------------------------------------------------------------------------
+// Every check below reads the parts a real document builds, and every name, court and fact is invented.
+describe('the look of the Word file', () => {
+  const shipped = (): { built: ReturnType<typeof build> } => ({ built: build('petition', PAGE_SETS[0] as PageSet, 'en') });
+  const withDocument = (doc: CaseDocument, template: CourtTemplateV1): ReadonlyMap<string, string> =>
+    buildDocxParts(doc, template);
+  const first = <T,>(items: readonly T[]): T => {
+    const item = items[0];
+    if (item === undefined) throw new Error('nothing to read');
+    return item;
+  };
+
+  it('a: a page number and a header or footer line take the one page style, centred, at the margin, single-spaced', () => {
+    const { built } = shipped();
+    const sheet = styleSheet(built.parts.get('word/styles.xml') ?? '');
+    const style = sheet.style('HeaderFooter');
+    expect(style, 'the HeaderFooter style is defined').not.toBeNull();
+    const pPr = child(style as Element, 'w:pPr') as Element;
+    expect(child(pPr, 'w:jc')?.getAttribute('w:val'), 'the style is centred').toBe('center');
+    expect(Number(child(pPr, 'w:ind')?.getAttribute('w:firstLine')), 'no indent').toBe(0);
+    expect(Number(child(pPr, 'w:spacing')?.getAttribute('w:line')), 'single spacing').toBe(240);
+    expect(Number(child(pPr, 'w:spacing')?.getAttribute('w:after')), 'no space after').toBe(0);
+    // A footer page number (the shipped place) and a header line (a page set with a header) both use it.
+    const footer = built.parts.get('word/footer1.xml');
+    expect(footer, 'the shipped page number is in the footer').toBeDefined();
+    for (const para of paragraphsOf('word/footer1.xml', footer as string, sheet)) {
+      expect(para.styleId, 'the footer paragraph takes the page style').toBe('HeaderFooter');
+      expect(para.jc, 'a page number is never justified').not.toBe('both');
+    }
+    const headerTemplate: CourtTemplateV1 = { ...built.template, header: { lines: ['Made-up header line'], align: 'left' } };
+    const header = withDocument(built.doc, headerTemplate).get('word/header1.xml');
+    expect(header, 'the header part is written').toBeDefined();
+    for (const para of paragraphsOf('word/header1.xml', header as string, sheet)) {
+      expect(para.styleId, 'the header paragraph takes the page style').toBe('HeaderFooter');
+      expect(para.jc).not.toBe('both');
+      for (const value of Object.values(para.ind)) expect(value, 'the line stands at the margin').toBe(0);
+      expect(spacingOf(para.pPr, sheet, para.styleId, 'w:line')).toBe(240);
+      expect(spacingOf(para.pPr, sheet, para.styleId, 'w:after')).toBe(0);
+    }
+  });
+
+  it('b: the lines around a table are off by default and thin single lines when a template asks for them', () => {
+    const { built } = shipped();
+    const plain = parse(built.parts.get('word/document.xml') ?? '');
+    expect(els(plain, 'w:tbl').length, 'the index and the list of dates are tables').toBeGreaterThan(0);
+    expect(els(plain, 'w:tblBorders').length, 'no table lines by default').toBe(0);
+    // The change keeps today's header row: the writer prints each cell's bold as the document model holds it.
+    const index = built.doc.sections.find((section) => section.part === 'index');
+    const table = index?.blocks.find((block) => block.kind === 'table');
+    if (table === undefined || table.kind !== 'table') throw new Error('no index table');
+    const headerRow = table.rows[0] as { cells: readonly { bold: boolean }[] };
+    const indexTable = first(els(plain, 'w:tbl'));
+    const firstRow = first(els(indexTable, 'w:tr'));
+    const fileBold = els(firstRow, 'w:tc').map((cell) => els(cell, 'w:b').length > 0);
+    expect(fileBold, "today's header row, as the model holds it").toEqual(headerRow.cells.map((cell) => cell.bold));
+
+    const ruled: CourtTemplateV1 = { ...built.template, tables: { borders: true } } as unknown as CourtTemplateV1;
+    const lines = parse(withDocument(built.doc, ruled).get('word/document.xml') ?? '');
+    const tables = els(lines, 'w:tbl');
+    expect(tables.length).toBeGreaterThan(0);
+    for (const each of tables) {
+      const borders = child(child(each, 'w:tblPr') as Element, 'w:tblBorders');
+      expect(borders, 'every table carries the setting').not.toBeNull();
+      const sides = Array.from((borders as Element).children);
+      expect(sides.map((side) => side.tagName)).toEqual(['w:top', 'w:left', 'w:bottom', 'w:right', 'w:insideH', 'w:insideV']);
+      for (const side of sides) {
+        expect(side.getAttribute('w:val'), 'a single line').toBe('single');
+        expect(side.getAttribute('w:sz'), 'a thin line').toBe('4');
+      }
+    }
+  });
+
+  it('c: a typed line of underscores becomes the bottom border of its paragraph', () => {
+    const { built } = shipped();
+    const at = built.doc.sections.findIndex((section) => section.sectionId === 'facts');
+    expect(at, 'the facts section is in the file').toBeGreaterThanOrEqual(0);
+    const separator: DocParagraph = { kind: 'paragraph', id: 'rule-1', label: null,
+      runs: [{ text: '________________________', use: null, bold: false, italic: false }],
+      align: 'left', keepWithNext: false, bookmark: null };
+    // The app's own blank is a place to fill in, not a separator: it stays ten underscores of text.
+    const blank: DocParagraph = { ...separator, id: 'blank-1', runs: [{ text: '__________', use: null, bold: false, italic: false }] };
+    const document: CaseDocument = { ...built.doc, sections: built.doc.sections.map((section, i) => i === at
+      ? { ...section, blocks: [...section.blocks, separator, blank] } : section) };
+    const xml = withDocument(document, built.template).get('word/document.xml') ?? '';
+    expect(xml).not.toContain('________________________');
+    const d = parse(xml);
+    const ruled = els(d, 'w:p').filter((p) => els(p, 'w:pBdr').length > 0);
+    expect(ruled.length, 'one separator became one border').toBe(1);
+    const bottom = child(child(first(ruled), 'w:pPr') as Element, 'w:pBdr') === null ? null
+      : child(child(child(first(ruled), 'w:pPr') as Element, 'w:pBdr') as Element, 'w:bottom');
+    expect(bottom?.getAttribute('w:val')).toBe('single');
+    expect(text(first(ruled)).trim(), 'the underscores are not printed under the border').toBe('');
+    // The blank is still the text the advocate fills in.
+    const blanks = els(d, 'w:p').filter((p) => text(p).trim() === '__________');
+    expect(blanks.length, 'the app blank stays a blank').toBeGreaterThan(0);
+    expect(els(first(blanks), 'w:pBdr').length).toBe(0);
+  });
+
+  it('d: a party line typed "1. " gets a hanging indent, so a second line stands under the name', () => {
+    const { built } = shipped();
+    const partyLines = built.doc.sections.filter((section) => section.part === 'memo_of_parties' || section.part === 'cause_title')
+      .flatMap((section) => section.blocks)
+      .filter((block): block is DocParagraph => block.kind === 'paragraph' && /^\d{1,3}\.\s+\S/u.test(block.runs.map((r) => r.text).join('')));
+    expect(partyLines.length, 'the parties are numbered in the model').toBeGreaterThan(1);
+    const d = parse(built.parts.get('word/document.xml') ?? '');
+    const hanging = els(d, 'w:ind').filter((ind) => Number(ind.getAttribute('w:hanging') ?? 0) > 0);
+    expect(hanging.length, 'every party line takes the indent').toBe(partyLines.length);
+    for (const ind of hanging) {
+      const left = Number(ind.getAttribute('w:left'));
+      const hang = Number(ind.getAttribute('w:hanging'));
+      expect(left, 'the second line starts at the left indent').toBe(hang);
+      expect(left, 'the indent has the width of the number').toBeGreaterThan(0);
+      expect(ind.getAttribute('w:firstLine'), 'the first line starts at the margin').toBeNull();
+    }
+  });
+
+  it('e: the signature block is single-spaced and its place and date stand at the left margin', () => {
+    const { built } = shipped();
+    const d = parse(built.parts.get('word/document.xml') ?? '');
+    const kept = els(d, 'w:p').filter((p) => els(p, 'w:keepLines').length > 0);
+    expect(kept.length, 'the signature block is found').toBeGreaterThan(2);
+    for (const p of kept) {
+      const spacing = child(child(p, 'w:pPr') as Element, 'w:spacing');
+      expect(spacing?.getAttribute('w:line'), 'a signature line is single-spaced').toBe('240');
+      expect(spacing?.getAttribute('w:after'), 'a signature line has no space after').toBe('0');
+    }
+    // The verification's own place and date stand at the left margin; the advocate's block keeps the right alignment
+    // the template gives it.
+    const verification = built.doc.sections.find((section) => section.part === 'verification_block' || section.sectionId === 'verification');
+    const verificationParagraphs = new Set((verification?.blocks ?? [])
+      .flatMap((block) => (block.kind === 'paragraph' ? [block] : [])));
+    const model = printedParagraphs(built.doc);
+    const elements = bodyParagraphs(d);
+    let paired = 0;
+    const verificationElements: Element[] = [];
+    for (const element of elements) {
+      if (els(element, 'w:t').length === 0 && els(element, 'w:pBdr').length === 0) continue;
+      const paragraph = model[paired];
+      paired += 1;
+      if (paragraph !== undefined && verificationParagraphs.has(paragraph)) verificationElements.push(element);
+    }
+    for (const p of verificationElements) {
+      const words = text(p).trim();
+      if (!words.startsWith('Place:') && !words.startsWith('Date:')) continue;
+      const jc = child(child(p, 'w:pPr') as Element, 'w:jc')?.getAttribute('w:val');
+      expect(jc, 'place and date stay at the left margin').toBe('left');
+      const ind = child(child(p, 'w:pPr') as Element, 'w:ind');
+      expect(Number(ind?.getAttribute('w:firstLine') ?? 0), 'no first-line indent').toBe(0);
+    }
+    // The advocate's own block keeps the alignment the template gives it: the lines are set right.
+    const own = built.doc.sections.find((section) => section.part === 'advocate_block');
+    const ownParagraphs = (own?.blocks ?? []).flatMap((block) => (block.kind === 'paragraph' ? [block] : []));
+    const elementOf = new Map<DocParagraph, Element>();
+    let at = 0;
+    for (const element of elements) {
+      if (els(element, 'w:t').length === 0 && els(element, 'w:pBdr').length === 0) continue;
+      const paragraph = model[at];
+      at += 1;
+      if (paragraph !== undefined) elementOf.set(paragraph, element);
+    }
+    for (const paragraph of ownParagraphs) {
+      const element = elementOf.get(paragraph);
+      expect(element, 'the advocate line is in the file').toBeDefined();
+      expect(child(child(element as Element, 'w:pPr') as Element, 'w:jc')?.getAttribute('w:val'),
+        "where the template puts the advocate's lines").toBe('right');
+    }
+  });
+
+  it('f: the Devanagari font, its size and bidi hi-IN are set in an English file, and Latin text is unchanged', () => {
+    const { built } = shipped();
+    const styles = parse(built.parts.get('word/styles.xml') ?? '');
+    for (const font of els(styles, 'w:rFonts')) {
+      expect(font.getAttribute('w:cs'), 'the complex-script font').toBe('Mangal');
+      expect(font.getAttribute('w:ascii'), 'the Latin font is the template body font').toBe('Times New Roman');
+    }
+    for (const rPr of els(styles, 'w:rPr')) {
+      expect(els(rPr, 'w:szCs').length, 'the complex-script size is stated').toBe(1);
+      expect(els(rPr, 'w:lang')[0]?.getAttribute('w:bidi'), 'the bidi language').toBe('hi-IN');
+    }
+    // A Hindi name in an English draft is printed as it stands, and the English text beside it is untouched.
+    const hindiName = 'ज़ोरवन';
+    const at = built.doc.sections.findIndex((section) => section.sectionId === 'facts');
+    const para: DocParagraph = { kind: 'paragraph', id: 'hindi-1', label: null,
+      runs: [{ text: `${hindiName} signed.`, use: null, bold: false, italic: false }],
+      align: 'justify', keepWithNext: false, bookmark: null };
+    const document: CaseDocument = { ...built.doc, sections: built.doc.sections.map((section, i) => i === at
+      ? { ...section, blocks: [...section.blocks, para] } : section) };
+    const xml = withDocument(document, built.template).get('word/document.xml') ?? '';
+    expect(xml).toContain(hindiName);
+    expect(xml).toContain('Invented facts paragraph one.');
+  });
+
+  it('g: core.xml and app.xml carry the type of document, the language and the time, and name no person or model', () => {
+    for (const language of LANGUAGES) {
+      const built = build('petition', PAGE_SETS[0] as PageSet, language);
+      const core = parse(built.parts.get('docProps/core.xml') ?? '');
+      expect(first(els(core, 'dc:title')).textContent, 'the type of document, never a party').toBe('Writ petition');
+      const creator = first(els(core, 'dc:creator'));
+      expect((creator.textContent ?? '').trim(), 'the author stays empty').toBe('');
+      expect(first(els(core, 'dc:language')).textContent).toBe(language === 'hi' ? 'hi-IN' : 'en-IN');
+      expect(first(els(core, 'dcterms:created')).textContent, 'the time the file was built').toBe(built.doc.builtAt);
+      expect(first(els(core, 'dcterms:modified')).textContent).toBe(built.doc.builtAt);
+      for (const name of ['Zorvan', 'Mirel', 'Ondra', 'Mardan']) expect(built.parts.get('docProps/core.xml')).not.toContain(name);
+      for (const name of ['claude', 'gpt', 'deepseek', 'model']) {
+        expect((built.parts.get('docProps/core.xml') ?? '').toLowerCase()).not.toContain(name);
+        expect((built.parts.get('docProps/app.xml') ?? '').toLowerCase()).not.toContain(name);
+      }
+      const app = parse(built.parts.get('docProps/app.xml') ?? '');
+      expect(first(els(app, 'Application')).textContent).toBe('Arzi');
+      // The package names both parts in its content types and points at them from its relationships.
+      const types = parse(built.parts.get('[Content_Types].xml') ?? '');
+      const overrides = els(types, 'Override').map((o) => o.getAttribute('PartName'));
+      expect(overrides).toContain('/docProps/core.xml');
+      expect(overrides).toContain('/docProps/app.xml');
+      const rels = els(parse(built.parts.get('_rels/.rels') ?? ''), 'Relationship').map((r) => r.getAttribute('Target'));
+      expect(rels).toContain('docProps/core.xml');
+      expect(rels).toContain('docProps/app.xml');
+    }
+  });
+
+  it('h: a table cell stays single-spaced on every page set', () => {
+    for (const pageSet of PAGE_SETS) {
+      const built = build('petition', pageSet, 'en');
+      const sheet = styleSheet(built.parts.get('word/styles.xml') ?? '');
+      const cellStyle = sheet.style('Cell') as Element;
+      expect(Number(child(child(cellStyle, 'w:pPr') as Element, 'w:spacing')?.getAttribute('w:line')),
+        'the Cell style is single-spaced').toBe(240);
+      expect(Number(child(child(cellStyle, 'w:pPr') as Element, 'w:spacing')?.getAttribute('w:after')),
+        'the Cell style has no space after').toBe(0);
+      for (const para of paragraphsOf('word/document.xml', built.parts.get('word/document.xml') ?? '', sheet)) {
+        if (!inTable(para.p)) continue;
+        expect(spacingOf(para.pPr, sheet, para.styleId, 'w:line')).toBe(240);
+        expect(spacingOf(para.pPr, sheet, para.styleId, 'w:after')).toBe(0);
+      }
     }
   });
 });

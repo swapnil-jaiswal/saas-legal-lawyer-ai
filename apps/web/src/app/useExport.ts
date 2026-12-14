@@ -15,6 +15,7 @@ import { checkAnnexures } from '@arzi/core/annexures';
 import { definitionFor, printsIndex } from '@arzi/core/buildDocument';
 import { loadCatalogue, resolveTemplate, unconfirmedPaths } from '@arzi/core/courtTemplate';
 import { applyPageValues } from '@arzi/core/pageSettings';
+import { paperChoicesOf, paperTemplate } from '@arzi/core/paperChoices';
 import { languageSettingsFor } from '@arzi/core/draftLanguage';
 import { effectivePageValues, readDraftPageSettings } from '@arzi/core/pageSets';
 import { parseDefectChecklist } from '@arzi/core/defects';
@@ -41,7 +42,11 @@ export interface ExportOptions {
   paperSize: PaperSize;
   onPaperSize(paper: PaperSize): void;
   citationGate: DownloadGate;
+  /** The citations the advocate checked himself: the core export gate never blocks on one of these. */
+  selfCheckedCitations?: readonly string[];
   importPending: boolean;
+  /** True when a read has finished and its text waits for Keep or Discard, so nothing is being read any more. */
+  importWaiting?: boolean;
   now(): IsoDateTime;
   newId(): string;
   onBackup(): void;
@@ -111,6 +116,10 @@ export const warningLines = (warnings: readonly ExportWarning[],
 
 export const useExport = (o: ExportOptions): ExportState => {
   const { matter, title, labels, documentId, paperSize, citationGate, importPending, now, newId, onBackup } = o;
+  const importWaiting = o.importWaiting === true;
+  // The citations the advocate checked himself, handed to the core gate with the rest of its input. Absent for a
+  // caller that has no self-checks, and then every check reads exactly as it did before.
+  const selfCheckedCitations = useMemo(() => o.selfCheckedCitations ?? [], [o.selfCheckedCitations]);
   // The real steps are built once; an injected set keeps its own identity.
   const injected = o.steps;
   // Every line this hook keeps in words is read in the interface language: the checks, the index note and the warnings.
@@ -138,10 +147,13 @@ export const useExport = (o: ExportOptions): ExportState => {
   // reads the laid-over template and the paper the file is set on, so the unconfirmed notes, the gate, the annexure
   // check and the build all see the same page.
   const pageValues = useMemo(() => effectivePageValues(readDraftPageSettings(matter)), [matter]);
-  const applied = useMemo(
-    () => (template === null ? null : applyPageValues(template, pageValues, paperSize)),
-    [template, pageValues, paperSize],
-  );
+  const applied = useMemo(() => {
+    if (template === null) return null;
+    const laid = applyPageValues(template, pageValues, paperSize);
+    // The draft's own choices on the parts of the paper: whether the index pages are numbered as pages 1, and one flag
+    // for the bold of every heading. They are laid over the page values, never into the stored template.
+    return { ...laid, template: paperTemplate(laid.template, paperChoicesOf(matter)) };
+  }, [template, pageValues, paperSize, matter]);
   const printed = applied?.template ?? null;
   const printedPaper = applied?.paperSize ?? paperSize;
   const dropped = applied?.dropped ?? [];
@@ -179,8 +191,10 @@ export const useExport = (o: ExportOptions): ExportState => {
   );
 
   const gate = useMemo(
-    () => steps.gate({ matter, template: printed, unconfirmed, citationGate, annexures: report, importPending, defects, documentId }),
-    [steps, matter, printed, unconfirmed, citationGate, report, importPending, defects, documentId],
+    () => steps.gate({ matter, template: printed, unconfirmed, citationGate, annexures: report, importPending, defects,
+      documentId, selfCheckedCitations }),
+    [steps, matter, printed, unconfirmed, citationGate, report, importPending, defects, documentId,
+      selfCheckedCitations],
   );
 
   const paperOptions = useMemo(() => (printed === null
@@ -191,8 +205,16 @@ export const useExport = (o: ExportOptions): ExportState => {
   // check that passed, so a passing list says "Pass" and not a warning it does not have.
   const gateText = useCallback((id: E.ExportGateItemId): string => {
     const item = gate.items.find((entry) => entry.id === id);
-    return item === undefined || item.status === 'pass' ? '' : message(id);
-  }, [gate, message]);
+    if (item === undefined || item.status === 'pass') return '';
+    // A waiting import is no longer being read: the next step is the Keep or Discard button beside the text.
+    if (id === 'import_pending' && importWaiting) return t('export_panel.import_waiting');
+    if (id === 'citations' && item.status === 'warn') {
+      const open = matter.questions.filter((question) => question.origin === 'citation' && question.status === 'open').length;
+      if (open > 0) return t(open === 1 ? 'workspace.export.citation_question_one' : 'workspace.export.citation_question_many',
+        { count: open });
+    }
+    return message(id);
+  }, [gate, message, t, importWaiting, matter.questions]);
 
   // A page field is printed only where this file really carries an index with a page column, and only a field index
   // leaves that column for the advocate to fill in Word. Any other file prints no note at all: there is no column to
@@ -219,7 +241,8 @@ export const useExport = (o: ExportOptions): ExportState => {
     // stays null here and prints as a line to fill in by hand; nothing is filled in on their behalf.
     const details = matter.caseDetails ?? {};
     const input: Parameters<RunExport>[0] = {
-      gateInput: { matter, template: printed, unconfirmed, citationGate, annexures: report, importPending, defects, documentId },
+      gateInput: { matter, template: printed, unconfirmed, citationGate, annexures: report, importPending, defects,
+        documentId, selfCheckedCitations },
       build: {
         matter, document: documentId, template: printed, usedFallback, unconfirmed, paperSize: printedPaper, title, labels,
         values: {
@@ -254,7 +277,7 @@ export const useExport = (o: ExportOptions): ExportState => {
       setBusy(false);
     });
   }, [steps, printed, matter, unconfirmed, citationGate, report, importPending, defects, documentId, usedFallback,
-    printedPaper, title, labels, now, newId, message, buildFailed]);
+    printedPaper, title, labels, now, newId, message, buildFailed, selfCheckedCitations]);
 
   return {
     documentId,

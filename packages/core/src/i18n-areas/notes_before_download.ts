@@ -1,0 +1,82 @@
+// The download panel's notes, in the interface words of this piece: the calm list an advocate reads before the file is
+// written. English and Hindi, nothing here a value of the matter: a place, a date or a party name is data and is shown
+// by the panel as the data writes it.
+import type { UiCatalogue } from '../signaturesNext'
+
+export const notesBeforeDownloadWords: UiCatalogue = {
+  'notes_before_download.heading': { en: 'Notes before the download', hi: 'डाउनलोड से पहले की बातें' },
+  'notes_before_download.intro': {
+    en: 'These are notes, not checks. Nothing here stops the download, and nothing here changes the text.',
+    hi: 'ये बातें जाँच नहीं हैं। यहाँ कुछ भी डाउनलोड नहीं रोकता और यहाँ कुछ भी पाठ नहीं बदलता।',
+  },
+  'notes_before_download.list_label': { en: 'Notes', hi: 'बातें' },
+  'notes_before_download.one': { en: '1 note.', hi: '1 बात।' },
+  'notes_before_download.many': { en: '{count} notes.', hi: '{count} बातें।' },
+  'notes_before_download.open': { en: 'Open the place', hi: 'वह जगह खोलें' },
+  'notes_before_download.leave': { en: 'Leave it', hi: 'छोड़ दें' },
+  'notes_before_download.left_mark': { en: 'Left', hi: 'छोड़ी गई' },
+  'notes_before_download.show_left': { en: 'Show the notes you left ({count})', hi: 'छोड़ी गई बातें दिखाएँ ({count})' },
+  'notes_before_download.hide_left': { en: 'Hide the notes you left', hi: 'छोड़ी गई बातें छिपाएँ' },
+  'notes_before_download.left_label': { en: 'Notes you left', hi: 'छोड़ी गई बातें' },
+  'notes_before_download.restore': { en: 'Show it again', hi: 'फिर दिखाएँ' },
+
+  // What each kind of note says. A fixed sentence, and one fixed word for the thing it is about.
+  'notes_before_download.kind.part_missing': {
+    en: 'This part is empty: {part}.',
+    hi: 'यह भाग खाली है: {part}।',
+  },
+  'notes_before_download.kind.reference_undefined': {
+    en: 'A reference to {what} with no date and no number in the paper.',
+    hi: '{what} का हवाला है, पर पूरे पत्र में उसकी कोई तारीख और कोई संख्या नहीं।',
+  },
+  'notes_before_download.what.order': { en: 'the order', hi: 'आदेश' },
+  'notes_before_download.what.notice': { en: 'the notice', hi: 'नोटिस' },
+  'notes_before_download.what.judgment': { en: 'the judgment', hi: 'निर्णय' },
+  'notes_before_download.what.application': { en: 'the application', hi: 'आवेदन' },
+  'notes_before_download.what.report': { en: 'the report', hi: 'रिपोर्ट' },
+  'notes_before_download.what.letter': { en: 'the letter', hi: 'पत्र' },
+  'notes_before_download.kind.date_two_forms': {
+    en: 'The same date is written two ways here: {first} and {second}.',
+    hi: 'एक ही तारीख यहाँ दो तरह से लिखी है: {first} और {second}।',
+  },
+  'notes_before_download.form.numbers': { en: 'in numbers', hi: 'अंकों में' },
+  'notes_before_download.form.names': { en: 'with the month by name', hi: 'महीने के नाम के साथ' },
+  'notes_before_download.form.iso': { en: 'with the year first', hi: 'जिसमें पहले वर्ष हो' },
+  'notes_before_download.why.list_out_of_order': {
+    en: 'This row of the list of dates is earlier than the row above it.',
+    hi: 'तारीखों की सूची की यह पंक्ति अपने ऊपर की पंक्ति से पहले की है।',
+  },
+  'notes_before_download.why.list_after_filing': {
+    en: 'This date is after the filing date.',
+    hi: 'यह तारीख दायर करने की तारीख के बाद की है।',
+  },
+  'notes_before_download.why.order_after_filing': {
+    en: 'The order under challenge is dated after the filing date.',
+    hi: 'जिस आदेश को चुनौती दी गई है, उसकी तारीख दायर करने की तारीख के बाद की है।',
+  },
+  'notes_before_download.why.hearing_after_filing': {
+    en: 'This sentence puts a hearing or an order after the filing date.',
+    hi: 'यह वाक्य सुनवाई या आदेश को दायर करने की तारीख के बाद रखता है।',
+  },
+  'notes_before_download.why.valid_ended': {
+    en: 'This says a licence, a lease or a stay is still running, and its last day is before the filing date.',
+    hi: 'यह कहता है कि लाइसेंस, पट्टा या स्थगन अभी चल रहा है, जबकि उसका अंतिम दिन दायर करने की तारीख से पहले है।',
+  },
+  'notes_before_download.kind.party_count.one_petitioner': {
+    en: 'The text speaks of petitioners, and this draft has one petitioner.',
+    hi: 'पाठ में याचिकाकर्ताओं की बात है, जबकि इस मसौदे में एक ही याचिकाकर्ता है।',
+  },
+  'notes_before_download.kind.party_count.many_petitioners': {
+    en: 'The text speaks of one petitioner, and this draft has more than one.',
+    hi: 'पाठ में एक याचिकाकर्ता है, जबकि इस मसौदे में एक से अधिक याचिकाकर्ता हैं।',
+  },
+  'notes_before_download.kind.party_address': {
+    en: 'This party has no address in the register.',
+    hi: 'इस पक्षकार का पता रजिस्टर में नहीं है।',
+  },
+  'notes_before_download.party_row': { en: 'Party register, row {row}', hi: 'पक्षकार रजिस्टर, पंक्ति {row}' },
+  'notes_before_download.impugned_order': { en: 'The order under challenge', hi: 'जिस आदेश को चुनौती दी गई है' },
+  // The two places the screen names in the words of the tab it opens.
+  'notes_before_download.place_entry': { en: 'the Entry tab', hi: 'प्रविष्टि टैब' },
+  'notes_before_download.place_sections': { en: 'the Sections tab', hi: 'खंड टैब' },
+}

@@ -102,7 +102,7 @@ describe('addHiddenWord', () => {
     expect(out[2]?.name).toBe('Zentapur school')
   })
 
-  it.each(['a', 'A', 'z 9', '', '   ', '1', '12', '1234'])('refuses the phrase %j as too_short', (text) => {
+  it.each(['a', 'A', 'z 9', '', '   '])('refuses the phrase %j as too_short', (text) => {
     expect(addHiddenWord(REGISTER, text, ids())).toEqual({ ok: false, problem: 'too_short' })
   })
 
@@ -115,6 +115,27 @@ describe('addHiddenWord', () => {
   it.each(['[[PARTY_1]]', 'PARTY', 'party', 'PARTY_2', 'party_12', '{{para:f1}}', 'Zentapur ]]', '[[Zentapur'])(
     'refuses the phrase %j as looks_like_code', (text) => {
       expect(addHiddenWord(REGISTER, text, ids())).toEqual({ ok: false, problem: 'looks_like_code' })
+    })
+
+  it.each(['1', '12', '1234', '2018', '01.02.2024', '123456', '98,76,54,32,100'])(
+    'refuses the short number %j and says that it is a number', (text) => {
+      expect(addHiddenWord(REGISTER, text, ids())).toEqual({ ok: false, problem: 'looks_like_code' })
+    })
+
+  it.each([['+91 98765', '43210'], ['98765', '43210'], ['(0522)', '2345678'], ['2345 6789', '0123']])(
+    'hides the long number %j %j in every way it is written', (first, second) => {
+      const typed = [first, second].join(' ')
+      const out = addHiddenWord(REGISTER, typed, ids())
+      expect(out.ok).toBe(true)
+      if (!out.ok) return
+      const map = buildMaskMapFromParties(out.parties)
+      for (const written of [typed, typed.replace(/ /g, ''), typed.replace(/ /g, '-')]) {
+        const text = `Call ${written} about the rent in 2018.`
+        const masked = mask(text, map)
+        expect(masked).not.toMatch(/\d{4}.*\d{4}/)
+        expect(masked).toContain('in 2018.')
+      }
+      expect(addHiddenWord(out.parties, typed.replace('+91 ', ''), ids())).toEqual({ ok: false, problem: 'already_hidden' })
     })
 
   it('refuses a name, an alias or a hidden word it already holds, ignoring case and spacing', () => {
@@ -304,7 +325,10 @@ describe('a hidden word is no party anywhere else', () => {
 describe('no hidden word changes anything', () => {
   // Captured from the base tag v15-0, before this piece: the same matter, the same request, the same document.
   const V15_BODY_SHA = 'b56b653f5ecbcc6904803c4cf932e68b3914c74db2e6eb7df20368e9e80590a3'
-  const V15_DOC_SHA = '6cb0963257ba7bbf30f03f3f1983e5ca9df1e9a16c4a30cc965284a3942921fd'
+  // The document hash was re-taken after 582ebb0 changed the paper on purpose: the three opening parts now print in
+  // the order the choices name (index, memo of parties, cause title) and the index title reads one heading flag.
+  // The request body above is unchanged, so the hidden-words rule still gives byte-identical output for the same paper.
+  const V15_DOC_SHA = 'b12dc42dd76f96503e1fb7c454b90b5386b56deeac9f1cb1093e24362711d63b'
 
   it('gives the byte-identical request body of a matter without hidden words', () => {
     const m = oldMatter()
@@ -313,7 +337,9 @@ describe('no hidden word changes anything', () => {
   })
 
   it('gives the same document parts of a matter without hidden words', () => {
-    expect(sha256Hex(JSON.stringify(buildDoc(oldMatter())))).toBe(V15_DOC_SHA)
+    // The role of a line in the memo of parties came later and is never printed: all else is as it was in 1.5.
+    const withoutRole = (key: string, value: unknown): unknown => (key === 'role' ? undefined : value)
+    expect(sha256Hex(JSON.stringify(buildDoc(oldMatter()), withoutRole))).toBe(V15_DOC_SHA)
   })
 })
 

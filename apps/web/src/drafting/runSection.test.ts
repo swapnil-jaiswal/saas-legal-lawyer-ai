@@ -260,4 +260,25 @@ describe('runSection', () => {
     expect(paragraphsOf(r.matter)[0]?.text).toContain('[citation removed]');
     expect(r.matter.questions.filter((x) => x.origin === 'citation')).toHaveLength(1);
   });
+
+  // HX2 A: a section that needs a fact is refused before any request when the matter holds no confirmed fact.
+  it('refuses a section that needs a fact when the matter holds no confirmed fact and makes no call', async () => {
+    const m = { ...matter(), facts: [{ ...matter().facts[0]!, status: 'proposed' as const }] };
+    const { deps, call } = setup();
+    const r = await runSection(input(m), deps);
+    expect(r).toMatchObject({ ok: false });
+    expect(call).not.toHaveBeenCalled();
+  });
+
+  it('still drafts a section that needs no fact when the matter holds no confirmed fact', async () => {
+    const { deps, call, core } = setup();
+    core.catalogue = [{ id: 'verification', document: 'petition', title: 'Verification', source: 'model',
+      requiresFacts: false, contextFrom: [] }] as M.SectionSpec[];
+    const m = { ...matter(), facts: [] };
+    const callInput = input(m) as unknown as Parameters<typeof runSection>[0];
+    Object.assign(callInput, { sectionId: 'verification' });
+    const r = await runSection(callInput, deps);
+    expect(r).toMatchObject({ ok: true });
+    expect(call).toHaveBeenCalledTimes(1);
+  });
 });

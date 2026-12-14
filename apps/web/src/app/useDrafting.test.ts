@@ -19,7 +19,8 @@ const sent = (over: Partial<MatterBodyV1> = {}): MatterBodyV1 => ({
   kind: 'matter', version: 1, entryMode: 'interview', impugnedOrder: null, bareFacts: 'before the call',
   reliefSought: '', stay: { sought: false, interimRelief: '' },
   parties: [{ id: 'pa', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' }],
-  facts: [], chronology: [], annexures: [], interview: [], sections: {}, questions: [], earlierProceedingRefs: [],
+  facts: [{ id: 'base', text: 'A confirmed fact for this draft.', source: 'bare_facts', status: 'confirmed', quote: null, createdAt: AT }],
+  chronology: [], annexures: [], interview: [], sections: {}, questions: [], earlierProceedingRefs: [],
   authorities: [], confirmations: [], ...over,
 });
 
@@ -369,7 +370,41 @@ describe('useDrafting: the revision instruction (finding 6)', () => {
       t.sectionCall.resolve({ ok: false, code: 'network', message: 'The service is unavailable. Try again.', retryable: true });
     });
     expect(t.result.current.instructions.grounds).toBe('Shorter');
-    expect(t.result.current.error).toMatch(/unavailable/);
+    // N5: the relay's own English is never shown. The code picks the advocate's words, in both languages.
+    expect(t.result.current.error).toBeNull();
+    expect(t.result.current.fault?.code).toBe('network');
+    expect(t.result.current.fault?.retryable).toBe(true);
+  });
+
+  // N5: Try again makes the preview once more and sends nothing. The paid call waits for Confirm and send.
+  it('Try again after a refused send builds the preview again and sends nothing by itself', async () => {
+    const t = setup();
+    act(() => t.result.current.generate('facts'));
+    await act(async () => { void t.result.current.confirmSend(); });
+    await act(async () => {
+      t.sectionCall.resolve({ ok: false, code: 'upstream_timeout', message: 'The service was too slow.', retryable: true });
+    });
+    expect(t.result.current.fault?.code).toBe('upstream_timeout');
+    expect(t.result.current.preview).toBeNull();
+    expect(t.runSectionFn).toHaveBeenCalledTimes(1);
+    act(() => t.result.current.retryFault());
+    // The preview is back, the fault is gone, and nothing more was sent.
+    expect(t.result.current.preview).not.toBeNull();
+    expect(t.result.current.fault).toBeNull();
+    expect(t.runSectionFn).toHaveBeenCalledTimes(1);
+  });
+
+  // N5: a refusal that cannot be helped by pressing again offers no button, and the words say who to ask.
+  it('a call the app is not set up for offers no Try again and says who to ask', async () => {
+    const t = setup();
+    act(() => t.result.current.generate('facts'));
+    await act(async () => { void t.result.current.confirmSend(); });
+    await act(async () => {
+      t.sectionCall.resolve({ ok: false, code: 'not_configured', message: 'Owner: set PROMPTS_JSON.', retryable: false });
+    });
+    expect(t.result.current.fault?.code).toBe('not_configured');
+    expect(t.result.current.fault?.retryable).toBe(false);
+    expect(t.result.current.fault?.counted).toBe('not_counted');
   });
 });
 
@@ -413,7 +448,7 @@ describe('useDrafting: extraction', () => {
     });
     const after = t.current();
     expect(after.bareFacts).toBe('typed during extraction');
-    expect(after.facts.map((row) => row.id)).toEqual(['f1']);
+    expect(after.facts.map((row) => row.id)).toEqual(['base', 'f1']);
     expect(after.questions.map((row) => row.id)).toEqual(['q1']);
   });
 });
@@ -513,11 +548,12 @@ describe('useDrafting: what came of a call is said in words (D3)', () => {
     expect(t.result.current.status).toBeNull();
   });
 
-  it('a failed call says the error and leaves no result behind', async () => {
+  it('a failed call says why from its code and leaves no result behind', async () => {
     const t = setup();
     await act(async () => { void t.result.current.extract(); });
     await act(async () => { t.extractCall.resolve({ ok: false, code: 'network', message: 'The service is unavailable. Try again.', retryable: true }); });
-    expect(t.result.current.error).toMatch(/unavailable/);
+    expect(t.result.current.error).toBeNull();
+    expect(t.result.current.fault?.code).toBe('network');
     expect(t.result.current.status).toBeNull();
   });
 });
@@ -620,7 +656,7 @@ describe('useDrafting: the answer lands on the version it was asked for (finding
     const asked: string[] = [];
     const t = setup({ line: 'line-a', editLine: async (line, change) => {
       asked.push(line);
-      expect(change(sent()).facts.map((row) => row.id)).toEqual(['f1']);
+      expect(change(sent()).facts.map((row) => row.id)).toEqual(['base', 'f1']);
       return 'copy';
     } });
     await act(async () => { void t.result.current.extract(); });
@@ -631,7 +667,8 @@ describe('useDrafting: the answer lands on the version it was asked for (finding
         quote: null, createdAt: AT }] } }); });
     expect(asked).toEqual(['line-a']);
     expect(t.result.current.status).toBe(ANSWER_TO_COPY);
-    expect(t.current().facts).toEqual([]);
+    // The store kept the body it held (the setup fact alone): no new fact was added there.
+    expect(t.current().facts.map((row) => row.id)).toEqual(['base']);
   });
 
   it('a newer line is read for the next answer, so each answer lands on the version it was asked for', async () => {
@@ -881,7 +918,7 @@ describe('useDrafting: the neighbours of the two findings', () => {
       matter: { ...sent(), facts: [{ id: 'f1', text: 'A fact from the order.', source: 'bare_facts', status: 'proposed',
         quote: null, createdAt: AT }] } }); });
     expect(t.result.current.error).toMatch(/could not be added to this draft/);
-    expect(t.current().facts).toEqual([]);
+    expect(t.current().facts.map((row) => row.id)).toEqual(['base']);
   });
 
   it('a preview refused for a withheld passage can be made again and then sent, without that passage', async () => {
@@ -1017,5 +1054,37 @@ describe('a draft of a document type after version 1', () => {
     const body = JSON.parse(t.result.current.preview!.json) as Record<string, unknown>;
     expect(body).not.toHaveProperty('docType');
     expect(body).toMatchObject({ sectionId: 'facts', instruction: null });
+  });
+});
+
+// GX2: a drafted section cut at the output limit is told in its own words, with the Try again button.
+describe('useDrafting: a section cut at the output limit', () => {
+  it('shows the cut-off fault, not a general bad answer, and Try again rebuilds the preview without sending', async () => {
+    const t = setup();
+    act(() => t.result.current.generate('facts'));
+    await act(async () => { void t.result.current.confirmSend(); });
+    await act(async () => {
+      t.sectionCall.resolve({ ok: false, code: 'invalid_output', retryable: false,
+        message: 'The answer stopped before its end, so it was not used. Your section is as it was. Draft it again, or ask for a shorter section' });
+    });
+    expect(t.result.current.fault?.code).toBe('truncated');
+    expect(t.result.current.fault?.faultClass).toBe('cut_off');
+    expect(t.result.current.preview).toBeNull();
+    act(() => t.result.current.retryFault());
+    expect(t.result.current.preview).not.toBeNull();
+    expect(t.result.current.fault).toBeNull();
+    expect(t.runSectionFn).toHaveBeenCalledTimes(1);
+  });
+
+  it('an unreadable answer that is not cut keeps the general bad-answer fault', async () => {
+    const t = setup();
+    act(() => t.result.current.generate('facts'));
+    await act(async () => { void t.result.current.confirmSend(); });
+    await act(async () => {
+      t.sectionCall.resolve({ ok: false, code: 'invalid_output', retryable: false,
+        message: 'The model answer is not a section this app can read' });
+    });
+    expect(t.result.current.fault?.code).toBe('invalid_output');
+    expect(t.result.current.fault?.faultClass).toBe('bad_answer');
   });
 });

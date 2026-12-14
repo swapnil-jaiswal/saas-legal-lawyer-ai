@@ -33,7 +33,7 @@ export const exportPanelWords: UiCatalogue = {
   'export_panel.check.dates_unconfirmed': { en: 'Dates on the list', hi: 'सूची की तारीखें' },
   'export_panel.check.dates_not_printed': { en: 'Dates in the text', hi: 'पाठ में तारीखें' },
   'export_panel.check.format_unconfirmed': { en: 'Layout settings', hi: 'लेआउट सेटिंग' },
-  'export_panel.check.import_pending': { en: 'A file still being read', hi: 'अभी पढ़ी जा रही फ़ाइल' },
+  'export_panel.check.import_pending': { en: 'Imported text', hi: 'आयातित पाठ' },
   'export_panel.check.registry_defects': { en: 'Registry checklist', hi: 'रजिस्ट्री जाँच सूची' },
   'export_panel.check.doctype_unknown': { en: 'Document type', hi: 'दस्तावेज़ का प्रकार' },
   'export_panel.check.template_invalid': { en: 'Format of the file', hi: 'फ़ाइल का प्रारूप' },
@@ -46,6 +46,18 @@ export const exportPanelWords: UiCatalogue = {
   'export_panel.check_passed': { en: '1 check passed', hi: '1 जाँच ठीक मिली' },
   'export_panel.checks_passed': { en: '{count} checks passed', hi: '{count} जाँचें ठीक मिलीं' },
   'export_panel.passed_label': { en: 'Checks that passed', hi: 'जो जाँचें ठीक मिलीं' },
+  // What the import check says once the read has finished and the text waits for Keep or Discard: nothing is being
+  // read any more, and the two buttons beside the text are the first step.
+  'export_panel.import_waiting': {
+    en: 'The text has been read. Press "Keep imported text" to keep it, or "Discard imported text" to drop it, then export again.',
+    hi: 'पाठ पढ़ा जा चुका है। उसे रखने के लिए "आयात किया पाठ रखें" या हटाने के लिए "आयात किया पाठ हटाएँ" दबाएँ, फिर दोबारा निर्यात करें।',
+  },
+  // The annexure check status when no file is attached and the text never names the annexure: separate from
+  // not_attached, which is said of an annexure the text does name.
+  'export_panel.annexure_not_attached_unreferenced': {
+    en: 'The annexure is on the list, but no file is attached and the text does not name it. Add the file and mention it in the text.',
+    hi: 'अनुलग्नक सूची में है, पर कोई फ़ाइल संलग्न नहीं है और पाठ में उसका ज़िक्र नहीं है। फ़ाइल जोड़ें और पाठ में उसका ज़िक्र करें।',
+  },
 
   // The name each list of places is read aloud as. The places themselves are labels from the matter, never words.
   'export_panel.places.citations': { en: 'Where each citation stands', hi: 'हर हवाले की स्थिति' },
@@ -57,6 +69,18 @@ export const exportPanelWords: UiCatalogue = {
   'export_panel.places.token_unknown': { en: 'Where a name is missing', hi: 'जहाँ नाम छूट गया है' },
   'export_panel.places.placeholder_left': { en: 'Where a placeholder would print', hi: 'जहाँ रिक्त-चिह्न छपेगा' },
   'export_panel.places.dates_not_printed': { en: 'Dates that are not in the text', hi: 'जो तारीखें पाठ में नहीं हैं' },
+  // A case detail the check reports as still blank is shown in the words of the field the advocate fills in on the
+  // Entry tab (parties.case.*), so a Hindi screen never lists English field names. The one detail that is not a field
+  // of the form is a party whose role is not printed: the check counts it, and the screen counts it here. The English
+  // text is the check's own line, word for word.
+  'export_panel.detail.role_not_printed_one': {
+    en: '{count} party whose role is not printed',
+    hi: '{count} पक्षकार जिसकी भूमिका फ़ाइल पर नहीं छपती',
+  },
+  'export_panel.detail.role_not_printed_many': {
+    en: '{count} parties whose role is not printed',
+    hi: '{count} पक्षकार जिनकी भूमिका फ़ाइल पर नहीं छपती',
+  },
   'export_panel.blocked_note': {
     en: 'The file cannot be written until the blocked items above are cleared. Nothing is saved while a check blocks.',
     hi: 'जब तक ऊपर बताई रुकी हुई चीज़ें पूरी नहीं होतीं, तब तक फ़ाइल नहीं लिखी जा सकती। जब तक कोई जाँच रुकी है, कुछ भी सहेजा नहीं जाता।',

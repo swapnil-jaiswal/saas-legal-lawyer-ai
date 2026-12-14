@@ -1,0 +1,143 @@
+// The Hindi by sound switch and its help panel (piece S4B-3). Off by default, panel closed by default.
+//
+// Decisions taken here, and why.
+// 1. One checkbox with the words of the switch beside it, the state written out in a word ('On' or 'Off'), the hint and
+//    the shortcut. The advocate sees what the switch does before turning it on, so nothing is discovered by surprise.
+// 2. The state shown is the `on` prop, never a box's own tick: the click leaves through onToggle and the screen says
+//    what the saved choice is. A box that ticks itself would say 'on' while the listener was off.
+// 3. The help panel is closed until its button is pressed, and while it is closed the table is not in the document at
+//    all: a saved screenshot and the existing browser tests do not move, and a screen reader has nothing to skip.
+// 4. The table is the scheme's own rows, and the rules the core names (scheme.about) are written under it, one line
+//    each, from the catalogue. The advocate reads the rule instead of trusting the app.
+// 5. Phone first: nothing is fixed wide, long words wrap, and the table scrolls inside its own box instead of pushing
+//    the page sideways.
+import { useId, useState } from 'react'
+import type { CSSProperties, FC } from 'react'
+import type { HindiSoundToggleProps } from '../../contractHindiSound'
+
+const styles = {
+  panel: { boxSizing: 'border-box', maxWidth: '100%', minWidth: 0 },
+  row: { display: 'flex', alignItems: 'center', gap: 8, margin: '0 0 6px', minWidth: 0, flexWrap: 'wrap' },
+  // 24px is the smallest box that is comfortable to hit on a phone; the shared sheet asks for 20px.
+  box: { width: 24, height: 24, margin: 0, flex: '0 0 auto' },
+  label: { minWidth: 0, fontWeight: 600, overflowWrap: 'anywhere' },
+  state: { minWidth: 0, fontSize: 14, color: '#444', overflowWrap: 'anywhere' },
+  note: { margin: '0 0 6px', maxWidth: '100%', fontSize: 14, color: '#444', overflowWrap: 'anywhere' },
+  open: { margin: '4px 0 10px', minHeight: 44, padding: '8px 12px' },
+  boxed: {
+    maxWidth: '100%',
+    minWidth: 0,
+    overflowX: 'auto',
+    border: '1px solid #e3ded6',
+    borderRadius: 8,
+    background: '#fff',
+  },
+  table: { borderCollapse: 'collapse', width: '100%', fontSize: 14 },
+  cell: { padding: '6px 10px', textAlign: 'left', verticalAlign: 'top', overflowWrap: 'anywhere' },
+  head: { padding: '6px 10px', textAlign: 'left', borderBottom: '1px solid #d6d2cb', background: '#f6f3ee' },
+  rules: { margin: '10px 0 0', paddingInlineStart: 20, maxWidth: '100%' },
+  rule: { margin: '0 0 6px', overflowWrap: 'anywhere' },
+  rulesTitle: { margin: '14px 0 4px', fontSize: 14, fontWeight: 600 },
+} as const satisfies Record<string, CSSProperties>
+
+export const HindiSoundToggle: FC<HindiSoundToggleProps & { onConvert?: () => boolean }> = ({ t, on, onToggle, scheme, onConvert }) => {
+  const id = useId()
+  const boxId = `${id}-box`
+  const stateId = `${id}-state`
+  const hintId = `${id}-hint`
+  const tableId = `${id}-table`
+  const [open, setOpen] = useState(false)
+
+  return (
+    <section style={styles.panel} aria-label={t('hindi.switch.label')}>
+      <div style={styles.row}>
+        <input
+          id={boxId}
+          type="checkbox"
+          checked={on === true}
+          aria-describedby={`${stateId} ${hintId}`}
+          onChange={(event) => {
+            onToggle(event.currentTarget.checked)
+          }}
+          style={styles.box}
+        />
+        <label htmlFor={boxId} style={styles.label}>
+          {t('hindi.switch.label')}
+        </label>
+        {/* The state in words follows the saved choice, not the click: the box stays as the setting is. */}
+        <span id={stateId} style={styles.state}>
+          {on === true ? t('hindi.switch.on') : t('hindi.switch.off')}
+        </span>
+      </div>
+
+      <p id={hintId} style={styles.note}>
+        {t('hindi.switch.hint')}
+      </p>
+      <p style={styles.note}>{t('hindi.switch.shortcut')}</p>
+
+      {/* A pasted text is never converted by itself, so the advocate needs one small way to ask for it. It is drawn
+          only beside the fields, where there is a field it can convert. */}
+      {onConvert === undefined ? null : (
+        <button
+          type="button"
+          onClick={() => {
+            onConvert()
+          }}
+          style={styles.open}
+        >
+          {t('hindi.switch.convert')}
+        </button>
+      )}
+
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={open ? tableId : undefined}
+        onClick={() => {
+          setOpen((was) => was === false)
+        }}
+        style={styles.open}
+      >
+        {open ? t('hindi.help.close') : t('hindi.help.open')}
+      </button>
+
+      {/* Closed means out of the document, not hidden: a screenshot and a screen reader see the panel only when asked. */}
+      {open ? (
+        <div>
+          <div style={styles.boxed}>
+            <table id={tableId} style={styles.table}>
+              <thead>
+                <tr>
+                  <th scope="col" style={styles.head}>
+                    {t('hindi.help.typed')}
+                  </th>
+                  <th scope="col" style={styles.head}>
+                    {t('hindi.help.result')}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {scheme.rows.map((row) => (
+                  <tr key={row.typed}>
+                    <td style={styles.cell}>{row.typed}</td>
+                    <td style={styles.cell} lang="hi">
+                      {row.result}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p style={styles.rulesTitle}>{t('hindi.help.rules')}</p>
+          <ul style={styles.rules}>
+            {scheme.about.map((rule) => (
+              <li key={rule} style={styles.rule}>
+                {t(`hindi.help.rule.${rule}`)}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </section>
+  )
+}

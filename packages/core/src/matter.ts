@@ -1,6 +1,9 @@
 import type { IsoDate, IsoDateTime } from './types';
 import type { AuthorityEntry, CitationConfirmation } from './citations';
+import type { SelfCheckRecord } from './selfCheck';
 import type { DocTypeId, SectionKey } from './doctype';
+import type { DiaryEntry } from './caseDiary';
+import type { ReadingRecord } from './reading/contract';
 export type PartyRole = 'petitioner' | 'respondent' | 'proforma_respondent' | 'deponent' | 'other_person';
 export interface Party { id: string; role: PartyRole; order: number; name: string; aliases: string[];
   description: string;    // every party's name and aliases are masked; there is no opt-out (a register name never leaves)
@@ -34,8 +37,13 @@ export type V1SectionId = 'cause_title' | 'synopsis' | 'list_of_dates' | 'facts'
 export type SectionId = V1SectionId | SectionKey;
 export type ModelSectionId = Exclude<V1SectionId, 'cause_title' | 'list_of_dates'>;   // these two are built by code
 export type Basis = 'personal_knowledge' | 'records' | 'legal_advice';
-export interface Paragraph { id: string; text: string; factIds: string[]; basis: Basis | null }
-  // text holds real names in the browser; may contain {{para:<id>}} and {{cite:<authorityId>#<passageId>}}
+// text holds real names in the browser; may contain {{para:<id>}} and {{cite:<authorityId>#<passageId>}}
+export interface Paragraph { id: string; text: string; factIds: string[]; basis: Basis | null;
+  // Set only on words the advocate wrote or changed by hand in this app (paragraphEdit.ts). Absent on a paragraph
+  // the model drafted and on every paragraph of a draft saved before this field, so an older draft opens unchanged
+  // and saves back exactly as it was.
+  editedBy?: 'advocate'; editedAt?: IsoDateTime }
+
 export interface SectionRevision { rev: number; createdAt: IsoDateTime; paragraphs: Paragraph[]; instruction: string | null;
   model: string | null; promptVersion: string | null }
 export interface SectionDraft { sectionId: SectionId; status: 'drafted' | 'stale' | 'approved'; currentRev: number;
@@ -45,8 +53,13 @@ export interface SectionDraft { sectionId: SectionId; status: 'drafted' | 'stale
 // which. There is no separate origin for the kept one, so a draft holding such a question opens in every version of
 // the app that reads a 'grounding' question, including 1.5.1.
 export type QuestionOrigin = 'model' | 'grounding' | 'extraction' | 'citation' | 'contradiction';
+// Why a paragraph or a citation was left out of a draft, carried as a code from the place that left it out so a
+// reader never has to match the English words of the question. An older question without a code falls back to its words.
+export type LeftOutReason = 'no_fact' | 'unknown_fact' | 'unsupported_date' | 'unsupported_amount' | 'unknown_token'
+  | 'citation_not_listed' | 'citation_marker';
 export interface Question { id: string; origin: QuestionOrigin; sectionId: SectionId | null; text: string; factKey: string | null;
-  status: 'open' | 'answered' | 'dismissed'; answer: string | null; createdAt: IsoDateTime; answeredAt: IsoDateTime | null }
+  status: 'open' | 'answered' | 'dismissed'; answer: string | null; createdAt: IsoDateTime; answeredAt: IsoDateTime | null;
+  leftOutReason?: LeftOutReason }
 export type ContradictionKind = 'date_not_in_chronology' | 'party_role_mismatch' | 'annexure_unknown' | 'para_ref_unknown';
 export interface Contradiction { id: string; kind: ContradictionKind; sectionIds: SectionId[]; paragraphIds: string[]; message: string }
 export interface CauseTitle { petitioners: Party[]; respondents: Party[]; proforma: Party[] }   // layout belongs to stage 4
@@ -87,6 +100,24 @@ export type MatterBodyV1 = {            // a type alias, not an interface, so it
   // The same, for the stay application of a petition draft. The two documents are filed separately, so each keeps its
   // own ticks: a point ticked for the petition is never shown on the stay. Absent on a matter whose stay has none.
   stayFilingChecks?: string[];
+  // The hearings kept with this draft, newest first as the panel draws them (caseDiary.ts). Entries are client facts:
+  // they travel to the advocate's own Drive with the body and never to the service or into the Word file. They are
+  // notes to themselves and never block a download. Absent on a matter that keeps no diary, so every matter saved
+  // before this field opens and saves exactly as it was.
+  diary?: DiaryEntry[];
+  // The advocate's own checks of single citations (selfCheck.ts). Absent on a draft that has none, so a matter saved
+  // before this field opens and saves exactly as it was. A damaged record is dropped on opening and never blocks the
+  // draft or its download; nothing here is printed, sent to the relay or sent to a model.
+  selfChecks?: SelfCheckRecord[];
+  // The readings of documents made in this draft (stream S1): points with short quotes, never the document text. Only
+  // the result is kept, and the entries are sanitized when the body is read (drafts.ts readingsOf). Absent when the
+  // draft has no reading, so an older draft and a draft without readings serialise exactly as they did before.
+  readings?: ReadingRecord[];
+  // The details of the facts the advocate chose to leave out of the drafted facts (factDetails.ts). Each entry names
+  // the detail and the fact as it stood when they chose it, so the check asks again once that fact changes by one
+  // letter. A note to themselves: never printed, never sent to the relay or a model, and never a block on a download.
+  // Absent on a matter that has none, so a draft saved before this field opens and saves exactly as it was.
+  leftOutDetails?: { key: string; fingerprint: string }[];
 };
 // Unmasked here; the browser masks it with maskDeep only via the shared outgoing body builder:
 export interface PromptMatter { parties: { name: string; role: PartyRole; description: string }[];

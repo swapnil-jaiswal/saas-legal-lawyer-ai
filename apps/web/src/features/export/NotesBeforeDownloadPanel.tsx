@@ -1,0 +1,195 @@
+// The calm list the advocate reads before the download: what is odd, where it stands, and the way to the place. Notes
+// only: nothing here stops a download, nothing here changes a word of the text, and nothing here is sent anywhere.
+//
+// The component computes no note and decides no question: the caller hands in the notes of the paper as it stands, the
+// notes the advocate left, and the three actions. One sentence per kind, in the reader's language, and every place is
+// shown as the check wrote it: a fixed phrase and a number, never a value of the matter.
+import { useId, useState } from 'react'
+import type { CSSProperties, FC } from 'react'
+import type { DownloadNote } from '@arzi/core/notesBeforeDownload'
+import { UI_CATALOGUE } from '@arzi/core/i18n'
+import type { T } from '../../contractNext'
+import { useT } from '../../i18n/language'
+
+export interface NotesBeforeDownloadPanelProps {
+  /** The notes of the paper as it stands, the ones the advocate left left out. */
+  notes: readonly DownloadNote[]
+  /** The notes the advocate left against the text as it stands now: shown in a list of their own. */
+  left: readonly DownloadNote[]
+  onOpen: (note: DownloadNote) => void
+  onLeave: (note: DownloadNote) => void
+  onRestore: (note: DownloadNote) => void
+}
+
+const pageStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', minWidth: 0 }
+
+const sectionStyle: CSSProperties = { ...pageStyle, marginBottom: 20 }
+
+const headingStyle: CSSProperties = { fontSize: 16, margin: '0 0 6px' }
+
+const lineStyle: CSSProperties = { ...pageStyle, margin: '0 0 6px', overflowWrap: 'anywhere' }
+
+const listStyle: CSSProperties = { ...pageStyle, listStyle: 'none', margin: 0, padding: 0 }
+
+const itemStyle: CSSProperties = { ...pageStyle, padding: '6px 0', borderBottom: '1px solid currentColor' }
+
+const placeStyle: CSSProperties = { ...pageStyle, display: 'block', fontSize: 13, color: '#555', overflowWrap: 'anywhere' }
+
+/** A control is 44 px high whatever the text around it does, and it never sets a colour of its own. */
+const buttonStyle: CSSProperties = {
+  boxSizing: 'border-box',
+  display: 'inline-block',
+  maxWidth: '100%',
+  minHeight: 44,
+  padding: '10px 16px',
+  fontSize: 16,
+  marginRight: 8,
+  marginTop: 4,
+}
+
+const quietStyle: CSSProperties = { ...buttonStyle, marginRight: 0 }
+
+/** One place on the screen, as the title it carries, in the words the Sections tab uses for that title. */
+export const partName = (t: T, title: string): string => {
+  const key = `sections.title.${title.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')}`
+  return Object.hasOwn(UI_CATALOGUE, key) ? t(key) : title
+}
+
+const formWord = (t: T, form: string): string => {
+  if (form === 'numbers' || form === 'names' || form === 'iso') return t(`notes_before_download.form.${form}`)
+  return form
+}
+
+const whatWord = (t: T, what: string): string => {
+  const known = ['order', 'notice', 'judgment', 'application', 'report', 'letter']
+  return known.includes(what) ? t(`notes_before_download.what.${what}`) : what
+}
+
+const whyWord = (t: T, why: string): string => t(`notes_before_download.why.${why}`)
+
+/**
+ * The one sentence of a note. Every kind has its own key, so a new kind cannot borrow another's words, and every
+ * parameter is a fixed word of this catalogue: the sentence never carries matter text into the screen's own voice.
+ */
+export const noteSentence = (t: T, note: DownloadNote): string => {
+  switch (note.kind) {
+    case 'part_missing':
+      return t('notes_before_download.kind.part_missing', { part: partName(t, note.place) })
+    case 'reference_undefined':
+      return t('notes_before_download.kind.reference_undefined', { what: whatWord(t, note.detail) })
+    case 'date_two_forms': {
+      const [first = '', second = ''] = note.detail.split('|')
+      return t('notes_before_download.kind.date_two_forms',
+        { first: formWord(t, first), second: formWord(t, second) })
+    }
+    case 'date_order':
+      return whyWord(t, note.detail)
+    case 'party_count':
+      return t(`notes_before_download.kind.party_count.${note.detail === 'many_petitioners' ? 'many_petitioners' : 'one_petitioner'}`)
+    case 'party_address':
+      return t('notes_before_download.kind.party_address')
+    default:
+      return ''
+  }
+}
+
+/**
+ * Where the note stands. The place a check wrote is already a fixed phrase and a number; the register and the order
+ * under challenge are named in the words of the screen, because those two are not sections of a draft.
+ */
+export const notePlace = (t: T, note: DownloadNote): string => {
+  // A part named on its own is a title of the screen, so it is said in the reader's language as well.
+  if (note.kind === 'part_missing') return partName(t, note.place)
+  if (note.sectionId === 'party_register') return t('notes_before_download.party_row', { row: note.place.replace(/[^0-9]/g, '') })
+  if (note.sectionId === 'impugned_order') return t('notes_before_download.impugned_order')
+  return note.place
+}
+
+/**
+ * The element id of the place a note names, written here once and read by the workspace: the paragraph of a drafted
+ * section, the section itself where the note is about the whole part, the register of the parties, the list of dates
+ * or the order under challenge. An id no screen draws simply leaves the reader on the tab that holds the place.
+ */
+export const noteAnchor = (note: DownloadNote): string => {
+  if (note.sectionId === 'party_register') return 'party-register'
+  if (note.sectionId === 'impugned_order') return 'panel-entry'
+  if (note.sectionId === 'list_of_dates') return 'chronology-list'
+  if (note.itemId !== null) return `paragraph-${note.itemId}`
+  return `section-${note.sectionId}`
+}
+
+const NoteRow: FC<{ note: DownloadNote; t: T; onOpen: (note: DownloadNote) => void; onLeave?: (note: DownloadNote) => void;
+  onRestore?: (note: DownloadNote) => void }> = ({ note, t, onOpen, onLeave, onRestore }) => (
+  <li style={itemStyle}>
+    <span style={{ ...pageStyle, display: 'block', overflowWrap: 'anywhere' }}>{noteSentence(t, note)}</span>
+    <span style={placeStyle}>{notePlace(t, note)}</span>
+    <button type="button" className="btn-quiet" style={buttonStyle} onClick={() => { onOpen(note); }}>
+      {t('notes_before_download.open')}
+    </button>
+    {onLeave === undefined ? null : (
+      <button type="button" className="btn-quiet" style={buttonStyle} onClick={() => { onLeave(note); }}>
+        {t('notes_before_download.leave')}
+      </button>
+    )}
+    {onRestore === undefined ? null : (
+      <button type="button" className="btn-quiet" style={buttonStyle} onClick={() => { onRestore(note); }}>
+        {t('notes_before_download.restore')}
+      </button>
+    )}
+  </li>
+)
+
+/**
+ * The notes of one paper. Nothing is drawn when the paper gives no note at all, so a complete paper reads exactly as
+ * it read before this panel existed. The notes the advocate left are folded behind one quiet button, so a note he has
+ * already read never comes back into sight on its own.
+ */
+export const NotesBeforeDownloadPanel: FC<NotesBeforeDownloadPanelProps> = ({ notes, left, onOpen, onLeave, onRestore }) => {
+  const t = useT()
+  const [openLeft, setOpenLeft] = useState(false)
+  const headingId = useId()
+  const leftId = useId()
+  if (notes.length === 0 && left.length === 0) return null
+  return (
+    <section style={sectionStyle} aria-labelledby={headingId}>
+      <h3 style={headingStyle} id={headingId}>
+        {t('notes_before_download.heading')}
+      </h3>
+      <p style={lineStyle}>
+        {t(notes.length === 1 ? 'notes_before_download.one' : 'notes_before_download.many', { count: String(notes.length) })}
+        {' '}
+        {t('notes_before_download.intro')}
+      </p>
+      {notes.length === 0 ? null : (
+        <ul style={listStyle} aria-label={t('notes_before_download.list_label')}>
+          {notes.map((note) => (
+            <NoteRow key={note.key} note={note} t={t} onOpen={onOpen} onLeave={onLeave} />
+          ))}
+        </ul>
+      )}
+      {left.length === 0 ? null : (
+        <>
+          <button
+            type="button"
+            className="btn-quiet"
+            style={quietStyle}
+            aria-expanded={openLeft}
+            aria-controls={openLeft ? leftId : undefined}
+            onClick={() => { setOpenLeft(!openLeft); }}
+          >
+            {openLeft
+              ? t('notes_before_download.hide_left')
+              : t('notes_before_download.show_left', { count: String(left.length) })}
+          </button>
+          {openLeft ? (
+            <ul id={leftId} style={{ ...listStyle, marginTop: 4 }} aria-label={t('notes_before_download.left_label')}>
+              {left.map((note) => (
+                <NoteRow key={note.key} note={note} t={t} onOpen={onOpen} onRestore={onRestore} />
+              ))}
+            </ul>
+          ) : null}
+        </>
+      )}
+    </section>
+  )
+}

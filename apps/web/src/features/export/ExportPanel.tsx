@@ -7,7 +7,8 @@ import { useId } from 'react';
 import type { CSSProperties, FC } from 'react';
 import type { ExportPanelProps } from '../../contract45';
 import type { DocumentId } from '@arzi/core/matter';
-import { useT } from '../../i18n/language';
+import { exportTimeText } from './exportTimeText';
+import { useT, useUiLang } from '../../i18n/language';
 import { DownloadAction, ExportChecks, ExportLayoutNote, PaperField } from './ExportChecks';
 
 /** The two documents a draft can be exported as. Navigation text only, no court wording; the value never changes. */
@@ -52,13 +53,14 @@ const listStyle: CSSProperties = { ...pageStyle, listStyle: 'none', margin: 0, p
 
 const pathStyle: CSSProperties = { ...pageStyle, display: 'block', overflowWrap: 'anywhere' };
 
-/** The locale time is only a reading aid; the value itself is the stored timestamp. */
-const exportTimeText = (value: string): string => {
-  const at = new Date(value);
-  return Number.isNaN(at.getTime()) ? value : at.toLocaleString();
-};
-
-export const ExportPanel: FC<ExportPanelProps> = ({
+export const ExportPanel: FC<ExportPanelProps & {
+  /**
+   * True when some citation on this file carries the advocate's own check. The contract's props are fixed and owned by
+   * another piece, so the field is added here, where the panel reads it, and handed to the checks under the export
+   * panel: the one screen where the file really opens says who checked the citation, the advocate or the app.
+   */
+  selfChecked?: boolean
+}> = ({
   documentId,
   onDocument,
   paperOptions,
@@ -78,7 +80,8 @@ export const ExportPanel: FC<ExportPanelProps> = ({
   exportWarnings,
   onExport,
   onBackup,
-}: ExportPanelProps) => {
+  selfChecked,
+}: ExportPanelProps & { selfChecked?: boolean }) => {
   const ids = {
     document: useId(),
     paper: useId(),
@@ -89,6 +92,7 @@ export const ExportPanel: FC<ExportPanelProps> = ({
   };
 
   const t = useT();
+  const lang = useUiLang();
 
   return (
     <div style={pageStyle}>
@@ -133,7 +137,7 @@ export const ExportPanel: FC<ExportPanelProps> = ({
         <h2 style={headingStyle} id={`${ids.checks}-heading`}>
           {t('export_panel.checks_heading')}
         </h2>
-        <ExportChecks gate={gate} gateText={gateText} />
+        <ExportChecks gate={gate} gateText={gateText} selfChecked={selfChecked} />
         {!gate.canExport ? (
           <p style={lineStyle}>{t('export_panel.blocked_note')}</p>
         ) : null}
@@ -177,7 +181,7 @@ export const ExportPanel: FC<ExportPanelProps> = ({
           <DownloadAction canExport={gate.canExport} busy={busy} onExport={onExport} />
         </div>
         {lastExportAt !== null ? (
-          <p style={lineStyle}>{t('export_panel.last_export', { when: exportTimeText(lastExportAt) })}</p>
+          <p style={lineStyle}>{t('export_panel.last_export', { when: exportTimeText(lastExportAt, lang) })}</p>
         ) : null}
         {/* What the file still needs, beside the last export. One line per kind with the count, and the message
             never carries a name, a path or paragraph text, so it can be read aloud. role="status" is polite. */}

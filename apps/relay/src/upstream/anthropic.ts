@@ -1,9 +1,16 @@
 import type { TokenUsage } from '@arzi/core/types'
 import type { AnthropicCall, AnthropicDeps, AnthropicOutcome, CallAnthropic } from '../signatures'
 
+import { UNBILLED_ERROR_STATUSES } from '../signaturesProvider'
+
 /**
  * One bounded, non-streaming Messages call. The request body, the reply body and every error body stay in this
  * file: the outcome carries the parsed tool input, the token counts and the billing verdict, never upstream text.
+ *
+ * Billing of a failed call (PROV decision 6, signaturesProvider.ts): the provider states that a failed request is
+ * not charged, so a documented error body with no usage field at a status in UNBILLED_ERROR_STATUSES.anthropic is
+ * billing 'none' and the route gives the reservation back. A reply that reports usage is billed as that usage; a
+ * timeout, a lost connection, any other status and any other body shape prove nothing and stay 'unknown'.
  */
 
 /**
@@ -111,15 +118,29 @@ const readRefusalCategory = (reply: Record<string, unknown>): string | null | un
 }
 
 /**
- * Answer for a non-2xx status. Free is never inferred from the status, the retryability or the error type: the
- * contract says an HTTP error's billing "stays explicitly unverified and is never inferred as free"
- * (decisions.md line 47, signatures.ts:151). So a reply's token counts are used when they are readable, and every
- * other HTTP error is ambiguous and settles the reserved amount in full.
+ * True when the reply is the error body the provider documents: an object with type 'error' whose error is an
+ * object carrying a string type. Any other shape (plain text, an array, a missing or non-string type) is not the
+ * documented statement, so it proves nothing about what was charged.
+ */
+const isDocumentedErrorBody = (reply: Record<string, unknown>): boolean =>
+  reply.type === 'error' && isRecord(reply.error) && typeof reply.error.type === 'string'
+
+/**
+ * Answer for a non-2xx status. The provider states that failed requests are not charged, so a documented error
+ * body with no usage field at a status in UNBILLED_ERROR_STATUSES.anthropic is free (decision 6): the reservation
+ * goes back. A reply that carries usage of any value keeps today's path (positive usage settles on it, zeros stay
+ * ambiguous). Every other status (500, 502, 504, ...) and every other body shape proves nothing and settles the
+ * reserved amount in full. Retryability is a separate fact: only 429 and 529.
  */
 const mapHttpError = (status: number, reply: unknown): Failure => {
   const retryable = status === 429 || status === 529
-  const usage = isRecord(reply) ? readUsage(reply.usage) : null
+  if (!isRecord(reply)) return failureUnknown('http_error', status, retryable)
+  const usage = readUsage(reply.usage)
   if (usageIsPositive(usage)) return failureWithUsage('http_error', status, retryable, usage)
+  // A usage field of any value — even zeros — is a reply that reports usage, so it is never released here.
+  if (!('usage' in reply) && isDocumentedErrorBody(reply) && UNBILLED_ERROR_STATUSES.anthropic.has(status)) {
+    return failureUnbilled('http_error', status, retryable)
+  }
   return failureUnknown('http_error', status, retryable)
 }
 

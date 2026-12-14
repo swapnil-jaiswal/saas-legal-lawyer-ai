@@ -4,6 +4,9 @@ import type { AnnexureReport, ExportGate, ExportGateInput, ExportGateItem, Expor
 import type { DocumentId, MatterBodyV1, SectionId } from './matter';
 import type { CourtTemplateV1 } from './courtFormat';
 import { stripUnlisted, CITE_MARKER_SOURCE } from './citations';
+import type { Authority } from './citations';
+// The one place format the workspace writes and this gate reads, so the two sides of the rule cannot drift.
+import { PLACE_SEPARATOR as PLACE_SEPARATOR_FROM_RULE } from './selfCheck';
 import { SWORN_SECTIONS, revisionInForce } from './sections';
 import { paragraphLabels } from './paragraphLabels';
 import { findPrintedTokens } from './masking';
@@ -12,6 +15,7 @@ import type { PlaceholderKind } from './exportRefs';
 import { definitionFor, printsListOfDates, requiredSectionsFor, sectionHasText } from './buildDocument';
 import { DETAIL_LABELS, PRINTED_ROLES, asRead, holdsPlaceholder, holdsWrittenDate, printedTexts, readings,
   unconfirmedChronology } from './printedTexts';
+import type { PrintedText } from './printedTexts';
 import { isIsoDate } from './drafts';
 import { realParties } from './hiddenWords';
 
@@ -69,16 +73,144 @@ const CITE_MARKER = new RegExp(CITE_MARKER_SOURCE);
 // reads the paragraphs of the sections; a marker in a cell or a detail is printed through with nothing examining it,
 // so it may not be exported. Places only, each once, in document order. A paragraph reference is not a citation and is
 // never stopped here: it prints a number, and a missing one is the refs item's business.
-function citationPlaces(m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null): string[] {
-  const list = m.authorities.map((entry) => entry.authority);
-  const places: string[] = [];
-  for (const printed of printedTexts(m, document, template)) {
-    const texts = readings(printed.text);
-    const unlisted = texts.some((text) => stripUnlisted(text, list, m.earlierProceedingRefs).blocking > 0);
-    const unchecked = !printed.checked && texts.some((text) => CITE_MARKER.test(text));
-    if ((unlisted || unchecked) && !places.includes(printed.place)) places.push(printed.place);
+//
+// S2: a plain citation the advocate checked personally no longer stops the download at the place he checked, and the
+// panel names that place. The list holds places (section, paragraph, number), never matter text, and is read only
+// where the citation check reads the text (printed.checked): a marker or a citation in a cell, a detail or a row is
+// printed with nothing examining it, so a self-check there covers nothing (selfCheck.ts, decision 3).
+//
+// A self-check frees ONE place. The workspace hands over a place only when the fingerprint of the paragraph as this
+// file prints it is current, so a citation written in two paragraphs, or the same paragraph id standing in two
+// sections or twice in one section with different sentences, keeps its block everywhere the advocate's own record was
+// not taken. A citation text is no place: it would free every paragraph that spells the citation the same way, which
+// is exactly how a check used to travel to a text it never hashed.
+
+// A covered place: the section a paragraph prints in, the paragraph id, the number of the plain citation in that
+// paragraph's own text, and which copy of that id the record hashed. A paragraph id may stand twice in one section, so
+// the id alone names two texts: the copy is the position of the text among the texts that section prints with this id.
+// The fields are joined by a character that never stands in an id, so an entry can be read back exactly.
+const PLACE_SEPARATOR = PLACE_SEPARATOR_FROM_RULE
+// An id as the draft stores it: letters, digits and the few marks an id is made of, and no separator.
+const ID_TEXT = /^[\w.@#/-]{1,1024}$/
+const COUNT_TEXT = /^\d{1,9}$/
+
+// copy is null for a place written before the copy was part of it: the three fields name no copy, and the gate reads
+// them as freeing at most one paragraph with that id.
+interface CoveredPlace { sectionId: string; paragraphId: string; index: number; copy: number | null }
+
+const parsePlace = (entry: string): CoveredPlace | null => {
+  const parts = entry.split(PLACE_SEPARATOR)
+  if (parts.length !== 3 && parts.length !== 4) return null
+  const sectionId = parts[0] ?? ''
+  const paragraphId = parts[1] ?? ''
+  const raw = parts[2] ?? ''
+  if (!ID_TEXT.test(sectionId) || !ID_TEXT.test(paragraphId) || !COUNT_TEXT.test(raw)) return null
+  if (parts.length === 3) return { sectionId, paragraphId, index: Number(raw), copy: null }
+  const copyText = parts[3] ?? ''
+  // A copy that is not a number is no place at all: an entry this file cannot read frees nothing.
+  if (!COUNT_TEXT.test(copyText)) return null
+  return { sectionId, paragraphId, index: Number(raw), copy: Number(copyText) }
+}
+
+// The key of one section and one paragraph id, and of one copy of it.
+const placeKey = (sectionId: string, paragraphId: string): string => `${sectionId}${PLACE_SEPARATOR}${paragraphId}`
+
+// The self-checked places this gate may read. A field from an old draft, or one damaged by hand, holds anything: only
+// a place this file can read names one. A plain citation text is no place and frees nothing: the gate never frees a
+// citation everywhere it is written, only where the advocate's own record stands. A place that names its copy is kept
+// apart from a place that names the id alone, so the two can never be read for each other.
+interface CoveredPlaces { copies: Map<string, Set<number>>; legacy: Map<string, Set<number>> }
+
+const coveredPlaces = (entries: readonly string[] | undefined): CoveredPlaces => {
+  const places: CoveredPlaces = { copies: new Map(), legacy: new Map() }
+  if (!Array.isArray(entries)) return places
+  const add = (held: Map<string, Set<number>>, key: string, index: number): void => {
+    const found = held.get(key)
+    if (found === undefined) held.set(key, new Set([index]))
+    else found.add(index)
   }
-  return places;
+  for (const entry of entries) {
+    if (typeof entry !== 'string') continue
+    const place = parsePlace(entry)
+    if (place === null) continue
+    const key = placeKey(place.sectionId, place.paragraphId)
+    if (place.copy === null) add(places.legacy, key, place.index)
+    else add(places.copies, `${key}${PLACE_SEPARATOR}${String(place.copy)}`, place.index)
+  }
+  return places
+}
+
+// The self-checked citation numbers of ONE printed copy, or undefined when the advocate's record does not stand on it.
+// A place that names its copy frees that copy and no other. A place from an old draft names no copy: it frees the id
+// where the section prints one copy of it, and frees nothing where the id stands twice, because no reader can tell
+// which copy the record hashed (selfCheck.ts, PLACE_SEPARATOR).
+const coveredAt = (places: CoveredPlaces, printed: PrintedText, copy: number | undefined,
+  printedCopies: ReadonlyMap<string, number>): ReadonlySet<number> | undefined => {
+  if (copy === undefined) return undefined
+  const key = placeKey(printed.sectionId, printed.itemId)
+  const exact = places.copies.get(`${key}${PLACE_SEPARATOR}${String(copy)}`)
+  if (exact !== undefined) return exact
+  if ((printedCopies.get(key) ?? 0) !== 1) return undefined
+  return places.legacy.get(key)
+}
+
+// The citations one reading of a text holds, in the order the workspace numbers them: the merged spans of the removals
+// and the unmarked citations together, sorted by where they stand.
+const citationSpans = (text: string, list: readonly Authority[], allow: readonly string[]): { start: number }[] => {
+  const read = stripUnlisted(text, list as Authority[], allow as string[])
+  return [...read.removed, ...read.unmarked].sort((a, b) => a.start - b.start)
+}
+
+// How many citations in this reading still block, once the places covered by the advocate's own check are lifted.
+const blockingCount = (text: string, list: readonly Authority[], allow: readonly string[],
+  covered: ReadonlySet<number> | undefined): number => {
+  if (covered === undefined || covered.size === 0) return stripUnlisted(text, list as Authority[], allow as string[]).blocking
+  const spans = citationSpans(text, list, allow)
+  let blocking = 0
+  spans.forEach((_span, at) => { if (!covered.has(at)) blocking += 1 })
+  return blocking
+}
+
+// The places the citations item reports: where the download still stops, and where a self-check is the only reason
+// it no longer does. A place named as covered is one that would have stopped the file but for the self-check, so the
+// panel says "checked by you, not by the app" only about a citation the advocate's own record carried.
+function citationReport(m: MatterBodyV1, document: DocumentId, template: CourtTemplateV1 | null,
+  selfChecked: readonly string[]): { blocking: string[]; covered: string[] } {
+  const list = m.authorities.map((entry) => entry.authority);
+  const allow = m.earlierProceedingRefs;
+  const covered = coveredPlaces(selfChecked);
+  const blocking: string[] = [];
+  const coveredHere: string[] = [];
+  const add = (places: string[], place: string): void => {
+    if (!places.includes(place)) places.push(place);
+  };
+  const printed = printedTexts(m, document, template);
+  // Which copy of its id each printed paragraph is, and how many copies that section prints of each id. A copy is
+  // counted by what the file prints and in the order it prints: a paragraph with no text prints nothing and takes no
+  // place, and the workspace numbers copies by the same rule, so the two sides of the place can never disagree.
+  const printedCopies = new Map<string, number>();
+  const copyAt = new Map<PrintedText, number>();
+  for (const one of printed) {
+    if (!one.checked) continue;
+    const key = placeKey(one.sectionId, one.itemId);
+    const at = printedCopies.get(key) ?? 0;
+    copyAt.set(one, at);
+    printedCopies.set(key, at + 1);
+  }
+  for (const one of printed) {
+    const texts = readings(one.text);
+    const before = texts.some((text) => stripUnlisted(text, list, allow).blocking > 0);
+    // Only a place the citation check reads can carry a self-check, and only the copy whose own fingerprint is
+    // current is in the list: a second paragraph with the same id but another sentence is another copy, so it keeps
+    // its block.
+    const mine = one.checked ? coveredAt(covered, one, copyAt.get(one), printedCopies) : undefined;
+    const after = mine === undefined ? before
+      : texts.some((text) => blockingCount(text, list, allow, mine) > 0);
+    const unchecked = !one.checked && texts.some((text) => CITE_MARKER.test(text));
+    if (unchecked || after) add(blocking, one.place);
+    else if (before) add(coveredHere, one.place);
+  }
+  return { blocking, covered: coveredHere };
 }
 
 // A reference that will print as a blank line: one to a paragraph of the other document, to a paragraph whose section
@@ -203,8 +335,9 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGate => 
   const broken = brokenRevisions(input.matter);
   const unstored = sectionsWithoutText(input.matter, document);
   // The matter's own printed text is checked here as well as on the citation screen, so the block never depends on a
-  // screen. The detail says where each citation stands, in the words the panel shows.
-  const citations = citationPlaces(input.matter, document, input.template);
+  // screen. The detail says where each citation stands, in the words the panel shows. A citation the advocate checked
+  // personally lifts the block in a paragraph only, and the item then says where it stands.
+  const citations = citationReport(input.matter, document, input.template, input.selfCheckedCitations ?? []);
   const annexures = annexureGaps(input.annexures);
   const details = detailGaps(input.matter, document, input.template);
   const refs = missingReferences(input.matter, document, input.template);
@@ -212,8 +345,18 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGate => 
   const placeholders = placeholderPlaces(input.matter, document, input.template);
   const leftOut = unconfirmedDates(input.matter, document, input.template);
   const unprintedDates = datesNotPrinted(input.matter, document, input.template);
+  // A citation taken out while drafting leaves an open question on the Questions tab; nothing left in the text
+  // blocks the file, so the citations row warns instead of passing while that question stands.
+  const openCitationQuestions = input.matter.questions.filter((question) =>
+    question.origin === 'citation' && question.status === 'open').length;
   const state: Record<ExportGateItemId, { status: ExportGateItem['status']; detail: readonly string[] }> = {
-    citations: { status: input.citationGate.allowed && citations.length === 0 ? 'pass' : 'block', detail: citations },
+    // A closed citation gate blocks whatever the self-check list says: the hook's own decision comes first. With
+    // nothing left blocking, a place that only a self-check freed is a warning, not a pass, so the panel can say that
+    // the citation was checked by the advocate and not by the app. An open question from a citation taken out warns
+    // the same way, and never blocks the file.
+    citations: { status: !input.citationGate.allowed || citations.blocking.length > 0 ? 'block'
+        : citations.covered.length > 0 || openCitationQuestions > 0 ? 'warn' : 'pass',
+      detail: citations.blocking.length > 0 ? citations.blocking : citations.covered },
     sworn_basis: { status: sworn.length > 0 ? 'block' : 'pass', detail: sworn },
     revision_missing: { status: broken.length > 0 ? 'block' : 'pass', detail: broken },
     annexures: { status: annexures.gap ? 'warn' : 'pass', detail: annexures.detail },

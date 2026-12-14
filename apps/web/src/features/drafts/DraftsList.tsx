@@ -161,7 +161,7 @@ const DraftRow = ({
           type="date"
           value={draft.nextDate ?? ''}
           aria-describedby={dateBoxDescribedBy(nextId, draft.nextDate ?? '')}
-          onChange={(event) => onUpdateMeta(draft.id, { nextDate: event.target.value || null })}
+          onChange={(event) => onUpdateMeta(draft.id, { nextDate: event.target.value || null, nextDateFrom: 'advocate' })}
         />
         <DateWords id={nextId} value={draft.nextDate ?? ''} />
       </div>

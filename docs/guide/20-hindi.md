@@ -36,6 +36,8 @@ Treat a Hindi label as unfinished until that check is done. Every quoted word in
 
 The line beside it says why: "Legacy fonts such as Shusha are not supported. Drafts are written in Unicode, which Word and the e-filing portal read."
 
+A Windows computer may not have the Mangal font the Hindi text asks for. Word then prints the Hindi in Nirmala UI, which recent Windows computers carry. The file needs no change for that.
+
 So a draft is written in Unicode from the start. There is nothing to switch on later, and no draft is held back for a font.
 
 ## What a language does not change

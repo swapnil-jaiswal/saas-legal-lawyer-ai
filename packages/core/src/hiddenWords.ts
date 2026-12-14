@@ -2,7 +2,7 @@
 // matter's register with `hidden: true`, so the one mask map covers it on every path. It is never printed, never shown
 // as a party and never counted as one.
 import type { Party } from './matter'
-import { compareForm, buildMaskMapFromParties, isCommonWord, namesOnly, NOT_A_NAME } from './masking'
+import { compareForm, buildMaskMapFromParties, isCommonWord, isLongNumber, namesOnly, numberSpellings, NOT_A_NAME } from './masking'
 
 export type HideProblem = 'too_short' | 'common_word' | 'already_hidden' | 'looks_like_code'
 
@@ -26,8 +26,8 @@ export const withRealParties = (before: readonly Party[], real: readonly Party[]
 // A run of letters and the marks that belong to them: the words of a phrase, whatever punctuation stands between them.
 const WORD = /\p{L}[\p{L}\p{M}]*/gu
 const LETTER_OR_MARK = /[\p{L}\p{M}]/u
-// A letter count of two is asked of a phrase, so a single letter is never masked in the middle of a word. A bare number
-// is never hidden either: it would mask a date.
+// A letter count of two is asked of a phrase, so a single letter is never masked in the middle of a word. A short number
+// is never hidden either: it would mask a date. A telephone, Aadhaar or account number may be hidden.
 const LEAST_LETTERS = 2
 // A token of the app is no word to hide: it would print as the token itself, and the model would read the wrong
 // placeholder.
@@ -79,7 +79,7 @@ const alreadyHeld = (parties: readonly Party[], text: string): boolean =>
 
 /**
  * The register with one hidden word added: a Party of role 'other_person', hidden, with no aliases, last in the
- * register and with the next order number. A phrase too short to be a name, a bare number, a phrase of ordinary words,
+ * register and with the next order number. A phrase too short to be a name, a short number, a phrase of ordinary words,
  * months or job titles, a placeholder and a name the register already holds are refused, each with its own problem.
  */
 export const addHiddenWord = (parties: readonly Party[], text: string, newId: () => string):
@@ -87,10 +87,14 @@ export const addHiddenWord = (parties: readonly Party[], text: string, newId: ()
   const name = fold(text ?? '')
   // The checks run in this order: a phrase that is too short or a token is named as such before it is weighed as
   // ordinary words, because "PARTY" reads as a court word as well.
-  if (lettersIn(name) < LEAST_LETTERS) return { ok: false, problem: 'too_short' }
+  const number = isLongNumber(name)
+  if (!number && lettersIn(name) < LEAST_LETTERS) {
+    return { ok: false, problem: lettersIn(name) === 0 && /\p{Nd}/u.test(name) ? 'looks_like_code' : 'too_short' }
+  }
   if (looksLikeCode(name)) return { ok: false, problem: 'looks_like_code' }
   if (onlyCommonWords(name)) return { ok: false, problem: 'common_word' }
-  if (alreadyHeld(parties, name)) return { ok: false, problem: 'already_hidden' }
+  if (number ? parties.some((party) => isHiddenWord(party) && numberSpellings(name, party.name).length > 0)
+    : alreadyHeld(parties, name)) return { ok: false, problem: 'already_hidden' }
   const order = parties.reduce((highest, party) => Math.max(highest, party.order), 0) + 1
   const word: Party = { id: newId(), role: 'other_person', order, name, aliases: [], description: '', hidden: true }
   return { ok: true, parties: [...parties, word] }

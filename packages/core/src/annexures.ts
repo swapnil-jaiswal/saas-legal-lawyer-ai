@@ -31,8 +31,10 @@ const labelWords = (label: string): string[] =>
   asRead(latinDigits(label)).trim().toLowerCase().split(' ').filter((word) => word !== '')
 
 // What may stand between two words of a label: white space, a colon, a hyphen or a dash, a slash, an opening bracket or
-// a quotation mark, in any mix ("Annexure-1", "Annexure : 1", "Annexure 'A'"), but never a possessive. It may be missing after a full stop and before a digit ("Annexure No.1"), and nowhere else, so a
-// letter label is never read out of a longer word. A full stop of its own ends a sentence and is never a gap.
+// a quotation mark, in any mix ("Annexure-1", "Annexure : 1", "Annexure 'A'"), but never a possessive. It may be
+// missing after a full stop and before a digit, and nowhere else: that is the shape of a pattern that writes a full
+// stop before the number, so such a label reads with the full stop written or left out. A gap is never missing before a
+// letter, so no letter label is read out of a longer word, and a full stop of its own ends a sentence and is no gap.
 const DASHES = '\\-\\u2010-\\u2015'
 const QUOTES = '\'"\\u2018\\u2019\\u201C\\u201D'
 const BETWEEN = `[\\s\\u0085\\u180E:/(\\[${QUOTES}${DASHES}]`
@@ -41,11 +43,31 @@ const GAP = `(?:(?!['\\u2019]s(?![\\w]))${BETWEEN}+|(?<=\\.)|(?=\\d))`
 // Latin one it names.
 const labelKey = (text: string): string => latinDigits(text).replace(/[^\p{L}\p{M}\p{N}]+/gu, '')
 
+// A word of a label, split into its letters and digits and the punctuation between them, so every separator a label
+// carries is read the one way GAP already reads a gap.
+const WORD_PARTS = /[\p{L}\p{M}\p{N}]+|[^\p{L}\p{M}\p{N}]+/gu
+const LETTER_OR_DIGIT = /[\p{L}\p{M}\p{N}]/u
+
 // The words and digits of a label, in one case and with the digits read as Latin ones: two labels name the same
 // annexure exactly when this is the same for both, and the label itself is never changed by the comparison.
 const labelIdentity = (label: string): string => labelKey(labelWords(label).join(''))
-// A word of a label as it may be written: its full stop and its hyphen may be left out.
-const wordPattern = (word: string): string => escapeRegex(word).replace(/\\\./g, '\\.?').replace(/-/g, `${BETWEEN}*`)
+// A word of a label as it may be written: a run of punctuation inside it is read as itself or as a gap, so the label
+// the template prints and the way the advocate writes it in a sentence are read alike. "P/1", "P-1", "P.1" and "P 1"
+// are one label, and the full stop a pattern puts before the number may be written or left out, with the gap before
+// the number written or not. The literal spelling is always read first, so no label the template prints stops being
+// found.
+const wordPattern = (word: string): string =>
+  (word.match(WORD_PARTS) ?? []).map((part) => (LETTER_OR_DIGIT.test(part) ? escapeRegex(part)
+    : `(?:${escapeRegex(part)}|${BETWEEN}*)`)).join('')
+// A word of a label that is a separator of its own, such as the "-" of "Annexure - {n}": GAP already stands for every
+// separator, so it is not asked for a second time. Written that way, one pattern reads "Annexure - II" and
+// "Annexure-II" alike, and a pattern where the separator sits inside a word ("Annexure-{n}", or a short word and the
+// number with a full stop between them) reads both the same way round.
+const SEPARATOR_WORD = /^[^\p{L}\p{M}\p{N}]+$/u
+const patternWords = (words: readonly string[]): string[] => {
+  const kept = words.filter((word) => !SEPARATOR_WORD.test(word))
+  return kept.length === 0 ? [...words] : kept
+}
 const BEFORE_LABEL = '(?<![\\w])'
 // A label sits in a text only as a whole: number 1 is never read out of number 11, out of "1A", out of "1/2" or of "1.2".
 const AFTER_LABEL = '(?![\\w]|[-./][\\w])'
@@ -61,10 +83,10 @@ const labelScan = (labelOf: (n: number) => string): LabelScan | null => {
     const parts = labelWords(labelOf(n))
     if (parts.length === 0) continue
     const read = labelKey(parts.join(''))
-    // "Annexure No" is the start of a number in words, not the annexure a letter style would call NO.
+    // The short word a number in words may begin with is not the annexure a letter style would call NO.
     if (read === '' || parts.at(-1) === 'no' || labelOfText.has(read)) continue
     labelOfText.set(read, labelOf(n))
-    forms.push({ length: parts.join('').length, pattern: parts.map(wordPattern).join(GAP) })
+    forms.push({ length: parts.join('').length, pattern: patternWords(parts).map(wordPattern).join(GAP) })
   }
   if (forms.length === 0) return null
   forms.sort((a, b) => b.length - a.length)
@@ -85,8 +107,10 @@ const NUMBER_WORD = /^nos?\.?$/
 const LIST_JOIN = /^\s*(,\s*(?:and|or|&)|,|&|and(?=\s)|or(?=\s)|to(?=\s)|-|\u2013|\u2014)\s*/u
 
 const listScan = (labelOf: (n: number) => string): ListScan | null => {
-  const words = labelWords(labelOf(1))
-  const second = labelWords(labelOf(2))
+  // A separator of its own is no word of the label: the words before the number are asked for once, "Annexures - 1"
+  // and "Annexures 1" alike.
+  const words = patternWords(labelWords(labelOf(1)))
+  const second = patternWords(labelWords(labelOf(2)))
   const before = words.slice(0, -1)
   const first = words.at(-1) ?? ''
   const next = second.at(-1) ?? ''

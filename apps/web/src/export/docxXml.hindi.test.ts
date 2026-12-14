@@ -72,44 +72,52 @@ describe('buildDocxParts: draft language', () => {
     const en = buildDocxParts(doc(), template(), settings({ language: 'en' }))
     expect([...en.keys()]).toEqual([...today.keys()])
     expect(parts(en)).toEqual(parts(today))
-    expect(els(stylesOf(en), 'w:lang').length, 'no language mark for English').toBe(0)
+    // The complex-script mark is in an English file too: it never changes the Latin text.
+    expect(els(stylesOf(en), 'w:lang').length, 'the bidi language is marked').toBeGreaterThan(0)
   })
 
-  it('keeps the body, the settings part and the file name unchanged for Hindi: only the styles carry the language', () => {
+  it('keeps the body, the settings part and the file name unchanged for Hindi: only the language of the core part moves', () => {
     const today = buildDocxParts(doc(), template())
     const hi = buildDocxParts(doc(), template(), settings())
     expect([...hi.keys()]).toEqual([...today.keys()])
     for (const name of ['[Content_Types].xml', '_rels/.rels', 'word/document.xml', 'word/settings.xml',
-      'word/_rels/document.xml.rels']) {
+      'word/_rels/document.xml.rels', 'word/styles.xml', 'docProps/app.xml']) {
       expect(hi.get(name), name).toBe(today.get(name))
     }
+    // The file's own language is the one thing the draft language changes in the properties part.
+    expect(today.get('docProps/core.xml')).toContain('<dc:language>en-IN</dc:language>')
+    expect(hi.get('docProps/core.xml')).toContain('<dc:language>hi-IN</dc:language>')
   })
 
   it('sets the complex-script font to Mangal and leaves the Latin font as the template body font', () => {
-    const styles = stylesOf(buildDocxParts(doc(), template(), settings()))
-    const fonts = els(styles, 'w:rFonts')
-    expect(fonts.length).toBeGreaterThan(0)
-    for (const f of fonts) {
-      expect(f.getAttribute('w:cs'), 'the Devanagari font').toBe('Mangal')
-      expect(f.getAttribute('w:ascii'), 'the Latin font').toBe('Quillface Serif')
-      expect(f.getAttribute('w:hAnsi')).toBe('Quillface Serif')
-      expect(f.getAttribute('w:eastAsia')).toBe('Quillface Serif')
+    for (const written of [buildDocxParts(doc(), template(), settings()), buildDocxParts(doc(), template())]) {
+      const styles = stylesOf(written)
+      const fonts = els(styles, 'w:rFonts')
+      expect(fonts.length).toBeGreaterThan(0)
+      for (const f of fonts) {
+        expect(f.getAttribute('w:cs'), 'the Devanagari font').toBe('Mangal')
+        expect(f.getAttribute('w:ascii'), 'the Latin font').toBe('Quillface Serif')
+        expect(f.getAttribute('w:hAnsi')).toBe('Quillface Serif')
+        expect(f.getAttribute('w:eastAsia')).toBe('Quillface Serif')
+      }
     }
   })
 
-  it('marks the Hindi language on every run property block in the styles', () => {
-    const styles = stylesOf(buildDocxParts(doc(), template(), settings()))
-    const props = els(styles, 'w:rPr')
-    expect(props.length).toBeGreaterThan(0)
-    for (const rPr of props) {
-      const lang = els(rPr, 'w:lang')
-      expect(lang.length, 'one language mark').toBe(1)
-      expect(lang[0]?.getAttribute('w:bidi')).toBe('hi-IN')
-    }
-    // The mark sits after the size elements, as ECMA-376 orders the run properties.
-    for (const rPr of props) {
-      const tags = Array.from(rPr.children).map((c) => c.tagName)
-      expect(tags.indexOf('w:lang')).toBeGreaterThan(tags.indexOf('w:szCs'))
+  it('marks the bidi language on every run property block in the styles, English files too', () => {
+    for (const written of [buildDocxParts(doc(), template(), settings()), buildDocxParts(doc(), template())]) {
+      const styles = stylesOf(written)
+      const props = els(styles, 'w:rPr')
+      expect(props.length).toBeGreaterThan(0)
+      for (const rPr of props) {
+        const lang = els(rPr, 'w:lang')
+        expect(lang.length, 'one language mark').toBe(1)
+        expect(lang[0]?.getAttribute('w:bidi')).toBe('hi-IN')
+      }
+      // The mark sits after the size elements, as ECMA-376 orders the run properties.
+      for (const rPr of props) {
+        const tags = Array.from(rPr.children).map((c) => c.tagName)
+        expect(tags.indexOf('w:lang')).toBeGreaterThan(tags.indexOf('w:szCs'))
+      }
     }
   })
 

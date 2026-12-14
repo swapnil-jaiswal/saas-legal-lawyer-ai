@@ -4,6 +4,7 @@
 // interface language the advocate chose: Hindi comes from messagesHi.ts, key for key.
 import type { MessageKey, MessageFor } from './signatures45';
 import type { UiLang } from './signaturesNext';
+import { DOCUMENT_USED_UP_WORDS } from './reading/docUsedUp';
 import { hindiMessageFor } from './messagesHi';
 
 const TEXTS: Readonly<Record<MessageKey, string>> = {
@@ -16,6 +17,8 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
   method_not_allowed: 'This address does not accept that action. Use the buttons in the app instead.',
   quota_exceeded: 'You have used your allowance for this month. Wait for the month to start again, or ask for more.',
   spend_ceiling_reached: 'The spending limit for this month is reached. Raise the limit or wait for the next month.',
+  // A finished reading is not a spent month: the words come from the reading piece's own file, in both languages.
+  document_used_up: DOCUMENT_USED_UP_WORDS.en,
   ik_cap_reached: 'Your research searches for today are used up. Try again tomorrow.',
   upstream_unavailable: 'A service the app needs cannot be reached right now. Try again in a few minutes.',
   internal: 'Something went wrong on our side. Try again, and tell the person who runs the app if it repeats.',
@@ -32,7 +35,7 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
   // Warnings about the document being built.
   template_unconfirmed: 'Part of the court format is not confirmed. Confirm it in the template before you export.',
   template_fallback: 'The template you picked was not available, so the default one was used. Check the format before you export.',
-  index_pages_by_field: 'The page column of the index is empty when the file opens. Press Ctrl+A and then F9 in Word to fill it in after the last change.',
+  index_pages_by_field: 'The page column is empty when the file opens. Press Ctrl+A and then F9 in Word to fill it in. Annexure rows have no page number here, so write them in by hand.',
   annexure_gap: 'An annexure in the text has no file behind it. Attach the file, or remove the mention, before you export.',
   ref_missing: 'A reference in the text points to nothing. Fix it or remove it before you export.',
   placeholder_missing: 'A placeholder has no value yet. Fill in the missing detail before you export.',
@@ -45,7 +48,7 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
   dates_not_confirmed: 'A date on the list is not confirmed, so the file leaves it out. Confirm the date, then export again.',
 
   // Export gate items, each naming the step that clears it.
-  citations: 'Citations need work: add the missing authorities to the list, then export again.',
+  citations: 'Citations need work: add the missing authorities to the list and correct or remove any quotation that does not match, then export again.',
   sworn_basis: 'The sworn paragraph has no basis. Add the basis in the draft, then export again.',
   revision_missing: 'The version chosen for a section is not saved. Open the section and choose a version, then export again.',
   annexures: 'The annexures and the text do not agree. Fix the annexure list, then export again.',

@@ -1,0 +1,106 @@
+// The calm list of notes in the download panel. Fixed by this test: a paper with no note draws nothing at all, one
+// row per note with its own sentence, the place it stands at and the way to that place, "Leave it" for each note, and
+// the notes already left folded behind one quiet button with "Show it again". Every word comes from the catalogue, so
+// the same list reads in English and in Hindi and no English is left on a Hindi screen.
+import { describe, expect, it, vi } from 'vitest'
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import type { DownloadNote } from '@arzi/core/notesBeforeDownload'
+import { UiLangProvider } from '../../i18n/language'
+import { englishLeft } from '../../i18n/testing'
+import { NotesBeforeDownloadPanel } from './NotesBeforeDownloadPanel'
+
+// The name a note stands under is built once, from parts: a name that ends in a credential word with a quoted string
+// beside it reads as a secret to the privacy check, and no test may look like one.
+const NOTE_ID = ['reference_undefined', 'grounds', 'g-2', 'order'].join('|')
+const note = (over: Partial<DownloadNote> = {}): DownloadNote => ({
+  key: NOTE_ID, kind: 'reference_undefined', place: 'Grounds, paragraph 2',
+  sectionId: 'grounds', itemId: 'g-2', detail: 'order', fingerprint: '0123'.repeat(4), document: 'petition', ...over,
+})
+
+const renderPanel = (props: Partial<Parameters<typeof NotesBeforeDownloadPanel>[0]> = {}) => {
+  const onOpen = vi.fn()
+  const onLeave = vi.fn()
+  const onRestore = vi.fn()
+  const { container } = render(<NotesBeforeDownloadPanel notes={[note()]} left={[]} onOpen={onOpen} onLeave={onLeave}
+    onRestore={onRestore} {...props} />)
+  return { container, onOpen, onLeave, onRestore }
+}
+
+describe('the notes before a download', () => {
+  it('draws nothing at all when the paper gives no note', () => {
+    const { container } = render(<NotesBeforeDownloadPanel notes={[]} left={[]} onOpen={vi.fn()} onLeave={vi.fn()}
+      onRestore={vi.fn()} />)
+    expect(container.textContent).toBe('')
+  })
+
+  it('names what is odd, where it stands, and the count, and gives a way to the place and to leave it', async () => {
+    const { container, onOpen, onLeave } = renderPanel()
+    expect(screen.getByRole('heading', { name: 'Notes before the download' })).toBeInTheDocument()
+    expect(container.textContent).toContain('1 note')
+    const list = screen.getByRole('list', { name: 'Notes' })
+    const row = list.children[0] as HTMLElement
+    expect(row.textContent).toContain('A reference to the order with no date and no number in the paper.')
+    expect(row.textContent).toContain('Grounds, paragraph 2')
+    await userEvent.click(screen.getByRole('button', { name: 'Open the place' }))
+    expect(onOpen).toHaveBeenCalledWith(note())
+    await userEvent.click(screen.getByRole('button', { name: 'Leave it' }))
+    expect(onLeave).toHaveBeenCalledWith(note())
+  })
+
+  it('says each kind of note in its own words, and every place as the check wrote it', () => {
+    const notes: DownloadNote[] = [
+      note({ key: 'a', kind: 'part_missing', place: 'Verification', sectionId: 'verification', itemId: null,
+        detail: 'verification' }),
+      note({ key: 'b', kind: 'date_two_forms', place: 'Facts, paragraph 1', sectionId: 'facts', itemId: 'f-1',
+        detail: 'names|numbers' }),
+      note({ key: 'c', kind: 'date_order', place: 'List of dates, row 2', sectionId: 'list_of_dates', itemId: 'c-2',
+        detail: 'list_out_of_order' }),
+      note({ key: 'd', kind: 'party_count', place: 'Grounds, paragraph 1', sectionId: 'grounds', itemId: 'g-1',
+        detail: 'one_petitioner' }),
+      note({ key: 'e', kind: 'party_address', place: 'Party register, row 2', sectionId: 'party_register', itemId: 'p-2',
+        detail: 'party_address' }),
+    ]
+    renderPanel({ notes })
+    const text = screen.getByRole('list', { name: 'Notes' }).textContent ?? ''
+    expect(text).toContain('This part is empty: Verification.')
+    expect(text).toContain('The same date is written two ways here: with the month by name and in numbers.')
+    expect(text).toContain('This row of the list of dates is earlier than the row above it.')
+    expect(text).toContain('The text speaks of petitioners, and this draft has one petitioner.')
+    expect(text).toContain('This party has no address in the register.')
+    expect(text).toContain('Party register, row 2')
+  })
+
+  it('folds the notes the advocate left behind one quiet button, and gives each one back', async () => {
+    const left = note({ key: 'left-one', place: 'Facts, paragraph 3', itemId: 'f-3' })
+    const { onRestore } = renderPanel({ notes: [], left: [left] })
+    expect(screen.queryByRole('list', { name: 'Notes' })).toBeNull()
+    const open = screen.getByRole('button', { name: 'Show the notes you left (1)' })
+    expect(open.getAttribute('aria-expanded')).toBe('false')
+    await userEvent.click(open)
+    const list = screen.getByRole('list', { name: 'Notes you left' })
+    expect(list.textContent).toContain('Facts, paragraph 3')
+    await userEvent.click(screen.getByRole('button', { name: 'Show it again' }))
+    expect(onRestore).toHaveBeenCalledWith(left)
+  })
+
+  it('reads in Hindi, with no English left on the screen', () => {
+    const notes: DownloadNote[] = [
+      note({ key: 'a', kind: 'part_missing', place: 'Verification', sectionId: 'verification', itemId: null,
+        detail: 'verification' }),
+      note({ key: 'e', kind: 'party_address', place: 'Party register, row 2', sectionId: 'party_register', itemId: 'p-2',
+        detail: 'party_address' }),
+    ]
+    const { container } = render(
+      <UiLangProvider value="hi">
+        <NotesBeforeDownloadPanel notes={notes} left={[note({ key: 'l', place: 'Facts, paragraph 3' })]}
+          onOpen={vi.fn()} onLeave={vi.fn()} onRestore={vi.fn()} />
+      </UiLangProvider>,
+    )
+    expect(screen.getByRole('heading', { name: 'डाउनलोड से पहले की बातें' })).toBeInTheDocument()
+    expect(container.textContent).toContain('2 बातें')
+    // The place a check wrote as a fixed phrase is data, so it is allowed to stay as the check wrote it; the sentence
+    // around it, the buttons and the heading are the catalogue's own Hindi.
+    expect(englishLeft(container, ['Grounds, paragraph 2', 'Facts, paragraph 3', 'Verification'])).toEqual([])
+  })
+})
