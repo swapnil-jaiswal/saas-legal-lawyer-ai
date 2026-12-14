@@ -1,6 +1,7 @@
-import type { FC } from 'react';
+import type { FC, ReactNode } from 'react';
 import type { IsoDateTime } from '@arzi/core/types';
 import type { SyncStatusProps } from '../contract';
+import type { SyncLineProps } from '../contractAuth';
 import { useT } from '../i18n/language';
 
 const pad = (value: number): string => String(value).padStart(2, '0');
@@ -16,8 +17,63 @@ export const formatSyncTime = (iso: IsoDateTime): string => {
   return `${date} ${pad(at.getUTCHours())}:${pad(at.getUTCMinutes())} UTC`;
 };
 
-export const SyncStatus: FC<SyncStatusProps> = ({ state, lastSyncedAt, onSyncNow, onConnect }) => {
+export const SyncStatus: FC<SyncStatusProps & SyncLineProps> = ({
+  state,
+  lastSyncedAt,
+  onSyncNow,
+  onConnect,
+  line,
+}) => {
   const t = useT();
+
+  // One sign-in: one quiet line that says where drafts are saved, with its next step beside it.
+  if (line) {
+    const syncing = state === 'syncing';
+    const offline = state === 'offline';
+    let text: ReactNode;
+    if (state === 'not_connected') {
+      text = t('frame.sync.line_device_only');
+    } else if (state === 'syncing') {
+      text = t('frame.sync.line_saving');
+    } else if (state === 'offline') {
+      text = t('frame.sync.line_offline');
+    } else if (state === 'error') {
+      text = t('frame.sync.line_failed');
+    } else if (lastSyncedAt === null) {
+      text = t('frame.sync.line_saved_plain');
+    } else {
+      text = (
+        <time dateTime={lastSyncedAt}>{t('frame.sync.line_saved', { time: formatSyncTime(lastSyncedAt) })}</time>
+      );
+    }
+    return (
+      <div className="sync-line">
+        <p role="status" className="sync-line__text">
+          {text}
+        </p>
+        {state === 'not_connected' && (
+          <button type="button" className="sync-line__action" onClick={onConnect}>
+            {t('frame.sync.connect')}
+          </button>
+        )}
+        {state === 'error' && (
+          <button type="button" className="sync-line__action" onClick={onSyncNow}>
+            {t('frame.sync.try_again')}
+          </button>
+        )}
+        {state !== 'not_connected' && (
+          <button
+            type="button"
+            className="sync-line__now"
+            onClick={onSyncNow}
+            disabled={syncing || offline}
+          >
+            {syncing ? t('frame.sync.syncing') : t('frame.sync.now')}
+          </button>
+        )}
+      </div>
+    );
+  }
 
   if (state === 'not_connected') {
     return (

@@ -132,4 +132,45 @@ export const backupWords: UiCatalogue = {
     en: 'Sign in did not finish. Please try again.',
     hi: 'साइन इन पूरा नहीं हुआ। कृपया फिर कोशिश करें।',
   },
+
+  // One sign-in: the site's own buttons and the notices a return from Google can leave.
+  'backup.sign_in_continue_google': { en: 'Continue with Google', hi: 'Google के साथ जारी रखें' },
+  'backup.sign_in_drive_only_own': {
+    en: 'Arzi can see and save only its own files in your Google Drive.',
+    hi: 'Arzi आपके Google Drive में केवल अपनी ही फ़ाइलें देख और सहेज सकता है।',
+  },
+  'backup.sign_in_device_only': { en: 'Save on this device only', hi: 'केवल इसी डिवाइस पर सहेजें' },
+  'backup.sign_in_use_another_account': {
+    en: 'Use another Google account',
+    hi: 'कोई दूसरा Google खाता इस्तेमाल करें',
+  },
+  'backup.sign_in_try_again': { en: 'Try again', hi: 'फिर कोशिश करें' },
+  'backup.sign_in_notice_refused': {
+    en: 'Google did not finish the sign-in. Try again.',
+    hi: 'Google ने साइन इन पूरा नहीं किया। फिर कोशिश करें।',
+  },
+  'backup.sign_in_notice_mismatch': {
+    en: 'That sign-in was too old or did not start here. Try again.',
+    hi: 'वह साइन इन बहुत पुराना था या यहाँ से शुरू नहीं हुआ था। फिर कोशिश करें।',
+  },
+  'backup.sign_in_notice_unavailable': {
+    en: 'The sign-in service could not be reached. Try again in a minute.',
+    hi: 'साइन इन सेवा तक पहुँचा नहीं जा सका। एक मिनट में फिर कोशिश करें।',
+  },
+
+  // Disconnect Google Drive in the settings page: the question stays in the page, never a browser dialog.
+  'backup.disconnect_drive': { en: 'Disconnect Google Drive', hi: 'Google Drive डिस्कनेक्ट करें' },
+  'backup.disconnect_confirm': {
+    en: 'Arzi will stop saving to your Google Drive on every device. Drafts on this device stay here.',
+    hi: 'Arzi हर डिवाइस पर आपके Google Drive में सहेजना बंद कर देगा। इस डिवाइस के मसौदे यहीं रहेंगे।',
+  },
+  'backup.disconnect_button': { en: 'Disconnect', hi: 'डिस्कनेक्ट करें' },
+  'backup.disconnect_keep': { en: 'Keep it', hi: 'रहने दें' },
+  'backup.disconnect_working': { en: 'Disconnecting…', hi: 'डिस्कनेक्ट हो रहा है…' },
+  'backup.disconnect_done': { en: 'Google Drive is disconnected.', hi: 'Google Drive डिस्कनेक्ट हो गया।' },
+  'backup.disconnect_failed': {
+    en: 'Google Drive could not be disconnected. Try again.',
+    hi: 'Google Drive डिस्कनेक्ट नहीं हो सका। फिर कोशिश करें।',
+  },
+  'backup.disconnect_try_again': { en: 'Try again', hi: 'फिर कोशिश करें' },
 }
