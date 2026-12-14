@@ -31,7 +31,7 @@ import {
 /** How far ahead the daily sweep alarm is set, and how long after a sweep the next one is set. */
 const ALARM_DELAY_MS = 24 * 60 * 60 * 1000
 /** At most this many keys in one storage delete call, so a large sweep never exceeds the storage batch limit. */
-const DELETE_BATCH_KEYS = 100
+const STORAGE_BATCH_KEYS = 100
 
 /** One instance holds the counters and the spend for every account and month. */
 export const LEDGER_OBJECT_NAME = 'usage-ledger'
@@ -112,8 +112,8 @@ export class UsageLedgerDO {
       }
     }
     const writes = sweepGrants(values, Date.now())
-    await this.applyWrites(writes)
-    // Any grant or session key left after the sweep keeps the daily alarm going.
+    // Any grant or session key left after the sweep keeps the daily alarm going. It is set first, so a sweep that fails
+    // half way is taken up again the next day.
     let left = false
     for (const key of values.keys()) {
       if (writes.get(key) !== null) {
@@ -122,6 +122,7 @@ export class UsageLedgerDO {
       }
     }
     if (left && typeof maybe.setAlarm === 'function') await maybe.setAlarm(Date.now() + ALARM_DELAY_MS)
+    await this.applyWrites(writes)
   }
 
   private async handle(req: Request): Promise<Response> {
@@ -172,18 +173,21 @@ export class UsageLedgerDO {
     return result
   }
 
-  /** A null value in the map deletes the key; all other values go out together in one storage.put call. */
+  /** A null value in the map deletes the key; all other values are written together, up to 100 keys in one storage.put call. */
   private async applyWrites(writes: Map<string, unknown>): Promise<void> {
-    const entries: Record<string, unknown> = {}
+    const puts: [string, unknown][] = []
     const deletes: string[] = []
     for (const [key, value] of writes) {
       if (value === null) deletes.push(key)
-      else entries[key] = value
+      else puts.push([key, value])
     }
-    if (Object.keys(entries).length > 0) await this.storage.put(entries)
-    // Storage takes a bounded number of keys per delete, so the sweep deletes in batches of at most 100.
-    for (let start = 0; start < deletes.length; start += DELETE_BATCH_KEYS) {
-      await this.storage.delete(deletes.slice(start, start + DELETE_BATCH_KEYS))
+    // Storage takes a bounded number of keys per call, so a large sweep goes out in batches of at most 100. A sign-in
+    // writes two keys, so it is always one call.
+    for (let start = 0; start < puts.length; start += STORAGE_BATCH_KEYS) {
+      await this.storage.put(Object.fromEntries(puts.slice(start, start + STORAGE_BATCH_KEYS)))
+    }
+    for (let start = 0; start < deletes.length; start += STORAGE_BATCH_KEYS) {
+      await this.storage.delete(deletes.slice(start, start + STORAGE_BATCH_KEYS))
     }
   }
 

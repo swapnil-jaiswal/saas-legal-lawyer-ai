@@ -1211,6 +1211,28 @@ describe('UsageLedgerDO daily sweep alarm', () => {
     expect(putAt).toBeGreaterThan(alarmAt)
   })
 
+  it('the sweep writes in batches of at most 100 keys too, and has set the next alarm before it writes', async () => {
+    const calls: string[] = []
+    const alarms = { at: null as number | null, sets: [] as number[] }
+    const data = new Map<string, string>()
+    const now = Date.now()
+    for (let i = 0; i < 130; i += 1) {
+      const one = (n: number, endsAtMs: number) => ({ hash: String(n).padStart(64, '0'), drive: true, endsAtMs, browser: 'browser-sweep-batches-01' })
+      data.set(sessionKey('sub-live-' + String(i)), JSON.stringify({ v: 1, list: [one(1, now - 1000), one(2, now + 1_000_000)] }))
+      data.set(grantKey('sub-live-' + String(i)), JSON.stringify(sealedOf('g-' + String(i))))
+    }
+    const state = fakeState(data, { calls, alarms, list: true }) as unknown as { storage: { put: (entries: Record<string, unknown>) => Promise<void> } }
+    const put = state.storage.put.bind(state.storage)
+    const sizes: number[] = []
+    state.storage.put = async (entries) => {
+      sizes.push(Object.keys(entries).length)
+      expect(alarms.sets).toHaveLength(1)
+      await put(entries)
+    }
+    await new UsageLedgerDO(state as unknown as ReturnType<typeof fakeState>, {}).alarm()
+    expect(sizes).toEqual([100, 30])
+  })
+
   it('the sweep deletes in batches of at most 100 keys', async () => {
     const calls: string[] = []
     const alarms = { at: null as number | null, sets: [] as number[] }
