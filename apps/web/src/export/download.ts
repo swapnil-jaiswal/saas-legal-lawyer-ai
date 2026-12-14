@@ -21,14 +21,16 @@ const safe = (s: string): string => noControl(s).replace(REFUSED, ' ').replace(/
 // Cut to the room the date leaves, then drop a dash the cut may have left at the end.
 const fit = (s: string, room: number): string => (room > 0 ? s.slice(0, room).replace(/-+$/, '') : '');
 
-export const exportFileName: ExportFileNameFn = (title, _document, date) => {
+export const exportFileName: ExportFileNameFn = (title, document, date) => {
   const day = safe(date);
+  const kind = document === 'stay' ? 'stay-application' : '';
+  const named = safe(title);
+  // A petition and the stay application of one case carry the same title, so the second file says what it is, unless
+  // the title the advocate typed says it already.
+  const mark = kind === '' || /(^|-)stay(-|$)/i.test(named) ? '' : `-${kind}`;
   const room = MAX_BEFORE_SUFFIX - (day.length + 1);
-  // The default name carries no document type: a petition and its stay application of one case sort together, and a
-  // title the advocate typed stays exactly as it is.
-  const fallback = safe(FALLBACK);
-  const base = fit(safe(title), room) || fit(fallback, room) || FALLBACK;
-  return `${base}${day ? `-${day}` : ''}${SUFFIX}`;
+  const base = fit(named, room - mark.length) || fit(safe(FALLBACK), room - mark.length) || FALLBACK;
+  return `${base}${mark}${day ? `-${day}` : ''}${SUFFIX}`;
 };
 
 // A block is built, one click hands the bytes to the browser, and the object URL is revoked whatever the click does,
