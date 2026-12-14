@@ -381,6 +381,9 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
   /** The authorities list as it stands now, for an answer that lands after the render that started it. */
   const entriesRef = useRef(entries);
   entriesRef.current = entries;
+  /** The body as it stands now, for the last look a pending check takes just before it sends. */
+  const matterRef = useRef(matter);
+  matterRef.current = matter;
   // The owner setting is read once: it is a build-time value, and every screen must read the same answer.
   const selfCheckSetting = useMemo(() => readSelfCheckSetting(), []);
   const occurrences = useMemo(() => core.citeOccurrences(allParagraphs(matter)), [core, matter]);
@@ -1444,7 +1447,8 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
         },
       };
       const rows = await runChecksFn({ matterId, matter: snapshot, only, support, tickets } as Parameters<RunChecks>[0],
-        { ik: checkingIk, cache: heldForRun, model, build, core, now, signal });
+        { ik: checkingIk, cache: heldForRun, model, build, core, now, signal,
+          liveMatter: () => matterRef.current } as Parameters<RunChecks>[1]);
       if (stopped()) return;
       // A check held only when its passage arrived during this run is named with the others Check all skipped.
       const heldLate = rows.filter((row) => row.supportOutcome === 'not_run' && row.supportReason === HELD_SUPPORT_REASON)

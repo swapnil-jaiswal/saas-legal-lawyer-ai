@@ -359,9 +359,19 @@ const headTokensOf = (text: string): string[] =>
 
 // The core of a court name must itself name a known court: a High Court of a known State, a district or lower
 // court, a tribunal or a commission. A High Court built only from allowlisted words ('West High Court') is no court.
+// A direction word in the head ('Delhi West High Court') is as likely a surname as a place, so a head that holds
+// one is kept only when the whole head names a known High Court or one of its seats.
+const COURT_HEAD_FILLER = new Set(['high', 'court', 'of', 'the', 'and', '&', 'bench', 'at', 'seat'])
 const knownCourtHead = (head: string): boolean => {
   if (!validCourtForm(head)) return false
   const tokens = headTokensOf(head)
+  if (tokens.some((token) => DIRECTIONS.has(token))) {
+    if (!tokens.includes('high') || !tokens.includes('court')) return false
+    const known = new Set<string>(Object.keys(HIGH_COURT_SEATS))
+    for (const seats of Object.values(HIGH_COURT_SEATS)) for (const seat of seats) known.add(seat)
+    const core = tokens.filter((token) => !COURT_HEAD_FILLER.has(token))
+    return core.length > 0 && core.every((token) => known.has(token))
+  }
   if (tokens.includes('high') && tokens.includes('court')) {
     return tokens.some((token) => Object.hasOwn(HIGH_COURT_SEATS, token))
   }

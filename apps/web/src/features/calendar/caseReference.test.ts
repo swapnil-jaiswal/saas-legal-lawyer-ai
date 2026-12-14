@@ -105,6 +105,8 @@ describe('safeCourtName', () => {
     ['Allahabad High Court, Lucknow Bench', 'Allahabad High Court, Lucknow Bench'],
     ['High Court, West', null],
     ['West High Court', null],
+    ['Delhi West High Court', null],
+    ['North Delhi District Court', null],
   ])('keeps only a court form built from known words in %s', (raw, kept) => {
     expect(safeCourtName(raw)).toBe(kept)
   })
@@ -113,6 +115,8 @@ describe('safeCourtName', () => {
     expect(safeCourtName('Delhi High Court — West', { partyNames: ['Zorvan West'] })).toBe('Delhi High Court')
     expect(safeCourtName('Delhi High Court — West')).toBe('Delhi High Court')
     expect(safeCourtName('West High Court', { partyNames: ['Zorvan West'] })).toBeNull()
+    expect(safeCourtName('Delhi West High Court', { partyNames: ['Zorvan West'] })).toBeNull()
+    expect(safeCourtName('Delhi West High Court')).toBeNull()
     expect(safeCourtName('Delhi High Court', { partyNames: ['Meera Delhi'] })).toBeNull()
     expect(safeCourtName('West')).toBeNull()
   })

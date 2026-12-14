@@ -34,7 +34,8 @@ import { supportFailureKey } from './supportFailure';
 
 /** The run's input, with the advocate's ticks for held claims: the keys and the exact tickets they confirmed. */
 type RunChecksInput = Parameters<RunChecks>[0] & { tickets?: Readonly<Record<string, string>> };
-type RunChecksDeps = Parameters<RunChecks>[1];
+// The live body accessor is the hook's own: the register and the mask map at the moment of a send, not at the press.
+type RunChecksDeps = Parameters<RunChecks>[1] & { liveMatter?: () => M.MatterBodyV1 };
 
 /** A claim or passage that still shows part of a name or a number is not sent until its exact tick covers it. */
 export const HELD_SUPPORT_REASON = 'Part of a party\'s name or a number is still visible in the claim or the passage, so support was not checked. Tick the box and check support again.';
@@ -272,15 +273,18 @@ const runChecksRun = async (input: RunChecksInput, deps: RunChecksDeps): Promise
     } else {
       const passage = located.text;
       // The last look, after every lookup and immediately before the model call: the exact claim and the exact
-      // passage. A claim or passage that still shows part of a name or a number goes only with a valid tick.
-      const guarded = supportHeldTicket(proposition, passage, map, input.matter.parties);
+      // passage, against the register and the mask map as they stand NOW, not the snapshot taken at the press. A claim
+      // or passage that still shows part of a name or a number goes only with a valid tick for these present words.
+      const liveMatter = deps.liveMatter?.() ?? input.matter;
+      const liveMap = deps.liveMatter === undefined ? map : deps.core.buildMaskMapFromParties(liveMatter.parties);
+      const guarded = supportHeldTicket(proposition, passage, liveMap, liveMatter.parties);
       if (guarded !== null && input.tickets?.[marker.key] !== guarded.ticket) {
         supportOutcome = 'not_run';
         supportReason = HELD_SUPPORT_REASON;
       } else {
         const request: SupportCheckRequest = { task: 'support_check', matterId: input.matterId,
           requestId: `check-${stamp}-${index}`, proposition, passage };
-        const body = deps.build('model', request, map);
+        const body = deps.build('model', request, liveMap);
         if (!body.ok) {
           supportReason = BODY_REFUSED;
         } else {

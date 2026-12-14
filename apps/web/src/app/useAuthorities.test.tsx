@@ -1553,6 +1553,29 @@ describe('useAuthorities: a held search and a held proposition wait for the tick
     expect(h.model.call).toHaveBeenCalledTimes(1);
   });
 
+  it('Check all sends nothing when the register gains a surname while the lookup is pending', async () => {
+    const passage = 'Qoshelle received the notice.';
+    const claim = 'The order was void {{cite:a1#p1}}.';
+    const m = matter(claim, passage);
+    m.parties = [{ id: 'pa', role: 'petitioner', order: 1, name: 'Zorvan Quillfeather', aliases: [], description: '' }];
+    m.authorities[0]!.passages[0]!.sha256 = await hex(passage);
+    const gate = deferred<DocAnswer>();
+    const supportOnly = ((input: Parameters<RunChecks>[0], deps: Parameters<RunChecks>[1]) =>
+      (input.support ? runChecks(input, deps) : Promise.resolve([]))) as RunChecks;
+    const h = await setup({ matter: m, doc: () => gate.promise, runChecksFn: supportOnly, active: true });
+    let pending!: Promise<void>;
+    act(() => { pending = h.result.current.checkAll(); });
+    const changed = { ...m, parties: [{ id: 'pa', role: 'petitioner' as const, order: 1,
+      name: 'Balmir Qoshelle', aliases: [], description: '' }] };
+    h.rerender(h.options(changed));
+    gate.resolve(docOk(passage));
+    await act(async () => { await pending; });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(h.model.call).not.toHaveBeenCalled();
+    expect(h.result.current.supportSkipped).toEqual([KEY]);
+    expect(h.result.current.supportHold(KEY)).toEqual({ names: ['Qoshelle'], numbers: [] });
+  });
+
   it('Check all skips a held proposition and says which one it skipped', async () => {
     const text = `It was held that Qoshelle was called on ${PHONE} {{cite:a1#p1}}. The order was void {{cite:a1#p1}}.`;
     const runner = vi.fn(async (_input: unknown, _deps: unknown) => []);

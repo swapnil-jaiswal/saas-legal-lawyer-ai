@@ -266,6 +266,9 @@ export const CitationCheckPanel = ({
   const lastTickets = useRef<Map<string, string | null>>(new Map());
   useEffect(() => {
     const changed: string[] = [];
+    for (const key of lastTickets.current.keys()) {
+      if (!tickets.has(key)) changed.push(key);
+    }
     for (const [key, ticket] of tickets) {
       if (lastTickets.current.has(key) && lastTickets.current.get(key) !== ticket) changed.push(key);
     }
