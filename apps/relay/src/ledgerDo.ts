@@ -30,6 +30,8 @@ import {
 
 /** How far ahead the daily sweep alarm is set, and how long after a sweep the next one is set. */
 const ALARM_DELAY_MS = 24 * 60 * 60 * 1000
+/** At most this many keys in one storage delete call, so a large sweep never exceeds the storage batch limit. */
+const DELETE_BATCH_KEYS = 100
 
 /** One instance holds the counters and the spend for every account and month. */
 export const LEDGER_OBJECT_NAME = 'usage-ledger'
@@ -163,9 +165,10 @@ export class UsageLedgerDO {
   private async applyGrant(op: GrantOp): Promise<GrantOpResult> {
     const values = await this.storage.get(grantKeys(op))
     const { result, writes } = applyGrantOp(values, op)
-    await this.applyWrites(writes)
-    // A successful sign-in starts the daily sweep when no alarm is set yet. Storage without alarms is fine.
+    // The daily sweep alarm is set BEFORE a sign-in is written when none is set yet: if setting it fails,
+    // nothing is written and the sign-in fails, which the route treats as a storage failure.
     if (op.op === 'signIn' && result === true) await this.scheduleAlarmIfNone(op.nowMs + ALARM_DELAY_MS)
+    await this.applyWrites(writes)
     return result
   }
 
@@ -178,7 +181,10 @@ export class UsageLedgerDO {
       else entries[key] = value
     }
     if (Object.keys(entries).length > 0) await this.storage.put(entries)
-    if (deletes.length > 0) await this.storage.delete(deletes)
+    // Storage takes a bounded number of keys per delete, so the sweep deletes in batches of at most 100.
+    for (let start = 0; start < deletes.length; start += DELETE_BATCH_KEYS) {
+      await this.storage.delete(deletes.slice(start, start + DELETE_BATCH_KEYS))
+    }
   }
 
   private async scheduleAlarmIfNone(atMs: number): Promise<void> {
@@ -188,12 +194,8 @@ export class UsageLedgerDO {
     }
     // An old fake storage has no alarms; a sign-in op must still work there.
     if (typeof maybe.getAlarm !== 'function' || typeof maybe.setAlarm !== 'function') return
-    try {
-      const current = await maybe.getAlarm()
-      if (current === null || current === undefined) await maybe.setAlarm(atMs)
-    } catch {
-      // The alarm is upkeep: a faulty alarm call must not turn a stored sign-in into a failure.
-    }
+    const current = await maybe.getAlarm()
+    if (current === null || current === undefined) await maybe.setAlarm(atMs)
   }
 
   private async apply(op: AnyOp): Promise<LedgerResults[LedgerOp['op']] | DocLedgerResults[DocLedgerOp['op']]> {

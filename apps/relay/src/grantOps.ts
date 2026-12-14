@@ -138,11 +138,11 @@ const storedSessions = (values: ReadonlyMap<string, unknown>, key: string): Rene
   return stored.list.map(copySession)
 }
 
-/** More than 20 sessions of one account, or 3 of one browser, end the oldest. */
+/** More than 20 sessions of one account, or 10 of one browser, end the oldest. */
 const ACCOUNT_SESSION_LIMIT = 20
-const BROWSER_SESSION_LIMIT = 3
+const BROWSER_SESSION_LIMIT = 10
 
-/** kept is oldest first; return the newest 20 of the account and the newest 3 of each browser, oldest first. */
+/** kept is oldest first; return the newest 20 of the account and the newest 10 of each browser, oldest first. */
 const trimSessions = (kept: RenewableSession[]): RenewableSession[] => {
   const perBrowser = new Map<string, number>()
   const chosen: RenewableSession[] = []

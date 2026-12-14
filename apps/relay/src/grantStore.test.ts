@@ -82,7 +82,7 @@ interface Control {
   /** When given, each storage call is logged here by name and key (never a value). */
   calls?: string[]
   /** When given, the fake storage has the alarm methods and keeps one alarm here. */
-  alarms?: { at: number | null; sets: number[] }
+  alarms?: { at: number | null; sets: number[]; failSet?: boolean }
   /** Attach list() to the fake storage (needed by the alarm's sweep). */
   list?: boolean
 }
@@ -150,9 +150,10 @@ function fakeState(data: Map<string, string>, control?: Control): DurableObjectS
     }
     storage.setAlarm = async (at: number) => {
       log('setAlarm:' + String(at))
+      await yieldTurn()
+      if (alarms.failSet) throw new Error('alarm storage failed')
       alarms.at = at
       alarms.sets.push(at)
-      await yieldTurn()
     }
     storage.deleteAlarm = async () => {
       log('deleteAlarm')
@@ -617,17 +618,18 @@ describe('grantOps sessions, the pure storage step', () => {
     expect(applyGrantOp(two, { op: 'sessionRemove', account: A, hash: null }).writes.get(key)).toBeNull()
   })
 
-  it('keeps the 3 newest sessions of each browser and the 20 newest of the account, dropping ended ones on every sign-in', () => {
+  it('keeps the 10 newest sessions of each browser and the 20 newest of the account, dropping ended ones on every sign-in', () => {
     const key = sessionKey(A)
     const browserName = (n: number) => 'browser-' + String(n).padStart(16, '0')
 
-    // Four sign-ins of one browser keep the newest three; the oldest ends.
+    // Eleven sign-ins of one browser keep the newest ten; the oldest ends.
     let oneBrowser = new Map<string, unknown>()
-    for (let n = 1; n <= 4; n += 1) {
+    for (let n = 1; n <= 11; n += 1) {
       const { writes } = applyGrantOp(oneBrowser, signInOp(A, sessionOf(n)))
       oneBrowser = new Map([[key, writes.get(key)]])
     }
-    expect(listAt(oneBrowser, A).map((one) => one.hash)).toEqual([hashOf(2), hashOf(3), hashOf(4)])
+    expect(listAt(oneBrowser, A).map((one) => one.hash))
+      .toEqual(Array.from({ length: 10 }, (_, i) => hashOf(i + 2)))
 
     // Another browser does not lose its session to this browser's sign-ins.
     const mixedBrowser = new Map<string, unknown>([[key, { v: 1, list: [
@@ -637,7 +639,15 @@ describe('grantOps sessions, the pure storage step', () => {
     ] }]])
     const mixedOut = applyGrantOp(mixedBrowser, signInOp(A, sessionOf(6, { browser: BROWSER })))
     expect(listAt(mixedOut.writes, A).map((one) => one.hash))
-      .toEqual([hashOf(3), hashOf(4), hashOf(5), hashOf(6)])
+      .toEqual([hashOf(1), hashOf(2), hashOf(3), hashOf(4), hashOf(5), hashOf(6)])
+    // A full browser list drops only its own oldest.
+    const fullBrowser = new Map<string, unknown>([[key, { v: 1, list: [
+      ...Array.from({ length: 10 }, (_, i) => sessionOf(i + 1, { browser: BROWSER })),
+      sessionOf(11, { browser: BROWSER_2 }),
+    ] }]])
+    const fullOut = applyGrantOp(fullBrowser, signInOp(A, sessionOf(12, { browser: BROWSER })))
+    expect(listAt(fullOut.writes, A).map((one) => one.hash))
+      .toEqual([hashOf(2), hashOf(3), hashOf(4), hashOf(5), hashOf(6), hashOf(7), hashOf(8), hashOf(9), hashOf(10), hashOf(11), hashOf(12)])
 
     // 21 sign-ins of 21 browsers keep the newest 20 of the account; the oldest ends.
     let many = new Map<string, unknown>()
@@ -1161,6 +1171,60 @@ describe('UsageLedgerDO daily sweep alarm', () => {
     expect(await failed.json()).toEqual({ result: false })
     expect(alarms2.at).toBeNull()
     expect(alarms2.sets).toEqual([])
+  })
+
+  it('sets the daily clean-up alarm before the sign-in is written, and writes nothing when the alarm fails', async () => {
+    // If setAlarm fails, nothing is written and the sign-in fails as a storage failure.
+    const calls: string[] = []
+    const alarms = { at: null as number | null, sets: [] as number[], failSet: true }
+    const data = new Map<string, string>()
+    const inst = new UsageLedgerDO(fakeState(data, { calls, alarms, list: true }), {})
+    const res = await inst.fetch(grantRequestBody({
+      op: 'signIn', account: A, sealed: sealedOf('id-1'), expectId: null, session: sessionOf(1), nowMs: NOW,
+    }))
+    expect(res.status).toBe(500)
+    expect(data.size).toBe(0)
+    expect(data.get(grantKey(A))).toBeUndefined()
+    expect(data.get(sessionKey(A))).toBeUndefined()
+    expect(alarms.at).toBeNull()
+    expect(calls.some((one) => one.startsWith('put:') || one.startsWith('delete:'))).toBe(false)
+
+    // Through the grant store the route sees a rejected promise, which it treats as a storage failure.
+    const fake = fakeNamespace(new Map([[GRANT_OBJECT_NAME, { alarms: { at: null, sets: [], failSet: true }, list: true }]]))
+    await expect(createGrantStore(fake.ns).signIn(A, {
+      sealed: sealedOf('id-1'), expectId: null, session: sessionOf(1), nowMs: NOW,
+    })).rejects.toThrow()
+    expect(fake.storages.get(GRANT_OBJECT_NAME)?.size ?? 0).toBe(0)
+
+    // On success the alarm is set before the sign-in write.
+    const order: string[] = []
+    const goodAlarms = { at: null as number | null, sets: [] as number[] }
+    const goodData = new Map<string, string>()
+    const goodInst = new UsageLedgerDO(fakeState(goodData, { calls: order, alarms: goodAlarms, list: true }), {})
+    const good = await goodInst.fetch(grantRequestBody({
+      op: 'signIn', account: A, sealed: sealedOf('id-1'), expectId: null, session: sessionOf(1), nowMs: NOW,
+    }))
+    expect(await good.json()).toEqual({ result: true })
+    const alarmAt = order.findIndex((one) => one.startsWith('setAlarm:'))
+    const putAt = order.findIndex((one) => one.startsWith('put:'))
+    expect(alarmAt).toBeGreaterThanOrEqual(0)
+    expect(putAt).toBeGreaterThan(alarmAt)
+  })
+
+  it('the sweep deletes in batches of at most 100 keys', async () => {
+    const calls: string[] = []
+    const alarms = { at: null as number | null, sets: [] as number[] }
+    const data = new Map<string, string>()
+    for (let i = 0; i < 205; i += 1) {
+      data.set(grantKey('sub-gone-' + String(i)), JSON.stringify(sealedOf('g-' + String(i))))
+    }
+    const inst = new UsageLedgerDO(fakeState(data, { calls, alarms, list: true }), {})
+    await inst.alarm()
+    const deletes = calls.filter((one) => one.startsWith('delete:'))
+      .map((one) => one.slice('delete:'.length).split(','))
+    expect(deletes.length).toBeGreaterThanOrEqual(3)
+    for (const batch of deletes) expect(batch.length).toBeLessThanOrEqual(100)
+    expect(data.size).toBe(0)
   })
 
   it('alarm() sweeps only grant: and sessions: keys, leaves ledger keys alone and sets the next alarm while anything is left', async () => {

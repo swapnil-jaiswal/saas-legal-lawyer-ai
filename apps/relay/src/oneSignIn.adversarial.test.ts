@@ -1335,6 +1335,17 @@ describe('/v1/auth/renew: the end of a session', () => {
     for (const [i, key] of keys.entries()) if (i > 0) expectRenewAnswer(await w.renew(A, key), 'session ' + String(i))
   })
 
+  it('eleven loads of one browser keep the ten newest sessions; the first ends and the rest renew', async () => {
+    const w = world()
+    const keys: string[] = []
+    for (let i = 0; i < 11; i++) {
+      keys.push(keyFrom(await w.signIn(A, { browser: 'browser-same-0000000001', refreshToken: i === 0 ? undefined : null })))
+      w.advance(SECOND)
+    }
+    expectError(await w.renew(A, keys[0] ?? ''), 401, 'unauthenticated')
+    for (const [i, key] of keys.entries()) if (i > 0) expectRenewAnswer(await w.renew(A, key), 'session ' + String(i))
+  })
+
   it('twenty sessions of one account never end a session of another account', async () => {
     const w = world()
     const b = await w.signIn(B)
@@ -1367,6 +1378,37 @@ describe('/v1/auth/renew: Google, the approved list and the stored grant', () =>
     expectError(await w.renew(A, keyFrom(laptop)), 401, 'unauthenticated')
     expectError(await w.renew(A, keyFrom(phone)), 401, 'unauthenticated')
     expect(w.google.refreshCount()).toBe(refreshes)
+  })
+
+  it('a session signed out while the approved list is read gets 401 and no token, and its rotated token brings no grant back', async () => {
+    const w = world()
+    const s = await w.signIn(A)
+    const key = keyFrom(s)
+    const live = w.google.live.get(s.issue.refreshToken ?? '')
+    if (live === undefined) throw new Error('no live grant')
+    live.rotateTo = never('fake-refresh-rotated-late-signout')
+    let release: (value: boolean) => void = () => undefined
+    const held = new Promise<boolean>((resolve) => {
+      release = resolve
+    })
+    let started: () => void = () => undefined
+    const allowStarted = new Promise<void>((resolve) => {
+      started = resolve
+    })
+    w.allowList.isAllowed.mockImplementationOnce(() => {
+      started()
+      return held
+    })
+    const renewing = w.renew(A, key)
+    await allowStarted
+    const out = await w.signOut(A, key)
+    expect(out.status).toBe(200)
+    expect(await createGrantStore(w.store.ns).get(A.sub)).toBeNull()
+    release(true)
+    const res = await renewing
+    expectError(res, 401, 'unauthenticated')
+    // The rotated token was stored only while the tried grant id matched: no grant came back.
+    expect(await createGrantStore(w.store.ns).get(A.sub)).toBeNull()
   })
 
   it('an approved list that cannot be read on renewal is 503 and removes nothing', async () => {

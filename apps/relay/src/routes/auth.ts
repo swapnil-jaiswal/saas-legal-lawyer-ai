@@ -509,16 +509,6 @@ const handleRenew = async (req: Request, env: Env, deps: AuthRouteDeps): Promise
   }
   const tokens = refreshed.tokens
 
-  // After Google answered, the session is looked up again before anything is stored or returned: one that was
-  // signed out meanwhile gets 401 and no token, and a storage that is down there is 503.
-  let stillThere: RenewableSession | null
-  try {
-    stillThere = await grants.findSession(account, hash, deps.now().getTime())
-  } catch {
-    return fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
-  }
-  if (stillThere === null) return fail(deps, 'unauthenticated', MESSAGES.unauthenticated)
-
   // No ID token in Google's answer is 503 and removes nothing.
   if (tokens.idToken === null) return fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
   let verified: Awaited<ReturnType<AuthRouteDeps['verify']>>
@@ -562,6 +552,17 @@ const handleRenew = async (req: Request, env: Env, deps: AuthRouteDeps): Promise
       // The tokens in hand are good, and throwing them away would not bring the new refresh token back.
     }
   }
+
+  // The very last step before the answer: the session is looked up again, after the ID token check, the
+  // approved list and the storing of a rotated token. One signed out by now gets 401 and no token; a token
+  // rotated for a session that has just ended never brings the grant back (the put above needs the tried id).
+  let stillThere: RenewableSession | null
+  try {
+    stillThere = await grants.findSession(account, hash, deps.now().getTime())
+  } catch {
+    return fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
+  }
+  if (stillThere === null) return fail(deps, 'unauthenticated', MESSAGES.unauthenticated)
 
   // Renewing does not move the end of the session. Drive is off for a session that chose device only.
   const answer: AuthRenewAnswer = {

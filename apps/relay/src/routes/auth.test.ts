@@ -1286,7 +1286,7 @@ describe('handleAuth: /v1/auth/renew', () => {
     expect(s.stored.get(SUB)?.id).toBe('newer-grant')
   })
 
-  it('a session signed out while Google is answering gets 401 and no token, and nothing is stored', async () => {
+  it('a session signed out while Google is answering gets 401 and no token; the rotated token is stored against the tried grant id', async () => {
     let release: (v: GoogleTokenResult) => void = () => undefined
     const held = new Promise<GoogleTokenResult>((resolve) => {
       release = resolve
@@ -1312,12 +1312,86 @@ describe('handleAuth: /v1/auth/renew', () => {
     expect(r.json.idToken).toBeUndefined()
     expect(r.text).not.toContain(NEW_ID_TOKEN)
     expect(r.text).not.toContain(NEW_ACCESS)
-    expect(s.grants.put).not.toHaveBeenCalled()
-    expect(s.stored.get(SUB)).toEqual(storedGrant)
+    // The rotated token is stored before the final session look, only while the tried grant id matches.
+    expect(s.grants.put).toHaveBeenCalledWith(SUB, expect.objectContaining({ id: 'sealed-new-1' }), storedGrant.id)
+    expect(s.stored.get(SUB)?.id).toBe('sealed-new-1')
     expect(s.grants.findSession).toHaveBeenCalledTimes(2)
   })
 
-  it('a storage that is down at the second session lookup is 503 and stores or returns nothing', async () => {
+  it('a session signed out while the approved list is being read gets 401 and no token, and its rotated token brings no grant back', async () => {
+    let release: (value: boolean) => void = () => undefined
+    const held = new Promise<boolean>((resolve) => {
+      release = resolve
+    })
+    let started: () => void = () => undefined
+    const allowStarted = new Promise<void>((resolve) => {
+      started = resolve
+    })
+    const s = setup(valid)
+    s.allowList.isAllowed.mockImplementationOnce(() => {
+      started()
+      return held
+    })
+    const pending = run(s, 'renew', { body: goodSession })
+    await allowStarted
+    // The last sign-out ends the session and deletes the stored grant meanwhile.
+    const out = await run(s, 'signout', { body: goodSession })
+    expect(out.status).toBe(200)
+    expect(s.stored.has(SUB)).toBe(false)
+    expect(s.sessionStore.has(SUB)).toBe(false)
+    release(true)
+    const r = await pending
+    expect(r.status).toBe(401)
+    expect(errorOf(r)?.code).toBe('unauthenticated')
+    expect(r.json.idToken).toBeUndefined()
+    expect(r.text).not.toContain(NEW_ID_TOKEN)
+    expect(r.text).not.toContain(NEW_ACCESS)
+    expect(s.stored.has(SUB)).toBe(false)
+    expect(s.sessionStore.has(SUB)).toBe(false)
+    // The rotated token was offered only while the tried grant id matched, so nothing came back.
+    for (const call of s.grants.put.mock.calls) expect(call[2]).toBe(storedGrant.id)
+    expect(s.grants.findSession).toHaveBeenCalledTimes(2)
+  })
+
+  it('a session signed out while the new ID token is being checked gets 401 and no token', async () => {
+    let release: (value: VerifyResult) => void = () => undefined
+    const held = new Promise<VerifyResult>((resolve) => {
+      release = resolve
+    })
+    let started: () => void = () => undefined
+    const verifyStarted = new Promise<void>((resolve) => {
+      started = resolve
+    })
+    const s = setup(valid)
+    s.verify.mockImplementationOnce(() => {
+      started()
+      return held
+    })
+    const pending = run(s, 'renew', { body: goodSession })
+    await verifyStarted
+    expect((await run(s, 'signout', { body: goodSession })).status).toBe(200)
+    release({ ok: true, identity: { email: EMAIL, sub: SUB } })
+    const r = await pending
+    expect(r.status).toBe(401)
+    expect(errorOf(r)?.code).toBe('unauthenticated')
+    expect(r.json.idToken).toBeUndefined()
+    expect(r.text).not.toContain(NEW_ID_TOKEN)
+    expect(s.stored.has(SUB)).toBe(false)
+  })
+
+  it('stores a rotated refresh token before the final session look', async () => {
+    const s = setup(valid)
+    const r = await run(s, 'renew', { body: goodSession })
+    expect(r.status).toBe(200)
+    const finds = s.grants.findSession.mock.invocationCallOrder
+    expect(finds).toHaveLength(2)
+    const putOrder = s.grants.put.mock.invocationCallOrder[0]
+    expect(putOrder).toBeDefined()
+    expect(putOrder ?? 0).toBeGreaterThan(finds[0] ?? 0)
+    expect(putOrder ?? 0).toBeLessThan(finds[1] ?? 0)
+  })
+
+  it('a storage that is down at the second session lookup is 503 and returns nothing; the rotated token was already stored', async () => {
     const s = setup(valid)
     s.grants.findSession.mockResolvedValueOnce(session()).mockRejectedValueOnce(new Error(GOOGLE_DETAIL))
     const r = await run(s, 'renew', { body: goodSession })
@@ -1325,7 +1399,7 @@ describe('handleAuth: /v1/auth/renew', () => {
     expect(errorOf(r)?.code).toBe('upstream_unavailable')
     expect(r.text).not.toContain(GOOGLE_DETAIL)
     expect(r.text).not.toContain(NEW_ID_TOKEN)
-    expect(s.grants.put).not.toHaveBeenCalled()
+    expect(s.grants.put).toHaveBeenCalledWith(SUB, expect.objectContaining({ id: 'sealed-new-1' }), storedGrant.id)
     expect(s.grants.remove).not.toHaveBeenCalled()
     expect(s.grants.removeSession).not.toHaveBeenCalled()
   })
