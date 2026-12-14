@@ -1,4 +1,4 @@
-import type { CreateGoogleOAuth, GoogleTokenResult, GoogleTokens } from '../signaturesAuth'
+import type { CreateGoogleOAuth, GoogleTokenResult, RevokeResult, GoogleTokens } from '../signaturesAuth'
 
 /**
  * Google's token and revoke endpoints, behind an adapter. The client secret, the form bodies and every reply
@@ -92,14 +92,13 @@ export const createGoogleOAuth: CreateGoogleOAuth = ({ clientId, clientSecret, f
     return tokens === null ? { ok: false, reason: 'unavailable' } : { ok: true, tokens }
   }
 
-  const revoke = async (token: string): Promise<boolean> => {
+  const revoke = async (token: string): Promise<RevokeResult> => {
     const reply = await post(REVOKE_URL, { token })
-    if (reply === null) return false
-    if (reply.status === 200) return true
-    if (reply.status !== 400) return false
-    // invalid_token means Google has already forgotten the grant, which is the outcome revoke wants.
+    if (reply === null) return 'unknown'
+    if (reply.status === 200) return 'withdrawn'
+    if (reply.status !== 400) return 'unknown'
     const body = jsonOf(reply.text)
-    return body !== null && body.error === 'invalid_token'
+    return body !== null && body.error === 'invalid_token' ? 'gone' : 'unknown'
   }
 
   return {

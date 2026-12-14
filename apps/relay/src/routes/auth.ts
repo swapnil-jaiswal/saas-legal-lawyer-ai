@@ -11,7 +11,7 @@ import type { AuthCodeAnswer, AuthConfigResponse, AuthDisconnectResponse, AuthRe
 import type { Env } from '../env'
 import type { AccountId, AuthorizeResult } from '../signatures'
 import type { AuthRouteDeps, GoogleOAuth, GoogleTokens, Grant, GrantCipher, GrantStore, HandleAuth } from '../signaturesAuth'
-import type { GoogleTokenResult, RenewableSession, SealedGrant } from '../signaturesAuth'
+import type { GoogleTokenResult, RenewableSession, RevokeResult, SealedGrant } from '../signaturesAuth'
 import { corsHeaders } from '../http'
 
 /** Fixed texts only: no secret or upstream detail ever reaches an answer. */
@@ -332,11 +332,12 @@ const handleCode = async (req: Request, env: Env, deps: AuthRouteDeps): Promise<
     // No refresh token came: the stored grant is kept only if it opens, otherwise the next sign-in asks consent.
     try {
       const sealed = await grants.get(account)
-      if (sealed !== null && (await openGrant(cipher, account, sealed)) !== null) {
-        grantUsable = true
-      } else {
-        needsConsent = true
-      }
+      const stored = sealed === null ? null : await openGrant(cipher, account, sealed)
+      grantUsable = stored !== null
+      // A stored grant from a "this device only" sign-in can't renew the Drive this session chose and Google gave:
+      // only a consent makes Google send a refresh token that can.
+      needsConsent = stored === null ||
+        (choseDrive && hasDriveScope(tokens.scopes) && !hasDriveScope(stored.scopes))
     } catch {
       storageFailed = true
     }
@@ -347,7 +348,6 @@ const handleCode = async (req: Request, env: Env, deps: AuthRouteDeps): Promise<
     // A storage that failed gives renewKey null and needsConsent false: consent would not repair it.
     needsConsent = false
   } else if (grantUsable) {
-    needsConsent = false
     // Order: grant first (above), then session.
     try {
       const key = makeRenewKey()
@@ -509,7 +509,7 @@ const handleRenew = async (req: Request, env: Env, deps: AuthRouteDeps): Promise
       )
       await grants.put(account, sealedNew, sealed.id)
     } catch {
-      return fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
+      // The tokens in hand are good, and throwing them away would not bring the new refresh token back.
     }
   }
 
@@ -587,23 +587,26 @@ const handleDisconnect = async (req: Request, env: Env, deps: AuthRouteDeps): Pr
     return deps.respond(200, body)
   }
 
-  let revoked: boolean
+  let revoked: RevokeResult
   try {
     revoked = await oauth.revoke(token)
   } catch {
-    revoked = false
+    revoked = 'unknown'
   }
-  if (!revoked) {
+  if (revoked === 'gone' && storedToken === null) {
+    // The page's own Drive token had only ended: that says nothing about the permission, so nothing is claimed.
+    if (sealed !== null) await bestEffort(() => grants.remove(account, sealed.id))
+    const body: AuthDisconnectResponse = { disconnected: false }
+    return deps.respond(200, body)
+  }
+  if (revoked === 'unknown') {
     // Google could not be reached: 503 and nothing is deleted.
     return fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
   }
-  // Google confirmed: the stored value is deleted whether or not it opened, and every session is removed.
-  try {
-    if (sealed !== null) await grants.remove(account, sealed.id)
-    await grants.removeSession(account, null)
-  } catch {
-    return fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
-  }
+  // Google confirmed: the stored value is deleted whether or not it opened, and every session is removed. A storage
+  // that fails now changes nothing about the permission: what is left over ends at its first renewal.
+  if (sealed !== null) await bestEffort(() => grants.remove(account, sealed.id))
+  await bestEffort(() => grants.removeSession(account, null))
   const body: AuthDisconnectResponse = { disconnected: true }
   return deps.respond(200, body)
 }

@@ -93,6 +93,9 @@ if (!configResult.ok) {
       // Renewal and a silent sign-in wake are asked again when the page is shown or the connection returns.
       window.addEventListener('focus', run);
       window.addEventListener('online', run);
+      window.addEventListener('pageshow', run);
+      // Another tab of this browser signed out or signed in as somebody else.
+      window.addEventListener('storage', run);
       const onVisibility = (): void => {
         if (document.visibilityState === 'visible') run();
       };
@@ -100,6 +103,8 @@ if (!configResult.ok) {
       return () => {
         window.removeEventListener('focus', run);
         window.removeEventListener('online', run);
+        window.removeEventListener('pageshow', run);
+        window.removeEventListener('storage', run);
         document.removeEventListener('visibilitychange', onVisibility);
       };
     },

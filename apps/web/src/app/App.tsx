@@ -863,8 +863,9 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   }, [editingRecord]);
   const annexureRules = useAnnexureRuleLibrary(annexureCourt?.id ?? '', annexureCourt?.name ?? '', { newId, now });
 
-  // The sign-in screen's one-button props, only for a one-button auth: a plain GoogleAuth keeps the older screen.
-  const signInScreen: OneSignInScreenProps = oneSignIn === null
+  // The sign-in screen's one-button props, only in redirect mode: a plain GoogleAuth and a relay that does not offer
+  // one sign-in keep the older screen, whose button Google draws.
+  const signInScreen: OneSignInScreenProps = oneSignIn === null || !redirectMode
     ? {}
     : {
         oneSignIn: {
@@ -893,6 +894,10 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     );
   }
   if (session === null) {
+    // A refused account gets no session from one sign-in, so its notice is what says it is not on the approved list.
+    if (redirectMode && oneSignIn.notice() === 'not_allowed') {
+      return <SignInScreen status="not_allowed" renderGoogleButton={auth.renderButton} {...signInScreen} />;
+    }
     return <SignInScreen status="signed_out" renderGoogleButton={auth.renderButton} {...signInScreen} />;
   }
   if (gate === 'denied') {

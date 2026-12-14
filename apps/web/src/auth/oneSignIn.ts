@@ -19,6 +19,8 @@ const DRIVE_REUSE_MS = 60_000;
 const RETRY_FIRST_MS = 30_000;
 const RETRY_SECOND_MS = 60_000;
 const RETRY_LATER_MS = 2 * 60_000;
+/** Google's codes do not live longer than this: an older one is not sent any more. */
+const CODE_LIFETIME_MS = 10 * 60_000;
 
 type RememberedSignIn =
   | { kind: 'account'; sub: string; drive: boolean }
@@ -166,6 +168,7 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
   let driveInFlight: Promise<string> | null = null;
 
   let capturedReturn: RedirectReturn | null = null;
+  let capturedAtMs = 0;
   let initPromise: Promise<void> | null = null;
 
   const listeners = new Set<(s: GoogleSession | null) => void>();
@@ -225,6 +228,8 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
 
   // A browser that refuses storage still shows Google's account list after a sign-out, as long as this page lives.
   let signedOutHere = false;
+  // arzi.signin holds what this tab wrote. Only then does a different value mean that another tab changed it.
+  let rememberedHere = false;
 
   const readRemembered = (): RememberedSignIn | null => {
     let raw: string | null;
@@ -252,11 +257,24 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
 
   const rememberSignIn = (): void => {
     if (!session) return;
+    rememberedHere = false;
     try {
       storage.setItem(SIGNIN_KEY, JSON.stringify({ sub: session.sub, drive: driveGrantedState }));
     } catch {
       // Storage is only a hint for the next load; sign-in does not fail because it is full or blocked.
     }
+    const kept = readRemembered();
+    rememberedHere = kept !== null && kept.kind === 'account' && kept.sub === session.sub;
+  };
+
+  // A sign-out in one tab ends the others too: on a shared computer the next person must not find a tab that is
+  // still signed in. The same holds when another tab was signed in as somebody else since.
+  const leaveIfSignedOutElsewhere = (): boolean => {
+    if (modeState !== 'redirect' || session === null || !rememberedHere) return false;
+    const now = readRemembered();
+    if (now === null || (now.kind === 'account' && now.sub === session.sub)) return false;
+    endSession();
+    return true;
   };
 
   const rememberChoose = (): void => {
@@ -398,6 +416,7 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
     ) {
       return { result, sessionUpdated: false, dropped: true, applied: false };
     }
+    if (leaveIfSignedOutElsewhere()) return { result, sessionUpdated: false, dropped: true, applied: false };
     if (!result.ok) {
       if (result.reason === 'unavailable') {
         scheduleRenewRetry();
@@ -445,6 +464,7 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
   // One renewal at a time: the timer, wake and driveTokens all share the promise already on its way.
   const renewNow = (): Promise<RenewOutcome> => {
     if (renewCycle) return renewCycle;
+    leaveIfSignedOutElsewhere();
     const current = session;
     const startedEpoch = epoch;
     const startedKey = renewKey;
@@ -502,7 +522,7 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
   };
 
   const handleWake = (): void => {
-    if (modeState !== 'redirect') return;
+    if (modeState !== 'redirect' || leaveIfSignedOutElsewhere()) return;
     expireIfDue();
     const current = session;
     if (!current || needsSignInState) return;
@@ -614,8 +634,8 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
     notifyLocal(established);
     notifyState();
     if (session !== established) return;
-    // needsConsent after a normal or silent request starts one consent redirect; never after consent itself.
-    if (data.needsConsent && (ret.asked === 'normal' || ret.asked === 'silent')) {
+    // needsConsent starts one consent redirect after any request but consent itself, so there is no loop.
+    if (data.needsConsent && ret.asked !== 'consent') {
       await startAutoRedirect({ drive: ret.drive === true, kind: 'consent', accountHint: established.sub });
     }
   };
@@ -628,6 +648,10 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
       } catch {
         capturedReturn = { kind: 'mismatch' };
       }
+      capturedAtMs = nowMs();
+    } else if (capturedReturn.kind === 'code' && nowMs() - capturedAtMs >= CODE_LIFETIME_MS) {
+      // Kept for this next try, but too old by now: the load goes on as one without a return.
+      capturedReturn = { kind: 'none' };
     }
     updateNotice(null);
     let offered: boolean | null;
@@ -689,6 +713,14 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
   const current = (): GoogleSession | null => {
     if (modeState === 'button') return older.current();
     expireIfDue();
+    // A token found ended when it is used is renewed, in case no timer and no wake came after a sleep. A renewal that
+    // failed has its own next try.
+    if (
+      session !== null && renewKey !== null && !needsSignInState && renewCycle === null && renewFailures === 0 &&
+      nowMs() >= session.expiresAtMs && isOnline()
+    ) {
+      void renewNow();
+    }
     // In redirect mode the session stays after its token has ended, so an open draft stays on the screen.
     return session;
   };
@@ -732,11 +764,8 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
     }
   };
 
-  const signOut = (): void => {
-    if (modeState === 'button') {
-      older.signOut();
-      return;
-    }
+  /** Clears everything this tab holds and tells the relay to forget its renewal key. Writes nothing to storage. */
+  const endSession = (): void => {
     const leaving = session;
     const leavingKey = renewKey;
     epoch += 1;
@@ -755,11 +784,20 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
     capturedReturn = null;
     noticeState = null;
     clearSessionTimers();
-    if (leaving !== null && leavingKey !== null) tellSignOut(leaving.sub, leavingKey);
     signedOutHere = true;
-    rememberChoose();
+    rememberedHere = false;
+    if (leaving !== null && leavingKey !== null) tellSignOut(leaving.sub, leavingKey);
     notifyLocal(null);
     notifyState();
+  };
+
+  const signOut = (): void => {
+    if (modeState === 'button') {
+      older.signOut();
+      return;
+    }
+    rememberChoose();
+    endSession();
   };
 
   const begin = (o: { drive: boolean; choose?: boolean }): void => {
@@ -839,17 +877,22 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
 
   const disconnectDrive = async (): Promise<boolean> => {
     if (modeState === 'button') return false;
+    // false means only the relay's own "nothing to withdraw". Everything that went wrong rejects, so the page never
+    // says that nothing was found when the question was not answered.
+    const failed = (): Error => new Error('Google Drive could not be disconnected');
+    if (session !== null && nowMs() >= session.expiresAtMs) await renewNow();
     const currentSession = session;
-    if (!currentSession || nowMs() >= currentSession.expiresAtMs) return false;
+    if (!currentSession || nowMs() >= currentSession.expiresAtMs) throw failed();
     const startedEpoch = epoch;
     let raw: unknown;
     try {
       raw = await client.disconnect(currentSession.idToken, driveToken === null ? null : driveToken.accessToken);
     } catch {
-      return false;
+      throw failed();
     }
     const result = readDisconnectResult(raw);
-    if (!result.ok || result.data !== true) return false;
+    if (!result.ok) throw failed();
+    if (result.data !== true) return false;
     if (startedEpoch === epoch && session === currentSession) {
       clearDriveGrant();
       pendingConsent = true;

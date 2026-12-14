@@ -18,11 +18,15 @@ export interface GoogleTokens {
  *  'unavailable': everything else - network, timeout, another status, an unreadable body, invalid_client. */
 export type GoogleTokenResult = { ok: true; tokens: GoogleTokens } | { ok: false; reason: 'refused' | 'unavailable' }
 
+export type RevokeResult = 'withdrawn' | 'gone' | 'unknown'
+
 export interface GoogleOAuth {
   exchangeCode(o: { code: string; codeVerifier: string; redirectUri: string }): Promise<GoogleTokenResult>
   refresh(refreshToken: string): Promise<GoogleTokenResult>
-  /** true: Google withdrew it, or says it no longer exists. false: not known. Never throws. */
-  revoke(token: string): Promise<boolean>
+  /** 'withdrawn': Google ended the permission. 'gone': Google does not know this token any more, which for a refresh
+   *  token means the permission is over and for an access token only that it has ended. 'unknown': no clear answer.
+   *  Never throws. */
+  revoke(token: string): Promise<RevokeResult>
 }
 export type CreateGoogleOAuth = (d: {
   clientId: string; clientSecret: string; fetchImpl: typeof fetch; timeoutMs?: number /* default 10000 */
