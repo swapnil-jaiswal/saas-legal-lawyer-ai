@@ -10,7 +10,7 @@
 import { useId, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { Paragraph } from '@arzi/core/matter';
-import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
+import { splitEditedParagraph, type ParagraphSnapshot } from '@arzi/core/paragraphEdit';
 import { useT } from '../../i18n/language';
 
 const textRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'baseline', minWidth: 0 };
@@ -103,7 +103,11 @@ export const ParagraphEditor = ({ paragraph, label, render, disabled, onSave, on
       setTyping(null);
       return;
     }
-    setUndo({ text: paragraph.text, editedBy: paragraph.editedBy, editedAt: paragraph.editedAt });
+    const next: ParagraphSnapshot = { text: paragraph.text, editedBy: paragraph.editedBy, editedAt: paragraph.editedAt };
+    // A blank line in the box makes new paragraphs on save; the snapshot holds them so one undo puts them away again.
+    const added = splitEditedParagraph(paragraph.id, typing).slice(1).map((part) => ({ id: part.id, text: part.text }));
+    if (added.length > 0) next.added = added;
+    setUndo(next);
     setProblem(false);
     setTyping(null);
     onSave?.(paragraph.id, typing);
@@ -137,6 +141,7 @@ export const ParagraphEditor = ({ paragraph, label, render, disabled, onSave, on
           }
         }}
       />
+      <p style={noteStyle}>{t('paragraph_edit.new_paragraph_note')}</p>
       <div style={rowStyle}>
         <button type="button" className="btn-primary" onClick={save} disabled={disabled}>
           {t('paragraph_edit.save')}

@@ -72,6 +72,21 @@ describe('editing a paragraph by hand', () => {
     expect(screen.queryByRole('textbox', { name: 'Paragraph text' })).not.toBeInTheDocument();
   });
 
+  it('shows under the box that a blank line starts a new numbered paragraph', async () => {
+    setup();
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Edit' }));
+    expect(screen.getByText('A blank line starts a new numbered paragraph.')).toBeInTheDocument();
+  });
+
+  it('sends the words with a blank line exactly as typed, so the core can make two paragraphs', async () => {
+    const p = setup();
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Edit' }));
+    await userEvent.clear(box());
+    fireEvent.change(box(), { target: { value: 'First paragraph.\n\nSecond paragraph.' } });
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Save' }));
+    expect(p.onEditParagraph).toHaveBeenCalledWith('grounds', 'g1', 'First paragraph.\n\nSecond paragraph.');
+  });
+
   it('saves with Ctrl and Enter, and leaves with Escape changing nothing', async () => {
     const p = setup();
     await userEvent.click(card('Grounds').getByRole('button', { name: 'Edit' }));
@@ -128,6 +143,19 @@ describe('editing a paragraph by hand', () => {
       { text: STORED, editedBy: undefined, editedAt: undefined });
     // One step only: the undo is gone once it has been used.
     expect(card('Grounds').queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
+  });
+
+  it('offers undo after a split, holding the new parts so they can be put away again', async () => {
+    const p = setup();
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Edit' }));
+    await userEvent.clear(box());
+    fireEvent.change(box(), { target: { value: 'First paragraph.\n\nSecond paragraph.' } });
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Save' }));
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Undo' }));
+    expect(p.onUndoParagraphEdit).toHaveBeenCalledWith('grounds', 'g1', {
+      text: STORED, editedBy: undefined, editedAt: undefined,
+      added: [{ id: expect.any(String), text: 'Second paragraph.' }],
+    });
   });
 });
 
