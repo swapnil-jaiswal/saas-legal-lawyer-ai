@@ -9,6 +9,8 @@ import { requiredSectionsOf, resolveSlots } from './doctypeRegistry'
 import { buildCaseDocument, requiredSectionsFor } from './buildDocument'
 import { exportGate } from './exportGate'
 import { emptyMatter, parseMatterBody } from './matterOps'
+import { DEFAULT_PAPER_ORDER, PAPER_ORDER_KEYS } from './paperChoices'
+import type { PaperOrderKey } from './paperChoices'
 import { buildPart } from './parts'
 import { buildIndexPlan } from './indexPlan'
 import { resolveExportRefs } from './exportRefs'
@@ -102,8 +104,15 @@ describe('a document type other than version 1 comes from its definition', () =>
       const asksForIndex = resolveSlots(definition).some((slot) => slot.kind === 'part' && slot.part === 'index')
       const index = asksForIndex && templateHasIndex() ? ['index'] : []
       // Nothing sworn is held yet, so no verification prints, and the file says so.
-      const parts = [...index, ...resolveSlots(definition)
+      const laid = [...index, ...resolveSlots(definition)
         .flatMap((slot) => (slot.kind === 'part' && slot.component !== 'index' && slot.part !== 'verification_block' ? [slot.part] : []))]
+      // The three opening parts take the places this draft asks for: the paper's own default until a draft says
+      // otherwise (582ebb0). Only the places those parts already hold are written over, as the build does.
+      const parts = [...laid]
+      const at = laid.map((part, i) => (PAPER_ORDER_KEYS.includes(part as PaperOrderKey) ? i : -1)).filter((i) => i >= 0)
+      const ranked = at.map((i) => laid[i] as PaperOrderKey)
+        .sort((a, b) => DEFAULT_PAPER_ORDER.indexOf(a) - DEFAULT_PAPER_ORDER.indexOf(b))
+      at.forEach((slot, i) => { parts[slot] = ranked[i] as string })
       expect(doc.sections.map((s) => s.part)).toEqual(parts)
       // Each required section is named once, in layout order, and nothing else is missing.
       const missing = doc.warnings.filter((w) => w.code === 'section_missing').map((w) => w.detail)

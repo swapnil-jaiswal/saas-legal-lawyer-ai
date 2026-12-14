@@ -7,8 +7,9 @@
 // rule and with the same error the file gets on the way in (duplicateDraftTitles in the core's backup.ts). The
 // second draft would otherwise be read as an older save of the first and its text would never be written. Restoring
 // a later save of the same draft listed twice is not that case: the merge brings the draft up to date.
-import type { DraftRecord, IsoDateTime } from '@arzi/core/types';
+import type { DeviceId, DraftRecord, IsoDateTime } from '@arzi/core/types';
 import { duplicateDraftRefusal, duplicateDraftTitles } from '@arzi/core/backup';
+import { bumpVersion } from '@arzi/core/drafts';
 import type { MergeDraftsFn } from '@arzi/core/signatures';
 import type { DraftStore } from '../contract';
 import { editedKey } from '../sync/sync';
@@ -27,6 +28,8 @@ export interface RestoreDeps {
   merge: MergeDraftsFn;
   now(): IsoDateTime;
   newId(): string;
+  /** This device, which records the save that brings a deleted draft back. */
+  deviceId?: DeviceId;
   /** False once the screen has moved on to another account. */
   isCurrent(): boolean;
 }
@@ -93,8 +96,13 @@ const restoreOne = async (remote: DraftRecord, d: RestoreDeps): Promise<OneDraft
       if (!d.isCurrent()) return giveUp();
     }
 
-    const record = merged.record;
+    let record = merged.record;
     if (record === null) return done(0);
+    // The draft was deleted after the backup was made. The advocate asks for it back, so the draft of the file is
+    // written as a new save on top of the deletion, which every other device then follows.
+    if (local !== null && local.meta.deleted && record.meta.deleted && !remote.meta.deleted && d.deviceId !== undefined) {
+      record = { ...remote, meta: bumpVersion({ ...remote.meta, versions: record.meta.versions }, d.deviceId, d.now()) };
+    }
     if (local !== null && sameRecord(local, record)) return done(0);
 
     let written: boolean;

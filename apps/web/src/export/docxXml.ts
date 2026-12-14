@@ -5,7 +5,8 @@ import type { BuildDocxPartsFn, DocxParts, EscapeXmlFn } from '../contract45';
 import type { BlockAlign, CourtTemplateV1, PageNumberPlace, PaperSpec } from '@arzi/core/courtFormat';
 import type { CaseDocument, DocBlock, DocCell, DocParagraph, DocRun, DocTable } from '@arzi/core/document';
 import type { DraftLanguageSettings } from '@arzi/core/signaturesNext';
-import { styleFonts } from '@arzi/core/draftLanguage';
+import { HINDI_SETTINGS_DATA, parseLanguageSettings } from '@arzi/core/draftLanguage';
+import { definitionFor } from '@arzi/core/buildDocument';
 
 const XML_DECL = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
 const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -30,11 +31,26 @@ const CT_SETTINGS = 'application/vnd.openxmlformats-officedocument.wordprocessin
 const CT_HEADER = 'application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml';
 const CT_FOOTER = 'application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml';
 const CT_CUSTOM = 'application/vnd.openxmlformats-officedocument.custom-properties+xml';
+const CT_CORE = 'application/vnd.openxmlformats-package.core-properties+xml';
+const CT_APP = 'application/vnd.openxmlformats-officedocument.extended-properties+xml';
+
+// The two document-properties parts every Word file carries. Their namespaces are fixed by OPC and ECMA-376; the core
+// part holds the title, the language and the times, and the application part names the app and no person or model.
+const CORE_NS = 'http://schemas.openxmlformats.org/package/2006/metadata/core-properties';
+const DC_NS = 'http://purl.org/dc/elements/1.1/';
+const DCTERMS_NS = 'http://purl.org/dc/terms/';
+const XSI_NS = 'http://www.w3.org/2001/XMLSchema-instance';
+const APP_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/extended-properties';
+const CORE_REL = 'http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties';
+const APP_REL = `${DOC_REL}/extended-properties`;
 
 // Style ids this writer uses; the values they carry come from the template.
 const STYLE_BODY = 'Body';
 const STYLE_HEADING = 'Heading';
 const STYLE_CELL = 'Cell';
+// A header, a footer and the page number are lines of their own: centred by default, at the margin and single-spaced,
+// never part of a justified body paragraph and never carrying its first-line indent.
+const STYLE_PAGE = 'HeaderFooter';
 
 // One inch is 2.54 cm and ten millimetres to a centimetre. Word measures length in twips (1440 to the inch),
 // font size in half-points, spacing in twentieths of a point and a line in 240ths of a line.
@@ -50,6 +66,85 @@ const twips = (mm: number): number => Math.round((mm / MM_PER_INCH) * TWIPS_PER_
 const halfPoints = (pt: number): number => Math.round(pt * HALF_POINTS_PER_POINT);
 const just = (align: BlockAlign): string => (align === 'justify' ? 'both' : align);
 const attr = (name: string, value: string | number): string => ` ${name}="${escapeXml(String(value))}"`;
+
+// The shipped complex-script font is the one a Hindi draft asks for. It is set in every file, English ones too, so a
+// Hindi name in an English draft still prints in a font that has the glyphs; the Latin font is never touched by it.
+const SHIPPED_HINDI = parseLanguageSettings(HINDI_SETTINGS_DATA);
+const SHIPPED_COMPLEX_SCRIPT_FONT = SHIPPED_HINDI.ok ? SHIPPED_HINDI.settings.complexScriptFont : null;
+const BIDI_LANGUAGE = 'hi-IN';
+// Word's single line spacing is 240 twentieths of a line and no space after the paragraph.
+const SINGLE_SPACING = `<w:spacing w:after="0" w:line="${TWIPS_PER_LINE}" w:lineRule="auto"/>`;
+// A typed separator is a line of underscores; the app's own blank for a missing detail is exactly ten underscores and
+// stays a blank to fill in, not a rule. Three is the shortest line an advocate would type as a separator.
+const RULE_MIN_UNDERSCORES = 3;
+const APP_BLANK = '__________';
+const RULE_TEXT = /^[_\s]+$/u;
+// One thin single line under the paragraph, the border Word draws for a separator.
+const RULE_BORDER = '<w:pBdr><w:bottom w:val="single" w:sz="4" w:space="1" w:color="auto"/></w:pBdr>';
+const TABLE_BORDER = (side: string): string => `<w:${side} w:val="single" w:sz="4" w:space="0" w:color="auto"/>`;
+const TABLE_BORDERS = `<w:tblBorders>${['top', 'left', 'bottom', 'right', 'insideH', 'insideV']
+  .map(TABLE_BORDER).join('')}</w:tblBorders>`;
+// The parties of the cause title, the memo of parties and the stay title are typed as a number and a name. A second
+// line of such a party stands under the name, so the paragraph gets a hanging indent of the number's own width.
+const PARTY_PARTS: ReadonlySet<string> = new Set(['cause_title', 'memo_of_parties', 'stay_title']);
+const PARTY_LINE = /^(\d{1,3}\.\s+)\S/u;
+// A party number in the memo of parties: an Arabic or Roman number, bare or bracketed, then a stop or bracket and a
+// space before the name. The form of the number is read with the number, so a Roman or bracketed line in a decimal
+// list is not mistaken for the next party.
+const PARTY_TOKEN = /^(\(|\[)?(\d{1,3}|[ivxlcdm]{1,15})([.)\]])(\.?\s+)(?=\S)/iu;
+const ROMAN_VALUES: Readonly<Record<string, number>> = { i: 1, v: 5, x: 10, l: 50, c: 100, d: 500, m: 1000 };
+const romanValue = (text: string): number | null => {
+  const lower = text.toLowerCase();
+  let total = 0;
+  for (let at = 0; at < lower.length; at += 1) {
+    const value = ROMAN_VALUES[lower[at] ?? ''] ?? 0;
+    const next = ROMAN_VALUES[lower[at + 1] ?? ''] ?? 0;
+    if (value === 0) return null;
+    total += value < next ? -value : value;
+  }
+  if (total < 1) return null;
+  let back = '';
+  let left = total;
+  for (const [letter, value] of [['m', 1000], ['cm', 900], ['d', 500], ['cd', 400], ['c', 100], ['xc', 90],
+    ['l', 50], ['xl', 40], ['x', 10], ['ix', 9], ['v', 5], ['iv', 4], ['i', 1]] as const) {
+    while (left >= value) {
+      back += letter;
+      left -= value;
+    }
+  }
+  return back === lower ? total : null;
+};
+interface PartyPrefix { readonly value: number; readonly prefix: string; readonly shape: string }
+const parsePartyPrefix = (text: string): PartyPrefix | null => {
+  let at = 0;
+  let prefix = '';
+  let shape = '';
+  let value: number | null = null;
+  // A template may repeat the number in its pattern (for example "{n}) {n}."); up to two tokens of the same value.
+  for (let tokens = 0; tokens < 2; tokens += 1) {
+    const match = PARTY_TOKEN.exec(text.slice(at));
+    if (match === null) break;
+    const open = match[1] ?? '';
+    const number = match[2] ?? '';
+    const close = match[3] ?? '';
+    const trailing = match[4] ?? '';
+    if ((open === '(' && close !== ')') || (open === '[' && close !== ']')) break;
+    const kind = /^\d+$/u.test(number) ? 'a' : 'r';
+    const parsed = kind === 'a' ? Number(number) : romanValue(number);
+    if (parsed === null || !Number.isSafeInteger(parsed) || parsed < 1) break;
+    if (value !== null && parsed !== value) break;
+    value = parsed;
+    const token = `${open}#${kind}${close}${trailing.trim()}`;
+    shape = shape === '' ? token : `${shape} ${token}`;
+    prefix += match[0];
+    at += match[0].length;
+    if (tokens === 1) break;
+  }
+  return value === null || prefix === '' ? null : { value, prefix, shape };
+};
+// An average digit is half an em wide in a serif face, a full stop and a space about a quarter each.
+const DIGIT_EM = 0.5;
+const PUNCTUATION_EM = 0.25;
 
 const TEXT_ESCAPES: Readonly<Record<string, string>> = {
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;',
@@ -76,6 +171,9 @@ interface Ctx {
   readonly bookmarks: ReadonlySet<string>;   // the bookmark names the body places, so a page field always has a target
   readonly textWidth: number;                // page width less the margins, in twips; 0 when the template names no paper
   readonly keep: KeepPlan;                   // the signature blocks, kept whole (see below)
+  readonly party: ReadonlySet<DocParagraph>; // the numbered party lines that take a hanging indent
+  readonly partyPrefix: ReadonlyMap<DocParagraph, string>; // the number and its stop as typed on a memo party line
+  readonly particulars: ReadonlyMap<DocParagraph, DocParagraph>; // memo particulars under their party line
   nextBookmarkId: number;
 }
 
@@ -115,12 +213,133 @@ function bodySpacing(t: CourtTemplateV1): string {
   return `<w:spacing${attr('w:after', after)}${attr('w:line', line)} w:lineRule="auto"/>`;
 }
 
+// The label is literal text taken from the document model; nothing here numbers a paragraph.
+const labelText = (label: string): string => (/\s$/.test(label) ? label : `${label} `);
+
+const paragraphText = (p: DocParagraph): string => p.runs.map((run) => run.text).join('');
+
+// True for the line of underscores an advocate types to separate parts. The app's own blank for a missing detail is
+// exactly ten underscores: that is a place to sign or fill in, never a rule.
+const isRuleParagraph = (p: DocParagraph): boolean => {
+  if (p.kind !== 'paragraph' || p.label !== null) return false;
+  const text = paragraphText(p).trim();
+  if (text === APP_BLANK) return false;
+  return RULE_TEXT.test(text) && (text.match(/_/gu)?.length ?? 0) >= RULE_MIN_UNDERSCORES;
+};
+
+// The memo of parties is read by the number in the sequence, not by the first characters of a line: each party line
+// is the next number of its side (1, 2, 3), in the form the side's first party line used, and every other left line
+// standing under it is that party's particulars. A line such as "12. Invented Market Road" or "1. Invented Lane"
+// under party 1 is therefore a particulars line and never a new party. A heading, a side label, a separator or a
+// break ends the group: the next one starts again at 1, or goes on counting as proforma respondents do.
+interface MemoParties {
+  readonly party: ReadonlySet<DocParagraph>;
+  readonly prefixes: ReadonlyMap<DocParagraph, string>;
+  readonly particulars: ReadonlyMap<DocParagraph, DocParagraph>;
+}
+function classifyMemoParties(doc: CaseDocument): MemoParties {
+  const party = new Set<DocParagraph>();
+  const prefixes = new Map<DocParagraph, string>();
+  const particulars = new Map<DocParagraph, DocParagraph>();
+  for (const section of doc.sections) {
+    if (section.part !== 'memo_of_parties') continue;
+    // A document built now gives each line of the memo its role, so an address that begins with a number and stands
+    // directly above the next party is that party's particulars and the next numbered line is the next party. The
+    // number in the sequence is read only for a document built before the role existed.
+    const hasRoles = section.blocks.some((block) => block.kind === 'paragraph' && block.role !== undefined);
+    if (hasRoles) {
+      let owner: DocParagraph | null = null;
+      for (const block of section.blocks) {
+        if (block.kind !== 'paragraph' || block.align !== 'left') {
+          owner = null;
+          continue;
+        }
+        if (block.role === 'party') {
+          const parsed = parsePartyPrefix(paragraphText(block));
+          party.add(block);
+          if (parsed !== null) prefixes.set(block, parsed.prefix);
+          owner = block;
+          continue;
+        }
+        if (owner !== null) particulars.set(block, owner);
+      }
+      continue;
+    }
+    let owner: DocParagraph | null = null;
+    let expected = 1;
+    let style: string | null = null;
+    for (const block of section.blocks) {
+      if (block.kind !== 'paragraph' || block.align !== 'left') {
+        owner = null;
+        continue;
+      }
+      const parsed = parsePartyPrefix(paragraphText(block));
+      const fits = parsed !== null && (parsed.value === expected || (owner === null && parsed.value === 1));
+      if (parsed !== null && fits && (style === null || parsed.shape === style)) {
+        style = parsed.shape;
+        party.add(block);
+        prefixes.set(block, parsed.prefix);
+        owner = block;
+        expected = parsed.value + 1;
+        continue;
+      }
+      if (owner !== null) particulars.set(block, owner);
+    }
+  }
+  return { party, prefixes, particulars };
+}
+
+// The numbered party lines the model holds: number + name, in a section that prints parties and at the left margin.
+function partyParagraphs(doc: CaseDocument, memo: MemoParties): ReadonlySet<DocParagraph> {
+  const out = new Set<DocParagraph>();
+  for (const section of doc.sections) {
+    if (section.part === null || !PARTY_PARTS.has(section.part) || section.part === 'memo_of_parties') continue;
+    for (const block of section.blocks) {
+      if (block.kind !== 'paragraph' || block.align !== 'left') continue;
+      if (PARTY_LINE.test(paragraphText(block))) out.add(block);
+    }
+  }
+  for (const block of memo.party) out.add(block);
+  return out;
+}
+
+// The particulars lines of a party in the memo of parties, each mapped to the numbered party line above it. The
+// memo prints the address and description under the party's own line, at the party alignment; a heading, a side
+// label, a separator or a break ends the run, so only a line standing directly under a numbered party is taken.
+const partyParticulars = (memo: MemoParties): ReadonlyMap<DocParagraph, DocParagraph> => memo.particulars;
+
+// The width the number and its stop take on the line: digits at half an em, the stop and the space at a quarter each.
+const partyIndentTwips = (prefix: string, t: CourtTemplateV1): number => {
+  let em = 0;
+  for (const ch of prefix) em += /\d/u.test(ch) ? DIGIT_EM : PUNCTUATION_EM;
+  return Math.round(em * t.body.fontSizePt * TWENTIETHS_PER_POINT);
+};
+
 // A centred or right-aligned paragraph takes no first-line indent: the body style would bring one back in, so the
-// paragraph states zero outright. Every other paragraph takes the body indent the page set names.
-const paragraphIndent = (p: DocParagraph, t: CourtTemplateV1): string =>
-  (p.kind === 'paragraph' && (p.align === 'center' || p.align === 'right')
-    ? `<w:ind${attr('w:firstLine', 0)}/>`
-    : p.kind === 'heading' ? '' : `<w:ind${attr('w:firstLine', twips(t.body.firstLineIndentMm))}/>`);
+// paragraph states zero outright. Every other paragraph takes the body indent the page set names. Five lines are set
+// apart: a numbered party (a hanging indent), the particulars of a party in the memo (under the name at the party's
+// left indent, with no first-line indent), a typed separator (the border is the line), a signature line (the place
+// and date stand at the margin) and a rule or heading (no indent to state).
+const paragraphIndent = (p: DocParagraph, ctx: Ctx): string => {
+  const firstLineZero = `<w:ind${attr('w:firstLine', 0)}/>`;
+  if (p.kind === 'heading') return '';
+  const partyPrefixOf = (p: DocParagraph): string =>
+    ctx.partyPrefix.get(p) ?? PARTY_LINE.exec(paragraphText(p))?.[1] ?? '';
+  if (ctx.party.has(p)) {
+    const width = partyIndentTwips(partyPrefixOf(p), ctx.t);
+    return width > 0 ? `<w:ind${attr('w:left', width)}${attr('w:hanging', width)}/>` : firstLineZero;
+  }
+  const owner = ctx.particulars.get(p);
+  if (owner !== undefined) {
+    const width = partyIndentTwips(partyPrefixOf(owner), ctx.t);
+    return width > 0 ? `<w:ind${attr('w:left', width)}${attr('w:firstLine', 0)}/>` : firstLineZero;
+  }
+  if (isRuleParagraph(p)) return '';
+  if (ctx.keep.lines.has(p) || ctx.keep.next.has(p)) return firstLineZero;
+  return p.align === 'center' || p.align === 'right'
+    ? firstLineZero
+    : `<w:ind${attr('w:firstLine', twips(ctx.t.body.firstLineIndentMm))}/>`;
+};
 
 // ---- keeping the signature block on one page ---------------------------------------------------------------
 // The signature block is the run of template lines a section ends with, after the last paragraph the matter wrote: the
@@ -200,17 +419,22 @@ function keepPlan(doc: CaseDocument): KeepPlan {
   return { lines, next, widow };
 }
 
-// pPr children in schema order: pStyle, keepNext, keepLines, pageBreakBefore, widowControl, spacing, ind, jc, sectPr.
-// The section break a section ends with lives in its last paragraph, so it is passed in here as that paragraph's sectPr.
+// pPr children in schema order: pStyle, keepNext, keepLines, pageBreakBefore, widowControl, pBdr, spacing, ind, jc,
+// sectPr. The section break a section ends with lives in its last paragraph, so it is passed in here as that
+// paragraph's sectPr.
 function paragraphXml(p: DocParagraph, ctx: Ctx, pageBreakBefore: boolean, sect: string = ''): string {
   const heading = p.kind === 'heading';
+  const rule = isRuleParagraph(p);
+  // The signature block is set single-spaced: its lines are signed, not spaced out like the body text.
+  const kept = ctx.keep.lines.has(p) || ctx.keep.next.has(p);
   const props = `<w:pStyle${attr('w:val', heading ? STYLE_HEADING : STYLE_BODY)}/>`
     + (p.keepWithNext || ctx.keep.next.has(p) ? '<w:keepNext/>' : '')
     + (ctx.keep.lines.has(p) ? '<w:keepLines/>' : '')
     + (pageBreakBefore ? '<w:pageBreakBefore/>' : '')
     + (ctx.keep.widow.has(p) ? '<w:widowControl/>' : '')
-    + bodySpacing(ctx.t)
-    + paragraphIndent(p, ctx.t)
+    + (rule ? RULE_BORDER : '')
+    + (kept ? SINGLE_SPACING : bodySpacing(ctx.t))
+    + paragraphIndent(p, ctx)
     + `<w:jc${attr('w:val', just(p.align))}/>`
     + sect;
 
@@ -220,14 +444,12 @@ function paragraphXml(p: DocParagraph, ctx: Ctx, pageBreakBefore: boolean, sect:
 
   let content = '';
   if (id !== null && bookmark !== null) content += bookmarkStart(bookmark, id);
-  if (p.label !== null && p.label !== '') content += textRun(labelText(p.label), false, false);
-  for (const run of p.runs) content += docRun(run, ctx.t);
+  // The underscores are the line: the border draws it, so no underscore text is printed under the border.
+  if (!rule && p.label !== null && p.label !== '') content += textRun(labelText(p.label), false, false);
+  if (!rule) for (const run of p.runs) content += docRun(run, ctx.t);
   if (id !== null) content += bookmarkEnd(id);
   return `<w:p><w:pPr>${props}</w:pPr>${content}</w:p>`;
 }
-
-// The label is literal text taken from the document model; nothing here numbers a paragraph.
-const labelText = (label: string): string => (/\s$/.test(label) ? label : `${label} `);
 
 function cellXml(cell: DocCell, align: BlockAlign, widthPct: number, ctx: Ctx): string {
   const value = cell.value;
@@ -262,6 +484,13 @@ function gridWidths(widthPct: readonly number[], textWidth: number): number[] {
   return widths;
 }
 
+// The lines around a table are a setting, and it is off until the lawyer confirms them: a template that names it turns
+// it on for every table it prints. The value is optional, so a template written before the choice opens unchanged and
+// prints the tables exactly as today.
+interface TableSettings { readonly borders?: boolean }
+const tableBordersOn = (t: CourtTemplateV1): boolean =>
+  (t as CourtTemplateV1 & { tables?: TableSettings }).tables?.borders === true;
+
 function tableXml(tbl: DocTable, ctx: Ctx): string {
   const widths = tbl.columns.map((column) => Math.round(column.widthPct * PCT_PER_WHOLE));
   const twipWidths = gridWidths(tbl.columns.map((column) => column.widthPct), ctx.textWidth);
@@ -277,7 +506,9 @@ function tableXml(tbl: DocTable, ctx: Ctx): string {
     }).join('');
     return `<w:tr>${rowProps}${cells}</w:tr>`;
   }).join('');
+  // tblBorders follows tblInd in the schema's order and comes before tblLayout.
   const tableProps = `<w:tblPr><w:tblW${attr('w:w', widths.reduce((sum, width) => sum + width, 0))} w:type="pct"/>`
+    + (tableBordersOn(ctx.t) ? TABLE_BORDERS : '')
     + '<w:tblLayout w:type="fixed"/></w:tblPr>';
 
   const bookmark = tbl.bookmark;
@@ -295,16 +526,17 @@ const isHeaderPlace = (place: PageNumberPlace): boolean => place.startsWith('hea
 const placeAlign = (place: PageNumberPlace): BlockAlign =>
   (place.endsWith('left') ? 'left' : place.endsWith('right') ? 'right' : 'center');
 
-// A header or footer line takes the body style's font and size, but no indent: the line stands at the margin, so it
-// states the zero the body style would otherwise bring in.
+// A header or footer line takes the page style: centred by default, at the margin, single-spaced and never justified.
+// The template's own alignment is stated direct where it is not the centre the style carries.
 function linesXml(lines: readonly string[], align: BlockAlign): string {
-  return lines.map((line) => `<w:p><w:pPr><w:ind${attr('w:firstLine', 0)}/><w:jc${attr('w:val', just(align))}/></w:pPr>`
-    + `${textRun(line, false, false)}</w:p>`).join('');
+  return lines.map((line) => `<w:p><w:pPr><w:pStyle${attr('w:val', STYLE_PAGE)}/>` +
+    `<w:jc${attr('w:val', just(align))}/></w:pPr>${textRun(line, false, false)}</w:p>`).join('');
 }
 
 function pageFieldXml(place: PageNumberPlace): string {
-  return `<w:p><w:pPr><w:ind${attr('w:firstLine', 0)}/><w:jc${attr('w:val', placeAlign(place))}/></w:pPr>`
-    + '<w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p>';
+  return `<w:p><w:pPr><w:pStyle${attr('w:val', STYLE_PAGE)}/>` +
+    `<w:jc${attr('w:val', placeAlign(place))}/></w:pPr>` +
+    '<w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p>';
 }
 
 function partXml(root: 'w:hdr' | 'w:ftr', content: string): string {
@@ -373,12 +605,15 @@ function stylesXml(t: CourtTemplateV1, language: DraftLanguageSettings | null): 
   const headingSize = halfPoints(t.headings.fontSizePt);
   const boldHeading = t.emphasis.bold.includes('heading');
   const italicHeading = t.emphasis.italic.includes('heading');
-  // The template's body font stays the Latin font. A Hindi draft sets the complex-script (Devanagari) font and the
-  // bidi language; with no settings, or English, both are what v1 wrote and the XML is byte for byte the same.
-  const script = styleFonts(language, font);
-  const fonts = `<w:rFonts${attr('w:ascii', script.ascii)}${attr('w:hAnsi', script.hAnsi)}` +
-    `${attr('w:cs', script.cs)}${attr('w:eastAsia', script.eastAsia)}/>`;
-  const langMark = script.bidiLang === null ? '' : `<w:lang${attr('w:bidi', script.bidiLang)}/>`;
+  // The template's body font stays the Latin font. A Hindi draft's complex-script font is set here as well; an
+  // English draft takes the shipped one too, so a Hindi name in an English file prints in a font that has the glyphs,
+  // and the bidi language marks the complex-script runs while the Latin text keeps its own font and size.
+  const script = language !== null && language.complexScriptFont !== ''
+    ? language.complexScriptFont : SHIPPED_COMPLEX_SCRIPT_FONT ?? font;
+  const fonts = `<w:rFonts${attr('w:ascii', font)}${attr('w:hAnsi', font)}` +
+    `${attr('w:cs', script)}${attr('w:eastAsia', font)}/>`;
+  // w:lang sits after w:szCs in the schema order; bidi only describes the complex-script runs.
+  const langMark = `<w:lang${attr('w:bidi', BIDI_LANGUAGE)}/>`;
   const onOff = (tag: 'w:b' | 'w:i', on: boolean): string => (on ? `<${tag}/>` : `<${tag} w:val="0"/>`);
   // rPr children in schema order: rFonts, b, i, color, sz, szCs, lang.
   const runProps = (size: number, bold: boolean, italic: boolean): string => `<w:rPr>${fonts}${onOff('w:b', bold)}`
@@ -399,12 +634,22 @@ function stylesXml(t: CourtTemplateV1, language: DraftLanguageSettings | null): 
     + `<w:ind${attr('w:firstLine', 0)}/>`
     + `<w:jc${attr('w:val', just(t.headings.align))}/></w:pPr>`
     + `${runProps(headingSize, boldHeading, italicHeading)}</w:style>`;
+  // A table cell is never spaced out like the body: it stays single-spaced with no space after it, whatever the page
+  // set asks for the body. This is what keeps a row of the index on one line.
   const cell = `<w:style${attr('w:type', 'paragraph')}${attr('w:styleId', STYLE_CELL)}>`
     + `<w:name${attr('w:val', STYLE_CELL)}/><w:basedOn${attr('w:val', STYLE_BODY)}/><w:pPr>`
-    + `<w:spacing${attr('w:after', 0)}${attr('w:line', TWIPS_PER_LINE)} w:lineRule="auto"/>`
+    + SINGLE_SPACING
     + `<w:ind${attr('w:firstLine', 0)}/></w:pPr>`
     + `${runProps(bodySize, false, false)}</w:style>`;
-  return `${XML_DECL}<w:styles xmlns:w="${W_NS}">${defaults}${body}${heading}${cell}</w:styles>`;
+  // The header, footer and page-number lines: the body font and size, centred, at the margin, single-spaced and not
+  // justified. A page set can still align a line left or right; the paragraph states that alignment itself.
+  const pageLine = `<w:style${attr('w:type', 'paragraph')}${attr('w:styleId', STYLE_PAGE)}>`
+    + `<w:name${attr('w:val', STYLE_PAGE)}/><w:basedOn${attr('w:val', STYLE_BODY)}/><w:pPr>`
+    + SINGLE_SPACING
+    + `<w:ind${attr('w:firstLine', 0)}/>`
+    + `<w:jc${attr('w:val', 'center')}/></w:pPr>`
+    + `${runProps(bodySize, false, false)}</w:style>`;
+  return `${XML_DECL}<w:styles xmlns:w="${W_NS}">${defaults}${body}${heading}${cell}${pageLine}</w:styles>`;
 }
 
 // Word asks "This document contains fields that may refer to other files. Do you want to update the fields?" whenever
@@ -424,6 +669,10 @@ function contentTypesXml(headers: readonly string[], footers: readonly string[],
     `<Override PartName="/word/document.xml" ContentType="${CT_MAIN}"/>`,
     `<Override PartName="/word/styles.xml" ContentType="${CT_STYLES}"/>`,
     `<Override PartName="/word/settings.xml" ContentType="${CT_SETTINGS}"/>`,
+    // Every file carries its two document-properties parts: the title, the language and the time in core.xml, and the
+    // application part with no person or model named in it.
+    `<Override PartName="/docProps/core.xml" ContentType="${CT_CORE}"/>`,
+    `<Override PartName="/docProps/app.xml" ContentType="${CT_APP}"/>`,
   ];
   for (const name of headers) overrides.push(`<Override PartName="/word/${name}" ContentType="${CT_HEADER}"/>`);
   for (const name of footers) overrides.push(`<Override PartName="/word/${name}" ContentType="${CT_FOOTER}"/>`);
@@ -436,13 +685,40 @@ function contentTypesXml(headers: readonly string[], footers: readonly string[],
 }
 
 function rootRelsXml(custom: boolean): string {
-  // The package's own relationships: the main document, and the custom properties when the file carries any.
+  // The package's own relationships: the main document, the two document-properties parts, and the custom properties
+  // when the file carries any.
   const customRel = custom
-    ? `<Relationship Id="rId2" Type="${DOC_REL}/custom-properties" Target="docProps/custom.xml"/>`
+    ? `<Relationship Id="rId4" Type="${DOC_REL}/custom-properties" Target="docProps/custom.xml"/>`
     : '';
   return `${XML_DECL}<Relationships xmlns="${PKG_REL_NS}">`
-    + `<Relationship Id="rId1" Type="${DOC_REL}/officeDocument" Target="word/document.xml"/>${customRel}`
+    + `<Relationship Id="rId1" Type="${DOC_REL}/officeDocument" Target="word/document.xml"/>`
+    + `<Relationship Id="rId2" Type="${CORE_REL}" Target="docProps/core.xml"/>`
+    + `<Relationship Id="rId3" Type="${APP_REL}" Target="docProps/app.xml"/>${customRel}`
     + '</Relationships>';
+}
+
+// docProps/core.xml: the title is the type of document and nothing else (never a party or a draft title the advocate
+// typed), the language is the file's own, and created and modified are the time the file was built. The author stays
+// empty: no person's name and no model's name is written here or anywhere else in the package.
+function corePropsXml(doc: CaseDocument, language: DraftLanguageSettings | null): string {
+  const title = definitionFor(doc.document)?.title ?? doc.document;
+  const lang = language !== null && language.language === 'hi' ? 'hi-IN' : 'en-IN';
+  const time = escapeXml(doc.builtAt);
+  return `${XML_DECL}<cp:coreProperties xmlns:cp="${CORE_NS}" xmlns:dc="${DC_NS}" xmlns:dcterms="${DCTERMS_NS}"`
+    + ` xmlns:xsi="${XSI_NS}">`
+    + `<dc:title>${escapeXml(title)}</dc:title><dc:creator></dc:creator><dc:language>${lang}</dc:language>`
+    + `<dcterms:created xsi:type="dcterms:W3CDTF">${time}</dcterms:created>`
+    + `<dcterms:modified xsi:type="dcterms:W3CDTF">${time}</dcterms:modified>`
+    + '</cp:coreProperties>';
+}
+
+// docProps/app.xml: the application that wrote the file, and no model or person. Word opens a file without this part,
+// but it is the part the desktop's properties dialog reads, so it is written with the settings every Word file has.
+function appPropsXml(): string {
+  return `${XML_DECL}<Properties xmlns="${APP_NS}" xmlns:vt="${VT_NS}">`
+    + '<Application>Arzi</Application><DocSecurity>0</DocSecurity><ScaleCrop>false</ScaleCrop>'
+    + '<LinksUpToDate>false</LinksUpToDate><SharedDoc>false</SharedDoc>'
+    + '<HyperlinksChanged>false</HyperlinksChanged><AppVersion>1.0</AppVersion></Properties>';
 }
 
 // docProps/custom.xml, in the shape OPC and ECMA-376 give it: one property per confirmation, from pid 2 (pid 1 is
@@ -464,7 +740,12 @@ function documentRelsXml(rels: readonly Rel[]): string {
   return `${XML_DECL}<Relationships xmlns="${PKG_REL_NS}">${rows}</Relationships>`;
 }
 
-/** The parts writer with optional draft-language settings. With none, or 'en', the output is what v1 wrote. */
+/**
+ * The parts writer with optional draft-language settings. With none, or with 'en', the core language is en-IN and
+ * the parts are as written today; the styles always mark the bidi language and carry a complex-script font, the
+ * shipped one when the setting names none, so the output is not the first version's. A 'hi' setting writes hi-IN
+ * there and may name its own complex-script font.
+ */
 export type BuildDocxPartsWithLanguageFn = (
   doc: CaseDocument, t: CourtTemplateV1, language?: DraftLanguageSettings | null) => DocxParts;
 
@@ -479,7 +760,10 @@ function buildDocxPartsFor(doc: CaseDocument, t: CourtTemplateV1,
   }
   const spec = paperSpec(doc, t);
   const textWidth = spec === null ? 0 : twips(spec.widthMm) - twips(t.margins.leftMm) - twips(t.margins.rightMm);
-  const ctx: Ctx = { t, bookmarks: placed, textWidth, keep: keepPlan(doc), nextBookmarkId: 1 };
+  const memo = classifyMemoParties(doc);
+  const ctx: Ctx = { t, bookmarks: placed, textWidth, keep: keepPlan(doc),
+    party: partyParagraphs(doc, memo), partyPrefix: memo.prefixes, particulars: partyParticulars(memo),
+    nextBookmarkId: 1 };
 
   // The index part, wherever it stands: a run of sections the document marks as the index. A template can ask that its
   // pages carry no page number, and Word prints a run of pages without a number only by making that run a section of
@@ -607,6 +891,8 @@ function buildDocxPartsFor(doc: CaseDocument, t: CourtTemplateV1,
   parts.set('word/styles.xml', stylesXml(t, language));
   parts.set('word/settings.xml', settingsXml());
   parts.set('word/_rels/document.xml.rels', documentRelsXml(rels));
+  parts.set('docProps/core.xml', corePropsXml(doc, language));
+  parts.set('docProps/app.xml', appPropsXml());
   if (headerPart) parts.set('word/header1.xml', headerPartXml(t));
   if (footerPart) parts.set('word/footer1.xml', footerPartXml(t));
   // The index pages' own parts, when the template's flag needed them.

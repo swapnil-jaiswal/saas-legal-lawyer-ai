@@ -15,6 +15,7 @@ import type { ComponentType } from 'react';
 import type { CitationCheckPanelProps } from '../../contract';
 import type { SupportControls } from './supportControls';
 import type { CitationCheck, ConfirmationState } from '@arzi/core/citations';
+import { withRowContext } from '@arzi/core/checks';
 
 const modPath = './CitationCheckPanel';
 const { CitationCheckPanel } = (await import(/* @vite-ignore */ modPath)) as {
@@ -140,5 +141,38 @@ describe('CitationCheckPanel', () => {
       passageText: () => null, hasLocatableText: () => false });
     expect(item().getAllByText(/could not be read in this session/i).length).toBeGreaterThan(0);
     expect(item().queryByText(/passage not available/i)).not.toBeInTheDocument();
+  });
+
+  // ---- FX3: a definite finding blocks; a doubt stays confirmable -------------
+
+  it('turns Confirm off with a plain reason when the quotation differs, and hides an old confirmation', () => {
+    setup({ checks: [{ ...check, quotation: 'differs' }], status: () => 'found_details_differ' }, [[key, 'current']]);
+    expect(item().getByRole('button', { name: 'Confirm' })).toBeDisabled();
+    expect(item().queryByText('Confirmed')).not.toBeInTheDocument();
+    expect(item().getByText(/before you can confirm/i)).toBeInTheDocument();
+  });
+
+  it('says a wrong quotation does not match the judgment, names the citation and says what to do', () => {
+    const citation = '(2031) 4 INV 7';
+    const decorated = withRowContext({ ...check, quotation: 'differs' }, { citation, details: [] });
+    setup({ checks: [decorated], status: () => 'found_details_differ' });
+    expect(item().getByText(`The quotation does not match the judgment ${citation}. Correct the quotation or remove it.`))
+      .toBeInTheDocument();
+    expect(item().getByText('Overall: The quotation does not match the judgment')).toBeInTheDocument();
+  });
+
+  it('names each differing detail with what was typed and what the judgment has', () => {
+    const decorated = withRowContext({ ...check, identity: 'details_differ', differingFields: ['citation'] }, {
+      citation: '', details: [{ field: 'citation', typed: '(2031) 9 INV 999', found: '(2031) 4 INV 7' }],
+    });
+    setup({ checks: [decorated], status: () => 'found_details_differ' });
+    expect(item().getByText('Citation differs. You typed (2031) 9 INV 999. The judgment has (2031) 4 INV 7.'))
+      .toBeInTheDocument();
+  });
+
+  it('keeps a doubt that could not be checked confirmable', async () => {
+    const p = setup({ checks: [{ ...check, quotation: 'not_checked' }] });
+    await userEvent.click(item().getByRole('button', { name: 'Confirm' }));
+    expect(p.onConfirm).toHaveBeenCalledWith(key);
   });
 });

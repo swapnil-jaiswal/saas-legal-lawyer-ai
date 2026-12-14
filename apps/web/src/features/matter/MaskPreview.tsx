@@ -9,6 +9,7 @@ import type { MaskPreviewProps } from '../../contract';
 import type { MaskPreview as MaskPreviewData, VisibleNamePart } from '@arzi/core/masking';
 import type { HideProblem } from '@arzi/core/hiddenWords';
 import { useT } from '../../i18n/language';
+import { CheckedTick, useChecked } from './CheckedTick';
 
 /** The register as the notice reads it: which party a word belongs to, by name. */
 export type NamedParty = Pick<Party, 'id' | 'name' | 'aliases'>;
@@ -21,7 +22,7 @@ export interface HideNamePartProps {
 }
 
 /** A warning names the kind of number, never the digits themselves. Each kind is one whole sentence in the catalogue. */
-const warningKeys: Record<MaskPreviewData['warnings'][number], string> = {
+export const warningKeys: Record<MaskPreviewData['warnings'][number], string> = {
   phone: 'masking.warning.phone',
   aadhaar_like: 'masking.warning.aadhaar_like',
 };
@@ -300,7 +301,9 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps> = ({
   const stale = (staleFor !== null && (staleFor.preview === preview || staleFor.signature === signature))
     || changedOn === preview;
   const leaks = preview.unmaskedHits.length > 0;
-  const blocked = stale || leaks;
+  const checked = useChecked((visibleParts?.length ?? 0) + preview.warnings.length === 0 ? null
+    : JSON.stringify([signature, visibleParts ?? []]));
+  const blocked = stale || leaks || checked.waits;
 
   const handleAddName = (name: string): void => {
     setStaleFor({ preview, signature });
@@ -499,6 +502,8 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps> = ({
           </ul>
         </section>
       ) : null}
+
+      <CheckedTick state={checked} t={t} />
 
       <div style={styles.actions}>
         <button

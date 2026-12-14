@@ -12,6 +12,7 @@ const JAN = '2030-01'
 const FEB = '2030-02'
 const M1 = '3f2b8c1e-5d4a-4c7b-9e1f-0a2b3c4d5e6f'
 const M2 = '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d'
+const M3 = '1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f'
 const BAD_AMOUNTS: unknown[] = [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 53, '5', null]
 
 const limits: Limits = {
@@ -22,6 +23,7 @@ const limits: Limits = {
   followUpWarnRemaining: 2,
   modelSpendCeilingMicroUsd: 1_000_000,
   ikSpendCapMicroUsdPerAccount: 2_000_000,
+  ikSpendCapMicroUsdTotal: 10_000_000,
 }
 
 const draft = (matterId: string, maxCostMicroUsd = 100_000): UsageNeed => ({ kind: 'draft', matterId, maxCostMicroUsd })
@@ -54,7 +56,8 @@ function memoryLedger() {
       run({ op: 'claim', account, month, need, limits: l, reservationId: id() }),
     claimIk: (account: string, month: string, microUsd: number, l: Limits = limits) =>
       run({ op: 'claimIk', account, month, microUsd, limits: l, reservationId: id() }),
-    settle: (reservation: Reservation, actualMicroUsd: number) => run({ op: 'settle', reservation, actualMicroUsd }),
+    settle: (reservation: Reservation, actualMicroUsd: number, failed?: 'failed') =>
+      run({ op: 'settle', reservation, actualMicroUsd, failed }),
     release: (reservation: Reservation) => run({ op: 'release', reservation }),
     totalSpend: (month: string) => run({ op: 'totalSpend', month }),
   }
@@ -73,27 +76,58 @@ describe('ledger state logic', () => {
     expect(l.totalSpend(JAN)).toBe(0)
   })
 
-  it('claim counts the unit and reserves the money', () => {
+  it('claim holds a place and reserves the money; the draft counts only once an answer came back', () => {
     const l = memoryLedger()
     const r = l.claim(A, JAN, draft(M1, 250_000))
     expect(r.ok).toBe(true)
     if (!r.ok) return
     expect(r.countsNew).toBe(true)
     expect(r.reservation).toMatchObject({ kind: 'model', account: A, month: JAN, microUsd: 250_000 })
-    expect(r.record.draftMatterIds).toEqual([M1])
-    expect(l.getUsage(A, JAN).draftMatterIds).toEqual([M1])
+    // Nothing is counted yet: the meter must not show a draft that has not answered.
+    expect(r.record.draftMatterIds).toEqual([])
+    expect(l.getUsage(A, JAN).draftMatterIds).toEqual([])
     expect(l.totalSpend(JAN)).toBe(250_000)
+    // The answer is what counts it, once, at the cost it turned out to be.
+    l.settle(r.reservation, 120_000)
+    expect(l.getUsage(A, JAN).draftMatterIds).toEqual([M1])
+    expect(l.totalSpend(JAN)).toBe(120_000)
   })
 
-  it('a matter already counted is allowed without a new unit, and reserves again', () => {
+  it("a failed call gives the place back and keeps the money: settle(res, actual, 'failed')", () => {
+    const l = memoryLedger()
+    const res = okReservation(l.claim(A, JAN, draft(M1, 250_000)))
+    expect(l.getUsage(A, JAN).draftMatterIds).toEqual([])
+    l.settle(res, 90_000, 'failed')
+    expect(l.getUsage(A, JAN).draftMatterIds).toEqual([])
+    expect(l.totalSpend(JAN)).toBe(90_000)
+    // The place is free again, so the eleventh draft is not refused by this one.
+    for (let i = 0; i < limits.draftsPerMonth; i++) okReservation(l.claim(A, JAN, draft('m-' + String(i), 0)))
+    expect(l.claim(A, JAN, draft(M2, 0))).toMatchObject({ ok: false, reason: 'quota_exceeded' })
+  })
+
+  it('a word a settle does not know is refused and changes nothing', () => {
+    const l = memoryLedger()
+    const res = okReservation(l.claim(A, JAN, draft(M1, 250_000)))
+    const before = l.snapshot()
+    expect(() => l.settle(res, 90_000, 'ok' as unknown as 'failed')).toThrow(RangeError)
+    expect(l.snapshot()).toBe(before)
+  })
+
+  it('a matter whose call is running takes no second place, and reserves again', () => {
     const l = memoryLedger()
     l.claim(A, JAN, draft(M1))
     const r = l.claim(A, JAN, draft(M1))
     expect(r.ok).toBe(true)
     if (!r.ok) return
     expect(r.countsNew).toBe(false)
-    expect(l.getUsage(A, JAN).draftMatterIds).toEqual([M1])
+    expect(l.getUsage(A, JAN).draftMatterIds).toEqual([])
     expect(l.totalSpend(JAN)).toBe(200_000)
+    // A counted matter is the same: a re-draft of it costs no new place either.
+    l.settle(r.reservation, 1_000)
+    expect(l.getUsage(A, JAN).draftMatterIds).toEqual([M1])
+    const again = l.claim(A, JAN, draft(M1, 10_000))
+    expect(again.ok).toBe(true)
+    if (again.ok) expect(again.countsNew).toBe(false)
   })
 
   it('summaryReview counts one each time', () => {
@@ -106,12 +140,18 @@ describe('ledger state logic', () => {
 
   it('quota refusal changes nothing', () => {
     const l = memoryLedger()
-    for (let i = 0; i < limits.draftsPerMonth; i++) l.claim(A, JAN, draft('m-' + String(i), 1_000))
+    const held = []
+    for (let i = 0; i < limits.draftsPerMonth; i++) held.push(okReservation(l.claim(A, JAN, draft('m-' + String(i), 1_000))))
+    // The tenth place is taken although only one draft has answered so far.
+    for (const res of held.slice(0, 1)) l.settle(res, 1_000)
+    expect(l.getUsage(A, JAN).draftMatterIds).toHaveLength(1)
     const before = l.snapshot()
     const r = l.claim(A, JAN, draft(M2, 1_000))
     expect(r).toMatchObject({ ok: false, reason: 'quota_exceeded' })
     expect(l.snapshot()).toBe(before)
-    expect(l.getUsage(A, JAN).draftMatterIds).toHaveLength(limits.draftsPerMonth)
+    // Ten running calls hold the allowance as surely as ten counted drafts.
+    expect(l.getUsage(A, JAN).draftMatterIds).toHaveLength(1)
+    expect(r.ok === false && r.record.draftMatterIds).toHaveLength(1)
   })
 
   it('ceiling refusal changes nothing, and the ceiling is global across accounts', () => {
@@ -158,26 +198,29 @@ describe('ledger state logic', () => {
     expect(l.claim(A, JAN, draft(M2, 0))).toMatchObject({ ok: false, reason: 'spend_ceiling_reached' })
   })
 
-  it('release gives back money at once and the matter only with its last claim', () => {
+  it('release gives back money and the place at once, and counts nothing', () => {
     const l = memoryLedger()
     const first = okReservation(l.claim(A, JAN, draft(M1, 100_000)))
     const later = okReservation(l.claim(A, JAN, draft(M1, 50_000)))
     l.release(later)
-    expect(l.getUsage(A, JAN).draftMatterIds).toEqual([M1])
+    expect(l.getUsage(A, JAN).draftMatterIds).toEqual([])
     expect(l.totalSpend(JAN)).toBe(100_000)
     l.release(first)
     expect(l.getUsage(A, JAN).draftMatterIds).toEqual([])
     expect(l.totalSpend(JAN)).toBe(0)
+    // Both places are free, so the allowance is whole again.
+    for (let i = 0; i < limits.draftsPerMonth; i++) okReservation(l.claim(A, JAN, draft('m-' + String(i), 0)))
+    expect(l.claim(A, JAN, draft(M2, 0))).toMatchObject({ ok: false, reason: 'quota_exceeded' })
   })
 
-  it('releasing the first of two overlapping claims for a matter keeps the matter counted', () => {
+  it('a counted matter stays counted when another call for it is released', () => {
     const l = memoryLedger()
     const first = okReservation(l.claim(A, JAN, draft(M1, 100_000)))
     const later = okReservation(l.claim(A, JAN, draft(M1, 50_000)))
     l.release(first)
-    expect(l.getUsage(A, JAN).draftMatterIds).toEqual([M1])
+    expect(l.getUsage(A, JAN).draftMatterIds).toEqual([])
     expect(l.totalSpend(JAN)).toBe(50_000)
-    l.settle(later, 40_000) // the later call produced text, so the matter must stay counted
+    l.settle(later, 40_000) // this call answered, so the matter counts now
     expect(l.getUsage(A, JAN).draftMatterIds).toEqual([M1])
     expect(l.totalSpend(JAN)).toBe(40_000)
     const third = okReservation(l.claim(A, JAN, draft(M1, 10_000)))
@@ -185,21 +228,22 @@ describe('ledger state logic', () => {
     expect(l.getUsage(A, JAN).draftMatterIds).toEqual([M1])
   })
 
-  it('the last release gives the matter back, whatever the order', () => {
+  it('a draft never settled is never counted, whatever the order of the releases', () => {
     const l = memoryLedger()
     const first = okReservation(l.claim(A, JAN, draft(M1, 100_000)))
     const later = okReservation(l.claim(A, JAN, draft(M1, 50_000)))
     l.release(first)
-    l.release(first) // a repeated release must not count as the second one
-    expect(l.getUsage(A, JAN).draftMatterIds).toEqual([M1])
+    l.release(first) // a repeated release must not give the second place back
+    expect(l.getUsage(A, JAN).draftMatterIds).toEqual([])
     l.release(later)
     expect(l.getUsage(A, JAN).draftMatterIds).toEqual([])
     expect(l.totalSpend(JAN)).toBe(0)
-    const again = l.claim(A, JAN, draft(M1))
-    expect(again.ok).toBe(true)
-    if (!again.ok) return
-    expect(again.countsNew).toBe(true)
-    expect(again.record.draftMatterIds).toEqual([M1])
+    // A success after a failure counts, and the same draft keeps its one count after it.
+    const again = okReservation(l.claim(A, JAN, draft(M1)))
+    l.settle(again, 0)
+    expect(l.getUsage(A, JAN).draftMatterIds).toEqual([M1])
+    const later2 = okReservation(l.claim(A, JAN, draft(M1)))
+    l.settle(later2, 0, 'failed')
     expect(l.getUsage(A, JAN).draftMatterIds).toEqual([M1])
   })
 
@@ -332,26 +376,29 @@ describe('ledger state logic', () => {
     expect(l.snapshot()).toBe(before)
   })
 
-  it('a claim never settled stays counted', () => {
+  it('a claim never settled keeps its money and its place, and counts no draft', () => {
     const l = memoryLedger()
     l.claim(A, JAN, draft(M1, 400_000))
     l.claim(B, FEB, draft(M2, 1_000))
-    expect(l.getUsage(A, JAN).draftMatterIds).toEqual([M1])
+    expect(l.getUsage(A, JAN).draftMatterIds).toEqual([])
     expect(l.totalSpend(JAN)).toBe(400_000)
+    // The place it holds still counts against the account's allowance.
+    for (let i = 0; i < limits.draftsPerMonth - 1; i++) okReservation(l.claim(A, JAN, draft('m-' + String(i), 0)))
+    expect(l.claim(A, JAN, draft(M3, 0))).toMatchObject({ ok: false, reason: 'quota_exceeded' })
   })
 
-  it('a claim made in one month and settled in the next lands in the first', () => {
+  it('a claim made in one month and settled in the next lands in the first, count and money', () => {
     const l = memoryLedger()
     const res = okReservation(l.claim(A, JAN, draft(M1, 100_000)))
-    l.claim(A, FEB, draft(M2, 10_000))
+    const feb = okReservation(l.claim(A, FEB, draft(M2, 10_000)))
     l.settle(res, 60_000)
     expect(l.totalSpend(JAN)).toBe(60_000)
     expect(l.totalSpend(FEB)).toBe(10_000)
-    const res2 = okReservation(l.claim(A, JAN, draft(M2, 100_000)))
-    l.claim(A, FEB, draft(M1, 10_000))
-    l.release(res2)
+    // January holds the draft January's call answered; February's own call has not answered yet.
     expect(l.getUsage(A, JAN).draftMatterIds).toEqual([M1])
-    expect(l.getUsage(A, FEB).draftMatterIds.sort()).toEqual([M1, M2].sort())
+    expect(l.getUsage(A, FEB).draftMatterIds).toEqual([])
+    l.settle(feb, 10_000)
+    expect(l.getUsage(A, FEB).draftMatterIds).toEqual([M2])
   })
 
   it('bad amounts are refused and change nothing', () => {
@@ -405,5 +452,175 @@ describe('ledger state logic', () => {
   it('read-only ops write nothing', () => {
     expect(applyLedgerOp(new Map(), { op: 'getUsage', account: A, month: JAN }).writes.size).toBe(0)
     expect(applyLedgerOp(new Map(), { op: 'totalSpend', month: JAN }).writes.size).toBe(0)
+  })
+})
+
+// ---------------------------------------------------------------------------------------------------------------
+// The owner's Indian Kanoon amount for ALL accounts together. The month's total is one record, `ikSpend:<month>`,
+// reserved plus settled, and a reservation is granted only when the account's own cap AND the total both hold.
+
+/** The same limits with the owner's whole amount set (or with the field left out for undefined). */
+const withTotal = (total: number | undefined): Limits => {
+  const next: Limits = { ...limits }
+  if (total === undefined) delete next.ikSpendCapMicroUsdTotal
+  else next.ikSpendCapMicroUsdTotal = total
+  return next
+}
+
+const ikTotal = (l: ReturnType<typeof memoryLedger>, month: string): unknown =>
+  l.data.get('ikSpend:' + month) === undefined ? undefined : JSON.parse(l.data.get('ikSpend:' + month) as string)
+
+describe('Indian Kanoon: one amount for all accounts together', () => {
+  it('two accounts whose spend together reaches the amount: the next reservation from either is refused', () => {
+    const l = memoryLedger()
+    const both = withTotal(10_000)
+    okReservation(l.claimIk(A, JAN, 6_000, both))
+    okReservation(l.claimIk(B, JAN, 4_000, both)) // exactly the owner's amount, across two accounts
+    const before = l.snapshot()
+    expect(l.claimIk(A, JAN, 1, both)).toMatchObject({ ok: false, reason: 'ik_cap_reached' })
+    expect(l.claimIk(B, JAN, 1, both)).toMatchObject({ ok: false, reason: 'ik_cap_reached' })
+    // The refusal answers with the account's record and writes nothing at all: no reservation, no money.
+    expect(l.getUsage(A, JAN).ikSpendMicroUsd).toBe(6_000)
+    expect(l.getUsage(B, JAN).ikSpendMicroUsd).toBe(4_000)
+    expect(ikTotal(l, JAN)).toBe(10_000)
+    expect(l.snapshot()).toBe(before)
+    // A free lookup costs nothing, so it is still granted: what is refused is money, not the question.
+    expect(l.claimIk(A, JAN, 0, both).ok).toBe(true)
+    expect(ikTotal(l, JAN)).toBe(10_000)
+  })
+
+  it('the account cap still holds on its own: an account below the total is refused at its own cap', () => {
+    const l = memoryLedger()
+    const caps = { ...withTotal(1_000_000), ikSpendCapMicroUsdPerAccount: 10_000 }
+    okReservation(l.claimIk(A, JAN, 9_000, caps))
+    expect(l.claimIk(A, JAN, 2_000, caps)).toMatchObject({ ok: false, reason: 'ik_cap_reached' })
+    expect(l.claimIk(B, JAN, 2_000, caps).ok).toBe(true) // another account has its own room
+    expect(ikTotal(l, JAN)).toBe(11_000)
+  })
+
+  it('settle lower, settle higher and release move the account and the month total by the same difference, once', () => {
+    const l = memoryLedger()
+    const both = withTotal(20_000)
+    const lower = okReservation(l.claimIk(A, JAN, 5_000, both))
+    const higher = okReservation(l.claimIk(B, JAN, 5_000, both))
+    expect(ikTotal(l, JAN)).toBe(10_000)
+    l.settle(lower, 2_000)
+    expect(l.getUsage(A, JAN).ikSpendMicroUsd).toBe(2_000)
+    expect(ikTotal(l, JAN)).toBe(7_000)
+    // Above the reservation: recorded in full, and the total follows the same difference.
+    l.settle(higher, 8_000)
+    expect(l.getUsage(B, JAN).ikSpendMicroUsd).toBe(8_000)
+    expect(ikTotal(l, JAN)).toBe(10_000)
+    expect(l.totalSpend(JAN)).toBe(0)
+
+    // A repeated settle, a settle after a release, a release after a settle and an expired id change nothing twice.
+    const before = l.snapshot()
+    l.settle(lower, 9_999)
+    l.settle(lower, 0)
+    l.release(lower)
+    l.release(higher)
+    l.settle(higher, 1)
+    const expired: Reservation = { id: 'res-expired', kind: 'ik', account: A, month: JAN, microUsd: 5_000 }
+    l.settle(expired, 5_000)
+    l.release(expired)
+    expect(l.snapshot()).toBe(before)
+    expect(ikTotal(l, JAN)).toBe(10_000)
+
+    const third = okReservation(l.claimIk(A, JAN, 1_000, both))
+    l.release(third)
+    expect(l.getUsage(A, JAN).ikSpendMicroUsd).toBe(2_000)
+    expect(ikTotal(l, JAN)).toBe(10_000) // A 2 000 and B 8 000: the release gave its own money back
+    l.release(third)
+    expect(ikTotal(l, JAN)).toBe(10_000)
+  })
+
+  it('the change of month starts a new total, and a claim of one month settled in the next lands in its own', () => {
+    const l = memoryLedger()
+    const both = withTotal(10_000)
+    const jan = okReservation(l.claimIk(A, JAN, 4_000, both))
+    expect(ikTotal(l, JAN)).toBe(4_000)
+    expect(ikTotal(l, FEB)).toBeUndefined()
+    expect(l.claimIk(A, FEB, 4_000, both).ok).toBe(true) // February has its own room
+    expect(ikTotal(l, FEB)).toBe(4_000)
+    l.settle(jan, 1_000)
+    expect(ikTotal(l, JAN)).toBe(1_000)
+    expect(ikTotal(l, FEB)).toBe(4_000)
+  })
+
+  it('old records without a total start from the spend they already carry, never from 0', () => {
+    const l = memoryLedger()
+    // A month written by the older build: the account's spend is stored, and there is no month total at all.
+    l.data.set('usage:' + JAN + ':' + A, JSON.stringify({
+      month: JAN, draftMatterIds: [], summaryReview: 0, ikSpendMicroUsd: 7_000, openClaims: {},
+    }))
+    expect(ikTotal(l, JAN)).toBeUndefined()
+    expect(l.claimIk(A, JAN, 4_000, withTotal(10_000))).toMatchObject({ ok: false, reason: 'ik_cap_reached' })
+    // The 7 000 already spent counts, so only 3 000 is left of the owner's 10 000.
+    okReservation(l.claimIk(A, JAN, 3_000, withTotal(10_000)))
+    expect(l.getUsage(A, JAN).ikSpendMicroUsd).toBe(10_000)
+    expect(ikTotal(l, JAN)).toBe(10_000)
+
+    // A stored total smaller than this account's own spend cannot be right and is read as this account's spend.
+    l.data.set('ikSpend:' + JAN, JSON.stringify(1))
+    expect(l.claimIk(A, JAN, 1, withTotal(10_000))).toMatchObject({ ok: false, reason: 'ik_cap_reached' })
+  })
+
+  it('a month with no spend starts the total at 0, and the older month keeps its own', () => {
+    const l = memoryLedger()
+    l.data.set('usage:' + JAN + ':' + B, JSON.stringify({
+      month: JAN, draftMatterIds: [], summaryReview: 0, ikSpendMicroUsd: 5_000, openClaims: {},
+    }))
+    okReservation(l.claimIk(A, FEB, 1_000, withTotal(10_000)))
+    expect(ikTotal(l, FEB)).toBe(1_000)
+    // January's older record was not touched by a February claim.
+    expect(l.getUsage(B, JAN).ikSpendMicroUsd).toBe(5_000)
+    expect(ikTotal(l, JAN)).toBeUndefined()
+  })
+
+  it('a total of 0, a total left out and a total of 1', () => {
+    const l = memoryLedger()
+    for (const amount of [0, 1, 1_000]) {
+      expect(l.claimIk(A, JAN, amount, withTotal(0))).toMatchObject({ ok: false, reason: 'ik_cap_reached' })
+      expect(l.claimIk(A, JAN, amount, withTotal(undefined))).toMatchObject({ ok: false, reason: 'ik_cap_reached' })
+    }
+    // Nothing was written by any of those refusals.
+    expect(l.getUsage(A, JAN).ikSpendMicroUsd).toBe(0)
+    expect(ikTotal(l, JAN)).toBeUndefined()
+
+    // A total of 1: a single micro-USD fits, a second does not, and a free lookup is still refused once it is spent.
+    const one = withTotal(1)
+    okReservation(l.claimIk(A, JAN, 1, one))
+    expect(l.claimIk(A, JAN, 1, one)).toMatchObject({ ok: false, reason: 'ik_cap_reached' })
+    expect(l.claimIk(B, JAN, 1, one)).toMatchObject({ ok: false, reason: 'ik_cap_reached' })
+    expect(ikTotal(l, JAN)).toBe(1)
+  })
+
+  it('the model ceiling and the Indian Kanoon total never touch each other', () => {
+    const l = memoryLedger()
+    const both = withTotal(10_000)
+    const model = okReservation(l.claim(A, JAN, draft(M1, 900_000)))
+    okReservation(l.claimIk(A, JAN, 9_000, both))
+    expect(l.totalSpend(JAN)).toBe(900_000) // lookups add nothing to model spend
+    expect(ikTotal(l, JAN)).toBe(9_000)
+    // The model's own money is not counted against the owner's lookup amount.
+    expect(l.claimIk(A, JAN, 1_000, both).ok).toBe(true)
+    expect(l.claimIk(A, JAN, 1, both).ok).toBe(false)
+    // And the model ceiling is still judged on model spend alone...
+    expect(l.claim(A, JAN, draft(M2, 100_001))).toMatchObject({ ok: false, reason: 'spend_ceiling_reached' })
+    l.settle(model, 0)
+    expect(l.totalSpend(JAN)).toBe(0)
+    expect(ikTotal(l, JAN)).toBe(10_000) // settling a model claim leaves the lookup total alone
+  })
+
+  it('a stored total that cannot be read is an error, never a fresh start', () => {
+    for (const bad of ['garbage', -1, 1.5, 2 ** 53, { n: 1 }, [], true]) {
+      const l = memoryLedger()
+      okReservation(l.claimIk(A, JAN, 1_000))
+      l.data.set('ikSpend:' + JAN, JSON.stringify(bad))
+      const before = l.snapshot()
+      expect(() => l.claimIk(A, JAN, 1, withTotal(10_000)), JSON.stringify(bad)).toThrow()
+      expect(() => l.settle({ id: 'res-1', kind: 'ik', account: A, month: JAN, microUsd: 1_000 }, 5)).toThrow()
+      expect(l.snapshot()).toBe(before)
+    }
   })
 })

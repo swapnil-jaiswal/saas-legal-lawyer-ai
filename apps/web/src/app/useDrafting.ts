@@ -20,13 +20,13 @@
 // advocate's words.
 import { useCallback, useRef, useState } from 'react';
 import type { IsoDateTime } from '@arzi/core/types';
-import type { MatterBodyV1, ModelSectionId } from '@arzi/core/matter';
+import type { LeftOutReason, MatterBodyV1, ModelSectionId } from '@arzi/core/matter';
 import type { ModelRequest, PromptAuthority } from '@arzi/core/api';
 import type { CourtTemplate } from '@arzi/core/template';
 import type { DocDraftRequest, DocReviseRequest } from '@arzi/core/apiNext';
 import { V1_DOC_TYPES } from '@arzi/core/apiNext';
 import type { DocTypeDefinition, DocTypeId, SectionKey } from '@arzi/core/doctype';
-import { definitionFor } from '@arzi/core/buildDocument';
+import { definitionFor, sectionRequiresFacts } from '@arzi/core/buildDocument';
 import { withDateFacts } from '@arzi/core/dateFacts';
 import { revisionInForce, toPromptMatter } from '@arzi/core/sections';
 import { useT } from '../i18n/language';
@@ -41,9 +41,17 @@ import type {
   RunExtract,
   RunSection,
 } from '../contract';
+// N5: a failed call is told in the advocate's words, from its code, never in the relay's own English.
+import { relayFault } from '@arzi/core/relayFaults';
+import type { RelayFault } from '@arzi/core/relayFaults';
 import { extractDelta, withExtractAnswer, withSectionAnswer } from '../drafting/answerDelta';
 
 const SECTION_FAILED = 'workspace.msg.section_failed';
+// runSection reports an answer cut at the output limit as invalid_output with its own sentence: the screen tells it
+// apart from an answer it could not read, and shows the cut-off words with the Try again button.
+const CUT_OFF_MESSAGE = /stopped before its end|was cut off/i;
+const sectionFaultCode = (code: string, message: string): string =>
+  code === 'invalid_output' && CUT_OFF_MESSAGE.test(message) ? 'truncated' : code;
 // The request builder refuses a sworn section while a paragraph it swears to has no basis. The press says so.
 const BASIS_MISSING = 'workspace.msg.basis_missing';
 const EXTRACT_FAILED = 'workspace.msg.facts_not_read';
@@ -56,7 +64,43 @@ const WAIT_FOR_SECTION = 'workspace.msg.wait_for_section';
 // What came of a finished call, said in plain words: a reader who cannot see the panel that changed is told.
 const SECTION_DRAFTED = 'workspace.msg.section_drafted';
 const SECTION_DRAFTED_STALE = 'workspace.msg.section_drafted_stale';
+const SECTION_DRAFTED_CITATION_ONE = 'workspace.msg.section_drafted_citation_one';
+const SECTION_DRAFTED_CITATION_MANY = 'workspace.msg.section_drafted_citation_many';
+const SECTION_DRAFTED_STALE_CITATION_ONE = 'workspace.msg.section_drafted_stale_citation_one';
+const SECTION_DRAFTED_STALE_CITATION_MANY = 'workspace.msg.section_drafted_stale_citation_many';
 const SECTION_NOTHING_NEW = 'workspace.msg.section_nothing_new';
+const CONFIRM_FACT_FIRST = 'workspace.msg.confirm_fact_first';
+// Why every paragraph of an answer was left out, read off the questions the answer brought so the Sections screen
+// can say the same reason the Questions tab holds.
+const LEFT_OUT_PHRASES: readonly { code: LeftOutReason; phrase: string; word: string }[] = [
+  { code: 'no_fact', phrase: 'It gave no fact to stand on.', word: 'workspace.msg.left_out.no_fact' },
+  { code: 'unknown_fact', phrase: 'It relied on a fact that is not confirmed in this matter.', word: 'workspace.msg.left_out.unknown_fact' },
+  { code: 'unsupported_date', phrase: 'It gave a date that its facts do not carry.', word: 'workspace.msg.left_out.unsupported_date' },
+  { code: 'unsupported_amount', phrase: 'It gave an amount that its facts do not carry.', word: 'workspace.msg.left_out.unsupported_amount' },
+  { code: 'unknown_token', phrase: 'It used a placeholder that this matter does not define.', word: 'workspace.msg.left_out.unknown_token' },
+  { code: 'citation_not_listed', phrase: 'A citation was removed because it is not on the authorities list:', word: 'workspace.msg.left_out.citation_not_listed' },
+  { code: 'citation_marker', phrase: 'A citation marker was removed because it could not be checked:', word: 'workspace.msg.left_out.citation_marker' },
+];
+
+const leftOutKeys = (sent: MatterBodyV1, answer: MatterBodyV1): string[] => {
+  const known = new Set(sent.questions.map((question) => question.id));
+  const keys: string[] = [];
+  for (const question of answer.questions) {
+    if (known.has(question.id)) continue;
+    if (question.origin !== 'grounding' && question.origin !== 'citation') continue;
+    // The code the leaving-out place wrote decides the reason; an old question without one is read by its words.
+    const hit = (question.leftOutReason === undefined ? undefined
+      : LEFT_OUT_PHRASES.find((entry) => entry.code === question.leftOutReason))
+      ?? LEFT_OUT_PHRASES.find((entry) => question.text.includes(entry.phrase));
+    if (hit !== undefined && !keys.includes(hit.word)) keys.push(hit.word);
+  }
+  return keys;
+};
+
+const citationsTakenOut = (sent: MatterBodyV1, answer: MatterBodyV1): number => {
+  const known = new Set(sent.questions.map((question) => question.id));
+  return answer.questions.filter((question) => !known.has(question.id) && question.origin === 'citation').length;
+};
 const TRY_AGAIN_SENTENCE = 'workspace.msg.try_again';
 const TRY_GENERATE_SENTENCE = 'workspace.msg.try_generate';
 const QUESTION_ADDED_ONE = 'workspace.msg.question_added_one';
@@ -195,10 +239,21 @@ export interface Drafting {
   busyReason: string | null;
   error: string | null;
   /**
+   * A call the relay refused, in the advocate's words: what happened, that the text is safe, whether it counted and
+   * what to do now. Null when the last failure was raised by the browser or nothing failed.
+   */
+  fault: RelayFault | null;
+  /** Makes the last preview again, so the advocate can press Confirm and send once more. Sends nothing by itself. */
+  retryFault(): void;
+  /**
    * What the last finished call brought, in plain words, from the answer itself; null until one finishes and
    * cleared by the next action, so a stale result is never read as the newest one.
    */
   status: string | null;
+  /** The tab the last result points at, when one is offered beside the status line. */
+  statusTab: 'entry' | 'questions' | null;
+  /** 'sections': the line belongs to the Sections tab and is not shown on the Questions and Export tabs. */
+  statusSurface: 'sections' | 'any';
   /** The body waiting for "Confirm and send", else null. */
   preview: SendPreview | null;
   /** True when the matter, or the instruction the preview was made from, changed after the preview was built. */
@@ -310,7 +365,19 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   const [busy, setBusy] = useState<ModelSectionId | null>(null);
   const [extracting, setExtracting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // N5: the relay's refusal in the advocate's words. It is cleared by the next action that can replace it.
+  const [fault, setFault] = useState<RelayFault | null>(null);
+  // The last action, so Try again can make that same preview once more. It never sends: Confirm is still a press.
+  const lastPress = useRef<null | { kind: 'preview'; sectionId: ModelSectionId; instruction: string | null }
+    | { kind: 'extract' }>(null);
   const [status, setStatus] = useState<string | null>(null);
+  const [statusTab, setStatusTab] = useState<'entry' | 'questions' | null>(null);
+  const [statusSurface, setStatusSurface] = useState<'sections' | 'any'>('any');
+  const clearStatus = useCallback((): void => {
+    setStatus(null);
+    setStatusTab(null);
+    setStatusSurface('any');
+  }, []);
   const [preview, setPreview] = useState<SendPreview | null>(null);
   // True when the body was built again at Confirm and said something else: a passage moved or was withheld, so this
   // preview is out of date even though the matter itself did not move. A new preview clears it.
@@ -348,10 +415,22 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
 
   const showPreview = useCallback((sectionId: ModelSectionId, instruction: string | null): void => {
     // A new action: the result of the last one is no longer what the advocate is waiting for.
-    setStatus(null);
+    clearStatus();
+    setFault(null);
+    lastPress.current = { kind: 'preview', sectionId, instruction };
     // A fresh body, built from the matter and the passages as they are now.
     setPreviewStale(false);
     const basedOn = latest.current;
+    // A section its type marks as needing a fact cannot be drafted while the matter holds no confirmed fact: no
+    // preview is built and no request can go out. A section that needs none stays possible.
+    const typeOfDraft = chosenDocType ?? basedOn.docTypeId;
+    const definition = definitionFor(typeOfDraft ?? 'petition');
+    if (sectionRequiresFacts(typeOfDraft ?? 'petition', sectionId)
+      && !withDateFacts(basedOn, definition).facts.some((fact) => fact.status === 'confirmed')) {
+      setPreview(null);
+      setError(t(CONFIRM_FACT_FIRST));
+      return;
+    }
     const map = core.buildMaskMapFromParties(basedOn.parties);
     if (map.entries.every((entry) => entry.hidden === true)) {
       setError(t(NO_REGISTER));
@@ -376,7 +455,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     setError(null);
     setPreview({ sectionId, instruction, json: built.body.json, body: built.body, basedOn,
       omitted: omittedReasons(basedOn, passageText, passageState) });
-  }, [core, deps, requestOf, passageText, passageState, t]);
+  }, [core, deps, requestOf, passageText, passageState, t, clearStatus, chosenDocType]);
 
   const generate = useCallback((sectionId: ModelSectionId): void => showPreview(sectionId, null), [showPreview]);
 
@@ -403,11 +482,11 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     setPreview(null);
     setPreviewStale(false);
     setError(null);
-    setStatus(null);
-  }, []);
+    clearStatus();
+  }, [clearStatus]);
 
   const confirmSend = useCallback(async (): Promise<void> => {
-    setStatus(null);
+    clearStatus();
     const sending = preview;
     if (sending === null) return;
     // One call at a time, and never a silent press: the advocate is told which call is in the way.
@@ -508,15 +587,34 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       if (stopped()) return;
       const last = calls.at(-1) ?? null;
       const added = last?.added === true;
+      const removedCitations = citationsTakenOut(sending.basedOn, answer);
+      const leftOut = leftOutKeys(sending.basedOn, answer);
       if (where === 'gone') {
         setStatus(t(ANSWER_GONE));
       } else if (where === 'copy') {
         setStatus(t(ANSWER_TO_COPY));
       } else {
         // The status is read off what was really written: an answer with the words of a stored revision adds nothing.
-        setStatus(added
-          ? (last?.stale === true ? t(SECTION_DRAFTED_STALE) : t(SECTION_DRAFTED))
-          : nothingNew(last?.questions ?? 0, sending.instruction !== null, t));
+        setStatusSurface('sections');
+        if (added) {
+          const count = removedCitations;
+          const text = count === 0
+            ? t(last?.stale === true ? SECTION_DRAFTED_STALE : SECTION_DRAFTED)
+            : last?.stale === true
+              ? t(count === 1 ? SECTION_DRAFTED_STALE_CITATION_ONE : SECTION_DRAFTED_STALE_CITATION_MANY,
+                { count })
+              : t(count === 1 ? SECTION_DRAFTED_CITATION_ONE : SECTION_DRAFTED_CITATION_MANY, { count });
+          setStatus(text);
+          setStatusTab(count > 0 ? 'questions' : null);
+        } else if (leftOut.length > 0) {
+          // Every paragraph was left out: say the reason that stands on the Questions tab, instead of only that
+          // nothing new came back.
+          setStatus(leftOut.map((key) => t(key)).join(' '));
+          setStatusTab('questions');
+        } else {
+          setStatus(nothingNew(last?.questions ?? 0, sending.instruction !== null, t));
+          setStatusTab(null);
+        }
       }
       // A sent revision leaves the box empty, because those words have been used. Words typed meanwhile are the
       // advocate's next instruction and are never cleared from under them.
@@ -525,18 +623,22 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
           ? { ...held, [sending.sectionId]: '' } : held));
       }
     } else if (!stopped()) {
-      setError(result.message === '' ? t(SECTION_FAILED) : result.message);
+      // N5: the code decides the words, and the relay's own message is never shown. A section cut at the output limit
+      // is told in its own words, with the Try again button.
+      setFault(relayFault('model', sectionFaultCode(result.code, result.message)));
     }
   }, [preview, previewStale, runSectionFn, matterId, template, passageText, depsOf, deps, core, editLine, lineOf,
-    refreshMe, stopped, instructionMoved, requestOf, chosenDocType, t]);
+    refreshMe, stopped, instructionMoved, requestOf, chosenDocType, t, clearStatus]);
 
   const extract = useCallback(async (): Promise<void> => {
-    setStatus(null);
+    clearStatus();
     // The other way round: while a section is being drafted, the facts are not read, and the press says why.
     if (running.current) {
       setError(extractingRef.current ? t(WAIT_FOR_EXTRACTION) : t(WAIT_FOR_SECTION));
       return;
     }
+    lastPress.current = { kind: 'extract' };
+    setFault(null);
     running.current = true;
     extractingRef.current = true;
     setExtracting(true);
@@ -572,14 +674,32 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       else if (where === 'copy') setStatus(t(ANSWER_TO_COPY));
       else setStatus(extractStatus(sent, answer, t));
     } else {
-      setError(result.message === '' ? t(EXTRACT_FAILED) : result.message);
+      // N5: a refused extraction is told from its code, in the advocate's words.
+      if (!stopped()) setFault(relayFault('model', result.code));
     }
-  }, [runExtractFn, matterId, depsOf, editLine, lineOf, refreshMe, stopped, t]);
+  }, [runExtractFn, matterId, depsOf, editLine, lineOf, refreshMe, stopped, t, clearStatus]);
 
-  const clearError = useCallback((): void => setError(null), []);
+  // Try again: the same preview is made once more, from the matter as it now stands. Nothing is sent here, so the
+  // paid call waits for the advocate's own press of Confirm and send.
+  const retryFault = useCallback((): void => {
+    const last = lastPress.current;
+    setFault(null);
+    if (last === null) return;
+    if (last.kind === 'extract') {
+      void extract();
+      return;
+    }
+    showPreview(last.sectionId, last.instruction);
+  }, [extract, showPreview]);
+
+  const clearError = useCallback((): void => {
+    setError(null);
+    setFault(null);
+  }, []);
 
   return {
-    busy, extracting, busyReason: extracting ? t(WAIT_FOR_EXTRACTION) : null, error, status, preview,
+    busy, extracting, busyReason: extracting ? t(WAIT_FOR_EXTRACTION) : null, error, fault, retryFault, status,
+    statusTab, statusSurface, preview,
     previewOutOfDate: preview !== null
       && (previewStale || matter !== preview.basedOn || instructionMoved(preview.sectionId, preview.instruction)),
     instructions,

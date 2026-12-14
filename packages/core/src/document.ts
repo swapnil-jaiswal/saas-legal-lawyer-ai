@@ -8,7 +8,10 @@ import type { DocumentId, SectionId } from './matter';
 export interface DocRun { text: string; use: EmphasisUse | null; bold: boolean; italic: boolean }
   // bold/italic are true only when the template allows them for `use`; the writer re-checks and drops the rest
 export interface DocParagraph { kind: 'paragraph' | 'heading'; id: string; label: string | null; runs: readonly DocRun[];
-  align: BlockAlign; keepWithNext: boolean; bookmark: string | null }   // label: from numbering, e.g. "4." or "A."
+  align: BlockAlign; keepWithNext: boolean; bookmark: string | null;   // label: from numbering, e.g. "4." or "A."
+  // In the memo of parties a numbered party line or the particulars under it; absent on a document built before roles,
+  // which the writer then reads by the numbers in the sequence.
+  role?: 'party' | 'particulars' }
 export type DocCellValue = { text: string } | { pageRef: string };       // pageRef: a bookmark name, rendered as a PAGEREF field
 export interface DocCell { value: DocCellValue; bold: boolean }
 export interface DocTable { kind: 'table'; id: string; columns: readonly { label: string; widthPct: number; align: BlockAlign }[];

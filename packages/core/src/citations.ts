@@ -503,8 +503,13 @@ export const normalizeCitation = (c: string): string => {
 // For comparing only: neither capitals nor the dots of an abbreviation make another citation, so SCC OnLine and SCC
 // ONLINE are one reporter and so are A.I.R., A. I. R. and AIR, or All. and All. Letters are joined across a space only
 // where every one of them stands apart, so M.P. D.B. stays two words.
+//
+// THE key every reader compares citations with: stripUnlisted and resolveAuthorities here, the export gate, and the
+// workspace hook that matches a plain citation to the advocate's list and groups the citations it hands the gate. It
+// is exported so those readers cannot drift into two keys again (a self-check once covered a citation Indian Kanoon
+// had not found under its other spelling).
 const DOTTED_LETTERS = /(?<![A-Z.])(?:(?:[A-Z]\.){1,6}[A-Z]|(?:[A-Z]\.\s){1,6}[A-Z])(?![A-Z])\.?/g
-const citationKey = (c: string): string => normalizeCitation(plainDigits(c)).replace(/[a-z]/g, (letter) => letter.toUpperCase())
+export const citationKey = (c: string): string => normalizeCitation(plainDigits(c)).replace(/[a-z]/g, (letter) => letter.toUpperCase())
   .replace(DOTTED_LETTERS, (letters) => letters.replace(/[.\s]/g, '')).replace(/(?<=[A-Z])\./g, '')
 
 // removed: unlisted citations replaced by [citation removed]. unmarked: listed citations left standing in plain text,

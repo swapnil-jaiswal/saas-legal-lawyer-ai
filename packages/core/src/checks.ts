@@ -2,14 +2,16 @@
 // Pure: no I/O, no clock. `now` arrives as a parameter. Every function here may see masked text, so it never
 // assumes a name is absent.
 import type {
-  CitationCheck, CiteOccurrence, ConfirmationState, DownloadGate,
+  CitationCheck, CiteOccurrence, ConfirmationState, DownloadGate, QuotationCheck,
 } from './citations';
+import type { IkDocMeta } from './api';
 import type {
   CiteOccurrencesFn, ConfirmationStateFn, ContextTextFn, DownloadGateFn, IdentityFromMetaFn, OverallStatusFn,
   PropositionForFn, Sha256HexFn,
 } from './signatures';
 import { CITE_MARKER_SOURCE } from './citations';
-import { sentenceSpanForMarker } from './quotation';
+import { normalizeForQuote, sentenceSpanForMarker } from './quotation';
+import type { QuotationComparison } from './quotation';
 
 const DIFFERING_FIELDS = ['title', 'citation', 'court', 'date'] as const;
 type DifferingField = (typeof DIFFERING_FIELDS)[number];
@@ -35,12 +37,75 @@ export const identityFromMeta: IdentityFromMetaFn = (claimed, result, _now) => {
   const foundCitations = meta.citations.map(fieldKey);
   const differs: Partial<Record<DifferingField, true>> = {};
   if (!sameField(claimed.title, meta.title)) differs.title = true;
-  // The claimed citation must be one of the document's citations; a missing or unknown one differs.
-  if (wanted === '' || !foundCitations.includes(wanted)) differs.citation = true;
+  // An empty citation is a detail that is not known yet, never a difference: a search hit carries none and a lookup
+  // by id fills it. A citation the advocate has, and which is not among the document's citations, still differs.
+  if (wanted !== '' && !foundCitations.includes(wanted)) differs.citation = true;
   if (!sameField(claimed.court, meta.court)) differs.court = true;
   if (!sameField(claimed.date, meta.date)) differs.date = true;
   const differingFields = DIFFERING_FIELDS.filter((f) => differs[f] === true);
   return { identity: differingFields.length === 0 ? 'found' : 'details_differ', differingFields: [...differingFields] };
+};
+
+export interface DifferingDetail {
+  field: DifferingField
+  typed: string
+  found: string
+}
+
+const detailText = (value: string | null | undefined): string => (value ?? '').trim();
+
+/** What the advocate has and what the lookup found for each differing detail, as plain values for the screen. */
+export const differingDetailValues = (
+  claimed: Pick<{ title: string; citation: string; court: string; date: string | null }, DifferingField>,
+  meta: Pick<IkDocMeta, 'title' | 'court' | 'date' | 'citations'>,
+  fields: readonly DifferingField[],
+): DifferingDetail[] => DIFFERING_FIELDS.filter((field) => fields.includes(field)).map((field) => ({
+  field,
+  typed: detailText(claimed[field]),
+  found: field === 'citation'
+    ? meta.citations.map(detailText).filter((value) => value !== '').join('; ')
+    : detailText(meta[field]),
+}));
+
+// A row may carry the citation text and the typed and found values of its differing details, put there by the hook
+// that read them. Extra fields, like quotationDoubtKey, so the stored contract type stays unchanged.
+const CITATION_TEXT_KEY = 'displayCitation';
+const DIFFERING_DETAILS_KEY = 'differingDetails';
+
+export const withRowContext = (check: CitationCheck,
+  context: { citation: string; details: readonly DifferingDetail[] }): CitationCheck => {
+  const copy = { ...check } as CitationCheck & Record<string, unknown>;
+  if (context.citation.trim() !== '') copy[CITATION_TEXT_KEY] = context.citation.trim();
+  else delete copy[CITATION_TEXT_KEY];
+  if (context.details.length > 0) {
+    copy[DIFFERING_DETAILS_KEY] = context.details.map((detail) => ({ ...detail }));
+  } else {
+    delete copy[DIFFERING_DETAILS_KEY];
+  }
+  return copy;
+};
+
+/** The citation this row's quotation mismatch is about, when the caller placed one on the row. */
+export const checkCitationOf = (check: unknown): string => {
+  if (typeof check !== 'object' || check === null) return '';
+  const value = (check as Record<string, unknown>)[CITATION_TEXT_KEY];
+  return typeof value === 'string' ? value : '';
+};
+
+/** The typed and found values of the details that differ on this row, when the caller placed them there. */
+export const differingDetailsOf = (check: unknown): readonly DifferingDetail[] => {
+  if (typeof check !== 'object' || check === null) return [];
+  const raw = (check as Record<string, unknown>)[DIFFERING_DETAILS_KEY];
+  if (!Array.isArray(raw)) return [];
+  const out: DifferingDetail[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'object' || item === null) continue;
+    const entry = item as Record<string, unknown>;
+    if (typeof entry.field !== 'string' || !(DIFFERING_FIELDS as readonly string[]).includes(entry.field)) continue;
+    if (typeof entry.typed !== 'string' || typeof entry.found !== 'string') continue;
+    out.push({ field: entry.field as DifferingField, typed: entry.typed, found: entry.found });
+  }
+  return out;
 };
 
 // lookup_failed (identity, passage or support) > not_checked > not_found > unsupported > differing details > found.
@@ -115,6 +180,377 @@ export const sha256Hex: Sha256HexFn = async (text) => {
 export const contextText: ContextTextFn = (paragraphText) =>
   paragraphText.normalize('NFC').replace(/\s+/g, ' ').trim();
 
+
+// ---- Draft quotations, their sentence, and the last definite quotation finding --------------------------------
+// Every quotation mark style an advocate or a word processor writes: double and single, straight and curly, the low
+// curlys, Hindi typography's curly marks and guillemets. A single-quoted single word is a scare quote, not a passage
+// to compare, and an apostrophe inside a word is not a quote mark. A quotation that opens in one sentence and closes
+// in another is one quotation, taken whole.
+
+export interface DraftQuotation {
+  text: string
+  inner: string
+  start: number
+  end: number
+  words: number
+  single: boolean
+  /** An opening mark with no closing mark in this paragraph: it is never an exact quotation. */
+  unclosed?: boolean
+}
+
+type QuoteKind = 'double-straight' | 'double-curly' | 'double-low' | 'single-straight' | 'single-curly'
+  | 'single-low' | 'guillemet'
+
+const WORDISH = /[\p{L}\p{M}\p{N}]/u
+const isWordish = (char: string | undefined): boolean => char !== undefined && WORDISH.test(char)
+const hasLetterOrDigit = (value: string): boolean => /[\p{L}\p{N}]/u.test(value)
+const quoteWordCount = (value: string): number => value.split(/\s+/).filter((word) => word.length > 0).length
+
+const quoteKindAt = (text: string, i: number): QuoteKind | null => {
+  const char = text.charAt(i)
+  if (char === '"') return 'double-straight'
+  if (char === '\u201C') return 'double-curly'
+  if (char === '\u201E') return 'double-low'
+  if (char === '\u00AB') return 'guillemet'
+  if (char === "'") return isWordish(text.charAt(i - 1)) ? null : 'single-straight'
+  if (char === '\u2018') return 'single-curly'
+  if (char === '\u201A') return 'single-low'
+  return null
+}
+
+const closesQuote = (kind: QuoteKind, text: string, j: number): boolean => {
+  const char = text.charAt(j)
+  const singleBoundary = !isWordish(text.charAt(j + 1))
+  switch (kind) {
+    case 'double-straight': return char === '"' || char === '\u201D'
+    case 'double-curly': return char === '\u201D' || char === '"'
+    case 'double-low': return char === '\u201C' || char === '\u201D' || char === '"'
+    case 'guillemet': return char === '\u00BB'
+    case 'single-straight': return (char === "'" || char === '\u2019') && singleBoundary
+    case 'single-curly': return (char === '\u2019' || char === "'") && singleBoundary
+    case 'single-low': return (char === '\u2018' || char === '\u2019' || char === "'") && singleBoundary
+  }
+}
+
+const draftQuotations = (text: string): DraftQuotation[] => {
+  const spans: DraftQuotation[] = []
+  let i = 0
+  while (i < text.length) {
+    const kind = quoteKindAt(text, i)
+    if (kind === null) { i += 1; continue }
+    let close = -1
+    for (let j = i + 1; j < text.length; j += 1) {
+      if (closesQuote(kind, text, j)) { close = j; break }
+    }
+    const single = kind !== 'double-straight' && kind !== 'double-curly' && kind !== 'double-low' && kind !== 'guillemet'
+    if (close < 0) {
+      // An opening mark that never closes is a quotation too, and an unclosed quotation can never be exact.
+      const rest = text.slice(i + 1)
+      if (rest.trim() !== '' && hasLetterOrDigit(rest)) {
+        spans.push({ text: text.slice(i), inner: rest, start: i, end: text.length, words: quoteWordCount(rest),
+          single, unclosed: true })
+      }
+      break
+    }
+    const inner = text.slice(i + 1, close)
+    const words = quoteWordCount(inner)
+    // A scare-quoted single word is ordinary speech or a term of art, never a passage the draft relies on: no style
+    // of quotation mark turns one word into a quotation to compare.
+    if (inner.trim() !== '' && hasLetterOrDigit(inner) && words >= 2) {
+      spans.push({ text: text.slice(i, close + 1), inner, start: i, end: close + 1, words, single, unclosed: false })
+    }
+    i = close + 1
+  }
+  return spans
+}
+
+// Sentence stops as quotation.ts reads them, plus the Devanagari danda and double danda that end a Hindi sentence.
+const QUOTE_STOPS = /[.!?\u0964\u0965]/u
+const QUOTE_SHORT_FORMS: ReadonlySet<string> = new Set(['v', 'vs', 'no', 'nos', 'dr', 'mr', 'mrs', 'ms', 'smt', 'sri',
+  'shri', 'km', 'hon', 'adv', 'st', 'sh', 'art', 'arts', 'sec', 'secs', 'cl', 'cls', 'para', 'paras', 'pg', 'pp', 'vol',
+  'ed', 'ors', 'anr', 'ltd', 'pvt', 'co', 'corp', 'govt', 'dept', 'dt', 'rs', 'ref', 'annex', 'ex', 'viz', 'cf', 'crl',
+  'cr', 'civ', 'misc', 'appl', 'supp', 'i.e', 'e.g', 'r/w', 'u/s', 'm/s', 'jan', 'feb', 'mar', 'apr', 'jun', 'jul',
+  'aug', 'sep', 'sept', 'oct', 'nov', 'dec', 'etc', 'addl', 'asstt', 'dy', 'jt', 'sr', 'jr', 'secy', 'commr', 'distt',
+  'cri', 'ltr', 'regd', 'retd', 'approx', 'pet', 'applt', 'resp', 'sub', 'ch', 'fig', 'col', 'lt', 'maj', 'capt', 'prof', 'er',
+  'deptt', 'messrs', 'suptd', 'insp', 'spl', 'ct', 'ld', 'advo', 'honble'])
+
+// What may follow a quotation's closing mark and end the sentence around it: a capital letter, a number, or after a
+// citation marker any Hindi word but a joining one (Devanagari has no capitals). All else leaves the sentence going on:
+// a small letter, a comma, semicolon, dash or bracket, another quotation, a citation marker. In doubt it goes on, so
+// that no quotation is left out of the comparison.
+const QUOTE_CONTINUATION_WORD = /^(?:और|तथा|एवं|व|अथवा|या|किन्तु|किंतु|परन्तु|परंतु|लेकिन|जबकि|\u092c\u0932\u094d\u0915\u093f|\u0905\u092a\u093f\u0924\u0941|\u092f\u093e\u0928\u0940|\u0905\u0930\u094d\u0925\u093e\u0924\u094d|\u0905\u0930\u094d\u0925\u093e\u0924|\u0924\u0924\u094d\u092a\u0936\u094d\u091a\u093e\u0924|\u0915\u094d\u092f\u094b\u0902\u0915\u093f|\u0905\u0924\u0903|\u0938\u093e\u0925|\u092e\u0917\u0930|\u091c\u094b|\u091c\u093f\u0938\u092e\u0947\u0902|\u0924\u093e\u0915\u093f)(?![\p{L}\p{M}])/u
+const CITE_MARKER_AT = new RegExp('^' + CITE_MARKER_SOURCE)
+
+const quoteContinuesAfter = (text: string, from: number, afterMarker = false): boolean => {
+  let at = from
+  while (at < text.length && /[\s\u200b-\u200d\u2060]/u.test(text.charAt(at))) at += 1
+  if (at >= text.length) return true
+  // A quotation behind a quotation goes on with the sentence, unless the one before has its own citation and this one
+  // opens with a capital letter: "... is void." [citation] "The order was passed", the High Court said.
+  // Without a citation of its own it is a loose quotation then: a doubt, never a finding against the one before.
+  if (quoteKindAt(text, at) !== null) return !(afterMarker && /^[^\p{L}\p{N}]{1,3}\p{Lu}/u.test(text.slice(at, at + 6)))
+  const rest = text.slice(at, at + 400).replace(/[\u200c\u200d]/g, '')
+  const marker = CITE_MARKER_AT.exec(rest)
+  if (marker !== null) return quoteContinuesAfter(text, at + marker[0].length, true)
+  if (/^[\p{Lu}\p{N}]/u.test(rest)) return false
+  if (afterMarker && /^\p{Lo}/u.test(rest)) return QUOTE_CONTINUATION_WORD.test(rest)
+  return true
+}
+
+const stopInsideQuotation = (spans: readonly DraftQuotation[], i: number): DraftQuotation | null => {
+  let found: DraftQuotation | null = null
+  for (const span of spans) {
+    const contentEnd = span.unclosed === true ? span.end : span.end - 1
+    if (span.start < i && i < contentEnd) {
+      if (found === null || span.end > found.end) found = span
+    }
+  }
+  return found
+}
+
+const quoteEndsSentence = (text: string, i: number, spans: readonly DraftQuotation[]): boolean => {
+  const char = text.charAt(i)
+  if (!QUOTE_STOPS.test(char)) return false
+  if (char === '.') {
+    if (/[\p{L}\p{N}]/u.test(text.charAt(i + 1))) return false
+    let from = i
+    while (from > 0 && i - from < 12 && /[\p{L}\p{M}./]/u.test(text.charAt(from - 1))) from -= 1
+    const word = text.slice(from, i)
+    // "C.A.", "Crl.A.", "w.e.f.", "Addl.": a dotted word whose every part is a letter or a short form is no stop.
+    const parts = word.split('.')
+    if (/^\p{Lu}$/u.test(word) || QUOTE_SHORT_FORMS.has(word.toLowerCase())) return false
+    if (parts.length > 1 && parts.every((part) => /^\p{L}$/u.test(part) || QUOTE_SHORT_FORMS.has(part.toLowerCase()))) return false
+  }
+  const containing = stopInsideQuotation(spans, i)
+  if (containing === null) return true
+  // A stop inside a quotation never ends the sentence around it when the quotation goes on or the sentence does.
+  const contentEnd = containing.unclosed === true ? containing.end : containing.end - 1
+  if (/[^\s]/u.test(text.slice(i + 1, contentEnd))) return false
+  return !quoteContinuesAfter(text, containing.end)
+}
+
+const lastStopBefore = (stops: readonly number[], value: number): number => {
+  let low = 0
+  let high = stops.length - 1
+  let found = -1
+  while (low <= high) {
+    const middle = (low + high) >>> 1
+    if ((stops[middle] as number) < value) { found = middle; low = middle + 1 } else high = middle - 1
+  }
+  return found < 0 ? -1 : (stops[found] as number)
+}
+
+const firstStopFrom = (stops: readonly number[], value: number): number => {
+  let low = 0
+  let high = stops.length
+  while (low < high) {
+    const middle = (low + high) >>> 1
+    if ((stops[middle] as number) < value) low = middle + 1
+    else high = middle
+  }
+  return low < stops.length ? (stops[low] as number) : -1
+}
+
+export interface DraftQuotationIndex {
+  spans: readonly DraftQuotation[]
+  /** The sentence a marker at `at` belongs to: a marker after the stop with only spaces or other markers between
+   *  belongs to the sentence that stops there; a marker after a line break or at the start belongs to the next. */
+  sentenceFor(at: number): { from: number; to: number }
+}
+
+/** One pass over a paragraph: its quotations and the sentence boundaries a citation marker is read against. */
+export const indexDraftQuotations = (text: string): DraftQuotationIndex => {
+  // The quotation spans are worked out first: a sentence stop is read against them, so a stop inside a quotation
+  // that goes on (a small letter, conjunction, comma, another quotation mark or a citation marker follows) is
+  // never taken for the end of the sentence around it.
+  const spans = draftQuotations(text)
+  const stops: number[] = []
+  for (let i = 0; i < text.length; i += 1) {
+    if (quoteEndsSentence(text, i, spans)) stops.push(i)
+  }
+  const stopSet = new Set(stops)
+  const markerEndToStart = new Map<number, number>()
+  const markerPattern = new RegExp(CITE_MARKER_SOURCE, 'g')
+  for (let hit = markerPattern.exec(text); hit !== null; hit = markerPattern.exec(text)) {
+    if (hit[0].length === 0) { markerPattern.lastIndex += 1; continue }
+    markerEndToStart.set(hit.index + hit[0].length, hit.index)
+  }
+  const sentenceFor = (at: number): { from: number; to: number } => {
+    const position = Math.max(0, Math.min(at, text.length))
+    let pos = position
+    for (;;) {
+      let before = pos
+      // The spaces quotation.ts skips, and no others: the sentence compared is the sentence the panel shows.
+      while (before > 0 && /[ \t]/.test(text.charAt(before - 1))) before -= 1
+      const earlier = markerEndToStart.get(before)
+      if (earlier !== undefined) { pos = earlier; continue }
+      let probe = before - 1
+      while (probe > 0 && /["'\u2018\u2019\u201A\u201B\u201C\u201D\u201E\u201F\u00AB\u00BB]/.test(text.charAt(probe))) probe -= 1
+      if (probe >= 0 && stopSet.has(probe)) {
+        return { from: lastStopBefore(stops, probe) + 1, to: probe + 1 }
+      }
+      break
+    }
+    const previous = lastStopBefore(stops, position)
+    const next = firstStopFrom(stops, position)
+    return { from: previous + 1, to: next < 0 ? text.length : next + 1 }
+  }
+  return { spans, sentenceFor }
+}
+
+/** Every quotation of the sentence the marker belongs to. A quotation over two sentences overlaps it and is kept; one
+ *  that ended with the sentence before reaches in with its closing mark alone and belongs to that sentence. */
+export const quotationCandidates = (index: DraftQuotationIndex, markerStart: number): DraftQuotation[] => {
+  const { from, to } = index.sentenceFor(markerStart)
+  return index.spans.filter((span) => span.end > from && span.start < to
+    && (span.start >= from || hasLetterOrDigit(span.text.slice(from - span.start))))
+}
+
+/** The quotations of the paragraph that stand in no cited sentence, for the one marker that answers for them: the next
+ *  one after the quotation, or else the last one before it. Where a sentence ends is read from punctuation and can be
+ *  read wrongly, so such a quotation is never passed over in silence: one that is not in the passage is a doubt.
+ *  Pass only markers whose judgment is in the register: another marker has no row to show the doubt on. */
+export const looseQuotations = (index: DraftQuotationIndex, markers: readonly CiteOccurrence[],
+  self: CiteOccurrence): DraftQuotation[] => {
+  const here = markers.filter((marker) => marker.paragraphId === self.paragraphId).sort((a, b) => a.start - b.start)
+  if (here.length === 0) return []
+  const covered = new Set<DraftQuotation>()
+  for (const marker of here) for (const span of quotationCandidates(index, marker.start)) covered.add(span)
+  return index.spans.filter((span) => {
+    if (covered.has(span)) return false
+    const answers = here.find((marker) => marker.start >= span.end) ?? here[here.length - 1]
+    return answers !== undefined && answers.key === self.key
+  })
+}
+
+/** True when another citation marker of a different source stands in the same sentence as this one. */
+export const otherSourceBeside = (index: DraftQuotationIndex, markers: readonly CiteOccurrence[],
+  self: CiteOccurrence): boolean => {
+  const mine = index.sentenceFor(self.start)
+  const mineSource = `${self.authorityId}#${self.passageId}`
+  for (const other of markers) {
+    if (other.key === self.key || other.paragraphId !== self.paragraphId) continue
+    if (`${other.authorityId}#${other.passageId}` === mineSource) continue
+    const theirs = index.sentenceFor(other.start)
+    if (mine.from < theirs.to && theirs.from < mine.to) return true
+  }
+  return false
+}
+
+export interface QuotationVerdict {
+  quotation: QuotationCheck
+  firstDifferenceAt: number | null
+  doubt: boolean
+  failed: DraftQuotation[]
+}
+
+/** Compares every candidate quotation with the passage. A difference beside another source in the sentence is a
+ *  doubt the advocate must confirm, never an exact result and never a definite finding. */
+export const evaluateQuotations = (
+  candidates: readonly DraftQuotation[], passageText: string, otherSource: boolean,
+  compare: (quote: string, source: string) => QuotationComparison, loose: readonly DraftQuotation[] = [],
+): QuotationVerdict => {
+  const unsure = loose.filter((quote) => quote.unclosed === true || !compare(quote.inner, passageText).exact)
+  if (candidates.length === 0) {
+    return unsure.length > 0 ? { quotation: 'not_checked', firstDifferenceAt: null, doubt: true, failed: unsure }
+      : { quotation: 'not_applicable', firstDifferenceAt: null, doubt: false, failed: [] }
+  }
+  const failed: DraftQuotation[] = []
+  let firstDifferenceAt: number | null = null
+  for (const candidate of candidates) {
+    if (candidate.unclosed === true) {
+      failed.push(candidate)
+      if (firstDifferenceAt === null) firstDifferenceAt = 0
+      continue
+    }
+    const compared = compare(candidate.inner, passageText)
+    if (!compared.exact) {
+      failed.push(candidate)
+      if (firstDifferenceAt === null) firstDifferenceAt = compared.firstDifferenceAt
+    }
+  }
+  if (failed.length === 0) {
+    return unsure.length > 0 ? { quotation: 'not_checked', firstDifferenceAt: null, doubt: true, failed: unsure }
+      : { quotation: 'exact', firstDifferenceAt: null, doubt: false, failed: [] }
+  }
+  if (otherSource) return { quotation: 'not_checked', firstDifferenceAt: null, doubt: true, failed }
+  return { quotation: 'differs', firstDifferenceAt, doubt: false, failed }
+}
+
+export const quotationDoubtKey = 'quotationDoubt'
+/** True on a row whose quotation belongs to no single source of the sentence: a doubt, not a definite finding. */
+export const quotationDoubtOf = (check: unknown): boolean =>
+  typeof check === 'object' && check !== null && (check as Record<string, unknown>)[quotationDoubtKey] === true
+
+/** The canonical text of one quotation's words, used only to match a stored finding to the same quotation. */
+export const canonicalQuotationText = (inner: string): string => normalizeForQuote(inner)
+
+// The last definite quotation finding travels in the draft body as an extension field, the way pageSettings and
+// 'pdf-filing' do: parseMatterBody keeps a key it does not name, and the body goes to the backup and back. Only the
+// passage id, the authority id, the digest of the quoted words and the place they differ are kept, never judgment text.
+export const QUOTATION_FINDINGS_KEY = 'citationQuotationFindings'
+
+export interface QuotationFindingRecord {
+  authorityId: string
+  passageId: string
+  quotationHash: string
+  firstDifferenceAt: number | null
+}
+
+const HASH64 = /^[0-9a-f]{64}$/
+const MAX_STORED_FINDINGS = 1000
+
+export const readQuotationFindings = (body: unknown): QuotationFindingRecord[] => {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) return []
+  const raw = (body as Record<string, unknown>)[QUOTATION_FINDINGS_KEY]
+  if (!Array.isArray(raw)) return []
+  const kept: QuotationFindingRecord[] = []
+  const seen = new Set<string>()
+  for (const item of raw) {
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) continue
+    const entry = item as Record<string, unknown>
+    const authorityId = entry.authorityId
+    const passageId = entry.passageId
+    const quotationHash = entry.quotationHash
+    const first = entry.firstDifferenceAt
+    if (typeof authorityId !== 'string' || authorityId.trim() === '' || authorityId.length > 1024) continue
+    if (typeof passageId !== 'string' || passageId.trim() === '' || passageId.length > 1024) continue
+    if (typeof quotationHash !== 'string' || !HASH64.test(quotationHash)) continue
+    if (!(first === null || (typeof first === 'number' && Number.isSafeInteger(first) && first >= 0))) continue
+    const key = `${authorityId}\u0000${passageId}\u0000${quotationHash}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    kept.push({ authorityId, passageId, quotationHash, firstDifferenceAt: first })
+    if (kept.length >= MAX_STORED_FINDINGS) break
+  }
+  return kept
+}
+
+const orderedFindings = (findings: readonly QuotationFindingRecord[]): QuotationFindingRecord[] => {
+  const seen = new Set<string>()
+  const unique: QuotationFindingRecord[] = []
+  for (const finding of findings) {
+    const key = `${finding.authorityId}\u0000${finding.passageId}\u0000${finding.quotationHash}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    unique.push({ ...finding })
+  }
+  return unique.sort((a, b) => a.authorityId.localeCompare(b.authorityId) || a.passageId.localeCompare(b.passageId)
+    || a.quotationHash.localeCompare(b.quotationHash))
+}
+
+export const sameQuotationFindings = (a: readonly QuotationFindingRecord[], b: readonly QuotationFindingRecord[]): boolean =>
+  JSON.stringify(orderedFindings(a)) === JSON.stringify(orderedFindings(b))
+
+/** Writes the findings as the body's extension field, or removes it when none stands; the body is not mutated. */
+export const withQuotationFindings = <T extends object>(body: T, findings: readonly QuotationFindingRecord[]): T => {
+  const copy = { ...(body as Record<string, unknown>) }
+  const ordered = orderedFindings(findings)
+  if (ordered.length === 0) delete copy[QUOTATION_FINDINGS_KEY]
+  else copy[QUOTATION_FINDINGS_KEY] = ordered
+  return copy as T
+}
+
 // A confirmation is current while every id (including ikDocId) and all three hashes still match. There is no
 // session or time expiry: age alone never lapses a confirmation.
 export const confirmationState: ConfirmationStateFn = (confirmation, current) => {
@@ -141,16 +577,22 @@ export const downloadGate: DownloadGateFn = (checks, states, unlistedRemaining, 
   return { allowed: blocking.length === 0 && unlistedRemaining === 0, blocking, unlisted: unlistedRemaining };
 };
 
+// A definite finding is a fact about the citation itself, never a doubt: the passage is not there, the
+// words differ, the judgment is missing or its details differ. No confirmation of any age can cover it.
+export const definiteFinding = (check: CitationCheck): boolean =>
+  check.identity === 'not_found' || check.identity === 'details_differ'
+  || check.quotation === 'differs' || check.passageStatus === 'not_found' || check.passageStatus === 'changed';
+
 function blockReason(check: CitationCheck | undefined, state: ConfirmationState | undefined): DownloadGate['blocking'][number]['reason'] | null {
-  if (check === undefined || check.identity === 'not_checked' || state === undefined || state === 'missing') return 'missing';
+  if (check === undefined || check.identity === 'not_checked') return 'missing';
+  // A definite finding blocks before any confirmation is read: a stored confirmation never opens the gate over it.
+  if (check.identity === 'not_found' || check.passageStatus === 'not_found') return 'not_found';
+  if (check.passageStatus === 'changed') return 'lapsed';
+  if (check.identity === 'details_differ' || check.quotation === 'differs') return 'not_found';
+  if (state === undefined || state === 'missing') return 'missing';
   if (state === 'lapsed') return 'lapsed';
-  if (check.identity === 'not_found') return 'not_found';
   if (check.identity === 'lookup_failed' || check.passageStatus === 'lookup_failed') return 'lookup_failed';
-  // The confirmed passage can no longer be located in the judgment: block it as not_found and wait for a fresh
-  // confirmation of a passage that can be read.
-  if (check.passageStatus === 'not_found') return 'not_found';
   // The confirmed passage no longer matches its stored digest: the confirmation lapses and the download waits for a
   // fresh confirmation, whatever state the caller passed in.
-  if (check.passageStatus === 'changed') return 'lapsed';
   return null;
 }

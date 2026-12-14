@@ -138,7 +138,7 @@ for (const width of [375, 1280]) {
   });
 }
 
-test('a 502 from the relay shows Lookup failed, never Not found', async ({ page }) => {
+test('a 502 from the relay says the answer could not be used, never Not found', async ({ page }) => {
   await fakeGoogleAndRelay(page, () => ({ status: 502, json: { error: { code: 'upstream_error', message: 'generic', retryable: true } } }));
   await page.goto('/');
   await signIn(page);
@@ -147,6 +147,8 @@ test('a 502 from the relay shows Lookup failed, never Not found', async ({ page 
   await page.getByRole('tab', { name: 'Authorities' }).click();
   await page.getByLabel('Search Indian Kanoon').fill('dismissal without notice');
   await page.getByRole('button', { name: 'Search' }).click();
-  await expect(page.getByText(/Lookup failed/).first()).toBeVisible();
+  // N5: a refused search is told in the words of its code (upstream_error reads as a bad answer), never in the
+  // relay's own English and never as a judgment that was not found.
+  await expect(page.getByText(/The answer that came back could not be used/).first()).toBeVisible();
   await expect(page.getByText('Not found')).toHaveCount(0);
 });

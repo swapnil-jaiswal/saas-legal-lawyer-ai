@@ -1,0 +1,196 @@
+// The advocate's own words in one paragraph, through the card that shows it (piece N1). What must hold: the box
+// holds the draft's stored text, marks and real names intact, never the rendered form the card reads; Save sends
+// exactly the words typed and nothing else; Cancel and Escape change nothing; blank words are refused on the screen;
+// one step of undo appears after a save and sends back the words and the mark it replaced; and a model draft asks
+// before it replaces the advocate's own words.
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { SectionDraft, SectionSpec } from '@arzi/core/matter';
+import type { SectionsScreenProps } from '../../contract';
+import { SectionsScreen } from './SectionsScreen';
+import type { SectionsScreenEditProps } from './SectionsScreen';
+
+const at = '2026-02-01T10:00:00.000Z';
+const STORED = 'Zorvan Quillfeather was dismissed as held {{cite:au1#p1}}, see {{para:g2}}.';
+
+const spec = (id: SectionSpec['id'], title: string): SectionSpec =>
+  ({ id, document: 'petition', title, source: 'model', requiresFacts: false, contextFrom: [] });
+const catalogue = [spec('grounds', 'Grounds'), spec('affidavit', 'Affidavit')];
+
+const grounds = (over: Partial<SectionDraft> = {}): SectionDraft => ({
+  sectionId: 'grounds', status: 'approved', currentRev: 1, staleBecause: null,
+  revisions: [{ rev: 1, createdAt: at, instruction: null, model: null, promptVersion: null,
+    paragraphs: [{ id: 'g1', text: STORED, factIds: ['f1'], basis: null }] }],
+  ...over,
+});
+
+const affidavit: SectionDraft = { sectionId: 'affidavit', status: 'drafted', currentRev: 1, staleBecause: null,
+  revisions: [{ rev: 1, createdAt: at, instruction: null, model: null, promptVersion: null,
+    paragraphs: [{ id: 'a1', text: 'I am the petitioner.', factIds: [], basis: null }] }] };
+
+/** The screen as the workspace sends it: the rendered text differs from the stored text on purpose. */
+function setup(over: Partial<SectionsScreenProps & SectionsScreenEditProps> = {}) {
+  const props = {
+    catalogue, document: 'petition' as const, onDocument: vi.fn(), sections: { grounds: grounds(), affidavit },
+    labels: new Map([['g1', 'C']]), render: (text: string) => text
+      .replace('{{cite:au1#p1}}', '(2001) 1 INV 1')
+      .replace('{{para:g2}}', 'paragraph 4'),
+    baseParagraphs: () => [], busy: null as SectionSpec['id'] | null, error: null,
+    onGenerate: vi.fn(), onRevise: vi.fn(), onSelectRevision: vi.fn(), onApprove: vi.fn(),
+    onAnalyzeContradictions: vi.fn(), onSetBasis: vi.fn(), onEditParagraph: vi.fn(), onUndoParagraphEdit: vi.fn(),
+    ...over,
+  };
+  render(<SectionsScreen {...props} />);
+  return props;
+}
+
+const card = (name: string) => within(screen.getByRole('region', { name }));
+const box = () => screen.getByRole('textbox', { name: 'Paragraph text' }) as HTMLTextAreaElement;
+
+describe('editing a paragraph by hand', () => {
+  it('opens the box on the draft\'s stored words, with the marks and the real name still in them', async () => {
+    setup();
+    // The card reads the citation and the cross-reference as a reader would.
+    expect(card('Grounds').getByText(/\(2001\) 1 INV 1/)).toBeInTheDocument();
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Edit' }));
+    expect(box().value).toBe(STORED);
+    expect(box().value).toContain('{{cite:au1#p1}}');
+    expect(box().value).toContain('{{para:g2}}');
+    expect(box().value).toContain('Zorvan Quillfeather');
+  });
+
+  it('Save sends exactly the words typed, once, and closes the box', async () => {
+    const p = setup();
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Edit' }));
+    await userEvent.clear(box());
+    // fireEvent writes the braces as they are: userEvent would read {cite:...} as its own syntax.
+    fireEvent.change(box(), { target: { value: 'The dismissal stands as held {{cite:au1#p1}}.' } });
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Save' }));
+    expect(p.onEditParagraph).toHaveBeenCalledTimes(1);
+    expect(p.onEditParagraph).toHaveBeenCalledWith('grounds', 'g1', 'The dismissal stands as held {{cite:au1#p1}}.');
+    expect(screen.queryByRole('textbox', { name: 'Paragraph text' })).not.toBeInTheDocument();
+  });
+
+  it('saves with Ctrl and Enter, and leaves with Escape changing nothing', async () => {
+    const p = setup();
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Edit' }));
+    await userEvent.clear(box());
+    await userEvent.type(box(), 'Kept as I say.');
+    await userEvent.keyboard('{Control>}{Enter}{/Control}');
+    expect(p.onEditParagraph).toHaveBeenCalledWith('grounds', 'g1', 'Kept as I say.');
+
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Edit' }));
+    await userEvent.type(box(), 'And this is dropped.');
+    await userEvent.keyboard('{Escape}');
+    expect(p.onEditParagraph).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('textbox', { name: 'Paragraph text' })).not.toBeInTheDocument();
+  });
+
+  it('Cancel changes nothing, even with words typed', async () => {
+    const p = setup();
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Edit' }));
+    await userEvent.type(box(), 'Words that are abandoned.');
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Cancel' }));
+    expect(p.onEditParagraph).not.toHaveBeenCalled();
+    expect(card('Grounds').getByText(/\(2001\) 1 INV 1/)).toBeInTheDocument();
+  });
+
+  it('refuses blank words on the screen, so a paragraph is never emptied', async () => {
+    const p = setup();
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Edit' }));
+    await userEvent.clear(box());
+    await userEvent.type(box(), '   ');
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Save' }));
+    expect(p.onEditParagraph).not.toHaveBeenCalled();
+    expect(card('Grounds').getByRole('alert')).toHaveTextContent(/An empty paragraph cannot be saved/);
+    expect(box().value).toBe('   ');
+  });
+
+  it('writes nothing when the words are the ones already stored', async () => {
+    const p = setup();
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Edit' }));
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Save' }));
+    expect(p.onEditParagraph).not.toHaveBeenCalled();
+    expect(screen.queryByRole('textbox', { name: 'Paragraph text' })).not.toBeInTheDocument();
+  });
+
+  it('offers one step of undo after a save, holding the words and the mark it replaced', async () => {
+    const p = setup();
+    const edit = card('Grounds').getByRole('button', { name: 'Edit' });
+    await userEvent.click(edit);
+    await userEvent.clear(box());
+    await userEvent.type(box(), 'My own words.');
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Save' }));
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Undo' }));
+    expect(p.onUndoParagraphEdit).toHaveBeenCalledTimes(1);
+    expect(p.onUndoParagraphEdit).toHaveBeenCalledWith('grounds', 'g1',
+      { text: STORED, editedBy: undefined, editedAt: undefined });
+    // One step only: the undo is gone once it has been used.
+    expect(card('Grounds').queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
+  });
+});
+
+describe('the mark on the advocate\'s own words', () => {
+  it('is shown on the paragraph it belongs to, and on no other', () => {
+    setup({
+      sections: {
+        grounds: grounds({
+          revisions: [{ rev: 1, createdAt: at, instruction: null, model: null, promptVersion: null, paragraphs: [
+            { id: 'g1', text: 'Mine.', factIds: [], basis: null, editedBy: 'advocate', editedAt: at },
+            { id: 'g2', text: 'The model\'s.', factIds: [], basis: null },
+          ] }],
+        }),
+        affidavit,
+      },
+    });
+    const items = card('Grounds').getAllByRole('listitem');
+    expect(within(items[0]!).getByText('Edited by you')).toBeInTheDocument();
+    expect(within(items[1]!).queryByText('Edited by you')).not.toBeInTheDocument();
+  });
+});
+
+describe('a new draft by the model', () => {
+  const mine = () => grounds({
+    revisions: [{ rev: 1, createdAt: at, instruction: null, model: null, promptVersion: null,
+      paragraphs: [{ id: 'g1', text: 'My own words.', factIds: [], basis: null, editedBy: 'advocate', editedAt: at }] }],
+  });
+
+  it('asks before Generate replaces the advocate\'s words, and sends nothing until it is answered', async () => {
+    const p = setup({ sections: { grounds: mine(), affidavit } });
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Generate' }));
+    expect(p.onGenerate).not.toHaveBeenCalled();
+    const ask = within(card('Grounds').getByRole('group', { name: 'This section holds your own words' }));
+    expect(ask.getByText(/will replace the paragraphs you wrote/)).toBeInTheDocument();
+    await userEvent.click(ask.getByRole('button', { name: 'Keep my words' }));
+    expect(p.onGenerate).not.toHaveBeenCalled();
+    expect(card('Grounds').queryByText(/will replace the paragraphs you wrote/)).not.toBeInTheDocument();
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Generate' }));
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Go ahead' }));
+    expect(p.onGenerate).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks before Revise as well, and sends the instruction only after the answer', async () => {
+    const p = setup({ sections: { grounds: mine(), affidavit } });
+    await userEvent.type(card('Grounds').getByRole('textbox', { name: 'Revision instruction' }), 'Make it shorter.');
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Revise' }));
+    expect(p.onRevise).not.toHaveBeenCalled();
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Go ahead' }));
+    expect(p.onRevise).toHaveBeenCalledWith('grounds', 'Make it shorter.');
+  });
+
+  it('never asks when the words are the model\'s own, as before', async () => {
+    const p = setup();
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Generate' }));
+    expect(p.onGenerate).toHaveBeenCalledTimes(1);
+    expect(card('Grounds').queryByRole('group', { name: 'This section holds your own words' })).not.toBeInTheDocument();
+  });
+});
+
+describe('a card with no one to save for', () => {
+  it('draws every paragraph read only, as it did before', () => {
+    setup({ onEditParagraph: undefined, onUndoParagraphEdit: undefined });
+    expect(card('Grounds').queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+    expect(card('Grounds').getByText(/\(2001\) 1 INV 1/)).toBeInTheDocument();
+  });
+});

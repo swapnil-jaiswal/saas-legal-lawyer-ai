@@ -1,0 +1,91 @@
+// S1-2 PAGES: must turn green. Invented text only.
+import { describe, expect, it } from 'vitest'
+import { describeRefs, documentFromParagraphs, looksLikeLegacyHindi, orderPageText, pageStatus, unreadRefs }
+  from './pageText'
+import type { PdfTextItem, ReadDocument } from './contract'
+
+const item = (str: string, x: number, y: number, width = str.length * 5): PdfTextItem => ({ str, x, y, width, height: 10 })
+
+describe('orderPageText', () => {
+  it('reads top to bottom and left to right, whatever the order of the items', () => {
+    const items = [item('second line', 50, 680), item('First', 50, 700), item('line', 80, 700)]
+    expect(orderPageText(items)).toBe('First line\nsecond line')
+  })
+  it('joins a word broken by a hyphen at the end of a line before a lower case letter', () => {
+    expect(orderPageText([item('the respon-', 50, 700), item('dent filed it', 50, 686)])).toBe('the respondent filed it')
+  })
+  it('keeps a hyphen before a capital or a digit', () => {
+    expect(orderPageText([item('Annexure P-', 50, 700), item('3 is the order', 50, 686)])).toBe('Annexure P-\n3 is the order')
+  })
+  it('reads a page of two columns column by column when a clear gutter splits the lines', () => {
+    const items: PdfTextItem[] = []
+    for (let i = 0; i < 6; i++) {
+      items.push(item(`left ${i}`, 40, 700 - i * 14, 200), item(`right ${i}`, 330, 700 - i * 14, 200))
+    }
+    const text = orderPageText(items)
+    expect(text.indexOf('left 5')).toBeLessThan(text.indexOf('right 0'))
+  })
+  it('gives an empty string for no items and ignores items of white space only', () => {
+    expect(orderPageText([])).toBe('')
+    expect(orderPageText([item('   ', 50, 700), item('Word', 50, 680)])).toBe('Word')
+  })
+})
+
+describe('pageStatus', () => {
+  it('marks a page with almost no text as scanned, never as read', () => {
+    expect(pageStatus('')).toBe('scanned')
+    expect(pageStatus('  12  ')).toBe('scanned')
+    expect(pageStatus('Page 4 of 9 .......... ---- ////')).toBe('scanned')
+  })
+  it('reads a page of ordinary English or Unicode Hindi', () => {
+    expect(pageStatus('The petitioner Ramesh Kumarlal filed a writ petition before this court in the year 2019.')).toBe('read')
+    expect(pageStatus('याचिकाकर्ता ने इस न्यायालय के समक्ष रिट याचिका प्रस्तुत की और अंतरिम राहत की मांग की।')).toBe('read')
+  })
+  it('marks text in an old non Unicode Hindi font as unreadable', () => {
+    expect(pageStatus(';kfpdkdrkZ us bl U;k;ky; ds le{k fjV ;kfpdk izLrqr dh vkSj varfje jkgr dh ekax dhA')).toBe('unreadable')
+  })
+})
+
+describe('looksLikeLegacyHindi', () => {
+  it('finds the letter patterns of old Hindi fonts', () => {
+    expect(looksLikeLegacyHindi('vkosnd us U;k;ky; esa vkosnu fd;k ¼vuqyXud&1½ rFkk ;g dgk fd')).toBe(true)
+  })
+  it('does not flag English, numbers, Devanagari or a short mixed line', () => {
+    expect(looksLikeLegacyHindi('The applicant moved the court under Article 226 for a direction.')).toBe(false)
+    expect(looksLikeLegacyHindi('आवेदक ने न्यायालय में आवेदन किया')).toBe(false)
+    expect(looksLikeLegacyHindi('12.03.2021 ... 14.05.2022')).toBe(false)
+  })
+})
+
+describe('documentFromParagraphs', () => {
+  it('makes one para unit per non-empty paragraph, numbered over the non-empty ones', () => {
+    const doc = documentFromParagraphs('reply.docx', 'docx', ['First para.', '', '   ', 'Second para.'])
+    expect(doc).toEqual({ name: 'reply.docx', source: 'docx', pages: [
+      { ref: { kind: 'para', n: 1 }, status: 'read', text: 'First para.' },
+      { ref: { kind: 'para', n: 2 }, status: 'read', text: 'Second para.' },
+    ] })
+  })
+  it('marks a paragraph in an old Hindi font as unreadable with empty text', () => {
+    const doc = documentFromParagraphs('a.txt', 'text', ['vkosnd us U;k;ky; esa vkosnu fd;k rFkk ;g dgk fd vkns\'k xyr gS'])
+    expect(doc.pages[0]).toEqual({ ref: { kind: 'para', n: 1 }, status: 'unreadable', text: '' })
+  })
+  it('keeps short paragraphs as read: a paragraph is never scanned', () => {
+    expect(documentFromParagraphs('a.txt', 'text', ['Yes.']).pages[0]?.status).toBe('read')
+  })
+})
+
+describe('unreadRefs and describeRefs', () => {
+  const doc: ReadDocument = { name: 'x.pdf', source: 'pdf', pages: [1, 2, 3, 4, 5].map((n) => ({
+    ref: { kind: 'page' as const, n }, status: n === 2 ? 'scanned' as const : n === 5 ? 'unreadable' as const : 'read' as const,
+    text: n === 2 || n === 5 ? '' : 'text' })) }
+  it('lists the pages not read in order', () => {
+    expect(unreadRefs(doc)).toEqual([{ kind: 'page', n: 2 }, { kind: 'page', n: 5 }])
+  })
+  it('says them in plain words', () => {
+    expect(describeRefs([])).toBe('')
+    expect(describeRefs([{ kind: 'page', n: 4 }])).toBe('page 4')
+    expect(describeRefs([{ kind: 'page', n: 4 }, { kind: 'page', n: 9 }])).toBe('pages 4 and 9')
+    expect(describeRefs([{ kind: 'page', n: 4 }, { kind: 'page', n: 9 }, { kind: 'page', n: 12 }])).toBe('pages 4, 9 and 12')
+    expect(describeRefs([{ kind: 'para', n: 3 }])).toBe('para 3')
+  })
+})

@@ -1,0 +1,34 @@
+// Piece S4A-4, the Hindi half: the same panel in the interface language, with no English left on it.
+import { describe, expect, it, vi } from 'vitest';
+import { cleanup, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { ComponentType } from 'react';
+import type { DiaryEntry } from '@arzi/core/caseDiary';
+import { englishLeft, renderHindi } from '../../i18n/testing';
+import type { CaseDiaryPanelProps } from './CaseDiaryPanel';
+
+const modPath = './CaseDiaryPanel';
+const { CaseDiaryPanel } = (await import(/* @vite-ignore */ modPath)) as { CaseDiaryPanel: ComponentType<CaseDiaryPanelProps> };
+
+const NOTE = 'Adjourned to 20 May';
+const entry: DiaryEntry = { id: 'e1', hearingDate: '2026-04-02', orderNote: NOTE, nextDate: '2026-05-20',
+  courtOrJudge: '', toDo: '', createdAt: '2030-01-10T10:00:00.000Z', updatedAt: '2030-01-10T10:00:00.000Z', removedAt: null };
+
+const openHindi = async (): Promise<void> => {
+  await userEvent.click(screen.getByRole('button', { name: 'केस डायरी' }));
+};
+
+describe('CaseDiaryPanel in Hindi', () => {
+  it('is read in Hindi with no English left on it', async () => {
+    renderHindi(<CaseDiaryPanel entries={[entry]} legacy={{ nextDate: '2026-03-01', orderNote: NOTE }} undoableId="e1"
+      onAdd={vi.fn()} onChange={vi.fn()} onRemove={vi.fn()} onUndo={vi.fn()} />);
+    await openHindi();
+    const list = screen.getByRole('list', { name: 'केस डायरी की प्रविष्टियाँ' });
+    expect(within(list).getAllByRole('listitem')).toHaveLength(2);
+    // The words the test itself put on the screen, the dates and the two fixed signs may stay as they are. The two signs
+    // are the product names the panel's own Hindi line keeps in Latin letters: Drive and Word.
+    expect(englishLeft(document.body, [NOTE, '2026-04-02', '2026-05-20', '2026-03-01', 'Drive', 'Word']))
+      .toEqual([]);
+    cleanup();
+  });
+});

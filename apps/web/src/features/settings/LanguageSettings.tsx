@@ -5,7 +5,9 @@
 // advocate may read the screens in Hindi and still draft in English, or the other way round.
 import { useId } from 'react';
 import type { CSSProperties, FC } from 'react';
+import { HINDI_SOUND_SCHEME } from '@arzi/core/hindiSound';
 import type { LanguageSettingsProps } from '../../contractNext';
+import { HindiSoundToggle } from '../hindi/HindiSoundToggle';
 
 type DraftLang = 'en' | 'hi';
 
@@ -24,7 +26,17 @@ const styles = {
   label: { minWidth: 0, overflowWrap: 'anywhere' },
   note: { margin: '0 0 16px', maxWidth: '100%', color: '#444', overflowWrap: 'anywhere' },
   warning: { margin: '0 0 16px', maxWidth: '100%', color: '#5c4500', overflowWrap: 'anywhere' },
+  sound: { margin: '0 0 16px', maxWidth: '100%', minWidth: 0 },
 } as const satisfies Record<string, CSSProperties>;
+
+/**
+ * The Hindi by sound switch (stream S4B), handed in by the app that also mounts its listener. Both absent: the screen
+ * has no switch, and every screen and test written before the stream stays exactly as it was.
+ */
+export interface LanguageSoundProps {
+  hindiSoundOn?: boolean;
+  onHindiSound?(next: boolean): void;
+}
 
 interface LanguageGroupProps {
   t: LanguageSettingsProps['t'];
@@ -72,7 +84,7 @@ const LanguageGroup = ({ t, legend, value, onChange }: LanguageGroupProps) => {
   );
 };
 
-export const LanguageSettings: FC<LanguageSettingsProps> = ({
+export const LanguageSettings: FC<LanguageSettingsProps & LanguageSoundProps> = ({
   t,
   uiLang,
   onUiLang,
@@ -80,6 +92,8 @@ export const LanguageSettings: FC<LanguageSettingsProps> = ({
   onDraftLanguage,
   devanagariNumerals,
   onDevanagariNumerals,
+  hindiSoundOn,
+  onHindiSound,
 }) => {
   const numeralsId = useId();
   const legacyId = useId();
@@ -130,6 +144,19 @@ export const LanguageSettings: FC<LanguageSettingsProps> = ({
       <p id={legacyWarningId} style={styles.warning}>
         {t('settings.legacy_font_warning')}
       </p>
+
+      {/* The last block of the language settings: the switch of stream S4B, with its state and its help panel. It is
+          drawn only where the app hands it a state, so a screen that has no listener shows no switch. */}
+      {onHindiSound === undefined ? null : (
+        <div style={styles.sound}>
+          <HindiSoundToggle
+            t={t}
+            on={hindiSoundOn === true}
+            onToggle={onHindiSound}
+            scheme={HINDI_SOUND_SCHEME}
+          />
+        </div>
+      )}
     </section>
   );
 };

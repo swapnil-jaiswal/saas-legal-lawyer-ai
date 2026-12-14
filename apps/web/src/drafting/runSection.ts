@@ -1,6 +1,6 @@
 import type { IsoDateTime } from '@arzi/core/types';
 import type * as M from '@arzi/core/matter';
-import { definitionFor } from '@arzi/core/buildDocument';
+import { definitionFor, sectionRequiresFacts } from '@arzi/core/buildDocument';
 import { withDateFacts } from '@arzi/core/dateFacts';
 import { toPromptMatter } from '@arzi/core/sections';
 import type { ClientErrorCode, DraftingResult, RunSection } from '../contract';
@@ -8,6 +8,7 @@ import { answersThis } from './answerChecks';
 import { hasWording } from './answerDelta';
 
 const NO_REGISTER = 'No party name is in the register yet, so no request can be sent';
+const NO_CONFIRMED_FACT = 'Confirm at least one fact on the Entry tab first';
 const CUT_OFF = 'The answer stopped before its end, so it was not used. Your section is as it was. Draft it again, or ask for a shorter section';
 const INVALID_OUTPUT = 'The model answer is not a section this app can read';
 
@@ -42,8 +43,9 @@ const failed = (code: ClientErrorCode, message: string, retryable: boolean): Dra
   ({ ok: false, code, message, retryable });
 
 const openQuestion = (origin: M.QuestionOrigin, text: string, sectionId: M.SectionId, at: IsoDateTime,
-  newId: () => string): M.Question =>
-  ({ id: newId(), origin, sectionId, text, factKey: null, status: 'open', answer: null, createdAt: at, answeredAt: null });
+  newId: () => string, leftOutReason?: M.LeftOutReason): M.Question =>
+  ({ id: newId(), origin, sectionId, text, factKey: null, status: 'open', answer: null, createdAt: at, answeredAt: null,
+    ...(leftOutReason === undefined ? {} : { leftOutReason }) });
 
 /**
  * Drafts or revises one section.
@@ -56,10 +58,19 @@ const openQuestion = (origin: M.QuestionOrigin, text: string, sectionId: M.Secti
 export const runSection: RunSection = async (input, deps) => {
   const { matterId, matter, sectionId, instruction, passageText, docType } = input;
   const { build, client, core } = deps;
+  const draftType = docType ?? matter.docTypeId ?? 'petition';
+  const needsFacts = sectionRequiresFacts(draftType, sectionId);
 
   // An empty register means no name can be masked, so the call is refused before anything is built.
   const map = core.buildMaskMapFromParties(matter.parties);
   if (map.entries.every((entry) => entry.hidden === true)) return failed('unmasked_name', NO_REGISTER, false);
+  // A section its definition marks as needing a fact is refused before anything is sent when the matter holds no
+  // confirmed fact (a date the advocate typed in this type's date fields stands as one). A section that needs none
+  // is still drafted.
+  if (needsFacts && !withDateFacts(matter, definitionFor(draftType)).facts
+      .some((fact) => fact.status === 'confirmed')) {
+    return failed('invalid_output', NO_CONFIRMED_FACT, false);
+  }
 
   // The previewed body is the one that goes out, byte for byte; otherwise this runner builds its own.
   let outgoing = input.body;
@@ -89,7 +100,7 @@ export const runSection: RunSection = async (input, deps) => {
   const at = deps.now();
   // A date the advocate typed in this type's date fields is a statement they made, so it stands behind a paragraph
   // the way a confirmed fact does. It is added here for this check only: the matter keeps exactly its own facts.
-  const definition = definitionFor(docType ?? matter.docTypeId ?? '');
+  const definition = definitionFor(draftType);
   const facts = new Map<string, string>(
     withDateFacts(matter, definition).facts.filter((f) => f.status === 'confirmed').map((f) => [f.id, f.text] as [string, string]),
   );
@@ -105,7 +116,7 @@ export const runSection: RunSection = async (input, deps) => {
   // Grounding judges the masked answer against confirmed facts only; a paragraph it drops becomes a question.
   const grounded = core.enforceGrounding(parsed, {
     sectionId,
-    requiresFacts: core.catalogue.find((spec) => spec.id === sectionId)?.requiresFacts ?? true,
+    requiresFacts: needsFacts,
     facts,
     advocateTexts,
     knownTokens,
@@ -122,13 +133,13 @@ export const runSection: RunSection = async (input, deps) => {
     for (const marker of markers.removed) {
       citeQuestions.push(openQuestion('citation',
         `A citation marker was removed because it could not be checked: ${marker}. Add the authority and its passage again, or take the reference out.`,
-        sectionId, at, deps.newId));
+        sectionId, at, deps.newId, 'citation_marker'));
     }
     const unlisted = core.stripUnlisted(markers.text, authorities, matter.earlierProceedingRefs);
     for (const hit of unlisted.removed) {
       citeQuestions.push(openQuestion('citation',
         `A citation was removed because it is not on the authorities list: ${hit.text}. Add it to the list, or take the reference out.`,
-        sectionId, at, deps.newId));
+        sectionId, at, deps.newId, 'citation_not_listed'));
     }
     return { ...p, text: unlisted.text };
   });

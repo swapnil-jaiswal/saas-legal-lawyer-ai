@@ -1,7 +1,7 @@
 // The signed-in workspace: drafts list, due list, backup and Drive sync for one
 // Google account. The account's store, device id and sync session live in
 // useDrafts; this file is the frame around them.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { DraftMeta, DraftRecord, DraftStatus, DeviceId, IsoDate, IsoDateTime, UsageSnapshot } from '@arzi/core/types';
 import type { CourtTemplate } from '@arzi/core/template';
 import { mergeDrafts } from '@arzi/core/drafts';
@@ -27,13 +27,16 @@ import { AppLayout } from '../ui/AppLayout';
 import { SyncStatus } from '../ui/SyncStatus';
 import { UsageMeter } from '../ui/UsageMeter';
 import { BackupPanel } from '../features/backup/BackupPanel';
-import { DraftsList } from '../features/drafts/DraftsList';
+import { DraftsSearch } from '../features/drafts/DraftsSearch';
 import { DueList } from '../features/drafts/DueList';
 import { NewDraftForm } from '../features/drafts/NewDraftForm';
 import { TrackerFilters } from '../features/drafts/TrackerFilters';
 import { TrackerTable } from '../features/drafts/TrackerTable';
 import { WeekView } from '../features/drafts/WeekView';
+import { CalendarFilePanel } from '../features/calendar/CalendarFilePanel';
+import { calendarCasesOf, calendarItemsOf } from '../features/calendar/draftsCalendar';
 import { LanguageSettings } from '../features/settings/LanguageSettings';
+import { AnnexureRuleSettings } from '../features/export/AnnexureRuleSettings';
 import { PageSetsSettings } from '../features/pages/PageSetsSettings';
 import { createUiLanguageStore, applyDocumentLang } from '../lib/uiLanguage';
 import { createPageSetStore } from '../lib/pageSetStore';
@@ -45,9 +48,14 @@ import type { PersistState } from '../contract';
 import { restoreBackup } from './restoreBackup';
 import { useDrafts } from './useDrafts';
 import { useLocalDay } from './useLocalDay';
+import { useAnnexureRuleLibrary } from './useAnnexureWarnings';
 import { browserApprovalStore } from './approval';
 import type { ApprovalStore } from './approval';
 import { MatterWorkspace } from './MatterWorkspace';
+import { CreditsView } from '../features/authorities/CreditsView';
+import { anyDraftHoldsIkData } from '../features/authorities/ikCreditHold';
+import { useHindiSound } from './useHindiSound';
+import { createHindiSoundStore } from '../lib/hindiSoundStore';
 import './global.css';
 
 // What the workspace needs from the app's own wiring: the template data and the one way out
@@ -78,7 +86,7 @@ export interface AppProps {
   workspace?: AppWorkspace;
 }
 
-type View = 'due' | 'drafts' | 'backup' | 'settings';
+type View = 'due' | 'drafts' | 'backup' | 'settings' | 'credits';
 
 // The catalogue keys of the navigation, in the order the tabs are shown.
 const NAV: { id: View; labelKey: string }[] = [
@@ -166,6 +174,32 @@ const pageSetStore = (): ReturnType<typeof createPageSetStore> =>
     })(),
   ));
 
+// The Hindi by sound choice of this browser, built once on first use for the same reason again: importing the module
+// never reads storage, and a browser that denies it starts with the switch off.
+let cachedHindiSoundStore: ReturnType<typeof createHindiSoundStore> | null = null;
+const hindiSoundStore = (): ReturnType<typeof createHindiSoundStore> =>
+  (cachedHindiSoundStore ??= createHindiSoundStore(
+    (() => {
+      try {
+        return window.localStorage;
+      } catch {
+        return null;
+      }
+    })(),
+  ));
+
+// The fields that keep every press that lands on them: a select and the date family of inputs have keys of their own,
+// so Alt and H there belongs to the field and never turns the sound switch.
+const DATE_INPUT_TYPES: ReadonlySet<string> = new Set(['date', 'datetime-local', 'month', 'time', 'week']);
+const keepsItsOwnKeys = (target: EventTarget | null): boolean => {
+  if (target === null || typeof target !== 'object') return false;
+  const field = target as { tagName?: unknown; type?: unknown };
+  const tag = typeof field.tagName === 'string' ? field.tagName.toUpperCase() : '';
+  if (tag === 'SELECT') return true;
+  if (tag !== 'INPUT') return false;
+  return typeof field.type === 'string' && DATE_INPUT_TYPES.has(field.type.trim().toLowerCase());
+};
+
 // The shipped court template the page values are laid over: the standard the settings screen shows, and the paper the
 // sets are checked on. It is the same validated template the export builds from, read once.
 const standardTemplate = (() => {
@@ -234,6 +268,14 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const requestPersistence = p.requestPersistence ?? requestPersistentStorage;
   const approval = p.approval ?? defaultApproval();
 
+  // The Hindi by sound switch is mounted here, once, because two screens read it: the settings screen draws the box and
+  // the open draft takes the typing. One state for both, so the box and a press of the shortcut can never disagree, and
+  // the choice is this browser's, so it survives a reload.
+  const hindiSound = useHindiSound(hindiSoundStore());
+  const hindiSoundOn = hindiSound.on;
+  const setHindiSoundOn = hindiSound.setOn;
+  const hindiSoundKey = hindiSound.onKeyDown;
+
   const [ready, setReady] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [session, setSession] = useState<GoogleSession | null>(null);
@@ -242,6 +284,9 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const [usage, setUsage] = useState<UsageSnapshot | null>(null);
   const [usageLoading, setUsageLoading] = useState(false);
   const [usageError, setUsageError] = useState<string | null>(null);
+  // What /v1/me said about Indian Kanoon: true set up, false not, null not known (an older relay sends no field). It is
+  // passed to the open draft, so the Authorities tab offers a search or says it cannot without spending one to ask.
+  const [ikConnected, setIkConnected] = useState<boolean | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
 
   const [view, setView] = useState<View>('due');
@@ -282,6 +327,17 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   useEffect(() => {
     applyDocumentLang(document, uiLang);
   }, [uiLang]);
+
+  // Alt and H works in a field and with no field at all, so the one listener is on the document. A press that lands on a
+  // select or a date field belongs to that field and is left alone; a composition is refused inside the hook itself.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => {
+      if (keepsItsOwnKeys(event.target) === true) return;
+      if (hindiSoundKey(event) === true) event.preventDefault();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [hindiSoundKey]);
 
   const chooseUiLang = useCallback((lang: UiLang): void => {
     setUiLang(lang);
@@ -327,6 +383,35 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     newId,
   });
   const { account, reload, isOpen } = drafts;
+
+  // Indian Kanoon data already on this device: a draft that holds an authority added from the service. Their terms ask
+  // for a credit only where their data is used, so a stored authority is the second way to know the service is in use,
+  // beside the relay's own answer (an older relay sends no field at all).
+  const [storedIkData, setStoredIkData] = useState(false);
+  const storedDraftCount = drafts.drafts === null ? 0 : drafts.drafts.length;
+  useEffect(() => {
+    if (account === null) {
+      setStoredIkData(false);
+      return undefined;
+    }
+    // The relay said true: no read is needed, and none is made.
+    if (ikConnected === true) return undefined;
+    const store = account.store;
+    let cancelled = false;
+    void store
+      .all()
+      .then((records) => {
+        if (cancelled || !isOpen(store)) return;
+        setStoredIkData(anyDraftHoldsIkData(records.map((record) => record.body)));
+      })
+      .catch(() => {
+        // A store that cannot be read credits nothing: nothing is shown that may not be used.
+        if (!cancelled) setStoredIkData(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [account, ikConnected, isOpen, storedDraftCount]);
 
   // The record of the draft open for editing, read once each time the draft is opened.
   const openId = drafts.openId;
@@ -393,6 +478,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       setUsageLoading(false);
       setUsageError(null);
       setGateState(null);
+      setIkConnected(null);
       return;
     }
 
@@ -421,6 +507,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           approval.remember(sub);
           setGateState({ sub, gate: 'approved' });
           setUsage(result.data.usage);
+          // A field the relay does not send is "not known": nothing is decided from it, and the tab keeps its own way.
+          setIkConnected(typeof result.data.ikConnected === 'boolean' ? result.data.ikConnected : null);
           return;
         }
         if (result.status === 401) {
@@ -498,6 +586,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         now,
         newId,
         isCurrent: () => isOpen(store),
+        deviceId: account.deviceId,
       });
 
       await reload();
@@ -544,9 +633,26 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   }, [openById, reload]);
 
   // A press on a view puts that view in front of the open draft, which is folded away and kept, not closed.
+  // The lists are read again then: a date, a title or a court written in the draft shows in them without closing it.
   const chooseView = useCallback((id: string): void => {
     setDeleteAsking(false);
     setView(NAV.find((item) => item.id === id)?.id ?? 'due');
+    setDraftInFront(false);
+    void reload();
+  }, [reload]);
+
+  // The folded draft may still be writing its last words when a list is already in front: the list follows that write.
+  const draftInFrontRef = useRef(draftInFront);
+  useEffect(() => { draftInFrontRef.current = draftInFront; }, [draftInFront]);
+  const draftStored = useCallback((): void => {
+    if (!draftInFrontRef.current) void reload();
+  }, [reload]);
+
+  // The Credits view is reached from the foot of every signed-in screen, so it is not in the navigation and takes no
+  // place of its own there.
+  const openCredits = useCallback((): void => {
+    setDeleteAsking(false);
+    setView('credits');
     setDraftInFront(false);
   }, []);
 
@@ -554,6 +660,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const keepButtonRef = useRef<HTMLButtonElement | null>(null);
   const returnFocusToDelete = useRef(false);
   const focusedForSignal = useRef(0);
+  const draftPageRef = useRef<HTMLDivElement | null>(null);
 
   // The heading takes the focus with tabindex -1, and the page its top. MatterWorkspace is not touched: the heading
   // is its own, and this only says where reading starts. The workspace reads its own record before it draws that
@@ -571,6 +678,9 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         return;
       }
       focusedForSignal.current = frontSignal;
+      // The tabs are drawn before the heading. Someone already at work in the draft keeps the focus where it is.
+      const held = document.activeElement;
+      if (held !== null && held !== document.body && draftPageRef.current?.contains(held) === true) return;
       if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
       heading.focus();
       try {
@@ -636,6 +746,22 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     });
   }, [account, drafts, isOpen]);
 
+  // The court whose annexure checks the settings screen changes: the open draft's own court, else the default one. The
+  // rules are kept on this device for that court, so the same library serves every draft filed in it. Kept above the
+  // sign-in returns, as every hook of this component is, so the hook order never changes with the session.
+  const annexureCourt = useMemo(() => {
+    const named = editingRecord?.body.templateId;
+    try {
+      const catalogue = loadCatalogue(COURT_TEMPLATE_DATA);
+      const resolved = resolveTemplate(typeof named === 'string' && named !== '' ? named : undefined,
+        catalogue, DEFAULT_COURT_TEMPLATE_ID);
+      return resolved?.template ?? standardTemplate;
+    } catch {
+      return standardTemplate;
+    }
+  }, [editingRecord]);
+  const annexureRules = useAnnexureRuleLibrary(annexureCourt?.id ?? '', annexureCourt?.name ?? '', { newId, now });
+
   if (!ready) return <SignInScreen status="loading" renderGoogleButton={auth.renderButton} />;
   if (authError !== null) {
     return <SignInScreen status="error" message={showInLang(t, authError)} renderGoogleButton={auth.renderButton} />;
@@ -671,12 +797,12 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     unsaved === null ? null : (
       <div className="app-banner">
         <p style={{ margin: 0 }}>
-          {unsaved.label}, kept here so you can copy it:
+          {t('frame.unsaved.kept', { label: showInLang(t, unsaved.label) })}
         </p>
         <input
           type="text"
           readOnly
-          aria-label="Your change, not saved"
+          aria-label={t('frame.unsaved.field')}
           value={unsaved.text}
           onFocus={(event) => event.currentTarget.select()}
         />
@@ -702,13 +828,15 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // The page in front. A view the advocate chose is in front until a draft is opened or brought back.
   const draftShown = openRecord !== null && draftInFront;
 
+
   // The drafts view. The list comes first because that is what an advocate's six drafts looked like before; the
   // tracker and the week are one press away, over the same drafts and the same store.
   const draftsBody =
     draftView === 'list' ? (
-      <DraftsList
+      <DraftsSearch
         drafts={rows}
         today={day}
+        store={account === null ? null : account.store}
         onOpen={openDraft}
         onUpdateMeta={drafts.updateMeta}
         statuses={STATUSES}
@@ -732,6 +860,9 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     );
 
   const workspace = p.workspace;
+  // The switch beside the fields of the draft is handed down only while the draft is in front. A view in front of it
+  // shows the one on the settings screen instead, so the page never holds two boxes that say the same state, and a
+  // press of Alt and H is answered by the one listener mounted above both.
   const workspaceView =
     routed && workspace !== undefined && account !== null && openRecord !== null ? (
       <MatterWorkspace
@@ -750,7 +881,11 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         newId={newId}
         onRelayCall={refreshMe}
         uiLang={uiLang}
+        {...(draftShown ? { hindiSound } : {})}
+        {...(ikConnected === null ? {} : { ikConnected })}
         onClose={closeDraft}
+        onStored={draftStored}
+        onOpenSettings={() => { chooseView('settings') }}
       />
     ) : null;
 
@@ -759,7 +894,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // when the advocate comes back to it.
   const draftPage =
     openRecord === null ? null : (
-      <div hidden={!draftShown}>
+      <div ref={draftPageRef} hidden={!draftShown}>
         {deletedElsewhere ? <p className="app-banner" role="status">{t('drafts.deleted_elsewhere')}</p> : null}
         {workspaceView}
         {deletedElsewhere ? null : deleteAsking ? (
@@ -820,6 +955,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           onDraftLanguage={chooseDraftLanguage}
           devanagariNumerals={devanagariNumerals}
           onDevanagariNumerals={chooseDevanagariNumerals}
+          hindiSoundOn={hindiSoundOn}
+          onHindiSound={setHindiSoundOn}
         />
         {/* The named sets carry their own heading (pages_sets.heading) and their own words. */}
         {standardTemplate === null ? null : (
@@ -834,6 +971,24 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
             now={now}
           />
         )}
+        {/* The annexure checks of one court, beside the page sets and kept on this device the same way. The court is
+            the open draft's own, else the default one, so the rules that are changed here are the rules that run. */}
+        {annexureCourt === null ? null : (
+          <AnnexureRuleSettings
+            courtName={annexureCourt.name}
+            settings={annexureRules.settings}
+            t={t}
+            onSave={annexureRules.saveCourtRules}
+            onReset={annexureRules.resetCourtRules}
+          />
+        )}
+      </section>
+    ) : view === 'credits' ? (
+      // Their terms ask for a prominent place of their own when their data stands as context for the AI model, which is
+      // what this view is. It is reached from the foot of the screen, never from a court document.
+      <section aria-labelledby="credits-heading">
+        <h1 id="credits-heading" className="view-heading">{t('s2cite.ik.credits_heading')}</h1>
+        <CreditsView />
       </section>
     ) : view === 'drafts' ? (
       <section aria-labelledby="drafts-heading">
@@ -883,6 +1038,17 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           ))}
         </div>
         {loading ? loadingDrafts : draftsBody}
+        {/* Every coming date of the drafts above, or the ticked ones, as a calendar file. The list holds no party
+            names, so this one saves the case reference alone. */}
+        {loading ? null : (
+          <CalendarFilePanel
+            t={t}
+            cases={calendarCasesOf(rows)}
+            items={calendarItemsOf(rows)}
+            today={day}
+            stamp={now()}
+          />
+        )}
       </section>
     ) : (
       <section aria-labelledby="due-heading">
@@ -919,6 +1085,15 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       <div hidden={draftShown}>{body}</div>
       {draftPage}
       <p className="app-note">{t('workspace.app.first_draft_note')}</p>
+      {/* The foot of every signed-in screen: the one way to the Credits view, and only while their data is really used:
+          the relay says the service is set up, or a draft on this device already holds an authority from it. */}
+      {ikConnected === true || storedIkData ? (
+        <p className="app-credits">
+          <button type="button" className="btn-quiet" onClick={openCredits}>
+            {t('s2cite.ik.credits_link')}
+          </button>
+        </p>
+      ) : null}
     </AppLayout>
   );
 }

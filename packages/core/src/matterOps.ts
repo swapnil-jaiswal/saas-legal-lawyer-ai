@@ -16,6 +16,8 @@ import { DOC_KEY_PATTERN } from './doctype'
 import { filingChecklistFor } from './filingChecklist'
 import { ALL_DEFINITIONS } from './doctypes'
 import { realParties } from './hiddenWords'
+import { readDiary } from './caseDiary'
+import { sanitizeSelfChecks } from './selfCheck'
 
 const PARTY_ROLES: readonly PartyRole[] = ['petitioner', 'respondent', 'proforma_respondent', 'deponent', 'other_person']
 const FACT_SOURCES: readonly FactSource[] = ['bare_facts', 'impugned_order', 'interview', 'answer', 'advocate']
@@ -53,7 +55,7 @@ const KNOWN_KEYS: ReadonlySet<string> = new Set([
   'templateId', 'kind', 'version', 'entryMode', 'impugnedOrder', 'bareFacts', 'reliefSought', 'stay', 'parties',
   'facts', 'chronology', 'annexures', 'interview', 'sections', 'questions', 'earlierProceedingRefs', 'authorities',
   'confirmations', 'caseDetails', 'annexureNumberUsed', 'docTypeId', 'dateValues', 'draftLanguage', 'draftNumerals',
-  'filingChecks', 'stayFilingChecks',
+  'filingChecks', 'stayFilingChecks', 'diary', 'selfChecks',
 ])
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -117,6 +119,13 @@ const readDateTime = (value: unknown, field: string, errors: string[]): IsoDateT
   if (isIsoDateTime(value)) return value
   errors.push(`${field} is not a date and time`)
   return ''
+}
+
+// The time of the advocate's own edit. Damaged new data is dropped and never blocks opening the draft, so a value
+// that is not a date and time is left out without an error, and an absent one adds no key at all.
+const readEditedAt = (value: unknown): { editedAt?: IsoDateTime } => {
+  if (value === undefined || value === null) return {}
+  return isIsoDateTime(value) ? { editedAt: value } : {}
 }
 
 const readBoolean = (value: unknown, field: string, errors: string[], fallback: boolean): boolean => {
@@ -298,6 +307,9 @@ const parseInterview = (value: unknown, errors: string[]): InterviewAnswer[] => 
   return answers
 }
 
+const LEFT_OUT_REASONS: readonly string[] = ['no_fact', 'unknown_fact', 'unsupported_date', 'unsupported_amount',
+  'unknown_token', 'citation_not_listed', 'citation_marker']
+
 const parseQuestions = (value: unknown, errors: string[]): Question[] => {
   const list = readList(value, 'questions', errors)
   if (list === null) return []
@@ -313,6 +325,11 @@ const parseQuestions = (value: unknown, errors: string[]): Question[] => {
     const sectionId = raw.sectionId === undefined || raw.sectionId === null
       ? null
       : readEnum(raw.sectionId, `${at}.sectionId`, [...KNOWN_SECTION_IDS], errors, 'facts')
+    const leftOutReasonRaw = raw.leftOutReason;
+    const leftOutReason = typeof leftOutReasonRaw === 'string'
+      && LEFT_OUT_REASONS.includes(leftOutReasonRaw as Question['leftOutReason'] & string)
+      ? leftOutReasonRaw as Question['leftOutReason']
+      : null;
     questions.push({
       id,
       origin: readEnum(raw.origin, `${at}.origin`,
@@ -328,7 +345,8 @@ const parseQuestions = (value: unknown, errors: string[]): Question[] => {
       answeredAt: raw.answeredAt === undefined || raw.answeredAt === null
         ? null
         : readDateTime(raw.answeredAt, `${at}.answeredAt`, errors),
-    })
+      ...(leftOutReason === null ? {} : { leftOutReason }),
+    });
   })
   return questions
 }
@@ -364,6 +382,10 @@ const parseSections = (value: unknown, errors: string[]): Partial<Record<Section
               ? null
               : readEnum(paragraph.basis, `${at}.revisions[${index}].paragraphs[${pIndex}].basis`,
                 ['personal_knowledge', 'records', 'legal_advice'] as const, errors, 'records'),
+            // The mark of the advocate's own words (paragraphEdit.ts). A mark this build does not know is dropped
+            // here and never refuses the draft, and a paragraph without one adds no key, so its body is as it was.
+            ...(paragraph.editedBy === 'advocate' ? { editedBy: 'advocate' as const } : {}),
+            ...(readEditedAt(paragraph.editedAt)),
           })),
         instruction: revision.instruction === undefined || revision.instruction === null
           ? null
@@ -512,6 +534,21 @@ export const parseMatterBody: ParseMatterBodyFn = (body) => {
   if (filingChecks !== null) matter.filingChecks = filingChecks
   const stayFilingChecks = parseFilingChecks(body.stayFilingChecks, matter.docTypeId ?? DEFAULT_DOC_TYPE)
   if (stayFilingChecks !== null) matter.stayFilingChecks = stayFilingChecks
+  // The case diary, read by the module that owns its shape. A field that is not a list, and a list whose entries all
+  // fail to read, is dropped here and never refuses the matter, by the same rule as docTypeId and filingChecks above,
+  // so a damaged field never blocks opening a draft or downloading it. A body that holds no diary writes none back.
+  if (Array.isArray(body.diary)) {
+    const diary = readDiary(body.diary)
+    if (diary.length > 0) matter.diary = diary
+  }
+
+  // The advocate's own citation checks (selfCheck.ts). A damaged record is dropped and never refuses the body: the
+  // text of the draft still opens, and a check this build cannot read is simply not shown. An absent field writes
+  // nothing, so an older draft saves back exactly as it was.
+  if (body.selfChecks !== undefined) {
+    const selfChecks = sanitizeSelfChecks(body.selfChecks)
+    if (selfChecks.length > 0) matter.selfChecks = selfChecks
+  }
 
   // A damaged value is dropped, never an error: the list itself still says which numbers are used.
   const used = body.annexureNumberUsed

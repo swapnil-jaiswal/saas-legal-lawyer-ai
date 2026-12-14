@@ -2,7 +2,11 @@ import { useEffect, useId, useMemo, useRef } from 'react';
 import type { CSSProperties } from 'react';
 import type { Omission, OmissionKind } from '../../contract';
 import { useT } from '../../i18n/language';
-import { VisibleNameNotice, type HideNamePartProps } from '../matter/MaskPreview';
+import { previewMask } from '@arzi/core/masking';
+import { CheckedTick, useChecked } from '../matter/CheckedTick';
+import { VisibleNameNotice, warningKeys, type HideNamePartProps } from '../matter/MaskPreview';
+import { textOfBody } from '../../drafting/bodyText';
+import { IkCreditMark } from '../authorities/IkNotice';
 
 // The preview of one outgoing request: the exact masked body that "Confirm and send" sends, byte for byte.
 // Nothing leaves the browser before the advocate has seen this. When the matter changes the panel says the
@@ -30,6 +34,27 @@ const REASON_KEY: Readonly<Record<OmissionKind, string>> = {
   unreadable: 'sections.preview.omitted_reason.unreadable',
   unread: 'sections.preview.omitted_reason.unread',
   not_permitted: 'sections.preview.omitted_reason.not_permitted',
+};
+
+/** True when the body carries a passage fetched from Indian Kanoon, under any of the keys a body holds one in. */
+const showsKanoonPassage = (json: string): boolean => {
+  const carries = (value: unknown): boolean => {
+    if (Array.isArray(value)) return value.some(carries);
+    if (typeof value !== 'object' || value === null) return false;
+    const record = value as Record<string, unknown>;
+    const passages = record.passages;
+    if (Array.isArray(passages) && passages.some((one) => typeof one === 'object' && one !== null
+      && typeof (one as Record<string, unknown>).text === 'string'
+      && ((one as Record<string, unknown>).text as string).trim() !== '')) return true;
+    const passage = record.passage;
+    if (typeof passage === 'string' && passage.trim() !== '') return true;
+    return Object.values(record).some(carries);
+  };
+  try {
+    return carries(JSON.parse(json));
+  } catch {
+    return false;
+  }
 };
 
 /** True when the body being previewed asks for its text in Hindi, read from the body itself. */
@@ -64,6 +89,12 @@ export const SendPreview = ({ json, outOfDate, busy, busyReason, omitted, onConf
   const boxRef = useRef<HTMLDivElement>(null);
   const t = useT();
   const hindi = useMemo(() => asksForHindi(json), [json]);
+  const kanoonPassage = useMemo(() => showsKanoonPassage(json), [json]);
+
+  // A number that looks like a phone or an Aadhaar number is named here by its kind, never by its digits.
+  const numbers = useMemo(() => previewMask(textOfBody(json), { entries: [] }).warnings, [json]);
+  const checked = useChecked((visibleParts?.length ?? 0) + numbers.length === 0 ? null
+    : JSON.stringify([json, visibleParts ?? [], numbers]));
 
   // Focus goes into the panel when it opens and back to the button that opened it when it goes away.
   useEffect(() => {
@@ -102,15 +133,22 @@ export const SendPreview = ({ json, outOfDate, busy, busyReason, omitted, onConf
       {hindi ? <p style={{ margin: '0 0 8px', fontSize: 13 }}>{t('sections.preview.language_hi')}</p> : null}
       {omittedWords !== null ? <p role="status" style={noteStyle}>{omittedWords}</p> : null}
       <VisibleNameNotice visibleParts={visibleParts} parties={parties} onHidePart={onHidePart} />
+      {numbers.length === 0 ? null : (
+        <ul aria-label={t('masking.warnings_label')} style={{ ...warnStyle, paddingLeft: 20 }}>
+          {numbers.map((kind) => <li key={kind}>{t(warningKeys[kind])}</li>)}
+        </ul>
+      )}
       {busy && busyReason !== null ? <p role="alert" style={warnStyle}>{busyReason}</p> : null}
       {outOfDate ? (
         <p role="alert" style={warnStyle}>
           {t('sections.preview.out_of_date')}
         </p>
       ) : null}
+      {kanoonPassage ? <IkCreditMark /> : null}
       <pre style={bodyStyle} tabIndex={0} aria-label={t('sections.preview.body')}>{json}</pre>
+      {outOfDate ? null : <CheckedTick state={checked} t={t} />}
       <div style={barStyle}>
-        <button type="button" className="btn-primary" onClick={onConfirm} disabled={outOfDate || busy}>
+        <button type="button" className="btn-primary" onClick={onConfirm} disabled={outOfDate || busy || checked.waits}>
           {t('sections.preview.confirm')}
         </button>
         {/* Only "Confirm and send" waits for a running call. Cancel always works, so a preview can be dismissed at

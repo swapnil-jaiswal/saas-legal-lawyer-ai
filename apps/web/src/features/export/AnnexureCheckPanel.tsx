@@ -119,7 +119,11 @@ export const AnnexureCheckPanel: FC<AnnexureCheckPanelProps> = ({
                 {report.items.map((item, index) => (
                   <tr key={item.annexureId ?? `${index}-${item.label}`}>
                     <td style={cellStyle}>{item.label}</td>
-                    <td style={cellStyle}>{statusText(item.status)}</td>
+                    <td style={cellStyle}>
+                      {item.status === 'not_attached' && item.referencedIn.length === 0
+                        ? t('export_panel.annexure_not_attached_unreferenced')
+                        : statusText(item.status)}
+                    </td>
                     <td style={cellStyle}>{queryInLang(t, item)}</td>
                   </tr>
                 ))}

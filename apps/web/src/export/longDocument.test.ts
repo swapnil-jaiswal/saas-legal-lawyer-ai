@@ -190,7 +190,8 @@ const requestOf = (m: MatterBodyV1): DraftSectionRequest => {
 // The parts of a .docx, read back out of the bytes the app produced.
 const entriesOf = async (bytes: Uint8Array): Promise<Map<string, string>> => {
   const names = ['[Content_Types].xml', '_rels/.rels', 'word/document.xml', 'word/styles.xml',
-    'word/settings.xml', 'word/_rels/document.xml.rels', 'word/header1.xml', 'word/footer1.xml'];
+    'word/settings.xml', 'word/_rels/document.xml.rels', 'word/header1.xml', 'word/footer1.xml',
+    'docProps/core.xml', 'docProps/app.xml'];
   const out = new Map<string, string>();
   for (const name of names) {
     const entry = await readZipEntry(bytes, name, async () => { throw new Error('stored entry needs no inflate'); });

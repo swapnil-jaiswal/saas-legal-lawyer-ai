@@ -8,7 +8,12 @@ import { useId } from 'react';
 import type { CSSProperties } from 'react';
 import type { CitationCheckPanelProps } from '../../contract';
 import type { SupportControls, SupportPreview } from './supportControls';
-import { showInLang, useT } from '../../i18n/language';
+import { SelfCheckBadge } from './SelfCheckBadge';
+import type { SelfCheckControls } from './SelfCheckBadge';
+import { showInLang, useT, useUiLang } from '../../i18n/language';
+import { IkCreditMark } from './IkNotice';
+import { definiteFinding, checkCitationOf, differingDetailsOf, quotationDoubtOf } from '@arzi/core/checks';
+import type { DifferingDetail } from '@arzi/core/checks';
 import type { T } from '../../contractNext';
 import type {
   CitationStatus,
@@ -18,6 +23,50 @@ import type {
 } from '@arzi/core/citations';
 
 const listStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, maxWidth: '100%' };
+
+// The words for a quotation that belongs to no single source of its sentence. They are here in both languages because
+// this screen carries this doubt of its own; the catalogue keeps the words of the four fixed checks.
+const QUOTATION_DOUBT: Readonly<Record<'en' | 'hi', string>> = {
+  en: 'The app cannot tell which source a quotation in this paragraph comes from, so confirm this citation yourself.',
+  hi: 'ऐप नहीं बता सकता कि इस अनुच्छेद का कोई उद्धरण किस स्रोत से है, इसलिए इस हवाले की पुष्टि स्वयं करें।',
+};
+
+const QUOTATION_OVERALL: Readonly<Record<'en' | 'hi', string>> = {
+  en: 'The quotation does not match the judgment',
+  hi: 'उद्धरण निर्णय से मेल नहीं खाता',
+};
+
+const QUOTATION_MISMATCH: Readonly<Record<'en' | 'hi', (citation: string) => string>> = {
+  en: (citation) => (citation === ''
+    ? 'The quotation does not match the judgment. Correct the quotation or remove it.'
+    : `The quotation does not match the judgment ${citation}. Correct the quotation or remove it.`),
+  hi: (citation) => (citation === ''
+    ? 'उद्धरण निर्णय से मेल नहीं खाता। उद्धरण ठीक करें या उसे हटाएँ।'
+    : `उद्धरण ${citation} वाले निर्णय से मेल नहीं खाता। उद्धरण ठीक करें या उसे हटाएँ।`),
+};
+
+const DETAIL_FIELD: Readonly<Record<'en' | 'hi', Record<DifferingDetail['field'], string>>> = {
+  en: { title: 'Title', citation: 'Citation', court: 'Court', date: 'Date' },
+  hi: { title: 'शीर्षक', citation: 'हवाला', court: 'न्यायालय', date: 'तारीख' },
+};
+
+const NOTHING_TYPED: Readonly<Record<'en' | 'hi', string>> = { en: 'nothing', hi: 'कुछ नहीं' };
+const NOTHING_FOUND: Readonly<Record<'en' | 'hi', string>> = { en: 'nothing', hi: 'कुछ नहीं' };
+
+const detailLine = (lang: 'en' | 'hi', detail: DifferingDetail): string => {
+  const label = DETAIL_FIELD[lang][detail.field];
+  const typed = detail.typed === '' ? NOTHING_TYPED[lang] : detail.typed;
+  const found = detail.found === '' ? NOTHING_FOUND[lang] : detail.found;
+  return lang === 'hi'
+    ? `${label} अलग है। आपने ${typed} लिखा। निर्णय में ${found} है।`
+    : `${label} differs. You typed ${typed}. The judgment has ${found}.`;
+};
+
+const detailNames = (lang: 'en' | 'hi', fields: readonly DifferingDetail['field'][]): string => {
+  const labels = fields.map((field) => DETAIL_FIELD[lang][field]);
+  if (labels.length <= 1) return labels.join('');
+  return `${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1] ?? ''}`;
+};
 
 const itemStyle: CSSProperties = {
   boxSizing: 'border-box',
@@ -186,8 +235,10 @@ export const CitationCheckPanel = ({
   onCheckAll,
   supportPreview,
   supportBusy,
-}: CitationCheckPanelProps & SupportControls) => {
+  selfCheck,
+}: CitationCheckPanelProps & SupportControls & { selfCheck?: SelfCheckControls }) => {
   const t: T = useT();
+  const lang = useUiLang();
   const tableCaptionId = useId();
 
   return (
@@ -205,14 +256,26 @@ export const CitationCheckPanel = ({
       {checks.length === 0 ? (
         <p style={textStyle}>{t('citations.none')}</p>
       ) : (
+        <>
+        {/* Their terms: the credit shows wherever Indian Kanoon data is shown, once on top of the rows,
+            and never above a list that holds only citations the advocate typed by hand. */}
+        {checks.some((check) => check.occurrence.authorityId !== '') ? <IkCreditMark /> : null}
         <ul aria-label={t('citations.list_label')} style={listStyle}>
           {checks.map((check) => {
             const key = check.occurrence.key;
             const state = states.get(key) ?? 'missing';
             const passage = passageText(key);
             const locatable = hasLocatableText(key);
+            const finding = definiteFinding(check);
+            const doubt = quotationDoubtOf(check);
             const lookupFailed =
               check.identity === 'lookup_failed' || check.passageStatus === 'lookup_failed';
+            const details = differingDetailsOf(check);
+            const citation = checkCitationOf(check);
+            const overall = check.quotation === 'differs' && check.identity === 'found'
+              && check.passageStatus === 'available' && status(check) === 'found_details_differ'
+              ? t('citations.overall', { status: QUOTATION_OVERALL[lang] })
+              : t('citations.overall', { status: t(statusKey[status(check)]) });
 
             return (
               <li key={key} style={itemStyle}>
@@ -254,7 +317,7 @@ export const CitationCheckPanel = ({
                       <th scope="row" style={headCellStyle}>
                         {t('citations.row_quotation')}
                       </th>
-                      <td style={cellStyle}>{t(quotationKey[check.quotation])}</td>
+                      <td style={cellStyle}>{doubt ? QUOTATION_DOUBT[lang] : t(quotationKey[check.quotation])}</td>
                     </tr>
                     <tr>
                       <th scope="row" style={headCellStyle}>
@@ -271,9 +334,37 @@ export const CitationCheckPanel = ({
                   </tbody>
                 </table>
 
-                <p style={textStyle}>{t('citations.overall', { status: t(statusKey[status(check)]) })}</p>
+                <p style={textStyle}>{overall}</p>
 
-                {state === 'current' ? (
+                {check.quotation === 'differs' ? (
+                  <p style={hintStyle}>{QUOTATION_MISMATCH[lang](citation)}</p>
+                ) : null}
+
+                {details.map((detail) => (
+                  <p style={hintStyle} key={`detail-${detail.field}`}>{detailLine(lang, detail)}</p>
+                ))}
+
+                {details.length === 0 && check.identity === 'details_differ' && check.differingFields.length > 0 ? (
+                  <p style={hintStyle}>
+                    {lang === 'hi'
+                      ? `ये ब्यौरा अलग हैं: ${detailNames(lang, check.differingFields)}।`
+                      : `These details differ: ${detailNames(lang, check.differingFields)}.`}
+                  </p>
+                ) : null}
+
+                {/* What the advocate recorded himself for this one citation, when the screen hands the controls over.
+                    Without them the row reads exactly as it did before this piece. */}
+                {selfCheck === undefined ? null : (
+                  <SelfCheckBadge
+                    outcome={selfCheck.outcomeOf(key)}
+                    record={selfCheck.recordOf(key)}
+                    onOpenForm={() => {
+                      selfCheck.onOpenForm(key);
+                    }}
+                  />
+                )}
+
+                {state === 'current' && !finding ? (
                   <p style={noteStyle}>
                     <span style={badgeStyle}>{t('citations.badge.confirmed')}</span>
                     {t('citations.confirmed_note')}
@@ -309,15 +400,16 @@ export const CitationCheckPanel = ({
                 ) : null}
 
                 <div style={buttonRowStyle}>
-                  {state === 'current' ? null : (
+                  {state === 'current' && !finding ? null : (
                     <button
                       type="button"
                       onClick={() => onConfirm(key)}
-                      disabled={busy || !locatable}
+                      disabled={busy || !locatable || finding}
                     >
                       {t('citations.confirm')}
                     </button>
                   )}
+                  {finding ? <span style={hintStyle}>{t('citations.hint.confirm_blocked')}</span> : null}
                   {lookupFailed ? (
                     <button type="button" onClick={() => onRecheck(key)} disabled={busy || supportBusy === true}>
                       {t('citations.recheck')}
@@ -341,6 +433,7 @@ export const CitationCheckPanel = ({
             );
           })}
         </ul>
+        </>
       )}
 
       <section role="region" aria-label={t('citations.gate')} style={gateStyle}>

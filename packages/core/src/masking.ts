@@ -216,8 +216,52 @@ interface HiddenPattern { regex: RegExp; token: string }
 interface AltAlias { token: string; ownWords: ReadonlySet<string> }
 interface Matcher {
   regex: RegExp | null; byKey: Map<string, string>; hidden: HiddenPattern[];
+  hiddenKeys: Map<string, string>;   // a hidden word in this very spelling keeps its own token
   alt: Map<string, AltAlias>;
 }
+
+// A hidden word that is a number of six digits or more matches with up to five separators between any two digits,
+// bounded by no digit on either side, so the spacing or punctuation of a phone number does not undo the hiding.
+// Devanagari digits count as digits and match the same value in either script.
+const DEVANAGARI_DIGITS = '\u0966\u0967\u0968\u0969\u096a\u096b\u096c\u096d\u096e\u096f';
+const DATE_LIKE = /^[\p{Nd}]{1,4}[./-][\p{Nd}]{1,2}[./-][\p{Nd}]{1,4}$/u;
+const asciiDigit = (char: string): string | null => {
+  const at = char.codePointAt(0) ?? -1;
+  if (at >= 0x30 && at <= 0x39) return char;
+  if (at >= 0x966 && at <= 0x96f) return String.fromCharCode(at - 0x966 + 0x30);
+  return null;
+};
+const numericDigitsOf = (original: string): string | null => {
+  if (/\p{L}/u.test(original) || DATE_LIKE.test(original)) return null;
+  const digits: string[] = [];
+  for (const char of original) {
+    if (!/\p{Nd}/u.test(char)) continue;
+    const digit = asciiDigit(char);
+    if (digit === null) return null;
+    digits.push(digit);
+  }
+  return digits.length >= 6 ? digits.join('') : null;
+};
+const NUMERIC_GAP = '[\\s\u2010-\u2015\u2212\\-./()]{0,5}';
+const digitPattern = (digits: string): string =>
+  Array.from(digits).map((digit) => `[${digit}${DEVANAGARI_DIGITS.charAt(Number(digit))}]`).join(NUMERIC_GAP);
+// A telephone number is written with and without its country code or its leading nought, often in one file. The ten
+// digits behind them are the number, whichever way it was hidden.
+const numericPattern = (digits: string): string => {
+  const phone = /^(?:0091|91|0)?(\d{10})$/u.exec(digits)?.[1];
+  const body = phone === undefined ? digitPattern(digits)
+    : `(?:(?:\\+?${digitPattern('91')}|${digitPattern('0')})${NUMERIC_GAP})?${digitPattern(phone)}`;
+  return `(?<![\\p{Nd}])${body}(?![\\p{Nd}])`;
+};
+/** True for a telephone, Aadhaar or account number: ten digits or more and no letter. A date or a sum is shorter. */
+export const isLongNumber = (text: string): boolean =>
+  !text.includes(',') && (numericDigitsOf(collapse(text))?.length ?? 0) >= 10;
+/** The ways a hidden number stands in a text ("24110-12345" for "2411012345"), each once and as typed there. */
+export const numberSpellings = (text: string, word: string): string[] => {
+  const digits = numericDigitsOf(collapse(word));
+  if (digits === null || text === '') return [];
+  return [...new Set([...text.matchAll(new RegExp(numericPattern(digits), 'giu'))].map((match) => match[0]))];
+};
 
 // Longest first, so a full name is tried before a name that is part of it. A repeated name keeps its first token.
 // The words the advocate hid are kept apart: they are laid over the names, never mixed with them.
@@ -228,6 +272,7 @@ const buildMatcher = (map: MaskMap): Matcher => {
   const seen = new Set<string>();
   const patterns: { key: string; pattern: string; weight: number }[] = [];
   const hidden: (HiddenPattern & { key: string; weight: number })[] = [];
+  const hiddenKeys = new Map<string, string>();
   const altTokens = new Map<string, string>();
   for (const entry of map.entries) {
     const original = collapse(entry.original);
@@ -244,7 +289,10 @@ const buildMatcher = (map: MaskMap): Matcher => {
     if (words.length === 0) continue;
     const weight = words.length * 100_000 + key.length;
     if (entry.hidden === true) {
-      hidden.push({ key, regex: new RegExp(namePattern(original), 'giu'), token: entry.token, weight });
+      const digits = numericDigitsOf(original);
+      const source = digits === null ? namePattern(original) : `(?:${namePattern(original)})|(?:${numericPattern(digits)})`;
+      hiddenKeys.set(key, entry.token);
+      hidden.push({ key, regex: new RegExp(source, 'giu'), token: entry.token, weight });
     } else patterns.push({ key, pattern: namePattern(original), weight });
   }
   // The party's own name words: every word of the non-hidden entries that share the alias's token.
@@ -266,7 +314,7 @@ const buildMatcher = (map: MaskMap): Matcher => {
   hidden.sort(longestFirst);
   const regex = patterns.length === 0 ? null
     : new RegExp(`(?:${patterns.map((p) => p.pattern).join('|')})(?:['’]s)?`, 'giu');
-  return { regex, byKey, hidden, alt };
+  return { regex, byKey, hidden, hiddenKeys, alt };
 };
 
 interface Resolution { token: string; key: string; body: string; tail: string }
@@ -474,20 +522,33 @@ const replaceNames = (text: string, matcher: Matcher,
       matches.push({ from: at, to, token });
     }
   }
-  const laid: { from: number; to: number; token: string }[] = [];
-  for (const { regex, token } of matcher.hidden) {
-    for (const match of shadow.text.matchAll(new RegExp(regex.source, regex.flags))) {
-      const from = match.index ?? 0;
-      const to = from + match[0].length;
-      if (insideToken(from, to)) continue;
-      const meets = (other: { from: number; to: number }): boolean => other.from < to && from < other.to;
-      if (laid.some(meets) || matches.some((name) => meets(name) && (name.from < from || name.to > to))) continue;
-      laid.push({ from, to, token });
+  if (matcher.hidden.length > 0) {
+    // Which name, and which hidden word, stands at each place of the text: an overlap is read off in one look.
+    const nameAt = new Int32Array(shadow.text.length);
+    matches.forEach((name, index) => nameAt.fill(index + 1, name.from, name.to));
+    const taken = new Uint8Array(shadow.text.length);
+    const laid: { from: number; to: number; token: string }[] = [];
+    const meets = (from: number, to: number): boolean => {
+      for (let at = from; at < to; at += 1) {
+        if (taken[at] === 1) return true;
+        const name = nameAt[at] === 0 ? undefined : matches[(nameAt[at] as number) - 1];
+        if (name !== undefined && (name.from < from || name.to > to)) return true;
+      }
+      return false;
+    };
+    for (const { regex, token } of matcher.hidden) {
+      for (const match of shadow.text.matchAll(new RegExp(regex.source, regex.flags))) {
+        const from = match.index ?? 0;
+        const to = from + match[0].length;
+        if (to === from || insideToken(from, to) || meets(from, to)) continue;
+        taken.fill(1, from, to);
+        laid.push({ from, to, token: matcher.hiddenKeys.get(keyOf(match[0])) ?? token });
+      }
     }
-  }
-  if (laid.length > 0) {
-    matches = [...matches.filter((name) => !laid.some((word) => word.from < name.to && name.from < word.to)), ...laid]
-      .sort((a, b) => a.from - b.from);
+    if (laid.length > 0) {
+      matches = [...matches.filter((name) => !taken.subarray(name.from, name.to).includes(1)), ...laid]
+        .sort((a, b) => a.from - b.from);
+    }
   }
   const spans: { start: number; end: number; token: string }[] = [];
   let masked = '';
@@ -591,8 +652,10 @@ const namesIn = (text: string, map: MaskMap): string[] => {
     const spellings = [...new Set([original, original.replace(DRAWS_NOTHING, ''), original.normalize('NFKC')])]
       .filter((name) => name.trim() !== '');
     // An address that starts with a number is looked for as typed only: its digits fit too many places in a table.
-    const sources = spellings.flatMap((name) =>
-      (/^\p{N}/u.test(name) ? [namePattern(name, true)] : [namePattern(name, true), gappedPattern(name), gluedPattern(name)]));
+    // A hidden number is also looked for in any other spacing; what was looked for before stays looked for.
+    const hiddenDigits = entry.hidden === true ? numericDigitsOf(original) : null;
+    const sources = [...(hiddenDigits === null ? [] : [numericPattern(hiddenDigits)]), ...spellings.flatMap((name) =>
+      (/^\p{N}/u.test(name) ? [namePattern(name, true)] : [namePattern(name, true), gappedPattern(name), gluedPattern(name)]))];
     const patterns = [...new Set(sources)].filter((source) => source !== null).map((source) => new RegExp(source, 'iu'));
     if (readings.some((reading) => patterns.some((pattern) => pattern.test(reading)))) hits.push(entry.original);
   }
@@ -1042,13 +1105,26 @@ export function findPrintedTokens(text: string): string[] {
 export interface MaskPreview { masked: string; spans: { start: number; end: number; token: string }[]; unmaskedHits: string[]; warnings: ('phone' | 'aadhaar_like')[] } // spans index into masked
 
 // A number that looks like a phone or an Aadhaar is only reported, never redacted, and the number itself is not repeated.
-const AADHAAR_LIKE = /\b\d{4}[ -]?\d{4}[ -]?\d{4}\b/;
-const PHONE_LIKE = /(?:\+\s?91[ -]?)?\b[6-9]\d{4}[ -]?\d{5}\b/;
+const AADHAAR_LIKE = /(?<![\p{L}\d+])\d{4}[ -]?\d{4}[ -]?\d{4}(?!\d)/u;
+const COUNTRY = '(?:(?:\\+|00)?91[ .-]{0,3})?';
+const PHONE_LIKE = new RegExp([
+  `(?<!\\d)${COUNTRY}\\(?0?\\)?[ -]?[6-9](?:[ -]?\\d){9}(?!\\d)`,             // a mobile number, however it is grouped
+  `(?<!\\d)${COUNTRY}0?[6-9]\\d{4}[ ./-]{1,3}\\d{5}(?!\\d)`,                          // 5 and 5, with any mark between
+  `(?<!\\d)${COUNTRY}0?[6-9]\\d{2}[ .-]{1,3}\\d{3}[ .-]{1,3}\\d{4}(?!\\d)`,           // 3, 3 and 4
+  `(?<!\\d)${COUNTRY}0?[6-9]\\d{3}[ .-]{1,3}\\d{3}[ .-]{1,3}\\d{3}(?!\\d)`,           // 4, 3 and 3
+  // A landline: the area code behind a 0 or the country code, then the number in one run or in two groups.
+  '(?<!\\d)(?:(?:\\+|00)91[ .-]{0,3}\\(?0?|\\(?0)[1-9]\\d{1,3}\\)?[ .-]{1,3}(?:\\d{6,8}|\\d{3,4}[ .-]{1,3}\\d{3,4})(?!\\d)',
+  '\\(0\\d{2,4}\\)\\d{6,8}(?!\\d)', '(?<!\\d)0[1-9]\\d{9}(?!\\d)',             // with no space after the area code
+].join('|'));
+// Text copied from Word, a PDF or a chat carries special spaces and dashes: they are read as plain ones.
+const plainSeparators = (text: string): string => text.replace(/[\u200b-\u200d\u2060\u00ad]/g, '')
+  .replace(/[\t\u00a0\u2000-\u200a\u202f\u205f\u3000]/g, ' ').replace(/[\u2010-\u2015\u2212]/g, '-');
 
-const numberWarnings = (text: string): ('phone' | 'aadhaar_like')[] => {
+const numberWarnings = (given: string): ('phone' | 'aadhaar_like')[] => {
+  const text = plainSeparators(given).replace(/[०-९]/gu, (digit) => String(DEVANAGARI_DIGITS.indexOf(digit)));
   const spans: { start: number; end: number }[] = [];
   const found: { at: number; kind: 'phone' | 'aadhaar_like' }[] = [];
-  for (const match of text.matchAll(new RegExp(AADHAAR_LIKE.source, 'g'))) {
+  for (const match of text.matchAll(new RegExp(AADHAAR_LIKE.source, 'gu'))) {
     const at = match.index ?? 0;
     spans.push({ start: at, end: at + match[0].length });
     found.push({ at, kind: 'aadhaar_like' });

@@ -68,7 +68,7 @@ const permissions = { allowModelTransfer: true, allowSessionCache: true };
 export const docMeta = { docId: '4242', title: 'Invented Board v. Invented Clerk', court: 'Invented High Court',
   date: '2001-01-01', citations: ['(2001) 1 INV 1'] };
 const hit = { docId: docMeta.docId, title: docMeta.title, court: docMeta.court, date: docMeta.date,
-  citation: docMeta.citations[0], snippet: 'invented snippet' };
+  citation: null, snippet: 'invented snippet' };
 
 // ---- the fake model -------------------------------------------------------------------------------------------
 

@@ -6,11 +6,14 @@ import { useId } from 'react';
 import type { CSSProperties } from 'react';
 import { FILING_HEADING_KEY, FILING_NOTICE_KEY, filingChecklistFor } from '@arzi/core/filingChecklist';
 import { useT } from '../../i18n/language';
+import { useS2T } from '../authorities/s2Words';
 
 export interface FilingChecklistPanelProps {
   docTypeId: string;
   checked: readonly string[];
   onChange(next: string[]): void;
+  /** How many citations the advocate checked himself, when the screen counts them; absent says nothing at all. */
+  selfCheckedCount?: number;
 }
 
 // Narrow screens first: nothing has a fixed width, text wraps anywhere and a row never grows past the screen.
@@ -20,6 +23,9 @@ const headingStyle: CSSProperties = { fontSize: 16, margin: '0 0 6px', overflowW
 
 const noticeStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', margin: '0 0 12px', fontSize: 13,
   color: '#555', overflowWrap: 'anywhere' };
+
+// The count of citations the advocate checked himself: one quiet line, beside the reminder and above the points.
+const selfCheckStyle: CSSProperties = { ...noticeStyle, margin: '0 0 12px' };
 
 const listStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, maxWidth: '100%' };
 
@@ -34,8 +40,9 @@ const boxStyle: CSSProperties = { boxSizing: 'border-box', flex: '0 0 auto', wid
 const labelStyle: CSSProperties = { display: 'flex', alignItems: 'center', flex: '1 1 auto', maxWidth: '100%', minWidth: 0,
   minHeight: 44, fontSize: 16, lineHeight: '24px', overflowWrap: 'anywhere' };
 
-export const FilingChecklistPanel = ({ docTypeId, checked, onChange }: FilingChecklistPanelProps) => {
+export const FilingChecklistPanel = ({ docTypeId, checked, onChange, selfCheckedCount }: FilingChecklistPanelProps) => {
   const t = useT();
+  const t2 = useS2T();
   // One prefix per panel, so two panels on one page still give every box its own id.
   const prefix = useId();
   const headingId = `${prefix}-filing-heading`;
@@ -57,6 +64,11 @@ export const FilingChecklistPanel = ({ docTypeId, checked, onChange }: FilingChe
       <p role="note" style={noticeStyle}>
         {t(FILING_NOTICE_KEY)}
       </p>
+      {/* The citations the advocate checked himself are counted here only when the screen hands the count over: the
+          court paper never says so. It stays a reminder and holds nothing back. */}
+      {selfCheckedCount === undefined ? null : (
+        <p style={selfCheckStyle}>{t2('s2cite.checklist.self_checked', { count: selfCheckedCount })}</p>
+      )}
       {items.length === 0 ? null : (
         <ul style={listStyle}>
           {items.map((item, index) => {

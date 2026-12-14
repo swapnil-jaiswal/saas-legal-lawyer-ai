@@ -36,7 +36,10 @@ const matter = (): MatterBodyV1 => ({
 // beside them — a mask token, a paper size, a file kind and the names Arzi, Google and Word, which are not translated.
 const DATA: readonly (string | RegExp)[] = [
   TITLE, NAME_A, NAME_B, FACTS, COURT, PLACE, 'The order under challenge',
-  /\[\[PARTY_\d+\]\]/, 'Arzi', 'Google', 'Word', 'PDF', 'A4', 'Draft', 'Ctrl+A', 'F9',
+  /\[\[PARTY_\d+\]\]/, 'Arzi', 'Google', 'Word', 'PDF', 'A4', 'Draft',
+  // The keys an advocate presses in Word are the keyboard's own names, never words to translate (N9: the index's
+  // page column is filled with Ctrl+A then F9).
+  'Ctrl', 'F9',
   // A file kind and a media type are file names, not words: the sentence around them is the app's and reads in Hindi.
   '.txt', '.docx', '.pdf', 'text/plain', 'application/pdf',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',

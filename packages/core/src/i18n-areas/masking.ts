@@ -38,6 +38,13 @@ export const maskingWords: UiCatalogue = {
     hi: 'आधार जैसा नंबर: यह छिपा नहीं है। भेजने से पहले इसे पाठ में से हटाएँ।',
   },
 
+  // While a part of a name or such a number can still be read, nothing is sent before the advocate ticks this.
+  'masking.checked': { en: 'I have checked this', hi: 'मैंने इसे जाँच लिया है' },
+  'masking.checked_help': {
+    en: 'Part of a name or a number is still visible above. You can send once you tick this box.',
+    hi: 'ऊपर किसी नाम का हिस्सा या कोई नंबर अभी दिख रहा है। इस बॉक्स पर निशान लगाने के बाद ही भेजा जा सकता है।',
+  },
+
   // Names the text holds that the register does not.
   'masking.suggestions_heading': { en: 'Names found in the text', hi: 'पाठ में मिले नाम' },
   'masking.suggestions_help': {

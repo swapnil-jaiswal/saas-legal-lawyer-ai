@@ -1,0 +1,395 @@
+// S1-5 RESULT. Contract: ./contract.ts.
+//
+// A model answer is untrusted input. Every field is read once, checked against the fixed shapes of the task and
+// rebuilt as a fresh object, so an extra field, a getter that throws, a proto key or a huge array can neither reach
+// the screen nor break a draft. A point that fails a check never joins `points`: it is dropped (strict parse) or shown
+// apart in `notFound` (quote or token check), and a place is only ever the one the point named.
+import { findUnknownTokens, unmask } from '../masking'
+import type { MaskMap } from '../masking'
+import { translate } from '../i18n'
+import type { UiLang } from '../signaturesNext'
+import { describeRefs, unreadRefs } from './pageText'
+import { quoteIsOnPage } from './quoteCheck'
+import { MAX_QUOTE_CHARS, READING_NOTE_MARK } from './contract'
+import type {
+  CheckPointsFn, ParseReadingOutputFn, PlaceRef, PointHeading, ReadDocument, ReadingPoint,
+  ReadingResult, ReadingTask, SanitizeReadingsFn, ReadingRecord,
+} from './contract'
+
+/**
+ * The one text of a result, for the clipboard and for the Word note. `language` is the interface language, used for
+ * the headings only. It is assignable to the contract's ReadingNoteTextFn (two arguments).
+ */
+export type ReadingNoteTextIn = (name: string, result: ReadingResult, language?: UiLang) => string
+
+/** A point's text is a sentence or two of the model's words, never a page: anything longer is cut, not stored. */
+const MAX_TEXT_CHARS = 2000
+/** One result carries at most this many points each way; the rest of an oversized answer is not kept. */
+const MAX_POINTS = 200
+/** Results kept per document: the summary or review plus its follow-ups, with room to spare. */
+const MAX_RESULTS = 200
+
+const SUMMARY_HEADINGS: readonly PointHeading[] = ['facts', 'issues', 'findings', 'order']
+const REVIEW_HEADINGS: readonly PointHeading[] = ['admitted', 'denied', 'unanswered', 'contradiction',
+  'missing_document', 'citation_to_check']
+const HEADINGS: Readonly<Record<ReadingTask, readonly PointHeading[]>> = {
+  summary: SUMMARY_HEADINGS,
+  review: REVIEW_HEADINGS,
+  followup: ['answer'],
+}
+
+// The heading of a point in the note is a catalogue word, so the note the advocate copies and the Word note it keeps
+// print their headings in the interface language. The line around it stays plain English: it is document text.
+const headingWord = (language: UiLang, heading: PointHeading): string =>
+  translate(language, `reading_result.heading.${heading}`)
+
+const TASKS: readonly string[] = ['summary', 'review', 'followup']
+
+// ---- reading an untrusted value once ----
+
+const isRecord = (value: unknown): value is Record<string, unknown> => {
+  if (typeof value !== 'object' || value === null) return false
+  try {
+    return !Array.isArray(value)
+  } catch {
+    return false
+  }
+}
+
+/** Reads one field once. A getter that throws reads as absent, so it can only drop an entry, never break the parse. */
+const field = (value: unknown, key: string): unknown => {
+  try {
+    return (value as Record<string, unknown>)[key]
+  } catch {
+    return undefined
+  }
+}
+
+/** Cuts a string to a limit without splitting a surrogate pair. */
+const cut = (text: string, limit: number): string => {
+  if (text.length <= limit) return text
+  let end = limit
+  const last = text.charCodeAt(end - 1)
+  if (last >= 0xd800 && last <= 0xdbff) end -= 1
+  return text.slice(0, end)
+}
+
+const isWholeNumber = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+
+const placeFrom = (kind: 'page' | 'para', value: unknown): PlaceRef | null => {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) return null
+  return { kind, n: value }
+}
+
+/** The single place a point names: exactly one of page or para, a whole number from 1. */
+const readPlace = (raw: unknown): PlaceRef | null => {
+  const page = field(raw, 'page')
+  const para = field(raw, 'para')
+  if (page !== undefined && para !== undefined) return null
+  if (page !== undefined) return placeFrom('page', page)
+  if (para !== undefined) return placeFrom('para', para)
+  return null
+}
+
+const readPoint = (task: ReadingTask, raw: unknown): ReadingPoint | null => {
+  if (!isRecord(raw)) return null
+  const heading = field(raw, 'heading')
+  if (typeof heading !== 'string' || !HEADINGS[task].includes(heading as PointHeading)) return null
+  const text = field(raw, 'text')
+  if (typeof text !== 'string' || text.trim() === '') return null
+  const quote = field(raw, 'quote')
+  if (typeof quote !== 'string' || quote.trim() === '') return null
+  const ref = readPlace(raw)
+  if (ref === null) return null
+  return { heading: heading as PointHeading, text: cut(text, MAX_TEXT_CHARS), ref, quote: cut(quote, MAX_QUOTE_CHARS) }
+}
+
+/** The list and how many entries of it to read. A damaged array, or a length that throws, reads as no entries. */
+const readList = (value: unknown, cap: number): { list: unknown[]; count: number } | null => {
+  try {
+    if (!Array.isArray(value)) return null
+    const length = value.length
+    return { list: value, count: Number.isSafeInteger(length) ? Math.min(length, cap) : 0 }
+  } catch {
+    return null
+  }
+}
+
+// ---- parseReadingOutput ----
+
+/**
+ * Strict parse of the model output for a task. Only `heading`, `text`, one place and `quote` survive, and each point
+ * is checked on its own: a wrong heading for this task, a missing field, a place that is not a whole number from 1,
+ * both places or any extra field drops that point and leaves the others.
+ */
+export const parseReadingOutput: ParseReadingOutputFn = (task, raw) => {
+  if (!TASKS.includes(task) || !isRecord(raw)) return null
+  const list = readList(field(raw, 'points'), MAX_POINTS)
+  if (list === null) return null
+  const points: ReadingPoint[] = []
+  for (let i = 0; i < list.count; i += 1) {
+    let entry: unknown
+    try {
+      entry = list.list[i]
+    } catch {
+      continue
+    }
+    const point = readPoint(task, entry)
+    if (point !== null) points.push(point)
+  }
+  return points
+}
+
+// ---- checkPoints ----
+
+/** True when the text still carries a token the map does not know: the unmask could not put a name back. */
+const hasUnknownToken = (text: string, map: MaskMap): boolean => {
+  try {
+    return findUnknownTokens(text, map).length > 0
+  } catch {
+    return true
+  }
+}
+
+const unmaskOrNull = (text: string, map: MaskMap): string | null => {
+  try {
+    return unmask(text, map)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Unmasks every point in the browser and checks its quote against the ORIGINAL document. A point whose quote is not
+ * on the place it named, that names a page which was not read, or that still holds an unknown token goes to
+ * `notFound`; it is never moved into `points` and its place is never changed to make the quote fit.
+ */
+export const checkPoints: CheckPointsFn = ({ task, question, points, doc, map, lookedAt }) => {
+  const good: ReadingPoint[] = []
+  const failed: ReadingPoint[] = []
+  const unread = safeUnread(doc)
+  let asked: string | null = null
+  if (task === 'followup' && typeof question === 'string' && question.trim() !== '') {
+    asked = unmaskOrNull(question, map) ?? question
+  }
+  for (const point of points) {
+    const clean = unmaskPoint(task, point, map)
+    if (clean === null) continue
+    if (hasUnknownToken(clean.text, map) || hasUnknownToken(clean.quote, map)) {
+      failed.push(clean)
+      continue
+    }
+    if (isOnPage(doc, clean)) good.push(clean)
+    else failed.push(clean)
+  }
+  return { task, question: asked, points: good, notFound: failed, unread, lookedAt: readRefs(lookedAt) }
+}
+
+/** The pages that were not read; a damaged document names none rather than stopping the result. */
+const safeUnread = (doc: ReadDocument): PlaceRef[] => {
+  try {
+    return unreadRefs(doc)
+  } catch {
+    return []
+  }
+}
+
+/** One point with its words put back, or null when a field of it is damaged or its heading is not this task's. */
+const unmaskPoint = (task: ReadingTask, point: ReadingPoint, map: MaskMap): ReadingPoint | null => {
+  try {
+    const text = unmaskOrNull(point.text, map)
+    const quote = unmaskOrNull(point.quote, map)
+    const heading = point.heading
+    // Headings come from the strict parse; a caller that hands over a heading of another task gets it dropped.
+    if (text === null || quote === null || !HEADINGS[task].includes(heading)) return null
+    const ref = readRef(point.ref)
+    if (ref === null) return null
+    return { heading, text: cut(text, MAX_TEXT_CHARS), ref, quote }
+  } catch {
+    return null
+  }
+}
+
+/** The quote check on the original document; a check that cannot run never passes a point. */
+const isOnPage = (doc: ReadDocument, point: ReadingPoint): boolean => {
+  try {
+    return quoteIsOnPage(doc, point.ref, point.quote)
+  } catch {
+    return false
+  }
+}
+
+/** Keeps only the refs that name a place: a stored or sent value never becomes a place it was not. */
+const readRefs = (value: unknown): PlaceRef[] | null => {
+  if (value === null || value === undefined) return null
+  const list = readList(value, MAX_POINTS)
+  if (list === null) return null
+  const refs: PlaceRef[] = []
+  for (let i = 0; i < list.count; i += 1) {
+    const ref = readRef(list.list[i])
+    if (ref !== null) refs.push(ref)
+  }
+  return refs
+}
+
+/** One place as it is kept: { kind, n }, both read once and checked. */
+const readRef = (value: unknown): PlaceRef | null => {
+  const kind = field(value, 'kind')
+  if (kind !== 'page' && kind !== 'para') return null
+  return placeFrom(kind, field(value, 'n'))
+}
+
+// ---- sanitizeReadings ----
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+const isTask = (value: unknown): value is ReadingTask => typeof value === 'string' && TASKS.includes(value)
+
+const readPoints = (task: ReadingTask, value: unknown): ReadingPoint[] | null => {
+  const list = readList(value, MAX_POINTS)
+  if (list === null) return null
+  const points: ReadingPoint[] = []
+  for (let i = 0; i < list.count; i += 1) {
+    const point = readStoredPoint(task, list.list[i])
+    if (point !== null) points.push(point)
+  }
+  return points
+}
+
+/** One point as it is kept: the same four fields, with the place as { kind, n } instead of page or para. */
+const readStoredPoint = (task: ReadingTask, raw: unknown): ReadingPoint | null => {
+  if (!isRecord(raw)) return null
+  const heading = field(raw, 'heading')
+  if (typeof heading !== 'string' || !HEADINGS[task].includes(heading as PointHeading)) return null
+  const text = field(raw, 'text')
+  if (typeof text !== 'string' || text.trim() === '') return null
+  const quote = field(raw, 'quote')
+  if (typeof quote !== 'string' || quote.trim() === '') return null
+  const ref = readRef(field(raw, 'ref'))
+  if (ref === null) return null
+  return { heading: heading as PointHeading, text: cut(text, MAX_TEXT_CHARS), ref, quote: cut(quote, MAX_QUOTE_CHARS) }
+}
+
+const sanitizeResult = (raw: unknown): ReadingResult | null => {
+  if (!isRecord(raw)) return null
+  const task = field(raw, 'task')
+  if (!isTask(task)) return null
+  const rawQuestion = field(raw, 'question')
+  const question = task === 'followup' && typeof rawQuestion === 'string' ? cut(rawQuestion, MAX_TEXT_CHARS) : null
+  const points = readPoints(task, field(raw, 'points'))
+  if (points === null) return null
+  const notFound = readPoints(task, field(raw, 'notFound'))
+  if (notFound === null) return null
+  const unread = readRefs(field(raw, 'unread'))
+  const lookedAt = readRefs(field(raw, 'lookedAt'))
+  const result: ReadingResult = { task, question, points, notFound, unread: unread ?? [], lookedAt }
+  // An answer cut at the output limit keeps its plain line: the flag is saved beside the fixed fields of a result.
+  if (field(raw, 'incomplete') === true) (result as ReadingResult & { incomplete?: boolean }).incomplete = true
+  return result
+}
+
+const readStrings = (value: unknown): string[] => {
+  const list = readList(value, MAX_POINTS)
+  if (list === null) return []
+  const words: string[] = []
+  for (let i = 0; i < list.count; i += 1) {
+    const word = list.list[i]
+    if (typeof word === 'string' && word.trim() !== '') words.push(cut(word, MAX_TEXT_CHARS))
+  }
+  return words
+}
+
+const sanitizeRecord = (raw: unknown): ReadingRecord | null => {
+  if (!isRecord(raw)) return null
+  const id = field(raw, 'id')
+  if (typeof id !== 'string' || !UUID.test(id)) return null
+  const name = field(raw, 'name')
+  if (typeof name !== 'string') return null
+  const createdAt = field(raw, 'createdAt')
+  if (typeof createdAt !== 'string' || createdAt === '') return null
+  const rawResults = readList(field(raw, 'results'), MAX_RESULTS)
+  if (rawResults === null) return null
+  const followUps = field(raw, 'followUps')
+  if (!isRecord(followUps)) return null
+  const used = field(followUps, 'used')
+  const limit = field(followUps, 'limit')
+  if (!isWholeNumber(used) || !isWholeNumber(limit)) return null
+  const results: ReadingResult[] = []
+  for (let i = 0; i < rawResults.count; i += 1) {
+    const result = sanitizeResult(rawResults.list[i])
+    if (result !== null) results.push(result)
+  }
+  return { id, name: cut(name, MAX_TEXT_CHARS), createdAt, docHidden: readStrings(field(raw, 'docHidden')),
+    results, followUps: { used, limit } }
+}
+
+/**
+ * The readings a draft body carries, back from storage. An entry that is not a ReadingRecord, a result with a task
+ * this build does not know, or a point without its fields is dropped; the rest opens, never an exception. A record
+ * whose follow-up counter is damaged is dropped too: a wrong limit would spend more of the plan than it allows.
+ */
+export const sanitizeReadings: SanitizeReadingsFn = (raw) => {
+  const list = readList(raw, MAX_POINTS)
+  if (list === null) return []
+  const records: ReadingRecord[] = []
+  for (let i = 0; i < list.count; i += 1) {
+    const record = safeRecord(list.list[i])
+    if (record !== null) records.push(record)
+  }
+  return records
+}
+
+/** One stored reading, or null when any part of it is damaged: a body that opens is worth more than a bad record. */
+const safeRecord = (value: unknown): ReadingRecord | null => {
+  try {
+    return sanitizeRecord(value)
+  } catch {
+    return null
+  }
+}
+
+// ---- readingNoteText ----
+
+const noteRefs = (refs: readonly PlaceRef[]): string => describeRefs(refs)
+
+const notePlace = (ref: PlaceRef): string => describeRefs([ref])
+
+/** One line of the note: white space, a line break or a tab inside a sentence can never start a new line. */
+const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim()
+
+const noteLine = (point: ReadingPoint): string[] =>
+  [`  ${oneLine(point.text)}`, `  ${notePlace(point.ref)}, quote: ${oneLine(point.quote)}`]
+
+/** The points of a result, heading by heading, in the fixed order of the task. */
+const noteSections = (language: UiLang, task: ReadingTask, points: readonly ReadingPoint[]): string[] => {
+  const lines: string[] = []
+  for (const heading of HEADINGS[task]) {
+    const ofHeading = points.filter((point) => point.heading === heading)
+    if (ofHeading.length === 0) continue
+    lines.push('', headingWord(language, heading))
+    for (const point of ofHeading) lines.push(...noteLine(point))
+  }
+  return lines
+}
+
+/**
+ * The plain text of one result: the caution first, the pages that were not read, then every point with the place it
+ * names and the words it quotes, and finally the points that could not be found apart, under their own heading. The
+ * same text is copied to the clipboard and pasted into the Word note, so the two can never disagree. The headings are
+ * the catalogue's words in `language`, the interface language; the rest of the note is plain document text.
+ */
+export const readingNoteText: ReadingNoteTextIn = (name, result, language = 'en') => {
+  const lines: string[] = [READING_NOTE_MARK, `Document: ${oneLine(name)}`]
+  if (result.task === 'followup' && result.question !== null) lines.push(`Question: ${oneLine(result.question)}`)
+  if (result.unread.length > 0) lines.push(`Not read: ${noteRefs(result.unread)}`)
+  if (result.lookedAt !== null && result.lookedAt.length > 0) lines.push(`Looked at: ${noteRefs(result.lookedAt)}`)
+  const sections = noteSections(language, result.task, result.points)
+  if (sections.length === 0) lines.push('', 'Nothing was found in the document.')
+  else lines.push(...sections)
+  if (result.notFound.length > 0) {
+    lines.push('', translate(language, 'reading_result.not_found'))
+    for (const point of result.notFound) lines.push(...noteLine(point))
+  }
+  return lines.join('\n')
+}

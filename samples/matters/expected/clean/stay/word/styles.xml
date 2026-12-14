@@ -3,9 +3,10 @@
   <w:docDefaults>
     <w:rPrDefault>
       <w:rPr>
-        <w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman" w:eastAsia="Times New Roman"/>
+        <w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Mangal" w:eastAsia="Times New Roman"/>
         <w:sz w:val="28"/>
         <w:szCs w:val="28"/>
+        <w:lang w:bidi="hi-IN"/>
       </w:rPr>
     </w:rPrDefault>
     <w:pPrDefault>
@@ -22,12 +23,13 @@
       <w:jc w:val="both"/>
     </w:pPr>
     <w:rPr>
-      <w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman" w:eastAsia="Times New Roman"/>
+      <w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Mangal" w:eastAsia="Times New Roman"/>
       <w:b w:val="0"/>
       <w:i w:val="0"/>
       <w:color w:val="auto"/>
       <w:sz w:val="28"/>
       <w:szCs w:val="28"/>
+      <w:lang w:bidi="hi-IN"/>
     </w:rPr>
   </w:style>
   <w:style w:type="paragraph" w:styleId="Heading">
@@ -41,12 +43,13 @@
       <w:jc w:val="center"/>
     </w:pPr>
     <w:rPr>
-      <w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman" w:eastAsia="Times New Roman"/>
+      <w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Mangal" w:eastAsia="Times New Roman"/>
       <w:b w:val="0"/>
       <w:i w:val="0"/>
       <w:color w:val="auto"/>
       <w:sz w:val="28"/>
       <w:szCs w:val="28"/>
+      <w:lang w:bidi="hi-IN"/>
     </w:rPr>
   </w:style>
   <w:style w:type="paragraph" w:styleId="Cell">
@@ -57,12 +60,31 @@
       <w:ind w:firstLine="0"/>
     </w:pPr>
     <w:rPr>
-      <w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman" w:eastAsia="Times New Roman"/>
+      <w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Mangal" w:eastAsia="Times New Roman"/>
       <w:b w:val="0"/>
       <w:i w:val="0"/>
       <w:color w:val="auto"/>
       <w:sz w:val="28"/>
       <w:szCs w:val="28"/>
+      <w:lang w:bidi="hi-IN"/>
+    </w:rPr>
+  </w:style>
+  <w:style w:type="paragraph" w:styleId="HeaderFooter">
+    <w:name w:val="HeaderFooter"/>
+    <w:basedOn w:val="Body"/>
+    <w:pPr>
+      <w:spacing w:after="0" w:line="240" w:lineRule="auto"/>
+      <w:ind w:firstLine="0"/>
+      <w:jc w:val="center"/>
+    </w:pPr>
+    <w:rPr>
+      <w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Mangal" w:eastAsia="Times New Roman"/>
+      <w:b w:val="0"/>
+      <w:i w:val="0"/>
+      <w:color w:val="auto"/>
+      <w:sz w:val="28"/>
+      <w:szCs w:val="28"/>
+      <w:lang w:bidi="hi-IN"/>
     </w:rPr>
   </w:style>
 </w:styles>

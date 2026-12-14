@@ -235,6 +235,12 @@ describe('ExportPanel', () => {
     expect(status).toHaveAttribute('role', 'status')
   })
 
+  it('writes the last export date in words rather than in the American order', () => {
+    renderPanel({ lastExportAt: '2026-12-14T10:00:00.000Z' })
+    expect(screen.getByText('Last export: 14 December 2026')).toBeInTheDocument()
+    expect(screen.queryByText(/12\/14\/2026/)).not.toBeInTheDocument()
+  })
+
   it('shows no warnings before a download and none after a clean one', () => {
     renderPanel({ lastExportAt: '2026-12-12T10:00:00.000Z' })
     expect(screen.queryByRole('list', { name: 'Export warnings' })).not.toBeInTheDocument()

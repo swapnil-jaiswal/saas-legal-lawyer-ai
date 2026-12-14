@@ -40,10 +40,15 @@ export const parsePrices: ParsePricesFn = (raw) => {
   const models: Record<string, ModelPrice> = {}
   for (const [name, entry] of Object.entries(modelsValue)) {
     if (!isPlainObject(entry)) throw new Error(`invalid prices: models.${name}`)
-    models[name] = {
+    const price: ModelPrice = {
       inputUsdPerMTok: readAmount(entry, 'inputUsdPerMTok', `models.${name}.inputUsdPerMTok`),
       outputUsdPerMTok: readAmount(entry, 'outputUsdPerMTok', `models.${name}.outputUsdPerMTok`),
     }
+    // Cached input is priced only when its own price is given: it is never filled in from another price.
+    if (entry.cachedInputUsdPerMTok !== undefined) {
+      price.cachedInputUsdPerMTok = readAmount(entry, 'cachedInputUsdPerMTok', `models.${name}.cachedInputUsdPerMTok`)
+    }
+    models[name] = price
   }
 
   const ikValue = value.ik
@@ -61,16 +66,31 @@ export const parsePrices: ParsePricesFn = (raw) => {
 /**
  * Cost in micro-USD, rounded up. Tokens times USD per million tokens is already micro-USD:
  * (tokens / 1e6) USD times 1e6.
+ *
+ * Cached input is charged only when the reply says how much of the input came from the cache AND the model's price
+ * carries a cached-input price; the rest of the input is charged at the full input price. With no cached price every
+ * input token is charged at the full price. Each part is rounded up once, so the total is never less than exact and at
+ * most 2 micro-USD over it. Thinking tokens are inside outputTokens: nothing is added for them.
  */
 export const costMicroUsd: CostMicroUsdFn = (usage, price) => {
   const input = usage.inputTokens
   const output = usage.outputTokens
   if (!Number.isSafeInteger(input) || input < 0) throw new Error('invalid cost input: inputTokens')
   if (!Number.isSafeInteger(output) || output < 0) throw new Error('invalid cost input: outputTokens')
+  const cached = usage.cachedInputTokens
+  if (cached !== undefined && (!Number.isSafeInteger(cached) || cached < 0 || cached > input)) {
+    throw new Error('invalid cost input: cachedInputTokens')
+  }
   if (!isAmount(price.inputUsdPerMTok) || !isAmount(price.outputUsdPerMTok)) {
     throw new Error('invalid cost input: price')
   }
-  return exactCost(input, output, price)
+  if (cached === undefined || cached === 0 || price.cachedInputUsdPerMTok === undefined) {
+    return exactCost(input, output, price)
+  }
+  const cachedRate = price.cachedInputUsdPerMTok
+  if (!isAmount(cachedRate)) throw new Error('invalid cost input: price')
+  const cachedPart = exactCost(cached, 0, { inputUsdPerMTok: cachedRate, outputUsdPerMTok: 0 })
+  return exactCost(input - cached, output, price) + cachedPart
 }
 
 /** Read as the decimals the config holds and rounded up once, so no fraction is lost to binary rounding. */

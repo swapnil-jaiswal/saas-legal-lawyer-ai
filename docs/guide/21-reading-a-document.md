@@ -1,0 +1,43 @@
+# Reading a document
+
+The reading panel reads one document and gives you a working note on it. Open a draft, then press "Read a document".
+
+The file is opened in your browser. You choose a PDF, a Word file or a text file. A document may have up to 150 pages. A longer file is refused with a plain line and nothing is sent.
+
+## A summary or a review
+
+Choose "Summary" for what the document says, point by point. Choose "Review" for the claims of the other side, checked against the paper itself.
+
+Press "See what will be sent" to see the masked pages. The panel says: "This is exactly the text that leaves the browser. Nothing else from the file is sent." Press "Confirm and send" only when you are ready.
+
+Each point comes with a page and a short quote. A point whose quotation is not found in the document is marked apart under "Not found in the document". Never treat it as a point from the paper.
+
+## What is hidden and what is not
+
+Every name and alias in the party register is hidden. You may also type a word in "Word to hide in this document" and press "Hide this word". That word stays hidden for this document only.
+
+Some things are not hidden by themselves. The panel says: "Names that are not in the register, addresses and numbers are not hidden by themselves. Hide them with the word box." When a part of a name or a phone number is still visible, tick "I have checked this" before you press "Confirm and send".
+
+A shortened name is shown as a warning. A surname or a first name that stands alone, or a different spelling of a name, still points to the person. Check those spellings and press "Hide all of these" or hide the word yourself before you send.
+
+## The monthly count and follow-up questions
+
+A summary or a review uses one unit of the month. The allowance is 15 a month, set by the office. Every new summary or review counts once. Steps already counted are not charged again when they are tried again.
+
+After a reading, you may ask follow-up questions on the same document while it is still open in the panel. The follow-ups do not use another unit of the month. They have their own count for the document, shown with the answer.
+
+When all 15 units of the month are used, Confirm stays off. A line says "All summaries and reviews for this month are used. The count starts again on the first day of next month, at half past five in the morning." Nothing is sent for a new reading. A follow-up on a document already counted stays possible as the relay allows.
+
+## What was asked and what failed
+
+A follow-up answer shows your question as you typed it. Under it, "Text as it was sent" opens folded and shows the masked text that left the browser.
+
+If a run fails, the error line says so. The earlier result stays below it under its own line: "This is the earlier result. The last run failed, so nothing here has changed."
+
+## The limits of the note
+
+The app makes a working note only. "An AI made working note. Check every point against the document before you rely on it." Read the judgment or the paper itself before you rely on any point in it.
+
+The note is not legal advice, and it does not decide your case. Write the draft in your own words after you read the judgment.
+
+Next: [the monthly limits](14-monthly-limits.md).

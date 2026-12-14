@@ -15,8 +15,12 @@ import { CHRONOLOGY_COLUMN_FIELD, printedChronology, unconfirmedChronology } fro
 import { earlierPetitionRefsPrinted, earlierPetitionStatement } from './filingChoices';
 import { ALL_DEFINITIONS } from './doctypes';
 import { buildRegistry, definitionById, requiredSectionsOf, resolveSlots } from './doctypeRegistry';
+import { listsAnnexures } from './indexPlan';
 import { applyNumeralScript } from './devanagari';
 import { draftNumerals } from './draftLanguage';
+import { applyPaperOrder, formatPaperDate, paperChoicesOf, paperTemplate, splitLeadIn, wantsBreakBeforeFacts,
+  wantsLeadInSplit } from './paperChoices';
+import type { PaperChoices } from './paperChoices';
 
 // The shipped definitions, checked once at load. Every layout this file prints comes from the definition of the
 // document being built, so the filing order, the required sections and the sections a slot carries are data.
@@ -24,6 +28,21 @@ const REGISTRY = buildRegistry(ALL_DEFINITIONS);
 
 /** The definition of one document type, or null when this build has none (a type a later build added). */
 export const definitionFor = (document: DocumentId): DocTypeDefinition | null => definitionById(REGISTRY, document);
+
+// True when a section of a document type needs a confirmed fact before it can be drafted. One rule for every
+// reader: the runner, the drafting hook and the section card all ask this one function of the document type, so a
+// section the definition does not hold needs no fact anywhere.
+export const sectionRequiresFacts = (document: DocumentId, sectionId: string): boolean =>
+  definitionFor(document)?.sections.find((section) => section.key === sectionId)?.requiresFacts === true;
+
+// True when the advocate is asked for the basis of each paragraph of a section: the section is sworn, or the
+// verification of the document type reads it and so swears to it. Read from the document type, the way the download
+// gate reads it, so no section can stop a download without a place to state its basis.
+export const sectionAsksBasis = (document: DocumentId, sectionId: string): boolean => {
+  const sections = definitionFor(document)?.sections ?? [];
+  const context: readonly string[] = sections.find((section) => section.key === 'verification')?.contextFrom ?? [];
+  return context.includes(sectionId) || sections.some((section) => section.key === sectionId && section.sworn);
+};
 
 // True when this file prints the index page: the filing order of the document type holds the index part, and the
 // template prints it. One answer for the two readers that must never disagree, the file (indexSection) and the
@@ -90,6 +109,13 @@ function placePageStarts(sections: readonly DocSection[], t: CourtTemplateV1): r
   });
 }
 
+// A page break before one named part: the part starts on a new page, only when it is not the first of the file, so a
+// file never opens on a blank page. The draft asks for it; today's paper runs the facts on after the cause title.
+function breakBefore(sections: readonly DocSection[], key: string): readonly DocSection[] {
+  return sections.map((s, at) => at === 0 || (s.part ?? s.sectionId ?? s.id) !== key
+    ? s : { ...s, startOnNewPage: true });
+}
+
 // The lines of template wording a drafted section is set inside: the deponent's opening under the affidavit heading,
 // his signature after its paragraphs, and the prayer's unnumbered opening line under the prayer heading. Which
 // sections those are is structure and lives here; the wording itself is the template's.
@@ -106,11 +132,27 @@ function wantsAlternativeRemedy(m: MatterBodyV1): boolean {
   return answer !== undefined && !answer.notApplicable && answer.answer.trim() !== '';
 }
 
-function indexCell(key: IndexColumnKey, row: IndexRow, pageSource: IndexPlan['pageSource'], bold: boolean): DocCell {
+// The index table without one column, its remaining widths widened in proportion so the table still fills the text
+// width. Nothing else is dropped, and a template that does not carry the column comes back as it stands.
+function dropIndexColumn(columns: readonly TableColumnSpec[], drop: IndexColumnKey): readonly TableColumnSpec[] {
+  const kept = columns.filter((c) => c.key !== drop);
+  if (kept.length === columns.length) return columns;
+  const total = kept.reduce((sum, c) => sum + c.widthPct, 0);
+  if (total <= 0) return kept;
+  let used = 0;
+  return kept.map((c, at) => {
+    const width = at === kept.length - 1 ? 100 - used : Math.round((c.widthPct * 100) / total);
+    used += width;
+    return { ...c, widthPct: width };
+  });
+}
+
+function indexCell(key: IndexColumnKey, row: IndexRow, pageSource: IndexPlan['pageSource'], bold: boolean,
+  dateStyle: PaperChoices['dateStyle']): DocCell {
   switch (key) {
     case 'serial': return { value: { text: String(row.serial) }, bold };
     case 'description': return { value: { text: row.description }, bold };
-    case 'date': return { value: { text: row.dateText }, bold };
+    case 'date': return { value: { text: formatPaperDate(row.dateText, dateStyle) }, bold };
     case 'annexure': return { value: { text: row.annexureLabel ?? '' }, bold };
     // A field only where the file really places a bookmark: Word prints an error over a name it cannot find.
     case 'page': return { value: pageSource === 'field' && row.targetBookmark !== null
@@ -119,8 +161,11 @@ function indexCell(key: IndexColumnKey, row: IndexRow, pageSource: IndexPlan['pa
 }
 
 export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
-  const t: CourtTemplateV1 = i.template;
   const m = i.matter;
+  // The parts and the order this draft asks for: a draft saved before these choices prints exactly as before, because
+  // every value they name is one the template already holds.
+  const choices = paperChoicesOf(m);
+  const t: CourtTemplateV1 = paperTemplate(i.template, choices);
   const warnings: ExportWarning[] = [];
   const taken = new Set<string>();
   const bookmarks: string[] = [];
@@ -269,8 +314,24 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   const draftedParagraphs = (sectionId: SectionId, revision: SectionRevision): DocParagraph[] => {
     const out: DocParagraph[] = [];
     for (const p of revision.paragraphs) {
-      const text = referenced(p.text, p.id);
+      let text = referenced(p.text, p.id);
       if (text.trim() === '') continue;
+      // The opening words of a pleading are a lead-in line above paragraph 1, not part of it. An old draft whose first
+      // paragraph begins with them prints right without the stored text being changed: the line is set above the
+      // paragraph, unnumbered, and keeps with it.
+      const split = out.length === 0 && wantsLeadInSplit(choices) ? splitLeadIn(text) : null;
+      if (split !== null) {
+        out.push({
+          kind: 'paragraph',
+          id: i.newId(),
+          label: null,
+          runs: [runFor(split.lead, null, sectionId)],
+          align: t.body.alignment,
+          keepWithNext: true,
+          bookmark: claimBookmark(`${sectionId}_lead`),
+        });
+        text = split.rest;
+      }
       out.push({
         kind: 'paragraph',
         id: i.newId(),
@@ -395,11 +456,17 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     // The file being planned is named, so the index lists what only that file carries: the stay file's index has no
     // annexure rows of the petition.
     const plan = d.indexPlan(body, m, t, i.document);
-    const columns = t.index.columns;
+    // The Annexure column is left out of a file whose index lists annexures when not one row has one: a column of
+    // blanks tells the reader nothing and takes room from the particulars. The widths of the columns that stay are
+    // widened in proportion, so the table still fills the text width and no column is silently squeezed. A file whose
+    // index never lists an annexure (the stay) keeps the template's own columns, as its file does today.
+    const columns = listsAnnexures(i.document) && !plan.rows.some((row) => (row.annexureLabel ?? '').trim() !== '')
+      ? dropIndexColumn(t.index.columns, 'annexure')
+      : t.index.columns;
     // The note names F9 only where the file really holds page fields. A template whose index carries no page column
     // prints no PAGEREF at all, and a note about a key that fills nothing sends the advocate after a blank.
     if (plan.pageSource === 'field' && columns.some((column) => column.key === 'page')) {
-      warnings.push({ code: 'index_pages_by_field', detail: null });
+      warnings.push({ code: 'index_pages_by_field', detail: null })
     }
     const headerBold = t.emphasis.bold.includes('heading');
     const rowBold = t.emphasis.bold.includes('index');
@@ -411,7 +478,7 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
         // prints the paragraph number, with the same resolver and the same label map as the body, and one that
         // resolves to nothing is reported before the file is written.
         cells: columns.map((c) => {
-          const cell = indexCell(c.key, row, plan.pageSource, rowBold);
+          const cell = indexCell(c.key, row, plan.pageSource, rowBold, choices.dateStyle);
           return 'text' in cell.value ? { ...cell, value: { text: referencesOf(cell.value.text).text } } : cell;
         }),
       })),
@@ -535,7 +602,11 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   const placedBody = body.map(withStartBookmark);
   const index = indexSection(placedBody);
   const inFile: readonly DocSection[] = index === null ? placedBody : [index, ...placedBody];
-  const sections = placePageStarts(inFile, t);
+  // The order of the index, the memo of parties and the cause title is the draft's choice; the three keep the places
+  // they hold in the file and only trade places among themselves, so no pleading text moves.
+  const ordered = applyPaperOrder(inFile, choices);
+  const placed = placePageStarts(ordered, t);
+  const sections = wantsBreakBeforeFacts(choices) ? breakBefore(placed, 'facts') : placed;
 
   return {
     kind: 'case-document',
