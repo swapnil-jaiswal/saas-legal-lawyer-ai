@@ -222,9 +222,20 @@ const quoteWordCount = (value: string): number => value.split(/\s+/).filter((wor
 const isYearOrDecadeAt = (text: string, i: number, kind: QuoteKind): boolean => {
   if (!/^[0-9]{2}(?![0-9])/.test(text.slice(i + 1))) return false
   if (/^[0-9]{2}s(?![\p{L}\p{N}])/u.test(text.slice(i + 1, i + 4))) return true
+  let seenOpener = false
   for (let j = i + 3; j < text.length; j += 1) {
     if (/[.!?\u0964\u0965]/.test(text.charAt(j))) return true
-    if (closesQuote(kind, text, j)) return false
+    if (quoteKindAt(text, j) === kind) { seenOpener = true; continue }
+    if (closesQuote(kind, text, j)) {
+      // A possessive apostrophe after a word ("landlords' association", "landlords' rights") is no closing mark
+      // unless another opening mark of this kind stands between the year and it ("In '24 'notice' was given").
+      if (!seenOpener && isWordish(text.charAt(j - 1)) && /\s/u.test(text.charAt(j + 1))) {
+        let after = j + 1
+        while (after < text.length && /\s/u.test(text.charAt(after))) after += 1
+        if (isWordish(text.charAt(after))) continue
+      }
+      return false
+    }
   }
   return true
 }
@@ -382,14 +393,12 @@ const quoteContinuesAfter = (text: string, from: number, afterMarker = false): b
 }
 
 const stopInsideQuotation = (spans: readonly DraftQuotation[], i: number): DraftQuotation | null => {
-  let found: DraftQuotation | null = null
-  for (const span of spans) {
-    const contentEnd = span.unclosed === true ? span.end : span.end - 1
-    if (span.start < i && i < contentEnd) {
-      if (found === null || span.end > found.end) found = span
-    }
-  }
-  return found
+  // Spans stand in reading order and do not overlap, so the one that can hold `i` is the first whose end is after it.
+  const at = firstSpanEndingAfter(spans, i)
+  const span = spans[at]
+  if (span === undefined) return null
+  const contentEnd = span.unclosed === true ? span.end : span.end - 1
+  return span.start < i && i < contentEnd ? span : null
 }
 
 const quoteEndsSentence = (text: string, i: number, spans: readonly DraftQuotation[],
@@ -492,9 +501,24 @@ export const indexDraftQuotations = (text: string, previousText?: string): Draft
   if (previousText !== undefined && previousText !== '') {
     const earlier = unclosedOpenIn(previousText)
     if (earlier !== null) {
+      // Only a closing mark that has no opening mark of its kind before it in THIS paragraph can end the earlier
+      // paragraph's quotation: a complete quotation here is read on its own, never swallowed by the earlier opener.
       let close = -1
+      let seenOpener = false
+      const ambiguous = earlier.kind === 'double-straight' || earlier.kind === 'single-straight'
       for (let j = 0; j < text.length; j += 1) {
-        if (closesQuote(earlier.kind, text, j)) { close = j; break }
+        if (quoteKindAt(text, j) === earlier.kind) {
+          let ownClose = -1
+          for (let k = j + 1; k < text.length; k += 1) {
+            if (closesQuote(earlier.kind, text, k)) { ownClose = k; break }
+          }
+          if (ownClose >= 0) { j = ownClose; continue }
+          if (!ambiguous) { seenOpener = true; continue }
+        }
+        if (closesQuote(earlier.kind, text, j)) {
+          if (!seenOpener) { close = j; break }
+          continue
+        }
       }
       if (close >= 0) {
         const previousSlice = previousText.slice(earlier.start)
@@ -695,7 +719,9 @@ export const evaluateQuotations = (
       }
       return { compared: ownCompared, inOther: false }
     }
-    return { compared: matchAny(inner), inOther: false }
+    // Its own passage could not be read: words found only in another passage are a doubt, never exact.
+    const foundElsewhere = matchAny(inner)
+    return { compared: { ...foundElsewhere, exact: false }, inOther: true }
   }
   const matchOwn = (ownIndex: number, inner: string): { compared: QuotationComparison; inOther: boolean } => {
     const own = sources[ownIndex]
@@ -707,7 +733,9 @@ export const evaluateQuotations = (
       }
       return { compared: ownCompared, inOther: false }
     }
-    return { compared: matchAny(inner), inOther: false }
+    // Its own passage could not be read: words found only in another passage are a doubt, never exact.
+    const foundElsewhere = matchAny(inner)
+    return { compared: { ...foundElsewhere, exact: false }, inOther: true }
   }
   const unsure = loose.filter((quote) => quote.orphan === true || quote.unclosed === true || !matchAny(quote.inner).exact)
   if (candidates.length === 0) {
@@ -723,8 +751,8 @@ export const evaluateQuotations = (
       continue
     }
     if (candidate.unclosed === true) {
-      failed.push(candidate)
-      if (firstDifferenceAt === null) firstDifferenceAt = 0
+      // An opening mark with no closing mark here may be closed by the paragraph that follows: a doubt, not a block.
+      unsure.push(candidate)
       continue
     }
     const ownIndex = candidate.followedBySource === undefined || sourceIds.length === 0

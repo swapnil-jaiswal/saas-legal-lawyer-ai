@@ -26,7 +26,7 @@ Choose the one that is true for that paragraph. The app does not choose for you,
 
 A sworn paragraph that rests on nothing is a risk for you and for the deponent. The app treats it as one.
 
-While any sworn paragraph has no basis, the "Export" tab holds the file back. The line under "Before the file is written" reads "A paragraph that is sworn to has no basis. Open the Sections tab and choose one for every paragraph that says "Not set", in the facts too. Then export again.".
+While any sworn paragraph has no basis, the "Export" tab holds the file back. The line under "Before the file is written" reads "A paragraph that is sworn to has no basis. Open the Sections tab and choose one for every paragraph that says "Not set" in the sections named here.".
 
 That is a block, not a warning. Nothing is written while it stands.
 

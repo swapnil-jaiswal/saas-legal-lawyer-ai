@@ -174,7 +174,7 @@ export const PAGES: readonly PageSpec[] = [
       'Sworn on these paragraphs:',
       'Choose a basis for each before you generate it.',
       'Set every paragraph that has no basis to',
-      'A paragraph that is sworn to has no basis. Open the Sections tab and choose one for every paragraph that says "Not set", in the facts too. Then export again.',
+      'A paragraph that is sworn to has no basis. Open the Sections tab and choose one for every paragraph that says "Not set" in the sections named here.',
     ],
   },
   {
