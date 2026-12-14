@@ -7,6 +7,8 @@ import type { ComponentType } from 'react';
 import type { CitationCheckPanelProps } from '../../contract';
 import type { SupportControls } from './supportControls';
 import type { CitationCheck } from '@arzi/core/citations';
+import type { HeldText } from './heldText';
+import { heldTicket } from '../../app/useAuthorities';
 
 type Props = CitationCheckPanelProps & SupportControls;
 const modPath = './CitationCheckPanel';
@@ -40,7 +42,45 @@ describe('CitationCheckPanel: a held support check waits for the tick of that ex
     await userEvent.click(item().getByRole('checkbox', { name: 'I have checked this' }));
     expect(button).not.toBeDisabled();
     await userEvent.click(button);
-    expect(props.onCheckSupport).toHaveBeenCalledWith(key, proposition);
+    expect(props.onCheckSupport).toHaveBeenCalledWith(key,
+      heldTicket({ names: ['Qoshelle'], numbers: ['phone'] }, [proposition, 'an order of transfer must record reasons']));
+  });
+
+  it('binds the tick to the passage as well and takes it away when the passage changes', async () => {
+    const claim = 'The order was void.';
+    const passage = `Qoshelle was called on ${PHONE} and his Aadhaar ${AADHAAR} was taken.`;
+    const { props, rerender } = setup({
+      onCheckSupport: vi.fn(),
+      supportHold: () => ({ names: ['Qoshelle'], numbers: ['phone', 'aadhaar_like'] }),
+      checks: [{ ...check, proposition: claim }],
+      passageText: () => passage,
+    });
+    expect(item().getByText(/Part of a party's name is still visible in the claim: Qoshelle/)).toBeInTheDocument();
+    await userEvent.click(item().getByRole('checkbox', { name: 'I have checked this' }));
+    await userEvent.click(item().getByRole('button', { name: 'Check support' }));
+    expect(props.onCheckSupport).toHaveBeenCalledWith(key,
+      heldTicket({ names: ['Qoshelle'], numbers: ['phone', 'aadhaar_like'] }, [claim, passage]));
+    const changed = `${passage} Costs follow.`;
+    rerender(<CitationCheckPanel {...props} checks={[{ ...check, proposition: claim }]} passageText={() => changed} />);
+    expect(item().getByRole('button', { name: 'Check support' })).toBeDisabled();
+    expect(item().getByRole('checkbox', { name: 'I have checked this' })).not.toBeChecked();
+  });
+
+  it('Recheck forwards the tick confirmation once the tick is set', async () => {
+    const held: HeldText = { names: ['Qoshelle'], numbers: ['phone'] };
+    const { props: p } = setup({
+      onRecheck: vi.fn(),
+      supportHold: () => ({ names: ['Qoshelle'], numbers: ['phone'] }),
+      checks: [{ ...check, identity: 'lookup_failed', passageStatus: 'lookup_failed', support: 'not_checked',
+        supportOutcome: 'lookup_failed' }],
+      status: () => 'lookup_failed',
+    });
+    const recheck = item().getByRole('button', { name: 'Recheck' });
+    expect(recheck).toBeDisabled();
+    await userEvent.click(item().getByRole('checkbox', { name: 'I have checked this' }));
+    expect(recheck).not.toBeDisabled();
+    await userEvent.click(recheck);
+    expect(p.onRecheck).toHaveBeenCalledWith(key, heldTicket(held, [proposition, 'an order of transfer must record reasons']));
   });
 
   it('takes the tick away when the proposition changes', async () => {

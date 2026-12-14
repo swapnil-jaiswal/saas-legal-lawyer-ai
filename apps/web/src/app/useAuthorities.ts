@@ -83,6 +83,19 @@ export type PassageRead = 'available' | 'changed' | 'unreadable';
 export type PassageState = PassageRead | 'unread';
 export type SupportPreview = { ok: true; text: string } | { ok: false; message: string };
 
+/** The exact texts and warnings a tick was given on: any change to either takes the tick away. */
+export const heldTicket = (held: HeldText, texts: readonly string[]): string =>
+  JSON.stringify([held.names, held.numbers, texts]);
+
+const mergeHeld = (first: HeldText | null, second: HeldText | null): HeldText | null => {
+  if (first === null) return second;
+  if (second === null) return first;
+  return {
+    names: [...new Set([...first.names, ...second.names])],
+    numbers: [...new Set([...first.numbers, ...second.numbers])],
+  };
+};
+
 export interface AuthoritiesOptions {
   matterId: string;
   matter: MatterBodyV1;
@@ -139,7 +152,7 @@ export interface Authorities {
   viewer: { authorityId: string | null; status: ViewerStatus; text: string | null };
   /** Parts of a name or numbers still visible in a search: the search waits for the tick of this exact text. */
   searchHold(query: string): HeldText | null;
-  /** Parts of a name or numbers still visible in the proposition sent for the support check of this occurrence. */
+  /** Parts of a name or numbers still visible in either text sent for the support check of this occurrence. */
   supportHold(key: string): HeldText | null;
   /** Occurrence keys "Check all" skipped because they are held for the tick. */
   supportSkipped: readonly string[];
@@ -162,7 +175,7 @@ export interface Authorities {
   /** The terms of a judgment as this app has learned them, from every way it can learn them. Unknown means no. */
   termsOf(authorityId: string): DocPermissions;
   onConfirm(key: string): void;
-  onRecheck(key: string): void;
+  onRecheck(key: string, confirmed?: string): void;
   runChecksNow(): Promise<void>;
   checkSupport(key: string, confirmed?: string): Promise<void>;
   checkAll(): Promise<void>;
@@ -1084,8 +1097,9 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
   }, [passageOf]);
 
   const search = useCallback(async (query: string, page: number, confirmed?: string): Promise<CallResult<IkSearchResponse>> => {
-    // A query that still shows part of a name or a number goes only after the tick for exactly that text.
-    if (holdOfText(query) !== null && confirmed !== query) {
+    // A query that still shows part of a name or a number goes only after the tick for exactly that text and warning set.
+    const held = holdOfText(query);
+    if (held !== null && confirmed !== heldTicket(held, [query])) {
       return { ok: false, status: 0, code: 'unmasked_name', message: '', retryable: false };
     }
     const built = build('search', { query, page }, map);
@@ -1286,12 +1300,6 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     return paragraph === undefined ? null : core.propositionFor(paragraph.text, occurrence.start);
   }, [occurrences, plainOccurrences, matter, core]);
 
-  /** What a support check of this occurrence would still show, or null when nothing asks for the tick. */
-  const supportHold = useCallback((key: string): HeldText | null => {
-    const proposition = propositionOfKey(key);
-    return proposition === null ? null : holdOfText(proposition);
-  }, [propositionOfKey, holdOfText]);
-
   /**
    * What this session made of a stored passage, by its own ids: 'unread' until the passage has been
    * read at all. A draft asks this so it can say, in words, which marked passages it left out.
@@ -1312,6 +1320,14 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     if (found === null) return null;
     return currentPassageText(found.entry.authority.id, found.passage.id);
   }, [passageOf, currentPassageText]);
+
+  /** What a support check of this occurrence would still show in the claim or the passage, or null when nothing asks for the tick. */
+  const supportHold = useCallback((key: string): HeldText | null => {
+    const proposition = propositionOfKey(key);
+    if (proposition === null) return null;
+    const passage = passageText(key);
+    return mergeHeld(holdOfText(proposition), passage === null ? null : holdOfText(passage));
+  }, [propositionOfKey, passageText, holdOfText]);
 
   const hasLocatableText = useCallback((key: string): boolean =>
     passageText(key) !== null && readStateOf(key) !== 'unreadable', [passageText, readStateOf]);
@@ -1487,22 +1503,25 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
 
   const checkSupport = useCallback(async (key: string, confirmed?: string): Promise<void> => {
     const proposition = propositionOfKey(key);
-    if (proposition !== null && holdOfText(proposition) !== null && confirmed !== proposition) return;
+    const held = supportHold(key);
+    if (held !== null) {
+      const passage = passageText(key) ?? '';
+      if (proposition === null || confirmed !== heldTicket(held, [proposition, passage])) return;
+    }
     await run([key], true);
-  }, [run, propositionOfKey, holdOfText]);
+  }, [run, propositionOfKey, supportHold, passageText]);
 
   const checkAll = useCallback(async (): Promise<void> => {
     const allowed: string[] = [];
     const skipped: string[] = [];
     for (const occurrence of occurrences) {
-      const proposition = propositionOfKey(occurrence.key);
-      if (proposition !== null && holdOfText(proposition) !== null) skipped.push(occurrence.key);
+      if (supportHold(occurrence.key) !== null) skipped.push(occurrence.key);
       else allowed.push(occurrence.key);
     }
     setSupportSkipped(skipped);
     if (allowed.length === 0) return;
     await run(allowed, true);
-  }, [run, occurrences, propositionOfKey, holdOfText]);
+  }, [run, occurrences, supportHold]);
 
   // Opening the tab runs the local checks once; nothing paid is started here.
   const autoRan = useRef(false);
@@ -1539,8 +1558,8 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     return body.ok ? { ok: true, text: body.body.json } : { ok: false, message: body.message };
   }, [passageOf, matter, matterId, occurrenceParagraph, occurrenceStart, passageText, core, build, map, permissionsFor]);
 
-  const onRecheck = useCallback((key: string): void => {
-    void checkSupport(key);
+  const onRecheck = useCallback((key: string, confirmed?: string): void => {
+    void checkSupport(key, confirmed);
   }, [checkSupport]);
 
   // One row per citation the advocate has in the text: the markers above, and every plain citation with them, so the

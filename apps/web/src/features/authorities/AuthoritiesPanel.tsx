@@ -12,6 +12,7 @@ import { IkCreditMark } from './IkNotice';
 import { CheckedTick, useChecked } from '../matter/CheckedTick';
 import { warningKeys } from '../matter/MaskPreview';
 import type { HeldText } from './heldText';
+import { heldTicket } from '../../app/useAuthorities';
 // N5: a refused search is told from its code, in the advocate's words, and never in the relay's own English.
 import { isKnownFaultCode, relayFault } from '@arzi/core/relayFaults';
 import type { RelayFault } from '@arzi/core/relayFaults';
@@ -171,7 +172,8 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
   const [hitNotice, setHitNotice] = useState<Line | null>(null);
 
   const held = searchHold?.(query) ?? null;
-  const checked = useChecked(held === null ? null : query);
+  const ticket = held === null ? null : heldTicket(held, [query]);
+  const checked = useChecked(ticket);
 
   const [link, setLink] = useState('');
   const [linkError, setLinkError] = useState<Line | RelayFault | null>(null);
@@ -252,7 +254,7 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
           onSubmit={(event) => {
             event.preventDefault();
             if (held !== null && !checked.checked) return;
-            void runSearch(query, 0, checked.checked ? query : undefined);
+            void runSearch(query, 0, ticket !== null && checked.checked ? ticket : undefined);
           }}
         >
           <div style={rowStyle}>
@@ -287,7 +289,7 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
         ) : null}
         {searchError ? ('keys' in searchError ? (
           <RelayFaultNotice fault={searchError} onTryAgain={() =>
-            void runSearch(query, page, checked.checked ? query : undefined)} />
+            void runSearch(query, page, ticket !== null && checked.checked ? ticket : undefined)} />
         ) : (
           <p role="alert" style={alertStyle}>
             {lineText(searchError, t)}
@@ -337,7 +339,7 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
           ) : null}
           {results.hits.length === 0 ? null : (
             <button type="button" disabled={searching || (held !== null && !checked.checked)}
-              onClick={() => void runSearch(query, page + 1, checked.checked ? query : undefined)}>
+              onClick={() => void runSearch(query, page + 1, ticket !== null && checked.checked ? ticket : undefined)}>
               {t('authorities.search.next_page')}
             </button>
           )}

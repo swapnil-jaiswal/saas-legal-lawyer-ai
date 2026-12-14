@@ -11,6 +11,7 @@ import type { SupportControls, SupportPreview } from './supportControls';
 import { SelfCheckBadge } from './SelfCheckBadge';
 import type { SelfCheckControls } from './SelfCheckBadge';
 import { CheckedTick } from '../matter/CheckedTick';
+import { heldTicket } from '../../app/useAuthorities';
 import { warningKeys } from '../matter/MaskPreview';
 import { showInLang, useT, useUiLang } from '../../i18n/language';
 import { IkCreditMark } from './IkNotice';
@@ -223,6 +224,10 @@ const unlistedKey = (count: number): string => (count === 0
   ? 'citations.unlisted.none'
   : count === 1 ? 'citations.unlisted.one' : 'citations.unlisted.many');
 
+type CheckPanelProps = Omit<CitationCheckPanelProps, 'onRecheck'> & {
+  onRecheck(key: string, confirmed?: string): void;
+} & SupportControls & { selfCheck?: SelfCheckControls };
+
 export const CitationCheckPanel = ({
   checks,
   status,
@@ -240,7 +245,7 @@ export const CitationCheckPanel = ({
   supportSkipped,
   supportBusy,
   selfCheck,
-}: CitationCheckPanelProps & SupportControls & { selfCheck?: SelfCheckControls }) => {
+}: CheckPanelProps) => {
   const t: T = useT();
   const lang = useUiLang();
   const tableCaptionId = useId();
@@ -292,13 +297,14 @@ export const CitationCheckPanel = ({
             const lookupFailed =
               check.identity === 'lookup_failed' || check.passageStatus === 'lookup_failed';
             const held = supportHold?.(key) ?? null;
-            const ticked = held !== null && tickedSupport[key] === check.proposition;
+            const ticket = held === null ? null : heldTicket(held, [check.proposition, passage ?? '']);
+            const ticked = ticket !== null && tickedSupport[key] === ticket;
             const checkedState = {
               needed: held !== null,
               checked: ticked,
               waits: held !== null && !ticked,
               set: (next: boolean) => setTickedSupport((previous) =>
-                ({ ...previous, [key]: next ? check.proposition : '' })),
+                ({ ...previous, [key]: next && ticket !== null ? ticket : '' })),
             };
             const details = differingDetailsOf(check);
             const citation = checkCitationOf(check);
@@ -456,8 +462,14 @@ export const CitationCheckPanel = ({
                   )}
                   {finding ? <span style={hintStyle}>{t('citations.hint.confirm_blocked')}</span> : null}
                   {lookupFailed ? (
-                    <button type="button" onClick={() => onRecheck(key)}
-                      disabled={busy || supportBusy === true || checkedState.waits}>
+                    <button type="button" onClick={() => {
+                      if (held !== null) {
+                        if (!ticked || ticket === null) return;
+                        onRecheck(key, ticket);
+                        return;
+                      }
+                      onRecheck(key);
+                    }} disabled={busy || supportBusy === true || checkedState.waits}>
                       {t('citations.recheck')}
                     </button>
                   ) : null}
@@ -466,8 +478,8 @@ export const CitationCheckPanel = ({
                       type="button"
                       onClick={() => {
                         if (held !== null) {
-                          if (!ticked) return;
-                          onCheckSupport(key, check.proposition);
+                          if (!ticked || ticket === null) return;
+                          onCheckSupport(key, ticket);
                           return;
                         }
                         onCheckSupport(key);

@@ -7,6 +7,7 @@ import type { ComponentType } from 'react';
 import type { AuthoritiesPanelProps, CallResult } from '../../contract';
 import type { IkSearchResponse } from '@arzi/core/api';
 import type { HeldText } from './heldText';
+import { heldTicket } from '../../app/useAuthorities';
 
 type HeldProps = AuthoritiesPanelProps & {
   searchHold?: (query: string) => HeldText | null;
@@ -41,7 +42,23 @@ describe('AuthoritiesPanel: a held search waits for the tick of that exact text'
     await userEvent.click(screen.getByRole('checkbox', { name: 'I have checked this' }));
     expect(search).not.toBeDisabled();
     await userEvent.click(search);
-    expect(p.onSearch).toHaveBeenCalledWith('Qoshelle possession dispute', 0, 'Qoshelle possession dispute');
+    expect(p.onSearch).toHaveBeenCalledWith('Qoshelle possession dispute', 0,
+      heldTicket(HELD, ['Qoshelle possession dispute']));
+  });
+
+  it('takes the tick away when a new warning appears for the same query', async () => {
+    const onSearch = vi.fn(async () => okSearch);
+    const props = (hold: HeldText | null): HeldProps => ({ entries: [], attribution: null, onSearch,
+      onAddHit: vi.fn(async () => {}), onAddLink: vi.fn(async () => ({ ok: true, message: '' })),
+      onRemove: vi.fn(), onOpen: vi.fn(), searchHold: () => hold });
+    const { rerender } = render(<AuthoritiesPanel {...props({ names: [], numbers: ['phone'] })} />);
+    fireEvent.change(box(), { target: { value: `Qoshelle possession ${PHONE}` } });
+    await userEvent.click(screen.getByRole('checkbox', { name: 'I have checked this' }));
+    expect(screen.getByRole('button', { name: 'Search' })).not.toBeDisabled();
+    rerender(<AuthoritiesPanel {...props({ names: ['Qoshelle'], numbers: ['phone'] })} />);
+    expect(screen.getByRole('button', { name: 'Search' })).toBeDisabled();
+    expect(screen.getByRole('checkbox', { name: 'I have checked this' })).not.toBeChecked();
+    expect(onSearch).not.toHaveBeenCalled();
   });
 
   it('takes the tick away when the text changes', async () => {

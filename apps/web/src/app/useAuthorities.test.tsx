@@ -19,7 +19,7 @@ import { COURT_TEMPLATE_DATA, DEFAULT_COURT_TEMPLATE_ID } from '@arzi/core/templ
 import type { DownloadGate } from '@arzi/core/citations';
 import type * as M from '@arzi/core/matter';
 import type { AuthoritiesOptions } from './useAuthorities';
-import { useAuthorities } from './useAuthorities';
+import { heldTicket, useAuthorities } from './useAuthorities';
 import { runChecks } from '../authorities/runChecks';
 import { envelope } from '../authorities/docPermissions';
 import type { BuildOutgoing, CallResult, ChecksCore, IkClient, JudgmentCache, OutgoingBody, RunChecks } from '../contract';
@@ -1439,8 +1439,32 @@ describe('useAuthorities: a held search and a held proposition wait for the tick
       expect(h.ik.search).not.toHaveBeenCalled();
     }
     const query = 'Qoshelle possession dispute';
-    await h.result.current.search(query, 0, query);
+    const heldQuery = h.result.current.searchHold(query);
+    expect(heldQuery).not.toBeNull();
+    await h.result.current.search(query, 0, heldTicket(heldQuery!, [query]));
     expect(h.ik.search).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a search confirmation once a new warning appears for the same query', async () => {
+    const m = heldMatter('It was held that the order was void {{cite:a1#p1}}.');
+    m.parties = [];
+    const h = await setup({ matter: m });
+    h.ik.search.mockResolvedValue({ ok: true, data: { attribution: { text: 'Source', url: 'https://ik.example' },
+      costMicroUsd: 0, permissions: { allowModelTransfer: true, allowSessionCache: true }, hits: [] } });
+    const query = `Qoshelle possession ${PHONE}`;
+    const first = h.result.current.searchHold(query);
+    expect(first).toEqual({ names: [], numbers: ['phone'] });
+    const oldTicket = heldTicket(first!, [query]);
+    await h.result.current.search(query, 0, oldTicket);
+    expect(h.ik.search).toHaveBeenCalledTimes(1);
+    const added = heldMatter('It was held that the order was void {{cite:a1#p1}}.');
+    h.rerender(h.options(added));
+    const next = h.result.current.searchHold(query);
+    expect(next).toEqual({ names: ['Qoshelle'], numbers: ['phone'] });
+    await h.result.current.search(query, 0, oldTicket);
+    expect(h.ik.search).toHaveBeenCalledTimes(1);
+    await h.result.current.search(query, 0, heldTicket(next!, [query]));
+    expect(h.ik.search).toHaveBeenCalledTimes(2);
   });
 
   it('does not hold a full registered name, which the body builder refuses as before', async () => {
@@ -1457,7 +1481,49 @@ describe('useAuthorities: a held search and a held proposition wait for the tick
     await act(async () => { await h.result.current.checkSupport(KEY); });
     expect(runner).not.toHaveBeenCalled();
     const proposition = `${prop}.`;
-    await act(async () => { await h.result.current.checkSupport(KEY, proposition); });
+    const held = h.result.current.supportHold(KEY);
+    expect(held).toEqual({ names: ['Qoshelle'], numbers: ['phone', 'aadhaar_like'] });
+    await act(async () => { await h.result.current.checkSupport(KEY, heldTicket(held!, [proposition, ''])); });
+    expect(runner).toHaveBeenCalledTimes(1);
+    expect(runner.mock.calls[0]?.[0] as unknown).toMatchObject({ only: [KEY], support: true });
+  });
+
+  it('holds a support check whose marked passage still shows a surname and numbers, and skips it in Check all', async () => {
+    const passage = `Qoshelle was called on ${PHONE} and his Aadhaar ${AADHAAR} was taken.`;
+    const claim = 'The order was void {{cite:a1#p1}}.';
+    const m = matter(claim, passage);
+    m.parties = [{ id: 'pa', role: 'petitioner', order: 1, name: 'Balmir Qoshelle', aliases: [], description: '' }];
+    m.authorities[0]!.passages[0]!.sha256 = await hex(passage);
+    const runner = vi.fn(async (_input: unknown, _deps: unknown) => []);
+    const h = await setup({ matter: m, doc: docOk(passage), runChecksFn: runner as unknown as RunChecks, active: true });
+    await waitFor(() => expect(h.result.current.passagesLoaded).toBe(true));
+    await waitFor(() => expect(runner).toHaveBeenCalledWith(expect.objectContaining({ support: false }), expect.anything()));
+    await waitFor(() => expect(h.result.current.checksBusy).toBe(false));
+    runner.mockClear();
+    const held = h.result.current.supportHold(KEY);
+    expect(held).toEqual({ names: ['Qoshelle'], numbers: ['phone', 'aadhaar_like'] });
+    await act(async () => { await h.result.current.checkSupport(KEY); });
+    expect(runner).not.toHaveBeenCalled();
+    await act(async () => { await h.result.current.checkAll(); });
+    expect(runner).not.toHaveBeenCalled();
+    expect(h.result.current.supportSkipped).toEqual([KEY]);
+    const proposition = propositionFor(claim, claim.indexOf('{{cite:a1#p1}}'));
+    await act(async () => { await h.result.current.checkSupport(KEY, heldTicket(held!, [proposition, passage])); });
+    expect(runner).toHaveBeenCalledTimes(1);
+    expect(runner.mock.calls[0]?.[0] as unknown).toMatchObject({ only: [KEY], support: true });
+  });
+
+  it('Recheck after the tick forwards the confirmation to the runner', async () => {
+    const prop = `The order about ${PHONE} was void`;
+    const claim = `${prop} {{cite:a1#p1}}.`;
+    const runner = vi.fn(async (_input: unknown, _deps: unknown) => []);
+    const h = await setup({ matter: heldMatter(claim), runChecksFn: runner as unknown as RunChecks });
+    const held = h.result.current.supportHold(KEY);
+    expect(held).toEqual({ names: [], numbers: ['phone'] });
+    act(() => { h.result.current.onRecheck(KEY); });
+    expect(runner).not.toHaveBeenCalled();
+    const proposition = propositionFor(claim, claim.indexOf('{{cite:a1#p1}}'));
+    act(() => { h.result.current.onRecheck(KEY, heldTicket(held!, [proposition, ''])); });
     expect(runner).toHaveBeenCalledTimes(1);
     expect(runner.mock.calls[0]?.[0] as unknown).toMatchObject({ only: [KEY], support: true });
   });
