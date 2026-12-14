@@ -3,7 +3,9 @@
 // After every successful local write the app marks a waiting change: a run starts
 // 20 seconds after the last change and at the latest 2 minutes after the first,
 // again when the connection returns and at once when the page is hidden. A failed
-// run tries again after 1, 2 and then every 5 minutes.
+// run tries again after 1, 2 and then every 5 minutes. A first account check that
+// fails for the moment is tried again by itself on the connection and with the
+// same backoff; a confirmed different account is never tried again by itself.
 import { DriveAccountError, type CreateSyncSession, type DriveApi, type SyncSession, type SyncSessionDeps, type SyncSnapshot } from '../contract';
 
 const NOT_CONNECTED: SyncSnapshot = { state: 'not_connected', lastSyncedAt: null, message: null };
@@ -25,6 +27,8 @@ export interface SyncSnapshotPending extends SyncSnapshot {
 /** The sync session the app talks to: a SyncSession that also takes the mark of every successful local write. */
 export interface SyncSessionWithChange extends SyncSession {
   noteLocalChange(): void;
+  /** Turns automatic runs on once Drive permission comes while this session is already open. */
+  setAutoDrive(): void;
 }
 
 const sameEmail = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -36,7 +40,7 @@ const accountMessage = (error: unknown): string | null =>
 export const createSyncSession: CreateSyncSession = (d) => {
   // Automatic runs belong to a redirect session that already holds the Drive grant. A button-mode session (or a
   // device-only one) keeps the older behaviour: nothing runs by itself, so no pop-up is ever opened.
-  const autoDrive = (d as SyncSessionDeps & { autoDrive?: boolean }).autoDrive !== false;
+  let autoDrive = (d as SyncSessionDeps & { autoDrive?: boolean }).autoDrive !== false;
   let snapshot: SyncSnapshotPending = { ...NOT_CONNECTED, pending: false };
   let drive: DriveApi | null = null;
   let revokeDrive: (() => void) | null = null;
@@ -46,6 +50,12 @@ export const createSyncSession: CreateSyncSession = (d) => {
   let checking: Promise<void> | null = null;
   let controller: AbortController | null = null;
   let stopped = false;
+  // True only once the account check of the open Drive passed; no run starts before that.
+  let verified = false;
+  // A check that failed for the moment waits for another try; a confirmed different account never does.
+  let checkRetrying = false;
+  let checkRetryCount = 0;
+  let checkRetryTimer: ReturnType<typeof setTimeout> | null = null;
 
   // Automatic runs: a local change is waiting, the timer that starts the next run, and the retry count of a
   // series of failed runs.
@@ -83,15 +93,31 @@ export const createSyncSession: CreateSyncSession = (d) => {
     }
   };
 
+  const clearCheckRetryTimer = (): void => {
+    if (checkRetryTimer !== null) {
+      clearTimeout(checkRetryTimer);
+      checkRetryTimer = null;
+    }
+  };
+
   let autoRun = (): void => undefined;
 
   const onOnline = (): void => {
     if (stopped || !autoDrive) return;
-    if (pending && running === null && drive !== null) {
+    if (checking !== null) return;
+    if (!verified) {
+      if (checkRetrying && drive === null) {
+        clearCheckRetryTimer();
+        void startCheck(true);
+      }
+      return;
+    }
+    if (drive === null) return;
+    if (pending && running === null) {
       clearPendingTimer();
       clearRetryTimer();
       autoRun();
-    } else if (!pending && snapshot.state === 'error' && running === null && drive !== null) {
+    } else if (!pending && snapshot.state === 'error' && running === null) {
       // A failed initial or manual run has nothing marked as waiting; the connection returning tries it again now.
       clearRetryTimer();
       void runSync();
@@ -100,6 +126,7 @@ export const createSyncSession: CreateSyncSession = (d) => {
 
   const onVisibility = (): void => {
     if (stopped || !autoDrive) return;
+    if (checking !== null || !verified || drive === null) return;
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden' && pending) {
       clearPendingTimer();
       clearRetryTimer();
@@ -141,8 +168,20 @@ export const createSyncSession: CreateSyncSession = (d) => {
     const delay = RETRY_DELAYS_MS[Math.min(retryCount - 1, RETRY_DELAYS_MS.length - 1)] ?? RETRY_DELAYS_MS[2];
     retryTimer = setTimeout(() => {
       retryTimer = null;
-      if (stopped || running !== null || drive === null) return;
+      if (stopped || running !== null || drive === null || checking !== null || !verified) return;
       void runSync();
+    }, delay);
+  };
+
+  const scheduleCheckRetry = (): void => {
+    if (stopped || !autoDrive) return;
+    clearCheckRetryTimer();
+    checkRetryCount += 1;
+    const delay = RETRY_DELAYS_MS[Math.min(checkRetryCount - 1, RETRY_DELAYS_MS.length - 1)] ?? RETRY_DELAYS_MS[2];
+    checkRetryTimer = setTimeout(() => {
+      checkRetryTimer = null;
+      if (stopped || !autoDrive || checking !== null || verified || drive !== null) return;
+      void startCheck(true);
     }, delay);
   };
 
@@ -164,7 +203,7 @@ export const createSyncSession: CreateSyncSession = (d) => {
 
     const run = (async () => {
       let failed = false;
-      let accountFailure: string | null = null;
+      let accountFailure: { message: string; mismatch: boolean } | null = null;
       try {
         await d.syncDrafts(d.store, active, d.merge, d.now, d.newId, {
           signal: runController.signal,
@@ -173,9 +212,14 @@ export const createSyncSession: CreateSyncSession = (d) => {
       } catch (error) {
         // A failed run may still have written some drafts, so the list is reloaded below.
         failed = true;
-        accountFailure = accountMessage(error);
-        // A token of another account is no longer usable: revoke it and stop here.
-        if (accountFailure !== null) dropDrive();
+        if (error instanceof DriveAccountError) {
+          accountFailure = {
+            message: error.reason === 'mismatch' ? DIFFERENT_ACCOUNT : CHECK_FAILED,
+            mismatch: error.reason === 'mismatch',
+          };
+          // A token of another account, or one that could not be checked, is no longer usable: revoke it.
+          dropDrive();
+        }
       }
 
       running = null;
@@ -183,13 +227,31 @@ export const createSyncSession: CreateSyncSession = (d) => {
       if (stopped) return;
 
       if (accountFailure !== null) {
-        pending = false;
-        firstPendingAt = null;
-        lastChangeAt = 0;
-        retryCount = 0;
-        clearPendingTimer();
-        clearRetryTimer();
-        publish({ state: 'not_connected', lastSyncedAt: snapshot.lastSyncedAt, message: accountFailure, pending: false });
+        verified = false;
+        if (accountFailure.mismatch) {
+          pending = false;
+          firstPendingAt = null;
+          lastChangeAt = 0;
+          retryCount = 0;
+          checkRetryCount = 0;
+          checkRetrying = false;
+          clearPendingTimer();
+          clearRetryTimer();
+          clearCheckRetryTimer();
+          publish({ state: 'not_connected', lastSyncedAt: snapshot.lastSyncedAt, message: accountFailure.message, pending: false });
+        } else {
+          if (hadChanges || pending) {
+            pending = true;
+            if (firstPendingAt === null) firstPendingAt = Date.now();
+          }
+          clearPendingTimer();
+          clearRetryTimer();
+          publish({ state: 'not_connected', lastSyncedAt: snapshot.lastSyncedAt, message: accountFailure.message, pending });
+          if (autoDrive) {
+            checkRetrying = true;
+            scheduleCheckRetry();
+          }
+        }
         d.onSynced();
         return;
       }
@@ -219,8 +281,8 @@ export const createSyncSession: CreateSyncSession = (d) => {
   };
 
   autoRun = (): void => {
-    if (stopped || !pending) return;
-    if (running !== null || drive === null) return;
+    if (stopped || !autoDrive || !pending) return;
+    if (running !== null || checking !== null || !verified || drive === null) return;
     void runSync();
   };
 
@@ -243,13 +305,57 @@ export const createSyncSession: CreateSyncSession = (d) => {
     schedulePending();
   };
 
+  const setAutoDrive = (): void => {
+    if (stopped || autoDrive) return;
+    autoDrive = true;
+    listen();
+  };
+
+  const handleCheckFailure = (message: string | null): void => {
+    verified = false;
+    dropDrive();
+    if (message === DIFFERENT_ACCOUNT) {
+      pending = false;
+      firstPendingAt = null;
+      lastChangeAt = 0;
+      retryCount = 0;
+      checkRetryCount = 0;
+      checkRetrying = false;
+      clearPendingTimer();
+      clearRetryTimer();
+      clearCheckRetryTimer();
+      publish({ state: 'not_connected', lastSyncedAt: snapshot.lastSyncedAt, message: DIFFERENT_ACCOUNT, pending: false });
+      return;
+    }
+    publish({
+      state: 'not_connected',
+      lastSyncedAt: snapshot.lastSyncedAt,
+      message: message ?? DRIVE_UNREACHABLE,
+      pending,
+    });
+    if (autoDrive) {
+      checkRetrying = true;
+      clearPendingTimer();
+      clearRetryTimer();
+      listen();
+      scheduleCheckRetry();
+    }
+  };
+
   // Runs the account check, then the first sync. Everything before the first await
   // happens inside the advocate's click, so Google's pop-up opens there.
-  const connect = (): Promise<void> => {
+  const startCheck = (retry: boolean): Promise<void> => {
     if (stopped) return Promise.resolve();
     if (running !== null) return running;
     if (checking !== null) return checking;
-    if (drive !== null) return runSync();
+    if (drive !== null) return verified ? runSync() : Promise.resolve();
+    if (!retry) {
+      clearCheckRetryTimer();
+      checkRetryCount = 0;
+    }
+    verified = false;
+    checkRetrying = false;
+    if (autoDrive) listen();
 
     const opened = d.openDrive(d.email);
     const emailCheck = opened.drive.accountEmail();
@@ -263,16 +369,9 @@ export const createSyncSession: CreateSyncSession = (d) => {
           accountEmail = await emailCheck;
         } catch (error) {
           if (stopped) return;
-          const message = accountMessage(error);
-          dropDrive();
           // Drive is dropped either way, so the screen must offer Connect again: 'error' is
           // kept for a sync that failed while Drive was still live and Sync now can retry.
-          publish({
-            state: 'not_connected',
-            lastSyncedAt: snapshot.lastSyncedAt,
-            message: message ?? DRIVE_UNREACHABLE,
-            pending: false,
-          });
+          handleCheckFailure(accountMessage(error));
           return;
         }
 
@@ -282,11 +381,14 @@ export const createSyncSession: CreateSyncSession = (d) => {
         }
 
         if (!sameEmail(accountEmail, d.email)) {
-          dropDrive();
-          publish({ state: 'not_connected', lastSyncedAt: snapshot.lastSyncedAt, message: DIFFERENT_ACCOUNT, pending: false });
+          handleCheckFailure(DIFFERENT_ACCOUNT);
           return;
         }
 
+        verified = true;
+        checkRetrying = false;
+        checkRetryCount = 0;
+        clearCheckRetryTimer();
         await runSync();
       } finally {
         checking = null;
@@ -297,11 +399,13 @@ export const createSyncSession: CreateSyncSession = (d) => {
     return check;
   };
 
+  const connect = (): Promise<void> => startCheck(false);
+
   const syncNow = (): Promise<void> => {
     if (stopped) return Promise.resolve();
     // Before the check has passed there is nothing to sync and nothing new to start.
     if (checking !== null) return checking;
-    if (drive === null) return Promise.resolve();
+    if (drive === null || !verified) return Promise.resolve();
     return runSync();
   };
 
@@ -309,15 +413,18 @@ export const createSyncSession: CreateSyncSession = (d) => {
     stopped = true;
     clearPendingTimer();
     clearRetryTimer();
+    clearCheckRetryTimer();
     stopListening();
     pending = false;
     firstPendingAt = null;
     lastChangeAt = 0;
+    verified = false;
+    checkRetrying = false;
     controller?.abort();
     controller = null;
     dropDrive();
   };
 
-  const session: SyncSessionWithChange = { connect, syncNow, stop, snapshot: () => snapshot, noteLocalChange };
+  const session: SyncSessionWithChange = { connect, syncNow, stop, snapshot: () => snapshot, noteLocalChange, setAutoDrive };
   return session;
 };

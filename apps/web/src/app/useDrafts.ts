@@ -128,6 +128,7 @@ const storeIsEmpty = async (store: DraftStore): Promise<boolean> => {
 
 export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
   const { accountKey, email, openStore, deviceIdFor, startSync, now, newId, oneSignIn } = o;
+  const autoConnectDrive = o.autoConnectDrive === true;
 
   const [account, setAccount] = useState<Account | null>(null);
   const [drafts, setDrafts] = useState<DraftMeta[] | null>(null);
@@ -141,6 +142,8 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
   const disconnectedRef = useRef(false);
   const syncRef = useRef<SyncSession | null>(null);
   const generationRef = useRef(0);
+  // The account generation whose existing sync session already got automatic runs and a connect.
+  const autoConnectedRef = useRef(0);
   // The metas the screen loaded: an edit is written against these versions, never
   // against a fresh read, so a change made elsewhere is never silently overwritten.
   const metasRef = useRef<DraftMeta[]>([]);
@@ -228,13 +231,15 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
       }
       if (!fresh()) return;
 
-      // Every successful write the app makes goes through this wrapper, so each one marks the sync session as having
-      // waiting changes. The sync session itself gets the raw store, so a run's own writes never mark a change.
-      const markChanges = autoConnectRef.current;
+      // Every successful write the app makes goes through this wrapper, so each one marks this account's own
+      // sync session as having waiting changes. The sync session itself gets the raw store, so a run's own
+      // writes never mark a change. A late write of a retired account never marks the next account's session.
+      const autoDriveAtOpen = autoConnectRef.current;
+      let startedSession: (SyncSession & { noteLocalChange?: () => void }) | null = null;
       const mark = (): void => {
-        if (!markChanges || disconnectedRef.current) return;
-        const session = syncRef.current as (SyncSession & { noteLocalChange?: () => void }) | null;
-        session?.noteLocalChange?.();
+        if (!autoConnectRef.current || disconnectedRef.current) return;
+        if (accountRef.current?.generation !== generation) return;
+        startedSession?.noteLocalChange?.();
       };
       const watchedStore: DraftStore = {
         list: () => store.list(),
@@ -266,19 +271,24 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
         deviceId,
         onChange,
         onSynced,
-        autoDrive: markChanges,
+        autoDrive: autoDriveAtOpen,
       };
       const started = startSync(startOptions);
       if (!fresh()) {
         started.stop();
         return;
       }
+      startedSession = started as SyncSession & { noteLocalChange?: () => void };
       syncRef.current = started;
       setSync(started.snapshot());
       await reload();
       // One sign-in in redirect mode already holds the Drive grant: saving starts by itself once the account is
       // approved and its store is open, once for this opened account and only when driveGranted() is true.
-      if (fresh() && autoConnectRef.current) void started.connect();
+      if (fresh() && autoConnectRef.current) {
+        autoConnectedRef.current = generation;
+        (started as SyncSession & { setAutoDrive?: () => void }).setAutoDrive?.();
+        void started.connect();
+      }
     })();
 
     return () => {
@@ -290,6 +300,19 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
       accountRef.current = null;
     };
   }, [accountKey, email, attempt, openStore, deviceIdFor, startSync, reload]);
+
+  // Drive permission can come while the same account's store is already open (a device-only sign-in that then
+  // obtains Drive): turn automatic runs on and connect the existing sync session without reopening the store.
+  useEffect(() => {
+    if (!autoConnectDrive) return;
+    const current = accountRef.current;
+    const started = syncRef.current as (SyncSession & { setAutoDrive?: () => void }) | null;
+    if (current === null || started === null || disconnectedRef.current) return;
+    started.setAutoDrive?.();
+    if (autoConnectedRef.current === current.generation) return;
+    autoConnectedRef.current = current.generation;
+    void started.connect();
+  }, [autoConnectDrive, account]);
 
   const retry = useCallback((): void => {
     setNotice(null);

@@ -82,4 +82,94 @@ describe('useDrafts marks the sync session after every successful local write', 
     await act(() => hook.result.current.createDraft({ title: 'Invented later plea', paperSize: 'A4' }));
     expect(note).not.toHaveBeenCalled();
   });
+
+  it('marks changes once the Drive permission comes while the same store stays open, and starts the sync session', async () => {
+    const store = fakeStore([record({})]);
+    const sync = fakeStartSync();
+    const openStore = async () => store.store;
+    const deviceIdFor = () => DEVICE;
+    const now = () => NOW;
+    let seq = 0;
+    const newId = () => `new-${++seq}`;
+    const hook = renderHook(
+      ({ autoConnectDrive }: { autoConnectDrive: boolean }) =>
+        useDrafts({
+          accountKey: 'sub-0001',
+          email: 'advocate@example.com',
+          openStore,
+          deviceIdFor,
+          startSync: sync.startSync,
+          now,
+          newId,
+          autoConnectDrive,
+        }),
+      { initialProps: { autoConnectDrive: false } },
+    );
+    await waitFor(() => expect(hook.result.current.drafts).not.toBeNull());
+    const note = sync.last().session.noteLocalChange;
+    await act(() => hook.result.current.createDraft({ title: 'Invented device-only plea', paperSize: 'A4' }));
+    expect(note).not.toHaveBeenCalled();
+    expect(sync.last().session.connect).not.toHaveBeenCalled();
+
+    hook.rerender({ autoConnectDrive: true });
+    await waitFor(() => expect(sync.last().session.connect).toHaveBeenCalledTimes(1));
+    expect(sync.last().session).toBe(sync.started[0]?.session);
+    await act(() => hook.result.current.createDraft({ title: 'Invented Drive plea', paperSize: 'A4' }));
+    expect(note).toHaveBeenCalledTimes(1);
+    hook.rerender({ autoConnectDrive: true });
+    await waitFor(() => expect(sync.last().session.connect).toHaveBeenCalledTimes(1));
+    expect(sync.last().session.connect).toHaveBeenCalledTimes(1);
+  });
+
+  it('never marks another account session when a write of the old account finishes late', async () => {
+    const a = fakeStore([record({ id: 'd1' }, { text: 'invented A' })]);
+    const b = fakeStore([record({ id: 'd1' }, { text: 'invented B' })]);
+    const stores: Record<string, typeof a.store> = { 'sub-0001': a.store, 'sub-0002': b.store };
+    const sync = fakeStartSync();
+    const openStore = async (key: string) => {
+      const store = stores[key];
+      if (store === undefined) throw new Error('no invented store');
+      return store;
+    };
+    const deviceIdFor = () => DEVICE;
+    const now = () => NOW;
+    const newId = () => 'new-1';
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const putA = a.store.put.getMockImplementation();
+    a.store.put.mockImplementation(async (r) => {
+      await gate;
+      await putA?.(r);
+    });
+    const hook = renderHook(
+      ({ accountKey }: { accountKey: string }) =>
+        useDrafts({
+          accountKey,
+          email: 'advocate@example.com',
+          openStore,
+          deviceIdFor,
+          startSync: sync.startSync,
+          now,
+          newId,
+          autoConnectDrive: true,
+        }),
+      { initialProps: { accountKey: 'sub-0001' } },
+    );
+    await waitFor(() => expect(hook.result.current.drafts).not.toBeNull());
+    const noteA = sync.last().session.noteLocalChange;
+    const pendingCreate = hook.result.current.createDraft({ title: 'Invented late plea', paperSize: 'A4' });
+    await Promise.resolve();
+    hook.rerender({ accountKey: 'sub-0002' });
+    await waitFor(() => expect(sync.started).toHaveLength(2));
+    await waitFor(() => expect(hook.result.current.drafts).not.toBeNull());
+    const sessionB = sync.last().session;
+    const noteB = sessionB.noteLocalChange;
+    expect(sessionB).not.toBe(sync.started[0]?.session);
+    release();
+    await act(async () => { await pendingCreate; });
+    expect(noteB).not.toHaveBeenCalled();
+    expect(noteA).not.toHaveBeenCalled();
+    expect(await a.store.get('new-1')).not.toBeNull();
+    expect(await b.store.get('new-1')).toBeNull();
+  });
 });
