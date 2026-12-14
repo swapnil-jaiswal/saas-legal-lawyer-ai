@@ -402,6 +402,17 @@ describe('handleAuth: /v1/auth/code identity, approval and storage', () => {
     expect(deps?.fetchJwks).toBe(s.deps.fetchJwks)
   })
 
+  it('a verify that throws is 503 upstream_unavailable and stores nothing', async () => {
+    const s = setup({ verify: async () => {
+      throw new Error(GOOGLE_DETAIL)
+    } })
+    const r = await run(s, 'code', { body: good })
+    expect(r.status).toBe(503)
+    expect(errorOf(r)?.code).toBe('upstream_unavailable')
+    expect(r.text).not.toContain(GOOGLE_DETAIL)
+    expect(s.grants.put).not.toHaveBeenCalled()
+  })
+
   it('an allow-list that throws is 503 upstream_unavailable and stores nothing', async () => {
     const s = setup({ isAllowed: async () => {
       throw new Error(GOOGLE_DETAIL)
@@ -731,6 +742,21 @@ describe('handleAuth: /v1/auth/renew', () => {
     expect(r3.text).not.toContain(ID_TOKEN)
   })
 
+  it('a new ID token verification that throws is 503 upstream_unavailable and stores nothing', async () => {
+    const s = setup({
+      stored: { [SUB]: storedGrant },
+      verify: async () => {
+        throw new Error(GOOGLE_DETAIL)
+      },
+    })
+    const r = await run(s, 'renew', { token: ID_TOKEN })
+    expect(r.status).toBe(503)
+    expect(errorOf(r)?.code).toBe('upstream_unavailable')
+    expect(r.text).not.toContain(GOOGLE_DETAIL)
+    expect(s.grants.put).not.toHaveBeenCalled()
+    expect(s.grants.remove).not.toHaveBeenCalled()
+  })
+
   it('nothing stored or a stored grant that does not open answers 200 with idToken null, drive off and needsConsent true', async () => {
     const none = setup()
     const r1 = await run(none, 'renew', { token: ID_TOKEN })
@@ -747,6 +773,18 @@ describe('handleAuth: /v1/auth/renew', () => {
     expect(r2.json).toEqual({ idToken: null, drive: { state: 'off' }, needsConsent: true })
     expect(damaged.oauth.refresh).not.toHaveBeenCalled()
     expect(damaged.grants.remove).not.toHaveBeenCalled()
+  })
+
+  it('a body over 8 KB on renew or disconnect is 413 payload_too_large before sign-in', async () => {
+    for (const op of ['renew', 'disconnect'] as const) {
+      const s = setup()
+      const r = await run(s, op, { token: ID_TOKEN, raw: 'x'.repeat(8193) })
+      expect(r.status).toBe(413)
+      expect(errorOf(r)?.code).toBe('payload_too_large')
+      expect(s.authorize).not.toHaveBeenCalled()
+      expect(s.oauth.revoke).not.toHaveBeenCalled()
+      expect(s.grants.get).not.toHaveBeenCalled()
+    }
   })
 
   it('a grant store that cannot be read is 503 upstream_unavailable and calls no Google refresh', async () => {

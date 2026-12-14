@@ -42,7 +42,7 @@ const fail = (deps: AuthRouteDeps, code: ErrorCode, message: string): Response =
 
 type BodyRead = { kind: 'ok'; text: string } | { kind: 'too_large' } | { kind: 'unreadable' }
 
-/** Bytes, not characters, and never more than the cap: an oversized body is refused, not parsed. */
+/** Bytes and not characters, never more than the cap: an oversized body is refused, not parsed. */
 const readBody = async (req: Request): Promise<BodyRead> => {
   let text: string
   try {
@@ -182,7 +182,12 @@ const handleCode = async (req: Request, env: Env, deps: AuthRouteDeps): Promise<
   // No ID token, or one that does not verify, gives no session and nothing is stored.
   const idToken = tokens.idToken
   if (idToken === null) return fail(deps, 'unauthenticated', MESSAGES.unauthenticated)
-  const verified = await deps.verify(idToken, verifyDeps(deps, env))
+  let verified: Awaited<ReturnType<AuthRouteDeps['verify']>>
+  try {
+    verified = await deps.verify(idToken, verifyDeps(deps, env))
+  } catch {
+    return fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
+  }
   if (!verified.ok) {
     return verified.reason === 'keys_unavailable'
       ? fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
@@ -240,6 +245,10 @@ const handleRenew = async (req: Request, env: Env, deps: AuthRouteDeps): Promise
   const grants = deps.grants
   if (oauth === null || cipher === null || grants === null) return notConfigured(deps)
 
+  const read = await readBody(req)
+  if (read.kind === 'too_large') return fail(deps, 'payload_too_large', MESSAGES.payloadTooLarge)
+  if (read.kind === 'unreadable') return fail(deps, 'bad_request', MESSAGES.badRequest)
+
   const auth = await authorized(req, env, deps)
   if (auth instanceof Response) return auth
   if (!auth.ok) return auth.response
@@ -280,7 +289,12 @@ const handleRenew = async (req: Request, env: Env, deps: AuthRouteDeps): Promise
   // A new ID token is verified and its sub must equal the caller's; otherwise 401 and nothing is stored.
   let idToken: string | null = null
   if (tokens.idToken !== null) {
-    const verified = await deps.verify(tokens.idToken, verifyDeps(deps, env))
+    let verified: Awaited<ReturnType<AuthRouteDeps['verify']>>
+    try {
+      verified = await deps.verify(tokens.idToken, verifyDeps(deps, env))
+    } catch {
+      return fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
+    }
     if (!verified.ok) {
       return verified.reason === 'keys_unavailable'
         ? fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
@@ -307,6 +321,10 @@ const handleDisconnect = async (req: Request, env: Env, deps: AuthRouteDeps): Pr
   const cipher = deps.cipher
   const grants = deps.grants
   if (oauth === null || cipher === null || grants === null) return notConfigured(deps)
+
+  const read = await readBody(req)
+  if (read.kind === 'too_large') return fail(deps, 'payload_too_large', MESSAGES.payloadTooLarge)
+  if (read.kind === 'unreadable') return fail(deps, 'bad_request', MESSAGES.badRequest)
 
   const auth = await authorized(req, env, deps)
   if (auth instanceof Response) return auth
