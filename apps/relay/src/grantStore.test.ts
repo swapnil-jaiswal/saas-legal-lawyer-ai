@@ -1,14 +1,41 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { GrantOp, SealedGrant } from './signaturesAuth'
+import type { GrantOp, RenewableSession, SealedGrant } from './signaturesAuth'
 import type { Limits } from '@arzi/core/types'
 import { UsageLedgerDO, createDoLedger } from './ledgerDo'
-import { applyGrantOp, grantKey, grantKeys, isGrantOp, isSealedGrant } from './grantOps'
+import {
+  applyGrantOp,
+  grantKey,
+  grantKeys,
+  isGrantOp,
+  isRenewableSession,
+  isSealedGrant,
+  isSessionHash,
+  sessionKey,
+  type StoredSessions,
+} from './grantOps'
 import { GRANT_OBJECT_NAME, createGrantStore } from './grantStore'
 
 const A = 'sub-0001'
 const B = 'sub-0002'
 const SAVED_AT = '2030-01-01T00:00:00.000Z'
 const GRANT_URL = 'https://grant.invalid/'
+const NOW = 2_000_000_000_000
+
+/** A valid session hash for an invented small number: 64 lower-case hex characters. */
+const hashOf = (n: number): string => n.toString(16).padStart(64, '0')
+
+const sessionOf = (n: number, extra: Partial<RenewableSession> = {}): RenewableSession => ({
+  hash: hashOf(n),
+  drive: true,
+  endsAtMs: NOW + 60_000 + n,
+  ...extra,
+})
+
+/** The stored session list, or an empty list when the key is deleted or absent. */
+const listAt = (values: Map<string, unknown>, account: string): RenewableSession[] => {
+  const stored = values.get(sessionKey(account)) as StoredSessions | undefined
+  return stored?.list ?? []
+}
 
 const sealedOf = (id: string, extra: Partial<SealedGrant> = {}): SealedGrant => ({
   v: 1,
@@ -407,5 +434,380 @@ describe('UsageLedgerDO grant ops through createGrantStore', () => {
     expect(ledgerKeysInGrants).toEqual([grantKey(A)])
     expect(fake.storages.size).toBe(2)
     expect(new Set(fake.names)).toEqual(new Set(['usage-ledger', GRANT_OBJECT_NAME]))
+  })
+})
+
+describe('grantOps sessions, the pure storage step', () => {
+  it('puts sessions under sessions:<account>, separate from every other prefix', () => {
+    expect(sessionKey(A)).toBe('sessions:' + A)
+    expect(sessionKey('sub-x')).toBe('sessions:sub-x')
+    expect(grantKeys({ op: 'sessionAdd', account: A, session: sessionOf(1), nowMs: NOW })).toEqual(['sessions:' + A])
+    expect(grantKeys({ op: 'sessionFind', account: A, hash: hashOf(1), nowMs: NOW })).toEqual(['sessions:' + A])
+    expect(grantKeys({ op: 'sessionRemove', account: A, hash: null })).toEqual(['sessions:' + A])
+    expect(grantKeys({ op: 'grantGet', account: A })).toEqual(['grant:' + A])
+    for (const prefix of ['grant:', 'usage:', 'spend:', 'reservation:', 'doc:', 'docReservation:', 'ikSpend:', 'ikAccounts:']) {
+      expect(sessionKey(A).startsWith(prefix)).toBe(false)
+    }
+    expect(grantKey(A).startsWith('sessions:')).toBe(false)
+  })
+
+  it('accepts only a 64 lower-case hex hash, a boolean drive choice and finite positive integers', () => {
+    expect(isSessionHash(hashOf(1))).toBe(true)
+    expect(isSessionHash('a'.repeat(64))).toBe(true)
+    expect(isSessionHash('A'.repeat(64))).toBe(false)
+    expect(isSessionHash('g'.repeat(64))).toBe(false)
+    expect(isSessionHash('a'.repeat(63))).toBe(false)
+    expect(isSessionHash('a'.repeat(65))).toBe(false)
+    expect(isSessionHash(' ' + 'a'.repeat(63))).toBe(false)
+    expect(isSessionHash(null)).toBe(false)
+    expect(isSessionHash(7)).toBe(false)
+
+    expect(isRenewableSession(sessionOf(1))).toBe(true)
+    expect(isRenewableSession({ ...sessionOf(1), drive: false })).toBe(true)
+    expect(isRenewableSession({ ...sessionOf(1), endsAtMs: 1 })).toBe(true)
+    expect(isRenewableSession({ ...sessionOf(1), drive: 'yes' })).toBe(false)
+    for (const bad of [0, -1, 1.5, Infinity, NaN, '100', null, undefined]) {
+      expect(isRenewableSession({ ...sessionOf(1), endsAtMs: bad })).toBe(false)
+    }
+    expect(isRenewableSession({ hash: 'A'.repeat(64), drive: true, endsAtMs: 5 })).toBe(false)
+    expect(isRenewableSession({ ...sessionOf(1), extra: 1 })).toBe(false)
+    expect(isRenewableSession({ hash: hashOf(1), drive: true })).toBe(false)
+    expect(isRenewableSession(null)).toBe(false)
+    expect(isRenewableSession([])).toBe(false)
+
+    const good = sessionOf(1)
+    expect(isGrantOp({ op: 'sessionAdd', account: A, session: good, nowMs: NOW })).toBe(true)
+    expect(isGrantOp({ op: 'sessionAdd', account: A, session: good, nowMs: 0 })).toBe(false)
+    expect(isGrantOp({ op: 'sessionAdd', account: A, session: good, nowMs: 1.5 })).toBe(false)
+    expect(isGrantOp({ op: 'sessionAdd', account: A, session: good, nowMs: Infinity })).toBe(false)
+    expect(isGrantOp({ op: 'sessionAdd', account: A, session: good })).toBe(false)
+    expect(isGrantOp({ op: 'sessionAdd', account: A, session: { ...good, endsAtMs: 0 }, nowMs: NOW })).toBe(false)
+    expect(isGrantOp({ op: 'sessionAdd', account: '', session: good, nowMs: NOW })).toBe(false)
+    expect(isGrantOp({ op: 'sessionAdd', account: A, session: good, nowMs: 1, extra: 1 })).toBe(true)
+
+    expect(isGrantOp({ op: 'sessionFind', account: A, hash: hashOf(1), nowMs: NOW })).toBe(true)
+    expect(isGrantOp({ op: 'sessionFind', account: A, hash: 'A'.repeat(64), nowMs: NOW })).toBe(false)
+    expect(isGrantOp({ op: 'sessionFind', account: A, hash: hashOf(1), nowMs: 0 })).toBe(false)
+    expect(isGrantOp({ op: 'sessionFind', account: A, hash: null, nowMs: NOW })).toBe(false)
+    expect(isGrantOp({ op: 'sessionFind', account: A, nowMs: NOW })).toBe(false)
+
+    expect(isGrantOp({ op: 'sessionRemove', account: A, hash: hashOf(1) })).toBe(true)
+    expect(isGrantOp({ op: 'sessionRemove', account: A, hash: null })).toBe(true)
+    expect(isGrantOp({ op: 'sessionRemove', account: A, hash: 'a'.repeat(63) })).toBe(false)
+    expect(isGrantOp({ op: 'sessionRemove', account: A })).toBe(false)
+    expect(isGrantOp({ op: 'sessionRemove', account: A, hash: 'A'.repeat(64) })).toBe(false)
+    expect(isGrantOp({ op: 'sessionUnknown', account: A })).toBe(false)
+  })
+
+  it('adds, finds without writing, and removes sessions; the end exactly at nowMs is ended', () => {
+    const empty = new Map<string, unknown>()
+    const key = sessionKey(A)
+    const one = sessionOf(1)
+
+    expect(applyGrantOp(empty, { op: 'sessionFind', account: A, hash: one.hash, nowMs: NOW })).toEqual({
+      result: null,
+      writes: new Map(),
+    })
+
+    const add = applyGrantOp(empty, { op: 'sessionAdd', account: A, session: one, nowMs: NOW })
+    expect(add.result).toBeNull()
+    expect(add.writes.get(key)).toEqual({ v: 1, list: [one] } satisfies StoredSessions)
+
+    const values = new Map<string, unknown>([[key, { v: 1, list: [one] }]])
+    const found = applyGrantOp(values, { op: 'sessionFind', account: A, hash: one.hash, nowMs: one.endsAtMs - 1 })
+    expect(found.result).toEqual(one)
+    expect(found.writes.size).toBe(0)
+    // The end exactly at nowMs is ended, and one millisecond before it is not.
+    expect(applyGrantOp(values, { op: 'sessionFind', account: A, hash: one.hash, nowMs: one.endsAtMs }).result).toBeNull()
+    expect(applyGrantOp(values, { op: 'sessionFind', account: A, hash: one.hash, nowMs: one.endsAtMs + 1 }).result).toBeNull()
+    expect(applyGrantOp(values, { op: 'sessionFind', account: A, hash: hashOf(2), nowMs: NOW }).result).toBeNull()
+    expect(applyGrantOp(values, { op: 'sessionFind', account: B, hash: one.hash, nowMs: NOW }).result).toBeNull()
+
+    // Adding a session that has already ended drops it.
+    const endedAdd = applyGrantOp(empty, {
+      op: 'sessionAdd', account: A, session: sessionOf(1, { endsAtMs: NOW }), nowMs: NOW,
+    })
+    expect(listAt(endedAdd.writes, A)).toEqual([])
+
+    // Removing one of two leaves the other; removing the last deletes the key; a null hash removes all.
+    const two = new Map<string, unknown>([[key, { v: 1, list: [sessionOf(1), sessionOf(2)] }]])
+    const removeOne = applyGrantOp(two, { op: 'sessionRemove', account: A, hash: hashOf(1) })
+    expect(listAt(removeOne.writes, A)).toEqual([sessionOf(2)])
+    const removeUnknown = applyGrantOp(two, { op: 'sessionRemove', account: A, hash: hashOf(9) })
+    expect(removeUnknown.writes.size).toBe(0)
+    const removeLast = applyGrantOp(
+      new Map<string, unknown>([[key, { v: 1, list: [sessionOf(2)] }]]),
+      { op: 'sessionRemove', account: A, hash: hashOf(2) },
+    )
+    expect(removeLast.writes.get(key)).toBeNull()
+    expect(applyGrantOp(two, { op: 'sessionRemove', account: A, hash: null }).writes.get(key)).toBeNull()
+  })
+
+  it('keeps the 10 newest at the 10/11 border and drops ended ones on every write', () => {
+    const key = sessionKey(A)
+    let values = new Map<string, unknown>()
+    for (let n = 1; n <= 10; n += 1) {
+      const { writes } = applyGrantOp(values, { op: 'sessionAdd', account: A, session: sessionOf(n), nowMs: NOW })
+      values = new Map([[key, writes.get(key)]])
+    }
+    expect(listAt(values, A).map((one) => one.hash)).toEqual(Array.from({ length: 10 }, (_, i) => hashOf(i + 1)))
+
+    // The 11th ends oldest dropped, keeping the newest 10.
+    const eleventh = applyGrantOp(values, { op: 'sessionAdd', account: A, session: sessionOf(11), nowMs: NOW })
+    const afterEleven = new Map([[key, eleventh.writes.get(key)]])
+    expect(listAt(afterEleven, A)).toHaveLength(10)
+    expect(listAt(afterEleven, A).map((one) => one.hash)).toEqual(Array.from({ length: 10 }, (_, i) => hashOf(i + 2)))
+    expect(applyGrantOp(afterEleven, { op: 'sessionFind', account: A, hash: hashOf(1), nowMs: NOW }).result).toBeNull()
+    expect(applyGrantOp(afterEleven, { op: 'sessionFind', account: A, hash: hashOf(11), nowMs: NOW }).result).toEqual(sessionOf(11))
+
+    // A stored list with ended entries drops them on the next write: end exactly at nowMs counts as ended.
+    const mixed: RenewableSession[] = [
+      sessionOf(1, { endsAtMs: NOW - 1 }),
+      sessionOf(2, { endsAtMs: NOW }),
+      sessionOf(3, { endsAtMs: NOW + 1 }),
+    ]
+    const mixedValues = new Map<string, unknown>([[key, { v: 1, list: mixed }]])
+    const afterWrite = applyGrantOp(mixedValues, { op: 'sessionAdd', account: A, session: sessionOf(4), nowMs: NOW })
+    expect(listAt(afterWrite.writes, A)).toEqual([sessionOf(3, { endsAtMs: NOW + 1 }), sessionOf(4)])
+
+    // Adding the same hash again replaces it without adding a second entry.
+    const replaced = applyGrantOp(
+      new Map<string, unknown>([[key, { v: 1, list: [sessionOf(1), sessionOf(2)] }]]),
+      { op: 'sessionAdd', account: A, session: sessionOf(1, { drive: false, endsAtMs: NOW + 999_999 }), nowMs: NOW },
+    )
+    expect(listAt(replaced.writes, A)).toHaveLength(2)
+    expect(listAt(replaced.writes, A).filter((one) => one.hash === hashOf(1))).toEqual([
+      sessionOf(1, { drive: false, endsAtMs: NOW + 999_999 }),
+    ])
+    // Replacing at the border still holds at most 10.
+    const full = new Map<string, unknown>([[key, { v: 1, list: Array.from({ length: 10 }, (_, i) => sessionOf(i + 1)) }]])
+    const replacedFull = applyGrantOp(full, {
+      op: 'sessionAdd', account: A, session: sessionOf(1, { drive: false }), nowMs: NOW,
+    })
+    expect(listAt(replacedFull.writes, A)).toHaveLength(10)
+  })
+
+  it('a damaged stored value reads as no sessions, and find still writes nothing', () => {
+    const key = sessionKey(A)
+    const one = sessionOf(1)
+    const damagedValues: unknown[] = [
+      'garbage',
+      null,
+      [],
+      { v: 2, list: [one] },
+      { v: 1, list: 'not a list' },
+      { v: 1, list: [one], extra: true },
+      { v: 1, list: [{ ...one, hash: 'A'.repeat(64) }] },
+      { v: 1, list: [{ ...one, endsAtMs: 0 }] },
+      { v: 1, list: [{ ...one, extra: 1 }] },
+      { list: [one] },
+    ]
+    for (const damaged of damagedValues) {
+      const values = new Map<string, unknown>([[key, damaged]])
+      const found = applyGrantOp(values, { op: 'sessionFind', account: A, hash: one.hash, nowMs: NOW })
+      expect(found.result).toBeNull()
+      expect(found.writes.size).toBe(0)
+      const added = applyGrantOp(values, { op: 'sessionAdd', account: A, session: one, nowMs: NOW })
+      expect(listAt(added.writes, A)).toEqual([one])
+      const removed = applyGrantOp(values, { op: 'sessionRemove', account: A, hash: one.hash })
+      expect(removed.writes.get(key)).toBeNull()
+    }
+  })
+
+  it('refuses a bad session op in the pure step without repeating the value', () => {
+    const empty = new Map<string, unknown>()
+    const marker = 'fake-session-marker'
+    expect(() => applyGrantOp(empty, { op: 'sessionAdd', account: A, session: { ...sessionOf(1), hash: marker }, nowMs: NOW }))
+      .toThrow(RangeError)
+    expect(() => applyGrantOp(empty, { op: 'sessionFind', account: A, hash: marker, nowMs: NOW })).toThrow(RangeError)
+    expect(() => applyGrantOp(empty, { op: 'sessionAdd', account: A, session: sessionOf(1), nowMs: 0 })).toThrow(RangeError)
+    try {
+      applyGrantOp(empty, { op: 'sessionFind', account: A, hash: marker, nowMs: NOW })
+    } catch (error) {
+      expect(String(error)).not.toContain(marker)
+    }
+  })
+})
+
+describe('grantPut with ifId', () => {
+  it('writes on a matching id and not on a different id or nothing stored', () => {
+    const key = grantKey(A)
+    const first = sealedOf('id-1')
+    const second = sealedOf('id-2', { data: 'fake-data-2' })
+    const empty = new Map<string, unknown>()
+    const stored = new Map<string, unknown>([[key, first]])
+
+    // Nothing stored: no write, even with an ifId.
+    expect(applyGrantOp(empty, { op: 'grantPut', account: A, sealed: second, ifId: 'id-1' })).toEqual({
+      result: null,
+      writes: new Map(),
+    })
+    // Stored grant has another id: no write.
+    expect(applyGrantOp(stored, { op: 'grantPut', account: A, sealed: second, ifId: 'id-9' }).writes.size).toBe(0)
+    expect(applyGrantOp(stored, { op: 'grantPut', account: A, sealed: second, ifId: 'id-9' }).result).toBeNull()
+    // A damaged stored grant has no id to match: no write.
+    expect(applyGrantOp(new Map([[key, { ...first, v: 2 }]]), { op: 'grantPut', account: A, sealed: second, ifId: 'id-1' }).writes.size).toBe(0)
+    // Matching id: writes.
+    const matched = applyGrantOp(stored, { op: 'grantPut', account: A, sealed: second, ifId: 'id-1' })
+    expect(matched.writes.get(key)).toEqual(second)
+    // No ifId: writes whatever is there.
+    expect(applyGrantOp(stored, { op: 'grantPut', account: A, sealed: second }).writes.get(key)).toEqual(second)
+    // Another account's grant is not the stored one.
+    expect(applyGrantOp(stored, { op: 'grantPut', account: B, sealed: second, ifId: 'id-1' }).writes.size).toBe(0)
+
+    for (const badIfId of ['', 5, null, {}]) {
+      expect(isGrantOp({ op: 'grantPut', account: A, sealed: second, ifId: badIfId })).toBe(false)
+    }
+    expect(isGrantOp({ op: 'grantPut', account: A, sealed: second, ifId: 'id-1' })).toBe(true)
+    expect(isGrantOp({ op: 'grantPut', account: A, sealed: second })).toBe(true)
+  })
+})
+
+describe('UsageLedgerDO sessions through createGrantStore', () => {
+  it('stores sessions under sessions:<account> in the same google-grants instance', async () => {
+    const fake = fakeNamespace()
+    const store = createGrantStore(fake.ns)
+    const one = sessionOf(1)
+    await store.put(A, sealedOf('id-1'))
+    await store.addSession(A, one, NOW)
+
+    expect(await store.findSession(A, one.hash, NOW)).toEqual(one)
+    expect(await store.findSession(B, one.hash, NOW)).toBeNull()
+    expect(fake.storages.size).toBe(1)
+    expect(fake.storages.has(GRANT_OBJECT_NAME)).toBe(true)
+    expect(new Set(fake.names)).toEqual(new Set([GRANT_OBJECT_NAME]))
+    const data = fake.storages.get(GRANT_OBJECT_NAME)
+    expect(new Set(data?.keys() ?? [])).toEqual(new Set([grantKey(A), sessionKey(A)]))
+    expect(JSON.parse(data?.get(sessionKey(A)) ?? 'null')).toEqual({ v: 1, list: [one] } satisfies StoredSessions)
+    // The grant is untouched by the session.
+    expect(await store.get(A)).toEqual(sealedOf('id-1'))
+
+    // findSession writes nothing: a find after the end sees null and leaves the key as it was.
+    const before = data?.get(sessionKey(A))
+    expect(await store.findSession(A, one.hash, one.endsAtMs)).toBeNull()
+    expect(data?.get(sessionKey(A))).toBe(before)
+  })
+
+  it('round-trips add, find and remove, and removing the last session deletes the key', async () => {
+    const fake = fakeNamespace()
+    const store = createGrantStore(fake.ns)
+    const one = sessionOf(1)
+    const two = sessionOf(2, { drive: false })
+    await store.addSession(A, one, NOW)
+    await store.addSession(A, two, NOW)
+    expect(await store.findSession(A, one.hash, NOW)).toEqual(one)
+    await store.removeSession(A, one.hash)
+    expect(await store.findSession(A, one.hash, NOW)).toBeNull()
+    expect(await store.findSession(A, two.hash, NOW)).toEqual(two)
+    const data = fake.storages.get(GRANT_OBJECT_NAME)
+    expect(JSON.parse(data?.get(sessionKey(A)) ?? 'null')).toEqual({ v: 1, list: [two] } satisfies StoredSessions)
+
+    await store.removeSession(A, two.hash)
+    expect(data?.get(sessionKey(A))).toBeUndefined()
+    expect(await store.findSession(A, two.hash, NOW)).toBeNull()
+
+    await store.addSession(A, one, NOW)
+    await store.addSession(A, two, NOW)
+    await store.removeSession(A, null)
+    expect(data?.get(sessionKey(A))).toBeUndefined()
+    expect(await store.findSession(A, one.hash, NOW)).toBeNull()
+    // Removing again from nothing is fine.
+    await store.removeSession(A, null)
+    await store.removeSession(A, one.hash)
+  })
+
+  it('runs two session adds at once one at a time, so both survive', async () => {
+    const fake = fakeNamespace()
+    const store = createGrantStore(fake.ns)
+    const one = sessionOf(1)
+    const two = sessionOf(2)
+    await Promise.all([store.addSession(A, one, NOW), store.addSession(A, two, NOW)])
+    expect(await store.findSession(A, one.hash, NOW)).toEqual(one)
+    expect(await store.findSession(A, two.hash, NOW)).toEqual(two)
+    const data = fake.storages.get(GRANT_OBJECT_NAME)
+    expect(JSON.parse(data?.get(sessionKey(A)) ?? 'null')).toEqual({ v: 1, list: [one, two] } satisfies StoredSessions)
+
+    // Two adds in one order followed right away by a find without waiting see the writes.
+    const three = sessionOf(3)
+    const addCall = store.addSession(B, three, NOW)
+    const findCall = store.findSession(B, three.hash, NOW)
+    await addCall
+    expect(await findCall).toEqual(three)
+
+    // Store put with ifId follows the same rule through the object.
+    await store.put(A, sealedOf('id-1'))
+    await store.put(A, sealedOf('id-2'), 'wrong')
+    expect(await store.get(A)).toEqual(sealedOf('id-1'))
+    await store.put(A, sealedOf('id-2'), 'id-1')
+    expect(await store.get(A)).toEqual(sealedOf('id-2'))
+    await store.put(B, sealedOf('id-3'), 'id-1')
+    expect(await store.get(B)).toBeNull()
+  })
+
+  it('refuses bad session ops with 400 before storage is read, and never echoes a value', async () => {
+    const fake = fakeNamespace()
+    const store = createGrantStore(fake.ns)
+    const good = sessionOf(1)
+    const marker = 'fake-session-marker'
+    const badOps: unknown[] = [
+      { op: 'sessionAdd', account: A, session: { ...good, hash: marker }, nowMs: NOW },
+      { op: 'sessionAdd', account: A, session: { ...good, hash: 'A'.repeat(64) }, nowMs: NOW },
+      { op: 'sessionAdd', account: A, session: { ...good, hash: 'a'.repeat(63) }, nowMs: NOW },
+      { op: 'sessionAdd', account: A, session: { ...good, hash: 'a'.repeat(65) }, nowMs: NOW },
+      { op: 'sessionAdd', account: A, session: { ...good, drive: marker }, nowMs: NOW },
+      { op: 'sessionAdd', account: A, session: { ...good, endsAtMs: 0 }, nowMs: NOW },
+      { op: 'sessionAdd', account: A, session: { ...good, endsAtMs: -1 }, nowMs: NOW },
+      { op: 'sessionAdd', account: A, session: { ...good, endsAtMs: 1.5 }, nowMs: NOW },
+      { op: 'sessionAdd', account: A, session: { ...good, endsAtMs: marker }, nowMs: NOW },
+      { op: 'sessionAdd', account: A, session: { ...good, endsAtMs: null }, nowMs: NOW },
+      { op: 'sessionAdd', account: A, session: { ...good, extra: marker }, nowMs: NOW },
+      { op: 'sessionAdd', account: A, session: marker, nowMs: NOW },
+      { op: 'sessionAdd', account: A, session: good, nowMs: 0 },
+      { op: 'sessionAdd', account: A, session: good, nowMs: -5 },
+      { op: 'sessionAdd', account: A, session: good, nowMs: 1.5 },
+      { op: 'sessionAdd', account: A, session: good, nowMs: '100' },
+      { op: 'sessionAdd', account: A, session: good },
+      { op: 'sessionAdd', account: '', session: good, nowMs: NOW },
+      { op: 'sessionFind', account: A, hash: marker, nowMs: NOW },
+      { op: 'sessionFind', account: A, hash: 'A'.repeat(64), nowMs: NOW },
+      { op: 'sessionFind', account: A, hash: null, nowMs: NOW },
+      { op: 'sessionFind', account: A, hash: good.hash, nowMs: 0 },
+      { op: 'sessionFind', account: A, hash: good.hash, nowMs: 1.5 },
+      { op: 'sessionFind', account: A, hash: good.hash, nowMs: Infinity },
+      { op: 'sessionFind', account: A, hash: good.hash, nowMs: marker },
+      { op: 'sessionFind', account: '', hash: good.hash, nowMs: NOW },
+      { op: 'sessionRemove', account: A, hash: marker },
+      { op: 'sessionRemove', account: A, hash: 'A'.repeat(64) },
+      { op: 'sessionRemove', account: A, hash: 'a'.repeat(63) },
+      { op: 'sessionRemove', account: A },
+      { op: 'sessionRemove', account: '', hash: null },
+    ]
+    for (const bad of badOps) {
+      const res = await sendOp(fake, GRANT_OBJECT_NAME, bad)
+      expect(res.status).toBe(400)
+      const text = await res.text()
+      expect(text).not.toContain(marker)
+    }
+    expect(await store.findSession(A, good.hash, NOW)).toBeNull()
+    expect(fake.storages.get(GRANT_OBJECT_NAME)?.size ?? 0).toBe(0)
+  })
+
+  it('rejects session calls when the answer is not 200 or the object cannot be reached', async () => {
+    const fake = fakeNamespace()
+    for (const status of [400, 500, 201, 204]) {
+      const ns = {
+        idFromName: fake.ns.idFromName.bind(fake.ns),
+        get: () => ({ fetch: vi.fn(async () => new Response('{}', { status })) }),
+      } as unknown as DurableObjectNamespace
+      const store = createGrantStore(ns)
+      await expect(store.addSession(A, sessionOf(1), NOW)).rejects.toThrow()
+      await expect(store.findSession(A, hashOf(1), NOW)).rejects.toThrow()
+      await expect(store.removeSession(A, null)).rejects.toThrow()
+    }
+    fake.setDown(true)
+    const store = createGrantStore(fake.ns)
+    await expect(store.addSession(A, sessionOf(1), NOW)).rejects.toThrow()
+    await expect(store.findSession(A, hashOf(1), NOW)).rejects.toThrow()
+    await expect(store.removeSession(A, hashOf(1))).rejects.toThrow()
   })
 })

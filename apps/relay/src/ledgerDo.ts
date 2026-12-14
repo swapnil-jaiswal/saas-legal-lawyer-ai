@@ -15,7 +15,7 @@ import type {
 } from './signaturesReading'
 import type { MonthKey, Limits, UsageRecord } from '@arzi/core/types'
 import type { AccountId } from './signatures'
-import type { GrantOp, SealedGrant } from './signaturesAuth'
+import type { GrantOp, RenewableSession, SealedGrant } from './signaturesAuth'
 import { applyLedgerOp, ledgerKeys } from './ledger'
 import { applyDocLedgerOp, docLedgerKeys } from './ledgerDoc'
 import { applyGrantOp, grantKeys, isGrantOp } from './grantOps'
@@ -80,8 +80,8 @@ export class UsageLedgerDO {
     }
     if (typeof raw !== 'object' || raw === null) return json({ error: 'bad_request' }, 400)
 
-    // The three grant ops share this class and this one-at-a-time queue, but never a ledger key. A malformed grant
-    // op is refused before storage is read, and the answer never repeats what was sent.
+    // The grant and session ops share this class and this one-at-a-time queue, but never a ledger key. A malformed
+    // grant op is refused before storage is read, and the answer never repeats what was sent.
     if (isGrantOp(raw)) {
       try {
         const result = await this.applyGrant(raw)
@@ -107,8 +107,8 @@ export class UsageLedgerDO {
     }
   }
 
-  /** The grant ops: one storage read, one write or delete, never touching a ledger key. */
-  private async applyGrant(op: GrantOp): Promise<SealedGrant | null> {
+  /** The grant and session ops: one storage read, one write or delete, never touching a ledger key. */
+  private async applyGrant(op: GrantOp): Promise<SealedGrant | RenewableSession | null> {
     const values = await this.storage.get(grantKeys(op))
     const { result, writes } = applyGrantOp(values, op)
     const entries: Record<string, unknown> = {}

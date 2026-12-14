@@ -1,8 +1,8 @@
 // One sign-in: the GrantStore the routes use. Contract: ./signaturesAuth.ts.
 //
-// Grants live in their own Durable Object instance of UsageLedgerDO (name GRANT_OBJECT_NAME), so a sign-in never
-// waits behind the ledger's money ops and the two sets of keys never share storage.
-import type { CreateGrantStore, GrantStore, SealedGrant } from './signaturesAuth'
+// Grants and sessions live in their own Durable Object instance of UsageLedgerDO (name GRANT_OBJECT_NAME), so a
+// sign-in never waits behind the ledger's money ops and the two sets of keys never share storage.
+import type { CreateGrantStore, GrantStore, RenewableSession, SealedGrant } from './signaturesAuth'
 
 export const GRANT_OBJECT_NAME = 'google-grants'
 
@@ -23,8 +23,14 @@ export const createGrantStore: CreateGrantStore = (ns) => {
 
   const store: GrantStore = {
     get: (account) => post<SealedGrant | null>({ op: 'grantGet', account }),
-    put: (account, sealed) => post<null>({ op: 'grantPut', account, sealed }).then(() => undefined),
+    put: (account, sealed, ifId) =>
+      post<null>({ op: 'grantPut', account, sealed, ...(ifId === undefined ? {} : { ifId }) }).then(() => undefined),
     remove: (account, id) => post<null>({ op: 'grantDelete', account, id }).then(() => undefined),
+    addSession: (account, session: RenewableSession, nowMs) =>
+      post<null>({ op: 'sessionAdd', account, session, nowMs }).then(() => undefined),
+    findSession: (account, hash, nowMs) => post<RenewableSession | null>({ op: 'sessionFind', account, hash, nowMs }),
+    removeSession: (account, hash) =>
+      post<null>({ op: 'sessionRemove', account, hash }).then(() => undefined),
   }
   return store
 }
