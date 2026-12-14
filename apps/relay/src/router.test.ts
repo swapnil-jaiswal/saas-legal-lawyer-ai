@@ -155,6 +155,7 @@ describe('handleRequest', () => {
     expect(body.month).toBe('2030-01')
     expect(body.usage.drafts.limit).toBe(limits.draftsPerMonth)
     expect(body.limits).toEqual({ pagesPerDocument: 40, followUpsPerDocument: 10, followUpWarnRemaining: 2 })
+    expect((body as { dictation?: unknown }).dictation).toEqual({ enabled: false, secondsLeftToday: 0 })
   })
 
   it('me answers whether Indian Kanoon is set up with one boolean, and nothing of the token or a price', async () => {
@@ -167,7 +168,7 @@ describe('handleRequest', () => {
     // The field is a boolean alone: the token never reaches the answer, and no price or amount is added with it.
     expect(yesText).not.toContain(TOKEN)
     expect(Object.keys(JSON.parse(yesText) as object).sort())
-      .toEqual(['email', 'ikConnected', 'limits', 'month', 'usage'])
+      .toEqual(['dictation', 'email', 'ikConnected', 'limits', 'month', 'usage'])
 
     // No token: not connected, a false and not a missing field.
     const no = await handleRequest(req('/v1/me', { token: GOOD_TOKEN }), env, deps())

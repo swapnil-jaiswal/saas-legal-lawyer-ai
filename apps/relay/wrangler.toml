@@ -24,6 +24,10 @@ class_name = "UsageLedgerDO"
 tag = "v1"
 new_sqlite_classes = ["UsageLedgerDO"]
 
+# Workers AI binding for dictation. The binding is the credential: no token lives in the repository.
+[ai]
+binding = "AI"
+
 [vars]
 GOOGLE_CLIENT_ID = "placeholder.apps.googleusercontent.com"
 # Default dev origins of the site (vite). The public origin is set in the production environment below.
@@ -32,7 +36,7 @@ ALLOWED_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173"
 # ikSpendCapMicroUsdPerAccount is one account's Indian Kanoon cap for the month, and ikSpendCapMicroUsdTotal is the
 # owner's amount for ALL accounts together. 0, or a total left out, keeps Indian Kanoon off: the relay must treat
 # both as "no lookups", never as "no limit".
-LIMITS_JSON = "{\"draftsPerMonth\":10,\"summaryReviewPerMonth\":15,\"pagesPerDocument\":150,\"followUpsPerDocument\":15,\"followUpWarnRemaining\":3,\"modelSpendCeilingMicroUsd\":20000000,\"ikSpendCapMicroUsdPerAccount\":0,\"ikSpendCapMicroUsdTotal\":0}"
+LIMITS_JSON = "{\"draftsPerMonth\":10,\"summaryReviewPerMonth\":15,\"pagesPerDocument\":150,\"followUpsPerDocument\":15,\"followUpWarnRemaining\":3,\"modelSpendCeilingMicroUsd\":20000000,\"ikSpendCapMicroUsdPerAccount\":0,\"ikSpendCapMicroUsdTotal\":0,\"dictationSecondsPerDayPerAccount\":1800,\"dictationSecondsPerDayTotal\":12000}"
 RELEASE_VERSION = "0.0.0"
 
 # Stage 2 and 3 configuration. These are placeholders: set your own values on your machine and keep them there.
@@ -50,6 +54,9 @@ PRICES_JSON = "{\"models\":{},\"ik\":{\"searchMicroUsd\":0,\"metaMicroUsd\":0,\"
 # IK_CONFIG_JSON holds the Indian Kanoon address, paths, timeout, attribution and licence terms.
 # approved = false keeps the four /v1/ik routes at 503 not_configured until you have read the terms yourself.
 IK_CONFIG_JSON = "{\"baseUrl\":\"https://api.example.com\",\"paths\":{\"search\":\"/search\",\"meta\":\"/docmeta/{docId}\",\"doc\":\"/doc/{docId}\",\"fragment\":\"/docfragment/{docId}\"},\"timeoutMs\":15000,\"attribution\":{\"text\":\"Placeholder attribution\",\"url\":\"https://example.com/attribution\"},\"terms\":{\"approved\":false,\"allowModelTransfer\":false,\"allowSessionCache\":false}}"
+# DICTATION_CONFIG_JSON keeps dictation off until the owner turns enabled to true. Every field is required; a
+# missing or odd field keeps the route at 503 not_configured and the site's button hidden.
+DICTATION_CONFIG_JSON = "{\"enabled\":false,\"model\":\"@cf/openai/whisper-large-v3-turbo\",\"maxChunkMs\":35000,\"maxAudioBase64Chars\":1500000,\"allowedMime\":[\"audio/webm\",\"audio/mp4\",\"audio/wav\",\"audio/ogg\"],\"timeoutMs\":60000}"
 
 # ---------------------------------------------------------------------------------------------------------------
 # Production.
@@ -82,13 +89,18 @@ class_name = "UsageLedgerDO"
 tag = "v1"
 new_sqlite_classes = ["UsageLedgerDO"]
 
+# Workers AI binding for dictation in production.
+[env.production.ai]
+binding = "AI"
+
 [env.production.vars]
 GOOGLE_CLIENT_ID = "722920495849-e3v2n11c5265oa2u1je9mchedcnmg6i6.apps.googleusercontent.com"
 # The only origin the public site is served from, and no localhost: a development machine reaches the relay with
 # `npx wrangler dev`, which runs the top level.
 ALLOWED_ORIGINS = "https://arzi-cjf.pages.dev"
-LIMITS_JSON = "{\"draftsPerMonth\":10,\"summaryReviewPerMonth\":15,\"pagesPerDocument\":150,\"followUpsPerDocument\":15,\"followUpWarnRemaining\":3,\"modelSpendCeilingMicroUsd\":20000000,\"ikSpendCapMicroUsdPerAccount\":0,\"ikSpendCapMicroUsdTotal\":0}"
+LIMITS_JSON = "{\"draftsPerMonth\":10,\"summaryReviewPerMonth\":15,\"pagesPerDocument\":150,\"followUpsPerDocument\":15,\"followUpWarnRemaining\":3,\"modelSpendCeilingMicroUsd\":20000000,\"ikSpendCapMicroUsdPerAccount\":0,\"ikSpendCapMicroUsdTotal\":0,\"dictationSecondsPerDayPerAccount\":1800,\"dictationSecondsPerDayTotal\":12000}"
 RELEASE_VERSION = "0.0.0"
 MODEL_CONFIG_JSON = "{\"drafting\":\"model-id-drafting\",\"light\":\"model-id-light\",\"anthropicVersion\":\"placeholder-version\",\"timeoutMs\":120000,\"messagesUrl\":\"https://api.example.com/v1/messages\",\"maxInputTokens\":{\"model-id-drafting\":200000,\"model-id-light\":200000},\"outputMode\":\"json_schema\"}"
 PRICES_JSON = "{\"models\":{},\"ik\":{\"searchMicroUsd\":0,\"metaMicroUsd\":0,\"docMicroUsd\":0,\"fragmentMicroUsd\":0}}"
 IK_CONFIG_JSON = "{\"baseUrl\":\"https://api.example.com\",\"paths\":{\"search\":\"/search\",\"meta\":\"/docmeta/{docId}\",\"doc\":\"/doc/{docId}\",\"fragment\":\"/docfragment/{docId}\"},\"timeoutMs\":15000,\"attribution\":{\"text\":\"Placeholder attribution\",\"url\":\"https://example.com/attribution\"},\"terms\":{\"approved\":false,\"allowModelTransfer\":false,\"allowSessionCache\":false}}"
+DICTATION_CONFIG_JSON = "{\"enabled\":false,\"model\":\"@cf/openai/whisper-large-v3-turbo\",\"maxChunkMs\":35000,\"maxAudioBase64Chars\":1500000,\"allowedMime\":[\"audio/webm\",\"audio/mp4\",\"audio/wav\",\"audio/ogg\"],\"timeoutMs\":60000}"

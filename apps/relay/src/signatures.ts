@@ -4,6 +4,8 @@ import type { ModelRequest, ModelTask, IkAttribution, IkDocMeta, IkSearchHit, Ik
 import type { EstimateMaxCostFn, CostMicroUsdFn, IkCostFn } from '@arzi/core/signatures';
 import type { MonthKey, UsageRecord, Limits, UsageKind, QuotaDenyReason } from '@arzi/core/types';
 import type { Env } from './env';
+import type { AiBinding } from './env';
+import type { DictationConfig, DictationLanguage, DictationLedger, DictationLimits } from '@arzi/core/apiDictation';
 import type { ProviderRouteDeps } from './signaturesProvider';
 export interface Jwk { kty: 'RSA'; kid: string; n: string; e: string; alg?: string; use?: string }
 export interface VerifiedIdentity { email: string; sub: string }   // email lowercased
@@ -204,3 +206,17 @@ export type HtmlToText = (html: string) => string;                              
 // Reject unapproved terms. Send attribution and permissions on successes; return plain text only.
 export interface IkRouteDeps extends RouteDepsBase { ik: IkApi | null; config: IkConfig | null; prices: Prices | null; ikCost: IkCostFn }
 export type HandleIk = (req: Request, env: Env, deps: IkRouteDeps, op: IkOperation) => Promise<Response>; // routes/ik.ts
+
+// Dictation: POST /v1/dictate. One speech call through the Workers AI binding, one claim and a release on failure.
+// The adapter calls ai.run(model, { audio, language, initial_prompt }) with a time limit and reads only the text field.
+export interface SpeechRequest {
+  model: string; audio: string; language: string; initialPrompt: string; timeoutMs: number
+}
+export type SpeechOutcome = { ok: true; text: string } | { ok: false; reason: 'failed' | 'allocation_used_up' };
+export type CallSpeech = (ai: AiBinding, request: SpeechRequest) => Promise<SpeechOutcome>;   // upstream/speech.ts: callSpeech
+export type PromptForLanguage = (language: DictationLanguage) => string;                       // core dictationWords.ts: promptFor
+export interface DictationRouteDeps extends RouteDepsBase {
+  ai: AiBinding | null; config: DictationConfig | null; limits: DictationLimits | null;
+  dictationLedger: DictationLedger | null; callSpeech: CallSpeech; promptFor: PromptForLanguage;
+}
+export type HandleDictate = (req: Request, env: Env, deps: DictationRouteDeps) => Promise<Response>; // routes/dictate.ts: handleDictate

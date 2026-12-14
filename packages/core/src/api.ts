@@ -20,7 +20,9 @@ export interface MeResponse { email: string; month: MonthKey; usage: UsageSnapsh
   // Whether the owner has set Indian Kanoon up for this account: one true or false and nothing else, never the token,
   // a price or an amount. Absent from an older relay, so absent is read as "not known": the app then learns the answer
   // only from a real lookup that the relay refuses with not_configured, exactly as it did before this field existed.
-  ikConnected?: boolean }
+  ikConnected?: boolean
+  /** The dictation block /v1/me carries. enabled false: the site shows no button. Optional so an older relay's answer still reads. */
+  dictation?: import('./apiDictation').DictationStatus }
 
 // POST /v1/model and /v1/ik/{search,meta,doc,fragment}. GET → 405. Generic errors; never echo input.
 export const MAX_MODEL_BODY_BYTES = 400000 as const;
