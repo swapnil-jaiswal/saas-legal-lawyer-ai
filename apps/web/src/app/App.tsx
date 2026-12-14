@@ -27,6 +27,8 @@ import { AppLayout } from '../ui/AppLayout';
 import { SyncStatus } from '../ui/SyncStatus';
 import { UsageMeter } from '../ui/UsageMeter';
 import { BackupPanel } from '../features/backup/BackupPanel';
+import { DisconnectDrive } from '../features/settings/DisconnectDrive';
+import type { OneSignIn, OneSignInScreenProps, SyncLineProps } from '../contractAuth';
 import { DraftsSearch } from '../features/drafts/DraftsSearch';
 import { DueList } from '../features/drafts/DueList';
 import { NewDraftForm } from '../features/drafts/NewDraftForm';
@@ -231,6 +233,20 @@ let cachedApproval: ApprovalStore | null = null;
 const defaultApproval = (): ApprovalStore => (cachedApproval ??= browserApprovalStore());
 
 /**
+ * True only for the one-button auth of main.tsx. A plain GoogleAuth (the older button, and every test of it) has none
+ * of these, so the screen and the workspace stay exactly as they were for it.
+ */
+const isOneSignIn = (auth: GoogleAuth): auth is OneSignIn => {
+  const candidate = auth as Partial<OneSignIn>;
+  return typeof candidate.mode === 'function'
+    && typeof candidate.notice === 'function'
+    && typeof candidate.begin === 'function'
+    && typeof candidate.driveGranted === 'function'
+    && typeof candidate.driveTokens === 'function'
+    && typeof candidate.disconnectDrive === 'function';
+};
+
+/**
  * The screen between sign-in and the drafts: nothing of the account is opened until the
  * relay has confirmed the account, and a check that could not run says so and offers a retry.
  */
@@ -280,6 +296,11 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const [authError, setAuthError] = useState<string | null>(null);
   const [session, setSession] = useState<GoogleSession | null>(null);
   const [gateState, setGateState] = useState<GateState | null>(null);
+  // The sign-in attempt that is running now: the Try again of the error screen starts the next one.
+  const [initAttempt, setInitAttempt] = useState(0);
+
+  const oneSignIn = isOneSignIn(auth) ? auth : null;
+  const redirectMode = oneSignIn !== null && oneSignIn.mode() === 'redirect';
 
   const [usage, setUsage] = useState<UsageSnapshot | null>(null);
   const [usageLoading, setUsageLoading] = useState(false);
@@ -381,6 +402,9 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     startSync,
     now,
     newId,
+    oneSignIn,
+    // Drive saving starts by itself only after approval, only in redirect mode, and only with the Drive grant held.
+    autoConnectDrive: redirectMode && oneSignIn.driveGranted(),
   });
   const { account, reload, isOpen } = drafts;
 
@@ -461,7 +485,14 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       cancelled = true;
       unsubscribe();
     };
-  }, [auth, clientId]);
+  }, [auth, clientId, initAttempt]);
+
+  // The way back from a sign-in that could not start: the same start runs again, and nothing else of the app changes.
+  const initAgain = useCallback((): void => {
+    setAuthError(null);
+    setReady(false);
+    setInitAttempt((attempt) => attempt + 1);
+  }, []);
 
   // Another account never sees the numbers or the notices of the one before it.
   const sessionSub = session?.sub ?? null;
@@ -471,9 +502,10 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   }, [sessionSub]);
 
   // One relay answer decides both the approval and the usage meter: the drafts of a new
-  // account are not opened before it, whatever the screen does with the numbers.
+  // account are not opened before it, whatever the screen does with the numbers. The account's
+  // id alone is the trigger, so a renewed token of the same account asks nothing again.
   useEffect(() => {
-    if (session === null) {
+    if (sessionSub === null) {
       setUsage(null);
       setUsageLoading(false);
       setUsageError(null);
@@ -482,7 +514,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       return;
     }
 
-    const sub = session.sub;
+    const sub = sessionSub;
     let cancelled = false;
     const knownHere = approval.isApproved(sub);
     if (!knownHere) setGateState({ sub, gate: 'checking' });
@@ -529,7 +561,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     return () => {
       cancelled = true;
     };
-  }, [session, relay, auth, approval, reloadToken]);
+  }, [sessionSub, relay, auth, approval, reloadToken]);
 
   // After a relay call the usage meter is re-read. This never reopens the account or the
   // draft: a check or a draft must not be interrupted by its own refresh.
@@ -762,15 +794,40 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   }, [editingRecord]);
   const annexureRules = useAnnexureRuleLibrary(annexureCourt?.id ?? '', annexureCourt?.name ?? '', { newId, now });
 
-  if (!ready) return <SignInScreen status="loading" renderGoogleButton={auth.renderButton} />;
+  // The sign-in screen's one-button props, only for a one-button auth: a plain GoogleAuth keeps the older screen.
+  const signInScreen: OneSignInScreenProps = oneSignIn === null
+    ? {}
+    : {
+        oneSignIn: {
+          notice: oneSignIn.notice(),
+          onBegin: (drive: boolean): void => {
+            oneSignIn.begin({ drive });
+          },
+          onChoose: (): void => {
+            oneSignIn.begin({ drive: true, choose: true });
+          },
+        },
+      };
+  // The small line of SyncStatus is shown only in redirect mode: the older button path stays exactly as it was.
+  const syncLine: SyncLineProps = redirectMode ? { line: true } : {};
+
+  if (!ready) return <SignInScreen status="loading" renderGoogleButton={auth.renderButton} {...signInScreen} />;
   if (authError !== null) {
-    return <SignInScreen status="error" message={showInLang(t, authError)} renderGoogleButton={auth.renderButton} />;
+    return (
+      <SignInScreen
+        status="error"
+        message={showInLang(t, authError)}
+        renderGoogleButton={auth.renderButton}
+        {...signInScreen}
+        {...(oneSignIn === null ? {} : { onRetry: initAgain })}
+      />
+    );
   }
   if (session === null) {
-    return <SignInScreen status="signed_out" renderGoogleButton={auth.renderButton} />;
+    return <SignInScreen status="signed_out" renderGoogleButton={auth.renderButton} {...signInScreen} />;
   }
   if (gate === 'denied') {
-    return <SignInScreen status="not_allowed" renderGoogleButton={auth.renderButton} onSignOut={signOut} />;
+    return <SignInScreen status="not_allowed" renderGoogleButton={auth.renderButton} onSignOut={signOut} {...signInScreen} />;
   }
   // Nothing of the account is shown, and no store is open, until the relay has approved it.
   if (gate !== 'approved') {
@@ -982,6 +1039,11 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
             onReset={annexureRules.resetCourtRules}
           />
         )}
+        {/* Disconnecting Google Drive belongs in settings and is offered only to a session that holds the grant:
+            signing out ends this browser's session, so this is the one control that withdraws the permission. */}
+        {redirectMode && oneSignIn !== null && oneSignIn.driveGranted() ? (
+          <DisconnectDrive onDisconnect={() => oneSignIn.disconnectDrive()} />
+        ) : null}
       </section>
     ) : view === 'credits' ? (
       // Their terms ask for a prominent place of their own when their data stands as context for the AI model, which is
@@ -1077,6 +1139,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           lastSyncedAt={drafts.sync.lastSyncedAt}
           onSyncNow={drafts.syncNow}
           onConnect={drafts.connectDrive}
+          {...syncLine}
         />
       )}
       {unsavedField}

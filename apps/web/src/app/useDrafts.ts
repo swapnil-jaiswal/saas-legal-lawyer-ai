@@ -12,6 +12,7 @@ import type { DraftPageSettings } from '@arzi/core/pageFormat';
 import { effectivePageValues, withDraftPageSettings } from '@arzi/core/pageSets';
 import type { DocTypeId } from '@arzi/core/doctype';
 import type { DraftStore, MetaPatch, StartSync, SyncSession, SyncSnapshot } from '../contract';
+import type { OneSignIn } from '../contractAuth';
 
 const MAX_WRITE_ATTEMPTS = 3;
 
@@ -24,6 +25,7 @@ const CHANGE_NOT_SAVED = 'Your change was not saved. Your draft is as it was bef
 const DELETE_FAILED = 'The draft could not be deleted. Try again.';
 const DRAFT_CHANGED = 'This draft changed after you opened it. Look at the new version, then delete again.';
 const DRAFT_DELETED_ELSEWHERE = 'This draft was deleted in another tab. Your change was not saved.';
+const OPEN_DRAFT_NOT_SAVED = 'Your open draft could not be saved. Try again.';
 
 const FIELD_LABELS: Record<keyof MetaPatch, string> = {
   status: 'Status',
@@ -76,6 +78,10 @@ export interface UseDraftsOptions {
   startSync: StartSync;
   now(): IsoDateTime;
   newId(): string;
+  /** The one-button way in, when App has it: in redirect mode the Connect button may have to ask Google for Drive. */
+  oneSignIn?: OneSignIn | null;
+  /** True when Drive saving starts by itself as soon as the approved account's store is open (redirect mode with a grant). */
+  autoConnectDrive?: boolean;
 }
 
 export interface DraftsApi {
@@ -109,7 +115,7 @@ const storeIsEmpty = async (store: DraftStore): Promise<boolean> => {
 };
 
 export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
-  const { accountKey, email, openStore, deviceIdFor, startSync, now, newId } = o;
+  const { accountKey, email, openStore, deviceIdFor, startSync, now, newId, oneSignIn } = o;
 
   const [account, setAccount] = useState<Account | null>(null);
   const [drafts, setDrafts] = useState<DraftMeta[] | null>(null);
@@ -125,6 +131,13 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
   // The metas the screen loaded: an edit is written against these versions, never
   // against a fresh read, so a change made elsewhere is never silently overwritten.
   const metasRef = useRef<DraftMeta[]>([]);
+  // Read by connectDrive and by the open-account effect, so a later render of the app never restarts anything.
+  const oneRef = useRef<OneSignIn | null>(oneSignIn ?? null);
+  oneRef.current = oneSignIn ?? null;
+  const autoConnectRef = useRef(o.autoConnectDrive === true);
+  autoConnectRef.current = o.autoConnectDrive === true;
+  const openIdRef = useRef<string | null>(openId);
+  openIdRef.current = openId;
 
   const isOpen = useCallback((store: DraftStore): boolean => accountRef.current?.store === store, []);
 
@@ -211,6 +224,9 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
       syncRef.current = started;
       setSync(started.snapshot());
       await reload();
+      // One sign-in in redirect mode already holds the Drive grant: saving starts by itself once the account is
+      // approved and its store is open, once for this opened account and only when driveGranted() is true.
+      if (fresh() && autoConnectRef.current) void started.connect();
     })();
 
     return () => {
@@ -386,6 +402,36 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
   );
 
   const connectDrive = useCallback((): void => {
+    const one = oneRef.current;
+    // One sign-in in redirect mode without the Drive grant cannot open a token pop-up: the page leaves for Google
+    // instead. The open draft is checked to be in its store first, so leaving loses no typed text; a store that
+    // cannot answer keeps the page here and says so.
+    if (one !== null && one.mode() === 'redirect' && !one.driveGranted()) {
+      const current = accountRef.current;
+      const id = openIdRef.current;
+      if (current === null || id === null) {
+        one.begin({ drive: true });
+        return;
+      }
+      const generation = current.generation;
+      void (async () => {
+        let saved: boolean;
+        try {
+          const record = await current.store.get(id);
+          saved = accountRef.current?.generation === generation
+            && (record === null || record.meta.deleted || record.meta.id === id);
+        } catch {
+          saved = false;
+        }
+        if (accountRef.current?.generation !== generation) return;
+        if (!saved) {
+          setNotice(OPEN_DRAFT_NOT_SAVED);
+          return;
+        }
+        one.begin({ drive: true });
+      })();
+      return;
+    }
     void syncRef.current?.connect();
   }, []);
 
