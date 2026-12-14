@@ -18,3 +18,23 @@ export const heldTextOf = (text: string, map: MaskMap, parties: NamedParty[]): H
   if (names.length === 0 && numbers.length === 0) return null;
   return { names, numbers };
 };
+
+/** The exact texts and warnings a tick was given on: any change to either takes the tick away. */
+export const heldTicket = (held: HeldText, texts: readonly string[]): string =>
+  JSON.stringify([held.names, held.numbers, texts]);
+
+export const mergeHeld = (first: HeldText | null, second: HeldText | null): HeldText | null => {
+  if (first === null) return second;
+  if (second === null) return first;
+  return {
+    names: [...new Set([...first.names, ...second.names])],
+    numbers: [...new Set([...first.numbers, ...second.numbers])],
+  };
+};
+
+/** What a support check of this claim and this passage would still show, with the ticket that covers it, or null. */
+export const supportHeldTicket = (claim: string, passage: string, map: MaskMap,
+  parties: NamedParty[]): { held: HeldText; ticket: string } | null => {
+  const held = mergeHeld(heldTextOf(claim, map, parties), heldTextOf(passage, map, parties));
+  return held === null ? null : { held, ticket: heldTicket(held, [claim, passage]) };
+};

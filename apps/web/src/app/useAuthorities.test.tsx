@@ -1528,6 +1528,31 @@ describe('useAuthorities: a held search and a held proposition wait for the tick
     expect(runner.mock.calls[0]?.[0] as unknown).toMatchObject({ only: [KEY], support: true });
   });
 
+  it('Check all pressed before the passage loads sends nothing once the passage shows a surname and numbers', async () => {
+    const passage = `Qoshelle was called on ${PHONE} and his Aadhaar ${AADHAAR} was taken.`;
+    const claim = 'The order was void {{cite:a1#p1}}.';
+    const m = matter(claim, passage);
+    m.parties = [{ id: 'pa', role: 'petitioner', order: 1, name: 'Balmir Qoshelle', aliases: [], description: '' }];
+    m.authorities[0]!.passages[0]!.sha256 = await hex(passage);
+    const gate = deferred<DocAnswer>();
+    // Only the paid run uses the real checks; the tab's own local run, which starts once the passages load, is a stub.
+    const supportOnly = ((input: Parameters<RunChecks>[0], deps: Parameters<RunChecks>[1]) =>
+      (input.support ? runChecks(input, deps) : Promise.resolve([]))) as RunChecks;
+    const h = await setup({ matter: m, doc: () => gate.promise, runChecksFn: supportOnly, active: true });
+    let pending!: Promise<void>;
+    act(() => { pending = h.result.current.checkAll(); });
+    gate.resolve(docOk(passage));
+    await act(async () => { await pending; });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(h.model.call).not.toHaveBeenCalled();
+    expect(h.result.current.supportSkipped).toEqual([KEY]);
+    const held = h.result.current.supportHold(KEY);
+    expect(held).toEqual({ names: ['Qoshelle'], numbers: ['phone', 'aadhaar_like'] });
+    const proposition = propositionFor(claim, claim.indexOf('{{cite:a1#p1}}'));
+    await act(async () => { await h.result.current.checkSupport(KEY, heldTicket(held!, [proposition, passage])); });
+    expect(h.model.call).toHaveBeenCalledTimes(1);
+  });
+
   it('Check all skips a held proposition and says which one it skipped', async () => {
     const text = `It was held that Qoshelle was called on ${PHONE} {{cite:a1#p1}}. The order was void {{cite:a1#p1}}.`;
     const runner = vi.fn(async (_input: unknown, _deps: unknown) => []);

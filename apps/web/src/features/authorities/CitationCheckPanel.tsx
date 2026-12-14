@@ -4,7 +4,7 @@
 // Every word comes from the catalogue (packages/core/src/i18n-areas/citations.ts) in the interface
 // language; the proposition, the passage, the reason from the caller and the sent body are data and
 // are shown exactly as they arrive.
-import { useId, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { CitationCheckPanelProps } from '../../contract';
 import type { SupportControls, SupportPreview } from './supportControls';
@@ -252,6 +252,32 @@ export const CitationCheckPanel = ({
   // A tick belongs to the exact proposition it was given on: changing the text leaves the old string behind and the
   // tick is no longer current.
   const [tickedSupport, setTickedSupport] = useState<Record<string, string>>({});
+  const tickets = useMemo(() => {
+    const map = new Map<string, string | null>();
+    for (const check of checks) {
+      const key = check.occurrence.key;
+      const held = supportHold?.(key) ?? null;
+      const passage = passageText(key);
+      map.set(key, held === null ? null : heldTicket(held, [check.proposition, passage ?? '']));
+    }
+    return map;
+  }, [checks, supportHold, passageText]);
+  // A saved tick that a changed text or warning took away never comes back when the old text returns.
+  const lastTickets = useRef<Map<string, string | null>>(new Map());
+  useEffect(() => {
+    const changed: string[] = [];
+    for (const [key, ticket] of tickets) {
+      if (lastTickets.current.has(key) && lastTickets.current.get(key) !== ticket) changed.push(key);
+    }
+    lastTickets.current = tickets;
+    if (changed.length === 0) return;
+    setTickedSupport((previous) => {
+      if (!changed.some((key) => (previous[key] ?? '') !== '')) return previous;
+      const next = { ...previous };
+      for (const key of changed) next[key] = '';
+      return next;
+    });
+  }, [tickets]);
   const citationName = (key: string): string => {
     const row = checks.find((candidate) => candidate.occurrence.key === key);
     if (row === undefined) return key;
@@ -297,7 +323,7 @@ export const CitationCheckPanel = ({
             const lookupFailed =
               check.identity === 'lookup_failed' || check.passageStatus === 'lookup_failed';
             const held = supportHold?.(key) ?? null;
-            const ticket = held === null ? null : heldTicket(held, [check.proposition, passage ?? '']);
+            const ticket = tickets.get(key) ?? null;
             const ticked = ticket !== null && tickedSupport[key] === ticket;
             const checkedState = {
               needed: held !== null,

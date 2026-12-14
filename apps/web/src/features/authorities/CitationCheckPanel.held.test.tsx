@@ -93,6 +93,17 @@ describe('CitationCheckPanel: a held support check waits for the tick of that ex
     expect(item().getByRole('checkbox', { name: 'I have checked this' })).not.toBeChecked();
   });
 
+  it('does not bring a saved support tick back when the old text returns', async () => {
+    const { props, rerender } = setup({ onCheckSupport: vi.fn(), supportHold: () => ({ names: ['Qoshelle'], numbers: [] }) });
+    await userEvent.click(item().getByRole('checkbox', { name: 'I have checked this' }));
+    expect(item().getByRole('button', { name: 'Check support' })).not.toBeDisabled();
+    rerender(<CitationCheckPanel {...props} checks={[{ ...check, proposition: `Qoshelle was called on ${PHONE}.` }]} />);
+    expect(item().getByRole('button', { name: 'Check support' })).toBeDisabled();
+    rerender(<CitationCheckPanel {...props} checks={[check]} />);
+    expect(item().getByRole('button', { name: 'Check support' })).toBeDisabled();
+    expect(item().getByRole('checkbox', { name: 'I have checked this' })).not.toBeChecked();
+  });
+
   it('Check all says which citation it skipped because it is held', () => {
     setup({ onCheckAll: vi.fn(), supportHold: () => ({ names: ['Qoshelle'], numbers: [] }),
       supportSkipped: [key] });

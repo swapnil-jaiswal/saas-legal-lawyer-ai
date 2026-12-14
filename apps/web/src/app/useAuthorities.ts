@@ -72,8 +72,9 @@ import type {
 } from '../contract';
 import { NO_PERMISSIONS, envelope, permissionsOf, readEnvelope } from '../authorities/docPermissions';
 import type { DocPermissions } from '../authorities/docPermissions';
-import { heldTextOf } from '../features/authorities/heldText';
+import { heldTextOf, heldTicket, mergeHeld } from '../features/authorities/heldText';
 import type { HeldText } from '../features/authorities/heldText';
+import { HELD_SUPPORT_REASON } from '../authorities/runChecks';
 import { allParagraphs } from './matterBody';
 
 export type ViewerStatus = 'loading' | 'ready' | 'lookup_failed' | 'not_found' | 'not_permitted';
@@ -84,17 +85,7 @@ export type PassageState = PassageRead | 'unread';
 export type SupportPreview = { ok: true; text: string } | { ok: false; message: string };
 
 /** The exact texts and warnings a tick was given on: any change to either takes the tick away. */
-export const heldTicket = (held: HeldText, texts: readonly string[]): string =>
-  JSON.stringify([held.names, held.numbers, texts]);
-
-const mergeHeld = (first: HeldText | null, second: HeldText | null): HeldText | null => {
-  if (first === null) return second;
-  if (second === null) return first;
-  return {
-    names: [...new Set([...first.names, ...second.names])],
-    numbers: [...new Set([...first.numbers, ...second.numbers])],
-  };
-};
+export { heldTicket };
 
 export interface AuthoritiesOptions {
   matterId: string;
@@ -1393,7 +1384,8 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
    * the fingerprints are taken from that body: a later change to the paragraph, the revision,
    * the judgment or the passage stops the result from being shown.
    */
-  const run = useCallback(async (only: readonly string[] | undefined, support: boolean): Promise<void> => {
+  const run = useCallback(async (only: readonly string[] | undefined, support: boolean,
+    tickets?: Readonly<Record<string, string>>): Promise<void> => {
     // Every key this run covers counts as in progress, so a press that would repeat work already paid
     // for is refused instead of starting a second model call. Nothing is dropped without a word.
     const slots = only === undefined || only.length === 0 ? ['*'] : [...new Set(only)];
@@ -1451,9 +1443,19 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
           return reply;
         },
       };
-      const rows = await runChecksFn({ matterId, matter: snapshot, only, support },
+      const rows = await runChecksFn({ matterId, matter: snapshot, only, support, tickets } as Parameters<RunChecks>[0],
         { ik: checkingIk, cache: heldForRun, model, build, core, now, signal });
       if (stopped()) return;
+      // A check held only when its passage arrived during this run is named with the others Check all skipped.
+      const heldLate = rows.filter((row) => row.supportOutcome === 'not_run' && row.supportReason === HELD_SUPPORT_REASON)
+        .map((row) => row.occurrence.key);
+      if (heldLate.length > 0) {
+        setSupportSkipped((current) => {
+          const merged = [...current];
+          for (const key of heldLate) if (!merged.includes(key)) merged.push(key);
+          return merged;
+        });
+      }
       refreshMe?.();
       const next = new Map<string, string>();
       const paragraphs = new Map(allParagraphs(snapshot).map((paragraph) => [paragraph.id, paragraph]));
@@ -1520,7 +1522,8 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
       const passage = passageText(key) ?? '';
       if (proposition === null || confirmed !== heldTicket(held, [proposition, passage])) return;
     }
-    await run([key], true);
+    const ticket = confirmed === undefined ? undefined : { [key]: confirmed };
+    await run([key], true, ticket);
   }, [run, propositionOfKey, supportHold, passageText]);
 
   const checkAll = useCallback(async (): Promise<void> => {
@@ -1532,7 +1535,7 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     }
     setSupportSkipped(skipped);
     if (allowed.length === 0) return;
-    await run(allowed, true);
+    await run(allowed, true, {});
   }, [run, occurrences, supportHold]);
 
   // Opening the tab runs the local checks once; nothing paid is started here.

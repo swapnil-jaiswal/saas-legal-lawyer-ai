@@ -71,6 +71,18 @@ describe('AuthoritiesPanel: a held search waits for the tick of that exact text'
     expect(p.onSearch).not.toHaveBeenCalled();
   });
 
+  it('does not bring the tick back when the old query returns', async () => {
+    const p = setup();
+    fireEvent.change(box(), { target: { value: 'Qoshelle possession dispute' } });
+    await userEvent.click(screen.getByRole('checkbox', { name: 'I have checked this' }));
+    expect(screen.getByRole('button', { name: 'Search' })).not.toBeDisabled();
+    fireEvent.change(box(), { target: { value: 'Qoshelle land' } });
+    fireEvent.change(box(), { target: { value: 'Qoshelle possession dispute' } });
+    expect(screen.getByRole('button', { name: 'Search' })).toBeDisabled();
+    expect(screen.getByRole('checkbox', { name: 'I have checked this' })).not.toBeChecked();
+    expect(p.onSearch).not.toHaveBeenCalled();
+  });
+
   it('shows the number warning and leaves an ordinary search touchable', () => {
     setup({ searchHold: (text: string) => (text.includes('98765') ? { names: [], numbers: ['phone'] } : null) });
     fireEvent.change(box(), { target: { value: `cheque bounce ${PHONE}` } });

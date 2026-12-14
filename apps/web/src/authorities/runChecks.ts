@@ -27,9 +27,17 @@ import { s2CiteWords } from '@arzi/core/i18n-areas/s2cite';
 import type * as M from '@arzi/core/matter';
 import { revisionInForce } from '@arzi/core/sections';
 import type { RunChecks } from '../contract';
+import { supportHeldTicket } from '../features/authorities/heldText';
 import { envelope, permissionsOf, readEnvelope } from './docPermissions';
 import type { DocPermissions } from './docPermissions';
 import { supportFailureKey } from './supportFailure';
+
+/** The run's input, with the advocate's ticks for held claims: the keys and the exact tickets they confirmed. */
+type RunChecksInput = Parameters<RunChecks>[0] & { tickets?: Readonly<Record<string, string>> };
+type RunChecksDeps = Parameters<RunChecks>[1];
+
+/** A claim or passage that still shows part of a name or a number is not sent until its exact tick covers it. */
+export const HELD_SUPPORT_REASON = 'Part of a party\'s name or a number is still visible in the claim or the passage, so support was not checked. Tick the box and check support again.';
 
 /** What one judgment lookup gave back. Kept for the rest of the run, and in the session cache when it may be. */
 type Loaded = { kind: 'found'; meta: IkDocMeta; text: string; permissions: DocPermissions }
@@ -75,7 +83,9 @@ const sha256Hex = async (text: string): Promise<string | null> => {
 const metaAnswer = (loaded: Loaded): MetaAnswer =>
   loaded.kind === 'found' ? { kind: 'found', meta: loaded.meta } : loaded.kind === 'not_found' ? { kind: 'not_found' } : { kind: 'failed' };
 
-export const runChecks: RunChecks = async (input, deps) => {
+export const runChecks: RunChecks = (input, deps) => runChecksRun(input as RunChecksInput, deps);
+
+const runChecksRun = async (input: RunChecksInput, deps: RunChecksDeps): Promise<CitationCheck[]> => {
   const stopped = (): boolean => deps.signal?.aborted === true;
   const paragraphs = currentParagraphs(input.matter);
   const previousText = new Map<string, string>();
@@ -261,36 +271,44 @@ export const runChecks: RunChecks = async (input, deps) => {
       supportReason = BODY_REFUSED;
     } else {
       const passage = located.text;
-      const request: SupportCheckRequest = { task: 'support_check', matterId: input.matterId,
-        requestId: `check-${stamp}-${index}`, proposition, passage };
-      const body = deps.build('model', request, map);
-      if (!body.ok) {
-        supportReason = BODY_REFUSED;
+      // The last look, after every lookup and immediately before the model call: the exact claim and the exact
+      // passage. A claim or passage that still shows part of a name or a number goes only with a valid tick.
+      const guarded = supportHeldTicket(proposition, passage, map, input.matter.parties);
+      if (guarded !== null && input.tickets?.[marker.key] !== guarded.ticket) {
+        supportOutcome = 'not_run';
+        supportReason = HELD_SUPPORT_REASON;
       } else {
-        const answer = await deps.model.call(body.body);
-        if (stopped()) return rows;
-        if (!answer.ok) {
-          supportOutcome = 'lookup_failed';
-          // The refusal becomes a plain reason of our own, in English, because a row carries English and the panel
-          // shows it to this reader in their language. The relay's message is never read, never shown and never kept.
-          supportReason = s2CiteWords[supportFailureKey(answer)]?.en ?? null;
-        } else if (answer.data.truncated !== false) {
-          // A reply that was cut off has no verdict to trust, and it is refused before anything parses it.
-          supportOutcome = 'lookup_failed';
-          supportReason = CUT_OFF_ANSWER;
-        } else if (answer.data.task !== request.task || answer.data.requestId !== request.requestId) {
-          // An answer to another request says nothing about this claim, whatever it holds.
-          supportOutcome = 'lookup_failed';
-          supportReason = OTHER_ANSWER;
+        const request: SupportCheckRequest = { task: 'support_check', matterId: input.matterId,
+          requestId: `check-${stamp}-${index}`, proposition, passage };
+        const body = deps.build('model', request, map);
+        if (!body.ok) {
+          supportReason = BODY_REFUSED;
         } else {
-          const output = deps.core.parseSupportOutput(answer.data.output);
-          if (output) {
-            supportOutcome = output.verdict;
-            supportReason = output.reason;
-            support = output.verdict === 'supports' ? 'supported'
-              : output.verdict === 'does_not_support' ? 'unsupported' : NEVER_CHECKED;
+          const answer = await deps.model.call(body.body);
+          if (stopped()) return rows;
+          if (!answer.ok) {
+            supportOutcome = 'lookup_failed';
+            // The refusal becomes a plain reason of our own, in English, because a row carries English and the panel
+            // shows it to this reader in their language. The relay's message is never read, never shown and never kept.
+            supportReason = s2CiteWords[supportFailureKey(answer)]?.en ?? null;
+          } else if (answer.data.truncated !== false) {
+            // A reply that was cut off has no verdict to trust, and it is refused before anything parses it.
+            supportOutcome = 'lookup_failed';
+            supportReason = CUT_OFF_ANSWER;
+          } else if (answer.data.task !== request.task || answer.data.requestId !== request.requestId) {
+            // An answer to another request says nothing about this claim, whatever it holds.
+            supportOutcome = 'lookup_failed';
+            supportReason = OTHER_ANSWER;
           } else {
-            supportReason = BODY_REFUSED;
+            const output = deps.core.parseSupportOutput(answer.data.output);
+            if (output) {
+              supportOutcome = output.verdict;
+              supportReason = output.reason;
+              support = output.verdict === 'supports' ? 'supported'
+                : output.verdict === 'does_not_support' ? 'unsupported' : NEVER_CHECKED;
+            } else {
+              supportReason = BODY_REFUSED;
+            }
           }
         }
       }
