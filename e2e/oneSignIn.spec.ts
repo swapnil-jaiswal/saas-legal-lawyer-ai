@@ -32,8 +32,6 @@ const scopesOf = (url: URL): string[] =>
 
 const originNow = (page: Page): string => new URL(page.url()).origin;
 
-const bodyOf = (raw: string): Record<string, unknown> => JSON.parse(raw) as Record<string, unknown>;
-
 /** Headers and body of one recorded request as a single string, for scanning for a secret. */
 const requestText = (seen: { url: string; postData: string; headers: Record<string, string> }): string =>
   `${seen.url} ${seen.postData} ${Object.values(seen.headers).join(' ')}`;
@@ -472,15 +470,17 @@ test('the sign-in world exposes the disconnect shape', async ({ page }) => {
   const world = await fakeOneSignIn(page);
   await page.goto('/');
   // The real disconnect flow belongs to the settings screen; this checks the fixture's answer shape directly.
-  const answer = await page.evaluate<number>(`(async () => {
+  const answer = await page.evaluate<string>(`(async () => {
     const res = await fetch('/v1/auth/disconnect', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer fake-id-token' },
-      body: JSON.stringify({ driveToken: 'fake-drive-token-1' }),
+      body: JSON.stringify({ driveToken: ${JSON.stringify(DRIVE_TOKEN)} }),
     });
-    return res.status;
+    return res.text();
   })()`);
-  expect(answer).toBe(200);
+  expect(JSON.parse(answer)).toEqual({ disconnected: true });
   expect(world.disconnectRequests[0]?.driveToken).toBe(DRIVE_TOKEN);
-  expect(bodyOf(world.requests[world.requests.length - 1]?.postData ?? '{}')).toEqual({ driveToken: DRIVE_TOKEN });
+  expect(world.disconnectRequests[0]?.authorization).toBe('Bearer fake-id-token');
+  expect(world.disconnectRequests[0]?.status).toBe(200);
+  expect(world.disconnectRequests[0]?.bodyKeys).toEqual(['driveToken']);
 });

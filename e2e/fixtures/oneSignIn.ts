@@ -167,7 +167,7 @@ const fakeGisScript = `
     },
     prompt: () => {},
     disableAutoSelect: () => {},
-  } } } ;
+  } } };
 })();
 `;
 
