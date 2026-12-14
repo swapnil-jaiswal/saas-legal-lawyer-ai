@@ -298,24 +298,33 @@ for (const size of SIZES) {
   });
 }
 
-// ---- the menu ------------------------------------------------------------------------------------------
+// ---- the bar with the four views -------------------------------------------------------------------------
 
 for (const size of PORTRAIT) {
-  test(`menu opens without moving the page sideways (${size.label})`, async ({ page }) => {
+  test(`the bar with the four views fits and covers nothing that has the focus (${size.label})`, async ({ page }) => {
     await page.setViewportSize({ width: size.width, height: size.height });
     await fakeWorld(page);
     await page.goto('/');
     await signIn(page);
-    const menu = page.getByRole('button', { name: 'Menu' });
-    await expect(menu).toHaveAttribute('aria-expanded', 'false');
-    await menu.click();
-    await expect(menu).toHaveAttribute('aria-expanded', 'true');
     const nav = page.getByRole('navigation', { name: 'Main' });
-    await expect(nav).toBeVisible();
-    await expectPhoneScreen(page, size.width, `Menu open ${size.label}`);
-    await expectFocusReachable(page, nav.getByRole('button', { name: 'Backup' }), `Menu open ${size.label}`);
-    await menu.click();
-    await expect(nav).toBeHidden();
+    await expect(nav.getByRole('button')).toHaveCount(4);
+    await expectPhoneScreen(page, size.width, `Bar ${size.label}`);
+    for (const name of ['Due', 'Drafts', 'Backup', 'Settings']) {
+      await expectFocusReachable(page, nav.getByRole('button', { name, exact: true }), `Bar ${size.label}`);
+    }
+
+    // Tab through the longest list of fields: each one stops above the bar.
+    await showDrafts(page);
+    await page.getByRole('main').getByRole('textbox').first().focus();
+    const barTop = (await nav.boundingBox())!.y;
+    for (let step = 0; step < 12; step += 1) {
+      await page.keyboard.press('Tab');
+      const foot = await page.evaluate<number | null>(
+        `document.activeElement?.closest('main') ? document.activeElement.getBoundingClientRect().bottom : null`,
+      );
+      if (foot === null) break;
+      expect(foot, `stop ${step + 1} after the title field`).toBeLessThanOrEqual(barTop + 1);
+    }
   });
 }
 
@@ -570,14 +579,6 @@ for (const size of SIZES) {
     await openView(page, 'Due');
     await expect(page.getByRole('heading', { name: 'Due' })).toBeVisible();
     await walk('Due');
-
-    const menu = page.getByRole('button', { name: 'Menu' });
-    if (await menu.isVisible()) {
-      await menu.click();
-      await expect(menu).toHaveAttribute('aria-expanded', 'true');
-      await walk('Menu');
-      await menu.click();
-    }
 
     await openView(page, 'Backup');
     await expect(page.getByRole('heading', { name: 'Export a backup' })).toBeVisible();
