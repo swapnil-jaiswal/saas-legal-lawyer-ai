@@ -254,7 +254,7 @@ const asciiDigitsText = (text: string): string => {
 // by a separator and a 10-digit mobile shape beginning 6 to 9), or when it is stored as a phone: ten digits, or a
 // leading 0 with ten digits behind it. A 12-digit Aadhaar or a longer account number keeps every digit, so a
 // different value can never be read as it or restore as it.
-interface PhoneShape { phone: string; landline: boolean; codeLength: number | null }
+interface PhoneShape { phone: string; landline: boolean; codeLengths: number[] }
 // An Indian landline's area code has two, three or four digits, and with its subscriber number it always comes to ten
 // national digits. The spelling the advocate hid tells the split apart: the digits of the national number before its
 // first separator are the area code. Null when the stored spelling has no separator there.
@@ -275,6 +275,12 @@ const landlineCodeLength = (original: string, phone: string): number | null => {
   }
   return count >= 2 && count <= 4 ? count : null;
 };
+// When the stored spelling has no separator after the area code, the split is unknown: try the known two-, three- and
+// four-digit area codes, so the local number alone is still hidden whichever split the number was dialled with.
+const landlineCodeLengths = (original: string, phone: string): number[] => {
+  const known = landlineCodeLength(original, phone);
+  return known === null ? [2, 3, 4] : [known];
+};
 const phoneShapeOf = (original: string, digits: string): PhoneShape | null => {
   const text = asciiDigitsText(collapse(original));
   const international = /^(?:\(\s*(?:\+\s*91|0091)\s*\)|\+\s*91|0091)/u.test(text);
@@ -284,16 +290,16 @@ const phoneShapeOf = (original: string, digits: string): PhoneShape | null => {
     const phone = rest.length === 11 && rest.startsWith('0') ? rest.slice(1) : rest;
     if (phone.length === 10 && (!bareInternational || /^[6-9]/u.test(phone))) {
       const landline = /^[1-5]/u.test(phone);
-      return { phone, landline, codeLength: landline ? landlineCodeLength(original, phone) : null };
+      return { phone, landline, codeLengths: landline ? landlineCodeLengths(original, phone) : [] };
     }
     return null;
   }
   if (digits.length === 11 && digits.startsWith('0') && /^\d{10}$/u.test(digits.slice(1))) {
     const phone = digits.slice(1);
     const landline = /^[1-5]/u.test(phone);
-    return { phone, landline, codeLength: landline ? landlineCodeLength(original, phone) : null };
+    return { phone, landline, codeLengths: landline ? landlineCodeLengths(original, phone) : [] };
   }
-  if (digits.length === 10) return { phone: digits, landline: false, codeLength: null };
+  if (digits.length === 10) return { phone: digits, landline: false, codeLengths: [] };
   return null;
 };
 // A telephone number is written with and without its country code or its leading nought, often in one file. The ten
@@ -313,9 +319,9 @@ const numericPattern = (digits: string, original: string = digits): string => {
   else if (!shape.landline) body = `${prefix}${digitPattern(shape.phone)}`;
   else {
     const full = `${prefix}${digitPattern(shape.phone)}`;
-    body = shape.codeLength === null
-      ? full
-      : `(?:${full})|(?<![\\p{Nd}]${LOCAL_JOIN})${digitPattern(shape.phone.slice(shape.codeLength))}`;
+    const locals = shape.codeLengths.map((length) =>
+      `(?<![\\p{Nd}]${LOCAL_JOIN})${digitPattern(shape.phone.slice(length))}`);
+    body = locals.length === 0 ? full : `(?:${full})|(?:${locals.join('|')})`;
   }
   return `(?<![\\p{Nd}])${body}(?![\\p{Nd}])`;
 };
@@ -1194,6 +1200,22 @@ const plainSeparators = (text: string): string => text.replace(/\r\n?/gu, '\n')
 const SLASH_MOBILE = new RegExp(`(?<!\\d)(?:${COUNTRY}\\(?0?\\)?[ -]?)?([6-9]\\d*(?:/\\d+){2,6})(?![\\d/])`, 'g');
 const slashMobileIsPhone = (group: string): boolean => group.replace(/\D/gu, '').length === 10;
 
+// A run that falls inside one of the sorted, non-overlapping Aadhaar spans already found: the position is looked up by
+// halving the list, not by walking every span for every number, so a long text full of spaced numbers stays quick.
+const insideSpan = (spans: readonly { start: number; end: number }[], at: number, end: number): boolean => {
+  let low = 0;
+  let high = spans.length - 1;
+  let hit = -1;
+  while (low <= high) {
+    const mid = (low + high) >> 1;
+    if ((spans[mid] as { start: number }).start <= at) {
+      hit = mid;
+      low = mid + 1;
+    } else high = mid - 1;
+  }
+  const span = hit < 0 ? undefined : spans[hit];
+  return span !== undefined && at >= span.start && end <= span.end;
+};
 const numberWarnings = (given: string): ('phone' | 'aadhaar_like')[] => {
   const text = plainSeparators(given).replace(/[०-९]/gu, (digit) => String(DEVANAGARI_DIGITS.indexOf(digit)));
   const spans: { start: number; end: number }[] = [];
@@ -1206,13 +1228,13 @@ const numberWarnings = (given: string): ('phone' | 'aadhaar_like')[] => {
   for (const match of text.matchAll(new RegExp(PHONE_LIKE.source, 'g'))) {
     const at = match.index ?? 0;
     const end = at + match[0].length;
-    if (spans.some((span) => at >= span.start && end <= span.end)) continue;
+    if (insideSpan(spans, at, end)) continue;
     found.push({ at, kind: 'phone' });
   }
   for (const match of text.matchAll(new RegExp(SLASH_MOBILE.source, 'g'))) {
     const at = match.index ?? 0;
     const end = at + match[0].length;
-    if (!slashMobileIsPhone(match[1] ?? '') || spans.some((span) => at >= span.start && end <= span.end)) continue;
+    if (!slashMobileIsPhone(match[1] ?? '') || insideSpan(spans, at, end)) continue;
     found.push({ at, kind: 'phone' });
   }
   found.sort((a, b) => a.at - b.at);

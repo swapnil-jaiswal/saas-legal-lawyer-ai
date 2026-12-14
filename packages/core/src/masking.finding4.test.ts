@@ -257,6 +257,17 @@ describe('a hidden landline and its local number', () => {
     expect(mask(`Ph: ${local}`, map)).toBe('Ph: [[PARTY_1]]')
     expect(previewMask(`Ph: ${local}`, map).unmaskedHits).toEqual([])
   })
+
+  it('hides the local part of a landline hidden with no separator, whichever area code split it takes', () => {
+    const hiddenLine = ['011', '23456789'].join('')
+    const map = mapOf(hiddenLine)
+    for (const local of [['2345', '6789'].join(' '), ['345', '6789'].join(' '), '456789']) {
+      expect(mask(`Ph: ${local}`, map), local).toBe('Ph: [[PARTY_1]]')
+      expect(previewMask(`Ph: ${local}`, map).unmaskedHits, local).toEqual([])
+    }
+    const other = `Call ${['022', ['2345', '6789'].join(' ')].join('-')}.`
+    expect(mask(other, map)).toBe(other)
+  })
 })
 
 describe('order of a hidden mobile and a hidden identity number', () => {
