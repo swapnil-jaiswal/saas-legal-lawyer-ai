@@ -68,6 +68,19 @@ export const requiredSectionsFor = (document: DocumentId): SectionId[] => {
   return definition === null ? [] : requiredSectionsOf(definition);
 };
 
+// The section of the verification that will print, or null when this file prints no verification. One rule for the
+// gate and the builder: the same slot, the same section and the same non-empty revision in force.
+export const printedVerification = (m: MatterBodyV1, document: DocumentId): SectionId | null => {
+  const definition = definitionFor(document);
+  if (definition === null) return null;
+  for (const slot of resolveSlots(definition)) {
+    if (slot.kind !== 'part' || slot.part !== 'verification_block' || slot.sectionId === null) continue;
+    if (definition.sections.find((section) => section.key === slot.sectionId)?.source !== 'model') continue;
+    if (sectionHasText(m, slot.sectionId)) return slot.sectionId;
+  }
+  return null;
+};
+
 // A section has text when the revision in force prints at least one paragraph. The rule for which revision that is
 // lives in sections.ts, so this answer and the exported file always agree.
 export const sectionHasText = (m: MatterBodyV1, sectionId: SectionId): boolean => {
@@ -125,6 +138,20 @@ const SECTION_LINES: Partial<Record<SectionId, { lead?: StandardPartId; close?: 
   stay_affidavit: { lead: 'affidavit_opening', close: 'deponent_signature' },
   verification: { close: 'deponent_signature' },
 };
+
+// The last drafted paragraph and every template line that follows it up to the signature stand on one page: each
+// carries keepWithNext except the final line, the deponent's own. Word takes no property for a table or a break.
+function keepSignatureTogether(blocks: DocBlock[], lastDrafted: DocParagraph | undefined): void {
+  if (lastDrafted === undefined) return;
+  const start = blocks.indexOf(lastDrafted);
+  if (start < 0) return;
+  for (let at = start; at < blocks.length - 1; at += 1) {
+    const block = blocks[at];
+    if (block !== undefined && (block.kind === 'paragraph' || block.kind === 'heading') && !block.keepWithNext) {
+      blocks[at] = { ...block, keepWithNext: true };
+    }
+  }
+}
 
 // The maintainability declaration is printed only when the advocate answered the question about another remedy.
 function wantsAlternativeRemedy(m: MatterBodyV1): boolean {
@@ -376,7 +403,10 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
       else blocks.push(...partBlocks(lines.lead));
     }
     blocks.push(...drafted);
-    if (drafted.length > 0 && lines?.close !== undefined) blocks.push(...partBlocks(lines.close));
+    if (drafted.length > 0 && lines?.close !== undefined) {
+      blocks.push(...partBlocks(lines.close));
+      keepSignatureTogether(blocks, drafted[drafted.length - 1]);
+    }
     return { id: i.newId(), sectionId, part: null, startOnNewPage: false, blocks };
   };
 
@@ -389,10 +419,12 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
   const partSection = (part: StandardPartId, sectionId: SectionId | null): DocSection => {
     const blocks: DocBlock[] = partBlocks(part);
     let draftedCount = 0;
+    let lastDrafted: DocParagraph | undefined;
     if (sectionId !== null && carriesModelText(sectionId)) {
       const { revision } = revisionOf(sectionId);
       const drafted = revision === null ? [] : draftedParagraphs(sectionId, revision);
       draftedCount = drafted.length;
+      lastDrafted = drafted[drafted.length - 1];
       if (drafted.length > 0) {
         const at = blocks.findIndex((block) => block.kind === 'heading');
         if (at >= 0) blocks.splice(at + 1, 0, ...drafted);
@@ -408,7 +440,10 @@ export const buildCaseDocument: BuildCaseDocumentFn = (i, d) => {
     // A pleading is verified by the party and holds no affidavit, so nobody signs it as a deponent.
     const close = sectionId === null || (sectionId === 'verification' && !sectionDefs.has('affidavit')) ? undefined
       : SECTION_LINES[sectionId]?.close;
-    if (draftedCount > 0 && close !== undefined) blocks.push(...partBlocks(close));
+    if (draftedCount > 0 && close !== undefined) {
+      blocks.push(...partBlocks(close));
+      keepSignatureTogether(blocks, lastDrafted);
+    }
     return { id: i.newId(), sectionId, part, startOnNewPage: false, blocks };
   };
 

@@ -12,7 +12,7 @@ import { paragraphLabels } from './paragraphLabels';
 import { findPrintedTokens } from './masking';
 import { leftoverPlaceholders } from './exportRefs';
 import type { PlaceholderKind } from './exportRefs';
-import { definitionFor, printsListOfDates, requiredSectionsFor, sectionHasText } from './buildDocument';
+import { definitionFor, printedVerification, printsListOfDates, requiredSectionsFor, sectionHasText } from './buildDocument';
 import { DETAIL_LABELS, PRINTED_ROLES, asRead, holdsPlaceholder, holdsWrittenDate, printedTexts, readings,
   unconfirmedChronology } from './printedTexts';
 import type { PrintedText } from './printedTexts';
@@ -37,6 +37,29 @@ function swornWithoutBasis(m: MatterBodyV1, document: DocumentId): string[] {
     for (const paragraph of current.paragraphs) if (paragraph.basis === null) ids.push(paragraph.id);
   }
   return ids;
+}
+
+// The sections a printed verification reads into itself. When the verification will print, every paragraph now
+// shown in one of those sections needs a basis as well, and the item names the section. A petition that prints no
+// verification gets no block from this rule. The stay file has no verification section of its own; its affidavit is
+// the sworn closing text, and the sections it reads are checked in the same way.
+function contextWithoutBasis(m: MatterBodyV1, document: DocumentId): string[] {
+  const definition = definitionFor(document);
+  if (definition === null) return [];
+  const trigger = printedVerification(m, document)
+    ?? (document === 'stay' && sectionHasText(m, 'stay_affidavit') ? 'stay_affidavit' : null);
+  if (trigger === null) return [];
+  const context = definition.sections.find((section) => section.key === trigger)?.contextFrom ?? [];
+  const sworn = new Set<SectionId>(SWORN_SECTIONS);
+  for (const section of definition.sections) if (section.sworn) sworn.add(section.key);
+  const out: string[] = [];
+  for (const key of context) {
+    if (sworn.has(key)) continue;
+    const current = revisionInForce(m.sections[key]);
+    if (current === null) continue;
+    if (current.paragraphs.some((paragraph) => paragraph.basis === null) && !out.includes(key)) out.push(key);
+  }
+  return out;
 }
 
 // Every draft whose pointer names no stored revision, whichever document it belongs to: the screen, the checks and
@@ -331,7 +354,7 @@ export const exportGate: ExportGateFn = (input: ExportGateInput): ExportGate => 
   // file. The download is refused before it is built, with an item of its own whose message says what to do, and its
   // detail names the type. No template is at fault, so the template item is left out of it.
   const unknownType = definitionFor(document) === null;
-  const sworn = swornWithoutBasis(input.matter, document);
+  const sworn = [...swornWithoutBasis(input.matter, document), ...contextWithoutBasis(input.matter, document)];
   const broken = brokenRevisions(input.matter);
   const unstored = sectionsWithoutText(input.matter, document);
   // The matter's own printed text is checked here as well as on the citation screen, so the block never depends on a

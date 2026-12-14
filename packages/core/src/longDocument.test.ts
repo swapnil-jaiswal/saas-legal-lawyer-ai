@@ -131,7 +131,6 @@ const sections = (): MatterBodyV1['sections'] => {
   const plan: [SectionId, number, number][] = [['synopsis', 5, 300], ['facts', 40, 900], ['grounds', 60, 600],
     ['prayer', 6, 400], ['affidavit', 6, 900], ['verification', 3, 300], ['stay_application', 10, 900],
     ['stay_affidavit', 5, 900]];
-  const sworn: SectionId[] = ['affidavit', 'verification', 'stay_affidavit'];
   const out: Partial<Record<SectionId, SectionDraft>> = {};
   let at = 0;
   for (const [id, count, size] of plan) {
@@ -142,7 +141,7 @@ const sections = (): MatterBodyV1['sections'] => {
       const reference = id === 'grounds' && i > 0 ? ` See paragraph {{para:g-${i}}}.` : '';
       const marker = id === 'grounds' && i % 10 === 0 ? ` As held in the report at {{cite:a-1#s1}}.` : '';
       paragraphs.push(paragraph(`${CODE[id]}-${i + 1}`, `${paragraphText(length, at)}${reference}${marker}`,
-        sworn.includes(id) ? 'records' : null, [`f-${((at - 1) % 300) + 1}`]));
+        'records', [`f-${((at - 1) % 300) + 1}`]));
     }
     out[id] = revision(id, paragraphs);
   }

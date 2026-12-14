@@ -91,6 +91,48 @@ describe('exportGate', () => {
     expect(g.canExport).toBe(true)
   })
 
+  it('blocks when the printed verification reads a facts paragraph with no basis in force', () => {
+    const g = exportGate(input({ matter: matter(requiredSections({
+      facts: section('facts', [para('f-1', null)], [para('f-old', 'records')]),
+      verification: section('verification', [para('v-1', 'personal_knowledge')]),
+    })) }))
+    expect(g.canExport).toBe(false)
+    expect(item(g, 'sworn_basis')?.status).toBe('block')
+    expect(item(g, 'sworn_basis')?.detail).toEqual(['facts'])
+    expect(g.blockedBy).toEqual(['sworn_basis'])
+  })
+
+  it('passes when the facts paragraph in force has a basis, even if an older one does not', () => {
+    const g = exportGate(input({ matter: matter(requiredSections({
+      facts: section('facts', [para('f-1', 'records')], [para('f-old', null)]),
+      verification: section('verification', [para('v-1', 'personal_knowledge')]),
+    })) }))
+    expect(item(g, 'sworn_basis')?.status).toBe('pass')
+    expect(g.canExport).toBe(true)
+  })
+
+  it('does not add that block to a petition that prints no verification', () => {
+    const blank = section('verification', [{ id: 'v-blank', text: '   ', factIds: [], basis: 'records' }])
+    for (const verification of [undefined, blank]) {
+      const g = exportGate(input({ matter: matter(requiredSections({
+        facts: section('facts', [para('f-1', null)]), verification,
+      })) }))
+      expect(item(g, 'sworn_basis')?.status).toBe('pass')
+      expect(g.canExport).toBe(true)
+    }
+  })
+
+  it('blocks the stay file when its printed affidavit reads a section with no basis and names it', () => {
+    const g = exportGate(input({ documentId: 'stay', matter: matter({
+      stay_application: section('stay_application', [para('s-1', null)]),
+      stay_affidavit: section('stay_affidavit', [para('sa-1', 'records')]),
+    }) }))
+    expect(g.canExport).toBe(false)
+    expect(item(g, 'sworn_basis')?.status).toBe('block')
+    expect(item(g, 'sworn_basis')?.detail).toEqual(['stay_application'])
+    expect(g.blockedBy).toEqual(['sworn_basis'])
+  })
+
   it('a pending import blocks', () => {
     const g = exportGate(input({ importPending: true }))
     expect(item(g, 'import_pending')?.status).toBe('block')

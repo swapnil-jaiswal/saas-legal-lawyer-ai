@@ -480,7 +480,7 @@ async function checkDocument(document: DocTypeDefinition['id'], pageSet: PageSet
     // A body paragraph: exactly the indent the set names, stated once, and the set's spacing and font.
     const heading = para.styleId === 'Heading';
     const pageLine = para.styleId === 'HeaderFooter';
-    const signature = hasFlag(para.p, 'w:keepLines') || hasFlag(para.p, 'w:keepNext');
+    const signature = hasFlag(para.p, 'w:keepLines');
     if (!heading) {
       // A header or footer line is not a body paragraph: it takes no indent at all, which is checked above.
       if (para.part === 'word/document.xml') {
@@ -637,8 +637,12 @@ async function checkDocument(document: DocTypeDefinition['id'], pageSet: PageSet
     .toBe(blocks.reduce((sum, block) => sum + block.length, 0));
   expect(els(doc, 'w:widowControl').length, `${tag}: widowControl before a block and nowhere else`)
     .toBe(blocks.length);
-  expect(els(doc, 'w:keepNext').length, `${tag}: keepNext on headings and inside the block`)
-    .toBe(headings + blocks.reduce((sum, block) => sum + Math.max(0, block.length - 1), 0));
+  expect(els(doc, 'w:keepNext').length, `${tag}: keepNext on headings, inside the block and on the paragraph kept with it`)
+    .toBe(headings + blocks.reduce((sum, block) => sum + Math.max(0, block.length - 1), 0)
+      + blocks.filter((block) => {
+        const at = model.indexOf(block[0] as DocParagraph);
+        return at > 0 && model[at - 1]?.keepWithNext === true;
+      }).length);
 
   // Every table starts at the margin and stays inside the text width.
   for (const table of els(doc, 'w:tbl')) {
