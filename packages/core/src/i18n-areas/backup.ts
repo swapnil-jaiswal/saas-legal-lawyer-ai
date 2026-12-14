@@ -144,6 +144,8 @@ export const backupWords: UiCatalogue = {
     en: 'Use another Google account',
     hi: 'कोई दूसरा Google खाता इस्तेमाल करें',
   },
+  'backup.page_about': { en: 'About Arzi', hi: 'Arzi के बारे में' },
+  'backup.page_privacy': { en: 'Privacy policy', hi: 'गोपनीयता नीति' },
   'backup.sign_in_try_again': { en: 'Try again', hi: 'फिर कोशिश करें' },
   'backup.sign_in_notice_refused': {
     en: 'Google did not finish the sign-in. Try again.',

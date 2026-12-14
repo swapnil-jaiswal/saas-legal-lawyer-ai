@@ -811,3 +811,35 @@ describe('UsageLedgerDO sessions through createGrantStore', () => {
     await expect(store.removeSession(A, hashOf(1))).rejects.toThrow()
   })
 })
+
+describe('sign-out ends one session and, with the last one, the stored grant', () => {
+  const ACCOUNT = 'fake-account-signout'
+  const NOW = 1_800_000_000_000
+  const hash = (n: number): string => n.toString(16).padStart(64, '0')
+  const session = (n: number, endsAtMs = NOW + 1000) => ({ hash: hash(n), drive: true, endsAtMs })
+  const sealed = { v: 1 as const, id: 'fake-id', iv: 'aXY=', data: 'ZGF0YQ==', savedAt: '2026-12-15T00:00:00.000Z' }
+  const held = (...list: ReturnType<typeof session>[]): Map<string, unknown> =>
+    new Map<string, unknown>([[sessionKey(ACCOUNT), { v: 1, list }], [grantKey(ACCOUNT), sealed]])
+  const end = (values: Map<string, unknown>, n: number) =>
+    applyGrantOp(values, { op: 'sessionEnd', account: ACCOUNT, hash: hash(n), nowMs: NOW }).writes
+
+  it('the last session takes the grant with it', () => {
+    expect(end(held(session(1)), 1)).toEqual(new Map([[sessionKey(ACCOUNT), null], [grantKey(ACCOUNT), null]]))
+  })
+  it('another device that is still signed in keeps the grant', () => {
+    expect(end(held(session(1), session(2)), 1)).toEqual(new Map([[sessionKey(ACCOUNT), { v: 1, list: [session(2)] }]]))
+  })
+  it('a session that has ended does not count as another device', () => {
+    expect(end(held(session(1), session(2, NOW)), 1).get(grantKey(ACCOUNT))).toBeNull()
+  })
+  it('a key that names no session changes nothing', () => {
+    expect(end(held(session(1)), 9).size).toBe(0)
+    expect(end(new Map([[grantKey(ACCOUNT), sealed]]), 9).size).toBe(0)
+  })
+  it('reads and writes both keys of this account only, and refuses a bad op', () => {
+    expect(grantKeys({ op: 'sessionEnd', account: ACCOUNT, hash: hash(1), nowMs: NOW }))
+      .toEqual([sessionKey(ACCOUNT), grantKey(ACCOUNT)])
+    expect(isGrantOp({ op: 'sessionEnd', account: ACCOUNT, hash: null, nowMs: NOW })).toBe(false)
+    expect(isGrantOp({ op: 'sessionEnd', account: ACCOUNT, hash: hash(1) })).toBe(false)
+  })
+})

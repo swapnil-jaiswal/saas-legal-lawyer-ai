@@ -1,0 +1,8 @@
+body { margin: 0; background: #faf8f4; color: #1f1f1f; font: 17px/1.6 system-ui, 'Segoe UI', sans-serif; }
+main { max-width: 42rem; margin: 0 auto; padding: 2rem 1.25rem 3rem; }
+h1 { font-size: 1.8rem; line-height: 1.2; margin: 0 0 1rem; }
+h2 { font-size: 1.15rem; margin: 2rem 0 0.4rem; }
+p, ul { margin: 0 0 0.9rem; }
+li { margin: 0.3rem 0; }
+a { color: #24508c; }
+a:focus-visible { outline: 3px solid #24508c; outline-offset: 2px; }

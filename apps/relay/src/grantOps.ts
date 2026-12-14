@@ -72,12 +72,12 @@ export const grantKey = (account: AccountId): string => 'grant:' + account
 /** The storage key of one account's sessions: the same instance, a separate prefix. */
 export const sessionKey = (account: AccountId): string => 'sessions:' + account
 
-const SESSION_OPS: ReadonlySet<string> = new Set(['sessionAdd', 'sessionFind', 'sessionRemove'])
+const SESSION_OPS: ReadonlySet<string> = new Set(['sessionAdd', 'sessionFind', 'sessionRemove', 'sessionEnd'])
 
-/** The key an op reads and writes: a session op names the sessions key, a grant op the grant key. */
-export const grantKeys = (op: GrantOp): string[] => [
-  SESSION_OPS.has(op.op) ? sessionKey(op.account) : grantKey(op.account),
-]
+/** The keys an op may read and write: a session op names the sessions key, a grant op the grant key, a sign-out both. */
+export const grantKeys = (op: GrantOp): string[] => op.op === 'sessionEnd'
+  ? [sessionKey(op.account), grantKey(op.account)]
+  : [SESSION_OPS.has(op.op) ? sessionKey(op.account) : grantKey(op.account)]
 
 const GRANT_OP_NAMES: ReadonlySet<string> = new Set(['grantGet', 'grantPut', 'grantDelete'])
 
@@ -101,7 +101,7 @@ export const isGrantOp = (value: unknown): value is GrantOp => {
   if (op === 'sessionAdd') {
     return isRenewableSession(value.session) && isPositiveInteger(value.nowMs)
   }
-  if (op === 'sessionFind') {
+  if (op === 'sessionFind' || op === 'sessionEnd') {
     return isSessionHash(value.hash) && isPositiveInteger(value.nowMs)
   }
   return value.hash === null || isSessionHash(value.hash)
@@ -173,6 +173,15 @@ export function applyGrantOp(values: ReadonlyMap<string, unknown>, op: GrantOp):
     const found = storedSessions(values, key).find((one) => one.hash === op.hash)
     if (found === undefined || found.endsAtMs <= op.nowMs) return { result: null, writes: new Map() }
     return { result: copySession(found), writes: new Map() }
+  }
+  if (op.op === 'sessionEnd') {
+    const all = storedSessions(values, key)
+    // A key nobody holds must not be able to delete anybody's grant.
+    if (!all.some((one) => one.hash === op.hash)) return { result: null, writes: new Map() }
+    const left = all.filter((one) => one.hash !== op.hash && one.endsAtMs > op.nowMs)
+    if (left.length > 0) return { result: null, writes: new Map([[key, { v: 1, list: left } satisfies StoredSessions]]) }
+    // The last one: nothing is left that could renew, so the sealed refresh token is not kept either.
+    return { result: null, writes: new Map([[key, null], [grantKey(op.account), null]]) }
   }
   // sessionRemove: a null hash removes every session; removing the last session deletes the key.
   const writes = new Map<string, unknown>()

@@ -31,6 +31,8 @@ export const createGrantStore: CreateGrantStore = (ns) => {
     findSession: (account, hash, nowMs) => post<RenewableSession | null>({ op: 'sessionFind', account, hash, nowMs }),
     removeSession: (account, hash) =>
       post<null>({ op: 'sessionRemove', account, hash }).then(() => undefined),
+    endSession: (account, hash, nowMs) =>
+      post<null>({ op: 'sessionEnd', account, hash, nowMs }).then(() => undefined),
   }
   return store
 }

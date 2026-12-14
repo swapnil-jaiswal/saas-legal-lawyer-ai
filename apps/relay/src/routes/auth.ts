@@ -538,7 +538,7 @@ const handleSignOut = async (req: Request, env: Env, deps: AuthRouteDeps): Promi
 
   const hash = await sha256Hex(parsed.renewKey)
   try {
-    await grants.removeSession(parsed.sub, hash)
+    await grants.endSession(parsed.sub, hash, deps.now().getTime())
   } catch {
     return fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
   }

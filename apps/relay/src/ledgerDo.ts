@@ -117,7 +117,7 @@ export class UsageLedgerDO {
       if (value === null) deletes.push(key)
       else entries[key] = value
     }
-    // At most one key is written or deleted, so this is one storage call.
+    // Keys are either all written or all deleted, so this is one storage call.
     if (Object.keys(entries).length > 0) await this.storage.put(entries)
     else if (deletes.length > 0) await this.storage.delete(deletes)
     return result

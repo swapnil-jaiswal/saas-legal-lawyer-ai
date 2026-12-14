@@ -112,6 +112,9 @@ export const SignInScreen = ({
           ) : null}
         </>
       )}
+      <p className="sign-in__pages">
+        <a href="/about">{t('backup.page_about')}</a> · <a href="/privacy">{t('backup.page_privacy')}</a>
+      </p>
     </main>
   );
 };

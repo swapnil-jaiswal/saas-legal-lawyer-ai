@@ -62,6 +62,9 @@ export type GrantOp =
   | { op: 'sessionFind'; account: AccountId; hash: string; nowMs: number }
   /** hash null: every session of the account. */
   | { op: 'sessionRemove'; account: AccountId; hash: string | null }
+  /** Sign-out: removes this one session. When no other session of the account is left that has not ended, the stored
+   *  grant is deleted in the same step. A hash that is not there changes nothing. */
+  | { op: 'sessionEnd'; account: AccountId; hash: string; nowMs: number }
   /** Deletes only while the stored grant still has this id, so a newer one is never lost. null: whatever is there. */
   | { op: 'grantDelete'; account: AccountId; id: string | null }
 
@@ -72,6 +75,7 @@ export interface GrantStore {
   addSession(account: AccountId, session: RenewableSession, nowMs: number): Promise<void>
   findSession(account: AccountId, hash: string, nowMs: number): Promise<RenewableSession | null>
   removeSession(account: AccountId, hash: string | null): Promise<void>
+  endSession(account: AccountId, hash: string, nowMs: number): Promise<void>
 }
 /** Its own instance ('google-grants') of the UsageLedgerDO class, so sign-in never waits in the money queue. */
 export type CreateGrantStore = (ns: DurableObjectNamespace) => GrantStore

@@ -116,6 +116,14 @@ const makeGrants = (
       if (hash === null) sessionStore.delete(account)
       else sessionStore.get(account)?.delete(hash)
     }),
+    endSession: vi.fn(async (account: string, hash: string, nowMs: number): Promise<void> => {
+      const list = sessionStore.get(account)
+      if (list === undefined || !list.delete(hash)) return
+      for (const [other, kept] of list) if (kept.endsAtMs <= nowMs) list.delete(other)
+      if (list.size > 0) return
+      sessionStore.delete(account)
+      stored.delete(account)
+    }),
     stored,
     sessionStore,
   }
@@ -500,7 +508,7 @@ describe('one sign-in wiring: renew, signout and disconnect through the router',
     expect(await res.json()).toEqual({ signedOut: true })
     expect(res.headers.get('Cache-Control')).toBe('no-store')
     expect(res.headers.get('Access-Control-Allow-Origin')).toBe(ORIGIN)
-    expect(w.grants.removeSession).toHaveBeenCalledWith(SUB, RENEW_HASH)
+    expect(w.grants.endSession).toHaveBeenCalledWith(SUB, RENEW_HASH, expect.any(Number))
     expect(w.oauth.revoke).not.toHaveBeenCalled()
     expect(w.oauth.refresh).not.toHaveBeenCalled()
     expect(w.grants.sessionStore.get(SUB)?.has(RENEW_HASH) ?? false).toBe(false)

@@ -152,6 +152,14 @@ function setup(o: SetupOptions = {}) {
       if (hash === null) sessionStore.delete(account)
       else sessionStore.get(account)?.delete(hash)
     }),
+    endSession: vi.fn(async (account: string, hash: string, nowMs: number): Promise<void> => {
+      const list = sessionStore.get(account)
+      if (list === undefined || !list.delete(hash)) return
+      for (const [other, kept] of list) if (kept.endsAtMs <= nowMs) list.delete(other)
+      if (list.size > 0) return
+      sessionStore.delete(account)
+      stored.delete(account)
+    }),
   }
   const authorize = vi.fn(o.authorize ?? (async (): Promise<AuthorizeResult> => ({
     ok: true, email: EMAIL, account: SUB, month: '2030-01', record: record(), limits, countsNew: false, reservation: null,
@@ -1329,8 +1337,8 @@ describe('handleAuth: /v1/auth/signout', () => {
     expect(s.authorize).not.toHaveBeenCalled()
     expect(s.oauth.revoke).not.toHaveBeenCalled()
     expect(s.oauth.refresh).not.toHaveBeenCalled()
-    expect(s.grants.removeSession).toHaveBeenCalledWith(SUB, HASH_A)
-    expect(s.grants.removeSession.mock.calls[0]?.[1]).not.toBe(RENEW_KEY_A)
+    expect(s.grants.endSession).toHaveBeenCalledWith(SUB, HASH_A, new Date(SAVED_AT).getTime())
+    expect(s.grants.endSession.mock.calls[0]?.[1]).not.toBe(RENEW_KEY_A)
     expect(s.sessionStore.get(SUB)?.has(HASH_A)).toBe(false)
     expect(s.sessionStore.get(SUB)?.has(HASH_B)).toBe(true)
   })
@@ -1340,14 +1348,25 @@ describe('handleAuth: /v1/auth/signout', () => {
     const r = await run(s, 'signout', { body: goodSession })
     expect(r.status).toBe(200)
     expect(r.json).toEqual({ signedOut: true })
-    expect(s.grants.removeSession).toHaveBeenCalledWith(SUB, HASH_A)
+    expect(s.grants.endSession).toHaveBeenCalledWith(SUB, HASH_A, new Date(SAVED_AT).getTime())
     expect(s.grants.remove).not.toHaveBeenCalled()
+    expect(s.oauth.revoke).not.toHaveBeenCalled()
+  })
+
+  it('keeps the stored grant while another device is signed in and deletes it with the last one, never calling Google', async () => {
+    const s = setup({ stored: { [SUB]: sealed() }, sessions: { [SUB]: [session(), session({ hash: HASH_B })] } })
+    expect((await run(s, 'signout', { body: goodSession })).status).toBe(200)
+    expect(s.stored.has(SUB)).toBe(true)
+    s.sessionStore.get(SUB)?.delete(HASH_B)
+    s.sessionStore.get(SUB)?.set(HASH_A, session())
+    expect((await run(s, 'signout', { body: goodSession })).status).toBe(200)
+    expect(s.stored.has(SUB)).toBe(false)
     expect(s.oauth.revoke).not.toHaveBeenCalled()
   })
 
   it('a storage that is down is 503 upstream_unavailable', async () => {
     const s = setup()
-    s.grants.removeSession.mockRejectedValueOnce(new Error(GOOGLE_DETAIL))
+    s.grants.endSession.mockRejectedValueOnce(new Error(GOOGLE_DETAIL))
     const r = await run(s, 'signout', { body: goodSession })
     expect(r.status).toBe(503)
     expect(errorOf(r)?.code).toBe('upstream_unavailable')
