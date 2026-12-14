@@ -1,7 +1,17 @@
 import { useId, useState } from 'react';
 import type { AppLayoutProps } from '../contract';
 import { useT } from '../i18n/language';
+import { Icon } from './Icon';
+import type { IconName } from './icons';
 import './layout.css';
+
+// A small mark before each destination word, matched by the destination id. Any other id keeps only its word.
+const NAV_ICONS: Record<string, IconName> = {
+  due: 'calendar-clock',
+  drafts: 'files',
+  backup: 'archive',
+  settings: 'settings',
+};
 
 /**
  * The frame around every signed-in screen: header, navigation, banner slot and
@@ -32,12 +42,18 @@ export function AppLayout({ email, nav, current, onNavigate, onSignOut, banner, 
           aria-controls={navId}
           onClick={() => setMenuOpen((open) => !open)}
         >
+          <Icon name="menu" size={18} />
           {t('frame.layout.menu')}
         </button>
         <span className="app-layout__brand">Arzi</span>
         <div className="app-layout__actions">
-          {email !== null ? <span className="app-layout__email">{email}</span> : null}
+          {email !== null ? (
+            <span className="app-layout__email muted" style={{ fontSize: '0.9375rem' }}>
+              {email}
+            </span>
+          ) : null}
           <button type="button" className="app-layout__signout" onClick={onSignOut}>
+            <Icon name="log-out" size={18} />
             {t('frame.layout.sign_out')}
           </button>
         </div>
@@ -49,17 +65,21 @@ export function AppLayout({ email, nav, current, onNavigate, onSignOut, banner, 
         aria-label={t('workspace.nav.main')}
         className={menuOpen ? 'app-layout__nav app-layout__nav--open' : 'app-layout__nav'}
       >
-        {nav.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            className="app-layout__nav-item"
-            aria-current={item.id === current ? 'page' : undefined}
-            onClick={() => select(item.id)}
-          >
-            {item.label}
-          </button>
-        ))}
+        {nav.map((item) => {
+          const iconName = Object.prototype.hasOwnProperty.call(NAV_ICONS, item.id) ? NAV_ICONS[item.id] : undefined;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              className="app-layout__nav-item"
+              aria-current={item.id === current ? 'page' : undefined}
+              onClick={() => select(item.id)}
+            >
+              {iconName !== undefined ? <Icon name={iconName} size={18} /> : null}
+              {item.label}
+            </button>
+          );
+        })}
       </nav>
       {banner !== undefined && banner !== null ? <div className="app-layout__banner">{banner}</div> : null}
       <main className="app-layout__main">{children}</main>

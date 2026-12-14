@@ -7,6 +7,7 @@ import type { TrackerRow } from '@arzi/core/signaturesNext';
 import type { TrackerTableProps } from '../../contractNext';
 import { definitionFor } from '@arzi/core/buildDocument';
 import type { DocTypeId } from '@arzi/core/doctype';
+import { Icon } from '../../ui/Icon';
 
 /** The words for a document type: its definition's title, or the id itself when this build knows no such type. */
 export const docTypeTitle = (docType: DocTypeId): string => definitionFor(docType)?.title ?? docType;
@@ -19,45 +20,37 @@ const tableStyle: CSSProperties = {
   boxSizing: 'border-box',
   width: '100%',
   tableLayout: 'fixed',
-  borderCollapse: 'collapse',
   fontSize: 14,
 };
 
 const headStyle: CSSProperties = {
-  textAlign: 'left',
   verticalAlign: 'bottom',
   padding: '6px',
-  borderBottom: '1px solid #d0d0d0',
   overflowWrap: 'anywhere',
 };
 
 const cellStyle: CSSProperties = {
   verticalAlign: 'top',
   padding: '6px',
-  borderBottom: '1px solid #eee',
   overflowWrap: 'anywhere',
 };
 
+// The title reads as a title and shows it is a control when pointed at, through the shared class.
 const titleButtonStyle: CSSProperties = {
   background: 'none',
   border: 'none',
   padding: 0,
   margin: 0,
-  font: 'inherit',
-  fontWeight: 600,
   textAlign: 'left',
-  textDecoration: 'underline',
   cursor: 'pointer',
   wordBreak: 'break-word',
 };
 
-const badgeStyle: CSSProperties = { display: 'block', fontSize: 12, color: '#a33', marginTop: 2 };
-
-const emptyStyle: CSSProperties = { margin: 0, color: '#666' };
+const badgeStyle: CSSProperties = { fontSize: 12, marginTop: 2 };
 
 // A due date already gone reads in the alert colour, and one that is today is picked out without adding a word.
 const dueCellStyle = (row: TrackerRow, today: IsoDate): CSSProperties => {
-  if (row.overdue) return { ...cellStyle, color: '#a33', fontWeight: 600 };
+  if (row.overdue) return { ...cellStyle, color: 'var(--danger)', fontWeight: 600 };
   if (row.due !== null && row.due === today) return { ...cellStyle, fontWeight: 700 };
   return cellStyle;
 };
@@ -73,12 +66,19 @@ const columns = (t: TrackerTableProps['t']): { key: string; label: string }[] =>
 ];
 
 export const TrackerTable = ({ t, rows, today, onOpen }: TrackerTableProps) => {
-  if (rows.length === 0) return <p style={emptyStyle}>{t('tracker.no_drafts')}</p>;
+  if (rows.length === 0) {
+    return (
+      <p className="empty-state" style={{ margin: 0 }}>
+        <Icon name="files" size={18} />
+        <span>{t('tracker.no_drafts')}</span>
+      </p>
+    );
+  }
 
   return (
     // Focusable, so a keyboard can scroll the columns that do not fit on a phone.
     <div style={wrapperStyle} role="region" aria-label={t('nav.drafts')} tabIndex={0}>
-      <table style={tableStyle}>
+      <table className="table" style={tableStyle}>
         <thead>
           <tr>
             {columns(t).map((column) => (
@@ -92,19 +92,19 @@ export const TrackerTable = ({ t, rows, today, onOpen }: TrackerTableProps) => {
           {rows.map((row) => (
             <tr key={row.meta.id}>
               <td style={cellStyle}>
-                <button type="button" style={titleButtonStyle} onClick={() => onOpen(row.meta.id)}>
+                <button type="button" className="title-link" style={titleButtonStyle} onClick={() => onOpen(row.meta.id)}>
                   {row.meta.title}
                 </button>
-                {row.meta.urgent ? <span style={badgeStyle}>{t('tracker.urgent')}</span> : null}
+                {row.meta.urgent ? <span className="badge badge--danger" style={badgeStyle}>{t('tracker.urgent')}</span> : null}
               </td>
               <td style={cellStyle}>{docTypeTitle(row.docType)}</td>
               <td style={cellStyle}>{row.court ?? ''}</td>
               <td style={cellStyle}>{t(`status.${row.meta.status}`)}</td>
               <td style={dueCellStyle(row, today)}>
-                {row.due ?? ''}
-                {row.overdue ? <span style={badgeStyle}>{t('tracker.overdue')}</span> : null}
+                <span className="figures">{row.due ?? ''}</span>
+                {row.overdue ? <span className="badge badge--danger" style={badgeStyle}>{t('tracker.overdue')}</span> : null}
               </td>
-              <td style={cellStyle}>{row.meta.nextDate ?? ''}</td>
+              <td style={cellStyle}><span className="figures">{row.meta.nextDate ?? ''}</span></td>
               <td style={cellStyle}>{row.meta.orderNote}</td>
             </tr>
           ))}

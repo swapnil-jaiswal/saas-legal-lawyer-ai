@@ -5,21 +5,19 @@ import type { T } from '../../contractNext';
 import type { DraftsListProps } from '../../contract';
 import { useT } from '../../i18n/language';
 import { DateWords, dateBoxDescribedBy } from '../shared/DateWords';
+import { Icon } from '../../ui/Icon';
 
 const NOTE_MAX = 280;
 
 // The words of the list come from the catalogue: the `t` a caller binds, or the one of the interface language around
 // the list, which reads in English when nothing sets it.
 
-const listStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, maxWidth: '100%' };
+const listStyle: CSSProperties = { listStyle: 'none', padding: 0, maxWidth: '100%' };
 
 const cardStyle: CSSProperties = {
   boxSizing: 'border-box',
   maxWidth: '100%',
-  marginBottom: 12,
-  padding: 12,
-  border: '1px solid #d0d0d0',
-  borderRadius: 8,
+  padding: 16,
 };
 
 const fieldStyle: CSSProperties = { marginBottom: 8, minWidth: 0 };
@@ -35,7 +33,7 @@ const labelStyle: CSSProperties = {
 
 // The urgent row is a target in its own right: a 24 px box on a row at least 32 px tall, and a label that covers the
 // row, so a thumb that lands beside the word still marks the draft.
-const checkRowStyle: CSSProperties = { ...fieldStyle, display: 'flex', alignItems: 'stretch', gap: 8, minHeight: 32 };
+const checkRowStyle: CSSProperties = { ...fieldStyle, display: 'flex', alignItems: 'stretch', gap: 8, minHeight: 32, alignSelf: 'end' };
 const checkBoxStyle: CSSProperties = { boxSizing: 'border-box', flex: '0 0 auto', width: 24, height: 24, margin: 0 };
 const checkLabelStyle: CSSProperties = { ...labelStyle, display: 'flex', alignItems: 'center', minHeight: 24,
   marginBottom: 0, padding: '4px 0', cursor: 'pointer' };
@@ -49,20 +47,22 @@ const controlStyle: CSSProperties = {
   fontSize: 16,
 };
 
+// The title reads as a title and shows it is a control when pointed at, through the shared class.
 const titleButtonStyle: CSSProperties = {
   background: 'none',
   border: 'none',
   padding: 0,
   margin: 0,
-  font: 'inherit',
-  fontWeight: 600,
+  fontSize: '1.15rem',
   textAlign: 'left',
-  textDecoration: 'underline',
   cursor: 'pointer',
   wordBreak: 'break-word',
 };
 
-const dueBadgeStyle: CSSProperties = { fontSize: 13, color: '#a33' };
+// The title, and beside it the words that say what state the draft is in.
+const titleRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 12px' };
+
+const dueBadgeStyle: CSSProperties = { fontSize: 13 };
 
 // Compares two YYYY-MM-DD dates as UTC midnights, so the result does not depend on the
 // browser's time zone.
@@ -94,15 +94,20 @@ const DraftRow = ({
   const nextId = `${fieldId}-next`;
 
   return (
-    <li style={cardStyle}>
-      <div style={fieldStyle}>
-        <button type="button" style={titleButtonStyle} onClick={() => onOpen(draft.id)}>
+    <li className="form-grid form-grid--narrow" style={cardStyle}>
+      <div className="span-all" style={{ ...fieldStyle, ...titleRowStyle }}>
+        <button type="button" className="title-link" style={titleButtonStyle} onClick={() => onOpen(draft.id)}>
           {draft.title}
         </button>
         {draft.status === 'archived' ? (
-          <span style={{ fontSize: 13, color: '#666' }}> {t('status.archived')}</span>
+          <span className="badge" style={{ fontSize: 13 }}> {t('status.archived')}</span>
         ) : null}
-        {isOverdue(draft.dueDate, today) ? <div style={dueBadgeStyle}>{t('tracker.overdue')}</div> : null}
+        {isOverdue(draft.dueDate, today) ? (
+          <div className="badge badge--danger" style={dueBadgeStyle}>
+            <Icon name="triangle-alert" size={18} />
+            {t('tracker.overdue')}
+          </div>
+        ) : null}
       </div>
 
       <div style={fieldStyle}>
@@ -190,11 +195,16 @@ export const DraftsList = ({ drafts, today, onOpen, onUpdateMeta, statuses, t: b
   const visible = drafts.filter((draft) => !draft.deleted);
 
   if (visible.length === 0) {
-    return <p style={{ margin: 0, color: '#666' }}>{t('drafts.empty')}</p>;
+    return (
+      <p className="empty-state">
+        <Icon name="files" size={18} />
+        <span>{t('drafts.empty')}</span>
+      </p>
+    );
   }
 
   return (
-    <ul style={listStyle}>
+    <ul className="row-list" style={listStyle}>
       {visible.map((draft) => (
         <DraftRow
           key={draft.id}

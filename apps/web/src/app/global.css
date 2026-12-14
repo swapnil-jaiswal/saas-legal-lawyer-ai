@@ -8,14 +8,37 @@
 
 :root {
   color-scheme: light;
-  --ink: #1c1b19;
-  --ink-soft: #55524d;
-  --paper: #faf8f5;
-  --line: #d6d2cb;
-  --accent: #2a5a8f;
+  --ink: #1b1f2a;
+  --ink-soft: #4a5160;
+  --paper: #f7f4ee;
+  --card: #fff;
+  --card-hover: #fbf9f5;
+  --neutral-bg: #f1ede4;
+  --line: #e2dcd0;
+  /* The edge of a field or a plain button: 3.8 to 1 on white, so it can be seen without its shadow. */
+  --field-line: #8a8274;
+  --accent: #1f3a5f;
+  --accent-strong: #16304f;
+  --tint: #e6ecf5;
+  --tint-line: #b9c7dc;
+  --brass: #8a5a00;
+  --ok: #1e6b3c;
+  --ok-bg: #e7f3ea;
+  --ok-line: #b5d6bf;
+  --warn: #8a4b00;
+  --warn-bg: #fff4e0;
+  --warn-line: #e6cb9a;
   --danger: #9d2f2f;
+  --danger-bg: #fbeaea;
+  --danger-line: #e5b9b9;
+  --mark: #ffe9a8;
+  --radius: 6px;
+  --radius-card: 10px;
+  --shadow-card: 0 1px 2px rgb(27 31 42 / 5%);
+  --shadow-sheet: 0 1px 3px rgb(27 31 42 / 10%), 0 8px 24px rgb(27 31 42 / 5%);
   --space: 1rem;
-  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-serif: 'Arzi Serif', 'Arzi Sans', Georgia, 'Nirmala UI', serif;
+  font-family: 'Arzi Sans', system-ui, -apple-system, 'Segoe UI', 'Nirmala UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   font-size: 100%;
   line-height: 1.5;
 }
@@ -52,19 +75,23 @@ h2,
 h3 {
   margin: 0 0 0.5rem;
   line-height: 1.25;
+  text-wrap: balance;
 }
 
 h1 {
-  font-size: 1.5rem;
+  font-family: var(--font-serif);
+  font-size: 1.75rem;
+  font-weight: 600;
 }
 
 h2 {
   font-size: 1.2rem;
 }
 
-/* A view's name is the page's level-one heading and keeps the size this heading had, so the page looks the same. */
+/* A view's name or an open draft's title: the page's level-one heading, in the serif of the wordmark. */
 h1.view-heading {
-  font-size: 1.2rem;
+  font-size: 1.5rem;
+  line-height: 1.3;
 }
 
 p {
@@ -94,13 +121,14 @@ button {
   padding: 0.5rem 0.9rem;
   font: inherit;
   color: var(--ink);
-  background: #fff;
-  border: 1px solid var(--line);
-  border-radius: 6px;
+  background: var(--card);
+  border: 1px solid var(--field-line);
+  border-radius: var(--radius);
   cursor: pointer;
 }
 
 button:hover:not(:disabled) {
+  background: var(--tint);
   border-color: var(--accent);
 }
 
@@ -115,6 +143,7 @@ button[type='submit'] {
   background: var(--accent);
   border-color: var(--accent);
   color: #fff;
+  font-weight: 600;
 }
 
 button.btn-primary:disabled {
@@ -135,9 +164,9 @@ button.btn-quiet {
 [role='tab'][aria-selected='true'],
 button[aria-pressed='true'],
 button[aria-current='page'] {
-  background: #e3ecf6;
+  background: var(--tint);
   border-color: var(--accent);
-  color: var(--ink);
+  color: var(--accent);
   font-weight: 600;
 }
 
@@ -148,9 +177,9 @@ textarea {
   max-width: 100%;
   font: inherit;
   color: inherit;
-  background: #fff;
-  border: 1px solid var(--line);
-  border-radius: 6px;
+  background: var(--card);
+  border: 1px solid var(--field-line);
+  border-radius: var(--radius);
 }
 
 /* 44px is the smallest comfortable touch target on a phone. */
@@ -164,6 +193,7 @@ input[type='radio'] {
   width: 1.25rem;
   height: 1.25rem;
   margin: 0;
+  accent-color: var(--accent);
 }
 
 input[type='file'] {
@@ -181,8 +211,15 @@ video {
 
 /* Sign-in screen */
 .sign-in {
-  max-width: 32rem;
-  padding: var(--space);
+  width: calc(100% - 2rem);
+  max-width: 28rem;
+  margin: clamp(1rem, 14vh, 9rem) auto 1rem;
+  padding: 2rem 1.5rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-top: 3px solid var(--accent);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-sheet);
 }
 
 /* Sync controls */
@@ -192,9 +229,9 @@ video {
   align-items: flex-start;
   gap: 0.5rem;
   padding: 0.75rem;
-  background: #fff;
+  background: var(--card);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-card);
 }
 
 .sync-status p {
@@ -217,9 +254,9 @@ video {
   gap: 0.5rem;
   margin: 0;
   padding: 0.5rem 0.75rem;
-  background: #fff4e5;
-  border: 1px solid #e0c9a0;
-  border-radius: 8px;
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-line);
+  border-radius: var(--radius-card);
   /* A draft's title can be one long run of letters; it wraps instead of widening the page. */
   overflow-wrap: anywhere;
 }
@@ -227,9 +264,9 @@ video {
 /* An opened draft, with the one control the list does not carry. */
 .draft-open {
   padding: 0.75rem;
-  background: #fff;
+  background: var(--card);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-card);
 }
 
 .draft-open__title {

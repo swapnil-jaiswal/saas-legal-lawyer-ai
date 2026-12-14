@@ -8,6 +8,7 @@ import { UI_CATALOGUE } from '@arzi/core/i18n';
 import { sectionAsksBasis, sectionRequiresFacts } from '@arzi/core/buildDocument';
 import { ParagraphEditor } from './ParagraphEditor';
 import { useT } from '../../i18n/language';
+import { Icon } from '../../ui/Icon';
 
 /**
  * The heading of a section card, read in the interface language. A section title is a word of the screen and is
@@ -30,43 +31,51 @@ const basisOptions: readonly { value: Basis; labelKey: string }[] = [
   { value: 'legal_advice', labelKey: 'sections.basis.legal_advice' },
 ];
 
+// The section card holds a sheet of paper with the drafted text; its outline, colour and shadow come from .card.
 const cardStyle: CSSProperties = {
   boxSizing: 'border-box',
   maxWidth: '100%',
   marginBottom: 16,
-  padding: 12,
-  border: '1px solid #d0d0d0',
-  borderRadius: 8,
+  padding: 16,
 };
 
 const headerStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: 8, marginBottom: 8 };
 
-const titleStyle: CSSProperties = { margin: 0, fontSize: 17, wordBreak: 'break-word' };
-
-const staleStyle: CSSProperties = { margin: 0, fontSize: 13, color: '#8a5a00', minWidth: 0 };
-
-const staleBadgeStyle: CSSProperties = {
-  display: 'inline-block',
-  padding: '1px 6px',
-  border: '1px solid #d9a300',
-  borderRadius: 4,
-  fontWeight: 600,
+const titleStyle: CSSProperties = {
+  margin: 0,
+  fontSize: 17,
+  wordBreak: 'break-word',
 };
+
+// On the paper the heading stands in the middle of its own line, as on a filed petition.
+const paperTitleStyle: CSSProperties = { ...titleStyle, textAlign: 'center', flex: '1 1 100%' };
+
+const staleStyle: CSSProperties = { margin: 0, fontSize: 13, minWidth: 0 };
 
 const paragraphListStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, maxWidth: '100%' };
 
 const paragraphStyle: CSSProperties = { marginBottom: 12, minWidth: 0, maxWidth: '100%' };
 
-const paragraphTextStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'baseline', minWidth: 0 };
+// The paragraph number sits in a narrow left margin beside its text, as on a filed petition.
+const paragraphTextStyle: CSSProperties = {
+  display: 'grid',
+  gridTemplateColumns: '3ch minmax(0, 1fr)',
+  columnGap: 12,
+  alignItems: 'baseline',
+  minWidth: 0,
+};
 
-const paragraphLabelStyle: CSSProperties = { flex: 'none', fontWeight: 600, fontSize: 13, color: '#555' };
+const paragraphTextNoLabelStyle: CSSProperties = { ...paragraphTextStyle, gridTemplateColumns: 'minmax(0, 1fr)' };
+
+const paragraphLabelStyle: CSSProperties = { fontWeight: 600, fontSize: 13, color: 'var(--ink-soft)', textAlign: 'right' };
 
 const paragraphBodyStyle: CSSProperties = {
-  flex: '1 1 12rem',
   minWidth: 0,
   whiteSpace: 'pre-wrap',
   overflowWrap: 'anywhere',
 };
+
+const iconButtonStyle: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6 };
 
 const fieldStyle: CSSProperties = { marginBottom: 8, minWidth: 0, maxWidth: '100%' };
 
@@ -83,7 +92,7 @@ const controlStyle: CSSProperties = {
 
 const buttonRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' };
 
-const emptyStyle: CSSProperties = { margin: 0, fontSize: 13, color: '#666' };
+const emptyStyle: CSSProperties = { margin: 0, fontSize: 13 };
 
 export interface SectionCardProps {
   spec: SectionSpec;
@@ -192,87 +201,99 @@ export const SectionCard = ({
   ) : null;
 
   return (
-    <section id={`section-${spec.id}`} aria-label={titleInLang(t, spec.title)} style={cardStyle}>
-      <div style={headerStyle}>
-        <h2 style={titleStyle}>{titleInLang(t, spec.title)}</h2>
-        {stale ? (
-          <p style={staleStyle}>
-            <span style={staleBadgeStyle}>{t('sections.stale')}</span>{' '}
-            <span>{draft.staleBecause}</span>
-          </p>
-        ) : null}
-      </div>
+    <section id={`section-${spec.id}`} aria-label={titleInLang(t, spec.title)} className="card" style={cardStyle}>
+      {/* Paper only where there is drafted text to read on it: an empty section stays one short row. */}
+      <div className={draft === undefined ? undefined : 'sheet'} style={{ marginBottom: canGenerate ? 12 : 0 }}>
+        <div style={headerStyle}>
+          <h2 className="section-title" style={draft === undefined ? titleStyle : paperTitleStyle}>
+            {titleInLang(t, spec.title)}
+          </h2>
+          {stale ? (
+            <p className="muted" style={staleStyle}>
+              <span className="badge badge--warn">
+                <Icon name="triangle-alert" size={18} />
+                {t('sections.stale')}
+              </span>{' '}
+              <span>{draft.staleBecause}</span>
+            </p>
+          ) : null}
+        </div>
 
-      {draft === undefined ? (
-        // A section the model never writes (the cause title, the list of dates) says where it does come from instead.
-        <p style={emptyStyle}>{canGenerate ? t('sections.no_draft') : t('sections.app_fills_in')}</p>
-      ) : (
-        <>
-          {spec.id === 'facts' ? basisAll : null}
-          <ul style={paragraphListStyle}>
-            {current === null
-              ? null
-              : current.paragraphs.map((paragraph) => (
-                  <li
-                    key={paragraph.id}
-                    id={`paragraph-${paragraph.id}`}
-                    tabIndex={-1}
-                    style={paragraphStyle}
-                  >
-                    {onEditParagraph === undefined ? (
-                      <div style={paragraphTextStyle}>
-                        {labels.has(paragraph.id) ? (
-                          <span style={paragraphLabelStyle}>{labels.get(paragraph.id)}</span>
-                        ) : null}
-                        <span style={paragraphBodyStyle}>{render(paragraph.text)}</span>
-                      </div>
-                    ) : (
-                      <ParagraphEditor
-                        paragraph={paragraph}
-                        label={labels.get(paragraph.id)}
-                        render={render}
-                        disabled={busy}
-                        onSave={onEditParagraph}
-                        onUndo={onUndoParagraphEdit}
-                      />
-                    )}
-                    {asksBasis ? (
-                      <div style={{ ...fieldStyle, marginTop: 6 }}>
-                        <label style={labelStyle} htmlFor={`${fieldId}-basis-${paragraph.id}`}>
-                          {t('sections.basis')}
-                        </label>
-                        <select
-                          id={`${fieldId}-basis-${paragraph.id}`}
-                          style={controlStyle}
-                          value={paragraph.basis ?? ''}
-                          onChange={(event) => onSetBasis(paragraph.id, event.target.value as Basis)}
-                        >
-                          <option value="">{t('sections.basis_not_set')}</option>
-                          {basisOptions.map((option) => (
-                            <option key={option.value} value={option.value}>
-                              {t(option.labelKey)}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    ) : null}
-                  </li>
-                ))}
-          </ul>
-        </>
-      )}
+        {draft === undefined ? (
+          // A section the model never writes (the cause title, the list of dates) says where it does come from instead.
+          canGenerate
+            ? <p className="badge" style={emptyStyle}>{t('sections.no_draft')}</p>
+            : <p className="muted" style={emptyStyle}>{t('sections.app_fills_in')}</p>
+        ) : (
+          <>
+            {spec.id === 'facts' ? basisAll : null}
+            <ul style={paragraphListStyle}>
+              {current === null
+                ? null
+                : current.paragraphs.map((paragraph) => (
+                    <li
+                      key={paragraph.id}
+                      id={`paragraph-${paragraph.id}`}
+                      tabIndex={-1}
+                      style={paragraphStyle}
+                    >
+                      {onEditParagraph === undefined ? (
+                        <div style={labels.has(paragraph.id) ? paragraphTextStyle : paragraphTextNoLabelStyle}>
+                          {labels.has(paragraph.id) ? (
+                            <span style={paragraphLabelStyle}>{labels.get(paragraph.id)}</span>
+                          ) : null}
+                          <span className="sheet-text" style={paragraphBodyStyle}>{render(paragraph.text)}</span>
+                        </div>
+                      ) : (
+                        <ParagraphEditor
+                          paragraph={paragraph}
+                          label={labels.get(paragraph.id)}
+                          render={render}
+                          disabled={busy}
+                          onSave={onEditParagraph}
+                          onUndo={onUndoParagraphEdit}
+                        />
+                      )}
+                      {asksBasis ? (
+                        <div style={{ ...fieldStyle, marginTop: 6 }}>
+                          <label style={labelStyle} htmlFor={`${fieldId}-basis-${paragraph.id}`}>
+                            {t('sections.basis')}
+                          </label>
+                          <select
+                            id={`${fieldId}-basis-${paragraph.id}`}
+                            style={controlStyle}
+                            value={paragraph.basis ?? ''}
+                            onChange={(event) => onSetBasis(paragraph.id, event.target.value as Basis)}
+                          >
+                            <option value="">{t('sections.basis_not_set')}</option>
+                            {basisOptions.map((option) => (
+                              <option key={option.value} value={option.value}>
+                                {t(option.labelKey)}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      ) : null}
+                    </li>
+                  ))}
+            </ul>
+          </>
+        )}
+      </div>
 
       {spec.id === 'facts' ? null : basisAll}
 
       {canGenerate ? (
         <div style={buttonRowStyle}>
           <button type="button" className={primary === 'generate' ? 'btn-primary' : undefined}
+            style={iconButtonStyle}
             onClick={() => (mine ? setAskReplace('generate') : onGenerate())} disabled={busy || needsFact}>
+            <Icon name="file-text" size={18} />
             {t('sections.generate')}
           </button>
           {needsFact ? (
             <>
-              <span style={emptyStyle}>{t('workspace.msg.confirm_fact_first')}</span>
+              <span className="muted" style={emptyStyle}>{t('workspace.msg.confirm_fact_first')}</span>
               {onOpenEntry === undefined ? null : (
                 <button type="button" onClick={onOpenEntry}>{t('workspace.msg.open_entry_tab')}</button>
               )}
@@ -307,7 +328,7 @@ export const SectionCard = ({
             </label>
             <textarea
               id={`${fieldId}-instruction`}
-              style={{ ...controlStyle, font: 'inherit' }}
+              style={controlStyle}
               rows={2}
               value={instruction}
               onChange={(event) => onInstruction(event.target.value)}
@@ -323,8 +344,14 @@ export const SectionCard = ({
               {t('sections.revise')}
             </button>
             <button type="button" onClick={onApprove} disabled={busy}
-              className={primary === 'approve' ? 'btn-primary' : undefined}>
-              {approved ? t('sections.approved') : t('sections.approve')}
+              className={primary === 'approve' ? 'btn-primary' : undefined}
+              style={approved ? iconButtonStyle : undefined}>
+              {approved ? (
+                <>
+                  <Icon name="check" size={18} />
+                  {t('sections.approved')}
+                </>
+              ) : t('sections.approve')}
             </button>
           </div>
         </div>
@@ -333,9 +360,10 @@ export const SectionCard = ({
       {/* The ask before the model replaces the advocate's own words. It appears in the card under the buttons that
           raised it, and it takes no action of its own until one of its two buttons is pressed. */}
       {canGenerate && mine && askReplace !== null ? (
-        <div role="group" aria-label={t('paragraph_edit.ask_heading')} style={{ ...fieldStyle, marginTop: 12 }}>
+        <div role="group" aria-label={t('paragraph_edit.ask_heading')} className="callout callout--warn"
+          style={{ ...fieldStyle, marginTop: 12 }}>
           <p style={{ ...labelStyle, fontWeight: 600 }}>{t('paragraph_edit.ask_heading')}</p>
-          <p style={emptyStyle}>{t('paragraph_edit.ask_body')}</p>
+          <p className="muted" style={emptyStyle}>{t('paragraph_edit.ask_body')}</p>
           <div style={buttonRowStyle}>
             <button type="button" disabled={busy} onClick={() => {
               const asked = askReplace;

@@ -1,11 +1,23 @@
 // Backup panel: password-protected export and import, plus the control that asks
 // the browser to keep draft storage safe from cleanup.
 import { useEffect, useId, useState } from 'react';
-import type { FC } from 'react';
+import type { CSSProperties, FC } from 'react';
 import { DUPLICATE_DRAFT_ID } from '@arzi/core/backup';
 import type { BackupPanelProps } from '../../contract';
 import { useT } from '../../i18n/language';
 import type { T } from '../../contractNext';
+import { Icon } from '../../ui/Icon';
+
+/** One section of the panel: a card with even padding. */
+const sectionStyle: CSSProperties = { padding: 16, maxWidth: '100%', boxSizing: 'border-box', margin: '0 0 16px' };
+/** A section heading with its icon on the same line. */
+/** A label stands above its box and a hint under it, so neither touches the edge of the box. */
+const labelStyle: CSSProperties = { display: 'block', marginBottom: 4, fontWeight: 600 };
+const hintStyle: CSSProperties = { display: 'block', marginTop: 4, fontSize: 14 };
+
+const headingStyle: CSSProperties = { display: 'flex', alignItems: 'center', gap: 6 };
+/** A button with an icon beside its words. */
+const buttonStyle: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6 };
 
 /** Shortest password the panel accepts. The backup is the only copy of the key, so
  *  a short one cannot be recovered by guessing. */
@@ -210,9 +222,12 @@ export const BackupPanel: FC<BackupPanelProps> = ({
 
   return (
     <div>
-      <section aria-labelledby={`${ids.password}-heading`}>
-        <h2 id={`${ids.password}-heading`}>{t('backup.export_heading')}</h2>
-        <p>{t('backup.export_intro')}</p>
+      <section className="card" style={sectionStyle} aria-labelledby={`${ids.password}-heading`}>
+        <h2 id={`${ids.password}-heading`} className="section-title" style={headingStyle}>
+          <Icon name="archive" size={18} />
+          {t('backup.export_heading')}
+        </h2>
+        <p className="muted">{t('backup.export_intro')}</p>
 
         <form
           onSubmit={(event) => {
@@ -221,7 +236,7 @@ export const BackupPanel: FC<BackupPanelProps> = ({
           }}
         >
           <p>
-            <label htmlFor={ids.password}>{t('backup.password_label')}</label>
+            <label htmlFor={ids.password} style={labelStyle}>{t('backup.password_label')}</label>
             <input
               id={ids.password}
               type="password"
@@ -230,12 +245,12 @@ export const BackupPanel: FC<BackupPanelProps> = ({
               onChange={(event) => setPassword(event.target.value)}
               aria-describedby={`${ids.password}-hint`}
             />
-            <span id={`${ids.password}-hint`}>
+            <span id={`${ids.password}-hint`} className="muted" style={hintStyle}>
               {say(oneOrMany(MIN_PASSWORD_LENGTH, 'backup.password_hint_one', 'backup.password_hint_many'), t)}
             </span>
           </p>
           <p>
-            <label htmlFor={ids.confirm}>{t('backup.confirm_password_label')}</label>
+            <label htmlFor={ids.confirm} style={labelStyle}>{t('backup.confirm_password_label')}</label>
             <input
               id={ids.confirm}
               type="password"
@@ -244,26 +259,34 @@ export const BackupPanel: FC<BackupPanelProps> = ({
               onChange={(event) => setConfirm(event.target.value)}
             />
           </p>
-          <button type="submit" disabled={exporting}>
+          <button type="submit" disabled={exporting} style={buttonStyle}>
+            <Icon name="download" size={18} />
             {t('backup.export_button')}
           </button>
         </form>
 
-        {exportError ? <p role="alert">{say(exportError, t)}</p> : null}
+        {exportError ? (
+          <p role="alert" className="callout callout--danger">
+            {say(exportError, t)}
+          </p>
+        ) : null}
         {download ? (
-          <p role="status">
+          <p role="status" className="callout callout--info">
             {t('backup.export_ready')}{' '}
             <a href={download.url} download={download.fileName}>
               {t('backup.download_link')}
             </a>
           </p>
         ) : null}
-        <p>{t('backup.keep_password_note')}</p>
+        <p className="muted">{t('backup.keep_password_note')}</p>
       </section>
 
-      <section aria-labelledby={`${ids.file}-heading`}>
-        <h2 id={`${ids.file}-heading`}>{t('backup.import_heading')}</h2>
-        <p>{t('backup.import_intro')}</p>
+      <section className="card" style={sectionStyle} aria-labelledby={`${ids.file}-heading`}>
+        <h2 id={`${ids.file}-heading`} className="section-title" style={headingStyle}>
+          <Icon name="upload" size={18} />
+          {t('backup.import_heading')}
+        </h2>
+        <p className="muted">{t('backup.import_intro')}</p>
 
         <form
           onSubmit={(event) => {
@@ -272,7 +295,7 @@ export const BackupPanel: FC<BackupPanelProps> = ({
           }}
         >
           <p>
-            <label htmlFor={ids.file}>{t('backup.file_label')}</label>
+            <label htmlFor={ids.file} style={labelStyle}>{t('backup.file_label')}</label>
             <input
               id={ids.file}
               type="file"
@@ -287,7 +310,7 @@ export const BackupPanel: FC<BackupPanelProps> = ({
             {file ? <span>{file.name}</span> : null}
           </p>
           <p>
-            <label htmlFor={ids.importPassword}>{t('backup.import_password_label')}</label>
+            <label htmlFor={ids.importPassword} style={labelStyle}>{t('backup.import_password_label')}</label>
             <input
               id={ids.importPassword}
               type="password"
@@ -299,7 +322,8 @@ export const BackupPanel: FC<BackupPanelProps> = ({
               }}
             />
           </p>
-          <button type="submit" disabled={importing}>
+          <button type="submit" disabled={importing} style={buttonStyle}>
+            <Icon name="upload" size={18} />
             {t('backup.import_button')}
           </button>
         </form>
@@ -317,12 +341,23 @@ export const BackupPanel: FC<BackupPanelProps> = ({
             </button>
           </div>
         ) : null}
-        {importError ? <p role="alert">{say(importError, t)}</p> : null}
-        {importNotice ? <p role="status">{describeImport(importNotice, t)}</p> : null}
+        {importError ? (
+          <p role="alert" className="callout callout--danger">
+            {say(importError, t)}
+          </p>
+        ) : null}
+        {importNotice ? (
+          <p role="status" className="callout callout--ok">
+            {describeImport(importNotice, t)}
+          </p>
+        ) : null}
       </section>
 
-      <section aria-labelledby={`${ids.persistenceHint}-heading`}>
-        <h2 id={`${ids.persistenceHint}-heading`}>{t('backup.storage_heading')}</h2>
+      <section className="card" style={sectionStyle} aria-labelledby={`${ids.persistenceHint}-heading`}>
+        <h2 id={`${ids.persistenceHint}-heading`} className="section-title" style={headingStyle}>
+          <Icon name="shield-check" size={18} />
+          {t('backup.storage_heading')}
+        </h2>
         <p id={ids.persistenceHint}>{persistenceText(persistence, t)}</p>
         {canRequest(persistence) ? (
           <button type="button" onClick={onRequestPersistence}>

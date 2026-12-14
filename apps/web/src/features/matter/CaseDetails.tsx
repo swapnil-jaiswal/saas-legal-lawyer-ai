@@ -7,6 +7,7 @@ import { useId } from 'react';
 import type { CSSProperties } from 'react';
 import type { CaseDetails as CaseDetailsValue } from '@arzi/core/matter';
 import { useT } from '../../i18n/language';
+import { Icon } from '../../ui/Icon';
 
 export interface CaseDetailsProps {
   details: CaseDetailsValue;
@@ -46,15 +47,15 @@ const EARLIER_PETITION_CHOICES: readonly { value: string; labelKey: string }[] =
 const chosenEarlierPetition = (details: CaseDetailsValue): string =>
   details.earlierPetition === 'none_filed' || details.earlierPetition === 'filed' ? details.earlierPetition : '';
 
-const pageStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', minWidth: 0 };
+const pageStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', minWidth: 0, padding: 16 };
 
-const headingStyle: CSSProperties = { fontSize: 16, margin: '0 0 6px' };
+const headingStyle: CSSProperties = { fontSize: 18, margin: '0 0 6px', display: 'flex', alignItems: 'center', gap: 6 };
 
-const introStyle: CSSProperties = { ...pageStyle, margin: '0 0 12px', fontSize: 13, color: '#555', overflowWrap: 'anywhere' };
+const introStyle: CSSProperties = { ...pageStyle, padding: 0, margin: '0 0 12px', fontSize: 13, overflowWrap: 'anywhere' };
 
-const fieldStyle: CSSProperties = { ...pageStyle, marginBottom: 12 };
+const fieldStyle: CSSProperties = { ...pageStyle, padding: 0, marginBottom: 12 };
 
-const choiceSetStyle: CSSProperties = { ...pageStyle, margin: '0 0 12px', padding: '8px 10px', border: '1px solid #d0d0d0', borderRadius: 8 };
+const choiceSetStyle: CSSProperties = { ...pageStyle, padding: '8px 10px', margin: '0 0 12px', border: '1px solid var(--line)', borderRadius: 8 };
 
 // The whole row is the target, so an answer is as easy to press on a phone as any other control.
 const choiceRowStyle: CSSProperties = { display: 'flex', alignItems: 'center', gap: 8, minHeight: 44 };
@@ -65,9 +66,9 @@ const choiceLabelStyle: CSSProperties = {
 
 const radioStyle: CSSProperties = { minWidth: 20, minHeight: 20, margin: 0 };
 
-const labelStyle: CSSProperties = { display: 'block', fontSize: 13, marginBottom: 4, overflowWrap: 'anywhere' };
+const labelStyle: CSSProperties = { display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 4, overflowWrap: 'anywhere' };
 
-const hintStyle: CSSProperties = { display: 'block', fontSize: 13, color: '#555', marginBottom: 4, overflowWrap: 'anywhere' };
+const hintStyle: CSSProperties = { display: 'block', fontSize: 13, marginBottom: 4, overflowWrap: 'anywhere' };
 
 const controlStyle: CSSProperties = {
   boxSizing: 'border-box',
@@ -99,12 +100,14 @@ export const CaseDetails = ({ details, onChange }: CaseDetailsProps) => {
   };
 
   return (
-    <section style={pageStyle} aria-labelledby={headingId}>
-      <h2 style={headingStyle} id={headingId}>
+    <section className="card" style={pageStyle} aria-labelledby={headingId}>
+      <h2 className="section-title" style={headingStyle} id={headingId}>
+        <Icon name="landmark" size={18} />
         {t('parties.case.heading')}
       </h2>
-      <p style={introStyle}>{t('parties.case.intro')}</p>
+      <p className="muted" style={introStyle}>{t('parties.case.intro')}</p>
 
+      <div className="form-grid" style={{ alignItems: 'end' }}>
       {FIELDS.map(({ field, labelKey, hintKey }) => {
         const fieldId = `${id}-${field}`;
         const hintId = `${fieldId}-hint`;
@@ -113,7 +116,7 @@ export const CaseDetails = ({ details, onChange }: CaseDetailsProps) => {
             <label style={labelStyle} htmlFor={fieldId}>
               {t(labelKey)}
             </label>
-            <span style={hintStyle} id={hintId}>
+            <span className="muted" style={hintStyle} id={hintId}>
               {t(hintKey)}
             </span>
             <input
@@ -127,10 +130,11 @@ export const CaseDetails = ({ details, onChange }: CaseDetailsProps) => {
           </div>
         );
       })}
+      </div>
 
       <fieldset style={choiceSetStyle}>
         <legend style={labelStyle}>{t('parties.case.earlier')}</legend>
-        <span style={hintStyle} id={choiceHintId}>
+        <span className="muted" style={hintStyle} id={choiceHintId}>
           {t('parties.case.earlier_hint')}
         </span>
         {EARLIER_PETITION_CHOICES.map((choice) => {

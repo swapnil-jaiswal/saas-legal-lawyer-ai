@@ -9,6 +9,7 @@ import type { MaskPreviewProps } from '../../contract';
 import type { MaskPreview as MaskPreviewData, VisibleNamePart } from '@arzi/core/masking';
 import type { HideProblem } from '@arzi/core/hiddenWords';
 import { useT } from '../../i18n/language';
+import { Icon } from '../../ui/Icon';
 import { CheckedTick, useChecked } from './CheckedTick';
 
 /** The register as the notice reads it: which party a word belongs to, by name. */
@@ -30,15 +31,15 @@ export const warningKeys: Record<MaskPreviewData['warnings'][number], string> = 
 // Long text has to stay readable on a narrow screen: it wraps inside the box instead
 // of scrolling sideways at 375 px.
 const styles = {
-  heading: { fontSize: 16, margin: '0 0 8px' },
+  heading: { fontSize: 16, margin: '0 0 8px', display: 'flex', alignItems: 'center', gap: 6 },
   text: {
     boxSizing: 'border-box',
     maxWidth: '100%',
     margin: 0,
     padding: 8,
-    border: '1px solid #d0d0d0',
+    border: '1px solid var(--line)',
     borderRadius: 6,
-    background: '#f7f7f7',
+    background: 'var(--neutral-bg)',
     fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
     fontSize: 14,
     lineHeight: 1.5,
@@ -46,25 +47,20 @@ const styles = {
     overflowWrap: 'anywhere',
     wordBreak: 'break-word',
   },
-  mark: { background: '#ffe58a', color: 'inherit', padding: '0 1px', borderRadius: 2 },
   alert: {
     boxSizing: 'border-box',
     maxWidth: '100%',
     margin: '12px 0 0',
-    padding: 8,
-    border: '1px solid #c66',
-    borderRadius: 6,
-    background: '#fdf1f1',
-    color: '#7a1f1f',
   },
   alertTitle: { margin: 0, fontWeight: 600 },
-  staleNote: { margin: '12px 0 0', color: '#6b4b00' },
+  staleNote: { margin: '12px 0 0' },
   section: { margin: '12px 0 0', maxWidth: '100%' },
   sectionTitle: { fontSize: 15, margin: '0 0 6px' },
   list: { margin: 0, paddingLeft: 20, maxWidth: '100%', overflowWrap: 'anywhere' },
   actions: { display: 'flex', flexWrap: 'wrap', gap: 8, margin: '16px 0 0' },
   // No colour here: the style classes btn-primary and btn-quiet own their own.
-  button: { boxSizing: 'border-box', minHeight: 44, padding: '8px 12px', fontSize: 15, minWidth: 0, maxWidth: '100%' },
+  button: { boxSizing: 'border-box', minHeight: 44, padding: '8px 12px', fontSize: 15, minWidth: 0, maxWidth: '100%',
+    display: 'inline-flex', alignItems: 'center', gap: 6 },
 } as const;
 
 /**
@@ -82,7 +78,7 @@ const segmentsOf = (preview: MaskPreviewData): ReactNode[] => {
     if (start > at) pieces.push(preview.masked.slice(at, start));
     if (end > start) {
       pieces.push(
-        <mark key={`${start}-${end}-${span.token}`} style={styles.mark}>
+        <mark key={`${start}-${end}-${span.token}`} className="mask-token">
           {preview.masked.slice(start, end)}
         </mark>,
       );
@@ -102,17 +98,13 @@ const noticeStyles = {
     boxSizing: 'border-box',
     maxWidth: '100%',
     margin: '12px 0 0',
-    padding: 8,
-    border: '1px solid #d9a400',
-    borderRadius: 6,
-    background: '#fffbe6',
-    color: '#5c4500',
   } as const,
   words: { margin: '4px 0 0', paddingLeft: 20, maxWidth: '100%', overflowWrap: 'anywhere' } as const,
   row: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBottom: 4 } as const,
   choice: { margin: '4px 0 0', paddingLeft: 20 } as const,
   done: { margin: '4px 0 0' } as const,
-  button: { boxSizing: 'border-box', minHeight: 40, padding: '6px 12px', fontSize: 15, maxWidth: '100%' } as const,
+  button: { boxSizing: 'border-box', minHeight: 40, padding: '6px 12px', fontSize: 15, maxWidth: '100%',
+    display: 'inline-flex', alignItems: 'center', gap: 6 } as const,
 } as const;
 
 /** One word the advocate can still read, with the parties whose name holds it. */
@@ -131,13 +123,13 @@ const problemKeys: Record<HideProblem, string> = {
 const wordStyles = {
   section: { margin: '16px 0 0', maxWidth: '100%' } as const,
   field: { boxSizing: 'border-box', flex: '1 1 220px', minWidth: 0, maxWidth: '100%' } as const,
-  label: { display: 'block', fontSize: 13, marginBottom: 4, overflowWrap: 'anywhere' } as const,
+  label: { display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 4, overflowWrap: 'anywhere' } as const,
   input: { boxSizing: 'border-box', width: '100%', minWidth: 0, minHeight: 44, padding: '6px 8px', fontSize: 16 } as const,
   row: { display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: 8 } as const,
-  button: { boxSizing: 'border-box', minHeight: 44, padding: '6px 12px', fontSize: 15, maxWidth: '100%' } as const,
+  button: { boxSizing: 'border-box', minHeight: 44, padding: '6px 12px', fontSize: 15, maxWidth: '100%',
+    display: 'inline-flex', alignItems: 'center', gap: 6 } as const,
   problem: {
-    boxSizing: 'border-box', maxWidth: '100%', margin: '8px 0 0', padding: 8, border: '1px solid #c66',
-    borderRadius: 6, background: '#fdf1f1', color: '#7a1f1f', overflowWrap: 'anywhere',
+    boxSizing: 'border-box', maxWidth: '100%', margin: '8px 0 0', overflowWrap: 'anywhere',
   } as const,
   done: { margin: '8px 0 0', maxWidth: '100%', overflowWrap: 'anywhere' } as const,
 } as const;
@@ -200,7 +192,7 @@ export const VisibleNameNotice = ({ visibleParts = [], parties = [], onHidePart 
     : t('masking.visible_many', { words: words.join(', ') });
 
   return (
-    <div ref={boxRef} tabIndex={-1} style={noticeStyles.box} aria-labelledby={headingId}>
+    <div ref={boxRef} tabIndex={-1} className="callout callout--warn" style={noticeStyles.box} aria-labelledby={headingId}>
       <p id={headingId} role="status" style={{ margin: 0, fontWeight: 600 }}>
         {groups.length === 0 ? t('masking.hidden_all') : sentence}
       </p>
@@ -345,8 +337,9 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps> = ({
   };
 
   return (
-    <div>
-      <h2 id={headingId} style={styles.heading}>
+    <div className="card" style={{ padding: 16 }}>
+      <h2 id={headingId} className="section-title" style={styles.heading}>
+        <Icon name="eye-off" size={18} />
         {t('masking.heading')}
       </h2>
       <p style={{ margin: '0 0 6px' }}>
@@ -358,7 +351,7 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps> = ({
       </section>
 
       <section aria-labelledby={hideId} style={wordStyles.section}>
-        <h3 id={hideId} style={styles.sectionTitle}>
+        <h3 id={hideId} className="section-title" style={styles.sectionTitle}>
           {t('masking.hide_another_heading')}
         </h3>
         <div style={wordStyles.row}>
@@ -388,7 +381,7 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps> = ({
           </button>
         </div>
         {problem === null ? null : (
-          <p role="alert" style={wordStyles.problem}>
+          <p role="alert" className="callout callout--danger" style={wordStyles.problem}>
             {t(problemKeys[problem])}
           </p>
         )}
@@ -401,7 +394,7 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps> = ({
       </section>
 
       {leaks ? (
-        <div style={styles.alert} role="alert">
+        <div className="callout callout--danger" style={styles.alert} role="alert">
           <p style={styles.alertTitle}>{t('masking.not_masked_title')}</p>
           <p style={{ margin: '4px 0 0' }}>
             {t('masking.not_masked_help')}
@@ -415,7 +408,7 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps> = ({
       ) : null}
 
       {stale ? (
-        <p style={styles.staleNote} role="status">
+        <p className="callout callout--warn" style={styles.staleNote} role="status">
           {t('masking.stale')}
         </p>
       ) : null}
@@ -424,7 +417,7 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps> = ({
 
       {preview.warnings.length > 0 ? (
         <section style={styles.section} aria-labelledby={`${headingId}-warnings`}>
-          <h3 id={`${headingId}-warnings`} style={styles.sectionTitle}>
+          <h3 id={`${headingId}-warnings`} className="section-title" style={styles.sectionTitle}>
             {t('masking.warnings_heading')}
           </h3>
           <ul aria-label={t('masking.warnings_label')} style={styles.list}>
@@ -439,7 +432,7 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps> = ({
 
       {suggestedNotInRegister.length > 0 ? (
         <section style={styles.section} aria-labelledby={suggestionsId}>
-          <h3 id={suggestionsId} style={styles.sectionTitle}>
+          <h3 id={suggestionsId} className="section-title" style={styles.sectionTitle}>
             {t('masking.suggestions_heading')}
           </h3>
           <p style={{ margin: '0 0 6px' }}>
@@ -449,6 +442,7 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps> = ({
             {suggestedNotInRegister.map((name) => (
               <li key={name} style={{ marginBottom: 6 }}>
                 <button type="button" style={styles.button} onClick={() => handleAddName(name)}>
+                  <Icon name="plus" size={16} />
                   {t('masking.add_to_register', { name })}
                 </button>
               </li>
@@ -459,7 +453,7 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps> = ({
 
       {suggestedPlaces.length > 0 ? (
         <section style={styles.section} aria-labelledby={placesId}>
-          <h3 id={placesId} style={styles.sectionTitle}>
+          <h3 id={placesId} className="section-title" style={styles.sectionTitle}>
             {t('masking.places_heading')}
           </h3>
           <p style={{ margin: '0 0 6px' }}>
@@ -479,7 +473,7 @@ export const MaskPreview: FC<MaskPreviewProps & HideNamePartProps> = ({
 
       {hiddenWords.length > 0 ? (
         <section style={styles.section} aria-labelledby={hiddenId}>
-          <h3 id={hiddenId} style={styles.sectionTitle}>
+          <h3 id={hiddenId} className="section-title" style={styles.sectionTitle}>
             {t('masking.hidden_heading')}
           </h3>
           <ul style={styles.list}>

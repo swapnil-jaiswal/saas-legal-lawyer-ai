@@ -1,6 +1,7 @@
 import type { CSSProperties } from 'react';
 import type { DetailGap } from '@arzi/core/factDetails';
 import { useT } from '../../i18n/language';
+import { Icon } from '../../ui/Icon';
 
 /**
  * The details the advocate's approved facts hold and the drafted Facts section does not say again. A short, calm list
@@ -22,15 +23,13 @@ const panelStyle: CSSProperties = {
   maxWidth: '100%',
   minWidth: 0,
   marginBottom: 16,
-  padding: 12,
-  border: '1px solid #d0d0d0',
-  borderRadius: 8,
-  background: '#fafafa',
+  padding: 16,
 };
 
-const headingStyle: CSSProperties = { margin: '0 0 6px', fontSize: 16, wordBreak: 'break-word' };
+const headingStyle: CSSProperties = { margin: '0 0 6px', fontSize: 18, wordBreak: 'break-word',
+  display: 'flex', alignItems: 'center', gap: 6 };
 
-const noteStyle: CSSProperties = { margin: '0 0 8px', fontSize: 13, color: '#555', maxWidth: '100%' };
+const noteStyle: CSSProperties = { margin: '0 0 8px', fontSize: 13, maxWidth: '100%' };
 
 const listStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, maxWidth: '100%' };
 
@@ -45,7 +44,7 @@ const itemStyle: CSSProperties = {
 
 const detailStyle: CSSProperties = { flex: '1 1 12rem', minWidth: 0, overflowWrap: 'anywhere' };
 
-const fromStyle: CSSProperties = { display: 'block', fontSize: 13, color: '#555', overflowWrap: 'anywhere' };
+const fromStyle: CSSProperties = { display: 'block', fontSize: 13, overflowWrap: 'anywhere' };
 
 // A target a thumb can hit on a phone: the brief asks for 44 px, and the panel is read on one.
 const buttonStyle: CSSProperties = { minHeight: 44, minWidth: 44, padding: '8px 12px', fontSize: 15 };
@@ -57,9 +56,12 @@ export const DetailGaps = ({ gaps, leftOutCount, onLeaveOut, onBringBack }: Deta
   if (gaps.length === 0 && leftOutCount === 0) return null;
 
   return (
-    <section aria-labelledby="fact-details-heading" style={panelStyle}>
-      <h2 id="fact-details-heading" style={headingStyle}>{t('fact_details.heading')}</h2>
-      <p style={noteStyle}>{t('fact_details.intro')}</p>
+    <section aria-labelledby="fact-details-heading" className="card" style={panelStyle}>
+      <h2 id="fact-details-heading" className="section-title" style={headingStyle}>
+        <Icon name="list" size={18} />
+        {t('fact_details.heading')}
+      </h2>
+      <p className="muted" style={noteStyle}>{t('fact_details.intro')}</p>
 
       {gaps.length === 0 ? null : (
         <>
@@ -68,7 +70,7 @@ export const DetailGaps = ({ gaps, leftOutCount, onLeaveOut, onBringBack }: Deta
               <li key={gap.key} style={itemStyle}>
                 <span style={detailStyle}>
                   {t(kindKey(gap))}: {gap.detail}
-                  <span style={fromStyle}>
+                  <span className="muted" style={fromStyle}>
                     {gap.factId === null
                       ? t('fact_details.from_notes')
                       : t('fact_details.from_fact', { text: gap.from })}
@@ -80,7 +82,7 @@ export const DetailGaps = ({ gaps, leftOutCount, onLeaveOut, onBringBack }: Deta
               </li>
             ))}
           </ul>
-          <p style={noteStyle}>{t('fact_details.revise_hint')}</p>
+          <p className="muted" style={noteStyle}>{t('fact_details.revise_hint')}</p>
         </>
       )}
 

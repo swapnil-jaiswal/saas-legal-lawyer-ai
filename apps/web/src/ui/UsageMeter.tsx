@@ -6,6 +6,13 @@ import type { T } from '../contractNext';
 /** Never show a negative count: a counter can drift past its limit. */
 const atLeastZero = (value: number): number => (value > 0 ? value : 0);
 
+/** The bar never runs past its track, whatever the counter says. */
+const shareOfLimit = (used: number, limit: number): string => {
+  if (limit <= 0) return '0%';
+  const share = Math.min(100, Math.max(0, (used / limit) * 100));
+  return `${share}%`;
+};
+
 // One count, one whole sentence: Hindi needs a different noun for one than for many, so each count has two keys.
 const lineForDrafts = (t: T, used: number, limit: number, remaining: number): string =>
   t(used === 1 ? 'frame.usage.drafts_one' : 'frame.usage.drafts_many', {
@@ -50,8 +57,26 @@ export const UsageMeter: FC<UsageMeterProps> = ({ usage, loading, error }) => {
 
   return (
     <div className="usage-meter">
-      <p>{lineForDrafts(t, usage.drafts.used, usage.drafts.limit, usage.drafts.remaining)}</p>
-      <p>{lineForSummaryReview(t, usage.summaryReview.used, usage.summaryReview.limit)}</p>
+      <div className="usage-meter__item">
+        <p className="figures">{lineForDrafts(t, usage.drafts.used, usage.drafts.limit, usage.drafts.remaining)}</p>
+        <div className="usage-meter__track" aria-hidden="true" style={{ height: 6 }}>
+          <div
+            className="usage-meter__fill"
+            style={{ width: shareOfLimit(usage.drafts.used, usage.drafts.limit), height: '100%' }}
+          />
+        </div>
+      </div>
+      <div className="usage-meter__item">
+        <p className="figures">
+          {lineForSummaryReview(t, usage.summaryReview.used, usage.summaryReview.limit)}
+        </p>
+        <div className="usage-meter__track" aria-hidden="true" style={{ height: 6 }}>
+          <div
+            className="usage-meter__fill"
+            style={{ width: shareOfLimit(usage.summaryReview.used, usage.summaryReview.limit), height: '100%' }}
+          />
+        </div>
+      </div>
       {notices.length > 0 && <p role="alert">{notices.join(' ')}</p>}
     </div>
   );

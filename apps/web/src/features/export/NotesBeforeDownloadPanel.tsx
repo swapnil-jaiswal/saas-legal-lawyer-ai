@@ -25,15 +25,15 @@ const pageStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', mi
 
 const sectionStyle: CSSProperties = { ...pageStyle, marginBottom: 20 }
 
-const headingStyle: CSSProperties = { fontSize: 16, margin: '0 0 6px' }
+const headingStyle: CSSProperties = { fontSize: 18, margin: '0 0 6px' }
 
 const lineStyle: CSSProperties = { ...pageStyle, margin: '0 0 6px', overflowWrap: 'anywhere' }
 
 const listStyle: CSSProperties = { ...pageStyle, listStyle: 'none', margin: 0, padding: 0 }
 
-const itemStyle: CSSProperties = { ...pageStyle, padding: '6px 0', borderBottom: '1px solid currentColor' }
+const itemStyle: CSSProperties = { ...pageStyle, padding: '6px 0', borderBottom: '1px solid var(--line)' }
 
-const placeStyle: CSSProperties = { ...pageStyle, display: 'block', fontSize: 13, color: '#555', overflowWrap: 'anywhere' }
+const placeStyle: CSSProperties = { ...pageStyle, display: 'block', fontSize: 13, overflowWrap: 'anywhere' }
 
 /** A control is 44 px high whatever the text around it does, and it never sets a colour of its own. */
 const buttonStyle: CSSProperties = {
@@ -122,7 +122,7 @@ const NoteRow: FC<{ note: DownloadNote; t: T; onOpen: (note: DownloadNote) => vo
   onRestore?: (note: DownloadNote) => void }> = ({ note, t, onOpen, onLeave, onRestore }) => (
   <li style={itemStyle}>
     <span style={{ ...pageStyle, display: 'block', overflowWrap: 'anywhere' }}>{noteSentence(t, note)}</span>
-    <span style={placeStyle}>{notePlace(t, note)}</span>
+    <span className="muted" style={placeStyle}>{notePlace(t, note)}</span>
     <button type="button" className="btn-quiet" style={buttonStyle} onClick={() => { onOpen(note); }}>
       {t('notes_before_download.open')}
     </button>
@@ -151,8 +151,8 @@ export const NotesBeforeDownloadPanel: FC<NotesBeforeDownloadPanelProps> = ({ no
   const leftId = useId()
   if (notes.length === 0 && left.length === 0) return null
   return (
-    <section style={sectionStyle} aria-labelledby={headingId}>
-      <h3 style={headingStyle} id={headingId}>
+    <section className="card" style={{ ...sectionStyle, padding: 16 }} aria-labelledby={headingId}>
+      <h3 className="section-title" style={headingStyle} id={headingId}>
         {t('notes_before_download.heading')}
       </h3>
       <p style={lineStyle}>

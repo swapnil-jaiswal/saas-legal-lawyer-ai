@@ -12,7 +12,7 @@ const lineStyle: CSSProperties = {
   margin: '2px 0 0',
   fontSize: 14,
   lineHeight: '18px',
-  color: '#444',
+  color: 'var(--ink-soft)',
   overflowWrap: 'anywhere',
 };
 

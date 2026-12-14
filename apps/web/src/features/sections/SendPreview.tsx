@@ -7,25 +7,27 @@ import { CheckedTick, useChecked } from '../matter/CheckedTick';
 import { VisibleNameNotice, warningKeys, type HideNamePartProps } from '../matter/MaskPreview';
 import { textOfBody } from '../../drafting/bodyText';
 import { IkCreditMark } from '../authorities/IkNotice';
+import { Icon } from '../../ui/Icon';
 
 // The preview of one outgoing request: the exact masked body that "Confirm and send" sends, byte for byte.
 // Nothing leaves the browser before the advocate has seen this. When the matter changes the panel says the
 // preview is out of date and offers to make it again instead of sending a body that no longer describes the form.
 // A body that leaves a marked passage out says so in words, and a button that cannot be pressed says why.
 const boxStyle: CSSProperties = {
-  boxSizing: 'border-box', maxWidth: '100%', marginBottom: 16, padding: 12,
-  border: '1px solid #d0d0d0', borderRadius: 8,
+  boxSizing: 'border-box', maxWidth: '100%', marginBottom: 16, padding: 16,
 };
 
 const barStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 8 };
 
 const bodyStyle: CSSProperties = {
   margin: 0, padding: 8, maxHeight: 240, overflow: 'auto', maxWidth: '100%',
-  overflowWrap: 'anywhere', whiteSpace: 'pre-wrap', fontSize: 13, background: '#f6f6f6',
+  overflowWrap: 'anywhere', whiteSpace: 'pre-wrap', fontSize: 13, background: 'var(--neutral-bg)',
 };
 
-const warnStyle: CSSProperties = { margin: '0 0 8px', color: '#8a5a00' };
-const noteStyle: CSSProperties = { margin: '0 0 8px', color: '#6b4b00' };
+const warnStyle: CSSProperties = { margin: '0 0 8px', color: 'var(--warn)' };
+const noteStyle: CSSProperties = { margin: '0 0 8px', color: 'var(--warn)' };
+
+const actionStyle: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6 };
 
 // The catalogue line that says why one reason left passages out. The words are the area's own, in both languages,
 // so a preview read in Hindi says the same thing in Hindi.
@@ -117,6 +119,7 @@ export const SendPreview = ({ json, outOfDate, busy, busyReason, omitted, onConf
       role="region"
       aria-labelledby={headingId}
       tabIndex={-1}
+      className="card"
       style={boxStyle}
       onKeyDown={(event) => {
         if (event.key === 'Escape') {
@@ -125,12 +128,15 @@ export const SendPreview = ({ json, outOfDate, busy, busyReason, omitted, onConf
         }
       }}
     >
-      <h3 id={headingId} style={{ margin: '0 0 8px', fontSize: 16 }}>{t('sections.preview.heading')}</h3>
-      <p style={{ margin: '0 0 8px', fontSize: 13 }}>
+      <h3 id={headingId} className="section-title" style={{ margin: '0 0 8px', fontSize: 16, display: 'flex', alignItems: 'center', gap: 6 }}>
+        <Icon name="shield-check" size={18} />
+        {t('sections.preview.heading')}
+      </h3>
+      <p className="muted" style={{ margin: '0 0 8px', fontSize: 13 }}>
         {t('sections.preview.masked_note')}
       </p>
       {/* A Hindi draft asks the model for Hindi text. The advocate is told in plain words, before anything is sent. */}
-      {hindi ? <p style={{ margin: '0 0 8px', fontSize: 13 }}>{t('sections.preview.language_hi')}</p> : null}
+      {hindi ? <p className="muted" style={{ margin: '0 0 8px', fontSize: 13 }}>{t('sections.preview.language_hi')}</p> : null}
       {omittedWords !== null ? <p role="status" style={noteStyle}>{omittedWords}</p> : null}
       <VisibleNameNotice visibleParts={visibleParts} parties={parties} onHidePart={onHidePart} />
       {numbers.length === 0 ? null : (
@@ -148,7 +154,9 @@ export const SendPreview = ({ json, outOfDate, busy, busyReason, omitted, onConf
       <pre style={bodyStyle} tabIndex={0} aria-label={t('sections.preview.body')}>{json}</pre>
       {outOfDate ? null : <CheckedTick state={checked} t={t} />}
       <div style={barStyle}>
-        <button type="button" className="btn-primary" onClick={onConfirm} disabled={outOfDate || busy || checked.waits}>
+        <button type="button" className="btn-primary" style={actionStyle} onClick={onConfirm}
+          disabled={outOfDate || busy || checked.waits}>
+          <Icon name="check" size={18} />
           {t('sections.preview.confirm')}
         </button>
         {/* Only "Confirm and send" waits for a running call. Cancel always works, so a preview can be dismissed at

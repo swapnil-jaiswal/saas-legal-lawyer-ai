@@ -10,22 +10,28 @@ import { MAX_PAGE_SETS, MAX_SET_NAME } from '@arzi/core/pageFormat';
 import { copyPageSet, createPageSet, removePageSet, setDefaultPageSet, updatePageSet } from '@arzi/core/pageSets';
 import type { LibraryResult } from '@arzi/core/pageFormat';
 import type { PageSetsSettingsProps } from '../../contractPages';
+import { Icon } from '../../ui/Icon';
 import { PageValuesForm } from './PageValuesForm';
 
 const styles = {
-  panel: { boxSizing: 'border-box', maxWidth: '100%' },
-  heading: { margin: '0 0 12px', maxWidth: '100%', fontSize: 18, overflowWrap: 'anywhere' },
+  panel: { boxSizing: 'border-box', maxWidth: '100%', padding: 16 },
+  heading: {
+    display: 'inline-flex', alignItems: 'center', gap: 6,
+    margin: '0 0 12px', maxWidth: '100%', fontSize: 18, overflowWrap: 'anywhere',
+  },
   subheading: { margin: '0 0 8px', maxWidth: '100%', fontSize: 15, overflowWrap: 'anywhere' },
   row: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, margin: '0 0 10px', maxWidth: '100%' },
   label: { minWidth: 0, overflowWrap: 'anywhere' },
+  // One column for the names of the types, so the boxes beside them line up; on a phone the box drops under its name.
+  defaultLabel: { flex: '1 1 18rem', minWidth: 0, overflowWrap: 'anywhere' },
   input: { boxSizing: 'border-box', flex: '1 1 160px', minWidth: 0, maxWidth: '100%', padding: '4px 6px' },
-  select: { boxSizing: 'border-box', flex: '1 1 160px', minWidth: 0, maxWidth: '100%', padding: '4px 6px' },
+  select: { boxSizing: 'border-box', flex: '1 1 18rem', minWidth: 0, maxWidth: '100%', padding: '4px 6px' },
   actions: { display: 'flex', flexWrap: 'wrap', gap: 8, margin: '0 0 10px', maxWidth: '100%' },
   button: { maxWidth: '100%', overflowWrap: 'anywhere' },
-  card: { boxSizing: 'border-box', maxWidth: '100%', margin: '0 0 12px', padding: 12, border: '1px solid #ccc' },
+  card: { boxSizing: 'border-box', maxWidth: '100%', margin: '0 0 12px', padding: 12 },
   setName: { margin: '0 0 8px', maxWidth: '100%', fontSize: 15, overflowWrap: 'anywhere' },
-  note: { margin: '0 0 10px', maxWidth: '100%', color: '#444', overflowWrap: 'anywhere' },
-  alert: { margin: '0 0 12px', maxWidth: '100%', color: '#8a1c1c', overflowWrap: 'anywhere' },
+  note: { margin: '0 0 10px', maxWidth: '100%', overflowWrap: 'anywhere' },
+  alert: { margin: '0 0 12px', maxWidth: '100%', overflowWrap: 'anywhere' },
 } as const satisfies Record<string, CSSProperties>;
 
 /** The catalogue key of a refusal, and the number it names where its words name one. */
@@ -81,8 +87,11 @@ export const PageSetsSettings: FC<PageSetsSettingsProps> = ({
   };
 
   return (
-    <div style={styles.panel}>
-      <h2 style={styles.heading}>{t('pages_sets.heading')}</h2>
+    <div className="card" style={styles.panel}>
+      <h2 className="section-title" style={styles.heading}>
+        <Icon name="file-text" size={18} />
+        {t('pages_sets.heading')}
+      </h2>
 
       <div style={styles.row}>
         <label htmlFor={nameId} style={styles.label}>
@@ -101,19 +110,19 @@ export const PageSetsSettings: FC<PageSetsSettingsProps> = ({
       </div>
 
       {problem === null ? null : (
-        <p role="alert" style={styles.alert}>
+        <p role="alert" className="callout callout--danger" style={styles.alert}>
           {t(problemKey(problem), problemParams(problem))}
         </p>
       )}
 
-      {library.sets.length === 0 ? <p style={styles.note}>{t('pages_sets.none_yet')}</p> : null}
+      {library.sets.length === 0 ? <p className="muted" style={styles.note}>{t('pages_sets.none_yet')}</p> : null}
 
       {library.sets.map((set) => {
         const headingId = `${baseId}-set-${set.id}`;
         const renameId = `${baseId}-rename-${set.id}`;
         return (
-          <section key={set.id} aria-labelledby={headingId} style={styles.card}>
-            <h3 id={headingId} style={styles.setName}>
+          <section key={set.id} className="card" aria-labelledby={headingId} style={styles.card}>
+            <h3 id={headingId} className="section-title" style={styles.setName}>
               {set.name}
             </h3>
 
@@ -162,7 +171,7 @@ export const PageSetsSettings: FC<PageSetsSettingsProps> = ({
 
             {removingId === set.id ? (
               <div>
-                <p style={styles.note}>{t('pages_sets.remove_note')}</p>
+                <p className="muted" style={styles.note}>{t('pages_sets.remove_note')}</p>
                 <div style={styles.actions}>
                   <button type="button" style={styles.button} onClick={() => confirmRemove(set)}>
                     {t('pages_sets.remove_confirm')}
@@ -189,12 +198,12 @@ export const PageSetsSettings: FC<PageSetsSettingsProps> = ({
         );
       })}
 
-      <h3 style={styles.subheading}>{t('pages_sets.defaults_heading')}</h3>
+      <h3 className="section-title" style={styles.subheading}>{t('pages_sets.defaults_heading')}</h3>
       {docTypes.map((docType) => {
         const selectId = `${baseId}-default-${docType.id}`;
         return (
           <div key={docType.id} style={styles.row}>
-            <label htmlFor={selectId} style={styles.label}>
+            <label htmlFor={selectId} style={styles.defaultLabel}>
               {t('pages_sets.default_for', { doc_type: docType.title })}
             </label>
             <select

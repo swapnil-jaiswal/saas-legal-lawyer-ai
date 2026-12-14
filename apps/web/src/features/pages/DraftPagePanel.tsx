@@ -15,7 +15,7 @@ import type { DraftPagePanelProps } from '../../contractPages'
 import { PageValuesForm } from './PageValuesForm'
 
 const styles = {
-  box: { boxSizing: 'border-box', maxWidth: '100%' },
+  box: { boxSizing: 'border-box', maxWidth: '100%', padding: 16 },
   label: { display: 'block', fontSize: 13, marginBottom: 4 },
   select: { boxSizing: 'border-box', maxWidth: '100%', minHeight: 44, padding: '4px 8px', fontSize: 15 },
   line: { margin: '8px 0 0', maxWidth: '100%', overflowWrap: 'anywhere' },
@@ -94,7 +94,7 @@ export const DraftPagePanel: FC<DraftPagePanelProps> = ({ t, settings, library, 
   }
 
   return (
-    <div style={styles.box}>
+    <div className="card" style={styles.box}>
       <label htmlFor={selectId} style={styles.label}>
         {t('pages_draft.set')}
       </label>
@@ -126,7 +126,7 @@ export const DraftPagePanel: FC<DraftPagePanelProps> = ({ t, settings, library, 
           {t('pages_draft.take_new')}
         </button>
       ) : null}
-      <p style={styles.quiet}>{t('pages_draft.text_unchanged')}</p>
+      <p className="muted" style={styles.quiet}>{t('pages_draft.text_unchanged')}</p>
 
       <div style={styles.form}>
         <PageValuesForm

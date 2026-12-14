@@ -5,6 +5,7 @@ import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
 import type { SectionsScreenProps } from '../../contract';
 import { tabIndexOf, tabStop } from '../../app/tabKeys';
 import { useT } from '../../i18n/language';
+import { Icon } from '../../ui/Icon';
 import { SectionCard } from './SectionCard';
 
 /** One document tab: the document and the words the tab shows. */
@@ -29,9 +30,11 @@ const tabListStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8,
 
 const toolbarStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12 };
 
-const errorStyle: CSSProperties = { margin: '0 0 12px', color: '#a33', overflowWrap: 'anywhere' };
+const errorStyle: CSSProperties = { margin: '0 0 12px', color: 'var(--danger)', overflowWrap: 'anywhere' };
 
-const emptyStyle: CSSProperties = { margin: 0, fontSize: 13, color: '#666' };
+const emptyStyle: CSSProperties = { margin: 0, fontSize: 13 };
+
+const actionStyle: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6 };
 
 /**
  * The revision instruction, held by the workspace: one box per section, and what is typed in it outlives a change
@@ -139,18 +142,19 @@ export const SectionsScreen = ({
       </div>
 
       <div style={toolbarStyle}>
-        <button type="button" onClick={onAnalyzeContradictions} disabled={busy !== null}>
+        <button type="button" style={actionStyle} onClick={onAnalyzeContradictions} disabled={busy !== null}>
+          <Icon name="scale" size={18} />
           {t('sections.check_contradictions')}
         </button>
       </div>
 
       {error !== null ? (
-        <p role="alert" style={errorStyle}>
+        <p role="alert" className="callout callout--danger" style={errorStyle}>
           {error}
         </p>
       ) : null}
 
-      {shown.length === 0 ? <p style={emptyStyle}>{t('sections.no_sections')}</p> : null}
+      {shown.length === 0 ? <p className="muted" style={emptyStyle}>{t('sections.no_sections')}</p> : null}
 
       {/* One panel per document, so every document tab points at a panel and back. Only the shown document's cards
           are mounted, as before: a press on a tab changes which list is drawn, never what is held in it. */}
