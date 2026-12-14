@@ -213,27 +213,52 @@ const shadowOf = (text: string): Shadow => {
 };
 
 interface HiddenPattern { regex: RegExp; token: string }
-interface Matcher { regex: RegExp | null; byKey: Map<string, string>; hidden: HiddenPattern[] }
+interface AltAlias { token: string; ownWords: ReadonlySet<string> }
+interface Matcher {
+  regex: RegExp | null; byKey: Map<string, string>; hidden: HiddenPattern[];
+  alt: Map<string, AltAlias>;
+}
 
 // Longest first, so a full name is tried before a name that is part of it. A repeated name keeps its first token.
 // The words the advocate hid are kept apart: they are laid over the names, never mixed with them.
+// A second entry for one name (same original, another token) is an alias's own token: it stands for the alias where
+// the alias is not the party's own name, so unmask restores the alias and not the party.
 const buildMatcher = (map: MaskMap): Matcher => {
   const byKey = new Map<string, string>();
   const seen = new Set<string>();
   const patterns: { key: string; pattern: string; weight: number }[] = [];
   const hidden: (HiddenPattern & { key: string; weight: number })[] = [];
+  const altTokens = new Map<string, string>();
   for (const entry of map.entries) {
     const original = collapse(entry.original);
     if (original === '' || !TOKEN_EXACT.test(entry.token)) continue;
     const key = keyOf(original);
-    if (key === '' || seen.has(key)) continue;
+    if (key === '') continue;
+    if (seen.has(key)) {
+      if (entry.hidden !== true && byKey.has(key) && byKey.get(key) !== entry.token) altTokens.set(key, entry.token);
+      continue;
+    }
     seen.add(key);
     const words = matchForm(original).split(' ').filter((word) => word !== '');
     if (entry.hidden !== true) byKey.set(key, entry.token);
     if (words.length === 0) continue;
     const weight = words.length * 100_000 + key.length;
-    if (entry.hidden === true) hidden.push({ key, regex: new RegExp(namePattern(original), 'giu'), token: entry.token, weight });
-    else patterns.push({ key, pattern: namePattern(original), weight });
+    if (entry.hidden === true) {
+      hidden.push({ key, regex: new RegExp(namePattern(original), 'giu'), token: entry.token, weight });
+    } else patterns.push({ key, pattern: namePattern(original), weight });
+  }
+  // The party's own name words: every word of the non-hidden entries that share the alias's token.
+  const wordsByToken = new Map<string, Set<string>>();
+  for (const entry of map.entries) {
+    if (entry.hidden === true || !TOKEN_EXACT.test(entry.token)) continue;
+    const held = wordsByToken.get(entry.token) ?? new Set<string>();
+    for (const word of matchForm(collapse(entry.original)).split(' ').filter((w) => w !== '')) held.add(keyOf(word));
+    wordsByToken.set(entry.token, held);
+  }
+  const alt = new Map<string, AltAlias>();
+  for (const [key, token] of altTokens) {
+    const own = wordsByToken.get(byKey.get(key) ?? '') ?? new Set<string>();
+    alt.set(key, { token, ownWords: own });
   }
   const longestFirst = (x: { key: string; weight: number }, y: { key: string; weight: number }): number =>
     y.weight - x.weight || (x.key < y.key ? -1 : x.key > y.key ? 1 : 0);
@@ -241,23 +266,174 @@ const buildMatcher = (map: MaskMap): Matcher => {
   hidden.sort(longestFirst);
   const regex = patterns.length === 0 ? null
     : new RegExp(`(?:${patterns.map((p) => p.pattern).join('|')})(?:['’]s)?`, 'giu');
-  return { regex, byKey, hidden };
+  return { regex, byKey, hidden, alt };
 };
 
-interface Resolution { token: string; body: string; tail: string }
+interface Resolution { token: string; key: string; body: string; tail: string }
 
 // A possessive in capitals is still a possessive. If the whole match does not resolve (it cannot happen while every
 // pattern is built from a key), the longest leading part that does is masked instead, so no match is dropped.
 const resolveMatch = (raw: string, matcher: Matcher): Resolution | null => {
   const tail = POSSESSIVE_TAIL.test(raw) ? raw.slice(-2) : '';
   const body = tail === '' ? raw : raw.slice(0, -2);
-  const direct = matcher.byKey.get(keyOf(body));
-  if (direct !== undefined) return { token: direct, body, tail };
+  const whole = keyOf(body);
+  const direct = matcher.byKey.get(whole);
+  if (direct !== undefined) return { token: direct, key: whole, body, tail };
   for (let cut = body.length - 1; cut > 0; cut -= 1) {
-    const token = matcher.byKey.get(keyOf(body.slice(0, cut)));
-    if (token !== undefined) return { token, body: body.slice(0, cut), tail: body.slice(cut) + tail };
+    const key = keyOf(body.slice(0, cut));
+    const token = matcher.byKey.get(key);
+    if (token !== undefined) return { token, key, body: body.slice(0, cut), tail: body.slice(cut) + tail };
   }
   return null;
+};
+
+// What a word beside an alias says about the person it names: "Balmir Qoshelle", "Qoshelle, Balmir" or
+// "S/o balmir Qoshelle" is another name around the alias, so the alias keeps its own token and unmask gives the
+// words typed. Honorifics, relations, ordinary words and the party's own name words do not make the alias another
+// person's surname. In Devanagari a word after the alias is never taken as another name: it is a verb, a postposition
+// or an honorific as often as a name, and the second token must not land on it by chance.
+const HORIZONTAL = /[^\S\r\n\u2028\u2029]/u;
+const LINE_BREAK = /[\r\n\u2028\u2029]/u;
+const ZERO_WIDTH_SPACE = '\u200b';
+const isSpaceNotLine = (char: string): boolean => HORIZONTAL.test(char) || char === ZERO_WIDTH_SPACE;
+const CLOSING_WRAPPER = new Set(['"', "'", '\u2018', '\u2019', '\u201c', '\u201d', '\u02bc', ')', ']', '}']);
+const OPENING_WRAPPER = new Set(['"', "'", '\u2018', '\u2019', '\u201c', '\u201d', '`', '(', '[', '{']);
+const DEV_HONORIFICS = new Set(['श्री', 'श्रीमती', 'कु', 'सुश्री', 'स्व']);
+const DEV_RELATIONS = new Set(['पुत्र', 'पुत्री', 'पत्नी']);
+const DEV_COMMON = new Set(['ने', 'को', 'का', 'की', 'के', 'से', 'और', 'व',
+  'जी', 'द्वारा', 'एवं', 'तथा', 'या', 'अधिवक्ता', 'साहब', 'साहिब', 'बनाम', 'नामक', 'पर', 'में', 'तक', 'भी', 'ही',
+  'है', 'था', 'थी', 'थे', 'हैं', 'डॉ', 'मो',
+  'लेकिन', 'परन्तु', 'परंतु', 'किन्तु', 'किंतु', 'मगर', 'बल्कि', 'कि', 'जो', 'जिस', 'जिसे', 'जिसने', 'जिसमें', 'जिन', 'यह', 'वह', 'ये', 'वे',
+  'इस', 'उस', 'इन', 'उन', 'इसे', 'उसे', 'इसके', 'उसके', 'इसलिए', 'अतः', 'अत', 'क्योंकि', 'यदि', 'अगर', 'तो', 'जब', 'तब', 'अब', 'फिर',
+  'तभी', 'जहाँ', 'जहां', 'वहाँ', 'वहां', 'यहाँ', 'यहां', 'बाद', 'पहले', 'पूर्व', 'साथ', 'बिना', 'लिए', 'हेतु', 'अनुसार', 'विरुद्ध', 'पक्ष', 'ओर',
+  'स्वयं', 'केवल', 'न', 'नहीं', 'मात्र', 'उक्त', 'उपरोक्त', 'कथित', 'अन्य', 'सभी', 'दोनों', 'एक', 'दो', 'तीन', 'मेरे', 'मैं', 'मैंने', 'हम',
+  'आज', 'कल', 'दिनांक', 'तारीख', 'समय', 'कृपया', 'जैसे', 'कहा', 'बताया', 'हुआ', 'हुए', 'हुई', 'गया', 'गई', 'गए', 'रहा', 'रहे', 'रही', 'करके',
+  'होकर', 'याची', 'याचिकाकर्ता', 'याचीगण', 'प्रार्थी', 'प्रार्थिनी', 'वादी', 'वादिनी', 'प्रतिवादी', 'प्रतिवादीगण', 'विपक्षी', 'आवेदक', 'अनावेदक',
+  'अपीलार्थी', 'प्रत्यर्थी', 'अभियुक्त', 'परिवादी', 'शिकायतकर्ता', 'पीड़ित', 'पीड़िता', 'गवाह', 'साक्षी', 'मृतक', 'मृतका', 'आरोपी', 'अभिकथित',
+  'शपथकर्ता', 'शपथी', 'न्यायालय', 'न्यायमूर्ति', 'माननीय', 'विद्वान', 'पुलिस', 'थाना', 'ग्राम', 'गाँव', 'गांव', 'जिला', 'तहसील', 'निवासी', 'अध्यापक',
+  'शिक्षक', 'अधिकारी', 'लिपिक', 'प्रधान', 'सचिव', 'निदेशक', 'प्रबंधक', 'मालिक', 'किरायेदार', 'भवदीय', 'नाम',
+  'श्रीमान', 'वकील', 'चूँकि', 'चूंकि', 'तत्पश्चात', 'तत्पश्चात्', 'मुलज़िम', 'मुल्जिम', 'हलफ़नामा', 'हलफनामा', 'वरना', 'अन्यथा', 'पति', 'पिता', 'माता', 'माँ', 'भाई',
+  'बहन', 'दादा', 'चाचा', 'ससुर', 'सास', 'बेटा', 'बेटी', 'अभियोजन', 'पश्चात', 'पश्चात्', 'तदुपरान्त', 'तदुपरांत', 'इसी', 'उसी', 'यही', 'वही', 'क्या', 'कब'].map((word) => word.normalize('NFC')));
+const RELATION_MARKS = new Set(['s', 'o', 'd', 'w', 'c', 'r', 'son', 'daughter', 'wife', 'husband', 'widow',
+  'through', 'mother', 'father', 'brother', 'sister']);
+const otherNameWord = (word: string, ownWords: ReadonlySet<string>,
+  beside: { afterRelation?: () => boolean; afterAlias?: boolean } = {}): boolean => {
+  const normal = word.normalize('NFC');
+  if (DEVANAGARI.test(normal)) {
+    if (beside.afterAlias === true) return false;
+    return !DEV_HONORIFICS.has(normal) && !DEV_RELATIONS.has(normal) && !DEV_COMMON.has(normal)
+      && !ownWords.has(normal.toLowerCase());
+  }
+  const key = normal.toLowerCase();
+  if (ownWords.has(key)) return false;
+  if (!/^\p{Lu}/u.test(normal) && beside.afterRelation?.() !== true) return false;
+  return !NAME_TITLES.has(key) && !HONORIFICS.has(key) && !RELATION_MARKS.has(key) && !isCommonWord(key)
+    && !NO_NAME_BESIDE.has(key);
+};
+// Words that stand before a person in a paper with a capital letter and name nobody: a role, an opening word of a
+// sentence, or any word of a line in capitals.
+const NO_NAME_BESIDE = new Set(['plaintiff', 'plaintiffs', 'defendant', 'defendants', 'appellant', 'appellants', 'accused',
+  'complainant', 'complainants', 'informant', 'deponent', 'deceased', 'witness', 'tenant', 'landlord', 'owner', 'driver',
+  'buyer', 'seller', 'employee', 'employer', 'client', 'applicants', 'opponent', 'proforma', 'claimant', 'victim',
+  'prosecutrix', 'said', 'one', 'namely', 'later', 'now', 'today', 'thereafter', 'thereupon', 'therefore', 'however',
+  'moreover', 'further', 'furthermore', 'because', 'since', 'while', 'though', 'although', 'until', 'unless', 'once',
+  'again', 'even', 'just', 'still', 'yet', 'next', 'first', 'second', 'finally', 'accordingly', 'hence', 'consequently',
+  'meanwhile', 'subsequently', 'earlier', 'where', 'whereas', 'wherein', 'why', 'how', 'what', 'did', 'let', 'like',
+  'unlike', 'without', 'within', 'towards', 'behind', 'beside', 'near', 'via', 'signed', 'paid', 'told', 'gave', 'met',
+  'called', 'sent', 'asked', 'informed', 'served', 'filed', 'dear', 'respected', 'sir', 'madam', 'yours', 'faithfully',
+  'sincerely', 'sh', 'shree', 'km', 'kumari', 'thus', 'deposed', 'stated', 'submitted', 'replied', 'responded', 'heard',
+  'admitted', 'denied', 'alleged', 'otherwise', 'name', 'signature', 'through', 'between', 'of']);
+// The given name may be an initial or a short form ("B. Qoshelle", "B.K. Qoshelle", "Mohd. Qoshelle"), may be wrapped
+// in quotes or brackets, may stand in small letters directly after a relation mark ("S/o balmir Qoshelle") and may end
+// the line above, as in text copied out of a PDF. An empty line, or a longer word with a full stop, ends what was said
+// before. The window is at most 80 characters, so a long text costs the same as a short one at every hit.
+const BEFORE_WINDOW = 80;
+const LETTER_OR_MARK = /[\p{L}\p{M}]/u;
+const RELATION_BEFORE = /(?:[sdwhcr]\.?\s*\/\s*o\.?|(?:son|daughter|wife|husband|widow)\s+of|(?:पुत्र|पुत्री|पत्नी))(?:\s*\(?(?:late|shri|sri|sh|smt|mr|mrs)(?:\.\)?|\)|(?=\s)))*\s*["'\u2018\u2019\u201c\u201d([{,:\-.\s\u200b]*$/iu;
+const wordBeforeAlias = (text: string, at: number): { word: string; afterRelation: () => boolean } | null => {
+  const floor = Math.max(0, at - BEFORE_WINDOW);
+  let i = at;
+  let breaks = 0;
+  let hadGap = false;
+  while (i > floor) {
+    const char = text[i - 1] as string;
+    if (isSpaceNotLine(char)) { i -= 1; hadGap = true; continue; }
+    if (char === '\n' && i - 2 >= floor && text[i - 2] === '\r') {
+      if (breaks >= 1) return null;
+      breaks += 1; i -= 2; hadGap = true; continue;
+    }
+    if (LINE_BREAK.test(char)) {
+      if (breaks >= 1) return null;
+      breaks += 1; i -= 1; hadGap = true; continue;
+    }
+    break;
+  }
+  let hadWrapper = false;
+  for (;;) {
+    if (i <= floor) break;
+    const char = text[i - 1] as string;
+    if (CLOSING_WRAPPER.has(char)) { i -= 1; hadWrapper = true; continue; }
+    if (hadWrapper && isSpaceNotLine(char)) { i -= 1; continue; }
+    break;
+  }
+  let dots = 0;
+  while (i > floor && text[i - 1] === '.') { i -= 1; dots += 1; }
+  let wordStart = i;
+  while (wordStart > floor && LETTER_OR_MARK.test(text[wordStart - 1] as string)) wordStart -= 1;
+  if (wordStart === i) return null;
+  const word = text.slice(wordStart, i);
+  if (dots > 1 || (dots === 1 && Array.from(word).length > 4)) return null;
+  // A word cut by the left edge of the window is not a whole word.
+  if (wordStart === floor && floor > 0 && LETTER_OR_MARK.test(text[floor - 1] as string)) return null;
+  if (!hadGap && !hadWrapper && dots === 0) return null;
+  const afterRelation = (): boolean => {
+    const beforeWord = text.slice(Math.max(0, wordStart - 40), wordStart);
+    if (RELATION_BEFORE.test(beforeWord)) return true;
+    const withoutInitials = beforeWord.replace(/(?:[\p{L}\p{M}]{1,4}\.\s*)+$/u, '');
+    return withoutInitials !== beforeWord && RELATION_BEFORE.test(withoutInitials);
+  };
+  return { word, afterRelation };
+};
+const wordAfterAlias = (text: string, end: number): string | null => {
+  const limit = Math.min(text.length, end + BEFORE_WINDOW);
+  let i = end;
+  let breaks = 0;
+  const skipGap = (): boolean => {
+    while (i < limit) {
+      const char = text[i] as string;
+      if (isSpaceNotLine(char)) { i += 1; continue; }
+      if (char === '\r' && i + 1 < limit && text[i + 1] === '\n') {
+        if (breaks >= 1) return false;
+        breaks += 1; i += 2; continue;
+      }
+      if (LINE_BREAK.test(char)) {
+        if (breaks >= 1) return false;
+        breaks += 1; i += 1; continue;
+      }
+      break;
+    }
+    return true;
+  };
+  if (!skipGap()) return null;
+  // The surname may stand first, and then with a comma ("Qoshelle, Balmir"). Without one the next word is a verb or a
+  // heading as often as a name ("Qoshelle Deposed", "QOSHELLE STATES"), and the alias means the party.
+  if (i >= limit || text[i] !== ',') return null;
+  i += 1;
+  if (!skipGap()) return null;
+  if (i < limit && OPENING_WRAPPER.has(text[i] as string)) {
+    i += 1;
+    while (i < limit && isSpaceNotLine(text[i] as string)) i += 1;
+  }
+  const word = /^([\p{L}\p{M}]+)/u.exec(text.slice(i, limit))?.[1];
+  if (word === undefined) return null;
+  if (i + word.length === limit && limit < text.length && /[\p{L}\p{M}]/u.test(text[limit] as string)) return null;
+  return word;
+};
+const aliasStandsByAnotherName = (text: string, from: number, to: number, ownWords: ReadonlySet<string>): boolean => {
+  const before = wordBeforeAlias(text, from);
+  if (before !== null && otherNameWord(before.word, ownWords, { afterRelation: before.afterRelation })) return true;
+  const after = wordAfterAlias(text, to);
+  return after !== null && otherNameWord(after, ownWords, { afterAlias: true });
 };
 
 // The possessive of a masked name stays outside the token: "Ram Kumar's" becomes "[[PARTY_1]]'s".
@@ -267,15 +443,35 @@ const resolveMatch = (raw: string, matcher: Matcher): Resolution | null => {
 // Hiding a word only ever hides more. A hidden word is laid over the text after the names: it takes a place that holds
 // no name, or holds each name whole ("Mirel Tandakar House"). Where it would cut a name in two, the name keeps its own
 // token and the hidden word gives way there, so no part of a name is read because a word beside it was hidden.
-const replaceNames = (text: string, matcher: Matcher): { masked: string; spans: { start: number; end: number; token: string }[] } => {
+const replaceNames = (text: string, matcher: Matcher,
+  around?: { before: string; after: string }): { masked: string; spans: { start: number; end: number; token: string }[] } => {
   if ((matcher.regex === null && matcher.hidden.length === 0) || text === '') return { masked: text, spans: [] };
   const shadow = shadowOf(text);
+  // A page seam is one line break to the alias rule: the word on the page before or after says who the alias stands
+  // beside, while the matches themselves stay inside this text.
+  const beside = around === undefined ? null : { shift: around.before.length + 1,
+    text: `${around.before}\n${shadow.text}\n${around.after}` };
+  // A text can be masked twice (an extraction masks the paste and then the request). What stands inside a token is no
+  // text of the advocate, so a short name such as "3" never breaks the token "[[PARTY_3]]".
+  const tokens = shadow.text.includes(TOKEN_PREFIX) ? new Uint8Array(shadow.text.length) : null;
+  if (tokens !== null) {
+    for (const match of shadow.text.matchAll(TOKEN_REFERENCE)) tokens.fill(1, match.index ?? 0, (match.index ?? 0) + match[0].length);
+  }
+  const insideToken = (from: number, to: number): boolean => tokens !== null && (tokens[from] === 1 || tokens[to - 1] === 1);
   let matches: { from: number; to: number; token: string }[] = [];   // offsets into the shadow, without a possessive
   if (matcher.regex !== null) {
     for (const match of shadow.text.matchAll(new RegExp(matcher.regex.source, matcher.regex.flags))) {
       const at = match.index ?? 0;
       const found = resolveMatch(match[0], matcher);
-      if (found !== null) matches.push({ from: at, to: at + found.body.length, token: found.token });
+      if (found === null) continue;
+      const to = at + found.body.length;
+      if (insideToken(at, to)) continue;
+      const alternative = matcher.alt.get(found.key);
+      const token = alternative !== undefined
+        && aliasStandsByAnotherName(beside === null ? shadow.text : beside.text,
+          beside === null ? at : beside.shift + at, beside === null ? to : beside.shift + to, alternative.ownWords)
+        ? alternative.token : found.token;
+      matches.push({ from: at, to, token });
     }
   }
   const laid: { from: number; to: number; token: string }[] = [];
@@ -283,6 +479,7 @@ const replaceNames = (text: string, matcher: Matcher): { masked: string; spans: 
     for (const match of shadow.text.matchAll(new RegExp(regex.source, regex.flags))) {
       const from = match.index ?? 0;
       const to = from + match[0].length;
+      if (insideToken(from, to)) continue;
       const meets = (other: { from: number; to: number }): boolean => other.from < to && from < other.to;
       if (laid.some(meets) || matches.some((name) => meets(name) && (name.from < from || name.to > to))) continue;
       laid.push({ from, to, token });
@@ -328,6 +525,14 @@ export function mask(text: string, map: MaskMap): string {
   return replaceNames(text, buildMatcher(map)).masked;
 }
 
+/** mask() for a text that sits between two others, as a page between its neighbours: the words beside an alias on
+ *  the page before or after decide which token the alias takes, while only this text is masked. */
+export function maskWithContext(text: string, map: MaskMap, before: string, after: string): string;
+export function maskWithContext(text: string, map: MaskMap, before: string, after: string): string {
+  if (text === '') return text;
+  return replaceNames(text, buildMatcher(map), { before, after }).masked;
+}
+
 export function unmask(text: string, map: MaskMap): string;
 export function unmask(text: string, map: MaskMap): string {
   if (text === '') return text;
@@ -342,6 +547,25 @@ export function unmask(text: string, map: MaskMap): string {
 
 export function findUnmasked(text: string, map: MaskMap): string[];
 export function findUnmasked(text: string, map: MaskMap): string[] {
+  return findIn(withPartyTokens(text, map), map);
+}
+
+/** The text with an alias's own token put back to the token of its party. The guard reads the number of a token as it
+ *  reads any number, so a second token must not stand where the first one would: "[[PARTY_3]], Zephrox" is no "3 Zephrox". */
+const withPartyTokens = (text: string, map: MaskMap): string => {
+  const first = new Map<string, string>();
+  const second = new Map<string, string>();
+  for (const entry of map.entries) {
+    if (entry.hidden === true) continue;
+    const key = keyOf(entry.original);
+    const held = first.get(key);
+    if (held === undefined) first.set(key, entry.token);
+    else if (held !== entry.token) second.set(entry.token, held);
+  }
+  return second.size === 0 ? text : text.replace(TOKEN_REFERENCE, (token) => second.get(token) ?? token);
+};
+
+const findIn = (text: string, map: MaskMap): string[] => {
   const hits = namesIn(text, map);
   for (const original of [...besideHidden(text, map), ...brokenHidden(text, map)]) {
     if (!hits.includes(original)) hits.push(original);
@@ -561,7 +785,8 @@ export const namesOnly = (text: string, map: MaskMap): boolean => {
 // The possessive 's stays outside the token; unmask restores the first entry for each token.
 // n = 1.. over the parties the advocate registered, in register order; aliases share the token; blank names and aliases
 // are skipped. A relative named inside an entry ("s/o", "w/o") follows after the last party with a number of their own,
-// and a hidden word (hiddenWords.ts) comes after every one of them, masked whole.
+// and a hidden word (hiddenWords.ts) comes after every one of them, masked whole. An alias that is part of its party's
+// main name takes its second token last.
 // The same map feeds maskDeep and the last guard (findUnmasked); the guard is the stronger of the two, so what the
 // masker cannot reach is still refused.
 const TITLE = '(?:the|shri|sri|shree|smt|shrimati|srimati|km|kumari|mr|mrs|ms|miss|dr|prof|late|master|adv|justice|\u0936\u094d\u0930\u0940|\u0936\u094d\u0930\u0940\u092e\u0924\u0940|\u0938\u094d\u0935|\u0921\u0949|\u0915\u0941\u092e\u093e\u0930\u0940)';
@@ -655,9 +880,9 @@ const addressesIn = (typed: string): string[] =>
 export function buildMaskMapFromParties(parties: Pick<Party, 'id' | 'name' | 'aliases' | 'order' | 'hidden'>[]): MaskMap;
 export function buildMaskMapFromParties(parties: Pick<Party, 'id' | 'name' | 'aliases' | 'order' | 'hidden'>[]): MaskMap {
   // The parties the advocate registered come first, in register order, then the relatives named inside their entries,
-  // then the hidden words, in the order they were hidden, whatever order number one is stored with. A hidden word
-  // therefore takes a number past every party and every relative, so hiding a word never moves a real party's token:
-  // the numbers the model reads stay the same.
+  // then the hidden words, in the order they were hidden, whatever order number one is stored with, and last the
+  // aliases that are a proper part of a party's main name. A hidden word therefore takes a number past every party and
+  // every relative, so hiding a word never moves a real party's token: the numbers the model reads stay the same.
   const ordered = parties.slice().sort((a, b) => (a.hidden === true ? 1 : 0) - (b.hidden === true ? 1 : 0) || a.order - b.order);
   const real = ordered.filter((party) => party.hidden !== true);
   const entries: MaskEntry[] = [];
@@ -674,8 +899,9 @@ export function buildMaskMapFromParties(parties: Pick<Party, 'id' | 'name' | 'al
   // The main name of every party comes first: unmask puts back the first entry of a token, and another name worked out
   // from one party's field never takes the name of another party.
   // Two parties with one main name ("Union of India through ...") stay apart where the text gives the whole field.
+  const mainOf = (party: Pick<Party, 'name'>): string => ownNamesIn(party.name ?? '')[0] ?? party.name ?? '';
   real.forEach((party, index) => {
-    if (!add(ownNamesIn(party.name ?? '')[0] ?? '', tokenFor(index + 1))) add(party.name ?? '', tokenFor(index + 1));
+    if (!add(mainOf(party), tokenFor(index + 1))) add(party.name ?? '', tokenFor(index + 1));
   });
   real.forEach((party, index) => { for (const raw of typedOf(party).flatMap(ownNamesIn)) add(raw, tokenFor(index + 1)); });
   // A relative who is no party gets a number of their own after the parties, so they stay hidden and stay themselves.
@@ -685,7 +911,7 @@ export function buildMaskMapFromParties(parties: Pick<Party, 'id' | 'name' | 'al
     if (add(raw, tokenFor(next))) next += 1;
   }
   // A hidden word is masked whole, word for word as the advocate hid it, and never split into the names it holds: its
-  // number comes after every party and every relative, so no other token of the map moves.
+  // number comes after every party and every relative, so hiding a word never moves the token of a person.
   for (const party of ordered) {
     if (party.hidden !== true) continue;
     for (const raw of typedOf(party)) {
@@ -694,6 +920,26 @@ export function buildMaskMapFromParties(parties: Pick<Party, 'id' | 'name' | 'al
       next += 1;
     }
   }
+  // An alias that is a proper part of the words of its party's main name gets a second entry of its own, numbered
+  // after every party, relative and hidden word, so no other token of the map moves: where it stands beside another
+  // name mask() uses this token, so unmask restores the alias as registered and never the party's main name onto
+  // somebody else's surname.
+  const mainKeys = real.map((party) => keyOf(mainOf(party)).split(' ').filter((word) => word !== ''));
+  const altKeys = new Set<string>();
+  real.forEach((party, index) => {
+    const own = mainKeys[index] ?? [];
+    for (const raw of (party.aliases ?? []).map((alias) => alias ?? '').flatMap(ownNamesIn)) {
+      const key = keyOf(raw);
+      if (key === '' || altKeys.has(key) || own.length === 0) continue;
+      const aliasWords = key.split(' ');
+      if (aliasWords.length >= own.length || !aliasWords.every((word) => own.includes(word))) continue;
+      const normal = entries.find((entry) => entry.hidden !== true && keyOf(entry.original) === key);
+      if (normal === undefined || normal.token !== tokenFor(index + 1)) continue;
+      altKeys.add(key);
+      entries.push({ original: normal.original, token: tokenFor(next) });
+      next += 1;
+    }
+  });
   return { entries };
 }
 

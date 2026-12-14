@@ -58,7 +58,7 @@ const maskPieces = (masked: string): { token: string | null; text: string }[] =>
  * quotation is left out instead of pointing at the wrong words.
  */
 const nameEnd = (pasted: string, from: number, token: string, after: string,
-  masks: (text: string) => string): number | null => {
+  masks: (text: string, token: string) => boolean): number | null => {
   const ends: number[] = [];
   if (after === '') {
     // Nothing follows the token: the name runs to the end, or up to the next token.
@@ -74,7 +74,7 @@ const nameEnd = (pasted: string, from: number, token: string, after: string,
     }
   }
   for (const end of ends) {
-    if (end > from && masks(pasted.slice(from, end)) === token) return end;
+    if (end > from && masks(pasted.slice(from, end), token)) return end;
   }
   return null;
 };
@@ -83,7 +83,7 @@ const nameEnd = (pasted: string, from: number, token: string, after: string,
  * Where every point of the masked text sits in the advocate's paste, or null where a token's name could not be
  * placed. Nothing after an unplaced token is placed either, so a span that crosses it is never quoted.
  */
-const pasteOffsets = (pasted: string, masked: string, masks: (text: string) => string): (number | null)[] => {
+const pasteOffsets = (pasted: string, masked: string, masks: (text: string, token: string) => boolean): (number | null)[] => {
   const offsets: (number | null)[] = new Array<number | null>(masked.length + 1).fill(null);
   const pieces = maskPieces(masked);
   let at = 0;   // point in the masked text
@@ -208,8 +208,12 @@ export const runExtract: RunExtract = async ({ matterId, matter }, deps) => {
 
   // The offsets are worked out once, and only when something grounded carries a quotation to place.
   let offsets: readonly (number | null)[] | null = null;
+  // A short name can have a token of its own beside another person's name ("S/o Balmir Qoshelle"). Read alone it is the
+  // party's, so the words are also read against that one token.
+  const standsFor = (text: string, token: string): boolean => core.maskDeep(text, map) === token
+    || core.maskDeep(text, { entries: map.entries.filter((entry) => entry.token === token) }) === token;
   const offsetsOf = (): readonly (number | null)[] =>
-    (offsets ??= pasteOffsets(pasted, maskedText, (text) => core.maskDeep(text, map)));
+    (offsets ??= pasteOffsets(pasted, maskedText, standsFor));
   const quotation = (quote: string): string | null => quotationOf(maskedText, pasted, quote, offsetsOf());
 
   return {
