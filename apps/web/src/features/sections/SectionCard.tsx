@@ -59,7 +59,7 @@ const paragraphStyle: CSSProperties = { marginBottom: 12, minWidth: 0, maxWidth:
 // The paragraph number sits in a narrow left margin beside its text, as on a filed petition.
 const paragraphTextStyle: CSSProperties = {
   display: 'grid',
-  gridTemplateColumns: '3ch minmax(0, 1fr)',
+  gridTemplateColumns: 'minmax(3ch, max-content) minmax(0, 1fr)',
   columnGap: 12,
   alignItems: 'baseline',
   minWidth: 0,

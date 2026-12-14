@@ -2,7 +2,8 @@
  * The look every screen shares: fonts, figures, Hindi line height and a small set of classes. The colours themselves are
  * the tokens on :root in app/global.css.
  *
- * This file loads before global.css, so it uses classes and never restyles an element that file styles. Sizes that a test
+ * This file loads before global.css, so a rule there wins a tie. It uses classes, and the colour
+ * of a link is the one element rule. Sizes that a test
  * or a phone layout depends on stay inline on the element. Nothing here hides a control.
  */
 
@@ -25,7 +26,7 @@
   font-style: normal;
   font-display: swap;
   size-adjust: 108%;
-  unicode-range: U+0900-097F, U+1CD0-1CF9, U+200C-200D, U+25CC, U+A830-A839, U+A8E0-A8FF;
+  unicode-range: U+0900-097F, U+1CD0-1CF9, U+200C-200D, U+25CC, U+20B9, U+A830-A839, U+A8E0-A8FF;
 }
 
 @font-face {
@@ -131,6 +132,20 @@ a {
   font-family: var(--font-serif);
   font-weight: 600;
   color: var(--accent);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+
+.title-link:hover {
+  text-decoration-thickness: 2px;
+}
+
+/* A tick box beside fields with a label above them stands level with the boxes, also when a field has a note under it. */
+@media (min-width: 640px) {
+  .check-cell {
+    margin-top: 30px;
+  }
 }
 
 .muted {
@@ -315,12 +330,6 @@ a {
 
 /* On paper: the list itself, in ink on white, without the parts that only work on a screen. The first-draft note stays. */
 @media print {
-  .app-layout__header,
-  .app-layout__nav,
-  .app-layout__banner {
-    display: none;
-  }
-
   .card,
   .row-list,
   .sheet {

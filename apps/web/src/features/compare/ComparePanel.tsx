@@ -249,7 +249,7 @@ export const ComparePanel = ({
           </fieldset>
 
           {taken ? <p role="status" className="muted" style={noteStyle}>{word(t, 'compare.taken')}</p> : null}
-          {copyError ? <p role="alert" className="callout callout--danger" style={noteStyle}>{word(t, 'compare.load_failed')}</p> : null}
+          {copyError ? <p className="callout callout--danger" style={noteStyle}>{word(t, 'compare.load_failed')}</p> : null}
           {!copyError && copies !== null && copies.length === 0
             ? <p className="muted" style={noteStyle}>{word(t, 'compare.no_copies')}</p>
             : null}

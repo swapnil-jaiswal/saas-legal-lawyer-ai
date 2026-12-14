@@ -16,7 +16,7 @@ import { Icon } from '../../ui/Icon';
 
 // The paragraph number sits in a narrow left margin beside its text, as on a filed petition.
 const textRowStyle: CSSProperties = {
-  display: 'grid', gridTemplateColumns: '3ch minmax(0, 1fr)', columnGap: 12, alignItems: 'baseline', minWidth: 0,
+  display: 'grid', gridTemplateColumns: 'minmax(3ch, max-content) minmax(0, 1fr)', columnGap: 12, alignItems: 'baseline', minWidth: 0,
 };
 
 const textRowNoLabelStyle: CSSProperties = { ...textRowStyle, gridTemplateColumns: 'minmax(0, 1fr)' };

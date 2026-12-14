@@ -33,7 +33,7 @@ const labelStyle: CSSProperties = {
 
 // The urgent row is a target in its own right: a 24 px box on a row at least 32 px tall, and a label that covers the
 // row, so a thumb that lands beside the word still marks the draft.
-const checkRowStyle: CSSProperties = { ...fieldStyle, display: 'flex', alignItems: 'stretch', gap: 8, minHeight: 32, alignSelf: 'end' };
+const checkRowStyle: CSSProperties = { ...fieldStyle, display: 'flex', alignItems: 'stretch', gap: 8, minHeight: 32 };
 const checkBoxStyle: CSSProperties = { boxSizing: 'border-box', flex: '0 0 auto', width: 24, height: 24, margin: 0 };
 const checkLabelStyle: CSSProperties = { ...labelStyle, display: 'flex', alignItems: 'center', minHeight: 24,
   marginBottom: 0, padding: '4px 0', cursor: 'pointer' };
@@ -143,7 +143,7 @@ const DraftRow = ({
         <DateWords id={dueId} value={draft.dueDate ?? ''} />
       </div>
 
-      <div style={checkRowStyle}>
+      <div className="check-cell" style={checkRowStyle}>
         <input
           id={`${fieldId}-urgent`}
           type="checkbox"

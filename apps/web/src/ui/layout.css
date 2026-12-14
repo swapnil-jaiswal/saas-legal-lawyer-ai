@@ -244,3 +244,13 @@
     padding: 24px;
   }
 }
+
+/* Last in the file, so it wins over the rules above. The words of the banner stay on paper, because they may say that a
+   save failed; its buttons do not. */
+@media print {
+  .app-layout .app-layout__header,
+  .app-layout .app-layout__nav,
+  .app-layout .app-layout__banner button {
+    display: none;
+  }
+}

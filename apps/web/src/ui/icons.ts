@@ -1,5 +1,5 @@
 /**
- * The icon shapes the app uses, copied from Lucide 1.91.0 (ISC licence, see lucide-LICENSE.txt beside this file). Only the ones in
+ * The icon shapes the app uses, copied from Lucide 1.91.0 (ISC licence, see public/lucide-LICENSE.txt). Only the ones in
  * use are here, so nothing is fetched and no icon font is loaded.
  */
 export type IconShape = readonly [tag: string, attrs: Readonly<Record<string, string>>];
