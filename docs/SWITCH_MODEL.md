@@ -52,3 +52,7 @@ call reached the provider.
 
 Delete the `MODELS_JSON` line and deploy again. `MODEL_CONFIG_JSON` then works exactly as before. The new key can
 stay: an unused key costs nothing and can be removed later in the provider's console.
+
+## Before another company's model is used
+
+The privacy page (`apps/web/public/privacy.html`) names the company that receives the text. Change that sentence and release the site first, then change `MODELS_JSON`.

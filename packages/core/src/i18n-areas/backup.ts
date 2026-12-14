@@ -132,4 +132,66 @@ export const backupWords: UiCatalogue = {
     en: 'Sign in did not finish. Please try again.',
     hi: 'साइन इन पूरा नहीं हुआ। कृपया फिर कोशिश करें।',
   },
+
+  // One sign-in: the site's own buttons and the notices a return from Google can leave.
+  'backup.sign_in_continue_google': { en: 'Continue with Google', hi: 'Google के साथ जारी रखें' },
+  'backup.sign_in_drive_only_own': {
+    en: 'Arzi can see and save only its own files in your Google Drive.',
+    hi: 'Arzi आपके Google Drive में केवल अपनी ही फ़ाइलें देख और सहेज सकता है।',
+  },
+  'backup.sign_in_device_only': { en: 'Save on this device only', hi: 'केवल इसी डिवाइस पर सहेजें' },
+  'backup.sign_in_use_another_account': {
+    en: 'Use another Google account',
+    hi: 'कोई दूसरा Google खाता इस्तेमाल करें',
+  },
+  'backup.page_about': { en: 'About Arzi', hi: 'Arzi के बारे में' },
+  'backup.page_privacy': { en: 'Privacy policy', hi: 'गोपनीयता नीति' },
+  'backup.sign_in_try_again': { en: 'Try again', hi: 'फिर कोशिश करें' },
+  'backup.sign_in_notice_refused': {
+    en: 'Google did not finish the sign-in. Try again.',
+    hi: 'Google ने साइन इन पूरा नहीं किया। फिर कोशिश करें।',
+  },
+  'backup.sign_in_notice_mismatch': {
+    en: 'That sign-in was too old or did not start here. Try again.',
+    hi: 'वह साइन इन बहुत पुराना था या यहाँ से शुरू नहीं हुआ था। फिर कोशिश करें।',
+  },
+  'backup.sign_in_notice_unavailable': {
+    en: 'The sign-in service could not be reached. Try again in a minute.',
+    hi: 'साइन इन सेवा तक पहुँचा नहीं जा सका। एक मिनट में फिर कोशिश करें।',
+  },
+  'backup.sign_in_notice_storage_blocked': {
+    en: "Your browser is blocking storage for this site, so Google's answer could not be matched. Allow site data for Arzi or leave private browsing, then try again.",
+    hi: 'आपका ब्राउज़र इस साइट के लिए भंडारण रोक रहा है, इसलिए Google का उत्तर मिलान नहीं हो सका। Arzi के लिए साइट डेटा की अनुमति दें या निजी ब्राउज़िंग छोड़ें, फिर कोशिश करें।',
+  },
+
+  // Disconnect Google Drive in the settings page: the question stays in the page, never a browser dialog.
+  'backup.disconnect_drive': { en: 'Disconnect Google Drive', hi: 'Google Drive डिस्कनेक्ट करें' },
+  'backup.disconnect_confirm': {
+    en: 'Arzi will stop saving to your Google Drive on every device, and Google will ask you to sign in again on each device. Drafts on this device stay here.',
+    hi: 'Arzi हर डिवाइस पर आपके Google Drive में सहेजना बंद कर देगा, और Google हर डिवाइस पर आपसे फिर से साइन इन करने को कहेगा। इस डिवाइस के मसौदे यहीं रहेंगे।',
+  },
+  'backup.disconnect_button': { en: 'Disconnect', hi: 'डिस्कनेक्ट करें' },
+  'backup.disconnect_keep': { en: 'Keep it', hi: 'रहने दें' },
+  'backup.disconnect_working': { en: 'Disconnecting…', hi: 'डिस्कनेक्ट हो रहा है…' },
+  'backup.disconnect_done': { en: 'Google Drive is disconnected.', hi: 'Google Drive डिस्कनेक्ट हो गया।' },
+  'backup.disconnect_failed': {
+    en: 'Google Drive could not be disconnected. Try again.',
+    hi: 'Google Drive डिस्कनेक्ट नहीं हो सका। फिर कोशिश करें।',
+  },
+  // The same control for a session that chose "Save on this device only": it says Google and never Drive.
+  'backup.disconnect_google': { en: 'Disconnect Google', hi: 'Google डिस्कनेक्ट करें' },
+  'backup.disconnect_confirm_google': {
+    en: 'Arzi will stop using your Google account on every device, and Google will ask you to sign in again on each device. Drafts on this device stay here.',
+    hi: 'Arzi हर डिवाइस पर आपका Google खाता इस्तेमाल करना बंद कर देगा, और Google हर डिवाइस पर आपसे फिर से साइन इन करने को कहेगा। इस डिवाइस के मसौदे यहीं रहेंगे।',
+  },
+  'backup.disconnect_done_google': { en: 'Google is disconnected.', hi: 'Google डिस्कनेक्ट हो गया।' },
+  'backup.disconnect_failed_google': {
+    en: 'Google could not be disconnected. Try again.',
+    hi: 'Google डिस्कनेक्ट नहीं हो सका। फिर कोशिश करें।',
+  },
+  'backup.disconnect_try_again': { en: 'Try again', hi: 'फिर कोशिश करें' },
+  'backup.disconnect_nothing': {
+    en: 'Nothing was found to withdraw here. You can remove Arzi in your Google Account under Security, third-party access.',
+    hi: 'यहाँ वापस लेने के लिए कुछ नहीं मिला। आप Google खाते में सुरक्षा, तृतीय-पक्ष पहुँच के अंतर्गत Arzi हटा सकते हैं।',
+  },
 }

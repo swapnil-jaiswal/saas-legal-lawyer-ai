@@ -3,12 +3,16 @@
 import { createRoot } from 'react-dom/client';
 import type { IsoDate, IsoDateTime, DeviceId } from '@arzi/core/types';
 import { mergeDrafts } from '@arzi/core/drafts';
-import type { StartSync } from './contract';
+import type { DriveTokenSource, StartSync } from './contract';
 import { App } from './app/App';
 import type { AppWorkspace } from './app/App';
 import { getDeviceId } from './app/deviceId';
 import { readConfig } from './app/config';
 import { createGoogleAuth } from './auth/googleAuth';
+import { createOauthRedirect } from './auth/oauthRedirect';
+import { createAuthClient } from './auth/authClient';
+import { createOneSignIn } from './auth/oneSignIn';
+import { safeStorage } from './auth/safeStorage';
 import { createRelayClient } from './lib/relayClient';
 import { openDraftStore } from './storage/draftStore';
 import { requestPersistentStorage } from './storage/persist';
@@ -40,6 +44,14 @@ const loadScript = (src: string): Promise<void> =>
     document.head.append(script);
   });
 
+const newBrowserId = (): string => {
+  const bytes = new Uint8Array(24);
+  crypto.getRandomValues(bytes);
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+};
+
 const rootElement = document.getElementById('root');
 
 const showFatal = (message: string): void => {
@@ -54,6 +66,11 @@ const showFatal = (message: string): void => {
   rootElement.replaceChildren(main);
 };
 
+// A page that comes back from the browser's back/forward store loads again, so nothing stays stuck loading.
+window.addEventListener('pageshow', (event) => {
+  if (event.persisted) window.location.reload();
+});
+
 const configResult = readConfig();
 
 if (!configResult.ok) {
@@ -61,10 +78,55 @@ if (!configResult.ok) {
 } else if (rootElement !== null) {
   const config = configResult.config;
 
-  const auth = createGoogleAuth({
+  const older = createGoogleAuth({
     loadScript,
     nowMs: () => Date.now(),
     getGoogle: () => (globalThis as { google?: unknown }).google,
+  });
+
+  // One sign-in: one Google consent for who the advocate is and, unless they choose otherwise, their hidden
+  // Drive folder. The older button stays underneath for a relay that does not offer it.
+  const local = safeStorage('local');
+  const session = safeStorage('session');
+  const redirect = createOauthRedirect({
+    clientId: config.googleClientId,
+    storage: session,
+    location: window.location,
+    replaceUrl: (url) => window.history.replaceState(null, '', url),
+    go: (url) => window.location.assign(url),
+    nowMs: () => Date.now(),
+  });
+  const authClient = createAuthClient({ baseUrl: config.relayUrl });
+  const auth = createOneSignIn({
+    older,
+    redirect,
+    client: authClient,
+    storage: local,
+    nowMs: () => Date.now(),
+    setTimer: (run, ms) => setTimeout(run, ms),
+    clearTimer: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+    onWake: (run) => {
+      // Renewal and a silent sign-in wake are asked again when the page is shown or the connection returns.
+      window.addEventListener('focus', run);
+      window.addEventListener('online', run);
+      window.addEventListener('pageshow', run);
+      // Another tab of this browser signed out or signed in as somebody else.
+      window.addEventListener('storage', run);
+      const onVisibility = (): void => {
+        if (document.visibilityState === 'visible') run();
+      };
+      document.addEventListener('visibilitychange', onVisibility);
+      return () => {
+        window.removeEventListener('focus', run);
+        window.removeEventListener('online', run);
+        window.removeEventListener('pageshow', run);
+        window.removeEventListener('storage', run);
+        document.removeEventListener('visibilitychange', onVisibility);
+      };
+    },
+    isOnline: () => navigator.onLine,
+    reload: () => window.location.reload(),
+    newBrowserId,
   });
 
   const relay = createRelayClient({
@@ -77,12 +139,16 @@ if (!configResult.ok) {
     createSyncSession({
       ...options,
       openDrive: (loginHint) => {
-        const tokens = createDriveTokenSource({
-          clientId: config.googleClientId,
-          loginHint,
-          getGoogle: () => (globalThis as { google?: unknown }).google,
-          nowMs: () => Date.now(),
-        });
+        // One sign-in in redirect mode hands out the Drive token of this session, renewed through the relay. The
+        // older button path keeps asking Google for a pop-up token.
+        const tokens: DriveTokenSource = auth.mode() === 'redirect'
+          ? auth.driveTokens()
+          : createDriveTokenSource({
+              clientId: config.googleClientId,
+              loginHint,
+              getGoogle: () => (globalThis as { google?: unknown }).google,
+              nowMs: () => Date.now(),
+            });
         // This session's own signal: revoking the token (sign-out, an account change, a refused account) aborts it,
         // so no request leaves the browser after the session that started it has ended.
         const session = new AbortController();
@@ -107,7 +173,7 @@ if (!configResult.ok) {
     });
 
   const deviceIdFor = (accountKey: string, storeIsEmpty: boolean): DeviceId =>
-    getDeviceId(localStorage, accountKey, newId, storeIsEmpty);
+    getDeviceId(local, accountKey, newId, storeIsEmpty);
 
   // Template data. Stage 2 ships the default template only; a draft whose templateId is
   // unknown (or absent) is shown in it, and no template value is written in a component.

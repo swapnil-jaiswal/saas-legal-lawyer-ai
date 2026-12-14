@@ -155,6 +155,24 @@ describe('POST /v1/reading settles a failed call with the word failed', () => {
 })
 
 describe('POST /v1/reading says what stopped the service', () => {
+  it('writes the single model_call_failed log line with task, model, kind and status, never the request text', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      const s = setup({ ok: false, kind: 'timeout', status: null, retryable: true, billing: 'unknown' })
+      const r = await run(s)
+      expect(r.status).toBe(504)
+      expect(log).toHaveBeenCalledTimes(1)
+      expect(log.mock.calls[0]).toEqual([JSON.stringify({
+        event: 'model_call_failed', task: 'reading_summary', model: 'model-d', kind: 'timeout', status: null,
+      })])
+      const line = String(log.mock.calls[0]?.[0] ?? '')
+      expect(line).not.toContain(INPUT)
+      expect(line).not.toContain(KEY)
+    } finally {
+      log.mockRestore()
+    }
+  })
+
   it.each([[401, 503, 'not_configured'], [402, 503, 'not_configured'], [403, 503, 'not_configured'],
     [404, 503, 'not_configured'], [429, 503, 'upstream_unavailable'], [529, 503, 'upstream_unavailable'],
     [400, 502, 'upstream_error']] as const)('status %i of the service is answered %i %s and costs nothing', async (status, answered, code) => {

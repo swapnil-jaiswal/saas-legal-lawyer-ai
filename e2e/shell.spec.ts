@@ -53,6 +53,15 @@ const fakeGoogleAndRelay = async (page: Page) => {
   await page.route('https://accounts.google.com/gsi/client**', (route) =>
     route.fulfill({ status: 200, contentType: 'text/javascript', body: fakeGisScript }),
   );
+  await page.route('**/v1/auth/config', async (route) => {
+    const origin = (await route.request().headerValue('origin')) ?? new URL(page.url()).origin;
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors(origin) });
+    return route.fulfill({
+      status: 200,
+      headers: { ...cors(origin), 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+      body: JSON.stringify({ oneSignIn: false }),
+    });
+  });
   await page.route('**/v1/me', async (route) => {
     const origin = (await route.request().headerValue('origin')) ?? new URL(page.url()).origin;
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors(origin) });

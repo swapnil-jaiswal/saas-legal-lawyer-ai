@@ -1,11 +1,12 @@
 // createSyncSession with a fake store, a fake Drive and a controllable syncDrafts.
 // Injected: openDrive (token source + Drive API for the signed-in email), syncDrafts (sync/sync.ts),
 // merge (mergeDrafts), now, newId, onChange (feeds SyncStatus) and onSynced (reloads the list).
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DraftRecord } from '@arzi/core/types';
 import { mergeDrafts } from '@arzi/core/drafts';
 import { DriveAccountError, type CreateSyncSession, type DraftStore, type DriveApi, type SyncDrafts, type SyncReport, type SyncSnapshot } from '../contract';
 import { createSyncSession as createSyncSessionImpl } from './syncSession';
+import type { SyncSessionWithChange } from './syncSession';
 
 const createSyncSession: CreateSyncSession = createSyncSessionImpl;
 
@@ -41,6 +42,11 @@ const fakeDrive = (email = 'advocate@example.com'): DriveApi => ({
 
 const report: SyncReport = { uploaded: 0, downloaded: 0, conflictCopies: [] };
 
+const createdSessions: { session: { stop(): void } }[] = [];
+afterEach(() => {
+  for (const s of createdSessions.splice(0)) s.session.stop();
+});
+
 const setup = (o: { driveEmail?: string; syncDrafts?: SyncDrafts } = {}) => {
   const store = fakeStore();
   const drive = fakeDrive(o.driveEmail);
@@ -54,6 +60,7 @@ const setup = (o: { driveEmail?: string; syncDrafts?: SyncDrafts } = {}) => {
     now: () => '2026-12-12T10:00:00.000Z', newId: () => 'copy-1', deviceId: 'device-test-1',
     onChange: (s) => states.push(s), onSynced,
   });
+  createdSessions.push({ session });
   return { store, drive, revoke, openDrive, syncDrafts, states, onSynced, session };
 };
 
@@ -308,6 +315,277 @@ describe('createSyncSession', () => {
       expect(s.syncDrafts).toHaveBeenCalledTimes(2);
       expect(s.session.snapshot().state).toBe('idle');
       expect(s.session.snapshot().message).toBeNull();
+    });
+  });
+
+  describe('automatic sync after local changes', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      Reflect.deleteProperty(document, 'visibilityState');
+    });
+    const change = (session: { noteLocalChange(): void }): void => {
+      session.noteLocalChange();
+    };
+    const unmark = (session: ReturnType<typeof setup>['session']) => session as SyncSessionWithChange;
+
+    it('runs once 20 seconds after the last change, and never when nothing changed', async () => {
+      const s = setup();
+      await s.session.connect();
+      expect(s.syncDrafts).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+      expect(s.syncDrafts).toHaveBeenCalledTimes(1);
+
+      change(unmark(s.session));
+      expect(s.session.snapshot()).toMatchObject({ pending: true });
+      await vi.advanceTimersByTimeAsync(19_999);
+      expect(s.syncDrafts).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(s.syncDrafts).toHaveBeenCalledTimes(2);
+      expect(s.session.snapshot()).toMatchObject({ state: 'idle', pending: false });
+    });
+
+    it('runs at the latest 2 minutes after the first change however often the advocate types', async () => {
+      const s = setup();
+      await s.session.connect();
+      for (let step = 0; step < 11; step += 1) {
+        change(unmark(s.session));
+        await vi.advanceTimersByTimeAsync(10_000);
+      }
+      expect(s.syncDrafts).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(9_000);
+      expect(s.syncDrafts).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(s.syncDrafts).toHaveBeenCalledTimes(2);
+    });
+
+    it('runs once more when a change came during a run', async () => {
+      let hold = false;
+      let release: () => void = () => undefined;
+      const s = setup({
+        syncDrafts: async () => {
+          if (hold) await new Promise<void>((resolve) => { release = resolve; });
+          return report;
+        },
+      });
+      await s.session.connect();
+      hold = true;
+      change(unmark(s.session));
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(s.syncDrafts).toHaveBeenCalledTimes(2);
+
+      change(unmark(s.session));
+      release();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(s.syncDrafts).toHaveBeenCalledTimes(2);
+      expect(s.session.snapshot()).toMatchObject({ pending: true });
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(s.syncDrafts).toHaveBeenCalledTimes(3);
+      expect(s.session.snapshot()).toMatchObject({ pending: false });
+    });
+
+    it('runs at once when the connection returns and when the page is hidden', async () => {
+      const online = setup();
+      await online.session.connect();
+      change(unmark(online.session));
+      window.dispatchEvent(new Event('online'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(online.syncDrafts).toHaveBeenCalledTimes(2);
+
+      const hidden = setup();
+      await hidden.session.connect();
+      change(unmark(hidden.session));
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(hidden.syncDrafts).toHaveBeenCalledTimes(2);
+    });
+
+    it('runs nothing after stop, also for a late change', async () => {
+      const s = setup();
+      await s.session.connect();
+      s.session.stop();
+      change(unmark(s.session));
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+      expect(s.syncDrafts).toHaveBeenCalledTimes(1);
+    });
+
+    it('retries a failed run after 1 minute, 2 minutes and then every 5 minutes', async () => {
+      let fail = false;
+      const s = setup({
+        syncDrafts: async () => {
+          if (fail) throw new Error('invented network failure');
+          return report;
+        },
+      });
+      await s.session.connect();
+      fail = true;
+      change(unmark(s.session));
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(s.syncDrafts).toHaveBeenCalledTimes(2);
+      expect(s.session.snapshot()).toMatchObject({ state: 'error', pending: true });
+
+      await vi.advanceTimersByTimeAsync(59_999);
+      expect(s.syncDrafts).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(s.syncDrafts).toHaveBeenCalledTimes(3);
+
+      await vi.advanceTimersByTimeAsync(119_999);
+      expect(s.syncDrafts).toHaveBeenCalledTimes(3);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(s.syncDrafts).toHaveBeenCalledTimes(4);
+
+      await vi.advanceTimersByTimeAsync(299_999);
+      expect(s.syncDrafts).toHaveBeenCalledTimes(4);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(s.syncDrafts).toHaveBeenCalledTimes(5);
+
+      fail = false;
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+      expect(s.syncDrafts).toHaveBeenCalledTimes(6);
+      expect(s.session.snapshot()).toMatchObject({ state: 'idle', pending: false });
+    });
+  });
+
+  describe('a first Drive account check that fails for the moment', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('tries again after 1, 2 and then every 5 minutes, and never starts a run before the check passes', async () => {
+      let fail = true;
+      const s = setup();
+      vi.mocked(s.drive.accountEmail).mockImplementation(async () => {
+        if (fail) throw new Error('invented network failure');
+        return 'advocate@example.com';
+      });
+      await s.session.connect().catch(() => undefined);
+      expect(s.syncDrafts).not.toHaveBeenCalled();
+      expect(s.session.snapshot()).toMatchObject({ state: 'not_connected', pending: false });
+      expect(s.openDrive).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(59_999);
+      expect(s.openDrive).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(s.openDrive).toHaveBeenCalledTimes(2);
+      expect(s.syncDrafts).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(119_999);
+      expect(s.openDrive).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(s.openDrive).toHaveBeenCalledTimes(3);
+
+      await vi.advanceTimersByTimeAsync(299_999);
+      expect(s.openDrive).toHaveBeenCalledTimes(3);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(s.openDrive).toHaveBeenCalledTimes(4);
+      await vi.advanceTimersByTimeAsync(299_999);
+      expect(s.openDrive).toHaveBeenCalledTimes(4);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(s.openDrive).toHaveBeenCalledTimes(5);
+      expect(s.syncDrafts).not.toHaveBeenCalled();
+
+      fail = false;
+      await vi.advanceTimersByTimeAsync(300_000);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(s.syncDrafts).toHaveBeenCalledTimes(1);
+      expect(s.openDrive).toHaveBeenCalledTimes(6);
+      expect(s.session.snapshot()).toMatchObject({ state: 'idle', pending: false });
+      // A passing check clears its retry series: with nothing changed no further run starts.
+      await vi.advanceTimersByTimeAsync(30 * 60_000);
+      expect(s.syncDrafts).toHaveBeenCalledTimes(1);
+      expect(s.openDrive).toHaveBeenCalledTimes(6);
+    });
+
+    it('tries again at once when the connection returns', async () => {
+      let fail = true;
+      const s = setup();
+      vi.mocked(s.drive.accountEmail).mockImplementation(async () => {
+        if (fail) throw new Error('invented network failure');
+        return 'advocate@example.com';
+      });
+      await s.session.connect().catch(() => undefined);
+      expect(s.openDrive).toHaveBeenCalledTimes(1);
+      fail = false;
+      window.dispatchEvent(new Event('online'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(s.openDrive).toHaveBeenCalledTimes(2);
+      expect(s.syncDrafts).toHaveBeenCalledTimes(1);
+      expect(s.session.snapshot()).toMatchObject({ state: 'idle', pending: false });
+    });
+
+    it('keeps a waiting change while the check fails and sends it once the check passes', async () => {
+      let fail = true;
+      const s = setup();
+      vi.mocked(s.drive.accountEmail).mockImplementation(async () => {
+        if (fail) throw new Error('invented network failure');
+        return 'advocate@example.com';
+      });
+      await s.session.connect().catch(() => undefined);
+      (s.session as SyncSessionWithChange).noteLocalChange();
+      expect(s.session.snapshot()).toMatchObject({ pending: true });
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(s.syncDrafts).not.toHaveBeenCalled();
+      fail = false;
+      await vi.advanceTimersByTimeAsync(40_000);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(s.syncDrafts).toHaveBeenCalledTimes(1);
+      expect(s.session.snapshot()).toMatchObject({ state: 'idle', pending: false });
+    });
+
+    it('never tries again by itself when the account is a confirmed different one', async () => {
+      const s = setup({ driveEmail: 'a-different-google-account' });
+      await s.session.connect();
+      expect(s.syncDrafts).not.toHaveBeenCalled();
+      expect(s.session.snapshot().message).toMatch(/different (Google )?account/i);
+      await vi.advanceTimersByTimeAsync(30 * 60_000);
+      window.dispatchEvent(new Event('online'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(s.openDrive).toHaveBeenCalledTimes(1);
+      expect(s.syncDrafts).not.toHaveBeenCalled();
+    });
+
+    it('a later sync that finds a confirmed different account is never tried again by itself', async () => {
+      let fail = false;
+      const s = setup({
+        syncDrafts: async () => {
+          if (fail) throw new DriveAccountError('mismatch');
+          return report;
+        },
+      });
+      await s.session.connect();
+      expect(s.session.snapshot().state).toBe('idle');
+      fail = true;
+      await s.session.syncNow().catch(() => undefined);
+      expect(s.session.snapshot().message).toMatch(/different (Google )?account/i);
+      const opened = s.openDrive.mock.calls.length;
+      const runs = s.syncDrafts.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(30 * 60_000);
+      window.dispatchEvent(new Event('online'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(s.openDrive).toHaveBeenCalledTimes(opened);
+      expect(s.syncDrafts).toHaveBeenCalledTimes(runs);
+    });
+
+    it('starts no run before the check has passed, even when the connection returns or a change waits', async () => {
+      const s = setup();
+      let answer: (value: string) => void = () => undefined;
+      const pending = new Promise<string>((resolve) => { answer = resolve; });
+      vi.mocked(s.drive.accountEmail).mockImplementation(() => pending);
+      const first = s.session.connect();
+      (s.session as SyncSessionWithChange).noteLocalChange();
+      window.dispatchEvent(new Event('online'));
+      await vi.advanceTimersByTimeAsync(25_000);
+      expect(s.syncDrafts).not.toHaveBeenCalled();
+      answer('advocate@example.com');
+      await first;
+      await vi.advanceTimersByTimeAsync(0);
+      expect(s.syncDrafts).toHaveBeenCalledTimes(1);
     });
   });
 });

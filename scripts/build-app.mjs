@@ -12,7 +12,7 @@
  */
 
 import { spawnSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -56,6 +56,24 @@ const result = spawnSync('npm', ['run', 'build', '-w', workspace], {
 if (result.error) {
   console.error(`build of ${app} failed: ${result.error.message}`)
   process.exit(1)
+}
+
+// The contact address of the privacy page is not in the repository. Only a plain address is taken, so a wrong setting
+// can never put markup into the page. Without one the page keeps its own words.
+const contact = process.env.ARZI_CONTACT_EMAIL ?? ''
+if (app === 'web' && result.status === 0 && contact !== '') {
+  if (!/^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/.test(contact)) {
+    console.error('ARZI_CONTACT_EMAIL is not a plain email address')
+    process.exit(1)
+  }
+  const page = join(repoRoot, 'apps/web/dist/privacy.html')
+  const before = readFileSync(page, 'utf8')
+  const after = before.replace(/<!--contact-->[^]*?<!--\/contact-->/, () => `write to <a href="mailto:${contact}">${contact}</a>`)
+  if (after === before) {
+    console.error('privacy.html has no place for the contact address')
+    process.exit(1)
+  }
+  writeFileSync(page, after)
 }
 
 process.exit(result.status ?? 1)
