@@ -100,10 +100,12 @@ const prompts = {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// The outside services. The relay refuses any address but the two provider hosts, so global fetch is replaced for
-// those two hosts only: each call keeps its real path and is sent to the local stand-in. Everything else is
-// fetched by the saved reference, called plainly — Cloudflare's fetch refuses to run as a method of another object.
+// The outside services. The relay refuses any address but the two provider hosts and Google's token host, so global
+// fetch is replaced for those hosts only: each call keeps its real path and is sent to the local stand-in. That way
+// the real one-sign-in routes run in the bench and nothing leaves this machine. Everything else is fetched by the
+// saved reference, called plainly — Cloudflare's fetch refuses to run as a method of another object.
 
+const GOOGLE_OAUTH_HOSTS: ReadonlySet<string> = new Set(['oauth2.googleapis.com'])
 const PROVIDER_HOSTS: ReadonlySet<string> = new Set([MODEL_PROVIDER_HOST, IK_PROVIDER_HOST])
 
 const realFetch = globalThis.fetch
@@ -117,7 +119,9 @@ const benchFetch = ((input: RequestInfo | URL, init?: RequestInit): Promise<Resp
   if (base !== null) {
     try {
       const url = new URL(addressOf(input))
-      if (PROVIDER_HOSTS.has(url.host)) return realFetch(base + url.pathname + url.search, init)
+      if (PROVIDER_HOSTS.has(url.host) || GOOGLE_OAUTH_HOSTS.has(url.host)) {
+        return realFetch(base + url.pathname + url.search, init)
+      }
     } catch {
       // Not an address: the saved reference answers it and says what is wrong, as it would live.
     }

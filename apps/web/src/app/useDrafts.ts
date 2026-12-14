@@ -12,6 +12,12 @@ import type { DraftPageSettings } from '@arzi/core/pageFormat';
 import { effectivePageValues, withDraftPageSettings } from '@arzi/core/pageSets';
 import type { DocTypeId } from '@arzi/core/doctype';
 import type { DraftStore, MetaPatch, StartSync, SyncSession, SyncSnapshot } from '../contract';
+import type { OneSignIn } from '../contractAuth';
+
+/** The snapshot the quiet line reads: pending true while a local change waits for Drive. */
+export interface DraftsSyncSnapshot extends SyncSnapshot {
+  pending?: boolean;
+}
 
 const MAX_WRITE_ATTEMPTS = 3;
 
@@ -24,6 +30,7 @@ const CHANGE_NOT_SAVED = 'Your change was not saved. Your draft is as it was bef
 const DELETE_FAILED = 'The draft could not be deleted. Try again.';
 const DRAFT_CHANGED = 'This draft changed after you opened it. Look at the new version, then delete again.';
 const DRAFT_DELETED_ELSEWHERE = 'This draft was deleted in another tab. Your change was not saved.';
+const OPEN_DRAFT_NOT_SAVED = 'Your open draft could not be saved. Try again.';
 
 const FIELD_LABELS: Record<keyof MetaPatch, string> = {
   status: 'Status',
@@ -76,6 +83,15 @@ export interface UseDraftsOptions {
   startSync: StartSync;
   now(): IsoDateTime;
   newId(): string;
+  /** The one-button way in, when App has it: in redirect mode the Connect button may have to ask Google for Drive. */
+  oneSignIn?: OneSignIn | null;
+  /** True when Drive saving starts by itself as soon as the approved account's store is open (redirect mode with a grant). */
+  autoConnectDrive?: boolean;
+  /**
+   * Writes the open draft's newest text (MatterWorkspace's own flush) and answers true only when it is stored.
+   * Connect Google Drive asks this before leaving for Google; absent: nothing to flush.
+   */
+  flushOpenDraft?: () => Promise<boolean>;
 }
 
 export interface DraftsApi {
@@ -85,7 +101,7 @@ export interface DraftsApi {
   notice: string | null;
   /** A change that was not saved and is kept on screen so it can be copied, else null. */
   unsaved: UnsavedChange | null;
-  sync: SyncSnapshot;
+  sync: DraftsSyncSnapshot;
   openId: string | null;
   open(id: string | null): void;
   retry(): void;
@@ -96,6 +112,8 @@ export interface DraftsApi {
   removeDraft(id: string): Promise<void>;
   connectDrive(): void;
   syncNow(): void;
+  /** A confirmed Disconnect at Google: the sync session stops and the line says this device only. */
+  driveDisconnected(): void;
 }
 
 /** True when the account's store holds no record at all; a tombstone counts as a record. */
@@ -109,22 +127,35 @@ const storeIsEmpty = async (store: DraftStore): Promise<boolean> => {
 };
 
 export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
-  const { accountKey, email, openStore, deviceIdFor, startSync, now, newId } = o;
+  const { accountKey, email, openStore, deviceIdFor, startSync, now, newId, oneSignIn } = o;
+  const autoConnectDrive = o.autoConnectDrive === true;
 
   const [account, setAccount] = useState<Account | null>(null);
   const [drafts, setDrafts] = useState<DraftMeta[] | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [unsaved, setUnsaved] = useState<UnsavedChange | null>(null);
-  const [sync, setSync] = useState<SyncSnapshot>(NOT_CONNECTED);
+  const [sync, setSync] = useState<DraftsSyncSnapshot>(NOT_CONNECTED);
   const [openId, setOpenId] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
 
   const accountRef = useRef<Account | null>(null);
+  const disconnectedRef = useRef(false);
   const syncRef = useRef<SyncSession | null>(null);
   const generationRef = useRef(0);
+  // The account generation whose existing sync session already got automatic runs and a connect.
+  const autoConnectedRef = useRef(0);
   // The metas the screen loaded: an edit is written against these versions, never
   // against a fresh read, so a change made elsewhere is never silently overwritten.
   const metasRef = useRef<DraftMeta[]>([]);
+  // Read by connectDrive and by the open-account effect, so a later render of the app never restarts anything.
+  const oneRef = useRef<OneSignIn | null>(oneSignIn ?? null);
+  oneRef.current = oneSignIn ?? null;
+  const autoConnectRef = useRef(o.autoConnectDrive === true);
+  autoConnectRef.current = o.autoConnectDrive === true;
+  const flushOpenRef = useRef(o.flushOpenDraft);
+  flushOpenRef.current = o.flushOpenDraft;
+  const openIdRef = useRef<string | null>(openId);
+  openIdRef.current = openId;
 
   const isOpen = useCallback((store: DraftStore): boolean => accountRef.current?.store === store, []);
 
@@ -160,6 +191,7 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
     setNotice(null);
     setUnsaved(null);
     setSync(NOT_CONNECTED);
+    disconnectedRef.current = false;
 
     if (accountKey === null) return;
 
@@ -199,18 +231,64 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
       }
       if (!fresh()) return;
 
-      const opened: Account = { store, deviceId, generation };
+      // Every successful write the app makes goes through this wrapper, so each one marks this account's own
+      // sync session as having waiting changes. The sync session itself gets the raw store, so a run's own
+      // writes never mark a change. A late write of a retired account never marks the next account's session.
+      const autoDriveAtOpen = autoConnectRef.current;
+      let startedSession: (SyncSession & { noteLocalChange?: () => void }) | null = null;
+      const mark = (): void => {
+        if (!autoConnectRef.current || disconnectedRef.current) return;
+        if (accountRef.current?.generation !== generation) return;
+        startedSession?.noteLocalChange?.();
+      };
+      const watchedStore: DraftStore = {
+        list: () => store.list(),
+        get: (id) => store.get(id),
+        all: () => store.all(),
+        put: async (record) => {
+          await store.put(record);
+          mark();
+        },
+        replaceIf: async (id, expected, next) => {
+          const written = await store.replaceIf(id, expected, next);
+          if (written) mark();
+          return written;
+        },
+        remove: async (id, expected, device, at) => {
+          const written = await store.remove(id, expected, device, at);
+          if (written) mark();
+          return written;
+        },
+      };
+
+      const opened: Account = { store: watchedStore, deviceId, generation };
       accountRef.current = opened;
       setAccount(opened);
 
-      const started = startSync({ store, email: email ?? '', deviceId, onChange, onSynced });
+      const startOptions: Parameters<StartSync>[0] & { autoDrive?: boolean } = {
+        store,
+        email: email ?? '',
+        deviceId,
+        onChange,
+        onSynced,
+        autoDrive: autoDriveAtOpen,
+      };
+      const started = startSync(startOptions);
       if (!fresh()) {
         started.stop();
         return;
       }
+      startedSession = started as SyncSession & { noteLocalChange?: () => void };
       syncRef.current = started;
       setSync(started.snapshot());
       await reload();
+      // One sign-in in redirect mode already holds the Drive grant: saving starts by itself once the account is
+      // approved and its store is open, once for this opened account and only when driveGranted() is true.
+      if (fresh() && autoConnectRef.current) {
+        autoConnectedRef.current = generation;
+        (started as SyncSession & { setAutoDrive?: () => void }).setAutoDrive?.();
+        void started.connect();
+      }
     })();
 
     return () => {
@@ -222,6 +300,19 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
       accountRef.current = null;
     };
   }, [accountKey, email, attempt, openStore, deviceIdFor, startSync, reload]);
+
+  // Drive permission can come while the same account's store is already open (a device-only sign-in that then
+  // obtains Drive): turn automatic runs on and connect the existing sync session without reopening the store.
+  useEffect(() => {
+    if (!autoConnectDrive) return;
+    const current = accountRef.current;
+    const started = syncRef.current as (SyncSession & { setAutoDrive?: () => void }) | null;
+    if (current === null || started === null || disconnectedRef.current) return;
+    started.setAutoDrive?.();
+    if (autoConnectedRef.current === current.generation) return;
+    autoConnectedRef.current = current.generation;
+    void started.connect();
+  }, [autoConnectDrive, account]);
 
   const retry = useCallback((): void => {
     setNotice(null);
@@ -386,11 +477,52 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
   );
 
   const connectDrive = useCallback((): void => {
+    const one = oneRef.current;
+    // One sign-in in redirect mode without the Drive grant cannot open a token pop-up: the page leaves for Google
+    // instead. The open draft is checked to be in its store first, so leaving loses no typed text; a store that
+    // cannot answer keeps the page here and says so.
+    if (one !== null && one.mode() === 'redirect' && !one.driveGranted()) {
+      const current = accountRef.current;
+      const id = openIdRef.current;
+      if (current === null || id === null) {
+        one.begin({ drive: true });
+        return;
+      }
+      const generation = current.generation;
+      void (async () => {
+        // The open draft's own flush writes its newest text before the page leaves for Google. Only a clear true
+        // lets the page go; false or a rejection keeps it here and says the draft could not be saved.
+        let saved: boolean;
+        try {
+          const flush = flushOpenRef.current;
+          saved = flush === undefined ? true : (await flush()) === true;
+        } catch {
+          saved = false;
+        }
+        if (accountRef.current?.generation !== generation) return;
+        if (!saved) {
+          setNotice(OPEN_DRAFT_NOT_SAVED);
+          return;
+        }
+        one.begin({ drive: true });
+      })();
+      return;
+    }
     void syncRef.current?.connect();
   }, []);
 
   const runSyncNow = useCallback((): void => {
     void syncRef.current?.syncNow();
+  }, []);
+
+  const driveDisconnected = useCallback((): void => {
+    disconnectedRef.current = true;
+    const current = syncRef.current;
+    if (current !== null) {
+      current.stop();
+      syncRef.current = null;
+    }
+    setSync(NOT_CONNECTED);
   }, []);
 
   return {
@@ -409,5 +541,6 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
     removeDraft,
     connectDrive,
     syncNow: runSyncNow,
+    driveDisconnected,
   };
 };

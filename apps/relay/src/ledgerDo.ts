@@ -15,8 +15,23 @@ import type {
 } from './signaturesReading'
 import type { MonthKey, Limits, UsageRecord } from '@arzi/core/types'
 import type { AccountId } from './signatures'
+import type { GrantOp } from './signaturesAuth'
 import { applyLedgerOp, ledgerKeys } from './ledger'
 import { applyDocLedgerOp, docLedgerKeys } from './ledgerDoc'
+import {
+  applyGrantOp,
+  GRANT_KEY_PREFIX,
+  grantKeys,
+  isGrantOp,
+  SESSIONS_KEY_PREFIX,
+  sweepGrants,
+  type GrantOpResult,
+} from './grantOps'
+
+/** How far ahead the daily sweep alarm is set, and how long after a sweep the next one is set. */
+const ALARM_DELAY_MS = 24 * 60 * 60 * 1000
+/** At most this many keys in one storage delete call, so a large sweep never exceeds the storage batch limit. */
+const STORAGE_BATCH_KEYS = 100
 
 /** One instance holds the counters and the spend for every account and month. */
 export const LEDGER_OBJECT_NAME = 'usage-ledger'
@@ -68,15 +83,72 @@ export class UsageLedgerDO {
     return run
   }
 
+  /** Cloudflare calls this when the daily sweep alarm fires: the sweep runs in the same one-at-a-time queue. */
+  alarm(): Promise<void> {
+    const run = this.tail.then(
+      () => this.handleAlarm(),
+      () => this.handleAlarm(),
+    )
+    this.tail = run.then(
+      () => undefined,
+      () => undefined,
+    )
+    return run
+  }
+
+  private async handleAlarm(): Promise<void> {
+    const maybe = this.storage as unknown as {
+      list?: (options: { prefix: string }) => Promise<Map<string, unknown>>
+      setAlarm?: (atMs: number) => Promise<void>
+    }
+    // An old fake storage without listing or alarms cannot sweep; it is not an op and must not break one.
+    if (typeof maybe.list !== 'function') return
+    // Only the two grant prefixes are ever read: a ledger key is never even listed.
+    const values = new Map<string, unknown>()
+    for (const prefix of [GRANT_KEY_PREFIX, SESSIONS_KEY_PREFIX]) {
+      const found = await maybe.list({ prefix })
+      for (const [key, value] of found) {
+        if (key.startsWith(prefix)) values.set(key, value)
+      }
+    }
+    const writes = sweepGrants(values, Date.now())
+    // Any grant or session key left after the sweep keeps the daily alarm going. It is set first, so a sweep that fails
+    // half way is taken up again the next day.
+    let left = false
+    for (const key of values.keys()) {
+      if (writes.get(key) !== null) {
+        left = true
+        break
+      }
+    }
+    if (left && typeof maybe.setAlarm === 'function') await maybe.setAlarm(Date.now() + ALARM_DELAY_MS)
+    await this.applyWrites(writes)
+  }
+
   private async handle(req: Request): Promise<Response> {
     if (req.method !== 'POST') return json({ error: 'method_not_allowed' }, 405)
-    let op: AnyOp
+    let raw: unknown
     try {
-      op = (await req.json()) as AnyOp
+      raw = await req.json()
     } catch {
       return json({ error: 'bad_request' }, 400)
     }
-    if (typeof op !== 'object' || op === null || !OP_NAMES.has(op.op)) return json({ error: 'bad_request' }, 400)
+    if (typeof raw !== 'object' || raw === null) return json({ error: 'bad_request' }, 400)
+
+    // The grant and session ops share this class and this one-at-a-time queue, but never a ledger key. A malformed
+    // grant op is refused before storage is read, and the answer never repeats what was sent.
+    if (isGrantOp(raw)) {
+      try {
+        const result = await this.applyGrant(raw)
+        return json({ result }, 200)
+      } catch (error) {
+        if (error instanceof RangeError) return json({ error: 'bad_request' }, 400)
+        return json({ error: 'storage_unreadable' }, 500)
+      }
+    }
+
+    const op = raw as AnyOp
+    if (!OP_NAMES.has(op.op)) return json({ error: 'bad_request' }, 400)
 
     try {
       const result = await this.apply(withReservationId(op))
@@ -88,6 +160,46 @@ export class UsageLedgerDO {
       // reported as changed.
       return json({ error: 'storage_unreadable' }, 500)
     }
+  }
+
+  /** The grant and session ops: one storage read, one write or delete, never touching a ledger key. */
+  private async applyGrant(op: GrantOp): Promise<GrantOpResult> {
+    const values = await this.storage.get(grantKeys(op))
+    const { result, writes } = applyGrantOp(values, op)
+    // The daily sweep alarm is set BEFORE a sign-in is written when none is set yet: if setting it fails,
+    // nothing is written and the sign-in fails, which the route treats as a storage failure.
+    if (op.op === 'signIn' && result === true) await this.scheduleAlarmIfNone(op.nowMs + ALARM_DELAY_MS)
+    await this.applyWrites(writes)
+    return result
+  }
+
+  /** A null value in the map deletes the key; all other values are written together, up to 100 keys in one storage.put call. */
+  private async applyWrites(writes: Map<string, unknown>): Promise<void> {
+    const puts: [string, unknown][] = []
+    const deletes: string[] = []
+    for (const [key, value] of writes) {
+      if (value === null) deletes.push(key)
+      else puts.push([key, value])
+    }
+    // Storage takes a bounded number of keys per call, so a large sweep goes out in batches of at most 100. A sign-in
+    // writes two keys, so it is always one call.
+    for (let start = 0; start < puts.length; start += STORAGE_BATCH_KEYS) {
+      await this.storage.put(Object.fromEntries(puts.slice(start, start + STORAGE_BATCH_KEYS)))
+    }
+    for (let start = 0; start < deletes.length; start += STORAGE_BATCH_KEYS) {
+      await this.storage.delete(deletes.slice(start, start + STORAGE_BATCH_KEYS))
+    }
+  }
+
+  private async scheduleAlarmIfNone(atMs: number): Promise<void> {
+    const maybe = this.storage as unknown as {
+      getAlarm?: () => Promise<number | null>
+      setAlarm?: (atMs: number) => Promise<void>
+    }
+    // An old fake storage has no alarms; a sign-in op must still work there.
+    if (typeof maybe.getAlarm !== 'function' || typeof maybe.setAlarm !== 'function') return
+    const current = await maybe.getAlarm()
+    if (current === null || current === undefined) await maybe.setAlarm(atMs)
   }
 
   private async apply(op: AnyOp): Promise<LedgerResults[LedgerOp['op']] | DocLedgerResults[DocLedgerOp['op']]> {

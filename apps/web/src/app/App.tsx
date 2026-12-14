@@ -27,6 +27,9 @@ import { AppLayout } from '../ui/AppLayout';
 import { SyncStatus } from '../ui/SyncStatus';
 import { UsageMeter } from '../ui/UsageMeter';
 import { BackupPanel } from '../features/backup/BackupPanel';
+import { DisconnectDrive } from '../features/settings/DisconnectDrive';
+import { SignInAgainBar } from '../components/SignInAgainBar';
+import type { OneSignIn, OneSignInScreenProps, SyncLineProps } from '../contractAuth';
 import { DraftsSearch } from '../features/drafts/DraftsSearch';
 import { DueList } from '../features/drafts/DueList';
 import { NewDraftForm } from '../features/drafts/NewDraftForm';
@@ -231,6 +234,22 @@ let cachedApproval: ApprovalStore | null = null;
 const defaultApproval = (): ApprovalStore => (cachedApproval ??= browserApprovalStore());
 
 /**
+ * True only for the one-button auth of main.tsx. A plain GoogleAuth (the older button, and every test of it) has none
+ * of these, so the screen and the workspace stay exactly as they were for it.
+ */
+const isOneSignIn = (auth: GoogleAuth): auth is OneSignIn => {
+  const candidate = auth as Partial<OneSignIn>;
+  return typeof candidate.mode === 'function'
+    && typeof candidate.notice === 'function'
+    && typeof candidate.needsSignIn === 'function'
+    && typeof candidate.onState === 'function'
+    && typeof candidate.begin === 'function'
+    && typeof candidate.driveGranted === 'function'
+    && typeof candidate.driveTokens === 'function'
+    && typeof candidate.disconnectDrive === 'function';
+};
+
+/**
  * The screen between sign-in and the drafts: nothing of the account is opened until the
  * relay has confirmed the account, and a check that could not run says so and offers a retry.
  */
@@ -280,6 +299,14 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const [authError, setAuthError] = useState<string | null>(null);
   const [session, setSession] = useState<GoogleSession | null>(null);
   const [gateState, setGateState] = useState<GateState | null>(null);
+  // The sign-in attempt that is running now: the Try again of the error screen starts the next one.
+  const [initAttempt, setInitAttempt] = useState(0);
+  // Bumped when the one-button auth reports that needsSignIn(), driveGranted() or notice() may have changed.
+  const [, setOneStateTick] = useState(0);
+  const [signInAgainFailed, setSignInAgainFailed] = useState(false);
+
+  const oneSignIn = isOneSignIn(auth) ? auth : null;
+  const redirectMode = oneSignIn !== null && oneSignIn.mode() === 'redirect';
 
   const [usage, setUsage] = useState<UsageSnapshot | null>(null);
   const [usageLoading, setUsageLoading] = useState(false);
@@ -372,6 +399,21 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           : 'checking';
   const approved = gate === 'approved';
 
+  // The open draft's own flush, handed here by MatterWorkspace while it is mounted. Absent: no draft is open to save.
+  const flushDraftRef = useRef<(() => Promise<boolean>) | null>(null);
+  const registerFlush = useCallback((flush: (() => Promise<boolean>) | null): void => {
+    flushDraftRef.current = flush;
+  }, []);
+  const flushOpenDraft = useCallback(async (): Promise<boolean> => {
+    const flush = flushDraftRef.current;
+    if (flush === null) return true;
+    try {
+      return (await flush()) === true;
+    } catch {
+      return false;
+    }
+  }, []);
+
   const drafts = useDrafts({
     // No store, no device id and no sync session before the relay has approved the account.
     accountKey: approved ? (session?.sub ?? null) : null,
@@ -381,6 +423,10 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     startSync,
     now,
     newId,
+    oneSignIn,
+    // Drive saving starts by itself only after approval, only in redirect mode, and only with the Drive grant held.
+    autoConnectDrive: redirectMode && oneSignIn.driveGranted(),
+    flushOpenDraft,
   });
   const { account, reload, isOpen } = drafts;
 
@@ -461,19 +507,51 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       cancelled = true;
       unsubscribe();
     };
-  }, [auth, clientId]);
+  }, [auth, clientId, initAttempt]);
+
+  // The way back from a sign-in that could not start: the same start runs again, and nothing else of the app changes.
+  const initAgain = useCallback((): void => {
+    setAuthError(null);
+    setReady(false);
+    setInitAttempt((attempt) => attempt + 1);
+  }, []);
+
+  // One sign-in reports when needsSignIn(), driveGranted() or notice() may have changed: the bar and the screen
+  // redraw from it. The subscription starts no check and touches no session.
+  useEffect(() => {
+    if (!isOneSignIn(auth)) return undefined;
+    return auth.onState(() => setOneStateTick((tick) => tick + 1));
+  }, [auth]);
+
+  // While the screen says the sign-in service can't be reached, the connection returning runs the start again:
+  // one start for each online event, and nothing while the screen says nothing of the kind.
+  const serviceUnreachable = ready && (authError !== null
+    || (session === null && oneSignIn !== null && oneSignIn.notice() === 'unavailable'));
+  // The listener is there from the start and reads the newest answer, so a connection that returns in the same moment as
+  // the screen says so is not missed.
+  const serviceUnreachableRef = useRef(serviceUnreachable);
+  serviceUnreachableRef.current = serviceUnreachable;
+  useEffect(() => {
+    const onOnline = (): void => {
+      if (serviceUnreachableRef.current) initAgain();
+    };
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, [initAgain]);
 
   // Another account never sees the numbers or the notices of the one before it.
   const sessionSub = session?.sub ?? null;
   useEffect(() => {
     setUsage(null);
     setRestoreNotice(null);
+    setSignInAgainFailed(false);
   }, [sessionSub]);
 
   // One relay answer decides both the approval and the usage meter: the drafts of a new
-  // account are not opened before it, whatever the screen does with the numbers.
+  // account are not opened before it, whatever the screen does with the numbers. The account's
+  // id alone is the trigger, so a renewed token of the same account asks nothing again.
   useEffect(() => {
-    if (session === null) {
+    if (sessionSub === null) {
       setUsage(null);
       setUsageLoading(false);
       setUsageError(null);
@@ -482,7 +560,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       return;
     }
 
-    const sub = session.sub;
+    const sub = sessionSub;
     let cancelled = false;
     const knownHere = approval.isApproved(sub);
     if (!knownHere) setGateState({ sub, gate: 'checking' });
@@ -512,6 +590,12 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           return;
         }
         if (result.status === 401) {
+          // An ended token never closes the open draft in one sign-in redirect mode: the session stays on the
+          // screen and the relay refuses a dead token by itself. The older button path behaves as before.
+          if (isOneSignIn(auth) && auth.mode() === 'redirect') {
+            notChecked();
+            return;
+          }
           auth.signOut();
           return;
         }
@@ -529,7 +613,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     return () => {
       cancelled = true;
     };
-  }, [session, relay, auth, approval, reloadToken]);
+  }, [sessionSub, relay, auth, approval, reloadToken]);
 
   // After a relay call the usage meter is re-read. This never reopens the account or the
   // draft: a check or a draft must not be interrupted by its own refresh.
@@ -554,6 +638,35 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const signOut = useCallback((): void => {
     auth.signOut();
   }, [auth]);
+
+  // Sign in again writes the open draft first and leaves for Google only when it answered true. Pressing it keeps
+  // the advocate's present Drive choice: a session with the Drive grant asks for Drive again, one without asks for
+  // the sign-in alone. False or a rejection keeps the page and says the draft could not be saved.
+  const signInAgain = useCallback((): void => {
+    if (oneSignIn === null) return;
+    setSignInAgainFailed(false);
+    const drive = oneSignIn.driveGranted();
+    if (drafts.openId === null) {
+      oneSignIn.begin({ drive });
+      return;
+    }
+    void flushOpenDraft().then((saved) => {
+      if (!saved) {
+        setSignInAgainFailed(true);
+        return;
+      }
+      oneSignIn.begin({ drive });
+    });
+  }, [oneSignIn, drafts.openId, flushOpenDraft]);
+
+  // Disconnect asks Google to withdraw the whole permission. Only a clear true is a confirmed withdrawal: the sync
+  // session stops and the quiet line says this device only, while DisconnectDrive stays on the page to say so.
+  const disconnectGoogle = useCallback(async (): Promise<boolean> => {
+    if (oneSignIn === null) return false;
+    const done = await oneSignIn.disconnectDrive();
+    if (done === true) drafts.driveDisconnected();
+    return done;
+  }, [oneSignIn, drafts]);
 
   const exportBackup = useCallback(
     async (password: string): Promise<Blob> => {
@@ -762,15 +875,45 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   }, [editingRecord]);
   const annexureRules = useAnnexureRuleLibrary(annexureCourt?.id ?? '', annexureCourt?.name ?? '', { newId, now });
 
-  if (!ready) return <SignInScreen status="loading" renderGoogleButton={auth.renderButton} />;
+  // The sign-in screen's one-button props, only in redirect mode: a plain GoogleAuth and a relay that does not offer
+  // one sign-in keep the older screen, whose button Google draws.
+  const signInScreen: OneSignInScreenProps = oneSignIn === null || !redirectMode
+    ? {}
+    : {
+        oneSignIn: {
+          notice: oneSignIn.notice(),
+          onBegin: (drive: boolean): void => {
+            oneSignIn.begin({ drive });
+          },
+          onChoose: (): void => {
+            oneSignIn.begin({ drive: true, choose: true });
+          },
+        },
+      };
+  // The small line of SyncStatus is shown only in redirect mode: the older button path stays exactly as it was.
+  const syncLine: SyncLineProps = redirectMode ? { line: true } : {};
+
+  if (!ready) return <SignInScreen status="loading" renderGoogleButton={auth.renderButton} {...signInScreen} />;
   if (authError !== null) {
-    return <SignInScreen status="error" message={showInLang(t, authError)} renderGoogleButton={auth.renderButton} />;
+    return (
+      <SignInScreen
+        status="error"
+        message={showInLang(t, authError)}
+        renderGoogleButton={auth.renderButton}
+        {...signInScreen}
+        {...(oneSignIn === null ? {} : { onRetry: initAgain })}
+      />
+    );
   }
   if (session === null) {
-    return <SignInScreen status="signed_out" renderGoogleButton={auth.renderButton} />;
+    // A refused account gets no session from one sign-in, so its notice is what says it is not on the approved list.
+    if (redirectMode && oneSignIn.notice() === 'not_allowed') {
+      return <SignInScreen status="not_allowed" renderGoogleButton={auth.renderButton} {...signInScreen} />;
+    }
+    return <SignInScreen status="signed_out" renderGoogleButton={auth.renderButton} {...signInScreen} />;
   }
   if (gate === 'denied') {
-    return <SignInScreen status="not_allowed" renderGoogleButton={auth.renderButton} onSignOut={signOut} />;
+    return <SignInScreen status="not_allowed" renderGoogleButton={auth.renderButton} onSignOut={signOut} {...signInScreen} />;
   }
   // Nothing of the account is shown, and no store is open, until the relay has approved it.
   if (gate !== 'approved') {
@@ -881,6 +1024,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         newId={newId}
         onRelayCall={refreshMe}
         uiLang={uiLang}
+        registerFlush={registerFlush}
         {...(draftShown ? { hindiSound } : {})}
         {...(ikConnected === null ? {} : { ikConnected })}
         onClose={closeDraft}
@@ -930,6 +1074,15 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         </button>
       </div>
     );
+
+  // Shown in redirect mode while the session has ended and can't be renewed, above the page. The open draft stays
+  // on the screen; pressing the bar saves it and starts the sign-in again.
+  const signInAgainBar = redirectMode && oneSignIn !== null && oneSignIn.needsSignIn() ? (
+    <SignInAgainBar
+      onSignIn={signInAgain}
+      problem={signInAgainFailed ? t('frame.sign_in_again.unsaved') : null}
+    />
+  ) : null;
 
   const body =
     view === 'backup' ? (
@@ -982,6 +1135,13 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
             onReset={annexureRules.resetCourtRules}
           />
         )}
+        {/* Disconnecting Google belongs in settings and is offered to every one sign-in session: signing out ends this
+            browser's session, so this is the one control that withdraws the permission. A device-only session says
+            "Disconnect Google" and its question does not speak of Drive. It stays on the page once shown, so the
+            confirmed answer goes on being said after the grant is cleared. */}
+        {redirectMode && oneSignIn !== null ? (
+          <DisconnectDrive drive={oneSignIn.driveGranted()} onDisconnect={disconnectGoogle} />
+        ) : null}
       </section>
     ) : view === 'credits' ? (
       // Their terms ask for a prominent place of their own when their data stands as context for the AI model, which is
@@ -1067,6 +1227,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       onSignOut={signOut}
       banner={banner}
     >
+      {signInAgainBar}
       {stillOpenBar}
       {/* The meter and the Drive box belong to the views the navigation opens: the open draft is not one of them, so
           they are not on its page. Neither holds anything the advocate typed. */}
@@ -1077,6 +1238,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           lastSyncedAt={drafts.sync.lastSyncedAt}
           onSyncNow={drafts.syncNow}
           onConnect={drafts.connectDrive}
+          pending={drafts.sync.pending === true}
+          {...syncLine}
         />
       )}
       {unsavedField}
