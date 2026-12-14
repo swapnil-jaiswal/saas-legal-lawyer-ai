@@ -16,6 +16,7 @@ import { CheckedTick, useChecked } from '../matter/CheckedTick';
 import { warningKeys } from '../matter/MaskPreview';
 import { askFlow } from './askFlow';
 import { readingShared } from '../../app/useReading';
+import { Icon } from '../../ui/Icon';
 
 // The order the headings print in: the summary headings, then the review headings, then the answer of a follow-up. A
 // point whose heading is not one of these (only a damaged stored result can carry one) prints under the last name, so
@@ -106,24 +107,27 @@ const followUpCount = (value: unknown): number =>
 const pageStyle = { boxSizing: 'border-box' as const, maxWidth: '100%', minWidth: 0 }
 const sectionStyle = { ...pageStyle, marginBottom: 20 }
 const headingStyle = { fontSize: 16, margin: '0 0 6px' }
+// A section heading with its icon on the same line.
+const headingRowStyle = { ...headingStyle, display: 'flex', alignItems: 'center', gap: 6 }
 const subHeadingStyle = { fontSize: 14, margin: '10px 0 4px' }
 const lineStyle = { ...pageStyle, margin: '0 0 6px', overflowWrap: 'anywhere' as const }
 const controlStyle = { boxSizing: 'border-box' as const, display: 'block', width: '100%', maxWidth: 420, minWidth: 0,
   minHeight: 44, padding: '8px 10px', fontSize: 16 }
 const buttonStyle = { boxSizing: 'border-box' as const, display: 'inline-block', maxWidth: '100%', minHeight: 44,
   padding: '10px 16px', fontSize: 16, marginRight: 8, marginTop: 4 }
+// A button whose words sit beside an icon: the two line up on the middle of the row.
+const iconButtonStyle = { ...buttonStyle, display: 'inline-flex', alignItems: 'center', gap: 6 }
 const listStyle = { ...pageStyle, listStyle: 'none' as const, margin: 0, padding: 0 }
 const itemStyle = { ...pageStyle, margin: '0 0 12px', padding: 0 }
-const quoteStyle = { ...pageStyle, margin: '2px 0 0', paddingLeft: 12, borderLeft: '3px solid currentColor',
+const quoteStyle = { ...pageStyle, margin: '2px 0 0', paddingLeft: 12, borderLeft: '3px solid var(--line)',
   overflowWrap: 'anywhere' as const }
 const noteStyle = { ...pageStyle, margin: '0 0 10px', fontStyle: 'italic' as const, overflowWrap: 'anywhere' as const }
 // The block of a question that waits for the advocate's choice: its own named region, never a colour alone.
-const regionStyle = { ...pageStyle, border: '1px solid currentColor', borderRadius: 6, padding: '8px 12px',
-  margin: '0 0 12px' }
+const regionStyle = { ...pageStyle, padding: '8px 12px', margin: '0 0 12px' }
 // A dubious word of a question: marked beside the question as it would go out, never hidden by itself.
 const doubtfulStyle = { ...pageStyle, margin: '0 0 6px', fontWeight: 600 as const, overflowWrap: 'anywhere' as const }
-const askTextStyle = { ...pageStyle, margin: '0 0 8px', padding: '8px 10px', border: '1px solid currentColor',
-  borderRadius: 6, whiteSpace: 'pre-wrap' as const, overflowWrap: 'anywhere' as const }
+const askTextStyle = { ...pageStyle, margin: '0 0 8px', padding: '8px 10px', whiteSpace: 'pre-wrap' as const,
+  overflowWrap: 'anywhere' as const }
 const foldedStyle = { ...pageStyle, margin: '0 0 8px' }
 const earlierStyle = { ...pageStyle, margin: '0 0 10px', fontWeight: 600 as const, overflowWrap: 'anywhere' as const }
 
@@ -134,14 +138,14 @@ const ResultPoints: FC<{ t: ReadingResultViewProps['t']; points: readonly Readin
       if (ofHeading.length === 0) return null
       return (
         <div key={heading}>
-          <h4 style={subHeadingStyle}>{t(`reading_result.heading.${heading}`)}</h4>
+          <h4 className="section-title" style={subHeadingStyle}>{t(`reading_result.heading.${heading}`)}</h4>
           <ul style={listStyle}>
             {ofHeading.map((point, index) => (
               <li key={`${heading}-${index}`} style={itemStyle}>
-                <p style={lineStyle}>{point.text}</p>
-                <p style={lineStyle}>{describePlaces(t, [point.ref])}</p>
-                <p style={lineStyle}>{t('reading_result.quote')}</p>
-                <blockquote style={quoteStyle}>{point.quote}</blockquote>
+                <p className="sheet-text" style={lineStyle}>{point.text}</p>
+                <p className="muted" style={lineStyle}>{describePlaces(t, [point.ref])}</p>
+                <p className="muted" style={lineStyle}>{t('reading_result.quote')}</p>
+                <blockquote className="sheet-text" style={quoteStyle}>{point.quote}</blockquote>
               </li>
             ))}
           </ul>
@@ -191,12 +195,15 @@ export const ReadingResultView: FC<ReadingResultViewProps> = ({ t, record, warnA
 
   return (
     <div style={pageStyle}>
-      <section style={sectionStyle} aria-labelledby={`${questionId}-heading`}>
-        <h2 style={headingStyle} id={`${questionId}-heading`}>
+      <section className="card" style={{ ...sectionStyle, padding: 16 }} aria-labelledby={`${questionId}-heading`}>
+        <h2 className="section-title" style={headingRowStyle} id={`${questionId}-heading`}>
+          <Icon name="file-text" size={18} />
           {t('reading_result.heading')}
         </h2>
-        <p style={noteStyle}>{t('reading_result.ai_note')}</p>
-        {shared.failed ? <p role="status" style={earlierStyle}>{t('reading.earlier_result')}</p> : null}
+        <p className="muted" style={noteStyle}>{t('reading_result.ai_note')}</p>
+        {shared.failed ? (
+          <p role="status" className="badge badge--warn" style={earlierStyle}>{t('reading.earlier_result')}</p>
+        ) : null}
         <p style={lineStyle}>
           {t('reading_result.document')}: {record.name}
         </p>
@@ -209,24 +216,26 @@ export const ReadingResultView: FC<ReadingResultViewProps> = ({ t, record, warnA
         <div>
           <button
             type="button"
-            style={buttonStyle}
+            style={iconButtonStyle}
             disabled={busy || downloadResult === undefined}
             {...(results.length > 1 ? { 'aria-describedby': `${questionId}-summary-pair` } : {})}
             onClick={() => {
               if (downloadResult !== undefined) onCopy(readingNoteOf(record.name, downloadResult, lang))
             }}
           >
+            <Icon name="copy" size={18} />
             {t('reading_result.copy')}
           </button>
           <button
             type="button"
-            style={buttonStyle}
+            style={iconButtonStyle}
             disabled={busy || downloadResult === undefined}
             {...(results.length > 1 ? { 'aria-describedby': `${questionId}-summary-pair` } : {})}
             onClick={() => {
               if (downloadResult !== undefined) onDownload(downloadResult)
             }}
           >
+            <Icon name="file-down" size={18} />
             {t('reading_result.download')}
           </button>
         </div>
@@ -235,44 +244,53 @@ export const ReadingResultView: FC<ReadingResultViewProps> = ({ t, record, warnA
       {results.length === 0 ? <p style={lineStyle}>{t('reading_result.no_points')}</p> : null}
 
       {results.map((result, resultIndex) => (
-        <section key={`${result.task}-${resultIndex}`} style={sectionStyle}
+        <section key={`${result.task}-${resultIndex}`} className="sheet" style={sectionStyle}
           aria-label={result.question === null ? t(`reading_result.kind.${result.task}`)
             : t('reading_result.your_question', { question: result.question })}>
-          <h3 style={headingStyle}>{t(`reading_result.kind.${result.task}`)}</h3>
+          <h3 className="section-title" style={headingRowStyle}>
+            <Icon name={result.task === 'summary' ? 'file-text' : 'scale'} size={18} />
+            {t(`reading_result.kind.${result.task}`)}
+          </h3>
           {result.question !== null ? (
             <>
               <p style={lineStyle}>{t('reading_result.your_question', { question: result.question })}</p>
               {shared.sentQuestions[`${record.id}:${resultIndex}`] !== undefined ? (
                 <details style={foldedStyle}>
                   <summary>{t('reading.question_sent_folded')}</summary>
-                  <p style={askTextStyle}>{shared.sentQuestions[`${record.id}:${resultIndex}`]}</p>
+                  <p className="callout" style={askTextStyle}>{shared.sentQuestions[`${record.id}:${resultIndex}`]}</p>
                 </details>
               ) : null}
             </>
           ) : null}
           {result.lookedAt !== null && result.lookedAt.length > 0 ? (
-            <p style={lineStyle}>{t('reading_result.looked_at', { places: describePlaces(t, result.lookedAt) })}</p>
+            <p className="muted" style={lineStyle}>{t('reading_result.looked_at', { places: describePlaces(t, result.lookedAt) })}</p>
           ) : null}
           {(result as ReadingResult & { incomplete?: boolean }).incomplete === true ? (
-            <p style={lineStyle}>{t('reading_result.incomplete')}</p>
+            <p className="callout callout--warn" style={lineStyle}>{t('reading_result.incomplete')}</p>
           ) : null}
 
           <section style={sectionStyle} aria-label={t('reading_result.points')}>
-            <h3 style={headingStyle}>{t('reading_result.points')}</h3>
-            {result.points.length === 0 ? <p style={lineStyle}>{t('reading_result.no_points')}</p>
+            <h3 className="section-title" style={headingRowStyle}>
+              <Icon name="list" size={18} />
+              {t('reading_result.points')}
+            </h3>
+            {result.points.length === 0 ? <p className="muted" style={lineStyle}>{t('reading_result.no_points')}</p>
               : <ResultPoints t={t} points={result.points} />}
           </section>
 
           {result.notFound.length > 0 ? (
             <section style={sectionStyle} aria-label={t('reading_result.not_found')}>
-              <h3 style={headingStyle}>{t('reading_result.not_found')}</h3>
+              <h3 className="section-title" style={headingRowStyle}>
+                <Icon name="circle-x" size={18} />
+                {t('reading_result.not_found')}
+              </h3>
               <ul style={listStyle}>
                 {result.notFound.map((point, index) => (
                   <li key={`not-found-${index}`} style={itemStyle}>
-                    <p style={lineStyle}>{point.text}</p>
-                    <p style={lineStyle}>{describePlaces(t, [point.ref])}</p>
-                    <p style={lineStyle}>{t('reading_result.quote')}</p>
-                    <blockquote style={quoteStyle}>{point.quote}</blockquote>
+                    <p className="sheet-text" style={lineStyle}>{point.text}</p>
+                    <p className="muted" style={lineStyle}>{describePlaces(t, [point.ref])}</p>
+                    <p className="muted" style={lineStyle}>{t('reading_result.quote')}</p>
+                    <blockquote className="sheet-text" style={quoteStyle}>{point.quote}</blockquote>
                   </li>
                 ))}
               </ul>
@@ -284,64 +302,67 @@ export const ReadingResultView: FC<ReadingResultViewProps> = ({ t, record, warnA
           <div>
             <button
               type="button"
-              style={buttonStyle}
+              style={iconButtonStyle}
               disabled={busy}
               aria-label={`${t('reading_result.copy_this')}: ${t(`reading_result.kind.${result.task}`)}`}
               onClick={() => {
                 onCopy(readingNoteOf(record.name, result, lang))
               }}
             >
+              <Icon name="copy" size={18} />
               {t('reading_result.copy_this')}
             </button>
             <button
               type="button"
-              style={buttonStyle}
+              style={iconButtonStyle}
               disabled={busy}
               aria-label={`${t('reading_result.download_this')}: ${t(`reading_result.kind.${result.task}`)}`}
               onClick={() => {
                 onDownload(result)
               }}
             >
+              <Icon name="file-down" size={18} />
               {t('reading_result.download_this')}
             </button>
           </div>
         </section>
       ))}
 
-      <section style={sectionStyle} aria-labelledby={`${questionId}-ask-heading`}>
-        <h3 style={headingStyle} id={`${questionId}-ask-heading`}>
+      <section className="card" style={{ ...sectionStyle, padding: 16 }} aria-labelledby={`${questionId}-ask-heading`}>
+        <h3 className="section-title" style={headingRowStyle} id={`${questionId}-ask-heading`}>
+          <Icon name="plus" size={18} />
           {t('reading_result.follow_up')}
         </h3>
         {sentQuestion !== null ? (
-          <p style={askTextStyle} role="status">
+          <p style={askTextStyle} className="callout callout--info" role="status">
             {t('reading_result.asked_as_sent', { question: sentQuestion })}
           </p>
         ) : null}
         {pendingAsk !== null ? (
-          <section style={regionStyle} aria-label={t('reading_result.ask_preview')}>
+          <section className="callout" style={regionStyle} aria-label={t('reading_result.ask_preview')}>
             <p style={lineStyle}>{t('reading_result.ask_preview')}</p>
-            <p style={askTextStyle}>{pendingAsk.masked}</p>
+            <p className="callout" style={askTextStyle}>{pendingAsk.masked}</p>
             {pendingPages.length > 0 ? (
               <div>
                 <p style={lineStyle}>{t('reading_result.looked_at',
                   { places: describePlaces(t, pendingPages.map((page) => page.ref)) })}</p>
                 {pendingPages.map((page) => (
-                  <p key={`${page.ref.kind}-${page.ref.n}`} style={askTextStyle}>{page.text}</p>
+                  <p key={`${page.ref.kind}-${page.ref.n}`} className="callout" style={askTextStyle}>{page.text}</p>
                 ))}
               </div>
             ) : null}
             {pendingAsk.doubtful.length > 0 ? (
-              <p style={doubtfulStyle}>{t('reading_result.ask_doubtful', { words: pendingAsk.doubtful.join(', ') })}</p>
+              <p className="callout callout--warn" style={doubtfulStyle}>{t('reading_result.ask_doubtful', { words: pendingAsk.doubtful.join(', ') })}</p>
             ) : null}
             {pendingVisible.length > 0 ? (
-              <p style={doubtfulStyle}>
+              <p className="callout callout--warn" style={doubtfulStyle}>
                 {pendingVisible.length === 1
                   ? t('reading_result.ask_visible_one', { word: pendingVisible[0] ?? '' })
                   : t('reading_result.ask_visible_many', { words: pendingVisible.join(', ') })}
               </p>
             ) : null}
             {pendingWarnings.length > 0 ? (
-              <ul aria-label={t('masking.warnings_label')} style={{ ...lineStyle, paddingLeft: 20 }}>
+              <ul className="callout callout--warn" aria-label={t('masking.warnings_label')} style={{ ...lineStyle, paddingLeft: 20 }}>
                 {pendingWarnings.map((kind) => <li key={kind}>{t(warningKeys[kind])}</li>)}
               </ul>
             ) : null}
@@ -382,21 +403,22 @@ export const ReadingResultView: FC<ReadingResultViewProps> = ({ t, record, warnA
             }}
           />
           <div>
-            <button type="submit" style={buttonStyle} disabled={askDisabled}>
+            <button type="submit" style={iconButtonStyle} disabled={askDisabled}>
+              <Icon name="check" size={18} />
               {t('reading_result.ask')}
             </button>
           </div>
         </form>
         {remaining > 0 && remaining <= warnAt ? (
-          <p role="status" style={lineStyle}>{t('reading_result.few_left', { count: remaining })}</p>
+          <p role="status" className="badge badge--warn" style={lineStyle}>{t('reading_result.few_left', { count: remaining })}</p>
         ) : null}
         {remaining > warnAt ? (
-          <p style={lineStyle}>
+          <p className="muted" style={lineStyle}>
             {remaining === 1 ? t('reading_result.left_one') : t('reading_result.left', { count: remaining })}
           </p>
         ) : null}
-        {remaining <= 0 ? <p style={lineStyle}>{t('reading_result.no_left')}</p> : null}
-        {busy ? <p style={lineStyle}>{t('reading_result.busy')}</p> : null}
+        {remaining <= 0 ? <p className="muted" style={lineStyle}>{t('reading_result.no_left')}</p> : null}
+        {busy ? <p className="muted" style={lineStyle}>{t('reading_result.busy')}</p> : null}
       </section>
     </div>
   )

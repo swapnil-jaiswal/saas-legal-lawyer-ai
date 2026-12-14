@@ -7,6 +7,7 @@ import { useT } from '../../i18n/language';
 import type { T } from '../../contractNext';
 import { groupQuestions, sectionName } from './questionGroups';
 import type { QuestionGroup } from './questionGroups';
+import { Icon } from '../../ui/Icon';
 
 // The amount check's question beside a KEPT paragraph is built by grounding.ts in the words of the catalogue
 // (sections.doubtful_amount_one and sections.doubtful_amount_many), with the advocate's own figures placed in. Read
@@ -29,14 +30,18 @@ const cardStyle: CSSProperties = {
   boxSizing: 'border-box',
   maxWidth: '100%',
   marginBottom: 12,
-  padding: 12,
-  border: '1px solid #d0d0d0',
-  borderRadius: 8,
+};
+
+// One answered row inside the shared row list: the list draws the edges and the hairs between rows.
+const answeredItemStyle: CSSProperties = {
+  boxSizing: 'border-box',
+  maxWidth: '100%',
+  padding: '12px 16px',
 };
 
 const textStyle: CSSProperties = { margin: '0 0 8px', overflowWrap: 'anywhere', wordBreak: 'break-word' };
 
-const smallTextStyle: CSSProperties = { fontSize: 13, color: '#666', margin: '0 0 8px' };
+const smallTextStyle: CSSProperties = { fontSize: 13, margin: '0 0 8px' };
 
 const controlStyle: CSSProperties = {
   boxSizing: 'border-box',
@@ -58,12 +63,18 @@ const labelStyle: CSSProperties = {
 
 const rowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 };
 
-const primaryButtonStyle: CSSProperties = { ...controlStyle, width: 'auto', padding: '6px 10px', fontSize: 15 };
+const primaryButtonStyle: CSSProperties = {
+  ...controlStyle,
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: 6,
+  width: 'auto',
+  padding: '6px 10px',
+  fontSize: 15,
+};
 
 const quietButtonStyle: CSSProperties = {
   ...primaryButtonStyle,
-  background: 'none',
-  textDecoration: 'underline',
   cursor: 'pointer',
 };
 
@@ -72,12 +83,9 @@ const headingStyle: CSSProperties = { fontSize: 15, fontWeight: 600, margin: '0 
 const disclosureButtonStyle: CSSProperties = {
   ...primaryButtonStyle,
   width: 'auto',
-  background: 'none',
-  border: 'none',
   padding: '6px 0',
   fontWeight: 600,
   textAlign: 'left',
-  textDecoration: 'underline',
 };
 
 // One open question: its text, a box for the answer and the two actions. The answer text is the
@@ -100,7 +108,7 @@ const OpenQuestion = ({
     <li style={cardStyle}>
       <p style={textStyle}>{questionWords(t, group.question.text)}</p>
       {sections === '' ? null : (
-        <p style={smallTextStyle}>{t('interview.needed_in', { sections })}</p>
+        <p className="muted" style={smallTextStyle}>{t('interview.needed_in', { sections })}</p>
       )}
       <label style={labelStyle} htmlFor={`${fieldId}-answer`}>
         {t('interview.answer')}
@@ -123,9 +131,10 @@ const OpenQuestion = ({
             setAnswer('');
           }}
         >
+          <Icon name="check" size={18} />
           {t('interview.save_answer')}
         </button>
-        <button type="button" style={quietButtonStyle} onClick={() => {
+        <button type="button" className="btn-quiet" style={quietButtonStyle} onClick={() => {
           for (const question of group.questions) onDismiss(question.id);
         }}>
           {t('interview.dismiss')}
@@ -138,9 +147,11 @@ const OpenQuestion = ({
 const AnsweredItem = ({ question }: { question: Question }) => {
   const t = useT();
   return (
-    <li style={cardStyle}>
+    <li style={answeredItemStyle}>
       <p style={textStyle}>{questionWords(t, question.text)}</p>
-      {question.answer ? <p style={smallTextStyle}>{t('interview.answer_of', { answer: question.answer })}</p> : null}
+      {question.answer ? (
+        <p className="muted" style={smallTextStyle}>{t('interview.answer_of', { answer: question.answer })}</p>
+      ) : null}
     </li>
   );
 };
@@ -166,13 +177,17 @@ export const QuestionsPanel = ({ questions, contradictions, limit, onAnswer, onD
         </p>
       ) : null}
       {nearLimit ? (
-        <p role="status" style={{ ...smallTextStyle, color: '#a33' }}>
+        <p role="status" className="callout callout--danger" style={{ fontSize: 13, margin: '0 0 8px' }}>
           {t(leftKey, { left: Math.max(0, left) })}
         </p>
       ) : null}
 
-      {open.length === 0 ? <p style={smallTextStyle}>{t('interview.no_open_questions')}</p> : null}
-      <ul aria-label={t('interview.open_questions_label')} style={listStyle}>
+      {open.length === 0 ? <p className="empty-state" style={{ margin: '8px 0 0' }}>{t('interview.no_open_questions')}</p> : null}
+      <ul
+        aria-label={t('interview.open_questions_label')}
+        className={open.length === 0 ? undefined : 'card'}
+        style={{ ...listStyle, padding: 16 }}
+      >
         {groupQuestions(open).map((group) => (
           <OpenQuestion key={group.question.id} group={group} onAnswer={onAnswer} onDismiss={onDismiss} />
         ))}
@@ -182,6 +197,7 @@ export const QuestionsPanel = ({ questions, contradictions, limit, onAnswer, onD
         <div>
           <button
             type="button"
+            className="btn-quiet"
             style={disclosureButtonStyle}
             aria-expanded={showAnswered}
             onClick={() => setShowAnswered((shown) => !shown)}
@@ -189,7 +205,7 @@ export const QuestionsPanel = ({ questions, contradictions, limit, onAnswer, onD
             {t('interview.answered_questions')}
           </button>
           {showAnswered ? (
-            <ul style={listStyle}>
+            <ul className="row-list" style={listStyle}>
               {answered.map((question) => (
                 <AnsweredItem key={question.id} question={question} />
               ))}
@@ -198,13 +214,21 @@ export const QuestionsPanel = ({ questions, contradictions, limit, onAnswer, onD
         </div>
       ) : null}
 
-      <h3 style={{ ...headingStyle, marginTop: 16 }}>{t('interview.contradictions')}</h3>
+      <h3 className="section-title" style={{ ...headingStyle, marginTop: 16, display: 'flex', alignItems: 'center', gap: 6 }}>
+        <Icon name="triangle-alert" size={18} />
+        {t('interview.contradictions')}
+      </h3>
       {contradictions.length === 0 ? (
-        <p style={smallTextStyle}>{t('interview.no_contradictions')}</p>
+        <p className="muted" style={smallTextStyle}>{t('interview.no_contradictions')}</p>
       ) : (
         <ul aria-label={t('interview.contradictions')} style={listStyle}>
           {contradictions.map((contradiction) => (
-            <li key={contradiction.id} style={cardStyle}>
+            <li
+              key={contradiction.id}
+              className="callout callout--warn"
+              style={{ ...cardStyle, display: 'flex', alignItems: 'flex-start', gap: 6 }}
+            >
+              <Icon name="triangle-alert" size={18} />
               <p style={{ ...textStyle, marginBottom: 0 }}>{contradictionIn(t, contradiction)}</p>
             </li>
           ))}

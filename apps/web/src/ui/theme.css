@@ -121,6 +121,8 @@ a {
 }
 
 /* A section heading inside a screen. */
+/* A heading that a screen draws without the class reads like the others. */
+.app-layout__main h2,
 .section-title {
   font-family: var(--font-serif);
   font-weight: 600;

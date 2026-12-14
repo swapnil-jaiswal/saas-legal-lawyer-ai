@@ -39,14 +39,13 @@ If you are signed out in the middle of work, the app says "You are signed out. S
 
 ## The top of every screen
 
-Once you are in, the header shows four things.
+Once you are in, the header shows three things.
 
-- "Menu" on a narrow screen. It opens and closes the list of views.
 - "Arzi", the name of the app.
 - The address of the signed-in account, so you can see at a glance which account is open.
 - "Sign out".
 
-The list of views is "Due", "Drafts" and "Backup". The tab you are on is marked for a screen reader as the current page.
+The views are "Due", "Drafts", "Backup" and "Settings". They stand in a column on the left of a laptop and in a bar at the foot of a phone. The one you are on is marked for a screen reader as the current page.
 
 ## Which account to use
 

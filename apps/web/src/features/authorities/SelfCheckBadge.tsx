@@ -26,13 +26,9 @@ const boxStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', mar
 
 // A dashed grey outline, so a check the advocate made himself is never read as the app's own green confirmation.
 const badgeStyle: CSSProperties = {
-  display: 'inline-block',
   maxWidth: '100%',
-  padding: '1px 8px',
-  border: '1px dashed #6b6b6b',
-  borderRadius: 10,
+  border: '1px dashed var(--ink-soft)',
   fontSize: '0.85em',
-  fontWeight: 600,
   overflowWrap: 'anywhere',
 };
 
@@ -41,7 +37,7 @@ const sentenceStyle: CSSProperties = { ...boxStyle, margin: '0 0 6px' };
 const detailStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', margin: '0 0 8px', padding: 0,
   overflowWrap: 'anywhere' };
 
-const termStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', fontSize: '0.85em', color: '#444',
+const termStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', fontSize: '0.85em',
   overflowWrap: 'anywhere' };
 
 const valueStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', margin: '0 0 4px', overflowWrap: 'anywhere' };
@@ -74,7 +70,7 @@ export const SelfCheckBadge = ({ outcome, record, onOpenForm }: SelfCheckBadgePr
   if (outcome.status === 'problem') {
     return (
       <p style={sentenceStyle}>
-        <span style={badgeStyle}>{t('s2cite.status.problem')}</span>
+        <span className="badge badge--warn" style={badgeStyle}>{t('s2cite.status.problem')}</span>
       </p>
     );
   }
@@ -97,7 +93,7 @@ export const SelfCheckBadge = ({ outcome, record, onOpenForm }: SelfCheckBadgePr
     <div style={boxStyle}>
       {statusWord === null ? null : (
         <p style={sentenceStyle}>
-          <span style={badgeStyle}>{statusWord}</span>
+          <span className="badge" style={badgeStyle}>{statusWord}</span>
         </p>
       )}
 
@@ -105,17 +101,17 @@ export const SelfCheckBadge = ({ outcome, record, onOpenForm }: SelfCheckBadgePr
         <dl style={detailStyle}>
           {whereKey === undefined ? null : (
             <>
-              <dt style={termStyle}>{t('s2cite.form.where')}</dt>
+              <dt className="muted" style={termStyle}>{t('s2cite.form.where')}</dt>
               <dd style={valueStyle}>{t(whereKey)}</dd>
             </>
           )}
           {reference === '' ? null : (
             <>
-              <dt style={termStyle}>{t('s2cite.form.reference')}</dt>
+              <dt className="muted" style={termStyle}>{t('s2cite.form.reference')}</dt>
               <dd style={valueStyle}>{reference}</dd>
             </>
           )}
-          <dt style={termStyle}>{t('s2cite.form.date')}</dt>
+          <dt className="muted" style={termStyle}>{t('s2cite.form.date')}</dt>
           {/* The date as the advocate entered it: never an age, never a count of days. */}
           <dd style={valueStyle}>{checkedOn}</dd>
         </dl>
