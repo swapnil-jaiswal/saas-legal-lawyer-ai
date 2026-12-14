@@ -11,8 +11,8 @@ import { SignInScreen } from './SignInScreen';
 const hi = (key: string) => translate('hi', key);
 const en = (key: string) => translate('en', key);
 
-// Words that stay as they are in both languages: the product name and the two account names.
-const SIGNS = ['Arzi', 'Google'];
+// Words that stay as they are in both languages: the product name, the account name and the Drive name.
+const SIGNS = ['Arzi', 'Google', 'Drive'];
 const MESSAGE = 'Invented message from the caller';
 
 describe('SignInScreen in Hindi', () => {
@@ -96,5 +96,58 @@ describe('SignInScreen in Hindi', () => {
     expect(screen.getByText(en('backup.sign_in_use_approved_account'))).toBeInTheDocument();
     expect(screen.getByText(MESSAGE)).toBeInTheDocument();
     expect(screen.queryByText(hi('backup.sign_in_use_approved_account'))).toBeNull();
+  });
+
+  it('has no English left with one sign-in, in both buttons and every notice', async () => {
+    const onBegin = vi.fn();
+    const view = renderHindi(
+      <SignInScreen
+        status="signed_out"
+        renderGoogleButton={vi.fn()}
+        oneSignIn={{ notice: 'mismatch', onBegin, onChoose: vi.fn() }}
+      />,
+    );
+    expect(screen.getByRole('button', { name: hi('backup.sign_in_continue_google') })).toBeInTheDocument();
+    expect(screen.getByText(hi('backup.sign_in_drive_only_own'))).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: hi('backup.sign_in_device_only') })).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(hi('backup.sign_in_notice_mismatch'));
+    await userEvent.click(screen.getByRole('button', { name: hi('backup.sign_in_continue_google') }));
+    expect(onBegin).toHaveBeenCalledWith(true);
+    await userEvent.click(screen.getByRole('button', { name: hi('backup.sign_in_device_only') }));
+    expect(onBegin).toHaveBeenCalledWith(false);
+    expect(englishLeft(view.container, SIGNS)).toEqual([]);
+    view.unmount();
+
+    const blocked = renderHindi(
+      <SignInScreen
+        status="signed_out"
+        renderGoogleButton={vi.fn()}
+        oneSignIn={{ notice: 'storage_blocked', onBegin, onChoose: vi.fn() }}
+      />,
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent(hi('backup.sign_in_notice_storage_blocked'));
+    expect(englishLeft(blocked.container, SIGNS)).toEqual([]);
+  });
+
+  it('offers another Google account in Hindi on the not-allowed screen', async () => {
+    const onChoose = vi.fn();
+    const view = renderHindi(
+      <SignInScreen
+        status="not_allowed"
+        renderGoogleButton={vi.fn()}
+        oneSignIn={{ notice: 'not_allowed', onBegin: vi.fn(), onChoose }}
+      />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: hi('backup.sign_in_use_another_account') }));
+    expect(onChoose).toHaveBeenCalledTimes(1);
+    expect(englishLeft(view.container, SIGNS)).toEqual([]);
+  });
+
+  it('offers Try again in Hindi on an error', async () => {
+    const onRetry = vi.fn();
+    const view = renderHindi(<SignInScreen status="error" renderGoogleButton={vi.fn()} onRetry={onRetry} />);
+    await userEvent.click(screen.getByRole('button', { name: hi('backup.sign_in_try_again') }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(englishLeft(view.container, SIGNS)).toEqual([]);
   });
 });

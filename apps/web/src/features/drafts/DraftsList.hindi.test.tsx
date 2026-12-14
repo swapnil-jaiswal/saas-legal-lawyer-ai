@@ -38,8 +38,9 @@ const meta = (over: Partial<DraftMeta> = {}): DraftMeta => ({
 
 const hi = (key: string) => translate('hi', key);
 
-// The words the test itself puts on the screen: the draft's title and its note.
-const data = [TITLE, NOTE, TYPED];
+// The words the test itself puts on the screen: the draft's title and its note. The short type label shows the usual
+// Hindi word with the English term in brackets, so the English word inside the brackets is allowed.
+const data = [TITLE, NOTE, TYPED, 'Writ'];
 
 describe('DraftsList in Hindi', () => {
   it('says the list is empty in Hindi', () => {
@@ -71,6 +72,8 @@ describe('DraftsList in Hindi', () => {
     expect(screen.getByText(hi('tracker.overdue'))).toBeInTheDocument();
     // The archived sign beside the second row, and the same word in both status selects.
     expect(screen.getAllByText(hi('status.archived'))).toHaveLength(3);
+    // The short label of the draft's type is Hindi with the English term in brackets.
+    expect(screen.getAllByText(hi('doctype.short.petition'))).toHaveLength(2);
     expect(englishLeft(container, [...data, 'Rovan Selk reply'])).toEqual([]);
   });
 

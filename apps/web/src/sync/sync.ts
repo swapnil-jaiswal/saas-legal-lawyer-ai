@@ -232,6 +232,8 @@ export const syncDrafts: SyncDrafts = async (store, drive, merge, now, newId, op
   const deviceId = opts?.deviceId;
   const aborted = (): boolean => opts?.signal?.aborted === true;
   const failures: string[] = [];
+  // Drafts this run had to leave for the next sync (a save won the compare-and-set or a copy id was taken).
+  const skipped: string[] = [];
 
   const remoteGroups = groupByDraft(await drive.listRemote());
   const localIds = (await store.all()).map((record) => record.meta.id);
@@ -281,7 +283,10 @@ export const syncDrafts: SyncDrafts = async (store, drive, merge, now, newId, op
         if (!(await store.replaceIf(copy.meta.id, null, copy))) {
           // The id is taken: either a retry of this very copy or a collision. Anything but the same
           // record means nothing may be written for this draft, so that no edit is lost.
-          if (!sameRecord(await store.get(copy.meta.id), copy)) return null;
+          if (!sameRecord(await store.get(copy.meta.id), copy)) {
+            if (!aborted()) skipped.push(id);
+            return null;
+          }
           stored.push(copy);
           continue;
         }
@@ -298,6 +303,7 @@ export const syncDrafts: SyncDrafts = async (store, drive, merge, now, newId, op
       }
     }
     // Edited during the sync twice: no upload or removal of its files in this run.
+    if (!aborted()) skipped.push(id);
     return null;
   };
 
@@ -404,11 +410,12 @@ export const syncDrafts: SyncDrafts = async (store, drive, merge, now, newId, op
   if (aborted()) return report;
   if (everyUploadSucceeded) await phase3CleanUp(planned);
 
-  // Succeeding silently while some draft failed would report a sync that did not happen; the
-  // caller gets the error and the next run retries the same drafts.
-  if (failures.length > 0) {
-    throw new Error(`sync finished with ${failures.length} failed draft(s): ${failures.join('; ')}`);
-  }
+  // Succeeding silently while some draft was skipped or failed would report a sync that did not
+  // happen: a skipped draft is still waiting, so the caller keeps it pending and retries with backoff.
+  const problems: string[] = [];
+  if (failures.length > 0) problems.push(`${failures.length} failed draft(s): ${failures.join('; ')}`);
+  if (skipped.length > 0) problems.push(`${skipped.length} skipped draft(s): ${skipped.join('; ')}`);
+  if (problems.length > 0) throw new Error(`sync finished with ${problems.join('; ')}`);
 
   return report;
 };

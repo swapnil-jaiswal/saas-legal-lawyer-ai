@@ -51,7 +51,7 @@ export interface SectionsScreenInstructionProps {
  * a screen without them draws every paragraph read only, exactly as it did before.
  */
 export interface SectionsScreenEditProps {
-  onEditParagraph?(sectionId: SectionSpec['id'], paragraphId: string, text: string): void;
+  onEditParagraph?(sectionId: SectionSpec['id'], paragraphId: string, text: string): ParagraphSnapshot | null | void;
   onUndoParagraphEdit?(sectionId: SectionSpec['id'], paragraphId: string, before: ParagraphSnapshot): void;
 }
 

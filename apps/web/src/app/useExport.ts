@@ -2,7 +2,7 @@
 // paragraph labels, the annexure report, the gate, the file name preview and the one call to runExport.
 // Every step of the export is the real function bound in exportDeps.ts. Nothing here calls the relay, and no court
 // value is written here: the paper list, the index note and the wording all come from the template data or messages.ts.
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ExportOutcome, ExportWarningLine, RunExport } from '../contract45';
 import type { IsoDate, IsoDateTime, PaperSize } from '@arzi/core/types';
 import type { ExportWarning, ExportWarningCode } from '@arzi/core/document';
@@ -133,6 +133,18 @@ export const useExport = (o: ExportOptions): ExportState => {
   const [lastExportAt, setLastExportAt] = useState<IsoDateTime | null>(null);
   const [exportWarnings, setExportWarnings] = useState<readonly ExportWarningLine[]>([]);
   const busyRef = useRef(false);
+
+  // The warning lines belong to the file that was made, so a change of document in the draft clears them. Choosing
+  // another document here clears them at once, and a change made elsewhere (a note that opens this document) clears
+  // them on the next render.
+  const onDocument = o.onDocument;
+  useEffect(() => {
+    setExportWarnings([]);
+  }, [documentId]);
+  const chooseDocument = useCallback((document: DocumentId): void => {
+    setExportWarnings([]);
+    onDocument(document);
+  }, [onDocument]);
 
   // The template comes from the draft's own id, through the validated catalogue. No valid template at all: null.
   const resolved = useMemo(() => {
@@ -281,7 +293,7 @@ export const useExport = (o: ExportOptions): ExportState => {
 
   return {
     documentId,
-    onDocument: o.onDocument,
+    onDocument: chooseDocument,
     paperOptions,
     paperSize,
     customPaper,

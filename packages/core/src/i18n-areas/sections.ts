@@ -96,10 +96,13 @@ export const sectionsWords: UiCatalogue = {
   'sections.basis.legal_advice': { en: 'Legal advice', hi: 'कानूनी सलाह' },
   'sections.basis_choose': { en: 'Choose a basis', hi: 'आधार चुनें' },
   'sections.basis_set_all': { en: 'Set every paragraph that has no basis to', hi: 'जिन पैराग्राफ़ों का आधार तय नहीं है, उन सबका आधार रखें' },
-  'sections.facts_basis_hint': {
-    en: 'The verification is sworn on these paragraphs. Choose a basis for each before you generate it.',
-    hi: 'सत्यापन की शपथ इन्हीं पैराग्राफ़ों पर ली जाती है। उसे तैयार करने से पहले हर पैराग्राफ़ का आधार चुनें।',
+  // The hint names the sworn text that reads the section (swornTextsReading), joined by the second key in the
+  // interface language. It says why a basis is asked before the sworn text is generated.
+  'sections.basis_hint': {
+    en: 'Sworn on these paragraphs: {sworn}. Choose a basis for each before you generate it.',
+    hi: 'इन पैराग्राफ़ों पर शपथ ली जाती है: {sworn}। उसे तैयार करने से पहले हर पैराग्राफ़ का आधार चुनें।',
   },
+  'sections.list_and': { en: ' and ', hi: ' और ' },
 
   // The send preview. The masked body, the reason a send waits and the omitted passages come from elsewhere.
   'sections.preview.heading': { en: 'What will be sent', hi: 'क्या भेजा जाएगा' },

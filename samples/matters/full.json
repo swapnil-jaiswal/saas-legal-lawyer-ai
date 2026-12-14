@@ -422,7 +422,7 @@
               "factIds": [
                 "f-1"
               ],
-              "basis": null
+              "basis": "personal_knowledge"
             },
             {
               "id": "fp-2",
@@ -430,7 +430,7 @@
               "factIds": [
                 "f-2"
               ],
-              "basis": null
+              "basis": "personal_knowledge"
             },
             {
               "id": "fp-3",
@@ -438,7 +438,7 @@
               "factIds": [
                 "f-3"
               ],
-              "basis": null
+              "basis": "personal_knowledge"
             },
             {
               "id": "fp-4",
@@ -446,7 +446,7 @@
               "factIds": [
                 "f-4"
               ],
-              "basis": null
+              "basis": "personal_knowledge"
             },
             {
               "id": "fp-5",
@@ -454,7 +454,7 @@
               "factIds": [
                 "f-5"
               ],
-              "basis": null
+              "basis": "personal_knowledge"
             },
             {
               "id": "fp-6",
@@ -462,7 +462,7 @@
               "factIds": [
                 "f-6"
               ],
-              "basis": null
+              "basis": "personal_knowledge"
             },
             {
               "id": "fp-7",
@@ -470,7 +470,7 @@
               "factIds": [
                 "f-7"
               ],
-              "basis": null
+              "basis": "personal_knowledge"
             },
             {
               "id": "fp-8",
@@ -478,7 +478,7 @@
               "factIds": [
                 "f-8"
               ],
-              "basis": null
+              "basis": "personal_knowledge"
             },
             {
               "id": "fp-9",
@@ -486,7 +486,7 @@
               "factIds": [
                 "f-9"
               ],
-              "basis": null
+              "basis": "personal_knowledge"
             },
             {
               "id": "fp-10",
@@ -494,7 +494,7 @@
               "factIds": [
                 "f-10"
               ],
-              "basis": null
+              "basis": "personal_knowledge"
             },
             {
               "id": "fp-11",
@@ -502,7 +502,7 @@
               "factIds": [
                 "f-11"
               ],
-              "basis": null
+              "basis": "personal_knowledge"
             },
             {
               "id": "fp-12",
@@ -510,7 +510,7 @@
               "factIds": [
                 "f-12"
               ],
-              "basis": null
+              "basis": "personal_knowledge"
             }
           ]
         }
@@ -747,7 +747,7 @@
                 "f-8",
                 "f-9"
               ],
-              "basis": null
+              "basis": "personal_knowledge"
             },
             {
               "id": "sa-2",
@@ -755,7 +755,7 @@
               "factIds": [
                 "f-6"
               ],
-              "basis": null
+              "basis": "personal_knowledge"
             },
             {
               "id": "sa-3",
@@ -763,7 +763,7 @@
               "factIds": [
                 "f-9"
               ],
-              "basis": null
+              "basis": "personal_knowledge"
             }
           ]
         }

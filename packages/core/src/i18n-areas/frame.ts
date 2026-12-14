@@ -67,9 +67,31 @@ export const frameWords: UiCatalogue = {
   },
   'frame.sync.syncing': { en: 'Syncing…', hi: 'सिंक हो रहा है…' },
   'frame.sync.now': { en: 'Sync now', hi: 'अभी सिंक करें' },
+  // One sign-in: the quiet line that says where drafts are saved. {time} is a time as the clock shows it.
+  'frame.sync.line_saved': { en: 'Saved to Drive {time}', hi: 'Google Drive में सहेजा गया {time}' },
+  'frame.sync.line_saved_plain': { en: 'Saved to Drive', hi: 'Google Drive में सहेजा गया' },
+  'frame.sync.line_saving': { en: 'Saving to Drive', hi: 'Google Drive में सहेजा जा रहा है' },
+  'frame.sync.line_waiting': {
+    en: 'Saved on this device, going to Drive',
+    hi: 'इसी डिवाइस पर सहेजा गया, Google Drive में जा रहा है',
+  },
+  'frame.sync.line_offline': { en: 'Offline, will sync', hi: 'ऑफ़लाइन, सिंक होगा' },
+  'frame.sync.line_device_only': { en: 'Saved on this device only', hi: 'केवल इसी डिवाइस पर सहेजा गया' },
+  'frame.sync.line_failed': { en: 'Could not save to Drive', hi: 'Google Drive में सहेजा नहीं जा सका' },
+  'frame.sync.try_again': { en: 'Try again', hi: 'फिर कोशिश करें' },
 
   // The frame around the page. The destinations in the navigation arrive as they are and are never translated here.
   // The navigation landmark keeps the name "Main": the app's own screens find it by that name in both languages.
   'frame.layout.menu': { en: 'Menu', hi: 'मेन्यू' },
   'frame.layout.sign_out': { en: 'Sign out', hi: 'साइन आउट' },
+  // The quiet bar at the top of the page when the Google sign-in has ended and can't be renewed.
+  'frame.sign_in_again.ended': {
+    en: 'Your Google sign-in has ended. Your draft stays open.',
+    hi: 'आपका Google साइन इन समाप्त हो गया है। आपका मसौदा खुला रहता है।',
+  },
+  'frame.sign_in_again.button': { en: 'Sign in again', hi: 'फिर से साइन इन करें' },
+  'frame.sign_in_again.unsaved': {
+    en: 'Your open draft could not be saved. Try again.',
+    hi: 'आपका खुला मसौदा सहेजा नहीं जा सका। फिर कोशिश करें।',
+  },
 }

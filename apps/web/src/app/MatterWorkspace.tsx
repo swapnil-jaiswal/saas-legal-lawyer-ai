@@ -49,7 +49,7 @@ import { createUiLanguageStore } from '../lib/uiLanguage';
 import type { T } from '../contractNext';
 import { paragraphLabels } from '@arzi/core/paragraphLabels';
 import { findContradictions } from '@arzi/core/consistency';
-import { answerQuestion, listOfDates, markStale } from '@arzi/core/matterOps';
+import { listOfDates, markStale } from '@arzi/core/matterOps';
 import { annexureLabelMaker, annexureReferences, annexuresToRead, highestNumber, numberAnnexures } from '@arzi/core/annexures';
 import { textOfBody } from '../drafting/bodyText';
 import { buildMaskMap, buildMaskMapFromParties, compareForm, findUnmasked, mask, maskDeep, previewMask, suggestNames, unmaskDeep, visibleNameParts } from '@arzi/core/masking';
@@ -86,6 +86,7 @@ import { DateFieldsPanel } from '../features/doctype/DateFieldsPanel';
 import { FilingChecklistPanel } from '../features/doctype/FilingChecklistPanel';
 import { SendPreview } from '../features/sections/SendPreview';
 import { QuestionsPanel } from '../features/questions/QuestionsPanel';
+import { answerQuestionGroup, dismissQuestionGroup } from '../features/questions/questionGroups';
 import { AuthoritiesPanel } from '../features/authorities/AuthoritiesPanel';
 import { JudgmentViewer } from '../features/authorities/JudgmentViewer';
 import { CitationCheckPanel } from '../features/authorities/CitationCheckPanel';
@@ -216,6 +217,11 @@ export interface MatterWorkspaceProps {
    * fields that hold Hindi, and every field keeps its text.
    */
   hindiSound?: HindiSoundTyping;
+  /**
+   * Hands the autosave flush of this open draft to the app, so Connect Google Drive and Sign in again can write any
+   * pending text before the page leaves for Google. Called with null when the workspace goes away.
+   */
+  registerFlush?: (flush: (() => Promise<boolean>) | null) => void;
 }
 
 // Every tab keeps its key, not its words: the bar is drawn in the interface language.
@@ -229,7 +235,7 @@ const TABS: readonly { id: WorkspaceTab; labelKey: string }[] = [
 ];
 
 const barStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12, alignItems: 'center' };
-const noticeStyle: CSSProperties = { margin: '0 0 12px', color: '#a33', overflowWrap: 'anywhere' };
+const noticeStyle: CSSProperties = { margin: '0 0 12px', color: 'var(--danger)', overflowWrap: 'anywhere' };
 const statusStyle: CSSProperties = { margin: '0 0 12px', overflowWrap: 'anywhere' };
 const statusEmptyStyle: CSSProperties = { margin: 0, height: 0 };
 const sectionStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', minWidth: 0, overflowWrap: 'anywhere' };
@@ -634,13 +640,14 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
       return;
     }
     metaWriting.current = true;
+    const targetId = written.meta.id;
     void (async () => {
       try {
         // Three rounds at most: one read and one write per round, and a further round only when a change landed while
         // that write ran. A refused write ends the loop; the next save writes the fields again, as before.
         for (let round = 0; round < 3; round += 1) {
           metaAgain.current = false;
-          const fresh = await store.get(draftId);
+          const fresh = await store.get(targetId);
           if (fresh === null || fresh.meta.deleted) return;
           const want = metaWanted.current;
           const patch: Partial<DraftMeta> = {};
@@ -655,7 +662,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
             patch.nextDateFrom = diary.nextDateFrom;
           }
           if (Object.keys(patch).length === 0) return;
-          const stored = await store.replaceIf(draftId, { ...fresh.meta.versions },
+          const stored = await store.replaceIf(targetId, { ...fresh.meta.versions },
             { ...fresh, meta: bumpVersion({ ...fresh.meta, ...patch }, deviceId, now()) });
           // A refused write means the record moved on under us: the next round reads it again and patches that one.
           // Otherwise a round follows only when a change landed while this write ran.
@@ -668,10 +675,19 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
         onStoredRef.current?.();
       }
     })();
-  }, [store, draftId, deviceId, now]);
+  }, [store, deviceId, now]);
 
   const autosave = useMatterAutosave({ store, deviceId, draftId, initial, now, newId, onSaved: patchMeta });
   const matter = autosave.matter;
+
+  // The app's Connect Google Drive and Sign in again write the open draft through this flush before leaving the page.
+  const registerFlush = p.registerFlush;
+  const flushAutosave = autosave.flush;
+  useEffect(() => {
+    if (registerFlush === undefined) return undefined;
+    registerFlush(() => flushAutosave());
+    return () => registerFlush(null);
+  }, [registerFlush, flushAutosave]);
 
   // A sync can store a newer record of the draft that is open here: a note beside a party's name, a name or a hidden
   // word. It is taken up as soon as nothing typed here waits to be written; while words do wait, autosave writes
@@ -791,7 +807,9 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     const diaryForLatest = storedRead.ok
       ? mergeCalendarDiary(initialDiary, diaryEntries, storedDiary)
       : diaryEntries;
-    const metaForLatest = mergeCalendarMeta(initial.meta, calendarMeta, latestMeta);
+    // calendarMeta is the stored record this tab last heard of, never an edit made here: it must not beat the newer
+    // stored record read just now, so it is its own base and the newest stored value wins every field.
+    const metaForLatest = mergeCalendarMeta(calendarMeta, calendarMeta, latestMeta);
     // The metadata is the stored record's own. The body stays the one on screen so a word just typed here, such as
     // a Case number, is not lost; only a court changed elsewhere and not edited here is taken from that metadata.
     const liveCourt = (matter.caseDetails?.court ?? '').trim();
@@ -813,7 +831,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
       // A name changed here a moment ago is stored first, so the stored register is the newest one.
       await writeTyped();
       if (await holdsStoredNames(names)) return true;
-      void takeUpStored();
+      await takeUpStored();
       return false;
     } catch {
       return false;
@@ -955,8 +973,10 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     getIdToken: () => binding.token(),
     fetchImpl: guardedFetch,
     maskMap,
+    registerIsCurrent: (names) => registerIsCurrent.current(names),
     readings: storedReadings,
-    onReadings: (next) => edit(withReadings(matter, next)),
+    onReadings: (change) => editMatter.current((current) =>
+      withReadings(current, change(readingsOf(current)))),
     onRelayCall: () => onRelayCallRef.current(),
     ...(matter.draftLanguage === 'hi' ? { language: 'hi' as const } : {}),
     now,
@@ -968,10 +988,13 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   useEffect(() => {
     if (readingsChecked.current) return;
     readingsChecked.current = true;
-    const raw = (matter as { readings?: unknown }).readings;
-    if (raw === undefined || JSON.stringify(raw) === JSON.stringify(storedReadings)) return;
-    edit(withReadings(matter, storedReadings));
-  }, [edit, matter, storedReadings]);
+    editMatter.current((current) => {
+      const raw = (current as { readings?: unknown }).readings;
+      const clean = readingsOf(current);
+      if (raw === undefined || JSON.stringify(raw) === JSON.stringify(clean)) return current;
+      return withReadings(current, clean);
+    });
+  }, []);
   const orderText = matter.impugnedOrder?.text ?? '';
   const maskSource = `${orderText}\n\n${matter.bareFacts}`;
   const preview = useMemo(() => previewMask(maskSource, maskMap), [maskSource, maskMap]);
@@ -1223,17 +1246,12 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   }, [matter, renderText]);
 
   const onAnswerQuestion = useCallback((id: string, answer: string): void => {
-    edit(answerQuestion(matter, id, answer, now(), newId));
-  }, [edit, matter, now, newId]);
+    autosave.editWith((current) => answerQuestionGroup(current, id, answer, now(), newId));
+  }, [autosave, now, newId]);
 
   const onDismissQuestion = useCallback((id: string): void => {
-    edit({
-      ...matter,
-      questions: matter.questions.map((question) => question.id !== id ? question : {
-        ...question, status: 'dismissed' as const,
-      }),
-    });
-  }, [edit, matter]);
+    autosave.editWith((current) => dismissQuestionGroup(current, id));
+  }, [autosave]);
 
   const onSelectRevision = useCallback((sectionId: SectionId, rev: number): void => {
     const draft = matter.sections[sectionId];
@@ -1255,9 +1273,11 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   // The advocate's own words in one paragraph: the text of the revision in force, with its marks and its fact links
   // kept, and the approval of the section lapsed as it lapses when any text changes. A refused edit (blank words, or
   // the same words again) writes nothing, so nothing lapses. One step of undo puts the words back.
-  const onEditParagraph = useCallback((sectionId: SectionId, paragraphId: string, text: string): void => {
+  const onEditParagraph = useCallback((sectionId: SectionId, paragraphId: string, text: string): ParagraphSnapshot | null => {
     const outcome = editParagraph(matter, { sectionId, paragraphId, text, at: now() });
-    if (outcome.ok) edit(outcome.matter);
+    if (!outcome.ok) return null;
+    edit(outcome.matter);
+    return outcome.before;
   }, [edit, matter, now]);
 
   const onUndoParagraphEdit = useCallback((sectionId: SectionId, paragraphId: string,
@@ -1265,7 +1285,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     edit(undoEdit(matter, sectionId, paragraphId, before));
   }, [edit, matter]);
 
-  const onSetBasis = useCallback((sectionId: SectionId, paragraphId: string | null, basis: Basis): void => {
+  const onSetBasis = useCallback((sectionId: SectionId, paragraphId: string | null, basis: Basis | null): void => {
     const draft = matter.sections[sectionId];
     if (draft === undefined) return;
     edit({
@@ -1361,6 +1381,28 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   // A line that belongs to the Sections tab does not stand on the Questions and Export tabs.
   const statusHidden = drafting.statusSurface === 'sections' && (tab === 'questions' || tab === 'export');
   const statusShown = drafting.status !== null && !statusHidden ? drafting.status : null;
+  // The line stands until the advocate opens the tab it names or acts on the matter it points at: then it is cleared,
+  // so a result already read or acted on is never read again as the newest one.
+  const statusSeen = useRef<{ status: string; tab: WorkspaceTab; matter: MatterBodyV1 } | null>(null);
+  const clearStatus = drafting.clearStatus;
+  useEffect(() => {
+    const status = drafting.status;
+    if (status === null) {
+      statusSeen.current = null;
+      return;
+    }
+    const seen = statusSeen.current;
+    if (seen === null || seen.status !== status) {
+      statusSeen.current = { status, tab, matter };
+      return;
+    }
+    const target = drafting.statusTab ?? (drafting.statusSurface === 'sections' ? 'sections' : 'entry');
+    if ((tab !== seen.tab && tab === target) || matter !== seen.matter) {
+      clearStatus();
+    } else if (tab !== seen.tab) {
+      statusSeen.current = { ...seen, tab };
+    }
+  }, [drafting, tab, matter, clearStatus]);
 
   // A body this app cannot read is never opened as a blank form and never written over.
   if (unreadable) {
@@ -1415,7 +1457,9 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
 
       {notice !== null ? <p role="alert" style={noticeStyle}>{showInLang(t, notice)}</p> : null}
       {/* N5: a refused drafting call is told in full: what happened, the text safe, whether it counted, what to do. */}
-      {drafting.fault === null ? null : <RelayFaultNotice fault={drafting.fault} onTryAgain={drafting.retryFault} />}
+      {drafting.fault === null ? null : <RelayFaultNotice fault={drafting.fault} onTryAgain={() => {
+        if (drafting.retryFault() === 'preview') setTab('preview');
+      }} />}
       {/* What the last call brought, in words: seen and read out whatever tab is shown. The next action clears it. */}
       {/* The line stays mounted: some screen readers stay silent when a region appears together with its words. */}
       <p role="status" aria-label={t('workspace.last_request_label')} style={statusShown === null ? statusEmptyStyle : statusStyle}>
@@ -1639,6 +1683,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
               busyReason={drafting.busyReason === null ? null : showInLang(t, drafting.busyReason)}
               omitted={drafting.preview.omitted}
               visibleParts={visibleInSend}
+              maskMap={maskMap}
               parties={[...realParties(matter.parties)]}
               onHidePart={onHideNamePart}
               onConfirm={() => void drafting.confirmSend()}
@@ -1712,7 +1757,8 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
             entries={authorities.entries}
             attribution={authorities.attribution}
             registerHasParty={registerHasParty}
-            onSearch={authorities.search}
+            onSearch={(query, page, confirmed) => authorities.search(query, page, confirmed)}
+            searchHold={authorities.searchHold}
             onAddHit={authorities.addHit}
             onAddLink={authorities.addLink}
             onRemove={authorities.removeAuthority}
@@ -1747,9 +1793,12 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
             onConfirm={authorities.onConfirm}
             onRecheck={authorities.onRecheck}
             busy={checkBusy}
-            onCheckSupport={authorities.ikNotConnected ? undefined : (key) => { void authorities.checkSupport(key); }}
+            onCheckSupport={authorities.ikNotConnected ? undefined
+              : (key, confirmed) => { void authorities.checkSupport(key, confirmed); }}
             onCheckAll={authorities.ikNotConnected ? undefined : () => { void authorities.checkAll(); }}
             supportPreview={authorities.supportPreview}
+            supportHold={authorities.supportHold}
+            supportSkipped={authorities.supportSkipped}
             supportBusy={authorities.supportBusy}
             selfCheck={{ outcomeOf: authorities.outcomeOf, recordOf: authorities.recordOf,
               onOpenForm: (key) => setSelfCheckKey(key) }}

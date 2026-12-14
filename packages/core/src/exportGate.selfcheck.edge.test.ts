@@ -30,7 +30,7 @@ const section = (sectionId: SectionId, paragraphs: Paragraph[]): SectionDraft =>
 })
 const sections = (grounds: Paragraph[]): MatterBodyV1['sections'] => ({
   synopsis: section('synopsis', [p('sy-1', 'Zq synopsis.')]),
-  facts: section('facts', [p('f-1', 'Zq facts.')]),
+  facts: section('facts', [p('f-1', 'Zq facts.', 'records')]),
   grounds: section('grounds', grounds),
   prayer: section('prayer', [p('pr-1', 'Zq prayer.')]),
   affidavit: section('affidavit', [p('a-1', 'Zq sworn.', 'personal_knowledge')]),

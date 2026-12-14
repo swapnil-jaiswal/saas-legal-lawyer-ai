@@ -224,6 +224,63 @@ describe('JX3 B: a replacement waits for the old read of its place', () => {
     cleanup()
   })
 
+  // Input: on a phone (30 MB) an 8 MB main read and a 10 MB annexure read are running. An 11 MB replacement is
+  // chosen for each. The old main read settles first; the new main must wait while the old annexure read still
+  // drains, and both replacements must start once that old annexure read settles: 22 MB together.
+  it('keeps a queued replacement waiting while only a draining read is in the way', async () => {
+    const sizes: Record<string, number> = {
+      'old-main.pdf': 8_000_000, 'old-a1.pdf': 10_000_000,
+      'new-main.pdf': 11_000_000, 'new-a1.pdf': 11_000_000,
+    }
+    const calls: PendingRead[] = []
+    const running = new Map<string, number>()
+    let peak = 0
+    const read = vi.fn((key: string, name: string, _type: string, bytes: Uint8Array) =>
+      new Promise<SourceFacts>((resolve, fail) => {
+        running.set(name, sizes[name] ?? 0)
+        peak = Math.max(peak, Array.from(running.values()).reduce((sum, size) => sum + size, 0))
+        calls.push({
+          key, name, bytes, fail,
+          done: (value: SourceFacts) => {
+            running.delete(name)
+            resolve(value)
+          },
+        })
+      }))
+    const { join, save } = setup({ annexures: [annexure('a1')], read, device: 'phone' })
+    await openPanel()
+    await userEvent.upload(screen.getByLabelText(mainBox), file('old-main.pdf', 8_000_000, [1]))
+    await waitFor(() => expect(calls).toHaveLength(1))
+    await userEvent.upload(boxOf('a1'), file('old-a1.pdf', 10_000_000, [2]))
+    await waitFor(() => expect(calls).toHaveLength(2))
+
+    await userEvent.upload(screen.getByLabelText(mainBox), file('new-main.pdf', 11_000_000, [3]))
+    await userEvent.upload(boxOf('a1'), file('new-a1.pdf', 11_000_000, [4]))
+    // Each replacement waits for the old read of its own place, so no new read has started yet.
+    expect(calls).toHaveLength(2)
+
+    await answer(calls[0]!, 3)
+    // The new main waits on the old annexure read that is still draining: no read starts and nothing is refused.
+    await new Promise((done) => { setTimeout(done, 20) })
+    expect(calls).toHaveLength(2)
+    expect(screen.queryByText(fill('pdf_join.device_refused', 'en', { mb: 30 }))).toBeNull()
+
+    await answer(calls[1]!, 2)
+    await waitFor(() => expect(calls).toHaveLength(4))
+    expect(calls.slice(2).map((call) => call.name).sort()).toEqual(['new-a1.pdf', 'new-main.pdf'])
+    expect(screen.queryByText(fill('pdf_join.device_refused', 'en', { mb: 30 }))).toBeNull()
+    expect(peak).toBeLessThanOrEqual(30_000_000)
+
+    for (const call of calls.slice(2)) await answer(call, call.key === 'main' ? 3 : 2)
+    await waitFor(() => expect(make().disabled).toBe(false))
+    fireEvent.click(make())
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+    const input = join.mock.calls[0]![0] as JoinInput
+    expect(partOf(input, 'main')?.pages).toBe(3)
+    expect(partOf(input, 'a1')?.pages).toBe(2)
+    cleanup()
+  })
+
   // Input: the old read of the place never settles and a replacement is chosen.
   // Expected: the replacement waits with its line and is never read, and the old read is not cancelled away.
   it('waits without starting a second read when the old read never settles', async () => {

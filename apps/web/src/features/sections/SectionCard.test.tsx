@@ -28,8 +28,9 @@ const affidavit: SectionDraft = { sectionId: 'affidavit', status: 'drafted', cur
   revisions: [{ rev: 1, createdAt: at, instruction: null, model: null, promptVersion: null,
     paragraphs: [{ id: 'a1', text: 'I am the petitioner.', factIds: [], basis: null }] }] };
 
-function setup(over: Partial<SectionsScreenProps> = {}) {
-  const props: SectionsScreenProps = { catalogue, document: 'petition', onDocument: vi.fn(), sections: { grounds, affidavit },
+function setup(over: Partial<SectionsScreenProps> & { documents?: readonly { id: SectionSpec['document']; label: string }[] } = {}) {
+  const props: SectionsScreenProps & { documents?: readonly { id: SectionSpec['document']; label: string }[] } = {
+    catalogue, document: 'petition', onDocument: vi.fn(), sections: { grounds, affidavit },
     labels: new Map([['g1', 'C'], ['a1', '7']]), render: (t) => t.replace('{{para:f1}}', 'paragraph 4'), baseParagraphs: () => [],
     busy: null, error: null, onGenerate: vi.fn(), onRevise: vi.fn(), onSelectRevision: vi.fn(), onApprove: vi.fn(),
     onAnalyzeContradictions: vi.fn(), onSetBasis: vi.fn(), ...over };
@@ -94,12 +95,20 @@ describe('SectionCard', () => {
     expect(p.onSetBasis).toHaveBeenCalledWith('affidavit', 'a1', 'records');
   });
 
+  it('clears the basis to null when Not set is chosen', async () => {
+    const set = { ...affidavit, revisions: [{ ...affidavit.revisions[0]!,
+      paragraphs: [{ id: 'a1', text: 'I am the petitioner.', factIds: [], basis: 'records' as const }] }] };
+    const p = setup({ sections: { grounds, affidavit: set } });
+    await userEvent.selectOptions(card('Affidavit').getByRole('combobox', { name: 'Basis' }), 'Not set');
+    expect(p.onSetBasis).toHaveBeenCalledWith('affidavit', 'a1', null);
+  });
+
   it('asks for a basis on the facts, says why, and sets every open one at once', async () => {
     const facts = { ...grounds, sectionId: 'facts' as const, currentRev: 1, revisions: [{ ...rev(1, 'One.'),
       paragraphs: [{ id: 'f1', text: 'One.', factIds: ['x'], basis: null }, { id: 'f2', text: 'Two.', factIds: ['x'], basis: null }] }] };
     const p = setup({ catalogue: [spec('facts', 'Facts'), ...catalogue], sections: { facts, affidavit } });
     expect(card('Facts').getAllByRole('combobox', { name: 'Basis' })).toHaveLength(2);
-    expect(card('Facts').getByText(/The verification is sworn on these paragraphs/)).toBeInTheDocument();
+    expect(card('Facts').getByText(/Sworn on these paragraphs: Affidavit and Verification/)).toBeInTheDocument();
     await userEvent.selectOptions(card('Facts').getByRole('combobox', { name: /every paragraph that has no basis/ }), 'Records');
     expect(p.onSetBasis).toHaveBeenCalledWith('facts', null, 'records');
   });
@@ -167,7 +176,7 @@ describe('SectionCard: the one next step', () => {
     setup({ catalogue: [spec('facts', 'Facts'), ...catalogue], sections: { facts, affidavit } });
     const region = card('Facts');
     const list = region.getByRole('list');
-    const hint = region.getByText(/The verification is sworn on these paragraphs/);
+    const hint = region.getByText(/Sworn on these paragraphs: Affidavit and Verification/);
     const setAll = region.getByRole('combobox', { name: /every paragraph that has no basis/ });
     // A node that comes before the list has the list among the nodes that follow it.
     expect(hint.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -179,5 +188,36 @@ describe('SectionCard: the one next step', () => {
   it('reads the label of a field at fourteen pixels', () => {
     setup();
     expect((card('Affidavit').getByText('Basis', { selector: 'label' }) as HTMLElement).style.fontSize).toBe('14px');
+  });
+});
+
+describe('SectionCard: a section a printed sworn text reads asks a basis like the facts card', () => {
+  const two = (id: SectionDraft['sectionId']): SectionDraft => ({ sectionId: id, status: 'drafted', currentRev: 1,
+    staleBecause: null, revisions: [{ rev: 1, createdAt: at, instruction: null, model: null, promptVersion: null,
+      paragraphs: [{ id: `${id}-1`, text: 'One.', factIds: [], basis: null },
+        { id: `${id}-2`, text: 'Two.', factIds: [], basis: null }] }] });
+  const docSpec = (id: SectionSpec['id'], document: SectionSpec['document'], title: string): SectionSpec =>
+    ({ id, document, title, source: 'model', requiresFacts: false, contextFrom: [] });
+  it('asks on an application card, names its affidavit in the hint, and sets every open one above the paragraphs', async () => {
+    const p = setup({ document: 'misc_application', documents: [{ id: 'misc_application', label: 'Application' }],
+      catalogue: [docSpec('application', 'misc_application', 'Application')], sections: { application: two('application') } });
+    const region = card('Application');
+    expect(region.getByText(/Sworn on these paragraphs: Affidavit in support/)).toBeInTheDocument();
+    expect(region.getAllByRole('combobox', { name: 'Basis' })).toHaveLength(2);
+    const list = region.getByRole('list');
+    const hint = region.getByText(/Sworn on these paragraphs: Affidavit in support/);
+    expect(hint.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await userEvent.selectOptions(region.getByRole('combobox', { name: /every paragraph that has no basis/ }), 'Records');
+    expect(p.onSetBasis).toHaveBeenCalledWith('application', null, 'records');
+  });
+  it('asks on a reply card, naming the sworn text of its own document type', () => {
+    setup({ document: 'rejoinder', documents: [{ id: 'rejoinder', label: 'Rejoinder' }],
+      catalogue: [docSpec('reply', 'rejoinder', 'Reply to the replication')], sections: { reply: two('reply') } });
+    expect(card('Reply to the replication').getByText(/Sworn on these paragraphs: Affidavit in support of the rejoinder/)).toBeInTheDocument();
+  });
+  it('asks on a stay application card, naming its affidavit', () => {
+    setup({ document: 'stay',
+      catalogue: [docSpec('stay_application', 'stay', 'Application for stay')], sections: { stay_application: two('stay_application') } });
+    expect(card('Application for stay').getByText(/Sworn on these paragraphs: Affidavit in support of the stay application/)).toBeInTheDocument();
   });
 });

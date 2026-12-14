@@ -64,6 +64,15 @@ const titleRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignI
 
 const dueBadgeStyle: CSSProperties = { fontSize: 13 };
 
+// The short label of a draft's document type. A draft made before document types existed is a petition. A type this
+// build does not know has no short label and the row shows none.
+const docTypeShort = (docType: string | undefined, t: T): string | null => {
+  const stored = typeof docType === 'string' ? docType.trim() : '';
+  const key = `doctype.short.${stored === '' ? 'petition' : stored}`;
+  const word = t(key);
+  return word === key ? null : word;
+};
+
 // Compares two YYYY-MM-DD dates as UTC midnights, so the result does not depend on the
 // browser's time zone.
 const isOverdue = (dueDate: string | null, today: string): boolean => {
@@ -99,6 +108,9 @@ const DraftRow = ({
         <button type="button" className="title-link" style={titleButtonStyle} onClick={() => onOpen(draft.id)}>
           {draft.title}
         </button>
+        {docTypeShort(draft.docType, t) === null ? null : (
+          <span className="badge" style={{ fontSize: 13 }}>{docTypeShort(draft.docType, t)}</span>
+        )}
         {draft.status === 'archived' ? (
           <span className="badge" style={{ fontSize: 13 }}> {t('status.archived')}</span>
         ) : null}

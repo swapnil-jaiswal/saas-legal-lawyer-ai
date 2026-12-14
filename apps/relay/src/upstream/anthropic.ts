@@ -211,6 +211,10 @@ const readToolInput = (reply: Record<string, unknown>, blocks: unknown[], output
   return { found: false }
 }
 
+/** A cut-off answer that cannot be read: billed on its usage when known, with the cutoff reason kept beside it. */
+const failureCutoff = (usage: TokenUsage | null): Failure =>
+  ({ ...failureWithUsage('bad_response', 200, false, usage), cutoff: true })
+
 /** Reads a successful reply. A stopped or unreadable answer is a failure that still bills what it produced. */
 const mapReply = (reply: unknown, outputMode: AnthropicDeps['outputMode']): AnthropicOutcome => {
   if (!isRecord(reply)) return failureUnknown('bad_response', 200, false)
@@ -220,14 +224,15 @@ const mapReply = (reply: unknown, outputMode: AnthropicDeps['outputMode']): Anth
     return mapRefusal(reply)
   }
   const usage = readUsage(reply.usage)
+  const cutoff = stopReason === 'max_tokens'
   // A tool call cut off by the output limit never carries a complete answer, so it is invalid but billed.
-  if (stopReason === 'max_tokens' && outputMode === 'forced_tool') {
-    return failureWithUsage('bad_response', 200, false, usage)
+  if (cutoff && outputMode === 'forced_tool') {
+    return failureCutoff(usage)
   }
   const toolInput = readToolInput(reply, blocks, outputMode)
   if (!toolInput.found) {
-    // A cut-off answer is billed whatever it left behind; any other unreadable answer is ambiguous.
-    return failureWithUsage('bad_response', 200, false, usage)
+    // A cut-off answer keeps its cutoff reason whatever it left behind; any other unreadable answer is ambiguous.
+    return cutoff ? failureCutoff(usage) : failureWithUsage('bad_response', 200, false, usage)
   }
   if (usage === null) return failureUnknown('bad_response', 200, false)
   return { ok: true, toolInput: toolInput.value, usage, truncated: stopReason === 'max_tokens' }

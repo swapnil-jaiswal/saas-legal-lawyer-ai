@@ -58,6 +58,7 @@ const fakeGoogleAndRelay = async (page: Page) => {
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors(origin) });
     const path = new URL(req.url()).pathname;
     const headers = { ...cors(origin), 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };
+    if (path === '/v1/auth/config' && req.method() === 'GET') return route.fulfill({ status: 200, headers, body: JSON.stringify({ oneSignIn: false }) });
     if (path === '/v1/me') return route.fulfill({ status: 200, headers, body: JSON.stringify(meBody) });
     return route.fulfill({ status: 500, headers, body: JSON.stringify({ error: { code: 'internal', message: 'generic', retryable: true } }) });
   });

@@ -171,9 +171,10 @@ export const PAGES: readonly PageSpec[] = [
       'Personal knowledge',
       'Records',
       'Legal advice',
-      'The verification is sworn on these paragraphs. Choose a basis for each before you generate it.',
+      'Sworn on these paragraphs:',
+      'Choose a basis for each before you generate it.',
       'Set every paragraph that has no basis to',
-      'The sworn paragraph has no basis. Add the basis in the draft, then export again.',
+      'A paragraph that is sworn to has no basis. Open the Sections tab and choose one for every paragraph that says "Not set" in the sections named here.',
     ],
   },
   {

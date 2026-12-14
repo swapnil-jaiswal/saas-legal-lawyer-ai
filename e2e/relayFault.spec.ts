@@ -56,6 +56,7 @@ const fakeRelay = async (page: Page, refusal: { status: number; code: string; me
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors(origin) });
     const path = new URL(req.url()).pathname;
     const headers = { ...cors(origin), 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };
+    if (path === '/v1/auth/config' && req.method() === 'GET') return route.fulfill({ status: 200, headers, body: JSON.stringify({ oneSignIn: false }) });
     if (path === '/v1/me') return route.fulfill({ status: 200, headers, body: JSON.stringify(meBody) });
     if (path === '/v1/model') {
       modelCalls += 1;

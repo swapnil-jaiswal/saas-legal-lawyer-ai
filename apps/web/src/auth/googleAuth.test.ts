@@ -45,6 +45,14 @@ describe('createGoogleAuth', () => {
     expect(loadScript).toHaveBeenCalledWith(GIS_URL);
   });
 
+  it('forgets a failed script load so the next init loads it again', async () => {
+    const t = setup();
+    t.loadScript.mockRejectedValueOnce(new Error('offline'));
+    await expect(t.auth.init('client-1')).rejects.toThrow();
+    await expect(t.auth.init('client-1')).resolves.toBeUndefined();
+    expect(t.loadScript).toHaveBeenCalledTimes(2);
+  });
+
   it('sets the session from the credential callback and fires onChange', async () => {
     const t = setup();
     await t.auth.init('client-1');

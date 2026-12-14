@@ -102,7 +102,7 @@ export const settle = (ms = 30) => new Promise((r) => setTimeout(r, ms));
 
 /** startSync: records every session App starts; the test drives onChange/onSynced through `last()`. */
 export const fakeStartSync = () => {
-  const started: { opts: Parameters<StartSync>[0]; session: SyncSession & { [K in keyof SyncSession]: ReturnType<typeof vi.fn> } }[] = [];
+  const started: { opts: Parameters<StartSync>[0]; session: SyncSession & { [K in keyof SyncSession]: ReturnType<typeof vi.fn> } & { noteLocalChange: ReturnType<typeof vi.fn> } }[] = [];
   const startSync = vi.fn<StartSync>((opts) => {
     let snap: SyncSnapshot = { state: 'not_connected', lastSyncedAt: null, message: null };
     const session = {
@@ -110,6 +110,7 @@ export const fakeStartSync = () => {
       syncNow: vi.fn(async () => undefined),
       stop: vi.fn(),
       snapshot: vi.fn(() => snap),
+      noteLocalChange: vi.fn(),
     };
     opts.onChange = ((orig) => (s: SyncSnapshot) => {
       snap = s;

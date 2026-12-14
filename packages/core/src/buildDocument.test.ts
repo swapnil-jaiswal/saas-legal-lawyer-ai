@@ -784,6 +784,26 @@ describe('buildCaseDocument: the wording the template sets around a drafted sect
     expect(texts[texts.length - 1]).toBe('DEPONENT')
   })
 
+  it('keeps the signature line with the last paragraph, the place and the date', () => {
+    const doc = build({ m: fullMatter(), d: realDeps() })
+    const verification = doc.sections.find((s) => s.sectionId === 'verification')
+    const blocks = (verification?.blocks ?? []).flatMap((b) => (b.kind === 'table' || b.kind === 'pageBreak' ? []
+      : [b]))
+    const at = blocks.findIndex((b) => b.runs.map((r) => r.text).join('') === 'Invented verification paragraph.')
+    expect(at).toBeGreaterThanOrEqual(0)
+    // From the last drafted paragraph through the date, every line keeps with the one after it; DEPONENT closes.
+    expect(blocks.slice(at).map((b) => b.keepWithNext)).toEqual([true, true, true, false])
+    expect(blocks[blocks.length - 1]?.runs.map((r) => r.text).join('')).toBe('DEPONENT')
+    for (const [documentId, sectionId] of [['petition', 'affidavit'], ['stay', 'stay_affidavit']] as const) {
+      const built = build({ m: fullMatter(), document: documentId, d: realDeps() })
+      const sec = built.sections.find((s) => s.sectionId === sectionId)
+      const ps = (sec?.blocks ?? []).flatMap((b) => (b.kind === 'table' || b.kind === 'pageBreak' ? [] : [b]))
+      expect(ps[ps.length - 1]?.runs.map((r) => r.text).join(''), documentId).toBe('DEPONENT')
+      expect(ps[ps.length - 1]?.keepWithNext, documentId).toBe(false)
+      expect(ps[ps.length - 2]?.keepWithNext, documentId).toBe(true)
+    }
+  })
+
   it('sets no line around a stay affidavit with no paragraph of its own', () => {
     const m = fullMatter(); delete m.sections.stay_affidavit
     const doc = build({ m, document: 'stay', d: realDeps() })

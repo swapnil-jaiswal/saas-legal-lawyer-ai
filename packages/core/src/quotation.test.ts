@@ -50,6 +50,24 @@ describe('compareQuotation', () => {
   })
 })
 
+describe('compareQuotation: a quotation that is itself bracketed', () => {
+  const passage = 'The official transcript reads [Reserved] after the heading.'
+  it('compares a quotation made only of bracketed words as it stands', () => {
+    expect(compareQuotation('[Reserved]', passage)).toEqual({ exact: true, firstDifferenceAt: null })
+    expect(compareQuotation('[Reserved]', 'The official transcript reads Reserved after the heading.').exact).toBe(false)
+  })
+  it('prefers the plain comparison of the whole quotation before reading brackets', () => {
+    const both = 'the respondent [the buyer] had failed'
+    expect(compareQuotation(both, `The source reads ${both} in terms.`).exact).toBe(true)
+    expect(compareQuotation('the respondent [the buyer]', 'the respondent (the buyer)').exact).toBe(true)
+  })
+  it('keeps the outer word boundary when the quotation starts or ends with a bracket', () => {
+    expect(compareQuotation('foo [bar]', 'food [bar] here').exact).toBe(false)
+    expect(compareQuotation('[bar] foo', 'x [bar] barfoo').exact).toBe(false)
+    expect(compareQuotation('foo [bar]', 'food here [bar]?').exact).toBe(false)
+  })
+})
+
 describe('compareQuotation: word boundaries', () => {
   it('is not exact when the quote sits inside a longer word', () => {
     expect(compareQuotation('notice', 'The notices were issued to him.').exact).toBe(false)

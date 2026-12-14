@@ -8,7 +8,7 @@ Some paragraphs are on oath. Each of those needs a basis before the file can be 
 - The verification.
 - The stay affidavit, when a stay application is drafted.
 
-In those sections every paragraph carries a "Basis" box of its own. So does every paragraph of the facts, because the verification is sworn on them: the app says "The verification is sworn on these paragraphs. Choose a basis for each before you generate it.".
+In those sections every paragraph carries a "Basis" box of its own. So does every paragraph of the sections they are sworn on: the facts, a reply, the text of an application. The card says which sworn text it is: the words "Sworn on these paragraphs:" followed by the names of the sworn texts, and then "Choose a basis for each before you generate it.". The grounds and the prayer ask for no basis.
 
 When several paragraphs rest on the same thing, use "Set every paragraph that has no basis to". It fills only the boxes that still say "Not set".
 
@@ -26,7 +26,7 @@ Choose the one that is true for that paragraph. The app does not choose for you,
 
 A sworn paragraph that rests on nothing is a risk for you and for the deponent. The app treats it as one.
 
-While any sworn paragraph has no basis, the "Export" tab holds the file back. The line under "Before the file is written" reads "The sworn paragraph has no basis. Add the basis in the draft, then export again.".
+While any sworn paragraph has no basis, the "Export" tab holds the file back. The line under "Before the file is written" reads "A paragraph that is sworn to has no basis. Open the Sections tab and choose one for every paragraph that says "Not set" in the sections named here.".
 
 That is a block, not a warning. Nothing is written while it stands.
 

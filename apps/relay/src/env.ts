@@ -17,6 +17,9 @@ export interface Env {
   /** PROV: the OpenAI key, a secret like the one above. Used only when MODELS_JSON names openai for a use. */
   OPENAI_API_KEY?: string
   INDIAN_KANOON_API_TOKEN?: string
+  /** One sign-in (docs/ONE_SIGN_IN.md): the Google client's secret, and base64 of 32 random bytes that seal a grant. */
+  GOOGLE_CLIENT_SECRET?: string
+  GRANT_KEY?: string
   /** Plain variables in wrangler.toml [vars], not secrets: prices and configuration are not keys. */
   PRICES_JSON?: string
   /** Private deployment configuration. Missing or invalid values disable the affected route. */

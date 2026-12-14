@@ -8,6 +8,7 @@ import type { ChangeEvent, CSSProperties, ReactElement } from 'react'
 import type { ReadFailure, ReadDocument, MaskedPage, PlaceRef } from '@arzi/core/reading/contract'
 import { MAX_DOCUMENT_BYTES } from '@arzi/core/reading/contract'
 import { previewMask } from '@arzi/core/masking'
+import type { MaskMap } from '@arzi/core/masking'
 import type { ReadingPanelProps } from '../../contractReading'
 import type { T } from '../../contractNext'
 import { useUiLang } from '../../i18n/language'
@@ -136,15 +137,18 @@ const placeText = (t: T, ref: PlaceRef): string =>
 
 type NumberWarning = 'phone' | 'aadhaar_like'
 const NUMBER_WARNINGS: readonly NumberWarning[] = ['phone', 'aadhaar_like']
+const EMPTY_MASK_MAP: MaskMap = { entries: [] }
 
 /**
- * The two numbers the masker only reports, with the places each stands at. The masked page text is read as it is:
- * previewMask with an empty map changes no word and tells which kinds of number stand there, never the digits.
+ * The two numbers the masker only reports, with the places each stands at. The masked page text is read with the
+ * register's real map, hidden words included, so the end of a hidden landline is reported too; the digits are never
+ * repeated.
  */
-const numberWarningsIn = (pages: readonly MaskedPage[]): { kind: NumberWarning; refs: PlaceRef[] }[] => {
+const numberWarningsIn = (pages: readonly MaskedPage[],
+  map: MaskMap = EMPTY_MASK_MAP): { kind: NumberWarning; refs: PlaceRef[] }[] => {
   const refsBy: Record<NumberWarning, PlaceRef[]> = { phone: [], aadhaar_like: [] }
   for (const page of pages) {
-    for (const kind of previewMask(page.text, { entries: [] }).warnings) {
+    for (const kind of previewMask(page.text, map).warnings) {
       if (!refsBy[kind].some((ref) => ref.kind === page.ref.kind && ref.n === page.ref.n)) refsBy[kind].push(page.ref)
     }
   }
@@ -195,10 +199,11 @@ const failureText = (t: T, reason: ReadFailure, pageCount: number | null, maxPag
 }
 
 interface Failure { reason: ReadFailure; pageCount: number | null }
-interface Shown { pages: MaskedPage[]; unmaskedHits: string[]; surnameWords?: string[] }
+interface Shown { pages: MaskedPage[]; unmaskedHits: string[]; surnameWords?: string[]; maskMap?: MaskMap }
 
 // The panel masks nothing: it shows what the hook masked. The preview also carries the surnames that still stand
-// alone (the hook's own list); the panel reads that extra field here rather than widening the contract's shape.
+// alone (the hook's own list) and the map it was masked with, so its number warnings read hidden words too; the panel
+// reads those extra fields here rather than widening the contract's shape.
 const surnamesIn = (shown: Shown | null): string[] =>
   shown === null || !Array.isArray(shown.surnameWords) ? [] : shown.surnameWords.filter((one) => typeof one === 'string' && one !== '')
 
@@ -230,13 +235,37 @@ export function ReadingPanel({
   // What the preview showed for the state it was shown in. Any change to the file, the hidden words or the task drops
   // it, so Confirm can only send pages the advocate has actually seen.
   const [shown, setShown] = useState<Shown | null>(null)
+  // Bumped every time the shown preview is dropped, so a tick given to one preview never counts for a later one that
+  // happens to read the same.
+  const [shownRev, setShownRev] = useState(0)
   const sentRef = useRef<HTMLElement | null>(null)
   const lang = useUiLang()
   const shared = useSyncExternalStore(readingShared.subscribe, readingShared.get)
   const monthSpent = monthUsedUp(shared)
   const resetsOn = monthSpent ? nextMonthStart(shared.month, lang) : null
+  const seenRepreview = useRef(shared.repreview)
 
   const waiting = busy || reading
+
+  const dropShown = (): void => {
+    setShown(null)
+    setShownRev((was) => was + 1)
+  }
+
+  // A new preview function means the register or the text changed: what was shown and ticked no longer counts.
+  useEffect(() => {
+    setShown(null)
+    setShownRev((was) => was + 1)
+  }, [preview])
+
+  // The hook asks for a new preview when Try again would send text that was not the one previewed and ticked.
+  useEffect(() => {
+    if (shared.repreview === seenRepreview.current) return
+    seenRepreview.current = shared.repreview
+    if (doc === null || !open) return
+    setShownRev((was) => was + 1)
+    setShown(preview(doc, docHidden))
+  }, [shared.repreview, doc, docHidden, open, preview])
 
   // The preview region takes focus when it opens, so a keyboard user reads what will be sent before Confirm.
   useEffect(() => {
@@ -248,11 +277,13 @@ export function ReadingPanel({
   const stillUnmasked = shown !== null && shown.unmaskedHits.length > 0
   const nothingToSend = shown !== null && shown.pages.length === 0
   const surnames = surnamesIn(shown)
-  const numberWarnings = shown === null ? [] : numberWarningsIn(shown.pages)
+  const numberWarnings = shown === null ? [] : numberWarningsIn(shown.pages, shown.maskMap ?? EMPTY_MASK_MAP)
   const checked = useChecked(shown === null || surnames.length + numberWarnings.length === 0 ? null
-    : JSON.stringify([task, surnames, numberWarnings, shown.pages]))
+    : JSON.stringify([task, surnames, numberWarnings, shown.pages, shownRev]))
+  // A document whose failed run was the last one may be tried again on the last unit of the month, with a new tick.
+  const retrySame = shared.retryDoc !== null && shared.retryDoc === doc
   const canConfirm = doc !== null && shown !== null && !stillUnmasked && !nothingToSend && !overLimit && !waiting
-    && !monthSpent && !checked.waits
+    && (!monthSpent || retrySame) && !checked.waits
 
   const pickFile = (event: ChangeEvent<HTMLInputElement>): void => {
     const chosen = event.target.files?.[0] ?? null
@@ -261,7 +292,7 @@ export function ReadingPanel({
     if (chosen === null) return
     setFailure(null)
     setDoc(null)
-    setShown(null)
+    dropShown()
     setDocHidden([])
     setReading(true)
     void readFile(chosen)
@@ -285,17 +316,17 @@ export function ReadingPanel({
     if (next === '') return
     setDocHidden((was) => (was.includes(next) ? was : [...was, next]))
     setWord('')
-    setShown(null)
+    dropShown()
   }
 
   const unhideWord = (gone: string): void => {
     setDocHidden((was) => was.filter((one) => one !== gone))
-    setShown(null)
+    dropShown()
   }
 
   const chooseTask = (next: 'summary' | 'review'): void => {
     setTask(next)
-    setShown(null)
+    dropShown()
   }
 
   const showPreview = (): void => {
@@ -310,6 +341,7 @@ export function ReadingPanel({
     const next = [...docHidden]
     for (const one of surnamesIn(shown)) if (!next.includes(one)) next.push(one)
     setDocHidden(next)
+    setShownRev((was) => was + 1)
     setShown(preview(doc, next))
   }
 
@@ -324,7 +356,7 @@ export function ReadingPanel({
     setDocHidden([])
     setWord('')
     setTask('summary')
-    setShown(null)
+    dropShown()
   }
 
   if (!open) {

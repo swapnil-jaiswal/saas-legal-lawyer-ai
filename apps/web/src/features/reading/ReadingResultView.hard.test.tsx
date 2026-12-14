@@ -160,7 +160,8 @@ describe('the two lists', () => {
 describe('every result in the record', () => {
   it('gives each result its own good list and its own name, a follow-up by its question', () => {
     const followUp: ReadingResult = { task: 'followup', question: 'Was rent paid?', lookedAt: null, unread: [],
-      points: [point('answer', 'Rent was paid.', 6, 'Rent was paid in April')], notFound: [] }
+      points: [point('answer', 'Rent was paid.', 6, 'Rent was paid in April')],
+      notFound: [{ heading: 'answer', text: 'Invented answer.', ref: { kind: 'page', n: 2 }, quote: 'not there' }] }
     render(<ReadingResultView {...props({ record: record({ results: [summary(), followUp] }) })} />)
     expect(screen.getAllByRole('region', { name: 'reading_result.points' })).toHaveLength(2)
     const groups = screen.getAllByRole('region')

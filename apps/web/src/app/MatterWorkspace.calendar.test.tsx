@@ -30,8 +30,8 @@ const oneToken = (): string => 'fake-id-token'
 const noRequest = (() => { throw new Error('no request in this test'); }) as unknown as typeof fetch
 const nothing = (): undefined => undefined
 
-const view = (store: ReturnType<typeof fakeStore>['store']) => (
-  <MatterWorkspace draftId="d1" store={store} deviceId={DEVICE} templates={[DEFAULT_TEMPLATE]}
+const view = (store: ReturnType<typeof fakeStore>['store'], storedVersions?: string) => (
+  <MatterWorkspace draftId="d1" store={store} storedVersions={storedVersions} deviceId={DEVICE} templates={[DEFAULT_TEMPLATE]}
     relayBaseUrl="https://relay.example.com" getIdToken={oneToken} accountKey="sub-0001"
     fetchImpl={noRequest} now={now} newId={nextId} onRelayCall={nothing} onClose={nothing} />
 )
@@ -117,6 +117,34 @@ describe('MatterWorkspace calendar file', () => {
     expect(plain).toContain('DTSTART;VALUE=DATE:20261229')
     expect(plain).not.toContain('DTSTART;VALUE=DATE:20261224')
     expect(plain).not.toContain('DTSTART;VALUE=DATE:20261220')
+  })
+
+  // Finding 2.1: a stored snapshot this tab heard of must not beat a newer stored record it has not heard of yet.
+  it('uses the newest stored date when this tab heard of an older change from another tab', async () => {
+    blobs = []
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true,
+      value: (blob: Blob) => { blobs.push(blob); return `blob:fake-${blobs.length}` } })
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, writable: true, value: () => undefined })
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
+
+    const draft = record({ id: 'd1', title: TITLE, docType: 'petition', dueDate: null }, body([]))
+    const fake = fakeStore([draft])
+    const { rerender } = render(view(fake.store))
+    await screen.findByRole('region', { name: 'Calendar file' })
+    const first = fake.rows.get('d1')!
+    fake.rows.set('d1', { ...first, meta: { ...first.meta, dueDate: '2027-01-10',
+      versions: { ...first.meta.versions, 'device-other': 1 }, revision: first.meta.revision + 1 } })
+    rerender(view(fake.store, 'heard-of-2027-01-10'))
+    await waitFor(() => expect(screen.getByLabelText('2027-01-10 (due date)')).toBeTruthy())
+
+    const second = fake.rows.get('d1')!
+    fake.rows.set('d1', { ...second, meta: { ...second.meta, dueDate: '2027-01-17',
+      versions: { ...second.meta.versions, 'device-other': 2 }, revision: second.meta.revision + 1 } })
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save as a calendar file' }))
+    const plain = await blobs[0]!.text()
+    expect(plain).toContain('DTSTART;VALUE=DATE:20270117')
+    expect(plain).not.toContain('DTSTART;VALUE=DATE:20270110')
   })
 
   it('reads a due date and a hand-set next date saved elsewhere with no diary change', async () => {

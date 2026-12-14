@@ -106,11 +106,12 @@ const readPoint = (task: ReadingTask, raw: unknown): ReadingPoint | null => {
 }
 
 /** The list and how many entries of it to read. A damaged array, or a length that throws, reads as no entries. */
-const readList = (value: unknown, cap: number): { list: unknown[]; count: number } | null => {
+const readList = (value: unknown, cap: number): { list: unknown[]; count: number; length: number } | null => {
   try {
     if (!Array.isArray(value)) return null
     const length = value.length
-    return { list: value, count: Number.isSafeInteger(length) ? Math.min(length, cap) : 0 }
+    const known = Number.isSafeInteger(length) ? length : 0
+    return { list: value, count: Math.min(known, cap), length: known }
   } catch {
     return null
   }
@@ -139,6 +140,19 @@ export const parseReadingOutput: ParseReadingOutputFn = (task, raw) => {
     if (point !== null) points.push(point)
   }
   return points
+}
+
+/** How a decoded answer stands before its quotes are checked: no answer shape ('malformed'), a genuinely empty
+ *  points list ('empty'), a nonempty list whose every point was dropped ('unusable'), or at least one point kept. */
+export type ReadingOutputState = 'usable' | 'empty' | 'unusable' | 'malformed'
+
+export const readingOutputState = (task: ReadingTask, raw: unknown): ReadingOutputState => {
+  const points = parseReadingOutput(task, raw)
+  if (points === null) return 'malformed'
+  if (points.length > 0) return 'usable'
+  const list = readList(field(raw, 'points'), MAX_POINTS)
+  if (list === null) return 'malformed'
+  return list.length === 0 ? 'empty' : 'unusable'
 }
 
 // ---- checkPoints ----

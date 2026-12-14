@@ -38,3 +38,11 @@ These rules apply to every person and every agent that changes this repository. 
     - If any check of a batch needs Word, the lead starts one hidden Word of its own, uses it for the whole batch, quits it at the end and confirms that its process has ended. The lead does not start Word while the owner has it open and never closes a Word that the owner uses.
     - Normally the lead does this once for each release. It does not replace the owner's own look in section 7 of `docs/RELEASES.md`, which only the owner does.
     - Each start of Word writes large log files in its diagnostics folder. The lead lists that folder before the run and watches during the whole run for any other Word. Once the lead's Word has closed, the lead deletes only the files that its own run created. If another Word was open at any time from the start of the run to the clean-up or the lead cannot rule that out, no log files are deleted.
+13. Prevent endless loops and memory crashes. A test that ends with "JavaScript heap out of memory" or `signal SIGABRT` has almost always hit an endless loop, not a test that needs more memory.
+    - In hook and component tests, keep options stable: define functions, mocks, arrays and objects once, outside the `renderHook` or `render` callback. A new `now: () => AT` or `{ call: vi.fn() }` on every render can make the hook run again without end.
+    - After one such crash, do not run the test again as it is and never raise the memory limit. Look for the endless loop first.
+    - While looking, give the test a small memory limit and a time limit, so that a loop fails quickly: `NODE_OPTIONS=--max-old-space-size=512 timeout 60 npx vitest run <file> --maxWorkers=1`
+    - Use these limits for the first run of a new test file, for throwaway tests and whenever a test runs against older, faulty code.
+    - In product code, a loop that steps through text moves forward by a whole character on every turn (a whole code point, not one half of it). Test it with an emoji.
+    - An effect or hook does not depend on the identity of a helper function or object that a caller may create anew on every render.
+    - Start no more than two test workers for each task. Put these rules in the brief of every sub-agent that writes or runs tests.

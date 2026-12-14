@@ -20,7 +20,9 @@ import type { ErrorBody, ErrorCode } from '@arzi/core/api'
 import { FOLLOW_UPS_USED_MESSAGE, NO_READING_PROMPT_MESSAGE } from '@arzi/core/apiReading'
 import type { ReadingRequest, ReadingResponse, ReadingWirePage, ReadingWireTask } from '@arzi/core/apiReading'
 import { READING_MAX_PARTS, READING_PART_MAX_CHARS } from '@arzi/core/reading/contract'
+import type { ReadingTask } from '@arzi/core/reading/contract'
 import { DOCUMENT_USED_UP, DOCUMENT_USED_UP_WORDS } from '@arzi/core/reading/docUsedUp'
+import { readingOutputState } from '@arzi/core/reading/readingResult'
 import { usageSnapshot } from '@arzi/core/quota'
 import type { ModelPrice, Prices, TokenUsage } from '@arzi/core/types'
 import type { CostMicroUsdFn, EstimateMaxCostFn } from '@arzi/core/signatures'
@@ -34,7 +36,7 @@ import { readingTool } from '../upstream/readingSchema'
 import { BUSY_STATUSES, SETTINGS_STATUSES } from './model'
 import { resolveModel } from '../modelsConfig'
 import { notConfiguredMessage } from '../signaturesProvider'
-import type { ModelsConfig, ProviderOutcome, ProviderRouteDeps } from '../signaturesProvider'
+import type { ModelsConfig, ProviderId, ProviderOutcome, ProviderRouteDeps } from '../signaturesProvider'
 
 /** The tool schema of every reading task is this piece's own, in upstream/readingSchema.ts (readingTool).
  *  Like ModelRouteDeps, with the document ledger beside the usage ledger (deps.ledger is used for getUsage only). */
@@ -202,6 +204,16 @@ const awaitable = (work: () => Promise<void>): Promise<void> => {
 /** Every call of a document is the same single unit: only a follow-up asks for the follow-up branch of the claim. */
 const purposeOf = (task: ReadingWireTask): DocPurpose => task === 'reading_followup' ? 'followup' : 'read'
 
+/** The reading task the strict reader judges this answer by: a join is judged as the reading it joins. */
+const outputTaskOf = (request: ReadingRequest): ReadingTask => {
+  switch (request.task) {
+    case 'reading_summary': return 'summary'
+    case 'reading_review': return 'review'
+    case 'reading_followup': return 'followup'
+    case 'reading_join': return request.purpose === 'review' ? 'review' : 'summary'
+  }
+}
+
 /** The pages the relay itself can see in a request: the places it is asked to read, once each, pages only. */
 const pageNumbers = (pages: readonly ReadingWirePage[]): number[] => {
   const numbers: number[] = []
@@ -298,6 +310,8 @@ export const handleReading: HandleReading = async (req, env, deps) => {
   let price: ModelPrice
   let maxInputTokens: number
   let maxOutputTokens: number
+  /** Set only when MODELS_JSON chose this call: the failure log then carries the provider beside the model. */
+  let provider: ProviderId | undefined
   let send: (sentCall: AnthropicCall) => Promise<ProviderOutcome>
 
   if (chosen.kind === 'models') {
@@ -321,6 +335,7 @@ export const handleReading: HandleReading = async (req, env, deps) => {
     price = target.price
     maxInputTokens = target.maxInputTokens
     maxOutputTokens = target.maxOutputTokens
+    provider = target.provider
     send = (sentCall) => callProvider(target, sentCall, deps.fetchImpl)
   } else {
     // Today's path, unchanged: MODEL_CONFIG_JSON names the model, PRICES_JSON its price, the config its input ceiling,
@@ -435,6 +450,15 @@ export const handleReading: HandleReading = async (req, env, deps) => {
       outcome = { ok: false, kind: 'network', status: null, retryable: true, billing: 'unknown' }
     }
     if (outcome.ok) {
+      // A nonempty list in which every point is unusable (for example a page of zero) is not a success: the real
+      // tokens are booked, the place is handled as a failed call, and the advocate is told it did not work. A cut
+      // answer keeps its cutoff mark, so earlier parts are kept and the reading is marked incomplete.
+      if (readingOutputState(outputTaskOf(request), outcome.toolInput) === 'unusable') {
+        const failedOutcome: ProviderOutcome = { ok: false, kind: 'bad_response', status: 200, retryable: false,
+          billing: 'usage', usage: outcome.usage, ...(outcome.truncated ? { cutoff: true as const } : {}) }
+        await settle(costOf(outcome.usage), 'failed')
+        return { outcome: failedOutcome, costMicroUsd: 0 }
+      }
       const costMicroUsd = costOf(outcome.usage)
       // A cut-off answer is still given to the advocate, so it counts like a success: the unit, the read and the
       // follow-up stay counted, and the money is settled without the word that gives the place back.
@@ -454,7 +478,18 @@ export const handleReading: HandleReading = async (req, env, deps) => {
   deps.waitUntil(paid.catch(() => undefined))
   const { outcome } = await paid
 
-  if (!outcome.ok) {
+  // A cut-off answer whose JSON could not be read still reaches the browser as cut off: it carries no parseable
+  // output of its own and is marked truncated, so earlier parts are kept and the reading is marked incomplete.
+  const cutoff = !outcome.ok && outcome.cutoff === true
+  if (!outcome.ok && !cutoff) {
+    // The same single fixed log line routes/model.ts writes: the kind and the status only, so a fault can be
+    // found; never the request, the page text, the reply, the key or the account. On the MODELS_JSON path the
+    // provider is added after the model; on the old path the line stays as model.ts writes it.
+    const logged = provider === undefined
+      ? { event: 'model_call_failed', task: request.task, model, kind: outcome.kind, status: outcome.status }
+      : { event: 'model_call_failed', task: request.task, model, provider, kind: outcome.kind, status: outcome.status }
+    // eslint-disable-next-line no-console -- the one line the owner can read when the live model call fails
+    console.error(JSON.stringify(logged))
     // A failure an adapter marks as needing the owner (money, not a retry) is answered like a refused key, with this
     // route's plain text; every other failure keeps the answer it has always had.
     if (outcome.ownerAction === true) return fail(deps, 'not_configured', MESSAGES.notConfigured)
@@ -488,8 +523,8 @@ export const handleReading: HandleReading = async (req, env, deps) => {
   const body: ReadingResponse = {
     task: request.task,
     requestId: request.requestId,
-    output: outcome.toolInput,
-    truncated: outcome.truncated,
+    output: outcome.ok ? outcome.toolInput : null,
+    truncated: outcome.ok ? outcome.truncated : true,
     summaryReview: usageSnapshot(monthRecord, signedIn.limits).summaryReview,
     followUps: { used, limit, remaining: Math.max(0, limit - used) },
   }

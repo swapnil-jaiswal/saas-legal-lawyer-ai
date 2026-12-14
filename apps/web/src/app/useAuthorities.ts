@@ -46,8 +46,9 @@ import type {
 import { citationKey, parseIndianKanoonUrl, stripUnlisted } from '@arzi/core/citations';
 import {
   canonicalQuotationText, contextText, definiteFinding, differingDetailValues, downloadGate,
-  evaluateQuotations, indexDraftQuotations, looseQuotations, otherSourceBeside, quotationCandidates, quotationDoubtKey,
-  quotationDoubtOf, readQuotationFindings, sameQuotationFindings, sha256Hex, withQuotationFindings, withRowContext,
+  evaluateQuotations, indexDraftQuotations, looseQuotations, quotationCandidates, quotationDoubtKey,
+  quotationDoubtOf, readQuotationFindings, sameQuotationFindings, sameSentenceMarkers, sha256Hex,
+  withQuotationFindings, withRowContext,
 } from '@arzi/core/checks';
 import type { DraftQuotationIndex, QuotationFindingRecord } from '@arzi/core/checks';
 import {
@@ -71,6 +72,9 @@ import type {
 } from '../contract';
 import { NO_PERMISSIONS, envelope, permissionsOf, readEnvelope } from '../authorities/docPermissions';
 import type { DocPermissions } from '../authorities/docPermissions';
+import { heldTextOf, heldTicket, mergeHeld } from '../features/authorities/heldText';
+import type { HeldText } from '../features/authorities/heldText';
+import { HELD_SUPPORT_REASON } from '../authorities/runChecks';
 import { allParagraphs } from './matterBody';
 
 export type ViewerStatus = 'loading' | 'ready' | 'lookup_failed' | 'not_found' | 'not_permitted';
@@ -79,6 +83,9 @@ export type PassageRead = 'available' | 'changed' | 'unreadable';
 /** A passage nothing has been read for yet: the Authorities tab was never opened, so its text is not in memory. */
 export type PassageState = PassageRead | 'unread';
 export type SupportPreview = { ok: true; text: string } | { ok: false; message: string };
+
+/** The exact texts and warnings a tick was given on: any change to either takes the tick away. */
+export { heldTicket };
 
 export interface AuthoritiesOptions {
   matterId: string;
@@ -134,7 +141,13 @@ export interface Authorities {
   /** What this session made of each marked passage, by `authorityId#passageId`. */
   passageReads: ReadonlyMap<string, PassageRead>;
   viewer: { authorityId: string | null; status: ViewerStatus; text: string | null };
-  search(query: string, page: number): Promise<CallResult<IkSearchResponse>>;
+  /** Parts of a name or numbers still visible in a search: the search waits for the tick of this exact text. */
+  searchHold(query: string): HeldText | null;
+  /** Parts of a name or numbers still visible in either text sent for the support check of this occurrence. */
+  supportHold(key: string): HeldText | null;
+  /** Occurrence keys "Check all" skipped because they are held for the tick. */
+  supportSkipped: readonly string[];
+  search(query: string, page: number, confirmed?: string): Promise<CallResult<IkSearchResponse>>;
   addHit(hit: IkSearchHit): Promise<void>;
   // N5: the code of a refused lookup goes back with the words, so the panel can say it in the advocate's own language
   // instead of showing the relay's English message. A judgment already listed comes back as alreadyListed.
@@ -153,9 +166,9 @@ export interface Authorities {
   /** The terms of a judgment as this app has learned them, from every way it can learn them. Unknown means no. */
   termsOf(authorityId: string): DocPermissions;
   onConfirm(key: string): void;
-  onRecheck(key: string): void;
+  onRecheck(key: string, confirmed?: string): void;
   runChecksNow(): Promise<void>;
-  checkSupport(key: string): Promise<void>;
+  checkSupport(key: string, confirmed?: string): Promise<void>;
   checkAll(): Promise<void>;
   supportPreview(key: string): SupportPreview;
 }
@@ -297,6 +310,7 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
   const [checksBusy, setChecksBusy] = useState(false);
   const [supportBusy, setSupportBusy] = useState(false);
   const [checksError, setChecksError] = useState<string | null>(null);
+  const [supportSkipped, setSupportSkipped] = useState<readonly string[]>([]);
   const [viewer, setViewer] = useState<Authorities['viewer']>({ authorityId: null, status: 'loading', text: null });
   const [passages, setPassages] = useState<PassagesState>(NO_PASSAGES);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
@@ -367,6 +381,9 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
   /** The authorities list as it stands now, for an answer that lands after the render that started it. */
   const entriesRef = useRef(entries);
   entriesRef.current = entries;
+  /** The body as it stands now, for the last look a pending check takes just before it sends. */
+  const matterRef = useRef(matter);
+  matterRef.current = matter;
   // The owner setting is read once: it is a build-time value, and every screen must read the same answer.
   const selfCheckSetting = useMemo(() => readSelfCheckSetting(), []);
   const occurrences = useMemo(() => core.citeOccurrences(allParagraphs(matter)), [core, matter]);
@@ -381,6 +398,8 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
   }, [matter.authorities]);
 
   const map = useMemo(() => core.buildMaskMapFromParties(matter.parties), [core, matter.parties]);
+  const holdOfText = useCallback((text: string): HeldText | null => heldTextOf(text, map, matter.parties),
+    [map, matter.parties]);
 
   const byId = useCallback((authorityId: string): AuthorityEntry | undefined =>
     entries.find((entry) => entry.authority.id === authorityId), [entries]);
@@ -438,6 +457,25 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     });
   }, [editWith, stopped]);
 
+  /** Once a lookup has answered for a pending entry, its badge says what the answer found, never Checking. */
+  const recordIdentity = useCallback((docId: string,
+    answer: { kind: 'found'; meta: IkDocMeta } | { kind: 'not_found' } | { kind: 'failed' }): void => {
+    const pending = entriesRef.current.some((entry) => entry.authority.ikDocId.trim() === docId
+      && (entry.identity as string) === 'pending');
+    if (!pending) return;
+    editWith((current) => {
+      let changed = false;
+      const authorities = current.authorities.map((entry) => {
+        if (entry.authority.ikDocId.trim() !== docId || (entry.identity as string) !== 'pending') return entry;
+        const identity = core.identityFromMeta({ title: entry.authority.title, citation: entry.authority.citation,
+          court: entry.authority.court, date: entry.authority.date }, answer, now()).identity;
+        changed = true;
+        return { ...entry, identity };
+      });
+      return changed ? { ...current, authorities } : current;
+    });
+  }, [core, editWith, now]);
+
   /**
    * One fetch of one judgment. Its text is held for the session only when the terms allow it; a text the terms do
    * not allow to be kept is returned to the caller and held only until the checks that follow have used it.
@@ -449,14 +487,21 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
       const result = await ik.doc(built.body);
       if (stopped()) return { status: 'failed' };
       refreshMe?.();
-      if (!result.ok) return { status: 'failed' };
-      if (!result.data.found) return { status: 'not_found' };
+      if (!result.ok) {
+        recordIdentity(docId, { kind: 'failed' });
+        return { status: 'failed' };
+      }
+      if (!result.data.found) {
+        recordIdentity(docId, { kind: 'not_found' });
+        return { status: 'not_found' };
+      }
       setAttribution(result.data.attribution);
       const permissions = permissionsOf(result.data.permissions);
       // Opening the judgment or reading a passage from it is one way the app learns its terms; it goes into the one
       // record, so the drafting side reads the same answer this tab does.
       noteTerms(docId, permissions);
       noteLookupMeta(result.data.meta);
+      recordIdentity(docId, { kind: 'found', meta: result.data.meta });
       const kept = { meta: envelope(result.data.meta, permissions), text: result.data.text };
       if (permissions.allowSessionCache) {
         cache.set(docId, kept);
@@ -471,7 +516,7 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     } catch {
       return { status: 'failed' };
     }
-  }, [build, ik, cache, map, refreshMe, noteTerms, noteLookupMeta, stopped]);
+  }, [build, ik, cache, map, refreshMe, noteTerms, noteLookupMeta, recordIdentity, stopped]);
 
   /**
    * This visit's request for one judgment, made once. A read that starts while the request is in flight, a second
@@ -677,7 +722,20 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
         const candidates = quotationCandidates(quoteIndex, occurrence.start);
         const loose = looseQuotations(quoteIndex, (markersByParagraph.get(paragraph.id) ?? [occurrence])
           .filter((other) => byId(other.authorityId) !== undefined), occurrence);
-        const otherSource = otherSourceBeside(quoteIndex, markersByParagraph.get(paragraph.id) ?? [occurrence], occurrence);
+        // Every marked passage of this sentence: a quotation matches the sentence when it matches any of them, and
+        // a difference is definite only when all could be read. A passage this session could not read is null.
+        const sources: (string | null)[] = [];
+        const sourceIds: string[] = [];
+        const seenSources = new Set<string>();
+        for (const other of sameSentenceMarkers(quoteIndex, markersByParagraph.get(paragraph.id) ?? [occurrence], occurrence)) {
+          if (byId(other.authorityId) === undefined) continue;
+          const otherInside = `${other.authorityId}#${other.passageId}`;
+          if (seenSources.has(otherInside)) continue;
+          seenSources.add(otherInside);
+          sourceIds.push(otherInside);
+          const otherText = passages.texts[otherInside];
+          sources.push(passages.reads[otherInside] === 'available' && otherText !== undefined ? otherText : null);
+        }
         const passageAtHand = read === 'available' && passage !== null;
         let quotation: QuotationCheck = candidates.length === 0 ? 'not_applicable' : 'not_checked';
         let firstDifferenceAt: number | null = null;
@@ -685,7 +743,7 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
         const fresh: QuotationFindingRecord[] = [];
         const candidateHashes: string[] = [];
         if (passageAtHand && candidates.length + loose.length > 0) {
-          const verdict = evaluateQuotations(candidates, passage as string, otherSource, core.compareQuotation, loose);
+          const verdict = evaluateQuotations(candidates, sources, false, core.compareQuotation, loose, sourceIds);
           quotation = verdict.quotation;
           firstDifferenceAt = verdict.firstDifferenceAt;
           doubt = verdict.doubt;
@@ -808,6 +866,9 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
       }
       if (!sameQuotationFindings(storedFindings, desiredFindings)) {
         editWith((current) => {
+          // The findings belong to the body this snapshot was computed from. If the store has moved on to another
+          // body, this answer is late and writes nothing: the snapshot of the current body decides its findings.
+          if (current !== matter) return current;
           const heldNow = readQuotationFindings(current);
           if (sameQuotationFindings(heldNow, desiredFindings)) return current;
           return withQuotationFindings(current, desiredFindings);
@@ -1031,7 +1092,12 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     return readsRef.current[`${found.entry.authority.id}#${found.passage.id}`] ?? 'unreadable';
   }, [passageOf]);
 
-  const search = useCallback(async (query: string, page: number): Promise<CallResult<IkSearchResponse>> => {
+  const search = useCallback(async (query: string, page: number, confirmed?: string): Promise<CallResult<IkSearchResponse>> => {
+    // A query that still shows part of a name or a number goes only after the tick for exactly that text and warning set.
+    const held = holdOfText(query);
+    if (held !== null && confirmed !== heldTicket(held, [query])) {
+      return { ok: false, status: 0, code: 'unmasked_name', message: '', retryable: false };
+    }
     const built = build('search', { query, page }, map);
     if (!built.ok) {
       return { ok: false, status: 0, code: built.code, message: built.message, retryable: false };
@@ -1056,7 +1122,9 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     } catch {
       return { ok: false, status: 0, code: 'network', message: 'The search could not be made. Try again.', retryable: true };
     }
-  }, [build, ik, map, refreshMe, stopped]);
+  }, [build, ik, map, refreshMe, stopped, holdOfText]);
+
+  const searchHold = useCallback((query: string): HeldText | null => holdOfText(query), [holdOfText]);
 
   const addHit = useCallback(async (hit: IkSearchHit): Promise<void> => {
     const wanted = hit.docId.trim();
@@ -1153,6 +1221,12 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     const docId = entry.authority.ikDocId;
     const held = heldText(docId);
     if (held !== null) {
+      // The text is already in memory from an earlier read; a pending badge still learns what the stored lookup
+      // found, so opening the judgment never leaves it at Checking.
+      const stored = cache.get(docId);
+      const meta = metas.current.get(docId.trim())
+        ?? (stored === undefined ? null : docMetaOf(readEnvelope(stored.meta).meta));
+      if (meta !== null) recordIdentity(docId, { kind: 'found', meta });
       inView.current = { docId, text: held };
       setViewer({ authorityId, status: 'ready', text: held });
       return;
@@ -1169,7 +1243,7 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
       inView.current = { docId, text: outcome.text };
       setViewer({ authorityId, status: 'ready', text: outcome.text });
     })();
-  }, [byId, heldText, fetchOnce, stopped]);
+  }, [byId, heldText, fetchOnce, stopped, cache, recordIdentity, metas]);
 
   const closeViewer = useCallback((): void => {
     inView.current = null;
@@ -1213,6 +1287,15 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
   const occurrenceStart = useCallback((key: string): number =>
     occurrences.find((entry) => entry.key === key)?.start ?? 0, [occurrences]);
 
+  /** The proposition a key would send for its support check, read from the paragraphs as they are now. */
+  const propositionOfKey = useCallback((key: string): string | null => {
+    const occurrence = occurrences.find((entry) => entry.key === key)
+      ?? plainOccurrences.find((entry) => entry.key === key);
+    if (occurrence === undefined) return null;
+    const paragraph = allParagraphs(matter).find((entry) => entry.id === occurrence.paragraphId);
+    return paragraph === undefined ? null : core.propositionFor(paragraph.text, occurrence.start);
+  }, [occurrences, plainOccurrences, matter, core]);
+
   /**
    * What this session made of a stored passage, by its own ids: 'unread' until the passage has been
    * read at all. A draft asks this so it can say, in words, which marked passages it left out.
@@ -1233,6 +1316,14 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     if (found === null) return null;
     return currentPassageText(found.entry.authority.id, found.passage.id);
   }, [passageOf, currentPassageText]);
+
+  /** What a support check of this occurrence would still show in the claim or the passage, or null when nothing asks for the tick. */
+  const supportHold = useCallback((key: string): HeldText | null => {
+    const proposition = propositionOfKey(key);
+    if (proposition === null) return null;
+    const passage = passageText(key);
+    return mergeHeld(holdOfText(proposition), passage === null ? null : holdOfText(passage));
+  }, [propositionOfKey, passageText, holdOfText]);
 
   const hasLocatableText = useCallback((key: string): boolean =>
     passageText(key) !== null && readStateOf(key) !== 'unreadable', [passageText, readStateOf]);
@@ -1286,7 +1377,8 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
    * the fingerprints are taken from that body: a later change to the paragraph, the revision,
    * the judgment or the passage stops the result from being shown.
    */
-  const run = useCallback(async (only: readonly string[] | undefined, support: boolean): Promise<void> => {
+  const run = useCallback(async (only: readonly string[] | undefined, support: boolean,
+    tickets?: Readonly<Record<string, string>>): Promise<void> => {
     // Every key this run covers counts as in progress, so a press that would repeat work already paid
     // for is refused instead of starting a second model call. Nothing is dropped without a word.
     const slots = only === undefined || only.length === 0 ? ['*'] : [...new Set(only)];
@@ -1344,9 +1436,20 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
           return reply;
         },
       };
-      const rows = await runChecksFn({ matterId, matter: snapshot, only, support },
-        { ik: checkingIk, cache: heldForRun, model, build, core, now, signal });
+      const rows = await runChecksFn({ matterId, matter: snapshot, only, support, tickets } as Parameters<RunChecks>[0],
+        { ik: checkingIk, cache: heldForRun, model, build, core, now, signal,
+          liveMatter: () => matterRef.current } as Parameters<RunChecks>[1]);
       if (stopped()) return;
+      // A check held only when its passage arrived during this run is named with the others Check all skipped.
+      const heldLate = rows.filter((row) => row.supportOutcome === 'not_run' && row.supportReason === HELD_SUPPORT_REASON)
+        .map((row) => row.occurrence.key);
+      if (heldLate.length > 0) {
+        setSupportSkipped((current) => {
+          const merged = [...current];
+          for (const key of heldLate) if (!merged.includes(key)) merged.push(key);
+          return merged;
+        });
+      }
       refreshMe?.();
       const next = new Map<string, string>();
       const paragraphs = new Map(allParagraphs(snapshot).map((paragraph) => [paragraph.id, paragraph]));
@@ -1406,13 +1509,28 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     await run(undefined, false);
   }, [run]);
 
-  const checkSupport = useCallback(async (key: string): Promise<void> => {
-    await run([key], true);
-  }, [run]);
+  const checkSupport = useCallback(async (key: string, confirmed?: string): Promise<void> => {
+    const proposition = propositionOfKey(key);
+    const held = supportHold(key);
+    if (held !== null) {
+      const passage = passageText(key) ?? '';
+      if (proposition === null || confirmed !== heldTicket(held, [proposition, passage])) return;
+    }
+    const ticket = confirmed === undefined ? undefined : { [key]: confirmed };
+    await run([key], true, ticket);
+  }, [run, propositionOfKey, supportHold, passageText]);
 
   const checkAll = useCallback(async (): Promise<void> => {
-    await run(occurrences.map((occurrence) => occurrence.key), true);
-  }, [run, occurrences]);
+    const allowed: string[] = [];
+    const skipped: string[] = [];
+    for (const occurrence of occurrences) {
+      if (supportHold(occurrence.key) !== null) skipped.push(occurrence.key);
+      else allowed.push(occurrence.key);
+    }
+    setSupportSkipped(skipped);
+    if (allowed.length === 0) return;
+    await run(allowed, true, {});
+  }, [run, occurrences, supportHold]);
 
   // Opening the tab runs the local checks once; nothing paid is started here.
   const autoRan = useRef(false);
@@ -1449,8 +1567,8 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     return body.ok ? { ok: true, text: body.body.json } : { ok: false, message: body.message };
   }, [passageOf, matter, matterId, occurrenceParagraph, occurrenceStart, passageText, core, build, map, permissionsFor]);
 
-  const onRecheck = useCallback((key: string): void => {
-    void checkSupport(key);
+  const onRecheck = useCallback((key: string, confirmed?: string): void => {
+    void checkSupport(key, confirmed);
   }, [checkSupport]);
 
   // One row per citation the advocate has in the text: the markers above, and every plain citation with them, so the
@@ -1578,6 +1696,9 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     recordSelfCheck,
     passageReads: reads,
     viewer,
+    searchHold,
+    supportHold,
+    supportSkipped,
     search,
     addHit,
     addLink,

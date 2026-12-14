@@ -16,7 +16,7 @@ const WORD_EDGE = '[\\p{L}\\p{M}\\p{N}]';
 const WORD_START = /^[\p{L}\p{M}\p{N}]/u;
 const WORD_END = /[\p{L}\p{M}\p{N}]$/u;
 // A mark belongs to the word it follows, here too: a decomposed word is one word.
-const LETTER_WORD = /[\p{L}][\p{L}\p{M}'’.-]*/gu;
+const LETTER_WORD = /[\p{L}][\p{L}\p{M}'’./-]*/gu;
 // Zero-width characters that may sit inside a word: a conjunct joiner in Devanagari (ZWJ, ZWNJ), a word joiner
 // (U+2060) and a soft hyphen. They are ignored when comparing and never removed from the advocate's text.
 const JOINER = /[\u200c-\u200d\u2060\u00ad]/gu;
@@ -245,22 +245,96 @@ const numericDigitsOf = (original: string): string | null => {
 const NUMERIC_GAP = '[\\s\u2010-\u2015\u2212\\-./()]{0,5}';
 const digitPattern = (digits: string): string =>
   Array.from(digits).map((digit) => `[${digit}${DEVANAGARI_DIGITS.charAt(Number(digit))}]`).join(NUMERIC_GAP);
+const asciiDigitsText = (text: string): string => {
+  let out = '';
+  for (const char of text) out += asciiDigit(char) ?? char;
+  return out;
+};
+// A stored hidden number is a telephone only when it was written with a country prefix (+91, 0091, or 91 followed
+// by a separator and a 10-digit mobile shape beginning 6 to 9), or when it is stored as a phone: ten digits, or a
+// leading 0 with ten digits behind it. A 12-digit Aadhaar or a longer account number keeps every digit, so a
+// different value can never be read as it or restore as it.
+interface PhoneShape { phone: string; landline: boolean; codeLengths: number[] }
+// An Indian landline's area code has two, three or four digits, and with its subscriber number it always comes to ten
+// national digits. The spelling the advocate hid tells the split apart: the digits of the national number before its
+// first separator are the area code. Null when the stored spelling has no separator there.
+const landlineCodeLength = (original: string, phone: string): number | null => {
+  const text = asciiDigitsText(collapse(original));
+  const positions: number[] = [];
+  for (let at = 0; at < text.length; at += 1) {
+    const char = text.charAt(at);
+    if (char >= '0' && char <= '9') positions.push(at);
+  }
+  const start = positions[positions.length - phone.length];
+  if (start === undefined) return null;
+  let count = 0;
+  for (let at = start; at < text.length; at += 1) {
+    const char = text.charAt(at);
+    if (char < '0' || char > '9') break;
+    count += 1;
+  }
+  return count >= 2 && count <= 4 ? count : null;
+};
+// A landline hidden with a separator after its area code also hides its local number. A landline hidden with no
+// separator hides only its full number: a bare run of 6 to 8 digits can be any ordinary number.
+const landlineCodeLengths = (original: string, phone: string): number[] => {
+  const known = landlineCodeLength(original, phone);
+  return known === null ? [] : [known];
+};
+const phoneShapeOf = (original: string, digits: string): PhoneShape | null => {
+  const text = asciiDigitsText(collapse(original));
+  const international = /^(?:\(\s*(?:(?:\+\s*|00)?91)\s*\)|\+\s*91|0091)/u.test(text);
+  const bareInternational = !international && /^91[-\u2010-\u2015]/u.test(text);
+  if (international || bareInternational) {
+    const rest = digits.startsWith('0091') ? digits.slice(4) : digits.startsWith('91') ? digits.slice(2) : digits;
+    const phone = rest.length === 11 && rest.startsWith('0') ? rest.slice(1) : rest;
+    if (phone.length === 10 && (!bareInternational || /^[6-9]/u.test(phone))) {
+      const landline = /^[1-5]/u.test(phone);
+      return { phone, landline, codeLengths: landline ? landlineCodeLengths(original, phone) : [] };
+    }
+    return null;
+  }
+  if (digits.length === 11 && digits.startsWith('0') && /^\d{10}$/u.test(digits.slice(1))) {
+    const phone = digits.slice(1);
+    const landline = /^[1-5]/u.test(phone);
+    return { phone, landline, codeLengths: landline ? landlineCodeLengths(original, phone) : [] };
+  }
+  if (digits.length === 10) return { phone: digits, landline: false, codeLengths: [] };
+  return null;
+};
 // A telephone number is written with and without its country code or its leading nought, often in one file. The ten
-// digits behind them are the number, whichever way it was hidden.
-const numericPattern = (digits: string): string => {
-  const phone = /^(?:0091|91|0)?(\d{10})$/u.exec(digits)?.[1];
-  const body = phone === undefined ? digitPattern(digits)
-    : `(?:(?:\\+?${digitPattern('91')}|${digitPattern('0')})${NUMERIC_GAP})?${digitPattern(phone)}`;
-  return `(?<![\\p{Nd}])${body}(?![\\p{Nd}])`;
+// digits behind them are the number, whichever way it was hidden. Aadhaar and account numbers keep all their digits.
+// A bare 91 is a country code for a stored number only when a separator that shows one follows it: a hyphen or a
+// dash, or brackets around it. A space after 91 can be the grouping of a 12-digit identity number, so it does not
+// strip the 91. The local part of a landline is matched alone only when no area code leads it, because behind a
+// different area code it belongs to a different number.
+const LOCAL_JOIN = '[\\s.\\-()/\\u2010-\\u2015\\u2212\\u00a0]{0,4}';
+const COUNTRY_JOIN = '[\\s.\\-()/\\u2010-\\u2015\\u2212\\u00a0]{1,5}';
+const numericPattern = (digits: string, original: string = digits): string => {
+  const shape = phoneShapeOf(original, digits);
+  const country = `\\(?(?:(?:\\+|00)${digitPattern('91')}\\)?${NUMERIC_GAP}(?:\\(?${digitPattern('0')}\\)?${NUMERIC_GAP})?|${digitPattern('91')}\\)?${COUNTRY_JOIN}(?:\\(?${digitPattern('0')}\\)?${NUMERIC_GAP})?)`;
+  const zero = `\\(?${digitPattern('0')}\\)?${NUMERIC_GAP}`;
+  const prefix = `(?:${country}|${zero})?`;
+  let body: string;
+  if (shape === null) body = digitPattern(digits);
+  else if (!shape.landline) body = `${prefix}${digitPattern(shape.phone)}`;
+  else {
+    const full = `${prefix}${digitPattern(shape.phone)}`;
+    const locals = shape.codeLengths.map((length) =>
+      `(?<![\\p{Nd}]${LOCAL_JOIN})${digitPattern(shape.phone.slice(length))}`);
+    body = locals.length === 0 ? full : `(?:${full})|(?:${locals.join('|')})`;
+  }
+  return `(?<![\\p{Nd}])(?:${body})(?![\\p{Nd}])`;
 };
 /** True for a telephone, Aadhaar or account number: ten digits or more and no letter. A date or a sum is shorter. */
 export const isLongNumber = (text: string): boolean =>
   !text.includes(',') && (numericDigitsOf(collapse(text))?.length ?? 0) >= 10;
 /** The ways a hidden number stands in a text ("24110-12345" for "2411012345"), each once and as typed there. */
 export const numberSpellings = (text: string, word: string): string[] => {
-  const digits = numericDigitsOf(collapse(word));
+  const collapsed = collapse(word);
+  const digits = numericDigitsOf(collapsed);
   if (digits === null || text === '') return [];
-  return [...new Set([...text.matchAll(new RegExp(numericPattern(digits), 'giu'))].map((match) => match[0]))];
+  return [...new Set([...text.matchAll(new RegExp(numericPattern(digits, collapsed), 'giu'))].map((match) => match[0]))];
 };
 
 // Longest first, so a full name is tried before a name that is part of it. A repeated name keeps its first token.
@@ -290,7 +364,7 @@ const buildMatcher = (map: MaskMap): Matcher => {
     const weight = words.length * 100_000 + key.length;
     if (entry.hidden === true) {
       const digits = numericDigitsOf(original);
-      const source = digits === null ? namePattern(original) : `(?:${namePattern(original)})|(?:${numericPattern(digits)})`;
+      const source = digits === null ? namePattern(original) : `(?:${namePattern(original)})|(?:${numericPattern(digits, original)})`;
       hiddenKeys.set(key, entry.token);
       hidden.push({ key, regex: new RegExp(source, 'giu'), token: entry.token, weight });
     } else patterns.push({ key, pattern: namePattern(original), weight });
@@ -654,7 +728,7 @@ const namesIn = (text: string, map: MaskMap): string[] => {
     // An address that starts with a number is looked for as typed only: its digits fit too many places in a table.
     // A hidden number is also looked for in any other spacing; what was looked for before stays looked for.
     const hiddenDigits = entry.hidden === true ? numericDigitsOf(original) : null;
-    const sources = [...(hiddenDigits === null ? [] : [numericPattern(hiddenDigits)]), ...spellings.flatMap((name) =>
+    const sources = [...(hiddenDigits === null ? [] : [numericPattern(hiddenDigits, original)]), ...spellings.flatMap((name) =>
       (/^\p{N}/u.test(name) ? [namePattern(name, true)] : [namePattern(name, true), gappedPattern(name), gluedPattern(name)]))];
     const patterns = [...new Set(sources)].filter((source) => source !== null).map((source) => new RegExp(source, 'iu'));
     if (readings.some((reading) => patterns.some((pattern) => pattern.test(reading)))) hits.push(entry.original);
@@ -1105,22 +1179,72 @@ export function findPrintedTokens(text: string): string[] {
 export interface MaskPreview { masked: string; spans: { start: number; end: number; token: string }[]; unmaskedHits: string[]; warnings: ('phone' | 'aadhaar_like')[] } // spans index into masked
 
 // A number that looks like a phone or an Aadhaar is only reported, never redacted, and the number itself is not repeated.
-const AADHAAR_LIKE = /(?<![\p{L}\d+])\d{4}[ -]?\d{4}[ -]?\d{4}(?!\d)/u;
+const AADHAAR_LIKE = /(?<![\p{L}\d+])\d{4}(?: {1,3}|[./\n-])?\d{4}(?: {1,3}|[./\n-])?\d{4}(?!\d)/u;
 const COUNTRY = '(?:(?:\\+|00)?91[ .-]{0,3})?';
 const PHONE_LIKE = new RegExp([
-  `(?<!\\d)${COUNTRY}\\(?0?\\)?[ -]?[6-9](?:[ -]?\\d){9}(?!\\d)`,             // a mobile number, however it is grouped
+  `(?<!\\d)${COUNTRY}\\(?0?\\)?[ -]?(?:\\(?[6-9](?:[ .\\n-]?\\d){4}\\)?[ .\\n-]?\\d(?:[ .\\n-]?\\d){4})(?!\\d)`,  // a mobile number, however it is grouped
   `(?<!\\d)${COUNTRY}0?[6-9]\\d{4}[ ./-]{1,3}\\d{5}(?!\\d)`,                          // 5 and 5, with any mark between
   `(?<!\\d)${COUNTRY}0?[6-9]\\d{2}[ .-]{1,3}\\d{3}[ .-]{1,3}\\d{4}(?!\\d)`,           // 3, 3 and 4
   `(?<!\\d)${COUNTRY}0?[6-9]\\d{3}[ .-]{1,3}\\d{3}[ .-]{1,3}\\d{3}(?!\\d)`,           // 4, 3 and 3
-  // A landline: the area code behind a 0 or the country code, then the number in one run or in two groups.
-  '(?<!\\d)(?:(?:\\+|00)91[ .-]{0,3}\\(?0?|\\(?0)[1-9]\\d{1,3}\\)?[ .-]{1,3}(?:\\d{6,8}|\\d{3,4}[ .-]{1,3}\\d{3,4})(?!\\d)',
+  // A landline: the area code behind a 0 or the country code, with the 0 in brackets or bare and the number in one
+  // run or in two groups.
+  '(?<!\\d)(?:(?:\\+|00)91[ .()-]{0,4}(?:\\(?0\\)?[ .()-]{0,4})?|\\(?0\\)?[ .()-]{0,2})[1-9]\\d{1,3}\\)?[ .-]{1,3}(?:\\d{6,8}|\\d{3,4}[ .-]{1,3}\\d{3,4})(?!\\d)',
   '\\(0\\d{2,4}\\)\\d{6,8}(?!\\d)', '(?<!\\d)0[1-9]\\d{9}(?!\\d)',             // with no space after the area code
 ].join('|'));
-// Text copied from Word, a PDF or a chat carries special spaces and dashes: they are read as plain ones.
-const plainSeparators = (text: string): string => text.replace(/[\u200b-\u200d\u2060\u00ad]/g, '')
+// Text copied from Word, a PDF or a chat carries special spaces and dashes: they are read as plain ones. Windows
+// line ends count as any other line end between the groups of a number.
+const plainSeparators = (text: string): string => text.replace(/\r\n?/gu, '\n')
+  .replace(/[\u200b-\u200d\u2060\u00ad]/g, '')
   .replace(/[\t\u00a0\u2000-\u200a\u202f\u205f\u3000]/g, ' ').replace(/[\u2010-\u2015\u2212]/g, '-');
+// A mobile grouped with slashes has exactly ten digits beginning 6 to 9, and at least two slashes: a date, a diary
+// number or a section list of the same length is no telephone.
+const SLASH_MOBILE = new RegExp(`(?<!\\d)(?:${COUNTRY}\\(?0?\\)?[ -]?)?([6-9]\\d*(?:/\\d+){2,6})(?![\\d/])`, 'g');
+const slashMobileIsPhone = (group: string): boolean => group.replace(/\D/gu, '').length === 10;
 
-const numberWarnings = (given: string): ('phone' | 'aadhaar_like')[] => {
+// A run that falls inside one of the sorted, non-overlapping Aadhaar spans already found: the position is looked up by
+// halving the list, not by walking every span for every number, so a long text full of spaced numbers stays quick.
+const insideSpan = (spans: readonly { start: number; end: number }[], at: number, end: number): boolean => {
+  let low = 0;
+  let high = spans.length - 1;
+  let hit = -1;
+  while (low <= high) {
+    const mid = (low + high) >> 1;
+    if ((spans[mid] as { start: number }).start <= at) {
+      hit = mid;
+      low = mid + 1;
+    } else high = mid - 1;
+  }
+  const span = hit < 0 ? undefined : spans[hit];
+  return span !== undefined && at >= span.start && end <= span.end;
+};
+// The bare 6 to 8 digit end of a hidden landline written without a separator is left as it is, and reported so the
+// advocate ticks before it is sent.
+const hiddenLandlineEnds = (map: MaskMap): string[] => {
+  const ends = new Set<string>();
+  for (const entry of map.entries) {
+    if (entry.hidden !== true) continue;
+    const original = collapse(entry.original);
+    const digits = numericDigitsOf(original);
+    if (digits === null) continue;
+    const shape = phoneShapeOf(original, digits);
+    if (shape === null || !shape.landline || landlineCodeLength(original, shape.phone) !== null) continue;
+    for (const length of [2, 3, 4]) ends.add(shape.phone.slice(length));
+  }
+  return [...ends];
+};
+// The last 6, 7 or 8 digits of a hidden landline also count when they are grouped with a space, a dash, a dot or a
+// line break between them. The match must stand on its own: a digit on either side, with or without a separator,
+// makes it part of a longer number or a case number with a year, and a date is no telephone.
+const HIDDEN_END_GAP = '[ .\\-\\n]{0,3}';
+const hiddenEndAt = (text: string, end: string): boolean => {
+  const pattern = new RegExp(`(?<!\\d)(?<!\\d[ .\\-\\n/]{1,3})${Array.from(end).map(escapeRegExp).join(HIDDEN_END_GAP)}`
+    + '(?!\\d)(?![ .\\-/]\\d)(?![ \\n]{1,3}\\d)', 'gu');
+  for (const match of text.matchAll(pattern)) {
+    if (!DATE_LIKE.test(match[0])) return true;
+  }
+  return false;
+};
+const numberWarnings = (given: string, map: MaskMap = { entries: [] }): ('phone' | 'aadhaar_like')[] => {
   const text = plainSeparators(given).replace(/[०-९]/gu, (digit) => String(DEVANAGARI_DIGITS.indexOf(digit)));
   const spans: { start: number; end: number }[] = [];
   const found: { at: number; kind: 'phone' | 'aadhaar_like' }[] = [];
@@ -1132,19 +1256,28 @@ const numberWarnings = (given: string): ('phone' | 'aadhaar_like')[] => {
   for (const match of text.matchAll(new RegExp(PHONE_LIKE.source, 'g'))) {
     const at = match.index ?? 0;
     const end = at + match[0].length;
-    if (spans.some((span) => at >= span.start && end <= span.end)) continue;
+    if (insideSpan(spans, at, end)) continue;
+    found.push({ at, kind: 'phone' });
+  }
+  for (const match of text.matchAll(new RegExp(SLASH_MOBILE.source, 'g'))) {
+    const at = match.index ?? 0;
+    const end = at + match[0].length;
+    if (!slashMobileIsPhone(match[1] ?? '') || insideSpan(spans, at, end)) continue;
     found.push({ at, kind: 'phone' });
   }
   found.sort((a, b) => a.at - b.at);
   const kinds: ('phone' | 'aadhaar_like')[] = [];
   for (const hit of found) if (!kinds.includes(hit.kind)) kinds.push(hit.kind);
+  if (!kinds.includes('phone') && hiddenLandlineEnds(map).some((end) => hiddenEndAt(text, end))) {
+    kinds.push('phone');
+  }
   return kinds;
 };
 
 export function previewMask(text: string, map: MaskMap): MaskPreview;
 export function previewMask(text: string, map: MaskMap): MaskPreview {
   const { masked, spans } = replaceNames(text, buildMatcher(map));
-  return { masked, spans, unmaskedHits: findUnmasked(masked, map), warnings: numberWarnings(masked) };
+  return { masked, spans, unmaskedHits: findUnmasked(masked, map), warnings: numberWarnings(masked, map) };
 }
 
 const HONORIFICS = new Set(['shri', 'sri', 'smt', 'mr', 'mrs', 'ms', 'dr', 'prof', 'late', 'master']);
@@ -1202,6 +1335,15 @@ export const isCommonWord = (word: string): boolean => {
   return NOT_A_NAME.has(key) || MONTHS.has(key) || JOB_TITLES.has(key);
 };
 
+// A word with a full stop that ends a sentence rather than abbreviation or initials: the name stops there and the stop
+// is no part of it. "M/s.", "Co.", "Pvt.", "Ltd." and initials such as "K." or "U.P." stay whole.
+const NAME_ABBREVIATION = new Set(['m/s', 'co', 'pvt', 'ltd', 'llp', 'inc', 'no', 'nos', 'mr', 'mrs', 'ms', 'dr', 'sh',
+  'sri', 'smt', 'prof', 'sr', 'jr']);
+const INITIAL_WORD = /^\p{Lu}\.$/u;
+const INITIALS_WORD = /^\p{Lu}(?:\.\p{Lu})*\.$/u;
+const endsSentence = (word: string, base: string): boolean =>
+  word.endsWith('.') && !INITIALS_WORD.test(word) && !NAME_ABBREVIATION.has(base);
+
 // local heuristic; output never leaves the browser
 export function suggestNames(text: string): string[];
 export function suggestNames(text: string): string[] {
@@ -1233,20 +1375,28 @@ export function suggestNames(text: string): string[] {
     const word = match[0];
     const at = match.index ?? 0;
     const base = baseWord(word);
-    const eligible = /^\p{Lu}/u.test(word) && base.length >= 2 && !NOT_A_NAME.has(base);
+    const eligible = /^\p{Lu}/u.test(word) && (base.length >= 2 || INITIAL_WORD.test(word)) && !NOT_A_NAME.has(base);
     if (!eligible) {
       flush();
       continue;
     }
+    const gap = text.slice(runEnd, at);
+    const joined = /^\s+$/u.test(gap) || (run.length > 0 && /^\s+&\s+$/u.test(gap));
     if (run.length === 0) {
       run = [{ word, at }];
-    } else if (!/^\s+$/u.test(text.slice(runEnd, at))) {
+    } else if (!joined) {
       flush();
       run = [{ word, at }];
     } else {
-      run.push({ word, at });
+      run.push({ word: /^\s+&\s+$/u.test(gap) ? `& ${word}` : word, at });
     }
     runEnd = at + word.length;
+    if (endsSentence(word, base)) {
+      const last = run[run.length - 1];
+      if (last !== undefined) last.word = last.word.replace(/\.$/u, '');
+      flush();
+      continue;
+    }
     if (run.length > 4) flush();
   }
   flush();

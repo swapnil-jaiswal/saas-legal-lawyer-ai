@@ -12,6 +12,11 @@ export const paragraphEditWords: UiCatalogue = {
   'paragraph_edit.edited_by_you': { en: 'Edited by you', hi: 'आपने संपादित किया' },
   // The box holds the draft's own text, marks and all, so it is named as the paragraph's text and nothing else.
   'paragraph_edit.text_label': { en: 'Paragraph text', hi: 'अनुच्छेद का पाठ' },
+  // Under the box: a blank line starts a new numbered paragraph when the edit is saved.
+  'paragraph_edit.new_paragraph_note': {
+    en: 'A blank line starts a new numbered paragraph.',
+    hi: 'खाली पंक्ति से नया क्रमांकित अनुच्छेद शुरू होता है।',
+  },
   'paragraph_edit.blank': {
     en: 'Write the paragraph. An empty paragraph cannot be saved.',
     hi: 'अनुच्छेद लिखें। खाली अनुच्छेद सहेजा नहीं जा सकता।',

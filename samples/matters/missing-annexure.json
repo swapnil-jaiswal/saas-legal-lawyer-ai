@@ -103,7 +103,7 @@
               "factIds": [
                 "f-1"
               ],
-              "basis": null
+              "basis": "personal_knowledge"
             },
             {
               "id": "fp-2",
@@ -111,7 +111,7 @@
               "factIds": [
                 "f-2"
               ],
-              "basis": null
+              "basis": "personal_knowledge"
             }
           ]
         }

@@ -34,6 +34,7 @@ const affidavit: SectionDraft = { sectionId: 'affidavit', status: 'drafted', cur
 type ScreenProps = SectionsScreenProps & {
   instructions?: Readonly<Record<string, string>>;
   onInstruction?(id: string, text: string): void;
+  documents?: readonly { id: SectionSpec['document']; label: string }[];
 };
 
 function props(over: Partial<ScreenProps> = {}): ScreenProps {
@@ -69,6 +70,21 @@ describe('SectionCard in Hindi', () => {
     const options = within(card(AFFIDAVIT).getByRole('combobox', { name: 'आधार' })).getAllByRole('option')
       .map((option) => option.textContent);
     expect(options).toEqual(['तय नहीं', 'निजी जानकारी', 'अभिलेख', 'कानूनी सलाह']);
+  });
+
+  it('says in Hindi which sworn text reads an application section, and offers to set every paragraph', () => {
+    const applicationSpec: SectionSpec = { id: 'application', document: 'misc_application', title: 'Application',
+      source: 'model', requiresFacts: false, contextFrom: [] };
+    const application: SectionDraft = { sectionId: 'application', status: 'drafted', currentRev: 1, staleBecause: null,
+      revisions: [{ rev: 1, createdAt: at, instruction: null, model: null, promptVersion: null,
+        paragraphs: [{ id: 'p1', text: 'One.', factIds: [], basis: null }, { id: 'p2', text: 'Two.', factIds: [], basis: null }] }] };
+    renderHindi(<SectionsScreen {...props({ document: 'misc_application',
+      documents: [{ id: 'misc_application', label: 'Application' }], catalogue: [applicationSpec],
+      sections: { application } })} />);
+    const region = card('आवेदन');
+    expect(region.getByText('इन पैराग्राफ़ों पर शपथ ली जाती है: समर्थन में शपथपत्र। उसे तैयार करने से पहले हर पैराग्राफ़ का आधार चुनें।'))
+      .toBeInTheDocument();
+    expect(region.getByRole('combobox', { name: 'जिन पैराग्राफ़ों का आधार तय नहीं है, उन सबका आधार रखें' })).toBeInTheDocument();
   });
 
   it('sets the basis of a sworn paragraph with the value the record holds, the same as in English', async () => {

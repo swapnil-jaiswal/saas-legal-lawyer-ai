@@ -41,6 +41,7 @@ describe('editing a paragraph in Hindi', () => {
     await userEvent.click(screen.getByRole('button', { name: 'संपादित करें' }));
     const box = screen.getByRole('textbox', { name: 'अनुच्छेद का पाठ' }) as HTMLTextAreaElement;
     expect(box.value).toBe('The order is quashed.');
+    expect(screen.getByText('खाली पंक्ति से नया क्रमांकित अनुच्छेद शुरू होता है।')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'सहेजें' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'रद्द करें' })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'रद्द करें' }));
