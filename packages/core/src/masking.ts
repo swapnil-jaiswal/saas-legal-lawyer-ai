@@ -249,12 +249,14 @@ const digitPattern = (digits: string): string =>
 // digits behind them are the number, whichever way it was hidden.
 const numericPattern = (digits: string): string => {
   const phone = /^(?:0091|91|0)?(\d{10})$/u.exec(digits)?.[1];
+  const landline = phone !== undefined && /^0[1-5]\d{9}$/u.test(digits);
   const body = phone === undefined ? digitPattern(digits)
-    : `(?:(?:(?:\\+|00)?${digitPattern('91')}|${digitPattern('0')})${NUMERIC_GAP})?${digitPattern(phone)}`;
-  // A landline behind 0 and an area code that begins with 1 to 5: its local number is the last eight digits, and it
-  // stands without the area code too (a hidden landline with its area code also catches the local number alone).
-  const local = phone !== undefined && /^0[1-5]\d{9}$/u.test(digits) ? `|(?:${digitPattern(digits.slice(-8))})` : '';
-  return `(?<![\\p{Nd}])(?:${body}${local})(?![\\p{Nd}])`;
+    : landline
+      // A landline behind 0 and an area code that begins with 1 to 5: the area code and its 0 are optional, so the
+      // local number is caught without them as well as behind them and the country code.
+      ? `(?:(?:(?:(?:\\+|00)?${digitPattern('91')}|${digitPattern('0')})${NUMERIC_GAP})?${digitPattern(phone.slice(0, 2))}${NUMERIC_GAP})?${digitPattern(phone.slice(2))}`
+      : `(?:(?:(?:\\+|00)?${digitPattern('91')}|${digitPattern('0')})${NUMERIC_GAP})?${digitPattern(phone)}`;
+  return `(?<![\\p{Nd}])${body}(?![\\p{Nd}])`;
 };
 /** True for a telephone, Aadhaar or account number: ten digits or more and no letter. A date or a sum is shorter. */
 export const isLongNumber = (text: string): boolean =>
