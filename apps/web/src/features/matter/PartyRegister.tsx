@@ -216,7 +216,7 @@ export const PartyRegister = ({ parties, onChange }: PartyRegisterProps) => {
     ]);
 
   return (
-    <div style={{ boxSizing: 'border-box', maxWidth: '100%' }}>
+    <div id="party-register" style={{ boxSizing: 'border-box', maxWidth: '100%' }}>
       <p style={{ margin: '0 0 8px', fontSize: 13, color: '#555' }}>
         {t('parties.register.mask_note')}
       </p>

@@ -40,6 +40,7 @@ Where an example fills a name or a count into a message the app builds, the page
 18. [The document types and their layout](18-document-types.md): the sixteen types, the badge, and what is not confirmed.
 19. [The tracker and the week](19-tracker-and-week.md): the two new views, the filters and the order they keep.
 20. [Hindi screens and the language of a draft](20-hindi.md): two settings, the numerals, and the old font that stays off.
+21. [Reading a document](21-reading-a-document.md): reading a file in the browser, what is hidden, and the monthly count.
 
 ## The open points
 

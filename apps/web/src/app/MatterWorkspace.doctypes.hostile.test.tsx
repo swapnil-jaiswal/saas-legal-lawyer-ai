@@ -39,6 +39,8 @@ const matterFor = (id: string, over: Partial<MatterBodyV1> = {}): MatterBodyV1 =
   const dateValues: Record<string, string> = {};
   for (const field of definition?.dateFields ?? []) dateValues[field.key] = '2026-02-02';
   return { ...emptyMatter(), docTypeId: id, dateValues, sections,
+    // One confirmed fact so every model section can be previewed; the point of these tests is name masking.
+    facts: [{ id: 'f1', text: 'An invented fact.', source: 'bare_facts', status: 'confirmed', quote: null, createdAt: AT }],
     parties: [{ id: 'p1', role: 'petitioner', order: 1, name: NAME.join(' '), aliases: [], description: 'moving side' }],
     caseDetails: { court: 'Made-up Court', bench: 'Made-up Bench', caseNumber: 'MADE-UP/1/2026',
       advocateName: 'Made-up Counsel', advocateEnrolment: 'MADE-UP-0', counselFor: 'moving side', deponent: '',

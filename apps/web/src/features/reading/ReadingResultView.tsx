@@ -1,0 +1,357 @@
+// S1-10 RESULT VIEW. Contract: ../../contractReading.ts.
+// What the advocate sees after a document was read: the pages not read at the top, then every result in the record
+// (the summary or review first, the follow-up answers after it) under its own name. A point whose quote was found on
+// its page is listed under its heading with the place and the quote; a point that failed the check is listed apart,
+// under "Not found in the document", and never among the good ones. Then the follow-up box with the questions left,
+// and Copy and Download.
+// Nothing here decides anything: every action is a prop, every word comes through `t`, and the two lists never mix.
+// Colour alone never carries a meaning: the bad list has its own named region and its own heading.
+import { useId, useState, useSyncExternalStore } from 'react'
+import type { FC, FormEvent } from 'react'
+import type { PlaceRef, PointHeading, ReadingPoint, ReadingResult } from '@arzi/core/reading/contract'
+import { readingNoteText } from '@arzi/core/reading/readingResult'
+import type { DescribePlaces, ReadingResultViewProps } from '../../contractReading'
+import { useUiLang } from '../../i18n/language'
+import { askFlow } from './askFlow'
+import { readingShared } from '../../app/useReading'
+
+// The order the headings print in: the summary headings, then the review headings, then the answer of a follow-up. A
+// point whose heading is not one of these (only a damaged stored result can carry one) prints under the last name, so
+// no point is ever dropped from the screen.
+const HEADING_ORDER: readonly PointHeading[] = ['facts', 'issues', 'findings', 'order', 'admitted', 'denied',
+  'unanswered', 'contradiction', 'missing_document', 'citation_to_check', 'answer']
+const OTHER_HEADING = 'reading_result.heading.other'
+const headingKey = (heading: string): string =>
+  HEADING_ORDER.includes(heading as PointHeading) ? `reading_result.heading.${heading}` : OTHER_HEADING
+
+const ALL_HEADINGS: readonly string[] = [...HEADING_ORDER, 'other']
+
+// ---- Places ----
+// The numbers of a list of places in one kind, smallest first, once each: "4 and 9", "4, 9 and 12".
+const placeNumbers = (t: ReadingResultViewProps['t'], numbers: readonly number[]): string => {
+  const sorted = [...new Set(numbers)].sort((a, b) => a - b)
+  const last = sorted[sorted.length - 1]
+  if (last === undefined) return ''
+  const front = sorted.slice(0, -1).map(String)
+  return front.length === 0 ? String(last) : `${front.join(', ')} ${t('reading_result.and')} ${last}`
+}
+
+const joinParts = (t: ReadingResultViewProps['t'], parts: readonly string[]): string => {
+  if (parts.length === 0) return ''
+  const first = parts[0] ?? ''
+  if (parts.length === 1) return first
+  const last = parts[parts.length - 1] ?? ''
+  return `${parts.slice(0, -1).join(', ')} ${t('reading_result.and')} ${last}`
+}
+
+// The places of one kind, smallest first, once each: a repeated place is named once, and one place after that is
+// named in the singular ("page 4", not "pages 4").
+const kindPlaces = (refs: readonly PlaceRef[], kind: 'page' | 'para'): number[] =>
+  [...new Set(refs.filter((ref) => ref.kind === kind).map((ref) => ref.n))].sort((a, b) => a - b)
+
+const kindWord = (t: ReadingResultViewProps['t'], kind: 'page' | 'para', numbers: readonly number[]): string => {
+  const one = numbers[0]
+  if (numbers.length === 1 && one !== undefined) return t(`reading_result.place.${kind}_one`, { n: one })
+  return t(`reading_result.place.${kind}_many`, { numbers: placeNumbers(t, numbers) })
+}
+
+/** Where the points stand, in the words of the catalogue: "page 4 and page 9" becomes "pages 4 and 9". */
+export const describePlaces: DescribePlaces = (t, refs) => {
+  if (refs.length === 0) return ''
+  const parts: string[] = []
+  const pages = kindPlaces(refs, 'page')
+  const paras = kindPlaces(refs, 'para')
+  if (pages.length > 0) parts.push(kindWord(t, 'page', pages))
+  if (paras.length > 0) parts.push(kindWord(t, 'para', paras))
+  return joinParts(t, parts)
+}
+
+/** The line at the top: "Pages 4 and 9 were not read", or the place words when pages and paragraphs are mixed. */
+const describeUnread = (t: ReadingResultViewProps['t'], refs: readonly PlaceRef[]): string => {
+  if (refs.length === 0) return ''
+  if (refs.every((ref) => ref.kind === 'page'))
+    return t('reading_result.unread', { numbers: placeNumbers(t, refs.map((ref) => ref.n)) })
+  return t('reading_result.unread_places', { places: describePlaces(t, refs) })
+}
+
+// ---- The text that Copy and Download carry ----
+// One writer, readingNoteText in core (S1-5): the caution first, the file name, the pages not read, then every point
+// with its place and quote and, apart, the points not found. The headings of that text are the catalogue's words in
+// the interface language. Copy sends exactly the text the Word note holds, so the two can never disagree; the
+// follow-up answers stay on the screen and in the record.
+export const readingNoteOf = (name: string, result: ReadingResult, lang: Parameters<typeof readingNoteText>[2]): string =>
+  readingNoteText(name, result, lang)
+
+// The pages the document did not give: the same list in every result, so the first result names them once.
+const unreadOf = (result: ReadingResult): PlaceRef[] => {
+  const seen = new Set<string>()
+  const refs: PlaceRef[] = []
+  for (const ref of result.unread) {
+    const key = `${ref.kind}:${ref.n}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    refs.push(ref)
+  }
+  return refs
+}
+
+// ---- The screen ----
+// A count from the record, made safe: a number that is not a whole count of questions is none. A damaged count then
+// means no questions left, never an open box.
+const followUpCount = (value: unknown): number =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0
+
+const pageStyle = { boxSizing: 'border-box' as const, maxWidth: '100%', minWidth: 0 }
+const sectionStyle = { ...pageStyle, marginBottom: 20 }
+const headingStyle = { fontSize: 16, margin: '0 0 6px' }
+const subHeadingStyle = { fontSize: 14, margin: '10px 0 4px' }
+const lineStyle = { ...pageStyle, margin: '0 0 6px', overflowWrap: 'anywhere' as const }
+const controlStyle = { boxSizing: 'border-box' as const, display: 'block', width: '100%', maxWidth: 420, minWidth: 0,
+  minHeight: 44, padding: '8px 10px', fontSize: 16 }
+const buttonStyle = { boxSizing: 'border-box' as const, display: 'inline-block', maxWidth: '100%', minHeight: 44,
+  padding: '10px 16px', fontSize: 16, marginRight: 8, marginTop: 4 }
+const listStyle = { ...pageStyle, listStyle: 'none' as const, margin: 0, padding: 0 }
+const itemStyle = { ...pageStyle, margin: '0 0 12px', padding: 0 }
+const quoteStyle = { ...pageStyle, margin: '2px 0 0', paddingLeft: 12, borderLeft: '3px solid currentColor',
+  overflowWrap: 'anywhere' as const }
+const noteStyle = { ...pageStyle, margin: '0 0 10px', fontStyle: 'italic' as const, overflowWrap: 'anywhere' as const }
+// The block of a question that waits for the advocate's choice: its own named region, never a colour alone.
+const regionStyle = { ...pageStyle, border: '1px solid currentColor', borderRadius: 6, padding: '8px 12px',
+  margin: '0 0 12px' }
+// A dubious word of a question: marked beside the question as it would go out, never hidden by itself.
+const doubtfulStyle = { ...pageStyle, margin: '0 0 6px', fontWeight: 600 as const, overflowWrap: 'anywhere' as const }
+const askTextStyle = { ...pageStyle, margin: '0 0 8px', padding: '8px 10px', border: '1px solid currentColor',
+  borderRadius: 6, whiteSpace: 'pre-wrap' as const, overflowWrap: 'anywhere' as const }
+const foldedStyle = { ...pageStyle, margin: '0 0 8px' }
+const earlierStyle = { ...pageStyle, margin: '0 0 10px', fontWeight: 600 as const, overflowWrap: 'anywhere' as const }
+
+const ResultPoints: FC<{ t: ReadingResultViewProps['t']; points: readonly ReadingPoint[] }> = ({ t, points }) => (
+  <>
+    {ALL_HEADINGS.map((heading) => {
+      const ofHeading = points.filter((point) => headingKey(point.heading) === `reading_result.heading.${heading}`)
+      if (ofHeading.length === 0) return null
+      return (
+        <div key={heading}>
+          <h4 style={subHeadingStyle}>{t(`reading_result.heading.${heading}`)}</h4>
+          <ul style={listStyle}>
+            {ofHeading.map((point, index) => (
+              <li key={`${heading}-${index}`} style={itemStyle}>
+                <p style={lineStyle}>{point.text}</p>
+                <p style={lineStyle}>{describePlaces(t, [point.ref])}</p>
+                <p style={lineStyle}>{t('reading_result.quote')}</p>
+                <blockquote style={quoteStyle}>{point.quote}</blockquote>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )
+    })}
+  </>
+)
+
+export const ReadingResultView: FC<ReadingResultViewProps> = ({ t, record, warnAt, busy, onAsk, onCopy, onDownload }) => {
+  const questionId = useId()
+  const lang = useUiLang()
+  const [question, setQuestion] = useState('')
+  // The one question that waits for the advocate's choice, and the text of the last one as it went out. Both belong
+  // to this reading by its id, so a second reading of the same draft never shows them.
+  const flow = useSyncExternalStore(askFlow.subscribe, askFlow.get)
+  const pendingAsk = flow.pendingFor === record.id ? flow.pending : null
+  const sentQuestion = flow.sentFor === record.id ? flow.sent : null
+  const shared = useSyncExternalStore(readingShared.subscribe, readingShared.get)
+
+  const results = record.results
+  const first = results[0]
+  const unread = first === undefined ? [] : unreadOf(first)
+  const remaining = Math.max(0, followUpCount(record.followUps.limit) - followUpCount(record.followUps.used))
+  const asked = question.trim()
+  const askDisabled = busy || remaining <= 0 || asked === '' || pendingAsk !== null
+  const downloadResult = first
+
+  const submit = (event: FormEvent<HTMLFormElement>): void => {
+    event.preventDefault()
+    if (askDisabled) return
+    onAsk(asked)
+    setQuestion('')
+  }
+
+  return (
+    <div style={pageStyle}>
+      <section style={sectionStyle} aria-labelledby={`${questionId}-heading`}>
+        <h2 style={headingStyle} id={`${questionId}-heading`}>
+          {t('reading_result.heading')}
+        </h2>
+        <p style={noteStyle}>{t('reading_result.ai_note')}</p>
+        {shared.failed ? <p role="status" style={earlierStyle}>{t('reading.earlier_result')}</p> : null}
+        <p style={lineStyle}>
+          {t('reading_result.document')}: {record.name}
+        </p>
+        {unread.length > 0 ? <p style={lineStyle}>{describeUnread(t, unread)}</p> : null}
+        {/* The top pair carries the summary or review. With an answer on the screen it says so, in its own line, and
+            both buttons point at that line, so nobody copies the summary believing it is the answer. */}
+        {results.length > 1 ? (
+          <p style={lineStyle} id={`${questionId}-summary-pair`}>{t('reading_result.summary_pair')}</p>
+        ) : null}
+        <div>
+          <button
+            type="button"
+            style={buttonStyle}
+            disabled={busy || downloadResult === undefined}
+            {...(results.length > 1 ? { 'aria-describedby': `${questionId}-summary-pair` } : {})}
+            onClick={() => {
+              if (downloadResult !== undefined) onCopy(readingNoteOf(record.name, downloadResult, lang))
+            }}
+          >
+            {t('reading_result.copy')}
+          </button>
+          <button
+            type="button"
+            style={buttonStyle}
+            disabled={busy || downloadResult === undefined}
+            {...(results.length > 1 ? { 'aria-describedby': `${questionId}-summary-pair` } : {})}
+            onClick={() => {
+              if (downloadResult !== undefined) onDownload(downloadResult)
+            }}
+          >
+            {t('reading_result.download')}
+          </button>
+        </div>
+      </section>
+
+      {results.length === 0 ? <p style={lineStyle}>{t('reading_result.no_points')}</p> : null}
+
+      {results.map((result, resultIndex) => (
+        <section key={`${result.task}-${resultIndex}`} style={sectionStyle}
+          aria-label={result.question === null ? t(`reading_result.kind.${result.task}`)
+            : t('reading_result.your_question', { question: result.question })}>
+          <h3 style={headingStyle}>{t(`reading_result.kind.${result.task}`)}</h3>
+          {result.question !== null ? (
+            <>
+              <p style={lineStyle}>{t('reading_result.your_question', { question: result.question })}</p>
+              {shared.sentQuestions[`${record.id}:${resultIndex}`] !== undefined ? (
+                <details style={foldedStyle}>
+                  <summary>{t('reading.question_sent_folded')}</summary>
+                  <p style={askTextStyle}>{shared.sentQuestions[`${record.id}:${resultIndex}`]}</p>
+                </details>
+              ) : null}
+            </>
+          ) : null}
+          {result.lookedAt !== null && result.lookedAt.length > 0 ? (
+            <p style={lineStyle}>{t('reading_result.looked_at', { places: describePlaces(t, result.lookedAt) })}</p>
+          ) : null}
+          {(result as ReadingResult & { incomplete?: boolean }).incomplete === true ? (
+            <p style={lineStyle}>{t('reading_result.incomplete')}</p>
+          ) : null}
+
+          <section style={sectionStyle} aria-label={t('reading_result.points')}>
+            <h3 style={headingStyle}>{t('reading_result.points')}</h3>
+            {result.points.length === 0 ? <p style={lineStyle}>{t('reading_result.no_points')}</p>
+              : <ResultPoints t={t} points={result.points} />}
+          </section>
+
+          <section style={sectionStyle} aria-label={t('reading_result.not_found')}>
+            <h3 style={headingStyle}>{t('reading_result.not_found')}</h3>
+            {result.notFound.length === 0 ? null : (
+              <ul style={listStyle}>
+                {result.notFound.map((point, index) => (
+                  <li key={`not-found-${index}`} style={itemStyle}>
+                    <p style={lineStyle}>{point.text}</p>
+                    <p style={lineStyle}>{describePlaces(t, [point.ref])}</p>
+                    <p style={lineStyle}>{t('reading_result.quote')}</p>
+                    <blockquote style={quoteStyle}>{point.quote}</blockquote>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          {/* Every answer keeps its own Copy and Word note, with its own question in the text. The summary's two
+              buttons stay above, and this answer is never replaced by the summary in the clipboard or the file. */}
+          <div>
+            <button
+              type="button"
+              style={buttonStyle}
+              disabled={busy}
+              aria-label={`${t('reading_result.copy_this')}: ${t(`reading_result.kind.${result.task}`)}`}
+              onClick={() => {
+                onCopy(readingNoteOf(record.name, result, lang))
+              }}
+            >
+              {t('reading_result.copy_this')}
+            </button>
+            <button
+              type="button"
+              style={buttonStyle}
+              disabled={busy}
+              aria-label={`${t('reading_result.download_this')}: ${t(`reading_result.kind.${result.task}`)}`}
+              onClick={() => {
+                onDownload(result)
+              }}
+            >
+              {t('reading_result.download_this')}
+            </button>
+          </div>
+        </section>
+      ))}
+
+      <section style={sectionStyle} aria-labelledby={`${questionId}-ask-heading`}>
+        <h3 style={headingStyle} id={`${questionId}-ask-heading`}>
+          {t('reading_result.follow_up')}
+        </h3>
+        {sentQuestion !== null ? (
+          <p style={askTextStyle} role="status">
+            {t('reading_result.asked_as_sent', { question: sentQuestion })}
+          </p>
+        ) : null}
+        {pendingAsk !== null ? (
+          <section style={regionStyle} aria-label={t('reading_result.ask_preview')}>
+            <p style={lineStyle}>{t('reading_result.ask_preview')}</p>
+            <p style={askTextStyle}>{pendingAsk.masked}</p>
+            <p style={doubtfulStyle}>{t('reading_result.ask_doubtful', { words: pendingAsk.doubtful.join(', ') })}</p>
+            <div>
+              <button type="button" style={buttonStyle} disabled={busy} onClick={() => askFlow.choose('hide')}>
+                {t('reading_result.ask_hide_send')}
+              </button>
+              <button type="button" style={buttonStyle} disabled={busy} onClick={() => askFlow.choose('send')}>
+                {t('reading_result.ask_send')}
+              </button>
+              <button type="button" style={buttonStyle} disabled={busy} onClick={() => askFlow.choose('cancel')}>
+                {t('reading_result.ask_cancel')}
+              </button>
+            </div>
+          </section>
+        ) : null}
+        <form onSubmit={submit} noValidate>
+          <label style={lineStyle} htmlFor={questionId}>
+            {t('reading_result.question')}
+          </label>
+          <textarea
+            id={questionId}
+            style={controlStyle}
+            rows={2}
+            value={question}
+            disabled={busy || remaining <= 0}
+            onChange={(event) => {
+              setQuestion(event.target.value)
+            }}
+          />
+          <div>
+            <button type="submit" style={buttonStyle} disabled={askDisabled}>
+              {t('reading_result.ask')}
+            </button>
+          </div>
+        </form>
+        {remaining > 0 && remaining <= warnAt ? (
+          <p role="status" style={lineStyle}>{t('reading_result.few_left', { count: remaining })}</p>
+        ) : null}
+        {remaining > warnAt ? (
+          <p style={lineStyle}>
+            {remaining === 1 ? t('reading_result.left_one') : t('reading_result.left', { count: remaining })}
+          </p>
+        ) : null}
+        {remaining <= 0 ? <p style={lineStyle}>{t('reading_result.no_left')}</p> : null}
+        {busy ? <p style={lineStyle}>{t('reading_result.busy')}</p> : null}
+      </section>
+    </div>
+  )
+}

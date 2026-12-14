@@ -17,6 +17,19 @@ import { pagesCheckWords } from './pages_check'
 import { pagesFormWords } from './pages_form'
 import { pagesSetsWords } from './pages_sets'
 import { pagesDraftWords } from './pages_draft'
+import { hindiSoundWords } from './hindi_sound'
+import { pdfJoinWords } from './pdf_join'
+import { annexureRulesWords } from './annexure_rules'
+import { s2CiteWords } from './s2cite'
+import { readingWords } from './reading'
+import { readingResultWords } from './reading_result'
+import { notesBeforeDownloadWords } from './notes_before_download'
+import { factDetailsWords } from './fact_details'
+import { paragraphEditWords } from './paragraph_edit'
+import { compareWords } from './compare'
+import { draftSearchWords } from './draft_search'
+import { relayFaultWords } from './relay_faults'
+import { calendarWords } from './calendar'
 
 export const AREA_WORDS: Readonly<Record<string, UiCatalogue>> = {
   parties: partiesWords,
@@ -36,4 +49,17 @@ export const AREA_WORDS: Readonly<Record<string, UiCatalogue>> = {
   pages_form: pagesFormWords,
   pages_sets: pagesSetsWords,
   pages_draft: pagesDraftWords,
+  hindi: hindiSoundWords,
+  pdf_join: pdfJoinWords,
+  annexure_rules: annexureRulesWords,
+  s2cite: s2CiteWords,
+  reading: readingWords,
+  reading_result: readingResultWords,
+  notes_before_download: notesBeforeDownloadWords,
+  fact_details: factDetailsWords,
+  paragraph_edit: paragraphEditWords,
+  compare: compareWords,
+  draft_search: draftSearchWords,
+  relay_fault: relayFaultWords,
+  calendar: calendarWords,
 }

@@ -1,6 +1,8 @@
 // The inputs of the two reviews of the shared surname repair. Every name and number is invented.
 import { describe, expect, it } from 'vitest'
-import { buildMaskMapFromParties, findUnmasked, mask, unmask } from './masking'
+import { buildMaskMap, buildMaskMapFromParties, findUnmasked, mask, unmask } from './masking'
+import type { ReadDocument } from './reading/contract'
+import { maskDocument } from './reading/docMask'
 
 const english = buildMaskMapFromParties([{ id: 'a', name: 'Tavrin Qoshelle', aliases: ['Qoshelle'], order: 1 }])
 const hindi = buildMaskMapFromParties([{ id: 'a', name: 'तवरिन कोसेल', aliases: ['कोसेल'], order: 1 }])
@@ -29,6 +31,56 @@ describe('another person with the same surname comes back as typed', () => {
   it.each(['तवरिन कोसेल पुत्र बलमीर कोसेल', 'पुत्र बलमीर कोसेल ने जवाब दिया।'])('%s', (text) => {
     expect(unmask(mask(text, hindi), hindi)).toBe(text)
   })
+})
+
+describe('a hidden number', () => {
+  const held = (name: string) => buildMaskMapFromParties([{ id: 'h', name, aliases: [], order: 1, hidden: true }])
+  it.each(['Ph +912411012345.', 'Ph 912411012345', 'Ph 02411012345', 'Ref 2411012345123'])('is never sent unseen: %s', (text) => {
+    const map = held('2411012345')
+    const masked = mask(text, map)
+    expect(findUnmasked(masked, map).length > 0 || !/[0-9]{4}/u.test(masked.replace(/\[\[PARTY_\d+\]\]/gu, ''))).toBe(true)
+  })
+  it.each([
+    // "~" only keeps these made-up numbers from reading as a telephone number in the source.
+    ['+91 24110 12345', 'Mob 24110 12345.'], ['+91 24110 12345', 'Mob 024110 12345.'], ['24110 12345', 'Mob +91-24110-12345.'],
+    ['+912411012345', 'Mob ९१ २४११० १२३४५.'], ['05~221234567', 'Ph (05~22)-1234567.'], ['05~22 1234567', 'Ph (05~22) 1234567.'],
+    ['05~22 1234567', 'Ph +91 5~22 1234567.'], ['2411012345', 'Mob 24110 -- 12345.'], ['2411012345', 'Mob 24110\u221212345.'],
+  ].map((pair) => pair.map((one) => one.replace('~', ''))) as [string, string][])('%s is hidden in "%s" and comes back as typed', (name, text) => {
+    const doc: ReadDocument = { name: 'a.pdf', source: 'pdf', pages: [{ ref: { kind: 'page', n: 1 }, status: 'read', text }] }
+    const out = maskDocument(doc, buildMaskMap([]), [name])
+    expect(out.unmaskedHits).toEqual([])
+    expect(/[0-9०-९]{2}/u.test((out.pages[0]?.text ?? '').replace(/\[\[PARTY_\d+\]\]/gu, ''))).toBe(false)
+    expect(unmask(out.pages[0]?.text ?? '', out.map)).toBe(text)
+    expect(mask(text, held(name))).not.toMatch(/[0-9०-९]{5}/u)
+  })
+  it('a longer number that only holds the digits is not the hidden one, and the guard still names it', () => {
+    const map = held('2411012345')
+    expect(mask('Ref 782411012345678.', map)).toBe('Ref 782411012345678.')
+  })
+  it.each([['24110 12345', '24110_12345'], ['24110 12345', '24110----12345'], ['24110 12345', '24110,12345'],
+    ['(24110) 12345', '(24110) 12345']])('%s written as %s is masked or stopped', (name, typed) => {
+    const map = held(name)
+    const masked = mask(`Call ${typed} now.`, map)
+    expect(masked.includes(typed) && findUnmasked(masked, map).length === 0).toBe(false)
+  })
+  it('comes back in a summary as that page has it', () => {
+    const doc = (text: string): ReadDocument => ({ name: 'a.pdf', source: 'pdf', pages: [{ ref: { kind: 'page', n: 1 }, status: 'read', text }] })
+    for (const [name, text] of [['2411012345', 'Ph 24110 12345 and 2411012345.'], ['2411012345', 'फोन २४११०१२३४५ है।'],
+      ['24110 12345', 'Ph 2411012345.'], ['123456', 'case 12 34 56 and 7'], ['+24110 12345', 'Call +24110 12345.'],
+      ['24110 12345', 'Call २४११०-१२३४५.'], ['24110 12345', 'Call X2411012345Z.']] as const) {
+      const out = maskDocument(doc(text), buildMaskMap([]), [name])
+      expect(out.unmaskedHits, text).toEqual([])
+      expect(/[0-9०-९]{2}/u.test((out.pages[0]?.text ?? '').replace(/\[\[PARTY_\d+\]\]/gu, '')), text).toBe(false)
+      expect(unmask(out.pages[0]?.text ?? '', out.map), text).toBe(text)
+    }
+  })
+  it('keeps mask() quick on a text full of numbers', () => {
+    const map = held('24110 12345')
+    const text = 'Contact २४११०-१२३४५ today. '.repeat(27_000)
+    const started = performance.now()
+    expect(mask(text, map)).not.toContain('२४११०')
+    expect(performance.now() - started).toBeLessThan(3000)
+  }, 30_000)
 })
 
 describe('the second token of an alias beside hidden addresses', () => {

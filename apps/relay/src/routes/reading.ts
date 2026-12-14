@@ -1,0 +1,497 @@
+// S1-7 ROUTE. POST /v1/reading. Contract: ../signaturesReading.ts and @arzi/core/apiReading.
+//
+// One order and nothing else, the same order routes/model.ts keeps: method, bytes and shape, sign-in without a need,
+// configuration, prompts, prices, ONE claimDoc for the upper bound of this call, ONE upstream call, then exactly one
+// settleDoc (the actual cost, the reserved amount, or a release that is proven unbilled), and the answer.
+// A release that is proven unbilled: a documented provider error with no usage in it (decision 6) is such a proof for
+// Anthropic, and each adapter decides which of its failures are unbilled.
+//
+// One model call has two ways to be chosen, exactly as in routes/model.ts. Without MODELS_JSON the MODEL_CONFIG_JSON
+// path below runs as it always has. With MODELS_JSON the choice of this request's wire task is resolved by
+// configuration, MODEL_CONFIG_JSON takes no part in the request, and the call goes through the provider adapter; the
+// claimDoc, the settlement, the waitUntil and the answer stay ONE block of code shared by both.
+//
+// A document is ONE unit of the month's summaryReview allowance whatever the number of parts, the join, the retries
+// and the follow-ups, because every call of a document carries the same docId and the ledger counts a docId once.
+// Every fixed reply below is a plain sentence: no request text, no page text, no prompt text and no upstream text
+// ever reaches a reply or a log.
+import { ERROR_STATUS, MAX_MODEL_BODY_BYTES } from '@arzi/core/api'
+import type { ErrorBody, ErrorCode } from '@arzi/core/api'
+import { FOLLOW_UPS_USED_MESSAGE, NO_READING_PROMPT_MESSAGE } from '@arzi/core/apiReading'
+import type { ReadingRequest, ReadingResponse, ReadingWirePage, ReadingWireTask } from '@arzi/core/apiReading'
+import { READING_MAX_PARTS, READING_PART_MAX_CHARS } from '@arzi/core/reading/contract'
+import { DOCUMENT_USED_UP, DOCUMENT_USED_UP_WORDS } from '@arzi/core/reading/docUsedUp'
+import { usageSnapshot } from '@arzi/core/quota'
+import type { ModelPrice, Prices, TokenUsage } from '@arzi/core/types'
+import type { CostMicroUsdFn, EstimateMaxCostFn } from '@arzi/core/signatures'
+import type { AnthropicCall, CallAnthropic, ModelConfig, PromptName, PromptRecord,
+  RouteDepsBase } from '../signatures'
+import type { PromptStore } from '../signatures'
+import type { Env } from '../env'
+import { READING_PROMPTS } from '../signaturesReading'
+import type { DocClaimResult, DocLedger, DocNeed, DocPurpose } from '../signaturesReading'
+import { readingTool } from '../upstream/readingSchema'
+import { BUSY_STATUSES, SETTINGS_STATUSES } from './model'
+import { resolveModel } from '../modelsConfig'
+import { notConfiguredMessage } from '../signaturesProvider'
+import type { ModelsConfig, ProviderOutcome, ProviderRouteDeps } from '../signaturesProvider'
+
+/** The tool schema of every reading task is this piece's own, in upstream/readingSchema.ts (readingTool).
+ *  Like ModelRouteDeps, with the document ledger beside the usage ledger (deps.ledger is used for getUsage only). */
+export interface ReadingRouteDeps extends RouteDepsBase, ProviderRouteDeps {
+  docLedger: DocLedger | null; prompts: PromptStore; callAnthropic: CallAnthropic
+  prices: Prices | null; config: ModelConfig | null; estimate: EstimateMaxCostFn; cost: CostMicroUsdFn; fetchImpl: typeof fetch
+}
+export type HandleReading = (req: Request, env: Env, deps: ReadingRouteDeps) => Promise<Response>
+
+/** Fixed texts only: no part of a request or of an upstream answer ever reaches a reply. */
+const MESSAGES = {
+  badRequest: 'The request is missing a valid field.',
+  methodNotAllowed: 'This route does not take that method.',
+  payloadTooLarge: 'The request is too large.',
+  notConfigured: 'The relay is not configured for model calls.',
+  quotaExceeded: 'The monthly allowance for reading documents is used up.',
+  spendCeilingReached: 'The monthly model spend ceiling is reached.',
+  // A finished reading is not a spent month: its own code and its own words (reading/docUsedUp.ts).
+  documentUsedUp: DOCUMENT_USED_UP_WORDS.en,
+  upstreamUnavailable: 'A service the relay needs could not be reached.',
+  upstreamError: 'The model could not answer this request.',
+  upstreamTimeout: 'The model did not answer in time.',
+  modelBusy: 'The model service is busy. Please try again in a few minutes.',
+} as const satisfies Record<string, string>
+
+/** The task names the wire allows, in one place: anything else is a bad request before the prompt is read. */
+const WIRE_TASKS: readonly ReadingWireTask[] = ['reading_summary', 'reading_review', 'reading_followup',
+  'reading_join']
+
+/** A docId is an opaque UUID made in the browser, never a name or a file name. It is written in ONE form, the lower
+ *  case one: a caller that sends another case of the same UUID is refused here rather than folded, so the browser is
+ *  told its mistake instead of a document quietly becoming a second one. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+const MAX_REQUEST_ID_CHARS = 128
+/** A follow-up question is 1 to 1000 characters of already masked text. */
+const MAX_QUESTION_CHARS = 1_000
+/** One part: 0 <= index < count <= READING_MAX_PARTS. */
+const MAX_PARTS = READING_MAX_PARTS
+/** A join needs at least two parts: one part is sent on its own and never joined. */
+const MIN_JOIN_PARTS = 2
+/** What the service adds to a request by itself: the wrapping of messages and the text that explains the tool. */
+const INPUT_OVERHEAD_TOKENS = 1_000
+
+type Json = Record<string, unknown>
+
+const utf8Bytes = (text: string): number => new TextEncoder().encode(text).length
+
+const isObject = (value: unknown): value is Json =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+const isText = (value: unknown): value is string => typeof value === 'string' && value.length > 0
+
+const isWireTask = (value: unknown): value is ReadingWireTask =>
+  (WIRE_TASKS as readonly unknown[]).includes(value)
+
+/** A place numbered from 1: 'page' of a PDF, 'para' of a Word or text file. */
+const isPage = (value: unknown): value is ReadingWirePage =>
+  isObject(value)
+  && (value.ref === 'page' || value.ref === 'para')
+  && Number.isInteger(value.n) && (value.n as number) >= 1
+  && typeof value.text === 'string'
+
+/**
+ * The part slice of a request. 0 <= index < count <= 8 for a part of a long document; a join and a follow-up always
+ * send the whole of what THEY were given, so their part is exactly { index: 0, count: 1 }.
+ */
+function parsePart(value: unknown, task: ReadingWireTask): { index: number; count: number } | null {
+  if (!isObject(value)) return null
+  const { index, count } = value
+  if (!Number.isInteger(index) || !Number.isInteger(count)) return null
+  if ((index as number) < 0 || (count as number) < 1 || (count as number) > MAX_PARTS) return null
+  if ((index as number) >= (count as number)) return null
+  if (task === 'reading_join' || task === 'reading_followup') {
+    return (index === 0 && count === 1) ? { index: 0, count: 1 } : null
+  }
+  return { index: index as number, count: count as number }
+}
+
+/**
+ * The shape check. A field that is missing, of the wrong type or out of range makes the whole request a bad request,
+ * so nothing downstream has to trust the body. The task picks the fields that must be there: a summary or a review
+ * carries pages and nothing else, a follow-up adds its question, a join carries no pages but the results of at least
+ * two parts and the purpose those parts were read for.
+ */
+function parseRequest(value: unknown): ReadingRequest | null {
+  if (!isObject(value)) return null
+  const { task, docId, requestId } = value
+  if (!isWireTask(task)) return null
+  if (typeof docId !== 'string' || !UUID.test(docId)) return null
+  if (!isText(requestId) || requestId.length > MAX_REQUEST_ID_CHARS) return null
+  const part = parsePart(value.part, task)
+  if (part === null) return null
+  // The one language a request may ask its text in: the exact string 'hi', or no field at all.
+  if (value.language !== undefined && value.language !== 'hi') return null
+  const language = value.language === 'hi' ? { language: 'hi' as const } : {}
+  // One masked UUID, the same for every call of this document; never a name, and never a file name.
+  const id = docId.toLowerCase()
+
+  if (task === 'reading_join') {
+    if (!Array.isArray(value.pages) || value.pages.length !== 0) return null
+    if (value.question !== undefined) return null
+    const purpose = value.purpose
+    if (purpose !== 'summary' && purpose !== 'review') return null
+    const partResults = value.partResults
+    if (!Array.isArray(partResults)) return null
+    if (partResults.length < MIN_JOIN_PARTS || partResults.length > MAX_PARTS) return null
+    return { task, docId: id, requestId, part, pages: [], partResults, purpose, ...language }
+  }
+
+  if (value.partResults !== undefined || value.purpose !== undefined) return null
+  // At least one page, each with its own place; the page text of one request is bounded here, so a part can never be
+  // larger than the contract allows whatever the body's own byte count was.
+  const pages = value.pages
+  if (!Array.isArray(pages) || pages.length === 0) return null
+  if (!pages.every(isPage)) return null
+  let chars = 0
+  for (const page of pages as ReadingWirePage[]) chars += page.text.length
+  if (chars > READING_PART_MAX_CHARS) return null
+
+  if (task === 'reading_followup') {
+    const question = value.question
+    if (typeof question !== 'string' || question.trim().length === 0) return null
+    if (question.length > MAX_QUESTION_CHARS) return null
+    return { task, docId: id, requestId, part, pages: pages as ReadingWirePage[], question, ...language }
+  }
+  if (value.question !== undefined) return null
+  return { task, docId: id, requestId, part, pages: pages as ReadingWirePage[], ...language }
+}
+
+/**
+ * The user message is the data of the request and nothing more: the instructions are the prompt records in KV.
+ * Pages go as numbered blocks, one block per page or paragraph, in the order the browser read them; a follow-up
+ * adds its question after them; a join carries the results of the parts it joins and the purpose they were read for.
+ */
+function userText(request: ReadingRequest): string {
+  if (request.task === 'reading_join') {
+    return `Purpose: ${request.purpose ?? ''}\n\nPart results:\n${JSON.stringify(request.partResults ?? [])}`
+  }
+  const blocks = request.pages.map((page) =>
+    `${page.ref === 'page' ? 'Page' : 'Para'} ${page.n}:\n${page.text}`).join('\n\n')
+  if (request.task === 'reading_followup') return `${blocks}\n\nQuestion: ${request.question ?? ''}`
+  return blocks
+}
+
+/** One fixed reply for one failure code: never the input, never the upstream text. */
+const fail = (deps: ReadingRouteDeps, code: ErrorCode, message: string): Response => {
+  const body: ErrorBody = { error: { code, message } }
+  return deps.respond(ERROR_STATUS[code], body)
+}
+
+/**
+ * A ledger write after the call: it is awaited so the answer is only given once the money is reconciled. A rejected
+ * write is swallowed: the outcome stays one of reserved, settled or released, and text that exists is never withheld.
+ */
+const awaitable = (work: () => Promise<void>): Promise<void> => {
+  let started: Promise<void>
+  try {
+    started = work()
+  } catch {
+    return Promise.resolve()
+  }
+  return started.catch(() => undefined)
+}
+
+/** Every call of a document is the same single unit: only a follow-up asks for the follow-up branch of the claim. */
+const purposeOf = (task: ReadingWireTask): DocPurpose => task === 'reading_followup' ? 'followup' : 'read'
+
+/** The pages the relay itself can see in a request: the places it is asked to read, once each, pages only. */
+const pageNumbers = (pages: readonly ReadingWirePage[]): number[] => {
+  const numbers: number[] = []
+  for (const page of pages) if (page.ref === 'page' && !numbers.includes(page.n)) numbers.push(page.n)
+  return numbers
+}
+
+/** Today's configuration of one model call: MODEL_CONFIG_JSON, its prices and the Anthropic key, all present. */
+interface LegacyCallSettings { config: ModelConfig; prices: Prices; apiKey: string }
+
+/**
+ * Today's configuration, read once after sign-in and before the prompts, exactly where that check has always stood: a
+ * config, a price table or a key that is missing or empty leaves the route unconfigured, with the same fixed text.
+ */
+const legacySettings = (config: ModelConfig | null, prices: Prices | null, apiKey: string | undefined):
+  LegacyCallSettings | null =>
+  config === null || prices === null || apiKey === undefined || apiKey === ''
+    ? null
+    : { config, prices, apiKey }
+
+/** The one path a request takes: MODELS_JSON's per-use choice, or the MODEL_CONFIG_JSON path kept as it is. */
+type CallChoice = { kind: 'models'; models: ModelsConfig } | { kind: 'legacy'; settings: LegacyCallSettings }
+
+export const handleReading: HandleReading = async (req, env, deps) => {
+  if (req.method !== 'POST') return fail(deps, 'method_not_allowed', MESSAGES.methodNotAllowed)
+
+  let text: string
+  try {
+    text = await req.text()
+  } catch {
+    return fail(deps, 'bad_request', MESSAGES.badRequest)
+  }
+  // Bytes, not characters: page text of a Devanagari judgment is three times its character count.
+  if (utf8Bytes(text) > MAX_MODEL_BODY_BYTES) {
+    return fail(deps, 'payload_too_large', MESSAGES.payloadTooLarge)
+  }
+
+  let raw: unknown
+  try {
+    raw = JSON.parse(text) as unknown
+  } catch {
+    return fail(deps, 'bad_request', MESSAGES.badRequest)
+  }
+  const request = parseRequest(raw)
+  if (request === null) return fail(deps, 'bad_request', MESSAGES.badRequest)
+
+  // Sign-in and the usage read first, without a need: this route claims later, once it knows the upper bound.
+  let signedIn: Awaited<ReturnType<ReadingRouteDeps['authorize']>>
+  try {
+    signedIn = await deps.authorize(req, env, deps)
+  } catch {
+    return fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
+  }
+  if (!signedIn.ok) return signedIn.response
+
+  // The document ledger is the only place a unit, a follow-up or a reservation is counted. Without it nothing is
+  // claimed and nothing is sent: a document that could not be counted is never read for free.
+  const docLedger = deps.docLedger
+  if (docLedger === null) return fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
+
+  // Which path this request is on: MODELS_JSON's per-use configuration, or today's MODEL_CONFIG_JSON. The old path's
+  // configuration is read here, before the prompts, exactly where it has always been read; on the MODELS_JSON path
+  // neither MODEL_CONFIG_JSON nor deps.config takes any part in the request (decision 2).
+  const models = deps.models ?? null
+  const legacy = models === null ? legacySettings(deps.config, deps.prices, env.ANTHROPIC_API_KEY) : null
+  const chosen: CallChoice | null = models !== null
+    ? { kind: 'models', models }
+    : legacy !== null ? { kind: 'legacy', settings: legacy } : null
+  if (chosen === null) {
+    return fail(deps, 'not_configured', MESSAGES.notConfigured)
+  }
+
+  // The common record, the task's reading record and, for Hindi, the language record: a missing one is answered
+  // before anything is claimed or sent, so an unconfigured relay costs the advocate no unit.
+  const promptName = READING_PROMPTS[request.task]
+  const needsLanguage = request.language === 'hi'
+  let common: PromptRecord | null
+  let prompt: PromptRecord | null
+  let language: PromptRecord | null = null
+  try {
+    common = await deps.prompts.get('system.common')
+    prompt = await deps.prompts.get(promptName as PromptName)
+    if (needsLanguage) language = await deps.prompts.get('system.language.hi')
+  } catch {
+    return fail(deps, 'not_configured', MESSAGES.notConfigured)
+  }
+  if (common === null || prompt === null || (needsLanguage && language === null)) {
+    return fail(deps, 'not_configured', NO_READING_PROMPT_MESSAGE)
+  }
+
+  // What the one call is, and how it goes out. Both paths fill these; the claimDoc, the settlement, the waitUntil and
+  // the answer below are ONE block shared by both, so the money is handled the same way whatever chose the model.
+  let model: string
+  let price: ModelPrice
+  let maxInputTokens: number
+  let maxOutputTokens: number
+  let send: (sentCall: AnthropicCall) => Promise<ProviderOutcome>
+
+  if (chosen.kind === 'models') {
+    // The one choice of this wire task, checked whole before anything is claimed or sent (decision 3). A refusal names
+    // the first setting that is missing or invalid, never a value, and answers 503 before any claim or call.
+    const resolved = resolveModel({
+      models: chosen.models,
+      task: request.task,
+      tier: prompt.tier,
+      promptMaxOutputTokens: prompt.maxOutputTokens,
+      prices: deps.prices,
+      keys: { ANTHROPIC_API_KEY: env.ANTHROPIC_API_KEY, OPENAI_API_KEY: env.OPENAI_API_KEY },
+    })
+    if (!resolved.ok) return fail(deps, 'not_configured', notConfiguredMessage(resolved.setting))
+    const callProvider = deps.callProvider
+    if (callProvider === undefined) return fail(deps, 'not_configured', notConfiguredMessage('MODELS_JSON'))
+    const target = resolved.target
+    // The target decides everything the call is bounded by: its model, its enforced input ceiling, its effective output
+    // limit (the use's own, or the prompt's) and its price, which the estimate and the actual cost both use.
+    model = target.model
+    price = target.price
+    maxInputTokens = target.maxInputTokens
+    maxOutputTokens = target.maxOutputTokens
+    send = (sentCall) => callProvider(target, sentCall, deps.fetchImpl)
+  } else {
+    // Today's path, unchanged: MODEL_CONFIG_JSON names the model, PRICES_JSON its price, the config its input ceiling,
+    // the prompt record its output limit, and deps.callAnthropic makes the one call.
+    const { config, prices, apiKey } = chosen.settings
+    model = prompt.tier === 'drafting' ? config.drafting : config.light
+    const chosenPrice = prices.models[model]
+    const ceiling = config.maxInputTokens[model]
+    if (chosenPrice === undefined || ceiling === undefined) {
+      return fail(deps, 'not_configured', MESSAGES.notConfigured)
+    }
+    if (!Number.isSafeInteger(ceiling) || ceiling <= 0) {
+      return fail(deps, 'not_configured', MESSAGES.notConfigured)
+    }
+    if (!Number.isSafeInteger(prompt.maxOutputTokens) || prompt.maxOutputTokens <= 0) {
+      return fail(deps, 'not_configured', MESSAGES.notConfigured)
+    }
+    price = chosenPrice
+    maxInputTokens = ceiling
+    maxOutputTokens = prompt.maxOutputTokens
+    const anthropicDeps = { apiKey, version: config.anthropicVersion, timeoutMs: config.timeoutMs,
+      messagesUrl: config.messagesUrl, outputMode: config.outputMode, fetchImpl: deps.fetchImpl }
+    send = (sentCall) => deps.callAnthropic(sentCall, anthropicDeps)
+  }
+
+  const call: AnthropicCall = {
+    model,
+    // The records in order, joined by a blank line: common, task, and the language record when one was asked for.
+    system: [common.text, prompt.text, ...(language === null ? [] : [language.text])].join('\n\n'),
+    user: userText(request),
+    tool: readingTool(request.task, prompt.toolDescription),
+    maxOutputTokens,
+  }
+  // A token is at least one byte, so the bytes are a true upper bound on the input that will be billed. Without this
+  // check a request larger than the configured ceiling would cost more than was reserved for it.
+  if (utf8Bytes(call.system) + utf8Bytes(call.user) + utf8Bytes(JSON.stringify(call.tool)) + INPUT_OVERHEAD_TOKENS
+    > maxInputTokens) {
+    return fail(deps, 'payload_too_large', MESSAGES.payloadTooLarge)
+  }
+
+  // The bound covers the enforced input ceiling, the prompt's own output limit and the price of the chosen model.
+  let maxCostMicroUsd: number
+  try {
+    maxCostMicroUsd = deps.estimate({ maxInputTokens, maxOutputTokens, price })
+  } catch {
+    return fail(deps, 'not_configured', MESSAGES.notConfigured)
+  }
+  // A call that costs nothing would never be counted, so a price of zero is a broken config and not a free call.
+  if (!Number.isSafeInteger(maxCostMicroUsd) || maxCostMicroUsd <= 0) {
+    return fail(deps, 'not_configured', MESSAGES.notConfigured)
+  }
+
+  // Exactly ONE claimDoc for every task of the document, with the one docId the browser made: the ledger counts the
+  // document once, a follow-up adds its own count and no part, retry or join adds another unit. The pages of this
+  // request go with it, so the ledger can count the pages of the document it has seen.
+  const need: DocNeed & { pages: number[] } = {
+    docId: request.docId, purpose: purposeOf(request.task), maxCostMicroUsd,
+    pages: pageNumbers(request.pages),
+  }
+  let claimed: DocClaimResult
+  try {
+    claimed = await docLedger.claimDoc(signedIn.account, signedIn.month, need, signedIn.limits)
+  } catch {
+    return fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
+  }
+  if (!claimed.ok) {
+    // A used-up follow-up allowance is answered as a quota refusal with its own fixed text; the other two refusals
+    // keep the relay's words.
+    if (claimed.reason === 'follow_up_limit') return fail(deps, 'quota_exceeded', FOLLOW_UPS_USED_MESSAGE)
+    const message = claimed.reason === 'quota_exceeded' ? MESSAGES.quotaExceeded
+      : claimed.reason === DOCUMENT_USED_UP ? MESSAGES.documentUsedUp : MESSAGES.spendCeilingReached
+    return fail(deps, claimed.reason, message)
+  }
+  const reservation = claimed.reservation
+
+  // A call that failed carries the one word that gives its place back; a good answer and a cut one carry nothing,
+  // because a cut answer is still handed to the advocate and so counts like a success.
+  let settledFailed = false
+  const settle = (actualMicroUsd: number, failed?: 'failed'): Promise<void> => {
+    if (failed !== undefined) settledFailed = true
+    return awaitable(() => failed === undefined
+      ? docLedger.settleDoc(reservation, actualMicroUsd)
+      : docLedger.settleDoc(reservation, actualMicroUsd, failed))
+  }
+  const release = (): Promise<void> => awaitable(() => docLedger.releaseDoc(reservation))
+
+  // If the actual cost cannot be worked out, the reservation is settled in full: never less than was billed.
+  const costOf = (usage: TokenUsage): number => {
+    // An answered call always has input, so a count of zero is a missing count.
+    if (usage.inputTokens === 0) return reservation.microUsd
+    try {
+      const counted = deps.cost(usage, price)
+      if (Number.isSafeInteger(counted) && counted >= 0) return counted
+    } catch {
+      // falls through to the reserved amount
+    }
+    return reservation.microUsd
+  }
+
+  /**
+   * The paid operation is ONE bounded promise: the one upstream call and then exactly one settlement for it, on every
+   * path. It is registered with waitUntil BEFORE it is awaited, because Cloudflare can cancel a request's outstanding
+   * work when the client disconnects, and a promise registered up front is not left unregistered while the call is in
+   * flight. Nothing else waits on the client: the call has its own timeout and never takes the client's abort signal.
+   */
+  const paid: Promise<{ outcome: ProviderOutcome; costMicroUsd: number }> = (async () => {
+    let outcome: ProviderOutcome
+    try {
+      outcome = await send(call)
+    } catch {
+      // The adapter swallows its own failures; one that escapes is a disconnect, so billing is unknown.
+      outcome = { ok: false, kind: 'network', status: null, retryable: true, billing: 'unknown' }
+    }
+    if (outcome.ok) {
+      const costMicroUsd = costOf(outcome.usage)
+      // A cut-off answer is still given to the advocate, so it counts like a success: the unit, the read and the
+      // follow-up stay counted, and the money is settled without the word that gives the place back.
+      await settle(costMicroUsd)
+      return { outcome, costMicroUsd }
+    }
+    if (outcome.billing === 'usage') {
+      await settle(costOf(outcome.usage), 'failed')
+    } else if (outcome.billing === 'none') {
+      await release()
+    } else {
+      // Unknown billing settles the whole reservation: a call that may have run is never given back uncharged.
+      await settle(reservation.microUsd, 'failed')
+    }
+    return { outcome, costMicroUsd: 0 }
+  })()
+  deps.waitUntil(paid.catch(() => undefined))
+  const { outcome } = await paid
+
+  if (!outcome.ok) {
+    // A failure an adapter marks as needing the owner (money, not a retry) is answered like a refused key, with this
+    // route's plain text; every other failure keeps the answer it has always had.
+    if (outcome.ownerAction === true) return fail(deps, 'not_configured', MESSAGES.notConfigured)
+    // The drafting route's own rule: a refused key, account or model name needs the owner, and a busy service a wait.
+    if (outcome.kind === 'http_error' && outcome.status !== null) {
+      if (SETTINGS_STATUSES.has(outcome.status)) return fail(deps, 'not_configured', MESSAGES.notConfigured)
+      if (BUSY_STATUSES.has(outcome.status)) return fail(deps, 'upstream_unavailable', MESSAGES.modelBusy)
+    }
+    return outcome.kind === 'timeout'
+      ? fail(deps, 'upstream_timeout', MESSAGES.upstreamTimeout)
+      : fail(deps, 'upstream_error', MESSAGES.upstreamError)
+  }
+
+  // The monitor is what the month holds after the settling, not what it held at the claim: the usage is read again
+  // when a usage ledger is wired, and a failed settlement gives back the unit and the follow-up it took at the claim.
+  // A follow-up count above the limit is clamped, so a screen never shows a negative number left.
+  let monthRecord = claimed.record
+  const usageLedger = deps.ledger
+  if (usageLedger !== null) {
+    try {
+      monthRecord = await usageLedger.getUsage(signedIn.account, signedIn.month)
+    } catch {
+      // A ledger that cannot be read leaves the claim's record in place; the answer is never withheld for it.
+    }
+  } else if (settledFailed && claimed.countsNew) {
+    monthRecord = { ...claimed.record, summaryReview: Math.max(0, claimed.record.summaryReview - 1) }
+  }
+  const limit = signedIn.limits.followUpsPerDocument
+  const failedFollowUp = settledFailed && request.task === 'reading_followup' ? 1 : 0
+  const used = Math.max(0, claimed.followUpsUsed - failedFollowUp)
+  const body: ReadingResponse = {
+    task: request.task,
+    requestId: request.requestId,
+    output: outcome.toolInput,
+    truncated: outcome.truncated,
+    summaryReview: usageSnapshot(monthRecord, signedIn.limits).summaryReview,
+    followUps: { used, limit, remaining: Math.max(0, limit - used) },
+  }
+  return deps.respond(200, body)
+}

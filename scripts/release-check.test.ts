@@ -347,7 +347,9 @@ describe('the release check sees changed output and reduced coverage', () => {
   it('compares every part of the document, not only word/document.xml', async () => {
     expect((await runReleaseCheck(realOpts(realSamples))).samples[0]?.changes).toEqual([])
     const stored = readdirSync(join(realExpected, 'clean', 'petition'))
-    expect(stored.sort()).toEqual(['[Content_Types].xml', '_rels', 'word'])
+    // The document properties are their own part of the file (N11): the stored copy holds them, and only them.
+    expect(stored.sort()).toEqual(['[Content_Types].xml', '_rels', 'docProps', 'word'])
+    expect(readdirSync(join(realExpected, 'clean', 'petition', 'docProps')).sort()).toEqual(['app.xml', 'core.xml'])
     const parts = readdirSync(join(realExpected, 'clean', 'petition', 'word')).sort()
     expect(parts).toEqual(['_rels', 'document.xml', 'footer1.xml', 'settings.xml', 'styles.xml'])
   }, 60_000)

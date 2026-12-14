@@ -3,6 +3,8 @@ export type IsoDateTime = string;  // ISO 8601, UTC, ends in Z
 export type MonthKey = string;     // YYYY-MM, UTC
 export type PaperSize = typeof import('./template').PAPER_OPTIONS[number]['value'];
 export type DraftStatus = 'in_progress' | 'ready' | 'filed' | 'archived';
+// Who set a draft's next date: the two words this build writes, and the only two that mean anything to a reader.
+export type NextDateFrom = 'diary' | 'advocate';
 export type UsageKind = 'draft' | 'summaryReview';
 export type DeviceId = string;     // opaque random id chosen once per device and store; never a name, email or hardware id
 export interface DraftMeta {
@@ -15,6 +17,10 @@ export interface DraftMeta {
   // types existed holds neither and is a version 1 petition, so it validates, merges, syncs and backs up as before.
   docType?: string;             // a DocTypeId; absent means the version 1 petition
   court?: string;               // the court as the drafts list shows it; absent means not known
+  nextDateFrom?: NextDateFrom;  // who set nextDate: 'diary' (the case diary fills it and keeps it current) or 'advocate'
+  // (the advocate typed it). A draft stored by another build may hold another word, or none: both are read as the
+  // advocate's own and are never an error, so a hand-edited backup opens and saves as before (caseDiaryTracker
+  // reads the exact word 'diary' alone). This type is what this build writes; the reader takes any string.
   createdAt: IsoDateTime; updatedAt: IsoDateTime;
   versions: Record<DeviceId, number>; // version vector: device id to the number of saves made on that device
   revision: number;             // always equals the sum of versions (+1 on every save); for display and listing only
@@ -26,6 +32,10 @@ export interface Limits {
   pagesPerDocument: number; followUpsPerDocument: number; followUpWarnRemaining: number;
   modelSpendCeilingMicroUsd: number;      // global per month
   ikSpendCapMicroUsdPerAccount: number;   // per account per month
+  // Indian Kanoon over all accounts together, per month. Optional in the type because a relay started before this
+  // field existed holds limits without it: it is then 0, which turns lookups off, never a limit held by nobody. The
+  // other limits are read as before, so an old LIMITS_JSON keeps working.
+  ikSpendCapMicroUsdTotal?: number;
 }
 export interface UsageRecord { month: MonthKey; draftMatterIds: string[]; summaryReview: number; ikSpendMicroUsd: number }
 export interface UsageCounter { used: number; limit: number; remaining: number }
@@ -33,8 +43,11 @@ export interface UsageSnapshot { month: MonthKey; drafts: UsageCounter; summaryR
 export type QuotaDenyReason = 'quota_exceeded' | 'spend_ceiling_reached' | 'ik_cap_reached';
 export type QuotaDecision = // evaluateQuota only gives quota_exceeded; the relay adds the other reasons
    { ok: true; countsNew: boolean } | { ok: false; reason: QuotaDenyReason };
-export interface TokenUsage { inputTokens: number; outputTokens: number }
-export interface ModelPrice { inputUsdPerMTok: number; outputUsdPerMTok: number } // values only in relay config, never in repo
+// cachedInputTokens (PROV): the part of inputTokens the provider read from its cache, when the reply says so. Thinking
+// tokens are always inside outputTokens.
+export interface TokenUsage { inputTokens: number; outputTokens: number; cachedInputTokens?: number }
+// cachedInputUsdPerMTok (PROV): optional and never guessed; without it cached input is charged at inputUsdPerMTok.
+export interface ModelPrice { inputUsdPerMTok: number; outputUsdPerMTok: number; cachedInputUsdPerMTok?: number } // values only in relay config, never in repo
 // record: the merged record both sides must end up holding. It is written wherever it differs from that side's copy,
 // whatever `winner` says (winner only names whose edit won; 'none' means the two sides were already equal). conflictCopy: the losing
 // concurrent edit saved under a new id (null when there is none).

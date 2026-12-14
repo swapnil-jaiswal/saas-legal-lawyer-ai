@@ -238,6 +238,9 @@ quotes escaped with backslashes are not read the way a Unix shell reads them. De
 done, and never paste prompt text into this repository, an issue or a chat. The KV command reference linked in
 step 2 has the current flags.
 
+To choose another model or another provider (for example OpenAI) by configuration alone, see
+[SWITCH_MODEL.md](SWITCH_MODEL.md): a `MODELS_JSON` variable, when present, replaces the one below.
+
 `MODEL_CONFIG_JSON` in `apps/relay/wrangler.toml` holds every field below. All of them are required, there are no
 defaults, and an unreadable value answers 503 `not_configured` on the model route:
 
@@ -320,7 +323,7 @@ Verify how variables are set: https://developers.cloudflare.com/workers/configur
 
 ## 9. Limits
 
-`LIMITS_JSON` in `apps/relay/wrangler.toml` holds every limit. It must be valid JSON, and all seven fields
+`LIMITS_JSON` in `apps/relay/wrangler.toml` holds every limit. It must be valid JSON, and all eight fields
 must be present. The relay has no built-in defaults: if this value is broken, every route except the health
 check answers 500, which is deliberate, so a limit is never silently wrong.
 
@@ -331,6 +334,8 @@ check answers 500, which is deliberate, so a limit is never silently wrong.
 - `followUpWarnRemaining`: when the site starts warning about follow-ups running low.
 - `modelSpendCeilingMicroUsd`: the monthly ceiling for all model spend together, in millionths of a US
   dollar, so 20000000 is 20 US dollars.
+- `ikSpendCapMicroUsdTotal`: the monthly ceiling for Indian Kanoon for all accounts together. `0` refuses
+  every lookup, as does `0` in the ceiling per account.
 - `ikSpendCapMicroUsdPerAccount`: the monthly ceiling for Indian Kanoon per account. `0` means no lookups
   at all, which is where it starts. Set it above zero only when the account is ready.
 

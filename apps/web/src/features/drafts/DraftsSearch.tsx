@@ -1,0 +1,299 @@
+// The search and the filters over the drafts list (piece N6). One field searches the title, the party names, the case
+// number, the court, the type of document and the diary notes; three selects narrow by type, by the next date and by
+// finished or not. Everything happens in this browser: the words are held in this component's own state and never
+// stored, sent, or written anywhere. The list itself is the version 1 list, drawn from what answers the search.
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import type { CSSProperties } from 'react'
+import type { DraftMeta, DraftStatus, IsoDate } from '@arzi/core/types'
+import type { MetaPatch } from '../../contract'
+import type { DraftStore } from '../../contract'
+import type { T } from '../../contractNext'
+import { useT } from '../../i18n/language'
+import {
+  bodySearchFields,
+  draftSearchText,
+  searchDraftIds,
+  type DraftStateFilter,
+  type NextDateFilter,
+  type SearchEntry,
+} from '@arzi/core/draftSearch'
+import { definitionFor } from '@arzi/core/buildDocument'
+import type { DocTypeId } from '@arzi/core/doctype'
+import { DraftsList } from './DraftsList'
+
+/** A draft made before document types existed is a petition: the words its row shows. */
+const V1_DOC_TYPE = 'petition'
+
+export interface DraftsSearchProps {
+  drafts: DraftMeta[]
+  today: IsoDate
+  /** The account's store, read once per change of the list for the bodies; null: the meta alone is searched. */
+  store: DraftStore | null
+  onOpen(id: string): void
+  onUpdateMeta(id: string, patch: MetaPatch): void
+  statuses: DraftStatus[]
+  t?: T
+}
+
+const barStyle: CSSProperties = {
+  boxSizing: 'border-box',
+  display: 'flex',
+  flexWrap: 'wrap',
+  alignItems: 'flex-end',
+  gap: 12,
+  maxWidth: '100%',
+  marginBottom: 12,
+  padding: 12,
+  border: '1px solid #d0d0d0',
+  borderRadius: 8,
+}
+
+const fieldStyle: CSSProperties = { flex: '1 1 180px', minWidth: 0 }
+const wideFieldStyle: CSSProperties = { ...fieldStyle, flex: '1 1 100%' }
+const labelStyle: CSSProperties = { display: 'block', fontSize: 13, lineHeight: '20px', marginBottom: 4 }
+
+// 44 px high: a thumb on a phone hits the whole control, and a field and a select on one row stay level.
+const controlStyle: CSSProperties = {
+  boxSizing: 'border-box',
+  display: 'block',
+  width: '100%',
+  minWidth: 0,
+  minHeight: 44,
+  padding: '6px 8px',
+  fontSize: 16,
+}
+
+const clearStyle: CSSProperties = {
+  flex: '0 0 auto',
+  minWidth: 0,
+  minHeight: 44,
+  padding: '6px 12px',
+  fontSize: 15,
+}
+
+const hintStyle: CSSProperties = { display: 'block', fontSize: 13, color: '#555', marginTop: 4 }
+const countStyle: CSSProperties = { margin: '0 0 8px', fontSize: 13, color: '#555' }
+
+const docTypeOf = (meta: DraftMeta): string => {
+  const stored = typeof meta.docType === 'string' ? meta.docType.trim() : ''
+  return stored === '' ? V1_DOC_TYPE : stored
+}
+
+/** The words a type is searched and shown by: its definition's title, or the id this build has no definition for. */
+const docTypeWords = (docType: string): string => definitionFor(docType as DocTypeId)?.title ?? docType
+
+
+interface FoldedText {
+  revision: number
+  text: string
+}
+
+const NEXT_CHOICES: { value: NextDateFilter; key: string }[] = [
+  { value: 'week', key: 'draft_search.next.week' },
+  { value: 'month', key: 'draft_search.next.month' },
+  { value: 'past', key: 'draft_search.next.past' },
+  { value: 'none', key: 'draft_search.next.none' },
+]
+
+const STATE_CHOICES: { value: DraftStateFilter; key: string }[] = [
+  { value: 'open', key: 'draft_search.state.open' },
+  { value: 'finished', key: 'draft_search.state.finished' },
+]
+
+export const DraftsSearch = ({ drafts, today, store, onOpen, onUpdateMeta, statuses, t: boundT }: DraftsSearchProps) => {
+  const fromLang = useT()
+  const t = boundT ?? fromLang
+  const fieldId = useId()
+
+  const [query, setQuery] = useState('')
+  const [docType, setDocType] = useState('')
+  const [nextDate, setNextDate] = useState<'' | NextDateFilter>('')
+  const [state, setState] = useState<'' | DraftStateFilter>('')
+
+  // The folded text of each draft's body, held here and nowhere else. It is kept per draft with the revision it was
+  // read at, so a save reads that one draft again and not the whole store: five hundred drafts stay quick.
+  const cacheRef = useRef(new Map<string, FoldedText>())
+  const storeRef = useRef<DraftStore | null>(null)
+  const [bodies, setBodies] = useState<ReadonlyMap<string, string>>(new Map())
+
+  useEffect(() => {
+    if (storeRef.current !== store) {
+      storeRef.current = store
+      cacheRef.current = new Map()
+      setBodies(new Map())
+    }
+    if (store === null) return undefined
+    const live = drafts.filter((draft) => !draft.deleted)
+    const stale = live.filter((draft) => cacheRef.current.get(draft.id)?.revision !== draft.revision)
+    if (stale.length === 0) return undefined
+
+    let cancelled = false
+    void (async () => {
+      const read = await Promise.all(stale.map(async (draft) => {
+        try {
+          return { draft, record: await store.get(draft.id) }
+        } catch {
+          // A store that cannot answer for one draft leaves that draft to its meta; the list is never hidden for it.
+          return { draft, record: null }
+        }
+      }))
+      if (cancelled) return
+      const cache = new Map(cacheRef.current)
+      for (const { draft, record } of read) {
+        const fields = record === null || record.meta.deleted
+          ? { parties: [], caseNumber: '', diaryNotes: [] }
+          : bodySearchFields(record.body)
+        cache.set(draft.id, {
+          revision: draft.revision,
+          text: draftSearchText({
+            parties: fields.parties,
+            caseNumber: fields.caseNumber,
+            diaryNotes: fields.diaryNotes,
+          }),
+        })
+      }
+      // An entry whose draft is gone from the list is not kept: the list of the account is what the search reads.
+      const liveIds = new Set(live.map((draft) => draft.id))
+      for (const id of [...cache.keys()]) if (!liveIds.has(id)) cache.delete(id)
+      cacheRef.current = cache
+      setBodies(new Map([...cache].map(([id, held]) => [id, held.text])))
+    })()
+    return () => { cancelled = true }
+  }, [store, drafts])
+
+  // One entry per live draft: the meta's own words and the folded text of the body, joined once.
+  const entries = useMemo<SearchEntry[]>(() => drafts
+    .filter((draft) => !draft.deleted)
+    .map((draft) => {
+      const type = docTypeOf(draft)
+      const metaText = draftSearchText({
+        title: draft.title,
+        court: typeof draft.court === 'string' ? draft.court : '',
+        docType: `${docTypeWords(type)} ${type}`,
+        orderNote: typeof draft.orderNote === 'string' ? draft.orderNote : '',
+      })
+      const bodyText = bodies.get(draft.id) ?? ''
+      return {
+        id: draft.id,
+        docType: type,
+        status: draft.status,
+        nextDate: typeof draft.nextDate === 'string' ? draft.nextDate : null,
+        searchText: bodyText === '' ? metaText : `${metaText} ${bodyText}`,
+      }
+    }), [drafts, bodies])
+
+  const typeChoices = useMemo(() => [...new Set(entries.map((entry) => entry.docType ?? V1_DOC_TYPE))]
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)), [entries])
+
+  const live = useMemo(() => drafts.filter((draft) => !draft.deleted), [drafts])
+  const shown = useMemo(() => {
+    const ids = new Set(searchDraftIds(entries, query, {
+      ...(docType === '' ? {} : { docType }),
+      ...(nextDate === '' ? {} : { nextDate }),
+      ...(state === '' ? {} : { state }),
+    }, today))
+    return live.filter((draft) => ids.has(draft.id))
+  }, [entries, live, query, docType, nextDate, state, today])
+
+  const narrowed = query.trim() !== '' || docType !== '' || nextDate !== '' || state !== ''
+  const clear = (): void => {
+    setQuery('')
+    setDocType('')
+    setNextDate('')
+    setState('')
+  }
+
+  const body =
+    live.length === 0 ? (
+      // The account has no draft at all: the list says so in its own words, as it always has.
+      <DraftsList drafts={drafts} today={today} onOpen={onOpen} onUpdateMeta={onUpdateMeta} statuses={statuses} t={t} />
+    ) : shown.length === 0 ? (
+      <p style={{ margin: 0, color: '#666' }} role="status">{t('draft_search.none')}</p>
+    ) : (
+      <DraftsList drafts={shown} today={today} onOpen={onOpen} onUpdateMeta={onUpdateMeta} statuses={statuses} t={t} />
+    )
+
+  return (
+    <div>
+      <div style={barStyle} role="search">
+        <div style={wideFieldStyle}>
+          <label style={labelStyle} htmlFor={`${fieldId}-search`}>
+            {t('draft_search.label')}
+          </label>
+          <input
+            id={`${fieldId}-search`}
+            style={controlStyle}
+            type="search"
+            value={query}
+            placeholder={t('draft_search.placeholder')}
+            aria-describedby={`${fieldId}-hint`}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+          <span id={`${fieldId}-hint`} style={hintStyle}>{t('draft_search.hint')}</span>
+        </div>
+
+        <div style={fieldStyle}>
+          <label style={labelStyle} htmlFor={`${fieldId}-type`}>
+            {t('draft_search.type')}
+          </label>
+          <select
+            id={`${fieldId}-type`}
+            style={controlStyle}
+            value={docType}
+            onChange={(event) => setDocType(event.target.value)}
+          >
+            <option value="">{t('draft_search.any')}</option>
+            {typeChoices.map((choice) => (
+              <option key={choice} value={choice}>{docTypeWords(choice)}</option>
+            ))}
+          </select>
+        </div>
+
+        <div style={fieldStyle}>
+          <label style={labelStyle} htmlFor={`${fieldId}-next`}>
+            {t('draft_search.next_date')}
+          </label>
+          <select
+            id={`${fieldId}-next`}
+            style={controlStyle}
+            value={nextDate}
+            onChange={(event) => setNextDate(event.target.value as '' | NextDateFilter)}
+          >
+            <option value="">{t('draft_search.any')}</option>
+            {NEXT_CHOICES.map((choice) => (
+              <option key={choice.value} value={choice.value}>{t(choice.key)}</option>
+            ))}
+          </select>
+        </div>
+
+        <div style={fieldStyle}>
+          <label style={labelStyle} htmlFor={`${fieldId}-state`}>
+            {t('draft_search.state')}
+          </label>
+          <select
+            id={`${fieldId}-state`}
+            style={controlStyle}
+            value={state}
+            onChange={(event) => setState(event.target.value as '' | DraftStateFilter)}
+          >
+            <option value="">{t('draft_search.any')}</option>
+            {STATE_CHOICES.map((choice) => (
+              <option key={choice.value} value={choice.value}>{t(choice.key)}</option>
+            ))}
+          </select>
+        </div>
+
+        <button type="button" style={clearStyle} onClick={clear} disabled={!narrowed}>
+          {t('draft_search.clear')}
+        </button>
+      </div>
+
+      {live.length === 0 ? null : (
+        <p style={countStyle} role="status">
+          {t('draft_search.count', { shown: shown.length, total: live.length })}
+        </p>
+      )}
+      {body}
+    </div>
+  )
+}

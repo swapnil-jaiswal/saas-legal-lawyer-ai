@@ -14,10 +14,14 @@ export interface Env {
   RELEASE_VERSION: string
   /** Secrets, stage 2 and 3. Absent until the owner sets them. */
   ANTHROPIC_API_KEY?: string
+  /** PROV: the OpenAI key, a secret like the one above. Used only when MODELS_JSON names openai for a use. */
+  OPENAI_API_KEY?: string
   INDIAN_KANOON_API_TOKEN?: string
   /** Plain variables in wrangler.toml [vars], not secrets: prices and configuration are not keys. */
   PRICES_JSON?: string
   /** Private deployment configuration. Missing or invalid values disable the affected route. */
   MODEL_CONFIG_JSON?: string
+  /** PROV: provider and model for each use (signaturesProvider.ts). When absent, MODEL_CONFIG_JSON works as before. */
+  MODELS_JSON?: string
   IK_CONFIG_JSON?: string
 }

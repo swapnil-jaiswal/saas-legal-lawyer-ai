@@ -9,6 +9,10 @@ export const authoritiesWords: UiCatalogue = {
   'authorities.search.submit': { en: 'Search', hi: 'खोजें' },
   'authorities.search.results': { en: 'Search results', hi: 'खोज के परिणाम' },
   'authorities.search.no_results': { en: 'No results on this page.', hi: 'इस पेज पर कोई परिणाम नहीं है।' },
+  'authorities.search.no_results_first': {
+    en: 'No judgment was found. Try fewer or other words.',
+    hi: 'कोई निर्णय नहीं मिला। कम या दूसरे शब्द आज़माएँ।',
+  },
   'authorities.search.next_page': { en: 'Next page', hi: 'अगला पेज' },
   'authorities.search.add': { en: 'Add', hi: 'जोड़ें' },
   'authorities.search.model_blocked': { en: 'Text may not be sent to the model', hi: 'पाठ मॉडल को नहीं भेजा जा सकता' },
@@ -22,6 +26,7 @@ export const authoritiesWords: UiCatalogue = {
   'authorities.link.submit': { en: 'Add link', hi: 'लिंक जोड़ें' },
   'authorities.link.empty': { en: 'Paste an Indian Kanoon link first.', hi: 'पहले इंडियन कानून लिंक चिपकाएँ।' },
   'authorities.link.added': { en: 'Authority added.', hi: 'प्राधिकार जोड़ दिया गया।' },
+  'authorities.link.duplicate': { en: 'This judgment is already on the list.', hi: 'यह निर्णय पहले से सूची में है।' },
   'authorities.link.failed': { en: 'The link could not be read. Try again.', hi: 'लिंक पढ़ा नहीं जा सका। दोबारा कोशिश करें।' },
 
   // The list of the matter's authorities.

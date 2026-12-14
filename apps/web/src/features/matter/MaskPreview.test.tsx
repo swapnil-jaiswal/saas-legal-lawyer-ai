@@ -108,11 +108,15 @@ describe('MaskPreview: a part of a name that is still visible', () => {
     expect(screen.queryByText(/still visible/)).toBeNull();
   });
 
-  it('hides the word through the register and still lets the text be sent', async () => {
+  it('hides the word through the register and sends the text once the advocate ticks that it was checked', async () => {
     const { props } = setup({ visibleParts: [TAND], parties: [MIREL] });
     await userEvent.click(screen.getByRole('button', { name: 'Hide Tandakar' }));
     expect(props.onHidePart).toHaveBeenCalledWith('pb', 'Tandakar');
+    expect(confirmBtn()).toBeDisabled();
+    await userEvent.click(screen.getByRole('checkbox', { name: 'I have checked this' }));
     expect(confirmBtn()).toBeEnabled();
+    await userEvent.click(confirmBtn());
+    expect(props.onConfirm).toHaveBeenCalledTimes(1);
   });
 
   it('announces the notice and answers the keyboard', async () => {

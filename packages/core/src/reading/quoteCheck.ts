@@ -1,0 +1,131 @@
+// S1-3 QUOTE. Contract: ./contract.ts.
+// A quote is accepted only when, after the normalisation below, it is a plain substring of the text of the page it
+// names. Pure: no I/O, no clock, no platform imports.
+//
+// The normalisation is the one the contract names, and only that: lower case, NFC, one space for every run of white
+// space, curly quotes straight, every dash '-', soft hyphen removed. Two things are added because the page text is
+// what a PDF extractor produced, not what the page shows:
+//  - a hyphen at a line end inside a word joins it, so 'respon-\ndent' is read as 'respondent';
+//  - NFC is applied again after the case folding, because folding can decompose a letter.
+// Nothing else is allowed: no edit distance, no word skipping, no pattern built from the quote.
+import { MAX_QUOTE_CHARS, MIN_QUOTE_CHARS } from './contract'
+import type { NormaliseForMatchFn, QuoteIsOnPageFn } from './contract'
+import { seamText } from './docMask'
+
+// An invisible break point, never part of the words. Removed on both sides.
+const SOFT_HYPHEN = /\u00ad/gu
+// A hyphen at a line end inside a word joins it. The newline has to be there: 'self-help' is one word written with a
+// hyphen and is left alone. A word never breaks before a capital or a digit, so 'Act-\nNo' and 'order-\n12' stay two
+// pieces; a lower case letter and a Devanagari letter (which has no case, and whose vowel signs are marks) join.
+// A hyphen-like mark (U+2010) counts, an en or em dash does not: that is punctuation, not a broken word.
+const LINE_END_HYPHEN = /([\p{Ll}\p{Lo}\p{M}])[-\u2010][ \t]*\r?\n[ \t]*([\p{Ll}\p{Lo}\p{M}])/gu
+// Curly quotes and prime marks become the straight ones. A single quote that is really an apostrophe is the same mark.
+const DOUBLE_QUOTES = /[\u201c\u201d\u201e\u201f\u2033]/g
+const SINGLE_QUOTES = /[\u2018\u2019\u201a\u201b\u2032]/g
+// U+2010 to U+2015: hyphen, non-breaking hyphen, figure dash, en dash, em dash, horizontal bar. Also the minus sign
+// and the small and full width hyphens. All of them are the plain '-'.
+const ANY_DASH = /[\u2010-\u2015\u2212\ufe63\uff0d]/g
+// Every run of white space, including the no-break space and the narrow ones, is one space.
+const WHITESPACE_RUN = /\s+/gu
+// A passage has a letter or a digit in it. A run of punctuation or marks of the same length is not a passage: it
+// would match a dashed rule or a decorative line on a scanned page and say the quote was found there.
+const HAS_LETTER_OR_DIGIT = /[\p{L}\p{N}]/u
+
+export const normaliseForMatch: NormaliseForMatchFn = (text) => {
+  if (typeof text !== 'string') return ''
+  return text
+    .normalize('NFC')
+    .replace(SOFT_HYPHEN, '')
+    .replace(LINE_END_HYPHEN, '$1$2')
+    .replace(DOUBLE_QUOTES, '"')
+    .replace(SINGLE_QUOTES, "'")
+    .replace(ANY_DASH, '-')
+    .replace(WHITESPACE_RUN, ' ')
+    .trim()
+    .toLowerCase()
+    .normalize('NFC')
+}
+
+const asRecord = (value: unknown): Record<string, unknown> | null =>
+  typeof value === 'object' && value !== null ? value as Record<string, unknown> : null
+
+// A PDF numbers pages; Word and plain text have no pages, so each paragraph is its own unit. A ref of the other kind
+// names nothing in this document, whatever the pages array happens to hold.
+const kindOf = (source: unknown): 'page' | 'para' => (source === 'pdf' ? 'page' : 'para')
+
+interface FoundPage { page: Record<string, unknown>; text: string }
+
+// The one page or paragraph the ref names, or null when it does not exist, was not read, or is empty.
+// The first entry with that ref wins: a duplicate carries no more text than the first one.
+const pageAtRef = (pages: readonly unknown[], kind: string, n: number): FoundPage | null => {
+  for (const entry of pages) {
+    const page = asRecord(entry)
+    if (page === null) continue
+    const ref = asRecord(page['ref'])
+    if (ref === null || ref['kind'] !== kind || ref['n'] !== n) continue
+    // The ref exists but that page was not read: a quote cannot be on text that was never there.
+    if (page['status'] !== 'read') return null
+    const text = page['text']
+    return typeof text === 'string' && text !== '' ? { page, text } : null
+  }
+  return null
+}
+
+// A long page is normalised once per page object, so a result of many points costs one pass over the text. The cache
+// is dropped with the document, and a page whose text changed is normalised again.
+const normalisedPages = new WeakMap<object, { text: string; normalised: string }>()
+
+const normalisedPageText = (page: object, text: string): string => {
+  const cached = normalisedPages.get(page)
+  if (cached !== undefined && cached.text === text) return cached.normalised
+  const normalised = normaliseForMatch(text)
+  normalisedPages.set(page, { text, normalised })
+  return normalised
+}
+
+/**
+ * A passage that runs over the end of the page it names: the body of that page and the body of the page after it, as
+ * one text, with the page numbers and running titles between them left out. True only when the match itself crosses
+ * that join, so a passage of the next page alone is never accepted for this one. The page after it has to have been
+ * read: text that was never read is no text.
+ */
+const runsOverTheEnd = (pages: readonly unknown[], n: number, wanted: string): boolean => {
+  const next = pageAtRef(pages, 'page', n + 1)
+  const here = pageAtRef(pages, 'page', n)
+  if (next === null || here === null) return false
+  const before = normaliseForMatch(seamText(here.text, ''))
+  const after = normaliseForMatch(seamText('', next.text))
+  const joined = `${before} ${after}`
+  const edge = before.length
+  let at = joined.indexOf(wanted)
+  while (at !== -1) {
+    if (at < edge && at + wanted.length > edge) return true
+    at = joined.indexOf(wanted, at + 1)
+  }
+  return false
+}
+
+export const quoteIsOnPage: QuoteIsOnPageFn = (doc, ref, quote) => {
+  const document = asRecord(doc)
+  const at = asRecord(ref)
+  if (document === null || at === null) return false
+  if (typeof quote !== 'string') return false
+  const pages = document['pages']
+  if (!Array.isArray(pages)) return false
+  const kind = at['kind']
+  if (typeof kind !== 'string' || kind !== kindOf(document['source'])) return false
+  const n = at['n']
+  if (typeof n !== 'number' || !Number.isInteger(n) || n < 1) return false
+  const found = pageAtRef(pages, kind, n)
+  if (found === null) return false
+  const wanted = normaliseForMatch(quote)
+  // The length rule is applied to the normalised quote: padding it with spaces or quotes does not make a short
+  // fragment long enough, and a long one is not shortened by its own spaces.
+  if (wanted.length < MIN_QUOTE_CHARS || wanted.length > MAX_QUOTE_CHARS) return false
+  if (!HAS_LETTER_OR_DIGIT.test(wanted)) return false
+  if (normalisedPageText(found.page, found.text).includes(wanted)) return true
+  // A name cut by the end of a page is hidden as its whole token on both pages, so a right quotation of it comes
+  // back with the full name, which is not on either page alone. Such a passage runs over the end: it is found in the
+  // body of this page and the body of the next one together, and it is never shown as a wrong quotation.
+  return kind === 'page' && runsOverTheEnd(pages, n, wanted)
+}

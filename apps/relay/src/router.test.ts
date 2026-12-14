@@ -21,6 +21,7 @@ const limits: Limits = {
   followUpWarnRemaining: 2,
   modelSpendCeilingMicroUsd: 20_000_000,
   ikSpendCapMicroUsdPerAccount: 2_000_000,
+  ikSpendCapMicroUsdTotal: 10_000_000,
 }
 
 const env: Env = {
@@ -154,6 +155,43 @@ describe('handleRequest', () => {
     expect(body.month).toBe('2030-01')
     expect(body.usage.drafts.limit).toBe(limits.draftsPerMonth)
     expect(body.limits).toEqual({ pagesPerDocument: 40, followUpsPerDocument: 10, followUpWarnRemaining: 2 })
+  })
+
+  it('me answers whether Indian Kanoon is set up with one boolean, and nothing of the token or a price', async () => {
+    const TOKEN = 'ik-' + 'tok-' + 'secret'
+    const connected = { ...env, INDIAN_KANOON_API_TOKEN: TOKEN }
+    const yes = await handleRequest(req('/v1/me', { token: GOOD_TOKEN }), connected, deps())
+    expect(yes.status).toBe(200)
+    const yesText = await yes.text()
+    expect((JSON.parse(yesText) as { ikConnected: unknown }).ikConnected).toBe(true)
+    // The field is a boolean alone: the token never reaches the answer, and no price or amount is added with it.
+    expect(yesText).not.toContain(TOKEN)
+    expect(Object.keys(JSON.parse(yesText) as object).sort())
+      .toEqual(['email', 'ikConnected', 'limits', 'month', 'usage'])
+
+    // No token: not connected, a false and not a missing field.
+    const no = await handleRequest(req('/v1/me', { token: GOOD_TOKEN }), env, deps())
+    expect((await no.json() as { ikConnected: unknown }).ikConnected).toBe(false)
+
+    // A token with the account's allowance still at 0 is not connected either: the owner sets the allowance, and 0
+    // refuses every lookup on its own.
+    const zero = { ...connected, LIMITS_JSON: JSON.stringify({ ...limits, ikSpendCapMicroUsdPerAccount: 0 }) }
+    const zeroRes = await handleRequest(req('/v1/me', { token: GOOD_TOKEN }), zero, deps())
+    expect(zeroRes.status).toBe(200)
+    expect((await zeroRes.json() as { ikConnected: unknown }).ikConnected).toBe(false)
+
+    // The owner's amount for all accounts together has to be above 0 as well: a running relay whose LIMITS_JSON does
+    // not carry the field yet is not connected, and the account's own cap alone is not enough.
+    const { ikSpendCapMicroUsdTotal: _omit, ...withoutTotal } = limits
+    const ikConnectedUnder = async (limitsJson: string): Promise<unknown> => {
+      const res = await handleRequest(req('/v1/me', { token: GOOD_TOKEN }), { ...connected, LIMITS_JSON: limitsJson }, deps())
+      expect(res.status).toBe(200)
+      return ((await res.json()) as { ikConnected: unknown }).ikConnected
+    }
+    expect(await ikConnectedUnder(JSON.stringify(withoutTotal))).toBe(false)
+    expect(await ikConnectedUnder(JSON.stringify({ ...limits, ikSpendCapMicroUsdTotal: 0 }))).toBe(false)
+    expect(await ikConnectedUnder(JSON.stringify({ ...limits, ikSpendCapMicroUsdPerAccount: 0 }))).toBe(false)
+    expect(await ikConnectedUnder(JSON.stringify(limits))).toBe(true)
   })
 
   it('me reads usage by sub, never by email', async () => {

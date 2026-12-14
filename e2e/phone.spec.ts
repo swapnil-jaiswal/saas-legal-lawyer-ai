@@ -280,11 +280,11 @@ for (const size of SIZES) {
       await page.getByRole('button', { name: 'Create draft' }).click();
       await expect(page.getByRole('button', { name: title })).toBeVisible();
     }
-    await page.getByLabel('Due date').last().fill('2026-12-20');
+    await page.getByRole('textbox', { name: 'Due date' }).last().fill('2026-12-20');
     // The row writes through the account's store, so the tick arrives a moment after the press.
     await page.getByLabel('Urgent').last().click();
     await expect(page.getByLabel('Urgent').last()).toBeChecked();
-    await expect(page.getByLabel('Due date').last()).toHaveValue('2026-12-20');
+    await expect(page.getByRole('textbox', { name: 'Due date' }).last()).toHaveValue('2026-12-20');
 
     await expectPhoneScreen(page, size.width, `Drafts ${size.label}`);
     await expectFocusReachable(page, page.getByRole('textbox', { name: 'Title' }), `Drafts ${size.label}`);

@@ -535,7 +535,7 @@ describe('MatterWorkspace: authorities and the download gate', () => {
     expect(gateText()).toContain('Download blocked');
   });
 
-  it('a 502 on search shows Lookup failed', async () => {
+  it('a 502 on search says the answer could not be used, and never Not found', async () => {
     const { store } = fakeStore([record({ id: 'd1' }, matter())]);
     const f = ikFetch(502);
     mount({ store, fetchImpl: f.impl });
@@ -545,7 +545,10 @@ describe('MatterWorkspace: authorities and the download gate', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Search' }));
       await new Promise((r) => setTimeout(r, 50));
     });
-    expect(screen.getAllByText(/Lookup failed/).length).toBeGreaterThan(0);
+    // N5: the relay's own message is never shown. A service error is told in the advocate's words, and is never
+    // dressed up as Not found.
+    expect(screen.getAllByText('The answer that came back could not be used, so nothing was added to your list.')
+      .length).toBeGreaterThan(0);
     expect(screen.queryByText(/Not found/)).toBeNull();
   });
 
@@ -603,6 +606,9 @@ describe('MatterWorkspace: authorities and the download gate', () => {
   // The preview says what it leaves out, and one call at a time, through the real workspace wiring.
   it('says in the preview which marked passage it left out, and the body carries no passage text', async () => {
     const m = await authMatterFor('The order is void for want of notice. {{cite:a1#ps1}}');
+    // The section needs a confirmed fact to be generated (it cannot be drafted from an empty fact list).
+    m.facts = [{ id: 'f1', text: 'Zorvan Quillfeather was dismissed.', source: 'bare_facts', status: 'confirmed',
+      quote: null, createdAt: NOW }];
     const { store } = fakeStore([record({ id: 'd1' }, m)]);
     mount({ store, fetchImpl: ikFetch().impl });
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
@@ -618,7 +624,9 @@ describe('MatterWorkspace: authorities and the download gate', () => {
   });
 
   it('disables "Confirm and send" with the reason while the facts are being read', async () => {
-    const { store } = fakeStore([record({ id: 'd1' }, matter({ bareFacts: `${NAME_A} was dismissed.` }))]);
+    const { store } = fakeStore([record({ id: 'd1' }, matter({ bareFacts: `${NAME_A} was dismissed.`,
+      facts: [{ id: 'f1', text: 'Zorvan Quillfeather was dismissed.', source: 'bare_facts', status: 'confirmed',
+        quote: null, createdAt: NOW }] }))]);
     let release: (value: Response) => void = () => undefined;
     const held = new Promise<Response>((resolve) => { release = resolve; });
     mount({ store, fetchImpl: (async () => held) as unknown as typeof fetch });
@@ -841,7 +849,8 @@ describe('MatterWorkspace: export and import (stage 4)', () => {
     expect(storedText(rows)).not.toContain('invented order of 3 March 2026');
 
     await goTab('Export');
-    expect(pageText()).toContain(messageFor('import_pending'));
+    expect(pageText()).toContain('Press "Keep imported text"');
+    expect(pageText()).not.toContain(messageFor('import_pending'));
     expect(downloadButton().disabled).toBe(true);
 
     await goTab('Entry');   // nothing lost between tabs: the question is still open
@@ -875,6 +884,7 @@ describe('MatterWorkspace: export and import (stage 4)', () => {
     expect(screen.queryByRole('button', { name: 'Keep imported text' })).toBeNull();
     await goTab('Export');
     expect(pageText()).not.toContain(messageFor('import_pending'));
+    expect(pageText()).not.toContain('Press "Keep imported text"');
     expect(downloadButton().disabled).toBe(false);
   });
 
@@ -1349,7 +1359,8 @@ describe('MatterWorkspace: a word the advocate hides', () => {
       body: { ...body, parties: [...parties, { id: 'h9', role: 'other_person', order: 3, name: ZENT, aliases: [], description: '', hidden: true }] } as unknown as DraftRecord['body'] });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' })); await new Promise((done) => setTimeout(done, 60)); });
     expect(sent).toBe(0);
-    expect(await screen.findByText(/^Nothing was sent\. Names or hidden words were changed/)).toBeTruthy();
+    // N5: the refusal is told in the advocate's words, never in a message built for the owner.
+    expect(await screen.findByText('A real name could still be read in the text, so nothing was sent.')).toBeTruthy();
     // The stored register is on the screen now, so the next press sends the word hidden.
     await waitFor(() => expect(screen.getByRole('region', { name: 'Masked text' }).textContent).not.toContain(ZENT));
   });
@@ -1387,5 +1398,119 @@ describe('MatterWorkspace: a word the advocate hides', () => {
     expect(tokens(await saved(rows))).toEqual(before);
     fireEvent.click(screen.getByRole('button', { name: `Show again: ${ZENT}` }));
     expect(tokens(await saved(rows))).toEqual(before);
+  });
+});
+
+// HX2 on the real screens: no confirmed fact stops a section that needs one and points to the Entry tab; every
+// paragraph left out says why and points to the Questions tab; a citation taken out is counted in the status and
+// warns in the export checks; a section's result line does not stand on the Questions and Export tabs.
+describe('MatterWorkspace HX2: facts, left-out reasons and citations on the real screens', () => {
+  const confirmedFact = (): Fact => ({ id: 'f1', text: 'Zorvan Quillfeather was dismissed on 3 March 2026.',
+    source: 'bare_facts', status: 'confirmed', quote: null, createdAt: NOW });
+  const modelFetch = (output: unknown) => fakeFetch((url, body) => {
+    if (!url.endsWith('/v1/model')) return { status: 404, json: errorBody('not_found') };
+    const req = body as { requestId: string; task: string };
+    return { status: 200, json: { task: req.task, requestId: req.requestId, truncated: false, usage, drafts, output } };
+  });
+  const openTab = async (name: string) => {
+    await act(async () => {
+      fireEvent.click(screen.getByRole('tab', { name }));
+      await new Promise((r) => setTimeout(r, 20));
+    });
+  };
+
+  it('shows the line and an Entry tab button instead of a preview when no fact is confirmed', async () => {
+    const { store } = fakeStore([record({ id: 'd1' }, matter())]);
+    const f = modelFetch({ paragraphs: [], questions: [] });
+    mount({ store, fetchImpl: f.impl });
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    await openTab('Sections');
+    const factsCard = screen.getByRole('region', { name: 'Facts' });
+    expect(factsCard.textContent).toContain('Confirm at least one fact on the Entry tab first.');
+    expect(within(factsCard).getByRole('button', { name: 'Generate' })).toBeDisabled();
+    await act(async () => {
+      fireEvent.click(within(factsCard).getByRole('button', { name: 'Open the Entry tab' }));
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(screen.getByRole('tab', { name: 'Entry' }).getAttribute('aria-selected')).toBe('true');
+    expect(f.calls).toHaveLength(0);
+  });
+
+  it('leaves the verification possible with no confirmed fact', async () => {
+    const { store } = fakeStore([record({ id: 'd1' }, matter())]);
+    const f = modelFetch({ paragraphs: [], questions: [] });
+    mount({ store, fetchImpl: f.impl });
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    await openTab('Sections');
+    const verification = screen.getByRole('region', { name: 'Verification' });
+    expect(within(verification).getByRole('button', { name: 'Generate' })).not.toBeDisabled();
+    await act(async () => {
+      fireEvent.click(within(verification).getByRole('button', { name: 'Generate' }));
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(screen.getByRole('region', { name: 'What will be sent' })).toBeTruthy();
+    expect(f.calls).toHaveLength(0);
+  });
+
+  it('says why every paragraph was left out and opens the Questions tab; hides the line there and on Export', async () => {
+    const { store } = fakeStore([record({ id: 'd1' }, matter({ facts: [confirmedFact()] }))]);
+    const f = modelFetch({ paragraphs: [{ id: 'new-1', text: 'The petitioner paid Rs 9,00,000 as costs.',
+      factIds: ['f1'] }], questions: [] });
+    mount({ store, fetchImpl: f.impl });
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    await openTab('Sections');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Generate' })[0]!);
+    await screen.findByRole('region', { name: 'What will be sent' });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    const reason = 'A paragraph was left out because it gave an amount that your facts do not hold. See the Questions tab.';
+    expect(screen.getByText(reason)).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Open the Questions tab' }));
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(screen.getByRole('tab', { name: 'Questions' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.queryByText(reason)).toBeNull();
+    await openTab('Export');
+    expect(screen.queryByText(reason)).toBeNull();
+  });
+
+  it('counts a citation taken out in the status and warns in the export checks', async () => {
+    const { store } = fakeStore([record({ id: 'd1' }, matter({ facts: [confirmedFact()] }))]);
+    const f = modelFetch({ paragraphs: [{ id: 'new-1', text: '[[PARTY_1]] was dismissed. (2019) 4 XYZ 210.',
+      factIds: ['f1'] }], questions: [] });
+    mount({ store, fetchImpl: f.impl });
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    await openTab('Sections');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Generate' })[0]!);
+    await screen.findByRole('region', { name: 'What will be sent' });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(screen.getByText(/1 citation was taken out and the question waits on the Questions tab/)).toBeTruthy();
+    await openTab('Export');
+    expect(screen.getByText(/A citation was taken out and its question is still open on the Questions tab/)).toBeTruthy();
+  });
+
+  it('does not leave "Nothing new came back" standing on the Questions and Export tabs', async () => {
+    const { store } = fakeStore([record({ id: 'd1' }, matter({ facts: [confirmedFact()] }))]);
+    const f = modelFetch({ paragraphs: [], questions: [] });
+    mount({ store, fetchImpl: f.impl });
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    await openTab('Sections');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Generate' })[0]!);
+    await screen.findByRole('region', { name: 'What will be sent' });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(screen.getByText(/Nothing new came back/)).toBeTruthy();
+    await openTab('Questions');
+    expect(screen.queryByText(/Nothing new came back/)).toBeNull();
+    await openTab('Export');
+    expect(screen.queryByText(/Nothing new came back/)).toBeNull();
   });
 });

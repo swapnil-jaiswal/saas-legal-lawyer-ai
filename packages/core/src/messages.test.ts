@@ -6,6 +6,7 @@ import type { MessageKey } from './signatures45'
 const KEYS: Record<MessageKey, true> = {
   bad_request: true, unauthenticated: true, not_allowed: true, origin_not_allowed: true, not_found: true,
   method_not_allowed: true, quota_exceeded: true, spend_ceiling_reached: true, ik_cap_reached: true,
+  document_used_up: true,
   upstream_unavailable: true, internal: true, payload_too_large: true, not_configured: true, upstream_error: true,
   upstream_timeout: true, network: true, unmasked_name: true, invalid_output: true,
   template_unconfirmed: true, template_fallback: true, index_pages_by_field: true, annexure_gap: true, ref_missing: true,
@@ -27,7 +28,7 @@ const LOOKUP_FAILED: MessageKey[] = ['upstream_unavailable', 'upstream_error', '
 
 describe('messageFor', () => {
   it('has a non-empty message for every key', () => {
-    expect(ALL.length).toBe(60)
+    expect(ALL.length).toBe(61)
     for (const k of ALL) {
       const m = messageFor(k)
       expect(typeof m, k).toBe('string')

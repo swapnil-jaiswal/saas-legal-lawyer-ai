@@ -130,7 +130,7 @@ export const ImportPanel: FC<ImportPanelProps> = ({
           onChange={pickFile}
         />
         <span id={ids.fileHint} style={{ display: 'block', fontSize: 13, marginTop: 4 }}>
-          {t('annexures.import.accepted_types', { types: accept.join(', ') })}
+          {t('annexures.import.accepted_types', { types: accept.filter((type) => type.startsWith('.')).join(', ') })}
         </span>
       </div>
 
@@ -144,6 +144,11 @@ export const ImportPanel: FC<ImportPanelProps> = ({
         <p role="status" style={{ marginTop: 16 }}>
           {resultText(lastResult.messageKey)}
         </p>
+      ) : null}
+
+      {/* A PDF the reader found no text in: the plain sentence says so, beside the paste box above. */}
+      {lastResult !== null && lastResult.annexure?.scanned === true ? (
+        <p style={{ marginTop: 8 }}>{t('annexures.import.pdf_scanned')}</p>
       ) : null}
 
       {pending ? (

@@ -38,11 +38,35 @@ describe('identityFromMeta', () => {
     const r = identityFromMeta({ ...claimed, citation: '2031 ZZ 999' }, { kind: 'found', meta }, NOW)
     expect(r).toEqual({ identity: 'details_differ', differingFields: ['citation'] })
   })
+  it('never treats an empty citation as a difference: it is a detail not known yet', () => {
+    for (const empty of ['', '   ', '\t']) {
+      expect(identityFromMeta({ ...claimed, citation: empty }, { kind: 'found', meta }, NOW))
+        .toEqual({ identity: 'found', differingFields: [] })
+    }
+    // A judgment whose lookup carries no citation still matches a request that has none.
+    expect(identityFromMeta({ ...claimed, citation: '' },
+      { kind: 'found', meta: { ...meta, citations: [] } }, NOW))
+      .toEqual({ identity: 'found', differingFields: [] })
+  })
+  it('still reports a typed citation that really differs beside an empty one', () => {
+    const r = identityFromMeta({ ...claimed, citation: '2031 ZZ 999' },
+      { kind: 'found', meta: { ...meta, citations: ['', '2031 ZZ 101'] } }, NOW)
+    expect(r).toEqual({ identity: 'details_differ', differingFields: ['citation'] })
+  })
   it('is not_found only when the service says so', () => {
     expect(identityFromMeta(claimed, { kind: 'not_found' }, NOW)).toEqual({ identity: 'not_found', differingFields: [] })
   })
   it('turns a service error into lookup_failed, never not_found', () => {
     expect(identityFromMeta(claimed, { kind: 'failed' }, NOW)).toEqual({ identity: 'lookup_failed', differingFields: [] })
+  })
+  it('gives the typed and found values of every differing detail', async () => {
+    const { differingDetailValues } = await import(/* @vite-ignore */ './checks') as typeof import('./checks')
+    const out = differingDetailValues(claimed,
+      { ...meta, court: 'Other Court', citations: ['2031 ZZ 101', '2031 YY 7'] }, ['citation', 'court'])
+    expect(out).toEqual([
+      { field: 'citation', typed: '2031 ZZ 101', found: '2031 ZZ 101; 2031 YY 7' },
+      { field: 'court', typed: 'Example High Court', found: 'Other Court' },
+    ])
   })
 })
 
@@ -238,5 +262,24 @@ describe('a passage that cannot be found', () => {
     const o = occ()
     const g = downloadGate([check({ occurrence: o, passageStatus: 'not_found' })], new Map([[o.key, 'current']]), 0, [o])
     expect(g).toEqual({ allowed: false, blocking: [{ key: o.key, reason: 'not_found' }], unlisted: 0 })
+  })
+})
+
+describe('a definite finding blocks before any confirmation is read', () => {
+  const o = occ()
+  it('blocks a differing quotation even with a current confirmation', () => {
+    const g = downloadGate([check({ occurrence: o, quotation: 'differs' })], new Map([[o.key, 'current']]), 0, [o])
+    expect(g.allowed).toBe(false)
+    expect(g.blocking.map((b) => b.key)).toEqual([o.key])
+  })
+  it('blocks differing details even with a current confirmation', () => {
+    const g = downloadGate([check({ occurrence: o, identity: 'details_differ', differingFields: ['date'] })],
+      new Map([[o.key, 'current']]), 0, [o])
+    expect(g.allowed).toBe(false)
+    expect(g.blocking.map((b) => b.key)).toEqual([o.key])
+  })
+  it('keeps a doubt that could not be checked open when it is confirmed', () => {
+    const g = downloadGate([check({ occurrence: o, quotation: 'not_checked' })], new Map([[o.key, 'current']]), 0, [o])
+    expect(g.allowed).toBe(true)
   })
 })

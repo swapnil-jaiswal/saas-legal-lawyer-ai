@@ -80,7 +80,15 @@ describe('AuthoritiesPanel in Hindi', () => {
   it('a page with no results says so in Hindi', async () => {
     const { view } = setup({ onSearch: vi.fn(async () => emptySearch()) });
     await search();
-    expect(screen.getByText('इस पेज पर कोई परिणाम नहीं है।')).toBeInTheDocument();
+    expect(screen.getByText('कोई निर्णय नहीं मिला। कम या दूसरे शब्द आज़माएँ।')).toBeInTheDocument();
+    nothingInEnglish(view);
+  });
+
+  it('says a judgment already on the list in Hindi', async () => {
+    const { view } = setup({ onAddLink: vi.fn(async () => ({ ok: true, message: '', alreadyListed: true })) });
+    fireEvent.change(screen.getByRole('textbox', { name: 'इंडियन कानून लिंक' }), { target: { value: 'https://indiankanoon.org/doc/1234/' } });
+    await userEvent.click(screen.getByRole('button', { name: 'लिंक जोड़ें' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('यह निर्णय पहले से सूची में है।');
     nothingInEnglish(view);
   });
 

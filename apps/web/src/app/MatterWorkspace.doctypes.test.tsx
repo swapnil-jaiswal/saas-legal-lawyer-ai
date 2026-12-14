@@ -355,7 +355,7 @@ describe('a type this build does not know', () => {
 });
 
 describe('a model that has no prompt for the type', () => {
-  it('shows the relay message in plain words', async () => {
+  it('says drafting is not set up, in the app\'s own words, and never in the relay\'s', async () => {
     const { store } = fakeStore([record({ id: 'd1', title: 'Invented notice', docType: NOTICE }, {})]);
     const plain = 'No drafting prompt is set up for this document type yet.';
     const impl = (async () => new Response(JSON.stringify({ error: { code: 'not_configured', message: plain } }),
@@ -373,7 +373,10 @@ describe('a model that has no prompt for the type', () => {
     await tick(200);
     await settle();
     const alerts = screen.getAllByRole('alert').map((node) => node.textContent ?? '');
-    expect(alerts.some((text) => text.includes(plain))).toBe(true);
+    // N5: a code reads as the catalogue's words for it. The relay's own sentence, which speaks to the owner, is absent.
+    expect(alerts.some((text) => text.includes('Drafting is not set up for this app yet, so this call was not made.')))
+      .toBe(true);
+    expect(alerts.some((text) => text.includes(plain))).toBe(false);
   });
 });
 
@@ -490,7 +493,7 @@ describe('the tracker fields of a draft', () => {
 });
 
 describe('the file of a draft written in Hindi', () => {
-  it('carries the Hindi language marks and fonts, and the same draft in English is written as before', async () => {
+  it('carries the Hindi language marks and fonts, and the same draft in English carries them too without changing the Latin font', async () => {
     const hindi = fakeStore([record({ id: 'd1', title: 'Invented Hindi writ' },
       matter({ bareFacts: 'An invented tenancy.', draftLanguage: 'hi', draftNumerals: 'devanagari' }))]);
     mount({ store: hindi.store, fetchImpl: modelFetch('unused').impl });
@@ -501,7 +504,7 @@ describe('the file of a draft written in Hindi', () => {
     const styles = await partOf(saved[0]!.blob, 'word/styles.xml');
     // The draft's own language reaches the writer: the Hindi fonts and the complex-script language mark.
     expect(styles).toContain('w:bidi="hi-IN"');
-    expect(styles).toContain('w:cs=');
+    expect(styles).toContain('w:cs="Mangal"');
     cleanup();
 
     const english = fakeStore([record({ id: 'd1', title: 'Invented English writ' },
@@ -512,7 +515,10 @@ describe('the file of a draft written in Hindi', () => {
     await clickDownload();
     expect(saved).toHaveLength(2);
     const plain = await partOf(saved[1]!.blob, 'word/styles.xml');
-    // An English draft and every version 1 matter are written without a language mark, byte for byte as before.
-    expect(plain).not.toContain('w:bidi');
+    // An English file carries the complex-script font and the bidi mark as well, so a Hindi name in it prints well;
+    // the Latin text keeps the template's own font and size.
+    expect(plain).toContain('w:bidi="hi-IN"');
+    expect(plain).toContain('w:cs="Mangal"');
+    expect(plain).toContain('w:ascii="Times New Roman"');
   });
 });

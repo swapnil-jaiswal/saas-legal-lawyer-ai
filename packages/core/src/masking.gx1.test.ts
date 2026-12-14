@@ -139,6 +139,54 @@ describe('C: mask() stays quick on a document-sized text', () => {
   }, 30_000)
 })
 
+describe('D: hidden numbers and dates', () => {
+  const numberMap = (): MaskMap => buildMaskMapFromParties([
+    { id: 'h', name: '24110 12345', aliases: [], order: 1, hidden: true },
+  ])
+
+  it.each([
+    '24110 12345', '24110-12345', '24110.12345', '24110/12345', '24110---12345',
+    '24110\u201012345', '24110\u201112345', '24110\u201212345', '24110\u201312345', '24110\u201412345',
+    '24110\u201512345', '24110\u00a012345', '24110\u202f12345', '24110\u200212345', '24110\u300012345',
+    '24110\t12345', '2 4 1 1 0 1 2 3 4 5', '24110--12345',
+  ])('masks %j in the masker and finds it in the guard', (typed) => {
+    expect(mask(`Call ${typed} now.`, numberMap())).toBe('Call [[PARTY_1]] now.')
+    expect(findUnmasked(`Call ${typed} now.`, numberMap())).toEqual(['24110 12345'])
+  })
+
+  it('is stopped by the guard where the masker does not reach: beside another digit or behind a comma', () => {
+    for (const typed of ['24110,12345', '24110----12345', '924110 12345', '24110 123459']) {
+      expect(findUnmasked(mask(`Call ${typed} now.`, numberMap()), numberMap()).length
+        + (mask(`Call ${typed} now.`, numberMap()).includes('[[PARTY_1]]') ? 1 : 0), typed).toBeGreaterThan(0)
+    }
+  })
+
+  it('reads Devanagari digits as digits in the hidden word, the text and the guard', () => {
+    const dev = (): MaskMap => buildMaskMapFromParties([
+      { id: 'h', name: '२४११० १२३४५', aliases: [], order: 1, hidden: true },
+    ])
+    expect(mask('Call २४११०-१२३४५ now.', dev())).toBe('Call [[PARTY_1]] now.')
+    expect(mask('Call 24110-12345 now.', dev())).toBe('Call [[PARTY_1]] now.')
+    expect(findUnmasked('Call २४११०-१२३४५ now.', dev())).toEqual(['२४११० १२३४५'])
+    expect(findUnmasked('Call 24110-12345 now.', dev())).toEqual(['२४११० १२३४५'])
+    expect(mask('Call २४११०-१२३४५ now.', numberMap())).toBe('Call [[PARTY_1]] now.')
+    expect(findUnmasked('Call २४११०-१२३४५ now.', numberMap())).toEqual(['24110 12345'])
+  })
+
+  it('restores the registered spelling of a hidden number when it matches as typed', () => {
+    const registered = 'Call 24110 12345 now.'
+    expect(unmask(mask(registered, numberMap()), numberMap())).toBe(registered)
+  })
+
+  it('hides a hidden date however it is written', () => {
+    const dot = buildMaskMapFromParties([{ id: 'h', name: '12.03.2024', aliases: [], order: 1, hidden: true }])
+    for (const typed of ['12.03.2024', '12/03/2024', '12-03-2024', '12. 03. 2024']) {
+      const masked = mask(`On ${typed} it was filed.`, dot)
+      expect(masked.includes(typed) && findUnmasked(masked, dot).length === 0, typed).toBe(false)
+    }
+  })
+})
+
 describe('F: token numbering with the second token after the hidden words', () => {
   it('numbers a party, a relative, a hidden word and then the second token', () => {
     const m = buildMaskMapFromParties([

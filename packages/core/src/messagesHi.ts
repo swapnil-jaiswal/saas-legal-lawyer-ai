@@ -3,6 +3,7 @@
 // Hindi text is written here.
 import type { MessageKey } from './signatures45'
 import type { HindiMessageForFn } from './signaturesNext'
+import { DOCUMENT_USED_UP_WORDS } from './reading/docUsedUp'
 
 const TEXTS: Readonly<Record<MessageKey, string>> = {
   // Requests the relay turned down.
@@ -14,6 +15,8 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
   method_not_allowed: 'यह पता यह काम नहीं लेता। इसके बजाय ऐप के बटन इस्तेमाल करें।',
   quota_exceeded: 'इस महीने की आपकी सीमा पूरी हो गई है। अगले महीने की शुरुआत का इंतज़ार करें, या और माँगें।',
   spend_ceiling_reached: 'इस महीने की खर्च सीमा पूरी हो गई है। सीमा बढ़ाएँ या अगले महीने का इंतज़ार करें।',
+  // A finished reading is not a spent month: the words come from the reading piece's own file, in both languages.
+  document_used_up: DOCUMENT_USED_UP_WORDS.hi,
   ik_cap_reached: 'आज की आपकी खोजें पूरी हो गई हैं। कल फिर कोशिश करें।',
   upstream_unavailable: 'ऐप को जिस सेवा की ज़रूरत है वह अभी नहीं मिल रही। कुछ मिनट बाद दोबारा कोशिश करें।',
   internal: 'हमारी ओर से कुछ गड़बड़ हुई। दोबारा कोशिश करें, और बार-बार हो तो ऐप चलाने वाले को बताएँ।',
@@ -30,7 +33,7 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
   // Warnings about the document being built.
   template_unconfirmed: 'अदालत के प्रारूप का कुछ हिस्सा पुष्ट नहीं है। निर्यात से पहले उसे प्रारूप में पुष्ट करें।',
   template_fallback: 'आपका चुना प्रारूप उपलब्ध नहीं था, इसलिए डिफ़ॉल्ट प्रारूप इस्तेमाल हुआ। निर्यात से पहले प्रारूप जाँचें।',
-  index_pages_by_field: 'फ़ाइल खुलने पर अनुक्रमणिका का पेज कॉलम खाली रहता है। आख़िरी बदलाव के बाद Word में Ctrl+A और फिर F9 दबाकर उसे भरें।',
+  index_pages_by_field: 'फ़ाइल खुलने पर अनुक्रमणिका का पेज कॉलम खाली रहता है। आख़िरी बदलाव के बाद Word में Ctrl+A और फिर F9 दबाकर उसे भरें। अनुलग्नक फ़ाइल में नहीं होते, इसलिए उनके पेज नंबर हाथ से लिखें।',
   annexure_gap: 'पाठ में एक अनुलग्नक का ज़िक्र है पर उसके पीछे कोई फ़ाइल नहीं है। निर्यात से पहले फ़ाइल जोड़ें, या ज़िक्र हटाएँ।',
   ref_missing: 'पाठ में एक संदर्भ किसी ऐसी चीज़ की ओर जाता है जो है ही नहीं। निर्यात से पहले उसे ठीक करें या हटाएँ।',
   placeholder_missing: 'एक प्लेसहोल्डर में अभी कोई मान नहीं है। निर्यात से पहले छूटी जानकारी भरें।',
@@ -43,7 +46,7 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
   dates_not_confirmed: 'सूची की एक तारीख पुष्ट नहीं है, इसलिए फ़ाइल उसे छोड़ देती है। तारीख पुष्ट करें, फिर दोबारा निर्यात करें।',
 
   // Export gate items, each naming the step that clears it.
-  citations: 'हवालों पर काम बाकी है: छूटे प्राधिकार सूची में जोड़ें, फिर दोबारा निर्यात करें।',
+  citations: 'हवालों पर काम बाकी है: छूटे प्राधिकार सूची में जोड़ें और जो उद्धरण निर्णय से मेल न खाए उसे ठीक करें या हटाएँ, फिर दोबारा निर्यात करें।',
   sworn_basis: 'शपथ वाले अनुच्छेद का कोई आधार नहीं है। मसौदे में आधार जोड़ें, फिर दोबारा निर्यात करें।',
   revision_missing: 'किसी खंड के लिए चुना संस्करण सहेजा नहीं है। खंड खोलकर संस्करण चुनें, फिर दोबारा निर्यात करें।',
   annexures: 'अनुलग्नक और पाठ आपस में नहीं मिलते। अनुलग्नक सूची ठीक करें, फिर दोबारा निर्यात करें।',

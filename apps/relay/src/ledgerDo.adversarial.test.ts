@@ -43,6 +43,7 @@ const limits = (over: Partial<Limits> = {}): Limits => ({
   followUpWarnRemaining: 2,
   modelSpendCeilingMicroUsd: 600_000,
   ikSpendCapMicroUsdPerAccount: 2_000_000,
+  ikSpendCapMicroUsdTotal: 10_000_000,
   ...over,
 })
 
@@ -179,7 +180,9 @@ describe('fifty at once with room for one', () => {
     )
     expect(results.filter((r) => r.ok)).toHaveLength(1)
     expect(results.filter((r) => !r.ok && r.reason === 'quota_exceeded')).toHaveLength(49)
-    expect(new Set((await usage(ledger, A)).draftMatterIds).size).toBe(l.draftsPerMonth)
+    // Ten places are held, and no draft is counted: the allowance is used up by the calls that are running.
+    expect((await usage(ledger, A)).draftMatterIds).toEqual([])
+    expect((await ledger.claim(A, JAN, draft(matter(900), 0), l))).toMatchObject({ ok: false, reason: 'quota_exceeded' })
   })
 
   it('the shared fifteen: one summary or review left, so exactly one of fifty claims counts', async () => {
@@ -304,9 +307,10 @@ describe('a matter id of another account', () => {
     const mine = await ledger.claim(A, JAN, draft(M1, 100_000), l)
     expect(mine).toMatchObject({ ok: true, countsNew: true })
     expect(await ledger.claim(B, JAN, draft(M1, 100_000), l)).toMatchObject({ ok: true, countsNew: true })
-    expect((await usage(ledger, A)).draftMatterIds).toEqual([M1])
-    expect((await usage(ledger, B)).draftMatterIds).toEqual([M1])
-    // Two drafts are counted, in two accounts, and the money is the month's, not the account's.
+    // Both calls hold a place for the same id, in their own account's record, and neither counts it yet.
+    expect((await usage(ledger, A)).draftMatterIds).toEqual([])
+    expect((await usage(ledger, B)).draftMatterIds).toEqual([])
+    // Two places are taken, in two accounts, and the money is the month's, not the account's.
     expect(await spend(ledger)).toBe(200_000)
   })
 
@@ -393,7 +397,12 @@ describe('settlement repeated, and the object restarted in between', () => {
     await expect(ledger.settle(res, 10_000)).rejects.toThrow()
     fake.setDown(false)
     expect(await spend(ledger)).toBe(250_000)
-    expect((await usage(ledger, A)).draftMatterIds).toEqual([M1])
+    // No answer came back, so the draft is not counted; the place its call held is still held, and still counts.
+    expect((await usage(ledger, A)).draftMatterIds).toEqual([])
+    for (let i = 1; i < l.draftsPerMonth; i += 1) {
+      expect((await ledger.claim(A, JAN, draft(matter(500 + i), 0), l)).ok).toBe(true)
+    }
+    expect((await ledger.claim(A, JAN, draft(matter(999), 0), l))).toMatchObject({ ok: false, reason: 'quota_exceeded' })
   })
 })
 
@@ -474,18 +483,26 @@ describe('three hundred random steps with a fixed seed', () => {
     const open = new Map<string, { kind: 'model' | 'ik'; account: string; matterId: string | null; amount: number }>()
     const known = new Set<string>()
 
+    const held = (account: string): Set<string> => {
+      const out = new Set<string>()
+      for (const key of openClaims.keys()) if (key.startsWith(account + '\u0000')) out.add(key.slice(account.length + 1))
+      return out
+    }
     const predictClaim = (account: string, matterId: string, max: number): { ok: true; countsNew: boolean }
       | { ok: false; reason: 'quota_exceeded' | 'spend_ceiling_reached' } => {
       const counted = drafts.get(account) ?? new Set<string>()
-      const already = counted.has(matterId)
-      if (!already && counted.size >= L.draftsPerMonth) return { ok: false, reason: 'quota_exceeded' }
+      // A counted draft and a running call's place both take the allowance, and a place is what a claim adds.
+      const already = counted.has(matterId) || held(account).has(matterId)
+      if (!already && new Set([...counted, ...held(account)]).size >= L.draftsPerMonth) {
+        return { ok: false, reason: 'quota_exceeded' }
+      }
       if (!Number.isSafeInteger(total + max) || total + max > L.modelSpendCeilingMicroUsd) {
         return { ok: false, reason: 'spend_ceiling_reached' }
       }
       return { ok: true, countsNew: !already }
     }
-    const applyClaim = (account: string, matterId: string, max: number, countsNew: boolean): void => {
-      if (countsNew) drafts.get(account)?.add(matterId)
+    const applyClaim = (account: string, matterId: string, max: number, _countsNew: boolean): void => {
+      // The claim counts nothing: it holds a place, and an answer is what counts the draft.
       const key = claimKey(account, matterId)
       openClaims.set(key, (openClaims.get(key) ?? 0) + 1)
       total += max
@@ -559,6 +576,14 @@ describe('three hundred random steps with a fixed seed', () => {
         settlements += 1
         if (entry.kind === 'model') {
           total += actual - entry.amount
+          if (entry.matterId !== null) {
+            // The answer settles the draft counted once, and the place its call held is given back.
+            const key = claimKey(entry.account, entry.matterId)
+            const held = openClaims.get(key) ?? 0
+            if (held > 1) openClaims.set(key, held - 1)
+            else openClaims.delete(key)
+            drafts.get(entry.account)?.add(entry.matterId)
+          }
         } else {
           ik.set(entry.account, (ik.get(entry.account) ?? 0) - entry.amount + actual)
         }
@@ -578,13 +603,11 @@ describe('three hundred random steps with a fixed seed', () => {
         } else {
           total -= entry.amount
           if (entry.matterId !== null) {
+            // Only the place goes back: a call nobody billed cannot have answered, and a counted draft stays.
             const key = claimKey(entry.account, entry.matterId)
             const claimCount = openClaims.get(key) ?? 0
             if (claimCount > 1) openClaims.set(key, claimCount - 1)
-            else {
-              openClaims.delete(key)
-              drafts.get(entry.account)?.delete(entry.matterId)
-            }
+            else openClaims.delete(key)
           } else {
             review.set(entry.account, (review.get(entry.account) ?? 1) - 1)
           }

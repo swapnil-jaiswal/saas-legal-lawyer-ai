@@ -12,7 +12,7 @@ The part headed "Before the file is written" names each check that needs you. Th
 
 The four usual blocks are a citation that is not confirmed, a sworn paragraph with no basis, an import that is still being read and a format that cannot be read. While one stands the panel says "The file cannot be written until the blocked items above are cleared. Nothing is saved while a check blocks.".
 
-The block is also explained in words you can act on, such as "Citations need work: add the missing authorities to the list, then export again.".
+The block is also explained in words you can act on, such as "Citations need work: add the missing authorities to the list and correct or remove any quotation that does not match, then export again.".
 
 ## The format values that are not confirmed
 
@@ -58,12 +58,12 @@ Each paragraph is numbered from one place, so a cross reference in the text prin
 
 An index in Word can carry page numbers in two ways, and the template decides which.
 
-- A page column that you fill in Word. Then the "Index" panel says "The page column of the index is empty when the file opens. Press Ctrl+A and then F9 in Word to fill it in after the last change.".
+- A page column that you fill in Word. Then the "Index" panel says "The page column is empty when the file opens. Press Ctrl+A and then F9 in Word to fill it in. Annexure rows have no page number here, so write them in by hand.".
 - A page column that is left blank. Then it says "The index leaves the page column blank, so nothing has to be updated in Word.".
 
 If the file has no index or its index has no page column, the "Index" panel shows no such message.
 
-In the first case, open the file in Microsoft Word and update every field before you print or file.
+In the first case, open the file in Microsoft Word and update the fields before you print or file.
 
 1. Press Ctrl and A together, so everything is selected.
 2. Press F9.

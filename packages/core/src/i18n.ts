@@ -2,6 +2,9 @@
 // One entry per key, both languages filled. Parameters are written {name} and are the same in both languages.
 import type { TranslateFn, UiCatalogue } from './signaturesNext'
 import { AREA_WORDS } from './i18n-areas/index'
+import { CASE_DIARY_WORDS } from './caseDiaryMessages'
+import type { DiaryKey } from './caseDiaryMessages'
+import { CASE_DIARY_WORDS_HI } from './caseDiaryMessagesHi'
 
 const BASE_WORDS: UiCatalogue = {
   // Work tracker: the filter row.
@@ -134,8 +137,16 @@ const BASE_WORDS: UiCatalogue = {
   'nav.settings': { en: 'Settings', hi: 'सेटिंग्स' },
 }
 
+// The Hindi half of the case diary words as catalogue entries: the words are read from that file, never copied, and
+// the English side comes from the English half, so the pair of files stays the one source of both languages.
+const DIARY_WORDS_HI: UiCatalogue = Object.fromEntries(Object.entries(CASE_DIARY_WORDS_HI)
+  .map(([key, hi]) => [key, { en: CASE_DIARY_WORDS[key as DiaryKey].en, hi }]))
+
 /** The words of every screen: the ones above and one file per area. */
-export const UI_CATALOGUE: UiCatalogue = Object.assign({}, BASE_WORDS, ...Object.values(AREA_WORDS)) as UiCatalogue
+export const UI_CATALOGUE: UiCatalogue = Object.assign({}, BASE_WORDS, ...Object.values(AREA_WORDS),
+  // The case diary's own pair of files (stream S4A), so t() reads its keys without a copy of any word: the English
+  // half already holds both languages, and the Hindi half says the Hindi for each key.
+  CASE_DIARY_WORDS, DIARY_WORDS_HI) as UiCatalogue
 
 // One {name} placeholder. Only lower_snake names count, as the contract says.
 const PARAM = /\{([a-z_]+)\}/g

@@ -1,0 +1,90 @@
+// Expects export { readSource } from './pdfRead' (apps/web/src/export/pdfRead.ts). PDFs are built here with pdf-lib, so
+// there is no binary fixture. Runs in node rather than jsdom: pdf-lib and the pdfjs legacy build both read bytes and
+// need no browser, and the browser path of this same code is exercised by e2e/pdfJoin.spec.ts in a real Chromium.
+// Every fact is asserted exactly: a page that holds text, a page that does not, a page that is turned, a paper size.
+// @vitest-environment node
+import { describe, expect, it } from 'vitest'
+import { PDFDocument, StandardFonts, degrees } from 'pdf-lib'
+import { readSource } from './pdfRead'
+
+/** A4 in points, which is what pdf-lib writes and pdfjs reports: 595.28 x 841.89. */
+const A4 = [595.28, 841.89]
+const LEGAL = [612, 1008]
+
+const near = (value: number, target: number) => Math.abs(value - target) < 1
+
+const buildPdf = async (): Promise<Uint8Array> => {
+  const doc = await PDFDocument.create()
+  const font = await doc.embedFont(StandardFonts.Helvetica)
+  const first = doc.addPage([A4[0]!, A4[1]!])
+  first.drawText('alpha', { x: 50, y: 700, size: 12, font })
+  doc.addPage([A4[0]!, A4[1]!])                                    // a page with no text at all
+  const turned = doc.addPage([LEGAL[0]!, LEGAL[1]!])
+  turned.setRotation(degrees(90))
+  turned.drawText('beta', { x: 50, y: 700, size: 12, font })
+  return doc.save()
+}
+
+describe('readSource, a PDF', () => {
+  it('reports the pages, the paper of each page and the pages that are turned', async () => {
+    const bytes = await buildPdf()
+    const facts = await readSource('main', 'matter.pdf', 'application/pdf', bytes)
+    expect(facts.key).toBe('main')
+    expect(facts.kind).toBe('pdf')
+    expect(facts.pages).toBe(3)
+    expect(facts.bytes).toBe(bytes.length)
+    expect(facts.pageSizes).toHaveLength(3)
+    expect(near(facts.pageSizes[0]!.widthMm, 210)).toBe(true)
+    expect(near(facts.pageSizes[0]!.heightMm, 297)).toBe(true)
+    // The paper of a turned page is the page as it will be seen after rotation (pdfJoinFormat paperOf): a legal page
+    // of 612 x 1008 pt turned a quarter reads 1008 x 612 pt, which is 356 x 216 mm. The stored box is not reported.
+    expect(near(facts.pageSizes[2]!.widthMm, 356)).toBe(true)
+    expect(near(facts.pageSizes[2]!.heightMm, 216)).toBe(true)
+    expect(facts.rotated).toEqual([3])
+  })
+
+  it('names the pages that hold searchable text and leaves out the page that holds none', async () => {
+    const facts = await readSource('a1', 'annex.pdf', 'application/pdf', await buildPdf())
+    expect(facts.textChecked).toBe(true)
+    expect(facts.textPages).toEqual([1, 3])
+  })
+
+  it('says the file is not encrypted, not signed and not damaged', async () => {
+    const facts = await readSource('a2', 'annex.pdf', 'application/pdf', await buildPdf())
+    expect(facts.encrypted).toBe(false)
+    expect(facts.signed).toBe(false)
+    expect(facts.damaged).toBe(false)
+  })
+
+  it('keeps the key it was given and never the file name, so nothing of the advocate’s reaches a later step', async () => {
+    const facts = await readSource('a1', 'client-name.pdf', 'application/pdf', await buildPdf())
+    expect(JSON.stringify(facts)).not.toContain('client-name')
+  })
+})
+
+describe('readSource, a file that cannot be read', () => {
+  it('reports a truncated file as damaged and claims no page at all', async () => {
+    const whole = await buildPdf()
+    const facts = await readSource('main', 'matter.pdf', 'application/pdf', whole.slice(0, 200))
+    expect(facts.damaged).toBe(true)
+    expect(facts.pages).toBe(0)
+    expect(facts.textPages).toEqual([])
+    expect(facts.textChecked).toBe(false)
+    expect(facts.pageSizes).toEqual([])
+  })
+
+  it('reports a file that is not a PDF at all as damaged, and never throws', async () => {
+    const notPdf = new TextEncoder().encode('this is not a pdf')
+    for (const type of ['application/pdf', 'image/png', '']) {
+      const facts = await readSource('a1', 'file', type, notPdf)
+      expect(facts.damaged).toBe(true)
+      expect(facts.pages).toBe(0)
+    }
+  })
+
+  it('reports an empty file as damaged and calls no page searchable', async () => {
+    const facts = await readSource('a1', 'empty.pdf', 'application/pdf', new Uint8Array(0))
+    expect(facts.damaged).toBe(true)
+    expect(facts.textChecked).toBe(false)
+  })
+})

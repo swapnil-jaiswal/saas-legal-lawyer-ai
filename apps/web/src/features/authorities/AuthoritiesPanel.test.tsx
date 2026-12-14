@@ -81,6 +81,28 @@ describe('AuthoritiesPanel', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Not an Indian Kanoon link');
   });
 
+  // N5: a refused search is told in the advocate's words, from its code, with Try again only where a press can help.
+  it('a busy search is told in the advocate\'s words, and Try again searches the same words again', async () => {
+    const onSearch = vi.fn(async (): Promise<CallResult<IkSearchResponse>> =>
+      ({ ok: false, status: 503, code: 'upstream_unavailable', message: 'Owner: Indian Kanoon is busy', retryable: true }));
+    setup({ onSearch });
+    await search('dismissal');
+    expect(await screen.findByText('The service is busy at the moment, so it did not take this call.')).toBeInTheDocument();
+    expect(screen.queryByText('Owner: Indian Kanoon is busy')).not.toBeInTheDocument();
+    expect(screen.getByText('This did not use one of your research searches.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(onSearch).toHaveBeenCalledTimes(2);
+    expect(onSearch).toHaveBeenLastCalledWith('dismissal', 0);
+  });
+
+  it('a refused link lookup with a code is told in the advocate\'s words, never the relay\'s', async () => {
+    setup({ onAddLink: vi.fn(async () => ({ ok: false, message: 'Owner: provider timed out', code: 'upstream_timeout' as const })) });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Indian Kanoon link' }), { target: { value: 'https://example.com/x' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Add link' }));
+    expect(await screen.findByText('The service took too long to answer, so this call was stopped.')).toBeInTheDocument();
+    expect(screen.queryByText('Owner: provider timed out')).not.toBeInTheDocument();
+  });
+
   it('shows five identity badges, with Retry only on a failed lookup', () => {
     setup({ entries: [entry('a', 'pending'), entry('b', 'found'), entry('c', 'details_differ'), entry('d', 'not_found'), entry('e', 'lookup_failed')],
       attribution });
@@ -119,5 +141,45 @@ describe('AuthoritiesPanel', () => {
     expect(room('Authorities')).toBeGreaterThanOrEqual(20);
     await search();
     expect(room('Search results')).toBeGreaterThanOrEqual(20);
+  });
+
+  // ---- FX3: duplicate adds and the first page of an empty search -------------
+
+  it('says a judgment already on the list when its search hit is added again', async () => {
+    const listed = entry('a', 'found');
+    listed.authority.ikDocId = '1234';
+    const p = setup({ entries: [listed] });
+    await search();
+    const results = within(await screen.findByRole('list', { name: 'Search results' }));
+    await userEvent.click(results.getByRole('button', { name: 'Add' }));
+    expect(p.onAddHit).not.toHaveBeenCalled();
+    expect(await screen.findByRole('status')).toHaveTextContent('This judgment is already on the list.');
+  });
+
+  it('says a judgment already on the list when its pasted link is added again', async () => {
+    setup({ onAddLink: vi.fn(async () => ({ ok: true, message: '', alreadyListed: true })) });
+    const box = screen.getByRole('textbox', { name: 'Indian Kanoon link' });
+    fireEvent.change(box, { target: { value: 'https://indiankanoon.org/doc/1234/' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Add link' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('This judgment is already on the list.');
+    expect(box).toHaveValue('https://indiankanoon.org/doc/1234/');
+  });
+
+  it('an empty first page says no judgment was found and suggests fewer or other words', async () => {
+    setup({ onSearch: vi.fn(async () => ({ ok: true as const, data: { attribution, costMicroUsd: 0,
+      permissions: { allowModelTransfer: true, allowSessionCache: true }, hits: [] } })) });
+    await search('unusual words');
+    expect(await screen.findByText('No judgment was found. Try fewer or other words.')).toBeInTheDocument();
+    expect(screen.queryByText('No results on this page.')).not.toBeInTheDocument();
+  });
+
+  it('an empty later page still says no results on this page', async () => {
+    const onSearch = vi.fn(async (_q: string, page: number) => (page === 0 ? okSearch()
+      : { ok: true as const, data: { attribution, costMicroUsd: 0,
+        permissions: { allowModelTransfer: true, allowSessionCache: true }, hits: [] } }));
+    setup({ onSearch });
+    await search();
+    await userEvent.click(await screen.findByRole('button', { name: 'Next page' }));
+    expect(await screen.findByText('No results on this page.')).toBeInTheDocument();
   });
 });

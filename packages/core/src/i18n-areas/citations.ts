@@ -80,6 +80,10 @@ export const citationsWords: UiCatalogue = {
     en: 'The app cannot locate this passage in the fetched text, so it cannot confirm this citation. Recheck the citation, or replace it.',
     hi: 'ऐप लाए गए पाठ में यह अंश नहीं खोज पाता, इसलिए यह हवाले की पुष्टि नहीं कर सकता। हवाले की दोबारा जाँच करें, या उसे बदल दें।',
   },
+  'citations.hint.confirm_blocked': {
+    en: 'Correct this problem before you can confirm.',
+    hi: 'पुष्टि से पहले इस गड़बड़ी को ठीक करें।',
+  },
 
   // The buttons of one citation and the paid check.
   'citations.confirm': { en: 'Confirm', hi: 'पुष्टि करें' },
@@ -104,8 +108,8 @@ export const citationsWords: UiCatalogue = {
     hi: 'पाठ में {count} ऐसे हवाले हैं जो सूची में नहीं हैं। इन्हें हटाएँ, या सूची में शामिल निर्णय के चिह्नित अंश का हवाला दें।',
   },
   'citations.gate_allowed_note': {
-    en: 'Every citation is on the authorities list and confirmed.',
-    hi: 'हर हवाला प्राधिकार सूची में है और पुष्ट है।',
+    en: 'Every citation in the text is on the authorities list and confirmed.',
+    hi: 'पाठ में हर हवाला प्राधिकार सूची में है और पुष्ट है।',
   },
   'citations.gate_blocked_note': {
     en: 'Download stays blocked until each citation is confirmed against a passage from the identified judgment.',

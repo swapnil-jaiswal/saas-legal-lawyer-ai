@@ -7,6 +7,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties, FC, ReactNode } from 'react';
 import type { JudgmentViewerProps } from '../../contract';
 import { useT } from '../../i18n/language';
+import { IkCreditMark } from './IkNotice';
 
 type Passages = JudgmentViewerProps['passages'];
 type ViewerStatus = JudgmentViewerProps['status'];
@@ -233,6 +234,9 @@ export const JudgmentViewer: FC<JudgmentViewerProps> = ({
 
       {showsText ? (
         <>
+          {/* Their terms: the logo stands on top of the judgment and of every passage marked in it, once for the view.
+              The attribution line under the passages carries the same words, so the logo is drawn alone here. */}
+          <IkCreditMark attribution={attribution} showWords={false} />
           <div ref={textRef} role="region" aria-label={t('authorities.viewer.text')} tabIndex={0} style={textStyle}
             onKeyDown={(event) => { if (event.key === 'Enter') handleMark(); }}>
             {splitText(text, spans)}

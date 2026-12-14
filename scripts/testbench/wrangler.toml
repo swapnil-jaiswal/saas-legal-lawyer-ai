@@ -1,0 +1,30 @@
+# The bench's relay. Local only: no account id, no real namespace, no secret, and the name says what it is.
+# start.sh passes the two values that change per port: UPSTREAM_URL and ALLOWED_ORIGINS.
+name = "arzi-bench-relay"
+main = "relay-entry.ts"
+compatibility_date = "2026-01-01"
+workers_dev = false
+
+# The one SQLite-backed Durable Object: the REAL ledger, so the meter counts real claims.
+[[durable_objects.bindings]]
+name = "USAGE_LEDGER"
+class_name = "UsageLedgerDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["UsageLedgerDO"]
+
+[vars]
+# The site's origin is replaced by start.sh for the port it runs on; this default keeps a bare `wrangler dev` honest.
+ALLOWED_ORIGINS = "http://127.0.0.1:5175,http://localhost:5175"
+GOOGLE_CLIENT_ID = "bench-client.apps.example"
+RELEASE_VERSION = "bench"
+# Made-up secrets. The relay only checks that they are present and not empty.
+ANTHROPIC_API_KEY = "made-up-key"
+INDIAN_KANOON_API_TOKEN = "made-up-token"
+# The model names are made up too, and every field here is required by the core parser.
+MODEL_CONFIG_JSON = "{\"drafting\":\"bench-drafting-1\",\"light\":\"bench-light-1\",\"anthropicVersion\":\"bench-version\",\"timeoutMs\":1500,\"messagesUrl\":\"https://api.anthropic.com/v1/messages\",\"maxInputTokens\":{\"bench-drafting-1\":200000,\"bench-light-1\":200000},\"outputMode\":\"json_schema\"}"
+PRICES_JSON = "{\"models\":{\"bench-drafting-1\":{\"inputUsdPerMTok\":3,\"outputUsdPerMTok\":15},\"bench-light-1\":{\"inputUsdPerMTok\":1,\"outputUsdPerMTok\":5}},\"ik\":{\"searchMicroUsd\":1000,\"metaMicroUsd\":1000,\"docMicroUsd\":2000,\"fragmentMicroUsd\":1000}}"
+LIMITS_JSON = "{\"draftsPerMonth\":10,\"summaryReviewPerMonth\":15,\"pagesPerDocument\":150,\"followUpsPerDocument\":15,\"followUpWarnRemaining\":3,\"modelSpendCeilingMicroUsd\":20000000,\"ikSpendCapMicroUsdPerAccount\":200000,\"ikSpendCapMicroUsdTotal\":500000}"
+# The real Indian Kanoon host, so the relay's own host check passes; relay-entry.ts sends the call to the stand-in.
+IK_CONFIG_JSON = "{\"baseUrl\":\"https://api.indiankanoon.org\",\"paths\":{\"search\":\"/search\",\"meta\":\"/docmeta/{docId}\",\"doc\":\"/doc/{docId}\",\"fragment\":\"/docfragment/{docId}\"},\"timeoutMs\":5000,\"attribution\":{\"text\":\"Invented attribution for the bench\",\"url\":\"https://example.com/attribution\"},\"terms\":{\"approved\":true,\"allowModelTransfer\":true,\"allowSessionCache\":true}}"

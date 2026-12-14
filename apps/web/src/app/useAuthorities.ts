@@ -41,14 +41,29 @@ import type {
   ConfirmationFingerprint,
   ConfirmationState,
   DownloadGate,
+  QuotationCheck,
 } from '@arzi/core/citations';
-import { parseIndianKanoonUrl, stripUnlisted } from '@arzi/core/citations';
-import { contextText, downloadGate, sha256Hex } from '@arzi/core/checks';
-import type { IkAttribution, IkSearchHit, IkSearchResponse, SupportCheckRequest } from '@arzi/core/api';
+import { citationKey, parseIndianKanoonUrl, stripUnlisted } from '@arzi/core/citations';
+import {
+  canonicalQuotationText, contextText, definiteFinding, differingDetailValues, downloadGate,
+  evaluateQuotations, indexDraftQuotations, otherSourceBeside, quotationCandidates, quotationDoubtKey,
+  quotationDoubtOf, readQuotationFindings, sameQuotationFindings, sha256Hex, withQuotationFindings, withRowContext,
+} from '@arzi/core/checks';
+import type { DraftQuotationIndex, QuotationFindingRecord } from '@arzi/core/checks';
+import {
+  citationOutcome, gateWithSelfChecks, ikSideOf, plainCitationOccurrences, recordSelfCheck as makeSelfCheckRecord,
+  sanitizeSelfChecks, selfCheckFingerprint, selfCheckPlace, selfCheckState,
+} from '@arzi/core/selfCheck';
+import type {
+  CitationOutcome, IkSide, PlainCiteOccurrence, SelfCheckEntry, SelfCheckRecord,
+} from '@arzi/core/selfCheck';
+import { readSelfCheckSetting } from './selfCheckSetting';
+import type { IkAttribution, IkDocMeta, IkSearchHit, IkSearchResponse, SupportCheckRequest } from '@arzi/core/api';
 import type {
   BuildOutgoing,
   CallResult,
   ChecksCore,
+  ClientErrorCode,
   IkClient,
   JudgmentCache,
   ModelClient,
@@ -78,6 +93,12 @@ export interface AuthoritiesOptions {
   newId(): string;
   editWith(change: (current: MatterBodyV1) => MatterBodyV1): void;
   refreshMe?(): void;
+  /**
+   * What /v1/me said about Indian Kanoon: true when the owner has it set up, false when not, absent when the relay is
+   * older than the field. Absent is read as "not known", so no screen decides anything from it: the app then learns the
+   * answer from a lookup the relay refuses, as it always did. True or false, nothing of the answer is shown.
+   */
+  ikConnected?: boolean;
   /** The workspace's own signal: aborting it aborts every request this hook starts. */
   signal?: AbortSignal;
   /** True while the Authorities tab is open; the local checks run once when it opens. */
@@ -98,12 +119,26 @@ export interface Authorities {
   gate: DownloadGate;
   /** What the citation check says about the texts ONE document prints: the result that file's export gate may use. */
   gateFor(document: DocumentId): DownloadGate;
+  /** True once the relay has answered that Indian Kanoon is not set up: the tab says so instead of offering search. */
+  ikNotConnected: boolean;
+  /** The places whose own fingerprint a self-check makes current: what the export gate may lift. */
+  selfCheckedCitations: readonly string[];
+  /** What the self-check rules say about one occurrence: the badge's status and whether it may be recorded. */
+  outcomeOf(key: string): CitationOutcome;
+  recordOf(key: string): SelfCheckRecord | null;
+  /** The citation as it stands in the text, and the paragraph it stands in, for the form's two plain lines. */
+  selfCheckCitation(key: string): string;
+  selfCheckParagraph(key: string): string;
+  /** Records ONE check for this occurrence, replacing any record with the same key. Nothing is added or sent. */
+  recordSelfCheck(key: string, entry: SelfCheckEntry): void;
   /** What this session made of each marked passage, by `authorityId#passageId`. */
   passageReads: ReadonlyMap<string, PassageRead>;
   viewer: { authorityId: string | null; status: ViewerStatus; text: string | null };
   search(query: string, page: number): Promise<CallResult<IkSearchResponse>>;
   addHit(hit: IkSearchHit): Promise<void>;
-  addLink(url: string): Promise<{ ok: boolean; message: string }>;
+  // N5: the code of a refused lookup goes back with the words, so the panel can say it in the advocate's own language
+  // instead of showing the relay's English message. A judgment already listed comes back as alreadyListed.
+  addLink(url: string): Promise<{ ok: boolean; message: string; code?: ClientErrorCode; alreadyListed?: boolean }>;
   removeAuthority(authorityId: string): void;
   open(authorityId: string): void;
   closeViewer(): void;
@@ -134,6 +169,22 @@ const ALREADY_RUNNING = 'A check is already running. Wait for it to finish befor
 const PREVIEW_FAILED = 'The app could not prepare this claim to send.';
 const PREVIEW_NOT_PERMITTED = 'The service permissions do not allow sending this passage to the model, so nothing would be sent.';
 
+/** True when a judgment with this Indian Kanoon id already stands on the list. An empty id never matches. */
+const alreadyListed = (list: readonly AuthorityEntry[], docId: string): boolean => {
+  const wanted = docId.trim();
+  return wanted !== '' && list.some((entry) => entry.authority.ikDocId.trim() === wanted);
+};
+
+/** A judgment's metadata as a lookup returns it, or null when the value is not one. Metadata only, never text. */
+const docMetaOf = (value: unknown): IkDocMeta | null => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+  const meta = value as Record<string, unknown>;
+  if (typeof meta.docId !== 'string' || typeof meta.title !== 'string' || typeof meta.court !== 'string') return null;
+  if (!(meta.date === null || typeof meta.date === 'string')) return null;
+  if (!Array.isArray(meta.citations) || meta.citations.some((citation) => typeof citation !== 'string')) return null;
+  return value as IkDocMeta;
+};
+
 /** One document this session holds. `text` is null when the service does not allow it to be kept. */
 interface HeldDoc {
   text: string | null;
@@ -160,7 +211,28 @@ interface PassagesState {
 }
 const NO_PASSAGES: PassagesState = { texts: {}, reads: {}, loaded: false };
 const NO_STATES: ReadonlyMap<string, ConfirmationState> = new Map();
+/** The self-check state is the confirmation state: missing, lapsed or current, by the same rule. */
+type SelfState = ConfirmationState;
+const NO_SELF_STATES: ReadonlyMap<string, SelfState> = new Map();
+const NO_SIDES: ReadonlyMap<string, IkSide> = new Map();
 const NO_READS: ReadonlyMap<string, PassageRead> = new Map();
+
+// How bad each side is, for a plain citation that takes the side of every marker of its listed judgment: a finding is
+// the worst thing there is, then a service error that may be covered, then a lapsed confirmation, then one found but
+// not confirmed, then a current confirmation. 'none' says nothing and is the mildest.
+const SIDE_SEVERITY: Readonly<Record<IkSide, number>> = {
+  none: 0, confirmed_current: 1, found_unconfirmed: 2, confirmed_lapsed: 3, lookup_failed: 4,
+  not_found: 5, details_differ: 5, quote_differs: 5, passage_not_found: 5, passage_changed: 5,
+};
+
+// A row that found a definite problem about the citation: the judgment was not found, the details or the quotation
+// differ, or a confirmed passage can no longer be found or has changed. Such a row is a stop, and a self-check never
+// opens it (selfCheck.ts, decision 5).
+const foundProblem = (row: CitationCheck): boolean => row.identity === 'not_found' || row.identity === 'details_differ'
+  || row.quotation === 'differs' || row.passageStatus === 'not_found' || row.passageStatus === 'changed'
+// A row whose lookup could not be made at all: a service error, which is never a finding.
+const serviceError = (row: CitationCheck): boolean => row.identity === 'lookup_failed'
+  || row.passageStatus === 'lookup_failed' || row.supportOutcome === 'lookup_failed'
 
 /** The rows one run of the checks returned, each with the print it was computed against. */
 interface RunRows {
@@ -176,6 +248,13 @@ interface Snapshot {
   checks: CitationCheck[];
   gate: DownloadGate;
   reads: ReadonlyMap<string, PassageRead>;
+  /** The advocate's own checks, on the same body: one state and one Indian Kanoon side per occurrence key. */
+  selfStates: ReadonlyMap<string, SelfState>;
+  sides: ReadonlyMap<string, IkSide>;
+  /** Every plain citation standing in the paragraphs in force: each one blocks until it is removed or self-checked. */
+  plain: PlainCiteOccurrence[];
+  /** The places (section, paragraph, plain citation) whose own fingerprint a self-check makes current. */
+  selfCheckedCitations: string[];
 }
 
 /** Said of a row whose passage has not been read in this session yet: nothing is decided. */
@@ -221,6 +300,9 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
   const [viewer, setViewer] = useState<Authorities['viewer']>({ authorityId: null, status: 'loading', text: null });
   const [passages, setPassages] = useState<PassagesState>(NO_PASSAGES);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  // True once a lookup the advocate really made has been refused as not set up. The field of /v1/me says the same thing
+  // without spending a search, and that is the answer used whenever the relay sends the field at all.
+  const [refusedAsUnconfigured, setRefusedAsUnconfigured] = useState(false);
   // Documents fetched this session. A document the service does not allow to be kept is never
   // stored here: only the marked slices and the open view hold its text.
   const docs = useRef<Map<string, HeldDoc>>(new Map());
@@ -240,8 +322,15 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
   const passageRef = useRef<Record<string, string>>({});
   const readsRef = useRef<Record<string, PassageRead>>({});
   const inFlight = useRef<Set<string>>(new Set());
+  // Judgments this session has seen or queued on the list, before the matter prop catches up: two adds of one
+  // judgment at the same moment store it once, and each answer says whether it stored the judgment or found it there.
+  const listedIds = useRef<Set<string>>(new Set());
   /** The last snapshot that was live: its rows stay on screen while a new one is being hashed, never its gate. */
   const lastLive = useRef<Snapshot | null>(null);
+  /** The metadata each lookup returned in this session, by document id: metadata only, never judgment text. */
+  const metas = useRef<Map<string, IkDocMeta>>(new Map());
+  /** Documents whose empty citation this session already filled, so two replies of one lookup fill it once. */
+  const citationFilled = useRef<Set<string>>(new Set());
 
   // One controller for everything this hook starts: its own, aborted on unmount and on the
   // workspace's signal, so no result lands after the workspace is gone.
@@ -253,12 +342,14 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     const heldDocs = docs.current;
     const heldTransient = transient.current;
     const heldTerms = terms.current;
+    const heldMetas = metas.current;
     return () => {
       own.abort();
       inView.current = null;
       heldTransient.clear();
       heldDocs.clear();
       heldTerms.clear();
+      heldMetas.clear();
     };
   }, []);
   useEffect(() => {
@@ -273,7 +364,21 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
   const stopped = useCallback((): boolean => signal.aborted, [signal]);
 
   const entries = matter.authorities;
+  /** The authorities list as it stands now, for an answer that lands after the render that started it. */
+  const entriesRef = useRef(entries);
+  entriesRef.current = entries;
+  // The owner setting is read once: it is a build-time value, and every screen must read the same answer.
+  const selfCheckSetting = useMemo(() => readSelfCheckSetting(), []);
   const occurrences = useMemo(() => core.citeOccurrences(allParagraphs(matter)), [core, matter]);
+
+  useEffect(() => {
+    const ids = new Set<string>();
+    for (const entry of matter.authorities) {
+      const docId = entry.authority.ikDocId.trim();
+      if (docId !== '') ids.add(docId);
+    }
+    listedIds.current = ids;
+  }, [matter.authorities]);
 
   const map = useMemo(() => core.buildMaskMapFromParties(matter.parties), [core, matter.parties]);
 
@@ -302,6 +407,38 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
   }, []);
 
   /**
+   * One lookup found a judgment by its id. Its metadata is kept for this session (never its text), and an authority
+   * on the list whose citation is still empty takes the citation the lookup found, as adding by link does. A citation
+   * the advocate already has is never overwritten, and an empty citation is never a difference in the check itself.
+   */
+  const noteLookupMeta = useCallback((raw: unknown): void => {
+    const meta = docMetaOf(raw);
+    if (meta === null) return;
+    const docId = meta.docId.trim();
+    if (docId === '') return;
+    metas.current.set(docId, meta);
+    const citation = meta.citations.map((value) => value.trim()).find((value) => value !== '') ?? '';
+    if (citation === '') return;
+    if (citationFilled.current.has(docId)) return;
+    const hasEmpty = entriesRef.current.some((entry) =>
+      entry.authority.ikDocId.trim() === docId && entry.authority.citation.trim() === '');
+    if (!hasEmpty) return;
+    citationFilled.current.add(docId);
+    if (stopped()) return;
+    editWith((current) => {
+      let changed = false;
+      const authorities = current.authorities.map((entry) => {
+        if (entry.authority.ikDocId.trim() !== docId || entry.authority.citation.trim() !== '') return entry;
+        changed = true;
+        return { ...entry, authority: { ...entry.authority, citation } };
+      });
+      if (changed) return { ...current, authorities };
+      citationFilled.current.delete(docId);
+      return current;
+    });
+  }, [editWith, stopped]);
+
+  /**
    * One fetch of one judgment. Its text is held for the session only when the terms allow it; a text the terms do
    * not allow to be kept is returned to the caller and held only until the checks that follow have used it.
    */
@@ -319,6 +456,7 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
       // Opening the judgment or reading a passage from it is one way the app learns its terms; it goes into the one
       // record, so the drafting side reads the same answer this tab does.
       noteTerms(docId, permissions);
+      noteLookupMeta(result.data.meta);
       const kept = { meta: envelope(result.data.meta, permissions), text: result.data.text };
       if (permissions.allowSessionCache) {
         cache.set(docId, kept);
@@ -333,7 +471,7 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     } catch {
       return { status: 'failed' };
     }
-  }, [build, ik, cache, map, refreshMe, noteTerms, stopped]);
+  }, [build, ik, cache, map, refreshMe, noteTerms, noteLookupMeta, stopped]);
 
   /**
    * This visit's request for one judgment, made once. A read that starts while the request is in flight, a second
@@ -445,18 +583,28 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     return markers + plain;
   }, [occurrences, entries, matter]);
 
-  // The section each paragraph in force stands in, read the way allParagraphs reads them: the first section that holds
-  // the id. A citation is placed in one document's text by the section it stands in, so the export gate of one file
-  // never reads the paragraphs of the other file.
-  const sectionOfParagraph = useMemo((): ReadonlyMap<string, string> => {
-    const where = new Map<string, string>();
+  // The sections each paragraph in force stands in, read the way allParagraphs reads them: every section that holds
+  // the id, not only the first. A citation is placed in one document's text by the section it stands in, so the
+  // export gate of one file never reads the paragraphs of the other file; when the same paragraph id stands in two
+  // files (the petition and the stay application), the citation is printed by both, so it counts for both.
+  const sectionsOfParagraph = useMemo((): ReadonlyMap<string, ReadonlySet<string>> => {
+    const where = new Map<string, Set<string>>();
     for (const [sectionId, draft] of Object.entries(matter.sections)) {
       for (const paragraph of revisionInForce(draft)?.paragraphs ?? []) {
-        if (!where.has(paragraph.id)) where.set(paragraph.id, sectionId);
+        const held = where.get(paragraph.id);
+        if (held === undefined) where.set(paragraph.id, new Set([sectionId]));
+        else held.add(sectionId);
       }
     }
     return where;
   }, [matter]);
+
+  // Every plain citation standing in the paragraphs in force, from the rule the gate itself uses (stripUnlisted with
+  // no list but the earlier proceeding references): a check recorded for one of them frees it in the gate.
+  const plainOccurrences = useMemo(
+    (): PlainCiteOccurrence[] => plainCitationOccurrences(allParagraphs(matter), matter.earlierProceedingRefs),
+    [matter],
+  );
 
   // A digest is never computed twice for the same text in one session: the checks, the fingerprints and the
   // prints all ask for the same few strings, and a hash is the slowest thing here.
@@ -491,6 +639,21 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
       const prints = new Map<string, string>();
       const reads = new Map<string, PassageRead>();
       const rows: CitationCheck[] = [];
+      const markersByParagraph = new Map<string, CiteOccurrence[]>();
+      for (const occurrence of occurrences) {
+        const heldMarkers = markersByParagraph.get(occurrence.paragraphId);
+        if (heldMarkers === undefined) markersByParagraph.set(occurrence.paragraphId, [occurrence]);
+        else heldMarkers.push(occurrence);
+      }
+      const quoteIndexes = new Map<string, DraftQuotationIndex>();
+      const quoteIndexFor = (paragraphId: string, text: string): DraftQuotationIndex => {
+        const known = quoteIndexes.get(paragraphId);
+        if (known !== undefined) return known;
+        const built = indexDraftQuotations(text);
+        quoteIndexes.set(paragraphId, built);
+        return built;
+      };
+      const storedFindings = readQuotationFindings(matter);
       // Every occurrence is hashed at once: one round of work, and the round is the generation.
       const worked = await Promise.all(occurrences.map(async (occurrence) => {
         const paragraph = paragraphs.get(occurrence.paragraphId);
@@ -507,12 +670,59 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
           // A passage that could not be read at all keeps its stored digest: a service error is not a change.
           passage === null ? Promise.resolve(stored?.passageHash ?? '') : digest(passage),
         ]);
-        return { occurrence, paragraph, entry, inside, read, stored, paragraphHash, propositionHash, passageHash };
+        // The comparison of words with the stored passage is free and local: it runs here, on the same body and
+        // read the gate is computed from, so a paragraph edit, a passage change or an opened draft never waits for a
+        // press and a definite finding is never lost to a changed hash.
+        const quoteIndex = quoteIndexFor(paragraph.id, paragraph.text);
+        const candidates = quotationCandidates(quoteIndex, occurrence.start);
+        const otherSource = otherSourceBeside(quoteIndex, markersByParagraph.get(paragraph.id) ?? [occurrence], occurrence);
+        const passageAtHand = read === 'available' && passage !== null;
+        let quotation: QuotationCheck = candidates.length === 0 ? 'not_applicable' : 'not_checked';
+        let firstDifferenceAt: number | null = null;
+        let doubt = false;
+        const fresh: QuotationFindingRecord[] = [];
+        const candidateHashes: string[] = [];
+        if (passageAtHand && candidates.length > 0) {
+          const verdict = evaluateQuotations(candidates, passage as string, otherSource, core.compareQuotation);
+          quotation = verdict.quotation;
+          firstDifferenceAt = verdict.firstDifferenceAt;
+          doubt = verdict.doubt;
+          if (verdict.quotation === 'differs') {
+            for (const failed of verdict.failed) {
+              fresh.push({ authorityId: occurrence.authorityId, passageId: occurrence.passageId,
+                quotationHash: await digest(canonicalQuotationText(failed.inner)),
+                firstDifferenceAt: verdict.firstDifferenceAt });
+            }
+          }
+        } else if (!passageAtHand && candidates.length > 0) {
+          for (const candidate of candidates) candidateHashes.push(await digest(canonicalQuotationText(candidate.inner)));
+          const matched = storedFindings.find((finding) => finding.passageId === occurrence.passageId
+            && candidateHashes.includes(finding.quotationHash));
+          if (matched !== undefined) {
+            quotation = 'differs';
+            firstDifferenceAt = matched.firstDifferenceAt;
+          }
+        }
+        return { occurrence, paragraph, entry, inside, read, stored, paragraphHash, propositionHash, passageHash,
+          quotation, firstDifferenceAt, doubt, passageAtHand, hasCandidates: candidates.length > 0, fresh, candidateHashes };
       }));
+      /** Put the citation of a quotation mismatch and the typed and found values of a differing detail on a row. */
+      const rowContext = (row: CitationCheck, entry: AuthorityEntry): CitationCheck => {
+        const meta = metas.current.get(entry.authority.ikDocId.trim()) ?? null;
+        const citation = row.quotation === 'differs'
+          ? entry.authority.citation.trim() !== '' ? entry.authority.citation.trim()
+            : meta === null ? '' : meta.citations.map((value) => value.trim()).find((value) => value !== '') ?? ''
+          : '';
+        const details = row.identity === 'details_differ' && row.differingFields.length > 0
+          ? differingDetailValues(entry.authority, meta ?? { docId: '', title: '', court: '', date: null, citations: [] },
+            row.differingFields)
+          : [];
+        return withRowContext(row, { citation, details });
+      };
       for (const work of worked) {
         if (work === null) continue;
         const { occurrence, paragraph, entry, inside, read, stored,
-          paragraphHash, propositionHash, passageHash } = work;
+          paragraphHash, propositionHash, passageHash, quotation, firstDifferenceAt, doubt, passageAtHand, hasCandidates } = work;
         const print = printLine({ paragraphId: paragraph.id, revisionKey: revisionKeyOf(matter, paragraph.id),
           ikDocId: entry.authority.ikDocId, paragraphHash, propositionHash, passageHash });
         prints.set(occurrence.key, print);
@@ -538,19 +748,37 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
         const found = held.get(occurrence.key);
         // A row is shown only beside the print it was computed against; the print and the state come from this
         // one pass, so a row can never sit next to a gate that read another text.
-        if (decided && !gone && found !== undefined && runRows.prints.get(occurrence.key) === print) {
-          rows.push(found);
+        // A FINDING is shown whatever this session could read: the judgment was not found, the details or the
+        // quotation differ, or the passage is gone or has changed. Those need no passage in hand to be true, and a
+        // self-check must never open one of them, so the row that found them is kept even when no read could be made.
+        const printMatches = found !== undefined && runRows.prints.get(occurrence.key) === print;
+        const finding = found !== undefined && foundProblem(found) && printMatches;
+        if (finding || (decided && !gone && found !== undefined && printMatches)) {
+          const row = found as CitationCheck;
+          // The local comparison has the last word on the quotation: a corrected quotation passes at once and a
+          // differing one is never hidden behind a stale run row. A finding from a run that has no quotation in the
+          // draft (a row computed by another reader) is left as it is.
+          const localDecides = passageAtHand && hasCandidates;
+          const doubtChanged = doubt !== quotationDoubtOf(row);
+          if (localDecides && (row.quotation !== quotation || doubtChanged)) {
+            const next: CitationCheck = { ...row, quotation, firstDifferenceAt };
+            if (doubt) (next as CitationCheck & Record<string, unknown>)[quotationDoubtKey] = true;
+            else delete (next as CitationCheck & Record<string, unknown>)[quotationDoubtKey];
+            rows.push(rowContext(next, entry));
+          } else {
+            rows.push(rowContext(row, entry));
+          }
           continue;
         }
-        rows.push({
+        const nextRow: CitationCheck = {
           occurrence,
           proposition: core.propositionFor(paragraph.text, occurrence.start),
           identity: 'not_checked',
-          quotation: 'not_checked',
+          quotation,
           support: 'not_checked',
           laterTreatment: 'not_checked',
           differingFields: [],
-          firstDifferenceAt: null,
+          firstDifferenceAt,
           supportReason: gone ? PASSAGE_GONE : decided ? null : CHECKING,
           supportOutcome: 'not_run',
           // The row says what this session read of the passage, not what a run has yet to say: a read that found the
@@ -558,16 +786,121 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
           // matches while the citation this row stands for is already blocked.
           passageStatus: gone ? 'not_found' : read === 'unreadable' ? 'lookup_failed'
             : read === 'changed' ? 'changed' : 'available',
-        });
+        };
+        if (doubt) (nextRow as CitationCheck & Record<string, unknown>)[quotationDoubtKey] = true;
+        rows.push(rowContext(nextRow, entry));
       }
       if (cancelled || mine !== generation.current) return;
+      // What was found to differ is kept in the draft body, so closing the draft or restoring a backup still knows it
+      // where the passage text is not at hand any more. Fresh comparisons decide; a stored finding is kept only for an
+      // occurrence whose passage text is not available here and whose quotation words are still the same.
+      const desiredFindings: QuotationFindingRecord[] = [];
+      for (const work of worked) {
+        if (work === null) continue;
+        if (work.passageAtHand) { desiredFindings.push(...work.fresh); continue; }
+        for (const hash of work.candidateHashes) {
+          const matched = storedFindings.find((finding) => finding.passageId === work.occurrence.passageId
+            && finding.quotationHash === hash);
+          if (matched !== undefined) desiredFindings.push(matched);
+        }
+      }
+      if (!sameQuotationFindings(storedFindings, desiredFindings)) {
+        editWith((current) => {
+          const heldNow = readQuotationFindings(current);
+          if (sameQuotationFindings(heldNow, desiredFindings)) return current;
+          return withQuotationFindings(current, desiredFindings);
+        });
+      }
+      // The advocate's own checks stand on the same body and the same read as the rows: the plain citations of the
+      // paragraphs in force, one fingerprint per occurrence (marker and plain), the record kept for each key, and
+      // what Indian Kanoon said. Nothing of a record is fetched, sent or hashed twice.
+      const plain = plainOccurrences;
+      const kept = new Map(sanitizeSelfChecks(matter.selfChecks).map((record) => [record.key, record]));
+      const selfStates = new Map<string, SelfState>();
+      const sides = new Map<string, IkSide>();
+      const byKey = new Map(rows.map((row) => [row.occurrence.key, row]));
+      // A plain citation of a listed authority takes that entry's identity, so the two sides of one citation can
+      // never read differently. The match is by the one key the gate compares citations with: the dotted spelling of
+      // a reporter and its plain spelling are one citation here as they are everywhere else, so a self-check can
+      // never cover a citation Indian Kanoon did not find under the other spelling.
+      const listedByCitation = new Map<string, AuthorityEntry>();
+      for (const entry of entries) {
+        const written = citationKey(entry.authority.citation);
+        if (written !== '' && !listedByCitation.has(written)) listedByCitation.set(written, entry);
+      }
+      const sideOfListed = (authorityId: string): IkSide => {
+        // Every marker of that authority, not the first one found: one occurrence of a judgment that differs, or whose
+        // passage is gone, is a finding about the judgment, and a plain citation of the same judgment may not read as
+        // cleaner than the worst marker of it. Nothing found at all is 'none', which covers nothing.
+        let worst: IkSide = 'none'
+        let found = false
+        for (const candidate of rows) {
+          if (candidate.occurrence.authorityId !== authorityId) continue
+          found = true
+          const side = ikSideOf(candidate, states.get(candidate.occurrence.key))
+          if (SIDE_SEVERITY[side] > SIDE_SEVERITY[worst]) worst = side
+        }
+        return found ? worst : 'none'
+      };
+      const selfWorked = await Promise.all([
+        ...occurrences.map(async (occurrence) => {
+          const paragraph = paragraphs.get(occurrence.paragraphId);
+          const entry = byId(occurrence.authorityId);
+          if (paragraph === undefined || entry === undefined) return null;
+          const fingerprint = await selfCheckFingerprint({ key: occurrence.key, paragraphId: paragraph.id,
+            citation: entry.authority.citation, start: occurrence.start, end: occurrence.end }, paragraph.text);
+          return { key: occurrence.key, fingerprint, side: ikSideOf(byKey.get(occurrence.key), states.get(occurrence.key)) };
+        }),
+        ...plain.map(async (occurrence) => {
+          const paragraph = paragraphs.get(occurrence.paragraphId);
+          if (paragraph === undefined) return null;
+          const fingerprint = await selfCheckFingerprint({ key: occurrence.key, paragraphId: paragraph.id,
+            citation: occurrence.text, start: occurrence.start, end: occurrence.end }, paragraph.text);
+          const listed = listedByCitation.get(citationKey(occurrence.text));
+          return { key: occurrence.key, fingerprint, side: listed === undefined ? 'none' as IkSide : sideOfListed(listed.authority.id) };
+        }),
+      ]);
+      for (const one of selfWorked) {
+        if (one === null) continue;
+        selfStates.set(one.key, selfCheckState(kept.get(one.key), one.fingerprint));
+        sides.set(one.key, one.side);
+      }
+      // A self-check frees ONE place: the section a paragraph prints in, the paragraph, the number of the plain
+      // citation in that paragraph's own text, and which copy of that id. A record is current against one text, so
+      // every copy of every paragraph in force is compared with its own fingerprint. The same id may stand twice in
+      // one section, or in the petition and in the stay application, with different sentences: only the copy the
+      // record hashed is handed over, and every other copy keeps its block in the export gate. A citation text is
+      // never handed over, because a text would free every paragraph that spells the citation the same way. A copy is
+      // numbered by what prints, as printedTexts numbers it: a paragraph holding no text prints nothing and takes no
+      // place.
+      const selfCheckedCitations: string[] = [];
+      for (const [sectionId, draft] of Object.entries(matter.sections)) {
+        const copies = new Map<string, number>();
+        for (const paragraph of revisionInForce(draft)?.paragraphs ?? []) {
+          if (typeof paragraph.text !== 'string' || paragraph.text.trim() === '') continue;
+          const copy = copies.get(paragraph.id) ?? 0;
+          copies.set(paragraph.id, copy + 1);
+          const here = plainCitationOccurrences([paragraph], matter.earlierProceedingRefs);
+          for (const occurrence of here) {
+            const fingerprint = await selfCheckFingerprint({ key: occurrence.key, paragraphId: paragraph.id,
+              citation: occurrence.text, start: occurrence.start, end: occurrence.end }, paragraph.text);
+            if (selfCheckState(kept.get(occurrence.key), fingerprint) !== 'current') continue;
+            selfCheckedCitations.push(selfCheckPlace(sectionId, paragraph.id, here.indexOf(occurrence), copy));
+          }
+        }
+      }
+      const base = downloadGate(rows, states, unlistedRemaining, occurrences);
       const next: Snapshot = {
         body: matter,
         passages,
         states,
         checks: rows,
-        gate: downloadGate(rows, states, unlistedRemaining, occurrences),
+        gate: gateWithSelfChecks({ base, sides, plain, selfStates, enabled: selfCheckSetting.enabled }),
         reads,
+        selfStates,
+        sides,
+        plain,
+        selfCheckedCitations,
       };
       // Remembered so the rows of the body on screen do not blank out while the next snapshot is hashed.
       lastLive.current = next;
@@ -576,7 +909,8 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     return () => {
       cancelled = true;
     };
-  }, [matter, occurrences, byId, passages, runRows, unlistedRemaining, digest, core]);
+  }, [matter, occurrences, byId, passages, runRows, unlistedRemaining, digest, core, entries, plainOccurrences,
+    selfCheckSetting, editWith]);
 
   // A snapshot belongs to the body and the read it was computed from. Until the one for the current pair lands,
   // every row says Checking and the gate is shut: nothing is shown from a computation that no longer holds.
@@ -656,8 +990,14 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
    */
   const gateFor = useCallback((document: DocumentId): DownloadGate => {
     const printedHere = new Set<string>(sectionsOf(document));
-    const holds = (paragraphId: string): boolean =>
-      printedHere.has(sectionOfParagraph.get(paragraphId) ?? '');
+    // The paragraph counts for this file when ANY section that holds its id is printed here: the same id may stand
+    // in the petition and in the stay application, and both files print their own copy of it.
+    const holds = (paragraphId: string): boolean => {
+      const inSections = sectionsOfParagraph.get(paragraphId);
+      if (inSections === undefined) return false;
+      for (const sectionId of inSections) if (printedHere.has(sectionId)) return true;
+      return false;
+    };
     const mine = occurrences.filter((occurrence) => holds(occurrence.paragraphId));
     // A marker the list does not back counts for this file, exactly as it does for the whole matter.
     const known = new Set(entries.map((entry) => entry.authority.id));
@@ -668,8 +1008,19 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
       ? sum + stripUnlisted(paragraph.text, listed, matter.earlierProceedingRefs).blocking : sum), 0);
     const keys = new Set(mine.map((occurrence) => occurrence.key));
     const rows = displayChecks.filter((row) => keys.has(row.occurrence.key));
-    return downloadGate(rows, states, markers + plain, mine);
-  }, [entries, matter, occurrences, sectionOfParagraph, displayChecks, states]);
+    // The self-checks of this file only: a plain citation standing in another file's text is no reason to stop this
+    // download, exactly as it is for a marker.
+    const plainHere = plainOccurrences.filter((occurrence) => holds(occurrence.paragraphId));
+    const base = downloadGate(rows, states, markers + plain, mine);
+    return gateWithSelfChecks({
+      base,
+      sides: live === null ? NO_SIDES : live.sides,
+      plain: plainHere,
+      selfStates: live === null ? NO_SELF_STATES : live.selfStates,
+      enabled: selfCheckSetting.enabled,
+    });
+  }, [entries, matter, occurrences, sectionsOfParagraph, displayChecks, states, plainOccurrences, live,
+    selfCheckSetting]);
 
   /** The read state of the passage a key points at, from this session. */
   const readStateOf = useCallback((key: string): PassageRead => {
@@ -693,6 +1044,8 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
         return { ok: false, status: 0, code: 'network', message: 'The search could not be made. Try again.', retryable: true };
       }
       if (result.ok) setAttribution(result.data.attribution);
+      // A relay that has no token and no approved terms says so; the tab then explains instead of offering search.
+      if (!result.ok && result.code === 'not_configured') setRefusedAsUnconfigured(true);
       // A service error reads as a failed lookup, never as "not found".
       if (!result.ok && (result.status === 502 || result.code === 'upstream_error' || result.code === 'upstream_unavailable')) {
         return { ...result, message: LOOKUP_FAILED };
@@ -704,6 +1057,9 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
   }, [build, ik, map, refreshMe, stopped]);
 
   const addHit = useCallback(async (hit: IkSearchHit): Promise<void> => {
+    const wanted = hit.docId.trim();
+    if (wanted === '' || alreadyListed(matter.authorities, wanted) || listedIds.current.has(wanted)) return;
+    listedIds.current.add(wanted);
     const at = now();
     const authority: Authority = {
       id: newId(),
@@ -715,32 +1071,41 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
       fetchedAt: at,
     };
     const entry: AuthorityEntry = { authority, source: 'search', addedAt: at, identity: 'pending', passages: [] };
-    editWith((current) => ({ ...current, authorities: [...current.authorities, entry] }));
-  }, [now, newId, editWith]);
+    editWith((current) => (alreadyListed(current.authorities, authority.ikDocId) ? current
+      : { ...current, authorities: [...current.authorities, entry] }));
+  }, [now, newId, editWith, matter]);
 
-  const addLink = useCallback(async (url: string): Promise<{ ok: boolean; message: string }> => {
+  const addLink = useCallback(async (url: string): Promise<{ ok: boolean; message: string; code?: ClientErrorCode; alreadyListed?: boolean }> => {
     const parsed = parseIndianKanoonUrl(url);
     if (parsed === null) return { ok: false, message: LINK_FAILED };
+    // The judgment is already on the list: nothing is fetched and nothing changes.
+    if (alreadyListed(matter.authorities, parsed.docId) || listedIds.current.has(parsed.docId.trim())) {
+      return { ok: true, message: '', alreadyListed: true };
+    }
     const built = build('meta', { docId: parsed.docId }, map);
-    if (!built.ok) return { ok: false, message: built.message };
+    if (!built.ok) return { ok: false, message: built.message, code: built.code };
     if (stopped()) return { ok: false, message: DOC_FAILED };
     let result;
     try {
       result = await ik.meta(built.body);
     } catch {
-      return { ok: false, message: DOC_FAILED };
+      return { ok: false, message: DOC_FAILED, code: 'network' };
     }
     if (stopped()) return { ok: false, message: DOC_FAILED };
     refreshMe?.();
-    if (!result.ok) return { ok: false, message: result.status === 502 ? DOC_FAILED : result.message };
+    // N5: the relay's code travels back, so the panel says the refusal in the advocate's words.
+    if (!result.ok) return { ok: false, message: result.status === 502 ? DOC_FAILED : result.message, code: result.code };
     if (!result.data.found) return { ok: false, message: NOT_FOUND };
     const meta = result.data.meta;
+    if (alreadyListed(matter.authorities, meta.docId) || listedIds.current.has(meta.docId.trim())) {
+      return { ok: true, message: meta.title, alreadyListed: true };
+    }
     const at = now();
     const authority: Authority = {
       id: newId(),
       ikDocId: meta.docId,
       title: meta.title,
-      citation: meta.citations[0] ?? '',
+      citation: meta.citations.map((value) => value.trim()).find((value) => value !== '') ?? '',
       court: meta.court,
       date: meta.date,
       fetchedAt: at,
@@ -752,17 +1117,33 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
       identity: core.identityFromMeta(authority, { kind: 'found', meta }, at).identity,
       passages: [],
     };
-    editWith((current) => ({ ...current, authorities: [...current.authorities, entry] }));
+    const wanted = meta.docId.trim();
+    listedIds.current.add(wanted);
+    let stored = true;
+    editWith((current) => {
+      if (alreadyListed(current.authorities, authority.ikDocId)) {
+        stored = false;
+        return current;
+      }
+      return { ...current, authorities: [...current.authorities, entry] };
+    });
+    // The judgment was stored by a search hit or another link that landed while this one waited for its lookup.
+    if (!stored) return { ok: true, message: meta.title, alreadyListed: true };
     return { ok: true, message: meta.title };
-  }, [build, ik, map, now, newId, core, editWith, refreshMe, stopped]);
+  }, [build, ik, map, now, newId, core, editWith, refreshMe, stopped, matter]);
 
   const removeAuthority = useCallback((authorityId: string): void => {
+    const removed = matter.authorities.find((entry) => entry.authority.id === authorityId);
+    if (removed !== undefined) {
+      listedIds.current.delete(removed.authority.ikDocId.trim());
+      citationFilled.current.delete(removed.authority.ikDocId.trim());
+    }
     editWith((current) => ({
       ...current,
       authorities: current.authorities.filter((entry) => entry.authority.id !== authorityId),
       confirmations: current.confirmations.filter((entry) => entry.authorityId !== authorityId),
     }));
-  }, [editWith]);
+  }, [editWith, matter]);
 
   const open = useCallback((authorityId: string): void => {
     const entry = byId(authorityId);
@@ -868,6 +1249,9 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
   // now: the paragraph, the sentence that states the proposition, and the passage it points at.
   // A changed passage is confirmed as it is now, so the new hashes stand.
   const onConfirm = useCallback((key: string): void => {
+    // A definite finding is never confirmable, whatever a stored confirmation from earlier says.
+    const row = displayChecks.find((candidate) => candidate.occurrence.key === key);
+    if (row !== undefined && definiteFinding(row)) return;
     void (async () => {
       const found = passageOf(key);
       if (found === null) return;
@@ -893,7 +1277,7 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
         confirmations: [...current.confirmations.filter((entry) => entry.key !== key), confirmation],
       }));
     })();
-  }, [passageOf, matter, core, now, editWith, readPassage, occurrenceParagraph, occurrenceStart, stopped]);
+  }, [passageOf, matter, core, now, editWith, readPassage, occurrenceParagraph, occurrenceStart, stopped, displayChecks]);
 
   /**
    * One run of the checks. The rows it returns belong to the body they were computed from, so
@@ -922,11 +1306,17 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
         get: (docId) => {
           const held = cache.get(docId) ?? transient.current.get(docId);
           // A stored record is a way the app learns the terms too, so it is noted before the checks use it.
-          if (held !== undefined) noteTerms(docId, readEnvelope(held.meta).permissions);
+          if (held !== undefined) {
+            const stored = readEnvelope(held.meta);
+            noteTerms(docId, stored.permissions);
+            noteLookupMeta(stored.meta);
+          }
           return held;
         },
         set: (docId, value) => {
-          noteTerms(docId, readEnvelope(value.meta).permissions);
+          const stored = readEnvelope(value.meta);
+          noteTerms(docId, stored.permissions);
+          noteLookupMeta(stored.meta);
           cache.set(docId, value);
         },
         clear: () => cache.clear(),
@@ -937,11 +1327,18 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
       // is about, so nothing has to be read out of the request.
       const checkingIk: IkClient = {
         search: (body) => ik.search(body),
-        meta: (body) => ik.meta(body),
+        meta: async (body) => {
+          const reply = await ik.meta(body);
+          if (reply.ok && reply.data.found) noteLookupMeta(reply.data.meta);
+          return reply;
+        },
         fragment: (body) => ik.fragment(body),
         doc: async (body) => {
           const reply = await ik.doc(body);
-          if (reply.ok && reply.data.found) noteTerms(reply.data.meta.docId, permissionsOf(reply.data.permissions));
+          if (reply.ok && reply.data.found) {
+            noteTerms(reply.data.meta.docId, permissionsOf(reply.data.permissions));
+            noteLookupMeta(reply.data.meta);
+          }
           return reply;
         },
       };
@@ -976,6 +1373,11 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
         const merged = rows.map((row) => {
           const key = row.occurrence.key;
           const prior = before.get(key);
+          // A finding is never undone by a failure: the relay going off says nothing about the citation, so a run that
+          // could not answer keeps the problem the last answer found, for the same print. Without this, a service error
+          // would turn a missing judgment into one a self-check may cover.
+          if (prior !== undefined && serviceError(row) && foundProblem(prior)
+            && current.prints.get(key) !== undefined && next.get(key) === current.prints.get(key)) return prior;
           // A free run reports no support. A paid answer already held for the same print (paragraph,
           // proposition, passage) is kept, so nothing the advocate paid for is thrown away by a local run.
           if (support || prior === undefined || prior.supportOutcome === 'not_run') return row;
@@ -994,7 +1396,8 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
       if (inFlight.current.size === 0) transient.current.clear();
       if (!stopped()) { setChecksBusy(false); if (support) setSupportBusy(false); }
     }
-  }, [runChecksFn, matterId, matter, ik, cache, model, build, core, now, signal, refreshMe, entries, currentPassageText, noteTerms, stopped]);
+  }, [runChecksFn, matterId, matter, ik, cache, model, build, core, now, signal, refreshMe, entries, currentPassageText,
+    noteTerms, noteLookupMeta, stopped]);
 
   /** The tab's own checks: local only, no paid call. */
   const runChecksNow = useCallback(async (): Promise<void> => {
@@ -1018,6 +1421,16 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     void runChecksNow();
   }, [o.active, passages.loaded, runChecksNow]);
 
+  /**
+   * Whether Indian Kanoon can answer at all, and how the screen learned it. When the relay's /v1/me carries the field,
+   * that answer is the one used and NO lookup is made to ask the question: a search costs money the moment the owner
+   * sets the service up, and a draft without a party cannot make one at all. A relay older than the field sends none,
+   * and then only a real lookup the relay refused as not_configured says so: exactly the behaviour before the field.
+   * A refusal is never undone by an older field either, so a field that said true cannot keep a search box on a screen
+   * whose own lookup was just refused.
+   */
+  const ikNotConnected = o.ikConnected === false || refusedAsUnconfigured;
+
   /** The exact masked body a support check would send for this occurrence. */
   const supportPreview = useCallback((key: string): SupportPreview => {
     const found = passageOf(key);
@@ -1038,12 +1451,112 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     void checkSupport(key);
   }, [checkSupport]);
 
+  // One row per citation the advocate has in the text: the markers above, and every plain citation with them, so the
+  // citation he typed himself can be checked himself. A plain row carries no Indian Kanoon checks, because nothing
+  // about it was looked up or sent; its proposition is the sentence it stands in.
+  const plainChecks = useMemo((): CitationCheck[] => {
+    const paragraphs = new Map(allParagraphs(matter).map((paragraph) => [paragraph.id, paragraph]));
+    return plainOccurrences.flatMap((occurrence): CitationCheck[] => {
+      const paragraph = paragraphs.get(occurrence.paragraphId);
+      if (paragraph === undefined) return [];
+      return [{
+        occurrence: { key: occurrence.key, paragraphId: occurrence.paragraphId, authorityId: '', passageId: '',
+          start: occurrence.start, end: occurrence.end },
+        proposition: core.propositionFor(paragraph.text, occurrence.start),
+        identity: 'not_checked', quotation: 'not_checked', support: 'not_checked', laterTreatment: 'not_checked',
+        differingFields: [], firstDifferenceAt: null, supportReason: null, supportOutcome: 'not_run',
+        passageStatus: 'available',
+      }];
+    });
+  }, [matter, plainOccurrences, core]);
+
   const reads = live === null ? NO_READS : live.reads;
+
+  // ---- the advocate's own checks -------------------------------------------------------------------------------
+
+  const selfStates = live === null ? NO_SELF_STATES : live.selfStates;
+  const sides = live === null ? NO_SIDES : live.sides;
+
+  /** The records the draft holds, read through the core rule: a damaged record is dropped, never shown or used. */
+  const selfRecords = useMemo(
+    (): ReadonlyMap<string, SelfCheckRecord> =>
+      new Map(sanitizeSelfChecks(matter.selfChecks).map((record): [string, SelfCheckRecord] => [record.key, record])),
+    [matter.selfChecks],
+  );
+
+  const outcomeOf = useCallback((key: string): CitationOutcome =>
+    citationOutcome(sides.get(key) ?? 'none', selfStates.get(key) ?? 'missing', selfCheckSetting.enabled),
+    [sides, selfStates, selfCheckSetting]);
+
+  const recordOf = useCallback((key: string): SelfCheckRecord | null => selfRecords.get(key) ?? null, [selfRecords]);
+
+  // The outcome the latest render gives a key. A run can land while a fingerprint is still being hashed, so the
+  // promise that writes a record reads this instead of the closure it started with.
+  const outcomeNow = useRef(outcomeOf);
+  useEffect(() => { outcomeNow.current = outcomeOf; }, [outcomeOf]);
+
+  /** The citation the key names, as it stands in the text: the marker's authority or the plain citation's own words. */
+  const selfCheckCitation = useCallback((key: string): string => {
+    const marker = occurrences.find((occurrence) => occurrence.key === key);
+    if (marker !== undefined) {
+      const entry = byId(marker.authorityId);
+      const written = entry?.authority.citation.trim() ?? '';
+      if (written !== '') return written;
+      const paragraph = allParagraphs(matter).find((candidate) => candidate.id === marker.paragraphId);
+      return paragraph === undefined ? '' : paragraph.text.slice(marker.start, marker.end);
+    }
+    return plainOccurrences.find((occurrence) => occurrence.key === key)?.text ?? '';
+  }, [occurrences, byId, matter, plainOccurrences]);
+
+  const selfCheckParagraph = useCallback((key: string): string =>
+    (occurrences.find((occurrence) => occurrence.key === key)
+      ?? plainOccurrences.find((occurrence) => occurrence.key === key))?.paragraphId ?? '',
+  [occurrences, plainOccurrences]);
+
+  /**
+   * Records ONE check for ONE occurrence. The fingerprint is taken from the text as it is now, so the record lapses
+   * the moment the paragraph, the proposition or the citation changes. A record already kept for the same key is
+   * replaced, never doubled. Nothing here touches the authorities list, the confirmations or anything that is sent.
+   *
+   * The rule table decides whether anything may be recorded at all. A definite problem (a judgment not found, details
+   * or a quotation that differ, a passage gone or changed) is a stop that a self-check never opens, an Indian Kanoon
+   * confirmation keeps its own status, and the owner setting being off allows no record anywhere: in every one of
+   * those rows this writes nothing. The table is read again after the hashes are awaited, so a run that lands while
+   * the form was still open cannot leave a record behind.
+   */
+  const recordSelfCheck = useCallback((key: string, entry: SelfCheckEntry): void => {
+    void (async () => {
+      if (!outcomeNow.current(key).mayRecord) return;
+      const marker = occurrences.find((occurrence) => occurrence.key === key);
+      const plain = plainOccurrences.find((occurrence) => occurrence.key === key);
+      const one = marker ?? plain;
+      if (one === undefined) return;
+      const paragraph = allParagraphs(matter).find((candidate) => candidate.id === one.paragraphId);
+      if (paragraph === undefined) return;
+      const fingerprint = await selfCheckFingerprint({
+        key,
+        paragraphId: paragraph.id,
+        citation: marker === undefined ? plain?.text ?? '' : selfCheckCitation(key),
+        start: one.start,
+        end: one.end,
+      }, paragraph.text);
+      if (stopped()) return;
+      if (!outcomeNow.current(key).mayRecord) return;
+      // The record is read back through the core rule before it is stored: a value this build cannot read is dropped
+      // rather than written into the draft.
+      const [record] = sanitizeSelfChecks([makeSelfCheckRecord(entry, fingerprint, now())]);
+      if (record === undefined) return;
+      editWith((current) => ({
+        ...current,
+        selfChecks: [...(current.selfChecks ?? []).filter((kept) => kept.key !== key), record],
+      }));
+    })();
+  }, [occurrences, plainOccurrences, matter, selfCheckCitation, now, editWith, stopped]);
 
   return {
     entries,
     attribution,
-    checks: displayChecks,
+    checks: [...displayChecks, ...plainChecks],
     checksBusy,
     supportBusy,
     checksError,
@@ -1052,6 +1565,15 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
     states,
     gate,
     gateFor,
+    ikNotConnected,
+    // With the owner setting off nothing of a self-check is handed to the export gate at all: a blocked citations row
+    // then names the places that really stop the file, instead of naming a place a setting no longer frees.
+    selfCheckedCitations: live === null || !selfCheckSetting.enabled ? [] : live.selfCheckedCitations,
+    outcomeOf,
+    recordOf,
+    selfCheckCitation,
+    selfCheckParagraph,
+    recordSelfCheck,
     passageReads: reads,
     viewer,
     search,

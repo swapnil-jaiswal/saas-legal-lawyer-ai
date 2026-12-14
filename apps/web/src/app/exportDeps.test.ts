@@ -378,7 +378,7 @@ describe('exportDeps: the draft language reaches the file (Part B finding 5)', (
     expect(styles).toContain('w:ascii="Zeta Serif"');
   });
 
-  it('an English draft, and a draft that chose nothing, write the same file with no Hindi tag and no Hindi font', async () => {
+  it('an English draft, and a draft that chose nothing, write the same file with the Devanagari font set and the Latin font unchanged', async () => {
     const t = madeUpTemplate();
     const none = fakeBrowser();
     const english = fakeBrowser();
@@ -386,9 +386,10 @@ describe('exportDeps: the draft language reaches the file (Part B finding 5)', (
     await runExport(exportInput(t, matter({ draftLanguage: 'en' })), createExportDeps(english.browser));
     expect(await blobBytes(english.blobs[0]!)).toEqual(await blobBytes(none.blobs[0]!));
     const styles = await stylesOf(none);
-    expect(styles).not.toContain('w:bidi');
-    expect(styles).not.toContain('Mangal');
-    expect(styles).toContain('w:cs="Zeta Serif"');
+    // The complex-script font and the bidi mark are in an English file too, so a Hindi name in it prints well.
+    expect(styles).toContain('w:bidi="hi-IN"');
+    expect(styles).toContain('w:cs="Mangal"');
+    expect(styles).toContain('w:ascii="Zeta Serif"');
   });
 });
 

@@ -1,0 +1,100 @@
+// The calendar of the open draft joins the stored record with this editor entry by entry and field by field, so a
+// note changed here never drops a hearing date saved in another tab, and a hand-set next date follows the same rule.
+import { describe, expect, it } from 'vitest'
+import type { DiaryEntry } from '@arzi/core/caseDiary'
+import type { DraftMeta } from '@arzi/core/types'
+import { mergeCalendarDiary, mergeCalendarMeta } from './openDraftCalendar'
+
+const T1 = '2026-12-01T10:00:00.000Z'
+const T2 = '2026-12-02T10:00:00.000Z'
+
+const entry = (over: Partial<DiaryEntry> = {}): DiaryEntry => ({
+  id: 'e1', hearingDate: '2026-12-24', orderNote: 'old note', nextDate: '2026-12-24', courtOrJudge: '',
+  toDo: '', createdAt: T1, updatedAt: T1, removedAt: null, ...over,
+})
+
+const meta = (over: Partial<DraftMeta> = {}): DraftMeta => ({
+  id: 'd1', title: 'Invented title', status: 'in_progress', dueDate: '2026-12-20', urgent: false,
+  nextDate: '2026-12-24', nextDateFrom: 'advocate', orderNote: '', paperSize: 'A4', docType: 'petition',
+  court: 'Delhi High Court', createdAt: T1, updatedAt: T1, versions: { d: 1 }, revision: 1, deleted: false, ...over,
+})
+
+describe('mergeCalendarDiary', () => {
+  it('keeps a note changed here and the next date saved in another tab', () => {
+    const base = [entry()]
+    const local = [entry({ orderNote: 'new note', updatedAt: T2 })]
+    const stored = [entry({ nextDate: '2027-01-05', updatedAt: T2 })]
+    const merged = mergeCalendarDiary(base, local, stored)
+    expect(merged).toHaveLength(1)
+    expect(merged[0]?.orderNote).toBe('new note')
+    expect(merged[0]?.nextDate).toBe('2027-01-05')
+  })
+
+  it('keeps a date changed here and a note changed in another tab', () => {
+    const merged = mergeCalendarDiary(
+      [entry()],
+      [entry({ hearingDate: '2026-12-27', updatedAt: T2 })],
+      [entry({ orderNote: 'stored note', updatedAt: T2 })],
+    )
+    expect(merged[0]?.hearingDate).toBe('2026-12-27')
+    expect(merged[0]?.orderNote).toBe('stored note')
+  })
+
+  it('lets the value changed here win when both tabs change the same field', () => {
+    const merged = mergeCalendarDiary(
+      [entry()],
+      [entry({ nextDate: '2027-02-01', updatedAt: T2 })],
+      [entry({ nextDate: '2027-01-05', updatedAt: T2 })],
+    )
+    expect(merged[0]?.nextDate).toBe('2027-02-01')
+  })
+
+  it('takes a removal here over a field stored elsewhere', () => {
+    const merged = mergeCalendarDiary(
+      [entry()],
+      [entry({ removedAt: T2, updatedAt: T2 })],
+      [entry({ nextDate: '2027-01-05', updatedAt: T2 })],
+    )
+    expect(merged[0]?.removedAt).toBe(T2)
+  })
+
+  it('takes a removal stored elsewhere over a note changed here', () => {
+    const merged = mergeCalendarDiary(
+      [entry()],
+      [entry({ orderNote: 'new note', updatedAt: T2 })],
+      [entry({ removedAt: T2, updatedAt: T2 })],
+    )
+    expect(merged[0]?.orderNote).toBe('new note')
+    expect(merged[0]?.removedAt).toBe(T2)
+  })
+
+  it('keeps an entry added here and an entry added in another tab', () => {
+    const merged = mergeCalendarDiary(
+      [entry()],
+      [entry(), entry({ id: 'e2', nextDate: '2027-01-05' })],
+      [entry(), entry({ id: 'e3', nextDate: '2027-02-05' })],
+    )
+    expect(merged.map((item) => item.id).sort()).toEqual(['e1', 'e2', 'e3'])
+  })
+
+  it('keeps a stored list as it is when nothing changed here', () => {
+    const base = [entry()]
+    const stored = [entry({ nextDate: '2027-01-05', orderNote: 'stored note', updatedAt: T2 })]
+    expect(mergeCalendarDiary(base, base, stored)).toEqual(stored)
+  })
+})
+
+describe('mergeCalendarMeta', () => {
+  it('takes the stored hand-set next date when this editor did not change it', () => {
+    const base = meta()
+    const merged = mergeCalendarMeta(base, base, meta({ nextDate: '2027-01-05', dueDate: '2026-12-29' }))
+    expect(merged.nextDate).toBe('2027-01-05')
+    expect(merged.dueDate).toBe('2026-12-29')
+  })
+
+  it('keeps the hand-set next date changed here', () => {
+    const base = meta()
+    const merged = mergeCalendarMeta(base, meta({ nextDate: '2027-02-01' }), meta({ nextDate: '2027-01-05' }))
+    expect(merged.nextDate).toBe('2027-02-01')
+  })
+})

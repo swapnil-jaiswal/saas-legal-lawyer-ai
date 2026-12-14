@@ -146,7 +146,7 @@ describe('the export gate reads the citations of the file it is about', () => {
     await tick(10);
 
     const places = () => screen.getAllByRole('region', { name: 'Before the file is written' })
-      .map((region) => within(region).getByText('Citations need work: add the missing authorities to the list, then export again.'))
+      .map((region) => within(region).getByText('Citations need work: add the missing authorities to the list and correct or remove any quotation that does not match, then export again.'))
       .map((node) => node.closest('li')?.textContent ?? '');
     expect(download()).toBeDisabled();
     expect(places().join(' ')).toContain('Case details, counsel for');
