@@ -481,7 +481,7 @@ const valuePattern = (canonical: CanonicalNumber): RegExp => {
 // A dot or a comma joins digits only; a slash, a backslash, a hash, an underscore or a hyphen joins any part of the
 // identifier; a bracket or a long dash only ends the words.
 const DIGIT_JOIN = /[.,:]/u;
-const WORD_JOIN = /[;/\\|#_-]/u;
+const WORD_JOIN = /[/\\|#_-]/u;
 const ALPHANUMERIC = /[\p{L}\p{M}\p{N}]/u;
 const DIGIT_CHAR = /[0-9]/u;
 const LETTER = /[\p{L}\p{M}]/u;
@@ -518,6 +518,8 @@ const wholeIdentifier = (target: string, start: number, end: number): boolean =>
   if (after !== '' && ALPHANUMERIC.test(after)) return false;
   if (/^\s*[/\\]\s*[0-9]/u.test(target.slice(end))) return false;
   if (/[0-9]\s*[/\\]\s*$/u.test(target.slice(0, start))) return false;
+  if (/^\s*[-–—]\s*[0-9]/u.test(target.slice(end))) return false;
+  if (/[0-9]\s*[-–—]\s*$/u.test(target.slice(0, start))) return false;
   const next = target[end + 1] ?? '';
   if (after !== '' && DIGIT_JOIN.test(after)) {
     if (next !== '' && DIGIT_CHAR.test(next)) return false;

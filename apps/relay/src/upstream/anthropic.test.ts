@@ -100,6 +100,13 @@ describe('callAnthropic outcomes', () => {
     expect(o).toMatchObject({ billing: 'usage', usage: { inputTokens: 120, outputTokens: 34 } })
   })
 
+  it('a max_tokens cut whose reading JSON cannot be read keeps its cutoff reason', async () => {
+    const { deps } = setup(textReply('{"points":[{"heading":"facts"', 'max_tokens'))
+    const o = failed(await callAnthropic(call(), deps))
+    expect(o).toMatchObject({ kind: 'bad_response', cutoff: true, billing: 'usage',
+      usage: { inputTokens: 120, outputTokens: 34 } })
+  })
+
   it('a truncated tool call is invalid but billed', async () => {
     const reply = json(200, { content: [{ type: 'tool_use', id: 't1', name: 'emit', input: {} }], stop_reason: 'max_tokens', usage })
     const { deps } = setup(reply, { outputMode: 'forced_tool' })

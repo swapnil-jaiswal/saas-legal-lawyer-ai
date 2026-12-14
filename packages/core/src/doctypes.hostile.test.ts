@@ -219,7 +219,7 @@ describe.each(ALL_DEFINITIONS.map((d) => [d.id, d] as const))('the text of a %s'
     if (sworn.length === 0) expect(item?.status).toBe('pass');
     else {
       expect(item?.status).toBe('block');
-      for (const key of sworn) expect(item?.detail).toContain(`${key}-p1`);
+      for (const key of sworn) expect(item?.detail).toContain(definition.sections.find((s) => s.key === key)?.title);
     }
   });
 

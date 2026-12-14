@@ -113,6 +113,8 @@ describe('useAuthorities: a wrong quotation behind a full stop inside another qu
     // The first row stands before its comparison has run, and the gate is shut then too: wait for the answer itself.
     await waitFor(() => expect(hook.result.current.checks.find((candidate) => candidate.occurrence.key === KEY)?.quotation)
       .toBe('differs'));
+    // The comparison can be ready before the identity of the judgment is known: the gate then still reads missing.
+    await waitFor(() => expect(hook.result.current.gate.blocking.map((entry) => entry.reason)).toContain('not_found'));
     expect(hook.result.current.gate.allowed).toBe(false);
     expect(hook.result.current.gate.blocking.map((entry) => entry.reason)).toContain('not_found');
     const decision = exportDecision(await makeMatter(), hook.result.current.gateFor('petition'));

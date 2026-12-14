@@ -97,6 +97,14 @@ export const readingResultWords: UiCatalogue = {
     en: 'These words could name a person: {words}. Hide them for this document, or send the question as it is.',
     hi: 'ये शब्द किसी व्यक्ति का नाम हो सकते हैं: {words}। इन्हें इस दस्तावेज़ में छिपाएँ, या सवाल जैसा है वैसा भेजें।',
   },
+  'reading_result.ask_visible_one': {
+    en: "Part of a party's name is still visible in your question: {word}. Tick that you have checked it before sending.",
+    hi: 'आपके सवाल में किसी पक्ष के नाम का एक हिस्सा अभी दिख रहा है: {word}। भेजने से पहले निशान लगाएँ कि आपने इसे जाँच लिया है।',
+  },
+  'reading_result.ask_visible_many': {
+    en: "Parts of a party's names are still visible in your question: {words}. Tick that you have checked them before sending.",
+    hi: 'आपके सवाल में किसी पक्ष के नामों के कुछ हिस्से अभी दिख रहे हैं: {words}। भेजने से पहले निशान लगाएँ कि आपने इन्हें जाँच लिया है।',
+  },
   'reading_result.ask_hide_send': { en: 'Hide them and send', hi: 'इन्हें छिपाकर भेजें' },
   'reading_result.ask_send': { en: 'Send it as it is', hi: 'जैसा है वैसा भेजें' },
   'reading_result.ask_cancel': { en: 'Do not send', hi: 'न भेजें' },

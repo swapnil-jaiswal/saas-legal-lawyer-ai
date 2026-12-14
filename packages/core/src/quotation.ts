@@ -221,7 +221,7 @@ export function sentenceSpanForMarker(text: string, at: number): { from: number;
 
 /** An ellipsis separates the segments of one continuous quotation. */
 // A single full stop right after the dots closes the words left out, so it belongs to the elision.
-const ELLIPSIS_PATTERN = /(?:\.\.\.|\u2026)(?:\.(?!\.))?/g
+const ELLIPSIS_AT = /(?:\.\.\.|\u2026)(?:\.(?!\.))?/y
 
 /** Straight forms of the curly characters the normalisation folds together. */
 const FOLDED: Readonly<Record<string, string>> = {
@@ -277,20 +277,85 @@ function normaliseWithOffsets(input: string): Normalised {
 /** Collapse whitespace, turn NBSP into a space, straighten curly quotes, and turn en and em dashes into '-'. */
 export const normalizeForQuote: (s: string) => string = (s) => normaliseWithOffsets(s).text
 
-/** Split a normalised quote into its ellipsis-separated segments, keeping each segment's index in the quote. */
+/** Split a normalised quote into its ellipsis-separated segments, keeping each segment's index in the quote.
+ *  An ellipsis inside [brackets] belongs to the bracketed words left out, not to the split (R6). */
 function splitSegments(quote: string): QuoteSegment[] {
   const segments: QuoteSegment[] = []
-  ELLIPSIS_PATTERN.lastIndex = 0
-  let from = 0
-  for (;;) {
-    const match = ELLIPSIS_PATTERN.exec(quote)
-    const slice = quote.slice(from, match ? match.index : quote.length)
+  const push = (end: number, from: number): void => {
+    const slice = quote.slice(from, end)
     const text = slice.trim()
     if (/[^.\s]/u.test(text)) segments.push({ text, startInQuote: from + (slice.length - slice.trimStart().length) })
-    // Without a letter or a digit nothing is quoted: dots alone are never an exact quotation.
-    if (!match) return segments.some((segment) => /[\p{L}\p{N}]/u.test(segment.text)) ? segments : []
-    from = match.index + match[0].length
   }
+  let from = 0
+  for (let i = 0; i < quote.length; i += 1) {
+    const char = quote.charAt(i)
+    if (char === '[') {
+      const close = quote.indexOf(']', i + 1)
+      if (close >= 0) { i = close; continue }
+    }
+    if (char !== '.' && char !== '\u2026') continue
+    ELLIPSIS_AT.lastIndex = i
+    const match = ELLIPSIS_AT.exec(quote)
+    if (match === null) continue
+    push(i, from)
+    i += match[0].length - 1
+    from = i + 1
+  }
+  push(quote.length, from)
+  // Without a letter or a digit nothing is quoted: dots alone are never an exact quotation.
+  return segments.some((segment) => /[\p{L}\p{N}]/u.test(segment.text)) ? segments : []
+}
+
+interface LiteralPiece {
+  text: string
+  offset: number
+  boundedStart: boolean
+  boundedEnd: boolean
+}
+
+/** Words outside [square brackets] in a segment, in order. A bracket may stand for anything. */
+function bracketPieces(segment: string): LiteralPiece[] {
+  const pieces: LiteralPiece[] = []
+  const pattern = /\[[^\]]*\]/g
+  let from = 0
+  let hit: RegExpExecArray | null
+  const parts: { text: string; at: number; afterBracket: boolean }[] = []
+  while ((hit = pattern.exec(segment)) !== null) {
+    parts.push({ text: segment.slice(from, hit.index), at: from, afterBracket: from > 0 })
+    from = hit.index + hit[0].length
+  }
+  parts.push({ text: segment.slice(from), at: from, afterBracket: from > 0 })
+  for (let i = 0; i < parts.length; i += 1) {
+    const part = parts[i] as { text: string; at: number; afterBracket: boolean }
+    const lead = part.text.length - part.text.trimStart().length
+    const text = part.text.trim()
+    if (text === '') continue
+    // R6: a piece that touches a bracket without a space needs no word boundary on that side ([N]otice, voi[d],
+    // [t]he); every other edge needs one.
+    const touchesStart = part.afterBracket && !/^\s/u.test(part.text)
+    const touchesEnd = i < parts.length - 1 && !/\s$/u.test(part.text)
+    pieces.push({
+      text,
+      offset: part.at + lead,
+      boundedStart: !touchesStart,
+      boundedEnd: !touchesEnd,
+    })
+  }
+  return pieces
+}
+
+const pieceAt = (source: string, needle: string, from: number, checkStart: boolean, checkEnd: boolean): number => {
+  if (needle.length === 0) return -1
+  let at = source.indexOf(needle, Math.max(from, 0))
+  while (at !== -1) {
+    const startOk = !checkStart || !isWordChar(needle.charAt(0))
+      || at === 0 || !isWordChar(source.charAt(at - 1))
+    const endOk = !checkEnd || !isWordChar(needle.charAt(needle.length - 1))
+      || !isWordChar(source.charAt(at + needle.length))
+    if (startOk && endOk) return at
+    at = source.indexOf(needle, at + 1)
+  }
+  return -1
 }
 
 /** Longest k such that `quote.slice(0, k)` occurs in `source` on word boundaries. Callers know the whole quote is absent. */
@@ -309,17 +374,8 @@ const insideMarks = (normalisedQuote: string): { words: string; from: number } =
   (normalisedQuote.length > 2 && normalisedQuote.startsWith('"') && normalisedQuote.endsWith('"')
     ? { words: normalisedQuote.slice(1, -1), from: 1 } : { words: normalisedQuote, from: 0 })
 
-/**
- * Exact when the normalised quote occurs in the normalised source, on word boundaries and with ellipsis segments in
- * order. Otherwise the index in the normalised quote where the longest match ends.
- */
-export const compareQuotation: (quote: string, source: string) => QuotationComparison = (quote, source) => {
-  const normalisedQuote = normalizeForQuote(quote)
-  const { words, from } = insideMarks(normalisedQuote)
-  const normalisedSource = normalizeForQuote(source)
-  if (normalisedQuote.length === 0) return { exact: false, firstDifferenceAt: 0 }
-  const segments = splitSegments(words)
-  if (segments.length === 0) return { exact: false, firstDifferenceAt: 0 }
+/** The plain comparison of the whole quotation, segment by segment, on word boundaries. */
+const plainComparison = (segments: QuoteSegment[], normalisedSource: string, from: number): QuotationComparison => {
   let cursor = 0
   for (const segment of segments) {
     const at = boundedIndex(normalisedSource, segment.text, cursor)
@@ -328,6 +384,37 @@ export const compareQuotation: (quote: string, source: string) => QuotationCompa
       return { exact: false, firstDifferenceAt: from + segment.startInQuote + matched }
     }
     cursor = at + segment.text.length
+  }
+  return { exact: true, firstDifferenceAt: null }
+}
+
+/**
+ * Exact when the normalised quote occurs in the normalised source, on word boundaries and with ellipsis segments in
+ * order. The plain comparison of the whole quotation comes first; a quotation that holds [brackets] is read with
+ * each bracket standing for anything only when the plain comparison fails, and a quotation made only of bracketed
+ * words is compared as it stands. Otherwise the index in the normalised quote where the longest match ends.
+ */
+export const compareQuotation: (quote: string, source: string) => QuotationComparison = (quote, source) => {
+  const normalisedQuote = normalizeForQuote(quote)
+  const { words, from } = insideMarks(normalisedQuote)
+  const normalisedSource = normalizeForQuote(source)
+  if (normalisedQuote.length === 0) return { exact: false, firstDifferenceAt: 0 }
+  const segments = splitSegments(words)
+  if (segments.length === 0) return { exact: false, firstDifferenceAt: 0 }
+  const plain = plainComparison(segments, normalisedSource, from)
+  if (plain.exact || !/\[[^\]]*\]/.test(words)) return plain
+  let cursor = 0
+  for (const segment of segments) {
+    const pieces = bracketPieces(segment.text)
+    if (pieces.length === 0) return plain
+    for (const piece of pieces) {
+      const at = pieceAt(normalisedSource, piece.text, cursor, piece.boundedStart, piece.boundedEnd)
+      if (at < 0) {
+        const matched = longestOccurringPrefix(piece.text, normalisedSource.slice(cursor))
+        return { exact: false, firstDifferenceAt: from + segment.startInQuote + piece.offset + matched }
+      }
+      cursor = at + piece.text.length
+    }
   }
   return { exact: true, firstDifferenceAt: null }
 }

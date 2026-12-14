@@ -30,6 +30,7 @@ import { compareWords } from './compare'
 import { draftSearchWords } from './draft_search'
 import { relayFaultWords } from './relay_faults'
 import { calendarWords } from './calendar'
+import { doctypeWords } from './doctypes'
 
 export const AREA_WORDS: Readonly<Record<string, UiCatalogue>> = {
   parties: partiesWords,
@@ -62,4 +63,5 @@ export const AREA_WORDS: Readonly<Record<string, UiCatalogue>> = {
   draft_search: draftSearchWords,
   relay_fault: relayFaultWords,
   calendar: calendarWords,
+  doctype: doctypeWords,
 }

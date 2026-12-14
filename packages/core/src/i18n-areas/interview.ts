@@ -42,6 +42,8 @@ export const interviewWords: UiCatalogue = {
   },
   'interview.no_open_questions': { en: 'No open questions', hi: 'कोई खुला प्रश्न नहीं है' },
   'interview.open_questions_label': { en: 'Open questions', hi: 'खुले प्रश्न' },
+  // The sections a grouped question is asked for, named in the section's own catalogue line and separated by commas.
+  'interview.needed_in': { en: 'Needed in: {sections}', hi: 'इन खंडों में ज़रूरी: {sections}' },
   'interview.answer': { en: 'Answer', hi: 'उत्तर' },
   'interview.save_answer': { en: 'Save answer', hi: 'उत्तर सहेजें' },
   'interview.dismiss': { en: 'Dismiss', hi: 'खारिज करें' },

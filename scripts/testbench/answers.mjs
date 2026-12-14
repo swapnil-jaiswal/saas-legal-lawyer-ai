@@ -197,8 +197,8 @@ const differingQuote = (passage) => {
 
 // The form the relay's reading prompt really sends (apps/relay/src/routes/reading.ts): each page or paragraph is
 // "Page n:\n" or "Para n:\n" followed by its text, blocks joined by a blank line, and only a follow-up adds
-// "\n\nQuestion: " after the last block. The borders are read from that form and the numbers run upwards, so a
-// printed line inside a page is words of the page and not a border.
+// "\n\nQuestion: " after the last block. A page that was not read is left out, so the borders rise but may skip
+// a number, and a line inside a page is joined with one newline, so it is words of the page and not a border.
 const questionMarker = '\n\nQuestion: '
 const readingBody = (text, followup) => {
   const whole = String(text)
@@ -220,9 +220,13 @@ const readingPages = (text, limit) => {
     found.push({ index: match.index, start: match.index + match[0].length,
       kind: match[1] === 'Page' ? 'page' : 'para', n: Number(match[2]) })
   }
-  // The pages that were sent rise by one from the first one in the request. A printed "Page 19:" after an empty line
-  // on the last page is words of that page and not a border. A second border with the same number replaces the first,
-  // preferring a later border when a printed line before the real page shares its number.
+  // A page that was not read (a scanned page) is left out of the request, so the page numbers of the blocks that
+  // were sent can skip while they still rise. The border is the relay's own block boundary: a "Page n:" or "Para
+  // n:" line at the start of the text or right after the blank line between two blocks. Lines inside a page are
+  // joined with one newline, so a printed page number is words of the page and not a border. A second border with
+  // the same number replaces the first, preferring a later border when a printed line before the real page shares
+  // its number. A border that falls below the one before it is not a later page: if it is above the page before
+  // that one, it overtakes the jumped border, which was a printed line.
   const kept = []
   const cap = Number.isInteger(limit) && limit >= 0 ? limit : Number.POSITIVE_INFINITY
   for (const block of found) {
@@ -235,7 +239,12 @@ const readingPages = (text, limit) => {
       if (kept.length <= cap) kept[kept.length - 1] = block
       continue
     }
-    if (block.n === last.n + 1 && kept.length < cap) kept.push(block)
+    if (block.n > last.n) {
+      if (kept.length < cap) kept.push(block)
+      continue
+    }
+    const before = kept.length >= 2 ? kept[kept.length - 2] : null
+    if (before !== null && block.n > before.n) kept[kept.length - 1] = block
   }
   return kept.map((block, index) => {
     const end = index + 1 < kept.length ? kept[index + 1].index : body.length

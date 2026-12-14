@@ -7,9 +7,19 @@ import type { TrackerRow } from '@arzi/core/signaturesNext';
 import type { TrackerTableProps } from '../../contractNext';
 import { definitionFor } from '@arzi/core/buildDocument';
 import type { DocTypeId } from '@arzi/core/doctype';
+import './TrackerTable.css';
 
-/** The words for a document type: its definition's title, or the id itself when this build knows no such type. */
-export const docTypeTitle = (docType: DocTypeId): string => definitionFor(docType)?.title ?? docType;
+/**
+ * The words for a document type on the screen: the catalogue's word for a type this build knows, else its
+ * definition's title, else the id itself. The stored id and the printed title never change with the language.
+ */
+export const docTypeTitle = (docType: DocTypeId, t?: TrackerTableProps['t']): string => {
+  const definition = definitionFor(docType);
+  if (definition === null) return docType;
+  const key = `doctype.title.${docType}`;
+  const word = t === undefined ? key : t(key);
+  return word === key ? definition.title : word;
+};
 
 const wrapperStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', overflowX: 'auto' };
 
@@ -75,13 +85,16 @@ const columns = (t: TrackerTableProps['t']): { key: string; label: string }[] =>
 export const TrackerTable = ({ t, rows, today, onOpen }: TrackerTableProps) => {
   if (rows.length === 0) return <p style={emptyStyle}>{t('tracker.no_drafts')}</p>;
 
+  const labels = columns(t);
+  const labelOf = (key: string): string => labels.find((column) => column.key === key)?.label ?? '';
+
   return (
     // Focusable, so a keyboard can scroll the columns that do not fit on a phone.
-    <div style={wrapperStyle} role="region" aria-label={t('nav.drafts')} tabIndex={0}>
-      <table style={tableStyle}>
+    <div className="tracker-table-wrap" style={wrapperStyle} role="region" aria-label={t('nav.drafts')} tabIndex={0}>
+      <table className="tracker-table" style={tableStyle}>
         <thead>
           <tr>
-            {columns(t).map((column) => (
+            {labels.map((column) => (
               <th key={column.key} scope="col" style={headStyle}>
                 {column.label}
               </th>
@@ -91,21 +104,21 @@ export const TrackerTable = ({ t, rows, today, onOpen }: TrackerTableProps) => {
         <tbody>
           {rows.map((row) => (
             <tr key={row.meta.id}>
-              <td style={cellStyle}>
-                <button type="button" style={titleButtonStyle} onClick={() => onOpen(row.meta.id)}>
+              <td style={cellStyle} data-label={labelOf('title')}>
+                <button type="button" className="tracker-title-button" style={titleButtonStyle} onClick={() => onOpen(row.meta.id)}>
                   {row.meta.title}
                 </button>
                 {row.meta.urgent ? <span style={badgeStyle}>{t('tracker.urgent')}</span> : null}
               </td>
-              <td style={cellStyle}>{docTypeTitle(row.docType)}</td>
-              <td style={cellStyle}>{row.court ?? ''}</td>
-              <td style={cellStyle}>{t(`status.${row.meta.status}`)}</td>
-              <td style={dueCellStyle(row, today)}>
+              <td style={cellStyle} data-label={labelOf('doc_type')}>{docTypeTitle(row.docType, t)}</td>
+              <td style={cellStyle} data-label={labelOf('court')}>{row.court ?? ''}</td>
+              <td style={cellStyle} data-label={labelOf('status')}>{t(`status.${row.meta.status}`)}</td>
+              <td style={dueCellStyle(row, today)} data-label={labelOf('due')}>
                 {row.due ?? ''}
                 {row.overdue ? <span style={badgeStyle}>{t('tracker.overdue')}</span> : null}
               </td>
-              <td style={cellStyle}>{row.meta.nextDate ?? ''}</td>
-              <td style={cellStyle}>{row.meta.orderNote}</td>
+              <td style={cellStyle} data-label={labelOf('next_date')}>{row.meta.nextDate ?? ''}</td>
+              <td style={cellStyle} data-label={labelOf('order_note')}>{row.meta.orderNote}</td>
             </tr>
           ))}
         </tbody>

@@ -21,7 +21,87 @@ export interface ParagraphSnapshot {
   text: string;
   editedBy: Paragraph['editedBy'];
   editedAt: Paragraph['editedAt'];
+  /** The new parts a split made, in order. Undo removes them so the one paragraph comes back. */
+  added?: { id: string; text: string }[];
 }
+
+/** One part of an edited paragraph: the first keeps the paragraph's id, a later part gets a new one. */
+export interface ParagraphEditPart {
+  id: string;
+  text: string;
+}
+
+// A blank line separates paragraphs. Any run of blank lines (lines holding only spaces or tabs count as blank) is one
+// break; empty parts are dropped. A single line break stays inside the part as a line break.
+const splitParagraphText = (text: string): string[] => {
+  const trimmed = text.trim();
+  if (trimmed === '') return [];
+  const parts: string[] = [];
+  let lines: string[] = [];
+  const flush = (): void => {
+    if (lines.length === 0) return;
+    const part = lines.join('\n').trim();
+    if (part !== '') parts.push(part);
+    lines = [];
+  };
+  for (const line of trimmed.split(/\r?\n/)) {
+    if (line.trim() === '') flush();
+    else lines.push(line);
+  }
+  flush();
+  return parts;
+};
+
+// A short, stable fingerprint of the part's words, so a new part's id is the same whenever the same words are typed
+// into the same paragraph. Pure: no clock and no random source.
+const partFingerprint = (text: string): string => {
+  let hash = 2166136261;
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(36);
+};
+
+const newPartId = (paragraphId: string, index: number, text: string): string =>
+  `${paragraphId}-part-${String(index + 1)}-${partFingerprint(text)}`;
+
+// Every paragraph id already in the matter, in any section and any revision. A split's new part takes an id none
+// of them holds, also when the same words are split from the same paragraph a second time.
+const takenParagraphIds = (m: MatterBodyV1): Set<string> => {
+  const ids = new Set<string>();
+  for (const draft of Object.values(m.sections)) {
+    if (draft === undefined) continue;
+    for (const revision of draft.revisions) {
+      for (const paragraph of revision.paragraphs) ids.add(paragraph.id);
+    }
+  }
+  return ids;
+};
+
+const allocatePartId = (base: string, taken: Set<string>): string => {
+  let id = base;
+  let copy = 1;
+  while (taken.has(id)) {
+    copy += 1;
+    id = `${base}-${String(copy)}`;
+  }
+  taken.add(id);
+  return id;
+};
+
+/**
+ * The paragraphs one edit makes: one part per run of non-blank lines. The first keeps the paragraph's id; each later
+ * part gets a new id. When `taken` holds the ids already in the matter, a new id avoids every one of them.
+ */
+export const splitEditedParagraph = (paragraphId: string, text: string, taken?: Set<string>): ParagraphEditPart[] =>
+  splitParagraphText(text).map((partText, index) => {
+    const base = index === 0 ? paragraphId : newPartId(paragraphId, index, partText);
+    return {
+      id: index === 0 || taken === undefined ? base : allocatePartId(base, taken),
+      text: partText,
+    };
+  });
 
 /** Why an edit was not written. Each one is a plain situation the screen says in words. */
 export type ParagraphEditRefusal = 'no_section' | 'no_paragraph' | 'empty_text' | 'unchanged';
@@ -46,7 +126,9 @@ export const snapshotOf = (paragraph: Paragraph): ParagraphSnapshot =>
 const revisionOf = (draft: SectionDraft | undefined): SectionDraft['revisions'][number] | null => revisionInForce(draft);
 
 /**
- * Replaces the words of one paragraph in the revision in force.
+ * Replaces the words of one paragraph in the revision in force. A blank line in the typed text makes a new paragraph
+ * for each part: the first part keeps the paragraph's id, its fact links and its basis; each later part is a new
+ * paragraph, with a new id and no basis until the advocate states one. A single line break stays a line break.
  *
  * Refused: a section with no draft, a paragraph that is not in that revision (an older text is never edited in
  * place: the advocate chooses it first, as before), blank words, and words that are already stored. A refusal
@@ -62,8 +144,34 @@ export const editParagraph = (m: MatterBodyV1, input: ParagraphEditInput): Parag
   const text = input.text.trim();
   if (text === '') return { ok: false, refused: 'empty_text' };
   if (text === paragraph.text) return { ok: false, refused: 'unchanged' };
-  const edited: Paragraph = { ...paragraph, text, editedBy: 'advocate', editedAt: input.at };
-  return { ok: true, matter: withParagraph(m, draft, revision.rev, edited), before: snapshotOf(paragraph) };
+  const parts = splitEditedParagraph(paragraph.id, input.text, takenParagraphIds(m));
+  if (parts.length === 0) return { ok: false, refused: 'empty_text' };
+  const first = parts[0];
+  if (first === undefined) return { ok: false, refused: 'empty_text' };
+  if (parts.length === 1) {
+    const edited: Paragraph = { ...paragraph, text, editedBy: 'advocate', editedAt: input.at };
+    return {
+      ok: true,
+      matter: withParagraphs(m, draft, revision.rev,
+        (paragraphs) => paragraphs.map((candidate) => candidate.id === paragraph.id ? edited : candidate)),
+      before: snapshotOf(paragraph),
+    };
+  }
+  const later = parts.slice(1);
+  const made = later.map((part): Paragraph => ({
+    id: part.id, text: part.text, factIds: [], basis: null, editedBy: 'advocate', editedAt: input.at,
+  }));
+  const kept: Paragraph = { ...paragraph, text: first.text, editedBy: 'advocate', editedAt: input.at };
+  const before: ParagraphSnapshot = {
+    ...snapshotOf(paragraph),
+    added: later.map((part) => ({ id: part.id, text: part.text })),
+  };
+  return {
+    ok: true,
+    matter: withParagraphs(m, draft, revision.rev,
+      (paragraphs) => paragraphs.flatMap((candidate) => candidate.id === paragraph.id ? [kept, ...made] : [candidate])),
+    before,
+  };
 };
 
 /**
@@ -88,7 +196,12 @@ export const undoEdit = (m: MatterBodyV1, sectionId: SectionId, paragraphId: str
     if (before.editedAt !== undefined) restored.editedAt = before.editedAt;
     else delete restored.editedAt;
   }
-  return withParagraph(m, draft, revision.rev, restored);
+  // A split made new parts after this one. Undo removes them (while they still hold the words the split gave them)
+  // and puts the one paragraph back as it was.
+  const addedText = new Map((before.added ?? []).map((part) => [part.id, part.text]));
+  return withParagraphs(m, draft, revision.rev, (paragraphs) => paragraphs
+    .filter((candidate) => candidate.id === paragraphId || addedText.get(candidate.id) !== candidate.text)
+    .map((candidate) => candidate.id === paragraphId ? restored : candidate));
 };
 
 /**
@@ -104,8 +217,9 @@ export const hasAdvocateEdits = (m: MatterBodyV1, sectionId: SectionId): boolean
 export const paragraphsEditedByAdvocate = (paragraphs: readonly Paragraph[]): boolean =>
   paragraphs.some((paragraph) => paragraph.editedBy === 'advocate');
 
-/** The paragraphs of a revision with one replaced, and the section left unapproved by the change. */
-const withParagraph = (m: MatterBodyV1, draft: SectionDraft, rev: number, paragraph: Paragraph): MatterBodyV1 => ({
+/** The paragraphs of a revision as a change leaves them, and the section left unapproved by the change. */
+const withParagraphs = (m: MatterBodyV1, draft: SectionDraft, rev: number,
+  edit: (paragraphs: Paragraph[]) => Paragraph[]): MatterBodyV1 => ({
   ...m,
   sections: {
     ...m.sections,
@@ -116,7 +230,7 @@ const withParagraph = (m: MatterBodyV1, draft: SectionDraft, rev: number, paragr
       staleBecause: null,
       revisions: draft.revisions.map((revision) => revision.rev !== rev ? revision : {
         ...revision,
-        paragraphs: revision.paragraphs.map((candidate) => candidate.id === paragraph.id ? paragraph : candidate),
+        paragraphs: edit(revision.paragraphs),
       }),
     },
   },

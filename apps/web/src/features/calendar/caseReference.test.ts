@@ -98,8 +98,47 @@ describe('safeCourtName', () => {
     ['क्विलफेदर उच्च न्यायालय', null],
     ['न्यायालय ज़ोरवन', null],
     ['सत्र न्यायालय, ज़ोरवन', 'सत्र न्यायालय'],
+    ['Delhi High Court, West', 'Delhi High Court'],
+    ['Delhi High Court, Lucknow Bench', 'Delhi High Court'],
+    ['District Court, West', 'District Court'],
+    ['Allahabad High Court — Lucknow Bench', 'Allahabad High Court — Lucknow Bench'],
+    ['Allahabad High Court, Lucknow Bench', 'Allahabad High Court, Lucknow Bench'],
+    ['High Court, West', null],
+    ['West High Court', null],
+    ['Delhi West High Court', null],
+    ['North Delhi District Court', null],
   ])('keeps only a court form built from known words in %s', (raw, kept) => {
     expect(safeCourtName(raw)).toBe(kept)
+  })
+
+  it('never shows a word of a registered party name, even one the court word list allows', () => {
+    expect(safeCourtName('Delhi High Court — West', { partyNames: ['Zorvan West'] })).toBe('Delhi High Court')
+    expect(safeCourtName('Delhi High Court — West')).toBe('Delhi High Court')
+    expect(safeCourtName('West High Court', { partyNames: ['Zorvan West'] })).toBeNull()
+    expect(safeCourtName('Delhi West High Court', { partyNames: ['Zorvan West'] })).toBeNull()
+    expect(safeCourtName('Delhi West High Court')).toBeNull()
+    expect(safeCourtName('Delhi High Court', { partyNames: ['Meera Delhi'] })).toBeNull()
+    expect(safeCourtName('West')).toBeNull()
+  })
+
+  it('shows the tribunals, High Courts and district courts an advocate writes', () => {
+    for (const court of [
+      'NCLT, New Delhi',
+      'NCLT New Delhi',
+      'NCLAT, New Delhi',
+      'ITAT, Delhi',
+      'DRT, Delhi',
+      'CAT, Allahabad',
+      'MACT, Delhi',
+      'National Green Tribunal',
+      'Securities Appellate Tribunal',
+      'Delhi District Court',
+      'District Court, Delhi',
+      'High Court of Delhi',
+      'District and Sessions Court, Gurugram',
+    ]) {
+      expect(safeCourtName(court), court).toBe(court)
+    }
   })
 
   it('drops a court string that carries a cause title or a party name', () => {

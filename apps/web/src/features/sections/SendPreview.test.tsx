@@ -132,4 +132,13 @@ describe('SendPreview', () => {
       .not.toContain('btn-primary');
     expect((screen.getByRole('button', { name: 'Confirm and send' }) as HTMLElement).className).toContain('btn-primary');
   });
+
+  it('warns about the end of a hidden landline when the real map is handed in', () => {
+    const maskMap = { entries: [{ original: '05222345678', token: '[[PARTY_2]]', hidden: true as const }] };
+    const body = JSON.stringify({ task: 'draft_section', maskedText: 'The line was 345678.' });
+    setup({ json: body, maskMap });
+    expect(screen.getByRole('list', { name: 'Warnings' }).textContent)
+      .toContain('Phone number: It is not masked.');
+    expect(screen.getByRole('list', { name: 'Warnings' }).textContent).not.toContain('345678');
+  });
 });

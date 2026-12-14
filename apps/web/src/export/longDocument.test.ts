@@ -88,7 +88,6 @@ const sections = (): MatterBodyV1['sections'] => {
   const plan: [SectionId, number, number][] = [['synopsis', 5, 300], ['facts', 40, 900], ['grounds', 60, 600],
     ['prayer', 6, 400], ['affidavit', 6, 900], ['verification', 3, 300], ['stay_application', 10, 900],
     ['stay_affidavit', 5, 900]];
-  const sworn: SectionId[] = ['affidavit', 'verification', 'stay_affidavit'];
   const out: Partial<Record<SectionId, SectionDraft>> = {};
   let at = 0;
   for (const [id, count, size] of plan) {
@@ -101,7 +100,7 @@ const sections = (): MatterBodyV1['sections'] => {
       // One paragraph carries the characters XML reserves, so the writer has to escape them.
       const specials = id === 'synopsis' && i === 0 ? ' The schedule reads a < b & c > d, entitled "Zq" and \'Zq\'.' : '';
       paragraphs.push({ id: `${CODE[id]}-${i + 1}`, text: `${paragraphText(length, at)}${reference}${marker}${specials}`,
-        factIds: [`f-${((at - 1) % 300) + 1}`], basis: (sworn.includes(id) ? 'records' : null) as Basis | null });
+        factIds: [`f-${((at - 1) % 300) + 1}`], basis: 'records' as Basis | null });
     }
     out[id] = revision(id, paragraphs);
   }

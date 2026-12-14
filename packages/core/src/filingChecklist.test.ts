@@ -218,7 +218,7 @@ describe('a tick never blocks a download', () => {
       revision: 3 } as CourtTemplateV1
     const sections = {
       synopsis: sec('synopsis', [['sy1', 'Invented synopsis.']]),
-      facts: sec('facts', [['p1', 'Invented fact.']]),
+      facts: sec('facts', [['p1', 'Invented fact.']], 'records'),
       grounds: sec('grounds', [['g1', 'Invented ground.']]),
       prayer: sec('prayer', [['pr1', 'Invented prayer.']]),
       affidavit: sec('affidavit', [['a1', 'Invented affidavit.']], 'personal_knowledge'),

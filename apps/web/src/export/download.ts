@@ -23,10 +23,15 @@ const fit = (s: string, room: number): string => (room > 0 ? s.slice(0, room).re
 
 export const exportFileName: ExportFileNameFn = (title, document, date) => {
   const day = safe(date);
+  const kind = document === 'stay' ? 'stay-application' : '';
+  const named = safe(title);
+  // A petition and the stay application of one case carry the same title, so the stay file always says what it is
+  // before the date. A title that already ends in 'stay application' repeats the words rather than colliding with
+  // the petition's own file name, which carries the same title without the suffix.
+  const mark = kind === '' ? '' : `-${kind}`;
   const room = MAX_BEFORE_SUFFIX - (day.length + 1);
-  const fallback = safe(`${FALLBACK}-${document}`);
-  const base = fit(safe(title), room) || fit(fallback, room) || FALLBACK;
-  return `${base}${day ? `-${day}` : ''}${SUFFIX}`;
+  const base = fit(named, room - mark.length) || fit(safe(FALLBACK), room - mark.length) || FALLBACK;
+  return `${base}${mark}${day ? `-${day}` : ''}${SUFFIX}`;
 };
 
 // A block is built, one click hands the bytes to the browser, and the object URL is revoked whatever the click does,

@@ -302,21 +302,37 @@ describe('the reading answers', () => {
     expect(tricky[1]?.text).toContain(point?.quote ?? '')
   })
 
-  it('does not take a printed Page 19 after an empty line on the last page for a page', () => {
+  it('keeps readable pages that are not consecutive when a scanned page sits between them', () => {
+    // Page 2 has no readable text, so the relay sends page 1 and page 3 as blocks.
+    const withScanned = [
+      { kind: 'Page' as const, n: 1, text: 'The application was filed.' },
+      { kind: 'Page' as const, n: 3, text: 'The notice was served.' },
+    ]
+    const points = pointsOf(modelAnswer(readingCall('reading_summary', pagesText(withScanned))))
+    expect(points.map((point) => point.page)).toEqual([1, 3])
+    expect(points.find((point) => point.page === 3)?.quote).toBe('The notice was served.')
+    expect(points.some((point) => point.page === 2)).toBe(false)
+    // A follow-up also reads the page after the scanned one.
+    const [answer] = pointsOf(modelAnswer(readingCall('reading_followup',
+      `${pagesText(withScanned)}\n\nQuestion: When was the notice served?`)))
+    expect(answer?.page).toBe(3)
+    expect(answer?.quote).toBe('The notice was served.')
+  })
+
+  it('does not take a printed page number that falls back for a later page', () => {
     const pagesWithTail = [
       { kind: 'Page' as const, n: 1, text: 'The opening words.' },
-      { kind: 'Page' as const, n: 2, text: 'The closing words.\n\nPage 19:\nInvented printed words.' },
+      { kind: 'Page' as const, n: 2, text: 'The closing words.\n\nPage 1:\nInvented printed words.' },
     ]
     const points = pointsOf(modelAnswer(readingCall('reading_summary', pagesText(pagesWithTail))))
     expect(points.map((point) => point.page)).toEqual([1, 2])
-    expect(points.some((point) => point.page === 19)).toBe(false)
     expect(pagesWithTail[1]?.text).toContain(points.find((point) => point.page === 2)?.quote ?? '')
   })
 
-  it('keeps the page after a printed number that rises past the next page out of a follow-up', () => {
+  it('keeps the page after a printed number that falls back out of a follow-up', () => {
     const pagesWithTail = [
       { kind: 'Page' as const, n: 1, text: 'The opening words.' },
-      { kind: 'Page' as const, n: 2, text: 'The notice was served.\n\nPage 7:\nInvented printed words.' },
+      { kind: 'Page' as const, n: 2, text: 'The notice was served.\n\nPage 1:\nInvented printed words.' },
     ]
     const reply = modelAnswer(readingCall('reading_followup',
       `${pagesText(pagesWithTail)}\n\nQuestion: When was the notice served?`))
@@ -325,17 +341,15 @@ describe('the reading answers', () => {
     expect(point?.quote).toContain('notice was served')
     const summary = pointsOf(modelAnswer(readingCall('reading_summary', pagesText(pagesWithTail))))
     expect(summary.map((entry) => entry.page)).toEqual([1, 2])
-    expect(summary.some((entry) => entry.page === 7)).toBe(false)
   })
 
-  it('keeps a printed Para 5 after an empty line on the last paragraph out of the list', () => {
+  it('keeps a printed Para that falls back out of the list', () => {
     const parasWithTail = [
       { kind: 'Para' as const, n: 1, text: 'First paragraph words.' },
-      { kind: 'Para' as const, n: 2, text: 'Second paragraph words.\n\nPara 5:\nInvented printed words.' },
+      { kind: 'Para' as const, n: 2, text: 'Second paragraph words.\n\nPara 1:\nInvented printed words.' },
     ]
     const points = pointsOf(modelAnswer(readingCall('reading_summary', pagesText(parasWithTail))))
     expect(points.map((point) => point.para)).toEqual([1, 2])
-    expect(points.some((point) => point.para === 5)).toBe(false)
   })
 
   it('accepts at most as many pages as the request names when it names them', () => {

@@ -343,11 +343,10 @@ describe('compareQuotation: dots inside a quotation', () => {
 })
 
 describe('compareQuotation: words inserted or left out in brackets', () => {
-  it('reports an inserted bracketed word as a difference, at the bracket', () => {
+  it('accepts an inserted bracketed word: the words outside the brackets match in order', () => {
     const quote = 'the officer recorded that the respondent [the buyer] had failed'
     const result = compareQuotation(quote, PASSAGE)
-    expect(result.exact).toBe(false)
-    expect(result.firstDifferenceAt).toBe(quote.indexOf('['))
+    expect(result).toEqual({ exact: true, firstDifferenceAt: null })
   })
 
   it('reports a bracketed word of the source dropped from the quotation as a difference', () => {

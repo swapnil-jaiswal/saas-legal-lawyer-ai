@@ -4,12 +4,15 @@
 // Every word comes from the catalogue (packages/core/src/i18n-areas/citations.ts) in the interface
 // language; the proposition, the passage, the reason from the caller and the sent body are data and
 // are shown exactly as they arrive.
-import { useId } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { CitationCheckPanelProps } from '../../contract';
 import type { SupportControls, SupportPreview } from './supportControls';
 import { SelfCheckBadge } from './SelfCheckBadge';
 import type { SelfCheckControls } from './SelfCheckBadge';
+import { CheckedTick } from '../matter/CheckedTick';
+import { heldTicket } from '../../app/useAuthorities';
+import { warningKeys } from '../matter/MaskPreview';
 import { showInLang, useT, useUiLang } from '../../i18n/language';
 import { IkCreditMark } from './IkNotice';
 import { definiteFinding, checkCitationOf, differingDetailsOf, quotationDoubtOf } from '@arzi/core/checks';
@@ -27,8 +30,8 @@ const listStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, max
 // The words for a quotation that belongs to no single source of its sentence. They are here in both languages because
 // this screen carries this doubt of its own; the catalogue keeps the words of the four fixed checks.
 const QUOTATION_DOUBT: Readonly<Record<'en' | 'hi', string>> = {
-  en: 'The app cannot tell which source a quotation in this paragraph comes from, so confirm this citation yourself.',
-  hi: 'ऐप नहीं बता सकता कि इस अनुच्छेद का कोई उद्धरण किस स्रोत से है, इसलिए इस हवाले की पुष्टि स्वयं करें।',
+  en: 'The app cannot check a quotation in this paragraph for certain. Compare it with the judgment and confirm this citation yourself.',
+  hi: 'ऐप इस अनुच्छेद के किसी उद्धरण की पक्की जाँच नहीं कर सकता। उसे निर्णय से मिलाएँ और इस हवाले की पुष्टि स्वयं करें।',
 };
 
 const QUOTATION_OVERALL: Readonly<Record<'en' | 'hi', string>> = {
@@ -221,6 +224,10 @@ const unlistedKey = (count: number): string => (count === 0
   ? 'citations.unlisted.none'
   : count === 1 ? 'citations.unlisted.one' : 'citations.unlisted.many');
 
+type CheckPanelProps = Omit<CitationCheckPanelProps, 'onRecheck'> & {
+  onRecheck(key: string, confirmed?: string): void;
+} & SupportControls & { selfCheck?: SelfCheckControls };
+
 export const CitationCheckPanel = ({
   checks,
   status,
@@ -234,12 +241,52 @@ export const CitationCheckPanel = ({
   onCheckSupport,
   onCheckAll,
   supportPreview,
+  supportHold,
+  supportSkipped,
   supportBusy,
   selfCheck,
-}: CitationCheckPanelProps & SupportControls & { selfCheck?: SelfCheckControls }) => {
+}: CheckPanelProps) => {
   const t: T = useT();
   const lang = useUiLang();
   const tableCaptionId = useId();
+  // A tick belongs to the exact proposition it was given on: changing the text leaves the old string behind and the
+  // tick is no longer current.
+  const [tickedSupport, setTickedSupport] = useState<Record<string, string>>({});
+  const tickets = useMemo(() => {
+    const map = new Map<string, string | null>();
+    for (const check of checks) {
+      const key = check.occurrence.key;
+      const held = supportHold?.(key) ?? null;
+      const passage = passageText(key);
+      map.set(key, held === null ? null : heldTicket(held, [check.proposition, passage ?? '']));
+    }
+    return map;
+  }, [checks, supportHold, passageText]);
+  // A saved tick that a changed text or warning took away never comes back when the old text returns.
+  const lastTickets = useRef<Map<string, string | null>>(new Map());
+  useEffect(() => {
+    const changed: string[] = [];
+    for (const key of lastTickets.current.keys()) {
+      if (!tickets.has(key)) changed.push(key);
+    }
+    for (const [key, ticket] of tickets) {
+      if (lastTickets.current.has(key) && lastTickets.current.get(key) !== ticket) changed.push(key);
+    }
+    lastTickets.current = tickets;
+    if (changed.length === 0) return;
+    setTickedSupport((previous) => {
+      if (!changed.some((key) => (previous[key] ?? '') !== '')) return previous;
+      const next = { ...previous };
+      for (const key of changed) next[key] = '';
+      return next;
+    });
+  }, [tickets]);
+  const citationName = (key: string): string => {
+    const row = checks.find((candidate) => candidate.occurrence.key === key);
+    if (row === undefined) return key;
+    const citation = checkCitationOf(row).trim();
+    return citation !== '' ? citation : row.proposition;
+  };
 
   return (
     <div style={{ maxWidth: '100%' }}>
@@ -251,6 +298,14 @@ export const CitationCheckPanel = ({
             {t('citations.check_all')}
           </button>
         </div>
+      ) : null}
+      {supportSkipped !== undefined && supportSkipped.length > 0 ? (
+        <p role="status" style={hintStyle}>
+          {t(supportSkipped.length === 1 ? 'citations.support.skipped_one' : 'citations.support.skipped_many', {
+            count: supportSkipped.length,
+            citations: supportSkipped.map(citationName).join(', '),
+          })}
+        </p>
       ) : null}
 
       {checks.length === 0 ? (
@@ -270,6 +325,16 @@ export const CitationCheckPanel = ({
             const doubt = quotationDoubtOf(check);
             const lookupFailed =
               check.identity === 'lookup_failed' || check.passageStatus === 'lookup_failed';
+            const held = supportHold?.(key) ?? null;
+            const ticket = tickets.get(key) ?? null;
+            const ticked = ticket !== null && tickedSupport[key] === ticket;
+            const checkedState = {
+              needed: held !== null,
+              checked: ticked,
+              waits: held !== null && !ticked,
+              set: (next: boolean) => setTickedSupport((previous) =>
+                ({ ...previous, [key]: next && ticket !== null ? ticket : '' })),
+            };
             const details = differingDetailsOf(check);
             const citation = checkCitationOf(check);
             const overall = check.quotation === 'differs' && check.identity === 'found'
@@ -399,6 +464,21 @@ export const CitationCheckPanel = ({
                   <p style={hintStyle}>{t('citations.hint.unlocatable')}</p>
                 ) : null}
 
+                {held !== null ? (
+                  <div>
+                    {held.names.length > 0 ? (
+                      <p style={hintStyle}>
+                        {t(held.names.length === 1 ? 'citations.support.held_name_one' : 'citations.support.held_name_many',
+                          { word: held.names[0] ?? '', words: held.names.join(', ') })}
+                      </p>
+                    ) : null}
+                    {held.numbers.map((kind) => (
+                      <p key={kind} style={hintStyle}>{t(warningKeys[kind])}</p>
+                    ))}
+                    <CheckedTick state={checkedState} t={t} disabled={supportBusy === true} />
+                  </div>
+                ) : null}
+
                 <div style={buttonRowStyle}>
                   {state === 'current' && !finding ? null : (
                     <button
@@ -411,15 +491,29 @@ export const CitationCheckPanel = ({
                   )}
                   {finding ? <span style={hintStyle}>{t('citations.hint.confirm_blocked')}</span> : null}
                   {lookupFailed ? (
-                    <button type="button" onClick={() => onRecheck(key)} disabled={busy || supportBusy === true}>
+                    <button type="button" onClick={() => {
+                      if (held !== null) {
+                        if (!ticked || ticket === null) return;
+                        onRecheck(key, ticket);
+                        return;
+                      }
+                      onRecheck(key);
+                    }} disabled={busy || supportBusy === true || checkedState.waits}>
                       {t('citations.recheck')}
                     </button>
                   ) : null}
                   {onCheckSupport !== undefined ? (
                     <button
                       type="button"
-                      onClick={() => onCheckSupport(key)}
-                      disabled={busy || !locatable || supportBusy === true}
+                      onClick={() => {
+                        if (held !== null) {
+                          if (!ticked || ticket === null) return;
+                          onCheckSupport(key, ticket);
+                          return;
+                        }
+                        onCheckSupport(key);
+                      }}
+                      disabled={busy || !locatable || supportBusy === true || checkedState.waits}
                     >
                       {t('citations.check_support')}
                     </button>

@@ -10,6 +10,7 @@
 // file (pagesPerDocument, followUpWarnRemaining) come from /v1/me, never from a guess.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { MaskMap } from '@arzi/core/masking'
+import { compareForm, previewMask, visibleNameParts } from '@arzi/core/masking'
 import { maskDocument, maskQuestion, questionMap, surnameWords } from '@arzi/core/reading/docMask'
 import { DEFAULT_PAGES_PER_DOCUMENT, MAX_DOCUMENT_BYTES } from '@arzi/core/reading/contract'
 import { DOCUMENT_USED_UP } from '@arzi/core/reading/docUsedUp'
@@ -27,6 +28,7 @@ import { readDocumentFile } from '../reading/pdfRead'
 import type { ReadDocumentFile } from '../contractReading'
 import { createRelayClient } from '../lib/relayClient'
 import { askFlow } from '../features/reading/askFlow'
+import type { AskChoice, AskDecision } from '../features/reading/askFlow'
 // N5: a refused reading is told from its code, in the advocate's words, in both languages.
 import { isKnownFaultCode, relayFault } from '@arzi/core/relayFaults'
 import type { RelayFault } from '@arzi/core/relayFaults'
@@ -40,6 +42,13 @@ const RUN_DOCUMENT_USED_UP = 'reading.run_document_used_up'
 const RUN_NO_DOCUMENT = 'reading.run_no_document'
 const RUN_UNMASKED = 'reading.run_unmasked'
 const RUN_MONTH_USED_UP = 'reading.month_used_up_plain'
+// The workspace's own words for a register moved elsewhere while the text was waiting; the same sentence the model
+// and lookup senders show when their check refuses.
+const RUN_REGISTER_MOVED = 'workspace.msg.register_moved'
+
+/** True when the stored register held a name the text was not masked with, so the post was refused here. */
+const registerMovedNow = (outcome: Extract<RunReadingOutcome, { ok: false }>): boolean =>
+  outcome.stage === 'refused' && outcome.code === 'unmasked_name'
 
 /** The month's summaries and reviews, as the relay gave them with /v1/me. */
 export interface ReadingMonthState {
@@ -54,11 +63,16 @@ export interface ReadingSharedState {
   summaryReview: UsageCounter | null
   failed: boolean
   sentQuestions: Readonly<Record<string, string>>
+  /** Bumped when Try again asks the panel to show a new preview instead of sending. */
+  repreview: number
   /** Bumped when one reading's word was replaced, so a test can reset the whole shared state. */
   revision: number
+  /** The failed run's document, which may be tried again on the last unit of the month; null when none failed. */
+  retryDoc: ReadDocument | null
 }
 
-const EMPTY_SHARED: ReadingSharedState = { month: null, summaryReview: null, failed: false, sentQuestions: {}, revision: 0 }
+const EMPTY_SHARED: ReadingSharedState = { month: null, summaryReview: null, failed: false, sentQuestions: {},
+  repreview: 0, revision: 0, retryDoc: null }
 let sharedState: ReadingSharedState = EMPTY_SHARED
 const sharedListeners = new Set<() => void>()
 
@@ -99,10 +113,13 @@ export interface UseReadingOptions {
   fetchImpl: typeof fetch
   /** The register's map, rebuilt when a name or a hidden word changes. */
   maskMap: MaskMap
+  /** The workspace's own check: writes the words typed here and reads the stored register. False: a name the text
+   *  was not masked with is stored, so nothing is sent. Handed over from MatterWorkspace, never written again here. */
+  registerIsCurrent?(names: ReadonlySet<string>): Promise<boolean>
   /** The readings the draft holds, already sanitized on load (drafts.ts readingsOf). */
   readings: readonly ReadingRecord[]
-  /** Writes the list back into the draft body. An empty list removes the field (drafts.ts withReadings). */
-  onReadings(next: ReadingRecord[]): void
+  /** Applies a change to the readings of the newest draft body. An empty list removes the field (drafts.ts withReadings). */
+  onReadings(change: (current: readonly ReadingRecord[]) => ReadingRecord[]): void
   /** After every finished relay call: the app refreshes /v1/me, as it does for the model and the lookups. */
   onRelayCall?(): void
   /** The draft's own language for an answer, when it has one. */
@@ -128,7 +145,8 @@ export interface ReadingController {
   /** How many questions left before the screen warns, from /v1/me. */
   warnAt: number
   readFile(file: File): Promise<ReadOutcome>
-  preview(doc: ReadDocument, docHidden: string[]): { pages: MaskedPage[]; unmaskedHits: string[]; surnameWords: string[] }
+  preview(doc: ReadDocument, docHidden: string[]): { pages: MaskedPage[]; unmaskedHits: string[]; surnameWords: string[];
+    maskMap: MaskMap }
   onRun(args: { doc: ReadDocument; docHidden: string[]; task: 'summary' | 'review' }): void
   onAsk(question: string): void
   onCopy(text: string): void
@@ -141,6 +159,82 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
 
 const isErrorCode = (code: string): code is ErrorCode => Object.hasOwn(ERROR_STATUS, code)
+
+type QuestionParty = { id: string; name: string; aliases: string[]; hidden?: true }
+
+/** The register as visibleNameParts reads it, built from the map that masks the text: hidden words are no names. */
+const partiesOfMap = (map: MaskMap): QuestionParty[] =>
+  map.entries.flatMap((entry, index) => {
+    if (typeof entry.original !== 'string' || entry.original.trim() === '') return []
+    return [{
+      id: `${entry.token}:${String(index)}`, name: entry.original, aliases: [] as string[],
+      ...(entry.hidden === true ? { hidden: true as const } : {}),
+    }]
+  })
+
+/** The document text still in memory and the exact masked pages the advocate approved for it. */
+interface LiveReading {
+  id: string
+  doc: ReadDocument
+  docHidden: string[]
+  /** The snapshot of the masked pages and their warnings that were approved, or null when never approved. */
+  approved: string | null
+}
+
+interface QuestionState {
+  masked: ReturnType<typeof maskQuestion>
+  visibleParts: string[]
+  warnings: ('phone' | 'aadhaar_like')[]
+  signature: string
+}
+
+/** What a follow-up question would carry out now: the masked text, the visible name parts and the number kinds. */
+const questionStateFor = (map: MaskMap, question: string, docHidden: string[]): QuestionState => {
+  const askedMap = questionMap(map, docHidden)
+  const masked = maskQuestion(question, askedMap)
+  const visibleParts = [...new Set(visibleNameParts(masked.text, partiesOfMap(askedMap)).map((part) => part.word))]
+  const warnings = previewMask(masked.text, askedMap).warnings
+  return { masked, visibleParts, warnings,
+    signature: JSON.stringify([masked.text, masked.doubtful, visibleParts, warnings]) }
+}
+
+/** The masked pages as they would leave now, with the warnings they show under this register. */
+interface DocumentSnapshot {
+  pages: MaskedPage[]
+  unmaskedHits: string[]
+  surnameWords: string[]
+  maskMap: MaskMap
+  signature: string
+}
+
+/** The one snapshot of a document's masked pages and their warnings, for preview, retry and send. */
+const snapshotDocument = (map: MaskMap, doc: ReadDocument, docHidden: string[]): DocumentSnapshot => {
+  const masked = maskDocument(doc, map, docHidden)
+  const surnames = surnameWords(masked.pages, masked.map)
+  // The warnings are read with the real map, hidden words included, so the end of a hidden landline is seen here too.
+  const numbers = masked.pages.map((page) => [page.ref.kind, page.ref.n,
+    previewMask(page.text, masked.map).warnings])
+  return {
+    pages: masked.pages, unmaskedHits: masked.unmaskedHits, surnameWords: surnames, maskMap: masked.map,
+    signature: JSON.stringify([masked.pages, masked.unmaskedHits, surnames, numbers]),
+  }
+}
+
+const documentSnapshotWith = (map: MaskMap, doc: ReadDocument, docHidden: string[]): DocumentSnapshot | null => {
+  try {
+    return snapshotDocument(map, doc, docHidden)
+  } catch {
+    return null
+  }
+}
+
+interface AskSnapshot {
+  qs: QuestionState
+  /** The masked pages to preview when they no longer match the approved ones; null when still approved. */
+  pages: MaskedPage[] | null
+  signature: string
+  choice: AskChoice
+}
 
 /** Reads the body as JSON, giving undefined for an empty or non-JSON body. */
 const readJson = async (response: Response): Promise<unknown> => {
@@ -193,6 +287,12 @@ const noteFileName = (name: string): string => {
 
 export const useReading = (o: UseReadingOptions): ReadingController => {
   const { relayBaseUrl, getIdToken, fetchImpl, maskMap, readings, onReadings, onRelayCall, language } = o
+  // The register of the newest render, for a callback handed out earlier and called after the register changed.
+  const maskMapRef = useRef(maskMap)
+  maskMapRef.current = maskMap
+  // The readings of the newest body, for a result that needs the index it lands at after an await.
+  const readingsRef = useRef(readings)
+  readingsRef.current = readings
   // The interface language of the Word note's headings: the same words the copied text carries.
   const uiLang = useUiLang()
   const newUuid = useMemo((): (() => string) => o.newUuid ?? (() => crypto.randomUUID()), [o.newUuid])
@@ -206,14 +306,18 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
   const [fault, setFault] = useState<RelayFault | null>(null)
   // The last run or question, so Try again repeats that one call and no other. It repeats only when pressed.
   const lastAction = useRef<null
-    | { kind: 'run'; doc: ReadDocument; docHidden: string[]; task: 'summary' | 'review' }
-    | { kind: 'ask'; live: { doc: ReadDocument; docHidden: string[] }; record: ReadingRecord; asked: string; docHidden: string[] }
+    | { kind: 'run'; doc: ReadDocument; docHidden: string[]; task: 'summary' | 'review'; ticked: string | null }
+    | { kind: 'ask'; live: LiveReading; record: ReadingRecord; asked: string;
+      docHidden: string[]; checked: string }
   >(null)
   const [maxPages, setMaxPages] = useState<number>(DEFAULT_PAGES_PER_DOCUMENT)
   const [warnAt, setWarnAt] = useState(0)
   const busyRef = useRef(false)
+  // The workspace's own stored-register check, read through a ref so a new arrow from a render never restarts anything.
+  const registerIsCurrentRef = useRef(o.registerIsCurrent)
+  registerIsCurrentRef.current = o.registerIsCurrent
   // The document whose text is still in memory: a follow-up question is asked on it, and nothing else stores it.
-  const currentDoc = useRef<{ id: string; doc: ReadDocument; docHidden: string[] } | null>(null)
+  const currentDoc = useRef<LiveReading | null>(null)
   // The last run of this sitting: the document it read, its id, and whether it failed. A retry of the same document
   // keeps the id, so the month is charged one unit for it.
   const lastRun = useRef<{ doc: ReadDocument; id: string; failed: boolean } | null>(null)
@@ -246,11 +350,27 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     readingShared.update({ sentQuestions: sent })
   }, [readings, maskMap])
 
-  const transport = useMemo<ReadingTransport>(() => {
+  const transportFor = useCallback((map: MaskMap): ReadingTransport => {
     const root = relayBaseUrl.replace(/\/+$/, '')
     const url = `${root}${API_PREFIX}${READING_PATH.slice(API_PREFIX.length)}`
+    // The names the text was masked with, taken from the map at masking time and never from what is on screen later.
+    const names = new Set(map.entries.map((entry) => compareForm(entry.original)))
     return {
       post: async (body: ReadingRequest) => {
+        // The same last check as the other senders, just before every post: the words typed here are written and the
+        // stored register is read. A name the text was not masked with stops the post before anything leaves.
+        const current = registerIsCurrentRef.current
+        if (current !== undefined) {
+          let ok: boolean
+          try {
+            ok = await current(names)
+          } catch {
+            ok = false
+          }
+          if (!ok) {
+            return { ok: false, status: 0, code: 'unmasked_name', message: 'The names in this draft changed.' }
+          }
+        }
         let token: string | null
         try {
           token = getIdToken()
@@ -328,11 +448,39 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     return readDocument({ name: file.name, type: file.type, bytes }, { maxPages, maxBytes: MAX_DOCUMENT_BYTES })
   }, [readDocument, maxPages])
 
-  const preview = useCallback((doc: ReadDocument, docHidden: string[]): { pages: MaskedPage[]; unmaskedHits: string[]; surnameWords: string[] } => {
-    const masked = maskDocument(doc, maskMap, docHidden)
-    // The surnames that still stand alone: listed beside the preview, never hidden by themselves.
-    return { pages: masked.pages, unmaskedHits: masked.unmaskedHits, surnameWords: surnameWords(masked.pages, masked.map) }
+  const preview = useCallback((doc: ReadDocument, docHidden: string[]): { pages: MaskedPage[]; unmaskedHits: string[];
+    surnameWords: string[]; maskMap: MaskMap } => {
+    const masked = snapshotDocument(maskMap, doc, docHidden)
+    // The surnames that still stand alone: listed beside the preview, never hidden by themselves. The map that masks
+    // them goes with the preview, so its own number warnings read hidden words too.
+    return { pages: masked.pages, unmaskedHits: masked.unmaskedHits, surnameWords: masked.surnameWords,
+      maskMap: masked.maskMap }
   }, [maskMap])
+
+  /** The snapshot of this document and its warnings, for send and for Try again. */
+  const runSnapshot = useCallback((doc: ReadDocument, docHidden: string[]): string | null =>
+    documentSnapshotWith(maskMapRef.current, doc, docHidden)?.signature ?? null, [])
+
+  /**
+   * The question and the selected pages as they would leave now. The pages are still the approved ones while the
+   * current register masks them to the very same text and warnings; otherwise they are shown afresh and need a new
+   * tick.
+   */
+  const snapshotFor = useCallback((live: LiveReading, asked: string, docHidden: string[]): AskSnapshot => {
+    const map = maskMapRef.current
+    const qs = questionStateFor(map, asked, docHidden)
+    const current = documentSnapshotWith(map, live.doc, docHidden)
+    const stillApproved = live.approved !== null && current !== null && current.signature === live.approved
+    const pages: MaskedPage[] | null = stillApproved ? null : (current === null ? [] : current.pages)
+    const choice: AskChoice = {
+      masked: qs.masked.text, doubtful: qs.masked.doubtful,
+      ...(qs.visibleParts.length > 0 ? { visibleParts: qs.visibleParts } : {}),
+      ...(qs.warnings.length > 0 ? { warnings: qs.warnings } : {}),
+      ...(pages !== null ? { pages } : {}),
+    }
+    const pagesSig = stillApproved ? 'approved' : (current === null ? 'unavailable' : current.signature)
+    return { qs, pages, signature: JSON.stringify([qs.signature, pagesSig]), choice }
+  }, [])
 
   const onRun = useCallback((args: { doc: ReadDocument; docHidden: string[]; task: 'summary' | 'review' }): void => {
     if (busyRef.current) return
@@ -348,7 +496,8 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     setNoticeKey(null)
     setFault(null)
     readingShared.update({ failed: false })
-    lastAction.current = { kind: 'run', doc: args.doc, docHidden: [...args.docHidden], task: args.task }
+    const ticked = runSnapshot(args.doc, args.docHidden)
+    lastAction.current = { kind: 'run', doc: args.doc, docHidden: [...args.docHidden], task: args.task, ticked }
     askFlow.clear()
     // One document is one docId, and one unit of the month, whatever the number of parts. A run that failed is
     // started again on the same document, in the same sitting, with the same id: the retry of a document costs no
@@ -357,33 +506,43 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     const docId = last !== null && last.doc === args.doc && last.failed ? last.id : newUuid()
     lastRun.current = { doc: args.doc, id: docId, failed: false }
     const docHidden = [...args.docHidden]
+    const map = maskMapRef.current
     void runReading({
-      task: args.task, docId, doc: args.doc, map: maskMap, docHidden, newRequestId: newUuid,
+      task: args.task, docId, doc: args.doc, map, docHidden, newRequestId: newUuid,
       ...(language === undefined ? {} : { language }),
     }, {
-      transport,
+      transport: transportFor(map),
       // The advocate approved exactly these pages in the panel before onRun was called; nothing else is asked.
       approve: async (): Promise<boolean> => true,
     }).then((outcome) => {
       if (!outcome.ok) {
+        if (registerMovedNow(outcome)) {
+          // Nothing was sent: the stored register holds a name the pages were not masked with. The fresh preview is
+          // opened and a new tick is needed, in the words the workspace already uses for a moved register.
+          setFault(null)
+          setNoticeKey(RUN_REGISTER_MOVED)
+          setOpen(true)
+          readingShared.update({ repreview: readingShared.get().repreview + 1 })
+          return
+        }
         if (lastRun.current !== null) lastRun.current = { ...lastRun.current, failed: true }
-        readingShared.update({ failed: true })
+        readingShared.update({ failed: true, retryDoc: lastRun.current?.doc ?? args.doc })
         setFault(faultFor(outcome))
         setNoticeKey(faultFor(outcome) === null ? noticeFor(outcome) : null)
         if (outcome.stage === 'refused') onRelayCall?.()
         return
       }
-      readingShared.update({ failed: false })
-      currentDoc.current = { id: docId, doc: args.doc, docHidden }
+      readingShared.update({ failed: false, retryDoc: null })
+      currentDoc.current = { id: docId, doc: args.doc, docHidden, approved: ticked }
       const record: ReadingRecord = {
         id: docId, name: args.doc.name, createdAt: now(), docHidden,
         results: [outcome.result], followUps: outcome.followUps,
       }
-      onReadings([...readings, record])
+      onReadings((current) => current.some((entry) => entry.id === record.id) ? [...current] : [...current, record])
       setOpen(false)
       onRelayCall?.()
     }).catch(() => {
-      readingShared.update({ failed: true })
+      readingShared.update({ failed: true, retryDoc: args.doc })
       setNoticeKey(RUN_FAILED)
     }).finally(() => {
       busyRef.current = false
@@ -391,28 +550,43 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       // The month's count moved or a refusal came back: read it again, as the app refreshes /v1/me after a call.
       loadLimits()
     })
-  }, [maskMap, language, loadLimits, newUuid, now, onReadings, readings, transport, onRelayCall])
+  }, [language, loadLimits, newUuid, now, onReadings, transportFor, onRelayCall, runSnapshot])
 
   // One question, sent with the pages it shares most words with. The question is masked word by word first, so a
   // surname or a first name alone is hidden as the party's token. A word that two parties share, or an ordinary word
   // of a name, is the advocate's choice: nothing is sent, the question is shown as it would go out, and the same
   // question is sent once they choose. Whatever text left the browser is the text the screen shows.
-  const askNow = useCallback((live: { doc: ReadDocument; docHidden: string[] }, record: ReadingRecord, asked: string,
+  const askNow = useCallback((live: LiveReading, record: ReadingRecord, asked: string,
     docHidden: string[]): void => {
+    const map = maskMapRef.current
+    const checked = snapshotFor(live, asked, docHidden).signature
+    // The pages just approved at this send or tick stay approved for the next unchanged question.
+    const approvedNow = documentSnapshotWith(map, live.doc, docHidden)?.signature ?? live.approved
     busyRef.current = true
     setBusy(true)
     setNoticeKey(null)
     setFault(null)
     readingShared.update({ failed: false })
-    lastAction.current = { kind: 'ask', live, record, asked, docHidden: [...docHidden] }
+    lastAction.current = { kind: 'ask', live, record, asked, docHidden: [...docHidden], checked }
     void runReading({
-      task: 'followup', docId: record.id, doc: live.doc, map: maskMap, docHidden, question: asked,
+      task: 'followup', docId: record.id, doc: live.doc, map, docHidden, question: asked,
       newRequestId: newUuid, ...(language === undefined ? {} : { language }),
     }, {
-      transport,
+      transport: transportFor(map),
       approve: async (): Promise<boolean> => true,
     }).then((outcome) => {
       if (!outcome.ok) {
+        if (registerMovedNow(outcome)) {
+          // Nothing was sent: the fresh question preview opens and waits for a new tick, in the workspace's own words.
+          setFault(null)
+          setNoticeKey(RUN_REGISTER_MOVED)
+          const latestRecord = readingsRef.current.find((entry) => entry.id === record.id)
+          const latestLive = currentDoc.current !== null && currentDoc.current.id === record.id
+            ? currentDoc.current : live
+          const latestHidden = [...(latestRecord?.docHidden ?? docHidden)]
+          openPreviewRef.current(record.id, latestLive, asked, latestHidden, true)
+          return
+        }
         readingShared.update({ failed: true })
         setFault(faultFor(outcome))
         setNoticeKey(faultFor(outcome) === null ? noticeFor(outcome) : null)
@@ -421,10 +595,13 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       }
       readingShared.update({ failed: false })
       // The question as it was in the request: shown only when it is not what the advocate typed.
-      const sent = maskQuestion(asked, questionMap(maskMap, docHidden)).text
-      sentAtAsk.current.set(`${record.id}:${record.results.length}`, sent)
+      const sent = maskQuestion(asked, questionMap(map, docHidden)).text
+      const latest = readingsRef.current.find((entry) => entry.id === record.id) ?? record
+      sentAtAsk.current.set(`${record.id}:${latest.results.length}`, sent)
       askFlow.sent(record.id, sent === asked ? null : sent)
-      onReadings(readings.map((entry) => entry.id !== record.id ? entry : {
+      const latestLive = currentDoc.current !== null && currentDoc.current.id === record.id ? currentDoc.current : live
+      currentDoc.current = { ...latestLive, docHidden: [...docHidden], approved: approvedNow }
+      onReadings((current) => current.map((entry) => entry.id !== record.id ? entry : {
         ...entry,
         docHidden: [...docHidden],
         results: [...entry.results, outcome.result],
@@ -439,41 +616,67 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       setBusy(false)
       loadLimits()
     })
-  }, [readings, maskMap, language, loadLimits, newUuid, onReadings, transport, onRelayCall])
+  }, [snapshotFor, language, loadLimits, newUuid, onReadings, transportFor, onRelayCall])
+
+  const openPreviewRef = useRef<(recordId: string, live: LiveReading, asked: string, docHidden: string[],
+    forceTick: boolean) => void>(() => undefined)
+
+  // A question waits for the advocate's tick or choice. On Send or Hide the register is read again: when the preview
+  // changed since it was shown, nothing is sent, the fresh preview replaces it and its tick starts again.
+  const openAskPreview = useCallback((recordId: string, live: LiveReading, asked: string, docHidden: string[],
+    forceTick: boolean): void => {
+    const snap = snapshotFor(live, asked, docHidden)
+    const choice: AskChoice = forceTick ? { ...snap.choice, forceTick: true } : snap.choice
+    askFlow.wait(recordId, choice, (decision: AskDecision) => {
+      if (decision === 'cancel') return
+      const latestRecord = readingsRef.current.find((entry) => entry.id === recordId)
+      const latestLive = currentDoc.current !== null && currentDoc.current.id === recordId
+        ? currentDoc.current : live
+      const latestHidden = [...(latestRecord?.docHidden ?? docHidden)]
+      const nowSnap = snapshotFor(latestLive, asked, latestHidden)
+      if (nowSnap.signature !== snap.signature) {
+        openPreviewRef.current(recordId, latestLive, asked, latestHidden, true)
+        return
+      }
+      if (latestRecord === undefined) return
+      if (decision === 'hide') {
+        const hiding = [...latestHidden]
+        for (const word of nowSnap.qs.masked.doubtful) if (!hiding.includes(word)) hiding.push(word)
+        // The words the advocate hid stay hidden for this document, whether or not the next call answers.
+        onReadings((current) => current.map((entry) => entry.id !== recordId ? entry : { ...entry, docHidden: hiding }))
+        askFlow.sent(recordId, null)
+        askNow(latestLive, latestRecord, asked, hiding)
+        return
+      }
+      askFlow.sent(recordId, null)
+      askNow(latestLive, latestRecord, asked, latestHidden)
+    })
+  }, [snapshotFor, onReadings, askNow])
+  openPreviewRef.current = openAskPreview
 
   const onAsk = useCallback((question: string): void => {
     if (busyRef.current) return
     const asked = question.trim()
     if (asked === '') return
     // The newest reading of the draft. Its document text is only in memory while the draft is open in this browser.
-    const record = [...readings].reverse().find((entry) => entry.results.length > 0)
+    const record = [...readingsRef.current].reverse().find((entry) => entry.results.length > 0)
     const live = currentDoc.current
     if (record === undefined || live === null || live.id !== record.id) {
       setNoticeKey(RUN_NO_DOCUMENT)
       return
     }
     const docHidden = [...record.docHidden]
-    const masked = maskQuestion(asked, questionMap(maskMap, docHidden))
-    if (masked.doubtful.length > 0) {
-      // Nothing is sent yet. The question waits for the advocate: hide those words for this document, or send it.
-      askFlow.wait(record.id, { masked: masked.text, doubtful: masked.doubtful }, (decision) => {
-        askFlow.sent(record.id, null)
-        if (decision === 'hide') {
-          const hiding = [...docHidden]
-          for (const word of masked.doubtful) if (!hiding.includes(word)) hiding.push(word)
-          // The words the advocate hid stay hidden for this document, whether or not the next call answers.
-          onReadings(readings.map((entry) => entry.id !== record.id ? entry : { ...entry, docHidden: hiding }))
-          askNow(live, record, asked, hiding)
-          return
-        }
-        if (decision === 'cancel') return
-        askNow(live, record, asked, docHidden)
-      })
+    const snap = snapshotFor(live, asked, docHidden)
+    if (snap.qs.masked.doubtful.length > 0 || snap.qs.visibleParts.length > 0 || snap.qs.warnings.length > 0
+      || snap.pages !== null) {
+      // Nothing is sent yet. The question waits for the advocate: hide the doubtful words for this document, or tick
+      // that the visible name part, number or changed pages were checked, or send it as it is.
+      openAskPreview(record.id, live, asked, docHidden, false)
       return
     }
     askFlow.sent(record.id, null)
     askNow(live, record, asked, docHidden)
-  }, [readings, maskMap, onReadings, askNow])
+  }, [snapshotFor, openAskPreview, askNow])
 
   const onCopy = useCallback((text: string): void => {
     // A browser that refuses the clipboard changes nothing on the screen.
@@ -481,18 +684,33 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
   }, [])
 
   // Try again: that one run or question is sent once more, and only because the advocate pressed. A retry of a
-  // document keeps its id, so the month is still charged one unit for it.
+  // document keeps its id, so the month is still charged one unit for it. The text that would leave now must be the
+  // very text that was previewed and ticked; when it is not, nothing is sent and the fresh preview is shown.
   const retryNotice = useCallback((): void => {
     const last = lastAction.current
     setFault(null)
     setNoticeKey(null)
     if (last === null) return
     if (last.kind === 'run') {
-      onRun({ doc: last.doc, docHidden: last.docHidden, task: last.task })
+      const now = runSnapshot(last.doc, last.docHidden)
+      if (now !== null && now === last.ticked) {
+        onRun({ doc: last.doc, docHidden: last.docHidden, task: last.task })
+        return
+      }
+      setOpen(true)
+      readingShared.update({ repreview: readingShared.get().repreview + 1 })
       return
     }
-    askNow(last.live, last.record, last.asked, last.docHidden)
-  }, [onRun, askNow])
+    const record = readingsRef.current.find((entry) => entry.id === last.record.id) ?? last.record
+    const live = currentDoc.current !== null && currentDoc.current.id === record.id ? currentDoc.current : last.live
+    const docHidden = [...record.docHidden]
+    const now = snapshotFor(live, last.asked, docHidden)
+    if (now.signature === last.checked) {
+      askNow(live, record, last.asked, docHidden)
+      return
+    }
+    openAskPreview(record.id, live, last.asked, docHidden, true)
+  }, [onRun, askNow, openAskPreview, runSnapshot, snapshotFor])
 
   const onDownload = useCallback((record: ReadingRecord, result: ReadingResult): void => {
     void buildReadingDocx(record.name, result, uiLang).then((blob) => {
