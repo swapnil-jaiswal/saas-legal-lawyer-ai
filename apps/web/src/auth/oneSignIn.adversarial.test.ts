@@ -269,9 +269,30 @@ const load = (w: World, tab: Tab, href: string): Page => {
   return page;
 };
 
-/** Lets every pending promise chain run. Microtasks only: no real timer. */
+/** One turn of the event loop, so off-thread work (crypto.subtle for PKCE) can finish. Not a timer: no wall-clock
+ *  time is waited for, and the fake clock does not move. */
+const turn = (): Promise<void> =>
+  new Promise<void>((resolve) => {
+    (globalThis as unknown as { setImmediate(run: () => void): void }).setImmediate(resolve);
+  });
+
+// The real SHA-256 runs off-thread. It is counted (never replaced) so that a flush can wait until it is done.
+let digestsInFlight = 0;
+const realDigest = crypto.subtle.digest.bind(crypto.subtle);
+vi.spyOn(crypto.subtle, 'digest').mockImplementation(((algorithm: AlgorithmIdentifier, data: BufferSource) => {
+  digestsInFlight++;
+  return realDigest(algorithm, data).finally(() => {
+    digestsInFlight--;
+  });
+}) as typeof crypto.subtle.digest);
+
+/** Lets every pending promise chain and every off-thread digest run. */
 const flush = async (): Promise<void> => {
-  for (let i = 0; i < 300; i++) await Promise.resolve();
+  for (let t = 0; t < 5000 && (t < 20 || digestsInFlight > 0); t++) {
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    await turn();
+  }
+  for (let i = 0; i < 50; i++) await Promise.resolve();
 };
 
 /** The clock moves and due timers of every page run, in order. */
