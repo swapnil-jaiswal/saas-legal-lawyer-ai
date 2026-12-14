@@ -882,8 +882,8 @@ describe('/code: at most 30 calls a minute from one address', () => {
 
   it('a refused call counts against nothing else: /renew and /signout from the same address still work', async () => {
     const w = world()
-    const key = keyFrom(await w.signIn(A))
-    for (let i = 2; i <= 30; i++) await w.signIn(A, { refreshToken: null })
+    for (let i = 1; i <= 29; i++) await w.signIn(A)
+    const key = keyFrom(await w.signIn(A)) // the 30th: older sessions have made way for the newest 10
     expectError((await w.signIn(A)).res, 503, 'upstream_unavailable')
     expectRenewAnswer(await w.renew(A, key))
     expect((await w.signOut(A, key)).status).toBe(200)

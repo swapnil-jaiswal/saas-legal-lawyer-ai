@@ -2030,6 +2030,7 @@ describe('secrets', () => {
     w.relay.set(AUTH_RENEW_PATH, () => relayError(503, 'upstream_unavailable'));
     await advance(w, 58 * MIN);
     await accessToken(page); // a Drive renewal that fails
+    const keys = issuedKeys(w); // the fake relay forgets a key at sign-out
     await page.osi.disconnectDrive();
     page.osi.signOut();
     await flush();
@@ -2039,7 +2040,6 @@ describe('secrets', () => {
     await startInit(again); // rejects
     expect(again.initState).toBe('rejected');
     // explicit spot checks on top of the scan
-    const keys = issuedKeys(w);
     expect(keys.length).toBeGreaterThan(0);
     for (const k of keys) {
       expect(w.local.dump()).not.toContain(k);

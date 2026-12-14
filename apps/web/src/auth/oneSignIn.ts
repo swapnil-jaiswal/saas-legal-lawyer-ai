@@ -223,6 +223,9 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
     clearLifeTimer();
   };
 
+  // A browser that refuses storage still shows Google's account list after a sign-out, as long as this page lives.
+  let signedOutHere = false;
+
   const readRemembered = (): RememberedSignIn | null => {
     let raw: string | null;
     try {
@@ -753,6 +756,7 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
     noticeState = null;
     clearSessionTimers();
     if (leaving !== null && leavingKey !== null) tellSignOut(leaving.sub, leavingKey);
+    signedOutHere = true;
     rememberChoose();
     notifyLocal(null);
     notifyState();
@@ -761,7 +765,7 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
   const begin = (o: { drive: boolean; choose?: boolean }): void => {
     if (modeState !== 'redirect') return;
     const remembered = readRemembered();
-    const wantChoose = o.choose === true || (remembered !== null && remembered.kind === 'choose');
+    const wantChoose = o.choose === true || signedOutHere || (remembered !== null && remembered.kind === 'choose');
     const kind: RedirectKind = wantChoose ? 'choose' : pendingConsent ? 'consent' : 'normal';
     // login_hint carries the account id (sub), never the email. A choose request needs Google's account list.
     const hint =
