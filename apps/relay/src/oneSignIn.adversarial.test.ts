@@ -506,7 +506,7 @@ function world(o: { approved?: Person[] } = {}) {
   const signIn = async (p: Person, o2: SignInOptions = {}) => {
     const issued = google.issueCode(p, { ...o2, redirectUri: o2.redirectUri ?? (o2.origin ?? APP) + '/' })
     browserSerial += 1
-    const browser = o2.browser ?? never('browser-adversarial-' + String(browserSerial).padStart(4, '0'))
+    const browser = o2.browser ?? 'browser-adversarial-' + String(browserSerial).padStart(4, '0')
     const res = await call(AUTH_CODE_PATH, {
       origin: o2.origin,
       ip: o2.ip,
@@ -697,7 +697,7 @@ describe('every auth POST refuses a bad request before Google or the storage is 
     const requests = w.grantRequests()
     const refreshes = w.google.refreshCount()
     for (const origin of [null, 'https://evil.example', 'null', APP + '.evil.example', 'http://app.example', '']) {
-      const code = await w.call(AUTH_CODE_PATH, { origin, body: { code: issued.code, codeVerifier: issued.codeVerifier, drive: true, browser: never('browser-origin-check-01') } })
+      const code = await w.call(AUTH_CODE_PATH, { origin, body: { code: issued.code, codeVerifier: issued.codeVerifier, drive: true, browser: 'browser-origin-check-01' } })
       expectError(code, 403, 'origin_not_allowed', '/code ' + String(origin))
       const renew = await w.renew(A, goodKey, { origin })
       expectError(renew, 403, 'origin_not_allowed', '/renew ' + String(origin))
@@ -708,7 +708,7 @@ describe('every auth POST refuses a bad request before Google or the storage is 
     expect(w.google.refreshCount()).toBe(refreshes)
     expect(w.grantRequests()).toBe(requests)
     // The code was never spent and the session never touched, so the real page can still use both.
-    expectCodeAnswer(await w.call(AUTH_CODE_PATH, { body: { code: issued.code, codeVerifier: issued.codeVerifier, drive: true, browser: never('browser-origin-accept-1') } }))
+    expectCodeAnswer(await w.call(AUTH_CODE_PATH, { body: { code: issued.code, codeVerifier: issued.codeVerifier, drive: true, browser: 'browser-origin-accept-1' } }))
     expectRenewAnswer(await w.renew(A, goodKey))
   })
 
@@ -814,7 +814,7 @@ describe('every auth POST refuses a bad request before Google or the storage is 
   it('a body above 8 KB is refused on all four; one padded to just under 8000 bytes is read', async () => {
     const w = world()
     const issued = w.google.issueCode(A)
-    const plain = JSON.stringify({ code: issued.code, codeVerifier: issued.codeVerifier, drive: true, browser: never('browser-bigbody-000001') })
+    const plain = JSON.stringify({ code: issued.code, codeVerifier: issued.codeVerifier, drive: true, browser: 'browser-bigbody-000001' })
     const pad = (text: string, bytes: number): string => text.slice(0, -1) + ' '.repeat(bytes - text.length) + '}'
     const big = pad(plain, 8 * 1024 + 1)
     expect(new TextEncoder().encode(big).length).toBe(8193)
@@ -839,7 +839,7 @@ describe('every auth POST refuses a bad request before Google or the storage is 
     expect(longCode).toHaveLength(2048)
     for (const [code, codeVerifier] of [['Q', shortVerifier], [longCode, longVerifier]] as const) {
       w.google.tokenCalls.length = 0
-      const res = await w.call(AUTH_CODE_PATH, { body: { code, codeVerifier, drive: false, browser: never('browser-edge-0000000001') } })
+      const res = await w.call(AUTH_CODE_PATH, { body: { code, codeVerifier, drive: false, browser: 'browser-edge-0000000001' } })
       // Google does not know these, so the sign-in fails; what matters is that the relay passed them on unchanged.
       expectError(res, 401, 'unauthenticated')
       expect(w.google.tokenCalls).toHaveLength(1)
@@ -869,7 +869,7 @@ describe('/code: at most 30 calls a minute from one address', () => {
 
     // packages/core/src/api.ts has no rate_limited code, so the doc's other answer applies.
     const issued = w.google.issueCode(A)
-    const body = { code: issued.code, codeVerifier: issued.codeVerifier, drive: true }
+    const body = { code: issued.code, codeVerifier: issued.codeVerifier, drive: true, browser: 'browser-thirty-first-01' }
     const over = await w.call(AUTH_CODE_PATH, { body })
     expectError(over, 503, 'upstream_unavailable', 'call 31')
     expect(w.google.codeCount()).toBe(30)
@@ -1069,7 +1069,7 @@ describe('/v1/auth/code signs in', () => {
     const first = await w.signIn(A)
     const key = keyFrom(first)
     const before = w.grants()
-    const again = await w.call(AUTH_CODE_PATH, { body: { code: first.code, codeVerifier: first.codeVerifier, drive: true, browser: never('browser-replay-000000001') } })
+    const again = await w.call(AUTH_CODE_PATH, { body: { code: first.code, codeVerifier: first.codeVerifier, drive: true, browser: 'browser-replay-000000001' } })
     expectError(again, 401, 'unauthenticated')
     expect(w.grants()).toBe(before)
     expectRenewAnswer(await w.renew(A, key))
@@ -1078,9 +1078,9 @@ describe('/v1/auth/code signs in', () => {
   it('a code Google refuses (wrong verifier, or another redirect) is 401 without Google\'s text', async () => {
     const w = world()
     const issued = w.google.issueCode(A)
-    expectError(await w.call(AUTH_CODE_PATH, { body: { code: issued.code, codeVerifier: verifier(), drive: true, browser: never('browser-refused-0000001') } }), 401, 'unauthenticated')
+    expectError(await w.call(AUTH_CODE_PATH, { body: { code: issued.code, codeVerifier: verifier(), drive: true, browser: 'browser-refused-0000001' } }), 401, 'unauthenticated')
     const atStaging = w.google.issueCode(A, { redirectUri: STAGING + '/' })
-    expectError(await w.call(AUTH_CODE_PATH, { body: { code: atStaging.code, codeVerifier: atStaging.codeVerifier, drive: true, browser: never('browser-staging-000001') } }),
+    expectError(await w.call(AUTH_CODE_PATH, { body: { code: atStaging.code, codeVerifier: atStaging.codeVerifier, drive: true, browser: 'browser-staging-000001' } }),
       401, 'unauthenticated')
     expect(w.grants()).toBe('[]')
   })
@@ -1090,7 +1090,7 @@ describe('/v1/auth/code signs in', () => {
       const w = world()
       const issued = w.google.issueCode(A)
       w.google.setOutage(outage)
-      const res = await w.call(AUTH_CODE_PATH, { body: { code: issued.code, codeVerifier: issued.codeVerifier, drive: true, browser: never('browser-outage-0000001') } })
+      const res = await w.call(AUTH_CODE_PATH, { body: { code: issued.code, codeVerifier: issued.codeVerifier, drive: true, browser: 'browser-outage-0000001' } })
       expectError(res, 503, 'upstream_unavailable', outage)
       expect(w.grants(), outage).toBe('[]')
     }
