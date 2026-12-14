@@ -218,11 +218,15 @@ const hasLetterOrDigit = (value: string): boolean => /[\p{L}\p{N}]/u.test(value)
 const quoteWordCount = (value: string): number => value.split(/\s+/).filter((word) => word.length > 0).length
 
 // "the '90s" is a decade and "'24", "'23-'24" are years, not opening single marks. A single mark before two digits
-// that no digit and no closing mark follow is a year (the curly forms too).
-const isYearOrDecadeAt = (text: string, i: number): boolean => {
+// that no digit and no closing mark follow before the sentence ends is a year (the curly forms too).
+const isYearOrDecadeAt = (text: string, i: number, kind: QuoteKind): boolean => {
   if (!/^[0-9]{2}(?![0-9])/.test(text.slice(i + 1))) return false
-  const after = text.charAt(i + 3)
-  return after !== "'" && after !== '\u2019' && after !== '\u2018'
+  if (/^[0-9]{2}s(?![\p{L}\p{N}])/u.test(text.slice(i + 1, i + 4))) return true
+  for (let j = i + 3; j < text.length; j += 1) {
+    if (/[.!?\u0964\u0965]/.test(text.charAt(j))) return true
+    if (closesQuote(kind, text, j)) return false
+  }
+  return true
 }
 
 const quoteKindAt = (text: string, i: number): QuoteKind | null => {
@@ -240,11 +244,11 @@ const quoteKindAt = (text: string, i: number): QuoteKind | null => {
     if ((before === '.' || before === ')' || before === ']') && after === 's' && !isWordish(text.charAt(i + 2))) {
       return null
     }
-    if (isYearOrDecadeAt(text, i)) return null
+    if (isYearOrDecadeAt(text, i, 'single-straight')) return null
     return 'single-straight'
   }
-  if (char === '\u2018') return isYearOrDecadeAt(text, i) ? null : 'single-curly'
-  if (char === '\u201A') return isYearOrDecadeAt(text, i) ? null : 'single-low'
+  if (char === '\u2018') return isYearOrDecadeAt(text, i, 'single-curly') ? null : 'single-curly'
+  if (char === '\u201A') return isYearOrDecadeAt(text, i, 'single-low') ? null : 'single-low'
   return null
 }
 
@@ -460,6 +464,25 @@ export interface DraftQuotationIndex {
   sentenceFor(at: number): { from: number; to: number }
 }
 
+/** The last opening mark in `text` that closes nowhere in it, with its kind, or null. */
+const unclosedOpenIn = (text: string): { start: number; kind: QuoteKind; single: boolean } | null => {
+  let i = 0
+  while (i < text.length) {
+    const kind = quoteKindAt(text, i)
+    if (kind === null) { i += 1; continue }
+    let close = -1
+    for (let j = i + 1; j < text.length; j += 1) {
+      if (closesQuote(kind, text, j)) { close = j; break }
+    }
+    if (close >= 0) { i = close + 1; continue }
+    const rest = text.slice(i + 1)
+    if (rest.trim() === '' || !hasLetterOrDigit(rest.replace(CITE_MARKER, ''))) return null
+    const single = kind !== 'double-straight' && kind !== 'double-curly' && kind !== 'double-low' && kind !== 'guillemet'
+    return { start: i, kind, single }
+  }
+  return null
+}
+
 /** One pass over a paragraph: its quotations and the sentence boundaries a citation marker is read against. When
  *  `previousText` is given and a quotation opens in it without closing, the quotation is joined here and compared
  *  once with the passages of the sentence that closes it. */
@@ -467,26 +490,19 @@ export const indexDraftQuotations = (text: string, previousText?: string): Draft
   let joined: DraftQuotation | undefined
   let joinedEnd = 0
   if (previousText !== undefined && previousText !== '') {
-    const previousSpans = draftQuotations(previousText)
-    for (let k = previousSpans.length - 1; k >= 0; k -= 1) {
-      const earlier = previousSpans[k] as DraftQuotation
-      if (earlier.unclosed === true && earlier.orphan !== true && earlier.end === previousText.length) {
-        const kind = quoteKindAt(previousText, earlier.start)
-        if (kind !== null) {
-          let close = -1
-          for (let j = 0; j < text.length; j += 1) {
-            if (closesQuote(kind, text, j)) { close = j; break }
-          }
-          if (close >= 0) {
-            const previousSlice = previousText.slice(earlier.start)
-            const inner = `${previousSlice.slice(1)} ${text.slice(0, close)}`
-            joined = { text: `${previousSlice} ${text.slice(0, close + 1)}`, inner,
-              start: -(previousSlice.length + 1), end: close + 1, words: quoteWordCount(inner),
-              single: earlier.single, unclosed: false, fromEarlierParagraph: true }
-            joinedEnd = close + 1
-          }
-        }
-        break
+    const earlier = unclosedOpenIn(previousText)
+    if (earlier !== null) {
+      let close = -1
+      for (let j = 0; j < text.length; j += 1) {
+        if (closesQuote(earlier.kind, text, j)) { close = j; break }
+      }
+      if (close >= 0) {
+        const previousSlice = previousText.slice(earlier.start)
+        const inner = `${previousSlice.slice(1)} ${text.slice(0, close)}`
+        joined = { text: `${previousSlice} ${text.slice(0, close + 1)}`, inner,
+          start: -(previousSlice.length + 1), end: close + 1, words: quoteWordCount(inner),
+          single: earlier.single, unclosed: false, fromEarlierParagraph: true }
+        joinedEnd = close + 1
       }
     }
   }

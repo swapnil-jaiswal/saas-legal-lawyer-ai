@@ -28,7 +28,7 @@ const DOC_TEXT = `First paragraph of the invented judgment.\n\n${P1}\n\n${P2}\n\
 const META = { docId: '4242', title: 'Invented Board v. Invented Clerk', court: 'Invented High Court',
   date: '2001-01-01', citations: ['(2001) 1 INV 1'] };
 const WRONG = `The judgment says “Notice is never required” {{cite:a1#p1}} {{cite:a1#p2}}.`;
-const RIGHT = `The judgment says “Service of notice must be proved” {{cite:a1#p1}} {{cite:a1#p2}}.`;
+const RIGHT = `The judgment says “Notice is required before dismissal” {{cite:a1#p1}} {{cite:a1#p2}}.`;
 const KEY1 = 'g1:a1#p1:0';
 const KEY2 = 'g1:a1#p2:1';
 

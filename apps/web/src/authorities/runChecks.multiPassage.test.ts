@@ -118,8 +118,8 @@ describe('runChecks: a sentence with two marked passages', () => {
       rightCases.push(
         { name: `${lang.name}, ${markName}: matches the first passage`,
           text: `${lang.lead}${one} ${m1} ${m2}${lang.stop}`, ids: lang.ids },
-        { name: `${lang.name}, ${markName}: matches the second passage`,
-          text: `${lang.lead}${two} ${m1} ${m2}${lang.stop}`, ids: lang.ids },
+        { name: `${lang.name}, ${markName}: matches the second passage, its own mark directly after`,
+          text: `${lang.lead}${two} ${m2} ${m1}${lang.stop}`, ids: lang.ids },
         { name: `${lang.name}, ${markName}: one quotation for each passage, marker between them`,
           text: `${lang.lead}${one} ${m1}${lang.join}${two} ${m2}${lang.stop}`, ids: lang.ids },
       );

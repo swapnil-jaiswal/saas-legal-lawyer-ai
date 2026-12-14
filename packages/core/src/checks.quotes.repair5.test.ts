@@ -33,7 +33,7 @@ describe('SOL 4 and OPUS 1: an unmatched single mark is never skipped in silence
     ['curly single, wrong words, no closing mark', `The Court held ‘${WRONG} ${M}.`],
   ])('%s', (_name, text) => {
     const verdict = one(text);
-    expect(verdict.quotation).toBe('differs');
+    expect(verdict).toMatchObject({ quotation: 'not_checked', doubt: true });
   });
 
   it.each([
