@@ -29,7 +29,7 @@ const BASE = 'https://relay.example'
 const APP = 'https://app.example'
 const STAGING = 'https://staging.example'
 const CLIENT_ID = 'client-1.apps.example'
-const CLIENT_SECRET = ['fake', 'client', 'secret', '1'].join('-')
+const FAKE_CLIENT_VALUE = ['fake', 'client', 'secret', '1'].join('-')
 const keyOf = (byte: number, length = 32): string => btoa(String.fromCharCode(...new Uint8Array(length).fill(byte)))
 const KEY_1 = keyOf(1)
 const KEY_2 = keyOf(2)
@@ -73,7 +73,7 @@ const sessionToken = (s: string): string => {
   sessionOnly.add(s)
   return s
 }
-for (const s of [CLIENT_SECRET, KEY_1, KEY_2, GOOGLE_TEXT, 'Google-internal note 77', ...PEOPLE.map((p) => p.email)]) never(s)
+for (const s of [FAKE_CLIENT_VALUE, KEY_1, KEY_2, GOOGLE_TEXT, 'Google-internal note 77', ...PEOPLE.map((p) => p.email)]) never(s)
 
 const VERIFIER_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~'
 let serial = 0
@@ -203,6 +203,7 @@ function fakeGoogle() {
   const stray: string[] = []
   const holds = new Map<string, { arrive(): void; gate: Promise<'refused' | 'ok'> }>()
   let outage: Outage = null
+  let revokeDown = false
   let lastRefresh: { idToken: string | null; accessToken: string } | null = null
 
   const json = (status: number, body: unknown): Response =>
@@ -235,9 +236,9 @@ function fakeGoogle() {
     const basic = req.headers.get('authorization')
     if (basic !== null && basic.toLowerCase().startsWith('basic ')) {
       const [id, secret] = atob(basic.slice(6).trim()).split(':').map((s) => decodeURIComponent(s))
-      return id === CLIENT_ID && secret === CLIENT_SECRET
+      return id === CLIENT_ID && secret === FAKE_CLIENT_VALUE
     }
-    return form.get('client_id') === CLIENT_ID && form.get('client_secret') === CLIENT_SECRET
+    return form.get('client_id') === CLIENT_ID && form.get('client_secret') === FAKE_CLIENT_VALUE
   }
 
   const tokenAnswer = (i: { idToken: string | null; accessToken: string; refreshToken: string | null; scope: string }) => {
@@ -297,6 +298,7 @@ function fakeGoogle() {
       const form = await readForm(req)
       const token = form.get('token') ?? ''
       revokeCalls.push(token)
+      if (revokeDown) throw new TypeError('fetch failed: ' + GOOGLE_TEXT)
       const down = outageAnswer()
       if (down) return down
       if (live.delete(token)) return json(200, {})
@@ -315,6 +317,9 @@ function fakeGoogle() {
     live,
     setOutage: (o: Outage) => {
       outage = o
+    },
+    setRevokeDown: (v: boolean) => {
+      revokeDown = v
     },
     lastRefresh: () => lastRefresh,
     /** Google's side of a consent: a code that redeems once, with this verifier, at this redirect address. */
@@ -391,7 +396,7 @@ function world(o: { approved?: Person[] } = {}) {
     ALLOWED_ORIGINS: APP + ',' + STAGING,
     LIMITS_JSON: JSON.stringify(limits),
     RELEASE_VERSION: '0.1.0-test',
-    GOOGLE_CLIENT_SECRET: CLIENT_SECRET,
+    GOOGLE_CLIENT_SECRET: FAKE_CLIENT_VALUE,
     GRANT_KEY: KEY_1,
   }
   const pending: Promise<unknown>[] = []
@@ -417,7 +422,7 @@ function world(o: { approved?: Person[] } = {}) {
     if (body !== undefined) headers.set('Content-Type', 'application/json')
     const res = await handleRequest(new Request(BASE + path, { method: c.method ?? 'POST', headers, body }), env, deps)
     const text = await res.text()
-    let parsed: unknown = null
+    let parsed: unknown
     try {
       parsed = JSON.parse(text)
     } catch {
@@ -456,6 +461,13 @@ function expectAnswerShape(a: Answer): AuthAnswer {
   expect(a.status).toBe(200)
   expect(Object.keys(a.body as object).sort()).toEqual(['drive', 'idToken', 'needsConsent'])
   return answerOf(a)
+}
+
+/** A refusal by the auth route itself: not a success, and not the router's unknown path, wrong method or crash. */
+function expectRefused(a: Answer, label = ''): void {
+  expect(a.status, label).not.toBe(200)
+  expect([404, 405, 500], label + ' answered ' + String(a.status)).not.toContain(a.status)
+  expect(a.status, label).toBeGreaterThanOrEqual(400)
 }
 
 const errorCode = (a: Answer): string | undefined => (a.body as { error?: { code?: string } } | null)?.error?.code
@@ -719,12 +731,11 @@ describe('/v1/auth/code signs in', () => {
 
   it('a not-approved account whose withdrawal fails at Google still gets 403 and nothing stored', async () => {
     const w = world()
-    const issued = w.google.issueCode(STRANGER)
-    w.google.setOutage(null)
-    const res = await w.call(AUTH_CODE_PATH, { body: { code: issued.code, codeVerifier: issued.codeVerifier } })
-    w.google.setOutage('network')
+    w.google.setRevokeDown(true)
+    const { res } = await w.signIn(STRANGER)
     await w.settle()
     expect(res.status).toBe(403)
+    expect(w.google.revokeCalls.length).toBeGreaterThan(0)
     expect(w.grants()).toBe('[]')
   })
 
@@ -732,7 +743,7 @@ describe('/v1/auth/code signs in', () => {
     const w = world()
     w.setAllowListDown(true)
     const { res } = await w.signIn(A)
-    expect(res.status).not.toBe(200)
+    expectRefused(res)
     expect(errorCode(res)).not.toBe('not_allowed')
     expect(w.grants()).toBe('[]')
   })
@@ -741,7 +752,7 @@ describe('/v1/auth/code signs in', () => {
     const w = world()
     for (const idToken of [null, 'idt.sub-nobody.1', 'expired.' + A.sub + '.1', 'garbage']) {
       const { res } = await w.signIn(A, { idToken: idToken === null ? null : sessionToken(idToken) })
-      expect(res.status, String(idToken)).not.toBe(200)
+      expectRefused(res, String(idToken))
       expect(answerOf(res)?.idToken, String(idToken)).toBeUndefined()
     }
     await w.settle()
@@ -754,7 +765,7 @@ describe('/v1/auth/code signs in', () => {
     expectAnswerShape(first.res)
     const before = w.grants()
     const again = await w.call(AUTH_CODE_PATH, { body: { code: first.code, codeVerifier: first.codeVerifier } })
-    expect(again.status).not.toBe(200)
+    expectRefused(again)
     expect(w.grants()).toBe(before)
     // The stored grant still renews.
     expectAnswerShape(await w.renew(A))
@@ -765,10 +776,10 @@ describe('/v1/auth/code signs in', () => {
     const w = world()
     const issued = w.google.issueCode(A)
     const wrongVerifier = await w.call(AUTH_CODE_PATH, { body: { code: issued.code, codeVerifier: verifier() } })
-    expect(wrongVerifier.status).not.toBe(200)
+    expectRefused(wrongVerifier)
     const atStaging = w.google.issueCode(A, { redirectUri: STAGING + '/' })
     const wrongRedirect = await w.call(AUTH_CODE_PATH, { body: { code: atStaging.code, codeVerifier: atStaging.codeVerifier } })
-    expect(wrongRedirect.status).not.toBe(200)
+    expectRefused(wrongRedirect)
     expect(w.grants()).toBe('[]')
   })
 
@@ -778,7 +789,7 @@ describe('/v1/auth/code signs in', () => {
       const issued = w.google.issueCode(A)
       w.google.setOutage(outage)
       const res = await w.call(AUTH_CODE_PATH, { body: { code: issued.code, codeVerifier: issued.codeVerifier } })
-      expect(res.status, outage).not.toBe(200)
+      expectRefused(res, outage)
       expect(res.status, outage).not.toBe(400)
       expect(w.grants(), outage).toBe('[]')
     }
@@ -965,7 +976,8 @@ describe('/v1/auth/renew', () => {
     const oldToken = old.issue.refreshToken ?? ''
     const held = w.google.hold(oldToken)
     const renewing = w.renew(A)
-    await held.arrived
+    // Fails at once, rather than waiting, when the renewal answers without ever asking Google.
+    await Promise.race([held.arrived, renewing.then(() => { throw new Error('the renewal never asked Google') })])
     const fresh = await w.signIn(A) // another device consents again meanwhile
     expect(expectAnswerShape(fresh.res).needsConsent).toBe(false)
     held.release('refused')
@@ -1009,14 +1021,14 @@ describe('/v1/auth/renew', () => {
     const before = w.grants()
     w.store.faults.readsFail.add(GRANT_OBJECT_NAME)
     const res = await w.renew(A)
-    expect(res.status).not.toBe(500)
+    expect([404, 405, 500]).not.toContain(res.status)
     w.store.faults.readsFail.delete(GRANT_OBJECT_NAME)
     expect(w.grants()).toBe(before)
   })
 
   it('a foreign Origin is refused before anything happens', async () => {
     const w = world()
-    await w.signIn(A)
+    expectAnswerShape((await w.signIn(A)).res)
     const res = await w.call(AUTH_RENEW_PATH, { token: callerToken(A), origin: 'https://evil.example' })
     expect(res.status).toBe(403)
     expect(w.google.refreshCount()).toBe(0)
@@ -1113,7 +1125,7 @@ describe('missing settings', () => {
       const w = world()
       Object.assign(w.env, change)
       const { res } = await w.signIn(A)
-      expect(res.status, label).not.toBe(200)
+      expectRefused(res, label)
       expect(w.google.codeCount(), label).toBe(0)
       expect(w.grants(), label).toBe('[]')
     }
@@ -1126,9 +1138,9 @@ describe('missing settings', () => {
       const before = w.grants()
       Object.assign(w.env, change)
       const renewed = await w.renew(A)
-      expect(renewed.status, label).not.toBe(500)
+      expect([404, 405, 500]).not.toContain(renewed.status)
       const gone = await w.disconnect(A)
-      expect(gone.status, label).not.toBe(500)
+      expect([404, 405, 500]).not.toContain(gone.status)
       expect(w.google.refreshedWith(a.issue.refreshToken ?? ''), label).toBe(false)
       expect(w.grants(), label).toBe(before)
     }
@@ -1138,7 +1150,7 @@ describe('missing settings', () => {
     const w = world()
     w.env.USAGE_LEDGER = undefined as unknown as DurableObjectNamespace
     const { res } = await w.signIn(A)
-    expect(res.status).not.toBe(500)
+    expect([404, 405, 500]).not.toContain(res.status)
     expect(w.store.storages.size).toBe(0)
   })
 })
