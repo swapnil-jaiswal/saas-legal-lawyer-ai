@@ -71,6 +71,23 @@ const formatClock = (totalSeconds: number): string => {
 const startErrorOf = (error: unknown): RecorderStartFailure | null =>
   error instanceof RecorderStartError ? error.code : null
 
+/** Applies a change in the dictated text to what the advocate has edited: a late part goes into its place. */
+const applyDictText = (previous: string, next: string, current: string): string => {
+  if (current === previous) return next
+  if (next.startsWith(previous)) return current + next.slice(previous.length)
+  if (previous.startsWith(next)) return next
+  const maxPrefix = Math.min(previous.length, next.length)
+  let prefix = 0
+  while (prefix < maxPrefix && previous[prefix] === next[prefix]) prefix += 1
+  let suffix = 0
+  const maxSuffix = maxPrefix - prefix
+  while (suffix < maxSuffix && previous[previous.length - 1 - suffix] === next[next.length - 1 - suffix]) suffix += 1
+  const inserted = next.slice(prefix, next.length - suffix)
+  if (inserted === '') return current
+  const at = current.startsWith(previous.slice(0, prefix)) ? prefix : Math.min(prefix, current.length)
+  return current.slice(0, at) + inserted + current.slice(at)
+}
+
 export const DictateButton: FC<DictateButtonProps> = ({
   status,
   language,
@@ -137,19 +154,16 @@ export const DictateButton: FC<DictateButtonProps> = ({
   })
 
   const recording = dict.state === 'recording'
-  const busy = dict.state === 'asking' || dict.state === 'finishing'
+  const asking = dict.state === 'asking'
+  // Recording, asking for the microphone and finishing all wait: no insert, discard or language change then.
+  const busy = asking || recording || dict.state === 'finishing'
 
-  // The text arrives piece by piece: append the new part to what the advocate has, never replace an edit.
+  // The text arrives piece by piece: put a new part in its place and keep what the advocate has edited.
   useEffect(() => {
     const previous = syncedTextRef.current
     if (dict.text === previous) return
     syncedTextRef.current = dict.text
-    if (dict.text.startsWith(previous)) {
-      const added = dict.text.slice(previous.length)
-      setEdited((current) => (current === previous ? dict.text : current + added))
-    } else {
-      setEdited(dict.text)
-    }
+    setEdited((current) => applyDictText(previous, dict.text, current))
   }, [dict.text])
 
   // The visible timer while recording.
@@ -238,9 +252,9 @@ export const DictateButton: FC<DictateButtonProps> = ({
           className="dictate__button"
           aria-pressed={recording}
           onClick={handleToggle}
-          disabled={busy}
+          disabled={dict.state === 'finishing'}
         >
-          {recording ? t('dictation.button.stop') : t('dictation.button.dictate')}
+          {recording || asking ? t('dictation.button.stop') : t('dictation.button.dictate')}
         </button>
 
         <p className="dictate__status" role="status" aria-live="polite" aria-atomic="true">
@@ -252,6 +266,8 @@ export const DictateButton: FC<DictateButtonProps> = ({
                 {formatClock(elapsed)}
               </span>
             </>
+          ) : asking ? (
+            t('dictation.live.waiting_mic')
           ) : dict.state === 'finishing' ? (
             t('dictation.live.stopped')
           ) : null}
@@ -320,8 +336,8 @@ export const DictateButton: FC<DictateButtonProps> = ({
             void dict.retryFailed()
           }}
           onDrop={dict.dropFailed}
-          busy={dict.state === 'finishing'}
-          failedBusy={busy || dict.state === 'finishing' || dict.state === 'recording'}
+          busy={busy}
+          failedBusy={busy}
         />
       ) : null}
     </div>

@@ -79,7 +79,8 @@ const makeHarness = (opts: { supported?: string[]; levelByte?: number; hidden?: 
   const stream: RecorderStream = { getTracks: () => tracks };
   const supported = new Set(opts.supported ?? [...PREFERRED_MIME_TYPES]);
   const log: string[] = [];
-  const recorders: { id: number; mime: string; stopped: boolean }[] = [];
+  const recorders: { id: number; mime: string; stopped: boolean; audioBitsPerSecond: number | undefined }[] = [];
+  const instances: FakeRecorder[] = [];
   let nextId = 1;
   let level = opts.levelByte ?? 255;
 
@@ -95,10 +96,11 @@ const makeHarness = (opts: { supported?: string[]; levelByte?: number; hidden?: 
     onstop: (() => void) | null = null;
     onerror: ((event: unknown) => void) | null = null;
 
-    constructor(_stream: RecorderStream, options?: { mimeType: string }) {
+    constructor(_stream: RecorderStream, options?: { mimeType: string; audioBitsPerSecond?: number }) {
       nextId += 1;
       this.mimeType = options?.mimeType ?? '';
-      recorders.push({ id: this.id, mime: this.mimeType, stopped: false });
+      instances.push(this);
+      recorders.push({ id: this.id, mime: this.mimeType, stopped: false, audioBitsPerSecond: options?.audioBitsPerSecond });
     }
 
     start(): void {
@@ -167,6 +169,7 @@ const makeHarness = (opts: { supported?: string[]; levelByte?: number; hidden?: 
     stream,
     tracks,
     recorders,
+    instances,
     log,
     close,
     getUserMedia,
@@ -197,6 +200,31 @@ describe('recorder', () => {
     expect(chooseMimeType(make(['audio/mp4', 'audio/ogg;codecs=opus']))).toBe('audio/mp4');
     expect(chooseMimeType(make(['audio/ogg;codecs=opus']))).toBe('audio/ogg;codecs=opus');
     expect(chooseMimeType(make([]))).toBeNull();
+  });
+
+  it('asks every MediaRecorder it starts for 32 kbit per second', async () => {
+    const h = makeHarness({ levelByte: LOUD });
+    const { options } = collect();
+    const recorder = h.run(options);
+    await recorder.start();
+    expect(h.recorders[0]?.audioBitsPerSecond).toBe(32_000);
+    await h.clock.advance(30_000);
+    expect(h.recorders).toHaveLength(2);
+    expect(h.recorders.every((entry) => entry.audioBitsPerSecond === 32_000)).toBe(true);
+    await recorder.stop();
+  });
+
+  it('reports a MediaRecorder error while recording as failed and lets the microphone go', async () => {
+    const h = makeHarness({ levelByte: LOUD });
+    const onError = vi.fn();
+    const recorder = h.run({ onPiece: () => undefined, onError });
+    await recorder.start();
+    await h.clock.advance(1_000);
+    h.instances[0]?.onerror?.({});
+    await flush();
+    expect(onError).toHaveBeenCalledWith('failed');
+    expect(h.tracks[0]?.stop).toHaveBeenCalledTimes(1);
+    expect(h.close).toHaveBeenCalledTimes(1);
   });
 
   it('refuses to start when no type is supported and asks for no microphone', async () => {

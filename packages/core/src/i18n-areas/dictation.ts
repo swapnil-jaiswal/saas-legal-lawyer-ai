@@ -23,6 +23,7 @@ export const dictationWords: UiCatalogue = {
 
   // The recording row.
   'dictation.live.stopped': { en: 'Recording stopped', hi: 'रिकॉर्डिंग रुक गई' },
+  'dictation.live.waiting_mic': { en: 'Waiting for the microphone', hi: 'माइक्रोफ़ोन की प्रतीक्षा हो रही है' },
   'dictation.minutes_left': { en: '{minutes} minutes left today', hi: 'आज {minutes} मिनट शेष' },
   'dictation.minutes_left_one': { en: '{minutes} minute left today', hi: 'आज {minutes} मिनट शेष है' },
 

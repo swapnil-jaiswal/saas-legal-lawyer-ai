@@ -185,13 +185,123 @@ describe('DictateButton', () => {
     expect(screen.getByText('Check numbers, dates, sections and names.')).toBeInTheDocument()
     expect(props.onInsert).not.toHaveBeenCalled()
 
-    fireEvent.change(box, { target: { value: 'first part, checked' } })
+    await stopRecording()
+    fireEvent.change(screen.getByLabelText('Text to check'), { target: { value: 'first part, checked' } })
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Insert' }))
       await flush()
     })
     expect(props.onInsert).toHaveBeenCalledWith('first part, checked')
     expect(screen.queryByLabelText('Text to check')).not.toBeInTheDocument()
+  })
+
+  it('disables Insert, Discard and the language choice while recording', async () => {
+    window.localStorage.setItem(DICTATION_NOTICE_KEY, 'seen')
+    const props = makeProps()
+    render(<DictateButton {...props} />)
+    await startRecording()
+    await emitPiece()
+    await screen.findByDisplayValue('first part')
+    expect(screen.getByRole('button', { name: 'Insert' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Discard' })).toBeDisabled()
+    expect(screen.getByRole('radio', { name: 'English' })).toBeDisabled()
+    expect(screen.getByRole('radio', { name: 'Hindi (beta)' })).toBeDisabled()
+    expect(screen.getByRole('radio', { name: 'Mixed' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Insert' }))
+    expect(props.onInsert).not.toHaveBeenCalled()
+
+    await stopRecording()
+    expect(screen.getByRole('button', { name: 'Insert' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Discard' })).toBeEnabled()
+    expect(screen.getByRole('radio', { name: 'Mixed' })).toBeEnabled()
+  })
+
+  it('shows Stop and says it is waiting while the microphone is asked for, and can cancel', async () => {
+    window.localStorage.setItem(DICTATION_NOTICE_KEY, 'seen')
+    let resolveStart: () => void = () => undefined
+    host.startImpl = () => new Promise<void>((resolve) => {
+      resolveStart = resolve
+    })
+    render(<DictateButton {...makeProps()} />)
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Dictate' }))
+      await flush()
+    })
+    const stop = screen.getByRole('button', { name: 'Stop' })
+    expect(stop).toBeEnabled()
+    expect(stop).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.getByRole('status')).toHaveTextContent('Waiting for the microphone')
+    expect(screen.getByRole('radio', { name: 'Mixed' })).toBeDisabled()
+
+    await act(async () => {
+      fireEvent.click(stop)
+      await flush()
+    })
+    await act(async () => {
+      resolveStart()
+      await flush()
+    })
+    expect(host.stopCalls).toBe(1)
+    expect(screen.getByRole('button', { name: 'Dictate' })).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('says it is waiting for the microphone in Hindi', async () => {
+    window.localStorage.setItem(DICTATION_NOTICE_KEY, 'seen')
+    let resolveStart: () => void = () => undefined
+    host.startImpl = () => new Promise<void>((resolve) => {
+      resolveStart = resolve
+    })
+    render(
+      <UiLangProvider value="hi">
+        <DictateButton {...makeProps()} />
+      </UiLangProvider>,
+    )
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'बोलकर लिखें' }))
+      await flush()
+    })
+    expect(screen.getByRole('button', { name: 'रोकें' })).toBeEnabled()
+    expect(screen.getByRole('status')).toHaveTextContent('माइक्रोफ़ोन की प्रतीक्षा हो रही है')
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'रोकें' }))
+      await flush()
+    })
+    await act(async () => {
+      resolveStart()
+      await flush()
+    })
+    expect(host.stopCalls).toBe(1)
+  })
+
+  it('puts a retried middle part in its place and keeps the edits around it', async () => {
+    window.localStorage.setItem(DICTATION_NOTICE_KEY, 'seen')
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(okAnswer('good part', 290))
+      .mockResolvedValueOnce(refusal(500, 'internal'))
+      .mockResolvedValueOnce(refusal(500, 'internal'))
+      .mockResolvedValueOnce(okAnswer('last part', 280))
+      .mockResolvedValueOnce(okAnswer('middle part', 275))
+    const props = makeProps(fetchImpl)
+    render(<DictateButton {...props} />)
+    await startRecording()
+    await emitPiece()
+    await screen.findByDisplayValue('good part')
+    await emitPiece()
+    expect(await screen.findByText('One part could not be transcribed')).toBeInTheDocument()
+    await emitPiece()
+    await screen.findByDisplayValue('good part last part')
+    await stopRecording()
+
+    fireEvent.change(screen.getByLabelText('Text to check'), { target: { value: 'good part CHECKED last part' } })
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+      await flush()
+    })
+    await waitFor(() =>
+      expect(screen.getByLabelText('Text to check')).toHaveValue('good part middle part CHECKED last part'),
+    )
+    expect(props.onInsert).not.toHaveBeenCalled()
   })
 
   it('discards the preview without inserting anything', async () => {
@@ -201,6 +311,7 @@ describe('DictateButton', () => {
     await startRecording()
     await emitPiece()
     await screen.findByLabelText('Text to check')
+    await stopRecording()
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
       await flush()

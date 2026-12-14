@@ -1,7 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { DictationClient, DictationPieceResult } from './dictationClient';
-import type { AudioPiece, DictationRecorder, RecorderOptions, RecorderStopReason } from './recorder';
+import type { AudioPiece, DictationRecorder, RecorderOptions, RecorderStartFailure, RecorderStopReason } from './recorder';
 import { useDictation, type UseDictationDeps } from './useDictation';
 
 const piece = (marker: number, durationMs = 5_000): AudioPiece => ({
@@ -19,6 +19,7 @@ interface RecorderHost {
   start: ReturnType<typeof vi.fn>;
   stop: ReturnType<typeof vi.fn>;
   emit: (audio: AudioPiece) => void;
+  emitError: (code: RecorderStartFailure) => void;
   autoStop: (reason: RecorderStopReason) => void;
   setStart: (fn: () => Promise<void>) => void;
   options: () => RecorderOptions | null;
@@ -39,6 +40,7 @@ const makeRecorderHost = (): RecorderHost => {
     stop,
     options: () => options,
     emit: (audio) => options?.onPiece(audio),
+    emitError: (code) => options?.onError?.(code),
     autoStop: (reason) => options?.onStop?.(reason),
     setStart: (fn) => {
       startImpl = fn;
@@ -333,6 +335,27 @@ describe('useDictation', () => {
       await flush();
     });
     expect(hook.result.current.text).toBe('');
+  });
+
+  it('finishes and shows a failure when the recorder reports an error while recording', async () => {
+    const { host, hook, timers } = setup(async (audio) => ok(`part${audio.bytes[0]}`, 30));
+    await act(async () => {
+      await hook.result.current.start();
+    });
+    await act(async () => {
+      host.emit(piece(1));
+      await flush();
+    });
+    expect(hook.result.current.state).toBe('recording');
+    await act(async () => {
+      host.emitError('failed');
+      await flush();
+    });
+    expect(host.stop).toHaveBeenCalledTimes(1);
+    expect(hook.result.current.state).toBe('error');
+    expect(hook.result.current.error).toBe('failed');
+    expect(hook.result.current.text).toBe('part1');
+    expect(timers.hasTimer()).toBe(false);
   });
 
   it('shows an error when recording cannot start', async () => {

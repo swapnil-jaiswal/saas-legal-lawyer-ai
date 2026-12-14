@@ -173,10 +173,18 @@ describe('handleDictate: refusals before any claim or call', () => {
     nothingSpent(s)
   })
 
-  it('refuses sound that would need more than 35 seconds at 256 kbit per second with 413', async () => {
-    // 35 s at 256 kbit/s = 35 * 32,000 = 1,120,000 bytes; 1,493,336 base64 chars describe a little more.
+  it('refuses sound longer than 60 seconds at 4,000 bytes a second with 413', async () => {
+    // 60 s at 4,000 B/s = 240,000 bytes; 320,004 base64 chars describe more than that.
     const s = setup({ deps: { config: { ...CONFIG, maxAudioBase64Chars: 2_000_000 } } })
-    const r = await run(s, bodyOf({ audio: 'A'.repeat(1_493_336), durationMs: 500 }))
+    const r = await run(s, bodyOf({ audio: 'A'.repeat(320_004), durationMs: 500 }))
+    expect(r.status).toBe(413)
+    expect(r.json.error?.code).toBe('payload_too_large')
+    nothingSpent(s)
+  })
+
+  it('refuses 750,000 bytes stated as 500 ms with 413, before sign-in', async () => {
+    const s = setup({ deps: { config: { ...CONFIG, maxAudioBase64Chars: 1_500_000, maxChunkMs: 35_000 } } })
+    const r = await run(s, bodyOf({ audio: 'A'.repeat(1_000_000), durationMs: 500 }))
     expect(r.status).toBe(413)
     expect(r.json.error?.code).toBe('payload_too_large')
     nothingSpent(s)
@@ -278,11 +286,17 @@ describe('handleDictate: claim, call and answer', () => {
     expect(s.releaseDictation).not.toHaveBeenCalled()
   })
 
-  it('claims by the larger of the stated time and the sound size at 8,000 bytes a second, capped at 35', async () => {
+  it('claims by the larger of the stated time and the sound size at 4,000 bytes a second, with no 35 second cap', async () => {
+    // 160,000 bytes at 4,000 B/s is 40 seconds; 213,336 base64 chars padded describe 160,000 bytes.
     const s = setup({ deps: { config: { ...CONFIG, maxAudioBase64Chars: 1_500_000, maxChunkMs: 35_000 } } })
-    const r = await run(s, bodyOf({ audio: 'A'.repeat(1_000_000), durationMs: 500 }))
+    const r = await run(s, bodyOf({ audio: 'A'.repeat(213_334) + '==', durationMs: 500 }))
     expect(r.status).toBe(200)
-    expect(s.claimDictation).toHaveBeenCalledWith(ACCOUNT, DAY, 35, LIMITS)
+    expect(s.claimDictation).toHaveBeenCalledWith(ACCOUNT, DAY, 40, LIMITS)
+
+    const top = setup({ deps: { config: { ...CONFIG, maxAudioBase64Chars: 1_500_000, maxChunkMs: 35_000 } } })
+    const accepted = await run(top, bodyOf({ audio: 'A'.repeat(320_000), durationMs: 500 }))
+    expect(accepted.status).toBe(200)
+    expect(top.claimDictation).toHaveBeenCalledWith(ACCOUNT, DAY, 60, LIMITS)
   })
 
   it('settles the claim only after a good answer, never after a failure', async () => {

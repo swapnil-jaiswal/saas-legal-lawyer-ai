@@ -239,7 +239,17 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
         onStop: (reason) => {
           if (recorderRef.current === recorder) handleAutoStop(reason);
         },
-        onError: () => undefined,
+        onError: (code) => {
+          if (code !== 'failed' || phaseRef.current !== 'recording') return;
+          if (aliveRef.current) setError('failed');
+          void finishRecording().then(() => {
+            if (!aliveRef.current) return;
+            if (phaseRef.current === 'idle') {
+              setError('failed');
+              setPhaseSafe('error');
+            }
+          });
+        },
         maxTotalMs: Math.max(1, secondsRef.current) * 1000,
       });
       recorderRef.current = recorder;

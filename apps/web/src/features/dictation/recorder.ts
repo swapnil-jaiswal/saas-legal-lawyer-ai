@@ -48,7 +48,7 @@ export interface RecorderMediaRecorder {
 }
 
 export interface MediaRecorderConstructor {
-  new (stream: RecorderStream, options?: { mimeType: string }): RecorderMediaRecorder;
+  new (stream: RecorderStream, options?: { mimeType: string; audioBitsPerSecond: number }): RecorderMediaRecorder;
   isTypeSupported?(mimeType: string): boolean;
 }
 
@@ -104,6 +104,8 @@ const DEFAULT_MAX_PIECE_MS = 30_000;
 const DEFAULT_POLL_MS = 200;
 const DEFAULT_SILENCE = 0.01;
 const DEFAULT_ANALYSER_SIZE = 1024;
+/** The recorder asks for 32 kbit per second, so the relay bills 4,000 bytes for each second of sound. */
+export const AUDIO_BITS_PER_SECOND = 32_000;
 
 const concat = (parts: readonly Uint8Array[]): Uint8Array => {
   let length = 0;
@@ -240,7 +242,7 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
 
   const openSession = (): Session => {
     if (stream === null || mime === null) throw new RecorderStartError('failed', 'Recording has not started');
-    const recorder = new deps.MediaRecorder(stream, { mimeType: mime });
+    const recorder = new deps.MediaRecorder(stream, { mimeType: mime, audioBitsPerSecond: AUDIO_BITS_PER_SECOND });
     let resolveDone: () => void = () => undefined;
     const done = new Promise<void>((resolve) => {
       resolveDone = resolve;
@@ -259,6 +261,7 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
       if (event.data !== undefined && event.data !== null) session.chunks.push(event.data);
     };
     recorder.onerror = () => {
+      options.onError?.('failed');
       void stopInternal('stopped');
     };
     recorder.onstop = () => {

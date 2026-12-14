@@ -30,6 +30,11 @@ describe('dictation words', () => {
     )
   })
 
+  it('has words for the waiting microphone in both languages', () => {
+    expect(translate('en', 'dictation.live.waiting_mic')).toBe('Waiting for the microphone')
+    expect(translate('hi', 'dictation.live.waiting_mic')).toMatch(DEVANAGARI)
+  })
+
   it('names the three language choices', () => {
     expect(translate('en', 'dictation.language.en')).toBe('English')
     expect(translate('en', 'dictation.language.hi')).toBe('Hindi (beta)')

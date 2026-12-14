@@ -21,10 +21,12 @@ const MESSAGES = {
 
 const BODY_OVERHEAD_BYTES = 1024
 const FIELDS = ['audio', 'durationMs', 'language', 'mime'] as const
-const BYTES_PER_SECOND_FLOOR = 8_000
-const BYTES_PER_SECOND_CEILING = 32_000
-const MAX_CLAIM_SECONDS = DICTATION_MAX_MS / 1_000
-const MAX_AUDIO_BYTES = MAX_CLAIM_SECONDS * BYTES_PER_SECOND_CEILING
+/** Sound is billed at the bitrate the recorder asks for: 32 kbit per second = 4,000 bytes a second. */
+const BYTES_PER_SECOND = 4_000
+/** A body whose sound would last more than 60 seconds at that rate is refused as too large. */
+const MAX_SOUND_SECONDS = 60
+const MAX_AUDIO_BYTES = MAX_SOUND_SECONDS * BYTES_PER_SECOND
+const MAX_AUDIO_BASE64_CHARS = Math.ceil(MAX_AUDIO_BYTES / 3) * 4
 
 const fail = (deps: DictationRouteDeps, code: ErrorCode, message: string): Response =>
   deps.respond(ERROR_STATUS[code], { error: { code, message } })
@@ -125,7 +127,7 @@ export const handleDictate: HandleDictate = async (req, env, deps) => {
     return fail(deps, 'not_configured', MESSAGES.notConfigured)
   }
 
-  const maxBodyBytes = config.maxAudioBase64Chars + BODY_OVERHEAD_BYTES
+  const maxBodyBytes = Math.min(config.maxAudioBase64Chars, MAX_AUDIO_BASE64_CHARS) + BODY_OVERHEAD_BYTES
   const declared = req.headers.get('content-length')
   if (declared !== null) {
     const trimmed = declared.trim()
@@ -168,8 +170,8 @@ export const handleDictate: HandleDictate = async (req, env, deps) => {
 
   const day = utcDayKey(deps.now())
   const statedSeconds = Math.ceil(Math.min(request.durationMs, config.maxChunkMs) / 1000)
-  const soundSeconds = Math.ceil(base64Bytes(request.audio) / BYTES_PER_SECOND_FLOOR)
-  const seconds = Math.min(MAX_CLAIM_SECONDS, Math.max(statedSeconds, soundSeconds))
+  const soundSeconds = Math.ceil(base64Bytes(request.audio) / BYTES_PER_SECOND)
+  const seconds = Math.max(statedSeconds, soundSeconds)
   let claim: DictationClaim
   try {
     claim = await ledger.claimDictation(auth.account, day, seconds, limits)
