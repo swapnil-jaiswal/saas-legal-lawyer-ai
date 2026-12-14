@@ -2,7 +2,8 @@
 // Pure state and answers, no sockets and no logging, so a unit test can drive every case directly. Every account,
 // code and token here is made up; the only email is advocate@example.com, assembled from parts. The three account ids
 // match the three people in relay-entry.ts, so a code for testbench-a mints a token that the bench relay's own verify
-// step accepts.
+// step accepts. The authorization checks follow docs/ONE_SIGN_IN.md: PKCE S256, the site root as the redirect,
+// prompt only select_account, consent or none, and login_hint only ever an account id.
 import { createHash } from 'node:crypto'
 
 const EMAIL = ['advocate', 'example.com'].join('@')
@@ -14,19 +15,29 @@ export const GOOGLE_PEOPLE = Object.freeze([
   Object.freeze({ sub: 'testbench-stranger', approved: false }),
 ])
 
+const PROMPTS = new Set(['', 'select_account', 'consent', 'none'])
+
 const b64url = (value) => Buffer.from(JSON.stringify(value)).toString('base64url')
 const escapeAttr = (text) =>
   String(text).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
-/** The URL a redirect_uri must be: the bench site on this machine, never anywhere else. */
+/** The URL a redirect_uri must be: the site's own root on this machine, never anywhere else. */
 const staysHere = (value) => {
   try {
     const url = new URL(value)
-    return url.protocol === 'http:' && (url.hostname === '127.0.0.1' || url.hostname === 'localhost')
+    return url.protocol === 'http:' &&
+      (url.hostname === '127.0.0.1' || url.hostname === 'localhost') &&
+      url.pathname === '/' && url.search === '' && url.hash === ''
   } catch {
     return false
   }
 }
+
+/** A refusal with fixed words only: no value that arrived is ever repeated in the answer. */
+const badRequest = (error = 'invalid_request') => ({
+  status: 400,
+  json: { error, error_description: 'an invented request' },
+})
 
 /**
  * @param {{ clientId?: string, clientSecret?: string, nowSec?: () => number }} [options]
@@ -40,6 +51,8 @@ export const createGoogleOAuthStandIn = (options = {}) => {
   const codes = new Map()
   /** refresh token -> { sub, scopes } */
   const refreshTokens = new Map()
+  /** access token -> the refresh token of the same grant. */
+  const accessToRefresh = new Map()
   /** Tokens that were withdrawn at the revoke address. */
   const revoked = new Set()
 
@@ -63,11 +76,13 @@ export const createGoogleOAuthStandIn = (options = {}) => {
   const tokensFor = (sub, scopes) => {
     seq += 1
     const refreshToken = `fake-refresh-${seq}`
+    const accessToken = `fake-access-${seq}`
     refreshTokens.set(refreshToken, { sub, scopes })
+    accessToRefresh.set(accessToken, refreshToken)
     return {
       status: 200,
       json: {
-        access_token: `fake-access-${seq}`,
+        access_token: accessToken,
         expires_in: 3600,
         refresh_token: refreshToken,
         id_token: idTokenFor(sub),
@@ -84,19 +99,31 @@ export const createGoogleOAuthStandIn = (options = {}) => {
   }
 
   /**
-   * GET /o/oauth2/v2/auth. Without prompt=none it shows the three made-up people; with prompt=none and a known
+   * GET /o/oauth2/v2/auth. A request that breaks the contract is refused with fixed words. Without prompt=none it
+   * shows the three made-up people (the account list, or the consent screen); with prompt=none and a known
    * login_hint it answers at once, as Google does when the browser already has that account.
    */
   const authorize = (params) => {
+    const client = params.get('client_id') ?? ''
     const redirectUri = params.get('redirect_uri') ?? ''
+    const responseType = params.get('response_type') ?? ''
     const state = params.get('state') ?? ''
     const prompt = params.get('prompt') ?? ''
     const loginHint = params.get('login_hint') ?? ''
     const scopes = (params.get('scope') ?? '').split(/\s+/).filter((scope) => scope !== '')
     const challenge = params.get('code_challenge') ?? ''
-    if (!staysHere(redirectUri)) {
-      return { status: 400, json: { error: 'invalid_request', error_description: 'an invented redirect' } }
-    }
+    const method = params.get('code_challenge_method') ?? ''
+    if (client !== clientId) return badRequest('invalid_client')
+    if (!staysHere(redirectUri)) return badRequest()
+    if (responseType !== 'code') return badRequest()
+    if (scopes.length === 0) return badRequest()
+    if (state === '') return badRequest()
+    if (challenge === '' || method !== 'S256') return badRequest()
+    if ((params.get('access_type') ?? '') !== 'offline') return badRequest()
+    if (params.has('include_granted_scopes')) return badRequest()
+    if (!PROMPTS.has(prompt)) return badRequest()
+    // login_hint is an account id (sub), never an email address.
+    if (loginHint.includes('@')) return badRequest()
     if (prompt === 'none') {
       if (!GOOGLE_PEOPLE.some((person) => person.sub === loginHint)) {
         return backTo(redirectUri, { error: 'login_required', state })
@@ -113,11 +140,14 @@ export const createGoogleOAuthStandIn = (options = {}) => {
       const note = person.approved ? 'approved' : 'not on the approved list'
       return `<li><a href="${escapeAttr(href.toString())}">${escapeAttr(person.sub)}</a> (${note})</li>`
     }).join('')
+    const heading = prompt === 'consent'
+      ? 'Choose a made-up account and allow Drive'
+      : 'Choose a made-up account'
     return {
       status: 200,
       contentType: 'text/html; charset=utf-8',
       html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Invented Google sign-in</title></head>`
-        + `<body><h1>Choose a made-up account</h1><p>This is the bench's stand-in for Google's sign-in page.</p>`
+        + `<body><h1>${heading}</h1><p>This is the bench's stand-in for Google's sign-in page.</p>`
         + `<ul>${items}</ul></body></html>`,
     }
   }
@@ -159,11 +189,20 @@ export const createGoogleOAuthStandIn = (options = {}) => {
     return { status: 400, json: { error: 'unsupported_grant_type', error_description: 'an invented request' } }
   }
 
-  /** POST /revoke. 200 for a withdrawn token or one already gone; the refresh token stops working at once. */
+  /**
+   * POST /revoke. 200 for a withdrawn token or one already gone; a withdrawn refresh token stops working at once,
+   * and withdrawing either token of a grant ends the grant.
+   */
   const revoke = (params) => {
     const tokenText = params.get('token') ?? ''
-    if (tokenText === '') return { status: 400, json: { error: 'invalid_request', error_description: 'an invented request' } }
+    if (tokenText === '') return badRequest()
     revoked.add(tokenText)
+    const linked = accessToRefresh.get(tokenText)
+    if (linked !== undefined) {
+      revoked.add(linked)
+      refreshTokens.delete(linked)
+      accessToRefresh.delete(tokenText)
+    }
     refreshTokens.delete(tokenText)
     return { status: 200, json: {} }
   }

@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import { createGoogleOAuthStandIn, GOOGLE_PEOPLE } from './googleOAuth.mjs'
 
-const REDIRECT = 'http://127.0.0.1:5202/'
+const REDIRECT = 'http://127.0.0.1:5242/'
 const CLIENT_ID = 'bench-client.apps.example'
 const CLIENT_SECRET = 'fake-secret-1'
 const VERIFIER = 'fake-verifier-1'
@@ -24,7 +24,7 @@ const standIn = () =>
     authorize(params: URLSearchParams): Reply;
     token(params: URLSearchParams): Reply;
     revoke(params: URLSearchParams): Reply;
-  };
+  }
 
 const authQuery = (extra: Record<string, string> = {}): URLSearchParams => {
   const params = new URLSearchParams({
@@ -74,11 +74,60 @@ describe('the bench stand-in for Google sign-in', () => {
     }
   })
 
-  it('refuses a redirect address that would leave this machine', () => {
+  it('shows the account list for select_account and consent, and refuses any other prompt', () => {
     const oauth = standIn()
-    const page = oauth.authorize(authQuery({ redirect_uri: 'https://example.com/' }))
+    for (const prompt of ['select_account', 'consent']) {
+      const page = oauth.authorize(authQuery({ prompt }))
+      expect(page.status).toBe(200)
+      expect(String(page.html)).toContain('testbench-a')
+    }
+    for (const prompt of ['login', 'none consent', 'SELECT_ACCOUNT']) {
+      const page = oauth.authorize(authQuery({ prompt }))
+      expect(page.status).toBe(400)
+      expect(JSON.stringify(page)).not.toContain(prompt)
+    }
+  })
+
+  it('refuses a redirect address that would leave this machine or is not the site root', () => {
+    const oauth = standIn()
+    for (const redirect of [
+      'https://example.com/',
+      'http://127.0.0.1:5242/other',
+      'http://127.0.0.1:5242/?x=1',
+      'http://127.0.0.1:5242/#part',
+    ]) {
+      const page = oauth.authorize(authQuery({ redirect_uri: redirect }))
+      expect(page.status).toBe(400)
+      expect(JSON.stringify(page)).not.toContain('example.com')
+      expect(JSON.stringify(page)).not.toContain('other')
+    }
+  })
+
+  it('refuses a request that breaks the authorization shape', () => {
+    const oauth = standIn()
+    expect(oauth.authorize(authQuery({ response_type: 'token' })).status).toBe(400)
+    expect(oauth.authorize(authQuery({ access_type: 'online' })).status).toBe(400)
+    expect(oauth.authorize(authQuery({ scope: '' })).status).toBe(400)
+    expect(oauth.authorize(authQuery({ state: '' })).status).toBe(400)
+    expect(oauth.authorize(authQuery({ include_granted_scopes: 'true' })).status).toBe(400)
+    const noChallenge = authQuery()
+    noChallenge.delete('code_challenge')
+    expect(oauth.authorize(noChallenge).status).toBe(400)
+    const plainChallenge = authQuery()
+    plainChallenge.set('code_challenge_method', 'plain')
+    expect(oauth.authorize(plainChallenge).status).toBe(400)
+    expect(oauth.authorize(authQuery({ client_id: 'another-client' })).status).toBe(400)
+  })
+
+  it('refuses an email in login_hint, and never repeats it in the answer', () => {
+    const oauth = standIn()
+    const email = ['advocate', 'example.com'].join('@')
+    const page = oauth.authorize(authQuery({ login_hint: email }))
     expect(page.status).toBe(400)
-    expect(JSON.stringify(page)).not.toContain('https://example.com')
+    expect(JSON.stringify(page)).not.toContain(email)
+    const silent = oauth.authorize(authQuery({ login_hint: email, prompt: 'none' }))
+    expect(silent.status).toBe(400)
+    expect(JSON.stringify(silent)).not.toContain(email)
   })
 
   it('answers a silent try at once for a known account and asks for a screen otherwise', () => {
@@ -93,6 +142,9 @@ describe('the bench stand-in for Google sign-in', () => {
     const error = new URL(String(unsure.location))
     expect(error.searchParams.get('error')).toBe('login_required')
     expect(error.searchParams.get('state')).toBe('fake-state-1')
+    const stranger = oauth.authorize(authQuery({ prompt: 'none', login_hint: 'not-any-person' }))
+    expect(stranger.status).toBe(302)
+    expect(new URL(String(stranger.location)).searchParams.get('error')).toBe('login_required')
   })
 
   it('swaps a code for tokens and an ID token the bench relay accepts', () => {
@@ -161,5 +213,19 @@ describe('the bench stand-in for Google sign-in', () => {
     // Revoking a token Google never issued is still a 200; a missing token is a bad request.
     expect(oauth.revoke(new URLSearchParams({ token: 'fake-never-issued' })).status).toBe(200)
     expect(oauth.revoke(new URLSearchParams()).status).toBe(400)
+  })
+
+  it('ends the grant when its access token is withdrawn', () => {
+    const oauth = standIn()
+    const away = oauth.authorize(authQuery({ prompt: 'none', login_hint: 'testbench-a' }))
+    const first = exchange(oauth, String(away.location)).json as Record<string, unknown>
+    const access = String(first.access_token)
+    const refresh = String(first.refresh_token)
+    expect(oauth.revoke(new URLSearchParams({ token: access })).status).toBe(200)
+    const after = oauth.token(new URLSearchParams({
+      grant_type: 'refresh_token', refresh_token: refresh, client_id: CLIENT_ID, client_secret: CLIENT_SECRET,
+    }))
+    expect(after.status).toBe(400)
+    expect((after.json as { error: string }).error).toBe('invalid_grant')
   })
 })

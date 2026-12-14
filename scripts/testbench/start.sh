@@ -1,22 +1,24 @@
 #!/usr/bin/env bash
-# Starts the whole bench on PORTBASE..PORTBASE+2:
+# Starts the whole bench on PORTBASE..PORTBASE+3:
 #
 #   PORTBASE      the stand-in services (Anthropic's Messages API, Indian Kanoon's four lookups, and Google's
 #                 sign-in: the authorization page, the token address and the revoke address)
 #   PORTBASE + 1  the relay (wrangler dev --local: the real router, routes, grants and ledger)
 #   PORTBASE + 2  the site (built for this bench alone, served from the bench's own folder)
+#   PORTBASE + 3  wrangler's inspector, idle (the bench never opens it)
 #
 # It waits until all three answer, prints the site's address, and stops everything when it is stopped (Ctrl-C, a
 # kill, or a failing wait). Each PORTBASE builds and keeps its own state, so several benches run side by side.
 #
-# Usage: scripts/testbench/start.sh 5200
+# Usage: scripts/testbench/start.sh 5240
+#   PORTBASE must be 5240 to 5246, so the whole bench stays in ports 5240 to 5249.
 #   TB_STATE_DIR=<dir>  keep the whole bench somewhere else (default ${TMPDIR:-/tmp}/arzi-bench-<PORTBASE>)
 #   TB_KEEP_STATE=1     keep an earlier run's ledger and site instead of starting from empty
 set -euo pipefail
 
 PORTBASE="${1:-}"
-if ! [[ "$PORTBASE" =~ ^[0-9]+$ ]] || [ "$PORTBASE" -lt 1024 ] || [ "$PORTBASE" -gt 65000 ]; then
-  echo "usage: $0 PORTBASE   (a whole port number from 1024; the bench uses PORTBASE..PORTBASE+2)" >&2
+if ! [[ "$PORTBASE" =~ ^[0-9]+$ ]] || [ "$PORTBASE" -lt 5240 ] || [ "$PORTBASE" -gt 5246 ]; then
+  echo "usage: $0 PORTBASE   (a whole port number from 5240 to 5246; the bench uses PORTBASE..PORTBASE+3, so it stays in 5240 to 5249)" >&2
   exit 2
 fi
 

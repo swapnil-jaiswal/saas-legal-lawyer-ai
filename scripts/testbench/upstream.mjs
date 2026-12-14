@@ -5,8 +5,10 @@
 //
 // The relay allows only its provider hosts and Google's token host, so relay-entry.ts sends those to here; the
 // paths keep their real shape (/v1/messages, /search, /docmeta/<id>, /doc/<id>, /docfragment/<id>, /token, /revoke,
-// /o/oauth2/v2/auth). No request body is ever logged: the one line per call holds the method, the path, the status
-// and the marker word that was found, and nothing else.
+// /o/oauth2/v2/auth). The authorization page follows docs/ONE_SIGN_IN.md: a silent try answers at once with a code or
+// login_required, an account-list or consent request shows the three made-up people, and a request without PKCE S256
+// or with anything that does not fit is refused. No request body is ever logged: the one line per call holds the
+// method, the path, the status and the marker word that was found, and nothing else.
 import { createServer } from 'node:http'
 import { ikAnswer, MAGIC, modelAnswer } from './answers.mjs'
 import { createGoogleOAuthStandIn } from './googleOAuth.mjs'

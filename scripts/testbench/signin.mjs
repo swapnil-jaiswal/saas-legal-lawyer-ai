@@ -108,7 +108,9 @@ const answerOutsideWorld = async (page, siteUrl, who) => {
   const originOf = (request) => request.headers()['origin'] ?? new URL(siteUrl).origin
 
   // Google's authorization page is the stand-in's own page on 127.0.0.1, fetched here and given to the browser as
-  // the answer to accounts.google.com. A redirect to the site root passes through as a redirect.
+  // the answer to accounts.google.com. A redirect to the site root passes through as a redirect, which is how the
+  // silent try (prompt=none) and a chosen person come back with a code and the state. The stand-in checks the
+  // request shape of docs/ONE_SIGN_IN.md; select_account and consent show the three made-up people.
   await page.route('https://accounts.google.com/o/oauth2/v2/auth**', async (route) => {
     const asked = new URL(route.request().url())
     const local = new URL(`${upstream}/o/oauth2/v2/auth`)
