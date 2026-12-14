@@ -697,10 +697,20 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
         else heldMarkers.push(occurrence);
       }
       const quoteIndexes = new Map<string, DraftQuotationIndex>();
+      const previousText = new Map<string, string>();
+      for (const draft of Object.values(matter.sections)) {
+        const revision = revisionInForce(draft);
+        if (!revision) continue;
+        for (let at = 1; at < revision.paragraphs.length; at += 1) {
+          const current = revision.paragraphs[at];
+          const earlier = revision.paragraphs[at - 1];
+          if (current && earlier) previousText.set(current.id, earlier.text);
+        }
+      }
       const quoteIndexFor = (paragraphId: string, text: string): DraftQuotationIndex => {
         const known = quoteIndexes.get(paragraphId);
         if (known !== undefined) return known;
-        const built = indexDraftQuotations(text);
+        const built = indexDraftQuotations(text, previousText.get(paragraphId));
         quoteIndexes.set(paragraphId, built);
         return built;
       };
@@ -731,12 +741,14 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
         // Every marked passage of this sentence: a quotation matches the sentence when it matches any of them, and
         // a difference is definite only when all could be read. A passage this session could not read is null.
         const sources: (string | null)[] = [];
+        const sourceIds: string[] = [];
         const seenSources = new Set<string>();
         for (const other of sameSentenceMarkers(quoteIndex, markersByParagraph.get(paragraph.id) ?? [occurrence], occurrence)) {
           if (byId(other.authorityId) === undefined) continue;
           const otherInside = `${other.authorityId}#${other.passageId}`;
           if (seenSources.has(otherInside)) continue;
           seenSources.add(otherInside);
+          sourceIds.push(otherInside);
           const otherText = passages.texts[otherInside];
           sources.push(passages.reads[otherInside] === 'available' && otherText !== undefined ? otherText : null);
         }
@@ -747,7 +759,7 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
         const fresh: QuotationFindingRecord[] = [];
         const candidateHashes: string[] = [];
         if (passageAtHand && candidates.length + loose.length > 0) {
-          const verdict = evaluateQuotations(candidates, sources, false, core.compareQuotation, loose);
+          const verdict = evaluateQuotations(candidates, sources, false, core.compareQuotation, loose, sourceIds);
           quotation = verdict.quotation;
           firstDifferenceAt = verdict.firstDifferenceAt;
           doubt = verdict.doubt;

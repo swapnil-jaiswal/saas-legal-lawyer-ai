@@ -78,6 +78,16 @@ const metaAnswer = (loaded: Loaded): MetaAnswer =>
 export const runChecks: RunChecks = async (input, deps) => {
   const stopped = (): boolean => deps.signal?.aborted === true;
   const paragraphs = currentParagraphs(input.matter);
+  const previousText = new Map<string, string>();
+  for (const draft of Object.values(input.matter.sections)) {
+    const revision = revisionInForce(draft);
+    if (!revision) continue;
+    for (let i = 1; i < revision.paragraphs.length; i += 1) {
+      const current = revision.paragraphs[i];
+      const earlier = revision.paragraphs[i - 1];
+      if (current && earlier) previousText.set(current.id, earlier.text);
+    }
+  }
   const occurrences = deps.core.citeOccurrences(paragraphs);
   if (occurrences.length === 0) return [];
   const only = input.only === undefined ? null : new Set(input.only);
@@ -96,7 +106,7 @@ export const runChecks: RunChecks = async (input, deps) => {
   const quotationIndexFor = (paragraphId: string): DraftQuotationIndex => {
     const held = quotationIndexes.get(paragraphId);
     if (held !== undefined) return held;
-    const built = indexDraftQuotations(texts.get(paragraphId) ?? '');
+    const built = indexDraftQuotations(texts.get(paragraphId) ?? '', previousText.get(paragraphId));
     quotationIndexes.set(paragraphId, built);
     return built;
   };
@@ -164,9 +174,10 @@ export const runChecks: RunChecks = async (input, deps) => {
 
   // The marked passages of the sentence a marker belongs to, or null for one that could not be read: a quotation
   // matches the sentence when it matches any of them, and a difference is definite only when all could be read.
-  const passageSources = async (marker: CiteOccurrence, quoteIndex: DraftQuotationIndex): Promise<(string | null)[]> => {
+  const passageSources = async (marker: CiteOccurrence, quoteIndex: DraftQuotationIndex): Promise<{ texts: (string | null)[]; ids: string[] }> => {
     const here = markersByParagraph.get(marker.paragraphId) ?? [marker];
-    const sources: (string | null)[] = [];
+    const texts: (string | null)[] = [];
+    const ids: string[] = [];
     const seen = new Set<string>();
     for (const other of sameSentenceMarkers(quoteIndex, here, marker)) {
       const otherEntry = entries.get(other.authorityId);
@@ -174,15 +185,16 @@ export const runChecks: RunChecks = async (input, deps) => {
       const inside = `${other.authorityId}#${other.passageId}`;
       if (seen.has(inside)) continue;
       seen.add(inside);
+      ids.push(inside);
       const cached = locatedBy.get(other.key);
-      if (cached !== undefined) { sources.push(cached.status === 'available' ? cached.text : null); continue; }
+      if (cached !== undefined) { texts.push(cached.status === 'available' ? cached.text : null); continue; }
       const otherDoc = await load(otherEntry.authority.ikDocId);
-      if (stopped()) return sources;
+      if (stopped()) return { texts, ids };
       const where = await locate(otherEntry, other, otherDoc);
-      if (stopped()) return sources;
-      sources.push(where.status === 'available' ? where.text : null);
+      if (stopped()) return { texts, ids };
+      texts.push(where.status === 'available' ? where.text : null);
     }
-    return sources;
+    return { texts, ids };
   };
 
   for (let index = 0; index < occurrences.length; index += 1) {
@@ -219,9 +231,9 @@ export const runChecks: RunChecks = async (input, deps) => {
     let firstDifferenceAt: number | null = null;
     let doubt = false;
     if (candidates.length + loose.length > 0 && located.status === 'available') {
-      const sources = await passageSources(marker, quoteIndex);
+      const sourceSet = await passageSources(marker, quoteIndex);
       if (stopped()) return rows;
-      const verdict = evaluateQuotations(candidates, sources, false, deps.core.compareQuotation, loose);
+      const verdict = evaluateQuotations(candidates, sourceSet.texts, false, deps.core.compareQuotation, loose, sourceSet.ids);
       quotation = verdict.quotation;
       firstDifferenceAt = verdict.firstDifferenceAt;
       doubt = verdict.doubt;

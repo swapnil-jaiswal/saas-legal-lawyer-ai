@@ -293,6 +293,54 @@ function splitSegments(quote: string): QuoteSegment[] {
   }
 }
 
+interface LiteralPiece {
+  text: string
+  offset: number
+  boundedStart: boolean
+  boundedEnd: boolean
+}
+
+/** Words outside [square brackets] in a segment, in order. A bracket may stand for anything. */
+function bracketPieces(segment: string): LiteralPiece[] {
+  const pieces: LiteralPiece[] = []
+  const pattern = /\[[^\]]*\]/g
+  let from = 0
+  let hit: RegExpExecArray | null
+  const parts: { text: string; at: number; afterBracket: boolean }[] = []
+  while ((hit = pattern.exec(segment)) !== null) {
+    parts.push({ text: segment.slice(from, hit.index), at: from, afterBracket: from > 0 })
+    from = hit.index + hit[0].length
+  }
+  parts.push({ text: segment.slice(from), at: from, afterBracket: from > 0 })
+  for (let i = 0; i < parts.length; i += 1) {
+    const part = parts[i] as { text: string; at: number; afterBracket: boolean }
+    const lead = part.text.length - part.text.trimStart().length
+    const text = part.text.trim()
+    if (text === '') continue
+    pieces.push({
+      text,
+      offset: part.at + lead,
+      boundedStart: pieces.length === 0 && !part.afterBracket,
+      boundedEnd: i === parts.length - 1,
+    })
+  }
+  return pieces
+}
+
+const pieceAt = (source: string, needle: string, from: number, checkStart: boolean, checkEnd: boolean): number => {
+  if (needle.length === 0) return -1
+  let at = source.indexOf(needle, Math.max(from, 0))
+  while (at !== -1) {
+    const startOk = !checkStart || !isWordChar(needle.charAt(0))
+      || at === 0 || !isWordChar(source.charAt(at - 1))
+    const endOk = !checkEnd || !isWordChar(needle.charAt(needle.length - 1))
+      || !isWordChar(source.charAt(at + needle.length))
+    if (startOk && endOk) return at
+    at = source.indexOf(needle, at + 1)
+  }
+  return -1
+}
+
 /** Longest k such that `quote.slice(0, k)` occurs in `source` on word boundaries. Callers know the whole quote is absent. */
 function longestOccurringPrefix(quote: string, source: string): number {
   for (let end = quote.length - 1; end > 0; end -= 1) {
@@ -321,6 +369,23 @@ export const compareQuotation: (quote: string, source: string) => QuotationCompa
   const segments = splitSegments(words)
   if (segments.length === 0) return { exact: false, firstDifferenceAt: 0 }
   let cursor = 0
+  if (/\[[^\]]*\]/.test(words)) {
+    for (const segment of segments) {
+      const pieces = bracketPieces(segment.text)
+      if (pieces.length === 0) {
+        return { exact: false, firstDifferenceAt: from + segment.startInQuote }
+      }
+      for (const piece of pieces) {
+        const at = pieceAt(normalisedSource, piece.text, cursor, piece.boundedStart, piece.boundedEnd)
+        if (at < 0) {
+          const matched = longestOccurringPrefix(piece.text, normalisedSource.slice(cursor))
+          return { exact: false, firstDifferenceAt: from + segment.startInQuote + piece.offset + matched }
+        }
+        cursor = at + piece.text.length
+      }
+    }
+    return { exact: true, firstDifferenceAt: null }
+  }
   for (const segment of segments) {
     const at = boundedIndex(normalisedSource, segment.text, cursor)
     if (at < 0) {

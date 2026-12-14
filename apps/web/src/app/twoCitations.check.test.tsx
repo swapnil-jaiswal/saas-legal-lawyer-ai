@@ -133,6 +133,7 @@ const exportDecision = (matter: M.MatterBodyV1, citationGate: ReturnType<ReturnT
 const run = async (spec: Spec) => {
   const texts = spec.texts ?? ENG;
   const start = await makeMatter(spec);
+  let latest = start;
   const stored = new Map<string, { meta: unknown; text: string }>();
   const cache: JudgmentCache = { get: (k) => stored.get(k), set: (k, v) => void stored.set(k, v), clear: () => stored.clear() };
   const authorityOfDoc = (docId: string): string => Object.keys(DOCS).find((key) => DOCS[key] === docId) ?? 'a1';
@@ -156,6 +157,7 @@ const run = async (spec: Spec) => {
   } as unknown as IkClient;
   const hook = renderHook(() => {
     const [matter, setMatter] = useState<M.MatterBodyV1>(start);
+    latest = matter;
     const editWith = useCallback((change: (current: M.MatterBodyV1) => M.MatterBodyV1) => {
       setMatter((current) => change(current));
     }, []);
@@ -168,16 +170,16 @@ const run = async (spec: Spec) => {
   await waitFor(() => expect(hook.result.current.passagesLoaded).toBe(true));
   await act(async () => { await hook.result.current.runChecksNow(); });
   const markers = citeOccurrences([{ id: 'g1', text: spec.sentence, factIds: [], basis: null }]);
-  // Wait until every row is decided (no row still says Checking), then read the answer.
+  // Wait until every row is decided (no row still says Checking), then read the answer. A timeout fails the spec.
   await waitFor(() => {
     const rows = hook.result.current.checks;
     expect(rows.length).toBe(markers.length);
     expect(rows.every((row) => row.supportReason !== 'Checking' && row.identity !== 'not_checked')).toBe(true);
-  }, { timeout: 4000 }).catch(() => undefined);
+  }, { timeout: 4000 });
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
   const rows = hook.result.current.checks;
   const gate = hook.result.current.gate;
-  const decision = exportDecision(start, hook.result.current.gateFor('petition'));
+  const decision = exportDecision(latest, hook.result.current.gateFor('petition'));
   const result = {
     allowed: gate.allowed,
     differs: rows.some((row) => row.quotation === 'differs'),
@@ -192,7 +194,7 @@ const run = async (spec: Spec) => {
 const sp = (spec: Spec): Spec => spec;
 const SPECS: readonly Spec[] = [
   sp({ id: '1a', name: 'two marks, quotation in the first passage, confirmed', sentence: `It says “${S1}” ${M1} ${M2}.`, allowed: true, differs: false, doubt: false }),
-  sp({ id: '1b', name: 'two marks, quotation in the second passage, confirmed', sentence: `It says “${S2}” ${M1} ${M2}.`, allowed: true, differs: false, doubt: false }),
+  sp({ id: '1b', name: 'two marks, quotation in the second passage, confirmed', sentence: `It says “${S2}” ${M1} ${M2}.`, allowed: true, differs: false, doubt: true }),
   sp({ id: '1c', name: 'two marks, quotation in neither, both passages readable, both confirmed (the reviewer repro)', sentence: `The judgment says “${W}” ${M1} ${M2}.`, allowed: false, differs: true, doubt: 'any' }),
   sp({ id: '1d', name: 'two marks, quotation in neither, NOT confirmed', sentence: `The judgment says “${W}” ${M1} ${M2}.`, noConfirmation: true, allowed: false, differs: true, doubt: 'any' }),
   sp({ id: '2a', name: 'two quotations, both right, one in each', sentence: `It says “${S1}” ${M1} and “${S2}” ${M2}.`, allowed: true, differs: false, doubt: false }),
@@ -204,26 +206,26 @@ const SPECS: readonly Spec[] = [
   sp({ id: '4a', name: 'quotation in the readable passage, other judgment unreadable (the unreadable mark blocks, no finding)', sentence: `It says “${S1}” ${M1} ${M2}.`, unreadable: ['a2'], allowed: false, differs: false, doubt: false }),
   sp({ id: '4b', name: 'quotation in neither readable passage, other judgment unreadable: no definite finding, gate shut', sentence: `It says “${W}” ${M1} ${M2}.`, unreadable: ['a2'], allowed: false, differs: false, doubt: true }),
   sp({ id: '4c', name: 'quotation in neither readable passage, first judgment unreadable', sentence: `It says “${W}” ${M1} ${M2}.`, unreadable: ['a1'], allowed: false, differs: false, doubt: true }),
-  sp({ id: '5a', name: 'same judgment twice with different passages, quotation in the second passage', sentence: `It says “The appeal is allowed” ${M1} ${M3}.`, allowed: true, differs: false, doubt: false }),
+  sp({ id: '5a', name: 'same judgment twice with different passages, quotation in the second passage', sentence: `It says “The appeal is allowed” ${M1} ${M3}.`, allowed: true, differs: false, doubt: true }),
   sp({ id: '5b', name: 'same judgment twice, quotation in neither', sentence: `It says “${W}” ${M1} ${M3}.`, allowed: false, differs: true, doubt: 'any' }),
-  sp({ id: '5c', name: 'three marks, quotation in the last', sentence: `It says “${S2}” ${M1} ${M3} ${M2}.`, allowed: true, differs: false, doubt: false }),
+  sp({ id: '5c', name: 'three marks, quotation in the last', sentence: `It says “${S2}” ${M1} ${M3} ${M2}.`, allowed: true, differs: false, doubt: true }),
   sp({ id: '5d', name: 'three marks, quotation in none', sentence: `It says “${W}” ${M1} ${M3} ${M2}.`, allowed: false, differs: true, doubt: 'any' }),
   sp({ id: '7a', name: 'marks before and after the quotation, quotation in the second', sentence: `As held ${M1} the court says “${S2}” ${M2}.`, allowed: true, differs: false, doubt: false }),
   sp({ id: '7b', name: 'marks before and after the quotation, quotation in neither', sentence: `As held ${M1} the court says “${W}” ${M2}.`, allowed: false, differs: true, doubt: 'any' }),
-  sp({ id: '8a', name: 'Hindi, quotation in the second passage', sentence: `न्यायालय ने कहा “${H2}” ${M1} ${M2}।`, texts: HIN, allowed: true, differs: false, doubt: false }),
+  sp({ id: '8a', name: 'Hindi, quotation in the second passage', sentence: `न्यायालय ने कहा “${H2}” ${M1} ${M2}।`, texts: HIN, allowed: true, differs: false, doubt: true }),
   sp({ id: '8b', name: 'Hindi, quotation in neither', sentence: `न्यायालय ने कहा “${HW}” ${M1} ${M2}।`, texts: HIN, allowed: false, differs: true, doubt: 'any' }),
   sp({ id: '8c', name: 'Hindi, two quotations right', sentence: `न्यायालय ने कहा “${H1}” ${M1} और “${H2}” ${M2}।`, texts: HIN, allowed: true, differs: false, doubt: false }),
   sp({ id: '8d', name: 'Hindi, one right one wrong', sentence: `न्यायालय ने कहा “${H1}” ${M1} और “${HW}” ${M2}।`, texts: HIN, allowed: false, differs: true, doubt: 'any' }),
-  sp({ id: '9a', name: 'straight double marks, right in the second passage', sentence: `It says "${S2}" ${M1} ${M2}.`, allowed: true, differs: false, doubt: false }),
+  sp({ id: '9a', name: 'straight double marks, right in the second passage, directly after the first mark', sentence: `It says "${S2}" ${M1} ${M2}.`, allowed: true, differs: false, doubt: true }),
   sp({ id: '9b', name: 'curly single marks, wrong', sentence: `It says ‘${W}’ ${M1} ${M2}.`, allowed: false, differs: true, doubt: 'any' }),
-  sp({ id: '10a', name: "apostrophes (Pvt. Ltd.'s, advocates') with a right quotation in the second passage", sentence: `Zorvan Pvt. Ltd.'s advocates' fees were held “${S2}” ${M1} ${M2}.`, allowed: true, differs: false, doubt: false }),
+  sp({ id: '10a', name: "apostrophes (Pvt. Ltd.'s, advocates') with a right quotation in the second passage", sentence: `Zorvan Pvt. Ltd.'s advocates' fees were held “${S2}” ${M1} ${M2}.`, allowed: true, differs: false, doubt: true }),
   sp({ id: '10b', name: "apostrophes, no quotation at all, two marks", sentence: `In the '90s the advocates' fees were considered ${M1} ${M2}.`, allowed: true, differs: false, doubt: false }),
   sp({ id: '11a', name: 'ellipsis quotation right, two marks', sentence: `It says “A dismissal ... is void” ${M1} ${M2}.`, allowed: true, differs: false, doubt: false }),
   // 12. a confirmation made earlier, then the sentence changed
   sp({ id: '12a', name: 'confirmed on a right quotation, then the quotation is changed to a wrong one, two marks',
     sentence: `It says “${W}” ${M1} ${M2}.`, confirmedSentence: `It says “${S1}” ${M1} ${M2}.`, allowed: false, differs: true, doubt: 'any' }),
   sp({ id: '12b', name: 'confirmed on a right quotation, then changed to another right quotation (confirmation lapses, gate waits)',
-    sentence: `It says “${S2}” ${M1} ${M2}.`, confirmedSentence: `It says “${S1}” ${M1} ${M2}.`, allowed: false, differs: false, doubt: false }),
+    sentence: `It says “${S2}” ${M1} ${M2}.`, confirmedSentence: `It says “${S1}” ${M1} ${M2}.`, allowed: false, differs: false, doubt: true }),
   sp({ id: '12c', name: 'confirmed with no quotation, then a wrong quotation is added',
     sentence: `It says “${W}” and discusses notice ${M1} ${M2}.`, confirmedSentence: `It discusses notice ${M1} ${M2}.`, allowed: false, differs: true, doubt: 'any' }),
   sp({ id: '12d', name: 'confirmed, then only words before the sentence changed (right quotation stays)',
