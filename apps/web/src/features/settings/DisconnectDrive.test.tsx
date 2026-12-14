@@ -107,6 +107,28 @@ describe('DisconnectDrive', () => {
     expect(document.body.textContent).not.toContain('disconnected');
   });
 
+  it('uses words without Drive for a device-only session, and keeps its wording after the grant flag changes', async () => {
+    const onDisconnect = vi.fn(async () => true);
+    const view = render(<DisconnectDrive drive={false} onDisconnect={onDisconnect} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Disconnect Google' }));
+    const question = screen.getByText(/Arzi will stop using your Google account/);
+    expect(question).toBeInTheDocument();
+    expect(question).not.toHaveTextContent(/Drive/);
+    expect(screen.getByRole('button', { name: 'Disconnect' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
+    expect(screen.getByRole('status')).toHaveTextContent('Google is disconnected.');
+    expect(screen.queryByText(/Drive/)).toBeNull();
+
+    // A Drive session keeps its Drive words when the grant flag clears after a confirmed Disconnect.
+    view.rerender(<DisconnectDrive drive={false} onDisconnect={onDisconnect} />);
+    view.unmount();
+    const driveView = render(<DisconnectDrive drive onDisconnect={onDisconnect} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Disconnect Google Drive' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
+    driveView.rerender(<DisconnectDrive drive={false} onDisconnect={onDisconnect} />);
+    expect(screen.getByRole('status')).toHaveTextContent('Google Drive is disconnected.');
+  });
+
   it('reads in Hindi with no English left in every step', async () => {
     const data = ['Google', 'Drive', 'Arzi'];
     const hi = (key: string) => translate('hi', key);

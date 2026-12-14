@@ -1,5 +1,5 @@
 // One sign-in at the real screens: Google's authorization page, the relay's auth routes and Drive's addresses are
-// faked by fixtures/oneSignIn.ts, so nothing leaves the browser. Every case here follows docs/ONE_SIGN_IN.md (second
+// faked by fixtures/oneSignIn.ts, so nothing leaves the browser. Every case here follows docs/ONE_SIGN_IN.md (third
 // version) and the words the screens show: the two sign-in buttons, the quiet Drive line, the notices, the
 // "Sign in again" bar and the Drive question. The other pieces are built beside this one; these tests exercise the
 // whole way in once they are wired together.
@@ -18,7 +18,7 @@ const MISMATCH_WORDS = 'That sign-in was too old or did not start here. Try agai
 const NOT_ALLOWED_WORDS = 'This account is not on the approved list. Ask the office to add it, then sign in again.';
 const ANOTHER_ACCOUNT = 'Use another Google account';
 const SIGN_IN_AGAIN = 'Sign in again';
-const ENDED_WORDS = 'Your Google sign-in has ended. Your work is saved on this device.';
+const ENDED_WORDS = 'Your Google sign-in has ended. Your draft stays open.';
 
 /** The one authorization request a test expects, with a clear failure when the site made none. */
 const onlyAuthRequest = (world: OneSignInWorld): URL => {
@@ -71,7 +71,8 @@ test('the first sign-in with Drive starts saving by itself', async ({ page }) =>
   expect(exchange?.code).toBe(CODE);
   expect(exchange?.codeVerifier ?? '').toMatch(/^[A-Za-z0-9._~-]{43,128}$/);
   expect(exchange?.drive).toBe(true);
-  expect(exchange?.bodyKeys).toEqual(['code', 'codeVerifier', 'drive']);
+  expect(exchange?.browser ?? '').toMatch(/^[A-Za-z0-9_-]{22,64}$/);
+  expect(exchange?.bodyKeys).toEqual(['browser', 'code', 'codeVerifier', 'drive']);
 
   // Drive starts saving without a press of Connect or Sync now, and the quiet line says so.
   await expect.poll(() => world.drive.about).toBeGreaterThan(0);
@@ -98,7 +99,7 @@ test('Save on this device only never asks for the Drive scope', async ({ page })
   // The relay was told this browser chose no Drive, in the new body.
   expect(world.codeCalls).toHaveLength(1);
   expect(world.codeCalls[0]?.drive).toBe(false);
-  expect(world.codeCalls[0]?.bodyKeys).toEqual(['code', 'codeVerifier', 'drive']);
+  expect(world.codeCalls[0]?.bodyKeys).toEqual(['browser', 'code', 'codeVerifier', 'drive']);
 
   // No Drive address is called, and the line offers to connect instead.
   await expect(page.getByRole('status').filter({ hasText: 'Saved on this device only' }).first()).toBeVisible();

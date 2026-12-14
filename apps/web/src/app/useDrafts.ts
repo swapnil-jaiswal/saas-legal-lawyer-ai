@@ -14,6 +14,11 @@ import type { DocTypeId } from '@arzi/core/doctype';
 import type { DraftStore, MetaPatch, StartSync, SyncSession, SyncSnapshot } from '../contract';
 import type { OneSignIn } from '../contractAuth';
 
+/** The snapshot the quiet line reads: pending true while a local change waits for Drive. */
+export interface DraftsSyncSnapshot extends SyncSnapshot {
+  pending?: boolean;
+}
+
 const MAX_WRITE_ATTEMPTS = 3;
 
 const NOT_CONNECTED: SyncSnapshot = { state: 'not_connected', lastSyncedAt: null, message: null };
@@ -96,7 +101,7 @@ export interface DraftsApi {
   notice: string | null;
   /** A change that was not saved and is kept on screen so it can be copied, else null. */
   unsaved: UnsavedChange | null;
-  sync: SyncSnapshot;
+  sync: DraftsSyncSnapshot;
   openId: string | null;
   open(id: string | null): void;
   retry(): void;
@@ -107,6 +112,8 @@ export interface DraftsApi {
   removeDraft(id: string): Promise<void>;
   connectDrive(): void;
   syncNow(): void;
+  /** A confirmed Disconnect at Google: the sync session stops and the line says this device only. */
+  driveDisconnected(): void;
 }
 
 /** True when the account's store holds no record at all; a tombstone counts as a record. */
@@ -126,11 +133,12 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
   const [drafts, setDrafts] = useState<DraftMeta[] | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [unsaved, setUnsaved] = useState<UnsavedChange | null>(null);
-  const [sync, setSync] = useState<SyncSnapshot>(NOT_CONNECTED);
+  const [sync, setSync] = useState<DraftsSyncSnapshot>(NOT_CONNECTED);
   const [openId, setOpenId] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
 
   const accountRef = useRef<Account | null>(null);
+  const disconnectedRef = useRef(false);
   const syncRef = useRef<SyncSession | null>(null);
   const generationRef = useRef(0);
   // The metas the screen loaded: an edit is written against these versions, never
@@ -180,6 +188,7 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
     setNotice(null);
     setUnsaved(null);
     setSync(NOT_CONNECTED);
+    disconnectedRef.current = false;
 
     if (accountKey === null) return;
 
@@ -219,7 +228,35 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
       }
       if (!fresh()) return;
 
-      const opened: Account = { store, deviceId, generation };
+      // Every successful write the app makes goes through this wrapper, so each one marks the sync session as having
+      // waiting changes. The sync session itself gets the raw store, so a run's own writes never mark a change.
+      const markChanges = autoConnectRef.current;
+      const mark = (): void => {
+        if (!markChanges || disconnectedRef.current) return;
+        const session = syncRef.current as (SyncSession & { noteLocalChange?: () => void }) | null;
+        session?.noteLocalChange?.();
+      };
+      const watchedStore: DraftStore = {
+        list: () => store.list(),
+        get: (id) => store.get(id),
+        all: () => store.all(),
+        put: async (record) => {
+          await store.put(record);
+          mark();
+        },
+        replaceIf: async (id, expected, next) => {
+          const written = await store.replaceIf(id, expected, next);
+          if (written) mark();
+          return written;
+        },
+        remove: async (id, expected, device, at) => {
+          const written = await store.remove(id, expected, device, at);
+          if (written) mark();
+          return written;
+        },
+      };
+
+      const opened: Account = { store: watchedStore, deviceId, generation };
       accountRef.current = opened;
       setAccount(opened);
 
@@ -447,6 +484,16 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
     void syncRef.current?.syncNow();
   }, []);
 
+  const driveDisconnected = useCallback((): void => {
+    disconnectedRef.current = true;
+    const current = syncRef.current;
+    if (current !== null) {
+      current.stop();
+      syncRef.current = null;
+    }
+    setSync(NOT_CONNECTED);
+  }, []);
+
   return {
     account,
     drafts,
@@ -463,5 +510,6 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
     removeDraft,
     connectDrive,
     syncNow: runSyncNow,
+    driveDisconnected,
   };
 };

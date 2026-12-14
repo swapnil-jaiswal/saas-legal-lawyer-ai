@@ -656,6 +656,15 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     });
   }, [oneSignIn, drafts.openId, flushOpenDraft]);
 
+  // Disconnect asks Google to withdraw the whole permission. Only a clear true is a confirmed withdrawal: the sync
+  // session stops and the quiet line says this device only, while DisconnectDrive stays on the page to say so.
+  const disconnectGoogle = useCallback(async (): Promise<boolean> => {
+    if (oneSignIn === null) return false;
+    const done = await oneSignIn.disconnectDrive();
+    if (done === true) drafts.driveDisconnected();
+    return done;
+  }, [oneSignIn, drafts]);
+
   const exportBackup = useCallback(
     async (password: string): Promise<Blob> => {
       if (account === null) throw new Error('No account is open');
@@ -1123,10 +1132,12 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
             onReset={annexureRules.resetCourtRules}
           />
         )}
-        {/* Disconnecting Google Drive belongs in settings and is offered only to a session that holds the grant:
-            signing out ends this browser's session, so this is the one control that withdraws the permission. */}
-        {redirectMode && oneSignIn !== null && oneSignIn.driveGranted() ? (
-          <DisconnectDrive onDisconnect={() => oneSignIn.disconnectDrive()} />
+        {/* Disconnecting Google belongs in settings and is offered to every one sign-in session: signing out ends this
+            browser's session, so this is the one control that withdraws the permission. A device-only session says
+            "Disconnect Google" and its question does not speak of Drive. It stays on the page once shown, so the
+            confirmed answer goes on being said after the grant is cleared. */}
+        {redirectMode && oneSignIn !== null ? (
+          <DisconnectDrive drive={oneSignIn.driveGranted()} onDisconnect={disconnectGoogle} />
         ) : null}
       </section>
     ) : view === 'credits' ? (
@@ -1224,6 +1235,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           lastSyncedAt={drafts.sync.lastSyncedAt}
           onSyncNow={drafts.syncNow}
           onConnect={drafts.connectDrive}
+          pending={drafts.sync.pending === true}
           {...syncLine}
         />
       )}

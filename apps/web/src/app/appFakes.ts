@@ -110,6 +110,7 @@ export const fakeStartSync = () => {
       syncNow: vi.fn(async () => undefined),
       stop: vi.fn(),
       snapshot: vi.fn(() => snap),
+      noteLocalChange: vi.fn(),
     };
     opts.onChange = ((orig) => (s: SyncSnapshot) => {
       snap = s;

@@ -6,6 +6,7 @@ import type { DraftRecord } from '@arzi/core/types';
 import { mergeDrafts } from '@arzi/core/drafts';
 import { DriveAccountError, type CreateSyncSession, type DraftStore, type DriveApi, type SyncDrafts, type SyncReport, type SyncSnapshot } from '../contract';
 import { createSyncSession as createSyncSessionImpl } from './syncSession';
+import type { SyncSessionWithChange } from './syncSession';
 
 const createSyncSession: CreateSyncSession = createSyncSessionImpl;
 
@@ -308,6 +309,137 @@ describe('createSyncSession', () => {
       expect(s.syncDrafts).toHaveBeenCalledTimes(2);
       expect(s.session.snapshot().state).toBe('idle');
       expect(s.session.snapshot().message).toBeNull();
+    });
+  });
+
+  describe('automatic sync after local changes', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      Reflect.deleteProperty(document, 'visibilityState');
+    });
+    const change = (session: { noteLocalChange(): void }): void => {
+      session.noteLocalChange();
+    };
+    const unmark = (session: ReturnType<typeof setup>['session']) => session as SyncSessionWithChange;
+
+    it('runs once 20 seconds after the last change, and never when nothing changed', async () => {
+      const s = setup();
+      await s.session.connect();
+      expect(s.syncDrafts).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+      expect(s.syncDrafts).toHaveBeenCalledTimes(1);
+
+      change(unmark(s.session));
+      expect(s.session.snapshot()).toMatchObject({ pending: true });
+      await vi.advanceTimersByTimeAsync(19_999);
+      expect(s.syncDrafts).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(s.syncDrafts).toHaveBeenCalledTimes(2);
+      expect(s.session.snapshot()).toMatchObject({ state: 'idle', pending: false });
+    });
+
+    it('runs at the latest 2 minutes after the first change however often the advocate types', async () => {
+      const s = setup();
+      await s.session.connect();
+      for (let step = 0; step < 11; step += 1) {
+        change(unmark(s.session));
+        await vi.advanceTimersByTimeAsync(10_000);
+      }
+      expect(s.syncDrafts).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(9_000);
+      expect(s.syncDrafts).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(s.syncDrafts).toHaveBeenCalledTimes(2);
+    });
+
+    it('runs once more when a change came during a run', async () => {
+      let hold = false;
+      let release: () => void = () => undefined;
+      const s = setup({
+        syncDrafts: async () => {
+          if (hold) await new Promise<void>((resolve) => { release = resolve; });
+          return report;
+        },
+      });
+      await s.session.connect();
+      hold = true;
+      change(unmark(s.session));
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(s.syncDrafts).toHaveBeenCalledTimes(2);
+
+      change(unmark(s.session));
+      release();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(s.syncDrafts).toHaveBeenCalledTimes(2);
+      expect(s.session.snapshot().pending).toBe(true);
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(s.syncDrafts).toHaveBeenCalledTimes(3);
+      expect(s.session.snapshot().pending).toBe(false);
+    });
+
+    it('runs at once when the connection returns and when the page is hidden', async () => {
+      const online = setup();
+      await online.session.connect();
+      change(unmark(online.session));
+      window.dispatchEvent(new Event('online'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(online.syncDrafts).toHaveBeenCalledTimes(2);
+
+      const hidden = setup();
+      await hidden.session.connect();
+      change(unmark(hidden.session));
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(hidden.syncDrafts).toHaveBeenCalledTimes(2);
+    });
+
+    it('runs nothing after stop, also for a late change', async () => {
+      const s = setup();
+      await s.session.connect();
+      s.session.stop();
+      change(unmark(s.session));
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+      expect(s.syncDrafts).toHaveBeenCalledTimes(1);
+    });
+
+    it('retries a failed run after 1 minute, 2 minutes and then every 5 minutes', async () => {
+      let fail = false;
+      const s = setup({
+        syncDrafts: async () => {
+          if (fail) throw new Error('invented network failure');
+          return report;
+        },
+      });
+      await s.session.connect();
+      fail = true;
+      change(unmark(s.session));
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(s.syncDrafts).toHaveBeenCalledTimes(2);
+      expect(s.session.snapshot()).toMatchObject({ state: 'error', pending: true });
+
+      await vi.advanceTimersByTimeAsync(59_999);
+      expect(s.syncDrafts).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(s.syncDrafts).toHaveBeenCalledTimes(3);
+
+      await vi.advanceTimersByTimeAsync(119_999);
+      expect(s.syncDrafts).toHaveBeenCalledTimes(3);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(s.syncDrafts).toHaveBeenCalledTimes(4);
+
+      await vi.advanceTimersByTimeAsync(299_999);
+      expect(s.syncDrafts).toHaveBeenCalledTimes(4);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(s.syncDrafts).toHaveBeenCalledTimes(5);
+
+      fail = false;
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+      expect(s.syncDrafts).toHaveBeenCalledTimes(6);
+      expect(s.session.snapshot()).toMatchObject({ state: 'idle', pending: false });
     });
   });
 });

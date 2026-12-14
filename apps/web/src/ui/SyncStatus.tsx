@@ -17,12 +17,13 @@ export const formatSyncTime = (iso: IsoDateTime): string => {
   return `${date} ${pad(at.getUTCHours())}:${pad(at.getUTCMinutes())} UTC`;
 };
 
-export const SyncStatus: FC<SyncStatusProps & SyncLineProps> = ({
+export const SyncStatus: FC<SyncStatusProps & SyncLineProps & { pending?: boolean }> = ({
   state,
   lastSyncedAt,
   onSyncNow,
   onConnect,
   line,
+  pending = false,
 }) => {
   const t = useT();
 
@@ -39,6 +40,8 @@ export const SyncStatus: FC<SyncStatusProps & SyncLineProps> = ({
       text = t('frame.sync.line_offline');
     } else if (state === 'error') {
       text = t('frame.sync.line_failed');
+    } else if (pending) {
+      text = t('frame.sync.line_waiting');
     } else if (lastSyncedAt === null) {
       text = t('frame.sync.line_saved_plain');
     } else {

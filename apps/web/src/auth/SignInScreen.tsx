@@ -88,9 +88,12 @@ export const SignInScreen = ({
           {noticeText ? <p role="alert">{noticeText}</p> : null}
           <div className="sign-in__choices">
             {oneSignIn ? (
-              <button type="button" onClick={() => oneSignIn.onChoose()}>
-                {t('backup.sign_in_use_another_account')}
-              </button>
+              <>
+                <button type="button" onClick={() => oneSignIn.onChoose()}>
+                  {t('backup.sign_in_use_another_account')}
+                </button>
+                <p className="sign-in__note">{t('backup.sign_in_drive_only_own')}</p>
+              </>
             ) : (
               <div ref={buttonHost} />
             )}

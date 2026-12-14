@@ -73,6 +73,15 @@ describe('SyncStatus with line', () => {
     expect(screen.getByRole('status')).toHaveTextContent(/^Saved to Drive$/);
   });
 
+  it('says Saved on this device, going to Drive while a local change waits', () => {
+    const view = render(
+      <SyncStatus state="idle" lastSyncedAt="2026-12-12T10:00:00.000Z" onSyncNow={vi.fn()} onConnect={vi.fn()} line pending />,
+    );
+    expect(screen.getByRole('status')).toHaveTextContent('Saved on this device, going to Drive');
+    expect(screen.getByRole('button', { name: 'Sync now' })).toBeEnabled();
+    view.unmount();
+  });
+
   it('says Saving to Drive while syncing and disables Sync now', () => {
     renderLine({ state: 'syncing', lastSyncedAt: '2026-12-12T10:00:00.000Z' });
     expect(screen.getByRole('status')).toHaveTextContent('Saving to Drive');

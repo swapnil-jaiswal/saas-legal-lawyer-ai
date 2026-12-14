@@ -1,6 +1,10 @@
 // Drive sync for one signed-in account. The token source is opened only from the
 // advocate's click, the sync runs one at a time and stop() silences everything.
-import { DriveAccountError, type CreateSyncSession, type DriveApi, type SyncSnapshot } from '../contract';
+// After every successful local write the app marks a waiting change: a run starts
+// 20 seconds after the last change and at the latest 2 minutes after the first,
+// again when the connection returns and at once when the page is hidden. A failed
+// run tries again after 1, 2 and then every 5 minutes.
+import { DriveAccountError, type CreateSyncSession, type DriveApi, type SyncSession, type SyncSnapshot } from '../contract';
 
 const NOT_CONNECTED: SyncSnapshot = { state: 'not_connected', lastSyncedAt: null, message: null };
 
@@ -9,6 +13,20 @@ const CHECK_FAILED = 'Google Drive could not be checked for this account. Try co
 const DRIVE_UNREACHABLE = 'Google Drive could not be reached. Nothing on this device was changed.';
 const SYNC_FAILED = 'Sync failed. Your drafts are safe on this device.';
 
+const PENDING_IDLE_MS = 20_000;
+const PENDING_MAX_MS = 120_000;
+const RETRY_DELAYS_MS = [60_000, 120_000, 300_000] as const;
+
+/** The snapshot with the extra flag the quiet line reads: true while a local change waits for Drive. */
+export interface SyncSnapshotPending extends SyncSnapshot {
+  pending?: boolean;
+}
+
+/** The sync session the app talks to: a SyncSession that also takes the mark of every successful local write. */
+export interface SyncSessionWithChange extends SyncSession {
+  noteLocalChange(): void;
+}
+
 const sameEmail = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 /** The message for a token minted for another account, or for a check that could not run. */
@@ -16,7 +34,7 @@ const accountMessage = (error: unknown): string | null =>
   error instanceof DriveAccountError ? (error.reason === 'mismatch' ? DIFFERENT_ACCOUNT : CHECK_FAILED) : null;
 
 export const createSyncSession: CreateSyncSession = (d) => {
-  let snapshot: SyncSnapshot = NOT_CONNECTED;
+  let snapshot: SyncSnapshotPending = { ...NOT_CONNECTED, pending: false };
   let drive: DriveApi | null = null;
   let revokeDrive: (() => void) | null = null;
   let running: Promise<void> | null = null;
@@ -26,8 +44,18 @@ export const createSyncSession: CreateSyncSession = (d) => {
   let controller: AbortController | null = null;
   let stopped = false;
 
+  // Automatic runs: a local change is waiting, the timer that starts the next run, and the retry count of a
+  // series of failed runs.
+  let pending = false;
+  let firstPendingAt: number | null = null;
+  let lastChangeAt = 0;
+  let pendingTimer: ReturnType<typeof setTimeout> | null = null;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let retryCount = 0;
+  let listening = false;
+
   // After stop() the snapshot still answers, but nothing is reported outwards.
-  const publish = (next: SyncSnapshot): void => {
+  const publish = (next: SyncSnapshotPending): void => {
     snapshot = next;
     if (!stopped) d.onChange(next);
   };
@@ -38,14 +66,98 @@ export const createSyncSession: CreateSyncSession = (d) => {
     drive = null;
   };
 
+  const clearPendingTimer = (): void => {
+    if (pendingTimer !== null) {
+      clearTimeout(pendingTimer);
+      pendingTimer = null;
+    }
+  };
+
+  const clearRetryTimer = (): void => {
+    if (retryTimer !== null) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+    }
+  };
+
+  let autoRun = (): void => undefined;
+
+  const onOnline = (): void => {
+    if (stopped) return;
+    if (pending && running === null && drive !== null) {
+      clearPendingTimer();
+      clearRetryTimer();
+      autoRun();
+    } else if (!pending && snapshot.state === 'error' && running === null && drive !== null) {
+      // A failed initial or manual run has nothing marked as waiting; the connection returning tries it again now.
+      clearRetryTimer();
+      void runSync();
+    }
+  };
+
+  const onVisibility = (): void => {
+    if (stopped) return;
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden' && pending) {
+      clearPendingTimer();
+      clearRetryTimer();
+      autoRun();
+    }
+  };
+
+  const listen = (): void => {
+    if (listening || typeof window === 'undefined') return;
+    listening = true;
+    window.addEventListener('online', onOnline);
+    document.addEventListener('visibilitychange', onVisibility);
+  };
+
+  const stopListening = (): void => {
+    if (!listening) return;
+    listening = false;
+    window.removeEventListener('online', onOnline);
+    document.removeEventListener('visibilitychange', onVisibility);
+  };
+
+  const schedulePending = (): void => {
+    if (stopped || !pending) return;
+    clearPendingTimer();
+    const now = Date.now();
+    const first = firstPendingAt ?? now;
+    const last = lastChangeAt === 0 ? now : lastChangeAt;
+    const due = Math.min(last + PENDING_IDLE_MS, first + PENDING_MAX_MS);
+    pendingTimer = setTimeout(() => {
+      pendingTimer = null;
+      autoRun();
+    }, Math.max(0, due - now));
+  };
+
+  const scheduleRetry = (): void => {
+    if (stopped) return;
+    clearRetryTimer();
+    retryCount += 1;
+    const delay = RETRY_DELAYS_MS[Math.min(retryCount - 1, RETRY_DELAYS_MS.length - 1)] ?? RETRY_DELAYS_MS[2];
+    retryTimer = setTimeout(() => {
+      retryTimer = null;
+      if (stopped || running !== null || drive === null) return;
+      void runSync();
+    }, delay);
+  };
+
   const runSync = (): Promise<void> => {
     const active = drive;
     if (stopped || active === null) return Promise.resolve();
     if (running !== null) return running;
 
+    clearPendingTimer();
+    clearRetryTimer();
+    const hadChanges = pending;
+    pending = false;
+    firstPendingAt = null;
+    lastChangeAt = 0;
+
     const runController = new AbortController();
     controller = runController;
-    publish({ state: 'syncing', lastSyncedAt: snapshot.lastSyncedAt, message: null });
+    publish({ state: 'syncing', lastSyncedAt: snapshot.lastSyncedAt, message: null, pending: false });
 
     const run = (async () => {
       let failed = false;
@@ -63,24 +175,69 @@ export const createSyncSession: CreateSyncSession = (d) => {
         if (accountFailure !== null) dropDrive();
       }
 
-      if (!stopped) {
-        publish(
-          accountFailure !== null
-            ? { state: 'not_connected', lastSyncedAt: snapshot.lastSyncedAt, message: accountFailure }
-            : failed
-              ? { state: 'error', lastSyncedAt: snapshot.lastSyncedAt, message: SYNC_FAILED }
-              : { state: 'idle', lastSyncedAt: d.now(), message: null },
-        );
-        d.onSynced();
-      }
-
-      // Only one run exists at a time, so the shared slots are cleared unconditionally.
       running = null;
       controller = null;
+      if (stopped) return;
+
+      if (accountFailure !== null) {
+        pending = false;
+        firstPendingAt = null;
+        lastChangeAt = 0;
+        retryCount = 0;
+        clearPendingTimer();
+        clearRetryTimer();
+        publish({ state: 'not_connected', lastSyncedAt: snapshot.lastSyncedAt, message: accountFailure, pending: false });
+        d.onSynced();
+        return;
+      }
+
+      if (failed) {
+        // A change that waited, or one that came during the run, is still waiting after a failed run.
+        if (hadChanges || pending) {
+          pending = true;
+          if (firstPendingAt === null) firstPendingAt = Date.now();
+          clearPendingTimer();
+        }
+        publish({ state: 'error', lastSyncedAt: snapshot.lastSyncedAt, message: SYNC_FAILED, pending });
+        d.onSynced();
+        scheduleRetry();
+        return;
+      }
+
+      retryCount = 0;
+      clearRetryTimer();
+      publish({ state: 'idle', lastSyncedAt: d.now(), message: null, pending });
+      d.onSynced();
+      if (pending) schedulePending();
     })();
 
     running = run;
     return run;
+  };
+
+  autoRun = (): void => {
+    if (stopped || !pending) return;
+    if (running !== null || drive === null) return;
+    void runSync();
+  };
+
+  const noteLocalChange = (): void => {
+    if (stopped) return;
+    listen();
+    pending = true;
+    retryCount = 0;
+    const at = Date.now();
+    if (firstPendingAt === null) firstPendingAt = at;
+    lastChangeAt = at;
+    publish({ ...snapshot, pending: true });
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+      clearPendingTimer();
+      clearRetryTimer();
+      autoRun();
+      return;
+    }
+    clearRetryTimer();
+    schedulePending();
   };
 
   // Runs the account check, then the first sync. Everything before the first await
@@ -111,6 +268,7 @@ export const createSyncSession: CreateSyncSession = (d) => {
             state: 'not_connected',
             lastSyncedAt: snapshot.lastSyncedAt,
             message: message ?? DRIVE_UNREACHABLE,
+            pending: false,
           });
           return;
         }
@@ -122,7 +280,7 @@ export const createSyncSession: CreateSyncSession = (d) => {
 
         if (!sameEmail(accountEmail, d.email)) {
           dropDrive();
-          publish({ state: 'not_connected', lastSyncedAt: snapshot.lastSyncedAt, message: DIFFERENT_ACCOUNT });
+          publish({ state: 'not_connected', lastSyncedAt: snapshot.lastSyncedAt, message: DIFFERENT_ACCOUNT, pending: false });
           return;
         }
 
@@ -146,10 +304,17 @@ export const createSyncSession: CreateSyncSession = (d) => {
 
   const stop = (): void => {
     stopped = true;
+    clearPendingTimer();
+    clearRetryTimer();
+    stopListening();
+    pending = false;
+    firstPendingAt = null;
+    lastChangeAt = 0;
     controller?.abort();
     controller = null;
     dropDrive();
   };
 
-  return { connect, syncNow, stop, snapshot: () => snapshot };
+  const session: SyncSessionWithChange = { connect, syncNow, stop, snapshot: () => snapshot, noteLocalChange };
+  return session;
 };

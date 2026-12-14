@@ -46,6 +46,8 @@ export interface CodeCall {
   codeVerifier: string;
   /** null when the body carried no boolean drive field (the new contract requires one). */
   drive: boolean | null;
+  /** The browser id of the third-version body, or null when absent. */
+  browser: string | null;
   bodyKeys: string[];
 }
 
@@ -380,11 +382,13 @@ export const fakeOneSignIn = async (page: Page, options: OneSignInOptions = {}):
       const code = parsed !== null && typeof parsed.code === 'string' ? parsed.code : '';
       const codeVerifier = parsed !== null && typeof parsed.codeVerifier === 'string' ? parsed.codeVerifier : '';
       const drive = parsed !== null && typeof parsed.drive === 'boolean' ? parsed.drive : null;
-      world.codeCalls.push({ code, codeVerifier, drive, bodyKeys });
-      // The second-version body is exactly { code, codeVerifier, drive }; an unknown or missing field is refused.
+      const browser = parsed !== null && typeof parsed.browser === 'string' ? parsed.browser : null;
+      world.codeCalls.push({ code, codeVerifier, drive, browser, bodyKeys });
+      // The third-version body is exactly { code, codeVerifier, drive, browser }; an unknown or missing field is refused.
       if (
         parsed === null || code === '' || codeVerifier === '' || drive === null ||
-        bodyKeys.join(',') !== 'code,codeVerifier,drive' || authorization !== null
+        browser === null || !/^[A-Za-z0-9_-]{22,64}$/.test(browser) ||
+        bodyKeys.join(',') !== 'browser,code,codeVerifier,drive' || authorization !== null
       ) {
         return badRequest();
       }

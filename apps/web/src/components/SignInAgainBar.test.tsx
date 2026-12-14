@@ -9,7 +9,7 @@ describe('SignInAgainBar', () => {
     const onSignIn = vi.fn();
     render(<SignInAgainBar onSignIn={onSignIn} problem={null} />);
     expect(screen.getByRole('status'))
-      .toHaveTextContent('Your Google sign-in has ended. Your work is saved on this device.');
+      .toHaveTextContent('Your Google sign-in has ended. Your draft stays open.');
     expect(screen.queryByRole('alert')).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Sign in again' }));
     expect(onSignIn).toHaveBeenCalledTimes(1);

@@ -111,6 +111,12 @@ describe('SyncStatus with line in Hindi', () => {
       expect(englishLeft(view.container, data)).toEqual([]);
       view.unmount();
     }
+    const waiting = renderHindi(
+      <SyncStatus {...props({ state: 'idle', lastSyncedAt: '2026-12-12T10:00:00.000Z' })} line pending />,
+    );
+    expect(screen.getByRole('status')).toHaveTextContent(hi('frame.sync.line_waiting'));
+    expect(englishLeft(waiting.container, data)).toEqual([]);
+    waiting.unmount();
   });
 
   it('calls back from the Hindi line buttons', async () => {

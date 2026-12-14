@@ -178,6 +178,17 @@ export const backupWords: UiCatalogue = {
     en: 'Google Drive could not be disconnected. Try again.',
     hi: 'Google Drive डिस्कनेक्ट नहीं हो सका। फिर कोशिश करें।',
   },
+  // The same control for a session that chose "Save on this device only": it says Google and never Drive.
+  'backup.disconnect_google': { en: 'Disconnect Google', hi: 'Google डिस्कनेक्ट करें' },
+  'backup.disconnect_confirm_google': {
+    en: 'Arzi will stop using your Google account on every device, and Google will ask you to sign in again on each device. Drafts on this device stay here.',
+    hi: 'Arzi हर डिवाइस पर आपका Google खाता इस्तेमाल करना बंद कर देगा, और Google हर डिवाइस पर आपसे फिर से साइन इन करने को कहेगा। इस डिवाइस के मसौदे यहीं रहेंगे।',
+  },
+  'backup.disconnect_done_google': { en: 'Google is disconnected.', hi: 'Google डिस्कनेक्ट हो गया।' },
+  'backup.disconnect_failed_google': {
+    en: 'Google could not be disconnected. Try again.',
+    hi: 'Google डिस्कनेक्ट नहीं हो सका। फिर कोशिश करें।',
+  },
   'backup.disconnect_try_again': { en: 'Try again', hi: 'फिर कोशिश करें' },
   'backup.disconnect_nothing': {
     en: 'Nothing was found to withdraw here. You can remove Arzi in your Google Account under Security, third-party access.',

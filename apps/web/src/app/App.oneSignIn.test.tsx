@@ -70,10 +70,19 @@ vi.mock('../ui/SyncStatus', () => ({
   },
 }));
 
+const disconnectSpy = vi.hoisted(() => ({
+  latest: null as { drive?: boolean; onDisconnect(): Promise<boolean> } | null,
+}));
+
 vi.mock('../features/settings/DisconnectDrive', () => ({
-  DisconnectDrive: (p: { onDisconnect(): Promise<boolean> }) => (
-    <button type="button" onClick={() => void p.onDisconnect()}>Disconnect Google Drive</button>
-  ),
+  DisconnectDrive: (p: { drive?: boolean; onDisconnect(): Promise<boolean> }) => {
+    disconnectSpy.latest = p;
+    return (
+      <button type="button" onClick={() => void p.onDisconnect()}>
+        {p.drive === false ? 'Disconnect Google' : 'Disconnect Google Drive'}
+      </button>
+    );
+  },
 }));
 
 // The workspace's own autosave is tested in its own files: here it only registers a flush the test controls.
@@ -347,6 +356,8 @@ describe('the online event while the sign-in service is unreachable', () => {
 
     await dispatchOnline();
     await vi.waitFor(() => expect(one.auth.init).toHaveBeenCalledTimes(2));
+    // Wait for the retry to finish and the screen to be ready again, so the online listener is back in place.
+    await screen.findByText('status:signed_out');
     await dispatchOnline();
     await vi.waitFor(() => expect(one.auth.init).toHaveBeenCalledTimes(3));
   });
@@ -388,7 +399,7 @@ describe('the Sign in again bar', () => {
     const one = fakeOneSignIn({ mode: 'redirect', granted: true, current: sessionA, needsSignIn: true });
     renderApp({ auth: one.auth });
     await screen.findByRole('navigation', { name: 'Main' });
-    expect(await screen.findByText('Your Google sign-in has ended. Your work is saved on this device.'))
+    expect(await screen.findByText('Your Google sign-in has ended. Your draft stays open.'))
       .toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Sign in again' }));
     expect(one.auth.begin).toHaveBeenCalledWith({ drive: true });
@@ -701,7 +712,7 @@ describe('a renewed token, an ended token, sign out and disconnecting Drive', ()
     await vi.waitFor(() => expect(screen.queryByRole('navigation', { name: 'Main' })).not.toBeInTheDocument());
   });
 
-  it('offers Disconnect Google Drive in settings only in redirect mode while the grant is held', async () => {
+  it('offers Disconnect Google Drive in settings in redirect mode while the grant is held, and keeps it after it goes', async () => {
     const one = fakeOneSignIn({ mode: 'redirect', granted: true, current: sessionA });
     renderApp({ auth: one.auth });
     await goTo('Settings');
@@ -709,13 +720,25 @@ describe('a renewed token, an ended token, sign out and disconnecting Drive', ()
     await userEvent.click(disconnect);
     expect(one.auth.disconnectDrive).toHaveBeenCalledTimes(1);
 
-    // The grant is gone after a renewed token reports it: the control leaves the settings screen.
+    // The grant is gone: the control stays on the page, now with the device-session words.
     one.setGranted(false);
     one.emit({ ...sessionA, idToken: 'fake-renewed', expiresAtMs: sessionA.expiresAtMs + 3_600_000 });
     one.emitState();
-    await vi.waitFor(() =>
-      expect(screen.queryByRole('button', { name: 'Disconnect Google Drive' })).not.toBeInTheDocument(),
-    );
+    expect(await screen.findByRole('button', { name: 'Disconnect Google' })).toBeInTheDocument();
+    expect(disconnectSpy.latest?.drive).toBe(false);
+  });
+
+  it('offers Disconnect Google to a Save on this device only session, and stops sync and says device only after it', async () => {
+    const one = fakeOneSignIn({ mode: 'redirect', granted: false, current: sessionA });
+    const { sync } = renderApp({ auth: one.auth });
+    await goTo('Settings');
+    expect(await screen.findByRole('button', { name: 'Disconnect Google' })).toBeInTheDocument();
+    expect(disconnectSpy.latest?.drive).toBe(false);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Disconnect Google' }));
+    await vi.waitFor(() => expect(one.auth.disconnectDrive).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(sync.last().session.stop).toHaveBeenCalled());
+    await vi.waitFor(() => expect(syncSpy.latest?.state).toBe('not_connected'));
   });
 
   it('keeps Disconnect Google Drive out of settings for a plain GoogleAuth and for button mode', async () => {
