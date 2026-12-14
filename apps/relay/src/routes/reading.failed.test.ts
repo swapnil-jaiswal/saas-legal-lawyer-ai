@@ -135,6 +135,17 @@ describe('POST /v1/reading settles a failed call with the word failed', () => {
     expect(s.docLedger.releaseDoc).not.toHaveBeenCalled()
   })
 
+  it('a cut answer whose every point names an unusable place is answered as cut off and billed as failed', async () => {
+    const s = setup({ ok: true, truncated: true, usage: { inputTokens: 100, outputTokens: 20 },
+      toolInput: { points: [{ heading: 'facts', text: 'Incomplete.', quote: 'Incomplete', page: 0 }] } })
+    const r = await run(s)
+    expect(r.status).toBe(200)
+    expect(r.json).toMatchObject({ task: 'reading_summary', requestId: 'r1', output: null, truncated: true })
+    expect(s.docLedger.settleDoc).toHaveBeenCalledTimes(1)
+    expect(s.docLedger.settleDoc).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1' }), 1234, 'failed')
+    expect(s.docLedger.releaseDoc).not.toHaveBeenCalled()
+  })
+
   it('a genuinely empty points list is still a success and settles without the word failed', async () => {
     const s = setup(success(false))
     const r = await run(s, body({ task: 'reading_followup', question: 'Was the notice admitted?' }))

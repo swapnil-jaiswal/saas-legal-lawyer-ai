@@ -166,10 +166,8 @@ interface LiveReading {
   id: string
   doc: ReadDocument
   docHidden: string[]
-  /** The JSON of the masked pages that were approved, or null when they were never approved. */
+  /** The snapshot of the masked pages and their warnings that were approved, or null when never approved. */
   approved: string | null
-  /** The words hidden for the document when those pages were approved. */
-  approvedHidden: string[]
 }
 
 interface QuestionState {
@@ -189,10 +187,29 @@ const questionStateFor = (map: MaskMap, question: string, docHidden: string[]): 
     signature: JSON.stringify([masked.text, masked.doubtful, visibleParts, warnings]) }
 }
 
-/** The masked pages exactly as the masker would send them now, as one string to compare two moments by. */
-const runTextWith = (map: MaskMap, doc: ReadDocument, docHidden: string[]): string | null => {
+/** The masked pages as they would leave now, with the warnings they show under this register. */
+interface DocumentSnapshot {
+  pages: MaskedPage[]
+  unmaskedHits: string[]
+  surnameWords: string[]
+  signature: string
+}
+
+/** The one snapshot of a document's masked pages and their warnings, for preview, retry and send. */
+const snapshotDocument = (map: MaskMap, doc: ReadDocument, docHidden: string[]): DocumentSnapshot => {
+  const masked = maskDocument(doc, map, docHidden)
+  const surnames = surnameWords(masked.pages, masked.map)
+  const numbers = masked.pages.map((page) => [page.ref.kind, page.ref.n,
+    previewMask(page.text, { entries: [] }).warnings])
+  return {
+    pages: masked.pages, unmaskedHits: masked.unmaskedHits, surnameWords: surnames,
+    signature: JSON.stringify([masked.pages, masked.unmaskedHits, surnames, numbers]),
+  }
+}
+
+const documentSnapshotWith = (map: MaskMap, doc: ReadDocument, docHidden: string[]): DocumentSnapshot | null => {
   try {
-    return JSON.stringify(maskDocument(doc, map, docHidden).pages)
+    return snapshotDocument(map, doc, docHidden)
   } catch {
     return null
   }
@@ -400,40 +417,33 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
   }, [readDocument, maxPages])
 
   const preview = useCallback((doc: ReadDocument, docHidden: string[]): { pages: MaskedPage[]; unmaskedHits: string[]; surnameWords: string[] } => {
-    const masked = maskDocument(doc, maskMap, docHidden)
+    const masked = snapshotDocument(maskMap, doc, docHidden)
     // The surnames that still stand alone: listed beside the preview, never hidden by themselves.
-    return { pages: masked.pages, unmaskedHits: masked.unmaskedHits, surnameWords: surnameWords(masked.pages, masked.map) }
+    return { pages: masked.pages, unmaskedHits: masked.unmaskedHits, surnameWords: masked.surnameWords }
   }, [maskMap])
 
-  /** The masked pages exactly as the masker would send them now, as one string to compare two moments by. */
-  const runText = useCallback((doc: ReadDocument, docHidden: string[]): string | null =>
-    runTextWith(maskMapRef.current, doc, docHidden), [])
+  /** The snapshot of this document and its warnings, for send and for Try again. */
+  const runSnapshot = useCallback((doc: ReadDocument, docHidden: string[]): string | null =>
+    documentSnapshotWith(maskMapRef.current, doc, docHidden)?.signature ?? null, [])
 
   /**
    * The question and the selected pages as they would leave now. The pages are still the approved ones while the
-   * current register masks them to the very same text; otherwise they are shown afresh and need a new tick.
+   * current register masks them to the very same text and warnings; otherwise they are shown afresh and need a new
+   * tick.
    */
   const snapshotFor = useCallback((live: LiveReading, asked: string, docHidden: string[]): AskSnapshot => {
     const map = maskMapRef.current
     const qs = questionStateFor(map, asked, docHidden)
-    const stillApproved = live.approved !== null
-      && runTextWith(map, live.doc, live.approvedHidden) === live.approved
-    let pages: MaskedPage[] | null = null
-    if (!stillApproved) {
-      try {
-        pages = maskDocument(live.doc, map, docHidden).pages
-      } catch {
-        pages = []
-      }
-    }
+    const current = documentSnapshotWith(map, live.doc, docHidden)
+    const stillApproved = live.approved !== null && current !== null && current.signature === live.approved
+    const pages: MaskedPage[] | null = stillApproved ? null : (current === null ? [] : current.pages)
     const choice: AskChoice = {
       masked: qs.masked.text, doubtful: qs.masked.doubtful,
       ...(qs.visibleParts.length > 0 ? { visibleParts: qs.visibleParts } : {}),
       ...(qs.warnings.length > 0 ? { warnings: qs.warnings } : {}),
       ...(pages !== null ? { pages } : {}),
     }
-    const pagesSig = pages === null ? 'approved'
-      : JSON.stringify(pages.map((page) => [page.ref.kind, page.ref.n, page.text]))
+    const pagesSig = stillApproved ? 'approved' : (current === null ? 'unavailable' : current.signature)
     return { qs, pages, signature: JSON.stringify([qs.signature, pagesSig]), choice }
   }, [])
 
@@ -451,7 +461,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     setNoticeKey(null)
     setFault(null)
     readingShared.update({ failed: false })
-    const ticked = runText(args.doc, args.docHidden)
+    const ticked = runSnapshot(args.doc, args.docHidden)
     lastAction.current = { kind: 'run', doc: args.doc, docHidden: [...args.docHidden], task: args.task, ticked }
     askFlow.clear()
     // One document is one docId, and one unit of the month, whatever the number of parts. A run that failed is
@@ -479,7 +489,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
         return
       }
       readingShared.update({ failed: false, retryDoc: null })
-      currentDoc.current = { id: docId, doc: args.doc, docHidden, approved: ticked, approvedHidden: [...docHidden] }
+      currentDoc.current = { id: docId, doc: args.doc, docHidden, approved: ticked }
       const record: ReadingRecord = {
         id: docId, name: args.doc.name, createdAt: now(), docHidden,
         results: [outcome.result], followUps: outcome.followUps,
@@ -496,7 +506,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       // The month's count moved or a refusal came back: read it again, as the app refreshes /v1/me after a call.
       loadLimits()
     })
-  }, [language, loadLimits, newUuid, now, onReadings, transport, onRelayCall, runText])
+  }, [language, loadLimits, newUuid, now, onReadings, transport, onRelayCall, runSnapshot])
 
   // One question, sent with the pages it shares most words with. The question is masked word by word first, so a
   // surname or a first name alone is hidden as the party's token. A word that two parties share, or an ordinary word
@@ -506,6 +516,8 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     docHidden: string[]): void => {
     const map = maskMapRef.current
     const checked = snapshotFor(live, asked, docHidden).signature
+    // The pages just approved at this send or tick stay approved for the next unchanged question.
+    const approvedNow = documentSnapshotWith(map, live.doc, docHidden)?.signature ?? live.approved
     busyRef.current = true
     setBusy(true)
     setNoticeKey(null)
@@ -532,6 +544,8 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       const latest = readingsRef.current.find((entry) => entry.id === record.id) ?? record
       sentAtAsk.current.set(`${record.id}:${latest.results.length}`, sent)
       askFlow.sent(record.id, sent === asked ? null : sent)
+      const latestLive = currentDoc.current !== null && currentDoc.current.id === record.id ? currentDoc.current : live
+      currentDoc.current = { ...latestLive, docHidden: [...docHidden], approved: approvedNow }
       onReadings((current) => current.map((entry) => entry.id !== record.id ? entry : {
         ...entry,
         docHidden: [...docHidden],
@@ -623,7 +637,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     setNoticeKey(null)
     if (last === null) return
     if (last.kind === 'run') {
-      const now = runText(last.doc, last.docHidden)
+      const now = runSnapshot(last.doc, last.docHidden)
       if (now !== null && now === last.ticked) {
         onRun({ doc: last.doc, docHidden: last.docHidden, task: last.task })
         return
@@ -641,7 +655,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       return
     }
     openAskPreview(record.id, live, last.asked, docHidden, true)
-  }, [onRun, askNow, openAskPreview, runText, snapshotFor])
+  }, [onRun, askNow, openAskPreview, runSnapshot, snapshotFor])
 
   const onDownload = useCallback((record: ReadingRecord, result: ReadingResult): void => {
     void buildReadingDocx(record.name, result, uiLang).then((blob) => {

@@ -131,6 +131,64 @@ describe('a pending follow-up when a name is added to the register', () => {
   })
 })
 
+describe('a new surname warning on unchanged pages', () => {
+  const surnameDoc: ReadDocument = {
+    name: 'notice.pdf', source: 'pdf',
+    pages: [{ ref: { kind: 'page', n: 1 }, status: 'read', text: 'Qoshelle received the notice.' }],
+  }
+
+  it('holds the follow-up and previews the pages again when the register adds a warning', async () => {
+    const relay = fakeRelay([{ json: answer('reading_summary', [GOOD]) }])
+    const h = setup(relay, [])
+    act(() => h.result.current.reading.onRun({ doc: surnameDoc, docHidden: [], task: 'summary' }))
+    await waitFor(() => expect(h.result.current.readings).toHaveLength(1))
+
+    act(() => h.result.current.setParties(['Balmir Qoshelle']))
+    act(() => h.result.current.reading.onAsk('When was notice served?'))
+    expect(relay.readingPosts()).toHaveLength(1)
+    const pending = askFlow.get().pending as { pages?: { text: string }[] } | null
+    expect(pending).not.toBeNull()
+    expect(pending?.pages?.map((page) => page.text).join(' ')).toContain('Qoshelle')
+  })
+
+  it('sends an unchanged later follow-up in one press after the fresh preview was ticked', async () => {
+    const relay = fakeRelay([
+      { json: answer('reading_summary', [GOOD]) },
+      { json: answer('reading_followup', [], 1) },
+      { json: answer('reading_followup', [], 2) },
+    ])
+    const h = setup(relay, [])
+    act(() => h.result.current.reading.onRun({ doc: surnameDoc, docHidden: [], task: 'summary' }))
+    await waitFor(() => expect(h.result.current.readings).toHaveLength(1))
+    act(() => h.result.current.setParties(['Balmir Qoshelle']))
+    act(() => h.result.current.reading.onAsk('When was notice served?'))
+    expect(askFlow.get().pending).not.toBeNull()
+    act(() => askFlow.choose('send'))
+    await waitFor(() => expect(h.result.current.readings[0]?.results).toHaveLength(2))
+    expect(relay.readingPosts()).toHaveLength(2)
+
+    act(() => h.result.current.reading.onAsk('Who received it?'))
+    await waitFor(() => expect(h.result.current.readings[0]?.results).toHaveLength(3))
+    expect(askFlow.get().pending).toBeNull()
+    expect(relay.readingPosts()).toHaveLength(3)
+  })
+
+  it('holds Try again and asks for a fresh preview when the register adds a warning', async () => {
+    const bad = { ...answer('reading_summary', []), output: { points: 'not a list' } }
+    const relay = fakeRelay([{ json: bad }])
+    const h = setup(relay, [])
+    act(() => h.result.current.reading.onRun({ doc: surnameDoc, docHidden: [], task: 'summary' }))
+    await waitFor(() => expect(h.result.current.reading.noticeKey).toBe('reading.run_failed'))
+    const before = readingShared.get().repreview
+
+    act(() => h.result.current.setParties(['Balmir Qoshelle']))
+    act(() => h.result.current.reading.retryNotice())
+    expect(relay.readingPosts()).toHaveLength(1)
+    expect(h.result.current.reading.open).toBe(true)
+    expect(readingShared.get().repreview).toBe(before + 1)
+  })
+})
+
 describe('a changed failed reading at the month limit', () => {
   const Host = ({ maskMap, relay }: { maskMap: MaskMap; relay: ReturnType<typeof fakeRelay> }) => {
     const [readings, setReadings] = useState<ReadingRecord[]>([])

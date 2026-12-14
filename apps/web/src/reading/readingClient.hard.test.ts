@@ -92,6 +92,17 @@ describe('runReading, hard cases', () => {
     expect(out).toMatchObject({ ok: true, result: { points: [{ text: 'Point of part 1.' }] } })
   })
 
+  it('a parseable second-part cutoff keeps the points of the first and marks the result incomplete', async () => {
+    const quote = FILLER.trim().split(' ').slice(0, 8).join(' ')
+    const doc = docOf(page(1, LONG), page(2, LONG))
+    const { t, sent } = scripted((b, index) => ({ ok: true as const, body: index === 0
+      ? reply(b, { points: [{ heading: 'facts', text: 'Point of part 1.', page: 1, quote }] })
+      : reply(b, { points: [{ heading: 'facts', text: 'Incomplete.', quote: 'Incomplete', page: 0 }] }, true) }))
+    const out = await runReading({ ...base, task: 'summary', doc }, { transport: t, approve: async () => true })
+    expect(sent).toHaveLength(2)
+    expect(out).toMatchObject({ ok: true, result: { incomplete: true, points: [{ text: 'Point of part 1.' }] } })
+  })
+
   it('a cut answer with no readable output reaches the browser as cut off, not a general fault', async () => {
     const doc = docOf(page(1, 'Harbans Tolwalkar filed the suit for recovery of rent in the year 2018.'))
     const { t } = scripted((b) => ({ ok: true as const, body: reply(b, null, true) }))

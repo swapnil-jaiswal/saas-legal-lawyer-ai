@@ -448,10 +448,11 @@ export const handleReading: HandleReading = async (req, env, deps) => {
     }
     if (outcome.ok) {
       // A nonempty list in which every point is unusable (for example a page of zero) is not a success: the real
-      // tokens are booked, the place is handled as a failed call, and the advocate is told it did not work.
+      // tokens are booked, the place is handled as a failed call, and the advocate is told it did not work. A cut
+      // answer keeps its cutoff mark, so earlier parts are kept and the reading is marked incomplete.
       if (readingOutputState(outputTaskOf(request), outcome.toolInput) === 'unusable') {
         const failedOutcome: ProviderOutcome = { ok: false, kind: 'bad_response', status: 200, retryable: false,
-          billing: 'usage', usage: outcome.usage }
+          billing: 'usage', usage: outcome.usage, ...(outcome.truncated ? { cutoff: true as const } : {}) }
         await settle(costOf(outcome.usage), 'failed')
         return { outcome: failedOutcome, costMicroUsd: 0 }
       }
