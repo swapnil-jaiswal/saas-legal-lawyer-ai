@@ -213,7 +213,36 @@ const SINGLE_KINDS: ReadonlySet<QuoteKind> = new Set(['single-straight', 'single
 const WORDISH = /[\p{L}\p{M}\p{N}]/u
 const isWordish = (char: string | undefined): boolean => char !== undefined && WORDISH.test(char)
 const hasLetterOrDigit = (value: string): boolean => /[\p{L}\p{N}]/u.test(value)
-const quoteWordCount = (value: string): number => value.split(/\s+/).filter((word) => word.length > 0).length
+const NON_ASCII_WORD = /[\p{L}\p{N}]/u
+const isQuoteLetterOrDigit = (cp: number, char: string): boolean =>
+  (cp >= 48 && cp <= 57) || (cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122)
+  || (cp > 127 && NON_ASCII_WORD.test(char))
+// Counts the same words in a range without slicing the text, stopping once `limit` words are found (R7).
+const quoteWordsUpTo = (text: string, from: number, to: number, limit: number): number => {
+  let count = 0
+  let inWord = false
+  for (let at = from; at < to;) {
+    const cp = text.codePointAt(at) as number
+    const width = cp > 0xFFFF ? 2 : 1
+    at += width
+    const char = width === 1 ? text.charAt(at - 1) : String.fromCodePoint(cp)
+    const isSpace = cp === 32 || (cp >= 9 && cp <= 13) || (cp > 127 && /\s/u.test(char))
+    const isBreak = isSpace || cp === 0x2026 || cp === 0x2013 || cp === 0x2014
+      || (cp === 46 && at < to && text.charCodeAt(at) === 46)
+    if (isBreak) {
+      if (inWord) {
+        count += 1
+        inWord = false
+        if (count >= limit) return count
+      }
+      continue
+    }
+    if (isQuoteLetterOrDigit(cp, char)) inWord = true
+  }
+  return inWord ? count + 1 : count
+}
+const quoteWordCount = (value: string): number =>
+  quoteWordsUpTo(value, 0, value.length, Number.MAX_SAFE_INTEGER)
 const isDigitChar = (char: string): boolean => char >= '0' && char <= '9'
 
 // An apostrophe, not a quotation mark: between two letters, after a word before a space when the word ends in s
@@ -323,13 +352,12 @@ const scanRightToLeft = (text: string): RightScan => {
   nextMarker[n] = n
   const nextClose = {} as Record<QuoteKind, Int32Array>
   const lastClose = {} as Record<QuoteKind, number>
-  const lastOpen = {} as Record<QuoteKind, number>
+  let lastOpenSingle = n
   for (const kind of QUOTE_KINDS) {
     const array = new Int32Array(n + 1)
     array[n] = n
     nextClose[kind] = array
     lastClose[kind] = n
-    lastOpen[kind] = n
   }
   const markerStarts: number[] = []
   const markerSources: string[] = []
@@ -353,7 +381,9 @@ const scanRightToLeft = (text: string): RightScan => {
     let role = ROLE_NONE
     let openKind: QuoteKind | null = null
     if (char === '"') {
-      if (i > 0 && !OPEN_CONTEXT.test(text.charAt(i - 1))) role = ROLE_CLOSER
+      const before = i > 0 ? text.charAt(i - 1) : ''
+      const opensAfterPunctuation = /[,:;)]/u.test(before) && hasLetterOrDigit(text.charAt(i + 1))
+      if (i > 0 && !OPEN_CONTEXT.test(before) && !opensAfterPunctuation) role = ROLE_CLOSER
       else { role = ROLE_OPENER; openKind = 'double-straight' }
     } else if (char === '\u201C') {
       role = ROLE_OPENER; openKind = 'double-curly'
@@ -380,7 +410,7 @@ const scanRightToLeft = (text: string): RightScan => {
           // before it, makes this a quotation and not a year.
           const closing = lastClose[kind] as number
           const stop = nextStop[Math.min(i + 3, n)] as number
-          const isYear = closing >= n || closing > stop || (lastOpen[kind] as number) < closing
+          const isYear = closing >= n || closing > stop || lastOpenSingle < closing
           if (char === "'" && isWordish(text.charAt(i - 1))) role = isYear ? ROLE_YEAR : ROLE_CLOSER
           else if (isYear) role = ROLE_YEAR
           else { role = ROLE_OPENER; openKind = kind }
@@ -392,11 +422,12 @@ const scanRightToLeft = (text: string): RightScan => {
       }
     }
     roles[i] = role
-    if (role === ROLE_OPENER && openKind !== null) lastOpen[openKind] = i
+    if (role === ROLE_OPENER && openKind !== null && SINGLE_KINDS.has(openKind)) lastOpenSingle = i
     const single = SINGLE_MARK.test(char)
     const apostrophe = single ? isApostropheAt(text, i) : false
+    const closeable = single || char === '"' || char === '\u201D' || char === '\u00BB' || char === '\u201C'
     for (const kind of QUOTE_KINDS) {
-      if (closesQuote(kind, text, i) && (!SINGLE_KINDS.has(kind) || !apostrophe)) lastClose[kind] = i
+      if (closeable && closesQuote(kind, text, i) && (!SINGLE_KINDS.has(kind) || !apostrophe)) lastClose[kind] = i
       nextClose[kind]![i] = lastClose[kind] as number
     }
   }
@@ -424,11 +455,16 @@ const draftQuotations = (text: string, scan: RightScan): DraftQuotation[] => {
         continue
       }
       // R2: an opening mark that never closes is taken up to the first citation marker or the end of its sentence.
+      const start = i
       const stopAt = Math.min(scan.nextMarker[i + 1] as number, scan.nextStop[i + 1] as number)
-      const inner = text.slice(i + 1, stopAt).trim()
-      const words = quoteWordCount(inner)
-      if (inner !== '' && hasLetterOrDigit(inner) && words >= 2) {
-        spans.push({ text: text.slice(i, stopAt), inner, start: i, end: stopAt, words, single, unclosed: true })
+      const words = quoteWordsUpTo(text, start + 1, stopAt, 2)
+      if (words >= 2) {
+        // The text and words are read on demand: an unclosed opener costs no copy of the rest of its sentence.
+        spans.push({
+          get text() { return text.slice(start, stopAt) },
+          get inner() { return text.slice(start + 1, stopAt).trim() },
+          start, end: stopAt, words, single, unclosed: true,
+        })
       }
       i += 1
       continue
@@ -480,36 +516,32 @@ const quoteContinuesAfter = (text: string, from: number, roles: Uint8Array, afte
   }
 }
 
-const stopInsideQuotation = (spans: readonly DraftQuotation[], i: number, monotonic = true): DraftQuotation | null => {
-  const at = monotonic ? firstSpanEndingAfter(spans, i) : spans.findIndex((span) => span.end > i)
+const stopInsideQuotation = (spans: readonly DraftQuotation[], i: number, monotonic = true,
+  widest: DraftQuotation | null = null): DraftQuotation | null => {
+  if (!monotonic) {
+    if (widest === null || !(widest.start < i)) return null
+    const contentEnd = widest.unclosed === true ? widest.end : widest.end - 1
+    return i < contentEnd ? widest : null
+  }
+  const at = firstSpanEndingAfter(spans, i)
   const span = spans[at]
   if (span === undefined) return null
   // An unclosed span may hold a later whole quotation: the last span that contains `i` wins.
-  if (monotonic) {
-    const contentEnd = span.unclosed === true ? span.end : span.end - 1
-    if (!(span.start < i && i < contentEnd)) return null
-    for (let earlier = at - 1; earlier >= 0; earlier -= 1) {
-      const other = spans[earlier] as DraftQuotation
-      if (other.start >= i) continue
-      if (other.end < i) break
-      return other
-    }
-    return span
+  const contentEnd = span.unclosed === true ? span.end : span.end - 1
+  if (!(span.start < i && i < contentEnd)) return null
+  for (let earlier = at - 1; earlier >= 0; earlier -= 1) {
+    const other = spans[earlier] as DraftQuotation
+    if (other.start >= i) continue
+    if (other.end < i) break
+    return other
   }
-  let found: DraftQuotation | null = null
-  for (const other of spans) {
-    const contentEnd = other.unclosed === true ? other.end : other.end - 1
-    if (other.start < i && i < contentEnd) {
-      if (found === null || other.end > found.end) found = other
-    }
-  }
-  return found
+  return span
 }
 
 const quoteEndsSentence = (text: string, i: number, spans: readonly DraftQuotation[],
-  monotonic: boolean, roles: Uint8Array): boolean => {
+  monotonic: boolean, roles: Uint8Array, widest: DraftQuotation | null = null): boolean => {
   if (!sentenceStopAt(text, i)) return false
-  const containing = stopInsideQuotation(spans, i, monotonic)
+  const containing = stopInsideQuotation(spans, i, monotonic, widest)
   if (containing === null) return true
   // A stop inside a quotation never ends the sentence around it when the quotation goes on or the sentence does.
   const contentEnd = containing.unclosed === true ? containing.end : containing.end - 1
@@ -568,8 +600,19 @@ export const indexDraftQuotations = (text: string): DraftQuotationIndex => {
   const spans = draftQuotations(text, scan)
   const monotonic = spans.every((span, at) => at === 0 || span.end >= (spans[at - 1] as DraftQuotation).end)
   const stops: number[] = []
+  // When span ends are not ordered, the widest span opened before each stop is kept in one sweep instead of
+  // scanning every span at every stop (R7).
+  let spanCursor = 0
+  let widest: DraftQuotation | null = null
   for (let i = 0; i < text.length; i += 1) {
-    if (quoteEndsSentence(text, i, spans, monotonic, scan.roles)) stops.push(i)
+    if (!monotonic) {
+      while (spanCursor < spans.length && (spans[spanCursor] as DraftQuotation).start < i) {
+        const span = spans[spanCursor] as DraftQuotation
+        if (widest === null || span.end > widest.end) widest = span
+        spanCursor += 1
+      }
+    }
+    if (quoteEndsSentence(text, i, spans, monotonic, scan.roles, widest)) stops.push(i)
   }
   const stopSet = new Set(stops)
   const markerEndToStart = scan.markerEndToStart

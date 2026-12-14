@@ -221,7 +221,7 @@ export function sentenceSpanForMarker(text: string, at: number): { from: number;
 
 /** An ellipsis separates the segments of one continuous quotation. */
 // A single full stop right after the dots closes the words left out, so it belongs to the elision.
-const ELLIPSIS_PATTERN = /(?:\.\.\.|\u2026)(?:\.(?!\.))?/g
+const ELLIPSIS_AT = /(?:\.\.\.|\u2026)(?:\.(?!\.))?/y
 
 /** Straight forms of the curly characters the normalisation folds together. */
 const FOLDED: Readonly<Record<string, string>> = {
@@ -277,20 +277,33 @@ function normaliseWithOffsets(input: string): Normalised {
 /** Collapse whitespace, turn NBSP into a space, straighten curly quotes, and turn en and em dashes into '-'. */
 export const normalizeForQuote: (s: string) => string = (s) => normaliseWithOffsets(s).text
 
-/** Split a normalised quote into its ellipsis-separated segments, keeping each segment's index in the quote. */
+/** Split a normalised quote into its ellipsis-separated segments, keeping each segment's index in the quote.
+ *  An ellipsis inside [brackets] belongs to the bracketed words left out, not to the split (R6). */
 function splitSegments(quote: string): QuoteSegment[] {
   const segments: QuoteSegment[] = []
-  ELLIPSIS_PATTERN.lastIndex = 0
-  let from = 0
-  for (;;) {
-    const match = ELLIPSIS_PATTERN.exec(quote)
-    const slice = quote.slice(from, match ? match.index : quote.length)
+  const push = (end: number, from: number): void => {
+    const slice = quote.slice(from, end)
     const text = slice.trim()
     if (/[^.\s]/u.test(text)) segments.push({ text, startInQuote: from + (slice.length - slice.trimStart().length) })
-    // Without a letter or a digit nothing is quoted: dots alone are never an exact quotation.
-    if (!match) return segments.some((segment) => /[\p{L}\p{N}]/u.test(segment.text)) ? segments : []
-    from = match.index + match[0].length
   }
+  let from = 0
+  for (let i = 0; i < quote.length; i += 1) {
+    const char = quote.charAt(i)
+    if (char === '[') {
+      const close = quote.indexOf(']', i + 1)
+      if (close >= 0) { i = close; continue }
+    }
+    if (char !== '.' && char !== '\u2026') continue
+    ELLIPSIS_AT.lastIndex = i
+    const match = ELLIPSIS_AT.exec(quote)
+    if (match === null) continue
+    push(i, from)
+    i += match[0].length - 1
+    from = i + 1
+  }
+  push(quote.length, from)
+  // Without a letter or a digit nothing is quoted: dots alone are never an exact quotation.
+  return segments.some((segment) => /[\p{L}\p{N}]/u.test(segment.text)) ? segments : []
 }
 
 interface LiteralPiece {

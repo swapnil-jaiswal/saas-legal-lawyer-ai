@@ -188,6 +188,44 @@ const rows: Row[] = [
 
   // FINDING 5: a curly double closing mark is never an apostrophe
   { id: 'F5-1', name: 'orphan double curly after word ending in s stays a doubt', text: `It was held “A dismissal without notice is void” ${M1}. The words” were noted.`, passages: { 'a1#p1': P1 }, expect: 'doubt' },
+
+  // REVIEWS 7 FINDING 1: the year exception sees any single-kind opener before the closing mark
+  { id: 'K1-1', name: "'24 with a curly single quotation after a straight year", text: `In '24 the court said ‘Notice is required before dismissal’ ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'exact' },
+  { id: 'K1-2', name: "‘24 with a straight single quotation after a curly year", text: `In ‘24 the court said 'Notice is required before dismissal' ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'exact' },
+  { id: 'K1-3', name: "'24 landlords’ rights and curly single quotation with apostrophe", text: `In '24 the landlords’ rights were upheld and the Court held ‘The landlords’ rights are absolute’ ${M1}.`, passages: { 'a1#p1': "The landlords' rights are absolute." }, expect: 'exact' },
+  { id: 'K1-4', name: "'24 with a wrong curly single quotation after a straight year", text: `In '24 the court said ‘Notice is never required before dismissal’ ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'blocked' },
+  { id: 'K1-5', name: "‘24 with a wrong straight single quotation after a curly year", text: `In ‘24 the court said 'Notice is never required before dismissal' ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'blocked' },
+  { id: 'K1-6', name: "'24 landlords’ rights and wrong curly single quotation", text: `In '24 the landlords’ rights were upheld and the Court held ‘The landlords’ rights are void’ ${M1}.`, passages: { 'a1#p1': "The landlords' rights are absolute." }, expect: 'blocked' },
+
+  // REVIEWS 7 FINDING 2: an ellipsis inside brackets does not split the quotation
+  { id: 'K2-1', name: 'straight ellipsis inside brackets right', text: `“Notice is [...] required” ${M1}.`, passages: { 'a1#p1': 'Notice is required.' }, expect: 'exact' },
+  { id: 'K2-2', name: 'curly ellipsis inside brackets right', text: `“Notice is […] required” ${M1}.`, passages: { 'a1#p1': 'Notice is required.' }, expect: 'exact' },
+  { id: 'K2-3', name: 'straight ellipsis inside brackets wrong', text: `“Notice is [...] never required” ${M1}.`, passages: { 'a1#p1': 'Notice is required.' }, expect: 'blocked' },
+  { id: 'K2-4', name: 'curly ellipsis inside brackets wrong', text: `“Notice is […] never required” ${M1}.`, passages: { 'a1#p1': 'Notice is required.' }, expect: 'blocked' },
+
+  // REVIEWS 7 FINDING 3: words split on ellipsis and dash; a one-word quotation stays unchecked
+  { id: 'K3-1', name: 'two words joined by curly ellipsis are checked', text: `The Court held “never…required” ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'blocked' },
+  { id: 'K3-2', name: 'two words joined by dots are checked', text: `The Court held "never...required" ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'blocked' },
+  { id: 'K3-3', name: 'two words joined by em dash are checked', text: `The Court held “fraud—void” ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'blocked' },
+  { id: 'K3-4', name: 'one word then spaced ellipsis stays unchecked', text: `The Court held “fraud ...” ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'none' },
+  { id: 'K3-5', name: 'one word then spaced em dash stays unchecked', text: `The Court held “fraud —” ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'none' },
+  { id: 'K3-6', name: 'two words joined by ellipsis right', text: `The Court held “Notice…required” ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'exact' },
+  { id: 'K3-7', name: 'one word then spaced ellipsis right unchecked', text: `The Court held “Notice ...” ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'none' },
+
+  // REVIEWS 7 FINDING 4: a straight double mark after , : ; ) opens a quotation
+  { id: 'K4-1', name: 'comma then straight double opening right', text: `The Court held,"Notice is required before dismissal" ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'exact' },
+  { id: 'K4-2', name: 'comma then straight double opening wrong', text: `The Court held,"Notice is never required" ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'blocked' },
+  { id: 'K4-3', name: 'colon then straight double opening right', text: `The Court held:"Notice is required before dismissal" ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'exact' },
+  { id: 'K4-4', name: 'colon then straight double opening wrong', text: `The Court held:"Notice is never required" ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'blocked' },
+  { id: 'K4-5', name: 'semicolon then straight double opening right', text: `The Court held;"Notice is required before dismissal" ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'exact' },
+  { id: 'K4-6', name: 'semicolon then straight double opening wrong', text: `The Court held;"Notice is never required" ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'blocked' },
+  { id: 'K4-7', name: 'closed parenthesis then straight double opening right', text: `The Court held (as it did)"Notice is required before dismissal" ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'exact' },
+  { id: 'K4-8', name: 'closed parenthesis then straight double opening wrong', text: `The Court held (as it did)"Notice is never required" ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'blocked' },
+  { id: 'K4-9', name: 'word then closing straight mark and comma still closes', text: `The Court held "notice", he said ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'none' },
+  { id: 'K4-10', name: 'words then closing straight mark and comma still closes', text: `The Court held "Notice is required", he said ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'exact' },
+  { id: 'K4-11', name: 'bracketed straight double quotation', text: `The Court held ("Notice is required") ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'exact' },
+  { id: 'K4-12', name: 'list of two straight single-word quotations', text: `The Court held "a","b" ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'none' },
+  { id: 'K4-13', name: 'list of two straight quotations read separately', text: `The Court held "Notice is required","Costs follow the event" ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'exact' },
 ];
 
 // Every row with its reviewer file in the name block above; the table must stay at least 90 rows.
@@ -267,6 +305,18 @@ describe('quotation rules table', () => {
   });
   it('reads 16,000 sentences with years, apostrophes and brackets in under one second', () => {
     const text = `In '24 the landlords' “notice [to quit] served” was upheld. `.repeat(16000);
+    const started = performance.now();
+    indexDraftQuotations(text);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+  it('reads 16,000 nested unclosed outer and closed inner quotations in under one second (R7)', () => {
+    const text = `He said “a b ‘c d’ more. `.repeat(16000);
+    const started = performance.now();
+    indexDraftQuotations(text);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+  it('reads 16,000 unclosed openers sharing one long sentence in under one second (R7)', () => {
+    const text = `The Court held “Notice is required `.repeat(16000) + '.';
     const started = performance.now();
     indexDraftQuotations(text);
     expect(performance.now() - started).toBeLessThan(1000);
