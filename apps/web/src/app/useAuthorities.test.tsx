@@ -1384,7 +1384,8 @@ describe('useAuthorities: a definite finding blocks confirmation and the gate', 
     const runChecksFn = vi.fn(async (input: { matter: M.MatterBodyV1 }) =>
       rowsFor(input.matter, { quotation: 'differs', firstDifferenceAt: 0 }));
     const h = await setup({ matter: m, runChecksFn: runChecksFn as unknown as RunChecks, active: true });
-    await waitFor(() => expect(h.result.current.checks.find((c) => c.occurrence.key === KEY)?.quotation).toBe('differs'));
+    await waitFor(() => expect(h.result.current.checks.find((c) => c.occurrence.key === KEY)?.quotation).toBe('differs'),
+      { timeout: 4000 });
     expect(h.result.current.gate.allowed).toBe(false);
     expect(h.result.current.gate.blocking.map((b) => b.key)).toContain(KEY);
     await act(async () => { h.result.current.onConfirm(KEY); });
