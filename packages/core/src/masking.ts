@@ -275,16 +275,16 @@ const landlineCodeLength = (original: string, phone: string): number | null => {
   }
   return count >= 2 && count <= 4 ? count : null;
 };
-// When the stored spelling has no separator after the area code, the split is unknown: try the known two-, three- and
-// four-digit area codes, so the local number alone is still hidden whichever split the number was dialled with.
+// A landline hidden with a separator after its area code also hides its local number. A landline hidden with no
+// separator hides only its full number: a bare run of 6 to 8 digits can be any ordinary number.
 const landlineCodeLengths = (original: string, phone: string): number[] => {
   const known = landlineCodeLength(original, phone);
-  return known === null ? [2, 3, 4] : [known];
+  return known === null ? [] : [known];
 };
 const phoneShapeOf = (original: string, digits: string): PhoneShape | null => {
   const text = asciiDigitsText(collapse(original));
-  const international = /^(?:\(\s*(?:\+\s*91|0091)\s*\)|\+\s*91|0091)/u.test(text);
-  const bareInternational = !international && /^91\D/u.test(text);
+  const international = /^(?:\(\s*(?:(?:\+\s*|00)?91)\s*\)|\+\s*91|0091)/u.test(text);
+  const bareInternational = !international && /^91[-\u2010-\u2015]/u.test(text);
   if (international || bareInternational) {
     const rest = digits.startsWith('0091') ? digits.slice(4) : digits.startsWith('91') ? digits.slice(2) : digits;
     const phone = rest.length === 11 && rest.startsWith('0') ? rest.slice(1) : rest;
@@ -304,9 +304,10 @@ const phoneShapeOf = (original: string, digits: string): PhoneShape | null => {
 };
 // A telephone number is written with and without its country code or its leading nought, often in one file. The ten
 // digits behind them are the number, whichever way it was hidden. Aadhaar and account numbers keep all their digits.
-// A bare 91 is a country code only when a separator follows it: without one, 91 followed by ten digits can be a
-// 12-digit identity number. The local part of a landline is matched alone only when no area code leads it, because
-// behind a different area code it belongs to a different number.
+// A bare 91 is a country code for a stored number only when a separator that shows one follows it: a hyphen or a
+// dash, or brackets around it. A space after 91 can be the grouping of a 12-digit identity number, so it does not
+// strip the 91. The local part of a landline is matched alone only when no area code leads it, because behind a
+// different area code it belongs to a different number.
 const LOCAL_JOIN = '[\\s.\\-()/\\u2010-\\u2015\\u2212\\u00a0]{0,4}';
 const COUNTRY_JOIN = '[\\s.\\-()/\\u2010-\\u2015\\u2212\\u00a0]{1,5}';
 const numericPattern = (digits: string, original: string = digits): string => {
@@ -323,7 +324,7 @@ const numericPattern = (digits: string, original: string = digits): string => {
       `(?<![\\p{Nd}]${LOCAL_JOIN})${digitPattern(shape.phone.slice(length))}`);
     body = locals.length === 0 ? full : `(?:${full})|(?:${locals.join('|')})`;
   }
-  return `(?<![\\p{Nd}])${body}(?![\\p{Nd}])`;
+  return `(?<![\\p{Nd}])(?:${body})(?![\\p{Nd}])`;
 };
 /** True for a telephone, Aadhaar or account number: ten digits or more and no letter. A date or a sum is shorter. */
 export const isLongNumber = (text: string): boolean =>
@@ -1216,7 +1217,22 @@ const insideSpan = (spans: readonly { start: number; end: number }[], at: number
   const span = hit < 0 ? undefined : spans[hit];
   return span !== undefined && at >= span.start && end <= span.end;
 };
-const numberWarnings = (given: string): ('phone' | 'aadhaar_like')[] => {
+// The bare 6 to 8 digit end of a hidden landline written without a separator is left as it is, and reported so the
+// advocate ticks before it is sent.
+const hiddenLandlineEnds = (map: MaskMap): string[] => {
+  const ends = new Set<string>();
+  for (const entry of map.entries) {
+    if (entry.hidden !== true) continue;
+    const original = collapse(entry.original);
+    const digits = numericDigitsOf(original);
+    if (digits === null) continue;
+    const shape = phoneShapeOf(original, digits);
+    if (shape === null || !shape.landline || landlineCodeLength(original, shape.phone) !== null) continue;
+    for (const length of [2, 3, 4]) ends.add(shape.phone.slice(length));
+  }
+  return [...ends];
+};
+const numberWarnings = (given: string, map: MaskMap = { entries: [] }): ('phone' | 'aadhaar_like')[] => {
   const text = plainSeparators(given).replace(/[०-९]/gu, (digit) => String(DEVANAGARI_DIGITS.indexOf(digit)));
   const spans: { start: number; end: number }[] = [];
   const found: { at: number; kind: 'phone' | 'aadhaar_like' }[] = [];
@@ -1240,13 +1256,16 @@ const numberWarnings = (given: string): ('phone' | 'aadhaar_like')[] => {
   found.sort((a, b) => a.at - b.at);
   const kinds: ('phone' | 'aadhaar_like')[] = [];
   for (const hit of found) if (!kinds.includes(hit.kind)) kinds.push(hit.kind);
+  if (!kinds.includes('phone') && hiddenLandlineEnds(map).some((end) => new RegExp(`(?<!\\d)${end}(?!\\d)`).test(text))) {
+    kinds.push('phone');
+  }
   return kinds;
 };
 
 export function previewMask(text: string, map: MaskMap): MaskPreview;
 export function previewMask(text: string, map: MaskMap): MaskPreview {
   const { masked, spans } = replaceNames(text, buildMatcher(map));
-  return { masked, spans, unmaskedHits: findUnmasked(masked, map), warnings: numberWarnings(masked) };
+  return { masked, spans, unmaskedHits: findUnmasked(masked, map), warnings: numberWarnings(masked, map) };
 }
 
 const HONORIFICS = new Set(['shri', 'sri', 'smt', 'mr', 'mrs', 'ms', 'dr', 'prof', 'late', 'master']);

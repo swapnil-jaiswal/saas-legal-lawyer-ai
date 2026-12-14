@@ -312,6 +312,7 @@ function bracketPieces(segment: string): LiteralPiece[] {
     from = hit.index + hit[0].length
   }
   parts.push({ text: segment.slice(from), at: from, afterBracket: from > 0 })
+  const lastText = parts.reduce((last, item, index) => (item.text.trim() === '' ? last : index), -1)
   for (let i = 0; i < parts.length; i += 1) {
     const part = parts[i] as { text: string; at: number; afterBracket: boolean }
     const lead = part.text.length - part.text.trimStart().length
@@ -320,8 +321,9 @@ function bracketPieces(segment: string): LiteralPiece[] {
     pieces.push({
       text,
       offset: part.at + lead,
-      boundedStart: pieces.length === 0 && !part.afterBracket,
-      boundedEnd: i === parts.length - 1,
+      // The outer word boundary belongs to the quotation itself, even when a bracketed piece stands at its edge.
+      boundedStart: pieces.length === 0,
+      boundedEnd: i === lastText,
     })
   }
   return pieces
@@ -357,9 +359,25 @@ const insideMarks = (normalisedQuote: string): { words: string; from: number } =
   (normalisedQuote.length > 2 && normalisedQuote.startsWith('"') && normalisedQuote.endsWith('"')
     ? { words: normalisedQuote.slice(1, -1), from: 1 } : { words: normalisedQuote, from: 0 })
 
+/** The plain comparison of the whole quotation, segment by segment, on word boundaries. */
+const plainComparison = (segments: QuoteSegment[], normalisedSource: string, from: number): QuotationComparison => {
+  let cursor = 0
+  for (const segment of segments) {
+    const at = boundedIndex(normalisedSource, segment.text, cursor)
+    if (at < 0) {
+      const matched = longestOccurringPrefix(segment.text, normalisedSource.slice(cursor))
+      return { exact: false, firstDifferenceAt: from + segment.startInQuote + matched }
+    }
+    cursor = at + segment.text.length
+  }
+  return { exact: true, firstDifferenceAt: null }
+}
+
 /**
  * Exact when the normalised quote occurs in the normalised source, on word boundaries and with ellipsis segments in
- * order. Otherwise the index in the normalised quote where the longest match ends.
+ * order. The plain comparison of the whole quotation comes first; a quotation that holds [brackets] is read with
+ * each bracket standing for anything only when the plain comparison fails, and a quotation made only of bracketed
+ * words is compared as it stands. Otherwise the index in the normalised quote where the longest match ends.
  */
 export const compareQuotation: (quote: string, source: string) => QuotationComparison = (quote, source) => {
   const normalisedQuote = normalizeForQuote(quote)
@@ -368,31 +386,20 @@ export const compareQuotation: (quote: string, source: string) => QuotationCompa
   if (normalisedQuote.length === 0) return { exact: false, firstDifferenceAt: 0 }
   const segments = splitSegments(words)
   if (segments.length === 0) return { exact: false, firstDifferenceAt: 0 }
+  const plain = plainComparison(segments, normalisedSource, from)
+  if (plain.exact || !/\[[^\]]*\]/.test(words)) return plain
   let cursor = 0
-  if (/\[[^\]]*\]/.test(words)) {
-    for (const segment of segments) {
-      const pieces = bracketPieces(segment.text)
-      if (pieces.length === 0) {
-        return { exact: false, firstDifferenceAt: from + segment.startInQuote }
-      }
-      for (const piece of pieces) {
-        const at = pieceAt(normalisedSource, piece.text, cursor, piece.boundedStart, piece.boundedEnd)
-        if (at < 0) {
-          const matched = longestOccurringPrefix(piece.text, normalisedSource.slice(cursor))
-          return { exact: false, firstDifferenceAt: from + segment.startInQuote + piece.offset + matched }
-        }
-        cursor = at + piece.text.length
-      }
-    }
-    return { exact: true, firstDifferenceAt: null }
-  }
   for (const segment of segments) {
-    const at = boundedIndex(normalisedSource, segment.text, cursor)
-    if (at < 0) {
-      const matched = longestOccurringPrefix(segment.text, normalisedSource.slice(cursor))
-      return { exact: false, firstDifferenceAt: from + segment.startInQuote + matched }
+    const pieces = bracketPieces(segment.text)
+    if (pieces.length === 0) return plain
+    for (const piece of pieces) {
+      const at = pieceAt(normalisedSource, piece.text, cursor, piece.boundedStart, piece.boundedEnd)
+      if (at < 0) {
+        const matched = longestOccurringPrefix(piece.text, normalisedSource.slice(cursor))
+        return { exact: false, firstDifferenceAt: from + segment.startInQuote + piece.offset + matched }
+      }
+      cursor = at + piece.text.length
     }
-    cursor = at + segment.text.length
   }
   return { exact: true, firstDifferenceAt: null }
 }

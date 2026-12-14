@@ -108,10 +108,23 @@ const landlineValue = (): string => {
     `${digits.slice(0, 4)}-${digits.slice(4)}`,
     `+91 ${digits}`,
     `+91 (0) ${digits.slice(1, 4)} ${digits.slice(4)}`,
+    digits,
+    `+91-${digits.slice(0, 4)}-${digits.slice(4)}`,
   ]
   return forms[nextRandom(forms.length)] as string
 }
-const valueFor = (kind: number): string => (kind === 0 ? mobileValue() : kind === 1 ? aadhaarValue() : landlineValue())
+const accountValue = (): string => {
+  const digits = `${String(1 + nextRandom(9))}${randomDigits(11 + nextRandom(3))}`
+  const forms = [
+    digits,
+    `${digits.slice(0, 4)} ${digits.slice(4, 8)} ${digits.slice(8)}`,
+    `${digits.slice(0, 4)}-${digits.slice(4, 8)}-${digits.slice(8)}`,
+    `91 ${digits.slice(2, 6)} ${digits.slice(6)}`,
+  ]
+  return forms[nextRandom(forms.length)] as string
+}
+const valueFor = (kind: number): string =>
+  (kind === 0 ? mobileValue() : kind === 1 ? aadhaarValue() : kind === 2 ? landlineValue() : accountValue())
 const digitsOf = (text: string): string => text.replace(/[^0-9]/gu, '')
 
 describe('a property of 320 invented pairs', () => {
@@ -119,7 +132,7 @@ describe('a property of 320 invented pairs', () => {
     const failures: string[] = []
     let pairs = 0
     for (let round = 0; round < 320; round += 1) {
-      const kind = nextRandom(3)
+      const kind = nextRandom(4)
       const first = valueFor(kind)
       let second = valueFor(kind)
       for (let tries = 0; tries < 100 && digitsOf(second) === digitsOf(first); tries += 1) second = valueFor(kind)
@@ -258,15 +271,59 @@ describe('a hidden landline and its local number', () => {
     expect(previewMask(`Ph: ${local}`, map).unmaskedHits).toEqual([])
   })
 
-  it('hides the local part of a landline hidden with no separator, whichever area code split it takes', () => {
+  it('hides only the full number of a landline hidden with no separator and warns about its bare end', () => {
     const hiddenLine = ['011', '23456789'].join('')
     const map = mapOf(hiddenLine)
-    for (const local of [['2345', '6789'].join(' '), ['345', '6789'].join(' '), '456789']) {
-      expect(mask(`Ph: ${local}`, map), local).toBe('Ph: [[PARTY_1]]')
-      expect(previewMask(`Ph: ${local}`, map).unmaskedHits, local).toEqual([])
+    expect(mask(`Ph: ${hiddenLine}`, map)).toBe('Ph: [[PARTY_1]]')
+    expect(previewMask(`Ph: ${hiddenLine}`, map).warnings).toEqual([])
+    for (const local of [['456', '789'].join(''), ['345', '6789'].join(''), ['2345', '6789'].join('')]) {
+      const text = `Invoice ${local}.`
+      expect(mask(text, map), local).toBe(text)
+      expect(unmask(mask(text, map), map), local).toBe(text)
+      expect(previewMask(text, map).unmaskedHits, local).toEqual([])
+      expect(previewMask(text, map).warnings, local).toContain('phone')
     }
-    const other = `Call ${['022', ['2345', '6789'].join(' ')].join('-')}.`
+    const other = `Call ${['022', ['2345', '6789'].join('-')].join('-')}.`
     expect(mask(other, map)).toBe(other)
+  })
+})
+
+describe('finding 2: a bare 91 is a country code only with a separator that shows one', () => {
+  const mapOf = (name: string): ReturnType<typeof buildMaskMapFromParties> =>
+    buildMaskMapFromParties([{ id: 'h', name, aliases: [], order: 1, hidden: true }])
+  const ID = ['91', '9876', '543210'].join(' ')
+  const MOBILE_TEN = ['98765', '43210'].join(' ')
+
+  it('keeps a 12-digit ID apart from a mobile in both orders', () => {
+    const first = add(REGISTER, ID)
+    expect(first.ok).toBe(true)
+    if (!first.ok) return
+    const second = add(first.parties, MOBILE_TEN)
+    expect(second.ok).toBe(true)
+    if (!second.ok) return
+    const map = buildMaskMapFromParties([...second.parties])
+    const idToken = map.entries.find((entry) => entry.original === ID)?.token
+    const mobileToken = map.entries.find((entry) => entry.original === MOBILE_TEN)?.token
+    expect(idToken).toBe('[[PARTY_3]]')
+    expect(mobileToken).toBe('[[PARTY_4]]')
+    const text = `Call ${MOBILE_TEN}.`
+    const masked = mask(text, map)
+    expect(masked).toBe(`Call ${mobileToken}.`)
+    expect(unmask(masked, map)).toBe(text)
+    const idText = `ID ${ID}.`
+    expect(mask(idText, map)).toBe(`ID ${idToken}.`)
+    expect(unmask(mask(idText, map), map)).toBe(idText)
+  })
+
+  it('keeps every alternative of the landline pattern inside the digit boundaries', () => {
+    const hiddenLine = ['011', '23456789'].join('-')
+    const map = mapOf(hiddenLine)
+    const longer = `Account ${['011', '23456789', '0'].join('')}.`
+    expect(mask(longer, map)).toBe(longer)
+    expect(unmask(mask(longer, map), map)).toBe(longer)
+    expect(previewMask(longer, map).unmaskedHits).toEqual([])
+    const local = `Ph: ${['2345', '6789'].join(' ')}`
+    expect(mask(local, map)).toBe('Ph: [[PARTY_1]]')
   })
 })
 
