@@ -327,6 +327,36 @@ describe('MatterWorkspace: sending to the model', () => {
     expect(facts.some((x) => x.text.includes(NAME_A))).toBe(true); // real names only after unmasking
   });
 
+  // Finding 1.2: Try again after a failed extraction opens the Preview again and sends nothing by itself, even when
+  // text was added after the failure.
+  it('Try again after a failed extraction opens the Preview and sends nothing itself', async () => {
+    const { store } = fakeStore([record({ id: 'd1' }, matter({ bareFacts: 'The plot was sold in March.' }))]);
+    const f = fakeFetch((url) => (url.endsWith('/v1/model')
+      ? { status: 503, json: errorBody('upstream_timeout') }
+      : { status: 404, json: errorBody('not_found') }));
+    mount({ store, fetchImpl: f.impl });
+    await waitFor(() => expect(bareFacts()).toBeTruthy(), { timeout: 5000 });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send' })); });
+    expect(screen.getByRole('tab', { name: 'Preview' }).getAttribute('aria-selected')).toBe('true');
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(f.calls.filter((c) => c.url.includes('/v1/model'))).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: 'Entry' }));
+    const phone = ['98765', '43210'].join(' ');
+    const aadhaar = ['2345', '6789', '0123'].join(' ');
+    fireEvent.change(bareFacts(), {
+      target: { value: `The plot was sold in March. Client mobile ${phone}, Aadhaar ${aadhaar}.` },
+    });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Try again' })); });
+    expect(screen.getByRole('tab', { name: 'Preview' }).getAttribute('aria-selected')).toBe('true');
+    expect(f.calls.filter((c) => c.url.includes('/v1/model'))).toHaveLength(1);
+    expect(screen.getByText(/Phone number/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Confirm and send' })).toBeDisabled();
+  });
+
   it('hides a surname left in the facts through the register before sending', async () => {
     const { store, rows } = fakeStore([record({ id: 'd1' }, matter())]);
     const f = extractFetch();

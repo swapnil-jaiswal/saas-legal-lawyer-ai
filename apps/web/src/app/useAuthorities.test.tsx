@@ -1416,3 +1416,77 @@ describe('useAuthorities: adding the same judgment twice changes nothing', () =>
     expect(h.editWith).not.toHaveBeenCalled();
   });
 });
+
+// Finding 1.3: a search or a support-check proposition that still shows part of a party's name or a number is held
+// behind the tick for exactly that text. A full registered name stays refused as before.
+describe('useAuthorities: a held search and a held proposition wait for the tick', () => {
+  const PHONE = ['98765', '43210'].join(' ');
+  const AADHAAR = ['2345', '6789', '0123'].join(' ');
+  const heldMatter = (text: string): M.MatterBodyV1 => {
+    const m = matter(text, SLICE);
+    m.parties = [{ id: 'pa', role: 'petitioner', order: 1, name: 'Balmir Qoshelle', aliases: [], description: '' }];
+    return m;
+  };
+
+  it('sends no search that still shows a surname or a number until the exact text is confirmed', async () => {
+    const h = await setup({ matter: heldMatter('It was held that the order was void {{cite:a1#p1}}.') });
+    h.ik.search.mockResolvedValue({ ok: false, status: 502, code: 'upstream_error', message: 'x', retryable: true });
+    for (const query of ['Qoshelle possession dispute', 'Balmir land', `cheque bounce ${PHONE}`,
+      `identity ${AADHAAR} mismatch`]) {
+      const refused = await h.result.current.search(query, 0);
+      expect(refused.ok).toBe(false);
+      expect(h.result.current.searchHold(query)).not.toBeNull();
+      expect(h.ik.search).not.toHaveBeenCalled();
+    }
+    const query = 'Qoshelle possession dispute';
+    await h.result.current.search(query, 0, query);
+    expect(h.ik.search).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not hold a full registered name, which the body builder refuses as before', async () => {
+    const h = await setup({ matter: heldMatter('It was held that the order was void {{cite:a1#p1}}.') });
+    expect(h.result.current.searchHold('Balmir Qoshelle possession')).toBeNull();
+  });
+
+  it('holds a support-check proposition with Qoshelle and both numbers until that exact proposition is confirmed', async () => {
+    const prop = `It was held that Qoshelle was called on ${PHONE} and his Aadhaar ${AADHAAR} was taken`;
+    const runner = vi.fn(async (_input: unknown, _deps: unknown) => []);
+    const h = await setup({ matter: heldMatter(`${prop} {{cite:a1#p1}}.`),
+      runChecksFn: runner as unknown as RunChecks });
+    expect(h.result.current.supportHold(KEY)).toEqual({ names: ['Qoshelle'], numbers: ['phone', 'aadhaar_like'] });
+    await act(async () => { await h.result.current.checkSupport(KEY); });
+    expect(runner).not.toHaveBeenCalled();
+    const proposition = `${prop}.`;
+    await act(async () => { await h.result.current.checkSupport(KEY, proposition); });
+    expect(runner).toHaveBeenCalledTimes(1);
+    expect(runner.mock.calls[0]?.[0] as unknown).toMatchObject({ only: [KEY], support: true });
+  });
+
+  it('Check all skips a held proposition and says which one it skipped', async () => {
+    const text = `It was held that Qoshelle was called on ${PHONE} {{cite:a1#p1}}. The order was void {{cite:a1#p1}}.`;
+    const runner = vi.fn(async (_input: unknown, _deps: unknown) => []);
+    const h = await setup({ matter: heldMatter(text), runChecksFn: runner as unknown as RunChecks });
+    const keys = h.result.current.occurrences.map((occurrence) => occurrence.key);
+    expect(keys).toEqual(['g1:a1#p1:0', 'g1:a1#p1:1']);
+    await act(async () => { await h.result.current.checkAll(); });
+    expect(runner).toHaveBeenCalledTimes(1);
+    expect(runner.mock.calls[0]?.[0] as unknown).toMatchObject({ only: ['g1:a1#p1:1'], support: true });
+    expect(h.result.current.supportSkipped).toEqual(['g1:a1#p1:0']);
+  });
+});
+
+// The identity badge of a judgment added from a search stays "Checking" after its text is fetched, unless the fetch
+// records what the lookup found.
+describe('useAuthorities: a fetched judgment records its identity', () => {
+  it('changes a pending entry to found once the judgment text is fetched by opening it', async () => {
+    const m = matter(paragraphText, SLICE);
+    m.authorities[0]!.identity = 'pending';
+    const h = await setup({ matter: m });
+    await act(async () => { h.result.current.open('a1'); });
+    await waitFor(() => expect(h.result.current.viewer.status).toBe('ready'));
+    expect(h.editWith).toHaveBeenCalled();
+    const change = h.editWith.mock.calls[0]![0] as (current: M.MatterBodyV1) => M.MatterBodyV1;
+    const next = change(m);
+    expect(next.authorities[0]!.identity).toBe('found');
+  });
+});

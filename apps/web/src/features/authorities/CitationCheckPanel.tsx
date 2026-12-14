@@ -4,12 +4,14 @@
 // Every word comes from the catalogue (packages/core/src/i18n-areas/citations.ts) in the interface
 // language; the proposition, the passage, the reason from the caller and the sent body are data and
 // are shown exactly as they arrive.
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { CitationCheckPanelProps } from '../../contract';
 import type { SupportControls, SupportPreview } from './supportControls';
 import { SelfCheckBadge } from './SelfCheckBadge';
 import type { SelfCheckControls } from './SelfCheckBadge';
+import { CheckedTick } from '../matter/CheckedTick';
+import { warningKeys } from '../matter/MaskPreview';
 import { showInLang, useT, useUiLang } from '../../i18n/language';
 import { IkCreditMark } from './IkNotice';
 import { definiteFinding, checkCitationOf, differingDetailsOf, quotationDoubtOf } from '@arzi/core/checks';
@@ -234,12 +236,23 @@ export const CitationCheckPanel = ({
   onCheckSupport,
   onCheckAll,
   supportPreview,
+  supportHold,
+  supportSkipped,
   supportBusy,
   selfCheck,
 }: CitationCheckPanelProps & SupportControls & { selfCheck?: SelfCheckControls }) => {
   const t: T = useT();
   const lang = useUiLang();
   const tableCaptionId = useId();
+  // A tick belongs to the exact proposition it was given on: changing the text leaves the old string behind and the
+  // tick is no longer current.
+  const [tickedSupport, setTickedSupport] = useState<Record<string, string>>({});
+  const citationName = (key: string): string => {
+    const row = checks.find((candidate) => candidate.occurrence.key === key);
+    if (row === undefined) return key;
+    const citation = checkCitationOf(row).trim();
+    return citation !== '' ? citation : row.proposition;
+  };
 
   return (
     <div style={{ maxWidth: '100%' }}>
@@ -251,6 +264,14 @@ export const CitationCheckPanel = ({
             {t('citations.check_all')}
           </button>
         </div>
+      ) : null}
+      {supportSkipped !== undefined && supportSkipped.length > 0 ? (
+        <p role="status" style={hintStyle}>
+          {t(supportSkipped.length === 1 ? 'citations.support.skipped_one' : 'citations.support.skipped_many', {
+            count: supportSkipped.length,
+            citations: supportSkipped.map(citationName).join(', '),
+          })}
+        </p>
       ) : null}
 
       {checks.length === 0 ? (
@@ -270,6 +291,15 @@ export const CitationCheckPanel = ({
             const doubt = quotationDoubtOf(check);
             const lookupFailed =
               check.identity === 'lookup_failed' || check.passageStatus === 'lookup_failed';
+            const held = supportHold?.(key) ?? null;
+            const ticked = held !== null && tickedSupport[key] === check.proposition;
+            const checkedState = {
+              needed: held !== null,
+              checked: ticked,
+              waits: held !== null && !ticked,
+              set: (next: boolean) => setTickedSupport((previous) =>
+                ({ ...previous, [key]: next ? check.proposition : '' })),
+            };
             const details = differingDetailsOf(check);
             const citation = checkCitationOf(check);
             const overall = check.quotation === 'differs' && check.identity === 'found'
@@ -399,6 +429,21 @@ export const CitationCheckPanel = ({
                   <p style={hintStyle}>{t('citations.hint.unlocatable')}</p>
                 ) : null}
 
+                {held !== null ? (
+                  <div>
+                    {held.names.length > 0 ? (
+                      <p style={hintStyle}>
+                        {t(held.names.length === 1 ? 'citations.support.held_name_one' : 'citations.support.held_name_many',
+                          { word: held.names[0] ?? '', words: held.names.join(', ') })}
+                      </p>
+                    ) : null}
+                    {held.numbers.map((kind) => (
+                      <p key={kind} style={hintStyle}>{t(warningKeys[kind])}</p>
+                    ))}
+                    <CheckedTick state={checkedState} t={t} disabled={supportBusy === true} />
+                  </div>
+                ) : null}
+
                 <div style={buttonRowStyle}>
                   {state === 'current' && !finding ? null : (
                     <button
@@ -411,15 +456,23 @@ export const CitationCheckPanel = ({
                   )}
                   {finding ? <span style={hintStyle}>{t('citations.hint.confirm_blocked')}</span> : null}
                   {lookupFailed ? (
-                    <button type="button" onClick={() => onRecheck(key)} disabled={busy || supportBusy === true}>
+                    <button type="button" onClick={() => onRecheck(key)}
+                      disabled={busy || supportBusy === true || checkedState.waits}>
                       {t('citations.recheck')}
                     </button>
                   ) : null}
                   {onCheckSupport !== undefined ? (
                     <button
                       type="button"
-                      onClick={() => onCheckSupport(key)}
-                      disabled={busy || !locatable || supportBusy === true}
+                      onClick={() => {
+                        if (held !== null) {
+                          if (!ticked) return;
+                          onCheckSupport(key, check.proposition);
+                          return;
+                        }
+                        onCheckSupport(key);
+                      }}
+                      disabled={busy || !locatable || supportBusy === true || checkedState.waits}
                     >
                       {t('citations.check_support')}
                     </button>

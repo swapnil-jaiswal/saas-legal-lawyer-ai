@@ -791,7 +791,9 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     const diaryForLatest = storedRead.ok
       ? mergeCalendarDiary(initialDiary, diaryEntries, storedDiary)
       : diaryEntries;
-    const metaForLatest = mergeCalendarMeta(initial.meta, calendarMeta, latestMeta);
+    // calendarMeta is the stored record this tab last heard of, never an edit made here: it must not beat the newer
+    // stored record read just now, so it is its own base and the newest stored value wins every field.
+    const metaForLatest = mergeCalendarMeta(calendarMeta, calendarMeta, latestMeta);
     // The metadata is the stored record's own. The body stays the one on screen so a word just typed here, such as
     // a Case number, is not lost; only a court changed elsewhere and not edited here is taken from that metadata.
     const liveCourt = (matter.caseDetails?.court ?? '').trim();
@@ -1415,7 +1417,9 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
 
       {notice !== null ? <p role="alert" style={noticeStyle}>{showInLang(t, notice)}</p> : null}
       {/* N5: a refused drafting call is told in full: what happened, the text safe, whether it counted, what to do. */}
-      {drafting.fault === null ? null : <RelayFaultNotice fault={drafting.fault} onTryAgain={drafting.retryFault} />}
+      {drafting.fault === null ? null : <RelayFaultNotice fault={drafting.fault} onTryAgain={() => {
+        if (drafting.retryFault() === 'preview') setTab('preview');
+      }} />}
       {/* What the last call brought, in words: seen and read out whatever tab is shown. The next action clears it. */}
       {/* The line stays mounted: some screen readers stay silent when a region appears together with its words. */}
       <p role="status" aria-label={t('workspace.last_request_label')} style={statusShown === null ? statusEmptyStyle : statusStyle}>
@@ -1712,7 +1716,8 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
             entries={authorities.entries}
             attribution={authorities.attribution}
             registerHasParty={registerHasParty}
-            onSearch={authorities.search}
+            onSearch={(query, page, confirmed) => authorities.search(query, page, confirmed)}
+            searchHold={authorities.searchHold}
             onAddHit={authorities.addHit}
             onAddLink={authorities.addLink}
             onRemove={authorities.removeAuthority}
@@ -1747,9 +1752,12 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
             onConfirm={authorities.onConfirm}
             onRecheck={authorities.onRecheck}
             busy={checkBusy}
-            onCheckSupport={authorities.ikNotConnected ? undefined : (key) => { void authorities.checkSupport(key); }}
+            onCheckSupport={authorities.ikNotConnected ? undefined
+              : (key, confirmed) => { void authorities.checkSupport(key, confirmed); }}
             onCheckAll={authorities.ikNotConnected ? undefined : () => { void authorities.checkAll(); }}
             supportPreview={authorities.supportPreview}
+            supportHold={authorities.supportHold}
+            supportSkipped={authorities.supportSkipped}
             supportBusy={authorities.supportBusy}
             selfCheck={{ outcomeOf: authorities.outcomeOf, recordOf: authorities.recordOf,
               onOpenForm: (key) => setSelfCheckKey(key) }}

@@ -556,6 +556,27 @@ describe('useDrafting: what came of a call is said in words (D3)', () => {
     expect(t.result.current.fault?.code).toBe('network');
     expect(t.result.current.status).toBeNull();
   });
+
+  // Finding 1.2: Try again after a failed extraction opens the Preview again and sends nothing by itself, even when
+  // text was added after the failure.
+  it('Try again after a failed extraction sends nothing itself and asks for the Preview', async () => {
+    const t = setup({ matter: sent({ bareFacts: 'The plot was sold in March.' }) });
+    await act(async () => { void t.result.current.extract(); });
+    await act(async () => {
+      t.extractCall.resolve({ ok: false, code: 'upstream_timeout', message: 'The service was too slow.', retryable: true });
+    });
+    expect(t.result.current.fault?.code).toBe('upstream_timeout');
+    expect(t.runExtractFn).toHaveBeenCalledTimes(1);
+    const changed = sent({ bareFacts: 'The plot was sold in March. Client mobile '
+      + ['98765', '43210'].join(' ') + ', Aadhaar ' + ['2345', '6789', '0123'].join(' ') + '.' });
+    t.type(changed);
+    t.rerender({ matter: changed });
+    let asked: string | null = null;
+    act(() => { asked = t.result.current.retryFault(); });
+    expect(asked).toBe('preview');
+    expect(t.result.current.fault).toBeNull();
+    expect(t.runExtractFn).toHaveBeenCalledTimes(1);
+  });
 });
 
 // Finding 3, second round: a reply belongs to the version that was sent, and the app says where it landed. The line

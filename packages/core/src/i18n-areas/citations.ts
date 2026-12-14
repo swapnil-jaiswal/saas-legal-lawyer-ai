@@ -90,6 +90,22 @@ export const citationsWords: UiCatalogue = {
   'citations.recheck': { en: 'Recheck', hi: 'दोबारा जाँचें' },
   'citations.check_support': { en: 'Check support', hi: 'समर्थन जाँचें' },
   'citations.see_sent': { en: 'See what is sent', hi: 'देखें क्या भेजा जाता है' },
+  'citations.support.held_name_one': {
+    en: "Part of a party's name is still visible in the claim: {word}. Tick below to send it as typed.",
+    hi: 'दावे में किसी पक्ष के नाम का एक हिस्सा अभी दिख रहा है: {word}। उसे वैसे ही भेजने के लिए नीचे निशान लगाएँ।',
+  },
+  'citations.support.held_name_many': {
+    en: "Parts of a party's names are still visible in the claim: {words}. Tick below to send them as typed.",
+    hi: 'दावे में किसी पक्ष के नामों के कुछ हिस्से अभी दिख रहे हैं: {words}। उन्हें वैसे ही भेजने के लिए नीचे निशान लगाएँ।',
+  },
+  'citations.support.skipped_one': {
+    en: 'Check all did not send 1 held check because part of a name or a number is still visible in its claim: {citations}. Tick it and press Check support.',
+    hi: 'सभी जाँचें ने 1 रुकी हुई जाँच नहीं भेजी क्योंकि उसके दावे में किसी नाम का हिस्सा या कोई नंबर अभी दिख रहा है: {citations}। उस पर निशान लगाकर समर्थन जाँचें दबाएँ।',
+  },
+  'citations.support.skipped_many': {
+    en: 'Check all did not send {count} held checks because part of a name or a number is still visible in their claims: {citations}. Tick each and press Check support.',
+    hi: 'सभी जाँचें ने {count} रुकी हुई जाँचें नहीं भेजीं क्योंकि उनके दावों में किसी नाम का हिस्सा या कोई नंबर अभी दिख रहा है: {citations}। हर एक पर निशान लगाकर समर्थन जाँचें दबाएँ।',
+  },
 
   // The gate on the download.
   'citations.gate': { en: 'Download check', hi: 'डाउनलोड की जाँच' },
