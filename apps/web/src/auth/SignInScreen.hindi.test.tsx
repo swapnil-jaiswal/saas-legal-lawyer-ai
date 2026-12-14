@@ -116,6 +116,17 @@ describe('SignInScreen in Hindi', () => {
     await userEvent.click(screen.getByRole('button', { name: hi('backup.sign_in_device_only') }));
     expect(onBegin).toHaveBeenCalledWith(false);
     expect(englishLeft(view.container, SIGNS)).toEqual([]);
+    view.unmount();
+
+    const blocked = renderHindi(
+      <SignInScreen
+        status="signed_out"
+        renderGoogleButton={vi.fn()}
+        oneSignIn={{ notice: 'storage_blocked', onBegin, onChoose: vi.fn() }}
+      />,
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent(hi('backup.sign_in_notice_storage_blocked'));
+    expect(englishLeft(blocked.container, SIGNS)).toEqual([]);
   });
 
   it('offers another Google account in Hindi on the not-allowed screen', async () => {

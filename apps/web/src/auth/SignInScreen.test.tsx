@@ -60,6 +60,10 @@ describe('SignInScreen', () => {
       ['refused', 'Google did not finish the sign-in. Try again.'],
       ['mismatch', 'That sign-in was too old or did not start here. Try again.'],
       ['unavailable', 'The sign-in service could not be reached. Try again in a minute.'],
+      [
+        'storage_blocked',
+        "Your browser is blocking storage for this site, so Google's answer could not be matched. Allow site data for Arzi or leave private browsing, then try again.",
+      ],
     ];
     for (const [notice, text] of cases) {
       const view = render(

@@ -22,7 +22,7 @@ describe('DisconnectDrive', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Disconnect Google Drive' }));
     expect(
       screen.getByText(
-        'Arzi will stop saving to your Google Drive on every device. Drafts on this device stay here.',
+        'Arzi will stop saving to your Google Drive on every device, and Google will ask you to sign in again on each device. Drafts on this device stay here.',
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Disconnect' })).toBeInTheDocument();
@@ -62,8 +62,20 @@ describe('DisconnectDrive', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Google Drive is disconnected.');
   });
 
-  it('says it did not work on false and leaves Try again, which calls again', async () => {
-    const onDisconnect = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  it('says how to remove Arzi in the Google account when the answer is false', async () => {
+    const onDisconnect = vi.fn(async () => false);
+    render(<DisconnectDrive onDisconnect={onDisconnect} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Disconnect Google Drive' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Nothing was found to withdraw here. You can remove Arzi in your Google Account under Security, third-party access.',
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
+  it('says it did not work on a rejection and leaves Try again, which calls again', async () => {
+    const onDisconnect = vi.fn().mockRejectedValueOnce(new Error('invented failure')).mockResolvedValueOnce(true);
     render(<DisconnectDrive onDisconnect={onDisconnect} />);
     await userEvent.click(screen.getByRole('button', { name: 'Disconnect Google Drive' }));
     await userEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
@@ -73,21 +85,13 @@ describe('DisconnectDrive', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Google Drive is disconnected.');
   });
 
-  it('treats a damaged or rejected answer as a failure, never as success', async () => {
+  it('treats a damaged answer as a failure, never as success or as nothing found', async () => {
     const damaged = vi.fn(async () => 'yes' as unknown as boolean);
-    const view = render(<DisconnectDrive onDisconnect={damaged} />);
+    render(<DisconnectDrive onDisconnect={damaged} />);
     await userEvent.click(screen.getByRole('button', { name: 'Disconnect Google Drive' }));
     await userEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
     expect(screen.getByRole('alert')).toHaveTextContent('Google Drive could not be disconnected. Try again.');
-    view.unmount();
-
-    const rejected = vi.fn(async () => {
-      throw new Error('invented failure');
-    });
-    render(<DisconnectDrive onDisconnect={rejected} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Disconnect Google Drive' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
-    expect(screen.getByRole('alert')).toHaveTextContent('Google Drive could not be disconnected. Try again.');
+    expect(screen.queryByText(/Nothing was found/)).toBeNull();
   });
 
   it('drops a late answer that arrives after the page has gone', async () => {
@@ -104,19 +108,19 @@ describe('DisconnectDrive', () => {
   });
 
   it('reads in Hindi with no English left in every step', async () => {
-    const data = ['Google Drive', 'Arzi'];
+    const data = ['Google', 'Drive', 'Arzi'];
     const hi = (key: string) => translate('hi', key);
     const pending = deferred<boolean>();
     const onDisconnect = vi
       .fn()
-      .mockResolvedValueOnce(false)
+      .mockRejectedValueOnce(new Error('invented failure'))
       .mockImplementationOnce(() => pending.promise);
     const view = renderHindi(<DisconnectDrive onDisconnect={onDisconnect} />);
     expect(screen.getByRole('button', { name: hi('backup.disconnect_drive') })).toBeInTheDocument();
     expect(englishLeft(view.container, data)).toEqual([]);
 
     await userEvent.click(screen.getByRole('button', { name: hi('backup.disconnect_drive') }));
-    expect(screen.getByText(hi('backup.disconnect_confirm'))).toBeInTheDocument();
+    expect(screen.getByText(/Google Drive.*साइन इन/)).toBeInTheDocument();
     expect(englishLeft(view.container, data)).toEqual([]);
 
     await userEvent.click(screen.getByRole('button', { name: hi('backup.disconnect_button') }));
@@ -132,5 +136,12 @@ describe('DisconnectDrive', () => {
     });
     expect(screen.getByRole('status')).toHaveTextContent(hi('backup.disconnect_done'));
     expect(englishLeft(view.container, data)).toEqual([]);
+    view.unmount();
+
+    const nothing = renderHindi(<DisconnectDrive onDisconnect={vi.fn(async () => false)} />);
+    await userEvent.click(screen.getByRole('button', { name: hi('backup.disconnect_drive') }));
+    await userEvent.click(screen.getByRole('button', { name: hi('backup.disconnect_button') }));
+    expect(screen.getByRole('status')).toHaveTextContent(hi('backup.disconnect_nothing'));
+    expect(englishLeft(nothing.container, data)).toEqual([]);
   });
 });
