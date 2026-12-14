@@ -1,6 +1,8 @@
-// One question asked for several sections is shown once: its words decide the group, after lower case, punctuation
-// and the small words that carry no topic are dropped. The sections keep the order they were first asked in, and
-// two questions with a different word of their own are never put together.
+// One question asked for several sections is shown once only when it is the same question: the same words after
+// lower case, spacing and the final question mark or full stop. Every word is kept, including articles,
+// prepositions, tense and this or that, and every Unicode mark such as a Hindi vowel sign stays in place, because
+// dropping any of them can put one question in place of another. The sections keep the order they were first asked
+// in.
 import type { MatterBodyV1, Question, SectionId } from '@arzi/core/matter';
 import type { IsoDateTime } from '@arzi/core/types';
 import { answerQuestion } from '@arzi/core/matterOps';
@@ -8,24 +10,9 @@ import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
 import { UI_CATALOGUE } from '@arzi/core/i18n';
 import type { T } from '../../contractNext';
 
-// Articles, prepositions, conjunctions and helpers, never a word that names a subject or a figure. A question that
-// holds only these keeps its own letters as the key, so two such questions are never taken for one.
-const SMALL_WORDS = new Set([
-  'a', 'an', 'the', 'and', 'or', 'but', 'of', 'to', 'in', 'on', 'at', 'by', 'for', 'from', 'with', 'as',
-  'is', 'are', 'was', 'were', 'be', 'been', 'being', 'am', 'do', 'does', 'did', 'has', 'have', 'had',
-  'this', 'that', 'these', 'those', 'it', 'its',
-]);
-
-const bare = (text: string): string =>
-  text.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-
 /** The words of a question that decide whether it is the same question. */
-export const questionKey = (text: string): string => {
-  const words = bare(text).split(/\s+/).filter((word) => word !== '' && !SMALL_WORDS.has(word));
-  if (words.length > 0) return words.join(' ');
-  const letters = text.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
-  return `raw:${letters === '' ? text.trim() : letters}`;
-};
+export const questionKey = (text: string): string =>
+  text.toLocaleLowerCase().replace(/\s+/gu, ' ').trim().replace(/[?.]$/u, '').trim();
 
 export interface QuestionGroup {
   key: string;

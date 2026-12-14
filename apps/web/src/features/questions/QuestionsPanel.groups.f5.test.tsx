@@ -34,7 +34,7 @@ describe('QuestionsPanel groups one question asked for several sections', () => 
   it('puts near-identical questions together and answering the shown one answers all of them', async () => {
     const { open, onAnswer } = setup([
       q('q1', 'When did the notice come?', 'facts'),
-      q('q2', 'when did notice come', 'grounds'),
+      q('q2', 'when did the notice come', 'grounds'),
     ]);
     expect(open.getAllByRole('listitem')).toHaveLength(1);
     expect(open.getByText('Needed in: Facts, Grounds')).toBeInTheDocument();

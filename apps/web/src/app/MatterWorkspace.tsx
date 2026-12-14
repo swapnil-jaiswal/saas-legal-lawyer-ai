@@ -1267,7 +1267,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     edit(undoEdit(matter, sectionId, paragraphId, before));
   }, [edit, matter]);
 
-  const onSetBasis = useCallback((sectionId: SectionId, paragraphId: string | null, basis: Basis): void => {
+  const onSetBasis = useCallback((sectionId: SectionId, paragraphId: string | null, basis: Basis | null): void => {
     const draft = matter.sections[sectionId];
     if (draft === undefined) return;
     edit({

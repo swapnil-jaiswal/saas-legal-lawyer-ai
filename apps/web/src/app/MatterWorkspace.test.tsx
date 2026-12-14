@@ -1221,6 +1221,31 @@ describe('MatterWorkspace: typing while a call runs is never replaced', () => {
   });
 });
 
+// Choosing Not set on a paragraph stores null, never an empty text: the download gate then sees no basis, the card
+// shows the gap, and the draft opens again.
+describe('MatterWorkspace: the basis can be cleared back to not set', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+  });
+
+  it('stores null when the affidavit paragraph basis is set to Not set', async () => {
+    const affidavit = {
+      sectionId: 'affidavit' as const, status: 'approved' as const, currentRev: 1, staleBecause: null,
+      revisions: [{ rev: 1, createdAt: NOW, instruction: null, model: null, promptVersion: null,
+        paragraphs: [{ id: 'a1', text: 'I am the petitioner.', factIds: [], basis: 'records' as const }] }],
+    };
+    const { store, rows } = fakeStore([record({ id: 'd1' }, matter({ sections: { affidavit } }))]);
+    mount({ store });
+    await tick(20);
+    fireEvent.click(screen.getByRole('tab', { name: 'Sections' }));
+    await tick(20);
+    const card = within(screen.getByRole('region', { name: 'Affidavit' }));
+    fireEvent.change(card.getByRole('combobox', { name: 'Basis' }), { target: { value: '' } });
+    await tick(2000);
+    expect(bodyOf(rows)?.sections.affidavit?.revisions[0]?.paragraphs[0]?.basis).toBeNull();
+  });
+});
+
 // Finding 5: a fact removed (or changed) must mark every section whose paragraphs in force rest on it, or an
 // approved section is left approved on text that no longer has its fact behind it.
 describe('MatterWorkspace: a fact removed or changed marks the sections that rest on it (finding 5)', () => {

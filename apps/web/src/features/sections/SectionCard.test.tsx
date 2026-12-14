@@ -94,6 +94,14 @@ describe('SectionCard', () => {
     expect(p.onSetBasis).toHaveBeenCalledWith('affidavit', 'a1', 'records');
   });
 
+  it('clears the basis to null when Not set is chosen', async () => {
+    const set = { ...affidavit, revisions: [{ ...affidavit.revisions[0]!,
+      paragraphs: [{ id: 'a1', text: 'I am the petitioner.', factIds: [], basis: 'records' as const }] }] };
+    const p = setup({ sections: { grounds, affidavit: set } });
+    await userEvent.selectOptions(card('Affidavit').getByRole('combobox', { name: 'Basis' }), 'Not set');
+    expect(p.onSetBasis).toHaveBeenCalledWith('affidavit', 'a1', null);
+  });
+
   it('asks for a basis on the facts, says why, and sets every open one at once', async () => {
     const facts = { ...grounds, sectionId: 'facts' as const, currentRev: 1, revisions: [{ ...rev(1, 'One.'),
       paragraphs: [{ id: 'f1', text: 'One.', factIds: ['x'], basis: null }, { id: 'f2', text: 'Two.', factIds: ['x'], basis: null }] }] };

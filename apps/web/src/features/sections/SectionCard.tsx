@@ -101,8 +101,8 @@ export interface SectionCardProps {
   onInstruction(text: string): void;
   onSelectRevision(rev: number): void;
   onApprove(): void;
-  // null: every paragraph of the section that has no basis yet.
-  onSetBasis(paragraphId: string | null, basis: Basis): void;
+  // null: every paragraph of the section that has no basis yet. A null basis clears it back to not set.
+  onSetBasis(paragraphId: string | null, basis: Basis | null): void;
   // False: the matter holds no confirmed fact, so a section that needs one cannot be drafted yet. Absent: the
   // screen is used without that knowledge and every card reads as before.
   hasConfirmedFact?: boolean;
@@ -245,7 +245,8 @@ export const SectionCard = ({
                           id={`${fieldId}-basis-${paragraph.id}`}
                           style={controlStyle}
                           value={paragraph.basis ?? ''}
-                          onChange={(event) => onSetBasis(paragraph.id, event.target.value as Basis)}
+                          onChange={(event) => onSetBasis(paragraph.id,
+                            event.target.value === '' ? null : event.target.value as Basis)}
                         >
                           <option value="">{t('sections.basis_not_set')}</option>
                           {basisOptions.map((option) => (
