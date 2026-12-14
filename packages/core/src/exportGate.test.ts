@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { exportGate } from './exportGate'
+import { ALL_DEFINITIONS } from './doctypes'
+import { sectionAsksBasis } from './buildDocument'
 import { printedTexts } from './printedTexts'
 import { messageFor } from './messages'
 import { stripUnlisted } from './citations'
@@ -122,17 +124,25 @@ describe('exportGate', () => {
     }
   })
 
-  it('blocks the stay file when its printed affidavit reads a section with no basis and names it', () => {
-    const g = exportGate(input({ documentId: 'stay', matter: matter({
+  it('does not stop the stay file for its application, whose card asks for no basis, but does for its affidavit', () => {
+    const stay = (basis: 'records' | null) => exportGate(input({ documentId: 'stay', matter: matter({
       stay_application: section('stay_application', [para('s-1', null)]),
-      stay_affidavit: section('stay_affidavit', [para('sa-1', 'records')]),
+      stay_affidavit: section('stay_affidavit', [para('sa-1', basis)]),
     }) }))
-    expect(g.canExport).toBe(false)
-    expect(item(g, 'sworn_basis')?.status).toBe('block')
-    expect(item(g, 'sworn_basis')?.detail).toEqual(['stay_application'])
-    expect(g.blockedBy).toEqual(['sworn_basis'])
+    expect(item(stay('records'), 'sworn_basis')?.status).toBe('pass')
+    expect(item(stay(null), 'sworn_basis')?.detail).toEqual(['sa-1'])
   })
 
+  it('never names a section the advocate has no place to put right, for any document type', () => {
+    for (const definition of ALL_DEFINITIONS) {
+      const filled = Object.fromEntries(definition.sections.map((one) => [one.key, section(one.key, [para(`p-${one.key}`, null)])]))
+      const detail = item(exportGate(input({ documentId: definition.id, matter: matter(filled) })), 'sworn_basis')?.detail ?? []
+      for (const named of detail) {
+        const key = named.startsWith('p-') ? named.slice(2) : named
+        if (definition.sections.some((one) => one.key === key)) expect([definition.id, key, sectionAsksBasis(definition.id, key)]).toEqual([definition.id, key, true])
+      }
+    }
+  })
   it('a pending import blocks', () => {
     const g = exportGate(input({ importPending: true }))
     expect(item(g, 'import_pending')?.status).toBe('block')

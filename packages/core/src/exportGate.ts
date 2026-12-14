@@ -12,7 +12,8 @@ import { paragraphLabels } from './paragraphLabels';
 import { findPrintedTokens } from './masking';
 import { leftoverPlaceholders } from './exportRefs';
 import type { PlaceholderKind } from './exportRefs';
-import { definitionFor, printedVerification, printsListOfDates, requiredSectionsFor, sectionHasText } from './buildDocument';
+import { definitionFor, printedVerification, printsListOfDates, requiredSectionsFor, sectionAsksBasis,
+  sectionHasText } from './buildDocument';
 import { DETAIL_LABELS, PRINTED_ROLES, asRead, holdsPlaceholder, holdsWrittenDate, printedTexts, readings,
   unconfirmedChronology } from './printedTexts';
 import type { PrintedText } from './printedTexts';
@@ -39,27 +40,19 @@ function swornWithoutBasis(m: MatterBodyV1, document: DocumentId): string[] {
   return ids;
 }
 
-// The sections a printed verification reads into itself. When the verification will print, every paragraph now
-// shown in one of those sections needs a basis as well, and the item names the section. A petition that prints no
-// verification gets no block from this rule. The stay file has no verification section of its own; its affidavit is
-// the sworn closing text, and the sections it reads are checked in the same way.
+// The sections a printed verification reads into itself: every paragraph now shown in one of them needs a basis as
+// well, and the item names the section. A file that prints no verification gets no block from this rule. Only a section
+// whose card asks for the basis counts (sectionAsksBasis), so nothing can stop a download that the advocate has no place
+// to put right. That leaves out the application a stay affidavit is sworn on: its card asks for no basis.
 function contextWithoutBasis(m: MatterBodyV1, document: DocumentId): string[] {
   const definition = definitionFor(document);
-  if (definition === null) return [];
-  const trigger = printedVerification(m, document)
-    ?? (document === 'stay' && sectionHasText(m, 'stay_affidavit') ? 'stay_affidavit' : null);
-  if (trigger === null) return [];
-  const context = definition.sections.find((section) => section.key === trigger)?.contextFrom ?? [];
+  const verification = printedVerification(m, document);
+  if (definition === null || verification === null) return [];
   const sworn = new Set<SectionId>(SWORN_SECTIONS);
   for (const section of definition.sections) if (section.sworn) sworn.add(section.key);
-  const out: string[] = [];
-  for (const key of context) {
-    if (sworn.has(key)) continue;
-    const current = revisionInForce(m.sections[key]);
-    if (current === null) continue;
-    if (current.paragraphs.some((paragraph) => paragraph.basis === null) && !out.includes(key)) out.push(key);
-  }
-  return out;
+  const context = definition.sections.find((section) => section.key === verification)?.contextFrom ?? [];
+  return [...new Set(context)].filter((key) => !sworn.has(key) && sectionAsksBasis(document, key)
+    && (revisionInForce(m.sections[key])?.paragraphs.some((paragraph) => paragraph.basis === null) ?? false));
 }
 
 // Every draft whose pointer names no stored revision, whichever document it belongs to: the screen, the checks and
