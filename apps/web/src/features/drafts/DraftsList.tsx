@@ -63,6 +63,16 @@ const titleButtonStyle: CSSProperties = {
 };
 
 const dueBadgeStyle: CSSProperties = { fontSize: 13, color: '#a33' };
+const typeBadgeStyle: CSSProperties = { fontSize: 12, color: '#555', marginLeft: 8 };
+
+// The short label of a draft's document type. A draft made before document types existed is a petition. A type this
+// build does not know has no short label and the row shows none.
+const docTypeShort = (docType: string | undefined, t: T): string | null => {
+  const stored = typeof docType === 'string' ? docType.trim() : '';
+  const key = `doctype.short.${stored === '' ? 'petition' : stored}`;
+  const word = t(key);
+  return word === key ? null : word;
+};
 
 // Compares two YYYY-MM-DD dates as UTC midnights, so the result does not depend on the
 // browser's time zone.
@@ -99,6 +109,9 @@ const DraftRow = ({
         <button type="button" style={titleButtonStyle} onClick={() => onOpen(draft.id)}>
           {draft.title}
         </button>
+        {docTypeShort(draft.docType, t) === null ? null : (
+          <span style={typeBadgeStyle}>{docTypeShort(draft.docType, t)}</span>
+        )}
         {draft.status === 'archived' ? (
           <span style={{ fontSize: 13, color: '#666' }}> {t('status.archived')}</span>
         ) : null}
