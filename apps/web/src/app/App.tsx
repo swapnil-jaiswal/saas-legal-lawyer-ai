@@ -527,14 +527,17 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // one start for each online event, and nothing while the screen says nothing of the kind.
   const serviceUnreachable = ready && (authError !== null
     || (session === null && oneSignIn !== null && oneSignIn.notice() === 'unavailable'));
+  // The listener is there from the start and reads the newest answer, so a connection that returns in the same moment as
+  // the screen says so is not missed.
+  const serviceUnreachableRef = useRef(serviceUnreachable);
+  serviceUnreachableRef.current = serviceUnreachable;
   useEffect(() => {
-    if (!serviceUnreachable) return undefined;
     const onOnline = (): void => {
-      initAgain();
+      if (serviceUnreachableRef.current) initAgain();
     };
     window.addEventListener('online', onOnline);
     return () => window.removeEventListener('online', onOnline);
-  }, [serviceUnreachable, initAgain]);
+  }, [initAgain]);
 
   // Another account never sees the numbers or the notices of the one before it.
   const sessionSub = session?.sub ?? null;
