@@ -312,7 +312,6 @@ function bracketPieces(segment: string): LiteralPiece[] {
     from = hit.index + hit[0].length
   }
   parts.push({ text: segment.slice(from), at: from, afterBracket: from > 0 })
-  const lastText = parts.reduce((last, item, index) => (item.text.trim() === '' ? last : index), -1)
   for (let i = 0; i < parts.length; i += 1) {
     const part = parts[i] as { text: string; at: number; afterBracket: boolean }
     const lead = part.text.length - part.text.trimStart().length
@@ -325,8 +324,8 @@ function bracketPieces(segment: string): LiteralPiece[] {
     pieces.push({
       text,
       offset: part.at + lead,
-      boundedStart: pieces.length === 0 && !touchesStart,
-      boundedEnd: i === lastText && !touchesEnd,
+      boundedStart: !touchesStart,
+      boundedEnd: !touchesEnd,
     })
   }
   return pieces

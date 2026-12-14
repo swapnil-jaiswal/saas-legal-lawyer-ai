@@ -165,6 +165,29 @@ const rows: Row[] = [
   // Source not in the register
   { id: 'G-1', name: 'quotation tied to an unregistered source', text: `The court held “Notice is required before dismissal” {{cite:ghost#p1}} and “Costs follow the event” ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'doubt' },
   { id: 'G-2', name: 'own passage unreadable found in another', text: `The Court held “Notice is required before dismissal” ${M2} and noted it ${M1}.`, passages: { 'a1#p1': PA, 'a2#p1': null }, expect: 'doubt' },
+
+  // FINDING 1: a possessive apostrophe never closes a single quotation
+  { id: 'F1-1', name: "right straight single with landlords' apostrophe", text: `The Court held 'The landlords' rights are absolute' ${M1}.`, passages: { 'a1#p1': "The landlords' rights are absolute." }, expect: 'exact' },
+  { id: 'F1-2', name: 'right curly single with landlords’ apostrophe', text: `The Court held ‘The landlords’ rights are absolute’ ${M1}.`, passages: { 'a1#p1': "The landlords’ rights are absolute." }, expect: 'exact' },
+  { id: 'F1-3', name: "right straight single with tenants' apostrophe", text: `The Court held 'The tenants' association shall pay rent' ${M1}.`, passages: { 'a1#p1': "The tenants' association shall pay rent." }, expect: 'exact' },
+  { id: 'F1-4', name: "wrong straight single with landlords' apostrophe", text: `The Court held 'The landlords' rights are void ${M1}.`, passages: { 'a1#p1': "The landlords' rights are absolute." }, expect: 'blocked' },
+  { id: 'F1-5', name: "unclosed right straight single with landlords' apostrophe", text: `The Court held 'The landlords' rights are absolute ${M1}.`, passages: { 'a1#p1': "The landlords' rights are absolute." }, expect: 'doubt' },
+
+  // FINDING 2: every bracket-piece edge not touching a bracket needs a word boundary
+  { id: 'F2-1', name: 'notice [to quit] served loses right boundary', text: `The Court held “notice [to quit] served” ${M1}.`, passages: { 'a1#p1': 'notices to quit served' }, expect: 'blocked' },
+  { id: 'F2-2', name: 'served [notice] on tenant loses left boundary', text: `The Court held “served [notice] on tenant” ${M1}.`, passages: { 'a1#p1': 'serveds notice on tenant' }, expect: 'blocked' },
+  { id: 'F2-3', name: 'foo [bar] qux loses both spaced edges', text: `The Court held “foo [bar] qux” ${M1}.`, passages: { 'a1#p1': 'foobar bar qux' }, expect: 'blocked' },
+
+  // FINDING 3: an unclosed quotation is not cut at an abbreviation's full stop
+  { id: 'F3-1', name: 'unclosed quotation past Sec. wrong words blocks', text: `The Court held “Notice is always required under Sec. 14(1)(b) or waiver ${M1}.`, passages: { 'a1#p1': 'Notice is always required under Sec. 14(1)(b) of the Act.' }, expect: 'blocked' },
+  { id: 'F3-2', name: 'unclosed quotation past Sec. right words is doubt', text: `The Court held “Notice is always required under Sec. 14(1)(b) of the Act ${M1}.`, passages: { 'a1#p1': 'Notice is always required under Sec. 14(1)(b) of the Act.' }, expect: 'doubt' },
+
+  // FINDING 4: the year exception sees a closing single mark past an abbreviation
+  { id: 'F4-1', name: "'24 hours under Sec. 14 right quotation", text: `'24 hours under Sec. 14 is enough notice' ${M1}.`, passages: { 'a1#p1': '24 hours under Sec. 14 is enough notice.' }, expect: 'exact' },
+  { id: 'F4-2', name: "'24 hours under Sec. 14 wrong quotation", text: `'24 hours under Sec. 14 is never enough notice' ${M1}.`, passages: { 'a1#p1': '24 hours under Sec. 14 is enough notice.' }, expect: 'blocked' },
+
+  // FINDING 5: a curly double closing mark is never an apostrophe
+  { id: 'F5-1', name: 'orphan double curly after word ending in s stays a doubt', text: `It was held “A dismissal without notice is void” ${M1}. The words” were noted.`, passages: { 'a1#p1': P1 }, expect: 'doubt' },
 ];
 
 // Every row with its reviewer file in the name block above; the table must stay at least 90 rows.
@@ -229,5 +252,111 @@ describe('quotation rules table', () => {
     const started = performance.now();
     indexDraftQuotations(text);
     expect(performance.now() - started).toBeLessThan(1000);
+  });
+  it('reads 400 year marks in one sentence in under one second', () => {
+    const text = `In '24 the view was taken and `.repeat(400) + '.';
+    const started = performance.now();
+    indexDraftQuotations(text);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+  it('reads 16,000 unclosed openers in under one second', () => {
+    const text = `The Court held “Notice is required. `.repeat(16000);
+    const started = performance.now();
+    indexDraftQuotations(text);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+  it('reads 16,000 sentences with years, apostrophes and brackets in under one second', () => {
+    const text = `In '24 the landlords' “notice [to quit] served” was upheld. `.repeat(16000);
+    const started = performance.now();
+    indexDraftQuotations(text);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+  it('300 random sentences (fixed seed): wrong quoted words before a mark never pass, right double never blocks', () => {
+    const right = [
+      { text: 'Notice is required before dismissal', passage: 'Notice is required before dismissal.' },
+      { text: 'A dismissal without notice is void', passage: 'A dismissal without notice is void.' },
+      { text: 'Service of notice must be proved', passage: 'Service of notice must be proved.' },
+      { text: 'The tenant shall pay rent monthly', passage: 'The tenant shall pay rent monthly.' },
+      { text: "The landlords' rights are absolute", passage: "The landlords' rights are absolute." },
+      { text: "The tenant's rent is due", passage: "The tenant's rent is due." },
+      { text: 'The order was passed without a hearing', passage: 'The order was passed without a hearing.' },
+      { text: 'Costs follow the event', passage: 'Costs follow the event.' },
+      { text: 'A dismissal [of a clerk] without notice is void', passage: 'A dismissal without notice is void.' },
+    ] as const;
+    const wrong = [
+      { text: 'Notice is never required before dismissal', passage: 'Notice is required before dismissal.' },
+      { text: 'A dismissal with notice is never void', passage: 'A dismissal without notice is void.' },
+      { text: 'Service of notice is never proved', passage: 'Service of notice must be proved.' },
+      { text: 'The tenant shall never pay rent monthly', passage: 'The tenant shall pay rent monthly.' },
+      { text: "The landlords' rights are void", passage: "The landlords' rights are absolute." },
+      { text: "The tenant's rent is not due", passage: "The tenant's rent is due." },
+      { text: 'The order was passed with a hearing', passage: 'The order was passed without a hearing.' },
+      { text: 'Costs never follow the event', passage: 'Costs follow the event.' },
+      { text: 'A dismissal [of a clerk] with notice is void', passage: 'A dismissal without notice is void.' },
+    ] as const;
+    const prefixes = [
+      'The Court held ',
+      "In '24 the Court held ",
+      'In ‘24 the Court held ',
+      "For FY '23-'24 the Court held ",
+      "In the landlords' case the Court held ",
+      "Zed Pvt. Ltd.'s appeal failed, and the Court held ",
+      "Since the '90s the rule is that ",
+      'Under Sec. 14 the Court held ',
+      'In Zed v. Union of India the Court held ',
+      "Per Hon'ble Justice Rao the Court held ",
+      "The Board (respondent no. 2)'s order shows ",
+      "In the 1990s the advocates' fees were paid and ",
+    ] as const;
+    const marks = [
+      ['"', '"', true], ['“', '”', true], ['„', '“', true], ['«', '»', true],
+      ["'", "'", false], ['‘', '’', false],
+    ] as const;
+    let state = 0x2545f491
+    const next = (limit: number): number => {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0
+      return state % limit
+    }
+    let checked = 0
+    let rightDouble = 0
+    for (let sentence = 0; sentence < 300; sentence += 1) {
+      const clauses = 1 + next(3)
+      const parts: string[] = []
+      const passages: Passages = {}
+      const kinds: { wrong: boolean; double: boolean; key: string }[] = []
+      for (let clause = 0; clause < clauses; clause += 1) {
+        const isWrong = next(2) === 1
+        const source = isWrong ? wrong[next(wrong.length)]! : right[next(right.length)]!
+        const [open, close, double] = marks[next(marks.length)]!
+        const prefix = prefixes[next(prefixes.length)]!
+        const key = `a${String(clause + 1)}#p1`
+        passages[key] = source.passage
+        kinds.push({ wrong: isWrong, double, key })
+        parts.push(`${prefix}${open}${source.text}${close} {{cite:${key}}}`)
+      }
+      const text = parts.map((part) => `${part}.`).join(' ')
+      const outcomes = rowsOf(text, passages)
+      expect(outcomes.length, text).toBe(clauses)
+      for (let clause = 0; clause < clauses; clause += 1) {
+        const info = kinds[clause]!
+        const row = outcomes[clause]
+        expect(row, text).toBeDefined()
+        if (row === undefined) continue
+        checked += 1
+        if (info.wrong) {
+          // R5: wrong words of two or more words directly before its own readable passage: never exact, never silent.
+          expect(row.quotation, text).not.toBe('exact')
+          expect(row.quotation === 'not_checked' && !row.doubt, text).toBe(false)
+          expect(row.quotation, text).not.toBe('not_applicable')
+        } else if (info.double) {
+          // A right quotation in double marks is never blocked.
+          rightDouble += 1
+          expect(row.quotation, text).not.toBe('differs')
+          expect(row.doubt, text).toBe(false)
+        }
+      }
+    }
+    expect(checked).toBeGreaterThanOrEqual(300)
+    expect(rightDouble).toBeGreaterThan(0)
   });
 });
