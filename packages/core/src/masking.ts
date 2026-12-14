@@ -16,7 +16,7 @@ const WORD_EDGE = '[\\p{L}\\p{M}\\p{N}]';
 const WORD_START = /^[\p{L}\p{M}\p{N}]/u;
 const WORD_END = /[\p{L}\p{M}\p{N}]$/u;
 // A mark belongs to the word it follows, here too: a decomposed word is one word.
-const LETTER_WORD = /[\p{L}][\p{L}\p{M}'’.-]*/gu;
+const LETTER_WORD = /[\p{L}][\p{L}\p{M}'’./-]*/gu;
 // Zero-width characters that may sit inside a word: a conjunct joiner in Devanagari (ZWJ, ZWNJ), a word joiner
 // (U+2060) and a soft hyphen. They are ignored when comparing and never removed from the advocate's text.
 const JOINER = /[\u200c-\u200d\u2060\u00ad]/gu;
@@ -250,8 +250,11 @@ const digitPattern = (digits: string): string =>
 const numericPattern = (digits: string): string => {
   const phone = /^(?:0091|91|0)?(\d{10})$/u.exec(digits)?.[1];
   const body = phone === undefined ? digitPattern(digits)
-    : `(?:(?:\\+?${digitPattern('91')}|${digitPattern('0')})${NUMERIC_GAP})?${digitPattern(phone)}`;
-  return `(?<![\\p{Nd}])${body}(?![\\p{Nd}])`;
+    : `(?:(?:(?:\\+|00)?${digitPattern('91')}|${digitPattern('0')})${NUMERIC_GAP})?${digitPattern(phone)}`;
+  // A landline behind 0 and an area code that begins with 1 to 5: its local number is the last eight digits, and it
+  // stands without the area code too (a hidden landline with its area code also catches the local number alone).
+  const local = phone !== undefined && /^0[1-5]\d{9}$/u.test(digits) ? `|(?:${digitPattern(digits.slice(-8))})` : '';
+  return `(?<![\\p{Nd}])(?:${body}${local})(?![\\p{Nd}])`;
 };
 /** True for a telephone, Aadhaar or account number: ten digits or more and no letter. A date or a sum is shorter. */
 export const isLongNumber = (text: string): boolean =>
@@ -1105,10 +1108,10 @@ export function findPrintedTokens(text: string): string[] {
 export interface MaskPreview { masked: string; spans: { start: number; end: number; token: string }[]; unmaskedHits: string[]; warnings: ('phone' | 'aadhaar_like')[] } // spans index into masked
 
 // A number that looks like a phone or an Aadhaar is only reported, never redacted, and the number itself is not repeated.
-const AADHAAR_LIKE = /(?<![\p{L}\d+])\d{4}[ -]?\d{4}[ -]?\d{4}(?!\d)/u;
+const AADHAAR_LIKE = /(?<![\p{L}\d+])\d{4}[ ./\n-]?\d{4}[ ./\n-]?\d{4}(?!\d)/u;
 const COUNTRY = '(?:(?:\\+|00)?91[ .-]{0,3})?';
 const PHONE_LIKE = new RegExp([
-  `(?<!\\d)${COUNTRY}\\(?0?\\)?[ -]?[6-9](?:[ -]?\\d){9}(?!\\d)`,             // a mobile number, however it is grouped
+  `(?<!\\d)${COUNTRY}\\(?0?\\)?[ -]?(?:\\(?[6-9](?:[ .\\n-]?\\d){4}\\)?[ .\\n-]?\\d(?:[ .\\n-]?\\d){4}|[6-9]\\d{0,4}(?:/\\d{1,5}){2,6}|[6-9]\\d{4}/\\d{5})(?!\\d)`,  // a mobile number, however it is grouped
   `(?<!\\d)${COUNTRY}0?[6-9]\\d{4}[ ./-]{1,3}\\d{5}(?!\\d)`,                          // 5 and 5, with any mark between
   `(?<!\\d)${COUNTRY}0?[6-9]\\d{2}[ .-]{1,3}\\d{3}[ .-]{1,3}\\d{4}(?!\\d)`,           // 3, 3 and 4
   `(?<!\\d)${COUNTRY}0?[6-9]\\d{3}[ .-]{1,3}\\d{3}[ .-]{1,3}\\d{3}(?!\\d)`,           // 4, 3 and 3
@@ -1202,6 +1205,15 @@ export const isCommonWord = (word: string): boolean => {
   return NOT_A_NAME.has(key) || MONTHS.has(key) || JOB_TITLES.has(key);
 };
 
+// A word with a full stop that ends a sentence rather than abbreviation or initials: the name stops there and the stop
+// is no part of it. "M/s.", "Co.", "Pvt.", "Ltd." and initials such as "K." or "U.P." stay whole.
+const NAME_ABBREVIATION = new Set(['m/s', 'co', 'pvt', 'ltd', 'llp', 'inc', 'no', 'nos', 'mr', 'mrs', 'ms', 'dr', 'sh',
+  'sri', 'smt', 'prof', 'sr', 'jr']);
+const INITIAL_WORD = /^\p{Lu}\.$/u;
+const INITIALS_WORD = /^\p{Lu}(?:\.\p{Lu})*\.$/u;
+const endsSentence = (word: string, base: string): boolean =>
+  word.endsWith('.') && !INITIALS_WORD.test(word) && !NAME_ABBREVIATION.has(base);
+
 // local heuristic; output never leaves the browser
 export function suggestNames(text: string): string[];
 export function suggestNames(text: string): string[] {
@@ -1233,20 +1245,28 @@ export function suggestNames(text: string): string[] {
     const word = match[0];
     const at = match.index ?? 0;
     const base = baseWord(word);
-    const eligible = /^\p{Lu}/u.test(word) && base.length >= 2 && !NOT_A_NAME.has(base);
+    const eligible = /^\p{Lu}/u.test(word) && (base.length >= 2 || INITIAL_WORD.test(word)) && !NOT_A_NAME.has(base);
     if (!eligible) {
       flush();
       continue;
     }
+    const gap = text.slice(runEnd, at);
+    const joined = /^\s+$/u.test(gap) || (run.length > 0 && /^\s+&\s+$/u.test(gap));
     if (run.length === 0) {
       run = [{ word, at }];
-    } else if (!/^\s+$/u.test(text.slice(runEnd, at))) {
+    } else if (!joined) {
       flush();
       run = [{ word, at }];
     } else {
-      run.push({ word, at });
+      run.push({ word: /^\s+&\s+$/u.test(gap) ? `& ${word}` : word, at });
     }
     runEnd = at + word.length;
+    if (endsSentence(word, base)) {
+      const last = run[run.length - 1];
+      if (last !== undefined) last.word = last.word.replace(/\.$/u, '');
+      flush();
+      continue;
+    }
     if (run.length > 4) flush();
   }
   flush();
