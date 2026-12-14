@@ -53,6 +53,7 @@ interface StoredRequest {
   drive: boolean;
   asked: RedirectKind;
   startedAt: number;
+  mark?: string;
 }
 
 const toBase64Url = (bytes: Uint8Array): string => {
@@ -92,12 +93,14 @@ const parseStored = (raw: string | null): StoredRequest | null => {
   if (!isRedirectKind(value['asked'])) return null;
   const startedAt = value['startedAt'];
   if (typeof startedAt !== 'number' || !Number.isFinite(startedAt)) return null;
+  const mark = value['mark'];
   return {
     state: value['state'],
     verifier: value['verifier'],
     drive: value['drive'],
     asked: value['asked'],
     startedAt,
+    ...(typeof mark === 'string' && mark !== '' ? { mark } : {}),
   };
 };
 
@@ -129,6 +132,7 @@ export const createOauthRedirect: CreateOauthRedirect = ({
       drive: request.drive,
       asked: request.kind,
       startedAt: nowMs(),
+      ...(typeof request.mark === 'string' && request.mark !== '' ? { mark: request.mark } : {}),
     };
     // Storage first, and read back: a storage that refuses or silently drops the value blocks the start,
     // before the page is left with nothing stored.
@@ -202,7 +206,14 @@ export const createOauthRedirect: CreateOauthRedirect = ({
 
     const code = params.get('code');
     if (code === null || code === '') return { kind: 'mismatch' };
-    return { kind: 'code', code, codeVerifier: stored.verifier, drive: stored.drive, asked: stored.asked };
+    return {
+      kind: 'code',
+      code,
+      codeVerifier: stored.verifier,
+      drive: stored.drive,
+      asked: stored.asked,
+      ...(stored.mark !== undefined ? { mark: stored.mark } : {}),
+    };
   };
 
   return { start, finish };

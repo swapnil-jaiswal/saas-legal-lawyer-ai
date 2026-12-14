@@ -878,7 +878,9 @@ describe('oneSignIn: begin', () => {
     expect(h.client.signOut).toHaveBeenCalledWith({ sub: 'sub-0001', renewKey: RENEW_KEY });
     h.redirect.start.mockClear();
     h.one.begin({ drive: true });
-    expect(h.redirect.start).toHaveBeenCalledWith({ drive: true, kind: 'choose' });
+    const mark = h.storageMap.get('arzi.signout');
+    expect(typeof mark).toBe('string');
+    expect(h.redirect.start).toHaveBeenCalledWith({ drive: true, kind: 'choose', mark });
     expect(h.redirect.start.mock.calls[0]?.[0] ?? {}).not.toHaveProperty('accountHint');
   });
 
@@ -1584,7 +1586,7 @@ describe('oneSignIn: disconnectDrive', () => {
     await expect(h.one.driveTokens().getAccessToken()).rejects.toThrow();
   });
 
-  it('drops a return that finds choose written since it began, and signs its new session out at the relay', async () => {
+  it('drops a return that meets a sign-out done since it began, and signs its new session out at the relay', async () => {
     let resolveCode: (v: AuthResult<AuthCodeAnswer>) => void = () => undefined;
     const h = makeHarness({
       finish: codeReturn(),
@@ -1592,7 +1594,9 @@ describe('oneSignIn: disconnectDrive', () => {
     });
     const init = h.one.init('client-1');
     await h.flush();
+    // a sign-out in another tab writes choose and a new mark
     h.storageMap.set('arzi.signin', JSON.stringify({ choose: true }));
+    h.storageMap.set('arzi.signout', 'new-mark-0001');
     resolveCode(h.codeAnswer());
     await init;
     expect(h.one.current()).toBeNull();
@@ -1659,5 +1663,140 @@ describe('oneSignIn: disconnectDrive', () => {
     expect(renewedToken).not.toBe(oldToken);
     expect(h.client.disconnect).toHaveBeenCalledWith(renewedToken, 'fake-drive-2');
     expect(h.one.current()?.idToken).toBe(renewedToken);
+  });
+});
+
+describe('oneSignIn: the sign-out mark and a failed code exchange', () => {
+  it('writes a new random mark on every sign-out and no sign-in changes it', async () => {
+    const h = await signedInHarness();
+    expect(h.storageMap.get('arzi.signout')).toBeUndefined();
+    h.one.signOut();
+    const first = h.storageMap.get('arzi.signout');
+    expect(typeof first).toBe('string');
+    expect((first ?? '').length).toBeGreaterThanOrEqual(16);
+    // a sign-in leaves the mark alone
+    const ret: RedirectReturn = {
+      kind: 'code',
+      code: 'fake-code-1',
+      codeVerifier: 'fake-verifier-1',
+      drive: true,
+      asked: 'normal',
+      mark: 'kept-mark-0001',
+    };
+    const again = makeHarness({
+      finish: ret,
+      initialStorage: { 'arzi.signout': 'kept-mark-0001' },
+    });
+    again.client.code.mockResolvedValue(again.codeAnswer());
+    await again.one.init('client-1');
+    expect(again.one.current()?.sub).toBe('sub-0001');
+    expect(again.storageMap.get('arzi.signout')).toBe('kept-mark-0001');
+
+    h.one.signOut();
+    expect(h.storageMap.get('arzi.signout')).not.toBe(first);
+  });
+
+  for (const asked of ['normal', 'choose', 'silent', 'consent'] as const) {
+    it(`drops a ${asked} return whose mark differs from the present one and signs its new session out`, async () => {
+      const d = deferred<AuthResult<AuthCodeAnswer>>();
+      const ret: RedirectReturn = {
+        kind: 'code',
+        code: 'fake-code-1',
+        codeVerifier: 'fake-verifier-1',
+        drive: true,
+        asked,
+        mark: 'mark-left-with',
+      };
+      const h = makeHarness({ finish: ret, code: () => d.promise });
+      const p = h.one.init('client-1');
+      await h.flush();
+      h.storageMap.set('arzi.signout', 'mark-now');
+      d.resolve(h.codeAnswer());
+      await p;
+      expect(h.one.current()).toBeNull();
+      expect(h.client.signOut).toHaveBeenCalledWith({ sub: 'sub-0001', renewKey: RENEW_KEY });
+      expect(h.storageMap.get('arzi.signout')).toBe('mark-now');
+    });
+  }
+
+  it('keeps a return whose mark equals the present one', async () => {
+    const ret: RedirectReturn = {
+      kind: 'code',
+      code: 'fake-code-1',
+      codeVerifier: 'fake-verifier-1',
+      drive: true,
+      asked: 'normal',
+      mark: 'same-mark-0001',
+    };
+    const h = makeHarness({ finish: ret, initialStorage: { 'arzi.signout': 'same-mark-0001' } });
+    h.client.code.mockResolvedValue(h.codeAnswer());
+    await h.one.init('client-1');
+    expect(h.one.current()?.sub).toBe('sub-0001');
+    expect(h.client.signOut).not.toHaveBeenCalled();
+  });
+
+  it('no mark on both sides is no difference when storage refuses', async () => {
+    const h = makeHarness({ finish: codeReturn() });
+    h.storage.getItem.mockImplementation(() => {
+      throw new DOMException('denied', 'SecurityError');
+    });
+    h.client.code.mockResolvedValue(h.codeAnswer());
+    await h.one.init('client-1');
+    expect(h.one.current()?.sub).toBe('sub-0001');
+  });
+
+  it('a wake that finds another mark signs this tab out with its own key', async () => {
+    const h = await signedInHarness();
+    h.storageMap.set('arzi.signout', 'another-mark-0001');
+    h.wake();
+    await h.flush();
+    expect(h.one.current()).toBeNull();
+    expect(h.client.signOut).toHaveBeenCalledWith({ sub: 'sub-0001', renewKey: RENEW_KEY });
+    expect(h.storageMap.get('arzi.signout')).toBe('another-mark-0001');
+  });
+
+  it('a sign-in request carries the present mark', async () => {
+    const h = makeHarness({ initialStorage: { 'arzi.signout': 'present-mark-0001' } });
+    await h.one.init('client-1');
+    h.one.begin({ drive: true });
+    expect(h.redirect.start).toHaveBeenCalledWith(
+      expect.objectContaining({ drive: true, kind: 'normal', mark: 'present-mark-0001' }),
+    );
+  });
+
+  it('after /code answers unavailable the next init asks /config again and sends no code twice', async () => {
+    const h = makeHarness({ finish: codeReturn() });
+    h.client.code.mockResolvedValue({ ok: false, reason: 'unavailable' });
+    await h.one.init('client-1');
+    expect(h.client.oneSignIn).toHaveBeenCalledTimes(1);
+    expect(h.client.code).toHaveBeenCalledTimes(1);
+    expect(h.one.notice()).toBe('unavailable');
+    h.setFinish({ kind: 'none' });
+    await h.one.init('client-1');
+    expect(h.client.oneSignIn).toHaveBeenCalledTimes(2);
+    expect(h.client.code).toHaveBeenCalledTimes(1);
+    expect(h.one.notice()).toBeNull();
+  });
+
+  it('after /code answers changed the next init asks /config and a clear false brings the older button', async () => {
+    const h = makeHarness({ finish: codeReturn() });
+    h.client.code.mockResolvedValue({ ok: false, reason: 'changed' });
+    await h.one.init('client-1');
+    expect(h.one.mode()).toBe('redirect');
+    h.setFinish({ kind: 'none' });
+    h.client.oneSignIn.mockResolvedValueOnce(false);
+    await h.one.init('client-1');
+    expect(h.client.oneSignIn).toHaveBeenCalledTimes(2);
+    expect(h.client.code).toHaveBeenCalledTimes(1);
+    expect(h.one.mode()).toBe('button');
+    expect(h.older.init).toHaveBeenCalledWith('client-1');
+  });
+
+  it('a successful init is not run again by a later init call', async () => {
+    const h = await signedInHarness();
+    expect(h.client.oneSignIn).toHaveBeenCalledTimes(1);
+    await h.one.init('client-1');
+    expect(h.client.oneSignIn).toHaveBeenCalledTimes(1);
+    expect(h.client.code).toHaveBeenCalledTimes(1);
   });
 });

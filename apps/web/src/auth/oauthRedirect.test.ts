@@ -445,4 +445,24 @@ describe('createOauthRedirect finish', () => {
     expect(old.redirect.finish()).toEqual({ kind: 'none' });
     expect(old.entry()).toBeNull();
   });
+
+  it('keeps the sign-out mark with the stored request and returns it with the code, never in the address', async () => {
+    const t = setup();
+    await t.redirect.start({ drive: true, kind: 'normal', mark: 'mark-1' });
+    expect(startUrl(t.go).href).not.toContain('mark-1');
+    expect(JSON.parse(t.entry() as string)).toMatchObject({ mark: 'mark-1' });
+    const state = startUrl(t.go).searchParams.get('state') as string;
+    t.location.search = `?code=fake-code-1&state=${encodeURIComponent(state)}`;
+    const ret = t.redirect.finish();
+    expect(ret).toMatchObject({ kind: 'code', mark: 'mark-1' });
+  });
+
+  it('has no mark when the request carried none', async () => {
+    const t = setup();
+    const { state } = await startAndReturn(t, '?code=fake-code-1&state=STATE');
+    t.location.search = `?code=fake-code-1&state=${encodeURIComponent(state)}`;
+    const ret = t.redirect.finish();
+    expect(ret.kind).toBe('code');
+    expect(ret).not.toHaveProperty('mark');
+  });
 });

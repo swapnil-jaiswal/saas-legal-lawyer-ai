@@ -2214,3 +2214,163 @@ describe('secrets', () => {
     expect(tab.session.map.size).toBe(0);
   });
 });
+
+// ---- review round 2: the sign-out mark and a failed exchange that can be tried again -----------------------------
+
+const SIGNOUT_KEY = 'arzi.signout'; // named by the brief for docs/ONE_SIGN_IN.md
+
+describe('the sign-out mark', () => {
+  it('every sign-out writes a new random mark to arzi.signout, and no sign-in changes it', async () => {
+    const w = newWorld();
+    const { page, tab } = await signIn(w);
+    expect(w.local.map.get(SIGNOUT_KEY)).toBeUndefined();
+    page.osi.signOut();
+    await flush();
+    const first = w.local.map.get(SIGNOUT_KEY);
+    expect(typeof first).toBe('string');
+    expect((first ?? '').length).toBeGreaterThanOrEqual(16);
+
+    // the next person signs in in the same browser: the mark stays as it was
+    const next = load(w, tab, `${ORIGIN}/`);
+    await startInit(next);
+    next.osi.begin({ drive: true });
+    await flush();
+    const to = next.goes.at(-1);
+    if (!to) throw new Error('the button did not leave the page');
+    const back = load(w, tab, returnUrl(to, { code: 'fake-code-2' }));
+    await startInit(back);
+    expect(back.osi.current()?.sub).toBe(SUB);
+    expect(w.local.map.get(SIGNOUT_KEY)).toBe(first);
+
+    back.osi.signOut();
+    await flush();
+    const second = w.local.map.get(SIGNOUT_KEY);
+    expect(second).not.toBe(first);
+  });
+
+  it('a wake that finds another mark signs this tab out, with its own key, and leaves the mark alone', async () => {
+    const w = newWorld();
+    const { page } = await signIn(w);
+    const key = issuedKeys(w)[0];
+    w.local.map.set(SIGNOUT_KEY, 'another-random-mark-0001');
+    const seenAt = page.seen.length;
+    sleep(w, 10 * HOUR); // the token has ended: no renewal may run
+    await wake(page);
+    expect(w.relay.count(AUTH_RENEW_PATH)).toBe(0);
+    expect(page.osi.current()).toBeNull();
+    expect(page.osi.driveGranted()).toBe(false);
+    expect(page.seen.slice(seenAt)).toEqual([null]);
+    const calls = w.relay.calls.filter((c) => c.path === AUTH_SIGN_OUT_PATH);
+    expect(calls).toHaveLength(1);
+    expect(calls[0] ? bodyOf(calls[0]) : null).toEqual({ sub: SUB, renewKey: key });
+    expect(w.local.map.get(SIGNOUT_KEY)).toBe('another-random-mark-0001');
+    expect(signinValue(w)).toEqual({ sub: SUB, drive: true });
+  });
+
+  it('a held account-list exchange is dropped after a sign-out in another tab, and its new session signed out', async () => {
+    const w = newWorld();
+    const a = await signIn(w);
+    const tabB = newTab();
+    const { to } = await pressButton(w, tabB, { drive: true, choose: true });
+    const gate = deferred<Response>();
+    w.relay.next(AUTH_CODE_PATH, () => gate.promise);
+    const b = load(w, tabB, returnUrl(to));
+    await startInit(b);
+    expect(w.relay.count(AUTH_CODE_PATH)).toBe(2);
+    a.page.osi.signOut();
+    await flush();
+    const answer = w.relay.codeAnswer();
+    const seenAt = b.seen.length;
+    gate.resolve(json(200, answer));
+    await flush();
+    expect(b.osi.current()).toBeNull();
+    expect(b.osi.driveGranted()).toBe(false);
+    expect(b.seen.slice(seenAt).every((s) => s === null)).toBe(true);
+    const calls = w.relay.calls.filter((c) => c.path === AUTH_SIGN_OUT_PATH);
+    expect(calls.at(-1) ? bodyOf(calls.at(-1) as RelayCall) : null).toEqual({ sub: SUB, renewKey: answer.renewKey });
+    expect(signinValue(w)).toEqual({ choose: true });
+  });
+
+  it('a held silent return is dropped after a sign-out and a later deliberate sign-in to another account', async () => {
+    const w = newWorld();
+    const a = await signIn(w);
+    const tabB = newTab();
+    const opening = load(w, tabB, `${ORIGIN}/`);
+    await startInit(opening);
+    const silentTo = opening.goes[0];
+    if (!silentTo) throw new Error('no silent departure');
+    const gate = deferred<Response>();
+    w.relay.next(AUTH_CODE_PATH, () => gate.promise);
+    const silentBack = load(w, tabB, returnUrl(silentTo, { code: 'fake-code-silent' }));
+    await startInit(silentBack);
+
+    // sign out in tab A, then sign in deliberately as somebody else
+    a.page.osi.signOut();
+    await flush();
+    a.page.osi.begin({ drive: true });
+    await flush();
+    const to = a.page.goes.at(-1);
+    if (!to) throw new Error('the button did not leave the page');
+    w.relay.next(AUTH_CODE_PATH, () => json(200, world().relay.codeAnswer({ sub: OTHER_SUB })));
+    const other = load(w, a.tab, returnUrl(to, { code: 'fake-code-other' }));
+    await startInit(other);
+    expect(other.osi.current()?.sub).toBe(OTHER_SUB);
+    const mark = w.local.map.get(SIGNOUT_KEY);
+    expect(typeof mark).toBe('string');
+
+    const answer = w.relay.codeAnswer();
+    const seenAt = silentBack.seen.length;
+    gate.resolve(json(200, answer));
+    await flush();
+    expect(silentBack.osi.current()).toBeNull();
+    expect(silentBack.seen.slice(seenAt).every((s) => s === null)).toBe(true);
+    const calls = w.relay.calls.filter((c) => c.path === AUTH_SIGN_OUT_PATH);
+    expect(calls.at(-1) ? bodyOf(calls.at(-1) as RelayCall) : null).toEqual({ sub: SUB, renewKey: answer.renewKey });
+    // the new account stays signed in, and its wake changes nothing
+    expect(other.osi.current()?.sub).toBe(OTHER_SUB);
+    expect(signinValue(w)).toEqual({ sub: OTHER_SUB, drive: true });
+    await wake(other);
+    expect(other.osi.current()?.sub).toBe(OTHER_SUB);
+    expect(w.local.map.get(SIGNOUT_KEY)).toBe(mark);
+  });
+});
+
+describe('a failed code exchange can be tried again', () => {
+  it('after /code answers unavailable, the next init asks /config again and never sends a code twice', async () => {
+    const w = newWorld();
+    const tab = newTab();
+    const { to } = await pressButton(w, tab, { drive: true });
+    w.relay.next(AUTH_CODE_PATH, () => relayError(503, 'upstream_unavailable'));
+    const page = load(w, tab, returnUrl(to));
+    await startInit(page);
+    expect(page.initState).toBe('resolved');
+    expect(page.osi.notice()).toBe('unavailable');
+    const configs = w.relay.count(AUTH_CONFIG_PATH);
+    expect(configs).toBe(2);
+    expect(w.relay.count(AUTH_CODE_PATH)).toBe(1);
+    await startInit(page);
+    expect(page.initState).toBe('resolved');
+    expect(w.relay.count(AUTH_CONFIG_PATH)).toBe(configs + 1);
+    expect(w.relay.count(AUTH_CODE_PATH)).toBe(1);
+    expect(page.osi.notice()).toBeNull();
+  });
+
+  it('after /code answers changed, the next init asks /config and a clear false brings the older button', async () => {
+    const w = newWorld();
+    const tab = newTab();
+    const { to } = await pressButton(w, tab, { drive: true });
+    w.relay.next(AUTH_CODE_PATH, () => relayError(404, 'not_found'));
+    const page = load(w, tab, returnUrl(to));
+    await startInit(page);
+    expect(page.osi.mode()).toBe('redirect');
+    expect(page.osi.notice()).toBe('unavailable');
+    w.relay.set(AUTH_CONFIG_PATH, () => json(200, { oneSignIn: false }));
+    const configs = w.relay.count(AUTH_CONFIG_PATH);
+    await startInit(page);
+    expect(page.initState).toBe('resolved');
+    expect(page.osi.mode()).toBe('button');
+    expect(page.older.init).toHaveBeenCalledWith(CLIENT_ID);
+    expect(w.relay.count(AUTH_CONFIG_PATH)).toBe(configs + 1);
+    expect(w.relay.count(AUTH_CODE_PATH)).toBe(1);
+  });
+});

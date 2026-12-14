@@ -14,6 +14,7 @@ import type {
 import { sessionFromIdToken } from './tokenPayload';
 
 const SIGNIN_KEY = 'arzi.signin';
+const SIGNOUT_KEY = 'arzi.signout';
 const BROWSER_KEY = 'arzi.browser';
 const BROWSER_PATTERN = /^[A-Za-z0-9_-]{22,64}$/;
 const RENEW_BEFORE_MS = 5 * 60_000;
@@ -132,7 +133,15 @@ const readReturn = (value: unknown): RedirectReturn | null => {
     const asked = r.asked;
     const safeAsked: RedirectKind =
       asked === 'normal' || asked === 'choose' || asked === 'consent' || asked === 'silent' ? asked : 'choose';
-    return { kind: 'code', code: r.code, codeVerifier: r.codeVerifier, drive: r.drive === true, asked: safeAsked };
+    const mark = typeof r.mark === 'string' && r.mark !== '' ? r.mark : undefined;
+    return {
+      kind: 'code',
+      code: r.code,
+      codeVerifier: r.codeVerifier,
+      drive: r.drive === true,
+      asked: safeAsked,
+      ...(mark !== undefined ? { mark } : {}),
+    };
   }
   return null;
 };
@@ -180,6 +189,8 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
   let capturedReturn: RedirectReturn | null = null;
   let capturedAtMs = 0;
   let initPromise: Promise<void> | null = null;
+  // /code failed for the moment: the next init runs the whole start again, and the spent code is never sent twice.
+  let exchangeFailed = false;
 
   const listeners = new Set<(s: GoogleSession | null) => void>();
   const stateListeners = new Set<() => void>();
@@ -240,6 +251,38 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
   let signedOutHere = false;
   // arzi.signin holds what this tab wrote. Only then does a different value mean that another tab changed it.
   let rememberedHere = false;
+  // The arzi.signout mark this tab's session began with; a wake that finds another one signs this tab out.
+  let sessionMark: string | null = null;
+
+  // No mark on both sides is no difference: storage that refuses gives null here and the request kept none.
+  const readPresentMark = (): string | null => {
+    let raw: string | null;
+    try {
+      raw = storage.getItem(SIGNOUT_KEY);
+    } catch {
+      return null;
+    }
+    return typeof raw === 'string' && raw !== '' ? raw : null;
+  };
+
+  const writeSignOutMark = (): void => {
+    try {
+      const bytes = new Uint8Array(16);
+      crypto.getRandomValues(bytes);
+      let binary = '';
+      for (const byte of bytes) binary += String.fromCharCode(byte);
+      const mark = btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      storage.setItem(SIGNOUT_KEY, mark);
+    } catch {
+      // Storage is only a hint for other tabs; sign-out does not fail because it refused.
+    }
+  };
+
+  // The request keeps the sign-out mark it left with, so a sign-out done meanwhile can be seen on return.
+  const withMark = (request: RedirectRequest): RedirectRequest => {
+    const mark = readPresentMark();
+    return mark === null ? request : { ...request, mark };
+  };
 
   const readRemembered = (): RememberedSignIn | null => {
     let raw: string | null;
@@ -278,9 +321,14 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
   };
 
   // A sign-out in one tab ends the others too: on a shared computer the next person must not find a tab that is
-  // still signed in. The same holds when another tab was signed in as somebody else since.
+  // still signed in. The same holds when another tab was signed in as somebody else since, or wrote a new sign-out mark.
   const leaveIfSignedOutElsewhere = (): boolean => {
-    if (modeState !== 'redirect' || session === null || !rememberedHere) return false;
+    if (modeState !== 'redirect' || session === null) return false;
+    if (sessionMark !== readPresentMark()) {
+      endSession();
+      return true;
+    }
+    if (!rememberedHere) return false;
     const now = readRemembered();
     if (now === null || (now.kind === 'account' && now.sub === session.sub)) return false;
     endSession();
@@ -611,7 +659,7 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
     };
     let started: Promise<void>;
     try {
-      started = Promise.resolve(redirect.start(request));
+      started = Promise.resolve(redirect.start(withMark(request)));
     } catch (err) {
       failed(err);
       return Promise.resolve();
@@ -634,6 +682,7 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
     codeVerifier: string;
     drive: boolean;
     asked: RedirectKind;
+    mark?: string;
   }): Promise<void> => {
     const startedEpoch = epoch;
     const browser = getBrowserId();
@@ -649,13 +698,12 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
       raw = null;
     }
     const answeredAt = nowMs();
-    // A late answer after a sign-out is dropped.
-    if (startedEpoch !== epoch) return;
     const result = readResult(raw, readCodeAnswer);
-    // A return that finds {"choose":true} written by another tab since it began to handle it is dropped, and the
-    // session it just made is ended at the relay. A request of kind choose that started under that value is kept.
-    const rememberedNow = readRemembered();
-    if (ret.asked !== 'choose' && rememberedNow !== null && rememberedNow.kind === 'choose') {
+    // A return whose sign-out mark is not the present one is dropped, whatever kind of request it was and even when
+    // somebody has signed in since. The session it just made is ended at the relay.
+    const presentMark = readPresentMark();
+    const retMark = typeof ret.mark === 'string' && ret.mark !== '' ? ret.mark : null;
+    if (presentMark !== retMark) {
       if (result.ok && result.data.idToken !== null && result.data.renewKey !== null) {
         const dropped = sessionFromIdToken(result.data.idToken);
         if (dropped) {
@@ -671,7 +719,10 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
       updateNotice(null);
       return;
     }
+    // A late answer after a sign-out is dropped.
+    if (startedEpoch !== epoch) return;
     if (!result.ok) {
+      if (result.reason === 'unavailable' || result.reason === 'changed') exchangeFailed = true;
       if (result.reason === 'not_allowed') removeRemembered();
       updateNotice(
         result.reason === 'refused' ? 'refused' : result.reason === 'not_allowed' ? 'not_allowed' : 'unavailable',
@@ -698,6 +749,7 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
       expiresAtMs: parsed.expiresAtMs,
     };
     session = established;
+    sessionMark = presentMark;
     driveChosen = ret.drive === true;
     driveGrantedState = false;
     driveToken = null;
@@ -781,11 +833,18 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
 
   const init = (clientId: string): Promise<void> => {
     if (initPromise !== null) return initPromise;
-    let p: Promise<void> = runInit(clientId);
-    p = p.catch((err: unknown) => {
-      if (initPromise === p) initPromise = null;
-      throw err;
-    });
+    const p: Promise<void> = runInit(clientId).then(
+      () => {
+        if (initPromise === p && exchangeFailed) {
+          exchangeFailed = false;
+          initPromise = null;
+        }
+      },
+      (err: unknown) => {
+        if (initPromise === p) initPromise = null;
+        throw err;
+      },
+    );
     initPromise = p;
     return p;
   };
@@ -864,6 +923,7 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
     driveInFlight = null;
     capturedReturn = null;
     noticeState = null;
+    sessionMark = null;
     clearSessionTimers();
     signedOutHere = true;
     rememberedHere = false;
@@ -873,6 +933,8 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
   };
 
   const signOut = (): void => {
+    // Every sign-out writes a new random mark; no sign-in ever changes it.
+    writeSignOutMark();
     if (modeState === 'button') {
       older.signOut();
       return;
@@ -897,11 +959,12 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
         : session?.sub ?? (remembered !== null && remembered.kind === 'account' ? remembered.sub : undefined);
     const request: RedirectRequest = { drive: o.drive === true, kind };
     if (hint !== undefined) request.accountHint = hint;
+    const marked = withMark(request);
     const failed = (err: unknown): void => {
       updateNotice(noticeForStartError(err));
     };
     try {
-      const started = redirect.start(request);
+      const started = redirect.start(marked);
       if (started && typeof started.then === 'function') {
         void started.catch(failed);
       }

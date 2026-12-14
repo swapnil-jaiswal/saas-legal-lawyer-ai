@@ -6,13 +6,13 @@ import type { DriveTokenSource, GoogleAuth } from './contract';
 
 /** 'choose': Google's account list. 'consent': the full permission screen. 'silent': no screen at all (prompt=none). */
 export type RedirectKind = 'normal' | 'choose' | 'consent' | 'silent';
-export interface RedirectRequest { drive: boolean; kind: RedirectKind; /** Google's account id (sub), never the email. */ accountHint?: string }
+export interface RedirectRequest { drive: boolean; kind: RedirectKind; /** Google's account id (sub), never the email. */ accountHint?: string; /** The present value of 'arzi.signout' when the request left, kept with it and never sent to Google. */ mark?: string }
 
 /** What came back in the address bar. 'none': this load is not a return from Google. 'quiet': a silent try that Google
  *  could not answer without a screen. 'refused': the advocate or Google said no. 'mismatch': not a return we started. */
 export type RedirectReturn =
   | { kind: 'none' }
-  | { kind: 'code'; code: string; codeVerifier: string; drive: boolean; asked: RedirectKind }
+  | { kind: 'code'; code: string; codeVerifier: string; drive: boolean; asked: RedirectKind; /** The mark the request left with, when it had one. */ mark?: string }
   | { kind: 'quiet' }
   | { kind: 'refused' }
   | { kind: 'mismatch' };
