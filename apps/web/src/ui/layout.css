@@ -171,7 +171,6 @@
 
   .app-layout__actions {
     flex: 1 1 0;
-    flex-wrap: nowrap;
     justify-content: flex-end;
   }
 
@@ -195,14 +194,26 @@
     flex-direction: column;
     justify-content: center;
     gap: 2px;
+    min-width: 0;
     min-height: 56px;
     padding: 6px 2px;
+    overflow-wrap: anywhere;
     color: var(--ink-soft);
     background: transparent;
     border-color: transparent;
     border-radius: 0;
     font-size: 0.8125rem;
     line-height: 1.4;
+  }
+
+  .app-layout__nav button.app-layout__nav-item:hover:not(:disabled) {
+    background: var(--neutral-bg);
+    border-color: transparent;
+  }
+
+  /* The bar touches three edges of the window, so the ring is drawn inside the item. */
+  .app-layout__nav button.app-layout__nav-item:focus-visible {
+    outline-offset: -3px;
   }
 
   .app-layout__nav button.app-layout__nav-item[aria-current='page'],
@@ -227,22 +238,18 @@
 /* The bar keeps its place while the page moves, only where the window has the room. In a very small window, such as a
    phone with the page zoomed to 200%, it stays at the top of the page and covers nothing. */
 @media (min-width: 300px) and (max-width: 639.98px) and (min-height: 480px) {
+  /* It stands after the page body and sticks to the foot of the window, so it covers no line of the page, however
+     tall large text makes it. Its place in the page's code, and so in the order of the keys, stays the same. */
   .app-layout .app-layout__nav {
-    position: fixed;
+    order: 1;
+    position: sticky;
     z-index: 5;
-    left: 0;
-    right: 0;
     bottom: 0;
-    padding-bottom: env(safe-area-inset-bottom, 0);
   }
 
-  .app-layout {
-    padding-bottom: calc(60px + env(safe-area-inset-bottom, 0px));
-  }
-
-  /* A field that takes the focus stops above the bar, never under it. */
+  /* A field that takes the focus stops above the bar, also with large text. */
   html:has(.app-layout) {
-    scroll-padding-bottom: 76px;
+    scroll-padding-bottom: 5rem;
   }
 }
 
@@ -379,7 +386,6 @@
 @media print {
   .app-layout {
     display: block;
-    padding-bottom: 0;
     background: none;
   }
 

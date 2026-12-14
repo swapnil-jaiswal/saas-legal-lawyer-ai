@@ -317,6 +317,7 @@ for (const size of PORTRAIT) {
     await showDrafts(page);
     await page.getByRole('main').getByRole('textbox').first().focus();
     const barTop = (await nav.boundingBox())!.y;
+    let checked = 0;
     for (let step = 0; step < 12; step += 1) {
       await page.keyboard.press('Tab');
       const foot = await page.evaluate<number | null>(
@@ -324,7 +325,18 @@ for (const size of PORTRAIT) {
       );
       if (foot === null) break;
       expect(foot, `stop ${step + 1} after the title field`).toBeLessThanOrEqual(barTop + 1);
+      checked += 1;
     }
+    expect(checked, 'stops looked at').toBeGreaterThanOrEqual(5);
+
+    // At 200% text the bar is taller, and the last line of the page still ends above it.
+    await page.evaluate(`document.documentElement.style.fontSize = '200%'`);
+    await page.evaluate('window.scrollTo(0, document.documentElement.scrollHeight)');
+    await expect.poll(async () => page.evaluate<number>(
+      `document.querySelector('main').getBoundingClientRect().bottom - document.querySelector('nav').getBoundingClientRect().top`,
+    ), { message: 'the page body ends above the bar at 200% text' }).toBeLessThanOrEqual(1);
+    const wide = await page.evaluate<number>('document.documentElement.scrollWidth');
+    expect(wide, 'no sideways scroll at 200% text').toBeLessThanOrEqual(size.width);
   });
 }
 

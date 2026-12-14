@@ -32,7 +32,7 @@ const creditStyle: CSSProperties = {
   gap: 6,
   margin: '4px 0',
   fontSize: 12,
-  color: 'var(--ink-soft)',
+  color: '#555', // the credit words keep their colour
   maxWidth: '100%',
   overflowWrap: 'anywhere',
 };
@@ -60,7 +60,7 @@ const markStyle: CSSProperties = {
 const markWordsStyle: CSSProperties = {
   display: 'inline-block',
   fontSize: 12,
-  color: 'var(--ink-soft)',
+  color: '#555', // the credit words keep their colour
   overflowWrap: 'anywhere',
   minWidth: 0,
 };

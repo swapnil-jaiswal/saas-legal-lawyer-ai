@@ -331,11 +331,30 @@ a {
 }
 
 /* On paper: the list itself, in ink on white, without the parts that only work on a screen. The first-draft note stays. */
+/* Hindi on the paper keeps the room of every other Hindi line. */
+html:lang(hi) .sheet-text,
+[lang='hi'] .sheet-text,
+.sheet-text[lang='hi'] {
+  line-height: 1.75;
+}
+
+/* A quiet button stays quiet under the pointer; its words carry the line. */
+button.btn-quiet:hover:not(:disabled) {
+  background: transparent;
+  border-color: transparent;
+}
+
 @media print {
   .card,
   .row-list,
   .sheet {
     border-color: #999;
     box-shadow: none;
+  }
+
+  /* The card around it keeps its own edge, so the paper needs none of its own. */
+  .card .sheet {
+    padding: 0;
+    border: 0;
   }
 }

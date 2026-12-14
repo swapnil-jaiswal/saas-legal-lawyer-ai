@@ -99,8 +99,6 @@ test('phone layout has the four views in a bar at its foot and no horizontal scr
     return box === null ? -1 : Math.round(box.y + box.height);
   };
   expect(await footOfBar()).toBe(812);
-  await page.mouse.wheel(0, 600);
-  expect(await footOfBar()).toBe(812);
 
   // A title with no space to break at, and a long note: the widest content the card, the
   // open draft and the lists ever hold. Without them this test only measured empty views.
@@ -124,6 +122,10 @@ test('phone layout has the four views in a bar at its foot and no horizontal scr
   await page.getByRole('button', { name: 'Create draft' }).click();
   await page.getByLabel('Note').fill(note);
   await expect(page.getByLabel('Note')).toHaveValue(note);
+  // Drafts is longer than the window: the page moves and the bar does not.
+  await page.evaluate('window.scrollTo(0, 300)');
+  await expect.poll(() => page.evaluate<number>('window.scrollY')).toBeGreaterThan(0);
+  expect(await footOfBar()).toBe(812);
   await expectNoHorizontalScroll('Drafts');
 
   // The open draft's own page for the same draft.
