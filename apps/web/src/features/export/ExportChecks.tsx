@@ -8,6 +8,7 @@ import type { ExportGate, ExportGateItem, ExportGateItemId } from '@arzi/core/ex
 import type { PaperSize } from '@arzi/core/types';
 import { DETAIL_LABELS } from '@arzi/core/printedTexts';
 import { UI_CATALOGUE } from '@arzi/core/i18n';
+import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
 import type { UiLang } from '@arzi/core/signaturesNext';
 import type { T } from '../../contractNext';
 import { useT, useUiLang } from '../../i18n/language';
@@ -64,6 +65,12 @@ const DETAIL_WORD: ReadonlyMap<string, string> = new Map([
   ...Object.entries(OTHER_WORD_KEY),
 ]);
 
+/** The key of each date field a document type asks for, by the definition's own English label. */
+const DATE_WORD_KEY: ReadonlyMap<string, string> = new Map(
+  ALL_DEFINITIONS.flatMap((definition) =>
+    definition.dateFields.map((field) => [field.label, `doctype.date.${field.key}`] as const)),
+);
+
 /** A party whose role is not printed on the file: the gate reports the count, the screen counts it in its own words. */
 const ROLE_NOT_PRINTED = /^(\d+) (?:party whose role is not printed|parties whose role is not printed)$/;
 
@@ -81,6 +88,8 @@ export const shownLabel = (lang: UiLang, t: T, label: string): string => {
   }
   const key = DETAIL_WORD.get(label);
   if (key !== undefined) return t(key);
+  const dateKey = DATE_WORD_KEY.get(label);
+  if (dateKey !== undefined && Object.hasOwn(UI_CATALOGUE, dateKey)) return t(dateKey);
   // A sworn_basis detail names a section by its title: the heading reads in the reader's words, as on the card.
   const titleKey = sectionTitleKey(label);
   return Object.hasOwn(UI_CATALOGUE, titleKey) ? t(titleKey) : label;
