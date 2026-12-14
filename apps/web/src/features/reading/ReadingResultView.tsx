@@ -163,10 +163,15 @@ export const ReadingResultView: FC<ReadingResultViewProps> = ({ t, record, warnA
   const shared = useSyncExternalStore(readingShared.subscribe, readingShared.get)
   const pendingVisible = pendingAsk?.visibleParts ?? []
   const pendingWarnings = pendingAsk?.warnings ?? []
-  // The tick is for exactly this waiting question, with its visible parts and number warnings: any change asks again.
+  const pendingPages = pendingAsk?.pages ?? []
+  const pendingNeedsTick = pendingAsk !== null
+    && (pendingVisible.length + pendingWarnings.length + pendingPages.length > 0 || pendingAsk.forceTick === true)
+  // The tick is for exactly this waiting question, with its visible parts, number warnings and pages: any change asks
+  // again.
   const pendingChecked = useChecked(
-    pendingAsk === null || pendingVisible.length + pendingWarnings.length === 0 ? null
-      : JSON.stringify([flow.seq, pendingAsk.masked, pendingVisible, pendingWarnings]),
+    pendingAsk === null || !pendingNeedsTick ? null
+      : JSON.stringify([flow.seq, pendingAsk.masked, pendingVisible, pendingWarnings, pendingPages,
+        pendingAsk.forceTick === true]),
   )
 
   const results = record.results
@@ -316,6 +321,15 @@ export const ReadingResultView: FC<ReadingResultViewProps> = ({ t, record, warnA
           <section style={regionStyle} aria-label={t('reading_result.ask_preview')}>
             <p style={lineStyle}>{t('reading_result.ask_preview')}</p>
             <p style={askTextStyle}>{pendingAsk.masked}</p>
+            {pendingPages.length > 0 ? (
+              <div>
+                <p style={lineStyle}>{t('reading_result.looked_at',
+                  { places: describePlaces(t, pendingPages.map((page) => page.ref)) })}</p>
+                {pendingPages.map((page) => (
+                  <p key={`${page.ref.kind}-${page.ref.n}`} style={askTextStyle}>{page.text}</p>
+                ))}
+              </div>
+            ) : null}
             {pendingAsk.doubtful.length > 0 ? (
               <p style={doubtfulStyle}>{t('reading_result.ask_doubtful', { words: pendingAsk.doubtful.join(', ') })}</p>
             ) : null}
@@ -331,7 +345,7 @@ export const ReadingResultView: FC<ReadingResultViewProps> = ({ t, record, warnA
                 {pendingWarnings.map((kind) => <li key={kind}>{t(warningKeys[kind])}</li>)}
               </ul>
             ) : null}
-            {pendingVisible.length + pendingWarnings.length > 0 ? (
+            {pendingNeedsTick ? (
               <CheckedTick state={pendingChecked} t={t} disabled={busy} />
             ) : null}
             <div>

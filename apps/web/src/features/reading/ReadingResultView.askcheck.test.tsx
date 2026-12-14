@@ -69,4 +69,32 @@ describe('a held question with a number or a visible name part', () => {
     expect(screen.queryByRole('checkbox', { name: 'masking.checked' })).toBeNull()
     expect(screen.queryByRole('region', { name: 'reading_result.ask_preview' })).toBeNull()
   })
+
+  it('shows changed pages and asks for a fresh tick', async () => {
+    const onDecide = vi.fn()
+    render(<ReadingResultView {...props()} />)
+    const pages = [{ ref: { kind: 'page' as const, n: 1 }, text: 'Notice to Harbans Tolwalkar was served.' }]
+    act(() => askFlow.wait(record().id, { masked: 'When was notice served?', doubtful: [], pages }, onDecide))
+    const region = screen.getByRole('region', { name: 'reading_result.ask_preview' })
+    expect(region.textContent).toContain('Notice to Harbans Tolwalkar was served.')
+    const send = screen.getByRole('button', { name: 'reading_result.ask_send' }) as HTMLButtonElement
+    expect(send.disabled).toBe(true)
+    await userEvent.click(screen.getByRole('checkbox', { name: 'masking.checked' }))
+    expect(send.disabled).toBe(false)
+    await userEvent.click(send)
+    expect(onDecide).toHaveBeenCalledWith('send')
+  })
+
+  it('asks again for the tick when the preview is replaced with a new one', async () => {
+    render(<ReadingResultView {...props()} />)
+    const one = { masked: QUESTION, doubtful: [], warnings: ['phone'] as const }
+    act(() => askFlow.wait(record().id, one, () => undefined))
+    await userEvent.click(screen.getByRole('checkbox', { name: 'masking.checked' }))
+    expect((screen.getByRole('checkbox', { name: 'masking.checked' }) as HTMLInputElement).checked).toBe(true)
+    act(() => askFlow.wait(record().id, { masked: 'Did [[PARTY_2]] call [[PARTY_1]]?', doubtful: [], forceTick: true },
+      () => undefined))
+    const box = screen.getByRole('checkbox', { name: 'masking.checked' }) as HTMLInputElement
+    expect(box.checked).toBe(false)
+    expect((screen.getByRole('button', { name: 'reading_result.ask_send' }) as HTMLButtonElement).disabled).toBe(true)
+  })
 })

@@ -5,6 +5,8 @@
 // are marked, and the advocate chooses to hide them or to send the question as it is. The hook owns that decision (it
 // holds the register), the result view shows it (it has no register), so the two meet here, by reading id. Nothing
 // here is document text: only the already masked question is held, in memory, and it is cleared when it is answered.
+import type { MaskedPage } from '@arzi/core/reading/contract'
+
 /** What the advocate chose for a doubtful word: hide it for this document, or send the question as it is. */
 export type AskDecision = 'hide' | 'send' | 'cancel'
 
@@ -18,6 +20,10 @@ export interface AskChoice {
   visibleParts?: string[]
   /** Kinds of number that look like a phone or an Aadhaar number in the masked question, never the digits. */
   warnings?: readonly ('phone' | 'aadhaar_like')[]
+  /** The masked pages exactly as they would go out, when they changed since the advocate approved them. */
+  pages?: readonly MaskedPage[]
+  /** The preview has changed: wait for a fresh tick even when no visible part or number warning is named. */
+  forceTick?: boolean
 }
 
 interface AskState {

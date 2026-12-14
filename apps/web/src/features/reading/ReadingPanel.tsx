@@ -275,8 +275,10 @@ export function ReadingPanel({
   const numberWarnings = shown === null ? [] : numberWarningsIn(shown.pages)
   const checked = useChecked(shown === null || surnames.length + numberWarnings.length === 0 ? null
     : JSON.stringify([task, surnames, numberWarnings, shown.pages, shownRev]))
+  // A document whose failed run was the last one may be tried again on the last unit of the month, with a new tick.
+  const retrySame = shared.retryDoc !== null && shared.retryDoc === doc
   const canConfirm = doc !== null && shown !== null && !stillUnmasked && !nothingToSend && !overLimit && !waiting
-    && !monthSpent && !checked.waits
+    && (!monthSpent || retrySame) && !checked.waits
 
   const pickFile = (event: ChangeEvent<HTMLInputElement>): void => {
     const chosen = event.target.files?.[0] ?? null
