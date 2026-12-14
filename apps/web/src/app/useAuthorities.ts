@@ -46,8 +46,9 @@ import type {
 import { citationKey, parseIndianKanoonUrl, stripUnlisted } from '@arzi/core/citations';
 import {
   canonicalQuotationText, contextText, definiteFinding, differingDetailValues, downloadGate,
-  evaluateQuotations, indexDraftQuotations, looseQuotations, otherSourceBeside, quotationCandidates, quotationDoubtKey,
-  quotationDoubtOf, readQuotationFindings, sameQuotationFindings, sha256Hex, withQuotationFindings, withRowContext,
+  evaluateQuotations, indexDraftQuotations, looseQuotations, quotationCandidates, quotationDoubtKey,
+  quotationDoubtOf, readQuotationFindings, sameQuotationFindings, sameSentenceMarkers, sha256Hex,
+  withQuotationFindings, withRowContext,
 } from '@arzi/core/checks';
 import type { DraftQuotationIndex, QuotationFindingRecord } from '@arzi/core/checks';
 import {
@@ -714,7 +715,18 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
         const candidates = quotationCandidates(quoteIndex, occurrence.start);
         const loose = looseQuotations(quoteIndex, (markersByParagraph.get(paragraph.id) ?? [occurrence])
           .filter((other) => byId(other.authorityId) !== undefined), occurrence);
-        const otherSource = otherSourceBeside(quoteIndex, markersByParagraph.get(paragraph.id) ?? [occurrence], occurrence);
+        // Every marked passage of this sentence: a quotation matches the sentence when it matches any of them, and
+        // a difference is definite only when all could be read. A passage this session could not read is null.
+        const sources: (string | null)[] = [];
+        const seenSources = new Set<string>();
+        for (const other of sameSentenceMarkers(quoteIndex, markersByParagraph.get(paragraph.id) ?? [occurrence], occurrence)) {
+          if (byId(other.authorityId) === undefined) continue;
+          const otherInside = `${other.authorityId}#${other.passageId}`;
+          if (seenSources.has(otherInside)) continue;
+          seenSources.add(otherInside);
+          const otherText = passages.texts[otherInside];
+          sources.push(passages.reads[otherInside] === 'available' && otherText !== undefined ? otherText : null);
+        }
         const passageAtHand = read === 'available' && passage !== null;
         let quotation: QuotationCheck = candidates.length === 0 ? 'not_applicable' : 'not_checked';
         let firstDifferenceAt: number | null = null;
@@ -722,7 +734,7 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
         const fresh: QuotationFindingRecord[] = [];
         const candidateHashes: string[] = [];
         if (passageAtHand && candidates.length + loose.length > 0) {
-          const verdict = evaluateQuotations(candidates, passage as string, otherSource, core.compareQuotation, loose);
+          const verdict = evaluateQuotations(candidates, sources, false, core.compareQuotation, loose);
           quotation = verdict.quotation;
           firstDifferenceAt = verdict.firstDifferenceAt;
           doubt = verdict.doubt;
@@ -845,6 +857,9 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
       }
       if (!sameQuotationFindings(storedFindings, desiredFindings)) {
         editWith((current) => {
+          // The findings belong to the body this snapshot was computed from. If the store has moved on to another
+          // body, this answer is late and writes nothing: the snapshot of the current body decides its findings.
+          if (current !== matter) return current;
           const heldNow = readQuotationFindings(current);
           if (sameQuotationFindings(heldNow, desiredFindings)) return current;
           return withQuotationFindings(current, desiredFindings);

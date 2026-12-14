@@ -320,6 +320,16 @@ const nextWordIsSmall = (text: string, i: number): boolean => /\p{Ll}/u.test(nex
 const QUOTE_CONTINUATION_WORD = /^(?:और|तथा|एवं|व|अथवा|या|किन्तु|किंतु|परन्तु|परंतु|लेकिन|जबकि|\u092c\u0932\u094d\u0915\u093f|\u0905\u092a\u093f\u0924\u0941|\u092f\u093e\u0928\u0940|\u0905\u0930\u094d\u0925\u093e\u0924\u094d|\u0905\u0930\u094d\u0925\u093e\u0924|\u0924\u0924\u094d\u092a\u0936\u094d\u091a\u093e\u0924|\u0915\u094d\u092f\u094b\u0902\u0915\u093f|\u0905\u0924\u0903|\u0938\u093e\u0925|\u092e\u0917\u0930|\u091c\u094b|\u091c\u093f\u0938\u092e\u0947\u0902|\u0924\u093e\u0915\u093f)(?![\p{L}\p{M}])/u
 const CITE_MARKER_AT = new RegExp('^' + CITE_MARKER_SOURCE)
 
+// A quotation that opens behind another has its own sentence when the one before carries its own citation and the new
+// one starts as a sentence: a capital letter in a script that has case, or in a caseless script (Hindi) a word that is
+// not a joining word. Without that, it stays a quotation of the same sentence.
+const quoteOpensSentenceAfterMarker = (text: string, at: number): boolean => {
+  if (/^[^\p{L}\p{N}]{1,3}\p{Lu}/u.test(text.slice(at, at + 6))) return true
+  const words = text.slice(at + 1, at + 200).replace(/^[^\p{L}\p{N}\p{M}]+/u, '')
+  if (/^\p{Lo}/u.test(words)) return !QUOTE_CONTINUATION_WORD.test(words)
+  return false
+}
+
 const quoteContinuesAfter = (text: string, from: number, afterMarker = false): boolean => {
   let at = from
   while (at < text.length && /[\s\u200b-\u200d\u2060]/u.test(text.charAt(at))) at += 1
@@ -327,7 +337,7 @@ const quoteContinuesAfter = (text: string, from: number, afterMarker = false): b
   // A quotation behind a quotation goes on with the sentence, unless the one before has its own citation and this one
   // opens with a capital letter: "... is void." [citation] "The order was passed", the High Court said.
   // Without a citation of its own it is a loose quotation then: a doubt, never a finding against the one before.
-  if (quoteKindAt(text, at) !== null) return !(afterMarker && /^[^\p{L}\p{N}]{1,3}\p{Lu}/u.test(text.slice(at, at + 6)))
+  if (quoteKindAt(text, at) !== null) return !(afterMarker && quoteOpensSentenceAfterMarker(text, at))
   const rest = text.slice(at, at + 400).replace(/[\u200c\u200d]/g, '')
   const marker = CITE_MARKER_AT.exec(rest)
   if (marker !== null) return quoteContinuesAfter(text, at + marker[0].length, true)
@@ -484,18 +494,23 @@ export const looseQuotations = (index: DraftQuotationIndex, markers: readonly Ci
   })
 }
 
+/** Every marker of this paragraph that stands in the same sentence as this one, including itself. */
+export const sameSentenceMarkers = (index: DraftQuotationIndex, markers: readonly CiteOccurrence[],
+  self: CiteOccurrence): CiteOccurrence[] => {
+  const mine = index.sentenceFor(self.start)
+  return markers.filter((other) => {
+    if (other.paragraphId !== self.paragraphId) return false
+    const theirs = index.sentenceFor(other.start)
+    return mine.from < theirs.to && theirs.from < mine.to
+  })
+}
+
 /** True when another citation marker of a different source stands in the same sentence as this one. */
 export const otherSourceBeside = (index: DraftQuotationIndex, markers: readonly CiteOccurrence[],
   self: CiteOccurrence): boolean => {
-  const mine = index.sentenceFor(self.start)
   const mineSource = `${self.authorityId}#${self.passageId}`
-  for (const other of markers) {
-    if (other.key === self.key || other.paragraphId !== self.paragraphId) continue
-    if (`${other.authorityId}#${other.passageId}` === mineSource) continue
-    const theirs = index.sentenceFor(other.start)
-    if (mine.from < theirs.to && theirs.from < mine.to) return true
-  }
-  return false
+  return sameSentenceMarkers(index, markers, self).some((other) =>
+    other.key !== self.key && `${other.authorityId}#${other.passageId}` !== mineSource)
 }
 
 export interface QuotationVerdict {
@@ -536,14 +551,27 @@ const compareQuotedWords = (compare: (quote: string, source: string) => Quotatio
   return direct
 }
 
-/** Compares every candidate quotation with the passage. A difference beside another source in the sentence is a
- *  doubt the advocate must confirm, never an exact result and never a definite finding. */
+/** Compares every candidate quotation with every marked passage of its sentence. One match passes. When every
+ *  passage could be read and none matches, the difference is a definite finding. A passage that could not be read,
+ *  or a quotation whose attachment is unclear, leaves a doubt the advocate must confirm. */
 export const evaluateQuotations = (
-  candidates: readonly DraftQuotation[], passageText: string, otherSource: boolean,
-  compare: (quote: string, source: string) => QuotationComparison, loose: readonly DraftQuotation[] = [],
+  candidates: readonly DraftQuotation[], passageText: string | readonly (string | null)[],
+  _otherSource: boolean, compare: (quote: string, source: string) => QuotationComparison,
+  loose: readonly DraftQuotation[] = [],
 ): QuotationVerdict => {
-  const unsure = loose.filter((quote) => quote.unclosed === true
-    || !compareQuotedWords(compare, quote.inner, passageText).exact)
+  const sources = typeof passageText === 'string' ? [passageText] : passageText
+  const readable = sources.filter((text): text is string => text !== null)
+  const missingSource = readable.length === 0 || readable.length < sources.length
+  const matchAny = (inner: string): QuotationComparison => {
+    let firstFailure: QuotationComparison | null = null
+    for (const source of readable) {
+      const compared = compareQuotedWords(compare, inner, source)
+      if (compared.exact) return compared
+      if (firstFailure === null) firstFailure = compared
+    }
+    return firstFailure ?? { exact: false, firstDifferenceAt: 0 }
+  }
+  const unsure = loose.filter((quote) => quote.unclosed === true || !matchAny(quote.inner).exact)
   if (candidates.length === 0) {
     return unsure.length > 0 ? { quotation: 'not_checked', firstDifferenceAt: null, doubt: true, failed: unsure }
       : { quotation: 'not_applicable', firstDifferenceAt: null, doubt: false, failed: [] }
@@ -556,9 +584,9 @@ export const evaluateQuotations = (
       if (firstDifferenceAt === null) firstDifferenceAt = 0
       continue
     }
-    const compared = compareQuotedWords(compare, candidate.inner, passageText)
+    const compared = matchAny(candidate.inner)
     if (!compared.exact) {
-      if (candidate.doubt === true) {
+      if (candidate.doubt === true || missingSource) {
         unsure.push(candidate)
         continue
       }
@@ -570,7 +598,6 @@ export const evaluateQuotations = (
     return unsure.length > 0 ? { quotation: 'not_checked', firstDifferenceAt: null, doubt: true, failed: unsure }
       : { quotation: 'exact', firstDifferenceAt: null, doubt: false, failed: [] }
   }
-  if (otherSource) return { quotation: 'not_checked', firstDifferenceAt: null, doubt: true, failed }
   return { quotation: 'differs', firstDifferenceAt, doubt: false, failed }
 }
 

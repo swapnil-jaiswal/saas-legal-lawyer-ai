@@ -1,7 +1,7 @@
 // GX3 part B: every quotation of the sentence that can belong to a citation is compared, with straight, curly,
 // single and double marks (Hindi too), a scare-quoted single word left alone, and a quotation over two sentences.
-// A sentence with two citations, one of whose quotations is not in this passage, is never exact: it is a doubt the
-// advocate must confirm.
+// A sentence with two citations compares each quotation with every marked passage of the sentence: a quotation that
+// matches one passes, and one that matches none of the readable passages is a blocking difference.
 import { describe, expect, it, vi } from 'vitest';
 import type { IkDocResponse, IkMetaResponse } from '@arzi/core/api';
 import type { AuthorityEntry, AuthorityPassage } from '@arzi/core/citations';
@@ -153,14 +153,11 @@ describe('runChecks quotation: every quotation of the sentence that can belong t
     expect(wrong[0]?.quotation).toBe('differs');
   });
 
-  it('never says exact when another citation source stands in the same sentence: it is a doubt', async () => {
+  it('says exact when every quotation matches a marked passage of the sentence', async () => {
     const rows = await run(`It was said "${LONG}" {{cite:a1#p1}} and "${LONG2}" {{cite:a1#p2}}.`, ['p1', 'p2']);
     expect(rows).toHaveLength(2);
-    for (const row of rows) {
-      expect(row.quotation).not.toBe('exact');
-      expect(row.quotation).toBe('not_checked');
-      expect(doubtOf(row)).toBe(true);
-    }
+    expect(rows.map((row) => row.quotation)).toEqual(['exact', 'exact']);
+    expect(rows.some(doubtOf)).toBe(false);
   });
 
   it('says exact when both markers of the sentence point at the same passage', async () => {

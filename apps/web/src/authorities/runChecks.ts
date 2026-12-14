@@ -18,9 +18,8 @@
 
 import type { IkDocMeta, SupportCheckRequest } from '@arzi/core/api';
 import {
-  contextText, evaluateQuotations, indexDraftQuotations, otherSourceBeside, quotationCandidates,
-  quotationDoubtKey,
-  looseQuotations,
+  contextText, evaluateQuotations, indexDraftQuotations, quotationCandidates,
+  quotationDoubtKey, looseQuotations, sameSentenceMarkers,
 } from '@arzi/core/checks';
 import type { DraftQuotationIndex } from '@arzi/core/checks';
 import type { AuthorityEntry, CitationCheck, CiteOccurrence, QuotationCheck, SupportCheck } from '@arzi/core/citations';
@@ -103,6 +102,7 @@ export const runChecks: RunChecks = async (input, deps) => {
   };
   const entries = new Map(input.matter.authorities.map((e) => [e.authority.id, e] as const));
   const loaded = new Map<string, Loaded>();
+  const locatedBy = new Map<string, Located>();
   const stamp = deps.now();
   const rows: CitationCheck[] = [];
 
@@ -162,6 +162,29 @@ export const runChecks: RunChecks = async (input, deps) => {
     return { status: 'available', text, permissions: doc.permissions };
   };
 
+  // The marked passages of the sentence a marker belongs to, or null for one that could not be read: a quotation
+  // matches the sentence when it matches any of them, and a difference is definite only when all could be read.
+  const passageSources = async (marker: CiteOccurrence, quoteIndex: DraftQuotationIndex): Promise<(string | null)[]> => {
+    const here = markersByParagraph.get(marker.paragraphId) ?? [marker];
+    const sources: (string | null)[] = [];
+    const seen = new Set<string>();
+    for (const other of sameSentenceMarkers(quoteIndex, here, marker)) {
+      const otherEntry = entries.get(other.authorityId);
+      if (!otherEntry) continue;
+      const inside = `${other.authorityId}#${other.passageId}`;
+      if (seen.has(inside)) continue;
+      seen.add(inside);
+      const cached = locatedBy.get(other.key);
+      if (cached !== undefined) { sources.push(cached.status === 'available' ? cached.text : null); continue; }
+      const otherDoc = await load(otherEntry.authority.ikDocId);
+      if (stopped()) return sources;
+      const where = await locate(otherEntry, other, otherDoc);
+      if (stopped()) return sources;
+      sources.push(where.status === 'available' ? where.text : null);
+    }
+    return sources;
+  };
+
   for (let index = 0; index < occurrences.length; index += 1) {
     const marker = occurrences[index];
     if (!marker) continue;
@@ -187,16 +210,18 @@ export const runChecks: RunChecks = async (input, deps) => {
 
     const located = await locate(entry, marker, doc);
     if (stopped()) return rows;
+    locatedBy.set(marker.key, located);
     const quoteIndex = quotationIndexFor(marker.paragraphId);
     const candidates = quotationCandidates(quoteIndex, marker.start);
     const loose = looseQuotations(quoteIndex, (markersByParagraph.get(marker.paragraphId) ?? [marker])
       .filter((other) => entries.has(other.authorityId)), marker);
-    const otherSource = otherSourceBeside(quoteIndex, markersByParagraph.get(marker.paragraphId) ?? [marker], marker);
     let quotation: QuotationCheck = candidates.length === 0 ? 'not_applicable' : 'not_checked';
     let firstDifferenceAt: number | null = null;
     let doubt = false;
     if (candidates.length + loose.length > 0 && located.status === 'available') {
-      const verdict = evaluateQuotations(candidates, located.text, otherSource, deps.core.compareQuotation, loose);
+      const sources = await passageSources(marker, quoteIndex);
+      if (stopped()) return rows;
+      const verdict = evaluateQuotations(candidates, sources, false, deps.core.compareQuotation, loose);
       quotation = verdict.quotation;
       firstDifferenceAt = verdict.firstDifferenceAt;
       doubt = verdict.doubt;
