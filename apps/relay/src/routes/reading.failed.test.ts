@@ -111,6 +111,36 @@ describe('POST /v1/reading settles a failed call with the word failed', () => {
     // GX2: a cut answer is still handed to the advocate, so its unit, read and follow-up count like a success.
     expect(s.docLedger.settleDoc).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1' }), 1234)
   })
+
+  it('a cut answer with unreadable JSON is still answered as cut off and bills its real tokens', async () => {
+    const s = setup({ ok: false, kind: 'bad_response', status: 200, retryable: false, billing: 'usage',
+      usage: { inputTokens: 100, outputTokens: 20 }, cutoff: true })
+    const r = await run(s)
+    expect(r.status).toBe(200)
+    expect(r.json).toMatchObject({ task: 'reading_summary', requestId: 'r1', output: null, truncated: true })
+    expect(s.docLedger.settleDoc).toHaveBeenCalledTimes(1)
+    expect(s.docLedger.settleDoc).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1' }), 1234, 'failed')
+    expect(s.docLedger.releaseDoc).not.toHaveBeenCalled()
+  })
+
+  it('a follow-up whose every point names an unusable place fails, is billed, and is not counted as used', async () => {
+    const s = setup({ ok: true, truncated: false, usage: { inputTokens: 100, outputTokens: 20 },
+      toolInput: { points: [{ heading: 'answer', text: 'The notice was served.', page: 0,
+        quote: 'Zorvan Quillfeather admits the notice' }] } })
+    const r = await run(s, body({ task: 'reading_followup', question: 'Was the notice admitted?' }))
+    expect(r.status).toBe(502)
+    expect(r.json).toMatchObject({ error: { code: 'upstream_error' } })
+    expect(s.docLedger.settleDoc).toHaveBeenCalledTimes(1)
+    expect(s.docLedger.settleDoc).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1' }), 1234, 'failed')
+    expect(s.docLedger.releaseDoc).not.toHaveBeenCalled()
+  })
+
+  it('a genuinely empty points list is still a success and settles without the word failed', async () => {
+    const s = setup(success(false))
+    const r = await run(s, body({ task: 'reading_followup', question: 'Was the notice admitted?' }))
+    expect(r.status).toBe(200)
+    expect(s.docLedger.settleDoc).toHaveBeenCalledWith(expect.objectContaining({ id: 'res-1' }), 1234)
+  })
 })
 
 describe('POST /v1/reading says what stopped the service', () => {

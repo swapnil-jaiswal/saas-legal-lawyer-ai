@@ -145,9 +145,11 @@ export type ParseModelConfig = (raw: string | undefined) => ModelConfig | null; 
 // Map usage.input_tokens/output_tokens. max_tokens truncation is billed; never accept partial JSON as a draft.
 export interface AnthropicTool { name: string; description: string; inputSchema: Record<string, unknown> }
 export interface AnthropicCall { model: string; system: string; user: string; tool: AnthropicTool; maxOutputTokens: number }
+// cutoff: true on a failed reply whose stop_reason was max_tokens (the answer was cut off at the output limit), kept
+// even when the JSON it left behind cannot be parsed, so a reading route can answer it as cut off.
 export type AnthropicOutcome = { ok: true; toolInput: unknown; usage: TokenUsage; truncated: boolean }
   | ({ ok: false; kind: 'http_error' | 'timeout' | 'network' | 'bad_response' | 'refusal'; status: number | null;
-      retryable: boolean } & ({ billing: 'none' | 'unknown' } | { billing: 'usage'; usage: TokenUsage }));
+      retryable: boolean; cutoff?: true } & ({ billing: 'none' | 'unknown' } | { billing: 'usage'; usage: TokenUsage }));
 // Messages refusals (HTTP 200): output begun, or pre-output bio/frontier_llm/reasoning_extraction → billed;
 // other documented pre-output refusals (including null category) → none. UNVERIFIED: recheck provider policy before release.
 // HTTP errors (PROV decision 6): the provider says failed requests are not charged, so a documented error body

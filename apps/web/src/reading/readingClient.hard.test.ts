@@ -92,6 +92,22 @@ describe('runReading, hard cases', () => {
     expect(out).toMatchObject({ ok: true, result: { points: [{ text: 'Point of part 1.' }] } })
   })
 
+  it('a cut answer with no readable output reaches the browser as cut off, not a general fault', async () => {
+    const doc = docOf(page(1, 'Harbans Tolwalkar filed the suit for recovery of rent in the year 2018.'))
+    const { t } = scripted((b) => ({ ok: true as const, body: reply(b, null, true) }))
+    const out = await runReading({ ...base, task: 'summary', doc }, { transport: t, approve: async () => true })
+    expect(out).toMatchObject({ ok: false, stage: 'refused', code: 'truncated' })
+  })
+
+  it('an answer whose every point has an unusable place is never an empty good result', async () => {
+    const doc = docOf(page(1, 'Harbans Tolwalkar filed the suit for recovery of rent in the year 2018.'))
+    const output = { points: [{ heading: 'facts', text: 'The notice was served.', page: 0,
+      quote: 'filed the suit for recovery of rent' }] }
+    const { t } = scripted(ok(output))
+    const out = await runReading({ ...base, task: 'summary', doc }, { transport: t, approve: async () => true })
+    expect(out).toMatchObject({ ok: false, stage: 'bad_output' })
+  })
+
   it('a refusal in the third part is the whole answer: refused, and no join is made', async () => {
     const doc = docOf(page(1, LONG), page(2, LONG), page(3, LONG))
     const { t, sent } = scripted((b, index) => (index < 2
