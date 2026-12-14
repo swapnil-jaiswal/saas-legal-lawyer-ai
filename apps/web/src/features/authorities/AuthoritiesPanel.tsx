@@ -9,6 +9,10 @@ import type { IkAttribution, IkSearchResponse } from '@arzi/core/api';
 import type { AuthorityEntry } from '@arzi/core/citations';
 import { showInLang, useT } from '../../i18n/language';
 import { IkCreditMark } from './IkNotice';
+import { CheckedTick, useChecked } from '../matter/CheckedTick';
+import { warningKeys } from '../matter/MaskPreview';
+import type { HeldText } from './heldText';
+import { heldTicket } from '../../app/useAuthorities';
 // N5: a refused search is told from its code, in the advocate's words, and never in the relay's own English.
 import { isKnownFaultCode, relayFault } from '@arzi/core/relayFaults';
 import type { RelayFault } from '@arzi/core/relayFaults';
@@ -77,6 +81,8 @@ const attributionStyle: CSSProperties = { fontSize: 12, color: '#555', margin: '
 
 const alertStyle: CSSProperties = { margin: '6px 0', color: '#a33', overflowWrap: 'anywhere' };
 
+const heldStyle: CSSProperties = { margin: '6px 0', color: '#6b4b00', overflowWrap: 'anywhere' };
+
 const noticeStyle: CSSProperties = { margin: '6px 0', color: '#2c5c2c', overflowWrap: 'anywhere' };
 
 const emptyStyle: CSSProperties = { margin: 0, color: '#666' };
@@ -130,15 +136,20 @@ const searchErrorLine = (answer: SearchError): Line | RelayFault =>
 const linkErrorLine = (answer: { message: string; code?: string }): Line | RelayFault =>
   answer.code !== undefined && isKnownFaultCode(answer.code) ? relayFault('ik', answer.code) : { text: answer.message };
 
-export const AuthoritiesPanel: FC<AuthoritiesPanelProps & {
+type AuthoritiesHeldProps = Omit<AuthoritiesPanelProps, 'onSearch'> & {
+  onSearch(q: string, page: number, confirmed?: string): Promise<CallResult<IkSearchResponse>>;
+  /** Parts of a name or numbers still visible in the query; the search waits for the tick of this exact text. */
+  searchHold?(query: string): HeldText | null;
   /**
    * True when Indian Kanoon is not set up. Only what needs the service goes: the search box and its results (so no
    * judgment can be added from a search). The list, its retry, open and remove buttons, the link box and the plain
    * notice above the panel all stay, because every one of them is a local action that costs nothing, and removing a
    * marker is the only way an advocate can clear a citation that holds the download back.
    */
-  ikNotConnected?: boolean
-}> = ({
+  ikNotConnected?: boolean;
+};
+
+export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
   entries,
   attribution,
   registerHasParty,
@@ -147,8 +158,9 @@ export const AuthoritiesPanel: FC<AuthoritiesPanelProps & {
   onAddLink,
   onRemove,
   onOpen,
+  searchHold,
   ikNotConnected,
-}: AuthoritiesPanelProps & { ikNotConnected?: boolean }) => {
+}: AuthoritiesHeldProps) => {
   const t = useT();
   const ids = { query: useId(), link: useId(), results: useId(), list: useId() };
 
@@ -159,17 +171,22 @@ export const AuthoritiesPanel: FC<AuthoritiesPanelProps & {
   const [searching, setSearching] = useState(false);
   const [hitNotice, setHitNotice] = useState<Line | null>(null);
 
+  const held = searchHold?.(query) ?? null;
+  const ticket = held === null ? null : heldTicket(held, [query]);
+  const checked = useChecked(ticket);
+
   const [link, setLink] = useState('');
   const [linkError, setLinkError] = useState<Line | RelayFault | null>(null);
   const [linkNotice, setLinkNotice] = useState<Line | null>(null);
   const [addingLink, setAddingLink] = useState(false);
 
-  const runSearch = async (text: string, wantedPage: number): Promise<void> => {
+  const runSearch = async (text: string, wantedPage: number, confirmed?: string): Promise<void> => {
     setSearching(true);
     setSearchError(null);
     setHitNotice(null);
     try {
-      const answer = await onSearch(text, wantedPage);
+      const answer = confirmed === undefined ? await onSearch(text, wantedPage)
+        : await onSearch(text, wantedPage, confirmed);
       if (answer.ok) {
         setResults(answer.data);
         setPage(wantedPage);
@@ -236,7 +253,8 @@ export const AuthoritiesPanel: FC<AuthoritiesPanelProps & {
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            void runSearch(query, 0);
+            if (held !== null && !checked.checked) return;
+            void runSearch(query, 0, ticket !== null && checked.checked ? ticket : undefined);
           }}
         >
           <div style={rowStyle}>
@@ -249,14 +267,29 @@ export const AuthoritiesPanel: FC<AuthoritiesPanelProps & {
               value={query}
               onChange={(event) => setQuery(event.target.value)}
             />
-            <button type="submit" className="btn-primary" disabled={searching}>
+            <button type="submit" className="btn-primary" disabled={searching || (held !== null && !checked.checked)}>
               {t('authorities.search.submit')}
             </button>
           </div>
         </form>
         )}
+        {held !== null && registerHasParty !== false ? (
+          <div>
+            {held.names.length > 0 ? (
+              <p style={heldStyle}>
+                {t(held.names.length === 1 ? 'authorities.search.held_name_one' : 'authorities.search.held_name_many',
+                  { word: held.names[0] ?? '', words: held.names.join(', ') })}
+              </p>
+            ) : null}
+            {held.numbers.map((kind) => (
+              <p key={kind} style={heldStyle}>{t(warningKeys[kind])}</p>
+            ))}
+            <CheckedTick state={checked} t={t} disabled={searching} />
+          </div>
+        ) : null}
         {searchError ? ('keys' in searchError ? (
-          <RelayFaultNotice fault={searchError} onTryAgain={() => void runSearch(query, page)} />
+          <RelayFaultNotice fault={searchError} onTryAgain={() =>
+            void runSearch(query, page, ticket !== null && checked.checked ? ticket : undefined)} />
         ) : (
           <p role="alert" style={alertStyle}>
             {lineText(searchError, t)}
@@ -305,7 +338,8 @@ export const AuthoritiesPanel: FC<AuthoritiesPanelProps & {
             <p style={emptyStyle}>{t(page === 0 ? 'authorities.search.no_results_first' : 'authorities.search.no_results')}</p>
           ) : null}
           {results.hits.length === 0 ? null : (
-            <button type="button" disabled={searching} onClick={() => void runSearch(query, page + 1)}>
+            <button type="button" disabled={searching || (held !== null && !checked.checked)}
+              onClick={() => void runSearch(query, page + 1, ticket !== null && checked.checked ? ticket : undefined)}>
               {t('authorities.search.next_page')}
             </button>
           )}

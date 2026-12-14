@@ -82,7 +82,7 @@ export const TrackerFilters = ({ t, value, options, statuses, onChange }: Tracke
           <option value="">{t('tracker.filter.any')}</option>
           {options.docTypes.map((docType) => (
             <option key={docType} value={docType}>
-              {docTypeTitle(docType)}
+              {docTypeTitle(docType, t)}
             </option>
           ))}
         </select>

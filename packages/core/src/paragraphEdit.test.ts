@@ -6,8 +6,9 @@ import { describe, expect, it } from 'vitest';
 import { appendRevision } from './sections';
 import { parseMatterBody } from './matterOps';
 import {
-  editParagraph, hasAdvocateEdits, snapshotOf, undoEdit, type ParagraphSnapshot,
+  editParagraph, hasAdvocateEdits, splitEditedParagraph, snapshotOf, undoEdit, type ParagraphSnapshot,
 } from './paragraphEdit';
+import { paragraphLabels } from './paragraphLabels';
 import type { MatterBodyV1, Paragraph, SectionDraft } from './matter';
 
 const AT = '2026-05-04T09:00:00.000Z';
@@ -134,6 +135,171 @@ describe('editParagraph', () => {
     expect(none.ok).toBe(false);
     if (!none.ok) expect(none.refused).toBe('no_section');
     expect(inForce(m, 'facts')[0]?.text).toBe('Two.');
+  });
+});
+
+describe('a blank line starts a new paragraph', () => {
+  it('makes one paragraph per part, in order, keeping the first id and giving new parts new ids', () => {
+    const m = matter({ facts: section('facts', [
+      para('p1', 'The old words.', { factIds: ['f1', 'f2'], basis: 'records' }),
+      para('p2', 'Later words.'),
+    ]) });
+    const { matter: next } = ok(m, 'facts', 'p1', 'First part.\n\nSecond part.\n\n\nThird part.');
+    const list = inForce(next, 'facts');
+    expect(list.map((paragraph) => paragraph.text)).toEqual(['First part.', 'Second part.', 'Third part.', 'Later words.']);
+    expect(list[0]?.id).toBe('p1');
+    expect(list[0]?.factIds).toEqual(['f1', 'f2']);
+    expect(list[0]?.basis).toBe('records');
+    expect(list[0]?.editedBy).toBe('advocate');
+    expect(list[0]?.editedAt).toBe(AT);
+    expect(list[1]?.id).not.toBe('p1');
+    expect(list[1]?.id).not.toBe(list[2]?.id);
+    expect(list[1]?.id).not.toBe('p2');
+    expect(list[2]?.id).not.toBe('p2');
+    expect(list[1]?.basis).toBeNull();
+    expect(list[2]?.basis).toBeNull();
+    expect(list[1]?.editedBy).toBe('advocate');
+    expect(list[2]?.editedAt).toBe(AT);
+    expect(list[3]).toEqual(para('p2', 'Later words.'));
+  });
+
+  it('gives each part its own number, in order', () => {
+    const m = matter({ facts: section('facts', [para('p1', 'One.'), para('p2', 'Three.')]) });
+    const { matter: next } = ok(m, 'facts', 'p1', 'One.\n\nTwo.');
+    const labels = paragraphLabels(next, 'petition',
+      { facts: { group: 'body', style: 'arabic' } });
+    const list = inForce(next, 'facts');
+    expect(labels.get(list[0]?.id ?? '')).toBe('1');
+    expect(labels.get(list[1]?.id ?? '')).toBe('2');
+    expect(labels.get(list[2]?.id ?? '')).toBe('3');
+  });
+
+  it('keeps a single line break as a line break in the same paragraph', () => {
+    const { matter: next } = ok(matter({ facts: section('facts', [para('p1', 'One.')]) }), 'facts', 'p1',
+      'Line one.\nLine two.');
+    const list = inForce(next, 'facts');
+    expect(list).toHaveLength(1);
+    expect(list[0]?.text).toBe('Line one.\nLine two.');
+  });
+
+  it('drops empty parts and blank lines that carry spaces, and refuses an edit that leaves nothing', () => {
+    const m = matter({ facts: section('facts', [para('p1', 'One.')]) });
+    const { matter: next } = ok(m, 'facts', 'p1', '\n\n First. \n \n\n Second. \n\n');
+    expect(inForce(next, 'facts').map((paragraph) => paragraph.text)).toEqual(['First.', 'Second.']);
+    for (const text of ['\n\n  \n\t\n']) {
+      const out = editParagraph(m, { sectionId: 'facts', paragraphId: 'p1', text, at: AT });
+      expect(out.ok).toBe(false);
+      if (!out.ok) expect(out.refused).toBe('empty_text');
+    }
+  });
+
+  it('keeps citation and paragraph markers in the part they stand in', () => {
+    const { matter: next } = ok(matter({ facts: section('facts', [para('p1', 'One.')]) }), 'facts', 'p1',
+      'First {{cite:au1#p1}} stays.\n\nSecond {{para:g2}} stays.');
+    const list = inForce(next, 'facts');
+    expect(list[0]?.text).toBe('First {{cite:au1#p1}} stays.');
+    expect(list[1]?.text).toBe('Second {{para:g2}} stays.');
+    expect(list[0]?.text).not.toContain('{{para:g2}}');
+    expect(list[1]?.text).not.toContain('{{cite:au1#p1}}');
+  });
+
+  it('lapses the approval and leaves the revision list and number alone', () => {
+    const m = matter({ facts: section('facts', [para('p1', 'One.')], 'approved', 3) });
+    const { matter: next } = ok(m, 'facts', 'p1', 'One.\n\nTwo.');
+    const draft = next.sections.facts;
+    expect(draft?.status).toBe('drafted');
+    expect(draft?.staleBecause).toBeNull();
+    expect(draft?.currentRev).toBe(3);
+    expect(draft?.revisions).toHaveLength(1);
+  });
+
+  it('undo puts back the one paragraph and removes the new parts', () => {
+    const m = matter({ facts: section('facts', [
+      para('p1', 'One.', { basis: 'records' }),
+      para('p2', 'Two.'),
+    ]) });
+    const { matter: edited, before } = ok(m, 'facts', 'p1', 'First.\n\nSecond.');
+    expect(before.added).toEqual(splitEditedParagraph('p1', 'First.\n\nSecond.').slice(1));
+    const back = undoEdit(edited, 'facts', 'p1', before);
+    expect(inForce(back, 'facts')).toEqual([para('p1', 'One.', { basis: 'records' }), para('p2', 'Two.')]);
+  });
+});
+
+describe('splitting the same words again', () => {
+  it('gives new parts ids no paragraph holds, and undo takes back only the paragraphs of that edit', () => {
+    const m0 = matter({ facts: section('facts', [para('p1', 'Original.')]) });
+    const first = ok(m0, 'facts', 'p1', 'First.\n\nCosts are reserved.');
+    expect(inForce(first.matter, 'facts').map((p) => p.text)).toEqual(['First.', 'Costs are reserved.']);
+    const second = ok(first.matter, 'facts', 'p1', 'First, revised.\n\nCosts are reserved.');
+    const list = inForce(second.matter, 'facts');
+    expect(list.map((p) => p.text)).toEqual(['First, revised.', 'Costs are reserved.', 'Costs are reserved.']);
+    expect(new Set(list.map((p) => p.id)).size).toBe(list.length);
+    expect(second.before.added).toEqual([{ id: expect.any(String), text: 'Costs are reserved.' }]);
+    expect(second.before.added?.[0]?.id).not.toBe(first.before.added?.[0]?.id);
+    const undoneSecond = undoEdit(second.matter, 'facts', 'p1', second.before);
+    expect(inForce(undoneSecond, 'facts').map((p) => p.text)).toEqual(['First.', 'Costs are reserved.']);
+    const undoneFirst = undoEdit(undoneSecond, 'facts', 'p1', first.before);
+    expect(inForce(undoneFirst, 'facts').map((p) => p.text)).toEqual(['Original.']);
+  });
+
+  it('never loses or doubles a paragraph across 200 random edits, splits and undos', () => {
+    let seed = 0x5eed1234;
+    const rand = (): number => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 0x100000000;
+    };
+    const words = ['Alder', 'Bracken', 'Cinder', 'Dovetail', 'Ember', 'Fennel'];
+    let counter = 0;
+    const freshText = (): string => {
+      counter += 1;
+      return `${words[Math.floor(rand() * words.length)]} sentence ${counter}.`;
+    };
+    type Entry = { id: string; text: string };
+    let m = matter({ facts: section('facts', [para('p1', 'Original one.'), para('p2', 'Original two.')]) });
+    let model: Entry[] = [{ id: 'p1', text: 'Original one.' }, { id: 'p2', text: 'Original two.' }];
+    const stack: { paragraphId: string; before: ParagraphSnapshot; prior: Entry[] }[] = [];
+    for (let step = 0; step < 200; step += 1) {
+      const roll = rand();
+      if (roll < 0.22 && stack.length > 0) {
+        const entry = stack.pop()!;
+        m = undoEdit(m, 'facts', entry.paragraphId, entry.before);
+        model = entry.prior;
+      } else if (roll < 0.6) {
+        const index = Math.floor(rand() * model.length);
+        const target = model[index]!;
+        const text = freshText();
+        const prior = model;
+        const out = ok(m, 'facts', target.id, text);
+        m = out.matter;
+        model = prior.map((p, i) => (i === index ? { id: p.id, text } : p));
+        stack.push({ paragraphId: target.id, before: out.before, prior });
+        expect(out.before.added).toBeUndefined();
+      } else {
+        const index = Math.floor(rand() * model.length);
+        const target = model[index]!;
+        const count = 2 + Math.floor(rand() * 2);
+        const parts: string[] = [];
+        for (let k = 0; k < count; k += 1) {
+          parts.push(k === count - 1 && rand() < 0.6 ? 'Costs are reserved.' : freshText());
+        }
+        const text = parts.join('\n\n');
+        if (text.trim() === target.text) continue;
+        const prior = model;
+        const out = ok(m, 'facts', target.id, text);
+        m = out.matter;
+        const added = out.before.added ?? [];
+        expect(added.map((part) => part.text)).toEqual(parts.slice(1));
+        const expected: Entry[] = prior.flatMap((p, i) => i === index
+          ? [{ id: p.id, text: parts[0]! }, ...added.map((part) => ({ id: part.id, text: part.text }))]
+          : [p]);
+        expect(new Set(expected.map((p) => p.id)).size).toBe(expected.length);
+        model = expected;
+        stack.push({ paragraphId: target.id, before: out.before, prior });
+      }
+      const actual = inForce(m, 'facts').map((p) => ({ id: p.id, text: p.text }));
+      expect(actual).toEqual(model);
+      expect(new Set(actual.map((p) => p.id)).size).toBe(actual.length);
+    }
   });
 });
 

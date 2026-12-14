@@ -1,6 +1,6 @@
 // The inputs of the two reviews of the shared surname repair. Every name and number is invented.
 import { describe, expect, it } from 'vitest'
-import { buildMaskMap, buildMaskMapFromParties, findUnmasked, mask, unmask } from './masking'
+import { buildMaskMap, buildMaskMapFromParties, findUnmasked, mask, previewMask, unmask } from './masking'
 import type { ReadDocument } from './reading/contract'
 import { maskDocument } from './reading/docMask'
 
@@ -79,6 +79,15 @@ describe('a hidden number', () => {
     const text = 'Contact २४११०-१२३४५ today. '.repeat(27_000)
     const started = performance.now()
     expect(mask(text, map)).not.toContain('२४११०')
+    expect(performance.now() - started).toBeLessThan(3000)
+  }, 30_000)
+  it('keeps previewMask quick on a long text full of spaced numbers', () => {
+    const number = (pieces: string[]): string => pieces.join('  ')
+    const text = `Aadhaar ${number(['1234', '5678', '9012'])} phone ${number(['98765', '43210'])}. `.repeat(40_000)
+    expect(text.length).toBeGreaterThan(1_600_000)
+    const started = performance.now()
+    const preview = previewMask(text, { entries: [] })
+    expect(preview.warnings).toEqual(['aadhaar_like', 'phone'])
     expect(performance.now() - started).toBeLessThan(3000)
   }, 30_000)
 })

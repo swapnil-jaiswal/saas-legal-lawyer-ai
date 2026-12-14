@@ -2,7 +2,7 @@
 // and when the draft is opened, before the gate is computed; when the passage text is not at hand any more the last
 // definite finding stays in force as long as the quotation and the passage id are the same, across a close and open
 // and across a backup and restore; a self-check cannot override it, and a corrected quotation passes without a press.
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { CallResult, ChecksCore, IkClient, JudgmentCache, RunChecks } from '../contract';
 import type { IkDocResponse, IkMetaResponse } from '@arzi/core/api';
@@ -148,5 +148,34 @@ describe('a definite quotation finding is never lost while the quotation and the
     await waitFor(() => expect(fresh.hook.result.current.gateFor('petition').allowed).toBe(true));
     expect(fresh.hook.result.current.outcomeOf(KEY).status).toBe('self_checked');
     await waitFor(() => expect(findingsOf(fresh.saved()).length).toBe(0));
+  });
+
+  it('a snapshot answer that arrives late does not write old findings onto a body edited meanwhile', async () => {
+    const h = setupDesk(await baseMatter(GOOD_TEXT), true);
+    await waitFor(() => expect(h.hook.result.current.passagesLoaded).toBe(true));
+    await waitFor(() => expect(h.hook.result.current.checks[0]?.quotation).toBe('exact'));
+    await waitFor(() => expect(findingsOf(h.saved()).length).toBe(0));
+
+    const bad: M.MatterBodyV1 = { ...h.saved(), sections: drafted(BAD_TEXT) };
+    const edited: M.MatterBodyV1 = { ...h.saved(), sections: drafted(GOOD_TEXT) };
+    const original = globalThis.crypto.subtle.digest.bind(globalThis.crypto.subtle);
+    let release: (() => void) | null = null;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let held = false;
+    vi.spyOn(globalThis.crypto.subtle, 'digest').mockImplementation(async (algorithm, data) => {
+      const text = new TextDecoder().decode(data);
+      if (text.includes(WRONG)) { held = true; await gate; }
+      return original(algorithm, data);
+    });
+
+    // An answer for the body with the wrong quotation is still being hashed when the advocate's edit lands in the store.
+    h.setSaved(bad);
+    h.hook.rerender(h.options(bad, true));
+    await waitFor(() => expect(held).toBe(true));
+    h.setSaved(edited);
+    await act(async () => { release?.(); await new Promise((resolve) => setTimeout(resolve, 30)); });
+    expect((h.saved().sections.grounds?.revisions[0]?.paragraphs[0]?.text)).toBe(GOOD_TEXT);
+    expect(findingsOf(h.saved())).toEqual([]);
+    vi.restoreAllMocks();
   });
 });

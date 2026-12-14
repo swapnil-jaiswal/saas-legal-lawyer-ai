@@ -378,7 +378,9 @@ const parseSections = (value: unknown, errors: string[]): Partial<Record<Section
             text: readText(paragraph.text, `${at}.revisions[${index}].paragraphs[${pIndex}].text`, errors),
             factIds: readTextList(paragraph.factIds,
               `${at}.revisions[${index}].paragraphs[${pIndex}].factIds`, errors),
-            basis: paragraph.basis === undefined || paragraph.basis === null
+            // An empty text was stored when Not set was chosen: it reads back as no basis, so a draft already
+            // stored that way opens again. Any other unknown value is refused as it always was.
+            basis: paragraph.basis === undefined || paragraph.basis === null || paragraph.basis === ''
               ? null
               : readEnum(paragraph.basis, `${at}.revisions[${index}].paragraphs[${pIndex}].basis`,
                 ['personal_knowledge', 'records', 'legal_advice'] as const, errors, 'records'),

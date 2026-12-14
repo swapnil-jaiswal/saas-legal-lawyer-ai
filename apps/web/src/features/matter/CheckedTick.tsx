@@ -22,11 +22,13 @@ export interface CheckedState {
 
 /** `warnedText` is all that the advocate is asked to check, with its warnings, or null when there is no warning. */
 export const useChecked = (warnedText: string | null): CheckedState => {
-  const [ticked, setTicked] = useState<string | null>(null);
-  const checked = warnedText !== null && ticked === warnedText;
+  const [state, setState] = useState<{ text: string | null; ticked: boolean }>({ text: warnedText, ticked: false });
+  // A tick that was taken away by a changed text or a changed warning does not come back when the old text returns.
+  if (state.text !== warnedText) setState({ text: warnedText, ticked: false });
+  const checked = warnedText !== null && state.text === warnedText && state.ticked;
   return {
     needed: warnedText !== null, checked, waits: warnedText !== null && !checked,
-    set: (next) => setTicked(next ? warnedText : null),
+    set: (next) => setState({ text: warnedText, ticked: next && warnedText !== null }),
   };
 };
 

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { exportGate } from './exportGate'
+import { ALL_DEFINITIONS } from './doctypes'
+import { sectionAsksBasis } from './buildDocument'
 import { printedTexts } from './printedTexts'
 import { messageFor } from './messages'
 import { stripUnlisted } from './citations'
@@ -48,7 +50,7 @@ const input = (over: Partial<ExportGateInput> = {}): ExportGateInput => ({
 // Every section the petition needs, so that a matter called clean here has nothing left to say before a download.
 const requiredSections = (over: MatterBodyV1['sections'] = {}): MatterBodyV1['sections'] => ({
   synopsis: section('synopsis', [para('sy-1', null)]),
-  facts: section('facts', [para('f-1', null)]),
+  facts: section('facts', [para('f-1', 'records')]),
   grounds: section('grounds', [para('g-1', null)]),
   prayer: section('prayer', [para('pr-1', null)]),
   affidavit: section('affidavit', [para('a-1', 'personal_knowledge')]),
@@ -72,25 +74,103 @@ describe('exportGate', () => {
     expect(g.blockedBy).toEqual(['citations'])
   })
 
-  for (const sid of ['affidavit', 'verification', 'stay_affidavit'] as const) {
-    it(`a ${sid} paragraph without basis blocks and names the paragraph id`, () => {
-      const g = exportGate(input({ matter: matter({ [sid]: section(sid, [para('ok-1', 'records'), para('sworn-9', null)]) }) }))
+  for (const [documentId, sid, title] of [
+    ['petition', 'affidavit', 'Affidavit'],
+    ['petition', 'verification', 'Verification'],
+    ['stay', 'stay_affidavit', 'Affidavit in support of the stay application'],
+  ] as const) {
+    it(`a ${sid} paragraph without basis blocks and names the section, never the paragraph id`, () => {
+      const g = exportGate(input({ documentId, matter: matter({ [sid]: section(sid, [para('ok-1', 'records'), para('sworn-9', null)]) }) }))
       expect(g.canExport).toBe(false)
       expect(item(g, 'sworn_basis')?.status).toBe('block')
-      expect(item(g, 'sworn_basis')?.detail).toContain('sworn-9')
-      expect(item(g, 'sworn_basis')?.detail).not.toContain('ok-1')
+      expect(item(g, 'sworn_basis')?.detail).toEqual([title])
+      expect(item(g, 'sworn_basis')?.detail).not.toContain('sworn-9')
       expect(g.blockedBy).toEqual(['sworn_basis'])
     })
   }
 
-  it('paragraphs outside sworn sections and older revisions do not need a basis', () => {
+  it('the grounds and the prayer need no basis: they are argument, not fact', () => {
     const g = exportGate(input({ matter: matter({
-      facts: section('facts', [para('f-1', null)]), grounds: section('grounds', [para('g-1', null)]),
+      facts: section('facts', [para('f-1', 'records')]), grounds: section('grounds', [para('g-1', null)]),
+      prayer: section('prayer', [para('pr-1', null)]),
       affidavit: section('affidavit', [para('a-2', 'legal_advice')], [para('a-old', null)]) }) }))
     expect(item(g, 'sworn_basis')?.status).toBe('pass')
     expect(g.canExport).toBe(true)
   })
 
+  it('blocks when the printed verification reads a facts paragraph with no basis in force', () => {
+    const g = exportGate(input({ matter: matter(requiredSections({
+      facts: section('facts', [para('f-1', null)], [para('f-old', 'records')]),
+      verification: section('verification', [para('v-1', 'personal_knowledge')]),
+    })) }))
+    expect(g.canExport).toBe(false)
+    expect(item(g, 'sworn_basis')?.status).toBe('block')
+    expect(item(g, 'sworn_basis')?.detail).toEqual(['Facts'])
+    expect(g.blockedBy).toEqual(['sworn_basis'])
+  })
+
+  it('passes when the facts paragraph in force has a basis, even if an older one does not', () => {
+    const g = exportGate(input({ matter: matter(requiredSections({
+      facts: section('facts', [para('f-1', 'records')], [para('f-old', null)]),
+      verification: section('verification', [para('v-1', 'personal_knowledge')]),
+    })) }))
+    expect(item(g, 'sworn_basis')?.status).toBe('pass')
+    expect(g.canExport).toBe(true)
+  })
+
+  it('blocks a petition that prints its affidavit without a verification when a Facts paragraph has no basis', () => {
+    const g = exportGate(input({ matter: matter(requiredSections({
+      facts: section('facts', [para('f-1', null)]), verification: undefined,
+    })) }))
+    expect(item(g, 'sworn_basis')?.status).toBe('block')
+    expect(item(g, 'sworn_basis')?.detail).toEqual(['Facts'])
+    expect(g.canExport).toBe(false)
+  })
+
+  it('lets a petition with no sworn text print, and a blank paragraph asks for no basis', () => {
+    const blank = section('facts', [{ id: 'f-blank', text: '   ', factIds: [], basis: null }])
+    const noAffidavit = exportGate(input({ matter: matter(requiredSections({ facts: blank, affidavit: undefined })) }))
+    expect(item(noAffidavit, 'sworn_basis')?.status).toBe('pass')
+    expect(noAffidavit.canExport).toBe(true)
+    const withAffidavit = exportGate(input({ matter: matter(requiredSections({
+      facts: section('facts', [para('f-1', 'records'), { id: 'f-blank', text: '  ', factIds: [], basis: null }]),
+      verification: section('verification', [{ id: 'v-1', text: 'I verify.', factIds: [], basis: 'records' },
+        { id: 'v-blank', text: '   ', factIds: [], basis: null }]),
+    })) }))
+    expect(item(withAffidavit, 'sworn_basis')?.status).toBe('pass')
+    expect(withAffidavit.canExport).toBe(true)
+  })
+
+  it('blocks a stay application whose stay_application paragraph has no basis, and its card asks for one', () => {
+    const stay = (basis: 'records' | null) => exportGate(input({ documentId: 'stay', matter: matter({
+      stay_application: section('stay_application', [para('s-1', basis)]),
+      stay_affidavit: section('stay_affidavit', [para('sa-1', 'records')]),
+    }) }))
+    expect(item(stay(null), 'sworn_basis')?.detail).toEqual(['Application for stay'])
+    expect(item(stay(null), 'sworn_basis')?.status).toBe('block')
+    expect(sectionAsksBasis('stay', 'stay_application')).toBe(true)
+    expect(item(stay('records'), 'sworn_basis')?.status).toBe('pass')
+    const own = exportGate(input({ documentId: 'stay', matter: matter({
+      stay_application: section('stay_application', [para('s-1', 'records')]),
+      stay_affidavit: section('stay_affidavit', [para('sa-1', null)]),
+    }) }))
+    expect(item(own, 'sworn_basis')?.detail).toEqual(['Affidavit in support of the stay application'])
+  })
+
+  it('never names a section the advocate has no place to put right, for any document type', () => {
+    for (const definition of ALL_DEFINITIONS) {
+      const filled = Object.fromEntries(definition.sections.map((one) => [one.key, section(one.key, [para(`p-${one.key}`, null)])]))
+      const detail = item(exportGate(input({ documentId: definition.id, matter: matter(filled) })), 'sworn_basis')?.detail ?? []
+      const hasSworn = definition.sections.some((one) => one.source === 'model' && one.sworn)
+      if (!hasSworn) { expect(detail, definition.id).toEqual([]); continue }
+      expect(detail.length, definition.id).toBeGreaterThan(0)
+      for (const named of detail) {
+        const key = definition.sections.find((one) => one.title === named)?.key
+        expect(key, `${definition.id}: ${named}`).toBeDefined()
+        if (key !== undefined) expect([definition.id, key, sectionAsksBasis(definition.id, key)]).toEqual([definition.id, key, true])
+      }
+    }
+  })
   it('a pending import blocks', () => {
     const g = exportGate(input({ importPending: true }))
     expect(item(g, 'import_pending')?.status).toBe('block')
@@ -671,8 +751,8 @@ describe('exportGate: a placeholder left in the text', () => {
 describe('exportGate: a party token that would print', () => {
   const tokenOf = (n: string): string => ['[[PARTY_', n, ']]'].join('')
   it('blocks a token the register does explain, which nothing puts back before the file is written', () => {
-    const facts = section('facts', [para('f-1', null), { id: 'f-token',
-      text: `The petitioner ${tokenOf('1')} filed it.`, factIds: [], basis: null }])
+    const facts = section('facts', [para('f-1', 'records'), { id: 'f-token',
+      text: `The petitioner ${tokenOf('1')} filed it.`, factIds: [], basis: 'records' }])
     const g = exportGate(input({ matter: matter(requiredSections({ facts })) }))
     expect(g.canExport).toBe(false)
     expect(item(g, 'token_unknown')?.status).toBe('block')

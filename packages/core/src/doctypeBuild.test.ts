@@ -193,7 +193,7 @@ describe('the export gate of another document type', () => {
     const g = gate({ matter, documentId: 'misc_application' })
     const item = g.items.find((i) => i.id === 'sworn_basis')
     expect(item?.status).toBe('block')
-    expect(item?.detail).toEqual(['aa-1'])
+    expect(item?.detail).toEqual(['Application', 'Affidavit in support'])
   })
 })
 

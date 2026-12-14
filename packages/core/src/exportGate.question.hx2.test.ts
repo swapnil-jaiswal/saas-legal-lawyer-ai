@@ -33,7 +33,7 @@ const matter = (questions: readonly Question[]): MatterBodyV1 => ({
   annexures: [], interview: [], questions: [...questions], earlierProceedingRefs: [], authorities: [], confirmations: [],
   caseDetails: { ...DETAILS },
   sections: {
-    synopsis: section('synopsis', [para('sy-1', null)]), facts: section('facts', [para('f-1', null)]),
+    synopsis: section('synopsis', [para('sy-1', null)]), facts: section('facts', [para('f-1', 'records' as BasisT)]),
     grounds: section('grounds', [para('g-1', null)]), prayer: section('prayer', [para('pr-1', null)]),
     affidavit: section('affidavit', [para('a-1', 'personal_knowledge' as BasisT)]),
   },

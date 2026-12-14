@@ -35,3 +35,11 @@ Status, evening of 2026-12-13: the limit reset and the third reviewer looked at 
 Status, night of 2026-12-13: the third reviewer's limit reset and it looked at the last round of pull request 21, 662c72d..da3d993. It had no major findings and four minor ones; one of those, on very long names, is fixed in version 1.5.1 (pull request 22). A fix of a second one, a changed note beside a name, was taken out again there because it could interrupt typing. What merged after da3d993 in pull request 21 is one test helper and this log. No review is pending for pull requests 1 to 21.
 
 Pull request 22 (version 1.5.1) was reviewed by all three. The last commit only takes out the change the third reviewer objected to and edits this log.
+
+## Sol pending
+
+The third reviewer reached its usage limit on the evening of 2026-12-14 and the review tool answered with a smaller model without saying so. These changes were merged without a review of the third reviewer and wait for one after 2026-12-19:
+
+- Pull request 27, its last commit, 3f66438. The limit was reached in the middle of that review.
+- Pull request 29 (version 1.6.0), 8b99e3e..792f059. The third reviewer saw an earlier state of c55abcf and none of the four commits after it. The second reviewer approved the final state.
+- Pull request of version 1.6.1: the output schema of the reading tasks no longer holds a number limit.

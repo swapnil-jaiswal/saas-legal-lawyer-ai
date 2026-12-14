@@ -19,6 +19,14 @@ export const authoritiesWords: UiCatalogue = {
   'authorities.search.not_cached': { en: 'Results are not kept after this session', hi: 'इस सत्र के बाद परिणाम नहीं रखे जाते' },
   'authorities.search.remove_names': { en: 'Remove party names from the search', hi: 'खोज से पक्षकारों के नाम हटाएँ' },
   'authorities.search.failed': { en: 'The search could not run. Try again.', hi: 'खोज नहीं चल सकी। दोबारा कोशिश करें।' },
+  'authorities.search.held_name_one': {
+    en: "Part of a party's name is still visible in the search: {word}. Tick below to search with it as typed.",
+    hi: 'खोज में किसी पक्ष के नाम का एक हिस्सा अभी दिख रहा है: {word}। उसे वैसे ही लेकर खोजने के लिए नीचे निशान लगाएँ।',
+  },
+  'authorities.search.held_name_many': {
+    en: "Parts of a party's names are still visible in the search: {words}. Tick below to search with them as typed.",
+    hi: 'खोज में किसी पक्ष के नामों के कुछ हिस्से अभी दिख रहे हैं: {words}। उन्हें वैसे ही लेकर खोजने के लिए नीचे निशान लगाएँ।',
+  },
 
   // Adding one authority by its address.
   'authorities.link.heading': { en: 'Add from a link', hi: 'लिंक से जोड़ें' },

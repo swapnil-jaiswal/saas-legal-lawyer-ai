@@ -1,7 +1,7 @@
 // S1-5 RESULT: must turn green. Invented names and text only.
 import { describe, expect, it } from 'vitest'
 import { buildMaskMap, mask } from '../masking'
-import { checkPoints, parseReadingOutput, readingNoteText, sanitizeReadings } from './readingResult'
+import { checkPoints, parseReadingOutput, readingNoteText, readingOutputState, sanitizeReadings } from './readingResult'
 import { READING_NOTE_MARK } from './contract'
 import type { ReadDocument, ReadingRecord } from './contract'
 
@@ -43,6 +43,18 @@ describe('parseReadingOutput', () => {
     expect(parseReadingOutput('summary', 'text')).toBeNull()
     expect(parseReadingOutput('summary', { points: 'x' })).toBeNull()
     expect(parseReadingOutput('summary', [])).toBeNull()
+  })
+})
+
+describe('readingOutputState', () => {
+  it('tells a genuinely empty list from a list in which every point was unusable', () => {
+    expect(readingOutputState('summary', { points: [] })).toBe('empty')
+    expect(readingOutputState('followup', { points: [{ heading: 'answer', text: 'The notice was served.',
+      page: 0, quote: 'Zorvan Quillfeather admits the notice' }] })).toBe('unusable')
+    expect(readingOutputState('followup', { points: [{ heading: 'answer', text: 'The notice was served.',
+      page: 1, quote: 'Zorvan Quillfeather admits the notice' }] })).toBe('usable')
+    expect(readingOutputState('summary', null)).toBe('malformed')
+    expect(readingOutputState('summary', { points: 'x' })).toBe('malformed')
   })
 })
 

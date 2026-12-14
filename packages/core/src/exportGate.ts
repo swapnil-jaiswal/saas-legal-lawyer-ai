@@ -1,18 +1,19 @@
 // One place decides whether Download may fire. Blocking faults stop the export; advisories only warn.
 import type { ExportGateFn } from './signatures45';
 import type { AnnexureReport, ExportGate, ExportGateInput, ExportGateItem, ExportGateItemId } from './export';
-import type { DocumentId, MatterBodyV1, SectionId } from './matter';
+import type { DocumentId, MatterBodyV1, Paragraph, SectionId } from './matter';
 import type { CourtTemplateV1 } from './courtFormat';
 import { stripUnlisted, CITE_MARKER_SOURCE } from './citations';
 import type { Authority } from './citations';
 // The one place format the workspace writes and this gate reads, so the two sides of the rule cannot drift.
 import { PLACE_SEPARATOR as PLACE_SEPARATOR_FROM_RULE } from './selfCheck';
-import { SWORN_SECTIONS, revisionInForce } from './sections';
+import { revisionInForce } from './sections';
 import { paragraphLabels } from './paragraphLabels';
 import { findPrintedTokens } from './masking';
 import { leftoverPlaceholders } from './exportRefs';
 import type { PlaceholderKind } from './exportRefs';
-import { definitionFor, printsListOfDates, requiredSectionsFor, sectionHasText } from './buildDocument';
+import { definitionFor, printedSwornTexts, printsListOfDates, requiredSectionsFor, sectionAsksBasis,
+  sectionHasText } from './buildDocument';
 import { DETAIL_LABELS, PRINTED_ROLES, asRead, holdsPlaceholder, holdsWrittenDate, printedTexts, readings,
   unconfirmedChronology } from './printedTexts';
 import type { PrintedText } from './printedTexts';
@@ -23,20 +24,28 @@ import { realParties } from './hiddenWords';
 const ITEM_ORDER: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures',
   'details_missing', 'sections_missing', 'dates_unconfirmed', 'dates_not_printed', 'format_unconfirmed', 'import_pending',
   'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left'];
-// Ids of the current-revision paragraphs that swear to something without a stated basis. Older revisions are kept
-// for history only and never reach the file, so they do not count. The revision is the one revisionInForce names.
-// A sworn section is one the definition marks sworn: every version 1 sworn section, whichever document is being
-// exported, and the sworn sections of the document in hand.
+// A blank paragraph is not printed, so it needs no basis and could not be found on the screen either.
+const lacksBasis = (paragraph: Paragraph): boolean => !paragraph.basis && paragraph.text.trim() !== '';
+
+// Titles of the sections of this document whose non-blank paragraphs are sworn to without a stated basis, in
+// definition order. A printed sworn text (a verification or any affidavit, source model, with text in force) swears
+// its own paragraphs and every paragraph of each section its definition names in contextFrom. Only a section whose
+// card asks for a basis counts (sectionAsksBasis), so nothing can stop a download the advocate has no place to put
+// right; the grounds and the prayer are the one named exception. The sworn sections of another document of the same
+// matter do not print in this file and do not count. A blank paragraph prints nothing, so it needs no basis. Only
+// section titles reach the panel: never a paragraph id and never matter text.
 function swornWithoutBasis(m: MatterBodyV1, document: DocumentId): string[] {
-  const sworn = new Set<SectionId>(SWORN_SECTIONS);
-  for (const section of definitionFor(document)?.sections ?? []) if (section.sworn) sworn.add(section.key);
-  const ids: string[] = [];
-  for (const sectionId of sworn) {
-    const current = revisionInForce(m.sections[sectionId]);
-    if (current === null) continue;
-    for (const paragraph of current.paragraphs) if (paragraph.basis === null) ids.push(paragraph.id);
-  }
-  return ids;
+  const definition = definitionFor(document);
+  if (definition === null) return [];
+  const printed = printedSwornTexts(m, document);
+  if (printed.length === 0) return [];
+  const own = new Set<SectionId>(printed.map((section) => section.key));
+  const context = new Set<SectionId>(printed.flatMap((section) => [...section.contextFrom]));
+  return definition.sections
+    .filter((section) => (own.has(section.key) || context.has(section.key))
+      && sectionAsksBasis(document, section.key)
+      && (revisionInForce(m.sections[section.key])?.paragraphs.some(lacksBasis) ?? false))
+    .map((section) => section.title);
 }
 
 // Every draft whose pointer names no stored revision, whichever document it belongs to: the screen, the checks and

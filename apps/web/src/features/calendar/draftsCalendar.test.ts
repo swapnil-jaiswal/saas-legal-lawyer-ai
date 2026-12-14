@@ -52,6 +52,14 @@ describe('calendarCaseOfMeta', () => {
     expect(item.court).toBeNull()
   })
 
+  it('leaves out words after the court that are not a known bench or district', () => {
+    const item = calendarCaseOfMeta(meta({ title: 'Invented petition', court: 'Delhi High Court, West' }))
+    expect(item.reference).toBe('Writ petition, Delhi High Court, case number not entered')
+    expect(item.court).toBe('Delhi High Court')
+    expect(item.reference).not.toContain('West')
+    expect(item.namedReference).not.toContain('West')
+  })
+
   it('keeps only open drafts in the list and offers their own dates once', () => {
     const list = calendarCasesOf([
       meta({ id: 'd1' }),

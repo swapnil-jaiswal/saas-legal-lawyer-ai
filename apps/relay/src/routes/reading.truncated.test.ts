@@ -168,6 +168,24 @@ describe('a reading answer cut at the output limit counts like a success', () =>
     expect((await h.ledger.getUsage(ACCOUNT, MONTH)).summaryReview).toBe(1)
   })
 
+  it('a follow-up whose only point names page zero is billed but not counted, so it can be asked again', async () => {
+    const pageZero: AnthropicOutcome = { ok: true, truncated: false,
+      usage: { inputTokens: 100, outputTokens: 20 },
+      toolInput: { points: [{ heading: 'answer', text: 'The notice was served.', page: 0,
+        quote: 'Zorvan Quillfeather admits the notice' }] } }
+    const queue: AnthropicOutcome[] = [whole, pageZero, whole]
+    const h = harness({ limits: { ...limits, followUpsPerDocument: 1 }, outcome: () => queue.shift() ?? whole })
+    expect((await send(h)).status).toBe(200)
+    const bad = await send(h, body({ task: 'reading_followup', question: 'Was the notice admitted?' }))
+    expect(bad.status).toBe(502)
+    const again = await send(h, body({ task: 'reading_followup', question: 'Was the notice admitted?' }))
+    expect(again.status).toBe(200)
+    expect(again.json.followUps).toEqual({ used: 1, limit: 1, remaining: 0 })
+    const third = await send(h, body({ task: 'reading_followup', question: 'Was the notice admitted?' }))
+    expect(third.status).toBe(429)
+    expect(await h.ledger.totalSpend(MONTH)).toBe(3 * 1234)
+  })
+
   it('still gives the place back when the advocate gets nothing', async () => {
     const h = harness({ outcome: () => ({ ok: false, kind: 'http_error', status: 500, retryable: true,
       billing: 'none' }) })

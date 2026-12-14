@@ -43,8 +43,8 @@ export interface ParagraphEditorProps {
   render(text: string): string;
   /** A run of the section is in flight: nothing is changed meanwhile. */
   disabled: boolean;
-  /** The workspace writes the words. Absent: the paragraph is read only, as before. */
-  onSave?(paragraphId: string, text: string): void;
+  /** The workspace writes the words and returns the snapshot core recorded for Undo. Absent: read only. */
+  onSave?(paragraphId: string, text: string): ParagraphSnapshot | null | void;
   /** The workspace puts back the snapshot the save replaced. */
   onUndo?(paragraphId: string, before: ParagraphSnapshot): void;
 }
@@ -103,10 +103,14 @@ export const ParagraphEditor = ({ paragraph, label, render, disabled, onSave, on
       setTyping(null);
       return;
     }
-    setUndo({ text: paragraph.text, editedBy: paragraph.editedBy, editedAt: paragraph.editedAt });
+    // The core edit decides the ids of new parts and returns the snapshot for Undo; the box never works them out.
+    const returned = onSave?.(paragraph.id, typing);
+    const before = returned === undefined
+      ? { text: paragraph.text, editedBy: paragraph.editedBy, editedAt: paragraph.editedAt }
+      : returned;
+    if (before !== null) setUndo(before);
     setProblem(false);
     setTyping(null);
-    onSave?.(paragraph.id, typing);
   };
 
   return (
@@ -137,6 +141,7 @@ export const ParagraphEditor = ({ paragraph, label, render, disabled, onSave, on
           }
         }}
       />
+      <p style={noteStyle}>{t('paragraph_edit.new_paragraph_note')}</p>
       <div style={rowStyle}>
         <button type="button" className="btn-primary" onClick={save} disabled={disabled}>
           {t('paragraph_edit.save')}

@@ -103,6 +103,34 @@ describe('useExport warnings', () => {
     await waitFor(() => { expect(result.current.error).toBe(messageFor('gate_blocked')) })
     expect(result.current.exportWarnings).toEqual(warningLines(warnings))
   })
+
+  it('clears the lines when the advocate chooses another document', async () => {
+    const seen: string[] = []
+    const { result } = renderHook(({ documentId }: { documentId: string }) => useExport({
+      matter: emptyMatter(), title: 'Invented writ', labels: new Map(), documentId,
+      onDocument: (next) => { seen.push(next) }, paperSize: 'A4', onPaperSize: () => undefined,
+      citationGate: { allowed: true, blocking: [], unlisted: 0 }, importPending: false,
+      now: () => NOW, newId: () => 'n1', onBackup: () => undefined, steps: stepsWith(warnings),
+    }), { initialProps: { documentId: 'petition' } })
+    await act(async () => { result.current.onExport() })
+    await waitFor(() => { expect(result.current.exportWarnings).toHaveLength(3) })
+    await act(async () => { result.current.onDocument('stay') })
+    expect(seen).toEqual(['stay'])
+    expect(result.current.exportWarnings).toEqual([])
+  })
+
+  it('clears the lines when the chosen document changes from outside the panel', async () => {
+    const { result, rerender } = renderHook(({ documentId }: { documentId: string }) => useExport({
+      matter: emptyMatter(), title: 'Invented writ', labels: new Map(), documentId,
+      onDocument: () => undefined, paperSize: 'A4', onPaperSize: () => undefined,
+      citationGate: { allowed: true, blocking: [], unlisted: 0 }, importPending: false,
+      now: () => NOW, newId: () => 'n1', onBackup: () => undefined, steps: stepsWith(warnings),
+    }), { initialProps: { documentId: 'petition' } })
+    await act(async () => { result.current.onExport() })
+    await waitFor(() => { expect(result.current.exportWarnings).toHaveLength(3) })
+    rerender({ documentId: 'stay' })
+    await waitFor(() => { expect(result.current.exportWarnings).toEqual([]) })
+  })
 })
 
 describe('the gate of a document type other than petition', () => {

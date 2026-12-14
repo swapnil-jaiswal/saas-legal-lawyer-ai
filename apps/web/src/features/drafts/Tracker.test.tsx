@@ -1,13 +1,19 @@
 // Piece N-8-tracker-web. Fails today: TrackerFilters, TrackerTable and WeekView are stubs.
 import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, within } from '@testing-library/react'
+import { translate } from '@arzi/core/i18n'
 import type { TrackedMeta, TrackerRow, WeekView as Week } from '@arzi/core/signaturesNext'
 import { TrackerFilters } from './TrackerFilters'
 import { TrackerTable } from './TrackerTable'
 import { WeekView } from './WeekView'
 
+const DOC_TYPE_TITLES: Readonly<Record<string, string>> = {
+  'doctype.title.petition': 'Writ petition',
+  'doctype.title.stay': 'Stay application',
+}
 const t = (key: string, params?: Readonly<Record<string, string | number>>): string =>
-  params ? `[${key} ${Object.entries(params).map(([k, v]) => `${k}=${v}`).join(' ')}]` : `[${key}]`
+  params ? `[${key} ${Object.entries(params).map(([k, v]) => `${k}=${v}`).join(' ')}]`
+    : DOC_TYPE_TITLES[key] ?? `[${key}]`
 const meta = (id: string, over: Partial<TrackedMeta> = {}): TrackedMeta => ({
   id, title: `Draft ${id}`, status: 'in_progress', dueDate: null, urgent: false, nextDate: null, orderNote: '',
   paperSize: 'A4', createdAt: '2026-12-01T00:00:00.000Z', updatedAt: '2026-12-01T00:00:00.000Z',
@@ -103,9 +109,32 @@ describe('TrackerTable', () => {
   })
 
   it('says there is nothing to show when there are no rows', () => {
-    render(<TrackerTable t={t} rows={[]} today="2026-12-16" onOpen={() => undefined} />)
-    expect(screen.getByText('[tracker.no_drafts]')).toBeInTheDocument()
-    expect(screen.queryByRole('table')).toBeNull()
+    render(<TrackerTable t={t} rows={[]} today="2026-12-16" onOpen={() => undefined} />);
+    expect(screen.getByText('[tracker.no_drafts]')).toBeInTheDocument();
+    expect(screen.queryByRole('table')).toBeNull();
+  })
+
+  it('shows a document type on a Hindi screen with the English term in brackets', () => {
+    const hi = (key: string) => translate('hi', key)
+    const rows = [row(meta('a', { docType: 'petition' })), row(meta('b', { docType: 'stay' }))]
+    render(<TrackerTable t={hi} rows={rows} today="2026-12-16" onOpen={() => undefined} />)
+    const body = screen.getAllByRole('row').slice(1)
+    expect(body[0]).toHaveTextContent('रिट याचिका (Writ petition)')
+    expect(body[1]).toHaveTextContent('स्थगन आवेदन (Stay application)')
+    render(<TrackerFilters t={hi} value={{}} options={{ docTypes: ['petition', 'stay'], courts: [] }}
+      statuses={['in_progress', 'ready', 'filed', 'archived']} onChange={() => undefined} />)
+    const type = screen.getByLabelText('दस्तावेज़ का प्रकार')
+    expect(within(type).getAllByRole('option').map((o) => o.textContent))
+      .toContain('रिट याचिका (Writ petition)')
+  })
+
+  it('gives each cell its column label so a phone can stack the row as a card', () => {
+    render(<TrackerTable t={t} rows={[row(meta('a', { court: 'Court A' }))]} today="2026-12-16" onOpen={() => undefined} />)
+    const cells = [...screen.getAllByRole('row')[1]!.querySelectorAll('td')]
+    expect(cells.map((cell) => cell.getAttribute('data-label'))).toEqual([
+      '[tracker.col.title]', '[tracker.col.doc_type]', '[tracker.col.court]', '[tracker.col.status]',
+      '[tracker.col.due]', '[tracker.col.next_date]', '[tracker.col.order_note]',
+    ])
   })
 })
 

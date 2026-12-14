@@ -284,7 +284,7 @@ export interface SectionsScreenProps { catalogue: readonly SectionSpec[]; docume
   baseParagraphs(a: C.CiteOccurrence): string[]; busy: M.SectionId | null; error: string | null; onGenerate(id: M.ModelSectionId): void;
   onRevise(id: M.ModelSectionId, instruction: string): void; onSelectRevision(id: M.SectionId, rev: number): void;
   onApprove(id: M.SectionId): void; onAnalyzeContradictions(): void;
-  onSetBasis(sectionId: M.SectionId, paragraphId: string | null, b: M.Basis): void;   // null: every paragraph with no basis yet
+  onSetBasis(sectionId: M.SectionId, paragraphId: string | null, b: M.Basis | null): void;   // null paragraph: every paragraph with no basis yet; null basis: not set
   // False when the matter holds no confirmed fact, so a section that needs one cannot be generated yet.
   hasConfirmedFact?: boolean; onOpenEntry?(): void }
 export interface QuestionsPanelProps { questions: M.Question[]; contradictions: M.Contradiction[]; limit: { total: number; warnRemaining: number } | null;

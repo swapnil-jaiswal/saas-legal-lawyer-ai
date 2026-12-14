@@ -243,8 +243,10 @@ export interface Drafting {
    * what to do now. Null when the last failure was raised by the browser or nothing failed.
    */
   fault: RelayFault | null;
-  /** Makes the last preview again, so the advocate can press Confirm and send once more. Sends nothing by itself. */
-  retryFault(): void;
+  /** Makes the last preview again, so the advocate can press Confirm and send once more. Sends nothing by itself.
+   *  Returns 'preview' when the failed call was an extraction: the workspace then opens the Preview tab, which sends
+   *  nothing until its own tick and press. */
+  retryFault(): 'preview' | null;
   /**
    * What the last finished call brought, in plain words, from the answer itself; null until one finishes and
    * cleared by the next action, so a stale result is never read as the newest one.
@@ -271,6 +273,7 @@ export interface Drafting {
   /** Sends nothing and drops the preview. */
   cancelPreview(): void;
   extract(): Promise<void>;
+  clearStatus(): void;
   clearError(): void;
 }
 
@@ -672,7 +675,10 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       if (stopped()) return;
       if (where === 'gone') setStatus(t(ANSWER_GONE));
       else if (where === 'copy') setStatus(t(ANSWER_TO_COPY));
-      else setStatus(extractStatus(sent, answer, t));
+      else {
+        setStatus(extractStatus(sent, answer, t));
+        setStatusTab('entry');
+      }
     } else {
       // N5: a refused extraction is told from its code, in the advocate's words.
       if (!stopped()) setFault(relayFault('model', result.code));
@@ -680,17 +686,16 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
   }, [runExtractFn, matterId, depsOf, editLine, lineOf, refreshMe, stopped, t, clearStatus]);
 
   // Try again: the same preview is made once more, from the matter as it now stands. Nothing is sent here, so the
-  // paid call waits for the advocate's own press of Confirm and send.
-  const retryFault = useCallback((): void => {
+  // paid call waits for the advocate's own press of Confirm and send. An extraction is never sent from here either:
+  // the workspace opens the Preview tab, where the text is ticked and confirmed again as it now stands.
+  const retryFault = useCallback((): 'preview' | null => {
     const last = lastPress.current;
     setFault(null);
-    if (last === null) return;
-    if (last.kind === 'extract') {
-      void extract();
-      return;
-    }
+    if (last === null) return null;
+    if (last.kind === 'extract') return 'preview';
     showPreview(last.sectionId, last.instruction);
-  }, [extract, showPreview]);
+    return null;
+  }, [showPreview]);
 
   const clearError = useCallback((): void => {
     setError(null);
@@ -703,7 +708,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     previewOutOfDate: preview !== null
       && (previewStale || matter !== preview.basedOn || instructionMoved(preview.sectionId, preview.instruction)),
     instructions,
-    generate, revise, setInstruction, refreshPreview, confirmSend, cancelPreview, extract, clearError,
+    generate, revise, setInstruction, refreshPreview, confirmSend, cancelPreview, extract, clearStatus, clearError,
   };
 };
 

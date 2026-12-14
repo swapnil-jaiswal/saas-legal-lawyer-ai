@@ -13,7 +13,7 @@ import type { ReadingRequest, ReadingWirePage, ReadingWireTask } from '@arzi/cor
 import type { MaskedPage, PlaceRef, ReadDocument, ReadingPoint, ReadingResult } from '@arzi/core/reading/contract'
 import { READING_PART_MAX_CHARS } from '@arzi/core/reading/contract'
 import { maskDocument, maskQuestion, pickPartForQuestion, planParts } from '@arzi/core/reading/docMask'
-import { checkPoints, parseReadingOutput } from '@arzi/core/reading/readingResult'
+import { checkPoints, parseReadingOutput, readingOutputState } from '@arzi/core/reading/readingResult'
 import type { RunReading, RunReadingOutcome } from '../contractReading'
 
 // The wire name of each task. A follow-up has its own task, and a join is never a task of its own from the caller.
@@ -29,6 +29,7 @@ const REFUSED = {
   nothing_readable: 'Nothing in this document can be sent.',
   no_question: 'Ask a question first.',
   network: 'Could not reach the relay',
+  cut_off: 'The answer was cut off before its end.',
 } as const
 
 const refused = (code: string, message: string): RunReadingOutcome =>
@@ -147,10 +148,12 @@ export const runReading: RunReading = async (args, deps) => {
     const answer = reply.body
     if (!isRecord(answer)) return { ok: false, outcome: { ok: false, stage: 'bad_output', code: 'invalid_output' } }
     // A cut answer is kept only when its text still reads as a result; the result is marked not complete. Half a JSON
-    // object never becomes a point.
+    // object never becomes a point, and a cut with nothing readable still reaches the advocate as cut off.
     const truncated = answer['truncated'] === true
-    if (parseReadingOutput(task, answer['output']) === null) {
-      return { ok: false, outcome: { ok: false, stage: 'bad_output', code: 'invalid_output' }, cut: truncated }
+    const state = readingOutputState(task, answer['output'])
+    if (state === 'malformed' || state === 'unusable') {
+      if (truncated) return { ok: false, outcome: refused('truncated', REFUSED.cut_off), cut: true }
+      return { ok: false, outcome: { ok: false, stage: 'bad_output', code: 'invalid_output' }, cut: false }
     }
     return { ok: true, output: answer['output'], truncated }
   }
@@ -190,9 +193,9 @@ export const runReading: RunReading = async (args, deps) => {
       }
     }
     // More than one part: the parts are joined in one call, and the joined answer is the result. The part outputs go
-    // back exactly as the relay gave them.
+    // back exactly as the relay gave them. A join cut off with nothing readable still keeps the parts already read.
     if (parts.length > 1) {
-      return once({
+      const joined = await once({
         task: 'reading_join',
         docId,
         requestId: args.newRequestId(),
@@ -202,6 +205,11 @@ export const runReading: RunReading = async (args, deps) => {
         purpose: task,
         ...language,
       })
+      if (!joined.ok && joined.cut === true) {
+        const points = outputs.flatMap((one) => (isRecord(one) && Array.isArray(one['points']) ? one['points'] as unknown[] : []))
+        return { ok: true, output: { points }, truncated: true }
+      }
+      return joined
     }
     return { ok: true, output: outputs[0] ?? null, truncated: false }
   }
