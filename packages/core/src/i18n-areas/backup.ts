@@ -157,12 +157,16 @@ export const backupWords: UiCatalogue = {
     en: 'The sign-in service could not be reached. Try again in a minute.',
     hi: 'साइन इन सेवा तक पहुँचा नहीं जा सका। एक मिनट में फिर कोशिश करें।',
   },
+  'backup.sign_in_notice_storage_blocked': {
+    en: "Your browser is blocking storage for this site, so Google's answer could not be matched. Allow site data for Arzi or leave private browsing, then try again.",
+    hi: 'आपका ब्राउज़र इस साइट के लिए भंडारण रोक रहा है, इसलिए Google का उत्तर मिलान नहीं हो सका। Arzi के लिए साइट डेटा की अनुमति दें या निजी ब्राउज़िंग छोड़ें, फिर कोशिश करें।',
+  },
 
   // Disconnect Google Drive in the settings page: the question stays in the page, never a browser dialog.
   'backup.disconnect_drive': { en: 'Disconnect Google Drive', hi: 'Google Drive डिस्कनेक्ट करें' },
   'backup.disconnect_confirm': {
-    en: 'Arzi will stop saving to your Google Drive on every device. Drafts on this device stay here.',
-    hi: 'Arzi हर डिवाइस पर आपके Google Drive में सहेजना बंद कर देगा। इस डिवाइस के मसौदे यहीं रहेंगे।',
+    en: 'Arzi will stop saving to your Google Drive on every device, and Google will ask you to sign in again on each device. Drafts on this device stay here.',
+    hi: 'Arzi हर डिवाइस पर आपके Google Drive में सहेजना बंद कर देगा, और Google हर डिवाइस पर आपसे फिर से साइन इन करने को कहेगा। इस डिवाइस के मसौदे यहीं रहेंगे।',
   },
   'backup.disconnect_button': { en: 'Disconnect', hi: 'डिस्कनेक्ट करें' },
   'backup.disconnect_keep': { en: 'Keep it', hi: 'रहने दें' },
@@ -173,4 +177,8 @@ export const backupWords: UiCatalogue = {
     hi: 'Google Drive डिस्कनेक्ट नहीं हो सका। फिर कोशिश करें।',
   },
   'backup.disconnect_try_again': { en: 'Try again', hi: 'फिर कोशिश करें' },
+  'backup.disconnect_nothing': {
+    en: 'Nothing was found to withdraw here. You can remove Arzi in your Google Account under Security, third-party access.',
+    hi: 'यहाँ वापस लेने के लिए कुछ नहीं मिला। आप Google खाते में सुरक्षा, तृतीय-पक्ष पहुँच के अंतर्गत Arzi हटा सकते हैं।',
+  },
 }

@@ -82,6 +82,11 @@ export interface UseDraftsOptions {
   oneSignIn?: OneSignIn | null;
   /** True when Drive saving starts by itself as soon as the approved account's store is open (redirect mode with a grant). */
   autoConnectDrive?: boolean;
+  /**
+   * Writes the open draft's newest text (MatterWorkspace's own flush) and answers true only when it is stored.
+   * Connect Google Drive asks this before leaving for Google; absent: nothing to flush.
+   */
+  flushOpenDraft?: () => Promise<boolean>;
 }
 
 export interface DraftsApi {
@@ -136,6 +141,8 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
   oneRef.current = oneSignIn ?? null;
   const autoConnectRef = useRef(o.autoConnectDrive === true);
   autoConnectRef.current = o.autoConnectDrive === true;
+  const flushOpenRef = useRef(o.flushOpenDraft);
+  flushOpenRef.current = o.flushOpenDraft;
   const openIdRef = useRef<string | null>(openId);
   openIdRef.current = openId;
 
@@ -415,11 +422,12 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
       }
       const generation = current.generation;
       void (async () => {
+        // The open draft's own flush writes its newest text before the page leaves for Google. Only a clear true
+        // lets the page go; false or a rejection keeps it here and says the draft could not be saved.
         let saved: boolean;
         try {
-          const record = await current.store.get(id);
-          saved = accountRef.current?.generation === generation
-            && (record === null || record.meta.deleted || record.meta.id === id);
+          const flush = flushOpenRef.current;
+          saved = flush === undefined ? true : (await flush()) === true;
         } catch {
           saved = false;
         }

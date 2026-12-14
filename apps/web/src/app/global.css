@@ -370,3 +370,40 @@ video {
   border-color: var(--danger);
   color: var(--danger);
 }
+
+/* The quiet bar at the top of the page when the Google sign-in has ended. */
+.sign-in-again-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: 100%;
+  padding: 0.5rem 0.75rem;
+  margin-bottom: 0.75rem;
+  border: 1px solid var(--border, #ccc);
+  border-radius: 6px;
+  background: var(--surface-soft, #f6f6f6);
+}
+
+.sign-in-again-bar__text,
+.sign-in-again-bar__problem {
+  margin: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.sign-in-again-bar__text {
+  flex: 1 1 16rem;
+}
+
+.sign-in-again-bar__button {
+  max-width: 100%;
+  min-height: 44px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.sign-in-again-bar__problem {
+  flex: 1 1 100%;
+  color: var(--danger);
+}

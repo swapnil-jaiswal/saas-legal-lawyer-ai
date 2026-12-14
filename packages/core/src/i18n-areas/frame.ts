@@ -80,4 +80,14 @@ export const frameWords: UiCatalogue = {
   // The navigation landmark keeps the name "Main": the app's own screens find it by that name in both languages.
   'frame.layout.menu': { en: 'Menu', hi: 'मेन्यू' },
   'frame.layout.sign_out': { en: 'Sign out', hi: 'साइन आउट' },
+  // The quiet bar at the top of the page when the Google sign-in has ended and can't be renewed.
+  'frame.sign_in_again.ended': {
+    en: 'Your Google sign-in has ended. Your work is saved on this device.',
+    hi: 'आपका Google साइन इन समाप्त हो गया है। आपका काम इसी डिवाइस पर सहेजा गया है।',
+  },
+  'frame.sign_in_again.button': { en: 'Sign in again', hi: 'फिर से साइन इन करें' },
+  'frame.sign_in_again.unsaved': {
+    en: 'Your open draft could not be saved. Try again.',
+    hi: 'आपका खुला मसौदा सहेजा नहीं जा सका। फिर कोशिश करें।',
+  },
 }

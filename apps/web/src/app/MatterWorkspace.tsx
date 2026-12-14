@@ -216,6 +216,11 @@ export interface MatterWorkspaceProps {
    * fields that hold Hindi, and every field keeps its text.
    */
   hindiSound?: HindiSoundTyping;
+  /**
+   * Hands the autosave flush of this open draft to the app, so Connect Google Drive and Sign in again can write any
+   * pending text before the page leaves for Google. Called with null when the workspace goes away.
+   */
+  registerFlush?: (flush: (() => Promise<boolean>) | null) => void;
 }
 
 // Every tab keeps its key, not its words: the bar is drawn in the interface language.
@@ -672,6 +677,15 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
 
   const autosave = useMatterAutosave({ store, deviceId, draftId, initial, now, newId, onSaved: patchMeta });
   const matter = autosave.matter;
+
+  // The app's Connect Google Drive and Sign in again write the open draft through this flush before leaving the page.
+  const registerFlush = p.registerFlush;
+  const flushAutosave = autosave.flush;
+  useEffect(() => {
+    if (registerFlush === undefined) return undefined;
+    registerFlush(() => flushAutosave());
+    return () => registerFlush(null);
+  }, [registerFlush, flushAutosave]);
 
   // A sync can store a newer record of the draft that is open here: a note beside a party's name, a name or a hidden
   // word. It is taken up as soon as nothing typed here waits to be written; while words do wait, autosave writes

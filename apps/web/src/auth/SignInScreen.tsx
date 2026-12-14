@@ -18,6 +18,7 @@ const NOTICE_KEY: Readonly<Record<Exclude<SignInNotice, null | 'not_allowed'>, s
   refused: 'backup.sign_in_notice_refused',
   mismatch: 'backup.sign_in_notice_mismatch',
   unavailable: 'backup.sign_in_notice_unavailable',
+  storage_blocked: 'backup.sign_in_notice_storage_blocked',
 };
 
 export const SignInScreen = ({

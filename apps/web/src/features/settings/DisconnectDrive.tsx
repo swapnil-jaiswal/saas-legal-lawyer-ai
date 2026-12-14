@@ -3,11 +3,12 @@ import type { FC } from 'react';
 import type { DisconnectDriveProps } from '../../contractAuth';
 import { useT } from '../../i18n/language';
 
-type Step = 'closed' | 'confirm' | 'working' | 'done' | 'failed';
+type Step = 'closed' | 'confirm' | 'working' | 'done' | 'nothing' | 'failed';
 
 /**
  * Disconnect Google Drive. The question is asked once in the page itself (no browser dialog) and the result is
- * always said in words: a failed call says it did not work and offers Try again.
+ * always said in words: false means there was nothing to withdraw, a rejected or damaged call says it did not work
+ * and offers Try again.
  */
 export const DisconnectDrive: FC<DisconnectDriveProps> = ({ onDisconnect }) => {
   const t = useT();
@@ -28,14 +29,15 @@ export const DisconnectDrive: FC<DisconnectDriveProps> = ({ onDisconnect }) => {
     busy.current = true;
     setStep('working');
     // Only a clear true is success: a damaged or rejected answer must never claim the permission was withdrawn.
-    const ok = await onDisconnect().then(
-      (value) => value === true,
-      () => false,
+    // A clear false is the relay's answer that there was nothing to withdraw, which has its own words.
+    const outcome: Step = await onDisconnect().then(
+      (value) => (value === true ? 'done' : value === false ? 'nothing' : 'failed'),
+      () => 'failed',
     );
     busy.current = false;
     // A late answer after the page has gone is dropped.
     if (!mounted.current) return;
-    setStep(ok ? 'done' : 'failed');
+    setStep(outcome);
   };
 
   if (step === 'closed') {
@@ -77,6 +79,14 @@ export const DisconnectDrive: FC<DisconnectDriveProps> = ({ onDisconnect }) => {
     return (
       <div className="disconnect-drive">
         <p role="status">{t('backup.disconnect_done')}</p>
+      </div>
+    );
+  }
+
+  if (step === 'nothing') {
+    return (
+      <div className="disconnect-drive">
+        <p role="status">{t('backup.disconnect_nothing')}</p>
       </div>
     );
   }
