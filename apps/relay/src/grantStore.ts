@@ -1,7 +1,7 @@
 // One sign-in: the GrantStore the routes use. Contract: ./signaturesAuth.ts.
 //
 // Grants live in their own Durable Object instance of UsageLedgerDO (name GRANT_OBJECT_NAME), so a sign-in never
-//waits behind the ledger's money ops and the two sets of keys never share storage.
+// waits behind the ledger's money ops and the two sets of keys never share storage.
 import type { CreateGrantStore, GrantStore, SealedGrant } from './signaturesAuth'
 
 export const GRANT_OBJECT_NAME = 'google-grants'
