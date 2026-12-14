@@ -26,6 +26,7 @@ const ITEM_ORDER: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 're
   'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left'];
 // Ids of the current-revision paragraphs that swear to something without a stated basis. Older revisions are kept
 // for history only and never reach the file, so they do not count. The revision is the one revisionInForce names.
+// An empty basis, which an older version could store, counts as none.
 // A sworn section is one the definition marks sworn: every version 1 sworn section, whichever document is being
 // exported, and the sworn sections of the document in hand.
 function swornWithoutBasis(m: MatterBodyV1, document: DocumentId): string[] {
@@ -35,7 +36,7 @@ function swornWithoutBasis(m: MatterBodyV1, document: DocumentId): string[] {
   for (const sectionId of sworn) {
     const current = revisionInForce(m.sections[sectionId]);
     if (current === null) continue;
-    for (const paragraph of current.paragraphs) if (paragraph.basis === null) ids.push(paragraph.id);
+    for (const paragraph of current.paragraphs) if (!paragraph.basis) ids.push(paragraph.id);
   }
   return ids;
 }
@@ -52,7 +53,7 @@ function contextWithoutBasis(m: MatterBodyV1, document: DocumentId): string[] {
   for (const section of definition.sections) if (section.sworn) sworn.add(section.key);
   const context = definition.sections.find((section) => section.key === verification)?.contextFrom ?? [];
   return [...new Set(context)].filter((key) => !sworn.has(key) && sectionAsksBasis(document, key)
-    && (revisionInForce(m.sections[key])?.paragraphs.some((paragraph) => paragraph.basis === null) ?? false));
+    && (revisionInForce(m.sections[key])?.paragraphs.some((paragraph) => !paragraph.basis) ?? false));
 }
 
 // Every draft whose pointer names no stored revision, whichever document it belongs to: the screen, the checks and
