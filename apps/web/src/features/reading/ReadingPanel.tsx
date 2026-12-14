@@ -230,13 +230,37 @@ export function ReadingPanel({
   // What the preview showed for the state it was shown in. Any change to the file, the hidden words or the task drops
   // it, so Confirm can only send pages the advocate has actually seen.
   const [shown, setShown] = useState<Shown | null>(null)
+  // Bumped every time the shown preview is dropped, so a tick given to one preview never counts for a later one that
+  // happens to read the same.
+  const [shownRev, setShownRev] = useState(0)
   const sentRef = useRef<HTMLElement | null>(null)
   const lang = useUiLang()
   const shared = useSyncExternalStore(readingShared.subscribe, readingShared.get)
   const monthSpent = monthUsedUp(shared)
   const resetsOn = monthSpent ? nextMonthStart(shared.month, lang) : null
+  const seenRepreview = useRef(shared.repreview)
 
   const waiting = busy || reading
+
+  const dropShown = (): void => {
+    setShown(null)
+    setShownRev((was) => was + 1)
+  }
+
+  // A new preview function means the register or the text changed: what was shown and ticked no longer counts.
+  useEffect(() => {
+    setShown(null)
+    setShownRev((was) => was + 1)
+  }, [preview])
+
+  // The hook asks for a new preview when Try again would send text that was not the one previewed and ticked.
+  useEffect(() => {
+    if (shared.repreview === seenRepreview.current) return
+    seenRepreview.current = shared.repreview
+    if (doc === null || !open) return
+    setShownRev((was) => was + 1)
+    setShown(preview(doc, docHidden))
+  }, [shared.repreview, doc, docHidden, open, preview])
 
   // The preview region takes focus when it opens, so a keyboard user reads what will be sent before Confirm.
   useEffect(() => {
@@ -250,7 +274,7 @@ export function ReadingPanel({
   const surnames = surnamesIn(shown)
   const numberWarnings = shown === null ? [] : numberWarningsIn(shown.pages)
   const checked = useChecked(shown === null || surnames.length + numberWarnings.length === 0 ? null
-    : JSON.stringify([task, surnames, numberWarnings, shown.pages]))
+    : JSON.stringify([task, surnames, numberWarnings, shown.pages, shownRev]))
   const canConfirm = doc !== null && shown !== null && !stillUnmasked && !nothingToSend && !overLimit && !waiting
     && !monthSpent && !checked.waits
 
@@ -261,7 +285,7 @@ export function ReadingPanel({
     if (chosen === null) return
     setFailure(null)
     setDoc(null)
-    setShown(null)
+    dropShown()
     setDocHidden([])
     setReading(true)
     void readFile(chosen)
@@ -285,17 +309,17 @@ export function ReadingPanel({
     if (next === '') return
     setDocHidden((was) => (was.includes(next) ? was : [...was, next]))
     setWord('')
-    setShown(null)
+    dropShown()
   }
 
   const unhideWord = (gone: string): void => {
     setDocHidden((was) => was.filter((one) => one !== gone))
-    setShown(null)
+    dropShown()
   }
 
   const chooseTask = (next: 'summary' | 'review'): void => {
     setTask(next)
-    setShown(null)
+    dropShown()
   }
 
   const showPreview = (): void => {
@@ -310,6 +334,7 @@ export function ReadingPanel({
     const next = [...docHidden]
     for (const one of surnamesIn(shown)) if (!next.includes(one)) next.push(one)
     setDocHidden(next)
+    setShownRev((was) => was + 1)
     setShown(preview(doc, next))
   }
 
@@ -324,7 +349,7 @@ export function ReadingPanel({
     setDocHidden([])
     setWord('')
     setTask('summary')
-    setShown(null)
+    dropShown()
   }
 
   if (!open) {

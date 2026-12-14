@@ -10,10 +10,12 @@ import { useId, useState, useSyncExternalStore } from 'react'
 import type { FC, FormEvent } from 'react'
 import type { PlaceRef, PointHeading, ReadingPoint, ReadingResult } from '@arzi/core/reading/contract'
 import { readingNoteText } from '@arzi/core/reading/readingResult'
-import type { DescribePlaces, ReadingResultViewProps } from '../../contractReading'
-import { useUiLang } from '../../i18n/language'
-import { askFlow } from './askFlow'
-import { readingShared } from '../../app/useReading'
+import type { DescribePlaces, ReadingResultViewProps } from '../../contractReading';
+import { useUiLang } from '../../i18n/language';
+import { CheckedTick, useChecked } from '../matter/CheckedTick';
+import { warningKeys } from '../matter/MaskPreview';
+import { askFlow } from './askFlow';
+import { readingShared } from '../../app/useReading';
 
 // The order the headings print in: the summary headings, then the review headings, then the answer of a follow-up. A
 // point whose heading is not one of these (only a damaged stored result can carry one) prints under the last name, so
@@ -159,6 +161,13 @@ export const ReadingResultView: FC<ReadingResultViewProps> = ({ t, record, warnA
   const pendingAsk = flow.pendingFor === record.id ? flow.pending : null
   const sentQuestion = flow.sentFor === record.id ? flow.sent : null
   const shared = useSyncExternalStore(readingShared.subscribe, readingShared.get)
+  const pendingVisible = pendingAsk?.visibleParts ?? []
+  const pendingWarnings = pendingAsk?.warnings ?? []
+  // The tick is for exactly this waiting question, with its visible parts and number warnings: any change asks again.
+  const pendingChecked = useChecked(
+    pendingAsk === null || pendingVisible.length + pendingWarnings.length === 0 ? null
+      : JSON.stringify([flow.seq, pendingAsk.masked, pendingVisible, pendingWarnings]),
+  )
 
   const results = record.results
   const first = results[0]
@@ -249,9 +258,9 @@ export const ReadingResultView: FC<ReadingResultViewProps> = ({ t, record, warnA
               : <ResultPoints t={t} points={result.points} />}
           </section>
 
-          <section style={sectionStyle} aria-label={t('reading_result.not_found')}>
-            <h3 style={headingStyle}>{t('reading_result.not_found')}</h3>
-            {result.notFound.length === 0 ? null : (
+          {result.notFound.length > 0 ? (
+            <section style={sectionStyle} aria-label={t('reading_result.not_found')}>
+              <h3 style={headingStyle}>{t('reading_result.not_found')}</h3>
               <ul style={listStyle}>
                 {result.notFound.map((point, index) => (
                   <li key={`not-found-${index}`} style={itemStyle}>
@@ -262,8 +271,8 @@ export const ReadingResultView: FC<ReadingResultViewProps> = ({ t, record, warnA
                   </li>
                 ))}
               </ul>
-            )}
-          </section>
+            </section>
+          ) : null}
 
           {/* Every answer keeps its own Copy and Word note, with its own question in the text. The summary's two
               buttons stay above, and this answer is never replaced by the summary in the clipboard or the file. */}
@@ -307,12 +316,33 @@ export const ReadingResultView: FC<ReadingResultViewProps> = ({ t, record, warnA
           <section style={regionStyle} aria-label={t('reading_result.ask_preview')}>
             <p style={lineStyle}>{t('reading_result.ask_preview')}</p>
             <p style={askTextStyle}>{pendingAsk.masked}</p>
-            <p style={doubtfulStyle}>{t('reading_result.ask_doubtful', { words: pendingAsk.doubtful.join(', ') })}</p>
+            {pendingAsk.doubtful.length > 0 ? (
+              <p style={doubtfulStyle}>{t('reading_result.ask_doubtful', { words: pendingAsk.doubtful.join(', ') })}</p>
+            ) : null}
+            {pendingVisible.length > 0 ? (
+              <p style={doubtfulStyle}>
+                {pendingVisible.length === 1
+                  ? t('reading_result.ask_visible_one', { word: pendingVisible[0] ?? '' })
+                  : t('reading_result.ask_visible_many', { words: pendingVisible.join(', ') })}
+              </p>
+            ) : null}
+            {pendingWarnings.length > 0 ? (
+              <ul aria-label={t('masking.warnings_label')} style={{ ...lineStyle, paddingLeft: 20 }}>
+                {pendingWarnings.map((kind) => <li key={kind}>{t(warningKeys[kind])}</li>)}
+              </ul>
+            ) : null}
+            {pendingVisible.length + pendingWarnings.length > 0 ? (
+              <CheckedTick state={pendingChecked} t={t} disabled={busy} />
+            ) : null}
             <div>
-              <button type="button" style={buttonStyle} disabled={busy} onClick={() => askFlow.choose('hide')}>
-                {t('reading_result.ask_hide_send')}
-              </button>
-              <button type="button" style={buttonStyle} disabled={busy} onClick={() => askFlow.choose('send')}>
+              {pendingAsk.doubtful.length > 0 ? (
+                <button type="button" style={buttonStyle} disabled={busy || pendingChecked.waits}
+                  onClick={() => askFlow.choose('hide')}>
+                  {t('reading_result.ask_hide_send')}
+                </button>
+              ) : null}
+              <button type="button" style={buttonStyle} disabled={busy || pendingChecked.waits}
+                onClick={() => askFlow.choose('send')}>
                 {t('reading_result.ask_send')}
               </button>
               <button type="button" style={buttonStyle} disabled={busy} onClick={() => askFlow.choose('cancel')}>
@@ -333,6 +363,8 @@ export const ReadingResultView: FC<ReadingResultViewProps> = ({ t, record, warnA
             disabled={busy || remaining <= 0}
             onChange={(event) => {
               setQuestion(event.target.value)
+              // A changed question drops the waiting preview and its tick; the advocate asks again for the new text.
+              if (pendingAsk !== null) askFlow.choose('cancel')
             }}
           />
           <div>
