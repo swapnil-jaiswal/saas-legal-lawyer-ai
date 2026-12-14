@@ -93,3 +93,37 @@ describe('SyncStatus in Hindi', () => {
     expect(screen.getByRole('button', { name: hi('frame.sync.now') })).toBeDisabled();
   });
 });
+
+describe('SyncStatus with line in Hindi', () => {
+  it('reads every line in Hindi with no English left', () => {
+    const cases: [SyncStatusProps['state'], string][] = [
+      ['idle', hi('frame.sync.line_saved', { time: '2026-12-12 10:00 UTC' })],
+      ['syncing', hi('frame.sync.line_saving')],
+      ['offline', hi('frame.sync.line_offline')],
+      ['not_connected', hi('frame.sync.line_device_only')],
+      ['error', hi('frame.sync.line_failed')],
+    ];
+    for (const [state, expected] of cases) {
+      const view = renderHindi(
+        <SyncStatus {...props({ state, lastSyncedAt: '2026-12-12T10:00:00.000Z' })} line />,
+      );
+      expect(screen.getByRole('status')).toHaveTextContent(expected);
+      expect(englishLeft(view.container, data)).toEqual([]);
+      view.unmount();
+    }
+  });
+
+  it('calls back from the Hindi line buttons', async () => {
+    const connect = props({ state: 'not_connected' });
+    const view = renderHindi(<SyncStatus {...connect} line />);
+    await userEvent.click(screen.getByRole('button', { name: hi('frame.sync.connect') }));
+    expect(connect.onConnect).toHaveBeenCalledTimes(1);
+    expect(englishLeft(view.container, data)).toEqual([]);
+    view.unmount();
+
+    const retry = props({ state: 'error', lastSyncedAt: null });
+    renderHindi(<SyncStatus {...retry} line />);
+    await userEvent.click(screen.getByRole('button', { name: hi('frame.sync.try_again') }));
+    expect(retry.onSyncNow).toHaveBeenCalledTimes(1);
+  });
+});
