@@ -260,7 +260,15 @@ export const useDrafts = (o: UseDraftsOptions): DraftsApi => {
       accountRef.current = opened;
       setAccount(opened);
 
-      const started = startSync({ store, email: email ?? '', deviceId, onChange, onSynced });
+      const startOptions: Parameters<StartSync>[0] & { autoDrive?: boolean } = {
+        store,
+        email: email ?? '',
+        deviceId,
+        onChange,
+        onSynced,
+        autoDrive: markChanges,
+      };
+      const started = startSync(startOptions);
       if (!fresh()) {
         started.stop();
         return;

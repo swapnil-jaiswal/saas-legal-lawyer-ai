@@ -4,7 +4,7 @@
 // 20 seconds after the last change and at the latest 2 minutes after the first,
 // again when the connection returns and at once when the page is hidden. A failed
 // run tries again after 1, 2 and then every 5 minutes.
-import { DriveAccountError, type CreateSyncSession, type DriveApi, type SyncSession, type SyncSnapshot } from '../contract';
+import { DriveAccountError, type CreateSyncSession, type DriveApi, type SyncSession, type SyncSessionDeps, type SyncSnapshot } from '../contract';
 
 const NOT_CONNECTED: SyncSnapshot = { state: 'not_connected', lastSyncedAt: null, message: null };
 
@@ -34,6 +34,9 @@ const accountMessage = (error: unknown): string | null =>
   error instanceof DriveAccountError ? (error.reason === 'mismatch' ? DIFFERENT_ACCOUNT : CHECK_FAILED) : null;
 
 export const createSyncSession: CreateSyncSession = (d) => {
+  // Automatic runs belong to a redirect session that already holds the Drive grant. A button-mode session (or a
+  // device-only one) keeps the older behaviour: nothing runs by itself, so no pop-up is ever opened.
+  const autoDrive = (d as SyncSessionDeps & { autoDrive?: boolean }).autoDrive !== false;
   let snapshot: SyncSnapshotPending = { ...NOT_CONNECTED, pending: false };
   let drive: DriveApi | null = null;
   let revokeDrive: (() => void) | null = null;
@@ -83,7 +86,7 @@ export const createSyncSession: CreateSyncSession = (d) => {
   let autoRun = (): void => undefined;
 
   const onOnline = (): void => {
-    if (stopped) return;
+    if (stopped || !autoDrive) return;
     if (pending && running === null && drive !== null) {
       clearPendingTimer();
       clearRetryTimer();
@@ -96,7 +99,7 @@ export const createSyncSession: CreateSyncSession = (d) => {
   };
 
   const onVisibility = (): void => {
-    if (stopped) return;
+    if (stopped || !autoDrive) return;
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden' && pending) {
       clearPendingTimer();
       clearRetryTimer();
@@ -132,7 +135,7 @@ export const createSyncSession: CreateSyncSession = (d) => {
   };
 
   const scheduleRetry = (): void => {
-    if (stopped) return;
+    if (stopped || !autoDrive) return;
     clearRetryTimer();
     retryCount += 1;
     const delay = RETRY_DELAYS_MS[Math.min(retryCount - 1, RETRY_DELAYS_MS.length - 1)] ?? RETRY_DELAYS_MS[2];
@@ -222,7 +225,7 @@ export const createSyncSession: CreateSyncSession = (d) => {
   };
 
   const noteLocalChange = (): void => {
-    if (stopped) return;
+    if (stopped || !autoDrive) return;
     listen();
     pending = true;
     retryCount = 0;

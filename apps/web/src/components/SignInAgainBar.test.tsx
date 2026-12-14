@@ -42,6 +42,8 @@ describe('SignInAgainBar', () => {
   it('reads in Hindi with no English left', async () => {
     const onSignIn = vi.fn();
     const view = renderHindi(<SignInAgainBar onSignIn={onSignIn} problem={null} />);
+    expect(screen.getByRole('status'))
+      .toHaveTextContent('आपका Google साइन इन समाप्त हो गया है। आपका मसौदा खुला रहता है।');
     expect(englishLeft(view.container, ['Google'])).toEqual([]);
     await userEvent.click(screen.getByRole('button', { name: 'फिर से साइन इन करें' }));
     expect(onSignIn).toHaveBeenCalledTimes(1);

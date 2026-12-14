@@ -2,8 +2,8 @@
 // relay's auth routes, the Google Drive addresses the site calls, and every other off-origin request (refused and
 // recorded, so a test can prove that nothing left the browser). The app, its screens and its storage are the real
 // ones. Every code, token, renewal key and account id here is made up; the only email is advocate@example.com,
-// assembled from parts. The shapes follow docs/ONE_SIGN_IN.md and the second-version contracts:
-//   POST /v1/auth/code     { code, codeVerifier, drive }  ->  { idToken, drive, renewKey, needsConsent }
+// assembled from parts. The shapes follow docs/ONE_SIGN_IN.md and the third-version contracts:
+//   POST /v1/auth/code     { code, codeVerifier, drive, browser }  ->  { idToken, drive, renewKey, needsConsent }
 //   POST /v1/auth/renew    { sub, renewKey }              ->  { idToken, drive }        (no Authorization)
 //   POST /v1/auth/signout  { sub, renewKey }              ->  { signedOut: true }       (no Authorization)
 //   POST /v1/auth/disconnect  Bearer id token, { driveToken }  ->  { disconnected }
@@ -214,7 +214,7 @@ const readJsonObject = (raw: string): Record<string, unknown> | null => {
 
 /**
  * Fakes Google's authorization page, the relay's auth routes (config, code, renew, signout, disconnect and me) and
- * Drive's addresses, following the second-version bodies and answers. The catch-all is registered first, so the
+ * Drive's addresses, following the third-version bodies and answers. The catch-all is registered first, so the
  * fakes, added after it, answer first.
  */
 export const fakeOneSignIn = async (page: Page, options: OneSignInOptions = {}): Promise<OneSignInWorld> => {

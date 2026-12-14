@@ -374,10 +374,10 @@ describe('createSyncSession', () => {
       release();
       await vi.advanceTimersByTimeAsync(0);
       expect(s.syncDrafts).toHaveBeenCalledTimes(2);
-      expect(s.session.snapshot().pending).toBe(true);
+      expect(s.session.snapshot()).toMatchObject({ pending: true });
       await vi.advanceTimersByTimeAsync(20_000);
       expect(s.syncDrafts).toHaveBeenCalledTimes(3);
-      expect(s.session.snapshot().pending).toBe(false);
+      expect(s.session.snapshot()).toMatchObject({ pending: false });
     });
 
     it('runs at once when the connection returns and when the page is hidden', async () => {
