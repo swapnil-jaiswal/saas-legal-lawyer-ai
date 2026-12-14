@@ -91,23 +91,34 @@ const errorCodeOf = (value: unknown): string | null => {
   return typeof error['code'] === 'string' ? error['code'] : null;
 };
 
-/** 401 is refused; 403 only with the code not_allowed is not_allowed; everything else is unavailable. */
-const reasonForResponse = async (response: Response): Promise<'refused' | 'not_allowed' | 'unavailable'> => {
+/**
+ * 401 is refused; 403 only with the code not_allowed is not_allowed; 404, and 503 with not_configured, mean the relay
+ * has lost one sign-in (changed); everything else is unavailable.
+ */
+const reasonForResponse = async (
+  response: Response,
+): Promise<'refused' | 'not_allowed' | 'unavailable' | 'changed'> => {
   if (response.status === 401) return 'refused';
+  if (response.status === 404) return 'changed';
   if (response.status === 403) {
     const parsed = await readJson(response);
     return errorCodeOf(parsed) === 'not_allowed' ? 'not_allowed' : 'unavailable';
   }
+  if (response.status === 503) {
+    const parsed = await readJson(response);
+    return errorCodeOf(parsed) === 'not_configured' ? 'changed' : 'unavailable';
+  }
   return 'unavailable';
 };
 
-/** Sends one request with a fixed limit, giving null when the relay does not answer in time or at all. */
-const fetchWithTimeout = async (
-  fetchImpl: typeof fetch,
-  url: string,
-  init: RequestInit,
+/**
+ * Runs one request under a fixed limit that covers reading the body too, giving null when the relay does not answer
+ * in time or at all.
+ */
+const fetchWithTimeout = async <T>(
+  work: (signal: AbortSignal) => Promise<T>,
   timeoutMs: number,
-): Promise<Response | null> => {
+): Promise<T | null> => {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const expired = new Promise<null>((resolve) => {
@@ -117,9 +128,9 @@ const fetchWithTimeout = async (
     }, timeoutMs);
   });
   try {
-    let sent: Promise<Response>;
+    let sent: Promise<T>;
     try {
-      sent = Promise.resolve(fetchImpl(url, { ...init, signal: controller.signal }));
+      sent = work(controller.signal);
     } catch {
       // The thrown error may quote the URL, so it is not passed on.
       return null;
@@ -137,17 +148,21 @@ export const createAuthClient: CreateAuthClient = ({
 }) => {
   const root = baseUrl.replace(/\/+$/, '');
 
-  const send = async (
+  const send = async <T>(
     method: 'GET' | 'POST',
     path: string,
-    options: { token?: string; body?: unknown } = {},
-  ): Promise<Response | null> => {
+    options: { token?: string; body?: unknown },
+    handle: (response: Response) => Promise<T>,
+  ): Promise<T | null> => {
     const headers: Record<string, string> = { Accept: JSON_TYPE };
     if (options.body !== undefined) headers['Content-Type'] = JSON_TYPE;
     if (options.token !== undefined) headers['Authorization'] = `Bearer ${options.token}`;
     const init: RequestInit = { method, headers };
     if (options.body !== undefined) init.body = JSON.stringify(options.body);
-    return fetchWithTimeout(fetchImpl, `${root}${path}`, init, timeoutMs);
+    return fetchWithTimeout(async (signal) => {
+      const response = await fetchImpl(`${root}${path}`, { ...init, signal });
+      return handle(response);
+    }, timeoutMs);
   };
 
   const postAnswer = async <T>(
@@ -155,27 +170,34 @@ export const createAuthClient: CreateAuthClient = ({
     options: { token?: string; body?: unknown },
     check: (value: unknown) => value is T,
   ): Promise<AuthResult<T>> => {
-    const response = await send('POST', path, options);
-    if (response === null) return { ok: false, reason: 'unavailable' };
-    if (!response.ok) return { ok: false, reason: await reasonForResponse(response) };
-    const parsed = await readJson(response);
-    if (!check(parsed)) return { ok: false, reason: 'unavailable' };
-    return { ok: true, data: parsed };
+    const outcome = await send<AuthResult<T>>('POST', path, options, async (response) => {
+      if (!response.ok) return { ok: false, reason: await reasonForResponse(response) };
+      const parsed = await readJson(response);
+      if (!check(parsed)) return { ok: false, reason: 'unavailable' };
+      return { ok: true, data: parsed };
+    });
+    return outcome ?? { ok: false, reason: 'unavailable' };
   };
 
   return {
     oneSignIn: async (): Promise<boolean | null> => {
-      const response = await send('GET', AUTH_CONFIG_PATH);
-      if (response === null) return null;
-      // A 404 is a relay from before one sign-in, so the older button is the known answer.
-      if (response.status === 404) return false;
-      if (!response.ok) return null;
-      const parsed = await readJson(response);
-      return isAuthConfig(parsed) ? parsed.oneSignIn : null;
+      const outcome = await send<boolean | null>('GET', AUTH_CONFIG_PATH, {}, async (response) => {
+        // A 404 is a relay from before one sign-in, so the older button is the known answer.
+        if (response.status === 404) return false;
+        if (!response.ok) return null;
+        const parsed = await readJson(response);
+        return isAuthConfig(parsed) ? parsed.oneSignIn : null;
+      });
+      return outcome;
     },
 
-    code: (o: { code: string; codeVerifier: string; drive: boolean }): Promise<AuthResult<AuthCodeAnswer>> => {
-      const body: AuthCodeRequest = { code: o.code, codeVerifier: o.codeVerifier, drive: o.drive };
+    code: (o: {
+      code: string;
+      codeVerifier: string;
+      drive: boolean;
+      browser: string;
+    }): Promise<AuthResult<AuthCodeAnswer>> => {
+      const body: AuthCodeRequest = { code: o.code, codeVerifier: o.codeVerifier, drive: o.drive, browser: o.browser };
       return postAnswer(AUTH_CODE_PATH, { body }, isAuthCodeAnswer);
     },
 
@@ -204,12 +226,18 @@ export const createAuthClient: CreateAuthClient = ({
 
     disconnect: async (idToken: string, driveToken: string | null): Promise<AuthResult<boolean>> => {
       const body: AuthDisconnectRequest = { driveToken };
-      const response = await send('POST', AUTH_DISCONNECT_PATH, { token: idToken, body });
-      if (response === null) return { ok: false, reason: 'unavailable' };
-      if (!response.ok) return { ok: false, reason: await reasonForResponse(response) };
-      const parsed = await readJson(response);
-      if (!isDisconnectAnswer(parsed)) return { ok: false, reason: 'unavailable' };
-      return { ok: true, data: parsed.disconnected };
+      const outcome = await send<AuthResult<boolean>>(
+        'POST',
+        AUTH_DISCONNECT_PATH,
+        { token: idToken, body },
+        async (response) => {
+          if (!response.ok) return { ok: false, reason: await reasonForResponse(response) };
+          const parsed = await readJson(response);
+          if (!isDisconnectAnswer(parsed)) return { ok: false, reason: 'unavailable' };
+          return { ok: true, data: parsed.disconnected };
+        },
+      );
+      return outcome ?? { ok: false, reason: 'unavailable' };
     },
   };
 };

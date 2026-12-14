@@ -27,7 +27,8 @@ const makeHarness = (
   opts: {
     finish?: RedirectReturn;
     oneSignIn?: () => Promise<boolean | null>;
-    code?: (o: { code: string; codeVerifier: string; drive: boolean }) => Promise<AuthResult<AuthCodeAnswer>>;
+    code?: (o: { code: string; codeVerifier: string; drive: boolean; browser: string }) => Promise<AuthResult<AuthCodeAnswer>>;
+    reload?: () => void;
     renew?: (o: { sub: string; renewKey: string }) => Promise<AuthResult<AuthRenewAnswer>>;
     signOut?: (o: { sub: string; renewKey: string }) => Promise<void>;
     disconnect?: (idToken: string, driveToken: string | null) => Promise<AuthResult<boolean>>;
@@ -133,6 +134,7 @@ const makeHarness = (
           code: string;
           codeVerifier: string;
           drive: boolean;
+          browser: string;
         }): Promise<AuthResult<AuthCodeAnswer>> => ({ ok: false, reason: 'unavailable' })),
     ),
     renew: vi.fn(
@@ -199,6 +201,8 @@ const makeHarness = (
     },
   });
 
+  const reload = vi.fn(opts.reload ?? (() => undefined));
+  const newBrowserId = vi.fn(() => 'browserId-' + 'x'.repeat(20));
   const one = createOneSignIn({
     older,
     redirect,
@@ -209,6 +213,8 @@ const makeHarness = (
     clearTimer,
     onWake,
     isOnline: () => online,
+    reload,
+    newBrowserId,
   });
 
   return {
@@ -224,6 +230,8 @@ const makeHarness = (
     flush,
     wake,
     onWake,
+    reload,
+    newBrowserId,
     setFinish,
     setOnline: (value: boolean) => {
       online = value;
@@ -367,6 +375,7 @@ describe('oneSignIn: init and the order of work', () => {
       code: 'fake-code-1',
       codeVerifier: 'fake-verifier-1',
       drive: true,
+      browser: 'browserId-' + 'x'.repeat(20),
     });
   });
 
@@ -400,6 +409,7 @@ describe('oneSignIn: init and the order of work', () => {
       code: 'fake-code-1',
       codeVerifier: 'fake-verifier-1',
       drive: true,
+      browser: 'browserId-' + 'x'.repeat(20),
     });
     expect(h.one.current()?.sub).toBe('sub-0001');
   });
@@ -592,6 +602,7 @@ describe('oneSignIn: code return', () => {
       code: 'fake-code-1',
       codeVerifier: 'fake-verifier-1',
       drive: true,
+      browser: 'browserId-' + 'x'.repeat(20),
     });
 
     const session = h.one.current();
@@ -1526,6 +1537,94 @@ describe('oneSignIn: disconnectDrive', () => {
     await expect(ended.one.disconnectDrive()).rejects.toThrow('Google Drive could not be disconnected');
     expect(ended.client.disconnect).not.toHaveBeenCalled();
     expect(ended.client.renew).not.toHaveBeenCalled();
+  });
+
+  it('a renewal answered changed makes needsSignIn true at once and begin reloads instead of redirecting', async () => {
+    const h = await signedInHarness({}, {});
+    h.client.renew.mockResolvedValue({ ok: false, reason: 'changed' });
+    h.setNow(h.now() + 2 * HOUR);
+    h.wake();
+    await h.flush();
+    expect(h.one.needsSignIn()).toBe(true);
+    expect(h.setTimer).toHaveBeenCalled();
+    h.one.begin({ drive: true });
+    expect(h.reload).toHaveBeenCalledTimes(1);
+    expect(h.redirect.start).not.toHaveBeenCalled();
+  });
+
+  it('a code return answered changed shows the unavailable notice', async () => {
+    const h = makeHarness({ finish: codeReturn() });
+    h.client.code.mockResolvedValue({ ok: false, reason: 'changed' });
+    await h.one.init('client-1');
+    expect(h.one.notice()).toBe('unavailable');
+    expect(h.one.mode()).toBe('redirect');
+  });
+
+  it('a confirmed Disconnect ends Drive whatever a renewal answers afterwards', async () => {
+    const h = makeHarness({ finish: codeReturn() });
+    h.client.code.mockResolvedValue(
+      h.codeAnswer({ idToken: h.token({ expOffsetSeconds: 120 }), drive: h.grantedDrive('fake-drive-1', 30) }),
+    );
+    await h.one.init('client-1');
+    let finishRenew: (v: AuthResult<AuthRenewAnswer>) => void = () => undefined;
+    h.client.renew.mockImplementation(
+      () => new Promise<AuthResult<AuthRenewAnswer>>((resolve) => { finishRenew = resolve; }),
+    );
+    h.setNow(h.now() + 30 * 1000);
+    h.wake();
+    const tokenPromise = h.one.driveTokens().getAccessToken().catch(() => 'rejected');
+    await h.flush();
+    h.client.disconnect.mockResolvedValue({ ok: true, data: true });
+    await expect(h.one.disconnectDrive()).resolves.toBe(true);
+    finishRenew(h.renewAnswer({ drive: h.grantedDrive('fake-drive-late') }));
+    await h.flush();
+    expect(await tokenPromise).toBe('rejected');
+    expect(h.one.driveGranted()).toBe(false);
+    expect(h.storageMap.get('arzi.signin')).toBe(JSON.stringify({ sub: 'sub-0001', drive: false }));
+    await expect(h.one.driveTokens().getAccessToken()).rejects.toThrow();
+  });
+
+  it('drops a return that finds choose written since it began, and signs its new session out at the relay', async () => {
+    let resolveCode: (v: AuthResult<AuthCodeAnswer>) => void = () => undefined;
+    const h = makeHarness({
+      finish: codeReturn(),
+      code: () => new Promise<AuthResult<AuthCodeAnswer>>((resolve) => { resolveCode = resolve; }),
+    });
+    const init = h.one.init('client-1');
+    await h.flush();
+    h.storageMap.set('arzi.signin', JSON.stringify({ choose: true }));
+    resolveCode(h.codeAnswer());
+    await init;
+    expect(h.one.current()).toBeNull();
+    expect(h.client.signOut).toHaveBeenCalledWith({ sub: 'sub-0001', renewKey: RENEW_KEY });
+    expect(h.storageMap.get('arzi.signin')).toBe(JSON.stringify({ choose: true }));
+  });
+
+  it('keeps a choose request that started under {"choose":true}', async () => {
+    const h = makeHarness({ finish: codeReturn({ asked: 'choose' }) });
+    h.storageMap.set('arzi.signin', JSON.stringify({ choose: true }));
+    h.client.code.mockResolvedValue(h.codeAnswer());
+    await h.one.init('client-1');
+    expect(h.one.current()?.sub).toBe('sub-0001');
+    expect(h.client.signOut).not.toHaveBeenCalled();
+  });
+
+  it('reads a valid browser id once, makes one when missing or damaged, and keeps it in memory when storage fails', async () => {
+    const h = makeHarness({ finish: codeReturn() });
+    h.storageMap.set('arzi.browser', 'storedBrowserId-' + 'a'.repeat(10));
+    h.client.code.mockResolvedValue(h.codeAnswer());
+    await h.one.init('client-1');
+    expect(h.client.code).toHaveBeenCalledWith(expect.objectContaining({ browser: 'storedBrowserId-' + 'a'.repeat(10) }));
+    expect(h.newBrowserId).not.toHaveBeenCalled();
+
+    const bad = makeHarness({ finish: codeReturn() });
+    bad.storageMap.set('arzi.browser', 'too-short');
+    bad.client.code.mockResolvedValue(bad.codeAnswer());
+    await bad.one.init('client-1');
+    const made = 'browserId-' + 'x'.repeat(20);
+    expect(bad.newBrowserId).toHaveBeenCalledTimes(1);
+    expect(bad.client.code).toHaveBeenCalledWith(expect.objectContaining({ browser: made }));
+    expect(bad.storageMap.get('arzi.browser')).toBe(made);
   });
 
   it('renews an ended token first and then asks with the new ID token and Drive token', async () => {

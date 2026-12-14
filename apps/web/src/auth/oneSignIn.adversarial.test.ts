@@ -77,6 +77,7 @@ interface FakeOlder extends GoogleAuth {
 interface Tab { session: FakeStorage }
 interface Page {
   name: string;
+  reloads: number;
   tab: Tab;
   url: URL;
   addresses: string[]; // every address replaceUrl wrote
@@ -375,6 +376,7 @@ let pageSeq = 0;
 const load = (w: World, tab: Tab, href: string, o: { lag?: number } = {}): Page => {
   const page = {
     name: `page-${++pageSeq}`,
+    reloads: 0,
     tab,
     url: new URL(href),
     addresses: [],
@@ -436,6 +438,11 @@ const load = (w: World, tab: Tab, href: string, o: { lag?: number } = {}): Page 
       };
     },
     isOnline: () => w.online,
+    reload: () => {
+      page.reloads += 1;
+      page.events.push('reload');
+    },
+    newBrowserId: () => 'browserId-' + 'x'.repeat(20),
   });
   page.osi.onChange((s) => {
     page.seen.push(s);
@@ -735,7 +742,8 @@ describe('the way out to Google', () => {
     expect(call).toBeDefined();
     if (!call) return;
     const body = bodyOf(call);
-    expect(Object.keys(body).sort()).toEqual(['code', 'codeVerifier', 'drive']);
+    expect(Object.keys(body).sort()).toEqual(['browser', 'code', 'codeVerifier', 'drive']);
+    expect(body['browser']).toMatch(/^[A-Za-z0-9_-]{22,64}$/);
     expect(call.method).toBe('POST');
     expect(call.auth).toBeNull();
     expect(body['code']).toBe('fake-code-1');

@@ -428,6 +428,21 @@ describe('createOauthRedirect finish', () => {
     t.location.search = '?keep=1';
     expect(t.redirect.finish()).toEqual({ kind: 'none' });
     expect(t.replaceUrl).not.toHaveBeenCalled();
-    expect(t.storage.getItem).not.toHaveBeenCalled();
+    expect(t.storage.getItem).toHaveBeenCalled();
+    expect(t.storage.removeItem).not.toHaveBeenCalled();
+  });
+
+  it('removes a stored request older than 10 minutes at every start, even without a callback', async () => {
+    const t = setup();
+    await t.redirect.start({ drive: false, kind: 'normal' });
+    t.setNow(t.now() + 10 * 60 * 1000);
+    expect(t.redirect.finish()).toEqual({ kind: 'none' });
+    expect(t.entry()).not.toBeNull();
+
+    const old = setup();
+    await old.redirect.start({ drive: false, kind: 'normal' });
+    old.setNow(old.now() + 10 * 60 * 1000 + 1);
+    expect(old.redirect.finish()).toEqual({ kind: 'none' });
+    expect(old.entry()).toBeNull();
   });
 });

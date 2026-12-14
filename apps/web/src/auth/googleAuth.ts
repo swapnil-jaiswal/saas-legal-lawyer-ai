@@ -72,7 +72,13 @@ export const createGoogleAuth: CreateGoogleAuth = ({ loadScript, nowMs, getGoogl
 
   const init = async (clientId: string): Promise<void> => {
     if (configured) return;
-    scriptLoaded ??= loadScript(GIS_SCRIPT_URL);
+    if (scriptLoaded === null) {
+      // A failed load is forgotten, so the next try loads the script again.
+      scriptLoaded = loadScript(GIS_SCRIPT_URL).catch((err: unknown) => {
+        scriptLoaded = null;
+        throw err;
+      });
+    }
     await scriptLoaded;
     const id = readGoogleId(getGoogle);
     if (!id) throw new Error('Google Identity Services is not available');

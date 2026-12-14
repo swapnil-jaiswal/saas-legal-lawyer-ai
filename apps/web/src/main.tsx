@@ -12,6 +12,7 @@ import { createGoogleAuth } from './auth/googleAuth';
 import { createOauthRedirect } from './auth/oauthRedirect';
 import { createAuthClient } from './auth/authClient';
 import { createOneSignIn } from './auth/oneSignIn';
+import { safeStorage } from './auth/safeStorage';
 import { createRelayClient } from './lib/relayClient';
 import { openDraftStore } from './storage/draftStore';
 import { requestPersistentStorage } from './storage/persist';
@@ -43,6 +44,14 @@ const loadScript = (src: string): Promise<void> =>
     document.head.append(script);
   });
 
+const newBrowserId = (): string => {
+  const bytes = new Uint8Array(24);
+  crypto.getRandomValues(bytes);
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+};
+
 const rootElement = document.getElementById('root');
 
 const showFatal = (message: string): void => {
@@ -56,6 +65,11 @@ const showFatal = (message: string): void => {
   main.append(heading, body);
   rootElement.replaceChildren(main);
 };
+
+// A page that comes back from the browser's back/forward store loads again, so nothing stays stuck loading.
+window.addEventListener('pageshow', (event) => {
+  if (event.persisted) window.location.reload();
+});
 
 const configResult = readConfig();
 
@@ -72,9 +86,11 @@ if (!configResult.ok) {
 
   // One sign-in: one Google consent for who the advocate is and, unless they choose otherwise, their hidden
   // Drive folder. The older button stays underneath for a relay that does not offer it.
+  const local = safeStorage('local');
+  const session = safeStorage('session');
   const redirect = createOauthRedirect({
     clientId: config.googleClientId,
-    storage: window.sessionStorage,
+    storage: session,
     location: window.location,
     replaceUrl: (url) => window.history.replaceState(null, '', url),
     go: (url) => window.location.assign(url),
@@ -85,7 +101,7 @@ if (!configResult.ok) {
     older,
     redirect,
     client: authClient,
-    storage: window.localStorage,
+    storage: local,
     nowMs: () => Date.now(),
     setTimer: (run, ms) => setTimeout(run, ms),
     clearTimer: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
@@ -109,6 +125,8 @@ if (!configResult.ok) {
       };
     },
     isOnline: () => navigator.onLine,
+    reload: () => window.location.reload(),
+    newBrowserId,
   });
 
   const relay = createRelayClient({
@@ -155,7 +173,7 @@ if (!configResult.ok) {
     });
 
   const deviceIdFor = (accountKey: string, storeIsEmpty: boolean): DeviceId =>
-    getDeviceId(localStorage, accountKey, newId, storeIsEmpty);
+    getDeviceId(local, accountKey, newId, storeIsEmpty);
 
   // Template data. Stage 2 ships the default template only; a draft whose templateId is
   // unknown (or absent) is shown in it, and no template value is written in a component.

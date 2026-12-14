@@ -14,6 +14,8 @@ import type {
 import { sessionFromIdToken } from './tokenPayload';
 
 const SIGNIN_KEY = 'arzi.signin';
+const BROWSER_KEY = 'arzi.browser';
+const BROWSER_PATTERN = /^[A-Za-z0-9_-]{22,64}$/;
 const RENEW_BEFORE_MS = 5 * 60_000;
 const DRIVE_REUSE_MS = 60_000;
 const RETRY_FIRST_MS = 30_000;
@@ -65,8 +67,10 @@ const readDriveAnswer = (value: unknown): DriveAnswer => {
   return { state: 'off' };
 };
 
-const readReason = (value: unknown): 'refused' | 'not_allowed' | 'unavailable' | null =>
-  value === 'refused' || value === 'not_allowed' || value === 'unavailable' ? value : null;
+const readReason = (value: unknown): 'refused' | 'not_allowed' | 'unavailable' | 'changed' | null =>
+  value === 'refused' || value === 'not_allowed' || value === 'unavailable' || value === 'changed'
+    ? value
+    : null;
 
 // A missing or damaged field falls back to the safe reading: no renewal key and no consent loop.
 const readCodeAnswer = (value: unknown): ParsedCodeAnswer | null => {
@@ -134,7 +138,7 @@ const readReturn = (value: unknown): RedirectReturn | null => {
 };
 
 export const createOneSignIn: CreateOneSignIn = (deps) => {
-  const { older, redirect, client, storage, nowMs, setTimer, clearTimer, onWake, isOnline } = deps;
+  const { older, redirect, client, storage, nowMs, setTimer, clearTimer, onWake, isOnline, reload } = deps;
 
   // 'redirect' until a clear oneSignIn: false chooses the older button. A relay that did not answer never does.
   let modeState: 'redirect' | 'button' = 'redirect';
@@ -149,6 +153,12 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
   let renewKey: string | null = null;
   let renewEndsAtMs: number | null = null;
   let needsSignInState = false;
+  // A confirmed Disconnect ends Drive for this page, whatever renewal answers afterwards.
+  let driveEnded = false;
+  // The relay has lost one sign-in (404 or 503 not_configured): Sign in again reloads the page.
+  let relayChanged = false;
+  // The random id of this browser, kept in memory when localStorage refuses.
+  let browserId: string | null = null;
 
   // bumped whenever the session ends or changes, so late answers from an earlier one are dropped
   let epoch = 0;
@@ -277,6 +287,45 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
     return true;
   };
 
+  const freshBrowserId = (): string => {
+    let made: string;
+    try {
+      made = deps.newBrowserId();
+    } catch {
+      made = '';
+    }
+    if (typeof made !== 'string' || !BROWSER_PATTERN.test(made)) {
+      const bytes = new Uint8Array(24);
+      crypto.getRandomValues(bytes);
+      let binary = '';
+      for (const byte of bytes) binary += String.fromCharCode(byte);
+      made = btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    }
+    return made;
+  };
+
+  const getBrowserId = (): string => {
+    if (browserId !== null) return browserId;
+    let stored: string | null;
+    try {
+      stored = storage.getItem(BROWSER_KEY);
+    } catch {
+      stored = null;
+    }
+    if (typeof stored === 'string' && BROWSER_PATTERN.test(stored)) {
+      browserId = stored;
+      return stored;
+    }
+    const made = freshBrowserId();
+    try {
+      storage.setItem(BROWSER_KEY, made);
+    } catch {
+      // Kept in memory only; the next load makes a new one.
+    }
+    browserId = made;
+    return made;
+  };
+
   const rememberChoose = (): void => {
     try {
       storage.setItem(SIGNIN_KEY, JSON.stringify({ choose: true }));
@@ -294,7 +343,7 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
   };
 
   const applyDriveAnswer = (answer: DriveAnswer, chosen: boolean): void => {
-    if (chosen && answer.state === 'granted') {
+    if (!driveEnded && chosen && answer.state === 'granted') {
       driveGrantedState = true;
       driveToken = { accessToken: answer.accessToken, expiresAtMs: nowMs() + answer.expiresInSeconds * 1000 };
     } else {
@@ -420,6 +469,11 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
     if (!result.ok) {
       if (result.reason === 'unavailable') {
         scheduleRenewRetry();
+        return { result, sessionUpdated: false, dropped: false, applied: false };
+      }
+      if (result.reason === 'changed') {
+        relayChanged = true;
+        markNeedsSignIn();
         return { result, sessionUpdated: false, dropped: false, applied: false };
       }
       if (result.reason === 'refused') {
@@ -582,9 +636,17 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
     asked: RedirectKind;
   }): Promise<void> => {
     const startedEpoch = epoch;
+    const browser = getBrowserId();
+    const rememberedAtStart = readRemembered();
+    const startedUnderChoose = rememberedAtStart !== null && rememberedAtStart.kind === 'choose';
     let raw: unknown;
     try {
-      raw = await client.code({ code: ret.code, codeVerifier: ret.codeVerifier, drive: ret.drive === true });
+      raw = await client.code({
+        code: ret.code,
+        codeVerifier: ret.codeVerifier,
+        drive: ret.drive === true,
+        browser,
+      });
     } catch {
       raw = null;
     }
@@ -592,6 +654,25 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
     // A late answer after a sign-out is dropped.
     if (startedEpoch !== epoch) return;
     const result = readResult(raw, readCodeAnswer);
+    // A return that finds {"choose":true} written by another tab since it began to handle it is dropped, and the
+    // session it just made is ended at the relay. A request of kind choose that started under that value is kept.
+    const rememberedNow = readRemembered();
+    if (ret.asked !== 'choose' && !startedUnderChoose && rememberedNow !== null && rememberedNow.kind === 'choose') {
+      if (result.ok && result.data.idToken !== null && result.data.renewKey !== null) {
+        const dropped = sessionFromIdToken(result.data.idToken);
+        if (dropped) {
+          try {
+            void Promise.resolve(client.signOut({ sub: dropped.sub, renewKey: result.data.renewKey })).catch(
+              () => undefined,
+            );
+          } catch {
+            // Best effort: the page is already signed out.
+          }
+        }
+      }
+      updateNotice(null);
+      return;
+    }
     if (!result.ok) {
       if (result.reason === 'not_allowed') removeRemembered();
       updateNotice(
@@ -611,6 +692,7 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
     }
     epoch += 1;
     driveGeneration += 1;
+    driveEnded = false;
     const established: GoogleSession = {
       idToken: data.idToken,
       email: parsed.email,
@@ -773,6 +855,7 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
     session = null;
     driveGrantedState = false;
     driveChosen = false;
+    driveEnded = false;
     driveToken = null;
     pendingConsent = false;
     renewKey = null;
@@ -802,6 +885,10 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
 
   const begin = (o: { drive: boolean; choose?: boolean }): void => {
     if (modeState !== 'redirect') return;
+    if (relayChanged) {
+      reload();
+      return;
+    }
     const remembered = readRemembered();
     const wantChoose = o.choose === true || signedOutHere || (remembered !== null && remembered.kind === 'choose');
     const kind: RedirectKind = wantChoose ? 'choose' : pendingConsent ? 'consent' : 'normal';
@@ -883,7 +970,6 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
     if (session !== null && nowMs() >= session.expiresAtMs) await renewNow();
     const currentSession = session;
     if (!currentSession || nowMs() >= currentSession.expiresAtMs) throw failed();
-    const startedEpoch = epoch;
     let raw: unknown;
     try {
       raw = await client.disconnect(currentSession.idToken, driveToken === null ? null : driveToken.accessToken);
@@ -893,12 +979,13 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
     const result = readDisconnectResult(raw);
     if (!result.ok) throw failed();
     if (result.data !== true) return false;
-    if (startedEpoch === epoch && session === currentSession) {
-      clearDriveGrant();
-      pendingConsent = true;
-      rememberSignIn();
-      notifyState();
-    }
+    // Google confirmed: Drive ends for this page whatever renewal runs or answers, and no late answer puts it back.
+    driveEnded = true;
+    driveChosen = false;
+    clearDriveGrant();
+    pendingConsent = true;
+    if (session !== null && session.sub === currentSession.sub) rememberSignIn();
+    notifyState();
     return true;
   };
 

@@ -163,8 +163,16 @@ export const createOauthRedirect: CreateOauthRedirect = ({
     finished = true;
 
     const params = new URLSearchParams(location.search);
-    // Not a return: leave the address and the stored request alone.
-    if (!isReturnAddress(params)) return { kind: 'none' };
+    // Not a return: leave the address alone, but a request past its age is forgotten at every start.
+    if (!isReturnAddress(params)) {
+      try {
+        const kept = parseStored(storage.getItem(STORAGE_KEY));
+        if (kept !== null && nowMs() - kept.startedAt > MAX_REQUEST_AGE_MS) storage.removeItem(STORAGE_KEY);
+      } catch {
+        // A storage that refuses cannot be cleaned; nothing else to do on a plain load.
+      }
+      return { kind: 'none' };
+    }
 
     // Clean before anything else, on every return, so sign-in material never stays in the address bar.
     replaceUrl(cleanedAddress());

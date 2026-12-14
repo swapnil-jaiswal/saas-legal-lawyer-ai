@@ -3,6 +3,7 @@ import { createAuthClient } from './authClient';
 
 const BASE = 'https://relay.example';
 const RENEW_KEY = 'a'.repeat(43);
+const BROWSER = 'browser-id-' + 'b'.repeat(20);
 
 const jsonResponse = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -105,22 +106,23 @@ describe('createAuthClient code', () => {
   it('posts the code, verifier and drive choice as JSON without a token', async () => {
     const fetchImpl = vi.fn(async () => jsonResponse(200, validCodeAnswer()));
     const client = createAuthClient({ baseUrl: BASE, fetchImpl });
-    const result = await client.code({ code: 'fake-code-1', codeVerifier: 'fake-verifier-1', drive: true });
+    const result = await client.code({ code: 'fake-code-1', codeVerifier: 'fake-verifier-1', drive: true, browser: BROWSER });
     expect(result).toEqual({ ok: true, data: validCodeAnswer() });
     expect(urlOf(fetchImpl)).toBe(`${BASE}/v1/auth/code`);
     expect(initOf(fetchImpl).method).toBe('POST');
     expect(headerOf(fetchImpl, 'Content-Type')).toBe('application/json');
     expect(headerOf(fetchImpl, 'Accept')).toBe('application/json');
     expect(headerOf(fetchImpl, 'Authorization')).toBeNull();
-    expect(bodyOf(fetchImpl)).toEqual({ code: 'fake-code-1', codeVerifier: 'fake-verifier-1', drive: true });
+    expect(bodyOf(fetchImpl)).toEqual({ code: 'fake-code-1', codeVerifier: 'fake-verifier-1', drive: true, browser: BROWSER });
 
     const off = vi.fn(async () => jsonResponse(200, validCodeAnswer({ drive: { state: 'off' }, renewKey: null })));
     await createAuthClient({ baseUrl: BASE, fetchImpl: off }).code({
       code: 'fake-code-2',
       codeVerifier: 'fake-verifier-2',
       drive: false,
+      browser: BROWSER,
     });
-    expect(bodyOf(off)).toEqual({ code: 'fake-code-2', codeVerifier: 'fake-verifier-2', drive: false });
+    expect(bodyOf(off)).toEqual({ code: 'fake-code-2', codeVerifier: 'fake-verifier-2', drive: false, browser: BROWSER });
   });
 
   it('accepts a null renewKey and a Drive answer that is off or granted', async () => {
@@ -128,7 +130,7 @@ describe('createAuthClient code', () => {
       jsonResponse(200, { idToken: 'fake-id-token-1', drive: { state: 'off' }, renewKey: null, needsConsent: true }),
     );
     const client = createAuthClient({ baseUrl: BASE, fetchImpl });
-    await expect(client.code({ code: 'fake-code-1', codeVerifier: 'fake-verifier-1', drive: false })).resolves.toEqual({
+    await expect(client.code({ code: 'fake-code-1', codeVerifier: 'fake-verifier-1', drive: false, browser: BROWSER })).resolves.toEqual({
       ok: true,
       data: { idToken: 'fake-id-token-1', drive: { state: 'off' }, renewKey: null, needsConsent: true },
     });
@@ -166,7 +168,7 @@ describe('createAuthClient code', () => {
       const fetchImpl = vi.fn(async () => jsonResponse(200, body));
       const client = createAuthClient({ baseUrl: BASE, fetchImpl });
       await expect(
-        client.code({ code: 'fake-code-1', codeVerifier: 'fake-verifier-1', drive: true }),
+        client.code({ code: 'fake-code-1', codeVerifier: 'fake-verifier-1', drive: true, browser: BROWSER }),
         JSON.stringify(body),
       ).resolves.toEqual({ ok: false, reason: 'unavailable' });
     }
@@ -176,12 +178,13 @@ describe('createAuthClient code', () => {
         code: 'fake-code-1',
         codeVerifier: 'fake-verifier-1',
         drive: false,
+      browser: BROWSER,
       }),
     ).resolves.toEqual({ ok: false, reason: 'unavailable' });
   });
 
   it('maps 401 to refused, 403 not_allowed only with that code, and the rest to unavailable', async () => {
-    const cases: Array<[number, unknown, 'refused' | 'not_allowed' | 'unavailable']> = [
+    const cases: Array<[number, unknown, 'refused' | 'not_allowed' | 'unavailable' | 'changed']> = [
       [401, { error: { code: 'unauthenticated', message: 'no' } }, 'refused'],
       [401, {}, 'refused'],
       [403, { error: { code: 'not_allowed', message: 'no' } }, 'not_allowed'],
@@ -190,7 +193,8 @@ describe('createAuthClient code', () => {
       [403, {}, 'unavailable'],
       [403, null, 'unavailable'],
       [400, { error: { code: 'not_allowed', message: 'no' } }, 'unavailable'],
-      [404, { error: { code: 'not_found', message: 'no' } }, 'unavailable'],
+      [404, { error: { code: 'not_found', message: 'no' } }, 'changed'],
+      [503, { error: { code: 'not_configured', message: 'no' } }, 'changed'],
       [429, { error: { code: 'rate_limited', message: 'no' } }, 'unavailable'],
       [500, { error: { code: 'internal', message: 'no' } }, 'unavailable'],
       [503, { error: { code: 'upstream_unavailable', message: 'no' } }, 'unavailable'],
@@ -199,7 +203,7 @@ describe('createAuthClient code', () => {
       const fetchImpl = vi.fn(async () => jsonResponse(status, body));
       const client = createAuthClient({ baseUrl: BASE, fetchImpl });
       await expect(
-        client.code({ code: 'fake-code-1', codeVerifier: 'fake-verifier-1', drive: false }),
+        client.code({ code: 'fake-code-1', codeVerifier: 'fake-verifier-1', drive: false, browser: BROWSER }),
         `${status} ${JSON.stringify(body)}`,
       ).resolves.toEqual({ ok: false, reason });
     }
@@ -210,10 +214,29 @@ describe('createAuthClient code', () => {
       throw new TypeError('Failed to fetch');
     });
     const client = createAuthClient({ baseUrl: BASE, fetchImpl });
-    await expect(client.code({ code: 'fake-code-1', codeVerifier: 'fake-verifier-1', drive: false })).resolves.toEqual({
+    await expect(client.code({ code: 'fake-code-1', codeVerifier: 'fake-verifier-1', drive: false, browser: BROWSER })).resolves.toEqual({
       ok: false,
       reason: 'unavailable',
     });
+  });
+
+  it('covers reading the body with the time limit', async () => {
+    vi.useFakeTimers();
+    const stalledBody = {
+      ok: true,
+      status: 200,
+      text: () => new Promise<string>(() => undefined),
+    } as unknown as Response;
+    const fetchImpl = vi.fn(async () => stalledBody);
+    const client = createAuthClient({ baseUrl: BASE, fetchImpl });
+    const pending = client.code({ code: 'fake-code-1', codeVerifier: 'fake-verifier-1', drive: false, browser: BROWSER });
+    await vi.advanceTimersByTimeAsync(19999);
+    let settled = false;
+    void pending.then(() => { settled = true; });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(pending).resolves.toEqual({ ok: false, reason: 'unavailable' });
   });
 
   it('answers unavailable after the timeout and drops a late answer', async () => {
@@ -225,7 +248,7 @@ describe('createAuthClient code', () => {
       }),
     );
     const client = createAuthClient({ baseUrl: BASE, fetchImpl });
-    const pending = client.code({ code: 'fake-code-1', codeVerifier: 'fake-verifier-1', drive: false });
+    const pending = client.code({ code: 'fake-code-1', codeVerifier: 'fake-verifier-1', drive: false, browser: BROWSER });
     await vi.advanceTimersByTimeAsync(20000);
     await expect(pending).resolves.toEqual({ ok: false, reason: 'unavailable' });
     resolveFetch(jsonResponse(200, validCodeAnswer()));
@@ -284,12 +307,14 @@ describe('createAuthClient renew', () => {
   });
 
   it('maps renew failures', async () => {
-    const cases: Array<[number, unknown, 'refused' | 'not_allowed' | 'unavailable']> = [
+    const cases: Array<[number, unknown, 'refused' | 'not_allowed' | 'unavailable' | 'changed']> = [
       [401, { error: { code: 'unauthenticated', message: 'no' } }, 'refused'],
       [403, { error: { code: 'not_allowed', message: 'no' } }, 'not_allowed'],
       [403, { error: { code: 'origin_not_allowed', message: 'no' } }, 'unavailable'],
+      [404, { error: { code: 'not_found', message: 'no' } }, 'changed'],
       [500, {}, 'unavailable'],
       [503, {}, 'unavailable'],
+      [503, { error: { code: 'not_configured', message: 'no' } }, 'changed'],
     ];
     for (const [status, body, reason] of cases) {
       const fetchImpl = vi.fn(async () => jsonResponse(status, body));
@@ -391,12 +416,14 @@ describe('createAuthClient disconnect', () => {
   });
 
   it('maps disconnect failures', async () => {
-    const cases: Array<[number, unknown, 'refused' | 'not_allowed' | 'unavailable']> = [
+    const cases: Array<[number, unknown, 'refused' | 'not_allowed' | 'unavailable' | 'changed']> = [
       [401, { error: { code: 'unauthenticated', message: 'no' } }, 'refused'],
       [403, { error: { code: 'not_allowed', message: 'no' } }, 'not_allowed'],
       [403, { error: { code: 'origin_not_allowed', message: 'no' } }, 'unavailable'],
       [400, {}, 'unavailable'],
+      [404, { error: { code: 'not_found', message: 'no' } }, 'changed'],
       [503, { error: { code: 'upstream_unavailable', message: 'no' } }, 'unavailable'],
+      [503, { error: { code: 'not_configured', message: 'no' } }, 'changed'],
     ];
     for (const [status, body, reason] of cases) {
       const fetchImpl = vi.fn(async () => jsonResponse(status, body));
@@ -436,7 +463,7 @@ describe('createAuthClient concurrent calls', () => {
     const client = createAuthClient({ baseUrl: BASE, fetchImpl });
     const [renewed, coded] = await Promise.all([
       client.renew({ sub: 'fake-sub-1', renewKey: RENEW_KEY }),
-      client.code({ code: 'fake-code-1', codeVerifier: 'fake-verifier-1', drive: true }),
+      client.code({ code: 'fake-code-1', codeVerifier: 'fake-verifier-1', drive: true, browser: BROWSER }),
     ]);
     expect(renewed).toEqual({ ok: false, reason: 'refused' });
     expect(coded).toEqual({ ok: true, data: validCodeAnswer() });
