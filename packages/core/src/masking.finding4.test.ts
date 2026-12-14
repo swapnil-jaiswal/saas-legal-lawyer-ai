@@ -217,8 +217,66 @@ describe('the known small number gaps', () => {
 
   it('gives no warning for diary, case or section numbers', () => {
     for (const text of ['Diary No. 678901/2024', 'Case No. 7654/2024', 'W.P.(C) 7654/2024',
-      'Sections 302, 307, 323 and 34 IPC', 'Section 12 of the Act of 2023']) {
+      'Sections 302, 307, 323 and 34 IPC', 'Section 12 of the Act of 2023', 'The order is dated 6/12/2026.']) {
       expect(previewMask(`It is stated that ${text} is on the record.`, emptyMap).warnings, text).toEqual([])
     }
+  })
+
+  it('warns on a slash-grouped mobile only when it has exactly ten digits', () => {
+    expect(previewMask(`Mobile ${['98', '76', '54', '32', '10'].join('/')}.`, emptyMap).warnings).toContain('phone')
+    expect(previewMask('Mobile 98765/4321.', emptyMap).warnings).toEqual([])
+  })
+
+  it('counts Windows line ends like any other line end between groups', () => {
+    expect(previewMask(['Aadhaar', AADHAAR.replace(/ /gu, '\r\n')].join(' '), emptyMap).warnings).toContain('aadhaar_like')
+    expect(previewMask(`Mobile ${MOBILE.replace(' ', '\r\n')}`, emptyMap).warnings).toContain('phone')
+  })
+})
+
+describe('a hidden landline and its local number', () => {
+  const mapOf = (name: string): ReturnType<typeof buildMaskMapFromParties> =>
+    buildMaskMapFromParties([{ id: 'h', name, aliases: [], order: 1, hidden: true }])
+
+  it('hides the local part alone and leaves it alone behind a different area code', () => {
+    const hiddenLine = ['011', '23456789'].join('-')
+    const map = mapOf(hiddenLine)
+    const local = ['2345', '6789'].join(' ')
+    expect(mask(`Ph: ${local}`, map)).toBe('Ph: [[PARTY_1]]')
+    const other = `Call ${['022', local].join('-')}.`
+    expect(mask(other, map)).toBe(other)
+    expect(unmask(mask(other, map), map)).toBe(other)
+    expect(previewMask(other, map).unmaskedHits).toEqual([])
+  })
+
+  it.each([
+    [['011', '23456789'].join('-'), ['2345', '6789'].join(' ')],
+    [['0522', '2345678'].join('-'), '2345678'],
+    [['01482', '234567'].join('-'), '234567'],
+  ])('hides a bare local number of a hidden %s in %s', (hiddenLine, local) => {
+    const map = mapOf(hiddenLine)
+    expect(mask(`Ph: ${local}`, map)).toBe('Ph: [[PARTY_1]]')
+    expect(previewMask(`Ph: ${local}`, map).unmaskedHits).toEqual([])
+  })
+})
+
+describe('order of a hidden mobile and a hidden identity number', () => {
+  it('hides the 12-digit number after the mobile just as the other order does', () => {
+    const first = add(REGISTER, MOBILE)
+    expect(first.ok).toBe(true)
+    if (!first.ok) return
+    const second = add(first.parties, AADHAAR)
+    expect(second.ok).toBe(true)
+    if (!second.ok) return
+    const map = buildMaskMapFromParties([...second.parties])
+    const mobileToken = map.entries.find((entry) => entry.original === MOBILE)?.token
+    const aadhaarToken = map.entries.find((entry) => entry.original === AADHAAR)?.token
+    expect(mobileToken).toBe('[[PARTY_3]]')
+    expect(aadhaarToken).toBe('[[PARTY_4]]')
+    const mobileText = `Call ${MOBILE}.`
+    const aadhaarText = `ID ${AADHAAR}.`
+    expect(mask(mobileText, map)).toBe('Call [[PARTY_3]].')
+    expect(mask(aadhaarText, map)).toBe('ID [[PARTY_4]].')
+    expect(unmask(mask(mobileText, map), map)).toBe(mobileText)
+    expect(unmask(mask(aadhaarText, map), map)).toBe(aadhaarText)
   })
 })

@@ -254,7 +254,27 @@ const asciiDigitsText = (text: string): string => {
 // by a separator and a 10-digit mobile shape beginning 6 to 9), or when it is stored as a phone: ten digits, or a
 // leading 0 with ten digits behind it. A 12-digit Aadhaar or a longer account number keeps every digit, so a
 // different value can never be read as it or restore as it.
-interface PhoneShape { phone: string; landline: boolean }
+interface PhoneShape { phone: string; landline: boolean; codeLength: number | null }
+// An Indian landline's area code has two, three or four digits, and with its subscriber number it always comes to ten
+// national digits. The spelling the advocate hid tells the split apart: the digits of the national number before its
+// first separator are the area code. Null when the stored spelling has no separator there.
+const landlineCodeLength = (original: string, phone: string): number | null => {
+  const text = asciiDigitsText(collapse(original));
+  const positions: number[] = [];
+  for (let at = 0; at < text.length; at += 1) {
+    const char = text.charAt(at);
+    if (char >= '0' && char <= '9') positions.push(at);
+  }
+  const start = positions[positions.length - phone.length];
+  if (start === undefined) return null;
+  let count = 0;
+  for (let at = start; at < text.length; at += 1) {
+    const char = text.charAt(at);
+    if (char < '0' || char > '9') break;
+    count += 1;
+  }
+  return count >= 2 && count <= 4 ? count : null;
+};
 const phoneShapeOf = (original: string, digits: string): PhoneShape | null => {
   const text = asciiDigitsText(collapse(original));
   const international = /^(?:\(\s*(?:\+\s*91|0091)\s*\)|\+\s*91|0091)/u.test(text);
@@ -263,30 +283,40 @@ const phoneShapeOf = (original: string, digits: string): PhoneShape | null => {
     const rest = digits.startsWith('0091') ? digits.slice(4) : digits.startsWith('91') ? digits.slice(2) : digits;
     const phone = rest.length === 11 && rest.startsWith('0') ? rest.slice(1) : rest;
     if (phone.length === 10 && (!bareInternational || /^[6-9]/u.test(phone))) {
-      return { phone, landline: /^[1-5]/u.test(phone) };
+      const landline = /^[1-5]/u.test(phone);
+      return { phone, landline, codeLength: landline ? landlineCodeLength(original, phone) : null };
     }
     return null;
   }
   if (digits.length === 11 && digits.startsWith('0') && /^\d{10}$/u.test(digits.slice(1))) {
     const phone = digits.slice(1);
-    return { phone, landline: /^[1-5]/u.test(phone) };
+    const landline = /^[1-5]/u.test(phone);
+    return { phone, landline, codeLength: landline ? landlineCodeLength(original, phone) : null };
   }
-  if (digits.length === 10) return { phone: digits, landline: false };
+  if (digits.length === 10) return { phone: digits, landline: false, codeLength: null };
   return null;
 };
 // A telephone number is written with and without its country code or its leading nought, often in one file. The ten
 // digits behind them are the number, whichever way it was hidden. Aadhaar and account numbers keep all their digits.
+// A bare 91 is a country code only when a separator follows it: without one, 91 followed by ten digits can be a
+// 12-digit identity number. The local part of a landline is matched alone only when no area code leads it, because
+// behind a different area code it belongs to a different number.
+const LOCAL_JOIN = '[\\s.\\-()/\\u2010-\\u2015\\u2212\\u00a0]{0,4}';
+const COUNTRY_JOIN = '[\\s.\\-()/\\u2010-\\u2015\\u2212\\u00a0]{1,5}';
 const numericPattern = (digits: string, original: string = digits): string => {
   const shape = phoneShapeOf(original, digits);
-  const country = `\\(?(?:\\+|00)?${digitPattern('91')}${NUMERIC_GAP}(?:\\(?${digitPattern('0')}\\)?${NUMERIC_GAP})?`;
+  const country = `\\(?(?:(?:\\+|00)${digitPattern('91')}\\)?${NUMERIC_GAP}(?:\\(?${digitPattern('0')}\\)?${NUMERIC_GAP})?|${digitPattern('91')}\\)?${COUNTRY_JOIN}(?:\\(?${digitPattern('0')}\\)?${NUMERIC_GAP})?)`;
   const zero = `\\(?${digitPattern('0')}\\)?${NUMERIC_GAP}`;
   const prefix = `(?:${country}|${zero})?`;
-  const body = shape === null ? digitPattern(digits)
-    : shape.landline
-      // A landline behind 0 and an area code that begins with 1 to 5: the area code and its 0 are optional, so the
-      // local number is caught without them as well as behind them and the country code.
-      ? `(?:${prefix}${digitPattern(shape.phone.slice(0, 2))}${NUMERIC_GAP})?${digitPattern(shape.phone.slice(2))}`
-      : `${prefix}${digitPattern(shape.phone)}`;
+  let body: string;
+  if (shape === null) body = digitPattern(digits);
+  else if (!shape.landline) body = `${prefix}${digitPattern(shape.phone)}`;
+  else {
+    const full = `${prefix}${digitPattern(shape.phone)}`;
+    body = shape.codeLength === null
+      ? full
+      : `(?:${full})|(?<![\\p{Nd}]${LOCAL_JOIN})${digitPattern(shape.phone.slice(shape.codeLength))}`;
+  }
   return `(?<![\\p{Nd}])${body}(?![\\p{Nd}])`;
 };
 /** True for a telephone, Aadhaar or account number: ten digits or more and no letter. A date or a sum is shorter. */
@@ -1145,7 +1175,7 @@ export interface MaskPreview { masked: string; spans: { start: number; end: numb
 const AADHAAR_LIKE = /(?<![\p{L}\d+])\d{4}(?: {1,3}|[./\n-])?\d{4}(?: {1,3}|[./\n-])?\d{4}(?!\d)/u;
 const COUNTRY = '(?:(?:\\+|00)?91[ .-]{0,3})?';
 const PHONE_LIKE = new RegExp([
-  `(?<!\\d)${COUNTRY}\\(?0?\\)?[ -]?(?:\\(?[6-9](?:[ .\\n-]?\\d){4}\\)?[ .\\n-]?\\d(?:[ .\\n-]?\\d){4}|[6-9]\\d{0,4}(?:/\\d{1,5}){2,6}|[6-9]\\d{4}/\\d{5})(?!\\d)`,  // a mobile number, however it is grouped
+  `(?<!\\d)${COUNTRY}\\(?0?\\)?[ -]?(?:\\(?[6-9](?:[ .\\n-]?\\d){4}\\)?[ .\\n-]?\\d(?:[ .\\n-]?\\d){4})(?!\\d)`,  // a mobile number, however it is grouped
   `(?<!\\d)${COUNTRY}0?[6-9]\\d{4}[ ./-]{1,3}\\d{5}(?!\\d)`,                          // 5 and 5, with any mark between
   `(?<!\\d)${COUNTRY}0?[6-9]\\d{2}[ .-]{1,3}\\d{3}[ .-]{1,3}\\d{4}(?!\\d)`,           // 3, 3 and 4
   `(?<!\\d)${COUNTRY}0?[6-9]\\d{3}[ .-]{1,3}\\d{3}[ .-]{1,3}\\d{3}(?!\\d)`,           // 4, 3 and 3
@@ -1154,9 +1184,15 @@ const PHONE_LIKE = new RegExp([
   '(?<!\\d)(?:(?:\\+|00)91[ .()-]{0,4}(?:\\(?0\\)?[ .()-]{0,4})?|\\(?0\\)?[ .()-]{0,2})[1-9]\\d{1,3}\\)?[ .-]{1,3}(?:\\d{6,8}|\\d{3,4}[ .-]{1,3}\\d{3,4})(?!\\d)',
   '\\(0\\d{2,4}\\)\\d{6,8}(?!\\d)', '(?<!\\d)0[1-9]\\d{9}(?!\\d)',             // with no space after the area code
 ].join('|'));
-// Text copied from Word, a PDF or a chat carries special spaces and dashes: they are read as plain ones.
-const plainSeparators = (text: string): string => text.replace(/[\u200b-\u200d\u2060\u00ad]/g, '')
+// Text copied from Word, a PDF or a chat carries special spaces and dashes: they are read as plain ones. Windows
+// line ends count as any other line end between the groups of a number.
+const plainSeparators = (text: string): string => text.replace(/\r\n?/gu, '\n')
+  .replace(/[\u200b-\u200d\u2060\u00ad]/g, '')
   .replace(/[\t\u00a0\u2000-\u200a\u202f\u205f\u3000]/g, ' ').replace(/[\u2010-\u2015\u2212]/g, '-');
+// A mobile grouped with slashes has exactly ten digits beginning 6 to 9, and at least two slashes: a date, a diary
+// number or a section list of the same length is no telephone.
+const SLASH_MOBILE = new RegExp(`(?<!\\d)(?:${COUNTRY}\\(?0?\\)?[ -]?)?([6-9]\\d*(?:/\\d+){2,6})(?![\\d/])`, 'g');
+const slashMobileIsPhone = (group: string): boolean => group.replace(/\D/gu, '').length === 10;
 
 const numberWarnings = (given: string): ('phone' | 'aadhaar_like')[] => {
   const text = plainSeparators(given).replace(/[०-९]/gu, (digit) => String(DEVANAGARI_DIGITS.indexOf(digit)));
@@ -1171,6 +1207,12 @@ const numberWarnings = (given: string): ('phone' | 'aadhaar_like')[] => {
     const at = match.index ?? 0;
     const end = at + match[0].length;
     if (spans.some((span) => at >= span.start && end <= span.end)) continue;
+    found.push({ at, kind: 'phone' });
+  }
+  for (const match of text.matchAll(new RegExp(SLASH_MOBILE.source, 'g'))) {
+    const at = match.index ?? 0;
+    const end = at + match[0].length;
+    if (!slashMobileIsPhone(match[1] ?? '') || spans.some((span) => at >= span.start && end <= span.end)) continue;
     found.push({ at, kind: 'phone' });
   }
   found.sort((a, b) => a.at - b.at);
