@@ -16,9 +16,9 @@ const markersOf = (text: string, paragraphId = 'g1'): CiteOccurrence[] => [...te
   key: `${paragraphId}:${hit[1]}#${hit[2]}:${String(n)}`, paragraphId, authorityId: hit[1] as string,
   passageId: hit[2] as string, start: hit.index, end: hit.index + hit[0].length }));
 
-const outcomeOf = (text: string, passages: Record<string, string | null> = { 'a1#p1': PA, 'a2#p1': PB },
-  previous?: string): string => {
-  const index = indexDraftQuotations(text, previous);
+// R1: each paragraph is read alone, so the previous paragraph is no longer passed (no joining).
+const outcomeOf = (text: string, passages: Record<string, string | null> = { 'a1#p1': PA, 'a2#p1': PB }): string => {
+  const index = indexDraftQuotations(text);
   const markers = markersOf(text);
   const rows = markers.map((marker) => {
     const candidates = quotationCandidates(index, marker.start);
@@ -48,9 +48,10 @@ describe('a year mark and a single mark that never closes', () => {
     expect(outcomeOf(`For FY ‘23-‘24 the Court held “${S1}” ${M1}.`)).toBe('silent');
   });
 
-  it('bounds an unclosed single mark as a doubt and still reads a later right quotation', () => {
-    expect(outcomeOf(`'Notice is always required ${M1}`)).toBe('doubt');
-    expect(outcomeOf(`'Notice is always required ${M1} and the court held “${S1}” ${M2}.`)).toBe('doubt');
+  it('blocks unclosed single words that stand in no readable passage, while still reading a later right quotation', () => {
+    // R2: unclosed words that stand in no readable passage are a block, not a doubt.
+    expect(outcomeOf(`'Notice is always required ${M1}`)).toBe('blocked');
+    expect(outcomeOf(`'Notice is always required ${M1} and the court held “${S1}” ${M2}.`)).toBe('blocked');
   });
 });
 
@@ -63,22 +64,18 @@ describe('a quotation with a mark directly after it', () => {
   });
 });
 
-describe('a quotation across two paragraphs', () => {
-  it('compares the joined words once with the sentence that closes it', () => {
-    expect(outcomeOf(`without a hearing” ${M1} ${M2}.`, { 'a1#p1': PB, 'a2#p1': PA },
-      'The court said “The order was passed')).toBe('silent');
-    expect(outcomeOf(`without a hearing” ${M1} ${M2}.`, { 'a1#p1': PA, 'a2#p1': PB },
-      'The court said “Notice is never')).toBe('blocked');
-    expect(outcomeOf(`without a hearing" ${M1} ${M2}.`, { 'a1#p1': PB, 'a2#p1': PA },
-      `The court said "The order was passed`)).toBe('silent');
-    expect(outcomeOf(`without a hearing’ ${M1} ${M2}.`, { 'a1#p1': PB, 'a2#p1': PA },
-      'The court said ‘The order was passed')).toBe('silent');
-    expect(outcomeOf(`without a hearing' ${M1} ${M2}.`, { 'a1#p1': PB, 'a2#p1': PA },
-      `The court said 'The order was passed`)).toBe('silent');
+// R1: paragraphs are not joined, so a closing mark here with no opening one is one doubt (R3), never joined words.
+describe('a quotation across two paragraphs is read one paragraph at a time', () => {
+  it('keeps the closing mark in this paragraph a doubt', () => {
+    expect(outcomeOf(`without a hearing” ${M1} ${M2}.`)).toBe('doubt');
+    expect(outcomeOf(`without a hearing” ${M1} ${M2}.`, { 'a1#p1': PA, 'a2#p1': PB })).toBe('doubt');
+    expect(outcomeOf(`without a hearing" ${M1} ${M2}.`)).toBe('doubt');
+    expect(outcomeOf(`without a hearing’ ${M1} ${M2}.`)).toBe('doubt');
+    expect(outcomeOf(`without a hearing' ${M1} ${M2}.`)).toBe('doubt');
   });
 
   it('keeps a closing mark with no opening one a doubt', () => {
-    expect(outcomeOf(`Notice is required” ${M1} ${M2}.`, { 'a1#p1': PA, 'a2#p1': PB }, 'Previous paragraph.')).toBe('doubt');
-    expect(outcomeOf(`Notice is required" ${M1} ${M2}.`, { 'a1#p1': PA, 'a2#p1': PB }, 'Previous paragraph.')).toBe('doubt');
+    expect(outcomeOf(`Notice is required” ${M1} ${M2}.`, { 'a1#p1': PA, 'a2#p1': PB })).toBe('doubt');
+    expect(outcomeOf(`Notice is required" ${M1} ${M2}.`, { 'a1#p1': PA, 'a2#p1': PB })).toBe('doubt');
   });
 });

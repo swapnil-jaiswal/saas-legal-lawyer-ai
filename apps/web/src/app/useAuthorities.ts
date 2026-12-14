@@ -691,20 +691,10 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
         else heldMarkers.push(occurrence);
       }
       const quoteIndexes = new Map<string, DraftQuotationIndex>();
-      const previousText = new Map<string, string>();
-      for (const draft of Object.values(matter.sections)) {
-        const revision = revisionInForce(draft);
-        if (!revision) continue;
-        for (let at = 1; at < revision.paragraphs.length; at += 1) {
-          const current = revision.paragraphs[at];
-          const earlier = revision.paragraphs[at - 1];
-          if (current && earlier) previousText.set(current.id, earlier.text);
-        }
-      }
       const quoteIndexFor = (paragraphId: string, text: string): DraftQuotationIndex => {
         const known = quoteIndexes.get(paragraphId);
         if (known !== undefined) return known;
-        const built = indexDraftQuotations(text, previousText.get(paragraphId));
+        const built = indexDraftQuotations(text);
         quoteIndexes.set(paragraphId, built);
         return built;
       };

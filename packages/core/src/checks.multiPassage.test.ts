@@ -29,12 +29,14 @@ const markersOf = (text: string): CiteOccurrence[] => [...text.matchAll(MARKER)]
   start: hit.index, end: hit.index + hit[0].length,
 }));
 
+// R5: sources are keyed by marker, so the ids are passed the way runChecks.ts passes them.
 const verdictOf = (text: string, passages: readonly (string | null)[]) => {
   const index = indexDraftQuotations(text);
   const markers = markersOf(text);
   const marker = markers[0] as CiteOccurrence;
+  const sourceIds = markers.map((other) => `${other.authorityId}#${other.passageId}`);
   return evaluateQuotations(quotationCandidates(index, marker.start), passages, false, compareQuotation,
-    looseQuotations(index, markers, marker));
+    looseQuotations(index, markers, marker), sourceIds);
 };
 
 const MARKS: readonly (readonly [string, string, string])[] = [
@@ -56,7 +58,7 @@ const LANGUAGES: readonly Language[] = [
 const quote = (open: string, close: string, words: string): string => `${open}${words}${close}`;
 
 describe('a sentence with two marked passages compares every quotation with both passages', () => {
-  const rightCases: { name: string; text: string; passages: readonly string[] }[] = [];
+  const rightCases: { name: string; text: string; passages: readonly string[]; expect: 'exact' | 'doubt' }[] = [];
   const wrongCases: { name: string; text: string; passages: readonly string[] }[] = [];
   for (const lang of LANGUAGES) {
     for (const [markName, open, close] of MARKS) {
@@ -66,14 +68,16 @@ describe('a sentence with two marked passages compares every quotation with both
       const badTwo = quote(open, close, lang.wrong[1]);
       const both = `${MARKERS}`;
       rightCases.push(
+        // R5: a quotation directly before the first marker belongs to that marker's passage; found only in the
+        // other passage it is a doubt, not exact.
         { name: `${lang.name}, ${markName}: one quotation in the second passage`,
-          text: `${lang.lead}${two} ${both}${lang.stop}`, passages: [...lang.passage] },
+          text: `${lang.lead}${two} ${both}${lang.stop}`, passages: [...lang.passage], expect: 'doubt' },
         { name: `${lang.name}, ${markName}: one quotation in the first passage`,
-          text: `${lang.lead}${one} ${both}${lang.stop}`, passages: [...lang.passage] },
+          text: `${lang.lead}${one} ${both}${lang.stop}`, passages: [...lang.passage], expect: 'exact' },
         { name: `${lang.name}, ${markName}: two quotations, one in each passage`,
-          text: `${lang.lead}${one}${lang.join}${two} ${both}${lang.stop}`, passages: [...lang.passage] },
+          text: `${lang.lead}${one}${lang.join}${two} ${both}${lang.stop}`, passages: [...lang.passage], expect: 'doubt' },
         { name: `${lang.name}, ${markName}: the same quotation twice, right for one passage`,
-          text: `${lang.lead}${one}${lang.join}${one} ${both}${lang.stop}`, passages: [...lang.passage] },
+          text: `${lang.lead}${one}${lang.join}${one} ${both}${lang.stop}`, passages: [...lang.passage], expect: 'exact' },
       );
       wrongCases.push(
         { name: `${lang.name}, ${markName}: one quotation in neither passage`,
@@ -93,10 +97,15 @@ describe('a sentence with two marked passages compares every quotation with both
     expect(wrongCases.length).toBeGreaterThanOrEqual(20);
   });
 
-  it.each(rightCases)('a right quotation is not blocked: $name', ({ text, passages }) => {
+  it.each(rightCases)('a right quotation is never blocked: $name', ({ text, passages, expect: want }) => {
     const verdict = verdictOf(text, passages);
-    expect(verdict.quotation, text).toBe('exact');
-    expect(verdict.doubt, text).toBe(false);
+    if (want === 'exact') {
+      expect(verdict.quotation, text).toBe('exact');
+      expect(verdict.doubt, text).toBe(false);
+    } else {
+      expect(verdict.quotation, text).toBe('not_checked');
+      expect(verdict.doubt, text).toBe(true);
+    }
   });
 
   it.each(wrongCases)('a wrong quotation is a blocking mismatch, never a doubt: $name', ({ text, passages }) => {
@@ -117,9 +126,10 @@ describe('a sentence with two marked passages compares every quotation with both
     expect(verdictOf(text, [null, null])).toMatchObject({ quotation: 'not_checked', doubt: true });
   });
 
-  it('passes on one match even when another passage of the sentence could not be read', () => {
+  it('is a doubt when its own passage could not be read, even though another readable passage holds the words', () => {
+    // R5: its own passage unreadable is a doubt.
     const text = `The judgment says “${EN_RIGHT2}” ${MARKERS}.`;
-    expect(verdictOf(text, [null, EN2])).toMatchObject({ quotation: 'exact', doubt: false });
+    expect(verdictOf(text, [null, EN2])).toMatchObject({ quotation: 'not_checked', doubt: true });
   });
 
   it('survives another source in the sentence when every passage could be read', () => {
@@ -128,8 +138,9 @@ describe('a sentence with two marked passages compares every quotation with both
     const markers = markersOf(text);
     const marker = markers[0] as CiteOccurrence;
     expect(sameSentenceMarkers(index, markers, marker)).toHaveLength(2);
+    const sourceIds = markers.map((other) => `${other.authorityId}#${other.passageId}`);
     const verdict = evaluateQuotations(quotationCandidates(index, marker.start), [EN1, EN2], true,
-      compareQuotation, looseQuotations(index, markers, marker));
+      compareQuotation, looseQuotations(index, markers, marker), sourceIds);
     expect(verdict).toMatchObject({ quotation: 'differs', doubt: false });
   });
 });

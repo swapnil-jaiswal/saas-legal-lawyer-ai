@@ -88,6 +88,8 @@ const mobileValue = (): string => {
   const forms = [
     `${first} ${last}`, `${first}-${last}`, `+91 ${first} ${last}`, `0091 ${digits}`,
     `91-${first} ${last}`, `+91 (0) ${first} ${last}`, digits,
+    `${first}.${last}`, `${digits.slice(0, 3)} ${digits.slice(3, 6)} ${digits.slice(6)}`,
+    `${digits.slice(0, 2)}-${digits.slice(2, 6)}.${digits.slice(6)}`,
   ]
   return forms[nextRandom(forms.length)] as string
 }
@@ -97,6 +99,8 @@ const aadhaarValue = (): string => {
     `${digits.slice(0, 4)} ${digits.slice(4, 8)} ${digits.slice(8)}`,
     `${digits.slice(0, 4)}-${digits.slice(4, 8)}-${digits.slice(8)}`,
     digits,
+    `${digits.slice(0, 4)}.${digits.slice(4, 8)}.${digits.slice(8)}`,
+    `${digits.slice(0, 4)}.${digits.slice(4, 8)}-${digits.slice(8)}`,
   ]
   return forms[nextRandom(forms.length)] as string
 }
@@ -110,6 +114,9 @@ const landlineValue = (): string => {
     `+91 (0) ${digits.slice(1, 4)} ${digits.slice(4)}`,
     digits,
     `+91-${digits.slice(0, 4)}-${digits.slice(4)}`,
+    `${digits.slice(0, 4)}.${digits.slice(4)}`,
+    `${digits.slice(0, 4)}-${digits.slice(4, 7)}-${digits.slice(7)}`,
+    `${digits.slice(0, 4)} ${digits.slice(4, 7)}-${digits.slice(7)}`,
   ]
   return forms[nextRandom(forms.length)] as string
 }
@@ -120,6 +127,8 @@ const accountValue = (): string => {
     `${digits.slice(0, 4)} ${digits.slice(4, 8)} ${digits.slice(8)}`,
     `${digits.slice(0, 4)}-${digits.slice(4, 8)}-${digits.slice(8)}`,
     `91 ${digits.slice(2, 6)} ${digits.slice(6)}`,
+    `${digits.slice(0, 4)}.${digits.slice(4, 8)} ${digits.slice(8)}`,
+    `${digits.slice(0, 4)}-${digits.slice(4, 8)}.${digits.slice(8)}`,
   ]
   return forms[nextRandom(forms.length)] as string
 }
@@ -283,8 +292,29 @@ describe('a hidden landline and its local number', () => {
       expect(previewMask(text, map).unmaskedHits, local).toEqual([])
       expect(previewMask(text, map).warnings, local).toContain('phone')
     }
+    for (const [left, right] of [['2345', '6789'], ['234', '56789']] as const) {
+      for (const gap of [' ', '-', '.', '\n']) {
+        const grouped = `${left}${gap}${right}`
+        const text = `Call ${grouped} today.`
+        expect(mask(text, map), grouped).toBe(text)
+        expect(unmask(mask(text, map), map), grouped).toBe(text)
+        expect(previewMask(text, map).warnings, grouped).toContain('phone')
+      }
+    }
+    for (const innocent of ['12.03.2026', 'Diary No. 23456789/2024', 'Ref 912345678901', 'Ref 2345 67890',
+      'Ref 12345 6789']) {
+      expect(previewMask(`It is stated that ${innocent} is on the record.`, map).warnings, innocent).not.toContain('phone')
+    }
     const other = `Call ${['022', ['2345', '6789'].join('-')].join('-')}.`
     expect(mask(other, map)).toBe(other)
+  })
+
+  it('warns on a grouped date-like end only when it is not a date or a case number with a year', () => {
+    const map = mapOf('01112032026')
+    expect(previewMask('It is stated that 12.03.2026 is on the record.', map).warnings).not.toContain('phone')
+    expect(previewMask('Diary No. 12032026/2024', map).warnings).not.toContain('phone')
+    expect(previewMask('Call 1203 2026 today.', map).warnings).toContain('phone')
+    expect(previewMask('Call 12032026 today.', map).warnings).toContain('phone')
   })
 })
 

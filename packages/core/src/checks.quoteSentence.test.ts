@@ -19,7 +19,8 @@ const verdictOf = (text: string) => {
   const index = indexDraftQuotations(text);
   const at = text.indexOf(MARKER);
   const candidates = quotationCandidates(index, at);
-  const verdict = evaluateQuotations(candidates, PASSAGE, false, compareQuotation);
+  // R5: the source id is passed with its passage, as runChecks.ts passes them.
+  const verdict = evaluateQuotations(candidates, PASSAGE, false, compareQuotation, [], ['a1#p1']);
   return { verdict, candidates };
 };
 
@@ -125,7 +126,8 @@ describe('two judgments quoted one after the other', () => {
   const SECOND = '{{cite:a2#p1}}';
   const verdictAt = (text: string, marker: string, passage: string) => {
     const index = indexDraftQuotations(text);
-    return evaluateQuotations(quotationCandidates(index, text.indexOf(marker)), passage, false, compareQuotation).quotation;
+    return evaluateQuotations(quotationCandidates(index, text.indexOf(marker)), passage, false, compareQuotation,
+      [], [`${marker.includes('a2') ? 'a2' : 'a1'}#p1`]).quotation;
   };
   it.each([
     `The court said “${RIGHT1}.” ${MARKER} The order says “${WRONG2}.” ${SECOND}`,
@@ -162,7 +164,8 @@ describe('a sentence that opens with a quotation', () => {
   const SECOND = '{{cite:a2#p1}}';
   const at = (text: string, marker: string, passage: string) => {
     const index = indexDraftQuotations(text);
-    return evaluateQuotations(quotationCandidates(index, text.indexOf(marker)), passage, false, compareQuotation).quotation;
+    return evaluateQuotations(quotationCandidates(index, text.indexOf(marker)), passage, false, compareQuotation,
+      [], [`${marker.includes('a2') ? 'a2' : 'a1'}#p1`]).quotation;
   };
   it('is its own sentence when the quotation before has its own citation', () => {
     const text = `The trial court held “${RIGHT1}.” ${MARKER} “${WRONG2}”, the High Court said ${SECOND}.`;

@@ -318,12 +318,15 @@ function bracketPieces(segment: string): LiteralPiece[] {
     const lead = part.text.length - part.text.trimStart().length
     const text = part.text.trim()
     if (text === '') continue
+    // R6: a piece that touches a bracket without a space needs no word boundary on that side ([N]otice, voi[d],
+    // [t]he); every other edge needs one.
+    const touchesStart = part.afterBracket && !/^\s/u.test(part.text)
+    const touchesEnd = i < parts.length - 1 && !/\s$/u.test(part.text)
     pieces.push({
       text,
       offset: part.at + lead,
-      // The outer word boundary belongs to the quotation itself, even when a bracketed piece stands at its edge.
-      boundedStart: pieces.length === 0,
-      boundedEnd: i === lastText,
+      boundedStart: pieces.length === 0 && !touchesStart,
+      boundedEnd: i === lastText && !touchesEnd,
     })
   }
   return pieces

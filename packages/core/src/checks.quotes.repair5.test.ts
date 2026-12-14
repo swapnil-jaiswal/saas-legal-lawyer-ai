@@ -18,11 +18,15 @@ const markersOf = (text: string): CiteOccurrence[] => [...text.matchAll(/\{\{cit
   start: hit.index, end: hit.index + hit[0].length,
 }));
 
+// R5: the source of each followed marker is passed with its id, as runChecks.ts passes them.
 const verdicts = (text: string, passage: string | readonly (string | null)[] = PASSAGE) => {
   const index = indexDraftQuotations(text);
   const markers = markersOf(text);
-  return markers.map((marker) => evaluateQuotations(quotationCandidates(index, marker.start), passage,
-    otherSourceBeside(index, markers, marker), compareQuotation, looseQuotations(index, markers, marker)));
+  const sourceIds = [...new Set(markers.map((other) => `${other.authorityId}#${other.passageId}`))];
+  const given = typeof passage === 'string' ? [passage] : passage;
+  const sources = sourceIds.map((_, at) => given[at] ?? given[given.length - 1] ?? null);
+  return markers.map((marker) => evaluateQuotations(quotationCandidates(index, marker.start), sources,
+    otherSourceBeside(index, markers, marker), compareQuotation, looseQuotations(index, markers, marker), sourceIds));
 };
 
 const one = (text: string, passage: string = PASSAGE) => verdicts(text, passage)[0] as ReturnType<typeof evaluateQuotations>;
@@ -31,9 +35,9 @@ describe('SOL 4 and OPUS 1: an unmatched single mark is never skipped in silence
   it.each([
     ['straight single, wrong words, no closing mark', `The Court held '${WRONG} ${M}.`],
     ['curly single, wrong words, no closing mark', `The Court held ‘${WRONG} ${M}.`],
-  ])('%s', (_name, text) => {
+  ])('%s blocks when the words stand in no readable passage (R2)', (_name, text) => {
     const verdict = one(text);
-    expect(verdict).toMatchObject({ quotation: 'not_checked', doubt: true });
+    expect(verdict).toMatchObject({ quotation: 'differs', doubt: false });
   });
 
   it.each([

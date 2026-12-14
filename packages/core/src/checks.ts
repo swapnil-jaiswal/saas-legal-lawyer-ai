@@ -202,11 +202,6 @@ export interface DraftQuotation {
   followedByMarker?: boolean
   /** The authority#passage of the citation marker directly after this quotation, when one is directly after it. */
   followedBySource?: string
-  /** A quotation that opened in the paragraph before this one. */
-  fromEarlierParagraph?: boolean
-  /** A short form followed by a capital letter stands after this quotation: the sentence may end there, so a
-   *  difference is a doubt the advocate confirms, never a definite finding. */
-  doubt?: boolean
 }
 
 type QuoteKind = 'double-straight' | 'double-curly' | 'double-low' | 'single-straight' | 'single-curly'
@@ -217,49 +212,64 @@ const isWordish = (char: string | undefined): boolean => char !== undefined && W
 const hasLetterOrDigit = (value: string): boolean => /[\p{L}\p{N}]/u.test(value)
 const quoteWordCount = (value: string): number => value.split(/\s+/).filter((word) => word.length > 0).length
 
-// "the '90s" is a decade and "'24", "'23-'24" are years, not opening single marks. A single mark before two digits
-// that no digit and no closing mark follow before the sentence ends is a year (the curly forms too).
+// An apostrophe, not a quotation mark: between two letters, after a word before a space when the word ends in s
+// (landlords' rights), in Ltd.'s and (2)'s, in hon'ble, and before a decade ('90s).
+const isApostropheAt = (text: string, i: number): boolean => {
+  const before = text.charAt(i - 1)
+  const after = text.charAt(i + 1)
+  if (isWordish(before) && isWordish(after)) return true
+  if ((before === 's' || before === 'S') && /\s/u.test(after)) return true
+  if ((before === '.' || before === ')' || before === ']') && after === 's' && !isWordish(text.charAt(i + 2))) {
+    return true
+  }
+  return false
+}
+
+// A single mark directly before exactly two digits ('24, '23-'24, ‘24) is a year, UNLESS the same sentence holds a
+// closing single mark for it that is not one of the apostrophes above and has no other opening single mark before it:
+// then it is a quotation ('24 hours is enough notice').
 const isYearOrDecadeAt = (text: string, i: number, kind: QuoteKind): boolean => {
-  if (!/^[0-9]{2}(?![0-9])/.test(text.slice(i + 1))) return false
-  if (/^[0-9]{2}s(?![\p{L}\p{N}])/u.test(text.slice(i + 1, i + 4))) return true
-  let seenOpener = false
+  const after = text.slice(i + 1)
+  if (/^[0-9]{2}s(?![\p{L}\p{N}])/u.test(after)) return true
+  if (!/^[0-9]{2}(?![0-9])/.test(after)) return false
+  let end = text.length
   for (let j = i + 3; j < text.length; j += 1) {
-    if (/[.!?\u0964\u0965]/.test(text.charAt(j))) return true
-    if (quoteKindAt(text, j) === kind) { seenOpener = true; continue }
-    if (closesQuote(kind, text, j)) {
-      // A possessive apostrophe after a word ("landlords' association", "landlords' rights") is no closing mark
-      // unless another opening mark of this kind stands between the year and it ("In '24 'notice' was given").
-      if (!seenOpener && isWordish(text.charAt(j - 1)) && /\s/u.test(text.charAt(j + 1))) {
-        let after = j + 1
-        while (after < text.length && /\s/u.test(text.charAt(after))) after += 1
-        if (isWordish(text.charAt(after))) continue
-      }
-      return false
+    if (/[.!?\u0964\u0965]/.test(text.charAt(j))) { end = j + 1; break }
+  }
+  let seenOpener = false
+  for (let j = i + 3; j < end; j += 1) {
+    if (closesQuote(kind, text, j) && !isApostropheAt(text, j)) {
+      return seenOpener
     }
+    if (quoteKindAt(text, j) === kind) seenOpener = true
   }
   return true
 }
 
 const quoteKindAt = (text: string, i: number): QuoteKind | null => {
   const char = text.charAt(i)
-  if (char === '"') return 'double-straight'
+  if (char === '"') {
+    // A straight double mark after a word or a stop closes a quotation, never opens one.
+    if (i > 0 && !/[\s([{“‘«\u2014\u2013-]/u.test(text.charAt(i - 1))) return null
+    return 'double-straight'
+  }
   if (char === '\u201C') return 'double-curly'
   if (char === '\u201E') return 'double-low'
   if (char === '\u00AB') return 'guillemet'
   if (char === "'") {
-    if (isWordish(text.charAt(i - 1))) return null
-    const before = text.charAt(i - 1)
-    const after = text.charAt(i + 1)
-    // A straight apostrophe after an abbreviation or a bracket ("Ltd.'s", "(2)'s") or before a decade or a year is
-    // not an opening mark: reading it as one would swallow every quotation after it in the paragraph.
-    if ((before === '.' || before === ')' || before === ']') && after === 's' && !isWordish(text.charAt(i + 2))) {
-      return null
-    }
+    // A single mark right after a word is an apostrophe or a closing mark, never an opening one.
+    if (isWordish(text.charAt(i - 1)) || isApostropheAt(text, i)) return null
     if (isYearOrDecadeAt(text, i, 'single-straight')) return null
     return 'single-straight'
   }
-  if (char === '\u2018') return isYearOrDecadeAt(text, i, 'single-curly') ? null : 'single-curly'
-  if (char === '\u201A') return isYearOrDecadeAt(text, i, 'single-low') ? null : 'single-low'
+  if (char === '\u2018') {
+    if (isApostropheAt(text, i)) return null
+    return isYearOrDecadeAt(text, i, 'single-curly') ? null : 'single-curly'
+  }
+  if (char === '\u201A') {
+    if (isApostropheAt(text, i)) return null
+    return isYearOrDecadeAt(text, i, 'single-low') ? null : 'single-low'
+  }
   return null
 }
 
@@ -277,20 +287,46 @@ const closesQuote = (kind: QuoteKind, text: string, j: number): boolean => {
   }
 }
 
-const draftQuotations = (text: string, from = 0): DraftQuotation[] => {
+const sentenceStopFrom = (text: string, from: number): number => {
+  for (let j = from; j < text.length; j += 1) {
+    const char = text.charAt(j)
+    if (!QUOTE_STOPS.test(char)) continue
+    if (char === '.' && /[\p{L}\p{N}]/u.test(text.charAt(j + 1))) continue
+    return j
+  }
+  return text.length
+}
+
+const firstMarkerFrom = (text: string, from: number): number => {
+  const pattern = new RegExp(CITE_MARKER_SOURCE, 'g')
+  pattern.lastIndex = from
+  const hit = pattern.exec(text)
+  return hit === null ? text.length : hit.index
+}
+
+const isOrphanClosingAt = (text: string, i: number): boolean => {
+  const char = text.charAt(i)
+  if (char === '\u201D' || char === '\u00BB' || char === '\u2019') {
+    return !isApostropheAt(text, i)
+  }
+  if (char === '"') return i > 0 && !/[\s([{“‘«\u2014\u2013-]/u.test(text.charAt(i - 1))
+  if (char === "'") return !isApostropheAt(text, i) && !isYearOrDecadeAt(text, i, 'single-straight')
+  return false
+}
+
+const draftQuotations = (text: string): DraftQuotation[] => {
   const spans: DraftQuotation[] = []
-  let i = from
+  let i = 0
   while (i < text.length) {
     const kind = quoteKindAt(text, i)
     if (kind === null) {
-      // A closing mark with no opening mark before it in this paragraph is one bounded malformed span: a doubt,
-      // never the rest of the paragraph, so what follows it is still read on its own.
-      if (text.charAt(i) === '\u201D' || text.charAt(i) === '\u00BB') {
+      // R3: a closing mark with no opening mark before it is one bounded doubt, and reading goes on after it.
+      if (isOrphanClosingAt(text, i)) {
         spans.push({ text: text.charAt(i), inner: '', start: i, end: i + 1, words: 0, single: false,
           unclosed: true, orphan: true })
-        i += 1; continue
       }
-      i += 1; continue
+      i += 1
+      continue
     }
     let close = -1
     for (let j = i + 1; j < text.length; j += 1) {
@@ -298,34 +334,21 @@ const draftQuotations = (text: string, from = 0): DraftQuotation[] => {
     }
     const single = kind !== 'double-straight' && kind !== 'double-curly' && kind !== 'double-low' && kind !== 'guillemet'
     if (close < 0) {
-      // A single mark that never closes is one bounded doubt, never the rest of the paragraph: reading goes on
-      // from the next character, so a later quotation in double marks is still read on its own.
-      if (single) {
-        if (text.slice(i + 1).trim() !== '') {
-          spans.push({ text: text.charAt(i), inner: '', start: i, end: i + 1, words: 0, single: true,
-            unclosed: true, orphan: true })
-        }
-        i += 1; continue
+      // R2: an opening mark that never closes is taken up to the first citation marker or the end of its sentence.
+      // Reading goes on from the next character, so a later whole quotation is read by itself.
+      const stopAt = Math.min(firstMarkerFrom(text, i + 1), sentenceStopFrom(text, i + 1))
+      const inner = text.slice(i + 1, stopAt).trim()
+      const words = quoteWordCount(inner)
+      if (inner !== '' && hasLetterOrDigit(inner) && words >= 2) {
+        spans.push({ text: text.slice(i, stopAt), inner, start: i, end: stopAt, words, single, unclosed: true })
       }
-      const rest = text.slice(i + 1)
-      // A double closing mark with no opening mark before it in this paragraph and no words after it is a closing
-      // mark alone: one bounded doubt, not an unclosed quotation of the marker and punctuation that follow.
-      if (rest.trim() !== '' && !hasLetterOrDigit(rest.replace(CITE_MARKER, ''))) {
-        spans.push({ text: text.charAt(i), inner: '', start: i, end: i + 1, words: 0, single: false,
-          unclosed: true, orphan: true })
-        i += 1; continue
-      }
-      // An opening mark that never closes is a quotation too and an unclosed quotation can never be exact.
-      if (rest.trim() !== '' && hasLetterOrDigit(rest)) {
-        spans.push({ text: text.slice(i), inner: rest, start: i, end: text.length, words: quoteWordCount(rest),
-          single, unclosed: true })
-      }
-      break
+      i += 1
+      continue
     }
     const inner = text.slice(i + 1, close)
     const words = quoteWordCount(inner)
     // A scare-quoted single word is ordinary speech or a term of art, never a passage the draft relies on: no style
-    // of quotation mark turns one word into a quotation to compare.
+    // of quotation mark turns one word into a quotation to compare (R7).
     if (inner.trim() !== '' && hasLetterOrDigit(inner) && words >= 2) {
       spans.push({ text: text.slice(i, close + 1), inner, start: i, end: close + 1, words, single, unclosed: false })
     }
@@ -345,10 +368,6 @@ const QUOTE_SHORT_FORMS: ReadonlySet<string> = new Set(['v', 'vs', 'no', 'nos', 
   'deptt', 'messrs', 'suptd', 'insp', 'spl', 'ct', 'ld', 'advo', 'honble', "hon'ble", 'hon\u2019ble',
   'gen', 'brig', 'adm', 'cmde', 'sgt'])
 
-// Short forms that never end a sentence: case-name links, titles, ranks and designations. Only a short form that
-// can truly end a sentence leaves a doubt when a capital letter follows it.
-const SHORT_FORMS_THAT_MAY_END: ReadonlySet<string> = new Set(['sub', 'annex', 'ors', 'anr', 'ltd', 'co', 'corp'])
-
 // "etc" is not a short form here: it commonly ends a sentence. A small letter after it keeps the sentence going
 // ("etc. in the order"), while a capital letter ends it.
 const nextWordAfter = (text: string, i: number): string => {
@@ -356,7 +375,6 @@ const nextWordAfter = (text: string, i: number): string => {
   while (at < text.length && /\s/u.test(text.charAt(at))) at += 1
   return text.charAt(at)
 }
-const nextWordIsCapital = (text: string, i: number): boolean => /\p{Lu}/u.test(nextWordAfter(text, i))
 const nextWordIsSmall = (text: string, i: number): boolean => /\p{Ll}/u.test(nextWordAfter(text, i))
 
 // What may follow a quotation's closing mark and end the sentence around it: a capital letter, a number, or after a
@@ -392,17 +410,34 @@ const quoteContinuesAfter = (text: string, from: number, afterMarker = false): b
   return true
 }
 
-const stopInsideQuotation = (spans: readonly DraftQuotation[], i: number): DraftQuotation | null => {
-  // Spans stand in reading order and do not overlap, so the one that can hold `i` is the first whose end is after it.
-  const at = firstSpanEndingAfter(spans, i)
+const stopInsideQuotation = (spans: readonly DraftQuotation[], i: number, monotonic = true): DraftQuotation | null => {
+  const at = monotonic ? firstSpanEndingAfter(spans, i) : spans.findIndex((span) => span.end > i)
   const span = spans[at]
   if (span === undefined) return null
-  const contentEnd = span.unclosed === true ? span.end : span.end - 1
-  return span.start < i && i < contentEnd ? span : null
+  // An unclosed span may hold a later whole quotation: the last span that contains `i` wins.
+  if (monotonic) {
+    const contentEnd = span.unclosed === true ? span.end : span.end - 1
+    if (!(span.start < i && i < contentEnd)) return null
+    for (let earlier = at - 1; earlier >= 0; earlier -= 1) {
+      const other = spans[earlier] as DraftQuotation
+      if (other.start >= i) continue
+      if (other.end < i) break
+      return other
+    }
+    return span
+  }
+  let found: DraftQuotation | null = null
+  for (const other of spans) {
+    const contentEnd = other.unclosed === true ? other.end : other.end - 1
+    if (other.start < i && i < contentEnd) {
+      if (found === null || other.end > found.end) found = other
+    }
+  }
+  return found
 }
 
 const quoteEndsSentence = (text: string, i: number, spans: readonly DraftQuotation[],
-  ambiguous?: number[]): boolean => {
+  monotonic = true): boolean => {
   const char = text.charAt(i)
   if (!QUOTE_STOPS.test(char)) return false
   if (char === '.') {
@@ -413,18 +448,11 @@ const quoteEndsSentence = (text: string, i: number, spans: readonly DraftQuotati
     // "C.A.", "Crl.A.", "w.e.f.", "Addl.": a dotted word whose every part is a letter or a short form is no stop.
     const parts = word.split('.')
     if (/^\p{Lu}$/u.test(word)) return false
-    if (QUOTE_SHORT_FORMS.has(word.toLowerCase())) {
-      // A short form followed by a capital letter may be the end of the sentence only when it can truly end one:
-      // "v.", "Hon.", "Ltd." in a case name never do. Then a quotation before it is a doubt, never a finding.
-      if (ambiguous !== undefined && SHORT_FORMS_THAT_MAY_END.has(word.toLowerCase()) && nextWordIsCapital(text, i)) {
-        ambiguous.push(i)
-      }
-      return false
-    }
+    if (QUOTE_SHORT_FORMS.has(word.toLowerCase())) return false
     if (word.toLowerCase() === 'etc' && nextWordIsSmall(text, i)) return false
     if (parts.length > 1 && parts.every((part) => /^\p{L}$/u.test(part) || QUOTE_SHORT_FORMS.has(part.toLowerCase()))) return false
   }
-  const containing = stopInsideQuotation(spans, i)
+  const containing = stopInsideQuotation(spans, i, monotonic)
   if (containing === null) return true
   // A stop inside a quotation never ends the sentence around it when the quotation goes on or the sentence does.
   const contentEnd = containing.unclosed === true ? containing.end : containing.end - 1
@@ -473,71 +501,17 @@ export interface DraftQuotationIndex {
   sentenceFor(at: number): { from: number; to: number }
 }
 
-/** The last opening mark in `text` that closes nowhere in it, with its kind, or null. */
-const unclosedOpenIn = (text: string): { start: number; kind: QuoteKind; single: boolean } | null => {
-  let i = 0
-  while (i < text.length) {
-    const kind = quoteKindAt(text, i)
-    if (kind === null) { i += 1; continue }
-    let close = -1
-    for (let j = i + 1; j < text.length; j += 1) {
-      if (closesQuote(kind, text, j)) { close = j; break }
-    }
-    if (close >= 0) { i = close + 1; continue }
-    const rest = text.slice(i + 1)
-    if (rest.trim() === '' || !hasLetterOrDigit(rest.replace(CITE_MARKER, ''))) return null
-    const single = kind !== 'double-straight' && kind !== 'double-curly' && kind !== 'double-low' && kind !== 'guillemet'
-    return { start: i, kind, single }
-  }
-  return null
-}
-
-/** One pass over a paragraph: its quotations and the sentence boundaries a citation marker is read against. When
- *  `previousText` is given and a quotation opens in it without closing, the quotation is joined here and compared
- *  once with the passages of the sentence that closes it. */
-export const indexDraftQuotations = (text: string, previousText?: string): DraftQuotationIndex => {
-  let joined: DraftQuotation | undefined
-  let joinedEnd = 0
-  if (previousText !== undefined && previousText !== '') {
-    const earlier = unclosedOpenIn(previousText)
-    if (earlier !== null) {
-      // Only a closing mark that has no opening mark of its kind before it in THIS paragraph can end the earlier
-      // paragraph's quotation: a complete quotation here is read on its own, never swallowed by the earlier opener.
-      let close = -1
-      let seenOpener = false
-      const ambiguous = earlier.kind === 'double-straight' || earlier.kind === 'single-straight'
-      for (let j = 0; j < text.length; j += 1) {
-        if (quoteKindAt(text, j) === earlier.kind) {
-          let ownClose = -1
-          for (let k = j + 1; k < text.length; k += 1) {
-            if (closesQuote(earlier.kind, text, k)) { ownClose = k; break }
-          }
-          if (ownClose >= 0) { j = ownClose; continue }
-          if (!ambiguous) { seenOpener = true; continue }
-        }
-        if (closesQuote(earlier.kind, text, j)) {
-          if (!seenOpener) { close = j; break }
-          continue
-        }
-      }
-      if (close >= 0) {
-        const previousSlice = previousText.slice(earlier.start)
-        const inner = `${previousSlice.slice(1)} ${text.slice(0, close)}`
-        joined = { text: `${previousSlice} ${text.slice(0, close + 1)}`, inner,
-          start: -(previousSlice.length + 1), end: close + 1, words: quoteWordCount(inner),
-          single: earlier.single, unclosed: false, fromEarlierParagraph: true }
-        joinedEnd = close + 1
-      }
-    }
-  }
+/** One pass over a paragraph: its quotations and the sentence boundaries a citation marker is read against. Each
+ *  paragraph is read alone (R1): no quotation is joined across paragraphs. */
+export const indexDraftQuotations = (text: string): DraftQuotationIndex => {
   // The quotation spans are worked out first: a sentence stop is read against them, so a stop inside a quotation
   // that goes on (a small letter, conjunction, comma, another quotation mark or a citation marker follows) is
   // never taken for the end of the sentence around it.
-  const spans = joined === undefined ? draftQuotations(text) : [joined, ...draftQuotations(text, joinedEnd)]
+  const spans = draftQuotations(text)
+  const monotonic = spans.every((span, at) => at === 0 || span.end >= (spans[at - 1] as DraftQuotation).end)
   const stops: number[] = []
-  const ambiguous: number[] = []
   for (let i = 0; i < text.length; i += 1) {
-    if (quoteEndsSentence(text, i, spans, ambiguous)) stops.push(i)
+    if (quoteEndsSentence(text, i, spans, monotonic)) stops.push(i)
   }
   const stopSet = new Set(stops)
   const markerEndToStart = new Map<number, number>()
@@ -559,23 +533,6 @@ export const indexDraftQuotations = (text: string, previousText?: string): Draft
     if (nextMarker !== undefined && /^[\s.,;:!?\u0964\u0965]*$/u.test(text.slice(span.end, nextMarker))) {
       span.followedByMarker = true
       span.followedBySource = markerSources[markerCursor]
-    }
-  }
-  // A short form before a capital letter may have ended the sentence: a quotation before it and a citation after it
-  // stand in different sentences then, so a difference is a doubt, never a finding against the quotation. Each
-  // boundary uses ordered lookups over the stops, markers and spans, never a scan of all of them.
-  for (const boundary of ambiguous) {
-    const from = lastStopBefore(stops, boundary) + 1
-    const next = firstStopFrom(stops, boundary)
-    const to = next < 0 ? text.length : next + 1
-    const markerStartsAt = firstStopFrom(markerStarts, boundary + 1)
-    if (markerStartsAt < 0 || markerStartsAt >= to) continue
-    let spanIndex = firstSpanEndingAfter(spans, from)
-    while (spanIndex < spans.length) {
-      const span = spans[spanIndex] as DraftQuotation
-      if (span.end > boundary) break
-      if (span.start < to) span.doubt = true
-      spanIndex += 1
     }
   }
   const sentenceFor = (at: number): { from: number; to: number } => {
@@ -606,7 +563,7 @@ export const indexDraftQuotations = (text: string, previousText?: string): Draft
 export const quotationCandidates = (index: DraftQuotationIndex, markerStart: number): DraftQuotation[] => {
   const { from, to } = index.sentenceFor(markerStart)
   return index.spans.filter((span) => span.end > from && span.start < to
-    && (span.start >= from || span.fromEarlierParagraph === true || hasLetterOrDigit(span.text.slice(from - span.start))))
+    && (span.start >= from || hasLetterOrDigit(span.text.slice(from - span.start))))
 }
 
 /** The quotations of the paragraph that stand in no cited sentence, for the one marker that answers for them: the next
@@ -703,26 +660,10 @@ export const evaluateQuotations = (
     }
     return firstFailure ?? { exact: false, firstDifferenceAt: 0 }
   }
-  // A quotation with a citation marker directly after it belongs to that marker's passage, whatever the number of
-  // marks in the sentence: it is compared with that passage first. Found only in another passage of the sentence it
-  // is a doubt; found in none (all passages readable) it is a definite finding. Only a quotation with no marker
-  // directly after it may match any passage of the sentence.
-  const paired = sourceIds.length === 0 && candidates.length > 1 && candidates.length === sources.length
-    && candidates.every((candidate) => candidate.followedByMarker === true)
-  const matchPaired = (index: number, inner: string): { compared: QuotationComparison; inOther: boolean } => {
-    const own = sources[index]
-    if (own !== undefined && own !== null) {
-      const ownCompared = compareQuotedWords(compare, inner, own)
-      if (ownCompared.exact) return { compared: ownCompared, inOther: false }
-      for (const source of readable) {
-        if (compareQuotedWords(compare, inner, source).exact) return { compared: ownCompared, inOther: true }
-      }
-      return { compared: ownCompared, inOther: false }
-    }
-    // Its own passage could not be read: words found only in another passage are a doubt, never exact.
-    const foundElsewhere = matchAny(inner)
-    return { compared: { ...foundElsewhere, exact: false }, inOther: true }
-  }
+  // R5: a quotation with a citation marker directly after it belongs to that marker's passage. Exact there is exact;
+  // found only in another readable passage of the sentence is a doubt; found in none, all readable, is a block. Its
+  // own passage unreadable, or its source not in the register, is a doubt. A quotation without a marker directly
+  // after it may match any passage of the sentence.
   const matchOwn = (ownIndex: number, inner: string): { compared: QuotationComparison; inOther: boolean } => {
     const own = sources[ownIndex]
     if (own !== undefined && own !== null) {
@@ -733,7 +674,7 @@ export const evaluateQuotations = (
       }
       return { compared: ownCompared, inOther: false }
     }
-    // Its own passage could not be read: words found only in another passage are a doubt, never exact.
+    // Its own passage could not be read: a doubt, never exact.
     const foundElsewhere = matchAny(inner)
     return { compared: { ...foundElsewhere, exact: false }, inOther: true }
   }
@@ -744,24 +685,32 @@ export const evaluateQuotations = (
   }
   const failed: DraftQuotation[] = []
   let firstDifferenceAt: number | null = null
-  for (let candidateIndex = 0; candidateIndex < candidates.length; candidateIndex += 1) {
-    const candidate = candidates[candidateIndex] as DraftQuotation
+  for (const candidate of candidates) {
     if (candidate.orphan === true) {
       unsure.push(candidate)
       continue
     }
-    if (candidate.unclosed === true) {
-      // An opening mark with no closing mark here may be closed by the paragraph that follows: a doubt, not a block.
+    const paired = candidate.followedBySource !== undefined
+    const ownIndex = !paired || sourceIds.length === 0 ? -1 : sourceIds.indexOf(candidate.followedBySource as string)
+    if (paired && ownIndex < 0) {
+      // Its source is not in the register (or not among the sentence's sources): a doubt, never a block.
       unsure.push(candidate)
       continue
     }
-    const ownIndex = candidate.followedBySource === undefined || sourceIds.length === 0
-      ? -1 : sourceIds.indexOf(candidate.followedBySource)
     const result = ownIndex >= 0 ? matchOwn(ownIndex, candidate.inner)
-      : paired ? matchPaired(candidateIndex, candidate.inner)
-        : { compared: matchAny(candidate.inner), inOther: false }
+      : { compared: matchAny(candidate.inner), inOther: false }
+    if (candidate.unclosed === true) {
+      // R2: unclosed words that stand in a readable passage it compares with are a doubt; otherwise they block.
+      if (result.compared.exact || result.inOther || missingSource) {
+        unsure.push(candidate)
+      } else {
+        failed.push(candidate)
+        if (firstDifferenceAt === null) firstDifferenceAt = result.compared.firstDifferenceAt
+      }
+      continue
+    }
     if (!result.compared.exact) {
-      if (result.inOther || candidate.doubt === true || missingSource) {
+      if (result.inOther || missingSource) {
         unsure.push(candidate)
         continue
       }

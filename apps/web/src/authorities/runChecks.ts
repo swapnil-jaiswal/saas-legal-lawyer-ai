@@ -38,6 +38,7 @@ type RunChecksInput = Parameters<RunChecks>[0] & { tickets?: Readonly<Record<str
 type RunChecksDeps = Parameters<RunChecks>[1] & { liveMatter?: () => M.MatterBodyV1 };
 
 /** A claim or passage that still shows part of a name or a number is not sent until its exact tick covers it. */
+export const CHANGED_SUPPORT_REASON = 'The names of the matter changed while this check was waiting, so support was not checked. Check support again.';
 export const HELD_SUPPORT_REASON = 'Part of a party\'s name or a number is still visible in the claim or the passage, so support was not checked. Tick the box and check support again.';
 
 /** What one judgment lookup gave back. Kept for the rest of the run, and in the session cache when it may be. */
@@ -89,16 +90,6 @@ export const runChecks: RunChecks = (input, deps) => runChecksRun(input as RunCh
 const runChecksRun = async (input: RunChecksInput, deps: RunChecksDeps): Promise<CitationCheck[]> => {
   const stopped = (): boolean => deps.signal?.aborted === true;
   const paragraphs = currentParagraphs(input.matter);
-  const previousText = new Map<string, string>();
-  for (const draft of Object.values(input.matter.sections)) {
-    const revision = revisionInForce(draft);
-    if (!revision) continue;
-    for (let i = 1; i < revision.paragraphs.length; i += 1) {
-      const current = revision.paragraphs[i];
-      const earlier = revision.paragraphs[i - 1];
-      if (current && earlier) previousText.set(current.id, earlier.text);
-    }
-  }
   const occurrences = deps.core.citeOccurrences(paragraphs);
   if (occurrences.length === 0) return [];
   const only = input.only === undefined ? null : new Set(input.only);
@@ -117,7 +108,7 @@ const runChecksRun = async (input: RunChecksInput, deps: RunChecksDeps): Promise
   const quotationIndexFor = (paragraphId: string): DraftQuotationIndex => {
     const held = quotationIndexes.get(paragraphId);
     if (held !== undefined) return held;
-    const built = indexDraftQuotations(texts.get(paragraphId) ?? '', previousText.get(paragraphId));
+    const built = indexDraftQuotations(texts.get(paragraphId) ?? '');
     quotationIndexes.set(paragraphId, built);
     return built;
   };
@@ -278,7 +269,12 @@ const runChecksRun = async (input: RunChecksInput, deps: RunChecksDeps): Promise
       const liveMatter = deps.liveMatter?.() ?? input.matter;
       const liveMap = deps.liveMatter === undefined ? map : deps.core.buildMaskMapFromParties(liveMatter.parties);
       const guarded = supportHeldTicket(proposition, passage, liveMap, liveMatter.parties);
-      if (guarded !== null && input.tickets?.[marker.key] !== guarded.ticket) {
+      if (JSON.stringify(liveMatter.parties) !== JSON.stringify(input.matter.parties) && guarded === null) {
+        // The register changed while this check waited, here or on another device. What would go out now is not what the
+        // advocate saw at the press, so nothing is sent, not even masked the new way: they press once more.
+        supportOutcome = 'not_run';
+        supportReason = CHANGED_SUPPORT_REASON;
+      } else if (guarded !== null && input.tickets?.[marker.key] !== guarded.ticket) {
         supportOutcome = 'not_run';
         supportReason = HELD_SUPPORT_REASON;
       } else {
