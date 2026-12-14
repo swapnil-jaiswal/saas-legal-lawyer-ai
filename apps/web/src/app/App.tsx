@@ -633,11 +633,20 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   }, [openById, reload]);
 
   // A press on a view puts that view in front of the open draft, which is folded away and kept, not closed.
+  // The lists are read again then: a date, a title or a court written in the draft shows in them without closing it.
   const chooseView = useCallback((id: string): void => {
     setDeleteAsking(false);
     setView(NAV.find((item) => item.id === id)?.id ?? 'due');
     setDraftInFront(false);
-  }, []);
+    void reload();
+  }, [reload]);
+
+  // The folded draft may still be writing its last words when a list is already in front: the list follows that write.
+  const draftInFrontRef = useRef(draftInFront);
+  useEffect(() => { draftInFrontRef.current = draftInFront; }, [draftInFront]);
+  const draftStored = useCallback((): void => {
+    if (!draftInFrontRef.current) void reload();
+  }, [reload]);
 
   // The Credits view is reached from the foot of every signed-in screen, so it is not in the navigation and takes no
   // place of its own there.
@@ -871,6 +880,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         {...(draftShown ? { hindiSound } : {})}
         {...(ikConnected === null ? {} : { ikConnected })}
         onClose={closeDraft}
+        onStored={draftStored}
         onOpenSettings={() => { chooseView('settings') }}
       />
     ) : null;

@@ -195,6 +195,8 @@ export interface MatterWorkspaceProps {
   newId(): string;
   onRelayCall(): void;
   onClose(): void;
+  /** Called when a save of this draft, and the fields of the lists it changes, are stored. Absent: nobody listens. */
+  onStored?: () => void;
   /** Opens the settings area for one court: the panel's own "open the settings" button. Absent: nothing to open. */
   onOpenSettings?: () => void;
   /**
@@ -610,6 +612,9 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   // Set when a save asks for a patch while one is already running: the running loop reads the wanted fields again
   // when its write lands, so a value typed meanwhile is never left for another edit.
   const metaAgain = useRef(false);
+  const { onStored } = p;
+  const onStoredRef = useRef(onStored);
+  useEffect(() => { onStoredRef.current = onStored; }, [onStored]);
   // The entries of the list a stored body holds, read by the module that owns their shape. Any body, of any build, is
   // safe here: a damaged field reads as no diary, and nothing is written for one that holds none.
   const diaryOf = (body: Record<string, unknown>): readonly DiaryEntry[] => readDiary(body.diary);
@@ -624,7 +629,10 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     const diaryPatch = nextDatePatch(
       { nextDate: written.meta.nextDate, nextDateFrom: written.meta.nextDateFrom }, diaryOf(written.body));
     if ((wanted.docType === null || written.meta.docType === wanted.docType)
-      && (written.meta.court ?? '') === wanted.court && diaryPatch === null) return;
+      && (written.meta.court ?? '') === wanted.court && diaryPatch === null) {
+      onStoredRef.current?.();
+      return;
+    }
     metaWriting.current = true;
     void (async () => {
       try {
@@ -657,6 +665,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
         // The draft body is what matters; the tracker's fields are written again at the next save.
       } finally {
         metaWriting.current = false;
+        onStoredRef.current?.();
       }
     })();
   }, [store, draftId, deviceId, now]);

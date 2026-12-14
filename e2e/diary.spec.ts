@@ -84,3 +84,23 @@ test('the diary of a draft stays with the draft and never reaches the relay', as
   }
   expect(world.escaped).toEqual([]);
 });
+
+test('a next date shows in the tracker at once when the draft is left through the menu', async ({ page }) => {
+  const world = await fakeWorldAndOpen(page);
+  await signIn(page);
+  await openNewDraft(page, TITLE);
+  await openDiary(page);
+  await page.getByRole('button', { name: 'Add an entry', exact: true }).click();
+  const row = page.getByRole('list', { name: 'Case diary entries' }).getByRole('listitem').last();
+  await row.getByLabel('Date of hearing').fill(HEARING);
+  await row.getByLabel('Next date').fill(NEXT);
+
+  // Straight to the list, without the draft's own button back and without waiting for the save: the draft stays open
+  // behind the list and the list follows what it stores.
+  await page.getByRole('navigation').getByRole('button', { name: 'Drafts', exact: true }).click();
+  await page.getByRole('button', { name: 'Tracker', exact: true }).click();
+  const tracked = page.getByRole('row', { name: new RegExp(TITLE) });
+  await expect(tracked).toHaveCount(1);
+  await expect(tracked.getByRole('cell', { name: NEXT, exact: true }).first()).toBeVisible();
+  expect(world.escaped).toEqual([]);
+});

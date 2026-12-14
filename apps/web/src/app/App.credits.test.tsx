@@ -92,7 +92,7 @@ describe('the Credits link at the foot of every signed-in screen', () => {
     await vi.waitFor(() => expect(screen.getByText(/of 10 drafts used/)).toBeInTheDocument());
     expect(screen.queryByRole('button', { name: w('s2cite.ik.credits_link') })).toBeNull();
     // The store was read, and it holds no authority of theirs.
-    expect(store.all).toHaveBeenCalled();
+    await vi.waitFor(() => expect(store.all).toHaveBeenCalled());
   });
 
   it('is not there for an older relay that says nothing and a device holding no authority either', async () => {
