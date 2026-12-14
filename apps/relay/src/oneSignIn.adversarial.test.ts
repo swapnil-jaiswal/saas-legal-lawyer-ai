@@ -1,19 +1,20 @@
 /**
- * One sign-in, relay side, end to end and hostile (docs/ONE_SIGN_IN.md).
+ * One sign-in, relay side, end to end and hostile (docs/ONE_SIGN_IN.md, second version).
  *
  * The whole path is the real code: handleRequest, the auth route, the real grant cipher, the real grant store over
  * the real UsageLedgerDO class (on a fake Durable Object storage like ledgerDo.test.ts, but with no timers) and the
  * real Google OAuth client. Only the outside world is played: one fake fetch that is Google's token and revoke
  * addresses (installed as the global fetch, which the router hands to its adapters), a fake deps.verify like the
- * router tests, and a fake approved list.
+ * router tests, a fake approved list and a clock the test moves by hand (deps.now, and Date with it).
  *
  * Behaviour only: no storage key, no message text and no internal shape is assumed beyond docs/ONE_SIGN_IN.md and
  * the signatures (apiAuth.ts, signaturesAuth.ts). Invented values only, no network, no real timers, nothing logged.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { AuthAnswer } from '@arzi/core/apiAuth'
+import type { AuthCodeAnswer, AuthRenewAnswer } from '@arzi/core/apiAuth'
 import {
-  AUTH_CODE_PATH, AUTH_CONFIG_PATH, AUTH_DISCONNECT_PATH, AUTH_RENEW_PATH, DRIVE_APPDATA_SCOPE, IDENTITY_SCOPES,
+  AUTH_CODE_PATH, AUTH_CONFIG_PATH, AUTH_DISCONNECT_PATH, AUTH_RENEW_PATH, AUTH_SIGN_OUT_PATH, DRIVE_APPDATA_SCOPE,
+  IDENTITY_SCOPES, RENEWAL_LIFETIME_MS,
 } from '@arzi/core/apiAuth'
 import type { Limits } from '@arzi/core/types'
 import type { Env } from './env'
@@ -36,11 +37,15 @@ const KEY_2 = keyOf(2)
 const TOKEN_URL = 'https://oauth2.googleapis.com/token'
 const REVOKE_URL = 'https://oauth2.googleapis.com/revoke'
 const NOW = new Date('2030-01-15T12:00:00Z')
+const SECOND = 1000
+const MINUTE = 60 * SECOND
+const DAY = 24 * 60 * MINUTE
 const MONTH = '2030-01'
 const MATTER = '3f2b8c1e-5d4a-4c7b-9e1f-0a2b3c4d5e6f'
 /** Google's own error text, with an address in it: it must never reach an answer or a log line. */
 const GOOGLE_TEXT = 'Google-internal note 77: grant of advocate@example.com was withdrawn'
 const FULL_SCOPE = IDENTITY_SCOPES + ' ' + DRIVE_APPDATA_SCOPE
+const RENEW_KEY = /^[A-Za-z0-9_-]{43}$/
 
 interface Person { sub: string; email: string }
 const A: Person = { sub: 'sub-advocate-1', email: 'advocate@example.com' }
@@ -61,9 +66,9 @@ const limits: Limits = {
 
 // ---- leak registry --------------------------------------------------------------------------------------------
 
-/** Never in any answer and never in any console call. */
+/** Never in any answer, any console call or any stored value. */
 const neverShown = new Set<string>()
-/** Fresh ID and Drive tokens: only in a 200 answer of /code or /renew, never in a refusal, never logged. */
+/** Fresh ID and Drive tokens: only in a 200 answer of /code or /renew; never in a refusal, a log or storage. */
 const sessionOnly = new Set<string>()
 const never = (s: string): string => {
   neverShown.add(s)
@@ -85,10 +90,20 @@ const verifier = (length = 64): string => {
   return never(out.slice(0, length))
 }
 
-/** The caller's own ID token for /renew and /disconnect: echoed nowhere. */
+/** Addresses from the documentation range. Counted in memory only: never stored, logged or answered. */
+let ipSerial = 0
+const freshIp = (): string => {
+  ipSerial += 1
+  return never('2001:db8:7a::' + ipSerial.toString(16) + ':9e')
+}
+
+/** The caller's own ID token for /disconnect: echoed nowhere. */
 const callerToken = (p: Person): string => never('idt.' + p.sub + '.caller')
 
-// ---- fake verify and approved list ----------------------------------------------------------------------------
+/** A renewal key that has the right form but was never made by the relay. */
+const madeUpKey = (n: number): string => never(('madeUpRenewalKey' + String(n) + '_').padEnd(43, 'x'))
+
+// ---- fake verify ----------------------------------------------------------------------------------------------
 
 /** 'idt.<sub>.<n>' verifies as that person; 'expired.' is expired; anything else has a bad signature. */
 const verify: VerifyGoogleIdToken = async (token) => {
@@ -107,14 +122,36 @@ const tick = async (): Promise<void> => {
   for (let i = 0; i < 3; i++) await Promise.resolve()
 }
 
-interface Faults { unreachable: Set<string>; writesFail: Set<string>; readsFail: Set<string> }
+interface Faults {
+  unreachable: Set<string>
+  writesFail: Set<string>
+  readsFail: Set<string>
+  /** Requests to the object and storage calls inside it so far, per instance. */
+  requests: Map<string, number>
+  storageCalls: Map<string, number>
+  /** The request, or the storage call, with this running number fails; every other one works. */
+  failRequest: { name: string; at: number } | null
+  failStorageCall: { name: string; at: number } | null
+}
+
+const bump = (counts: Map<string, number>, name: string): number => {
+  const n = (counts.get(name) ?? 0) + 1
+  counts.set(name, n)
+  return n
+}
 
 function fakeState(name: string, data: Map<string, string>, faults: Faults): DurableObjectState {
   const copy = (v: unknown) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)) as unknown)
+  const step = async (write: boolean): Promise<void> => {
+    await tick()
+    const n = bump(faults.storageCalls, name)
+    if (faults.failStorageCall?.name === name && faults.failStorageCall.at === n) throw new Error('storage call failed')
+    if (write && faults.writesFail.has(name)) throw new Error('storage write failed')
+    if (!write && faults.readsFail.has(name)) throw new Error('storage read failed')
+  }
   const storage = {
     async get(key: string | string[]) {
-      await tick()
-      if (faults.readsFail.has(name)) throw new Error('storage read failed')
+      await step(false)
       if (Array.isArray(key)) {
         const out = new Map<string, unknown>()
         for (const k of key) {
@@ -127,14 +164,12 @@ function fakeState(name: string, data: Map<string, string>, faults: Faults): Dur
       return raw === undefined ? undefined : JSON.parse(raw)
     },
     async put(key: string | Record<string, unknown>, value?: unknown) {
-      await tick()
-      if (faults.writesFail.has(name)) throw new Error('storage write failed')
+      await step(true)
       if (typeof key === 'string') data.set(key, JSON.stringify(copy(value)))
       else for (const [k, v] of Object.entries(key)) data.set(k, JSON.stringify(copy(v)))
     },
     async delete(key: string | string[]) {
-      await tick()
-      if (faults.writesFail.has(name)) throw new Error('storage write failed')
+      await step(true)
       const keys = Array.isArray(key) ? key : [key]
       let n = 0
       for (const k of keys) if (data.delete(k)) n += 1
@@ -153,7 +188,10 @@ function fakeState(name: string, data: Map<string, string>, faults: Faults): Dur
 function fakeNamespace() {
   const storages = new Map<string, Map<string, string>>()
   const instances = new Map<string, UsageLedgerDO>()
-  const faults: Faults = { unreachable: new Set(), writesFail: new Set(), readsFail: new Set() }
+  const faults: Faults = {
+    unreachable: new Set(), writesFail: new Set(), readsFail: new Set(),
+    requests: new Map(), storageCalls: new Map(), failRequest: null, failStorageCall: null,
+  }
   const dataOf = (name: string): Map<string, string> => {
     let data = storages.get(name)
     if (!data) storages.set(name, (data = new Map()))
@@ -175,7 +213,9 @@ function fakeNamespace() {
       return {
         id,
         async fetch(input: RequestInfo | URL, init?: RequestInit) {
+          const n = bump(faults.requests, id.name)
           if (faults.unreachable.has(id.name)) throw new Error('durable object unreachable')
+          if (faults.failRequest?.name === id.name && faults.failRequest.at === n) throw new Error('durable object unreachable')
           const req = input instanceof Request ? input : new Request(input, init)
           return instance(id.name).fetch(req)
         },
@@ -197,7 +237,10 @@ interface Hold { arrived: Promise<void>; release(answer: 'refused' | 'ok'): void
 function fakeGoogle() {
   let n = 0
   const codes = new Map<string, { verifier: string; redirectUri: string; issue: Issue }>()
+  /** Refresh tokens Google still honours. */
   const live = new Map<string, Live>()
+  /** Access tokens Google handed out, with the refresh token of the same grant: withdrawing one withdraws both. */
+  const access = new Map<string, string | null>()
   const tokenCalls: URLSearchParams[] = []
   const revokeCalls: string[] = []
   const stray: string[] = []
@@ -265,6 +308,7 @@ function fakeGoogle() {
         if (!entry || entry.verifier !== form.get('code_verifier') || entry.redirectUri !== form.get('redirect_uri')) return refused()
         const { issue } = entry
         if (issue.refreshToken !== null) live.set(issue.refreshToken, { sub: issue.sub, scope: issue.scope })
+        access.set(issue.accessToken, issue.refreshToken)
         return tokenAnswer(issue)
       }
       if (form.get('grant_type') === 'refresh_token') {
@@ -290,6 +334,7 @@ function fakeGoogle() {
           live.delete(token)
           live.set(refreshToken, { sub: entry.sub, scope: entry.scope })
         }
+        access.set(accessToken, refreshToken ?? token)
         return tokenAnswer({ idToken, accessToken, refreshToken, scope: entry.scope })
       }
       return json(400, { error: 'unsupported_grant_type', error_description: GOOGLE_TEXT })
@@ -302,7 +347,12 @@ function fakeGoogle() {
       const down = outageAnswer()
       if (down) return down
       if (live.delete(token)) return json(200, {})
-      if (sessionOnly.has(token)) return json(200, {})
+      if (access.has(token)) {
+        const linked = access.get(token)
+        access.delete(token)
+        if (linked !== null && linked !== undefined) live.delete(linked)
+        return json(200, {})
+      }
       return json(400, { error: 'invalid_token', error_description: GOOGLE_TEXT })
     }
     stray.push(address)
@@ -352,7 +402,7 @@ function fakeGoogle() {
       return { arrived, release }
     },
     /** Says nothing of what was sent for which grant: only whether any refresh call carried this token. */
-    refreshedWith: (token: string): boolean =>
+    refreshedWith: (token: string | null): boolean =>
       tokenCalls.some((f) => f.get('grant_type') === 'refresh_token' && f.get('refresh_token') === token),
     refreshCount: (): number => tokenCalls.filter((f) => f.get('grant_type') === 'refresh_token').length,
     codeCount: (): number => tokenCalls.filter((f) => f.get('grant_type') === 'authorization_code').length,
@@ -361,11 +411,16 @@ function fakeGoogle() {
 
 // ---- the world of one test ------------------------------------------------------------------------------------
 
-interface Answer { status: number; text: string; body: unknown; headers: Headers }
-interface CallOptions { method?: string; origin?: string | null; token?: string; body?: unknown; rawBody?: string }
+interface Answer { path: string; status: number; text: string; body: unknown; headers: Headers }
+interface CallOptions {
+  method?: string; origin?: string | null; token?: string; body?: unknown; rawBody?: string; ip?: string | null
+}
 
 const recorded: Answer[] = []
 const consoleLines: string[] = []
+/** Every renewal key the relay made, with the one answer allowed to carry it. */
+const issuedKeys = new Map<string, Answer>()
+const worlds: { dumpAll(): string }[] = []
 
 const show = (v: unknown): string => {
   if (v instanceof Error) return v.name + ' ' + v.message + ' ' + (v.stack ?? '') + ' ' + show((v as { cause?: unknown }).cause)
@@ -399,22 +454,33 @@ function world(o: { approved?: Person[] } = {}) {
     GOOGLE_CLIENT_SECRET: FAKE_CLIENT_VALUE,
     GRANT_KEY: KEY_1,
   }
+  // One clock for deps.now and Date, moved only by the test. Date is faked alone: no timer is.
+  let nowMs = NOW.getTime()
+  vi.useFakeTimers({ toFake: ['Date'], now: nowMs })
+  const advance = (ms: number): void => {
+    nowMs += ms
+    vi.setSystemTime(nowMs)
+  }
   const pending: Promise<unknown>[] = []
   const deps: RouterDeps & { waitUntil(p: Promise<unknown>): void } = {
     verify,
     fetchJwks: async () => [],
     allowList,
     ledger: createDoLedger(store.ns),
-    now: () => NOW,
+    now: () => new Date(nowMs),
     waitUntil: (p) => {
       pending.push(p)
     },
   }
+  /** This world's own address, so the per-address limit of one test never touches another. */
+  const ip = freshIp()
 
   const call = async (path: string, c: CallOptions = {}): Promise<Answer> => {
     const headers = new Headers()
     const origin = c.origin === undefined ? APP : c.origin
     if (origin !== null) headers.set('Origin', origin)
+    const from = c.ip === undefined ? ip : c.ip
+    if (from !== null) headers.set('CF-Connecting-IP', from)
     if (c.token !== undefined) headers.set('Authorization', 'Bearer ' + c.token)
     let body: string | undefined
     if (c.rawBody !== undefined) body = c.rawBody
@@ -428,39 +494,82 @@ function world(o: { approved?: Person[] } = {}) {
     } catch {
       parsed = null
     }
-    const answer = { status: res.status, text, body: parsed, headers: res.headers }
+    const answer: Answer = { path, status: res.status, text, body: parsed, headers: res.headers }
     recorded.push(answer)
+    const key = (parsed as { renewKey?: unknown } | null)?.renewKey
+    if (path === AUTH_CODE_PATH && res.status === 200 && typeof key === 'string') issuedKeys.set(key, answer)
     return answer
   }
 
-  const signIn = async (p: Person, o2: Parameters<ReturnType<typeof fakeGoogle>['issueCode']>[1] & { origin?: string } = {}) => {
+  type SignInOptions = Parameters<ReturnType<typeof fakeGoogle>['issueCode']>[1] & { origin?: string; drive?: boolean; ip?: string }
+  const signIn = async (p: Person, o2: SignInOptions = {}) => {
     const issued = google.issueCode(p, { ...o2, redirectUri: o2.redirectUri ?? (o2.origin ?? APP) + '/' })
-    const res = await call(AUTH_CODE_PATH, { origin: o2.origin, body: { code: issued.code, codeVerifier: issued.codeVerifier } })
-    return { res, ...issued }
+    const res = await call(AUTH_CODE_PATH, {
+      origin: o2.origin,
+      ip: o2.ip,
+      body: { code: issued.code, codeVerifier: issued.codeVerifier, drive: o2.drive ?? true },
+    })
+    const key = res.status === 200 ? (res.body as AuthCodeAnswer).renewKey : null
+    return { res, key, ...issued }
   }
-  const renew = (p: Person) => call(AUTH_RENEW_PATH, { token: callerToken(p) })
-  const disconnect = (p: Person) => call(AUTH_DISCONNECT_PATH, { token: callerToken(p) })
+  const renew = (p: Person, renewKey: string | null, o2: { sub?: string; origin?: string | null } = {}) =>
+    call(AUTH_RENEW_PATH, { origin: o2.origin, body: { sub: o2.sub ?? p.sub, renewKey } })
+  const signOut = (p: Person, renewKey: string | null, o2: { sub?: string; origin?: string | null } = {}) =>
+    call(AUTH_SIGN_OUT_PATH, { origin: o2.origin, body: { sub: o2.sub ?? p.sub, renewKey } })
+  const disconnect = (p: Person, driveToken: string | null = null) =>
+    call(AUTH_DISCONNECT_PATH, { token: callerToken(p), body: { driveToken } })
   const grants = () => store.dump(GRANT_OBJECT_NAME)
   const ledgerState = () => store.dump(LEDGER_OBJECT_NAME)
   const settle = async () => {
     while (pending.length > 0) await Promise.allSettled(pending.splice(0))
   }
+  const grantRequests = (): number => store.faults.requests.get(GRANT_OBJECT_NAME) ?? 0
+  const grantStorageCalls = (): number => store.faults.storageCalls.get(GRANT_OBJECT_NAME) ?? 0
+  const dumpAll = (): string => [...store.storages.keys()].map((name) => store.dump(name)).join('\n')
+  worlds.push({ dumpAll })
 
   return {
-    store, google, env, deps, allowList, call, signIn, renew, disconnect, grants, ledgerState, settle,
+    store, google, env, deps, allowList, approved, ip, call, signIn, renew, signOut, disconnect, grants, ledgerState,
+    settle, advance, grantRequests, grantStorageCalls, dumpAll,
     setAllowListDown: (v: boolean) => {
       allowListDown = v
     },
   }
 }
+type World = ReturnType<typeof world>
 
-const answerOf = (a: Answer): AuthAnswer => a.body as AuthAnswer
+/** A sign-in answer: exactly the four fields of AuthCodeAnswer, so nothing else (an email, a refresh token) rides along. */
+function expectCodeAnswer(a: Answer, label = ''): AuthCodeAnswer {
+  expect(a.status, label + ' ' + a.text.slice(0, 80)).toBe(200)
+  expect(Object.keys(a.body as object).sort(), label).toEqual(['drive', 'idToken', 'needsConsent', 'renewKey'])
+  const answer = a.body as AuthCodeAnswer
+  expect(typeof answer.idToken, label).toBe('string')
+  expect(typeof answer.needsConsent, label).toBe('boolean')
+  if (answer.renewKey !== null) expect(answer.renewKey, label).toMatch(RENEW_KEY)
+  expectDriveShape(answer.drive, label)
+  return answer
+}
 
-/** A full sign-in answer: exactly the three fields of AuthAnswer, so nothing else (an email, a refresh token) rides along. */
-function expectAnswerShape(a: Answer): AuthAnswer {
-  expect(a.status).toBe(200)
-  expect(Object.keys(a.body as object).sort()).toEqual(['drive', 'idToken', 'needsConsent'])
-  return answerOf(a)
+/** A renewal answer: exactly the two fields of AuthRenewAnswer. No renewal key, no refresh token. */
+function expectRenewAnswer(a: Answer, label = ''): AuthRenewAnswer {
+  expect(a.status, label + ' ' + a.text.slice(0, 80)).toBe(200)
+  expect(Object.keys(a.body as object).sort(), label).toEqual(['drive', 'idToken'])
+  const answer = a.body as AuthRenewAnswer
+  expect(typeof answer.idToken, label).toBe('string')
+  expectDriveShape(answer.drive, label)
+  return answer
+}
+
+function expectDriveShape(drive: AuthCodeAnswer['drive'], label: string): void {
+  if (drive.state === 'granted') expect(Object.keys(drive).sort(), label).toEqual(['accessToken', 'expiresInSeconds', 'state'])
+  else expect(drive, label).toEqual({ state: 'off' })
+}
+
+const errorCode = (a: Answer): string | undefined => (a.body as { error?: { code?: string } } | null)?.error?.code
+
+function expectError(a: Answer, status: number, code: string, label = ''): void {
+  expect(a.status, label + ' ' + a.text.slice(0, 120)).toBe(status)
+  expect(errorCode(a), label).toBe(code)
 }
 
 /** A refusal by the auth route itself: not a success, and not the router's unknown path, wrong method or crash. */
@@ -470,13 +579,18 @@ function expectRefused(a: Answer, label = ''): void {
   expect(a.status, label).toBeGreaterThanOrEqual(400)
 }
 
-const errorCode = (a: Answer): string | undefined => (a.body as { error?: { code?: string } } | null)?.error?.code
-
-const NOTHING_RENEWS: AuthAnswer = { idToken: null, drive: { state: 'off' }, needsConsent: true }
+/** The renewal key of a sign-in that must have made one. */
+const keyFrom = (s: { res: Answer; key: string | null }): string => {
+  expectCodeAnswer(s.res)
+  if (s.key === null) throw new Error('this sign-in made no renewal key')
+  return s.key
+}
 
 beforeEach(() => {
   recorded.length = 0
   consoleLines.length = 0
+  issuedKeys.clear()
+  worlds.length = 0
   for (const m of ['log', 'info', 'warn', 'error', 'debug', 'trace'] as const) {
     vi.spyOn(console, m).mockImplementation((...args: unknown[]) => {
       consoleLines.push(args.map(show).join(' '))
@@ -486,17 +600,28 @@ beforeEach(() => {
 
 afterEach(() => {
   try {
-    // Every answer of every test: no code, verifier, refresh token, key, secret, email or Google text, ever; and a
-    // fresh ID or Drive token only in a 200.
+    // Every answer of every test: no code, verifier, refresh token, key, secret, address, email or Google text,
+    // ever; a fresh ID or Drive token only in a 200 of /code or /renew; a renewal key only in the one /code
+    // answer that made it.
     for (const a of recorded) {
-      for (const s of neverShown) expect(a.text, 'answer ' + String(a.status) + ' holds a secret').not.toContain(s)
-      if (a.status !== 200) for (const s of sessionOnly) expect(a.text, 'refusal holds a token').not.toContain(s)
+      for (const s of neverShown) expect(a.text, a.path + ' ' + String(a.status) + ' holds a secret').not.toContain(s)
+      if (a.status !== 200 || (a.path !== AUTH_CODE_PATH && a.path !== AUTH_RENEW_PATH)) {
+        for (const s of sessionOnly) expect(a.text, a.path + ' ' + String(a.status) + ' holds a token').not.toContain(s)
+      }
+      for (const [k, owner] of issuedKeys) if (owner !== a) expect(a.text, a.path + ' repeats a renewal key').not.toContain(k)
       expect(a.headers.get('Cache-Control')).toBe('no-store')
     }
+    // Every console call.
     for (const line of consoleLines) {
-      for (const s of [...neverShown, ...sessionOnly]) expect(line, 'a console call holds a secret').not.toContain(s)
+      for (const s of [...neverShown, ...sessionOnly, ...issuedKeys.keys()]) expect(line, 'a console call holds a secret').not.toContain(s)
+    }
+    // Every stored value of every instance, searched for the plain strings.
+    for (const w of worlds) {
+      const atRest = w.dumpAll()
+      for (const s of [...neverShown, ...sessionOnly, ...issuedKeys.keys()]) expect(atRest, 'storage holds a secret').not.toContain(s)
     }
   } finally {
+    vi.useRealTimers()
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
   }
@@ -526,7 +651,7 @@ describe('/v1/auth/config', () => {
       const env = { ...w.env, ...change }
       const res = await handleRequest(new Request(BASE + AUTH_CONFIG_PATH, { headers: { Origin: APP } }), env, w.deps)
       const text = await res.text()
-      recorded.push({ status: res.status, text, body: JSON.parse(text) as unknown, headers: res.headers })
+      recorded.push({ path: AUTH_CONFIG_PATH, status: res.status, text, body: JSON.parse(text) as unknown, headers: res.headers })
       // Exactly the one field: it names nothing that is missing.
       expect(JSON.parse(text), label).toEqual({ oneSignIn: false })
     }
@@ -534,77 +659,173 @@ describe('/v1/auth/config', () => {
   })
 })
 
-// ---- /v1/auth/code: every check before Google -----------------------------------------------------------------
+// ---- every check before Google and the storage ----------------------------------------------------------------
 
-describe('/v1/auth/code refuses a bad request before Google is called', () => {
-  it('POST only', async () => {
+describe('every auth POST refuses a bad request before Google or the storage is called', () => {
+  it('POST only, on all four', async () => {
     const w = world()
     const issued = w.google.issueCode(A)
-    for (const method of ['GET', 'PUT', 'DELETE']) {
-      const body = method === 'GET' ? undefined : { code: issued.code, codeVerifier: issued.codeVerifier }
-      const res = await w.call(AUTH_CODE_PATH, { method, body })
-      expect(res.status, method).toBe(405)
+    for (const path of [AUTH_CODE_PATH, AUTH_RENEW_PATH, AUTH_SIGN_OUT_PATH, AUTH_DISCONNECT_PATH]) {
+      for (const method of ['GET', 'PUT', 'DELETE']) {
+        const body = method === 'GET' ? undefined : { code: issued.code, codeVerifier: issued.codeVerifier, drive: true }
+        const res = await w.call(path, { method, body, token: path === AUTH_DISCONNECT_PATH ? callerToken(A) : undefined })
+        expect(res.status, path + ' ' + method).toBe(405)
+      }
     }
-    expect(w.google.codeCount()).toBe(0)
+    expect(w.google.tokenCalls).toHaveLength(0)
+    expect(w.google.revokeCalls).toHaveLength(0)
+    expect(w.grantRequests()).toBe(0)
   })
 
-  it('no Origin, a foreign Origin or the text "null" is refused and the code is never spent', async () => {
+  it('the preflight of the new sign-out address works like the others', async () => {
     const w = world()
-    const issued = w.google.issueCode(A)
-    const body = { code: issued.code, codeVerifier: issued.codeVerifier }
-    for (const origin of [null, 'https://evil.example', 'null', APP + '.evil.example', 'http://app.example']) {
-      const res = await w.call(AUTH_CODE_PATH, { origin, body })
-      expect(res.status, String(origin)).toBeGreaterThanOrEqual(400)
-      expect(res.status, String(origin)).toBeLessThan(500)
-      expect(answerOf(res)?.idToken, String(origin)).toBeUndefined()
+    for (const path of [AUTH_CODE_PATH, AUTH_RENEW_PATH, AUTH_SIGN_OUT_PATH]) {
+      const res = await w.call(path, { method: 'OPTIONS' })
+      expect(res.status, path).toBe(204)
+      expect(res.headers.get('Access-Control-Allow-Origin'), path).toBe(APP)
     }
-    expect(w.google.codeCount()).toBe(0)
-    expect(w.grants()).toBe('[]')
-    // The code was never spent, so the real page can still use it.
-    const good = await w.call(AUTH_CODE_PATH, { body })
-    expect(expectAnswerShape(good).idToken).toBe(issued.issue.idToken)
+    expect((await w.call('/v1/auth/unknown', { body: {} })).status).toBe(404)
   })
 
-  it('refuses every malformed body with 400 and never calls Google', async () => {
+  it('/code, /renew and /signout need an Origin on the allowed list', async () => {
+    const w = world()
+    const goodKey = keyFrom(await w.signIn(A))
+    const issued = w.google.issueCode(A)
+    const requests = w.grantRequests()
+    const refreshes = w.google.refreshCount()
+    for (const origin of [null, 'https://evil.example', 'null', APP + '.evil.example', 'http://app.example', '']) {
+      const code = await w.call(AUTH_CODE_PATH, { origin, body: { code: issued.code, codeVerifier: issued.codeVerifier, drive: true } })
+      expectError(code, 403, 'origin_not_allowed', '/code ' + String(origin))
+      const renew = await w.renew(A, goodKey, { origin })
+      expectError(renew, 403, 'origin_not_allowed', '/renew ' + String(origin))
+      const out = await w.signOut(A, goodKey, { origin })
+      expectError(out, 403, 'origin_not_allowed', '/signout ' + String(origin))
+    }
+    expect(w.google.codeCount()).toBe(1)
+    expect(w.google.refreshCount()).toBe(refreshes)
+    expect(w.grantRequests()).toBe(requests)
+    // The code was never spent and the session never touched, so the real page can still use both.
+    expectCodeAnswer(await w.call(AUTH_CODE_PATH, { body: { code: issued.code, codeVerifier: issued.codeVerifier, drive: true } }))
+    expectRenewAnswer(await w.renew(A, goodKey))
+  })
+
+  it('/code refuses every malformed body with 400 bad_request', async () => {
     const w = world()
     const v = verifier(64)
+    const ok = { code: 'fake-code-x', codeVerifier: v, drive: true }
     const bodies: [string, string][] = [
       ['not JSON', '{code:'],
       ['empty', ''],
       ['null', 'null'],
-      ['array', JSON.stringify([{ code: 'fake-code-x', codeVerifier: v }])],
+      ['array', JSON.stringify([ok])],
       ['string', JSON.stringify('fake-code-x')],
       ['empty object', '{}'],
-      ['no verifier', JSON.stringify({ code: 'fake-code-x' })],
-      ['no code', JSON.stringify({ codeVerifier: v })],
-      ['empty code', JSON.stringify({ code: '', codeVerifier: v })],
-      ['code 2049', JSON.stringify({ code: 'c'.repeat(2049), codeVerifier: v })],
-      ['code a number', JSON.stringify({ code: 12345, codeVerifier: v })],
-      ['code an array', JSON.stringify({ code: ['fake-code-x'], codeVerifier: v })],
-      ['verifier 42', JSON.stringify({ code: 'fake-code-x', codeVerifier: 'a'.repeat(42) })],
-      ['verifier 129', JSON.stringify({ code: 'fake-code-x', codeVerifier: 'a'.repeat(129) })],
-      ['verifier with +', JSON.stringify({ code: 'fake-code-x', codeVerifier: 'a'.repeat(42) + '+' })],
-      ['verifier with /', JSON.stringify({ code: 'fake-code-x', codeVerifier: 'a'.repeat(42) + '/' })],
-      ['verifier with =', JSON.stringify({ code: 'fake-code-x', codeVerifier: 'a'.repeat(42) + '=' })],
-      ['verifier with space', JSON.stringify({ code: 'fake-code-x', codeVerifier: 'a'.repeat(21) + ' ' + 'a'.repeat(21) })],
-      ['verifier with a letter outside ASCII', JSON.stringify({ code: 'fake-code-x', codeVerifier: 'a'.repeat(42) + 'é' })],
-      ['verifier with a new line', JSON.stringify({ code: 'fake-code-x', codeVerifier: 'a'.repeat(43) + '\n' })],
-      ['verifier null', JSON.stringify({ code: 'fake-code-x', codeVerifier: null })],
-      ['a page choosing the redirect', JSON.stringify({ code: 'fake-code-x', codeVerifier: v, redirectUri: 'https://evil.example/' })],
-      ['redirect_uri spelled like Google', JSON.stringify({ code: 'fake-code-x', codeVerifier: v, redirect_uri: 'https://evil.example/' })],
-      ['an extra scope', JSON.stringify({ code: 'fake-code-x', codeVerifier: v, scope: DRIVE_APPDATA_SCOPE })],
-      ['an extra empty field', JSON.stringify({ code: 'fake-code-x', codeVerifier: v, extra: null })],
-      ['__proto__ field', '{"code":"fake-code-x","codeVerifier":"' + v + '","__proto__":{"admin":true}}'],
-      ['constructor field', JSON.stringify({ code: 'fake-code-x', codeVerifier: v, constructor: 'x' })],
+      ['no verifier', JSON.stringify({ code: 'fake-code-x', drive: true })],
+      ['no code', JSON.stringify({ codeVerifier: v, drive: true })],
+      ['no drive', JSON.stringify({ code: 'fake-code-x', codeVerifier: v })],
+      ['drive a string', JSON.stringify({ ...ok, drive: 'true' })],
+      ['drive a number', JSON.stringify({ ...ok, drive: 1 })],
+      ['drive null', JSON.stringify({ ...ok, drive: null })],
+      ['empty code', JSON.stringify({ ...ok, code: '' })],
+      ['code 2049', JSON.stringify({ ...ok, code: 'c'.repeat(2049) })],
+      ['code a number', JSON.stringify({ ...ok, code: 12345 })],
+      ['code an array', JSON.stringify({ ...ok, code: ['fake-code-x'] })],
+      ['verifier 42', JSON.stringify({ ...ok, codeVerifier: 'a'.repeat(42) })],
+      ['verifier 129', JSON.stringify({ ...ok, codeVerifier: 'a'.repeat(129) })],
+      ['verifier with +', JSON.stringify({ ...ok, codeVerifier: 'a'.repeat(42) + '+' })],
+      ['verifier with /', JSON.stringify({ ...ok, codeVerifier: 'a'.repeat(42) + '/' })],
+      ['verifier with =', JSON.stringify({ ...ok, codeVerifier: 'a'.repeat(42) + '=' })],
+      ['verifier with space', JSON.stringify({ ...ok, codeVerifier: 'a'.repeat(21) + ' ' + 'a'.repeat(21) })],
+      ['verifier with a letter outside ASCII', JSON.stringify({ ...ok, codeVerifier: 'a'.repeat(42) + 'é' })],
+      ['verifier with a new line', JSON.stringify({ ...ok, codeVerifier: 'a'.repeat(43) + '\n' })],
+      ['verifier null', JSON.stringify({ ...ok, codeVerifier: null })],
+      ['a page choosing the redirect', JSON.stringify({ ...ok, redirectUri: 'https://evil.example/' })],
+      ['redirect_uri spelled like Google', JSON.stringify({ ...ok, redirect_uri: 'https://evil.example/' })],
+      ['an extra scope', JSON.stringify({ ...ok, scope: DRIVE_APPDATA_SCOPE })],
+      ['an extra empty field', JSON.stringify({ ...ok, extra: null })],
+      ['__proto__ field', '{"code":"fake-code-x","codeVerifier":"' + v + '","drive":true,"__proto__":{"admin":true}}'],
+      ['constructor field', JSON.stringify({ ...ok, constructor: 'x' })],
     ]
     for (const [label, rawBody] of bodies) {
-      const res = await w.call(AUTH_CODE_PATH, { rawBody })
-      expect(res.status, label).toBe(400)
-      expect(errorCode(res), label).toBe('bad_request')
+      // Each from its own address, so the per-address limit takes no part in this test.
+      const res = await w.call(AUTH_CODE_PATH, { rawBody, ip: freshIp() })
+      expectError(res, 400, 'bad_request', label)
     }
     expect(w.google.tokenCalls).toHaveLength(0)
     expect(w.google.revokeCalls).toHaveLength(0)
-    expect(w.grants()).toBe('[]')
+    expect(w.grantRequests()).toBe(0)
+  })
+
+  it('/renew and /signout refuse a malformed body, and an unknown field with 400', async () => {
+    const w = world()
+    const key = keyFrom(await w.signIn(A))
+    const requests = w.grantRequests()
+    const unknownField: [string, unknown][] = [
+      ['an ID token beside the key', { sub: A.sub, renewKey: key, idToken: 'idt.' + A.sub + '.x' }],
+      ['an extra empty field', { sub: A.sub, renewKey: key, extra: null }],
+      ['a drive choice', { sub: A.sub, renewKey: key, drive: true }],
+    ]
+    const malformed: [string, string][] = [
+      ['not JSON', '{sub:'],
+      ['empty', ''],
+      ['null', 'null'],
+      ['array', JSON.stringify([{ sub: A.sub, renewKey: key }])],
+      ['empty object', '{}'],
+      ['no key', JSON.stringify({ sub: A.sub })],
+      ['no sub', JSON.stringify({ renewKey: key })],
+      ['key null', JSON.stringify({ sub: A.sub, renewKey: null })],
+      ['key a number', JSON.stringify({ sub: A.sub, renewKey: 7 })],
+      ['empty sub', JSON.stringify({ sub: '', renewKey: key })],
+      ['sub 256', JSON.stringify({ sub: 's'.repeat(256), renewKey: key })],
+      ['sub a number', JSON.stringify({ sub: 1, renewKey: key })],
+      ['key 42', JSON.stringify({ sub: A.sub, renewKey: key.slice(0, 42) })],
+      ['key 44', JSON.stringify({ sub: A.sub, renewKey: key + 'A' })],
+      ['key with padding', JSON.stringify({ sub: A.sub, renewKey: key.slice(0, 42) + '=' })],
+    ]
+    for (const path of [AUTH_RENEW_PATH, AUTH_SIGN_OUT_PATH]) {
+      for (const [label, body] of unknownField) expectError(await w.call(path, { body }), 400, 'bad_request', path + ' ' + label)
+      // A malformed key can't name a session: 400 or 401, never a success.
+      for (const [label, rawBody] of malformed) {
+        const res = await w.call(path, { rawBody })
+        expect([400, 401], path + ' ' + label + ' answered ' + String(res.status)).toContain(res.status)
+      }
+    }
+    expect(w.google.refreshCount()).toBe(0)
+    expect(w.grantRequests()).toBe(requests)
+    // Nothing of it touched the session.
+    expectRenewAnswer(await w.renew(A, key))
+  })
+
+  it('/disconnect refuses an unknown field with 400 and touches nothing', async () => {
+    const w = world()
+    const key = keyFrom(await w.signIn(A))
+    const before = w.grants()
+    for (const body of [{ driveToken: null, extra: 1 }, { driveToken: null, refreshToken: 'x' }, { driveToken: 7 }]) {
+      expectError(await w.call(AUTH_DISCONNECT_PATH, { token: callerToken(A), body }), 400, 'bad_request', JSON.stringify(body))
+    }
+    expect(w.google.revokeCalls).toHaveLength(0)
+    expect(w.grants()).toBe(before)
+    expectRenewAnswer(await w.renew(A, key))
+  })
+
+  it('a body above 8 KB is refused on all four; one padded to just under 8000 bytes is read', async () => {
+    const w = world()
+    const issued = w.google.issueCode(A)
+    const plain = JSON.stringify({ code: issued.code, codeVerifier: issued.codeVerifier, drive: true })
+    const pad = (text: string, bytes: number): string => text.slice(0, -1) + ' '.repeat(bytes - text.length) + '}'
+    const big = pad(plain, 8 * 1024 + 1)
+    expect(new TextEncoder().encode(big).length).toBe(8193)
+    for (const path of [AUTH_CODE_PATH, AUTH_RENEW_PATH, AUTH_SIGN_OUT_PATH, AUTH_DISCONNECT_PATH]) {
+      const res = await w.call(path, { rawBody: big, token: path === AUTH_DISCONNECT_PATH ? callerToken(A) : undefined })
+      expect([400, 413], path + ' answered ' + String(res.status)).toContain(res.status)
+    }
+    expect(w.google.tokenCalls).toHaveLength(0)
+    expect(w.grantRequests()).toBe(0)
+    // 8000 bytes is under 8 KB however it is counted: the very same code is exchanged.
+    const fits = pad(plain, 8000)
+    expect(new TextEncoder().encode(fits).length).toBe(8000)
+    expectCodeAnswer(await w.call(AUTH_CODE_PATH, { rawBody: fits }))
+    expect(w.google.codeCount()).toBe(1)
   })
 
   it('takes the edges: a code of 1 and of 2048 characters, a verifier of 43 and of 128 of every allowed sign', async () => {
@@ -615,9 +836,9 @@ describe('/v1/auth/code refuses a bad request before Google is called', () => {
     expect(longCode).toHaveLength(2048)
     for (const [code, codeVerifier] of [['Q', shortVerifier], [longCode, longVerifier]] as const) {
       w.google.tokenCalls.length = 0
-      const res = await w.call(AUTH_CODE_PATH, { body: { code, codeVerifier } })
+      const res = await w.call(AUTH_CODE_PATH, { body: { code, codeVerifier, drive: false } })
       // Google does not know these, so the sign-in fails; what matters is that the relay passed them on unchanged.
-      expect(res.status).not.toBe(400)
+      expectError(res, 401, 'unauthenticated')
       expect(w.google.tokenCalls).toHaveLength(1)
       expect(w.google.tokenCalls[0]?.get('code')).toBe(code)
       expect(w.google.tokenCalls[0]?.get('code_verifier')).toBe(codeVerifier)
@@ -628,105 +849,165 @@ describe('/v1/auth/code refuses a bad request before Google is called', () => {
     const w = world()
     for (const origin of [APP, STAGING]) {
       const { res } = await w.signIn(A, { origin })
-      expect(expectAnswerShape(res).idToken).not.toBeNull()
+      expectCodeAnswer(res, origin)
       expect(w.google.tokenCalls.at(-1)?.get('redirect_uri')).toBe(origin + '/')
     }
+  })
+})
+
+// ---- 30 calls a minute ----------------------------------------------------------------------------------------
+
+describe('/code: at most 30 calls a minute from one address', () => {
+  it('the 30th passes, the 31st is 503 upstream_unavailable before Google, and the code is not spent', async () => {
+    const w = world()
+    for (let i = 1; i <= 30; i++) expectCodeAnswer((await w.signIn(A, { refreshToken: null })).res, 'call ' + String(i))
+    expect(w.google.codeCount()).toBe(30)
+    const requests = w.grantRequests()
+
+    // packages/core/src/api.ts has no rate_limited code, so the doc's other answer applies.
+    const issued = w.google.issueCode(A)
+    const body = { code: issued.code, codeVerifier: issued.codeVerifier, drive: true }
+    const over = await w.call(AUTH_CODE_PATH, { body })
+    expectError(over, 503, 'upstream_unavailable', 'call 31')
+    expect(w.google.codeCount()).toBe(30)
+    expect(w.grantRequests()).toBe(requests)
+
+    // Another address in the same minute is its own count; and the code was never spent.
+    expectCodeAnswer(await w.call(AUTH_CODE_PATH, { body, ip: freshIp() }))
+
+    // The same address again after the minute.
+    w.advance(MINUTE + SECOND)
+    expectCodeAnswer((await w.signIn(A, { refreshToken: null })).res, 'after the minute')
+  })
+
+  it('a refused call counts against nothing else: /renew and /signout from the same address still work', async () => {
+    const w = world()
+    const key = keyFrom(await w.signIn(A))
+    for (let i = 2; i <= 30; i++) await w.signIn(A, { refreshToken: null })
+    expectError((await w.signIn(A)).res, 503, 'upstream_unavailable')
+    expectRenewAnswer(await w.renew(A, key))
+    expect((await w.signOut(A, key)).status).toBe(200)
   })
 })
 
 // ---- /v1/auth/code: the sign-in ------------------------------------------------------------------------------
 
 describe('/v1/auth/code signs in', () => {
-  it('answers the ID token and the Drive token, seals the refresh token and leaves the money ledger alone', async () => {
+  it('answers the ID token, the Drive token and a renewal key once; seals the token; leaves the money ledger alone', async () => {
     const w = world()
     await w.deps.ledger?.claim(A.sub, MONTH, { kind: 'draft', matterId: MATTER, maxCostMicroUsd: 1_000 }, limits)
     const ledgerBefore = w.ledgerState()
-    const { res, issue } = await w.signIn(A)
-    const answer = expectAnswerShape(res)
+    const s = await w.signIn(A)
+    const answer = expectCodeAnswer(s.res)
     expect(answer).toEqual({
-      idToken: issue.idToken,
-      drive: { state: 'granted', accessToken: issue.accessToken, expiresInSeconds: 3599 },
+      idToken: s.issue.idToken,
+      drive: { state: 'granted', accessToken: s.issue.accessToken, expiresInSeconds: 3599 },
+      renewKey: expect.stringMatching(RENEW_KEY) as unknown as string,
       needsConsent: false,
     })
-    // The grant went to its own instance, sealed: no readable token or address at rest.
-    const atRest = w.grants()
-    expect(atRest).not.toBe('[]')
-    for (const s of [issue.refreshToken ?? '', issue.accessToken, issue.idToken ?? '', A.email]) expect(atRest).not.toContain(s)
+    // The grant and the session went to their own instance: no readable token, key or address at rest (afterEach
+    // searches every stored value for every plain string).
+    expect(w.grants()).not.toBe('[]')
     expect(w.ledgerState()).toBe(ledgerBefore)
-    // The approved list was asked about this very account.
     expect(w.allowList.isAllowed).toHaveBeenCalledWith(A.email, A.sub)
-    // The grant renews this account.
-    const renewed = expectAnswerShape(await w.renew(A))
-    expect(w.google.refreshedWith(issue.refreshToken ?? '')).toBe(true)
+    // The key renews this account, with this account's grant.
+    const renewed = expectRenewAnswer(await w.renew(A, keyFrom(s)))
+    expect(w.google.refreshedWith(s.issue.refreshToken)).toBe(true)
     expect(renewed.idToken).toBe(w.google.lastRefresh()?.idToken)
+    expect(renewed.drive).toEqual({ state: 'granted', accessToken: w.google.lastRefresh()?.accessToken, expiresInSeconds: 3599 })
   })
 
-  it('grants Drive only for the Drive scope exactly', async () => {
+  it('every sign-in gets its own key', async () => {
     const w = world()
-    const cases: [string, 'granted' | 'off'][] = [
-      [FULL_SCOPE, 'granted'],
-      [DRIVE_APPDATA_SCOPE + '   ' + IDENTITY_SCOPES, 'granted'],
-      [IDENTITY_SCOPES, 'off'],
-      [IDENTITY_SCOPES + ' ' + DRIVE_APPDATA_SCOPE + '.readonly', 'off'],
-      [IDENTITY_SCOPES + ' ' + DRIVE_APPDATA_SCOPE.toUpperCase(), 'off'],
-      [IDENTITY_SCOPES + ' https://www.googleapis.com/auth/drive', 'off'],
-      [IDENTITY_SCOPES + ' https://www.googleapis.com/auth/drive.file', 'off'],
-      [IDENTITY_SCOPES + ' ' + DRIVE_APPDATA_SCOPE.replace('https://', 'http://'), 'off'],
-      [IDENTITY_SCOPES + ',' + DRIVE_APPDATA_SCOPE, 'off'],
-      ['', 'off'],
+    const keys = new Set<string>()
+    for (let i = 0; i < 5; i++) keys.add(keyFrom(await w.signIn(A, { refreshToken: i === 0 ? undefined : null })))
+    expect(keys.size).toBe(5)
+  })
+
+  it('grants Drive only for the Drive scope exactly, and only when this session chose Drive', async () => {
+    const w = world()
+    const cases: [string, boolean, 'granted' | 'off'][] = [
+      [FULL_SCOPE, true, 'granted'],
+      [DRIVE_APPDATA_SCOPE + '   ' + IDENTITY_SCOPES, true, 'granted'],
+      [FULL_SCOPE, false, 'off'],
+      [IDENTITY_SCOPES, true, 'off'],
+      [IDENTITY_SCOPES + ' ' + DRIVE_APPDATA_SCOPE + '.readonly', true, 'off'],
+      [IDENTITY_SCOPES + ' ' + DRIVE_APPDATA_SCOPE.toUpperCase(), true, 'off'],
+      [IDENTITY_SCOPES + ' https://www.googleapis.com/auth/drive', true, 'off'],
+      [IDENTITY_SCOPES + ' https://www.googleapis.com/auth/drive.file', true, 'off'],
+      [IDENTITY_SCOPES + ' ' + DRIVE_APPDATA_SCOPE.replace('https://', 'http://'), true, 'off'],
+      [IDENTITY_SCOPES + ',' + DRIVE_APPDATA_SCOPE, true, 'off'],
+      ['', true, 'off'],
     ]
-    for (const [scope, state] of cases) {
-      const { res } = await w.signIn(A, { scope })
-      expect(expectAnswerShape(res).drive.state, scope).toBe(state)
-      if (state === 'off') expect(answerOf(res).drive, scope).toEqual({ state: 'off' })
+    for (const [scope, drive, state] of cases) {
+      const { res } = await w.signIn(A, { scope, drive, refreshToken: null })
+      expect(expectCodeAnswer(res, scope).drive.state, scope + ' ' + String(drive)).toBe(state)
     }
   })
 
-  it('without a new refresh token and nothing stored, it signs in and asks for consent next time', async () => {
+  it('no refresh token and nothing stored: renewKey null, needsConsent true, and nothing renews', async () => {
     const w = world()
-    const { res, issue } = await w.signIn(A, { refreshToken: null })
-    const answer = expectAnswerShape(res)
-    expect(answer.idToken).toBe(issue.idToken)
+    const s = await w.signIn(A, { refreshToken: null })
+    const answer = expectCodeAnswer(s.res)
+    expect(answer.idToken).toBe(s.issue.idToken)
+    expect(answer.renewKey).toBeNull()
     expect(answer.needsConsent).toBe(true)
-    expect(answerOf(await w.renew(A))).toEqual(NOTHING_RENEWS)
+    expectError(await w.renew(A, madeUpKey(1)), 401, 'unauthenticated')
     expect(w.google.refreshCount()).toBe(0)
   })
 
-  it('without a new refresh token it keeps the stored one when it opens', async () => {
+  it('no refresh token but a stored one that opens: a new key, and it renews with the stored token', async () => {
     const w = world()
     const first = await w.signIn(A)
-    const before = w.grants()
     const second = await w.signIn(A, { refreshToken: null })
-    expect(expectAnswerShape(second.res).needsConsent).toBe(false)
-    expect(w.grants()).toBe(before)
-    expectAnswerShape(await w.renew(A))
-    expect(w.google.refreshedWith(first.issue.refreshToken ?? '')).toBe(true)
+    const answer = expectCodeAnswer(second.res)
+    expect(answer.needsConsent).toBe(false)
+    const key = keyFrom(second)
+    expect(key).not.toBe(first.key)
+    expectRenewAnswer(await w.renew(A, key))
+    expect(w.google.refreshedWith(first.issue.refreshToken)).toBe(true)
   })
 
-  it('a new refresh token replaces the stored one', async () => {
+  it('a new refresh token replaces the stored one, and the replaced one is not withdrawn', async () => {
     const w = world()
     const first = await w.signIn(A)
     const second = await w.signIn(A)
-    expectAnswerShape(second.res)
-    expectAnswerShape(await w.renew(A))
-    expect(w.google.refreshedWith(second.issue.refreshToken ?? '')).toBe(true)
-    expect(w.google.refreshedWith(first.issue.refreshToken ?? '')).toBe(false)
+    expectRenewAnswer(await w.renew(A, keyFrom(first)))
+    expect(w.google.refreshedWith(second.issue.refreshToken)).toBe(true)
+    expect(w.google.refreshedWith(first.issue.refreshToken)).toBe(false)
+    await w.settle()
+    expect(w.google.revokeCalls).toHaveLength(0)
   })
 
-  it('an account that is not approved: 403 not_allowed, nothing stored or returned, its tokens withdrawn', async () => {
+  it('an account that is not approved: 403 not_allowed, nothing stored or returned, its new tokens withdrawn', async () => {
     const w = world()
     const ledgerBefore = w.ledgerState()
     const { res, issue } = await w.signIn(STRANGER)
-    expect(res.status).toBe(403)
-    expect(errorCode(res)).toBe('not_allowed')
-    expect(w.grants()).toBe('[]')
+    expectError(res, 403, 'not_allowed')
     await w.settle()
+    expect(w.grants()).toBe('[]')
     // Withdrawn at Google: the refresh token, or the access token, which withdraws the same grant.
     expect(w.google.revokeCalls.some((t) => t === issue.refreshToken || t === issue.accessToken)).toBe(true)
     expect(w.google.live.has(issue.refreshToken ?? '')).toBe(false)
     expect(w.ledgerState()).toBe(ledgerBefore)
     // And a sign-in of an approved account afterwards is untouched by it.
-    expect(expectAnswerShape((await w.signIn(A)).res).needsConsent).toBe(false)
+    expect(expectCodeAnswer((await w.signIn(A)).res).needsConsent).toBe(false)
+  })
+
+  it('an account struck off the list: its stored grant and every session are deleted at the next sign-in', async () => {
+    const w = world()
+    const phone = await w.signIn(A)
+    const laptop = await w.signIn(A, { refreshToken: null, drive: false })
+    w.approved.delete(A.sub)
+    const { res } = await w.signIn(A, { refreshToken: null })
+    expectError(res, 403, 'not_allowed')
+    await w.settle()
+    expect(await createGrantStore(w.store.ns).get(A.sub)).toBeNull()
+    // Approved again later: the old sessions are gone, so nothing of before renews.
+    w.approved.add(A.sub)
+    expectError(await w.renew(A, keyFrom(phone)), 401, 'unauthenticated')
+    expectError(await w.renew(A, keyFrom(laptop)), 401, 'unauthenticated')
+    expect(w.google.refreshCount()).toBe(0)
   })
 
   it('a not-approved account whose withdrawal fails at Google still gets 403 and nothing stored', async () => {
@@ -734,17 +1015,17 @@ describe('/v1/auth/code signs in', () => {
     w.google.setRevokeDown(true)
     const { res } = await w.signIn(STRANGER)
     await w.settle()
-    expect(res.status).toBe(403)
+    expectError(res, 403, 'not_allowed')
     expect(w.google.revokeCalls.length).toBeGreaterThan(0)
     expect(w.grants()).toBe('[]')
   })
 
-  it('an approved list that cannot be read is no refusal of the account, and nothing is stored or returned', async () => {
+  it('an approved list that cannot be read is 503, no refusal of the account, and nothing is stored or returned', async () => {
     const w = world()
     w.setAllowListDown(true)
     const { res } = await w.signIn(A)
-    expectRefused(res)
-    expect(errorCode(res)).not.toBe('not_allowed')
+    expectError(res, 503, 'upstream_unavailable')
+    await w.settle()
     expect(w.grants()).toBe('[]')
   })
 
@@ -753,74 +1034,92 @@ describe('/v1/auth/code signs in', () => {
     for (const idToken of [null, 'idt.sub-nobody.1', 'expired.' + A.sub + '.1', 'garbage']) {
       const { res } = await w.signIn(A, { idToken: idToken === null ? null : sessionToken(idToken) })
       expectRefused(res, String(idToken))
-      expect(answerOf(res)?.idToken, String(idToken)).toBeUndefined()
+      expect((res.body as { idToken?: unknown } | null)?.idToken, String(idToken)).toBeUndefined()
     }
     await w.settle()
     expect(w.grants()).toBe('[]')
   })
 
-  it('a replayed code is refused and changes nothing that is stored', async () => {
+  it('a replayed code is 401 and changes nothing that is stored', async () => {
     const w = world()
     const first = await w.signIn(A)
-    expectAnswerShape(first.res)
+    const key = keyFrom(first)
     const before = w.grants()
-    const again = await w.call(AUTH_CODE_PATH, { body: { code: first.code, codeVerifier: first.codeVerifier } })
-    expectRefused(again)
+    const again = await w.call(AUTH_CODE_PATH, { body: { code: first.code, codeVerifier: first.codeVerifier, drive: true } })
+    expectError(again, 401, 'unauthenticated')
     expect(w.grants()).toBe(before)
-    // The stored grant still renews.
-    expectAnswerShape(await w.renew(A))
-    expect(w.google.refreshedWith(first.issue.refreshToken ?? '')).toBe(true)
+    expectRenewAnswer(await w.renew(A, key))
   })
 
-  it('a code Google refuses (wrong verifier, or another redirect) is refused without Google\'s text', async () => {
+  it('a code Google refuses (wrong verifier, or another redirect) is 401 without Google\'s text', async () => {
     const w = world()
     const issued = w.google.issueCode(A)
-    const wrongVerifier = await w.call(AUTH_CODE_PATH, { body: { code: issued.code, codeVerifier: verifier() } })
-    expectRefused(wrongVerifier)
+    expectError(await w.call(AUTH_CODE_PATH, { body: { code: issued.code, codeVerifier: verifier(), drive: true } }), 401, 'unauthenticated')
     const atStaging = w.google.issueCode(A, { redirectUri: STAGING + '/' })
-    const wrongRedirect = await w.call(AUTH_CODE_PATH, { body: { code: atStaging.code, codeVerifier: atStaging.codeVerifier } })
-    expectRefused(wrongRedirect)
+    expectError(await w.call(AUTH_CODE_PATH, { body: { code: atStaging.code, codeVerifier: atStaging.codeVerifier, drive: true } }),
+      401, 'unauthenticated')
     expect(w.grants()).toBe('[]')
   })
 
-  it('Google failing on the code gives no session, stores nothing and shows nothing of Google', async () => {
+  it('Google failing on the code is 503, gives no session and stores nothing', async () => {
     for (const outage of ['network', 'status500', 'garbage', 'invalid_client'] as const) {
       const w = world()
       const issued = w.google.issueCode(A)
       w.google.setOutage(outage)
-      const res = await w.call(AUTH_CODE_PATH, { body: { code: issued.code, codeVerifier: issued.codeVerifier } })
-      expectRefused(res, outage)
-      expect(res.status, outage).not.toBe(400)
+      const res = await w.call(AUTH_CODE_PATH, { body: { code: issued.code, codeVerifier: issued.codeVerifier, drive: true } })
+      expectError(res, 503, 'upstream_unavailable', outage)
       expect(w.grants(), outage).toBe('[]')
     }
   })
+})
 
-  it('storage that cannot be reached never fails the sign-in: it answers needsConsent true', async () => {
+// ---- the same account on two computers --------------------------------------------------------------------------
+
+describe('a device-only session and a Drive session of the same account at the same time', () => {
+  it('a device-only sign-in never takes Drive from the other computer, and its token is not withdrawn', async () => {
     const w = world()
-    w.store.faults.unreachable.add(GRANT_OBJECT_NAME)
-    const { res, issue } = await w.signIn(A)
-    const answer = expectAnswerShape(res)
-    expect(answer.idToken).toBe(issue.idToken)
-    expect(answer.needsConsent).toBe(true)
+    const office = await w.signIn(A, { drive: true })
+    expect(expectCodeAnswer(office.res).drive.state).toBe('granted')
+    // At home the advocate chooses "Save on this device only": Google answers a token without the Drive scope.
+    const home = await w.signIn(A, { drive: false, scope: IDENTITY_SCOPES })
+    const homeAnswer = expectCodeAnswer(home.res)
+    expect(homeAnswer.drive).toEqual({ state: 'off' })
+    // The kept Drive grant still gives this session a key.
+    expect(homeAnswer.needsConsent).toBe(false)
+    const homeKey = keyFrom(home)
     await w.settle()
+    expect(w.google.revokeCalls).not.toContain(home.issue.refreshToken)
+    expect(w.google.live.has(home.issue.refreshToken ?? '')).toBe(true)
+
+    // Both renew, both with the kept Drive grant; only the Drive session gets a Drive token.
+    const atOffice = expectRenewAnswer(await w.renew(A, keyFrom(office)))
+    expect(atOffice.drive.state).toBe('granted')
+    const atHome = expectRenewAnswer(await w.renew(A, homeKey))
+    expect(atHome.drive).toEqual({ state: 'off' })
+    expect(w.google.refreshedWith(office.issue.refreshToken)).toBe(true)
+    expect(w.google.refreshedWith(home.issue.refreshToken)).toBe(false)
+    // Again, in the other order, and after a while: each session keeps its own choice.
+    w.advance(50 * MINUTE)
+    expect(expectRenewAnswer(await w.renew(A, homeKey)).drive).toEqual({ state: 'off' })
+    expect(expectRenewAnswer(await w.renew(A, keyFrom(office))).drive.state).toBe('granted')
   })
 
-  it('storage whose writes fail never fails the sign-in: it answers needsConsent true', async () => {
+  it('a device-only session that Google gave the Drive scope anyway gets no Drive token, now or on renewal', async () => {
     const w = world()
-    w.store.faults.writesFail.add(GRANT_OBJECT_NAME)
-    const { res, issue } = await w.signIn(A)
-    const answer = expectAnswerShape(res)
-    expect(answer.idToken).toBe(issue.idToken)
-    expect(answer.needsConsent).toBe(true)
-    await w.settle()
+    const home = await w.signIn(A, { drive: false })
+    expect(expectCodeAnswer(home.res).drive).toEqual({ state: 'off' })
+    expect(expectRenewAnswer(await w.renew(A, keyFrom(home))).drive).toEqual({ state: 'off' })
   })
 
-  it('storage whose reads fail, with no new refresh token, still signs in with needsConsent true', async () => {
+  it('a Drive sign-in after a device-only one replaces the grant; the device-only session stays without Drive', async () => {
     const w = world()
-    await w.signIn(A)
-    w.store.faults.readsFail.add(GRANT_OBJECT_NAME)
-    const { res } = await w.signIn(A, { refreshToken: null })
-    expect(expectAnswerShape(res).needsConsent).toBe(true)
+    const home = await w.signIn(A, { drive: false, scope: IDENTITY_SCOPES })
+    const office = await w.signIn(A, { drive: true })
+    expect(expectCodeAnswer(office.res).drive.state).toBe('granted')
+    expect(expectRenewAnswer(await w.renew(A, keyFrom(home))).drive).toEqual({ state: 'off' })
+    expect(expectRenewAnswer(await w.renew(A, keyFrom(office))).drive.state).toBe('granted')
+    expect(w.google.refreshedWith(office.issue.refreshToken)).toBe(true)
+    expect(w.google.refreshedWith(home.issue.refreshToken)).toBe(false)
   })
 })
 
@@ -832,33 +1131,51 @@ describe('sealed grants', () => {
     const first = await w.signIn(A)
     w.env.GRANT_KEY = KEY_2
     const again = await w.signIn(A, { refreshToken: null })
-    expect(expectAnswerShape(again.res).needsConsent).toBe(true)
-    expect(answerOf(await w.renew(A))).toEqual(NOTHING_RENEWS)
-    expect(w.google.refreshedWith(first.issue.refreshToken ?? '')).toBe(false)
+    const answer = expectCodeAnswer(again.res)
+    expect(answer.needsConsent).toBe(true)
+    expect(answer.renewKey).toBeNull()
+    expect(w.google.refreshedWith(first.issue.refreshToken)).toBe(false)
     // A new consent under the new key works again.
     const fresh = await w.signIn(A)
-    expect(expectAnswerShape(fresh.res).needsConsent).toBe(false)
-    expectAnswerShape(await w.renew(A))
-    expect(w.google.refreshedWith(fresh.issue.refreshToken ?? '')).toBe(true)
+    expect(expectCodeAnswer(fresh.res).needsConsent).toBe(false)
+    expectRenewAnswer(await w.renew(A, keyFrom(fresh)))
+    expect(w.google.refreshedWith(fresh.issue.refreshToken)).toBe(true)
+  })
+
+  it('a renewal over a grant that no longer opens is 401, removes that grant and that session', async () => {
+    const w = world()
+    const s = await w.signIn(A)
+    const key = keyFrom(s)
+    w.env.GRANT_KEY = KEY_2
+    expectError(await w.renew(A, key), 401, 'unauthenticated')
+    expect(w.google.refreshCount()).toBe(0)
+    // The old key back: the grant that was tried is gone, and so is the session.
+    w.env.GRANT_KEY = KEY_1
+    expect(await createGrantStore(w.store.ns).get(A.sub)).toBeNull()
+    expectError(await w.renew(A, key), 401, 'unauthenticated')
   })
 
   it('one account\'s seal placed under another account never opens for it', async () => {
     const w = world()
     const a = await w.signIn(A)
+    const b = await w.signIn(B, { refreshToken: null }) // B has a session but nothing stored
+    expect(b.key).toBeNull()
     const store = createGrantStore(w.store.ns)
     const sealedA = await store.get(A.sub)
-    expect(sealedA).not.toBeNull()
-    if (sealedA === null) return
+    if (sealedA === null) throw new Error('nothing stored')
     await store.put(B.sub, sealedA)
-    expect(answerOf(await w.renew(B))).toEqual(NOTHING_RENEWS)
-    expect(w.google.refreshedWith(a.issue.refreshToken ?? '')).toBe(false)
+    // B signs in again without a new token: A's seal, under B, is nothing stored.
+    const bAgain = await w.signIn(B, { refreshToken: null })
+    expect(expectCodeAnswer(bAgain.res).needsConsent).toBe(true)
+    expect(bAgain.key).toBeNull()
+    expect(w.google.refreshedWith(a.issue.refreshToken)).toBe(false)
     // The cipher agrees, through its public face only.
     const cipher = await createGrantCipher(KEY_1)
     expect(await cipher?.open(B.sub, sealedA)).toBeNull()
     expect(await cipher?.open(A.sub, sealedA)).not.toBeNull()
     // A is untouched by it.
-    expectAnswerShape(await w.renew(A))
-    expect(w.google.refreshedWith(a.issue.refreshToken ?? '')).toBe(true)
+    expectRenewAnswer(await w.renew(A, keyFrom(a)))
+    expect(w.google.refreshedWith(a.issue.refreshToken)).toBe(true)
   })
 
   it('a damaged stored value counts as nothing stored', async () => {
@@ -869,8 +1186,8 @@ describe('sealed grants', () => {
     if (sealed === null) throw new Error('nothing stored')
     const flipped = sealed.data.slice(0, -4) + (sealed.data.endsWith('AAA=') ? 'BBB=' : 'AAA=')
     await store.put(A.sub, { ...sealed, data: flipped })
-    expect(answerOf(await w.renew(A))).toEqual(NOTHING_RENEWS)
-    expect(w.google.refreshedWith(a.issue.refreshToken ?? '')).toBe(false)
+    expectError(await w.renew(A, keyFrom(a)), 401, 'unauthenticated')
+    expect(w.google.refreshedWith(a.issue.refreshToken)).toBe(false)
   })
 
   it('each seal is new: the same grant sealed twice gives two values', async () => {
@@ -885,153 +1202,421 @@ describe('sealed grants', () => {
   })
 })
 
-// ---- /v1/auth/renew -------------------------------------------------------------------------------------------
+// ---- /v1/auth/renew: who may renew ----------------------------------------------------------------------------
 
-describe('/v1/auth/renew', () => {
-  it('needs a valid, unexpired ID token of an approved account, and touches nothing otherwise', async () => {
+describe('/v1/auth/renew: only the key renews', () => {
+  it('a leaked ID token alone renews nothing and signs nothing out', async () => {
     const w = world()
-    await w.signIn(A)
-    await w.signIn(STRANGER) // refused, stores nothing
-    const before = w.grants()
-    const noToken = await w.call(AUTH_RENEW_PATH)
-    expect(noToken.status).toBe(401)
-    const expired = await w.call(AUTH_RENEW_PATH, { token: never('expired.' + A.sub + '.caller') })
-    expect(expired.status).toBe(401)
-    const forged = await w.call(AUTH_RENEW_PATH, { token: never('forged.' + A.sub + '.caller') })
-    expect(forged.status).toBe(401)
-    const stranger = await w.renew(STRANGER)
-    expect(stranger.status).toBe(403)
+    const s = await w.signIn(A)
+    const key = keyFrom(s)
+    const leaked = expectCodeAnswer(s.res).idToken
+    const tries: [string, CallOptions][] = [
+      ['the token as a bearer, no body', { token: leaked }],
+      ['the token as a bearer, empty body', { token: leaked, body: {} }],
+      ['the token as a bearer and the sub', { token: leaked, body: { sub: A.sub } }],
+      ['the token in the body', { body: { sub: A.sub, idToken: leaked } }],
+      ['the token as the key', { body: { sub: A.sub, renewKey: leaked } }],
+      ['the token cut to the length of a key', { body: { sub: A.sub, renewKey: leaked.padEnd(43, 'x').slice(0, 43) } }],
+    ]
+    for (const path of [AUTH_RENEW_PATH, AUTH_SIGN_OUT_PATH]) {
+      for (const [label, c] of tries) {
+        const res = await w.call(path, c)
+        expect([400, 401], path + ' ' + label + ' answered ' + String(res.status)).toContain(res.status)
+      }
+    }
+    // The token as a bearer beside a well-formed key that is not the session's: an unknown session.
+    expectError(await w.call(AUTH_RENEW_PATH, { token: leaked, body: { sub: A.sub, renewKey: madeUpKey(2) } }), 401, 'unauthenticated')
+    expect((await w.call(AUTH_SIGN_OUT_PATH, { token: leaked, body: { sub: A.sub, renewKey: madeUpKey(2) } })).body)
+      .toEqual({ signedOut: true })
     expect(w.google.refreshCount()).toBe(0)
-    expect(w.grants()).toBe(before)
+    expect(w.google.revokeCalls).toHaveLength(0)
+    // The real session is untouched by all of it.
+    expectRenewAnswer(await w.renew(A, key))
   })
 
-  it('uses the refresh token of the calling account only', async () => {
+  it('a renewal key of account A with the sub of account B is 401, and neither grant is used or lost', async () => {
     const w = world()
     const a = await w.signIn(A)
     const b = await w.signIn(B)
-    const answer = expectAnswerShape(await w.renew(B))
-    expect(w.google.refreshedWith(b.issue.refreshToken ?? '')).toBe(true)
-    expect(w.google.refreshedWith(a.issue.refreshToken ?? '')).toBe(false)
-    expect(answer.idToken?.split('.')[1]).toBe(B.sub)
-    expect(answer.drive.state).toBe('granted')
+    const keyA = keyFrom(a)
+    const keyB = keyFrom(b)
+    expectError(await w.renew(B, keyA), 401, 'unauthenticated')
+    expectError(await w.renew(A, keyB), 401, 'unauthenticated')
+    expectError(await w.renew(A, keyA, { sub: STRANGER.sub }), 401, 'unauthenticated')
+    expectError(await w.renew(A, keyA, { sub: A.sub + ' ' }), 401, 'unauthenticated')
+    expectError(await w.renew(A, keyA, { sub: A.sub.toUpperCase() }), 401, 'unauthenticated')
+    expect(w.google.refreshCount()).toBe(0)
+    // Signing out with the wrong pairing ends nothing either.
+    expect((await w.signOut(B, keyA)).status).toBe(200)
+    // Both sessions still renew, each with its own account's grant.
+    const renewedA = expectRenewAnswer(await w.renew(A, keyA))
+    expect(renewedA.idToken.split('.')[1]).toBe(A.sub)
+    expect(w.google.refreshedWith(a.issue.refreshToken)).toBe(true)
+    const renewedB = expectRenewAnswer(await w.renew(B, keyB))
+    expect(renewedB.idToken.split('.')[1]).toBe(B.sub)
+    expect(w.google.refreshedWith(b.issue.refreshToken)).toBe(true)
   })
 
-  it('a new ID token of another account is 401 and nothing is returned', async () => {
+  it('a key that was never made is 401 and asks nobody', async () => {
     const w = world()
-    const a = await w.signIn(A)
-    const live = w.google.live.get(a.issue.refreshToken ?? '')
-    if (live === undefined) throw new Error('no live grant')
-    live.idSub = B.sub
-    const res = await w.renew(A)
-    expect(res.status).toBe(401)
-    expect(answerOf(res)?.idToken).toBeUndefined()
-    const sent = w.google.lastRefresh()
-    expect(res.text).not.toContain(sent?.accessToken ?? 'none')
-    expect(res.text).not.toContain(sent?.idToken ?? 'none')
-  })
-
-  it('a new ID token that does not verify is 401 and nothing is returned', async () => {
-    const w = world()
-    const a = await w.signIn(A)
-    const live = w.google.live.get(a.issue.refreshToken ?? '')
-    if (live === undefined) throw new Error('no live grant')
-    live.idSub = 'sub-nobody'
-    const res = await w.renew(A)
-    expect(res.status).toBe(401)
-    expect(res.text).not.toContain(w.google.lastRefresh()?.accessToken ?? 'none')
-  })
-
-  it('no new ID token from Google: idToken null, the session runs to its end', async () => {
-    const w = world()
-    const a = await w.signIn(A)
-    const live = w.google.live.get(a.issue.refreshToken ?? '')
-    if (live === undefined) throw new Error('no live grant')
-    live.noIdToken = true
-    const answer = expectAnswerShape(await w.renew(A))
-    expect(answer.idToken).toBeNull()
-  })
-
-  it('nothing stored: idToken null, drive off, needsConsent true, and Google is not asked', async () => {
-    const w = world()
-    expect(answerOf(await w.renew(A))).toEqual(NOTHING_RENEWS)
+    await w.signIn(A)
+    for (let i = 0; i < 5; i++) expectError(await w.renew(A, madeUpKey(10 + i)), 401, 'unauthenticated')
     expect(w.google.refreshCount()).toBe(0)
   })
+})
 
-  it('Google refusing removes that grant and answers 200 with nothing to renew', async () => {
+// ---- /v1/auth/renew: when a session ends ----------------------------------------------------------------------
+
+describe('/v1/auth/renew: the end of a session', () => {
+  it('renews up to the last millisecond of 7 days and not at the end exactly; renewing never moves the end', async () => {
     const w = world()
-    const a = await w.signIn(A)
-    w.google.live.delete(a.issue.refreshToken ?? '') // withdrawn at Google by the advocate
-    const res = await w.renew(A)
-    expect(res.status).toBe(200)
-    expect(answerOf(res)).toEqual(NOTHING_RENEWS)
-    // Removed: the next renewal does not ask Google again.
-    const calls = w.google.refreshCount()
-    expect(answerOf(await w.renew(A))).toEqual(NOTHING_RENEWS)
-    expect(w.google.refreshCount()).toBe(calls)
+    const key = keyFrom(await w.signIn(A))
+    w.advance(3 * DAY)
+    expectRenewAnswer(await w.renew(A, key))
+    w.advance(4 * DAY - 1) // one millisecond before the end
+    expectRenewAnswer(await w.renew(A, key))
+    w.advance(1) // the end exactly
+    expectError(await w.renew(A, key), 401, 'unauthenticated')
+    w.advance(DAY)
+    expectError(await w.renew(A, key), 401, 'unauthenticated')
+    expect(RENEWAL_LIFETIME_MS).toBe(7 * DAY)
+  })
+
+  it('a signed-out session renews nothing; the other sessions and the grant stay, and Google is told nothing', async () => {
+    const w = world()
+    const phone = await w.signIn(A)
+    const laptop = await w.signIn(A, { refreshToken: null })
+    const out = await w.signOut(A, keyFrom(phone))
+    expect(out.status).toBe(200)
+    expect(out.body).toEqual({ signedOut: true })
+    expectError(await w.renew(A, keyFrom(phone)), 401, 'unauthenticated')
+    expectRenewAnswer(await w.renew(A, keyFrom(laptop)))
+    await w.settle()
+    expect(w.google.revokeCalls).toHaveLength(0)
+    expect(w.google.live.has(phone.issue.refreshToken ?? '')).toBe(true)
+    // Again, and an unknown key: 200 whether or not the session was there.
+    expect((await w.signOut(A, keyFrom(phone))).body).toEqual({ signedOut: true })
+    expect((await w.signOut(A, madeUpKey(3))).body).toEqual({ signedOut: true })
+    expect((await w.signOut(STRANGER, madeUpKey(4))).body).toEqual({ signedOut: true })
+  })
+
+  it('the eleventh-oldest session ends when the eleventh sign-in arrives; the ten newest renew', async () => {
+    const w = world()
+    const keys: string[] = []
+    for (let i = 0; i < 11; i++) {
+      keys.push(keyFrom(await w.signIn(A, { refreshToken: i === 0 ? undefined : null })))
+      w.advance(SECOND)
+    }
+    expectError(await w.renew(A, keys[0] ?? ''), 401, 'unauthenticated')
+    for (const [i, key] of keys.entries()) if (i > 0) expectRenewAnswer(await w.renew(A, key), 'session ' + String(i))
+  })
+
+  it('ten sessions of one account never end a session of another account', async () => {
+    const w = world()
+    const b = await w.signIn(B)
+    for (let i = 0; i < 11; i++) {
+      await w.signIn(A, { refreshToken: i === 0 ? undefined : null })
+      w.advance(SECOND)
+    }
+    expectRenewAnswer(await w.renew(B, keyFrom(b)))
+  })
+})
+
+// ---- /v1/auth/renew: what Google and the list say -------------------------------------------------------------
+
+describe('/v1/auth/renew: Google, the approved list and the stored grant', () => {
+  it('an account removed from the approved list between sign-in and renewal: 403, grant and sessions deleted and withdrawn', async () => {
+    const w = world()
+    const phone = await w.signIn(A)
+    const laptop = await w.signIn(A, { refreshToken: null })
+    w.approved.delete(A.sub)
+    const res = await w.renew(A, keyFrom(phone))
+    expectError(res, 403, 'not_allowed')
+    expect(w.allowList.isAllowed).toHaveBeenLastCalledWith(A.email, A.sub)
+    await w.settle()
+    // Withdrawn at Google, and gone from storage.
+    expect(w.google.live.has(phone.issue.refreshToken ?? '')).toBe(false)
+    expect(await createGrantStore(w.store.ns).get(A.sub)).toBeNull()
+    // Every session went with it, even once the account is approved again.
+    w.approved.add(A.sub)
+    const refreshes = w.google.refreshCount()
+    expectError(await w.renew(A, keyFrom(laptop)), 401, 'unauthenticated')
+    expectError(await w.renew(A, keyFrom(phone)), 401, 'unauthenticated')
+    expect(w.google.refreshCount()).toBe(refreshes)
+  })
+
+  it('an approved list that cannot be read on renewal is 503 and removes nothing', async () => {
+    const w = world()
+    const s = await w.signIn(A)
+    w.setAllowListDown(true)
+    expectError(await w.renew(A, keyFrom(s)), 503, 'upstream_unavailable')
+    w.setAllowListDown(false)
+    await w.settle()
+    expect(w.google.revokeCalls).toHaveLength(0)
+    expectRenewAnswer(await w.renew(A, keyFrom(s)))
+  })
+
+  it('Google refusing: 401, exactly that grant and that session are removed', async () => {
+    const w = world()
+    const s = await w.signIn(A)
+    const other = await w.signIn(A, { refreshToken: null })
+    w.google.live.delete(s.issue.refreshToken ?? '') // withdrawn at Google by the advocate
+    expectError(await w.renew(A, keyFrom(s)), 401, 'unauthenticated')
+    expect(await createGrantStore(w.store.ns).get(A.sub)).toBeNull()
+    // A new consent stores a new grant; the refused session stays ended, the other one renews with the new grant.
+    const fresh = await w.signIn(A)
+    const refreshes = w.google.refreshCount()
+    expectError(await w.renew(A, keyFrom(s)), 401, 'unauthenticated')
+    expect(w.google.refreshCount()).toBe(refreshes)
+    expectRenewAnswer(await w.renew(A, keyFrom(other)))
+    expect(w.google.refreshedWith(fresh.issue.refreshToken)).toBe(true)
   })
 
   it('a grant stored while an older renewal is being refused survives that refusal', async () => {
     const w = world()
     const old = await w.signIn(A)
-    const oldToken = old.issue.refreshToken ?? ''
-    const held = w.google.hold(oldToken)
-    const renewing = w.renew(A)
+    const held = w.google.hold(old.issue.refreshToken ?? '')
+    const renewing = w.renew(A, keyFrom(old))
     // Fails at once, rather than waiting, when the renewal answers without ever asking Google.
     await Promise.race([held.arrived, renewing.then(() => { throw new Error('the renewal never asked Google') })])
     const fresh = await w.signIn(A) // another device consents again meanwhile
-    expect(expectAnswerShape(fresh.res).needsConsent).toBe(false)
+    expect(expectCodeAnswer(fresh.res).needsConsent).toBe(false)
     held.release('refused')
-    expect(answerOf(await renewing)).toEqual(NOTHING_RENEWS)
-    // The newer grant is still there and renews.
-    const next = expectAnswerShape(await w.renew(A))
-    expect(next.idToken).not.toBeNull()
-    expect(w.google.refreshedWith(fresh.issue.refreshToken ?? '')).toBe(true)
+    expectError(await renewing, 401, 'unauthenticated')
+    // The newer grant is still there and renews the newer session.
+    expectRenewAnswer(await w.renew(A, keyFrom(fresh)))
+    expect(w.google.refreshedWith(fresh.issue.refreshToken)).toBe(true)
+  })
+
+  it('a rotated refresh token never overwrites the grant of a newer sign-in', async () => {
+    const w = world()
+    const old = await w.signIn(A)
+    const rotated = never('fake-refresh-rotated-late')
+    const live = w.google.live.get(old.issue.refreshToken ?? '')
+    if (live === undefined) throw new Error('no live grant')
+    live.rotateTo = rotated
+    const held = w.google.hold(old.issue.refreshToken ?? '')
+    const renewing = w.renew(A, keyFrom(old))
+    await Promise.race([held.arrived, renewing.then(() => { throw new Error('the renewal never asked Google') })])
+    const fresh = await w.signIn(A) // a newer sign-in stores its own grant while Google is answering
+    held.release('ok')
+    expectRenewAnswer(await renewing)
+    // Both sessions renew with the newer sign-in's grant; the rotated token of the older grant is never used.
+    expectRenewAnswer(await w.renew(A, keyFrom(fresh)))
+    expectRenewAnswer(await w.renew(A, keyFrom(old)))
+    expect(w.google.refreshedWith(fresh.issue.refreshToken)).toBe(true)
+    expect(w.google.refreshedWith(rotated)).toBe(false)
+  })
+
+  it('a rotated refresh token with no newer sign-in is stored and used next time', async () => {
+    const w = world()
+    const s = await w.signIn(A)
+    const live = w.google.live.get(s.issue.refreshToken ?? '')
+    if (live === undefined) throw new Error('no live grant')
+    live.rotateTo = never('fake-refresh-rotated-1')
+    expectRenewAnswer(await w.renew(A, keyFrom(s)))
+    expectRenewAnswer(await w.renew(A, keyFrom(s)))
+    expect(w.google.refreshedWith('fake-refresh-rotated-1')).toBe(true)
+  })
+
+  it('a new ID token of another account is 401 and nothing is returned', async () => {
+    const w = world()
+    const s = await w.signIn(A)
+    const live = w.google.live.get(s.issue.refreshToken ?? '')
+    if (live === undefined) throw new Error('no live grant')
+    live.idSub = B.sub
+    const res = await w.renew(A, keyFrom(s))
+    expectError(res, 401, 'unauthenticated')
+  })
+
+  it('a new ID token that does not verify is 401 and nothing is returned', async () => {
+    const w = world()
+    const s = await w.signIn(A)
+    const live = w.google.live.get(s.issue.refreshToken ?? '')
+    if (live === undefined) throw new Error('no live grant')
+    live.idSub = 'sub-nobody'
+    expectError(await w.renew(A, keyFrom(s)), 401, 'unauthenticated')
+  })
+
+  it('no new ID token from Google is 503 and removes nothing', async () => {
+    const w = world()
+    const s = await w.signIn(A)
+    const live = w.google.live.get(s.issue.refreshToken ?? '')
+    if (live === undefined) throw new Error('no live grant')
+    live.noIdToken = true
+    expectError(await w.renew(A, keyFrom(s)), 503, 'upstream_unavailable')
+    live.noIdToken = false
+    expectRenewAnswer(await w.renew(A, keyFrom(s)))
+  })
+
+  it('nothing stored (disconnected elsewhere): 401, and the session is removed', async () => {
+    const w = world()
+    const s = await w.signIn(A)
+    await createGrantStore(w.store.ns).remove(A.sub, null)
+    expectError(await w.renew(A, keyFrom(s)), 401, 'unauthenticated')
+    expect(w.google.refreshCount()).toBe(0)
+    // A new consent does not bring the removed session back.
+    await w.signIn(A)
+    expectError(await w.renew(A, keyFrom(s)), 401, 'unauthenticated')
   })
 
   it('Google being down is 503 and removes nothing', async () => {
     for (const outage of ['network', 'status500', 'garbage', 'invalid_client'] as const) {
       const w = world()
-      const a = await w.signIn(A)
+      const s = await w.signIn(A)
       const before = w.grants()
       w.google.setOutage(outage)
-      const res = await w.renew(A)
-      expect(res.status, outage).toBe(503)
+      expectError(await w.renew(A, keyFrom(s)), 503, 'upstream_unavailable', outage)
       expect(w.grants(), outage).toBe(before)
       w.google.setOutage(null)
-      expect(expectAnswerShape(await w.renew(A)).idToken, outage).not.toBeNull()
-      expect(w.google.refreshedWith(a.issue.refreshToken ?? ''), outage).toBe(true)
+      expectRenewAnswer(await w.renew(A, keyFrom(s)), outage)
+      expect(w.google.refreshedWith(s.issue.refreshToken), outage).toBe(true)
     }
   })
+})
 
-  it('a rotated refresh token is stored and used next time', async () => {
-    const w = world()
-    const a = await w.signIn(A)
-    const live = w.google.live.get(a.issue.refreshToken ?? '')
-    if (live === undefined) throw new Error('no live grant')
-    live.rotateTo = never('fake-refresh-rotated-1')
-    expectAnswerShape(await w.renew(A))
-    expectAnswerShape(await w.renew(A))
-    expect(w.google.refreshedWith('fake-refresh-rotated-1')).toBe(true)
-    expect(w.grants()).not.toContain('fake-refresh-rotated-1')
+// ---- storage failing at every single call ---------------------------------------------------------------------
+
+/**
+ * Runs the act once cleanly to count the grant store's requests and storage calls, then once more for each of
+ * them with exactly that one failing, on a fresh world each time. Returns how many requests the clean run made.
+ */
+async function eachStorageCall<T>(
+  setup: (w: World) => Promise<T>,
+  act: (w: World, ctx: T) => Promise<Answer>,
+  check: (w: World, ctx: T, res: Answer, label: string) => Promise<void>,
+): Promise<number> {
+  const clean = world()
+  const ctx0 = await setup(clean)
+  const r0 = clean.grantRequests()
+  const s0 = clean.grantStorageCalls()
+  await act(clean, ctx0)
+  await clean.settle()
+  const requests = clean.grantRequests() - r0
+  const storageCalls = clean.grantStorageCalls() - s0
+  expect(requests).toBeGreaterThan(0)
+  for (const [kind, count] of [['request', requests], ['storage call', storageCalls]] as const) {
+    for (let n = 1; n <= count; n++) {
+      const w = world()
+      const ctx = await setup(w)
+      const label = kind + ' ' + String(n) + ' of ' + String(count)
+      if (kind === 'request') w.store.faults.failRequest = { name: GRANT_OBJECT_NAME, at: w.grantRequests() + n }
+      else w.store.faults.failStorageCall = { name: GRANT_OBJECT_NAME, at: w.grantStorageCalls() + n }
+      const res = await act(w, ctx)
+      await w.settle()
+      w.store.faults.failRequest = null
+      w.store.faults.failStorageCall = null
+      expect([404, 405, 500], label + ' answered ' + String(res.status)).not.toContain(res.status)
+      await check(w, ctx, res, label)
+    }
+  }
+  return requests
+}
+
+describe('storage failing at every single call', () => {
+  it('/code with a new token: the sign-in never fails; a key is either null with needsConsent false, or works', async () => {
+    await eachStorageCall(
+      async () => null,
+      (w) => w.signIn(A).then((s) => s.res),
+      async (w, _ctx, res, label) => {
+        const answer = expectCodeAnswer(res, label)
+        // Google sent a refresh token, so consent would repair nothing.
+        expect(answer.needsConsent, label).toBe(false)
+        if (answer.renewKey !== null) expectRenewAnswer(await w.renew(A, answer.renewKey), label)
+      },
+    )
   })
 
-  it('storage that fails during a renewal shows nothing and deletes nothing', async () => {
-    const w = world()
-    await w.signIn(A)
-    const before = w.grants()
-    w.store.faults.readsFail.add(GRANT_OBJECT_NAME)
-    const res = await w.renew(A)
-    expect([404, 405, 500]).not.toContain(res.status)
-    w.store.faults.readsFail.delete(GRANT_OBJECT_NAME)
-    expect(w.grants()).toBe(before)
+  it('/code with a token while a Drive grant is stored, device only: same, and the Drive grant is never lost', async () => {
+    await eachStorageCall(
+      async (w) => w.signIn(A),
+      (w) => w.signIn(A, { drive: false, scope: IDENTITY_SCOPES }).then((s) => s.res),
+      async (w, first, res, label) => {
+        const answer = expectCodeAnswer(res, label)
+        expect(answer.needsConsent, label).toBe(false)
+        if (answer.renewKey !== null) expect(expectRenewAnswer(await w.renew(A, answer.renewKey), label).drive.state, label).toBe('off')
+        expect(expectRenewAnswer(await w.renew(A, keyFrom(first)), label).drive.state, label).toBe('granted')
+        expect(w.google.refreshedWith(first.issue.refreshToken), label).toBe(true)
+      },
+    )
   })
 
-  it('a foreign Origin is refused before anything happens', async () => {
-    const w = world()
-    expectAnswerShape((await w.signIn(A)).res)
-    const res = await w.call(AUTH_RENEW_PATH, { token: callerToken(A), origin: 'https://evil.example' })
-    expect(res.status).toBe(403)
-    expect(w.google.refreshCount()).toBe(0)
+  it('/code without a token while one is stored: renewKey null means needsConsent false; nothing is lost', async () => {
+    await eachStorageCall(
+      async (w) => w.signIn(A),
+      (w) => w.signIn(A, { refreshToken: null }).then((s) => s.res),
+      async (w, first, res, label) => {
+        const answer = expectCodeAnswer(res, label)
+        expect(answer.needsConsent, label).toBe(false)
+        if (answer.renewKey !== null) expectRenewAnswer(await w.renew(A, answer.renewKey), label)
+        expectRenewAnswer(await w.renew(A, keyFrom(first)), label)
+      },
+    )
+  })
+
+  it('/renew: 503, never 401 or 403, and the session still renews afterwards', async () => {
+    await eachStorageCall(
+      async (w) => keyFrom(await w.signIn(A)),
+      (w, key) => w.renew(A, key),
+      async (w, key, res, label) => {
+        expectError(res, 503, 'upstream_unavailable', label)
+        await w.settle()
+        expect(w.google.revokeCalls, label).toHaveLength(0)
+        expectRenewAnswer(await w.renew(A, key), label)
+      },
+    )
+  })
+
+  it('/renew of a removed account: 403 or 503, and never a token', async () => {
+    await eachStorageCall(
+      async (w) => {
+        const key = keyFrom(await w.signIn(A))
+        w.approved.delete(A.sub)
+        return key
+      },
+      (w, key) => w.renew(A, key),
+      async (_w, _key, res, label) => {
+        expect([403, 503], label + ' answered ' + String(res.status)).toContain(res.status)
+      },
+    )
+  })
+
+  it('/renew of a refused grant: 401 or 503; after a 503 the next renewal still ends it with 401', async () => {
+    await eachStorageCall(
+      async (w) => {
+        const s = await w.signIn(A)
+        w.google.live.delete(s.issue.refreshToken ?? '')
+        return keyFrom(s)
+      },
+      (w, key) => w.renew(A, key),
+      async (w, key, res, label) => {
+        expect([401, 503], label + ' answered ' + String(res.status)).toContain(res.status)
+        expectError(await w.renew(A, key), 401, 'unauthenticated', label)
+      },
+    )
+  })
+
+  it('/signout: 503 when the storage is down, and then the session is still there', async () => {
+    await eachStorageCall(
+      async (w) => keyFrom(await w.signIn(A)),
+      (w, key) => w.signOut(A, key),
+      async (w, key, res, label) => {
+        expectError(res, 503, 'upstream_unavailable', label)
+        expectRenewAnswer(await w.renew(A, key), label)
+      },
+    )
+  })
+
+  it('/disconnect: 200 or 503, never a crash; a 503 before Google was asked deletes nothing', async () => {
+    await eachStorageCall(
+      async (w) => w.signIn(A),
+      (w) => w.disconnect(A),
+      async (w, s, res, label) => {
+        expect([200, 503], label + ' answered ' + String(res.status)).toContain(res.status)
+        if (res.status === 200) expect(res.body, label).toEqual({ disconnected: true })
+        if (res.status === 503 && w.google.revokeCalls.length === 0) expectRenewAnswer(await w.renew(A, keyFrom(s)), label)
+      },
+    )
   })
 })
 
@@ -1042,72 +1627,103 @@ describe('/v1/auth/disconnect', () => {
     const w = world()
     await w.signIn(A)
     const before = w.grants()
-    expect((await w.call(AUTH_DISCONNECT_PATH)).status).toBe(401)
-    expect((await w.call(AUTH_DISCONNECT_PATH, { token: never('forged.' + A.sub + '.x') })).status).toBe(401)
+    expectError(await w.call(AUTH_DISCONNECT_PATH, { body: { driveToken: null } }), 401, 'unauthenticated')
+    expectError(await w.call(AUTH_DISCONNECT_PATH, { token: never('forged.' + A.sub + '.x'), body: { driveToken: null } }),
+      401, 'unauthenticated')
+    expectError(await w.call(AUTH_DISCONNECT_PATH, { token: callerToken(STRANGER), body: { driveToken: null } }), 403, 'not_allowed')
     expect(w.google.revokeCalls).toHaveLength(0)
     expect(w.grants()).toBe(before)
   })
 
-  it('withdraws at Google, then deletes the grant', async () => {
+  it('withdraws the stored token, deletes it and removes every session of the account', async () => {
     const w = world()
-    const a = await w.signIn(A)
-    const res = await w.disconnect(A)
+    const phone = await w.signIn(A)
+    const laptop = await w.signIn(A, { refreshToken: null, drive: false })
+    const res = await w.disconnect(A, phone.issue.accessToken)
     expect(res.status).toBe(200)
     expect(res.body).toEqual({ disconnected: true })
-    expect(w.google.revokeCalls).toContain(a.issue.refreshToken)
-    expect(w.google.live.has(a.issue.refreshToken ?? '')).toBe(false)
-    expect(answerOf(await w.renew(A))).toEqual(NOTHING_RENEWS)
+    expect(w.google.revokeCalls).toContain(phone.issue.refreshToken)
+    expect(w.google.live.has(phone.issue.refreshToken ?? '')).toBe(false)
+    expect(await createGrantStore(w.store.ns).get(A.sub)).toBeNull()
+    expectError(await w.renew(A, keyFrom(phone)), 401, 'unauthenticated')
+    expectError(await w.renew(A, keyFrom(laptop)), 401, 'unauthenticated')
   })
 
-  it('Google unreachable: 503 and the grant stays, so the advocate can try again', async () => {
+  it('nothing stored: the Drive token in the body is withdrawn instead', async () => {
+    const w = world()
+    const s = await w.signIn(A, { refreshToken: null })
+    const res = await w.disconnect(A, s.issue.accessToken)
+    expect(res.status).toBe(200)
+    expect(res.body).toEqual({ disconnected: true })
+    expect(w.google.revokeCalls).toEqual([s.issue.accessToken])
+  })
+
+  it('a stored grant that does not open: the Drive token is withdrawn and the stored value deleted', async () => {
+    const w = world()
+    const s = await w.signIn(A)
+    w.env.GRANT_KEY = KEY_2
+    const res = await w.disconnect(A, s.issue.accessToken)
+    expect(res.body).toEqual({ disconnected: true })
+    expect(w.google.revokeCalls).toEqual([s.issue.accessToken])
+    w.env.GRANT_KEY = KEY_1
+    expect(await createGrantStore(w.store.ns).get(A.sub)).toBeNull()
+  })
+
+  it('nothing to withdraw with: the stored value is deleted and the answer is false', async () => {
+    const w = world()
+    const s = await w.signIn(A)
+    w.env.GRANT_KEY = KEY_2
+    const res = await w.disconnect(A, null)
+    expect(res.status).toBe(200)
+    expect(res.body).toEqual({ disconnected: false })
+    expect(w.google.revokeCalls).toHaveLength(0)
+    w.env.GRANT_KEY = KEY_1
+    expect(await createGrantStore(w.store.ns).get(A.sub)).toBeNull()
+    expect(w.google.live.has(s.issue.refreshToken ?? '')).toBe(true)
+  })
+
+  it('nothing stored and no Drive token: false', async () => {
+    const w = world()
+    const res = await w.disconnect(A, null)
+    expect(res.status).toBe(200)
+    expect(res.body).toEqual({ disconnected: false })
+  })
+
+  it('Google unreachable: 503 and nothing is deleted, so the advocate can try again', async () => {
     for (const outage of ['network', 'status500', 'invalid_client'] as const) {
       const w = world()
-      const a = await w.signIn(A)
+      const s = await w.signIn(A)
+      const key = keyFrom(s)
       const before = w.grants()
       w.google.setOutage(outage)
-      const res = await w.disconnect(A)
-      expect(res.status, outage).toBe(503)
+      expectError(await w.disconnect(A, s.issue.accessToken), 503, 'upstream_unavailable', outage)
       expect(w.grants(), outage).toBe(before)
       w.google.setOutage(null)
+      expectRenewAnswer(await w.renew(A, key), outage)
       const again = await w.disconnect(A)
-      expect(again.status, outage).toBe(200)
-      expect(w.google.revokeCalls, outage).toContain(a.issue.refreshToken)
+      expect(again.body, outage).toEqual({ disconnected: true })
+      expect(w.google.revokeCalls, outage).toContain(s.issue.refreshToken)
     }
   })
 
-  it('a grant Google no longer knows is deleted with 200', async () => {
+  it('a grant Google no longer knows counts as withdrawn: deleted, 200 true', async () => {
     const w = world()
-    const a = await w.signIn(A)
-    w.google.live.delete(a.issue.refreshToken ?? '')
+    const s = await w.signIn(A)
+    w.google.live.delete(s.issue.refreshToken ?? '')
     const res = await w.disconnect(A)
-    expect(res.status).toBe(200)
-    expect(answerOf(await w.renew(A))).toEqual(NOTHING_RENEWS)
-  })
-
-  it('nothing stored: 200', async () => {
-    const w = world()
-    const res = await w.disconnect(A)
-    expect(res.status).toBe(200)
     expect(res.body).toEqual({ disconnected: true })
+    expectError(await w.renew(A, keyFrom(s)), 401, 'unauthenticated')
   })
 
-  it('one account\'s disconnect leaves another account\'s grant alone', async () => {
+  it('one account\'s disconnect leaves another account\'s grant and sessions alone', async () => {
     const w = world()
     const a = await w.signIn(A)
     const b = await w.signIn(B)
-    expect((await w.disconnect(B)).status).toBe(200)
+    expect((await w.disconnect(B)).body).toEqual({ disconnected: true })
     expect(w.google.revokeCalls).not.toContain(a.issue.refreshToken)
     expect(w.google.revokeCalls).toContain(b.issue.refreshToken)
-    expectAnswerShape(await w.renew(A))
-    expect(w.google.refreshedWith(a.issue.refreshToken ?? '')).toBe(true)
-  })
-
-  it('POST only', async () => {
-    const w = world()
-    await w.signIn(A)
-    const res = await w.call(AUTH_DISCONNECT_PATH, { method: 'GET', token: callerToken(A) })
-    expect(res.status).toBe(405)
-    expect(w.google.revokeCalls).toHaveLength(0)
+    expectRenewAnswer(await w.renew(A, keyFrom(a)))
+    expect(w.google.refreshedWith(a.issue.refreshToken)).toBe(true)
   })
 })
 
@@ -1120,37 +1736,38 @@ describe('missing settings', () => {
     ['a short grant key', { GRANT_KEY: keyOf(5, 31) }],
   ]
 
-  it('/code never spends the code and never stores anything readable', async () => {
+  it('/code never spends the code and never stores anything', async () => {
     for (const [label, change] of missing) {
       const w = world()
       Object.assign(w.env, change)
       const { res } = await w.signIn(A)
-      expectRefused(res, label)
+      expectError(res, 503, 'not_configured', label)
       expect(w.google.codeCount(), label).toBe(0)
       expect(w.grants(), label).toBe('[]')
     }
   })
 
-  it('/renew and /disconnect never send or remove a grant that was stored before', async () => {
+  it('/renew, /signout and /disconnect never send or remove what was stored before', async () => {
     for (const [label, change] of missing) {
       const w = world()
-      const a = await w.signIn(A)
+      const s = await w.signIn(A)
+      const key = keyFrom(s)
       const before = w.grants()
       Object.assign(w.env, change)
-      const renewed = await w.renew(A)
-      expect([404, 405, 500]).not.toContain(renewed.status)
-      const gone = await w.disconnect(A)
-      expect([404, 405, 500]).not.toContain(gone.status)
-      expect(w.google.refreshedWith(a.issue.refreshToken ?? ''), label).toBe(false)
+      expectError(await w.renew(A, key), 503, 'not_configured', label + ' renew')
+      expectError(await w.signOut(A, key), 503, 'not_configured', label + ' signout')
+      expectError(await w.disconnect(A), 503, 'not_configured', label + ' disconnect')
+      expect(w.google.refreshedWith(s.issue.refreshToken), label).toBe(false)
+      expect(w.google.revokeCalls, label).toHaveLength(0)
       expect(w.grants(), label).toBe(before)
     }
   })
 
-  it('with no storage binding the relay answers without throwing and stores nothing anywhere', async () => {
+  it('with no storage binding the relay answers 503 not_configured and stores nothing anywhere', async () => {
     const w = world()
     w.env.USAGE_LEDGER = undefined as unknown as DurableObjectNamespace
     const { res } = await w.signIn(A)
-    expect([404, 405, 500]).not.toContain(res.status)
+    expectError(res, 503, 'not_configured')
     expect(w.store.storages.size).toBe(0)
   })
 })
@@ -1158,7 +1775,7 @@ describe('missing settings', () => {
 // ---- the money ledger in the same class ------------------------------------------------------------------------
 
 describe('the money ledger is untouched by grant work', () => {
-  it('a whole life of grants leaves every ledger value as it was', async () => {
+  it('a whole life of grants and sessions leaves every ledger value as it was', async () => {
     const w = world()
     const ledger = createDoLedger(w.store.ns)
     const claimed = await ledger.claim(A.sub, MONTH, { kind: 'draft', matterId: MATTER, maxCostMicroUsd: 50_000 }, limits)
@@ -1170,11 +1787,13 @@ describe('the money ledger is untouched by grant work', () => {
     const spend = await ledger.totalSpend(MONTH)
 
     const a = await w.signIn(A)
+    const home = await w.signIn(A, { drive: false, scope: IDENTITY_SCOPES })
     await w.signIn(B, { refreshToken: null })
     await w.signIn(STRANGER)
-    await w.renew(A)
+    await w.renew(A, keyFrom(a))
+    await w.signOut(A, keyFrom(home))
     w.google.live.delete(a.issue.refreshToken ?? '')
-    await w.renew(A)
+    await w.renew(A, keyFrom(a))
     await w.signIn(A)
     await w.disconnect(A)
     await w.disconnect(B)
@@ -1196,7 +1815,11 @@ describe('the money ledger is untouched by grant work', () => {
     expect(await ledger.totalSpend(MONTH)).toBe(0)
     w.store.faults.unreachable.delete(GRANT_OBJECT_NAME)
     const before = w.ledgerState()
-    expect(expectAnswerShape((await w.signIn(A)).res).needsConsent).toBe(false)
+    w.store.faults.unreachable.add(LEDGER_OBJECT_NAME)
+    const s = await w.signIn(A)
+    expect(expectCodeAnswer(s.res).needsConsent).toBe(false)
+    expectRenewAnswer(await w.renew(A, keyFrom(s)))
+    w.store.faults.unreachable.delete(LEDGER_OBJECT_NAME)
     expect(w.ledgerState()).toBe(before)
   })
 })
