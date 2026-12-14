@@ -1,27 +1,27 @@
-// Phone rules for the tracker table: one small card per draft, each value under its own label, and no sideways scroll.
-// The desktop table stays a table; nothing here changes its inline styles.
+/* Phone rules for the tracker table: one small card per draft, each value under its own label, and no sideways scroll.
+   The desktop table stays a table; the rules that beat the component's inline styles use !important. */
 
 @media (max-width: 480px) {
   .tracker-table-wrap {
-    overflow-x: visible;
+    overflow-x: visible !important;
   }
 
   .tracker-table,
   .tracker-table tbody,
   .tracker-table tr,
   .tracker-table td {
-    display: block;
-    width: 100%;
+    display: block !important;
+    width: 100% !important;
     box-sizing: border-box;
   }
 
   .tracker-table {
-    table-layout: auto;
-    border-collapse: separate;
+    table-layout: auto !important;
+    border-collapse: separate !important;
   }
 
   .tracker-table thead {
-    display: none;
+    display: none !important;
   }
 
   .tracker-table tr {
@@ -32,8 +32,8 @@
   }
 
   .tracker-table td {
-    padding: 4px 0;
-    border-bottom: 0;
+    padding: 4px 0 !important;
+    border-bottom: 0 !important;
   }
 
   .tracker-table td::before {
