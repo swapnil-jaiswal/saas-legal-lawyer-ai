@@ -193,9 +193,9 @@ export const runReading: RunReading = async (args, deps) => {
       }
     }
     // More than one part: the parts are joined in one call, and the joined answer is the result. The part outputs go
-    // back exactly as the relay gave them.
+    // back exactly as the relay gave them. A join cut off with nothing readable still keeps the parts already read.
     if (parts.length > 1) {
-      return once({
+      const joined = await once({
         task: 'reading_join',
         docId,
         requestId: args.newRequestId(),
@@ -205,6 +205,11 @@ export const runReading: RunReading = async (args, deps) => {
         purpose: task,
         ...language,
       })
+      if (!joined.ok && joined.cut === true) {
+        const points = outputs.flatMap((one) => (isRecord(one) && Array.isArray(one['points']) ? one['points'] as unknown[] : []))
+        return { ok: true, output: { points }, truncated: true }
+      }
+      return joined
     }
     return { ok: true, output: outputs[0] ?? null, truncated: false }
   }

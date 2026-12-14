@@ -108,6 +108,18 @@ describe('runReading, hard cases', () => {
     expect(out).toMatchObject({ ok: false, stage: 'bad_output' })
   })
 
+  it('a join cut off with nothing readable keeps the parts already read, marked incomplete', async () => {
+    const quote = FILLER.trim().split(' ').slice(0, 8).join(' ')
+    const doc = docOf(page(1, LONG), page(2, LONG))
+    const { t, sent } = scripted((b, index) => ({ ok: true as const, body: index < 2
+      ? reply(b, { points: [{ heading: 'facts', text: `Point of part ${index + 1}.`, page: index + 1, quote }] })
+      : reply(b, null, true) }))
+    const out = await runReading({ ...base, task: 'summary', doc }, { transport: t, approve: async () => true })
+    expect(sent).toHaveLength(3)
+    expect(out).toMatchObject({ ok: true, result: { incomplete: true,
+      points: [{ text: 'Point of part 1.' }, { text: 'Point of part 2.' }] } })
+  })
+
   it('a refusal in the third part is the whole answer: refused, and no join is made', async () => {
     const doc = docOf(page(1, LONG), page(2, LONG), page(3, LONG))
     const { t, sent } = scripted((b, index) => (index < 2
