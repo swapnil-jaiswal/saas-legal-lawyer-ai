@@ -46,7 +46,7 @@ import type {
 import { citationKey, parseIndianKanoonUrl, stripUnlisted } from '@arzi/core/citations';
 import {
   canonicalQuotationText, contextText, definiteFinding, differingDetailValues, downloadGate,
-  evaluateQuotations, indexDraftQuotations, otherSourceBeside, quotationCandidates, quotationDoubtKey,
+  evaluateQuotations, indexDraftQuotations, looseQuotations, otherSourceBeside, quotationCandidates, quotationDoubtKey,
   quotationDoubtOf, readQuotationFindings, sameQuotationFindings, sha256Hex, withQuotationFindings, withRowContext,
 } from '@arzi/core/checks';
 import type { DraftQuotationIndex, QuotationFindingRecord } from '@arzi/core/checks';
@@ -675,6 +675,8 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
         // press and a definite finding is never lost to a changed hash.
         const quoteIndex = quoteIndexFor(paragraph.id, paragraph.text);
         const candidates = quotationCandidates(quoteIndex, occurrence.start);
+        const loose = looseQuotations(quoteIndex, (markersByParagraph.get(paragraph.id) ?? [occurrence])
+          .filter((other) => byId(other.authorityId) !== undefined), occurrence);
         const otherSource = otherSourceBeside(quoteIndex, markersByParagraph.get(paragraph.id) ?? [occurrence], occurrence);
         const passageAtHand = read === 'available' && passage !== null;
         let quotation: QuotationCheck = candidates.length === 0 ? 'not_applicable' : 'not_checked';
@@ -682,8 +684,8 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
         let doubt = false;
         const fresh: QuotationFindingRecord[] = [];
         const candidateHashes: string[] = [];
-        if (passageAtHand && candidates.length > 0) {
-          const verdict = evaluateQuotations(candidates, passage as string, otherSource, core.compareQuotation);
+        if (passageAtHand && candidates.length + loose.length > 0) {
+          const verdict = evaluateQuotations(candidates, passage as string, otherSource, core.compareQuotation, loose);
           quotation = verdict.quotation;
           firstDifferenceAt = verdict.firstDifferenceAt;
           doubt = verdict.doubt;
@@ -704,7 +706,7 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
           }
         }
         return { occurrence, paragraph, entry, inside, read, stored, paragraphHash, propositionHash, passageHash,
-          quotation, firstDifferenceAt, doubt, passageAtHand, hasCandidates: candidates.length > 0, fresh, candidateHashes };
+          quotation, firstDifferenceAt, doubt, passageAtHand, hasCandidates: candidates.length + loose.length > 0, fresh, candidateHashes };
       }));
       /** Put the citation of a quotation mismatch and the typed and found values of a differing detail on a row. */
       const rowContext = (row: CitationCheck, entry: AuthorityEntry): CitationCheck => {

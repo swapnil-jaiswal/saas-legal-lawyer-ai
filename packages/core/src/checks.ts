@@ -271,7 +271,8 @@ const QUOTE_SHORT_FORMS: ReadonlySet<string> = new Set(['v', 'vs', 'no', 'nos', 
   'ed', 'ors', 'anr', 'ltd', 'pvt', 'co', 'corp', 'govt', 'dept', 'dt', 'rs', 'ref', 'annex', 'ex', 'viz', 'cf', 'crl',
   'cr', 'civ', 'misc', 'appl', 'supp', 'i.e', 'e.g', 'r/w', 'u/s', 'm/s', 'jan', 'feb', 'mar', 'apr', 'jun', 'jul',
   'aug', 'sep', 'sept', 'oct', 'nov', 'dec', 'etc', 'addl', 'asstt', 'dy', 'jt', 'sr', 'jr', 'secy', 'commr', 'distt',
-  'cri', 'ltr', 'regd', 'retd', 'approx', 'pet', 'applt', 'resp', 'sub', 'ch', 'fig', 'col', 'lt', 'maj', 'capt', 'prof', 'er'])
+  'cri', 'ltr', 'regd', 'retd', 'approx', 'pet', 'applt', 'resp', 'sub', 'ch', 'fig', 'col', 'lt', 'maj', 'capt', 'prof', 'er',
+  'deptt', 'messrs', 'suptd', 'insp', 'spl', 'ct', 'ld', 'advo', 'honble'])
 
 // What may follow a quotation's closing mark and end the sentence around it: a capital letter, a number, or after a
 // citation marker any Hindi word but a joining one (Devanagari has no capitals). All else leaves the sentence going on:
@@ -286,6 +287,7 @@ const quoteContinuesAfter = (text: string, from: number, afterMarker = false): b
   if (at >= text.length) return true
   // A quotation behind a quotation goes on with the sentence, unless the one before has its own citation and this one
   // opens with a capital letter: "... is void." [citation] "The order was passed", the High Court said.
+  // Without a citation of its own it is a loose quotation then: a doubt, never a finding against the one before.
   if (quoteKindAt(text, at) !== null) return !(afterMarker && /^[^\p{L}\p{N}]{1,3}\p{Lu}/u.test(text.slice(at, at + 6)))
   const rest = text.slice(at, at + 400).replace(/[\u200c\u200d]/g, '')
   const marker = CITE_MARKER_AT.exec(rest)
@@ -404,6 +406,23 @@ export const quotationCandidates = (index: DraftQuotationIndex, markerStart: num
     && (span.start >= from || hasLetterOrDigit(span.text.slice(from - span.start))))
 }
 
+/** The quotations of the paragraph that stand in no cited sentence, for the one marker that answers for them: the next
+ *  one after the quotation, or else the last one before it. Where a sentence ends is read from punctuation and can be
+ *  read wrongly, so such a quotation is never passed over in silence: one that is not in the passage is a doubt.
+ *  Pass only markers whose judgment is in the register: another marker has no row to show the doubt on. */
+export const looseQuotations = (index: DraftQuotationIndex, markers: readonly CiteOccurrence[],
+  self: CiteOccurrence): DraftQuotation[] => {
+  const here = markers.filter((marker) => marker.paragraphId === self.paragraphId).sort((a, b) => a.start - b.start)
+  if (here.length === 0) return []
+  const covered = new Set<DraftQuotation>()
+  for (const marker of here) for (const span of quotationCandidates(index, marker.start)) covered.add(span)
+  return index.spans.filter((span) => {
+    if (covered.has(span)) return false
+    const answers = here.find((marker) => marker.start >= span.end) ?? here[here.length - 1]
+    return answers !== undefined && answers.key === self.key
+  })
+}
+
 /** True when another citation marker of a different source stands in the same sentence as this one. */
 export const otherSourceBeside = (index: DraftQuotationIndex, markers: readonly CiteOccurrence[],
   self: CiteOccurrence): boolean => {
@@ -429,9 +448,13 @@ export interface QuotationVerdict {
  *  doubt the advocate must confirm, never an exact result and never a definite finding. */
 export const evaluateQuotations = (
   candidates: readonly DraftQuotation[], passageText: string, otherSource: boolean,
-  compare: (quote: string, source: string) => QuotationComparison,
+  compare: (quote: string, source: string) => QuotationComparison, loose: readonly DraftQuotation[] = [],
 ): QuotationVerdict => {
-  if (candidates.length === 0) return { quotation: 'not_applicable', firstDifferenceAt: null, doubt: false, failed: [] }
+  const unsure = loose.filter((quote) => quote.unclosed === true || !compare(quote.inner, passageText).exact)
+  if (candidates.length === 0) {
+    return unsure.length > 0 ? { quotation: 'not_checked', firstDifferenceAt: null, doubt: true, failed: unsure }
+      : { quotation: 'not_applicable', firstDifferenceAt: null, doubt: false, failed: [] }
+  }
   const failed: DraftQuotation[] = []
   let firstDifferenceAt: number | null = null
   for (const candidate of candidates) {
@@ -446,7 +469,10 @@ export const evaluateQuotations = (
       if (firstDifferenceAt === null) firstDifferenceAt = compared.firstDifferenceAt
     }
   }
-  if (failed.length === 0) return { quotation: 'exact', firstDifferenceAt: null, doubt: false, failed: [] }
+  if (failed.length === 0) {
+    return unsure.length > 0 ? { quotation: 'not_checked', firstDifferenceAt: null, doubt: true, failed: unsure }
+      : { quotation: 'exact', firstDifferenceAt: null, doubt: false, failed: [] }
+  }
   if (otherSource) return { quotation: 'not_checked', firstDifferenceAt: null, doubt: true, failed }
   return { quotation: 'differs', firstDifferenceAt, doubt: false, failed }
 }

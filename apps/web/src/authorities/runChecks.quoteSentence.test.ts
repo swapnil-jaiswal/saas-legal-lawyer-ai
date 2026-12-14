@@ -3,7 +3,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { IkDocResponse, IkMetaResponse } from '@arzi/core/api';
 import type { AuthorityEntry } from '@arzi/core/citations';
-import { citeOccurrences, contextText, identityFromMeta, propositionFor } from '@arzi/core/checks';
+import { citeOccurrences, contextText, identityFromMeta, propositionFor, quotationDoubtOf } from '@arzi/core/checks';
 import { compareQuotation } from '@arzi/core/citations';
 import { extractQuotations } from '@arzi/core/quotation';
 import { parseSupportOutput } from '@arzi/core/grounding';
@@ -76,6 +76,18 @@ describe('runChecks: a stop inside a quotation does not hide a wrong quotation',
   it('reports exact when every quotation of the sentence matches the passage', async () => {
     const [row] = await run(`The judgment says “${PASSAGE}” and again “${PASSAGE}” {{cite:a1#p1}}.`);
     expect(row?.quotation).toBe('exact');
+  });
+
+  it('reports a doubt and no finding for an uncited quotation of another document', async () => {
+    const [row] = await run(`The High Court held “${PASSAGE}” {{cite:a1#p1}} “The trial court quashed the order itself”.`);
+    expect(row?.quotation).toBe('not_checked');
+    expect(quotationDoubtOf(row)).toBe(true);
+  });
+
+  it('shows the doubt on a listed citation when the nearest one has left the register', async () => {
+    const rows = await run(`It was recorded “Notice is never required”. {{cite:a9#p1}} It was held “${PASSAGE}” {{cite:a1#p1}}.`);
+    const listed = rows.find((row) => row.occurrence.authorityId === 'a1');
+    expect(quotationDoubtOf(listed)).toBe(true);
   });
 
   it('never reports exact when the sentence holds an unclosed quotation mark', async () => {

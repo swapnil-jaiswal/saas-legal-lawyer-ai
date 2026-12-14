@@ -20,6 +20,7 @@ import type { IkDocMeta, SupportCheckRequest } from '@arzi/core/api';
 import {
   contextText, evaluateQuotations, indexDraftQuotations, otherSourceBeside, quotationCandidates,
   quotationDoubtKey,
+  looseQuotations,
 } from '@arzi/core/checks';
 import type { DraftQuotationIndex } from '@arzi/core/checks';
 import type { AuthorityEntry, CitationCheck, CiteOccurrence, QuotationCheck, SupportCheck } from '@arzi/core/citations';
@@ -188,12 +189,14 @@ export const runChecks: RunChecks = async (input, deps) => {
     if (stopped()) return rows;
     const quoteIndex = quotationIndexFor(marker.paragraphId);
     const candidates = quotationCandidates(quoteIndex, marker.start);
+    const loose = looseQuotations(quoteIndex, (markersByParagraph.get(marker.paragraphId) ?? [marker])
+      .filter((other) => entries.has(other.authorityId)), marker);
     const otherSource = otherSourceBeside(quoteIndex, markersByParagraph.get(marker.paragraphId) ?? [marker], marker);
     let quotation: QuotationCheck = candidates.length === 0 ? 'not_applicable' : 'not_checked';
     let firstDifferenceAt: number | null = null;
     let doubt = false;
-    if (candidates.length > 0 && located.status === 'available') {
-      const verdict = evaluateQuotations(candidates, located.text, otherSource, deps.core.compareQuotation);
+    if (candidates.length + loose.length > 0 && located.status === 'available') {
+      const verdict = evaluateQuotations(candidates, located.text, otherSource, deps.core.compareQuotation, loose);
       quotation = verdict.quotation;
       firstDifferenceAt = verdict.firstDifferenceAt;
       doubt = verdict.doubt;

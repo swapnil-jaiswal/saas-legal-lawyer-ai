@@ -12,8 +12,8 @@ import { CitationCheckPanel } from './CitationCheckPanel';
 const key = 'p1:au1#ps1:0';
 const proposition = 'A transfer without reasons is arbitrary.';
 const passage = 'an order of transfer must record reasons';
-const DOUBT_EN = 'The app cannot tell which source this quotation comes from, so confirm this citation yourself.';
-const DOUBT_HI = 'ऐप नहीं बता सकता कि यह उद्धरण किस स्रोत से है, इसलिए इस हवाले की पुष्टि स्वयं करें।';
+const DOUBT_EN = 'The app cannot tell which source a quotation in this paragraph comes from, so confirm this citation yourself.';
+const DOUBT_HI = 'ऐप नहीं बता सकता कि इस अनुच्छेद का कोई उद्धरण किस स्रोत से है, इसलिए इस हवाले की पुष्टि स्वयं करें।';
 
 const check: CitationCheck = { occurrence: { key, paragraphId: 'p1', authorityId: 'au1', passageId: 'ps1', start: 0, end: 10 },
   proposition, identity: 'found', quotation: 'not_checked', support: 'supported', laterTreatment: 'not_checked',
