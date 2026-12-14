@@ -635,13 +635,14 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
       return;
     }
     metaWriting.current = true;
+    const targetId = written.meta.id;
     void (async () => {
       try {
         // Three rounds at most: one read and one write per round, and a further round only when a change landed while
         // that write ran. A refused write ends the loop; the next save writes the fields again, as before.
         for (let round = 0; round < 3; round += 1) {
           metaAgain.current = false;
-          const fresh = await store.get(draftId);
+          const fresh = await store.get(targetId);
           if (fresh === null || fresh.meta.deleted) return;
           const want = metaWanted.current;
           const patch: Partial<DraftMeta> = {};
@@ -656,7 +657,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
             patch.nextDateFrom = diary.nextDateFrom;
           }
           if (Object.keys(patch).length === 0) return;
-          const stored = await store.replaceIf(draftId, { ...fresh.meta.versions },
+          const stored = await store.replaceIf(targetId, { ...fresh.meta.versions },
             { ...fresh, meta: bumpVersion({ ...fresh.meta, ...patch }, deviceId, now()) });
           // A refused write means the record moved on under us: the next round reads it again and patches that one.
           // Otherwise a round follows only when a change landed while this write ran.
@@ -669,7 +670,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
         onStoredRef.current?.();
       }
     })();
-  }, [store, draftId, deviceId, now]);
+  }, [store, deviceId, now]);
 
   const autosave = useMatterAutosave({ store, deviceId, draftId, initial, now, newId, onSaved: patchMeta });
   const matter = autosave.matter;
@@ -816,7 +817,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
       // A name changed here a moment ago is stored first, so the stored register is the newest one.
       await writeTyped();
       if (await holdsStoredNames(names)) return true;
-      void takeUpStored();
+      await takeUpStored();
       return false;
     } catch {
       return false;
@@ -958,6 +959,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     getIdToken: () => binding.token(),
     fetchImpl: guardedFetch,
     maskMap,
+    registerIsCurrent: (names) => registerIsCurrent.current(names),
     readings: storedReadings,
     onReadings: (change) => editMatter.current((current) =>
       withReadings(current, change(readingsOf(current)))),
@@ -1667,6 +1669,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
               busyReason={drafting.busyReason === null ? null : showInLang(t, drafting.busyReason)}
               omitted={drafting.preview.omitted}
               visibleParts={visibleInSend}
+              maskMap={maskMap}
               parties={[...realParties(matter.parties)]}
               onHidePart={onHideNamePart}
               onConfirm={() => void drafting.confirmSend()}

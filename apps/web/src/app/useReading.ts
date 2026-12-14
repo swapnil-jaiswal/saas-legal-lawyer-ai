@@ -10,7 +10,7 @@
 // file (pagesPerDocument, followUpWarnRemaining) come from /v1/me, never from a guess.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { MaskMap } from '@arzi/core/masking'
-import { previewMask, visibleNameParts } from '@arzi/core/masking'
+import { compareForm, previewMask, visibleNameParts } from '@arzi/core/masking'
 import { maskDocument, maskQuestion, questionMap, surnameWords } from '@arzi/core/reading/docMask'
 import { DEFAULT_PAGES_PER_DOCUMENT, MAX_DOCUMENT_BYTES } from '@arzi/core/reading/contract'
 import { DOCUMENT_USED_UP } from '@arzi/core/reading/docUsedUp'
@@ -42,6 +42,13 @@ const RUN_DOCUMENT_USED_UP = 'reading.run_document_used_up'
 const RUN_NO_DOCUMENT = 'reading.run_no_document'
 const RUN_UNMASKED = 'reading.run_unmasked'
 const RUN_MONTH_USED_UP = 'reading.month_used_up_plain'
+// The workspace's own words for a register moved elsewhere while the text was waiting; the same sentence the model
+// and lookup senders show when their check refuses.
+const RUN_REGISTER_MOVED = 'workspace.msg.register_moved'
+
+/** True when the stored register held a name the text was not masked with, so the post was refused here. */
+const registerMovedNow = (outcome: Extract<RunReadingOutcome, { ok: false }>): boolean =>
+  outcome.stage === 'refused' && outcome.code === 'unmasked_name'
 
 /** The month's summaries and reviews, as the relay gave them with /v1/me. */
 export interface ReadingMonthState {
@@ -106,6 +113,9 @@ export interface UseReadingOptions {
   fetchImpl: typeof fetch
   /** The register's map, rebuilt when a name or a hidden word changes. */
   maskMap: MaskMap
+  /** The workspace's own check: writes the words typed here and reads the stored register. False: a name the text
+   *  was not masked with is stored, so nothing is sent. Handed over from MatterWorkspace, never written again here. */
+  registerIsCurrent?(names: ReadonlySet<string>): Promise<boolean>
   /** The readings the draft holds, already sanitized on load (drafts.ts readingsOf). */
   readings: readonly ReadingRecord[]
   /** Applies a change to the readings of the newest draft body. An empty list removes the field (drafts.ts withReadings). */
@@ -135,7 +145,8 @@ export interface ReadingController {
   /** How many questions left before the screen warns, from /v1/me. */
   warnAt: number
   readFile(file: File): Promise<ReadOutcome>
-  preview(doc: ReadDocument, docHidden: string[]): { pages: MaskedPage[]; unmaskedHits: string[]; surnameWords: string[] }
+  preview(doc: ReadDocument, docHidden: string[]): { pages: MaskedPage[]; unmaskedHits: string[]; surnameWords: string[];
+    maskMap: MaskMap }
   onRun(args: { doc: ReadDocument; docHidden: string[]; task: 'summary' | 'review' }): void
   onAsk(question: string): void
   onCopy(text: string): void
@@ -192,6 +203,7 @@ interface DocumentSnapshot {
   pages: MaskedPage[]
   unmaskedHits: string[]
   surnameWords: string[]
+  maskMap: MaskMap
   signature: string
 }
 
@@ -199,10 +211,11 @@ interface DocumentSnapshot {
 const snapshotDocument = (map: MaskMap, doc: ReadDocument, docHidden: string[]): DocumentSnapshot => {
   const masked = maskDocument(doc, map, docHidden)
   const surnames = surnameWords(masked.pages, masked.map)
+  // The warnings are read with the real map, hidden words included, so the end of a hidden landline is seen here too.
   const numbers = masked.pages.map((page) => [page.ref.kind, page.ref.n,
-    previewMask(page.text, { entries: [] }).warnings])
+    previewMask(page.text, masked.map).warnings])
   return {
-    pages: masked.pages, unmaskedHits: masked.unmaskedHits, surnameWords: surnames,
+    pages: masked.pages, unmaskedHits: masked.unmaskedHits, surnameWords: surnames, maskMap: masked.map,
     signature: JSON.stringify([masked.pages, masked.unmaskedHits, surnames, numbers]),
   }
 }
@@ -300,6 +313,9 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
   const [maxPages, setMaxPages] = useState<number>(DEFAULT_PAGES_PER_DOCUMENT)
   const [warnAt, setWarnAt] = useState(0)
   const busyRef = useRef(false)
+  // The workspace's own stored-register check, read through a ref so a new arrow from a render never restarts anything.
+  const registerIsCurrentRef = useRef(o.registerIsCurrent)
+  registerIsCurrentRef.current = o.registerIsCurrent
   // The document whose text is still in memory: a follow-up question is asked on it, and nothing else stores it.
   const currentDoc = useRef<LiveReading | null>(null)
   // The last run of this sitting: the document it read, its id, and whether it failed. A retry of the same document
@@ -334,11 +350,27 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     readingShared.update({ sentQuestions: sent })
   }, [readings, maskMap])
 
-  const transport = useMemo<ReadingTransport>(() => {
+  const transportFor = useCallback((map: MaskMap): ReadingTransport => {
     const root = relayBaseUrl.replace(/\/+$/, '')
     const url = `${root}${API_PREFIX}${READING_PATH.slice(API_PREFIX.length)}`
+    // The names the text was masked with, taken from the map at masking time and never from what is on screen later.
+    const names = new Set(map.entries.map((entry) => compareForm(entry.original)))
     return {
       post: async (body: ReadingRequest) => {
+        // The same last check as the other senders, just before every post: the words typed here are written and the
+        // stored register is read. A name the text was not masked with stops the post before anything leaves.
+        const current = registerIsCurrentRef.current
+        if (current !== undefined) {
+          let ok: boolean
+          try {
+            ok = await current(names)
+          } catch {
+            ok = false
+          }
+          if (!ok) {
+            return { ok: false, status: 0, code: 'unmasked_name', message: 'The names in this draft changed.' }
+          }
+        }
         let token: string | null
         try {
           token = getIdToken()
@@ -416,10 +448,13 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
     return readDocument({ name: file.name, type: file.type, bytes }, { maxPages, maxBytes: MAX_DOCUMENT_BYTES })
   }, [readDocument, maxPages])
 
-  const preview = useCallback((doc: ReadDocument, docHidden: string[]): { pages: MaskedPage[]; unmaskedHits: string[]; surnameWords: string[] } => {
+  const preview = useCallback((doc: ReadDocument, docHidden: string[]): { pages: MaskedPage[]; unmaskedHits: string[];
+    surnameWords: string[]; maskMap: MaskMap } => {
     const masked = snapshotDocument(maskMap, doc, docHidden)
-    // The surnames that still stand alone: listed beside the preview, never hidden by themselves.
-    return { pages: masked.pages, unmaskedHits: masked.unmaskedHits, surnameWords: masked.surnameWords }
+    // The surnames that still stand alone: listed beside the preview, never hidden by themselves. The map that masks
+    // them goes with the preview, so its own number warnings read hidden words too.
+    return { pages: masked.pages, unmaskedHits: masked.unmaskedHits, surnameWords: masked.surnameWords,
+      maskMap: masked.maskMap }
   }, [maskMap])
 
   /** The snapshot of this document and its warnings, for send and for Try again. */
@@ -476,11 +511,20 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       task: args.task, docId, doc: args.doc, map, docHidden, newRequestId: newUuid,
       ...(language === undefined ? {} : { language }),
     }, {
-      transport,
+      transport: transportFor(map),
       // The advocate approved exactly these pages in the panel before onRun was called; nothing else is asked.
       approve: async (): Promise<boolean> => true,
     }).then((outcome) => {
       if (!outcome.ok) {
+        if (registerMovedNow(outcome)) {
+          // Nothing was sent: the stored register holds a name the pages were not masked with. The fresh preview is
+          // opened and a new tick is needed, in the words the workspace already uses for a moved register.
+          setFault(null)
+          setNoticeKey(RUN_REGISTER_MOVED)
+          setOpen(true)
+          readingShared.update({ repreview: readingShared.get().repreview + 1 })
+          return
+        }
         if (lastRun.current !== null) lastRun.current = { ...lastRun.current, failed: true }
         readingShared.update({ failed: true, retryDoc: lastRun.current?.doc ?? args.doc })
         setFault(faultFor(outcome))
@@ -506,7 +550,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       // The month's count moved or a refusal came back: read it again, as the app refreshes /v1/me after a call.
       loadLimits()
     })
-  }, [language, loadLimits, newUuid, now, onReadings, transport, onRelayCall, runSnapshot])
+  }, [language, loadLimits, newUuid, now, onReadings, transportFor, onRelayCall, runSnapshot])
 
   // One question, sent with the pages it shares most words with. The question is masked word by word first, so a
   // surname or a first name alone is hidden as the party's token. A word that two parties share, or an ordinary word
@@ -528,10 +572,21 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       task: 'followup', docId: record.id, doc: live.doc, map, docHidden, question: asked,
       newRequestId: newUuid, ...(language === undefined ? {} : { language }),
     }, {
-      transport,
+      transport: transportFor(map),
       approve: async (): Promise<boolean> => true,
     }).then((outcome) => {
       if (!outcome.ok) {
+        if (registerMovedNow(outcome)) {
+          // Nothing was sent: the fresh question preview opens and waits for a new tick, in the workspace's own words.
+          setFault(null)
+          setNoticeKey(RUN_REGISTER_MOVED)
+          const latestRecord = readingsRef.current.find((entry) => entry.id === record.id)
+          const latestLive = currentDoc.current !== null && currentDoc.current.id === record.id
+            ? currentDoc.current : live
+          const latestHidden = [...(latestRecord?.docHidden ?? docHidden)]
+          openPreviewRef.current(record.id, latestLive, asked, latestHidden, true)
+          return
+        }
         readingShared.update({ failed: true })
         setFault(faultFor(outcome))
         setNoticeKey(faultFor(outcome) === null ? noticeFor(outcome) : null)
@@ -561,7 +616,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       setBusy(false)
       loadLimits()
     })
-  }, [snapshotFor, language, loadLimits, newUuid, onReadings, transport, onRelayCall])
+  }, [snapshotFor, language, loadLimits, newUuid, onReadings, transportFor, onRelayCall])
 
   const openPreviewRef = useRef<(recordId: string, live: LiveReading, asked: string, docHidden: string[],
     forceTick: boolean) => void>(() => undefined)

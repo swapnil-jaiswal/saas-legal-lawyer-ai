@@ -85,6 +85,17 @@ describe('the tick before sending', () => {
     expect(screen.getByRole('checkbox', { name: 'मैंने इसे जाँच लिया है' })).toBeInTheDocument();
     expect(englishLeft(document.body, [props.json])).toEqual([]);
   });
+
+  it('covers the end of a hidden landline when the section preview is handed the real map', async () => {
+    const maskMap = { entries: [{ original: '05222345678', token: '[[PARTY_2]]', hidden: true as const }] };
+    const json = body('The landline end was 345678.');
+    const view = render(<SendPreview {...send({ json })} />);
+    expect(confirm()).toBeEnabled();
+    view.rerender(<SendPreview {...send({ json, maskMap })} />);
+    expect(confirm()).toBeDisabled();
+    await userEvent.click(tick());
+    expect(confirm()).toBeEnabled();
+  });
 });
 
 describe('the numbers that a preview warns of', () => {
