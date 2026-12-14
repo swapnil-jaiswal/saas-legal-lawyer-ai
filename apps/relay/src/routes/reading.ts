@@ -34,7 +34,7 @@ import { readingTool } from '../upstream/readingSchema'
 import { BUSY_STATUSES, SETTINGS_STATUSES } from './model'
 import { resolveModel } from '../modelsConfig'
 import { notConfiguredMessage } from '../signaturesProvider'
-import type { ModelsConfig, ProviderOutcome, ProviderRouteDeps } from '../signaturesProvider'
+import type { ModelsConfig, ProviderId, ProviderOutcome, ProviderRouteDeps } from '../signaturesProvider'
 
 /** The tool schema of every reading task is this piece's own, in upstream/readingSchema.ts (readingTool).
  *  Like ModelRouteDeps, with the document ledger beside the usage ledger (deps.ledger is used for getUsage only). */
@@ -298,6 +298,8 @@ export const handleReading: HandleReading = async (req, env, deps) => {
   let price: ModelPrice
   let maxInputTokens: number
   let maxOutputTokens: number
+  /** Set only when MODELS_JSON chose this call: the failure log then carries the provider beside the model. */
+  let provider: ProviderId | undefined
   let send: (sentCall: AnthropicCall) => Promise<ProviderOutcome>
 
   if (chosen.kind === 'models') {
@@ -321,6 +323,7 @@ export const handleReading: HandleReading = async (req, env, deps) => {
     price = target.price
     maxInputTokens = target.maxInputTokens
     maxOutputTokens = target.maxOutputTokens
+    provider = target.provider
     send = (sentCall) => callProvider(target, sentCall, deps.fetchImpl)
   } else {
     // Today's path, unchanged: MODEL_CONFIG_JSON names the model, PRICES_JSON its price, the config its input ceiling,
@@ -455,6 +458,14 @@ export const handleReading: HandleReading = async (req, env, deps) => {
   const { outcome } = await paid
 
   if (!outcome.ok) {
+    // The same single fixed log line routes/model.ts writes: the kind and the status only, so a fault can be
+    // found; never the request, the page text, the reply, the key or the account. On the MODELS_JSON path the
+    // provider is added after the model; on the old path the line stays as model.ts writes it.
+    const logged = provider === undefined
+      ? { event: 'model_call_failed', task: request.task, model, kind: outcome.kind, status: outcome.status }
+      : { event: 'model_call_failed', task: request.task, model, provider, kind: outcome.kind, status: outcome.status }
+    // eslint-disable-next-line no-console -- the one line the owner can read when the live model call fails
+    console.error(JSON.stringify(logged))
     // A failure an adapter marks as needing the owner (money, not a retry) is answered like a refused key, with this
     // route's plain text; every other failure keeps the answer it has always had.
     if (outcome.ownerAction === true) return fail(deps, 'not_configured', MESSAGES.notConfigured)

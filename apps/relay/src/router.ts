@@ -1,7 +1,7 @@
 import { IK_PROVIDER_HOST, isProviderAddress, MODEL_PROVIDER_HOST } from './upstream/providerAddress'
 import { API_PREFIX } from '@arzi/core/api'
 import type { ErrorCode, HealthResponse, IkOperation, MeResponse } from '@arzi/core/api'
-import { AUTH_CODE_PATH, AUTH_CONFIG_PATH, AUTH_DISCONNECT_PATH, AUTH_RENEW_PATH } from '@arzi/core/apiAuth'
+import { AUTH_CODE_PATH, AUTH_CONFIG_PATH, AUTH_DISCONNECT_PATH, AUTH_RENEW_PATH, AUTH_SIGN_OUT_PATH } from '@arzi/core/apiAuth'
 import type { AuthOperation } from './signaturesAuth'
 import type { AuthRouteDeps, GrantCipher } from './signaturesAuth'
 import { costMicroUsd, estimateMaxCost, ikCost, parsePrices } from '@arzi/core/prices'
@@ -283,7 +283,7 @@ const ikOperation = (pathname: string): IkOperation | null => {
 }
 
 /**
- * One sign-in: the four exact paths of docs/ONE_SIGN_IN.md. An unknown /v1/auth/... is a 404.
+ * One sign-in: the five exact paths of docs/ONE_SIGN_IN.md. An unknown /v1/auth/... is a 404.
  * The Google adapter is null without GOOGLE_CLIENT_SECRET. The cipher comes from GRANT_KEY and is null when the
  * key is missing or invalid. The grant store is null without the USAGE_LEDGER binding.
  */
@@ -295,6 +295,8 @@ const authOperation = (pathname: string): AuthOperation | null => {
       return 'code'
     case AUTH_RENEW_PATH:
       return 'renew'
+    case AUTH_SIGN_OUT_PATH:
+      return 'signout'
     case AUTH_DISCONNECT_PATH:
       return 'disconnect'
     default:
@@ -364,7 +366,7 @@ export const handleRequest: HandleRequest = async (req, env, deps) => {
     if (pathname === READING_PATH) return await handleReading(req, env, readingDeps(deps, env, cors))
     const op = ikOperation(pathname)
     if (op !== null) return await handleIk(req, env, ikDeps(deps, env, cors), op)
-    // One sign-in: the four exact paths, matched before methods so a wrong method is the route's 405.
+    // One sign-in: the five exact paths, matched before methods so a wrong method is the route's 405.
     const authOp = authOperation(pathname)
     if (authOp !== null) return await handleAuth(req, env, await authDeps(deps, env, cors), authOp)
     return errorResponse('not_found', MESSAGES.notFound, cors)

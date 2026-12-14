@@ -1,16 +1,17 @@
 /**
- * One sign-in, relay side: /v1/auth/config, /v1/auth/code, /v1/auth/renew and /v1/auth/disconnect.
- * docs/ONE_SIGN_IN.md holds the rules. Every failure is answered with one of the fixed texts below: no
- * code, verifier, token, key, email or Google text ever reaches an answer or a log.
+ * One sign-in, relay side: /v1/auth/config, /v1/auth/code, /v1/auth/renew, /v1/auth/signout and
+ * /v1/auth/disconnect. docs/ONE_SIGN_IN.md holds the rules. Every failure is answered with one of the fixed
+ * texts below: no code, verifier, token, renewal key, email or Google text ever reaches an answer or a log.
  */
 import { ERROR_STATUS } from '@arzi/core/api'
 import type { ErrorCode } from '@arzi/core/api'
-import { DRIVE_APPDATA_SCOPE } from '@arzi/core/apiAuth'
-import type { AuthAnswer, AuthConfigResponse, AuthDisconnectResponse, DriveAnswer } from '@arzi/core/apiAuth'
+import { DRIVE_APPDATA_SCOPE, RENEWAL_LIFETIME_MS } from '@arzi/core/apiAuth'
+import type { AuthCodeAnswer, AuthConfigResponse, AuthDisconnectResponse, AuthRenewAnswer, AuthSignOutResponse,
+  DriveAnswer } from '@arzi/core/apiAuth'
 import type { Env } from '../env'
 import type { AccountId, AuthorizeResult } from '../signatures'
 import type { AuthRouteDeps, GoogleOAuth, GoogleTokens, Grant, GrantCipher, GrantStore, HandleAuth } from '../signaturesAuth'
-import type { GoogleTokenResult, SealedGrant } from '../signaturesAuth'
+import type { GoogleTokenResult, RenewableSession, SealedGrant } from '../signaturesAuth'
 import { corsHeaders } from '../http'
 
 /** Fixed texts only: no secret or upstream detail ever reaches an answer. */
@@ -28,8 +29,15 @@ const MESSAGES = {
 /** The body of any auth POST is read with this cap: a long code or verifier is refused before it is parsed. */
 const MAX_AUTH_BODY_BYTES = 8 * 1024
 const MAX_CODE_CHARS = 2048
+const MAX_SUB_CHARS = 255
 /** A PKCE verifier is 43 to 128 characters of A-Z a-z 0-9 - . _ ~. */
 const CODE_VERIFIER = /^[A-Za-z0-9._~-]{43,128}$/
+/** 32 random bytes as base64url without padding: 43 characters of A-Z a-z 0-9 _ -. */
+const RENEW_KEY = /^[A-Za-z0-9_-]{43}$/
+/** At most this many /code calls a minute from one address. */
+const RATE_LIMIT_PER_MINUTE = 30
+/** The in-memory rate map holds at most this many addresses; old minutes are dropped on every call. */
+const RATE_LIMIT_MAX_ADDRESSES = 1000
 
 type Json = Record<string, unknown>
 
@@ -54,24 +62,55 @@ const readBody = async (req: Request): Promise<BodyRead> => {
   return { kind: 'ok', text }
 }
 
-/** Exactly two fields, both valid: an unknown field is refused so a page cannot pick a redirect address. */
-const parseCodeRequest = (text: string): { code: string; codeVerifier: string } | null => {
+const parseJson = (text: string): Json | null => {
   let value: unknown
   try {
     value = JSON.parse(text) as unknown
   } catch {
     return null
   }
-  if (!isObject(value)) return null
-  const keys = Object.keys(value)
-  if (keys.length !== 2 || !keys.includes('code') || !keys.includes('codeVerifier')) return null
-  const { code, codeVerifier } = value
-  if (typeof code !== 'string' || code.length < 1 || code.length > MAX_CODE_CHARS) return null
-  if (typeof codeVerifier !== 'string' || !CODE_VERIFIER.test(codeVerifier)) return null
-  return { code, codeVerifier }
+  return isObject(value) ? value : null
 }
 
-/** The Origin header is required for /code and must be on the allowed list. It is the redirect address base. */
+/** Exactly three fields, all valid: an unknown field is refused so a page cannot pick a redirect address. */
+const parseCodeRequest = (text: string): { code: string; codeVerifier: string; drive: boolean } | null => {
+  const value = parseJson(text)
+  if (value === null) return null
+  const keys = Object.keys(value)
+  if (keys.length !== 3 || !keys.includes('code') || !keys.includes('codeVerifier') || !keys.includes('drive')) {
+    return null
+  }
+  const { code, codeVerifier, drive } = value
+  if (typeof code !== 'string' || code.length < 1 || code.length > MAX_CODE_CHARS) return null
+  if (typeof codeVerifier !== 'string' || !CODE_VERIFIER.test(codeVerifier)) return null
+  if (typeof drive !== 'boolean') return null
+  return { code, codeVerifier, drive }
+}
+
+/** Exactly two fields: sub is 1 to 255 characters and renewKey is 43 base64url characters. */
+const parseSessionRequest = (text: string): { sub: string; renewKey: string } | null => {
+  const value = parseJson(text)
+  if (value === null) return null
+  const keys = Object.keys(value)
+  if (keys.length !== 2 || !keys.includes('sub') || !keys.includes('renewKey')) return null
+  const { sub, renewKey } = value
+  if (typeof sub !== 'string' || sub.length < 1 || sub.length > MAX_SUB_CHARS) return null
+  if (typeof renewKey !== 'string' || !RENEW_KEY.test(renewKey)) return null
+  return { sub, renewKey }
+}
+
+/** Exactly one field: driveToken is text or null. */
+const parseDisconnectRequest = (text: string): { driveToken: string | null } | null => {
+  const value = parseJson(text)
+  if (value === null) return null
+  const keys = Object.keys(value)
+  if (keys.length !== 1 || !keys.includes('driveToken')) return null
+  const { driveToken } = value
+  if (driveToken !== null && typeof driveToken !== 'string') return null
+  return { driveToken }
+}
+
+/** The Origin header is required for /code, /renew and /signout and must be on the allowed list. */
 const allowedOrigin = (req: Request, env: Env): string | null => {
   const raw = req.headers.get('origin')
   if (raw === null) return null
@@ -87,9 +126,11 @@ const verifyDeps = (deps: AuthRouteDeps, env: Env) => ({
   fetchJwks: deps.fetchJwks,
 })
 
-/** true only when Google says the token really carries the Drive scope, exactly. */
-const driveAnswer = (tokens: GoogleTokens): DriveAnswer =>
-  tokens.scopes.includes(DRIVE_APPDATA_SCOPE)
+const hasDriveScope = (scopes: readonly string[]): boolean => scopes.includes(DRIVE_APPDATA_SCOPE)
+
+/** true only when Google says the token really carries the Drive scope, exactly, AND this session chose Drive. */
+const driveFor = (tokens: GoogleTokens, choseDrive: boolean): DriveAnswer =>
+  choseDrive && hasDriveScope(tokens.scopes)
     ? { state: 'granted', accessToken: tokens.accessToken, expiresInSeconds: tokens.expiresInSeconds }
     : { state: 'off' }
 
@@ -105,38 +146,30 @@ const openGrant = async (cipher: GrantCipher, account: AccountId, sealed: Sealed
   }
 }
 
-/** A sign-in never fails because storing failed: it answers with needsConsent: true instead. */
-const sealAndPut = async (
-  cipher: GrantCipher,
-  grants: GrantStore,
-  account: AccountId,
-  refreshToken: string,
-  scopes: readonly string[],
-  savedAt: string,
-): Promise<boolean> => {
+/** Best effort: a refused step never changes the answer the caller has already chosen. */
+const bestEffort = async (work: () => Promise<unknown>): Promise<void> => {
   try {
-    const sealed = await cipher.seal(account, { refreshToken, scopes: [...scopes] }, savedAt)
-    await grants.put(account, sealed)
-    return true
+    await work()
   } catch {
-    return false
+    // Best effort only.
   }
 }
 
-/** Withdraw a new token at Google after the answer; best effort and never awaited before replying. */
-const withdrawLater = (deps: AuthRouteDeps, oauth: GoogleOAuth, token: string): void => {
+/** Withdraw a token and delete the stored grant and every session, all after the answer, through waitUntil. */
+const cleanupLater = (
+  deps: AuthRouteDeps,
+  oauth: GoogleOAuth,
+  grants: GrantStore,
+  account: AccountId,
+  token: string,
+): void => {
   const work = (async () => {
-    try {
-      await oauth.revoke(token)
-    } catch {
-      // Best effort only: the account is already refused, so a late failure changes nothing here.
-    }
+    await bestEffort(() => oauth.revoke(token))
+    await bestEffort(() => grants.remove(account, null))
+    await bestEffort(() => grants.removeSession(account, null))
   })()
   deps.waitUntil(work)
 }
-
-/** The answer when nothing is stored that can renew the session: the next visible sign-in asks consent. */
-const noGrantAnswer: AuthAnswer = { idToken: null, drive: { state: 'off' }, needsConsent: true }
 
 const notConfigured = (deps: AuthRouteDeps): Response =>
   fail(deps, 'not_configured', MESSAGES.notConfigured)
@@ -145,6 +178,47 @@ const handleConfig = async (req: Request, deps: AuthRouteDeps): Promise<Response
   if (req.method !== 'GET') return fail(deps, 'method_not_allowed', MESSAGES.methodNotAllowed)
   const body: AuthConfigResponse = { oneSignIn: deps.oauth !== null && deps.cipher !== null && deps.grants !== null }
   return deps.respond(200, body)
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// /code rate limit: one small in-memory Map keyed by CF-Connecting-IP (one shared bucket without the header).
+// It is never stored or logged, old minutes are dropped and the map holds at most 1000 addresses.
+
+interface RateBucket { minute: number; count: number }
+const rateBuckets = new Map<string, RateBucket>()
+
+/** true when this address has used its 30 calls of the minute; the counter is kept in this module only. */
+const rateLimited = (req: Request, nowMs: number): boolean => {
+  const minute = Math.floor(nowMs / 60_000)
+  for (const [key, bucket] of rateBuckets) {
+    if (bucket.minute !== minute) rateBuckets.delete(key)
+  }
+  const address = req.headers.get('cf-connecting-ip')?.trim() ?? ''
+  const current = rateBuckets.get(address)
+  if (current === undefined) {
+    if (rateBuckets.size >= RATE_LIMIT_MAX_ADDRESSES) {
+      const oldest = rateBuckets.keys().next().value
+      if (oldest !== undefined) rateBuckets.delete(oldest)
+    }
+    rateBuckets.set(address, { minute, count: 1 })
+    return false
+  }
+  if (current.count >= RATE_LIMIT_PER_MINUTE) return true
+  current.count += 1
+  return false
+}
+
+/** 32 random bytes as base64url without padding, and the lower-case hex SHA-256 of its text. */
+const makeRenewKey = (): string => {
+  const bytes = crypto.getRandomValues(new Uint8Array(32))
+  let binary = ''
+  for (const byte of bytes) binary += String.fromCharCode(byte)
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+const sha256Hex = async (text: string): Promise<string> => {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
 const handleCode = async (req: Request, env: Env, deps: AuthRouteDeps): Promise<Response> => {
@@ -161,6 +235,13 @@ const handleCode = async (req: Request, env: Env, deps: AuthRouteDeps): Promise<
   if (body.kind === 'unreadable') return fail(deps, 'bad_request', MESSAGES.badRequest)
   const parsed = parseCodeRequest(body.text)
   if (parsed === null) return fail(deps, 'bad_request', MESSAGES.badRequest)
+
+  const now = deps.now()
+  const nowMs = now.getTime()
+  if (rateLimited(req, nowMs)) {
+    // packages/core/src/api.ts has no 'rate_limited' code, so the contract asks for 503 upstream_unavailable.
+    return fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
+  }
 
   let exchanged: GoogleTokenResult
   try {
@@ -195,7 +276,8 @@ const handleCode = async (req: Request, env: Env, deps: AuthRouteDeps): Promise<
   }
   const { email, sub: account } = verified.identity
 
-  // The approved list is checked BEFORE anything is stored. A refused account's new tokens are withdrawn.
+  // The approved list is checked BEFORE anything is stored. A refused account's new tokens are withdrawn and
+  // its stored grant and sessions are deleted, all best effort after the answer.
   let allowed: boolean
   try {
     allowed = await deps.allowList.isAllowed(email, account)
@@ -203,30 +285,91 @@ const handleCode = async (req: Request, env: Env, deps: AuthRouteDeps): Promise<
     return fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
   }
   if (!allowed) {
-    withdrawLater(deps, oauth, hasRefreshToken(tokens) ? tokens.refreshToken : tokens.accessToken)
+    cleanupLater(deps, oauth, grants, account, hasRefreshToken(tokens) ? tokens.refreshToken : tokens.accessToken)
     return fail(deps, 'not_allowed', MESSAGES.notAllowed)
   }
 
-  let needsConsent: boolean
+  const savedAt = now.toISOString()
+  const choseDrive = parsed.drive
+  let grantUsable = false
+  let storageFailed = false
+  let needsConsent = false
+
   if (hasRefreshToken(tokens)) {
-    // A refresh token that came with the code replaces the stored one.
-    const stored = await sealAndPut(cipher, grants, account, tokens.refreshToken, tokens.scopes, deps.now().toISOString())
-    needsConsent = !stored
+    // A refresh token that came with the code replaces the stored one, except that a grant with the Drive scope
+    // is never replaced by one without it.
+    let existing: SealedGrant | null = null
+    let readOk = true
+    try {
+      existing = await grants.get(account)
+    } catch {
+      readOk = false
+    }
+    if (!readOk) {
+      storageFailed = true
+    } else {
+      const existingGrant = existing === null ? null : await openGrant(cipher, account, existing)
+      const keepExisting = existingGrant !== null && hasDriveScope(existingGrant.scopes) && !hasDriveScope(tokens.scopes)
+      if (keepExisting) {
+        // A grant kept because it has Drive still gives this session a renewKey.
+        grantUsable = true
+      } else {
+        try {
+          const sealed = await cipher.seal(
+            account,
+            { refreshToken: tokens.refreshToken, scopes: [...tokens.scopes] },
+            savedAt,
+          )
+          await grants.put(account, sealed)
+          grantUsable = true
+        } catch {
+          // A refresh token that is not stored is dropped and NOT withdrawn at Google.
+          storageFailed = true
+        }
+      }
+    }
   } else {
     // No refresh token came: the stored grant is kept only if it opens, otherwise the next sign-in asks consent.
     try {
       const sealed = await grants.get(account)
-      needsConsent = sealed === null || (await openGrant(cipher, account, sealed)) === null
+      if (sealed !== null && (await openGrant(cipher, account, sealed)) !== null) {
+        grantUsable = true
+      } else {
+        needsConsent = true
+      }
     } catch {
-      needsConsent = true
+      storageFailed = true
     }
   }
 
-  const answer: AuthAnswer = { idToken, drive: driveAnswer(tokens), needsConsent }
+  let renewKey: string | null = null
+  if (storageFailed) {
+    // A storage that failed gives renewKey null and needsConsent false: consent would not repair it.
+    needsConsent = false
+  } else if (grantUsable) {
+    needsConsent = false
+    // Order: grant first (above), then session.
+    try {
+      const key = makeRenewKey()
+      const hash = await sha256Hex(key)
+      const session: RenewableSession = { hash, drive: choseDrive, endsAtMs: nowMs + RENEWAL_LIFETIME_MS }
+      await grants.addSession(account, session, nowMs)
+      renewKey = key
+    } catch {
+      renewKey = null
+    }
+  }
+
+  const answer: AuthCodeAnswer = {
+    idToken,
+    drive: driveFor(tokens, choseDrive),
+    renewKey,
+    needsConsent,
+  }
   return deps.respond(200, answer)
 }
 
-/** Sign-in and approval for /renew and /disconnect: deps.authorize as every other route uses it. */
+/** Sign-in and approval for /disconnect: deps.authorize as every other route uses it. */
 const authorized = async (
   req: Request,
   env: Env,
@@ -239,31 +382,73 @@ const authorized = async (
   }
 }
 
+/** Remove exactly the grant that was tried (by id) and one session; false when the storage is down. */
+const removeTried = async (
+  grants: GrantStore,
+  account: AccountId,
+  id: string,
+  hash: string,
+): Promise<boolean> => {
+  try {
+    await grants.remove(account, id)
+    await grants.removeSession(account, hash)
+    return true
+  } catch {
+    return false
+  }
+}
+
 const handleRenew = async (req: Request, env: Env, deps: AuthRouteDeps): Promise<Response> => {
   const oauth = deps.oauth
   const cipher = deps.cipher
   const grants = deps.grants
   if (oauth === null || cipher === null || grants === null) return notConfigured(deps)
 
+  const origin = allowedOrigin(req, env)
+  if (origin === null) return fail(deps, 'origin_not_allowed', MESSAGES.originNotAllowed)
+
   const read = await readBody(req)
   if (read.kind === 'too_large') return fail(deps, 'payload_too_large', MESSAGES.payloadTooLarge)
   if (read.kind === 'unreadable') return fail(deps, 'bad_request', MESSAGES.badRequest)
+  const parsed = parseSessionRequest(read.text)
+  if (parsed === null) return fail(deps, 'bad_request', MESSAGES.badRequest)
 
-  const auth = await authorized(req, env, deps)
-  if (auth instanceof Response) return auth
-  if (!auth.ok) return auth.response
-  const account = auth.account
+  const account = parsed.sub
+  const now = deps.now()
+  const nowMs = now.getTime()
+  const hash = await sha256Hex(parsed.renewKey)
+
+  let session: RenewableSession | null
+  try {
+    session = await grants.findSession(account, hash, nowMs)
+  } catch {
+    return fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
+  }
+  if (session === null) return fail(deps, 'unauthenticated', MESSAGES.unauthenticated)
 
   let sealed: SealedGrant | null
   try {
     sealed = await grants.get(account)
   } catch {
-    // The grant store could not be read, so nothing is known to be stored; a retry is safe.
     return fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
   }
-  if (sealed === null) return deps.respond(200, noGrantAnswer)
+  if (sealed === null) {
+    // No grant: the session is removed and the answer is 401.
+    try {
+      await grants.removeSession(account, hash)
+    } catch {
+      return fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
+    }
+    return fail(deps, 'unauthenticated', MESSAGES.unauthenticated)
+  }
   const grant = await openGrant(cipher, account, sealed)
-  if (grant === null) return deps.respond(200, noGrantAnswer)
+  if (grant === null) {
+    // One that does not open: exactly the grant that was tried is removed, the session too, answer 401.
+    const removed = await removeTried(grants, account, sealed.id, hash)
+    return removed
+      ? fail(deps, 'unauthenticated', MESSAGES.unauthenticated)
+      : fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
+  }
 
   let refreshed: GoogleTokenResult
   try {
@@ -273,47 +458,92 @@ const handleRenew = async (req: Request, env: Env, deps: AuthRouteDeps): Promise
   }
   if (!refreshed.ok) {
     if (refreshed.reason === 'refused') {
-      // Remove exactly the grant that was tried: a newer one stored meanwhile is never lost.
-      try {
-        await grants.remove(account, sealed.id)
-      } catch {
-        // The token is dead at Google either way; the answer still asks the next sign-in for consent.
-      }
-      return deps.respond(200, noGrantAnswer)
+      // Exactly the grant that was tried (by id) and the session are removed; the answer is 401.
+      const removed = await removeTried(grants, account, sealed.id, hash)
+      return removed
+        ? fail(deps, 'unauthenticated', MESSAGES.unauthenticated)
+        : fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
     }
     // Google being down removes nothing.
     return fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
   }
   const tokens = refreshed.tokens
 
-  // A new ID token is verified and its sub must equal the caller's; otherwise 401 and nothing is stored.
-  let idToken: string | null = null
-  if (tokens.idToken !== null) {
-    let verified: Awaited<ReturnType<AuthRouteDeps['verify']>>
+  // No ID token in Google's answer is 503 and removes nothing.
+  if (tokens.idToken === null) return fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
+  let verified: Awaited<ReturnType<AuthRouteDeps['verify']>>
+  try {
+    verified = await deps.verify(tokens.idToken, verifyDeps(deps, env))
+  } catch {
+    return fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
+  }
+  if (!verified.ok) {
+    return verified.reason === 'keys_unavailable'
+      ? fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
+      : fail(deps, 'unauthenticated', MESSAGES.unauthenticated)
+  }
+  if (verified.identity.sub !== account) return fail(deps, 'unauthenticated', MESSAGES.unauthenticated)
+
+  // The account must still be approved, read again with the email in the new token.
+  let allowed: boolean
+  try {
+    allowed = await deps.allowList.isAllowed(verified.identity.email, account)
+  } catch {
+    return fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
+  }
+  if (!allowed) {
+    // Not approved: the grant and the sessions are deleted and withdrawn (best effort), answer 403.
+    await bestEffort(() => oauth.revoke(hasRefreshToken(tokens) ? tokens.refreshToken : grant.refreshToken))
+    await bestEffort(() => grants.remove(account, null))
+    await bestEffort(() => grants.removeSession(account, null))
+    return fail(deps, 'not_allowed', MESSAGES.notAllowed)
+  }
+
+  // A rotated refresh token is stored only while the stored grant still has the id that was tried.
+  if (hasRefreshToken(tokens)) {
     try {
-      verified = await deps.verify(tokens.idToken, verifyDeps(deps, env))
+      const sealedNew = await cipher.seal(
+        account,
+        { refreshToken: tokens.refreshToken, scopes: [...tokens.scopes] },
+        now.toISOString(),
+      )
+      await grants.put(account, sealedNew, sealed.id)
     } catch {
       return fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
     }
-    if (!verified.ok) {
-      return verified.reason === 'keys_unavailable'
-        ? fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
-        : fail(deps, 'unauthenticated', MESSAGES.unauthenticated)
-    }
-    if (verified.identity.sub !== account) return fail(deps, 'unauthenticated', MESSAGES.unauthenticated)
-    idToken = tokens.idToken
   }
 
-  let needsConsent = false
-  if (hasRefreshToken(tokens)) {
-    // A rotated refresh token is stored. When that fails the session in hand still runs; the next visible
-    // sign-in is asked for consent because the stored grant may no longer renew it.
-    const stored = await sealAndPut(cipher, grants, account, tokens.refreshToken, tokens.scopes, deps.now().toISOString())
-    needsConsent = !stored
+  // Renewing does not move the end of the session. Drive is off for a session that chose device only.
+  const answer: AuthRenewAnswer = {
+    idToken: tokens.idToken,
+    drive: driveFor(tokens, session.drive),
   }
-
-  const answer: AuthAnswer = { idToken, drive: driveAnswer(tokens), needsConsent }
   return deps.respond(200, answer)
+}
+
+const handleSignOut = async (req: Request, env: Env, deps: AuthRouteDeps): Promise<Response> => {
+  const oauth = deps.oauth
+  const cipher = deps.cipher
+  const grants = deps.grants
+  if (oauth === null || cipher === null || grants === null) return notConfigured(deps)
+
+  const origin = allowedOrigin(req, env)
+  if (origin === null) return fail(deps, 'origin_not_allowed', MESSAGES.originNotAllowed)
+
+  const read = await readBody(req)
+  if (read.kind === 'too_large') return fail(deps, 'payload_too_large', MESSAGES.payloadTooLarge)
+  if (read.kind === 'unreadable') return fail(deps, 'bad_request', MESSAGES.badRequest)
+  const parsed = parseSessionRequest(read.text)
+  if (parsed === null) return fail(deps, 'bad_request', MESSAGES.badRequest)
+
+  const hash = await sha256Hex(parsed.renewKey)
+  try {
+    await grants.removeSession(parsed.sub, hash)
+  } catch {
+    return fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
+  }
+  const body: AuthSignOutResponse = { signedOut: true }
+  return deps.respond(200, body)
 }
 
 const handleDisconnect = async (req: Request, env: Env, deps: AuthRouteDeps): Promise<Response> => {
@@ -325,6 +555,8 @@ const handleDisconnect = async (req: Request, env: Env, deps: AuthRouteDeps): Pr
   const read = await readBody(req)
   if (read.kind === 'too_large') return fail(deps, 'payload_too_large', MESSAGES.payloadTooLarge)
   if (read.kind === 'unreadable') return fail(deps, 'bad_request', MESSAGES.badRequest)
+  const parsed = parseDisconnectRequest(read.text)
+  if (parsed === null) return fail(deps, 'bad_request', MESSAGES.badRequest)
 
   const auth = await authorized(req, env, deps)
   if (auth instanceof Response) return auth
@@ -337,29 +569,38 @@ const handleDisconnect = async (req: Request, env: Env, deps: AuthRouteDeps): Pr
   } catch {
     return fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
   }
-  if (sealed === null) {
-    const body: AuthDisconnectResponse = { disconnected: true }
-    return deps.respond(200, body)
-  }
-  const grant = await openGrant(cipher, account, sealed)
-  if (grant === null) {
-    // A stored grant that does not open counts as nothing stored.
-    const body: AuthDisconnectResponse = { disconnected: true }
+  const grant = sealed === null ? null : await openGrant(cipher, account, sealed)
+  const storedToken = grant !== null ? grant.refreshToken : null
+  const driveToken = parsed.driveToken !== null && parsed.driveToken !== '' ? parsed.driveToken : null
+  const token = storedToken ?? driveToken
+
+  if (token === null) {
+    // Nothing to withdraw with: the stored value is deleted and the answer is disconnected false.
+    if (sealed !== null) {
+      try {
+        await grants.remove(account, sealed.id)
+      } catch {
+        return fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
+      }
+    }
+    const body: AuthDisconnectResponse = { disconnected: false }
     return deps.respond(200, body)
   }
 
   let revoked: boolean
   try {
-    revoked = await oauth.revoke(grant.refreshToken)
+    revoked = await oauth.revoke(token)
   } catch {
     revoked = false
   }
   if (!revoked) {
-    // Google could not be reached: the grant stays so the advocate can try again.
+    // Google could not be reached: 503 and nothing is deleted.
     return fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
   }
+  // Google confirmed: the stored value is deleted whether or not it opened, and every session is removed.
   try {
-    await grants.remove(account, sealed.id)
+    if (sealed !== null) await grants.remove(account, sealed.id)
+    await grants.removeSession(account, null)
   } catch {
     return fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
   }
@@ -372,5 +613,6 @@ export const handleAuth: HandleAuth = async (req, env, deps, op) => {
   if (req.method !== 'POST') return fail(deps, 'method_not_allowed', MESSAGES.methodNotAllowed)
   if (op === 'code') return handleCode(req, env, deps)
   if (op === 'renew') return handleRenew(req, env, deps)
+  if (op === 'signout') return handleSignOut(req, env, deps)
   return handleDisconnect(req, env, deps)
 }
