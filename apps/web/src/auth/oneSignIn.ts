@@ -1,13 +1,10 @@
 // One sign-in, site side: one Google button in redirect mode, the older GoogleAuth in button mode.
 // docs/ONE_SIGN_IN.md holds the rules this file keeps, including the order of init and the renewal rules.
 import type { AuthAnswer, DriveAnswer } from '@arzi/core/apiAuth';
-import type { DriveTokenSource, GoogleAuth, GoogleSession } from '../contract';
+import type { DriveTokenSource, GoogleSession } from '../contract';
 import type {
-  AuthClient,
   AuthResult,
   CreateOneSignIn,
-  OauthRedirect,
-  OneSignIn,
   RedirectKind,
   RedirectRequest,
   RedirectReturn,
@@ -143,6 +140,7 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
   let initPromise: Promise<void> | null = null;
 
   const listeners = new Set<(s: GoogleSession | null) => void>();
+  const olderUnsubscribers = new Map<(s: GoogleSession | null) => void, () => void>();
 
   const notifyLocal = (value: GoogleSession | null): void => {
     for (const listener of [...listeners]) listener(value);
@@ -455,7 +453,7 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
     // The address is cleaned first, on every kind of return. A retry after an unanswered /config reuses it.
     if (capturedReturn === null) {
       try {
-        capturedReturn = readReturn(redirect.finish());
+        capturedReturn = readReturn(redirect.finish()) ?? { kind: 'mismatch' };
       } catch {
         capturedReturn = { kind: 'mismatch' };
       }
@@ -473,8 +471,10 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
     }
     if (!offered) {
       modeState = 'button';
-      // Listeners added before init ran live here too, so the older object's changes are forwarded to them.
-      older.onChange((s) => notifyLocal(s));
+      // Listeners added before init ran live here too, so each one now hears the older object directly.
+      for (const cb of [...listeners]) {
+        olderUnsubscribers.set(cb, older.onChange(cb));
+      }
       await older.init(clientId);
       return;
     }
@@ -535,6 +535,11 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
     listeners.add(cb);
     return () => {
       listeners.delete(cb);
+      const unsubscribeOlder = olderUnsubscribers.get(cb);
+      if (unsubscribeOlder) {
+        olderUnsubscribers.delete(cb);
+        unsubscribeOlder();
+      }
     };
   };
 
@@ -602,11 +607,10 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
     if (driveInFlight) return driveInFlight;
     const startedEpoch = epoch;
     const startedDriveGeneration = driveGeneration;
-    let p: Promise<string>;
-    p = renewNow().then(
+    const p: Promise<string> = renewNow().then(
       (outcome) => {
         if (driveInFlight === p) driveInFlight = null;
-        if (startedEpoch !== epoch || session !== currentSession || startedDriveGeneration !== driveGeneration) {
+        if (startedEpoch !== epoch || startedDriveGeneration !== driveGeneration) {
           throw new Error('Signed out');
         }
         if (!outcome.applied || !driveGrantedState || !driveToken) {
