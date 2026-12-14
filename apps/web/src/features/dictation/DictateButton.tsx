@@ -1,0 +1,329 @@
+// The Dictate button and its preview, ready to sit beside any text box. It is not placed in a box here.
+//
+// Decisions taken here, and why.
+// 1. Hidden while /v1/me says dictation is off (status.enabled false).
+// 2. A first-use notice stands before the microphone is asked for, and is remembered on this device. The notice is
+//    the only gate: the language choice and the button wait until it is read or dismissed.
+// 3. The language choice starts with the language of the draft and is remembered; Mixed is a choice of its own.
+// 4. Nothing is put in by itself: the preview is editable, and only Insert sends the edited text out through onInsert.
+// 5. Plain words for every failure; the relay's answer and the recorder's error code are never shown.
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import type { FC } from 'react'
+import { DICTATION_LANGUAGES } from '@arzi/core/apiDictation'
+import type { DictationLanguage, DictationStatus } from '@arzi/core/apiDictation'
+import { safeStorage } from '../../auth/safeStorage'
+import { useT } from '../../i18n/language'
+import { createDictationClient } from './dictationClient'
+import { useDictation } from './useDictation'
+import { RecorderStartError } from './recorder'
+import type { DictationRecorder, RecorderOptions, RecorderStartFailure } from './recorder'
+import { createBrowserRecorder } from './browserRecorder'
+import { DictationPreview } from './DictationPreview'
+import './dictation.css'
+
+export const DICTATION_NOTICE_KEY = 'arzi.dictation.notice'
+export const DICTATION_LANGUAGE_KEY = 'arzi.dictation.language'
+
+export interface DictateButtonProps {
+  /** /v1/me's dictation block. enabled false hides the button. */
+  status: DictationStatus
+  /** The language of the draft: the starting language when this device remembers no choice. */
+  language: DictationLanguage
+  /** The edited preview text, handed over only when the advocate presses Insert. */
+  onInsert(text: string): void
+  getIdToken(): string | null
+  relayBaseUrl: string
+  fetchImpl?: typeof fetch
+}
+
+const readLocal = (key: string): string | null => {
+  try {
+    return safeStorage('local').getItem(key)
+  } catch {
+    return null
+  }
+}
+
+const writeLocal = (key: string, value: string): void => {
+  try {
+    safeStorage('local').setItem(key, value)
+  } catch {
+    // A browser that refuses site data keeps the choice for this visit only.
+  }
+}
+
+const isDictationLanguage = (value: unknown): value is DictationLanguage =>
+  typeof value === 'string' && (DICTATION_LANGUAGES as readonly string[]).includes(value)
+
+const initialLanguage = (draft: DictationLanguage): DictationLanguage => {
+  const remembered = readLocal(DICTATION_LANGUAGE_KEY)
+  return isDictationLanguage(remembered) ? remembered : draft
+}
+
+const formatClock = (totalSeconds: number): string => {
+  const safe = Math.max(0, Math.floor(totalSeconds))
+  const minutes = Math.floor(safe / 60)
+  const seconds = safe % 60
+  return `${minutes}:${String(seconds).padStart(2, '0')}`
+}
+
+/** Reads the start failure the recorder reports, so each one gets its own plain words. */
+const startErrorOf = (error: unknown): RecorderStartFailure | null =>
+  error instanceof RecorderStartError ? error.code : null
+
+export const DictateButton: FC<DictateButtonProps> = ({
+  status,
+  language,
+  onInsert,
+  getIdToken,
+  relayBaseUrl,
+  fetchImpl,
+}) => {
+  const t = useT()
+  const radioName = `${useId()}-lang`
+  const [acknowledged, setAcknowledged] = useState<boolean>(() => readLocal(DICTATION_NOTICE_KEY) === 'seen')
+  const [showNotice, setShowNotice] = useState(false)
+  const [selected, setSelected] = useState<DictationLanguage>(() => initialLanguage(language))
+  const [edited, setEdited] = useState('')
+  const [elapsed, setElapsed] = useState(0)
+  const startErrorRef = useRef<RecorderStartFailure | null>(null)
+  const syncedTextRef = useRef('')
+
+  const client = useMemo(
+    () => createDictationClient({ baseUrl: relayBaseUrl, getIdToken, language: selected, fetchImpl }),
+    [relayBaseUrl, getIdToken, selected, fetchImpl],
+  )
+
+  const createRecorder = useCallback((options: RecorderOptions): DictationRecorder => {
+    const inner = createBrowserRecorder({
+      ...options,
+      onError: (code) => {
+        startErrorRef.current = code
+        options.onError?.(code)
+      },
+    })
+    return {
+      get mime(): string | null {
+        return inner.mime
+      },
+      start: async (): Promise<void> => {
+        try {
+          await inner.start()
+        } catch (error) {
+          const code = startErrorOf(error)
+          if (code !== null) startErrorRef.current = code
+          throw error
+        }
+      },
+      stop: (): Promise<void> => inner.stop(),
+    }
+  }, [])
+
+  const timers = useMemo(
+    () => ({
+      setInterval: (callback: () => void, ms: number): unknown => window.setInterval(callback, ms),
+      clearInterval: (handle: unknown): void => {
+        window.clearInterval(handle as number)
+      },
+    }),
+    [],
+  )
+
+  const dict = useDictation({
+    createRecorder,
+    client,
+    secondsLeftToday: status.secondsLeftToday,
+    timers,
+  })
+
+  const recording = dict.state === 'recording'
+  const busy = dict.state === 'asking' || dict.state === 'finishing'
+
+  // The text arrives piece by piece: append the new part to what the advocate has, never replace an edit.
+  useEffect(() => {
+    const previous = syncedTextRef.current
+    if (dict.text === previous) return
+    syncedTextRef.current = dict.text
+    if (dict.text.startsWith(previous)) {
+      const added = dict.text.slice(previous.length)
+      setEdited((current) => (current === previous ? dict.text : current + added))
+    } else {
+      setEdited(dict.text)
+    }
+  }, [dict.text])
+
+  // The visible timer while recording.
+  useEffect(() => {
+    if (!recording) return
+    setElapsed(0)
+    const handle = window.setInterval(() => {
+      setElapsed((seconds) => seconds + 1)
+    }, 1000)
+    return () => {
+      window.clearInterval(handle)
+    }
+  }, [recording])
+
+  if (!status.enabled) return null
+
+  const beginRecording = (): void => {
+    startErrorRef.current = null
+    void dict.start()
+  }
+
+  const handleToggle = (): void => {
+    if (recording || dict.state === 'asking') {
+      void dict.stop()
+      return
+    }
+    if (dict.state === 'finishing') return
+    if (!acknowledged) {
+      setShowNotice(true)
+      return
+    }
+    beginRecording()
+  }
+
+  const continueAfterNotice = (): void => {
+    writeLocal(DICTATION_NOTICE_KEY, 'seen')
+    setAcknowledged(true)
+    setShowNotice(false)
+    beginRecording()
+  }
+
+  const chooseLanguage = (next: DictationLanguage): void => {
+    setSelected(next)
+    writeLocal(DICTATION_LANGUAGE_KEY, next)
+  }
+
+  const insert = (): void => {
+    const text = edited
+    setEdited('')
+    syncedTextRef.current = ''
+    dict.discard()
+    onInsert(text)
+  }
+
+  const discard = (): void => {
+    setEdited('')
+    syncedTextRef.current = ''
+    dict.discard()
+  }
+
+  const startFailure = dict.state === 'error' ? startErrorRef.current : null
+  let errorText: string | null = null
+  if (dict.state === 'paused' || dict.error === 'paused') errorText = t('dictation.error.paused')
+  else if (dict.error === 'offline') errorText = t('dictation.error.offline')
+  else if (dict.error === 'signed_out') errorText = t('dictation.error.signed_out')
+  else if (dict.error === 'not_configured') errorText = t('dictation.error.unavailable')
+  else if (startFailure === 'mic_denied') errorText = t('dictation.error.mic_denied')
+  else if (startFailure === 'no_microphone') errorText = t('dictation.error.no_microphone')
+  else if (startFailure === 'unsupported') errorText = t('dictation.error.unsupported')
+  else if (dict.state === 'error' && dict.failedCount === 0) errorText = t('dictation.error.unavailable')
+
+  const minutesLeft = Math.max(0, Math.ceil(dict.secondsLeft / 60))
+  const showPreview =
+    dict.text !== '' ||
+    dict.failedCount > 0 ||
+    dict.state === 'recording' ||
+    dict.state === 'finishing' ||
+    dict.state === 'error' ||
+    dict.state === 'paused'
+
+  return (
+    <div className="dictate">
+      <div className="dictate__row">
+        <button
+          type="button"
+          className="dictate__button"
+          aria-pressed={recording}
+          onClick={handleToggle}
+          disabled={busy}
+        >
+          {recording ? t('dictation.button.stop') : t('dictation.button.dictate')}
+        </button>
+
+        <p className="dictate__status" role="status" aria-live="polite" aria-atomic="true">
+          {recording ? (
+            <>
+              <span className="dictate__recording">{t('dictation.button.recording')}</span>
+              <span className="dictate__timer" aria-hidden="true">
+                {' '}
+                {formatClock(elapsed)}
+              </span>
+            </>
+          ) : dict.state === 'finishing' ? (
+            t('dictation.live.stopped')
+          ) : null}
+        </p>
+      </div>
+
+      {recording ? (
+        <p className="dictate__minutes">
+          {t(minutesLeft === 1 ? 'dictation.minutes_left_one' : 'dictation.minutes_left', { minutes: minutesLeft })}
+        </p>
+      ) : null}
+
+      <fieldset className="dictate__langs">
+        <legend>{t('dictation.language.label')}</legend>
+        {DICTATION_LANGUAGES.map((option) => (
+          <label key={option} className="dictate__lang">
+            <input
+              type="radio"
+              name={radioName}
+              value={option}
+              checked={selected === option}
+              disabled={busy}
+              onChange={() => {
+                chooseLanguage(option)
+              }}
+            />
+            <span>{t(`dictation.language.${option}`)}</span>
+          </label>
+        ))}
+      </fieldset>
+
+      {showNotice ? (
+        <div className="dictate__notice" role="region" aria-label={t('dictation.notice.title')}>
+          <p className="dictate__notice-title">{t('dictation.notice.title')}</p>
+          <p className="dictate__note">{t('dictation.notice.text')}</p>
+          <div className="dictate__notice-actions">
+            <button type="button" className="btn-primary" onClick={continueAfterNotice}>
+              {t('dictation.notice.continue')}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowNotice(false)
+              }}
+            >
+              {t('dictation.notice.cancel')}
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {errorText === null ? null : (
+        <p className="dictate__error" role="alert">
+          {errorText}
+        </p>
+      )}
+
+      {showPreview ? (
+        <DictationPreview
+          text={edited}
+          onChange={setEdited}
+          onInsert={insert}
+          onDiscard={discard}
+          failedCount={dict.failedCount}
+          onRetry={() => {
+            void dict.retryFailed()
+          }}
+          onDrop={dict.dropFailed}
+          busy={dict.state === 'finishing'}
+          failedBusy={busy || dict.state === 'finishing' || dict.state === 'recording'}
+        />
+      ) : null}
+    </div>
+  )
+}
