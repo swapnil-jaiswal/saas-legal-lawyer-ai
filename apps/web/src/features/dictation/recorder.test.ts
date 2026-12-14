@@ -1,0 +1,378 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  chooseMimeType,
+  createRecorder,
+  PREFERRED_MIME_TYPES,
+  RecorderStartError,
+  type AudioContextLike,
+  type AudioPiece,
+  type BlobLike,
+  type MediaRecorderConstructor,
+  type RecorderMediaRecorder,
+  type RecorderStream,
+  type RecorderTimers,
+} from './recorder';
+
+class Clock {
+  time = 0;
+  private next = 1;
+  private tasks = new Map<number, { at: number; fn: () => void }>();
+
+  now = (): number => this.time;
+
+  timers: RecorderTimers = {
+    setTimeout: (fn, ms) => {
+      const id = this.next;
+      this.next += 1;
+      this.tasks.set(id, { at: this.time + ms, fn });
+      return id;
+    },
+    clearTimeout: (handle) => {
+      this.tasks.delete(handle as number);
+    },
+  };
+
+  async advance(ms: number): Promise<void> {
+    const target = this.time + ms;
+    for (;;) {
+      let earliest: [number, { at: number; fn: () => void }] | null = null;
+      for (const entry of this.tasks) {
+        if (entry[1].at <= target && (earliest === null || entry[1].at < earliest[1].at)) earliest = entry;
+      }
+      if (earliest === null) break;
+      this.tasks.delete(earliest[0]);
+      this.time = earliest[1].at;
+      earliest[1].fn();
+      await flush();
+    }
+    this.time = target;
+    await flush();
+  }
+}
+
+const flush = async (): Promise<void> => {
+  for (let i = 0; i < 25; i += 1) await Promise.resolve();
+};
+
+const makeTrack = () => {
+  const listeners: (() => void)[] = [];
+  const stop = vi.fn(() => undefined);
+  const track = {
+    stop,
+    addEventListener: (_type: 'ended', listener: () => void) => {
+      listeners.push(listener);
+    },
+    removeEventListener: (_type: 'ended', listener: () => void) => {
+      const at = listeners.indexOf(listener);
+      if (at >= 0) listeners.splice(at, 1);
+    },
+    end: () => {
+      for (const listener of [...listeners]) listener();
+    },
+  };
+  return track;
+};
+
+const makeHarness = (opts: { supported?: string[]; levelByte?: number; hidden?: () => boolean } = {}) => {
+  const clock = new Clock();
+  const tracks = [makeTrack()];
+  const stream: RecorderStream = { getTracks: () => tracks };
+  const supported = new Set(opts.supported ?? [...PREFERRED_MIME_TYPES]);
+  const log: string[] = [];
+  const recorders: { id: number; mime: string; stopped: boolean }[] = [];
+  let nextId = 1;
+  let level = opts.levelByte ?? 255;
+
+  class FakeRecorder implements RecorderMediaRecorder {
+    static isTypeSupported(mime: string): boolean {
+      return supported.has(mime);
+    }
+
+    readonly id = nextId;
+    readonly mimeType: string;
+    readonly marker = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 0, 0, 0, 0, this.id]);
+    ondataavailable: ((event: { data: BlobLike }) => void) | null = null;
+    onstop: (() => void) | null = null;
+    onerror: ((event: unknown) => void) | null = null;
+
+    constructor(_stream: RecorderStream, options?: { mimeType: string }) {
+      nextId += 1;
+      this.mimeType = options?.mimeType ?? '';
+      recorders.push({ id: this.id, mime: this.mimeType, stopped: false });
+    }
+
+    start(): void {
+      log.push(`start:${this.id}`);
+    }
+
+    stop(): void {
+      log.push(`stop:${this.id}`);
+      const record = recorders.find((entry) => entry.id === this.id);
+      if (record !== undefined) record.stopped = true;
+      const file = this.marker;
+      this.ondataavailable?.({
+        data: { arrayBuffer: async () => file.buffer.slice(0) as ArrayBuffer },
+      });
+      this.onstop?.();
+    }
+  }
+
+  const close = vi.fn(async () => undefined);
+  let contexts = 0;
+  const analysers: { fill: number }[] = [];
+
+  class FakeAudioContext implements AudioContextLike {
+    constructor() {
+      contexts += 1;
+    }
+
+    createMediaStreamSource() {
+      return { connect: () => undefined };
+    }
+
+    createAnalyser() {
+      const holder = { fill: level };
+      analysers.push(holder);
+      return {
+        fftSize: 1024,
+        getByteTimeDomainData: (data: Uint8Array) => {
+          for (let i = 0; i < data.length; i += 1) data[i] = i % 2 === 0 ? holder.fill : 255 - holder.fill;
+        },
+      };
+    }
+
+    close = close;
+  }
+
+  const getUserMedia = vi.fn(async () => stream);
+  const deps = {
+    mediaDevices: { getUserMedia },
+    MediaRecorder: FakeRecorder as unknown as MediaRecorderConstructor,
+    AudioContext: FakeAudioContext,
+    timers: clock.timers,
+    now: clock.now,
+    isHidden: opts.hidden,
+  };
+  const setLevel = (byte: number): void => {
+    level = byte;
+    for (const holder of analysers) holder.fill = byte;
+  };
+  if (opts.levelByte !== undefined) {
+    // The first analyser copies the initial level when it is created.
+  }
+
+  return {
+    clock,
+    deps,
+    stream,
+    tracks,
+    recorders,
+    log,
+    close,
+    getUserMedia,
+    setLevel,
+    get level() {
+      return level;
+    },
+    contexts: () => contexts,
+    run: (options: Parameters<typeof createRecorder>[1]) => createRecorder(deps, options),
+  };
+};
+
+const collect = (): { pieces: AudioPiece[]; options: Parameters<typeof createRecorder>[1] } => {
+  const pieces: AudioPiece[] = [];
+  return { pieces, options: { onPiece: (piece) => pieces.push(piece) } };
+};
+
+const LOUD = 255;
+const SILENT = 128;
+
+describe('recorder', () => {
+  it('chooses opus webm, then mp4, then ogg by what the browser supports', () => {
+    const make = (types: string[]) =>
+      ({
+        isTypeSupported: (mime: string) => types.includes(mime),
+      }) as unknown as MediaRecorderConstructor;
+    expect(chooseMimeType(make([...PREFERRED_MIME_TYPES]))).toBe('audio/webm;codecs=opus');
+    expect(chooseMimeType(make(['audio/mp4', 'audio/ogg;codecs=opus']))).toBe('audio/mp4');
+    expect(chooseMimeType(make(['audio/ogg;codecs=opus']))).toBe('audio/ogg;codecs=opus');
+    expect(chooseMimeType(make([]))).toBeNull();
+  });
+
+  it('refuses to start when no type is supported and asks for no microphone', async () => {
+    const h = makeHarness({ supported: [] });
+    const { options } = collect();
+    const recorder = h.run(options);
+    await expect(recorder.start()).rejects.toMatchObject({ code: 'unsupported' });
+    expect(h.getUserMedia).not.toHaveBeenCalled();
+  });
+
+  it('starts a second recorder on the same stream before the first stops, and each piece is a complete file', async () => {
+    const h = makeHarness({ levelByte: LOUD });
+    const { pieces, options } = collect();
+    const recorder = h.run(options);
+    await recorder.start();
+    expect(recorder.mime).toBe('audio/webm;codecs=opus');
+    expect(h.log).toEqual(['start:1']);
+
+    // A non-pausing reading: loud the whole way, so the cut falls at 30 seconds.
+    await h.clock.advance(30_000);
+    expect(h.recorders).toHaveLength(2);
+    expect(h.log.indexOf('start:2')).toBeGreaterThan(-1);
+    expect(h.log.indexOf('start:2')).toBeLessThan(h.log.indexOf('stop:1'));
+    expect(pieces).toHaveLength(1);
+    expect(pieces[0]?.durationMs).toBe(30_000);
+    expect(pieces[0]?.mime).toBe('audio/webm;codecs=opus');
+    expect(Array.from(pieces[0]?.bytes.slice(0, 4) ?? [])).toEqual([0x1a, 0x45, 0xdf, 0xa3]);
+
+    await h.clock.advance(5_000);
+    await recorder.stop();
+    expect(pieces).toHaveLength(2);
+    // Each recorder's bytes are its own complete file, starting with the file header.
+    expect(Array.from(pieces[1]?.bytes.slice(0, 4) ?? [])).toEqual([0x1a, 0x45, 0xdf, 0xa3]);
+    expect(pieces[0]?.bytes).not.toEqual(pieces[1]?.bytes);
+    expect(pieces[1]?.durationMs).toBe(5_000);
+    // Nothing is lost at the cut: the first file ends where the second begins and both were delivered.
+    expect(pieces[0]?.durationMs).toBe(30_000);
+  });
+
+  it('cuts at the first quiet moment between 15 and 30 seconds, never before 15', async () => {
+    const h = makeHarness({ levelByte: LOUD });
+    const { pieces, options } = collect();
+    const recorder = h.run(options);
+    await recorder.start();
+
+    // Silence early: no cut before 15 seconds.
+    h.setLevel(SILENT);
+    await h.clock.advance(14_000);
+    expect(h.recorders).toHaveLength(1);
+    expect(pieces).toHaveLength(0);
+
+    // Loud again, then quiet at 16 seconds: the cut falls on the next check after 16 seconds.
+    h.setLevel(LOUD);
+    await h.clock.advance(2_000);
+    h.setLevel(SILENT);
+    await h.clock.advance(400);
+    expect(h.recorders).toHaveLength(2);
+    expect(pieces).toHaveLength(1);
+    const duration = pieces[0]?.durationMs ?? 0;
+    expect(duration).toBeGreaterThanOrEqual(15_000);
+    expect(duration).toBeLessThan(17_000);
+    expect(h.log.indexOf('start:2')).toBeLessThan(h.log.indexOf('stop:1'));
+
+    await recorder.stop();
+  });
+
+  it('cuts at 30 seconds when the reading never pauses', async () => {
+    const h = makeHarness({ levelByte: LOUD });
+    const { pieces, options } = collect();
+    const recorder = h.run(options);
+    await recorder.start();
+    await h.clock.advance(29_800);
+    expect(h.recorders).toHaveLength(1);
+    await h.clock.advance(200);
+    expect(h.recorders).toHaveLength(2);
+    expect(pieces[0]?.durationMs).toBe(30_000);
+    await recorder.stop();
+  });
+
+  it('drops a piece shorter than 500 ms and a silent piece', async () => {
+    const short = makeHarness({ levelByte: LOUD });
+    const a = collect();
+    const first = short.run(a.options);
+    await first.start();
+    await short.clock.advance(300);
+    await first.stop();
+    expect(a.pieces).toHaveLength(0);
+    expect(short.tracks[0]?.stop).toHaveBeenCalled();
+
+    const quiet = makeHarness({ levelByte: SILENT });
+    const b = collect();
+    const second = quiet.run(b.options);
+    await second.start();
+    await quiet.clock.advance(16_000);
+    expect(quiet.recorders).toHaveLength(2);
+    expect(b.pieces).toHaveLength(0);
+    await second.stop();
+    expect(quiet.tracks[0]?.stop).toHaveBeenCalled();
+  });
+
+  it('stops cleanly when the page is hidden, the microphone goes or the time is used up', async () => {
+    // Hidden page.
+    const hidden = makeHarness({ levelByte: LOUD, hidden: () => true });
+    const hiddenStop = vi.fn();
+    const h1 = hidden.run({ onPiece: () => undefined, onStop: hiddenStop });
+    await h1.start();
+    await hidden.clock.advance(200);
+    await flush();
+    expect(hiddenStop).toHaveBeenCalledWith('hidden');
+    expect(hidden.tracks[0]?.stop).toHaveBeenCalled();
+    expect(hidden.close).toHaveBeenCalledTimes(1);
+
+    // Microphone removed.
+    const mic = makeHarness({ levelByte: LOUD });
+    const micStop = vi.fn();
+    const h2 = mic.run({ onPiece: () => undefined, onStop: micStop });
+    await h2.start();
+    mic.tracks[0]?.end();
+    await flush();
+    expect(micStop).toHaveBeenCalledWith('microphone_lost');
+    expect(mic.tracks[0]?.stop).toHaveBeenCalled();
+    expect(mic.close).toHaveBeenCalledTimes(1);
+
+    // Allowance used up (max total time).
+    const time = makeHarness({ levelByte: LOUD });
+    const timeStop = vi.fn();
+    const pieces: AudioPiece[] = [];
+    const h3 = time.run({ onPiece: (piece) => pieces.push(piece), onStop: timeStop, maxTotalMs: 1_000 });
+    await h3.start();
+    await time.clock.advance(1_200);
+    await flush();
+    expect(timeStop).toHaveBeenCalledWith('time_up');
+    expect(time.tracks[0]?.stop).toHaveBeenCalled();
+    expect(time.close).toHaveBeenCalledTimes(1);
+    expect(pieces).toHaveLength(1);
+  });
+
+  it('stops every track and closes the AudioContext on an ordinary stop', async () => {
+    const h = makeHarness({ levelByte: LOUD });
+    const { options } = collect();
+    const recorder = h.run(options);
+    await recorder.start();
+    expect(h.contexts()).toBe(1);
+    await h.clock.advance(2_000);
+    await recorder.stop();
+    expect(h.tracks[0]?.stop).toHaveBeenCalledTimes(1);
+    expect(h.close).toHaveBeenCalledTimes(1);
+    // Stopping twice changes nothing.
+    await recorder.stop();
+    expect(h.tracks[0]?.stop).toHaveBeenCalledTimes(1);
+    expect(h.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports a refused microphone and a missing microphone without a stream', async () => {
+    const denied = makeHarness();
+    denied.deps.mediaDevices.getUserMedia = vi.fn(async () => {
+      const error = new Error('no');
+      error.name = 'NotAllowedError';
+      throw error;
+    });
+    const deniedError = vi.fn();
+    await expect(denied.run({ onPiece: () => undefined, onError: deniedError }).start()).rejects.toBeInstanceOf(
+      RecorderStartError,
+    );
+    expect(deniedError).toHaveBeenCalledWith('mic_denied');
+
+    const missing = makeHarness();
+    missing.deps.mediaDevices.getUserMedia = vi.fn(async () => {
+      const error = new Error('no');
+      error.name = 'NotFoundError';
+      throw error;
+    });
+    const missingError = vi.fn();
+    await expect(missing.run({ onPiece: () => undefined, onError: missingError }).start()).rejects.toMatchObject({
+      code: 'no_microphone',
+    });
+    expect(missingError).toHaveBeenCalledWith('no_microphone');
+  });
+});

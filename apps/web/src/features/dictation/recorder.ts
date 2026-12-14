@@ -1,0 +1,395 @@
+// Records speech in pieces that are each a complete sound file. The browser, the clock and the timers all come in as
+// parameters, so tests run without a microphone and without waiting real seconds.
+import { DICTATION_MIN_MS } from '@arzi/core/apiDictation';
+
+export const PREFERRED_MIME_TYPES = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus'] as const;
+
+/** One complete sound file. Kept in memory only, never stored or logged. */
+export interface AudioPiece {
+  bytes: Uint8Array;
+  mime: string;
+  durationMs: number;
+}
+
+export type RecorderStartFailure = 'mic_denied' | 'no_microphone' | 'unsupported' | 'failed';
+export type RecorderStopReason = 'stopped' | 'hidden' | 'microphone_lost' | 'time_up';
+
+/** Thrown by start() when recording cannot begin. */
+export class RecorderStartError extends Error {
+  readonly code: RecorderStartFailure;
+
+  constructor(code: RecorderStartFailure, message: string) {
+    super(message);
+    this.name = 'RecorderStartError';
+    this.code = code;
+  }
+}
+
+export interface BlobLike {
+  arrayBuffer(): Promise<ArrayBuffer>;
+}
+
+export interface RecorderTrack {
+  stop(): void;
+  addEventListener?(type: 'ended', listener: () => void): void;
+  removeEventListener?(type: 'ended', listener: () => void): void;
+}
+
+export interface RecorderStream {
+  getTracks(): RecorderTrack[];
+}
+
+export interface RecorderMediaRecorder {
+  ondataavailable: ((event: { data: BlobLike }) => void) | null;
+  onstop: (() => void) | null;
+  onerror: ((event: unknown) => void) | null;
+  start(): void;
+  stop(): void;
+}
+
+export interface MediaRecorderConstructor {
+  new (stream: RecorderStream, options?: { mimeType: string }): RecorderMediaRecorder;
+  isTypeSupported?(mimeType: string): boolean;
+}
+
+export interface AnalyserLike {
+  fftSize?: number;
+  getByteTimeDomainData?(data: Uint8Array): void;
+  getFloatTimeDomainData?(data: Float32Array): void;
+}
+
+export interface AudioContextLike {
+  createMediaStreamSource(stream: RecorderStream): { connect(node: unknown): void };
+  createAnalyser(): AnalyserLike;
+  close(): Promise<void> | void;
+}
+
+export interface RecorderTimers {
+  setTimeout(callback: () => void, ms: number): unknown;
+  clearTimeout(handle: unknown): void;
+}
+
+export interface RecorderDeps {
+  mediaDevices: { getUserMedia(constraints: { audio: true }): Promise<RecorderStream> };
+  MediaRecorder: MediaRecorderConstructor;
+  AudioContext: new () => AudioContextLike;
+  timers: RecorderTimers;
+  now(): number;
+  /** True while the page is hidden (or the screen is locked). */
+  isHidden?(): boolean;
+}
+
+export interface RecorderOptions {
+  onPiece(piece: AudioPiece): void;
+  /** Called once after an automatic stop has finished and every piece has been handed over. */
+  onStop?(reason: RecorderStopReason): void;
+  onError?(code: RecorderStartFailure): void;
+  minPieceMs?: number;
+  maxPieceMs?: number;
+  minDurationMs?: number;
+  maxTotalMs?: number;
+  pollMs?: number;
+  silenceThreshold?: number;
+  analyserSize?: number;
+}
+
+export interface DictationRecorder {
+  readonly mime: string | null;
+  start(): Promise<void>;
+  stop(): Promise<void>;
+}
+
+const DEFAULT_MIN_PIECE_MS = 15_000;
+const DEFAULT_MAX_PIECE_MS = 30_000;
+const DEFAULT_POLL_MS = 200;
+const DEFAULT_SILENCE = 0.01;
+const DEFAULT_ANALYSER_SIZE = 1024;
+
+const concat = (parts: readonly Uint8Array[]): Uint8Array => {
+  let length = 0;
+  for (const part of parts) length += part.length;
+  const out = new Uint8Array(length);
+  let offset = 0;
+  for (const part of parts) {
+    out.set(part, offset);
+    offset += part.length;
+  }
+  return out;
+};
+
+const classifyMicError = (error: unknown): RecorderStartFailure => {
+  const name = typeof error === 'object' && error !== null ? (error as { name?: unknown }).name : undefined;
+  if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') return 'mic_denied';
+  if (name === 'NotFoundError' || name === 'DevicesNotFoundError' || name === 'OverconstrainedError') {
+    return 'no_microphone';
+  }
+  return 'failed';
+};
+
+export const chooseMimeType = (Ctor: MediaRecorderConstructor): string | null => {
+  const supported = Ctor.isTypeSupported;
+  for (const mime of PREFERRED_MIME_TYPES) {
+    if (typeof supported !== 'function' || supported.call(Ctor, mime)) return mime;
+  }
+  return null;
+};
+
+interface Session {
+  recorder: RecorderMediaRecorder;
+  chunks: BlobLike[];
+  startedAt: number;
+  endedAt: number;
+  peak: number;
+  stopped: boolean;
+  done: Promise<void>;
+  resolveDone: () => void;
+}
+
+export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): DictationRecorder => {
+  const minPieceMs = options.minPieceMs ?? DEFAULT_MIN_PIECE_MS;
+  const maxPieceMs = options.maxPieceMs ?? DEFAULT_MAX_PIECE_MS;
+  const minDurationMs = options.minDurationMs ?? DICTATION_MIN_MS;
+  const maxTotalMs = options.maxTotalMs ?? Number.POSITIVE_INFINITY;
+  const pollMs = options.pollMs ?? DEFAULT_POLL_MS;
+  const silenceThreshold = options.silenceThreshold ?? DEFAULT_SILENCE;
+  const analyserSize = options.analyserSize ?? DEFAULT_ANALYSER_SIZE;
+
+  let mime: string | null = null;
+  let stream: RecorderStream | null = null;
+  let audioContext: AudioContextLike | null = null;
+  let analyser: AnalyserLike | null = null;
+  let active: Session | null = null;
+  let pollHandle: unknown = null;
+  let startedAt = 0;
+  let stopping: Promise<void> | null = null;
+  let finishChain: Promise<void> = Promise.resolve();
+  let trackListeners: { track: RecorderTrack; listener: () => void }[] = [];
+
+  const now = (): number => deps.now();
+
+  const sampleLevel = (bytes: Uint8Array): number => {
+    const data = analyser;
+    if (data === null) return 1;
+    if (typeof data.getByteTimeDomainData === 'function') {
+      data.getByteTimeDomainData(bytes);
+      let sum = 0;
+      for (let i = 0; i < bytes.length; i += 1) {
+        const value = ((bytes[i] ?? 128) - 128) / 128;
+        sum += value * value;
+      }
+      return Math.sqrt(sum / Math.max(1, bytes.length));
+    }
+    if (typeof data.getFloatTimeDomainData === 'function') {
+      const floats = new Float32Array(bytes.length);
+      data.getFloatTimeDomainData(floats);
+      let sum = 0;
+      for (let i = 0; i < floats.length; i += 1) {
+        const value = floats[i] ?? 0;
+        sum += value * value;
+      }
+      return Math.sqrt(sum / Math.max(1, floats.length));
+    }
+    return 1;
+  };
+
+  const releaseMedia = async (): Promise<void> => {
+    for (const entry of trackListeners) entry.track.removeEventListener?.('ended', entry.listener);
+    trackListeners = [];
+    if (stream !== null) {
+      for (const track of stream.getTracks()) {
+        try {
+          track.stop();
+        } catch {
+          // A track that has already gone is fine.
+        }
+      }
+      stream = null;
+    }
+    const context = audioContext;
+    audioContext = null;
+    analyser = null;
+    if (context !== null) {
+      try {
+        await context.close();
+      } catch {
+        // Closing an already closed context is fine.
+      }
+    }
+  };
+
+  const emitPiece = async (piece: AudioPiece): Promise<void> => {
+    if (piece.bytes.length === 0) return;
+    if (piece.durationMs < minDurationMs) return;
+    options.onPiece(piece);
+  };
+
+  const finalizeSession = (session: Session): void => {
+    finishChain = finishChain.then(async () => {
+      await session.done;
+      if (session.peak <= silenceThreshold) return;
+      try {
+        const buffers = await Promise.all(session.chunks.map((chunk) => chunk.arrayBuffer()));
+        const parts = buffers.map((buffer) => new Uint8Array(buffer));
+        const bytes = concat(parts);
+        await emitPiece({ bytes, mime: mime ?? '', durationMs: Math.max(0, Math.round(session.endedAt - session.startedAt)) });
+      } catch {
+        options.onError?.('failed');
+      }
+    });
+  };
+
+  const openSession = (): Session => {
+    if (stream === null || mime === null) throw new RecorderStartError('failed', 'Recording has not started');
+    const recorder = new deps.MediaRecorder(stream, { mimeType: mime });
+    let resolveDone: () => void = () => undefined;
+    const done = new Promise<void>((resolve) => {
+      resolveDone = resolve;
+    });
+    const session: Session = {
+      recorder,
+      chunks: [],
+      startedAt: now(),
+      endedAt: now(),
+      peak: 0,
+      stopped: false,
+      done,
+      resolveDone,
+    };
+    recorder.ondataavailable = (event) => {
+      if (event.data !== undefined && event.data !== null) session.chunks.push(event.data);
+    };
+    recorder.onerror = () => {
+      void stopInternal('stopped');
+    };
+    recorder.onstop = () => {
+      if (!session.stopped) session.endedAt = now();
+      session.resolveDone();
+    };
+    return session;
+  };
+
+  const stopSession = (session: Session): void => {
+    if (session.stopped) return;
+    session.stopped = true;
+    session.endedAt = now();
+    finalizeSession(session);
+    try {
+      session.recorder.stop();
+    } catch {
+      session.resolveDone();
+    }
+  };
+
+  /** Starts the replacement on the same stream BEFORE stopping the current one, so no sound is lost at a cut. */
+  const rotate = (): void => {
+    if (stream === null || active === null) return;
+    const previous = active;
+    const next = openSession();
+    try {
+      next.recorder.start();
+    } catch {
+      void stopInternal('stopped');
+      return;
+    }
+    active = next;
+    stopSession(previous);
+  };
+
+  const tick = (): void => {
+    if (stopping !== null || stoppedCleanly) return;
+    pollHandle = null;
+    if (active === null) return;
+    const at = now();
+    if (at - startedAt >= maxTotalMs) {
+      void stopInternal('time_up');
+      return;
+    }
+    if (deps.isHidden?.() === true) {
+      void stopInternal('hidden');
+      return;
+    }
+    const elapsed = at - active.startedAt;
+    const level = sampleLevel(new Uint8Array(analyserSize));
+    if (level > active.peak) active.peak = level;
+    if (elapsed >= maxPieceMs || (elapsed >= minPieceMs && level < silenceThreshold)) {
+      rotate();
+    }
+    if (stopping === null && !stoppedCleanly) pollHandle = deps.timers.setTimeout(tick, pollMs);
+  };
+
+  let stoppedCleanly = false;
+
+  const stopInternal = (reason: RecorderStopReason): Promise<void> => {
+    if (stopping !== null) return stopping;
+    stopping = (async () => {
+      if (pollHandle !== null) {
+        deps.timers.clearTimeout(pollHandle);
+        pollHandle = null;
+      }
+      if (active !== null) {
+        const last = active;
+        active = null;
+        stopSession(last);
+      }
+      // Wait for the recorder events, then for every piece to be built and handed over.
+      await finishChain.catch(() => undefined);
+      await releaseMedia();
+      stoppedCleanly = true;
+      // An automatic stop tells the hook it must finish the session; an explicit stop() resolves instead.
+      if (reason !== 'stopped') options.onStop?.(reason);
+    })();
+    return stopping;
+  };
+
+  const startInternal = async (): Promise<void> => {
+    const chosen = chooseMimeType(deps.MediaRecorder);
+    if (chosen === null) throw new RecorderStartError('unsupported', 'This browser cannot record in a supported format');
+    mime = chosen;
+    let media: RecorderStream;
+    try {
+      media = await deps.mediaDevices.getUserMedia({ audio: true });
+    } catch (error) {
+      const code = classifyMicError(error);
+      options.onError?.(code);
+      throw new RecorderStartError(code, code === 'mic_denied' ? 'The microphone is not allowed' : 'No microphone was found');
+    }
+    stream = media;
+    try {
+      audioContext = new deps.AudioContext();
+      const source = audioContext.createMediaStreamSource(media);
+      analyser = audioContext.createAnalyser();
+      if (analyser.fftSize !== undefined) analyser.fftSize = analyserSize;
+      source.connect(analyser);
+      for (const track of media.getTracks()) {
+        const listener = (): void => {
+          void stopInternal('microphone_lost');
+        };
+        track.addEventListener?.('ended', listener);
+        trackListeners.push({ track, listener });
+      }
+      const first = openSession();
+      first.recorder.start();
+      active = first;
+      startedAt = now();
+      pollHandle = deps.timers.setTimeout(tick, pollMs);
+    } catch (error) {
+      await releaseMedia();
+      analyser = null;
+      const code = error instanceof RecorderStartError ? error.code : 'failed';
+      options.onError?.(code);
+      throw error instanceof RecorderStartError ? error : new RecorderStartError(code, 'Recording could not start');
+    }
+  };
+
+  return {
+    get mime(): string | null {
+      return mime;
+    },
+    start: async (): Promise<void> => {
+      return startInternal();
+    },
+    stop: async (): Promise<void> => {
+      return stopInternal('stopped');
+    },
+  };
+};
