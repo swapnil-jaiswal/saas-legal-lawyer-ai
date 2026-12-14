@@ -43,7 +43,7 @@ breaks the contract (no PKCE S256, a redirect that is not the site root, an unli
 that grant. `googleOAuth.mjs` holds those answers and `googleOAuth.test.ts` checks them without a socket.
 
 The relay keeps one renewable session per sign-in in the ledger store: `POST /v1/auth/code` takes
-`{ code, codeVerifier, drive }` and answers `{ idToken, drive, renewKey, needsConsent }`; `POST /v1/auth/renew` and
+`{ code, codeVerifier, drive, browser }` and answers `{ idToken, drive, renewKey, needsConsent }`; `POST /v1/auth/renew` and
 `POST /v1/auth/signout` take `{ sub, renewKey }` with no `Authorization` header (`/renew` answers `{ idToken, drive }`
 and `/signout` answers `{ signedOut: true }`); `POST /v1/auth/disconnect` is signed in and takes `{ driveToken }`.
 The browser tests in `e2e/oneSignIn.spec.ts` fake the same shapes without a bench.

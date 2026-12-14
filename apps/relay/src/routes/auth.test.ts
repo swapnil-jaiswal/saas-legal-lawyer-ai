@@ -1480,6 +1480,8 @@ describe('handleAuth: /v1/auth/renew', () => {
       .mockImplementationOnce(() => refusedPromise)
       .mockImplementationOnce(async () => ({ ok: true, tokens: tokens({ refreshToken: ROTATED, idToken: NEW_ID_TOKEN }) }))
     const first = run(s, 'renew', { body: goodSession })
+    // The key is hashed for real, so the order of two calls is not certain: the first is at Google before the second starts.
+    await vi.waitFor(() => expect(s.oauth.refresh).toHaveBeenCalledTimes(1))
     const second = run(s, 'renew', { body: goodSession })
     const r2 = await second
     expect(r2.status).toBe(200)
