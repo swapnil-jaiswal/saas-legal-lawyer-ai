@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { SyncStatusProps } from '../contract';
-import { SyncStatus } from './SyncStatus';
+import { SyncStatus, formatSyncTime } from './SyncStatus';
 
 const renderStatus = (over: Partial<SyncStatusProps>) => {
   const props: SyncStatusProps = {
@@ -58,8 +58,8 @@ describe('SyncStatus with line', () => {
   it('says Saved to Drive with the time when idle, and keeps Sync now as a small button', async () => {
     const props = renderLine({ state: 'idle', lastSyncedAt: '2026-12-12T10:00:00.000Z' });
     const status = screen.getByRole('status');
-    expect(status).toHaveTextContent('Saved to Drive 2026-12-12 10:00 UTC');
-    expect(screen.getByText('Saved to Drive 2026-12-12 10:00 UTC')).toHaveAttribute(
+    expect(status).toHaveTextContent('Saved to Drive 12-12-2026 15:30 IST');
+    expect(screen.getByText('Saved to Drive 12-12-2026 15:30 IST')).toHaveAttribute(
       'datetime',
       '2026-12-12T10:00:00.000Z',
     );
@@ -108,5 +108,13 @@ describe('SyncStatus with line', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(props.onSyncNow).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('button', { name: 'Sync now' })).toBeEnabled();
+  });
+});
+
+describe('the time of the last save', () => {
+  it('is Indian time and turns the day at midnight in India', () => {
+    expect(formatSyncTime('2026-12-14T18:29:00.000Z')).toBe('14-12-2026 23:59 IST');
+    expect(formatSyncTime('2026-12-14T18:30:00.000Z')).toBe('15-12-2026 00:00 IST');
+    expect(formatSyncTime('2026-12-31T23:21:00.000Z')).toBe('01-01-2027 04:51 IST');
   });
 });

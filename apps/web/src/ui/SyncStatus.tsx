@@ -6,15 +6,16 @@ import { useT } from '../i18n/language';
 
 const pad = (value: number): string => String(value).padStart(2, '0');
 
-/**
- * Shown in UTC so the label reads the same wherever the browser is: a sync
- * time is a record of the last upload, not a local clock.
- */
+// India keeps one offset all year: 5 hours 30 minutes ahead of UTC.
+const INDIA_OFFSET_MS = 330 * 60_000;
+
+/** Shown in Indian time, whatever clock the computer keeps: it is the time the advocate's court and clients use. */
 export const formatSyncTime = (iso: IsoDateTime): string => {
   const at = new Date(iso);
   if (Number.isNaN(at.getTime())) return iso;
-  const date = `${at.getUTCFullYear()}-${pad(at.getUTCMonth() + 1)}-${pad(at.getUTCDate())}`;
-  return `${date} ${pad(at.getUTCHours())}:${pad(at.getUTCMinutes())} UTC`;
+  const india = new Date(at.getTime() + INDIA_OFFSET_MS);
+  const date = `${pad(india.getUTCDate())}-${pad(india.getUTCMonth() + 1)}-${india.getUTCFullYear()}`;
+  return `${date} ${pad(india.getUTCHours())}:${pad(india.getUTCMinutes())} IST`;
 };
 
 export const SyncStatus: FC<SyncStatusProps & SyncLineProps & { pending?: boolean }> = ({
