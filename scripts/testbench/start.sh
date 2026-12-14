@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Starts the whole bench on PORTBASE..PORTBASE+2:
 #
-#   PORTBASE      the stand-in services (Anthropic's Messages API and Indian Kanoon's four lookups)
-#   PORTBASE + 1  the relay (wrangler dev --local: the real router, routes and ledger)
+#   PORTBASE      the stand-in services (Anthropic's Messages API, Indian Kanoon's four lookups, and Google's
+#                 sign-in: the authorization page, the token address and the revoke address)
+#   PORTBASE + 1  the relay (wrangler dev --local: the real router, routes, grants and ledger)
 #   PORTBASE + 2  the site (built for this bench alone, served from the bench's own folder)
 #
 # It waits until all three answer, prints the site's address, and stops everything when it is stopped (Ctrl-C, a
@@ -98,15 +99,25 @@ if command -v flock >/dev/null 2>&1; then
 fi
 echo "  site built"
 
+# Made-up secrets for this run only: the Google client secret the relay and the stand-in both know, and a grant
+# key of 32 random bytes in base64. They are made here, never written to a file and never printed.
+GOOGLE_CLIENT_ID="bench-client.apps.example"
+GOOGLE_CLIENT_SECRET="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(24).toString("base64url"))')"
+GRANT_KEY="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("base64"))')"
+
 echo "starting the three servers"
-start_bg upstream node "$REPO/scripts/testbench/upstream.mjs" --port "$UP_PORT"
+start_bg upstream node "$REPO/scripts/testbench/upstream.mjs" --port "$UP_PORT" \
+  --client-id "$GOOGLE_CLIENT_ID" --client-secret "$GOOGLE_CLIENT_SECRET"
 
 start_bg relay env CI=1 WRANGLER_SEND_METRICS=false npx wrangler dev \
   --local --config "$REPO/scripts/testbench/wrangler.toml" \
   --ip 127.0.0.1 --port "$RELAY_PORT" --inspector-port "$INSPECT_PORT" \
   --persist-to "$RUN_DIR/wrangler" \
   --var "UPSTREAM_URL:http://127.0.0.1:$UP_PORT" \
-  --var "ALLOWED_ORIGINS:$SITE_URL,http://localhost:$SITE_PORT"
+  --var "ALLOWED_ORIGINS:$SITE_URL,http://localhost:$SITE_PORT" \
+  --var "GOOGLE_CLIENT_ID:$GOOGLE_CLIENT_ID" \
+  --var "GOOGLE_CLIENT_SECRET:$GOOGLE_CLIENT_SECRET" \
+  --var "GRANT_KEY:$GRANT_KEY"
 
 start_bg site node "$REPO/scripts/testbench/site.mjs" --port "$SITE_PORT" --root "$RUN_DIR/site"
 
