@@ -290,6 +290,25 @@ describe('one sign-in at the sign-in screen', () => {
     expect(signInSpy.latest?.onRetry).toBeUndefined();
     expect(screen.queryByRole('button', { name: 'Continue with Google' })).not.toBeInTheDocument();
   });
+
+  it('gives the screen no one sign-in props when mode() is button, so Google older button is drawn', async () => {
+    const one = fakeOneSignIn({ mode: 'button' });
+    renderApp({ auth: one.auth });
+    await screen.findByText('status:signed_out');
+    expect(signInSpy.latest?.oneSignIn).toBeUndefined();
+    expect(signInSpy.latest?.renderGoogleButton).toBe(one.auth.renderButton);
+    expect(screen.queryByRole('button', { name: 'Continue with Google' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save on this device only' })).not.toBeInTheDocument();
+  });
+
+  it('shows the not-approved screen with Use another Google account when there is no session and notice is not_allowed', async () => {
+    const one = fakeOneSignIn({ mode: 'redirect', notice: 'not_allowed' });
+    renderApp({ auth: one.auth });
+    await screen.findByText('status:not_allowed');
+    expect(screen.getByText('This account is not on the approved list')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Use another Google account' }));
+    expect(one.auth.begin).toHaveBeenCalledWith({ drive: true, choose: true });
+  });
 });
 
 describe('the online event while the sign-in service is unreachable', () => {

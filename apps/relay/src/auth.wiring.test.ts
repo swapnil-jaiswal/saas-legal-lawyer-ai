@@ -8,7 +8,7 @@ import type { AuthCodeAnswer, AuthConfigResponse, AuthRenewAnswer } from '@arzi/
 import type { Limits, UsageRecord } from '@arzi/core/types'
 import type { Env } from './env'
 import type { AllowList, RouterDeps, UsageLedger, VerifyGoogleIdToken } from './signatures'
-import type { GoogleTokenResult, GoogleTokens, Grant, GrantCipher, RenewableSession, SealedGrant } from './signaturesAuth'
+import type { GoogleTokenResult, GoogleTokens, Grant, GrantCipher, RenewableSession, RevokeResult, SealedGrant } from './signaturesAuth'
 
 const factories = vi.hoisted(() => ({
   createGoogleOAuth: vi.fn(),
@@ -72,7 +72,7 @@ const makeOAuth = () => ({
     ({ ok: true, tokens: tokens() })),
   refresh: vi.fn(async (_refreshToken: string): Promise<GoogleTokenResult> =>
     ({ ok: true, tokens: tokens({ refreshToken: null, idToken: TOKEN }) })),
-  revoke: vi.fn(async (_token: string): Promise<boolean> => true),
+  revoke: vi.fn(async (_token: string): Promise<RevokeResult> => 'withdrawn'),
 })
 
 const makeCipher = () => ({
@@ -529,7 +529,7 @@ describe('one sign-in wiring: renew, signout and disconnect through the router',
   })
 
   it('disconnect when Google cannot be reached is 503 upstream_unavailable and the grant stays', async () => {
-    w.oauth.revoke.mockResolvedValueOnce(false)
+    w.oauth.revoke.mockResolvedValueOnce('unknown')
     const res = await handleRequest(req('/v1/auth/disconnect', { method: 'POST', token: TOKEN, body: { driveToken: null } }),
       w.env, w.deps)
     expect(res.status).toBe(503)

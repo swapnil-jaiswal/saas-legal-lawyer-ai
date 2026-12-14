@@ -8,7 +8,7 @@ import type { Limits, UsageRecord } from '@arzi/core/types'
 import type { Env } from '../env'
 import type { AllowList, AuthorizeResult, VerifyGoogleIdToken, VerifyResult } from '../signatures'
 import type { AuthOperation, AuthRouteDeps, GoogleOAuth, GoogleTokenResult, GoogleTokens, Grant, GrantCipher,
-  GrantStore, RenewableSession, SealedGrant } from '../signaturesAuth'
+  GrantStore, RenewableSession, RevokeResult, SealedGrant } from '../signaturesAuth'
 import { handleAuth } from './auth'
 
 const BASE = 'https://relay.example'
@@ -96,7 +96,7 @@ const grant = (p: Partial<Grant> = {}): Grant => ({
 interface SetupOptions {
   exchange?: (o: { code: string; codeVerifier: string; redirectUri: string }) => Promise<GoogleTokenResult>
   refresh?: (refreshToken: string) => Promise<GoogleTokenResult>
-  revoke?: (token: string) => Promise<boolean>
+  revoke?: (token: string) => Promise<RevokeResult>
   verify?: (token: string | null, deps: { clientId: string; nowMs(): number; fetchJwks(): Promise<unknown[]> }) => Promise<VerifyResult>
   isAllowed?: (email: string, sub: string) => Promise<boolean>
   authorize?: (req: Request, env: Env, deps: unknown) => Promise<AuthorizeResult>
@@ -112,7 +112,7 @@ function setup(o: SetupOptions = {}) {
     exchangeCode: vi.fn(o.exchange ?? (async (): Promise<GoogleTokenResult> => ({ ok: true, tokens: tokens() }))),
     refresh: vi.fn(o.refresh ?? (async (): Promise<GoogleTokenResult> =>
       ({ ok: true, tokens: tokens({ refreshToken: ROTATED, idToken: NEW_ID_TOKEN, accessToken: NEW_ACCESS }) }))),
-    revoke: vi.fn(o.revoke ?? (async (_token: string): Promise<boolean> => true)),
+    revoke: vi.fn(o.revoke ?? (async (_token: string): Promise<RevokeResult> => 'withdrawn')),
   }
   const verify = vi.fn(o.verify ?? (async (token: string | null): Promise<VerifyResult> =>
     token === null ? { ok: false, reason: 'missing' } : { ok: true, identity: { email: EMAIL, sub: SUB } }))
@@ -619,8 +619,8 @@ describe('handleAuth: /v1/auth/code Google exchange and identity', () => {
   })
 
   it('not approved is 403 not_allowed: new tokens withdrawn, stored grant and sessions deleted through waitUntil, nothing returned', async () => {
-    let finishRevoke: (value: boolean) => void = () => undefined
-    const revoke = vi.fn(() => new Promise<boolean>((resolve) => {
+    let finishRevoke: (value: RevokeResult) => void = () => undefined
+    const revoke = vi.fn(() => new Promise<RevokeResult>((resolve) => {
       finishRevoke = resolve
     }))
     const s = setup({
@@ -644,7 +644,7 @@ describe('handleAuth: /v1/auth/code Google exchange and identity', () => {
     expect(work).toBeInstanceOf(Promise)
     // The deletions wait for the revoke and are part of the same registered work.
     expect(s.grants.remove).not.toHaveBeenCalled()
-    finishRevoke(true)
+    finishRevoke('withdrawn')
     await work
     expect(s.grants.remove).toHaveBeenCalledWith(SUB, null)
     expect(s.grants.removeSession).toHaveBeenCalledWith(SUB, null)
@@ -652,7 +652,7 @@ describe('handleAuth: /v1/auth/code Google exchange and identity', () => {
 
   it('withdraws the access token when Google sent no refresh token, and a late revoke failure is swallowed', async () => {
     let rejectRevoke: (error: Error) => void = () => undefined
-    const revoke = vi.fn(() => new Promise<boolean>((_resolve, reject) => {
+    const revoke = vi.fn(() => new Promise<RevokeResult>((_resolve, reject) => {
       rejectRevoke = reject
     }))
     const s = setup({
@@ -849,6 +849,51 @@ describe('handleAuth: /v1/auth/code stored grant and session', () => {
     expect(r3.status).toBe(200)
     expect(r3.json.renewKey).toBeNull()
     expect(r3.json.needsConsent).toBe(true)
+  })
+
+  it('chose Drive, Google granted Drive without a refresh token and the stored grant lacks Drive: needsConsent true beside a renewal key', async () => {
+    const oldGrant = sealed({ id: 'old-device-1' })
+    const s = setup({
+      exchange: async () => ({ ok: true, tokens: tokens({ refreshToken: null, scopes: [...IDENTITY_SCOPES, DRIVE_SCOPE] }) }),
+      stored: { [SUB]: oldGrant },
+      open: async () => grant({ scopes: [...IDENTITY_SCOPES] }),
+    })
+    const r = await run(s, 'code', { body: goodCode })
+    expect(r.status).toBe(200)
+    const answer = r.json as unknown as AuthCodeAnswer
+    expect(answer.needsConsent).toBe(true)
+    expect(answer.renewKey).toMatch(/^[A-Za-z0-9_-]{43}$/)
+    expect(answer.drive).toEqual({ state: 'granted', accessToken: ACCESS, expiresInSeconds: 3600 })
+    expect(s.grants.put).not.toHaveBeenCalled()
+    expect(s.cipher.seal).not.toHaveBeenCalled()
+    expect(s.grants.addSession).toHaveBeenCalledTimes(1)
+    expect(s.stored.get(SUB)).toEqual(oldGrant)
+  })
+
+  it('no refresh token: needsConsent is false when Google did not grant Drive even if the stored grant lacks it', async () => {
+    const s = setup({
+      exchange: async () => ({ ok: true, tokens: tokens({ refreshToken: null, scopes: [...IDENTITY_SCOPES] }) }),
+      stored: { [SUB]: sealed({ id: 'old-device-2' }) },
+      open: async () => grant({ scopes: [...IDENTITY_SCOPES] }),
+    })
+    const r = await run(s, 'code', { body: goodCode })
+    expect(r.status).toBe(200)
+    expect(r.json.needsConsent).toBe(false)
+    expect(r.json.renewKey).toMatch(/^[A-Za-z0-9_-]{43}$/)
+    expect(r.json.drive).toEqual({ state: 'off' })
+  })
+
+  it('no refresh token: needsConsent is false when the session chose device only even if Google granted Drive and the stored grant lacks it', async () => {
+    const s = setup({
+      exchange: async () => ({ ok: true, tokens: tokens({ refreshToken: null, scopes: [...IDENTITY_SCOPES, DRIVE_SCOPE] }) }),
+      stored: { [SUB]: sealed({ id: 'old-device-3' }) },
+      open: async () => grant({ scopes: [...IDENTITY_SCOPES] }),
+    })
+    const r = await run(s, 'code', { body: { ...goodCode, drive: false } })
+    expect(r.status).toBe(200)
+    expect(r.json.needsConsent).toBe(false)
+    expect(r.json.renewKey).toMatch(/^[A-Za-z0-9_-]{43}$/)
+    expect(r.json.drive).toEqual({ state: 'off' })
   })
 
   it.each([
@@ -1220,17 +1265,21 @@ describe('handleAuth: /v1/auth/renew', () => {
     }
   })
 
-  it('a rotated token that cannot be stored is 503 upstream_unavailable and removes nothing', async () => {
+  it('a rotated token that cannot be stored still answers 200 with the tokens in hand and removes nothing', async () => {
     for (const step of ['seal', 'put'] as const) {
       const s = setup(valid)
       if (step === 'seal') s.cipher.seal.mockRejectedValueOnce(new Error(GOOGLE_DETAIL))
       if (step === 'put') s.grants.put.mockRejectedValueOnce(new Error(GOOGLE_DETAIL))
       const r = await run(s, 'renew', { body: goodSession })
-      expect(r.status).toBe(503)
-      expect(errorOf(r)?.code).toBe('upstream_unavailable')
+      expect(r.status).toBe(200)
+      expect(r.json).toEqual({
+        idToken: NEW_ID_TOKEN,
+        drive: { state: 'granted', accessToken: NEW_ACCESS, expiresInSeconds: 3600 },
+      } satisfies AuthRenewAnswer)
       expect(r.text).not.toContain(GOOGLE_DETAIL)
       expect(s.grants.remove).not.toHaveBeenCalled()
       expect(s.grants.removeSession).not.toHaveBeenCalled()
+      if (step === 'seal') expect(s.grants.put).not.toHaveBeenCalled()
     }
   })
 
@@ -1347,7 +1396,7 @@ describe('handleAuth: /v1/auth/disconnect', () => {
     const s = setup({ stored: { [SUB]: storedGrant } })
     s.oauth.revoke.mockImplementation(async () => {
       order.push('revoke')
-      return true
+      return 'withdrawn'
     })
     s.grants.remove.mockImplementation(async (account, id) => {
       order.push('remove')
@@ -1413,8 +1462,8 @@ describe('handleAuth: /v1/auth/disconnect', () => {
 
   it('when Google cannot be reached the answer is 503 and nothing is deleted', async () => {
     for (const revoke of [
-      async (): Promise<boolean> => false,
-      async (): Promise<boolean> => {
+      async (): Promise<RevokeResult> => 'unknown',
+      async (): Promise<RevokeResult> => {
         throw new Error(GOOGLE_DETAIL)
       },
     ]) {
@@ -1429,26 +1478,57 @@ describe('handleAuth: /v1/auth/disconnect', () => {
     }
   })
 
-  it.each([
-    ['grants.get', 'get'],
-    ['grants.remove', 'remove'],
-    ['grants.removeSession', 'removeSession'],
-  ] as const)('storage failure at %s is 503 upstream_unavailable', async (_label, step) => {
+  it('storage failure at grants.get is 503 upstream_unavailable and calls no Google', async () => {
     const s = setup({ stored: { [SUB]: storedGrant } })
-    if (step === 'get') s.grants.get.mockRejectedValueOnce(new Error(GOOGLE_DETAIL))
-    if (step === 'remove') s.grants.remove.mockRejectedValueOnce(new Error(GOOGLE_DETAIL))
-    if (step === 'removeSession') s.grants.removeSession.mockRejectedValueOnce(new Error(GOOGLE_DETAIL))
+    s.grants.get.mockRejectedValueOnce(new Error(GOOGLE_DETAIL))
     const r = await run(s, 'disconnect', { token: ID_TOKEN, body: { driveToken: null } })
     expect(r.status).toBe(503)
     expect(errorOf(r)?.code).toBe('upstream_unavailable')
     expect(r.text).not.toContain(GOOGLE_DETAIL)
-    if (step === 'get') expect(s.oauth.revoke).not.toHaveBeenCalled()
+    expect(s.oauth.revoke).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['grants.remove', 'remove'],
+    ['grants.removeSession', 'removeSession'],
+  ] as const)('storage failure at %s after Google confirmed is still 200 disconnected true', async (_label, step) => {
+    const s = setup({ stored: { [SUB]: storedGrant } })
+    if (step === 'remove') s.grants.remove.mockRejectedValueOnce(new Error(GOOGLE_DETAIL))
+    if (step === 'removeSession') s.grants.removeSession.mockRejectedValueOnce(new Error(GOOGLE_DETAIL))
+    const r = await run(s, 'disconnect', { token: ID_TOKEN, body: { driveToken: null } })
+    expect(r.status).toBe(200)
+    expect(r.json).toEqual({ disconnected: true } satisfies AuthDisconnectResponse)
+    expect(r.text).not.toContain(GOOGLE_DETAIL)
+    expect(s.oauth.revoke).toHaveBeenCalledWith(REFRESH)
+  })
+
+  it('Google saying the stored refresh token no longer exists confirms the disconnect: 200 true, stored value and sessions removed', async () => {
+    const s = setup({ stored: { [SUB]: storedGrant }, sessions: { [SUB]: [session()] }, revoke: async () => 'gone' })
+    const r = await run(s, 'disconnect', { token: ID_TOKEN, body: { driveToken: null } })
+    expect(r.status).toBe(200)
+    expect(r.json).toEqual({ disconnected: true })
+    expect(s.oauth.revoke).toHaveBeenCalledWith(REFRESH)
+    expect(s.grants.remove).toHaveBeenCalledWith(SUB, storedGrant.id)
+    expect(s.grants.removeSession).toHaveBeenCalledWith(SUB, null)
+    expect(s.stored.has(SUB)).toBe(false)
+    expect(s.sessionStore.has(SUB)).toBe(false)
+  })
+
+  it('Google saying the body driveToken no longer exists is 200 disconnected false and removes no session', async () => {
+    const s = setup({ sessions: { [SUB]: [session()] }, revoke: async () => 'gone' })
+    const r = await run(s, 'disconnect', { token: ID_TOKEN, body: { driveToken: 'fake-drive-token' } })
+    expect(r.status).toBe(200)
+    expect(r.json).toEqual({ disconnected: false })
+    expect(s.oauth.revoke).toHaveBeenCalledWith('fake-drive-token')
+    expect(s.grants.remove).not.toHaveBeenCalled()
+    expect(s.grants.removeSession).not.toHaveBeenCalled()
+    expect(s.sessionStore.get(SUB)?.has(HASH_A)).toBe(true)
   })
 
   it('no logging and no secret in an error answer', async () => {
     const spies = spiesOnConsole()
     try {
-      const s = setup({ stored: { [SUB]: storedGrant }, revoke: async () => false })
+      const s = setup({ stored: { [SUB]: storedGrant }, revoke: async () => 'unknown' })
       const r = await run(s, 'disconnect', { token: ID_TOKEN, body: { driveToken: 'fake-drive-token' } })
       expect(r.status).toBe(503)
       for (const secret of [...SECRETS, 'fake-drive-token']) expect(r.text).not.toContain(secret)

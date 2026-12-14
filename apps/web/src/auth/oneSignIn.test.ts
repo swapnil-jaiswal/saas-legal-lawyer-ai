@@ -404,6 +404,25 @@ describe('oneSignIn: init and the order of work', () => {
     expect(h.one.current()?.sub).toBe('sub-0001');
   });
 
+  it('does not send a captured code older than 10 minutes: the retry load goes on as one without a return', async () => {
+    const h = makeHarness({
+      finish: codeReturn(),
+      initialStorage: { 'arzi.signin': JSON.stringify({ sub: 'sub-0001', drive: true }) },
+    });
+    h.client.oneSignIn.mockResolvedValueOnce(null).mockResolvedValueOnce(true);
+    h.client.code.mockResolvedValue(h.codeAnswer());
+    await expect(h.one.init('client-1')).rejects.toThrow();
+    h.setNow(h.now() + 10 * MIN + 1);
+    const p = h.one.init('client-1');
+    await h.flush();
+    expect(h.client.code).not.toHaveBeenCalled();
+    expect(h.redirect.start).toHaveBeenCalledTimes(1);
+    expect(h.redirect.start).toHaveBeenCalledWith({ drive: true, kind: 'silent', accountHint: 'sub-0001' });
+    expect(await pending(p)).toBe(true);
+    expect(h.one.current()).toBeNull();
+    expect(h.one.notice()).toBeNull();
+  });
+
   it('treats a thrown config call like an unanswered one', async () => {
     const h = makeHarness();
     h.client.oneSignIn.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(true);
@@ -755,11 +774,14 @@ describe('oneSignIn: needsConsent and consent redirects', () => {
     expect(h.one.current()?.sub).toBe('sub-0001');
   });
 
-  it('does not redirect after a choose request either', async () => {
+  it('starts one consent redirect after a choose request too, and stays pending', async () => {
     const h = makeHarness({ finish: codeReturn({ asked: 'choose' }) });
     h.client.code.mockResolvedValue(h.codeAnswer({ needsConsent: true, renewKey: null }));
-    await h.one.init('client-1');
-    expect(h.redirect.start).not.toHaveBeenCalled();
+    const p = h.one.init('client-1');
+    await h.flush();
+    expect(h.redirect.start).toHaveBeenCalledTimes(1);
+    expect(h.redirect.start).toHaveBeenCalledWith({ drive: true, kind: 'consent', accountHint: 'sub-0001' });
+    expect(await pending(p)).toBe(true);
     expect(h.one.current()?.sub).toBe('sub-0001');
   });
 
@@ -1464,27 +1486,34 @@ describe('oneSignIn: disconnectDrive', () => {
     expect(h.one.current()?.sub).toBe('sub-0001');
   });
 
-  it('returns false and keeps the grant when the relay did not confirm', async () => {
+  it('returns false only for the relay own disconnected:false and keeps the grant', async () => {
     const h = await signedInHarness();
     h.client.disconnect.mockResolvedValue({ ok: true, data: false });
     await expect(h.one.disconnectDrive()).resolves.toBe(false);
     expect(h.one.driveGranted()).toBe(true);
     expect(h.storageMap.get('arzi.signin')).toBe(JSON.stringify({ sub: 'sub-0001', drive: true }));
+  });
 
+  it('rejects with the fixed words and keeps the grant when the relay did not answer or refused', async () => {
+    const h = await signedInHarness();
     h.client.disconnect.mockResolvedValue({ ok: false, reason: 'unavailable' });
-    await expect(h.one.disconnectDrive()).resolves.toBe(false);
+    await expect(h.one.disconnectDrive()).rejects.toThrow('Google Drive could not be disconnected');
     expect(h.one.driveGranted()).toBe(true);
     expect(h.storageMap.get('arzi.signin')).toBe(JSON.stringify({ sub: 'sub-0001', drive: true }));
 
+    h.client.disconnect.mockResolvedValue({ ok: false, reason: 'refused' });
+    await expect(h.one.disconnectDrive()).rejects.toThrow('Google Drive could not be disconnected');
+    expect(h.one.driveGranted()).toBe(true);
+
     h.client.disconnect.mockRejectedValue(new Error('network'));
-    await expect(h.one.disconnectDrive()).resolves.toBe(false);
+    await expect(h.one.disconnectDrive()).rejects.toThrow('Google Drive could not be disconnected');
     expect(h.one.driveGranted()).toBe(true);
   });
 
-  it('returns false when signed out, ended or in button mode, with no relay call', async () => {
+  it('rejects when signed out or ended with no renewal key, and is false in button mode, with no relay call', async () => {
     const signedOut = makeHarness();
     await signedOut.one.init('client-1');
-    await expect(signedOut.one.disconnectDrive()).resolves.toBe(false);
+    await expect(signedOut.one.disconnectDrive()).rejects.toThrow('Google Drive could not be disconnected');
     expect(signedOut.client.disconnect).not.toHaveBeenCalled();
 
     const button = makeHarness({ oneSignIn: async () => false });
@@ -1494,7 +1523,26 @@ describe('oneSignIn: disconnectDrive', () => {
 
     const ended = await signedInHarness({}, { renewKey: null, needsConsent: false });
     ended.setNow(ended.now() + HOUR);
-    await expect(ended.one.disconnectDrive()).resolves.toBe(false);
+    await expect(ended.one.disconnectDrive()).rejects.toThrow('Google Drive could not be disconnected');
     expect(ended.client.disconnect).not.toHaveBeenCalled();
+    expect(ended.client.renew).not.toHaveBeenCalled();
+  });
+
+  it('renews an ended token first and then asks with the new ID token and Drive token', async () => {
+    const h = makeHarness({ finish: codeReturn() });
+    h.client.code.mockResolvedValue(h.codeAnswer({ idToken: h.token({ expOffsetSeconds: 60 }) }));
+    await h.one.init('client-1');
+    const oldToken = h.one.current()?.idToken;
+    h.setNow(h.now() + 2 * MIN);
+    const renewedToken = h.token({ expOffsetSeconds: 3600 });
+    h.client.renew.mockResolvedValue(h.renewAnswer({ idToken: renewedToken }));
+    h.client.disconnect.mockResolvedValue({ ok: true, data: true });
+
+    await expect(h.one.disconnectDrive()).resolves.toBe(true);
+    expect(h.client.renew).toHaveBeenCalledTimes(1);
+    expect(h.client.renew).toHaveBeenCalledWith({ sub: 'sub-0001', renewKey: RENEW_KEY });
+    expect(renewedToken).not.toBe(oldToken);
+    expect(h.client.disconnect).toHaveBeenCalledWith(renewedToken, 'fake-drive-2');
+    expect(h.one.current()?.idToken).toBe(renewedToken);
   });
 });

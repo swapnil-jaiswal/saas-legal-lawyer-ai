@@ -294,12 +294,12 @@ describe('timeouts', () => {
     expect(await p).toEqual({ ok: false, reason: 'unavailable' })
   })
 
-  it('a revoke that times out is false', async () => {
+  it('a revoke that times out is unknown', async () => {
     vi.useFakeTimers()
     const { api } = setup(hanging(), 100)
     const p = api.revoke(REFRESH)
     await vi.advanceTimersByTimeAsync(100)
-    expect(await p).toBe(false)
+    expect(await p).toBe('unknown')
   })
 
   it('two calls at once get separate timers and signals', async () => {
@@ -324,17 +324,17 @@ describe('timeouts', () => {
 })
 
 describe('revoke', () => {
-  it('200 is true', async () => {
+  it('200 is withdrawn', async () => {
     for (const handler of [async () => new Response('', { status: 200 }), json(200, { note: LEAK })]) {
-      expect(await setup(handler).api.revoke(REFRESH)).toBe(true)
+      expect(await setup(handler).api.revoke(REFRESH)).toBe('withdrawn')
     }
   })
 
-  it('HTTP 400 with error invalid_token is true', async () => {
-    expect(await setup(json(400, { error: 'invalid_token', error_description: LEAK })).api.revoke(REFRESH)).toBe(true)
+  it('HTTP 400 with error invalid_token is gone', async () => {
+    expect(await setup(json(400, { error: 'invalid_token', error_description: LEAK })).api.revoke(REFRESH)).toBe('gone')
   })
 
-  it('HTTP 400 with any other error or unreadable body is false', async () => {
+  it('HTTP 400 with any other error or unreadable body is unknown', async () => {
     for (const handler of [
       json(400, { error: 'invalid_grant' }),
       json(400, { error: 'INVALID_TOKEN' }),
@@ -342,24 +342,24 @@ describe('revoke', () => {
       json(400, 'invalid_token'),
       async () => new Response(LEAK, { status: 400 }),
     ] as Handler[]) {
-      expect(await setup(handler).api.revoke(REFRESH)).toBe(false)
+      expect(await setup(handler).api.revoke(REFRESH)).toBe('unknown')
     }
   })
 
-  it('any other status is false', async () => {
+  it('any other status is unknown', async () => {
     for (const status of [201, 204, 401, 403, 404, 429, 500, 503]) {
-      expect(await setup(json(status, { error: 'invalid_token' })).api.revoke(REFRESH)).toBe(false)
+      expect(await setup(json(status, { error: 'invalid_token' })).api.revoke(REFRESH)).toBe('unknown')
     }
   })
 
-  it('never throws: a thrown fetch, a throwing body read and a broken reply all give false', async () => {
+  it('never throws: a thrown fetch, a throwing body read and a broken reply all give unknown', async () => {
     for (const handler of [
       async () => { throw new TypeError(LEAK + ' ' + CLIENT_SECRET) },
       async () => ({ status: 200, text: async () => { throw new Error(LEAK) } } as unknown as Response),
       async () => ({ status: 400, text: async () => { throw new Error(LEAK) } } as unknown as Response),
       json(400, { error: 'other' }),
     ] as Handler[]) {
-      expect(await setup(handler).api.revoke(REFRESH)).toBe(false)
+      expect(await setup(handler).api.revoke(REFRESH)).toBe('unknown')
     }
   })
 })

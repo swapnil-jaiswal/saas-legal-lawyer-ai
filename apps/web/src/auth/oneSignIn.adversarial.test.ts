@@ -1084,16 +1084,23 @@ describe('redirects by themselves: one per load at most, init pending while leav
     expect(last.osi.current()?.sub).toBe(SUB);
   });
 
-  it('needsConsent after an account-list (choose) request starts no redirect by itself', async () => {
+  it('needsConsent after an account-list (choose) request leaves once for consent, init pending', async () => {
     const w = newWorld();
     const tab = newTab();
     const { to } = await pressButton(w, tab, { drive: true, choose: true });
     w.relay.next(AUTH_CODE_PATH, () => json(200, world().relay.codeAnswer({ renewKey: null, needsConsent: true })));
     const back = load(w, tab, returnUrl(to));
     await startInit(back);
-    expect(back.goes).toHaveLength(0);
-    expect(back.initState).toBe('resolved');
+    expect(back.goes).toHaveLength(1);
+    const p = back.goes[0]?.searchParams;
+    expect(p?.get('prompt')).toBe('consent');
+    expect(p?.get('login_hint')).toBe(SUB);
+    expect(back.initState).toBe('pending');
     expect(back.osi.current()?.sub).toBe(SUB);
+    await advance(w, 2 * HOUR);
+    await wake(back);
+    expect(back.goes).toHaveLength(1);
+    expect(w.relay.count(AUTH_CODE_PATH)).toBe(1);
   });
 
   it('only a clear oneSignIn false chooses the older button; every call then goes to it', async () => {
@@ -1784,6 +1791,143 @@ describe('sign-out', () => {
   });
 });
 
+describe('another tab signs out or in as someone else', () => {
+  for (const [name, value] of [
+    ['choose', { choose: true }],
+    ['another account', { sub: OTHER_SUB, drive: true }],
+  ] as [string, unknown][]) {
+    it(`wake signs this tab out when arzi.signin now holds ${name}: own key to /signout, listeners hear null, storage untouched`, async () => {
+      const w = newWorld();
+      const { page } = await signIn(w);
+      const key = issuedKeys(w)[0];
+      const raw = JSON.stringify(value);
+      w.local.map.set(SIGNIN_KEY, raw);
+      const seenAt = page.seen.length;
+      sleep(w, 10 * HOUR); // the token has ended: no renewal may run
+      await wake(page);
+      expect(w.relay.count(AUTH_RENEW_PATH)).toBe(0);
+      expect(page.osi.current()).toBeNull();
+      expect(page.osi.driveGranted()).toBe(false);
+      expect(page.seen.slice(seenAt)).toEqual([null]);
+      const calls = w.relay.calls.filter((c) => c.path === AUTH_SIGN_OUT_PATH);
+      expect(calls).toHaveLength(1);
+      expect(calls[0] ? bodyOf(calls[0]) : null).toEqual({ sub: SUB, renewKey: key });
+      expect(w.local.map.get(SIGNIN_KEY)).toBe(raw);
+      expectAnnounced(page);
+      await advance(w, 2 * HOUR);
+      await wake(page);
+      expect(w.relay.count(AUTH_RENEW_PATH)).toBe(0);
+      expect(w.relay.count(AUTH_SIGN_OUT_PATH)).toBe(1);
+      expect(page.goes).toHaveLength(0);
+    });
+  }
+
+  it('a renewal answer that arrives after another tab signed out signs this tab out too and is dropped', async () => {
+    const w = newWorld();
+    const { page } = await signIn(w);
+    const key = issuedKeys(w)[0];
+    const gate = deferred<Response>();
+    w.relay.next(AUTH_RENEW_PATH, () => gate.promise);
+    await advance(w, 55 * MIN);
+    expect(w.relay.count(AUTH_RENEW_PATH)).toBe(1);
+    const raw = JSON.stringify({ choose: true });
+    w.local.map.set(SIGNIN_KEY, raw);
+    const seenAt = page.seen.length;
+    gate.resolve(json(200, w.relay.renewAnswer()));
+    await flush();
+    expect(page.osi.current()).toBeNull();
+    expect(page.osi.driveGranted()).toBe(false);
+    expect(page.seen.slice(seenAt)).toEqual([null]);
+    const calls = w.relay.calls.filter((c) => c.path === AUTH_SIGN_OUT_PATH);
+    expect(calls).toHaveLength(1);
+    expect(calls[0] ? bodyOf(calls[0]) : null).toEqual({ sub: SUB, renewKey: key });
+    expect(w.local.map.get(SIGNIN_KEY)).toBe(raw);
+    expectAnnounced(page);
+    await advance(w, 2 * HOUR);
+    await wake(page);
+    expect(w.relay.count(AUTH_RENEW_PATH)).toBe(1);
+    expect(page.goes).toHaveLength(0);
+  });
+
+  it('a storage that throws or keeps nothing never signs this tab out on a wake', async () => {
+    const keeping = newWorld();
+    keeping.local.keepsNothing = true;
+    const a = await signIn(keeping);
+    expect(a.page.osi.current()?.sub).toBe(SUB);
+    keeping.local.map.set(SIGNIN_KEY, JSON.stringify({ choose: true }));
+    await wake(a.page);
+    expect(a.page.osi.current()?.sub).toBe(SUB);
+    expect(keeping.relay.count(AUTH_SIGN_OUT_PATH)).toBe(0);
+
+    const throwing = newWorld();
+    const b = await signIn(throwing);
+    throwing.local.map.set(SIGNIN_KEY, JSON.stringify({ choose: true }));
+    throwing.local.failGet = true;
+    await wake(b.page);
+    expect(b.page.osi.current()?.sub).toBe(SUB);
+    expect(throwing.relay.count(AUTH_SIGN_OUT_PATH)).toBe(0);
+  });
+});
+
+describe('current() with an ended token', () => {
+  it('starts one renewal when the token has ended, a key is held and the browser is online', async () => {
+    const w = newWorld();
+    const { page } = await signIn(w);
+    const first = page.osi.current();
+    sleep(w, 3 * HOUR);
+    expect(w.relay.count(AUTH_RENEW_PATH)).toBe(0);
+    const gate = deferred<Response>();
+    w.relay.next(AUTH_RENEW_PATH, () => gate.promise);
+    expect(page.osi.current()).toEqual(first);
+    expect(w.relay.count(AUTH_RENEW_PATH)).toBe(1);
+    expect(page.osi.current()).toEqual(first);
+    expect(w.relay.count(AUTH_RENEW_PATH)).toBe(1);
+    await flush();
+    gate.resolve(json(200, w.relay.renewAnswer()));
+    await flush();
+    expect(page.osi.current()?.expiresAtMs).toBeGreaterThan(w.now);
+    expect(w.relay.count(AUTH_RENEW_PATH)).toBe(1);
+    expect(page.osi.needsSignIn()).toBe(false);
+    expect(page.goes).toHaveLength(0);
+    expect(page.seen.at(-1)).toEqual(page.osi.current());
+  });
+
+  it('starts none when offline, without a key, after a failed renewal, or before the token ends', async () => {
+    const offline = newWorld();
+    const a = await signIn(offline);
+    sleep(offline, 3 * HOUR);
+    offline.online = false;
+    a.page.osi.current();
+    await flush();
+    expect(offline.relay.count(AUTH_RENEW_PATH)).toBe(0);
+
+    const noKey = newWorld();
+    const b = await signIn(noKey, { reply: () => json(200, world().relay.codeAnswer({ renewKey: null })) });
+    sleep(noKey, 3 * HOUR);
+    b.page.osi.current();
+    await flush();
+    expect(noKey.relay.count(AUTH_RENEW_PATH)).toBe(0);
+    expect(b.page.osi.needsSignIn()).toBe(true);
+
+    const failed = newWorld();
+    const c = await signIn(failed);
+    failed.relay.set(AUTH_RENEW_PATH, () => relayError(503, 'upstream_unavailable'));
+    sleep(failed, 3 * HOUR);
+    await wake(c.page);
+    expect(failed.relay.count(AUTH_RENEW_PATH)).toBe(1);
+    c.page.osi.current();
+    await flush();
+    expect(failed.relay.count(AUTH_RENEW_PATH)).toBe(1);
+
+    const early = newWorld();
+    const d = await signIn(early);
+    await advance(early, 10 * MIN);
+    d.page.osi.current();
+    await flush();
+    expect(early.relay.count(AUTH_RENEW_PATH)).toBe(0);
+  });
+});
+
 describe('disconnect', () => {
   it('is true only when Google confirmed it, and sends the Drive token in hand with the ID token', async () => {
     const w = newWorld();
@@ -1798,19 +1942,30 @@ describe('disconnect', () => {
     expect(page.goes).toHaveLength(0);
   });
 
+  it('is false only when the relay says there is nothing to withdraw with, and keeps the grant', async () => {
+    const w = newWorld();
+    const { page } = await signIn(w);
+    w.relay.set(AUTH_DISCONNECT_PATH, () => json(200, { disconnected: false }));
+    await expect(page.osi.disconnectDrive()).resolves.toBe(false);
+    expect(page.goes).toHaveLength(0);
+    expect(page.osi.current()?.sub).toBe(SUB);
+    expect(page.osi.driveGranted()).toBe(true);
+  });
+
   for (const [name, reply] of [
-    ['nothing to withdraw with', () => json(200, { disconnected: false })],
     ['Google unreachable (503)', () => relayError(503, 'upstream_unavailable')],
     ['token refused (401)', () => relayError(401, 'unauthenticated')],
     ['no answer', () => 'network'],
     ['a body of the wrong shape', () => json(200, { disconnected: 'yes' })],
   ] as [string, () => Reply][]) {
-    it(`is false when the answer is: ${name}`, async () => {
+    it(`rejects with the fixed words when the answer is: ${name}`, async () => {
       const w = newWorld();
       const { page } = await signIn(w);
       w.relay.set(AUTH_DISCONNECT_PATH, reply);
-      await expect(page.osi.disconnectDrive()).resolves.toBe(false);
+      await expect(page.osi.disconnectDrive()).rejects.toThrow('Google Drive could not be disconnected');
       expect(page.goes).toHaveLength(0);
+      expect(page.osi.current()?.sub).toBe(SUB);
+      expect(page.osi.driveGranted()).toBe(true);
     });
   }
 

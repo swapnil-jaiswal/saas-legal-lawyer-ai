@@ -968,6 +968,27 @@ describe('/v1/auth/code signs in', () => {
     expect(w.google.refreshedWith(first.issue.refreshToken)).toBe(true)
   })
 
+  it('no refresh token, session chose Drive, Google granted Drive and the stored grant lacks it: needsConsent true beside a renewal key', async () => {
+    const w = world()
+    await w.signIn(A, { scope: IDENTITY_SCOPES })
+    const second = await w.signIn(A, { refreshToken: null, scope: FULL_SCOPE, drive: true })
+    const answer = expectCodeAnswer(second.res)
+    expect(answer.needsConsent).toBe(true)
+    expect(answer.renewKey).not.toBeNull()
+    expect(answer.drive.state).toBe('granted')
+  })
+
+  it('no refresh token: needsConsent false when Google did not grant Drive or the session chose device only', async () => {
+    for (const [scope, drive] of [[IDENTITY_SCOPES, true], [FULL_SCOPE, false]] as const) {
+      const w = world()
+      await w.signIn(A, { scope: IDENTITY_SCOPES })
+      const second = await w.signIn(A, { refreshToken: null, scope, drive })
+      const answer = expectCodeAnswer(second.res)
+      expect(answer.needsConsent).toBe(false)
+      expect(answer.renewKey).not.toBeNull()
+    }
+  })
+
   it('a new refresh token replaces the stored one, and the replaced one is not withdrawn', async () => {
     const w = world()
     const first = await w.signIn(A)
@@ -1419,6 +1440,22 @@ describe('/v1/auth/renew: Google, the approved list and the stored grant', () =>
     expect(w.google.refreshedWith('fake-refresh-rotated-1')).toBe(true)
   })
 
+  it('a rotated refresh token that cannot be stored still answers 200 with the tokens in hand', async () => {
+    const w = world()
+    const s = await w.signIn(A)
+    const live = w.google.live.get(s.issue.refreshToken ?? '')
+    if (live === undefined) throw new Error('no live grant')
+    live.rotateTo = never('fake-refresh-rotated-lost-1')
+    w.store.faults.writesFail.add(GRANT_OBJECT_NAME)
+    const answer = expectRenewAnswer(await w.renew(A, keyFrom(s)))
+    w.store.faults.writesFail.clear()
+    const last = w.google.lastRefresh()
+    expect(answer.idToken).toBe(last?.idToken)
+    expect(answer.drive).toEqual({ state: 'granted', accessToken: last?.accessToken, expiresInSeconds: 3599 })
+    await w.settle()
+    expect(w.google.revokeCalls).toHaveLength(0)
+  })
+
   it('a new ID token of another account is 401 and nothing is returned', async () => {
     const w = world()
     const s = await w.signIn(A)
@@ -1687,6 +1724,19 @@ describe('/v1/auth/disconnect', () => {
     const res = await w.disconnect(A, null)
     expect(res.status).toBe(200)
     expect(res.body).toEqual({ disconnected: false })
+  })
+
+  it('Google says the Drive token in the body no longer exists: 200 false, not a confirmed disconnect', async () => {
+    const w = world()
+    const s = await w.signIn(A)
+    w.env.GRANT_KEY = KEY_2 // the stored grant no longer opens, so the body Drive token is tried
+    const ended = never('ended-drive-token-1')
+    const res = await w.disconnect(A, ended)
+    expect(res.status).toBe(200)
+    expect(res.body).toEqual({ disconnected: false })
+    expect(w.google.revokeCalls).toEqual([ended])
+    w.env.GRANT_KEY = KEY_1
+    expect(w.google.live.has(s.issue.refreshToken ?? '')).toBe(true)
   })
 
   it('Google unreachable: 503 and nothing is deleted, so the advocate can try again', async () => {
