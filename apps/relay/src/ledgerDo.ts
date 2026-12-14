@@ -15,8 +15,10 @@ import type {
 } from './signaturesReading'
 import type { MonthKey, Limits, UsageRecord } from '@arzi/core/types'
 import type { AccountId } from './signatures'
+import type { GrantOp, SealedGrant } from './signaturesAuth'
 import { applyLedgerOp, ledgerKeys } from './ledger'
 import { applyDocLedgerOp, docLedgerKeys } from './ledgerDoc'
+import { applyGrantOp, grantKeys, isGrantOp } from './grantOps'
 
 /** One instance holds the counters and the spend for every account and month. */
 export const LEDGER_OBJECT_NAME = 'usage-ledger'
@@ -70,13 +72,28 @@ export class UsageLedgerDO {
 
   private async handle(req: Request): Promise<Response> {
     if (req.method !== 'POST') return json({ error: 'method_not_allowed' }, 405)
-    let op: AnyOp
+    let raw: unknown
     try {
-      op = (await req.json()) as AnyOp
+      raw = await req.json()
     } catch {
       return json({ error: 'bad_request' }, 400)
     }
-    if (typeof op !== 'object' || op === null || !OP_NAMES.has(op.op)) return json({ error: 'bad_request' }, 400)
+    if (typeof raw !== 'object' || raw === null) return json({ error: 'bad_request' }, 400)
+
+    // The three grant ops share this class and this one-at-a-time queue, but never a ledger key. A malformed grant
+    // op is refused before storage is read, and the answer never repeats what was sent.
+    if (isGrantOp(raw)) {
+      try {
+        const result = await this.applyGrant(raw)
+        return json({ result }, 200)
+      } catch (error) {
+        if (error instanceof RangeError) return json({ error: 'bad_request' }, 400)
+        return json({ error: 'storage_unreadable' }, 500)
+      }
+    }
+
+    const op = raw as AnyOp
+    if (!OP_NAMES.has(op.op)) return json({ error: 'bad_request' }, 400)
 
     try {
       const result = await this.apply(withReservationId(op))
@@ -88,6 +105,22 @@ export class UsageLedgerDO {
       // reported as changed.
       return json({ error: 'storage_unreadable' }, 500)
     }
+  }
+
+  /** The grant ops: one storage read, one write or delete, never touching a ledger key. */
+  private async applyGrant(op: GrantOp): Promise<SealedGrant | null> {
+    const values = await this.storage.get(grantKeys(op))
+    const { result, writes } = applyGrantOp(values, op)
+    const entries: Record<string, unknown> = {}
+    const deletes: string[] = []
+    for (const [key, value] of writes) {
+      if (value === null) deletes.push(key)
+      else entries[key] = value
+    }
+    // At most one key is written or deleted, so this is one storage call.
+    if (Object.keys(entries).length > 0) await this.storage.put(entries)
+    else if (deletes.length > 0) await this.storage.delete(deletes)
+    return result
   }
 
   private async apply(op: AnyOp): Promise<LedgerResults[LedgerOp['op']] | DocLedgerResults[DocLedgerOp['op']]> {
