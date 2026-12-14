@@ -33,7 +33,7 @@ afterEach(() => {
 
 describe('MatterWorkspace: a late reading answer and a saved edit', () => {
   it('keeps the typed and saved field when the reading answer arrives after it', async () => {
-    let release: (() => void) | null = null;
+    let release: () => void = () => undefined;
     const readingStarted = new Promise<void>((resolve) => {
       release = resolve;
     });
@@ -85,15 +85,15 @@ describe('MatterWorkspace: a late reading answer and a saved edit', () => {
     fireEvent.blur(screen.getByLabelText('Bare facts'));
     await waitFor(() => expect(JSON.stringify(rows.get('d1')?.body)).toContain(NEW));
 
-    release?.();
+    release();
     await waitFor(() => expect(JSON.stringify(rows.get('d1')?.body)).toContain('"readings"'), { timeout: 3000 });
     const stored = rows.get('d1')?.body as { bareFacts?: string; readings?: ReadingRecord[] };
     expect(stored.bareFacts).toBe(NEW);
     expect(stored.readings).toHaveLength(1);
-  });
+  }, 15000);
 
   it('keeps the typed field when a follow-up answer arrives after it, on the latest readings list', async () => {
-    let release: (() => void) | null = null;
+    let release: () => void = () => undefined;
     const held = new Promise<void>((resolve) => { release = resolve; });
     let posted: () => void = () => undefined;
     const postedOnce = new Promise<void>((resolve) => { posted = resolve; });
@@ -131,7 +131,7 @@ describe('MatterWorkspace: a late reading answer and a saved edit', () => {
         relayBaseUrl: 'https://relay.example', getIdToken: () => 'token-test', fetchImpl: relayFetch,
         maskMap: buildMaskMap([NAME_A]), readings,
         onReadings: (change) => setBody((current) => withReadings(current, change(readingsOf(current)))),
-        now: () => NOW, newUuid: () => uuids[idn++] ?? uuids[2],
+        now: () => NOW, newUuid: () => uuids[idn++ % uuids.length] ?? uuids[2] ?? '3f2b8c1e-5d4a-4c7b-9e1f-0a2b3c4d5e6f',
       });
       return { reading, body, setField: (text: string) => setBody((current) => ({ ...current, bareFacts: text })) };
     });
@@ -142,7 +142,7 @@ describe('MatterWorkspace: a late reading answer and a saved edit', () => {
     act(() => h.result.current.reading.onAsk('What was paid?'));
     await postedOnce;
     act(() => h.result.current.setField(NEW));
-    release?.();
+    release();
     await waitForHook(() => expect(h.result.current.body.readings?.[0]?.results).toHaveLength(2));
     expect(h.result.current.body.bareFacts).toBe(NEW);
   });

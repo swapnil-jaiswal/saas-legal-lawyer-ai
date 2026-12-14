@@ -419,7 +419,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
         id: docId, name: args.doc.name, createdAt: now(), docHidden,
         results: [outcome.result], followUps: outcome.followUps,
       }
-      onReadings((current) => current.some((entry) => entry.id === record.id) ? current : [...current, record])
+      onReadings((current) => current.some((entry) => entry.id === record.id) ? [...current] : [...current, record])
       setOpen(false)
       onRelayCall?.()
     }).catch(() => {
