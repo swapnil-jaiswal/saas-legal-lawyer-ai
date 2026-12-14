@@ -14,7 +14,7 @@ describe('A: an alias that is a proper part of its party main name', () => {
   const map = () => buildMaskMapFromParties([TAVRIN])
   const ALT = '[[PARTY_2]]'
 
-  it('gives the alias a second token numbered after every party and relative and before the hidden word', () => {
+  it('gives the alias a second token numbered after every party, relative and hidden word', () => {
     const m = buildMaskMapFromParties([
       { ...TAVRIN },
       { id: 'b', name: 'Rovan Selk s/o Joran Selk', aliases: [], order: 2 },
@@ -28,8 +28,8 @@ describe('A: an alias that is a proper part of its party main name', () => {
     expect(main?.token).toBe('[[PARTY_1]]')
     expect(alias?.token).toBe('[[PARTY_1]]')
     expect(relative?.token).toBe('[[PARTY_3]]')
-    expect(hidden?.token).toBe('[[PARTY_5]]')
-    expect(alt?.token).toBe('[[PARTY_4]]')
+    expect(hidden?.token).toBe('[[PARTY_4]]')
+    expect(alt?.token).toBe('[[PARTY_5]]')
   })
 
   it('leaves a map without such an alias byte for byte as before', () => {
@@ -99,7 +99,7 @@ describe('A: an alias that is a proper part of its party main name', () => {
       { id: 'h', name: 'Balmir', aliases: [], order: 2, hidden: true },
     ])
     const masked = mask('Balmir Qoshelle', m)
-    expect(masked).toBe('[[PARTY_3]] [[PARTY_2]]')
+    expect(masked).toBe('[[PARTY_2]] [[PARTY_3]]')
     expect(unmask(masked, m)).toBe('Balmir Qoshelle')
     expect(findUnmasked(masked, m)).toEqual([])
   })

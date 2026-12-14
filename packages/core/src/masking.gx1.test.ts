@@ -139,8 +139,8 @@ describe('C: mask() stays quick on a document-sized text', () => {
   }, 30_000)
 })
 
-describe('F: token numbering with the second token before the hidden words', () => {
-  it('numbers a party, a relative, the second token and then a hidden word', () => {
+describe('F: token numbering with the second token after the hidden words', () => {
+  it('numbers a party, a relative, a hidden word and then the second token', () => {
     const m = buildMaskMapFromParties([
       TAVRIN,
       { id: 'b', name: 'Rovan Selk s/o Joran Selk', aliases: [], order: 2 },
@@ -148,11 +148,11 @@ describe('F: token numbering with the second token before the hidden words', () 
     ])
     expect(m.entries.find((e) => e.original === 'Rovan Selk')?.token).toBe('[[PARTY_2]]')
     expect(m.entries.find((e) => e.original === 'Joran Selk')?.token).toBe('[[PARTY_3]]')
-    expect(m.entries.filter((e) => e.original === 'Qoshelle').map((e) => e.token)).toEqual(['[[PARTY_1]]', '[[PARTY_4]]'])
-    expect(m.entries.find((e) => e.original === 'Zentapur Vidyalaya')?.token).toBe('[[PARTY_5]]')
+    expect(m.entries.filter((e) => e.original === 'Qoshelle').map((e) => e.token)).toEqual(['[[PARTY_1]]', '[[PARTY_5]]'])
+    expect(m.entries.find((e) => e.original === 'Zentapur Vidyalaya')?.token).toBe('[[PARTY_4]]')
   })
 
-  it('keeps the party, relative and alias tokens when one more hidden word is hidden', () => {
+  it('keeps the party and hidden tokens when one more word is hidden', () => {
     const before = buildMaskMapFromParties([
       TAVRIN,
       { id: 'h1', name: 'Zentapur Vidyalaya', aliases: [], order: 2, hidden: true },
@@ -164,8 +164,8 @@ describe('F: token numbering with the second token before the hidden words', () 
     ])
     const tokensOf = (m: MaskMap): string[] => m.entries.map((e) => `${e.original}=${e.token}`)
     expect(tokensOf(before)).toEqual(['Tavrin Qoshelle=[[PARTY_1]]', 'Qoshelle=[[PARTY_1]]',
-      'Qoshelle=[[PARTY_2]]', 'Zentapur Vidyalaya=[[PARTY_3]]'])
-    expect(tokensOf(after).slice(0, 4)).toEqual(tokensOf(before))
-    expect(after.entries.find((e) => e.original === 'Naya Bazar')?.token).toBe('[[PARTY_4]]')
+      'Zentapur Vidyalaya=[[PARTY_2]]', 'Qoshelle=[[PARTY_3]]'])
+    expect(tokensOf(after).slice(0, 3)).toEqual(tokensOf(before).slice(0, 3))
+    expect(after.entries.find((e) => e.original === 'Naya Bazar')?.token).toBe('[[PARTY_3]]')
   })
 })

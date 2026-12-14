@@ -30,3 +30,33 @@ describe('another person with the same surname comes back as typed', () => {
     expect(unmask(mask(text, hindi), hindi)).toBe(text)
   })
 })
+
+describe('the second token of an alias beside hidden addresses', () => {
+  const held = (...hidden: string[]) => buildMaskMapFromParties([
+    { id: 'a', name: 'Zevran Molvik', aliases: ['Molvik'], order: 1 },
+    ...hidden.map((name, index) => ({ id: `h${index}`, name, aliases: [], order: index + 2, hidden: true as const }))])
+  it('a partly hidden address is still refused', () => {
+    const map = held('Veltrun 2', '2 Zephrox')
+    expect(findUnmasked(mask('For veltrun 2, Zephrox district.', map), map)).not.toEqual([])
+  })
+  it('the number of a token is not read as part of an address', () => {
+    const map = held('3 Zephrox')
+    for (const text of ['Delivered to 3 Zephrox, Zephrox district.', 'S/o Balmir Molvik, Zephrox district.']) {
+      const masked = mask(text, map)
+      expect(findUnmasked(masked, map), text).toEqual([])
+      expect(unmask(masked, map), text).toBe(text)
+    }
+  })
+  it.each(['Sh. Molvik paid', 'Thus Molvik paid', 'Molvik, Responded to the notice.'])('%s means the client', (text) => {
+    expect(mask(text, held())).toContain('[[PARTY_1]]')
+  })
+  it.each(['S/o late balmir Molvik', 'S/o (Late) Balmir Molvik', 'w/o Sh. Balmir Molvik'])('%s is another person', (text) => {
+    expect(unmask(mask(text, held()), held())).toBe(text)
+  })
+  it('stays quick on a text that is nothing but the alias', () => {
+    const map = buildMaskMapFromParties([{ id: 'a', name: 'Zevran X', aliases: ['X'], order: 1 }])
+    const started = performance.now()
+    mask('X '.repeat(250_000), map)
+    expect(performance.now() - started).toBeLessThan(3000)
+  }, 30_000)
+})
