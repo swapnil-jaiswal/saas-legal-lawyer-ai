@@ -66,15 +66,42 @@ const partFingerprint = (text: string): string => {
 const newPartId = (paragraphId: string, index: number, text: string): string =>
   `${paragraphId}-part-${String(index + 1)}-${partFingerprint(text)}`;
 
+// Every paragraph id already in the matter, in any section and any revision. A split's new part takes an id none
+// of them holds, also when the same words are split from the same paragraph a second time.
+const takenParagraphIds = (m: MatterBodyV1): Set<string> => {
+  const ids = new Set<string>();
+  for (const draft of Object.values(m.sections)) {
+    if (draft === undefined) continue;
+    for (const revision of draft.revisions) {
+      for (const paragraph of revision.paragraphs) ids.add(paragraph.id);
+    }
+  }
+  return ids;
+};
+
+const allocatePartId = (base: string, taken: Set<string>): string => {
+  let id = base;
+  let copy = 1;
+  while (taken.has(id)) {
+    copy += 1;
+    id = `${base}-${String(copy)}`;
+  }
+  taken.add(id);
+  return id;
+};
+
 /**
  * The paragraphs one edit makes: one part per run of non-blank lines. The first keeps the paragraph's id; each later
- * part gets a new id. The box and the core call this same function, so undo knows the ids of the parts a split made.
+ * part gets a new id. When `taken` holds the ids already in the matter, a new id avoids every one of them.
  */
-export const splitEditedParagraph = (paragraphId: string, text: string): ParagraphEditPart[] =>
-  splitParagraphText(text).map((partText, index) => ({
-    id: index === 0 ? paragraphId : newPartId(paragraphId, index, partText),
-    text: partText,
-  }));
+export const splitEditedParagraph = (paragraphId: string, text: string, taken?: Set<string>): ParagraphEditPart[] =>
+  splitParagraphText(text).map((partText, index) => {
+    const base = index === 0 ? paragraphId : newPartId(paragraphId, index, partText);
+    return {
+      id: index === 0 || taken === undefined ? base : allocatePartId(base, taken),
+      text: partText,
+    };
+  });
 
 /** Why an edit was not written. Each one is a plain situation the screen says in words. */
 export type ParagraphEditRefusal = 'no_section' | 'no_paragraph' | 'empty_text' | 'unchanged';
@@ -117,7 +144,7 @@ export const editParagraph = (m: MatterBodyV1, input: ParagraphEditInput): Parag
   const text = input.text.trim();
   if (text === '') return { ok: false, refused: 'empty_text' };
   if (text === paragraph.text) return { ok: false, refused: 'unchanged' };
-  const parts = splitEditedParagraph(paragraph.id, input.text);
+  const parts = splitEditedParagraph(paragraph.id, input.text, takenParagraphIds(m));
   if (parts.length === 0) return { ok: false, refused: 'empty_text' };
   const first = parts[0];
   if (first === undefined) return { ok: false, refused: 'empty_text' };

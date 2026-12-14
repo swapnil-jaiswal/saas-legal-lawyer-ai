@@ -10,7 +10,7 @@
 import { useId, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { Paragraph } from '@arzi/core/matter';
-import { splitEditedParagraph, type ParagraphSnapshot } from '@arzi/core/paragraphEdit';
+import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
 import { useT } from '../../i18n/language';
 
 const textRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'baseline', minWidth: 0 };
@@ -43,8 +43,8 @@ export interface ParagraphEditorProps {
   render(text: string): string;
   /** A run of the section is in flight: nothing is changed meanwhile. */
   disabled: boolean;
-  /** The workspace writes the words. Absent: the paragraph is read only, as before. */
-  onSave?(paragraphId: string, text: string): void;
+  /** The workspace writes the words and returns the snapshot core recorded for Undo. Absent: read only. */
+  onSave?(paragraphId: string, text: string): ParagraphSnapshot | null | void;
   /** The workspace puts back the snapshot the save replaced. */
   onUndo?(paragraphId: string, before: ParagraphSnapshot): void;
 }
@@ -103,14 +103,14 @@ export const ParagraphEditor = ({ paragraph, label, render, disabled, onSave, on
       setTyping(null);
       return;
     }
-    const next: ParagraphSnapshot = { text: paragraph.text, editedBy: paragraph.editedBy, editedAt: paragraph.editedAt };
-    // A blank line in the box makes new paragraphs on save; the snapshot holds them so one undo puts them away again.
-    const added = splitEditedParagraph(paragraph.id, typing).slice(1).map((part) => ({ id: part.id, text: part.text }));
-    if (added.length > 0) next.added = added;
-    setUndo(next);
+    // The core edit decides the ids of new parts and returns the snapshot for Undo; the box never works them out.
+    const returned = onSave?.(paragraph.id, typing);
+    const before = returned === undefined
+      ? { text: paragraph.text, editedBy: paragraph.editedBy, editedAt: paragraph.editedAt }
+      : returned;
+    if (before !== null) setUndo(before);
     setProblem(false);
     setTyping(null);
-    onSave?.(paragraph.id, typing);
   };
 
   return (

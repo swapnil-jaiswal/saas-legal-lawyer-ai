@@ -109,7 +109,7 @@ export interface SectionCardProps {
   // Opens the Entry tab, where a fact is confirmed. Absent: no button is offered.
   onOpenEntry?(): void;
   // The advocate's own words in one paragraph. Absent: the paragraphs are read only, as they were.
-  onEditParagraph?(paragraphId: string, text: string): void;
+  onEditParagraph?(paragraphId: string, text: string): ParagraphSnapshot | null | void;
   onUndoParagraphEdit?(paragraphId: string, before: ParagraphSnapshot): void;
 }
 

@@ -98,6 +98,13 @@ describe('safeCourtName', () => {
     ['क्विलफेदर उच्च न्यायालय', null],
     ['न्यायालय ज़ोरवन', null],
     ['सत्र न्यायालय, ज़ोरवन', 'सत्र न्यायालय'],
+    ['Delhi High Court, West', 'Delhi High Court'],
+    ['Delhi High Court, Lucknow Bench', 'Delhi High Court'],
+    ['District Court, West', 'District Court'],
+    ['Allahabad High Court — Lucknow Bench', 'Allahabad High Court — Lucknow Bench'],
+    ['Allahabad High Court, Lucknow Bench', 'Allahabad High Court, Lucknow Bench'],
+    ['High Court, West', null],
+    ['West High Court', null],
   ])('keeps only a court form built from known words in %s', (raw, kept) => {
     expect(safeCourtName(raw)).toBe(kept)
   })

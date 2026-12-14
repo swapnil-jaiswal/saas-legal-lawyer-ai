@@ -25,9 +25,10 @@ export const exportFileName: ExportFileNameFn = (title, document, date) => {
   const day = safe(date);
   const kind = document === 'stay' ? 'stay-application' : '';
   const named = safe(title);
-  // A petition and the stay application of one case carry the same title, so the second file says what it is, unless
-  // the title the advocate typed says it already.
-  const mark = kind === '' || /(^|-)stay(-|$)/i.test(named) ? '' : `-${kind}`;
+  // A petition and the stay application of one case carry the same title, so the stay file always says what it is
+  // before the date. The words 'stay' alone in a title do not stand in for the document type; only the whole suffix
+  // already at the end of the title keeps it from being written twice.
+  const mark = kind === '' || named.toLowerCase().endsWith(kind) ? '' : `-${kind}`;
   const room = MAX_BEFORE_SUFFIX - (day.length + 1);
   const base = fit(named, room - mark.length) || fit(safe(FALLBACK), room - mark.length) || FALLBACK;
   return `${base}${mark}${day ? `-${day}` : ''}${SUFFIX}`;

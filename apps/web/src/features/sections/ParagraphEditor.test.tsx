@@ -145,17 +145,27 @@ describe('editing a paragraph by hand', () => {
     expect(card('Grounds').queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
   });
 
-  it('offers undo after a split, holding the new parts so they can be put away again', async () => {
-    const p = setup();
+  it('offers undo after a split, holding the new parts the core returned', async () => {
+    const coreBefore = {
+      text: STORED, editedBy: undefined, editedAt: undefined,
+      added: [{ id: 'g1-part-2-invented-by-core', text: 'Second paragraph.' }],
+    };
+    const p = setup({ onEditParagraph: vi.fn(() => coreBefore) });
     await userEvent.click(card('Grounds').getByRole('button', { name: 'Edit' }));
     await userEvent.clear(box());
     fireEvent.change(box(), { target: { value: 'First paragraph.\n\nSecond paragraph.' } });
     await userEvent.click(card('Grounds').getByRole('button', { name: 'Save' }));
     await userEvent.click(card('Grounds').getByRole('button', { name: 'Undo' }));
-    expect(p.onUndoParagraphEdit).toHaveBeenCalledWith('grounds', 'g1', {
-      text: STORED, editedBy: undefined, editedAt: undefined,
-      added: [{ id: expect.any(String), text: 'Second paragraph.' }],
-    });
+    expect(p.onUndoParagraphEdit).toHaveBeenCalledWith('grounds', 'g1', coreBefore);
+  });
+
+  it('offers no undo when the core refused the save', async () => {
+    setup({ onEditParagraph: vi.fn(() => null) });
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Edit' }));
+    await userEvent.clear(box());
+    await userEvent.type(box(), 'My own words.');
+    await userEvent.click(card('Grounds').getByRole('button', { name: 'Save' }));
+    expect(card('Grounds').queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
   });
 });
 

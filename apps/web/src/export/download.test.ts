@@ -27,7 +27,16 @@ describe('exportFileName', () => {
       .toBe('Quillfeather-writ-2026-03-04.docx');
     expect(exportFileName('Quillfeather writ', 'stay', '2026-03-04'))
       .toBe('Quillfeather-writ-stay-application-2026-03-04.docx');
-    expect(exportFileName('Quillfeather stay', 'stay', '2026-03-04')).toBe('Quillfeather-stay-2026-03-04.docx');
+    expect(exportFileName('Quillfeather stay', 'stay', '2026-03-04'))
+      .toBe('Quillfeather-stay-stay-application-2026-03-04.docx');
+    expect(exportFileName('Stay of eviction', 'stay', '2026-12-15'))
+      .toBe('Stay-of-eviction-stay-application-2026-12-15.docx');
+    expect(exportFileName('Quillfeather stay application', 'stay', '2026-03-04'))
+      .toBe('Quillfeather-stay-application-2026-03-04.docx');
+    expect(exportFileName('Quillfeather stay-application', 'stay', '2026-03-04'))
+      .toBe('Quillfeather-stay-application-2026-03-04.docx');
+    expect(exportFileName('Stay application', 'stay', '2026-03-04'))
+      .toBe('Stay-application-2026-03-04.docx');
     const long = exportFileName('Mirel Tandakar '.repeat(30), 'stay', '2026-03-04');
     expect(long.endsWith('-stay-application-2026-03-04.docx')).toBe(true);
     expect(long.length).toBeLessThanOrEqual(85);

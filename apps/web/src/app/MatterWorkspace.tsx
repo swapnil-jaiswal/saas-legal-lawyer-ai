@@ -1257,9 +1257,11 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   // The advocate's own words in one paragraph: the text of the revision in force, with its marks and its fact links
   // kept, and the approval of the section lapsed as it lapses when any text changes. A refused edit (blank words, or
   // the same words again) writes nothing, so nothing lapses. One step of undo puts the words back.
-  const onEditParagraph = useCallback((sectionId: SectionId, paragraphId: string, text: string): void => {
+  const onEditParagraph = useCallback((sectionId: SectionId, paragraphId: string, text: string): ParagraphSnapshot | null => {
     const outcome = editParagraph(matter, { sectionId, paragraphId, text, at: now() });
-    if (outcome.ok) edit(outcome.matter);
+    if (!outcome.ok) return null;
+    edit(outcome.matter);
+    return outcome.before;
   }, [edit, matter, now]);
 
   const onUndoParagraphEdit = useCallback((sectionId: SectionId, paragraphId: string,
