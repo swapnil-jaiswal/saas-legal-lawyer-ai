@@ -1,7 +1,7 @@
 // One place decides whether Download may fire. Blocking faults stop the export; advisories only warn.
 import type { ExportGateFn } from './signatures45';
 import type { AnnexureReport, ExportGate, ExportGateInput, ExportGateItem, ExportGateItemId } from './export';
-import type { DocumentId, MatterBodyV1, SectionId } from './matter';
+import type { DocumentId, MatterBodyV1, Paragraph, SectionId } from './matter';
 import type { CourtTemplateV1 } from './courtFormat';
 import { stripUnlisted, CITE_MARKER_SOURCE } from './citations';
 import type { Authority } from './citations';
@@ -24,6 +24,9 @@ import { realParties } from './hiddenWords';
 const ITEM_ORDER: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures',
   'details_missing', 'sections_missing', 'dates_unconfirmed', 'dates_not_printed', 'format_unconfirmed', 'import_pending',
   'registry_defects', 'doctype_unknown', 'template_invalid', 'refs_missing', 'token_unknown', 'placeholder_left'];
+// A blank paragraph is not printed, so it needs no basis and could not be found on the screen either.
+const lacksBasis = (paragraph: Paragraph): boolean => !paragraph.basis && paragraph.text.trim() !== '';
+
 // Ids of the current-revision paragraphs that swear to something without a stated basis. Older revisions are kept
 // for history only and never reach the file, so they do not count. The revision is the one revisionInForce names.
 // An empty basis, which an older version could store, counts as none.
@@ -36,24 +39,26 @@ function swornWithoutBasis(m: MatterBodyV1, document: DocumentId): string[] {
   for (const sectionId of sworn) {
     const current = revisionInForce(m.sections[sectionId]);
     if (current === null) continue;
-    for (const paragraph of current.paragraphs) if (!paragraph.basis) ids.push(paragraph.id);
+    for (const paragraph of current.paragraphs) if (lacksBasis(paragraph)) ids.push(paragraph.id);
   }
   return ids;
 }
 
-// The sections a printed verification reads into itself: every paragraph now shown in one of them needs a basis as
-// well, and the item names the section. A file that prints no verification gets no block from this rule. Only a section
-// whose card asks for the basis counts (sectionAsksBasis), so nothing can stop a download that the advocate has no place
-// to put right. That leaves out the application a stay affidavit is sworn on: its card asks for no basis.
+// The sections a printed sworn text reads into itself, be it the verification or an affidavit: every paragraph now shown
+// in one of them needs a basis as well, and the item names the section. A file that prints no sworn text gets no block
+// from this rule. Only a section whose card asks for the basis counts (sectionAsksBasis), so nothing can stop a download
+// that the advocate has no place to put right. That leaves out legal grounds and the text of an application.
 function contextWithoutBasis(m: MatterBodyV1, document: DocumentId): string[] {
   const definition = definitionFor(document);
+  if (definition === null) return [];
+  const own = new Set<SectionId>(SWORN_SECTIONS);
+  for (const section of definition.sections) if (section.sworn) own.add(section.key);
   const verification = printedVerification(m, document);
-  if (definition === null || verification === null) return [];
-  const sworn = new Set<SectionId>(SWORN_SECTIONS);
-  for (const section of definition.sections) if (section.sworn) sworn.add(section.key);
-  const context = definition.sections.find((section) => section.key === verification)?.contextFrom ?? [];
-  return [...new Set(context)].filter((key) => !sworn.has(key) && sectionAsksBasis(document, key)
-    && (revisionInForce(m.sections[key])?.paragraphs.some((paragraph) => !paragraph.basis) ?? false));
+  const context = definition.sections
+    .filter((section) => section.key === verification || (section.sworn && sectionHasText(m, section.key)))
+    .flatMap((section) => [...section.contextFrom]);
+  return [...new Set(context)].filter((key) => !own.has(key) && sectionAsksBasis(document, key)
+    && (revisionInForce(m.sections[key])?.paragraphs.some(lacksBasis) ?? false));
 }
 
 // Every draft whose pointer names no stored revision, whichever document it belongs to: the screen, the checks and

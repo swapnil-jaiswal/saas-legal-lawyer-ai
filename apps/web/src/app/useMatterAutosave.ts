@@ -561,7 +561,10 @@ export const useMatterAutosave = (o: AutosaveOptions): Autosave => {
   }, [schedule]);
 
   const editWith = useCallback((change: (current: MatterBodyV1) => MatterBodyV1): void => {
-    edit(change(matterRef.current));
+    // A change that hands back the very body it was given has nothing to say: it is no edit, so nothing is written and
+    // another device's newer words are still taken up.
+    const next = change(matterRef.current);
+    if (next !== matterRef.current) edit(next);
   }, [edit]);
 
   const reload = useCallback(async (): Promise<void> => {
