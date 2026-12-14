@@ -17,7 +17,10 @@ export const IDENTITY_SCOPES = 'openid email profile'
 export interface AuthConfigResponse { oneSignIn: boolean }
 
 /** POST /v1/auth/code, no sign-in. The relay takes the redirect address from the Origin header, never from the body. */
-export interface AuthCodeRequest { code: string; codeVerifier: string; /** What the advocate chose for THIS browser. */ drive: boolean }
+export interface AuthCodeRequest { code: string; codeVerifier: string; /** What the advocate chose for THIS browser. */ drive: boolean;
+  /** A random id this browser made up once, 22 to 64 characters of A-Z a-z 0-9 _ -. Not a secret and worth nothing by
+   *  itself: it only ties the tabs and reloads of one browser together, so that one sign-out ends them all. */
+  browser: string }
 
 /**
  * POST /v1/auth/renew and /v1/auth/signout: no Authorization header. sub is the account id of the session; renewKey is
@@ -39,7 +42,7 @@ export interface AuthCodeAnswer { idToken: string; drive: DriveAnswer; renewKey:
 /** The answer of /renew. drive is 'off' for a session that chose "Save on this device only", whatever is stored. */
 export interface AuthRenewAnswer { idToken: string; drive: DriveAnswer }
 
-/** POST /v1/auth/signout: this one session can't be renewed any more. Always 200 when the request is well formed. */
+/** POST /v1/auth/signout: no session of this browser can be renewed any more. Always 200 when the request is well formed. */
 export interface AuthSignOutResponse { signedOut: true }
 
 /** Body of /disconnect. driveToken: the Drive token the site holds, for when nothing usable is stored. */

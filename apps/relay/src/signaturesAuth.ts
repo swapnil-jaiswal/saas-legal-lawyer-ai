@@ -50,20 +50,23 @@ export type CreateGrantCipher = (rawKey: string | undefined) => Promise<GrantCip
 // ---- grantStore.ts --------------------------------------------------------------------------------------------
 
 /** One renewable sign-in. hash: SHA-256 of the renewal key as 64 hex characters; the key itself is never stored. */
-export interface RenewableSession { hash: string; drive: boolean; endsAtMs: number }
+export interface RenewableSession { hash: string; drive: boolean; endsAtMs: number; browser: string }
 
 export type GrantOp =
   | { op: 'grantGet'; account: AccountId }
   /** ifId given: writes only while the stored grant still has that id, so a newer sign-in's grant is never lost. */
   | { op: 'grantPut'; account: AccountId; sealed: SealedGrant; ifId?: string }
-  /** Keeps the 10 newest sessions of the account; ended ones are dropped on every write. */
-  | { op: 'sessionAdd'; account: AccountId; session: RenewableSession; nowMs: number }
+  /** A sign-in in one step, so a grant never stays without its session. Result true: done. false: the stored grant is
+   *  not the one the caller read (expectId null: none was there), nothing was written and the caller reads again.
+   *  sealed null keeps the stored grant. Keeps the 3 newest sessions of each browser and the 20 newest of the account;
+   *  ended ones are dropped. */
+  | { op: 'signIn'; account: AccountId; sealed: SealedGrant | null; expectId: string | null; session: RenewableSession; nowMs: number }
   /** The session of this hash while it has not ended, else null. Changes nothing. */
   | { op: 'sessionFind'; account: AccountId; hash: string; nowMs: number }
   /** hash null: every session of the account. */
   | { op: 'sessionRemove'; account: AccountId; hash: string | null }
-  /** Sign-out: removes this one session. When no other session of the account is left that has not ended, the stored
-   *  grant is deleted in the same step. A hash that is not there changes nothing. */
+  /** Sign-out: removes this session and every other one of the same browser. When no session of the account is left that
+   *  has not ended, the stored grant is deleted in the same step. A hash that is not there changes nothing. */
   | { op: 'sessionEnd'; account: AccountId; hash: string; nowMs: number }
   /** Deletes only while the stored grant still has this id, so a newer one is never lost. null: whatever is there. */
   | { op: 'grantDelete'; account: AccountId; id: string | null }
@@ -72,7 +75,7 @@ export interface GrantStore {
   get(account: AccountId): Promise<SealedGrant | null>
   put(account: AccountId, sealed: SealedGrant, ifId?: string): Promise<void>
   remove(account: AccountId, id: string | null): Promise<void>
-  addSession(account: AccountId, session: RenewableSession, nowMs: number): Promise<void>
+  signIn(account: AccountId, o: { sealed: SealedGrant | null; expectId: string | null; session: RenewableSession; nowMs: number }): Promise<boolean>
   findSession(account: AccountId, hash: string, nowMs: number): Promise<RenewableSession | null>
   removeSession(account: AccountId, hash: string | null): Promise<void>
   endSession(account: AccountId, hash: string, nowMs: number): Promise<void>

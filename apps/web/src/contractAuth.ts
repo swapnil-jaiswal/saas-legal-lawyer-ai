@@ -35,11 +35,12 @@ export type CreateOauthRedirect = (d: {
 
 // ---- auth/authClient.ts ---------------------------------------------------------------------------------------
 
-export type AuthResult<T> = { ok: true; data: T } | { ok: false; reason: 'refused' | 'not_allowed' | 'unavailable' };
+export type AuthResult<T> = { ok: true; data: T } | { ok: false; reason: 'refused' | 'not_allowed' | 'unavailable' | 'changed' };
+/** 'changed': the relay has no one sign-in any more (404, or 503 not_configured), so only a new load of the page helps. */
 export interface AuthClient {
   /** null: the relay did not answer, so nothing is known. */
   oneSignIn(): Promise<boolean | null>;
-  code(o: { code: string; codeVerifier: string; drive: boolean }): Promise<AuthResult<AuthCodeAnswer>>;
+  code(o: { code: string; codeVerifier: string; drive: boolean; browser: string }): Promise<AuthResult<AuthCodeAnswer>>;
   /** 'refused': this session can't be renewed any more (401). 'unavailable': try again later. */
   renew(o: { sub: string; renewKey: string }): Promise<AuthResult<AuthRenewAnswer>>;
   /** Best effort, with keepalive, never throws and nobody waits for it. */
@@ -87,6 +88,10 @@ export type CreateOneSignIn = (d: {
   /** Calls back when the page is shown again or the connection returns. */
   onWake(run: () => void): () => void;
   isOnline(): boolean;
+  /** Loads the page again: the way back when the relay has changed. */
+  reload(): void;
+  /** A new random browser id of 22 to 64 characters, kept in localStorage under 'arzi.browser' when that works. */
+  newBrowserId(): string;
 }) => OneSignIn;
 
 // ---- screens ----------------------------------------------------------------------------------------------------
@@ -104,8 +109,8 @@ export interface OneSignInScreenProps {
   onRetry?: () => void;
 }
 
-/** components/SignInAgainBar.tsx: one quiet line at the top, role="status": "Your Google sign-in has ended. Your work is
- *  saved on this device." with a "Sign in again" button. The app saves the open draft first, then calls begin(). */
+/** components/SignInAgainBar.tsx: one quiet line at the top, role="status": "Your Google sign-in has ended. Your draft
+ *  stays open." with a "Sign in again" button. The app saves the open draft first, then calls begin(). */
 export interface SignInAgainBarProps { onSignIn(): void; /** Saving failed or Google can't be opened. */ problem: string | null }
 
 /** Extra, optional prop of SyncStatus. true: the small line of docs/ONE_SIGN_IN.md. Absent: exactly what it was. */
