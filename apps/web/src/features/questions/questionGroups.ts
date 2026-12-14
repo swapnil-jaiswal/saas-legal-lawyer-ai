@@ -1,7 +1,8 @@
 // One question asked for several sections is shown once: its words decide the group, after lower case, punctuation
 // and the small words that carry no topic are dropped. The sections keep the order they were first asked in, and
 // two questions with a different word of their own are never put together.
-import type { IsoDateTime, MatterBodyV1, Question, SectionId } from '@arzi/core/matter';
+import type { MatterBodyV1, Question, SectionId } from '@arzi/core/matter';
+import type { IsoDateTime } from '@arzi/core/types';
 import { answerQuestion } from '@arzi/core/matterOps';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
 import { UI_CATALOGUE } from '@arzi/core/i18n';

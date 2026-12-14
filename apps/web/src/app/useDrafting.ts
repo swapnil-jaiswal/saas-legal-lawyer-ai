@@ -273,6 +273,7 @@ export interface Drafting {
   /** Sends nothing and drops the preview. */
   cancelPreview(): void;
   extract(): Promise<void>;
+  clearStatus(): void;
   clearError(): void;
 }
 
@@ -674,7 +675,10 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
       if (stopped()) return;
       if (where === 'gone') setStatus(t(ANSWER_GONE));
       else if (where === 'copy') setStatus(t(ANSWER_TO_COPY));
-      else setStatus(extractStatus(sent, answer, t));
+      else {
+        setStatus(extractStatus(sent, answer, t));
+        setStatusTab('entry');
+      }
     } else {
       // N5: a refused extraction is told from its code, in the advocate's words.
       if (!stopped()) setFault(relayFault('model', result.code));
@@ -704,7 +708,7 @@ export const useDrafting = (o: DraftingOptions): Drafting => {
     previewOutOfDate: preview !== null
       && (previewStale || matter !== preview.basedOn || instructionMoved(preview.sectionId, preview.instruction)),
     instructions,
-    generate, revise, setInstruction, refreshPreview, confirmSend, cancelPreview, extract, clearError,
+    generate, revise, setInstruction, refreshPreview, confirmSend, cancelPreview, extract, clearStatus, clearError,
   };
 };
 

@@ -1359,6 +1359,28 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   // A line that belongs to the Sections tab does not stand on the Questions and Export tabs.
   const statusHidden = drafting.statusSurface === 'sections' && (tab === 'questions' || tab === 'export');
   const statusShown = drafting.status !== null && !statusHidden ? drafting.status : null;
+  // The line stands until the advocate opens the tab it names or acts on the matter it points at: then it is cleared,
+  // so a result already read or acted on is never read again as the newest one.
+  const statusSeen = useRef<{ status: string; tab: WorkspaceTab; matter: MatterBodyV1 } | null>(null);
+  const clearStatus = drafting.clearStatus;
+  useEffect(() => {
+    const status = drafting.status;
+    if (status === null) {
+      statusSeen.current = null;
+      return;
+    }
+    const seen = statusSeen.current;
+    if (seen === null || seen.status !== status) {
+      statusSeen.current = { status, tab, matter };
+      return;
+    }
+    const target = drafting.statusTab ?? (drafting.statusSurface === 'sections' ? 'sections' : 'entry');
+    if ((tab !== seen.tab && tab === target) || matter !== seen.matter) {
+      clearStatus();
+    } else if (tab !== seen.tab) {
+      statusSeen.current = { ...seen, tab };
+    }
+  }, [drafting, tab, matter, clearStatus]);
 
   // A body this app cannot read is never opened as a blank form and never written over.
   if (unreadable) {
