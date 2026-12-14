@@ -49,7 +49,7 @@ import { createUiLanguageStore } from '../lib/uiLanguage';
 import type { T } from '../contractNext';
 import { paragraphLabels } from '@arzi/core/paragraphLabels';
 import { findContradictions } from '@arzi/core/consistency';
-import { answerQuestion, listOfDates, markStale } from '@arzi/core/matterOps';
+import { listOfDates, markStale } from '@arzi/core/matterOps';
 import { annexureLabelMaker, annexureReferences, annexuresToRead, highestNumber, numberAnnexures } from '@arzi/core/annexures';
 import { textOfBody } from '../drafting/bodyText';
 import { buildMaskMap, buildMaskMapFromParties, compareForm, findUnmasked, mask, maskDeep, previewMask, suggestNames, unmaskDeep, visibleNameParts } from '@arzi/core/masking';
@@ -86,6 +86,7 @@ import { DateFieldsPanel } from '../features/doctype/DateFieldsPanel';
 import { FilingChecklistPanel } from '../features/doctype/FilingChecklistPanel';
 import { SendPreview } from '../features/sections/SendPreview';
 import { QuestionsPanel } from '../features/questions/QuestionsPanel';
+import { answerQuestionGroup, dismissQuestionGroup } from '../features/questions/questionGroups';
 import { AuthoritiesPanel } from '../features/authorities/AuthoritiesPanel';
 import { JudgmentViewer } from '../features/authorities/JudgmentViewer';
 import { CitationCheckPanel } from '../features/authorities/CitationCheckPanel';
@@ -1225,17 +1226,12 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   }, [matter, renderText]);
 
   const onAnswerQuestion = useCallback((id: string, answer: string): void => {
-    edit(answerQuestion(matter, id, answer, now(), newId));
-  }, [edit, matter, now, newId]);
+    autosave.editWith((current) => answerQuestionGroup(current, id, answer, now(), newId));
+  }, [autosave, now, newId]);
 
   const onDismissQuestion = useCallback((id: string): void => {
-    edit({
-      ...matter,
-      questions: matter.questions.map((question) => question.id !== id ? question : {
-        ...question, status: 'dismissed' as const,
-      }),
-    });
-  }, [edit, matter]);
+    autosave.editWith((current) => dismissQuestionGroup(current, id));
+  }, [autosave]);
 
   const onSelectRevision = useCallback((sectionId: SectionId, rev: number): void => {
     const draft = matter.sections[sectionId];
