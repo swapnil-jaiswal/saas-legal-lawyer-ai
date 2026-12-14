@@ -245,17 +245,48 @@ const numericDigitsOf = (original: string): string | null => {
 const NUMERIC_GAP = '[\\s\u2010-\u2015\u2212\\-./()]{0,5}';
 const digitPattern = (digits: string): string =>
   Array.from(digits).map((digit) => `[${digit}${DEVANAGARI_DIGITS.charAt(Number(digit))}]`).join(NUMERIC_GAP);
+const asciiDigitsText = (text: string): string => {
+  let out = '';
+  for (const char of text) out += asciiDigit(char) ?? char;
+  return out;
+};
+// A stored hidden number is a telephone only when it was written with a country prefix (+91, 0091, or 91 followed
+// by a separator and a 10-digit mobile shape beginning 6 to 9), or when it is stored as a phone: ten digits, or a
+// leading 0 with ten digits behind it. A 12-digit Aadhaar or a longer account number keeps every digit, so a
+// different value can never be read as it or restore as it.
+interface PhoneShape { phone: string; landline: boolean }
+const phoneShapeOf = (original: string, digits: string): PhoneShape | null => {
+  const text = asciiDigitsText(collapse(original));
+  const international = /^(?:\(\s*(?:\+\s*91|0091)\s*\)|\+\s*91|0091)/u.test(text);
+  const bareInternational = !international && /^91\D/u.test(text);
+  if (international || bareInternational) {
+    const rest = digits.startsWith('0091') ? digits.slice(4) : digits.startsWith('91') ? digits.slice(2) : digits;
+    const phone = rest.length === 11 && rest.startsWith('0') ? rest.slice(1) : rest;
+    if (phone.length === 10 && (!bareInternational || /^[6-9]/u.test(phone))) {
+      return { phone, landline: /^[1-5]/u.test(phone) };
+    }
+    return null;
+  }
+  if (digits.length === 11 && digits.startsWith('0') && /^\d{10}$/u.test(digits.slice(1))) {
+    const phone = digits.slice(1);
+    return { phone, landline: /^[1-5]/u.test(phone) };
+  }
+  if (digits.length === 10) return { phone: digits, landline: false };
+  return null;
+};
 // A telephone number is written with and without its country code or its leading nought, often in one file. The ten
-// digits behind them are the number, whichever way it was hidden.
-const numericPattern = (digits: string): string => {
-  const phone = /^(?:0091|91|0)?(\d{10})$/u.exec(digits)?.[1];
-  const landline = phone !== undefined && /^0[1-5]\d{9}$/u.test(digits);
-  const body = phone === undefined ? digitPattern(digits)
-    : landline
+// digits behind them are the number, whichever way it was hidden. Aadhaar and account numbers keep all their digits.
+const numericPattern = (digits: string, original: string = digits): string => {
+  const shape = phoneShapeOf(original, digits);
+  const country = `\\(?(?:\\+|00)?${digitPattern('91')}${NUMERIC_GAP}(?:\\(?${digitPattern('0')}\\)?${NUMERIC_GAP})?`;
+  const zero = `\\(?${digitPattern('0')}\\)?${NUMERIC_GAP}`;
+  const prefix = `(?:${country}|${zero})?`;
+  const body = shape === null ? digitPattern(digits)
+    : shape.landline
       // A landline behind 0 and an area code that begins with 1 to 5: the area code and its 0 are optional, so the
       // local number is caught without them as well as behind them and the country code.
-      ? `(?:(?:(?:(?:\\+|00)?${digitPattern('91')}|${digitPattern('0')})${NUMERIC_GAP})?${digitPattern(phone.slice(0, 2))}${NUMERIC_GAP})?${digitPattern(phone.slice(2))}`
-      : `(?:(?:(?:\\+|00)?${digitPattern('91')}|${digitPattern('0')})${NUMERIC_GAP})?${digitPattern(phone)}`;
+      ? `(?:${prefix}${digitPattern(shape.phone.slice(0, 2))}${NUMERIC_GAP})?${digitPattern(shape.phone.slice(2))}`
+      : `${prefix}${digitPattern(shape.phone)}`;
   return `(?<![\\p{Nd}])${body}(?![\\p{Nd}])`;
 };
 /** True for a telephone, Aadhaar or account number: ten digits or more and no letter. A date or a sum is shorter. */
@@ -263,9 +294,10 @@ export const isLongNumber = (text: string): boolean =>
   !text.includes(',') && (numericDigitsOf(collapse(text))?.length ?? 0) >= 10;
 /** The ways a hidden number stands in a text ("24110-12345" for "2411012345"), each once and as typed there. */
 export const numberSpellings = (text: string, word: string): string[] => {
-  const digits = numericDigitsOf(collapse(word));
+  const collapsed = collapse(word);
+  const digits = numericDigitsOf(collapsed);
   if (digits === null || text === '') return [];
-  return [...new Set([...text.matchAll(new RegExp(numericPattern(digits), 'giu'))].map((match) => match[0]))];
+  return [...new Set([...text.matchAll(new RegExp(numericPattern(digits, collapsed), 'giu'))].map((match) => match[0]))];
 };
 
 // Longest first, so a full name is tried before a name that is part of it. A repeated name keeps its first token.
@@ -295,7 +327,7 @@ const buildMatcher = (map: MaskMap): Matcher => {
     const weight = words.length * 100_000 + key.length;
     if (entry.hidden === true) {
       const digits = numericDigitsOf(original);
-      const source = digits === null ? namePattern(original) : `(?:${namePattern(original)})|(?:${numericPattern(digits)})`;
+      const source = digits === null ? namePattern(original) : `(?:${namePattern(original)})|(?:${numericPattern(digits, original)})`;
       hiddenKeys.set(key, entry.token);
       hidden.push({ key, regex: new RegExp(source, 'giu'), token: entry.token, weight });
     } else patterns.push({ key, pattern: namePattern(original), weight });
@@ -659,7 +691,7 @@ const namesIn = (text: string, map: MaskMap): string[] => {
     // An address that starts with a number is looked for as typed only: its digits fit too many places in a table.
     // A hidden number is also looked for in any other spacing; what was looked for before stays looked for.
     const hiddenDigits = entry.hidden === true ? numericDigitsOf(original) : null;
-    const sources = [...(hiddenDigits === null ? [] : [numericPattern(hiddenDigits)]), ...spellings.flatMap((name) =>
+    const sources = [...(hiddenDigits === null ? [] : [numericPattern(hiddenDigits, original)]), ...spellings.flatMap((name) =>
       (/^\p{N}/u.test(name) ? [namePattern(name, true)] : [namePattern(name, true), gappedPattern(name), gluedPattern(name)]))];
     const patterns = [...new Set(sources)].filter((source) => source !== null).map((source) => new RegExp(source, 'iu'));
     if (readings.some((reading) => patterns.some((pattern) => pattern.test(reading)))) hits.push(entry.original);
@@ -1110,15 +1142,16 @@ export function findPrintedTokens(text: string): string[] {
 export interface MaskPreview { masked: string; spans: { start: number; end: number; token: string }[]; unmaskedHits: string[]; warnings: ('phone' | 'aadhaar_like')[] } // spans index into masked
 
 // A number that looks like a phone or an Aadhaar is only reported, never redacted, and the number itself is not repeated.
-const AADHAAR_LIKE = /(?<![\p{L}\d+])\d{4}[ ./\n-]?\d{4}[ ./\n-]?\d{4}(?!\d)/u;
+const AADHAAR_LIKE = /(?<![\p{L}\d+])\d{4}(?: {1,3}|[./\n-])?\d{4}(?: {1,3}|[./\n-])?\d{4}(?!\d)/u;
 const COUNTRY = '(?:(?:\\+|00)?91[ .-]{0,3})?';
 const PHONE_LIKE = new RegExp([
   `(?<!\\d)${COUNTRY}\\(?0?\\)?[ -]?(?:\\(?[6-9](?:[ .\\n-]?\\d){4}\\)?[ .\\n-]?\\d(?:[ .\\n-]?\\d){4}|[6-9]\\d{0,4}(?:/\\d{1,5}){2,6}|[6-9]\\d{4}/\\d{5})(?!\\d)`,  // a mobile number, however it is grouped
   `(?<!\\d)${COUNTRY}0?[6-9]\\d{4}[ ./-]{1,3}\\d{5}(?!\\d)`,                          // 5 and 5, with any mark between
   `(?<!\\d)${COUNTRY}0?[6-9]\\d{2}[ .-]{1,3}\\d{3}[ .-]{1,3}\\d{4}(?!\\d)`,           // 3, 3 and 4
   `(?<!\\d)${COUNTRY}0?[6-9]\\d{3}[ .-]{1,3}\\d{3}[ .-]{1,3}\\d{3}(?!\\d)`,           // 4, 3 and 3
-  // A landline: the area code behind a 0 or the country code, then the number in one run or in two groups.
-  '(?<!\\d)(?:(?:\\+|00)91[ .-]{0,3}\\(?0?|\\(?0)[1-9]\\d{1,3}\\)?[ .-]{1,3}(?:\\d{6,8}|\\d{3,4}[ .-]{1,3}\\d{3,4})(?!\\d)',
+  // A landline: the area code behind a 0 or the country code, with the 0 in brackets or bare and the number in one
+  // run or in two groups.
+  '(?<!\\d)(?:(?:\\+|00)91[ .()-]{0,4}(?:\\(?0\\)?[ .()-]{0,4})?|\\(?0\\)?[ .()-]{0,2})[1-9]\\d{1,3}\\)?[ .-]{1,3}(?:\\d{6,8}|\\d{3,4}[ .-]{1,3}\\d{3,4})(?!\\d)',
   '\\(0\\d{2,4}\\)\\d{6,8}(?!\\d)', '(?<!\\d)0[1-9]\\d{9}(?!\\d)',             // with no space after the area code
 ].join('|'));
 // Text copied from Word, a PDF or a chat carries special spaces and dashes: they are read as plain ones.
