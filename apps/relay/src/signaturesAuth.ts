@@ -45,16 +45,29 @@ export type CreateGrantCipher = (rawKey: string | undefined) => Promise<GrantCip
 
 // ---- grantStore.ts --------------------------------------------------------------------------------------------
 
+/** One renewable sign-in. hash: SHA-256 of the renewal key as 64 hex characters; the key itself is never stored. */
+export interface RenewableSession { hash: string; drive: boolean; endsAtMs: number }
+
 export type GrantOp =
   | { op: 'grantGet'; account: AccountId }
-  | { op: 'grantPut'; account: AccountId; sealed: SealedGrant }
+  /** ifId given: writes only while the stored grant still has that id, so a newer sign-in's grant is never lost. */
+  | { op: 'grantPut'; account: AccountId; sealed: SealedGrant; ifId?: string }
+  /** Keeps the 10 newest sessions of the account; ended ones are dropped on every write. */
+  | { op: 'sessionAdd'; account: AccountId; session: RenewableSession; nowMs: number }
+  /** The session of this hash while it has not ended, else null. Changes nothing. */
+  | { op: 'sessionFind'; account: AccountId; hash: string; nowMs: number }
+  /** hash null: every session of the account. */
+  | { op: 'sessionRemove'; account: AccountId; hash: string | null }
   /** Deletes only while the stored grant still has this id, so a newer one is never lost. null: whatever is there. */
   | { op: 'grantDelete'; account: AccountId; id: string | null }
 
 export interface GrantStore {
   get(account: AccountId): Promise<SealedGrant | null>
-  put(account: AccountId, sealed: SealedGrant): Promise<void>
+  put(account: AccountId, sealed: SealedGrant, ifId?: string): Promise<void>
   remove(account: AccountId, id: string | null): Promise<void>
+  addSession(account: AccountId, session: RenewableSession, nowMs: number): Promise<void>
+  findSession(account: AccountId, hash: string, nowMs: number): Promise<RenewableSession | null>
+  removeSession(account: AccountId, hash: string | null): Promise<void>
 }
 /** Its own instance ('google-grants') of the UsageLedgerDO class, so sign-in never waits in the money queue. */
 export type CreateGrantStore = (ns: DurableObjectNamespace) => GrantStore
@@ -68,5 +81,5 @@ export interface AuthRouteDeps extends RouteDepsBase {
   cipher: GrantCipher | null
   grants: GrantStore | null
 }
-export type AuthOperation = 'config' | 'code' | 'renew' | 'disconnect'
+export type AuthOperation = 'config' | 'code' | 'renew' | 'signout' | 'disconnect'
 export type HandleAuth = (req: Request, env: Env, deps: AuthRouteDeps, op: AuthOperation) => Promise<Response>

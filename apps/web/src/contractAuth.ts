@@ -1,5 +1,5 @@
 // One sign-in, site side: exact signatures of the pieces. docs/ONE_SIGN_IN.md holds the rules they keep.
-import type { AuthAnswer } from '@arzi/core/apiAuth';
+import type { AuthCodeAnswer, AuthRenewAnswer } from '@arzi/core/apiAuth';
 import type { DriveTokenSource, GoogleAuth } from './contract';
 
 // ---- auth/oauthRedirect.ts ------------------------------------------------------------------------------------
@@ -18,7 +18,8 @@ export type RedirectReturn =
   | { kind: 'mismatch' };
 
 export interface OauthRedirect {
-  /** Makes state and PKCE verifier, keeps them in sessionStorage and leaves the page through `go`. */
+  /** Makes state and PKCE verifier, keeps them in sessionStorage and leaves the page through `go`. Rejects with an
+   *  Error whose message is 'storage_blocked', without leaving, when the request can't be stored and read back. */
   start(request: RedirectRequest): Promise<void>;
   /** Reads the address ONCE, removes code, state, scope and error from it at once and forgets the stored request. */
   finish(): RedirectReturn;
@@ -38,15 +39,19 @@ export type AuthResult<T> = { ok: true; data: T } | { ok: false; reason: 'refuse
 export interface AuthClient {
   /** null: the relay did not answer, so nothing is known. */
   oneSignIn(): Promise<boolean | null>;
-  code(code: string, codeVerifier: string): Promise<AuthResult<AuthAnswer>>;
-  renew(idToken: string): Promise<AuthResult<AuthAnswer>>;
-  disconnect(idToken: string): Promise<AuthResult<null>>;
+  code(o: { code: string; codeVerifier: string; drive: boolean }): Promise<AuthResult<AuthCodeAnswer>>;
+  /** 'refused': this session can't be renewed any more (401). 'unavailable': try again later. */
+  renew(o: { sub: string; renewKey: string }): Promise<AuthResult<AuthRenewAnswer>>;
+  /** Best effort, with keepalive, never throws and nobody waits for it. */
+  signOut(o: { sub: string; renewKey: string }): Promise<void>;
+  /** data: whether Google confirmed the withdrawal. */
+  disconnect(idToken: string, driveToken: string | null): Promise<AuthResult<boolean>>;
 }
 export type CreateAuthClient = (d: { baseUrl: string; fetchImpl?: typeof fetch; timeoutMs?: number /* 20000 */ }) => AuthClient;
 
 // ---- auth/oneSignIn.ts ----------------------------------------------------------------------------------------
 
-export type SignInNotice = 'refused' | 'mismatch' | 'unavailable' | 'not_allowed' | null;
+export type SignInNotice = 'refused' | 'mismatch' | 'unavailable' | 'not_allowed' | 'storage_blocked' | null;
 
 /**
  * A GoogleAuth the rest of the app already understands, with the one-button way in. init() decides the mode:
@@ -55,20 +60,26 @@ export type SignInNotice = 'refused' | 'mismatch' | 'unavailable' | 'not_allowed
 export interface OneSignIn extends GoogleAuth {
   mode(): 'redirect' | 'button';
   notice(): SignInNotice;
-  /** The button on the sign-in screen, and Connect Google Drive later. */
+  /** true: this session has ended or will end and can't be renewed, so the app shows the "Sign in again" bar. The
+   *  session object stays (current() goes on answering it) so the open draft stays on the screen. */
+  needsSignIn(): boolean;
+  /** Calls back when needsSignIn(), driveGranted() or notice() may have changed. Returns the way to stop. */
+  onState(run: () => void): () => void;
+  /** The button on the sign-in screen, Connect Google Drive and Sign in again. The app saves an open draft first. */
   begin(o: { drive: boolean; choose?: boolean }): void;
   /** Whether Google granted the Drive folder to this session. Always false in 'button' mode. */
   driveGranted(): boolean;
   /** The Drive token of this session, renewed through the relay. revoke() only forgets it here. */
   driveTokens(): DriveTokenSource;
-  /** Withdraws the permission at Google for every device. true when the relay confirmed it. */
+  /** Withdraws the permission at Google for every device. true only when Google confirmed it. */
   disconnectDrive(): Promise<boolean>;
 }
 export type CreateOneSignIn = (d: {
   older: GoogleAuth;
   redirect: OauthRedirect;
   client: AuthClient;
-  /** localStorage: key 'arzi.signin', value {"sub":string,"drive":boolean}. No token and no email, ever. */
+  /** localStorage: key 'arzi.signin', value {"sub":string,"drive":boolean} after a sign-in (drive: what Google last
+   *  granted AND the advocate chose), or {"choose":true} after a sign-out. No token, key or email, ever. */
   storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
   nowMs(): number;
   setTimer(run: () => void, ms: number): unknown;
@@ -92,6 +103,10 @@ export interface OneSignInScreenProps {
   /** Only with status 'error': a Try again button. */
   onRetry?: () => void;
 }
+
+/** components/SignInAgainBar.tsx: one quiet line at the top, role="status": "Your Google sign-in has ended. Your work is
+ *  saved on this device." with a "Sign in again" button. The app saves the open draft first, then calls begin(). */
+export interface SignInAgainBarProps { onSignIn(): void; /** Saving failed or Google can't be opened. */ problem: string | null }
 
 /** Extra, optional prop of SyncStatus. true: the small line of docs/ONE_SIGN_IN.md. Absent: exactly what it was. */
 export interface SyncLineProps { line?: boolean }
