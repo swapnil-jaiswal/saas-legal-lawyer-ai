@@ -219,42 +219,6 @@ interface Matcher {
   alt: Map<string, AltAlias>;
 }
 
-// A hidden word that is a number of six digits or more matches with up to three separators between any two digits,
-// bounded by no digit on either side, so the spacing or punctuation of a phone number does not undo the hiding.
-// Devanagari digits count as digits and match the same value in either script.
-const DEVANAGARI_DIGITS = '\u0966\u0967\u0968\u0969\u096a\u096b\u096c\u096d\u096e\u096f';
-const DATE_LIKE = /^[\p{Nd}]{1,4}[./-][\p{Nd}]{1,2}[./-][\p{Nd}]{1,4}$/u;
-const asciiDigit = (char: string): string | null => {
-  const at = char.codePointAt(0) ?? -1;
-  if (at >= 0x30 && at <= 0x39) return char;
-  if (at >= 0x966 && at <= 0x96f) return String.fromCharCode(at - 0x966 + 0x30);
-  return null;
-};
-const numericDigitsOf = (original: string): string | null => {
-  if (/\p{L}/u.test(original) || DATE_LIKE.test(original)) return null;
-  const digits: string[] = [];
-  for (const char of original) {
-    if (!/\p{Nd}/u.test(char)) continue;
-    const digit = asciiDigit(char);
-    if (digit === null) return null;
-    digits.push(digit);
-  }
-  return digits.length >= 6 ? digits.join('') : null;
-};
-const NUMERIC_GAP = '[\\s\u2010-\u2015\\-./]{0,3}';
-const numericPattern = (digits: string): string =>
-  `(?<![\\p{Nd}])${Array.from(digits).map((digit) =>
-    `[${digit}${DEVANAGARI_DIGITS.charAt(Number(digit))}]`).join(NUMERIC_GAP)}(?![\\p{Nd}])`;
-// A hidden word that is a date is matched exactly as it was typed: unmask can only give the registered spelling, and
-// a date must never come back in another spelling (12/03/2024 for 12.03.2024).
-const literalPattern = (original: string, loose = false): string => {
-  const numberEdgeBefore = '(?<![\\p{L}\\p{M}\\p{N}])';
-  const numberEdgeAfter = '(?![\\p{L}\\p{M}\\p{N}])';
-  const head = /^\p{Nd}/u.test(original) ? (loose ? numberEdgeBefore : HEAD_EDGE) : (loose ? PLAIN_HEAD_EDGE : HEAD_EDGE);
-  const tail = /\p{Nd}$/u.test(original) ? (loose ? numberEdgeAfter : TAIL_EDGE) : (loose ? PLAIN_TAIL_EDGE : TAIL_EDGE);
-  return head + Array.from(original).map(escapeRegExp).join(loose ? GUARD_JOINER_OPTIONAL : JOINER_OPTIONAL) + tail;
-};
-
 // Longest first, so a full name is tried before a name that is part of it. A repeated name keeps its first token.
 // The words the advocate hid are kept apart: they are laid over the names, never mixed with them.
 // A second entry for one name (same original, another token) is an alias's own token: it stands for the alias where
@@ -280,10 +244,7 @@ const buildMatcher = (map: MaskMap): Matcher => {
     if (words.length === 0) continue;
     const weight = words.length * 100_000 + key.length;
     if (entry.hidden === true) {
-      const digits = numericDigitsOf(original);
-      const source = DATE_LIKE.test(original) ? literalPattern(original)
-        : digits === null ? namePattern(original) : numericPattern(digits);
-      hidden.push({ key, regex: new RegExp(source, 'giu'), token: entry.token, weight });
+      hidden.push({ key, regex: new RegExp(namePattern(original), 'giu'), token: entry.token, weight });
     } else patterns.push({ key, pattern: namePattern(original), weight });
   }
   // The party's own name words: every word of the non-hidden entries that share the alias's token.
@@ -339,7 +300,16 @@ const DEV_HONORIFICS = new Set(['श्री', 'श्रीमती', 'कु
 const DEV_RELATIONS = new Set(['पुत्र', 'पुत्री', 'पत्नी']);
 const DEV_COMMON = new Set(['ने', 'को', 'का', 'की', 'के', 'से', 'और', 'व',
   'जी', 'द्वारा', 'एवं', 'तथा', 'या', 'अधिवक्ता', 'साहब', 'साहिब', 'बनाम', 'नामक', 'पर', 'में', 'तक', 'भी', 'ही',
-  'है', 'था', 'थी', 'थे', 'हैं', 'डॉ', 'मो']);
+  'है', 'था', 'थी', 'थे', 'हैं', 'डॉ', 'मो',
+  'लेकिन', 'परन्तु', 'परंतु', 'किन्तु', 'किंतु', 'मगर', 'बल्कि', 'कि', 'जो', 'जिस', 'जिसे', 'जिसने', 'जिसमें', 'जिन', 'यह', 'वह', 'ये', 'वे',
+  'इस', 'उस', 'इन', 'उन', 'इसे', 'उसे', 'इसके', 'उसके', 'इसलिए', 'अतः', 'अत', 'क्योंकि', 'यदि', 'अगर', 'तो', 'जब', 'तब', 'अब', 'फिर',
+  'तभी', 'जहाँ', 'जहां', 'वहाँ', 'वहां', 'यहाँ', 'यहां', 'बाद', 'पहले', 'पूर्व', 'साथ', 'बिना', 'लिए', 'हेतु', 'अनुसार', 'विरुद्ध', 'पक्ष', 'ओर',
+  'स्वयं', 'केवल', 'न', 'नहीं', 'मात्र', 'उक्त', 'उपरोक्त', 'कथित', 'अन्य', 'सभी', 'दोनों', 'एक', 'दो', 'तीन', 'मेरे', 'मैं', 'मैंने', 'हम',
+  'आज', 'कल', 'दिनांक', 'तारीख', 'समय', 'कृपया', 'जैसे', 'कहा', 'बताया', 'हुआ', 'हुए', 'हुई', 'गया', 'गई', 'गए', 'रहा', 'रहे', 'रही', 'करके',
+  'होकर', 'याची', 'याचिकाकर्ता', 'याचीगण', 'प्रार्थी', 'प्रार्थिनी', 'वादी', 'वादिनी', 'प्रतिवादी', 'प्रतिवादीगण', 'विपक्षी', 'आवेदक', 'अनावेदक',
+  'अपीलार्थी', 'प्रत्यर्थी', 'अभियुक्त', 'परिवादी', 'शिकायतकर्ता', 'पीड़ित', 'पीड़िता', 'गवाह', 'साक्षी', 'मृतक', 'मृतका', 'आरोपी', 'अभिकथित',
+  'शपथकर्ता', 'शपथी', 'न्यायालय', 'न्यायमूर्ति', 'माननीय', 'विद्वान', 'पुलिस', 'थाना', 'ग्राम', 'गाँव', 'गांव', 'जिला', 'तहसील', 'निवासी', 'अध्यापक',
+  'शिक्षक', 'अधिकारी', 'लिपिक', 'प्रधान', 'सचिव', 'निदेशक', 'प्रबंधक', 'मालिक', 'किरायेदार', 'भवदीय', 'नाम'].map((word) => word.normalize('NFC')));
 const RELATION_MARKS = new Set(['s', 'o', 'd', 'w', 'c', 'r', 'son', 'daughter', 'wife', 'husband', 'widow',
   'through', 'mother', 'father', 'brother', 'sister']);
 const otherNameWord = (word: string, ownWords: ReadonlySet<string>,
@@ -352,9 +322,21 @@ const otherNameWord = (word: string, ownWords: ReadonlySet<string>,
   }
   if (!/^\p{Lu}/u.test(normal) && beside.afterRelation !== true) return false;
   const key = normal.toLowerCase();
-  return !NAME_TITLES.has(key) && !HONORIFICS.has(key) && !RELATION_MARKS.has(key) && !NOT_A_NAME.has(key)
-    && !ownWords.has(key);
+  return !NAME_TITLES.has(key) && !HONORIFICS.has(key) && !RELATION_MARKS.has(key) && !isCommonWord(key)
+    && !NO_NAME_BESIDE.has(key) && !ownWords.has(key);
 };
+// Words that stand before a person in a paper with a capital letter and name nobody: a role, an opening word of a
+// sentence, or any word of a line in capitals.
+const NO_NAME_BESIDE = new Set(['plaintiff', 'plaintiffs', 'defendant', 'defendants', 'appellant', 'appellants', 'accused',
+  'complainant', 'complainants', 'informant', 'deponent', 'deceased', 'witness', 'tenant', 'landlord', 'owner', 'driver',
+  'buyer', 'seller', 'employee', 'employer', 'client', 'applicants', 'opponent', 'proforma', 'claimant', 'victim',
+  'prosecutrix', 'said', 'one', 'namely', 'later', 'now', 'today', 'thereafter', 'thereupon', 'therefore', 'however',
+  'moreover', 'further', 'furthermore', 'because', 'since', 'while', 'though', 'although', 'until', 'unless', 'once',
+  'again', 'even', 'just', 'still', 'yet', 'next', 'first', 'second', 'finally', 'accordingly', 'hence', 'consequently',
+  'meanwhile', 'subsequently', 'earlier', 'where', 'whereas', 'wherein', 'why', 'how', 'what', 'did', 'let', 'like',
+  'unlike', 'without', 'within', 'towards', 'behind', 'beside', 'near', 'via', 'signed', 'paid', 'told', 'gave', 'met',
+  'called', 'sent', 'asked', 'informed', 'served', 'filed', 'dear', 'respected', 'sir', 'madam', 'yours', 'faithfully',
+  'sincerely', 'name', 'signature', 'through', 'between', 'of']);
 // The given name may be an initial or a short form ("B. Qoshelle", "B.K. Qoshelle", "Mohd. Qoshelle"), may be wrapped
 // in quotes or brackets, may stand in small letters directly after a relation mark ("S/o balmir Qoshelle") and may end
 // the line above, as in text copied out of a PDF. An empty line, or a longer word with a full stop, ends what was said
@@ -409,31 +391,32 @@ const wordAfterAlias = (text: string, end: number): string | null => {
   const limit = Math.min(text.length, end + BEFORE_WINDOW);
   let i = end;
   let breaks = 0;
-  let hadGap = false;
   const skipGap = (): boolean => {
     while (i < limit) {
       const char = text[i] as string;
-      if (isSpaceNotLine(char)) { i += 1; hadGap = true; continue; }
+      if (isSpaceNotLine(char)) { i += 1; continue; }
       if (char === '\r' && i + 1 < limit && text[i + 1] === '\n') {
         if (breaks >= 1) return false;
-        breaks += 1; i += 2; hadGap = true; continue;
+        breaks += 1; i += 2; continue;
       }
       if (LINE_BREAK.test(char)) {
         if (breaks >= 1) return false;
-        breaks += 1; i += 1; hadGap = true; continue;
+        breaks += 1; i += 1; continue;
       }
       break;
     }
     return true;
   };
   if (!skipGap()) return null;
-  // The surname may stand first with a comma ("Qoshelle, Balmir").
-  if (i < limit && text[i] === ',') { i += 1; hadGap = true; if (!skipGap()) return null; }
+  // The surname may stand first, and then with a comma ("Qoshelle, Balmir"). Without one the next word is a verb or a
+  // heading as often as a name ("Qoshelle Deposed", "QOSHELLE STATES"), and the alias means the party.
+  if (i >= limit || text[i] !== ',') return null;
+  i += 1;
+  if (!skipGap()) return null;
   if (i < limit && OPENING_WRAPPER.has(text[i] as string)) {
-    i += 1; hadGap = true;
+    i += 1;
     while (i < limit && isSpaceNotLine(text[i] as string)) i += 1;
   }
-  if (!hadGap) return null;
   const word = /^([\p{L}\p{M}]+)/u.exec(text.slice(i, limit))?.[1];
   if (word === undefined) return null;
   if (i + word.length === limit && limit < text.length && /[\p{L}\p{M}]/u.test(text[limit] as string)) return null;
@@ -573,14 +556,8 @@ const namesIn = (text: string, map: MaskMap): string[] => {
     const spellings = [...new Set([original, original.replace(DRAWS_NOTHING, ''), original.normalize('NFKC')])]
       .filter((name) => name.trim() !== '');
     // An address that starts with a number is looked for as typed only: its digits fit too many places in a table.
-    // A hidden number matches with its spacing and punctuation folded, as the masker reads it. A hidden date is
-    // matched only as it was typed, never in another spelling.
-    const hiddenDate = entry.hidden === true && DATE_LIKE.test(original);
-    const hiddenDigits = entry.hidden === true && !hiddenDate ? numericDigitsOf(original) : null;
-    const sources = hiddenDigits !== null ? [numericPattern(hiddenDigits)]
-      : hiddenDate ? spellings.map((name) => literalPattern(name, true))
-        : spellings.flatMap((name) =>
-          (/^\p{N}/u.test(name) ? [namePattern(name, true)] : [namePattern(name, true), gappedPattern(name), gluedPattern(name)]));
+    const sources = spellings.flatMap((name) =>
+      (/^\p{N}/u.test(name) ? [namePattern(name, true)] : [namePattern(name, true), gappedPattern(name), gluedPattern(name)]));
     const patterns = [...new Set(sources)].filter((source) => source !== null).map((source) => new RegExp(source, 'iu'));
     if (readings.some((reading) => patterns.some((pattern) => pattern.test(reading)))) hits.push(entry.original);
   }
