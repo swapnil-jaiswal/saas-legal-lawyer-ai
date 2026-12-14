@@ -32,7 +32,7 @@ export const doctypeWords: UiCatalogue = {
   },
   'doctype.title.replication': {
     en: 'Replication to a written statement',
-    hi: 'लिखित कथन की प्रतिक्रिया (Replication to a written statement)',
+    hi: 'लिखित कथन का प्रत्युत्तर (Replication to a written statement)',
   },
   'doctype.title.rejoinder': {
     en: 'Rejoinder to a replication',
@@ -54,7 +54,7 @@ export const doctypeWords: UiCatalogue = {
   'doctype.short.substitution_application': { en: 'Substitution', hi: 'प्रतिस्थापन (Substitution)' },
   'doctype.short.notice_tpa_106': { en: 'Legal', hi: 'लीगल नोटिस (Legal)' },
   'doctype.short.notice_ni_138': { en: 'Legal', hi: 'लीगल नोटिस (Legal)' },
-  'doctype.short.replication': { en: 'Replication', hi: 'प्रतिक्रिया (Replication)' },
+  'doctype.short.replication': { en: 'Replication', hi: 'प्रत्युत्तर (Replication)' },
   'doctype.short.rejoinder': { en: 'Rejoinder', hi: 'पुनः उत्तर (Rejoinder)' },
   'doctype.short.evidence_affidavit': { en: 'Affidavit', hi: 'शपथपत्र (Affidavit)' },
   'doctype.short.first_appeal': { en: 'First appeal', hi: 'प्रथम अपील (First appeal)' },

@@ -87,7 +87,7 @@ export const CalendarFilePanel = ({
   // the neutral reference of the file.
   const canChoose = (item: CalendarPanelCase): boolean =>
     item.parties.some((name) => name.trim() !== '')
-    || ((item.namedReference ?? '').trim() !== '' && (item.namedReference ?? '').trim() !== item.reference.trim());
+    || ((item.namedReference ?? '').trim() !== '' && (item.namedReference ?? '').trim() !== (item.fileReference ?? item.reference).trim());
   const namesOffered = offerNames && cases.some(canChoose);
 
   const press = async (): Promise<void> => {
