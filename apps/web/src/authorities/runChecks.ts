@@ -90,16 +90,6 @@ export const runChecks: RunChecks = (input, deps) => runChecksRun(input as RunCh
 const runChecksRun = async (input: RunChecksInput, deps: RunChecksDeps): Promise<CitationCheck[]> => {
   const stopped = (): boolean => deps.signal?.aborted === true;
   const paragraphs = currentParagraphs(input.matter);
-  const previousText = new Map<string, string>();
-  for (const draft of Object.values(input.matter.sections)) {
-    const revision = revisionInForce(draft);
-    if (!revision) continue;
-    for (let i = 1; i < revision.paragraphs.length; i += 1) {
-      const current = revision.paragraphs[i];
-      const earlier = revision.paragraphs[i - 1];
-      if (current && earlier) previousText.set(current.id, earlier.text);
-    }
-  }
   const occurrences = deps.core.citeOccurrences(paragraphs);
   if (occurrences.length === 0) return [];
   const only = input.only === undefined ? null : new Set(input.only);
@@ -118,7 +108,7 @@ const runChecksRun = async (input: RunChecksInput, deps: RunChecksDeps): Promise
   const quotationIndexFor = (paragraphId: string): DraftQuotationIndex => {
     const held = quotationIndexes.get(paragraphId);
     if (held !== undefined) return held;
-    const built = indexDraftQuotations(texts.get(paragraphId) ?? '', previousText.get(paragraphId));
+    const built = indexDraftQuotations(texts.get(paragraphId) ?? '');
     quotationIndexes.set(paragraphId, built);
     return built;
   };

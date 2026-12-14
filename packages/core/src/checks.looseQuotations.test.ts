@@ -18,11 +18,14 @@ const markersOf = (text: string): CiteOccurrence[] => [...text.matchAll(/\{\{cit
   key: `p:${String(n)}`, paragraphId: 'p', authorityId: hit[1] as string, passageId: hit[2] as string,
   start: hit.index, end: hit.index + hit[0].length }));
 
+// R5: the source of each followed marker is passed with its id, as runChecks.ts passes them.
 const verdicts = (text: string) => {
   const index = indexDraftQuotations(text);
   const markers = markersOf(text);
-  return markers.map((marker) => evaluateQuotations(quotationCandidates(index, marker.start), PASSAGE,
-    otherSourceBeside(index, markers, marker), compareQuotation, looseQuotations(index, markers, marker)));
+  const sourceIds = [...new Set(markers.map((other) => `${other.authorityId}#${other.passageId}`))];
+  return markers.map((marker) => evaluateQuotations(quotationCandidates(index, marker.start),
+    sourceIds.map(() => PASSAGE), otherSourceBeside(index, markers, marker), compareQuotation,
+    looseQuotations(index, markers, marker), sourceIds));
 };
 
 describe('a quotation outside every cited sentence', () => {

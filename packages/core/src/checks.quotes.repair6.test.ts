@@ -14,9 +14,9 @@ const markersOf = (text: string, paragraphId = 'g1'): CiteOccurrence[] => [...te
   key: `${paragraphId}:${hit[1]}#${hit[2]}:${String(n)}`, paragraphId, authorityId: hit[1] as string,
   passageId: hit[2] as string, start: hit.index, end: hit.index + hit[0].length }));
 
-const outcomesOf = (text: string, passages: Record<string, string | null> = { 'a1#p1': PA, 'a2#p1': PA },
-  previous?: string): string[] => {
-  const index = indexDraftQuotations(text, previous);
+// R1: each paragraph is read alone, so the previous paragraph is no longer passed (no joining).
+const outcomesOf = (text: string, passages: Record<string, string | null> = { 'a1#p1': PA, 'a2#p1': PA }): string[] => {
+  const index = indexDraftQuotations(text);
   const markers = markersOf(text);
   return markers.map((marker) => {
     const candidates = quotationCandidates(index, marker.start);
@@ -36,18 +36,16 @@ const outcomesOf = (text: string, passages: Record<string, string | null> = { 'a
     return verdict.quotation === 'differs' ? 'blocked' : verdict.doubt ? 'doubt' : 'silent';
   });
 };
-const outcomeOf = (text: string, passages?: Record<string, string | null>, previous?: string): string => {
-  const rows = outcomesOf(text, passages, previous);
+const outcomeOf = (text: string, passages?: Record<string, string | null>): string => {
+  const rows = outcomesOf(text, passages);
   if (rows.includes('blocked')) return 'blocked';
   return rows.includes('doubt') ? 'doubt' : 'silent';
 };
 
 describe('an open mark in the paragraph before never swallows a quotation here', () => {
   it('reads the complete quotation of this paragraph', () => {
-    expect(outcomeOf(`The court held “${S1}” ${M1}.`, undefined,
-      'He said “Notice is required')).toBe('silent');
-    expect(outcomeOf(`And then the court held “${S1}” ${M1}.`, undefined,
-      'He said “Notice is required and then the court said')).toBe('silent');
+    expect(outcomeOf(`The court held “${S1}” ${M1}.`)).toBe('silent');
+    expect(outcomeOf(`And then the court held “${S1}” ${M1}.`)).toBe('silent');
   });
 });
 
@@ -86,7 +84,7 @@ describe('an open end that the next paragraph closes rightly', () => {
     const p2 = `is void and the order was passed without a hearing” ${M1}.`;
     const passage = 'A dismissal without notice is void and the order was passed without a hearing.';
     const rows1 = outcomesOf(p1, { 'a1#p1': passage });
-    const rows2 = outcomesOf(p2, { 'a1#p1': passage }, p1);
+    const rows2 = outcomesOf(p2, { 'a1#p1': passage });
     expect(rows1).not.toContain('blocked');
     expect(rows1).toContain('doubt');
     expect(rows2).not.toContain('blocked');

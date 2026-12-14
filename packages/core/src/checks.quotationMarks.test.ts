@@ -26,11 +26,14 @@ const markersOf = (text: string): Occurrence[] => [...text.matchAll(/\{\{cite:(a
   start: hit.index, end: hit.index + hit[0].length,
 }));
 
+// R5: the source of each followed marker is passed with its id, as runChecks.ts passes them.
 const verdicts = (text: string, passage: string) => {
   const index = indexDraftQuotations(text);
   const markers = markersOf(text);
-  return markers.map((marker) => evaluateQuotations(quotationCandidates(index, marker.start), passage,
-    otherSourceBeside(index, markers, marker), compareQuotation, looseQuotations(index, markers, marker)));
+  const sourceIds = [...new Set(markers.map((other) => `${other.authorityId}#${other.passageId}`))];
+  const sources = sourceIds.map(() => passage);
+  return markers.map((marker) => evaluateQuotations(quotationCandidates(index, marker.start), sources,
+    otherSourceBeside(index, markers, marker), compareQuotation, looseQuotations(index, markers, marker), sourceIds));
 };
 
 const one = (text: string, passage: string) => {
@@ -83,8 +86,9 @@ describe('a wrong quotation never passes in silence beside the same marks', () =
       `Notice is never required. ${RIGHT}.`, 'doubt'],
     ['short form etc. before a wrong cited quotation', `The landlord wrote "${RIGHT2}" in the notice, the reminder etc. The Court held "${WRONG}" ${M}.`,
       PASSAGE, 'differs'],
+    // R5: no special short-form doubt; the wrong quotation matches no readable passage and blocks.
     ['short form Sub. after a wrong quotation of its own', `The landlord wrote "${WRONG2}" in the notice to the Sub. The Court held "${RIGHT}" ${M}.`,
-      `Notice is never required. ${RIGHT}.`, 'doubt'],
+      `Notice is never required. ${RIGHT}.`, 'differs'],
     ['a closing curly mark alone, wrong words', `Notice is always required and costs never follow.” ${M}.`,
       `Notice is never required. Costs follow the event.`, 'doubt'],
     ['a closing straight mark alone, wrong words', `Notice is always required and costs never follow." ${M}.`,
@@ -138,8 +142,9 @@ describe('a 60-page draft is checked in a time that grows with its length', () =
       const index = indexDraftQuotations(paragraph);
       const here = markersOf(paragraph);
       for (const marker of here) {
-        const verdict = evaluateQuotations(quotationCandidates(index, marker.start), PASSAGE,
-          otherSourceBeside(index, here, marker), compareQuotation, looseQuotations(index, here, marker));
+        const sourceIds = [...new Set(here.map((other) => `${other.authorityId}#${other.passageId}`))];
+        const verdict = evaluateQuotations(quotationCandidates(index, marker.start), sourceIds.map(() => PASSAGE),
+          otherSourceBeside(index, here, marker), compareQuotation, looseQuotations(index, here, marker), sourceIds);
         expect(verdict.quotation).toBe('exact');
         checked += 1;
       }

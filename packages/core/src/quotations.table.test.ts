@@ -1,0 +1,233 @@
+/// <reference types="node" />
+// One table of every sentence the reviewers gave with an exact input, with the outcome rules R1-R7 demand.
+// Fed the way runChecks.ts feeds the check: citeOccurrences, indexDraftQuotations per paragraph, quotationCandidates,
+// looseQuotations, sameSentenceMarkers sources in marker order with duplicates removed and unreadable passages as
+// null, then evaluateQuotations with compareQuotation and sourceIds.
+import { describe, expect, it } from 'vitest';
+import {
+  citeOccurrences, evaluateQuotations, indexDraftQuotations, looseQuotations, quotationCandidates,
+  sameSentenceMarkers,
+} from './checks';
+import { compareQuotation } from './citations';
+
+type Expect = 'exact' | 'doubt' | 'blocked' | 'none';
+type Passages = Record<string, string | null>;
+
+const P1 = 'Notice is required before dismissal. A dismissal without notice is void. Costs follow the event. '
+  + 'The tenant shall pay rent monthly.';
+const PA = 'Notice is required before dismissal. A dismissal without notice is void.';
+const PB = 'Service of notice must be proved. The order was passed without a hearing.';
+const SEVEN = "The tenant must give at least seven days' notice before leaving the premises.";
+const H1 = 'यह आदेश बिना सुनवाई के पारित किया गया है';
+const H2 = 'अपील की अवधि तीस दिन है';
+const HW = 'सुनवाई आवश्यक नहीं है';
+const HPA = `प्रथम अंश यह है। ${H1}।`;
+const HPB = `दूसरा अंश यह है। ${H2}।`;
+const M1 = '{{cite:a1#p1}}';
+const M2 = '{{cite:a2#p1}}';
+
+interface Row {
+  id: string
+  name: string
+  text: string
+  passages: Passages
+  expect: Expect
+}
+
+const rows: Row[] = [
+  // REVIEWS 4 (briefs5): single-quoted misquote and '24 hours quotation
+  { id: 'R4-1', name: "unclosed single 'Notice is always required", text: `The Court held 'Notice is always required ${M1}.`, passages: { 'a1#p1': SEVEN }, expect: 'blocked' },
+  { id: 'R4-2', name: 'curly unclosed single Notice is always required', text: `The Court held ‘Notice is always required ${M1}.`, passages: { 'a1#p1': SEVEN }, expect: 'blocked' },
+  { id: 'R4-3', name: "'24 hours is enough notice' misquote", text: `The Court held '24 hours is enough notice' ${M1}.`, passages: { 'a1#p1': SEVEN }, expect: 'blocked' },
+  { id: 'R4-4', name: 'curly 24 hours misquote', text: `The Court held ‘24 hours is enough notice’ ${M1}.`, passages: { 'a1#p1': SEVEN }, expect: 'blocked' },
+  { id: 'R4-5', name: 'unclosed single words standing in passage is a doubt', text: `The Court held 'Notice is always required ${M1}.`, passages: { 'a1#p1': 'Notice is always required.' }, expect: 'doubt' },
+  { id: 'R4-6', name: "'24 hours quotation right", text: `The Court held '24 hours is enough notice' ${M1}.`, passages: { 'a1#p1': 'It was noted that 24 hours is enough notice.' }, expect: 'exact' },
+
+  // REVIEWS 5: orphan closer does not swallow a later correct quotation
+  { id: 'R5-1', name: 'orphan curly closer then right quotation', text: `Costs never follow.” The Court held “A dismissal without notice is void” ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'doubt' },
+  { id: 'R5-2', name: 'orphan curly single closer then right quotation', text: `Costs never follow.’ The Court held “A dismissal without notice is void” ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'doubt' },
+
+  // OPUS on all 1: stray single mark / years
+  { id: 'Y-1', name: "March '24 straight", text: `In March '24 the Court held "A dismissal without notice is void" ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'exact' },
+  { id: 'Y-2', name: 'March ‘24 curly', text: `In March ‘24 the Court held “A dismissal without notice is void” ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'exact' },
+  { id: 'Y-3', name: "FY '23-'24", text: `For FY '23-'24 the Court held "A dismissal without notice is void" ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'exact' },
+  { id: 'Y-4', name: 'FY ‘23-‘24 curly', text: `For FY ‘23-‘24 the Court held “A dismissal without notice is void” ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'exact' },
+  { id: 'Y-5', name: "In '24 the court held right curly", text: `In '24 the court held “A dismissal without notice is void” ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'exact' },
+
+  // OPUS on all 2: quotation credited to the wrong judgment
+  { id: 'SW-1', name: 'Input A extra see also marker', text: `The Court held “Service of notice must be proved” {{cite:a1#p1}} and “Notice is required before dismissal” {{cite:b1#p1}}, see also {{cite:c1#p1}}.`, passages: { 'a1#p1': 'Notice is required before dismissal.', 'b1#p1': 'Service of notice must be proved.', 'c1#p1': 'Costs follow the event.' }, expect: 'doubt' },
+  { id: 'SW-2', name: 'Input B as also noted', text: `The Court held “Service of notice must be proved” {{cite:a1#p1}}, as also noted in {{cite:b1#p1}}.`, passages: { 'a1#p1': 'Notice is required before dismissal.', 'b1#p1': 'Service of notice must be proved.' }, expect: 'doubt' },
+  { id: 'SW-3', name: 'two marks wrong quotation', text: `“Notice is never required” {{cite:a1#p1}} {{cite:a1#p2}}`, passages: { 'a1#p1': PA, 'a1#p2': PB }, expect: 'blocked' },
+  { id: 'SW-4', name: 'two marks two quotations swapped', text: `It says “Service of notice must be proved” ${M1} and “Notice is required before dismissal” ${M2}.`, passages: { 'a1#p1': PA, 'a2#p1': PB }, expect: 'doubt' },
+  { id: 'SW-5', name: 'two marks two right quotations', text: `It says “Notice is required before dismissal” ${M1} and “Service of notice must be proved” ${M2}.`, passages: { 'a1#p1': PA, 'a2#p1': PB }, expect: 'exact' },
+  { id: 'SW-6', name: 'two marks one right quotation', text: `The judgment says “A dismissal without notice is void” ${M1} ${M2}.`, passages: { 'a1#p1': PA, 'a2#p1': PB }, expect: 'exact' },
+  { id: 'SW-7', name: 'quotation in second passage after first mark', text: `The judgment says “Service of notice must be proved” ${M1} ${M2}.`, passages: { 'a1#p1': PA, 'a2#p1': PB }, expect: 'doubt' },
+  { id: 'SW-8', name: 'quotation right only in a passage of another sentence', text: `It says “Notice is required before dismissal” {{cite:a1#p2}}`, passages: { 'a1#p1': PA, 'a1#p2': 'Costs follow the event. The appeal is allowed.' }, expect: 'blocked' },
+  { id: 'SW-9', name: 'quotation wrong in own passage', text: `“A dismissal without notice is void” ${M1}.`, passages: { 'a1#p1': PB }, expect: 'blocked' },
+
+  // REVIEWS 12 / OPUS 2: case names after a quotation do not soften a definite misquote
+  { id: 'CN-1', name: 'Zed v. Union of India misquote', text: `The Court held "Notice is always required" in Zed v. Union of India ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'blocked' },
+  { id: 'CN-2', name: 'Zed Pvt. Ltd. v. State of Goa misquote', text: `"A dismissal with notice is never void", held the Court in Zed Pvt. Ltd. v. State of Goa ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'blocked' },
+  { id: 'CN-3', name: 'Zed v. Union of India in-line misquote', text: `The Court held "A dismissal with notice is never void" in Zed v. Union of India ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'blocked' },
+  { id: 'CN-4', name: 'Hon. Justice Rao misquote', text: `"A dismissal with notice is never void", said Hon. Justice Rao ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'blocked' },
+  { id: 'CN-5', name: 'unclosed straight single misquote', text: `The Court held 'A dismissal with notice is never void ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'blocked' },
+  { id: 'CN-6', name: 'unclosed curly single misquote', text: `The Court held ‘A dismissal with notice is never void ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'blocked' },
+
+  // REVIEWS 4 re-run: straight, 24 hours, curly; blocks
+  { id: 'B-1', name: 'straight double wrong', text: `The Court held "Notice is never required" ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'blocked' },
+  { id: 'B-2', name: 'straight single wrong', text: `The Court held 'Notice is never required' ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'blocked' },
+  { id: 'B-3', name: 'curly single wrong', text: `The Court held ‘Notice is never required’ ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'blocked' },
+  { id: 'B-4', name: 'straight double right', text: `The Court held "Notice is required before dismissal" ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'exact' },
+  { id: 'B-5', name: 'quotation never closed wrong', text: `The court held “Notice is always required ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'blocked' },
+  { id: 'B-6', name: 'unclosed double words in passage doubt', text: `The court held “A dismissal without notice is void ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'doubt' },
+  { id: 'B-7', name: 'unclosed single words in passage doubt', text: `The court held 'A dismissal without notice is void ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'doubt' },
+
+  // Apostrophes and decades
+  { id: 'A-1', name: "landlords' straight possessive", text: `The Court held “A dismissal without notice is void” after the landlords' rights were argued ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'exact' },
+  { id: 'A-2', name: 'landlords’ curly possessive', text: `The Court held “A dismissal without notice is void” after the landlords’ rights were argued ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'exact' },
+  { id: 'A-3', name: "the '90s decade", text: `The Court held “A dismissal without notice is void” in the '90s ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'exact' },
+  { id: 'A-4', name: "Ltd.'s straight", text: `In Zed Pvt. Ltd.'s case the Court held “A dismissal without notice is void” ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'exact' },
+  { id: 'A-5', name: 'Ltd.’s curly', text: `In Zed Pvt. Ltd.’s case the Court held “A dismissal without notice is void” ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'exact' },
+  { id: 'A-6', name: "(2)'s bracket possessive", text: `In (2)'s case the Court held “A dismissal without notice is void” ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'exact' },
+  { id: 'A-7', name: "advocates' possessive", text: `The advocates' contention was that “A dismissal without notice is void” ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'exact' },
+  { id: 'A-8', name: "hon'ble apostrophe", text: `The hon'ble Court held “A dismissal without notice is void” ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'exact' },
+  { id: 'A-9', name: "apostrophe inside quotation", text: `The Court held “The tenant's rent is due” ${M1}.`, passages: { 'a1#p1': "The tenant's rent is due." }, expect: 'exact' },
+  { id: 'A-10', name: "year '24 with landlords' association no quotation", text: `In '24 the landlords' association met ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'none' },
+  { id: 'A-11', name: "year '24 with landlords' rights and right quotation", text: `In '24 the landlords' rights were upheld “A dismissal without notice is void” ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'exact' },
+  { id: 'A-12', name: 'year ‘24 with landlords’ rights curly', text: `In ‘24 the landlords’ rights were upheld “A dismissal without notice is void” ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'exact' },
+  { id: 'A-13', name: "year '24 with a proper later single quotation", text: `In '24 the court said 'Notice is required before dismissal' ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'exact' },
+  { id: 'A-14', name: 'year ‘24 with a proper later curly single quotation', text: `In ‘24 the court said ‘Notice is required before dismissal’ ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'exact' },
+  { id: 'A-15', name: "year '24 and one-word single quotation", text: `In '24 the word 'notice' was used ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'none' },
+  { id: 'A-16', name: "'24 hours quotation wrong was noted", text: `'24 hours is enough notice' was noted ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'blocked' },
+  { id: 'A-17', name: "'10 days notice is required wrong", text: `The rule '10 days notice is required' was applied ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'blocked' },
+  { id: 'A-18', name: "'24 hours quotation right", text: `'24 hours is enough notice' was noted ${M1}.`, passages: { 'a1#p1': '24 hours is enough notice was given.' }, expect: 'exact' },
+
+  // R1: each paragraph read alone; no joining
+  { id: 'P-1', name: 'second paragraph orphan curly closer', text: `without any notice at all” ${M1} ${M2}.`, passages: { 'a1#p1': PA, 'a2#p1': PB }, expect: 'doubt' },
+  { id: 'P-2', name: 'second paragraph orphan straight closer', text: `without a hearing" ${M1} ${M2}.`, passages: { 'a1#p1': PA, 'a2#p1': PB }, expect: 'doubt' },
+  { id: 'P-3', name: 'second paragraph right quotation after earlier unclosed curly', text: `The court held “A dismissal without notice is void” ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'exact' },
+  { id: 'P-4', name: 'second paragraph complete quotation after earlier unclosed straight', text: `The court held "A dismissal without notice is void" ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'exact' },
+  { id: 'P-5', name: 'unclosed fragment with marker in its paragraph stands in passage', text: `The Judge said ${M1} that “A dismissal without notice`, passages: { 'a1#p1': P1 }, expect: 'doubt' },
+  { id: 'P-6', name: 'closing fragment with orphan closer after earlier paragraph opener', text: `is void and the order was passed without a hearing” ${M1}.`, passages: { 'a1#p1': PA }, expect: 'doubt' },
+  { id: 'P-7', name: 'two paragraphs each with own right quotation (second)', text: `The Court held “A dismissal without notice is void” ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'exact' },
+  { id: 'P-8', name: 'orphan closer then a wrong complete second quotation', text: `was void" and "other words" end ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'blocked' },
+
+  // R6: brackets
+  { id: 'BR-1', name: '[N]otice at word start', text: `“[N]otice is required before dismissal” {{cite:a1#p1}} {{cite:a2#p1}}.`, passages: { 'a1#p1': 'Notice is required before dismissal.', 'a2#p1': 'Costs follow the event.' }, expect: 'exact' },
+  { id: 'BR-2', name: 'bracket insertion mid sentence', text: `“A dismissal [of a clerk] without notice is void” ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'exact' },
+  { id: 'BR-3', name: 'bracket at start', text: `“[a] dismissal without notice is void” ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'exact' },
+  { id: 'BR-4', name: 'bracket around word', text: `“Notice is required [before] dismissal” ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'exact' },
+  { id: 'BR-5', name: 'wrong word outside brackets', text: `“A dismissal [of a clerk] with notice is void” ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'blocked' },
+    // [Reserved] is one word: R7 leaves it unchecked in a draft; compareQuotation itself is checked below.
+  { id: 'BR-6', name: '[Reserved] whole bracketed one-word quotation unchecked', text: `The transcript read “[Reserved]” ${M1}.`, passages: { 'a1#p1': 'The official transcript reads [Reserved] after the heading.' }, expect: 'none' },
+  { id: 'BR-7', name: '[Reserved] absent one-word quotation unchecked', text: `The transcript read “[Reserved]” ${M1}.`, passages: { 'a1#p1': 'The official transcript reads Reserved after the heading.' }, expect: 'none' },
+  { id: 'BR-8', name: '[t]he order', text: `The judge wrote “[t]he order was void” ${M1}.`, passages: { 'a1#p1': 'The order was void.' }, expect: 'exact' },
+  { id: 'BR-9', name: '[T]he order', text: `The judge wrote “[T]he order was void” ${M1}.`, passages: { 'a1#p1': 'The order was void.' }, expect: 'exact' },
+  { id: 'BR-10', name: 'notic[e] touching end', text: `The judge wrote “the order was notic[e]” ${M1}.`, passages: { 'a1#p1': 'the order was notice' }, expect: 'exact' },
+  { id: 'BR-11', name: 'voi[d] touching end', text: `The judge wrote “A dismissal without notice is voi[d]” ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'exact' },
+  { id: 'BR-12', name: 'foo [bar] whole words', text: `The words “foo [bar]” ${M1}.`, passages: { 'a1#p1': 'foo baz' }, expect: 'exact' },
+  { id: 'BR-13', name: 'foo [bar] boundary needed', text: `The words “foo [bar]” ${M1}.`, passages: { 'a1#p1': 'foobar baz' }, expect: 'blocked' },
+  { id: 'BR-14', name: 'bar [foo] boundary needed', text: `The words “bar [foo]” ${M1}.`, passages: { 'a1#p1': 'barfoo' }, expect: 'blocked' },
+
+  // R7: one-word quotations unchecked
+  { id: 'W-1', name: 'double one-word never', text: `The word “never” ${M1} ${M2} decides it.`, passages: { 'a1#p1': PA, 'a2#p1': PB }, expect: 'none' },
+  { id: 'W-2', name: 'double one-word fraud', text: `It is “fraud” ${M1} ${M2}.`, passages: { 'a1#p1': PA, 'a2#p1': PB }, expect: 'none' },
+  { id: 'W-3', name: 'single scare quote void', text: `The judgment calls the order “void” ${M1} ${M2}.`, passages: { 'a1#p1': PA, 'a2#p1': PB }, expect: 'none' },
+
+  // ellipsis, sentences, marks before and after, loose quotations
+  { id: 'E-1', name: 'ellipsis right', text: `It says “Notice is required ... dismissal” ${M1}.`, passages: { 'a1#p1': PA }, expect: 'exact' },
+  { id: 'E-2', name: 'ellipsis wrong words', text: `It says “Notice is required ... costs follow” ${M1}.`, passages: { 'a1#p1': PA }, expect: 'blocked' },
+  { id: 'E-3', name: 'quotation over two sentences', text: `It says “Notice is required before dismissal. A dismissal without notice is void” ${M1}.`, passages: { 'a1#p1': PA }, expect: 'exact' },
+  { id: 'E-4', name: 'quotation over two sentences wrong', text: `It says “Notice is required before dismissal. A dismissal with notice is void” ${M1}.`, passages: { 'a1#p1': PA }, expect: 'blocked' },
+  { id: 'E-5', name: 'one mark before one after, quotation in its own second passage', text: `As held ${M1} the court says “Service of notice must be proved” ${M2}.`, passages: { 'a1#p1': PA, 'a2#p1': PB }, expect: 'exact' },
+  { id: 'E-6', name: 'both marks before the quotation right', text: `As held in ${M1} and ${M2}, the court says “A dismissal without notice is void”.`, passages: { 'a1#p1': PA, 'a2#p1': PB }, expect: 'exact' },
+  { id: 'E-7', name: 'both marks before the quotation wrong', text: `As held in ${M1} and ${M2}, the court says “Notice is never required”.`, passages: { 'a1#p1': PA, 'a2#p1': PB }, expect: 'blocked' },
+  { id: 'E-8', name: 'loose wrong quotation after a cited sentence', text: `It says “A dismissal without notice is void” ${M1}. The court said “Costs never follow the event”.`, passages: { 'a1#p1': P1 }, expect: 'doubt' },
+  { id: 'E-9', name: 'loose right quotation after a cited sentence', text: `It says “A dismissal without notice is void” ${M1}. The court said “Costs follow the event”.`, passages: { 'a1#p1': P1 }, expect: 'exact' },
+  { id: 'E-10', name: 'loose wrong quotation before a cited sentence', text: `The court said “Costs never follow the event”. It says “A dismissal without notice is void” ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'doubt' },
+  { id: 'E-11', name: 'nested single inside outer, outer in other passage', text: `The court said “The rule is ‘A dismissal without notice is void’ here.” ${M1} ${M2}.`, passages: { 'a1#p1': PA, 'a2#p1': "The rule is 'A dismissal without notice is void' here." }, expect: 'doubt' },
+  { id: 'E-12', name: 'nested single wrong inside outer', text: `The court said “The rule is ‘A dismissal with notice is never void’ here.” ${M1} ${M2}.`, passages: { 'a1#p1': PA, 'a2#p1': "The rule is 'A dismissal without notice is void' here." }, expect: 'blocked' },
+  { id: 'E-13', name: 'mark after comma then punctuation', text: `The judgment says “Notice is required before dismissal”, ${M1}.`, passages: { 'a1#p1': PA }, expect: 'exact' },
+  { id: 'E-14', name: 'same passage marked twice wrong', text: `It says “Notice is never required” ${M1} {{cite:a1#p2}}.`, passages: { 'a1#p1': PA, 'a1#p2': PB }, expect: 'blocked' },
+  { id: 'E-15', name: 'three marks wrong quotation', text: `It says “Notice is never required” ${M1} {{cite:a1#p2}} ${M2}.`, passages: { 'a1#p1': PA, 'a1#p2': PB, 'a2#p1': 'Costs follow the event.' }, expect: 'blocked' },
+
+  // Hindi with danda
+  { id: 'H-1', name: 'Hindi right quotation', text: `न्यायालय ने कहा “${H1}” ${M1} ${M2}।`, passages: { 'a1#p1': HPA, 'a2#p1': HPB }, expect: 'exact' },
+  { id: 'H-2', name: 'Hindi wrong quotation', text: `न्यायालय ने कहा “${HW}” ${M1} ${M2}।`, passages: { 'a1#p1': HPA, 'a2#p1': HPB }, expect: 'blocked' },
+  { id: 'H-3', name: 'Hindi straight marks wrong', text: `न्यायालय ने कहा "${HW}" ${M1} ${M2}।`, passages: { 'a1#p1': HPA, 'a2#p1': HPB }, expect: 'blocked' },
+  { id: 'H-4', name: 'Hindi wrong quotation other passage unreadable', text: `न्यायालय ने कहा “${HW}” ${M1} ${M2}।`, passages: { 'a1#p1': HPA, 'a2#p1': null }, expect: 'doubt' },
+  { id: 'H-5', name: 'Hindi danda inside wrong quotation then right one', text: `न्यायालय ने कहा “${HW}।” तथा “${H2}” ${M1} ${M2}।`, passages: { 'a1#p1': HPA, 'a2#p1': HPB }, expect: 'blocked' },
+  { id: 'H-6', name: 'Hindi two right quotations', text: `न्यायालय ने कहा “${H1}” ${M1} और “${H2}” ${M2}।`, passages: { 'a1#p1': HPA, 'a2#p1': HPB }, expect: 'exact' },
+  { id: 'H-7', name: 'Hindi quotation right only in second passage after first mark', text: `न्यायालय ने कहा “${H2}” ${M1} ${M2}।`, passages: { 'a1#p1': HPA, 'a2#p1': HPB }, expect: 'doubt' },
+  { id: 'H-8', name: 'Hindi danda inside right quotation then right one', text: `न्यायालय ने कहा “${H1}।” तथा “${H2}” ${M1} ${M2}।`, passages: { 'a1#p1': HPA, 'a2#p1': HPB }, expect: 'doubt' },
+  { id: 'H-9', name: 'Hindi two quotations one wrong', text: `न्यायालय ने कहा “${H1}” ${M1} और “${HW}” ${M2}।`, passages: { 'a1#p1': HPA, 'a2#p1': HPB }, expect: 'blocked' },
+
+  // Source not in the register
+  { id: 'G-1', name: 'quotation tied to an unregistered source', text: `The court held “Notice is required before dismissal” {{cite:ghost#p1}} and “Costs follow the event” ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'doubt' },
+  { id: 'G-2', name: 'own passage unreadable found in another', text: `The Court held “Notice is required before dismissal” ${M2} and noted it ${M1}.`, passages: { 'a1#p1': PA, 'a2#p1': null }, expect: 'doubt' },
+];
+
+// Every row with its reviewer file in the name block above; the table must stay at least 90 rows.
+const table: Row[] = rows;
+
+const rowsOf = (text: string, passages: Passages) => {
+  const markers = citeOccurrences([{ id: 'p1', text, factIds: [], basis: null }]);
+  const index = indexDraftQuotations(text);
+  const registered = new Set(Object.keys(passages).map((key) => key.split('#')[0]));
+  return markers.map((marker) => {
+    const inside = `${marker.authorityId}#${marker.passageId}`;
+    const passage = Object.prototype.hasOwnProperty.call(passages, inside) ? passages[inside] ?? null : null;
+    const candidates = quotationCandidates(index, marker.start);
+    const loose = looseQuotations(index, markers.filter((other) => registered.has(other.authorityId)), marker);
+    if (passage === null) {
+      return { key: marker.key, quotation: candidates.length === 0 ? 'not_applicable' : 'not_checked', doubt: false };
+    }
+    if (candidates.length + loose.length === 0) return { key: marker.key, quotation: 'not_applicable', doubt: false };
+    const sources: (string | null)[] = [];
+    const sourceIds: string[] = [];
+    const seen = new Set<string>();
+    for (const other of sameSentenceMarkers(index, markers, marker)) {
+      if (!registered.has(other.authorityId)) continue;
+      const otherInside = `${other.authorityId}#${other.passageId}`;
+      if (seen.has(otherInside)) continue;
+      seen.add(otherInside);
+      sourceIds.push(otherInside);
+      sources.push(passages[otherInside] ?? null);
+    }
+    const verdict = evaluateQuotations(candidates, sources, false, compareQuotation, loose, sourceIds);
+    return { key: marker.key, quotation: verdict.quotation, doubt: verdict.doubt };
+  });
+};
+
+const outcomeOf = (text: string, passages: Passages): Expect => {
+  const result = rowsOf(text, passages);
+  if (result.some((row) => row.quotation === 'differs')) return 'blocked';
+  if (result.some((row) => row.doubt)) return 'doubt';
+  if (result.some((row) => row.quotation === 'exact')) return 'exact';
+  return 'none';
+};
+
+describe('quotation rules table', () => {
+  it('holds at least 90 rows', () => {
+    expect(table.length).toBeGreaterThanOrEqual(90);
+  });
+  for (const row of table) {
+    it(`${row.id} ${row.name}`, () => {
+      expect(outcomeOf(row.text, row.passages)).toBe(row.expect);
+    });
+  }
+  it('compareQuotation: [Reserved] literal and bracketed edges', () => {
+    expect(compareQuotation('[Reserved]', 'The official transcript reads [Reserved] after the heading.').exact).toBe(true);
+    expect(compareQuotation('[Reserved]', 'The official transcript reads Reserved after the heading.').exact).toBe(false);
+    expect(compareQuotation('[t]he order', 'the order').exact).toBe(true);
+    expect(compareQuotation('[T]he order was void', 'The order was void').exact).toBe(true);
+    expect(compareQuotation('the order was notic[e]', 'the order was notice').exact).toBe(true);
+  });
+  it('indexes 16,000 repeated sentences in under one second (R7)', () => {
+    const unit = `The Court held “Notice is required.” {{cite:a1#p1}} The Court agreed. `;
+    const text = unit.repeat(16000);
+    const started = performance.now();
+    indexDraftQuotations(text);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+});
