@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { UI_LANGS } from '../signaturesNext';
 import type { ExportGateItemId } from '../export';
 import { UI_CATALOGUE } from '../i18n';
+import { ALL_DEFINITIONS } from '../doctypes';
 
 // Every id the type holds, written out once here: a test cannot read a union, and a change to the union is meant to
 // fail this list.
@@ -70,6 +71,24 @@ describe('the other words of the export panel', () => {
       expect(entry?.[lang]).toContain('{width}');
       expect(entry?.[lang]).toContain('{height}');
       expect(entry?.[lang]).toContain('mm');
+    }
+  });
+
+  it('names in both languages every section a missing basis can send the advocate to, for every document type', () => {
+    expect(UI_CATALOGUE['export_panel.places.sworn_basis']?.hi).toMatch(DEVANAGARI);
+    expect(UI_CATALOGUE['export_panel.places.sworn_basis']?.hi)
+      .not.toBe(UI_CATALOGUE['export_panel.places.sworn_basis']?.en);
+    for (const definition of ALL_DEFINITIONS) {
+      for (const section of definition.sections) {
+        const asked = section.sworn || definition.sections.some((one) =>
+          one.source === 'model' && one.sworn && one.contextFrom.includes(section.key));
+        if (!asked) continue;
+        const slug = section.title.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+        const entry = UI_CATALOGUE[`sections.title.${slug}`];
+        expect(entry, `${definition.id}: ${section.key}`).toBeDefined();
+        expect(entry?.hi, `${definition.id}: ${section.key}`).toMatch(DEVANAGARI);
+        expect(entry?.hi, `${definition.id}: ${section.key}`).not.toBe(entry?.en);
+      }
     }
   });
 });

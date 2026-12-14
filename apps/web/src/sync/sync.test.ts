@@ -171,7 +171,7 @@ describe('syncDrafts', () => {
     expect(report.conflictCopies).toEqual(['copy-1']);
   });
 
-  it('leaves a draft alone for this run when replaceIf is false twice', async () => {
+  it('reports a draft it skipped instead of success when replaceIf is false twice', async () => {
     const local = rec('d1', { devA: 1 }, 'local');
     const remote = rec('d1', { devA: 1, devB: 1 }, 'remote');
     const { store, rows } = fakeStore([local]);
@@ -181,7 +181,7 @@ describe('syncDrafts', () => {
       return false;
     });
     const drive = fakeDrive([{ file: remoteOf(remote, 'f1'), record: remote }]);
-    await syncDrafts(store, drive, settleOn(remote), now, newId);
+    await expect(syncDrafts(store, drive, settleOn(remote), now, newId)).rejects.toThrow(/skipped.*d1/i);
     expect(store.replaceIf.mock.calls.filter(([id]) => id === 'd1')).toHaveLength(2);
     expect(store.put).not.toHaveBeenCalled();
     expect(rows.get('d1')).toEqual(editedMeanwhile);
@@ -287,7 +287,7 @@ describe('syncDrafts', () => {
     expect(drive.remove.mock.calls).toEqual([['f1']]);
   });
 
-  it('a second false replaceIf holds back only that draft: other drafts are still uploaded and cleaned up', async () => {
+  it('a second false replaceIf holds back only that draft: other drafts are still uploaded and cleaned up, and the run says it skipped d1', async () => {
     const r1 = rec('d1', { devA: 1 }, 'one');
     const r1remote = rec('d1', { devA: 1, devB: 1 }, 'one remote');
     const a = rec('d2', { devA: 1 }, 'two a');
@@ -309,7 +309,7 @@ describe('syncDrafts', () => {
       if (id === 'd2') return { winner: 'remote', record: merged2, conflictCopy: null };
       return { winner: 'remote', record: r1remote, conflictCopy: null };
     });
-    await syncDrafts(store, drive, merge, now, newId);
+    await expect(syncDrafts(store, drive, merge, now, newId)).rejects.toThrow(/skipped.*d1/i);
     expect(rows.get('d1')).toEqual(r1);
     expect(rows.get('d2')).toEqual(merged2);
     expect(drive.upload).toHaveBeenCalledWith(merged2);

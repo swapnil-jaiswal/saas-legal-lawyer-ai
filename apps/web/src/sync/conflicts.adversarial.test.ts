@@ -673,7 +673,7 @@ describe('a Drive that misbehaves', () => {
 
     await B.sync();
     full = true;
-    await A.sync();
+    await expect(A.sync()).rejects.toThrow(/skipped/i);
     full = false;
 
     // Nothing was written for the draft here, so the losing text lives on in this store and the other device's.

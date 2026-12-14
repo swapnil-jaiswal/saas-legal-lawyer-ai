@@ -81,4 +81,23 @@ describe('ReadingPanel, numbers in the pages that will be sent', () => {
     expect(preview.textContent).toContain('not in the register')
     expect(preview.textContent).toContain('addresses')
   })
+
+  it('warns about the end of a hidden landline through the map the hook hands with the preview', async () => {
+    const page = { ref: { kind: 'page' as const, n: 1 }, text: 'The line was 345678.' }
+    const withMap = {
+      pages: [page], unmaskedHits: [],
+      maskMap: { entries: [{ original: '05222345678', token: '[[PARTY_2]]', hidden: true as const }] },
+    }
+    // Without the map the bare end is no phone on its own: no warning and Confirm stays on.
+    const view = render(<ReadingPanel {...props({ preview: vi.fn(() => ({ pages: [page], unmaskedHits: [] })) })} />)
+    await userEvent.upload(screen.getByLabelText(tEn('reading.file')), new File(['x'], 'order.pdf', { type: 'application/pdf' }))
+    await userEvent.click(await screen.findByRole('button', { name: tEn('reading.preview') }))
+    expect((screen.getByRole('button', { name: tEn('reading.confirm') }) as HTMLButtonElement).disabled).toBe(false)
+    view.rerender(<ReadingPanel {...props({ preview: vi.fn(() => withMap) })} />)
+    await userEvent.click(screen.getByRole('button', { name: tEn('reading.preview') }))
+    expect(screen.getByRole('group', { name: tEn('reading.number_warning_heading') }).textContent)
+      .toContain('Phone number on Page 1.')
+    expect((screen.getByRole('button', { name: tEn('reading.confirm') }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('checkbox', { name: tEn('masking.checked') }) as HTMLInputElement).checked).toBe(false)
+  })
 })

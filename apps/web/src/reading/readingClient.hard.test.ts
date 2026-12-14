@@ -92,6 +92,45 @@ describe('runReading, hard cases', () => {
     expect(out).toMatchObject({ ok: true, result: { points: [{ text: 'Point of part 1.' }] } })
   })
 
+  it('a parseable second-part cutoff keeps the points of the first and marks the result incomplete', async () => {
+    const quote = FILLER.trim().split(' ').slice(0, 8).join(' ')
+    const doc = docOf(page(1, LONG), page(2, LONG))
+    const { t, sent } = scripted((b, index) => ({ ok: true as const, body: index === 0
+      ? reply(b, { points: [{ heading: 'facts', text: 'Point of part 1.', page: 1, quote }] })
+      : reply(b, { points: [{ heading: 'facts', text: 'Incomplete.', quote: 'Incomplete', page: 0 }] }, true) }))
+    const out = await runReading({ ...base, task: 'summary', doc }, { transport: t, approve: async () => true })
+    expect(sent).toHaveLength(2)
+    expect(out).toMatchObject({ ok: true, result: { incomplete: true, points: [{ text: 'Point of part 1.' }] } })
+  })
+
+  it('a cut answer with no readable output reaches the browser as cut off, not a general fault', async () => {
+    const doc = docOf(page(1, 'Harbans Tolwalkar filed the suit for recovery of rent in the year 2018.'))
+    const { t } = scripted((b) => ({ ok: true as const, body: reply(b, null, true) }))
+    const out = await runReading({ ...base, task: 'summary', doc }, { transport: t, approve: async () => true })
+    expect(out).toMatchObject({ ok: false, stage: 'refused', code: 'truncated' })
+  })
+
+  it('an answer whose every point has an unusable place is never an empty good result', async () => {
+    const doc = docOf(page(1, 'Harbans Tolwalkar filed the suit for recovery of rent in the year 2018.'))
+    const output = { points: [{ heading: 'facts', text: 'The notice was served.', page: 0,
+      quote: 'filed the suit for recovery of rent' }] }
+    const { t } = scripted(ok(output))
+    const out = await runReading({ ...base, task: 'summary', doc }, { transport: t, approve: async () => true })
+    expect(out).toMatchObject({ ok: false, stage: 'bad_output' })
+  })
+
+  it('a join cut off with nothing readable keeps the parts already read, marked incomplete', async () => {
+    const quote = FILLER.trim().split(' ').slice(0, 8).join(' ')
+    const doc = docOf(page(1, LONG), page(2, LONG))
+    const { t, sent } = scripted((b, index) => ({ ok: true as const, body: index < 2
+      ? reply(b, { points: [{ heading: 'facts', text: `Point of part ${index + 1}.`, page: index + 1, quote }] })
+      : reply(b, null, true) }))
+    const out = await runReading({ ...base, task: 'summary', doc }, { transport: t, approve: async () => true })
+    expect(sent).toHaveLength(3)
+    expect(out).toMatchObject({ ok: true, result: { incomplete: true,
+      points: [{ text: 'Point of part 1.' }, { text: 'Point of part 2.' }] } })
+  })
+
   it('a refusal in the third part is the whole answer: refused, and no join is made', async () => {
     const doc = docOf(page(1, LONG), page(2, LONG), page(3, LONG))
     const { t, sent } = scripted((b, index) => (index < 2

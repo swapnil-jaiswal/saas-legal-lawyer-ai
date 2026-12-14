@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { ReactElement } from 'react';
 import type { SignInScreenProps } from '../contract';
+import type { OneSignInScreenProps, SignInNotice } from '../contractAuth';
 import { useT } from '../i18n/language';
 
 /**
@@ -12,21 +13,38 @@ export interface SignInScreenActions {
   onSignOut?: () => void;
 }
 
+// The three notices that carry words of their own. 'not_allowed' is shown by its own screen instead.
+const NOTICE_KEY: Readonly<Record<Exclude<SignInNotice, null | 'not_allowed'>, string>> = {
+  refused: 'backup.sign_in_notice_refused',
+  mismatch: 'backup.sign_in_notice_mismatch',
+  unavailable: 'backup.sign_in_notice_unavailable',
+  storage_blocked: 'backup.sign_in_notice_storage_blocked',
+};
+
 export const SignInScreen = ({
   status,
   message,
   renderGoogleButton,
   onSignOut,
-}: SignInScreenProps & SignInScreenActions): ReactElement => {
+  oneSignIn,
+  onRetry,
+}: SignInScreenProps & SignInScreenActions & OneSignInScreenProps): ReactElement => {
   const t = useT();
   const buttonHost = useRef<HTMLDivElement | null>(null);
+  const custom = oneSignIn !== undefined;
 
   // Google renders its button into a real element, so the element has to be
-  // mounted before the caller is handed it.
+  // mounted before the caller is handed it. With one sign-in the screen draws
+  // its own buttons, so Google's is never asked for.
   useEffect(() => {
     const wantsPicker = status === 'signed_out' || status === 'not_allowed';
-    if (wantsPicker && buttonHost.current) renderGoogleButton(buttonHost.current);
-  }, [status, renderGoogleButton]);
+    if (!custom && wantsPicker && buttonHost.current) renderGoogleButton(buttonHost.current);
+  }, [status, renderGoogleButton, custom]);
+
+  const noticeText =
+    oneSignIn && oneSignIn.notice !== null && oneSignIn.notice !== 'not_allowed'
+      ? t(NOTICE_KEY[oneSignIn.notice])
+      : null;
 
   return (
     <main className="sign-in">
@@ -35,7 +53,30 @@ export const SignInScreen = ({
       {status === 'signed_out' && (
         <>
           <p>{t('backup.sign_in_use_approved_account')}</p>
-          <div ref={buttonHost} />
+          {noticeText ? <p role="alert">{noticeText}</p> : null}
+          {oneSignIn ? (
+            <div className="sign-in__choices">
+              {/* Google's custom button rules: its words, a neutral light button and no drawn logo. */}
+              <button
+                type="button"
+                className="sign-in__google"
+                onClick={() => oneSignIn.onBegin(true)}
+              >
+                <span className="google-mark" aria-hidden="true" />
+                {t('backup.sign_in_continue_google')}
+              </button>
+              <p className="sign-in__note">{t('backup.sign_in_drive_only_own')}</p>
+              <button
+                type="button"
+                className="btn-quiet sign-in__device"
+                onClick={() => oneSignIn.onBegin(false)}
+              >
+                {t('backup.sign_in_device_only')}
+              </button>
+            </div>
+          ) : (
+            <div ref={buttonHost} />
+          )}
           {/* The caller's own words: a message from the sign-in service is data, not a label of this screen. */}
           {message ? <p>{message}</p> : null}
         </>
@@ -44,15 +85,39 @@ export const SignInScreen = ({
         <>
           <p>{t('backup.sign_in_not_allowed')}</p>
           <p>{t('backup.sign_in_other_account')}</p>
-          <div ref={buttonHost} />
-          {onSignOut ? (
-            <button type="button" onClick={onSignOut}>
-              {t('backup.sign_in_sign_out')}
+          {noticeText ? <p role="alert">{noticeText}</p> : null}
+          <div className="sign-in__choices">
+            {oneSignIn ? (
+              <>
+                <button type="button" onClick={() => oneSignIn.onChoose()}>
+                  {t('backup.sign_in_use_another_account')}
+                </button>
+                <p className="sign-in__note">{t('backup.sign_in_drive_only_own')}</p>
+              </>
+            ) : (
+              <div ref={buttonHost} />
+            )}
+            {onSignOut ? (
+              <button type="button" onClick={onSignOut}>
+                {t('backup.sign_in_sign_out')}
+              </button>
+            ) : null}
+          </div>
+        </>
+      )}
+      {status === 'error' && (
+        <>
+          <p role="alert">{message ?? t('backup.sign_in_error')}</p>
+          {onRetry ? (
+            <button type="button" onClick={onRetry}>
+              {t('backup.sign_in_try_again')}
             </button>
           ) : null}
         </>
       )}
-      {status === 'error' && <p role="alert">{message ?? t('backup.sign_in_error')}</p>}
+      <p className="sign-in__pages">
+        <a href="/about">{t('backup.page_about')}</a> · <a href="/privacy">{t('backup.page_privacy')}</a>
+      </p>
     </main>
   );
 };

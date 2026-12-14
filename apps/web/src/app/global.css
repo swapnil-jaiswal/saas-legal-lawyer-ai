@@ -284,3 +284,163 @@ video {
   font-size: 0.875rem;
   color: var(--ink-soft);
 }
+
+/* One sign-in: the site's own buttons on the sign-in screen. */
+.sign-in__choices {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.5rem;
+  width: 100%;
+  max-width: 24rem;
+}
+
+.sign-in__google {
+  /* Google's custom button rules: neutral light surface, readable dark text, no brand logo drawn here. */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  width: 100%;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 0.5rem 1rem;
+  background: #fff;
+  border: 1px solid #747775;
+  border-radius: 6px;
+  color: #1f1f1f;
+  font-weight: 500;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.sign-in__google:hover:not(:disabled) {
+  background: #f8f8f8;
+  border-color: #5f6368;
+}
+
+/* The place of Google's mark stays empty: the logo is never copied or drawn. */
+.google-mark {
+  display: inline-block;
+  flex: 0 0 auto;
+}
+
+.sign-in__note {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--ink-soft);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.sign-in__device {
+  max-width: 100%;
+  min-height: 44px;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* The quiet sync line of one sign-in. */
+.sync-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: 100%;
+  padding: 0.25rem 0;
+  font-size: 0.875rem;
+  color: var(--ink-soft);
+}
+
+.sync-line__text {
+  margin: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.sync-line__action,
+.sync-line__now {
+  max-width: 100%;
+  min-height: 44px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* Still 44px tall for a thumb, but its smaller padding keeps it quiet beside the line. */
+.sync-line__now {
+  padding: 0.25rem 0.6rem;
+  font-size: 0.875rem;
+}
+
+/* Disconnect Google Drive in the page. */
+.disconnect-drive {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.5rem;
+  max-width: 100%;
+}
+
+.disconnect-drive p {
+  margin: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.disconnect-drive__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  max-width: 100%;
+}
+
+.disconnect-drive button {
+  max-width: 100%;
+  min-height: 44px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.disconnect-drive__confirm {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+/* The quiet bar at the top of the page when the Google sign-in has ended. */
+.sign-in-again-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: 100%;
+  padding: 0.5rem 0.75rem;
+  margin-bottom: 0.75rem;
+  border: 1px solid var(--warn-line);
+  border-radius: var(--radius-card);
+  background: var(--warn-bg);
+}
+
+.sign-in-again-bar__text,
+.sign-in-again-bar__problem {
+  margin: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.sign-in-again-bar__text {
+  flex: 1 1 16rem;
+}
+
+.sign-in-again-bar__button {
+  max-width: 100%;
+  min-height: 44px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.sign-in-again-bar__problem {
+  flex: 1 1 100%;
+  color: var(--danger);
+}

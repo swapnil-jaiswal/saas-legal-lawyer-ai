@@ -77,3 +77,24 @@ describe('the missing case details of the Export tab', () => {
     expect(screen.getByText('List of dates, row 3')).toBeInTheDocument()
   })
 })
+
+describe('the sections to open for a missing basis', () => {
+  const SECTIONS = ['Facts', 'Application for stay', 'Affidavit in support']
+  it('shows the section titles in English, never a paragraph id', () => {
+    const gate = gateOf([item('sworn_basis', 'block', SECTIONS)])
+    render(<ExportChecks gate={gate} gateText={gateText} />)
+    const list = screen.getByRole('list', { name: 'Sections to open and choose a basis in' })
+    expect(within(list).getAllByRole('listitem').map((row) => row.textContent)).toEqual(SECTIONS)
+  })
+  it('shows the same section titles in Hindi, none left in English', () => {
+    const gate = gateOf([item('sworn_basis', 'block', SECTIONS)])
+    renderHindi(<ExportChecks gate={gate} gateText={gateText} />)
+    const list = screen.getByRole('list', { name: words('export_panel.places.sworn_basis', 'hi') })
+    expect(within(list).getAllByRole('listitem').map((row) => row.textContent)).toEqual([
+      words('sections.title.facts', 'hi'),
+      words('sections.title.application_for_stay', 'hi'),
+      words('sections.title.affidavit_in_support', 'hi'),
+    ])
+    expect(within(list).queryByText('Facts')).not.toBeInTheDocument()
+  })
+})

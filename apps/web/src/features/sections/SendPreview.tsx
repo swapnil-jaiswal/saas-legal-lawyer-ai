@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef } from 'react';
 import type { CSSProperties } from 'react';
 import type { Omission, OmissionKind } from '../../contract';
 import { useT } from '../../i18n/language';
+import type { MaskMap } from '@arzi/core/masking';
 import { previewMask } from '@arzi/core/masking';
 import { CheckedTick, useChecked } from '../matter/CheckedTick';
 import { VisibleNameNotice, warningKeys, type HideNamePartProps } from '../matter/MaskPreview';
@@ -28,6 +29,8 @@ const warnStyle: CSSProperties = { margin: '0 0 8px', color: 'var(--warn)' };
 const noteStyle: CSSProperties = { margin: '0 0 8px', color: 'var(--warn)' };
 
 const actionStyle: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6 };
+// The map a preview uses when none is handed in: no hidden words, so only the shapes already visible are reported.
+const EMPTY_MASK_MAP: MaskMap = { entries: [] };
 
 // The catalogue line that says why one reason left passages out. The words are the area's own, in both languages,
 // so a preview read in Hindi says the same thing in Hindi.
@@ -73,6 +76,8 @@ const asksForHindi = (json: string): boolean => {
 export interface SendPreviewProps extends HideNamePartProps {
   /** The masked body, as it will be sent. */
   json: string;
+  /** The register's map, hidden words included, for the number warnings; absent reads as an empty map. */
+  maskMap?: MaskMap;
   /** The matter changed after the body was built: it must be made again. */
   outOfDate: boolean;
   busy: boolean;
@@ -85,16 +90,17 @@ export interface SendPreviewProps extends HideNamePartProps {
   onRefresh(): void;
 }
 
-export const SendPreview = ({ json, outOfDate, busy, busyReason, omitted, onConfirm, onCancel, onRefresh,
-  visibleParts, parties, onHidePart }: SendPreviewProps) => {
+export const SendPreview = ({ json, maskMap = EMPTY_MASK_MAP, outOfDate, busy, busyReason, omitted, onConfirm,
+  onCancel, onRefresh, visibleParts, parties, onHidePart }: SendPreviewProps) => {
   const headingId = useId();
   const boxRef = useRef<HTMLDivElement>(null);
   const t = useT();
   const hindi = useMemo(() => asksForHindi(json), [json]);
   const kanoonPassage = useMemo(() => showsKanoonPassage(json), [json]);
 
-  // A number that looks like a phone or an Aadhaar number is named here by its kind, never by its digits.
-  const numbers = useMemo(() => previewMask(textOfBody(json), { entries: [] }).warnings, [json]);
+  // A number that looks like a phone or an Aadhaar number is named here by its kind, never by its digits. The map
+  // carries hidden words, so the end of a hidden landline is reported here too, and the tick covers that warning.
+  const numbers = useMemo(() => previewMask(textOfBody(json), maskMap).warnings, [json, maskMap]);
   const checked = useChecked((visibleParts?.length ?? 0) + numbers.length === 0 ? null
     : JSON.stringify([json, visibleParts ?? [], numbers]));
 

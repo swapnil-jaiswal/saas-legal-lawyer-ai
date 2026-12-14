@@ -327,6 +327,36 @@ describe('MatterWorkspace: sending to the model', () => {
     expect(facts.some((x) => x.text.includes(NAME_A))).toBe(true); // real names only after unmasking
   });
 
+  // Finding 1.2: Try again after a failed extraction opens the Preview again and sends nothing by itself, even when
+  // text was added after the failure.
+  it('Try again after a failed extraction opens the Preview and sends nothing itself', async () => {
+    const { store } = fakeStore([record({ id: 'd1' }, matter({ bareFacts: 'The plot was sold in March.' }))]);
+    const f = fakeFetch((url) => (url.endsWith('/v1/model')
+      ? { status: 503, json: errorBody('upstream_timeout') }
+      : { status: 404, json: errorBody('not_found') }));
+    mount({ store, fetchImpl: f.impl });
+    await waitFor(() => expect(bareFacts()).toBeTruthy(), { timeout: 5000 });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send' })); });
+    expect(screen.getByRole('tab', { name: 'Preview' }).getAttribute('aria-selected')).toBe('true');
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(f.calls.filter((c) => c.url.includes('/v1/model'))).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: 'Entry' }));
+    const phone = ['98765', '43210'].join(' ');
+    const aadhaar = ['2345', '6789', '0123'].join(' ');
+    fireEvent.change(bareFacts(), {
+      target: { value: `The plot was sold in March. Client mobile ${phone}, Aadhaar ${aadhaar}.` },
+    });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Try again' })); });
+    expect(screen.getByRole('tab', { name: 'Preview' }).getAttribute('aria-selected')).toBe('true');
+    expect(f.calls.filter((c) => c.url.includes('/v1/model'))).toHaveLength(1);
+    expect(screen.getByText(/Phone number/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Confirm and send' })).toBeDisabled();
+  });
+
   it('hides a surname left in the facts through the register before sending', async () => {
     const { store, rows } = fakeStore([record({ id: 'd1' }, matter())]);
     const f = extractFetch();
@@ -380,6 +410,30 @@ describe('MatterWorkspace: sending to the model', () => {
       }
     }
     expect(f.calls.filter((c) => c.url.includes('/v1/'))).toHaveLength(0);
+  });
+
+  it('takes the added facts line away when the advocate opens the Entry tab it names', async () => {
+    const { store } = fakeStore([record({ id: 'd1' }, matter())]);
+    const f = extractFetch();
+    mount({ store, fetchImpl: f.impl });
+    await waitFor(() => expect(bareFacts()).toBeTruthy(), { timeout: 5000 });
+    await act(async () => {
+      fireEvent.change(bareFacts(), { target: { value: `${NAME_A} was dismissed on 3 March 2026.` } });
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(screen.getByText(/fact was added\. Open the Entry tab to check it\./)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Open the Entry tab' })).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('tab', { name: 'Entry' }));
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(screen.queryByText(/fact was added/)).toBeNull();
   });
 });
 
@@ -1167,6 +1221,31 @@ describe('MatterWorkspace: typing while a call runs is never replaced', () => {
   });
 });
 
+// Choosing Not set on a paragraph stores null, never an empty text: the download gate then sees no basis, the card
+// shows the gap, and the draft opens again.
+describe('MatterWorkspace: the basis can be cleared back to not set', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+  });
+
+  it('stores null when the affidavit paragraph basis is set to Not set', async () => {
+    const affidavit = {
+      sectionId: 'affidavit' as const, status: 'approved' as const, currentRev: 1, staleBecause: null,
+      revisions: [{ rev: 1, createdAt: NOW, instruction: null, model: null, promptVersion: null,
+        paragraphs: [{ id: 'a1', text: 'I am the petitioner.', factIds: [], basis: 'records' as const }] }],
+    };
+    const { store, rows } = fakeStore([record({ id: 'd1' }, matter({ sections: { affidavit } }))]);
+    mount({ store });
+    await tick(20);
+    fireEvent.click(screen.getByRole('tab', { name: 'Sections' }));
+    await tick(20);
+    const card = within(screen.getByRole('region', { name: 'Affidavit' }));
+    fireEvent.change(card.getByRole('combobox', { name: 'Basis' }), { target: { value: '' } });
+    await tick(2000);
+    expect(bodyOf(rows)?.sections.affidavit?.revisions[0]?.paragraphs[0]?.basis).toBeNull();
+  });
+});
+
 // Finding 5: a fact removed (or changed) must mark every section whose paragraphs in force rest on it, or an
 // approved section is left approved on text that no longer has its fact behind it.
 describe('MatterWorkspace: a fact removed or changed marks the sections that rest on it (finding 5)', () => {
@@ -1512,5 +1591,26 @@ describe('MatterWorkspace HX2: facts, left-out reasons and citations on the real
     expect(screen.queryByText(/Nothing new came back/)).toBeNull();
     await openTab('Export');
     expect(screen.queryByText(/Nothing new came back/)).toBeNull();
+  });
+
+  it('takes the drafted line away when the advocate acts on the section and approves it', async () => {
+    const { store } = fakeStore([record({ id: 'd1' }, matter({ facts: [confirmedFact()] }))]);
+    const f = modelFetch({ paragraphs: [{ id: 'new-1', text: '[[PARTY_1]] was dismissed.', factIds: ['f1'] }],
+      questions: [] });
+    mount({ store, fetchImpl: f.impl });
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    await openTab('Sections');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Generate' })[0]!);
+    await screen.findByRole('region', { name: 'What will be sent' });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(screen.getByText(/The section was drafted\. Read it before you approve it\./)).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole('button', { name: 'Approve' })[0]!);
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(screen.queryByText(/The section was drafted/)).toBeNull();
   });
 });

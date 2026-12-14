@@ -5,6 +5,8 @@ import type { QuestionsPanelProps } from '../../contract';
 import { contradictionIn } from '../../i18n/contradictions';
 import { useT } from '../../i18n/language';
 import type { T } from '../../contractNext';
+import { groupQuestions, sectionName } from './questionGroups';
+import type { QuestionGroup } from './questionGroups';
 
 // The amount check's question beside a KEPT paragraph is built by grounding.ts in the words of the catalogue
 // (sections.doubtful_amount_one and sections.doubtful_amount_many), with the advocate's own figures placed in. Read
@@ -81,21 +83,25 @@ const disclosureButtonStyle: CSSProperties = {
 // One open question: its text, a box for the answer and the two actions. The answer text is the
 // only state the panel keeps; the workspace decides what an answer or a dismissal does.
 const OpenQuestion = ({
-  question,
+  group,
   onAnswer,
   onDismiss,
 }: {
-  question: Question;
+  group: QuestionGroup;
   onAnswer(id: string, answer: string): void;
   onDismiss(id: string): void;
 }) => {
   const t = useT();
   const fieldId = useId();
   const [answer, setAnswer] = useState('');
+  const sections = group.sectionIds.map((sectionId) => sectionName(t, sectionId)).join(', ');
 
   return (
     <li style={cardStyle}>
-      <p style={textStyle}>{questionWords(t, question.text)}</p>
+      <p style={textStyle}>{questionWords(t, group.question.text)}</p>
+      {sections === '' ? null : (
+        <p style={smallTextStyle}>{t('interview.needed_in', { sections })}</p>
+      )}
       <label style={labelStyle} htmlFor={`${fieldId}-answer`}>
         {t('interview.answer')}
       </label>
@@ -113,13 +119,15 @@ const OpenQuestion = ({
           onClick={() => {
             const text = answer.trim();
             if (text === '') return;
-            onAnswer(question.id, text);
+            for (const question of group.questions) onAnswer(question.id, text);
             setAnswer('');
           }}
         >
           {t('interview.save_answer')}
         </button>
-        <button type="button" style={quietButtonStyle} onClick={() => onDismiss(question.id)}>
+        <button type="button" style={quietButtonStyle} onClick={() => {
+          for (const question of group.questions) onDismiss(question.id);
+        }}>
           {t('interview.dismiss')}
         </button>
       </div>
@@ -165,8 +173,8 @@ export const QuestionsPanel = ({ questions, contradictions, limit, onAnswer, onD
 
       {open.length === 0 ? <p style={smallTextStyle}>{t('interview.no_open_questions')}</p> : null}
       <ul aria-label={t('interview.open_questions_label')} style={listStyle}>
-        {open.map((question) => (
-          <OpenQuestion key={question.id} question={question} onAnswer={onAnswer} onDismiss={onDismiss} />
+        {groupQuestions(open).map((group) => (
+          <OpenQuestion key={group.question.id} group={group} onAnswer={onAnswer} onDismiss={onDismiss} />
         ))}
       </ul>
 

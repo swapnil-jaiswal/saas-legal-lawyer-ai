@@ -1,0 +1,22 @@
+// The document type words: every definition the app ships has a name and a short label in both languages, the English
+// name is the definition's own title, and the Hindi is the usual Hindi court word with the English term in brackets.
+import { describe, expect, it } from 'vitest'
+import { ALL_DEFINITIONS } from '../doctypes/index'
+import { translate } from '../i18n'
+
+const DEVANAGARI = /[\u0900-\u097F]/
+
+describe('document type words', () => {
+  it('names every shipped type, in both languages, without changing the English title', () => {
+    for (const definition of ALL_DEFINITIONS) {
+      const titleKey = `doctype.title.${definition.id}`
+      expect(translate('en', titleKey), titleKey).toBe(definition.title)
+      const hi = translate('hi', titleKey)
+      expect(hi, titleKey).toMatch(DEVANAGARI)
+      expect(hi, titleKey).toContain(`(${definition.title})`)
+      const shortKey = `doctype.short.${definition.id}`
+      expect(translate('en', shortKey), shortKey).not.toBe(shortKey)
+      expect(translate('hi', shortKey), shortKey).toMatch(DEVANAGARI)
+    }
+  })
+})

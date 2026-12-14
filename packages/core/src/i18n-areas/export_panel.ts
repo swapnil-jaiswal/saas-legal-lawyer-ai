@@ -69,6 +69,10 @@ export const exportPanelWords: UiCatalogue = {
   'export_panel.places.token_unknown': { en: 'Where a name is missing', hi: 'जहाँ नाम छूट गया है' },
   'export_panel.places.placeholder_left': { en: 'Where a placeholder would print', hi: 'जहाँ रिक्त-चिह्न छपेगा' },
   'export_panel.places.dates_not_printed': { en: 'Dates that are not in the text', hi: 'जो तारीखें पाठ में नहीं हैं' },
+  'export_panel.places.sworn_basis': {
+    en: 'Sections to open and choose a basis in',
+    hi: 'जिन खंडों को खोलकर आधार चुनना है',
+  },
   // A case detail the check reports as still blank is shown in the words of the field the advocate fills in on the
   // Entry tab (parties.case.*), so a Hindi screen never lists English field names. The one detail that is not a field
   // of the form is a party whose role is not printed: the check counts it, and the screen counts it here. The English

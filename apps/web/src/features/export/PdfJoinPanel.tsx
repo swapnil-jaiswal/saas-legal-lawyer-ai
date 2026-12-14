@@ -241,7 +241,7 @@ export const PdfJoinPanel: FC<PdfJoinPanelProps> = ({
   const namesOf = useRef<Record<string, string>>({});
   // Reads still running after a newer choice replaced them, and the reads of the current choice, by place.
   const activeOf = useRef<Record<string, ActiveRead>>({});
-  const drainingOf = useRef<Map<number, { key: string; size: number }>>(new Map());
+  const drainingOf = useRef<Map<number, { key: string; size: number; settled: Promise<void> }>>(new Map());
   const liveIds = useRef<Set<number>>(new Set());
   const nextReadId = useRef(1);
   const pendingOf = useRef<Record<string, number>>({});
@@ -402,7 +402,7 @@ export const PdfJoinPanel: FC<PdfJoinPanelProps> = ({
     } catch {
       // A reader that cannot be cancelled is left to settle on its own.
     }
-    if (one.started) drainingOf.current.set(one.id, { key: one.key, size: one.size });
+    if (one.started) drainingOf.current.set(one.id, { key: one.key, size: one.size, settled: one.settled });
   };
   const newRead = (key: string, size: number): ActiveRead => {
     let resolveSettled: () => void = () => {};
@@ -582,31 +582,40 @@ export const PdfJoinPanel: FC<PdfJoinPanelProps> = ({
       if (!stillChosen(key, mine)) return;
       // The budget is checked again and reserved in the same step, right before this read starts, with everything
       // that is held, being read or draining now: another place may have started a read while this one waited.
-      const heldNow = Object.entries(sizesOf.current)
-        .filter(([other]) => other !== key).map(([, size]) => size);
-      const drainingNow = Array.from(drainingOf.current.values()).map((one) => one.size);
-      if (overDeviceMemory([...heldNow, ...drainingNow, active.size], deviceInUse)) {
-        // This file no longer fits: its reserve and its place are dropped, and the memory line says it was not read.
-        delete sizesOf.current[key];
-        delete namesOf.current[key];
-        delete bytesOf.current[key];
-        setChosen((held) => {
-          const next = { ...held };
-          delete next[key];
-          return next;
-        });
-        setFacts((held) => {
-          const next = { ...held };
-          delete next[key];
-          return next;
-        });
-        setRefused((held) => {
-          const next = { ...held };
-          delete next[key];
-          return next;
-        });
-        refuseForMemory(key, picked.name);
-        return;
+      // A read that was replaced and is still ending is the only thing that may be in the way: its bytes are freed
+      // as it settles, so this choice keeps its place and looks again then instead of being refused at once. It is
+      // refused only when the files that stay would already be over the budget on their own.
+      for (;;) {
+        if (!stillChosen(key, mine)) return;
+        const heldNow = Object.entries(sizesOf.current)
+          .filter(([other]) => other !== key).map(([, size]) => size);
+        const ending = Array.from(drainingOf.current.values());
+        const drainingNow = ending.map((one) => one.size);
+        if (!overDeviceMemory([...heldNow, ...drainingNow, active.size], deviceInUse)) break;
+        if (ending.length === 0 || overDeviceMemory([...heldNow, active.size], deviceInUse)) {
+          // This file no longer fits: its reserve and its place are dropped, and the memory line says it was not read.
+          delete sizesOf.current[key];
+          delete namesOf.current[key];
+          delete bytesOf.current[key];
+          setChosen((held) => {
+            const next = { ...held };
+            delete next[key];
+            return next;
+          });
+          setFacts((held) => {
+            const next = { ...held };
+            delete next[key];
+            return next;
+          });
+          setRefused((held) => {
+            const next = { ...held };
+            delete next[key];
+            return next;
+          });
+          refuseForMemory(key, picked.name);
+          return;
+        }
+        await Promise.race(ending.map((one) => one.settled));
       }
       sizesOf.current = { ...sizesOf.current, [key]: active.size };
       active.started = true;

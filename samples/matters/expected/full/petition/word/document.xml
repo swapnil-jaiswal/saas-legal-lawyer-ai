@@ -2460,6 +2460,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Body"/>
+        <w:keepNext/>
         <w:widowControl/>
         <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
         <w:ind w:firstLine="720"/>
@@ -2541,6 +2542,7 @@
     <w:p>
       <w:pPr>
         <w:pStyle w:val="Body"/>
+        <w:keepNext/>
         <w:widowControl/>
         <w:spacing w:after="0" w:line="480" w:lineRule="auto"/>
         <w:ind w:firstLine="720"/>
