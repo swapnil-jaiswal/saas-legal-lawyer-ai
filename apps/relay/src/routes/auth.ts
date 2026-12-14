@@ -34,6 +34,8 @@ const MAX_SUB_CHARS = 255
 const CODE_VERIFIER = /^[A-Za-z0-9._~-]{43,128}$/
 /** 32 random bytes as base64url without padding: 43 characters of A-Z a-z 0-9 _ -. */
 const RENEW_KEY = /^[A-Za-z0-9_-]{43}$/
+/** A browser id the page made up: 22 to 64 characters of A-Z a-z 0-9 _ -. */
+const BROWSER_ID = /^[A-Za-z0-9_-]{22,64}$/
 /** At most this many /code calls a minute from one address. */
 const RATE_LIMIT_PER_MINUTE = 30
 /** The in-memory rate map holds at most this many addresses; old minutes are dropped on every call. */
@@ -72,19 +74,28 @@ const parseJson = (text: string): Json | null => {
   return isObject(value) ? value : null
 }
 
-/** Exactly three fields, all valid: an unknown field is refused so a page cannot pick a redirect address. */
-const parseCodeRequest = (text: string): { code: string; codeVerifier: string; drive: boolean } | null => {
+/** Exactly four fields, all valid: an unknown field is refused so a page cannot pick a redirect address. */
+const parseCodeRequest = (
+  text: string,
+): { code: string; codeVerifier: string; drive: boolean; browser: string } | null => {
   const value = parseJson(text)
   if (value === null) return null
   const keys = Object.keys(value)
-  if (keys.length !== 3 || !keys.includes('code') || !keys.includes('codeVerifier') || !keys.includes('drive')) {
+  if (
+    keys.length !== 4 ||
+    !keys.includes('code') ||
+    !keys.includes('codeVerifier') ||
+    !keys.includes('drive') ||
+    !keys.includes('browser')
+  ) {
     return null
   }
-  const { code, codeVerifier, drive } = value
+  const { code, codeVerifier, drive, browser } = value
   if (typeof code !== 'string' || code.length < 1 || code.length > MAX_CODE_CHARS) return null
   if (typeof codeVerifier !== 'string' || !CODE_VERIFIER.test(codeVerifier)) return null
   if (typeof drive !== 'boolean') return null
-  return { code, codeVerifier, drive }
+  if (typeof browser !== 'string' || !BROWSER_ID.test(browser)) return null
+  return { code, codeVerifier, drive, browser }
 }
 
 /** Exactly two fields: sub is 1 to 255 characters and renewKey is 43 base64url characters. */
@@ -291,73 +302,102 @@ const handleCode = async (req: Request, env: Env, deps: AuthRouteDeps): Promise<
 
   const savedAt = now.toISOString()
   const choseDrive = parsed.drive
-  let grantUsable = false
-  let storageFailed = false
+  let renewKey: string | null = null
   let needsConsent = false
+  let storageFailed = false
+  let grantUsable = false
+  const hasToken = hasRefreshToken(tokens)
 
-  if (hasRefreshToken(tokens)) {
-    // A refresh token that came with the code replaces the stored one, except that a grant with the Drive scope
-    // is never replaced by one without it.
-    let existing: SealedGrant | null = null
-    let readOk = true
+  // Grant and session are written in one step (signIn) and only while the stored grant is still the one that was
+  // read. On false the stored grant is read again and the decision made again, up to 3 attempts; then it counts
+  // as a storage failure.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    let existing: SealedGrant | null
     try {
       existing = await grants.get(account)
     } catch {
-      readOk = false
-    }
-    if (!readOk) {
       storageFailed = true
-    } else {
-      const existingGrant = existing === null ? null : await openGrant(cipher, account, existing)
+      break
+    }
+    const existingGrant = existing === null ? null : await openGrant(cipher, account, existing)
+    let sealedToWrite: SealedGrant | null = null
+    let usable: boolean
+    let consent = false
+
+    if (hasToken) {
+      // A refresh token that came with the code replaces the stored one, except that a grant with the Drive scope
+      // is never replaced by one without it.
       const keepExisting = existingGrant !== null && hasDriveScope(existingGrant.scopes) && !hasDriveScope(tokens.scopes)
       if (keepExisting) {
         // A grant kept because it has Drive still gives this session a renewKey.
-        grantUsable = true
+        usable = true
       } else {
         try {
-          const sealed = await cipher.seal(
+          sealedToWrite = await cipher.seal(
             account,
             { refreshToken: tokens.refreshToken, scopes: [...tokens.scopes] },
             savedAt,
           )
-          await grants.put(account, sealed)
-          grantUsable = true
+          usable = true
         } catch {
           // A refresh token that is not stored is dropped and NOT withdrawn at Google.
           storageFailed = true
+          break
         }
       }
-    }
-  } else {
-    // No refresh token came: the stored grant is kept only if it opens, otherwise the next sign-in asks consent.
-    try {
-      const sealed = await grants.get(account)
-      const stored = sealed === null ? null : await openGrant(cipher, account, sealed)
-      grantUsable = stored !== null
+    } else {
+      // No refresh token came: the stored grant is kept only if it opens, otherwise the next sign-in asks consent.
+      usable = existingGrant !== null
       // A stored grant from a "this device only" sign-in can't renew the Drive this session chose and Google gave:
       // only a consent makes Google send a refresh token that can.
-      needsConsent = stored === null ||
-        (choseDrive && hasDriveScope(tokens.scopes) && !hasDriveScope(stored.scopes))
+      consent = existingGrant === null ||
+        (choseDrive && hasDriveScope(tokens.scopes) && !hasDriveScope(existingGrant.scopes))
+    }
+
+    if (!usable) {
+      // Nothing stored that opens and no refresh token: no session can be written.
+      grantUsable = false
+      needsConsent = consent
+      break
+    }
+
+    try {
+      const key = makeRenewKey()
+      const hash = await sha256Hex(key)
+      const session: RenewableSession = {
+        hash,
+        drive: choseDrive,
+        endsAtMs: nowMs + RENEWAL_LIFETIME_MS,
+        browser: parsed.browser,
+      }
+      const written = await grants.signIn(account, {
+        sealed: sealedToWrite,
+        expectId: existing === null ? null : existing.id,
+        session,
+        nowMs,
+      })
+      if (written) {
+        grantUsable = true
+        needsConsent = consent
+        renewKey = key
+        break
+      }
     } catch {
+      storageFailed = true
+      break
+    }
+    if (attempt === 2) {
+      // Still contended after three attempts: counts as a storage failure.
       storageFailed = true
     }
   }
 
-  let renewKey: string | null = null
   if (storageFailed) {
     // A storage that failed gives renewKey null and needsConsent false: consent would not repair it.
+    renewKey = null
     needsConsent = false
-  } else if (grantUsable) {
-    // Order: grant first (above), then session.
-    try {
-      const key = makeRenewKey()
-      const hash = await sha256Hex(key)
-      const session: RenewableSession = { hash, drive: choseDrive, endsAtMs: nowMs + RENEWAL_LIFETIME_MS }
-      await grants.addSession(account, session, nowMs)
-      renewKey = key
-    } catch {
-      renewKey = null
-    }
+  } else if (!grantUsable) {
+    renewKey = null
   }
 
   const answer: AuthCodeAnswer = {
@@ -468,6 +508,16 @@ const handleRenew = async (req: Request, env: Env, deps: AuthRouteDeps): Promise
     return fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
   }
   const tokens = refreshed.tokens
+
+  // After Google answered, the session is looked up again before anything is stored or returned: one that was
+  // signed out meanwhile gets 401 and no token, and a storage that is down there is 503.
+  let stillThere: RenewableSession | null
+  try {
+    stillThere = await grants.findSession(account, hash, deps.now().getTime())
+  } catch {
+    return fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
+  }
+  if (stillThere === null) return fail(deps, 'unauthenticated', MESSAGES.unauthenticated)
 
   // No ID token in Google's answer is 503 and removes nothing.
   if (tokens.idToken === null) return fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)

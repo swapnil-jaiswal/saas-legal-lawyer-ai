@@ -20,6 +20,7 @@ const OTHER_SUB = 'sub-' + '5678'
 const CLIENT_ID = 'client-test.apps.example'
 const CODE = 'fake-code-1'
 const VERIFIER = 'A'.repeat(43)
+const BROWSER = 'browser-abcdefghijklmnop'
 const REFRESH = 'fake-refresh-1'
 const ROTATED = 'fake-refresh-2'
 const ACCESS = 'fake-access-1'
@@ -84,6 +85,7 @@ const session = (p: Partial<RenewableSession> = {}): RenewableSession => ({
   hash: HASH_A,
   drive: true,
   endsAtMs: NOW_MS + RENEWAL_LIFETIME_MS,
+  browser: BROWSER,
   ...p,
 })
 
@@ -138,11 +140,22 @@ function setup(o: SetupOptions = {}) {
       const current = stored.get(account)
       if (current !== undefined && (id === null || current.id === id)) stored.delete(account)
     }),
-    addSession: vi.fn(async (account: string, entry: RenewableSession, nowMs: number): Promise<void> => {
+    signIn: vi.fn(async (
+      account: string,
+      o: { sealed: SealedGrant | null; expectId: string | null; session: RenewableSession; nowMs: number },
+    ): Promise<boolean> => {
+      const current = stored.get(account)
+      if (o.expectId === null) {
+        if (current !== undefined) return false
+      } else if (current === undefined || current.id !== o.expectId) {
+        return false
+      }
+      if (o.sealed !== null) stored.set(account, o.sealed)
       const list = sessionStore.get(account) ?? new Map<string, RenewableSession>()
-      for (const [hash, kept] of list) if (kept.endsAtMs <= nowMs) list.delete(hash)
-      list.set(entry.hash, entry)
+      for (const [hash, kept] of list) if (kept.endsAtMs <= o.nowMs) list.delete(hash)
+      list.set(o.session.hash, o.session)
       sessionStore.set(account, list)
+      return true
     }),
     findSession: vi.fn(async (account: string, hash: string, nowMs: number): Promise<RenewableSession | null> => {
       const found = sessionStore.get(account)?.get(hash) ?? null
@@ -209,7 +222,7 @@ const req = (op: AuthOperation, o: ReqOptions = {}): Request => {
   })
 }
 
-const goodCode = { code: CODE, codeVerifier: VERIFIER, drive: true }
+const goodCode = { code: CODE, codeVerifier: VERIFIER, drive: true, browser: BROWSER }
 const goodSession = { sub: SUB, renewKey: RENEW_KEY_A }
 
 async function run(
@@ -293,7 +306,7 @@ describe('handleAuth: methods, configuration, Origin and body envelope', () => {
     expect(s.oauth.refresh).not.toHaveBeenCalled()
     expect(s.oauth.revoke).not.toHaveBeenCalled()
     expect(s.grants.get).not.toHaveBeenCalled()
-    expect(s.grants.addSession).not.toHaveBeenCalled()
+    expect(s.grants.signIn).not.toHaveBeenCalled()
     expect(s.authorize).not.toHaveBeenCalled()
   })
 
@@ -318,7 +331,7 @@ describe('handleAuth: methods, configuration, Origin and body envelope', () => {
       expect(s.oauth.revoke).not.toHaveBeenCalled()
       expect(s.grants.get).not.toHaveBeenCalled()
       expect(s.grants.put).not.toHaveBeenCalled()
-      expect(s.grants.addSession).not.toHaveBeenCalled()
+      expect(s.grants.signIn).not.toHaveBeenCalled()
       expect(s.authorize).not.toHaveBeenCalled()
     }
   })
@@ -365,7 +378,7 @@ describe('handleAuth: methods, configuration, Origin and body envelope', () => {
     expect(s.oauth.exchangeCode).toHaveBeenCalledTimes(1)
     s.oauth.exchangeCode.mockClear()
 
-    const multi = JSON.stringify({ code: 'c', codeVerifier: 'A'.repeat(43), drive: false }) + ' '.repeat(8160) + 'é'
+    const multi = JSON.stringify({ code: 'c', codeVerifier: 'A'.repeat(43), drive: false, browser: BROWSER }) + ' '.repeat(8160) + 'é'
     expect(new TextEncoder().encode(multi).length).toBeGreaterThan(8192)
     const tooLarge = await run(s, 'code', { raw: multi })
     expect(tooLarge.status).toBe(413)
@@ -394,6 +407,13 @@ describe('handleAuth: methods, configuration, Origin and body envelope', () => {
     ['verifier has a plus', JSON.stringify({ ...goodCode, codeVerifier: 'A'.repeat(42) + '+' })],
     ['verifier has a slash', JSON.stringify({ ...goodCode, codeVerifier: 'A'.repeat(42) + '/' })],
     ['verifier not a string', JSON.stringify({ ...goodCode, codeVerifier: 43 })],
+    ['missing browser', JSON.stringify({ code: CODE, codeVerifier: VERIFIER, drive: true })],
+    ['browser too short', JSON.stringify({ ...goodCode, browser: 'b'.repeat(21) })],
+    ['browser too long', JSON.stringify({ ...goodCode, browser: 'b'.repeat(65) })],
+    ['browser has a dot', JSON.stringify({ ...goodCode, browser: 'b'.repeat(21) + '.' })],
+    ['browser has a slash', JSON.stringify({ ...goodCode, browser: 'b'.repeat(21) + '/' })],
+    ['browser not a string', JSON.stringify({ ...goodCode, browser: 22 })],
+    ['browser null', JSON.stringify({ ...goodCode, browser: null })],
   ])('/code: %s is 400 bad_request and calls Google zero times', async (_label, raw) => {
     const s = setup()
     const r = await run(s, 'code', { raw })
@@ -402,16 +422,16 @@ describe('handleAuth: methods, configuration, Origin and body envelope', () => {
     expect(errorOf(r)?.message).toBe('The request is missing a valid field.')
     expect(s.oauth.exchangeCode).not.toHaveBeenCalled()
     expect(s.grants.put).not.toHaveBeenCalled()
-    expect(s.grants.addSession).not.toHaveBeenCalled()
+    expect(s.grants.signIn).not.toHaveBeenCalled()
   })
 
   it('/code accepts boundary values: 1 and 2048 char code and 43 or 128 char verifier of the allowed set', async () => {
     const s = setup()
     const allowedVerifier = 'aZ09-._~'.repeat(6).slice(0, 43)
     const cases = [
-      { code: 'c', codeVerifier: 'a'.repeat(43), drive: false },
-      { code: 'c'.repeat(2048), codeVerifier: 'a'.repeat(128), drive: true },
-      { code: CODE, codeVerifier: allowedVerifier, drive: true },
+      { code: 'c', codeVerifier: 'a'.repeat(43), drive: false, browser: 'b'.repeat(22) },
+      { code: 'c'.repeat(2048), codeVerifier: 'a'.repeat(128), drive: true, browser: 'b'.repeat(64) },
+      { code: CODE, codeVerifier: allowedVerifier, drive: true, browser: BROWSER },
     ]
     for (const body of cases) {
       const r = await run(s, 'code', { body })
@@ -571,7 +591,7 @@ describe('handleAuth: /v1/auth/code Google exchange and identity', () => {
     expect(noId.verify).not.toHaveBeenCalled()
     expect(noId.allowList.isAllowed).not.toHaveBeenCalled()
     expect(noId.grants.put).not.toHaveBeenCalled()
-    expect(noId.grants.addSession).not.toHaveBeenCalled()
+    expect(noId.grants.signIn).not.toHaveBeenCalled()
 
     const bad = setup({ verify: async () => ({ ok: false, reason: 'bad_signature' }) })
     const r2 = await run(bad, 'code', { body: goodCode })
@@ -643,7 +663,7 @@ describe('handleAuth: /v1/auth/code Google exchange and identity', () => {
     expect(errorOf(r)?.message).toBe('This account is not approved.')
     for (const secret of SECRETS) expect(r.text).not.toContain(secret)
     expect(s.grants.put).not.toHaveBeenCalled()
-    expect(s.grants.addSession).not.toHaveBeenCalled()
+    expect(s.grants.signIn).not.toHaveBeenCalled()
     expect(s.cipher.seal).not.toHaveBeenCalled()
     // The answer went out while the revoke promise is still pending, registered with waitUntil.
     expect(s.oauth.revoke).toHaveBeenCalledWith(REFRESH)
@@ -680,20 +700,18 @@ describe('handleAuth: /v1/auth/code Google exchange and identity', () => {
 })
 
 describe('handleAuth: /v1/auth/code stored grant and session', () => {
-  it('stores the refresh token sealed for the account, then stores a session, and returns idToken, drive, renewKey and needsConsent', async () => {
+  it('seals the refresh token and writes grant and session in one signIn step, and returns idToken, drive, renewKey and needsConsent', async () => {
     const order: string[] = []
     const s = setup()
     s.cipher.seal.mockImplementation(async (_account, _grant, savedAt) => {
       order.push('seal')
       return sealed({ id: 'sealed-new-1', savedAt })
     })
-    s.grants.put.mockImplementation(async (account, value) => {
-      order.push('put')
-      s.stored.set(account, value)
-    })
-    s.grants.addSession.mockImplementation(async (account, entry) => {
-      order.push('addSession')
-      s.sessionStore.set(account, new Map([[entry.hash, entry]]))
+    s.grants.signIn.mockImplementation(async (account, o) => {
+      order.push('signIn')
+      if (o.sealed !== null) s.stored.set(account, o.sealed)
+      s.sessionStore.set(account, new Map([[o.session.hash, o.session]]))
+      return true
     })
     const r = await run(s, 'code', { body: goodCode })
     expect(r.status).toBe(200)
@@ -703,7 +721,6 @@ describe('handleAuth: /v1/auth/code stored grant and session', () => {
       refreshToken: REFRESH,
       scopes: [...IDENTITY_SCOPES, DRIVE_SCOPE],
     }, SAVED_AT)
-    expect(s.grants.put).toHaveBeenCalledWith(SUB, expect.objectContaining({ id: 'sealed-new-1', savedAt: SAVED_AT }))
     const answer = r.json as unknown as AuthCodeAnswer
     expect(answer.idToken).toBe(ID_TOKEN)
     expect(answer.drive).toEqual({ state: 'granted', accessToken: ACCESS, expiresInSeconds: 3600 })
@@ -712,16 +729,17 @@ describe('handleAuth: /v1/auth/code stored grant and session', () => {
     expect(answer.renewKey).toMatch(/^[A-Za-z0-9_-]{43}$/)
     expect(Object.keys(answer).sort()).toEqual(['drive', 'idToken', 'needsConsent', 'renewKey'])
     expect(r.response.headers.get('Cache-Control')).toBe('no-store')
-    // Order: grant first, then session.
-    expect(order).toEqual(['seal', 'put', 'addSession'])
-    // The session stores the lower-case hex SHA-256 of the key text, the choice and an end 7 days later.
+    // Seal first, then one signIn step writes the grant and the session together.
+    expect(order).toEqual(['seal', 'signIn'])
+    // The session stores the lower-case hex SHA-256 of the key text, the choice, the browser and an end 7 days later.
     const expectedHash = sha256Hex(answer.renewKey as string)
     expect(expectedHash).toMatch(/^[0-9a-f]{64}$/)
-    expect(s.grants.addSession).toHaveBeenCalledWith(
-      SUB,
-      { hash: expectedHash, drive: true, endsAtMs: NOW_MS + RENEWAL_LIFETIME_MS },
-      NOW_MS,
-    )
+    expect(s.grants.signIn).toHaveBeenCalledWith(SUB, {
+      sealed: expect.objectContaining({ id: 'sealed-new-1', savedAt: SAVED_AT }),
+      expectId: null,
+      session: { hash: expectedHash, drive: true, endsAtMs: NOW_MS + RENEWAL_LIFETIME_MS, browser: BROWSER },
+      nowMs: NOW_MS,
+    })
   })
 
   it('makes a fresh random renewKey for each sign-in', async () => {
@@ -731,6 +749,45 @@ describe('handleAuth: /v1/auth/code stored grant and session', () => {
     expect(a.json.renewKey).toMatch(/^[A-Za-z0-9_-]{43}$/)
     expect(b.json.renewKey).toMatch(/^[A-Za-z0-9_-]{43}$/)
     expect(a.json.renewKey).not.toBe(b.json.renewKey)
+  })
+
+  it('on signIn false it reads the stored grant again and decides again; a Drive grant that came meanwhile is kept', async () => {
+    const driveGrant = sealed({ id: 'drive-came-1' })
+    let reads = 0
+    const s = setup({
+      exchange: async () => ({ ok: true, tokens: tokens({ scopes: [...IDENTITY_SCOPES] }) }),
+      open: async () => grant({ scopes: [...IDENTITY_SCOPES, DRIVE_SCOPE], refreshToken: 'fake-refresh-drive' }),
+    })
+    s.grants.get.mockImplementation(async () => {
+      reads += 1
+      if (reads === 1) return null
+      s.stored.set(SUB, driveGrant)
+      return driveGrant
+    })
+    s.grants.signIn.mockResolvedValueOnce(false)
+    const r = await run(s, 'code', { body: { ...goodCode, drive: false } })
+    expect(r.status).toBe(200)
+    const answer = r.json as unknown as AuthCodeAnswer
+    expect(answer.renewKey).toMatch(/^[A-Za-z0-9_-]{43}$/)
+    expect(answer.needsConsent).toBe(false)
+    expect(s.grants.get).toHaveBeenCalledTimes(2)
+    expect(s.cipher.seal).toHaveBeenCalledTimes(1)
+    expect(s.grants.signIn).toHaveBeenCalledTimes(2)
+    expect(s.grants.signIn.mock.calls[0]?.[1]).toMatchObject({ expectId: null, sealed: expect.any(Object) })
+    expect(s.grants.signIn.mock.calls[1]?.[1]).toMatchObject({ expectId: 'drive-came-1', sealed: null })
+    expect(s.stored.get(SUB)).toEqual(driveGrant)
+  })
+
+  it('three false answers from signIn count as a storage failure: renewKey null and needsConsent false', async () => {
+    const s = setup()
+    s.grants.signIn.mockResolvedValue(false)
+    const r = await run(s, 'code', { body: goodCode })
+    expect(r.status).toBe(200)
+    expect(r.json.idToken).toBe(ID_TOKEN)
+    expect(r.json.renewKey).toBeNull()
+    expect(r.json.needsConsent).toBe(false)
+    expect(s.grants.get).toHaveBeenCalledTimes(3)
+    expect(s.grants.signIn).toHaveBeenCalledTimes(3)
   })
 
   it('drive is granted only for the exact Drive scope string AND this session chose Drive', async () => {
@@ -766,7 +823,9 @@ describe('handleAuth: /v1/auth/code stored grant and session', () => {
     })
     const r = await run(s, 'code', { body: { ...goodCode, drive: false } })
     expect(r.status).toBe(200)
-    expect(s.grants.put).toHaveBeenCalledWith(SUB, expect.objectContaining({ id: 'sealed-new-1' }))
+    expect(s.grants.signIn).toHaveBeenCalledWith(SUB, expect.objectContaining({
+      sealed: expect.objectContaining({ id: 'sealed-new-1' }), expectId: 'old-1',
+    }))
     expect(s.stored.get(SUB)?.id).toBe('sealed-new-1')
   })
 
@@ -784,7 +843,7 @@ describe('handleAuth: /v1/auth/code stored grant and session', () => {
     expect(s.stored.get(SUB)).toEqual(oldGrant)
     expect(r.json.renewKey).toMatch(/^[A-Za-z0-9_-]{43}$/)
     expect(r.json.needsConsent).toBe(false)
-    expect(s.grants.addSession).toHaveBeenCalledTimes(1)
+    expect(s.grants.signIn).toHaveBeenCalledWith(SUB, expect.objectContaining({ sealed: null, expectId: 'old-drive' }))
     expect(r.json.drive).toEqual({ state: 'off' })
   })
 
@@ -794,7 +853,9 @@ describe('handleAuth: /v1/auth/code stored grant and session', () => {
       open: async () => grant(),
     })
     await run(drive, 'code', { body: goodCode })
-    expect(drive.grants.put).toHaveBeenCalledWith(SUB, expect.objectContaining({ id: 'sealed-new-1' }))
+    expect(drive.grants.signIn).toHaveBeenCalledWith(SUB, expect.objectContaining({
+      sealed: expect.objectContaining({ id: 'sealed-new-1' }), expectId: 'old-drive',
+    }))
 
     const damaged = setup({
       stored: { [SUB]: sealed({ id: 'old-damaged', data: 'damaged' }) },
@@ -802,7 +863,9 @@ describe('handleAuth: /v1/auth/code stored grant and session', () => {
     })
     const r = await run(damaged, 'code', { body: { ...goodCode, drive: false } })
     expect(r.status).toBe(200)
-    expect(damaged.grants.put).toHaveBeenCalledWith(SUB, expect.objectContaining({ id: 'sealed-new-1' }))
+    expect(damaged.grants.signIn).toHaveBeenCalledWith(SUB, expect.objectContaining({
+      sealed: expect.objectContaining({ id: 'sealed-new-1' }), expectId: 'old-damaged',
+    }))
     expect(damaged.stored.get(SUB)?.id).toBe('sealed-new-1')
   })
 
@@ -831,7 +894,7 @@ describe('handleAuth: /v1/auth/code stored grant and session', () => {
     expect(r1.json.needsConsent).toBe(true)
     expect(none.cipher.seal).not.toHaveBeenCalled()
     expect(none.grants.put).not.toHaveBeenCalled()
-    expect(none.grants.addSession).not.toHaveBeenCalled()
+    expect(none.grants.signIn).not.toHaveBeenCalled()
 
     const damaged = setup({
       exchange: async () => ({ ok: true, tokens: tokens({ refreshToken: null }) }),
@@ -844,7 +907,7 @@ describe('handleAuth: /v1/auth/code stored grant and session', () => {
     expect(r2.json.needsConsent).toBe(true)
     expect(damaged.grants.put).not.toHaveBeenCalled()
     expect(damaged.grants.remove).not.toHaveBeenCalled()
-    expect(damaged.grants.addSession).not.toHaveBeenCalled()
+    expect(damaged.grants.signIn).not.toHaveBeenCalled()
 
     const openThrows = setup({
       exchange: async () => ({ ok: true, tokens: tokens({ refreshToken: null }) }),
@@ -874,7 +937,7 @@ describe('handleAuth: /v1/auth/code stored grant and session', () => {
     expect(answer.drive).toEqual({ state: 'granted', accessToken: ACCESS, expiresInSeconds: 3600 })
     expect(s.grants.put).not.toHaveBeenCalled()
     expect(s.cipher.seal).not.toHaveBeenCalled()
-    expect(s.grants.addSession).toHaveBeenCalledTimes(1)
+    expect(s.grants.signIn).toHaveBeenCalledTimes(1)
     expect(s.stored.get(SUB)).toEqual(oldGrant)
   })
 
@@ -907,14 +970,12 @@ describe('handleAuth: /v1/auth/code stored grant and session', () => {
   it.each([
     ['grants.get', 'get'],
     ['cipher.seal', 'seal'],
-    ['grants.put', 'put'],
-    ['grants.addSession', 'addSession'],
+    ['grants.signIn', 'signIn'],
   ] as const)('storage failure at %s still signs in with renewKey null and needsConsent false, without withdrawing', async (_label, step) => {
     const s = setup()
     if (step === 'get') s.grants.get.mockRejectedValueOnce(new Error(GOOGLE_DETAIL))
     if (step === 'seal') s.cipher.seal.mockRejectedValueOnce(new Error(GOOGLE_DETAIL))
-    if (step === 'put') s.grants.put.mockRejectedValueOnce(new Error(GOOGLE_DETAIL))
-    if (step === 'addSession') s.grants.addSession.mockRejectedValueOnce(new Error(GOOGLE_DETAIL))
+    if (step === 'signIn') s.grants.signIn.mockRejectedValueOnce(new Error(GOOGLE_DETAIL))
     const r = await run(s, 'code', { body: goodCode })
     expect(r.status).toBe(200)
     expect(r.json.idToken).toBe(ID_TOKEN)
@@ -924,7 +985,7 @@ describe('handleAuth: /v1/auth/code stored grant and session', () => {
     expect(r.text).not.toContain(GOOGLE_DETAIL)
     // A refresh token that is not stored is dropped and NOT withdrawn at Google.
     expect(s.oauth.revoke).not.toHaveBeenCalled()
-    if (step === 'get' || step === 'seal' || step === 'put') expect(s.grants.addSession).not.toHaveBeenCalled()
+    if (step === 'get' || step === 'seal') expect(s.grants.signIn).not.toHaveBeenCalled()
   })
 
   it('no refresh token and a grant store that rejects gives renewKey null and needsConsent false', async () => {
@@ -953,8 +1014,8 @@ describe('handleAuth: /v1/auth/code stored grant and session', () => {
       seal: async (account, entry, savedAt) => sealed({ id: 'sealed-' + account, data: entry.refreshToken, savedAt }),
     })
     const [ra, rb] = await Promise.all([
-      run(s, 'code', { body: { code: 'code-a', codeVerifier: VERIFIER, drive: true } }),
-      run(s, 'code', { body: { code: 'code-b', codeVerifier: 'B'.repeat(43), drive: false } }),
+      run(s, 'code', { body: { code: 'code-a', codeVerifier: VERIFIER, drive: true, browser: BROWSER } }),
+      run(s, 'code', { body: { code: 'code-b', codeVerifier: 'B'.repeat(43), drive: false, browser: 'other-browser-1234567890' } }),
     ])
     expect(ra.status).toBe(200)
     expect(rb.status).toBe(200)
@@ -1189,7 +1250,7 @@ describe('handleAuth: /v1/auth/renew', () => {
     }, SAVED_AT)
     expect(s.grants.put).toHaveBeenCalledWith(SUB, expect.objectContaining({ id: 'sealed-new-1' }), storedGrant.id)
     expect(s.stored.get(SUB)?.id).toBe('sealed-new-1')
-    expect(s.grants.addSession).not.toHaveBeenCalled()
+    expect(s.grants.signIn).not.toHaveBeenCalled()
     expect(s.sessionStore.get(SUB)?.get(HASH_A)).toEqual(session())
     const answer = r.json as unknown as AuthRenewAnswer
     expect(answer).toEqual({
@@ -1223,6 +1284,50 @@ describe('handleAuth: /v1/auth/renew', () => {
     expect(r.status).toBe(200)
     expect(s.grants.put).toHaveBeenCalledWith(SUB, expect.objectContaining({ id: 'sealed-new-1' }), storedGrant.id)
     expect(s.stored.get(SUB)?.id).toBe('newer-grant')
+  })
+
+  it('a session signed out while Google is answering gets 401 and no token, and nothing is stored', async () => {
+    let release: (v: GoogleTokenResult) => void = () => undefined
+    const held = new Promise<GoogleTokenResult>((resolve) => {
+      release = resolve
+    })
+    let started: () => void = () => undefined
+    const refreshStarted = new Promise<void>((resolve) => {
+      started = resolve
+    })
+    const s = setup({
+      ...valid,
+      refresh: () => {
+        started()
+        return held
+      },
+    })
+    const pending = run(s, 'renew', { body: goodSession })
+    await refreshStarted
+    s.sessionStore.get(SUB)?.delete(HASH_A)
+    release({ ok: true, tokens: tokens({ refreshToken: ROTATED, idToken: NEW_ID_TOKEN }) })
+    const r = await pending
+    expect(r.status).toBe(401)
+    expect(errorOf(r)?.code).toBe('unauthenticated')
+    expect(r.json.idToken).toBeUndefined()
+    expect(r.text).not.toContain(NEW_ID_TOKEN)
+    expect(r.text).not.toContain(NEW_ACCESS)
+    expect(s.grants.put).not.toHaveBeenCalled()
+    expect(s.stored.get(SUB)).toEqual(storedGrant)
+    expect(s.grants.findSession).toHaveBeenCalledTimes(2)
+  })
+
+  it('a storage that is down at the second session lookup is 503 and stores or returns nothing', async () => {
+    const s = setup(valid)
+    s.grants.findSession.mockResolvedValueOnce(session()).mockRejectedValueOnce(new Error(GOOGLE_DETAIL))
+    const r = await run(s, 'renew', { body: goodSession })
+    expect(r.status).toBe(503)
+    expect(errorOf(r)?.code).toBe('upstream_unavailable')
+    expect(r.text).not.toContain(GOOGLE_DETAIL)
+    expect(r.text).not.toContain(NEW_ID_TOKEN)
+    expect(s.grants.put).not.toHaveBeenCalled()
+    expect(s.grants.remove).not.toHaveBeenCalled()
+    expect(s.grants.removeSession).not.toHaveBeenCalled()
   })
 
   it('drive is off for a session that chose device only, whatever is stored; granted only when the new scopes hold Drive', async () => {

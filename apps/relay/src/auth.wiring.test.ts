@@ -31,6 +31,7 @@ const CLIENT_SECRET = 'fake-secret-1'
 const GRANT_KEY = 'fake-grant-key-1'
 const CODE = 'fake-code-1'
 const VERIFIER = 'A'.repeat(43)
+const BROWSER = 'browser-fghijklmnopqrstu'
 const RENEW_KEY = 'A'.repeat(43)
 const REFRESH = 'fake-refresh-1'
 const ACCESS = 'fake-access-1'
@@ -65,7 +66,7 @@ const tokens = (p: Partial<GoogleTokens> = {}): GoogleTokens => ({
 })
 
 const SEALED: SealedGrant = { v: 1, id: 'sealed-1', iv: 'fake-iv-1', data: 'fake-data-1', savedAt: SAVED_AT }
-const SESSION: RenewableSession = { hash: RENEW_HASH, drive: true, endsAtMs: NOW_MS + RENEWAL_LIFETIME_MS }
+const SESSION: RenewableSession = { hash: RENEW_HASH, drive: true, endsAtMs: NOW_MS + RENEWAL_LIFETIME_MS, browser: BROWSER }
 
 const makeOAuth = () => ({
   exchangeCode: vi.fn(async (_o: { code: string; codeVerifier: string; redirectUri: string }): Promise<GoogleTokenResult> =>
@@ -102,11 +103,22 @@ const makeGrants = (
       const current = stored.get(account)
       if (current !== undefined && (id === null || current.id === id)) stored.delete(account)
     }),
-    addSession: vi.fn(async (account: string, entry: RenewableSession, nowMs: number): Promise<void> => {
+    signIn: vi.fn(async (
+      account: string,
+      o: { sealed: SealedGrant | null; expectId: string | null; session: RenewableSession; nowMs: number },
+    ): Promise<boolean> => {
+      const current = stored.get(account)
+      if (o.expectId === null) {
+        if (current !== undefined) return false
+      } else if (current === undefined || current.id !== o.expectId) {
+        return false
+      }
+      if (o.sealed !== null) stored.set(account, o.sealed)
       const list = sessionStore.get(account) ?? new Map<string, RenewableSession>()
-      for (const [hash, kept] of list) if (kept.endsAtMs <= nowMs) list.delete(hash)
-      list.set(entry.hash, entry)
+      for (const [hash, kept] of list) if (kept.endsAtMs <= o.nowMs) list.delete(hash)
+      list.set(o.session.hash, o.session)
       sessionStore.set(account, list)
+      return true
     }),
     findSession: vi.fn(async (account: string, hash: string, nowMs: number): Promise<RenewableSession | null> => {
       const found = sessionStore.get(account)?.get(hash) ?? null
@@ -215,7 +227,7 @@ async function errorCode(res: Response): Promise<string | undefined> {
   return (body.error as { code?: string } | undefined)?.code
 }
 
-const codeBody = { code: CODE, codeVerifier: VERIFIER, drive: true }
+const codeBody = { code: CODE, codeVerifier: VERIFIER, drive: true, browser: BROWSER }
 const sessionBody = { sub: SUB, renewKey: RENEW_KEY }
 
 describe('one sign-in wiring: paths, methods and preflight', () => {
@@ -237,7 +249,7 @@ describe('one sign-in wiring: paths, methods and preflight', () => {
     expect(w.oauth.refresh).not.toHaveBeenCalled()
     expect(w.oauth.revoke).not.toHaveBeenCalled()
     expect(w.grants.get).not.toHaveBeenCalled()
-    expect(w.grants.addSession).not.toHaveBeenCalled()
+    expect(w.grants.signIn).not.toHaveBeenCalled()
     expect(w.allowList.isAllowed).not.toHaveBeenCalled()
   })
 
@@ -361,7 +373,7 @@ describe('one sign-in wiring: what makes oneSignIn false', () => {
       expect(world.oauth.refresh).not.toHaveBeenCalled()
       expect(world.oauth.revoke).not.toHaveBeenCalled()
       expect(world.grants.get).not.toHaveBeenCalled()
-      expect(world.grants.addSession).not.toHaveBeenCalled()
+      expect(world.grants.signIn).not.toHaveBeenCalled()
     }
   })
 })
@@ -383,13 +395,18 @@ describe('one sign-in wiring: the code route through the router', () => {
       refreshToken: REFRESH,
       scopes: [...IDENTITY_SCOPES, DRIVE_SCOPE],
     }, SAVED_AT)
-    expect(w.grants.put).toHaveBeenCalledWith(SUB, expect.objectContaining({ id: 'sealed-new-1', savedAt: SAVED_AT }))
-    expect(w.grants.addSession).toHaveBeenCalledWith(
-      SUB,
-      { hash: createHash('sha256').update(body.renewKey as string).digest('hex'), drive: true,
-        endsAtMs: NOW_MS + RENEWAL_LIFETIME_MS },
-      NOW_MS,
-    )
+    expect(w.grants.put).not.toHaveBeenCalled()
+    expect(w.grants.signIn).toHaveBeenCalledWith(SUB, {
+      sealed: expect.objectContaining({ id: 'sealed-new-1', savedAt: SAVED_AT }),
+      expectId: SEALED.id,
+      session: {
+        hash: createHash('sha256').update(body.renewKey as string).digest('hex'),
+        drive: true,
+        endsAtMs: NOW_MS + RENEWAL_LIFETIME_MS,
+        browser: BROWSER,
+      },
+      nowMs: NOW_MS,
+    })
     expect(w.waitUntil).not.toHaveBeenCalled()
   })
 
