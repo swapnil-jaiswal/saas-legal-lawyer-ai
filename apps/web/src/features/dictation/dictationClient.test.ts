@@ -1,0 +1,179 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createDictationClient, encodeBase64 } from './dictationClient';
+import type { AudioPiece } from './recorder';
+
+const piece = (bytes: number[], durationMs = 1000, mime = 'audio/webm;codecs=opus'): AudioPiece => ({
+  bytes: new Uint8Array(bytes),
+  mime,
+  durationMs,
+});
+
+const answer = (text: string, secondsLeftToday = 100) => ({
+  ok: true,
+  status: 200,
+  statusText: 'OK',
+  text: async () => JSON.stringify({ text, secondsLeftToday }),
+});
+
+const refusal = (status: number, code: string) => ({
+  ok: false,
+  status,
+  statusText: 'refused',
+  text: async () => JSON.stringify({ error: { code, message: 'invented' } }),
+});
+
+const deferred = <T,>() => {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+};
+
+describe('dictation client', () => {
+  it('makes base64 of raw bytes', () => {
+    expect(encodeBase64(new Uint8Array([]))).toBe('');
+    expect(encodeBase64(new Uint8Array([0, 1, 2]))).toBe('AAEC');
+    expect(encodeBase64(new Uint8Array([253, 254, 255]))).toBe('/f7/');
+    expect(encodeBase64(new Uint8Array([65]))).toBe('QQ==');
+  });
+
+  it('sends one complete file as base64 with the typed fields and the sign-in token', async () => {
+    const fetchImpl = vi.fn(async () => answer('hello', 42));
+    const client = createDictationClient({
+      baseUrl: 'https://relay.example/',
+      getIdToken: () => 'token-test',
+      language: 'mix',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    const result = await client.send(piece([1, 2, 3, 4], 23_000, 'audio/mp4'));
+    expect(result).toEqual({ ok: true, text: 'hello', secondsLeftToday: 42 });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('https://relay.example/v1/dictate');
+    expect(init.method).toBe('POST');
+    expect((init.headers as Record<string, string>)['Authorization']).toBe('Bearer token-test');
+    expect((init.headers as Record<string, string>)['Content-Type']).toBe('application/json');
+    expect(JSON.parse(init.body as string)).toEqual({
+      audio: 'AQIDBA==',
+      mime: 'audio/mp4',
+      language: 'mix',
+      durationMs: 23_000,
+    });
+  });
+
+  it('needs a token and never calls fetch without one', async () => {
+    const fetchImpl = vi.fn();
+    const client = createDictationClient({
+      baseUrl: 'https://relay.example',
+      getIdToken: () => null,
+      language: 'en',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    expect(await client.send(piece([1]))).toEqual({ ok: false, error: 'signed_out' });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('maps each refusal to its typed error and retries only a failure that may pass', async () => {
+    const make = (fetchImpl: ReturnType<typeof vi.fn>) =>
+      createDictationClient({
+        baseUrl: 'https://relay.example',
+        getIdToken: () => 't',
+        language: 'en',
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+      });
+
+    const paused = vi.fn(async () => refusal(429, 'dictation_paused'));
+    expect(await make(paused).send(piece([1]))).toEqual({ ok: false, error: 'paused' });
+    expect(paused).toHaveBeenCalledTimes(1);
+
+    const off = vi.fn(async () => refusal(503, 'not_configured'));
+    expect(await make(off).send(piece([1]))).toEqual({ ok: false, error: 'not_configured' });
+    expect(off).toHaveBeenCalledTimes(1);
+
+    const signedOut = vi.fn(async () => refusal(401, 'unauthenticated'));
+    expect(await make(signedOut).send(piece([1]))).toEqual({ ok: false, error: 'signed_out' });
+    expect(signedOut).toHaveBeenCalledTimes(1);
+
+    const flaky = vi
+      .fn()
+      .mockResolvedValueOnce(refusal(500, 'internal'))
+      .mockResolvedValueOnce(answer('second try'));
+    expect(await make(flaky).send(piece([1]))).toEqual({ ok: true, text: 'second try', secondsLeftToday: 100 });
+    expect(flaky).toHaveBeenCalledTimes(2);
+
+    const broken = vi.fn(async () => refusal(500, 'internal'));
+    expect(await make(broken).send(piece([1]))).toEqual({ ok: false, error: 'failed' });
+    expect(broken).toHaveBeenCalledTimes(2);
+
+    const offline = vi.fn().mockRejectedValueOnce(new Error('down')).mockRejectedValueOnce(new Error('down'));
+    expect(await make(offline).send(piece([1]))).toEqual({ ok: false, error: 'offline' });
+    expect(offline).toHaveBeenCalledTimes(2);
+
+    const back = vi.fn().mockRejectedValueOnce(new Error('down')).mockResolvedValueOnce(answer('back'));
+    expect(await make(back).send(piece([1]))).toEqual({ ok: true, text: 'back', secondsLeftToday: 100 });
+
+    const odd = vi.fn(async () => ({ ok: true, status: 200, statusText: 'OK', text: async () => '{}' }));
+    expect(await make(odd).send(piece([1]))).toEqual({ ok: false, error: 'failed' });
+  });
+
+  it('sends one at a time in order and a slow first piece never lets the second overtake it', async () => {
+    const first = deferred<unknown>();
+    const order: number[] = [];
+    const fetchImpl = vi.fn(async (_url: string, init: RequestInit) => {
+      const sent = JSON.parse(init.body as string) as { audio: string };
+      order.push(sent.audio === 'AQ==' ? 1 : 2);
+      if (sent.audio === 'AQ==') return first.promise;
+      return answer('second');
+    });
+    const client = createDictationClient({
+      baseUrl: 'https://relay.example',
+      getIdToken: () => 't',
+      language: 'en',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+
+    const seen: [number, string][] = [];
+    const all = client.sendAll([piece([1]), piece([2])], (index, result) => {
+      seen.push([index, result.ok ? result.text : result.error]);
+    });
+    // Wait until the first request is in flight.
+    for (let i = 0; i < 20 && fetchImpl.mock.calls.length === 0; i += 1) await Promise.resolve();
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(order).toEqual([1]);
+
+    // Even after the second is ready, it is not sent until the first has answered.
+    first.resolve(answer('first'));
+    const results = await all;
+    expect(order).toEqual([1, 2]);
+    expect(results).toEqual([
+      { ok: true, text: 'first', secondsLeftToday: 100 },
+      { ok: true, text: 'second', secondsLeftToday: 100 },
+    ]);
+    expect(seen).toEqual([
+      [0, 'first'],
+      [1, 'second'],
+    ]);
+  });
+
+  it('gives one result per piece in order whatever happened to each piece', async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(answer('one'))
+      .mockResolvedValueOnce(refusal(429, 'dictation_paused'))
+      .mockResolvedValueOnce(answer('three'));
+    const client = createDictationClient({
+      baseUrl: 'https://relay.example',
+      getIdToken: () => 't',
+      language: 'hi',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    const results = await client.sendAll([piece([1]), piece([2]), piece([3])]);
+    expect(results).toEqual([
+      { ok: true, text: 'one', secondsLeftToday: 100 },
+      { ok: false, error: 'paused' },
+      { ok: true, text: 'three', secondsLeftToday: 100 },
+    ]);
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+  });
+});

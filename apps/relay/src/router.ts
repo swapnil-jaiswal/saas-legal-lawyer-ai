@@ -8,7 +8,7 @@ import { costMicroUsd, estimateMaxCost, ikCost, parsePrices } from '@arzi/core/p
 import { monthKey, parseLimits, usageSnapshot } from '@arzi/core/quota'
 import type { Limits, Prices } from '@arzi/core/types'
 import type {
-  Authorize, AuthorizeResult, HandleRequest, IkRouteDeps, ModelRouteDeps, RouteDepsBase, RouterDeps, UsageNeed,
+  Authorize, AuthorizeResult, DictationRouteDeps, HandleRequest, IkRouteDeps, ModelRouteDeps, RouteDepsBase, RouterDeps, UsageLedger, UsageNeed,
 } from './signatures'
 import type { Env } from './env'
 import { JSON_HEADERS, corsHeaders, errorResponse } from './http'
@@ -24,11 +24,17 @@ import { handleAuth } from './routes/auth'
 import { handleModel } from './routes/model'
 import { handleReading } from './routes/reading'
 import type { ReadingRouteDeps } from './routes/reading'
-import { createDocLedger } from './ledgerDo'
+import * as ledgerDo from './ledgerDo'
 import { createGoogleOAuth } from './upstream/googleOAuth'
 import { createGrantCipher } from './grantCipher'
 import { createGrantStore } from './grantStore'
 import { READING_PATH } from '@arzi/core/apiReading'
+import { DICTATE_PATH } from '@arzi/core/apiDictation'
+import type { DictationLedger, DictationStatus } from '@arzi/core/apiDictation'
+import { parseDictationConfig, parseDictationLimits } from '@arzi/core/dictationConfig'
+import { promptFor } from '@arzi/core/dictationWords'
+import { callSpeech } from './upstream/speech'
+import { handleDictate, utcDayKey } from './routes/dictate'
 
 /** Fixed texts only: no token, email or request body ever reaches an answer. */
 const MESSAGES = {
@@ -252,7 +258,7 @@ const readingDeps = (deps: RouterDeps, env: Env, cors: Record<string, string>): 
   return {
     ...routeBase(deps, cors),
     // Every call of one document carries the same docId, so the ledger counts it once whatever the parts.
-    docLedger: env.USAGE_LEDGER === undefined ? null : createDocLedger(env.USAGE_LEDGER),
+    docLedger: env.USAGE_LEDGER === undefined ? null : ledgerDo.createDocLedger(env.USAGE_LEDGER),
     prompts: createPromptStore(env.ARZI_PROMPTS),
     callAnthropic,
     prices: readPrices(env.PRICES_JSON),
@@ -263,6 +269,73 @@ const readingDeps = (deps: RouterDeps, env: Env, cors: Record<string, string>): 
     // The same PROV deps as the model route: null is the MODEL_CONFIG_JSON path, a value chooses each use.
     models: parseModelsConfig(env.MODELS_JSON),
     callProvider,
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Dictation wiring. The config and limits parsers and the word list come from @arzi/core.
+
+const dictationLimitsOf = (raw: string | undefined) => {
+  try {
+    return parseDictationLimits(raw)
+  } catch {
+    return null
+  }
+}
+
+const dictationConfigOf = (raw: string | undefined) => {
+  try {
+    return parseDictationConfig(raw)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The dictation ledger methods may live on the router's ledger client or on a separate factory.
+ */
+const asDictationLedger = (ledger: UsageLedger | null): DictationLedger | null => {
+  if (ledger === null) return null
+  const candidate = ledger as UsageLedger & Partial<DictationLedger>
+  if (typeof candidate.claimDictation !== 'function' || typeof candidate.releaseDictation !== 'function'
+    || typeof candidate.dictationLeft !== 'function') return null
+  return candidate as DictationLedger
+}
+
+const dictationLedgerOf = (deps: RouterDeps, env: Env): DictationLedger | null => {
+  const fromLedger = asDictationLedger(deps.ledger)
+  if (fromLedger !== null) return fromLedger
+  if (env.USAGE_LEDGER === undefined) return null
+  const factory = (ledgerDo as unknown as {
+    createDictationLedger?: (ns: DurableObjectNamespace) => DictationLedger
+  }).createDictationLedger
+  return typeof factory === 'function' ? factory(env.USAGE_LEDGER) : null
+}
+
+const dictationDeps = (deps: RouterDeps, env: Env, cors: Record<string, string>): DictationRouteDeps => ({
+  ...routeBase(deps, cors),
+  ai: env.AI ?? null,
+  config: dictationConfigOf(env.DICTATION_CONFIG_JSON),
+  limits: dictationLimitsOf(env.LIMITS_JSON),
+  dictationLedger: dictationLedgerOf(deps, env),
+  callSpeech,
+  promptFor,
+})
+
+/** The /v1/me block: off and zero unless binding, config, limits and ledger are all present and enabled. */
+const dictationStatusFor = async (deps: RouterDeps, env: Env, account: string, now: Date): Promise<DictationStatus> => {
+  const config = dictationConfigOf(env.DICTATION_CONFIG_JSON)
+  const limits = dictationLimitsOf(env.LIMITS_JSON)
+  const ledger = dictationLedgerOf(deps, env)
+  if (env.AI === undefined || config === null || !config.enabled || limits === null || ledger === null) {
+    return { enabled: false, secondsLeftToday: 0 }
+  }
+  try {
+    const secondsLeftToday = await ledger.dictationLeft(account, utcDayKey(now), limits)
+    return { enabled: true, secondsLeftToday }
+  } catch {
+    // The counter being unreadable must not take the whole answer with it: dictation is simply off.
+    return { enabled: false, secondsLeftToday: 0 }
   }
 }
 
@@ -345,6 +418,7 @@ export const handleRequest: HandleRequest = async (req, env, deps) => {
       if (req.method !== 'GET') return errorResponse('method_not_allowed', MESSAGES.methodNotAllowed, cors)
       const result = await authorize(req, env, deps)
       if (!result.ok) return result.response
+      const dictation = await dictationStatusFor(deps, env, result.account, deps.now())
       const body: MeResponse = {
         email: result.email,
         month: result.month,
@@ -357,6 +431,8 @@ export const handleRequest: HandleRequest = async (req, env, deps) => {
         // The one new field: true or false, no token, no price, no amount. It is protected like the rest of this
         // answer, which only an approved account that signed in reads.
         ikConnected: ikIsConnected(env, result.limits),
+        // The dictation block: enabled false hides the site's button; seconds left is the account's UTC day.
+        dictation,
       }
       return json(body, cors)
     }
@@ -364,6 +440,7 @@ export const handleRequest: HandleRequest = async (req, env, deps) => {
     if (pathname === API_PREFIX + '/model') return await handleModel(req, env, modelDeps(deps, env, cors))
     // Stream S1: reading documents, one unit of the month per document whatever the number of parts.
     if (pathname === READING_PATH) return await handleReading(req, env, readingDeps(deps, env, cors))
+    if (pathname === DICTATE_PATH) return await handleDictate(req, env, dictationDeps(deps, env, cors))
     const op = ikOperation(pathname)
     if (op !== null) return await handleIk(req, env, ikDeps(deps, env, cors), op)
     // One sign-in: the five exact paths, matched before methods so a wrong method is the route's 405.
