@@ -58,7 +58,7 @@ export type GrantOp =
   | { op: 'grantPut'; account: AccountId; sealed: SealedGrant; ifId?: string }
   /** A sign-in in one step, so a grant never stays without its session. Result true: done. false: the stored grant is
    *  not the one the caller read (expectId null: none was there), nothing was written and the caller reads again.
-   *  sealed null keeps the stored grant. Keeps the 3 newest sessions of each browser and the 20 newest of the account;
+   *  sealed null keeps the stored grant. Keeps the 10 newest sessions of each browser and the 20 newest of the account;
    *  ended ones are dropped. */
   | { op: 'signIn'; account: AccountId; sealed: SealedGrant | null; expectId: string | null; session: RenewableSession; nowMs: number }
   /** The session of this hash while it has not ended, else null. Changes nothing. */
