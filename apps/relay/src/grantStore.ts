@@ -26,8 +26,15 @@ export const createGrantStore: CreateGrantStore = (ns) => {
     put: (account, sealed, ifId) =>
       post<null>({ op: 'grantPut', account, sealed, ...(ifId === undefined ? {} : { ifId }) }).then(() => undefined),
     remove: (account, id) => post<null>({ op: 'grantDelete', account, id }).then(() => undefined),
-    addSession: (account, session: RenewableSession, nowMs) =>
-      post<null>({ op: 'sessionAdd', account, session, nowMs }).then(() => undefined),
+    signIn: (account, o) =>
+      post<boolean>({
+        op: 'signIn',
+        account,
+        sealed: o.sealed,
+        expectId: o.expectId,
+        session: o.session,
+        nowMs: o.nowMs,
+      }),
     findSession: (account, hash, nowMs) => post<RenewableSession | null>({ op: 'sessionFind', account, hash, nowMs }),
     removeSession: (account, hash) =>
       post<null>({ op: 'sessionRemove', account, hash }).then(() => undefined),

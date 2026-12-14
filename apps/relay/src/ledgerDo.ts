@@ -15,10 +15,21 @@ import type {
 } from './signaturesReading'
 import type { MonthKey, Limits, UsageRecord } from '@arzi/core/types'
 import type { AccountId } from './signatures'
-import type { GrantOp, RenewableSession, SealedGrant } from './signaturesAuth'
+import type { GrantOp } from './signaturesAuth'
 import { applyLedgerOp, ledgerKeys } from './ledger'
 import { applyDocLedgerOp, docLedgerKeys } from './ledgerDoc'
-import { applyGrantOp, grantKeys, isGrantOp } from './grantOps'
+import {
+  applyGrantOp,
+  GRANT_KEY_PREFIX,
+  grantKeys,
+  isGrantOp,
+  SESSIONS_KEY_PREFIX,
+  sweepGrants,
+  type GrantOpResult,
+} from './grantOps'
+
+/** How far ahead the daily sweep alarm is set, and how long after a sweep the next one is set. */
+const ALARM_DELAY_MS = 24 * 60 * 60 * 1000
 
 /** One instance holds the counters and the spend for every account and month. */
 export const LEDGER_OBJECT_NAME = 'usage-ledger'
@@ -70,6 +81,47 @@ export class UsageLedgerDO {
     return run
   }
 
+  /** Cloudflare calls this when the daily sweep alarm fires: the sweep runs in the same one-at-a-time queue. */
+  alarm(): Promise<void> {
+    const run = this.tail.then(
+      () => this.handleAlarm(),
+      () => this.handleAlarm(),
+    )
+    this.tail = run.then(
+      () => undefined,
+      () => undefined,
+    )
+    return run
+  }
+
+  private async handleAlarm(): Promise<void> {
+    const maybe = this.storage as unknown as {
+      list?: (options: { prefix: string }) => Promise<Map<string, unknown>>
+      setAlarm?: (atMs: number) => Promise<void>
+    }
+    // An old fake storage without listing or alarms cannot sweep; it is not an op and must not break one.
+    if (typeof maybe.list !== 'function') return
+    // Only the two grant prefixes are ever read: a ledger key is never even listed.
+    const values = new Map<string, unknown>()
+    for (const prefix of [GRANT_KEY_PREFIX, SESSIONS_KEY_PREFIX]) {
+      const found = await maybe.list({ prefix })
+      for (const [key, value] of found) {
+        if (key.startsWith(prefix)) values.set(key, value)
+      }
+    }
+    const writes = sweepGrants(values, Date.now())
+    await this.applyWrites(writes)
+    // Any grant or session key left after the sweep keeps the daily alarm going.
+    let left = false
+    for (const key of values.keys()) {
+      if (writes.get(key) !== null) {
+        left = true
+        break
+      }
+    }
+    if (left && typeof maybe.setAlarm === 'function') await maybe.setAlarm(Date.now() + ALARM_DELAY_MS)
+  }
+
   private async handle(req: Request): Promise<Response> {
     if (req.method !== 'POST') return json({ error: 'method_not_allowed' }, 405)
     let raw: unknown
@@ -108,19 +160,40 @@ export class UsageLedgerDO {
   }
 
   /** The grant and session ops: one storage read, one write or delete, never touching a ledger key. */
-  private async applyGrant(op: GrantOp): Promise<SealedGrant | RenewableSession | null> {
+  private async applyGrant(op: GrantOp): Promise<GrantOpResult> {
     const values = await this.storage.get(grantKeys(op))
     const { result, writes } = applyGrantOp(values, op)
+    await this.applyWrites(writes)
+    // A successful sign-in starts the daily sweep when no alarm is set yet. Storage without alarms is fine.
+    if (op.op === 'signIn' && result === true) await this.scheduleAlarmIfNone(op.nowMs + ALARM_DELAY_MS)
+    return result
+  }
+
+  /** A null value in the map deletes the key; all other values go out together in one storage.put call. */
+  private async applyWrites(writes: Map<string, unknown>): Promise<void> {
     const entries: Record<string, unknown> = {}
     const deletes: string[] = []
     for (const [key, value] of writes) {
       if (value === null) deletes.push(key)
       else entries[key] = value
     }
-    // Keys are either all written or all deleted, so this is one storage call.
     if (Object.keys(entries).length > 0) await this.storage.put(entries)
-    else if (deletes.length > 0) await this.storage.delete(deletes)
-    return result
+    if (deletes.length > 0) await this.storage.delete(deletes)
+  }
+
+  private async scheduleAlarmIfNone(atMs: number): Promise<void> {
+    const maybe = this.storage as unknown as {
+      getAlarm?: () => Promise<number | null>
+      setAlarm?: (atMs: number) => Promise<void>
+    }
+    // An old fake storage has no alarms; a sign-in op must still work there.
+    if (typeof maybe.getAlarm !== 'function' || typeof maybe.setAlarm !== 'function') return
+    try {
+      const current = await maybe.getAlarm()
+      if (current === null || current === undefined) await maybe.setAlarm(atMs)
+    } catch {
+      // The alarm is upkeep: a faulty alarm call must not turn a stored sign-in into a failure.
+    }
   }
 
   private async apply(op: AnyOp): Promise<LedgerResults[LedgerOp['op']] | DocLedgerResults[DocLedgerOp['op']]> {

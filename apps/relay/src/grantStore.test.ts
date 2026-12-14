@@ -4,13 +4,17 @@ import type { Limits } from '@arzi/core/types'
 import { UsageLedgerDO, createDoLedger } from './ledgerDo'
 import {
   applyGrantOp,
+  GRANT_KEY_PREFIX,
   grantKey,
   grantKeys,
+  isBrowserId,
   isGrantOp,
   isRenewableSession,
   isSealedGrant,
   isSessionHash,
+  SESSIONS_KEY_PREFIX,
   sessionKey,
+  sweepGrants,
   type StoredSessions,
 } from './grantOps'
 import { GRANT_OBJECT_NAME, createGrantStore } from './grantStore'
@@ -24,12 +28,24 @@ const NOW = 2_000_000_000_000
 /** A valid session hash for an invented small number: 64 lower-case hex characters. */
 const hashOf = (n: number): string => n.toString(16).padStart(64, '0')
 
+const BROWSER = 'browser-0000000000000001'
+const BROWSER_2 = 'browser-0000000000000002'
+
 const sessionOf = (n: number, extra: Partial<RenewableSession> = {}): RenewableSession => ({
   hash: hashOf(n),
   drive: true,
   endsAtMs: NOW + 60_000 + n,
+  browser: BROWSER,
   ...extra,
 })
+
+type SignInOp = Extract<GrantOp, { op: 'signIn' }>
+
+const signInOp = (
+  account: string,
+  session: RenewableSession,
+  extra: Partial<SignInOp> = {},
+): GrantOp => ({ op: 'signIn', account, sealed: null, expectId: null, session, nowMs: NOW, ...extra })
 
 /** The stored session list, or an empty list when the key is deleted or absent. */
 const listAt = (values: Map<string, unknown>, account: string): RenewableSession[] => {
@@ -63,6 +79,12 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
 interface Control {
   blockPut?: Promise<void>
   putStarted?: () => void
+  /** When given, each storage call is logged here by name and key (never a value). */
+  calls?: string[]
+  /** When given, the fake storage has the alarm methods and keeps one alarm here. */
+  alarms?: { at: number | null; sets: number[] }
+  /** Attach list() to the fake storage (needed by the alarm's sweep). */
+  list?: boolean
 }
 
 /**
@@ -71,8 +93,10 @@ interface Control {
  */
 function fakeState(data: Map<string, string>, control?: Control): DurableObjectState {
   const copy = (v: unknown) => (v === undefined ? undefined : (JSON.parse(JSON.stringify(v)) as unknown))
-  const storage = {
+  const log = (line: string) => control?.calls?.push(line)
+  const storage: Record<string, unknown> = {
     async get(key: string | string[]) {
+      log('get:' + (Array.isArray(key) ? key.join(',') : key))
       await yieldTurn()
       if (Array.isArray(key)) {
         const out = new Map<string, unknown>()
@@ -86,6 +110,7 @@ function fakeState(data: Map<string, string>, control?: Control): DurableObjectS
       return raw === undefined ? undefined : JSON.parse(raw)
     },
     async put(key: string | Record<string, unknown>, value?: unknown) {
+      log('put:' + (typeof key === 'string' ? key : Object.keys(key).join(',')))
       if (typeof key === 'string') data.set(key, JSON.stringify(copy(value)))
       else for (const [k, v] of Object.entries(key)) data.set(k, JSON.stringify(copy(v)))
       if (control?.blockPut) {
@@ -96,12 +121,44 @@ function fakeState(data: Map<string, string>, control?: Control): DurableObjectS
       await yieldTurn()
     },
     async delete(key: string | string[]) {
-      await yieldTurn()
       const keys = Array.isArray(key) ? key : [key]
+      log('delete:' + keys.join(','))
+      await yieldTurn()
       let n = 0
       for (const k of keys) if (data.delete(k)) n += 1
       return Array.isArray(key) ? n : n > 0
     },
+  }
+  if (control?.list || control?.alarms) {
+    storage.list = async (options?: { prefix?: string }) => {
+      log('list:' + (options?.prefix ?? ''))
+      await yieldTurn()
+      const out = new Map<string, unknown>()
+      for (const [k, raw] of data) {
+        if (options?.prefix !== undefined && !k.startsWith(options.prefix)) continue
+        out.set(k, JSON.parse(raw))
+      }
+      return out
+    }
+  }
+  if (control?.alarms) {
+    const alarms = control.alarms
+    storage.getAlarm = async () => {
+      log('getAlarm')
+      await yieldTurn()
+      return alarms.at
+    }
+    storage.setAlarm = async (at: number) => {
+      log('setAlarm:' + String(at))
+      alarms.at = at
+      alarms.sets.push(at)
+      await yieldTurn()
+    }
+    storage.deleteAlarm = async () => {
+      log('deleteAlarm')
+      alarms.at = null
+      await yieldTurn()
+    }
   }
   const state = {
     id: { toString: () => 'fake-id', name: GRANT_OBJECT_NAME },
@@ -441,7 +498,7 @@ describe('grantOps sessions, the pure storage step', () => {
   it('puts sessions under sessions:<account>, separate from every other prefix', () => {
     expect(sessionKey(A)).toBe('sessions:' + A)
     expect(sessionKey('sub-x')).toBe('sessions:sub-x')
-    expect(grantKeys({ op: 'sessionAdd', account: A, session: sessionOf(1), nowMs: NOW })).toEqual(['sessions:' + A])
+    expect(grantKeys(signInOp(A, sessionOf(1)))).toEqual(['sessions:' + A, 'grant:' + A])
     expect(grantKeys({ op: 'sessionFind', account: A, hash: hashOf(1), nowMs: NOW })).toEqual(['sessions:' + A])
     expect(grantKeys({ op: 'sessionRemove', account: A, hash: null })).toEqual(['sessions:' + A])
     expect(grantKeys({ op: 'grantGet', account: A })).toEqual(['grant:' + A])
@@ -451,7 +508,7 @@ describe('grantOps sessions, the pure storage step', () => {
     expect(grantKey(A).startsWith('sessions:')).toBe(false)
   })
 
-  it('accepts only a 64 lower-case hex hash, a boolean drive choice and finite positive integers', () => {
+  it('accepts only a 64 lower-case hex hash, a boolean drive choice, a browser id and finite positive integers', () => {
     expect(isSessionHash(hashOf(1))).toBe(true)
     expect(isSessionHash('a'.repeat(64))).toBe(true)
     expect(isSessionHash('A'.repeat(64))).toBe(false)
@@ -462,6 +519,16 @@ describe('grantOps sessions, the pure storage step', () => {
     expect(isSessionHash(null)).toBe(false)
     expect(isSessionHash(7)).toBe(false)
 
+    expect(isBrowserId('a'.repeat(22))).toBe(true)
+    expect(isBrowserId('a'.repeat(64))).toBe(true)
+    expect(isBrowserId('A_z-0'.repeat(4) + 'aa')).toBe(true)
+    expect(isBrowserId('a'.repeat(21))).toBe(false)
+    expect(isBrowserId('a'.repeat(65))).toBe(false)
+    expect(isBrowserId('a'.repeat(21) + '/')).toBe(false)
+    expect(isBrowserId('a'.repeat(21) + ' ')).toBe(false)
+    expect(isBrowserId('')).toBe(false)
+    expect(isBrowserId(null)).toBe(false)
+
     expect(isRenewableSession(sessionOf(1))).toBe(true)
     expect(isRenewableSession({ ...sessionOf(1), drive: false })).toBe(true)
     expect(isRenewableSession({ ...sessionOf(1), endsAtMs: 1 })).toBe(true)
@@ -469,21 +536,29 @@ describe('grantOps sessions, the pure storage step', () => {
     for (const bad of [0, -1, 1.5, Infinity, NaN, '100', null, undefined]) {
       expect(isRenewableSession({ ...sessionOf(1), endsAtMs: bad })).toBe(false)
     }
-    expect(isRenewableSession({ hash: 'A'.repeat(64), drive: true, endsAtMs: 5 })).toBe(false)
+    expect(isRenewableSession({ hash: 'A'.repeat(64), drive: true, endsAtMs: 5, browser: BROWSER })).toBe(false)
     expect(isRenewableSession({ ...sessionOf(1), extra: 1 })).toBe(false)
-    expect(isRenewableSession({ hash: hashOf(1), drive: true })).toBe(false)
+    expect(isRenewableSession({ hash: hashOf(1), drive: true, browser: BROWSER })).toBe(false)
+    expect(isRenewableSession({ hash: hashOf(1), drive: true, endsAtMs: 5 })).toBe(false)
+    expect(isRenewableSession({ ...sessionOf(1), browser: 'short' })).toBe(false)
     expect(isRenewableSession(null)).toBe(false)
     expect(isRenewableSession([])).toBe(false)
 
     const good = sessionOf(1)
-    expect(isGrantOp({ op: 'sessionAdd', account: A, session: good, nowMs: NOW })).toBe(true)
-    expect(isGrantOp({ op: 'sessionAdd', account: A, session: good, nowMs: 0 })).toBe(false)
-    expect(isGrantOp({ op: 'sessionAdd', account: A, session: good, nowMs: 1.5 })).toBe(false)
-    expect(isGrantOp({ op: 'sessionAdd', account: A, session: good, nowMs: Infinity })).toBe(false)
-    expect(isGrantOp({ op: 'sessionAdd', account: A, session: good })).toBe(false)
-    expect(isGrantOp({ op: 'sessionAdd', account: A, session: { ...good, endsAtMs: 0 }, nowMs: NOW })).toBe(false)
-    expect(isGrantOp({ op: 'sessionAdd', account: '', session: good, nowMs: NOW })).toBe(false)
-    expect(isGrantOp({ op: 'sessionAdd', account: A, session: good, nowMs: 1, extra: 1 })).toBe(true)
+    expect(isGrantOp(signInOp(A, good))).toBe(true)
+    expect(isGrantOp(signInOp(A, good, { nowMs: 0 }))).toBe(false)
+    expect(isGrantOp(signInOp(A, good, { nowMs: 1.5 }))).toBe(false)
+    expect(isGrantOp(signInOp(A, good, { nowMs: Infinity }))).toBe(false)
+    expect(isGrantOp({ op: 'signIn', account: A, sealed: null, expectId: null, session: good })).toBe(false)
+    expect(isGrantOp(signInOp(A, { ...good, endsAtMs: 0 }))).toBe(false)
+    expect(isGrantOp(signInOp('', good))).toBe(false)
+    expect(isGrantOp({ ...signInOp(A, good), extra: 1 })).toBe(true)
+    expect(isGrantOp(signInOp(A, good, { sealed: sealedOf('id-1') }))).toBe(true)
+    expect(isGrantOp(signInOp(A, good, { sealed: { ...sealedOf('id-1'), v: 2 } as unknown as SealedGrant }))).toBe(false)
+    expect(isGrantOp(signInOp(A, good, { expectId: 'id-1' }))).toBe(true)
+    expect(isGrantOp(signInOp(A, good, { expectId: '' }))).toBe(false)
+    expect(isGrantOp(signInOp(A, good, { expectId: 5 as unknown as string }))).toBe(false)
+    expect(isGrantOp({ op: 'sessionAdd', account: A, session: good, nowMs: NOW })).toBe(false)
 
     expect(isGrantOp({ op: 'sessionFind', account: A, hash: hashOf(1), nowMs: NOW })).toBe(true)
     expect(isGrantOp({ op: 'sessionFind', account: A, hash: 'A'.repeat(64), nowMs: NOW })).toBe(false)
@@ -499,7 +574,7 @@ describe('grantOps sessions, the pure storage step', () => {
     expect(isGrantOp({ op: 'sessionUnknown', account: A })).toBe(false)
   })
 
-  it('adds, finds without writing, and removes sessions; the end exactly at nowMs is ended', () => {
+  it('signs in, finds without writing, and removes sessions; the end exactly at nowMs is ended', () => {
     const empty = new Map<string, unknown>()
     const key = sessionKey(A)
     const one = sessionOf(1)
@@ -509,8 +584,8 @@ describe('grantOps sessions, the pure storage step', () => {
       writes: new Map(),
     })
 
-    const add = applyGrantOp(empty, { op: 'sessionAdd', account: A, session: one, nowMs: NOW })
-    expect(add.result).toBeNull()
+    const add = applyGrantOp(empty, signInOp(A, one))
+    expect(add.result).toBe(true)
     expect(add.writes.get(key)).toEqual({ v: 1, list: [one] } satisfies StoredSessions)
 
     const values = new Map<string, unknown>([[key, { v: 1, list: [one] }]])
@@ -523,10 +598,9 @@ describe('grantOps sessions, the pure storage step', () => {
     expect(applyGrantOp(values, { op: 'sessionFind', account: A, hash: hashOf(2), nowMs: NOW }).result).toBeNull()
     expect(applyGrantOp(values, { op: 'sessionFind', account: B, hash: one.hash, nowMs: NOW }).result).toBeNull()
 
-    // Adding a session that has already ended drops it.
-    const endedAdd = applyGrantOp(empty, {
-      op: 'sessionAdd', account: A, session: sessionOf(1, { endsAtMs: NOW }), nowMs: NOW,
-    })
+    // A sign-in whose session has already ended drops it and keeps no grant either.
+    const endedAdd = applyGrantOp(empty, signInOp(A, sessionOf(1, { endsAtMs: NOW })))
+    expect(endedAdd.result).toBe(true)
     expect(listAt(endedAdd.writes, A)).toEqual([])
 
     // Removing one of two leaves the other; removing the last deletes the key; a null hash removes all.
@@ -543,22 +617,38 @@ describe('grantOps sessions, the pure storage step', () => {
     expect(applyGrantOp(two, { op: 'sessionRemove', account: A, hash: null }).writes.get(key)).toBeNull()
   })
 
-  it('keeps the 10 newest at the 10/11 border and drops ended ones on every write', () => {
+  it('keeps the 3 newest sessions of each browser and the 20 newest of the account, dropping ended ones on every sign-in', () => {
     const key = sessionKey(A)
-    let values = new Map<string, unknown>()
-    for (let n = 1; n <= 10; n += 1) {
-      const { writes } = applyGrantOp(values, { op: 'sessionAdd', account: A, session: sessionOf(n), nowMs: NOW })
-      values = new Map([[key, writes.get(key)]])
-    }
-    expect(listAt(values, A).map((one) => one.hash)).toEqual(Array.from({ length: 10 }, (_, i) => hashOf(i + 1)))
+    const browserName = (n: number) => 'browser-' + String(n).padStart(16, '0')
 
-    // The 11th ends oldest dropped, keeping the newest 10.
-    const eleventh = applyGrantOp(values, { op: 'sessionAdd', account: A, session: sessionOf(11), nowMs: NOW })
-    const afterEleven = new Map([[key, eleventh.writes.get(key)]])
-    expect(listAt(afterEleven, A)).toHaveLength(10)
-    expect(listAt(afterEleven, A).map((one) => one.hash)).toEqual(Array.from({ length: 10 }, (_, i) => hashOf(i + 2)))
-    expect(applyGrantOp(afterEleven, { op: 'sessionFind', account: A, hash: hashOf(1), nowMs: NOW }).result).toBeNull()
-    expect(applyGrantOp(afterEleven, { op: 'sessionFind', account: A, hash: hashOf(11), nowMs: NOW }).result).toEqual(sessionOf(11))
+    // Four sign-ins of one browser keep the newest three; the oldest ends.
+    let oneBrowser = new Map<string, unknown>()
+    for (let n = 1; n <= 4; n += 1) {
+      const { writes } = applyGrantOp(oneBrowser, signInOp(A, sessionOf(n)))
+      oneBrowser = new Map([[key, writes.get(key)]])
+    }
+    expect(listAt(oneBrowser, A).map((one) => one.hash)).toEqual([hashOf(2), hashOf(3), hashOf(4)])
+
+    // Another browser does not lose its session to this browser's sign-ins.
+    const mixedBrowser = new Map<string, unknown>([[key, { v: 1, list: [
+      sessionOf(1, { browser: BROWSER }), sessionOf(2, { browser: BROWSER }),
+      sessionOf(3, { browser: BROWSER }), sessionOf(4, { browser: BROWSER }),
+      sessionOf(5, { browser: BROWSER_2 }),
+    ] }]])
+    const mixedOut = applyGrantOp(mixedBrowser, signInOp(A, sessionOf(6, { browser: BROWSER })))
+    expect(listAt(mixedOut.writes, A).map((one) => one.hash))
+      .toEqual([hashOf(3), hashOf(4), hashOf(5), hashOf(6)])
+
+    // 21 sign-ins of 21 browsers keep the newest 20 of the account; the oldest ends.
+    let many = new Map<string, unknown>()
+    for (let n = 1; n <= 21; n += 1) {
+      const { writes } = applyGrantOp(many, signInOp(A, sessionOf(n, { browser: browserName(n) })))
+      many = new Map([[key, writes.get(key)]])
+    }
+    expect(listAt(many, A)).toHaveLength(20)
+    expect(listAt(many, A).map((one) => one.hash)).toEqual(Array.from({ length: 20 }, (_, i) => hashOf(i + 2)))
+    expect(applyGrantOp(many, { op: 'sessionFind', account: A, hash: hashOf(1), nowMs: NOW }).result).toBeNull()
+    expect(applyGrantOp(many, { op: 'sessionFind', account: A, hash: hashOf(21), nowMs: NOW }).result).toEqual(sessionOf(21, { browser: browserName(21) }))
 
     // A stored list with ended entries drops them on the next write: end exactly at nowMs counts as ended.
     const mixed: RenewableSession[] = [
@@ -567,29 +657,29 @@ describe('grantOps sessions, the pure storage step', () => {
       sessionOf(3, { endsAtMs: NOW + 1 }),
     ]
     const mixedValues = new Map<string, unknown>([[key, { v: 1, list: mixed }]])
-    const afterWrite = applyGrantOp(mixedValues, { op: 'sessionAdd', account: A, session: sessionOf(4), nowMs: NOW })
+    const afterWrite = applyGrantOp(mixedValues, signInOp(A, sessionOf(4)))
     expect(listAt(afterWrite.writes, A)).toEqual([sessionOf(3, { endsAtMs: NOW + 1 }), sessionOf(4)])
 
     // Adding the same hash again replaces it without adding a second entry.
     const replaced = applyGrantOp(
       new Map<string, unknown>([[key, { v: 1, list: [sessionOf(1), sessionOf(2)] }]]),
-      { op: 'sessionAdd', account: A, session: sessionOf(1, { drive: false, endsAtMs: NOW + 999_999 }), nowMs: NOW },
+      signInOp(A, sessionOf(1, { drive: false, endsAtMs: NOW + 999_999 })),
     )
     expect(listAt(replaced.writes, A)).toHaveLength(2)
     expect(listAt(replaced.writes, A).filter((one) => one.hash === hashOf(1))).toEqual([
       sessionOf(1, { drive: false, endsAtMs: NOW + 999_999 }),
     ])
-    // Replacing at the border still holds at most 10.
-    const full = new Map<string, unknown>([[key, { v: 1, list: Array.from({ length: 10 }, (_, i) => sessionOf(i + 1)) }]])
-    const replacedFull = applyGrantOp(full, {
-      op: 'sessionAdd', account: A, session: sessionOf(1, { drive: false }), nowMs: NOW,
-    })
-    expect(listAt(replacedFull.writes, A)).toHaveLength(10)
+    // Replacing at the account border still holds at most 20.
+    const fullList = Array.from({ length: 20 }, (_, i) => sessionOf(i + 1, { browser: browserName(i + 1) }))
+    const full = new Map<string, unknown>([[key, { v: 1, list: fullList }]])
+    const replacedFull = applyGrantOp(full, signInOp(A, sessionOf(1, { drive: false, browser: browserName(1) })))
+    expect(listAt(replacedFull.writes, A)).toHaveLength(20)
   })
 
-  it('a damaged stored value reads as no sessions, and find still writes nothing', () => {
+  it('a damaged stored value, including a session without a browser field, reads as no sessions; find writes nothing', () => {
     const key = sessionKey(A)
     const one = sessionOf(1)
+    const withoutBrowser = { hash: one.hash, drive: one.drive, endsAtMs: one.endsAtMs }
     const damagedValues: unknown[] = [
       'garbage',
       null,
@@ -600,6 +690,9 @@ describe('grantOps sessions, the pure storage step', () => {
       { v: 1, list: [{ ...one, hash: 'A'.repeat(64) }] },
       { v: 1, list: [{ ...one, endsAtMs: 0 }] },
       { v: 1, list: [{ ...one, extra: 1 }] },
+      { v: 1, list: [withoutBrowser] },
+      { v: 1, list: [{ ...one, browser: 'short' }] },
+      { v: 1, list: [{ ...one, browser: 'bad browser id with spaces!!!!' }] },
       { list: [one] },
     ]
     for (const damaged of damagedValues) {
@@ -607,20 +700,21 @@ describe('grantOps sessions, the pure storage step', () => {
       const found = applyGrantOp(values, { op: 'sessionFind', account: A, hash: one.hash, nowMs: NOW })
       expect(found.result).toBeNull()
       expect(found.writes.size).toBe(0)
-      const added = applyGrantOp(values, { op: 'sessionAdd', account: A, session: one, nowMs: NOW })
+      const added = applyGrantOp(values, signInOp(A, one))
       expect(listAt(added.writes, A)).toEqual([one])
       const removed = applyGrantOp(values, { op: 'sessionRemove', account: A, hash: one.hash })
       expect(removed.writes.get(key)).toBeNull()
+      const ended = applyGrantOp(values, { op: 'sessionEnd', account: A, hash: one.hash, nowMs: NOW })
+      expect(ended.writes.size).toBe(0)
     }
   })
 
   it('refuses a bad session op in the pure step without repeating the value', () => {
     const empty = new Map<string, unknown>()
     const marker = 'fake-session-marker'
-    expect(() => applyGrantOp(empty, { op: 'sessionAdd', account: A, session: { ...sessionOf(1), hash: marker }, nowMs: NOW }))
-      .toThrow(RangeError)
+    expect(() => applyGrantOp(empty, signInOp(A, { ...sessionOf(1), hash: marker }))).toThrow(RangeError)
     expect(() => applyGrantOp(empty, { op: 'sessionFind', account: A, hash: marker, nowMs: NOW })).toThrow(RangeError)
-    expect(() => applyGrantOp(empty, { op: 'sessionAdd', account: A, session: sessionOf(1), nowMs: 0 })).toThrow(RangeError)
+    expect(() => applyGrantOp(empty, signInOp(A, sessionOf(1), { nowMs: 0 }))).toThrow(RangeError)
     try {
       applyGrantOp(empty, { op: 'sessionFind', account: A, hash: marker, nowMs: NOW })
     } catch (error) {
@@ -664,12 +758,15 @@ describe('grantPut with ifId', () => {
 })
 
 describe('UsageLedgerDO sessions through createGrantStore', () => {
-  it('stores sessions under sessions:<account> in the same google-grants instance', async () => {
+  it('stores sessions under sessions:<account> in the same google-grants instance, and signIn returns a boolean', async () => {
     const fake = fakeNamespace()
     const store = createGrantStore(fake.ns)
     const one = sessionOf(1)
     await store.put(A, sealedOf('id-1'))
-    await store.addSession(A, one, NOW)
+    expect(await store.signIn(A, { sealed: null, expectId: 'id-1', session: one, nowMs: NOW })).toBe(true)
+    // A second sign-in that read no grant fails against the stored one and writes nothing.
+    expect(await store.signIn(A, { sealed: sealedOf('id-2'), expectId: null, session: sessionOf(2), nowMs: NOW }))
+      .toBe(false)
 
     expect(await store.findSession(A, one.hash, NOW)).toEqual(one)
     expect(await store.findSession(B, one.hash, NOW)).toBeNull()
@@ -679,7 +776,7 @@ describe('UsageLedgerDO sessions through createGrantStore', () => {
     const data = fake.storages.get(GRANT_OBJECT_NAME)
     expect(new Set(data?.keys() ?? [])).toEqual(new Set([grantKey(A), sessionKey(A)]))
     expect(JSON.parse(data?.get(sessionKey(A)) ?? 'null')).toEqual({ v: 1, list: [one] } satisfies StoredSessions)
-    // The grant is untouched by the session.
+    // The grant is untouched by a sign-in with sealed null.
     expect(await store.get(A)).toEqual(sealedOf('id-1'))
 
     // findSession writes nothing: a find after the end sees null and leaves the key as it was.
@@ -688,13 +785,35 @@ describe('UsageLedgerDO sessions through createGrantStore', () => {
     expect(data?.get(sessionKey(A))).toBe(before)
   })
 
-  it('round-trips add, find and remove, and removing the last session deletes the key', async () => {
+  it('signIn writes grant and session in one storage write, even when the old fake has no alarms', async () => {
+    const calls: string[] = []
+    // The existing fakeState has no getAlarm/setAlarm/list: an old fake must not break the op.
+    const data = new Map<string, string>()
+    const inst = new UsageLedgerDO(fakeState(data, { calls }), {})
+    const op = {
+      op: 'signIn', account: A, sealed: sealedOf('id-1'), expectId: null, session: sessionOf(1), nowMs: NOW,
+    }
+    const res = await inst.fetch(new Request(GRANT_URL, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(op),
+    }))
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ result: true })
+    expect(data.get(grantKey(A))).toBe(JSON.stringify(sealedOf('id-1')))
+    expect(JSON.parse(data.get(sessionKey(A)) ?? 'null')).toEqual({ v: 1, list: [sessionOf(1)] } satisfies StoredSessions)
+    const puts = calls.filter((one) => one.startsWith('put:'))
+    expect(puts).toHaveLength(1)
+    expect(puts[0]?.slice('put:'.length).split(',').sort()).toEqual([grantKey(A), sessionKey(A)].sort())
+    expect(calls.some((one) => one.startsWith('delete:'))).toBe(false)
+  })
+
+  it('round-trips signIn, find and remove, and removing the last session deletes the key', async () => {
     const fake = fakeNamespace()
     const store = createGrantStore(fake.ns)
     const one = sessionOf(1)
     const two = sessionOf(2, { drive: false })
-    await store.addSession(A, one, NOW)
-    await store.addSession(A, two, NOW)
+    const signIn = (session = one) => store.signIn(A, { sealed: null, expectId: null, session, nowMs: NOW })
+    await signIn(one)
+    await signIn(two)
     expect(await store.findSession(A, one.hash, NOW)).toEqual(one)
     await store.removeSession(A, one.hash)
     expect(await store.findSession(A, one.hash, NOW)).toBeNull()
@@ -706,8 +825,8 @@ describe('UsageLedgerDO sessions through createGrantStore', () => {
     expect(data?.get(sessionKey(A))).toBeUndefined()
     expect(await store.findSession(A, two.hash, NOW)).toBeNull()
 
-    await store.addSession(A, one, NOW)
-    await store.addSession(A, two, NOW)
+    await signIn(one)
+    await signIn(two)
     await store.removeSession(A, null)
     expect(data?.get(sessionKey(A))).toBeUndefined()
     expect(await store.findSession(A, one.hash, NOW)).toBeNull()
@@ -716,20 +835,22 @@ describe('UsageLedgerDO sessions through createGrantStore', () => {
     await store.removeSession(A, one.hash)
   })
 
-  it('runs two session adds at once one at a time, so both survive', async () => {
+  it('runs two session sign-ins at once one at a time, so both survive', async () => {
     const fake = fakeNamespace()
     const store = createGrantStore(fake.ns)
     const one = sessionOf(1)
     const two = sessionOf(2)
-    await Promise.all([store.addSession(A, one, NOW), store.addSession(A, two, NOW)])
+    const signIn = (account: string, session: typeof one) =>
+      store.signIn(account, { sealed: null, expectId: null, session, nowMs: NOW })
+    expect(await Promise.all([signIn(A, one), signIn(A, two)])).toEqual([true, true])
     expect(await store.findSession(A, one.hash, NOW)).toEqual(one)
     expect(await store.findSession(A, two.hash, NOW)).toEqual(two)
     const data = fake.storages.get(GRANT_OBJECT_NAME)
     expect(JSON.parse(data?.get(sessionKey(A)) ?? 'null')).toEqual({ v: 1, list: [one, two] } satisfies StoredSessions)
 
-    // Two adds in one order followed right away by a find without waiting see the writes.
+    // Two sign-ins in one order followed right away by a find without waiting see the writes.
     const three = sessionOf(3)
-    const addCall = store.addSession(B, three, NOW)
+    const addCall = signIn(B, three)
     const findCall = store.findSession(B, three.hash, NOW)
     await addCall
     expect(await findCall).toEqual(three)
@@ -749,25 +870,32 @@ describe('UsageLedgerDO sessions through createGrantStore', () => {
     const store = createGrantStore(fake.ns)
     const good = sessionOf(1)
     const marker = 'fake-session-marker'
+    const badSignIn = (extra: Record<string, unknown>) => ({
+      op: 'signIn', account: A, sealed: null, expectId: null, session: good, nowMs: NOW, ...extra,
+    })
     const badOps: unknown[] = [
-      { op: 'sessionAdd', account: A, session: { ...good, hash: marker }, nowMs: NOW },
-      { op: 'sessionAdd', account: A, session: { ...good, hash: 'A'.repeat(64) }, nowMs: NOW },
-      { op: 'sessionAdd', account: A, session: { ...good, hash: 'a'.repeat(63) }, nowMs: NOW },
-      { op: 'sessionAdd', account: A, session: { ...good, hash: 'a'.repeat(65) }, nowMs: NOW },
-      { op: 'sessionAdd', account: A, session: { ...good, drive: marker }, nowMs: NOW },
-      { op: 'sessionAdd', account: A, session: { ...good, endsAtMs: 0 }, nowMs: NOW },
-      { op: 'sessionAdd', account: A, session: { ...good, endsAtMs: -1 }, nowMs: NOW },
-      { op: 'sessionAdd', account: A, session: { ...good, endsAtMs: 1.5 }, nowMs: NOW },
-      { op: 'sessionAdd', account: A, session: { ...good, endsAtMs: marker }, nowMs: NOW },
-      { op: 'sessionAdd', account: A, session: { ...good, endsAtMs: null }, nowMs: NOW },
-      { op: 'sessionAdd', account: A, session: { ...good, extra: marker }, nowMs: NOW },
-      { op: 'sessionAdd', account: A, session: marker, nowMs: NOW },
-      { op: 'sessionAdd', account: A, session: good, nowMs: 0 },
-      { op: 'sessionAdd', account: A, session: good, nowMs: -5 },
-      { op: 'sessionAdd', account: A, session: good, nowMs: 1.5 },
-      { op: 'sessionAdd', account: A, session: good, nowMs: '100' },
-      { op: 'sessionAdd', account: A, session: good },
-      { op: 'sessionAdd', account: '', session: good, nowMs: NOW },
+      badSignIn({ session: { ...good, hash: marker } }),
+      badSignIn({ session: { ...good, hash: 'A'.repeat(64) } }),
+      badSignIn({ session: { ...good, hash: 'a'.repeat(63) } }),
+      badSignIn({ session: { ...good, hash: 'a'.repeat(65) } }),
+      badSignIn({ session: { ...good, drive: marker } }),
+      badSignIn({ session: { ...good, browser: marker } }),
+      badSignIn({ session: { ...good, endsAtMs: 0 } }),
+      badSignIn({ session: { ...good, endsAtMs: -1 } }),
+      badSignIn({ session: { ...good, endsAtMs: 1.5 } }),
+      badSignIn({ session: { ...good, endsAtMs: marker } }),
+      badSignIn({ session: { ...good, endsAtMs: null } }),
+      badSignIn({ session: { ...good, extra: marker } }),
+      badSignIn({ session: marker }),
+      badSignIn({ sealed: { v: 2, id: 'id-1' } }),
+      badSignIn({ sealed: marker }),
+      badSignIn({ expectId: 5 }),
+      badSignIn({ nowMs: 0 }),
+      badSignIn({ nowMs: -5 }),
+      badSignIn({ nowMs: 1.5 }),
+      badSignIn({ nowMs: '100' }),
+      badSignIn({ account: '' }),
+      { op: 'sessionAdd', account: A, session: good, nowMs: NOW },
       { op: 'sessionFind', account: A, hash: marker, nowMs: NOW },
       { op: 'sessionFind', account: A, hash: 'A'.repeat(64), nowMs: NOW },
       { op: 'sessionFind', account: A, hash: null, nowMs: NOW },
@@ -800,23 +928,23 @@ describe('UsageLedgerDO sessions through createGrantStore', () => {
         get: () => ({ fetch: vi.fn(async () => new Response('{}', { status })) }),
       } as unknown as DurableObjectNamespace
       const store = createGrantStore(ns)
-      await expect(store.addSession(A, sessionOf(1), NOW)).rejects.toThrow()
+      await expect(store.signIn(A, { sealed: null, expectId: null, session: sessionOf(1), nowMs: NOW })).rejects.toThrow()
       await expect(store.findSession(A, hashOf(1), NOW)).rejects.toThrow()
       await expect(store.removeSession(A, null)).rejects.toThrow()
     }
     fake.setDown(true)
     const store = createGrantStore(fake.ns)
-    await expect(store.addSession(A, sessionOf(1), NOW)).rejects.toThrow()
+    await expect(store.signIn(A, { sealed: null, expectId: null, session: sessionOf(1), nowMs: NOW })).rejects.toThrow()
     await expect(store.findSession(A, hashOf(1), NOW)).rejects.toThrow()
     await expect(store.removeSession(A, hashOf(1))).rejects.toThrow()
   })
 })
 
-describe('sign-out ends one session and, with the last one, the stored grant', () => {
+describe('sign-out ends one session and every session of that browser', () => {
   const ACCOUNT = 'fake-account-signout'
   const NOW = 1_800_000_000_000
   const hash = (n: number): string => n.toString(16).padStart(64, '0')
-  const session = (n: number, endsAtMs = NOW + 1000) => ({ hash: hash(n), drive: true, endsAtMs })
+  const session = (n: number, endsAtMs = NOW + 1000, browser = BROWSER) => ({ hash: hash(n), drive: true, endsAtMs, browser })
   const sealed = { v: 1 as const, id: 'fake-id', iv: 'aXY=', data: 'ZGF0YQ==', savedAt: '2026-12-15T00:00:00.000Z' }
   const held = (...list: ReturnType<typeof session>[]): Map<string, unknown> =>
     new Map<string, unknown>([[sessionKey(ACCOUNT), { v: 1, list }], [grantKey(ACCOUNT), sealed]])
@@ -826,20 +954,305 @@ describe('sign-out ends one session and, with the last one, the stored grant', (
   it('the last session takes the grant with it', () => {
     expect(end(held(session(1)), 1)).toEqual(new Map([[sessionKey(ACCOUNT), null], [grantKey(ACCOUNT), null]]))
   })
-  it('another device that is still signed in keeps the grant', () => {
-    expect(end(held(session(1), session(2)), 1)).toEqual(new Map([[sessionKey(ACCOUNT), { v: 1, list: [session(2)] }]]))
+  it('another browser that is still signed in keeps the grant', () => {
+    expect(end(held(session(1), session(2, NOW + 1000, BROWSER_2)), 1))
+      .toEqual(new Map([[sessionKey(ACCOUNT), { v: 1, list: [session(2, NOW + 1000, BROWSER_2)] }]]))
+  })
+  it('sign-out ends every session of the same browser, including a reloaded one, and deletes the grant if none is left', () => {
+    expect(end(held(session(1), session(2), session(3, NOW + 1000, BROWSER_2)), 2)).toEqual(new Map([[
+      sessionKey(ACCOUNT), { v: 1, list: [session(3, NOW + 1000, BROWSER_2)] },
+    ]]))
+    expect(end(held(session(1, NOW + 2000), session(2, NOW + 1000)), 2))
+      .toEqual(new Map([[sessionKey(ACCOUNT), null], [grantKey(ACCOUNT), null]]))
   })
   it('a session that has ended does not count as another device', () => {
-    expect(end(held(session(1), session(2, NOW)), 1).get(grantKey(ACCOUNT))).toBeNull()
+    expect(end(held(session(1), session(2, NOW, BROWSER_2)), 1).get(grantKey(ACCOUNT))).toBeNull()
   })
-  it('a key that names no session changes nothing', () => {
+  it('a key that names no live session changes nothing', () => {
     expect(end(held(session(1)), 9).size).toBe(0)
     expect(end(new Map([[grantKey(ACCOUNT), sealed]]), 9).size).toBe(0)
+    // A key for a session that has already ended names no session either.
+    expect(end(held(session(1, NOW), session(2, NOW + 1000, BROWSER_2)), 1).size).toBe(0)
   })
   it('reads and writes both keys of this account only, and refuses a bad op', () => {
     expect(grantKeys({ op: 'sessionEnd', account: ACCOUNT, hash: hash(1), nowMs: NOW }))
       .toEqual([sessionKey(ACCOUNT), grantKey(ACCOUNT)])
     expect(isGrantOp({ op: 'sessionEnd', account: ACCOUNT, hash: null, nowMs: NOW })).toBe(false)
     expect(isGrantOp({ op: 'sessionEnd', account: ACCOUNT, hash: hash(1) })).toBe(false)
+  })
+})
+
+describe('reviewer steps for the new signIn op', () => {
+  const browser = 'browser-0000000000000001'
+  it('reload creates a second session of the same browser and sign-out ends both, deleting the grant', () => {
+    const account = 'sub-review'
+    const one = { hash: hashOf(1), drive: true, endsAtMs: NOW + 120_000, browser }
+    const two = { hash: hashOf(2), drive: true, endsAtMs: NOW + 180_000, browser }
+    const first = applyGrantOp(new Map(), {
+      op: 'signIn', account, sealed: sealedOf('g1'), expectId: null, session: one, nowMs: NOW,
+    })
+    expect(first.result).toBe(true)
+    const afterFirst = new Map<string, unknown>([...first.writes])
+    const second = applyGrantOp(afterFirst, {
+      op: 'signIn', account, sealed: sealedOf('g2'), expectId: 'g1', session: two, nowMs: NOW + 60_000,
+    })
+    expect(second.result).toBe(true)
+    const afterSecond = new Map<string, unknown>([...afterFirst, ...second.writes])
+    expect(listAt(afterSecond, account)).toHaveLength(2)
+    const out = applyGrantOp(afterSecond, { op: 'sessionEnd', account, hash: two.hash, nowMs: NOW + 90_000 })
+    expect(out.writes.get(sessionKey(account))).toBeNull()
+    expect(out.writes.get(grantKey(account))).toBeNull()
+  })
+  it('an identity-only sign-in that read no grant never overwrites a Drive grant that came meanwhile', () => {
+    const account = 'sub-review'
+    const drive = sealedOf('drive-id')
+    const identity = sealedOf('identity-id')
+    const driveSession = { hash: hashOf(10), drive: true, endsAtMs: NOW + 60_000, browser }
+    const identitySession = { hash: hashOf(11), drive: false, endsAtMs: NOW + 60_000, browser }
+    const driveWrite = applyGrantOp(new Map(), {
+      op: 'signIn', account, sealed: drive, expectId: null, session: driveSession, nowMs: NOW,
+    })
+    expect(driveWrite.result).toBe(true)
+    const values = new Map<string, unknown>([...driveWrite.writes])
+    const stale = applyGrantOp(values, {
+      op: 'signIn', account, sealed: identity, expectId: null, session: identitySession, nowMs: NOW,
+    })
+    expect(stale.result).toBe(false)
+    expect(stale.writes.size).toBe(0)
+    expect(values.get(grantKey(account))).toEqual(drive)
+  })
+})
+
+describe('signIn compare-and-set and the stored grant', () => {
+  it('writes only while the stored grant id is the one expected; sealed null keeps the stored grant', () => {
+    const key = grantKey(A)
+    const first = sealedOf('id-1')
+    const second = sealedOf('id-2')
+    const stored = new Map<string, unknown>([[key, first]])
+
+    // Nothing stored and expectId null matches; sealed is written with the session in one result.
+    const fresh = applyGrantOp(new Map(), signInOp(A, sessionOf(1), { sealed: first }))
+    expect(fresh.result).toBe(true)
+    expect(fresh.writes.get(key)).toEqual(first)
+    expect(listAt(fresh.writes, A)).toEqual([sessionOf(1)])
+
+    // expectId null against a stored grant fails, writing nothing.
+    const clash = applyGrantOp(stored, signInOp(A, sessionOf(2), { sealed: second }))
+    expect(clash).toEqual({ result: false, writes: new Map() })
+    // A different stored id fails too.
+    expect(applyGrantOp(stored, signInOp(A, sessionOf(2), { sealed: second, expectId: 'id-9' }))).toEqual({
+      result: false, writes: new Map(),
+    })
+    // The matching id writes the new grant; the stored grant is never lost without a matching read.
+    const matched = applyGrantOp(stored, signInOp(A, sessionOf(2), { sealed: second, expectId: 'id-1' }))
+    expect(matched.result).toBe(true)
+    expect(matched.writes.get(key)).toEqual(second)
+    // sealed null keeps the stored grant untouched.
+    const kept = applyGrantOp(stored, signInOp(A, sessionOf(2), { expectId: 'id-1' }))
+    expect(kept.result).toBe(true)
+    expect(kept.writes.has(key)).toBe(false)
+    expect(kept.writes.get(sessionKey(A))).toEqual({ v: 1, list: [sessionOf(2)] } satisfies StoredSessions)
+    // A damaged stored grant has no id: expectId null matches it and expectId 'id-1' does not.
+    const damaged = new Map<string, unknown>([[key, { ...first, v: 2 }]])
+    expect(applyGrantOp(damaged, signInOp(A, sessionOf(2), { sealed: second, expectId: 'id-1' })).result).toBe(false)
+    expect(applyGrantOp(damaged, signInOp(A, sessionOf(2), { sealed: second })).writes.get(key)).toEqual(second)
+  })
+})
+
+describe('sweepGrants, the pure daily sweep', () => {
+  const active = (n: number, browser = BROWSER) => sessionOf(n, { browser, endsAtMs: NOW + 60_000 })
+  const ended = (n: number, browser = BROWSER) => sessionOf(n, { browser, endsAtMs: NOW })
+
+  it('drops ended sessions, deletes empty session keys and deletes every grant without an active session, touching no ledger key', () => {
+    const values = new Map<string, unknown>([
+      // A: one active and one ended session: keeps the active list and the grant.
+      ['sessions:A', { v: 1, list: [ended(1), active(2)] }],
+      ['grant:A', sealedOf('g-a')],
+      // B: only ended sessions: both keys go.
+      ['sessions:B', { v: 1, list: [ended(3), ended(4)] }],
+      ['grant:B', sealedOf('g-b')],
+      // C: a grant with no sessions key at all goes.
+      ['grant:C', sealedOf('g-c')],
+      // D: a damaged sessions value reads as none, so its grant goes too.
+      ['sessions:D', 'garbage'],
+      ['grant:D', sealedOf('g-d')],
+      // E: active sessions but no grant: nothing to write.
+      ['sessions:E', { v: 1, list: [active(5, BROWSER_2)] }],
+      // A ledger key and another unrelated key sit beside them and must never appear in the writes.
+      ['usage:A', { used: 1 }],
+      ['spend:2030-01', 123],
+      ['reservation:r1', { at: 1 }],
+    ])
+    const writes = sweepGrants(values, NOW)
+    expect(writes.get(sessionKey('A'))).toEqual({ v: 1, list: [active(2)] } satisfies StoredSessions)
+    expect(writes.has(grantKey('A'))).toBe(false)
+    expect(writes.get(sessionKey('B'))).toBeNull()
+    expect(writes.get(grantKey('B'))).toBeNull()
+    expect(writes.get(grantKey('C'))).toBeNull()
+    expect(writes.get(sessionKey('D'))).toBeNull()
+    expect(writes.get(grantKey('D'))).toBeNull()
+    expect([...writes.keys()].sort()).toEqual([
+      grantKey('B'), grantKey('C'), grantKey('D'), sessionKey('A'), sessionKey('B'), sessionKey('D'),
+    ])
+    // Only the two prefixes are ever named.
+    for (const key of writes.keys()) {
+      expect(key.startsWith(GRANT_KEY_PREFIX) || key.startsWith(SESSIONS_KEY_PREFIX)).toBe(true)
+    }
+    // Nothing ended leaves nothing to write; an active session with no grant leaves nothing either.
+    expect(sweepGrants(new Map<string, unknown>([[sessionKey('E'), { v: 1, list: [active(5)] }]]), NOW).size).toBe(0)
+    expect(sweepGrants(new Map<string, unknown>([[grantKey('A'), sealedOf('g-a')], [sessionKey('A'), { v: 1, list: [active(1)] }]]), NOW).size).toBe(0)
+  })
+
+  it('drops a stored session without a browser field as damaged and uses the exact end boundary', () => {
+    const noBrowser = { hash: hashOf(1), drive: true, endsAtMs: NOW + 60_000 }
+    const values = new Map<string, unknown>([
+      [sessionKey('N'), { v: 1, list: [noBrowser] }],
+      [grantKey('N'), sealedOf('g-n')],
+      [sessionKey('T'), { v: 1, list: [sessionOf(2, { endsAtMs: NOW + 1 }), sessionOf(3, { endsAtMs: NOW })] }],
+    ])
+    const writes = sweepGrants(values, NOW)
+    expect(writes.get(sessionKey('N'))).toBeNull()
+    expect(writes.get(grantKey('N'))).toBeNull()
+    expect(writes.get(sessionKey('T'))).toEqual({ v: 1, list: [sessionOf(2, { endsAtMs: NOW + 1 })] } satisfies StoredSessions)
+  })
+})
+
+describe('UsageLedgerDO daily sweep alarm', () => {
+  const DAY = 24 * 60 * 60 * 1000
+  const grantRequestBody = (op: unknown) => new Request(GRANT_URL, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(op),
+  })
+  const keysInCalls = (calls: string[]): string[] => {
+    const out: string[] = []
+    for (const call of calls) {
+      if (!/^(get|put|delete):/.test(call)) continue
+      const rest = call.slice(call.indexOf(':') + 1)
+      for (const key of rest.split(',')) out.push(key)
+    }
+    return out
+  }
+
+  it('sets an alarm 24 hours ahead after a successful signIn only when none is set', async () => {
+    const calls: string[] = []
+    const alarms = { at: null as number | null, sets: [] as number[] }
+    const data = new Map<string, string>()
+    const inst = new UsageLedgerDO(fakeState(data, { calls, alarms, list: true }), {})
+    const first = await inst.fetch(grantRequestBody({
+      op: 'signIn', account: A, sealed: sealedOf('id-1'), expectId: null, session: sessionOf(1), nowMs: NOW,
+    }))
+    expect(await first.json()).toEqual({ result: true })
+    expect(alarms.at).toBe(NOW + DAY)
+    expect(alarms.sets).toEqual([NOW + DAY])
+
+    // A second successful signIn leaves the existing alarm alone.
+    const second = await inst.fetch(grantRequestBody({
+      op: 'signIn', account: A, sealed: sealedOf('id-2'), expectId: 'id-1', session: sessionOf(2), nowMs: NOW + 1000,
+    }))
+    expect(await second.json()).toEqual({ result: true })
+    expect(alarms.sets).toEqual([NOW + DAY])
+
+    // A signIn whose compare-and-set failed is not a successful signIn: no alarm is set.
+    const alarms2 = { at: null as number | null, sets: [] as number[] }
+    const data2 = new Map<string, string>()
+    const other = new UsageLedgerDO(fakeState(data2, { alarms: alarms2, list: true }), {})
+    const failed = await other.fetch(grantRequestBody({
+      op: 'signIn', account: A, sealed: sealedOf('id-9'), expectId: 'missing', session: sessionOf(9), nowMs: NOW,
+    }))
+    expect(await failed.json()).toEqual({ result: false })
+    expect(alarms2.at).toBeNull()
+    expect(alarms2.sets).toEqual([])
+  })
+
+  it('alarm() sweeps only grant: and sessions: keys, leaves ledger keys alone and sets the next alarm while anything is left', async () => {
+    const calls: string[] = []
+    const alarms = { at: null as number | null, sets: [] as number[] }
+    const data = new Map<string, string>()
+    const ledgerUsage = JSON.stringify({ used: 7 })
+    const ledgerSpend = JSON.stringify(42)
+    data.set('usage:A', ledgerUsage)
+    data.set('spend:2030-01', ledgerSpend)
+    data.set('reservation:r1', JSON.stringify({ held: 1 }))
+    // A: active session plus an ended one; the ended one drops, the grant and active one stay.
+    data.set(sessionKey('A'), JSON.stringify({ v: 1, list: [sessionOf(1, { endsAtMs: 1 }), sessionOf(2)] }))
+    data.set(grantKey('A'), JSON.stringify(sealedOf('g-a')))
+    // B: only an ended session; its grant goes too.
+    data.set(sessionKey('B'), JSON.stringify({ v: 1, list: [sessionOf(3, { endsAtMs: 1 })] }))
+    data.set(grantKey('B'), JSON.stringify(sealedOf('g-b')))
+    // C: a grant with no sessions key goes.
+    data.set(grantKey('C'), JSON.stringify(sealedOf('g-c')))
+    const inst = new UsageLedgerDO(fakeState(data, { calls, alarms, list: true }), {})
+    const before = Date.now()
+    await inst.alarm()
+    const after = Date.now()
+
+    // The sweep touched only the two grant prefixes and never even listed the ledger keys.
+    expect(calls.filter((one) => one.startsWith('list:')).sort()).toEqual([
+      'list:' + GRANT_KEY_PREFIX, 'list:' + SESSIONS_KEY_PREFIX,
+    ])
+    for (const key of keysInCalls(calls)) {
+      expect(key.startsWith(GRANT_KEY_PREFIX) || key.startsWith(SESSIONS_KEY_PREFIX)).toBe(true)
+    }
+    for (const ledgerKey of ['usage:A', 'spend:2030-01', 'reservation:r1']) {
+      expect(calls.some((one) => one.includes(ledgerKey))).toBe(false)
+      expect(data.get(ledgerKey)).toBe(ledgerKey === 'usage:A' ? ledgerUsage : ledgerKey === 'spend:2030-01' ? ledgerSpend : JSON.stringify({ held: 1 }))
+    }
+
+    expect(JSON.parse(data.get(sessionKey('A')) ?? 'null')).toEqual({ v: 1, list: [sessionOf(2)] } satisfies StoredSessions)
+    expect(data.get(grantKey('A'))).toBe(JSON.stringify(sealedOf('g-a')))
+    expect(data.has(sessionKey('B'))).toBe(false)
+    expect(data.has(grantKey('B'))).toBe(false)
+    expect(data.has(grantKey('C'))).toBe(false)
+
+    // Something is left (A), so the next alarm is set 24 hours ahead.
+    expect(alarms.sets).toHaveLength(1)
+    expect(alarms.at).toBe(alarms.sets[0])
+    expect(alarms.at ?? 0).toBeGreaterThanOrEqual(before + DAY)
+    expect(alarms.at ?? 0).toBeLessThanOrEqual(after + DAY)
+
+    // Now A's session ends too: the next sweep removes everything grant-related and sets no alarm.
+    data.set(sessionKey('A'), JSON.stringify({ v: 1, list: [sessionOf(2, { endsAtMs: 1 })] }))
+    alarms.at = null
+    const setsBefore = alarms.sets.length
+    await inst.alarm()
+    expect(data.has(sessionKey('A'))).toBe(false)
+    expect(data.has(grantKey('A'))).toBe(false)
+    expect(alarms.sets).toHaveLength(setsBefore)
+    expect(alarms.at).toBeNull()
+    // Still no ledger key was touched.
+    expect(data.get('usage:A')).toBe(ledgerUsage)
+    expect(data.get('spend:2030-01')).toBe(ledgerSpend)
+  })
+
+  it('runs alarm() in the same one-at-a-time queue as fetch ops', async () => {
+    const gate = deferred()
+    let started = false
+    const calls: string[] = []
+    const alarms = { at: NOW + DAY as number | null, sets: [] as number[] }
+    const data = new Map<string, string>()
+    data.set(sessionKey('B'), JSON.stringify({ v: 1, list: [sessionOf(3, { endsAtMs: 1 })] }))
+    data.set(grantKey('B'), JSON.stringify(sealedOf('g-b')))
+    const control: Control = {
+      blockPut: gate.promise,
+      putStarted: () => { started = true },
+      calls,
+      alarms,
+      list: true,
+    }
+    const inst = new UsageLedgerDO(fakeState(data, control), {})
+    const signIn = inst.fetch(grantRequestBody({
+      op: 'signIn', account: A, sealed: sealedOf('id-1'), expectId: null, session: sessionOf(1), nowMs: NOW,
+    }))
+    while (!started) await yieldTurn()
+    const sweeping = inst.alarm()
+    await yieldTurn()
+    await yieldTurn()
+    // The signIn's write is still waiting; the queued alarm has not listed or swept anything yet.
+    expect(calls.some((one) => one.startsWith('list:'))).toBe(false)
+    expect(data.has(grantKey('B'))).toBe(true)
+    gate.resolve()
+    expect((await signIn).status).toBe(200)
+    await sweeping
+    expect(calls.some((one) => one.startsWith('list:'))).toBe(true)
+    expect(data.has(grantKey('B'))).toBe(false)
   })
 })
