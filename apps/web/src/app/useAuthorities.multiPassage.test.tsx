@@ -127,6 +127,9 @@ describe('useAuthorities: a sentence with two marked passages', () => {
       const rows = hook.result.current.checks.filter((row) => row.occurrence.key === KEY1 || row.occurrence.key === KEY2);
       expect(rows).toHaveLength(2);
       expect(rows.every((row) => row.quotation === 'differs')).toBe(true);
+      // Wait for the run's own answer, not only the local comparison: a carried row can say differs before its
+      // identity is known, and the gate then reads missing instead of not_found.
+      expect(hook.result.current.gate.blocking.map((entry) => entry.reason)).toContain('not_found');
     });
     const rows = hook.result.current.checks;
     expect(rows.filter((row) => row.occurrence.key === KEY1 || row.occurrence.key === KEY2)
@@ -144,6 +147,7 @@ describe('useAuthorities: a sentence with two marked passages', () => {
       const rows = hook.result.current.checks.filter((row) => row.occurrence.key === KEY1 || row.occurrence.key === KEY2);
       expect(rows).toHaveLength(2);
       expect(rows.every((row) => row.quotation === 'exact')).toBe(true);
+      expect(hook.result.current.gate.allowed).toBe(true);
     });
     expect(hook.result.current.gate.allowed).toBe(true);
   });
