@@ -113,13 +113,24 @@ const numberEndOk = (text: string, at: number): boolean => {
   return true
 }
 
+// The words of a name that say nothing on their own: an article, a title, a joining word. Every other word of a
+// registered party's name is a word the calendar file must never show, even when the court word list allows it.
+const NAME_CONNECTORS = new Set([
+  'the', 'of', 'and', 'or', 'a', 'an', 'in', 'on', 'at', 'to', 'for', 'by', 'with', 'from', 'as', 'vs', 'versus', 'v',
+  'banam', 'm/s', 'messrs', 'shri', 'smt', 'sri', 'shree', 'shrimati', 'srimati', 'mr', 'mrs', 'ms', 'km', 'kumari',
+  'dr', 'prof', 'late', 'बनाम', 'श्री', 'श्रीमती', 'के', 'की', 'का', 'में', 'पर', 'और', 'एवं', 'तथा', 'से', 'को',
+  'द्वारा', 'स्व',
+])
+
+const nameWords = (text: string): string[] =>
+  text.toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter((word) => word.length >= 2 && !NAME_CONNECTORS.has(word))
+
 const containsAnyName = (text: string, names: readonly string[] | undefined): boolean => {
   if (names === undefined || names.length === 0) return false
-  const lowered = text.toLowerCase()
-  return names.some((name) => {
-    const clean = name.trim().toLowerCase()
-    return clean.length >= 2 && lowered.includes(clean)
-  })
+  const words = new Set<string>()
+  for (const name of names) for (const word of nameWords(name)) words.add(word)
+  if (words.size === 0) return false
+  return nameWords(text).some((word) => words.has(word))
 }
 
 /**
@@ -180,26 +191,11 @@ export const caseNumberOf = (raw: string | null | undefined, partyNames?: readon
 
 const CAUSE_CONNECTOR = /(?:\s|^)(?:versus|vs\.?|v\.?)(?:\s|$)|बनाम/iu
 
-const STOP_WORDS = new Set([
-  'the', 'of', 'and', 'state', 'union', 'india', 'government', 'govt', 'department', 'board', 'council',
-  'municipal', 'corporation', 'commissioner', 'collector', 'officer', 'authority', 'bank', 'company', 'limited',
-  'ltd', 'co', 'high', 'court', 'district', 'judge', 'magistrate', 'tribunal', 'respondent', 'petitioner',
-])
-
 const namesFromTitle = (title: string | undefined): string[] => {
   if (title === undefined || title.trim() === '') return []
   const sides = title.split(/\s+(?:versus|vs\.?|v\.?)\s+|\s+बनाम\s+/iu)
   if (sides.length < 2) return []
-  const names: string[] = []
-  for (const side of sides) {
-    const clean = side.replace(/^[([{]+|[)\]},;:]+$/gu, '').trim()
-    if (clean === '') continue
-    names.push(clean)
-    for (const word of clean.split(/\s+/u)) {
-      if (word.length >= 4 && !STOP_WORDS.has(word.toLowerCase())) names.push(word)
-    }
-  }
-  return names
+  return sides.flatMap((side) => nameWords(side))
 }
 
 export interface CourtOptions {
@@ -226,7 +222,11 @@ const ENGLISH_COURT_WORDS = new Set([
   'armed', 'forces', 'human', 'rights', 'information', 'women', 'child', 'children', 'juvenile', 'rent',
   'electricity', 'regulatory', 'national', 'central', 'regional', 'zonal', 'state', 'states', 'union', 'india',
   'indian', 'government', 'govt', 'of', 'the', 'and', 'at', 'in', 'for', 'on', 'to', 'by', 'under', 'before',
-  'north', 'south', 'east', 'west', 'division', 'junior', 'fast', 'track', 'gauhati', 'nainital', 'bilaspur',
+  'north', 'south', 'east', 'west', 'green', 'division', 'junior', 'fast', 'track', 'gauhati', 'nainital', 'bilaspur',
+  'securities', 'telecom', 'settlement', 'dispute', 'advance', 'ruling',
+  // the abbreviations of the tribunals and commissions an advocate writes
+  'nclt', 'nclat', 'itat', 'cestat', 'drt', 'drat', 'cat', 'sat', 'tdsat', 'ngt', 'mact', 'aft', 'cic', 'sic',
+  'nhrc', 'shrc', 'rera', 'perda',
   // the states and union territories
   'andhra', 'pradesh', 'arunachal', 'assam', 'bihar', 'chhattisgarh', 'goa', 'gujarat', 'haryana', 'himachal',
   'jharkhand', 'karnataka', 'kerala', 'madhya', 'maharashtra', 'manipur', 'meghalaya', 'mizoram', 'nagaland',
@@ -269,6 +269,19 @@ const HINDI_COURT_WORDS = new Set([
   'अगरतला', 'ईटानगर', 'दिसपुर', 'भुवनेश्वर', 'कटक', 'नैनीताल', 'बिलासपुर',
 ])
 
+// A court name must name a court: the words alone of a place or a direction ('West', 'New Delhi') are no court.
+const COURT_KEYWORDS = new Set([
+  'court', 'courts', 'tribunal', 'tribunals', 'commission', 'commissions', 'bench', 'benches', 'judicature', 'judge',
+  'judges', 'justice', 'magistrate', 'magistrates', 'munsif', 'collector', 'commissioner', 'controller', 'adalat',
+  'forum', 'forums', 'nyayalaya', 'nyaya',
+  'nclt', 'nclat', 'itat', 'cestat', 'drt', 'drat', 'cat', 'sat', 'tdsat', 'ngt', 'mact', 'aft', 'cic', 'sic', 'nhrc',
+  'shrc', 'rera', 'perda',
+  'न्यायालय', 'न्यायालयों', 'अदालत', 'अदालतें', 'न्यायपीठ', 'पीठ', 'पीठों', 'अधिकरण', 'अधिकरणों', 'आयोग', 'आयोगों',
+  'न्यायाधिकरण', 'फोरम', 'न्याय',
+])
+
+const BENCH_WORDS = new Set(['bench', 'benches', 'बेंच'])
+
 const courtTokenOk = (raw: string): boolean => {
   if (raw === '&') return true
   const token = raw.replace(/^[("'“”‘’]+/u, '').replace(/[)"'“”‘’.,;:]+$/u, '')
@@ -281,13 +294,30 @@ const courtFormOk = (text: string): boolean => {
   return tokens.length > 0 && tokens.every(courtTokenOk)
 }
 
+// A court form built from known words that also names a court: 'West' and 'New Delhi' are rejected.
+const validCourtForm = (text: string): boolean => {
+  if (!courtFormOk(text)) return false
+  return text.split(/[\s\-\u2013\u2014]+/u).some((raw) => {
+    const token = raw.replace(/^[("'“”‘’]+/u, '').replace(/[)"'“”‘’.,;:]+$/u, '')
+    return COURT_KEYWORDS.has(token.toLowerCase()) || COURT_KEYWORDS.has(token)
+  })
+}
+
 /** The court form of a court field (the text, or the part before a dash, comma or bracket), or null. */
 const knownCourtForm = (clean: string): string | null => {
-  if (courtFormOk(clean)) return clean
+  // A dash in the court field carries a note or a cause title: 'Delhi High Court — West' is Delhi High Court,
+  // unless the dash names a bench seat of the court ('Allahabad High Court — Lucknow Bench').
+  const dash = /[—–]|\s+-\s+/u.exec(clean)
+  if (dash !== null && dash.index > 0) {
+    const head = clean.slice(0, dash.index).trim()
+    const tail = clean.slice(dash.index).split(/[^\p{L}\p{M}\p{N}]+/u).map((word) => word.toLowerCase())
+    if (!tail.some((word) => BENCH_WORDS.has(word)) && validCourtForm(head)) return head
+  }
+  if (validCourtForm(clean)) return clean
   const at = clean.search(/[—–,\-([{]/u)
   if (at <= 0) return null
   const head = clean.slice(0, at).trim()
-  return head !== '' && courtFormOk(head) ? head : null
+  return head !== '' && validCourtForm(head) ? head : null
 }
 
 /** A court name safe for a calendar file, or null when it is not a known court form or names a party. */

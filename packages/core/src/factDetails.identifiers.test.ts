@@ -76,6 +76,13 @@ describe('detailGaps numbers: whole identifiers only', () => {
   it('still reports a slash continuation written with spaces around it', () => {
     expect(numbers('Plot No. 123 was recorded.', 'Plot No. 123 / 2 was recorded.')).toEqual(['Plot 123']);
   });
+  it('treats a spaced dash followed by digits as a continuation of the number', () => {
+    expect(numbers('Plot No. 123 was recorded.', 'Plot No. 123 - 4 was recorded.')).toEqual(['Plot 123']);
+    expect(numbers('Plot No. 123 was recorded.', 'Plot No. 123 – 4 was recorded.')).toEqual(['Plot 123']);
+  });
+  it('treats a semicolon before prose as punctuation', () => {
+    expect(numbers('Plot No. 123 was recorded.', 'Plot No. 123;the sale was registered.')).toEqual([]);
+  });
   it('still warns when the year part differs', () => {
     expect(numbers('Case No. WP-123/2026 was filed.', 'WP-123/2027 was filed.')).toEqual(['Case WP-123/2026']);
   });
