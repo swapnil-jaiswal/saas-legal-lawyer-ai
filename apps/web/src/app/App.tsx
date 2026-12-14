@@ -660,6 +660,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const keepButtonRef = useRef<HTMLButtonElement | null>(null);
   const returnFocusToDelete = useRef(false);
   const focusedForSignal = useRef(0);
+  const draftPageRef = useRef<HTMLDivElement | null>(null);
 
   // The heading takes the focus with tabindex -1, and the page its top. MatterWorkspace is not touched: the heading
   // is its own, and this only says where reading starts. The workspace reads its own record before it draws that
@@ -677,6 +678,9 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         return;
       }
       focusedForSignal.current = frontSignal;
+      // The tabs are drawn before the heading. Someone already at work in the draft keeps the focus where it is.
+      const held = document.activeElement;
+      if (held !== null && held !== document.body && draftPageRef.current?.contains(held) === true) return;
       if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
       heading.focus();
       try {
@@ -890,7 +894,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // when the advocate comes back to it.
   const draftPage =
     openRecord === null ? null : (
-      <div hidden={!draftShown}>
+      <div ref={draftPageRef} hidden={!draftShown}>
         {deletedElsewhere ? <p className="app-banner" role="status">{t('drafts.deleted_elsewhere')}</p> : null}
         {workspaceView}
         {deletedElsewhere ? null : deleteAsking ? (
