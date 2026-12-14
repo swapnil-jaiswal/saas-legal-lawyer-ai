@@ -25,10 +25,12 @@ const readText = (answer: unknown): string | null => {
 /**
  * One speech call: the Workers AI binding is asked for the model with the sound, language and prompt, under a
  * time limit. The outcome carries the text alone or a small failure word; no provider answer is kept or logged.
+ * 'not_started' means the binding was never invoked (bad time limit or a synchronous throw before starting),
+ * so the caller may give the claim back; 'failed' may have reached the service and keeps it.
  */
 export const callSpeech: CallSpeech = (ai: AiBinding, request) => {
   if (!Number.isFinite(request.timeoutMs) || request.timeoutMs <= 0) {
-    return Promise.resolve({ ok: false, reason: 'failed' })
+    return Promise.resolve({ ok: false, reason: 'not_started' })
   }
   return new Promise<SpeechOutcome>((resolve) => {
     let settled = false
@@ -48,7 +50,8 @@ export const callSpeech: CallSpeech = (ai: AiBinding, request) => {
         initial_prompt: request.initialPrompt,
       })
     } catch (error) {
-      finish({ ok: false, reason: isAllocationUsedUp(error) ? 'allocation_used_up' : 'failed' })
+      // A synchronous throw means the binding never started; a used-up allocation is refused before working.
+      finish({ ok: false, reason: isAllocationUsedUp(error) ? 'allocation_used_up' : 'not_started' })
       return
     }
     Promise.resolve(running).then(

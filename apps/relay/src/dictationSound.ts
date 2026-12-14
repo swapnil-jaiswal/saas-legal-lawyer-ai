@@ -1,0 +1,677 @@
+// Reads the real length of the sound the relay's own recorder sends, from the bytes themselves, with no package.
+// Supported: the three containers apps/web/src/features/dictation/recorder.ts picks (WebM/Opus, MP4/AAC or Opus,
+// Ogg/Opus). A container that cannot be measured, is damaged, or does not match its stated base type is refused.
+
+export const DICTATION_SOUND_MIMES = ['audio/webm', 'audio/mp4', 'audio/ogg'] as const
+
+const B64 = (() => {
+  const table = new Int16Array(128).fill(-1)
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+  for (let i = 0; i < alphabet.length; i += 1) table[alphabet.charCodeAt(i)] = i
+  return table
+})()
+
+/** Strict base64 to bytes; null for anything that is not well-formed padded base64. */
+export function decodeBase64Audio(value: string): Uint8Array | null {
+  if (typeof value !== 'string' || value.length === 0 || value.length % 4 !== 0) return null
+  let padding = 0
+  if (value.charCodeAt(value.length - 1) === 61) padding += 1
+  if (value.charCodeAt(value.length - 2) === 61) padding += 1
+  if (padding === 2 && value.charCodeAt(value.length - 3) === 61) return null
+  const out = new Uint8Array((value.length / 4) * 3 - padding)
+  let o = 0
+  for (let i = 0; i < value.length; i += 4) {
+    const c0 = value.charCodeAt(i)
+    const c1 = value.charCodeAt(i + 1)
+    const c2 = value.charCodeAt(i + 2)
+    const c3 = value.charCodeAt(i + 3)
+    const last = i + 4 === value.length
+    if (c0 >= 128 || c1 >= 128) return null
+    const v0 = B64[c0] ?? -1
+    const v1 = B64[c1] ?? -1
+    if (v0 < 0 || v1 < 0) return null
+    let v2 = 0
+    let v3 = 0
+    if (c2 === 61) {
+      if (!last || c3 !== 61) return null
+    } else {
+      if (c2 >= 128) return null
+      v2 = B64[c2] ?? -1
+      if (v2 < 0) return null
+      if (c3 === 61) {
+        if (!last) return null
+      } else {
+        if (c3 >= 128) return null
+        v3 = B64[c3] ?? -1
+        if (v3 < 0) return null
+      }
+    }
+    out[o] = (v0 << 2) | (v1 >> 4)
+    o += 1
+    if (o < out.length) {
+      out[o] = ((v1 & 0x0f) << 4) | (v2 >> 2)
+      o += 1
+    }
+    if (o < out.length) {
+      out[o] = ((v2 & 0x03) << 6) | v3
+      o += 1
+    }
+  }
+  return out
+}
+
+/** Length in milliseconds from the container or its encoded packets only; null means it cannot be measured. */
+export function measureSoundMs(baseMime: string, bytes: Uint8Array): number | null {
+  let ms: number | null = null
+  if (baseMime === 'audio/webm') ms = webmDurationMs(bytes)
+  else if (baseMime === 'audio/ogg') ms = oggDurationMs(bytes)
+  else if (baseMime === 'audio/mp4') ms = mp4DurationMs(bytes)
+  if (ms === null || !Number.isFinite(ms) || ms <= 0) return null
+  return ms
+}
+
+// ---------------------------------------------------------------- Ogg / Opus
+
+const readU64LE = (bytes: Uint8Array, pos: number): number => {
+  const view = new DataView(bytes.buffer, bytes.byteOffset + pos, 8)
+  const lo = view.getUint32(0, true)
+  const hi = view.getUint32(4, true)
+  return hi * 4_294_967_296 + lo
+}
+
+const isOggPage = (bytes: Uint8Array, pos: number): boolean =>
+  pos + 27 <= bytes.length &&
+  bytes[pos] === 0x4f && bytes[pos + 1] === 0x67 && bytes[pos + 2] === 0x67 && bytes[pos + 3] === 0x53
+
+function oggDurationMs(bytes: Uint8Array): number | null {
+  if (bytes.length < 27 || !isOggPage(bytes, 0)) return null
+  let offset = 0
+  let sawOpusHead = false
+  let preSkip = 0
+  let maxGranule = -1
+  while (offset < bytes.length) {
+    if (!isOggPage(bytes, offset)) return null
+    if (bytes[offset + 4] !== 0) return null
+    const granuleLow = new DataView(bytes.buffer, bytes.byteOffset + offset + 6, 4).getUint32(0, true)
+    const granuleHigh = new DataView(bytes.buffer, bytes.byteOffset + offset + 10, 4).getUint32(0, true)
+    const unknownGranule = granuleLow === 0xffffffff && granuleHigh === 0xffffffff
+    const granule = unknownGranule ? -1 : readU64LE(bytes, offset + 6)
+    const segments = bytes[offset + 26] ?? 0
+    const headerEnd = offset + 27 + segments
+    if (headerEnd > bytes.length) return null
+    let bodyLength = 0
+    for (let i = 0; i < segments; i += 1) bodyLength += bytes[offset + 27 + i] ?? 0
+    const pageEnd = headerEnd + bodyLength
+    if (pageEnd > bytes.length) return null
+    if (!sawOpusHead) {
+      const body = bytes.subarray(headerEnd, pageEnd)
+      if (body.length < 19) return null
+      const magic = new TextDecoder().decode(body.subarray(0, 8))
+      if (magic !== 'OpusHead') return null
+      preSkip = (body[10] ?? 0) | ((body[11] ?? 0) << 8)
+      sawOpusHead = true
+    } else if (granule > maxGranule) {
+      maxGranule = granule
+    }
+    offset = pageEnd
+  }
+  if (!sawOpusHead || maxGranule <= 0) return null
+  const samples = maxGranule - preSkip
+  if (samples <= 0) return null
+  return (samples * 1000) / 48_000
+}
+
+// ---------------------------------------------------------------- WebM / EBML
+
+const EBML_MAGIC = [0x1a, 0x45, 0xdf, 0xa3]
+const ID_EBML = 0x1a45dfa3
+const ID_DOCTYPE = 0x4282
+const ID_SEGMENT = 0x18538067
+const ID_INFO = 0x1549a966
+const ID_TIMECODESCALE = 0x2ad7b1
+const ID_DURATION = 0x4489
+const ID_TRACKS = 0x1654ae6b
+const ID_TRACKENTRY = 0xae
+const ID_TRACKNUMBER = 0xd7
+const ID_TRACKTYPE = 0x83
+const ID_CODECID = 0x86
+const ID_DEFAULTDURATION = 0x23e383
+const ID_CLUSTER = 0x1f43b675
+const ID_TIMECODE = 0xe7
+const ID_SIMPLEBLOCK = 0xa3
+const ID_BLOCKGROUP = 0xa0
+const ID_BLOCK = 0xa1
+const ID_BLOCKDURATION = 0x9b
+
+const CLUSTER_CHILD_IDS = new Set([ID_TIMECODE, ID_SIMPLEBLOCK, ID_BLOCKGROUP, 0xa7, 0xab, 0xaf, 0x5854])
+
+interface Vint { value: number; length: number; unknown: boolean }
+
+function readVint(bytes: Uint8Array, pos: number, limit: number, keepMarker: boolean): Vint | null {
+  if (pos >= limit) return null
+  const first = bytes[pos] as number
+  if (first === 0) return null
+  let mask = 0x80
+  let length = 1
+  while ((first & mask) === 0) {
+    mask >>= 1
+    length += 1
+    if (length > 8) return null
+  }
+  if (pos + length > limit) return null
+  if (keepMarker) {
+    let value = first
+    for (let i = 1; i < length; i += 1) value = value * 256 + (bytes[pos + i] as number)
+    return { value, length, unknown: false }
+  }
+  let value = first & (mask - 1)
+  let allOnes = value === mask - 1
+  for (let i = 1; i < length; i += 1) {
+    const b = bytes[pos + i] as number
+    if (b !== 0xff) allOnes = false
+    value = value * 256 + b
+  }
+  return { value, length, unknown: allOnes }
+}
+
+interface Element {
+  id: number
+  headerLen: number
+  dataStart: number
+  dataEnd: number
+  unknown: boolean
+}
+
+function readElement(bytes: Uint8Array, pos: number, limit: number): Element | null {
+  const id = readVint(bytes, pos, limit, true)
+  if (id === null || id.value > 0xffffffff) return null
+  const size = readVint(bytes, pos + id.length, limit, false)
+  if (size === null) return null
+  const headerLen = id.length + size.length
+  const dataStart = pos + headerLen
+  if (dataStart > limit) return null
+  if (size.unknown) return { id: id.value, headerLen, dataStart, dataEnd: limit, unknown: true }
+  if (size.value > limit - dataStart) return null
+  return { id: id.value, headerLen, dataStart, dataEnd: dataStart + size.value, unknown: false }
+}
+
+function readUIntBE(bytes: Uint8Array, start: number, end: number): number | null {
+  if (end < start || end - start > 6) return null
+  let value = 0
+  for (let i = start; i < end; i += 1) value = value * 256 + (bytes[i] as number)
+  return value
+}
+
+function readFloatBE(bytes: Uint8Array, start: number, end: number): number | null {
+  const length = end - start
+  if (length !== 4 && length !== 8) return null
+  const view = new DataView(bytes.buffer, bytes.byteOffset + start, length)
+  return length === 4 ? view.getFloat32(0, false) : view.getFloat64(0, false)
+}
+
+const readString = (bytes: Uint8Array, start: number, end: number): string =>
+  new TextDecoder().decode(bytes.subarray(start, end))
+
+function parseInfo(bytes: Uint8Array, start: number, end: number): { scaleNs: number; durationUnits: number | null } {
+  let scaleNs = 1_000_000
+  let durationUnits: number | null = null
+  let pos = start
+  while (pos < end) {
+    const el = readElement(bytes, pos, end)
+    if (el === null) break
+    if (el.id === ID_TIMECODESCALE) {
+      const value = readUIntBE(bytes, el.dataStart, el.dataEnd)
+      if (value !== null && value > 0) scaleNs = value
+    } else if (el.id === ID_DURATION) {
+      const value = readFloatBE(bytes, el.dataStart, el.dataEnd)
+      if (value !== null && value > 0) durationUnits = value
+    }
+    if (el.dataEnd <= pos) break
+    pos = el.dataEnd
+  }
+  return { scaleNs, durationUnits }
+}
+
+interface WebmTracks {
+  audioTracks: Set<number>
+  opus: boolean
+  defaultDurationMs: number
+}
+
+function parseTracks(bytes: Uint8Array, start: number, end: number): WebmTracks {
+  const result: WebmTracks = { audioTracks: new Set(), opus: false, defaultDurationMs: 0 }
+  let pos = start
+  while (pos < end) {
+    const entry = readElement(bytes, pos, end)
+    if (entry === null) break
+    if (entry.id === ID_TRACKENTRY) {
+      let number: number | null = null
+      let type: number | null = null
+      let codec = ''
+      let defaultNs: number | null = null
+      let p = entry.dataStart
+      while (p < entry.dataEnd) {
+        const child = readElement(bytes, p, entry.dataEnd)
+        if (child === null) break
+        if (child.id === ID_TRACKNUMBER) number = readUIntBE(bytes, child.dataStart, child.dataEnd)
+        else if (child.id === ID_TRACKTYPE) type = readUIntBE(bytes, child.dataStart, child.dataEnd)
+        else if (child.id === ID_CODECID) codec = readString(bytes, child.dataStart, child.dataEnd)
+        else if (child.id === ID_DEFAULTDURATION) defaultNs = readUIntBE(bytes, child.dataStart, child.dataEnd)
+        if (child.dataEnd <= p) break
+        p = child.dataEnd
+      }
+      if (type === 2 && number !== null) {
+        result.audioTracks.add(number)
+        if (codec === 'A_OPUS' || codec.startsWith('A_OPUS/')) {
+          result.opus = true
+          if (defaultNs !== null && defaultNs > 0) result.defaultDurationMs = defaultNs / 1_000_000
+        }
+      }
+    }
+    if (entry.dataEnd <= pos) break
+    pos = entry.dataEnd
+  }
+  return result
+}
+
+function blockInfo(bytes: Uint8Array, start: number, end: number): { track: number; relative: number } | null {
+  const track = readVint(bytes, start, end, false)
+  if (track === null) return null
+  const at = start + track.length
+  if (at + 3 > end) return null
+  const view = new DataView(bytes.buffer, bytes.byteOffset + at, 2)
+  return { track: track.value, relative: view.getInt16(0, false) }
+}
+
+interface WebmState {
+  maxUnits: number
+  sawBlock: boolean
+  hasExplicitDuration: boolean
+}
+
+function parseCluster(
+  bytes: Uint8Array,
+  start: number,
+  limit: number,
+  unknown: boolean,
+  knownEnd: number,
+  state: WebmState,
+  tracks: WebmTracks,
+): { nextPos: number } {
+  let pos = start
+  let clusterTimecode = 0
+  const end = unknown ? limit : Math.min(knownEnd, limit)
+  while (pos < end) {
+    const el = readElement(bytes, pos, end)
+    if (el === null) break
+    if (unknown && !CLUSTER_CHILD_IDS.has(el.id)) break
+    if (el.id === ID_TIMECODE) {
+      const value = readUIntBE(bytes, el.dataStart, el.dataEnd)
+      if (value !== null) clusterTimecode = value
+    } else if (el.id === ID_SIMPLEBLOCK) {
+      const info = blockInfo(bytes, el.dataStart, el.dataEnd)
+      if (info !== null && tracks.audioTracks.has(info.track)) {
+        const ts = clusterTimecode + info.relative
+        if (!state.sawBlock || ts > state.maxUnits) state.maxUnits = ts
+        state.sawBlock = true
+      }
+    } else if (el.id === ID_BLOCKGROUP) {
+      let blockTs: number | null = null
+      let blockDur: number | null = null
+      let p = el.dataStart
+      while (p < el.dataEnd) {
+        const child = readElement(bytes, p, el.dataEnd)
+        if (child === null) break
+        if (child.id === ID_BLOCK) {
+          const info = blockInfo(bytes, child.dataStart, child.dataEnd)
+          if (info !== null && tracks.audioTracks.has(info.track)) blockTs = clusterTimecode + info.relative
+        } else if (child.id === ID_BLOCKDURATION) {
+          blockDur = readUIntBE(bytes, child.dataStart, child.dataEnd)
+        }
+        if (child.dataEnd <= p) break
+        p = child.dataEnd
+      }
+      if (blockTs !== null) {
+        const endUnits = blockTs + (blockDur ?? 0)
+        if (!state.sawBlock || endUnits > state.maxUnits) state.maxUnits = endUnits
+        state.sawBlock = true
+        if (blockDur !== null) state.hasExplicitDuration = true
+      }
+    }
+    if (el.dataEnd <= pos) break
+    pos = el.dataEnd
+  }
+  return { nextPos: pos }
+}
+
+function webmDurationMs(bytes: Uint8Array): number | null {
+  if (bytes.length < 4) return null
+  for (let i = 0; i < 4; i += 1) if (bytes[i] !== EBML_MAGIC[i]) return null
+  const header = readElement(bytes, 0, bytes.length)
+  if (header === null || header.id !== ID_EBML || header.unknown) return null
+  let docType = ''
+  let p = header.dataStart
+  while (p < header.dataEnd) {
+    const el = readElement(bytes, p, header.dataEnd)
+    if (el === null) break
+    if (el.id === ID_DOCTYPE) docType = readString(bytes, el.dataStart, el.dataEnd)
+    if (el.dataEnd <= p) break
+    p = el.dataEnd
+  }
+  if (docType !== 'webm') return null
+
+  let segment: Element | null = null
+  let top = header.dataEnd
+  while (top < bytes.length) {
+    const el = readElement(bytes, top, bytes.length)
+    if (el === null) return null
+    if (el.id === ID_SEGMENT) {
+      segment = el
+      break
+    }
+    top = el.dataEnd
+  }
+  if (segment === null) return null
+  const segEnd = segment.unknown ? bytes.length : segment.dataEnd
+
+  let scaleNs = 1_000_000
+  let durationUnits: number | null = null
+  let tracks: WebmTracks = { audioTracks: new Set(), opus: false, defaultDurationMs: 0 }
+  const state: WebmState = { maxUnits: 0, sawBlock: false, hasExplicitDuration: false }
+  let pos = segment.dataStart
+  while (pos < segEnd) {
+    const el = readElement(bytes, pos, segEnd)
+    if (el === null) break
+    if (el.id === ID_INFO) {
+      const info = parseInfo(bytes, el.dataStart, el.dataEnd)
+      scaleNs = info.scaleNs
+      if (info.durationUnits !== null) durationUnits = info.durationUnits
+    } else if (el.id === ID_TRACKS) {
+      tracks = parseTracks(bytes, el.dataStart, el.dataEnd)
+    } else if (el.id === ID_CLUSTER) {
+      const cluster = parseCluster(bytes, el.dataStart, segEnd, el.unknown, el.dataEnd, state, tracks)
+      if (cluster.nextPos <= pos) break
+      pos = el.unknown ? cluster.nextPos : el.dataEnd
+      continue
+    }
+    if (el.dataEnd <= pos) break
+    pos = el.dataEnd
+  }
+  if (!tracks.opus) return null
+
+  let containerMs: number | null = null
+  if (durationUnits !== null && durationUnits > 0) containerMs = (durationUnits * scaleNs) / 1_000_000
+  let packetsMs: number | null = null
+  if (state.sawBlock) {
+    const defaultUnits = state.hasExplicitDuration ? 0 : tracks.defaultDurationMs / (scaleNs / 1_000_000)
+    packetsMs = ((state.maxUnits + defaultUnits) * scaleNs) / 1_000_000
+  }
+  const candidates = [containerMs, packetsMs].filter(
+    (value): value is number => value !== null && Number.isFinite(value) && value > 0,
+  )
+  if (candidates.length === 0) return null
+  return Math.max(...candidates)
+}
+
+// ---------------------------------------------------------------- MP4 / ISO BMFF
+
+interface Box {
+  type: string
+  payloadStart: number
+  end: number
+}
+
+function readBox(bytes: Uint8Array, pos: number, limit: number): Box | null {
+  if (pos + 8 > limit) return null
+  const view = new DataView(bytes.buffer, bytes.byteOffset + pos, limit - pos)
+  let size = view.getUint32(0, false)
+  const type = String.fromCharCode(bytes[pos + 4] ?? 0, bytes[pos + 5] ?? 0, bytes[pos + 6] ?? 0, bytes[pos + 7] ?? 0)
+  let header = 8
+  if (size === 1) {
+    if (pos + 16 > limit) return null
+    const hi = view.getUint32(8, false)
+    const lo = view.getUint32(12, false)
+    if (hi > 0) return null
+    size = lo
+    header = 16
+  } else if (size === 0) {
+    size = limit - pos
+  }
+  if (size < header || pos + size > limit) return null
+  return { type, payloadStart: pos + header, end: pos + size }
+}
+
+function eachBox(bytes: Uint8Array, start: number, end: number, visit: (box: Box) => boolean | void): boolean {
+  let pos = start
+  while (pos < end) {
+    const box = readBox(bytes, pos, end)
+    if (box === null) return false
+    if (visit(box) === false) return false
+    pos = box.end
+  }
+  return pos === end
+}
+
+const boxText = (bytes: Uint8Array, box: Box): string =>
+  String.fromCharCode(
+    bytes[box.payloadStart] ?? 0, bytes[box.payloadStart + 1] ?? 0,
+    bytes[box.payloadStart + 2] ?? 0, bytes[box.payloadStart + 3] ?? 0,
+  )
+
+const MP4_BRANDS = new Set(['isom', 'iso2', 'iso3', 'iso4', 'iso5', 'iso6', 'mp41', 'mp42', 'M4A ', 'M4B ', 'f4a '])
+const MP4_AUDIO_FORMATS = new Set(['mp4a', 'Opus', 'opus'])
+
+interface Mp4Track {
+  id: number
+  audio: boolean
+  formatOk: boolean
+  timescale: number
+  duration: number
+  fragmentEnd: number
+}
+
+function readTimedBox(bytes: Uint8Array, box: Box): { timescale: number; duration: number } | null {
+  if (box.payloadStart + 4 > box.end) return null
+  const version = bytes[box.payloadStart] ?? 0
+  if (version === 0) {
+    if (box.payloadStart + 20 > box.end) return null
+    const view = new DataView(bytes.buffer, bytes.byteOffset + box.payloadStart, 20)
+    return { timescale: view.getUint32(12, false), duration: view.getUint32(16, false) }
+  }
+  if (version === 1) {
+    if (box.payloadStart + 32 > box.end) return null
+    const view = new DataView(bytes.buffer, bytes.byteOffset + box.payloadStart, 32)
+    const timescale = view.getUint32(20, false)
+    const hi = view.getUint32(24, false)
+    const lo = view.getUint32(28, false)
+    return { timescale, duration: hi * 4_294_967_296 + lo }
+  }
+  return null
+}
+
+function parseStsdFormats(bytes: Uint8Array, box: Box): Set<string> {
+  const formats = new Set<string>()
+  if (box.payloadStart + 8 > box.end) return formats
+  const count = new DataView(bytes.buffer, bytes.byteOffset + box.payloadStart + 4, 4).getUint32(0, false)
+  let pos = box.payloadStart + 8
+  for (let i = 0; i < count && pos < box.end; i += 1) {
+    const sample = readBox(bytes, pos, box.end)
+    if (sample === null) break
+    formats.add(sample.type)
+    pos = sample.end
+  }
+  return formats
+}
+
+function parseTrak(bytes: Uint8Array, box: Box): Mp4Track {
+  const track: Mp4Track = { id: 0, audio: false, formatOk: false, timescale: 0, duration: 0, fragmentEnd: 0 }
+  eachBox(bytes, box.payloadStart, box.end, (child) => {
+    if (child.type === 'tkhd') {
+      if (child.payloadStart + 4 > child.end) return
+      const version = bytes[child.payloadStart] ?? 0
+      const off = child.payloadStart + 4 + (version === 1 ? 16 : 8)
+      if (off + 4 <= child.end) track.id = new DataView(bytes.buffer, bytes.byteOffset + off, 4).getUint32(0, false)
+    } else if (child.type === 'mdia') {
+      eachBox(bytes, child.payloadStart, child.end, (mdia) => {
+        if (mdia.type === 'mdhd') {
+          const timed = readTimedBox(bytes, mdia)
+          if (timed !== null) {
+            track.timescale = timed.timescale
+            track.duration = timed.duration
+          }
+        } else if (mdia.type === 'hdlr') {
+          if (mdia.payloadStart + 12 <= mdia.end) {
+            track.audio = boxText(bytes, { type: '', payloadStart: mdia.payloadStart + 8, end: mdia.end }) === 'soun'
+          }
+        } else if (mdia.type === 'minf') {
+          eachBox(bytes, mdia.payloadStart, mdia.end, (minf) => {
+            if (minf.type !== 'stbl') return
+            eachBox(bytes, minf.payloadStart, minf.end, (stbl) => {
+              if (stbl.type !== 'stsd') return
+              const formats = parseStsdFormats(bytes, stbl)
+              for (const format of formats) if (MP4_AUDIO_FORMATS.has(format)) track.formatOk = true
+            })
+          })
+        }
+      })
+    }
+  })
+  return track
+}
+
+function parseMoov(bytes: Uint8Array, box: Box): { movieMs: number | null; tracks: Mp4Track[] } {
+  const tracks: Mp4Track[] = []
+  let movieMs: number | null = null
+  eachBox(bytes, box.payloadStart, box.end, (child) => {
+    if (child.type === 'mvhd') {
+      const timed = readTimedBox(bytes, child)
+      if (timed !== null && timed.timescale > 0 && timed.duration > 0) {
+        movieMs = (timed.duration / timed.timescale) * 1000
+      }
+    } else if (child.type === 'trak') {
+      tracks.push(parseTrak(bytes, child))
+    }
+  })
+  return { movieMs, tracks }
+}
+
+interface FragmentState {
+  trackId: number
+  defaultDuration: number | null
+  baseTime: number | null
+  durationSum: number
+  durationKnown: boolean
+}
+
+function parseTraf(bytes: Uint8Array, box: Box, byId: Map<number, Mp4Track>): void {
+  const state: FragmentState = { trackId: 0, defaultDuration: null, baseTime: null, durationSum: 0, durationKnown: true }
+  eachBox(bytes, box.payloadStart, box.end, (child) => {
+    if (child.type === 'tfhd') {
+      if (child.payloadStart + 8 > child.end) return
+      const flags = ((bytes[child.payloadStart + 1] ?? 0) << 16) | ((bytes[child.payloadStart + 2] ?? 0) << 8) | (bytes[child.payloadStart + 3] ?? 0)
+      let off = child.payloadStart + 4
+      state.trackId = new DataView(bytes.buffer, bytes.byteOffset + off, 4).getUint32(0, false)
+      off += 4
+      if (flags & 0x1) off += 8
+      if (flags & 0x2) off += 4
+      if (flags & 0x8 && off + 4 <= child.end) {
+        state.defaultDuration = new DataView(bytes.buffer, bytes.byteOffset + off, 4).getUint32(0, false)
+      }
+    } else if (child.type === 'tfdt') {
+      if (child.payloadStart + 4 > child.end) return
+      const version = bytes[child.payloadStart] ?? 0
+      if (version === 0 && child.payloadStart + 8 <= child.end) {
+        state.baseTime = new DataView(bytes.buffer, bytes.byteOffset + child.payloadStart + 4, 4).getUint32(0, false)
+      } else if (version === 1 && child.payloadStart + 12 <= child.end) {
+        const view = new DataView(bytes.buffer, bytes.byteOffset + child.payloadStart + 4, 8)
+        state.baseTime = view.getUint32(0, false) * 4_294_967_296 + view.getUint32(4, false)
+      }
+    } else if (child.type === 'trun') {
+      if (child.payloadStart + 8 > child.end) return
+      const flags = ((bytes[child.payloadStart + 1] ?? 0) << 16) | ((bytes[child.payloadStart + 2] ?? 0) << 8) | (bytes[child.payloadStart + 3] ?? 0)
+      let off = child.payloadStart + 4
+      const count = new DataView(bytes.buffer, bytes.byteOffset + off, 4).getUint32(0, false)
+      off += 4
+      if (flags & 0x1) off += 4
+      if (flags & 0x4) off += 4
+      const hasDuration = (flags & 0x100) !== 0
+      for (let i = 0; i < count; i += 1) {
+        if (hasDuration) {
+          if (off + 4 > child.end) {
+            state.durationKnown = false
+            break
+          }
+          state.durationSum += new DataView(bytes.buffer, bytes.byteOffset + off, 4).getUint32(0, false)
+          off += 4
+        } else if (state.defaultDuration !== null) {
+          state.durationSum += state.defaultDuration
+        } else {
+          state.durationKnown = false
+        }
+        if (flags & 0x200) off += 4
+        if (flags & 0x400) off += 4
+        if (flags & 0x800) off += 4
+        if (off > child.end) {
+          state.durationKnown = false
+          break
+        }
+      }
+    }
+  })
+  const track = byId.get(state.trackId)
+  if (track === undefined || !state.durationKnown || state.durationSum <= 0) return
+  const base = state.baseTime ?? track.fragmentEnd
+  const end = base + state.durationSum
+  if (end > track.fragmentEnd) track.fragmentEnd = end
+}
+
+function mp4DurationMs(bytes: Uint8Array): number | null {
+  let ftypBrands: string[] | null = null
+  let moov: { movieMs: number | null; tracks: Mp4Track[] } | null = null
+  const moofs: Box[] = []
+  const topOk = eachBox(bytes, 0, bytes.length, (box) => {
+    if (box.type === 'ftyp') {
+      if (box.payloadStart + 8 > box.end) {
+        ftypBrands = null
+        return
+      }
+      const brands: string[] = [boxText(bytes, box)]
+      const minorEnd = box.payloadStart + 8
+      for (let p = minorEnd; p + 4 <= box.end; p += 4) {
+        brands.push(String.fromCharCode(
+          bytes[p] ?? 0, bytes[p + 1] ?? 0, bytes[p + 2] ?? 0, bytes[p + 3] ?? 0,
+        ))
+      }
+      ftypBrands = brands
+    } else if (box.type === 'moov') {
+      moov = parseMoov(bytes, box)
+    } else if (box.type === 'moof') {
+      moofs.push(box)
+    }
+  })
+  if (!topOk || ftypBrands === null || moov === null) return null
+  const brands = ftypBrands as string[]
+  if (!brands.some((brand) => MP4_BRANDS.has(brand))) return null
+  const parsedMoov = moov as { movieMs: number | null; tracks: Mp4Track[] }
+  const audioTracks = parsedMoov.tracks.filter((track) => track.audio && track.formatOk)
+  if (audioTracks.length === 0) return null
+  const byId = new Map<number, Mp4Track>()
+  for (const track of audioTracks) byId.set(track.id, track)
+
+  for (const moof of moofs) {
+    eachBox(bytes, moof.payloadStart, moof.end, (child) => {
+      if (child.type !== 'traf') return
+      parseTraf(bytes, child, byId)
+    })
+  }
+
+  const candidates: number[] = []
+  if (parsedMoov.movieMs !== null) candidates.push(parsedMoov.movieMs)
+  for (const track of audioTracks) {
+    if (track.timescale > 0 && track.duration > 0) candidates.push((track.duration / track.timescale) * 1000)
+    if (track.timescale > 0 && track.fragmentEnd > 0) candidates.push((track.fragmentEnd / track.timescale) * 1000)
+  }
+  const valid = candidates.filter((value) => Number.isFinite(value) && value > 0)
+  if (valid.length === 0) return null
+  return Math.max(...valid)
+}

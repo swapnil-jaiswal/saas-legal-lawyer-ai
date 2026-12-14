@@ -48,11 +48,11 @@ describe('callSpeech', () => {
     expect(await callSpeech(aiWith(run), REQUEST)).toEqual({ ok: false, reason: 'failed' })
   })
 
-  it('a synchronous throw is a failure too', async () => {
+  it('a synchronous throw before the binding starts is not_started', async () => {
     const run = vi.fn(() => {
       throw new Error('sync detail')
     })
-    expect(await callSpeech(aiWith(run), REQUEST)).toEqual({ ok: false, reason: 'failed' })
+    expect(await callSpeech(aiWith(run), REQUEST)).toEqual({ ok: false, reason: 'not_started' })
   })
 
   it.each([
@@ -87,10 +87,10 @@ describe('callSpeech', () => {
     await Promise.resolve()
   })
 
-  it('a zero or invalid time limit fails without calling the binding', async () => {
+  it('a zero or invalid time limit is not_started and calls no binding', async () => {
     const run = vi.fn(async () => ({ text: 'unused' }))
-    expect(await callSpeech(aiWith(run), { ...REQUEST, timeoutMs: 0 })).toEqual({ ok: false, reason: 'failed' })
-    expect(await callSpeech(aiWith(run), { ...REQUEST, timeoutMs: Number.NaN })).toEqual({ ok: false, reason: 'failed' })
+    expect(await callSpeech(aiWith(run), { ...REQUEST, timeoutMs: 0 })).toEqual({ ok: false, reason: 'not_started' })
+    expect(await callSpeech(aiWith(run), { ...REQUEST, timeoutMs: Number.NaN })).toEqual({ ok: false, reason: 'not_started' })
     expect(run).not.toHaveBeenCalled()
   })
 })

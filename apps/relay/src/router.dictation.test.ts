@@ -5,6 +5,7 @@ import { promptFor } from '@arzi/core/dictationWords'
 import type { UsageRecord } from '@arzi/core/types'
 import type { Env } from './env'
 import type { AllowList, RouterDeps, UsageLedger, VerifyGoogleIdToken } from './signatures'
+import { buildWebm } from './dictationTestAudio'
 import { handleRequest } from './router'
 
 const BASE = 'https://relay.example'
@@ -12,7 +13,7 @@ const ORIGIN = 'https://app.example'
 const EMAIL = 'advocate@example.com'
 const SUB = 'sub-test-1'
 const TOKEN = 'test-token'
-const AUDIO = 'bWFkZS11cC1ieXRlcw=='
+const AUDIO = Buffer.from(buildWebm({ durationMs: 1_000, defaultDurationMs: 20 })).toString('base64')
 const MODEL = 'model-test'
 
 const LIMITS_JSON = JSON.stringify({
@@ -23,7 +24,7 @@ const LIMITS_JSON = JSON.stringify({
 
 const DICTATION_CONFIG = {
   enabled: true, model: MODEL, maxChunkMs: 35_000, maxAudioBase64Chars: 1_000_000,
-  allowedMime: ['audio/webm', 'audio/mp4', 'audio/wav', 'audio/ogg'], timeoutMs: 60_000,
+  allowedMime: ['audio/webm', 'audio/mp4', 'audio/ogg'], timeoutMs: 60_000,
 }
 
 const record = (month: string): UsageRecord => ({ month, draftMatterIds: [], summaryReview: 0, ikSpendMicroUsd: 0 })

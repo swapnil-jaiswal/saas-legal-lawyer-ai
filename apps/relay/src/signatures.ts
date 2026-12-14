@@ -209,12 +209,15 @@ export type HtmlToText = (html: string) => string;                              
 export interface IkRouteDeps extends RouteDepsBase { ik: IkApi | null; config: IkConfig | null; prices: Prices | null; ikCost: IkCostFn }
 export type HandleIk = (req: Request, env: Env, deps: IkRouteDeps, op: IkOperation) => Promise<Response>; // routes/ik.ts
 
-// Dictation: POST /v1/dictate. One speech call through the Workers AI binding, one claim and a release on failure.
+// Dictation: POST /v1/dictate. One speech call through the Workers AI binding and one claim. The claim is kept
+// once the call has started (also on a failure or timeout); it is released only when the call was never made
+// ('not_started') or the service refused before working ('allocation_used_up').
 // The adapter calls ai.run(model, { audio, language, initial_prompt }) with a time limit and reads only the text field.
 export interface SpeechRequest {
   model: string; audio: string; language: string; initialPrompt: string; timeoutMs: number
 }
-export type SpeechOutcome = { ok: true; text: string } | { ok: false; reason: 'failed' | 'allocation_used_up' };
+export type SpeechOutcome = { ok: true; text: string }
+  | { ok: false; reason: 'failed' | 'not_started' | 'allocation_used_up' };
 export type CallSpeech = (ai: AiBinding, request: SpeechRequest) => Promise<SpeechOutcome>;   // upstream/speech.ts: callSpeech
 export type PromptForLanguage = (language: DictationLanguage) => string;                       // core dictationWords.ts: promptFor
 export interface DictationRouteDeps extends RouteDepsBase {

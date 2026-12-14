@@ -6,11 +6,16 @@ import type { Limits, UsageRecord } from '@arzi/core/types'
 import type { Env } from '../env'
 import type { AuthorizeResult, DictationRouteDeps, SpeechOutcome, SpeechRequest } from '../signatures'
 import type { DictationLedgerWithSettle } from '../ledgerDictation'
+import { buildMp4, buildOgg, buildWebm } from '../dictationTestAudio'
 import { handleDictate as impl } from './dictate'
 
 const handleDictate = impl
 
-const AUDIO = 'bWFkZS11cC1ieXRlcw=='
+const b64 = (bytes: Uint8Array): string => Buffer.from(bytes).toString('base64')
+const WEBM = b64(buildWebm({ durationMs: 1_000, defaultDurationMs: 20 }))
+const OGG = b64(buildOgg({ durationMs: 1_000 }))
+const MP4 = b64(buildMp4({ durationMs: 1_000 }))
+const AUDIO = WEBM
 const LEAK = 'UPSTREAM-' + 'LEAK-Zorvan'
 const MODEL = 'model-test'
 const ACCOUNT = 'sub-test-1'
@@ -22,7 +27,7 @@ const CONFIG: DictationConfig = {
   model: MODEL,
   maxChunkMs: 30_000,
   maxAudioBase64Chars: 4_000,
-  allowedMime: ['audio/webm', 'audio/mp4'],
+  allowedMime: ['audio/webm', 'audio/mp4', 'audio/ogg'],
   timeoutMs: 5_000,
 }
 const LIMITS: DictationLimits = { secondsPerDayPerAccount: 100, secondsPerDayTotal: 500 }
@@ -229,8 +234,53 @@ describe('handleDictate: refusals before any claim or call', () => {
     const s2 = setup({
       deps: { config: { ...CONFIG, allowedMime: ['audio/webm', 'audio/mp4', 'audio/wav', 'audio/ogg'] } },
     })
-    const r2 = await run(s2, bodyOf({ mime: ' AUDIO/OGG ; codecs=opus ' }))
+    const r2 = await run(s2, bodyOf({ audio: OGG, mime: ' AUDIO/OGG ; codecs=opus ' }))
     expect(r2.status).toBe(200)
+  })
+
+  it('refuses bytes that cannot be measured with the fixed bad request answer before sign-in', async () => {
+    const s = setup()
+    const r = await run(s, bodyOf({ audio: Buffer.from('made-up-bytes').toString('base64') }))
+    expect(r.status).toBe(400)
+    expect(r.json.error?.code).toBe('bad_request')
+    expect(r.json.error?.message).toBe('The request is missing a valid field.')
+    nothingSpent(s)
+  })
+
+  it('refuses a container that does not match the stated mime before sign-in', async () => {
+    const s = setup()
+    const r = await run(s, bodyOf({ mime: 'audio/ogg' })) // WEBM bytes under an Ogg label
+    expect(r.status).toBe(400)
+    expect(r.json.error?.code).toBe('bad_request')
+    nothingSpent(s)
+  })
+
+  it('refuses a format our recorder never sends, even when the config lists it', async () => {
+    const s = setup({ deps: { config: { ...CONFIG, allowedMime: ['audio/webm', 'audio/wav'] } } })
+    const r = await run(s, bodyOf({ mime: 'audio/wav' }))
+    expect(r.status).toBe(400)
+    expect(r.json.error?.code).toBe('bad_request')
+    nothingSpent(s)
+  })
+
+  it('refuses a 235-second Ogg Opus file below the byte cap, as in the review, with 400 before sign-in', async () => {
+    const s = setup({
+      deps: { config: { ...CONFIG, maxAudioBase64Chars: 1_500_000, maxChunkMs: 35_000 } },
+    })
+    const longOgg = b64(buildOgg({ durationMs: 235_000 }))
+    const r = await run(s, bodyOf({ audio: longOgg, mime: 'audio/ogg', durationMs: 35_000 }))
+    expect(r.status).toBe(400)
+    expect(r.json.error?.code).toBe('bad_request')
+    nothingSpent(s)
+  })
+
+  it('refuses sound longer than maxChunkMs even when the caller states half a second', async () => {
+    const s = setup({ deps: { config: { ...CONFIG, maxAudioBase64Chars: 1_500_000 } } })
+    const longWebm = b64(buildWebm({ durationMs: 31_000, defaultDurationMs: 20 }))
+    const r = await run(s, bodyOf({ audio: longWebm, durationMs: 500 }))
+    expect(r.status).toBe(400)
+    expect(r.json.error?.code).toBe('bad_request')
+    nothingSpent(s)
   })
 
   it('signs in without a need and returns its refusal unchanged', async () => {
@@ -286,23 +336,26 @@ describe('handleDictate: claim, call and answer', () => {
     expect(s.releaseDictation).not.toHaveBeenCalled()
   })
 
-  it('claims by the larger of the stated time and the sound size at 4,000 bytes a second, with no 35 second cap', async () => {
-    // 160,000 bytes at 4,000 B/s is 40 seconds; 213,336 base64 chars padded describe 160,000 bytes.
+  it('claims the larger of the stated time and the real length measured from the bytes', async () => {
+    // Measured 2.5 s (Ogg granule) against 500 ms stated: 3 seconds claimed.
     const s = setup({ deps: { config: { ...CONFIG, maxAudioBase64Chars: 1_500_000, maxChunkMs: 35_000 } } })
-    const r = await run(s, bodyOf({ audio: 'A'.repeat(213_334) + '==', durationMs: 500 }))
-    expect(r.status).toBe(200)
-    expect(s.claimDictation).toHaveBeenCalledWith(ACCOUNT, DAY, 40, LIMITS)
+    const measuredLonger = await run(s, bodyOf({ audio: b64(buildOgg({ durationMs: 2_500 })), mime: 'audio/ogg', durationMs: 500 }))
+    expect(measuredLonger.status).toBe(200)
+    expect(s.claimDictation).toHaveBeenCalledWith(ACCOUNT, DAY, 3, LIMITS)
 
+    // Stated 5 s against a 1 s MP4: the stated time is the larger, 5 seconds claimed.
     const top = setup({ deps: { config: { ...CONFIG, maxAudioBase64Chars: 1_500_000, maxChunkMs: 35_000 } } })
-    const accepted = await run(top, bodyOf({ audio: 'A'.repeat(320_000), durationMs: 500 }))
-    expect(accepted.status).toBe(200)
-    expect(top.claimDictation).toHaveBeenCalledWith(ACCOUNT, DAY, 60, LIMITS)
+    const statedLonger = await run(top, bodyOf({ audio: MP4, mime: 'audio/mp4', durationMs: 5_000 }))
+    expect(statedLonger.status).toBe(200)
+    expect(top.claimDictation).toHaveBeenCalledWith(ACCOUNT, DAY, 5, LIMITS)
   })
 
-  it('settles the claim only after a good answer, never after a failure', async () => {
+  it('keeps the claim by settling it after a failure, never releasing it', async () => {
     const s = setup({ speech: { ok: false, reason: 'failed' } })
     await run(s)
-    expect(s.settleDictation).not.toHaveBeenCalled()
+    expect(s.settleDictation).toHaveBeenCalledTimes(1)
+    expect(s.settleDictation).toHaveBeenCalledWith(ACCOUNT, DAY, 'claim-1')
+    expect(s.releaseDictation).not.toHaveBeenCalled()
   })
 
   it.each([
@@ -337,15 +390,15 @@ describe('handleDictate: claim, call and answer', () => {
     expect(s.claimDictation).toHaveBeenCalledWith(ACCOUNT, '2030-01-15', 2, LIMITS)
   })
 
-  it('a failed model call gives the claim back, answers 502 upstream_error with fixed words and no upstream detail', async () => {
+  it('a failed model call keeps the claim, answers 502 upstream_error with fixed words and no upstream detail', async () => {
     const s = setup({ speech: { ok: false, reason: 'failed' } })
     const r = await run(s)
     expect(r.status).toBe(502)
     expect(r.json.error?.code).toBe('upstream_error')
     expect(r.json.error?.message).toBe('The dictation service could not answer this request.')
-    expect(s.releaseDictation).toHaveBeenCalledTimes(1)
-    expect(s.releaseDictation).toHaveBeenCalledWith(ACCOUNT, DAY, 'claim-1')
-    expect(s.deps.waitUntil).toHaveBeenCalledTimes(1)
+    expect(s.releaseDictation).not.toHaveBeenCalled()
+    expect(s.settleDictation).toHaveBeenCalledTimes(1)
+    expect(s.settleDictation).toHaveBeenCalledWith(ACCOUNT, DAY, 'claim-1')
   })
 
   it('a used-up free allocation gives the claim back and answers 429 dictation_paused', async () => {
@@ -355,19 +408,31 @@ describe('handleDictate: claim, call and answer', () => {
     expect(r.json.error?.code).toBe('dictation_paused')
     expect(r.json.error?.message).toBe("Today's dictation time is used up. It starts again tomorrow.")
     expect(s.releaseDictation).toHaveBeenCalledWith(ACCOUNT, DAY, 'claim-1')
+    expect(s.settleDictation).not.toHaveBeenCalled()
   })
 
-  it('a thrown model call is treated as failed and gives the claim back', async () => {
+  it('a call that was never made gives the claim back and answers 502', async () => {
+    const s = setup({ speech: { ok: false, reason: 'not_started' } })
+    const r = await run(s)
+    expect(r.status).toBe(502)
+    expect(r.json.error?.code).toBe('upstream_error')
+    expect(s.releaseDictation).toHaveBeenCalledWith(ACCOUNT, DAY, 'claim-1')
+    expect(s.deps.waitUntil).toHaveBeenCalledTimes(1)
+    expect(s.settleDictation).not.toHaveBeenCalled()
+  })
+
+  it('a thrown model call may have reached the service, so it keeps the claim and answers 502', async () => {
     const s = setup({ speech: new Error(LEAK) })
     const r = await run(s)
     expect(r.status).toBe(502)
     expect(r.json.error?.code).toBe('upstream_error')
     expect(r.text).not.toContain(LEAK)
-    expect(s.releaseDictation).toHaveBeenCalledWith(ACCOUNT, DAY, 'claim-1')
+    expect(s.releaseDictation).not.toHaveBeenCalled()
+    expect(s.settleDictation).toHaveBeenCalledWith(ACCOUNT, DAY, 'claim-1')
   })
 
   it('a rejected release does not hide the failure answer', async () => {
-    const s = setup({ speech: { ok: false, reason: 'failed' } })
+    const s = setup({ speech: { ok: false, reason: 'not_started' } })
     s.releaseDictation.mockRejectedValueOnce(new Error('down'))
     const r = await run(s)
     expect(r.status).toBe(502)

@@ -232,6 +232,7 @@ export class UsageLedgerDO {
     return [...found.keys()].filter((key) => key.startsWith(DICTATION_KEY_PREFIX))
   }
 
+  /** Known limit: a claim and dictationLeft load every claim record of the day, and a successful claim lists every dictation key, in the shared Durable Object queue. */
   /** Claims of one day only, so a stale live claim can be given back when the limits are judged. */
   private async listDayClaims(day: string): Promise<Map<string, unknown>> {
     const maybe = this.storage as unknown as {
