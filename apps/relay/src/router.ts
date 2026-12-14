@@ -1,6 +1,9 @@
 import { IK_PROVIDER_HOST, isProviderAddress, MODEL_PROVIDER_HOST } from './upstream/providerAddress'
 import { API_PREFIX } from '@arzi/core/api'
 import type { ErrorCode, HealthResponse, IkOperation, MeResponse } from '@arzi/core/api'
+import { AUTH_CODE_PATH, AUTH_CONFIG_PATH, AUTH_DISCONNECT_PATH, AUTH_RENEW_PATH } from '@arzi/core/apiAuth'
+import type { AuthOperation } from './signaturesAuth'
+import type { AuthRouteDeps, GrantCipher } from './signaturesAuth'
 import { costMicroUsd, estimateMaxCost, ikCost, parsePrices } from '@arzi/core/prices'
 import { monthKey, parseLimits, usageSnapshot } from '@arzi/core/quota'
 import type { Limits, Prices } from '@arzi/core/types'
@@ -17,10 +20,14 @@ import { callProvider } from './upstream/providers'
 import { createIkApi, parseIkConfig } from './upstream/indianKanoon'
 import { toolFor } from './upstream/toolSchemas'
 import { handleIk } from './routes/ik'
+import { handleAuth } from './routes/auth'
 import { handleModel } from './routes/model'
 import { handleReading } from './routes/reading'
 import type { ReadingRouteDeps } from './routes/reading'
 import { createDocLedger } from './ledgerDo'
+import { createGoogleOAuth } from './upstream/googleOAuth'
+import { createGrantCipher } from './grantCipher'
+import { createGrantStore } from './grantStore'
 import { READING_PATH } from '@arzi/core/apiReading'
 
 /** Fixed texts only: no token, email or request body ever reaches an answer. */
@@ -275,6 +282,46 @@ const ikOperation = (pathname: string): IkOperation | null => {
   }
 }
 
+/**
+ * One sign-in: the four exact paths of docs/ONE_SIGN_IN.md. An unknown /v1/auth/... is a 404.
+ * The Google adapter is null without GOOGLE_CLIENT_SECRET. The cipher comes from GRANT_KEY and is null when the
+ * key is missing or invalid. The grant store is null without the USAGE_LEDGER binding.
+ */
+const authOperation = (pathname: string): AuthOperation | null => {
+  switch (pathname) {
+    case AUTH_CONFIG_PATH:
+      return 'config'
+    case AUTH_CODE_PATH:
+      return 'code'
+    case AUTH_RENEW_PATH:
+      return 'renew'
+    case AUTH_DISCONNECT_PATH:
+      return 'disconnect'
+    default:
+      return null
+  }
+}
+
+const authDeps = async (deps: RouterDeps, env: Env, cors: Record<string, string>): Promise<AuthRouteDeps> => {
+  const secret = env.GOOGLE_CLIENT_SECRET
+  const oauth = secret === undefined || secret === ''
+    ? null
+    : createGoogleOAuth({ clientId: env.GOOGLE_CLIENT_ID, clientSecret: secret, fetchImpl: fetch })
+  let cipher: GrantCipher | null
+  try {
+    cipher = await createGrantCipher(env.GRANT_KEY)
+  } catch {
+    // A key that cannot be read is no key: the site falls back to the older button.
+    cipher = null
+  }
+  return {
+    ...routeBase(deps, cors),
+    oauth,
+    cipher,
+    grants: env.USAGE_LEDGER === undefined ? null : createGrantStore(env.USAGE_LEDGER),
+  }
+}
+
 /** Routes are matched before methods, so an unknown path is 404 whatever the method. */
 export const handleRequest: HandleRequest = async (req, env, deps) => {
   const origin = req.headers.get('origin')
@@ -317,6 +364,9 @@ export const handleRequest: HandleRequest = async (req, env, deps) => {
     if (pathname === READING_PATH) return await handleReading(req, env, readingDeps(deps, env, cors))
     const op = ikOperation(pathname)
     if (op !== null) return await handleIk(req, env, ikDeps(deps, env, cors), op)
+    // One sign-in: the four exact paths, matched before methods so a wrong method is the route's 405.
+    const authOp = authOperation(pathname)
+    if (authOp !== null) return await handleAuth(req, env, await authDeps(deps, env, cors), authOp)
     return errorResponse('not_found', MESSAGES.notFound, cors)
   } catch {
     // Anything unexpected (the allow-list store, a bad URL) is answered without showing its detail.
