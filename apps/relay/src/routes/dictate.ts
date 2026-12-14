@@ -1,10 +1,11 @@
 // POST /v1/dictate. Order: method, configuration, Content-Length and body size, exact shape, sign-in and
-// approval, claim, model call, answer { text, secondsLeftToday }. A failed call gives the claim back; a used-up
-// free allocation is dictation_paused and gives it back too. No sound, text or provider answer is logged or echoed.
+// approval, claim, model call, settle, answer { text, secondsLeftToday }. A failed call gives the claim back; a
+// used-up free allocation is dictation_paused and gives it back too. No sound, text or provider answer is logged
+// or echoed.
 import { ERROR_STATUS } from '@arzi/core/api'
 import type { ErrorCode } from '@arzi/core/api'
 import { DICTATION_LANGUAGES, DICTATION_MAX_MS, DICTATION_MIN_MS } from '@arzi/core/apiDictation'
-import type { DictationAnswer, DictationClaim, DictationLanguage, DictationRequest } from '@arzi/core/apiDictation'
+import type { DictationAnswer, DictationClaim, DictationLanguage, DictationLedger, DictationRequest } from '@arzi/core/apiDictation'
 import type { DictationRouteDeps, HandleDictate, SpeechOutcome, SpeechRequest } from '../signatures'
 
 /** Fixed texts only: no audio, text or provider answer ever reaches an answer. */
@@ -20,14 +21,61 @@ const MESSAGES = {
 
 const BODY_OVERHEAD_BYTES = 1024
 const FIELDS = ['audio', 'durationMs', 'language', 'mime'] as const
+const BYTES_PER_SECOND_FLOOR = 8_000
+const BYTES_PER_SECOND_CEILING = 32_000
+const MAX_CLAIM_SECONDS = DICTATION_MAX_MS / 1_000
+const MAX_AUDIO_BYTES = MAX_CLAIM_SECONDS * BYTES_PER_SECOND_CEILING
 
-// until D1 is joined: dictation_paused is D1's new code in @arzi/core/api (status 429). This map is a
-// small stand-in so the route answers it before D1's patch joins.
-type FailCode = ErrorCode | 'dictation_paused'
-const statusFor = (code: FailCode): number => (code === 'dictation_paused' ? 429 : ERROR_STATUS[code])
+const fail = (deps: DictationRouteDeps, code: ErrorCode, message: string): Response =>
+  deps.respond(ERROR_STATUS[code], { error: { code, message } })
 
-const fail = (deps: DictationRouteDeps, code: FailCode, message: string): Response =>
-  deps.respond(statusFor(code), { error: { code, message } })
+const baseMime = (value: string): string => (value.split(';')[0] ?? '').trim().toLowerCase()
+
+/** Bytes described by a base64 string; padding is not sound. */
+const base64Bytes = (value: string): number => {
+  let padding = 0
+  if (value.length >= 1 && value.charCodeAt(value.length - 1) === 61) padding += 1
+  if (value.length >= 2 && value.charCodeAt(value.length - 2) === 61) padding += 1
+  return Math.max(0, Math.floor((value.length * 3) / 4) - padding)
+}
+
+type BodyRead = { ok: true; text: string } | { ok: false; tooLarge: boolean }
+
+/** Reads the body chunk by chunk and stops as soon as it passes the limit. */
+const readBody = async (req: Request, maxBytes: number): Promise<BodyRead> => {
+  const body = req.body
+  if (body === null) return { ok: true, text: '' }
+  const reader = body.getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (value !== undefined) {
+        total += value.byteLength
+        if (total > maxBytes) {
+          try {
+            await reader.cancel()
+          } catch {
+            // The too-large answer goes out either way.
+          }
+          return { ok: false, tooLarge: true }
+        }
+        chunks.push(value)
+      }
+    }
+  } catch {
+    return { ok: false, tooLarge: false }
+  }
+  const all = new Uint8Array(total)
+  let offset = 0
+  for (const chunk of chunks) {
+    all.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return { ok: true, text: new TextDecoder().decode(all) }
+}
 
 const pad2 = (value: number): string => String(value).padStart(2, '0')
 
@@ -53,7 +101,10 @@ const parseRequest = (value: unknown, allowedMime: readonly string[], maxAudioBa
   const { audio, mime, language, durationMs } = value
   if (typeof audio !== 'string' || audio.length === 0) return { ok: false, tooLarge: false }
   if (audio.length > maxAudioBase64Chars) return { ok: false, tooLarge: true }
-  if (typeof mime !== 'string' || !allowedMime.includes(mime)) return { ok: false, tooLarge: false }
+  if (base64Bytes(audio) > MAX_AUDIO_BYTES) return { ok: false, tooLarge: true }
+  if (typeof mime !== 'string' || !allowedMime.some((allowed) => baseMime(allowed) === baseMime(mime))) {
+    return { ok: false, tooLarge: false }
+  }
   if (!isLanguage(language)) return { ok: false, tooLarge: false }
   if (typeof durationMs !== 'number' || !Number.isInteger(durationMs)
     || durationMs < DICTATION_MIN_MS || durationMs > DICTATION_MAX_MS) {
@@ -84,12 +135,15 @@ export const handleDictate: HandleDictate = async (req, env, deps) => {
 
   let text: string
   try {
-    text = await req.text()
+    const read = await readBody(req, maxBodyBytes)
+    if (!read.ok) {
+      return read.tooLarge
+        ? fail(deps, 'payload_too_large', MESSAGES.payloadTooLarge)
+        : fail(deps, 'bad_request', MESSAGES.badRequest)
+    }
+    text = read.text
   } catch {
     return fail(deps, 'bad_request', MESSAGES.badRequest)
-  }
-  if (new TextEncoder().encode(text).length > maxBodyBytes) {
-    return fail(deps, 'payload_too_large', MESSAGES.payloadTooLarge)
   }
 
   let raw: unknown
@@ -113,7 +167,9 @@ export const handleDictate: HandleDictate = async (req, env, deps) => {
   if (ledger === null) return fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
 
   const day = utcDayKey(deps.now())
-  const seconds = Math.ceil(Math.min(request.durationMs, config.maxChunkMs) / 1000)
+  const statedSeconds = Math.ceil(Math.min(request.durationMs, config.maxChunkMs) / 1000)
+  const soundSeconds = Math.ceil(base64Bytes(request.audio) / BYTES_PER_SECOND_FLOOR)
+  const seconds = Math.min(MAX_CLAIM_SECONDS, Math.max(statedSeconds, soundSeconds))
   let claim: DictationClaim
   try {
     claim = await ledger.claimDictation(auth.account, day, seconds, limits)
@@ -150,6 +206,15 @@ export const handleDictate: HandleDictate = async (req, env, deps) => {
       : fail(deps, 'upstream_error', MESSAGES.upstreamError)
   }
 
+  // A good answer settles the claim: it stays used even after the grace time of an unsettled claim.
+  const settling = ledger as DictationLedger & { settleDictation?: (account: string, day: string, claimId: string) => Promise<void> }
+  if (typeof settling.settleDictation === 'function') {
+    try {
+      await settling.settleDictation(auth.account, day, claim.claimId)
+    } catch {
+      // The answer is still good; an unsettled claim is counted back after its grace time.
+    }
+  }
   const answer: DictationAnswer = { text: outcome.text, secondsLeftToday: claim.secondsLeft }
   return deps.respond(200, answer)
 }

@@ -30,8 +30,9 @@ import { createGrantCipher } from './grantCipher'
 import { createGrantStore } from './grantStore'
 import { READING_PATH } from '@arzi/core/apiReading'
 import { DICTATE_PATH } from '@arzi/core/apiDictation'
-import type { DictationConfig, DictationLedger, DictationLimits, DictationStatus } from '@arzi/core/apiDictation'
-import { parseDictationConfig, parseDictationLimits, promptFor } from './dictationUntilD1'
+import type { DictationLedger, DictationStatus } from '@arzi/core/apiDictation'
+import { parseDictationConfig, parseDictationLimits } from '@arzi/core/dictationConfig'
+import { promptFor } from '@arzi/core/dictationWords'
 import { callSpeech } from './upstream/speech'
 import { handleDictate, utcDayKey } from './routes/dictate'
 
@@ -272,18 +273,9 @@ const readingDeps = (deps: RouterDeps, env: Env, cors: Record<string, string>): 
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Dictation wiring. The config and limits parsers and the word list are D1's core files.
+// Dictation wiring. The config and limits parsers and the word list come from @arzi/core.
 
-// until D1 is joined: the parsers and promptFor come from the small stand-in file until D1's core files join.
-const dictationConfigOf = (raw: string | undefined): DictationConfig | null => {
-  try {
-    return parseDictationConfig(raw)
-  } catch {
-    return null
-  }
-}
-
-const dictationLimitsOf = (raw: string | undefined): DictationLimits | null => {
+const dictationLimitsOf = (raw: string | undefined) => {
   try {
     return parseDictationLimits(raw)
   } catch {
@@ -291,9 +283,16 @@ const dictationLimitsOf = (raw: string | undefined): DictationLimits | null => {
   }
 }
 
+const dictationConfigOf = (raw: string | undefined) => {
+  try {
+    return parseDictationConfig(raw)
+  } catch {
+    return null
+  }
+}
+
 /**
- * until D2 is joined: the dictation ledger client lives beside createDoLedger in ledgerDo.ts when D2's patch
- * joins. Read its methods from the router's ledger client when present, or from a separate factory when exported.
+ * The dictation ledger methods may live on the router's ledger client or on a separate factory.
  */
 const asDictationLedger = (ledger: UsageLedger | null): DictationLedger | null => {
   if (ledger === null) return null
@@ -323,21 +322,20 @@ const dictationDeps = (deps: RouterDeps, env: Env, cors: Record<string, string>)
   promptFor,
 })
 
-type DictationBlock = { ok: true; status: DictationStatus } | { ok: false }
-
 /** The /v1/me block: off and zero unless binding, config, limits and ledger are all present and enabled. */
-const dictationStatusFor = async (deps: RouterDeps, env: Env, account: string, now: Date): Promise<DictationBlock> => {
+const dictationStatusFor = async (deps: RouterDeps, env: Env, account: string, now: Date): Promise<DictationStatus> => {
   const config = dictationConfigOf(env.DICTATION_CONFIG_JSON)
   const limits = dictationLimitsOf(env.LIMITS_JSON)
   const ledger = dictationLedgerOf(deps, env)
   if (env.AI === undefined || config === null || !config.enabled || limits === null || ledger === null) {
-    return { ok: true, status: { enabled: false, secondsLeftToday: 0 } }
+    return { enabled: false, secondsLeftToday: 0 }
   }
   try {
     const secondsLeftToday = await ledger.dictationLeft(account, utcDayKey(now), limits)
-    return { ok: true, status: { enabled: true, secondsLeftToday } }
+    return { enabled: true, secondsLeftToday }
   } catch {
-    return { ok: false }
+    // The counter being unreadable must not take the whole answer with it: dictation is simply off.
+    return { enabled: false, secondsLeftToday: 0 }
   }
 }
 
@@ -421,7 +419,6 @@ export const handleRequest: HandleRequest = async (req, env, deps) => {
       const result = await authorize(req, env, deps)
       if (!result.ok) return result.response
       const dictation = await dictationStatusFor(deps, env, result.account, deps.now())
-      if (!dictation.ok) return errorResponse('upstream_unavailable', MESSAGES.upstream, cors)
       const body: MeResponse = {
         email: result.email,
         month: result.month,
@@ -435,7 +432,7 @@ export const handleRequest: HandleRequest = async (req, env, deps) => {
         // answer, which only an approved account that signed in reads.
         ikConnected: ikIsConnected(env, result.limits),
         // The dictation block: enabled false hides the site's button; seconds left is the account's UTC day.
-        dictation: dictation.status,
+        dictation,
       }
       return json(body, cors)
     }

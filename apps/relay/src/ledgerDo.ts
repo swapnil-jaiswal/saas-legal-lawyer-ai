@@ -16,7 +16,7 @@ import type {
 import type { MonthKey, Limits, UsageRecord } from '@arzi/core/types'
 import type { AccountId } from './signatures'
 import type { GrantOp } from './signaturesAuth'
-import type { DictationClaim, DictationLedger, DictationLimits } from '@arzi/core/apiDictation'
+import type { DictationClaim, DictationLimits } from '@arzi/core/apiDictation'
 import {
   applyDictationLedgerOp,
   DICTATION_KEY_PREFIX,
@@ -24,6 +24,7 @@ import {
   staleDictationKeys,
   type DictationLedgerOp,
   type DictationLedgerResults,
+  type DictationLedgerWithSettle,
 } from './ledgerDictation'
 import { applyLedgerOp, ledgerKeys } from './ledger'
 import { applyDocLedgerOp, docLedgerKeys } from './ledgerDoc'
@@ -45,7 +46,7 @@ export const LEDGER_OBJECT_NAME = 'usage-ledger'
 
 const LEDGER_URL = 'https://ledger.invalid/'
 const OP_NAMES = new Set(['getUsage', 'claim', 'claimIk', 'settle', 'release', 'totalSpend',
-  'claimDoc', 'settleDoc', 'releaseDoc', 'claimDictation', 'releaseDictation', 'dictationLeft'])
+  'claimDoc', 'settleDoc', 'releaseDoc', 'claimDictation', 'releaseDictation', 'settleDictation', 'dictationLeft'])
 
 /** The document ops run in the same object, the same queue and on the same spend record as every other op. */
 type AnyOp = LedgerOp | DocLedgerOp | DictationLedgerOp
@@ -53,14 +54,20 @@ const isDocOp = (op: AnyOp): op is DocLedgerOp =>
   op.op === 'claimDoc' || op.op === 'settleDoc' || op.op === 'releaseDoc'
 /** Dictation ops run in the same queue, but on their own keys only: no money key is ever read or written. */
 const isDictationOp = (op: AnyOp): op is DictationLedgerOp =>
-  op.op === 'claimDictation' || op.op === 'releaseDictation' || op.op === 'dictationLeft'
+  op.op === 'claimDictation' || op.op === 'releaseDictation' || op.op === 'settleDictation' || op.op === 'dictationLeft'
 
 const json = (body: unknown, status: number): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 
-/** The caller never chooses a reservation id: the object makes one, so the pure step stays deterministic. */
+/**
+ * The caller never chooses a reservation id, a claim id or the time a claim was made: the object sets them, so
+ * the pure step stays deterministic.
+ */
 function withReservationId(op: AnyOp): AnyOp {
-  if (op.op === 'claimDictation') return { ...op, claimId: crypto.randomUUID() }
+  if (op.op === 'claimDictation') {
+    return { ...op, claimId: crypto.randomUUID(), nowMs: Date.now() }
+  }
+  if (op.op === 'dictationLeft') return { ...op, nowMs: Date.now() }
   if (op.op !== 'claim' && op.op !== 'claimIk' && op.op !== 'claimDoc') return op
   return { ...op, reservationId: crypto.randomUUID() }
 }
@@ -219,9 +226,26 @@ export class UsageLedgerDO {
     return [...found.keys()].filter((key) => key.startsWith(DICTATION_KEY_PREFIX))
   }
 
+  /** Claims of one day only, so a stale live claim can be given back when the limits are judged. */
+  private async listDayClaims(day: string): Promise<Map<string, unknown>> {
+    const maybe = this.storage as unknown as {
+      list?: (options: { prefix: string }) => Promise<Map<string, unknown>>
+    }
+    const out = new Map<string, unknown>()
+    if (typeof maybe.list !== 'function') return out
+    const prefix = `${DICTATION_KEY_PREFIX}${day}:claim:`
+    const found = await maybe.list({ prefix })
+    for (const [key, value] of found) if (key.startsWith(prefix)) out.set(key, value)
+    return out
+  }
+
   /** A claim writes both counters in one storage call; old day keys are removed after it. */
   private async applyDictation(op: DictationLedgerOp): Promise<DictationClaim | number | null> {
-    const values = await this.storage.get(dictationLedgerKeys(op))
+    const values = new Map(await this.storage.get(dictationLedgerKeys(op)))
+    if (op.op === 'claimDictation' || op.op === 'dictationLeft') {
+      const claims = await this.listDayClaims(op.day)
+      for (const [key, value] of claims) values.set(key, value)
+    }
     const { result, writes } = applyDictationLedgerOp(values, op)
     if (op.op === 'claimDictation' && typeof result === 'object' && result !== null && result.ok) {
       for (const key of staleDictationKeys(await this.listDictationKeys(), op.day)) writes.set(key, null)
@@ -298,7 +322,7 @@ export const createDocLedger: CreateDocLedger = (ns) => {
 }
 
 /** The dictation ledger over the same single instance and queue, on its own keys. The caller never sends a claimId. */
-export const createDictationLedger = (ns: DurableObjectNamespace): DictationLedger => {
+export const createDictationLedger = (ns: DurableObjectNamespace): DictationLedgerWithSettle => {
   async function post<R>(op: unknown): Promise<R> {
     const res = await ns.get(ns.idFromName(LEDGER_OBJECT_NAME)).fetch(LEDGER_URL, {
       method: 'POST',
@@ -316,6 +340,8 @@ export const createDictationLedger = (ns: DurableObjectNamespace): DictationLedg
       post<DictationClaim>({ op: 'claimDictation', account, day, seconds, limits }),
     releaseDictation: (account: string, day: string, claimId: string) =>
       post<null>({ op: 'releaseDictation', account, day, claimId }).then(() => undefined),
+    settleDictation: (account: string, day: string, claimId: string) =>
+      post<null>({ op: 'settleDictation', account, day, claimId }).then(() => undefined),
     dictationLeft: (account: string, day: string, limits: DictationLimits) =>
       post<number>({ op: 'dictationLeft', account, day, limits }),
   }

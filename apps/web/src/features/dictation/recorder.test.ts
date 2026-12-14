@@ -350,6 +350,28 @@ describe('recorder', () => {
     expect(h.close).toHaveBeenCalledTimes(1);
   });
 
+  it('releases a stream that arrives after stop at once and records nothing', async () => {
+    const h = makeHarness({ levelByte: LOUD });
+    let resolveMedia: (stream: RecorderStream) => void = () => undefined;
+    const pending = new Promise<RecorderStream>((resolve) => {
+      resolveMedia = resolve;
+    });
+    h.deps.mediaDevices.getUserMedia = vi.fn(() => pending);
+    const { pieces, options } = collect();
+    const recorder = h.run(options);
+    const started = recorder.start();
+    await Promise.resolve();
+    const stopped = recorder.stop();
+    resolveMedia(h.stream);
+    await stopped;
+    await started;
+    await flush();
+    expect(h.tracks[0]?.stop).toHaveBeenCalledTimes(1);
+    expect(h.contexts()).toBe(0);
+    expect(h.log).toEqual([]);
+    expect(pieces).toHaveLength(0);
+  });
+
   it('reports a refused microphone and a missing microphone without a stream', async () => {
     const denied = makeHarness();
     denied.deps.mediaDevices.getUserMedia = vi.fn(async () => {

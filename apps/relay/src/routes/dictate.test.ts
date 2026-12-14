@@ -1,10 +1,11 @@
 // Tests for POST /v1/dictate. Made-up bytes only: nothing here calls Cloudflare or any network.
 import { describe, expect, it, vi } from 'vitest'
 import { DICTATION_MAX_MS, DICTATION_MIN_MS } from '@arzi/core/apiDictation'
-import type { DictationClaim, DictationConfig, DictationLanguage, DictationLedger, DictationLimits } from '@arzi/core/apiDictation'
+import type { DictationClaim, DictationConfig, DictationLanguage, DictationLimits } from '@arzi/core/apiDictation'
 import type { Limits, UsageRecord } from '@arzi/core/types'
 import type { Env } from '../env'
 import type { AuthorizeResult, DictationRouteDeps, SpeechOutcome, SpeechRequest } from '../signatures'
+import type { DictationLedgerWithSettle } from '../ledgerDictation'
 import { handleDictate as impl } from './dictate'
 
 const handleDictate = impl
@@ -52,10 +53,13 @@ function setup(o: {
   const releaseDictation = vi.fn(async (
     _account: string, _day: string, _claimId: string,
   ): Promise<void> => undefined)
+  const settleDictation = vi.fn(async (
+    _account: string, _day: string, _claimId: string,
+  ): Promise<void> => undefined)
   const dictationLeft = vi.fn(async (
     _account: string, _day: string, _limits: DictationLimits,
   ): Promise<number> => 50)
-  const dictationLedger: DictationLedger = { claimDictation, releaseDictation, dictationLeft }
+  const dictationLedger: DictationLedgerWithSettle = { claimDictation, releaseDictation, settleDictation, dictationLeft }
   const callSpeech = vi.fn(async (
     _ai: unknown, _request: SpeechRequest,
   ): Promise<SpeechOutcome> => {
@@ -75,7 +79,7 @@ function setup(o: {
     ai, config: CONFIG, limits: LIMITS, dictationLedger, callSpeech, promptFor,
     ...o.deps,
   }
-  return { deps, ai, authorize, claimDictation, releaseDictation, callSpeech, promptFor }
+  return { deps, ai, authorize, claimDictation, releaseDictation, settleDictation, callSpeech, promptFor }
 }
 
 const bodyOf = (patch: Record<string, unknown> = {}): string =>
@@ -169,6 +173,58 @@ describe('handleDictate: refusals before any claim or call', () => {
     nothingSpent(s)
   })
 
+  it('refuses sound that would need more than 35 seconds at 256 kbit per second with 413', async () => {
+    // 35 s at 256 kbit/s = 35 * 32,000 = 1,120,000 bytes; 1,493,336 base64 chars describe a little more.
+    const s = setup({ deps: { config: { ...CONFIG, maxAudioBase64Chars: 2_000_000 } } })
+    const r = await run(s, bodyOf({ audio: 'A'.repeat(1_493_336), durationMs: 500 }))
+    expect(r.status).toBe(413)
+    expect(r.json.error?.code).toBe('payload_too_large')
+    nothingSpent(s)
+  })
+
+  it('gives up on a chunked body with no Content-Length as soon as it is too large', async () => {
+    const s = setup({ deps: { config: { ...CONFIG, maxAudioBase64Chars: 1_024 } } })
+    let pulled = 0
+    const chunk = new Uint8Array(1_000).fill(0x41)
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (pulled >= 300_000) {
+          controller.close()
+          return
+        }
+        pulled += chunk.byteLength
+        controller.enqueue(chunk)
+      },
+    })
+    const request = new Request('https://relay.example/v1/dictate', {
+      method: 'POST',
+      headers: { authorization: 'Bearer test-token', 'content-type': 'application/json' },
+      body: stream,
+      // Node needs this for a stream body; it asks the server to close after the answer.
+      duplex: 'half',
+    } as RequestInit)
+    const res = await handleDictate(request, env, s.deps)
+    expect(res.status).toBe(413)
+    expect(pulled).toBeGreaterThan(0)
+    expect(pulled).toBeLessThan(300_000)
+    nothingSpent(s)
+  })
+
+  it('accepts a browser mime with a codec parameter by comparing the base type in small letters', async () => {
+    const s = setup({
+      deps: { config: { ...CONFIG, allowedMime: ['audio/webm', 'audio/mp4', 'audio/wav', 'audio/ogg'] } },
+    })
+    const r = await run(s, bodyOf({ mime: 'audio/webm;codecs=opus' }))
+    expect(r.status).toBe(200)
+    expect(s.callSpeech).toHaveBeenCalledTimes(1)
+
+    const s2 = setup({
+      deps: { config: { ...CONFIG, allowedMime: ['audio/webm', 'audio/mp4', 'audio/wav', 'audio/ogg'] } },
+    })
+    const r2 = await run(s2, bodyOf({ mime: ' AUDIO/OGG ; codecs=opus ' }))
+    expect(r2.status).toBe(200)
+  })
+
   it('signs in without a need and returns its refusal unchanged', async () => {
     const refusal = new Response('{"error":{"code":"not_allowed","message":"no"}}', { status: 403 })
     const s = setup({ auth: { ok: false, response: refusal } })
@@ -217,7 +273,22 @@ describe('handleDictate: claim, call and answer', () => {
       model: MODEL, audio: AUDIO, language: 'en', initialPrompt: 'PROMPT-en', timeoutMs: CONFIG.timeoutMs,
     })
     expect(r.json).toEqual({ text: 'made-up words', secondsLeftToday: 77 })
+    expect(s.settleDictation).toHaveBeenCalledTimes(1)
+    expect(s.settleDictation).toHaveBeenCalledWith(ACCOUNT, DAY, 'claim-1')
     expect(s.releaseDictation).not.toHaveBeenCalled()
+  })
+
+  it('claims by the larger of the stated time and the sound size at 8,000 bytes a second, capped at 35', async () => {
+    const s = setup({ deps: { config: { ...CONFIG, maxAudioBase64Chars: 1_500_000, maxChunkMs: 35_000 } } })
+    const r = await run(s, bodyOf({ audio: 'A'.repeat(1_000_000), durationMs: 500 }))
+    expect(r.status).toBe(200)
+    expect(s.claimDictation).toHaveBeenCalledWith(ACCOUNT, DAY, 35, LIMITS)
+  })
+
+  it('settles the claim only after a good answer, never after a failure', async () => {
+    const s = setup({ speech: { ok: false, reason: 'failed' } })
+    await run(s)
+    expect(s.settleDictation).not.toHaveBeenCalled()
   })
 
   it.each([

@@ -349,11 +349,17 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
     try {
       media = await deps.mediaDevices.getUserMedia({ audio: true });
     } catch (error) {
+      if (stopping !== null || stoppedCleanly) return;
       const code = classifyMicError(error);
       options.onError?.(code);
       throw new RecorderStartError(code, code === 'mic_denied' ? 'The microphone is not allowed' : 'No microphone was found');
     }
     stream = media;
+    if (stopping !== null || stoppedCleanly) {
+      // The user stopped while the permission prompt was open: give the stream straight back.
+      await releaseMedia();
+      return;
+    }
     try {
       audioContext = new deps.AudioContext();
       const source = audioContext.createMediaStreamSource(media);

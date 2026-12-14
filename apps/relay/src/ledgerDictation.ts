@@ -9,19 +9,26 @@
 // A claim reads both counters, decides both limits together, and writes both counters and the claim in one step:
 // either both counters move or neither does. A release gives exactly one live claim back once, never below zero.
 // Keys of days older than three days are removed by the Durable Object when a claim is written.
-import type { DictationClaim, DictationLimits } from '@arzi/core/apiDictation'
+import type { DictationClaim, DictationLedger, DictationLimits } from '@arzi/core/apiDictation'
 import { isAmount, unreadable } from './ledger'
 
 export const DICTATION_KEY_PREFIX = 'dictation:'
+export const DICTATION_CLAIM_GRACE_MS = 120_000
+
+export interface DictationLedgerWithSettle extends DictationLedger {
+  settleDictation(account: string, day: string, claimId: string): Promise<void>
+}
 
 export type DictationLedgerOp =
-  | { op: 'claimDictation'; account: string; day: string; seconds: number; limits: DictationLimits; claimId: string }
+  | { op: 'claimDictation'; account: string; day: string; seconds: number; limits: DictationLimits; claimId: string; nowMs: number }
   | { op: 'releaseDictation'; account: string; day: string; claimId: string }
-  | { op: 'dictationLeft'; account: string; day: string; limits: DictationLimits }
+  | { op: 'settleDictation'; account: string; day: string; claimId: string }
+  | { op: 'dictationLeft'; account: string; day: string; limits: DictationLimits; nowMs: number }
 
 export interface DictationLedgerResults {
   claimDictation: DictationClaim
   releaseDictation: null
+  settleDictation: null
   dictationLeft: number
 }
 
@@ -73,6 +80,11 @@ function requireLimit(value: unknown): number {
   return value
 }
 
+function requireNow(value: unknown): number {
+  if (!isAmount(value)) throw new RangeError('nowMs must be a non-negative safe integer')
+  return value
+}
+
 function readLimits(limits: unknown): DictationLimits {
   if (typeof limits !== 'object' || limits === null) throw new RangeError('limits are required')
   const { secondsPerDayPerAccount, secondsPerDayTotal } = limits as Record<string, unknown>
@@ -91,10 +103,11 @@ function readUsed(values: ReadonlyMap<string, unknown>, key: string): number {
 }
 
 interface StoredClaim {
-  state: 'live' | 'released'
+  state: 'live' | 'released' | 'settled'
   account: string
   day: string
   seconds: number
+  madeAtMs: number
 }
 
 function readClaim(values: ReadonlyMap<string, unknown>, key: string): StoredClaim | null {
@@ -102,11 +115,47 @@ function readClaim(values: ReadonlyMap<string, unknown>, key: string): StoredCla
   if (raw === undefined) return null
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw unreadable(key)
   const record = raw as Record<string, unknown>
-  if (record.state !== 'live' && record.state !== 'released') throw unreadable(key)
-  if (record.state === 'released') return { state: 'released', account: '', day: '', seconds: 0 }
+  if (record.state !== 'live' && record.state !== 'released' && record.state !== 'settled') throw unreadable(key)
+  if (record.state !== 'live') {
+    return { state: record.state, account: '', day: '', seconds: 0, madeAtMs: 0 }
+  }
   if (typeof record.account !== 'string' || typeof record.day !== 'string') throw unreadable(key)
-  if (!isAmount(record.seconds)) throw unreadable(key)
-  return { state: 'live', account: record.account, day: record.day, seconds: record.seconds }
+  if (!isAmount(record.seconds) || !isAmount(record.madeAtMs)) throw unreadable(key)
+  return { state: 'live', account: record.account, day: record.day, seconds: record.seconds, madeAtMs: record.madeAtMs }
+}
+
+const claimPrefix = (day: string): string => `${DICTATION_KEY_PREFIX}${day}:claim:`
+
+/**
+ * Live claims older than the grace time that were never settled count as given back. Their seconds are removed
+ * from both counters here and the claim is marked released so a later op cannot remove them twice.
+ */
+function sweepStaleClaims(
+  values: ReadonlyMap<string, unknown>,
+  day: string,
+  nowMs: number,
+): { used: Map<string, number>; writes: Map<string, unknown> } {
+  const used = new Map<string, number>()
+  const writes = new Map<string, unknown>()
+  const prefix = claimPrefix(day)
+  for (const [key, raw] of values) {
+    if (!key.startsWith(prefix) || raw === undefined) continue
+    const stored = readClaim(values, key)
+    if (stored === null || stored.state !== 'live' || stored.day !== day) continue
+    if (nowMs - stored.madeAtMs <= DICTATION_CLAIM_GRACE_MS) continue
+    const accountKey = dictationAccountKey(day, stored.account)
+    const totalKey = dictationTotalKey(day)
+    const accountUsed = used.get(accountKey) ?? readUsed(values, accountKey)
+    const totalUsed = used.get(totalKey) ?? readUsed(values, totalKey)
+    const accountLeft = Math.max(0, accountUsed - stored.seconds)
+    const totalLeft = Math.max(0, totalUsed - stored.seconds)
+    used.set(accountKey, accountLeft)
+    used.set(totalKey, totalLeft)
+    writes.set(accountKey, accountLeft)
+    writes.set(totalKey, totalLeft)
+    writes.set(key, { state: 'released' })
+  }
+  return { used, writes }
 }
 
 /** What is left for this account: no more than its own room and no more than the room left for all accounts. */
@@ -123,26 +172,30 @@ function claim(values: ReadonlyMap<string, unknown>, op: Extract<DictationLedger
   const day = requireDay(op.day)
   const seconds = requireSeconds(op.seconds)
   const limits = readLimits(op.limits)
+  const nowMs = requireNow(op.nowMs)
   if (typeof op.claimId !== 'string' || op.claimId.length === 0 || op.claimId.includes(':')) {
     throw new RangeError('claimId must be a non-empty string without a colon')
   }
 
   const accountKey = dictationAccountKey(day, account)
   const totalKey = dictationTotalKey(day)
-  const accountUsed = readUsed(values, accountKey)
-  const totalUsed = readUsed(values, totalKey)
+  const swept = sweepStaleClaims(values, day, nowMs)
+  const accountUsed = swept.used.get(accountKey) ?? readUsed(values, accountKey)
+  const totalUsed = swept.used.get(totalKey) ?? readUsed(values, totalKey)
 
   // Both limits are judged on the same values. A sum that would leave the safe integer range is past any limit.
   const accountAfter = accountUsed + seconds
   const totalAfter = totalUsed + seconds
   const fits = Number.isSafeInteger(accountAfter) && Number.isSafeInteger(totalAfter) &&
     accountAfter <= limits.secondsPerDayPerAccount && totalAfter <= limits.secondsPerDayTotal
-  if (!fits) return { result: { ok: false, secondsLeft: leftOf(accountUsed, totalUsed, limits) }, writes: new Map() }
+  if (!fits) {
+    return { result: { ok: false, secondsLeft: leftOf(accountUsed, totalUsed, limits) }, writes: swept.writes }
+  }
 
-  const writes = new Map<string, unknown>()
+  const writes = new Map<string, unknown>(swept.writes)
   writes.set(accountKey, accountAfter)
   writes.set(totalKey, totalAfter)
-  writes.set(dictationClaimKey(day, op.claimId), { state: 'live', account, day, seconds })
+  writes.set(dictationClaimKey(day, op.claimId), { state: 'live', account, day, seconds, madeAtMs: nowMs })
   return {
     result: { ok: true, claimId: op.claimId, secondsLeft: leftOf(accountAfter, totalAfter, limits) },
     writes,
@@ -175,13 +228,32 @@ function release(values: ReadonlyMap<string, unknown>, op: Extract<DictationLedg
   return { result: null, writes }
 }
 
+function settle(values: ReadonlyMap<string, unknown>, op: Extract<DictationLedgerOp, { op: 'settleDictation' }>): Applied {
+  const account = requireAccount(op.account)
+  const day = requireDay(op.day)
+  if (typeof op.claimId !== 'string' || op.claimId.length === 0 || op.claimId.includes(':')) {
+    return { result: null, writes: new Map() }
+  }
+  const claimKey = dictationClaimKey(day, op.claimId)
+  const stored = readClaim(values, claimKey)
+  if (stored === null || stored.state !== 'live' || stored.account !== account || stored.day !== day) {
+    return { result: null, writes: new Map() }
+  }
+  // A settled claim stays used: its seconds stay in both counters and it is never swept as stale.
+  const writes = new Map<string, unknown>()
+  writes.set(claimKey, { state: 'settled' })
+  return { result: null, writes }
+}
+
 function left(values: ReadonlyMap<string, unknown>, op: Extract<DictationLedgerOp, { op: 'dictationLeft' }>): Applied {
   const account = requireAccount(op.account)
   const day = requireDay(op.day)
   const limits = readLimits(op.limits)
-  const accountUsed = readUsed(values, dictationAccountKey(day, account))
-  const totalUsed = readUsed(values, dictationTotalKey(day))
-  return { result: leftOf(accountUsed, totalUsed, limits), writes: new Map() }
+  const nowMs = requireNow(op.nowMs)
+  const swept = sweepStaleClaims(values, day, nowMs)
+  const accountUsed = swept.used.get(dictationAccountKey(day, account)) ?? readUsed(values, dictationAccountKey(day, account))
+  const totalUsed = swept.used.get(dictationTotalKey(day)) ?? readUsed(values, dictationTotalKey(day))
+  return { result: leftOf(accountUsed, totalUsed, limits), writes: swept.writes }
 }
 
 function apply(values: ReadonlyMap<string, unknown>, op: DictationLedgerOp): Applied {
@@ -190,6 +262,8 @@ function apply(values: ReadonlyMap<string, unknown>, op: DictationLedgerOp): App
       return claim(values, op)
     case 'releaseDictation':
       return release(values, op)
+    case 'settleDictation':
+      return settle(values, op)
     case 'dictationLeft':
       return left(values, op)
   }
@@ -205,6 +279,8 @@ export const dictationLedgerKeys: DictationLedgerKeys = (op) => {
         dictationAccountKey(op.day, op.account),
         dictationTotalKey(op.day),
       ]
+    case 'settleDictation':
+      return [dictationClaimKey(op.day, typeof op.claimId === 'string' ? op.claimId : '')]
     case 'dictationLeft':
       return [dictationAccountKey(op.day, op.account), dictationTotalKey(op.day)]
   }

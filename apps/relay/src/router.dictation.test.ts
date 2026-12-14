@@ -1,6 +1,7 @@
 // Wiring tests for POST /v1/dictate and the dictation block of GET /v1/me. Fakes only; no network.
 import { describe, expect, it, vi } from 'vitest'
 import type { DictationClaim, DictationLimits } from '@arzi/core/apiDictation'
+import { promptFor } from '@arzi/core/dictationWords'
 import type { UsageRecord } from '@arzi/core/types'
 import type { Env } from './env'
 import type { AllowList, RouterDeps, UsageLedger, VerifyGoogleIdToken } from './signatures'
@@ -31,6 +32,7 @@ function setup(o: { env?: Partial<Record<keyof Env, unknown>>; left?: number; le
   const claimDictation = vi.fn(async (_account: string, _day: string, _seconds: number, _limits: DictationLimits): Promise<DictationClaim> =>
     o.claim ?? { ok: true, claimId: 'claim-1', secondsLeft: 90 })
   const releaseDictation = vi.fn(async (_account: string, _day: string, _claimId: string): Promise<void> => undefined)
+  const settleDictation = vi.fn(async (_account: string, _day: string, _claimId: string): Promise<void> => undefined)
   const dictationLeft = vi.fn(async (_account: string, _day: string, _limits: DictationLimits): Promise<number> => {
     if (o.leftError !== undefined) throw o.leftError
     return o.left ?? 1_234
@@ -38,7 +40,7 @@ function setup(o: { env?: Partial<Record<keyof Env, unknown>>; left?: number; le
   const ledger = {
     getUsage: vi.fn(async (_account: string, month: string) => record(month)),
     claim: vi.fn(), claimIk: vi.fn(), settle: vi.fn(), release: vi.fn(), totalSpend: vi.fn(async () => 0),
-    claimDictation, releaseDictation, dictationLeft,
+    claimDictation, releaseDictation, settleDictation, dictationLeft,
   }
   const verify: VerifyGoogleIdToken = async (token) =>
     token === TOKEN ? { ok: true, identity: { email: EMAIL, sub: SUB } } : { ok: false, reason: 'missing' }
@@ -57,7 +59,7 @@ function setup(o: { env?: Partial<Record<keyof Env, unknown>>; left?: number; le
     if (value === undefined) delete base[key]
     else base[key] = value
   }
-  return { env: base as unknown as Env, deps, ai, ledger, claimDictation, releaseDictation, dictationLeft }
+  return { env: base as unknown as Env, deps, ai, ledger, claimDictation, releaseDictation, settleDictation, dictationLeft }
 }
 
 const request = (method: string, path: string, body?: string): Request =>
@@ -83,11 +85,36 @@ describe('POST /v1/dictate, mounted', () => {
     const [model, input] = s.ai.run.mock.calls[0] as unknown as [string, Record<string, unknown>]
     expect(model).toBe(MODEL)
     expect(input).toMatchObject({ audio: AUDIO, language: 'en' })
-    expect(typeof input.initial_prompt).toBe('string')
+    expect(input.initial_prompt).toBe(promptFor('en'))
     expect(Object.keys(input).sort()).toEqual(['audio', 'initial_prompt', 'language'])
     expect(s.claimDictation).toHaveBeenCalledWith(SUB, '2030-01-15', 2, {
       secondsPerDayPerAccount: 1_800, secondsPerDayTotal: 12_000,
     })
+    expect(s.settleDictation).toHaveBeenCalledWith(SUB, '2030-01-15', 'claim-1')
+  })
+
+  it('uses the core words for the mixed language too', async () => {
+    const s = setup()
+    const res = await handleRequest(request('POST', '/v1/dictate', dictateBody({ language: 'mix' })), s.env, s.deps)
+    expect(res.status).toBe(200)
+    const [, input] = s.ai.run.mock.calls[0] as unknown as [string, Record<string, unknown>]
+    expect(input.initial_prompt).toBe(promptFor('mix'))
+  })
+
+  it('accepts a config with an extra harmless key, as the core parser does', async () => {
+    const s = setup({ env: { DICTATION_CONFIG_JSON: JSON.stringify({ ...DICTATION_CONFIG, extra: 'harmless' }) } })
+    const res = await handleRequest(request('POST', '/v1/dictate', dictateBody()), s.env, s.deps)
+    expect(res.status).toBe(200)
+  })
+
+  it('turns dictation off when maxChunkMs is above the core limit', async () => {
+    const s = setup({ env: { DICTATION_CONFIG_JSON: JSON.stringify({ ...DICTATION_CONFIG, maxChunkMs: 3_600_000 }) } })
+    const res = await handleRequest(request('POST', '/v1/dictate', dictateBody()), s.env, s.deps)
+    expect(res.status).toBe(503)
+    expect(await errorCode(res)).toBe('not_configured')
+    const me = await handleRequest(request('GET', '/v1/me'), s.env, s.deps)
+    expect(me.status).toBe(200)
+    expect(await me.json()).toMatchObject({ dictation: { enabled: false, secondsLeftToday: 0 } })
   })
 
   it('sends mixed language as hi', async () => {
@@ -166,10 +193,13 @@ describe('GET /v1/me: the dictation block', () => {
     expect(s.dictationLeft).not.toHaveBeenCalled()
   })
 
-  it('answers 503 upstream_unavailable when the dictation ledger read rejects', async () => {
+  it('still answers /v1/me as usual with dictation enabled false when the ledger read rejects', async () => {
     const s = setup({ leftError: new Error('down') })
     const res = await handleRequest(request('GET', '/v1/me'), s.env, s.deps)
-    expect(res.status).toBe(503)
-    expect(await errorCode(res)).toBe('upstream_unavailable')
+    expect(res.status).toBe(200)
+    const body = (await res.json()) as Record<string, unknown>
+    expect(body).toMatchObject({ dictation: { enabled: false, secondsLeftToday: 0 } })
+    expect(body.email).toBe(EMAIL)
+    expect(body.usage).toBeDefined()
   })
 })

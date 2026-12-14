@@ -1,12 +1,13 @@
 // Dictation ledger: the pure step and the real Durable Object. Made-up accounts, days and seconds only.
 import { describe, expect, it } from 'vitest'
-import type { DictationClaim, DictationLedger, DictationLimits } from '@arzi/core/apiDictation'
+import type { DictationClaim, DictationLimits } from '@arzi/core/apiDictation'
 import {
   applyDictationLedgerOp,
   dictationLedgerKeys,
   staleDictationKeys,
   type DictationLedgerOp,
   type DictationLedgerResults,
+  type DictationLedgerWithSettle,
 } from './ledgerDictation'
 import { LEDGER_OBJECT_NAME, UsageLedgerDO, createDictationLedger } from './ledgerDo'
 import { ledgerKeys } from './ledger'
@@ -31,22 +32,30 @@ const okClaim = (result: DictationClaim): Extract<DictationClaim, { ok: true }> 
 function pureStore() {
   const data = new Map<string, unknown>()
   let n = 0
+  let nowMs = 1_000_000
   const run = <O extends DictationLedgerOp>(op: O): DictationLedgerResults[O['op']] => {
     const values = new Map<string, unknown>()
     for (const key of dictationLedgerKeys(op)) if (data.has(key)) values.set(key, data.get(key))
+    if (op.op === 'claimDictation' || op.op === 'dictationLeft') {
+      const prefix = `dictation:${op.day}:claim:`
+      for (const [key, value] of data) if (key.startsWith(prefix)) values.set(key, value)
+    }
     const { result, writes } = applyDictationLedgerOp(values, op)
     for (const [key, value] of writes) if (value !== null) data.set(key, value)
     return result
   }
   const claim = (account: string, day: string, seconds: number, l: DictationLimits, claimId = `c${++n}`):
-    DictationClaim => run({ op: 'claimDictation', account, day, seconds, limits: l, claimId })
+    DictationClaim => run({ op: 'claimDictation', account, day, seconds, limits: l, claimId, nowMs })
   const release = (account: string, day: string, claimId: string): void => {
     run({ op: 'releaseDictation', account, day, claimId })
   }
+  const settle = (account: string, day: string, claimId: string): void => {
+    run({ op: 'settleDictation', account, day, claimId })
+  }
   const left = (account: string, day: string, l: DictationLimits): number =>
-    run({ op: 'dictationLeft', account, day, limits: l })
+    run({ op: 'dictationLeft', account, day, limits: l, nowMs })
   const snapshot = (): string => JSON.stringify([...data].sort(([x], [y]) => (x < y ? -1 : 1)))
-  return { data, run, claim, release, left, snapshot }
+  return { data, run, claim, release, settle, left, snapshot, setNow: (value: number) => { nowMs = value }, now: () => nowMs }
 }
 
 describe('the pure dictation ledger', () => {
@@ -158,6 +167,55 @@ describe('the pure dictation ledger', () => {
     expect(s.left(A, DAY, l)).toBe(10)
   })
 
+  it('a claim older than 120 seconds that was not settled counts as given back', () => {
+    const s = pureStore()
+    const l = limits(10, 10)
+    s.setNow(1_000_000)
+    okClaim(s.claim(A, DAY, 4, l))
+    expect(s.left(A, DAY, l)).toBe(6)
+    s.setNow(1_000_000 + 120_000)
+    expect(s.left(A, DAY, l)).toBe(6)
+    s.setNow(1_000_000 + 120_001)
+    expect(s.left(A, DAY, l)).toBe(10)
+    expect(okClaim(s.claim(A, DAY, 10, l)).secondsLeft).toBe(0)
+  })
+
+  it('a stale claim is given back before the next claim is judged', () => {
+    const s = pureStore()
+    const l = limits(10, 10)
+    s.setNow(1_000_000)
+    okClaim(s.claim(A, DAY, 10, l))
+    expect(s.claim(A, DAY, 1, l)).toEqual({ ok: false, secondsLeft: 0 })
+    s.setNow(1_000_000 + 120_001)
+    expect(okClaim(s.claim(A, DAY, 10, l)).secondsLeft).toBe(0)
+  })
+
+  it('a settled claim stays used past 120 seconds and a release cannot give it back', () => {
+    const s = pureStore()
+    const l = limits(10, 10)
+    s.setNow(1_000_000)
+    const r = okClaim(s.claim(A, DAY, 4, l))
+    s.settle(A, DAY, r.claimId)
+    expect(s.left(A, DAY, l)).toBe(6)
+    s.setNow(1_000_000 + 500_000)
+    expect(s.left(A, DAY, l)).toBe(6)
+    s.release(A, DAY, r.claimId)
+    expect(s.left(A, DAY, l)).toBe(6)
+    expect(s.claim(A, DAY, 7, l)).toEqual({ ok: false, secondsLeft: 6 })
+  })
+
+  it('settling an unknown claim or another account changes nothing', () => {
+    const s = pureStore()
+    const l = limits(10, 10)
+    const r = okClaim(s.claim(A, DAY, 4, l))
+    const before = s.snapshot()
+    s.settle(A, DAY, 'no-such-claim')
+    s.settle(B, DAY, r.claimId)
+    s.settle(A, NEXT, r.claimId)
+    expect(s.snapshot()).toBe(before)
+    expect(s.left(A, DAY, l)).toBe(6)
+  })
+
   it('removes day keys older than three days, keeps three days back, and never touches a money key', () => {
     const keys = [
       'dictation:2026-12-11:total',
@@ -178,9 +236,10 @@ describe('the pure dictation ledger', () => {
 
   it('every key of every dictation op starts with dictation: and no money key does', () => {
     const ops: DictationLedgerOp[] = [
-      { op: 'claimDictation', account: A, day: DAY, seconds: 1, limits: limits(10, 10), claimId: 'c1' },
+      { op: 'claimDictation', account: A, day: DAY, seconds: 1, limits: limits(10, 10), claimId: 'c1', nowMs: 1_000_000 },
       { op: 'releaseDictation', account: A, day: DAY, claimId: 'c1' },
-      { op: 'dictationLeft', account: A, day: DAY, limits: limits(10, 10) },
+      { op: 'settleDictation', account: A, day: DAY, claimId: 'c1' },
+      { op: 'dictationLeft', account: A, day: DAY, limits: limits(10, 10), nowMs: 1_000_000 },
     ]
     for (const op of ops) {
       const keys = dictationLedgerKeys(op)
@@ -298,7 +357,7 @@ function object() {
       },
     }),
   }
-  const ledger: DictationLedger = createDictationLedger(ns as unknown as DurableObjectNamespace)
+  const ledger: DictationLedgerWithSettle = createDictationLedger(ns as unknown as DurableObjectNamespace)
   const snapshot = (): string => JSON.stringify([...data].sort(([x], [y]) => (x < y ? -1 : 1)))
   const resetAccess = (): void => {
     access.gets.length = 0
@@ -461,6 +520,29 @@ describe('createDictationLedger over UsageLedgerDO', () => {
     expect(await second.dictationLeft(A, DAY, l)).toBe(6)
     await second.releaseDictation(A, DAY, claim.claimId)
     expect(await make().dictationLeft(A, DAY, l)).toBe(10)
+  })
+
+  it('settles a claim so it stays used even after a release attempt', async () => {
+    const o = object()
+    const l = limits(10, 10)
+    const claim = await o.ledger.claimDictation(A, DAY, 6, l)
+    if (!claim.ok) throw new Error('expected claim')
+    await o.ledger.settleDictation(A, DAY, claim.claimId)
+    expect(await o.ledger.dictationLeft(A, DAY, l)).toBe(4)
+    await o.ledger.releaseDictation(A, DAY, claim.claimId)
+    expect(await o.ledger.dictationLeft(A, DAY, l)).toBe(4)
+  })
+
+  it('gives a stale live claim back on the next read and marks it released', async () => {
+    const o = object()
+    const l = limits(10, 10)
+    const claim = await o.ledger.claimDictation(A, DAY, 6, l)
+    if (!claim.ok) throw new Error('expected claim')
+    const key = `dictation:${DAY}:claim:${claim.claimId}`
+    const record = JSON.parse(o.data.get(key) ?? '{}') as Record<string, unknown>
+    o.data.set(key, JSON.stringify({ ...record, madeAtMs: Date.now() - 120_001 }))
+    expect(await o.ledger.dictationLeft(A, DAY, l)).toBe(10)
+    expect((JSON.parse(o.data.get(key) ?? '{}') as { state?: string }).state).toBe('released')
   })
 
   it('bad seconds reject with RangeError through the object and change nothing', async () => {
