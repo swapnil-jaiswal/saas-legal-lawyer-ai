@@ -269,11 +269,11 @@ const runChecksRun = async (input: RunChecksInput, deps: RunChecksDeps): Promise
       const liveMatter = deps.liveMatter?.() ?? input.matter;
       const liveMap = deps.liveMatter === undefined ? map : deps.core.buildMaskMapFromParties(liveMatter.parties);
       const guarded = supportHeldTicket(proposition, passage, liveMap, liveMatter.parties);
-      if (JSON.stringify(liveMatter.parties) !== JSON.stringify(input.matter.parties) && guarded === null) {
+      if (JSON.stringify(liveMatter.parties) !== JSON.stringify(input.matter.parties)) {
         // The register changed while this check waited, here or on another device. What would go out now is not what the
         // advocate saw at the press, so nothing is sent, not even masked the new way: they press once more.
         supportOutcome = 'not_run';
-        supportReason = CHANGED_SUPPORT_REASON;
+        supportReason = guarded === null ? CHANGED_SUPPORT_REASON : HELD_SUPPORT_REASON;
       } else if (guarded !== null && input.tickets?.[marker.key] !== guarded.ticket) {
         supportOutcome = 'not_run';
         supportReason = HELD_SUPPORT_REASON;

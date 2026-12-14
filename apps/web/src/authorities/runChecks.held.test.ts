@@ -108,6 +108,19 @@ describe('runChecks: the last look on the claim and the passage before the model
     }
   });
 
+  it('sends nothing, ticked or not, when a party was taken off the register while the check waited', async () => {
+    const m = matter(CLAIM, PASSAGE);
+    const proposition = propositionFor(CLAIM, CLAIM.indexOf('{{cite:a1#p1}}'));
+    const tickets = { 'g1:a1#p1:0': heldTicket(held, [proposition, PASSAGE]) };
+    for (const parties of [[], m.parties.slice(1), [...m.parties, { ...m.parties[0]!, id: 'p-new', name: 'Tavrin Zentapur', order: 9 }]]) {
+      const s = setup();
+      const deps = { ...s.deps, liveMatter: () => ({ ...m, parties }) } as Parameters<typeof runChecks>[1];
+      const [row] = await runChecks({ matterId: MATTER_ID, matter: m, support: true, tickets } as Parameters<typeof runChecks>[0], deps);
+      expect(s.call).not.toHaveBeenCalled();
+      expect(row?.supportOutcome).toBe('not_run');
+    }
+  });
+
   it('holds a claim that shows a surname even when the passage is clean', async () => {
     const clean = 'The notice was served on the third day.';
     const doc = `An introductory paragraph.\n\n${clean}\n\nA closing paragraph.`;
