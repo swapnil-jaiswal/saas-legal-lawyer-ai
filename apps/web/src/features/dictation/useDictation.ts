@@ -152,13 +152,28 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
       segment.error = result.error;
       if (aliveRef.current) setError((current) => result.error === 'paused' ? 'paused' : (current ?? result.error));
       publishSegments();
-      if (result.error === 'paused') {
-        forcedPausedRef.current = true;
+      if (result.error === 'paused' || result.error === 'signed_out' || result.error === 'not_configured') {
         clearTimer();
         const recorder = recorderRef.current;
         recorderRef.current = null;
         if (recorder !== null) void recorder.stop().catch(() => undefined);
-        setPhaseSafe('paused');
+        if (result.error === 'paused') {
+          forcedPausedRef.current = true;
+          setPhaseSafe('paused');
+        } else {
+          // Sign-in or configuration is gone: stop sending what is still queued and let the microphone go.
+          generationRef.current += 1;
+          for (const pending of segmentsRef.current) {
+            if (pending !== segment && pending.state === 'sending' && !pending.removed) {
+              pending.removed = true;
+              if (pending.piece !== null) pending.piece.bytes.fill(0);
+              pending.piece = null;
+            }
+          }
+          publishSegments();
+          if (aliveRef.current) setError(result.error);
+          setPhaseSafe('error');
+        }
       }
     },
     [clearTimer, deps.client, publishSegments, setPhaseSafe, updateSeconds],

@@ -9,7 +9,7 @@ export const dictationWords: UiCatalogue = {
   'dictation.button.recording': { en: 'Recording', hi: 'रिकॉर्ड हो रहा है' },
   'dictation.language.label': { en: 'Language', hi: 'भाषा' },
   'dictation.language.en': { en: 'English', hi: 'अंग्रेज़ी' },
-  'dictation.language.hi': { en: 'Hindi (beta)', hi: 'हिंदी (beta)' },
+  'dictation.language.hi': { en: 'Hindi (beta)', hi: 'हिंदी (बीटा)' },
   'dictation.language.mix': { en: 'Mixed', hi: 'मिली-जुली' },
 
   // The first-use notice, shown before the microphone is asked for.

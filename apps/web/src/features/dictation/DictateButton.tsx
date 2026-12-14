@@ -84,8 +84,15 @@ const applyDictText = (previous: string, next: string, current: string): string 
   while (suffix < maxSuffix && previous[previous.length - 1 - suffix] === next[next.length - 1 - suffix]) suffix += 1
   const inserted = next.slice(prefix, next.length - suffix)
   if (inserted === '') return current
-  const at = current.startsWith(previous.slice(0, prefix)) ? prefix : Math.min(prefix, current.length)
-  return current.slice(0, at) + inserted + current.slice(at)
+  // Find the unchanged context around the new part in the edited text; if it has been rewritten, put the new part at the end.
+  const before = previous.slice(0, prefix)
+  const after = suffix > 0 ? previous.slice(previous.length - suffix) : ''
+  const found = current.indexOf(before)
+  if (found >= 0 && current.indexOf(after, found + before.length) >= 0) {
+    const at = found + before.length
+    return current.slice(0, at) + inserted + current.slice(at)
+  }
+  return current + inserted
 }
 
 export const DictateButton: FC<DictateButtonProps> = ({
@@ -98,6 +105,7 @@ export const DictateButton: FC<DictateButtonProps> = ({
 }) => {
   const t = useT()
   const radioName = `${useId()}-lang`
+  const noticeTitleId = `${radioName}-notice`
   const [acknowledged, setAcknowledged] = useState<boolean>(() => readLocal(DICTATION_NOTICE_KEY) === 'seen')
   const [showNotice, setShowNotice] = useState(false)
   const [selected, setSelected] = useState<DictationLanguage>(() => initialLanguage(language))
@@ -105,6 +113,8 @@ export const DictateButton: FC<DictateButtonProps> = ({
   const [elapsed, setElapsed] = useState(0)
   const startErrorRef = useRef<RecorderStartFailure | null>(null)
   const syncedTextRef = useRef('')
+  const buttonRef = useRef<HTMLButtonElement | null>(null)
+  const noticeTitleRef = useRef<HTMLParagraphElement | null>(null)
 
   const client = useMemo(
     () => createDictationClient({ baseUrl: relayBaseUrl, getIdToken, language: selected, fetchImpl }),
@@ -178,6 +188,20 @@ export const DictateButton: FC<DictateButtonProps> = ({
     }
   }, [recording])
 
+  // Dictation turned off under the mounted button (sign-out, account change): stop the microphone and let the text go.
+  const discardDict = dict.discard
+  useEffect(() => {
+    if (status.enabled) return
+    setEdited('')
+    syncedTextRef.current = ''
+    discardDict()
+  }, [status.enabled, discardDict])
+
+  // The notice takes the focus to its heading when it opens.
+  useEffect(() => {
+    if (showNotice) noticeTitleRef.current?.focus()
+  }, [showNotice])
+
   if (!status.enabled) return null
 
   const beginRecording = (): void => {
@@ -240,14 +264,13 @@ export const DictateButton: FC<DictateButtonProps> = ({
     dict.text !== '' ||
     dict.failedCount > 0 ||
     dict.state === 'recording' ||
-    dict.state === 'finishing' ||
-    dict.state === 'error' ||
-    dict.state === 'paused'
+    dict.state === 'finishing'
 
   return (
     <div className="dictate">
       <div className="dictate__row">
         <button
+          ref={buttonRef}
           type="button"
           className="dictate__button"
           aria-pressed={recording}
@@ -300,8 +323,10 @@ export const DictateButton: FC<DictateButtonProps> = ({
       </fieldset>
 
       {showNotice ? (
-        <div className="dictate__notice" role="region" aria-label={t('dictation.notice.title')}>
-          <p className="dictate__notice-title">{t('dictation.notice.title')}</p>
+        <div className="dictate__notice" role="group" aria-labelledby={noticeTitleId}>
+          <p id={noticeTitleId} ref={noticeTitleRef} tabIndex={-1} className="dictate__notice-title">
+            {t('dictation.notice.title')}
+          </p>
           <p className="dictate__note">{t('dictation.notice.text')}</p>
           <div className="dictate__notice-actions">
             <button type="button" className="btn-primary" onClick={continueAfterNotice}>
@@ -311,6 +336,7 @@ export const DictateButton: FC<DictateButtonProps> = ({
               type="button"
               onClick={() => {
                 setShowNotice(false)
+                buttonRef.current?.focus()
               }}
             >
               {t('dictation.notice.cancel')}

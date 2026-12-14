@@ -117,7 +117,7 @@ describe('DictateButton', () => {
 
     const second = render(<DictateButton {...props} />)
     await startRecording()
-    expect(screen.queryByRole('region', { name: 'Before you start' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'Before you start' })).not.toBeInTheDocument()
     expect(host.startCalls).toBe(2)
     second.unmount()
   })
@@ -304,6 +304,92 @@ describe('DictateButton', () => {
     expect(props.onInsert).not.toHaveBeenCalled()
   })
 
+  it('puts a retried middle part after text typed at the front of the preview', async () => {
+    window.localStorage.setItem(DICTATION_NOTICE_KEY, 'seen')
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(okAnswer('good part', 290))
+      .mockResolvedValueOnce(refusal(500, 'internal'))
+      .mockResolvedValueOnce(refusal(500, 'internal'))
+      .mockResolvedValueOnce(okAnswer('last part', 280))
+      .mockResolvedValueOnce(okAnswer('middle part', 275))
+    const props = makeProps(fetchImpl)
+    render(<DictateButton {...props} />)
+    await startRecording()
+    await emitPiece()
+    await screen.findByDisplayValue('good part')
+    await emitPiece()
+    expect(await screen.findByText('One part could not be transcribed')).toBeInTheDocument()
+    await emitPiece()
+    await screen.findByDisplayValue('good part last part')
+    await stopRecording()
+
+    fireEvent.change(screen.getByLabelText('Text to check'), { target: { value: 'NOTE good part last part' } })
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+      await flush()
+    })
+    await waitFor(() =>
+      expect(screen.getByLabelText('Text to check')).toHaveValue('NOTE good part middle part last part'),
+    )
+  })
+
+  it('stops the recording when dictation is turned off under the mounted button', async () => {
+    window.localStorage.setItem(DICTATION_NOTICE_KEY, 'seen')
+    const props = makeProps()
+    const view = render(<DictateButton {...props} />)
+    await startRecording()
+    await emitPiece()
+    await screen.findByDisplayValue('first part')
+
+    await act(async () => {
+      view.rerender(<DictateButton {...props} status={{ enabled: false, secondsLeftToday: 0 }} />)
+      await flush()
+    })
+    expect(view.container.firstChild).toBeNull()
+    expect(host.stopCalls).toBe(1)
+
+    await act(async () => {
+      view.rerender(<DictateButton {...props} />)
+      await flush()
+    })
+    expect(screen.queryByLabelText('Text to check')).not.toBeInTheDocument()
+  })
+
+  it('puts the notice in a labelled group, moves focus to its heading and back to Dictate on Cancel', async () => {
+    const props = makeProps()
+    render(<DictateButton {...props} />)
+    const dictate = screen.getByRole('button', { name: 'Dictate' })
+    await act(async () => {
+      dictate.focus()
+      fireEvent.click(dictate)
+      await flush()
+    })
+    const notice = screen.getByRole('group', { name: 'Before you start' })
+    expect(notice).toBeInTheDocument()
+    const title = screen.getByText('Before you start')
+    expect(document.activeElement).toBe(title)
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+      await flush()
+    })
+    expect(screen.queryByRole('group', { name: 'Before you start' })).not.toBeInTheDocument()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Dictate' }))
+  })
+
+  it('shows no empty preview after a refused microphone', async () => {
+    window.localStorage.setItem(DICTATION_NOTICE_KEY, 'seen')
+    host.startImpl = () => Promise.reject(new RecorderStartError('mic_denied', 'no'))
+    render(<DictateButton {...makeProps()} />)
+    await startRecording()
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The microphone is not allowed. Allow it for this page and try again.',
+    )
+    expect(screen.queryByLabelText('Text to check')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Discard' })).not.toBeInTheDocument()
+  })
+
   it('discards the preview without inserting anything', async () => {
     window.localStorage.setItem(DICTATION_NOTICE_KEY, 'seen')
     const props = makeProps()
@@ -412,7 +498,7 @@ describe('DictateButton', () => {
       </UiLangProvider>,
     )
     expect(screen.getByRole('button', { name: 'बोलकर लिखें' })).toBeInTheDocument()
-    expect(screen.getByRole('radio', { name: 'हिंदी (beta)' })).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: 'हिंदी (बीटा)' })).toBeInTheDocument()
     expect(screen.getByRole('radio', { name: 'मिली-जुली' })).toBeInTheDocument()
   })
 })

@@ -249,6 +249,40 @@ describe('useDictation', () => {
     expect(send).toHaveBeenCalledTimes(1);
   });
 
+  it('stops the microphone and keeps the error when the relay says signed out or not configured', async () => {
+    for (const kind of ['signed_out', 'not_configured'] as const) {
+      const send = vi.fn(async (): Promise<DictationPieceResult> => ({ ok: false, error: kind }));
+      const host = makeRecorderHost();
+      const timers = makeTimers();
+      const deps: UseDictationDeps = {
+        createRecorder: host.createRecorder,
+        client: { send, sendAll: vi.fn(async () => []) },
+        secondsLeftToday: 40,
+        timers: timers.timers,
+      };
+      const { result, unmount } = renderHook(() => useDictation(deps));
+      await act(async () => {
+        await result.current.start();
+      });
+      await act(async () => {
+        host.emit(piece(1));
+        host.emit(piece(2));
+        await flush();
+      });
+      expect(result.current.state).toBe('error');
+      expect(result.current.error).toBe(kind);
+      expect(host.stop).toHaveBeenCalledTimes(1);
+      expect(timers.hasTimer()).toBe(false);
+      expect(send).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        host.emit(piece(3));
+        await flush();
+      });
+      expect(send).toHaveBeenCalledTimes(1);
+      unmount();
+    }
+  });
+
   it('counts seconds left, and stops and pauses when the allowance reaches zero', async () => {
     const { host, hook, timers } = setup(async (audio) => ok(`part${audio.bytes[0]}`, 2), 2);
     await act(async () => {
