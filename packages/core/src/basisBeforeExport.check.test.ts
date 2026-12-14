@@ -396,10 +396,21 @@ describe('9 every document type: what a printed sworn text reads, and what its c
     let stay = base()
     stay = draft(stay, 'stay_application', [para('s-1', 'records')])
     stay = draft(stay, 'stay_affidavit', [para('sa-1', 'records')])
-    stay = draft(stay, 'facts', [para('f-1', null)])
     stay = draft(stay, 'verification', [para('v-1', null, 'I verify.')])
+    stay = draft(stay, 'affidavit', [para('a-1', null, 'I swear.')])
     expect(itemOf(gateOf(stay, 'stay'))?.status).toBe('pass')
     expectAllowed(stay, 'stay')
+  })
+  it('the stay affidavit swears to the Facts of its petition, so those need a basis in the stay file too', () => {
+    let stay = base()
+    stay = draft(stay, 'stay_application', [para('s-1', 'records')])
+    stay = draft(stay, 'stay_affidavit', [para('sa-1', 'records')])
+    expectAllowed(draft(stay, 'facts', [para('f-1', 'records'), para('f-2', null, ' ')]), 'stay')
+    expectAllowed(draft(draft(stay, 'facts', [para('f-1', 'records')]), 'grounds', [para('g-1', null)]), 'stay')
+    const open = draft(stay, 'facts', [para('f-1', null)])
+    expect(sectionAsksBasis('petition', 'facts')).toBe(true)
+    expect(itemOf(gateOf(open, 'stay'))?.detail).toEqual(['Facts'])
+    expectBlocked(open, 'stay')
   })
   it('a Hindi application whose application paragraph has no basis blocks the download', () => {
     const m: MatterBodyV1 = { ...base(), draftLanguage: 'hi' }

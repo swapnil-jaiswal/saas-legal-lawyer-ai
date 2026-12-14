@@ -17,6 +17,7 @@ import { definitionFor, printedSwornTexts, printsListOfDates, requiredSectionsFo
 import { DETAIL_LABELS, PRINTED_ROLES, asRead, holdsPlaceholder, holdsWrittenDate, printedTexts, readings,
   unconfirmedChronology } from './printedTexts';
 import type { PrintedText } from './printedTexts';
+import type { DocSectionDef } from './doctype';
 import { isIsoDate } from './drafts';
 import { realParties } from './hiddenWords';
 
@@ -41,11 +42,19 @@ function swornWithoutBasis(m: MatterBodyV1, document: DocumentId): string[] {
   if (printed.length === 0) return [];
   const own = new Set<SectionId>(printed.map((section) => section.key));
   const context = new Set<SectionId>(printed.flatMap((section) => [...section.contextFrom]));
-  return definition.sections
+  const missing = (id: DocumentId, sections: readonly DocSectionDef[]): string[] => sections
     .filter((section) => (own.has(section.key) || context.has(section.key))
-      && sectionAsksBasis(document, section.key)
+      && sectionAsksBasis(id, section.key)
       && (revisionInForce(m.sections[section.key])?.paragraphs.some(lacksBasis) ?? false))
     .map((section) => section.title);
+  // The stay affidavit swears to the Facts of its petition. That section belongs to the parent document, whose card
+  // asks for the basis, so it is read from there.
+  const held = new Set<SectionId>(definition.sections.map((section) => section.key));
+  const parent = definition.parent === null ? null : definitionFor(definition.parent);
+  return [
+    ...(parent === null ? [] : missing(parent.id, parent.sections.filter((section) => context.has(section.key) && !held.has(section.key)))),
+    ...missing(document, definition.sections),
+  ];
 }
 
 // Every draft whose pointer names no stored revision, whichever document it belongs to: the screen, the checks and
