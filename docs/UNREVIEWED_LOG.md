@@ -40,5 +40,6 @@ Pull request 22 (version 1.5.1) was reviewed by all three. The last commit only 
 
 The third reviewer reached its usage limit on the evening of 2026-12-14 and the review tool answered with a smaller model without saying so. These changes were merged without a review of the third reviewer and wait for one after 2026-12-19:
 
-- Pull request 29 (version 1.6.0), the last 17 commits, 085aece..230eaa3. The second reviewer approved the final state.
+- Pull request 27, its last commit, 3f66438. The limit was reached in the middle of that review.
+- Pull request 29 (version 1.6.0), 8b99e3e..792f059. The third reviewer saw an earlier state of c55abcf and none of the four commits after it. The second reviewer approved the final state.
 - Pull request of version 1.6.1: the output schema of the reading tasks no longer holds a number limit.
