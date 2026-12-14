@@ -107,7 +107,7 @@ describe('SectionCard', () => {
       paragraphs: [{ id: 'f1', text: 'One.', factIds: ['x'], basis: null }, { id: 'f2', text: 'Two.', factIds: ['x'], basis: null }] }] };
     const p = setup({ catalogue: [spec('facts', 'Facts'), ...catalogue], sections: { facts, affidavit } });
     expect(card('Facts').getAllByRole('combobox', { name: 'Basis' })).toHaveLength(2);
-    expect(card('Facts').getByText(/The verification is sworn on these paragraphs/)).toBeInTheDocument();
+    expect(card('Facts').getByText(/Sworn on these paragraphs: Affidavit and Verification/)).toBeInTheDocument();
     await userEvent.selectOptions(card('Facts').getByRole('combobox', { name: /every paragraph that has no basis/ }), 'Records');
     expect(p.onSetBasis).toHaveBeenCalledWith('facts', null, 'records');
   });
@@ -175,7 +175,7 @@ describe('SectionCard: the one next step', () => {
     setup({ catalogue: [spec('facts', 'Facts'), ...catalogue], sections: { facts, affidavit } });
     const region = card('Facts');
     const list = region.getByRole('list');
-    const hint = region.getByText(/The verification is sworn on these paragraphs/);
+    const hint = region.getByText(/Sworn on these paragraphs: Affidavit and Verification/);
     const setAll = region.getByRole('combobox', { name: /every paragraph that has no basis/ });
     // A node that comes before the list has the list among the nodes that follow it.
     expect(hint.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

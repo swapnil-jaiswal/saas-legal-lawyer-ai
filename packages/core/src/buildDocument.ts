@@ -9,7 +9,7 @@ import type { CourtTemplateV1, EmphasisUse, IndexColumnKey, TableColumnSpec } fr
 import type { ChronologyEntry, DocumentId, MatterBodyV1, SectionId, SectionRevision } from './matter';
 import type { CitationConfirmation } from './citations';
 import type { CitationRender, IndexPlan, IndexRow, StandardPartId } from './export';
-import type { DocTypeDefinition, ResolvedSlot } from './doctype';
+import type { DocSectionDef, DocTypeDefinition, ResolvedSlot, SectionKey } from './doctype';
 import { revisionInForce } from './sections';
 import { CHRONOLOGY_COLUMN_FIELD, printedChronology, unconfirmedChronology } from './printedTexts';
 import { earlierPetitionRefsPrinted, earlierPetitionStatement } from './filingChoices';
@@ -35,13 +35,47 @@ export const definitionFor = (document: DocumentId): DocTypeDefinition | null =>
 export const sectionRequiresFacts = (document: DocumentId, sectionId: string): boolean =>
   definitionFor(document)?.sections.find((section) => section.key === sectionId)?.requiresFacts === true;
 
-// True when the advocate is asked for the basis of each paragraph of a section: the section is sworn, or the
-// verification of the document type reads it and so swears to it. Read from the document type, the way the download
-// gate reads it, so no section can stop a download without a place to state its basis.
+// The legal grounds and the prayer are argument, not fact. They ask for no basis and never stop a download until the
+// lawyer decides otherwise. Every other section a printed sworn text reads, and every sworn section itself, asks.
+export const BASIS_EXEMPT_SECTIONS: readonly SectionId[] = ['grounds', 'prayer'];
+
+// True when the advocate is asked for the basis of each paragraph of a section: the section is sworn, or a sworn model
+// section of the document type (its verification or any affidavit) names it in contextFrom and so swears to it. Read
+// from the document type, the way the download gate reads it, so no section can stop a download without a place to
+// state its basis. The grounds and the prayer are the one written exception (BASIS_EXEMPT_SECTIONS).
 export const sectionAsksBasis = (document: DocumentId, sectionId: string): boolean => {
-  const sections = definitionFor(document)?.sections ?? [];
-  const context: readonly string[] = sections.find((section) => section.key === 'verification')?.contextFrom ?? [];
-  return context.includes(sectionId) || sections.some((section) => section.key === sectionId && section.sworn);
+  if ((BASIS_EXEMPT_SECTIONS as readonly string[]).includes(sectionId)) return false;
+  const definition = definitionFor(document);
+  const section = definition?.sections.find((one) => one.key === sectionId);
+  if (definition === undefined || definition === null || section === undefined) return false;
+  if (section.sworn) return true;
+  return definition.sections.some((one) => one.source === 'model' && one.sworn && one.contextFrom.includes(sectionId));
+};
+
+// The sworn texts of this document type that read a section on oath, by title: the section itself when it is sworn,
+// else the sworn model sections that name it in contextFrom. The card names them in its hint.
+export const swornTextsReading = (document: DocumentId, sectionId: string): string[] => {
+  const definition = definitionFor(document);
+  const section = definition?.sections.find((one) => one.key === sectionId);
+  if (definition === undefined || definition === null || section === undefined) return [];
+  if (section.sworn) return [section.title];
+  return definition.sections
+    .filter((one) => one.source === 'model' && one.sworn && one.contextFrom.includes(sectionId))
+    .map((one) => one.title);
+};
+
+// The sworn texts this file prints: every sworn model section placed in the layout (an affidavit as a model section,
+// a verification through its part) whose revision in force has a paragraph with text. Only a printed sworn text
+// swears to anything: one with no text prints nothing and asks no basis.
+export const printedSwornTexts = (m: MatterBodyV1, document: DocumentId): DocSectionDef[] => {
+  const definition = definitionFor(document);
+  if (definition === null) return [];
+  const slots = resolveSlots(definition);
+  const prints = (key: SectionKey): boolean => slots.some((slot) =>
+    (slot.kind === 'model' && slot.section === key)
+    || (slot.kind === 'part' && slot.part === 'verification_block' && slot.sectionId === key));
+  return definition.sections.filter((section) => section.source === 'model' && section.sworn
+    && prints(section.key) && sectionHasText(m, section.key));
 };
 
 // True when this file prints the index page: the filing order of the document type holds the index part, and the

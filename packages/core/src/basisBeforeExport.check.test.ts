@@ -83,12 +83,17 @@ const gateOf = (m: MatterBodyV1, documentId: DocumentId = 'petition'): ExportGat
 const itemOf = (g: ExportGate) => g.items.find((i) => i.id === 'sworn_basis')
 const printsVerification = (m: MatterBodyV1, documentId: DocumentId = 'petition'): boolean =>
   printedTexts(m, documentId, template).some((t) => t.sectionId === 'verification')
+const printedSworn = (m: MatterBodyV1, documentId: DocumentId = 'petition'): boolean => {
+  const definition = ALL_DEFINITIONS.find((d) => d.id === documentId)
+  return printedTexts(m, documentId, template).some((t) =>
+    definition?.sections.some((s) => s.key === t.sectionId && s.sworn) ?? false)
+}
 const factsMissing = (m: MatterBodyV1): number =>
   (revisionInForce(m.sections.facts)?.paragraphs ?? []).filter((p) => p.basis === null || p.basis === undefined || (p.basis as string) === '').length
 
 // The right behaviour: the sworn_basis item blocks and the download is off.
 const expectBlocked = (m: MatterBodyV1, documentId: DocumentId = 'petition'): void => {
-  expect(printsVerification(m, documentId), 'the verification prints').toBe(true)
+  expect(printedSworn(m, documentId), 'a sworn text prints').toBe(true)
   const g = gateOf(m, documentId)
   expect(itemOf(g)?.status, 'sworn_basis').toBe('block')
   expect(g.canExport).toBe(false)
@@ -109,11 +114,45 @@ describe('baseline', () => {
     const m = draft(petition(), 'verification', [para('v-2', null, 'I verify the above.')])
     expectBlocked(m)
   })
-  it('a petition that prints no verification is not blocked by a Facts paragraph with no basis', () => {
+  it('a petition with no verification still blocks when its printed affidavit reads a Facts paragraph with no basis', () => {
     let m = base()
     m = draft(m, 'facts', [para('f-1', null)])
     m = draft(m, 'affidavit', [para('a-1', 'records')])
-    expect(printsVerification(m)).toBe(false)
+    expect(printedTexts(m, 'petition', template).some((t) => t.sectionId === 'verification')).toBe(false)
+    expect(itemOf(gateOf(m))?.detail).toEqual(['Facts'])
+    expectBlocked(m)
+  })
+  it('a petition that prints no sworn text at all is not blocked by a Facts paragraph with no basis', () => {
+    let m = base()
+    m = draft(m, 'facts', [para('f-1', null)])
+    expect(printedSworn(m)).toBe(false)
+    expectAllowed(m)
+  })
+  it('a blank paragraph asks for no basis, though a real one beside it does', () => {
+    let m = base()
+    m = draft(m, 'facts', [para('f-1', 'records'), { id: 'f-blank', text: '   ', factIds: [], basis: null }])
+    m = draft(m, 'affidavit', [para('a-1', 'records')])
+    expect(itemOf(gateOf(m))?.status).toBe('pass')
+    expectAllowed(m)
+    const bad = draft(m, 'facts', [para('f-1', null), { id: 'f-blank', text: '  ', factIds: [], basis: null }])
+    expect(itemOf(gateOf(bad))?.detail).toEqual(['Facts'])
+    expectBlocked(bad)
+  })
+  it('a petition affidavit with no verification is checked on every section it reads, and its card asks for them', () => {
+    let m = base()
+    m = draft(m, 'facts', [para('f-1', null)])
+    m = draft(m, 'affidavit', [para('a-1', 'records')])
+    expect(sectionAsksBasis('petition', 'facts')).toBe(true)
+    expectBlocked(m)
+    const withGrounds = draft(m, 'grounds', [para('g-1', null)])
+    expect(sectionAsksBasis('petition', 'grounds')).toBe(false)
+    expect(itemOf(gateOf(withGrounds))?.detail).toEqual(['Facts'])
+    expectBlocked(withGrounds)
+  })
+  it('a blank paragraph in a sworn section itself does not block when its other paragraphs have a basis', () => {
+    let m = base()
+    m = draft(m, 'facts', [para('f-1', 'records')])
+    m = draft(m, 'affidavit', [para('a-1', 'records'), { id: 'a-blank', text: '   ', factIds: [], basis: null }])
     expectAllowed(m)
   })
   it('the screen asks for a basis on Facts of a petition (so a block there can be fixed on the card)', () => {
@@ -289,40 +328,84 @@ describe('8 the same in Hindi', () => {
   })
 })
 
-describe('9 other document types that print a verification or an affidavit', () => {
-  const withVerification = ALL_DEFINITIONS.filter((d) => d.sections.some((s) => s.key === 'verification'))
-  it('this build has at least one document type with a verification besides the petition', () => {
-    expect(withVerification.length).toBeGreaterThan(0)
-  })
-  for (const definition of withVerification) {
-    const verification = definition.sections.find((s) => s.key === 'verification')
-    for (const read of verification?.contextFrom ?? []) {
-      it(`${definition.id}: a paragraph with no basis in "${read}", which its verification reads, blocks the download`, () => {
-        const document = definition.id as DocumentId
+describe('9 every document type: what a printed sworn text reads, and what its card asks', () => {
+  for (const definition of ALL_DEFINITIONS) {
+    const document = definition.id as DocumentId
+    const swornModels = definition.sections.filter((s) => s.source === 'model' && s.sworn)
+    it(`${document}: every section whose card asks a basis blocks when its paragraph has none`, () => {
+      const allWithBasis = (over: Record<string, Basis | null> = {}): MatterBodyV1 => {
         let m = base()
         for (const s of definition.sections) {
-          if (s.source !== 'model' || s.key === 'verification') continue
-          m = draft(m, s.key as SectionId, [para(`${s.key}-1`, s.key === read ? null : 'personal_knowledge')])
+          if (s.source !== 'model') continue
+          const basis = Object.hasOwn(over, s.key) ? over[s.key] ?? null : 'records'
+          m = draft(m, s.key as SectionId, [para(`${s.key}-1`, basis, `${FACT_WORDS} (${s.key})`)])
         }
-        m = draft(m, 'verification', [para('v-1', 'personal_knowledge', 'I verify the above.')])
-        if (!printsVerification(m, document)) return // this type's layout does not print the verification section
-        expectBlocked(m, document)
-      })
-    }
+        return m
+      }
+      const full = allWithBasis()
+      if (swornModels.length === 0) {
+        expect(printedSworn(full, document)).toBe(false)
+        expectAllowed(full, document)
+      } else {
+        expect(printedSworn(full, document), 'a sworn text prints').toBe(true)
+        expectAllowed(full, document)
+      }
+      for (const section of definition.sections) {
+        const one = allWithBasis({ [section.key]: null })
+        if (sectionAsksBasis(document, section.key)) {
+          expect(itemOf(gateOf(one, document))?.detail, `${document}: ${section.key}`).toContain(section.title)
+          expectBlocked(one, document)
+        } else {
+          expect(itemOf(gateOf(one, document))?.status, `${document}: ${section.key}`).toBe('pass')
+          expectAllowed(one, document)
+        }
+      }
+    })
   }
   it('stay application with its affidavit: its own affidavit paragraph with no basis blocks the download', () => {
     let m = base()
     m = draft(m, 'stay_application', [para('s-1', 'records')])
     m = draft(m, 'stay_affidavit', [para('sa-1', null)])
-    expect(gateOf(m, 'stay').canExport).toBe(false)
-    expect(itemOf(gateOf(m, 'stay'))?.status).toBe('block')
+    expect(itemOf(gateOf(m, 'stay'))?.detail).toEqual(['Affidavit in support of the stay application'])
+    expectBlocked(m, 'stay')
   })
-  it('stay application with its affidavit: when only the affidavit paragraph has a basis it stays allowed (the stay card asks for no basis on the application, so a block there could not be fixed)', () => {
+  it('stay application with its affidavit: the application paragraph needs a basis too, and its card asks for it', () => {
     let m = base()
     m = draft(m, 'stay_application', [para('s-1', null)])
     m = draft(m, 'stay_affidavit', [para('sa-1', 'records')])
-    expect(sectionAsksBasis('stay', 'stay_application')).toBe(false)
-    expect(itemOf(gateOf(m, 'stay'))?.status).toBe('pass')
+    expect(sectionAsksBasis('stay', 'stay_application')).toBe(true)
+    expect(itemOf(gateOf(m, 'stay'))?.detail).toEqual(['Application for stay'])
+    expectBlocked(m, 'stay')
+  })
+  it('every application type asks a basis on its application section, and its affidavit reads it', () => {
+    for (const id of ['misc_application', 'condonation_application', 'early_hearing_application',
+      'amendment_application', 'substitution_application'] as const) {
+      expect(sectionAsksBasis(id, 'application'), id).toBe(true)
+    }
+    let m = base()
+    m = draft(m, 'application', [para('ap-1', null)])
+    m = draft(m, 'application_affidavit', [para('aa-1', 'records')])
+    expect(itemOf(gateOf(m, 'misc_application'))?.detail).toEqual(['Application'])
+    expectBlocked(m, 'misc_application')
+  })
+  it('the sworn sections of another document of the same matter do not block this file', () => {
+    let p = petition()
+    p = draft(p, 'stay_application', [para('sa-app', 'records')])
+    p = draft(p, 'stay_affidavit', [para('sa-1', null)])
+    expectAllowed(p, 'petition')
+    let stay = base()
+    stay = draft(stay, 'stay_application', [para('s-1', 'records')])
+    stay = draft(stay, 'stay_affidavit', [para('sa-1', 'records')])
+    stay = draft(stay, 'facts', [para('f-1', null)])
+    stay = draft(stay, 'verification', [para('v-1', null, 'I verify.')])
+    expect(itemOf(gateOf(stay, 'stay'))?.status).toBe('pass')
+    expectAllowed(stay, 'stay')
+  })
+  it('a Hindi application whose application paragraph has no basis blocks the download', () => {
+    const m: MatterBodyV1 = { ...base(), draftLanguage: 'hi' }
+    const hindi = draft(draft(m, 'application', [para('ap-1', null, 'आवेदन का अनुच्छेद।')]),
+      'application_affidavit', [para('aa-1', 'records', 'शपथपत्र।')])
+    expectBlocked(hindi, 'misc_application')
   })
 })
 

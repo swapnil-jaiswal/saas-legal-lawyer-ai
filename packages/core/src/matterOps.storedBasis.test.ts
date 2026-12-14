@@ -55,7 +55,7 @@ describe('a stored basis of empty text means no basis', () => {
     const gate = exportGate(gateInput(read.matter))
     const item = gate.items.find((entry) => entry.id === 'sworn_basis')
     expect(item?.status).toBe('block')
-    expect(item?.detail).toContain('a1')
+    expect(item?.detail).toContain('Affidavit')
     expect(gate.canExport).toBe(false)
   })
 

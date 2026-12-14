@@ -5,7 +5,7 @@ import { revisionInForce } from '@arzi/core/sections';
 import { paragraphsEditedByAdvocate } from '@arzi/core/paragraphEdit';
 import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
 import { UI_CATALOGUE } from '@arzi/core/i18n';
-import { sectionAsksBasis, sectionRequiresFacts } from '@arzi/core/buildDocument';
+import { sectionAsksBasis, sectionRequiresFacts, swornTextsReading } from '@arzi/core/buildDocument';
 import { ParagraphEditor } from './ParagraphEditor';
 import { useT } from '../../i18n/language';
 
@@ -155,17 +155,23 @@ export const SectionCard = ({
   const current: SectionRevision | null = revisionInForce(draft);
   // The words in force are the advocate's own: a model draft would replace them, so it asks first.
   const mine: boolean = current !== null && paragraphsEditedByAdvocate(current.paragraphs);
-  const withoutBasis = asksBasis && current !== null ? current.paragraphs.filter((p) => p.basis === null).length : 0;
+  // The hint names the sworn text(s) that read this section on oath, in the interface language. A sworn section reads
+  // itself; the facts are read by the affidavit and the verification, an application by its affidavit.
+  const readers = asksBasis ? swornTextsReading(spec.document, spec.id).map((title) => titleInLang(t, title)) : [];
+  const basisHint = readers.length === 0 ? null
+    : t('sections.basis_hint', { sworn: readers.join(t('sections.list_and')) });
+  const withoutBasis = asksBasis && current !== null
+    ? current.paragraphs.filter((p) => p.basis === null && p.text.trim() !== '').length : 0;
 
   // Version 1.5: one clear next step in the card. Generate while the section has no draft; Approve while it has one that
   // is not approved (a stale draft counts as unapproved, as this card always counted it); none once it is approved.
   const primary: 'generate' | 'approve' | null = draft === undefined ? 'generate' : approved ? null : 'approve';
 
-  // The hint on why a basis is asked, and the set-all control. On the facts they are read before the paragraphs, so a
-  // reader meets the reason first; every other sworn section keeps them under its paragraphs, as before.
+  // The hint on why a basis is asked, and the set-all control, on every card that asks for a basis: every paragraph
+  // the gate will check has a place here to state its basis. Read above the paragraphs, as on the facts card.
   const basisAll = withoutBasis > 0 ? (
     <div style={fieldStyle}>
-      {spec.id === 'facts' ? <p style={emptyStyle}>{t('sections.facts_basis_hint')}</p> : null}
+      {basisHint === null ? null : <p style={emptyStyle}>{basisHint}</p>}
       {withoutBasis > 1 ? (
         <>
           <label style={labelStyle} htmlFor={`${fieldId}-basis-all`}>
@@ -208,7 +214,7 @@ export const SectionCard = ({
         <p style={emptyStyle}>{canGenerate ? t('sections.no_draft') : t('sections.app_fills_in')}</p>
       ) : (
         <>
-          {spec.id === 'facts' ? basisAll : null}
+          {basisAll}
           <ul style={paragraphListStyle}>
             {current === null
               ? null
@@ -262,8 +268,6 @@ export const SectionCard = ({
           </ul>
         </>
       )}
-
-      {spec.id === 'facts' ? null : basisAll}
 
       {canGenerate ? (
         <div style={buttonRowStyle}>

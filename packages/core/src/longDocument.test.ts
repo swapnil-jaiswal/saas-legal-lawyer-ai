@@ -552,7 +552,7 @@ describe('a 150-page made-up matter', () => {
       annexures: report, citationGate: { allowed: true, blocking: [], unlisted: 0 } });
     expect(blocked.canExport).toBe(false);
     expect(blocked.blockedBy).toEqual(['sworn_basis']);
-    expect(blocked.items.find((i) => i.id === 'sworn_basis')?.detail).toEqual([first?.id]);
+    expect(blocked.items.find((i) => i.id === 'sworn_basis')?.detail).toEqual(['Affidavit']);
     // An unlisted citation typed as plain text blocks whatever the citation screen last said.
     const plain = structuredClone(m);
     const ground = plain.sections.grounds?.revisions[0]?.paragraphs[1];

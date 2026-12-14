@@ -7,6 +7,7 @@ import type { CSSProperties, FC } from 'react';
 import type { ExportGate, ExportGateItem, ExportGateItemId } from '@arzi/core/export';
 import type { PaperSize } from '@arzi/core/types';
 import { DETAIL_LABELS } from '@arzi/core/printedTexts';
+import { UI_CATALOGUE } from '@arzi/core/i18n';
 import type { UiLang } from '@arzi/core/signaturesNext';
 import type { T } from '../../contractNext';
 import { useT, useUiLang } from '../../i18n/language';
@@ -23,7 +24,12 @@ export const PLACES: Partial<Record<ExportGateItemId, string>> = {
   token_unknown: 'export_panel.places.token_unknown',
   placeholder_left: 'export_panel.places.placeholder_left',
   dates_not_printed: 'export_panel.places.dates_not_printed',
+  sworn_basis: 'export_panel.places.sworn_basis',
 };
+
+/** The catalogue key of a section title the gate names, the same slug the section card uses for its heading. */
+const sectionTitleKey = (title: string): string =>
+  `sections.title.${title.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')}`;
 
 /**
  * The words the Entry tab names each case detail by, keyed by the field whose label the gate reports when it is blank.
@@ -74,7 +80,10 @@ export const shownLabel = (lang: UiLang, t: T, label: string): string => {
       { count: count[1] ?? '' });
   }
   const key = DETAIL_WORD.get(label);
-  return key === undefined ? label : t(key);
+  if (key !== undefined) return t(key);
+  // A sworn_basis detail names a section by its title: the heading reads in the reader's words, as on the card.
+  const titleKey = sectionTitleKey(label);
+  return Object.hasOwn(UI_CATALOGUE, titleKey) ? t(titleKey) : label;
 };
 
 /** Status is always a word, so it never depends on colour alone. */
