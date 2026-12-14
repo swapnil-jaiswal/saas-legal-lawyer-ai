@@ -376,6 +376,16 @@ describe('FM1: the stay application number is a detail of its own', () => {
   it('prints the blank for a number typed as spaces', () => {
     const m = matter({ caseDetails: { applicationNumber: '   ' } })
     expect(texts(run('stay_title', { m }).blocks)).toContain(`Civil Misc. Stay Application No. ${BLANK_DETAIL}`)
+  });
+
+  it('does not print the stay application label twice when the box already carries it', () => {
+    const typed = ['Stay Application No. 12', 'Civil Misc. Stay Application No. 12', 'stay application number 12']
+    for (const value of typed) {
+      const m = matter({ caseDetails: { applicationNumber: value } })
+      const lines = texts(run('stay_title', { m }).blocks)
+      expect(lines).toContain('Civil Misc. Stay Application No. 12')
+      expect(lines.join('\n')).not.toMatch(/Stay Application No\..*Stay Application No\./i)
+    }
   })
 
   it('keeps the in re line and the parties of the stay title in the data order', () => {

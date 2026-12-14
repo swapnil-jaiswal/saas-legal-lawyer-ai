@@ -21,10 +21,12 @@ const safe = (s: string): string => noControl(s).replace(REFUSED, ' ').replace(/
 // Cut to the room the date leaves, then drop a dash the cut may have left at the end.
 const fit = (s: string, room: number): string => (room > 0 ? s.slice(0, room).replace(/-+$/, '') : '');
 
-export const exportFileName: ExportFileNameFn = (title, document, date) => {
+export const exportFileName: ExportFileNameFn = (title, _document, date) => {
   const day = safe(date);
   const room = MAX_BEFORE_SUFFIX - (day.length + 1);
-  const fallback = safe(`${FALLBACK}-${document}`);
+  // The default name carries no document type: a petition and its stay application of one case sort together, and a
+  // title the advocate typed stays exactly as it is.
+  const fallback = safe(FALLBACK);
   const base = fit(safe(title), room) || fit(fallback, room) || FALLBACK;
   return `${base}${day ? `-${day}` : ''}${SUFFIX}`;
 };

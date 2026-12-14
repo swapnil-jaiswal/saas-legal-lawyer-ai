@@ -13,13 +13,21 @@ describe('exportFileName', () => {
     expect(name).toContain('Zorvan');
   });
 
-  it('a blank title gives draft-<document>-<date>.docx', () => {
-    expect(exportFileName('', 'petition', '2026-03-04')).toBe('draft-petition-2026-03-04.docx');
-    expect(exportFileName('   \t ', 'stay', '2026-11-30')).toBe('draft-stay-2026-11-30.docx');
+  it('a blank title gives the same default name for a petition and its stay application', () => {
+    expect(exportFileName('', 'petition', '2026-03-04')).toBe('draft-2026-03-04.docx');
+    expect(exportFileName('   \t ', 'stay', '2026-11-30')).toBe('draft-2026-11-30.docx');
+    expect(exportFileName('', 'petition', '2026-03-04')).toBe(exportFileName('', 'stay', '2026-03-04'));
   });
 
   it('a title made only of forbidden characters falls back like a blank one', () => {
-    expect(exportFileName('/:*?<>|', 'stay', '2026-11-30')).toBe('draft-stay-2026-11-30.docx');
+    expect(exportFileName('/:*?<>|', 'stay', '2026-11-30')).toBe('draft-2026-11-30.docx');
+  });
+
+  it('a name the advocate typed stays as it is for either document of the case', () => {
+    expect(exportFileName('Quillfeather writ', 'petition', '2026-03-04'))
+      .toBe('Quillfeather-writ-2026-03-04.docx');
+    expect(exportFileName('Quillfeather writ', 'stay', '2026-03-04'))
+      .toBe('Quillfeather-writ-2026-03-04.docx');
   });
 
   it('is at most 80 characters before the suffix, however long the title', () => {
