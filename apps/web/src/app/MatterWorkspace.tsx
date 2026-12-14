@@ -959,7 +959,8 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     fetchImpl: guardedFetch,
     maskMap,
     readings: storedReadings,
-    onReadings: (next) => edit(withReadings(matter, next)),
+    onReadings: (change) => editMatter.current((current) =>
+      withReadings(current, change(readingsOf(current)))),
     onRelayCall: () => onRelayCallRef.current(),
     ...(matter.draftLanguage === 'hi' ? { language: 'hi' as const } : {}),
     now,
@@ -971,10 +972,13 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   useEffect(() => {
     if (readingsChecked.current) return;
     readingsChecked.current = true;
-    const raw = (matter as { readings?: unknown }).readings;
-    if (raw === undefined || JSON.stringify(raw) === JSON.stringify(storedReadings)) return;
-    edit(withReadings(matter, storedReadings));
-  }, [edit, matter, storedReadings]);
+    editMatter.current((current) => {
+      const raw = (current as { readings?: unknown }).readings;
+      const clean = readingsOf(current);
+      if (raw === undefined || JSON.stringify(raw) === JSON.stringify(clean)) return current;
+      return withReadings(current, clean);
+    });
+  }, []);
   const orderText = matter.impugnedOrder?.text ?? '';
   const maskSource = `${orderText}\n\n${matter.bareFacts}`;
   const preview = useMemo(() => previewMask(maskSource, maskMap), [maskSource, maskMap]);

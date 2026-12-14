@@ -105,8 +105,8 @@ export interface UseReadingOptions {
   maskMap: MaskMap
   /** The readings the draft holds, already sanitized on load (drafts.ts readingsOf). */
   readings: readonly ReadingRecord[]
-  /** Writes the list back into the draft body. An empty list removes the field (drafts.ts withReadings). */
-  onReadings(next: ReadingRecord[]): void
+  /** Applies a change to the readings of the newest draft body. An empty list removes the field (drafts.ts withReadings). */
+  onReadings(change: (current: readonly ReadingRecord[]) => ReadingRecord[]): void
   /** After every finished relay call: the app refreshes /v1/me, as it does for the model and the lookups. */
   onRelayCall?(): void
   /** The draft's own language for an answer, when it has one. */
@@ -209,6 +209,9 @@ const noteFileName = (name: string): string => {
 
 export const useReading = (o: UseReadingOptions): ReadingController => {
   const { relayBaseUrl, getIdToken, fetchImpl, maskMap, readings, onReadings, onRelayCall, language } = o
+  // The readings of the newest body, for a result that needs the index it lands at after an await.
+  const readingsRef = useRef(readings)
+  readingsRef.current = readings
   // The interface language of the Word note's headings: the same words the copied text carries.
   const uiLang = useUiLang()
   const newUuid = useMemo((): (() => string) => o.newUuid ?? (() => crypto.randomUUID()), [o.newUuid])
@@ -416,7 +419,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
         id: docId, name: args.doc.name, createdAt: now(), docHidden,
         results: [outcome.result], followUps: outcome.followUps,
       }
-      onReadings([...readings, record])
+      onReadings((current) => current.some((entry) => entry.id === record.id) ? current : [...current, record])
       setOpen(false)
       onRelayCall?.()
     }).catch(() => {
@@ -428,7 +431,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       // The month's count moved or a refusal came back: read it again, as the app refreshes /v1/me after a call.
       loadLimits()
     })
-  }, [maskMap, language, loadLimits, newUuid, now, onReadings, readings, transport, onRelayCall, runText])
+  }, [maskMap, language, loadLimits, newUuid, now, onReadings, transport, onRelayCall, runText])
 
   // One question, sent with the pages it shares most words with. The question is masked word by word first, so a
   // surname or a first name alone is hidden as the party's token. A word that two parties share, or an ordinary word
@@ -460,9 +463,10 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       readingShared.update({ failed: false })
       // The question as it was in the request: shown only when it is not what the advocate typed.
       const sent = maskQuestion(asked, questionMap(maskMap, docHidden)).text
-      sentAtAsk.current.set(`${record.id}:${record.results.length}`, sent)
+      const latest = readingsRef.current.find((entry) => entry.id === record.id) ?? record
+      sentAtAsk.current.set(`${record.id}:${latest.results.length}`, sent)
       askFlow.sent(record.id, sent === asked ? null : sent)
-      onReadings(readings.map((entry) => entry.id !== record.id ? entry : {
+      onReadings((current) => current.map((entry) => entry.id !== record.id ? entry : {
         ...entry,
         docHidden: [...docHidden],
         results: [...entry.results, outcome.result],
@@ -477,7 +481,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
       setBusy(false)
       loadLimits()
     })
-  }, [readings, maskMap, language, loadLimits, newUuid, onReadings, transport, onRelayCall, questionState])
+  }, [maskMap, language, loadLimits, newUuid, onReadings, transport, onRelayCall, questionState])
 
   const onAsk = useCallback((question: string): void => {
     if (busyRef.current) return
@@ -505,7 +509,7 @@ export const useReading = (o: UseReadingOptions): ReadingController => {
           const hiding = [...docHidden]
           for (const word of masked.doubtful) if (!hiding.includes(word)) hiding.push(word)
           // The words the advocate hid stay hidden for this document, whether or not the next call answers.
-          onReadings(readings.map((entry) => entry.id !== record.id ? entry : { ...entry, docHidden: hiding }))
+          onReadings((current) => current.map((entry) => entry.id !== record.id ? entry : { ...entry, docHidden: hiding }))
           askNow(live, record, asked, hiding)
           return
         }
