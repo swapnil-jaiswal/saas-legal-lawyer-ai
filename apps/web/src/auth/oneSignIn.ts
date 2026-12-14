@@ -637,8 +637,6 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
   }): Promise<void> => {
     const startedEpoch = epoch;
     const browser = getBrowserId();
-    const rememberedAtStart = readRemembered();
-    const startedUnderChoose = rememberedAtStart !== null && rememberedAtStart.kind === 'choose';
     let raw: unknown;
     try {
       raw = await client.code({
@@ -657,7 +655,7 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
     // A return that finds {"choose":true} written by another tab since it began to handle it is dropped, and the
     // session it just made is ended at the relay. A request of kind choose that started under that value is kept.
     const rememberedNow = readRemembered();
-    if (ret.asked !== 'choose' && !startedUnderChoose && rememberedNow !== null && rememberedNow.kind === 'choose') {
+    if (ret.asked !== 'choose' && rememberedNow !== null && rememberedNow.kind === 'choose') {
       if (result.ok && result.data.idToken !== null && result.data.renewKey !== null) {
         const dropped = sessionFromIdToken(result.data.idToken);
         if (dropped) {

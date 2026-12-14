@@ -1627,6 +1627,22 @@ describe('oneSignIn: disconnectDrive', () => {
     expect(bad.storageMap.get('arzi.browser')).toBe(made);
   });
 
+  it('keeps the browser id in memory when storage refuses the write', async () => {
+    const h = makeHarness({ finish: codeReturn() });
+    h.storage.getItem.mockImplementation(() => {
+      throw new DOMException('denied', 'SecurityError');
+    });
+    h.storage.setItem.mockImplementation(() => {
+      throw new DOMException('denied', 'SecurityError');
+    });
+    h.client.code.mockResolvedValue(h.codeAnswer());
+    await h.one.init('client-1');
+    const made = 'browserId-' + 'x'.repeat(20);
+    expect(h.newBrowserId).toHaveBeenCalledTimes(1);
+    expect(h.client.code).toHaveBeenCalledWith(expect.objectContaining({ browser: made }));
+    expect(h.storageMap.get('arzi.browser')).toBeUndefined();
+  });
+
   it('renews an ended token first and then asks with the new ID token and Drive token', async () => {
     const h = makeHarness({ finish: codeReturn() });
     h.client.code.mockResolvedValue(h.codeAnswer({ idToken: h.token({ expOffsetSeconds: 60 }) }));
