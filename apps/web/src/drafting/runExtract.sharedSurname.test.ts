@@ -15,9 +15,11 @@ const AT = '2026-12-13T10:00:00.000Z';
 it.each([
   ['Tavrin Qoshelle', 'Qoshelle', 'S/o Balmir Qoshelle filed the reply.', 'The clerk closed the file.'],
   ['तवरिन कोसेल', 'कोसेल', 'पुत्र बलमीर कोसेल ने जवाब दिया।', 'लिपिक ने फाइल बंद की।'],
+  ['Aelvor Drevnok', 'Drevnok', 'S/o Zelmun Drevnok filed a reply.', 'The clerk sealed it.'],
 ])('keeps both quotations beside the surname of %s', async (name, alias, first, second) => {
   const matter: M.MatterBodyV1 = { ...emptyMatter(), bareFacts: `${first} ${second}`,
-    parties: [{ id: 'a', role: 'petitioner', order: 1, name, aliases: [alias], description: '' }] };
+    parties: [{ id: 'a', role: 'petitioner', order: 1, name, aliases: [alias], description: '' },
+      { id: 'b', role: 'respondent', order: 2, name: 'Murvek Selk', aliases: ['3'], description: '' }] };
   const map = K.buildMaskMapFromParties(matter.parties);
   const output: M.ExtractOutput = { facts: [first, second].map((line) => ({ text: K.mask(line, map), quote: K.mask(line, map) })),
     chronology: [], questions: [] };

@@ -60,3 +60,17 @@ describe('the second token of an alias beside hidden addresses', () => {
     expect(performance.now() - started).toBeLessThan(3000)
   }, 30_000)
 })
+
+describe('a text that is masked twice', () => {
+  it('keeps every token whole when a short name or a hidden word is a number', () => {
+    const map = buildMaskMapFromParties([
+      { id: 'a', name: 'Aelvor Drevnok', aliases: ['Drevnok'], order: 1 },
+      { id: 'b', name: 'Murvek Selk', aliases: ['3', 'PARTY'], order: 2 },
+      { id: 'h', name: '1', aliases: [], order: 3, hidden: true },
+    ])
+    const text = 'S/o Zelmun Drevnok filed a reply. Aelvor Drevnok paid 3 and 1.'
+    const once = mask(text, map)
+    expect(once).not.toContain('PARTY_[[')
+    expect(mask(once, map)).toBe(once)
+  })
+})

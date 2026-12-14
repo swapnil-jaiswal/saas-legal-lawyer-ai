@@ -269,18 +269,20 @@ const buildMatcher = (map: MaskMap): Matcher => {
   return { regex, byKey, hidden, alt };
 };
 
-interface Resolution { token: string; body: string; tail: string }
+interface Resolution { token: string; key: string; body: string; tail: string }
 
 // A possessive in capitals is still a possessive. If the whole match does not resolve (it cannot happen while every
 // pattern is built from a key), the longest leading part that does is masked instead, so no match is dropped.
 const resolveMatch = (raw: string, matcher: Matcher): Resolution | null => {
   const tail = POSSESSIVE_TAIL.test(raw) ? raw.slice(-2) : '';
   const body = tail === '' ? raw : raw.slice(0, -2);
-  const direct = matcher.byKey.get(keyOf(body));
-  if (direct !== undefined) return { token: direct, body, tail };
+  const whole = keyOf(body);
+  const direct = matcher.byKey.get(whole);
+  if (direct !== undefined) return { token: direct, key: whole, body, tail };
   for (let cut = body.length - 1; cut > 0; cut -= 1) {
-    const token = matcher.byKey.get(keyOf(body.slice(0, cut)));
-    if (token !== undefined) return { token, body: body.slice(0, cut), tail: body.slice(cut) + tail };
+    const key = keyOf(body.slice(0, cut));
+    const token = matcher.byKey.get(key);
+    if (token !== undefined) return { token, key, body: body.slice(0, cut), tail: body.slice(cut) + tail };
   }
   return null;
 };
@@ -449,6 +451,13 @@ const replaceNames = (text: string, matcher: Matcher,
   // beside, while the matches themselves stay inside this text.
   const beside = around === undefined ? null : { shift: around.before.length + 1,
     text: `${around.before}\n${shadow.text}\n${around.after}` };
+  // A text can be masked twice (an extraction masks the paste and then the request). What stands inside a token is no
+  // text of the advocate, so a short name such as "3" never breaks the token "[[PARTY_3]]".
+  const tokens = shadow.text.includes(TOKEN_PREFIX) ? new Uint8Array(shadow.text.length) : null;
+  if (tokens !== null) {
+    for (const match of shadow.text.matchAll(TOKEN_REFERENCE)) tokens.fill(1, match.index ?? 0, (match.index ?? 0) + match[0].length);
+  }
+  const insideToken = (from: number, to: number): boolean => tokens !== null && (tokens[from] === 1 || tokens[to - 1] === 1);
   let matches: { from: number; to: number; token: string }[] = [];   // offsets into the shadow, without a possessive
   if (matcher.regex !== null) {
     for (const match of shadow.text.matchAll(new RegExp(matcher.regex.source, matcher.regex.flags))) {
@@ -456,7 +465,8 @@ const replaceNames = (text: string, matcher: Matcher,
       const found = resolveMatch(match[0], matcher);
       if (found === null) continue;
       const to = at + found.body.length;
-      const alternative = matcher.alt.get(keyOf(found.body));
+      if (insideToken(at, to)) continue;
+      const alternative = matcher.alt.get(found.key);
       const token = alternative !== undefined
         && aliasStandsByAnotherName(beside === null ? shadow.text : beside.text,
           beside === null ? at : beside.shift + at, beside === null ? to : beside.shift + to, alternative.ownWords)
@@ -469,6 +479,7 @@ const replaceNames = (text: string, matcher: Matcher,
     for (const match of shadow.text.matchAll(new RegExp(regex.source, regex.flags))) {
       const from = match.index ?? 0;
       const to = from + match[0].length;
+      if (insideToken(from, to)) continue;
       const meets = (other: { from: number; to: number }): boolean => other.from < to && from < other.to;
       if (laid.some(meets) || matches.some((name) => meets(name) && (name.from < from || name.to > to))) continue;
       laid.push({ from, to, token });
