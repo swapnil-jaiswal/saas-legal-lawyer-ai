@@ -1,6 +1,7 @@
 // One sign-in, site side: one Google button in redirect mode, the older GoogleAuth in button mode.
 // docs/ONE_SIGN_IN.md holds the rules this file keeps, including the order of init and the renewal rules.
-import type { AuthAnswer, DriveAnswer } from '@arzi/core/apiAuth';
+import { RENEWAL_LIFETIME_MS } from '@arzi/core/apiAuth';
+import type { AuthRenewAnswer, DriveAnswer } from '@arzi/core/apiAuth';
 import type { DriveTokenSource, GoogleSession } from '../contract';
 import type {
   AuthResult,
@@ -19,13 +20,24 @@ const RETRY_FIRST_MS = 30_000;
 const RETRY_SECOND_MS = 60_000;
 const RETRY_LATER_MS = 2 * 60_000;
 
-interface RememberedSignIn {
-  sub: string;
-  drive: boolean;
+type RememberedSignIn =
+  | { kind: 'account'; sub: string; drive: boolean }
+  | { kind: 'choose' };
+
+interface ParsedCodeAnswer {
+  idToken: string | null;
+  drive: DriveAnswer;
+  renewKey: string | null;
+  needsConsent: boolean;
+}
+
+interface ParsedRenewAnswer {
+  idToken: string | null;
+  drive: DriveAnswer;
 }
 
 interface RenewOutcome {
-  result: AuthResult<AuthAnswer>;
+  result: AuthResult<ParsedRenewAnswer>;
   /** The renewed ID token was taken and listeners were told. */
   sessionUpdated: boolean;
   /** The answer belonged to another load or another account and was not used. */
@@ -51,12 +63,28 @@ const readDriveAnswer = (value: unknown): DriveAnswer => {
   return { state: 'off' };
 };
 
-// A missing or damaged field falls back to the safe reading: no Drive token and no consent loop.
-const readAuthAnswer = (value: unknown): AuthAnswer | null => {
-  if (typeof value !== 'object' || value === null) return null;
+const readReason = (value: unknown): 'refused' | 'not_allowed' | 'unavailable' | null =>
+  value === 'refused' || value === 'not_allowed' || value === 'unavailable' ? value : null;
+
+// A missing or damaged field falls back to the safe reading: no renewal key and no consent loop.
+const readCodeAnswer = (value: unknown): ParsedCodeAnswer | null => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
   const a = value as Record<string, unknown>;
-  const idToken = typeof a.idToken === 'string' ? a.idToken : null;
-  return { idToken, drive: readDriveAnswer(a.drive), needsConsent: a.needsConsent === true };
+  const idToken = typeof a.idToken === 'string' && a.idToken !== '' ? a.idToken : null;
+  const renewKey = typeof a.renewKey === 'string' && a.renewKey !== '' ? a.renewKey : null;
+  return {
+    idToken,
+    drive: readDriveAnswer(a.drive),
+    renewKey,
+    needsConsent: a.needsConsent === true,
+  };
+};
+
+const readRenewAnswer = (value: unknown): ParsedRenewAnswer | null => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+  const a = value as Record<string, unknown>;
+  const idToken = typeof a.idToken === 'string' && a.idToken !== '' ? a.idToken : null;
+  return { idToken, drive: readDriveAnswer(a.drive) };
 };
 
 const readResult = <T>(raw: unknown, readData: (value: unknown) => T | null): AuthResult<T> => {
@@ -66,24 +94,20 @@ const readResult = <T>(raw: unknown, readData: (value: unknown) => T | null): Au
       const data = readData(r.data);
       if (data !== null) return { ok: true, data };
     } else if (r.ok === false) {
-      const reason = r.reason;
-      if (reason === 'refused' || reason === 'not_allowed' || reason === 'unavailable') {
-        return { ok: false, reason };
-      }
+      const reason = readReason(r.reason);
+      if (reason !== null) return { ok: false, reason };
     }
   }
   return { ok: false, reason: 'unavailable' };
 };
 
-const readDisconnectResult = (raw: unknown): AuthResult<null> => {
+const readDisconnectResult = (raw: unknown): AuthResult<boolean> => {
   if (typeof raw === 'object' && raw !== null) {
     const r = raw as Record<string, unknown>;
-    if (r.ok === true) return { ok: true, data: null };
+    if (r.ok === true && typeof r.data === 'boolean') return { ok: true, data: r.data };
     if (r.ok === false) {
-      const reason = r.reason;
-      if (reason === 'refused' || reason === 'not_allowed' || reason === 'unavailable') {
-        return { ok: false, reason };
-      }
+      const reason = readReason(r.reason);
+      if (reason !== null) return { ok: false, reason };
     }
   }
   return { ok: false, reason: 'unavailable' };
@@ -114,11 +138,15 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
   let modeState: 'redirect' | 'button' = 'redirect';
   let noticeState: SignInNotice = null;
 
-  // All tokens live in this closure only. The ID token and Drive token never touch storage.
+  // All tokens and the renewal key live in this closure only. Nothing secret touches storage.
   let session: GoogleSession | null = null;
   let driveGrantedState = false;
+  let driveChosen = false;
   let driveToken: { accessToken: string; expiresAtMs: number } | null = null;
   let pendingConsent = false;
+  let renewKey: string | null = null;
+  let renewEndsAtMs: number | null = null;
+  let needsSignInState = false;
 
   // bumped whenever the session ends or changes, so late answers from an earlier one are dropped
   let epoch = 0;
@@ -126,13 +154,14 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
   let driveGeneration = 0;
 
   let renewFailures = 0;
-  let renewExhausted = false;
   let renewCycle: Promise<RenewOutcome> | null = null;
 
   let renewHandle: unknown = null;
   let renewTimerActive = false;
   let expiryHandle: unknown = null;
   let expiryTimerActive = false;
+  let lifeHandle: unknown = null;
+  let lifeTimerActive = false;
 
   let driveInFlight: Promise<string> | null = null;
 
@@ -140,10 +169,28 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
   let initPromise: Promise<void> | null = null;
 
   const listeners = new Set<(s: GoogleSession | null) => void>();
+  const stateListeners = new Set<() => void>();
   const olderUnsubscribers = new Map<(s: GoogleSession | null) => void, () => void>();
 
   const notifyLocal = (value: GoogleSession | null): void => {
     for (const listener of [...listeners]) listener(value);
+  };
+
+  const notifyState = (): void => {
+    if (modeState !== 'redirect') return;
+    for (const run of [...stateListeners]) {
+      try {
+        run();
+      } catch {
+        // A listener is only told that state may have changed; its failure must not break the page.
+      }
+    }
+  };
+
+  const updateNotice = (value: SignInNotice): void => {
+    if (noticeState === value) return;
+    noticeState = value;
+    notifyState();
   };
 
   const clearRenewTimer = (): void => {
@@ -160,6 +207,20 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
     const handle = expiryHandle;
     expiryHandle = null;
     clearTimer(handle);
+  };
+
+  const clearLifeTimer = (): void => {
+    if (!lifeTimerActive) return;
+    lifeTimerActive = false;
+    const handle = lifeHandle;
+    lifeHandle = null;
+    clearTimer(handle);
+  };
+
+  const clearSessionTimers = (): void => {
+    clearRenewTimer();
+    clearExpiryTimer();
+    clearLifeTimer();
   };
 
   const readRemembered = (): RememberedSignIn | null => {
@@ -179,13 +240,14 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
     const o = parsed as Record<string, unknown>;
     const keys = Object.keys(o);
+    if (keys.length === 1 && o.choose === true) return { kind: 'choose' };
     if (keys.length !== 2 || !keys.includes('sub') || !keys.includes('drive')) return null;
     if (typeof o.sub !== 'string' || o.sub === '') return null;
     if (typeof o.drive !== 'boolean') return null;
-    return { sub: o.sub, drive: o.drive };
+    return { kind: 'account', sub: o.sub, drive: o.drive };
   };
 
-  const persistRemembered = (): void => {
+  const rememberSignIn = (): void => {
     if (!session) return;
     try {
       storage.setItem(SIGNIN_KEY, JSON.stringify({ sub: session.sub, drive: driveGrantedState }));
@@ -194,8 +256,24 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
     }
   };
 
-  const applyDriveAnswer = (answer: DriveAnswer): void => {
-    if (answer.state === 'granted') {
+  const rememberChoose = (): void => {
+    try {
+      storage.setItem(SIGNIN_KEY, JSON.stringify({ choose: true }));
+    } catch {
+      // Nothing more can be done when storage refuses the write.
+    }
+  };
+
+  const removeRemembered = (): void => {
+    try {
+      storage.removeItem(SIGNIN_KEY);
+    } catch {
+      // A refusal to remove leaves only a hint that a later load may ignore.
+    }
+  };
+
+  const applyDriveAnswer = (answer: DriveAnswer, chosen: boolean): void => {
+    if (chosen && answer.state === 'granted') {
       driveGrantedState = true;
       driveToken = { accessToken: answer.accessToken, expiresAtMs: nowMs() + answer.expiresInSeconds * 1000 };
     } else {
@@ -204,61 +282,100 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
     }
   };
 
-  const endSession = (): void => {
-    if (!session) return;
-    epoch += 1;
+  const clearDriveGrant = (): void => {
     driveGeneration += 1;
-    session = null;
     driveGrantedState = false;
     driveToken = null;
-    renewCycle = null;
     driveInFlight = null;
-    renewFailures = 0;
-    renewExhausted = false;
-    clearRenewTimer();
-    clearExpiryTimer();
-    notifyLocal(null);
+  };
+
+  const markNeedsSignIn = (): void => {
+    if (needsSignInState) return;
+    needsSignInState = true;
+    clearSessionTimers();
+    notifyState();
+  };
+
+  // Local deadlines: the 7 days of renewal, or the token's end when there is no renewal key.
+  const expireIfDue = (): void => {
+    if (modeState !== 'redirect' || needsSignInState || !session) return;
+    const now = nowMs();
+    if (renewKey === null) {
+      if (now >= session.expiresAtMs) markNeedsSignIn();
+      return;
+    }
+    if (renewEndsAtMs !== null && now >= renewEndsAtMs) markNeedsSignIn();
   };
 
   const onExpiryTimer = (): void => {
     expiryTimerActive = false;
     expiryHandle = null;
     const current = session;
-    if (!current) return;
-    if (nowMs() < current.expiresAtMs) {
-      // The clock moved back; keep the end of the session where the token says it is.
+    if (!current || needsSignInState) return;
+    const now = nowMs();
+    if (now < current.expiresAtMs) {
+      // The clock moved back; keep the end of the token where it says it is.
       expiryTimerActive = true;
-      expiryHandle = setTimer(onExpiryTimer, current.expiresAtMs - nowMs());
+      expiryHandle = setTimer(onExpiryTimer, current.expiresAtMs - now);
       return;
     }
-    endSession();
+    if (renewKey === null) {
+      markNeedsSignIn();
+      return;
+    }
+    if (renewEndsAtMs !== null && now >= renewEndsAtMs) markNeedsSignIn();
+  };
+
+  const onLifeTimer = (): void => {
+    lifeTimerActive = false;
+    lifeHandle = null;
+    if (!session || needsSignInState || renewEndsAtMs === null) return;
+    const now = nowMs();
+    if (now < renewEndsAtMs) {
+      lifeTimerActive = true;
+      lifeHandle = setTimer(onLifeTimer, renewEndsAtMs - now);
+      return;
+    }
+    markNeedsSignIn();
   };
 
   const armSessionTimers = (): void => {
-    clearRenewTimer();
-    clearExpiryTimer();
+    clearSessionTimers();
     const current = session;
-    if (!current) return;
+    if (!current || modeState !== 'redirect' || needsSignInState) return;
     const now = nowMs();
-    expiryTimerActive = true;
-    expiryHandle = setTimer(onExpiryTimer, Math.max(0, current.expiresAtMs - now));
+    if (renewKey === null) {
+      // No renewal key: the session simply runs to the end of its token.
+      expiryTimerActive = true;
+      expiryHandle = setTimer(onExpiryTimer, Math.max(0, current.expiresAtMs - now));
+      return;
+    }
     const renewAt = current.expiresAtMs - RENEW_BEFORE_MS;
     renewTimerActive = true;
     renewHandle = setTimer(onRenewTimer, Math.max(0, renewAt - now));
+    if (renewEndsAtMs !== null) {
+      lifeTimerActive = true;
+      lifeHandle = setTimer(onLifeTimer, Math.max(0, renewEndsAtMs - now));
+    }
   };
 
   const scheduleRenewRetry = (): void => {
     const current = session;
-    if (!current) return;
+    if (!current || needsSignInState) return;
+    if (renewKey === null) {
+      if (nowMs() >= current.expiresAtMs) markNeedsSignIn();
+      return;
+    }
     const now = nowMs();
-    if (now >= current.expiresAtMs) {
-      endSession();
+    if (renewEndsAtMs !== null && now >= renewEndsAtMs) {
+      markNeedsSignIn();
       return;
     }
     const wait = renewFailures === 0 ? RETRY_FIRST_MS : renewFailures === 1 ? RETRY_SECOND_MS : RETRY_LATER_MS;
     renewFailures += 1;
     clearRenewTimer();
-    const delay = Math.min(wait, current.expiresAtMs - now);
+    // Retries go on after the ID token has ended, until the renewal key's 7 days are over.
+    const delay = renewEndsAtMs === null ? wait : Math.min(wait, Math.max(0, renewEndsAtMs - now));
     renewTimerActive = true;
     renewHandle = setTimer(onRenewTimer, delay);
   };
@@ -267,39 +384,58 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
     raw: unknown,
     startedEpoch: number,
     startedSession: GoogleSession,
+    startedKey: string,
   ): RenewOutcome => {
-    const result = readResult(raw, readAuthAnswer);
-    if (startedEpoch !== epoch || session !== startedSession) {
+    const result = readResult(raw, readRenewAnswer);
+    if (
+      needsSignInState ||
+      startedEpoch !== epoch ||
+      session !== startedSession ||
+      renewKey !== startedKey
+    ) {
       return { result, sessionUpdated: false, dropped: true, applied: false };
     }
     if (!result.ok) {
-      scheduleRenewRetry();
+      if (result.reason === 'unavailable') {
+        scheduleRenewRetry();
+        return { result, sessionUpdated: false, dropped: false, applied: false };
+      }
+      if (result.reason === 'refused') {
+        pendingConsent = true;
+        noticeState = 'refused';
+      } else {
+        clearDriveGrant();
+        removeRemembered();
+        noticeState = 'not_allowed';
+      }
+      markNeedsSignIn();
       return { result, sessionUpdated: false, dropped: false, applied: false };
     }
     const data = result.data;
-    if (data.idToken === null) {
-      // No new ID token came: the session in hand simply runs to its end.
-      clearRenewTimer();
-      renewExhausted = true;
-      pendingConsent = data.needsConsent;
-      applyDriveAnswer(data.drive);
-      persistRemembered();
-      return { result, sessionUpdated: false, dropped: false, applied: true };
-    }
-    const parsed = sessionFromIdToken(data.idToken);
-    if (!parsed || parsed.sub !== startedSession.sub || parsed.expiresAtMs <= nowMs()) {
-      // A renewed token of another account (or a damaged one) is dropped and counts as a failed renewal.
-      scheduleRenewRetry();
+    const token = data.idToken;
+    if (token === null) {
+      // A damaged renewed token is dropped whole and counts as refused.
+      pendingConsent = true;
+      noticeState = 'refused';
+      markNeedsSignIn();
       return { result, sessionUpdated: false, dropped: true, applied: false };
     }
-    session = { idToken: data.idToken, email: parsed.email, sub: parsed.sub, expiresAtMs: parsed.expiresAtMs };
+    const parsed = sessionFromIdToken(token);
+    if (!parsed || parsed.sub !== startedSession.sub || parsed.expiresAtMs <= nowMs()) {
+      // Another account's renewed token (or a damaged one) is dropped whole, its Drive token too.
+      pendingConsent = true;
+      noticeState = 'refused';
+      markNeedsSignIn();
+      return { result, sessionUpdated: false, dropped: true, applied: false };
+    }
+    session = { idToken: token, email: parsed.email, sub: parsed.sub, expiresAtMs: parsed.expiresAtMs };
     renewFailures = 0;
-    renewExhausted = false;
-    pendingConsent = data.needsConsent;
-    applyDriveAnswer(data.drive);
-    persistRemembered();
+    pendingConsent = false;
+    applyDriveAnswer(data.drive, driveChosen);
+    rememberSignIn();
     armSessionTimers();
     notifyLocal(session);
+    notifyState();
     return { result, sessionUpdated: true, dropped: false, applied: true };
   };
 
@@ -308,7 +444,15 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
     if (renewCycle) return renewCycle;
     const current = session;
     const startedEpoch = epoch;
-    if (!current || nowMs() >= current.expiresAtMs) {
+    const startedKey = renewKey;
+    if (
+      modeState !== 'redirect' ||
+      !current ||
+      startedKey === null ||
+      needsSignInState ||
+      (renewEndsAtMs !== null && nowMs() >= renewEndsAtMs)
+    ) {
+      expireIfDue();
       return Promise.resolve({
         result: { ok: false, reason: 'unavailable' },
         sessionUpdated: false,
@@ -317,15 +461,15 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
       });
     }
     clearRenewTimer();
-    let raw: Promise<AuthResult<AuthAnswer>>;
+    let raw: Promise<AuthResult<AuthRenewAnswer>>;
     try {
-      raw = Promise.resolve(client.renew(current.idToken));
+      raw = Promise.resolve(client.renew({ sub: current.sub, renewKey: startedKey }));
     } catch {
       raw = Promise.resolve({ ok: false, reason: 'unavailable' });
     }
     const p = raw.then(
-      (result) => applyRenewResult(result, startedEpoch, current),
-      () => applyRenewResult({ ok: false, reason: 'unavailable' }, startedEpoch, current),
+      (result) => applyRenewResult(result, startedEpoch, current, startedKey),
+      () => applyRenewResult({ ok: false, reason: 'unavailable' }, startedEpoch, current, startedKey),
     );
     renewCycle = p;
     void p.then(() => {
@@ -335,10 +479,13 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
   };
 
   const attemptScheduledRenew = (): void => {
+    if (modeState !== 'redirect') return;
+    expireIfDue();
     const current = session;
-    if (!current || renewExhausted) return;
-    if (nowMs() >= current.expiresAtMs) {
-      endSession();
+    if (!current || needsSignInState) return;
+    const now = nowMs();
+    if (now >= current.expiresAtMs && renewKey === null) {
+      markNeedsSignIn();
       return;
     }
     if (renewCycle) return;
@@ -353,36 +500,51 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
 
   const handleWake = (): void => {
     if (modeState !== 'redirect') return;
+    expireIfDue();
     const current = session;
-    if (!current) return;
+    if (!current || needsSignInState) return;
+    if (renewKey === null) return;
+    if (!isOnline()) return;
     const now = nowMs();
-    if (now >= current.expiresAtMs) {
-      endSession();
+    if (renewEndsAtMs !== null && now >= renewEndsAtMs) {
+      markNeedsSignIn();
       return;
     }
-    if (renewExhausted) return;
-    if (current.expiresAtMs - now < RENEW_BEFORE_MS && !renewCycle) {
-      clearRenewTimer();
-      attemptScheduledRenew();
-    }
+    const ended = now >= current.expiresAtMs;
+    const close = current.expiresAtMs - now < RENEW_BEFORE_MS;
+    if (!ended && !close) return;
+    if (renewCycle) return;
+    clearRenewTimer();
+    void renewNow();
   };
 
   onWake(handleWake);
 
+  const noticeForStartError = (err: unknown): SignInNotice => {
+    if (err instanceof Error && err.message === 'storage_blocked') return 'storage_blocked';
+    const name =
+      typeof err === 'object' && err !== null && 'name' in err ? (err as { name?: unknown }).name : undefined;
+    if (name === 'QuotaExceededError' || name === 'SecurityError') return 'storage_blocked';
+    return 'unavailable';
+  };
+
   const startAutoRedirect = (request: RedirectRequest): Promise<void> => {
+    const failed = (err: unknown): void => {
+      updateNotice(noticeForStartError(err));
+    };
     let started: Promise<void>;
     try {
       started = Promise.resolve(redirect.start(request));
-    } catch {
-      noticeState = 'unavailable';
+    } catch (err) {
+      failed(err);
       return Promise.resolve();
     }
     // On success the promise stays pending: the browser is leaving, so the screen keeps saying it is loading.
     return new Promise<void>((resolve) => {
       started.then(
         () => undefined,
-        () => {
-          noticeState = 'unavailable';
+        (err: unknown) => {
+          failed(err);
           resolve();
         },
       );
@@ -399,26 +561,29 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
     const startedEpoch = epoch;
     let raw: unknown;
     try {
-      raw = await client.code(ret.code, ret.codeVerifier);
+      raw = await client.code({ code: ret.code, codeVerifier: ret.codeVerifier, drive: ret.drive === true });
     } catch {
       raw = null;
     }
+    const answeredAt = nowMs();
     // A late answer after a sign-out is dropped.
     if (startedEpoch !== epoch) return;
-    const result = readResult(raw, readAuthAnswer);
+    const result = readResult(raw, readCodeAnswer);
     if (!result.ok) {
-      noticeState =
-        result.reason === 'refused' ? 'refused' : result.reason === 'not_allowed' ? 'not_allowed' : 'unavailable';
+      if (result.reason === 'not_allowed') removeRemembered();
+      updateNotice(
+        result.reason === 'refused' ? 'refused' : result.reason === 'not_allowed' ? 'not_allowed' : 'unavailable',
+      );
       return;
     }
     const data = result.data;
     if (data.idToken === null) {
-      noticeState = 'unavailable';
+      updateNotice('unavailable');
       return;
     }
     const parsed = sessionFromIdToken(data.idToken);
     if (!parsed || parsed.expiresAtMs <= nowMs()) {
-      noticeState = 'unavailable';
+      updateNotice('unavailable');
       return;
     }
     epoch += 1;
@@ -430,17 +595,21 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
       expiresAtMs: parsed.expiresAtMs,
     };
     session = established;
+    driveChosen = ret.drive === true;
     driveGrantedState = false;
     driveToken = null;
     driveInFlight = null;
     renewCycle = null;
     renewFailures = 0;
-    renewExhausted = false;
+    needsSignInState = false;
+    renewKey = data.renewKey;
+    renewEndsAtMs = renewKey === null ? null : answeredAt + RENEWAL_LIFETIME_MS;
     pendingConsent = data.needsConsent;
-    applyDriveAnswer(data.drive);
-    persistRemembered();
+    applyDriveAnswer(data.drive, driveChosen);
+    rememberSignIn();
     armSessionTimers();
     notifyLocal(established);
+    notifyState();
     if (session !== established) return;
     // needsConsent after a normal or silent request starts one consent redirect; never after consent itself.
     if (data.needsConsent && (ret.asked === 'normal' || ret.asked === 'silent')) {
@@ -449,7 +618,6 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
   };
 
   const runInit = async (clientId: string): Promise<void> => {
-    noticeState = null;
     // The address is cleaned first, on every kind of return. A retry after an unanswered /config reuses it.
     if (capturedReturn === null) {
       try {
@@ -458,6 +626,7 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
         capturedReturn = { kind: 'mismatch' };
       }
     }
+    updateNotice(null);
     let offered: boolean | null;
     try {
       const answer = await client.oneSignIn();
@@ -466,7 +635,7 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
       offered = null;
     }
     if (offered === null) {
-      noticeState = 'unavailable';
+      updateNotice('unavailable');
       throw new Error('The sign-in service could not be reached');
     }
     if (!offered) {
@@ -481,22 +650,22 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
     const ret = capturedReturn ?? { kind: 'none' };
     capturedReturn = null;
     if (ret.kind === 'mismatch') {
-      noticeState = 'mismatch';
+      updateNotice('mismatch');
       return;
     }
     if (ret.kind === 'refused') {
-      noticeState = 'refused';
+      updateNotice('refused');
       return;
     }
     if (ret.kind === 'quiet') {
       // A silent try that came back quiet is not repeated on this load and shows no error.
-      noticeState = null;
+      updateNotice(null);
       return;
     }
     if (ret.kind === 'none') {
       if (!isOnline()) return;
       const remembered = readRemembered();
-      if (!remembered) return;
+      if (remembered === null || remembered.kind !== 'account') return;
       await startAutoRedirect({ drive: remembered.drive, kind: 'silent', accountHint: remembered.sub });
       return;
     }
@@ -514,15 +683,10 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
     return p;
   };
 
-  const activeSession = (): GoogleSession | null => {
-    if (!session) return null;
-    if (nowMs() >= session.expiresAtMs) return null;
-    return session;
-  };
-
   const current = (): GoogleSession | null => {
     if (modeState === 'button') return older.current();
-    if (session && nowMs() >= session.expiresAtMs) endSession();
+    expireIfDue();
+    // In redirect mode the session stays after its token has ended, so an open draft stays on the screen.
     return session;
   };
 
@@ -543,68 +707,102 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
     };
   };
 
+  const onState = (run: () => void): (() => void) => {
+    if (modeState === 'button') return () => undefined;
+    stateListeners.add(run);
+    return () => {
+      stateListeners.delete(run);
+    };
+  };
+
+  const needsSignIn = (): boolean => {
+    if (modeState === 'button') return false;
+    expireIfDue();
+    return needsSignInState;
+  };
+
+  const tellSignOut = (sub: string, key: string): void => {
+    try {
+      void Promise.resolve(client.signOut({ sub, renewKey: key })).catch(() => undefined);
+    } catch {
+      // Best effort: sign-out here never fails because the relay could not be told.
+    }
+  };
+
   const signOut = (): void => {
     if (modeState === 'button') {
       older.signOut();
       return;
     }
+    const leaving = session;
+    const leavingKey = renewKey;
     epoch += 1;
     driveGeneration += 1;
     session = null;
     driveGrantedState = false;
+    driveChosen = false;
     driveToken = null;
     pendingConsent = false;
+    renewKey = null;
+    renewEndsAtMs = null;
+    needsSignInState = false;
     renewFailures = 0;
-    renewExhausted = false;
     renewCycle = null;
     driveInFlight = null;
     capturedReturn = null;
     noticeState = null;
-    clearRenewTimer();
-    clearExpiryTimer();
-    try {
-      storage.removeItem(SIGNIN_KEY);
-    } catch {
-      // Nothing more can be done when storage refuses the removal.
-    }
+    clearSessionTimers();
+    if (leaving !== null && leavingKey !== null) tellSignOut(leaving.sub, leavingKey);
+    rememberChoose();
     notifyLocal(null);
+    notifyState();
   };
 
   const begin = (o: { drive: boolean; choose?: boolean }): void => {
     if (modeState !== 'redirect') return;
     const remembered = readRemembered();
-    const kind: RedirectKind = o.choose ? 'choose' : pendingConsent ? 'consent' : 'normal';
+    const wantChoose = o.choose === true || (remembered !== null && remembered.kind === 'choose');
+    const kind: RedirectKind = wantChoose ? 'choose' : pendingConsent ? 'consent' : 'normal';
     // login_hint carries the account id (sub), never the email. A choose request needs Google's account list.
-    const hint = o.choose ? undefined : session?.sub ?? remembered?.sub;
+    const hint =
+      kind === 'choose'
+        ? undefined
+        : session?.sub ?? (remembered !== null && remembered.kind === 'account' ? remembered.sub : undefined);
     const request: RedirectRequest = { drive: o.drive === true, kind };
     if (hint !== undefined) request.accountHint = hint;
+    const failed = (err: unknown): void => {
+      updateNotice(noticeForStartError(err));
+    };
     try {
       const started = redirect.start(request);
-      if (started && typeof started.catch === 'function') {
-        void started.catch(() => {
-          noticeState = 'unavailable';
-        });
+      if (started && typeof started.then === 'function') {
+        void started.catch(failed);
       }
-    } catch {
-      noticeState = 'unavailable';
+    } catch (err) {
+      failed(err);
     }
   };
 
   const driveGranted = (): boolean => {
     if (modeState === 'button') return false;
-    if (!driveGrantedState || !activeSession()) return false;
-    return true;
+    return session !== null && driveGrantedState;
   };
 
   const getAccessToken = (): Promise<string> => {
     if (modeState !== 'redirect') return Promise.reject(new Error('Drive is not available'));
+    expireIfDue();
     const currentSession = session;
-    if (!currentSession || nowMs() >= currentSession.expiresAtMs) return Promise.reject(new Error('Not signed in'));
-    if (!driveGrantedState) return Promise.reject(new Error('Drive is not allowed'));
-    if (driveToken && nowMs() < driveToken.expiresAtMs - DRIVE_REUSE_MS) {
+    if (!currentSession || !driveGrantedState) return Promise.reject(new Error('Not signed in'));
+    if (needsSignInState) {
+      // No renewal runs any more; the token in hand may still be used until it ends.
+      if (driveToken !== null && nowMs() < driveToken.expiresAtMs) return Promise.resolve(driveToken.accessToken);
+      return Promise.reject(new Error('Sign-in has ended'));
+    }
+    if (driveToken !== null && nowMs() < driveToken.expiresAtMs - DRIVE_REUSE_MS) {
       return Promise.resolve(driveToken.accessToken);
     }
     if (driveInFlight) return driveInFlight;
+    if (renewKey === null) return Promise.reject(new Error('Drive token could not be renewed'));
     const startedEpoch = epoch;
     const startedDriveGeneration = driveGeneration;
     const p: Promise<string> = renewNow().then(
@@ -613,7 +811,7 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
         if (startedEpoch !== epoch || startedDriveGeneration !== driveGeneration) {
           throw new Error('Signed out');
         }
-        if (!outcome.applied || !driveGrantedState || !driveToken) {
+        if (!outcome.applied || !driveGrantedState || driveToken === null) {
           throw new Error('Drive token could not be renewed');
         }
         return driveToken.accessToken;
@@ -642,19 +840,17 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
     const startedEpoch = epoch;
     let raw: unknown;
     try {
-      raw = await client.disconnect(currentSession.idToken);
+      raw = await client.disconnect(currentSession.idToken, driveToken === null ? null : driveToken.accessToken);
     } catch {
       return false;
     }
     const result = readDisconnectResult(raw);
-    if (!result.ok) return false;
+    if (!result.ok || result.data !== true) return false;
     if (startedEpoch === epoch && session === currentSession) {
-      driveGrantedState = false;
-      driveToken = null;
-      driveGeneration += 1;
-      driveInFlight = null;
+      clearDriveGrant();
       pendingConsent = true;
-      persistRemembered();
+      rememberSignIn();
+      notifyState();
     }
     return true;
   };
@@ -667,6 +863,8 @@ export const createOneSignIn: CreateOneSignIn = (deps) => {
     signOut,
     mode: () => modeState,
     notice: () => noticeState,
+    needsSignIn,
+    onState,
     begin,
     driveGranted,
     driveTokens: () => driveTokenSource,
