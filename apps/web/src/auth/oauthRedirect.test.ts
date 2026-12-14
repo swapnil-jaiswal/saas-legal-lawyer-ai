@@ -26,15 +26,28 @@ const s256 = async (verifier: string): Promise<string> => {
   return b64url(new Uint8Array(digest));
 };
 
-const setup = (options: { now?: number; fail?: 'get' | 'set' | 'remove' } = {}) => {
+const setup = (
+  options: {
+    now?: number;
+    fail?: 'get' | 'set' | 'remove';
+    /** A storage that silently does nothing or gives back something else on the read after the write. */
+    startStorage?: 'drops' | 'reads-null' | 'reads-other' | 'reads-throw';
+  } = {},
+) => {
   const store = new Map<string, string>();
+  const writes: string[] = [];
   const storage = {
     getItem: vi.fn((key: string): string | null => {
       if (options.fail === 'get') throw new Error('storage blocked');
+      if (options.startStorage === 'reads-throw' && writes.length > 0) throw new Error('storage blocked');
+      if (options.startStorage === 'reads-null' && writes.length > 0) return null;
+      if (options.startStorage === 'reads-other' && writes.length > 0) return 'something else';
       return store.get(key) ?? null;
     }),
     setItem: vi.fn((key: string, value: string): void => {
       if (options.fail === 'set') throw new Error('storage blocked');
+      writes.push(key);
+      if (options.startStorage === 'drops') return;
       store.set(key, value);
     }),
     removeItem: vi.fn((key: string): void => {
@@ -166,10 +179,21 @@ describe('createOauthRedirect start', () => {
     expect(t.storage.setItem).toHaveBeenCalledTimes(2);
   });
 
-  it('rejects and stays on the page when storage throws', async () => {
+  it('rejects with storage_blocked and stays on the page when storage throws', async () => {
     const t = setup({ fail: 'set' });
-    await expect(t.redirect.start({ drive: false, kind: 'normal' })).rejects.toThrow();
+    await expect(t.redirect.start({ drive: false, kind: 'normal' })).rejects.toThrow(new Error('storage_blocked'));
+    await expect(t.redirect.start({ drive: false, kind: 'normal' })).rejects.toThrow(/^storage_blocked$/);
     expect(t.go).not.toHaveBeenCalled();
+  });
+
+  it('rejects with storage_blocked and stays on the page when the stored request cannot be read back', async () => {
+    for (const startStorage of ['drops', 'reads-null', 'reads-other', 'reads-throw'] as const) {
+      const t = setup({ startStorage });
+      await expect(t.redirect.start({ drive: true, kind: 'normal' })).rejects.toThrow(
+        new Error('storage_blocked'),
+      );
+      expect(t.go).not.toHaveBeenCalled();
+    }
   });
 });
 
@@ -178,7 +202,9 @@ describe('createOauthRedirect finish', () => {
     const t = setup();
     const { state, verifier } = await startAndReturn(
       t,
-      '?code=fake-code-1&state=STATE&scope=openid&utm_source=test&error_description=none',
+      '?code=fake-code-1&state=STATE&scope=openid&error_description=none&error_subtype=sub' +
+        '&error_uri=https%3A%2F%2Fexample.test%2Fe&iss=https%3A%2F%2Faccounts.google.com' +
+        '&authuser=0&hd=example.test&prompt=consent&session_state=abc&utm_source=test',
       '#top',
     );
     const result = t.redirect.finish();
@@ -295,17 +321,85 @@ describe('createOauthRedirect finish', () => {
     }
   });
 
-  it('is none when the address has no state with a code or an error', async () => {
-    const searches = ['', '?code=fake-code-1', '?error=access_denied', '?state=some-state', '?state=some-state&keep=1'];
+  it('is none when the address is not a return', async () => {
+    const searches = [
+      '',
+      '?keep=1',
+      '?code=fake-code-1',
+      '?code=fake-code-1&keep=1',
+      '?error=access_denied',
+      '?scope=openid',
+      '?iss=https%3A%2F%2Faccounts.google.com',
+      '?authuser=0',
+      '?prompt=consent&hd=example.test',
+    ];
     for (const search of searches) {
       const t = setup();
       await t.redirect.start({ drive: false, kind: 'normal' });
       t.location.search = search;
-      expect(t.redirect.finish()).toEqual({ kind: 'none' });
-      expect(t.replaceUrl).not.toHaveBeenCalled();
-      expect(t.entry()).not.toBeNull();
-      expect(t.storage.removeItem).not.toHaveBeenCalled();
+      expect(t.redirect.finish(), search).toEqual({ kind: 'none' });
+      expect(t.replaceUrl, search).not.toHaveBeenCalled();
+      expect(t.entry(), search).not.toBeNull();
+      expect(t.storage.removeItem, search).not.toHaveBeenCalled();
     }
+  });
+
+  it('counts state alone as a return and answers mismatch without a code', async () => {
+    const t = setup();
+    await t.redirect.start({ drive: false, kind: 'normal' });
+    const state = startUrl(t.go).searchParams.get('state') as string;
+    t.location.search = `?state=${encodeURIComponent(state)}&keep=1`;
+    expect(t.redirect.finish()).toEqual({ kind: 'mismatch' });
+    expect(t.replaceUrl).toHaveBeenCalledWith(`${ORIGIN}/?keep=1`);
+    expect(t.entry()).toBeNull();
+  });
+
+  it('counts code with scope, iss or authuser as a return without a state', async () => {
+    for (const extra of ['scope=openid', 'iss=https%3A%2F%2Faccounts.google.com', 'authuser=0']) {
+      const t = setup();
+      t.location.search = `?code=fake-code-1&${extra}&keep=1`;
+      expect(t.redirect.finish(), extra).toEqual({ kind: 'mismatch' });
+      expect(t.replaceUrl, extra).toHaveBeenCalledWith(`${ORIGIN}/?keep=1`);
+    }
+  });
+
+  it('answers mismatch when iss is present and is not Google', async () => {
+    const t = setup();
+    await t.redirect.start({ drive: false, kind: 'normal' });
+    const state = startUrl(t.go).searchParams.get('state') as string;
+    t.location.search = `?code=fake-code-1&state=${encodeURIComponent(state)}&iss=https%3A%2F%2Fevil.example&keep=1`;
+    expect(t.redirect.finish()).toEqual({ kind: 'mismatch' });
+    expect(t.replaceUrl).toHaveBeenCalledWith(`${ORIGIN}/?keep=1`);
+    expect(t.entry()).toBeNull();
+
+    for (const iss of ['', 'accounts.google.com', 'https://accounts.google.com/', 'HTTP://accounts.google.com']) {
+      const other = setup();
+      await other.redirect.start({ drive: false, kind: 'normal' });
+      const otherState = startUrl(other.go).searchParams.get('state') as string;
+      other.location.search = `?code=fake-code-1&state=${encodeURIComponent(otherState)}&iss=${encodeURIComponent(iss)}`;
+      expect(other.redirect.finish(), iss).toEqual({ kind: 'mismatch' });
+      expect(other.entry(), iss).toBeNull();
+    }
+  });
+
+  it('accepts iss when it is Google', async () => {
+    const t = setup();
+    await t.redirect.start({ drive: false, kind: 'normal' });
+    const state = startUrl(t.go).searchParams.get('state') as string;
+    t.location.search = `?code=fake-code-1&state=${encodeURIComponent(state)}&iss=${encodeURIComponent('https://accounts.google.com')}`;
+    expect(t.redirect.finish()).toMatchObject({ kind: 'code', code: 'fake-code-1' });
+  });
+
+  it('cleans iss, authuser, hd, prompt and session_state and keeps other parameters', async () => {
+    const t = setup();
+    await t.redirect.start({ drive: false, kind: 'normal' });
+    const state = startUrl(t.go).searchParams.get('state') as string;
+    t.location.search =
+      `?state=${encodeURIComponent(state)}&code=fake-code-1&iss=https%3A%2F%2Faccounts.google.com` +
+      '&authuser=0&hd=example.test&prompt=none&session_state=abc&utm_source=test';
+    t.location.hash = '#top';
+    expect(t.redirect.finish()).toMatchObject({ kind: 'code' });
+    expect(t.replaceUrl).toHaveBeenCalledWith(`${ORIGIN}/?utm_source=test#top`);
   });
 
   it('answers none on a second finish and reads the address only once', async () => {

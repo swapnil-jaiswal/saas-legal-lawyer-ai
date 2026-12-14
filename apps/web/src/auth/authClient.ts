@@ -1,8 +1,11 @@
 import type {
-  AuthAnswer,
+  AuthCodeAnswer,
   AuthCodeRequest,
   AuthConfigResponse,
+  AuthDisconnectRequest,
   AuthDisconnectResponse,
+  AuthRenewAnswer,
+  AuthSessionRequest,
   DriveAnswer,
 } from '@arzi/core/apiAuth';
 import {
@@ -10,18 +13,28 @@ import {
   AUTH_CONFIG_PATH,
   AUTH_DISCONNECT_PATH,
   AUTH_RENEW_PATH,
+  AUTH_SIGN_OUT_PATH,
 } from '@arzi/core/apiAuth';
 import type { AuthResult, CreateAuthClient } from '../contractAuth';
 
 const JSON_TYPE = 'application/json';
 const DEFAULT_TIMEOUT_MS = 20000;
+const RENEW_KEY_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
+const isNonEmptyString = (value: unknown): value is string =>
+  typeof value === 'string' && value !== '';
+
 /** Reads the body as JSON, giving undefined for an empty or non-JSON body. */
 const readJson = async (response: Response): Promise<unknown> => {
-  const text = await response.text();
+  let text: string;
+  try {
+    text = await response.text();
+  } catch {
+    return undefined;
+  }
   if (text.trim() === '') return undefined;
   try {
     return JSON.parse(text) as unknown;
@@ -38,32 +51,53 @@ const isDriveAnswer = (value: unknown): value is DriveAnswer => {
   const accessToken = value['accessToken'];
   const expiresInSeconds = value['expiresInSeconds'];
   return (
-    typeof accessToken === 'string' &&
-    accessToken !== '' &&
+    isNonEmptyString(accessToken) &&
     typeof expiresInSeconds === 'number' &&
     Number.isFinite(expiresInSeconds) &&
     expiresInSeconds > 0
   );
 };
 
-/** The answer of /code and /renew, field by field. */
-const isAuthAnswer = (value: unknown): value is AuthAnswer => {
+/** null, or the 43 base64url characters of 32 random bytes. */
+const isRenewKey = (value: unknown): value is string | null =>
+  value === null || (typeof value === 'string' && RENEW_KEY_PATTERN.test(value));
+
+/** The answer of /code, field by field. */
+const isAuthCodeAnswer = (value: unknown): value is AuthCodeAnswer => {
   if (!isRecord(value)) return false;
-  const idToken = value['idToken'];
-  if (idToken !== null && (typeof idToken !== 'string' || idToken === '')) return false;
+  if (!isNonEmptyString(value['idToken'])) return false;
   if (!isDriveAnswer(value['drive'])) return false;
+  if (!isRenewKey(value['renewKey'])) return false;
   return typeof value['needsConsent'] === 'boolean';
+};
+
+/** The answer of /renew, field by field. */
+const isAuthRenewAnswer = (value: unknown): value is AuthRenewAnswer => {
+  if (!isRecord(value)) return false;
+  if (!isNonEmptyString(value['idToken'])) return false;
+  return isDriveAnswer(value['drive']);
 };
 
 const isAuthConfig = (value: unknown): value is AuthConfigResponse =>
   isRecord(value) && typeof value['oneSignIn'] === 'boolean';
 
-const isDisconnected = (value: unknown): value is AuthDisconnectResponse =>
-  isRecord(value) && value['disconnected'] === true;
+const isDisconnectAnswer = (value: unknown): value is AuthDisconnectResponse =>
+  isRecord(value) && typeof value['disconnected'] === 'boolean';
 
-const reasonForStatus = (status: number): 'refused' | 'not_allowed' | 'unavailable' => {
-  if (status === 401) return 'refused';
-  if (status === 403) return 'not_allowed';
+const errorCodeOf = (value: unknown): string | null => {
+  if (!isRecord(value)) return null;
+  const error = value['error'];
+  if (!isRecord(error)) return null;
+  return typeof error['code'] === 'string' ? error['code'] : null;
+};
+
+/** 401 is refused; 403 only with the code not_allowed is not_allowed; everything else is unavailable. */
+const reasonForResponse = async (response: Response): Promise<'refused' | 'not_allowed' | 'unavailable'> => {
+  if (response.status === 401) return 'refused';
+  if (response.status === 403) {
+    const parsed = await readJson(response);
+    return errorCodeOf(parsed) === 'not_allowed' ? 'not_allowed' : 'unavailable';
+  }
   return 'unavailable';
 };
 
@@ -116,15 +150,16 @@ export const createAuthClient: CreateAuthClient = ({
     return fetchWithTimeout(fetchImpl, `${root}${path}`, init, timeoutMs);
   };
 
-  const postAnswer = async (
+  const postAnswer = async <T>(
     path: string,
     options: { token?: string; body?: unknown },
-  ): Promise<AuthResult<AuthAnswer>> => {
+    check: (value: unknown) => value is T,
+  ): Promise<AuthResult<T>> => {
     const response = await send('POST', path, options);
     if (response === null) return { ok: false, reason: 'unavailable' };
-    if (!response.ok) return { ok: false, reason: reasonForStatus(response.status) };
+    if (!response.ok) return { ok: false, reason: await reasonForResponse(response) };
     const parsed = await readJson(response);
-    if (!isAuthAnswer(parsed)) return { ok: false, reason: 'unavailable' };
+    if (!check(parsed)) return { ok: false, reason: 'unavailable' };
     return { ok: true, data: parsed };
   };
 
@@ -139,21 +174,42 @@ export const createAuthClient: CreateAuthClient = ({
       return isAuthConfig(parsed) ? parsed.oneSignIn : null;
     },
 
-    code: (code: string, codeVerifier: string): Promise<AuthResult<AuthAnswer>> => {
-      const body: AuthCodeRequest = { code, codeVerifier };
-      return postAnswer(AUTH_CODE_PATH, { body });
+    code: (o: { code: string; codeVerifier: string; drive: boolean }): Promise<AuthResult<AuthCodeAnswer>> => {
+      const body: AuthCodeRequest = { code: o.code, codeVerifier: o.codeVerifier, drive: o.drive };
+      return postAnswer(AUTH_CODE_PATH, { body }, isAuthCodeAnswer);
     },
 
-    renew: (idToken: string): Promise<AuthResult<AuthAnswer>> =>
-      postAnswer(AUTH_RENEW_PATH, { token: idToken }),
+    renew: (o: { sub: string; renewKey: string }): Promise<AuthResult<AuthRenewAnswer>> => {
+      const body: AuthSessionRequest = { sub: o.sub, renewKey: o.renewKey };
+      return postAnswer(AUTH_RENEW_PATH, { body }, isAuthRenewAnswer);
+    },
 
-    disconnect: async (idToken: string): Promise<AuthResult<null>> => {
-      const response = await send('POST', AUTH_DISCONNECT_PATH, { token: idToken });
+    signOut: (o: { sub: string; renewKey: string }): Promise<void> => {
+      const body: AuthSessionRequest = { sub: o.sub, renewKey: o.renewKey };
+      try {
+        // keepalive lets the request finish even when the page is going away. Nobody waits for the answer,
+        // and a failure is never passed on.
+        const sent = fetchImpl(`${root}${AUTH_SIGN_OUT_PATH}`, {
+          method: 'POST',
+          headers: { Accept: JSON_TYPE, 'Content-Type': JSON_TYPE },
+          body: JSON.stringify(body),
+          keepalive: true,
+        });
+        Promise.resolve(sent).catch(() => undefined);
+      } catch {
+        // Best effort only.
+      }
+      return Promise.resolve();
+    },
+
+    disconnect: async (idToken: string, driveToken: string | null): Promise<AuthResult<boolean>> => {
+      const body: AuthDisconnectRequest = { driveToken };
+      const response = await send('POST', AUTH_DISCONNECT_PATH, { token: idToken, body });
       if (response === null) return { ok: false, reason: 'unavailable' };
-      if (!response.ok) return { ok: false, reason: reasonForStatus(response.status) };
+      if (!response.ok) return { ok: false, reason: await reasonForResponse(response) };
       const parsed = await readJson(response);
-      if (!isDisconnected(parsed)) return { ok: false, reason: 'unavailable' };
-      return { ok: true, data: null };
+      if (!isDisconnectAnswer(parsed)) return { ok: false, reason: 'unavailable' };
+      return { ok: true, data: parsed.disconnected };
     },
   };
 };

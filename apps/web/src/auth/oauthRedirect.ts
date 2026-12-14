@@ -30,13 +30,22 @@ const RETURN_PARAMS = [
   'scope',
   'error',
   'error_description',
+  'error_subtype',
   'error_uri',
-  'authuser',
-  'prompt',
-  'hd',
   'iss',
+  'authuser',
+  'hd',
+  'prompt',
   'session_state',
 ];
+
+const GOOGLE_ISSUER = 'https://accounts.google.com';
+
+/** A load is a return only with state, or with code together with scope, iss or authuser. */
+const isReturnAddress = (params: URLSearchParams): boolean => {
+  if (params.has('state')) return true;
+  return params.has('code') && (params.has('scope') || params.has('iss') || params.has('authuser'));
+};
 
 interface StoredRequest {
   state: string;
@@ -121,8 +130,17 @@ export const createOauthRedirect: CreateOauthRedirect = ({
       asked: request.kind,
       startedAt: nowMs(),
     };
-    // Storage first: a private-mode refusal rejects here, before the page is left with nothing stored.
-    storage.setItem(STORAGE_KEY, JSON.stringify(stored));
+    // Storage first, and read back: a storage that refuses or silently drops the value blocks the start,
+    // before the page is left with nothing stored.
+    const raw = JSON.stringify(stored);
+    let kept: boolean;
+    try {
+      storage.setItem(STORAGE_KEY, raw);
+      kept = storage.getItem(STORAGE_KEY) === raw;
+    } catch {
+      kept = false;
+    }
+    if (!kept) throw new Error('storage_blocked');
 
     const params = new URLSearchParams();
     params.set('client_id', clientId);
@@ -145,11 +163,8 @@ export const createOauthRedirect: CreateOauthRedirect = ({
     finished = true;
 
     const params = new URLSearchParams(location.search);
-    const state = params.get('state');
-    const hasCode = params.has('code');
-    const hasError = params.has('error');
     // Not a return: leave the address and the stored request alone.
-    if (state === null || (!hasCode && !hasError)) return { kind: 'none' };
+    if (!isReturnAddress(params)) return { kind: 'none' };
 
     // Clean before anything else, on every return, so sign-in material never stays in the address bar.
     replaceUrl(cleanedAddress());
@@ -163,7 +178,11 @@ export const createOauthRedirect: CreateOauthRedirect = ({
       return { kind: 'mismatch' };
     }
 
+    const issuer = params.get('iss');
+    if (issuer !== null && issuer !== GOOGLE_ISSUER) return { kind: 'mismatch' };
     if (stored === null) return { kind: 'mismatch' };
+    const state = params.get('state');
+    if (state === null) return { kind: 'mismatch' };
     if (state !== stored.state) return { kind: 'mismatch' };
     if (nowMs() - stored.startedAt > MAX_REQUEST_AGE_MS) return { kind: 'mismatch' };
 
