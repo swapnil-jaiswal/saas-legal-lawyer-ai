@@ -150,6 +150,10 @@ export const fakeWorld = async (page: Page, opts: WorldOptions = {}): Promise<Wo
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors(origin) });
     const path = new URL(req.url()).pathname;
     const headers = { ...cors(origin), 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };
+    // The older button: these tests are about the screens that came before one sign-in.
+    if (path === '/v1/auth/config' && req.method() === 'GET') {
+      return route.fulfill({ status: 200, headers, body: JSON.stringify({ oneSignIn: false }) });
+    }
     if (path === '/v1/me') {
       meCalls += 1;
       const me = opts.me ?? { status: 200, json: meBody };
