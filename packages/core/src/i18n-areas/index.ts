@@ -67,5 +67,5 @@ export const AREA_WORDS: Readonly<Record<string, UiCatalogue>> = {
   calendar: calendarWords,
   doctype: doctypeWords,
   dictation: dictationWords,
-  dictation_boxes: dictationBoxesWords,
+  dictation_box: dictationBoxesWords,
 }

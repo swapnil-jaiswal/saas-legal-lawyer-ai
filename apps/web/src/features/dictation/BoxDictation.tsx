@@ -99,6 +99,10 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
 const isWordChar = (ch: string | undefined): boolean =>
   ch !== undefined && ch !== '' && /[\p{L}\p{N}]/u.test(ch)
 
+const isSpace = (ch: string | undefined): boolean => ch !== undefined && /\s/.test(ch)
+const OPENS = /^[([{"'“‘/-]$/
+const CLOSES = /^[.,;:!?)\]}»"'”’]$/
+
 /** Places the dictated text at [start, end) of value, with one space where words would touch. */
 export const insertDictatedText = (
   value: string,
@@ -114,8 +118,12 @@ export const insertDictatedText = (
   if (insert === '') return { value, caret: e }
   const prevChar = before.length > 0 ? before[before.length - 1] : undefined
   const nextChar = after.length > 0 ? after[0] : undefined
-  if (isWordChar(prevChar) && isWordChar(insert[0])) insert = ` ${insert}`
-  if (isWordChar(insert[insert.length - 1]) && isWordChar(nextChar)) insert = `${insert} `
+  if (prevChar !== undefined && !isSpace(prevChar) && !OPENS.test(prevChar) && isWordChar(insert[0])) {
+    insert = ` ${insert}`
+  }
+  if (nextChar !== undefined && !isSpace(nextChar) && !CLOSES.test(nextChar) && isWordChar(insert[insert.length - 1])) {
+    insert = `${insert} `
+  }
   return { value: before + insert + after, caret: before.length + insert.length }
 }
 

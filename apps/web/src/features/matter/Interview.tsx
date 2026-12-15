@@ -71,8 +71,7 @@ const progressStyle: CSSProperties = { margin: '0 0 8px', fontSize: 13 };
 
 const now = (): string => new Date().toISOString();
 
-const TopicField = ({ topic, title, boxId, checkId, stored, onAnswer }: {
-  topic: Topic;
+const TopicField = ({ title, boxId, checkId, stored, onAnswer }: {
   title: string;
   boxId: string;
   checkId: string;
@@ -143,7 +142,6 @@ export const Interview = ({ answers, mode, onModeChange, onAnswer, stay, onStayC
     return (
       <TopicField
         key={topic.topic}
-        topic={topic}
         title={title}
         boxId={boxId}
         checkId={checkId}
