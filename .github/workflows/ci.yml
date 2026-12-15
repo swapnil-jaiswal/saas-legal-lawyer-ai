@@ -52,15 +52,15 @@ jobs:
         env:
           ARZI_REQUIRE_BUNDLES: '1'
 
-  unit:
+  # Each part is a job of its own and not a matrix: a matrix is one result for the gate below, and GitHub can call it a
+  # success although one of its parts was cancelled before it began.
+  unit-1:
     needs: privacy
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: ['1/2', '2/2']
-    steps:
+    env:
+      SHARD: 1/2
+    steps: &unit
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
@@ -69,17 +69,23 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - run: npm test -- --shard=${{ matrix.shard }}
+      - run: npm test -- --shard="$SHARD"
 
-  e2e:
+  unit-2:
     needs: privacy
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: ['1/3', '2/3', '3/3']
-    steps:
+    env:
+      SHARD: 2/2
+    steps: *unit
+
+  e2e-1:
+    needs: privacy
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SHARD: 1/3
+    steps: &e2e
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
@@ -89,19 +95,36 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - run: npm run e2e -- --shard=${{ matrix.shard }}
+      - run: npm run e2e -- --shard="$SHARD"
+
+  e2e-2:
+    needs: privacy
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SHARD: 2/3
+    steps: *e2e
+
+  e2e-3:
+    needs: privacy
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SHARD: 3/3
+    steps: *e2e
 
   ci:
     name: ci
-    needs: [privacy, static, unit, e2e]
+    needs: [privacy, static, unit-1, unit-2, e2e-1, e2e-2, e2e-3]
     # Without this a failed job would leave `ci` skipped, and a skipped check counts as passed.
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions: {}
     steps:
       - name: every job passed
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          echo "privacy static unit e2e: $RESULTS"
-          [ "$RESULTS" = "success success success success" ]
+          echo "results: $RESULTS"
+          [ "$RESULTS" = "success success success success success success success" ]
