@@ -31,7 +31,12 @@ export function AppLayout({ email, nav, current, onNavigate, onSignOut, banner, 
       const target = event.target;
       if (bar === null || !(target instanceof HTMLElement) || bar.contains(target)) return;
       if (getComputedStyle(bar).position !== 'sticky' || getComputedStyle(bar).bottom === 'auto') return;
-      const under = target.getBoundingClientRect().bottom - bar.getBoundingClientRect().top + 8;
+      // Only a field or button the reader works with: a touched list or text that is merely focusable must not jump.
+      if (!target.matches(':focus-visible')) return;
+      const box = target.getBoundingClientRect();
+      const barTop = bar.getBoundingClientRect().top;
+      if (box.height > barTop - 16) return;
+      const under = box.bottom - barTop + 8;
       if (under > 0) window.scrollBy(0, under);
     };
     document.addEventListener('focusin', clear);
