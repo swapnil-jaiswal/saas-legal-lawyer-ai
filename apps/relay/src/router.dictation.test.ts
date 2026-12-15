@@ -87,7 +87,8 @@ describe('POST /v1/dictate, mounted', () => {
     expect(model).toBe(MODEL)
     expect(input).toMatchObject({ audio: AUDIO, language: 'en' })
     expect(input.initial_prompt).toBe(promptFor('en'))
-    expect(Object.keys(input).sort()).toEqual(['audio', 'initial_prompt', 'language'])
+    expect(input.vad_filter).toBe(true)
+    expect(Object.keys(input).sort()).toEqual(['audio', 'initial_prompt', 'language', 'vad_filter'])
     expect(s.claimDictation).toHaveBeenCalledWith(SUB, '2030-01-15', 2, {
       secondsPerDayPerAccount: 1_800, secondsPerDayTotal: 12_000,
     })

@@ -1,5 +1,5 @@
-// POST /v1/dictate. Order: method, configuration, Content-Length and body size, exact shape and sound length,
-// sign-in and approval, claim, model call, settle, answer { text, secondsLeftToday }. Once the speech call has
+// POST /v1/dictate. Order: method, configuration, Content-Length and body size, exact shape and stated size,
+// sign-in and approval, sound bytes measured, claim, model call, settle, answer { text, secondsLeftToday }. Once the speech call has
 // started, a failure or a timeout keeps the claim; it is given back only when the call was never made or the speech
 // service refused before working (a used-up free allocation is dictation_paused and is given back too). No sound,
 // text or provider answer is logged or echoed.
@@ -92,19 +92,17 @@ const isLanguage = (value: unknown): value is DictationLanguage =>
   typeof value === 'string' && (DICTATION_LANGUAGES as readonly string[]).includes(value)
 
 type Shape =
-  | { ok: true; value: DictationRequest; measuredMs: number }
+  | { ok: true; value: DictationRequest }
   | { ok: false; tooLarge: boolean }
 
 /**
- * Exactly four fields, all valid. Audio over the configured base64 cap is a payload that is too large. The sound
- * itself must be one of the recorder's containers, match the stated base type, be measurable from its bytes and
- * not last longer than maxChunkMs; anything else is refused before sign-in with the fixed bad request answer.
+ * Exactly four fields, all valid, and the stated size inside its limits. Audio over the configured base64 cap is
+ * a payload that is too large. Nothing here decodes or measures the sound: sign-in and approval come first.
  */
 const parseRequest = (
   value: unknown,
   allowedMime: readonly string[],
   maxAudioBase64Chars: number,
-  maxChunkMs: number,
 ): Shape => {
   if (!isObject(value)) return { ok: false, tooLarge: false }
   const keys = Object.keys(value)
@@ -123,12 +121,7 @@ const parseRequest = (
     || durationMs < DICTATION_MIN_MS || durationMs > DICTATION_MAX_MS) {
     return { ok: false, tooLarge: false }
   }
-  const bytes = decodeBase64Audio(audio)
-  if (bytes === null) return { ok: false, tooLarge: false }
-  const base = baseMime(mime)
-  const measuredMs = measureSoundMs(base, bytes)
-  if (measuredMs === null || measuredMs > maxChunkMs) return { ok: false, tooLarge: false }
-  return { ok: true, value: { audio, mime, language, durationMs }, measuredMs }
+  return { ok: true, value: { audio, mime, language, durationMs } }
 }
 
 /**
@@ -172,7 +165,7 @@ export const handleDictate: HandleDictate = async (req, env, deps) => {
   } catch {
     return fail(deps, 'bad_request', MESSAGES.badRequest)
   }
-  const parsed = parseRequest(raw, config.allowedMime, config.maxAudioBase64Chars, config.maxChunkMs)
+  const parsed = parseRequest(raw, config.allowedMime, config.maxAudioBase64Chars)
   if (!parsed.ok) {
     return parsed.tooLarge
       ? fail(deps, 'payload_too_large', MESSAGES.payloadTooLarge)
@@ -186,9 +179,14 @@ export const handleDictate: HandleDictate = async (req, env, deps) => {
   const ledger = deps.dictationLedger
   if (ledger === null) return fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
 
+  // Only signed-in, approved sound is decoded and measured; the bytes themselves state the length too.
+  const bytes = decodeBase64Audio(request.audio)
+  const measuredMs = bytes === null ? null : measureSoundMs(baseMime(request.mime), bytes, config.maxChunkMs)
+  if (measuredMs === null || measuredMs > config.maxChunkMs) return fail(deps, 'bad_request', MESSAGES.badRequest)
+
   const day = utcDayKey(deps.now())
   const statedSeconds = Math.ceil(Math.min(request.durationMs, config.maxChunkMs) / 1000)
-  const measuredSeconds = Math.ceil(parsed.measuredMs / 1000)
+  const measuredSeconds = Math.ceil(measuredMs / 1000)
   const seconds = Math.max(statedSeconds, measuredSeconds)
   let claim: DictationClaim
   try {

@@ -1,7 +1,7 @@
 /** Bindings and variables the relay reads from its environment. */
 /** The one method of the Workers AI binding the relay uses, written by hand so tests pass a plain object. */
 export interface AiBinding {
-  run(model: string, inputs: { audio: string; language: string; initial_prompt: string }): Promise<unknown>
+  run(model: string, inputs: { audio: string; language: string; initial_prompt: string; vad_filter?: boolean }): Promise<unknown>
 }
 
 export interface Env {

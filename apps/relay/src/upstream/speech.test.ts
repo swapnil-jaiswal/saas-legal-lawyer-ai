@@ -27,8 +27,14 @@ describe('callSpeech', () => {
       audio: REQUEST.audio,
       language: 'hi',
       initial_prompt: 'prompt words',
+      vad_filter: true,
     })
     expect(outcome).toEqual({ ok: true, text: 'made-up words' })
+  })
+
+  it('an empty text is a good answer, not a failure', async () => {
+    const run = vi.fn(async () => ({ text: '' }))
+    expect(await callSpeech(aiWith(run), REQUEST)).toEqual({ ok: true, text: '' })
   })
 
   it.each([

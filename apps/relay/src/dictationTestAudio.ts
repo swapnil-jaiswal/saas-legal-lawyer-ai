@@ -1,5 +1,5 @@
-// Invented sound containers for the dictation tests: tiny valid WebM/Opus, Ogg/Opus and MP4/AAC headers carrying
-// a chosen length. No real audio, no network, no package.
+// Invented sound containers for the dictation tests: tiny valid WebM/Opus, Ogg/Opus and MP4/AAC or Opus headers
+// carrying a chosen length. No real audio, no network, no package.
 
 const concat = (parts: readonly Uint8Array[]): Uint8Array => {
   let length = 0
@@ -65,13 +65,25 @@ const UNKNOWN_SIZE = Uint8Array.of(0xff)
 const ebmlUnknown = (id: number, data: Uint8Array): Uint8Array =>
   concat([idBytes(id), UNKNOWN_SIZE, data])
 
-const simpleBlock = (track: number, relativeMs: number): Uint8Array => {
-  const out = new Uint8Array(6)
+/** A single-frame Opus TOC byte for a frame of this length. */
+const packetTocFor = (ms: number): number => {
+  if (ms === 2.5) return 16 << 3
+  if (ms === 5) return 17 << 3
+  if (ms === 10) return 18 << 3
+  if (ms === 20) return 31 << 3
+  if (ms === 40) return 2 << 3
+  if (ms === 60) return 3 << 3
+  return 31 << 3
+}
+
+const simpleBlock = (track: number, relativeMs: number, packetMs: number): Uint8Array => {
+  const out = new Uint8Array(7)
   out[0] = 0x80 | track
   new DataView(out.buffer).setInt16(1, relativeMs, false)
   out[3] = 0x80
-  out[4] = 0xaa
-  out[5] = 0xbb
+  out[4] = packetTocFor(packetMs)
+  out[5] = 0xaa
+  out[6] = 0xbb
   return out
 }
 
@@ -85,6 +97,10 @@ export interface WebmOptions {
   codec?: string
   docType?: string
   unknownClusterSize?: boolean
+  /** Every block says time 0 while still holding its packet (the header lies low). */
+  forgeTimecodes?: boolean
+  /** Add a second Opus sound track (the relay refuses it). */
+  extraSoundTrack?: boolean
 }
 
 export function buildWebm(options: WebmOptions): Uint8Array {
@@ -93,28 +109,34 @@ export function buildWebm(options: WebmOptions): Uint8Array {
   if (options.containerDurationMs !== undefined) infoParts.push(ebml(0x4489, float64(options.containerDurationMs)))
   const info = ebml(0x1549a966, concat(infoParts))
 
-  const trackParts: Uint8Array[] = [
-    ebmlUint(0xd7, 1),
-    ebmlUint(0x83, 2),
-    ebml(0x86, bytesOf(options.codec ?? 'A_OPUS')),
-  ]
-  if (options.defaultDurationMs !== undefined) {
-    trackParts.push(ebmlUint(0x23e383, options.defaultDurationMs * 1_000_000))
+  const frame = options.defaultDurationMs ?? 20
+  const trackParts = (number: number): Uint8Array => {
+    const parts: Uint8Array[] = [
+      ebmlUint(0xd7, number),
+      ebmlUint(0x83, 2),
+      ebml(0x86, bytesOf(options.codec ?? 'A_OPUS')),
+    ]
+    if (options.defaultDurationMs !== undefined) {
+      parts.push(ebmlUint(0x23e383, options.defaultDurationMs * 1_000_000))
+    }
+    return ebml(0xae, concat(parts))
   }
-  const tracks = ebml(0x1654ae6b, ebml(0xae, concat(trackParts)))
+  const entries = [trackParts(1)]
+  if (options.extraSoundTrack === true) entries.push(trackParts(2))
+  const tracks = ebml(0x1654ae6b, concat(entries))
 
   const clusterParts: Uint8Array[] = []
   if (options.noClusters !== true) {
-    const frame = options.defaultDurationMs ?? 20
     const lastTs = Math.max(0, options.durationMs - frame)
     const chunkMs = 30_000
     for (let start = 0; start <= lastTs; start += chunkMs) {
       const clusterEnd = Math.min(lastTs, start + chunkMs - 1)
       const blocks: Uint8Array[] = []
       for (let ts = start; ts <= clusterEnd; ts += Math.max(1, frame)) {
-        blocks.push(ebml(0xa3, simpleBlock(1, ts - start)))
+        const relative = options.forgeTimecodes === true ? 0 : ts - start
+        blocks.push(ebml(0xa3, simpleBlock(1, relative, frame)))
       }
-      if (blocks.length === 0) blocks.push(ebml(0xa3, simpleBlock(1, 0)))
+      if (blocks.length === 0) blocks.push(ebml(0xa3, simpleBlock(1, 0, frame)))
       const body = concat([ebmlUint(0xe7, start), ...blocks])
       clusterParts.push(options.unknownClusterSize ? ebmlUnknown(0x1f43b675, body) : ebml(0x1f43b675, body))
       if (clusterEnd >= lastTs) break
@@ -148,10 +170,29 @@ const oggPage = (headerType: number, granule: number, sequence: number, body: Ui
   return concat([header, body])
 }
 
+/** One Ogg page carrying several whole Opus packets, each shorter than 255 bytes. */
+const oggPacketPage = (granule: number, sequence: number, packets: readonly Uint8Array[]): Uint8Array => {
+  const body = concat(packets)
+  const header = new Uint8Array(27 + packets.length)
+  header.set(bytesOf('OggS'), 0)
+  header[4] = 0
+  header[5] = 0
+  const view = new DataView(header.buffer)
+  view.setUint32(6, granule % 4_294_967_296, true)
+  view.setUint32(10, Math.floor(granule / 4_294_967_296), true)
+  view.setUint32(14, 1, true)
+  view.setUint32(18, sequence, true)
+  header[26] = packets.length
+  for (let i = 0; i < packets.length; i += 1) header[27 + i] = packets[i]?.length ?? 0
+  return concat([header, body])
+}
+
 export interface OggOptions {
   durationMs: number
   preSkip?: number
   magic?: string
+  /** Rewrite every audio page's granule to this many milliseconds (the header lies low). */
+  forgeGranuleMs?: number
 }
 
 export function buildOgg(options: OggOptions): Uint8Array {
@@ -166,12 +207,33 @@ export function buildOgg(options: OggOptions): Uint8Array {
   head[13] = 0x3e
   head[14] = 0x00
   head[15] = 0x00
-  const samples = preSkip + Math.round((options.durationMs * 48_000) / 1000)
-  const audio = new Uint8Array(40).fill(0x55)
-  return concat([
+  const tags = new Uint8Array(16)
+  tags.set(bytesOf('OpusTags'), 0)
+  const packetMs = 20
+  const packetSamples = 960
+  const packetCount = Math.max(1, Math.round(options.durationMs / packetMs))
+  const packet = (): Uint8Array => {
+    const out = new Uint8Array(10).fill(0x55)
+    out[0] = packetTocFor(packetMs)
+    return out
+  }
+  const pages: Uint8Array[] = [
     oggPage(0x02, 0, 0, head),
-    oggPage(0x00, samples, 1, audio),
-  ])
+    oggPage(0x00, 0, 1, tags),
+  ]
+  const perPage = 50
+  let sequence = 2
+  for (let start = 0; start < packetCount; start += perPage) {
+    const count = Math.min(perPage, packetCount - start)
+    const packets = Array.from({ length: count }, packet)
+    const samples = (start + count) * packetSamples
+    const granule = options.forgeGranuleMs !== undefined
+      ? preSkip + Math.round((options.forgeGranuleMs * 48_000) / 1000)
+      : preSkip + samples
+    pages.push(oggPacketPage(granule, sequence, packets))
+    sequence += 1
+  }
+  return concat(pages)
 }
 
 const box = (type: string, payload: Uint8Array): Uint8Array => {
@@ -193,12 +255,23 @@ export interface Mp4Options {
   fragmented?: boolean
   format?: string
   handler?: string
+  sampleRate?: number
+  /** The container and sample headers state this length while the samples hold the real one. */
+  forgeHeaderMs?: number
+  /** Fragmented: sample defaults only in moov/mvex/trex; tfhd and trun leave them out. */
+  trexOnly?: boolean
+  /** Add a second sound track (the relay refuses it). */
+  extraSoundTrack?: boolean
 }
 
 export function buildMp4(options: Mp4Options): Uint8Array {
-  const timescale = options.timescale ?? 1000
-  const units = Math.round((options.durationMs * timescale) / 1000)
-  const duration = options.fragmented === true ? 0 : units
+  const format = options.format ?? 'mp4a'
+  const opus = format === 'Opus' || format === 'opus'
+  const sampleRate = options.sampleRate ?? 48_000
+  const timescale = options.timescale ?? sampleRate
+  const headerMs = options.forgeHeaderMs ?? options.durationMs
+  const headerUnits = (ms: number): number => Math.max(0, Math.round((ms * timescale) / 1000))
+  const duration = options.fragmented === true ? (options.forgeHeaderMs === undefined ? 0 : headerUnits(headerMs)) : headerUnits(headerMs)
   const brand = options.brand ?? 'mp42'
   const compatible = options.brand === undefined ? 'isommp42' : brand + brand
   const ftyp = box('ftyp', concat([bytesOf(brand), new Uint8Array(4), bytesOf(compatible)]))
@@ -206,32 +279,137 @@ export function buildMp4(options: Mp4Options): Uint8Array {
   const mvhd = box('mvhd', fullBox(0, 0, concat([
     fixedZero(8), uintBytes(timescale, 4), uintBytes(duration, 4), fixedZero(80),
   ])))
-  const tkhdPayload = concat([fixedZero(8), uintBytes(1, 4), fixedZero(12)])
-  const tkhd = box('tkhd', fullBox(0, 0, tkhdPayload))
-  const mdhd = box('mdhd', fullBox(0, 0, concat([
-    fixedZero(8), uintBytes(timescale, 4), uintBytes(duration, 4), fixedZero(4),
-  ])))
-  const hdlr = box('hdlr', fullBox(0, 0, concat([
-    fixedZero(4), bytesOf(options.handler ?? 'soun'), fixedZero(13),
-  ])))
-  const sampleEntry = box(options.format ?? 'mp4a', new Uint8Array(8))
-  const stsd = box('stsd', fullBox(0, 0, concat([uintBytes(1, 4), sampleEntry])))
-  const stbl = box('stbl', stsd)
-  const minf = box('minf', stbl)
-  const mdia = box('mdia', concat([mdhd, hdlr, minf]))
-  const trak = box('trak', concat([tkhd, mdia]))
-  const moov = box('moov', concat([mvhd, trak]))
 
-  const parts: Uint8Array[] = [ftyp, moov]
-  if (options.fragmented === true) {
-    const mfhd = box('mfhd', fullBox(0, 0, uintBytes(1, 4)))
-    const tfhd = box('tfhd', fullBox(0, 0x000008, concat([uintBytes(1, 4), uintBytes(Math.round(timescale / 10), 4)])))
-    const tfdt = box('tfdt', fullBox(0, 0, uintBytes(0, 4)))
-    const count = Math.max(1, Math.round(units / Math.max(1, Math.round(timescale / 10))))
-    const trun = box('trun', fullBox(0, 0, uintBytes(count, 4)))
-    const traf = box('traf', concat([tfhd, tfdt, trun]))
-    parts.push(box('moof', concat([mfhd, traf])))
-    parts.push(box('mdat', new Uint8Array(0)))
+  const sampleCount = opus
+    ? Math.max(1, Math.round(options.durationMs / 60))
+    : Math.max(1, Math.round((options.durationMs * sampleRate) / 1000 / 1024))
+  const entryPayload = new Uint8Array(28)
+  const entryView = new DataView(entryPayload.buffer)
+  entryView.setUint16(16, 1, false)
+  entryView.setUint16(18, 16, false)
+  entryView.setUint32(24, (sampleRate * 65_536) >>> 0, false)
+  const sampleEntry = box(opus ? 'Opus' : format, entryPayload)
+  const stsd = box('stsd', fullBox(0, 0, concat([uintBytes(1, 4), sampleEntry])))
+  const stsz = box('stsz', fullBox(0, 0, concat([uintBytes(64, 4), uintBytes(sampleCount, 4)])))
+  const stbl = box('stbl', concat([stsd, stsz]))
+  const minf = box('minf', stbl)
+
+  const makeTrak = (id: number): Uint8Array => {
+    const tkhdPayload = concat([fixedZero(8), uintBytes(id, 4), fixedZero(12)])
+    const tkhd = box('tkhd', fullBox(0, 0, tkhdPayload))
+    const mdhd = box('mdhd', fullBox(0, 0, concat([
+      fixedZero(8), uintBytes(timescale, 4), uintBytes(duration, 4), fixedZero(4),
+    ])))
+    const hdlr = box('hdlr', fullBox(0, 0, concat([
+      fixedZero(4), bytesOf(options.handler ?? 'soun'), fixedZero(13),
+    ])))
+    const mdia = box('mdia', concat([mdhd, hdlr, minf]))
+    return box('trak', concat([tkhd, mdia]))
   }
-  return concat(parts)
+  const tracks = [makeTrak(1)]
+  if (options.extraSoundTrack === true) tracks.push(makeTrak(2))
+
+  let mvexPayload: Uint8Array | null = null
+  const parts: Uint8Array[] = [ftyp]
+  if (options.fragmented === true) {
+    const sampleDuration = opus ? 2880 : 1024
+    const sampleSize = opus ? 21 : 32
+    const mfhd = box('mfhd', fullBox(0, 0, uintBytes(1, 4)))
+    const tfdt = box('tfdt', fullBox(0, 0, uintBytes(0, 4)))
+    let traf: Uint8Array
+    let mdatPayload: Uint8Array
+    if (opus) {
+      const packets = Array.from({ length: sampleCount }, () => {
+        const out = new Uint8Array(21).fill(0x55)
+        out[0] = 0xff
+        out[1] = 0x03
+        return out
+      })
+      mdatPayload = concat(packets)
+      const buildTraf = (dataOffset: number): Uint8Array => {
+        const perDuration = options.forgeHeaderMs !== undefined
+          ? Math.max(1, Math.round((options.forgeHeaderMs * timescale) / 1000 / sampleCount))
+          : sampleDuration
+        let trunPayload: Uint8Array
+        let tfhdFlags: number
+        if (options.trexOnly === true) {
+          tfhdFlags = 0x020000
+          trunPayload = fullBox(0, 0x000001, concat([uintBytes(sampleCount, 4), uintBytes(dataOffset, 4)]))
+        } else {
+          tfhdFlags = 0x020000
+          const samples: Uint8Array[] = []
+          for (let i = 0; i < sampleCount; i += 1) {
+            samples.push(uintBytes(perDuration, 4), uintBytes(21, 4))
+          }
+          trunPayload = fullBox(0, 0x000301, concat([uintBytes(sampleCount, 4), uintBytes(dataOffset, 4), ...samples]))
+        }
+        const tfhd = box('tfhd', fullBox(0, tfhdFlags, uintBytes(1, 4)))
+        const trun = box('trun', trunPayload)
+        return box('traf', concat([tfhd, tfdt, trun]))
+      }
+      const probeTraf = buildTraf(0)
+      const moofSize = 8 + mfhd.length + probeTraf.length
+      const dataOffset = moofSize + 8
+      traf = buildTraf(dataOffset)
+      const moof = box('moof', concat([mfhd, traf]))
+      const mdat = box('mdat', mdatPayload)
+      mvexPayload = concat([uintBytes(1, 4), uintBytes(0, 4), uintBytes(sampleDuration, 4), uintBytes(sampleSize, 4), uintBytes(0, 4)])
+      parts.push(moof, mdat)
+    } else {
+      mdatPayload = new Uint8Array(0)
+      const buildTraf = (): Uint8Array => {
+        let tfhd: Uint8Array
+        let trun: Uint8Array
+        if (options.trexOnly === true) {
+          tfhd = box('tfhd', fullBox(0, 0x020000, uintBytes(1, 4)))
+          trun = box('trun', fullBox(0, 0, uintBytes(sampleCount, 4)))
+        } else if (options.forgeHeaderMs !== undefined) {
+          const perDuration = Math.max(1, Math.round((options.forgeHeaderMs * timescale) / 1000 / sampleCount))
+          tfhd = box('tfhd', fullBox(0, 0x020000, uintBytes(1, 4)))
+          const samples: Uint8Array[] = []
+          for (let i = 0; i < sampleCount; i += 1) samples.push(uintBytes(perDuration, 4))
+          trun = box('trun', fullBox(0, 0x000100, concat([uintBytes(sampleCount, 4), ...samples])))
+        } else {
+          tfhd = box('tfhd', fullBox(0, 0x020008, concat([uintBytes(1, 4), uintBytes(sampleDuration, 4)])))
+          trun = box('trun', fullBox(0, 0, uintBytes(sampleCount, 4)))
+        }
+        return box('traf', concat([tfhd, tfdt, trun]))
+      }
+      const trafBox = buildTraf()
+      parts.push(box('moof', concat([mfhd, trafBox])), box('mdat', mdatPayload))
+      mvexPayload = concat([uintBytes(1, 4), uintBytes(0, 4), uintBytes(sampleDuration, 4), uintBytes(sampleSize, 4), uintBytes(0, 4)])
+    }
+  }
+  const moovParts: Uint8Array[] = [mvhd, ...tracks]
+  if (mvexPayload !== null) {
+    const trex = box('trex', fullBox(0, 0, mvexPayload))
+    moovParts.push(box('mvex', trex))
+  }
+  const moov = box('moov', concat(moovParts))
+  return concat([ftyp, moov, ...parts.slice(1)])
+}
+
+/** A tiny sound-carrying MP4 with one traf whose trun names a huge count and no per-sample fields. */
+export function buildHostileMp4(options: { sampleCount: number; extraTrafs?: number }): Uint8Array {
+  const ftyp = box('ftyp', concat([bytesOf('isom'), new Uint8Array(4), bytesOf('isommp42')]))
+  const mvhd = box('mvhd', fullBox(0, 0, concat([new Uint8Array(8), uintBytes(1_000, 4), uintBytes(1_000, 4), new Uint8Array(80)])))
+  const tkhd = box('tkhd', fullBox(0, 0, concat([new Uint8Array(8), uintBytes(1, 4), new Uint8Array(12)])))
+  const mdhd = box('mdhd', fullBox(0, 0, concat([new Uint8Array(8), uintBytes(48_000, 4), uintBytes(48_000, 4), new Uint8Array(4)])))
+  const hdlr = box('hdlr', fullBox(0, 0, concat([new Uint8Array(4), bytesOf('soun'), new Uint8Array(13)])))
+  const entry = new Uint8Array(28)
+  new DataView(entry.buffer).setUint32(24, (48_000 * 65_536) >>> 0, false)
+  const stsd = box('stsd', fullBox(0, 0, concat([uintBytes(1, 4), box('mp4a', entry)])))
+  const stsz = box('stsz', fullBox(0, 0, concat([uintBytes(64, 4), uintBytes(0, 4)])))
+  const stbl = box('stbl', concat([stsd, stsz]))
+  const mdia = box('mdia', concat([mdhd, hdlr, box('minf', stbl)]))
+  const moov = box('moov', concat([mvhd, box('trak', concat([tkhd, mdia]))]))
+  const traf = (): Uint8Array => {
+    const tfhd = box('tfhd', fullBox(0, 0x020000, uintBytes(1, 4)))
+    const tfdt = box('tfdt', fullBox(0, 0, uintBytes(0, 4)))
+    const trun = box('trun', fullBox(0, 0, uintBytes(options.sampleCount, 4)))
+    return box('traf', concat([tfhd, tfdt, trun]))
+  }
+  const trafs = Array.from({ length: options.extraTrafs ?? 1 }, traf)
+  const moof = box('moof', concat([box('mfhd', fullBox(0, 0, uintBytes(1, 4))), ...trafs]))
+  return concat([ftyp, moov, moof])
 }

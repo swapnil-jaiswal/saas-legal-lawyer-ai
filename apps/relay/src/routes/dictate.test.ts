@@ -238,21 +238,37 @@ describe('handleDictate: refusals before any claim or call', () => {
     expect(r2.status).toBe(200)
   })
 
-  it('refuses bytes that cannot be measured with the fixed bad request answer before sign-in', async () => {
+  it('signs in and checks approval before any byte is decoded or measured', async () => {
+    const refusal = new Response('{"error":{"code":"not_allowed","message":"no"}}', { status: 403 })
+    const s = setup({ auth: { ok: false, response: refusal } })
+    const unmeasurable = bodyOf({ audio: Buffer.from('made-up-bytes').toString('base64') })
+    expect(await handleDictate(req(unmeasurable), env, s.deps)).toBe(refusal)
+    expect(s.authorize).toHaveBeenCalledTimes(1)
+    expect(s.claimDictation).not.toHaveBeenCalled()
+    expect(s.callSpeech).not.toHaveBeenCalled()
+  })
+
+  const signedInOnly = (s: ReturnType<typeof setup>) => {
+    expect(s.authorize).toHaveBeenCalledTimes(1)
+    expect(s.claimDictation).not.toHaveBeenCalled()
+    expect(s.callSpeech).not.toHaveBeenCalled()
+  }
+
+  it('refuses bytes that cannot be measured with the fixed bad request answer after sign-in', async () => {
     const s = setup()
     const r = await run(s, bodyOf({ audio: Buffer.from('made-up-bytes').toString('base64') }))
     expect(r.status).toBe(400)
     expect(r.json.error?.code).toBe('bad_request')
     expect(r.json.error?.message).toBe('The request is missing a valid field.')
-    nothingSpent(s)
+    signedInOnly(s)
   })
 
-  it('refuses a container that does not match the stated mime before sign-in', async () => {
+  it('refuses a container that does not match the stated mime after sign-in', async () => {
     const s = setup()
     const r = await run(s, bodyOf({ mime: 'audio/ogg' })) // WEBM bytes under an Ogg label
     expect(r.status).toBe(400)
     expect(r.json.error?.code).toBe('bad_request')
-    nothingSpent(s)
+    signedInOnly(s)
   })
 
   it('refuses a format our recorder never sends, even when the config lists it', async () => {
@@ -260,10 +276,10 @@ describe('handleDictate: refusals before any claim or call', () => {
     const r = await run(s, bodyOf({ mime: 'audio/wav' }))
     expect(r.status).toBe(400)
     expect(r.json.error?.code).toBe('bad_request')
-    nothingSpent(s)
+    signedInOnly(s)
   })
 
-  it('refuses a 235-second Ogg Opus file below the byte cap, as in the review, with 400 before sign-in', async () => {
+  it('refuses a 235-second Ogg Opus file below the byte cap after sign-in', async () => {
     const s = setup({
       deps: { config: { ...CONFIG, maxAudioBase64Chars: 1_500_000, maxChunkMs: 35_000 } },
     })
@@ -271,7 +287,24 @@ describe('handleDictate: refusals before any claim or call', () => {
     const r = await run(s, bodyOf({ audio: longOgg, mime: 'audio/ogg', durationMs: 35_000 }))
     expect(r.status).toBe(400)
     expect(r.json.error?.code).toBe('bad_request')
-    nothingSpent(s)
+    signedInOnly(s)
+  })
+
+  it('refuses forged Ogg granules that understate the packets', async () => {
+    const s = setup({ deps: { config: { ...CONFIG, maxAudioBase64Chars: 1_500_000, maxChunkMs: 35_000 } } })
+    const forged = b64(buildOgg({ durationMs: 235_000, forgeGranuleMs: 1_000 }))
+    const r = await run(s, bodyOf({ audio: forged, mime: 'audio/ogg', durationMs: 500 }))
+    expect(r.status).toBe(400)
+    expect(r.json.error?.code).toBe('bad_request')
+    signedInOnly(s)
+  })
+
+  it('charges the packets when a header understates them', async () => {
+    const s = setup({ deps: { config: { ...CONFIG, maxAudioBase64Chars: 1_500_000, maxChunkMs: 35_000 } } })
+    const forged = b64(buildOgg({ durationMs: 20_000, forgeGranuleMs: 1_000 }))
+    const r = await run(s, bodyOf({ audio: forged, mime: 'audio/ogg', durationMs: 500 }))
+    expect(r.status).toBe(200)
+    expect(s.claimDictation).toHaveBeenCalledWith(ACCOUNT, DAY, 20, LIMITS)
   })
 
   it('refuses sound longer than maxChunkMs even when the caller states half a second', async () => {
@@ -280,7 +313,7 @@ describe('handleDictate: refusals before any claim or call', () => {
     const r = await run(s, bodyOf({ audio: longWebm, durationMs: 500 }))
     expect(r.status).toBe(400)
     expect(r.json.error?.code).toBe('bad_request')
-    nothingSpent(s)
+    signedInOnly(s)
   })
 
   it('signs in without a need and returns its refusal unchanged', async () => {
@@ -429,6 +462,14 @@ describe('handleDictate: claim, call and answer', () => {
     expect(r.text).not.toContain(LEAK)
     expect(s.releaseDictation).not.toHaveBeenCalled()
     expect(s.settleDictation).toHaveBeenCalledWith(ACCOUNT, DAY, 'claim-1')
+  })
+
+  it('an empty speech text is a good answer, not a failure', async () => {
+    const s = setup({ speech: { ok: true, text: '' } })
+    const r = await run(s)
+    expect(r.status).toBe(200)
+    expect(r.json).toEqual({ text: '', secondsLeftToday: 77 })
+    expect(s.settleDictation).toHaveBeenCalledTimes(1)
   })
 
   it('a rejected release does not hide the failure answer', async () => {
