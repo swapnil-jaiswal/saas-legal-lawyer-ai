@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import type { AppLayoutProps } from '../contract';
 import { useT } from '../i18n/language';
 import { Icon } from './Icon';
@@ -20,6 +21,22 @@ const NAV_ICONS: Record<string, IconName> = {
  */
 export function AppLayout({ email, nav, current, onNavigate, onSignOut, banner, children }: AppLayoutProps) {
   const t = useT();
+  const navRef = useRef<HTMLElement>(null);
+
+  // On a phone the views stick to the foot of the window. A field that takes the focus behind them is moved up
+  // until it stands clear; the browser alone does not do this for a bar that sticks.
+  useEffect(() => {
+    const clear = (event: FocusEvent) => {
+      const bar = navRef.current;
+      const target = event.target;
+      if (bar === null || !(target instanceof HTMLElement) || bar.contains(target)) return;
+      if (getComputedStyle(bar).position !== 'sticky' || getComputedStyle(bar).bottom === 'auto') return;
+      const under = target.getBoundingClientRect().bottom - bar.getBoundingClientRect().top + 8;
+      if (under > 0) window.scrollBy(0, under);
+    };
+    document.addEventListener('focusin', clear);
+    return () => document.removeEventListener('focusin', clear);
+  }, []);
 
   return (
     <div className="app-layout">
@@ -39,7 +56,7 @@ export function AppLayout({ email, nav, current, onNavigate, onSignOut, banner, 
       </header>
       {/* The landmark's name is a catalogue word: English reads "Main", so the screens that go from one page to
           another and the tests that pin that name find it. It is not a button and not a word the advocate reads. */}
-      <nav aria-label={t('workspace.nav.main')} className="app-layout__nav">
+      <nav ref={navRef} aria-label={t('workspace.nav.main')} className="app-layout__nav">
         {nav.map((item) => {
           const iconName = Object.prototype.hasOwnProperty.call(NAV_ICONS, item.id) ? NAV_ICONS[item.id] : undefined;
           return (

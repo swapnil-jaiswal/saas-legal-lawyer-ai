@@ -150,7 +150,14 @@ test('laptop layout shows the navigation in a rail on the left', async ({ page }
   await signIn(page);
   await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Menu' })).toHaveCount(0);
-  const rail = await page.getByRole('navigation', { name: 'Main' }).boundingBox();
+  const railNav = page.getByRole('navigation', { name: 'Main' });
+  // In a very short window the rail scrolls on its own, so its last view can still be reached.
+  await page.setViewportSize({ width: 1280, height: 180 });
+  await railNav.getByRole('button', { name: 'Settings' }).focus();
+  const last = await railNav.getByRole('button', { name: 'Settings' }).boundingBox();
+  expect(last!.y + last!.height, 'Settings is inside the window').toBeLessThanOrEqual(180);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const rail = await railNav.boundingBox();
   const body = await page.getByRole('main').boundingBox();
   expect(rail, 'the rail is on the page').not.toBeNull();
   expect(rail!.x).toBe(0);

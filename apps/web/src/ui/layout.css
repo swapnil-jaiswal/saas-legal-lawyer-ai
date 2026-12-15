@@ -245,6 +245,7 @@
     position: sticky;
     z-index: 5;
     bottom: 0;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
   }
 
   /* A field that takes the focus stops above the bar, also with large text. */
@@ -334,6 +335,10 @@
   .app-layout .app-layout__nav {
     position: sticky;
     top: 0;
+    /* In a short window the rail scrolls on its own, so its last view can always be reached. */
+    max-height: 100dvh;
+    overflow-y: auto;
+    box-sizing: border-box;
     grid-column: 1;
     grid-row: 2 / span 2;
     align-self: start;

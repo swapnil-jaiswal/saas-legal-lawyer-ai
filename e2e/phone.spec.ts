@@ -329,6 +329,18 @@ for (const size of PORTRAIT) {
     }
     expect(checked, 'stops looked at').toBeGreaterThanOrEqual(5);
 
+    // A field that stands behind the bar when it takes the focus moves clear of it.
+    const search = page.locator('main select').last();
+    await page.evaluate('window.scrollTo(0, 0)');
+    const fieldTop = (await search.boundingBox())!.y;
+    await page.evaluate(`window.scrollTo(0, ${Math.max(0, Math.round(fieldTop - barTop + 10))})`);
+    await search.focus();
+    await expect.poll(async () => {
+      const field = await search.boundingBox();
+      const bar = await nav.boundingBox();
+      return field === null || bar === null ? 1e9 : field.y + field.height - bar.y;
+    }, { message: 'the focused field stands clear of the bar' }).toBeLessThanOrEqual(0);
+
     // At 200% text the bar is taller, and the last line of the page still ends above it.
     await page.evaluate(`document.documentElement.style.fontSize = '200%'`);
     await page.evaluate('window.scrollTo(0, document.documentElement.scrollHeight)');
