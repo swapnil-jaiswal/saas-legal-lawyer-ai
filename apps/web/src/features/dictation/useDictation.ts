@@ -31,6 +31,8 @@ export interface DictationApi {
   stop(): Promise<void>;
   retryFailed(): Promise<void>;
   dropFailed(): void;
+  /** Stops the microphone and drops parts not yet transcribed, keeping the text already received. */
+  halt(): void;
   discard(): void;
 }
 
@@ -352,6 +354,27 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
     if (phaseRef.current === 'error') setPhaseSafe('idle');
   }, [publishSegments, setPhaseSafe]);
 
+  const halt = useCallback((): void => {
+    clearTimer();
+    generationRef.current += 1;
+    const recorder = recorderRef.current;
+    recorderRef.current = null;
+    if (recorder !== null) void recorder.stop().catch(() => undefined);
+    let dropped = false;
+    for (const segment of segmentsRef.current) {
+      if (segment.state === 'sending' && !segment.removed) {
+        segment.removed = true;
+        if (segment.piece !== null) segment.piece.bytes.fill(0);
+        segment.piece = null;
+        dropped = true;
+      }
+    }
+    if (dropped) publishSegments();
+    if (phaseRef.current === 'recording' || phaseRef.current === 'asking' || phaseRef.current === 'finishing') {
+      settlePhase();
+    }
+  }, [clearTimer, publishSegments, settlePhase]);
+
   const discard = useCallback((): void => {
     generationRef.current += 1;
     clearTimer();
@@ -393,5 +416,5 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
     };
   }, []);
 
-  return { state: phase, text, secondsLeft, failedCount, error, start, stop, retryFailed, dropFailed, discard };
+  return { state: phase, text, secondsLeft, failedCount, error, start, stop, retryFailed, dropFailed, halt, discard };
 };

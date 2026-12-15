@@ -291,6 +291,62 @@ describe('recorder', () => {
     await recorder.stop();
   });
 
+  it('does not cut on a quiet gap shorter than 400 ms and resets the quiet run when sound returns', async () => {
+    const h = makeHarness({ levelByte: LOUD });
+    const { pieces, options } = collect();
+    const recorder = h.run(options);
+    await recorder.start();
+    await h.clock.advance(16_000);
+
+    // Three quiet checks are 300 ms: too short for a pause between words.
+    h.setLevel(SILENT);
+    await h.clock.advance(300);
+    expect(h.recorders).toHaveLength(1);
+    expect(pieces).toHaveLength(0);
+
+    // Sound returns and the run starts again.
+    h.setLevel(LOUD);
+    await h.clock.advance(200);
+    h.setLevel(SILENT);
+    await h.clock.advance(400);
+    expect(h.recorders).toHaveLength(2);
+    expect(pieces).toHaveLength(1);
+    expect(pieces[0]?.durationMs).toBeGreaterThanOrEqual(15_000);
+    expect(pieces[0]?.durationMs).toBeLessThan(17_500);
+    await recorder.stop();
+  });
+
+  it('treats a level below a fifth of the loudest in the piece as quiet', async () => {
+    const h = makeHarness({ levelByte: LOUD });
+    const { pieces, options } = collect();
+    const recorder = h.run(options);
+    await recorder.start();
+    await h.clock.advance(16_000);
+
+    // 0.17 is above 0.01 but below a fifth of the loudest level (about 1.0) of this piece.
+    h.setLevel(150);
+    await h.clock.advance(400);
+    expect(h.recorders).toHaveLength(2);
+    expect(pieces).toHaveLength(1);
+    await recorder.stop();
+  });
+
+  it('cuts after 200 ms of quiet from 24 seconds on', async () => {
+    const h = makeHarness({ levelByte: LOUD });
+    const { pieces, options } = collect();
+    const recorder = h.run(options);
+    await recorder.start();
+    await h.clock.advance(24_500);
+
+    h.setLevel(150);
+    await h.clock.advance(200);
+    expect(h.recorders).toHaveLength(2);
+    expect(pieces).toHaveLength(1);
+    expect(pieces[0]?.durationMs).toBeGreaterThanOrEqual(24_000);
+    expect(pieces[0]?.durationMs).toBeLessThan(25_000);
+    await recorder.stop();
+  });
+
   it('cuts at 30 seconds when the reading never pauses', async () => {
     const h = makeHarness({ levelByte: LOUD });
     const { pieces, options } = collect();
