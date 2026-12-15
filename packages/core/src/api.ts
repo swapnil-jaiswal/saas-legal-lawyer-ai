@@ -4,13 +4,15 @@ export const API_PREFIX = '/v1' as const;
 export type ErrorCode = 'bad_request' | 'unauthenticated' | 'not_allowed' | 'origin_not_allowed' | 'not_found'
   | 'method_not_allowed' | 'quota_exceeded' | 'spend_ceiling_reached' | 'ik_cap_reached' | 'upstream_unavailable' | 'internal'
   | 'payload_too_large' | 'not_configured' | 'upstream_error' | 'upstream_timeout' | 'document_used_up'
+  | 'dictation_paused'
 // upstream_unavailable: a service the relay depends on (for example Google's sign-in keys) could not be reached.
 // It says nothing about the user's session: the site must not sign the user out on it.
 // document_used_up: the reading of this document is complete, which is not a spent month (reading/docUsedUp.ts).
 export const ERROR_STATUS: Readonly<Record<ErrorCode, number>> = { bad_request: 400, unauthenticated: 401,
   not_allowed: 403, origin_not_allowed: 403, not_found: 404, method_not_allowed: 405, quota_exceeded: 429,
   spend_ceiling_reached: 429, ik_cap_reached: 429, upstream_unavailable: 503, internal: 500,
-  payload_too_large: 413, not_configured: 503, upstream_error: 502, upstream_timeout: 504, document_used_up: 429 };
+  payload_too_large: 413, not_configured: 503, upstream_error: 502, upstream_timeout: 504, document_used_up: 429,
+  dictation_paused: 429 };
 export interface ErrorBody { error: { code: ErrorCode; message: string; retryable?: boolean } }
 export interface HealthResponse { ok: true; version: string }
 export interface MeResponse { email: string; month: MonthKey; usage: UsageSnapshot;
@@ -18,7 +20,9 @@ export interface MeResponse { email: string; month: MonthKey; usage: UsageSnapsh
   // Whether the owner has set Indian Kanoon up for this account: one true or false and nothing else, never the token,
   // a price or an amount. Absent from an older relay, so absent is read as "not known": the app then learns the answer
   // only from a real lookup that the relay refuses with not_configured, exactly as it did before this field existed.
-  ikConnected?: boolean }
+  ikConnected?: boolean
+  /** The dictation block /v1/me carries. enabled false: the site shows no button. Optional so an older relay's answer still reads. */
+  dictation?: import('./apiDictation').DictationStatus }
 
 // POST /v1/model and /v1/ik/{search,meta,doc,fragment}. GET → 405. Generic errors; never echo input.
 export const MAX_MODEL_BODY_BYTES = 400000 as const;

@@ -1,0 +1,68 @@
+// Dictation: the button, its notice, the language choice, the recording row, the preview and the plain words of
+// failure. Every key starts with "dictation.". The Hindi text waits for a check by a native speaker.
+import type { UiCatalogue } from '../signaturesNext'
+
+export const dictationWords: UiCatalogue = {
+  // The button and the language choice.
+  'dictation.button.dictate': { en: 'Dictate', hi: 'बोलकर लिखें' },
+  'dictation.button.stop': { en: 'Stop', hi: 'रोकें' },
+  'dictation.button.recording': { en: 'Recording', hi: 'रिकॉर्ड हो रहा है' },
+  'dictation.language.label': { en: 'Language', hi: 'भाषा' },
+  'dictation.language.en': { en: 'English', hi: 'अंग्रेज़ी' },
+  'dictation.language.hi': { en: 'Hindi (beta)', hi: 'हिंदी (बीटा)' },
+  'dictation.language.mix': { en: 'Mixed', hi: 'मिली-जुली' },
+
+  // The first-use notice, shown before the microphone is asked for.
+  'dictation.notice.title': { en: 'Before you start', hi: 'शुरू करने से पहले' },
+  'dictation.notice.text': {
+    en: 'Your speech is sent to Arzi and on to its speech service to be turned into text. It is not stored. Please check the text.',
+    hi: 'आपकी बोली Arzi को और उससे इसकी वाणी सेवा को भेजी जाती है ताकि उसे पाठ में बदला जाए। इसे संग्रहीत नहीं किया जाता। कृपया पाठ की जाँच करें।',
+  },
+  'dictation.notice.continue': { en: 'Continue', hi: 'आगे बढ़ें' },
+  'dictation.notice.cancel': { en: 'Cancel', hi: 'रद्द करें' },
+
+  // The recording row.
+  'dictation.live.stopped': { en: 'Recording stopped', hi: 'रिकॉर्डिंग रुक गई' },
+  'dictation.live.waiting_mic': { en: 'Waiting for the microphone', hi: 'माइक्रोफ़ोन की प्रतीक्षा हो रही है' },
+  'dictation.minutes_left': { en: '{minutes} minutes left today', hi: 'आज {minutes} मिनट शेष' },
+  'dictation.minutes_left_one': { en: '{minutes} minute left today', hi: 'आज {minutes} मिनट शेष है' },
+
+  // Plain words of failure.
+  'dictation.error.mic_denied': {
+    en: 'The microphone is not allowed. Allow it for this page and try again.',
+    hi: 'माइक्रोफ़ोन की अनुमति नहीं है। इस पृष्ठ के लिए अनुमति दें और फिर कोशिश करें।',
+  },
+  'dictation.error.no_microphone': { en: 'No microphone was found on this device.', hi: 'इस डिवाइस पर कोई माइक्रोफ़ोन नहीं मिला।' },
+  'dictation.error.paused': {
+    en: 'Your time for dictation today is used up. Come back tomorrow.',
+    hi: 'आज बोलकर लिखने का समय पूरा हो गया है। कल फिर आएँ।',
+  },
+  'dictation.error.offline': {
+    en: 'There is no connection. Check the internet and try again.',
+    hi: 'कनेक्शन नहीं है। इंटरनेट जाँचें और फिर कोशिश करें।',
+  },
+  'dictation.error.signed_out': {
+    en: 'You are signed out. Sign in again to dictate.',
+    hi: 'आपका साइन-इन समाप्त हो गया है। बोलकर लिखने के लिए फिर साइन-इन करें।',
+  },
+  'dictation.error.unavailable': {
+    en: 'Dictation is not available right now. Try again later.',
+    hi: 'बोलकर लिखना अभी उपलब्ध नहीं है। बाद में फिर कोशिश करें।',
+  },
+  'dictation.error.unsupported': { en: 'This browser cannot record sound.', hi: 'यह ब्राउज़र आवाज़ रिकॉर्ड नहीं कर सकता।' },
+
+  // The preview: editable, checked by the advocate, never inserted by itself.
+  'dictation.preview.heading': { en: 'Dictated text', hi: 'बोलकर लिखा पाठ' },
+  'dictation.preview.check': {
+    en: 'Check numbers, dates, sections and names.',
+    hi: 'अंक, तिथियाँ, धाराएँ और नाम जाँच लें।',
+  },
+  'dictation.preview.label': { en: 'Text to check', hi: 'जाँचने के लिए पाठ' },
+  'dictation.preview.insert': { en: 'Insert', hi: 'जोड़ें' },
+  'dictation.preview.discard': { en: 'Discard', hi: 'छोड़ दें' },
+
+  // One part that could not be transcribed: kept for a retry or left out.
+  'dictation.failed.part': { en: 'One part could not be transcribed', hi: 'एक हिस्सा पाठ में नहीं बदल सका' },
+  'dictation.failed.retry': { en: 'Try again', hi: 'फिर कोशिश करें' },
+  'dictation.failed.leave': { en: 'Leave it out', hi: 'इसे छोड़ दें' },
+}

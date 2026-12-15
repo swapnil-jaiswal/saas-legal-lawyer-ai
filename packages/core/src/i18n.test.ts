@@ -37,7 +37,7 @@ const MESSAGE_KEYS: MessageKey[] = [
   'sections_missing', 'dates_unconfirmed', 'dates_not_printed', 'template_invalid', 'gate_blocked', 'imported',
   'pdf_attached_not_read', 'unreadable',
   'unsupported', 'empty', 'attached', 'not_attached', 'scanned_not_read', 'referenced_not_listed',
-  'listed_not_referenced', 'write_failed', 'save_failed',
+  'listed_not_referenced', 'write_failed', 'save_failed', 'dictation_paused',
 ]
 
 describe('UI_CATALOGUE', () => {
