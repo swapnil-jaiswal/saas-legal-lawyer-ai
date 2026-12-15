@@ -60,14 +60,62 @@ export function decodeBase64Audio(value: string): Uint8Array | null {
   return out
 }
 
-/** Length in milliseconds from the container or its encoded packets only; null means it cannot be measured. */
-export function measureSoundMs(baseMime: string, bytes: Uint8Array): number | null {
+/** The longest sound the relay will charge for: 48,000 samples a second is the highest Opus/AAC rate. */
+const SAMPLES_PER_MS = 48
+
+/** Largest of the header length and the length counted from the packets; refuse either over the limit. */
+function settleLength(headerMs: number | null, countedMs: number | null, maxMs: number): number | null {
+  const header = headerMs !== null && Number.isFinite(headerMs) && headerMs > 0 ? headerMs : null
+  const counted = countedMs !== null && Number.isFinite(countedMs) && countedMs > 0 ? countedMs : null
+  if (header !== null && header > maxMs) return null
+  if (counted !== null && counted > maxMs) return null
+  if (header === null && counted === null) return null
+  return Math.max(header ?? 0, counted ?? 0)
+}
+
+/** Length in milliseconds the decoder would play: the larger of what the header states and what the packets hold. */
+export function measureSoundMs(baseMime: string, bytes: Uint8Array, maxMs = 35_000): number | null {
+  if (!Number.isFinite(maxMs) || maxMs <= 0) return null
   let ms: number | null = null
-  if (baseMime === 'audio/webm') ms = webmDurationMs(bytes)
-  else if (baseMime === 'audio/ogg') ms = oggDurationMs(bytes)
-  else if (baseMime === 'audio/mp4') ms = mp4DurationMs(bytes)
+  if (baseMime === 'audio/webm') ms = webmDurationMs(bytes, maxMs)
+  else if (baseMime === 'audio/ogg') ms = oggDurationMs(bytes, maxMs)
+  else if (baseMime === 'audio/mp4') ms = mp4DurationMs(bytes, maxMs)
   if (ms === null || !Number.isFinite(ms) || ms <= 0) return null
   return ms
+}
+
+// ---------------------------------------------------------------- Opus packets
+
+/** Samples at 48 kHz a single Opus frame of each configuration (0..31) holds. */
+const OPUS_FRAME_SAMPLES: readonly number[] = (() => {
+  const silk = [480, 960, 1920, 2880] // 10, 20, 40, 60 ms
+  const hybrid = [480, 960] // 10, 20 ms
+  const celt = [120, 240, 480, 960] // 2.5, 5, 10, 20 ms
+  const table: number[] = []
+  for (let config = 0; config < 32; config += 1) {
+    if (config < 12) table.push(silk[config % 4] as number)
+    else if (config < 16) table.push(hybrid[config % 2] as number)
+    else table.push(celt[config % 4] as number)
+  }
+  return table
+})()
+
+/** Samples at 48 kHz the Opus packet whose first (and maybe second) byte is given plays, from its TOC byte. */
+function opusPacketSamples(first: number | null, second: number | null, length: number): number | null {
+  if (first === null || length <= 0) return null
+  const config = first >> 3
+  const code = first & 3
+  let frames: number
+  if (code === 0) frames = 1
+  else if (code === 1 || code === 2) frames = 2
+  else {
+    if (length < 2 || second === null) return null
+    frames = second & 0x3f
+    if (frames < 1) return null
+  }
+  const perFrame = OPUS_FRAME_SAMPLES[config]
+  if (perFrame === undefined) return null
+  return frames * perFrame
 }
 
 // ---------------------------------------------------------------- Ogg / Opus
@@ -83,12 +131,19 @@ const isOggPage = (bytes: Uint8Array, pos: number): boolean =>
   pos + 27 <= bytes.length &&
   bytes[pos] === 0x4f && bytes[pos + 1] === 0x67 && bytes[pos + 2] === 0x67 && bytes[pos + 3] === 0x53
 
-function oggDurationMs(bytes: Uint8Array): number | null {
+function oggDurationMs(bytes: Uint8Array, maxMs: number): number | null {
   if (bytes.length < 27 || !isOggPage(bytes, 0)) return null
   let offset = 0
   let sawOpusHead = false
   let preSkip = 0
   let maxGranule = -1
+  let headerPackets = 0
+  let packetOpen = false
+  let packetLen = 0
+  let packetFirst: number | null = null
+  let packetSecond: number | null = null
+  let countedSamples = 0
+  const maxSamples = SAMPLES_PER_MS * maxMs
   while (offset < bytes.length) {
     if (!isOggPage(bytes, offset)) return null
     if (bytes[offset + 4] !== 0) return null
@@ -96,12 +151,17 @@ function oggDurationMs(bytes: Uint8Array): number | null {
     const granuleHigh = new DataView(bytes.buffer, bytes.byteOffset + offset + 10, 4).getUint32(0, true)
     const unknownGranule = granuleLow === 0xffffffff && granuleHigh === 0xffffffff
     const granule = unknownGranule ? -1 : readU64LE(bytes, offset + 6)
+    const continued = ((bytes[offset + 5] ?? 0) & 0x01) !== 0
+    if (continued !== packetOpen) return null
     const segments = bytes[offset + 26] ?? 0
     const headerEnd = offset + 27 + segments
     if (headerEnd > bytes.length) return null
-    let bodyLength = 0
-    for (let i = 0; i < segments; i += 1) bodyLength += bytes[offset + 27 + i] ?? 0
-    const pageEnd = headerEnd + bodyLength
+    let bodyPos = headerEnd
+    const pageEnd = (() => {
+      let bodyLength = 0
+      for (let i = 0; i < segments; i += 1) bodyLength += bytes[offset + 27 + i] ?? 0
+      return headerEnd + bodyLength
+    })()
     if (pageEnd > bytes.length) return null
     if (!sawOpusHead) {
       const body = bytes.subarray(headerEnd, pageEnd)
@@ -110,15 +170,52 @@ function oggDurationMs(bytes: Uint8Array): number | null {
       if (magic !== 'OpusHead') return null
       preSkip = (body[10] ?? 0) | ((body[11] ?? 0) << 8)
       sawOpusHead = true
-    } else if (granule > maxGranule) {
-      maxGranule = granule
     }
+    for (let i = 0; i < segments; i += 1) {
+      const segLen = bytes[offset + 27 + i] ?? 0
+      if (segLen > pageEnd - bodyPos) return null
+      if (segLen > 0) {
+        if (packetLen === 0) {
+          packetFirst = bytes[bodyPos] ?? null
+          if (segLen >= 2) packetSecond = bytes[bodyPos + 1] ?? null
+        } else if (packetLen === 1 && packetSecond === null) {
+          packetSecond = bytes[bodyPos] ?? null
+        }
+      }
+      packetLen += segLen
+      bodyPos += segLen
+      if (segLen < 255) {
+        // A packet ends here.
+        if (headerPackets < 2) {
+          const head = bytes.subarray(bodyPos - packetLen, bodyPos)
+          const magic = packetLen >= 8 ? new TextDecoder().decode(head.subarray(0, 8)) : ''
+          if (headerPackets === 0 && magic !== 'OpusHead') return null
+          if (headerPackets === 1 && magic !== 'OpusTags') return null
+          headerPackets += 1
+        } else {
+          const samples = opusPacketSamples(packetFirst, packetSecond, packetLen)
+          if (samples === null) return null
+          countedSamples += samples
+          if (countedSamples > maxSamples) return null
+        }
+        packetLen = 0
+        packetFirst = null
+        packetSecond = null
+        packetOpen = false
+      } else {
+        packetOpen = true
+      }
+    }
+    if (sawOpusHead && granule > maxGranule) maxGranule = granule
+    if (pageEnd <= offset) return null
     offset = pageEnd
   }
-  if (!sawOpusHead || maxGranule <= 0) return null
-  const samples = maxGranule - preSkip
-  if (samples <= 0) return null
-  return (samples * 1000) / 48_000
+  if (!sawOpusHead || headerPackets < 2 || packetOpen) return null
+  const headerSamples = maxGranule - preSkip
+  const headerMs = headerSamples > 0 ? (headerSamples * 1000) / 48_000 : null
+  const played = countedSamples - preSkip
+  const countedMs = played > 0 ? (played * 1000) / 48_000 : null
+  return settleLength(headerMs, countedMs, maxMs)
 }
 
 // ---------------------------------------------------------------- WebM / EBML
@@ -233,13 +330,12 @@ function parseInfo(bytes: Uint8Array, start: number, end: number): { scaleNs: nu
 }
 
 interface WebmTracks {
-  audioTracks: Set<number>
-  opus: boolean
+  audioTracks: Map<number, string>
   defaultDurationMs: number
 }
 
 function parseTracks(bytes: Uint8Array, start: number, end: number): WebmTracks {
-  const result: WebmTracks = { audioTracks: new Set(), opus: false, defaultDurationMs: 0 }
+  const result: WebmTracks = { audioTracks: new Map(), defaultDurationMs: 0 }
   let pos = start
   while (pos < end) {
     const entry = readElement(bytes, pos, end)
@@ -261,11 +357,8 @@ function parseTracks(bytes: Uint8Array, start: number, end: number): WebmTracks 
         p = child.dataEnd
       }
       if (type === 2 && number !== null) {
-        result.audioTracks.add(number)
-        if (codec === 'A_OPUS' || codec.startsWith('A_OPUS/')) {
-          result.opus = true
-          if (defaultNs !== null && defaultNs > 0) result.defaultDurationMs = defaultNs / 1_000_000
-        }
+        result.audioTracks.set(number, codec)
+        if (defaultNs !== null && defaultNs > 0) result.defaultDurationMs = defaultNs / 1_000_000
       }
     }
     if (entry.dataEnd <= pos) break
@@ -274,19 +367,53 @@ function parseTracks(bytes: Uint8Array, start: number, end: number): WebmTracks 
   return result
 }
 
-function blockInfo(bytes: Uint8Array, start: number, end: number): { track: number; relative: number } | null {
+interface BlockInfo {
+  track: number
+  relative: number
+  frameStart: number
+  frameLength: number
+  lacing: number
+}
+
+function blockInfo(bytes: Uint8Array, start: number, end: number): BlockInfo | null {
   const track = readVint(bytes, start, end, false)
   if (track === null) return null
   const at = start + track.length
   if (at + 3 > end) return null
   const view = new DataView(bytes.buffer, bytes.byteOffset + at, 2)
-  return { track: track.value, relative: view.getInt16(0, false) }
+  const flags = bytes[at + 2] ?? 0
+  return {
+    track: track.value,
+    relative: view.getInt16(0, false),
+    frameStart: at + 3,
+    frameLength: end - (at + 3),
+    lacing: (flags >> 1) & 3,
+  }
 }
 
 interface WebmState {
   maxUnits: number
   sawBlock: boolean
   hasExplicitDuration: boolean
+  countedSamples: number
+  invalid: boolean
+}
+
+function countBlockPacket(bytes: Uint8Array, info: BlockInfo, state: WebmState): void {
+  if (info.lacing !== 0) {
+    state.invalid = true
+    return
+  }
+  const samples = opusPacketSamples(
+    info.frameLength > 0 ? bytes[info.frameStart] ?? null : null,
+    info.frameLength > 1 ? bytes[info.frameStart + 1] ?? null : null,
+    info.frameLength,
+  )
+  if (samples === null) {
+    state.invalid = true
+    return
+  }
+  state.countedSamples += samples
 }
 
 function parseCluster(
@@ -314,28 +441,34 @@ function parseCluster(
         const ts = clusterTimecode + info.relative
         if (!state.sawBlock || ts > state.maxUnits) state.maxUnits = ts
         state.sawBlock = true
+        countBlockPacket(bytes, info, state)
       }
     } else if (el.id === ID_BLOCKGROUP) {
       let blockTs: number | null = null
       let blockDur: number | null = null
+      let block: BlockInfo | null = null
       let p = el.dataStart
       while (p < el.dataEnd) {
         const child = readElement(bytes, p, el.dataEnd)
         if (child === null) break
         if (child.id === ID_BLOCK) {
           const info = blockInfo(bytes, child.dataStart, child.dataEnd)
-          if (info !== null && tracks.audioTracks.has(info.track)) blockTs = clusterTimecode + info.relative
+          if (info !== null && tracks.audioTracks.has(info.track)) {
+            blockTs = clusterTimecode + info.relative
+            block = info
+          }
         } else if (child.id === ID_BLOCKDURATION) {
           blockDur = readUIntBE(bytes, child.dataStart, child.dataEnd)
         }
         if (child.dataEnd <= p) break
         p = child.dataEnd
       }
-      if (blockTs !== null) {
+      if (blockTs !== null && block !== null) {
         const endUnits = blockTs + (blockDur ?? 0)
         if (!state.sawBlock || endUnits > state.maxUnits) state.maxUnits = endUnits
         state.sawBlock = true
         if (blockDur !== null) state.hasExplicitDuration = true
+        countBlockPacket(bytes, block, state)
       }
     }
     if (el.dataEnd <= pos) break
@@ -344,7 +477,7 @@ function parseCluster(
   return { nextPos: pos }
 }
 
-function webmDurationMs(bytes: Uint8Array): number | null {
+function webmDurationMs(bytes: Uint8Array, maxMs: number): number | null {
   if (bytes.length < 4) return null
   for (let i = 0; i < 4; i += 1) if (bytes[i] !== EBML_MAGIC[i]) return null
   const header = readElement(bytes, 0, bytes.length)
@@ -376,8 +509,10 @@ function webmDurationMs(bytes: Uint8Array): number | null {
 
   let scaleNs = 1_000_000
   let durationUnits: number | null = null
-  let tracks: WebmTracks = { audioTracks: new Set(), opus: false, defaultDurationMs: 0 }
-  const state: WebmState = { maxUnits: 0, sawBlock: false, hasExplicitDuration: false }
+  let tracks: WebmTracks = { audioTracks: new Map(), defaultDurationMs: 0 }
+  const state: WebmState = {
+    maxUnits: 0, sawBlock: false, hasExplicitDuration: false, countedSamples: 0, invalid: false,
+  }
   let pos = segment.dataStart
   while (pos < segEnd) {
     const el = readElement(bytes, pos, segEnd)
@@ -397,25 +532,26 @@ function webmDurationMs(bytes: Uint8Array): number | null {
     if (el.dataEnd <= pos) break
     pos = el.dataEnd
   }
-  if (!tracks.opus) return null
+  // Exactly one sound track, and it must be Opus.
+  if (tracks.audioTracks.size !== 1 || state.invalid) return null
+  const codec = [...tracks.audioTracks.values()][0] ?? ''
+  if (codec !== 'A_OPUS' && !codec.startsWith('A_OPUS/')) return null
 
-  let containerMs: number | null = null
-  if (durationUnits !== null && durationUnits > 0) containerMs = (durationUnits * scaleNs) / 1_000_000
-  let packetsMs: number | null = null
+  const candidates: number[] = []
+  if (durationUnits !== null && durationUnits > 0) candidates.push((durationUnits * scaleNs) / 1_000_000)
   if (state.sawBlock) {
     const defaultUnits = state.hasExplicitDuration ? 0 : tracks.defaultDurationMs / (scaleNs / 1_000_000)
-    packetsMs = ((state.maxUnits + defaultUnits) * scaleNs) / 1_000_000
+    candidates.push(((state.maxUnits + defaultUnits) * scaleNs) / 1_000_000)
   }
-  const candidates = [containerMs, packetsMs].filter(
-    (value): value is number => value !== null && Number.isFinite(value) && value > 0,
-  )
-  if (candidates.length === 0) return null
-  return Math.max(...candidates)
+  const headerMs = candidates.length > 0 ? Math.max(...candidates) : null
+  const countedMs = state.countedSamples > 0 ? (state.countedSamples * 1000) / 48_000 : null
+  return settleLength(headerMs, countedMs, maxMs)
 }
 
 // ---------------------------------------------------------------- MP4 / ISO BMFF
 
 interface Box {
+  start: number
   type: string
   payloadStart: number
   end: number
@@ -438,7 +574,7 @@ function readBox(bytes: Uint8Array, pos: number, limit: number): Box | null {
     size = limit - pos
   }
   if (size < header || pos + size > limit) return null
-  return { type, payloadStart: pos + header, end: pos + size }
+  return { start: pos, type, payloadStart: pos + header, end: pos + size }
 }
 
 function eachBox(bytes: Uint8Array, start: number, end: number, visit: (box: Box) => boolean | void): boolean {
@@ -459,15 +595,21 @@ const boxText = (bytes: Uint8Array, box: Box): string =>
   )
 
 const MP4_BRANDS = new Set(['isom', 'iso2', 'iso3', 'iso4', 'iso5', 'iso6', 'mp41', 'mp42', 'M4A ', 'M4B ', 'f4a '])
-const MP4_AUDIO_FORMATS = new Set(['mp4a', 'Opus', 'opus'])
+
+type Mp4Codec = 'aac' | 'opus'
 
 interface Mp4Track {
   id: number
   audio: boolean
-  formatOk: boolean
+  codec: Mp4Codec | null
+  unknownFormat: boolean
+  sampleRate: number
   timescale: number
   duration: number
   fragmentEnd: number
+  stszCount: number | null
+  trexDuration: number | null
+  trexSize: number | null
 }
 
 function readTimedBox(bytes: Uint8Array, box: Box): { timescale: number; duration: number } | null {
@@ -489,22 +631,68 @@ function readTimedBox(bytes: Uint8Array, box: Box): { timescale: number; duratio
   return null
 }
 
-function parseStsdFormats(bytes: Uint8Array, box: Box): Set<string> {
-  const formats = new Set<string>()
-  if (box.payloadStart + 8 > box.end) return formats
+function parseStsd(bytes: Uint8Array, box: Box, track: Mp4Track): void {
+  if (box.payloadStart + 8 > box.end) {
+    track.unknownFormat = true
+    return
+  }
   const count = new DataView(bytes.buffer, bytes.byteOffset + box.payloadStart + 4, 4).getUint32(0, false)
   let pos = box.payloadStart + 8
-  for (let i = 0; i < count && pos < box.end; i += 1) {
+  let found = 0
+  for (let i = 0; i < count; i += 1) {
     const sample = readBox(bytes, pos, box.end)
-    if (sample === null) break
-    formats.add(sample.type)
+    if (sample === null) {
+      track.unknownFormat = true
+      return
+    }
+    found += 1
+    let codec: Mp4Codec | null = null
+    if (sample.type === 'mp4a') {
+      codec = 'aac'
+      if (sample.payloadStart + 28 <= sample.end) {
+        const rate = new DataView(bytes.buffer, bytes.byteOffset + sample.payloadStart + 24, 4).getUint32(0, false)
+        const hz = Math.floor(rate / 65_536)
+        if (hz > 0 && hz <= 768_000) track.sampleRate = hz
+      }
+    } else if (sample.type === 'Opus' || sample.type === 'opus') {
+      codec = 'opus'
+      track.sampleRate = 48_000
+    }
+    if (codec === null) {
+      track.unknownFormat = true
+      return
+    }
+    if (track.codec !== null && track.codec !== codec) {
+      track.unknownFormat = true
+      return
+    }
+    track.codec = codec
     pos = sample.end
   }
-  return formats
+  if (found === 0) track.unknownFormat = true
+}
+
+function parseStsz(bytes: Uint8Array, box: Box, track: Mp4Track): void {
+  if (box.payloadStart + 12 > box.end) {
+    track.unknownFormat = true
+    return
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset + box.payloadStart, 12)
+  const sampleSize = view.getUint32(4, false)
+  const count = view.getUint32(8, false)
+  if (sampleSize === 0 && box.payloadStart + 12 + count * 4 > box.end) {
+    // A table larger than the box is damage, not a real sample count.
+    track.unknownFormat = true
+    return
+  }
+  track.stszCount = count
 }
 
 function parseTrak(bytes: Uint8Array, box: Box): Mp4Track {
-  const track: Mp4Track = { id: 0, audio: false, formatOk: false, timescale: 0, duration: 0, fragmentEnd: 0 }
+  const track: Mp4Track = {
+    id: 0, audio: false, codec: null, unknownFormat: false, sampleRate: 0, timescale: 0, duration: 0,
+    fragmentEnd: 0, stszCount: null, trexDuration: null, trexSize: null,
+  }
   eachBox(bytes, box.payloadStart, box.end, (child) => {
     if (child.type === 'tkhd') {
       if (child.payloadStart + 4 > child.end) return
@@ -521,15 +709,14 @@ function parseTrak(bytes: Uint8Array, box: Box): Mp4Track {
           }
         } else if (mdia.type === 'hdlr') {
           if (mdia.payloadStart + 12 <= mdia.end) {
-            track.audio = boxText(bytes, { type: '', payloadStart: mdia.payloadStart + 8, end: mdia.end }) === 'soun'
+            track.audio = boxText(bytes, { start: mdia.start, type: '', payloadStart: mdia.payloadStart + 8, end: mdia.end }) === 'soun'
           }
         } else if (mdia.type === 'minf') {
           eachBox(bytes, mdia.payloadStart, mdia.end, (minf) => {
             if (minf.type !== 'stbl') return
             eachBox(bytes, minf.payloadStart, minf.end, (stbl) => {
-              if (stbl.type !== 'stsd') return
-              const formats = parseStsdFormats(bytes, stbl)
-              for (const format of formats) if (MP4_AUDIO_FORMATS.has(format)) track.formatOk = true
+              if (stbl.type === 'stsd') parseStsd(bytes, stbl, track)
+              else if (stbl.type === 'stsz') parseStsz(bytes, stbl, track)
             })
           })
         }
@@ -539,8 +726,14 @@ function parseTrak(bytes: Uint8Array, box: Box): Mp4Track {
   return track
 }
 
+interface TrexDefaults {
+  duration: number
+  size: number
+}
+
 function parseMoov(bytes: Uint8Array, box: Box): { movieMs: number | null; tracks: Mp4Track[] } {
   const tracks: Mp4Track[] = []
+  const trex = new Map<number, TrexDefaults>()
   let movieMs: number | null = null
   eachBox(bytes, box.payloadStart, box.end, (child) => {
     if (child.type === 'mvhd') {
@@ -550,82 +743,227 @@ function parseMoov(bytes: Uint8Array, box: Box): { movieMs: number | null; track
       }
     } else if (child.type === 'trak') {
       tracks.push(parseTrak(bytes, child))
+    } else if (child.type === 'mvex') {
+      eachBox(bytes, child.payloadStart, child.end, (mvex) => {
+        if (mvex.type !== 'trex' || mvex.payloadStart + 24 > mvex.end) return
+        const view = new DataView(bytes.buffer, bytes.byteOffset + mvex.payloadStart + 4, 20)
+        const id = view.getUint32(0, false)
+        trex.set(id, { duration: view.getUint32(8, false), size: view.getUint32(12, false) })
+      })
     }
   })
+  for (const track of tracks) {
+    const defaults = trex.get(track.id)
+    if (defaults !== undefined) {
+      track.trexDuration = defaults.duration
+      track.trexSize = defaults.size
+    }
+  }
   return { movieMs, tracks }
 }
 
-interface FragmentState {
-  trackId: number
-  defaultDuration: number | null
-  baseTime: number | null
-  durationSum: number
-  durationKnown: boolean
+interface FragmentCount {
+  aacFrames: number
+  opusSamples: number
+  refused: boolean
 }
 
-function parseTraf(bytes: Uint8Array, box: Box, byId: Map<number, Mp4Track>): void {
-  const state: FragmentState = { trackId: 0, defaultDuration: null, baseTime: null, durationSum: 0, durationKnown: true }
+function parseTraf(
+  bytes: Uint8Array,
+  box: Box,
+  moofStart: number,
+  track: Mp4Track,
+  acc: FragmentCount,
+  maxMs: number,
+): void {
+  const children: Box[] = []
   eachBox(bytes, box.payloadStart, box.end, (child) => {
+    children.push(child)
+  })
+  let trackId = 0
+  let tfhdDefaultDuration: number | null = null
+  let tfhdDefaultSize: number | null = null
+  let baseDataOffset: number | null = null
+  let baseTime: number | null = null
+  for (const child of children) {
     if (child.type === 'tfhd') {
-      if (child.payloadStart + 8 > child.end) return
-      const flags = ((bytes[child.payloadStart + 1] ?? 0) << 16) | ((bytes[child.payloadStart + 2] ?? 0) << 8) | (bytes[child.payloadStart + 3] ?? 0)
+      if (child.payloadStart + 8 > child.end) {
+        acc.refused = true
+        return
+      }
+      const flags = ((bytes[child.payloadStart + 1] ?? 0) << 16)
+        | ((bytes[child.payloadStart + 2] ?? 0) << 8) | (bytes[child.payloadStart + 3] ?? 0)
       let off = child.payloadStart + 4
-      state.trackId = new DataView(bytes.buffer, bytes.byteOffset + off, 4).getUint32(0, false)
+      trackId = new DataView(bytes.buffer, bytes.byteOffset + off, 4).getUint32(0, false)
       off += 4
-      if (flags & 0x1) off += 8
-      if (flags & 0x2) off += 4
-      if (flags & 0x8 && off + 4 <= child.end) {
-        state.defaultDuration = new DataView(bytes.buffer, bytes.byteOffset + off, 4).getUint32(0, false)
+      if (flags & 0x000001) {
+        if (off + 8 > child.end) {
+          acc.refused = true
+          return
+        }
+        const view = new DataView(bytes.buffer, bytes.byteOffset + off, 8)
+        baseDataOffset = view.getUint32(0, false) * 4_294_967_296 + view.getUint32(4, false)
+        off += 8
+      }
+      if (flags & 0x000002) {
+        if (off + 4 > child.end) {
+          acc.refused = true
+          return
+        }
+        off += 4
+      }
+      if (flags & 0x000008) {
+        if (off + 4 > child.end) {
+          acc.refused = true
+          return
+        }
+        tfhdDefaultDuration = new DataView(bytes.buffer, bytes.byteOffset + off, 4).getUint32(0, false)
+        off += 4
+      }
+      if (flags & 0x000010) {
+        if (off + 4 > child.end) {
+          acc.refused = true
+          return
+        }
+        tfhdDefaultSize = new DataView(bytes.buffer, bytes.byteOffset + off, 4).getUint32(0, false)
       }
     } else if (child.type === 'tfdt') {
       if (child.payloadStart + 4 > child.end) return
       const version = bytes[child.payloadStart] ?? 0
       if (version === 0 && child.payloadStart + 8 <= child.end) {
-        state.baseTime = new DataView(bytes.buffer, bytes.byteOffset + child.payloadStart + 4, 4).getUint32(0, false)
+        baseTime = new DataView(bytes.buffer, bytes.byteOffset + child.payloadStart + 4, 4).getUint32(0, false)
       } else if (version === 1 && child.payloadStart + 12 <= child.end) {
         const view = new DataView(bytes.buffer, bytes.byteOffset + child.payloadStart + 4, 8)
-        state.baseTime = view.getUint32(0, false) * 4_294_967_296 + view.getUint32(4, false)
-      }
-    } else if (child.type === 'trun') {
-      if (child.payloadStart + 8 > child.end) return
-      const flags = ((bytes[child.payloadStart + 1] ?? 0) << 16) | ((bytes[child.payloadStart + 2] ?? 0) << 8) | (bytes[child.payloadStart + 3] ?? 0)
-      let off = child.payloadStart + 4
-      const count = new DataView(bytes.buffer, bytes.byteOffset + off, 4).getUint32(0, false)
-      off += 4
-      if (flags & 0x1) off += 4
-      if (flags & 0x4) off += 4
-      const hasDuration = (flags & 0x100) !== 0
-      for (let i = 0; i < count; i += 1) {
-        if (hasDuration) {
-          if (off + 4 > child.end) {
-            state.durationKnown = false
-            break
-          }
-          state.durationSum += new DataView(bytes.buffer, bytes.byteOffset + off, 4).getUint32(0, false)
-          off += 4
-        } else if (state.defaultDuration !== null) {
-          state.durationSum += state.defaultDuration
-        } else {
-          state.durationKnown = false
-        }
-        if (flags & 0x200) off += 4
-        if (flags & 0x400) off += 4
-        if (flags & 0x800) off += 4
-        if (off > child.end) {
-          state.durationKnown = false
-          break
-        }
+        baseTime = view.getUint32(0, false) * 4_294_967_296 + view.getUint32(4, false)
       }
     }
-  })
-  const track = byId.get(state.trackId)
-  if (track === undefined || !state.durationKnown || state.durationSum <= 0) return
-  const base = state.baseTime ?? track.fragmentEnd
-  const end = base + state.durationSum
-  if (end > track.fragmentEnd) track.fragmentEnd = end
+  }
+  if (acc.refused || trackId !== track.id) return
+
+  let durationSum = 0
+  let durationKnown = true
+  const maxSamples = SAMPLES_PER_MS * maxMs
+  const defaultDuration = tfhdDefaultDuration ?? track.trexDuration
+  const defaultSize = tfhdDefaultSize ?? track.trexSize
+
+  for (const child of children) {
+    if (child.type !== 'trun') continue
+    if (child.payloadStart + 8 > child.end) {
+      acc.refused = true
+      return
+    }
+    const version = bytes[child.payloadStart] ?? 0
+    const flags = ((bytes[child.payloadStart + 1] ?? 0) << 16)
+      | ((bytes[child.payloadStart + 2] ?? 0) << 8) | (bytes[child.payloadStart + 3] ?? 0)
+    let off = child.payloadStart + 4
+    const count = new DataView(bytes.buffer, bytes.byteOffset + off, 4).getUint32(0, false)
+    off += 4
+    let dataOffset: number | null = null
+    if (flags & 0x1) {
+      if (off + 4 > child.end) {
+        acc.refused = true
+        return
+      }
+      dataOffset = new DataView(bytes.buffer, bytes.byteOffset + off, 4).getInt32(0, false)
+      off += 4
+    }
+    if (flags & 0x4) {
+      if (off + 4 > child.end) {
+        acc.refused = true
+        return
+      }
+      off += 4
+    }
+    const hasDuration = (flags & 0x100) !== 0
+    const hasSize = (flags & 0x200) !== 0
+    const hasFlags = (flags & 0x400) !== 0
+    const hasCto = (flags & 0x800) !== 0
+    const ctoBytes = version === 0 ? 4 : 8
+    const perSample = (hasDuration ? 4 : 0) + (hasSize ? 4 : 0) + (hasFlags ? 4 : 0) + (hasCto ? ctoBytes : 0)
+    // Never trust a count the bytes cannot hold, and never loop over one.
+    if (count > maxSamples) {
+      acc.refused = true
+      return
+    }
+    if (perSample > 0 && count * perSample > child.end - off) {
+      acc.refused = true
+      return
+    }
+    if (track.codec === 'aac') {
+      acc.aacFrames += count
+      if (acc.aacFrames * 1024 > maxSamples) {
+        acc.refused = true
+        return
+      }
+      if (hasDuration) {
+        let cur = off
+        for (let i = 0; i < count; i += 1) {
+          durationSum += new DataView(bytes.buffer, bytes.byteOffset + cur, 4).getUint32(0, false)
+          cur += perSample
+        }
+      } else if (defaultDuration !== null) {
+        durationSum += count * defaultDuration
+      } else if (count > 0) {
+        durationKnown = false
+      }
+      continue
+    }
+    if (track.codec !== 'opus') {
+      acc.refused = true
+      return
+    }
+    if (dataOffset === null) {
+      acc.refused = true
+      return
+    }
+    const start = (baseDataOffset ?? moofStart) + dataOffset
+    if (start < 0 || start > bytes.length) {
+      acc.refused = true
+      return
+    }
+    if (!hasSize && (defaultSize === null || defaultSize <= 0)) {
+      acc.refused = true
+      return
+    }
+    if (!hasSize && count * (defaultSize as number) > bytes.length - start) {
+      acc.refused = true
+      return
+    }
+    if (!hasDuration && defaultDuration === null && count > 0) durationKnown = false
+    else if (!hasDuration) durationSum += count * (defaultDuration as number)
+    let cur = off
+    let dataPos = start
+    for (let i = 0; i < count; i += 1) {
+      let size = defaultSize
+      if (hasSize) size = new DataView(bytes.buffer, bytes.byteOffset + cur + (hasDuration ? 4 : 0), 4).getUint32(0, false)
+      if (hasDuration) durationSum += new DataView(bytes.buffer, bytes.byteOffset + cur, 4).getUint32(0, false)
+      cur += perSample
+      if (size === null || size <= 0 || dataPos + size > bytes.length) {
+        acc.refused = true
+        return
+      }
+      const samples = opusPacketSamples(
+        bytes[dataPos] ?? null,
+        size > 1 ? bytes[dataPos + 1] ?? null : null,
+        size,
+      )
+      if (samples === null || acc.opusSamples + samples > maxSamples) {
+        acc.refused = true
+        return
+      }
+      acc.opusSamples += samples
+      dataPos += size
+    }
+  }
+  if (acc.refused) return
+  if (durationKnown && durationSum > 0) {
+    const base = baseTime ?? track.fragmentEnd
+    const end = base + durationSum
+    if (end > track.fragmentEnd) track.fragmentEnd = end
+  }
 }
 
-function mp4DurationMs(bytes: Uint8Array): number | null {
+function mp4DurationMs(bytes: Uint8Array, maxMs: number): number | null {
   let ftypBrands: string[] | null = null
   let moov: { movieMs: number | null; tracks: Mp4Track[] } | null = null
   const moofs: Box[] = []
@@ -653,25 +991,36 @@ function mp4DurationMs(bytes: Uint8Array): number | null {
   const brands = ftypBrands as string[]
   if (!brands.some((brand) => MP4_BRANDS.has(brand))) return null
   const parsedMoov = moov as { movieMs: number | null; tracks: Mp4Track[] }
-  const audioTracks = parsedMoov.tracks.filter((track) => track.audio && track.formatOk)
-  if (audioTracks.length === 0) return null
-  const byId = new Map<number, Mp4Track>()
-  for (const track of audioTracks) byId.set(track.id, track)
 
+  const soundTracks = parsedMoov.tracks.filter((track) => track.audio)
+  if (soundTracks.length !== 1) return null
+  const track = soundTracks[0] as Mp4Track
+  if (track.codec === null || track.unknownFormat) return null
+
+  const acc: FragmentCount = { aacFrames: 0, opusSamples: 0, refused: false }
   for (const moof of moofs) {
     eachBox(bytes, moof.payloadStart, moof.end, (child) => {
       if (child.type !== 'traf') return
-      parseTraf(bytes, child, byId)
+      parseTraf(bytes, child, moof.start, track, acc, maxMs)
     })
+    if (acc.refused) return null
   }
 
-  const candidates: number[] = []
-  if (parsedMoov.movieMs !== null) candidates.push(parsedMoov.movieMs)
-  for (const track of audioTracks) {
-    if (track.timescale > 0 && track.duration > 0) candidates.push((track.duration / track.timescale) * 1000)
-    if (track.timescale > 0 && track.fragmentEnd > 0) candidates.push((track.fragmentEnd / track.timescale) * 1000)
+  const headerCandidates: number[] = []
+  if (parsedMoov.movieMs !== null) headerCandidates.push(parsedMoov.movieMs)
+  if (track.timescale > 0 && track.duration > 0) headerCandidates.push((track.duration / track.timescale) * 1000)
+  if (track.timescale > 0 && track.fragmentEnd > 0) headerCandidates.push((track.fragmentEnd / track.timescale) * 1000)
+  const headerMs = headerCandidates.length > 0 ? Math.max(...headerCandidates) : null
+
+  if (track.codec === 'aac') {
+    const frames = acc.aacFrames + (acc.aacFrames === 0 && moofs.length === 0 ? track.stszCount ?? 0 : 0)
+    if (frames <= 0) return null
+    const totalSamples = frames * 1024
+    if (totalSamples > SAMPLES_PER_MS * maxMs) return null
+    const rate = track.sampleRate > 0 ? track.sampleRate : track.timescale
+    if (rate <= 0) return null
+    return settleLength(headerMs, (totalSamples * 1000) / rate, maxMs)
   }
-  const valid = candidates.filter((value) => Number.isFinite(value) && value > 0)
-  if (valid.length === 0) return null
-  return Math.max(...valid)
+  if (acc.opusSamples <= 0) return null
+  return settleLength(headerMs, (acc.opusSamples * 1000) / 48_000, maxMs)
 }

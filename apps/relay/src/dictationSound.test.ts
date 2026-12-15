@@ -1,7 +1,7 @@
 // Tests for reading the real length of the recorder's sound containers from their bytes. Invented sound only.
 import { describe, expect, it } from 'vitest'
 import { decodeBase64Audio, DICTATION_SOUND_MIMES, measureSoundMs } from './dictationSound'
-import { buildMp4, buildOgg, buildWebm } from './dictationTestAudio'
+import { buildHostileMp4, buildMp4, buildOgg, buildWebm } from './dictationTestAudio'
 
 describe('measureSoundMs: WebM/Opus', () => {
   it('reads the container Duration when Info carries it', () => {
@@ -14,9 +14,10 @@ describe('measureSoundMs: WebM/Opus', () => {
     expect(measureSoundMs('audio/webm', bytes)).toBeCloseTo(5_000, 0)
   })
 
-  it('clamps a long multi-cluster recording to its real length', () => {
+  it('refuses a long recording over the limit and measures it under a larger limit', () => {
     const bytes = buildWebm({ durationMs: 235_000, defaultDurationMs: 20 })
-    expect(measureSoundMs('audio/webm', bytes)).toBeCloseTo(235_000, 0)
+    expect(measureSoundMs('audio/webm', bytes)).toBeNull()
+    expect(measureSoundMs('audio/webm', bytes, 240_000)).toBeCloseTo(235_000, 0)
   })
 
   it('handles an unknown-size cluster', () => {
@@ -29,9 +30,15 @@ describe('measureSoundMs: WebM/Opus', () => {
     expect(measureSoundMs('audio/webm', bytes)).toBeCloseTo(20_000, 0)
   })
 
+  it('counts the packets when every block timecode says zero', () => {
+    const bytes = buildWebm({ durationMs: 20_000, defaultDurationMs: 20, forgeTimecodes: true })
+    expect(measureSoundMs('audio/webm', bytes)).toBeCloseTo(20_000, 0)
+  })
+
   it.each([
     ['a document type other than webm', buildWebm({ durationMs: 1_000, docType: 'matroska' })],
     ['a non-Opus codec', buildWebm({ durationMs: 1_000, codec: 'A_VORBIS' })],
+    ['a second sound track', buildWebm({ durationMs: 1_000, extraSoundTrack: true })],
     ['truncated bytes', buildWebm({ durationMs: 1_000 }).subarray(0, 30)],
     ['random bytes', new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8])],
   ])('refuses %s', (_name, bytes) => {
@@ -40,14 +47,25 @@ describe('measureSoundMs: WebM/Opus', () => {
 })
 
 describe('measureSoundMs: Ogg/Opus', () => {
-  it('reads the length from the last granule position less the pre-skip', () => {
+  it('reads the length from the Opus packets and matches the last granule', () => {
     const bytes = buildOgg({ durationMs: 3_500 })
     expect(measureSoundMs('audio/ogg', bytes)).toBeCloseTo(3_500, -1)
   })
 
-  it('measures the report’s 235-second Ogg Opus file, which needs no 32 kbit/s assumption', () => {
+  it('measures the report’s 235-second Ogg Opus file under a larger limit and refuses it at 35 s', () => {
     const bytes = buildOgg({ durationMs: 235_000 })
-    expect(measureSoundMs('audio/ogg', bytes)).toBeCloseTo(235_000, -1)
+    expect(measureSoundMs('audio/ogg', bytes)).toBeNull()
+    expect(measureSoundMs('audio/ogg', bytes, 240_000)).toBeCloseTo(235_000, -2)
+  })
+
+  it('does not let a low granule lower the length the packets hold', () => {
+    const bytes = buildOgg({ durationMs: 20_000, forgeGranuleMs: 1_000 })
+    expect(measureSoundMs('audio/ogg', bytes)).toBeCloseTo(20_000, -2)
+  })
+
+  it('refuses 235 seconds of forged Ogg packets over the 35 s limit', () => {
+    const bytes = buildOgg({ durationMs: 235_000, forgeGranuleMs: 1_000 })
+    expect(measureSoundMs('audio/ogg', bytes, 35_000)).toBeNull()
   })
 
   it.each([
@@ -62,16 +80,61 @@ describe('measureSoundMs: Ogg/Opus', () => {
 describe('measureSoundMs: MP4', () => {
   it('reads the audio track length', () => {
     const bytes = buildMp4({ durationMs: 4_200 })
-    expect(measureSoundMs('audio/mp4', bytes)).toBeCloseTo(4_200, 0)
+    expect(measureSoundMs('audio/mp4', bytes)).toBeCloseTo(4_200, -1)
   })
 
   it('reads a fragmented MP4 (Safari MediaRecorder) from its moof sample durations', () => {
     const bytes = buildMp4({ durationMs: 2_500, fragmented: true })
-    expect(measureSoundMs('audio/mp4', bytes)).toBeCloseTo(2_500, 0)
+    expect(measureSoundMs('audio/mp4', bytes)).toBeCloseTo(2_500, -1)
+  })
+
+  it('reads fragmented sample defaults from trex when tfhd names none', () => {
+    const bytes = buildMp4({ durationMs: 2_500, fragmented: true, trexOnly: true })
+    expect(measureSoundMs('audio/mp4', bytes)).toBeCloseTo(2_500, -1)
+  })
+
+  it('counts Opus samples in a fragmented MP4 by their TOC byte', () => {
+    const bytes = buildMp4({ durationMs: 3_000, fragmented: true, format: 'Opus' })
+    expect(measureSoundMs('audio/mp4', bytes)).toBeCloseTo(3_000, -1)
+  })
+
+  it('counts Opus packets in a fragmented MP4 whose defaults live only in trex', () => {
+    const bytes = buildMp4({ durationMs: 3_000, fragmented: true, format: 'Opus', trexOnly: true })
+    expect(measureSoundMs('audio/mp4', bytes)).toBeCloseTo(3_000, -1)
+  })
+
+  it('does not let low header durations lower the length the AAC samples hold', () => {
+    const bytes = buildMp4({ durationMs: 30_000, forgeHeaderMs: 1_000 })
+    expect(measureSoundMs('audio/mp4', bytes)).toBeCloseTo(30_000, -2)
+  })
+
+  it('does not let low trun and container durations lower the Opus packets hold', () => {
+    const bytes = buildMp4({ durationMs: 20_000, fragmented: true, format: 'Opus', forgeHeaderMs: 1_000 })
+    expect(measureSoundMs('audio/mp4', bytes)).toBeCloseTo(20_000, -2)
+  })
+
+  it('refuses a long file over the limit even when the header understates it', () => {
+    const bytes = buildMp4({ durationMs: 40_000, forgeHeaderMs: 1_000 })
+    expect(measureSoundMs('audio/mp4', bytes, 35_000)).toBeNull()
+  })
+
+  it('refuses a tiny trun that names 50 million samples, without looping', () => {
+    const bytes = buildHostileMp4({ sampleCount: 50_000_000 })
+    const started = Date.now()
+    expect(measureSoundMs('audio/mp4', bytes)).toBeNull()
+    expect(Date.now() - started).toBeLessThan(500)
+  })
+
+  it('refuses the largest trun count, and ten trafs of 20 million, at once', () => {
+    expect(measureSoundMs('audio/mp4', buildHostileMp4({ sampleCount: 0xffffffff }))).toBeNull()
+    const started = Date.now()
+    expect(measureSoundMs('audio/mp4', buildHostileMp4({ sampleCount: 20_000_000, extraTrafs: 10 }))).toBeNull()
+    expect(Date.now() - started).toBeLessThan(500)
   })
 
   it.each([
     ['a video-only track', buildMp4({ durationMs: 1_000, handler: 'vide' })],
+    ['two sound tracks', buildMp4({ durationMs: 1_000, extraSoundTrack: true })],
     ['an unsupported sample format', buildMp4({ durationMs: 1_000, format: 'alac' })],
     ['an unknown brand', buildMp4({ durationMs: 1_000, brand: 'qt  ' })],
     ['an Ogg file', buildOgg({ durationMs: 1_000 })],

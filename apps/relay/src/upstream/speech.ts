@@ -48,6 +48,8 @@ export const callSpeech: CallSpeech = (ai: AiBinding, request) => {
         audio: request.audio,
         language: request.language,
         initial_prompt: request.initialPrompt,
+        // Silence and noise come back empty instead of made-up words; real speech is kept.
+        vad_filter: true,
       })
     } catch (error) {
       // A synchronous throw means the binding never started; a used-up allocation is refused before working.
