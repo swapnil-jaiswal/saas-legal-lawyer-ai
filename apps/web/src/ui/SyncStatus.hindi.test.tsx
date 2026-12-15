@@ -14,7 +14,7 @@ const hi = (key: string, params?: Record<string, string | number>) => translate(
 
 // A product name, kept as it is in both languages, and a time, which is a time.
 const BRAND = 'Google Drive';
-const data = [BRAND, 'UTC'];
+const data = [BRAND, 'IST'];
 
 const props = (over: Partial<SyncStatusProps> = {}): SyncStatusProps => ({
   state: 'idle',
@@ -44,9 +44,9 @@ describe('SyncStatus in Hindi', () => {
   it('shows the last sync as a time in Hindi and calls back from the Hindi button', async () => {
     const given = props({ state: 'idle', lastSyncedAt: '2026-12-12T10:00:00.000Z' });
     const { container } = renderHindi(<SyncStatus {...given} />);
-    expect(screen.getByText(hi('frame.sync.last_synced', { time: '2026-12-12 10:00 UTC' }))).toBeInTheDocument();
+    expect(screen.getByText(hi('frame.sync.last_synced', { time: '12-12-2026 15:30 IST' }))).toBeInTheDocument();
     // The value the machine reads stays the same.
-    expect(screen.getByText(/2026-12-12 10:00 UTC/)).toHaveAttribute('datetime', '2026-12-12T10:00:00.000Z');
+    expect(screen.getByText(/12-12-2026 15:30 IST/)).toHaveAttribute('datetime', '2026-12-12T10:00:00.000Z');
     await userEvent.click(screen.getByRole('button', { name: hi('frame.sync.now') }));
     expect(given.onSyncNow).toHaveBeenCalledTimes(1);
     expect(englishLeft(container, data)).toEqual([]);
@@ -97,7 +97,7 @@ describe('SyncStatus in Hindi', () => {
 describe('SyncStatus with line in Hindi', () => {
   it('reads every line in Hindi with no English left', () => {
     const cases: [SyncStatusProps['state'], string][] = [
-      ['idle', hi('frame.sync.line_saved', { time: '2026-12-12 10:00 UTC' })],
+      ['idle', hi('frame.sync.line_saved', { time: '12-12-2026 15:30 IST' })],
       ['syncing', hi('frame.sync.line_saving')],
       ['offline', hi('frame.sync.line_offline')],
       ['not_connected', hi('frame.sync.line_device_only')],

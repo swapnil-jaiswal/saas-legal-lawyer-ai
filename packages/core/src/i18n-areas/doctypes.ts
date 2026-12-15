@@ -32,7 +32,7 @@ export const doctypeWords: UiCatalogue = {
   },
   'doctype.title.replication': {
     en: 'Replication to a written statement',
-    hi: 'लिखित कथन की प्रतिक्रिया (Replication to a written statement)',
+    hi: 'लिखित कथन का प्रत्युत्तर (Replication to a written statement)',
   },
   'doctype.title.rejoinder': {
     en: 'Rejoinder to a replication',
@@ -54,11 +54,44 @@ export const doctypeWords: UiCatalogue = {
   'doctype.short.substitution_application': { en: 'Substitution', hi: 'प्रतिस्थापन (Substitution)' },
   'doctype.short.notice_tpa_106': { en: 'Legal', hi: 'लीगल नोटिस (Legal)' },
   'doctype.short.notice_ni_138': { en: 'Legal', hi: 'लीगल नोटिस (Legal)' },
-  'doctype.short.replication': { en: 'Replication', hi: 'प्रतिक्रिया (Replication)' },
+  'doctype.short.replication': { en: 'Replication', hi: 'प्रत्युत्तर (Replication)' },
   'doctype.short.rejoinder': { en: 'Rejoinder', hi: 'पुनः उत्तर (Rejoinder)' },
   'doctype.short.evidence_affidavit': { en: 'Affidavit', hi: 'शपथपत्र (Affidavit)' },
   'doctype.short.first_appeal': { en: 'First appeal', hi: 'प्रथम अपील (First appeal)' },
   'doctype.short.second_appeal': { en: 'Second appeal', hi: 'द्वितीय अपील (Second appeal)' },
   'doctype.short.fafo': { en: 'FAFO', hi: 'आदेश अपील (FAFO)' },
   'doctype.short.special_appeal': { en: 'Special appeal', hi: 'विशेष अपील (Special appeal)' },
+
+  // The dates a document type asks for, by the field's own key (definition.dateFields[].label is the English one).
+  'doctype.date.cheque_date': { en: 'Date on the cheque', hi: 'चेक की तिथि (Date on the cheque)' },
+  'doctype.date.copy_applied_date': {
+    en: 'Date the certified copy was applied for',
+    hi: 'प्रमाणित प्रति के लिए आवेदन की तिथि (Date the certified copy was applied for)',
+  },
+  'doctype.date.copy_ready_date': {
+    en: 'Date the certified copy was ready',
+    hi: 'प्रमाणित प्रति तैयार होने की तिथि (Date the certified copy was ready)',
+  },
+  'doctype.date.death_date': { en: 'Date of death', hi: 'मृत्यु की तिथि (Date of death)' },
+  'doctype.date.decree_date': { en: 'Date of the decree', hi: 'डिक्री की तिथि (Date of the decree)' },
+  'doctype.date.filing_date': { en: 'Date of filing', hi: 'दाख़िले की तिथि (Date of filing)' },
+  'doctype.date.knowledge_date': { en: 'Date of knowledge', hi: 'जानकारी की तिथि (Date of knowledge)' },
+  'doctype.date.notice_date': { en: 'Date of the notice', hi: 'नोटिस की तिथि (Date of the notice)' },
+  'doctype.date.order_date': { en: 'Date of the order', hi: 'आदेश की तिथि (Date of the order)' },
+  'doctype.date.presentation_date': {
+    en: 'Date the cheque was presented',
+    hi: 'चेक प्रस्तुत करने की तिथि (Date the cheque was presented)',
+  },
+  'doctype.date.reply_served_date': {
+    en: 'Date the reply was served',
+    hi: 'जवाब तामील होने की तिथि (Date the reply was served)',
+  },
+  'doctype.date.return_memo_date': {
+    en: 'Date of the return memo',
+    hi: 'वापसी मेमो की तिथि (Date of the return memo)',
+  },
+  'doctype.date.tenancy_start_date': {
+    en: 'Date the tenancy began',
+    hi: 'किरायेदारी शुरू होने की तिथि (Date the tenancy began)',
+  },
 }

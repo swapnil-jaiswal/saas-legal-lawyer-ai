@@ -5,6 +5,7 @@ import type { CSSProperties } from 'react';
 import type { DateFieldRow } from '@arzi/core/signaturesNext';
 import type { DateFieldsPanelProps } from '../../contractNext';
 import { DateWords, dateBoxDescribedBy } from '../shared/DateWords';
+import { dateFieldName } from './docTypeName';
 
 const listStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, maxWidth: '100%' };
 
@@ -49,7 +50,7 @@ export const DateFieldsPanel = ({ t, view, onChange }: DateFieldsPanelProps) => 
             return (
               <li key={row.key} style={itemStyle}>
                 <label style={labelStyle} htmlFor={inputId}>
-                  {row.label}
+                  {dateFieldName(row.key, row.label, t)}
                 </label>
                 <input
                   id={inputId}

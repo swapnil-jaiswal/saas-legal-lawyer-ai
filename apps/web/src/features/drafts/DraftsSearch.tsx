@@ -19,6 +19,7 @@ import {
 } from '@arzi/core/draftSearch'
 import { definitionFor } from '@arzi/core/buildDocument'
 import type { DocTypeId } from '@arzi/core/doctype'
+import { docTypeName } from '../doctype/docTypeName'
 import { DraftsList } from './DraftsList'
 
 /** A draft made before document types existed is a petition: the words its row shows. */
@@ -77,8 +78,11 @@ const docTypeOf = (meta: DraftMeta): string => {
   return stored === '' ? V1_DOC_TYPE : stored
 }
 
-/** The words a type is searched and shown by: its definition's title, or the id this build has no definition for. */
-const docTypeWords = (docType: string): string => definitionFor(docType as DocTypeId)?.title ?? docType
+/** The words a type is shown by on the screen: the catalogue's word, else its definition's title, else its id. */
+const docTypeWords = (docType: string, t?: T): string => docTypeName(docType, t)
+
+/** The English name of a type, so a search finds it from a Hindi screen too. */
+const docTypeEnglish = (docType: string): string => definitionFor(docType as DocTypeId)?.title ?? docType
 
 
 interface FoldedText {
@@ -167,7 +171,7 @@ export const DraftsSearch = ({ drafts, today, store, onOpen, onUpdateMeta, statu
       const metaText = draftSearchText({
         title: draft.title,
         court: typeof draft.court === 'string' ? draft.court : '',
-        docType: `${docTypeWords(type)} ${type}`,
+        docType: `${docTypeWords(type, t)} ${docTypeEnglish(type)} ${type}`,
         orderNote: typeof draft.orderNote === 'string' ? draft.orderNote : '',
       })
       const bodyText = bodies.get(draft.id) ?? ''
@@ -178,7 +182,7 @@ export const DraftsSearch = ({ drafts, today, store, onOpen, onUpdateMeta, statu
         nextDate: typeof draft.nextDate === 'string' ? draft.nextDate : null,
         searchText: bodyText === '' ? metaText : `${metaText} ${bodyText}`,
       }
-    }), [drafts, bodies])
+    }), [drafts, bodies, t])
 
   const typeChoices = useMemo(() => [...new Set(entries.map((entry) => entry.docType ?? V1_DOC_TYPE))]
     .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)), [entries])
@@ -242,7 +246,7 @@ export const DraftsSearch = ({ drafts, today, store, onOpen, onUpdateMeta, statu
           >
             <option value="">{t('draft_search.any')}</option>
             {typeChoices.map((choice) => (
-              <option key={choice} value={choice}>{docTypeWords(choice)}</option>
+              <option key={choice} value={choice}>{docTypeWords(choice, t)}</option>
             ))}
           </select>
         </div>
