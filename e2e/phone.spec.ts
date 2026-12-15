@@ -341,6 +341,20 @@ for (const size of PORTRAIT) {
       return field === null || bar === null ? 1e9 : field.y + field.height - bar.y;
     }, { message: 'the focused field stands clear of the bar' }).toBeLessThanOrEqual(0);
 
+    // A list taller than the window may take the focus too, and then the page stays where it is.
+    const moved = await page.evaluate<number>(`(() => {
+      const tall = document.createElement('div');
+      tall.tabIndex = 0;
+      tall.style.height = '3000px';
+      document.querySelector('main').prepend(tall);
+      window.scrollTo(0, 0);
+      tall.focus({ preventScroll: true });
+      const y = window.scrollY;
+      tall.remove();
+      return y;
+    })()`);
+    expect(moved, 'the page does not jump to the end of a tall list').toBe(0);
+
     // At 200% text the bar is taller, and the last line of the page still ends above it.
     await page.evaluate(`document.documentElement.style.fontSize = '200%'`);
     await page.evaluate('window.scrollTo(0, document.documentElement.scrollHeight)');

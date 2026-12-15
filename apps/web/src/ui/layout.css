@@ -8,6 +8,13 @@
 
 @import './theme.css';
 
+/* The page may use the whole glass of a phone (viewport-fit=cover), so on a phone held sideways it keeps clear of the
+   notch by itself. The shared sheet sets the padding of the body to nothing and loads later, so this stands on the root. */
+#root {
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+
 .app-layout {
   display: flex;
   flex-direction: column;
