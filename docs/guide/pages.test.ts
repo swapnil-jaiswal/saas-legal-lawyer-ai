@@ -416,6 +416,31 @@ export const PAGES: readonly PageSpec[] = [
       'An AI made working note. Check every point against the document before you rely on it.',
     ],
   },
+  {
+    file: '22-dictate.md',
+    subject: 'the Dictate button',
+    mustSay: ['office has switched', 'numbers, dates, sections and names', 'Dictated text', 'हिंदी में'],
+    mustQuote: [
+      'Dictate',
+      'Before you start',
+      'Your speech is sent to Arzi and on to its speech service to be turned into text. It is not stored. Please check the text.',
+      'Continue',
+      'Cancel',
+      'English',
+      'Hindi (beta)',
+      'Mixed',
+      'Stop',
+      'Recording',
+      'Dictated text',
+      'Check numbers, dates, sections and names.',
+      'Insert',
+      'Discard',
+      'One part could not be transcribed',
+      'Try again',
+      'Leave it out',
+      'Your time for dictation today is used up. Come back tomorrow.',
+    ],
+  },
 ];
 
 /** How many quotes a page may excuse as a filled-in example. */
@@ -425,7 +450,7 @@ const read = (file: string): string => readFileSync(join(HERE, file), 'utf8');
 
 describe('the guide pages', () => {
   it('has one page for each subject of the brief', () => {
-    expect(PAGES).toHaveLength(21);
+    expect(PAGES).toHaveLength(22);
     expect(new Set(PAGES.map((page) => page.file)).size).toBe(PAGES.length);
   });
 
@@ -470,7 +495,7 @@ describe('the guide pages', () => {
   it('lists every page in the README, in the order it is meant to be read', () => {
     const readme = read('README.md');
     for (const page of PAGES) expect(readme, `${page.file} is not linked`).toContain(`(${page.file})`);
-    const listed = [...readme.matchAll(/\((0\d-[a-z-]+\.md|1\d-[a-z-]+\.md|2\d-[a-z-]+\.md)\)/g)].map((match) => match[1]);
+    const listed = [...readme.matchAll(/\((\d\d-[a-z-]+\.md)\)/g)].map((match) => match[1]);
     expect(listed).toEqual(PAGES.map((page) => page.file));
   });
 });
