@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { Question } from '@arzi/core/matter';
 import type { QuestionsPanelProps } from '../../contract';
@@ -8,6 +8,7 @@ import type { T } from '../../contractNext';
 import { groupQuestions, sectionName } from './questionGroups';
 import type { QuestionGroup } from './questionGroups';
 import { Icon } from '../../ui/Icon';
+import { BoxDictation } from '../dictation/BoxDictation';
 
 // The amount check's question beside a KEPT paragraph is built by grounding.ts in the words of the catalogue
 // (sections.doubtful_amount_one and sections.doubtful_amount_many), with the advocate's own figures placed in. Read
@@ -101,6 +102,7 @@ const OpenQuestion = ({
 }) => {
   const t = useT();
   const fieldId = useId();
+  const answerRef = useRef<HTMLTextAreaElement | null>(null);
   const [answer, setAnswer] = useState('');
   const sections = group.sectionIds.map((sectionId) => sectionName(t, sectionId)).join(', ');
 
@@ -115,11 +117,13 @@ const OpenQuestion = ({
       </label>
       <textarea
         id={`${fieldId}-answer`}
+        ref={answerRef}
         style={controlStyle}
         rows={2}
         value={answer}
         onChange={(event) => setAnswer(event.target.value)}
       />
+      <BoxDictation boxRef={answerRef} value={answer} onChange={setAnswer} />
       <div style={rowStyle}>
         <button
           type="button"

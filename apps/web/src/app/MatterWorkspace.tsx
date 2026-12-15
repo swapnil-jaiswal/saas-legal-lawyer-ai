@@ -29,6 +29,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
 import type { IsoDate, DeviceId, DraftMeta, DraftRecord, IsoDateTime, PaperSize } from '@arzi/core/types';
 import type { Basis, Contradiction, DocumentId, MatterBodyV1, Paragraph, Party, SectionId } from '@arzi/core/matter';
+import type { DictationStatus } from '@arzi/core/apiDictation';
 import { DEFAULT_TEMPLATE, type CourtTemplate } from '@arzi/core/template';
 import { appendRevision, buildSectionRequest, revisionInForce } from '@arzi/core/sections';
 import { editParagraph, undoEdit } from '@arzi/core/paragraphEdit';
@@ -104,6 +105,7 @@ import type { DownloadNote } from '@arzi/core/notesBeforeDownload';
 import { AnnexureCheckPanel } from '../features/export/AnnexureCheckPanel';
 import { ImportPanel } from '../features/matter/ImportPanel';
 import { CaseDiaryPanel } from '../features/diary/CaseDiaryPanel';
+import { BoxDictationProvider } from '../features/dictation/BoxDictation';
 import { CalendarFilePanel } from '../features/calendar/CalendarFilePanel';
 import type { CalendarPanelCase } from '../features/calendar/CalendarFilePanel';
 import {
@@ -207,6 +209,8 @@ export interface MatterWorkspaceProps {
    * answer is shown: only whether a search can be offered at all.
    */
   ikConnected?: boolean;
+  /** /v1/me's dictation block. Absent (an older relay) means off. */
+  dictation?: DictationStatus;
   /**
    * The interface language the app is showing at this moment. A change of it reaches every screen of the open draft
    * at once, without closing and reopening the draft. Absent: the language this browser kept when the draft opened.
@@ -1437,6 +1441,14 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   }
 
   return (
+    <BoxDictationProvider
+      status={p.dictation}
+      language={matter.draftLanguage === 'hi' ? 'hi' : 'en'}
+      getIdToken={getIdToken}
+      relayBaseUrl={relayBaseUrl}
+      accountKey={accountKey}
+      fetchImpl={guardedFetch}
+    >
     <div style={sectionStyle}>
       <div style={barStyle}>
         <h1 id="workspace-heading" className="view-heading" style={titleStyle}>{initial.meta.title}</h1>
@@ -1943,6 +1955,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
         </div>
       </TabPanel>
     </div>
+    </BoxDictationProvider>
   );
 };
 

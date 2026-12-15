@@ -1,0 +1,13 @@
+/* The Dictate row directly under a text box. Colours only through tokens; nothing fixed or sticky. */
+.box-dictation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.box-dictation__notice {
+  margin: 0;
+  color: var(--danger);
+}

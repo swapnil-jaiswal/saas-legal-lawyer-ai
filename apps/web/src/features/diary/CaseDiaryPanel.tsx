@@ -14,7 +14,7 @@
 // The panel says, in one line, that the entries stay in the advocate's own Drive with the draft and are never sent to
 // the service or printed in the Word file, because that is what the stream promises. It names no fee, no limitation
 // date and no rule of law.
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { DIARY_NOTE_MAX, DIARY_TEXT_MAX, diaryRows } from '@arzi/core/caseDiary'
 import type { DiaryEntry, DiaryEntryInput, DiaryEntryPatch, DiaryRow } from '@arzi/core/caseDiary'
@@ -23,6 +23,7 @@ import type { DiaryKey } from '@arzi/core/caseDiaryMessages'
 import type { UiLang } from '@arzi/core/signaturesNext'
 import { useUiLang } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
+import { BoxDictation } from '../dictation/BoxDictation';
 import { DateWords, dateBoxDescribedBy } from '../shared/DateWords';
 
 export interface CaseDiaryPanelProps {
@@ -103,6 +104,9 @@ interface EntryRowProps {
 
 const DiaryEntryRow = ({ entry, idBase, lang, undoable, onChange, onRemove, onUndo }: EntryRowProps) => {
   const word = (key: DiaryKey): string => diaryWord(lang, key)
+  const noteRef = useRef<HTMLTextAreaElement | null>(null)
+  const courtRef = useRef<HTMLTextAreaElement | null>(null)
+  const toDoRef = useRef<HTMLTextAreaElement | null>(null)
   const [hearing, setHearing] = useTyped(entry.hearingDate ?? '')
   const [note, setNote] = useTyped(entry.orderNote)
   const [next, setNext] = useTyped(entry.nextDate ?? '')
@@ -161,6 +165,7 @@ const DiaryEntryRow = ({ entry, idBase, lang, undoable, onChange, onRemove, onUn
       </label>
       <textarea
         id={noteId}
+        ref={noteRef}
         rows={2}
         style={control}
         maxLength={DIARY_NOTE_MAX}
@@ -170,6 +175,10 @@ const DiaryEntryRow = ({ entry, idBase, lang, undoable, onChange, onRemove, onUn
           onChange(entry.id, { orderNote: event.target.value })
         }}
       />
+      <BoxDictation boxRef={noteRef} value={note} onChange={(next) => {
+        setNote(next)
+        onChange(entry.id, { orderNote: next })
+      }} />
 
       <div style={fields}>
         <div style={wideFieldBox}>
@@ -181,6 +190,7 @@ const DiaryEntryRow = ({ entry, idBase, lang, undoable, onChange, onRemove, onUn
               date boxes above stay date boxes, which the switch never touches. */}
           <textarea
             id={courtId}
+            ref={courtRef}
             rows={2}
             style={control}
             maxLength={DIARY_TEXT_MAX}
@@ -190,6 +200,10 @@ const DiaryEntryRow = ({ entry, idBase, lang, undoable, onChange, onRemove, onUn
               onChange(entry.id, { courtOrJudge: event.target.value })
             }}
           />
+          <BoxDictation boxRef={courtRef} value={court} onChange={(next) => {
+            setCourt(next)
+            onChange(entry.id, { courtOrJudge: next })
+          }} />
         </div>
         <div style={wideFieldBox}>
           <label style={label} htmlFor={toDoId}>
@@ -197,6 +211,7 @@ const DiaryEntryRow = ({ entry, idBase, lang, undoable, onChange, onRemove, onUn
           </label>
           <textarea
             id={toDoId}
+            ref={toDoRef}
             rows={2}
             style={control}
             maxLength={DIARY_TEXT_MAX}
@@ -206,6 +221,10 @@ const DiaryEntryRow = ({ entry, idBase, lang, undoable, onChange, onRemove, onUn
               onChange(entry.id, { toDo: event.target.value })
             }}
           />
+          <BoxDictation boxRef={toDoRef} value={toDo} onChange={(next) => {
+            setToDo(next)
+            onChange(entry.id, { toDo: next })
+          }} />
         </div>
       </div>
 

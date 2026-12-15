@@ -7,12 +7,13 @@
 //
 // Save writes the words, Cancel puts the old ones back on the screen, and one step of undo puts them back in the
 // draft. The card owns none of that: every change is reported to the workspace, which stores it the usual way.
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { Paragraph } from '@arzi/core/matter';
 import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
+import { BoxDictation } from '../dictation/BoxDictation';
 
 // The paragraph number sits in a narrow left margin beside its text, as on a filed petition.
 const textRowStyle: CSSProperties = {
@@ -52,6 +53,7 @@ export interface ParagraphEditorProps {
 export const ParagraphEditor = ({ paragraph, label, render, disabled, onSave, onUndo }: ParagraphEditorProps) => {
   const t = useT();
   const fieldId = useId();
+  const textRef = useRef<HTMLTextAreaElement | null>(null);
   const [typing, setTyping] = useState<string | null>(null);
   const [problem, setProblem] = useState(false);
   // One step of undo: the words this box last replaced, held only until the next save or a reload of the card.
@@ -131,6 +133,7 @@ export const ParagraphEditor = ({ paragraph, label, render, disabled, onSave, on
       </div>
       <textarea
         id={`${fieldId}-text`}
+        ref={textRef}
         className="sheet-text"
         style={boxStyle}
         rows={Math.min(12, Math.max(3, Math.ceil(typing.length / 60)))}
@@ -150,6 +153,7 @@ export const ParagraphEditor = ({ paragraph, label, render, disabled, onSave, on
           }
         }}
       />
+      <BoxDictation boxRef={textRef} value={typing} onChange={(next) => setTyping(next)} disabled={disabled} />
       <p style={noteStyle}>{t('paragraph_edit.new_paragraph_note')}</p>
       <div style={rowStyle}>
         <button type="button" className="btn-primary" onClick={save} disabled={disabled}>

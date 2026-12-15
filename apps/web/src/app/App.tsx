@@ -8,6 +8,7 @@ import { mergeDrafts } from '@arzi/core/drafts';
 import { decryptBackup, encryptBackup } from '@arzi/core/backup';
 import { translate } from '@arzi/core/i18n';
 import type { PageSetLibrary } from '@arzi/core/pageFormat';
+import type { DictationStatus } from '@arzi/core/apiDictation';
 import { loadCatalogue, resolveTemplate } from '@arzi/core/courtTemplate';
 import { COURT_TEMPLATE_DATA, DEFAULT_COURT_TEMPLATE_ID } from '@arzi/core/templateData';
 import { defaultPageSetFor, draftSettingsFromSet, setOwnPageValue } from '@arzi/core/pageSets';
@@ -314,6 +315,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // What /v1/me said about Indian Kanoon: true set up, false not, null not known (an older relay sends no field). It is
   // passed to the open draft, so the Authorities tab offers a search or says it cannot without spending one to ask.
   const [ikConnected, setIkConnected] = useState<boolean | null>(null);
+  // /v1/me's dictation block. Missing in an older relay's answer: undefined, read as off.
+  const [dictation, setDictation] = useState<DictationStatus | undefined>(undefined);
   const [reloadToken, setReloadToken] = useState(0);
 
   const [view, setView] = useState<View>('due');
@@ -557,6 +560,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       setUsageError(null);
       setGateState(null);
       setIkConnected(null);
+      setDictation(undefined);
       return;
     }
 
@@ -587,6 +591,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           setUsage(result.data.usage);
           // A field the relay does not send is "not known": nothing is decided from it, and the tab keeps its own way.
           setIkConnected(typeof result.data.ikConnected === 'boolean' ? result.data.ikConnected : null);
+          setDictation(result.data.dictation);
           return;
         }
         if (result.status === 401) {
@@ -1027,6 +1032,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         registerFlush={registerFlush}
         {...(draftShown ? { hindiSound } : {})}
         {...(ikConnected === null ? {} : { ikConnected })}
+        {...(dictation === undefined ? {} : { dictation })}
         onClose={closeDraft}
         onStored={draftStored}
         onOpenSettings={() => { chooseView('settings') }}
