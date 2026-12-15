@@ -12,6 +12,7 @@ import type { LibraryResult } from '@arzi/core/pageFormat';
 import type { PageSetsSettingsProps } from '../../contractPages';
 import { Icon } from '../../ui/Icon';
 import { PageValuesForm } from './PageValuesForm';
+import { docTypeName } from '../doctype/docTypeName';
 
 const styles = {
   panel: { boxSizing: 'border-box', maxWidth: '100%', padding: 16 },
@@ -204,7 +205,7 @@ export const PageSetsSettings: FC<PageSetsSettingsProps> = ({
         return (
           <div key={docType.id} style={styles.row}>
             <label htmlFor={selectId} style={styles.defaultLabel}>
-              {t('pages_sets.default_for', { doc_type: docType.title })}
+              {t('pages_sets.default_for', { doc_type: docTypeName(docType.id, t) })}
             </label>
             <select
               id={selectId}

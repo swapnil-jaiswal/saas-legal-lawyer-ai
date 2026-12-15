@@ -85,3 +85,17 @@ describe('CalendarFilePanel and the title', () => {
     expect(named).toContain(`SUMMARY:${TITLE} (Zorvan Quillfeather\\, Mirel Tandakar)`)
   })
 })
+
+it('offers no choice of names for a draft without a title or a party, on a Hindi screen too', () => {
+  render(
+    <CalendarFilePanel
+      cases={[{ id: 'd-1', reference: 'याचिका, केस नंबर दर्ज नहीं', fileReference: 'Writ petition, case number not entered',
+        namedReference: 'Writ petition, case number not entered', parties: [], court: 'Invented High Court' }]}
+      items={[{ caseId: 'd-1', date: '2026-12-20', kind: 'next_date' }]}
+      today="2026-12-15"
+      stamp="2026-12-15T00:00:00.000Z"
+    />,
+  );
+  expect(screen.getAllByRole('checkbox')).toHaveLength(1);
+  expect(screen.queryAllByRole('radio')).toHaveLength(0);
+});

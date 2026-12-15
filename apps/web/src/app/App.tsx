@@ -1203,7 +1203,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         {loading ? null : (
           <CalendarFilePanel
             t={t}
-            cases={calendarCasesOf(rows)}
+            cases={calendarCasesOf(rows, t)}
             items={calendarItemsOf(rows)}
             today={day}
             stamp={now()}
