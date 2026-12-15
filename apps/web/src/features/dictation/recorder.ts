@@ -101,9 +101,15 @@ export interface DictationRecorder {
 
 const DEFAULT_MIN_PIECE_MS = 15_000;
 const DEFAULT_MAX_PIECE_MS = 30_000;
-const DEFAULT_POLL_MS = 200;
+const DEFAULT_POLL_MS = 100;
 const DEFAULT_SILENCE = 0.01;
 const DEFAULT_ANALYSER_SIZE = 1024;
+/** A cut is made only in a real pause: 400 ms of quiet in a row, or 200 ms from 24 seconds on. */
+const PAUSE_MS = 400;
+const LATE_PAUSE_MS = 200;
+const LATE_FROM_MS = 24_000;
+/** A level below a fifth of the loudest level of this piece also counts as quiet. */
+const PEAK_FRACTION = 0.2;
 /** The recorder asks for 32 kbit per second, so the relay bills 4,000 bytes for each second of sound. */
 export const AUDIO_BITS_PER_SECOND = 32_000;
 
@@ -142,6 +148,8 @@ interface Session {
   startedAt: number;
   endedAt: number;
   peak: number;
+  /** Consecutive quiet checks in this piece: the run is reset by any sound. */
+  quietRun: number;
   stopped: boolean;
   done: Promise<void>;
   resolveDone: () => void;
@@ -253,6 +261,7 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
       startedAt: now(),
       endedAt: now(),
       peak: 0,
+      quietRun: 0,
       stopped: false,
       done,
       resolveDone,
@@ -314,7 +323,12 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
     const elapsed = at - active.startedAt;
     const level = sampleLevel(new Uint8Array(analyserSize));
     if (level > active.peak) active.peak = level;
-    if (elapsed >= maxPieceMs || (elapsed >= minPieceMs && level < silenceThreshold)) {
+    const quietBelow = Math.max(silenceThreshold, active.peak * PEAK_FRACTION);
+    if (level < quietBelow) active.quietRun += 1;
+    else active.quietRun = 0;
+    const pauseMs = elapsed >= LATE_FROM_MS ? LATE_PAUSE_MS : PAUSE_MS;
+    const quietEnough = active.quietRun * pollMs >= pauseMs;
+    if (elapsed >= maxPieceMs || (elapsed >= minPieceMs && quietEnough)) {
       rotate();
     }
     if (stopping === null && !stoppedCleanly) pollHandle = deps.timers.setTimeout(tick, pollMs);

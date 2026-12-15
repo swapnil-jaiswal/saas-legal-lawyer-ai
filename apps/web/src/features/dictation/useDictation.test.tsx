@@ -392,6 +392,45 @@ describe('useDictation', () => {
     expect(timers.hasTimer()).toBe(false);
   });
 
+  it('joins pieces with exactly one space, adds nothing for an empty answer and leaves the words alone', async () => {
+    const answers: Record<number, string> = {
+      1: '  first  part  ',
+      2: '',
+      3: '   ',
+      4: 'न्यायालय,  नई दिल्ली',
+      5: 'second part',
+    };
+    const { host, hook } = setup(async (audio) => ok(answers[audio.bytes[0] ?? 0] ?? '', 30));
+    await act(async () => {
+      await hook.result.current.start();
+    });
+    await act(async () => {
+      host.emit(piece(1));
+      await flush();
+    });
+    expect(hook.result.current.text).toBe('first  part');
+    await act(async () => {
+      host.emit(piece(2));
+      await flush();
+    });
+    expect(hook.result.current.text).toBe('first  part');
+    await act(async () => {
+      host.emit(piece(3));
+      await flush();
+    });
+    expect(hook.result.current.text).toBe('first  part');
+    await act(async () => {
+      host.emit(piece(4));
+      host.emit(piece(5));
+      await flush();
+    });
+    expect(hook.result.current.text).toBe('first  part न्यायालय,  नई दिल्ली second part');
+    await act(async () => {
+      await hook.result.current.stop();
+      await flush();
+    });
+  });
+
   it('shows an error when recording cannot start', async () => {
     const { host, hook } = setup(async () => ok('x'));
     host.setStart(async () => {

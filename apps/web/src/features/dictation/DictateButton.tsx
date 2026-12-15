@@ -34,6 +34,8 @@ export interface DictateButtonProps {
   getIdToken(): string | null
   relayBaseUrl: string
   fetchImpl?: typeof fetch
+  /** The signed-in account (null when signed out). The kept preview text is wiped only when this changes. */
+  accountKey?: string | null
 }
 
 const readLocal = (key: string): string | null => {
@@ -71,6 +73,9 @@ const formatClock = (totalSeconds: number): string => {
 const startErrorOf = (error: unknown): RecorderStartFailure | null =>
   error instanceof RecorderStartError ? error.code : null
 
+/** Steps forward one whole character (a code point, not half a surrogate pair). */
+const nextSearchFrom = (text: string, at: number): number => at + ((text.codePointAt(at) ?? 0) > 0xffff ? 2 : 1)
+
 /** Applies a change in the dictated text to what the advocate has edited: a late part goes into its place. */
 const applyDictText = (previous: string, next: string, current: string): string => {
   if (current === previous) return next
@@ -87,12 +92,49 @@ const applyDictText = (previous: string, next: string, current: string): string 
   // Find the unchanged context around the new part in the edited text; if it has been rewritten, put the new part at the end.
   const before = previous.slice(0, prefix)
   const after = suffix > 0 ? previous.slice(previous.length - suffix) : ''
-  const found = current.indexOf(before)
-  if (found >= 0 && current.indexOf(after, found + before.length) >= 0) {
-    const at = found + before.length
-    return current.slice(0, at) + inserted + current.slice(at)
+  const places: number[] = []
+  if (before === '') {
+    if (after === '') return inserted + current
+    let at = current.indexOf(after)
+    while (at >= 0) {
+      places.push(at)
+      at = current.indexOf(after, nextSearchFrom(current, at))
+    }
+  } else {
+    let found = current.indexOf(before)
+    while (found >= 0) {
+      const at = found + before.length
+      if (after === '' || current.indexOf(after, at) >= 0) places.push(at)
+      found = current.indexOf(before, nextSearchFrom(current, found))
+    }
   }
-  return current + inserted
+  if (places.length === 0) return current + inserted
+  if (places.length === 1) {
+    const only = places[0] as number
+    return current.slice(0, only) + inserted + current.slice(only)
+  }
+  // The words around the part occur more than once: take the place nearest to where the part belonged.
+  const expected: number[] = []
+  if (previous !== '') {
+    let at = current.indexOf(previous)
+    while (at >= 0) {
+      expected.push(at + prefix)
+      at = current.indexOf(previous, nextSearchFrom(current, at))
+    }
+  }
+  const targets = expected.length > 0 ? expected : [prefix]
+  let best = places[0] as number
+  let bestDistance = Number.POSITIVE_INFINITY
+  for (const place of places) {
+    for (const target of targets) {
+      const distance = Math.abs(place - target)
+      if (distance < bestDistance) {
+        bestDistance = distance
+        best = place
+      }
+    }
+  }
+  return current.slice(0, best) + inserted + current.slice(best)
 }
 
 export const DictateButton: FC<DictateButtonProps> = ({
@@ -102,6 +144,7 @@ export const DictateButton: FC<DictateButtonProps> = ({
   getIdToken,
   relayBaseUrl,
   fetchImpl,
+  accountKey = null,
 }) => {
   const t = useT()
   const radioName = `${useId()}-lang`
@@ -115,6 +158,8 @@ export const DictateButton: FC<DictateButtonProps> = ({
   const syncedTextRef = useRef('')
   const buttonRef = useRef<HTMLButtonElement | null>(null)
   const noticeTitleRef = useRef<HTMLParagraphElement | null>(null)
+  const focusStopRef = useRef(false)
+  const accountKeyRef = useRef(accountKey)
 
   const client = useMemo(
     () => createDictationClient({ baseUrl: relayBaseUrl, getIdToken, language: selected, fetchImpl }),
@@ -188,21 +233,40 @@ export const DictateButton: FC<DictateButtonProps> = ({
     }
   }, [recording])
 
-  // Dictation turned off under the mounted button (sign-out, account change): stop the microphone and let the text go.
+  // Account change or sign-out (accountKey null): let the kept text and sound go.
   const discardDict = dict.discard
   useEffect(() => {
-    if (status.enabled) return
+    if (accountKeyRef.current === accountKey) return
+    accountKeyRef.current = accountKey
     setEdited('')
     syncedTextRef.current = ''
     discardDict()
-  }, [status.enabled, discardDict])
+  }, [accountKey, discardDict])
+
+  // Dictation turned off under the mounted button (the server says it is off): stop the microphone and take
+  // no new sound, but keep the text to check and its Insert and Discard until the advocate presses one.
+  const haltDict = dict.halt
+  useEffect(() => {
+    if (status.enabled) return
+    haltDict()
+  }, [status.enabled, haltDict])
 
   // The notice takes the focus to its heading when it opens.
   useEffect(() => {
     if (showNotice) noticeTitleRef.current?.focus()
   }, [showNotice])
 
-  if (!status.enabled) return null
+  // After Continue on the notice, focus goes to Stop as soon as it is there (or back to the button if it fails).
+  useEffect(() => {
+    if (!focusStopRef.current) return
+    if (recording || asking) {
+      focusStopRef.current = false
+      buttonRef.current?.focus()
+    } else if (dict.state === 'error' || dict.state === 'idle') {
+      focusStopRef.current = false
+      buttonRef.current?.focus()
+    }
+  }, [recording, asking, dict.state])
 
   const beginRecording = (): void => {
     startErrorRef.current = null
@@ -226,6 +290,7 @@ export const DictateButton: FC<DictateButtonProps> = ({
     writeLocal(DICTATION_NOTICE_KEY, 'seen')
     setAcknowledged(true)
     setShowNotice(false)
+    focusStopRef.current = true
     beginRecording()
   }
 
@@ -246,6 +311,25 @@ export const DictateButton: FC<DictateButtonProps> = ({
     setEdited('')
     syncedTextRef.current = ''
     dict.discard()
+  }
+
+  if (!status.enabled) {
+    if (edited === '' && dict.failedCount === 0) return null
+    return (
+      <div className="dictate">
+        <DictationPreview
+          text={edited}
+          onChange={setEdited}
+          onInsert={insert}
+          onDiscard={discard}
+          failedCount={dict.failedCount}
+          onRetry={() => {
+            void dict.retryFailed()
+          }}
+          onDrop={dict.dropFailed}
+        />
+      </div>
+    )
   }
 
   const startFailure = dict.state === 'error' ? startErrorRef.current : null

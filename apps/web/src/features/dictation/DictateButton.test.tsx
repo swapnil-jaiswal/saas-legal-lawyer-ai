@@ -334,26 +334,133 @@ describe('DictateButton', () => {
     )
   })
 
-  it('stops the recording when dictation is turned off under the mounted button', async () => {
+  it('stops the recording when dictation is turned off under the mounted button and keeps the text to check', async () => {
     window.localStorage.setItem(DICTATION_NOTICE_KEY, 'seen')
-    const props = makeProps()
-    const view = render(<DictateButton {...props} />)
+    const fetchImpl = vi.fn(async () => okAnswer('first part'))
+    const props = makeProps(fetchImpl)
+    const view = render(<DictateButton {...props} accountKey="advocate-1" />)
     await startRecording()
     await emitPiece()
     await screen.findByDisplayValue('first part')
 
     await act(async () => {
-      view.rerender(<DictateButton {...props} status={{ enabled: false, secondsLeftToday: 0 }} />)
+      view.rerender(
+        <DictateButton {...props} accountKey="advocate-1" status={{ enabled: false, secondsLeftToday: 0 }} />,
+      )
       await flush()
     })
-    expect(view.container.firstChild).toBeNull()
+    expect(view.container.firstChild).not.toBeNull()
     expect(host.stopCalls).toBe(1)
+    expect(screen.queryByRole('button', { name: 'Dictate' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument()
+
+    const box = screen.getByLabelText('Text to check') as HTMLTextAreaElement
+    expect(box.value).toBe('first part')
+    fireEvent.change(box, { target: { value: 'first part typed by the advocate' } })
+
+    // A late piece takes no new sound and changes nothing.
+    await emitPiece()
+    expect(screen.getByLabelText('Text to check')).toHaveValue('first part typed by the advocate')
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('button', { name: 'Insert' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Discard' })).toBeEnabled()
+
+    // Dictation comes back: the edited text is still there, nothing typed was lost.
+    await act(async () => {
+      view.rerender(<DictateButton {...props} accountKey="advocate-1" />)
+      await flush()
+    })
+    expect(screen.getByLabelText('Text to check')).toHaveValue('first part typed by the advocate')
 
     await act(async () => {
-      view.rerender(<DictateButton {...props} />)
+      fireEvent.click(screen.getByRole('button', { name: 'Insert' }))
+      await flush()
+    })
+    expect(props.onInsert).toHaveBeenCalledWith('first part typed by the advocate')
+  })
+
+  it('wipes the kept text only when the account changes or the advocate signs out', async () => {
+    window.localStorage.setItem(DICTATION_NOTICE_KEY, 'seen')
+    const fetchImpl = vi.fn(async () => okAnswer('first part'))
+    const props = makeProps(fetchImpl)
+    const view = render(<DictateButton {...props} accountKey="advocate-1" />)
+    await startRecording()
+    await emitPiece()
+    await screen.findByDisplayValue('first part')
+    await stopRecording()
+    fireEvent.change(screen.getByLabelText('Text to check'), { target: { value: 'first part edited' } })
+
+    await act(async () => {
+      view.rerender(<DictateButton {...props} accountKey="advocate-2" />)
       await flush()
     })
     expect(screen.queryByLabelText('Text to check')).not.toBeInTheDocument()
+
+    // Kept while dictation is off, then dropped when the advocate signs out.
+    await startRecording()
+    await emitPiece()
+    await screen.findByDisplayValue('first part')
+    await stopRecording()
+    await act(async () => {
+      view.rerender(
+        <DictateButton {...props} accountKey="advocate-2" status={{ enabled: false, secondsLeftToday: 0 }} />,
+      )
+      await flush()
+    })
+    expect(screen.getByLabelText('Text to check')).toHaveValue('first part')
+    await act(async () => {
+      view.rerender(
+        <DictateButton {...props} accountKey={null} status={{ enabled: false, secondsLeftToday: 0 }} />,
+      )
+      await flush()
+    })
+    expect(screen.queryByLabelText('Text to check')).not.toBeInTheDocument()
+  })
+
+  it('moves focus to Stop after Continue on the notice as soon as Stop is there', async () => {
+    const props = makeProps()
+    render(<DictateButton {...props} />)
+    await startRecording()
+    expect(screen.getByRole('group', { name: 'Before you start' })).toBeInTheDocument()
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+      await flush()
+    })
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Stop' }))
+  })
+
+  it('puts a retried part in the nearest place when the words around it occur more than once', async () => {
+    window.localStorage.setItem(DICTATION_NOTICE_KEY, 'seen')
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(okAnswer('good part', 290))
+      .mockResolvedValueOnce(refusal(500, 'internal'))
+      .mockResolvedValueOnce(refusal(500, 'internal'))
+      .mockResolvedValueOnce(okAnswer('last part', 280))
+      .mockResolvedValueOnce(okAnswer('middle part', 275))
+    const props = makeProps(fetchImpl)
+    render(<DictateButton {...props} />)
+    await startRecording()
+    await emitPiece()
+    await screen.findByDisplayValue('good part')
+    await emitPiece()
+    expect(await screen.findByText('One part could not be transcribed')).toBeInTheDocument()
+    await emitPiece()
+    await screen.findByDisplayValue('good part last part')
+    await stopRecording()
+
+    fireEvent.change(screen.getByLabelText('Text to check'), {
+      target: { value: 'first good part middle section; good part last part' },
+    })
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+      await flush()
+    })
+    await waitFor(() =>
+      expect(screen.getByLabelText('Text to check')).toHaveValue(
+        'first good part middle section; good part middle part last part',
+      ),
+    )
   })
 
   it('puts the notice in a labelled group, moves focus to its heading and back to Dictate on Cancel', async () => {
