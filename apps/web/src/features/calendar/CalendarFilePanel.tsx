@@ -26,6 +26,8 @@ import { saveIcsFile, type SaveIcsFn } from './saveIcs';
 export interface CalendarPanelCase extends CalendarCase {
   /** The case number, else the free draft title, shown only when the advocate turns the choice on. */
   namedReference?: string;
+  /** The English neutral reference the exported file carries; absent means `reference` is that already. */
+  fileReference?: string;
 }
 
 export interface CalendarFilePanelProps {
@@ -85,7 +87,7 @@ export const CalendarFilePanel = ({
   // the neutral reference of the file.
   const canChoose = (item: CalendarPanelCase): boolean =>
     item.parties.some((name) => name.trim() !== '')
-    || ((item.namedReference ?? '').trim() !== '' && (item.namedReference ?? '').trim() !== item.reference.trim());
+    || ((item.namedReference ?? '').trim() !== '' && (item.namedReference ?? '').trim() !== (item.fileReference ?? item.reference).trim());
   const namesOffered = offerNames && cases.some(canChoose);
 
   const press = async (): Promise<void> => {
@@ -114,8 +116,9 @@ export const CalendarFilePanel = ({
     // reference, and a court that carries a party name is left out.
     const fileCases: CalendarCase[] = currentCases.map((item) => {
       const named = chosenMode === 'parties' ? (item.namedReference ?? '').trim() : '';
-      const safePart = chosenMode === 'parties' ? null : caseNumberOf(item.reference, item.parties);
-      const fallback = unsafeDefaultText(item.reference, item.parties) ? 'case number not entered' : item.reference.trim();
+      const fileText = item.fileReference ?? item.reference;
+      const safePart = chosenMode === 'parties' ? null : caseNumberOf(fileText, item.parties);
+      const fallback = unsafeDefaultText(fileText, item.parties) ? 'case number not entered' : fileText.trim();
       const reference = named !== '' ? named : safePart ?? fallback;
       return {
         id: item.id,

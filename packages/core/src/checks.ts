@@ -652,12 +652,109 @@ export const indexDraftQuotations = (text: string): DraftQuotationIndex => {
   return { spans, sentenceFor }
 }
 
+// What each sentence, candidate list and loose-quotation table is for one paragraph is read once: every citation of
+// the paragraph asks the same questions of the same index, and the index lives as long as the paragraph's check.
+interface QuotationLookupCache {
+  monotonic: boolean
+  sentences: Map<number, { from: number; to: number }>
+  candidates: Map<number, DraftQuotation[]>
+}
+const quotationLookups = new WeakMap<DraftQuotationIndex, QuotationLookupCache>()
+const lookupsFor = (index: DraftQuotationIndex): QuotationLookupCache => {
+  const held = quotationLookups.get(index)
+  if (held !== undefined) return held
+  const spans = index.spans
+  const monotonic = spans.every((span, at) => at === 0 || span.end >= (spans[at - 1] as DraftQuotation).end)
+  const built: QuotationLookupCache = { monotonic, sentences: new Map(), candidates: new Map() }
+  quotationLookups.set(index, built)
+  return built
+}
+const sentenceOf = (index: DraftQuotationIndex, cache: QuotationLookupCache,
+  at: number): { from: number; to: number } => {
+  const held = cache.sentences.get(at)
+  if (held !== undefined) return held
+  const sentence = index.sentenceFor(at)
+  cache.sentences.set(at, sentence)
+  return sentence
+}
+// First span whose start is at or after `value`: starts are in reading order.
+const firstSpanStartingAtOrAfter = (spans: readonly DraftQuotation[], value: number): number => {
+  let low = 0
+  let high = spans.length
+  while (low < high) {
+    const middle = (low + high) >>> 1
+    if ((spans[middle] as DraftQuotation).start < value) low = middle + 1
+    else high = middle
+  }
+  return low
+}
+const candidateSpansFor = (index: DraftQuotationIndex, cache: QuotationLookupCache,
+  markerStart: number): DraftQuotation[] => {
+  const held = cache.candidates.get(markerStart)
+  if (held !== undefined) return held
+  const { from, to } = sentenceOf(index, cache, markerStart)
+  const spans = index.spans
+  const found: DraftQuotation[] = []
+  if (cache.monotonic) {
+    const low = firstSpanEndingAfter(spans, from)
+    const high = Math.max(low, firstSpanStartingAtOrAfter(spans, to))
+    for (let at = low; at < high; at += 1) {
+      const span = spans[at] as DraftQuotation
+      if (span.start >= from || hasLetterOrDigit(span.text.slice(from - span.start))) found.push(span)
+    }
+  } else {
+    for (const span of spans) {
+      if (span.end > from && span.start < to
+        && (span.start >= from || hasLetterOrDigit(span.text.slice(from - span.start)))) found.push(span)
+    }
+  }
+  cache.candidates.set(markerStart, found)
+  return found
+}
+
 /** Every quotation of the sentence the marker belongs to. A quotation over two sentences overlaps it and is kept; one
  *  that ended with the sentence before reaches in with its closing mark alone and belongs to that sentence. */
-export const quotationCandidates = (index: DraftQuotationIndex, markerStart: number): DraftQuotation[] => {
-  const { from, to } = index.sentenceFor(markerStart)
-  return index.spans.filter((span) => span.end > from && span.start < to
-    && (span.start >= from || hasLetterOrDigit(span.text.slice(from - span.start))))
+export const quotationCandidates = (index: DraftQuotationIndex, markerStart: number): DraftQuotation[] =>
+  candidateSpansFor(index, lookupsFor(index), markerStart).slice()
+
+// For one paragraph of markers, every loose quotation grouped by the key of the marker that answers for it.
+const looseCache = new WeakMap<DraftQuotationIndex,
+  WeakMap<readonly CiteOccurrence[], Map<string, Map<string, DraftQuotation[]>>>>()
+const firstMarkerAtOrAfter = (here: readonly CiteOccurrence[], value: number): CiteOccurrence | undefined => {
+  let low = 0
+  let high = here.length
+  while (low < high) {
+    const middle = (low + high) >>> 1
+    if ((here[middle] as CiteOccurrence).start < value) low = middle + 1
+    else high = middle
+  }
+  return here[low]
+}
+const looseTableFor = (index: DraftQuotationIndex, markers: readonly CiteOccurrence[],
+  paragraphId: string): Map<string, DraftQuotation[]> => {
+  let byMarkers = looseCache.get(index)
+  if (byMarkers === undefined) { byMarkers = new WeakMap(); looseCache.set(index, byMarkers) }
+  let byParagraph = byMarkers.get(markers)
+  if (byParagraph === undefined) { byParagraph = new Map(); byMarkers.set(markers, byParagraph) }
+  const held = byParagraph.get(paragraphId)
+  if (held !== undefined) return held
+  const byKey = new Map<string, DraftQuotation[]>()
+  const here = markers.filter((marker) => marker.paragraphId === paragraphId).sort((a, b) => a.start - b.start)
+  if (here.length > 0) {
+    const cache = lookupsFor(index)
+    const covered = new Set<DraftQuotation>()
+    for (const marker of here) for (const span of candidateSpansFor(index, cache, marker.start)) covered.add(span)
+    for (const span of index.spans) {
+      if (covered.has(span)) continue
+      const answers = firstMarkerAtOrAfter(here, span.end) ?? here[here.length - 1]
+      if (answers === undefined) continue
+      const list = byKey.get(answers.key)
+      if (list === undefined) byKey.set(answers.key, [span])
+      else list.push(span)
+    }
+  }
+  byParagraph.set(paragraphId, byKey)
+  return byKey
 }
 
 /** The quotations of the paragraph that stand in no cited sentence, for the one marker that answers for them: the next
@@ -666,26 +763,22 @@ export const quotationCandidates = (index: DraftQuotationIndex, markerStart: num
  *  Pass only markers whose judgment is in the register: another marker has no row to show the doubt on. */
 export const looseQuotations = (index: DraftQuotationIndex, markers: readonly CiteOccurrence[],
   self: CiteOccurrence): DraftQuotation[] => {
-  const here = markers.filter((marker) => marker.paragraphId === self.paragraphId).sort((a, b) => a.start - b.start)
-  if (here.length === 0) return []
-  const covered = new Set<DraftQuotation>()
-  for (const marker of here) for (const span of quotationCandidates(index, marker.start)) covered.add(span)
-  return index.spans.filter((span) => {
-    if (covered.has(span)) return false
-    const answers = here.find((marker) => marker.start >= span.end) ?? here[here.length - 1]
-    return answers !== undefined && answers.key === self.key
-  })
+  const held = looseTableFor(index, markers, self.paragraphId).get(self.key)
+  return held === undefined ? [] : held.slice()
 }
 
 /** Every marker of this paragraph that stands in the same sentence as this one, including itself. */
 export const sameSentenceMarkers = (index: DraftQuotationIndex, markers: readonly CiteOccurrence[],
   self: CiteOccurrence): CiteOccurrence[] => {
-  const mine = index.sentenceFor(self.start)
-  return markers.filter((other) => {
-    if (other.paragraphId !== self.paragraphId) return false
-    const theirs = index.sentenceFor(other.start)
-    return mine.from < theirs.to && theirs.from < mine.to
-  })
+  const cache = lookupsFor(index)
+  const mine = sentenceOf(index, cache, self.start)
+  const found: CiteOccurrence[] = []
+  for (const other of markers) {
+    if (other.paragraphId !== self.paragraphId) continue
+    const theirs = sentenceOf(index, cache, other.start)
+    if (mine.from < theirs.to && theirs.from < mine.to) found.push(other)
+  }
+  return found
 }
 
 /** True when another citation marker of a different source stands in the same sentence as this one. */

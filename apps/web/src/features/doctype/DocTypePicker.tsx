@@ -5,6 +5,7 @@
 import { useId } from 'react';
 import type { CSSProperties, FC } from 'react';
 import type { DocTypePickerProps } from '../../contractNext';
+import { docTypeName } from './docTypeName';
 
 const styles = {
   box: { boxSizing: 'border-box', maxWidth: '100%' },
@@ -39,7 +40,9 @@ export const DocTypePicker: FC<DocTypePickerProps> = ({ t, choices, value, onCha
         {matched ? null : <option value="" hidden />}
         {choices.map((choice) => (
           <option key={choice.id} value={choice.id}>
-            {choice.confirmed ? choice.title : `${choice.title} ${t('doctype.unconfirmed')}`}
+            {choice.confirmed
+              ? docTypeName(choice.id, t)
+              : `${docTypeName(choice.id, t)} ${t('doctype.unconfirmed')}`}
           </option>
         ))}
       </select>

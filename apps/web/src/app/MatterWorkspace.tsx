@@ -83,6 +83,7 @@ import type { DetailGap } from '@arzi/core/factDetails';
 import { ComparePanel } from '../features/compare/ComparePanel';
 import type { DocumentChoice } from '../features/sections/SectionsScreen';
 import { DateFieldsPanel } from '../features/doctype/DateFieldsPanel';
+import { docTypeName } from '../features/doctype/docTypeName';
 import { FilingChecklistPanel } from '../features/doctype/FilingChecklistPanel';
 import { SendPreview } from '../features/sections/SendPreview';
 import { QuestionsPanel } from '../features/questions/QuestionsPanel';
@@ -267,7 +268,7 @@ const V1_DOCUMENT_KEYS: readonly { id: DocumentId; labelKey: string }[] = [
 const documentsFor = (docType: DocumentId, t: T): readonly DocumentChoice[] => {
   if (docType === 'petition') return V1_DOCUMENT_KEYS.map((entry) => ({ id: entry.id, label: t(entry.labelKey) }));
   const definition = definitionFor(docType);
-  return definition === null ? [] : [{ id: definition.id, label: definition.title }];
+  return definition === null ? [] : [{ id: definition.id, label: docTypeName(definition.id, t) }];
 };
 
 /** The stored interface language, read once when the workspace opens. A browser that refuses storage reads English. */
@@ -325,7 +326,7 @@ function DocTypeExport({ t, definition, exporter, selfChecked }: { t: T; definit
     <div style={sectionStyle}>
       <h2 style={{ fontSize: 16, margin: '0 0 6px' }}>{t('workspace.export.heading')}</h2>
       <p style={{ margin: '0 0 12px', overflowWrap: 'anywhere' }}>
-        {t('doctype.label')}: <strong>{definition.title}</strong>
+        {t('doctype.label')}: <strong>{docTypeName(definition.id, t)}</strong>
         {definition.confirmed ? null : ` — ${t('doctype.unconfirmed')}`}
       </p>
 
@@ -770,6 +771,8 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   // drafts list reports the newer versions, so the panel shows the draft's own metadata; a store read at file time
   // below covers a change this editor was not told about at all.
   const [calendarMeta, setCalendarMeta] = useState<DraftMeta>(initial.meta);
+  // The workspace's own reader: the same catalogue words as useT, kept so every screen here reads in uiLang.
+  const t = useMemo<T>((): T => (key, params) => translate(uiLang, key, params), [uiLang]);
   useEffect(() => {
     if (p.storedVersions === undefined) return undefined;
     let cancelled = false;
@@ -781,8 +784,8 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     };
   }, [store, initial.meta.id, p.storedVersions]);
   const calendarCases = useMemo<CalendarPanelCase[]>(
-    () => calendarCasesOfOpenDraft(calendarMeta, matter),
-    [calendarMeta, matter],
+    () => calendarCasesOfOpenDraft(calendarMeta, matter, t),
+    [calendarMeta, matter, t],
   );
   const calendarItems = useMemo<CalendarDateItem[]>(
     () => calendarItemsOfOpenDraft(calendarMeta, diaryEntries),
@@ -819,7 +822,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     const court = liveCourt !== initialCourt ? liveCourt : (metaCourt !== initialMetaCourt ? metaCourt : liveCourt);
     const matterForLatest = { ...matter, caseDetails: { ...(matter.caseDetails ?? {}), court } };
     return {
-      cases: calendarCasesOfOpenDraft(metaForLatest, matterForLatest),
+      cases: calendarCasesOfOpenDraft(metaForLatest, matterForLatest, t),
       items: calendarItemsOfOpenDraft(metaForLatest, diaryForLatest),
     };
   };
@@ -861,7 +864,6 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   const docType: DocumentId = chosenType ?? matter.docTypeId ?? 'petition';
   const definition: DocTypeDefinition | null = definitionFor(docType);
   const [document, setDocument] = useState<DocumentId>(docType);
-  const t = useMemo<T>((): T => (key, params) => translate(uiLang, key, params), [uiLang]);
   // The fixed messages of the core (messages.ts), in the interface language: the annexure checks and the fallback note.
   const message = useMessage();
   const documentChoices = useMemo(() => documentsFor(docType, t), [docType, t]);

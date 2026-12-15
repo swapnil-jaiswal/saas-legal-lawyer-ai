@@ -34,7 +34,7 @@ describe('PageSetsSettings in Hindi', () => {
     expect(screen.getByRole('heading', { name: translate('hi', 'pages_sets.heading') })).toBeInTheDocument();
     expect(screen.getByLabelText(translate('hi', 'pages_sets.new_name'))).toBeInTheDocument();
     expect(screen.getByRole('button', { name: translate('hi', 'pages_sets.create') })).toBeInTheDocument();
-    expect(screen.getByLabelText(translate('hi', 'pages_sets.default_for', { doc_type: 'Stay application' })))
+    expect(screen.getByLabelText(translate('hi', 'pages_sets.default_for', { doc_type: hi('doctype.title.stay') })))
       .toBeInTheDocument();
     expect(englishLeft(container, DATA)).toEqual([]);
   });

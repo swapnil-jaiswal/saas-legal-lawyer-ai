@@ -686,6 +686,7 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
       const rows: CitationCheck[] = [];
       const markersByParagraph = new Map<string, CiteOccurrence[]>();
       for (const occurrence of occurrences) {
+        if (byId(occurrence.authorityId) === undefined) continue;
         const heldMarkers = markersByParagraph.get(occurrence.paragraphId);
         if (heldMarkers === undefined) markersByParagraph.set(occurrence.paragraphId, [occurrence]);
         else heldMarkers.push(occurrence);
@@ -720,8 +721,7 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
         // press and a definite finding is never lost to a changed hash.
         const quoteIndex = quoteIndexFor(paragraph.id, paragraph.text);
         const candidates = quotationCandidates(quoteIndex, occurrence.start);
-        const loose = looseQuotations(quoteIndex, (markersByParagraph.get(paragraph.id) ?? [occurrence])
-          .filter((other) => byId(other.authorityId) !== undefined), occurrence);
+        const loose = looseQuotations(quoteIndex, markersByParagraph.get(paragraph.id) ?? [occurrence], occurrence);
         // Every marked passage of this sentence: a quotation matches the sentence when it matches any of them, and
         // a difference is definite only when all could be read. A passage this session could not read is null.
         const sources: (string | null)[] = [];

@@ -11,6 +11,7 @@ import { copyPageSet, createPageSet, removePageSet, setDefaultPageSet, updatePag
 import type { LibraryResult } from '@arzi/core/pageFormat';
 import type { PageSetsSettingsProps } from '../../contractPages';
 import { PageValuesForm } from './PageValuesForm';
+import { docTypeName } from '../doctype/docTypeName';
 
 const styles = {
   panel: { boxSizing: 'border-box', maxWidth: '100%' },
@@ -195,7 +196,7 @@ export const PageSetsSettings: FC<PageSetsSettingsProps> = ({
         return (
           <div key={docType.id} style={styles.row}>
             <label htmlFor={selectId} style={styles.label}>
-              {t('pages_sets.default_for', { doc_type: docType.title })}
+              {t('pages_sets.default_for', { doc_type: docTypeName(docType.id, t) })}
             </label>
             <select
               id={selectId}

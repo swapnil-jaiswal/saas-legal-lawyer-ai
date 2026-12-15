@@ -39,7 +39,7 @@ export const sectionsWords: UiCatalogue = {
   'sections.title.subject_of_the_notice': { en: 'Subject of the notice', hi: 'नोटिस का विषय' },
   'sections.title.body_of_the_notice': { en: 'Body of the notice', hi: 'नोटिस का मुख्य भाग' },
   'sections.title.reply_to_the_written_statement': { en: 'Reply to the written statement', hi: 'लिखित कथन का उत्तर' },
-  'sections.title.reply_to_the_replication': { en: 'Reply to the replication', hi: 'प्रतिक्रिया का उत्तर' },
+  'sections.title.reply_to_the_replication': { en: 'Reply to the replication', hi: 'प्रत्युत्तर का उत्तर' },
 
   // The toolbar and an empty document.
   'sections.check_contradictions': { en: 'Check for contradictions', hi: 'अंतर्विरोध जाँचें' },

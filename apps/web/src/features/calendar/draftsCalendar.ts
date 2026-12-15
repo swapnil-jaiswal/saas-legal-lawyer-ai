@@ -5,6 +5,7 @@ import { definitionFor } from '@arzi/core/buildDocument';
 import type { CalendarDateItem } from '@arzi/core/calendarFile';
 import type { DraftMeta } from '@arzi/core/types';
 import type { CalendarPanelCase } from './CalendarFilePanel';
+import type { T } from '../../contractNext';
 import { caseNumberOf, safeCourtName } from './caseReference';
 
 /** A draft that is finished, archived or deleted is not a coming date: it is left out of the file. */
@@ -16,10 +17,16 @@ const courtOf = (meta: DraftMeta): string | null => {
   return court === '' ? null : court;
 };
 
-/** The kind of paper a draft is, as the document type names it; an absent type is the version 1 petition. */
-export const paperKindOf = (docType: string | undefined): string => {
+/** The kind of paper a draft is, as the document type names it; an absent type is the version 1 petition.
+ *  With `t` it is the name a Hindi screen shows; the exported file calls it without `t` and stays English. */
+export const paperKindOf = (docType: string | undefined, t?: T): string => {
   const id = (docType ?? '').trim();
-  return definitionFor(id === '' ? 'petition' : id)?.title ?? 'Draft';
+  const definition = definitionFor(id === '' ? 'petition' : id);
+  if (definition === null) return 'Draft';
+  const key = `doctype.title.${definition.id}`;
+  if (t === undefined) return definition.title;
+  const word = t(key);
+  return word === key ? definition.title : word;
 };
 
 export interface ReferenceOptions {
@@ -27,6 +34,8 @@ export interface ReferenceOptions {
   caseNumber?: string | null;
   partyNames?: readonly string[];
   title?: string;
+  /** The screen's words: with `t` the paper kind is read in the interface language, for the screen only. */
+  t?: T;
 }
 
 /**
@@ -42,27 +51,34 @@ export const neutralCaseReference = (
   const names = options.partyNames ?? [];
   const casePart = caseNumberOf(options.caseNumber, names);
   if (casePart !== null) return casePart;
-  const kind = paperKindOf(docType);
+  const kind = paperKindOf(docType, options.t);
   const named = safeCourtName(court, { partyNames: names, title: options.title });
   return named === null ? `${kind}, case number not entered` : `${kind}, ${named}, case number not entered`;
 };
 
+/** The English neutral reference of a draft: the words the exported calendar file always carries. */
+const englishReference = (docType: string | undefined, court: string | null, options: ReferenceOptions): string =>
+  neutralCaseReference(docType, court, { ...options, t: undefined });
+
 /** The case reference of a draft whose matter is not open: no case number or party name is known here. */
-export const calendarCaseOfMeta = (meta: DraftMeta): CalendarPanelCase => {
+export const calendarCaseOfMeta = (meta: DraftMeta, t?: T): CalendarPanelCase => {
   const court = safeCourtName(courtOf(meta), { title: meta.title });
-  const reference = neutralCaseReference(meta.docType, court, { title: meta.title });
+  const reference = neutralCaseReference(meta.docType, court, { title: meta.title, ...(t === undefined ? {} : { t }) });
   const title = meta.title.trim();
-  return {
+  const base: CalendarPanelCase = {
     id: meta.id,
     reference,
     namedReference: title === '' ? reference : title,
     court,
     parties: [],
   };
+  if (t === undefined) return base;
+  const fileReference = englishReference(meta.docType, court, { title: meta.title });
+  return { ...base, namedReference: title === '' ? fileReference : title, fileReference };
 };
 
-export const calendarCasesOf = (drafts: readonly DraftMeta[]): CalendarPanelCase[] =>
-  drafts.filter(isOpen).map(calendarCaseOfMeta);
+export const calendarCasesOf = (drafts: readonly DraftMeta[], t?: T): CalendarPanelCase[] =>
+  drafts.filter(isOpen).map((draft) => calendarCaseOfMeta(draft, t));
 
 /**
  * The two dates of each open draft, as the list holds them: the next date the tracker reads, and the advocate's own due
