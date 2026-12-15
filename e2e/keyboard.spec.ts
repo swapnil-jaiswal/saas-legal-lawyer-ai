@@ -204,6 +204,8 @@ const expectOneMain = async (page: Page, view: string): Promise<void> => {
 
 /** Signs in with the keyboard only: the fake Google button is the first stop and Enter opens the account. */
 const signInByKeyboard = async (page: Page): Promise<void> => {
+  // The button comes once the page knows how to sign in; the links below it are there before.
+  await expect(page.getByRole('button', { name: /Sign in with Google \(test\)/ })).toBeVisible();
   await walkTo(page, SIGN_IN_BUTTON, { max: 5 });
   await page.keyboard.press('Enter');
   await expect(page.getByText(/of 10 drafts/)).toBeVisible();
