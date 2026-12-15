@@ -40,4 +40,4 @@ The app makes a working note only. "An AI made working note. Check every point a
 
 The note is not legal advice, and it does not decide your case. Write the draft in your own words after you read the judgment.
 
-Next: [the monthly limits](14-monthly-limits.md).
+Next: [the Dictate button](22-dictate.md).

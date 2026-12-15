@@ -22,10 +22,13 @@
 <h2>What leaves your device when you ask for a draft or a summary</h2>
 <p>The text needed for that step goes through Arzi's server, which runs on Cloudflare, to the company whose AI model writes the answer. At present that is Anthropic. Arzi can also be set to use OpenAI, and this page will say so before that happens. Before it leaves your browser, the party names you entered are replaced by marks such as [[PARTY_1]]. You can see the exact text before you send it. A long document is sent in parts, and the answers to the parts are then sent once more to be put together, without a second preview. Other personal details in your text, such as places, dates or a name you did not enter as a party, are sent as they stand, so please read the preview.</p>
 <p>When you search for judgments, your search words go through the same server to Indian Kanoon.</p>
+<h2>When you dictate</h2>
+<p>When you dictate, what you speak is sent in short parts through Arzi's server to Cloudflare's speech service to be turned into text. Arzi does not store the sound. Names you speak are not masked in the sound. Arzi's server counts the seconds used each day. You check the text before you put it into the draft. Cloudflare handles the sound under its own terms for that service.</p>
 <h2>What Arzi's server keeps</h2>
 <ul>
 <li>The list of approved email addresses.</li>
 <li>Monthly counts of drafts and summaries and the cost of judgment searches, under your Google account number, with random numbers that stand for the drafts and documents counted.</li>
+<li>Daily counts of dictation seconds for your account and for all accounts together, with a short record of each part, removed after a few days.</li>
 <li>For each sign-in, a scrambled key, a random number for your browser, your choice about Drive and the time it ends.</li>
 <li>If you use one sign-in, an encrypted key from Google that lets Arzi renew your sign-in and, if you chose it, your Drive permission without asking again. It is deleted when you sign out, unless you are still signed in on another device, and when you press Disconnect. If that message does not reach the server, a daily clean-up deletes the key about 8 days after your last sign-in.</li>
 </ul>
