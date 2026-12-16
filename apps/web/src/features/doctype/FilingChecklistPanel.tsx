@@ -12,6 +12,8 @@ export interface FilingChecklistPanelProps {
   docTypeId: string;
   checked: readonly string[];
   onChange(next: string[]): void;
+  /** The file the ticks belong to, when the draft prints more than one. */
+  documentName?: string;
   /** How many citations the advocate checked himself, when the screen counts them; absent says nothing at all. */
   selfCheckedCount?: number;
 }
@@ -40,7 +42,7 @@ const boxStyle: CSSProperties = { boxSizing: 'border-box', flex: '0 0 auto', wid
 const labelStyle: CSSProperties = { display: 'flex', alignItems: 'center', flex: '1 1 auto', maxWidth: '100%', minWidth: 0,
   minHeight: 44, fontSize: 16, lineHeight: '24px', overflowWrap: 'anywhere' };
 
-export const FilingChecklistPanel = ({ docTypeId, checked, onChange, selfCheckedCount }: FilingChecklistPanelProps) => {
+export const FilingChecklistPanel = ({ docTypeId, checked, onChange, selfCheckedCount, documentName }: FilingChecklistPanelProps) => {
   const t = useT();
   const t2 = useS2T();
   // One prefix per panel, so two panels on one page still give every box its own id.
@@ -61,6 +63,9 @@ export const FilingChecklistPanel = ({ docTypeId, checked, onChange, selfChecked
       <h2 className="section-title" style={headingStyle} id={headingId}>
         {t(FILING_HEADING_KEY)}
       </h2>
+      {documentName === undefined ? null : (
+        <p style={{ ...noticeStyle, fontSize: 16, fontWeight: 600 }}>{t('filing.for_document', { document: documentName })}</p>
+      )}
       <p className="muted" role="note" style={noticeStyle}>
         {t(FILING_NOTICE_KEY)}
       </p>

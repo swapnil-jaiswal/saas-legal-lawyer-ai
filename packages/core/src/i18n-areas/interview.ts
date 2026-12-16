@@ -52,5 +52,6 @@ export const interviewWords: UiCatalogue = {
 
   // The contradictions: the heading, the list name and the answer when none was found.
   'interview.contradictions': { en: 'Contradictions', hi: 'विरोधाभास' },
+  'interview.contradiction_place': { en: '{section}, paragraph {paragraph}', hi: '{section}, पैराग्राफ {paragraph}' },
   'interview.no_contradictions': { en: 'No contradictions found', hi: 'कोई विरोधाभास नहीं मिला' },
 }

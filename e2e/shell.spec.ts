@@ -100,6 +100,13 @@ test('phone layout has the four views in a bar at its foot and no horizontal scr
   };
   expect(await footOfBar()).toBe(812);
 
+  // Another view starts at its first line, also when the page before it was scrolled.
+  await bar.getByRole('button', { name: 'Drafts' }).click();
+  await page.evaluate('window.scrollTo(0, 300)');
+  await expect.poll(() => page.evaluate<number>('window.scrollY')).toBeGreaterThan(0);
+  await bar.getByRole('button', { name: 'Settings' }).click();
+  await expect.poll(() => page.evaluate<number>('window.scrollY')).toBe(0);
+
   // A title with no space to break at, and a long note: the widest content the card, the
   // open draft and the lists ever hold. Without them this test only measured empty views.
   const title = 'Inventedpetitionchallengingtheimpugnedorderandaskingforstaywithoutanybreakbetweenthewords';
@@ -156,6 +163,8 @@ test('laptop layout shows the navigation in a rail on the left', async ({ page }
   await railNav.getByRole('button', { name: 'Settings' }).focus();
   const last = await railNav.getByRole('button', { name: 'Settings' }).boundingBox();
   expect(last!.y + last!.height, 'Settings is inside the window').toBeLessThanOrEqual(180);
+  const wider = await railNav.evaluate((element) => element.scrollWidth - element.clientWidth);
+  expect(wider, 'the views stay in one column').toBeLessThanOrEqual(0);
   await page.setViewportSize({ width: 1280, height: 800 });
   const rail = await railNav.boundingBox();
   const body = await page.getByRole('main').boundingBox();

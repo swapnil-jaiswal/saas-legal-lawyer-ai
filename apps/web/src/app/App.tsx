@@ -743,7 +743,20 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     void reload();
     setView('drafts');
     setDraftInFront(false);
+    setTopSignal((count) => count + 1);
   }, [openById, reload]);
+
+  // A view the advocate chose is read from its first line, whatever the page before it was scrolled to. The focus stays
+  // on the pressed button, which says which view is the current one. A list read again moves nothing.
+  const [topSignal, setTopSignal] = useState(0);
+  useEffect(() => {
+    if (topSignal === 0) return;
+    try {
+      window.scrollTo(0, 0);
+    } catch {
+      // A browser without scrolling keeps the page where it is.
+    }
+  }, [topSignal]);
 
   // A press on a view puts that view in front of the open draft, which is folded away and kept, not closed.
   // The lists are read again then: a date, a title or a court written in the draft shows in them without closing it.
@@ -751,6 +764,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     setDeleteAsking(false);
     setView(NAV.find((item) => item.id === id)?.id ?? 'due');
     setDraftInFront(false);
+    setTopSignal((count) => count + 1);
     void reload();
   }, [reload]);
 
@@ -767,6 +781,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     setDeleteAsking(false);
     setView('credits');
     setDraftInFront(false);
+    setTopSignal((count) => count + 1);
   }, []);
 
   const deleteButtonRef = useRef<HTMLButtonElement | null>(null);

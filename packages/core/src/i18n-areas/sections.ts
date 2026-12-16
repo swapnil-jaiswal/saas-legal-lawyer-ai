@@ -43,6 +43,9 @@ export const sectionsWords: UiCatalogue = {
 
   // The toolbar and an empty document.
   'sections.check_contradictions': { en: 'Check for contradictions', hi: 'अंतर्विरोध जाँचें' },
+  'sections.contradictions_one': { en: '1 contradiction found', hi: '1 विरोधाभास मिला' },
+  'sections.contradictions_many': { en: '{count} contradictions found', hi: '{count} विरोधाभास मिले' },
+  'sections.contradictions_open': { en: 'See them in Questions', hi: 'प्रश्न टैब में देखें' },
   'sections.no_sections': { en: 'No sections in this document', hi: 'इस दस्तावेज़ में कोई खंड नहीं है' },
 
   // Why a drafted paragraph was left out before it reached the draft (grounding.ts). The question the app puts to the
