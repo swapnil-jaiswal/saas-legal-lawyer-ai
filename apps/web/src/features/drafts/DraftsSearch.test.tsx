@@ -53,8 +53,10 @@ const renderList = (over: { store?: DraftStore | null; drafts?: DraftMeta[]; tod
   return fake
 }
 
+// Decision F-D: a row is opened by one button covering it, named with the draft's title. So the title a row is read
+// by is that button's name, the first button of the row (the Edit dates fold follows it).
 const titles = (): string[] =>
-  screen.queryAllByRole('listitem').map((row) => within(row).getAllByRole('button')[0]?.textContent ?? '')
+  screen.queryAllByRole('listitem').map((row) => within(row).getAllByRole('button')[0]?.getAttribute('aria-label') ?? '')
 
 const search = (text: string): void => {
   fireEvent.change(screen.getByLabelText('[draft_search.label]'), { target: { value: text } })

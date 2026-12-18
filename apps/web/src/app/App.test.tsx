@@ -105,16 +105,22 @@ const goTo = async (label: 'Due' | 'Drafts' | 'Backup') => {
 };
 
 
+/** Opens the "Edit dates" fold of the first draft row (decision F-D: the row is read-only until the fold opens). */
+const openEditDates = async (): Promise<void> => {
+  await userEvent.click(await screen.findByRole('button', { name: 'Edit dates' }));
+};
+
 /** Opens the new-draft form when drafts exist and it is folded behind "+ New draft". */
 const openNewDraftForm = async (): Promise<void> => {
   const button = screen.queryByRole('button', { name: '+ New draft' });
   if (button !== null) await userEvent.click(button);
 };
 
-/** Opens the "Draft actions" menu of the workspace header when that piece is present, so the delete control is in sight. */
+/** Opens the "Draft actions" menu of the workspace header so the draft's own controls and Close are in sight. */
 const openDraftActions = async (): Promise<void> => {
-  const menu = screen.queryByRole('button', { name: 'Draft actions' });
-  if (menu !== null && menu.getAttribute('aria-expanded') !== 'true') await userEvent.click(menu);
+  // The header is drawn once the workspace has read the draft, so wait for its menu button.
+  const menu = await screen.findByRole('button', { name: 'Draft actions' });
+  if (menu.getAttribute('aria-expanded') !== 'true') await userEvent.click(menu);
 };
 /** The delete control of the open draft, inside "Draft actions"; opens the menu when it is closed. */
 const findDeleteButton = async (): Promise<HTMLElement> => {
@@ -236,7 +242,7 @@ describe('App', () => {
       const { store, rows } = fakeStore([record({})]);
       renderApp({ auth: fakeAuth(sessionA).auth, store });
       await goTo('Drafts');
-      await screen.findByLabelText('Status');
+      await openEditDates();
       await edit();
       await vi.waitFor(() => expect(rows.get('d1')?.meta).toMatchObject(bumped));
       // Every change after creation goes through replaceIf with the versions the editor loaded, never put.
@@ -248,7 +254,7 @@ describe('App', () => {
       const { store, rows } = fakeStore([record({})]);
       renderApp({ auth: fakeAuth(sessionA).auth, store });
       await goTo('Drafts');
-      await screen.findByLabelText('Status');
+      await openEditDates();
       // Another tab or a sync changes d1 after App loaded it; App's list still shows the old record.
       const fresh = record({ title: 'Invented synced title', versions: { [DEVICE]: 1, 'device-other': 1 }, revision: 2,
         updatedAt: '2026-12-11T10:00:00.000Z' });
@@ -791,7 +797,7 @@ describe('App', () => {
       const { store, rows } = fakeStore([record({})]);
       renderApp({ auth: fakeAuth(sessionA).auth, store });
       await goTo('Drafts');
-      await screen.findByLabelText('Status');
+      await openEditDates();
       store[method].mockRejectedValue(new Error('invented storage error'));
       await userEvent.selectOptions(screen.getByLabelText('Status'), 'filed');
       await expectStorageNotice();
@@ -907,7 +913,7 @@ describe('App', () => {
     const { store, rows } = fakeStore([record({})]);
     renderApp({ auth: fakeAuth(sessionA).auth, store });
     await goTo('Drafts');
-    await screen.findByLabelText('Note');
+    await openEditDates();
     // The other tab deletes the draft; this tab still shows it.
     rows.set('d1', record({ deleted: true, versions: { [DEVICE]: 2 }, revision: 2 }));
     fireEvent.change(screen.getByLabelText('Note'), { target: { value: 'Invented note the advocate typed' } });

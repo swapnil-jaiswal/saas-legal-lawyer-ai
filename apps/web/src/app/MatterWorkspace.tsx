@@ -341,11 +341,10 @@ function DraftHeader({ headerRef, title, typeName, court, saveState, savedAt, on
               {t('design_w.actions')}
             </button>
             {open ? (
-              <div id={menuId} className="draft-header__menu" style={draftMenuStyle}
-                onClick={(event) => {
-                  const target = event.target;
-                  if (target instanceof Element && target.closest('button') !== null) setOpen(false);
-                }}>
+              // The menu stays open while a button of it is pressed: "Delete this draft" turns into its confirmation
+              // inside the menu, and the answer "Keep it" must be in sight and take the focus. Close closes the menu
+              // itself; Escape, a press outside and a press on the menu button also close it.
+              <div id={menuId} className="draft-header__menu" style={draftMenuStyle}>
                 {actions}
                 <button type="button" onClick={() => { setOpen(false); onClose(); }}>{t('workspace.close')}</button>
               </div>

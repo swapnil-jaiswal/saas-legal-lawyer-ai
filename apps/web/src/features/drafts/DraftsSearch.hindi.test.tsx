@@ -12,8 +12,10 @@ const body = () => ({ kind: 'matter', version: 1, entryMode: 'interview', partie
 const draftA = record({ id: 'a', title: 'Invented writ A', docType: 'petition' }, body());
 const draftB = record({ id: 'b', title: 'Invented appeal B', docType: 'first_appeal' }, body());
 const stored = () => fakeStore([draftA, draftB]);
+// Decision F-D: a row is opened by one button covering it, named with the draft's title. So the title a row is read
+// by is that button's name, the first button of the row (the Edit dates fold follows it).
 const titles = (): string[] =>
-  screen.queryAllByRole('listitem').map((row) => within(row).getAllByRole('button')[0]?.textContent ?? '');
+  screen.queryAllByRole('listitem').map((row) => within(row).getAllByRole('button')[0]?.getAttribute('aria-label') ?? '');
 
 const renderList = (lang: 'en' | 'hi') => {
   const fake = stored();
