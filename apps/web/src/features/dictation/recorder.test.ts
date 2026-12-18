@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { DICTATION_MAX_MS } from '@arzi/core/apiDictation';
 import {
   chooseMimeType,
   createRecorder,
@@ -78,7 +79,16 @@ const makeTrack = () => {
   return track;
 };
 
-const makeHarness = (opts: { supported?: string[]; levelByte?: number; hidden?: () => boolean } = {}) => {
+const makeHarness = (
+  opts: {
+    supported?: string[];
+    levelByte?: number;
+    hidden?: () => boolean;
+    state?: string;
+    resume?: (setState: (state: string) => void) => Promise<void> | void;
+    sampleRate?: number;
+  } = {},
+) => {
   const clock = new Clock();
   const tracks = [makeTrack()];
   const stream: RecorderStream = { getTracks: () => tracks };
@@ -126,22 +136,43 @@ const makeHarness = (opts: { supported?: string[]; levelByte?: number; hidden?: 
 
   const close = vi.fn(async () => undefined);
   let contexts = 0;
-  const analysers: { fill: number }[] = [];
+  const analysers: { fill: number; fftSize: number }[] = [];
+  let contextState = opts.state ?? 'running';
+  const setContextState = (state: string): void => {
+    contextState = state;
+  };
+  const resume = vi.fn(async () => {
+    if (opts.resume !== undefined) await opts.resume(setContextState);
+    else setContextState('running');
+  });
 
   class FakeAudioContext implements AudioContextLike {
+    readonly sampleRate = opts.sampleRate;
+
     constructor() {
       contexts += 1;
     }
+
+    get state(): string {
+      return contextState;
+    }
+
+    resume = resume;
 
     createMediaStreamSource() {
       return { connect: () => undefined };
     }
 
     createAnalyser() {
-      const holder = { fill: level };
+      const holder = { fill: level, fftSize: 1024 };
       analysers.push(holder);
       return {
-        fftSize: 1024,
+        get fftSize(): number {
+          return holder.fftSize;
+        },
+        set fftSize(value: number) {
+          holder.fftSize = value;
+        },
         getByteTimeDomainData: (data: Uint8Array) => {
           for (let i = 0; i < data.length; i += 1) data[i] = i % 2 === 0 ? holder.fill : 255 - holder.fill;
         },
@@ -178,7 +209,10 @@ const makeHarness = (opts: { supported?: string[]; levelByte?: number; hidden?: 
     log,
     close,
     getUserMedia,
+    resume,
     setLevel,
+    setContextState,
+    analysers,
     get level() {
       return level;
     },
@@ -557,5 +591,101 @@ describe('recorder', () => {
     expect(Math.abs(total - 55_400)).toBeLessThanOrEqual(300);
     expect(pieces).toHaveLength(3);
     expect(pieces[1]?.durationMs).toBeGreaterThanOrEqual(15_000);
+  });
+
+  it('rotates at the first tick after a long stall and never emits a piece past the relay maximum', async () => {
+    const h = makeHarness({ levelByte: LOUD });
+    const { pieces, options } = collect();
+    const recorder = h.run(options);
+    await recorder.start();
+    await h.clock.advance(20_000);
+    expect(pieces).toHaveLength(0);
+
+    // The main thread stalls past the piece limit; the first tick afterwards cuts at once.
+    h.clock.block(20_000);
+    await h.clock.advance(100);
+    expect(h.recorders).toHaveLength(2);
+    expect(h.log.indexOf('start:2')).toBeLessThan(h.log.indexOf('stop:1'));
+    expect(pieces).toHaveLength(1);
+    expect(pieces[0]?.durationMs).toBe(30_000);
+    expect(pieces[0]?.durationMs).toBeLessThanOrEqual(DICTATION_MAX_MS);
+
+    await recorder.stop();
+  });
+
+  it('never lets a configured piece length exceed the relay maximum', async () => {
+    const h = makeHarness({ levelByte: LOUD });
+    const { pieces, options } = collect();
+    const recorder = h.run({ ...options, maxPieceMs: 90_000 });
+    await recorder.start();
+    await h.clock.advance(36_000);
+    expect(h.recorders.length).toBeGreaterThanOrEqual(2);
+    expect(pieces[0]?.durationMs).toBeLessThanOrEqual(DICTATION_MAX_MS);
+    await recorder.stop();
+  });
+
+  it('keeps a silent piece when the AudioContext never runs', async () => {
+    const h = makeHarness({
+      levelByte: SILENT,
+      state: 'suspended',
+      resume: () => {
+        throw new Error('not allowed');
+      },
+    });
+    const { pieces, options } = collect();
+    const recorder = h.run(options);
+    await recorder.start();
+    expect(h.resume).toHaveBeenCalledTimes(1);
+    await h.clock.advance(10_000);
+    await recorder.stop();
+    expect(pieces).toHaveLength(1);
+    expect(pieces[0]?.durationMs).toBe(10_000);
+  });
+
+  it('keeps a piece when the AudioContext stops running in the middle of it', async () => {
+    const h = makeHarness({ levelByte: SILENT, state: 'running' });
+    const { pieces, options } = collect();
+    const recorder = h.run(options);
+    await recorder.start();
+    await h.clock.advance(2_000);
+    h.setContextState('suspended');
+    await h.clock.advance(8_000);
+    await recorder.stop();
+    expect(pieces).toHaveLength(1);
+  });
+
+  it('resumes a suspended AudioContext on start, and drops a silent piece only after it runs', async () => {
+    const running = makeHarness({ levelByte: LOUD, state: 'suspended' });
+    const a = collect();
+    const first = running.run(a.options);
+    await first.start();
+    expect(running.resume).toHaveBeenCalledTimes(1);
+    await running.clock.advance(2_000);
+    await first.stop();
+    expect(a.pieces).toHaveLength(1);
+
+    const silent = makeHarness({ levelByte: SILENT, state: 'suspended' });
+    const b = collect();
+    const second = silent.run(b.options);
+    await second.start();
+    expect(silent.resume).toHaveBeenCalledTimes(1);
+    await silent.clock.advance(10_000);
+    await second.stop();
+    expect(b.pieces).toHaveLength(0);
+  });
+
+  it('sizes the analyser buffer to cover the interval since the last level check where it can', async () => {
+    const h = makeHarness({ levelByte: LOUD, sampleRate: 48_000 });
+    const { options } = collect();
+    const recorder = h.run(options);
+    await recorder.start();
+    // One poll (100 ms) at 48 kHz is 4,800 samples; the smallest power of two above it is 8,192.
+    expect(h.analysers[0]?.fftSize).toBeGreaterThanOrEqual(4_800);
+
+    // A 500 ms stall: the next check's buffer covers that gap (32,768 samples at 48 kHz).
+    h.clock.block(500);
+    await h.clock.advance(100);
+    expect(h.analysers[0]?.fftSize).toBeGreaterThanOrEqual(24_000);
+    await recorder.stop();
   });
 });
