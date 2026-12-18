@@ -14,6 +14,7 @@ const fake = vi.hoisted(() => ({
   observer: null as ((entries: { isIntersecting: boolean }[]) => void) | null,
   observed: null as Element | null,
   observerOptions: null as IntersectionObserverInit | null,
+  pending: {} as Record<string, ((hasText: boolean, lateText?: string) => void) | undefined>,
 }))
 
 vi.mock('./DictateButton', async () => {
@@ -28,11 +29,12 @@ vi.mock('./DictateButton', async () => {
     label?: string
     canStart?(): boolean
     onRecordingChange?(recording: boolean): void
-    onPendingChange?(hasText: boolean): void
+    onPendingChange?(hasText: boolean, lateText?: string): void
     stopSignal?: number
     onInsert(text: string): void
   }
   const Fake = (props: Props) => {
+    fake.pending[props.label ?? ''] = props.onPendingChange
     const [recording, setRecording] = React.useState(false)
     const [notice, setNotice] = React.useState(false)
     const [text, setText] = React.useState('')
@@ -224,6 +226,7 @@ beforeEach(() => {
   fake.observer = null
   fake.observed = null
   fake.observerOptions = null
+  fake.pending = {}
   window.localStorage.clear()
   window.localStorage.setItem('arzi.dictation.notice', 'seen')
 })
@@ -795,5 +798,96 @@ describe('Hindi and mixed-script joining', () => {
     expect(insertDictatedText('॥', 0, 0, 'बात')).toEqual({ value: 'बात॥', caret: 3 })
     expect(insertDictatedText('धारा', 4, 4, 'IPC')).toEqual({ value: 'धारा IPC', caret: 8 })
     expect(insertDictatedText('IPC', 3, 3, 'की')).toEqual({ value: 'IPC की', caret: 6 })
+  })
+})
+
+describe('a reply that arrives after its box left the screen', () => {
+  const Toggle = () => {
+    const [shown, setShown] = useState(true)
+    const [value, setValue] = useState('Hello world')
+    const ref = useRef<HTMLTextAreaElement | null>(null)
+    return (
+      <>
+        <button type="button" onClick={() => setShown((now) => !now)}>
+          {shown ? 'Hide box' : 'Show box'}
+        </button>
+        {shown ? (
+          <textarea aria-label="box-Fact 1" ref={ref} value={value} onChange={(event) => setValue(event.target.value)} />
+        ) : null}
+        {shown ? <BoxDictation boxRef={ref} value={value} onChange={setValue} boxKey="fact-1" label="Fact 1" /> : null}
+        <output data-testid="value-Fact 1">{value}</output>
+      </>
+    )
+  }
+
+  it('keeps the late reply under the same boxKey and shows it with Insert and Discard when the box returns', () => {
+    mount(<Toggle />)
+    const box = screen.getByLabelText('box-Fact 1') as HTMLTextAreaElement
+    box.focus()
+    box.setSelectionRange(5, 5)
+    fireEvent.click(within(rowOf(box)).getByRole('button', { name: 'Dictate: Fact 1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Hide box' }))
+    expect(screen.queryByLabelText('box-Fact 1')).toBeNull()
+
+    act(() => {
+      fake.pending['Fact 1']?.(true, 'late words')
+    })
+    const card = screen.getByRole('region', { name: 'Dictated text not yet inserted' })
+    expect(within(card).getByText('late words')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show box' }))
+    const returned = screen.getByLabelText('box-Fact 1') as HTMLTextAreaElement
+    const kept = rowOf(returned)
+    expect(within(kept).getByLabelText('Text to check')).toHaveValue('late words')
+    expect(within(kept).getByRole('button', { name: 'Insert' })).toBeTruthy()
+    expect(within(kept).getByRole('button', { name: 'Discard' })).toBeTruthy()
+    fireEvent.click(within(kept).getByRole('button', { name: 'Insert' }))
+    expect(returned.value).toBe('Hello late words world')
+    expect(screen.queryAllByLabelText('Dictated text not yet inserted')).toHaveLength(0)
+  })
+
+  it('keeps nothing when the late reply is empty', () => {
+    mount(<Toggle />)
+    const box = screen.getByLabelText('box-Fact 1') as HTMLTextAreaElement
+    fireEvent.click(within(rowOf(box)).getByRole('button', { name: 'Dictate: Fact 1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Hide box' }))
+    act(() => {
+      fake.pending['Fact 1']?.(false, '   ')
+    })
+    expect(screen.queryByRole('region', { name: 'Dictated text not yet inserted' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Show box' }))
+    const returned = screen.getByLabelText('box-Fact 1') as HTMLTextAreaElement
+    const row = rowOf(returned)
+    expect(within(row).queryByText('Dictated text not yet inserted')).toBeNull()
+    expect(within(row).getByRole('button', { name: 'Dictate: Fact 1' })).toBeTruthy()
+  })
+
+  it('never shows the late reply in another box key', () => {
+    const view = mount(
+      <>
+        <Toggle />
+        <Box label="Fact 2" boxKey="fact-2" initial="Beta" />
+      </>,
+    )
+    const box = screen.getByLabelText('box-Fact 1') as HTMLTextAreaElement
+    fireEvent.click(within(rowOf(box)).getByRole('button', { name: 'Dictate: Fact 1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Hide box' }))
+    act(() => {
+      fake.pending['Fact 1']?.(true, 'late words')
+    })
+    const other = screen.getByLabelText('box-Fact 2') as HTMLTextAreaElement
+    const otherRow = rowOf(other)
+    expect(within(otherRow).queryByText('Dictated text not yet inserted')).toBeNull()
+    expect(within(otherRow).queryByRole('button', { name: 'Insert' })).toBeNull()
+    const card = screen.getByRole('region', { name: 'Dictated text not yet inserted' })
+    expect(within(card).getByText('late words')).toBeTruthy()
+    expect(within(card).queryByRole('button', { name: 'Insert' })).toBeNull()
+    expect(within(card).getByRole('button', { name: 'Discard' })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show box' }))
+    const returned = screen.getByLabelText('box-Fact 1') as HTMLTextAreaElement
+    expect(within(rowOf(returned)).getByLabelText('Text to check')).toHaveValue('late words')
+    expect(within(rowOf(other)).queryByText('Dictated text not yet inserted')).toBeNull()
+    view.unmount()
   })
 })
