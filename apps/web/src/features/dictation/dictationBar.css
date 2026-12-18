@@ -1,0 +1,309 @@
+/*
+ * The draft header and the review bar. Colours match dictation.css (#55524d quiet text, #d6d2cb borders,
+ * #9d2f2f failures, #2a5a8f focus ring). Phone first: controls are at least 44 by 44 px and nothing has a fixed width.
+ */
+
+.dictation-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 100%;
+  min-width: 0;
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+}
+
+.dictation-toolbar__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.dictation-toolbar__button,
+.dictation-toolbar__show {
+  min-height: 44px;
+  min-width: 44px;
+  max-width: 100%;
+  padding: 0 12px;
+  border: 1px solid #d6d2cb;
+  border-radius: 6px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.dictation-toolbar__button[aria-pressed="true"] {
+  font-weight: 600;
+}
+
+.dictation-toolbar__target {
+  display: inline-block;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #55524d;
+}
+
+.dictation-toolbar__target-text {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+
+.dictation-toolbar__shortcut {
+  margin-left: auto;
+  padding: 2px 6px;
+  border: 1px solid #d6d2cb;
+  border-radius: 4px;
+  color: #55524d;
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+
+.dictation-toolbar__minutes {
+  margin: 0;
+  max-width: 100%;
+  min-width: 0;
+  color: #55524d;
+  font-size: 0.875rem;
+}
+
+.dictation-bar {
+  position: fixed;
+  z-index: 40;
+  left: 50%;
+  bottom: calc(16px + var(--dictation-bar-bottom, 0px));
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(720px, calc(100vw - 24px));
+  max-width: 100%;
+  min-width: 0;
+  max-height: 60vh;
+  overflow-y: auto;
+  padding: 10px 12px;
+  border: 1px solid #d6d2cb;
+  border-radius: 8px;
+  background: #fff;
+  overflow-wrap: anywhere;
+}
+
+.dictation-bar__status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dictation-bar__bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 18px;
+  width: 24px;
+}
+
+.dictation-bar__bar {
+  display: block;
+  width: 3px;
+  height: 0;
+  border-radius: 2px;
+  background: #2a5a8f;
+}
+
+.dictation-bar__listening {
+  font-weight: 600;
+}
+
+.dictation-bar__timer {
+  font-variant-numeric: tabular-nums;
+  color: #55524d;
+}
+
+.dictation-bar__language {
+  margin-left: auto;
+  min-height: 44px;
+  min-width: 44px;
+  max-width: 100%;
+  padding: 0 8px;
+  border: 1px solid #d6d2cb;
+  border-radius: 6px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+}
+
+.dictation-bar__writing {
+  margin: 0;
+  color: #55524d;
+}
+
+.dictation-bar__error {
+  margin: 0;
+  color: #9d2f2f;
+}
+
+/* Read by screen readers only: the polite live region. */
+.dictation-bar__sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.dictation-bar__editor {
+  position: relative;
+  min-width: 0;
+}
+
+.dictation-bar__mirror,
+.dictation-bar__text {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 84px;
+  margin: 0;
+  padding: 8px;
+  border: 1px solid #d6d2cb;
+  border-radius: 6px;
+  font: inherit;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.dictation-bar__mirror {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  color: transparent;
+  pointer-events: none;
+}
+
+.dictation-bar__text {
+  position: relative;
+  display: block;
+  resize: vertical;
+  background: transparent;
+  color: inherit;
+}
+
+.dictation-bar__newest {
+  border-radius: 2px;
+  background: rgba(42, 90, 143, 0.18);
+  color: transparent;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dictation-bar__newest {
+    animation: dictation-newest-fade 1.6s ease-out forwards;
+  }
+}
+
+@keyframes dictation-newest-fade {
+  0% {
+    background: rgba(42, 90, 143, 0.32);
+  }
+  100% {
+    background: transparent;
+  }
+}
+
+.dictation-bar__gaps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dictation-bar__gap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dictation-bar__gap-text {
+  color: #9d2f2f;
+}
+
+.dictation-bar__jump {
+  align-self: flex-start;
+}
+
+.dictation-bar__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dictation-bar button {
+  min-height: 44px;
+  min-width: 44px;
+  max-width: 100%;
+  padding: 0 12px;
+  border: 1px solid #d6d2cb;
+  border-radius: 6px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.dictation-bar__btn--primary {
+  border-color: #2a5a8f;
+  font-weight: 600;
+}
+
+.dictation-bar button:disabled,
+.dictation-toolbar button:disabled,
+.dictation-bar select:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.dictation-bar button:focus-visible,
+.dictation-bar select:focus-visible,
+.dictation-bar textarea:focus-visible,
+.dictation-toolbar button:focus-visible {
+  outline: 3px solid #2a5a8f;
+  outline-offset: 2px;
+}
+
+/* Phone: the bar replaces the bottom nav and sits above the keyboard from visualViewport. */
+@media (max-width: 639px) {
+  .dictation-bar {
+    left: 0;
+    right: 0;
+    bottom: var(--dictation-bar-bottom, 0px);
+    transform: none;
+    width: 100%;
+    max-height: 75vh;
+    padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    border-radius: 8px 8px 0 0;
+  }
+
+  .dictation-toolbar__button,
+  .dictation-toolbar__show {
+    min-height: 44px;
+  }
+}
