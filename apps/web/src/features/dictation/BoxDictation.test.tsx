@@ -23,27 +23,59 @@ const mockState = vi.hoisted(() => ({
 
 vi.mock('./DictateButton', async () => {
   const React = await import('react')
-  return {
-    DictateButton: (props: { status: { enabled: boolean }; onInsert(text: string): void }) =>
-      props.status.enabled === true
-        ? React.createElement(
-            'button',
-            {
-              type: 'button',
-              className: 'dictate__button',
-              onClick: () => {
-                if (mockState.defer) {
-                  mockState.pending = props.onInsert
-                  return
-                }
-                mockState.inserts += 1
-                props.onInsert(mockState.text)
-              },
-            },
-            'Dictate',
-          )
-        : null,
+  type FakeProps = {
+    status: { enabled: boolean }
+    onInsert(text: string): void
+    canStart?(): boolean
+    onRecordingChange?(recording: boolean): void
+    stopSignal?: number
   }
+  const FakeButton = (props: FakeProps) => {
+    const [recording, setRecording] = React.useState(false)
+    const stopRef = React.useRef(props.stopSignal ?? 0)
+    React.useEffect(() => {
+      const next = props.stopSignal ?? 0
+      if (next === stopRef.current) return
+      stopRef.current = next
+      if (recording) {
+        setRecording(false)
+        props.onRecordingChange?.(false)
+      }
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [props.stopSignal, recording])
+    React.useEffect(
+      () => () => {
+        if (recording) props.onRecordingChange?.(false)
+      },
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+      [],
+    )
+    if (props.status.enabled !== true) return null
+    const toggle = (): void => {
+      if (recording) {
+        setRecording(false)
+        props.onRecordingChange?.(false)
+        return
+      }
+      if (props.canStart !== undefined && !props.canStart()) return
+      props.onRecordingChange?.(true)
+      setRecording(true)
+      if (mockState.defer) {
+        mockState.pending = props.onInsert
+        return
+      }
+      mockState.inserts += 1
+      props.onInsert(mockState.text)
+      props.onRecordingChange?.(false)
+      setRecording(false)
+    }
+    return React.createElement(
+      'button',
+      { type: 'button', className: 'dictate__button', onClick: toggle },
+      recording ? 'Stop' : 'Dictate',
+    )
+  }
+  return { DictateButton: FakeButton }
 })
 
 const ENABLED = { enabled: true, secondsLeftToday: 300 }
@@ -213,6 +245,7 @@ describe('BoxDictation', () => {
   })
 
   it('stops a second box from recording and says so in plain words in both languages', () => {
+    mockState.defer = true
     const first = vi.fn()
     const second = vi.fn()
     const Two = () => {
@@ -229,9 +262,8 @@ describe('BoxDictation', () => {
     }
     const en = withProvider(<Two />)
     const boxes = screen.getAllByRole('textbox') as HTMLTextAreaElement[]
-    const firstButton = within(dictateRow(boxes[0]!)).getByRole('button', { name: 'Dictate' })
-    firstButton.setAttribute('aria-pressed', 'true')
-    firstButton.textContent = 'Stop'
+    // The first box takes the one recording slot through canStart, before its microphone is asked for.
+    clickDictate(boxes[0]!)
     const before = mockState.inserts
     clickDictate(boxes[1]!)
     expect(mockState.inserts).toBe(before)
@@ -242,8 +274,7 @@ describe('BoxDictation', () => {
 
     withProvider(<Two />, ENABLED, 'hi')
     const hiBoxes = screen.getAllByRole('textbox') as HTMLTextAreaElement[]
-    const hiFirst = within(dictateRow(hiBoxes[0]!)).getByRole('button', { name: 'Dictate' })
-    hiFirst.setAttribute('aria-pressed', 'true')
+    clickDictate(hiBoxes[0]!)
     clickDictate(hiBoxes[1]!)
     expect(within(dictateRow(hiBoxes[1]!)).getByRole('alert')).toHaveTextContent('पहले दूसरे बॉक्स में बोलकर लिखना रोकें।')
   })
