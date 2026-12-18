@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { Basis, SectionDraft, SectionRevision, SectionSpec } from '@arzi/core/matter';
 import { revisionInForce } from '@arzi/core/sections';
@@ -9,6 +9,7 @@ import { sectionAsksBasis, sectionRequiresFacts, swornTextsReading } from '@arzi
 import { ParagraphEditor } from './ParagraphEditor';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
+import { BoxDictation } from '../dictation/BoxDictation';
 
 /**
  * The heading of a section card, read in the interface language. A section title is a word of the screen and is
@@ -144,6 +145,7 @@ export const SectionCard = ({
   onUndoParagraphEdit,
 }: SectionCardProps) => {
   const fieldId = useId();
+  const instructionRef = useRef<HTMLTextAreaElement | null>(null);
   const t = useT();
   // A question the card asks before a new draft by the model replaces the advocate's own words. Nothing is sent
   // and nothing is replaced until it is answered.
@@ -333,11 +335,13 @@ export const SectionCard = ({
             </label>
             <textarea
               id={`${fieldId}-instruction`}
+              ref={instructionRef}
               style={controlStyle}
               rows={2}
               value={instruction}
               onChange={(event) => onInstruction(event.target.value)}
             />
+            <BoxDictation boxRef={instructionRef} value={instruction} onChange={onInstruction} disabled={busy} />
           </div>
 
           <div style={buttonRowStyle}>

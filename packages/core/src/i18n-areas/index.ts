@@ -32,6 +32,7 @@ import { relayFaultWords } from './relay_faults'
 import { calendarWords } from './calendar'
 import { doctypeWords } from './doctypes'
 import { dictationWords } from './dictation'
+import { dictationBoxesWords } from './dictationBoxes'
 
 export const AREA_WORDS: Readonly<Record<string, UiCatalogue>> = {
   parties: partiesWords,
@@ -66,4 +67,5 @@ export const AREA_WORDS: Readonly<Record<string, UiCatalogue>> = {
   calendar: calendarWords,
   doctype: doctypeWords,
   dictation: dictationWords,
+  dictation_box: dictationBoxesWords,
 }

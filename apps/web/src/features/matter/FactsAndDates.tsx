@@ -3,7 +3,7 @@
 // nothing of its own. A proposed row needs confirming before it travels further,
 // each fact keeps the quote it was extracted from, and a contradiction is shown
 // on the row it names, matched by section id and paragraph id.
-import { useId } from 'react';
+import { useId, useRef } from 'react';
 import type { CSSProperties, FC } from 'react';
 import type { FactsAndDatesProps } from '../../contract';
 import type { ChronologyEntry, Contradiction, Fact, SectionId } from '@arzi/core/matter';
@@ -11,6 +11,7 @@ import { contradictionIn } from '../../i18n/contradictions';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
 import { DateWords, dateBoxDescribedBy } from '../shared/DateWords';
+import { BoxDictation } from '../dictation/BoxDictation';
 
 /** Ids for rows the advocate adds here; the workspace may replace them on save. */
 let added = 0;
@@ -35,6 +36,28 @@ const count: CSSProperties = { margin: '0 0 0.5rem' };
 const fieldLabel: CSSProperties = { fontWeight: 600 };
 
 const contains = (ids: readonly string[], id: string): boolean => ids.includes(id);
+
+const DictatedTextarea = ({ id, rows, value, onChange }: {
+  id: string;
+  rows: number;
+  value: string;
+  onChange(next: string): void;
+}) => {
+  const ref = useRef<HTMLTextAreaElement | null>(null);
+  return (
+    <>
+      <textarea
+        id={id}
+        ref={ref}
+        rows={rows}
+        style={field}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+      />
+      <BoxDictation boxRef={ref} value={value} onChange={onChange} />
+    </>
+  );
+};
 
 export const FactsAndDates: FC<FactsAndDatesProps> = ({
   facts,
@@ -93,13 +116,8 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
             return (
               <li key={fact.id} style={row}>
                 <label style={fieldLabel} htmlFor={textId}>{t('facts.fact_label')}</label>
-                <textarea
-                  id={textId}
-                  rows={3}
-                  style={field}
-                  value={fact.text}
-                  onChange={(event) => editFact(fact.id, { text: event.target.value })}
-                />
+                <DictatedTextarea id={textId} rows={3} value={fact.text}
+                  onChange={(next) => editFact(fact.id, { text: next })} />
                 {fact.quote === null ? null : <blockquote style={quote}>{fact.quote}</blockquote>}
                 {marksFor('facts', fact.id).map((c) => (
                   <p key={c.id} role="alert" style={marker}>
@@ -170,13 +188,8 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
                   </div>
                 </div>
                 <label style={fieldLabel} htmlFor={eventId}>{t('facts.event_label')}</label>
-                <textarea
-                  id={eventId}
-                  rows={2}
-                  style={field}
-                  value={entry.event}
-                  onChange={(event) => editEntry(entry.id, { event: event.target.value })}
-                />
+                <DictatedTextarea id={eventId} rows={2} value={entry.event}
+                  onChange={(next) => editEntry(entry.id, { event: next })} />
                 {entry.quote === null ? null : <blockquote style={quote}>{entry.quote}</blockquote>}
                 {marksFor('list_of_dates', entry.id).map((c) => (
                   <p key={c.id} role="alert" style={marker}>
