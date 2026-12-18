@@ -3,6 +3,7 @@
 import { useEffect, useId, useState } from 'react';
 import type { CSSProperties, FC } from 'react';
 import { DUPLICATE_DRAFT_ID } from '@arzi/core/backup';
+import { indiaDay } from '@arzi/core/indiaTime';
 import type { BackupPanelProps } from '../../contract';
 import { useT } from '../../i18n/language';
 import type { T } from '../../contractNext';
@@ -89,13 +90,8 @@ const importErrorMessage = (err: unknown, t: T): Words => {
   }
 };
 
-const pad = (value: number): string => String(value).padStart(2, '0');
-
-/** Local date, so the file name matches the day the archivist actually exported. */
-const dateStamp = (): string => {
-  const now = new Date();
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-};
+/** Indian date, so the file name matches the day the advocate exported it, whatever clock the machine keeps. */
+export const dateStamp = (now: Date | number = Date.now()): string => indiaDay(now);
 
 const releaseUrl = (url: string): void => {
   // jsdom and old browsers may not implement this; a leak here is harmless.

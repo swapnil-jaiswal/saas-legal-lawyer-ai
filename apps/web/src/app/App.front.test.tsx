@@ -268,6 +268,52 @@ describe('closing the draft', () => {
     expect(fake.store.replaceIf).not.toHaveBeenCalled();
   });
 
+  it('returns the focus to the row that opened the draft after the scroll to the top', async () => {
+    renderApp();
+    await goTo('Drafts');
+    await userEvent.click(await screen.findByRole('button', { name: 'Tracker' }));
+    const opener = within(await screen.findByRole('table')).getByRole('button', { name: TITLE });
+    opener.focus();
+    await userEvent.click(opener);
+    await screen.findByLabelText('Bare facts');
+
+    // The order the two effects run in decides whether the browser's scroll to the focused row is the last word.
+    const order: string[] = [];
+    const realFocus = opener.focus.bind(opener);
+    vi.spyOn(opener, 'focus').mockImplementation(() => {
+      order.push('focus');
+      realFocus();
+    });
+    scrollTo.mockClear();
+    scrollTo.mockImplementation(() => {
+      order.push('scroll');
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Back to drafts' }));
+    await screen.findByRole('heading', { name: 'Drafts' });
+
+    expect(order, 'the scroll to the top runs before focus returns, so the focused row stays in view')
+      .toContain('scroll');
+    expect(order).toContain('focus');
+    expect(order.indexOf('scroll'), 'the scroll to the top comes before the focus returns')
+      .toBeLessThan(order.indexOf('focus'));
+    expect(opener).toHaveFocus();
+  });
+
+  it('puts the focus on the drafts heading when the row that opened the draft is gone', async () => {
+    renderApp();
+    await screen.findByRole('button', { name: 'Connect Google Drive' });
+    await goTo('Due');
+    await userEvent.click(await screen.findByRole('button', { name: TITLE }));
+    await screen.findByLabelText('Bare facts');
+
+    // Closing the draft shows the drafts view, which replaces the Due view the opener belonged to.
+    await userEvent.click(screen.getByRole('button', { name: 'Back to drafts' }));
+    const heading = await screen.findByRole('heading', { name: 'Drafts' });
+    await waitFor(() => expect(heading).toHaveFocus());
+    expect(heading).toHaveAttribute('tabindex', '-1');
+  });
+
   it('reads Back to drafts in Hindi too', async () => {
     localStorage.setItem('arzi.uiLang', 'hi');
     renderApp();

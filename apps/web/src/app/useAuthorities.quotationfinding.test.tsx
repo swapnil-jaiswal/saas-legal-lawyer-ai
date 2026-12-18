@@ -7,10 +7,10 @@ import { describe, expect, it, vi } from 'vitest';
 import type { CallResult, ChecksCore, IkClient, JudgmentCache, RunChecks } from '../contract';
 import type { IkDocResponse, IkMetaResponse } from '@arzi/core/api';
 import {
-  citeOccurrences, contextText, identityFromMeta, propositionFor, sha256Hex,
+  citeOccurrences, contextText, identityFromMeta, propositionFor, sha256Hex, withQuotationFindings,
 } from '@arzi/core/checks';
 import { compareQuotation } from '@arzi/core/citations';
-import { extractQuotations } from '@arzi/core/quotation';
+import { extractQuotations, normalizeForQuote, normalizeForQuoteLegacy } from '@arzi/core/quotation';
 import { parseSupportOutput } from '@arzi/core/grounding';
 import { buildMaskMapFromParties, findUnmasked, maskDeep } from '@arzi/core/masking';
 import type * as M from '@arzi/core/matter';
@@ -75,11 +75,12 @@ const findingsOf = (m: unknown): unknown[] => {
   return Array.isArray(held) ? held : [];
 };
 
-const setupDesk = (initial: M.MatterBodyV1, active: boolean, runChecksFn: RunChecks = runChecks as RunChecks) => {
+const setupDesk = (initial: M.MatterBodyV1, active: boolean, runChecksFn: RunChecks = runChecks as RunChecks,
+  docResult: CallResult<IkDocResponse> = DOC_OK) => {
   let saved = initial;
   const stored = new Map<string, { meta: unknown; text: string }>();
   const cache: JudgmentCache = { get: (k) => stored.get(k), set: (k, v) => void stored.set(k, v), clear: () => stored.clear() };
-  const ik = { search: vi.fn(), fragment: vi.fn(), meta: vi.fn(async () => META_OK), doc: vi.fn(async () => DOC_OK) } as unknown as IkClient;
+  const ik = { search: vi.fn(), fragment: vi.fn(), meta: vi.fn(async () => META_OK), doc: vi.fn(async () => docResult) } as unknown as IkClient;
   const options = (m: M.MatterBodyV1, on: boolean): AuthoritiesOptions => ({
     matterId: 'd1', matter: m, ik, model: { call: vi.fn() } as never, build: buildOutgoing, core,
     runChecksFn, cache, now: () => AT, newId: () => 'new-id',
@@ -177,5 +178,33 @@ describe('a definite quotation finding is never lost while the quotation and the
     expect((h.saved().sections.grounds?.revisions[0]?.paragraphs[0]?.text)).toBe(GOOD_TEXT);
     expect(findingsOf(h.saved())).toEqual([]);
     vi.restoreAllMocks();
+  });
+
+  it('finds a stored "differs" finding by main 1.8.0\'s normalisation hash when the passage is not at hand', async () => {
+    // A Devanagari quotation the current normalisation rewrites: it decomposes the precomposed nukta and drops the
+    // space before the danda, while main 1.8.0 (main2) only collapsed whitespace and left both alone. The stored
+    // finding was hashed over main2's text, frozen literally here (not through the helper). With the judgment
+    // unreadable this session the row must still say "differs", not fall back to "not checked".
+    const HINDI = 'न्यायालय  ने अभियुक्त को \u095bमानत  दी है ।';
+    const OLD_NORMALISED = 'न्यायालय ने अभियुक्त को \u095bमानत दी है ।';
+    // The app hashes contextText(main2 normalisation): NFC decomposes the nukta, and the space before the danda
+    // stays, because main2 never dropped it. Frozen literally, not through any helper.
+    const OLD_HASHED = 'न्यायालय ने अभियुक्त को \u091c\u093cमानत दी है ।';
+    const text = `यह कहा गया कि “${HINDI}” ${MARKER}।`;
+    const baseM = await baseMatter(text);
+    const oldHash = await sha256Hex(OLD_HASHED);
+    expect(normalizeForQuoteLegacy(HINDI)).toBe(OLD_NORMALISED);
+    expect(normalizeForQuoteLegacy(HINDI)).not.toBe(normalizeForQuote(HINDI));
+    const withFinding = withQuotationFindings(baseM,
+      [{ authorityId: 'a1', passageId: 'p1', quotationHash: oldHash, firstDifferenceAt: 4 }]);
+    const DOC_FAIL: CallResult<IkDocResponse> = { ok: false, status: 502, code: 'upstream_error', message: 'x', retryable: true };
+    const h = setupDesk(withFinding, true, runChecks as RunChecks, DOC_FAIL);
+    await waitFor(() => expect(h.hook.result.current.passagesLoaded).toBe(true));
+    await waitFor(() => expect(h.hook.result.current.checks[0]?.quotation).toBe('differs'));
+    expect(h.hook.result.current.outcomeOf(KEY)).toMatchObject({ status: 'problem', blocks: 'not_found' });
+    expect(h.hook.result.current.gateFor('petition').allowed).toBe(false);
+    // The finding is carried forward while its passage stays out of reach.
+    await waitFor(() => expect(findingsOf(h.saved())).toEqual(
+      [expect.objectContaining({ passageId: 'p1', quotationHash: oldHash })]));
   });
 });
