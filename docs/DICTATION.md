@@ -53,7 +53,7 @@ what it does, the rules it keeps, and where it stops.
 - A day is a UTC day: the count starts again at midnight UTC, half past five in the morning in India. Keys of days
   older than three days are removed by the ledger's daily alarm.
 - When the allowance is used up the relay answers `429 dictation_paused` and the screen says "Your time for
-  dictation today is used up. Come back tomorrow." While recording, the screen shows the minutes left today, and
+  dictation today is used up. Come back tomorrow." Beside the Dictate button, before and while recording, the screen shows the minutes left today, and
   recording stops by itself when they reach zero.
 
 ### Preview before insert

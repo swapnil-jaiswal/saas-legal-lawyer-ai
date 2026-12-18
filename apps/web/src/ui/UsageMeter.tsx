@@ -24,15 +24,7 @@ const lineForDrafts = (t: T, used: number, limit: number, remaining: number): st
 const lineForSummaryReview = (t: T, used: number, limit: number): string =>
   t(used === 1 ? 'frame.usage.summaries_one' : 'frame.usage.summaries_many', { used, limit });
 
-// Dictation minutes left today: whole minutes rounded down, and plain words below one minute. Never a colour alone.
-const lineForDictation = (t: T, secondsLeftToday: number): string => {
-  const seconds = Math.max(0, Math.floor(secondsLeftToday));
-  if (seconds < 60) return t('dictation_meter.less_than_a_minute');
-  const minutes = Math.floor(seconds / 60);
-  return t(minutes === 1 ? 'dictation_meter.minute_left' : 'dictation_meter.minutes_left', { minutes });
-};
-
-export const UsageMeter: FC<UsageMeterProps> = ({ usage, loading, error, dictation }) => {
+export const UsageMeter: FC<UsageMeterProps> = ({ usage, loading, error }) => {
   const t = useT();
 
   if (loading) {
@@ -85,11 +77,6 @@ export const UsageMeter: FC<UsageMeterProps> = ({ usage, loading, error, dictati
           />
         </div>
       </div>
-      {dictation?.enabled === true && Number.isFinite(dictation.secondsLeftToday) ? (
-        <div className="usage-meter__item">
-          <p className="figures">{lineForDictation(t, dictation.secondsLeftToday)}</p>
-        </div>
-      ) : null}
       {notices.length > 0 && <p role="alert">{notices.join(' ')}</p>}
     </div>
   );
