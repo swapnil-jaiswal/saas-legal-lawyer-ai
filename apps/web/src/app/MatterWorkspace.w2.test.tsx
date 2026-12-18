@@ -157,7 +157,7 @@ describe('W2: Entry in folding groups', () => {
     expect((screen.getByLabelText('Paste text') as HTMLTextAreaElement).value).toBe('An invented order pasted, not yet imported.');
     // A text read and waiting for Keep or Discard is never hidden behind a closed fold.
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Import pasted text' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Import pasted text', hidden: true }));
     });
     await tick(50);
     expect(foldButton(/^Import/).getAttribute('aria-expanded')).toBe('true');

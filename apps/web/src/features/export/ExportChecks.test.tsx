@@ -140,7 +140,7 @@ describe('the repair link of a blocked check', () => {
     expect(onRepair).toHaveBeenCalledWith('authorities')
   })
 
-  it('leads to Entry from blocked case details and to Sections from a missing basis', async () => {
+  it('leads to Entry and its case details fold from blocked case details, and to Sections from a missing basis', async () => {
     const onRepair = vi.fn()
     render(<ExportChecks gate={gateOf([
       item('details_missing', 'block', ['court']),
@@ -148,7 +148,7 @@ describe('the repair link of a blocked check', () => {
     ])} gateText={gateText} onRepair={onRepair} />)
     await userEvent.click(within(rowOf('details_missing')).getByRole('button', { name: 'Fix this in Entry' }))
     await userEvent.click(within(rowOf('sworn_basis')).getByRole('button', { name: 'Fix this in Sections' }))
-    expect(onRepair.mock.calls).toEqual([['entry'], ['sections']])
+    expect(onRepair.mock.calls).toEqual([['entry', 'case'], ['sections']])
   })
 
   it('shows no repair link on a warning, a passed check or a block with no known screen', async () => {

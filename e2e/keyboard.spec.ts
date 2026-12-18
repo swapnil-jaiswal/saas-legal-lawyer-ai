@@ -505,7 +505,6 @@ test('headings start at level 1 and never skip a level', async ({ page }) => {
   await page.getByRole('textbox', { name: 'Title' }).fill('Invented heading writ');
   await page.getByRole('button', { name: 'Create draft' }).click();
   await page.getByRole('button', { name: 'Invented heading writ' }).click();
-  await page.getByRole('button', { name: 'Draft actions' }).click();
   await page.getByRole('button', { name: 'Back to drafts' }).click();
   for (const view of ['Due', 'Drafts', 'Backup']) {
     await page.getByRole('button', { name: view }).click();

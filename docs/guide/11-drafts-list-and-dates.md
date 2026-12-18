@@ -40,13 +40,13 @@ None of these is read by the draft. They are for you and for the calendar in you
 
 ## Opening and closing
 
-Press anywhere on a row of the list to open the draft. The open draft then has the page to itself, starting on the "Entry" tab. The title sits above the tabs, and the "Draft actions" menu at the top holds "Back to drafts".
+Press anywhere on a row of the list to open the draft. The open draft then has the page to itself, starting on the "Entry" tab. The title sits above the tabs, and "Back to drafts" stands at the top beside the save badge.
 
 You can look at another view without closing the draft. A bar at the top then names the draft that is still open, and "Back to the draft" returns you to it. Nothing you typed is lost.
 
-A press on "Back to drafts", in the "Draft actions" menu, saves first. If the last change could not be saved, the app keeps the draft open and says "Your last change was not saved. The draft is still open.". It then offers "Try again" and "Close without saving the last change".
+A press on "Back to drafts" at the top saves first. If the last change could not be saved, the app keeps the draft open and says "Your last change was not saved. The draft is still open.". It then offers "Try again" and "Close without saving the last change".
 
-The same "Draft actions" menu holds "Delete this draft". The app asks once more: "Delete draft" deletes it and "Keep it" goes back. A deleted draft leaves the list, and the "Due" view with it.
+The "Draft actions" menu holds "Delete this draft". The app asks once more: "Delete draft" deletes it and "Keep it" goes back. A deleted draft leaves the list, and the "Due" view with it.
 
 Deleting is the one step that cannot be undone in the app. A backup taken before the deletion can bring the draft back.
 
