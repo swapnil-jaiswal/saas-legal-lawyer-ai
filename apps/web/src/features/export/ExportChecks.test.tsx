@@ -7,6 +7,7 @@ import userEvent from '@testing-library/user-event'
 import type { ExportGate, ExportGateItem, ExportGateItemId } from '@arzi/core/export'
 import { UI_CATALOGUE } from '@arzi/core/i18n'
 import type { PaperSize } from '@arzi/core/types'
+import { renderHindi } from '../../i18n/testing'
 import { DownloadAction, ExportChecks, ExportLayoutNote, PaperField } from './ExportChecks'
 
 const ALL_IDS: readonly ExportGateItemId[] = ['citations', 'sworn_basis', 'revision_missing', 'annexures',
@@ -102,6 +103,77 @@ describe('the checks of an export', () => {
     const blocked = rowOf('citations')
     expect(within(blocked).getByText('Blocked')).toBeInTheDocument()
     expect(screen.getByText(gateText('citations'))).toBeVisible()
+  })
+
+  it('puts icon, check name and status on one line, with the explanation below at full width and the name said once', () => {
+    renderChecks(gateOf([item('citations', 'block', ['List of dates, row 3'])]))
+    const row = rowOf('citations')
+    // The name of the check is said once in the row, never repeated beside the explanation.
+    expect(within(row).getAllByText(nameOf('citations'))).toHaveLength(1)
+    const name = within(row).getByText(nameOf('citations'))
+    const status = within(row).getByText('Blocked')
+    const head = name.parentElement as HTMLElement
+    expect(head.style.display).toBe('flex')
+    expect(head).toContainElement(status)
+    expect(head.querySelector('svg')).not.toBeNull()
+    const explanation = within(row).getByText(gateText('citations'))
+    // The explanation stands below the line, not inside it, in a block that takes the full width and wraps anywhere.
+    expect(head).not.toContainElement(explanation)
+    const body = explanation.parentElement as HTMLElement
+    expect(body.style.maxWidth).toBe('100%')
+    expect(body.style.minWidth).toBe('0px')
+  })
+})
+
+describe('the repair link of a blocked check', () => {
+  it('leads to the Authorities tab from a blocked citations check', async () => {
+    const onRepair = vi.fn()
+    render(<ExportChecks gate={gateOf([item('citations', 'block', ['List of dates, row 3'])])} gateText={gateText}
+      onRepair={onRepair} />)
+    const link = within(rowOf('citations')).getByRole('button', { name: 'Fix this in Authorities' })
+    // Link-styled and still a full 44 px target with its focus ring left to the browser styles.
+    expect(link.style.textDecoration).toBe('underline')
+    expect(link.style.minHeight).toBe('44px')
+    expect(link.style.border).toBe('0px')
+    await userEvent.click(link)
+    expect(onRepair).toHaveBeenCalledTimes(1)
+    expect(onRepair).toHaveBeenCalledWith('authorities')
+  })
+
+  it('leads to Entry from blocked case details and to Sections from a missing basis', async () => {
+    const onRepair = vi.fn()
+    render(<ExportChecks gate={gateOf([
+      item('details_missing', 'block', ['court']),
+      item('sworn_basis', 'block', ['Facts']),
+    ])} gateText={gateText} onRepair={onRepair} />)
+    await userEvent.click(within(rowOf('details_missing')).getByRole('button', { name: 'Fix this in Entry' }))
+    await userEvent.click(within(rowOf('sworn_basis')).getByRole('button', { name: 'Fix this in Sections' }))
+    expect(onRepair.mock.calls).toEqual([['entry'], ['sections']])
+  })
+
+  it('shows no repair link on a warning, a passed check or a block with no known screen', async () => {
+    render(<ExportChecks gate={gateOf([
+      item('details_missing', 'warn', ['court']),
+      item('annexures', 'pass'),
+      item('template_invalid', 'block'),
+    ])} gateText={gateText} onRepair={vi.fn()} />)
+    expect(within(rowOf('details_missing')).queryByRole('button')).not.toBeInTheDocument()
+    expect(within(rowOf('template_invalid')).queryByRole('button')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '1 check passed' }))
+    expect(within(rowOf('annexures')).queryByRole('button')).not.toBeInTheDocument()
+  })
+
+  it('shows no repair link when the screen passes no callback', () => {
+    renderChecks(gateOf([item('citations', 'block', ['List of dates, row 3'])]))
+    expect(within(rowOf('citations')).queryByRole('button')).not.toBeInTheDocument()
+  })
+
+  it('names the target tab in Hindi with no English left', () => {
+    const fixIn = UI_CATALOGUE['design_x.export.fix_in']?.hi ?? ''
+    const tab = UI_CATALOGUE['workspace.tab.authorities']?.hi ?? ''
+    renderHindi(<ExportChecks gate={gateOf([item('citations', 'block', ['List of dates, row 3'])])}
+      gateText={gateText} onRepair={vi.fn()} />)
+    expect(screen.getByRole('button', { name: fixIn.replace('{tab}', tab) })).toBeInTheDocument()
   })
 })
 

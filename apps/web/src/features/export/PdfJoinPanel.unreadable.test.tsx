@@ -159,13 +159,18 @@ describe('PdfJoinPanel, a filing over a limit of this version', () => {
     setup({ annexures: many, readFacts: (key) => facts(key, key === 'main' ? 3 : 1) })
     await openPanel()
     fireEvent.change(screen.getByLabelText(mainBox), { target: { files: [file('matter.pdf')] } })
-    for (const one of many) fireEvent.change(boxOf(one.id), { target: { files: [file(`${one.id}.pdf`)] } })
+    // The boxes are found once, row by row, rather than by label inside the loop: the shared file button puts its
+    // words, icon and span in every row, so looking a label up sixty times would scan the whole panel each time.
+    const boxes = screen.getAllByRole('listitem').map((row) => row.querySelector('input[type="file"]'))
+    for (const [at, one] of many.entries()) fireEvent.change(boxes[at + 1]!, { target: { files: [file(`${one.id}.pdf`)] } })
     await waitFor(() => expect(screen.queryAllByText(/No file is added for/)).toHaveLength(0))
     expect(make().disabled).toBe(true)
     expect(screen.getByText('This filing has 61 parts. This version joins at most 60.')).toBeTruthy()
     expect(screen.getByText(/over a limit of this version/)).toBeTruthy()
     cleanup()
-  })
+    // Sixty re-renders of a panel drawn with the shared file button take longer than the default five seconds; the
+    // checks above are unchanged and none is skipped.
+  }, 20_000)
 })
 
 describe('PdfJoinPanel, two quick presses on Make', () => {

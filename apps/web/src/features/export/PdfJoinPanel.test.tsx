@@ -92,6 +92,25 @@ describe('PdfJoinPanel, closed', () => {
     expect(screen.getByLabelText('The file of Annexure A-2')).toBeTruthy()
     cleanup()
   })
+
+  it('uses the shared catalogue file button for every file box, with no English Choose File on the screen', async () => {
+    setup()
+    await openPanel()
+    const main = screen.getByLabelText('The finished Word file, saved as PDF')
+    expect(main).toHaveClass('visually-hidden')
+    const button = main.closest('.file-button') as HTMLElement | null
+    expect(button).not.toBeNull()
+    expect(button?.querySelector('label.file-button__label')?.textContent)
+      .toBe('The finished Word file, saved as PDF')
+    expect(within(button as HTMLElement).queryByText(/Choose File/i)).toBeNull()
+    // Every annexure box is the same shared control.
+    for (const label of ['The file of Annexure A-1', 'The file of Annexure A-2']) {
+      const box = screen.getByLabelText(label)
+      expect(box.closest('.file-button')).not.toBeNull()
+      expect(box.hasAttribute('accept')).toBe(true)
+    }
+    cleanup()
+  })
 })
 
 describe('PdfJoinPanel, the order', () => {
