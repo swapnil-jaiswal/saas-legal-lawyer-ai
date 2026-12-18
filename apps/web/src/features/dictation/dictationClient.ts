@@ -12,6 +12,8 @@ export type DictationErrorKind =
   | 'not_allowed'
   | 'too_long'
   | 'piece_charged'
+  | 'body_unreadable'
+  | 'part_too_long'
   | 'failed'
   | 'offline';
 
@@ -113,6 +115,7 @@ const kindForFailure = (status: number, body: unknown): DictationErrorKind => {
   if (code === 'dictation_paused' || code === 'daily_limit') return 'paused';
   if (code === 'dictation_too_long') return 'too_long';
   if (code === 'dictation_piece_charged') return 'piece_charged';
+  if (status === 400 && code === 'bad_request') return 'part_too_long';
   if (code === 'not_configured') return 'not_configured';
   if (code === 'unauthenticated' || status === 401) return 'signed_out';
   if (code === 'not_allowed' || status === 403) return 'not_allowed';
@@ -193,7 +196,8 @@ export const createDictationClient = (deps: DictationClientDeps): DictationClien
 
     const parsed = await readJson(response);
     if (response.ok) {
-      if (!isAnswer(parsed)) return { ok: false, error: 'failed' };
+      // The relay answered 200: it may already have counted this part, but its text did not arrive.
+      if (!isAnswer(parsed)) return { ok: false, error: 'body_unreadable' };
       return { ok: true, text: parsed.text, secondsLeftToday: parsed.secondsLeftToday };
     }
     const secondsLeft = refusalSeconds(parsed);

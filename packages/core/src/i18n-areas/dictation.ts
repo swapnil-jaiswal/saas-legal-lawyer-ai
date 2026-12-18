@@ -90,4 +90,12 @@ export const dictationWords: UiCatalogue = {
     hi: 'इस हिस्से का शुल्क पहले ही लिया जा चुका है, पर इसका पाठ सुरक्षित नहीं रखा जा सका। इसे फिर से बोलकर लिखें।',
   },
   'dictation.failed.marker': { en: 'not transcribed', hi: 'पाठ नहीं बना' },
+  'dictation.error.body_unreadable': {
+    en: 'Text did not arrive; this part may have used its seconds. Try again uses more.',
+    hi: 'पाठ नहीं पहुँचा; इस हिस्से के सेकंड शायद गिने जा चुके हैं। फिर कोशिश करने पर और सेकंड लगेंगे।',
+  },
+  'dictation.error.part_too_long': {
+    en: 'This part was too long to send. Dictate it again.',
+    hi: 'यह हिस्सा भेजने के लिए बहुत लंबा था। इसे फिर से बोलकर लिखें।',
+  },
 }

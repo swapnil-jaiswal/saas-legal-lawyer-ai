@@ -3,7 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { UiLangProvider } from '../../i18n/language'
 import { RecorderStartError } from './recorder'
 import type { DictationRecorder, RecorderOptions } from './recorder'
-import { DICTATION_LANGUAGE_KEY, DICTATION_NOTICE_KEY, DictateButton } from './DictateButton'
+import { DICTATION_LANGUAGE_KEY, DICTATION_NOTICE_KEY, DictateButton, stripFailedMarkers } from './DictateButton'
+
+const marker = (id: number, label = 'not transcribed'): string => `\uE000${label} #${id}\uE001`
 
 const host = vi.hoisted(() => ({
   options: null as RecorderOptions | null,
@@ -445,13 +447,13 @@ describe('DictateButton', () => {
     await screen.findByDisplayValue('good part')
     await emitPiece()
     expect(await screen.findByText('One part could not be transcribed')).toBeInTheDocument()
-    expect(screen.getByLabelText('Text to check')).toHaveValue('good part [not transcribed #2]')
+    expect(screen.getByLabelText('Text to check')).toHaveValue(`good part ${marker(2)}`)
     await emitPiece()
-    await screen.findByDisplayValue('good part [not transcribed #2] last part')
+    await screen.findByDisplayValue(`good part ${marker(2)} last part`)
     await stopRecording()
 
     fireEvent.change(screen.getByLabelText('Text to check'), {
-      target: { value: 'good part CHECKED [not transcribed #2] last part' },
+      target: { value: `good part CHECKED ${marker(2)} last part` },
     })
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
@@ -485,11 +487,11 @@ describe('DictateButton', () => {
     await emitPiece()
     expect(await screen.findByText('One part could not be transcribed')).toBeInTheDocument()
     await emitPiece()
-    await screen.findByDisplayValue('good part [not transcribed #2] last part')
+    await screen.findByDisplayValue(`good part ${marker(2)} last part`)
     await stopRecording()
 
     fireEvent.change(screen.getByLabelText('Text to check'), {
-      target: { value: 'NOTE good part [not transcribed #2] last part' },
+      target: { value: `NOTE good part ${marker(2)} last part` },
     })
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
@@ -511,14 +513,14 @@ describe('DictateButton', () => {
     await emitPiece()
     await waitFor(() => expect(screen.getAllByText('One part could not be transcribed')).toHaveLength(2))
     await stopRecording()
-    expect(screen.getByLabelText('Text to check')).toHaveValue('[not transcribed #1] [not transcribed #2]')
+    expect(screen.getByLabelText('Text to check')).toHaveValue(`${marker(1)} ${marker(2)}`)
 
     await act(async () => {
       fireEvent.click(screen.getAllByRole('button', { name: 'Leave it out' })[0] as HTMLElement)
       await flush()
     })
     expect(screen.getAllByText('One part could not be transcribed')).toHaveLength(1)
-    expect(screen.getByLabelText('Text to check')).toHaveValue('[not transcribed #2]')
+    expect(screen.getByLabelText('Text to check')).toHaveValue(marker(2))
   })
 
   it('stops the recording when dictation is turned off under the mounted button and keeps the text to check', async () => {
@@ -835,20 +837,20 @@ describe('DictateButton', () => {
     render(<DictateButton {...makeProps(fetchImpl)} />)
     await startRecording()
     await emitPiece()
-    await waitFor(() => expect(screen.getByLabelText('Text to check')).toHaveValue('[not transcribed #1]'))
+    await waitFor(() => expect(screen.getByLabelText('Text to check')).toHaveValue(marker(1)))
     await emitPiece()
     await waitFor(() =>
-      expect(screen.getByLabelText('Text to check')).toHaveValue('[not transcribed #1] [not transcribed #2]'),
+      expect(screen.getByLabelText('Text to check')).toHaveValue(`${marker(1)} ${marker(2)}`),
     )
     await stopRecording()
     // The advocate deletes the first marker by hand.
-    fireEvent.change(screen.getByLabelText('Text to check'), { target: { value: '[not transcribed #2]' } })
+    fireEvent.change(screen.getByLabelText('Text to check'), { target: { value: marker(2) } })
     await act(async () => {
       fireEvent.click(screen.getAllByRole('button', { name: 'Try again' })[0] as HTMLElement)
       await flush()
     })
     await waitFor(() =>
-      expect(screen.getByLabelText('Text to check')).toHaveValue('[not transcribed #2] first fixed'),
+      expect(screen.getByLabelText('Text to check')).toHaveValue(`${marker(2)} first fixed`),
     )
     expect(screen.getAllByText('One part could not be transcribed')).toHaveLength(1)
   })
@@ -860,10 +862,10 @@ describe('DictateButton', () => {
     render(<DictateButton {...props} />)
     await startRecording()
     await emitPiece()
-    await waitFor(() => expect(screen.getByLabelText('Text to check')).toHaveValue('[not transcribed #1]'))
+    await waitFor(() => expect(screen.getByLabelText('Text to check')).toHaveValue(marker(1)))
     await stopRecording()
     fireEvent.change(screen.getByLabelText('Text to check'), {
-      target: { value: 'first line\nsecond [not transcribed #1] part\nthird  spaced' },
+      target: { value: `first line\nsecond ${marker(1)} part\nthird  spaced` },
     })
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Insert' }))
@@ -885,7 +887,7 @@ describe('DictateButton', () => {
       await flush()
     })
     await emitPiece()
-    await waitFor(() => expect(screen.getByLabelText('जाँचने के लिए पाठ')).toHaveValue('[पाठ नहीं बना #1]'))
+    await waitFor(() => expect(screen.getByLabelText('जाँचने के लिए पाठ')).toHaveValue(marker(1, 'पाठ नहीं बना')))
   })
 
   it('reaches onPendingChange with every change of the preview text, including each new transcript', async () => {
@@ -928,6 +930,38 @@ describe('DictateButton', () => {
       await flush()
     })
     expect(onPendingChange).toHaveBeenLastCalledWith(true, 'late text')
+  })
+
+  it('hands each late part on by itself, never the whole joined transcript', async () => {
+    window.localStorage.setItem(DICTATION_NOTICE_KEY, 'seen')
+    const resolvers: ((value: unknown) => void)[] = []
+    const fetchImpl = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          resolvers.push(resolve)
+        }),
+    )
+    const onPendingChange = vi.fn()
+    const view = render(<DictateButton {...makeProps(fetchImpl)} onPendingChange={onPendingChange} />)
+    await startRecording()
+    await act(async () => {
+      host.options?.onPiece({ bytes: new Uint8Array([1, 2, 3, 4]), mime: 'audio/webm;codecs=opus', durationMs: 5_000 })
+      host.options?.onPiece({ bytes: new Uint8Array([5, 6, 7, 8]), mime: 'audio/webm;codecs=opus', durationMs: 5_000 })
+      await flush()
+    })
+    view.unmount()
+    await act(async () => {
+      resolvers[0]?.(okAnswer('late one', 280))
+      await flush()
+    })
+    expect(onPendingChange).toHaveBeenLastCalledWith(true, 'late one')
+    await act(async () => {
+      resolvers[1]?.(okAnswer('late two', 270))
+      await flush()
+    })
+    expect(onPendingChange).toHaveBeenLastCalledWith(true, 'late two')
+    expect(onPendingChange).not.toHaveBeenCalledWith(true, 'late one late two')
+    expect(onPendingChange).toHaveBeenCalledTimes(2)
   })
 
   it('hands an empty late reply on as not pending with no text', async () => {
@@ -1019,7 +1053,7 @@ describe('DictateButton', () => {
     await waitFor(() => expect(screen.getAllByText('One part could not be transcribed')).toHaveLength(2))
     expect(screen.getAllByRole('button', { name: 'Try again' })).toHaveLength(2)
     expect(screen.getAllByRole('button', { name: 'Leave it out' })).toHaveLength(2)
-    expect(screen.getByLabelText('Text to check')).toHaveValue('[not transcribed #1] [not transcribed #2]')
+    expect(screen.getByLabelText('Text to check')).toHaveValue(`${marker(1)} ${marker(2)}`)
     expect(fetchImpl).toHaveBeenCalledTimes(1)
   })
 
@@ -1033,5 +1067,62 @@ describe('DictateButton', () => {
     expect(screen.getByRole('button', { name: 'बोलकर लिखें' })).toBeInTheDocument()
     expect(screen.getByRole('radio', { name: 'हिंदी (बीटा)' })).toBeInTheDocument()
     expect(screen.getByRole('radio', { name: 'मिली-जुली' })).toBeInTheDocument()
+  })
+
+  it('strips only private-use failed markers, never the advocate\'s own bracketed text', () => {
+    expect(stripFailedMarkers(`a ${marker(3)} b`)).toBe('a b')
+    expect(stripFailedMarkers('a [Exhibit #4] b')).toBe('a [Exhibit #4] b')
+    expect(stripFailedMarkers(`[Exhibit #4] ${marker(2, 'पाठ नहीं बना')} seen`)).toBe('[Exhibit #4] seen')
+    expect(stripFailedMarkers('😀 [Exhibit #4]')).toBe('😀 [Exhibit #4]')
+    expect(stripFailedMarkers('first line\nsecond [Exhibit #4]\nthird')).toBe('first line\nsecond [Exhibit #4]\nthird')
+  })
+
+  it('keeps the advocate\'s bracketed text on Insert while removing a failed marker', async () => {
+    window.localStorage.setItem(DICTATION_NOTICE_KEY, 'seen')
+    const fetchImpl = vi.fn(async () => refusal(500, 'internal'))
+    const props = makeProps(fetchImpl)
+    render(<DictateButton {...props} />)
+    await startRecording()
+    await emitPiece()
+    await waitFor(() => expect(screen.getByLabelText('Text to check')).toHaveValue(marker(1)))
+    await stopRecording()
+    fireEvent.change(screen.getByLabelText('Text to check'), {
+      target: { value: `See [Exhibit #4] ${marker(1)} now` },
+    })
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Insert' }))
+      await flush()
+    })
+    expect(props.onInsert).toHaveBeenCalledWith('See [Exhibit #4] now')
+  })
+
+  it('says a 200 with an unreadable body may have used its seconds and keeps Try again', async () => {
+    window.localStorage.setItem(DICTATION_NOTICE_KEY, 'seen')
+    const fetchImpl = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      text: async () => '{"text":"cut',
+    }))
+    render(<DictateButton {...makeProps(fetchImpl)} />)
+    await startRecording()
+    await emitPiece()
+    expect(
+      await screen.findByText('Text did not arrive; this part may have used its seconds. Try again uses more.'),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Leave it out' })).toBeInTheDocument()
+    expect(screen.queryByText('One part could not be transcribed')).not.toBeInTheDocument()
+  })
+
+  it('says a part refused as too long cannot be tried again', async () => {
+    window.localStorage.setItem(DICTATION_NOTICE_KEY, 'seen')
+    const fetchImpl = vi.fn(async () => refusal(400, 'bad_request'))
+    render(<DictateButton {...makeProps(fetchImpl)} />)
+    await startRecording()
+    await emitPiece()
+    expect(await screen.findByText('This part was too long to send. Dictate it again.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Leave it out' })).toBeInTheDocument()
   })
 })
