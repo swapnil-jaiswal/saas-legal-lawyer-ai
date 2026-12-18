@@ -37,12 +37,13 @@ const fieldLabel: CSSProperties = { fontWeight: 600 };
 
 const contains = (ids: readonly string[], id: string): boolean => ids.includes(id);
 
-const DictatedTextarea = ({ id, rows, value, onChange, label, below, row }: {
+const DictatedTextarea = ({ id, rows, value, onChange, label, boxKey, below, row }: {
   id: string;
   rows: number;
   value: string;
   onChange(next: string): void;
   label: string;
+  boxKey: string;
   /** What the box shows just under the text, before the action row: the quote and the contradiction marks. */
   below?: ReactNode;
   /** The row the Dictate button joins as its first control, before Confirm and Delete. */
@@ -60,7 +61,7 @@ const DictatedTextarea = ({ id, rows, value, onChange, label, below, row }: {
         onChange={(event) => onChange(event.target.value)}
       />
       {below}
-      {row(<BoxDictation boxRef={ref} value={value} onChange={onChange} placement="bar" label={label} />)}
+      {row(<BoxDictation boxRef={ref} value={value} onChange={onChange} boxKey={boxKey} placement="bar" label={label} />)}
     </>
   );
 };
@@ -124,6 +125,7 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
                 <label style={fieldLabel} htmlFor={textId}>{t('facts.fact_label')}</label>
                 <DictatedTextarea id={textId} rows={3} value={fact.text}
                   label={`${t('facts.fact_label')} ${index + 1}`}
+                  boxKey={`fact:${fact.id}:text`}
                   below={(
                     <>
                       {fact.quote === null ? null : <blockquote style={quote}>{fact.quote}</blockquote>}
@@ -204,6 +206,7 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
                 <label style={fieldLabel} htmlFor={eventId}>{t('facts.event_label')}</label>
                 <DictatedTextarea id={eventId} rows={2} value={entry.event}
                   label={`${t('facts.event_label')} ${index + 1}`}
+                  boxKey={`event:${entry.id}:event`}
                   below={(
                     <>
                       {entry.quote === null ? null : <blockquote style={quote}>{entry.quote}</blockquote>}

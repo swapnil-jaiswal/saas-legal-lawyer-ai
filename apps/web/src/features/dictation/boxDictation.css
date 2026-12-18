@@ -12,6 +12,11 @@
   color: var(--danger);
 }
 
+.box-dictation__reason {
+  margin: 0;
+  color: var(--ink-soft);
+}
+
 /* In the box's own action row: no top margin, and the row's own gap spaces it. */
 .box-dictation--bar {
   margin-top: 0;

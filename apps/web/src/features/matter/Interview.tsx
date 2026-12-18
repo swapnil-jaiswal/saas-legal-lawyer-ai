@@ -71,10 +71,11 @@ const progressStyle: CSSProperties = { margin: '0 0 8px', fontSize: 13 };
 
 const now = (): string => new Date().toISOString();
 
-const TopicField = ({ title, boxId, checkId, stored, onAnswer }: {
+const TopicField = ({ title, boxId, checkId, boxKey, stored, onAnswer }: {
   title: string;
   boxId: string;
   checkId: string;
+  boxKey: string;
   stored: InterviewAnswer | undefined;
   onAnswer(patch: Partial<Pick<InterviewAnswer, 'answer' | 'notApplicable'>>): void;
 }) => {
@@ -95,7 +96,7 @@ const TopicField = ({ title, boxId, checkId, stored, onAnswer }: {
         onChange={(event: ChangeEvent<HTMLTextAreaElement>) => onAnswer({ answer: event.target.value })}
       />
       <BoxDictation boxRef={boxRef} value={stored?.answer ?? ''} onChange={(next) => onAnswer({ answer: next })}
-        label={title} />
+        boxKey={boxKey} label={title} />
       <div style={checkRowStyle}>
         <input
           id={checkId}
@@ -146,6 +147,7 @@ export const Interview = ({ answers, mode, onModeChange, onAnswer, stay, onStayC
         title={title}
         boxId={boxId}
         checkId={checkId}
+        boxKey={`interview:${topic.topic}:answer`}
         stored={stored}
         onAnswer={(patch) => reportAnswer(topic.topic, patch)}
       />
@@ -225,6 +227,7 @@ export const Interview = ({ answers, mode, onModeChange, onAnswer, stay, onStayC
           />
           <BoxDictation boxRef={reliefRef} value={stay.interimRelief}
             onChange={(next) => onStayChange({ sought: stay.sought, interimRelief: next })}
+            boxKey="interview:stay:interim_relief"
             label={t('interview.interim_relief')} />
         </div>
       </fieldset>

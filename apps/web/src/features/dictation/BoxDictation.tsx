@@ -11,10 +11,10 @@
 //    is refused: both texts stay and the message says how many characters to remove.
 // 5. If the box has closed meanwhile, Insert is held back so the preview stays and nothing is lost.
 // 6. One language, one notice state and one allowance live in the provider; pending previews of a box that goes
-//    away (or of dictation switched off) are kept there, keyed by account, draft and box label, and shown again
-//    when the box returns or in a small card at the top of the workspace.
-// 7. When the owner's row leaves the screen (IntersectionObserver, visibilitychange, pagehide) the provider sends
-//    its stopSignal and the preview is kept.
+//    away (or of dictation switched off) are kept there, keyed by account, draft and the field's stable boxKey,
+//    and shown again when the box returns or in a small card at the top of the workspace.
+// 7. When the owner's control strip leaves the visible viewport (IntersectionObserver, visibilitychange, pagehide), the
+//    provider sends its stopSignal and the preview is kept.
 import {
   createContext,
   useCallback,
@@ -32,7 +32,7 @@ import type { DictationLanguage, DictationStatus } from '@arzi/core/apiDictation
 import type { UiLang } from '@arzi/core/signaturesNext'
 import { safeStorage } from '../../auth/safeStorage'
 import { useT, useUiLang } from '../../i18n/language'
-import { DictateButton } from './DictateButton'
+import { DictateButton, FAILED_PART_MARKER } from './DictateButton'
 import './boxDictation.css'
 
 /** Kept in step with DictateButton's own keys: one notice state and one language for the whole workspace. */
@@ -47,22 +47,22 @@ export interface KeptText {
 
 interface BoxWords {
   languageLabel: string
-  languages: Record<DictationLanguage, string>
   keptTitle: string
   keptLabel: string
   copy: string
   copied: string
+  insertUnavailable: string
   tooLong(n: number): string
 }
 
 const BOX_WORDS: Record<UiLang, BoxWords> = {
   en: {
     languageLabel: 'Dictation language',
-    languages: { en: 'English', hi: 'Hindi', mix: 'Mixed' },
     keptTitle: 'Dictated text not yet inserted',
     keptLabel: 'Dictated text',
     copy: 'Copy',
     copied: 'Copied',
+    insertUnavailable: 'This box is unavailable right now, so dictated text cannot be inserted.',
     tooLong: (n) =>
       `This text is ${n} ${n === 1 ? 'character' : 'characters'} too long for this box. Remove ${n} ${
         n === 1 ? 'character' : 'characters'
@@ -70,11 +70,11 @@ const BOX_WORDS: Record<UiLang, BoxWords> = {
   },
   hi: {
     languageLabel: 'बोलकर लिखने की भाषा',
-    languages: { en: 'अंग्रेज़ी', hi: 'हिंदी', mix: 'मिली-जुली' },
     keptTitle: 'बोलकर लिखा पाठ अभी जोड़ा नहीं गया',
     keptLabel: 'बोलकर लिखा पाठ',
     copy: 'कॉपी करें',
     copied: 'कॉपी हो गया',
+    insertUnavailable: 'यह बॉक्स अभी उपलब्ध नहीं है, इसलिए बोलकर लिखा पाठ जोड़ा नहीं जा सकता।',
     tooLong: (n) => `यह पाठ इस बॉक्स के लिए ${n} अक्षर लंबा है। जोड़ने के लिए ${n} अक्षर हटाएँ।`,
   },
 }
@@ -415,6 +415,7 @@ const KeptCard: FC<{
 export const DictationLanguageSelect: FC = () => {
   const ctx = useContext(Ctx)
   const uiLang = useUiLang()
+  const t = useT()
   if (ctx === null) return null
   const { value, coordinator } = ctx
   if (!value.status.enabled) return null
@@ -433,7 +434,7 @@ export const DictationLanguageSelect: FC = () => {
       >
         {DICTATION_LANGUAGES.map((option) => (
           <option key={option} value={option}>
-            {words.languages[option]}
+            {t(`dictation.language.${option}`)}
           </option>
         ))}
       </select>
@@ -472,16 +473,24 @@ export const insertDictatedText = (
   return { value: before + insert + after, caret: before.length + insert.length }
 }
 
+/** Removes the markers of failed parts the same way the live preview's Insert does. */
+const textToInsert = (text: string): string => {
+  if (!text.includes(FAILED_PART_MARKER)) return text
+  return text.split(FAILED_PART_MARKER).join(' ').replace(/\s+/g, ' ').trim()
+}
+
 type BoxElement = HTMLTextAreaElement | HTMLInputElement
 
 export interface BoxDictationProps {
   boxRef: RefObject<BoxElement | null>
   value: string
   onChange(next: string): void
+  /** Stable id of this field (kind plus section / paragraph / row / question / diary entry id); never the label. */
+  boxKey: string
   disabled?: boolean
   /** "under" (default) sits under the box; "bar" joins the box's own action row. */
   placement?: 'under' | 'bar'
-  /** Names the box for the button and its preview, e.g. "Fact 3". */
+  /** Names the box for the button and its preview, e.g. "Fact 3". Display only. */
   label?: string
   /** The longest value the box accepts; an insert past it is refused with both texts kept. */
   maxLength?: number
@@ -517,6 +526,7 @@ export const BoxDictation: FC<BoxDictationProps> = ({
   boxRef,
   value,
   onChange,
+  boxKey,
   disabled = false,
   placement = 'under',
   label,
@@ -539,6 +549,8 @@ export const BoxDictation: FC<BoxDictationProps> = ({
   labelRef.current = label
   const [blocked, setBlocked] = useState(false)
   const [tooLong, setTooLong] = useState<number | null>(null)
+  const [liveInsertBlocked, setLiveInsertBlocked] = useState(false)
+  const reasonId = `${id}-insert-reason`
 
   const coordinator = ctx?.coordinator ?? null
   const direct = ctx === null ? null : ctx.value
@@ -546,7 +558,8 @@ export const BoxDictation: FC<BoxDictationProps> = ({
   const enabled = direct !== null && direct.status.enabled
   enabledRef.current = enabled
   const boxLabel = label ?? ''
-  const myKey = direct === null ? '' : `${direct.accountKey}\u0000${direct.draftKey}\u0000${boxLabel}`
+  const keyPart = boxKey === '' ? id : boxKey
+  const myKey = direct === null ? '' : `${direct.accountKey}\u0000${direct.draftKey}\u0000${keyPart}`
   const keyRef = useRef(myKey)
   keyRef.current = myKey
 
@@ -592,21 +605,68 @@ export const BoxDictation: FC<BoxDictationProps> = ({
     leavingRef.current = false
   }, [enabled, myKey])
 
-  // The owner's box leaving the screen stops its recording at once; the preview stays.
+  // The owner's control strip leaving the visible viewport (minus the phone's sticky footer) stops its recording at once;
+  // the preview stays.
   useEffect(() => {
     if (coordinator === null || direct === null || !enabled) return undefined
     const row = rowRef.current
     if (row === null || typeof IntersectionObserver === 'undefined') return undefined
-    const observer = new IntersectionObserver((entries) => {
-      for (const entry of entries) {
-        if (!entry.isIntersecting && coordinator.owner() === id) coordinator.stopOwner()
-      }
-    })
-    observer.observe(row)
+    const strip = row.querySelector<HTMLElement>('.dictate__button') ?? row.querySelector<HTMLElement>('.dictate__row') ?? row
+    // layout.css gives the phone's sticky footer bottom bar a 5rem (80px) scroll-padding; keep the strip above it.
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting && coordinator.owner() === id) coordinator.stopOwner()
+        }
+      },
+      { rootMargin: '0px 0px -80px 0px' },
+    )
+    observer.observe(strip)
     return () => {
       observer.disconnect()
     }
   }, [coordinator, direct, enabled, id])
+
+  // A disabled box cannot take dictation text: the live preview's Insert is shown disabled with a reason, and its
+  // Discard stays usable. The preview lives inside DictateButton, so its Insert button is kept in step here.
+  useEffect(() => {
+    if (!disabled || coordinator === null || direct === null) {
+      setLiveInsertBlocked(false)
+      return undefined
+    }
+    const row = rowRef.current
+    if (row === null) return undefined
+    const touched = new Map<HTMLButtonElement, { disabled: boolean; describedBy: string | null }>()
+    const sync = (): void => {
+      const actions = row.querySelector<HTMLElement>(
+        '.dictate-preview:not(.box-dictation__kept) .dictate-preview__actions',
+      )
+      const insert = actions?.querySelector<HTMLButtonElement>('button') ?? null
+      setLiveInsertBlocked(insert !== null)
+      if (insert === null) return
+      if (!touched.has(insert)) {
+        touched.set(insert, { disabled: insert.disabled, describedBy: insert.getAttribute('aria-describedby') })
+      }
+      if (!insert.disabled) insert.disabled = true
+      if (insert.getAttribute('aria-describedby') !== reasonId) insert.setAttribute('aria-describedby', reasonId)
+    }
+    sync()
+    const observer = typeof MutationObserver === 'undefined' ? null : new MutationObserver(sync)
+    observer?.observe(row, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['disabled', 'aria-describedby'],
+    })
+    return () => {
+      observer?.disconnect()
+      for (const [button, prev] of touched) {
+        button.disabled = prev.disabled
+        if (prev.describedBy === null) button.removeAttribute('aria-describedby')
+        else button.setAttribute('aria-describedby', prev.describedBy)
+      }
+    }
+  }, [disabled, coordinator, direct, reasonId])
 
   // The cursor follows typing in the box while a dictation is waiting to be inserted.
   useEffect(() => {
@@ -675,8 +735,10 @@ export const BoxDictation: FC<BoxDictationProps> = ({
     if (button.closest('.box-dictation__kept') !== null) return
     const preview = button.closest('.dictate-preview')
     if (preview !== null) {
-      // The box has closed (or is busy): hold Insert where it is, so nothing is lost.
-      if (button.closest('.dictate-preview__actions') !== null && (disabled || boxRef.current === null)) {
+      const actions = button.closest('.dictate-preview__actions')
+      const isInsert = actions !== null && actions.querySelector('button') === button
+      // The box has closed (or is busy): hold Insert where it is, so nothing is lost. Discard stays usable.
+      if (isInsert && (disabled || boxRef.current === null)) {
         event.preventDefault()
         event.stopPropagation()
       }
@@ -761,6 +823,8 @@ export const BoxDictation: FC<BoxDictationProps> = ({
     const el = boxRef.current
     // The box has closed meanwhile: hold Insert back so the kept preview stays and nothing is lost.
     if (el === null) return
+    const text = textToInsert(keptEntry.text)
+    if (text.trim() === '') return
     const current = value
     const stored = keptEntry.cursor
     let cur = stored
@@ -772,7 +836,7 @@ export const BoxDictation: FC<BoxDictationProps> = ({
         end: Math.max(0, Math.min(end, current.length)),
       }
     }
-    if (insertNow(current, cur, keptEntry.text)) {
+    if (insertNow(current, cur, text)) {
       if (coordinator !== null) {
         coordinator.clearLiveText(keyRef.current)
         coordinator.removeKept(keyRef.current)
@@ -792,6 +856,7 @@ export const BoxDictation: FC<BoxDictationProps> = ({
 
   const rowClass =
     placement === 'bar' ? 'box-dictation box-dictation--bar' : 'box-dictation'
+  const keptText = keptEntry === undefined ? '' : textToInsert(keptEntry.text)
 
   if (keptEntry !== undefined) {
     return (
@@ -831,7 +896,8 @@ export const BoxDictation: FC<BoxDictationProps> = ({
               type="button"
               className="btn-primary"
               onClick={handleKeptInsert}
-              disabled={disabled || keptEntry.text.trim() === ''}
+              disabled={disabled || keptText.trim() === ''}
+              aria-describedby={disabled ? reasonId : undefined}
             >
               {t('dictation.preview.insert')}
             </button>
@@ -839,6 +905,11 @@ export const BoxDictation: FC<BoxDictationProps> = ({
               {t('dictation.preview.discard')}
             </button>
           </div>
+          {disabled ? (
+            <p id={reasonId} className="box-dictation__reason" role="status">
+              {words.insertUnavailable}
+            </p>
+          ) : null}
         </section>
       </div>
     )
@@ -887,7 +958,15 @@ export const BoxDictation: FC<BoxDictationProps> = ({
         secondsLeft={direct.secondsLeft}
         onSecondsLeft={direct.reportSecondsLeft}
         label={label}
-        canStart={() => enabled && !disabled && coordinator.canStart(id)}
+        canStart={() => {
+          if (!enabled || disabled) return false
+          if (direct.secondsLeft <= 0) {
+            // A start refused at 0 seconds never becomes active; never keep the one recording slot for it.
+            if (coordinator.owner() === id) coordinator.recordingChanged(id, false)
+            return coordinator.owner() === null
+          }
+          return coordinator.canStart(id)
+        }}
         onRecordingChange={(recording) => {
           coordinator.recordingChanged(id, recording)
         }}
@@ -899,6 +978,11 @@ export const BoxDictation: FC<BoxDictationProps> = ({
         fetchImpl={direct.fetchImpl}
         {...{ accountKey: direct.accountKey }}
       />
+      {disabled && liveInsertBlocked ? (
+        <p id={reasonId} className="box-dictation__reason" role="status">
+          {words.insertUnavailable}
+        </p>
+      ) : null}
       {blocked ? (
         <p role="alert" className="box-dictation__notice">
           {t('dictation_box.busy')}

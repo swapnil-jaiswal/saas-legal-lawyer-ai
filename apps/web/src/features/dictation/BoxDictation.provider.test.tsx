@@ -12,6 +12,8 @@ import { BoxDictation, BoxDictationProvider, DictationLanguageSelect, insertDict
 const fake = vi.hoisted(() => ({
   nextText: 'received words',
   observer: null as ((entries: { isIntersecting: boolean }[]) => void) | null,
+  observed: null as Element | null,
+  observerOptions: null as IntersectionObserverInit | null,
 }))
 
 vi.mock('./DictateButton', async () => {
@@ -59,6 +61,7 @@ vi.mock('./DictateButton', async () => {
     if (!props.status.enabled) return null
     const start = (): void => {
       if (props.canStart !== undefined && !props.canStart()) return
+      if ((props.secondsLeft ?? 0) <= 0) return
       props.onRecordingChange?.(true)
       setRecording(true)
     }
@@ -139,7 +142,7 @@ vi.mock('./DictateButton', async () => {
           ),
     )
   }
-  return { DictateButton: Fake }
+  return { DictateButton: Fake, FAILED_PART_MARKER: '[not transcribed]' }
 })
 
 const ENABLED = { enabled: true, secondsLeftToday: 300 }
@@ -171,8 +174,9 @@ const mount = (
     </UiLangProvider>,
   )
 
-const Box = ({ label, initial = 'Hello world', disabled = false, maxLength, placement }: {
+const Box = ({ label, boxKey, initial = 'Hello world', disabled = false, maxLength, placement }: {
   label?: string
+  boxKey?: string
   initial?: string
   disabled?: boolean
   maxLength?: number
@@ -187,6 +191,7 @@ const Box = ({ label, initial = 'Hello world', disabled = false, maxLength, plac
         boxRef={ref}
         value={value}
         onChange={setValue}
+        boxKey={boxKey ?? label ?? 'plain'}
         label={label}
         disabled={disabled}
         maxLength={maxLength}
@@ -217,6 +222,8 @@ const receive = (box: HTMLTextAreaElement, text?: string): void => {
 beforeEach(() => {
   fake.nextText = 'received words'
   fake.observer = null
+  fake.observed = null
+  fake.observerOptions = null
   window.localStorage.clear()
   window.localStorage.setItem('arzi.dictation.notice', 'seen')
 })
@@ -236,7 +243,7 @@ describe('DictationLanguageSelect and shared state', () => {
       </>,
     )
     const select = screen.getByLabelText('Dictation language') as HTMLSelectElement
-    expect(Array.from(select.options).map((option) => option.textContent)).toEqual(['English', 'Hindi', 'Mixed'])
+    expect(Array.from(select.options).map((option) => option.textContent)).toEqual(['English', 'Hindi (beta)', 'Mixed'])
     expect(select.value).toBe('en')
     fireEvent.change(select, { target: { value: 'hi' } })
     expect(window.localStorage.getItem('arzi.dictation.language')).toBe('hi')
@@ -258,7 +265,7 @@ describe('DictationLanguageSelect and shared state', () => {
 
     mount(<DictationLanguageSelect />, { lang: 'hi' })
     const select = screen.getByLabelText('बोलकर लिखने की भाषा') as HTMLSelectElement
-    expect(Array.from(select.options).map((option) => option.textContent)).toEqual(['अंग्रेज़ी', 'हिंदी', 'मिली-जुली'])
+    expect(Array.from(select.options).map((option) => option.textContent)).toEqual(['अंग्रेज़ी', 'हिंदी (बीटा)', 'मिली-जुली'])
   })
 
   it('shares one first-use notice: Continue in one box is remembered and the other box is not asked again', () => {
@@ -375,6 +382,62 @@ describe('one recording owner', () => {
     expect(within(rowOf(one)).queryByText('Recording', { selector: 'p' })).toBeNull()
     expect((within(rowOf(one)).getByLabelText('Text to check') as HTMLTextAreaElement).value).toBe('kept words')
   })
+
+  it('shows Insert disabled with a reason in a live preview on a disabled box, with Discard still usable', () => {
+    const Wrapper = () => {
+      const [disabled, setDisabled] = useState(false)
+      return (
+        <>
+          <button type="button" onClick={() => setDisabled(true)}>
+            Disable box
+          </button>
+          <Box label="One" disabled={disabled} />
+        </>
+      )
+    }
+    mount(<Wrapper />)
+    const one = startIn('One')
+    receive(one, 'kept words')
+    fireEvent.click(screen.getByRole('button', { name: 'Disable box' }))
+    fireEvent.click(within(rowOf(one)).getByRole('button', { name: 'Stop' }))
+    const row = rowOf(one)
+    const insert = within(row).getByRole('button', { name: 'Insert' }) as HTMLButtonElement
+    expect(insert.disabled).toBe(true)
+    expect(within(row).getByRole('status')).toHaveTextContent('This box is unavailable right now')
+    const discard = within(row).getByRole('button', { name: 'Discard' }) as HTMLButtonElement
+    expect(discard.disabled).toBe(false)
+    fireEvent.click(discard)
+    expect(within(row).queryByLabelText('Text to check')).toBeNull()
+  })
+
+  it('gives the owner slot back when a start is refused at zero seconds', () => {
+    const tree = (status: { enabled: boolean; secondsLeftToday: number }) => (
+      <UiLangProvider value="en">
+        <BoxDictationProvider
+          status={status}
+          language="en"
+          getIdToken={getIdToken}
+          relayBaseUrl={PROVIDER.relayBaseUrl}
+          accountKey={PROVIDER.accountKey}
+          draftKey={PROVIDER.draftKey}
+        >
+          <Box label="One" />
+          <Box label="Two" />
+        </BoxDictationProvider>
+      </UiLangProvider>
+    )
+    const view = mount(<Box label="One" />)
+    view.unmount()
+    const started = render(tree({ enabled: true, secondsLeftToday: 0 }))
+    const one = screen.getByLabelText('box-One') as HTMLTextAreaElement
+    fireEvent.click(within(rowOf(one)).getByRole('button', { name: 'Dictate: One' }))
+    expect(within(rowOf(one)).queryByText('Recording', { selector: 'p' })).toBeNull()
+    started.rerender(tree({ enabled: true, secondsLeftToday: 60 }))
+    const two = screen.getByLabelText('box-Two') as HTMLTextAreaElement
+    fireEvent.click(within(rowOf(two)).getByRole('button', { name: 'Dictate: Two' }))
+    expect(within(rowOf(two)).getByText('Recording', { selector: 'p' })).toBeTruthy()
+    expect(within(rowOf(two)).queryByRole('alert')).toBeNull()
+  })
 })
 
 describe('pending preview kept by the provider', () => {
@@ -423,7 +486,7 @@ describe('pending preview kept by the provider', () => {
           {shown ? (
             <textarea aria-label="box-Fact 1" ref={ref} value={value} onChange={(event) => setValue(event.target.value)} />
           ) : null}
-          {shown ? <BoxDictation boxRef={ref} value={value} onChange={setValue} label="Fact 1" /> : null}
+          {shown ? <BoxDictation boxRef={ref} value={value} onChange={setValue} boxKey="fact-1" label="Fact 1" /> : null}
           <output data-testid="value-Fact 1">{value}</output>
         </>
       )
@@ -488,14 +551,122 @@ describe('pending preview kept by the provider', () => {
     )
     expect(screen.queryByRole('region', { name: 'Dictated text not yet inserted' })).toBeNull()
   })
+
+  it('keys kept previews by boxKey so a deleted row is neither inherited by a same-label sibling nor insertable there', () => {
+    const writeText = vi.fn(async () => undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    const Harness = () => {
+      const [shown, setShown] = useState(true)
+      const [first, setFirst] = useState('Alpha')
+      const [second, setSecond] = useState('Beta')
+      const firstRef = useRef<HTMLTextAreaElement | null>(null)
+      const secondRef = useRef<HTMLTextAreaElement | null>(null)
+      return (
+        <>
+          <button type="button" onClick={() => setShown(false)}>
+            Delete first
+          </button>
+          {shown ? (
+            <>
+              <textarea aria-label="first-box" ref={firstRef} value={first} onChange={(event) => setFirst(event.target.value)} />
+              <BoxDictation boxRef={firstRef} value={first} onChange={setFirst} boxKey="fact:f1:text" label="Fact 1" />
+            </>
+          ) : null}
+          <textarea aria-label="second-box" ref={secondRef} value={second} onChange={(event) => setSecond(event.target.value)} />
+          <BoxDictation boxRef={secondRef} value={second} onChange={setSecond} boxKey="fact:f2:text" label="Fact 1" />
+        </>
+      )
+    }
+    mount(<Harness />)
+    const first = screen.getByLabelText('first-box') as HTMLTextAreaElement
+    first.focus()
+    first.setSelectionRange(5, 5)
+    fireEvent.click(within(rowOf(first)).getByRole('button', { name: 'Dictate: Fact 1' }))
+    receive(first, 'first words')
+    fireEvent.click(within(rowOf(first)).getByRole('button', { name: 'Stop' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Delete first' }))
+
+    const second = screen.getByLabelText('second-box') as HTMLTextAreaElement
+    const sibling = rowOf(second)
+    expect(within(sibling).queryByText('Dictated text not yet inserted')).toBeNull()
+    expect(within(sibling).queryByRole('button', { name: 'Insert' })).toBeNull()
+    const card = screen.getByRole('region', { name: 'Dictated text not yet inserted' })
+    expect(within(card).getByRole('button', { name: 'Copy' })).toBeTruthy()
+    expect(within(card).getByRole('button', { name: 'Discard' })).toBeTruthy()
+    expect(within(card).queryByRole('button', { name: 'Insert' })).toBeNull()
+    expect(second.value).toBe('Beta')
+  })
+
+  it('strips failed-part markers on the kept preview Insert the same way the live Insert does', () => {
+    const view = mount(<Box label="One" />)
+    const one = screen.getByLabelText('box-One') as HTMLTextAreaElement
+    one.focus()
+    one.setSelectionRange(11, 11)
+    fireEvent.click(within(rowOf(one)).getByRole('button', { name: 'Dictate: One' }))
+    receive(one, 'first [not transcribed]  second')
+    fireEvent.click(within(rowOf(one)).getByRole('button', { name: 'Stop' }))
+    view.rerender(
+      <UiLangProvider value="en">
+        <BoxDictationProvider
+          status={OFF}
+          language="en"
+          getIdToken={getIdToken}
+          relayBaseUrl={PROVIDER.relayBaseUrl}
+          accountKey={PROVIDER.accountKey}
+          draftKey={PROVIDER.draftKey}
+        >
+          <Box label="One" />
+        </BoxDictationProvider>
+      </UiLangProvider>,
+    )
+    const area = screen.getByRole('region', { name: 'Dictated text not yet inserted' })
+    fireEvent.click(within(area).getByRole('button', { name: 'Insert' }))
+    expect((screen.getByLabelText('box-One') as HTMLTextAreaElement).value).toBe('Hello world first second')
+  })
+
+  it('disables Insert with a reason when a kept preview sits on a disabled box, and Discard still works', () => {
+    const view = mount(<Box label="One" />)
+    const one = screen.getByLabelText('box-One') as HTMLTextAreaElement
+    fireEvent.click(within(rowOf(one)).getByRole('button', { name: 'Dictate: One' }))
+    receive(one, 'kept words')
+    fireEvent.click(within(rowOf(one)).getByRole('button', { name: 'Stop' }))
+    view.rerender(
+      <UiLangProvider value="en">
+        <BoxDictationProvider
+          status={OFF}
+          language="en"
+          getIdToken={getIdToken}
+          relayBaseUrl={PROVIDER.relayBaseUrl}
+          accountKey={PROVIDER.accountKey}
+          draftKey={PROVIDER.draftKey}
+        >
+          <Box label="One" disabled />
+        </BoxDictationProvider>
+      </UiLangProvider>,
+    )
+    const area = screen.getByRole('region', { name: 'Dictated text not yet inserted' })
+    const insert = within(area).getByRole('button', { name: 'Insert' }) as HTMLButtonElement
+    expect(insert.disabled).toBe(true)
+    expect(within(area).getByRole('status')).toHaveTextContent('This box is unavailable right now')
+    const discard = within(area).getByRole('button', { name: 'Discard' }) as HTMLButtonElement
+    expect(discard.disabled).toBe(false)
+    fireEvent.click(discard)
+    expect(screen.queryByRole('region', { name: 'Dictated text not yet inserted' })).toBeNull()
+  })
 })
 
 describe('recording stops when its box leaves the screen', () => {
   const installObserver = (): void => {
     class FakeObserver {
-      constructor(private readonly callback: (entries: { isIntersecting: boolean }[]) => void) {}
-      observe(): void {
+      constructor(
+        private readonly callback: (entries: { isIntersecting: boolean }[]) => void,
+        private readonly options?: IntersectionObserverInit,
+      ) {
+        fake.observerOptions = options ?? null
+      }
+      observe(target: Element): void {
         fake.observer = this.callback
+        fake.observed = target
       }
       disconnect(): void {
         fake.observer = null
@@ -507,6 +678,16 @@ describe('recording stops when its box leaves the screen', () => {
     }
     vi.stubGlobal('IntersectionObserver', FakeObserver)
   }
+
+  it('observes the control strip, not the row with its preview, above the phone sticky footer', () => {
+    installObserver()
+    mount(<Box label="One" />)
+    const one = screen.getByLabelText('box-One') as HTMLTextAreaElement
+    const row = rowOf(one)
+    expect(fake.observed).toBe(within(row).getByRole('button', { name: 'Dictate: One' }))
+    expect(fake.observed).not.toBe(row)
+    expect(fake.observerOptions?.rootMargin).toBe('0px 0px -80px 0px')
+  })
 
   it('sends stopSignal to the owner when its row is not intersecting, keeping the preview', () => {
     installObserver()

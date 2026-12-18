@@ -83,7 +83,7 @@ vi.mock('./DictateButton', async () => {
       recording ? 'Stop' : 'Dictate',
     )
   }
-  return { DictateButton: FakeButton }
+  return { DictateButton: FakeButton, FAILED_PART_MARKER: '[not transcribed]' }
 })
 
 const ENABLED = { enabled: true, secondsLeftToday: 300 }
@@ -162,7 +162,7 @@ const Box = ({ initial = 'Hello' }: { initial?: string }) => {
   return (
     <>
       <textarea ref={ref} value={value} onChange={(event) => setValue(event.target.value)} />
-      <BoxDictation boxRef={ref} value={value} onChange={setValue} />
+      <BoxDictation boxRef={ref} value={value} onChange={setValue} boxKey="box" />
     </>
   )
 }
@@ -186,7 +186,7 @@ describe('insertDictatedText', () => {
 describe('BoxDictation', () => {
   it('draws nothing without a provider and leaves the DOM exactly as it was when off', () => {
     const ref = { current: null } as { current: HTMLTextAreaElement | null }
-    const bare = render(<BoxDictation boxRef={ref} value="" onChange={vi.fn()} />)
+    const bare = render(<BoxDictation boxRef={ref} value="" onChange={vi.fn()} boxKey="bare" />)
     expect(bare.container.firstChild).toBeNull()
     bare.unmount()
 
@@ -199,7 +199,7 @@ describe('BoxDictation', () => {
       return (
         <>
           <textarea ref={boxRef} defaultValue="same" />
-          <BoxDictation boxRef={boxRef} value="same" onChange={vi.fn()} />
+          <BoxDictation boxRef={boxRef} value="same" onChange={vi.fn()} boxKey="off" />
         </>
       )
     }
@@ -227,6 +227,7 @@ describe('BoxDictation', () => {
           <BoxDictation
             boxRef={ref}
             value={value}
+            boxKey="insert"
             onChange={(next) => {
               calls.push(next)
               setValue(next)
@@ -268,7 +269,7 @@ describe('BoxDictation', () => {
       return (
         <>
           <textarea ref={ref} defaultValue="Hello" />
-          <BoxDictation boxRef={ref} value="Hello" onChange={onChange} disabled />
+          <BoxDictation boxRef={ref} value="Hello" onChange={onChange} boxKey="disabled" disabled />
         </>
       )
     }
@@ -289,9 +290,9 @@ describe('BoxDictation', () => {
       return (
         <>
           <textarea ref={a} defaultValue="one" />
-          <BoxDictation boxRef={a} value="one" onChange={first} />
+          <BoxDictation boxRef={a} value="one" onChange={first} boxKey="one" />
           <textarea ref={b} defaultValue="two" />
-          <BoxDictation boxRef={b} value="two" onChange={second} />
+          <BoxDictation boxRef={b} value="two" onChange={second} boxKey="two" />
         </>
       )
     }
