@@ -18,19 +18,32 @@ export interface UseDictationDeps {
   /** The allowance the screen last learned from /v1/me, in seconds. */
   secondsLeftToday: number;
   timers: DictationHookTimers;
+  /** Called with every authoritative balance the relay states (success or refusal). */
+  onSecondsLeft?(seconds: number): void;
+}
+
+/** One part of the dictation in order: a done part's text, a failed part's place, or one still on its way. */
+export interface DictationPart {
+  id: number;
+  state: 'sending' | 'done' | 'failed';
+  text: string;
 }
 
 export interface DictationApi {
   state: DictationState;
   /** Text from every finished piece, in order. */
   text: string;
+  /** Every part in order, so a failed part can be shown and left out on its own. */
+  parts: readonly DictationPart[];
   secondsLeft: number;
   failedCount: number;
   error: DictationErrorKind | null;
   start(): Promise<void>;
   stop(): Promise<void>;
-  retryFailed(): Promise<void>;
-  dropFailed(): void;
+  /** Tries the failed part with this id, or every failed part when no id is given. */
+  retryFailed(id?: number): Promise<void>;
+  /** Leaves out the failed part with this id, or every failed part when no id is given. */
+  dropFailed(id?: number): void;
   /** Stops the microphone and drops parts not yet transcribed, keeping the text already received. */
   halt(): void;
   discard(): void;
@@ -55,9 +68,14 @@ const joinText = (segments: readonly Segment[]): string =>
     .filter((part) => part !== '')
     .join(' ');
 
+/** Error kinds that mean no further piece can be sent now: the queue stops and the microphone lets go. */
+const stopsTheQueue = (kind: DictationErrorKind): boolean =>
+  kind === 'paused' || kind === 'signed_out' || kind === 'not_allowed' || kind === 'not_configured';
+
 export const useDictation = (deps: UseDictationDeps): DictationApi => {
   const [phase, setPhase] = useState<DictationState>('idle');
   const [text, setText] = useState('');
+  const [parts, setParts] = useState<DictationPart[]>([]);
   const [secondsLeft, setSecondsLeft] = useState(deps.secondsLeftToday);
   const [failedCount, setFailedCount] = useState(0);
   const [error, setError] = useState<DictationErrorKind | null>(null);
@@ -71,12 +89,14 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
   const generationRef = useRef(0);
   const nextIdRef = useRef(1);
   const forcedPausedRef = useRef(false);
-  const stopRequestedRef = useRef(false);
   const startPromiseRef = useRef<Promise<void> | null>(null);
   const finishingRef = useRef<Promise<void> | null>(null);
+  const finishRecordingRef = useRef<() => Promise<void>>(async () => undefined);
   const aliveRef = useRef(true);
   const timersRef = useRef(deps.timers);
   timersRef.current = deps.timers;
+  const onSecondsRef = useRef(deps.onSecondsLeft);
+  onSecondsRef.current = deps.onSecondsLeft;
 
   const setPhaseSafe = useCallback((next: DictationState): void => {
     phaseRef.current = next;
@@ -85,10 +105,14 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
 
   const clearTimer = useCallback((): void => {
     if (intervalRef.current !== null) {
-      deps.timers.clearInterval(intervalRef.current);
+      timersRef.current.clearInterval(intervalRef.current);
       intervalRef.current = null;
     }
-  }, [deps.timers]);
+  }, []);
+
+  const errorKindOfSegment = useCallback((segment: Segment): DictationErrorKind | null => {
+    return segment.error ?? null;
+  }, []);
 
   const publishSegments = useCallback((): void => {
     const segments = segmentsRef.current;
@@ -104,19 +128,21 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
     }
     if (!aliveRef.current) return;
     setText(nextText);
+    setParts(
+      segments
+        .filter((segment) => !segment.removed)
+        .map((segment) => ({ id: segment.id, state: segment.state, text: segment.state === 'done' ? segment.text : '' })),
+    );
     setFailedCount(failed);
     if (failed === 0) setError(null);
     else if (lastError !== null) setError((current) => current ?? lastError);
-  }, []);
+  }, [errorKindOfSegment]);
 
-  const errorKindOfSegment = (segment: Segment): DictationErrorKind | null => {
-    return segment.error ?? null;
-  };
-
-  const updateSeconds = useCallback((next: number): void => {
+  const updateSeconds = useCallback((next: number, report = false): void => {
     const value = Math.max(0, Math.floor(next));
     secondsRef.current = value;
     if (aliveRef.current) setSecondsLeft(value);
+    if (report) onSecondsRef.current?.(value);
   }, []);
 
   const settlePhase = useCallback((): void => {
@@ -128,6 +154,25 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
     const hasFailed = segmentsRef.current.some((segment) => !segment.removed && segment.state === 'failed');
     setPhaseSafe(hasFailed ? 'error' : 'idle');
   }, [setPhaseSafe]);
+
+  /** Stops the microphone and drops everything still waiting to be sent. */
+  const stopQueuedSends = useCallback(
+    (keep: Segment): void => {
+      generationRef.current += 1;
+      clearTimer();
+      for (const pending of segmentsRef.current) {
+        if (pending !== keep && pending.state === 'sending' && !pending.removed) {
+          pending.removed = true;
+          if (pending.piece !== null) pending.piece.bytes.fill(0);
+          pending.piece = null;
+        }
+      }
+      const recorder = recorderRef.current;
+      recorderRef.current = null;
+      if (recorder !== null) void recorder.stop().catch(() => undefined);
+    },
+    [clearTimer],
+  );
 
   const sendSegment = useCallback(
     async (segment: Segment, generation: number): Promise<void> => {
@@ -146,39 +191,39 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
         segment.piece = null;
         piece.bytes.fill(0);
         segment.error = undefined;
-        updateSeconds(result.secondsLeftToday);
+        updateSeconds(result.secondsLeftToday, true);
         publishSegments();
+        if (result.secondsLeftToday <= 0 && (phaseRef.current === 'recording' || phaseRef.current === 'asking')) {
+          // The day is used up: stop at once, keeping the text received.
+          forcedPausedRef.current = true;
+          stopQueuedSends(segment);
+          void finishRecordingRef.current();
+        }
         return;
       }
       segment.state = 'failed';
       segment.error = result.error;
+      if (result.secondsLeft !== undefined) updateSeconds(result.secondsLeft, true);
       if (aliveRef.current) setError((current) => result.error === 'paused' ? 'paused' : (current ?? result.error));
       publishSegments();
-      if (result.error === 'paused' || result.error === 'signed_out' || result.error === 'not_configured') {
-        clearTimer();
-        const recorder = recorderRef.current;
-        recorderRef.current = null;
-        if (recorder !== null) void recorder.stop().catch(() => undefined);
+      if (result.error === 'too_long') {
+        // A piece longer than what is left does not mean the day is spent: the queue goes on.
+        return;
+      }
+      if (stopsTheQueue(result.error)) {
+        // Stop the queue and let the microphone go: no queued piece can succeed now.
+        stopQueuedSends(segment);
         if (result.error === 'paused') {
           forcedPausedRef.current = true;
           setPhaseSafe('paused');
         } else {
-          // Sign-in or configuration is gone: stop sending what is still queued and let the microphone go.
-          generationRef.current += 1;
-          for (const pending of segmentsRef.current) {
-            if (pending !== segment && pending.state === 'sending' && !pending.removed) {
-              pending.removed = true;
-              if (pending.piece !== null) pending.piece.bytes.fill(0);
-              pending.piece = null;
-            }
-          }
           publishSegments();
           if (aliveRef.current) setError(result.error);
           setPhaseSafe('error');
         }
       }
     },
-    [clearTimer, deps.client, publishSegments, setPhaseSafe, updateSeconds],
+    [deps.client, publishSegments, setPhaseSafe, stopQueuedSends, updateSeconds],
   );
 
   const enqueuePiece = useCallback(
@@ -218,6 +263,7 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
       finishingRef.current = null;
     }
   }, [clearTimer, setPhaseSafe, settlePhase]);
+  finishRecordingRef.current = finishRecording;
 
   const handleAutoStop = useCallback(
     (reason: RecorderStopReason): void => {
@@ -235,18 +281,9 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
     }
     const generation = generationRef.current + 1;
     generationRef.current = generation;
-    for (const segment of segmentsRef.current) {
-      if (segment.piece !== null) segment.piece.bytes.fill(0);
-      segment.piece = null;
-      segment.removed = true;
-    }
-    segmentsRef.current = [];
-    chainRef.current = Promise.resolve();
     forcedPausedRef.current = false;
-    stopRequestedRef.current = false;
-    setText('');
-    setFailedCount(0);
-    setError(null);
+    // Whatever was already received stays: a new recording continues after it.
+    if (errorKindIsGone(segmentsRef.current)) setError(null);
     setPhaseSafe('asking');
 
     const task = (async () => {
@@ -280,12 +317,7 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
         return;
       }
       if (generationRef.current !== generation) {
-        void recorder.stop().catch(() => undefined);
-        return;
-      }
-      if (stopRequestedRef.current) {
-        stopRequestedRef.current = false;
-        await finishRecording();
+        // Stopped, halted or discarded while the microphone was being asked for: the recorder is already stopped.
         return;
       }
       setPhaseSafe('recording');
@@ -310,49 +342,67 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
 
   const stop = useCallback(async (): Promise<void> => {
     if (phaseRef.current === 'asking') {
-      stopRequestedRef.current = true;
-      const pending = startPromiseRef.current;
-      if (pending !== null) await pending;
+      // Cancel the pending microphone request at once: the recorder stops without waiting for the prompt.
+      generationRef.current += 1;
+      clearTimer();
+      const recorder = recorderRef.current;
+      recorderRef.current = null;
+      if (recorder !== null) {
+        try {
+          await recorder.stop();
+        } catch {
+          // A recorder that could not start has nothing to release.
+        }
+      }
+      settlePhase();
       return;
     }
     if (phaseRef.current !== 'recording') return;
     await finishRecording();
-  }, [finishRecording]);
+  }, [clearTimer, finishRecording, settlePhase]);
 
-  const retryFailed = useCallback(async (): Promise<void> => {
-    if (phaseRef.current === 'recording' || phaseRef.current === 'asking' || phaseRef.current === 'finishing') return;
-    const failed = segmentsRef.current.filter((segment) => !segment.removed && segment.state === 'failed');
-    if (failed.length === 0) return;
-    const generation = generationRef.current;
-    setPhaseSafe('finishing');
-    for (const segment of failed) {
-      segment.state = 'sending';
-      segment.error = undefined;
-      chainRef.current = chainRef.current
-        .catch(() => undefined)
-        .then(() => sendSegment(segment, generation));
-    }
-    try {
-      await chainRef.current.catch(() => undefined);
-    } finally {
-      settlePhase();
-    }
-  }, [sendSegment, setPhaseSafe, settlePhase]);
-
-  const dropFailed = useCallback((): void => {
-    if (phaseRef.current === 'recording' || phaseRef.current === 'asking' || phaseRef.current === 'finishing') return;
-    for (const segment of segmentsRef.current) {
-      if (segment.state === 'failed' && !segment.removed) {
-        segment.removed = true;
-        if (segment.piece !== null) segment.piece.bytes.fill(0);
-        segment.piece = null;
+  const retryFailed = useCallback(
+    async (id?: number): Promise<void> => {
+      if (phaseRef.current === 'recording' || phaseRef.current === 'asking' || phaseRef.current === 'finishing') return;
+      const failed = segmentsRef.current.filter(
+        (segment) => !segment.removed && segment.state === 'failed' && (id === undefined || segment.id === id),
+      );
+      if (failed.length === 0) return;
+      const generation = generationRef.current;
+      setPhaseSafe('finishing');
+      for (const segment of failed) {
+        segment.state = 'sending';
+        segment.error = undefined;
+        chainRef.current = chainRef.current
+          .catch(() => undefined)
+          .then(() => sendSegment(segment, generation));
       }
-    }
-    segmentsRef.current = segmentsRef.current.filter((segment) => !segment.removed);
-    publishSegments();
-    if (errorKindIsGone(segmentsRef.current)) setError(null);
-    if (phaseRef.current === 'error') setPhaseSafe('idle');
-  }, [publishSegments, setPhaseSafe]);
+      try {
+        await chainRef.current.catch(() => undefined);
+      } finally {
+        settlePhase();
+      }
+    },
+    [sendSegment, setPhaseSafe, settlePhase],
+  );
+
+  const dropFailed = useCallback(
+    (id?: number): void => {
+      if (phaseRef.current === 'recording' || phaseRef.current === 'asking' || phaseRef.current === 'finishing') return;
+      for (const segment of segmentsRef.current) {
+        if (segment.state === 'failed' && !segment.removed && (id === undefined || segment.id === id)) {
+          segment.removed = true;
+          if (segment.piece !== null) segment.piece.bytes.fill(0);
+          segment.piece = null;
+        }
+      }
+      segmentsRef.current = segmentsRef.current.filter((segment) => !segment.removed);
+      publishSegments();
+      if (errorKindIsGone(segmentsRef.current)) setError(null);
+      if (phaseRef.current === 'error') settlePhase();
+    },
+    [publishSegments, settlePhase],
+  );
 
   const halt = useCallback((): void => {
     clearTimer();
@@ -389,14 +439,30 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
     segmentsRef.current = [];
     chainRef.current = Promise.resolve();
     forcedPausedRef.current = false;
-    stopRequestedRef.current = false;
     if (aliveRef.current) {
       setText('');
+      setParts([]);
       setFailedCount(0);
       setError(null);
     }
     setPhaseSafe('idle');
   }, [clearTimer, setPhaseSafe]);
+
+  // A new balance from /v1/me or the shared provider is taken while no relay answer is on its way; at zero,
+  // recording stops at once.
+  useEffect(() => {
+    const incoming = Math.max(0, Math.floor(deps.secondsLeftToday));
+    if (incoming === secondsRef.current) return;
+    updateSeconds(incoming);
+    if (incoming <= 0 && (phaseRef.current === 'recording' || phaseRef.current === 'asking')) {
+      forcedPausedRef.current = true;
+      clearTimer();
+      const recorder = recorderRef.current;
+      recorderRef.current = null;
+      if (recorder !== null) void recorder.stop().catch(() => undefined);
+      void finishRecordingRef.current();
+    }
+  }, [deps.secondsLeftToday, clearTimer, updateSeconds]);
 
   useEffect(() => {
     aliveRef.current = true;
@@ -416,5 +482,5 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
     };
   }, []);
 
-  return { state: phase, text, secondsLeft, failedCount, error, start, stop, retryFailed, dropFailed, halt, discard };
+  return { state: phase, text, parts, secondsLeft, failedCount, error, start, stop, retryFailed, dropFailed, halt, discard };
 };

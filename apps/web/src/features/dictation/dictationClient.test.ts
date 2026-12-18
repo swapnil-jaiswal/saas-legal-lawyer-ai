@@ -59,7 +59,31 @@ describe('dictation client', () => {
       mime: 'audio/mp4',
       language: 'mix',
       durationMs: 23_000,
+      pieceId: expect.any(String),
     });
+    expect((JSON.parse(init.body as string) as { pieceId: string }).pieceId.length).toBeGreaterThan(0);
+  });
+
+  it('makes one piece id per piece and reuses it on automatic and manual retries', async () => {
+    const fetchImpl = vi.fn(async () => refusal(500, 'internal'));
+    const client = createDictationClient({
+      baseUrl: 'https://relay.example',
+      getIdToken: () => 't',
+      language: 'en',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    const one = piece([1]);
+    const two = piece([2]);
+    await client.send(one);
+    await client.send(one);
+    await client.send(two);
+    const ids = fetchImpl.mock.calls.map((call) => {
+      const init = (call as unknown as [string, RequestInit])[1];
+      return (JSON.parse(init.body as string) as { pieceId: string }).pieceId;
+    });
+    expect(ids).toHaveLength(3);
+    expect(ids[0]).toBe(ids[1]);
+    expect(ids[2]).not.toBe(ids[0]);
   });
 
   it('needs a token and never calls fetch without one', async () => {
@@ -87,6 +111,10 @@ describe('dictation client', () => {
     expect(await make(paused).send(piece([1]))).toEqual({ ok: false, error: 'paused' });
     expect(paused).toHaveBeenCalledTimes(1);
 
+    const daily = vi.fn(async () => refusal(429, 'daily_limit'));
+    expect(await make(daily).send(piece([1]))).toEqual({ ok: false, error: 'paused' });
+    expect(daily).toHaveBeenCalledTimes(1);
+
     const off = vi.fn(async () => refusal(503, 'not_configured'));
     expect(await make(off).send(piece([1]))).toEqual({ ok: false, error: 'not_configured' });
     expect(off).toHaveBeenCalledTimes(1);
@@ -95,17 +123,23 @@ describe('dictation client', () => {
     expect(await make(signedOut).send(piece([1]))).toEqual({ ok: false, error: 'signed_out' });
     expect(signedOut).toHaveBeenCalledTimes(1);
 
+    const forbidden = vi.fn(async () => refusal(403, 'forbidden'));
+    expect(await make(forbidden).send(piece([1]))).toEqual({ ok: false, error: 'not_allowed' });
+    expect(forbidden).toHaveBeenCalledTimes(1);
+
+    // A server error or a timeout is never sent again by itself: the first call may have been charged.
     const flaky = vi
       .fn()
       .mockResolvedValueOnce(refusal(500, 'internal'))
       .mockResolvedValueOnce(answer('second try'));
-    expect(await make(flaky).send(piece([1]))).toEqual({ ok: true, text: 'second try', secondsLeftToday: 100 });
-    expect(flaky).toHaveBeenCalledTimes(2);
+    expect(await make(flaky).send(piece([1]))).toEqual({ ok: false, error: 'failed' });
+    expect(flaky).toHaveBeenCalledTimes(1);
 
     const broken = vi.fn(async () => refusal(500, 'internal'));
     expect(await make(broken).send(piece([1]))).toEqual({ ok: false, error: 'failed' });
-    expect(broken).toHaveBeenCalledTimes(2);
+    expect(broken).toHaveBeenCalledTimes(1);
 
+    // A network error means the request never reached the relay: one automatic retry with the same pieceId.
     const offline = vi.fn().mockRejectedValueOnce(new Error('down')).mockRejectedValueOnce(new Error('down'));
     expect(await make(offline).send(piece([1]))).toEqual({ ok: false, error: 'offline' });
     expect(offline).toHaveBeenCalledTimes(2);
@@ -115,6 +149,42 @@ describe('dictation client', () => {
 
     const odd = vi.fn(async () => ({ ok: true, status: 200, statusText: 'OK', text: async () => '{}' }));
     expect(await make(odd).send(piece([1]))).toEqual({ ok: false, error: 'failed' });
+
+    // A refusal says how many seconds are left, and a piece longer than what is left is not a spent day.
+    const tooLong = vi.fn(async () => ({
+      ok: false,
+      status: 429,
+      statusText: 'refused',
+      text: async () => JSON.stringify({ error: { code: 'dictation_too_long', message: 'invented' }, secondsLeft: 12 }),
+    }));
+    expect(await make(tooLong).send(piece([1]))).toEqual({ ok: false, error: 'too_long', secondsLeft: 12 });
+    expect(tooLong).toHaveBeenCalledTimes(1);
+
+    const spent = vi.fn(async () => ({
+      ok: false,
+      status: 429,
+      statusText: 'refused',
+      text: async () => JSON.stringify({ error: { code: 'daily_limit', message: 'invented' }, secondsLeft: 0 }),
+    }));
+    expect(await make(spent).send(piece([1]))).toEqual({ ok: false, error: 'paused', secondsLeft: 0 });
+    expect(spent).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries an unreachable request once with the same pieceId', async () => {
+    const fetchImpl = vi.fn().mockRejectedValueOnce(new Error('down')).mockResolvedValueOnce(answer('one'));
+    const client = createDictationClient({
+      baseUrl: 'https://relay.example',
+      getIdToken: () => 't',
+      language: 'en',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    expect(await client.send(piece([7]))).toEqual({ ok: true, text: 'one', secondsLeftToday: 100 });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    const ids = fetchImpl.mock.calls.map((call) => {
+      const init = (call as unknown as [string, RequestInit])[1];
+      return (JSON.parse(init.body as string) as { pieceId: string }).pieceId;
+    });
+    expect(ids[0]).toBe(ids[1]);
   });
 
   it('sends one at a time in order and a slow first piece never lets the second overtake it', async () => {

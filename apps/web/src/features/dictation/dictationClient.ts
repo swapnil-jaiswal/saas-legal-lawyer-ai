@@ -5,7 +5,14 @@ import { DICTATE_PATH } from '@arzi/core/apiDictation';
 import type { AudioPiece } from './recorder';
 import { storedWordsForRequest } from './personalWords';
 
-export type DictationErrorKind = 'paused' | 'not_configured' | 'signed_out' | 'failed' | 'offline';
+export type DictationErrorKind =
+  | 'paused'
+  | 'not_configured'
+  | 'signed_out'
+  | 'not_allowed'
+  | 'too_long'
+  | 'failed'
+  | 'offline';
 
 export interface DictationPieceResultSuccess {
   ok: true;
@@ -16,6 +23,8 @@ export interface DictationPieceResultSuccess {
 export interface DictationPieceResultFailure {
   ok: false;
   error: DictationErrorKind;
+  /** Seconds left from a refusal, when the relay states them. */
+  secondsLeft?: number;
 }
 
 export type DictationPieceResult = DictationPieceResultSuccess | DictationPieceResultFailure;
@@ -30,7 +39,7 @@ export interface DictationClientDeps {
 }
 
 export interface DictationClient {
-  /** One piece, with one retry on a transport or server failure. Never rejects. */
+  /** One piece, retried once only when the network never let the request reach the relay. Never rejects. */
   send(piece: AudioPiece): Promise<DictationPieceResult>;
   /** Pieces one at a time, in order. Every result is in the same order, whatever happened to its piece. */
   sendAll(
@@ -83,14 +92,46 @@ const isAnswer = (value: unknown): value is DictationAnswer => {
   );
 };
 
-/** Maps the relay's refusal to the four typed failures. A dictation allowance refusal is paused, never retried. */
+/** The seconds left the relay states on a refusal, if any. */
+const refusalSeconds = (body: unknown): number | undefined => {
+  if (!isRecord(body)) return undefined;
+  const value = body['secondsLeft'];
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+};
+
+/**
+ * Maps the relay's refusal to its typed failure. A used-up day (daily_limit or the older dictation_paused) is
+ * paused; a piece longer than what is left is too_long and is not a spent day; 401 and 403 stop the queue.
+ */
 const kindForFailure = (status: number, body: unknown): DictationErrorKind => {
   const error = isRecord(body) && isRecord(body['error']) ? body['error'] : null;
   const code = error !== null && typeof error['code'] === 'string' ? error['code'] : '';
-  if (code === 'dictation_paused') return 'paused';
+  if (code === 'dictation_paused' || code === 'daily_limit') return 'paused';
+  if (code === 'dictation_too_long') return 'too_long';
   if (code === 'not_configured') return 'not_configured';
   if (code === 'unauthenticated' || status === 401) return 'signed_out';
+  if (code === 'not_allowed' || status === 403) return 'not_allowed';
   return 'failed';
+};
+
+// One random id per piece, made once and kept for every retry of that piece, so a retried piece is never charged
+// twice by the relay. Kept by the piece object itself, across client instances, so a language change cannot lose it.
+const pieceIds = new WeakMap<AudioPiece, string>();
+
+const randomPieceId = (): string => {
+  const scope = globalThis as { crypto?: { randomUUID?: () => string } };
+  if (typeof scope.crypto?.randomUUID === 'function') return scope.crypto.randomUUID();
+  return `p-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
+};
+
+/** The id of this piece: made once on its first send and reused on its retry. */
+export const pieceIdOf = (piece: AudioPiece): string => {
+  let id = pieceIds.get(piece);
+  if (id === undefined) {
+    id = randomPieceId();
+    pieceIds.set(piece, id);
+  }
+  return id;
 };
 
 export const createDictationClient = (deps: DictationClientDeps): DictationClient => {
@@ -116,11 +157,13 @@ export const createDictationClient = (deps: DictationClientDeps): DictationClien
       words = '';
     }
 
-    const body: DictationRequest = {
+    // The relay adds pieceId; the shared request type in this tree does not carry it yet.
+    const body: DictationRequest & { pieceId: string } = {
       audio: encodeBase64(piece.bytes),
       mime: piece.mime,
       language: deps.language,
       durationMs: Math.max(0, Math.round(piece.durationMs)),
+      pieceId: pieceIdOf(piece),
       ...(words === '' ? {} : { words }),
     };
 
@@ -141,7 +184,9 @@ export const createDictationClient = (deps: DictationClientDeps): DictationClien
       if (!isAnswer(parsed)) return { ok: false, error: 'failed' };
       return { ok: true, text: parsed.text, secondsLeftToday: parsed.secondsLeftToday };
     }
-    return { ok: false, error: kindForFailure(response.status, parsed) };
+    const secondsLeft = refusalSeconds(parsed);
+    const error = kindForFailure(response.status, parsed);
+    return secondsLeft === undefined ? { ok: false, error } : { ok: false, error, secondsLeft };
   };
 
   const send = async (piece: AudioPiece): Promise<DictationPieceResult> => {
@@ -151,10 +196,9 @@ export const createDictationClient = (deps: DictationClientDeps): DictationClien
     } catch {
       result = { ok: false, error: 'failed' };
     }
-    if (result.ok || result.error === 'paused' || result.error === 'not_configured' || result.error === 'signed_out') {
-      return result;
-    }
-    // Offline or a server failure: one retry only.
+    if (result.ok || result.error !== 'offline') return result;
+    // Only a request that surely never reached the relay (the network threw) goes again by itself. The same
+    // pieceId goes with it, so the relay can answer a repeat without charging twice.
     try {
       return await attempt(piece);
     } catch {
