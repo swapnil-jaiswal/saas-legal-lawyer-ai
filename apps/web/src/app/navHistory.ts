@@ -78,6 +78,10 @@ export const useNavHistory = (place: NavPlace, onPlace: (place: NavPlace) => voi
   // Set by the app when the place it shows was reached by a fallback (a ghost draft entry): the address it came from is
   // replaced rather than pushed, so Back leaves instead of bouncing onto the same ghost entry again.
   const replaceNextRef = useRef(false);
+  // The address the page opened on when it named no place of ours, and the place first shown for it: Back to that
+  // address shows that place again. Null once a hash of ours was read on load.
+  const foreignStartRef = useRef<string | null>(null);
+  const startPlaceRef = useRef<NavPlace | null>(null);
   // Bumped by replaceNext so the write effect runs even when the place itself did not change (a ghost entry reached
   // while the place already shown is the same one).
   const [writeTick, setWriteTick] = useState(0);
@@ -122,7 +126,12 @@ export const useNavHistory = (place: NavPlace, onPlace: (place: NavPlace) => voi
     if (readFirstHashRef.current) return;
     readFirstHashRef.current = true;
     const parsed = hashToPlace(window.location.hash, viewsRef.current, tabsRef.current);
-    if (parsed === null) return;
+    if (parsed === null) {
+      // The page's own address (none, or a hash that is not ours, such as one the sign-in return keeps) is left as it
+      // is: the place shown first is remembered for it, and only a later move writes an address of ours.
+      foreignStartRef.current = window.location.href;
+      return;
+    }
     let hash: string;
     try {
       hash = placeToHash(parsed);
@@ -153,6 +162,12 @@ export const useNavHistory = (place: NavPlace, onPlace: (place: NavPlace) => voi
       replaceNextRef.current = false;
       return;
     }
+    if (lastHashRef.current === null && foreignStartRef.current !== null && !replaceNextRef.current) {
+      // The first place on an address that is not ours: keep the page's own address and remember the place for it.
+      startPlaceRef.current = { view, draft, tab };
+      lastHashRef.current = hash;
+      return;
+    }
     if (lastHashRef.current === null || replaceNextRef.current) window.history.replaceState(null, '', hash);
     else window.history.pushState(null, '', hash);
     replaceNextRef.current = false;
@@ -161,8 +176,10 @@ export const useNavHistory = (place: NavPlace, onPlace: (place: NavPlace) => voi
 
   useEffect(() => {
     const onPop = (): void => {
-      const parsed = hashToPlace(window.location.hash, viewsRef.current, tabsRef.current);
-      // A hash we cannot read changes nothing.
+      const read = hashToPlace(window.location.hash, viewsRef.current, tabsRef.current);
+      // Back to the page's own first address shows the place first shown there; any other hash we cannot read changes
+      // nothing.
+      const parsed = read ?? (window.location.href === foreignStartRef.current ? startPlaceRef.current : null);
       if (parsed === null) return;
       let hash: string;
       try {
