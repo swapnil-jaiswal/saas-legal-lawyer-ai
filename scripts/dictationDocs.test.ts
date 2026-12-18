@@ -32,12 +32,51 @@ describe('docs/DICTATION.md', () => {
     expect(dictation).toContain('its seconds still count')
   })
 
+  it('lists exactly the boxes that have Dictate, with where the button sits', () => {
+    const text = flat(dictation)
+    expect(text).toContain(
+      'in the action row for the section instruction, the paragraph editor, each fact, each chronology event and each question answer; under the box for the bare facts, each interview answer, the interim relief, and the diary\'s order note and to-do',
+    )
+    expect(text).not.toContain('impugned order')
+    expect(text).not.toContain('court or judge')
+  })
+
+  it('says one language choice sits in the workspace header and names it Hindi (beta)', () => {
+    const text = flat(dictation)
+    expect(text).toContain('One language choice sits in the workspace header')
+    expect(text).toContain('"English", "Hindi (beta)" or "Mixed"')
+  })
+
+  it('says the relay takes the four required fields plus optional pieceId and words', () => {
+    const text = flat(dictation)
+    expect(text).toContain(
+      'The relay accepts the four required fields `audio`, `mime`, `language` and `durationMs`, plus the optional `pieceId` and `words`',
+    )
+  })
+
+  it('says old days are removed by the daily alarm and a claim loads only the open index', () => {
+    const text = flat(dictation)
+    expect(text).toContain('removed by the ledger\'s daily alarm')
+    expect(text).not.toContain('removed when a claim is written')
+    expect(text).toContain('a claim loads only the open index')
+    expect(text).not.toContain('load every claim record of the day')
+  })
+
   it('quotes the first-use notice as the app now shows it', () => {
     expect(flat(dictation)).toContain(
       'Your speech is sent in short parts through Arzi\'s server to Cloudflare\'s speech service to be turned into text. '
       + 'Arzi does not store the sound. Names you speak are not masked in the sound. '
       + 'Arzi\'s server counts the seconds used each day. Cloudflare handles the sound under its own terms for that service. '
       + 'Please check the text.',
+    )
+  })
+})
+
+describe('apps/web/public/privacy.html', () => {
+  it('says personal dictation words are kept in this browser and sent with each dictated piece', () => {
+    const privacy = flat(readFileSync('apps/web/public/privacy.html', 'utf8').replace(/<[^>]+>/g, ' '))
+    expect(privacy).toContain(
+      'Personal words you save for dictation are kept in this browser and sent with each dictated piece to help the speech service.',
     )
   })
 })

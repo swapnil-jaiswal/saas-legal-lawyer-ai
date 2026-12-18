@@ -1,7 +1,7 @@
-// The dictation client sends the personal words saved on this device with each piece, and never logs them.
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+// The dictation client sends the personal words saved for the signed-in account with each piece, and never logs them.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createDictationClient } from './dictationClient'
-import { DICTATION_WORDS_STORAGE_KEY, saveStoredWords } from './personalWords'
+import { dictationWordsStorageKey, saveStoredWords, trackPersonalWordsAccount } from './personalWords'
 import type { AudioPiece } from './recorder'
 
 const piece: AudioPiece = { bytes: new Uint8Array([1, 2, 3]), mime: 'audio/webm', durationMs: 1000 }
@@ -12,6 +12,13 @@ const sentBody = (fetchImpl: ReturnType<typeof vi.fn>): Record<string, unknown> 
 
 describe('dictation client: personal words', () => {
   beforeEach(() => {
+    trackPersonalWordsAccount(null)
+    window.localStorage.clear()
+    trackPersonalWordsAccount('sub-0001')
+  })
+
+  afterEach(() => {
+    trackPersonalWordsAccount(null)
     window.localStorage.clear()
   })
 
@@ -35,9 +42,9 @@ describe('dictation client: personal words', () => {
     expect('words' in sentBody(fetchImpl)).toBe(false)
   })
 
-  it('reads the words saved on this device, one line joined with spaces', async () => {
+  it('reads the words saved for the signed-in account, one line joined with spaces', async () => {
     saveStoredWords('District Court\nMeerut')
-    expect(window.localStorage.getItem(DICTATION_WORDS_STORAGE_KEY)).toBe('District Court\nMeerut')
+    expect(window.localStorage.getItem(dictationWordsStorageKey('sub-0001'))).toBe('District Court\nMeerut')
     const fetchImpl = vi.fn(async () => answer())
     const client = createDictationClient({
       baseUrl: 'https://relay.example', getIdToken: () => 'token-test', language: 'hi',
@@ -45,6 +52,18 @@ describe('dictation client: personal words', () => {
     })
     await client.send(piece)
     expect(sentBody(fetchImpl)['words']).toBe('District Court Meerut')
+  })
+
+  it('never sends another account\'s saved words', async () => {
+    saveStoredWords('District Court\nMeerut')
+    trackPersonalWordsAccount('sub-0002')
+    const fetchImpl = vi.fn(async () => answer())
+    const client = createDictationClient({
+      baseUrl: 'https://relay.example', getIdToken: () => 'token-test', language: 'hi',
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    })
+    await client.send(piece)
+    expect('words' in sentBody(fetchImpl)).toBe(false)
   })
 
   it('a failing word reader never stops the piece', async () => {
