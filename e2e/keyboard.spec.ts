@@ -39,6 +39,8 @@ interface Stop {
    * browser draws that cue itself. Kept apart, so the fault is never blamed on the app.
    */
   innerFocus: boolean;
+  /** The part of the frame the stop sits in: the header, the page, the view bar or rail, or neither. */
+  region: string;
 }
 
 /** Every stop of one keyboard walk, in order, with the target's stop last; reached is true when it was found. */
@@ -54,8 +56,8 @@ interface Walk {
 const focusedStop = (page: Page, index: number): Promise<Stop | null> =>
   page.evaluate<Stop | null>(`(() => {
     const el = document.activeElement;
-    if (el === null) return { index: ${index}, what: '(nothing)', ring: false, visible: false, innerFocus: false };
-    if (el === document.body) return { index: ${index}, what: '(body)', ring: false, visible: false, innerFocus: false };
+    if (el === null) return { index: ${index}, what: '(nothing)', ring: false, visible: false, innerFocus: false, region: 'none' };
+    if (el === document.body) return { index: ${index}, what: '(body)', ring: false, visible: false, innerFocus: false, region: 'none' };
     const css = getComputedStyle(el);
     const box = el.getBoundingClientRect();
     const labelled = el.id === '' ? null : document.querySelector('label[for="' + CSS.escape(el.id) + '"]');
@@ -69,9 +71,11 @@ const focusedStop = (page: Page, index: number): Promise<Stop | null> =>
     // A date field stops on its own parts one after another, and on the calendar button the element under the focus
     // does not match :focus at all.
     const holder = el.tagName.toLowerCase() + (el.getAttribute('role') === null ? '' : '[role=' + el.getAttribute('role') + ']');
+    const region = el.closest('nav') !== null ? 'nav' : el.closest('main') !== null ? 'page'
+      : el.closest('header') !== null ? 'header' : 'other';
     return { index: ${index}, what: holder + ' "' + name.slice(0, 60) + '"',
       ring: ring, visible: box.width > 0 && box.height > 0 && css.visibility !== 'hidden',
-      innerFocus: !el.matches(':focus') };
+      innerFocus: !el.matches(':focus'), region: region };
   })()`);
 
 /** How many stops in a row may be the same element: a native date field stops on up to four of its own parts. */
@@ -333,18 +337,25 @@ test('keyboard only on a phone: the bar, the drafts list and a draft', async ({ 
   await signInByKeyboard(page);
   await expectOneMain(page, 'Due (phone)');
 
-  // The views are in the tab order from the start: nothing has to be opened.
+  // On a phone the keys go through the header, then the page, then the bar at the foot (decision 12). The views are
+  // in the tab order from the start: nothing has to be opened.
   await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
-  await walkTo(page, /^button "Drafts"$/, { max: 10 });
+  const toBar = await walkTo(page, /^button "Drafts"$/, { max: 40 });
+  expect(toBar.stops[0]?.region, 'the keys start in the header').toBe('header');
+  const pageAt = toBar.stops.findIndex((stop) => stop.region === 'page');
+  const barAt = toBar.stops.findIndex((stop) => stop.region === 'nav');
+  expect(pageAt, 'the page is reached before the bar').toBeGreaterThanOrEqual(0);
+  expect(barAt, 'the bar follows the page').toBeGreaterThan(pageAt);
+  expect(toBar.stops.slice(barAt).every((stop) => stop.region === 'nav'), 'the bar ends the order').toBe(true);
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { name: 'Drafts', exact: true })).toBeVisible();
 
   const title = 'Invented phone writ';
-  await walkTo(page, /^input "Title"$/, { max: 20 });
+  await walkTo(page, /^input "Title"$/, { max: 60 });
   await page.keyboard.type(title);
   await walkTo(page, /^button "Create draft"$/, { max: 20 });
   await page.keyboard.press('Enter');
-  await walkTo(page, new RegExp(`^button "${title}"$`), { max: 40 });
+  await walkTo(page, new RegExp(`^button "${title}"$`), { max: 60 });
   await page.keyboard.press('Enter');
   await expect(page.getByRole('tab', { name: 'Entry', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expectOneMain(page, 'Workspace (phone)');

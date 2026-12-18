@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 import type { AppLayoutProps } from '../contract';
 import { useT } from '../i18n/language';
 import { Icon } from './Icon';
@@ -13,15 +13,50 @@ const NAV_ICONS: Record<string, IconName> = {
   settings: 'settings',
 };
 
+// From this width the view bar stands before the page in the page's code, as it does on the screen.
+const WIDE_QUERY = '(min-width: 640px)';
+
+// Every call makes its own query list when the platform gives one; a test DOM without matchMedia keeps the wide frame.
+function wideQuery(): MediaQueryList | null {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return null;
+  return window.matchMedia(WIDE_QUERY);
+}
+
+const subscribeWide = (onChange: () => void): (() => void) => {
+  const query = wideQuery();
+  if (query === null || typeof query.addEventListener !== 'function') return () => {};
+  query.addEventListener('change', onChange);
+  return () => query.removeEventListener('change', onChange);
+};
+
+const wideSnapshot = (): boolean => {
+  const query = wideQuery();
+  return query === null ? true : query.matches;
+};
+
+// The page body ends the code before the bar on a phone, so the keys reach the page first; the bar on a phone is drawn
+// at its foot by layout.css alone. From 640 px the bar (or the rail) stands before the page in the code as before.
+function useWideFrame(): boolean {
+  return useSyncExternalStore(subscribeWide, wideSnapshot, () => true);
+}
+
+/** AppLayoutProps plus the aria-current value for the current item: 'page' by default, 'true' for Drafts inside a draft. */
+export interface AppLayoutFrameProps extends AppLayoutProps {
+  currentKind?: 'page' | 'true';
+}
+
 /**
  * The frame around every signed-in screen: header, navigation, banner slot and
  * the page body. The views are always in sight: a bar at the foot of a phone, a
  * row under the header on a wider screen and a rail on the left of a laptop.
  * It is one list of buttons in one place in the page, and only layout.css moves it.
+ * It also draws the one polite live region of the app (#app-announcer, ui/announce.ts writes into it).
  */
-export function AppLayout({ email, nav, current, onNavigate, onSignOut, banner, children }: AppLayoutProps) {
+export function AppLayout({ email, nav, current, onNavigate, onSignOut, banner, children,
+  currentKind = 'page' }: AppLayoutFrameProps) {
   const t = useT();
   const navRef = useRef<HTMLElement>(null);
+  const wide = useWideFrame();
 
   // On a phone the views stick to the foot of the window. A field that takes the focus behind them is moved up
   // until it stands clear; the browser alone does not do this for a bar that sticks.
@@ -50,6 +85,28 @@ export function AppLayout({ email, nav, current, onNavigate, onSignOut, banner, 
     return () => document.removeEventListener('focusin', clear);
   }, []);
 
+  // The landmark's name is a catalogue word: English reads "Main", so the screens that go from one page to
+  // another and the tests that pin that name find it. It is not a button and not a word the advocate reads.
+  const navElement = (
+    <nav ref={navRef} aria-label={t('workspace.nav.main')} className="app-layout__nav">
+      {nav.map((item) => {
+        const iconName = Object.prototype.hasOwnProperty.call(NAV_ICONS, item.id) ? NAV_ICONS[item.id] : undefined;
+        return (
+          <button
+            key={item.id}
+            type="button"
+            className="app-layout__nav-item"
+            aria-current={item.id === current ? currentKind : undefined}
+            onClick={() => onNavigate(item.id)}
+          >
+            {iconName !== undefined ? <Icon name={iconName} size={20} /> : null}
+            {item.label}
+          </button>
+        );
+      })}
+    </nav>
+  );
+
   return (
     <div className="app-layout">
       <header className="app-layout__header">
@@ -66,27 +123,11 @@ export function AppLayout({ email, nav, current, onNavigate, onSignOut, banner, 
           </button>
         </div>
       </header>
-      {/* The landmark's name is a catalogue word: English reads "Main", so the screens that go from one page to
-          another and the tests that pin that name find it. It is not a button and not a word the advocate reads. */}
-      <nav ref={navRef} aria-label={t('workspace.nav.main')} className="app-layout__nav">
-        {nav.map((item) => {
-          const iconName = Object.prototype.hasOwnProperty.call(NAV_ICONS, item.id) ? NAV_ICONS[item.id] : undefined;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              className="app-layout__nav-item"
-              aria-current={item.id === current ? 'page' : undefined}
-              onClick={() => onNavigate(item.id)}
-            >
-              {iconName !== undefined ? <Icon name={iconName} size={20} /> : null}
-              {item.label}
-            </button>
-          );
-        })}
-      </nav>
+      {wide ? navElement : null}
       {banner !== undefined && banner !== null ? <div className="app-layout__banner">{banner}</div> : null}
       <main className="app-layout__main">{children}</main>
+      {wide ? null : navElement}
+      <p id="app-announcer" className="visually-hidden" aria-live="polite" />
     </div>
   );
 }

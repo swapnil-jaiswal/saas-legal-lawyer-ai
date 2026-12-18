@@ -58,6 +58,8 @@ const audit = (page: Page): Promise<Audit> => page.evaluate<Audit>(`(() => {
   };
   const shown = (el) => {
     if (el.closest('[hidden]') !== null) return false;
+    // Text kept only for a screen reader (the one live region, for instance) is hidden on purpose, not cut off.
+    if (el.closest('.visually-hidden') !== null) return false;
     const style = getComputedStyle(el);
     if (style.visibility === 'hidden' || style.display === 'none' || style.opacity === '0') return false;
     const box = el.getBoundingClientRect();
