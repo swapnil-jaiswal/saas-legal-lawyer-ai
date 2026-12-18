@@ -680,6 +680,25 @@ describe('handleDictate: sign-in order, dispatch, settlement and piece ids', () 
     expect(repeat.settleDictation).not.toHaveBeenCalled()
   })
 
+  it('answers a live piece reservation as in progress, retryable, without a call or a second charge', async () => {
+    const pending = setup({
+      claim: { ok: false, secondsLeft: 40, refused: 'piece_pending', pieceState: 'reserved' } as unknown as DictationClaim,
+    })
+    const r = await run(pending, bodyOf({ pieceId: 'piece_Abc-123' }))
+    expect(r.status).toBe(503)
+    expect(r.json).toEqual({
+      error: {
+        code: 'dictation_service_busy',
+        message: 'This piece is still being processed. Try again in a little while.',
+        retryable: true,
+      },
+      secondsLeftToday: 40,
+    })
+    expect(pending.callSpeech).not.toHaveBeenCalled()
+    expect(pending.dispatchDictation).not.toHaveBeenCalled()
+    expect(pending.settleDictation).not.toHaveBeenCalled()
+  })
+
   it.each(['', 'has space', 'a:b', 'x'.repeat(65), 7])('refuses a malformed piece id (%s)', async (pieceId) => {
     const s = setup()
     const r = await run(s, bodyOf({ pieceId }))
