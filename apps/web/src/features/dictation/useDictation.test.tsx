@@ -1022,4 +1022,53 @@ describe('useDictation', () => {
     expect(result.current.failedCount).toBe(1);
     expect(result.current.error).toBe('part_too_long');
   });
+
+  it('keeps the piece being recorded as a failed part with its sound when an earlier piece answers signed_out', async () => {
+    let answer: (text: string) => DictationPieceResult = () => ({ ok: false, error: 'signed_out' });
+    const send = vi.fn(async (audio: AudioPiece) => answer(`part${audio.bytes[0]}`));
+    const host = makeRecorderHost();
+    const timers = makeTimers();
+    const finalPiece = piece(2);
+    const deps: UseDictationDeps = {
+      createRecorder: (options) => {
+        const inner = host.createRecorder(options);
+        return {
+          mime: inner.mime,
+          start: inner.start,
+          // The recorder stopped by the refusal still hands over the piece being recorded.
+          stop: vi.fn(async () => {
+            options.onPiece(finalPiece);
+          }),
+        };
+      },
+      client: { send, sendAll: vi.fn(async () => []) },
+      secondsLeftToday: 40,
+      timers: timers.timers,
+    };
+    const { result, unmount } = renderHook(() => useDictation(deps));
+    await act(async () => {
+      await result.current.start();
+    });
+    await act(async () => {
+      host.emit(piece(1));
+      await flush();
+    });
+    expect(result.current.state).toBe('error');
+    expect(result.current.error).toBe('signed_out');
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(result.current.failedCount).toBe(2);
+    expect(result.current.parts.filter((part) => part.state === 'failed')).toHaveLength(2);
+    expect(result.current.parts.every((part) => part.error === 'signed_out')).toBe(true);
+    expect(Array.from(finalPiece.bytes)).toEqual([2, 2, 2, 2]);
+    // Both parts can be tried again once the advocate is signed in.
+    answer = (text) => ok(text, 30);
+    await act(async () => {
+      await result.current.retryFailed();
+      await flush();
+    });
+    expect(send).toHaveBeenCalledTimes(3);
+    expect(result.current.text).toBe('part1 part2');
+    expect(result.current.failedCount).toBe(0);
+    unmount();
+  });
 });
