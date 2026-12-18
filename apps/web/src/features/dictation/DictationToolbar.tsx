@@ -7,7 +7,7 @@
 // - nothing renders while DICTATION_BAR_ON is false unless a test passes force.
 import { useEffect, useRef } from 'react'
 import type { FC } from 'react'
-import { useT, useUiLang } from '../../i18n/language'
+import { useT } from '../../i18n/language'
 import {
   DICTATION_BAR_ON,
   DICTATION_SHORTCUT,
@@ -33,7 +33,6 @@ const isMac = (): boolean => {
 export const DictationToolbar: FC<DictationToolbarProps> = ({ force = false }) => {
   const bar = useDictationBar()
   const t = useT()
-  const uiLang = useUiLang()
 
   // The document shortcut reads the newest phase and actions without re-binding on every render.
   const phaseRef = useRef<DictationBarPhase>('idle')
