@@ -1,7 +1,7 @@
 // The party register editor. Controlled: every change leaves through onChange and nothing here keeps a copy of a
 // name. Every party's name and aliases are always masked ([[PARTY_<n>]], n = 1.. over all parties by order), so the
 // item shows the label code gives it and there is no control to turn that off.
-import { useId } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { Party, PartyRole } from '@arzi/core/matter';
 import type { PartyRegisterProps } from '../../contract';
@@ -92,6 +92,32 @@ interface PartyRowProps {
 const PartyRow = ({ party, position, canMoveUp, canMoveDown, onPatch, onMove, onRemove }: PartyRowProps) => {
   const fieldId = useId();
   const t = useT();
+  // The aliases box keeps the text exactly as typed, so spaces and line breaks stay while the advocate types; the
+  // stored list is parsed from it on each change and trimmed when the box is left.
+  const [aliasDraft, setAliasDraft] = useState<string | null>(null);
+  const storedAliases = party.aliases.join('\n');
+  const aliasText = aliasDraft ?? storedAliases;
+  const baseAliases = useRef(storedAliases);
+
+  // A change of the stored aliases from outside replaces what is typed; our own edit coming back parses to the same
+  // list as the text in hand, so the typed text stays.
+  useEffect(() => {
+    if (storedAliases === baseAliases.current) return;
+    baseAliases.current = storedAliases;
+    if (aliasDraft !== null && parseAliases(aliasDraft).join('\n') === storedAliases) return;
+    setAliasDraft(null);
+  }, [storedAliases, aliasDraft]);
+
+  const changeAliases = (value: string) => {
+    setAliasDraft(value);
+    onPatch({ aliases: parseAliases(value) });
+  };
+
+  const commitAliases = () => {
+    const aliases = parseAliases(aliasText);
+    setAliasDraft(null);
+    if (aliases.join('\n') !== storedAliases) onPatch({ aliases });
+  };
 
   return (
     <li className="form-grid" style={cardStyle}>
@@ -118,8 +144,9 @@ const PartyRow = ({ party, position, canMoveUp, canMoveDown, onPatch, onMove, on
           id={`${fieldId}-aliases`}
           style={controlStyle}
           rows={3}
-          value={party.aliases.join('\n')}
-          onChange={(event) => onPatch({ aliases: parseAliases(event.target.value) })}
+          value={aliasText}
+          onChange={(event) => changeAliases(event.target.value)}
+          onBlur={commitAliases}
         />
       </div>
 

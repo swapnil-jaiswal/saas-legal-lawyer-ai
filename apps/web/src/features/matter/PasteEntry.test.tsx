@@ -105,3 +105,13 @@ describe('PasteEntry', () => {
     expect((review() as HTMLElement).className).toContain('btn-primary');
   });
 });
+
+describe('PasteEntry: a register counts as having a party only when a party has a name', () => {
+  it('does not count blank or whitespace-only party rows', async () => {
+    const { hasNamedParty } = await import(/* @vite-ignore */ modPath) as { hasNamedParty(p: readonly { name: string }[]): boolean };
+    expect(hasNamedParty([])).toBe(false);
+    expect(hasNamedParty([{ name: '' }])).toBe(false);
+    expect(hasNamedParty([{ name: '   ' }, { name: '\t' }])).toBe(false);
+    expect(hasNamedParty([{ name: '' }, { name: 'Zorvan Quillfeather' }])).toBe(true);
+  });
+});

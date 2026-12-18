@@ -66,6 +66,40 @@ describe('PartyRegister', () => {
     expect(last().find((p) => p.id === 'p1')?.aliases).toEqual(['Z. Quillfeather', 'Zorvan Q.']);
   });
 
+  it('keeps spaces and line breaks while typing aliases, one per line', () => {
+    const { last } = setup();
+    const box = within(items()[0]!).getByRole('textbox', { name: 'Aliases' });
+    fireEvent.change(box, { target: { value: 'Blue Stone' } });
+    expect(box).toHaveValue('Blue Stone');
+    fireEvent.change(box, { target: { value: 'Blue Stone\n' } });
+    expect(box).toHaveValue('Blue Stone\n');
+    fireEvent.change(box, { target: { value: 'Blue Stone\nWind Crest' } });
+    expect(box).toHaveValue('Blue Stone\nWind Crest');
+    fireEvent.blur(box);
+    expect(last().find((p) => p.id === 'p1')?.aliases).toEqual(['Blue Stone', 'Wind Crest']);
+  });
+
+  it('trims an alias only on blur, not while it is being typed', () => {
+    const { onChange, last, view } = setup();
+    const box = within(items()[0]!).getByRole('textbox', { name: 'Aliases' });
+    fireEvent.change(box, { target: { value: '  Blue Stone  \nWind Crest ' } });
+    // The workspace echoes what it stored back as a prop; the typed text in the box stays as it was typed.
+    view.rerender(<PartyRegister parties={last()} onChange={onChange} />);
+    expect(box).toHaveValue('  Blue Stone  \nWind Crest ');
+    fireEvent.blur(box);
+    expect(box).toHaveValue('Blue Stone\nWind Crest');
+    expect(last().find((p) => p.id === 'p1')?.aliases).toEqual(['Blue Stone', 'Wind Crest']);
+  });
+
+  it('gives one alias per line for pasted multi-line text and drops blank lines', () => {
+    const { last } = setup();
+    const box = within(items()[0]!).getByRole('textbox', { name: 'Aliases' });
+    fireEvent.change(box, { target: { value: 'Blue Stone\n\n  Wind Crest  \n' } });
+    expect(box).toHaveValue('Blue Stone\n\n  Wind Crest  \n');
+    fireEvent.blur(box);
+    expect(last().find((p) => p.id === 'p1')?.aliases).toEqual(['Blue Stone', 'Wind Crest']);
+  });
+
   it('moving down changes order, not role', async () => {
     const { last } = setup();
     await userEvent.click(within(items()[0]!).getByRole('button', { name: 'Move down' }));

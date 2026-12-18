@@ -75,7 +75,7 @@ import { runSection } from '../drafting/runSection';
 import { createIkClient } from '../authorities/ikClient';
 import { createJudgmentCache } from '../authorities/judgmentCache';
 import { runChecks } from '../authorities/runChecks';
-import { PasteEntry } from '../features/matter/PasteEntry';
+import { PasteEntry, hasNamedParty } from '../features/matter/PasteEntry';
 import { Interview } from '../features/matter/Interview';
 import { PartyRegister } from '../features/matter/PartyRegister';
 import { CaseDetails } from '../features/matter/CaseDetails';
@@ -1763,7 +1763,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab }: { props: MatterWorkspa
             orderText={orderText}
             bareFacts={matter.bareFacts}
             suggestedNames={suggestedNotInRegister}
-            registerHasParty={realParties(matter.parties).length > 0}
+            registerHasParty={hasNamedParty(realParties(matter.parties))}
             changedSinceSnapshot={false}
             stalePreview={previewStale}
             onChange={(change) => edit({

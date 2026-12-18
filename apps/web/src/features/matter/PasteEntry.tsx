@@ -40,6 +40,11 @@ const nameButtonStyle: CSSProperties = { display: 'block', width: '100%', margin
 // party to name and the preview in hand still matches the text.
 type PasteEntryOwnProps = PasteEntryProps & { onAddParty?(): void };
 
+// A register has a party to mask only when at least one party has a name; a blank row the advocate added but has not
+// named yet counts for nothing, so the review stays closed and the same reason shows as for an empty register.
+export const hasNamedParty = (parties: readonly { name: string }[]): boolean =>
+  parties.some((party) => party.name.trim() !== '');
+
 export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasParty, changedSinceSnapshot,
   stalePreview, onChange, onAddName, onSubmit, busy, onAddParty }: PasteEntryOwnProps) => {
   const fieldId = useId();
