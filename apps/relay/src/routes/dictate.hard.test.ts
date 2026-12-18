@@ -124,41 +124,53 @@ function realLedger(): { data: Map<string, string>; ledger: DictationLedgerWithS
 
 interface CountedLedger {
   ledger: DictationLedgerWithSettle
-  claims: { account: string; day: string; seconds: number; limits: DictationLimits }[]
-  releases: { account: string; day: string; claimId: string }[]
-  settles: { account: string; day: string; claimId: string }[]
+  claims: { account: string; day: string; seconds: number; limits: DictationLimits; pieceId?: string }[]
+  dispatches: { account: string; day: string; claimId: string; pieceId?: string }[]
+  releases: { account: string; day: string; claimId: string; pieceId?: string }[]
+  settles: { account: string; day: string; claimId: string; pieceId?: string; textLength?: number | null }[]
 }
 
 function countLedger(base: DictationLedgerWithSettle, claimRejects?: Error): CountedLedger {
   const claims: CountedLedger['claims'] = []
+  const dispatches: CountedLedger['dispatches'] = []
   const releases: CountedLedger['releases'] = []
   const settles: CountedLedger['settles'] = []
   const ledger: DictationLedgerWithSettle = {
-    claimDictation: async (account, day, seconds, limits) => {
-      claims.push({ account, day, seconds, limits })
+    claimDictation: async (account, day, seconds, limits, pieceId) => {
+      claims.push({ account, day, seconds, limits, ...(pieceId === undefined ? {} : { pieceId }) })
       if (claimRejects !== undefined) throw claimRejects
-      return base.claimDictation(account, day, seconds, limits)
+      return pieceId === undefined
+        ? base.claimDictation(account, day, seconds, limits)
+        : base.claimDictation(account, day, seconds, limits, pieceId)
     },
-    releaseDictation: async (account, day, claimId) => {
-      releases.push({ account, day, claimId })
-      await base.releaseDictation(account, day, claimId)
+    dispatchDictation: async (account, day, claimId, pieceId) => {
+      dispatches.push({ account, day, claimId, ...(pieceId === undefined ? {} : { pieceId }) })
+      await (pieceId === undefined
+        ? base.dispatchDictation(account, day, claimId)
+        : base.dispatchDictation(account, day, claimId, pieceId))
     },
-    settleDictation: async (account, day, claimId) => {
-      settles.push({ account, day, claimId })
-      await base.settleDictation(account, day, claimId)
+    releaseDictation: async (account, day, claimId, pieceId) => {
+      releases.push({ account, day, claimId, ...(pieceId === undefined ? {} : { pieceId }) })
+      await (pieceId === undefined
+        ? base.releaseDictation(account, day, claimId)
+        : base.releaseDictation(account, day, claimId, pieceId))
+    },
+    settleDictation: async (account, day, claimId, pieceId, textLength) => {
+      settles.push({ account, day, claimId, ...(pieceId === undefined ? {} : { pieceId }), textLength })
+      await base.settleDictation(account, day, claimId, pieceId, textLength)
     },
     dictationLeft: (account, day, limits) => base.dictationLeft(account, day, limits),
   }
-  return { ledger, claims, releases, settles }
+  return { ledger, claims, dispatches, releases, settles }
 }
 
-/** Makes every live claim look older than the grace time, as time passing would; settled and released stay as they are. */
+/** Makes every outstanding claim look older than the grace time, as time passing would; settled and released claims are already gone. */
 function ageLiveClaims(data: Map<string, string>, day: string, ageMs: number): void {
   const prefix = `dictation:${day}:claim:`
   for (const [key, raw] of [...data]) {
     if (!key.startsWith(prefix)) continue
-    const record = JSON.parse(raw) as Record<string, unknown>
-    if (record.state !== 'live') continue
+    const record = JSON.parse(raw) as Record<string, unknown> | null
+    if (record === null || typeof record !== 'object') continue
     data.set(key, JSON.stringify({ ...record, madeAtMs: Date.now() - ageMs }))
   }
 }
@@ -174,6 +186,7 @@ interface SetupOptions {
   speechImpl?: CallSpeech
   promptFor?: (language: DictationLanguage) => string
   claimRejects?: Error
+  auth?: AuthorizeResult
 }
 
 function setup(o: SetupOptions = {}) {
@@ -185,6 +198,7 @@ function setup(o: SetupOptions = {}) {
   const speechSpy = vi.fn(o.speechImpl ?? realCallSpeech)
   const promptFor = vi.fn(o.promptFor ?? ((_language: DictationLanguage): string => 'PROMPT-generated'))
   const authorize = vi.fn(async (req: Request): Promise<AuthorizeResult> => {
+    if (o.auth !== undefined) return o.auth
     const header = req.headers.get('authorization') ?? ''
     const account = header.startsWith('Bearer ') ? header.slice('Bearer '.length) : ''
     return {
@@ -205,7 +219,8 @@ function setup(o: SetupOptions = {}) {
   const left = (account = ACCOUNT_A, d = day): Promise<number> => counted.ledger.dictationLeft(account, d, limits)
   return {
     deps, ai, rawRun, speechSpy, authorize, promptFor, data: store.data, counted,
-    limits, left, claims: counted.claims, releases: counted.releases, settles: counted.settles, day,
+    limits, left, claims: counted.claims, dispatches: counted.dispatches, releases: counted.releases,
+    settles: counted.settles, day,
   }
 }
 
@@ -229,6 +244,8 @@ const FIXED_UPSTREAM_ERROR = 'The dictation service could not answer this reques
 const FIXED_NOT_CONFIGURED = 'This feature is not configured.'
 const FIXED_METHOD = 'This route does not take that method.'
 const FIXED_UPSTREAM_UNAVAILABLE = 'A service the relay needs could not be reached.'
+const FIXED_TOO_LONG = 'This piece is longer than the dictation time left today.'
+const FIXED_INTERNAL = 'The relay could not answer this request.'
 
 interface Answer {
   status: number
@@ -253,6 +270,7 @@ async function send(
 const nothingSpent = (s: ReturnType<typeof setup>): void => {
   expect(s.authorize).not.toHaveBeenCalled()
   expect(s.claims).toHaveLength(0)
+  expect(s.dispatches).toHaveLength(0)
   expect(s.releases).toHaveLength(0)
   expect(s.settles).toHaveLength(0)
   expect(s.rawRun).not.toHaveBeenCalled()
@@ -261,6 +279,7 @@ const nothingSpent = (s: ReturnType<typeof setup>): void => {
 const signedInOnly = (s: ReturnType<typeof setup>): void => {
   expect(s.authorize).toHaveBeenCalledTimes(1)
   expect(s.claims).toHaveLength(0)
+  expect(s.dispatches).toHaveLength(0)
   expect(s.releases).toHaveLength(0)
   expect(s.settles).toHaveLength(0)
   expect(s.rawRun).not.toHaveBeenCalled()
@@ -291,13 +310,26 @@ const mountEnv = (over: Record<string, unknown> = {}): Env => {
   return base as unknown as Env
 }
 
-function mountDeps(): { deps: RouterDeps; verify: ReturnType<typeof vi.fn> } {
-  const verify = vi.fn(async (): Promise<VerifyResult> => ({ ok: false, reason: 'missing' }))
+/** Mounted router deps. Signed in and approved by default, with an ordinary usage ledger for the authorize step. */
+function mountDeps(o: { signedIn?: boolean; allowed?: boolean } = {}): {
+  deps: RouterDeps; verify: ReturnType<typeof vi.fn>; allowList: { isAllowed: ReturnType<typeof vi.fn> }
+} {
+  const verify = vi.fn(async (): Promise<VerifyResult> => (o.signedIn === false
+    ? { ok: false, reason: 'missing' }
+    : { ok: true, identity: { email: 'advocate@example.com', sub: ACCOUNT_A } }))
+  const allowList = { isAllowed: vi.fn(async () => o.allowed !== false) }
+  const ledger = {
+    getUsage: vi.fn(async (_account: string, month: string) => ({
+      month, draftMatterIds: [], summaryReview: 0, ikSpendMicroUsd: 0,
+    })),
+    claim: vi.fn(), claimIk: vi.fn(), settle: vi.fn(), release: vi.fn(), totalSpend: vi.fn(async () => 0),
+  }
   const deps: RouterDeps = {
     verify: verify as unknown as RouterDeps['verify'], fetchJwks: vi.fn(),
-    allowList: { isAllowed: vi.fn(async () => true) }, ledger: null, now: () => NOW,
+    allowList: allowList as unknown as RouterDeps['allowList'],
+    ledger: ledger as unknown as RouterDeps['ledger'], now: () => NOW,
   }
-  return { deps, verify }
+  return { deps, verify, allowList }
 }
 
 const mountReq = (body: string = bodyOf()): Request =>
@@ -314,8 +346,22 @@ async function expectNotConfigured(patch: Record<string, unknown>): Promise<void
   const res = await handleRequest(mountReq(), env, deps)
   expect(res.status).toBe(503)
   expect(await res.json()).toEqual({ error: { code: 'not_configured', message: FIXED_NOT_CONFIGURED } })
-  // Never unlimited: no sign-in, no claim and no speech call is even attempted.
-  expect(verify).not.toHaveBeenCalled()
+  // Only a signed-in, approved caller learns that dictation is not configured; never unlimited: no claim or speech call.
+  expect(verify).toHaveBeenCalledTimes(1)
+  expect(deps.allowList.isAllowed).toHaveBeenCalledTimes(1)
+  expect(aiRun).not.toHaveBeenCalled()
+}
+
+/** A signed-in, approved caller whose LIMITS_JSON is so broken that authorize itself refuses with 500 internal. */
+async function expectInternalLimits(raw: string | undefined): Promise<void> {
+  const aiRun = vi.fn(async () => ({ text: 'made-up words' }))
+  const env = mountEnv({ LIMITS_JSON: raw, AI: { run: aiRun } })
+  const { deps, verify } = mountDeps()
+  const res = await handleRequest(mountReq(), env, deps)
+  expect(res.status).toBe(500)
+  expect(await res.json()).toEqual({ error: { code: 'internal', message: FIXED_INTERNAL } })
+  expect(verify).toHaveBeenCalledTimes(1)
+  // Never unlimited and never a configuration hint: no claim and no speech call.
   expect(aiRun).not.toHaveBeenCalled()
 }
 
@@ -385,11 +431,20 @@ describe('dictation config and limits: missing or broken field is 503 not_config
     JSON.stringify({ ...ENV_LIMITS, [field]: value })
   const limitsMissing = (field: string): string => JSON.stringify(withoutField(ENV_LIMITS, field))
 
-  const limitsCases: [string, string | undefined][] = [
+  // A LIMITS_JSON that authorize itself cannot parse is refused at sign-in with 500 internal, before dictation is
+  // reached: the same 500 the whole relay answers for a broken owner limits file, not a 503 about dictation.
+  const brokenLimitsJsonCases: [string, string | undefined][] = [
     ['no LIMITS_JSON', undefined],
     ['empty LIMITS_JSON', ''],
     ['LIMITS_JSON that is not JSON', '{'],
     ['LIMITS_JSON that is null', 'null'],
+  ]
+
+  it.each(brokenLimitsJsonCases)('%s is 500 internal at sign-in, never unlimited', async (_name, raw) => {
+    await expectInternalLimits(raw)
+  })
+
+  const limitsCases: [string, string | undefined][] = [
     ['missing dictationSecondsPerDayPerAccount', limitsMissing('dictationSecondsPerDayPerAccount')],
     ['dictationSecondsPerDayPerAccount zero', limitsWith('dictationSecondsPerDayPerAccount', 0)],
     ['dictationSecondsPerDayPerAccount negative', limitsWith('dictationSecondsPerDayPerAccount', -5)],
@@ -415,6 +470,60 @@ describe('dictation config and limits: missing or broken field is 503 not_config
 
 // ---------------------------------------------------------------------------------------------------------------
 
+describe('sign-in and approval come before configuration and before any body byte', () => {
+  it('an unsigned request with dictation off is 401 and reads no body', async () => {
+    const aiRun = vi.fn(async () => ({ text: 'made-up words' }))
+    const env = mountEnv({ DICTATION_CONFIG_JSON: undefined, AI: { run: aiRun } })
+    const { deps, verify, allowList } = mountDeps({ signedIn: false })
+    const request = new Request('https://relay.example/v1/dictate', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: bodyOf(),
+    })
+    const getReader = vi.spyOn(request.body as ReadableStream<Uint8Array>, 'getReader')
+    const res = await handleRequest(request, env, deps)
+    expect(res.status).toBe(401)
+    expect(await res.json()).toEqual({ error: { code: 'unauthenticated', message: 'Sign in again.' } })
+    expect(verify).toHaveBeenCalledTimes(1)
+    expect(allowList.isAllowed).not.toHaveBeenCalled()
+    expect(getReader).not.toHaveBeenCalled()
+    expect(aiRun).not.toHaveBeenCalled()
+  })
+
+  it('an unapproved account with dictation off is 403 not_allowed and reads no body', async () => {
+    const aiRun = vi.fn(async () => ({ text: 'made-up words' }))
+    const env = mountEnv({ DICTATION_CONFIG_JSON: undefined, AI: { run: aiRun } })
+    const { deps, verify } = mountDeps({ allowed: false })
+    const request = new Request('https://relay.example/v1/dictate', {
+      method: 'POST',
+      headers: { authorization: 'Bearer test-token', 'content-type': 'application/json' },
+      body: bodyOf(),
+    })
+    const getReader = vi.spyOn(request.body as ReadableStream<Uint8Array>, 'getReader')
+    const res = await handleRequest(request, env, deps)
+    expect(res.status).toBe(403)
+    expect(await res.json()).toEqual({ error: { code: 'not_allowed', message: 'This account is not approved.' } })
+    expect(verify).toHaveBeenCalledTimes(1)
+    expect(getReader).not.toHaveBeenCalled()
+    expect(aiRun).not.toHaveBeenCalled()
+  })
+
+  it('handleDictate answers the authorize refusal even with dictation off and never reads the body', async () => {
+    const refusal = new Response('{"error":{"code":"unauthenticated","message":"Sign in again."}}', { status: 401 })
+    const s = setup({ auth: { ok: false, response: refusal }, config: { enabled: false } })
+    const request = makeReq(bodyOf())
+    const getReader = vi.spyOn(request.body as ReadableStream<Uint8Array>, 'getReader')
+    const res = await handleDictate(request, ENV, s.deps)
+    expect(res).toBe(refusal)
+    expect(s.authorize).toHaveBeenCalledTimes(1)
+    expect(getReader).not.toHaveBeenCalled()
+    expect(s.claims).toHaveLength(0)
+    expect(s.rawRun).not.toHaveBeenCalled()
+  })
+})
+
+// ---------------------------------------------------------------------------------------------------------------
+
 describe('dictation limits: per advocate, total, exact edge, one second over, zero', () => {
   it('allows exactly the advocate limit, refuses one second over it, and leaves another advocate room', async () => {
     const s = setup({ limits: limitsOf(5, 100) })
@@ -428,7 +537,7 @@ describe('dictation limits: per advocate, total, exact edge, one second over, ze
 
     const over = await send(s, bodyFor(AUDIO_1S, 1_000))
     expect(over.status).toBe(429)
-    expect(over.json).toEqual({ error: { code: 'dictation_paused', message: FIXED_PAUSED } })
+    expect(over.json).toEqual({ error: { code: 'dictation_paused', message: FIXED_PAUSED, retryable: false }, secondsLeftToday: 0 })
     expect(s.claims.map((c) => c.seconds)).toEqual([3, 2, 1])
     expect(s.rawRun).toHaveBeenCalledTimes(2)
     expect(s.releases).toHaveLength(0)
@@ -454,10 +563,10 @@ describe('dictation limits: per advocate, total, exact edge, one second over, ze
 
     const third = await send(s, bodyFor(AUDIO_1S, 1_000), { token: ACCOUNT_B })
     expect(third.status).toBe(429)
-    expect(third.json).toEqual({ error: { code: 'dictation_paused', message: FIXED_PAUSED } })
+    expect(third.json).toEqual({ error: { code: 'dictation_paused', message: FIXED_PAUSED, retryable: false }, secondsLeftToday: 0 })
     const fourth = await send(s, bodyFor(AUDIO_1S, 1_000), { token: ACCOUNT_A })
     expect(fourth.status).toBe(429)
-    expect(fourth.json).toEqual({ error: { code: 'dictation_paused', message: FIXED_PAUSED } })
+    expect(fourth.json).toEqual({ error: { code: 'dictation_paused', message: FIXED_PAUSED, retryable: false }, secondsLeftToday: 0 })
 
     expect(s.rawRun).toHaveBeenCalledTimes(2)
     expect(s.releases).toHaveLength(0)
@@ -484,7 +593,7 @@ describe('dictation limits: per advocate, total, exact edge, one second over, ze
 
     const third = await send(s, bodyFor(AUDIO_1S, 1_000))
     expect(third.status).toBe(429)
-    expect(third.json).toEqual({ error: { code: 'dictation_paused', message: FIXED_PAUSED } })
+    expect(third.json).toEqual({ error: { code: 'dictation_paused', message: FIXED_PAUSED, retryable: false }, secondsLeftToday: 0 })
     expect(s.rawRun).toHaveBeenCalledTimes(2)
     expect(s.claims.every((c) => c.seconds >= 1)).toBe(true)
   })
@@ -550,7 +659,8 @@ describe('two dictation pieces at the same moment for the same advocate', () => 
     const winner = first.status === 200 ? first : second
     const loser = first.status === 200 ? second : first
     expect(winner.json).toEqual({ text: 'made-up words', secondsLeftToday: 2 })
-    expect(loser.json.error?.code).toBe('dictation_paused')
+    expect(loser.status).toBe(429)
+    expect(loser.json).toEqual({ error: { code: 'dictation_too_long', message: FIXED_TOO_LONG, retryable: false }, secondsLeftToday: 2 })
     expect(s.claims).toHaveLength(2)
     expect(s.rawRun).toHaveBeenCalledTimes(1)
     expect(s.data.get(`dictation:${DAY}:account:${ACCOUNT_A}`)).toBe('3')
@@ -752,7 +862,7 @@ describe('a forged sound length: the header says short, the packets say long, an
     const s = setup({ limits: limitsOf(5, 100) })
     const refused = await send(s, bodyFor(forged, DICTATION_MIN_MS, 'audio/webm'))
     expect(refused.status).toBe(429)
-    expect(refused.json).toEqual({ error: { code: 'dictation_paused', message: FIXED_PAUSED } })
+    expect(refused.json).toEqual({ error: { code: 'dictation_too_long', message: FIXED_TOO_LONG, retryable: false }, secondsLeftToday: 5 })
     // It was judged at its real length (12 s), not the half-second the caller stated.
     expect(s.claims[0]?.seconds).toBe(12)
     expect(s.rawRun).not.toHaveBeenCalled()
@@ -797,7 +907,7 @@ describe('silence: an empty answer text is a good answer and is still charged', 
     expect(r.json).toEqual({ text: '', secondsLeftToday: 0 })
     const next = await send(s, bodyFor(AUDIO_1S, 1_000))
     expect(next.status).toBe(429)
-    expect(next.json).toEqual({ error: { code: 'dictation_paused', message: FIXED_PAUSED } })
+    expect(next.json).toEqual({ error: { code: 'dictation_paused', message: FIXED_PAUSED, retryable: false }, secondsLeftToday: 0 })
     expect(s.rawRun).toHaveBeenCalledTimes(1)
   })
 })
@@ -948,15 +1058,15 @@ describe('wrong method, wrong type, oversized body and bad base64', () => {
     ['an extra field', bodyOf({ extra: 'x' })],
   ]
 
-  it.each(wrongBodies)('%s is 400 bad_request before sign-in', async (_name, raw) => {
+  it.each(wrongBodies)('%s is 400 bad_request after sign-in, before any claim or call', async (_name, raw) => {
     const s = setup()
     const r = await send(s, raw)
     expect(r.status).toBe(400)
     expect(r.json).toEqual({ error: { code: 'bad_request', message: FIXED_BAD_REQUEST } })
-    nothingSpent(s)
+    signedInOnly(s)
   })
 
-  it('accepts audio exactly at the configured base64 cap and refuses one character over with 413 before sign-in', async () => {
+  it('accepts audio exactly at the configured base64 cap and refuses one character over with 413 after sign-in, before any claim', async () => {
     const exact = setup({ config: { maxAudioBase64Chars: AUDIO_1S.length } })
     const ok = await send(exact, bodyFor(AUDIO_1S, 1_000))
     expect(ok.status).toBe(200)
@@ -966,7 +1076,7 @@ describe('wrong method, wrong type, oversized body and bad base64', () => {
     const refused = await send(over, bodyFor(AUDIO_1S, 1_000))
     expect(refused.status).toBe(413)
     expect(refused.json).toEqual({ error: { code: 'payload_too_large', message: FIXED_TOO_LARGE } })
-    nothingSpent(over)
+    signedInOnly(over)
   })
 
   it('refuses Content-Length one byte over the body limit before reading, and non-numeric values with 400', async () => {
@@ -977,7 +1087,7 @@ describe('wrong method, wrong type, oversized body and bad base64', () => {
     )
     expect(res.status).toBe(413)
     expect(await res.json()).toEqual({ error: { code: 'payload_too_large', message: FIXED_TOO_LARGE } })
-    nothingSpent(over)
+    signedInOnly(over)
 
     for (const bad of ['-1', '12.5', 'abc', '1e3', '', '_5', '12 34']) {
       const s = setup({ config: { maxAudioBase64Chars: 2_000 } })
@@ -986,7 +1096,7 @@ describe('wrong method, wrong type, oversized body and bad base64', () => {
       )
       expect(badRes.status, JSON.stringify(bad)).toBe(400)
       expect(await badRes.json()).toEqual({ error: { code: 'bad_request', message: FIXED_BAD_REQUEST } })
-      nothingSpent(s)
+      signedInOnly(s)
     }
   })
 
@@ -998,7 +1108,7 @@ describe('wrong method, wrong type, oversized body and bad base64', () => {
     )
     expect(overRes.status).toBe(413)
     expect(await overRes.json()).toEqual({ error: { code: 'payload_too_large', message: FIXED_TOO_LARGE } })
-    nothingSpent(lying)
+    signedInOnly(lying)
 
     const exact = setup({ config: { maxAudioBase64Chars: 2_000 } })
     const exactRes = await handleDictate(
@@ -1006,13 +1116,13 @@ describe('wrong method, wrong type, oversized body and bad base64', () => {
     )
     expect(exactRes.status).toBe(400)
     expect(await exactRes.json()).toEqual({ error: { code: 'bad_request', message: FIXED_BAD_REQUEST } })
-    nothingSpent(exact)
+    signedInOnly(exact)
 
     const noHeader = setup({ config: { maxAudioBase64Chars: 2_000 } })
     const noHeaderRes = await handleDictate(makeReq(' '.repeat(maxBody + 1)), ENV, noHeader.deps)
     expect(noHeaderRes.status).toBe(413)
     expect(await noHeaderRes.json()).toEqual({ error: { code: 'payload_too_large', message: FIXED_TOO_LARGE } })
-    nothingSpent(noHeader)
+    signedInOnly(noHeader)
   })
 
   it.each([
