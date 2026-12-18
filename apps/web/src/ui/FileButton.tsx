@@ -1,8 +1,9 @@
-// A file picker whose words come from the catalogue, so a Hindi screen shows no English "Choose File". A real file
-// input stays in the page (visually hidden, still reached by Tab and by tests through its label). Contract written
-// first; piece U finishes it. Props must not change.
+// A file picker whose words come from the catalogue, so a Hindi screen shows no English "Choose File". One tab
+// stop: the visible button. The real file input stays in the page (visually hidden, aria-hidden, out of the tab
+// order and still reached by tests through its aria-label) and the button opens its picker. Contract written first;
+// piece U finishes it. Props must not change.
 import { useId, useState } from 'react';
-import type { ChangeEvent, KeyboardEvent, Ref } from 'react';
+import type { ChangeEvent, Ref } from 'react';
 import { Icon } from './Icon';
 
 export interface FileButtonProps {
@@ -22,23 +23,18 @@ export function FileButton({ label, chosen, accept, multiple, disabled, id, inpu
   const own = useId();
   const inputId = id ?? `${own}-file`;
   const [focused, setFocused] = useState(false);
-  // A hidden file input does not open its picker on Space in every browser, so Enter and Space both ask for it here.
-  const openPicker = (event: KeyboardEvent<HTMLInputElement>): void => {
-    if (event.key !== 'Enter' && event.key !== ' ') return;
-    event.preventDefault();
-    event.currentTarget.click();
-  };
   return (
     <span className={focused ? 'file-button file-button--focused' : 'file-button'}
       style={{ display: 'inline-flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, maxWidth: '100%' }}>
       <input ref={inputRef} id={inputId} type="file" className="visually-hidden" accept={accept} multiple={multiple}
-        disabled={disabled} onChange={onChange} onKeyDown={openPicker}
-        onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} />
-      <label htmlFor={inputId} className="file-button__label"
+        disabled={disabled} onChange={onChange} tabIndex={-1} aria-hidden="true" aria-label={label} />
+      <button type="button" className="file-button__label" disabled={disabled}
+        onClick={() => document.getElementById(inputId)?.click()}
+        onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
         style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 44, padding: '0 12px' }}>
         <Icon name="upload" size={18} />
         {label}
-      </label>
+      </button>
       {chosen === undefined || chosen === null ? null : <span className="muted file-button__chosen" style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{chosen}</span>}
     </span>
   );

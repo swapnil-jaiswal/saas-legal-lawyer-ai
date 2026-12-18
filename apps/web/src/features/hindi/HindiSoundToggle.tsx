@@ -74,7 +74,7 @@ export const HindiSoundToggle: FC<HindiSoundToggleProps & { onConvert?: () => bo
 
       {/* The switch, its state word and its hint stay in sight; the shortcut, the convert button and the help table
           fold behind one quiet heading. */}
-      <Fold title={t('design_h.hindi.options')}>
+      <Fold title={t('design_h.hindi.options')} level={2}>
         <p className="muted" style={styles.note}>{t('hindi.switch.shortcut')}</p>
 
         {/* A pasted text is never converted by itself, so the advocate needs one small way to ask for it. It is drawn

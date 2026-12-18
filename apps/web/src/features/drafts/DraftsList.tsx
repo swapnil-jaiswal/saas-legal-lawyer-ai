@@ -15,15 +15,16 @@ const NOTE_MAX = 280;
 
 const listStyle: CSSProperties = { listStyle: 'none', padding: 0, maxWidth: '100%' };
 
-// The row is the position the open button covers: the button lies over the whole row, under the Edit dates fold.
 const cardStyle: CSSProperties = {
   boxSizing: 'border-box',
   maxWidth: '100%',
   padding: 16,
-  position: 'relative',
 };
 
-// One real button covering the whole row, so one press anywhere on it opens the draft.
+// The read-only line and its open button share this box: the button covers only the line, never the fold below it.
+const topStyle: CSSProperties = { position: 'relative', minWidth: 0 };
+
+// One real button covering the read-only line, so one press anywhere on the row's words opens the draft.
 const openButtonStyle: CSSProperties = {
   position: 'absolute',
   inset: 0,
@@ -37,8 +38,8 @@ const openButtonStyle: CSSProperties = {
   zIndex: 0,
 };
 
-// The fold sits above the covering button, so its heading and the fields it holds keep every press.
-const foldWrapStyle: CSSProperties = { position: 'relative', zIndex: 1, marginTop: 12, minWidth: 0 };
+// The fold sits below the row's buttons, in its own block, so an open fold covers nothing.
+const foldWrapStyle: CSSProperties = { marginTop: 12, minWidth: 0 };
 
 const fieldStyle: CSSProperties = { marginBottom: 8, minWidth: 0 };
 
@@ -128,6 +129,7 @@ const DraftRow = ({
 
   return (
     <li className="draft-row" style={cardStyle}>
+      <div style={topStyle}>
       <div style={readStyle}>
         <div style={titleRowStyle}>
           <span style={titleTextStyle}>{draft.title}</span>
@@ -177,7 +179,7 @@ const DraftRow = ({
         </div>
       </div>
 
-      {/* One real button over the whole row: a single press anywhere on the row, outside the fold, opens the draft. */}
+      {/* One real button over the read-only line: a single press anywhere on the row's words opens the draft. */}
       <button
         type="button"
         className="draft-row__open"
@@ -185,6 +187,7 @@ const DraftRow = ({
         aria-label={draft.title}
         onClick={() => onOpen(draft.id)}
       />
+      </div>
 
       <div className="span-all" style={foldWrapStyle}>
         <Fold title={t('design_d.drafts.edit_dates')}>

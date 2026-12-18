@@ -108,6 +108,22 @@ describe('DraftsList', () => {
     expect(screen.getByRole('button', { name: 'Edit dates' })).toHaveAttribute('aria-expanded', 'false');
   });
 
+  it('keeps the open button over the read-only line only, with the fold below it', () => {
+    renderList([meta()]);
+    const open = screen.getByRole('button', { name: 'Invented writ petition' });
+    const box = open.parentElement;
+    expect(box).not.toBeNull();
+    expect(box?.style.position).toBe('relative');
+    // The button's box holds the row's words and not the fold, so an open fold covers nothing.
+    expect(box?.textContent).toContain('Invented writ petition');
+    expect(box?.contains(screen.getByRole('button', { name: 'Edit dates' }))).toBe(false);
+    expect(box?.parentElement?.tagName).toBe('LI');
+    expect(box?.parentElement?.classList.contains('draft-row')).toBe(true);
+    expect(box?.nextElementSibling?.contains(screen.getByRole('button', { name: 'Edit dates' }))).toBe(true);
+    expect(open.style.position).toBe('absolute');
+    expect(open.style.inset).toBe('0px');
+  });
+
   it('opens a draft with one press on the row', async () => {
     const props = renderList([meta()]);
     await userEvent.click(screen.getByRole('button', { name: 'Invented writ petition' }));

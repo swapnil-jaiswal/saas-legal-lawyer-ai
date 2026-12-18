@@ -294,7 +294,11 @@ for (const size of SIZES) {
     await expect(row.getByRole('textbox', { name: 'Due date' })).toHaveValue('2026-12-20');
 
     await expectPhoneScreen(page, size.width, `Drafts ${size.label}`);
-    await expectFocusReachable(page, page.getByRole('textbox', { name: 'Title' }), `Drafts ${size.label}`);
+    // After a draft is made the new-draft form folds behind "+ New draft" (design stage 3), so it is opened again
+    // before its Title box is focused.
+    const titleBoxAfter = page.getByRole('textbox', { name: 'Title' });
+    if (!(await titleBoxAfter.isVisible())) await page.getByRole('button', { name: '+ New draft' }).click();
+    await expectFocusReachable(page, titleBoxAfter, `Drafts ${size.label}`);
 
     // The due list, with the same drafts.
     await openView(page, 'Due');

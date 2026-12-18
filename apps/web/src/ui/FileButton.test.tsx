@@ -1,29 +1,46 @@
 import { createRef } from 'react';
 import type { ChangeEvent } from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { FileButton } from './FileButton';
 
 describe('FileButton', () => {
-  it('looks like a secondary button and is the input\u2019s accessible name', () => {
+  it('gives one tab stop: a visible button that opens the hidden input', async () => {
+    const user = userEvent.setup();
     const onChange = vi.fn();
     const inputRef = createRef<HTMLInputElement>();
-    render(
+    const { container } = render(
       <FileButton label="Upload an annexure" accept=".pdf" multiple id="annexure-file" inputRef={inputRef} onChange={onChange} />,
     );
+    const button = screen.getByRole('button', { name: 'Upload an annexure' });
+    expect(button.tagName).toBe('BUTTON');
+    expect(button).toHaveAttribute('type', 'button');
+    expect(button).toHaveClass('file-button__label');
+    expect(button).not.toHaveAttribute('aria-hidden');
     const input = screen.getByLabelText('Upload an annexure') as HTMLInputElement;
+    expect(input.tagName).toBe('INPUT');
     expect(input).toHaveAttribute('type', 'file');
     expect(input).toHaveAttribute('accept', '.pdf');
     expect(input.multiple).toBe(true);
     expect(input.id).toBe('annexure-file');
     expect(input).toHaveClass('visually-hidden');
+    expect(input).toHaveAttribute('tabindex', '-1');
+    expect(input).toHaveAttribute('aria-hidden', 'true');
     expect(inputRef.current).toBe(input);
-    const label = screen.getByText('Upload an annexure');
-    expect(label.tagName).toBe('LABEL');
-    expect(label).toHaveAttribute('for', 'annexure-file');
-    expect(label).toHaveClass('file-button__label');
-    expect(label).not.toHaveAttribute('aria-hidden');
+    // The picker is opened by the button, never by a tab stop of its own.
+    const click = vi.spyOn(input, 'click').mockImplementation(() => {});
+    const wrapper = container.querySelector('.file-button');
+    expect(wrapper).not.toHaveClass('file-button--focused');
+    await user.click(button);
+    expect(click).toHaveBeenCalledTimes(1);
+    expect(button).toHaveFocus();
+    expect(wrapper).toHaveClass('file-button--focused');
+    act(() => { button.blur(); });
+    expect(wrapper).not.toHaveClass('file-button--focused');
+    await user.tab();
+    expect(button).toHaveFocus();
+    expect(wrapper).toHaveClass('file-button--focused');
   });
 
   it('shows the chosen name beside the button, and nothing when there is none', () => {
@@ -46,34 +63,24 @@ describe('FileButton', () => {
     expect(event.target.files?.[0]?.name).toBe('affidavit.pdf');
   });
 
-  it('opens the picker on Enter and on Space, and on no other key', () => {
+  it('opens the picker on Enter and on Space, and on no other key', async () => {
+    const user = userEvent.setup();
     render(<FileButton label="Upload an annexure" onChange={vi.fn()} />);
     const input = screen.getByLabelText('Upload an annexure');
+    const button = screen.getByRole('button', { name: 'Upload an annexure' });
     const click = vi.spyOn(input, 'click').mockImplementation(() => {});
-    fireEvent.keyDown(input, { key: 'Enter' });
+    button.focus();
+    await user.keyboard('{Enter}');
     expect(click).toHaveBeenCalledTimes(1);
-    fireEvent.keyDown(input, { key: ' ' });
+    await user.keyboard(' ');
     expect(click).toHaveBeenCalledTimes(2);
-    fireEvent.keyDown(input, { key: 'Tab' });
-    fireEvent.keyDown(input, { key: 'a' });
+    await user.keyboard('a');
     expect(click).toHaveBeenCalledTimes(2);
   });
 
-  it('shows a focus ring class while the hidden input has the focus', async () => {
-    const user = userEvent.setup();
-    const { container } = render(<FileButton label="Upload an annexure" onChange={vi.fn()} />);
-    const input = screen.getByLabelText('Upload an annexure');
-    const wrapper = container.querySelector('.file-button');
-    expect(wrapper).not.toHaveClass('file-button--focused');
-    await user.tab();
-    expect(input).toHaveFocus();
-    expect(wrapper).toHaveClass('file-button--focused');
-    fireEvent.blur(input);
-    expect(wrapper).not.toHaveClass('file-button--focused');
-  });
-
-  it('passes disabled to the input', () => {
+  it('passes disabled to the input and disables the button', () => {
     render(<FileButton label="Upload an annexure" disabled onChange={vi.fn()} />);
     expect(screen.getByLabelText('Upload an annexure')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Upload an annexure' })).toBeDisabled();
   });
 });
