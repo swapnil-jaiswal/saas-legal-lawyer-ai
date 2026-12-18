@@ -129,6 +129,21 @@ describe('measureSoundMs: MP4', () => {
     expect(measureSoundMs('audio/mp4', bytes, 35_000)).toBeNull()
   })
 
+  it('accepts an audio/mp4 piece up to 128 kbit/s (16 bytes per ms plus 2 KB) and refuses one byte over', () => {
+    const base = buildMp4({ durationMs: 1_000 })
+    const measured = measureSoundMs('audio/mp4', base)
+    if (measured === null) throw new Error('expected a measured length')
+    // 12,000 bytes of padding is under the 128 kbit/s ceiling for mp4, unlike webm and ogg.
+    expect(measureSoundMs('audio/mp4', buildMp4({ durationMs: 1_000, paddingBytes: 12_000 }))).toBeCloseTo(1_000, -1)
+    const ceiling = Math.floor(measured * 16 + 2048)
+    const atCeiling = buildMp4({ durationMs: 1_000, paddingBytes: ceiling - base.length - 8 })
+    expect(atCeiling.length).toBe(ceiling)
+    expect(measureSoundMs('audio/mp4', atCeiling)).toBeCloseTo(1_000, -1)
+    const overCeiling = buildMp4({ durationMs: 1_000, paddingBytes: ceiling + 1 - base.length - 8 })
+    expect(overCeiling.length).toBe(ceiling + 1)
+    expect(measureSoundMs('audio/mp4', overCeiling)).toBeNull()
+  })
+
   it('refuses a tiny trun that names 50 million samples, without looping', () => {
     const bytes = buildHostileMp4({ sampleCount: 50_000_000 })
     const started = Date.now()
@@ -158,7 +173,7 @@ describe('measureSoundMs: MP4', () => {
     ['an AAC rate other than 44100 or 48000', buildMp4({ durationMs: 4_000, sampleRate: 32_000 })],
     ['a sample entry that disagrees with its esds codec config', buildMp4({ durationMs: 4_000, sampleRate: 48_000, esds: 'mismatch' })],
     ['an AAC sample entry without a codec config', buildMp4({ durationMs: 4_000, esds: 'missing' })],
-    ['a body larger than the measured length could hold at 64 kbit/s', buildMp4({ durationMs: 1_000, paddingBytes: 12_000 })],
+    ['a body larger than the measured length could hold at 128 kbit/s', buildMp4({ durationMs: 1_000, paddingBytes: 20_000 })],
     ['a video-only track', buildMp4({ durationMs: 1_000, handler: 'vide' })],
     ['two sound tracks', buildMp4({ durationMs: 1_000, extraSoundTrack: true })],
     ['an unsupported sample format', buildMp4({ durationMs: 1_000, format: 'alac' })],

@@ -53,9 +53,8 @@ function pureStore() {
   const claim = (account: string, day: string, seconds: number, l: DictationLimits, claimId = `c${++n}`, pieceId?: string):
     DictationClaim => run({ op: 'claimDictation', account, day, seconds, limits: l, claimId, nowMs,
       ...(pieceId === undefined ? {} : { pieceId }) })
-  const dispatch = (account: string, day: string, claimId: string, pieceId?: string): void => {
+  const dispatch = (account: string, day: string, claimId: string, pieceId?: string): boolean =>
     run({ op: 'dispatchDictation', account, day, claimId, ...(pieceId === undefined ? {} : { pieceId }) })
-  }
   const release = (account: string, day: string, claimId: string, pieceId?: string): void => {
     run({ op: 'releaseDictation', account, day, claimId, ...(pieceId === undefined ? {} : { pieceId }) })
   }
@@ -609,9 +608,12 @@ describe('the pure dictation ledger: dispatch, claims and pieces', () => {
       ok: false, secondsLeft: 16, refused: 'piece_charged', pieceState: 'reserved',
     })
     expect(s.snapshot()).toBe(before)
-    // Another account and another day are separate pieces.
+    // Another account is a separate piece.
     expect(okClaim(s.claim(B, DAY, 1, l, undefined, 'piece-1')).ok).toBe(true)
-    expect(okClaim(s.claim(A, NEXT, 1, l, undefined, 'piece-1')).ok).toBe(true)
+    // A retry that crosses midnight UTC still finds yesterday's piece and is refused.
+    expect(s.claim(A, NEXT, 1, l, undefined, 'piece-1')).toMatchObject({
+      ok: false, refused: 'piece_charged', pieceState: 'reserved',
+    })
     s.dispatch(A, DAY, first.claimId, 'piece-1')
     expect(s.data.get(pieceKey)).toEqual({ state: 'dispatched', textLength: null })
     s.settle(A, DAY, first.claimId, 'piece-1', 12)
@@ -631,6 +633,41 @@ describe('the pure dictation ledger: dispatch, claims and pieces', () => {
     expect(s.data.has(`dictation:${DAY}:claim:${r.claimId}`)).toBe(false)
     expect(s.left(A, DAY, l)).toBe(10)
     expect(okClaim(s.claim(A, DAY, 3, l, undefined, 'piece-r')).ok).toBe(true)
+  })
+
+  it('says whether dispatch found a live claim, and a swept claim is false with its reserved piece forgotten', () => {
+    const s = pureStore()
+    const l = limits(10, 10)
+    s.setNow(1_000_000)
+    const r = okClaim(s.claim(A, DAY, 3, l, undefined, 'piece-s'))
+    expect(s.dispatch(A, DAY, r.claimId, 'piece-s')).toBe(true)
+    // Dispatching again finds it already dispatched, still a live claim.
+    expect(s.dispatch(A, DAY, r.claimId, 'piece-s')).toBe(true)
+    expect(s.dispatch(A, DAY, 'no-such-claim')).toBe(false)
+    expect(s.dispatch(B, DAY, r.claimId)).toBe(false)
+
+    const stale = okClaim(s.claim(A, DAY, 2, l, undefined, 'piece-w'))
+    expect(s.data.get(`dictation:${DAY}:piece:${A}:piece-w`)).toEqual({ state: 'reserved', textLength: null })
+    s.setNow(1_000_000 + 120_001)
+    expect(s.left(A, DAY, l)).toBe(7)
+    // The sweep deletes the reserved piece record too, so a retry of the same piece id is accepted.
+    expect(s.data.has(`dictation:${DAY}:piece:${A}:piece-w`)).toBe(false)
+    expect(s.dispatch(A, DAY, stale.claimId, 'piece-w')).toBe(false)
+    expect(okClaim(s.claim(A, DAY, 2, l, undefined, 'piece-w')).ok).toBe(true)
+  })
+
+  it('refuses a piece id already charged yesterday when the retry crosses midnight UTC', () => {
+    const s = pureStore()
+    const l = limits(10, 10)
+    s.setNow(1_000_000)
+    const r = okClaim(s.claim(A, DAY, 3, l, undefined, 'piece-m'))
+    s.dispatch(A, DAY, r.claimId, 'piece-m')
+    s.settle(A, DAY, r.claimId, 'piece-m', 5)
+    expect(s.claim(A, NEXT, 3, l, undefined, 'piece-m')).toMatchObject({
+      ok: false, refused: 'piece_charged', pieceState: 'settled',
+    })
+    // Older than the previous day is not looked up: the retry window is one UTC midnight.
+    expect(okClaim(s.claim(A, '2026-12-17', 3, l, undefined, 'piece-m')).ok).toBe(true)
   })
 
   it('rejects a malformed piece id with RangeError and writes nothing', () => {
@@ -683,6 +720,44 @@ describe('createDictationLedger: sweep, index and pieces over UsageLedgerDO', ()
     expect(o.access.lists).toEqual([])
     const allowed = new Set([`dictation:${DAY}:account:${A}`, `dictation:${DAY}:total`, `dictation:${DAY}:open`])
     expect(o.access.gets.every((key) => allowed.has(key))).toBe(true)
+  })
+
+  it('returns true for a live claim, false once swept, and the sweep deletes its reserved piece record', async () => {
+    const o = object()
+    const l = limits(10, 10)
+    const claim = await o.ledger.claimDictation(A, DAY, 3, l, 'piece-d')
+    if (!claim.ok) throw new Error('expected claim')
+    expect(await o.ledger.dispatchDictation(A, DAY, claim.claimId, 'piece-d')).toBe(true)
+    expect(await o.ledger.dispatchDictation(A, DAY, 'no-such-claim')).toBe(false)
+
+    const other = await o.ledger.claimDictation(B, DAY, 2, l, 'piece-e')
+    if (!other.ok) throw new Error('expected claim')
+    const staleAt = Date.now() - 120_001
+    const claimKey = `dictation:${DAY}:claim:${other.claimId}`
+    const record = JSON.parse(o.data.get(claimKey) ?? '{}') as Record<string, unknown>
+    o.data.set(claimKey, JSON.stringify({ ...record, madeAtMs: staleAt }))
+    const openKey = `dictation:${DAY}:open`
+    const open = JSON.parse(o.data.get(openKey) ?? '{}') as Record<string, Record<string, unknown>>
+    open[other.claimId] = { ...open[other.claimId], madeAtMs: staleAt }
+    o.data.set(openKey, JSON.stringify(open))
+
+    expect(await o.ledger.dictationLeft(A, DAY, l)).toBe(7)
+    expect(o.data.has(`dictation:${DAY}:piece:${B}:piece-e`)).toBe(false)
+    expect(await o.ledger.dispatchDictation(B, DAY, other.claimId, 'piece-e')).toBe(false)
+    const retry = await o.ledger.claimDictation(B, DAY, 2, l, 'piece-e')
+    expect(retry.ok).toBe(true)
+  })
+
+  it('refuses a piece charged yesterday when retried after midnight UTC, over the real object', async () => {
+    const o = object()
+    const l = limits(10, 10)
+    const claim = await o.ledger.claimDictation(A, DAY, 3, l, 'piece-n')
+    if (!claim.ok) throw new Error('expected claim')
+    await o.ledger.dispatchDictation(A, DAY, claim.claimId, 'piece-n')
+    await o.ledger.settleDictation(A, DAY, claim.claimId, 'piece-n', 4)
+    const repeat = await o.ledger.claimDictation(A, NEXT, 3, l, 'piece-n')
+    expect(repeat).toMatchObject({ ok: false, refused: 'piece_charged', pieceState: 'settled' })
+    expect(await o.ledger.dictationLeft(A, NEXT, l)).toBe(10)
   })
 
   it('stores only the piece state and text length, never the text, and refuses a repeat', async () => {

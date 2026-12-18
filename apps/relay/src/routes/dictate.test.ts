@@ -47,6 +47,7 @@ function setup(o: {
   claim?: DictationClaim | Error
   speech?: SpeechOutcome | Error
   auth?: AuthorizeResult
+  dispatch?: boolean
   deps?: Partial<DictationRouteDeps>
 } = {}) {
   const claimDictation = vi.fn(async (
@@ -57,7 +58,7 @@ function setup(o: {
   })
   const dispatchDictation = vi.fn(async (
     _account: string, _day: string, _claimId: string, _pieceId?: string,
-  ): Promise<void> => undefined)
+  ): Promise<boolean> => o.dispatch ?? true)
   const releaseDictation = vi.fn(async (
     _account: string, _day: string, _claimId: string, _pieceId?: string,
   ): Promise<void> => undefined)
@@ -182,10 +183,11 @@ describe('handleDictate: refusals before any claim or call', () => {
     nothingSpent(s)
   })
 
-  it('refuses sound longer than 60 seconds at 4,000 bytes a second with 413', async () => {
-    // 60 s at 4,000 B/s = 240,000 bytes; 320,004 base64 chars describe more than that.
+  it('refuses sound over the 562,048-byte cap (35 s at 128 kbit/s plus 2 KB overhead) with 413', async () => {
+    // 16 bytes per ms of the 35 s maximum plus 2,048 bytes overhead = 562,048 bytes; 749,404 base64 chars
+    // describe 562,053 bytes, more than that.
     const s = setup({ deps: { config: { ...CONFIG, maxAudioBase64Chars: 2_000_000 } } })
-    const r = await run(s, bodyOf({ audio: 'A'.repeat(320_004), durationMs: 500 }))
+    const r = await run(s, bodyOf({ audio: 'A'.repeat(749_404), durationMs: 500 }))
     expect(r.status).toBe(413)
     expect(r.json.error?.code).toBe('payload_too_large')
     nothingSpent(s)
@@ -225,6 +227,20 @@ describe('handleDictate: refusals before any claim or call', () => {
     expect(pulled).toBeGreaterThan(0)
     expect(pulled).toBeLessThan(300_000)
     nothingSpent(s)
+  })
+
+  it('accepts a full maximum-length audio/mp4 piece at 128 kbit/s within the body byte cap', async () => {
+    const durationMs = 34_990
+    const base = buildMp4({ durationMs })
+    const targetBytes = 16 * durationMs + 2048
+    const bytes = buildMp4({ durationMs, paddingBytes: targetBytes - base.length - 8 })
+    expect(bytes.length).toBe(targetBytes)
+    const s = setup({ deps: { config: { ...CONFIG, maxAudioBase64Chars: 1_500_000, maxChunkMs: 35_000 } } })
+    const r = await run(s, bodyOf({
+      audio: Buffer.from(bytes).toString('base64'), mime: 'audio/mp4', durationMs,
+    }))
+    expect(r.status).toBe(200)
+    expect(s.callSpeech).toHaveBeenCalledTimes(1)
   })
 
   it('accepts a browser mime with a codec parameter by comparing the base type in small letters', async () => {
@@ -476,6 +492,31 @@ describe('handleDictate: claim, call and answer', () => {
     expect(s.settleDictation).toHaveBeenCalledTimes(1)
   })
 
+  it.each([
+    ['not_started', { ok: false, reason: 'not_started' } as SpeechOutcome, 502, 'upstream_error'],
+    ['allocation_used_up', { ok: false, reason: 'allocation_used_up' } as SpeechOutcome, 429, 'dictation_paused'],
+  ])('retries a failed release once after %s in the same waitUntil work', async (_reason, speech, status, code) => {
+    const s = setup({ speech })
+    s.releaseDictation.mockRejectedValueOnce(new Error('down'))
+    const r = await run(s)
+    expect(r.status).toBe(status)
+    expect(r.json.error?.code).toBe(code)
+    expect(s.releaseDictation).toHaveBeenCalledTimes(2)
+    expect(s.releaseDictation).toHaveBeenNthCalledWith(1, ACCOUNT, DAY, 'claim-1', undefined)
+    expect(s.releaseDictation).toHaveBeenNthCalledWith(2, ACCOUNT, DAY, 'claim-1', undefined)
+    expect(s.settleDictation).not.toHaveBeenCalled()
+  })
+
+  it('retries the release only once and still answers the failure when both releases reject', async () => {
+    const s = setup({ speech: { ok: false, reason: 'not_started' } })
+    s.releaseDictation.mockRejectedValue(new Error('down'))
+    const r = await run(s)
+    expect(r.status).toBe(502)
+    expect(r.json.error?.code).toBe('upstream_error')
+    expect(s.releaseDictation).toHaveBeenCalledTimes(2)
+    expect(s.settleDictation).not.toHaveBeenCalled()
+  })
+
   it('a rejected release does not hide the failure answer', async () => {
     const s = setup({ speech: { ok: false, reason: 'not_started' } })
     s.releaseDictation.mockRejectedValueOnce(new Error('down'))
@@ -516,6 +557,23 @@ describe('handleDictate: sign-in order, dispatch, settlement and piece ids', () 
     expect(r.json.error?.code).toBe('upstream_unavailable')
     expect(s.callSpeech).not.toHaveBeenCalled()
     expect(s.releaseDictation).toHaveBeenCalledWith(ACCOUNT, DAY, 'claim-1', undefined)
+  })
+
+  it('calls no speech service and answers retryable upstream_unavailable when dispatch did not find the claim', async () => {
+    const s = setup({ dispatch: false })
+    const r = await run(s)
+    expect(r.status).toBe(503)
+    expect(r.json).toEqual({
+      error: {
+        code: 'upstream_unavailable',
+        message: 'A service the relay needs could not be reached.',
+        retryable: true,
+      },
+    })
+    expect(s.dispatchDictation).toHaveBeenCalledTimes(1)
+    expect(s.callSpeech).not.toHaveBeenCalled()
+    expect(s.settleDictation).not.toHaveBeenCalled()
+    expect(s.releaseDictation).not.toHaveBeenCalled()
   })
 
   it('runs dispatch, speech and settle as one promise passed to waitUntil and awaited', async () => {

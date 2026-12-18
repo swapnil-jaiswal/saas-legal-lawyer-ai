@@ -208,7 +208,10 @@ export class UsageLedgerDO {
     return result
   }
 
-  /** A null value in the map deletes the key; all other values are written together, up to 100 keys in one storage.put call. */
+  /**
+   * A null value in the map deletes the key; all other values are written together. Puts and deletes are all
+   * issued with no await between them (up to 100 keys per call), so they land in one storage batch.
+   */
   private async applyWrites(writes: Map<string, unknown>): Promise<void> {
     const puts: [string, unknown][] = []
     const deletes: string[] = []
@@ -216,14 +219,16 @@ export class UsageLedgerDO {
       if (value === null) deletes.push(key)
       else puts.push([key, value])
     }
-    // Storage takes a bounded number of keys per call, so a large sweep goes out in batches of at most 100. A sign-in
-    // writes two keys, so it is always one call.
+    // Storage takes a bounded number of keys per call, so a large sweep goes out in batches of at most 100.
+    // Every batch is issued before awaiting any of them: counter, index, claim delete and piece record together.
+    const pending: Promise<unknown>[] = []
     for (let start = 0; start < puts.length; start += STORAGE_BATCH_KEYS) {
-      await this.storage.put(Object.fromEntries(puts.slice(start, start + STORAGE_BATCH_KEYS)))
+      pending.push(this.storage.put(Object.fromEntries(puts.slice(start, start + STORAGE_BATCH_KEYS))))
     }
     for (let start = 0; start < deletes.length; start += STORAGE_BATCH_KEYS) {
-      await this.storage.delete(deletes.slice(start, start + STORAGE_BATCH_KEYS))
+      pending.push(this.storage.delete(deletes.slice(start, start + STORAGE_BATCH_KEYS)))
     }
+    await Promise.all(pending)
   }
 
   private async scheduleAlarmIfNone(atMs: number): Promise<void> {
@@ -241,7 +246,7 @@ export class UsageLedgerDO {
    * One claim reads its counters and the outstanding index; the sweep may refund a call belonging to another
    * account, so that account's counter is loaded too before anything is computed.
    */
-  private async applyDictation(op: DictationLedgerOp): Promise<DictationClaimResult | number | null> {
+  private async applyDictation(op: DictationLedgerOp): Promise<DictationClaimResult | number | boolean | null> {
     const values = new Map(await this.storage.get(dictationLedgerKeys(op)))
     if (op.op === 'claimDictation' || op.op === 'dictationLeft') {
       const extra = sweepAccountKeys(values, op.day, op.nowMs)
@@ -341,8 +346,8 @@ export const createDictationLedger = (ns: DurableObjectNamespace): DictationLedg
       post<DictationClaimResult>({ op: 'claimDictation', account, day, seconds, limits,
         ...(pieceId === undefined ? {} : { pieceId }) }),
     dispatchDictation: (account: string, day: string, claimId: string, pieceId?: string) =>
-      post<null>({ op: 'dispatchDictation', account, day, claimId,
-        ...(pieceId === undefined ? {} : { pieceId }) }).then(() => undefined),
+      post<boolean>({ op: 'dispatchDictation', account, day, claimId,
+        ...(pieceId === undefined ? {} : { pieceId }) }),
     releaseDictation: (account: string, day: string, claimId: string, pieceId?: string) =>
       post<null>({ op: 'releaseDictation', account, day, claimId,
         ...(pieceId === undefined ? {} : { pieceId }) }).then(() => undefined),

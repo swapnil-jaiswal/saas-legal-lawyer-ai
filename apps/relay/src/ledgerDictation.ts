@@ -8,8 +8,9 @@
 //                                      every live claim, so a status read never scans the claim keys
 //   dictation:<day>:claim:<claimId>    one outstanding claim, deleted the moment it is settled, released or swept
 //   dictation:<day>:piece:<account>:<pieceId>  per-piece result of the day: claim state and text length only,
-//                                      never the text. A repeat of the same account and piece id on the same day
-//                                      is refused without a new claim or call.
+//                                      never the text. A repeat of the same account and piece id on the same day,
+//                                      or on the day after the charge, is refused without a new claim or call.
+//                                      A sweep that refunds an undispatched claim also deletes its reserved piece.
 //
 // A claim reads both counters and the outstanding index, decides both limits together, and writes both counters,
 // the claim and the index in one step: either both counters move or neither does. A release gives exactly one live
@@ -30,7 +31,8 @@ export type DictationClaimResult = Extract<DictationClaim, { ok: true }> | (Extr
 
 export interface DictationLedgerWithSettle extends DictationLedger {
   claimDictation(account: string, day: string, seconds: number, limits: DictationLimits, pieceId?: string): Promise<DictationClaimResult>
-  dispatchDictation(account: string, day: string, claimId: string, pieceId?: string): Promise<void>
+  /** True only when the claim was found and is now dispatched; false when it was swept or cleaned. */
+  dispatchDictation(account: string, day: string, claimId: string, pieceId?: string): Promise<boolean>
   releaseDictation(account: string, day: string, claimId: string, pieceId?: string): Promise<void>
   settleDictation(account: string, day: string, claimId: string, pieceId?: string, textLength?: number | null): Promise<void>
 }
@@ -44,7 +46,7 @@ export type DictationLedgerOp =
 
 export interface DictationLedgerResults {
   claimDictation: DictationClaimResult
-  dispatchDictation: null
+  dispatchDictation: boolean
   releaseDictation: null
   settleDictation: null
   dictationLeft: number
@@ -72,6 +74,14 @@ export function dictationDayOf(nowMs: number): string {
   const now = new Date(nowMs)
   const pad = (value: number): string => String(value).padStart(2, '0')
   return `${String(now.getUTCFullYear())}-${pad(now.getUTCMonth() + 1)}-${pad(now.getUTCDate())}`
+}
+
+/** The UTC day just before a valid UTC day, so a retry that crosses midnight still finds yesterday's piece. */
+function dayBefore(day: string): string {
+  const stamp = Date.UTC(
+    Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1, Number(day.slice(8, 10)),
+  ) - DAY_MS
+  return dictationDayOf(stamp)
 }
 
 /** A real UTC day 'YYYY-MM-DD'. A malformed day is a caller bug (RangeError), never a fresh key. */
@@ -277,6 +287,10 @@ function sweepStaleClaims(values: ReadonlyMap<string, unknown>, day: string, now
     writes.set(accountKey, accountLeft)
     writes.set(totalKey, totalLeft)
     writes.set(dictationClaimKey(day, claimId), null)
+    // The piece was only reserved, never charged: forget it so a retry of the same piece id is accepted.
+    if (entry.pieceId !== undefined) {
+      writes.set(dictationPieceKey(day, entry.account, entry.pieceId), null)
+    }
     delete index[claimId]
     changed = true
   }
@@ -291,7 +305,7 @@ function leftOf(accountUsed: number, totalUsed: number, limits: DictationLimits)
   return Math.min(byAccount, byTotal)
 }
 
-type Applied = { result: DictationClaimResult | number | null; writes: Map<string, unknown> }
+type Applied = { result: DictationClaimResult | number | boolean | null; writes: Map<string, unknown> }
 
 function entryOf(record: ClaimRecord): OpenEntry {
   return {
@@ -318,9 +332,11 @@ function claim(values: ReadonlyMap<string, unknown>, op: Extract<DictationLedger
   const totalUsed = swept.used.get(totalKey) ?? readUsed(values, totalKey)
   const secondsLeft = leftOf(accountUsed, totalUsed, limits)
 
-  // A repeat of the same account and piece id on the same day: answer from the stored piece state only.
+  // A repeat of the same account and piece id on the same day, or on the day after its charge (a retry that
+  // crosses midnight UTC): answer from the stored piece state only.
   if (pieceId !== undefined) {
     const piece = readPiece(values, dictationPieceKey(day, account, pieceId))
+      ?? readPiece(values, dictationPieceKey(dayBefore(day), account, pieceId))
     if (piece !== null) {
       return { result: { ok: false, secondsLeft, refused: 'piece_charged', pieceState: piece.state }, writes: swept.writes }
     }
@@ -358,11 +374,11 @@ function dispatch(values: ReadonlyMap<string, unknown>, op: Extract<DictationLed
   const day = requireDay(op.day)
   const pieceId = optionalPieceId(op.pieceId)
   const claimId = requireClaimId(op.claimId)
-  if (claimId === null) return { result: null, writes: new Map() }
+  if (claimId === null) return { result: false, writes: new Map() }
   const claimKey = dictationClaimKey(day, claimId)
   const stored = readClaim(values, claimKey)
-  if (stored === null || stored.account !== account || stored.day !== day) return { result: null, writes: new Map() }
-  if (stored.dispatched) return { result: null, writes: new Map() }
+  if (stored === null || stored.account !== account || stored.day !== day) return { result: false, writes: new Map() }
+  if (stored.dispatched) return { result: true, writes: new Map() }
 
   const writes = new Map<string, unknown>()
   const next: ClaimRecord = { ...stored, dispatched: true }
@@ -376,7 +392,7 @@ function dispatch(values: ReadonlyMap<string, unknown>, op: Extract<DictationLed
     const pieceKey = dictationPieceKey(day, account, pieceId)
     if (readPiece(values, pieceKey) !== null) writes.set(pieceKey, { state: 'dispatched', textLength: null })
   }
-  return { result: null, writes }
+  return { result: true, writes }
 }
 
 function release(values: ReadonlyMap<string, unknown>, op: Extract<DictationLedgerOp, { op: 'releaseDictation' }>): Applied {
@@ -475,11 +491,20 @@ const pieceKeysFor = (op: { day: string; account: string; pieceId?: string }): s
   return pieceId === undefined ? [] : [dictationPieceKey(op.day, op.account, pieceId)]
 }
 
+/** A claim reads today's piece, and yesterday's too so a retry crossing midnight UTC is still refused. */
+const claimPieceKeysFor = (op: { day: string; account: string; pieceId?: string }): string[] => {
+  const keys = pieceKeysFor(op)
+  if (keys.length === 0 || !DAY.test(op.day)) return keys
+  const pieceId = optionalPieceId(op.pieceId) as string
+  keys.push(dictationPieceKey(dayBefore(op.day), op.account, pieceId))
+  return keys
+}
+
 export const dictationLedgerKeys: DictationLedgerKeys = (op) => {
   switch (op.op) {
     case 'claimDictation':
       return [dictationAccountKey(op.day, op.account), dictationTotalKey(op.day), dictationOpenKey(op.day),
-        ...pieceKeysFor(op)]
+        ...claimPieceKeysFor(op)]
     case 'dispatchDictation':
       return [dictationClaimKey(op.day, typeof op.claimId === 'string' ? op.claimId : ''), dictationOpenKey(op.day),
         ...pieceKeysFor(op)]

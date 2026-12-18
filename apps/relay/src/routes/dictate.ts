@@ -30,9 +30,9 @@ const FIELDS = ['audio', 'durationMs', 'language', 'mime'] as const
 const WORDS_FIELD = 'words'
 /** Optional client-made, random, per-piece id: a repeat of the same account and piece is never charged twice. */
 const PIECE_ID = /^[A-Za-z0-9_-]{1,64}$/
-/** A body larger than 60 seconds at the recorder's 32 kbit per second (4,000 bytes a second) is refused as too large. */
-const MAX_SOUND_SECONDS = 60
-const MAX_AUDIO_BYTES = MAX_SOUND_SECONDS * 4_000
+/** A body larger than the longest piece at 128 kbit/s (16 bytes per ms) plus 2 KB of container overhead is
+ * refused as too large. This covers Safari's audio/mp4 as well as the 64 kbit/s webm and ogg pieces. */
+const MAX_AUDIO_BYTES = 16 * DICTATION_MAX_MS + 2048
 const MAX_AUDIO_BASE64_CHARS = Math.ceil(MAX_AUDIO_BYTES / 3) * 4
 
 const fail = (deps: DictationRouteDeps, code: ErrorCode, message: string): Response =>
@@ -262,8 +262,9 @@ export const handleDictate: HandleDictate = async (req, env, deps) => {
   // The dispatch mark, the speech call and its mandatory settle or release are one promise: it is passed to
   // waitUntil so a client disconnect cannot cancel the settlement, and awaited before the answer goes out.
   const work = (async (): Promise<{ kind: 'done'; outcome: SpeechOutcome } | { kind: 'dispatch_failed' }> => {
+    let dispatched: boolean
     try {
-      await ledger.dispatchDictation(auth.account, day, claimId, pieceId)
+      dispatched = await ledger.dispatchDictation(auth.account, day, claimId, pieceId)
     } catch {
       // Nothing was called: the claim is still marked never dispatched, so the sweep may return it.
       try {
@@ -273,6 +274,8 @@ export const handleDictate: HandleDictate = async (req, env, deps) => {
       }
       return { kind: 'dispatch_failed' }
     }
+    // A claim that was swept or cleaned is not dispatched: never call the speech service with no live charge.
+    if (!dispatched) return { kind: 'dispatch_failed' }
     let outcome: SpeechOutcome
     try {
       outcome = await deps.callSpeech(ai, speechRequest)
@@ -283,7 +286,12 @@ export const handleDictate: HandleDictate = async (req, env, deps) => {
     const giveBack = !outcome.ok && (outcome.reason === 'allocation_used_up' || outcome.reason === 'not_started')
     try {
       if (giveBack) {
-        await ledger.releaseDictation(auth.account, day, claimId, pieceId)
+        try {
+          await ledger.releaseDictation(auth.account, day, claimId, pieceId)
+        } catch {
+          // The claim is already marked dispatched, so the sweep will not return it: retry the release once here.
+          await ledger.releaseDictation(auth.account, day, claimId, pieceId)
+        }
       } else {
         await ledger.settleDictation(auth.account, day, claimId, pieceId, outcome.ok ? outcome.text.length : null)
       }
@@ -294,7 +302,11 @@ export const handleDictate: HandleDictate = async (req, env, deps) => {
   })()
   deps.waitUntil(work)
   const done = await work
-  if (done.kind === 'dispatch_failed') return fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
+  if (done.kind === 'dispatch_failed') {
+    return deps.respond(ERROR_STATUS.upstream_unavailable, {
+      error: { code: 'upstream_unavailable', message: MESSAGES.upstreamUnavailable, retryable: true },
+    })
+  }
   const outcome = done.outcome
 
   if (!outcome.ok) {

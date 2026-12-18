@@ -81,8 +81,10 @@ export function measureSoundMs(baseMime: string, bytes: Uint8Array, maxMs = 35_0
   else if (baseMime === 'audio/ogg') ms = oggDurationMs(bytes, maxMs)
   else if (baseMime === 'audio/mp4') ms = mp4DurationMs(bytes, maxMs)
   if (ms === null || !Number.isFinite(ms) || ms <= 0) return null
-  // 64 kbit/s holds 8 bytes for every measured millisecond; allow 2 KB of container overhead.
-  if (bytes.length > ms * 8 + 2048) return null
+  // 64 kbit/s holds 8 bytes for every measured millisecond and 128 kbit/s (Safari AAC in audio/mp4) holds 16;
+  // allow 2 KB of container overhead in both.
+  const bytesPerMs = baseMime === 'audio/mp4' ? 16 : 8
+  if (bytes.length > ms * bytesPerMs + 2048) return null
   return ms
 }
 
