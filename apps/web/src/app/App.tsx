@@ -753,14 +753,6 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     setTopSignal((count) => count + 1);
   }, [openById, reload]);
 
-  // Closing the draft returns the keyboard to the row that opened it, once the view holding it is in front again.
-  useEffect(() => {
-    if (draftInFront || !returnFocusToOpener.current) return;
-    returnFocusToOpener.current = false;
-    const opener = openerRef.current;
-    if (opener !== null && opener.isConnected) opener.focus();
-  }, [draftInFront]);
-
   // A view the advocate chose is read from its first line, whatever the page before it was scrolled to. The focus stays
   // on the pressed button, which says which view is the current one. A list read again moves nothing.
   const [topSignal, setTopSignal] = useState(0);
@@ -786,6 +778,26 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       }
     }
   }, [topSignal]);
+
+  // Closing the draft returns the keyboard to the row that opened it, once the view holding it is in front again.
+  // This effect is declared after the scroll-to-top above, so the scroll runs first and the browser's own scroll to the
+  // focused row is the last word: the focused row stays in sight instead of being scrolled off the top of the page.
+  // When the opener is gone (the draft was opened from Due, whose view the close leaves), reading starts at the
+  // drafts heading.
+  useEffect(() => {
+    if (draftInFront || !returnFocusToOpener.current) return;
+    returnFocusToOpener.current = false;
+    const opener = openerRef.current;
+    if (opener !== null && opener.isConnected) {
+      opener.focus();
+      return;
+    }
+    const heading = document.getElementById('drafts-heading');
+    if (heading !== null) {
+      heading.setAttribute('tabindex', '-1');
+      heading.focus();
+    }
+  }, [draftInFront]);
 
   // A press on a view puts that view in front of the open draft, which is folded away and kept, not closed.
   // The lists are read again then: a date, a title or a court written in the draft shows in them without closing it.

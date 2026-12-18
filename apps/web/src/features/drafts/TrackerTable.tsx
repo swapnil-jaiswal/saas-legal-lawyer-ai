@@ -78,18 +78,35 @@ const columns = (t: TrackerTableProps['t']): { key: string; label: string }[] =>
 
 export const TrackerTable = ({ t, rows, today, onOpen }: TrackerTableProps) => {
   const wrapRef = useRef<HTMLDivElement | null>(null);
+  const tableRef = useRef<HTMLTableElement | null>(null);
   const [scrolls, setScrolls] = useState(false);
   const count = rows.length;
 
-  // The wrapper is a tab stop only while it really scrolls sideways: a phone stacks the rows as cards and has none.
+  // The wrapper is a tab stop only while it really scrolls sideways: its computed overflow-x must allow scrolling and
+  // its content must be wider than it. A phone stacks the rows as cards and turns the sideways scroll off, so the
+  // wrapper there is no tab stop even if something overflows. A ResizeObserver on the wrapper and the table re-checks
+  // after a language switch, a same-count filter or a late font load, none of which changes the row count.
   useEffect(() => {
     const wrap = wrapRef.current;
     if (wrap === null) return undefined;
-    const check = (): void => setScrolls(wrap.scrollWidth > wrap.clientWidth + 1);
+    const check = (): void => {
+      const overflowX = getComputedStyle(wrap).overflowX;
+      const canScroll = overflowX === 'auto' || overflowX === 'scroll';
+      setScrolls(canScroll && wrap.scrollWidth > wrap.clientWidth + 1);
+    };
     check();
     window.addEventListener('resize', check);
-    return () => window.removeEventListener('resize', check);
-  }, [count]);
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(check);
+      observer.observe(wrap);
+      if (tableRef.current !== null) observer.observe(tableRef.current);
+    }
+    return () => {
+      window.removeEventListener('resize', check);
+      observer?.disconnect();
+    };
+  }, [count, t]);
 
   if (rows.length === 0) {
     return (
@@ -112,7 +129,7 @@ export const TrackerTable = ({ t, rows, today, onOpen }: TrackerTableProps) => {
       style={wrapperStyle}
       {...(scrolls ? { role: 'region', 'aria-label': t('nav.drafts'), tabIndex: 0 } : {})}
     >
-      <table className="table tracker-table" style={tableStyle}>
+      <table ref={tableRef} className="table tracker-table" style={tableStyle}>
         <thead>
           <tr>
             {labels.map((column) => (
