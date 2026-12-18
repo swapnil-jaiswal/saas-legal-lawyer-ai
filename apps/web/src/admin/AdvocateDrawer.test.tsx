@@ -1,0 +1,312 @@
+// W3: the advocate drawer. Preview before confirm, one request however fast Confirm is clicked, and one idempotency id
+// for the whole retry life of a change. Removal needs the email typed out.
+import { describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type {
+  AdminAllowResponse, AdminGiveBonusResponse, AdminPreviewBonusResponse, AdvocateRow,
+} from '@arzi/core/apiAdmin';
+import type { AdminCall, AdminClient } from '../contractAdmin';
+import { AdvocateDrawer, formatIst } from './AdvocateDrawer';
+
+const ROW: AdvocateRow = {
+  email: 'advocate@example.com',
+  bound: true,
+  counts: {
+    drafts: { used: 3, limit: 5, bonus: 2 },
+    summaryReview: { used: 1, limit: 4, bonus: 0 },
+    ikMicroUsd: { used: 1_200_000, limit: 5_000_000, bonus: 0 },
+    dictationSeconds: { used: 600, limit: 1800, bonus: 0 },
+  },
+  refusedBy: { drafting: 'drafts', ik: null, dictation: null },
+};
+
+const ENDS_AT = Date.UTC(2027, 0, 1, 0, 0, 0); // 01-01-2027 05:30 IST
+
+const preview = (o: Partial<AdminPreviewBonusResponse> = {}): AdminCall<AdminPreviewBonusResponse> => ({
+  ok: true,
+  value: { before: 5, after: 8, cap: 10, refusedByAfter: null, endsAt: ENDS_AT, ...o },
+});
+
+const acted = (r: 'applied' | 'repeat', before: number, after: number): AdminCall<AdminGiveBonusResponse> => ({
+  ok: true,
+  value: { result: r, before, after },
+});
+
+const allow = (r: 'applied' | 'repeat', before: boolean, after: boolean): AdminCall<AdminAllowResponse> => ({
+  ok: true,
+  value: { result: r, before, after },
+});
+
+const deferred = <T,>() => {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+};
+
+const makeIds = () => {
+  let n = 0;
+  return vi.fn(() => `id-${++n}`);
+};
+
+const setup = (o: { row?: AdvocateRow } = {}) => {
+  const previewBonus = vi.fn();
+  const giveBonus = vi.fn();
+  const allowRemove = vi.fn();
+  const client = { previewBonus, giveBonus, allowRemove } as unknown as AdminClient;
+  const onClose = vi.fn();
+  const onChanged = vi.fn();
+  const newId = makeIds();
+  const row = o.row ?? ROW;
+  render(<AdvocateDrawer row={row} client={client} onClose={onClose} onChanged={onChanged} newId={newId} />);
+  return { client, previewBonus, giveBonus, allowRemove, onClose, onChanged, newId };
+};
+
+const setAmount = (value: string) =>
+  fireEvent.change(screen.getByLabelText('Extra amount'), { target: { value } });
+
+const previewDrafts = async (amount: string) => {
+  setAmount(amount);
+  fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+};
+
+describe('AdvocateDrawer: counters and closing', () => {
+  it('shows the four counters with bonus and closes on the close button and on Escape', () => {
+    const { onClose } = setup();
+    expect(screen.getByText('3 of 5 (2 extra)')).toBeInTheDocument();
+    expect(screen.getByText('1 of 4')).toBeInTheDocument();
+    expect(screen.getByText('$1.20 of $5.00')).toBeInTheDocument();
+    expect(screen.getByText('600 of 1800 s')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'advocate@example.com' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('AdvocateDrawer: Give extra', () => {
+  it('shows no Confirm before a preview, and a preview for changed values is needed again', async () => {
+    const { previewBonus, giveBonus } = setup();
+    previewBonus.mockResolvedValue(preview());
+    giveBonus.mockResolvedValue(acted('applied', 5, 8));
+
+    const confirm = screen.getByRole('button', { name: 'Confirm' });
+    expect(confirm).toBeDisabled();
+    await previewDrafts('3');
+    expect(previewBonus).toHaveBeenCalledWith({ email: 'advocate@example.com', kind: 'drafts', amount: 3 });
+    expect(await screen.findByText(/Limit with extra: 5 → 8\./)).toBeInTheDocument();
+    expect(screen.getByText(/Cap: 10\./)).toBeInTheDocument();
+    expect(screen.getByText(/Ends 01-01-2027 05:30 IST\./)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Confirm' })).toBeEnabled();
+    expect(giveBonus).not.toHaveBeenCalled();
+
+    // A different amount makes the preview stale: Confirm goes quiet until a new preview.
+    setAmount('4');
+    expect(screen.getByRole('button', { name: 'Confirm' })).toBeDisabled();
+    expect(screen.queryByText(/Limit with extra/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    await waitFor(() => expect(previewBonus).toHaveBeenLastCalledWith({
+      email: 'advocate@example.com', kind: 'drafts', amount: 4,
+    }));
+    expect(screen.getByRole('button', { name: 'Confirm' })).toBeEnabled();
+  });
+
+  it('sends the given values with one id, refreshes the page, and needs a new preview for the next grant', async () => {
+    const { previewBonus, giveBonus, onChanged, newId } = setup();
+    previewBonus.mockResolvedValue(preview());
+    giveBonus.mockResolvedValue(acted('applied', 5, 8));
+
+    await previewDrafts('3');
+    await screen.findByText(/Limit with extra/);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+
+    await waitFor(() => expect(giveBonus).toHaveBeenCalledTimes(1));
+    expect(giveBonus).toHaveBeenCalledWith({
+      email: 'advocate@example.com', kind: 'drafts', amount: 3, idempotencyId: 'id-1',
+    });
+    expect(newId).toHaveBeenCalledTimes(1);
+    expect(await screen.findByRole('status')).toHaveTextContent('Given: the limit with extra is now 8 (was 5).');
+    expect(onChanged).toHaveBeenCalledTimes(1);
+    // The preview was spent: the same values cannot be confirmed twice.
+    expect(screen.getByRole('button', { name: 'Confirm' })).toBeDisabled();
+  });
+
+  it('does not preview a non-integer or zero amount', async () => {
+    const { previewBonus } = setup();
+    await previewDrafts('0');
+    expect(previewBonus).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter a whole number above zero.');
+    await previewDrafts('2.5');
+    expect(previewBonus).not.toHaveBeenCalled();
+  });
+
+  it('disables Confirm and says why when the preview still leaves a refusal', async () => {
+    const { previewBonus, giveBonus } = setup();
+    previewBonus.mockResolvedValue(preview({ before: 3, after: 6, refusedByAfter: 'paused' }));
+    await previewDrafts('3');
+    expect(await screen.findByText('Still refused by: Paused.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Confirm' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    expect(giveBonus).not.toHaveBeenCalled();
+  });
+
+  it('sends one request however fast Confirm is clicked', async () => {
+    const { previewBonus, giveBonus, onChanged } = setup();
+    previewBonus.mockResolvedValue(preview());
+    const d = deferred<AdminCall<AdminGiveBonusResponse>>();
+    giveBonus.mockReturnValue(d.promise);
+
+    await previewDrafts('3');
+    await screen.findByText(/Limit with extra/);
+    const confirm = screen.getByRole('button', { name: 'Confirm' });
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    expect(giveBonus).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      d.resolve(acted('applied', 5, 8));
+      await d.promise;
+    });
+    expect(onChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the same id for Retry after a network failure and a 503, then a new id for a new grant', async () => {
+    const { previewBonus, giveBonus, onChanged, newId } = setup();
+    previewBonus.mockResolvedValue(preview());
+    giveBonus
+      .mockResolvedValueOnce({ ok: false, kind: 'network' })
+      .mockResolvedValueOnce({ ok: false, kind: 'refused', status: 503, code: 'upstream_unavailable' })
+      .mockResolvedValueOnce(acted('applied', 5, 8))
+      .mockResolvedValueOnce(acted('applied', 8, 13));
+
+    await previewDrafts('3');
+    await screen.findByText(/Limit with extra/);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Retry is safe');
+    expect(newId).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(giveBonus).toHaveBeenCalledTimes(2));
+    expect(giveBonus).toHaveBeenLastCalledWith({
+      email: 'advocate@example.com', kind: 'drafts', amount: 3, idempotencyId: 'id-1',
+    });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    expect(giveBonus).toHaveBeenLastCalledWith({
+      email: 'advocate@example.com', kind: 'drafts', amount: 3, idempotencyId: 'id-1',
+    });
+    expect(newId).toHaveBeenCalledTimes(1);
+
+    // A fresh preview and confirm is a new change: a new id.
+    await previewDrafts('5');
+    await screen.findByText(/Limit with extra/);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(giveBonus).toHaveBeenCalledTimes(4));
+    expect(giveBonus).toHaveBeenLastCalledWith({
+      email: 'advocate@example.com', kind: 'drafts', amount: 5, idempotencyId: 'id-2',
+    });
+  });
+
+  it('takes a new id after a definite refusal and shows the relay words for it', async () => {
+    const { previewBonus, giveBonus, newId } = setup();
+    previewBonus.mockResolvedValue(preview());
+    giveBonus
+      .mockResolvedValueOnce({ ok: false, kind: 'refused', status: 409, code: 'bonus_cap_reached' })
+      .mockResolvedValueOnce({ ok: false, kind: 'refused', status: 429, code: 'rate_limited' })
+      .mockResolvedValueOnce(acted('applied', 5, 8));
+
+    await previewDrafts('3');
+    await screen.findByText(/Limit with extra/);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('more extra allowance than can be given');
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    // Nothing changed, so the preview still stands and Confirm can be clicked again: a new id.
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Too many changes in a short time');
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    await waitFor(() => expect(giveBonus).toHaveBeenCalledTimes(3));
+    expect(giveBonus).toHaveBeenNthCalledWith(2, expect.objectContaining({ idempotencyId: 'id-2' }));
+    expect(giveBonus).toHaveBeenNthCalledWith(3, expect.objectContaining({ idempotencyId: 'id-3' }));
+    expect(newId).toHaveBeenCalledTimes(3);
+  });
+
+  it('shows counts and words only: no id, no grant, nothing shaped like a UUID', async () => {
+    const { previewBonus, giveBonus } = setup();
+    previewBonus.mockResolvedValue(preview());
+    giveBonus.mockResolvedValue(acted('applied', 5, 8));
+    await previewDrafts('3');
+    await screen.findByText(/Limit with extra/);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    await screen.findByRole('status');
+    const text = document.body.textContent ?? '';
+    expect(text).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}/i);
+    expect(text.toLowerCase()).not.toContain('grant');
+    expect(text).not.toContain('id-1');
+  });
+
+  it('shows a repeated answer as already applied and still refreshes', async () => {
+    const { previewBonus, giveBonus, onChanged } = setup();
+    previewBonus.mockResolvedValue(preview());
+    giveBonus.mockResolvedValue(acted('repeat', 5, 8));
+    await previewDrafts('3');
+    await screen.findByText(/Limit with extra/);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Already applied: the limit with extra is now 8 (was 5).',
+    );
+    expect(onChanged).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('AdvocateDrawer: Remove', () => {
+  const typeEmail = (value: string) =>
+    fireEvent.change(screen.getByLabelText('Type the email to remove'), { target: { value } });
+
+  it('keeps Remove disabled until the email is typed out exactly', () => {
+    const { allowRemove } = setup();
+    allowRemove.mockResolvedValue(allow('applied', true, false));
+    const remove = screen.getByRole('button', { name: 'Remove' });
+    expect(remove).toBeDisabled();
+    typeEmail('advocate@example.co');
+    expect(remove).toBeDisabled();
+    typeEmail('someone@example.com');
+    expect(remove).toBeDisabled();
+    typeEmail('  Advocate@Example.com ');
+    expect(remove).toBeEnabled();
+    fireEvent.click(remove);
+    expect(allowRemove).toHaveBeenCalledTimes(1);
+    expect(allowRemove).toHaveBeenCalledWith({ email: 'advocate@example.com', idempotencyId: 'id-1' });
+  });
+
+  it('sends one remove however fast it is clicked, and keeps the id for Retry', async () => {
+    const { allowRemove, onChanged, newId } = setup();
+    const d = deferred<AdminCall<AdminAllowResponse>>();
+    allowRemove.mockReturnValueOnce(d.promise);
+    allowRemove.mockResolvedValueOnce(allow('applied', true, false));
+
+    typeEmail('advocate@example.com');
+    const remove = screen.getByRole('button', { name: 'Remove' });
+    fireEvent.click(remove);
+    fireEvent.click(remove);
+    expect(allowRemove).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      d.resolve({ ok: false, kind: 'network' });
+      await d.promise;
+    });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Retry is safe');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    expect(allowRemove).toHaveBeenLastCalledWith({ email: 'advocate@example.com', idempotencyId: 'id-1' });
+    expect(newId).toHaveBeenCalledTimes(1);
+    expect(await screen.findByRole('status')).toHaveTextContent('Removed advocate@example.com.');
+    expect(screen.getByLabelText('Type the email to remove')).toHaveValue('');
+  });
+});
+
+describe('formatIst', () => {
+  it('shows a UTC month end on the Indian clock', () => {
+    expect(formatIst(ENDS_AT)).toBe('01-01-2027 05:30 IST');
+  });
+});

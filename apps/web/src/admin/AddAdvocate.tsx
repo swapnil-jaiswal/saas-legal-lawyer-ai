@@ -1,0 +1,106 @@
+// Admin page v1, piece W3: Add advocate. The input goes to the relay lowercased and trimmed with one idempotency id;
+// after a network failure or a 503 (the KV step did not finish) Retry reuses that id so the relay repeats only the KV
+// step. A definite refusal (429, 400) sends nothing new until the admin tries again, with a fresh id.
+import { useRef, useState, type FC } from 'react';
+import type { AdminAllowResponse } from '@arzi/core/apiAdmin';
+import type { AdminCall, AdminClient } from '../contractAdmin';
+import { actFailure, newIdempotencyId, type ActFailure } from './adminAct';
+
+export interface AddAdvocateProps {
+  client: AdminClient;
+  /** Called after an advocate was allowed (applied or repeat), so the page refreshes the overview. */
+  onAdded(): void;
+  /** A new idempotency id; crypto.randomUUID by default. */
+  newId?: () => string;
+}
+
+const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export const AddAdvocate: FC<AddAdvocateProps> = ({ client, onAdded, newId = newIdempotencyId }) => {
+  const [open, setOpen] = useState(false);
+  const [email, setEmail] = useState('');
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const pendingRef = useRef<{ email: string; id: string } | null>(null);
+  const [failure, setFailure] = useState<ActFailure | null>(null);
+  const [result, setResult] = useState<string | null>(null);
+
+  const add = async (): Promise<void> => {
+    if (busyRef.current) return;
+    const clean = email.trim().toLowerCase();
+    if (!EMAIL_SHAPE.test(clean)) {
+      setFailure({ text: 'Enter an email address such as advocate@example.com.', retryable: false });
+      setResult(null);
+      return;
+    }
+    busyRef.current = true;
+    setBusy(true);
+    setFailure(null);
+    const pending = pendingRef.current;
+    const id = pending !== null && pending.email === clean ? pending.id : newId();
+    pendingRef.current = { email: clean, id };
+    const res: AdminCall<AdminAllowResponse> = await client.allowAdd({ email: clean, idempotencyId: id });
+    busyRef.current = false;
+    setBusy(false);
+    if (res.ok) {
+      pendingRef.current = null;
+      setResult(res.value.result === 'repeat' ? `Already allowed: ${clean}.` : `Added ${clean}.`);
+      setEmail('');
+      onAdded();
+    } else {
+      const next = actFailure(res);
+      if (!next.retryable) pendingRef.current = null;
+      setFailure(next);
+      setResult(null);
+    }
+  };
+
+  return (
+    <div className="admin-add">
+      <button
+        type="button"
+        className="admin-add__toggle"
+        aria-expanded={open}
+        onClick={() => {
+          setOpen((was) => !was);
+        }}
+      >
+        Add advocate
+      </button>
+      {open && (
+        <form
+          className="admin-add__form"
+          noValidate
+          onSubmit={(event) => {
+            event.preventDefault();
+            void add();
+          }}
+        >
+          <label htmlFor="admin-add-email">Email</label>
+          <input
+            id="admin-add-email"
+            type="email"
+            inputMode="email"
+            autoComplete="off"
+            value={email}
+            onChange={(event) => {
+              setEmail(event.target.value);
+              setFailure(null);
+              setResult(null);
+            }}
+          />
+          <button type="submit" className="btn-primary" disabled={busy}>Add</button>
+        </form>
+      )}
+      {failure !== null && (
+        <p className="admin-add__error" role="alert">
+          {failure.text}
+          {failure.retryable && (
+            <button type="button" onClick={() => void add()} disabled={busy}>Retry</button>
+          )}
+        </p>
+      )}
+      {result !== null && <p className="admin-add__result" role="status">{result}</p>}
+    </div>
+  );
+};
