@@ -35,6 +35,24 @@ const noteStyle: CSSProperties = { margin: '2px 0 0', fontSize: 12 };
 
 const problemStyle: CSSProperties = { margin: '4px 0 0', fontSize: 13, color: 'var(--danger)' };
 
+// Unfinished words stay in the browser, keyed by the open draft and the paragraph, so a switch of tab (which unmounts
+// this card) does not lose them. They are never sent anywhere, and Save or Cancel clears them.
+const pendingEdits = new Map<string, string>();
+
+// The open draft's random id from the address, never a title or any word of the draft. Empty when there is none.
+const draftScope = (): string => {
+  const hash = typeof window === 'undefined' ? '' : window.location.hash;
+  const match = /^#\/draft\/([A-Za-z0-9_-]{1,64})\//.exec(hash);
+  return match?.[1] ?? '';
+};
+
+const pendingKey = (paragraphId: string): string => `${draftScope()}\u0000${paragraphId}`;
+
+/** Clears unfinished words held in the browser. For tests and for a fresh session of the same page. */
+export const resetPendingParagraphEdits = (): void => {
+  pendingEdits.clear();
+};
+
 export interface ParagraphEditorProps {
   paragraph: Paragraph;
   /** The label the advocate reads (A, 1, 2 ...), never a number this component works out. */
@@ -52,10 +70,11 @@ export interface ParagraphEditorProps {
 export const ParagraphEditor = ({ paragraph, label, render, disabled, onSave, onUndo }: ParagraphEditorProps) => {
   const t = useT();
   const fieldId = useId();
-  const [typing, setTyping] = useState<string | null>(null);
+  const [typing, setTyping] = useState<string | null>(() => pendingEdits.get(pendingKey(paragraph.id)) ?? null);
   const [problem, setProblem] = useState(false);
   // One step of undo: the words this box last replaced, held only until the next save or a reload of the card.
   const [undo, setUndo] = useState<ParagraphSnapshot | null>(null);
+  const key = pendingKey(paragraph.id);
 
   const edited = paragraph.editedBy === 'advocate';
   // The draft's own text as the card shows it, and the mark that says whose words these are.
@@ -105,6 +124,7 @@ export const ParagraphEditor = ({ paragraph, label, render, disabled, onSave, on
     }
     if (text === paragraph.text) {
       setProblem(false);
+      pendingEdits.delete(key);
       setTyping(null);
       return;
     }
@@ -115,6 +135,7 @@ export const ParagraphEditor = ({ paragraph, label, render, disabled, onSave, on
       : returned;
     if (before !== null) setUndo(before);
     setProblem(false);
+    pendingEdits.delete(key);
     setTyping(null);
   };
 
@@ -136,12 +157,17 @@ export const ParagraphEditor = ({ paragraph, label, render, disabled, onSave, on
         rows={Math.min(12, Math.max(3, Math.ceil(typing.length / 60)))}
         value={typing}
         autoFocus
-        onChange={(event) => setTyping(event.target.value)}
+        onChange={(event) => {
+          const value = event.target.value;
+          setTyping(value);
+          pendingEdits.set(key, value);
+        }}
         onKeyDown={(event) => {
           // Escape leaves the words as they were; Ctrl (or Cmd) with Enter saves, as many editors do.
           if (event.key === 'Escape') {
             event.preventDefault();
             setProblem(false);
+            pendingEdits.delete(key);
             setTyping(null);
           }
           if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
@@ -155,7 +181,7 @@ export const ParagraphEditor = ({ paragraph, label, render, disabled, onSave, on
         <button type="button" className="btn-primary" onClick={save} disabled={disabled}>
           {t('paragraph_edit.save')}
         </button>
-        <button type="button" onClick={() => { setProblem(false); setTyping(null); }} disabled={disabled}>
+        <button type="button" onClick={() => { setProblem(false); pendingEdits.delete(key); setTyping(null); }} disabled={disabled}>
           {t('paragraph_edit.cancel')}
         </button>
       </div>

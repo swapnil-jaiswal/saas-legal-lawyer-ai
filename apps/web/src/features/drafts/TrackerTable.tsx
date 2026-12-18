@@ -61,7 +61,7 @@ const badgeStyle: CSSProperties = { fontSize: 12, marginTop: 2 };
 // A due date already gone reads in the alert colour, and one that is today is picked out without adding a word.
 const dueCellStyle = (row: TrackerRow, today: IsoDate): CSSProperties => {
   if (row.overdue) return { ...cellStyle, color: 'var(--danger)', fontWeight: 600 };
-  if (row.due !== null && row.due === today) return { ...cellStyle, fontWeight: 700 };
+  if (row.meta.dueDate !== null && row.meta.dueDate === today) return { ...cellStyle, fontWeight: 700 };
   return cellStyle;
 };
 
@@ -113,7 +113,8 @@ export const TrackerTable = ({ t, rows, today, onOpen }: TrackerTableProps) => {
               <td style={cellStyle} data-label={labelOf('court')}>{row.court ?? ''}</td>
               <td style={cellStyle} data-label={labelOf('status')}>{t(`status.${row.meta.status}`)}</td>
               <td style={dueCellStyle(row, today)} data-label={labelOf('due')}>
-                <span className="figures">{row.due ?? ''}</span>
+                {/* The draft's own due date, never the nearer of the two dates the row is sorted by. */}
+                <span className="figures">{row.meta.dueDate ?? ''}</span>
                 {row.overdue ? <span className="badge badge--danger" style={badgeStyle}>{t('tracker.overdue')}</span> : null}
               </td>
               <td style={cellStyle} data-label={labelOf('next_date')}><span className="figures">{row.meta.nextDate ?? ''}</span></td>

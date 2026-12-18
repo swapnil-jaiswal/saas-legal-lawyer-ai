@@ -134,6 +134,24 @@ const disclosureButtonStyle: CSSProperties = {
   textAlign: 'left',
 };
 
+// The unfinished sentence stays in the browser while the advocate visits another tab, keyed by the open draft and the
+// question; it is never sent anywhere, and Save answer or Dismiss clears it.
+const pendingAnswers = new Map<string, string>();
+
+// The open draft's random id from the address, never a title or any word of the draft. Empty when there is none.
+const draftScope = (): string => {
+  const hash = typeof window === 'undefined' ? '' : window.location.hash;
+  const match = /^#\/draft\/([A-Za-z0-9_-]{1,64})\//.exec(hash);
+  return match?.[1] ?? '';
+};
+
+const pendingKey = (questionId: string): string => `${draftScope()}\u0000${questionId}`;
+
+/** Clears unfinished answers held in the browser. For tests and for a fresh session of the same page. */
+export const resetPendingAnswers = (): void => {
+  pendingAnswers.clear();
+};
+
 // One open question: its text, a box for the answer and the two actions. The answer text is the
 // only state the panel keeps; the workspace decides what an answer or a dismissal does.
 const OpenQuestion = ({
@@ -147,7 +165,8 @@ const OpenQuestion = ({
 }) => {
   const t = useT();
   const fieldId = useId();
-  const [answer, setAnswer] = useState('');
+  const key = pendingKey(group.question.id);
+  const [answer, setAnswer] = useState(() => pendingAnswers.get(key) ?? '');
   const sections = group.sectionIds.map((sectionId) => sectionName(t, sectionId)).join(', ');
 
   return (
@@ -164,7 +183,12 @@ const OpenQuestion = ({
         style={controlStyle}
         rows={2}
         value={answer}
-        onChange={(event) => setAnswer(event.target.value)}
+        onChange={(event) => {
+          const value = event.target.value;
+          setAnswer(value);
+          if (value === '') pendingAnswers.delete(key);
+          else pendingAnswers.set(key, value);
+        }}
       />
       <div style={rowStyle}>
         <button
@@ -174,6 +198,7 @@ const OpenQuestion = ({
             const text = answer.trim();
             if (text === '') return;
             for (const question of group.questions) onAnswer(question.id, text);
+            pendingAnswers.delete(key);
             setAnswer('');
           }}
         >
@@ -182,6 +207,8 @@ const OpenQuestion = ({
         </button>
         <button type="button" className="btn-quiet" style={quietButtonStyle} onClick={() => {
           for (const question of group.questions) onDismiss(question.id);
+          pendingAnswers.delete(key);
+          setAnswer('');
         }}>
           {t('interview.dismiss')}
         </button>

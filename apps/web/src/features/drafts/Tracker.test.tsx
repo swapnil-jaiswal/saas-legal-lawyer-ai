@@ -123,6 +123,15 @@ describe('TrackerTable', () => {
     expect(body[1]).not.toHaveTextContent('[tracker.urgent]')
   })
 
+  it('shows the draft due date and the next date each in its own column', () => {
+    const m = meta('a', { dueDate: '2027-02-12', nextDate: '2027-02-10' });
+    render(<TrackerTable t={t} rows={[row(m, { due: '2027-02-10' })]} today="2027-02-05" onOpen={() => undefined} />);
+    const cells = [...screen.getAllByRole('row')[1]!.querySelectorAll('td')];
+    expect(cells[4]!).toHaveTextContent('2027-02-12');
+    expect(cells[4]!).not.toHaveTextContent('2027-02-10');
+    expect(cells[5]!).toHaveTextContent('2027-02-10');
+  });
+
   it('opens a draft from its title button with its id', () => {
     const onOpen = vi.fn()
     render(<TrackerTable t={t} rows={[row(meta('a'))]} today="2026-12-16" onOpen={onOpen} />)
