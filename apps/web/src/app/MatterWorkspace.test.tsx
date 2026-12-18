@@ -484,7 +484,7 @@ describe('MatterWorkspace: authorities and the download gate', () => {
       await new Promise((r) => setTimeout(r, 200));
     });
   };
-  const gateText = () => screen.getByRole('region', { name: 'Download check' }).textContent ?? '';
+  const gateText = () => screen.getByRole('region', { name: 'Citation checks' }).textContent ?? '';
 
   /** The same one authority and passage, in a paragraph of the caller's choosing, with an optional confirmation. */
   const authMatterFor = async (para: string, confirmed?: string) => {
@@ -526,13 +526,13 @@ describe('MatterWorkspace: authorities and the download gate', () => {
           await new Promise((r) => setTimeout(r, 400));
         });
       }
-      await waitFor(() => expect(gateText()).toContain('Download allowed'), { timeout: 5000 });
+      await waitFor(() => expect(gateText()).toContain('Citation checks passed'), { timeout: 5000 });
       expect(screen.queryAllByText('Lapsed')).toHaveLength(0);
       // Still current after the checks and the fingerprints have been computed again from the same text.
       await act(async () => { await new Promise((r) => setTimeout(r, 800)); });
       expect(screen.queryAllByText('Lapsed')).toHaveLength(0);
       expect(screen.getAllByText('Confirmed')).toHaveLength(expected);
-      expect(gateText()).toContain('Download allowed');
+      expect(gateText()).toContain('Citation checks passed');
     }
   }, 40_000);
 
@@ -616,7 +616,7 @@ describe('MatterWorkspace: authorities and the download gate', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
       await new Promise((r) => setTimeout(r, 1500));
     });
-    await waitFor(() => expect(gateText()).toContain('Download allowed'), { timeout: 5000 });
+    await waitFor(() => expect(gateText()).toContain('Citation checks passed'), { timeout: 5000 });
     const c = bodyOf(rows)?.confirmations ?? [];
     expect(c).toHaveLength(1);
     expect(c[0]).toMatchObject({ key: 'g1:a1#ps1:0', passageId: 'ps1', paragraphId: 'g1', authorityId: 'a1', ikDocId: '4242', confirmedAt: NOW });
@@ -628,7 +628,7 @@ describe('MatterWorkspace: authorities and the download gate', () => {
     const { store } = fakeStore([record({ id: 'd1' }, await authMatter('current'))]);
     mount({ store, fetchImpl: ikFetch().impl });
     await openAuthorities();
-    await waitFor(() => expect(gateText()).toContain('Download allowed'), { timeout: 5000 });
+    await waitFor(() => expect(gateText()).toContain('Citation checks passed'), { timeout: 5000 });
     await waitFor(() => expect(screen.queryByText('Lapsed')).toBeNull(), { timeout: 5000 });
   });
 

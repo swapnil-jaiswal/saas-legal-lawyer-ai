@@ -1,6 +1,6 @@
 // End-to-end authorities tab (P3-WEB-WIRING). Google and the relay (/v1/me, /v1/ik/*) are faked with page.route.
 // Labels come from the real screens: tab "Authorities", search box "Search Indian Kanoon", button "Search",
-// "Lookup failed" on a 502, region "Download check" with "Download blocked" / "Download allowed".
+// "Lookup failed" on a 502, region "Citation checks" with "Download blocked" / "Citation checks passed".
 import { expect, test, type Page } from '@playwright/test';
 
 
@@ -135,7 +135,7 @@ for (const width of [375, 1280]) {
     await expectNoHorizontalScroll(page, width, 'Authorities');
     await results.getByRole('button').first().click();
     await expect(page.getByRole('list', { name: 'Authorities' })).toContainText(docMeta.title);
-    await expect(page.getByRole('region', { name: 'Download check' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Citation checks' })).toBeVisible();
     for (const s of relay.sent) for (const n of NAME_PARTS) expect(s.body).not.toContain(n);
     expect(await page.evaluate(() => JSON.stringify(Object.entries(localStorage)))).not.toContain('First paragraph of the invented judgment');
   });

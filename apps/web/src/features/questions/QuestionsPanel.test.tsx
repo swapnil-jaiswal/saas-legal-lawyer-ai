@@ -75,6 +75,21 @@ describe('QuestionsPanel', () => {
     expect(openList().queryByText('Annexure not in the list')).not.toBeInTheDocument();
   });
 
+  it('gives the Questions and Contradictions headings one class, size and icon style', () => {
+    setup({ contradictions: [{ id: 'k1', kind: 'annexure_unknown', sectionIds: ['facts'], paragraphIds: ['p1'], message: 'Annexure not in the list' }] });
+    const questions = screen.getByRole('heading', { name: 'Questions' });
+    const contradictions = screen.getByRole('heading', { name: 'Contradictions' });
+    expect(questions.className).toBe(contradictions.className);
+    expect(questions.className).toContain('section-title');
+    expect(questions.style.fontSize).toBe(contradictions.style.fontSize);
+    for (const heading of [questions, contradictions]) {
+      const icon = heading.querySelector('svg');
+      expect(icon).not.toBeNull();
+      expect(icon?.getAttribute('width')).toBe('18');
+      expect(icon?.getAttribute('height')).toBe('18');
+    }
+  });
+
   it('hides the counter when there is no limit', () => {
     setup();
     expect(screen.queryByText(/Questions: \d+ of/)).not.toBeInTheDocument();

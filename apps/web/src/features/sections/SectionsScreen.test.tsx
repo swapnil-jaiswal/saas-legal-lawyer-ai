@@ -15,6 +15,7 @@ const modPath = './SectionsScreen';
 type ScreenProps = SectionsScreenProps & {
   instructions?: Readonly<Record<string, string>>;
   onInstruction?(id: string, text: string): void;
+  focusParagraph?: { sectionId: string; paragraphId: string; nonce: number } | null;
 };
 const { SectionsScreen } = (await import(/* @vite-ignore */ modPath)) as { SectionsScreen: ComponentType<ScreenProps> };
 
@@ -178,5 +179,63 @@ describe('SectionsScreen: the revision instruction', () => {
     expect(screen.queryByRole('region', { name: 'Grounds' })).not.toBeInTheDocument();
     rerender(<SectionsScreen {...p} instructions={held} />);
     expect(box()).toHaveValue('Say the notice was posted');
+  });
+});
+
+// Decision 5: a contradiction's button brings the advocate to its paragraph, scrolled into view and focused.
+describe('SectionsScreen: opening a paragraph', () => {
+  const at = '2026-12-13T10:00:00.000Z';
+  const grounds = { sectionId: 'grounds' as const, status: 'drafted' as const, currentRev: 1, staleBecause: null,
+    revisions: [{ rev: 1, createdAt: at, instruction: null, model: null, promptVersion: null,
+      paragraphs: [{ id: 'g1', text: 'The notice was served.', factIds: [], basis: null },
+        { id: 'g2', text: 'The order followed.', factIds: [], basis: null }] }] };
+  const stay = { sectionId: 'stay_application' as const, status: 'drafted' as const, currentRev: 1, staleBecause: null,
+    revisions: [{ rev: 1, createdAt: at, instruction: null, model: null, promptVersion: null,
+      paragraphs: [{ id: 's1', text: 'Stay is sought.', factIds: [], basis: null }] }] };
+  const props = (over: Partial<ScreenProps> = {}): ScreenProps => ({ catalogue, document: 'petition', onDocument: vi.fn(),
+    sections: { grounds, stay_application: stay }, labels: new Map(), render: (t) => t, baseParagraphs: () => [],
+    busy: null, error: null, onGenerate: vi.fn(), onRevise: vi.fn(), onSelectRevision: vi.fn(), onApprove: vi.fn(),
+    onAnalyzeContradictions: vi.fn(), onSetBasis: vi.fn(), ...over });
+
+  it('scrolls the asked paragraph into view and gives it the focus when the request changes', () => {
+    const scrolled: Element[] = [];
+    const original = HTMLElement.prototype.scrollIntoView;
+    const had = Object.prototype.hasOwnProperty.call(HTMLElement.prototype, 'scrollIntoView');
+    const spy = vi.fn(function (this: HTMLElement) { scrolled.push(this); });
+    HTMLElement.prototype.scrollIntoView = spy as unknown as typeof original;
+    try {
+      const p = props();
+      const { rerender } = render(<SectionsScreen {...p}
+        focusParagraph={{ sectionId: 'grounds', paragraphId: 'g1', nonce: 1 }} />);
+      const first = document.getElementById('paragraph-g1');
+      expect(first).not.toBeNull();
+      expect(first?.tabIndex).toBe(-1);
+      expect(document.activeElement).toBe(first);
+      expect(scrolled).toEqual([first]);
+
+      rerender(<SectionsScreen {...p}
+        focusParagraph={{ sectionId: 'grounds', paragraphId: 'g2', nonce: 2 }} />);
+      const second = document.getElementById('paragraph-g2');
+      expect(document.activeElement).toBe(second);
+      expect(scrolled).toEqual([first, second]);
+
+      // The same nonce is the same request: a re-render does not drag the focus back.
+      rerender(<SectionsScreen {...p}
+        focusParagraph={{ sectionId: 'grounds', paragraphId: 'g1', nonce: 2 }} />);
+      expect(document.activeElement).toBe(second);
+    } finally {
+      if (had) HTMLElement.prototype.scrollIntoView = original;
+      else delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView;
+    }
+  });
+
+  it('asks for the paragraph\'s own document when another document is shown', () => {
+    const p = props({ document: 'petition' });
+    const { rerender } = render(<SectionsScreen {...p}
+      focusParagraph={{ sectionId: 'stay_application', paragraphId: 's1', nonce: 3 }} />);
+    expect(p.onDocument).toHaveBeenCalledWith('stay');
+    rerender(<SectionsScreen {...p} document="stay"
+      focusParagraph={{ sectionId: 'stay_application', paragraphId: 's1', nonce: 3 }} />);
+    expect(document.activeElement).toBe(document.getElementById('paragraph-s1'));
   });
 });

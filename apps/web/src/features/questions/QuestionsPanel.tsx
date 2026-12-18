@@ -81,6 +81,51 @@ const quietButtonStyle: CSSProperties = {
 
 const headingStyle: CSSProperties = { fontSize: 15, fontWeight: 600, margin: '0 0 6px' };
 
+// Decision 23: the Questions and Contradictions headings read alike: section-title, the same size and a line icon
+// of the same size beside them.
+const panelHeadingStyle: CSSProperties = { ...headingStyle, display: 'flex', alignItems: 'center', gap: 6 };
+
+const openParagraphStyle: CSSProperties = { ...headingStyle, fontWeight: 400, margin: '6px 0 0', textDecoration: 'underline' };
+
+// One contradiction: where it stands (when the caller knows), what was found, and the button to its paragraph.
+const ContradictionItem = ({
+  contradiction,
+  place,
+  onOpenParagraph,
+}: {
+  contradiction: Contradiction;
+  place: string | undefined;
+  onOpenParagraph?: (sectionId: string, paragraphId: string) => void;
+}) => {
+  const t = useT();
+  const sectionId = contradiction.sectionIds[0];
+  const paragraphId = contradiction.paragraphIds[0];
+  return (
+    <li
+      className="callout callout--warn"
+      style={{ ...cardStyle, display: 'flex', alignItems: 'flex-start', gap: 6 }}
+    >
+      <Icon name="triangle-alert" size={18} />
+      <div style={{ minWidth: 0 }}>
+        {place === undefined ? null : (
+          <p style={{ ...textStyle, marginBottom: 2, fontWeight: 600 }}>{place}</p>
+        )}
+        <p style={{ ...textStyle, marginBottom: 0 }}>{contradictionIn(t, contradiction)}</p>
+        {onOpenParagraph !== undefined && sectionId !== undefined && paragraphId !== undefined ? (
+          <button
+            type="button"
+            className="btn-quiet"
+            style={openParagraphStyle}
+            onClick={() => onOpenParagraph(sectionId, paragraphId)}
+          >
+            {t('design_q.open_paragraph')}
+          </button>
+        ) : null}
+      </div>
+    </li>
+  );
+};
+
 const disclosureButtonStyle: CSSProperties = {
   ...primaryButtonStyle,
   width: 'auto',
@@ -157,11 +202,13 @@ const AnsweredItem = ({ question }: { question: Question }) => {
   );
 };
 
-export const QuestionsPanel = ({ questions, contradictions, limit, onAnswer, onDismiss, placeOf, contradictionCoverage = 'full' }: QuestionsPanelProps & {
+export const QuestionsPanel = ({ questions, contradictions, limit, onAnswer, onDismiss, placeOf, contradictionCoverage = 'full', onOpenParagraph }: QuestionsPanelProps & {
   /** The section and paragraph a contradiction stands in, in words; absent shows the finding alone. */
   placeOf?(contradiction: Contradiction): string;
-  /** How much of the document on screen the check reads. */
+  /** How much of the draft the check reads. */
   contradictionCoverage?: ContradictionCoverage;
+  /** Opens Sections at that paragraph and focuses it (decision 5); absent shows the finding without the button. */
+  onOpenParagraph?(sectionId: string, paragraphId: string): void;
 }) => {
   const t = useT();
   const [showAnswered, setShowAnswered] = useState(false);
@@ -177,6 +224,10 @@ export const QuestionsPanel = ({ questions, contradictions, limit, onAnswer, onD
 
   return (
     <section aria-label={t('interview.questions_label')}>
+      <h3 className="section-title" style={panelHeadingStyle}>
+        <Icon name="list" size={18} />
+        {t('interview.questions_label')}
+      </h3>
       {limit ? (
         <p style={headingStyle}>
           {t('interview.questions_count', { used, total: limit.total })}
@@ -220,7 +271,7 @@ export const QuestionsPanel = ({ questions, contradictions, limit, onAnswer, onD
         </div>
       ) : null}
 
-      <h3 className="section-title" style={{ ...headingStyle, marginTop: 16, display: 'flex', alignItems: 'center', gap: 6 }}>
+      <h3 className="section-title" style={{ ...panelHeadingStyle, marginTop: 16 }}>
         <Icon name="triangle-alert" size={18} />
         {t('interview.contradictions')}
       </h3>
@@ -234,19 +285,12 @@ export const QuestionsPanel = ({ questions, contradictions, limit, onAnswer, onD
       ) : (
         <ul aria-label={t('interview.contradictions')} style={listStyle}>
           {contradictions.map((contradiction) => (
-            <li
+            <ContradictionItem
               key={contradiction.id}
-              className="callout callout--warn"
-              style={{ ...cardStyle, display: 'flex', alignItems: 'flex-start', gap: 6 }}
-            >
-              <Icon name="triangle-alert" size={18} />
-              <div style={{ minWidth: 0 }}>
-                {placeOf === undefined ? null : (
-                  <p style={{ ...textStyle, marginBottom: 2, fontWeight: 600 }}>{placeOf(contradiction)}</p>
-                )}
-                <p style={{ ...textStyle, marginBottom: 0 }}>{contradictionIn(t, contradiction)}</p>
-              </div>
-            </li>
+              contradiction={contradiction}
+              place={placeOf === undefined ? undefined : placeOf(contradiction)}
+              onOpenParagraph={onOpenParagraph}
+            />
           ))}
         </ul>
       )}
