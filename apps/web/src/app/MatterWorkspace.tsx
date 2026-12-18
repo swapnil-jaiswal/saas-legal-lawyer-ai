@@ -43,6 +43,7 @@ import { catalogueOf } from '@arzi/core/doctypeRegistry';
 import { definitionFor } from '@arzi/core/buildDocument';
 import type { DocTypeDefinition } from '@arzi/core/doctype';
 import { dateFieldsView } from '@arzi/core/dateFields';
+import { indiaDay } from '@arzi/core/indiaTime';
 import { withDateFacts } from '@arzi/core/dateFacts';
 import { translate } from '@arzi/core/i18n';
 import { citesForScreen } from '@arzi/core/screenCites';
@@ -199,6 +200,9 @@ export interface MatterWorkspaceProps {
   pageLibrary?: PageSetLibrary;
   fetchImpl: typeof fetch;
   now(): IsoDateTime;
+  /** The app's live Indian day, read again at midnight and when the window comes back. Absent: read from `now` when
+   *  the workspace is drawn, so a workspace opened on its own still knows today. */
+  today?: IsoDate;
   newId(): string;
   onRelayCall(): void;
   onClose(): void;
@@ -407,13 +411,9 @@ function DocTypeExport({ t, definition, exporter, selfChecked }: { t: T; definit
   );
 }
 
-// The day the advocate's own clock shows at this instant, as the tracker reads it: just after midnight in India the
-// UTC day is still the day before, and a date typed for today must not read as a later one.
-const localDay = (at: IsoDateTime): IsoDate => {
-  const day = new Date(at);
-  const pad = (value: number): string => String(value).padStart(2, '0');
-  return `${String(day.getFullYear())}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`;
-};
+// The Indian day of this instant, as the tracker reads it: just after midnight in India the UTC day is still the day
+// before, and a date typed for today must not read as a later one. The machine's own time zone never moves it.
+export const localDay = (at: IsoDateTime): IsoDate => indiaDay(new Date(at));
 
 export function MatterWorkspace(p: MatterWorkspaceProps) {
   // The app's language arrives as a prop, so a change of it while this draft is open reaches every screen at once; the
@@ -524,6 +524,9 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   initial: DraftRecord; tab: WorkspaceTab; onTab(next: WorkspaceTab): void; onUnreadable(unreadable: boolean): void }) => {
   const { draftId, store, deviceId, templates, relayBaseUrl, getIdToken, accountKey, fetchImpl, now, newId, onRelayCall, onClose }
     = p;
+  // The one Indian day this workspace reads: the app's live day when it is passed (it moves at midnight even while
+  // the draft stays open), else the day of `now`. Every "after today" check and every today's date follows it.
+  const liveDay = p.today ?? localDay(now());
   const setTab = onTab;
 
   // Whether the advocate pressed the check: the result itself is always read from the matter as it stands now.
@@ -1112,8 +1115,8 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   // The dates this document type asks for. The advocate types each one; nothing here works out a period or a last day,
   // and the limitation notice is shown only because the definition asks for it.
   const dateView = useMemo(() => (definition === null ? null
-    : dateFieldsView(definition.dateFields, matter.dateValues ?? {}, localDay(now()), definition.limitationCheck)),
-    [definition, matter.dateValues, now]);
+    : dateFieldsView(definition.dateFields, matter.dateValues ?? {}, liveDay, definition.limitationCheck)),
+    [definition, matter.dateValues, liveDay]);
 
   const onDateValue = useCallback((key: string, value: string): void => {
     edit({ ...matter, dateValues: { ...(matter.dateValues ?? {}), [key]: value } });
@@ -1745,7 +1748,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
             <CalendarFilePanel
               cases={calendarCases}
               items={calendarItems}
-              today={localDay(now())}
+              today={liveDay}
               stamp={now()}
               offerNames
               loadLatest={loadCalendarLatest}
@@ -1915,7 +1918,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
             <SelfCheckForm
               citation={authorities.selfCheckCitation(selfCheckKey)}
               place={labels.get(authorities.selfCheckParagraph(selfCheckKey)) ?? ''}
-              today={localDay(now())}
+              today={liveDay}
               onRecord={(entry) => {
                 authorities.recordSelfCheck(selfCheckKey, entry);
                 setSelfCheckKey(null);

@@ -1,7 +1,7 @@
 // Entry point: reads the build settings, creates the real pieces and hands them to
 // App. Nothing here touches Google, Drive or the relay until the advocate acts.
 import { createRoot } from 'react-dom/client';
-import type { IsoDate, IsoDateTime, DeviceId } from '@arzi/core/types';
+import type { IsoDateTime, DeviceId } from '@arzi/core/types';
 import { mergeDrafts } from '@arzi/core/drafts';
 import type { DriveTokenSource, StartSync } from './contract';
 import { App } from './app/App';
@@ -20,17 +20,11 @@ import { createSyncSession } from './app/syncSession';
 import { createDriveApi } from './sync/drive';
 import { createDriveTokenSource } from './sync/driveToken';
 import { syncDrafts } from './sync/sync';
+import { todayIso } from './today';
 import { DEFAULT_TEMPLATE } from '@arzi/core/template';
 import './app/global.css';
 
 const nowIso = (): IsoDateTime => new Date().toISOString();
-
-/** Local calendar day, so a due date matches the day the advocate sees. */
-const todayIso = (): IsoDate => {
-  const at = new Date();
-  const pad = (value: number): string => String(value).padStart(2, '0');
-  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
-};
 
 const newId = (): string => crypto.randomUUID();
 

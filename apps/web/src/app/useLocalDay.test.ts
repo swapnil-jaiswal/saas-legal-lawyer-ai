@@ -1,18 +1,14 @@
 // Piece FX5, Part B finding 6: one local day, read again just after local midnight and whenever the window is focused
 // or shown again after being hidden. The reviewer left the week open on Sunday 31 December 2023, moved the local date
 // to Monday 1 January 2024 and fired both events: the screen kept yesterday's week. The timer and the two listeners
-// belong to the screen and go with it.
+// belong to the screen and go with it. The day is read again at midnight in India, whatever zone the machine keeps.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, renderHook } from '@testing-library/react';
 import type { IsoDate } from '@arzi/core/types';
+import { indiaDay } from '@arzi/core/indiaTime';
 import { useLocalDay } from './useLocalDay';
 
-const pad = (value: number): string => String(value).padStart(2, '0');
-
-/** The local calendar day of a moment, written the way main.tsx writes it. */
-const localDay = (at: Date): IsoDate => `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
-
-const clockDay = (): IsoDate => localDay(new Date());
+const clockDay = (): IsoDate => indiaDay(new Date());
 
 const setVisibility = (state: 'visible' | 'hidden'): void => {
   Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
@@ -28,9 +24,9 @@ afterEach(() => {
 });
 
 describe('useLocalDay', () => {
-  it('gives the local day, and reads it again just after local midnight', () => {
+  it('gives the Indian day, and reads it again just after midnight in India', () => {
     vi.useFakeTimers();
-    vi.setSystemTime(new Date(2024, 0, 1, 23, 59, 30));
+    vi.setSystemTime(new Date('2024-01-01T18:29:30.000Z')); // 23:59:30 IST
     const { result } = renderHook(() => useLocalDay(clockDay));
     expect(result.current).toBe('2024-01-01');
 
