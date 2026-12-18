@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { Limits } from '@arzi/core/types'
 import type { Reservation, UsageLedger, UsageNeed } from './signatures'
-import { LEDGER_OBJECT_NAME, UsageLedgerDO, createDoLedger } from './ledgerDo'
+import { LEDGER_OBJECT_NAME, UsageLedgerDO, createDictationLedger, createDoLedger } from './ledgerDo'
 
 const A = 'sub-0001'
 const JAN = '2030-01'
@@ -331,6 +331,34 @@ describe('UsageLedgerDO writes and stored values', () => {
       if (log.length > 0) ops += 1
     }
     expect(ops).toBe(steps.length)
+  })
+
+  it('applies a dictation sweep (counters, index, claim delete, piece delete) in one storage batch', async () => {
+    const log: { turn: number }[] = []
+    const fake = fakeNamespace(log)
+    const ledger = createDictationLedger(fake.ns)
+    const dictLimits = { secondsPerDayPerAccount: 10, secondsPerDayTotal: 20 }
+    const day = '2030-01-15'
+    const claim = await ledger.claimDictation(A, day, 4, dictLimits, 'piece-w')
+    if (!claim.ok) throw new Error('expected claim')
+    const data = fake.storages.get(LEDGER_OBJECT_NAME)
+    if (data === undefined) throw new Error('no storage')
+    const staleAt = Date.now() - 120_001
+    const claimKey = `dictation:${day}:claim:${claim.claimId}`
+    const record = JSON.parse(data.get(claimKey) ?? '{}') as Record<string, unknown>
+    data.set(claimKey, JSON.stringify({ ...record, madeAtMs: staleAt }))
+    const openKey = `dictation:${day}:open`
+    const open = JSON.parse(data.get(openKey) ?? '{}') as Record<string, Record<string, unknown>>
+    open[claim.claimId] = { ...open[claim.claimId], madeAtMs: staleAt }
+    data.set(openKey, JSON.stringify(open))
+
+    log.length = 0
+    expect(await ledger.dictationLeft(A, day, dictLimits)).toBe(10)
+    // Both puts (counters, open index) and deletes (claim, piece) go out with no await between them.
+    expect(log.length).toBeGreaterThanOrEqual(2)
+    expect(new Set(log.map((w) => w.turn)).size).toBe(1)
+    expect(data.has(`dictation:${day}:piece:${A}:piece-w`)).toBe(false)
+    expect(data.has(claimKey)).toBe(false)
   })
 
   it('a stored value that cannot be read rejects the op and is never read as 0', async () => {

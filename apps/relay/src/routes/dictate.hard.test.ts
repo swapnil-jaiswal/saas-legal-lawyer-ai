@@ -145,9 +145,9 @@ function countLedger(base: DictationLedgerWithSettle, claimRejects?: Error): Cou
     },
     dispatchDictation: async (account, day, claimId, pieceId) => {
       dispatches.push({ account, day, claimId, ...(pieceId === undefined ? {} : { pieceId }) })
-      await (pieceId === undefined
+      return pieceId === undefined
         ? base.dispatchDictation(account, day, claimId)
-        : base.dispatchDictation(account, day, claimId, pieceId))
+        : base.dispatchDictation(account, day, claimId, pieceId)
     },
     releaseDictation: async (account, day, claimId, pieceId) => {
       releases.push({ account, day, claimId, ...(pieceId === undefined ? {} : { pieceId }) })

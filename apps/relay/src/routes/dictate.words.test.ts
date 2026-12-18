@@ -25,7 +25,7 @@ const record = (): UsageRecord => ({ month: '2030-01', draftMatterIds: [], summa
 
 function setup() {
   const claimDictation = vi.fn(async (): Promise<DictationClaim> => ({ ok: true, claimId: 'claim-1', secondsLeft: 77 }))
-  const dispatchDictation = vi.fn(async () => undefined)
+  const dispatchDictation = vi.fn(async (): Promise<boolean> => true)
   const releaseDictation = vi.fn(async () => undefined)
   const settleDictation = vi.fn(async () => undefined)
   const dictationLedger: DictationLedgerWithSettle = {

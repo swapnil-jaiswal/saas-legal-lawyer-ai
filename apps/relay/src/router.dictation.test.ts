@@ -32,7 +32,7 @@ const record = (month: string): UsageRecord => ({ month, draftMatterIds: [], sum
 function setup(o: { env?: Partial<Record<keyof Env, unknown>>; left?: number; leftError?: Error; now?: Date; claim?: DictationClaim } = {}) {
   const claimDictation = vi.fn(async (_account: string, _day: string, _seconds: number, _limits: DictationLimits): Promise<DictationClaim> =>
     o.claim ?? { ok: true, claimId: 'claim-1', secondsLeft: 90 })
-  const dispatchDictation = vi.fn(async (_account: string, _day: string, _claimId: string, _pieceId?: string): Promise<void> => undefined)
+  const dispatchDictation = vi.fn(async (_account: string, _day: string, _claimId: string, _pieceId?: string): Promise<boolean> => true)
   const releaseDictation = vi.fn(async (_account: string, _day: string, _claimId: string, _pieceId?: string): Promise<void> => undefined)
   const settleDictation = vi.fn(async (_account: string, _day: string, _claimId: string, _pieceId?: string, _textLength?: number | null): Promise<void> => undefined)
   const dictationLeft = vi.fn(async (_account: string, _day: string, _limits: DictationLimits): Promise<number> => {
