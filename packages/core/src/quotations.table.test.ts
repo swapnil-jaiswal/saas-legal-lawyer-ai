@@ -25,6 +25,16 @@ const HPA = `प्रथम अंश यह है। ${H1}।`;
 const HPB = `दूसरा अंश यह है। ${H2}।`;
 const M1 = '{{cite:a1#p1}}';
 const M2 = '{{cite:a2#p1}}';
+// Invented Devanagari strings for the Hindi normalisation rows: precomposed nukta letters (U+095B, U+095E) and
+// their decomposed base+nukta forms are the same words, so both must compare equal to one another.
+const NUKTA_PRE_Z = '\u095b';
+const NUKTA_PRE_F = '\u095e';
+const NUKTA_DEC_Z = '\u091c\u093c';
+const NUKTA_DEC_F = '\u092b\u093c';
+const H_NUKTA_PRE = `न्यायालय ने अभियुक्त को ${NUKTA_PRE_Z}मानत और ${NUKTA_PRE_F}ैसला दिया।`;
+const H_NUKTA_PRE4 = `दोषमुक्ति का ${NUKTA_PRE_F}ैसला ${NUKTA_PRE_Z}मानत पर निर्भर है।`;
+const H_ZWJ = `न्या\u200dयालय ने अभियुक्त को दोषमुक्त किया है।`;
+const H_PLAIN = `न्यायालय ने अभियुक्त को दोषमुक्त किया है।`;
 
 interface Row {
   id: string
@@ -226,6 +236,21 @@ const rows: Row[] = [
   { id: 'K4-11', name: 'bracketed straight double quotation', text: `The Court held ("Notice is required") ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'exact' },
   { id: 'K4-12', name: 'list of two straight single-word quotations', text: `The Court held "a","b" ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'none' },
   { id: 'K4-13', name: 'list of two straight quotations read separately', text: `The Court held "Notice is required","Costs follow the event" ${M1}.`, passages: { 'a1#p1': P1 }, expect: 'exact' },
+
+  // Hindi normalisation: the same words in different Unicode/typographic forms are one quotation
+  { id: 'HN-1', name: 'precomposed nukta passage, decomposed draft quotation', text: `न्यायालय ने कहा “न्यायालय ने अभियुक्त को ${NUKTA_DEC_Z}मानत और ${NUKTA_DEC_F}ैसला दिया” ${M1}।`, passages: { 'a1#p1': H_NUKTA_PRE }, expect: 'exact' },
+  { id: 'HN-2', name: 'decomposed nukta passage, precomposed draft quotation', text: `न्यायालय ने कहा “न्यायालय ने अभियुक्त को ${NUKTA_PRE_Z}मानत और ${NUKTA_PRE_F}ैसला दिया” ${M1}।`, passages: { 'a1#p1': `न्यायालय ने अभियुक्त को ${NUKTA_DEC_Z}मानत और ${NUKTA_DEC_F}ैसला दिया।` }, expect: 'exact' },
+  { id: 'HN-3', name: 'zero-width joiner in the passage only', text: `न्यायालय ने कहा “${H_PLAIN.slice(0, -1)}” ${M1}।`, passages: { 'a1#p1': H_ZWJ }, expect: 'exact' },
+  { id: 'HN-4', name: 'zero-width non-joiner in the draft quotation only', text: `न्यायालय ने कहा “अभि\u200cयुक्त को ${NUKTA_DEC_Z}मानत मिलेगी” ${M1}।`, passages: { 'a1#p1': `अभियुक्त को ${NUKTA_DEC_Z}मानत मिलेगी।` }, expect: 'exact' },
+  { id: 'HN-5', name: 'zero-width joiner and decomposed nukta together', text: `न्यायालय ने कहा “दोषमुक्ति का ${NUKTA_DEC_F}ैसला ${NUKTA_DEC_Z}मानत पर निर्भर है” ${M1}।`, passages: { 'a1#p1': H_NUKTA_PRE4.replace('निर्भर', 'निर्भ\u200dर') }, expect: 'exact' },
+  { id: 'HN-6', name: 'chandrabindu, matras and double danda right', text: `न्यायालय ने कहा “वह माँग पूरी करेगा” ${M1}।`, passages: { 'a1#p1': 'वह माँग पूरी करेगा॥' }, expect: 'exact' },
+  { id: 'HN-7', name: 'space before the danda in the draft', text: `न्यायालय ने कहा “यह आदेश बिना सुनवाई के पारित किया गया है ।” ${M1}`, passages: { 'a1#p1': HPA }, expect: 'exact' },
+  { id: 'HN-8', name: 'line break between words inside the draft quotation', text: `न्यायालय ने कहा “यह आदेश बिना सुनवाई\nके पारित किया गया है” ${M1}।`, passages: { 'a1#p1': HPA }, expect: 'exact' },
+  { id: 'HN-9', name: 'nested Hindi curly single marks in the draft, English straight single marks in the passage', text: `न्यायालय ने कहा “न्यायालय ने कहा कि ‘दोष सिद्ध नहीं हुआ’ और छोड़ दिया” ${M1}।`, passages: { 'a1#p1': `न्यायालय ने कहा कि 'दोष सिद्ध नहीं हुआ' और छोड़ दिया।` }, expect: 'exact' },
+  { id: 'HN-10', name: 'a changed Hindi word with the same normalisation forms is still blocked', text: `न्यायालय ने कहा “${H_PLAIN.replace('किया', 'नहीं किया').slice(0, -1)}” ${M1}।`, passages: { 'a1#p1': H_ZWJ }, expect: 'blocked' },
+  { id: 'HN-11', name: 'a changed Hindi number is still blocked', text: `न्यायालय ने कहा “अपील की अवधि सात दिन है” ${M1}।`, passages: { 'a1#p1': 'अपील की अवधि तीस दिन है॥' }, expect: 'blocked' },
+  { id: 'HN-12', name: 'a changed invented name is still blocked', text: `न्यायालय ने कहा “अभियुक्त रोवन सेल्क को ${NUKTA_PRE_Z}मानत मिलेगी” ${M1}।`, passages: { 'a1#p1': `अभियुक्त मिरेल तंडाकर को ${NUKTA_DEC_Z}मानत मिलेगी।` }, expect: 'blocked' },
+  { id: 'HN-13', name: 'nukta dropped from a word is still blocked', text: `न्यायालय ने कहा “फल बेचा गया और दाम लिया गया” ${M1}।`, passages: { 'a1#p1': `फ़ल बेचा गया और दाम लिया गया।` }, expect: 'blocked' },
 ];
 
 // Every row with its reviewer file in the name block above; the table must stay at least 90 rows.

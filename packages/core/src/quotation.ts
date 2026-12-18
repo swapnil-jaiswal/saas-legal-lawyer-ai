@@ -1,9 +1,10 @@
 // Word-for-word comparison of a quotation in a draft with the text fetched from the judgment.
 // Pure: no I/O, no clock. Every result is computed from the two strings passed in.
 //
-// The documented normalisation is the only difference allowed: whitespace runs (including NBSP) become one space,
-// the ends are dropped, curly quotes become straight ones, and en and em dashes become '-'. Case and punctuation are
-// kept, so a quotation that changes either one does not match.
+// The documented normalisation is the only difference allowed: both sides are composed to NFC, zero-width and other
+// format characters are dropped, whitespace runs (including NBSP and a line break) become one space with none beside a
+// danda, the ends are dropped, curly quotes and guillemets become straight ones, and en and em dashes become '-'. Case
+// and punctuation are kept, so a quotation that changes either one does not match.
 
 export interface QuotationComparison {
   exact: boolean
@@ -233,15 +234,25 @@ const FOLDED: Readonly<Record<string, string>> = {
   '\u201d': '"',
   '\u201e': '"',
   '\u201f': '"',
+  '\u00ab': '"',
+  '\u00bb': '"',
   '\u2013': '-',
   '\u2014': '-',
 }
 
 interface Normalised {
   text: string
-  // For each character of text, the index of the character in the input it came from. A collapsed whitespace run
-  // points at its first character, so offsets can be mapped back to the original source.
-  sourceIndex: number[]
+  // For each UTF-16 unit of text, the range of the input it came from: start inclusive, end exclusive. A collapsed
+  // whitespace run points at the whole run, and a composed cluster at the whole cluster, so offsets can be mapped
+  // back to the original source.
+  sourceStart: number[]
+  sourceEnd: number[]
+}
+
+interface KeptChar {
+  text: string
+  start: number
+  end: number
 }
 
 interface QuoteSegment {
@@ -251,30 +262,84 @@ interface QuoteSegment {
 
 const isWhitespace = (char: string): boolean => /\s/.test(char)
 
+/** Format characters carry neither a sound nor a space: zero-width joiners and spaces, direction marks, soft hyphen. */
+const FORMAT_CHAR = /\p{Cf}/u
+
+/** The Devanagari sentence ends: danda and double danda. */
+const DANDA = /[\u0964\u0965]/u
+
+/** Combining marks (vowel signs, nukta, chandrabindu, virama) stay with the letter they follow in one cluster. */
+const COMBINING_MARK = /\p{M}/u
+
+/**
+ * One normalisation for both sides of the comparison: NFC (so a nukta letter typed precomposed and the same letter
+ * written as base + nukta are one string), zero-width joiners and other format characters dropped, whitespace runs
+ * (including a line break) made one space with no space on either side of a danda, curly quotes and dashes folded,
+ * and the ends trimmed.
+ */
 function normaliseWithOffsets(input: string): Normalised {
-  let text = ''
-  const sourceIndex: number[] = []
-  let pendingSpace = -1
-  for (let i = 0; i < input.length; i += 1) {
-    const char = input.charAt(i)
+  // Pass one, over whole code points: whitespace, format characters and folding.
+  const kept: KeptChar[] = []
+  let pendingSpace: KeptChar | null = null
+  let afterDanda = false
+  for (let i = 0; i < input.length;) {
+    const cp = input.codePointAt(i) as number
+    const width = cp > 0xFFFF ? 2 : 1
+    const char = input.slice(i, i + width)
+    const next = i + width
     if (isWhitespace(char)) {
       // Keep the first index of the run. A run before the first word is dropped, so the start is trimmed.
-      if (text.length > 0 && pendingSpace < 0) pendingSpace = i
+      if (!afterDanda && kept.length > 0 && pendingSpace === null) pendingSpace = { text: ' ', start: i, end: next }
+      i = next
       continue
     }
-    if (pendingSpace >= 0) {
-      text += ' '
-      sourceIndex.push(pendingSpace)
-      pendingSpace = -1
+    if (FORMAT_CHAR.test(char)) {
+      i = next
+      continue
     }
-    text += FOLDED[char] ?? char
-    sourceIndex.push(i)
+    const folded = FOLDED[char] ?? char
+    if (DANDA.test(folded)) {
+      // A space before or after a danda is typography, not meaning: drop it on both sides of the comparison.
+      pendingSpace = null
+      kept.push({ text: folded, start: i, end: next })
+      afterDanda = true
+      i = next
+      continue
+    }
+    if (pendingSpace !== null) {
+      kept.push(pendingSpace)
+      pendingSpace = null
+    }
+    kept.push({ text: folded, start: i, end: next })
+    afterDanda = false
+    i = next
+  }
+  // Pass two: compose each letter with its combining marks to NFC. Every unit of the composed cluster points at the
+  // whole range of the input the cluster came from.
+  let text = ''
+  const sourceStart: number[] = []
+  const sourceEnd: number[] = []
+  for (let at = 0; at < kept.length;) {
+    let close = at + 1
+    while (close < kept.length && COMBINING_MARK.test((kept[close] as KeptChar).text)) close += 1
+    let raw = ''
+    for (let k = at; k < close; k += 1) raw += (kept[k] as KeptChar).text
+    const composed = raw.normalize('NFC')
+    const start = (kept[at] as KeptChar).start
+    const end = (kept[close - 1] as KeptChar).end
+    text += composed
+    for (let k = 0; k < composed.length; k += 1) {
+      sourceStart.push(start)
+      sourceEnd.push(end)
+    }
+    at = close
   }
   // A trailing whitespace run is never written, so the end is trimmed too.
-  return { text, sourceIndex }
+  return { text, sourceStart, sourceEnd }
 }
 
-/** Collapse whitespace, turn NBSP into a space, straighten curly quotes, and turn en and em dashes into '-'. */
+/** Collapse whitespace, drop zero-width characters, compose to NFC, straighten quotes, turn en and em dashes into
+ *  '-', and drop spaces beside a danda. */
 export const normalizeForQuote: (s: string) => string = (s) => normaliseWithOffsets(s).text
 
 /** Split a normalised quote into its ellipsis-separated segments, keeping each segment's index in the quote.
@@ -370,9 +435,16 @@ function longestOccurringPrefix(quote: string, source: string): number {
  * The quoted words without the one pair of quotation marks the draft puts around them: the marks belong to the draft,
  * and no judgment holds them. Marks inside the quotation stay and are compared.
  */
-const insideMarks = (normalisedQuote: string): { words: string; from: number } =>
-  (normalisedQuote.length > 2 && normalisedQuote.startsWith('"') && normalisedQuote.endsWith('"')
-    ? { words: normalisedQuote.slice(1, -1), from: 1 } : { words: normalisedQuote, from: 0 })
+const insideMarks = (normalisedQuote: string): { words: string; from: number } => {
+  if (normalisedQuote.length > 2) {
+    const first = normalisedQuote.charAt(0)
+    const last = normalisedQuote.charAt(normalisedQuote.length - 1)
+    if ((first === '"' || first === "'") && first === last) {
+      return { words: normalisedQuote.slice(1, -1), from: 1 }
+    }
+  }
+  return { words: normalisedQuote, from: 0 }
+}
 
 /** The plain comparison of the whole quotation, segment by segment, on word boundaries. */
 const plainComparison = (segments: QuoteSegment[], normalisedSource: string, from: number): QuotationComparison => {
@@ -426,7 +498,7 @@ export const compareQuotation: (quote: string, source: string) => QuotationCompa
  */
 export const findPassage: (quote: string, source: string) => PassageOffsets | null = (quote, source) => {
   const normalisedQuote = insideMarks(normalizeForQuote(quote)).words
-  const { text, sourceIndex } = normaliseWithOffsets(source)
+  const { text, sourceStart, sourceEnd } = normaliseWithOffsets(source)
   const segments = splitSegments(normalisedQuote)
   if (segments.length === 0) return null
   let cursor = 0
@@ -439,10 +511,10 @@ export const findPassage: (quote: string, source: string) => PassageOffsets | nu
     last = at + segment.text.length - 1
     cursor = at + segment.text.length
   }
-  const start = sourceIndex[first]
-  const lastIndex = sourceIndex[last]
-  if (start === undefined || lastIndex === undefined) return null
-  return { start, end: lastIndex + 1 }
+  const start = sourceStart[first]
+  const end = sourceEnd[last]
+  if (start === undefined || end === undefined) return null
+  return { start, end }
 }
 
 const wordCount = (text: string): number => text.split(/\s+/).filter((word) => word.length > 0).length
