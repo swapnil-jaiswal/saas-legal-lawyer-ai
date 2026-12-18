@@ -303,11 +303,12 @@ test('dictate under the facts box: notice, record, check, edit, insert at the cu
   expect(world.dictateCalls).toHaveLength(0);
   await expect(row.getByRole('button', { name: STOP_NAME, exact: true })).toHaveCount(0);
 
-  // Continue: recording begins and is said in words, with the minutes left from /v1/me.
+  // Continue: recording begins and is said in words, with the minutes left beside the button from /v1/me.
+  await expect(row.getByText('Dictation: 10 min left today')).toBeVisible();
   await notice.getByRole('button', { name: 'Continue' }).click();
   const status = row.getByRole('status');
   await expect(status).toContainText('Recording', { timeout: 10_000 });
-  await expect(row.getByText('10 minutes left today')).toBeVisible();
+  await expect(row.getByText('Dictation: 10 min left today')).toBeVisible();
   await expect(row.getByRole('button', { name: STOP_NAME, exact: true })).toBeVisible();
   await expect(langSelect, 'the language select waits while recording').toBeDisabled();
   await waitOneSecond(page);

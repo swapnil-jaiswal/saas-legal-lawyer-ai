@@ -135,9 +135,8 @@ export type MetaPatch = Partial<Pick<DraftMeta, 'status' | 'dueDate' | 'urgent' 
 export interface SignInScreenProps { status: 'loading' | 'signed_out' | 'not_allowed' | 'error'; message?: string; renderGoogleButton(el: HTMLElement): void }
 export interface NavItem { id: string; label: string }
 export interface AppLayoutProps { email: string | null; nav: NavItem[]; current: string; onNavigate(id: string): void; onSignOut(): void; banner?: ReactNode; children: ReactNode }
-// dictation: /v1/me's dictation block. Enabled true shows the minutes left today; off or missing shows nothing at all.
-export interface UsageMeterProps { usage: UsageSnapshot | null; loading: boolean; error?: string;
-  dictation?: import('@arzi/core/apiDictation').DictationStatus }
+// The meter holds the month's drafts and summary reviews only; the dictation minutes left today are shown beside the Dictate button.
+export interface UsageMeterProps { usage: UsageSnapshot | null; loading: boolean; error?: string }
 export interface SyncStatusProps { state: 'not_connected' | 'idle' | 'syncing' | 'error' | 'offline'; lastSyncedAt: IsoDateTime | null; onSyncNow(): void; onConnect(): void }
 export interface DueListProps { items: DraftMeta[]; today: IsoDate; onOpen(id: string): void }
 // `t` binds the catalogue. Without it the list reads in English, exactly as version 1 did.

@@ -81,43 +81,12 @@ describe('UsageMeter in Hindi', () => {
     expect(screen.getByText(/2 of 10 drafts used, 8 left/)).toBeInTheDocument();
   });
 
-  it('says the dictation minutes left today in Hindi', () => {
-    const { container } = renderHindi(
-      <UsageMeter usage={snapshot(2)} loading={false} dictation={{ enabled: true, secondsLeftToday: 185 }} />,
-    );
-    const line = screen.getByText(hi('dictation_meter.minutes_left', { minutes: 3 }));
-    expect(line).toBeInTheDocument();
-    expect(line).toHaveClass('figures');
-    expect(englishLeft(container)).toEqual([]);
-  });
-
-  it('says one dictation minute and less than a minute in Hindi', () => {
-    const { container, rerender } = renderHindi(
-      <UsageMeter usage={snapshot(2)} loading={false} dictation={{ enabled: true, secondsLeftToday: 60 }} />,
-    );
-    expect(screen.getByText(hi('dictation_meter.minute_left', { minutes: 1 }))).toBeInTheDocument();
-    expect(englishLeft(container)).toEqual([]);
-    rerender(
-      <UiLangProvider value="hi">
-        <UsageMeter usage={snapshot(2)} loading={false} dictation={{ enabled: true, secondsLeftToday: 59 }} />
-      </UiLangProvider>,
-    );
-    expect(screen.getByText(hi('dictation_meter.less_than_a_minute'))).toBeInTheDocument();
-    expect(englishLeft(container)).toEqual([]);
-  });
-
-  it('says nothing about dictation in Hindi while it is off or missing', () => {
-    const { container, rerender } = renderHindi(
-      <UsageMeter usage={snapshot(2)} loading={false} dictation={{ enabled: false, secondsLeftToday: 300 }} />,
-    );
+  // Decision: the bare dictation minutes line left the home-page meter for the line beside the Dictate button.
+  it('says nothing about dictation in Hindi in the meter', () => {
+    const { container } = renderHindi(<UsageMeter usage={snapshot(2)} loading={false} />);
     expect(container.querySelectorAll('.usage-meter__item')).toHaveLength(2);
-    expect(screen.queryByText(new RegExp(hi('dictation_meter.less_than_a_minute').slice(0, 6)))).not.toBeInTheDocument();
-    rerender(
-      <UiLangProvider value="hi">
-        <UsageMeter usage={snapshot(2)} loading={false} />
-      </UiLangProvider>,
-    );
-    expect(container.querySelectorAll('.usage-meter__item')).toHaveLength(2);
+    expect(screen.queryByText(/बोलकर लिखना/)).not.toBeInTheDocument();
+    expect(container.textContent).not.toContain('मिनट');
     expect(englishLeft(container)).toEqual([]);
   });
 });
