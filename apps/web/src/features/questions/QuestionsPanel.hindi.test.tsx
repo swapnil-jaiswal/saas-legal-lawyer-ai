@@ -107,7 +107,7 @@ describe('QuestionsPanel in Hindi', () => {
       contradictions: [{ id: 'k1', kind: 'annexure_unknown', sectionIds: ['facts'], paragraphIds: ['p1'], message: CONTRADICTION }],
     });
     const { container } = renderHindi(<QuestionsPanel {...props} onOpenParagraph={onOpenParagraph} />);
-    const row = within(screen.getByRole('list', { name: 'विरोधाभास' }));
+    const row = within(screen.getByRole('list', { name: 'अंतर्विरोध' }));
     await userEvent.click(row.getByRole('button', { name: 'पैराग्राफ खोलें' }));
     expect(onOpenParagraph).toHaveBeenCalledWith('facts', 'p1');
     expect(englishLeft(container, DATA)).toEqual([]);
