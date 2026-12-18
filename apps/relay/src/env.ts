@@ -14,6 +14,8 @@ export interface Env {
   /** Workers AI binding for dictation. The binding is the credential: no token lives in the repository. */
   AI?: AiBinding
   GOOGLE_CLIENT_ID: string
+  /** Admin page v1: the separate Google client of /admin.html, a secret. Absent: every /v1/admin/* path is 404. */
+  ADMIN_GOOGLE_CLIENT_ID?: string
   /** Comma-separated list of origins the site may call from. */
   ALLOWED_ORIGINS: string
   /** JSON that parses to the Limits shape; must match wrangler.toml. */

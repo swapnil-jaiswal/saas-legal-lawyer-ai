@@ -8,7 +8,10 @@ import type { AiBinding } from './env';
 import type { DictationConfig, DictationLanguage, DictationLedger, DictationLimits } from '@arzi/core/apiDictation';
 import type { ProviderRouteDeps } from './signaturesProvider';
 export interface Jwk { kty: 'RSA'; kid: string; n: string; e: string; alg?: string; use?: string }
-export interface VerifiedIdentity { email: string; sub: string }   // email lowercased
+export interface VerifiedIdentity { email: string; sub: string;   // email lowercased
+  // Admin page v1 (signaturesAdmin.ts): the token's `nonce` claim and its `iat` in seconds, when the token has them.
+  // Optional so every existing identity still reads; only the admin gate looks at them.
+  nonce?: string; iatSec?: number }
 // keys_unavailable: Google's keys could not be fetched, or a key id could not be looked for because no new set
 // could be fetched (a failed fetch, the minute limit, or a fetch already in flight). The router answers 503
 // upstream_unavailable, never 401, and the site must not sign the user out on it. unknown_kid is only for a key
@@ -41,9 +44,13 @@ export type AccountId = string;
 // The caller keeps the Reservation as given and hands it back unchanged to settle or release.
 export interface Reservation { id: string; kind: 'model' | 'ik'; account: AccountId; month: MonthKey; microUsd: number }
 export type ClaimResult = { ok: true; reservation: Reservation; countsNew: boolean; record: UsageRecord }
-  | { ok: false; reason: Extract<QuotaDenyReason, 'quota_exceeded' | 'spend_ceiling_reached'>; record: UsageRecord };
+  | { ok: false; reason: Extract<QuotaDenyReason, 'quota_exceeded' | 'spend_ceiling_reached'> | ServicePaused; record: UsageRecord };
 export type IkClaimResult = { ok: true; reservation: Reservation; record: UsageRecord }
-  | { ok: false; reason: Extract<QuotaDenyReason, 'ik_cap_reached'>; record: UsageRecord };
+  | { ok: false; reason: Extract<QuotaDenyReason, 'ik_cap_reached'> | ServicePaused; record: UsageRecord };
+// Admin page v1: the owner paused the service (`admin:pause`, signaturesAdmin.ts). Checked before every other reason,
+// and a paused claim writes nothing. Settle and release never look at the pause or a bonus. The route answers it 503
+// service_paused (api.ts).
+export type ServicePaused = 'service_paused';
 // A rejected claim or claimIk (refusal result or rejected promise) means the caller makes no call at all.
 // A rejected settle or release never withholds text that was already produced: the caller still returns it, and the
 // outcome is one of three: still reserved (nothing was written), settled at the actual cost, or released, whichever
@@ -81,6 +88,9 @@ export interface UsageLedger {
   // unit too. The place the call held for its draft is given back; a draft that already counted stays counted.
   release(reservation: Reservation): Promise<void>;
   totalSpend(month: MonthKey): Promise<number>;                           // model spend only, reserved plus settled
+  // Admin page v1: the bonus of this account for /v1/me (op getBonus, signaturesAdmin.ts). Optional so every existing
+  // ledger and fake still fits; absent or rejecting, /v1/me shows the limits without a bonus.
+  getBonus?(account: AccountId, month: MonthKey, day: string): Promise<import('./signaturesAdmin').Bonus>;
 }
 // ledger.ts: the pure state logic, no Cloudflare types, testable in node. ledgerDo.ts: UsageLedgerDO (the Durable
 // Object class, fetch-based, no import of 'cloudflare:workers') and createDoLedger (the client the router uses).
