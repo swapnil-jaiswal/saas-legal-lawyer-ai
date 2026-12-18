@@ -392,6 +392,8 @@ describe('quotation comparison: Devanagari forms that mean the same', () => {
     ['a changed name', `अभियुक्त रोवन सेल्क को ${DEC_Z}मानत मिलेगी`, `अभियुक्त मिरेल तंडाकर को ${DEC_Z}मानत मिलेगी।`],
     ['a nukta dropped from a letter', 'फल बेचा गया', `फ़ल बेचा गया।`],
     ['a chandrabindu dropped from a letter', 'वह माग पूरी करेगा', 'वह माँग पूरी करेगा॥'],
+    ['a chandrabindu replaced by an anusvara', 'वह मांग पूरी करेगा', 'वह माँग पूरी करेगा॥'],
+    ['Devanagari digits against ASCII digits', 'धारा ३० में', 'धारा 30 में'],
     ['a changed word beside a zero-width joiner', `न्यायालय ने अभियुक्त को ${DEC_Z}मानत दी नहीं`, `न्या${ZWJ}यालय ने अभियुक्त को ${DEC_Z}मानत दी।`],
     ['a zero-width joiner changes the Devanagari letter shape', WORDS, `न्या${ZWJ}यालय ने अभियुक्त को ${DEC_Z}मानत दी और ${DEC_F}ैसला सुनाया।`],
     ['a zero-width non-joiner changes the Devanagari letter shape',
@@ -436,5 +438,22 @@ describe('quotation comparison: Devanagari forms that mean the same', () => {
     const foundDanda = findPassage('है। अगला', rawDanda)
     expect(foundDanda).not.toBeNull()
     expect(rawDanda.slice(foundDanda!.start, foundDanda!.end)).toBe('है । अगला')
+  })
+})
+
+describe('compareQuotation: a literal match never starts or ends inside a cluster', () => {
+  it('does not match a bare symbol against the symbol followed by a variation selector', () => {
+    const withSelector = 'Costs follow \u2696\ufe0f.'
+    expect(compareQuotation('Costs follow \u2696', withSelector).exact).toBe(false)
+    expect(compareQuotation('Costs follow \u2696\ufe0f', withSelector).exact).toBe(true)
+    expect(compareQuotation('Costs [follow] \u2696', withSelector).exact).toBe(false)
+    expect(findPassage('Costs follow \u2696', withSelector)).toBeNull()
+    expect(findPassage('Costs follow \u2696\ufe0f', withSelector))
+      .toEqual({ start: 0, end: 'Costs follow \u2696\ufe0f'.length })
+  })
+
+  it('does not start inside a cluster on the variation selector alone', () => {
+    expect(compareQuotation('\ufe0f x', '\u2696\ufe0f x').exact).toBe(false)
+    expect(findPassage('\ufe0f x', '\u2696\ufe0f x')).toBeNull()
   })
 })

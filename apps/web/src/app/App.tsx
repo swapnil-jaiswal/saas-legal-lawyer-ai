@@ -1036,6 +1036,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         pageLibrary={pageLibrary}
         fetchImpl={workspace.fetchImpl}
         now={now}
+        today={day}
         newId={newId}
         onRelayCall={refreshMe}
         uiLang={uiLang}

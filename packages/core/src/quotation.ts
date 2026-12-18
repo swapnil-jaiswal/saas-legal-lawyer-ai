@@ -68,9 +68,14 @@ const WORD_CHAR = /[\p{L}\p{M}\p{N}]/u
 
 const isWordChar = (char: string | undefined): boolean => char !== undefined && WORD_CHAR.test(char)
 
-/** True when `needle` occurs at `at` in `haystack` and neither of its word ends sits inside a longer word. */
-function boundedAt(haystack: string, needle: string, at: number): boolean {
+/** True when `index` does not split a cluster of the mapped text: the index is its start or its end. */
+type BoundaryAt = (index: number) => boolean
+
+/** True when `needle` occurs at `at` in `haystack`, on cluster boundaries where known, and neither word end sits
+ *  inside a longer word. An edge that falls inside a cluster would return a passage only part of which matched. */
+function boundedAt(haystack: string, needle: string, at: number, boundaryAt?: BoundaryAt): boolean {
   if (at < 0 || needle.length === 0) return false
+  if (boundaryAt !== undefined && (!boundaryAt(at) || !boundaryAt(at + needle.length))) return false
   const startsWithWordChar = isWordChar(needle.charAt(0))
   const endsWithWordChar = isWordChar(needle.charAt(needle.length - 1))
   if (startsWithWordChar && isWordChar(at === 0 ? undefined : haystack.charAt(at - 1))) return false
@@ -79,11 +84,11 @@ function boundedAt(haystack: string, needle: string, at: number): boolean {
 }
 
 /** The first occurrence of `needle` at or after `from` that sits on word boundaries, or -1. */
-function boundedIndex(haystack: string, needle: string, from: number): number {
+function boundedIndex(haystack: string, needle: string, from: number, boundaryAt?: BoundaryAt): number {
   if (needle.length === 0) return -1
   let at = haystack.indexOf(needle, Math.max(from, 0))
   while (at !== -1) {
-    if (boundedAt(haystack, needle, at)) return at
+    if (boundedAt(haystack, needle, at, boundaryAt)) return at
     at = haystack.indexOf(needle, at + 1)
   }
   return -1
@@ -362,10 +367,54 @@ function normaliseWithOffsets(input: string): Normalised {
   return { text, sourceStart, sourceEnd }
 }
 
+/** True when `at` is the start or the end of a cluster of the normalised text, never the middle of one: a match that
+ *  ends or starts inside a cluster (a symbol with a variation selector, a letter with its nukta) has quoted only part
+ *  of it, so it is not exact. */
+const onClusterBoundary = (normalised: Normalised, at: number): boolean =>
+  at <= 0 || at >= normalised.text.length || normalised.sourceStart[at] !== normalised.sourceStart[at - 1]
+
 /** Collapse whitespace (zero-width space as a separator), drop the format characters that carry nothing (keeping
  *  ZWJ and ZWNJ), normalise to NFC, straighten quotes, turn en and em dashes into '-', and drop spaces beside a
  *  danda. */
 export const normalizeForQuote: (s: string) => string = (s) => normaliseWithOffsets(s).text
+
+/**
+ * The normalisation used by the build before joiners were kept, kept only to find a "differs" finding stored by that
+ * build: whitespace runs become one space with none beside a danda, every format character is dropped (zero-width
+ * joiner and non-joiner included), curly quotes and guillemets and en and em dashes are folded, and the text is
+ * normalised to NFC. Never used for a comparison.
+ */
+export const normalizeForQuoteLegacy: (s: string) => string = (input) => {
+  let text = ''
+  let pendingSpace = false
+  let afterDanda = false
+  for (let i = 0; i < input.length;) {
+    const cp = input.codePointAt(i) as number
+    const width = cp > 0xFFFF ? 2 : 1
+    const char = input.slice(i, i + width)
+    i += width
+    // Whitespace is tested first, as the older normalisation did: a byte order mark reads as a space there.
+    if (isWhitespace(char)) {
+      if (!afterDanda && text.length > 0) pendingSpace = true
+      continue
+    }
+    if (/\p{Cf}/u.test(char)) continue
+    const folded = FOLDED[char] ?? char
+    if (DANDA.test(folded)) {
+      pendingSpace = false
+      text += folded
+      afterDanda = true
+      continue
+    }
+    if (pendingSpace) {
+      text += ' '
+      pendingSpace = false
+    }
+    text += folded
+    afterDanda = false
+  }
+  return text.normalize('NFC')
+}
 
 /** Split a normalised quote into its ellipsis-separated segments, keeping each segment's index in the quote.
  *  An ellipsis inside [brackets] belongs to the bracketed words left out, not to the split (R6). */
@@ -434,24 +483,26 @@ function bracketPieces(segment: string): LiteralPiece[] {
   return pieces
 }
 
-const pieceAt = (source: string, needle: string, from: number, checkStart: boolean, checkEnd: boolean): number => {
+const pieceAt = (source: string, needle: string, from: number, checkStart: boolean, checkEnd: boolean,
+  boundaryAt?: BoundaryAt): number => {
   if (needle.length === 0) return -1
   let at = source.indexOf(needle, Math.max(from, 0))
   while (at !== -1) {
+    const onCluster = boundaryAt === undefined || (boundaryAt(at) && boundaryAt(at + needle.length))
     const startOk = !checkStart || !isWordChar(needle.charAt(0))
       || at === 0 || !isWordChar(source.charAt(at - 1))
     const endOk = !checkEnd || !isWordChar(needle.charAt(needle.length - 1))
       || !isWordChar(source.charAt(at + needle.length))
-    if (startOk && endOk) return at
+    if (onCluster && startOk && endOk) return at
     at = source.indexOf(needle, at + 1)
   }
   return -1
 }
 
 /** Longest k such that `quote.slice(0, k)` occurs in `source` on word boundaries. Callers know the whole quote is absent. */
-function longestOccurringPrefix(quote: string, source: string): number {
+function longestOccurringPrefix(quote: string, source: string, boundaryAt?: BoundaryAt): number {
   for (let end = quote.length - 1; end > 0; end -= 1) {
-    if (boundedIndex(source, quote.slice(0, end), 0) >= 0) return end
+    if (boundedIndex(source, quote.slice(0, end), 0, boundaryAt) >= 0) return end
   }
   return 0
 }
@@ -475,12 +526,14 @@ const insideMarks = (normalisedQuote: string, normalisedSource: string): { words
 }
 
 /** The plain comparison of the whole quotation, segment by segment, on word boundaries. */
-const plainComparison = (segments: QuoteSegment[], normalisedSource: string, from: number): QuotationComparison => {
+const plainComparison = (segments: QuoteSegment[], normalisedSource: string, from: number,
+  boundaryAt?: BoundaryAt): QuotationComparison => {
   let cursor = 0
   for (const segment of segments) {
-    const at = boundedIndex(normalisedSource, segment.text, cursor)
+    const at = boundedIndex(normalisedSource, segment.text, cursor, boundaryAt)
     if (at < 0) {
-      const matched = longestOccurringPrefix(segment.text, normalisedSource.slice(cursor))
+      const inSlice = boundaryAt === undefined ? undefined : (i: number): boolean => boundaryAt(cursor + i)
+      const matched = longestOccurringPrefix(segment.text, normalisedSource.slice(cursor), inSlice)
       return { exact: false, firstDifferenceAt: from + segment.startInQuote + matched }
     }
     cursor = at + segment.text.length
@@ -496,21 +549,24 @@ const plainComparison = (segments: QuoteSegment[], normalisedSource: string, fro
  */
 export const compareQuotation: (quote: string, source: string) => QuotationComparison = (quote, source) => {
   const normalisedQuote = normalizeForQuote(quote)
-  const normalisedSource = normalizeForQuote(source)
+  const normalised = normaliseWithOffsets(source)
+  const normalisedSource = normalised.text
+  const boundaryAt: BoundaryAt = (at) => onClusterBoundary(normalised, at)
   const { words, from } = insideMarks(normalisedQuote, normalisedSource)
   if (normalisedQuote.length === 0) return { exact: false, firstDifferenceAt: 0 }
   const segments = splitSegments(words)
   if (segments.length === 0) return { exact: false, firstDifferenceAt: 0 }
-  const plain = plainComparison(segments, normalisedSource, from)
+  const plain = plainComparison(segments, normalisedSource, from, boundaryAt)
   if (plain.exact || !/\[[^\]]*\]/.test(words)) return plain
   let cursor = 0
   for (const segment of segments) {
     const pieces = bracketPieces(segment.text)
     if (pieces.length === 0) return plain
     for (const piece of pieces) {
-      const at = pieceAt(normalisedSource, piece.text, cursor, piece.boundedStart, piece.boundedEnd)
+      const at = pieceAt(normalisedSource, piece.text, cursor, piece.boundedStart, piece.boundedEnd, boundaryAt)
       if (at < 0) {
-        const matched = longestOccurringPrefix(piece.text, normalisedSource.slice(cursor))
+        const inSlice = (i: number): boolean => boundaryAt(cursor + i)
+        const matched = longestOccurringPrefix(piece.text, normalisedSource.slice(cursor), inSlice)
         return { exact: false, firstDifferenceAt: from + segment.startInQuote + piece.offset + matched }
       }
       cursor = at + piece.text.length
@@ -525,7 +581,9 @@ export const compareQuotation: (quote: string, source: string) => QuotationCompa
  * end of the last. Null when a segment is absent or the segments are out of order.
  */
 export const findPassage: (quote: string, source: string) => PassageOffsets | null = (quote, source) => {
-  const { text, sourceStart, sourceEnd } = normaliseWithOffsets(source)
+  const normalised = normaliseWithOffsets(source)
+  const { text, sourceStart, sourceEnd } = normalised
+  const boundaryAt: BoundaryAt = (at) => onClusterBoundary(normalised, at)
   const normalisedQuote = insideMarks(normalizeForQuote(quote), text).words
   const segments = splitSegments(normalisedQuote)
   if (segments.length === 0) return null
@@ -533,7 +591,7 @@ export const findPassage: (quote: string, source: string) => PassageOffsets | nu
   let first = -1
   let last = -1
   for (const segment of segments) {
-    const at = boundedIndex(text, segment.text, cursor)
+    const at = boundedIndex(text, segment.text, cursor, boundaryAt)
     if (at < 0) return null
     if (first < 0) first = at
     last = at + segment.text.length - 1

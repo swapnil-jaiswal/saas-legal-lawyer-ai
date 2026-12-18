@@ -195,6 +195,9 @@ export interface MatterWorkspaceProps {
   pageLibrary?: PageSetLibrary;
   fetchImpl: typeof fetch;
   now(): IsoDateTime;
+  /** The app's live Indian day, read again at midnight and when the window comes back. Absent: read from `now` when
+   *  the workspace is drawn, so a workspace opened on its own still knows today. */
+  today?: IsoDate;
   newId(): string;
   onRelayCall(): void;
   onClose(): void;
@@ -509,6 +512,9 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   initial: DraftRecord; tab: WorkspaceTab; onTab(next: WorkspaceTab): void; onUnreadable(unreadable: boolean): void }) => {
   const { draftId, store, deviceId, templates, relayBaseUrl, getIdToken, accountKey, fetchImpl, now, newId, onRelayCall, onClose }
     = p;
+  // The one Indian day this workspace reads: the app's live day when it is passed (it moves at midnight even while
+  // the draft stays open), else the day of `now`. Every "after today" check and every today's date follows it.
+  const liveDay = p.today ?? localDay(now());
   const setTab = onTab;
 
   const [contradictions, setContradictions] = useState<Contradiction[]>([]);
@@ -1092,8 +1098,8 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   // The dates this document type asks for. The advocate types each one; nothing here works out a period or a last day,
   // and the limitation notice is shown only because the definition asks for it.
   const dateView = useMemo(() => (definition === null ? null
-    : dateFieldsView(definition.dateFields, matter.dateValues ?? {}, localDay(now()), definition.limitationCheck)),
-    [definition, matter.dateValues, now]);
+    : dateFieldsView(definition.dateFields, matter.dateValues ?? {}, liveDay, definition.limitationCheck)),
+    [definition, matter.dateValues, liveDay]);
 
   const onDateValue = useCallback((key: string, value: string): void => {
     edit({ ...matter, dateValues: { ...(matter.dateValues ?? {}), [key]: value } });
@@ -1643,7 +1649,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
             <CalendarFilePanel
               cases={calendarCases}
               items={calendarItems}
-              today={localDay(now())}
+              today={liveDay}
               stamp={now()}
               offerNames
               loadLatest={loadCalendarLatest}
@@ -1808,7 +1814,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
             <SelfCheckForm
               citation={authorities.selfCheckCitation(selfCheckKey)}
               place={labels.get(authorities.selfCheckParagraph(selfCheckKey)) ?? ''}
-              today={localDay(now())}
+              today={liveDay}
               onRecord={(entry) => {
                 authorities.recordSelfCheck(selfCheckKey, entry);
                 setSelfCheckKey(null);
