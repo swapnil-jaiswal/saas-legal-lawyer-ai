@@ -180,14 +180,20 @@ describe('a definite quotation finding is never lost while the quotation and the
     vi.restoreAllMocks();
   });
 
-  it('finds a stored "differs" finding by the old normalisation hash when the passage is not at hand', async () => {
-    // A Devanagari quotation with a zero-width joiner: the older normalisation dropped it while the current one keeps
-    // it, so the stored finding was hashed over other words. With the judgment unreadable this session the row must
-    // still say "differs", not fall back to "not checked".
-    const HINDI = 'न्यायालय ने अभियुक्त को दोषमुक्त किया\u200d है';
+  it('finds a stored "differs" finding by main 1.8.0\'s normalisation hash when the passage is not at hand', async () => {
+    // A Devanagari quotation the current normalisation rewrites: it decomposes the precomposed nukta and drops the
+    // space before the danda, while main 1.8.0 (main2) only collapsed whitespace and left both alone. The stored
+    // finding was hashed over main2's text, frozen literally here (not through the helper). With the judgment
+    // unreadable this session the row must still say "differs", not fall back to "not checked".
+    const HINDI = 'न्यायालय  ने अभियुक्त को \u095bमानत  दी है ।';
+    const OLD_NORMALISED = 'न्यायालय ने अभियुक्त को \u095bमानत दी है ।';
+    // The app hashes contextText(main2 normalisation): NFC decomposes the nukta, and the space before the danda
+    // stays, because main2 never dropped it. Frozen literally, not through any helper.
+    const OLD_HASHED = 'न्यायालय ने अभियुक्त को \u091c\u093cमानत दी है ।';
     const text = `यह कहा गया कि “${HINDI}” ${MARKER}।`;
     const baseM = await baseMatter(text);
-    const oldHash = await sha256Hex(normalizeForQuoteLegacy(HINDI));
+    const oldHash = await sha256Hex(OLD_HASHED);
+    expect(normalizeForQuoteLegacy(HINDI)).toBe(OLD_NORMALISED);
     expect(normalizeForQuoteLegacy(HINDI)).not.toBe(normalizeForQuote(HINDI));
     const withFinding = withQuotationFindings(baseM,
       [{ authorityId: 'a1', passageId: 'p1', quotationHash: oldHash, firstDifferenceAt: 4 }]);

@@ -3,11 +3,11 @@
 //
 // The documented normalisation is the only difference allowed: both sides are normalised to NFC (NFC decomposes the
 // precomposed nukta letters, so the precomposed and base + nukta spellings compare as one string), the format
-// characters that carry nothing are dropped (zero-width space as a word separator, byte order mark, soft hyphen
-// and bidi marks), zero-width joiners and non-joiners are kept because they change Devanagari letter shapes,
-// whitespace runs (including NBSP and a line break) become one space with none beside a danda, the ends are
-// dropped, curly quotes and guillemets become straight ones, and en and em dashes become '-'. Case and punctuation
-// are kept, so a quotation that changes either one does not match.
+// characters that carry nothing are dropped (zero-width space as a word separator, byte order mark, soft hyphen,
+// bidi marks, word joiner, invisible operators and Mongolian vowel separator), zero-width joiners and non-joiners
+// are kept because they change Devanagari letter shapes, whitespace runs (including NBSP and a line break) become
+// one space with none beside a danda, the ends are dropped, curly quotes and guillemets become straight ones, and en
+// and em dashes become '-'. Case and punctuation are kept, so a quotation that changes either one does not match.
 
 export interface QuotationComparison {
   exact: boolean
@@ -232,8 +232,8 @@ export function sentenceSpanForMarker(text: string, at: number): { from: number;
 // A single full stop right after the dots closes the words left out, so it belongs to the elision.
 const ELLIPSIS_AT = /(?:\.\.\.|\u2026)(?:\.(?!\.))?/y
 
-/** Straight forms of the curly characters the normalisation folds together. */
-const FOLDED: Readonly<Record<string, string>> = {
+/** Straight forms of the curly characters main 1.8.0 folded together: no guillemets. */
+const LEGACY_FOLDED: Readonly<Record<string, string>> = {
   '\u2018': "'",
   '\u2019': "'",
   '\u201a': "'",
@@ -242,8 +242,6 @@ const FOLDED: Readonly<Record<string, string>> = {
   '\u201d': '"',
   '\u201e': '"',
   '\u201f': '"',
-  '\u00ab': '"',
-  '\u00bb': '"',
   '\u2013': '-',
   '\u2014': '-',
 }
@@ -257,12 +255,6 @@ interface Normalised {
   sourceEnd: number[]
 }
 
-interface KeptChar {
-  text: string
-  start: number
-  end: number
-}
-
 interface QuoteSegment {
   text: string
   startInQuote: number
@@ -271,91 +263,183 @@ interface QuoteSegment {
 const isWhitespace = (char: string): boolean => /\s/.test(char)
 
 /** A zero-width space separates two words like a space; between a word and a space or at an end it adds nothing. */
-const ZERO_WIDTH_SPACE = '\u200b'
+const ZERO_WIDTH_SPACE_CP = 0x200b
 
 /**
- * Format characters that carry neither a sound nor a space: the byte order mark, soft hyphen and bidi marks.
- * Zero-width joiners and non-joiners (U+200C, U+200D) are deliberately not here: in Devanagari they shape the
- * letter, so they stay significant. This is tested before whitespace because /\s/ also matches U+FEFF.
+ * Format characters that carry neither a sound nor a space: the byte order mark, soft hyphen, bidi marks, the word
+ * joiner and invisible operators (U+2060-U+2064) and the Mongolian vowel separator (U+180E). Zero-width joiners and
+ * non-joiners (U+200C, U+200D) are deliberately not here: in Devanagari they shape the letter, so they stay
+ * significant. This is tested before whitespace because U+FEFF is also whitespace.
  */
-const DROPPED_FORMAT_CHAR = /[\u00ad\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/u
+const isDroppedFormatCodePoint = (cp: number): boolean =>
+  cp === 0x00ad || cp === 0x061c || cp === 0x180e || cp === 0x200e || cp === 0x200f ||
+  (cp >= 0x202a && cp <= 0x202e) || (cp >= 0x2060 && cp <= 0x2064) || (cp >= 0x2066 && cp <= 0x2069) ||
+  cp === 0xfeff
+
+/** The characters JavaScript's /\s/ matches, read from the code point so no per-character string is made. */
+const isWhitespaceCodePoint = (cp: number): boolean =>
+  cp === 0x20 || (cp >= 0x09 && cp <= 0x0d) || cp === 0xa0 || cp === 0x1680 ||
+  (cp >= 0x2000 && cp <= 0x200a) || cp === 0x2028 || cp === 0x2029 || cp === 0x202f ||
+  cp === 0x205f || cp === 0x3000 || cp === 0xfeff
+
+/** The straight forms the current normalisation folds: curly quotes, guillemets and en and em dashes. */
+const foldCodePoint = (cp: number): number => {
+  switch (cp) {
+    case 0x2018: case 0x2019: case 0x201a: case 0x201b: return 0x27
+    case 0x201c: case 0x201d: case 0x201e: case 0x201f: case 0x00ab: case 0x00bb: return 0x22
+    case 0x2013: case 0x2014: return 0x2d
+    default: return cp
+  }
+}
 
 /** The Devanagari sentence ends: danda and double danda. */
-const DANDA = /[\u0964\u0965]/u
+const DANDA_CP = (cp: number): boolean => cp === 0x0964 || cp === 0x0965
 
 /** Combining marks (vowel signs, nukta, chandrabindu, virama) stay with the letter they follow in one cluster. */
 const COMBINING_MARK = /\p{M}/u
+const HALANT_CHAR = /[\u094d\u09cd\u0a4d\u0acd\u0b4d\u0bcd\u0c4d\u0ccd\u0d4d\u0dca]/u
+const LETTER_CHAR = /\p{L}/u
+
+// Classification of a stored code point for pass two: combining mark, halant (a virama that joins the next consonant
+// into the same conjunct cluster), letter, joiner, or anything else. Cached per BMP code point, so it is read once.
+const KIND_UNKNOWN = 0
+const KIND_COMBINING = 1
+const KIND_LETTER = 2
+const KIND_HALANT = 3
+const KIND_JOINER = 4
+const KIND_OTHER = 5
+const kindCache = new Int8Array(0x10000)
+
+const kindOf = (cp: number): number => {
+  if (cp === 0x200c || cp === 0x200d) return KIND_JOINER
+  if (cp < 0x10000) {
+    const cached = kindCache[cp] as number
+    if (cached !== KIND_UNKNOWN) return cached
+    const char = String.fromCharCode(cp)
+    const kind = HALANT_CHAR.test(char) ? KIND_HALANT
+      : COMBINING_MARK.test(char) ? KIND_COMBINING
+        : LETTER_CHAR.test(char) ? KIND_LETTER : KIND_OTHER
+    kindCache[cp] = kind
+    return kind
+  }
+  const char = String.fromCodePoint(cp)
+  return HALANT_CHAR.test(char) ? KIND_HALANT
+    : COMBINING_MARK.test(char) ? KIND_COMBINING
+      : LETTER_CHAR.test(char) ? KIND_LETTER : KIND_OTHER
+}
 
 /**
  * One normalisation for both sides of the comparison: NFC (so a nukta letter typed precomposed and the same letter
  * written as base + nukta compare as one string; NFC decomposes the precomposed form), zero-width joiners and
- * non-joiners kept while zero-width space, the byte order mark, soft hyphen and bidi marks are handled as above,
- * whitespace runs (including a line break) made one space with no space on either side of a danda, curly quotes and
- * dashes folded, and the ends trimmed.
+ * non-joiners kept while zero-width space, the byte order mark, soft hyphen, bidi marks, word joiner, invisible
+ * operators and Mongolian vowel separator are handled as above, whitespace runs (including a line break) made one
+ * space with no space on either side of a danda, curly quotes and dashes folded, and the ends trimmed.
  */
 function normaliseWithOffsets(input: string): Normalised {
-  // Pass one, over whole code points: whitespace, format characters and folding.
-  const kept: KeptChar[] = []
-  let pendingSpace: KeptChar | null = null
+  // Pass one, over whole code points: whitespace, format characters and folding. The three kept arrays are flat
+  // number lists, so no object or one-character string is allocated for each character of a long draft.
+  const keptCp: number[] = []
+  const keptStart: number[] = []
+  const keptEnd: number[] = []
+  let pendingSpaceStart = -1
+  let pendingSpaceEnd = -1
   let afterDanda = false
   // A collapsed whitespace run points at the whole run, from its first character to its last.
   const noteSpace = (start: number, end: number): void => {
-    if (afterDanda || kept.length === 0) return
-    if (pendingSpace === null) pendingSpace = { text: ' ', start, end }
-    else pendingSpace.end = end
+    if (afterDanda || keptCp.length === 0) return
+    if (pendingSpaceStart < 0) pendingSpaceStart = start
+    pendingSpaceEnd = end
   }
   for (let i = 0; i < input.length;) {
     const cp = input.codePointAt(i) as number
     const width = cp > 0xFFFF ? 2 : 1
-    const char = input.slice(i, i + width)
     const next = i + width
-    if (char === ZERO_WIDTH_SPACE) {
+    if (cp === ZERO_WIDTH_SPACE_CP) {
       noteSpace(i, next)
       i = next
       continue
     }
     // Format characters are tested before whitespace: a BOM inside a word is dropped, not turned into a space.
-    if (DROPPED_FORMAT_CHAR.test(char)) {
+    if (cp < 0x10000 && isDroppedFormatCodePoint(cp)) {
       i = next
       continue
     }
-    if (isWhitespace(char)) {
+    if (isWhitespaceCodePoint(cp)) {
       // A run before the first word is dropped, so the start is trimmed.
       noteSpace(i, next)
       i = next
       continue
     }
-    const folded = FOLDED[char] ?? char
-    if (DANDA.test(folded)) {
+    const folded = foldCodePoint(cp)
+    if (DANDA_CP(folded)) {
       // A space before or after a danda is typography, not meaning: drop it on both sides of the comparison.
-      pendingSpace = null
-      kept.push({ text: folded, start: i, end: next })
+      pendingSpaceStart = -1
+      pendingSpaceEnd = -1
+      keptCp.push(folded)
+      keptStart.push(i)
+      keptEnd.push(next)
       afterDanda = true
       i = next
       continue
     }
-    if (pendingSpace !== null) {
-      kept.push(pendingSpace)
-      pendingSpace = null
+    if (pendingSpaceStart >= 0) {
+      keptCp.push(0x20)
+      keptStart.push(pendingSpaceStart)
+      keptEnd.push(pendingSpaceEnd)
+      pendingSpaceStart = -1
     }
-    kept.push({ text: folded, start: i, end: next })
+    keptCp.push(folded)
+    keptStart.push(i)
+    keptEnd.push(next)
     afterDanda = false
     i = next
   }
   // Pass two: normalise each letter with its combining marks to NFC. NFC decomposes the precomposed nukta letters
-  // (they are composition exclusions), so both spellings come out as base + nukta. Every unit of the cluster points
-  // at the whole range of the input the cluster came from.
+  // (they are composition exclusions), so both spellings come out as base + nukta. A conjunct — a consonant, its
+  // halant, an optional joiner and the consonant that follows — is one cluster, so a literal match can never start
+  // or end between the parts of a conjunct. Every unit of the cluster points at the whole range of the input the
+  // cluster came from.
   let text = ''
   const sourceStart: number[] = []
   const sourceEnd: number[] = []
-  for (let at = 0; at < kept.length;) {
+  for (let at = 0; at < keptCp.length;) {
     let close = at + 1
-    while (close < kept.length && COMBINING_MARK.test((kept[close] as KeptChar).text)) close += 1
-    let raw = ''
-    for (let k = at; k < close; k += 1) raw += (kept[k] as KeptChar).text
-    const composed = raw.normalize('NFC')
-    const start = (kept[at] as KeptChar).start
-    const end = (kept[close - 1] as KeptChar).end
+    let halantPending = kindOf(keptCp[at] as number) === KIND_HALANT
+    let joinerAfterHalant = false
+    while (close < keptCp.length) {
+      const kind = kindOf(keptCp[close] as number)
+      if (kind === KIND_JOINER && halantPending) {
+        close += 1
+        halantPending = false
+        joinerAfterHalant = true
+        continue
+      }
+      if (kind === KIND_COMBINING || kind === KIND_HALANT) {
+        close += 1
+        halantPending = kind === KIND_HALANT
+        joinerAfterHalant = false
+        continue
+      }
+      if ((halantPending || joinerAfterHalant) && kind === KIND_LETTER) {
+        close += 1
+        halantPending = false
+        joinerAfterHalant = false
+        continue
+      }
+      break
+    }
+    let composed: string
+    if (close === at + 1) {
+      const only = keptCp[at] as number
+      // NFC leaves a single code point below U+0300 unchanged; skip the call on ordinary Latin text.
+      composed = only < 0x0300 ? String.fromCodePoint(only) : String.fromCodePoint(only).normalize('NFC')
+    } else {
+      let raw = ''
+      for (let k = at; k < close; k += 1) raw += String.fromCodePoint(keptCp[k] as number)
+      composed = raw.normalize('NFC')
+    }
+    const start = keptStart[at] as number
+    const end = keptEnd[close - 1] as number
     text += composed
     for (let k = 0; k < composed.length; k += 1) {
       sourceStart.push(start)
@@ -379,41 +463,28 @@ const onClusterBoundary = (normalised: Normalised, at: number): boolean =>
 export const normalizeForQuote: (s: string) => string = (s) => normaliseWithOffsets(s).text
 
 /**
- * The normalisation used by the build before joiners were kept, kept only to find a "differs" finding stored by that
- * build: whitespace runs become one space with none beside a danda, every format character is dropped (zero-width
- * joiner and non-joiner included), curly quotes and guillemets and en and em dashes are folded, and the text is
- * normalised to NFC. Never used for a comparison.
+ * Exactly the normalisation of main 1.8.0 (main2), kept only to find a "differs" finding that version stored:
+ * whitespace runs become one space with the ends dropped, and curly quotes and en and em dashes are folded (no
+ * guillemets). Nothing else changes: no NFC, no format-character drop and no danda rule. Never used for comparison.
  */
 export const normalizeForQuoteLegacy: (s: string) => string = (input) => {
   let text = ''
   let pendingSpace = false
-  let afterDanda = false
-  for (let i = 0; i < input.length;) {
-    const cp = input.codePointAt(i) as number
-    const width = cp > 0xFFFF ? 2 : 1
-    const char = input.slice(i, i + width)
-    i += width
-    // Whitespace is tested first, as the older normalisation did: a byte order mark reads as a space there.
+  for (let i = 0; i < input.length; i += 1) {
+    const char = input.charAt(i)
     if (isWhitespace(char)) {
-      if (!afterDanda && text.length > 0) pendingSpace = true
-      continue
-    }
-    if (/\p{Cf}/u.test(char)) continue
-    const folded = FOLDED[char] ?? char
-    if (DANDA.test(folded)) {
-      pendingSpace = false
-      text += folded
-      afterDanda = true
+      // Keep the place of the first character of the run. A run before the first word is dropped, so the start is
+      // trimmed, and a trailing run is never written, so the end is trimmed too.
+      if (text.length > 0 && !pendingSpace) pendingSpace = true
       continue
     }
     if (pendingSpace) {
       text += ' '
       pendingSpace = false
     }
-    text += folded
-    afterDanda = false
+    text += LEGACY_FOLDED[char] ?? char
   }
-  return text.normalize('NFC')
+  return text
 }
 
 /** Split a normalised quote into its ellipsis-separated segments, keeping each segment's index in the quote.
@@ -509,36 +580,106 @@ function longestOccurringPrefix(quote: string, source: string, boundaryAt?: Boun
 
 /**
  * The quoted words without the one pair of quotation marks the draft puts around them: the marks belong to the draft,
- * and no judgment holds them. Marks inside the quotation stay and are compared. An outer pair of single quotes is
- * stripped only when the source does not also begin and end with single quotes (then they may belong to the text).
+ * and no judgment holds them. Marks inside the quotation stay and are compared. Double quotes are always stripped;
+ * single quotes are tried as they stand first and only then as an outer pair around the matched span, because a
+ * single quote may be a real apostrophe ('tis ... dogs'). Such a pair is stripped only when the source span has no
+ * single quotes beside it and holds the words alone (only punctuation or spaces around the span), so an apostrophe
+ * at a word's edge is never silently dropped.
  */
-const insideMarks = (normalisedQuote: string, normalisedSource: string): { words: string; from: number } => {
+interface QuoteForm {
+  words: string
+  from: number
+  singleStripped: boolean
+}
+
+const quoteForms = (normalisedQuote: string): QuoteForm[] => {
   if (normalisedQuote.length > 2) {
     const first = normalisedQuote.charAt(0)
     const last = normalisedQuote.charAt(normalisedQuote.length - 1)
-    if ((first === '"' || first === "'") && first === last) {
-      const sourceQuoted = normalisedSource.length > 2
-        && normalisedSource.charAt(0) === "'" && normalisedSource.charAt(normalisedSource.length - 1) === "'"
-      if (first === '"' || !sourceQuoted) return { words: normalisedQuote.slice(1, -1), from: 1 }
+    if (first === '"' && last === '"') {
+      return [{ words: normalisedQuote.slice(1, -1), from: 1, singleStripped: false }]
+    }
+    if (first === "'" && last === "'") {
+      return [
+        { words: normalisedQuote, from: 0, singleStripped: false },
+        { words: normalisedQuote.slice(1, -1), from: 1, singleStripped: true },
+      ]
     }
   }
-  return { words: normalisedQuote, from: 0 }
+  return [{ words: normalisedQuote, from: 0, singleStripped: false }]
 }
 
-/** The plain comparison of the whole quotation, segment by segment, on word boundaries. */
-const plainComparison = (segments: QuoteSegment[], normalisedSource: string, from: number,
-  boundaryAt?: BoundaryAt): QuotationComparison => {
+const WORD_OR_DIGIT = /[\p{L}\p{N}]/u
+
+/** True when the words at [start, end) of the source stand alone, not beside single quotes or inside a longer text. */
+const singleQuoteStripAllowed = (source: string, start: number, end: number): boolean => {
+  const before = start > 0 ? source.charAt(start - 1) : ''
+  const after = end < source.length ? source.charAt(end) : ''
+  if (before === "'" || after === "'") return false
+  const outside = source.slice(0, start) + source.slice(end)
+  return !WORD_OR_DIGIT.test(outside)
+}
+
+interface FormMatch {
+  comparison: QuotationComparison
+  start: number   // start in the normalised source of the words matched, or -1 when not exact
+  end: number     // end in the normalised source, exclusive, or -1
+}
+
+/**
+ * The comparison of one form of the quotation, segment by segment, on word boundaries. The plain comparison of the
+ * whole quotation comes first; a quotation that holds [brackets] is read with each bracket standing for anything
+ * only when the plain comparison fails, and a quotation made only of bracketed words is compared as it stands.
+ */
+const matchForm = (words: string, from: number, normalisedSource: string, boundaryAt: BoundaryAt): FormMatch => {
+  const segments = splitSegments(words)
+  if (segments.length === 0) {
+    return { comparison: { exact: false, firstDifferenceAt: 0 }, start: -1, end: -1 }
+  }
   let cursor = 0
+  let first = -1
+  let last = -1
   for (const segment of segments) {
     const at = boundedIndex(normalisedSource, segment.text, cursor, boundaryAt)
     if (at < 0) {
-      const inSlice = boundaryAt === undefined ? undefined : (i: number): boolean => boundaryAt(cursor + i)
+      const inSlice = (i: number): boolean => boundaryAt(cursor + i)
       const matched = longestOccurringPrefix(segment.text, normalisedSource.slice(cursor), inSlice)
-      return { exact: false, firstDifferenceAt: from + segment.startInQuote + matched }
+      const plainFailure: QuotationComparison = {
+        exact: false, firstDifferenceAt: from + segment.startInQuote + matched,
+      }
+      if (!/\[[^\]]*\]/.test(words)) return { comparison: plainFailure, start: -1, end: -1 }
+      return matchBracketed(segments, from, normalisedSource, boundaryAt, plainFailure)
     }
-    cursor = at + segment.text.length
+    if (first < 0) first = at
+    last = at + segment.text.length
+    cursor = last
   }
-  return { exact: true, firstDifferenceAt: null }
+  return { comparison: { exact: true, firstDifferenceAt: null }, start: first, end: last }
+}
+
+/** Read a quotation that holds [brackets] with each bracket standing for anything, after the plain comparison failed. */
+function matchBracketed(segments: QuoteSegment[], from: number, normalisedSource: string, boundaryAt: BoundaryAt,
+  plainFailure: QuotationComparison): FormMatch {
+  let cursor = 0
+  let first = -1
+  let last = -1
+  for (const segment of segments) {
+    const pieces = bracketPieces(segment.text)
+    if (pieces.length === 0) return { comparison: plainFailure, start: -1, end: -1 }
+    for (const piece of pieces) {
+      const at = pieceAt(normalisedSource, piece.text, cursor, piece.boundedStart, piece.boundedEnd, boundaryAt)
+      if (at < 0) {
+        const inSlice = (i: number): boolean => boundaryAt(cursor + i)
+        const matched = longestOccurringPrefix(piece.text, normalisedSource.slice(cursor), inSlice)
+        return { comparison: { exact: false,
+          firstDifferenceAt: from + segment.startInQuote + piece.offset + matched }, start: -1, end: -1 }
+      }
+      if (first < 0) first = at
+      last = at + piece.text.length
+      cursor = last
+    }
+  }
+  return { comparison: { exact: true, firstDifferenceAt: null }, start: first, end: last }
 }
 
 /**
@@ -552,27 +693,22 @@ export const compareQuotation: (quote: string, source: string) => QuotationCompa
   const normalised = normaliseWithOffsets(source)
   const normalisedSource = normalised.text
   const boundaryAt: BoundaryAt = (at) => onClusterBoundary(normalised, at)
-  const { words, from } = insideMarks(normalisedQuote, normalisedSource)
   if (normalisedQuote.length === 0) return { exact: false, firstDifferenceAt: 0 }
-  const segments = splitSegments(words)
-  if (segments.length === 0) return { exact: false, firstDifferenceAt: 0 }
-  const plain = plainComparison(segments, normalisedSource, from, boundaryAt)
-  if (plain.exact || !/\[[^\]]*\]/.test(words)) return plain
-  let cursor = 0
-  for (const segment of segments) {
-    const pieces = bracketPieces(segment.text)
-    if (pieces.length === 0) return plain
-    for (const piece of pieces) {
-      const at = pieceAt(normalisedSource, piece.text, cursor, piece.boundedStart, piece.boundedEnd, boundaryAt)
-      if (at < 0) {
-        const inSlice = (i: number): boolean => boundaryAt(cursor + i)
-        const matched = longestOccurringPrefix(piece.text, normalisedSource.slice(cursor), inSlice)
-        return { exact: false, firstDifferenceAt: from + segment.startInQuote + piece.offset + matched }
+  const forms = quoteForms(normalisedQuote)
+  let failure: QuotationComparison | null = null
+  let singleFailure: QuotationComparison | null = null
+  for (const form of forms) {
+    const matched = matchForm(form.words, form.from, normalisedSource, boundaryAt)
+    if (matched.comparison.exact) {
+      if (form.singleStripped) {
+        if (matched.start < 0 || !singleQuoteStripAllowed(normalisedSource, matched.start, matched.end)) continue
       }
-      cursor = at + piece.text.length
+      return matched.comparison
     }
+    if (form.singleStripped) singleFailure = matched.comparison
+    else failure = matched.comparison
   }
-  return { exact: true, firstDifferenceAt: null }
+  return singleFailure ?? failure ?? { exact: false, firstDifferenceAt: 0 }
 }
 
 /**
@@ -584,23 +720,32 @@ export const findPassage: (quote: string, source: string) => PassageOffsets | nu
   const normalised = normaliseWithOffsets(source)
   const { text, sourceStart, sourceEnd } = normalised
   const boundaryAt: BoundaryAt = (at) => onClusterBoundary(normalised, at)
-  const normalisedQuote = insideMarks(normalizeForQuote(quote), text).words
-  const segments = splitSegments(normalisedQuote)
-  if (segments.length === 0) return null
-  let cursor = 0
-  let first = -1
-  let last = -1
-  for (const segment of segments) {
-    const at = boundedIndex(text, segment.text, cursor, boundaryAt)
-    if (at < 0) return null
-    if (first < 0) first = at
-    last = at + segment.text.length - 1
-    cursor = at + segment.text.length
+  const forms = quoteForms(normalizeForQuote(quote))
+  for (const form of forms) {
+    const segments = splitSegments(form.words)
+    if (segments.length === 0) continue
+    let cursor = 0
+    let first = -1
+    let last = -1
+    let found = true
+    for (const segment of segments) {
+      const at = boundedIndex(text, segment.text, cursor, boundaryAt)
+      if (at < 0) {
+        found = false
+        break
+      }
+      if (first < 0) first = at
+      last = at + segment.text.length
+      cursor = last
+    }
+    if (!found) continue
+    if (form.singleStripped && !singleQuoteStripAllowed(text, first, last)) continue
+    const start = sourceStart[first]
+    const end = sourceEnd[last - 1]
+    if (start === undefined || end === undefined) continue
+    return { start, end }
   }
-  const start = sourceStart[first]
-  const end = sourceEnd[last]
-  if (start === undefined || end === undefined) return null
-  return { start, end }
+  return null
 }
 
 const wordCount = (text: string): number => text.split(/\s+/).filter((word) => word.length > 0).length

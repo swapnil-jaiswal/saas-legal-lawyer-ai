@@ -1,7 +1,8 @@
 // Expects exports compareQuotation, normalizeForQuote, findPassage, extractQuotations from './quotation', and
 // propositionFor from './checks': both must attribute a marker to the same sentence.
 import { describe, expect, it } from 'vitest'
-import { compareQuotation, extractQuotations, findPassage, normalizeForQuote, sentenceSpanForMarker } from './quotation'
+import { compareQuotation, extractQuotations, findPassage, normalizeForQuote, normalizeForQuoteLegacy,
+  sentenceSpanForMarker } from './quotation'
 import { propositionFor } from './checks'
 
 const NBSP = '\u00a0'
@@ -20,6 +21,23 @@ describe('normalizeForQuote', () => {
   })
   it('keeps case and punctuation', () => {
     expect(normalizeForQuote('The Court, held: (a) No!')).toBe('The Court, held: (a) No!')
+  })
+})
+
+describe('normalizeForQuoteLegacy is exactly main 1.8.0 (main2)', () => {
+  it('keeps the space beside a danda, as main2 did', () => {
+    // Frozen main2 output: whitespace runs collapse and the ends trim, nothing more.
+    expect(normalizeForQuoteLegacy('है ।')).toBe('है ।')
+    expect(normalizeForQuote('है ।')).toBe('है।')
+  })
+  it('keeps a precomposed nukta letter, without NFC, as main2 did', () => {
+    expect(normalizeForQuoteLegacy('\u095bमानत')).toBe('\u095bमानत')
+    expect(normalizeForQuote('\u095bमानत')).toBe('\u091c\u093cमानत')
+  })
+  it('keeps guillemets and folds only main2\'s quotes and dashes', () => {
+    expect(normalizeForQuoteLegacy(' «guillemets» ')).toBe('«guillemets»')
+    expect(normalizeForQuoteLegacy('\u201chello\u201d \u2014 okay  there ')).toBe('"hello" - okay there')
+    expect(normalizeForQuote('«guillemets»')).toBe('"guillemets"')
   })
 })
 
@@ -361,6 +379,8 @@ describe('quotation comparison: Devanagari forms that mean the same', () => {
     ['byte order mark inside a word of the source', WORDS, SOURCE.replace('न्यायालय', `न्या${BOM}यालय`)],
     ['soft hyphen inside a word of the source', WORDS, SOURCE.replace('अभियुक्त', `अभि\u00adयुक्त`)],
     ['bidi mark inside a word of the source', WORDS, SOURCE.replace('अभियुक्त', `अभि\u200eयुक्त`)],
+    ['word joiner, invisible operators and Mongolian vowel separator inside words of the source', WORDS,
+      SOURCE.replace('न्यायालय', `न्या\u2060य\u2064ालय`).replace('अभियुक्त', `अभि\u180eयुक्त`)],
     ['byte order mark before the source', WORDS, `${BOM}${SOURCE}`],
     ['line break between words in the quotation', `न्यायालय ने अभियुक्त को\n${DEC_Z}मानत दी और ${DEC_F}ैसला सुनाया`, SOURCE],
     ['carriage return and line feed in the source', WORDS, `न्यायालय ने\r\nअभियुक्त को ${DEC_Z}मानत दी और ${DEC_F}ैसला सुनाया।`],
@@ -422,6 +442,15 @@ describe('quotation comparison: Devanagari forms that mean the same', () => {
     expect(compareQuotation("'the court said'", 'the court said').exact).toBe(true)
   });
 
+  it('normalizeForQuote drops word joiner, invisible operators and Mongolian vowel separator', () => {
+    expect(normalizeForQuote('न्या\u2060य\u2061\u2062\u2063\u2064ालय अभि\u180eयुक्त')).toBe('न्यायालय अभियुक्त')
+  })
+
+  it('does not strip single quotes that are apostrophes of the words', () => {
+    expect(compareQuotation("'tis the dogs'", 'tis the dogs were fed').exact).toBe(false)
+    expect(compareQuotation("'tis the dogs'", 'The note reads tis the dogs were fed.').exact).toBe(false)
+  })
+
   it('findPassage returns offsets into the original source for these forms', () => {
     const rawPre = `शीर्षक। ${PRE_Z}मानत दी गई।`
     const foundPre = findPassage('ज़मानत दी गई', rawPre)
@@ -455,5 +484,45 @@ describe('compareQuotation: a literal match never starts or ends inside a cluste
   it('does not start inside a cluster on the variation selector alone', () => {
     expect(compareQuotation('\ufe0f x', '\u2696\ufe0f x').exact).toBe(false)
     expect(findPassage('\ufe0f x', '\u2696\ufe0f x')).toBeNull()
+  })
+})
+
+describe('a literal match never starts or ends inside a conjunct', () => {
+  const ZWJ = '\u200d'
+  const ZWNJ = '\u200c'
+  const SOURCE_ZWJ = `लिखा है क्${ZWJ}ष।`
+  const SOURCE_ZWNJ = `लिखा है क्${ZWNJ}ष।`
+
+  it('rejects a quotation that ends after the halant of a joined conjunct', () => {
+    expect(compareQuotation('लिखा है क्', SOURCE_ZWJ).exact).toBe(false)
+    expect(compareQuotation('लिखा है क्', SOURCE_ZWNJ).exact).toBe(false)
+    expect(findPassage('लिखा है क्', SOURCE_ZWJ)).toBeNull()
+    expect(findPassage('लिखा है क्', SOURCE_ZWNJ)).toBeNull()
+  })
+
+  it('rejects a quotation that starts inside a joined conjunct', () => {
+    expect(compareQuotation('ष।', SOURCE_ZWJ).exact).toBe(false)
+    expect(compareQuotation('ष।', SOURCE_ZWNJ).exact).toBe(false)
+    expect(compareQuotation('ष', SOURCE_ZWJ).exact).toBe(false)
+    expect(findPassage('ष।', SOURCE_ZWJ)).toBeNull()
+    expect(findPassage('ष।', SOURCE_ZWNJ)).toBeNull()
+  })
+
+  it('accepts the whole conjunct and returns its original source offsets', () => {
+    const whole = `लिखा है क्${ZWJ}ष।`
+    expect(compareQuotation(whole, SOURCE_ZWJ)).toEqual({ exact: true, firstDifferenceAt: null })
+    const raw = `शीर्षक। ${SOURCE_ZWJ} आगे`
+    const found = findPassage(`लिखा है क्${ZWJ}ष`, raw)
+    expect(found).not.toBeNull()
+    expect(raw.slice(found!.start, found!.end)).toBe(`लिखा है क्${ZWJ}ष`)
+    const foundWhole = findPassage(whole, raw)
+    expect(foundWhole).not.toBeNull()
+    expect(raw.slice(foundWhole!.start, foundWhole!.end)).toBe(whole)
+  })
+
+  it('rejects a bracketed piece that ends inside the conjunct', () => {
+    expect(compareQuotation('लिखा है [x]क्', SOURCE_ZWJ).exact).toBe(false)
+    expect(compareQuotation('लिखा है [x]क्', SOURCE_ZWNJ).exact).toBe(false)
+    expect(compareQuotation(`लिखा है [x]क्${ZWJ}ष`, SOURCE_ZWJ).exact).toBe(true)
   })
 })
