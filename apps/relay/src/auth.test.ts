@@ -50,8 +50,23 @@ const deps = (): VerifyDeps => ({ clientId: CLIENT_ID, nowMs: () => NOW_MS, fetc
 
 describe('verifyGoogleIdToken', () => {
   it('valid', async () => {
+    // Decision (admin page v1, P5): the verified identity carries the token's iat in seconds (and its nonce when it
+    // has one) for the admin gate; the claims here have iat NOW_S - 60 and no nonce.
     expect(await verifyGoogleIdToken(await sign(claims()), deps()))
-      .toEqual({ ok: true, identity: { email: 'advocate@example.com', sub: '1234' } })
+      .toEqual({ ok: true, identity: { email: 'advocate@example.com', sub: '1234', iatSec: NOW_S - 60 } })
+  })
+
+  it('passes the nonce and the iat on for the admin gate', async () => {
+    // Decision (admin page v1, P5): the admin gate needs both claims, so the verifier hands them over when present.
+    expect(await verifyGoogleIdToken(await sign(claims({ nonce: 'nonce-1' })), deps()))
+      .toEqual({ ok: true, identity: { email: 'advocate@example.com', sub: '1234', nonce: 'nonce-1', iatSec: NOW_S - 60 } })
+  })
+
+  it('leaves out a nonce or an iat that is missing or not the right type', async () => {
+    const noNonce = await verifyGoogleIdToken(await sign(claims({ iat: 'soon' })), deps())
+    expect(noNonce).toEqual({ ok: true, identity: { email: 'advocate@example.com', sub: '1234' } })
+    const badNonce = await verifyGoogleIdToken(await sign(claims({ nonce: 7 })), deps())
+    expect(badNonce).toEqual({ ok: true, identity: { email: 'advocate@example.com', sub: '1234', iatSec: NOW_S - 60 } })
   })
 
   it('missing', async () => {

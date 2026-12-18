@@ -6,7 +6,7 @@
 //     always { Vary: 'Origin' }; adds Access-Control-Allow-Origin: <origin> only when origin is in
 //     the comma-separated allowedOrigins list.
 import { describe, expect, it } from 'vitest'
-import { corsHeaders, errorResponse } from './http'
+import { allowedOrigin, corsHeaders, errorResponse } from './http'
 
 const ALLOWED = 'https://app.example, https://staging.example'
 
@@ -27,5 +27,14 @@ describe('http', () => {
   it('CORS other', () => {
     const headers = corsHeaders('https://evil.example', ALLOWED)
     expect(headers['Access-Control-Allow-Origin']).toBeUndefined()
+  })
+
+  it('allowedOrigin: trimmed text for a listed origin, null for none, blank or an unlisted one', () => {
+    const withOrigin = (origin: string | null) =>
+      new Request('https://relay.example/v1/admin/overview', origin === null ? {} : { headers: { Origin: origin } })
+    expect(allowedOrigin(withOrigin(' https://staging.example '), ALLOWED)).toBe('https://staging.example')
+    expect(allowedOrigin(withOrigin(null), ALLOWED)).toBeNull()
+    expect(allowedOrigin(withOrigin(''), ALLOWED)).toBeNull()
+    expect(allowedOrigin(withOrigin('https://evil.example'), ALLOWED)).toBeNull()
   })
 })

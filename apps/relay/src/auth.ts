@@ -1,4 +1,4 @@
-import type { FetchGoogleJwks, Jwk, VerifyFailure, VerifyGoogleIdToken, VerifyResult } from './signatures'
+import type { FetchGoogleJwks, Jwk, VerifiedIdentity, VerifyFailure, VerifyGoogleIdToken, VerifyResult } from './signatures'
 
 const GOOGLE_JWKS_URL = 'https://www.googleapis.com/oauth2/v3/certs'
 
@@ -304,7 +304,7 @@ export const verifyGoogleIdToken: VerifyGoogleIdToken = async (token, deps) => {
   if (!(await checkSignature(signingKey, signature, signedInput))) return fail('bad_signature')
 
   // Claims are only trusted once the signature has held.
-  const { iss, aud, exp, sub, email, email_verified: emailVerified } = payload
+  const { iss, aud, exp, sub, email, email_verified: emailVerified, nonce, iat } = payload
   if (typeof iss !== 'string' || !GOOGLE_ISSUERS.includes(iss)) return fail('wrong_issuer')
   if (typeof aud !== 'string' || aud !== deps.clientId) return fail('wrong_audience')
   // A token with no usable expiry never counts as live.
@@ -313,5 +313,10 @@ export const verifyGoogleIdToken: VerifyGoogleIdToken = async (token, deps) => {
   if (!nonEmptyString(sub) || !nonEmptyString(email)) return fail('malformed')
   if (emailVerified !== true) return fail('email_unverified')
 
-  return { ok: true, identity: { email: email.toLowerCase(), sub } }
+  const identity: VerifiedIdentity = { email: email.toLowerCase(), sub }
+  // Admin page v1 (signatures.ts): the admin gate needs the token's nonce and its issue time; handed on when the
+  // token has them, left out otherwise so every other caller's identity reads as it always has.
+  if (nonEmptyString(nonce)) identity.nonce = nonce
+  if (typeof iat === 'number' && Number.isFinite(iat)) identity.iatSec = iat
+  return { ok: true, identity }
 }
