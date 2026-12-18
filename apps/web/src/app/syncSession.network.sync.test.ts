@@ -13,6 +13,7 @@ const T0 = '2026-12-01T10:00:00.000Z';
 const T1 = '2026-12-02T10:00:00.000Z';
 const PLAIN_FAILURE = 'Sync failed. Your drafts are safe on this device.';
 const DRIVE_UNREACHABLE = 'Google Drive could not be reached. Nothing on this device was changed.';
+const CHECK_FAILED = 'Google Drive could not be checked for this account. Try connecting again.';
 
 const rec = (id: string, text: string): DraftRecord => ({
   schemaVersion: 1,
@@ -226,13 +227,13 @@ describe('syncSession and HTTP refusals from Drive', () => {
     server.fail('about', 401);
 
     await s.session.connect();
-    expect(s.session.snapshot()).toMatchObject({ state: 'not_connected', message: DRIVE_UNREACHABLE });
+    expect(s.session.snapshot()).toMatchObject({ state: 'not_connected', message: CHECK_FAILED });
     expect(s.revoke).toHaveBeenCalled();
     expect(server.files.size).toBe(0);
     expect((await s.local.store.get('d1'))?.body).toEqual(draft.body);
   });
 
-  it('a 401 on a draft call keeps the draft, shows the plain failure and retries; it does not revoke or ask again (gap)', async () => {
+  it('a 401 on a draft call is a failed account check: revokes the token, asks to connect again and stops retrying', async () => {
     vi.useFakeTimers();
     const server = driveServer();
     const draft = rec('d1', 'text kept after 401');
@@ -240,15 +241,15 @@ describe('syncSession and HTTP refusals from Drive', () => {
     server.fail('upload', 401);
 
     await s.session.connect();
-    expect(s.session.snapshot()).toMatchObject({ state: 'error', message: PLAIN_FAILURE });
+    expect(s.session.snapshot()).toMatchObject({ state: 'not_connected', message: CHECK_FAILED });
     expect(s.session.snapshot().message).not.toContain('401');
-    expect(s.revoke).not.toHaveBeenCalled();
+    expect(s.revoke).toHaveBeenCalled();
     expect((await s.local.store.get('d1'))?.body).toEqual(draft.body);
+    expect(server.uploadAttempts).toEqual([401]);
 
-    // The session retries with the same token on its 1 minute timer: a 401 from Drive is not turned into
-    // "connect again". Recorded here as what the code does today; the brief flags this as open.
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(server.uploadAttempts).toEqual([401, 401]);
+    // No sync-level retry with the dead token on the 1 minute timer.
+    await vi.advanceTimersByTimeAsync(59_999);
+    expect(server.uploadAttempts).toEqual([401]);
   });
 
   it.each([403, 429, 500, 503])(

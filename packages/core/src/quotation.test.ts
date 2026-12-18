@@ -356,11 +356,11 @@ describe('quotation comparison: Devanagari forms that mean the same', () => {
       `न्यायालय ने अभियुक्त को ${PRE_Z}मानत दी और ${PRE_F}ैसला सुनाया`, SOURCE],
     ['precomposed nukta on both sides against decomposed on both sides',
       `न्यायालय ने अभियुक्त को ${PRE_Z}मानत दी और ${PRE_F}ैसला सुनाया`, SOURCE.normalize('NFC')],
-    ['zero-width joiner inside a word of the source', 'न्यायालय ने अभियुक्त को ज़मानत दी और फ़ैसला सुनाया',
-      `न्या${ZWJ}यालय ने अभियुक्त को ${DEC_Z}मानत दी और ${DEC_F}ैसला सुनाया।`],
-    ['zero-width non-joiner inside a word of the quotation',
-      `न्या${ZWNJ}यालय ने अभियुक्त को ${DEC_Z}मानत दी और ${DEC_F}ैसला सुनाया`, SOURCE],
-    ['zero-width space in the source', WORDS, `${SOURCE.slice(0, 3)}${ZWSP}${SOURCE.slice(3)}`],
+    ['zero-width space between two words in the source', WORDS,
+      SOURCE.replace('ने अभियुक्त', `ने${ZWSP}अभियुक्त`)],
+    ['byte order mark inside a word of the source', WORDS, SOURCE.replace('न्यायालय', `न्या${BOM}यालय`)],
+    ['soft hyphen inside a word of the source', WORDS, SOURCE.replace('अभियुक्त', `अभि\u00adयुक्त`)],
+    ['bidi mark inside a word of the source', WORDS, SOURCE.replace('अभियुक्त', `अभि\u200eयुक्त`)],
     ['byte order mark before the source', WORDS, `${BOM}${SOURCE}`],
     ['line break between words in the quotation', `न्यायालय ने अभियुक्त को\n${DEC_Z}मानत दी और ${DEC_F}ैसला सुनाया`, SOURCE],
     ['carriage return and line feed in the source', WORDS, `न्यायालय ने\r\nअभियुक्त को ${DEC_Z}मानत दी और ${DEC_F}ैसला सुनाया।`],
@@ -393,6 +393,11 @@ describe('quotation comparison: Devanagari forms that mean the same', () => {
     ['a nukta dropped from a letter', 'फल बेचा गया', `फ़ल बेचा गया।`],
     ['a chandrabindu dropped from a letter', 'वह माग पूरी करेगा', 'वह माँग पूरी करेगा॥'],
     ['a changed word beside a zero-width joiner', `न्यायालय ने अभियुक्त को ${DEC_Z}मानत दी नहीं`, `न्या${ZWJ}यालय ने अभियुक्त को ${DEC_Z}मानत दी।`],
+    ['a zero-width joiner changes the Devanagari letter shape', WORDS, `न्या${ZWJ}यालय ने अभियुक्त को ${DEC_Z}मानत दी और ${DEC_F}ैसला सुनाया।`],
+    ['a zero-width non-joiner changes the Devanagari letter shape',
+      `न्या${ZWNJ}यालय ने अभियुक्त को ${DEC_Z}मानत दी और ${DEC_F}ैसला सुनाया`, SOURCE],
+    ['a zero-width space between two words is not nothing', WORDS.replace('ने अभियुक्त', 'नेअभियुक्त'),
+      SOURCE.replace('ने अभियुक्त', `ने${ZWSP}अभियुक्त`)],
   ]
   for (const [name, quote, src] of CHANGED) {
     it(`is not exact: ${name}`, () => {
@@ -400,12 +405,20 @@ describe('quotation comparison: Devanagari forms that mean the same', () => {
     })
   }
 
-  it('normalizeForQuote composes nukta letters to one form and drops zero-width characters', () => {
+  it('normalizeForQuote normalises nukta letters to one form, keeps ZWJ and ZWNJ and reads ZWSP as a space', () => {
     expect(normalizeForQuote(`${PRE_Z}मानत ${PRE_F}ैसला`)).toBe(`${DEC_Z}मानत ${DEC_F}ैसला`)
-    expect(normalizeForQuote(`न्या${ZWJ}यालय अभि${ZWNJ}युक्त${ZWSP}`)).toBe('न्यायालय अभियुक्त')
+    expect(normalizeForQuote(`न्या${ZWJ}यालय अभि${ZWNJ}युक्त${ZWSP}`)).toBe(`न्या${ZWJ}यालय अभि${ZWNJ}युक्त`)
+    expect(normalizeForQuote(`जज${ZWSP}ने ${BOM}अभि\u00adयुक्त`)).toBe('जज ने अभियुक्त')
+    expect(normalizeForQuote(`न्या${BOM}यालय`)).toBe('न्यायालय')
     expect(normalizeForQuote(`${BOM}है । अगला`)).toBe('है।अगला')
     expect(normalizeForQuote('है॥  नया')).toBe('है॥नया')
   })
+
+  it('strips outer single quotes only when the source does not have them too', () => {
+    expect(compareQuotation("'the court said'", "'the court said more'").exact).toBe(false)
+    expect(compareQuotation("'the court said'", "'the court said'").exact).toBe(true)
+    expect(compareQuotation("'the court said'", 'the court said').exact).toBe(true)
+  });
 
   it('findPassage returns offsets into the original source for these forms', () => {
     const rawPre = `शीर्षक। ${PRE_Z}मानत दी गई।`
@@ -414,9 +427,10 @@ describe('quotation comparison: Devanagari forms that mean the same', () => {
     expect(rawPre.slice(foundPre!.start, foundPre!.end)).toBe(`${PRE_Z}मानत दी गई`)
 
     const rawZwj = `पहला न्या${ZWJ}यालय ने कहा`
-    const foundZwj = findPassage('न्यायालय ने कहा', rawZwj)
+    expect(findPassage('न्यायालय ने कहा', rawZwj)).toBeNull()
+    const foundZwj = findPassage(`न्या${ZWJ}यालय ने कहा`, rawZwj)
     expect(foundZwj).not.toBeNull()
-    expect(rawZwj.slice(foundZwj!.start, foundZwj!.end)).toBe(`न्या${ZWJ}यालय ने कहा`)
+    expect(rawZwj.slice(foundZwj!.start, foundZwj!.end)).toBe(`न्या${ZWJ}यालय ने कहा`);
 
     const rawDanda = 'है । अगला'
     const foundDanda = findPassage('है। अगला', rawDanda)

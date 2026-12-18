@@ -130,8 +130,17 @@ describe('createDriveApi', () => {
   });
 
   it('rejects with an Error naming the status on HTTP errors', async () => {
-    const fetchImpl = driveFetch(() => json({ error: { code: 401 } }, 401));
-    await expect(api(fetchImpl).listRemote()).rejects.toThrow(/401/);
+    const fetchImpl = driveFetch(() => json({ error: { code: 403 } }, 403));
+    await expect(api(fetchImpl).listRemote()).rejects.toThrow(/403/);
+  });
+
+  it('maps a 401 on any call to DriveAccountError, a failed account check', async () => {
+    for (const [name, run] of everyOp(api(driveFetch(() => json({ error: { code: 401 } }, 401))))) {
+      const err = await run().then(() => null, (e: unknown) => e);
+      expect(err, name).toBeInstanceOf(DriveAccountError);
+    }
+    const fetchImpl = vi.fn<typeof fetch>(async () => json({ error: { code: 401 } }, 401));
+    await expect(api(fetchImpl).accountEmail()).rejects.toBeInstanceOf(DriveAccountError);
   });
 
   it('removes a file with DELETE', async () => {
@@ -168,14 +177,24 @@ describe('createDriveApi', () => {
     await expect(api(fetchImpl).remove('f7')).resolves.toBeUndefined();
   });
 
-  it.each([400, 401, 403, 500, 503])('still rejects download on HTTP %i', async (status) => {
+  it.each([400, 403, 500, 503])('still rejects download on HTTP %i', async (status) => {
     const fetchImpl = driveFetch(() => json({ error: { code: status } }, status));
     await expect(api(fetchImpl).download('f1')).rejects.toThrow(String(status));
   });
 
-  it.each([400, 401, 500, 503])('still rejects remove on HTTP %i', async (status) => {
+  it('rejects download on HTTP 401 with DriveAccountError', async () => {
+    const fetchImpl = driveFetch(() => json({ error: { code: 401 } }, 401));
+    await expect(api(fetchImpl).download('f1')).rejects.toBeInstanceOf(DriveAccountError);
+  });
+
+  it.each([400, 500, 503])('still rejects remove on HTTP %i', async (status) => {
     const fetchImpl = driveFetch(() => json({ error: { code: status } }, status));
     await expect(api(fetchImpl).remove('f7')).rejects.toThrow(String(status));
+  });
+
+  it('rejects remove on HTTP 401 with DriveAccountError', async () => {
+    const fetchImpl = driveFetch(() => json({ error: { code: 401 } }, 401));
+    await expect(api(fetchImpl).remove('f7')).rejects.toBeInstanceOf(DriveAccountError);
   });
 
   it('a 404 on listRemote or upload is still an error', async () => {

@@ -27,6 +27,7 @@ import { DEFAULT_COURT_TEMPLATE_ID, COURT_TEMPLATE_DATA, DEFECT_CHECKLIST_DATA }
 import { PAPER_OPTIONS } from '@arzi/core/template';
 import { exportFileName } from '../export/download';
 import { runExport } from '../export/runExport';
+import { todayIso } from '../today';
 import { browserDownload, createExportDeps } from './exportDeps';
 
 // A build fault is a client-side refusal with no relay code, so it has no key of its own in messages.ts: its words are
@@ -236,7 +237,7 @@ export const useExport = (o: ExportOptions): ExportState => {
   const indexNote = noteKey === null ? ''
     : noteKey === 'index_pages_by_field' ? message(noteKey) : t('workspace.export.index_blank');
 
-  const today: IsoDate = now().slice(0, 10);
+  const today: IsoDate = todayIso(new Date(now()));
   const fileNamePreview = exportFileName(title, documentId, today);
 
   const onExport = useCallback((): void => {
@@ -269,7 +270,7 @@ export const useExport = (o: ExportOptions): ExportState => {
         now: at,
         newId,
       },
-      fileName: exportFileName(title, documentId, at.slice(0, 10)),
+      fileName: exportFileName(title, documentId, todayIso(new Date(at))),
     };
 
     void runExport(input, deps).then((outcome: ExportOutcome) => {

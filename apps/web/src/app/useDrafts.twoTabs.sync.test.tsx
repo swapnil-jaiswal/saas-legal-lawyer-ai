@@ -1,11 +1,10 @@
 // Two tabs of one browser saving the same draft through useDrafts. The two hooks share one in-memory
 // DraftStore (the same account's database), each holding its own loaded list of metas, as two real tabs do.
 // What the code does: a save against stale versions is refused, the tab re-reads the fresh record and applies
-// its own change to it; different fields merge, the same meta field is last-writer-wins, and a stale
-// full-record (body) write is refused, never written over the saved one.
+// its own change to it; different meta fields merge and the same meta field is last-writer-wins. useDrafts has
+// no body write, so stale-body merges are not exercised here (the DraftStore's own tests cover replaceIf).
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { bumpVersion } from '@arzi/core/drafts';
 import type { DraftRecord } from '@arzi/core/types';
 import { useDrafts } from './useDrafts';
 import { DEVICE, NOW, fakeStartSync, fakeStore, record } from './appFakes';
@@ -92,30 +91,6 @@ describe('two tabs saving the same draft (useDrafts)', () => {
     await act(() => tabA.result.current.reload());
     expect(tabA.result.current.drafts?.[0]?.status).toBe('filed');
     expect(tabB.result.current.drafts?.[0]?.status).toBe('filed');
-  });
-
-  it('refuses a second tab body write made against stale versions; it never overwrites the saved body', async () => {
-    const base = record({ id: 'd1', versions: { [DEVICE]: 1 } }, { text: 'saved first' });
-    const shared = fakeStore([base]);
-    const fromTabA: DraftRecord = {
-      ...base,
-      meta: bumpVersion({ ...base.meta }, DEVICE, NOW),
-      body: { text: 'typed in the first tab' },
-    };
-    const fromTabB: DraftRecord = {
-      ...base,
-      meta: bumpVersion({ ...base.meta }, DEVICE, NOW),
-      body: { text: 'typed in the second tab' },
-    };
-
-    // Tab A saved first.
-    await expect(shared.store.replaceIf('d1', { [DEVICE]: 1 }, fromTabA)).resolves.toBe(true);
-    // Tab B still expects the versions it loaded: refused, nothing written.
-    await expect(shared.store.replaceIf('d1', { [DEVICE]: 1 }, fromTabB)).resolves.toBe(false);
-    expect(shared.rows.get('d1')?.body).toEqual({ text: 'typed in the first tab' });
-    // The refused text is not stored anywhere by the refused write itself: the editor keeps it and stores
-    // it as one conflict copy under a new id, so nothing is silently lost.
-    expect([...shared.rows.values()].every((r) => JSON.stringify(r.body) !== JSON.stringify(fromTabB.body))).toBe(true);
   });
 
   it('a change in a tab after the other tab deleted the draft says so and does not bring it back', async () => {

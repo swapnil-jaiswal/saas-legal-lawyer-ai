@@ -240,9 +240,9 @@ const rows: Row[] = [
   // Hindi normalisation: the same words in different Unicode/typographic forms are one quotation
   { id: 'HN-1', name: 'precomposed nukta passage, decomposed draft quotation', text: `न्यायालय ने कहा “न्यायालय ने अभियुक्त को ${NUKTA_DEC_Z}मानत और ${NUKTA_DEC_F}ैसला दिया” ${M1}।`, passages: { 'a1#p1': H_NUKTA_PRE }, expect: 'exact' },
   { id: 'HN-2', name: 'decomposed nukta passage, precomposed draft quotation', text: `न्यायालय ने कहा “न्यायालय ने अभियुक्त को ${NUKTA_PRE_Z}मानत और ${NUKTA_PRE_F}ैसला दिया” ${M1}।`, passages: { 'a1#p1': `न्यायालय ने अभियुक्त को ${NUKTA_DEC_Z}मानत और ${NUKTA_DEC_F}ैसला दिया।` }, expect: 'exact' },
-  { id: 'HN-3', name: 'zero-width joiner in the passage only', text: `न्यायालय ने कहा “${H_PLAIN.slice(0, -1)}” ${M1}।`, passages: { 'a1#p1': H_ZWJ }, expect: 'exact' },
-  { id: 'HN-4', name: 'zero-width non-joiner in the draft quotation only', text: `न्यायालय ने कहा “अभि\u200cयुक्त को ${NUKTA_DEC_Z}मानत मिलेगी” ${M1}।`, passages: { 'a1#p1': `अभियुक्त को ${NUKTA_DEC_Z}मानत मिलेगी।` }, expect: 'exact' },
-  { id: 'HN-5', name: 'zero-width joiner and decomposed nukta together', text: `न्यायालय ने कहा “दोषमुक्ति का ${NUKTA_DEC_F}ैसला ${NUKTA_DEC_Z}मानत पर निर्भर है” ${M1}।`, passages: { 'a1#p1': H_NUKTA_PRE4.replace('निर्भर', 'निर्भ\u200dर') }, expect: 'exact' },
+  { id: 'HN-3', name: 'zero-width joiner in the passage only changes the letter shape', text: `न्यायालय ने कहा “${H_PLAIN.slice(0, -1)}” ${M1}।`, passages: { 'a1#p1': H_ZWJ }, expect: 'blocked' },
+  { id: 'HN-4', name: 'zero-width non-joiner in the draft quotation only changes the letter shape', text: `न्यायालय ने कहा “अभि\u200cयुक्त को ${NUKTA_DEC_Z}मानत मिलेगी” ${M1}।`, passages: { 'a1#p1': `अभियुक्त को ${NUKTA_DEC_Z}मानत मिलेगी।` }, expect: 'blocked' },
+  { id: 'HN-5', name: 'zero-width joiner and decomposed nukta together keep the joiner significant', text: `न्यायालय ने कहा “दोषमुक्ति का ${NUKTA_DEC_F}ैसला ${NUKTA_DEC_Z}मानत पर निर्भर है” ${M1}।`, passages: { 'a1#p1': H_NUKTA_PRE4.replace('निर्भर', 'निर्भ\u200dर') }, expect: 'blocked' },
   { id: 'HN-6', name: 'chandrabindu, matras and double danda right', text: `न्यायालय ने कहा “वह माँग पूरी करेगा” ${M1}।`, passages: { 'a1#p1': 'वह माँग पूरी करेगा॥' }, expect: 'exact' },
   { id: 'HN-7', name: 'space before the danda in the draft', text: `न्यायालय ने कहा “यह आदेश बिना सुनवाई के पारित किया गया है ।” ${M1}`, passages: { 'a1#p1': HPA }, expect: 'exact' },
   { id: 'HN-8', name: 'line break between words inside the draft quotation', text: `न्यायालय ने कहा “यह आदेश बिना सुनवाई\nके पारित किया गया है” ${M1}।`, passages: { 'a1#p1': HPA }, expect: 'exact' },
@@ -251,6 +251,11 @@ const rows: Row[] = [
   { id: 'HN-11', name: 'a changed Hindi number is still blocked', text: `न्यायालय ने कहा “अपील की अवधि सात दिन है” ${M1}।`, passages: { 'a1#p1': 'अपील की अवधि तीस दिन है॥' }, expect: 'blocked' },
   { id: 'HN-12', name: 'a changed invented name is still blocked', text: `न्यायालय ने कहा “अभियुक्त रोवन सेल्क को ${NUKTA_PRE_Z}मानत मिलेगी” ${M1}।`, passages: { 'a1#p1': `अभियुक्त मिरेल तंडाकर को ${NUKTA_DEC_Z}मानत मिलेगी।` }, expect: 'blocked' },
   { id: 'HN-13', name: 'nukta dropped from a word is still blocked', text: `न्यायालय ने कहा “फल बेचा गया और दाम लिया गया” ${M1}।`, passages: { 'a1#p1': `फ़ल बेचा गया और दाम लिया गया।` }, expect: 'blocked' },
+  { id: 'HN-14', name: 'byte order mark inside a word of the passage is dropped, not a space', text: `न्यायालय ने कहा “न्यायालय ने अभियुक्त को दोषमुक्त किया है” ${M1}।`, passages: { 'a1#p1': `न्या\ufeffयालय ने अभियुक्त को दोषमुक्त किया है।` }, expect: 'exact' },
+  { id: 'HN-15', name: 'soft hyphen inside a word of the passage is dropped', text: `न्यायालय ने कहा “न्यायालय ने अभियुक्त को दोषमुक्त किया है” ${M1}।`, passages: { 'a1#p1': `न्यायालय ने अभि\u00adयुक्त को दोषमुक्त किया है।` }, expect: 'exact' },
+  { id: 'HN-16', name: 'bidi mark inside a word of the passage is dropped', text: `न्यायालय ने कहा “न्यायालय ने अभियुक्त को दोषमुक्त किया है” ${M1}।`, passages: { 'a1#p1': `न्यायालय ने अभि\u200eयुक्त को दोषमुक्त किया है।` }, expect: 'exact' },
+  { id: 'HN-17', name: 'zero-width space between two words of the passage reads as a space', text: `न्यायालय ने कहा “न्यायालय ने अभियुक्त को दोषमुक्त किया है” ${M1}।`, passages: { 'a1#p1': `न्यायालय ने अभियुक्त को दोषमुक्त\u200bकिया है।` }, expect: 'exact' },
+  { id: 'HN-18', name: 'zero-width space between two words of the passage is not nothing', text: `न्यायालय ने कहा “न्यायालय ने अभियुक्त को दोषमुक्तकिया है” ${M1}।`, passages: { 'a1#p1': `न्यायालय ने अभियुक्त को दोषमुक्त\u200bकिया है।` }, expect: 'blocked' },
 ];
 
 // Every row with its reviewer file in the name block above; the table must stay at least 90 rows.

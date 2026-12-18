@@ -1,10 +1,13 @@
 // Word-for-word comparison of a quotation in a draft with the text fetched from the judgment.
 // Pure: no I/O, no clock. Every result is computed from the two strings passed in.
 //
-// The documented normalisation is the only difference allowed: both sides are composed to NFC, zero-width and other
-// format characters are dropped, whitespace runs (including NBSP and a line break) become one space with none beside a
-// danda, the ends are dropped, curly quotes and guillemets become straight ones, and en and em dashes become '-'. Case
-// and punctuation are kept, so a quotation that changes either one does not match.
+// The documented normalisation is the only difference allowed: both sides are normalised to NFC (NFC decomposes the
+// precomposed nukta letters, so the precomposed and base + nukta spellings compare as one string), the format
+// characters that carry nothing are dropped (zero-width space as a word separator, byte order mark, soft hyphen
+// and bidi marks), zero-width joiners and non-joiners are kept because they change Devanagari letter shapes,
+// whitespace runs (including NBSP and a line break) become one space with none beside a danda, the ends are
+// dropped, curly quotes and guillemets become straight ones, and en and em dashes become '-'. Case and punctuation
+// are kept, so a quotation that changes either one does not match.
 
 export interface QuotationComparison {
   exact: boolean
@@ -262,8 +265,15 @@ interface QuoteSegment {
 
 const isWhitespace = (char: string): boolean => /\s/.test(char)
 
-/** Format characters carry neither a sound nor a space: zero-width joiners and spaces, direction marks, soft hyphen. */
-const FORMAT_CHAR = /\p{Cf}/u
+/** A zero-width space separates two words like a space; between a word and a space or at an end it adds nothing. */
+const ZERO_WIDTH_SPACE = '\u200b'
+
+/**
+ * Format characters that carry neither a sound nor a space: the byte order mark, soft hyphen and bidi marks.
+ * Zero-width joiners and non-joiners (U+200C, U+200D) are deliberately not here: in Devanagari they shape the
+ * letter, so they stay significant. This is tested before whitespace because /\s/ also matches U+FEFF.
+ */
+const DROPPED_FORMAT_CHAR = /[\u00ad\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/u
 
 /** The Devanagari sentence ends: danda and double danda. */
 const DANDA = /[\u0964\u0965]/u
@@ -273,27 +283,40 @@ const COMBINING_MARK = /\p{M}/u
 
 /**
  * One normalisation for both sides of the comparison: NFC (so a nukta letter typed precomposed and the same letter
- * written as base + nukta are one string), zero-width joiners and other format characters dropped, whitespace runs
- * (including a line break) made one space with no space on either side of a danda, curly quotes and dashes folded,
- * and the ends trimmed.
+ * written as base + nukta compare as one string; NFC decomposes the precomposed form), zero-width joiners and
+ * non-joiners kept while zero-width space, the byte order mark, soft hyphen and bidi marks are handled as above,
+ * whitespace runs (including a line break) made one space with no space on either side of a danda, curly quotes and
+ * dashes folded, and the ends trimmed.
  */
 function normaliseWithOffsets(input: string): Normalised {
   // Pass one, over whole code points: whitespace, format characters and folding.
   const kept: KeptChar[] = []
   let pendingSpace: KeptChar | null = null
   let afterDanda = false
+  // A collapsed whitespace run points at the whole run, from its first character to its last.
+  const noteSpace = (start: number, end: number): void => {
+    if (afterDanda || kept.length === 0) return
+    if (pendingSpace === null) pendingSpace = { text: ' ', start, end }
+    else pendingSpace.end = end
+  }
   for (let i = 0; i < input.length;) {
     const cp = input.codePointAt(i) as number
     const width = cp > 0xFFFF ? 2 : 1
     const char = input.slice(i, i + width)
     const next = i + width
-    if (isWhitespace(char)) {
-      // Keep the first index of the run. A run before the first word is dropped, so the start is trimmed.
-      if (!afterDanda && kept.length > 0 && pendingSpace === null) pendingSpace = { text: ' ', start: i, end: next }
+    if (char === ZERO_WIDTH_SPACE) {
+      noteSpace(i, next)
       i = next
       continue
     }
-    if (FORMAT_CHAR.test(char)) {
+    // Format characters are tested before whitespace: a BOM inside a word is dropped, not turned into a space.
+    if (DROPPED_FORMAT_CHAR.test(char)) {
+      i = next
+      continue
+    }
+    if (isWhitespace(char)) {
+      // A run before the first word is dropped, so the start is trimmed.
+      noteSpace(i, next)
       i = next
       continue
     }
@@ -314,8 +337,9 @@ function normaliseWithOffsets(input: string): Normalised {
     afterDanda = false
     i = next
   }
-  // Pass two: compose each letter with its combining marks to NFC. Every unit of the composed cluster points at the
-  // whole range of the input the cluster came from.
+  // Pass two: normalise each letter with its combining marks to NFC. NFC decomposes the precomposed nukta letters
+  // (they are composition exclusions), so both spellings come out as base + nukta. Every unit of the cluster points
+  // at the whole range of the input the cluster came from.
   let text = ''
   const sourceStart: number[] = []
   const sourceEnd: number[] = []
@@ -338,8 +362,9 @@ function normaliseWithOffsets(input: string): Normalised {
   return { text, sourceStart, sourceEnd }
 }
 
-/** Collapse whitespace, drop zero-width characters, compose to NFC, straighten quotes, turn en and em dashes into
- *  '-', and drop spaces beside a danda. */
+/** Collapse whitespace (zero-width space as a separator), drop the format characters that carry nothing (keeping
+ *  ZWJ and ZWNJ), normalise to NFC, straighten quotes, turn en and em dashes into '-', and drop spaces beside a
+ *  danda. */
 export const normalizeForQuote: (s: string) => string = (s) => normaliseWithOffsets(s).text
 
 /** Split a normalised quote into its ellipsis-separated segments, keeping each segment's index in the quote.
@@ -433,14 +458,17 @@ function longestOccurringPrefix(quote: string, source: string): number {
 
 /**
  * The quoted words without the one pair of quotation marks the draft puts around them: the marks belong to the draft,
- * and no judgment holds them. Marks inside the quotation stay and are compared.
+ * and no judgment holds them. Marks inside the quotation stay and are compared. An outer pair of single quotes is
+ * stripped only when the source does not also begin and end with single quotes (then they may belong to the text).
  */
-const insideMarks = (normalisedQuote: string): { words: string; from: number } => {
+const insideMarks = (normalisedQuote: string, normalisedSource: string): { words: string; from: number } => {
   if (normalisedQuote.length > 2) {
     const first = normalisedQuote.charAt(0)
     const last = normalisedQuote.charAt(normalisedQuote.length - 1)
     if ((first === '"' || first === "'") && first === last) {
-      return { words: normalisedQuote.slice(1, -1), from: 1 }
+      const sourceQuoted = normalisedSource.length > 2
+        && normalisedSource.charAt(0) === "'" && normalisedSource.charAt(normalisedSource.length - 1) === "'"
+      if (first === '"' || !sourceQuoted) return { words: normalisedQuote.slice(1, -1), from: 1 }
     }
   }
   return { words: normalisedQuote, from: 0 }
@@ -468,8 +496,8 @@ const plainComparison = (segments: QuoteSegment[], normalisedSource: string, fro
  */
 export const compareQuotation: (quote: string, source: string) => QuotationComparison = (quote, source) => {
   const normalisedQuote = normalizeForQuote(quote)
-  const { words, from } = insideMarks(normalisedQuote)
   const normalisedSource = normalizeForQuote(source)
+  const { words, from } = insideMarks(normalisedQuote, normalisedSource)
   if (normalisedQuote.length === 0) return { exact: false, firstDifferenceAt: 0 }
   const segments = splitSegments(words)
   if (segments.length === 0) return { exact: false, firstDifferenceAt: 0 }
@@ -497,8 +525,8 @@ export const compareQuotation: (quote: string, source: string) => QuotationCompa
  * end of the last. Null when a segment is absent or the segments are out of order.
  */
 export const findPassage: (quote: string, source: string) => PassageOffsets | null = (quote, source) => {
-  const normalisedQuote = insideMarks(normalizeForQuote(quote)).words
   const { text, sourceStart, sourceEnd } = normaliseWithOffsets(source)
+  const normalisedQuote = insideMarks(normalizeForQuote(quote), text).words
   const segments = splitSegments(normalisedQuote)
   if (segments.length === 0) return null
   let cursor = 0

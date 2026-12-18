@@ -4,7 +4,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { DraftRecord } from '@arzi/core/types';
 import { bumpVersion, mergeDrafts } from '@arzi/core/drafts';
-import type { DraftStore, DriveApi } from '../contract';
+import { DriveAccountError, type DraftStore, type DriveApi } from '../contract';
 import { createDriveApi } from './drive';
 import { syncDrafts } from './sync';
 
@@ -227,7 +227,7 @@ describe('Drive round trip of drafts (fake fetch)', () => {
     expect(server.files.size).toBe(1);
   });
 
-  it.each([401, 403, 429, 500, 503])(
+  it.each([403, 429, 500, 503])(
     'a %i on upload fails once with the status in the message, leaves the draft and Drive files intact, and the next sync succeeds',
     async (status) => {
       const server = driveServer();
@@ -258,7 +258,30 @@ describe('Drive round trip of drafts (fake fetch)', () => {
     },
   );
 
-  it.each([401, 403, 429, 500, 503])('a %i on the listing rejects with the status and keeps the local draft', async (status) => {
+  it('a 401 on upload rejects with DriveAccountError, leaves the draft and Drive files intact, and the next sync succeeds', async () => {
+    const server = driveServer();
+    const base = rec('d1', { devA: 1 }, 'saved text');
+    server.files.set('seed-0001', base);
+    const local = rec('d1', { devA: 2 }, 'text typed after the last sync');
+    const a = fakeStore([local]);
+
+    server.fail('upload', 401);
+    const error = await syncOf(a.store, apiOf(server)).then(
+      () => null,
+      (reason: unknown) => reason,
+    );
+    expect(error).toBeInstanceOf(DriveAccountError);
+    expect(server.workCalls().filter((c) => c.op === 'upload')).toHaveLength(1);
+    expect((await a.store.get('d1'))?.body).toEqual(local.body);
+    expect(server.files.get('seed-0001')?.body).toEqual(base.body);
+
+    server.clearFault();
+    const report = await syncOf(a.store, apiOf(server));
+    expect(report.uploaded).toBe(1);
+    expect([...server.files.values()].map((r) => r.body)).toContainEqual(local.body);
+  });
+
+  it.each([403, 429, 500, 503])('a %i on the listing rejects with the status and keeps the local draft', async (status) => {
     const server = driveServer();
     const a = fakeStore([rec('d1', { devA: 1 }, 'kept text')]);
     server.fail('list', status);
@@ -268,6 +291,20 @@ describe('Drive round trip of drafts (fake fetch)', () => {
       (reason: unknown) => reason,
     );
     expect(String(error)).toContain(`HTTP ${status}`);
+    expect(server.workCalls().filter((c) => c.op === 'list')).toHaveLength(1);
+    expect((await a.store.get('d1'))?.body).toEqual({ text: 'kept text' });
+  });
+
+  it('a 401 on the listing rejects with DriveAccountError and keeps the local draft', async () => {
+    const server = driveServer();
+    const a = fakeStore([rec('d1', { devA: 1 }, 'kept text')]);
+    server.fail('list', 401);
+
+    const error = await syncOf(a.store, apiOf(server)).then(
+      () => null,
+      (reason: unknown) => reason,
+    );
+    expect(error).toBeInstanceOf(DriveAccountError);
     expect(server.workCalls().filter((c) => c.op === 'list')).toHaveLength(1);
     expect((await a.store.get('d1'))?.body).toEqual({ text: 'kept text' });
   });
