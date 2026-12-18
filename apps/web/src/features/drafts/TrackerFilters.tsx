@@ -1,11 +1,12 @@
 // Piece N-8-tracker-web: the tracker filters. Every change sends the whole next filter, so the parent keeps one value.
 // Text arrives through `t`; the only core reading here is the title of a document type.
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { TrackerFilter } from '@arzi/core/signaturesNext';
 import type { TrackerFiltersProps } from '../../contractNext';
 import { docTypeTitle } from './TrackerTable';
 import { DateWords, dateBoxDescribedBy } from '../shared/DateWords';
+import { Fold } from '../../ui/Fold';
 
 const gridStyle: CSSProperties = {
   boxSizing: 'border-box',
@@ -14,7 +15,7 @@ const gridStyle: CSSProperties = {
   alignItems: 'flex-end',
   gap: 12,
   maxWidth: '100%',
-  padding: 16,
+  padding: 0,
 };
 
 const fieldStyle: CSSProperties = { flex: '1 1 180px', minWidth: 0 };
@@ -59,14 +60,26 @@ const compact = (filter: TrackerFilter): TrackerFilter => {
   return next;
 };
 
+// How many filters are not at their default: the count spoken in the fold's heading.
+const activeCount = (filter: TrackerFilter): number =>
+  (filter.docType ? 1 : 0) +
+  (typeof filter.court === 'string' && filter.court.trim() !== '' ? 1 : 0) +
+  (filter.status ? 1 : 0) +
+  (filter.urgentOnly === true ? 1 : 0) +
+  (filter.dueFrom ? 1 : 0) +
+  (filter.dueTo ? 1 : 0);
+
 export const TrackerFilters = ({ t, value, options, statuses, onChange }: TrackerFiltersProps) => {
   const fieldId = useId();
   const fromId = `${fieldId}-from`;
   const toId = `${fieldId}-to`;
   const send = (patch: Partial<TrackerFilter>): void => onChange(compact({ ...value, ...patch }));
+  // Decision 13: the fold starts open only when a filter was already set at the first render.
+  const [openAtFirst] = useState(() => activeCount(value) > 0);
 
   return (
-    <div className="card" style={gridStyle}>
+    <Fold title={t('design_e.filters', { count: activeCount(value) })} defaultOpen={openAtFirst} level={2}>
+    <div style={gridStyle}>
       <div style={fieldStyle}>
         <label style={labelStyle} htmlFor={`${fieldId}-type`}>
           {t('tracker.filter.doc_type')}
@@ -179,5 +192,6 @@ export const TrackerFilters = ({ t, value, options, statuses, onChange }: Tracke
         </button>
       </div>
     </div>
+    </Fold>
   );
 };

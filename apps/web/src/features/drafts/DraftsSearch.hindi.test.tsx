@@ -28,6 +28,8 @@ describe('DraftsSearch in Hindi', () => {
   it('shows the Hindi type names in the filter and finds a draft by both names', async () => {
     const t = renderList('hi');
     await waitFor(() => expect(titles()).toHaveLength(2));
+    // The filters are folded behind the Hindi heading until the advocate opens them.
+    fireEvent.click(screen.getByRole('button', { name: t('design_e.filters', { count: 0 }) }));
     expect(screen.getByRole('option', { name: t('doctype.title.petition') })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: t('doctype.title.first_appeal') })).toBeInTheDocument();
 
@@ -44,8 +46,9 @@ describe('DraftsSearch in Hindi', () => {
   });
 
   it('leaves the English screen unchanged', async () => {
-    renderList('en');
+    const t = renderList('en');
     await waitFor(() => expect(titles()).toHaveLength(2));
+    fireEvent.click(screen.getByRole('button', { name: t('design_e.filters', { count: 0 }) }));
     expect(screen.getByRole('option', { name: 'Writ petition' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'First appeal' })).toBeInTheDocument();
   });

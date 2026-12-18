@@ -60,16 +60,46 @@ const search = (text: string): void => {
   fireEvent.change(screen.getByLabelText('[draft_search.label]'), { target: { value: text } })
 }
 
+const filtersButton = (count: number): HTMLElement =>
+  screen.getByRole('button', { name: t('design_e.filters', { count }) })
+
+const openFilters = (count = 0): void => {
+  fireEvent.click(filtersButton(count))
+}
+
 describe('DraftsSearch', () => {
-  it('shows one labelled search field and the three filters beside the list', async () => {
+  it('keeps the search field in sight and folds the other filters behind their count', async () => {
     renderList()
+    // The search field and the clear button are always in sight.
     expect(screen.getByLabelText('[draft_search.label]')).toBeInTheDocument()
+    // The other filters start folded behind "Filters (0)", and the fold is closed.
+    expect(screen.queryByLabelText('[draft_search.type]')).toBeNull()
+    expect(screen.queryByLabelText('[draft_search.next_date]')).toBeNull()
+    expect(screen.queryByLabelText('[draft_search.state]')).toBeNull()
+    expect(filtersButton(0)).toHaveAttribute('aria-expanded', 'false')
+    // Opening the fold shows the three filters beside the list.
+    openFilters()
+    expect(filtersButton(0)).toHaveAttribute('aria-expanded', 'true')
     expect(screen.getByLabelText('[draft_search.type]')).toBeInTheDocument()
     expect(screen.getByLabelText('[draft_search.next_date]')).toBeInTheDocument()
     expect(screen.getByLabelText('[draft_search.state]')).toBeInTheDocument()
     // Every draft of the account is shown until a word is typed.
     await waitFor(() => expect(titles()).toHaveLength(3))
     expect(screen.getByText('draft_search.count(shown=3,total=3)')).toBeInTheDocument()
+  })
+
+  it('counts the filters that are not at their default, and not the words in the search field', async () => {
+    renderList()
+    await waitFor(() => expect(titles()).toHaveLength(3))
+    openFilters(0)
+    search('writ')
+    expect(filtersButton(0)).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('[draft_search.type]'), { target: { value: 'stay' } })
+    expect(filtersButton(1)).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('[draft_search.next_date]'), { target: { value: 'week' } })
+    expect(filtersButton(2)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '[draft_search.clear]' }))
+    expect(filtersButton(0)).toBeInTheDocument()
   })
 
   it('finds a draft by a party name, a case number and a diary note, which only its stored body holds', async () => {
@@ -120,6 +150,7 @@ describe('DraftsSearch', () => {
   it('narrows by type, by the next date and by finished or not, and clears them all at once', async () => {
     renderList()
     await waitFor(() => expect(titles()).toHaveLength(3))
+    openFilters(0)
 
     fireEvent.change(screen.getByLabelText('[draft_search.type]'), { target: { value: 'stay' } })
     expect(titles()).toEqual(['Invented stay application'])
@@ -184,6 +215,8 @@ describe('DraftsSearch', () => {
         onOpen={vi.fn()} onUpdateMeta={vi.fn()} statuses={statuses} t={hi} />,
     )
     expect(screen.getByLabelText(translate('hi', 'draft_search.label'))).toBeInTheDocument()
+    // The filters are folded behind the Hindi heading, which says how many are set.
+    fireEvent.click(screen.getByRole('button', { name: translate('hi', 'design_e.filters', { count: 0 }) }))
     const type = screen.getByLabelText(translate('hi', 'draft_search.type'))
     expect(within(type).getByRole('option', { name: translate('hi', 'draft_search.any') })).toBeInTheDocument()
     const next = screen.getByLabelText(translate('hi', 'draft_search.next_date'))

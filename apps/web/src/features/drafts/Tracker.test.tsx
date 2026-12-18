@@ -28,6 +28,12 @@ describe('TrackerFilters', () => {
 
   it('offers a labelled select for type, court and status, with an "any" first choice', () => {
     render(<TrackerFilters t={t} value={{}} options={options} statuses={[...statuses]} onChange={() => undefined} />)
+    // No filter is set, so the filters start folded behind "Filters (0)".
+    expect(screen.queryByLabelText('[tracker.filter.doc_type]')).toBeNull()
+    const toggle = screen.getByRole('button', { name: t('design_e.filters', { count: 0 }) })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
     const type = screen.getByLabelText('[tracker.filter.doc_type]')
     // A type is shown by its definition's title, as everywhere else; the value behind it stays the id.
     expect(within(type).getAllByRole('option').map((o) => o.textContent))
@@ -36,6 +42,31 @@ describe('TrackerFilters', () => {
     expect(within(status).getAllByRole('option').map((o) => o.textContent))
       .toEqual(['[tracker.filter.any]', '[status.in_progress]', '[status.ready]', '[status.filed]', '[status.archived]'])
     expect(screen.getByLabelText('[tracker.filter.court]')).toBeInTheDocument()
+  })
+
+  it('counts every filter not at its default and starts open when one is already set', () => {
+    const onChange = vi.fn()
+    const { rerender } = render(
+      <TrackerFilters t={t} value={{}} options={options} statuses={[...statuses]} onChange={onChange} />,
+    )
+    const toggle = (): HTMLElement => screen.getByRole('button', { name: t('design_e.filters', { count: 2 }) })
+    expect(screen.getByRole('button', { name: t('design_e.filters', { count: 0 }) })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: t('design_e.filters', { count: 0 }) }))
+    rerender(<TrackerFilters t={t} value={{ court: 'Court A', urgentOnly: true }} options={options}
+      statuses={[...statuses]} onChange={onChange} />)
+    expect(screen.getByRole('button', { name: t('design_e.filters', { count: 2 }) })).toBeInTheDocument()
+    expect(toggle()).toHaveAttribute('aria-expanded', 'true')
+    // A fresh filter row whose value already holds a filter opens at its first render.
+    screen.getByRole('button', { name: t('design_e.filters', { count: 2 }) })
+    const fresh = render(
+      <TrackerFilters t={t} value={{ dueFrom: '2026-12-14' }} options={options} statuses={[...statuses]} onChange={onChange} />,
+    )
+    const opened = within(fresh.container).getByRole('button', { name: t('design_e.filters', { count: 1 }) })
+    expect(opened).toHaveAttribute('aria-expanded', 'true')
+    expect(within(fresh.container).getByLabelText('[tracker.filter.due_from]')).toBeInTheDocument()
+    // Clearing every filter brings the count back to zero.
+    fireEvent.click(within(fresh.container).getByRole('button', { name: '[tracker.filter.clear]' }))
+    expect(onChange).toHaveBeenLastCalledWith({})
   })
 
   it('sends the whole next filter on each change, and drops a field set back to any', () => {
@@ -109,10 +140,18 @@ describe('TrackerTable', () => {
   })
 
   it('says there is nothing to show when there are no rows', () => {
-    render(<TrackerTable t={t} rows={[]} today="2026-12-16" onOpen={() => undefined} />);
+    const { container } = render(<TrackerTable t={t} rows={[]} today="2026-12-16" onOpen={() => undefined} />);
     expect(screen.getByText('[tracker.no_drafts]')).toBeInTheDocument();
     expect(screen.queryByRole('table')).toBeNull();
-  })
+    // The shared empty state is used, inside the tracker-table wrapper the print styles look for.
+    expect(container.querySelector('.empty-state')).not.toBeNull();
+    expect(container.querySelector('.tracker-table')).not.toBeNull();
+  });
+
+  it('carries the tracker-table class on its table', () => {
+    const { container } = render(<TrackerTable t={t} rows={[row(meta('a'))]} today="2026-12-16" onOpen={() => undefined} />);
+    expect(container.querySelector('table.tracker-table')).not.toBeNull();
+  });
 
   it('shows a document type on a Hindi screen with the English term in brackets', () => {
     const hi = (key: string) => translate('hi', key)
@@ -123,6 +162,7 @@ describe('TrackerTable', () => {
     expect(body[1]).toHaveTextContent('स्थगन आवेदन (Stay application)')
     render(<TrackerFilters t={hi} value={{}} options={{ docTypes: ['petition', 'stay'], courts: [] }}
       statuses={['in_progress', 'ready', 'filed', 'archived']} onChange={() => undefined} />)
+    fireEvent.click(screen.getAllByRole('button', { name: hi('design_e.filters') })[0]!)
     const type = screen.getByLabelText('दस्तावेज़ का प्रकार')
     expect(within(type).getAllByRole('option').map((o) => o.textContent))
       .toContain('रिट याचिका (Writ petition)')
@@ -169,4 +209,16 @@ describe('WeekView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Draft wed' }))
     expect(onOpen).toHaveBeenCalledWith('wed')
   })
-})
+
+  it('carries the week-view class and shows the shared empty state when no day has a draft', () => {
+    const emptyWeek: Week = {
+      monday: '2026-12-14', sunday: '2026-12-20', overdue: [],
+      days: days.map((date) => ({ date, rows: [] })),
+    }
+    const { container } = render(<WeekView t={t} week={emptyWeek} onOpen={() => undefined} />)
+    expect(container.querySelector('.week-view')).not.toBeNull()
+    expect(screen.getByText('[design_e.week_empty]')).toBeInTheDocument()
+    expect(container.querySelector('.empty-state')).not.toBeNull()
+    expect(screen.queryByRole('region')).toBeNull()
+  })
+});

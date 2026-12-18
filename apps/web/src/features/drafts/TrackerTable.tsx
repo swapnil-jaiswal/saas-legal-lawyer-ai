@@ -7,7 +7,7 @@ import type { TrackerRow } from '@arzi/core/signaturesNext';
 import type { TrackerTableProps } from '../../contractNext';
 import { definitionFor } from '@arzi/core/buildDocument';
 import type { DocTypeId } from '@arzi/core/doctype';
-import { Icon } from '../../ui/Icon';
+import { EmptyState } from '../../ui/EmptyState';
 import './TrackerTable.css';
 
 /**
@@ -78,10 +78,9 @@ const columns = (t: TrackerTableProps['t']): { key: string; label: string }[] =>
 export const TrackerTable = ({ t, rows, today, onOpen }: TrackerTableProps) => {
   if (rows.length === 0) {
     return (
-      <p className="empty-state" style={{ margin: 0 }}>
-        <Icon name="files" size={18} />
-        <span>{t('tracker.no_drafts')}</span>
-      </p>
+      <div className="tracker-table">
+        <EmptyState icon="files" text={t('tracker.no_drafts')} />
+      </div>
     );
   }
 

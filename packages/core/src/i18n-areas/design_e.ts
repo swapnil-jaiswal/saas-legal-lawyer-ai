@@ -3,4 +3,6 @@
 import type { UiCatalogue } from '../signaturesNext'
 
 export const designEWords: UiCatalogue = {
+  'design_e.filters': { en: 'Filters ({count})', hi: 'फ़िल्टर ({count})' },
+  'design_e.week_empty': { en: 'No drafts due this week.', hi: 'इस सप्ताह कोई मसौदा देय नहीं है।' },
 }
