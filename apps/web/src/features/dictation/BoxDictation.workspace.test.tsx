@@ -23,6 +23,7 @@ vi.mock('./DictateButton', () => ({
       </button>
     )
   },
+  FAILED_PART_MARKER: '[not transcribed]',
 }))
 
 const tokenFor = (sub: string): string => {

@@ -348,6 +348,7 @@ export const SectionCard = ({
               boxRef={instructionRef}
               value={instruction}
               onChange={onInstruction}
+              boxKey={`section:${spec.id}:instruction`}
               disabled={busy}
               placement="bar"
               label={t('sections.revision_instruction')}
