@@ -18,6 +18,7 @@ import {
   type StoredSessions,
 } from './grantOps'
 import { GRANT_OBJECT_NAME, createGrantStore } from './grantStore'
+import { DICTATION_KEY_PREFIX } from './ledgerDictation'
 
 const A = 'sub-0001'
 const B = 'sub-0002'
@@ -1273,10 +1274,11 @@ describe('UsageLedgerDO daily sweep alarm', () => {
 
     // The sweep touched only the two grant prefixes and never even listed the ledger keys.
     expect(calls.filter((one) => one.startsWith('list:')).sort()).toEqual([
-      'list:' + GRANT_KEY_PREFIX, 'list:' + SESSIONS_KEY_PREFIX,
+      'list:' + DICTATION_KEY_PREFIX, 'list:' + GRANT_KEY_PREFIX, 'list:' + SESSIONS_KEY_PREFIX,
     ])
     for (const key of keysInCalls(calls)) {
-      expect(key.startsWith(GRANT_KEY_PREFIX) || key.startsWith(SESSIONS_KEY_PREFIX)).toBe(true)
+      expect(key.startsWith(GRANT_KEY_PREFIX) || key.startsWith(SESSIONS_KEY_PREFIX)
+        || key.startsWith(DICTATION_KEY_PREFIX)).toBe(true)
     }
     for (const ledgerKey of ['usage:A', 'spend:2030-01', 'reservation:r1']) {
       expect(calls.some((one) => one.includes(ledgerKey))).toBe(false)

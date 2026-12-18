@@ -416,6 +416,33 @@ export const PAGES: readonly PageSpec[] = [
       'An AI made working note. Check every point against the document before you rely on it.',
     ],
   },
+  {
+    file: '22-dictate.md',
+    subject: 'the Dictate button',
+    mustSay: ['office has switched', 'numbers, dates, sections and names', 'Dictated text', 'हिंदी में', 'Devanagari',
+      'before you start', 'still uses its seconds'],
+    mustQuote: [
+      'Dictate',
+      'Before you start',
+      'Arzi does not store the sound.',
+      'Names you speak are not masked in the sound.',
+      'Continue',
+      'Cancel',
+      'English',
+      'Hindi (beta)',
+      'Mixed',
+      'Stop',
+      'Recording',
+      'Dictated text',
+      'Check numbers, dates, sections and names.',
+      'Insert',
+      'Discard',
+      'One part could not be transcribed',
+      'Try again',
+      'Leave it out',
+      'Your time for dictation today is used up. Come back tomorrow.',
+    ],
+  },
 ];
 
 /** How many quotes a page may excuse as a filled-in example. */
@@ -425,7 +452,7 @@ const read = (file: string): string => readFileSync(join(HERE, file), 'utf8');
 
 describe('the guide pages', () => {
   it('has one page for each subject of the brief', () => {
-    expect(PAGES).toHaveLength(21);
+    expect(PAGES).toHaveLength(22);
     expect(new Set(PAGES.map((page) => page.file)).size).toBe(PAGES.length);
   });
 
@@ -470,8 +497,50 @@ describe('the guide pages', () => {
   it('lists every page in the README, in the order it is meant to be read', () => {
     const readme = read('README.md');
     for (const page of PAGES) expect(readme, `${page.file} is not linked`).toContain(`(${page.file})`);
-    const listed = [...readme.matchAll(/\((0\d-[a-z-]+\.md|1\d-[a-z-]+\.md|2\d-[a-z-]+\.md)\)/g)].map((match) => match[1]);
+    const listed = [...readme.matchAll(/\((\d\d-[a-z-]+\.md)\)/g)].map((match) => match[1]);
     expect(listed).toEqual(PAGES.map((page) => page.file));
+  });
+});
+
+describe('the dictate page', () => {
+  const text = read('22-dictate.md');
+  const hindiAt = text.indexOf('## हिंदी में');
+  const hindi = text.slice(hindiAt, text.indexOf('Next:', hindiAt));
+
+  it('tells the advocate to choose the language in the workspace header before pressing Dictate, not while it records', () => {
+    const choose = text.indexOf('choose the language in the workspace header before you start');
+    const press = text.indexOf('Press "Dictate"');
+    expect(choose).toBeGreaterThanOrEqual(0);
+    expect(press).toBeGreaterThan(choose);
+    expect(text).toContain('cannot be changed while Arzi records');
+  });
+
+  it('lists the boxes that have Dictate, and only those boxes, with where the button sits', () => {
+    const flat = text.replace(/\s+/g, ' ');
+    expect(flat).toContain(
+      'in the action row for the section instruction, the paragraph editor, each fact, each chronology event and each question answer',
+    );
+    expect(flat).toContain(
+      "under the box for the bare facts, each interview answer, the interim relief, and the diary's order note and to-do",
+    );
+    expect(flat).not.toContain('impugned order');
+    expect(flat).not.toContain('court or judge');
+  });
+
+  it('says Mixed is sent as Hindi, so English words may come back in Devanagari letters', () => {
+    expect(text).toContain('"Mixed" is sent as Hindi');
+    expect(text).toContain('English words may come back in Devanagari letters');
+  });
+
+  it('says a failed part still uses seconds', () => {
+    expect(text).toContain('A part that failed still uses its seconds');
+  });
+
+  it('uses the screen word बोलकर लिखना in Hindi and ends every Hindi sentence with the danda', () => {
+    expect(hindi).toContain('बोलकर लिखना');
+    expect(hindi).not.toContain('डिक्टेशन');
+    expect(hindi).not.toContain('.');
+    expect(hindi.trim().endsWith('।')).toBe(true);
   });
 });
 

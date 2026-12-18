@@ -1,8 +1,9 @@
-import { useId } from 'react';
+import { useId, useRef } from 'react';
 import type { CSSProperties, ChangeEvent } from 'react';
 import type { PasteEntryProps } from '../../contract';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
+import { BoxDictation } from '../dictation/BoxDictation';
 
 const fieldStyle: CSSProperties = { marginBottom: 12, minWidth: 0 };
 
@@ -37,6 +38,7 @@ const nameButtonStyle: CSSProperties = { display: 'block', width: '100%', margin
 export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasParty, changedSinceSnapshot,
   stalePreview, onChange, onAddName, onSubmit, onRefreshPreview, busy }: PasteEntryProps) => {
   const fieldId = useId();
+  const factsRef = useRef<HTMLTextAreaElement | null>(null);
   const orderId = `${fieldId}-order`;
   const factsId = `${fieldId}-facts`;
   const hintId = `${fieldId}-hint`;
@@ -85,10 +87,18 @@ export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasPa
         </label>
         <textarea
           id={factsId}
+          ref={factsRef}
           style={controlStyle}
           rows={6}
           value={bareFacts}
           onChange={(event: ChangeEvent<HTMLTextAreaElement>) => onChange({ bareFacts: event.target.value })}
+        />
+        <BoxDictation
+          boxRef={factsRef}
+          value={bareFacts}
+          onChange={(next) => onChange({ bareFacts: next })}
+          boxKey="paste:bare_facts"
+          label={t('facts.bare_facts')}
         />
       </div>
 

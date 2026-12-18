@@ -26,9 +26,10 @@ import { UiLangProvider, showInLang, useMessage, useT, useUiLang } from '../i18n
 // N5: a failed relay call, in the advocate's words, with Try again only where a press can help.
 import { RelayFaultNotice } from '../ui/RelayFaultNotice';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
+import type { CSSProperties, KeyboardEvent, ReactNode, RefObject } from 'react';
 import type { IsoDate, DeviceId, DraftMeta, DraftRecord, IsoDateTime, PaperSize } from '@arzi/core/types';
 import type { Basis, Contradiction, DocumentId, MatterBodyV1, Paragraph, Party, SectionId } from '@arzi/core/matter';
+import type { DictationStatus } from '@arzi/core/apiDictation';
 import { DEFAULT_TEMPLATE, type CourtTemplate } from '@arzi/core/template';
 import { appendRevision, buildSectionRequest, revisionInForce } from '@arzi/core/sections';
 import { editParagraph, undoEdit } from '@arzi/core/paragraphEdit';
@@ -107,6 +108,8 @@ import type { DownloadNote } from '@arzi/core/notesBeforeDownload';
 import { AnnexureCheckPanel } from '../features/export/AnnexureCheckPanel';
 import { ImportPanel } from '../features/matter/ImportPanel';
 import { CaseDiaryPanel } from '../features/diary/CaseDiaryPanel';
+import { BoxDictationProvider, DictationLanguageSelect } from '../features/dictation/BoxDictation';
+import type { DictationDraftGuard } from '../features/dictation/BoxDictation';
 import { CalendarFilePanel } from '../features/calendar/CalendarFilePanel';
 import type { CalendarPanelCase } from '../features/calendar/CalendarFilePanel';
 import {
@@ -213,6 +216,8 @@ export interface MatterWorkspaceProps {
    * answer is shown: only whether a search can be offered at all.
    */
   ikConnected?: boolean;
+  /** /v1/me's dictation block. Absent (an older relay) means off. */
+  dictation?: DictationStatus;
   /**
    * The interface language the app is showing at this moment. A change of it reaches every screen of the open draft
    * at once, without closing and reopening the draft. Absent: the language this browser kept when the draft opened.
@@ -229,6 +234,11 @@ export interface MatterWorkspaceProps {
    * pending text before the page leaves for Google. Called with null when the workspace goes away.
    */
   registerFlush?: (flush: (() => Promise<boolean>) | null) => void;
+  /**
+   * The app's own ref for this draft's dictation guard: the provider fills it and the app asks it before
+   * replacing the open draft, as this screen's Close does. Absent: the workspace keeps its own ref.
+   */
+  dictationGuardRef?: RefObject<DictationDraftGuard | null>;
 }
 
 // Every tab keeps its key, not its words: the bar is drawn in the interface language.
@@ -523,6 +533,10 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   const [contradictionsAsked, setContradictionsAsked] = useState(false);
   const [previewStale, setPreviewStale] = useState(false);
   const [closeUnsaved, setCloseUnsaved] = useState(false);
+  // Set when Close is pressed while dictation is still recording or its text is not yet inserted.
+  const [closeDictation, setCloseDictation] = useState(false);
+  const ownDictationGuard = useRef<DictationDraftGuard | null>(null);
+  const dictationGuard = p.dictationGuardRef ?? ownDictationGuard;
 
   // One memory-only cache for this workspace: judgment text never reaches the store.
   const cacheRef = useRef(createJudgmentCache({ maxEntries: 8 }));
@@ -1355,13 +1369,38 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   }, [drafting]);
 
   // Close waits for the flush. It answers true only when the newest text is stored.
-  const close = useCallback((): void => {
+  const flushAndClose = useCallback((): void => {
     setCloseUnsaved(false);
     void autosave.flush().then((stored) => {
       if (stored === false) setCloseUnsaved(true);
       else onClose();
     });
   }, [autosave, onClose]);
+
+  // Dictation still recording or waiting: stop the microphone and ask in the page before leaving.
+  const close = useCallback((): void => {
+    const guard = dictationGuard.current;
+    if (guard !== null && guard.hasPending()) {
+      guard.stopRecording();
+      setCloseDictation(true);
+      return;
+    }
+    flushAndClose();
+  }, [flushAndClose, dictationGuard]);
+
+  const closeDictationWords: Record<UiLang, { text: string; goBack: string; closeAnyway: string }> = {
+    en: {
+      text: 'Dictated text has not been put in the draft.',
+      goBack: 'Go back',
+      closeAnyway: 'Close anyway',
+    },
+    hi: {
+      text: 'बोलकर लिखा पाठ मसौदे में नहीं डाला गया है।',
+      goBack: 'वापस जाएँ',
+      closeAnyway: 'फिर भी बंद करें',
+    },
+  };
+  const closeWords = closeDictationWords[uiLang] ?? closeDictationWords.en;
 
   // A press of "Check citations" here: the count keeps the flag up while any pressed run is still going, so a press
   // the hook refuses (another run holds the slots) leaves the flag of that run alone.
@@ -1464,6 +1503,16 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   }
 
   return (
+    <BoxDictationProvider
+      status={p.dictation}
+      draftKey={draftId}
+      language={matter.draftLanguage === 'hi' ? 'hi' : 'en'}
+      getIdToken={() => binding.token()}
+      relayBaseUrl={relayBaseUrl}
+      accountKey={accountKey}
+      fetchImpl={guardedFetch}
+      guardRef={dictationGuard}
+    >
     <div style={sectionStyle}>
       <div style={barStyle}>
         <h1 id="workspace-heading" className="view-heading" style={titleStyle}>{initial.meta.title}</h1>
@@ -1472,6 +1521,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
         <span role="status" style={{ visibility: autosave.saving ? 'visible' : 'hidden' }}>{t('workspace.saving')}</span>
         {/* A definition nobody has confirmed says so, on every screen of its draft. */}
         {definition.confirmed ? null : <p role="status" style={{ margin: 0 }}>{t('doctype.unconfirmed')}</p>}
+        <DictationLanguageSelect />
       </div>
 
       {closeUnsaved ? (
@@ -1480,6 +1530,31 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
           <div style={barStyle}>
             <button type="button" onClick={close}>{t('workspace.try_again')}</button>
             <button type="button" onClick={onClose}>{t('workspace.close_without_saving')}</button>
+          </div>
+        </div>
+      ) : null}
+
+      {closeDictation ? (
+        <div role="alert" style={noticeStyle}>
+          <p style={{ margin: '0 0 8px' }}>{closeWords.text}</p>
+          <div style={barStyle}>
+            <button
+              type="button"
+              onClick={() => {
+                setCloseDictation(false);
+              }}
+            >
+              {closeWords.goBack}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCloseDictation(false);
+                flushAndClose();
+              }}
+            >
+              {closeWords.closeAnyway}
+            </button>
           </div>
         </div>
       ) : null}
@@ -1978,6 +2053,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
         </div>
       </TabPanel>
     </div>
+    </BoxDictationProvider>
   );
 };
 

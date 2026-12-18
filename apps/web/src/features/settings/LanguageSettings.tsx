@@ -10,6 +10,7 @@ import type { LanguageSettingsProps } from '../../contractNext';
 import { Icon } from '../../ui/Icon';
 import type { IconName } from '../../ui/icons';
 import { HindiSoundToggle } from '../hindi/HindiSoundToggle';
+import { DictationWordsBox } from './DictationWordsBox';
 
 type DraftLang = 'en' | 'hi';
 
@@ -162,6 +163,9 @@ export const LanguageSettings: FC<LanguageSettingsProps & LanguageSoundProps> = 
           />
         </div>
       )}
+
+      {/* Personal words for dictation, kept on this device only. */}
+      <DictationWordsBox t={t} />
     </section>
   );
 };

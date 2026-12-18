@@ -1,0 +1,108 @@
+/* The Dictate row directly under a text box. Colours only through tokens; nothing fixed or sticky. */
+.box-dictation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.box-dictation__notice {
+  margin: 0;
+  color: var(--danger);
+}
+
+.box-dictation__reason {
+  margin: 0;
+  color: var(--ink-soft);
+}
+
+/* In the box's own action row: no top margin, and the row's own gap spaces it. */
+.box-dictation--bar {
+  margin-top: 0;
+}
+
+.box-dictation--bar .dictate {
+  margin: 0;
+}
+
+/* While it shows a recording, a notice, an error or a preview, it takes the whole row so the preview opens
+   under the box, before the row's other buttons. */
+.box-dictation--bar:has(.dictate-preview, .dictate__notice, .dictate__error, .dictate__recording, [aria-pressed='true']) {
+  flex-basis: 100%;
+}
+
+/* On a phone it always takes its own full-width line, away from the box's other buttons. */
+@media (max-width: 639px) {
+  .box-dictation--bar {
+    flex-basis: 100%;
+  }
+}
+
+/* The one language select in the workspace header. */
+.box-dictation__lang {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  min-width: 0;
+}
+
+.box-dictation__lang-select {
+  min-height: 44px;
+  min-width: 44px;
+  max-width: 100%;
+  border: 1px solid var(--field-line);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--ink);
+}
+
+/* Dictated text that was not inserted yet: a small card at the top of the workspace when its box is not there,
+   or the preview shown again under the box that has returned. */
+.box-dictation__kept-area {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 0 var(--space);
+}
+
+.box-dictation__kept-card {
+  max-width: 100%;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--warn-line);
+  border-radius: var(--radius-card);
+  background: var(--warn-bg);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.box-dictation__kept-title {
+  margin: 0 0 4px;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.box-dictation__kept-label {
+  margin: 0 0 4px;
+  color: var(--ink-soft);
+}
+
+.box-dictation__kept-text {
+  margin: 0 0 8px;
+  white-space: pre-wrap;
+}
+
+.box-dictation__kept-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.box-dictation__kept-actions button {
+  min-height: 44px;
+  min-width: 44px;
+}

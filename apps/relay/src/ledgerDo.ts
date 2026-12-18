@@ -16,6 +16,19 @@ import type {
 import type { MonthKey, Limits, UsageRecord } from '@arzi/core/types'
 import type { AccountId } from './signatures'
 import type { GrantOp } from './signaturesAuth'
+import type { DictationLimits } from '@arzi/core/apiDictation'
+import {
+  applyDictationLedgerOp,
+  DICTATION_KEY_PREFIX,
+  dictationDayOf,
+  dictationExtraKeys,
+  dictationLedgerKeys,
+  staleDictationKeys,
+  type DictationClaimResult,
+  type DictationLedgerOp,
+  type DictationLedgerResults,
+  type DictationLedgerWithSettle,
+} from './ledgerDictation'
 import { applyLedgerOp, ledgerKeys } from './ledger'
 import { applyDocLedgerOp, docLedgerKeys } from './ledgerDoc'
 import {
@@ -38,18 +51,30 @@ export const LEDGER_OBJECT_NAME = 'usage-ledger'
 
 const LEDGER_URL = 'https://ledger.invalid/'
 const OP_NAMES = new Set(['getUsage', 'claim', 'claimIk', 'settle', 'release', 'totalSpend',
-  'claimDoc', 'settleDoc', 'releaseDoc'])
+  'claimDoc', 'settleDoc', 'releaseDoc', 'claimDictation', 'dispatchDictation', 'releaseDictation', 'settleDictation',
+  'dictationLeft', 'markDictationRefund'])
 
 /** The document ops run in the same object, the same queue and on the same spend record as every other op. */
-type AnyOp = LedgerOp | DocLedgerOp
+type AnyOp = LedgerOp | DocLedgerOp | DictationLedgerOp
 const isDocOp = (op: AnyOp): op is DocLedgerOp =>
   op.op === 'claimDoc' || op.op === 'settleDoc' || op.op === 'releaseDoc'
+/** Dictation ops run in the same queue, but on their own keys only: no money key is ever read or written. */
+const isDictationOp = (op: AnyOp): op is DictationLedgerOp =>
+  op.op === 'claimDictation' || op.op === 'dispatchDictation' || op.op === 'releaseDictation'
+  || op.op === 'settleDictation' || op.op === 'dictationLeft' || op.op === 'markDictationRefund'
 
 const json = (body: unknown, status: number): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 
-/** The caller never chooses a reservation id: the object makes one, so the pure step stays deterministic. */
+/**
+ * The caller never chooses a reservation id, a claim id or the time a claim was made: the object sets them, so
+ * the pure step stays deterministic.
+ */
 function withReservationId(op: AnyOp): AnyOp {
+  if (op.op === 'claimDictation') {
+    return { ...op, claimId: crypto.randomUUID(), nowMs: Date.now() }
+  }
+  if (op.op === 'dictationLeft') return { ...op, nowMs: Date.now() }
   if (op.op !== 'claim' && op.op !== 'claimIk' && op.op !== 'claimDoc') return op
   return { ...op, reservationId: crypto.randomUUID() }
 }
@@ -103,7 +128,8 @@ export class UsageLedgerDO {
     }
     // An old fake storage without listing or alarms cannot sweep; it is not an op and must not break one.
     if (typeof maybe.list !== 'function') return
-    // Only the two grant prefixes are ever read: a ledger key is never even listed.
+    // Only the grant, session and dictation prefixes are ever read: a money ledger key is never even listed.
+    const nowMs = Date.now()
     const values = new Map<string, unknown>()
     for (const prefix of [GRANT_KEY_PREFIX, SESSIONS_KEY_PREFIX]) {
       const found = await maybe.list({ prefix })
@@ -111,17 +137,26 @@ export class UsageLedgerDO {
         if (key.startsWith(prefix)) values.set(key, value)
       }
     }
-    const writes = sweepGrants(values, Date.now())
-    // Any grant or session key left after the sweep keeps the daily alarm going. It is set first, so a sweep that fails
-    // half way is taken up again the next day.
-    let left = false
-    for (const key of values.keys()) {
-      if (writes.get(key) !== null) {
-        left = true
-        break
+    const writes = sweepGrants(values, nowMs)
+    // Old dictation days are cleared here, not on someone's next claim, so the published retention does not depend
+    // on later use.
+    const dictation = await maybe.list({ prefix: DICTATION_KEY_PREFIX })
+    const dictationKeys: string[] = []
+    for (const key of dictation.keys()) if (key.startsWith(DICTATION_KEY_PREFIX)) dictationKeys.push(key)
+    const stale = new Set(staleDictationKeys(dictationKeys, dictationDayOf(nowMs)))
+    for (const key of stale) writes.set(key, null)
+    // Any grant, session or kept dictation key left after the sweep keeps the daily alarm going. It is set first, so
+    // a sweep that fails half way is taken up again the next day.
+    let left = dictationKeys.some((key) => !stale.has(key))
+    if (!left) {
+      for (const key of values.keys()) {
+        if (writes.get(key) !== null) {
+          left = true
+          break
+        }
       }
     }
-    if (left && typeof maybe.setAlarm === 'function') await maybe.setAlarm(Date.now() + ALARM_DELAY_MS)
+    if (left && typeof maybe.setAlarm === 'function') await maybe.setAlarm(nowMs + ALARM_DELAY_MS)
     await this.applyWrites(writes)
   }
 
@@ -173,22 +208,45 @@ export class UsageLedgerDO {
     return result
   }
 
-  /** A null value in the map deletes the key; all other values are written together, up to 100 keys in one storage.put call. */
+  /**
+   * A null value in the map deletes the key; all other values are written together. When the storage offers a
+   * transaction, every put and delete of the op runs inside it, so a failure rolls the whole op back: a batch
+   * that failed half way can never leave a refunded claim live or a claim without its counters. An older fake
+   * storage without transactions gets every put and delete issued with no await between them (batches of at
+   * most 100 keys), so they land in one batch.
+   */
   private async applyWrites(writes: Map<string, unknown>): Promise<void> {
+    if (writes.size === 0) return
     const puts: [string, unknown][] = []
     const deletes: string[] = []
     for (const [key, value] of writes) {
       if (value === null) deletes.push(key)
       else puts.push([key, value])
     }
-    // Storage takes a bounded number of keys per call, so a large sweep goes out in batches of at most 100. A sign-in
-    // writes two keys, so it is always one call.
+    const maybe = this.storage as unknown as {
+      transaction?: <T>(closure: (txn: DurableObjectTransaction) => Promise<T>) => Promise<T>
+    }
+    if (typeof maybe.transaction === 'function') {
+      await maybe.transaction(async (txn) => {
+        for (let start = 0; start < puts.length; start += STORAGE_BATCH_KEYS) {
+          txn.put(Object.fromEntries(puts.slice(start, start + STORAGE_BATCH_KEYS)))
+        }
+        for (let start = 0; start < deletes.length; start += STORAGE_BATCH_KEYS) {
+          txn.delete(deletes.slice(start, start + STORAGE_BATCH_KEYS))
+        }
+      })
+      return
+    }
+    // Storage takes a bounded number of keys per call, so a large sweep goes out in batches of at most 100.
+    // Every batch is issued before awaiting any of them: counter, index, claim delete and piece record together.
+    const pending: Promise<unknown>[] = []
     for (let start = 0; start < puts.length; start += STORAGE_BATCH_KEYS) {
-      await this.storage.put(Object.fromEntries(puts.slice(start, start + STORAGE_BATCH_KEYS)))
+      pending.push(this.storage.put(Object.fromEntries(puts.slice(start, start + STORAGE_BATCH_KEYS))))
     }
     for (let start = 0; start < deletes.length; start += STORAGE_BATCH_KEYS) {
-      await this.storage.delete(deletes.slice(start, start + STORAGE_BATCH_KEYS))
+      pending.push(this.storage.delete(deletes.slice(start, start + STORAGE_BATCH_KEYS)))
     }
+    await Promise.all(pending)
   }
 
   private async scheduleAlarmIfNone(atMs: number): Promise<void> {
@@ -202,7 +260,27 @@ export class UsageLedgerDO {
     if (current === null || current === undefined) await maybe.setAlarm(atMs)
   }
 
-  private async apply(op: AnyOp): Promise<LedgerResults[LedgerOp['op']] | DocLedgerResults[DocLedgerOp['op']]> {
+  /**
+   * One claim reads its counters and the outstanding index; the sweep may refund a call belonging to another
+   * account, so that account's counter is loaded too before anything is computed.
+   */
+  private async applyDictation(op: DictationLedgerOp): Promise<DictationClaimResult | number | boolean | null> {
+    const values = new Map(await this.storage.get(dictationLedgerKeys(op)))
+    // Keys the op did not name but needs: counters for another account's stale claim (today, and yesterday for a
+    // piece retry) and the claim records of any refund_pending marker for this account and day.
+    const extra = dictationExtraKeys(values, op)
+    if (extra.length > 0) {
+      const fetched = await this.storage.get(extra)
+      for (const [key, value] of fetched) values.set(key, value)
+    }
+    const { result, writes } = applyDictationLedgerOp(values, op)
+    await this.applyWrites(writes)
+    return result
+  }
+
+  private async apply(op: AnyOp): Promise<LedgerResults[LedgerOp['op']] | DocLedgerResults[DocLedgerOp['op']]
+    | DictationLedgerResults[DictationLedgerOp['op']]> {
+    if (isDictationOp(op)) return this.applyDictation(op)
     const doc = isDocOp(op)
     const values = await this.storage.get(doc ? docLedgerKeys(op) : ledgerKeys(op))
     const { result, writes } = doc ? applyDocLedgerOp(values, op) : applyLedgerOp(values, op)
@@ -264,5 +342,41 @@ export const createDocLedger: CreateDocLedger = (ns) => {
       post<null>({ op: 'settleDoc', reservation, actualMicroUsd, ...(failed === undefined ? {} : { failed }) }).then(() => undefined),
     releaseDoc: (reservation: DocReservation) =>
       post<null>({ op: 'releaseDoc', reservation }).then(() => undefined),
+  }
+}
+
+/** The dictation ledger over the same single instance and queue, on its own keys. The caller never sends a claimId. */
+export const createDictationLedger = (ns: DurableObjectNamespace): DictationLedgerWithSettle => {
+  async function post<R>(op: unknown): Promise<R> {
+    const res = await ns.get(ns.idFromName(LEDGER_OBJECT_NAME)).fetch(LEDGER_URL, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(op),
+    })
+    if (res.status === 400) throw new RangeError('usage ledger refused the request')
+    if (res.status !== 200) throw new Error('usage ledger failed with status ' + String(res.status))
+    const body = (await res.json()) as { result: R }
+    return body.result
+  }
+
+  return {
+    claimDictation: (account: string, day: string, seconds: number, limits: DictationLimits, pieceId?: string) =>
+      post<DictationClaimResult>({ op: 'claimDictation', account, day, seconds, limits,
+        ...(pieceId === undefined ? {} : { pieceId }) }),
+    dispatchDictation: (account: string, day: string, claimId: string, pieceId?: string) =>
+      post<boolean>({ op: 'dispatchDictation', account, day, claimId,
+        ...(pieceId === undefined ? {} : { pieceId }) }),
+    releaseDictation: (account: string, day: string, claimId: string, pieceId?: string) =>
+      post<null>({ op: 'releaseDictation', account, day, claimId,
+        ...(pieceId === undefined ? {} : { pieceId }) }).then(() => undefined),
+    settleDictation: (account: string, day: string, claimId: string, pieceId?: string, textLength?: number | null) =>
+      post<null>({ op: 'settleDictation', account, day, claimId,
+        ...(pieceId === undefined ? {} : { pieceId }),
+        ...(textLength === undefined ? {} : { textLength }) }).then(() => undefined),
+    dictationLeft: (account: string, day: string, limits: DictationLimits) =>
+      post<number>({ op: 'dictationLeft', account, day, limits }),
+    markDictationRefund: (account: string, day: string, claimId: string, pieceId?: string) =>
+      post<null>({ op: 'markDictationRefund', account, day, claimId,
+        ...(pieceId === undefined ? {} : { pieceId }) }).then(() => undefined),
   }
 }

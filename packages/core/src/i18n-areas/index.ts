@@ -31,6 +31,10 @@ import { draftSearchWords } from './draft_search'
 import { relayFaultWords } from './relay_faults'
 import { calendarWords } from './calendar'
 import { doctypeWords } from './doctypes'
+import { dictationWords } from './dictation'
+import { dictationBoxesWords } from './dictationBoxes'
+import { dictationMeterWords } from './dictationMeter'
+import { dictationWordsBoxWords } from './dictationWordsBox'
 
 export const AREA_WORDS: Readonly<Record<string, UiCatalogue>> = {
   parties: partiesWords,
@@ -64,4 +68,8 @@ export const AREA_WORDS: Readonly<Record<string, UiCatalogue>> = {
   relay_fault: relayFaultWords,
   calendar: calendarWords,
   doctype: doctypeWords,
+  dictation: dictationWords,
+  dictation_box: dictationBoxesWords,
+  dictation_meter: dictationMeterWords,
+  dictation_words_box: dictationWordsBoxWords,
 }

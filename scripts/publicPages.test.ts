@@ -24,6 +24,30 @@ describe('the public pages', () => {
     expect(at('about.html')).not.toMatch(/[\w.+-]+@[\w-]+\.[\w.]+/);
   });
 
+  it('the pages say how dictation works, without claiming the sound is kept', () => {
+    const plain = (name: string): string => at(name).replace(/<[^>]+>/g, '').replace(/\s+/g, ' ');
+    const privacy = plain('privacy.html');
+    for (const sentence of [
+      "what you speak is sent in short parts through Arzi's server to Cloudflare's speech service to be turned into text.",
+      'Arzi does not store the sound.',
+      'Names you speak are not masked in the sound.',
+      "Arzi's server counts the seconds used each day.",
+      'You check the text before you put it into the draft.',
+    ]) expect(privacy, `${sentence} is missing`).toContain(sentence);
+    const about = plain('about.html');
+    for (const phrase of [
+      "What the advocate speaks is sent in short parts through Arzi's server to Cloudflare's speech service.",
+      'Arzi does not store the sound',
+      'spoken names are not masked in the sound',
+      "Arzi's server counts the seconds used each day.",
+      'The advocate checks the text before it goes into the draft.',
+      'The button appears only when the office has switched dictation on.',
+    ]) expect(about, `${phrase} is missing`).toContain(phrase);
+    for (const name of ['about.html', 'privacy.html']) {
+      expect(at(name)).not.toMatch(/Arzi (stores|keeps|records) the sound/i);
+    }
+  });
+
   it('the pages link to each other and to the app, and load nothing from another host', () => {
     expect(at('about.html')).toContain('href="/privacy"');
     expect(at('privacy.html')).toContain('href="/about"');
