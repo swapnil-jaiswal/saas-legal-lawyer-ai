@@ -1,8 +1,9 @@
 // A note beside a party's name, changed on another device, reaches the draft that is open here. The sync code and the
 // autosave hook are the real ones: syncDrafts with the real mergeDrafts folds the other device's record into this
 // store, and the workspace or the hook must take it up without ever rewriting words being typed here.
-import { act, cleanup, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
+import { translate } from '@arzi/core/i18n';
 import { mergeDrafts } from '@arzi/core/drafts';
 import type { MatterBodyV1, Party } from '@arzi/core/matter';
 import { emptyMatter } from '@arzi/core/matterOps';
@@ -13,6 +14,13 @@ import { syncDrafts } from '../sync/sync';
 import { DEVICE, NOW, fakeStore, record } from './appFakes';
 import { MatterWorkspace } from './MatterWorkspace';
 import { useMatterAutosave } from './useMatterAutosave';
+
+// The party register sits in a fold that opens closed on a draft that holds a party (decision 14).
+const openParties = async (): Promise<void> => {
+  const title = translate('en', 'design_w.entry.parties_title');
+  const button = await screen.findByRole('button', { name: new RegExp(title) });
+  if (button.getAttribute('aria-expanded') !== 'true') fireEvent.click(button);
+};
 
 const OTHER: string = 'device-test-2';
 // One function each, made once: a new `now` on every render would build a new write callback and flush on every
@@ -82,6 +90,7 @@ describe('a note changed on another device reaches the open draft', () => {
     );
     const { rerender } = render(view(JSON.stringify({ [DEVICE]: 1 })));
     // The workspace reads the record from the store before it draws the register.
+    await openParties();
     const first = await screen.findAllByLabelText('Description');
     expect((first[0] as HTMLInputElement).value).toBe('a teacher');
 
