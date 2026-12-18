@@ -59,8 +59,8 @@ These rules come from timing one night of parallel work. Most of the time went i
    - leaving the page, closing a draft, opening another draft and unmounting a component;
    - refunds and double charges;
    - the laptop layout first, then the phone layout;
-   - the feature switched off in config, and every way the config can be missing or wrong.
-4. A piece that changes behaviour also updates the existing tests that cover that behaviour, in the same piece. It never weakens a check.
-5. Before merge, the lead runs the whole local suite once. Before that, each piece runs only its nearest tests and CI's split jobs run the rest.
-6. Reviews by ChatGPT Sol are batched by its five-hour usage window. DeepSeek and Claude Opus reviews are the gate for a merge. A Sol review that comes later is listed in `docs/UNREVIEWED_LOG.md` as pending, and its findings go into a follow-up pull request.
+   - the feature switched off in config and every way the config can be missing or wrong.
+4. A piece that changes behaviour also updates the existing tests of that behaviour in the same piece. The plan gives the piece those test files. If another piece owns them, the piece reports it to the lead. A changed test asserts the new behaviour exactly, with a comment naming the decision behind it. Deleting, skipping or loosening an assertion is weakening a test, and working rule 8 forbids it.
+5. As an exception to working rule 4, the lead runs `npm test` once just before merge, with limits on memory and time as in working rule 13. Until then, each piece runs only its nearest tests and CI's split jobs run the rest.
+6. The approvals of the first two reviewers are the gate for a merge. The third reviewer has a usage limit, so its reviews are grouped to fit that limit. A pull request that merges before the third review is listed in `docs/UNREVIEWED_LOG.md` under "Pending third review" until that review is done. That review happens before the next release and its findings go into a follow-up pull request.
 7. Pieces are sized at about 12 minutes of agent time. Do not make them longer to save time: most finish in 5 to 10 minutes, and longer pieces mean fewer running at once and bigger joins.
