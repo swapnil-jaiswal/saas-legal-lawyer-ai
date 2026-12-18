@@ -45,6 +45,10 @@ export const sectionsWords: UiCatalogue = {
   'sections.check_contradictions': { en: 'Check for contradictions', hi: 'अंतर्विरोध जाँचें' },
   'sections.contradictions_one': { en: '1 contradiction found', hi: '1 विरोधाभास मिला' },
   'sections.contradictions_many': { en: '{count} contradictions found', hi: '{count} विरोधाभास मिले' },
+  'sections.contradictions_not_covered': {
+    en: 'The check for contradictions covers the petition and the stay application only. Read this document yourself.',
+    hi: 'अंतर्विरोधों की जाँच केवल याचिका और स्थगन आवेदन पर होती है। इस दस्तावेज़ को स्वयं पढ़ें।',
+  },
   'sections.contradictions_open': { en: 'See them in Questions', hi: 'प्रश्न टैब में देखें' },
   'sections.no_sections': { en: 'No sections in this document', hi: 'इस दस्तावेज़ में कोई खंड नहीं है' },
 

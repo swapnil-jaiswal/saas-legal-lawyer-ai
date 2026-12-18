@@ -43,6 +43,12 @@ describe('SectionsScreen', () => {
     expect(onOpenQuestions).toHaveBeenCalledTimes(1);
   });
 
+  it('says the check does not cover a document type it cannot read', () => {
+    setup({ contradictionsFound: 0, contradictionsCovered: false } as Partial<ScreenProps>);
+    expect(screen.getByText(/covers the petition and the stay application only/)).toBeInTheDocument();
+    expect(screen.queryByText('No contradictions found')).not.toBeInTheDocument();
+  });
+
   it('says nothing about contradictions before the check is pressed', () => {
     setup();
     expect(screen.queryByText(/contradictions? found/i)).not.toBeInTheDocument();

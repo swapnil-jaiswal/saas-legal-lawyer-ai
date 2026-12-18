@@ -543,7 +543,7 @@ export const CitationCheckPanel = ({
         ) : (
           <p style={textStyle}>{t('citations.gate_blocked_note')}</p>
         )}
-        {gate.allowed ? <p style={textStyle}>{t('citations.gate_export_note')}</p> : null}
+        <p style={textStyle}>{t('citations.gate_export_note')}</p>
       </section>
     </div>
   );

@@ -31,8 +31,8 @@ export function AppLayout({ email, nav, current, onNavigate, onSignOut, banner, 
       const target = event.target;
       if (bar === null || !(target instanceof HTMLElement) || bar.contains(target)) return;
       if (getComputedStyle(bar).position !== 'sticky' || getComputedStyle(bar).bottom === 'auto') return;
-      // Only a field or button the reader works with: a touched list or text that is merely focusable must not jump.
-      if (!target.matches(':focus-visible')) return;
+      // Only a field or control the reader works with: a list or text that is merely focusable must not jump.
+      if (!target.matches('input, select, textarea, button, a[href], summary, [contenteditable="true"]')) return;
       const box = target.getBoundingClientRect();
       const barTop = bar.getBoundingClientRect().top;
       if (box.height > barTop - 16) return;

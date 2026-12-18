@@ -13,6 +13,14 @@
 #root {
   padding-left: env(safe-area-inset-left, 0px);
   padding-right: env(safe-area-inset-right, 0px);
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+/* Where the bar does not stick to the foot it holds no room for the home line, so the page keeps it. */
+@media (min-width: 640px), (max-width: 299.98px), (max-height: 479.98px) {
+  #root {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
 }
 
 .app-layout {

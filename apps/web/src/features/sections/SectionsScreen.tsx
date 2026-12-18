@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent } from 'react';
 import type { DocumentId, ModelSectionId, SectionSpec } from '@arzi/core/matter';
 import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
@@ -64,6 +64,8 @@ export interface SectionsScreenFactProps {
   onOpenEntry?(): void;
   /** How many contradictions stand in the draft now, once the advocate has pressed the check; null before that. */
   contradictionsFound?: number | null;
+  /** False when the check does not read this document type's sections. */
+  contradictionsCovered?: boolean;
   onOpenQuestions?(): void;
 }
 
@@ -93,6 +95,7 @@ export const SectionsScreen = ({
   hasConfirmedFact,
   onOpenEntry,
   contradictionsFound = null,
+  contradictionsCovered = true,
   onOpenQuestions,
   documents = V1_DOCUMENTS,
 }: SectionsScreenProps & SectionsScreenInstructionProps & SectionsScreenEditProps & SectionsScreenFactProps
@@ -104,6 +107,18 @@ export const SectionsScreen = ({
   // Catalogue order is the order on the page: filter, never sort.
   const shown = catalogue.filter((spec) => spec.document === document);
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  // The words of the last answer, set once after each press of the check.
+  const pressed = useRef(false);
+  const [presses, setPresses] = useState(0);
+  const [said, setSaid] = useState('');
+  useEffect(() => {
+    if (!pressed.current || contradictionsFound === null) return;
+    pressed.current = false;
+    setSaid(!contradictionsCovered ? t('sections.contradictions_not_covered')
+      : contradictionsFound === 0 ? t('interview.no_contradictions')
+        : contradictionsFound === 1 ? t('sections.contradictions_one')
+          : t('sections.contradictions_many', { count: contradictionsFound }));
+  }, [presses, contradictionsFound, contradictionsCovered, t]);
   // Stands in only when the workspace holds no instruction of its own for this render.
   const [held, setHeld] = useState<Readonly<Record<string, string>>>({});
   const instructionOf = (sectionId: string): string => instructions?.[sectionId as ModelSectionId] ?? held[sectionId] ?? '';
@@ -147,18 +162,22 @@ export const SectionsScreen = ({
       </div>
 
       <div style={toolbarStyle}>
-        <button type="button" style={actionStyle} onClick={onAnalyzeContradictions} disabled={busy !== null}>
+        <button type="button" style={actionStyle} onClick={() => { pressed.current = true; setPresses((n) => n + 1); onAnalyzeContradictions(); }}
+          disabled={busy !== null}>
           <Icon name="scale" size={18} />
           {t('sections.check_contradictions')}
         </button>
         {/* The answer stands beside the button that asked for it, with the way to the findings. */}
-        <p role="status" style={{ margin: 0, alignSelf: 'center', minWidth: 0, overflowWrap: 'anywhere' }}>
+        <p style={{ margin: 0, alignSelf: 'center', minWidth: 0, overflowWrap: 'anywhere' }}>
           {contradictionsFound === null ? null
+            : !contradictionsCovered ? t('sections.contradictions_not_covered')
             : contradictionsFound === 0 ? t('interview.no_contradictions')
               : contradictionsFound === 1 ? t('sections.contradictions_one')
                 : t('sections.contradictions_many', { count: contradictionsFound })}
         </p>
-        {contradictionsFound !== null && contradictionsFound > 0 && onOpenQuestions !== undefined ? (
+        {/* Said once per press, so a count that changes while the advocate edits is not read out again. */}
+        <p role="status" className="visually-hidden">{said}</p>
+        {contradictionsCovered && contradictionsFound !== null && contradictionsFound > 0 && onOpenQuestions !== undefined ? (
           <button type="button" onClick={onOpenQuestions}>{t('sections.contradictions_open')}</button>
         ) : null}
       </div>

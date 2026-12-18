@@ -156,9 +156,11 @@ const AnsweredItem = ({ question }: { question: Question }) => {
   );
 };
 
-export const QuestionsPanel = ({ questions, contradictions, limit, onAnswer, onDismiss, placeOf }: QuestionsPanelProps & {
+export const QuestionsPanel = ({ questions, contradictions, limit, onAnswer, onDismiss, placeOf, contradictionsCovered = true }: QuestionsPanelProps & {
   /** The section and paragraph a contradiction stands in, in words; absent shows the finding alone. */
   placeOf?(contradiction: Contradiction): string;
+  /** False when the check does not read this document type's sections. */
+  contradictionsCovered?: boolean;
 }) => {
   const t = useT();
   const [showAnswered, setShowAnswered] = useState(false);
@@ -222,7 +224,9 @@ export const QuestionsPanel = ({ questions, contradictions, limit, onAnswer, onD
         {t('interview.contradictions')}
       </h3>
       {contradictions.length === 0 ? (
-        <p className="muted" style={smallTextStyle}>{t('interview.no_contradictions')}</p>
+        <p className="muted" style={smallTextStyle}>
+          {t(contradictionsCovered ? 'interview.no_contradictions' : 'sections.contradictions_not_covered')}
+        </p>
       ) : (
         <ul aria-label={t('interview.contradictions')} style={listStyle}>
           {contradictions.map((contradiction) => (

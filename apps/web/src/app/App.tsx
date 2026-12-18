@@ -749,12 +749,22 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // A view the advocate chose is read from its first line, whatever the page before it was scrolled to. The focus stays
   // on the pressed button, which says which view is the current one. A list read again moves nothing.
   const [topSignal, setTopSignal] = useState(0);
+  const viewRef = useRef(view);
+  viewRef.current = view;
   useEffect(() => {
     if (topSignal === 0) return;
     try {
       window.scrollTo(0, 0);
     } catch {
       // A browser without scrolling keeps the page where it is.
+    }
+    // Credits is reached from the foot of the page, so reading starts at its heading, not at the link left behind.
+    if (viewRef.current === 'credits') {
+      const heading = document.getElementById('credits-heading');
+      if (heading !== null) {
+        heading.setAttribute('tabindex', '-1');
+        heading.focus({ preventScroll: true });
+      }
     }
   }, [topSignal]);
 
@@ -871,6 +881,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       if (!gone || !isOpen(store)) return;
       setView('drafts');
       setDraftInFront(false);
+      setTopSignal((count) => count + 1);
     });
   }, [account, drafts, isOpen]);
 
