@@ -478,10 +478,15 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
   // A document that is hidden or being left stops the recording at once; the preview stays.
   useEffect(() => {
     const handleVisibility = (): void => {
-      if (document.visibilityState === 'hidden' || document.hidden === true) coordinator.stopOwner()
+      if (document.visibilityState === 'hidden' || document.hidden === true) {
+        coordinator.stopOwner()
+        // With the bar on the one recorder lives in DictationBarProvider (DS H2).
+        barStopRef.current?.()
+      }
     }
     const handlePageHide = (): void => {
       coordinator.stopOwner()
+      barStopRef.current?.()
     }
     document.addEventListener('visibilitychange', handleVisibility)
     window.addEventListener('pagehide', handlePageHide)
@@ -502,13 +507,19 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
     [coordinator, barKey],
   )
   const handleBarLateText = useCallback(
-    (text: string): void => {
+    (text: string, account?: string): void => {
       // A reply that arrives after the bar's own hook let go is kept by account, draft and field, never shown
-      // for another account (the coordinator refuses a key from a previous account).
-      if (text.trim() !== '') coordinator.appendPending(barKey, text, '', null)
+      // for another account. When the hook names the account it recorded under, that account's key is used, so a
+      // late reply after a switch is refused by the coordinator instead of being kept under the new account (OP L3).
+      if (text.trim() === '') return
+      const key = account === undefined ? barKey : `${account}\u0000${draftKey}\u0000bar`
+      coordinator.appendPending(key, text, '', null)
     },
-    [coordinator, barKey],
+    [coordinator, barKey, draftKey],
   )
+  const handleBarPendingTaken = useCallback((): void => {
+    coordinator.removeKept(barKey)
+  }, [coordinator, barKey])
 
   const value = useMemo<BoxDictationContextValue>(
     () => ({
@@ -590,6 +601,8 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
           tab={tab}
           onShowTarget={onShowTarget}
           recoveredParts={recovered[barKey]}
+          pendingText={kept[barKey]?.text ?? ''}
+          onPendingTextTaken={handleBarPendingTaken}
           onRecoveredTaken={handleBarRecoveredTaken}
           onFailedKept={handleBarFailedKept}
           onLateText={handleBarLateText}
