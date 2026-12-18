@@ -551,7 +551,8 @@ export const DictateButton: FC<DictateButtonProps> = ({
   else if (startFailure === 'unsupported') errorText = t('dictation.error.unsupported')
   else if (dict.state === 'error' && dict.failedCount === 0) errorText = t('dictation.error.unavailable')
 
-  const minutesLeft = Math.max(0, Math.ceil(dict.secondsLeft / 60))
+  const secondsLeftToday = Math.max(0, Math.floor(dict.secondsLeft))
+  const minutesLeft = Math.floor(secondsLeftToday / 60)
   const showPreview =
     edited !== '' ||
     dict.failedCount > 0 ||
@@ -599,11 +600,13 @@ export const DictateButton: FC<DictateButtonProps> = ({
         ) : null}
       </div>
 
-      {recording ? (
-        <p className="dictate__minutes">
-          {t(minutesLeft === 1 ? 'dictation.minutes_left_one' : 'dictation.minutes_left', { minutes: minutesLeft })}
-        </p>
-      ) : null}
+      {/* The minutes left today stand under the button, before and while recording: whole minutes rounded down,
+          and plain words under a minute. */}
+      <p className="dictate__minutes">
+        {secondsLeftToday < 60
+          ? t('dictation.less_than_a_minute')
+          : t(minutesLeft === 1 ? 'dictation.minutes_left_one' : 'dictation.minutes_left', { minutes: minutesLeft })}
+      </p>
 
       {language === undefined ? (
         <fieldset className="dictate__langs">

@@ -1,7 +1,7 @@
-// The usage meter on the app's views shows the dictation minutes left today from /v1/me, and nothing while
-// dictation is off or the relay's answer carries no dictation block. The app also reads the balance off a
-// refused /v1/dictate answer, reads /v1/me again at the UTC day change and after the page was hidden for more
-// than five minutes, and clears personal dictation words on sign-out.
+// The home-page usage meter no longer shows the dictation minutes left today: they now stand beside the Dictate
+// button. The app still reads /v1/me's dictation block, reads the balance off a refused /v1/dictate answer, reads
+// /v1/me again at the UTC day change and after the page was hidden for more than five minutes, and clears personal
+// dictation words on sign-out.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { RelayClient } from '../contract';
@@ -67,11 +67,13 @@ afterEach(() => {
   setVisibility('visible');
 });
 
-describe('the dictation line in the app meter', () => {
-  it('shows the minutes left today from /v1/me while dictation is enabled', async () => {
+// Decision: the bare "30 minutes left today" line was confusing in the home-page meter, so the meter shows only its
+// drafts and summary reviews counts and the minutes left are said beside the Dictate button.
+describe('the app usage meter has no dictation line', () => {
+  it('keeps the minutes left today out of the meter while /v1/me says dictation is enabled', async () => {
     renderWithMe({ ...meOk, dictation: { enabled: true, secondsLeftToday: 300 } });
-    expect(await screen.findByText('5 minutes left today')).toBeInTheDocument();
-    expect(screen.getByText('5 minutes left today')).toHaveClass('figures');
+    expect(await screen.findByText(/2 of 10 drafts used/)).toBeInTheDocument();
+    expect(screen.queryByText(/left today/)).not.toBeInTheDocument();
   });
 
   it('shows no dictation line while /v1/me says dictation is off or carries no block', async () => {
@@ -182,7 +184,7 @@ describe('reading /v1/me again for the dictation seconds', () => {
 describe('personal dictation words and the signed-in account', () => {
   it('tracks the signed-in account and clears its words on sign-out', async () => {
     renderWithMe({ ...meOk, dictation: { enabled: true, secondsLeftToday: 300 } });
-    expect(await screen.findByText('5 minutes left today')).toBeInTheDocument();
+    expect(await screen.findByText(/2 of 10 drafts used/)).toBeInTheDocument();
     expect(personalWordsAccount()).toBe('sub-0001');
     saveStoredWords('District Court');
     expect(window.localStorage.getItem(dictationWordsStorageKey('sub-0001'))).toBe('District Court');
@@ -210,7 +212,7 @@ describe('personal dictation words and the signed-in account', () => {
         approval={approvals()}
       />,
     );
-    expect(await screen.findByText('5 minutes left today')).toBeInTheDocument();
+    expect(await screen.findByText(/2 of 10 drafts used/)).toBeInTheDocument();
     saveStoredWords('District Court');
     expect(window.localStorage.getItem(dictationWordsStorageKey('sub-0001'))).toBe('District Court');
 
@@ -226,7 +228,7 @@ describe('personal dictation words and the signed-in account', () => {
     act(() => {
       fake.emit(sessionA);
     });
-    expect(await screen.findByText('5 minutes left today')).toBeInTheDocument();
+    expect(await screen.findByText(/2 of 10 drafts used/)).toBeInTheDocument();
     expect(personalWordsAccount()).toBe('sub-0001');
     expect(loadStoredWords()).toBe('District Court');
 
