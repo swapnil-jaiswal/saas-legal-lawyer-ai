@@ -55,16 +55,21 @@ function setup(o: {
     if (o.claim instanceof Error) throw o.claim
     return o.claim ?? { ok: true, claimId: 'claim-1', secondsLeft: 77 }
   })
+  const dispatchDictation = vi.fn(async (
+    _account: string, _day: string, _claimId: string, _pieceId?: string,
+  ): Promise<void> => undefined)
   const releaseDictation = vi.fn(async (
-    _account: string, _day: string, _claimId: string,
+    _account: string, _day: string, _claimId: string, _pieceId?: string,
   ): Promise<void> => undefined)
   const settleDictation = vi.fn(async (
-    _account: string, _day: string, _claimId: string,
+    _account: string, _day: string, _claimId: string, _pieceId?: string, _textLength?: number | null,
   ): Promise<void> => undefined)
   const dictationLeft = vi.fn(async (
     _account: string, _day: string, _limits: DictationLimits,
   ): Promise<number> => 50)
-  const dictationLedger: DictationLedgerWithSettle = { claimDictation, releaseDictation, settleDictation, dictationLeft }
+  const dictationLedger: DictationLedgerWithSettle = {
+    claimDictation, dispatchDictation, releaseDictation, settleDictation, dictationLeft,
+  }
   const callSpeech = vi.fn(async (
     _ai: unknown, _request: SpeechRequest,
   ): Promise<SpeechOutcome> => {
@@ -84,7 +89,7 @@ function setup(o: {
     ai, config: CONFIG, limits: LIMITS, dictationLedger, callSpeech, promptFor,
     ...o.deps,
   }
-  return { deps, ai, authorize, claimDictation, releaseDictation, settleDictation, callSpeech, promptFor }
+  return { deps, ai, authorize, claimDictation, dispatchDictation, releaseDictation, settleDictation, callSpeech, promptFor }
 }
 
 const bodyOf = (patch: Record<string, unknown> = {}): string =>
@@ -106,7 +111,6 @@ async function run(s: ReturnType<typeof setup>, body?: string | undefined, o?: {
 }
 
 const nothingSpent = (s: ReturnType<typeof setup>) => {
-  expect(s.authorize).not.toHaveBeenCalled()
   expect(s.claimDictation).not.toHaveBeenCalled()
   expect(s.callSpeech).not.toHaveBeenCalled()
 }
@@ -365,7 +369,7 @@ describe('handleDictate: claim, call and answer', () => {
     })
     expect(r.json).toEqual({ text: 'made-up words', secondsLeftToday: 77 })
     expect(s.settleDictation).toHaveBeenCalledTimes(1)
-    expect(s.settleDictation).toHaveBeenCalledWith(ACCOUNT, DAY, 'claim-1')
+    expect(s.settleDictation).toHaveBeenCalledWith(ACCOUNT, DAY, 'claim-1', undefined, 'made-up words'.length)
     expect(s.releaseDictation).not.toHaveBeenCalled()
   })
 
@@ -387,7 +391,7 @@ describe('handleDictate: claim, call and answer', () => {
     const s = setup({ speech: { ok: false, reason: 'failed' } })
     await run(s)
     expect(s.settleDictation).toHaveBeenCalledTimes(1)
-    expect(s.settleDictation).toHaveBeenCalledWith(ACCOUNT, DAY, 'claim-1')
+    expect(s.settleDictation).toHaveBeenCalledWith(ACCOUNT, DAY, 'claim-1', undefined, null)
     expect(s.releaseDictation).not.toHaveBeenCalled()
   })
 
@@ -431,7 +435,7 @@ describe('handleDictate: claim, call and answer', () => {
     expect(r.json.error?.message).toBe('The dictation service could not answer this request.')
     expect(s.releaseDictation).not.toHaveBeenCalled()
     expect(s.settleDictation).toHaveBeenCalledTimes(1)
-    expect(s.settleDictation).toHaveBeenCalledWith(ACCOUNT, DAY, 'claim-1')
+    expect(s.settleDictation).toHaveBeenCalledWith(ACCOUNT, DAY, 'claim-1', undefined, null)
   })
 
   it('a used-up free allocation gives the claim back and answers 429 dictation_paused', async () => {
@@ -440,7 +444,7 @@ describe('handleDictate: claim, call and answer', () => {
     expect(r.status).toBe(429)
     expect(r.json.error?.code).toBe('dictation_paused')
     expect(r.json.error?.message).toBe("Today's dictation time is used up. It starts again tomorrow.")
-    expect(s.releaseDictation).toHaveBeenCalledWith(ACCOUNT, DAY, 'claim-1')
+    expect(s.releaseDictation).toHaveBeenCalledWith(ACCOUNT, DAY, 'claim-1', undefined)
     expect(s.settleDictation).not.toHaveBeenCalled()
   })
 
@@ -449,7 +453,7 @@ describe('handleDictate: claim, call and answer', () => {
     const r = await run(s)
     expect(r.status).toBe(502)
     expect(r.json.error?.code).toBe('upstream_error')
-    expect(s.releaseDictation).toHaveBeenCalledWith(ACCOUNT, DAY, 'claim-1')
+    expect(s.releaseDictation).toHaveBeenCalledWith(ACCOUNT, DAY, 'claim-1', undefined)
     expect(s.deps.waitUntil).toHaveBeenCalledTimes(1)
     expect(s.settleDictation).not.toHaveBeenCalled()
   })
@@ -461,7 +465,7 @@ describe('handleDictate: claim, call and answer', () => {
     expect(r.json.error?.code).toBe('upstream_error')
     expect(r.text).not.toContain(LEAK)
     expect(s.releaseDictation).not.toHaveBeenCalled()
-    expect(s.settleDictation).toHaveBeenCalledWith(ACCOUNT, DAY, 'claim-1')
+    expect(s.settleDictation).toHaveBeenCalledWith(ACCOUNT, DAY, 'claim-1', undefined, null)
   })
 
   it('an empty speech text is a good answer, not a failure', async () => {
@@ -478,5 +482,129 @@ describe('handleDictate: claim, call and answer', () => {
     const r = await run(s)
     expect(r.status).toBe(502)
     expect(r.json.error?.code).toBe('upstream_error')
+  })
+})
+
+describe('handleDictate: sign-in order, dispatch, settlement and piece ids', () => {
+  it('signs in and checks approval before reading a single body byte', async () => {
+    const refusal = new Response('{"error":{"code":"not_allowed","message":"no"}}', { status: 403 })
+    const s = setup({ auth: { ok: false, response: refusal } })
+    const request = new Request('https://relay.example/v1/dictate', {
+      method: 'POST',
+      headers: { authorization: 'Bearer test-token', 'content-type': 'application/json' },
+      body: '{"audio":"x"}',
+    })
+    const getReader = vi.spyOn(request.body as ReadableStream<Uint8Array>, 'getReader')
+    const res = await handleDictate(request, env, s.deps)
+    expect(res).toBe(refusal)
+    expect(s.authorize).toHaveBeenCalledTimes(1)
+    expect(getReader).not.toHaveBeenCalled()
+  })
+
+  it('does not reveal whether dictation is configured to a caller who is not signed in', async () => {
+    const refusal = new Response('{"error":{"code":"unauthenticated","message":"no"}}', { status: 401 })
+    const s = setup({ auth: { ok: false, response: refusal }, deps: { config: null } })
+    expect(await handleDictate(req(), env, s.deps)).toBe(refusal)
+    expect(s.claimDictation).not.toHaveBeenCalled()
+  })
+
+  it('marks the claim dispatched before the speech call and calls nothing when dispatch fails', async () => {
+    const s = setup()
+    s.dispatchDictation.mockRejectedValueOnce(new Error('down'))
+    const r = await run(s)
+    expect(r.status).toBe(503)
+    expect(r.json.error?.code).toBe('upstream_unavailable')
+    expect(s.callSpeech).not.toHaveBeenCalled()
+    expect(s.releaseDictation).toHaveBeenCalledWith(ACCOUNT, DAY, 'claim-1', undefined)
+  })
+
+  it('runs dispatch, speech and settle as one promise passed to waitUntil and awaited', async () => {
+    const s = setup()
+    let releaseSettle!: () => void
+    const settleGate = new Promise<void>((resolve) => { releaseSettle = resolve })
+    s.settleDictation.mockImplementationOnce(async () => { await settleGate })
+    let resolved = false
+    const pending = handleDictate(req(), env, s.deps).then((res) => {
+      resolved = true
+      return res
+    })
+    for (let i = 0; i < 100 && s.settleDictation.mock.calls.length === 0; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 2))
+    }
+    expect(s.settleDictation).toHaveBeenCalledTimes(1)
+    expect(s.deps.waitUntil).toHaveBeenCalledTimes(1)
+    const passed = (s.deps.waitUntil as unknown as { mock: { calls: unknown[][] } }).mock.calls[0]?.[0]
+    expect(passed).toBeInstanceOf(Promise)
+    expect(resolved).toBe(false)
+    releaseSettle()
+    const res = await pending
+    expect(res.status).toBe(200)
+  })
+
+  it('still answers the text when settlement rejects: the claim was dispatched and stays counted', async () => {
+    const s = setup()
+    s.settleDictation.mockRejectedValueOnce(new Error('down'))
+    const r = await run(s)
+    expect(r.status).toBe(200)
+    expect(r.json.text).toBe('made-up words')
+    expect(s.dispatchDictation).toHaveBeenCalledTimes(1)
+  })
+
+  it('accepts a piece id, passes it through and refuses a repeat as already charged without a call', async () => {
+    const ok = setup()
+    const okRes = await run(ok, bodyOf({ pieceId: 'piece_Abc-123' }))
+    expect(okRes.status).toBe(200)
+    expect(ok.claimDictation).toHaveBeenCalledWith(ACCOUNT, DAY, 2, LIMITS, 'piece_Abc-123')
+    expect(ok.dispatchDictation).toHaveBeenCalledWith(ACCOUNT, DAY, 'claim-1', 'piece_Abc-123')
+    expect(ok.settleDictation).toHaveBeenCalledWith(ACCOUNT, DAY, 'claim-1', 'piece_Abc-123', 'made-up words'.length)
+
+    const repeat = setup({
+      claim: { ok: false, secondsLeft: 40, refused: 'piece_charged', pieceState: 'settled' } as unknown as DictationClaim,
+    })
+    const r = await run(repeat, bodyOf({ pieceId: 'piece_Abc-123' }))
+    expect(r.status).toBe(409)
+    expect(r.json.error?.code).toBe('dictation_piece_charged')
+    expect(r.json.error?.message).toContain('charged')
+    expect(r.json.secondsLeftToday).toBe(40)
+    expect(repeat.callSpeech).not.toHaveBeenCalled()
+    expect(repeat.settleDictation).not.toHaveBeenCalled()
+  })
+
+  it.each(['', 'has space', 'a:b', 'x'.repeat(65), 7])('refuses a malformed piece id (%s)', async (pieceId) => {
+    const s = setup()
+    const r = await run(s, bodyOf({ pieceId }))
+    expect(r.status).toBe(400)
+    expect(r.json.error?.code).toBe('bad_request')
+    expect(s.claimDictation).not.toHaveBeenCalled()
+  })
+
+  it('a piece longer than what is left gets a distinct refusal with the seconds left', async () => {
+    const s = setup({ claim: { ok: false, secondsLeft: 4 } })
+    const r = await run(s)
+    expect(r.status).toBe(429)
+    expect(r.json.error?.code).toBe('dictation_too_long')
+    expect(r.json.error?.message).toBe('This piece is longer than the dictation time left today.')
+    expect(r.json.secondsLeftToday).toBe(4)
+    expect(s.callSpeech).not.toHaveBeenCalled()
+  })
+
+  it('a used-up day refusal reports zero seconds left and the paused code', async () => {
+    const s = setup({ claim: { ok: false, secondsLeft: 0 } })
+    const r = await run(s)
+    expect(r.status).toBe(429)
+    expect(r.json.error?.code).toBe('dictation_paused')
+    expect(r.json.secondsLeftToday).toBe(0)
+  })
+
+  it('refuses to proceed when the ledger cannot dispatch or settle', async () => {
+    const s = setup()
+    const partial = { ...s.deps.dictationLedger } as Record<string, unknown>
+    delete partial.dispatchDictation
+    const s2 = setup({ deps: { dictationLedger: partial as unknown as DictationLedgerWithSettle } })
+    const r = await run(s2)
+    expect(r.status).toBe(503)
+    expect(r.json.error?.code).toBe('upstream_unavailable')
+    expect(s2.claimDictation).not.toHaveBeenCalled()
+    expect(s2.callSpeech).not.toHaveBeenCalled()
   })
 })

@@ -30,7 +30,8 @@ import { createGrantCipher } from './grantCipher'
 import { createGrantStore } from './grantStore'
 import { READING_PATH } from '@arzi/core/apiReading'
 import { DICTATE_PATH } from '@arzi/core/apiDictation'
-import type { DictationLedger, DictationStatus } from '@arzi/core/apiDictation'
+import type { DictationStatus } from '@arzi/core/apiDictation'
+import type { DictationLedgerWithSettle } from './ledgerDictation'
 import { parseDictationConfig, parseDictationLimits } from '@arzi/core/dictationConfig'
 import { promptFor } from '@arzi/core/dictationWords'
 import { callSpeech } from './upstream/speech'
@@ -292,22 +293,24 @@ const dictationConfigOf = (raw: string | undefined) => {
 }
 
 /**
- * The dictation ledger methods may live on the router's ledger client or on a separate factory.
+ * The dictation ledger methods may live on the router's ledger client or on a separate factory. Settlement,
+ * dispatch and release are mandatory: a ledger without them cannot keep a completed call charged.
  */
-const asDictationLedger = (ledger: UsageLedger | null): DictationLedger | null => {
+const asDictationLedger = (ledger: UsageLedger | null): DictationLedgerWithSettle | null => {
   if (ledger === null) return null
-  const candidate = ledger as UsageLedger & Partial<DictationLedger>
-  if (typeof candidate.claimDictation !== 'function' || typeof candidate.releaseDictation !== 'function'
+  const candidate = ledger as UsageLedger & Partial<DictationLedgerWithSettle>
+  if (typeof candidate.claimDictation !== 'function' || typeof candidate.dispatchDictation !== 'function'
+    || typeof candidate.releaseDictation !== 'function' || typeof candidate.settleDictation !== 'function'
     || typeof candidate.dictationLeft !== 'function') return null
-  return candidate as DictationLedger
+  return candidate as DictationLedgerWithSettle
 }
 
-const dictationLedgerOf = (deps: RouterDeps, env: Env): DictationLedger | null => {
+const dictationLedgerOf = (deps: RouterDeps, env: Env): DictationLedgerWithSettle | null => {
   const fromLedger = asDictationLedger(deps.ledger)
   if (fromLedger !== null) return fromLedger
   if (env.USAGE_LEDGER === undefined) return null
   const factory = (ledgerDo as unknown as {
-    createDictationLedger?: (ns: DurableObjectNamespace) => DictationLedger
+    createDictationLedger?: (ns: DurableObjectNamespace) => DictationLedgerWithSettle
   }).createDictationLedger
   return typeof factory === 'function' ? factory(env.USAGE_LEDGER) : null
 }

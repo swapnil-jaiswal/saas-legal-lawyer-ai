@@ -16,12 +16,15 @@ import type {
 import type { MonthKey, Limits, UsageRecord } from '@arzi/core/types'
 import type { AccountId } from './signatures'
 import type { GrantOp } from './signaturesAuth'
-import type { DictationClaim, DictationLimits } from '@arzi/core/apiDictation'
+import type { DictationLimits } from '@arzi/core/apiDictation'
 import {
   applyDictationLedgerOp,
   DICTATION_KEY_PREFIX,
+  dictationDayOf,
   dictationLedgerKeys,
   staleDictationKeys,
+  sweepAccountKeys,
+  type DictationClaimResult,
   type DictationLedgerOp,
   type DictationLedgerResults,
   type DictationLedgerWithSettle,
@@ -48,7 +51,8 @@ export const LEDGER_OBJECT_NAME = 'usage-ledger'
 
 const LEDGER_URL = 'https://ledger.invalid/'
 const OP_NAMES = new Set(['getUsage', 'claim', 'claimIk', 'settle', 'release', 'totalSpend',
-  'claimDoc', 'settleDoc', 'releaseDoc', 'claimDictation', 'releaseDictation', 'settleDictation', 'dictationLeft'])
+  'claimDoc', 'settleDoc', 'releaseDoc', 'claimDictation', 'dispatchDictation', 'releaseDictation', 'settleDictation',
+  'dictationLeft'])
 
 /** The document ops run in the same object, the same queue and on the same spend record as every other op. */
 type AnyOp = LedgerOp | DocLedgerOp | DictationLedgerOp
@@ -56,7 +60,8 @@ const isDocOp = (op: AnyOp): op is DocLedgerOp =>
   op.op === 'claimDoc' || op.op === 'settleDoc' || op.op === 'releaseDoc'
 /** Dictation ops run in the same queue, but on their own keys only: no money key is ever read or written. */
 const isDictationOp = (op: AnyOp): op is DictationLedgerOp =>
-  op.op === 'claimDictation' || op.op === 'releaseDictation' || op.op === 'settleDictation' || op.op === 'dictationLeft'
+  op.op === 'claimDictation' || op.op === 'dispatchDictation' || op.op === 'releaseDictation'
+  || op.op === 'settleDictation' || op.op === 'dictationLeft'
 
 const json = (body: unknown, status: number): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
@@ -123,7 +128,8 @@ export class UsageLedgerDO {
     }
     // An old fake storage without listing or alarms cannot sweep; it is not an op and must not break one.
     if (typeof maybe.list !== 'function') return
-    // Only the two grant prefixes are ever read: a ledger key is never even listed.
+    // Only the grant, session and dictation prefixes are ever read: a money ledger key is never even listed.
+    const nowMs = Date.now()
     const values = new Map<string, unknown>()
     for (const prefix of [GRANT_KEY_PREFIX, SESSIONS_KEY_PREFIX]) {
       const found = await maybe.list({ prefix })
@@ -131,17 +137,26 @@ export class UsageLedgerDO {
         if (key.startsWith(prefix)) values.set(key, value)
       }
     }
-    const writes = sweepGrants(values, Date.now())
-    // Any grant or session key left after the sweep keeps the daily alarm going. It is set first, so a sweep that fails
-    // half way is taken up again the next day.
-    let left = false
-    for (const key of values.keys()) {
-      if (writes.get(key) !== null) {
-        left = true
-        break
+    const writes = sweepGrants(values, nowMs)
+    // Old dictation days are cleared here, not on someone's next claim, so the published retention does not depend
+    // on later use.
+    const dictation = await maybe.list({ prefix: DICTATION_KEY_PREFIX })
+    const dictationKeys: string[] = []
+    for (const key of dictation.keys()) if (key.startsWith(DICTATION_KEY_PREFIX)) dictationKeys.push(key)
+    const stale = new Set(staleDictationKeys(dictationKeys, dictationDayOf(nowMs)))
+    for (const key of stale) writes.set(key, null)
+    // Any grant, session or kept dictation key left after the sweep keeps the daily alarm going. It is set first, so
+    // a sweep that fails half way is taken up again the next day.
+    let left = dictationKeys.some((key) => !stale.has(key))
+    if (!left) {
+      for (const key of values.keys()) {
+        if (writes.get(key) !== null) {
+          left = true
+          break
+        }
       }
     }
-    if (left && typeof maybe.setAlarm === 'function') await maybe.setAlarm(Date.now() + ALARM_DELAY_MS)
+    if (left && typeof maybe.setAlarm === 'function') await maybe.setAlarm(nowMs + ALARM_DELAY_MS)
     await this.applyWrites(writes)
   }
 
@@ -222,41 +237,20 @@ export class UsageLedgerDO {
     if (current === null || current === undefined) await maybe.setAlarm(atMs)
   }
 
-  /** Keys of the dictation prefix only, for the stale-day clean-up after a claim is written. */
-  private async listDictationKeys(): Promise<string[]> {
-    const maybe = this.storage as unknown as {
-      list?: (options: { prefix: string }) => Promise<Map<string, unknown>>
-    }
-    if (typeof maybe.list !== 'function') return []
-    const found = await maybe.list({ prefix: DICTATION_KEY_PREFIX })
-    return [...found.keys()].filter((key) => key.startsWith(DICTATION_KEY_PREFIX))
-  }
-
-  /** Known limit: a claim and dictationLeft load every claim record of the day, and a successful claim lists every dictation key, in the shared Durable Object queue. */
-  /** Claims of one day only, so a stale live claim can be given back when the limits are judged. */
-  private async listDayClaims(day: string): Promise<Map<string, unknown>> {
-    const maybe = this.storage as unknown as {
-      list?: (options: { prefix: string }) => Promise<Map<string, unknown>>
-    }
-    const out = new Map<string, unknown>()
-    if (typeof maybe.list !== 'function') return out
-    const prefix = `${DICTATION_KEY_PREFIX}${day}:claim:`
-    const found = await maybe.list({ prefix })
-    for (const [key, value] of found) if (key.startsWith(prefix)) out.set(key, value)
-    return out
-  }
-
-  /** A claim writes both counters in one storage call; old day keys are removed after it. */
-  private async applyDictation(op: DictationLedgerOp): Promise<DictationClaim | number | null> {
+  /**
+   * One claim reads its counters and the outstanding index; the sweep may refund a call belonging to another
+   * account, so that account's counter is loaded too before anything is computed.
+   */
+  private async applyDictation(op: DictationLedgerOp): Promise<DictationClaimResult | number | null> {
     const values = new Map(await this.storage.get(dictationLedgerKeys(op)))
     if (op.op === 'claimDictation' || op.op === 'dictationLeft') {
-      const claims = await this.listDayClaims(op.day)
-      for (const [key, value] of claims) values.set(key, value)
+      const extra = sweepAccountKeys(values, op.day, op.nowMs)
+      if (extra.length > 0) {
+        const fetched = await this.storage.get(extra)
+        for (const [key, value] of fetched) values.set(key, value)
+      }
     }
     const { result, writes } = applyDictationLedgerOp(values, op)
-    if (op.op === 'claimDictation' && typeof result === 'object' && result !== null && result.ok) {
-      for (const key of staleDictationKeys(await this.listDictationKeys(), op.day)) writes.set(key, null)
-    }
     await this.applyWrites(writes)
     return result
   }
@@ -343,12 +337,19 @@ export const createDictationLedger = (ns: DurableObjectNamespace): DictationLedg
   }
 
   return {
-    claimDictation: (account: string, day: string, seconds: number, limits: DictationLimits) =>
-      post<DictationClaim>({ op: 'claimDictation', account, day, seconds, limits }),
-    releaseDictation: (account: string, day: string, claimId: string) =>
-      post<null>({ op: 'releaseDictation', account, day, claimId }).then(() => undefined),
-    settleDictation: (account: string, day: string, claimId: string) =>
-      post<null>({ op: 'settleDictation', account, day, claimId }).then(() => undefined),
+    claimDictation: (account: string, day: string, seconds: number, limits: DictationLimits, pieceId?: string) =>
+      post<DictationClaimResult>({ op: 'claimDictation', account, day, seconds, limits,
+        ...(pieceId === undefined ? {} : { pieceId }) }),
+    dispatchDictation: (account: string, day: string, claimId: string, pieceId?: string) =>
+      post<null>({ op: 'dispatchDictation', account, day, claimId,
+        ...(pieceId === undefined ? {} : { pieceId }) }).then(() => undefined),
+    releaseDictation: (account: string, day: string, claimId: string, pieceId?: string) =>
+      post<null>({ op: 'releaseDictation', account, day, claimId,
+        ...(pieceId === undefined ? {} : { pieceId }) }).then(() => undefined),
+    settleDictation: (account: string, day: string, claimId: string, pieceId?: string, textLength?: number | null) =>
+      post<null>({ op: 'settleDictation', account, day, claimId,
+        ...(pieceId === undefined ? {} : { pieceId }),
+        ...(textLength === undefined ? {} : { textLength }) }).then(() => undefined),
     dictationLeft: (account: string, day: string, limits: DictationLimits) =>
       post<number>({ op: 'dictationLeft', account, day, limits }),
   }

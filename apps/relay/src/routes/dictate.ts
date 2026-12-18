@@ -6,8 +6,9 @@
 import { ERROR_STATUS } from '@arzi/core/api'
 import type { ErrorCode } from '@arzi/core/api'
 import { DICTATION_LANGUAGES, DICTATION_MAX_MS, DICTATION_MIN_MS } from '@arzi/core/apiDictation'
-import type { DictationAnswer, DictationClaim, DictationLanguage, DictationLedger, DictationRequest } from '@arzi/core/apiDictation'
+import type { DictationAnswer, DictationLanguage, DictationRequest } from '@arzi/core/apiDictation'
 import type { DictationRouteDeps, HandleDictate, SpeechOutcome, SpeechRequest } from '../signatures'
+import type { DictationClaimResult, DictationLedgerWithSettle } from '../ledgerDictation'
 import { decodeBase64Audio, measureSoundMs } from '../dictationSound'
 
 /** Fixed texts only: no audio, text or provider answer ever reaches an answer. */
@@ -17,12 +18,16 @@ const MESSAGES = {
   payloadTooLarge: 'The request is too large.',
   notConfigured: 'This feature is not configured.',
   paused: "Today's dictation time is used up. It starts again tomorrow.",
+  tooLong: 'This piece is longer than the dictation time left today.',
+  pieceCharged: 'This piece was already charged. Its text was not kept, so dictate it again as a new piece.',
   upstreamUnavailable: 'A service the relay needs could not be reached.',
   upstreamError: 'The dictation service could not answer this request.',
 } as const satisfies Record<string, string>
 
 const BODY_OVERHEAD_BYTES = 1024
 const FIELDS = ['audio', 'durationMs', 'language', 'mime'] as const
+/** Optional client-made, random, per-piece id: a repeat of the same account and piece is never charged twice. */
+const PIECE_ID = /^[A-Za-z0-9_-]{1,64}$/
 /** A body larger than 60 seconds at the recorder's 32 kbit per second (4,000 bytes a second) is refused as too large. */
 const MAX_SOUND_SECONDS = 60
 const MAX_AUDIO_BYTES = MAX_SOUND_SECONDS * 4_000
@@ -91,13 +96,15 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 const isLanguage = (value: unknown): value is DictationLanguage =>
   typeof value === 'string' && (DICTATION_LANGUAGES as readonly string[]).includes(value)
 
+type ParsedDictation = DictationRequest & { pieceId?: string }
 type Shape =
-  | { ok: true; value: DictationRequest }
+  | { ok: true; value: ParsedDictation }
   | { ok: false; tooLarge: boolean }
 
 /**
- * Exactly four fields, all valid, and the stated size inside its limits. Audio over the configured base64 cap is
- * a payload that is too large. Nothing here decodes or measures the sound: sign-in and approval come first.
+ * The four required fields, all valid, plus the optional piece id, and the stated size inside its limits. Audio
+ * over the configured base64 cap is a payload that is too large. Nothing here decodes or measures the sound:
+ * sign-in and approval come first.
  */
 const parseRequest = (
   value: unknown,
@@ -106,10 +113,10 @@ const parseRequest = (
 ): Shape => {
   if (!isObject(value)) return { ok: false, tooLarge: false }
   const keys = Object.keys(value)
-  if (keys.length !== FIELDS.length || !FIELDS.every((field) => keys.includes(field))) {
-    return { ok: false, tooLarge: false }
-  }
-  const { audio, mime, language, durationMs } = value
+  if (!FIELDS.every((field) => keys.includes(field))) return { ok: false, tooLarge: false }
+  const allowedKeys: readonly string[] = [...FIELDS, 'pieceId']
+  if (!keys.every((field) => allowedKeys.includes(field))) return { ok: false, tooLarge: false }
+  const { audio, mime, language, durationMs, pieceId } = value
   if (typeof audio !== 'string' || audio.length === 0) return { ok: false, tooLarge: false }
   if (audio.length > maxAudioBase64Chars) return { ok: false, tooLarge: true }
   if (base64Bytes(audio) > MAX_AUDIO_BYTES) return { ok: false, tooLarge: true }
@@ -121,7 +128,20 @@ const parseRequest = (
     || durationMs < DICTATION_MIN_MS || durationMs > DICTATION_MAX_MS) {
     return { ok: false, tooLarge: false }
   }
-  return { ok: true, value: { audio, mime, language, durationMs } }
+  if (pieceId !== undefined && (typeof pieceId !== 'string' || !PIECE_ID.test(pieceId))) {
+    return { ok: false, tooLarge: false }
+  }
+  return { ok: true, value: { audio, mime, language, durationMs, ...(pieceId === undefined ? {} : { pieceId }) } }
+}
+
+/** A dictation ledger that can dispatch, settle and release: settlement is mandatory, never optional. */
+const fullDictationLedger = (candidate: unknown): DictationLedgerWithSettle | null => {
+  if (candidate === null || typeof candidate !== 'object') return null
+  const ledger = candidate as Partial<DictationLedgerWithSettle>
+  if (typeof ledger.claimDictation !== 'function' || typeof ledger.dispatchDictation !== 'function'
+    || typeof ledger.releaseDictation !== 'function' || typeof ledger.settleDictation !== 'function'
+    || typeof ledger.dictationLeft !== 'function') return null
+  return ledger as DictationLedgerWithSettle
 }
 
 /**
@@ -133,10 +153,18 @@ const parseRequest = (
 export const handleDictate: HandleDictate = async (req, env, deps) => {
   if (req.method !== 'POST') return fail(deps, 'method_not_allowed', MESSAGES.methodNotAllowed)
 
+  // Sign-in and approval come before the body, config or anything else: nothing about the service is revealed to
+  // a caller who is not signed in and approved, and no bytes are read for one.
+  const auth = await deps.authorize(req, env, deps)
+  if (!auth.ok) return auth.response
+
   const { ai, config, limits } = deps
   if (ai === null || config === null || !config.enabled || limits === null) {
     return fail(deps, 'not_configured', MESSAGES.notConfigured)
   }
+
+  const ledger = fullDictationLedger(deps.dictationLedger)
+  if (ledger === null) return fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
 
   const maxBodyBytes = Math.min(config.maxAudioBase64Chars, MAX_AUDIO_BASE64_CHARS) + BODY_OVERHEAD_BYTES
   const declared = req.headers.get('content-length')
@@ -172,12 +200,7 @@ export const handleDictate: HandleDictate = async (req, env, deps) => {
       : fail(deps, 'bad_request', MESSAGES.badRequest)
   }
   const request = parsed.value
-
-  const auth = await deps.authorize(req, env, deps)
-  if (!auth.ok) return auth.response
-
-  const ledger = deps.dictationLedger
-  if (ledger === null) return fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
+  const pieceId = request.pieceId
 
   // Only signed-in, approved sound is decoded and measured; the bytes themselves state the length too.
   const bytes = decodeBase64Audio(request.audio)
@@ -188,13 +211,33 @@ export const handleDictate: HandleDictate = async (req, env, deps) => {
   const statedSeconds = Math.ceil(Math.min(request.durationMs, config.maxChunkMs) / 1000)
   const measuredSeconds = Math.ceil(measuredMs / 1000)
   const seconds = Math.max(statedSeconds, measuredSeconds)
-  let claim: DictationClaim
+  let claim: DictationClaimResult
   try {
-    claim = await ledger.claimDictation(auth.account, day, seconds, limits)
+    claim = pieceId === undefined
+      ? await ledger.claimDictation(auth.account, day, seconds, limits)
+      : await ledger.claimDictation(auth.account, day, seconds, limits, pieceId)
   } catch {
     return fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
   }
-  if (!claim.ok) return fail(deps, 'dictation_paused', MESSAGES.paused)
+  if (!claim.ok) {
+    // Every refusal carries the seconds left today, so a refused piece never reads as a used-up day.
+    if (claim.refused === 'piece_charged') {
+      return deps.respond(409, {
+        error: { code: 'dictation_piece_charged', message: MESSAGES.pieceCharged, retryable: false },
+        secondsLeftToday: claim.secondsLeft,
+      })
+    }
+    if (claim.secondsLeft > 0) {
+      return deps.respond(429, {
+        error: { code: 'dictation_too_long', message: MESSAGES.tooLong, retryable: false },
+        secondsLeftToday: claim.secondsLeft,
+      })
+    }
+    return deps.respond(429, {
+      error: { code: 'dictation_paused', message: MESSAGES.paused, retryable: false },
+      secondsLeftToday: 0,
+    })
+  }
 
   const speechRequest: SpeechRequest = {
     model: config.model,
@@ -203,47 +246,52 @@ export const handleDictate: HandleDictate = async (req, env, deps) => {
     initialPrompt: deps.promptFor(request.language),
     timeoutMs: config.timeoutMs,
   }
-  let outcome: SpeechOutcome
-  try {
-    outcome = await deps.callSpeech(ai, speechRequest)
-  } catch {
-    // A throwing wrapper may have reached the service, so the claim is kept like any other failed call.
-    outcome = { ok: false, reason: 'failed' }
-  }
+  const claimId = claim.claimId
 
-  const settling = ledger as DictationLedger & { settleDictation?: (account: string, day: string, claimId: string) => Promise<void> }
-  const settleClaim = async (): Promise<void> => {
-    if (typeof settling.settleDictation !== 'function') return
+  // The dispatch mark, the speech call and its mandatory settle or release are one promise: it is passed to
+  // waitUntil so a client disconnect cannot cancel the settlement, and awaited before the answer goes out.
+  const work = (async (): Promise<{ kind: 'done'; outcome: SpeechOutcome } | { kind: 'dispatch_failed' }> => {
     try {
-      await settling.settleDictation(auth.account, day, claim.claimId)
+      await ledger.dispatchDictation(auth.account, day, claimId, pieceId)
     } catch {
-      // The answer goes out either way; an unsettled claim is counted back after its grace time.
+      // Nothing was called: the claim is still marked never dispatched, so the sweep may return it.
+      try {
+        await ledger.releaseDictation(auth.account, day, claimId, pieceId)
+      } catch {
+        /* The sweep gives an undispatched claim back after its grace time. */
+      }
+      return { kind: 'dispatch_failed' }
     }
-  }
+    let outcome: SpeechOutcome
+    try {
+      outcome = await deps.callSpeech(ai, speechRequest)
+    } catch {
+      // A throwing wrapper may have reached the service, so the claim is kept like any other failed call.
+      outcome = { ok: false, reason: 'failed' }
+    }
+    const giveBack = !outcome.ok && (outcome.reason === 'allocation_used_up' || outcome.reason === 'not_started')
+    try {
+      if (giveBack) {
+        await ledger.releaseDictation(auth.account, day, claimId, pieceId)
+      } else {
+        await ledger.settleDictation(auth.account, day, claimId, pieceId, outcome.ok ? outcome.text.length : null)
+      }
+    } catch {
+      // The claim was marked dispatched before the call, so the sweep never refunds it even if this fails.
+    }
+    return { kind: 'done', outcome }
+  })()
+  deps.waitUntil(work)
+  const done = await work
+  if (done.kind === 'dispatch_failed') return fail(deps, 'upstream_unavailable', MESSAGES.upstreamUnavailable)
+  const outcome = done.outcome
 
   if (!outcome.ok) {
-    // Only a call never made or refused before working gives the claim back.
-    if (outcome.reason === 'allocation_used_up' || outcome.reason === 'not_started') {
-      const released = (async () => {
-        try {
-          await ledger.releaseDictation(auth.account, day, claim.claimId)
-        } catch {
-          /* The refusal goes out either way; the claim stays counted rather than hiding the failure. */
-        }
-      })()
-      deps.waitUntil(released)
-      await released
-    } else {
-      // The sound may have reached the speech service: keep the seconds counted by settling the claim.
-      await settleClaim()
-    }
     return outcome.reason === 'allocation_used_up'
       ? fail(deps, 'dictation_paused', MESSAGES.paused)
       : fail(deps, 'upstream_error', MESSAGES.upstreamError)
   }
 
-  // A good answer settles the claim: it stays used even after the grace time of an unsettled claim.
-  await settleClaim()
   const answer: DictationAnswer = { text: outcome.text, secondsLeftToday: claim.secondsLeft }
   return deps.respond(200, answer)
 }
