@@ -246,7 +246,7 @@ const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; onRe
           <Icon name={statusIcon} size={18} />
         </span>
         <span style={nameStyle}>{t(checkName(item.id))}</span>
-        <span style={{ ...statusStyle, color: statusColour }}>{t(STATUS_KEY[item.status])}</span>
+        <span className="export-check-status" style={{ ...statusStyle, color: statusColour }}>{t(STATUS_KEY[item.status])}</span>
       </div>
       <div style={bodyStyle}>
         {sentence === '' ? null : <p style={lineStyle}>{sentence}</p>}

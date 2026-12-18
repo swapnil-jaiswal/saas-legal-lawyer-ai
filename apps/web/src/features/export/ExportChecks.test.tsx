@@ -76,11 +76,11 @@ describe('the checks of an export', () => {
     expect(within(warning).getByText(nameOf('refs_missing'))).toBeInTheDocument()
     expect(within(warning).getByText(gateText('refs_missing'))).toBeInTheDocument()
     expect(within(warning).getByText('Grounds: 2 references')).toBeInTheDocument()
-    expect(within(warning).getByText('Warning')).toBeInTheDocument()
+    expect(within(warning).getByText('Warning')).toHaveClass('export-check-status')
     const blocked = rowOf('citations')
     expect(within(blocked).getByText(nameOf('citations'))).toBeInTheDocument()
     expect(within(blocked).getByText('List of dates, row 3')).toBeInTheDocument()
-    expect(within(blocked).getByText('Blocked')).toBeInTheDocument()
+    expect(within(blocked).getByText('Blocked')).toHaveClass('export-check-status')
     // Every id the gate can report is named in plain words, never by the key it is filed under.
     await userEvent.click(screen.getByRole('button', { name: '14 checks passed' }))
     for (const id of ALL_IDS) {

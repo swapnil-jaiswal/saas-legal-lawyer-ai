@@ -7,6 +7,7 @@ import { DETAIL_LABELS } from '@arzi/core/printedTexts';
 import { DEFAULT_TEMPLATE } from '@arzi/core/template';
 import { DEVICE, NOW, fakeStore, record } from './appFakes';
 import { MatterWorkspace } from './MatterWorkspace';
+import { forgetWaitingImport } from './useImport';
 import type { HindiSoundTyping } from './useHindiSound';
 
 const parties: Party[] = [
@@ -83,6 +84,8 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  // A waiting import is kept by draft id outside the component: the test draft id is reused, so it is cleared here.
+  forgetWaitingImport('d1');
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
