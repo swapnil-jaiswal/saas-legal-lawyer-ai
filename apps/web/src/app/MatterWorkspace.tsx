@@ -106,7 +106,7 @@ import type { DownloadNote } from '@arzi/core/notesBeforeDownload';
 import { AnnexureCheckPanel } from '../features/export/AnnexureCheckPanel';
 import { ImportPanel } from '../features/matter/ImportPanel';
 import { CaseDiaryPanel } from '../features/diary/CaseDiaryPanel';
-import { BoxDictationProvider } from '../features/dictation/BoxDictation';
+import { BoxDictationProvider, DictationLanguageSelect } from '../features/dictation/BoxDictation';
 import { CalendarFilePanel } from '../features/calendar/CalendarFilePanel';
 import type { CalendarPanelCase } from '../features/calendar/CalendarFilePanel';
 import {
@@ -1458,8 +1458,9 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   return (
     <BoxDictationProvider
       status={p.dictation}
+      draftKey={draftId}
       language={matter.draftLanguage === 'hi' ? 'hi' : 'en'}
-      getIdToken={getIdToken}
+      getIdToken={() => binding.token()}
       relayBaseUrl={relayBaseUrl}
       accountKey={accountKey}
       fetchImpl={guardedFetch}
@@ -1472,6 +1473,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
         <span role="status" style={{ visibility: autosave.saving ? 'visible' : 'hidden' }}>{t('workspace.saving')}</span>
         {/* A definition nobody has confirmed says so, on every screen of its draft. */}
         {definition.confirmed ? null : <p role="status" style={{ margin: 0 }}>{t('doctype.unconfirmed')}</p>}
+        <DictationLanguageSelect />
       </div>
 
       {closeUnsaved ? (

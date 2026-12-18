@@ -1,34 +1,141 @@
 // Dictation under any text box: one provider for the open draft and one row of Dictate under each box that takes it.
 //
 // Decisions taken here, and why.
-// 1. No provider, or dictation off, draws nothing at all: no wrapper, no space, no margin.
-// 2. The cursor or selection the box held when Dictate was pressed is kept, and follows later typing in the box.
-// 3. Insert goes through the box's own change handler once, with one space where words would touch, and the focus
-//    returns to the box with the cursor after the inserted text.
-// 4. If the box has closed meanwhile, Insert is held back so the preview stays and nothing is lost.
-// 5. Only one box records at a time: a press in a second box does nothing and says so in plain words.
-import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react'
+// 1. No provider, or dictation off with nothing kept, draws nothing at all: no wrapper, no space, no margin.
+// 2. The provider holds the one recording owner: taken in canStart before the microphone is asked for and released
+//    on onRecordingChange(false). The owner can always stop, whatever its box's disabled state.
+// 3. The cursor or selection the box held when Dictate was pressed is kept, and follows later typing in the box.
+//    It is captured only when recording starts, never when Stop is pressed.
+// 4. Insert goes through the box's own change handler once, with one space where words would touch, and the focus
+//    returns to the box with the cursor after the inserted text. With maxLength, an insert that would exceed it
+//    is refused: both texts stay and the message says how many characters to remove.
+// 5. If the box has closed meanwhile, Insert is held back so the preview stays and nothing is lost.
+// 6. One language, one notice state and one allowance live in the provider; pending previews of a box that goes
+//    away (or of dictation switched off) are kept there, keyed by account, draft and box label, and shown again
+//    when the box returns or in a small card at the top of the workspace.
+// 7. When the owner's row leaves the screen (IntersectionObserver, visibilitychange, pagehide) the provider sends
+//    its stopSignal and the preview is kept.
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import type { FC, MouseEvent, ReactNode, RefObject } from 'react'
+import { DICTATION_LANGUAGES } from '@arzi/core/apiDictation'
 import type { DictationLanguage, DictationStatus } from '@arzi/core/apiDictation'
-import { useT } from '../../i18n/language'
+import type { UiLang } from '@arzi/core/signaturesNext'
+import { safeStorage } from '../../auth/safeStorage'
+import { useT, useUiLang } from '../../i18n/language'
 import { DictateButton } from './DictateButton'
 import './boxDictation.css'
+
+/** Kept in step with DictateButton's own keys: one notice state and one language for the whole workspace. */
+export const BOX_NOTICE_KEY = 'arzi.dictation.notice'
+export const BOX_LANGUAGE_KEY = 'arzi.dictation.language'
+
+export interface KeptText {
+  text: string
+  label: string
+  cursor: { start: number; end: number } | null
+}
+
+interface BoxWords {
+  languageLabel: string
+  languages: Record<DictationLanguage, string>
+  keptTitle: string
+  keptLabel: string
+  copy: string
+  copied: string
+  tooLong(n: number): string
+}
+
+const BOX_WORDS: Record<UiLang, BoxWords> = {
+  en: {
+    languageLabel: 'Dictation language',
+    languages: { en: 'English', hi: 'Hindi', mix: 'Mixed' },
+    keptTitle: 'Dictated text not yet inserted',
+    keptLabel: 'Dictated text',
+    copy: 'Copy',
+    copied: 'Copied',
+    tooLong: (n) =>
+      `This text is ${n} ${n === 1 ? 'character' : 'characters'} too long for this box. Remove ${n} ${
+        n === 1 ? 'character' : 'characters'
+      } to insert it.`,
+  },
+  hi: {
+    languageLabel: 'बोलकर लिखने की भाषा',
+    languages: { en: 'अंग्रेज़ी', hi: 'हिंदी', mix: 'मिली-जुली' },
+    keptTitle: 'बोलकर लिखा पाठ अभी जोड़ा नहीं गया',
+    keptLabel: 'बोलकर लिखा पाठ',
+    copy: 'कॉपी करें',
+    copied: 'कॉपी हो गया',
+    tooLong: (n) => `यह पाठ इस बॉक्स के लिए ${n} अक्षर लंबा है। जोड़ने के लिए ${n} अक्षर हटाएँ।`,
+  },
+}
+
+const wordsFor = (lang: UiLang): BoxWords => BOX_WORDS[lang] ?? BOX_WORDS.en
+
+const isDictationLanguage = (value: unknown): value is DictationLanguage =>
+  typeof value === 'string' && (DICTATION_LANGUAGES as readonly string[]).includes(value)
+
+const readLocal = (key: string): string | null => {
+  try {
+    return safeStorage('local').getItem(key)
+  } catch {
+    return null
+  }
+}
+
+const writeLocal = (key: string, value: string): void => {
+  try {
+    safeStorage('local').setItem(key, value)
+  } catch {
+    // A browser that refuses site data keeps the state for this visit only.
+  }
+}
 
 export interface BoxDictationContextValue {
   status: DictationStatus
   language: DictationLanguage
+  setLanguage(language: DictationLanguage): void
+  noticeAccepted: boolean
+  acceptNotice(): void
+  secondsLeft: number
+  reportSecondsLeft(seconds: number): void
+  recording: boolean
+  /** Per-box stop request counters; each new value stops that box's recording at once. */
+  stopSignals: Readonly<Record<string, number>>
+  kept: Readonly<Record<string, KeptText>>
   getIdToken(): string | null
   relayBaseUrl: string
   accountKey: string
+  draftKey: string
   fetchImpl?: typeof fetch
 }
 
 interface Coordinator {
-  rows: Map<string, HTMLDivElement>
-  hasActiveOther(id: string): boolean
-  /** The box whose Dictate button was last pressed to start; one recording at a time. */
-  press(id: string): void
-  clear(id: string): void
+  owner(): string | null
+  /** Takes the one recording slot before the microphone is asked for. False: another box holds it. */
+  canStart(id: string): boolean
+  /** Called by the button: true from asking for the microphone until fully stopped. */
+  recordingChanged(id: string, recording: boolean): void
+  /** Bumps the stopSignal of the box that holds the recording slot. */
+  stopOwner(): void
+  setLiveText(key: string, text: string): void
+  clearLiveText(key: string): void
+  liveText(key: string): string
+  clearAllLiveText(): void
+  keepPending(key: string, text: string, label: string, cursor: { start: number; end: number } | null): void
+  updateKept(key: string, text: string): void
+  removeKept(key: string): void
+  claim(key: string): void
+  unclaim(key: string): void
 }
 
 const Ctx = createContext<{ value: BoxDictationContextValue; coordinator: Coordinator } | null>(null)
@@ -38,7 +145,10 @@ export interface BoxDictationProviderProps {
   status?: DictationStatus
   /** A second name for the same block, for callers that name the field as the answer does. */
   dictation?: DictationStatus
+  /** The language of the draft: the starting language when this device remembers no choice. */
   language?: DictationLanguage
+  /** The open draft, so kept previews stay with it. */
+  draftKey?: string
   getIdToken(): string | null
   relayBaseUrl: string
   accountKey?: string
@@ -50,65 +160,293 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
   status,
   dictation,
   language = 'en',
+  draftKey = '',
   getIdToken,
   relayBaseUrl,
   accountKey = '',
   fetchImpl,
   children,
 }) => {
+  const block = status ?? dictation
+  const enabled = block?.enabled === true
+  const statusSeconds = enabled ? Math.max(0, Math.floor(block?.secondsLeftToday ?? 0)) : 0
+
+  const [languageChoice, setLanguageChoice] = useState<DictationLanguage>(() => {
+    const remembered = readLocal(BOX_LANGUAGE_KEY)
+    return isDictationLanguage(remembered) ? remembered : language
+  })
+  const [noticeAccepted, setNoticeAccepted] = useState<boolean>(() => readLocal(BOX_NOTICE_KEY) === 'seen')
+  const [secondsLeft, setSecondsLeft] = useState<number>(statusSeconds)
+  const [ownerId, setOwnerId] = useState<string | null>(null)
+  const [stopSignals, setStopSignals] = useState<Readonly<Record<string, number>>>({})
+  const [kept, setKept] = useState<Record<string, KeptText>>({})
+  const [claimed, setClaimed] = useState<ReadonlySet<string>>(() => new Set())
+
+  const ownerRef = useRef<string | null>(null)
+  const liveTextRef = useRef<Map<string, string>>(new Map())
+  const claimedRef = useRef<Set<string>>(new Set())
+  const accountRef = useRef(accountKey)
+
+  // /v1/me is the authority for the allowance when it changes; every relay answer updates the same one.
+  useEffect(() => {
+    setSecondsLeft(statusSeconds)
+  }, [statusSeconds])
+
+  const setLanguage = useCallback((next: DictationLanguage): void => {
+    if (!isDictationLanguage(next)) return
+    setLanguageChoice(next)
+    writeLocal(BOX_LANGUAGE_KEY, next)
+  }, [])
+
+  const acceptNotice = useCallback((): void => {
+    writeLocal(BOX_NOTICE_KEY, 'seen')
+    setNoticeAccepted(true)
+  }, [])
+
+  const reportSecondsLeft = useCallback((seconds: number): void => {
+    if (!Number.isFinite(seconds)) return
+    const value = Math.max(0, Math.floor(seconds))
+    setSecondsLeft((current) => (current === value ? current : value))
+  }, [])
+
   const coordinatorRef = useRef<Coordinator | null>(null)
   if (coordinatorRef.current === null) {
-    const rows = new Map<string, HTMLDivElement>()
-    let activeId: string | null = null
-    coordinatorRef.current = {
-      rows,
-      hasActiveOther: (id) => {
-        for (const [key, row] of rows) {
-          if (key === id) continue
-          // The coordinator's activeId is the one that holds while recording, whatever the
-          // button says. A pressed button (aria-pressed) is the button's own semantic state
-          // and covers a box that started before the coordinator knew it; no wording is read.
-          if (key === activeId) return true
-          if (row.querySelector('button[aria-pressed="true"]') !== null) return true
+    const coordinator: Coordinator = {
+      owner: () => ownerRef.current,
+      canStart: (id) => {
+        if (ownerRef.current !== null && ownerRef.current !== id) return false
+        ownerRef.current = id
+        setOwnerId(id)
+        return true
+      },
+      recordingChanged: (id, recording) => {
+        if (recording) {
+          if (ownerRef.current === null || ownerRef.current === id) {
+            ownerRef.current = id
+            setOwnerId(id)
+          }
+          return
         }
-        return false
+        if (ownerRef.current === id) {
+          ownerRef.current = null
+          setOwnerId(null)
+        }
       },
-      press: (id) => {
-        activeId = activeId === id ? null : id
+      stopOwner: () => {
+        const owner = ownerRef.current
+        if (owner === null) return
+        setStopSignals((previous) => ({ ...previous, [owner]: (previous[owner] ?? 0) + 1 }))
       },
-      clear: (id) => {
-        if (activeId === id) activeId = null
+      setLiveText: (key, text) => {
+        if (text.trim() === '') liveTextRef.current.delete(key)
+        else liveTextRef.current.set(key, text)
+      },
+      clearLiveText: (key) => {
+        liveTextRef.current.delete(key)
+      },
+      liveText: (key) => liveTextRef.current.get(key) ?? '',
+      clearAllLiveText: () => {
+        liveTextRef.current.clear()
+      },
+      keepPending: (key, text, label, cursor) => {
+        if (text.trim() === '') return
+        setKept((previous) => {
+          const old = previous[key]
+          if (old !== undefined && old.text === text && old.label === label) return previous
+          return { ...previous, [key]: { text, label, cursor } }
+        })
+      },
+      updateKept: (key, text) => {
+        setKept((previous) => {
+          const old = previous[key]
+          if (old === undefined) return previous
+          return { ...previous, [key]: { ...old, text } }
+        })
+      },
+      removeKept: (key) => {
+        setKept((previous) => {
+          if (!(key in previous)) return previous
+          const next = { ...previous }
+          delete next[key]
+          return next
+        })
+      },
+      claim: (key) => {
+        if (claimedRef.current.has(key)) return
+        claimedRef.current.add(key)
+        setClaimed(new Set(claimedRef.current))
+      },
+      unclaim: (key) => {
+        if (!claimedRef.current.has(key)) return
+        claimedRef.current.delete(key)
+        setClaimed(new Set(claimedRef.current))
       },
     }
+    coordinatorRef.current = coordinator
   }
   const coordinator = coordinatorRef.current
 
-  const block = status ?? dictation
-  const enabled = block?.enabled === true
-  const secondsLeftToday = enabled ? (block?.secondsLeftToday ?? 0) : 0
+  // A sign-out or another account lets every kept preview and live preview go.
+  useEffect(() => {
+    if (accountRef.current === accountKey) return
+    accountRef.current = accountKey
+    coordinator.clearAllLiveText()
+    ownerRef.current = null
+    setOwnerId(null)
+    setStopSignals({})
+    setKept({})
+  }, [accountKey, coordinator])
+
+  // A document that is hidden or being left stops the recording at once; the preview stays.
+  useEffect(() => {
+    const handleVisibility = (): void => {
+      if (document.visibilityState === 'hidden' || document.hidden === true) coordinator.stopOwner()
+    }
+    const handlePageHide = (): void => {
+      coordinator.stopOwner()
+    }
+    document.addEventListener('visibilitychange', handleVisibility)
+    window.addEventListener('pagehide', handlePageHide)
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility)
+      window.removeEventListener('pagehide', handlePageHide)
+    }
+  }, [coordinator])
 
   const value = useMemo<BoxDictationContextValue>(
     () => ({
-      status: { enabled, secondsLeftToday },
-      language,
+      status: { enabled, secondsLeftToday: secondsLeft },
+      language: languageChoice,
+      setLanguage,
+      noticeAccepted,
+      acceptNotice,
+      secondsLeft,
+      reportSecondsLeft,
+      recording: ownerId !== null,
+      stopSignals,
+      kept,
       getIdToken,
       relayBaseUrl,
       accountKey,
+      draftKey,
       fetchImpl,
     }),
-    [enabled, secondsLeftToday, language, getIdToken, relayBaseUrl, accountKey, fetchImpl],
+    [
+      enabled,
+      secondsLeft,
+      languageChoice,
+      setLanguage,
+      noticeAccepted,
+      acceptNotice,
+      reportSecondsLeft,
+      ownerId,
+      stopSignals,
+      kept,
+      getIdToken,
+      relayBaseUrl,
+      accountKey,
+      draftKey,
+      fetchImpl,
+    ],
   )
 
   const context = useMemo(() => ({ value, coordinator }), [value, coordinator])
-  return <Ctx.Provider value={context}>{children}</Ctx.Provider>
+
+  const uiLang = useUiLang()
+  const words = wordsFor(uiLang)
+  const keptEntries = Object.entries(kept).filter(([key]) => !claimed.has(key))
+
+  return (
+    <Ctx.Provider value={context}>
+      {keptEntries.length === 0 ? null : (
+        <div className="box-dictation__kept-area">
+          {keptEntries.map(([key, entry]) => (
+            <KeptCard
+              key={key}
+              entry={entry}
+              words={words}
+              onDiscard={() => {
+                coordinator.removeKept(key)
+              }}
+            />
+          ))}
+        </div>
+      )}
+      {children}
+    </Ctx.Provider>
+  )
+}
+
+const KeptCard: FC<{
+  entry: KeptText
+  words: BoxWords
+  onDiscard(): void
+}> = ({ entry, words, onDiscard }) => {
+  const t = useT()
+  const [copied, setCopied] = useState(false)
+  const copy = (): void => {
+    const clipboard = typeof navigator === 'undefined' ? undefined : navigator.clipboard
+    if (clipboard === undefined || typeof clipboard.writeText !== 'function') return
+    void clipboard.writeText(entry.text).then(
+      () => {
+        setCopied(true)
+      },
+      () => undefined,
+    )
+  }
+  return (
+    <section className="box-dictation__kept-card" aria-label={words.keptTitle}>
+      <h3 className="box-dictation__kept-title">{words.keptTitle}</h3>
+      {entry.label === '' ? null : <p className="box-dictation__kept-label">{entry.label}</p>}
+      <p className="box-dictation__kept-text">{entry.text}</p>
+      <div className="box-dictation__kept-actions">
+        <button type="button" onClick={copy}>
+          {copied ? words.copied : words.copy}
+        </button>
+        <button type="button" onClick={onDiscard}>
+          {t('dictation.preview.discard')}
+        </button>
+      </div>
+    </section>
+  )
+}
+
+/** The one language choice for the workspace: a labelled select, hidden when dictation is off. */
+export const DictationLanguageSelect: FC = () => {
+  const ctx = useContext(Ctx)
+  const uiLang = useUiLang()
+  if (ctx === null) return null
+  const { value, coordinator } = ctx
+  if (!value.status.enabled) return null
+  const words = wordsFor(uiLang)
+  const recording = value.recording || coordinator.owner() !== null
+  return (
+    <label className="box-dictation__lang">
+      <span>{words.languageLabel}</span>
+      <select
+        className="box-dictation__lang-select"
+        value={value.language}
+        disabled={recording}
+        onChange={(event) => {
+          value.setLanguage(event.currentTarget.value as DictationLanguage)
+        }}
+      >
+        {DICTATION_LANGUAGES.map((option) => (
+          <option key={option} value={option}>
+            {words.languages[option]}
+          </option>
+        ))}
+      </select>
+    </label>
+  )
 }
 
 const isWordChar = (ch: string | undefined): boolean =>
-  ch !== undefined && ch !== '' && /[\p{L}\p{N}]/u.test(ch)
+  ch !== undefined && ch !== '' && /[\p{L}\p{N}\p{M}]/u.test(ch)
 
 const isSpace = (ch: string | undefined): boolean => ch !== undefined && /\s/.test(ch)
 const OPENS = /^[([{"'“‘/-]$/
-const CLOSES = /^[.,;:!?)\]}»"'”’]$/
+const CLOSES = /^[.,;:!?)\]}>»"'”’।॥]$/
 
 /** Places the dictated text at [start, end) of value, with one space where words would touch. */
 export const insertDictatedText = (
@@ -141,6 +479,12 @@ export interface BoxDictationProps {
   value: string
   onChange(next: string): void
   disabled?: boolean
+  /** "under" (default) sits under the box; "bar" joins the box's own action row. */
+  placement?: 'under' | 'bar'
+  /** Names the box for the button and its preview, e.g. "Fact 3". */
+  label?: string
+  /** The longest value the box accepts; an insert past it is refused with both texts kept. */
+  maxLength?: number
 }
 
 interface PendingCaret {
@@ -148,9 +492,40 @@ interface PendingCaret {
   caret: number
 }
 
-export const BoxDictation: FC<BoxDictationProps> = ({ boxRef, value, onChange, disabled = false }) => {
+type ContractDictateButtonProps = {
+  status: DictationStatus
+  language?: DictationLanguage
+  onInsert(text: string): void
+  getIdToken(): string | null
+  relayBaseUrl: string
+  fetchImpl?: typeof fetch
+  accountKey?: string | null
+  noticeAccepted?: boolean
+  onNoticeAccepted?(): void
+  secondsLeft?: number
+  onSecondsLeft?(seconds: number): void
+  label?: string
+  canStart?(): boolean
+  onRecordingChange?(recording: boolean): void
+  onPendingChange?(hasText: boolean): void
+  stopSignal?: number
+}
+
+const ContractDictateButton = DictateButton as unknown as FC<ContractDictateButtonProps>
+
+export const BoxDictation: FC<BoxDictationProps> = ({
+  boxRef,
+  value,
+  onChange,
+  disabled = false,
+  placement = 'under',
+  label,
+  maxLength,
+}) => {
   const ctx = useContext(Ctx)
   const t = useT()
+  const uiLang = useUiLang()
+  const words = wordsFor(uiLang)
   const id = useId()
   const rowRef = useRef<HTMLDivElement | null>(null)
   const cursorRef = useRef<{ start: number; end: number } | null>(null)
@@ -158,31 +533,80 @@ export const BoxDictation: FC<BoxDictationProps> = ({ boxRef, value, onChange, d
   const prevValueRef = useRef(value)
   const pendingRef = useRef<PendingCaret | null>(null)
   const timerRef = useRef<number | null>(null)
+  const enabledRef = useRef(false)
+  const leavingRef = useRef(false)
+  const labelRef = useRef<string | undefined>(label)
+  labelRef.current = label
   const [blocked, setBlocked] = useState(false)
+  const [tooLong, setTooLong] = useState<number | null>(null)
 
   const coordinator = ctx?.coordinator ?? null
+  const direct = ctx === null ? null : ctx.value
+  const stopSignals = direct?.stopSignals
+  const enabled = direct !== null && direct.status.enabled
+  enabledRef.current = enabled
+  const boxLabel = label ?? ''
+  const myKey = direct === null ? '' : `${direct.accountKey}\u0000${direct.draftKey}\u0000${boxLabel}`
+  const keyRef = useRef(myKey)
+  keyRef.current = myKey
 
+  // Claim this box's kept preview while the row is mounted.
   useEffect(() => {
-    if (coordinator === null) return undefined
-    const row = rowRef.current
-    if (row === null) return undefined
-    coordinator.rows.set(id, row)
+    if (coordinator === null || direct === null) return undefined
+    coordinator.claim(myKey)
     return () => {
-      coordinator.rows.delete(id)
-      coordinator.clear(id)
-      if (timerRef.current !== null) {
-        window.clearTimeout(timerRef.current)
-        timerRef.current = null
-      }
+      coordinator.unclaim(myKey)
     }
-  }, [coordinator, id])
+  }, [coordinator, myKey, direct])
 
-  // A box that is busy or off gives up its hold on the one recording slot.
-  const enabled = ctx !== null && ctx.value.status.enabled
-  useEffect(() => {
+  const readPreviewText = (): string => {
+    const row = rowRef.current
+    if (row === null) return ''
+    const field = row.querySelector<HTMLTextAreaElement>('.dictate-preview textarea')
+    return field !== null ? field.value : ''
+  }
+
+  const captureKeep = useCallback((): void => {
     if (coordinator === null) return
-    if (disabled || !enabled) coordinator.clear(id)
-  }, [coordinator, id, disabled, enabled])
+    const key = keyRef.current
+    const live = coordinator.liveText(key)
+    const text = live !== '' ? live : readPreviewText()
+    if (text.trim() === '') {
+      coordinator.clearLiveText(key)
+      return
+    }
+    coordinator.keepPending(key, text, labelRef.current ?? '', cursorRef.current)
+    coordinator.clearLiveText(key)
+  }, [coordinator])
+
+  // Dictation turned off or the row unmounted while a preview was waiting: the provider keeps the text.
+  useLayoutEffect(() => {
+    return () => {
+      leavingRef.current = true
+      captureKeep()
+      if (coordinator !== null && coordinator.owner() === id) coordinator.recordingChanged(id, false)
+    }
+  }, [captureKeep, coordinator, enabled, id])
+
+  useEffect(() => {
+    leavingRef.current = false
+  }, [enabled, myKey])
+
+  // The owner's box leaving the screen stops its recording at once; the preview stays.
+  useEffect(() => {
+    if (coordinator === null || direct === null || !enabled) return undefined
+    const row = rowRef.current
+    if (row === null || typeof IntersectionObserver === 'undefined') return undefined
+    const observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting && coordinator.owner() === id) coordinator.stopOwner()
+      }
+    })
+    observer.observe(row)
+    return () => {
+      observer.disconnect()
+    }
+  }, [coordinator, direct, enabled, id])
 
   // The cursor follows typing in the box while a dictation is waiting to be inserted.
   useEffect(() => {
@@ -234,11 +658,21 @@ export const BoxDictation: FC<BoxDictationProps> = ({ boxRef, value, onChange, d
     activeRef.current = true
   }, [boxRef, value])
 
+  const scheduleBlocked = (): void => {
+    setBlocked(true)
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current)
+    timerRef.current = window.setTimeout(() => {
+      setBlocked(false)
+      timerRef.current = null
+    }, 4000)
+  }
+
   const onClickCapture = (event: MouseEvent<HTMLDivElement>): void => {
     const target = event.target as Element | null
     if (target === null || typeof target.closest !== 'function') return
     const button = target.closest('button')
     if (button === null) return
+    if (button.closest('.box-dictation__kept') !== null) return
     const preview = button.closest('.dictate-preview')
     if (preview !== null) {
       // The box has closed (or is busy): hold Insert where it is, so nothing is lost.
@@ -250,59 +684,215 @@ export const BoxDictation: FC<BoxDictationProps> = ({ boxRef, value, onChange, d
     }
     if (button.closest('.dictate__notice') !== null) return
     // Every other button in the row is DictateButton's own toggle, whatever its wording or class.
+    const isOwner = coordinator !== null && coordinator.owner() === id
+    if (isOwner) {
+      // The owner can always stop, whatever the box's disabled state; its insertion point stays as captured.
+      return
+    }
     if (disabled) {
       event.preventDefault()
       event.stopPropagation()
       return
     }
-    if (coordinator !== null && coordinator.hasActiveOther(id)) {
+    if (coordinator !== null && coordinator.owner() !== null) {
       event.preventDefault()
       event.stopPropagation()
-      setBlocked(true)
-      if (timerRef.current !== null) window.clearTimeout(timerRef.current)
-      timerRef.current = window.setTimeout(() => {
-        setBlocked(false)
-        timerRef.current = null
-      }, 4000)
+      scheduleBlocked()
       return
     }
     setBlocked(false)
     captureCursor()
-    coordinator?.press(id)
   }
 
-  const direct = ctx === null ? null : ctx.value
-  if (direct === null || !direct.status.enabled) return null
+  const handlePendingChange = (hasText: boolean): void => {
+    if (coordinator === null) return
+    const key = keyRef.current
+    if (hasText) {
+      const text = readPreviewText()
+      if (text !== '') coordinator.setLiveText(key, text)
+      return
+    }
+    if (!enabledRef.current || leavingRef.current) return
+    const remaining = readPreviewText()
+    if (remaining.trim() === '') coordinator.clearLiveText(key)
+  }
 
-  const handleInsert = (text: string): void => {
-    if (disabled) return
-    coordinator?.clear(id)
-    const el = boxRef.current
-    const current = el !== null ? el.value : value
-    const cur = cursorRef.current ?? { start: current.length, end: current.length }
+  const syncPreviewText = (): void => {
+    if (coordinator === null) return
+    const text = readPreviewText()
+    const key = keyRef.current
+    if (text.trim() === '') coordinator.clearLiveText(key)
+    else coordinator.setLiveText(key, text)
+  }
+
+  const keptEntry = direct === null ? undefined : direct.kept[myKey]
+
+  const insertNow = (current: string, cur: { start: number; end: number }, text: string): boolean => {
     const result = insertDictatedText(current, cur.start, cur.end, text)
+    if (maxLength !== undefined && result.value.length > maxLength) {
+      setTooLong(result.value.length - maxLength)
+      return false
+    }
+    setTooLong(null)
     activeRef.current = false
     pendingRef.current = { expected: result.value, caret: result.caret }
     onChange(result.value)
+    return true
   }
+
+  const handleInsert = (text: string): void => {
+    if (disabled) return
+    const el = boxRef.current
+    const current = el !== null ? el.value : value
+    const cur = cursorRef.current ?? { start: current.length, end: current.length }
+    if (insertNow(current, cur, text)) {
+      if (coordinator !== null) {
+        coordinator.clearLiveText(keyRef.current)
+        coordinator.removeKept(keyRef.current)
+      }
+      return
+    }
+    // Too long: keep both texts, and keep the dictated text where the advocate can shorten it.
+    if (coordinator !== null) coordinator.keepPending(keyRef.current, text, boxLabel, cur)
+  }
+
+  const handleKeptInsert = (): void => {
+    if (disabled || keptEntry === undefined) return
+    const el = boxRef.current
+    // The box has closed meanwhile: hold Insert back so the kept preview stays and nothing is lost.
+    if (el === null) return
+    const current = value
+    const stored = keptEntry.cursor
+    let cur = stored
+    if (cur === null) {
+      const start = typeof el.selectionStart === 'number' ? el.selectionStart : current.length
+      const end = typeof el.selectionEnd === 'number' ? el.selectionEnd : start
+      cur = {
+        start: Math.max(0, Math.min(start, current.length)),
+        end: Math.max(0, Math.min(end, current.length)),
+      }
+    }
+    if (insertNow(current, cur, keptEntry.text)) {
+      if (coordinator !== null) {
+        coordinator.clearLiveText(keyRef.current)
+        coordinator.removeKept(keyRef.current)
+      }
+    }
+  }
+
+  const handleKeptDiscard = (): void => {
+    setTooLong(null)
+    if (coordinator !== null) {
+      coordinator.clearLiveText(keyRef.current)
+      coordinator.removeKept(keyRef.current)
+    }
+  }
+
+  if (direct === null || coordinator === null) return null
+
+  const rowClass =
+    placement === 'bar' ? 'box-dictation box-dictation--bar' : 'box-dictation'
+
+  if (keptEntry !== undefined) {
+    return (
+      <div
+        ref={rowRef}
+        className={rowClass}
+        onInputCapture={(event) => {
+          const target = event.target as Element | null
+          if (target === null || typeof target.closest !== 'function' || target.closest('.dictate-preview') === null) return
+          coordinator.updateKept(keyRef.current, (target as HTMLTextAreaElement).value)
+          setTooLong(null)
+        }}
+      >
+        <section className="dictate-preview box-dictation__kept" aria-label={words.keptTitle}>
+          <h3 className="dictate-preview__heading">{words.keptTitle}</h3>
+          {boxLabel === '' ? null : <p className="box-dictation__kept-label">{boxLabel}</p>}
+          <label className="dictate-preview__label" htmlFor={`${id}-kept`}>
+            {t('dictation.preview.label')}
+          </label>
+          <textarea
+            id={`${id}-kept`}
+            className="dictate-preview__text"
+            value={keptEntry.text}
+            rows={4}
+            onChange={(event) => {
+              coordinator.updateKept(keyRef.current, event.currentTarget.value)
+              setTooLong(null)
+            }}
+          />
+          {tooLong === null ? null : (
+            <p className="dictate__error" role="alert">
+              {words.tooLong(tooLong)}
+            </p>
+          )}
+          <div className="dictate-preview__actions">
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={handleKeptInsert}
+              disabled={disabled || keptEntry.text.trim() === ''}
+            >
+              {t('dictation.preview.insert')}
+            </button>
+            <button type="button" onClick={handleKeptDiscard}>
+              {t('dictation.preview.discard')}
+            </button>
+          </div>
+        </section>
+      </div>
+    )
+  }
+
+  if (!direct.status.enabled) return null
 
   return (
     <div
       ref={rowRef}
-      className="box-dictation"
+      className={rowClass}
       onClickCapture={onClickCapture}
+      onInputCapture={(event) => {
+        const target = event.target as Element | null
+        if (target === null || typeof target.closest !== 'function' || target.closest('.dictate-preview') === null) return
+        syncPreviewText()
+      }}
+      onChangeCapture={(event) => {
+        const target = event.target as Element | null
+        if (target === null || typeof target.closest !== 'function' || target.closest('.dictate-preview') === null) return
+        syncPreviewText()
+      }}
       onMouseDownCapture={(event) => {
         const target = event.target as Element | null
         if (target === null || typeof target.closest !== 'function') return
         const button = target.closest('button')
         if (button === null) return
-        if (button.closest('.dictate-preview') !== null || button.closest('.dictate__notice') !== null) return
+        if (
+          button.closest('.dictate-preview') !== null ||
+          button.closest('.dictate__notice') !== null ||
+          button.closest('.box-dictation__kept') !== null
+        ) {
+          return
+        }
+        // The selection is captured only when recording starts, never when Stop is pressed.
+        if (coordinator.owner() === id) return
+        if (disabled || coordinator.owner() !== null) return
         captureCursor()
       }}
     >
-      <DictateButton
+      <ContractDictateButton
         status={direct.status}
         language={direct.language}
+        noticeAccepted={direct.noticeAccepted}
+        onNoticeAccepted={direct.acceptNotice}
+        secondsLeft={direct.secondsLeft}
+        onSecondsLeft={direct.reportSecondsLeft}
+        label={label}
+        canStart={() => enabled && !disabled && coordinator.canStart(id)}
+        onRecordingChange={(recording) => {
+          coordinator.recordingChanged(id, recording)
+        }}
+        onPendingChange={handlePendingChange}
+        stopSignal={stopSignals?.[id] ?? 0}
         onInsert={handleInsert}
         getIdToken={direct.getIdToken}
         relayBaseUrl={direct.relayBaseUrl}
@@ -314,6 +904,11 @@ export const BoxDictation: FC<BoxDictationProps> = ({ boxRef, value, onChange, d
           {t('dictation_box.busy')}
         </p>
       ) : null}
+      {tooLong === null ? null : (
+        <p className="dictate__error" role="alert">
+          {words.tooLong(tooLong)}
+        </p>
+      )}
     </div>
   )
 }
