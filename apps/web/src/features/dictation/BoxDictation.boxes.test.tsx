@@ -26,19 +26,52 @@ const fake = vi.hoisted(() => ({
 }))
 
 // The fake toggle says "Stop recording", not "Stop", and carries data-recording instead of aria-pressed: the
-// coordinator must keep the one-record-at-a-time rule in its own state. Its preview keeps its own text; Insert
-// calls onInsert only if the click reaches the button.
+// coordinator must keep the one-record-at-a-time rule in its own state through the contract props. Its preview
+// keeps its own text; Insert calls onInsert only if the click reaches the button.
 vi.mock('./DictateButton', async () => {
   const React = await import('react')
-  const FakeDictateButton = (props: { status: { enabled: boolean }; onInsert(text: string): void }) => {
+  type FakeProps = {
+    status: { enabled: boolean }
+    onInsert(text: string): void
+    canStart?(): boolean
+    onRecordingChange?(recording: boolean): void
+    onPendingChange?(hasText: boolean): void
+    stopSignal?: number
+  }
+  const FakeDictateButton = (props: FakeProps) => {
     const [recording, setRecording] = React.useState(false)
     const [preview, setPreview] = React.useState('')
+    const stopRef = React.useRef(props.stopSignal ?? 0)
+    React.useEffect(() => {
+      const next = props.stopSignal ?? 0
+      if (next === stopRef.current) return
+      stopRef.current = next
+      if (recording) {
+        setRecording(false)
+        props.onRecordingChange?.(false)
+      }
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [props.stopSignal, recording])
+    React.useEffect(() => {
+      props.onPendingChange?.(preview.trim() !== '')
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [preview])
+    React.useEffect(
+      () => () => {
+        if (recording) props.onRecordingChange?.(false)
+      },
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+      [],
+    )
     if (props.status.enabled !== true) return null
     const toggle = (): void => {
       if (recording) {
         setRecording(false)
+        props.onRecordingChange?.(false)
         return
       }
+      if (props.canStart !== undefined && !props.canStart()) return
+      props.onRecordingChange?.(true)
       setRecording(true)
       setPreview(fake.text)
     }
