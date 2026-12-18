@@ -14,6 +14,9 @@
 //   dictation:<day>:refund:<account>   refund_pending marker: claims whose seconds could not be given back when
 //                                      the speech call failed; the next operation for that account and day
 //                                      completes their refund and clears the marker.
+// Admin page v1 (signaturesAdmin.ts): a claim and dictationLeft also read `dictation:<day>:bonus:<account>`, which
+// raises the account's own limit for that day only, and `admin:pause` (PauseFlags), which refuses dictation with
+// reason 'service_paused' and writes nothing. Settle, release and dispatch never read either.
 //
 // A claim reads both counters and the outstanding index, decides both limits together, and writes both counters,
 // the claim and the index in one step: either both counters move or neither does. A release gives exactly one live
@@ -22,14 +25,17 @@
 // daily alarm.
 import type { DictationClaim, DictationLedger, DictationLimits } from '@arzi/core/apiDictation'
 import { isAmount, unreadable } from './ledger'
+import { dictationBonusKey, PAUSE_KEY } from './ledgerBonus'
 
 export const DICTATION_KEY_PREFIX = 'dictation:'
 export const DICTATION_CLAIM_GRACE_MS = 120_000
 
-/** A claim refusal caused by a repeated piece id, not by the daily allowance, carries `refused`. */
+/** A claim refusal caused by a repeated piece id, not by the daily allowance, carries `refused`; a refusal caused
+ *  by the owner's pause (admin page v1) carries `reason: 'service_paused'` and writes nothing. */
 export type DictationClaimResult = Extract<DictationClaim, { ok: true }> | (Extract<DictationClaim, { ok: false }> & {
   refused?: 'piece_charged'
   pieceState?: 'reserved' | 'dispatched' | 'settled'
+  reason?: 'service_paused'
 })
 
 export interface DictationLedgerWithSettle extends DictationLedger {
@@ -168,6 +174,40 @@ function readUsed(values: ReadonlyMap<string, unknown>, key: string): number {
   if (raw === undefined) return 0
   if (!isAmount(raw)) throw unreadable(key)
   return raw
+}
+
+/**
+ * The owner's pause for dictation, from `admin:pause` (PauseFlags, signaturesAdmin.ts). A missing key or a missing
+ * field is not paused; a damaged value throws, never read as not paused. The keys are the ones ledgerBonus.ts names,
+ * and the rules are its pausedFor rules; the read is local so this piece does not depend on a stub.
+ */
+function dictationPaused(values: ReadonlyMap<string, unknown>): boolean {
+  const raw = values.get(PAUSE_KEY)
+  if (raw === undefined) return false
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw unreadable(PAUSE_KEY)
+  const flag = (raw as Record<string, unknown>).dictation
+  if (flag === undefined) return false
+  if (typeof flag !== 'boolean') throw unreadable(PAUSE_KEY)
+  return flag
+}
+
+/** The owner's bonus seconds for this account and day, from `dictation:<day>:bonus:<account>`. Missing: 0. */
+function readDictationBonus(values: ReadonlyMap<string, unknown>, account: string, day: string): number {
+  const key = dictationBonusKey(day, account)
+  const raw = values.get(key)
+  if (raw === undefined) return 0
+  if (!isAmount(raw)) throw unreadable(key)
+  return raw
+}
+
+/** The per-account limit raised by the day's bonus, never past a safe integer. The day total never changes. */
+function withDictationBonus(limits: DictationLimits, bonus: number): DictationLimits {
+  if (bonus === 0) return limits
+  const raised = limits.secondsPerDayPerAccount + bonus
+  return {
+    secondsPerDayPerAccount: Number.isSafeInteger(raised) ? raised : Number.MAX_SAFE_INTEGER,
+    secondsPerDayTotal: limits.secondsPerDayTotal,
+  }
 }
 
 interface ClaimRecord {
@@ -458,7 +498,8 @@ function claim(values: ReadonlyMap<string, unknown>, op: Extract<DictationLedger
   const account = requireAccount(op.account)
   const day = requireDay(op.day)
   const seconds = requireSeconds(op.seconds)
-  const limits = readLimits(op.limits)
+  // The owner's bonus for this account and day raises its own limit only; the day total never changes.
+  const limits = withDictationBonus(readLimits(op.limits), readDictationBonus(values, account, day))
   const nowMs = requireNow(op.nowMs)
   const pieceId = optionalPieceId(op.pieceId)
   if (typeof op.claimId !== 'string' || op.claimId.length === 0 || op.claimId.includes(':')) {
@@ -614,7 +655,7 @@ function settle(values: ReadonlyMap<string, unknown>, op: Extract<DictationLedge
 function left(values: ReadonlyMap<string, unknown>, op: Extract<DictationLedgerOp, { op: 'dictationLeft' }>): Applied {
   const account = requireAccount(op.account)
   const day = requireDay(op.day)
-  const limits = readLimits(op.limits)
+  const limits = withDictationBonus(readLimits(op.limits), readDictationBonus(values, account, day))
   const nowMs = requireNow(op.nowMs)
   const swept = sweepStaleClaims(values, day, nowMs)
   const accountUsed = swept.used.get(dictationAccountKey(day, account)) ?? readUsed(values, dictationAccountKey(day, account))
@@ -660,6 +701,16 @@ function apply(values: ReadonlyMap<string, unknown>, op: DictationLedgerOp): App
   const account = requireAccount(op.account)
   const day = requireDay(op.day)
   if (op.op === 'dispatchDictation') return applyOp(values, op)
+  // The owner's pause refuses first and writes nothing at all: no refund marker is carried out, no sweep is written.
+  // A paused claim answers service_paused with zero seconds left; a paused dictationLeft answers zero.
+  if (op.op === 'claimDictation' || op.op === 'dictationLeft') {
+    if (dictationPaused(values)) {
+      const result: DictationClaimResult | number = op.op === 'claimDictation'
+        ? { ok: false, secondsLeft: 0, reason: 'service_paused' }
+        : 0
+      return { result, writes: new Map() }
+    }
+  }
   const carried = carryPendingRefunds(values, account, day)
   const inner = applyOp(carried.values, op)
   if (carried.writes.size === 0) return inner
@@ -688,7 +739,7 @@ export const dictationLedgerKeys: DictationLedgerKeys = (op) => {
   switch (op.op) {
     case 'claimDictation': {
       const keys = [dictationAccountKey(op.day, op.account), dictationTotalKey(op.day), dictationOpenKey(op.day),
-        refundKey, ...claimPieceKeysFor(op)]
+        refundKey, dictationBonusKey(op.day, account), PAUSE_KEY, ...claimPieceKeysFor(op)]
       if (op.pieceId !== undefined) {
         const prev = dictationPreviousDay(op.day)
         if (prev !== null) keys.push(dictationOpenKey(prev), dictationTotalKey(prev))
@@ -717,7 +768,8 @@ export const dictationLedgerKeys: DictationLedgerKeys = (op) => {
         ...pieceKeysFor(op),
       ]
     case 'dictationLeft':
-      return [dictationAccountKey(op.day, op.account), dictationTotalKey(op.day), dictationOpenKey(op.day), refundKey]
+      return [dictationAccountKey(op.day, op.account), dictationTotalKey(op.day), dictationOpenKey(op.day), refundKey,
+        dictationBonusKey(op.day, account), PAUSE_KEY]
     case 'markDictationRefund':
       return [
         refundKey,
