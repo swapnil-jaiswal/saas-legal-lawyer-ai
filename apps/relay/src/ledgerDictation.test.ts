@@ -242,7 +242,9 @@ describe('the pure dictation ledger', () => {
     ])
   })
 
-  it('every key of every dictation op starts with dictation: and no money key does', () => {
+  // Decision (admin page v1, P2): claimDictation and dictationLeft also read the day's bonus key and `admin:pause`,
+  // so those two ops name `admin:pause` beside their `dictation:` keys. No money key is ever named.
+  it('every dictation key starts with dictation: except admin:pause, and no money key does', () => {
     const ops: DictationLedgerOp[] = [
       { op: 'claimDictation', account: A, day: DAY, seconds: 1, limits: limits(10, 10), claimId: 'c1', nowMs: 1_000_000 },
       { op: 'releaseDictation', account: A, day: DAY, claimId: 'c1' },
@@ -252,7 +254,7 @@ describe('the pure dictation ledger', () => {
     for (const op of ops) {
       const keys = dictationLedgerKeys(op)
       expect(keys.length).toBeGreaterThan(0)
-      expect(keys.every((key) => key.startsWith('dictation:'))).toBe(true)
+      expect(keys.every((key) => key.startsWith('dictation:') || key === 'admin:pause')).toBe(true)
     }
     const moneyOps: Parameters<typeof ledgerKeys>[0][] = [
       { op: 'getUsage', account: A, month: '2026-12' },
@@ -464,7 +466,10 @@ describe('createDictationLedger over UsageLedgerDO', () => {
     await o.ledger.dictationLeft(A, DAY, l)
     if (claim.ok) await o.ledger.releaseDictation(A, DAY, claim.claimId)
 
-    expect(o.access.gets.every((k) => k.startsWith('dictation:'))).toBe(true)
+    // Decision (admin page v1, P2): a claim and dictationLeft also read the day's dictation bonus key and `admin:pause`
+    // (owner's pause, read-only here), so those two reads are allowed beside the dictation keys. A dictation op never
+    // writes `admin:pause` and still never reads, writes or deletes any money key.
+    expect(o.access.gets.every((k) => k.startsWith('dictation:') || k === 'admin:pause')).toBe(true)
     expect(o.access.lists.every((p) => p.startsWith('dictation:'))).toBe(true)
     for (const put of o.access.puts) expect(put.keys.every((k) => k.startsWith('dictation:'))).toBe(true)
     expect(o.access.deletes.every((k) => k.startsWith('dictation:'))).toBe(true)
@@ -717,8 +722,10 @@ describe('createDictationLedger: sweep, index and pieces over UsageLedgerDO', ()
     o.resetAccess()
     expect(await o.ledger.dictationLeft(A, DAY, l)).toBe(17)
     expect(o.access.lists).toEqual([])
+    // Decision (admin page v1, P2): dictationLeft also reads the day's bonus key and `admin:pause`, so the status read
+    // names those two beside its counters, the open index and the refund marker.
     const allowed = new Set([`dictation:${DAY}:account:${A}`, `dictation:${DAY}:total`, `dictation:${DAY}:open`,
-      `dictation:${DAY}:refund:${A}`])
+      `dictation:${DAY}:refund:${A}`, `dictation:${DAY}:bonus:${A}`, 'admin:pause'])
     expect(o.access.gets.every((key) => allowed.has(key))).toBe(true)
   })
 

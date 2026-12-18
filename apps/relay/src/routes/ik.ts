@@ -10,6 +10,7 @@ const MESSAGES = {
   methodNotAllowed: 'This route does not take that method.',
   notConfigured: 'This feature is not configured.',
   capReached: 'The monthly lookup allowance is used up.',
+  servicePaused: 'This service is paused for now by the person who runs the app. Try again later.',
   upstream: 'A service the relay needs could not be reached.',
   upstreamError: 'The lookup service could not answer this request.',
   upstreamTimeout: 'The lookup service took too long to answer this request.',
@@ -163,7 +164,11 @@ export const handleIk: HandleIk = async (req, env, deps, op) => {
     // A lost answer may still have counted the bound, so nothing is claimed again and nothing is looked up.
     return fail(deps, 'upstream_unavailable', MESSAGES.upstream)
   }
-  if (!claimed.ok) return fail(deps, 'ik_cap_reached', MESSAGES.capReached)
+  if (!claimed.ok) {
+    // The owner paused Indian Kanoon on the admin page: 503 service_paused, and nothing is looked up.
+    if (claimed.reason === 'service_paused') return fail(deps, 'service_paused', MESSAGES.servicePaused)
+    return fail(deps, 'ik_cap_reached', MESSAGES.capReached)
+  }
 
   /**
    * The paid operation is ONE bounded promise: the lookup and its one settlement, on every path. It is registered
