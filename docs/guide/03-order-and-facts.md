@@ -39,7 +39,7 @@ So the annexure list gains a row for the PDF, and you attach the file by hand at
 
 ## Before you can send
 
-The "Send" button on this tab is offered only when two things are true.
+The "Review masked text" button on this tab is offered only when two things are true.
 
 - The register has at least one party. Until then you see "Add at least one party to the register.".
 - The masked preview in your hand still matches the text in the boxes.

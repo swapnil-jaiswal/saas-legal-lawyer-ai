@@ -31,7 +31,7 @@ const enterMatter = async (page: Page, world: World, width: number): Promise<voi
   await expectNoHorizontalScroll(page, width, 'Entry');
 
   // Send opens the preview first; nothing reaches the model until the advocate confirms.
-  await page.getByRole('button', { name: 'Send' }).click();
+  await page.getByRole('button', { name: 'Review masked text' }).click();
   await expect(page.getByRole('tab', { name: 'Preview' })).toHaveAttribute('aria-selected', 'true');
   expect(modelCalls(world, 'extract')).toBe(0);
   await expectNoHorizontalScroll(page, width, 'Preview');

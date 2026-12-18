@@ -13,7 +13,8 @@ import { UiLangProvider } from '../../i18n/language';
 import { englishLeft, renderHindi } from '../../i18n/testing';
 
 const modPath = './PasteEntry';
-const { PasteEntry } = (await import(/* @vite-ignore */ modPath)) as { PasteEntry: ComponentType<PasteEntryProps> };
+type Props = PasteEntryProps & { onAddParty?(): void };
+const { PasteEntry } = (await import(/* @vite-ignore */ modPath)) as { PasteEntry: ComponentType<Props> };
 
 const hi = (key: string, params?: Readonly<Record<string, string | number>>): string => translate('hi', key, params);
 const en = (key: string, params?: Readonly<Record<string, string | number>>): string => translate('en', key, params);
@@ -23,13 +24,13 @@ const FACTS = 'Mirel Tandakar served notice.';
 const NAME = 'Mirel Tandakar';
 const DATA = [ORDER, FACTS, NAME];
 
-const propsOf = (over: Partial<PasteEntryProps> = {}): PasteEntryProps => ({
+const propsOf = (over: Partial<Props> = {}): Props => ({
   orderText: ORDER, bareFacts: FACTS, suggestedNames: [], registerHasParty: true, changedSinceSnapshot: false,
   stalePreview: false, onChange: vi.fn(), onAddName: vi.fn(), onSubmit: vi.fn(), onRefreshPreview: vi.fn(),
   busy: false, ...over,
 });
 
-const inLang = (lang: UiLang, over: Partial<PasteEntryProps> = {}) => {
+const inLang = (lang: UiLang, over: Partial<Props> = {}) => {
   const props = propsOf(over);
   const view = render(<PasteEntry {...props} />, {
     wrapper: ({ children }: { children: ReactNode }) => <UiLangProvider value={lang}>{children}</UiLangProvider>,
@@ -44,8 +45,8 @@ describe('PasteEntry in Hindi', () => {
     expect(screen.getByText(hi('facts.paste_intro'))).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: hi('facts.impugned_order') })).toHaveValue('');
     expect(screen.getByRole('textbox', { name: hi('facts.bare_facts') })).toHaveValue('');
-    expect(screen.getByRole('button', { name: hi('facts.send') })).toBeEnabled();
-    expect(screen.getByRole('button', { name: hi('facts.refresh_preview') })).toBeEnabled();
+    expect(screen.getByRole('button', { name: hi('design_m.review_masked_text') })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: hi('facts.refresh_preview') })).not.toBeInTheDocument();
     expect(englishLeft(document.body)).toEqual([]);
   });
 
@@ -58,30 +59,34 @@ describe('PasteEntry in Hindi', () => {
     expect(englishLeft(document.body, DATA)).toEqual([]);
   });
 
-  it('says in Hindi why Send is blocked when the register has no party, and Send stays blocked', async () => {
-    const { props: p } = inLang('hi', { registerHasParty: false });
-    const send = screen.getByRole('button', { name: hi('facts.send') });
-    expect(send).toBeDisabled();
+  it('says in Hindi why the review is blocked when the register has no party and offers Add a party', async () => {
+    const onAddParty = vi.fn();
+    const { props: p } = inLang('hi', { registerHasParty: false, onAddParty });
+    const review = screen.getByRole('button', { name: hi('design_m.review_masked_text') });
+    expect(review).toBeDisabled();
     expect(screen.getByText(hi('facts.need_party'))).toBeInTheDocument();
-    await userEvent.click(send);
+    await userEvent.click(screen.getByRole('button', { name: hi('design_m.add_party') }));
+    expect(onAddParty).toHaveBeenCalledTimes(1);
+    await userEvent.click(review);
     expect(p.onSubmit).not.toHaveBeenCalled();
     expect(englishLeft(document.body, DATA)).toEqual([]);
   });
 
-  it('says in Hindi that the preview is out of date, and offers the refresh instead', async () => {
+  it('says in Hindi that the preview is out of date, and keeps the review blocked', async () => {
     const { props: p } = inLang('hi', { stalePreview: true, changedSinceSnapshot: true });
-    expect(screen.getByRole('button', { name: hi('facts.send') })).toBeDisabled();
+    const review = screen.getByRole('button', { name: hi('design_m.review_masked_text') });
+    expect(review).toBeDisabled();
     expect(screen.getByText(hi('facts.stale_preview'))).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: hi('facts.refresh_preview') }));
-    expect(p.onRefreshPreview).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: hi('facts.refresh_preview') })).not.toBeInTheDocument();
+    await userEvent.click(review);
     expect(p.onSubmit).not.toHaveBeenCalled();
     expect(englishLeft(document.body, DATA)).toEqual([]);
   });
 
-  it('keeps Send blocked while busy, in Hindi', () => {
+  it('keeps the review blocked while busy, in Hindi', () => {
     inLang('hi', { busy: true });
-    expect(screen.getByRole('button', { name: hi('facts.send') })).toBeDisabled();
-    expect(screen.getByRole('button', { name: hi('facts.refresh_preview') })).toBeDisabled();
+    expect(screen.getByRole('button', { name: hi('design_m.review_masked_text') })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: hi('facts.refresh_preview') })).not.toBeInTheDocument();
     expect(englishLeft(document.body, DATA)).toEqual([]);
   });
 
@@ -95,18 +100,16 @@ describe('PasteEntry in Hindi', () => {
     expect(englishLeft(document.body, DATA)).toEqual([]);
   });
 
-  it('sends, refreshes and adds a name in Hindi with the same values as in English', async () => {
+  it('reviews and adds a name in Hindi with the same values as in English', async () => {
     const act = async (lang: UiLang) => {
       const calls: unknown[] = [];
       const { unmount } = inLang(lang, {
         suggestedNames: [NAME],
         onSubmit: () => calls.push(['submit']),
-        onRefreshPreview: () => calls.push(['refresh']),
         onAddName: (name: string) => calls.push(['add', name]),
         onChange: (v) => calls.push(['change', v]),
       });
-      await userEvent.click(screen.getByRole('button', { name: translate(lang, 'facts.send') }));
-      await userEvent.click(screen.getByRole('button', { name: translate(lang, 'facts.refresh_preview') }));
+      await userEvent.click(screen.getByRole('button', { name: translate(lang, 'design_m.review_masked_text') }));
       await userEvent.click(screen.getByRole('button', { name: translate(lang, 'facts.add_name_to_register', { name: NAME }) }));
       fireEvent.change(screen.getByRole('textbox', { name: translate(lang, 'facts.impugned_order') }),
         { target: { value: 'Edited order' } });
@@ -117,7 +120,7 @@ describe('PasteEntry in Hindi', () => {
     const hindi = await act('hi');
     const english = await act('en');
     expect(hindi).toEqual(english);
-    expect(hindi).toEqual([['submit'], ['refresh'], ['add', NAME], ['change', { orderText: 'Edited order' }]]);
+    expect(hindi).toEqual([['submit'], ['add', NAME], ['change', { orderText: 'Edited order' }]]);
   });
 
   it('keeps what was typed when the interface language changes under it', async () => {
@@ -148,7 +151,7 @@ describe('PasteEntry in Hindi', () => {
     await userEvent.click(screen.getByRole('button', { name: 'switch' }));
     expect(screen.getByRole('textbox', { name: en('facts.impugned_order') })).toHaveValue('नया आदेश');
     expect(screen.getByRole('textbox', { name: en('facts.bare_facts') })).toHaveValue(FACTS);
-    expect(screen.getByRole('button', { name: en('facts.send') })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: en('design_m.review_masked_text') })).toBeInTheDocument();
     // Back in Hindi, the typed text survived both changes.
     await userEvent.click(screen.getByRole('button', { name: 'switch' }));
     expect(screen.getByRole('textbox', { name: hi('facts.impugned_order') })).toHaveValue('नया आदेश');

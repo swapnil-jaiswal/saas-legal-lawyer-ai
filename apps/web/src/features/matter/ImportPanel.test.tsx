@@ -1,5 +1,5 @@
-// Labels chosen for this test: textbox "Paste text" with button "Import pasted text" (onPaste); file input
-// labelled "Choose a file" (onPick) whose accept attribute is accept.join(','); the last result shown as
+// Labels chosen for this test: textbox "Paste text" with button "Import pasted text" (onPaste); file picker drawn
+// by ui/FileButton with the catalogue word "Choose a file" (onPick) whose accept attribute is accept.join(','); the last result shown as
 // resultText(lastResult.messageKey); when pending, buttons "Keep imported text" and "Discard imported text"
 // (onResolvePending(true / false)). An error has role alert.
 import { describe, expect, it, vi } from 'vitest'
@@ -26,6 +26,8 @@ describe('ImportPanel', () => {
     const props = renderPanel()
     const input = screen.getByLabelText('Choose a file')
     expect(input).toHaveAttribute('accept', '.made,.up,text/x-made-up')
+    expect(input.closest('.file-button')).not.toBeNull()
+    expect(document.querySelector('.file-button__label')?.textContent).toContain('Choose a file')
     const f = new File(['words'], 'Zorvan Quillfeather notes.made', { type: 'text/x-made-up' })
     await userEvent.upload(input, f)
     expect(props.onPick).toHaveBeenCalledWith(f)

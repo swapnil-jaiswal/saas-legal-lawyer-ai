@@ -220,6 +220,10 @@ export const PartyRegister = ({ parties, onChange }: PartyRegisterProps) => {
 
   return (
     <div id="party-register" className="card" style={{ boxSizing: 'border-box', maxWidth: '100%', padding: 16 }}>
+      <h3 className="section-title" style={{ margin: '0 0 8px', display: 'flex', alignItems: 'center', gap: 6 }}>
+        <Icon name="users" size={18} />
+        {t('design_m.party_register')}
+      </h3>
       <p className="muted" style={{ margin: '0 0 8px', fontSize: 13 }}>
         {t('parties.register.mask_note')}
       </p>
@@ -241,7 +245,7 @@ export const PartyRegister = ({ parties, onChange }: PartyRegisterProps) => {
           ))}
         </ul>
       )}
-      <button type="button" style={buttonStyle} onClick={add}>
+      <button id="party-register-add" type="button" style={buttonStyle} onClick={add}>
         <Icon name="plus" size={16} />
         {t('parties.register.add')}
       </button>

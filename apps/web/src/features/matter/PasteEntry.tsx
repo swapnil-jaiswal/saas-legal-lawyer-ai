@@ -23,7 +23,11 @@ const controlStyle: CSSProperties = {
 
 const buttonRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 4 };
 
-const hintStyle: CSSProperties = { margin: '0 0 8px', fontSize: 13, color: 'var(--danger)' };
+const infoStyle: CSSProperties = { margin: '0 0 12px', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 };
+
+const staleStyle: CSSProperties = { margin: '0 0 12px', fontSize: 13, color: 'var(--danger)' };
+
+const linkButtonStyle: CSSProperties = { minHeight: 44, padding: '6px 8px', fontSize: 14, display: 'inline-flex', alignItems: 'center' };
 
 const noteStyle: CSSProperties = { margin: '8px 0 0', fontSize: 13 };
 
@@ -32,10 +36,12 @@ const namesStyle: CSSProperties = { margin: '0 0 12px', padding: 0, border: 'non
 const nameButtonStyle: CSSProperties = { display: 'block', width: '100%', marginBottom: 6, textAlign: 'left' };
 
 // The paste screen. Every value arrives as a prop and every action leaves as a prop, so the
-// workspace alone decides what a send or a refresh means. Send is offered only when there is a
+// workspace alone decides what a review means. The review button is offered only when there is a
 // party to name and the preview in hand still matches the text.
+type PasteEntryOwnProps = PasteEntryProps & { onAddParty?(): void };
+
 export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasParty, changedSinceSnapshot,
-  stalePreview, onChange, onAddName, onSubmit, onRefreshPreview, busy }: PasteEntryProps) => {
+  stalePreview, onChange, onAddName, onSubmit, busy, onAddParty }: PasteEntryOwnProps) => {
   const fieldId = useId();
   const orderId = `${fieldId}-order`;
   const factsId = `${fieldId}-facts`;
@@ -55,13 +61,16 @@ export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasPa
       <p className="muted" style={{ margin: '0 0 12px' }}>{t('facts.paste_intro')}</p>
 
       {!registerHasParty ? (
-        <p id={hintId} role="status" style={hintStyle}>
-          {t('facts.need_party')}
-        </p>
+        <div id={hintId} role="status" className="callout callout--info" style={infoStyle}>
+          <span>{t('facts.need_party')}</span>
+          <button type="button" className="btn-quiet" style={linkButtonStyle} onClick={() => onAddParty?.()}>
+            {t('design_m.add_party')}
+          </button>
+        </div>
       ) : null}
 
       {stalePreview ? (
-        <p id={staleId} role="status" style={hintStyle}>
+        <p id={staleId} role="status" style={staleStyle}>
           {t('facts.stale_preview')}
         </p>
       ) : null}
@@ -106,20 +115,12 @@ export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasPa
       <div style={buttonRowStyle}>
         <button
           type="button"
-          onClick={onRefreshPreview}
-          disabled={busy}
-          style={changedSinceSnapshot ? { borderColor: 'var(--accent)', fontWeight: 600 } : undefined}
-        >
-          {t('facts.refresh_preview')}
-        </button>
-        <button
-          type="button"
           className="btn-primary"
           onClick={onSubmit}
           disabled={!canSend}
           aria-describedby={describedBy === '' ? undefined : describedBy}
         >
-          {t('facts.send')}
+          {t('design_m.review_masked_text')}
         </button>
       </div>
 

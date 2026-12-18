@@ -13,7 +13,7 @@
 //
 // Every name is made up and the only email is advocate@example.com, assembled in the fixtures. Labels come from the
 // real screens: NewDraftForm "Title" and DocTypePicker "Document type", the Case details "Court", "Bare facts",
-// "Send", "Confirm and send", the Document tab list, "Download", the Settings groups and the tracker filters.
+// "Review masked text", "Confirm and send", the Document tab list, "Download", the Settings groups and the tracker filters.
 //
 // Run it on port 5327:   ARZI_WEB_PORT=5327 npx playwright test e2e/next.spec.ts --trace off --workers=1
 import { readFile } from 'node:fs/promises';
@@ -217,7 +217,7 @@ test('keyboard only: a notice from the new-draft form to the downloaded file', a
   }
 
   // Send previews the masked text and its own button sends; the fake model answers with one fact.
-  await walkTo(page, /^button "Send"$/, { max: 200 });
+  await walkTo(page, /^button "Review masked text"$/, { max: 200 });
   await page.keyboard.press('Enter');
   await expect(page.getByRole('tab', { name: 'Preview', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('region', { name: 'Masked text' })).toBeVisible();
@@ -377,7 +377,7 @@ test('a Hindi draft prints Devanagari paragraph numbers in the file and says its
   await page.getByLabel('Date of the notice').fill(NOTICE_DATE);
   await addParty(page, NAME_A);
   await page.getByLabel('Bare facts').fill(BARE_FACTS);
-  await page.getByRole('button', { name: 'Send' }).click();
+  await page.getByRole('button', { name: 'Review masked text' }).click();
   await page.getByRole('button', { name: 'Confirm and send' }).click();
   await expect.poll(() => modelCalls(world, 'extract')).toBe(1);
   await openTab(page, 'Entry');

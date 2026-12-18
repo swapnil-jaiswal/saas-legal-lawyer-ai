@@ -1,6 +1,6 @@
 // End-to-end matter workspace (P2-WEB-WIRING). Google and the relay are faked with page.route; every body sent to
 // /v1/model is recorded. Labels come from the real screens: tabs "Entry", "Preview", "Sections", "Questions",
-// "Authorities"; PasteEntry "Bare facts", "Send"; MaskPreview "Confirm and send"; PartyRegister "Add party", "Name".
+// "Authorities"; PasteEntry "Bare facts", "Review masked text"; MaskPreview "Confirm and send"; PartyRegister "Add party", "Name".
 // Same fake sign-in as shell.spec.ts: button "Sign in with Google (test)".
 import { expect, test, type Page } from '@playwright/test';
 
@@ -133,7 +133,7 @@ for (const width of [375, 1280]) {
     await addParty(page, NAME_A);
     await addParty(page, NAME_B);
     await page.getByLabel('Bare facts').fill(`${NAME_A} was dismissed by ${NAME_B} on 3 March 2026.`);
-    await page.getByRole('button', { name: 'Send' }).click();
+    await page.getByRole('button', { name: 'Review masked text' }).click();
     await expect(page.getByRole('tab', { name: 'Preview' })).toHaveAttribute('aria-selected', 'true');
     expect(relay.sent.filter((s) => s.path === '/v1/model')).toHaveLength(0);
     await expectNoHorizontalScroll(page, width, 'Preview');
@@ -172,7 +172,7 @@ test('a surname left in the facts is hidden before anything leaves the browser',
   await addParty(page, NAME_A);
   await addParty(page, NAME_B);
   await page.getByLabel('Bare facts').fill(`${NAME_A} was dismissed; Tandakar signed the order on 3 March 2026.`);
-  await page.getByRole('button', { name: 'Send' }).click();
+  await page.getByRole('button', { name: 'Review masked text' }).click();
   await expect(page.getByRole('tab', { name: 'Preview' })).toHaveAttribute('aria-selected', 'true');
 
   const notice = page.getByText(/Part of a party's name is still visible: Tandakar\./);

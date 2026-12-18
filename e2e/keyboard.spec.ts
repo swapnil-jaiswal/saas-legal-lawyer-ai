@@ -273,7 +273,7 @@ test('keyboard only: sign in, enter a matter and download the Word file', async 
 
   // 5. Send walks round the whole screen again (the paste box sits above the register), so the walk also proves
   //    that no part of the page traps the focus.
-  const forward = await walkTo(page, /^button "Send"$/, { max: 200 });
+  const forward = await walkTo(page, /^button "Review masked text"$/, { max: 200 });
   expect(forward.stops.some((stop) => /\[role=tab\] "Entry"/.test(stop.what)),
     'the walk back to Send passes the workspace tabs, so the whole page is reachable').toBe(true);
   await page.keyboard.press('Enter');
@@ -673,7 +673,7 @@ test('a tab opened from the keyboard keeps the focus in the workspace', async ({
     .not.toBe('button[role=tab] "Entry"');
 
   // Enter on Send opens the Preview tab, and the focus is on it: the next Tab goes into the panel that opened.
-  await walkTo(page, /^button "Send"$/, { max: 120 });
+  await walkTo(page, /^button "Review masked text"$/, { max: 120 });
   await page.keyboard.press('Enter');
   await expect(page.getByRole('tab', { name: 'Preview', exact: true })).toHaveAttribute('aria-selected', 'true');
   const stop = await focusedStop(page, 0);

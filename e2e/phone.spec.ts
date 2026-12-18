@@ -203,7 +203,7 @@ const openMatter = async (page: Page, title: string): Promise<void> => {
 /** Entry, interview and preview, then the extraction; the answer makes one fact, which is confirmed. */
 const sendMatter = async (page: Page): Promise<void> => {
   await page.getByLabel('Bare facts').fill(BARE_FACTS);
-  await page.getByRole('button', { name: 'Send' }).click();
+  await page.getByRole('button', { name: 'Review masked text' }).click();
   await expect(page.getByRole('tab', { name: 'Preview' })).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('button', { name: 'Confirm and send' }).click();
   // The facts live on the Entry tab, which a hidden panel keeps out of the page's own tree.
@@ -411,7 +411,7 @@ for (const size of SIZES) {
     await openMatter(page, `Invented preview writ ${size.width}`);
     await addParty(page, NAME_B);
     await page.getByLabel('Bare facts').fill(BARE_FACTS);
-    await page.getByRole('button', { name: 'Send' }).click();
+    await page.getByRole('button', { name: 'Review masked text' }).click();
     await expect(page.getByRole('tab', { name: 'Preview' })).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByRole('region', { name: 'Masked text' })).toContainText('[[PARTY_1]]');
     await expectPhoneScreen(page, size.width, `Preview ${size.label}`);
@@ -568,7 +568,7 @@ for (const size of SIZES) {
     await expectPhoneScreen(page, size.width, `Entry with a 120-character title and a Hindi name ${size.label}`);
 
     // The preview carries the same name, masked.
-    await page.getByRole('button', { name: 'Send' }).click();
+    await page.getByRole('button', { name: 'Review masked text' }).click();
     await expect(page.getByRole('region', { name: 'Masked text' })).toContainText('[[PARTY_1]]');
     await expectPhoneScreen(page, size.width, `Preview with a Hindi name ${size.label}`);
 
@@ -640,7 +640,7 @@ for (const size of SIZES) {
     await page.getByRole('button', { name: 'Keep imported text' }).click();
     await expect(page.getByRole('button', { name: 'Keep imported text' })).toHaveCount(0);
 
-    await page.getByRole('button', { name: 'Send' }).click();
+    await page.getByRole('button', { name: 'Review masked text' }).click();
     await expect(page.getByRole('region', { name: 'Masked text' })).toBeVisible();
     await walk('Preview');
     await page.getByRole('button', { name: 'Confirm and send' }).click();

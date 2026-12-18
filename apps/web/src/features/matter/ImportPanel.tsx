@@ -7,6 +7,7 @@ import type { ChangeEvent, CSSProperties, FC } from 'react';
 import type { ImportPanelProps } from '../../contract45';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
+import { FileButton } from '../../ui/FileButton';
 
 const sectionStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', minWidth: 0, padding: 16 };
 
@@ -125,16 +126,11 @@ export const ImportPanel: FC<ImportPanelProps> = ({
       </div>
 
       <div style={{ boxSizing: 'border-box', maxWidth: '100%' }}>
-        <label style={labelStyle} htmlFor={ids.file}>
-          {t('annexures.import.choose_file')}
-        </label>
-        <input
+        <FileButton
           id={ids.file}
-          type="file"
-          style={controlStyle}
+          label={t('annexures.import.choose_file')}
           accept={accept.join(',')}
           disabled={busy || pending}
-          aria-describedby={ids.fileHint}
           onChange={pickFile}
         />
         <span id={ids.fileHint} className="muted" style={{ display: 'block', fontSize: 13, marginTop: 4 }}>
