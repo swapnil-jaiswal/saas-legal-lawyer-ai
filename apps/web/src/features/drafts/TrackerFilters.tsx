@@ -14,9 +14,7 @@ const gridStyle: CSSProperties = {
   alignItems: 'flex-end',
   gap: 12,
   maxWidth: '100%',
-  padding: 12,
-  border: '1px solid #d0d0d0',
-  borderRadius: 8,
+  padding: 16,
 };
 
 const fieldStyle: CSSProperties = { flex: '1 1 180px', minWidth: 0 };
@@ -68,7 +66,7 @@ export const TrackerFilters = ({ t, value, options, statuses, onChange }: Tracke
   const send = (patch: Partial<TrackerFilter>): void => onChange(compact({ ...value, ...patch }));
 
   return (
-    <div style={gridStyle}>
+    <div className="card" style={gridStyle}>
       <div style={fieldStyle}>
         <label style={labelStyle} htmlFor={`${fieldId}-type`}>
           {t('tracker.filter.doc_type')}

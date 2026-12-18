@@ -12,6 +12,8 @@ export interface FilingChecklistPanelProps {
   docTypeId: string;
   checked: readonly string[];
   onChange(next: string[]): void;
+  /** The file the ticks belong to, when the draft prints more than one. */
+  documentName?: string;
   /** How many citations the advocate checked himself, when the screen counts them; absent says nothing at all. */
   selfCheckedCount?: number;
 }
@@ -19,10 +21,10 @@ export interface FilingChecklistPanelProps {
 // Narrow screens first: nothing has a fixed width, text wraps anywhere and a row never grows past the screen.
 const sectionStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', minWidth: 0 };
 
-const headingStyle: CSSProperties = { fontSize: 16, margin: '0 0 6px', overflowWrap: 'anywhere' };
+const headingStyle: CSSProperties = { fontSize: 18, margin: '0 0 6px', overflowWrap: 'anywhere' };
 
 const noticeStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', margin: '0 0 12px', fontSize: 13,
-  color: '#555', overflowWrap: 'anywhere' };
+  overflowWrap: 'anywhere' };
 
 // The count of citations the advocate checked himself: one quiet line, beside the reminder and above the points.
 const selfCheckStyle: CSSProperties = { ...noticeStyle, margin: '0 0 12px' };
@@ -40,7 +42,7 @@ const boxStyle: CSSProperties = { boxSizing: 'border-box', flex: '0 0 auto', wid
 const labelStyle: CSSProperties = { display: 'flex', alignItems: 'center', flex: '1 1 auto', maxWidth: '100%', minWidth: 0,
   minHeight: 44, fontSize: 16, lineHeight: '24px', overflowWrap: 'anywhere' };
 
-export const FilingChecklistPanel = ({ docTypeId, checked, onChange, selfCheckedCount }: FilingChecklistPanelProps) => {
+export const FilingChecklistPanel = ({ docTypeId, checked, onChange, selfCheckedCount, documentName }: FilingChecklistPanelProps) => {
   const t = useT();
   const t2 = useS2T();
   // One prefix per panel, so two panels on one page still give every box its own id.
@@ -57,11 +59,14 @@ export const FilingChecklistPanel = ({ docTypeId, checked, onChange, selfChecked
   };
 
   return (
-    <section style={sectionStyle} aria-labelledby={headingId}>
-      <h2 style={headingStyle} id={headingId}>
+    <section className="card" style={{ ...sectionStyle, padding: 16 }} aria-labelledby={headingId}>
+      <h2 className="section-title" style={headingStyle} id={headingId}>
         {t(FILING_HEADING_KEY)}
       </h2>
-      <p role="note" style={noticeStyle}>
+      {documentName === undefined ? null : (
+        <p style={{ ...noticeStyle, fontSize: 16, fontWeight: 600 }}>{t('filing.for_document', { document: documentName })}</p>
+      )}
+      <p className="muted" role="note" style={noticeStyle}>
         {t(FILING_NOTICE_KEY)}
       </p>
       {/* The citations the advocate checked himself are counted here only when the screen hands the count over: the
@@ -70,7 +75,7 @@ export const FilingChecklistPanel = ({ docTypeId, checked, onChange, selfChecked
         <p style={selfCheckStyle}>{t2('s2cite.checklist.self_checked', { count: selfCheckedCount })}</p>
       )}
       {items.length === 0 ? null : (
-        <ul style={listStyle}>
+        <ul className="form-grid" style={listStyle}>
           {items.map((item, index) => {
             const boxId = `${prefix}-filing-${index}`;
             return (

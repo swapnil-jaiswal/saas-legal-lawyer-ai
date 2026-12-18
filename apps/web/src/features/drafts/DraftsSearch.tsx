@@ -44,9 +44,7 @@ const barStyle: CSSProperties = {
   gap: 12,
   maxWidth: '100%',
   marginBottom: 12,
-  padding: 12,
-  border: '1px solid #d0d0d0',
-  borderRadius: 8,
+  padding: 16,
 }
 
 const fieldStyle: CSSProperties = { flex: '1 1 180px', minWidth: 0 }
@@ -72,8 +70,8 @@ const clearStyle: CSSProperties = {
   fontSize: 15,
 }
 
-const hintStyle: CSSProperties = { display: 'block', fontSize: 13, color: '#555', marginTop: 4 }
-const countStyle: CSSProperties = { margin: '0 0 8px', fontSize: 13, color: '#555' }
+const hintStyle: CSSProperties = { display: 'block', fontSize: 13, marginTop: 4 }
+const countStyle: CSSProperties = { margin: '0 0 8px', fontSize: 13 }
 
 const docTypeOf = (meta: DraftMeta): string => {
   const stored = typeof meta.docType === 'string' ? meta.docType.trim() : ''
@@ -212,14 +210,14 @@ export const DraftsSearch = ({ drafts, today, store, onOpen, onUpdateMeta, statu
       // The account has no draft at all: the list says so in its own words, as it always has.
       <DraftsList drafts={drafts} today={today} onOpen={onOpen} onUpdateMeta={onUpdateMeta} statuses={statuses} t={t} />
     ) : shown.length === 0 ? (
-      <p style={{ margin: 0, color: '#666' }} role="status">{t('draft_search.none')}</p>
+      <p className="muted" style={{ margin: 0 }} role="status">{t('draft_search.none')}</p>
     ) : (
       <DraftsList drafts={shown} today={today} onOpen={onOpen} onUpdateMeta={onUpdateMeta} statuses={statuses} t={t} />
     )
 
   return (
     <div>
-      <div style={barStyle} role="search">
+      <div className="card" style={barStyle} role="search">
         <div style={wideFieldStyle}>
           <label style={labelStyle} htmlFor={`${fieldId}-search`}>
             {t('draft_search.label')}
@@ -233,7 +231,7 @@ export const DraftsSearch = ({ drafts, today, store, onOpen, onUpdateMeta, statu
             aria-describedby={`${fieldId}-hint`}
             onChange={(event) => setQuery(event.target.value)}
           />
-          <span id={`${fieldId}-hint`} style={hintStyle}>{t('draft_search.hint')}</span>
+          <span id={`${fieldId}-hint`} className="muted" style={hintStyle}>{t('draft_search.hint')}</span>
         </div>
 
         <div style={fieldStyle}>
@@ -293,7 +291,7 @@ export const DraftsSearch = ({ drafts, today, store, onOpen, onUpdateMeta, statu
       </div>
 
       {live.length === 0 ? null : (
-        <p style={countStyle} role="status">
+        <p className="badge" style={countStyle} role="status">
           {t('draft_search.count', { shown: shown.length, total: live.length })}
         </p>
       )}

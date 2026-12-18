@@ -750,6 +750,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     setView('drafts');
     returnFocusToOpener.current = true;
     setDraftInFront(false);
+    setTopSignal((count) => count + 1);
   }, [openById, reload]);
 
   // Closing the draft returns the keyboard to the row that opened it, once the view holding it is in front again.
@@ -760,12 +761,39 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     if (opener !== null && opener.isConnected) opener.focus();
   }, [draftInFront]);
 
+  // A view the advocate chose is read from its first line, whatever the page before it was scrolled to. The focus stays
+  // on the pressed button, which says which view is the current one. A list read again moves nothing.
+  const [topSignal, setTopSignal] = useState(0);
+  const viewRef = useRef(view);
+  const focusDraftsNext = useRef(false);
+  viewRef.current = view;
+  useEffect(() => {
+    if (topSignal === 0) return;
+    try {
+      window.scrollTo(0, 0);
+    } catch {
+      // A browser without scrolling keeps the page where it is.
+    }
+    // Credits is reached from the foot of the page and Drafts after a delete took the pressed button away, so reading
+    // starts at the view's heading, not at a link left behind or at the top of the page.
+    const headingId = viewRef.current === 'credits' ? 'credits-heading' : focusDraftsNext.current ? 'drafts-heading' : null;
+    focusDraftsNext.current = false;
+    if (headingId !== null) {
+      const heading = document.getElementById(headingId);
+      if (heading !== null) {
+        heading.setAttribute('tabindex', '-1');
+        heading.focus({ preventScroll: true });
+      }
+    }
+  }, [topSignal]);
+
   // A press on a view puts that view in front of the open draft, which is folded away and kept, not closed.
   // The lists are read again then: a date, a title or a court written in the draft shows in them without closing it.
   const chooseView = useCallback((id: string): void => {
     setDeleteAsking(false);
     setView(NAV.find((item) => item.id === id)?.id ?? 'due');
     setDraftInFront(false);
+    setTopSignal((count) => count + 1);
     void reload();
   }, [reload]);
 
@@ -782,6 +810,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     setDeleteAsking(false);
     setView('credits');
     setDraftInFront(false);
+    setTopSignal((count) => count + 1);
   }, []);
 
   const deleteButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -871,6 +900,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       if (!gone || !isOpen(store)) return;
       setView('drafts');
       setDraftInFront(false);
+      focusDraftsNext.current = true;
+      setTopSignal((count) => count + 1);
     });
   }, [account, drafts, isOpen]);
 
@@ -971,7 +1002,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // The list is null while the account's store is read, and after a read that failed.
   const loading = drafts.drafts === null && drafts.notice === null;
   const loadingDrafts = (
-    <p style={{ margin: 0, color: '#666' }} role="status">
+    <p style={{ margin: 0, color: 'var(--ink-soft)' }} role="status">
       Loading drafts…
     </p>
   );

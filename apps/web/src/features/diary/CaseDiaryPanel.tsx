@@ -21,8 +21,9 @@ import type { DiaryEntry, DiaryEntryInput, DiaryEntryPatch, DiaryRow } from '@ar
 import { diaryWord } from '@arzi/core/caseDiaryMessages'
 import type { DiaryKey } from '@arzi/core/caseDiaryMessages'
 import type { UiLang } from '@arzi/core/signaturesNext'
-import { useUiLang } from '../../i18n/language'
-import { DateWords, dateBoxDescribedBy } from '../shared/DateWords'
+import { useUiLang } from '../../i18n/language';
+import { Icon } from '../../ui/Icon';
+import { DateWords, dateBoxDescribedBy } from '../shared/DateWords';
 
 export interface CaseDiaryPanelProps {
   /** The stored entries, tombstones included: the panel shows the live ones, newest first. */
@@ -46,28 +47,30 @@ const EMPTY_INPUT: DiaryEntryInput = {
   toDo: '',
 }
 
-const panel: CSSProperties = { display: 'flex', flexDirection: 'column', gap: '0.5rem', minWidth: 0 }
-const toggle: CSSProperties = { minHeight: 44, padding: '6px 10px', fontSize: 16, alignSelf: 'flex-start' }
-const notice: CSSProperties = { margin: 0, fontSize: 13, color: '#555', overflowWrap: 'anywhere' }
+const panel: CSSProperties = { display: 'flex', flexDirection: 'column', gap: '0.5rem', minWidth: 0, padding: 16 }
+const toggle: CSSProperties = { minHeight: 44, padding: '6px 10px', fontSize: 16, alignSelf: 'flex-start',
+  display: 'inline-flex', alignItems: 'center', gap: 6 }
+const notice: CSSProperties = { margin: 0, fontSize: 13, overflowWrap: 'anywhere' }
 // minHeight keeps the list a box of its own while it holds no row: without it an empty list is a zero height element,
 // which a screen reader and a browser test both report as not there, and the empty message below looks unattached.
 const list: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, minHeight: 8, display: 'flex', flexDirection: 'column',
   gap: '0.5rem', minWidth: 0 }
-const rowStyle: CSSProperties = { border: '1px solid #d0d0d0', borderRadius: '0.4rem', padding: '0.5rem',
+const rowStyle: CSSProperties = { borderTop: '1px solid var(--line)', padding: '0.5rem 0',
   display: 'flex', flexDirection: 'column', gap: '0.4rem', minWidth: 0, boxSizing: 'border-box' }
 const fields: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: '0.5rem', minWidth: 0 }
 const fieldBox: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 2, flex: '1 1 8rem', minWidth: 0 }
 // The two lines a name or a step goes on need the room of a whole row at phone width: their words wrap, where a date
 // never does, so a narrow column would hide the end of the line until the advocate scrolled inside the box.
 const wideFieldBox: CSSProperties = { ...fieldBox, flex: '1 1 12rem' }
-const label: CSSProperties = { fontSize: 13, overflowWrap: 'anywhere' }
+const label: CSSProperties = { fontSize: 13, fontWeight: 600, overflowWrap: 'anywhere' }
 const control: CSSProperties = { width: '100%', boxSizing: 'border-box', minWidth: 0, minHeight: 32,
   padding: '4px 6px', fontSize: 16, overflowWrap: 'anywhere' }
 const legacyWords: CSSProperties = { margin: 0, fontWeight: 600, overflowWrap: 'anywhere' }
 const legacyLine: CSSProperties = { margin: 0, overflowWrap: 'anywhere' }
 const buttonRow: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: '0.4rem', alignItems: 'center' }
-const button: CSSProperties = { minHeight: 44, padding: '6px 10px', fontSize: 14 }
-const empty: CSSProperties = { margin: 0, color: '#666' }
+const button: CSSProperties = { minHeight: 44, padding: '6px 10px', fontSize: 14,
+  display: 'inline-flex', alignItems: 'center', gap: 6 }
+const empty: CSSProperties = { margin: 0 }
 // A line for the screen reader that the eye does not need: it gives each Delete button the date of hearing it belongs
 // to, without putting a word on the screen that the catalogue does not hold.
 const aloudOnly: CSSProperties = { position: 'absolute', width: 1, height: 1, margin: -1, padding: 0,
@@ -213,6 +216,7 @@ const DiaryEntryRow = ({ entry, idBase, lang, undoable, onChange, onRemove, onUn
           aria-describedby={hearing === '' ? undefined : hearingAloudId}
           onClick={() => onRemove(entry.id)}
         >
+          <Icon name="trash-2" size={16} />
           {word('diary.delete')}
         </button>
         {hearing === '' ? null : <span id={hearingAloudId} style={aloudOnly}>{hearing}</span>}
@@ -236,7 +240,7 @@ export const CaseDiaryPanel = ({ entries, legacy, undoableId, onAdd, onChange, o
   const liveRows = rows.filter((item) => !item.legacy)
 
   return (
-    <div style={panel}>
+    <div className="card" style={panel}>
       <button
         type="button"
         style={toggle}
@@ -244,12 +248,13 @@ export const CaseDiaryPanel = ({ entries, legacy, undoableId, onAdd, onChange, o
         aria-controls={open ? listId : undefined}
         onClick={() => setOpen((was) => !was)}
       >
+        <Icon name="scroll-text" size={18} />
         {word('diary.summary')}
       </button>
 
       {open ? (
         <>
-          <p role="note" style={notice}>
+          <p role="note" className="muted" style={notice}>
             {word('diary.notice')}
           </p>
           <ul id={listId} aria-label={word('diary.list')} style={list}>
@@ -278,8 +283,9 @@ export const CaseDiaryPanel = ({ entries, legacy, undoableId, onAdd, onChange, o
               )
             })}
           </ul>
-          {liveRows.length === 0 ? <p style={empty}>{word('diary.empty')}</p> : null}
+          {liveRows.length === 0 ? <p className="muted" style={empty}>{word('diary.empty')}</p> : null}
           <button type="button" style={{ ...button, alignSelf: 'flex-start' }} onClick={() => onAdd({ ...EMPTY_INPUT })}>
+            <Icon name="plus" size={16} />
             {word('diary.add')}
           </button>
         </>

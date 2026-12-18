@@ -87,11 +87,25 @@ test('sign-in flow shows the usage meter', async ({ page }) => {
   await signIn(page);
 });
 
-test('phone layout has a Menu button and no horizontal scroll', async ({ page }) => {
+test('phone layout has the four views in a bar at its foot and no horizontal scroll', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto('/');
   await signIn(page);
-  await expect(page.getByRole('button', { name: 'Menu' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Menu' })).toHaveCount(0);
+  // The bar stays at the foot of the window, also when the page has moved.
+  const bar = page.getByRole('navigation', { name: 'Main' });
+  const footOfBar = async (): Promise<number> => {
+    const box = await bar.boundingBox();
+    return box === null ? -1 : Math.round(box.y + box.height);
+  };
+  expect(await footOfBar()).toBe(812);
+
+  // Another view starts at its first line, also when the page before it was scrolled.
+  await bar.getByRole('button', { name: 'Drafts' }).click();
+  await page.evaluate('window.scrollTo(0, 300)');
+  await expect.poll(() => page.evaluate<number>('window.scrollY')).toBeGreaterThan(0);
+  await bar.getByRole('button', { name: 'Settings' }).click();
+  await expect.poll(() => page.evaluate<number>('window.scrollY')).toBe(0);
 
   // A title with no space to break at, and a long note: the widest content the card, the
   // open draft and the lists ever hold. Without them this test only measured empty views.
@@ -115,6 +129,10 @@ test('phone layout has a Menu button and no horizontal scroll', async ({ page })
   await page.getByRole('button', { name: 'Create draft' }).click();
   await page.getByLabel('Note').fill(note);
   await expect(page.getByLabel('Note')).toHaveValue(note);
+  // Drafts is longer than the window: the page moves and the bar does not.
+  await page.evaluate('window.scrollTo(0, 300)');
+  await expect.poll(() => page.evaluate<number>('window.scrollY')).toBeGreaterThan(0);
+  expect(await footOfBar()).toBe(812);
   await expectNoHorizontalScroll('Drafts');
 
   // The open draft's own page for the same draft.
@@ -133,12 +151,26 @@ test('phone layout has a Menu button and no horizontal scroll', async ({ page })
   await expectNoHorizontalScroll('Backup');
 });
 
-test('laptop layout shows the navigation without the menu', async ({ page }) => {
+test('laptop layout shows the navigation in a rail on the left', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/');
   await signIn(page);
   await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Menu' })).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Menu' })).toHaveCount(0);
+  const railNav = page.getByRole('navigation', { name: 'Main' });
+  // In a very short window the rail scrolls on its own, so its last view can still be reached.
+  await page.setViewportSize({ width: 1280, height: 180 });
+  await railNav.getByRole('button', { name: 'Settings' }).focus();
+  const last = await railNav.getByRole('button', { name: 'Settings' }).boundingBox();
+  expect(last!.y + last!.height, 'Settings is inside the window').toBeLessThanOrEqual(180);
+  const wider = await railNav.evaluate((element) => element.scrollWidth - element.clientWidth);
+  expect(wider, 'the views stay in one column').toBeLessThanOrEqual(0);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const rail = await railNav.boundingBox();
+  const body = await page.getByRole('main').boundingBox();
+  expect(rail, 'the rail is on the page').not.toBeNull();
+  expect(rail!.x).toBe(0);
+  expect(rail!.x + rail!.width, 'the rail stands beside the page body').toBeLessThanOrEqual(body!.x);
 });
 
 test('a created draft is still listed after reload', async ({ page }) => {

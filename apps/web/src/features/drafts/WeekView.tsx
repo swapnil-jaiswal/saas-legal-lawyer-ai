@@ -3,6 +3,7 @@
 import type { CSSProperties } from 'react';
 import type { TrackerRow } from '@arzi/core/signaturesNext';
 import type { WeekViewProps } from '../../contractNext';
+import { Icon } from '../../ui/Icon';
 import './WeekView.css';
 
 const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
@@ -10,7 +11,7 @@ const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
 const pageStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%' };
 
 const titleStyle: CSSProperties = { margin: '0 0 4px', fontSize: 20 };
-const weekStyle: CSSProperties = { margin: '0 0 12px', fontSize: 15, fontWeight: 500, color: '#555' };
+const weekStyle: CSSProperties = { margin: '0 0 12px', fontSize: 15 };
 
 const sectionStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', marginBottom: 16 };
 const sectionHeadStyle: CSSProperties = { margin: '0 0 6px', fontSize: 15 };
@@ -20,39 +21,34 @@ const listStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, max
 const itemStyle: CSSProperties = {
   boxSizing: 'border-box',
   maxWidth: '100%',
-  marginBottom: 8,
-  padding: 10,
-  border: '1px solid #d0d0d0',
-  borderRadius: 8,
+  padding: 14,
 };
 
+// The title reads as a title and shows it is a control when pointed at, through the shared class.
 const titleButtonStyle: CSSProperties = {
   background: 'none',
   border: 'none',
   padding: 0,
   margin: 0,
-  font: 'inherit',
-  fontWeight: 600,
   textAlign: 'left',
-  textDecoration: 'underline',
   cursor: 'pointer',
   wordBreak: 'break-word',
 };
 
-const badgeStyle: CSSProperties = { marginLeft: 6, fontSize: 12, color: '#a33' };
-const noteStyle: CSSProperties = { marginTop: 4, fontSize: 13, color: '#555', overflowWrap: 'anywhere' };
-const emptyStyle: CSSProperties = { margin: 0, fontSize: 13, color: '#666' };
+const badgeStyle: CSSProperties = { marginLeft: 6, fontSize: 12 };
+const noteStyle: CSSProperties = { marginTop: 4, fontSize: 13, overflowWrap: 'anywhere' };
+const emptyStyle: CSSProperties = { margin: 0, fontSize: 13 };
 
 const Row = ({ t, row, onOpen }: { t: WeekViewProps['t']; row: TrackerRow; onOpen(id: string): void }) => (
   <li style={itemStyle}>
-    <button type="button" className="week-title-button" style={titleButtonStyle} onClick={() => onOpen(row.meta.id)}>
+    <button type="button" className="title-link week-title-button" style={titleButtonStyle} onClick={() => onOpen(row.meta.id)}>
       {row.meta.title}
     </button>
-    {row.meta.urgent ? <span style={badgeStyle}>{t('tracker.urgent')}</span> : null}
-    {row.overdue ? <span style={badgeStyle}>{t('tracker.overdue')}</span> : null}
+    {row.meta.urgent ? <span className="badge badge--danger" style={badgeStyle}>{t('tracker.urgent')}</span> : null}
+    {row.overdue ? <span className="badge badge--danger" style={badgeStyle}>{t('tracker.overdue')}</span> : null}
     {row.due !== null || row.meta.orderNote !== '' ? (
-      <div style={noteStyle}>
-        {row.due !== null ? <span>{row.due}</span> : null}
+      <div className="muted" style={noteStyle}>
+        {row.due !== null ? <span className="figures">{row.due}</span> : null}
         {row.due !== null && row.meta.orderNote !== '' ? <span> · </span> : null}
         {row.meta.orderNote !== '' ? <span>{row.meta.orderNote}</span> : null}
       </div>
@@ -72,11 +68,14 @@ const DaySection = ({
   onOpen(id: string): void;
 }) => (
   <section aria-label={label} style={sectionStyle}>
-    <h4 style={sectionHeadStyle}>{label}</h4>
+    <h4 className="section-title" style={sectionHeadStyle}>
+      <Icon name="calendar-days" size={18} />
+      {label}
+    </h4>
     {rows.length === 0 ? (
-      <p style={emptyStyle}>{t('tracker.nothing_this_day')}</p>
+      <p className="muted" style={emptyStyle}>{t('tracker.nothing_this_day')}</p>
     ) : (
-      <ul style={listStyle}>
+      <ul className="row-list" style={listStyle}>
         {rows.map((row) => (
           <Row key={row.meta.id} t={t} row={row} onOpen={onOpen} />
         ))}
@@ -87,13 +86,16 @@ const DaySection = ({
 
 export const WeekView = ({ t, week, onOpen }: WeekViewProps) => (
   <div style={pageStyle}>
-    <h2 style={titleStyle}>{t('tracker.this_week')}</h2>
-    <h3 style={weekStyle}>{t('tracker.week_of', { monday: week.monday, sunday: week.sunday })}</h3>
+    <h2 className="section-title" style={titleStyle}>{t('tracker.this_week')}</h2>
+    <h3 className="section-title muted" style={weekStyle}>{t('tracker.week_of', { monday: week.monday, sunday: week.sunday })}</h3>
 
     {week.overdue.length > 0 ? (
       <section aria-label={t('tracker.overdue_heading')} style={sectionStyle}>
-        <h4 style={sectionHeadStyle}>{t('tracker.overdue_heading')}</h4>
-        <ul style={listStyle}>
+        <h4 className="section-title" style={sectionHeadStyle}>
+          <Icon name="calendar-clock" size={18} />
+          {t('tracker.overdue_heading')}
+        </h4>
+        <ul className="row-list" style={listStyle}>
           {week.overdue.map((row) => (
             <Row key={row.meta.id} t={t} row={row} onOpen={onOpen} />
           ))}

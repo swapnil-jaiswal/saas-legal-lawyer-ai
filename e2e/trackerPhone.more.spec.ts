@@ -136,6 +136,15 @@ const audit = (page: Page): Promise<Audit> => page.evaluate<Audit>(`(() => {
   // 2b. No two pieces of text lie over each other. Every run of text is measured line by line (the rects of its
   // own text node, not the one box of a wrapped inline span), and two runs are a pair only when neither element
   // holds the other, so a heading and its own span are not compared.
+  // Runs in two different stacking layers (the sticky phone bar over the page body) may pass over each other: the
+  // bar floats above the content while the page scrolls. Text on the same layer still never covers text.
+  const layer = (el) => {
+    for (let node = el; node !== null; node = node.parentElement) {
+      const position = getComputedStyle(node).position;
+      if (position === 'sticky' || position === 'fixed') return node;
+    }
+    return null;
+  };
   const runs = [];
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   while (walker.nextNode()) {
@@ -147,13 +156,14 @@ const audit = (page: Page): Promise<Audit> => page.evaluate<Audit>(`(() => {
     const range = document.createRange();
     range.selectNodeContents(node);
     const rects = Array.from(range.getClientRects()).filter((r) => r.width > 1 && r.height > 1);
-    if (rects.length > 0) runs.push({ parent, text: node.textContent || '', rects });
+    if (rects.length > 0) runs.push({ parent, text: node.textContent || '', rects, layer: layer(parent) });
   }
   const overlaps = [];
   for (let i = 0; i < runs.length; i += 1) {
     for (let j = i + 1; j < runs.length; j += 1) {
       const a = runs[i]; const b = runs[j];
       if (a.parent.contains(b.parent) || b.parent.contains(a.parent)) continue;
+      if (a.layer !== b.layer) continue;
       let hit = false;
       for (const ra of a.rects) {
         for (const rb of b.rects) {

@@ -12,28 +12,28 @@ import type { CSSProperties } from 'react';
 import type { Paragraph } from '@arzi/core/matter';
 import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
 import { useT } from '../../i18n/language';
+import { Icon } from '../../ui/Icon';
 
-const textRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'baseline', minWidth: 0 };
-
-const labelStyle: CSSProperties = { flex: 'none', fontWeight: 600, fontSize: 13, color: '#555' };
-
-const bodyStyle: CSSProperties = {
-  flex: '1 1 12rem', minWidth: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere',
+// The paragraph number sits in a narrow left margin beside its text, as on a filed petition.
+const textRowStyle: CSSProperties = {
+  display: 'grid', gridTemplateColumns: 'minmax(3ch, max-content) minmax(0, 1fr)', columnGap: 12, alignItems: 'baseline', minWidth: 0,
 };
 
-const badgeStyle: CSSProperties = {
-  flex: 'none', fontSize: 12, padding: '1px 6px', border: '1px solid #4a6fa5', borderRadius: 4, color: '#26456a',
-};
+const textRowNoLabelStyle: CSSProperties = { ...textRowStyle, gridTemplateColumns: 'minmax(0, 1fr)' };
+
+const labelStyle: CSSProperties = { fontWeight: 600, fontSize: 13, color: 'var(--ink-soft)', textAlign: 'right' };
+
+const bodyStyle: CSSProperties = { minWidth: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' };
 
 const rowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginTop: 6 };
 
 const boxStyle: CSSProperties = {
-  boxSizing: 'border-box', display: 'block', width: '100%', minWidth: 0, font: 'inherit', padding: '6px 8px',
+  boxSizing: 'border-box', display: 'block', width: '100%', minWidth: 0, padding: '6px 8px',
 };
 
-const noteStyle: CSSProperties = { margin: '2px 0 0', fontSize: 12, color: '#666' };
+const noteStyle: CSSProperties = { margin: '2px 0 0', fontSize: 12 };
 
-const problemStyle: CSSProperties = { margin: '4px 0 0', fontSize: 13, color: '#a33' };
+const problemStyle: CSSProperties = { margin: '4px 0 0', fontSize: 13, color: 'var(--danger)' };
 
 export interface ParagraphEditorProps {
   paragraph: Paragraph;
@@ -60,10 +60,15 @@ export const ParagraphEditor = ({ paragraph, label, render, disabled, onSave, on
   const edited = paragraph.editedBy === 'advocate';
   // The draft's own text as the card shows it, and the mark that says whose words these are.
   const shown = (
-    <div style={textRowStyle}>
+    <div style={label === undefined ? textRowNoLabelStyle : textRowStyle}>
       {label === undefined ? null : <span style={labelStyle}>{label}</span>}
-      <span style={bodyStyle}>{render(paragraph.text)}</span>
-      {edited ? <span style={badgeStyle}>{t('paragraph_edit.edited_by_you')}</span> : null}
+      <span className="sheet-text" style={bodyStyle}>{render(paragraph.text)}</span>
+      {edited ? (
+        <span className="badge badge--info" style={label === undefined ? { justifySelf: 'start' } : { gridColumn: 2, justifySelf: 'start' }}>
+          <Icon name="pencil" size={18} />
+          {t('paragraph_edit.edited_by_you')}
+        </span>
+      ) : null}
     </div>
   );
 
@@ -115,14 +120,18 @@ export const ParagraphEditor = ({ paragraph, label, render, disabled, onSave, on
 
   return (
     <div>
-      <div style={textRowStyle}>
+      <div style={label === undefined ? textRowNoLabelStyle : textRowStyle}>
         {label === undefined ? null : <span style={labelStyle}>{label}</span>}
-        <label style={{ ...bodyStyle, flex: '1 1 100%' }} htmlFor={`${fieldId}-text`}>
+        <label
+          style={label === undefined ? bodyStyle : { ...bodyStyle, gridColumn: 2 }}
+          htmlFor={`${fieldId}-text`}
+        >
           {t('paragraph_edit.text_label')}
         </label>
       </div>
       <textarea
         id={`${fieldId}-text`}
+        className="sheet-text"
         style={boxStyle}
         rows={Math.min(12, Math.max(3, Math.ceil(typing.length / 60)))}
         value={typing}
@@ -151,8 +160,8 @@ export const ParagraphEditor = ({ paragraph, label, render, disabled, onSave, on
         </button>
       </div>
       {problem ? <p role="alert" style={problemStyle}>{t('paragraph_edit.blank')}</p> : null}
-      <p style={noteStyle}>{t('paragraph_edit.marks_kept')}</p>
-      <p style={noteStyle}>{t('paragraph_edit.lapse_note')}</p>
+      <p className="muted" style={noteStyle}>{t('paragraph_edit.marks_kept')}</p>
+      <p className="muted" style={noteStyle}>{t('paragraph_edit.lapse_note')}</p>
     </div>
   );
 };

@@ -324,7 +324,7 @@ async function openTabByKeyboard(page: Page, name: string): Promise<void> {
   await expect(page.getByRole('tab', { name, exact: true })).toHaveAttribute('aria-selected', 'true');
 }
 
-test('keyboard only on a phone: Menu, the drafts list and a draft', async ({ page }) => {
+test('keyboard only on a phone: the bar, the drafts list and a draft', async ({ page }) => {
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 375, height: 860 });
   await fakeWorld(page);
@@ -333,11 +333,8 @@ test('keyboard only on a phone: Menu, the drafts list and a draft', async ({ pag
   await signInByKeyboard(page);
   await expectOneMain(page, 'Due (phone)');
 
-  // The navigation is folded behind Menu; Enter opens it, and the item is then in the tab order.
-  await walkTo(page, /^button "Menu"$/, { max: 10 });
-  await page.keyboard.press('Enter');
+  // The views are in the tab order from the start: nothing has to be opened.
   await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Menu' })).toHaveAttribute('aria-expanded', 'true');
   await walkTo(page, /^button "Drafts"$/, { max: 10 });
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { name: 'Drafts', exact: true })).toBeVisible();
@@ -483,13 +480,13 @@ test('headings start at level 1 and never skip a level', async ({ page }) => {
     }
     expect(headings.every((h) => h.text !== ''), `${view}: every heading has text`).toBe(true);
 
-    // Exactly one level-one heading names the screen, and it is drawn at the size the heading always had (1.2rem,
-    // the h2 size), so the level changed with no change a reader can see.
+    // Exactly one level-one heading names the screen, and it is drawn at one size on every screen (1.5rem, above the
+    // 1.2rem of an h2).
     const named = await levelOne(page);
     expect(named.texts.filter((text) => text === name), `${view}: exactly one level-one heading names it`)
       .toEqual([name]);
     if (only) expect(named.texts, `${view}: no other level-one heading is on the screen`).toEqual([name]);
-    expect(named.sizeInRem, `${view}: the name keeps the 1.2rem size the h2 had`).toBeCloseTo(1.2, 2);
+    expect(named.sizeInRem, `${view}: the name has the 1.5rem size of a screen's name`).toBeCloseTo(1.5, 2);
   };
 
   // The three views, with no draft open: each names itself in one level-one heading.

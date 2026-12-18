@@ -4,7 +4,7 @@
 // model-built sections (disabled while busy is that section); a "Check for contradictions" button; error text in an
 // element with role alert. Per-section card labels are listed in SectionCard.test.tsx.
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ComponentType } from 'react';
 import type { SectionsScreenProps } from '../../contract';
@@ -34,6 +34,57 @@ function setup(over: Partial<ScreenProps> = {}) {
 const region = (name: string) => screen.getByRole('region', { name });
 
 describe('SectionsScreen', () => {
+  it('answers the contradiction check beside its button, with the way to the findings', async () => {
+    const onOpenQuestions = vi.fn();
+    const more = { contradictionsFound: 2, onOpenQuestions } as Partial<ScreenProps>;
+    setup(more);
+    expect(screen.getByText('2 contradictions found')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'See them in Questions' }));
+    expect(onOpenQuestions).toHaveBeenCalledTimes(1);
+  });
+
+  it('says the check does not cover a document type it cannot read', () => {
+    setup({ contradictionsFound: 0, contradictionCoverage: 'partial' } as Partial<ScreenProps>);
+    expect(screen.getByText(/reads only some sections of this draft/)).toBeInTheDocument();
+    expect(screen.queryByText('No contradictions found in the drafted paragraphs')).not.toBeInTheDocument();
+  });
+
+  it('says the check reads nothing of a document none of whose sections it knows', () => {
+    setup({ contradictionsFound: 0, contradictionCoverage: 'none' } as Partial<ScreenProps>);
+    expect(screen.getByText(/reads none of the sections of this draft/)).toBeInTheDocument();
+    expect(screen.queryByText(/only some sections/)).not.toBeInTheDocument();
+    expect(screen.queryByText('No contradictions found in the drafted paragraphs')).not.toBeInTheDocument();
+  });
+
+  it('says the answer again on a second press, a moment after clearing it', () => {
+    vi.useFakeTimers();
+    try {
+      setup({ contradictionsFound: 0, contradictionCoverage: 'full' } as Partial<ScreenProps>);
+      const status = () => document.querySelector('p[role="status"].visually-hidden');
+      fireEvent.click(screen.getByRole('button', { name: 'Check for contradictions' }));
+      act(() => { vi.advanceTimersByTime(150); });
+      expect(status()?.textContent).toBe('No contradictions found in the drafted paragraphs');
+      fireEvent.click(screen.getByRole('button', { name: 'Check for contradictions' }));
+      expect(status()?.textContent).toBe('');
+      act(() => { vi.advanceTimersByTime(150); });
+      expect(status()?.textContent).toBe('No contradictions found in the drafted paragraphs');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the count and the way to the findings on a document checked in part', () => {
+    setup({ contradictionsFound: 2, contradictionCoverage: 'partial', onOpenQuestions: () => {} } as Partial<ScreenProps>);
+    expect(screen.getByText(/2 contradictions found/)).toBeInTheDocument();
+    expect(screen.getByText(/reads only some sections/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'See them in Questions' })).toBeInTheDocument();
+  });
+
+  it('says nothing about contradictions before the check is pressed', () => {
+    setup();
+    expect(screen.queryByText(/contradictions? found/i)).not.toBeInTheDocument();
+  });
+
   it('lists the current document\'s sections in catalogue order', () => {
     setup();
     const titles = screen.getAllByRole('heading').map((h) => h.textContent);

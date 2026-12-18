@@ -12,6 +12,7 @@ import type { IsoDate } from '@arzi/core/types';
 import { SELF_CHECK_SOURCES, validateSelfCheckEntry } from '@arzi/core/selfCheck';
 import type { EntryProblem, SelfCheckEntry, SelfCheckSource } from '@arzi/core/selfCheck';
 import { useS2T } from './s2Words';
+import { Icon } from '../../ui/Icon';
 
 export interface SelfCheckFormProps {
   /** The citation as it stands in the text, shown so the advocate knows which one this is. */
@@ -49,15 +50,15 @@ const formStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', mi
 const headingStyle: CSSProperties = { margin: '0 0 12px', fontSize: 17, lineHeight: '24px', overflowWrap: 'anywhere' };
 const subjectStyle: CSSProperties = {
   boxSizing: 'border-box', maxWidth: '100%', minWidth: 0, margin: '0 0 16px', padding: 10,
-  border: '1px solid #d0d0d0', borderRadius: 8,
+  border: '1px solid var(--line)', borderRadius: 8,
 };
 const citationStyle: CSSProperties = { margin: 0, fontSize: 15, lineHeight: '22px', overflowWrap: 'anywhere' };
 const placeStyle: CSSProperties = {
-  margin: '4px 0 0', fontSize: 13, lineHeight: '20px', color: '#555', overflowWrap: 'anywhere',
+  margin: '4px 0 0', fontSize: 13, lineHeight: '20px', overflowWrap: 'anywhere',
 };
 const alertStyle: CSSProperties = {
-  boxSizing: 'border-box', margin: '0 0 16px', padding: '8px 10px', border: '1px solid #a33', borderRadius: 8,
-  fontSize: 14, lineHeight: '20px', color: '#a33', overflowWrap: 'anywhere',
+  boxSizing: 'border-box', margin: '0 0 16px', padding: '8px 10px',
+  fontSize: 14, lineHeight: '20px', overflowWrap: 'anywhere',
 };
 const groupStyle: CSSProperties = { border: 'none', padding: 0, margin: '0 0 16px', minWidth: 0, maxWidth: '100%' };
 const legendStyle: CSSProperties = { padding: 0, fontSize: 14, fontWeight: 600, lineHeight: '20px', marginBottom: 8 };
@@ -71,7 +72,8 @@ const choiceRowStyle: CSSProperties = { display: 'flex', alignItems: 'flex-start
 const choiceLabelStyle: CSSProperties = { ...labelStyle, marginBottom: 0, fontSize: 15, lineHeight: '22px' };
 const buttonsStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, maxWidth: '100%' };
 const primaryStyle: CSSProperties = {
-  boxSizing: 'border-box', flex: '1 1 160px', minWidth: 0, padding: '10px 12px', fontSize: 16, cursor: 'pointer',
+  boxSizing: 'border-box', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6,
+  flex: '1 1 160px', minWidth: 0, padding: '10px 12px', fontSize: 16, cursor: 'pointer',
 };
 const secondaryStyle: CSSProperties = { ...primaryStyle, flex: '0 1 auto' };
 
@@ -128,16 +130,19 @@ export const SelfCheckForm = ({ citation, place, today, onRecord, onCancel }: Se
 
   return (
     <form onSubmit={submit} noValidate aria-labelledby={`${id}-heading`} style={formStyle}>
-      <h2 id={`${id}-heading`} style={headingStyle}>{t('s2cite.form.heading')}</h2>
+      <h2 id={`${id}-heading`} className="section-title" style={headingStyle}>
+        <Icon name="pencil" size={18} />
+        {t('s2cite.form.heading')}
+      </h2>
 
       {/* The one citation this form is about, in its own words, and where it stands. Neither is a word of ours. */}
       <div style={subjectStyle}>
         <p style={citationStyle}>{citation}</p>
-        <p style={placeStyle}>{place}</p>
+        <p className="muted" style={placeStyle}>{place}</p>
       </div>
 
       {problem === null ? null : (
-        <p id={problemId} ref={alertRef} role="alert" tabIndex={-1} style={alertStyle}>
+        <p id={problemId} ref={alertRef} role="alert" tabIndex={-1} className="callout callout--danger" style={alertStyle}>
           {t(PROBLEM_KEY_OF(problem.kind))}
         </p>
       )}
@@ -204,7 +209,10 @@ export const SelfCheckForm = ({ citation, place, today, onRecord, onCancel }: Se
       </div>
 
       <div style={buttonsStyle}>
-        <button type="submit" style={primaryStyle}>{t('s2cite.form.save')}</button>
+        <button type="submit" style={primaryStyle}>
+          <Icon name="check" size={18} />
+          {t('s2cite.form.save')}
+        </button>
         <button type="button" style={secondaryStyle} onClick={onCancel}>{t('s2cite.form.cancel')}</button>
       </div>
     </form>

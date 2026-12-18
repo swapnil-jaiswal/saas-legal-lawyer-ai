@@ -7,6 +7,8 @@ import { useId } from 'react';
 import type { CSSProperties, FC } from 'react';
 import { HINDI_SOUND_SCHEME } from '@arzi/core/hindiSound';
 import type { LanguageSettingsProps } from '../../contractNext';
+import { Icon } from '../../ui/Icon';
+import type { IconName } from '../../ui/icons';
 import { HindiSoundToggle } from '../hindi/HindiSoundToggle';
 
 type DraftLang = 'en' | 'hi';
@@ -18,14 +20,14 @@ const LANGS: readonly { lang: DraftLang; labelKey: string }[] = [
 ];
 
 const styles = {
-  panel: { boxSizing: 'border-box', maxWidth: '100%' },
+  panel: { boxSizing: 'border-box', maxWidth: '100%', padding: 16 },
   group: { margin: '0 0 16px', maxWidth: '100%', border: 'none', padding: 0 },
-  legend: { margin: '0 0 6px', fontSize: 15, fontWeight: 600 },
+  legend: { display: 'inline-flex', alignItems: 'center', gap: 6, margin: '0 0 6px', fontSize: 15, fontWeight: 600 },
   option: { display: 'flex', alignItems: 'center', gap: 8, margin: '0 0 6px', minWidth: 0 },
   input: { margin: 0, flex: '0 0 auto' },
   label: { minWidth: 0, overflowWrap: 'anywhere' },
-  note: { margin: '0 0 16px', maxWidth: '100%', color: '#444', overflowWrap: 'anywhere' },
-  warning: { margin: '0 0 16px', maxWidth: '100%', color: '#5c4500', overflowWrap: 'anywhere' },
+  note: { margin: '0 0 16px', maxWidth: '100%', overflowWrap: 'anywhere' },
+  warning: { margin: '0 0 16px', maxWidth: '100%', color: 'var(--warn)', overflowWrap: 'anywhere' },
   sound: { margin: '0 0 16px', maxWidth: '100%', minWidth: 0 },
 } as const satisfies Record<string, CSSProperties>;
 
@@ -44,6 +46,8 @@ interface LanguageGroupProps {
   legend: string;
   value: DraftLang;
   onChange(lang: DraftLang): void;
+  /** The icon beside the legend of the first choice, decoration only. */
+  icon?: IconName;
 }
 
 /**
@@ -51,12 +55,13 @@ interface LanguageGroupProps {
  * screens, or two groups of the same screen, never share a radio group by accident, and the
  * group is announced with its legend instead of two loose radios.
  */
-const LanguageGroup = ({ t, legend, value, onChange }: LanguageGroupProps) => {
+const LanguageGroup = ({ t, legend, value, onChange, icon }: LanguageGroupProps) => {
   const groupId = useId();
   const name = useId();
   return (
     <div role="radiogroup" aria-labelledby={groupId} style={styles.group}>
       <p id={groupId} style={styles.legend}>
+        {icon === undefined ? null : <Icon name={icon} size={18} />}
         {legend}
       </p>
       {LANGS.map(({ lang, labelKey }) => {
@@ -102,11 +107,11 @@ export const LanguageSettings: FC<LanguageSettingsProps & LanguageSoundProps> = 
   const numeralsApply = draftLanguage === 'hi';
 
   return (
-    <section style={styles.panel} aria-label={t('settings.draft_language')}>
-      <LanguageGroup t={t} legend={t('settings.ui_language')} value={uiLang} onChange={onUiLang} />
+    <section className="card" style={styles.panel} aria-label={t('settings.draft_language')}>
+      <LanguageGroup t={t} legend={t('settings.ui_language')} value={uiLang} onChange={onUiLang} icon="languages" />
       <LanguageGroup t={t} legend={t('settings.draft_language')} value={draftLanguage} onChange={onDraftLanguage} />
       {/* Both choices below are defaults for the next new draft: the note says so, beside the controls it is about. */}
-      <p style={styles.note}>{t('settings.new_drafts_note')}</p>
+      <p className="muted" style={styles.note}>{t('settings.new_drafts_note')}</p>
 
       <div style={styles.option}>
         <input
@@ -141,7 +146,7 @@ export const LanguageSettings: FC<LanguageSettingsProps & LanguageSoundProps> = 
           {t('settings.legacy_font')}
         </label>
       </div>
-      <p id={legacyWarningId} style={styles.warning}>
+      <p id={legacyWarningId} className="callout callout--warn" style={styles.warning}>
         {t('settings.legacy_font_warning')}
       </p>
 

@@ -1,11 +1,15 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent } from 'react';
 import type { DocumentId, ModelSectionId, SectionSpec } from '@arzi/core/matter';
 import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
 import type { SectionsScreenProps } from '../../contract';
 import { tabIndexOf, tabStop } from '../../app/tabKeys';
 import { useT } from '../../i18n/language';
+import { Icon } from '../../ui/Icon';
 import { SectionCard } from './SectionCard';
+
+/** How much of a draft the check for contradictions reads. */
+export type ContradictionCoverage = 'full' | 'partial' | 'none';
 
 /** One document tab: the document and the words the tab shows. */
 export interface DocumentChoice { id: DocumentId; label: string }
@@ -29,9 +33,11 @@ const tabListStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8,
 
 const toolbarStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12 };
 
-const errorStyle: CSSProperties = { margin: '0 0 12px', color: '#a33', overflowWrap: 'anywhere' };
+const errorStyle: CSSProperties = { margin: '0 0 12px', color: 'var(--danger)', overflowWrap: 'anywhere' };
 
-const emptyStyle: CSSProperties = { margin: 0, fontSize: 13, color: '#666' };
+const emptyStyle: CSSProperties = { margin: 0, fontSize: 13 };
+
+const actionStyle: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6 };
 
 /**
  * The revision instruction, held by the workspace: one box per section, and what is typed in it outlives a change
@@ -59,6 +65,11 @@ export interface SectionsScreenEditProps {
 export interface SectionsScreenFactProps {
   hasConfirmedFact?: boolean;
   onOpenEntry?(): void;
+  /** How many contradictions stand in the draft now, once the advocate has pressed the check; null before that. */
+  contradictionsFound?: number | null;
+  /** How much of this document the check reads. */
+  contradictionCoverage?: ContradictionCoverage;
+  onOpenQuestions?(): void;
 }
 
 // The sections of one document. State and persistence belong to the workspace: this screen only
@@ -86,6 +97,9 @@ export const SectionsScreen = ({
   onUndoParagraphEdit,
   hasConfirmedFact,
   onOpenEntry,
+  contradictionsFound = null,
+  contradictionCoverage = 'full',
+  onOpenQuestions,
   documents = V1_DOCUMENTS,
 }: SectionsScreenProps & SectionsScreenInstructionProps & SectionsScreenEditProps & SectionsScreenFactProps
   & { documents?: readonly (DocumentChoice | NamedDocumentChoice)[] }) => {
@@ -96,6 +110,26 @@ export const SectionsScreen = ({
   // Catalogue order is the order on the page: filter, never sort.
   const shown = catalogue.filter((spec) => spec.document === document);
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  // The words of the last answer, set once after each press of the check.
+  const pressed = useRef(false);
+  const [presses, setPresses] = useState(0);
+  const [said, setSaid] = useState('');
+  const answer = contradictionsFound === null ? ''
+    : contradictionCoverage === 'none' ? t('sections.contradictions_none_read')
+      : [contradictionsFound === 0 ? (contradictionCoverage === 'full' ? t('interview.no_contradictions') : '')
+        : contradictionsFound === 1 ? t('sections.contradictions_one')
+          : t('sections.contradictions_many', { count: contradictionsFound }),
+      contradictionCoverage === 'full' ? '' : t('sections.contradictions_not_covered')].filter((part) => part !== '').join(' ');
+  // A switch to another document drops an answer still waiting to be said.
+  useEffect(() => { pressed.current = false; setSaid(''); }, [document]);
+  useEffect(() => {
+    // A count that changes while the advocate edits retires the old words; only a press puts new ones in.
+    if (!pressed.current) { setSaid(''); return; }
+    if (contradictionsFound === null) return;
+    // A moment after the clearing, so a reader hears the same answer again on a second press.
+    const timer = window.setTimeout(() => { pressed.current = false; setSaid(answer); }, 100);
+    return () => window.clearTimeout(timer);
+  }, [presses, answer, contradictionsFound]);
   // Stands in only when the workspace holds no instruction of its own for this render.
   const [held, setHeld] = useState<Readonly<Record<string, string>>>({});
   const instructionOf = (sectionId: string): string => instructions?.[sectionId as ModelSectionId] ?? held[sectionId] ?? '';
@@ -139,18 +173,30 @@ export const SectionsScreen = ({
       </div>
 
       <div style={toolbarStyle}>
-        <button type="button" onClick={onAnalyzeContradictions} disabled={busy !== null}>
+        <button type="button" style={actionStyle} onClick={() => { pressed.current = true; setSaid(''); setPresses((n) => n + 1); onAnalyzeContradictions(); }}
+          disabled={busy !== null}>
+          <Icon name="scale" size={18} />
           {t('sections.check_contradictions')}
         </button>
+        {/* The answer stands beside the button that asked for it, with the way to the findings. */}
+        <p aria-hidden={said === answer && said !== '' ? true : undefined}
+          style={{ margin: 0, alignSelf: 'center', minWidth: 0, overflowWrap: 'anywhere' }}>
+          {answer === '' ? null : answer}
+        </p>
+        {/* Said once per press, so a count that changes while the advocate edits is not read out again. */}
+        <p role="status" className="visually-hidden">{said}</p>
+        {contradictionsFound !== null && contradictionsFound > 0 && onOpenQuestions !== undefined ? (
+          <button type="button" onClick={onOpenQuestions}>{t('sections.contradictions_open')}</button>
+        ) : null}
       </div>
 
       {error !== null ? (
-        <p role="alert" style={errorStyle}>
+        <p role="alert" className="callout callout--danger" style={errorStyle}>
           {error}
         </p>
       ) : null}
 
-      {shown.length === 0 ? <p style={emptyStyle}>{t('sections.no_sections')}</p> : null}
+      {shown.length === 0 ? <p className="muted" style={emptyStyle}>{t('sections.no_sections')}</p> : null}
 
       {/* One panel per document, so every document tab points at a panel and back. Only the shown document's cards
           are mounted, as before: a press on a tab changes which list is drawn, never what is held in it. */}

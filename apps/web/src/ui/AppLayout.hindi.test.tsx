@@ -28,7 +28,7 @@ const BODY = 'पृष्ठ का भाग';
 // The navigation landmark's name is a word of the catalogue like any other, so it reads in Hindi here and nothing English
 // is left on the frame: a name for assistive software is still a word the screen says, and it is translated with the rest.
 const LANDMARK = 'मुख्य';
-// The same landmark in English, for the test that changes the language under an open menu.
+// The same landmark in English, for the test that changes the language.
 const LANDMARK_EN = 'Main';
 const data = [BRAND, EMAIL, DUE_LABEL, DRAFTS_LABEL, BACKUP_LABEL, BANNER, BODY];
 
@@ -46,7 +46,6 @@ describe('AppLayout in Hindi', () => {
   it('leaves no English on the frame, and keeps the labels it was given as they came', () => {
     const { container } = renderHindi(<AppLayout {...layout({ banner: <div>{BANNER}</div> })} />);
     const navigation = screen.getByRole('navigation', { name: LANDMARK });
-    expect(screen.getByRole('button', { name: hi('frame.layout.menu') })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: hi('frame.layout.sign_out') })).toBeInTheDocument();
     // The destination labels are not ours: they arrive as they are and stay as they are.
     expect(within(navigation).getByRole('button', { name: DRAFTS_LABEL })).toHaveAttribute('aria-current', 'page');
@@ -65,23 +64,18 @@ describe('AppLayout in Hindi', () => {
     expect(given.onNavigate).toHaveBeenCalledWith('backup');
   });
 
-  it('opens the menu from the Hindi button, and keeps it open when the language changes', async () => {
+  it('keeps every view in reach when the language changes', () => {
     const Screen = ({ lang }: { lang: UiLang }) => (
       <UiLangProvider value={lang}>
         <AppLayout {...layout()} />
       </UiLangProvider>
     );
     const { rerender } = render(<Screen lang="hi" />);
-    const menu = screen.getByRole('button', { name: hi('frame.layout.menu') });
-    expect(menu).toHaveAttribute('aria-expanded', 'false');
-    await userEvent.click(menu);
-    expect(menu).toHaveAttribute('aria-expanded', 'true');
-    // The names are the frame's own, and they follow the new language; what the advocate opened stays open.
+    expect(screen.queryByRole('button', { name: hi('frame.layout.menu') })).toBeNull();
+    expect(screen.getByRole('button', { name: DRAFTS_LABEL })).toBeInTheDocument();
     rerender(<Screen lang="en" />);
-    const englishMenu = screen.getByRole('button', { name: 'Menu' });
-    expect(englishMenu).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.queryByRole('button', { name: 'Menu' })).toBeNull();
     const navigation = screen.getByRole('navigation', { name: LANDMARK_EN });
-    expect(englishMenu).toHaveAttribute('aria-controls', navigation.id);
     expect(within(navigation).getByRole('button', { name: DRAFTS_LABEL })).toBeInTheDocument();
   });
 

@@ -22,9 +22,9 @@ const controlStyle: CSSProperties = {
   fontSize: 16,
 };
 
-const messageStyle: CSSProperties = { margin: '4px 0 0', fontSize: 13, color: '#a33' };
+const messageStyle: CSSProperties = { margin: '4px 0 0', fontSize: 13, color: 'var(--danger)' };
 
-const noticeStyle: CSSProperties = { margin: '12px 0 0', fontSize: 13, color: '#666' };
+const noticeStyle: CSSProperties = { margin: '12px 0 0', fontSize: 13, color: 'var(--ink-soft)' };
 
 // The one thing to say about a field, or null when there is nothing to say. A missing required field comes first:
 // it is empty or not a date, so its own status would only repeat that.

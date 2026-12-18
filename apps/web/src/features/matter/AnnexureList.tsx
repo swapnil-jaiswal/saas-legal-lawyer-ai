@@ -10,6 +10,7 @@ import type { AnnexureReference } from '@arzi/core/annexures';
 import type { AnnexureListProps } from '../../contract';
 import type { T } from '../../contractNext';
 import { useT } from '../../i18n/language';
+import { Icon } from '../../ui/Icon';
 import { DateWords, dateBoxDescribedBy } from '../shared/DateWords';
 
 const listStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, maxWidth: '100%' };
@@ -17,15 +18,14 @@ const listStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, max
 const cardStyle: CSSProperties = {
   boxSizing: 'border-box',
   maxWidth: '100%',
-  marginBottom: 12,
-  padding: 12,
-  border: '1px solid #d0d0d0',
-  borderRadius: 8,
+  marginBottom: 0,
+  padding: '12px 0',
+  borderTop: '1px solid var(--line)',
 };
 
 const fieldStyle: CSSProperties = { marginBottom: 8, minWidth: 0 };
 
-const labelStyle: CSSProperties = { display: 'block', fontSize: 13, marginBottom: 4, overflowWrap: 'anywhere' };
+const labelStyle: CSSProperties = { display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 4, overflowWrap: 'anywhere' };
 
 const controlStyle: CSSProperties = {
   boxSizing: 'border-box',
@@ -40,7 +40,7 @@ const annexureLabelStyle: CSSProperties = { display: 'block', fontWeight: 600, o
 
 const checkRowStyle: CSSProperties = { display: 'flex', alignItems: 'center', gap: 8, minHeight: 44 };
 
-const buttonStyle: CSSProperties = { minHeight: 44, padding: '6px 10px', fontSize: 14 };
+const buttonStyle: CSSProperties = { minHeight: 44, padding: '6px 10px', fontSize: 14, display: 'inline-flex', alignItems: 'center', gap: 6 };
 
 const buttonRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8 };
 
@@ -135,12 +135,15 @@ const AnnexureRow = ({ annexure, canMoveUp, canMoveDown, onPatch, onMove, onRemo
 
       <div style={buttonRowStyle}>
         <button type="button" style={buttonStyle} disabled={!canMoveUp} onClick={() => onMove(-1)}>
+          <Icon name="arrow-up" size={16} />
           {t('annexures.list.move_up')}
         </button>
         <button type="button" style={buttonStyle} disabled={!canMoveDown} onClick={() => onMove(1)}>
+          <Icon name="arrow-down" size={16} />
           {t('annexures.list.move_down')}
         </button>
         <button type="button" style={buttonStyle} onClick={onRemove}>
+          <Icon name="trash-2" size={16} />
           {t('annexures.list.remove')}
         </button>
       </div>
@@ -227,9 +230,9 @@ export const AnnexureList = ({ annexures, onChange, template, references = [], u
   };
 
   return (
-    <div style={{ boxSizing: 'border-box', maxWidth: '100%' }}>
+    <div className="card" style={{ boxSizing: 'border-box', maxWidth: '100%', padding: 16 }}>
       {annexures.length === 0 ? (
-        <p style={{ margin: '0 0 8px', color: '#666' }}>{t('annexures.list.empty')}</p>
+        <p className="muted" style={{ margin: '0 0 8px' }}>{t('annexures.list.empty')}</p>
       ) : (
         <ul style={listStyle}>
           {annexures.map((annexure, index) => (
@@ -246,6 +249,7 @@ export const AnnexureList = ({ annexures, onChange, template, references = [], u
         </ul>
       )}
       <button type="button" style={buttonStyle} onClick={add}>
+        <Icon name="plus" size={16} />
         {t('annexures.list.add')}
       </button>
 

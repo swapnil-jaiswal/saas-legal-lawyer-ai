@@ -51,12 +51,10 @@ test('the tracker is cards on a phone and document types read in Hindi', async (
   expect(layout.wrapOverflow).not.toBe('auto');
 
   // Hindi: document type names in the tracker, and the short labels of the drafts list rows.
-  await page.getByRole('button', { name: 'Menu' }).click();
   await page.getByRole('button', { name: 'Settings' }).click();
   await page.getByRole('radiogroup').first().getByRole('radio', { name: 'हिन्दी' }).check();
   await expect(page.locator('html')).toHaveAttribute('lang', 'hi');
 
-  await page.getByRole('button', { name: 'मेन्यू' }).click();
   await page.getByRole('button', { name: 'मसौदे' }).click();
   const table = page.locator('table');
   await expect(table).toContainText('रिट याचिका (Writ petition)');

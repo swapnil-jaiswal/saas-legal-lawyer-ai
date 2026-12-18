@@ -11,10 +11,6 @@ const boxStyle: CSSProperties = {
   maxWidth: '100%',
   margin: '0 0 12px',
   padding: 12,
-  border: '1px solid #b00020',
-  borderRadius: 8,
-  background: '#fff5f5',
-  color: '#3a0a10',
 };
 
 const lineStyle: CSSProperties = { margin: '0 0 8px', overflowWrap: 'anywhere' };
@@ -37,7 +33,7 @@ export const RelayFaultNotice: FC<RelayFaultNoticeProps> = ({ fault, onTryAgain 
   const pressable = fault.retryable || fault.faultClass === 'bad_answer' || fault.faultClass === 'cut_off';
   const showButton = pressable && onTryAgain !== undefined;
   return (
-    <div role="alert" style={boxStyle} data-code={fault.code} data-route={fault.route}>
+    <div role="alert" className="callout callout--warn" style={boxStyle} data-code={fault.code} data-route={fault.route}>
       <p style={lineStyle}>{t(fault.keys.happened)}</p>
       <p style={lineStyle}>{t(fault.keys.safe)}</p>
       <p style={lineStyle}>{t(fault.keys.counted)}</p>

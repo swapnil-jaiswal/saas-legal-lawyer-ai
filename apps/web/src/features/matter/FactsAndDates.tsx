@@ -9,6 +9,7 @@ import type { FactsAndDatesProps } from '../../contract';
 import type { ChronologyEntry, Contradiction, Fact, SectionId } from '@arzi/core/matter';
 import { contradictionIn } from '../../i18n/contradictions';
 import { useT } from '../../i18n/language';
+import { Icon } from '../../ui/Icon';
 import { DateWords, dateBoxDescribedBy } from '../shared/DateWords';
 
 /** Ids for rows the advocate adds here; the workspace may replace them on save. */
@@ -20,16 +21,18 @@ const newRowId = (prefix: string): string => {
 
 const stack: CSSProperties = { display: 'flex', flexDirection: 'column', gap: '0.5rem', minWidth: 0 };
 const list: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: '0.5rem' };
-const row: CSSProperties = { border: '1px solid #d0d5dd', borderRadius: '0.4rem', padding: '0.5rem',
+const row: CSSProperties = { borderTop: '1px solid var(--line)', padding: '0.5rem 0',
   display: 'flex', flexDirection: 'column', gap: '0.4rem', minWidth: 0 };
 const fields: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: '0.5rem', minWidth: 0 };
 const fieldBox: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 2, flex: '1 1 8rem', minWidth: 0 };
 const field: CSSProperties = { width: '100%', boxSizing: 'border-box', overflowWrap: 'anywhere' };
-const quote: CSSProperties = { margin: 0, paddingLeft: '0.5rem', borderLeft: '3px solid #98a2b3',
+const quote: CSSProperties = { margin: 0, paddingLeft: '0.5rem', borderLeft: '3px solid var(--line)',
   overflowWrap: 'anywhere', fontSize: '0.9em' };
-const marker: CSSProperties = { margin: 0, overflowWrap: 'anywhere', fontWeight: 600 };
+const marker: CSSProperties = { margin: 0, overflowWrap: 'anywhere', fontWeight: 600, color: 'var(--danger)' };
 const buttons: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: '0.4rem', alignItems: 'center' };
-const count: CSSProperties = { margin: '0 0 0.5rem', color: '#475467' };
+const actionButton: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6 };
+const count: CSSProperties = { margin: '0 0 0.5rem' };
+const fieldLabel: CSSProperties = { fontWeight: 600 };
 
 const contains = (ids: readonly string[], id: string): boolean => ids.includes(id);
 
@@ -77,16 +80,19 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
   };
 
   return (
-    <div style={stack}>
+    <div className="card" style={{ ...stack, padding: 16 }}>
       <section aria-labelledby={factsLabelId}>
-        <h3 id={factsLabelId}>{t('facts.heading')}</h3>
-        {countLine === null ? null : <p style={count}>{countLine}</p>}
+        <h3 className="section-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }} id={factsLabelId}>
+          <Icon name="calendar-days" size={18} />
+          {t('facts.heading')}
+        </h3>
+        {countLine === null ? null : <p className="muted" style={count}>{countLine}</p>}
         <ul aria-labelledby={factsLabelId} style={list}>
           {facts.map((fact, index) => {
             const textId = `${factsLabelId}-fact-${index}`;
             return (
               <li key={fact.id} style={row}>
-                <label htmlFor={textId}>{t('facts.fact_label')}</label>
+                <label style={fieldLabel} htmlFor={textId}>{t('facts.fact_label')}</label>
                 <textarea
                   id={textId}
                   rows={3}
@@ -102,13 +108,18 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
                 ))}
                 <div style={buttons}>
                   {fact.status === 'proposed' ? (
-                    <button type="button" onClick={() => editFact(fact.id, { status: 'confirmed' })}>
+                    <button type="button" style={actionButton} onClick={() => editFact(fact.id, { status: 'confirmed' })}>
+                      <Icon name="check" size={16} />
                       {t('facts.confirm')}
                     </button>
                   ) : (
-                    <span>{t('facts.confirmed')}</span>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--ok)' }}>
+                      <Icon name="circle-check" size={18} />
+                      {t('facts.confirmed')}
+                    </span>
                   )}
-                  <button type="button" onClick={() => onChange({ facts: facts.filter((f) => f.id !== fact.id) })}>
+                  <button type="button" style={actionButton} onClick={() => onChange({ facts: facts.filter((f) => f.id !== fact.id) })}>
+                    <Icon name="trash-2" size={16} />
                     {t('facts.delete')}
                   </button>
                 </div>
@@ -116,14 +127,15 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
             );
           })}
         </ul>
-        {facts.length === 0 ? <p>{t('facts.no_facts')}</p> : null}
-        <button type="button" onClick={addFact} style={{ marginTop: '0.5rem' }}>
+        {facts.length === 0 ? <p className="muted">{t('facts.no_facts')}</p> : null}
+        <button type="button" style={{ ...actionButton, marginTop: '0.5rem' }} onClick={addFact}>
+          <Icon name="plus" size={16} />
           {t('facts.add_fact')}
         </button>
       </section>
 
       <section id="chronology-list" aria-labelledby={datesLabelId}>
-        <h3 id={datesLabelId}>{t('facts.dates_heading')}</h3>
+        <h3 className="section-title" id={datesLabelId}>{t('facts.dates_heading')}</h3>
         <ul aria-labelledby={datesLabelId} style={list}>
           {chronology.map((entry, index) => {
             const writtenId = `${datesLabelId}-written-${index}`;
@@ -133,7 +145,7 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
               <li key={entry.id} style={row}>
                 <div style={fields}>
                   <div style={fieldBox}>
-                    <label htmlFor={writtenId}>{t('facts.date_as_written')}</label>
+                    <label style={fieldLabel} htmlFor={writtenId}>{t('facts.date_as_written')}</label>
                     <input
                       id={writtenId}
                       type="text"
@@ -143,7 +155,7 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
                     />
                   </div>
                   <div style={fieldBox}>
-                    <label htmlFor={dateId}>{t('facts.date_label')}</label>
+                    <label style={fieldLabel} htmlFor={dateId}>{t('facts.date_label')}</label>
                     <input
                       id={dateId}
                       type="date"
@@ -157,7 +169,7 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
                     <DateWords id={dateId} value={entry.date ?? ''} />
                   </div>
                 </div>
-                <label htmlFor={eventId}>{t('facts.event_label')}</label>
+                <label style={fieldLabel} htmlFor={eventId}>{t('facts.event_label')}</label>
                 <textarea
                   id={eventId}
                   rows={2}
@@ -173,16 +185,22 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
                 ))}
                 <div style={buttons}>
                   {entry.status === 'proposed' ? (
-                    <button type="button" onClick={() => editEntry(entry.id, { status: 'confirmed' })}>
+                    <button type="button" style={actionButton} onClick={() => editEntry(entry.id, { status: 'confirmed' })}>
+                      <Icon name="check" size={16} />
                       {t('facts.confirm')}
                     </button>
                   ) : (
-                    <span>{t('facts.confirmed')}</span>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--ok)' }}>
+                      <Icon name="circle-check" size={18} />
+                      {t('facts.confirmed')}
+                    </span>
                   )}
                   <button
                     type="button"
+                    style={actionButton}
                     onClick={() => onChange({ chronology: chronology.filter((e) => e.id !== entry.id) })}
                   >
+                    <Icon name="trash-2" size={16} />
                     {t('facts.delete')}
                   </button>
                 </div>
@@ -190,8 +208,9 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
             );
           })}
         </ul>
-        {chronology.length === 0 ? <p>{t('facts.no_dates')}</p> : null}
-        <button type="button" onClick={addDate} style={{ marginTop: '0.5rem' }}>
+        {chronology.length === 0 ? <p className="muted">{t('facts.no_dates')}</p> : null}
+        <button type="button" style={{ ...actionButton, marginTop: '0.5rem' }} onClick={addDate}>
+          <Icon name="plus" size={16} />
           {t('facts.add_date')}
         </button>
       </section>

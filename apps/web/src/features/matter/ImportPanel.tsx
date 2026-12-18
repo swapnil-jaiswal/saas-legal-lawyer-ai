@@ -6,10 +6,11 @@ import { useId, useState } from 'react';
 import type { ChangeEvent, CSSProperties, FC } from 'react';
 import type { ImportPanelProps } from '../../contract45';
 import { useT } from '../../i18n/language';
+import { Icon } from '../../ui/Icon';
 
-const sectionStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', minWidth: 0 };
+const sectionStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', minWidth: 0, padding: 16 };
 
-const labelStyle: CSSProperties = { display: 'block', fontSize: 14, marginBottom: 4 };
+const labelStyle: CSSProperties = { display: 'block', fontSize: 14, fontWeight: 600, marginBottom: 4 };
 
 const controlStyle: CSSProperties = {
   boxSizing: 'border-box',
@@ -35,11 +36,14 @@ const buttonStyle: CSSProperties = {
   minHeight: 44,
   padding: '10px 16px',
   fontSize: 16,
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: 6,
   // Long button words wrap instead of pushing the page sideways on a narrow screen.
   whiteSpace: 'normal',
 };
 
-const questionStyle: CSSProperties = { ...sectionStyle, marginTop: 16 };
+const questionStyle: CSSProperties = { ...sectionStyle, padding: 0, marginTop: 16 };
 
 // The same words the screen shows, kept for the pieces that name the notice without rendering the panel. The screen
 // takes the text from the catalogue in the interface language instead.
@@ -85,9 +89,12 @@ export const ImportPanel: FC<ImportPanelProps> = ({
   };
 
   return (
-    <section style={sectionStyle} aria-labelledby={ids.heading}>
-      <h2 id={ids.heading}>{t('annexures.import.heading')}</h2>
-      <p>{t('annexures.import.intro')}</p>
+    <section className="card" style={sectionStyle} aria-labelledby={ids.heading}>
+      <h2 className="section-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }} id={ids.heading}>
+        <Icon name="upload" size={18} />
+        {t('annexures.import.heading')}
+      </h2>
+      <p className="muted">{t('annexures.import.intro')}</p>
 
       <div style={{ boxSizing: 'border-box', maxWidth: '100%', marginBottom: 16 }}>
         <label style={labelStyle} htmlFor={ids.paste}>
@@ -100,7 +107,7 @@ export const ImportPanel: FC<ImportPanelProps> = ({
           aria-describedby={ids.pasteHint}
           onChange={(event) => setPasted(event.target.value)}
         />
-        <span id={ids.pasteHint} style={{ display: 'block', fontSize: 13, marginTop: 4 }}>
+        <span id={ids.pasteHint} className="muted" style={{ display: 'block', fontSize: 13, marginTop: 4 }}>
           {t('annexures.import.paste_hint')}
         </span>
         <div style={actionRowStyle}>
@@ -111,6 +118,7 @@ export const ImportPanel: FC<ImportPanelProps> = ({
             disabled={busy || pending}
             onClick={importPasted}
           >
+            <Icon name="upload" size={16} />
             {t('annexures.import.import_pasted')}
           </button>
         </div>
@@ -129,31 +137,31 @@ export const ImportPanel: FC<ImportPanelProps> = ({
           aria-describedby={ids.fileHint}
           onChange={pickFile}
         />
-        <span id={ids.fileHint} style={{ display: 'block', fontSize: 13, marginTop: 4 }}>
+        <span id={ids.fileHint} className="muted" style={{ display: 'block', fontSize: 13, marginTop: 4 }}>
           {t('annexures.import.accepted_types', { types: accept.filter((type) => type.startsWith('.')).join(', ') })}
         </span>
       </div>
 
       {error !== null ? (
-        <p role="alert" style={{ marginTop: 16 }}>
+        <p role="alert" className="callout callout--danger" style={{ marginTop: 16 }}>
           {error}
         </p>
       ) : null}
 
       {lastResult !== null ? (
-        <p role="status" style={{ marginTop: 16 }}>
+        <p role="status" className="callout callout--info" style={{ marginTop: 16 }}>
           {resultText(lastResult.messageKey)}
         </p>
       ) : null}
 
       {/* A PDF the reader found no text in: the plain sentence says so, beside the paste box above. */}
       {lastResult !== null && lastResult.annexure?.scanned === true ? (
-        <p style={{ marginTop: 8 }}>{t('annexures.import.pdf_scanned')}</p>
+        <p className="muted" style={{ marginTop: 8 }}>{t('annexures.import.pdf_scanned')}</p>
       ) : null}
 
       {pending ? (
         <div style={questionStyle} role="group" aria-labelledby={ids.question} aria-describedby={ids.questionHint}>
-          <h3 id={ids.question} style={{ fontSize: 16, margin: '0 0 4px' }}>
+          <h3 className="section-title" id={ids.question} style={{ fontSize: 16, margin: '0 0 4px' }}>
             {t('annexures.import.waiting_heading')}
           </h3>
           <p id={ids.questionHint} style={{ margin: '0 0 8px' }}>
@@ -164,9 +172,11 @@ export const ImportPanel: FC<ImportPanelProps> = ({
           ) : null}
           <div style={actionRowStyle}>
             <button type="button" style={buttonStyle} disabled={busy} onClick={() => onResolvePending(true)}>
+              <Icon name="check" size={16} />
               {t('annexures.import.keep')}
             </button>
             <button type="button" style={buttonStyle} disabled={busy} onClick={() => onResolvePending(false)}>
+              <Icon name="x" size={16} />
               {t('annexures.import.discard')}
             </button>
           </div>

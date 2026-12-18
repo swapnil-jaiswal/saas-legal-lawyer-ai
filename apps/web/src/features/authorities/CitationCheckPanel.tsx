@@ -15,6 +15,7 @@ import { heldTicket } from '../../app/useAuthorities';
 import { warningKeys } from '../matter/MaskPreview';
 import { showInLang, useT, useUiLang } from '../../i18n/language';
 import { IkCreditMark } from './IkNotice';
+import { Icon } from '../../ui/Icon';
 import { definiteFinding, checkCitationOf, differingDetailsOf, quotationDoubtOf } from '@arzi/core/checks';
 import type { DifferingDetail } from '@arzi/core/checks';
 import type { T } from '../../contractNext';
@@ -26,6 +27,16 @@ import type {
 } from '@arzi/core/citations';
 
 const listStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, maxWidth: '100%' };
+
+// The rows sit in the card below: the card draws the edge, only the lines between rows remain.
+const rowListStyle: CSSProperties = {
+  ...listStyle,
+  margin: '8px 0',
+  background: 'transparent',
+  border: 'none',
+  borderRadius: 0,
+  boxShadow: 'none',
+};
 
 // The words for a quotation that belongs to no single source of its sentence. They are here in both languages because
 // this screen carries this doubt of its own; the catalogue keeps the words of the four fixed checks.
@@ -74,21 +85,18 @@ const detailNames = (lang: 'en' | 'hi', fields: readonly DifferingDetail['field'
 const itemStyle: CSSProperties = {
   boxSizing: 'border-box',
   maxWidth: '100%',
-  marginBottom: 16,
-  padding: 12,
-  border: '1px solid #d0d0d0',
-  borderRadius: 8,
+  padding: 14,
   overflowWrap: 'anywhere',
 };
 
-const labelStyle: CSSProperties = { margin: '0 0 2px', fontSize: 14, color: '#444' };
+const labelStyle: CSSProperties = { margin: '0 0 2px', fontSize: 14 };
 
 const textStyle: CSSProperties = { margin: '0 0 8px', maxWidth: '100%', overflowWrap: 'anywhere' };
 
 const passageStyle: CSSProperties = {
   margin: '0 0 8px',
   padding: '0 0 0 8px',
-  borderLeft: '3px solid #d0d0d0',
+  borderLeft: '3px solid var(--line)',
   fontStyle: 'italic',
   maxWidth: '100%',
   overflowWrap: 'anywhere',
@@ -102,39 +110,25 @@ const tableStyle: CSSProperties = {
   width: '100%',
   maxWidth: '100%',
   tableLayout: 'fixed',
-  borderCollapse: 'collapse',
   marginBottom: 8,
 };
 
-const captionStyle: CSSProperties = { textAlign: 'left', fontSize: '0.85em', color: '#444', paddingBottom: 4 };
+const captionStyle: CSSProperties = { textAlign: 'left', fontSize: '0.85em', paddingBottom: 4 };
 
 const headCellStyle: CSSProperties = {
   width: '45%',
-  textAlign: 'left',
   verticalAlign: 'top',
   padding: '4px 8px 4px 0',
-  borderBottom: '1px solid #e4e4e4',
-  fontWeight: 600,
   overflowWrap: 'anywhere',
 };
 
 const cellStyle: CSSProperties = {
   verticalAlign: 'top',
-  textAlign: 'left',
   padding: '4px 0',
-  borderBottom: '1px solid #e4e4e4',
   overflowWrap: 'anywhere',
 };
 
-const badgeStyle: CSSProperties = {
-  display: 'inline-block',
-  marginRight: 6,
-  padding: '1px 8px',
-  borderRadius: 10,
-  border: '1px solid #9a9a9a',
-  fontSize: '0.85em',
-  fontWeight: 600,
-};
+const badgeStyle: CSSProperties = { marginRight: 6 };
 
 const noteStyle: CSSProperties = { margin: '0 0 8px', maxWidth: '100%', overflowWrap: 'anywhere' };
 
@@ -143,7 +137,6 @@ const hintStyle: CSSProperties = {
   maxWidth: '100%',
   overflowWrap: 'anywhere',
   fontSize: '0.9em',
-  color: '#444',
 };
 
 const buttonRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, margin: 0 };
@@ -151,18 +144,17 @@ const buttonRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 
 const gateStyle: CSSProperties = {
   boxSizing: 'border-box',
   maxWidth: '100%',
+  margin: '12px 0 0',
   padding: 12,
-  border: '1px solid #d0d0d0',
-  borderRadius: 8,
   overflowWrap: 'anywhere',
 };
 
-const gateHeadingStyle: CSSProperties = { margin: '0 0 8px', fontSize: '1em' };
+const gateHeadingStyle: CSSProperties = { margin: '0 0 8px', fontSize: '1em', display: 'flex', alignItems: 'center', gap: 8 };
 
 const sentStyle: CSSProperties = {
   margin: '4px 0 0',
   padding: 8,
-  background: '#f6f6f6',
+  background: 'var(--neutral-bg)',
   borderRadius: 6,
   fontSize: '0.85em',
   whiteSpace: 'pre-wrap',
@@ -288,9 +280,15 @@ export const CitationCheckPanel = ({
     return citation !== '' ? citation : row.proposition;
   };
 
+  // Nothing is cited and nothing stands outside the list: the panel says so instead of showing a pass.
+  const nothingToCheck = checks.length === 0 && gate.allowed && gate.unlisted === 0;
+
   return (
-    <div style={{ maxWidth: '100%' }}>
-      <h2 style={{ fontSize: '1.1em' }}>{t('citations.title')}</h2>
+    <div className="card" style={{ maxWidth: '100%', padding: 16 }}>
+      <h2 className="section-title" style={{ fontSize: '1.1em', display: 'flex', alignItems: 'center', gap: 8 }}>
+        <Icon name="shield-check" size={18} />
+        {t('citations.title')}
+      </h2>
 
       {onCheckAll !== undefined ? (
         <div style={buttonRowStyle}>
@@ -300,7 +298,7 @@ export const CitationCheckPanel = ({
         </div>
       ) : null}
       {supportSkipped !== undefined && supportSkipped.length > 0 ? (
-        <p role="status" style={hintStyle}>
+        <p role="status" className="muted" style={hintStyle}>
           {t(supportSkipped.length === 1 ? 'citations.support.skipped_one' : 'citations.support.skipped_many', {
             count: supportSkipped.length,
             citations: supportSkipped.map(citationName).join(', '),
@@ -315,7 +313,7 @@ export const CitationCheckPanel = ({
         {/* Their terms: the credit shows wherever Indian Kanoon data is shown, once on top of the rows,
             and never above a list that holds only citations the advocate typed by hand. */}
         {checks.some((check) => check.occurrence.authorityId !== '') ? <IkCreditMark /> : null}
-        <ul aria-label={t('citations.list_label')} style={listStyle}>
+        <ul aria-label={t('citations.list_label')} className="row-list" style={rowListStyle}>
           {checks.map((check) => {
             const key = check.occurrence.key;
             const state = states.get(key) ?? 'missing';
@@ -344,11 +342,11 @@ export const CitationCheckPanel = ({
 
             return (
               <li key={key} style={itemStyle}>
-                <p style={labelStyle}>{t('citations.proposition')}</p>
+                <p className="muted" style={labelStyle}>{t('citations.proposition')}</p>
                 {/* The advocate's own sentence: data, never translated. */}
                 <p style={textStyle}>{check.proposition}</p>
 
-                <p style={labelStyle}>{t('citations.passage')}</p>
+                <p className="muted" style={labelStyle}>{t('citations.passage')}</p>
                 <blockquote style={passageStyle}>
                   <p style={passageTextStyle}>
                     {passage ?? t(check.passageStatus === 'lookup_failed'
@@ -357,8 +355,8 @@ export const CitationCheckPanel = ({
                   </p>
                 </blockquote>
 
-                <table style={tableStyle}>
-                  <caption id={tableCaptionId} style={captionStyle}>
+                <table className="table" style={tableStyle}>
+                  <caption id={tableCaptionId} className="muted" style={captionStyle}>
                     {t('citations.table_caption')}
                   </caption>
                   <thead>
@@ -402,15 +400,15 @@ export const CitationCheckPanel = ({
                 <p style={textStyle}>{overall}</p>
 
                 {check.quotation === 'differs' ? (
-                  <p style={hintStyle}>{QUOTATION_MISMATCH[lang](citation)}</p>
+                  <p className="muted" style={hintStyle}>{QUOTATION_MISMATCH[lang](citation)}</p>
                 ) : null}
 
                 {details.map((detail) => (
-                  <p style={hintStyle} key={`detail-${detail.field}`}>{detailLine(lang, detail)}</p>
+                  <p className="muted" style={hintStyle} key={`detail-${detail.field}`}>{detailLine(lang, detail)}</p>
                 ))}
 
                 {details.length === 0 && check.identity === 'details_differ' && check.differingFields.length > 0 ? (
-                  <p style={hintStyle}>
+                  <p className="muted" style={hintStyle}>
                     {lang === 'hi'
                       ? `ये ब्यौरा अलग हैं: ${detailNames(lang, check.differingFields)}।`
                       : `These details differ: ${detailNames(lang, check.differingFields)}.`}
@@ -431,49 +429,49 @@ export const CitationCheckPanel = ({
 
                 {state === 'current' && !finding ? (
                   <p style={noteStyle}>
-                    <span style={badgeStyle}>{t('citations.badge.confirmed')}</span>
+                    <span className="badge badge--ok" style={badgeStyle}>{t('citations.badge.confirmed')}</span>
                     {t('citations.confirmed_note')}
                   </p>
                 ) : null}
 
                 {state === 'lapsed' ? (
                   <p style={noteStyle}>
-                    <span style={badgeStyle}>{t('citations.badge.lapsed')}</span>
+                    <span className="badge badge--warn" style={badgeStyle}>{t('citations.badge.lapsed')}</span>
                     {t('citations.lapsed_note')}
                   </p>
                 ) : null}
 
                 {lookupFailed ? (
-                  <p style={hintStyle}>{t('citations.hint.lookup_failed')}</p>
+                  <p className="muted" style={hintStyle}>{t('citations.hint.lookup_failed')}</p>
                 ) : null}
 
                 {check.passageStatus === 'changed' ? (
-                  <p style={hintStyle}>{t('citations.hint.passage_changed')}</p>
+                  <p className="muted" style={hintStyle}>{t('citations.hint.passage_changed')}</p>
                 ) : null}
 
                 {check.passageStatus === 'lookup_failed' ? (
-                  <p style={hintStyle}>{t('citations.hint.passage_unread')}</p>
+                  <p className="muted" style={hintStyle}>{t('citations.hint.passage_unread')}</p>
                 ) : null}
 
                 {/* The reason comes from the caller and is shown as it arrives: data, not a key. */}
                 {check.support === 'not_checked' && check.supportReason !== null ? (
-                  <p style={hintStyle}>{showInLang(t, check.supportReason)}</p>
+                  <p className="muted" style={hintStyle}>{showInLang(t, check.supportReason)}</p>
                 ) : null}
 
                 {!locatable && check.passageStatus !== 'lookup_failed' ? (
-                  <p style={hintStyle}>{t('citations.hint.unlocatable')}</p>
+                  <p className="muted" style={hintStyle}>{t('citations.hint.unlocatable')}</p>
                 ) : null}
 
                 {held !== null ? (
                   <div>
                     {held.names.length > 0 ? (
-                      <p style={hintStyle}>
+                      <p className="muted" style={hintStyle}>
                         {t(held.names.length === 1 ? 'citations.support.held_name_one' : 'citations.support.held_name_many',
                           { word: held.names[0] ?? '', words: held.names.join(', ') })}
                       </p>
                     ) : null}
                     {held.numbers.map((kind) => (
-                      <p key={kind} style={hintStyle}>{t(warningKeys[kind])}</p>
+                      <p key={kind} className="muted" style={hintStyle}>{t(warningKeys[kind])}</p>
                     ))}
                     <CheckedTick state={checkedState} t={t} disabled={supportBusy === true} />
                   </div>
@@ -489,7 +487,7 @@ export const CitationCheckPanel = ({
                       {t('citations.confirm')}
                     </button>
                   )}
-                  {finding ? <span style={hintStyle}>{t('citations.hint.confirm_blocked')}</span> : null}
+                  {finding ? <span className="muted" style={hintStyle}>{t('citations.hint.confirm_blocked')}</span> : null}
                   {lookupFailed ? (
                     <button type="button" onClick={() => {
                       if (held !== null) {
@@ -530,16 +528,22 @@ export const CitationCheckPanel = ({
         </>
       )}
 
-      <section role="region" aria-label={t('citations.gate')} style={gateStyle}>
-        <h3 style={gateHeadingStyle}>{t('citations.gate')}</h3>
-        <p style={textStyle}>{t(gate.allowed ? 'citations.gate_allowed' : 'citations.gate_blocked')}</p>
+      <section role="region" aria-label={t('citations.gate')}
+        className={nothingToCheck ? 'callout callout--info' : gate.allowed ? 'callout callout--ok' : 'callout callout--danger'}
+        style={gateStyle}>
+        <h3 className="section-title" style={gateHeadingStyle}>
+          <Icon name={nothingToCheck ? 'info' : gate.allowed ? 'circle-check' : 'lock'} size={18} />
+          {t('citations.gate')}
+        </h3>
+        <p style={textStyle}>{t(nothingToCheck ? 'citations.gate_nothing' : gate.allowed ? 'citations.gate_allowed' : 'citations.gate_blocked')}</p>
         <p style={textStyle}>{t(attentionKey(gate.blocking.length), { count: gate.blocking.length })}</p>
         <p style={textStyle}>{t(unlistedKey(gate.unlisted), { count: gate.unlisted })}</p>
-        {gate.allowed ? (
+        {nothingToCheck ? null : gate.allowed ? (
           <p style={textStyle}>{t('citations.gate_allowed_note')}</p>
         ) : (
           <p style={textStyle}>{t('citations.gate_blocked_note')}</p>
         )}
+        <p style={textStyle}>{t('citations.gate_export_note')}</p>
       </section>
     </div>
   );

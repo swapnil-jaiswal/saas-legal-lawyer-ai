@@ -9,9 +9,9 @@ import { docTypeName } from './docTypeName';
 
 const styles = {
   box: { boxSizing: 'border-box', maxWidth: '100%' },
-  label: { display: 'block', fontSize: 13, marginBottom: 4 },
-  select: { boxSizing: 'border-box', maxWidth: '100%', minHeight: 36, padding: '4px 8px', fontSize: 15 },
-  badge: { margin: '6px 0 0', maxWidth: '100%', color: '#6b4b00', overflowWrap: 'anywhere' },
+  label: { display: 'block', fontSize: 14, marginBottom: 4 },
+  select: { boxSizing: 'border-box', maxWidth: '100%', minHeight: 44, padding: '6px 8px', fontSize: 16 },
+  badge: { margin: '6px 0 0', maxWidth: '100%', overflowWrap: 'anywhere' },
 } as const satisfies Record<string, CSSProperties>;
 
 export const DocTypePicker: FC<DocTypePickerProps> = ({ t, choices, value, onChange }) => {
@@ -48,7 +48,7 @@ export const DocTypePicker: FC<DocTypePickerProps> = ({ t, choices, value, onCha
       </select>
       {/* Only for the type actually chosen: the mark in the option text covers the rest of the list. */}
       {unconfirmed ? (
-        <p id={badgeId} role="status" style={styles.badge}>
+        <p id={badgeId} role="status" className="badge badge--warn" style={styles.badge}>
           {t('doctype.unconfirmed')}
         </p>
       ) : null}

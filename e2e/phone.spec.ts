@@ -298,24 +298,71 @@ for (const size of SIZES) {
   });
 }
 
-// ---- the menu ------------------------------------------------------------------------------------------
+// ---- the bar with the four views -------------------------------------------------------------------------
 
 for (const size of PORTRAIT) {
-  test(`menu opens without moving the page sideways (${size.label})`, async ({ page }) => {
+  test(`the bar with the four views fits and covers nothing that has the focus (${size.label})`, async ({ page }) => {
     await page.setViewportSize({ width: size.width, height: size.height });
     await fakeWorld(page);
     await page.goto('/');
     await signIn(page);
-    const menu = page.getByRole('button', { name: 'Menu' });
-    await expect(menu).toHaveAttribute('aria-expanded', 'false');
-    await menu.click();
-    await expect(menu).toHaveAttribute('aria-expanded', 'true');
     const nav = page.getByRole('navigation', { name: 'Main' });
-    await expect(nav).toBeVisible();
-    await expectPhoneScreen(page, size.width, `Menu open ${size.label}`);
-    await expectFocusReachable(page, nav.getByRole('button', { name: 'Backup' }), `Menu open ${size.label}`);
-    await menu.click();
-    await expect(nav).toBeHidden();
+    await expect(nav.getByRole('button')).toHaveCount(4);
+    await expectPhoneScreen(page, size.width, `Bar ${size.label}`);
+    for (const name of ['Due', 'Drafts', 'Backup', 'Settings']) {
+      await expectFocusReachable(page, nav.getByRole('button', { name, exact: true }), `Bar ${size.label}`);
+    }
+
+    // Tab through the longest list of fields: each one stops above the bar.
+    await showDrafts(page);
+    await page.getByRole('main').getByRole('textbox').first().focus();
+    const barTop = (await nav.boundingBox())!.y;
+    let checked = 0;
+    for (let step = 0; step < 12; step += 1) {
+      await page.keyboard.press('Tab');
+      const foot = await page.evaluate<number | null>(
+        `document.activeElement?.closest('main') ? document.activeElement.getBoundingClientRect().bottom : null`,
+      );
+      if (foot === null) break;
+      expect(foot, `stop ${step + 1} after the title field`).toBeLessThanOrEqual(barTop + 1);
+      checked += 1;
+    }
+    expect(checked, 'stops looked at').toBeGreaterThanOrEqual(5);
+
+    // A field that stands behind the bar when it takes the focus moves clear of it.
+    const search = page.locator('main select').last();
+    await page.evaluate('window.scrollTo(0, 0)');
+    const fieldTop = (await search.boundingBox())!.y;
+    await page.evaluate(`window.scrollTo(0, ${Math.max(0, Math.round(fieldTop - barTop + 10))})`);
+    await search.focus();
+    await expect.poll(async () => {
+      const field = await search.boundingBox();
+      const bar = await nav.boundingBox();
+      return field === null || bar === null ? 1e9 : field.y + field.height - bar.y;
+    }, { message: 'the focused field stands clear of the bar' }).toBeLessThanOrEqual(0);
+
+    // A list taller than the window may take the focus too, and then the page stays where it is.
+    const moved = await page.evaluate<number>(`(() => {
+      const tall = document.createElement('div');
+      tall.tabIndex = 0;
+      tall.style.height = '3000px';
+      document.querySelector('main').prepend(tall);
+      window.scrollTo(0, 0);
+      tall.focus({ preventScroll: true });
+      const y = window.scrollY;
+      tall.remove();
+      return y;
+    })()`);
+    expect(moved, 'the page does not jump to the end of a tall list').toBe(0);
+
+    // At 200% text the bar is taller, and the last line of the page still ends above it.
+    await page.evaluate(`document.documentElement.style.fontSize = '200%'`);
+    await page.evaluate('window.scrollTo(0, document.documentElement.scrollHeight)');
+    await expect.poll(async () => page.evaluate<number>(
+      `document.querySelector('main').getBoundingClientRect().bottom - document.querySelector('nav').getBoundingClientRect().top`,
+    ), { message: 'the page body ends above the bar at 200% text' }).toBeLessThanOrEqual(1);
+    const wide = await page.evaluate<number>('document.documentElement.scrollWidth');
+    expect(wide, 'no sideways scroll at 200% text').toBeLessThanOrEqual(size.width);
   });
 }
 
@@ -570,14 +617,6 @@ for (const size of SIZES) {
     await openView(page, 'Due');
     await expect(page.getByRole('heading', { name: 'Due' })).toBeVisible();
     await walk('Due');
-
-    const menu = page.getByRole('button', { name: 'Menu' });
-    if (await menu.isVisible()) {
-      await menu.click();
-      await expect(menu).toHaveAttribute('aria-expanded', 'true');
-      await walk('Menu');
-      await menu.click();
-    }
 
     await openView(page, 'Backup');
     await expect(page.getByRole('heading', { name: 'Export a backup' })).toBeVisible();

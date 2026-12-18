@@ -19,6 +19,7 @@ import { checkFiling, finishedOverLimit, overDeviceMemory, safeTotalMb } from '@
 import type { PdfJoinPanelProps } from '../../contractS3B';
 import { readSource } from '../../export/pdfRead';
 import { joinPdfs } from '../../export/pdfJoin';
+import { Icon } from '../../ui/Icon';
 
 /** The kinds a part may be. Anything else is named as not accepted, never guessed at. */
 const ACCEPT = 'application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png';
@@ -44,15 +45,13 @@ const pageStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', mi
 const panelStyle: CSSProperties = {
   ...pageStyle,
   marginTop: 20,
-  padding: 12,
-  border: '1px solid #d0d0d0',
-  borderRadius: 8,
+  padding: 16,
   overflowWrap: 'anywhere',
 };
 
 const sectionStyle: CSSProperties = { ...pageStyle, marginTop: 16 };
 
-const headingStyle: CSSProperties = { fontSize: 16, margin: '0 0 6px' };
+const headingStyle: CSSProperties = { fontSize: 18, margin: '0 0 6px' };
 
 const rowHeadingStyle: CSSProperties = { fontSize: 15, margin: '0 0 6px', overflowWrap: 'anywhere' };
 
@@ -71,7 +70,6 @@ const controlStyle: CSSProperties = {
   minHeight: 44,
   padding: '8px 10px',
   fontSize: 16,
-  background: '#fff',
 };
 
 const rowStyle: CSSProperties = {
@@ -79,9 +77,9 @@ const rowStyle: CSSProperties = {
   listStyle: 'none',
   marginTop: 10,
   padding: 10,
-  border: '1px solid #e0e0e0',
-  borderRadius: 8,
-  background: '#fafafa',
+  border: '1px solid var(--line)',
+  borderRadius: 'var(--radius)',
+  background: 'var(--neutral-bg)',
 };
 
 const listStyle: CSSProperties = { ...pageStyle, listStyle: 'none', margin: 0, padding: 0 };
@@ -101,7 +99,7 @@ const checkLineStyle: CSSProperties = { ...pageStyle, marginBottom: 8 };
 
 const statusStyle = (status: 'pass' | 'warn' | 'block'): CSSProperties => ({
   fontWeight: 600,
-  color: status === 'block' ? '#8a1c1c' : status === 'warn' ? '#7a4b00' : '#1c5c2a',
+  color: status === 'block' ? 'var(--danger)' : status === 'warn' ? 'var(--warn)' : 'var(--ok)',
 });
 
 const inlineBox: CSSProperties = { display: 'flex', alignItems: 'center', gap: 8, minHeight: 44 };
@@ -806,7 +804,7 @@ export const PdfJoinPanel: FC<PdfJoinPanelProps> = ({
         {t('pdf_join.open')}
       </button>
 
-      <div id={bodyId} hidden={!open} style={panelStyle}>
+      <div id={bodyId} hidden={!open} className="card" style={panelStyle}>
         {open ? (
           <>
             <p style={lineStyle}>{t('pdf_join.intro')}</p>
@@ -819,11 +817,11 @@ export const PdfJoinPanel: FC<PdfJoinPanelProps> = ({
             ) : null}
 
             <div style={sectionStyle}>
-              <h2 style={headingStyle}>{t('pdf_join.order')}</h2>
+              <h2 className="section-title" style={headingStyle}>{t('pdf_join.order')}</h2>
               <p style={lineStyle}>{t('pdf_join.order_note')}</p>
               <ul style={listStyle}>
                 <li style={rowStyle} key="main">
-                  <h3 style={rowHeadingStyle}>{draftTitle}</h3>
+                  <h3 className="section-title" style={rowHeadingStyle}>{draftTitle}</h3>
                   {fileBox(MAIN_PART_KEY, t('pdf_join.main_file'))}
                 </li>
                 {ordered.map((annexure, at) => (
@@ -854,7 +852,7 @@ export const PdfJoinPanel: FC<PdfJoinPanelProps> = ({
                       move(fromAt, toAt);
                     }}
                   >
-                    <h3 style={rowHeadingStyle}>{annexure.label}</h3>
+                    <h3 className="section-title" style={rowHeadingStyle}>{annexure.label}</h3>
                     {annexure.description === '' ? null : <p style={lineStyle}>{annexure.description}</p>}
                     {fileBox(annexure.id, t('pdf_join.annexure_file', { label: annexure.label }))}
                     {facts[annexure.id] === undefined
@@ -884,7 +882,7 @@ export const PdfJoinPanel: FC<PdfJoinPanelProps> = ({
             </div>
 
             <div style={sectionStyle}>
-              <h2 style={headingStyle}>{t('pdf_join.settings')}</h2>
+              <h2 className="section-title" style={headingStyle}>{t('pdf_join.settings')}</h2>
               {checkBox('one-file', t('pdf_join.one_file'), current.oneFile, (next) => send({ oneFile: next }))}
               {checkBox('bookmarks', t('pdf_join.bookmarks'), current.bookmarks, (next) => send({ bookmarks: next }))}
               {checkBox('page-numbers', t('pdf_join.page_numbers'), current.pageNumbers,
@@ -941,7 +939,7 @@ export const PdfJoinPanel: FC<PdfJoinPanelProps> = ({
             </div>
 
             <div style={sectionStyle}>
-              <h2 style={headingStyle}>{t('pdf_join.checks')}</h2>
+              <h2 className="section-title" style={headingStyle}>{t('pdf_join.checks')}</h2>
               <p style={lineStyle}>{t('pdf_join.device', { mb: safeTotalMb(deviceInUse) })}</p>
               {overParts ? (
                 <p style={lineStyle}>
@@ -961,7 +959,7 @@ export const PdfJoinPanel: FC<PdfJoinPanelProps> = ({
                   {item.pages.length === 0 ? null : (
                     <>
                       {' '}
-                      <span>{t('pdf_join.pages', { pages: item.pages.join(', ') })}</span>
+                      <span className="figures">{t('pdf_join.pages', { pages: item.pages.join(', ') })}</span>
                     </>
                   )}
                 </div>
@@ -975,7 +973,13 @@ export const PdfJoinPanel: FC<PdfJoinPanelProps> = ({
                 </p>
               ))}
               <p style={lineStyle}>{t('pdf_join.read_before')}</p>
-              <button type="button" style={buttonStyle} disabled={!canMake} onClick={() => { void make(); }}>
+              <button
+                type="button"
+                style={{ ...buttonStyle, display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                disabled={!canMake}
+                onClick={() => { void make(); }}
+              >
+                <Icon name="paperclip" size={18} />
                 {t('pdf_join.download')}
               </button>
               {report.blocked ? <p style={lineStyle}>{t('pdf_join.blocked')}</p> : null}

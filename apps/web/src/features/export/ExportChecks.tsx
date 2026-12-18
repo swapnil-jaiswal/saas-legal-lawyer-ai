@@ -3,6 +3,7 @@
 // document type draw these, so the two screens can never say different words about the same file.
 // Nothing here knows a court, a paper size or a format value: every action is a prop and every word is a catalogue key.
 import { useId, useState } from 'react';
+import { Icon } from '../../ui/Icon';
 import type { CSSProperties, FC } from 'react';
 import type { ExportGate, ExportGateItem, ExportGateItemId } from '@arzi/core/export';
 import type { PaperSize } from '@arzi/core/types';
@@ -118,10 +119,15 @@ const itemStyle: CSSProperties = {
   alignItems: 'baseline',
   gap: 8,
   padding: '6px 0',
-  borderBottom: '1px solid currentColor',
 };
 
-const itemTextStyle: CSSProperties = { ...pageStyle, flex: '1 1 auto', overflowWrap: 'anywhere' };
+// From a basis of 0 the words wrap beside the icon and never drop below it.
+const itemTextStyle: CSSProperties = { ...pageStyle, flex: '1 1 0', overflowWrap: 'anywhere' };
+
+const passRowStyle: CSSProperties = { borderBottom: '1px solid var(--line)' };
+
+/** A row that needs something: a box with room inside and a gap to the next one, so each reads as one point. */
+const needRowStyle: CSSProperties = { padding: '10px 12px', margin: '0 0 8px' };
 
 const nameStyle: CSSProperties = { fontWeight: 600 };
 
@@ -130,7 +136,7 @@ const statusStyle: CSSProperties = { flex: '0 0 auto', fontWeight: 600 };
 const pathStyle: CSSProperties = { ...pageStyle, display: 'block', overflowWrap: 'anywhere' };
 
 /** The self-check line of a row: quieter than the check it stands under, and it wraps on any screen. */
-const noteStyle: CSSProperties = { ...lineStyle, margin: '4px 0 0', fontSize: '0.9em', color: '#444' };
+const noteStyle: CSSProperties = { ...lineStyle, margin: '4px 0 0', fontSize: '0.9em' };
 
 /** A control is 44 px high whatever the text around it does, and it never sets a colour of its own. */
 const buttonStyle: CSSProperties = {
@@ -163,8 +169,12 @@ const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string }> = 
   const t = useT();
   const lang = useUiLang();
   const placesKey = PLACES[item.id];
+  const tone = item.status === 'block' ? 'callout callout--danger' : item.status === 'warn' ? 'callout callout--warn' : '';
+  const statusIcon = item.status === 'block' ? 'circle-x' : item.status === 'warn' ? 'triangle-alert' : 'circle-check';
+  const statusColour = item.status === 'block' ? 'var(--danger)' : item.status === 'warn' ? 'var(--warn)' : 'var(--ok)';
   return (
-    <li style={itemStyle}>
+    <li className={tone === '' ? undefined : tone} style={{ ...itemStyle, ...(tone === '' ? passRowStyle : needRowStyle) }}>
+      <Icon name={statusIcon} size={18} />
       <div style={itemTextStyle}>
         <span style={nameStyle}>{t(checkName(item.id))}</span>
         {sentence === '' ? null : (
@@ -174,7 +184,7 @@ const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string }> = 
           </>
         )}
         {/* S2-6: one line of the self-check, under the check it belongs to, so it is read with that row. */}
-        {note === undefined || note === '' ? null : <p style={noteStyle}>{note}</p>}
+        {note === undefined || note === '' ? null : <p className="muted" style={noteStyle}>{note}</p>}
         {/* The details still to fill in and the places a citation, a reference or a missing name stands at are named one
             by one, so the advocate knows what is blank before the file is written. Labels only: never a value and
             never a name. A blank case detail is named in the words of the field the advocate fills in. */}
@@ -188,7 +198,7 @@ const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string }> = 
           </ul>
         ) : null}
       </div>
-      <span style={statusStyle}>{t(STATUS_KEY[item.status])}</span>
+      <span style={{ ...statusStyle, color: statusColour }}>{t(STATUS_KEY[item.status])}</span>
     </li>
   );
 };
@@ -369,12 +379,13 @@ export const DownloadAction: FC<{ canExport: boolean; busy: boolean; onExport():
       <button
         type="button"
         className="btn-primary"
-        style={buttonStyle}
+        style={{ ...buttonStyle, display: 'inline-flex', alignItems: 'center', gap: 6 }}
         disabled={!canExport || busy}
         aria-busy={busy ? true : undefined}
         aria-describedby={reason === null ? undefined : reasonId}
         onClick={onExport}
       >
+        <Icon name="file-down" size={18} />
         {t('export_panel.download_button')}
       </button>
       {reason === null ? null : <p id={reasonId} style={{ ...lineStyle, marginTop: 6 }}>{reason}</p>}

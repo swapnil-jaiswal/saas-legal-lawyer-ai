@@ -6,6 +6,7 @@ import { translate } from '@arzi/core/i18n';
 import type { T } from '../../contractNext';
 import type { NewDraftFormProps } from '../../contract';
 import { DocTypePicker } from '../doctype/DocTypePicker';
+import { Icon } from '../../ui/Icon';
 
 const fieldStyle: CSSProperties = { marginBottom: 12, minWidth: 0 };
 
@@ -75,7 +76,7 @@ export const NewDraftForm = ({
 
   // Twenty pixels below the form: the view switch that follows it sits against the Create draft button otherwise.
   return (
-    <form onSubmit={handleSubmit} style={{ boxSizing: 'border-box', maxWidth: '100%', marginBottom: 20 }}>
+    <form className="card form-grid" onSubmit={handleSubmit} style={{ boxSizing: 'border-box', maxWidth: '100%', marginBottom: 20, padding: 16 }}>
       <div style={fieldStyle}>
         <label style={labelStyle} htmlFor={`${fieldId}-title`}>
           {t('drafts.form.title')}
@@ -99,7 +100,7 @@ export const NewDraftForm = ({
         </div>
       ) : null}
 
-      <fieldset style={{ ...fieldStyle, border: 'none', padding: 0, margin: 0 }}>
+      <fieldset style={{ ...fieldStyle, display: 'flex', flexWrap: 'wrap', columnGap: 20, border: 'none', padding: 0, margin: 0 }}>
         <legend style={{ ...labelStyle, padding: 0 }}>{t('drafts.form.paper_size')}</legend>
         {PAPER_OPTIONS.map((option) => (
           <div key={option.value} style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 44 }}>
@@ -118,7 +119,7 @@ export const NewDraftForm = ({
         ))}
         {setOwnSize !== null && setPaper !== null ? (
           // A set that prints on its own size is said in plain words, with that size: no paper of the list is its paper.
-          <p style={{ margin: '4px 0 0', fontSize: 13, lineHeight: '20px', color: '#555' }}>
+          <p className="muted" style={{ margin: '4px 0 0', fontSize: 13, lineHeight: '20px' }}>
             {t('drafts.form.set_custom_paper', {
               set: setPaper.setName,
               width: setOwnSize.widthMm,
@@ -129,21 +130,29 @@ export const NewDraftForm = ({
       </fieldset>
 
       {error !== null ? (
-        <p role="alert" style={{ margin: '0 0 12px', fontSize: 13, color: '#a33' }}>
+        <p role="alert" className="span-all" style={{ margin: '0 0 12px', fontSize: 13, color: 'var(--danger)' }}>
           {error}
         </p>
       ) : null}
 
       <button
         type="submit"
+        className="span-all"
         style={{
           boxSizing: 'border-box',
           width: '100%',
+          // The whole row on a phone; a button and not a bar on a wide screen.
+          maxWidth: '22.5rem',
           padding: '10px 12px',
           fontSize: 16,
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 6,
           cursor: 'pointer',
         }}
       >
+        <Icon name="plus" size={18} />
         {t('drafts.form.create')}
       </button>
     </form>

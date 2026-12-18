@@ -19,6 +19,7 @@ import type { CalendarCase, CalendarDateItem, CalendarNameMode } from '@arzi/cor
 import type { IsoDate, IsoDateTime } from '@arzi/core/types';
 import type { T } from '../../contractNext';
 import { useT } from '../../i18n/language';
+import { Icon } from '../../ui/Icon';
 import { caseNumberOf, safeCourtName, unsafeDefaultText } from './caseReference';
 import { saveIcsFile, type SaveIcsFn } from './saveIcs';
 
@@ -54,10 +55,10 @@ export interface CalendarFilePanelProps {
 
 const section: CSSProperties = {
   display: 'flex', flexDirection: 'column', gap: '0.5rem', minWidth: 0,
-  border: '1px solid #d0d0d0', borderRadius: '0.4rem', padding: '0.6rem', boxSizing: 'border-box',
+  padding: 16, boxSizing: 'border-box',
 };
-const heading: CSSProperties = { margin: 0, fontSize: 16, overflowWrap: 'anywhere' };
-const note: CSSProperties = { margin: 0, fontSize: 13, color: '#555', overflowWrap: 'anywhere' };
+const heading: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, margin: 0, fontSize: 16, overflowWrap: 'anywhere' };
+const note: CSSProperties = { margin: 0, fontSize: 13, overflowWrap: 'anywhere' };
 const group: CSSProperties = { display: 'flex', flexDirection: 'column', gap: '0.25rem', margin: 0, padding: 0, border: 0 };
 const legend: CSSProperties = { padding: 0, fontSize: 14, fontWeight: 600, overflowWrap: 'anywhere' };
 // A radio or a check row is at least 44 px tall and its label covers the row, so a thumb that lands beside the box
@@ -65,8 +66,10 @@ const legend: CSSProperties = { padding: 0, fontSize: 14, fontWeight: 600, overf
 const choiceRow: CSSProperties = { display: 'flex', alignItems: 'center', gap: 8, minHeight: 44, cursor: 'pointer' };
 const choiceBox: CSSProperties = { boxSizing: 'border-box', flex: '0 0 auto', width: 24, height: 24, margin: 0 };
 const choiceWords: CSSProperties = { fontSize: 15, overflowWrap: 'anywhere' };
-const saveButton: CSSProperties = { minHeight: 44, padding: '6px 10px', fontSize: 15, alignSelf: 'flex-start' };
-const done: CSSProperties = { margin: 0, fontSize: 13, color: '#2a6', overflowWrap: 'anywhere' };
+const saveButton: CSSProperties = {
+  display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 44, padding: '6px 10px', fontSize: 15, alignSelf: 'flex-start',
+};
+const done: CSSProperties = { margin: 0, fontSize: 13, overflowWrap: 'anywhere' };
 
 /** The key of one offered date: one case and one day make one event. */
 const keyOf = (item: CalendarDateItem): string => `${item.caseId}\u0000${item.date}`;
@@ -138,9 +141,12 @@ export const CalendarFilePanel = ({
   };
 
   return (
-    <section aria-label={say('calendar.heading')} style={section}>
-      <h2 style={heading}>{say('calendar.heading')}</h2>
-      <p style={note}>{say('calendar.intro')}</p>
+    <section className="card" aria-label={say('calendar.heading')} style={section}>
+      <h2 className="section-title" style={heading}>
+        <Icon name="calendar-days" size={18} />
+        {say('calendar.heading')}
+      </h2>
+      <p className="muted" style={note}>{say('calendar.intro')}</p>
 
       {namesOffered ? (
         <fieldset style={group}>
@@ -161,12 +167,12 @@ export const CalendarFilePanel = ({
               </span>
             </label>
           ))}
-          <p style={note}>{say('calendar.names_note')}</p>
+          <p className="muted" style={note}>{say('calendar.names_note')}</p>
         </fieldset>
       ) : null}
 
       {items.length === 0 ? (
-        <p style={note}>{say('calendar.none')}</p>
+        <p className="muted" style={note}>{say('calendar.none')}</p>
       ) : (
         <fieldset style={group}>
           <legend style={legend}>{say('calendar.dates_question')}</legend>
@@ -182,7 +188,7 @@ export const CalendarFilePanel = ({
                   onChange={(event) => setMoved((held) => ({ ...held, [key]: event.target.checked }))}
                   style={choiceBox}
                 />
-                <span style={choiceWords}>
+                <span className="figures" style={choiceWords}>
                   {`${item.date} (${say(`calendar.kind.${item.kind}`)})`}
                 </span>
               </label>
@@ -191,8 +197,15 @@ export const CalendarFilePanel = ({
         </fieldset>
       )}
 
-      <button type="button" onClick={press} style={saveButton}>{say('calendar.save')}</button>
-      <p style={done} role="status">
+      <button type="button" onClick={press} style={saveButton}>
+        <Icon name="download" size={18} />
+        {say('calendar.save')}
+      </button>
+      <p
+        style={done}
+        role="status"
+        className={said === 'saved' ? 'callout callout--ok' : said === 'choose_one' ? 'callout callout--warn' : undefined}
+      >
         {said === 'saved' ? say('calendar.saved') : said === 'choose_one' ? say('calendar.choose_one') : ''}
       </p>
     </section>

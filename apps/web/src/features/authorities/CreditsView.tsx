@@ -9,10 +9,7 @@ import { IkCreditMark } from './IkNotice';
 const cardStyle: CSSProperties = {
   boxSizing: 'border-box',
   maxWidth: '100%',
-  padding: 12,
-  border: '1px solid #d0d0d0',
-  borderRadius: 8,
-  background: '#ffffff',
+  padding: 16,
   overflowWrap: 'anywhere',
 };
 
@@ -29,8 +26,8 @@ const INDIAN_KANOON_SITE = 'indiankanoon.org';
 export const CreditsView = () => {
   const t = useS2T();
   return (
-    <section style={cardStyle} aria-labelledby="credits-ik-heading">
-      <h2 id="credits-ik-heading" style={headingStyle}>{t('s2cite.ik.credits_line')}</h2>
+    <section className="card" style={cardStyle} aria-labelledby="credits-ik-heading">
+      <h2 id="credits-ik-heading" className="section-title" style={headingStyle}>{t('s2cite.ik.credits_line')}</h2>
       <IkCreditMark />
       <p style={lineStyle}>{t('s2cite.ik.credits_source')}</p>
       <p style={lineStyle}>
