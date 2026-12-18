@@ -81,7 +81,7 @@ export interface DictateButtonProps {
   /** True from the moment it asks for the microphone until fully stopped. */
   onRecordingChange?(recording: boolean): void
   /** True while unchecked or edited preview text exists, received or typed. */
-  onPendingChange?(hasText: boolean): void
+  onPendingChange?(hasText: boolean, lateText?: string): void
   /** Each new value stops recording at once and keeps the preview. */
   stopSignal?: number
   /** The edited preview text, handed over only when the advocate presses Insert. */
@@ -248,7 +248,8 @@ export const DictateButton: FC<DictateButtonProps> = ({
     if (mountedRef.current) return
     const hasText = joined.trim() !== ''
     pendingSeenRef.current = hasText
-    pendingCbRef.current?.(hasText)
+    // The box is gone: hand the whole arrived text to the provider so it can keep it under the box's key.
+    pendingCbRef.current?.(hasText, joined)
   }, [])
 
   const client = useMemo(
