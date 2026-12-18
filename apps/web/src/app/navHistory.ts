@@ -1,7 +1,7 @@
 // Back and Forward of the browser inside the app. The address holds only the view, the tab and the draft's own random
 // id, never a title, a name or any text of the draft. Contract written first; piece N builds it and its tests. The
 // exported names and types must not change; piece A wires them into App.tsx.
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 export interface NavPlace {
   view: string;
@@ -78,6 +78,9 @@ export const useNavHistory = (place: NavPlace, onPlace: (place: NavPlace) => voi
   // Set by the app when the place it shows was reached by a fallback (a ghost draft entry): the address it came from is
   // replaced rather than pushed, so Back leaves instead of bouncing onto the same ghost entry again.
   const replaceNextRef = useRef(false);
+  // Bumped by replaceNext so the write effect runs even when the place itself did not change (a ghost entry reached
+  // while the place already shown is the same one).
+  const [writeTick, setWriteTick] = useState(0);
   const placeRef = useRef(place);
   placeRef.current = place;
   const handleRef = useRef<NavHistoryHandle | null>(null);
@@ -85,6 +88,7 @@ export const useNavHistory = (place: NavPlace, onPlace: (place: NavPlace) => voi
     handleRef.current = {
       replaceNext: () => {
         replaceNextRef.current = true;
+        setWriteTick((tick) => tick + 1);
       },
       syncAddress: () => {
         let hash: string;
@@ -142,6 +146,7 @@ export const useNavHistory = (place: NavPlace, onPlace: (place: NavPlace) => voi
       // The place the address named waits for the app to show it: nothing is written over it until then.
       if (hash !== firstHashRef.current) return;
       firstHashRef.current = null;
+      replaceNextRef.current = false;
       return;
     }
     if (hash === lastHashRef.current) {
@@ -152,7 +157,7 @@ export const useNavHistory = (place: NavPlace, onPlace: (place: NavPlace) => voi
     else window.history.pushState(null, '', hash);
     replaceNextRef.current = false;
     lastHashRef.current = hash;
-  }, [view, draft, tab]);
+  }, [view, draft, tab, writeTick]);
 
   useEffect(() => {
     const onPop = (): void => {

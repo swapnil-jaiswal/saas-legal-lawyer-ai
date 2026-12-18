@@ -100,8 +100,9 @@ describe('PdfJoinPanel, closed', () => {
     expect(main).toHaveClass('visually-hidden')
     const button = main.closest('.file-button') as HTMLElement | null
     expect(button).not.toBeNull()
-    expect(button?.querySelector('label.file-button__label')?.textContent)
+    expect(button?.querySelector('button.file-button__label')?.textContent)
       .toBe('The finished Word file, saved as PDF')
+    expect((button?.querySelector('.file-button__label') as HTMLButtonElement | null)?.tagName).toBe('BUTTON')
     expect(within(button as HTMLElement).queryByText(/Choose File/i)).toBeNull()
     // Every annexure box is the same shared control.
     for (const label of ['The file of Annexure A-1', 'The file of Annexure A-2']) {

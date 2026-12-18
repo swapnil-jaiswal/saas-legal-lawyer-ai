@@ -1,7 +1,7 @@
 // Piece N: the address carries only the view, the workspace tab and the draft's random id, and browser Back and
 // Forward move inside the app across views, the open draft and its tabs.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { renderHook } from '@testing-library/react';
+import { renderHook, act } from '@testing-library/react';
 import { hashToPlace, placeToHash, useNavHistory, type NavPlace } from './navHistory';
 
 const VIEWS = ['due', 'drafts', 'backup', 'settings', 'credits'] as const;
@@ -378,6 +378,35 @@ describe('useNavHistory', () => {
     rerender({ place: PLACE_SECTIONS });
     expect(window.location.hash).toBe('#/draft/draft_A1/sections');
     expect(push).toHaveBeenCalledTimes(1);
+  });
+
+  // Review 40c item 3: the replacement applies even when the place shown does not change (a ghost entry reached while
+  // that same place is already in front): the address is rewritten at once, and the flag is spent.
+  it('replaces the entry at once when replaceNext is asked for and the place stays the same', () => {
+    const replace = vi.spyOn(window.history, 'replaceState');
+    const push = vi.spyOn(window.history, 'pushState');
+    const onPlace = vi.fn();
+    const { rerender, result } = renderHook(
+      ({ place }: { place: NavPlace }) => useNavHistory(place, onPlace, VIEWS, TABS),
+      { initialProps: { place: PLACE_DRAFTS } },
+    );
+    replace.mockClear();
+    // Back landed on a ghost draft entry: the address names the ghost while the place shown is still Drafts.
+    setHash('#/draft/draft_A1/entry');
+    dispatchPopstate();
+    expect(onPlace).toHaveBeenLastCalledWith(PLACE_ENTRY);
+    rerender({ place: PLACE_DRAFTS });
+    act(() => {
+      result.current.replaceNext();
+    });
+    expect(window.location.hash).toBe('#/drafts');
+    expect(replace).toHaveBeenCalledWith(null, '', '#/drafts');
+    expect(push).not.toHaveBeenCalled();
+
+    // The flag is spent: the next new place pushes an entry again.
+    rerender({ place: PLACE_SECTIONS });
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(window.location.hash).toBe('#/draft/draft_A1/sections');
   });
 
   // Review 40b item 1: a switch the app refused (a write the store refused) keeps the draft that is still shown, and

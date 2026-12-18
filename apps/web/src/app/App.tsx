@@ -892,6 +892,11 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const pendingOpenTabRef = useRef<WorkspaceTab>('entry');
   // The control that asked for that draft, kept so the draft's later Close can return the keyboard to it.
   const pendingOpenerRef = useRef<HTMLElement | null>(null);
+  // Back or Forward asked for a ghost (deleted or unknown) draft entry while dictation was pending: "Close anyway"
+  // runs this fallback after the flush instead of opening a draft.
+  const pendingGhostRef = useRef<(() => void) | null>(null);
+  // Whether the pending question was asked by Back or Forward ('place') or by a press in a list ('list').
+  const pendingOpenByRef = useRef<'list' | 'place'>('list');
   // Counts the asks to show a draft: an awaited flush answers the latest ask only.
   const switchSeq = useRef(0);
   // The address handles of useNavHistory (replace the next entry, put a kept place back in the address).
@@ -912,7 +917,11 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           guard.stopRecording();
           pendingOpenerRef.current = opener;
           pendingOpenTabRef.current = tab;
+          pendingOpenByRef.current = by;
+          pendingGhostRef.current = null;
           setPendingOpenId(id);
+          // The popstate has already moved the address to the refused entry: put back the place still shown.
+          if (by === 'place') navHandleRef.current?.syncAddress();
           return;
         }
       }
@@ -925,6 +934,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         }
         returnFocusToOpener.current = false;
         if (id !== from) openById(id);
+        // The Drafts view is set only once the switch succeeds, so a refused switch keeps the view it was on.
+        if (by === 'place') setView('drafts');
         setWorkspaceTab(tab);
         bringDraftToFront();
         if (by === 'place') announce(t(TAB_LABEL_KEYS[tab]));
@@ -965,10 +976,23 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     if (pendingOpenId === null) return;
     const id = pendingOpenId;
     const tab = pendingOpenTabRef.current;
+    const ghost = pendingGhostRef.current;
+    const by = pendingOpenByRef.current;
     const seq = ++switchSeq.current;
     setPendingOpenId(null);
+    pendingGhostRef.current = null;
+    pendingOpenByRef.current = 'list';
     void flushOpenDraft().then((stored) => {
-      if (seq !== switchSeq.current || !stored) return;
+      if (seq !== switchSeq.current) return;
+      if (!stored) {
+        // The current draft and place stay; the address is put back on the place that is still shown.
+        if (by === 'place') navHandleRef.current?.syncAddress();
+        return;
+      }
+      if (ghost !== null) {
+        ghost();
+        return;
+      }
       openerRef.current = pendingOpenerRef.current;
       pendingOpenerRef.current = null;
       returnFocusToOpener.current = false;
@@ -983,6 +1007,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     switchSeq.current += 1;
     setDeleteAsking(false);
     setPendingOpenId(null);
+    pendingGhostRef.current = null;
     openById(null);
     setWorkspaceTab('entry');
     void reload();
@@ -1048,6 +1073,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const chooseView = useCallback((id: string): void => {
     setDeleteAsking(false);
     setPendingOpenId(null);
+    pendingGhostRef.current = null;
     const next = NAV.find((item) => item.id === id)?.id ?? 'due';
     setView(next);
     setDraftInFront(false);
@@ -1068,6 +1094,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const openCredits = useCallback((): void => {
     setDeleteAsking(false);
     setPendingOpenId(null);
+    pendingGhostRef.current = null;
     setView('credits');
     setDraftInFront(false);
     setTopSignal((count) => count + 1);
@@ -1262,6 +1289,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     const nextView = VIEW_IDS.find((id) => id === next.view) ?? 'due';
     setDeleteAsking(false);
     setPendingOpenId(null);
+    pendingGhostRef.current = null;
     switchSeq.current += 1;
     if (next.draft === null) {
       setPendingPlace(null);
@@ -1285,10 +1313,9 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     if (!known) {
       // A ghost entry: the draft is closed through the same awaited flush as any switch, and the address it came from
       // is replaced by #/drafts so Back leaves instead of bouncing onto the same entry again. The Drafts view is not
-      // shown until the flush has answered, so a refused write keeps the page the advocate is on.
-      const seq = ++switchSeq.current;
-      const finish = (): void => {
-        if (seq !== switchSeq.current) return;
+      // shown until the flush has answered, so a refused write keeps the page the advocate is on. If dictation is
+      // still waiting, the guard is asked first, as for any other draft switch.
+      const run = (): void => {
         navHandleRef.current?.replaceNext();
         setView('drafts');
         openById(null);
@@ -1298,6 +1325,24 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         setTopSignal((count) => count + 1);
         announce(t(viewLabelKey('drafts')));
       };
+      const seq = ++switchSeq.current;
+      const finish = (): void => {
+        if (seq !== switchSeq.current) return;
+        run();
+      };
+      if (drafts.openId !== null) {
+        const guard = dictationGuard.current;
+        if (guard !== null && guard.hasPending()) {
+          guard.stopRecording();
+          pendingOpenerRef.current = null;
+          pendingOpenTabRef.current = nextTab;
+          pendingOpenByRef.current = 'place';
+          pendingGhostRef.current = run;
+          setPendingOpenId(targetId);
+          navHandleRef.current?.syncAddress();
+          return;
+        }
+      }
       if (drafts.openId === null) {
         finish();
         return;
@@ -1312,13 +1357,14 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       });
       return;
     }
-    setView('drafts');
     // Another draft replaces the open one through the same path as a list press: the dictation guard first, then the
-    // awaited flush; a refused write keeps the current draft and place (the address is put back on them).
+    // awaited flush; a refused write keeps the current draft and place (the address is put back on them). The Drafts
+    // view is set only once the switch succeeds, so a refused switch keeps the view it was on.
     if (drafts.openId !== targetId) {
       switchToDraft(targetId, nextTab, null, 'place');
       return;
     }
+    setView('drafts');
     setWorkspaceTab(nextTab);
     bringDraftToFront();
     announce(t(TAB_LABEL_KEYS[nextTab]));
@@ -1337,9 +1383,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     const known = drafts.drafts !== null && rows.some((draft) => draft.id === id && !draft.deleted);
     setPendingPlace(null);
     if (!known) {
-      const seq = ++switchSeq.current;
-      const finish = (): void => {
-        if (seq !== switchSeq.current) return;
+      const run = (): void => {
         navHandleRef.current?.replaceNext();
         setView('drafts');
         openById(null);
@@ -1349,6 +1393,24 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         setTopSignal((count) => count + 1);
         announce(t(viewLabelKey('drafts')));
       };
+      const seq = ++switchSeq.current;
+      const finish = (): void => {
+        if (seq !== switchSeq.current) return;
+        run();
+      };
+      if (drafts.openId !== null) {
+        const guard = dictationGuard.current;
+        if (guard !== null && guard.hasPending()) {
+          guard.stopRecording();
+          pendingOpenerRef.current = null;
+          pendingOpenTabRef.current = nextTab;
+          pendingOpenByRef.current = 'place';
+          pendingGhostRef.current = run;
+          setPendingOpenId(id);
+          navHandleRef.current?.syncAddress();
+          return;
+        }
+      }
       if (drafts.openId === null) {
         finish();
         return;
@@ -1811,7 +1873,14 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         <div role="alert" style={dictationNoticeStyle}>
           <p style={{ margin: '0 0 8px' }}>{pendingOpenWords.text}</p>
           <div style={dictationBarStyle}>
-            <button type="button" onClick={() => setPendingOpenId(null)}>
+            <button type="button" onClick={() => {
+              setPendingOpenId(null);
+              pendingGhostRef.current = null;
+              const by = pendingOpenByRef.current;
+              pendingOpenByRef.current = 'list';
+              // The popstate has already moved the address to the refused entry: put back the place still shown.
+              if (by === 'place') navHandleRef.current?.syncAddress();
+            }}>
               {pendingOpenWords.goBack}
             </button>
             <button type="button" onClick={openPendingDraft}>
