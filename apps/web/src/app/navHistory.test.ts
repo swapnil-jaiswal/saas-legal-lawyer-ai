@@ -133,6 +133,75 @@ describe('useNavHistory', () => {
     expect(window.history.length).toBe(before);
   });
 
+  it('reads the hash of the first load once and opens that place instead of replacing it with the default', () => {
+    setHash('#/drafts');
+    const replace = vi.spyOn(window.history, 'replaceState');
+    const push = vi.spyOn(window.history, 'pushState');
+    const onPlace = vi.fn();
+    const { rerender } = renderHook(
+      ({ place }: { place: NavPlace }) => useNavHistory(place, onPlace, VIEWS, TABS),
+      { initialProps: { place: PLACE_DUE } },
+    );
+    expect(onPlace).toHaveBeenCalledTimes(1);
+    expect(onPlace).toHaveBeenCalledWith(PLACE_DRAFTS);
+    expect(window.location.hash).toBe('#/drafts');
+    expect(replace).not.toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
+
+    // Once the app shows the place the address named, nothing is written over it.
+    rerender({ place: PLACE_DRAFTS });
+    expect(replace).not.toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
+    expect(window.location.hash).toBe('#/drafts');
+    expect(onPlace).toHaveBeenCalledTimes(1);
+
+    // A new place after that pushes one entry as usual.
+    rerender({ place: PLACE_ENTRY });
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(replace).not.toHaveBeenCalled();
+    expect(window.location.hash).toBe('#/draft/draft_A1/entry');
+  });
+
+  it('reads a draft and its tab from the first load and waits for the app to show it before writing the default', () => {
+    setHash('#/draft/draft_A1/sections');
+    const replace = vi.spyOn(window.history, 'replaceState');
+    const push = vi.spyOn(window.history, 'pushState');
+    const onPlace = vi.fn();
+    const { rerender } = renderHook(
+      ({ place }: { place: NavPlace }) => useNavHistory(place, onPlace, VIEWS, TABS),
+      { initialProps: { place: PLACE_DUE } },
+    );
+    expect(onPlace).toHaveBeenCalledTimes(1);
+    expect(onPlace).toHaveBeenCalledWith(PLACE_SECTIONS);
+
+    // The app still shows its default while it checks the list: the address keeps the place it loaded with.
+    rerender({ place: PLACE_DUE });
+    expect(window.location.hash).toBe('#/draft/draft_A1/sections');
+    expect(replace).not.toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
+
+    // The app shows that place: no entry is written.
+    rerender({ place: PLACE_SECTIONS });
+    expect(window.location.hash).toBe('#/draft/draft_A1/sections');
+    expect(push).not.toHaveBeenCalled();
+
+    // A draft that is not there falls back to Drafts, and that address is pushed.
+    rerender({ place: PLACE_DRAFTS });
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(window.location.hash).toBe('#/drafts');
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it('leaves an unknown first-load hash to the default place', () => {
+    setHash('#/admin');
+    const replace = vi.spyOn(window.history, 'replaceState');
+    const onPlace = vi.fn();
+    renderHook(() => useNavHistory(PLACE_DUE, onPlace, VIEWS, TABS));
+    expect(onPlace).not.toHaveBeenCalled();
+    expect(replace).toHaveBeenCalledTimes(1);
+    expect(window.location.hash).toBe('#/due');
+  });
+
   it('pushes a new place and pushes nothing for the same place twice', () => {
     const replace = vi.spyOn(window.history, 'replaceState');
     const push = vi.spyOn(window.history, 'pushState');

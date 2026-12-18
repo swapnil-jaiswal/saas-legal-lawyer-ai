@@ -265,6 +265,7 @@ describe('one sign-in at the sign-in screen', () => {
   beforeEach(() => {
     localStorage.clear();
     document.documentElement.lang = 'en';
+    window.history.replaceState(null, '', '/');
     signInSpy.latest = null;
     syncSpy.latest = null;
     workspaceSpy.flush = null;

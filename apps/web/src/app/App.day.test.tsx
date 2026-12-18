@@ -46,6 +46,7 @@ const goToDrafts = async (): Promise<void> => {
 };
 
 beforeEach(() => {
+  window.history.replaceState(null, '', '/');
   Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
 });
 

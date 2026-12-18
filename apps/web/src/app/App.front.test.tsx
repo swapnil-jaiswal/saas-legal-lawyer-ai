@@ -127,6 +127,7 @@ let scrollTo: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
   localStorage.clear();
   document.documentElement.lang = 'en';
+  window.history.replaceState(null, '', '/');
   scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
 });
 

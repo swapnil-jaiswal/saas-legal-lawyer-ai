@@ -46,6 +46,11 @@ const goTo = async (label: string) => {
   await userEvent.click(within(nav).getByRole('button', { name: label }));
 };
 
+// Each test starts with a clean address: a place a test left is not the address the next test loads with.
+beforeEach(() => {
+  window.history.replaceState(null, '', '/');
+});
+
 describe('the drafts view', () => {
   beforeEach(() => {
     localStorage.clear();

@@ -42,6 +42,7 @@ describe('the screens outside an open draft, at their edges', () => {
   beforeEach(() => {
     localStorage.clear();
     document.documentElement.lang = 'en';
+    window.history.replaceState(null, '', '/');
   });
 
   it('reads in English when the browser kept a language it does not know', async () => {

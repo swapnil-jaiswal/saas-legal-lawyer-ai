@@ -63,6 +63,10 @@ export const useNavHistory = (place: NavPlace, onPlace: (place: NavPlace) => voi
   const viewsRef = useRef(views);
   const tabsRef = useRef(tabs);
   const lastHashRef = useRef<string | null>(null);
+  // The place the address named when the page loaded, until the app shows it: the default place must not be written
+  // over it in the meantime. Null once the address and the place agree again.
+  const firstHashRef = useRef<string | null>(null);
+  const readFirstHashRef = useRef(false);
 
   useEffect(() => {
     onPlaceRef.current = onPlace;
@@ -72,12 +76,36 @@ export const useNavHistory = (place: NavPlace, onPlace: (place: NavPlace) => voi
 
   const { view, draft, tab } = place;
 
+  // On first load the address is read once: a hash of ours opens that place (a view, or a draft and its tab) instead
+  // of being replaced by the default view. A hash we cannot read is left to the place effect below.
+  useEffect(() => {
+    if (readFirstHashRef.current) return;
+    readFirstHashRef.current = true;
+    const parsed = hashToPlace(window.location.hash, viewsRef.current, tabsRef.current);
+    if (parsed === null) return;
+    let hash: string;
+    try {
+      hash = placeToHash(parsed);
+    } catch {
+      return;
+    }
+    lastHashRef.current = hash;
+    firstHashRef.current = hash;
+    onPlaceRef.current(parsed);
+  }, []);
+
   useEffect(() => {
     let hash: string;
     try {
       hash = placeToHash({ view, draft, tab });
     } catch {
       // A place that cannot be written safely (an id that is not plain) leaves the address alone.
+      return;
+    }
+    if (firstHashRef.current !== null) {
+      // The place the address named waits for the app to show it: nothing is written over it until then.
+      if (hash !== firstHashRef.current) return;
+      firstHashRef.current = null;
       return;
     }
     if (hash === lastHashRef.current) return;
@@ -98,6 +126,7 @@ export const useNavHistory = (place: NavPlace, onPlace: (place: NavPlace) => voi
         return;
       }
       // Remember the entry we are now on so the effect above does not push it again.
+      firstHashRef.current = null;
       lastHashRef.current = hash;
       onPlaceRef.current(parsed);
     };

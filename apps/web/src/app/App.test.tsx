@@ -129,6 +129,10 @@ const findDeleteButton = async (): Promise<HTMLElement> => {
   await openDraftActions();
   return screen.findByRole('button', { name: 'Delete this draft' });
 };
+beforeEach(() => {
+  window.history.replaceState(null, '', '/');
+});
+
 describe('App', () => {
   it('shows the sign-in screen when signed out', async () => {
     const { auth } = fakeAuth(null);
