@@ -784,4 +784,242 @@ describe('useDictation', () => {
     expect(hook.result.current.state).toBe('error');
     expect(hook.result.current.error).toBe('failed');
   });
+
+  it('hands on each late part once after unmount, never the same part twice or the whole joined text', async () => {
+    const answers: ((value: DictationPieceResult) => void)[] = [];
+    const onText = vi.fn();
+    const host = makeRecorderHost();
+    const timers = makeTimers();
+    const deps: UseDictationDeps = {
+      createRecorder: host.createRecorder,
+      client: {
+        send: vi.fn(
+          () =>
+            new Promise<DictationPieceResult>((resolve) => {
+              answers.push(resolve);
+            }),
+        ),
+        sendAll: vi.fn(async () => []),
+      },
+      secondsLeftToday: 60,
+      timers: timers.timers,
+      onText,
+    };
+    const { result, unmount } = renderHook(() => useDictation(deps));
+    await act(async () => {
+      await result.current.start();
+    });
+    await act(async () => {
+      host.emit(piece(1));
+      host.emit(piece(2));
+      await flush();
+    });
+    unmount();
+    await act(async () => {
+      answers[0]?.(ok('first late', 50));
+      await flush();
+    });
+    expect(onText).toHaveBeenCalledTimes(1);
+    expect(onText).toHaveBeenLastCalledWith('first late');
+    await act(async () => {
+      answers[1]?.(ok('second late', 45));
+      await flush();
+    });
+    expect(onText).toHaveBeenCalledTimes(2);
+    expect(onText).toHaveBeenLastCalledWith('second late');
+    expect(onText).not.toHaveBeenCalledWith('first late second late');
+  });
+
+  it('does not hand on a part completed before unmount again as late text', async () => {
+    let answerSecond: ((value: DictationPieceResult) => void) | null = null;
+    const onText = vi.fn();
+    const host = makeRecorderHost();
+    const timers = makeTimers();
+    const deps: UseDictationDeps = {
+      createRecorder: host.createRecorder,
+      client: {
+        send: vi.fn(async (audio: AudioPiece) => {
+          if (audio.bytes[0] === 2) {
+            return new Promise<DictationPieceResult>((resolve) => {
+              answerSecond = resolve;
+            });
+          }
+          return ok('already shown', 50);
+        }),
+        sendAll: vi.fn(async () => []),
+      },
+      secondsLeftToday: 60,
+      timers: timers.timers,
+      onText,
+    };
+    const { result, unmount } = renderHook(() => useDictation(deps));
+    await act(async () => {
+      await result.current.start();
+    });
+    await act(async () => {
+      host.emit(piece(1));
+      await flush();
+    });
+    expect(result.current.text).toBe('already shown');
+    await act(async () => {
+      host.emit(piece(2));
+      await flush();
+    });
+    unmount();
+    await act(async () => {
+      answerSecond?.(ok('only new', 45));
+      await flush();
+    });
+    expect(onText).toHaveBeenCalledTimes(1);
+    expect(onText).toHaveBeenCalledWith('only new');
+  });
+
+  it('stops the recorder on unmount and sends its final piece, whose text arrives as a late part', async () => {
+    let emitOnStop: (() => void) | null = null;
+    let answer: ((value: DictationPieceResult) => void) | null = null;
+    const onText = vi.fn();
+    const host = makeRecorderHost();
+    const timers = makeTimers();
+    const deps: UseDictationDeps = {
+      createRecorder: (options) => {
+        const inner = host.createRecorder(options);
+        return {
+          mime: inner.mime,
+          start: inner.start,
+          stop: vi.fn(async () => {
+            emitOnStop = () => options.onPiece(piece(9));
+            return undefined;
+          }),
+        };
+      },
+      client: {
+        send: vi.fn(
+          () =>
+            new Promise<DictationPieceResult>((resolve) => {
+              answer = resolve;
+            }),
+        ),
+        sendAll: vi.fn(async () => []),
+      },
+      secondsLeftToday: 60,
+      timers: timers.timers,
+      onText,
+    };
+    const { result, unmount } = renderHook(() => useDictation(deps));
+    await act(async () => {
+      await result.current.start();
+    });
+    unmount();
+    // The recorder's final piece is emitted after the hook has marked itself unmounted.
+    await act(async () => {
+      emitOnStop?.();
+      await flush();
+    });
+    expect((deps.client.send as ReturnType<typeof vi.fn>)).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      answer?.(ok('final piece words', 40));
+      await flush();
+    });
+    expect(onText).toHaveBeenCalledWith('final piece words');
+  });
+
+  it('keeps waiting pieces as failed with their sound on paused and not_configured', async () => {
+    for (const kind of ['paused', 'not_configured'] as const) {
+      const send = vi.fn(async (): Promise<DictationPieceResult> => ({
+        ok: false,
+        error: kind,
+        ...(kind === 'paused' ? { secondsLeft: 0 } : {}),
+      }));
+      const host = makeRecorderHost();
+      const timers = makeTimers();
+      const deps: UseDictationDeps = {
+        createRecorder: host.createRecorder,
+        client: { send, sendAll: vi.fn(async () => []) },
+        secondsLeftToday: 40,
+        timers: timers.timers,
+      };
+      const { result, unmount } = renderHook(() => useDictation(deps));
+      await act(async () => {
+        await result.current.start();
+      });
+      const waiting = piece(2);
+      const waitingAgain = piece(3);
+      await act(async () => {
+        host.emit(piece(1));
+        host.emit(waiting);
+        host.emit(waitingAgain);
+        await flush();
+      });
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(result.current.failedCount).toBe(3);
+      expect(result.current.parts.filter((part) => part.state === 'failed')).toHaveLength(3);
+      expect(result.current.parts.every((part) => part.error === kind)).toBe(true);
+      expect(Array.from(waiting.bytes)).toEqual([2, 2, 2, 2]);
+      expect(Array.from(waitingAgain.bytes)).toEqual([3, 3, 3, 3]);
+      unmount();
+    }
+  });
+
+  it('marks an unreadable 200 answer as retryable and keeps its error kind', async () => {
+    const send = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, error: 'body_unreadable' } as DictationPieceResult)
+      .mockResolvedValueOnce(ok('second go', 20));
+    const host = makeRecorderHost();
+    const timers = makeTimers();
+    const deps: UseDictationDeps = {
+      createRecorder: host.createRecorder,
+      client: { send, sendAll: vi.fn(async () => []) },
+      secondsLeftToday: 60,
+      timers: timers.timers,
+    };
+    const { result } = renderHook(() => useDictation(deps));
+    await act(async () => {
+      await result.current.start();
+    });
+    await act(async () => {
+      host.emit(piece(1));
+      await flush();
+    });
+    expect(result.current.failedCount).toBe(1);
+    expect(result.current.error).toBe('body_unreadable');
+    await act(async () => {
+      await result.current.stop();
+      await result.current.retryFailed();
+      await flush();
+    });
+    expect(result.current.text).toBe('second go');
+    expect(result.current.failedCount).toBe(0);
+  });
+
+  it('does not retry a part the relay refused as too long', async () => {
+    const send = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, error: 'part_too_long' } as DictationPieceResult)
+      .mockResolvedValueOnce(ok('never', 20));
+    const host = makeRecorderHost();
+    const timers = makeTimers();
+    const deps: UseDictationDeps = {
+      createRecorder: host.createRecorder,
+      client: { send, sendAll: vi.fn(async () => []) },
+      secondsLeftToday: 60,
+      timers: timers.timers,
+    };
+    const { result } = renderHook(() => useDictation(deps));
+    await act(async () => {
+      await result.current.start();
+    });
+    await act(async () => {
+      host.emit(piece(1));
+      await flush();
+    });
+    await act(async () => {
+      await result.current.stop();
+      await result.current.retryFailed();
+      await flush();
+    });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(result.current.failedCount).toBe(1);
+    expect(result.current.error).toBe('part_too_long');
+  });
 });

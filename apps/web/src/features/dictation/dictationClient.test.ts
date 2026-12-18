@@ -148,7 +148,29 @@ describe('dictation client', () => {
     expect(await make(back).send(piece([1]))).toEqual({ ok: true, text: 'back', secondsLeftToday: 100 });
 
     const odd = vi.fn(async () => ({ ok: true, status: 200, statusText: 'OK', text: async () => '{}' }));
-    expect(await make(odd).send(piece([1]))).toEqual({ ok: false, error: 'failed' });
+    expect(await make(odd).send(piece([1]))).toEqual({ ok: false, error: 'body_unreadable' });
+    expect(odd).toHaveBeenCalledTimes(1);
+
+    // A 200 whose body cannot be read may already have been counted: a distinct, retryable failure.
+    const cut = vi.fn(async () => ({ ok: true, status: 200, statusText: 'OK', text: async () => '{"text":"cut' }));
+    expect(await make(cut).send(piece([1]))).toEqual({ ok: false, error: 'body_unreadable' });
+    expect(cut).toHaveBeenCalledTimes(1);
+
+    const thrown = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      text: async () => {
+        throw new Error('stream broke');
+      },
+    }));
+    expect(await make(thrown).send(piece([1]))).toEqual({ ok: false, error: 'body_unreadable' });
+    expect(thrown).toHaveBeenCalledTimes(1);
+
+    // A part the relay refuses as too long (400 bad_request) is not retryable in the same way.
+    const badRequest = vi.fn(async () => refusal(400, 'bad_request'));
+    expect(await make(badRequest).send(piece([1]))).toEqual({ ok: false, error: 'part_too_long' });
+    expect(badRequest).toHaveBeenCalledTimes(1);
 
     // A refusal says how many seconds are left, and a piece longer than what is left is not a spent day.
     const tooLong = vi.fn(async () => ({

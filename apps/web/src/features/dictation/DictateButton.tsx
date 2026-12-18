@@ -32,10 +32,15 @@ export const DICTATION_LANGUAGE_KEY = 'arzi.dictation.language'
 /** The words of a failed piece's marker; the id keeps it tied to its own part. */
 export const FAILED_PART_MARKER = '[not transcribed]';
 
-const partMarker = (id: number, label: string): string => `[${label} #${id}]`;
+// A failed part's marker is wrapped in private-use characters the advocate cannot type, so it never matches
+// their own bracketed text such as "[Exhibit #4]".
+const MARKER_START = '\uE000';
+const MARKER_END = '\uE001';
+
+const partMarker = (id: number, label: string): string => `${MARKER_START}${label} #${id}${MARKER_END}`;
 
 const markerRange = (text: string, id: number): { start: number; end: number } => {
-  const match = new RegExp(`\\[[^\\[\\]]*#${id}\\]`).exec(text);
+  const match = new RegExp(`\\uE000[^\\uE000\\uE001]*#${id}\\uE001`).exec(text);
   if (match === null) return { start: -1, end: -1 };
   return { start: match.index, end: match.index + match[0].length };
 };
@@ -47,21 +52,32 @@ const spanWithSpace = (text: string, start: number, end: number): { start: numbe
   return { start, end };
 };
 
-/** The text to insert: markers of failed parts never go into the document and no other spacing is touched. */
-const textToInsert = (text: string): string => {
+/** Removes only failed-part markers (private-use wrapped); the advocate's own brackets stay. */
+export const stripFailedMarkers = (text: string): string => {
   let result = text;
-  const pattern = /\[[^[\]]*#\d+\]/;
+  let from = 0;
   for (;;) {
-    const match = pattern.exec(result);
-    if (match === null) break;
-    const span = spanWithSpace(result, match.index, match.index + match[0].length);
+    const start = result.indexOf(MARKER_START, from);
+    if (start < 0) break;
+    const end = result.indexOf(MARKER_END, start + 1);
+    if (end < 0) {
+      // An unclosed private-use character is not a marker: step past it by a whole character.
+      const code = result.codePointAt(start) ?? 0;
+      from = start + (code > 0xffff ? 2 : 1);
+      continue;
+    }
+    const span = spanWithSpace(result, start, end + 1);
     result = result.slice(0, span.start) + result.slice(span.end);
+    from = 0;
   }
   return result;
 };
 
+/** The text to insert: markers of failed parts never go into the document and no other spacing is touched. */
+const textToInsert = (text: string): string => stripFailedMarkers(text);
+
 /** True while real or typed preview text exists; a failed part's marker alone is not text. */
-const hasPreviewText = (text: string): boolean => text.replace(/\[[^[\]]*#\d+\]/g, '').trim() !== '';
+const hasPreviewText = (text: string): boolean => stripFailedMarkers(text).trim() !== '';
 
 export interface DictateButtonProps {
   /** /v1/me's dictation block. enabled false hides the button. */
@@ -244,12 +260,13 @@ export const DictateButton: FC<DictateButtonProps> = ({
     }
   }, [])
 
-  const deliverLateText = useCallback((joined: string): void => {
+  const deliverLateText = useCallback((partText: string): void => {
     if (mountedRef.current) return
-    const hasText = joined.trim() !== ''
+    const trimmed = partText.trim()
+    const hasText = trimmed !== '' || pendingSeenRef.current
     pendingSeenRef.current = hasText
-    // The box is gone: hand the whole arrived text to the provider so it can keep it under the box's key.
-    pendingCbRef.current?.(hasText, joined)
+    // The box is gone: hand only this newly arrived part's text to the provider so it can append it.
+    pendingCbRef.current?.(hasText, trimmed === '' ? '' : partText)
   }, [])
 
   const client = useMemo(
@@ -305,7 +322,19 @@ export const DictateButton: FC<DictateButtonProps> = ({
   const asking = dict.state === 'asking'
   const failedParts = dict.parts.filter((part) => part.state === 'failed')
   const failedIds = failedParts.map((part) => part.id)
-  const nonRetryableIds = failedParts.filter((part) => part.error === 'piece_charged').map((part) => part.id)
+  const nonRetryableIds: number[] = []
+  const failedMessages: Record<number, string> = {}
+  for (const part of failedParts) {
+    if (part.error === 'piece_charged') {
+      nonRetryableIds.push(part.id)
+      failedMessages[part.id] = t('dictation.error.piece_charged')
+    } else if (part.error === 'part_too_long') {
+      nonRetryableIds.push(part.id)
+      failedMessages[part.id] = t('dictation.error.part_too_long')
+    } else if (part.error === 'body_unreadable') {
+      failedMessages[part.id] = t('dictation.error.body_unreadable')
+    }
+  }
   // Recording, asking for the microphone and finishing all wait: no insert, discard or language change then.
   const busy = asking || recording || dict.state === 'finishing'
 
@@ -494,6 +523,7 @@ export const DictateButton: FC<DictateButtonProps> = ({
           onDiscard={discard}
           failedIds={failedIds}
           nonRetryableIds={nonRetryableIds}
+          failedMessages={failedMessages}
           onRetry={(id) => {
             void dict.retryFailed(id)
           }}
@@ -631,6 +661,7 @@ export const DictateButton: FC<DictateButtonProps> = ({
           onDiscard={discard}
           failedIds={failedIds}
           nonRetryableIds={nonRetryableIds}
+          failedMessages={failedMessages}
           onRetry={(id) => {
             void dict.retryFailed(id)
           }}

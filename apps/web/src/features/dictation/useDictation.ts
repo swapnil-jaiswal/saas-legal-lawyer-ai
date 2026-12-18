@@ -59,6 +59,8 @@ interface Segment {
   state: 'sending' | 'done' | 'failed';
   text: string;
   removed: boolean;
+  /** True once this part's text was handed on (shown in the preview, or delivered late after unmount). */
+  handedOn: boolean;
   error?: DictationErrorKind;
 }
 
@@ -97,6 +99,7 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
   const finishingRef = useRef<Promise<void> | null>(null);
   const finishRecordingRef = useRef<() => Promise<void>>(async () => undefined);
   const aliveRef = useRef(true);
+  const closingRef = useRef(false);
   const timersRef = useRef(deps.timers);
   timersRef.current = deps.timers;
   const onSecondsRef = useRef(deps.onSecondsLeft);
@@ -133,7 +136,13 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
       }
     }
     if (!aliveRef.current) {
-      onTextRef.current?.(nextText);
+      // After unmount hand on each newly arrived part once, never the whole joined transcript again.
+      for (const segment of segments) {
+        if (segment.state === 'done' && !segment.removed && !segment.handedOn) {
+          segment.handedOn = true;
+          onTextRef.current?.(segment.text.trim());
+        }
+      }
       return;
     }
     setText(nextText);
@@ -233,19 +242,21 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
         return;
       }
       if (stopsTheQueue(result.error)) {
-        // Stop the queue and let the microphone go: no queued piece can succeed now. A sign-in or permission
-        // problem keeps the waiting parts (with their sound) as failed so they can be tried again later.
-        const keepFailed =
-          result.error === 'signed_out' || result.error === 'not_allowed' ? result.error : undefined;
-        stopQueuedSends(segment, keepFailed);
+        // Stop the queue and let the microphone go: no queued piece can succeed now. Waiting pieces stay as
+        // failed parts with their sound, so the advocate can leave one out or try it again later.
+        stopQueuedSends(segment, result.error);
+        publishSegments();
         if (result.error === 'paused') {
           forcedPausedRef.current = true;
           setPhaseSafe('paused');
         } else {
-          publishSegments();
           if (aliveRef.current) setError(result.error);
           setPhaseSafe('error');
         }
+      }
+      if (!aliveRef.current && segment.piece !== null) {
+        segment.piece.bytes.fill(0);
+        segment.piece = null;
       }
     },
     [deps.client, publishSegments, setPhaseSafe, stopQueuedSends, updateSeconds],
@@ -253,8 +264,16 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
 
   const enqueuePiece = useCallback(
     (piece: AudioPiece, generation: number): void => {
-      if (generationRef.current !== generation || !aliveRef.current) return;
-      const segment: Segment = { id: nextIdRef.current, piece, state: 'sending', text: '', removed: false };
+      // A closing hook still accepts the recorder's final piece so its text can arrive as a late part.
+      if (generationRef.current !== generation || (!aliveRef.current && !closingRef.current)) return;
+      const segment: Segment = {
+        id: nextIdRef.current,
+        piece,
+        state: 'sending',
+        text: '',
+        removed: false,
+        handedOn: false,
+      };
       nextIdRef.current += 1;
       segmentsRef.current.push(segment);
       chainRef.current = chainRef.current
@@ -394,6 +413,7 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
           !segment.removed &&
           segment.state === 'failed' &&
           segment.error !== 'piece_charged' &&
+          segment.error !== 'part_too_long' &&
           (id === undefined || segment.id === id),
       );
       if (failed.length === 0) return;
@@ -499,15 +519,23 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
 
   useEffect(() => {
     aliveRef.current = true;
+    closingRef.current = false;
     return () => {
-      aliveRef.current = false;
       if (intervalRef.current !== null) timersRef.current.clearInterval(intervalRef.current);
       intervalRef.current = null;
+      // Stop the recorder first and accept its final piece, so its text can arrive as a late part; only then
+      // mark the hook unmounted. Parts already handed on while mounted are never handed on again.
       const recorder = recorderRef.current;
       recorderRef.current = null;
-      if (recorder !== null) void recorder.stop().catch(() => undefined);
-      // Replies still on their way are allowed to finish and reach onText; sound of parts nobody can retry
-      // any more is let go.
+      if (recorder !== null) {
+        closingRef.current = true;
+        void recorder.stop().catch(() => undefined);
+      }
+      for (const segment of segmentsRef.current) {
+        if (segment.state === 'done' && !segment.removed) segment.handedOn = true;
+      }
+      aliveRef.current = false;
+      // Sound of parts nobody can retry any more is let go.
       for (const segment of segmentsRef.current) {
         if (segment.state !== 'sending' && segment.piece !== null) {
           segment.piece.bytes.fill(0);
