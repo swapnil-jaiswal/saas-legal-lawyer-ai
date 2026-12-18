@@ -1,0 +1,206 @@
+// Opening another draft from a list while the open draft holds dictated text not yet put in the draft: the
+// recording stops and an in-page choice asks first, as the draft's Close does. "Go back" keeps the open draft
+// and its text; "Close anyway" opens the other draft.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { DEFAULT_TEMPLATE } from '@arzi/core/template'
+import { App } from './App'
+import { createApprovalStore } from './approval'
+import { DEVICE, NOW, fakeAuth, fakeRelay, fakeStartSync, fakeStore, meOk, record, sessionA } from './appFakes'
+
+vi.mock('../features/dictation/DictateButton', async () => {
+  const React = await import('react')
+  type Props = {
+    status: { enabled: boolean; secondsLeftToday: number }
+    label?: string
+    canStart?(): boolean
+    onRecordingChange?(recording: boolean): void
+    onPendingChange?(hasText: boolean, lateText?: string): void
+    stopSignal?: number
+    onInsert(text: string): void
+  }
+  const Fake = (props: Props) => {
+    const [recording, setRecording] = React.useState(false)
+    const [text, setText] = React.useState('')
+    const stopRef = React.useRef(props.stopSignal ?? 0)
+    React.useEffect(() => {
+      const next = props.stopSignal ?? 0
+      if (next === stopRef.current) return
+      stopRef.current = next
+      if (recording) {
+        setRecording(false)
+        props.onRecordingChange?.(false)
+      }
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [props.stopSignal, recording])
+    React.useEffect(() => {
+      props.onPendingChange?.(text.trim() !== '')
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [text])
+    if (!props.status.enabled) return null
+    const name = props.label === undefined ? 'Dictate' : `Dictate: ${props.label}`
+    const toggle = (): void => {
+      if (recording) {
+        setRecording(false)
+        props.onRecordingChange?.(false)
+        return
+      }
+      if (props.canStart !== undefined && !props.canStart()) return
+      props.onRecordingChange?.(true)
+      setRecording(true)
+    }
+    return React.createElement(
+      'div',
+      { className: 'dictate' },
+      React.createElement('button', { type: 'button', className: 'dictate__button', onClick: toggle }, recording ? 'Stop' : name),
+      recording
+        ? React.createElement('button', { type: 'button', onClick: () => setText('dictated words') }, 'Receive text')
+        : null,
+      text === ''
+        ? null
+        : React.createElement(
+            'div',
+            { className: 'dictate-preview' },
+            React.createElement('textarea', {
+              'aria-label': 'Text to check',
+              value: text,
+              onChange: (event: { currentTarget: { value: string } }) => setText(event.currentTarget.value),
+            }),
+            React.createElement(
+              'div',
+              { className: 'dictate-preview__actions' },
+              React.createElement(
+                'button',
+                {
+                  type: 'button',
+                  onClick: () => {
+                    const sent = text
+                    setText('')
+                    props.onInsert(sent)
+                  },
+                },
+                'Insert',
+              ),
+              React.createElement('button', { type: 'button', onClick: () => setText('') }, 'Discard'),
+            ),
+          ),
+    )
+  }
+  return {
+    DictateButton: Fake,
+    FAILED_PART_MARKER: '[not transcribed]',
+    stripFailedMarkers: (text: string): string => text,
+    DICTATION_NOTICE_KEY: 'arzi.dictation.notice',
+  }
+})
+
+const fakeFetch = (async () =>
+  new Response(JSON.stringify({ error: { code: 'internal', message: 'invented failure', retryable: false } }), {
+    status: 500,
+    headers: { 'content-type': 'application/json' },
+  })) as unknown as typeof fetch
+
+const approvalStore = () =>
+  createApprovalStore({
+    getItem: () => null,
+    setItem: () => undefined,
+    removeItem: () => undefined,
+  })
+
+const renderApp = () => {
+  const store = fakeStore([
+    record({ id: 'd1', title: 'Invented first draft' }, {}),
+    record({ id: 'd2', title: 'Invented second draft' }, {}),
+  ])
+  const sync = fakeStartSync()
+  return render(
+    <App
+      auth={fakeAuth(sessionA).auth}
+      relay={fakeRelay({ ok: true, data: { ...meOk, dictation: { enabled: true, secondsLeftToday: 600 } } })}
+      openStore={async () => store.store}
+      deviceIdFor={() => DEVICE}
+      startSync={sync.startSync}
+      clientId="test-client-id"
+      today={() => '2026-12-12'}
+      now={() => NOW}
+      newId={() => 'new-1'}
+      approval={approvalStore()}
+      workspace={{
+        templates: [DEFAULT_TEMPLATE],
+        relayBaseUrl: 'https://relay.example.com',
+        getIdToken: () => sessionA.idToken,
+        fetchImpl: fakeFetch,
+      }}
+    />,
+  )
+}
+
+beforeEach(() => {
+  window.localStorage.clear()
+  window.localStorage.setItem('arzi.dictation.notice', 'seen')
+})
+
+afterEach(() => {
+  cleanup()
+  window.localStorage.clear()
+})
+
+describe('opening another draft while dictation is pending', () => {
+  it('asks first: Go back keeps draft A and its kept text, Close anyway opens draft B', async () => {
+    renderApp()
+    const nav = await screen.findByRole('navigation', { name: 'Main' })
+    fireEvent.click(within(nav).getByRole('button', { name: 'Drafts' }))
+
+    // Open draft A and dictate into its Bare facts field.
+    fireEvent.click(await screen.findByRole('button', { name: 'Invented first draft' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Dictate: Bare facts' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Receive text' }))
+    expect(screen.getByLabelText('Text to check')).toHaveValue('dictated words')
+
+    // Leaving the Entry tab closes the field and keeps the dictated text in the provider (kept text).
+    fireEvent.click(screen.getByRole('tab', { name: 'Preview' }))
+    expect(await screen.findByText('dictated words')).toBeTruthy()
+
+    // Back to the list, with draft A still open behind it, and choose draft B.
+    fireEvent.click(within(nav).getByRole('button', { name: 'Drafts' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Invented second draft' }))
+
+    expect(screen.getByText('Dictated text has not been put in the draft.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Go back' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Close anyway' })).toBeTruthy()
+    // Still on draft A: draft B has not opened.
+    expect(screen.queryByRole('heading', { level: 1, name: 'Invented second draft' })).toBeNull()
+    expect(screen.getByText('dictated words')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Go back' }))
+    expect(screen.queryByText('Dictated text has not been put in the draft.')).toBeNull()
+    expect(screen.queryByRole('heading', { level: 1, name: 'Invented second draft' })).toBeNull()
+    expect(screen.getByText('dictated words')).toBeTruthy()
+    // Draft A is still the open draft: the bar to bring it back is still there.
+    expect(screen.getByRole('button', { name: 'Back to the draft' })).toBeTruthy()
+
+    // A second press of draft B, this time answered with Close anyway: draft B opens.
+    fireEvent.click(screen.getByRole('button', { name: 'Invented second draft' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Close anyway' }))
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { level: 1, name: 'Invented second draft' })).toBeTruthy(),
+    )
+    expect(screen.queryByText('Dictated text has not been put in the draft.')).toBeNull()
+    expect(screen.queryByText('dictated words')).toBeNull()
+  })
+
+  it('opens another draft straight away when the open draft holds no dictation', async () => {
+    renderApp()
+    const nav = await screen.findByRole('navigation', { name: 'Main' })
+    fireEvent.click(within(nav).getByRole('button', { name: 'Drafts' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Invented first draft' }))
+    await screen.findByRole('heading', { level: 1, name: 'Invented first draft' })
+
+    fireEvent.click(within(nav).getByRole('button', { name: 'Drafts' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Invented second draft' }))
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { level: 1, name: 'Invented second draft' })).toBeTruthy(),
+    )
+    expect(screen.queryByText('Dictated text has not been put in the draft.')).toBeNull()
+  })
+})

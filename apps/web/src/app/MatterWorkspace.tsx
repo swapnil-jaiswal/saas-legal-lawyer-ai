@@ -26,7 +26,7 @@ import { UiLangProvider, showInLang, useMessage, useT, useUiLang } from '../i18n
 // N5: a failed relay call, in the advocate's words, with Try again only where a press can help.
 import { RelayFaultNotice } from '../ui/RelayFaultNotice';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
+import type { CSSProperties, KeyboardEvent, ReactNode, RefObject } from 'react';
 import type { IsoDate, DeviceId, DraftMeta, DraftRecord, IsoDateTime, PaperSize } from '@arzi/core/types';
 import type { Basis, Contradiction, DocumentId, MatterBodyV1, Paragraph, Party, SectionId } from '@arzi/core/matter';
 import type { DictationStatus } from '@arzi/core/apiDictation';
@@ -230,6 +230,11 @@ export interface MatterWorkspaceProps {
    * pending text before the page leaves for Google. Called with null when the workspace goes away.
    */
   registerFlush?: (flush: (() => Promise<boolean>) | null) => void;
+  /**
+   * The app's own ref for this draft's dictation guard: the provider fills it and the app asks it before
+   * replacing the open draft, as this screen's Close does. Absent: the workspace keeps its own ref.
+   */
+  dictationGuardRef?: RefObject<DictationDraftGuard | null>;
 }
 
 // Every tab keeps its key, not its words: the bar is drawn in the interface language.
@@ -527,7 +532,8 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   const [closeUnsaved, setCloseUnsaved] = useState(false);
   // Set when Close is pressed while dictation is still recording or its text is not yet inserted.
   const [closeDictation, setCloseDictation] = useState(false);
-  const dictationGuard = useRef<DictationDraftGuard | null>(null);
+  const ownDictationGuard = useRef<DictationDraftGuard | null>(null);
+  const dictationGuard = p.dictationGuardRef ?? ownDictationGuard;
 
   // One memory-only cache for this workspace: judgment text never reaches the store.
   const cacheRef = useRef(createJudgmentCache({ maxEntries: 8 }));
@@ -1377,7 +1383,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
       return;
     }
     flushAndClose();
-  }, [flushAndClose]);
+  }, [flushAndClose, dictationGuard]);
 
   const closeDictationWords: Record<UiLang, { text: string; goBack: string; closeAnyway: string }> = {
     en: {
