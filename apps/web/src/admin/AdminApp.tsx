@@ -2,9 +2,9 @@
 // section (W3's table, add form and drawer, given the rows through renderAdvocates) and the full audit list.
 // Counts only, never content. Any 404 from the relay means the page is not available: the token is cleared.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { FC, ReactNode } from 'react';
-import type { AdvocateRow, AdminOverviewResponse, AdminService, AuditRow } from '@arzi/core/apiAdmin';
-import type { AdminClient } from '../contractAdmin';
+import type { FC } from 'react';
+import type { AdminOverviewResponse, AdminService, AuditRow } from '@arzi/core/apiAdmin';
+import type { AdminAppProps } from '../contractAdmin';
 import { Meters } from './Meters';
 import { PauseSwitches, type PauseResult } from './PauseSwitches';
 import { AuditRows, AuditStrip, formatIst } from './AuditStrip';
@@ -26,14 +26,7 @@ const codeMessage = (code: string, status: number): string => {
 
 const timeIst = (atMs: number): string => formatIst(atMs).split(', ')[1] ?? '';
 
-export interface AdminAppProps {
-  client: AdminClient;
-  /** Clears the token in memory and returns to the sign-in screen. */
-  onSignOut(): void;
-  now?(): number;
-  /** W3: the table, add form and drawer. reload fetches the overview again after a change. */
-  renderAdvocates?(o: { rows: AdvocateRow[]; reload(): void }): ReactNode;
-}
+// The props (AdminAppProps) are stated in ../contractAdmin.ts, shared with main.tsx, which renders AdminApp.
 
 type View = 'overview' | 'audit';
 

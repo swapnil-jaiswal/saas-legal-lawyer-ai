@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { AdminClient } from '../contractAdmin';
+import type { AdminAppProps, AdminClient } from '../contractAdmin';
+import type { AdvocateRow } from '@arzi/core/apiAdmin';
 import { ADMIN_SIGNIN_KEY } from './adminSignIn';
 import {
   ADMIN_NOT_AVAILABLE,
@@ -10,7 +11,6 @@ import {
   createAdminPage,
   readAdminConfig,
   type AdminEnv,
-  type AdminPageProps,
 } from './main';
 
 afterEach(cleanup);
@@ -165,6 +165,21 @@ describe('createAdminPage', () => {
     expect(page.snapshot()).toEqual({ token: null, gone: true, notice: null });
   });
 
+  it('sign out after a 404 keeps the page not available', async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse(404, {}));
+    const { page } = setup({
+      hash: '#state=state-1&id_token=token-abc',
+      stored: JSON.stringify({ state: 'state-1', nonce: 'nonce-1' }),
+      fetchImpl,
+    });
+    page.start();
+    expect(await page.client.overview()).toEqual({ ok: false, kind: 'gone' });
+    expect(page.snapshot()).toEqual({ token: null, gone: true, notice: null });
+    // AdminApp fails closed by calling onSignOut after a gone answer; the page must stay not available.
+    page.signOut();
+    expect(page.snapshot()).toEqual({ token: null, gone: true, notice: null });
+  });
+
   it('sign out clears the token in memory', () => {
     const { page, store } = setup({
       hash: '#state=state-1&id_token=token-abc',
@@ -186,18 +201,86 @@ describe('AdminRoot', () => {
     expect(screen.getByRole('button', { name: 'Sign in with Google' })).toBeInTheDocument();
   });
 
-  it('passes the client and sign-in state to the app and handles the buttons', async () => {
+  // Decision (admin page v1, AWR): W2's AdminApp takes { client, onSignOut, now?, renderAdvocates? } and is only
+  // rendered once signed in; the signed-out screen is W1's own sign-in button, never AdminApp.
+  it('shows the sign-in button and never AdminApp when signed out, and asks the relay for a nonce', async () => {
     const fetchImpl = vi.fn(async () => jsonResponse(200, { nonce: 'nonce-7', expiresAtMs: 123 }));
     const { page, assign } = setup({ fetchImpl });
-    const App = (props: AdminPageProps) => (
-      <button type="button" onClick={props.onSignIn}>
-        {props.signedIn ? 'signed-in' : 'signed-out'}
-      </button>
-    );
+    let rendered = 0;
+    const App = (_props: AdminAppProps) => {
+      rendered += 1;
+      return <p>the admin app</p>;
+    };
     const user = userEvent.setup();
     render(<AdminRoot page={page} App={App} />);
-    await user.click(screen.getByRole('button', { name: 'signed-out' }));
+    expect(screen.queryByText('the admin app')).toBeNull();
+    expect(rendered).toBe(0);
+    await user.click(screen.getByRole('button', { name: 'Sign in with Google' }));
     expect(assign).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders AdminApp with client and onSignOut when signed in, and signing out returns to the sign-in button', async () => {
+    const { page, store } = setup({
+      hash: '#state=state-1&id_token=token-abc',
+      stored: JSON.stringify({ state: 'state-1', nonce: 'nonce-1' }),
+    });
+    page.start();
+    const seen: { client: AdminClient | null; keys: string[] } = { client: null, keys: [] };
+    const App = (props: AdminAppProps) => {
+      seen.client = props.client;
+      seen.keys = Object.keys(props);
+      return (
+        <button type="button" onClick={props.onSignOut}>
+          Leave the app
+        </button>
+      );
+    };
+    const user = userEvent.setup();
+    render(<AdminRoot page={page} App={App} />);
+    expect(seen.client).toBe(page.client);
+    expect(seen.keys).toContain('onSignOut');
+    expect(seen.keys).toContain('renderAdvocates');
+    expect(seen.keys).not.toContain('signedIn');
+    expect(seen.keys).not.toContain('onSignIn');
+    await user.click(screen.getByRole('button', { name: 'Leave the app' }));
+    expect(page.snapshot().token).toBeNull();
+    expect(screen.getByRole('button', { name: 'Sign in with Google' })).toBeInTheDocument();
+    expect([...store.values()]).not.toContain('token-abc');
+  });
+
+  it('wires renderAdvocates to W3 table, add form and drawer with the client and reload', async () => {
+    const { page } = setup({
+      hash: '#state=state-1&id_token=token-abc',
+      stored: JSON.stringify({ state: 'state-1', nonce: 'nonce-1' }),
+    });
+    page.start();
+    const reload = vi.fn();
+    const rows: AdvocateRow[] = [
+      {
+        email: 'advocate@example.com',
+        bound: true,
+        counts: {
+          drafts: { used: 1, limit: 10, bonus: 0 },
+          summaryReview: { used: 0, limit: 15, bonus: 0 },
+          ikMicroUsd: { used: 0, limit: 2_000_000, bonus: 0 },
+          dictationSeconds: { used: 0, limit: 600, bonus: 0 },
+        },
+        refusedBy: { drafting: null, ik: null, dictation: null },
+      },
+    ];
+    const App = (props: AdminAppProps) => <>{props.renderAdvocates?.({ rows, reload })}</>;
+    const user = userEvent.setup();
+    render(<AdminRoot page={page} App={App} />);
+    const find = screen.getByLabelText('Find by email');
+    await user.type(find, 'nobody');
+    expect(screen.queryByRole('button', { name: 'advocate@example.com' })).toBeNull();
+    await user.clear(find);
+    expect(screen.getByRole('button', { name: 'Blocked now' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add advocate' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'advocate@example.com' }));
+    expect(screen.getByRole('dialog', { name: 'Advocate advocate@example.com' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('shows the not available message after onGone', async () => {

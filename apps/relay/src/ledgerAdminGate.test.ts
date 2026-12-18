@@ -277,13 +277,15 @@ describe('gateCheck: the rate caps', () => {
 
 describe('findDone and the stored first answer', () => {
   const first: AdminActResponse<number> = { result: 'applied', before: 10, after: 15 }
-  const done: DoneRecord = { response: first, kvStep: null, outcome: 'applied' }
+  // Decision (admin page v1, AWR): DoneRecord now carries atMs, written on every new adminDone record so the daily
+  // sweep can age it; findDone returns it with the answer.
+  const done: DoneRecord = { response: first, kvStep: null, outcome: 'applied', atMs: AT }
 
   it('is null when the idempotency id was never done', () => {
     expect(findDone(new Map(), 'id-0001')).toBeNull()
   })
 
-  it('returns the first answer, the KV step and the outcome for the same id', () => {
+  it('returns the first answer, the KV step, the outcome and atMs for the same id', () => {
     const data = new Map<string, unknown>()
     data.set(adminDoneKey('id-0001'), storedDoneRecord(done, AT))
     expect(findDone(data, 'id-0001')).toEqual(done)
@@ -292,11 +294,17 @@ describe('findDone and the stored first answer', () => {
 
   it('keeps the allow-list KV step owed by a failed first attempt', () => {
     const allow: DoneRecord = {
-      response: { result: 'applied', before: false, after: true }, kvStep: 'put', outcome: 'started',
+      response: { result: 'applied', before: false, after: true }, kvStep: 'put', outcome: 'started', atMs: AT,
     }
     const data = new Map<string, unknown>()
     data.set(adminDoneKey('id-allow'), storedDoneRecord(allow, AT))
     expect(findDone(data, 'id-allow')).toEqual(allow)
+  })
+
+  it('reads an old record without atMs as fresh: found, with no time recorded', () => {
+    const data = new Map<string, unknown>()
+    data.set(adminDoneKey('id-old'), { response: first, kvStep: null, outcome: 'applied' })
+    expect(findDone(data, 'id-old')).toEqual({ response: first, kvStep: null, outcome: 'applied', atMs: 0 })
   })
 
   it('a damaged stored answer throws', () => {
@@ -382,9 +390,15 @@ describe('the 12-month sweep', () => {
     data.set(auditKey('2025-12', 1), { id: '2025-12:1', ...base }) // 12 months back: gone
     data.set(auditKey('2026-01', 2), { id: '2026-01:2', ...base }) // 11 months back: kept
     data.set(auditKey('2026-12', 3), { id: '2026-12:3', ...base }) // this month: kept
-    const done: DoneRecord = { response: { result: 'applied', before: 0, after: 1 }, kvStep: null, outcome: 'applied' }
+    const done: DoneRecord = {
+      response: { result: 'applied', before: 0, after: 1 }, kvStep: null, outcome: 'applied', atMs: AT,
+    }
     data.set(adminDoneKey('old'), storedDoneRecord(done, Date.UTC(2025, 11, 31)))
     data.set(adminDoneKey('keep'), storedDoneRecord(done, Date.UTC(2026, 0, 1)))
+    // Decision (admin page v1, AWR): an old record written before atMs existed has no time to age, so it is
+    // treated as fresh and kept.
+    data.set(adminDoneKey('legacy-no-time'), { response: { result: 'applied', before: 0, after: 1 }, kvStep: null,
+      outcome: 'applied' })
     // Expired nonce records and stale index entries are cleared too.
     issue(data, OTHER_NONCE_HASH, now)
     // Issued on an older clock, so the index still lists both when the sweep runs.
@@ -400,6 +414,7 @@ describe('the 12-month sweep', () => {
     expect(writes.has(auditKey('2026-01', 2))).toBe(false)
     expect(writes.has(auditKey('2026-12', 3))).toBe(false)
     expect(writes.has(adminDoneKey('keep'))).toBe(false)
+    expect(writes.has(adminDoneKey('legacy-no-time'))).toBe(false)
     expect(writes.has(adminNonceKey(OTHER_NONCE_HASH))).toBe(false)
     expect(writes.has(AUDIT_SEQ)).toBe(false)
     expect(writes.has('audit:not-a-month:1')).toBe(false)

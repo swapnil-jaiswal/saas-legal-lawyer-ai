@@ -1,12 +1,19 @@
 // Admin page v1, piece W1: the entry point of admin.html.
 // It reads the build settings, turns a return from Google into a token in memory, creates the client and mounts the
-// admin app (AdminApp.tsx, piece W2). Any 404 from the relay shows "This page is not available." and clears the token.
-import { useSyncExternalStore } from 'react';
-import type { ComponentType } from 'react';
+// admin app (AdminApp.tsx, piece W2), wiring the advocates section (W3's table, drawer and add form) through the
+// renderAdvocates slot. Any 404 from the relay shows "This page is not available." and clears the token.
+import { useState, useSyncExternalStore } from 'react';
+import type { ComponentType, ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { AdminClient } from '../contractAdmin';
+import type { AdvocateRow } from '@arzi/core/apiAdmin';
+import type { AdminAdvocatesSlot, AdminAppProps, AdminClient } from '../contractAdmin';
 import { createAdminClient } from './adminClient';
 import { finishAdminSignIn, startAdminSignIn } from './adminSignIn';
+import { AddAdvocate } from './AddAdvocate';
+import { AdvocateDrawer } from './AdvocateDrawer';
+import { AdvocateTable } from './AdvocateTable';
+import './admin.css';
+import './advocates.css';
 
 export const ADMIN_NOT_AVAILABLE = 'This page is not available.';
 export const ADMIN_SIGNIN_FAILED = 'The admin service could not be reached. Try again.';
@@ -66,14 +73,6 @@ export const readAdminConfig = (
 };
 
 // ---- the page state -------------------------------------------------------------------------------------------
-
-/** What AdminApp (W2) receives. The token itself is never passed on: the client holds it in memory. */
-export interface AdminPageProps {
-  client: AdminClient;
-  signedIn: boolean;
-  onSignIn(): void;
-  onSignOut(): void;
-}
 
 export interface AdminSnapshot {
   token: string | null;
@@ -154,7 +153,10 @@ export const createAdminPage = (config: AdminConfig, env: AdminEnv): AdminPage =
   };
 
   const signOut = (): void => {
-    set({ token: null, gone: false, notice: null });
+    // Decision (admin page v1, AWR): sign-out clears the token but never clears `gone`. AdminApp fails closed by
+    // calling onSignOut after a 404 answer (onGone has already set gone); resetting gone there would put the
+    // sign-in screen back over "This page is not available.".
+    set({ token: null, notice: null });
   };
 
   return {
@@ -174,10 +176,77 @@ export const createAdminPage = (config: AdminConfig, env: AdminEnv): AdminPage =
 
 // ---- the root component ---------------------------------------------------------------------------------------
 
+/** W3's advocates section as main.tsx wires it: find by email, Blocked now, Add advocate, the table and the drawer,
+ *  all given the page's client and the overview reload. */
+export interface AdminAdvocatesProps {
+  client: AdminClient;
+  rows: AdvocateRow[];
+  reload(): void;
+}
+
+export const AdminAdvocates = ({ client, rows, reload }: AdminAdvocatesProps) => {
+  const [query, setQuery] = useState('');
+  const [blockedOnly, setBlockedOnly] = useState(false);
+  const [selectedEmail, setSelectedEmail] = useState<string | null>(null);
+  const selected = selectedEmail === null ? null : rows.find((row) => row.email === selectedEmail) ?? null;
+  return (
+    <div className="admin-advocates-panel">
+      <div className="admin-advocates__tools">
+        <label className="admin-field" htmlFor="admin-find-email">
+          <span>Find by email</span>
+          <input
+            id="admin-find-email"
+            type="search"
+            autoComplete="off"
+            value={query}
+            onChange={(event) => {
+              setQuery(event.target.value);
+            }}
+          />
+        </label>
+        <button
+          type="button"
+          className="admin-btn"
+          aria-pressed={blockedOnly}
+          onClick={() => {
+            setBlockedOnly((was) => !was);
+          }}
+        >
+          Blocked now
+        </button>
+        <AddAdvocate client={client} onAdded={reload} />
+      </div>
+      <AdvocateTable
+        rows={rows}
+        query={query}
+        blockedOnly={blockedOnly}
+        selectedEmail={selectedEmail}
+        onSelect={setSelectedEmail}
+      />
+      <AdvocateDrawer
+        row={selected}
+        client={client}
+        onClose={() => {
+          setSelectedEmail(null);
+        }}
+        onChanged={reload}
+      />
+    </div>
+  );
+};
+
+/** The renderAdvocates slot W2's AdminApp expects, given the page's client. */
+export const advocatesRenderer = (client: AdminClient): (o: AdminAdvocatesSlot) => ReactNode => {
+  const render = ({ rows, reload }: AdminAdvocatesSlot) => (
+    <AdminAdvocates client={client} rows={rows} reload={reload} />
+  );
+  return render;
+};
+
 export interface AdminRootProps {
   page: AdminPage;
   /** AdminApp from AdminApp.tsx; null while that module is absent (the page then shows a plain sign-in button). */
-  App: ComponentType<AdminPageProps> | null;
+  App: ComponentType<AdminAppProps> | null;
 }
 
 export const AdminMessage = ({ text }: { text: string }) => (
@@ -189,8 +258,17 @@ export const AdminMessage = ({ text }: { text: string }) => (
 
 export const AdminRoot = ({ page, App }: AdminRootProps) => {
   const current = useSyncExternalStore(page.subscribe, page.snapshot, page.snapshot);
-  if (current.gone) return <AdminMessage text={ADMIN_NOT_AVAILABLE} />;
-  if (App === null) {
+  // Decision (admin page v1, AWR): the not-available screen is the message alone: the spec checks that the
+  // "Arzi Admin" heading is hidden once a 404 has cleared the token.
+  if (current.gone) {
+    return (
+      <main className="admin-message" role="alert">
+        <p>{ADMIN_NOT_AVAILABLE}</p>
+      </main>
+    );
+  }
+  // Signed out: the sign-in button, never AdminApp. The same plain screen stands in while AdminApp is absent.
+  if (current.token === null || App === null) {
     return (
       <main className="admin-message">
         <h1>Arzi Admin</h1>
@@ -216,11 +294,8 @@ export const AdminRoot = ({ page, App }: AdminRootProps) => {
   return (
     <App
       client={page.client}
-      signedIn={current.token !== null}
-      onSignIn={() => {
-        void page.signIn();
-      }}
       onSignOut={page.signOut}
+      renderAdvocates={advocatesRenderer(page.client)}
     />
   );
 };
@@ -228,13 +303,13 @@ export const AdminRoot = ({ page, App }: AdminRootProps) => {
 // ---- the browser entry ----------------------------------------------------------------------------------------
 
 interface AdminAppModule {
-  AdminApp?: ComponentType<AdminPageProps>;
+  AdminApp?: ComponentType<AdminAppProps>;
 }
 
 // The glob resolves to nothing until AdminApp.tsx (piece W2) exists, so this piece type checks and runs alone.
 const adminAppModules = import.meta.glob<AdminAppModule>('./AdminApp.tsx');
 
-export const loadAdminApp = async (): Promise<ComponentType<AdminPageProps> | null> => {
+export const loadAdminApp = async (): Promise<ComponentType<AdminAppProps> | null> => {
   const loader = adminAppModules['./AdminApp.tsx'];
   if (loader === undefined) return null;
   try {

@@ -64,8 +64,12 @@ export type IssueNonce = (values: ReadonlyMap<string, unknown>, input: { nonceHa
 /** Adds one row under the next `auditSeq`; its writes go out with the change in the same transaction. */
 export type AppendAudit = (values: ReadonlyMap<string, unknown>, row: Omit<AuditRow, 'id'>)
   => { id: string; writes: Map<string, unknown> }
-/** What `adminDone:<idempotencyId>` keeps: the first answer, and for an allow-list change the KV step still owed. */
-export interface DoneRecord { response: AdminActResponse<number | boolean>; kvStep: KvStep; outcome: AuditOutcome }
+/** What `adminDone:<idempotencyId>` keeps: the first answer, the KV step still owed, and when it was written.
+ *  atMs is required on every new write so the daily sweep can age the record. An old stored record without atMs
+ *  is treated as fresh: findDone reads it with atMs 0 and the sweep never deletes it by guess. */
+export interface DoneRecord {
+  response: AdminActResponse<number | boolean>; kvStep: KvStep; outcome: AuditOutcome; atMs: number
+}
 export type FindDone = (values: ReadonlyMap<string, unknown>, idempotencyId: string) => DoneRecord | null
 
 // ---- ledgerAdmin.ts (P4): the admin ops of the one ledger object ------------------------------------------------

@@ -1,0 +1,439 @@
+/*
+ * Admin page wiring: base page rules and the W3 advocates section (find, Blocked now, Add advocate, table, drawer),
+ * imported by main.tsx beside admin.css. Laptop first; at 640 px and below the table becomes cards and the drawer
+ * covers the screen, with every control at least 44 px so a phone at 375 px never scrolls sideways.
+ */
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: system-ui, -apple-system, 'Segoe UI', 'Nirmala UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  font-size: 1rem;
+  line-height: 1.45;
+  color: var(--ink, #1b1f2a);
+  background: var(--bg, #f6f3ec);
+  -webkit-text-size-adjust: 100%;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--accent, #1f3a5f);
+  outline-offset: 2px;
+}
+
+.admin-message {
+  max-width: 32rem;
+  margin: 48px auto;
+  padding: 0 16px;
+}
+
+.admin-message h1 {
+  margin: 0 0 8px;
+  font-size: 1.25rem;
+  color: var(--accent, #1f3a5f);
+}
+
+.admin-message button {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 10px 14px;
+  font: inherit;
+  font-size: 0.9375rem;
+  color: #fff;
+  background: var(--accent, #1f3a5f);
+  border: 1px solid var(--accent, #1f3a5f);
+  border-radius: var(--radius, 6px);
+  cursor: pointer;
+}
+
+/* ---- advocates section ---------------------------------------------------------------------------------------- */
+
+.admin-advocates-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.admin-advocates__tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 12px;
+}
+
+.admin-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1 1 14rem;
+  min-width: 0;
+  max-width: 100%;
+  font-size: 0.9375rem;
+}
+
+.admin-field input {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  font: inherit;
+  color: inherit;
+  background: var(--card, #fff);
+  border: 1px solid var(--field-line, #8a8274);
+  border-radius: var(--radius, 6px);
+}
+
+.admin-advocates-panel button {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 10px 14px;
+  font: inherit;
+  font-size: 0.9375rem;
+  line-height: 1.25;
+  color: var(--ink, #1b1f2a);
+  background: var(--card, #fff);
+  border: 1px solid var(--field-line, #8a8274);
+  border-radius: var(--radius, 6px);
+  cursor: pointer;
+}
+
+.admin-advocates-panel button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.admin-advocates-panel button.btn-primary {
+  color: #fff;
+  background: var(--accent, #1f3a5f);
+  border-color: var(--accent, #1f3a5f);
+}
+
+.admin-advocates-panel button.btn-danger {
+  color: #fff;
+  background: var(--danger, #9d2f2f);
+  border-color: var(--danger, #9d2f2f);
+}
+
+.admin-advocates-panel input,
+.admin-advocates-panel select {
+  min-height: 44px;
+  max-width: 100%;
+  padding: 8px 10px;
+  font: inherit;
+  color: inherit;
+  background: var(--card, #fff);
+  border: 1px solid var(--field-line, #8a8274);
+  border-radius: var(--radius, 6px);
+}
+
+.admin-add {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.admin-add__form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 12px;
+  margin-top: 8px;
+}
+
+.admin-add__form label {
+  flex: 1 1 100%;
+  font-size: 0.9375rem;
+}
+
+.admin-add__form input {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+.admin-add__error,
+.admin-drawer__error {
+  margin: 4px 0;
+  font-size: 0.9375rem;
+  color: var(--danger, #9d2f2f);
+  overflow-wrap: anywhere;
+}
+
+.admin-add__result,
+.admin-drawer__result,
+.admin-drawer__preview {
+  margin: 4px 0;
+  font-size: 0.9375rem;
+  overflow-wrap: anywhere;
+}
+
+.admin-drawer__refused-after {
+  margin: 4px 0;
+  font-size: 0.9375rem;
+  color: var(--danger, #9d2f2f);
+}
+
+.admin-advocates__empty,
+.admin-advocates__none {
+  margin: 8px 0;
+  color: var(--ink-soft, #4a5160);
+  font-size: 0.9375rem;
+}
+
+.admin-advocates__table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  background: var(--card, #fff);
+  border: 1px solid var(--line, #e2dcd0);
+  border-radius: var(--radius-card, 10px);
+}
+
+.admin-advocates__table th,
+.admin-advocates__table td {
+  padding: 8px 12px;
+  text-align: left;
+  vertical-align: top;
+  font-size: 0.9375rem;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.admin-advocates__table th {
+  font-weight: 600;
+  color: var(--ink-soft, #4a5160);
+  border-bottom: 1px solid var(--line, #e2dcd0);
+}
+
+.admin-advocates__table th:nth-child(1) {
+  width: 36%;
+}
+
+.admin-advocates__table th:nth-child(2) {
+  width: 16%;
+}
+
+.admin-advocates__table th:nth-child(3) {
+  width: 24%;
+}
+
+.admin-advocates__table th:nth-child(4) {
+  width: 24%;
+}
+
+.admin-advocates__row {
+  border-bottom: 1px solid var(--line, #e2dcd0);
+}
+
+.admin-advocates__row:last-child {
+  border-bottom: 0;
+}
+
+.admin-advocates__row--blocked {
+  background: var(--danger-bg, #fbeaea);
+}
+
+.admin-advocates-panel button.admin-advocates__open {
+  padding: 0 4px;
+  text-align: left;
+  text-decoration: underline;
+  color: var(--accent, #1f3a5f);
+  background: transparent;
+  border: 0;
+}
+
+/* ---- drawer --------------------------------------------------------------------------------------------------- */
+
+.admin-drawer-wrap {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.admin-drawer__backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgb(0 0 0 / 35%);
+}
+
+.admin-drawer {
+  position: relative;
+  width: min(28rem, 100%);
+  max-width: 100%;
+  height: 100%;
+  overflow-y: auto;
+  padding: 16px;
+  padding-bottom: max(16px, env(safe-area-inset-bottom, 0px));
+  background: var(--card, #fff);
+  border-left: 1px solid var(--line, #e2dcd0);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.admin-drawer__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.admin-drawer__head h2 {
+  margin: 0;
+  font-size: 1.0625rem;
+  overflow-wrap: anywhere;
+}
+
+.admin-drawer-panel button.admin-drawer__close,
+.admin-advocates-panel button.admin-drawer__close {
+  padding: 8px 12px;
+  font-size: 1.25rem;
+  line-height: 1;
+}
+
+.admin-drawer section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.admin-drawer h3 {
+  margin: 0;
+  font-size: 0.9375rem;
+}
+
+.admin-drawer label {
+  font-size: 0.9375rem;
+}
+
+.admin-drawer input,
+.admin-drawer select {
+  width: 100%;
+}
+
+.admin-drawer__counts {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.admin-drawer__count {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.9375rem;
+}
+
+.admin-drawer__count dt {
+  color: var(--ink-soft, #4a5160);
+}
+
+.admin-drawer__count dd {
+  margin: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.admin-drawer__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+}
+
+.form-grid label {
+  display: block;
+  margin-bottom: 4px;
+}
+
+/* ---- phone ---------------------------------------------------------------------------------------------------- */
+
+@media (max-width: 639.98px) {
+  .admin-advocates__tools > * {
+    flex: 1 1 auto;
+  }
+
+  .admin-field {
+    flex: 1 1 100%;
+  }
+
+  .admin-advocates__table {
+    display: block;
+    table-layout: auto;
+    background: transparent;
+    border: 0;
+  }
+
+  .admin-advocates__table thead {
+    display: none;
+  }
+
+  .admin-advocates__table tbody,
+  .admin-advocates__table tr,
+  .admin-advocates__table td {
+    display: block;
+    width: 100%;
+  }
+
+  .admin-advocates__row,
+  .admin-advocates__row:last-child {
+    margin-bottom: 10px;
+    padding: 8px 12px;
+    background: var(--card, #fff);
+    border: 1px solid var(--line, #e2dcd0);
+    border-radius: var(--radius-card, 10px);
+  }
+
+  .admin-advocates__row--blocked {
+    background: var(--danger-bg, #fbeaea);
+  }
+
+  .admin-advocates__table td {
+    padding: 4px 0;
+  }
+
+  .admin-advocates__table td::before {
+    display: inline;
+    color: var(--ink-soft, #4a5160);
+  }
+
+  .admin-advocates__table td:nth-child(2)::before {
+    content: 'Access: ';
+  }
+
+  .admin-advocates__table td:nth-child(3)::before {
+    content: 'Nearest limit: ';
+  }
+
+  .admin-advocates__table td:nth-child(4)::before {
+    content: 'Refused by: ';
+  }
+
+  .admin-drawer {
+    width: 100%;
+    border-left: 0;
+  }
+
+  .form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

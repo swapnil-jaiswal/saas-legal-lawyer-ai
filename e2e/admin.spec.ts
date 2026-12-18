@@ -50,14 +50,19 @@ const idToken = (): string => {
   ].join('.');
 };
 
-/** Fakes the relay's admin answers and Google's redirect, then signs in and lands on the overview. */
-const openAdmin = async (page: Page): Promise<void> => {
+/** Fakes the relay's admin answers and Google's redirect, then signs in. overviewStatus 404 makes the overview
+ *  call answer 404 (with the same CORS headers a real relay sends, since the relay's origin differs from the page). */
+const openAdmin = async (page: Page, overviewStatus = 200): Promise<void> => {
   await page.route(/\/v1\/admin\//, async (route: Route) => {
     const req = route.request();
     const origin = new URL(req.url()).origin;
     const headers = cors(page.url() === '' ? origin : new URL(page.url()).origin);
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
     const path = new URL(req.url()).pathname.replace('/v1/admin/', '');
+    if (path === 'overview' && overviewStatus !== 200) {
+      return route.fulfill({ status: overviewStatus, headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ error: { code: 'not_found', message: 'generic' } }) });
+    }
     const body = path === 'nonce' ? { nonce: 'n-test-0001', expiresAtMs: Date.now() + 600_000 }
       : path === 'overview' ? overview
         : path === 'audit' ? auditPage
@@ -77,8 +82,10 @@ const openAdmin = async (page: Page): Promise<void> => {
   });
   await page.goto('/admin.html');
   await page.getByRole('button', { name: /sign in/i }).click();
-  await expect(page.getByRole('heading', { name: 'Arzi Admin' })).toBeVisible();
-  await expect(page.getByText('3 of 20 drafts this month')).toBeVisible();
+  if (overviewStatus === 200) {
+    await expect(page.getByRole('heading', { name: 'Arzi Admin' })).toBeVisible();
+    await expect(page.getByText('3 of 20 drafts this month')).toBeVisible();
+  }
 };
 
 /** The four screen rules on the page as it stands: no sideways scroll, no hidden text, 44 px targets, focus seen. */
@@ -130,10 +137,9 @@ test.describe('admin page on a laptop', () => {
   });
 
   test('a 404 says the page is not available and clears the token', async ({ page }) => {
-    await page.route(/\/v1\/admin\/overview$/, (route) => route.fulfill({ status: 404,
-      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ error: { code: 'not_found', message: 'generic' } }) }));
-    await page.goto('/admin.html');
-    await page.getByRole('button', { name: /sign in/i }).click();
+    // Spec steps fixed (admin page v1, AWR): the sign-in flow runs for real, so the nonce and Google redirect are
+    // mocked like the other tests and the 404 carries CORS headers; the check itself is unchanged.
+    await openAdmin(page, 404);
     await expect(page.getByText('This page is not available.')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Arzi Admin' })).toBeHidden();
   });

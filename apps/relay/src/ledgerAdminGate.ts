@@ -320,13 +320,15 @@ export const appendAudit: AppendAudit = (values, row) => {
 
 // ---- findDone and the stored first answer ----------------------------------------------------------------------
 
-/** What `adminDone:<idempotencyId>` stores: the first answer plus the time it was recorded, for the sweep. */
-export interface StoredDoneRecord extends DoneRecord {
-  atMs: number
-}
+/**
+ * Decision (admin page v1, AWR): `adminDone:<idempotencyId>` stores { response, kvStep, outcome, atMs } and
+ * DoneRecord requires atMs on new writes (P4 writes the current time). A record written before atMs existed has
+ * no time to age, so it is treated as fresh: readDone returns it with atMs 0 and the sweep keeps it.
+ */
+export type StoredDoneRecord = DoneRecord
 
 /** Builds the stored value of a done record; use this when writing adminDone in an op. */
-export function storedDoneRecord(done: DoneRecord, atMs: number): StoredDoneRecord {
+export function storedDoneRecord(done: DoneRecord, atMs: number = done.atMs): StoredDoneRecord {
   if (!isAmount(atMs)) throw new RangeError('atMs must be a non-negative safe integer')
   return {
     response: { result: done.response.result, before: done.response.before, after: done.response.after },
@@ -336,11 +338,14 @@ export function storedDoneRecord(done: DoneRecord, atMs: number): StoredDoneReco
   }
 }
 
+/** atMs 0 stands for an old record written before atMs was kept; it is treated as fresh, never as the epoch. */
+export const DONE_AT_MS_UNKNOWN = 0
+
 function readDone(raw: unknown, key: string): StoredDoneRecord | null {
   if (raw === undefined) return null
   if (!isRecord(raw)) throw unreadable(key)
   const { response, kvStep, outcome, atMs } = raw
-  if (!isAmount(atMs)) throw unreadable(key)
+  if (atMs !== undefined && !isAmount(atMs)) throw unreadable(key)
   if (kvStep !== 'put' && kvStep !== 'delete' && kvStep !== null) throw unreadable(key)
   if (!OUTCOMES.includes(outcome as AuditOutcome)) throw unreadable(key)
   if (!isRecord(response)) throw unreadable(key)
@@ -353,7 +358,7 @@ function readDone(raw: unknown, key: string): StoredDoneRecord | null {
     response: { result: response.result, before, after } as DoneRecord['response'],
     kvStep: kvStep as KvStep,
     outcome: outcome as AuditOutcome,
-    atMs,
+    atMs: atMs === undefined ? DONE_AT_MS_UNKNOWN : atMs,
   }
 }
 
@@ -369,9 +374,7 @@ function readableDone(raw: unknown, key: string): StoredDoneRecord | null {
 export const findDone: FindDone = (values, idempotencyId) => {
   const id = requireKeyPart(idempotencyId, 'idempotencyId')
   const key = adminDoneKey(id)
-  const stored = readDone(values.get(key), key)
-  if (stored === null) return null
-  return { response: stored.response, kvStep: stored.kvStep, outcome: stored.outcome }
+  return readDone(values.get(key), key)
 }
 
 // ---- the sweep: audit rows and done keys kept 12 months, expired nonces cleared ---------------------------------
@@ -409,7 +412,9 @@ export function sweepAdmin(values: ReadonlyMap<string, unknown>, nowMs: number):
       if (monthIndex !== null && current - monthIndex >= AUDIT_KEEP_MONTHS) writes.set(key, null)
     } else if (key.startsWith('adminDone:')) {
       const done = readableDone(value, key)
-      if (done !== null && current - monthIndexOfMs(done.atMs) >= AUDIT_KEEP_MONTHS) writes.set(key, null)
+      // atMs 0: an old record without a time, treated as fresh (never deleted by guess).
+      if (done !== null && done.atMs !== DONE_AT_MS_UNKNOWN
+        && current - monthIndexOfMs(done.atMs) >= AUDIT_KEEP_MONTHS) writes.set(key, null)
     } else if (key.startsWith('adminNonce:')) {
       const nonce = readableNonce(value)
       if (nonce !== null && nowMs >= nonce.expiresAtMs) writes.set(key, null)
