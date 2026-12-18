@@ -88,6 +88,26 @@ describe('DictationToolbar', () => {
     expect(line).toHaveAttribute('aria-label', `Dictate into ${label}`)
   })
 
+  it('falls back to this box when the target label is empty', () => {
+    // DS L5: an empty label must not leave "Dictate into " or "Show " with nothing after it.
+    const shown = renderToolbar(makeBar({ target: { boxKey: 'p4', label: '', visible: true } }), { force: true })
+    expect(screen.getByText('Dictate into this box')).toBeInTheDocument()
+    shown.unmount()
+
+    const hidden = renderToolbar(makeBar({ target: { boxKey: 'p4', label: '', visible: false } }), { force: true })
+    expect(screen.getByRole('button', { name: 'Show this box' })).toBeInTheDocument()
+    hidden.unmount()
+
+    render(
+      <UiLangProvider value="hi">
+        <DictationBarContext.Provider value={makeBar({ target: { boxKey: 'p4', label: '', visible: true } })}>
+          <DictationToolbar force />
+        </DictationBarContext.Provider>
+      </UiLangProvider>,
+    )
+    expect(screen.getByText('इस बॉक्स में बोलकर लिखें')).toBeInTheDocument()
+  })
+
   it('says where to click when there is no target', () => {
     renderToolbar(makeBar({ target: null }), { force: true })
     expect(screen.getByText('Click where you want the words to go.')).toBeInTheDocument()
@@ -115,7 +135,7 @@ describe('DictationToolbar', () => {
     expect(bar.undo).toHaveBeenCalledTimes(1)
     view.unmount()
 
-    // Without an insert to undo the toolbar has no Undo insert; the bar keeps its own disabled copy.
+    // Without an insert to undo the toolbar has no Undo insert; DS L8 removed the bar's duplicate.
     renderToolbar(makeBar({ canUndo: false }), { force: true })
     expect(screen.queryByRole('button', { name: 'Undo insert' })).not.toBeInTheDocument()
   })

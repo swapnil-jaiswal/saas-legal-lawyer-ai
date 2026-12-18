@@ -81,8 +81,10 @@ export const DictationToolbar: FC<DictationToolbarProps> = ({ force = false }) =
       : t(minutesLeft === 1 ? 'dictation.minutes_left_one' : 'dictation.minutes_left', { minutes: minutesLeft })
 
   const target = bar.target
-  const dictateInto = target === null ? null : t('dictation.bar.dictate_into', { label: target.label })
-  const showTarget = target === null ? null : t('dictation.bar.show_target', { label: target.label })
+  // DS L5: an empty target label falls back to "this box".
+  const targetLabel = target === null ? null : target.label === '' ? t('dictation.bar.this_box') : target.label
+  const dictateInto = targetLabel === null ? null : t('dictation.bar.dictate_into', { label: targetLabel })
+  const showTarget = targetLabel === null ? null : t('dictation.bar.show_target', { label: targetLabel })
 
   return (
     <div className="dictation-toolbar" role="group" aria-label={t('dictation.button.dictate')}>

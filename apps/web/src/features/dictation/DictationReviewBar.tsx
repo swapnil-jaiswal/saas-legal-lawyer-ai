@@ -1,16 +1,18 @@
 // The review bar at the bottom of the draft: sound bars, Listening and its frozen timer, the language select,
-// one editable textarea with the fading tint of the newest range, gaps, Insert into <label>, Discard and Undo insert.
+// one editable textarea with the fading tint of the newest range, gaps, Insert into <label> and Discard.
 // Decisions 6, 9, 10, 11 and 13 (docs: r21 briefs10/out/DDEC.md):
 // - shown only in listening, writing, review, paused and error; fixed at the bottom of the draft;
-// - the timer is hidden from screen readers; a polite live region announces only Listening, failures and
-//   "Ready to review";
+// - the timer is hidden from screen readers; a polite live region announces only Listening, Writing, failures
+//   and "Ready to review";
 // - while an IME composition runs, arriving props never overwrite the textarea; the composition holds until
-//   compositionend;
+//   compositionend, then the text that arrived during it follows the composed text (DS H1 + OP M1);
 // - the newest range is tinted in a hidden mirror with CSS only, fading unless reduced motion is asked;
 // - the advocate's caret and scroll are never moved; "Jump to latest" is offered instead;
-// - Retry says it counts again; Retry and Type instead are disabled while listening;
-// - on a phone the bar is positioned from window.visualViewport so it sits above the keyboard;
+// - Retry says it counts again; Retry and Type instead are disabled while listening or writing;
+// - on a phone the bar replaces the bottom nav (body[data-dictation-bar="open"]) and is positioned from
+//   window.visualViewport so it sits above the keyboard;
 // - nothing renders while DICTATION_BAR_ON is false unless a test passes force.
+// - Undo insert lives in the header, not in the bar (DS L8).
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, ChangeEvent, CompositionEvent, FC, UIEvent } from 'react'
 import { useT } from '../../i18n/language'
@@ -60,6 +62,7 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = ({ force = false 
   const t = useT()
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
+  const compositionStartTextRef = useRef('')
   const [composing, setComposing] = useState(false)
   const [draft, setDraft] = useState('')
   const [away, setAway] = useState(false)
@@ -91,6 +94,16 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = ({ force = false 
 
   const text = bar?.text ?? ''
   const newest = bar?.newest ?? null
+
+  // OP M6 + DS L6: on a phone the bar replaces the bottom nav while it shows.
+  useEffect(() => {
+    if (!visible) return undefined
+    document.body.dataset.dictationBar = 'open'
+    return () => {
+      delete document.body.dataset.dictationBar
+    }
+  }, [visible])
+
   const newestKey = newest === null ? '' : `${newest.start}:${newest.end}`
 
   // Arriving phrases scroll to the bottom only while the advocate is still at the end. Never move their caret.
@@ -114,10 +127,11 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = ({ force = false 
           ? t('dictation.error.unavailable')
           : null
 
-  // Screen readers hear Listening, failures and Ready to review; never timer ticks.
+  // Screen readers hear Listening, Writing, failures and Ready to review; never timer ticks.
   let announcement = ''
   if (errorMessage !== null) announcement = errorMessage
   else if (phase === 'listening') announcement = t('dictation.bar.listening')
+  else if (phase === 'writing') announcement = t('dictation.bar.writing')
   else if (phase === 'review') announcement = t('dictation.bar.ready_review')
 
   const shownText = composing ? draft : text
@@ -145,15 +159,20 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = ({ force = false 
 
   const handleCompositionStart = (event: CompositionEvent<HTMLTextAreaElement>): void => {
     // Hold the current value locally; arriving props must not overwrite the composition.
+    // Remember the provider text so the phrase that arrives during the composition can be kept.
     setComposing(true)
+    compositionStartTextRef.current = text
     setDraft(event.currentTarget.value)
   }
 
   const handleCompositionEnd = (event: CompositionEvent<HTMLTextAreaElement>): void => {
     const next = event.currentTarget.value
+    const startText = compositionStartTextRef.current
+    // DS H1 + OP M1: keep the text that arrived during the composition after the composed text.
+    const arrived = text.startsWith(startText) ? text.slice(startText.length) : ''
     setComposing(false)
-    setDraft(next)
-    bar.setText(next)
+    setDraft(next + arrived)
+    bar.setText(next + arrived)
   }
 
   const jumpToLatest = (): void => {
@@ -171,7 +190,13 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = ({ force = false 
     box.focus()
   }
 
-  const targetLabel = bar.target === null ? null : bar.target.label
+  const rawTargetLabel = bar.target === null ? null : bar.target.label
+  const targetLabel =
+    rawTargetLabel === null
+      ? null
+      : rawTargetLabel === ''
+        ? t('dictation.bar.this_box')
+        : rawTargetLabel
   const insertLabel =
     targetLabel === null
       ? t('dictation.preview.insert')
@@ -264,7 +289,7 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = ({ force = false 
                 <button
                   type="button"
                   className="dictation-bar__btn"
-                  disabled={listening}
+                  disabled={listening || phase === 'writing'}
                   onClick={() => {
                     bar.retry(gap.id)
                   }}
@@ -275,7 +300,7 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = ({ force = false 
               <button
                 type="button"
                 className="dictation-bar__btn"
-                disabled={listening}
+                disabled={listening || phase === 'writing'}
                 onClick={() => {
                   // Type instead drops this gap so Insert can open, then puts the caret in the box.
                   bar.dropGap(gap.id)
@@ -315,16 +340,6 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = ({ force = false 
           }}
         >
           {t('dictation.preview.discard')}
-        </button>
-        <button
-          type="button"
-          className="dictation-bar__btn"
-          disabled={!bar.canUndo}
-          onClick={() => {
-            bar.undo()
-          }}
-        >
-          {t('dictation.bar.undo_insert')}
         </button>
       </div>
     </div>

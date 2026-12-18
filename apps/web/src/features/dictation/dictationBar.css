@@ -291,6 +291,10 @@
 
 /* Phone: the bar replaces the bottom nav and sits above the keyboard from visualViewport. */
 @media (max-width: 639px) {
+  body[data-dictation-bar="open"] .app-layout__nav {
+    display: none;
+  }
+
   .dictation-bar {
     left: 0;
     right: 0;

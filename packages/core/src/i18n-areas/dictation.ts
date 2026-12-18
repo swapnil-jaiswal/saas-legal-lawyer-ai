@@ -133,4 +133,7 @@ export const dictationWords: UiCatalogue = {
     en: 'Stop first, then try that part again.',
     hi: 'पहले रोकें, फिर उस हिस्से पर फिर कोशिश करें।',
   },
+
+  // DS L5: fallback for a target box with an empty label.
+  'dictation.bar.this_box': { en: 'this box', hi: 'इस बॉक्स' },
 }
