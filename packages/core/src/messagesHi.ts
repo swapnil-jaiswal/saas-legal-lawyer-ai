@@ -18,6 +18,7 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
   // A finished reading is not a spent month: the words come from the reading piece's own file, in both languages.
   document_used_up: DOCUMENT_USED_UP_WORDS.hi,
   dictation_paused: 'आज बोलकर लिखने का समय पूरा हो गया है। यह कल फिर शुरू होगा।',
+  dictation_service_busy: 'बोलकर लिखने की सेवा अभी व्यस्त है। थोड़ी देर बाद दोबारा कोशिश करें।',
   ik_cap_reached: 'आज की आपकी खोजें पूरी हो गई हैं। कल फिर कोशिश करें।',
   upstream_unavailable: 'ऐप को जिस सेवा की ज़रूरत है वह अभी नहीं मिल रही। कुछ मिनट बाद दोबारा कोशिश करें।',
   internal: 'हमारी ओर से कुछ गड़बड़ हुई। दोबारा कोशिश करें, और बार-बार हो तो ऐप चलाने वाले को बताएँ।',

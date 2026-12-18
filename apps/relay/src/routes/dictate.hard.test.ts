@@ -160,6 +160,11 @@ function countLedger(base: DictationLedgerWithSettle, claimRejects?: Error): Cou
       await base.settleDictation(account, day, claimId, pieceId, textLength)
     },
     dictationLeft: (account, day, limits) => base.dictationLeft(account, day, limits),
+    markDictationRefund: async (account, day, claimId, pieceId) => {
+      await (pieceId === undefined
+        ? base.markDictationRefund(account, day, claimId)
+        : base.markDictationRefund(account, day, claimId, pieceId))
+    },
   }
   return { ledger, claims, dispatches, releases, settles }
 }
@@ -240,6 +245,7 @@ const makeReq = (body: string | undefined, o: {
 const FIXED_BAD_REQUEST = 'The request is missing a valid field.'
 const FIXED_TOO_LARGE = 'The request is too large.'
 const FIXED_PAUSED = "Today's dictation time is used up. It starts again tomorrow."
+const FIXED_BUSY = 'The speech service is busy. Try again in a little while.'
 const FIXED_UPSTREAM_ERROR = 'The dictation service could not answer this request.'
 const FIXED_NOT_CONFIGURED = 'This feature is not configured.'
 const FIXED_METHOD = 'This route does not take that method.'
@@ -815,19 +821,53 @@ describe('the dictation claim: kept once the call started, given back only befor
     expect(await s.left(ACCOUNT_A)).toBe(10)
   })
 
-  it('a used-up free allocation is given back once and answers dictation_paused', async () => {
+  it('a used-up free allocation is given back once and answers 503 dictation_service_busy, never dictation_paused', async () => {
+    let calls = 0
     const s = setup({
       limits: limitsOf(10, 100),
-      aiRun: async () => { throw Object.assign(new Error('refused'), { code: 4006 }) },
+      aiRun: async () => {
+        calls += 1
+        if (calls === 1) throw Object.assign(new Error('refused'), { code: 4006 })
+        return { text: 'made-up words' }
+      },
     })
     const r = await send(s, bodyFor(AUDIO_2S, 2_000))
-    expect(r.status).toBe(429)
-    expect(r.json).toEqual({ error: { code: 'dictation_paused', message: FIXED_PAUSED } })
+    expect(r.status).toBe(503)
+    expect(r.json).toEqual({
+      error: { code: 'dictation_service_busy', message: FIXED_BUSY, retryable: true },
+      secondsLeftToday: 10,
+    })
+    expect(r.json.error?.code).not.toBe('dictation_paused')
     expect(s.releases).toHaveLength(1)
     expect(s.settles).toHaveLength(0)
     expect(await s.left(ACCOUNT_A)).toBe(10)
     expect(s.data.get(`dictation:${DAY}:account:${ACCOUNT_A}`)).toBe('0')
     expect(s.data.get(`dictation:${DAY}:total`)).toBe('0')
+    // The seconds really are usable again: the next piece fits and is charged normally.
+    const next = await send(s, bodyFor(AUDIO_3S, 3_000))
+    expect(next.status).toBe(200)
+    expect(next.json.secondsLeftToday).toBe(7)
+  })
+
+  it('a used-up free allocation reports the true seconds left after the refund, not the failed charge', async () => {
+    let calls = 0
+    const s = setup({
+      limits: limitsOf(10, 100),
+      aiRun: async () => {
+        calls += 1
+        if (calls === 2) throw Object.assign(new Error('refused'), { code: 4006 })
+        return { text: 'made-up words' }
+      },
+    })
+    expect((await send(s, bodyFor(AUDIO_3S, 3_000))).status).toBe(200)
+    expect(await s.left(ACCOUNT_A)).toBe(7)
+    const busy = await send(s, bodyFor(AUDIO_2S, 2_000))
+    expect(busy.status).toBe(503)
+    expect(busy.json).toEqual({
+      error: { code: 'dictation_service_busy', message: FIXED_BUSY, retryable: true },
+      secondsLeftToday: 7,
+    })
+    expect(await s.left(ACCOUNT_A)).toBe(7)
   })
 })
 
@@ -965,14 +1005,17 @@ describe('no answer text, sound or prompt words in any log call or error body', 
     assertFixedErrorBody(r2)
     assertNoLeak(r2.text)
 
-    // A used-up allocation rejection carrying the words.
+    // A used-up allocation rejection carrying the words: busy, never the advocate's own day.
     const usedUp = setup({
       limits: limitsOf(10, 100), promptFor: () => PROMPT,
       aiRun: async () => { throw Object.assign(new Error(`${ANSWER} ${PROMPT}`), { code: 4006 }) },
     })
     const r3 = await send(usedUp, bodyFor(AUDIO_2S, 2_000))
-    expect(r3.status).toBe(429)
-    assertFixedErrorBody(r3)
+    expect(r3.status).toBe(503)
+    expect(r3.json).toEqual({
+      error: { code: 'dictation_service_busy', message: FIXED_BUSY, retryable: true },
+      secondsLeftToday: 10,
+    })
     assertNoLeak(r3.text)
 
     // The speech adapter itself throwing with the words.

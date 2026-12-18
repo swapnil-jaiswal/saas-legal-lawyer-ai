@@ -21,9 +21,9 @@ import {
   applyDictationLedgerOp,
   DICTATION_KEY_PREFIX,
   dictationDayOf,
+  dictationExtraKeys,
   dictationLedgerKeys,
   staleDictationKeys,
-  sweepAccountKeys,
   type DictationClaimResult,
   type DictationLedgerOp,
   type DictationLedgerResults,
@@ -52,7 +52,7 @@ export const LEDGER_OBJECT_NAME = 'usage-ledger'
 const LEDGER_URL = 'https://ledger.invalid/'
 const OP_NAMES = new Set(['getUsage', 'claim', 'claimIk', 'settle', 'release', 'totalSpend',
   'claimDoc', 'settleDoc', 'releaseDoc', 'claimDictation', 'dispatchDictation', 'releaseDictation', 'settleDictation',
-  'dictationLeft'])
+  'dictationLeft', 'markDictationRefund'])
 
 /** The document ops run in the same object, the same queue and on the same spend record as every other op. */
 type AnyOp = LedgerOp | DocLedgerOp | DictationLedgerOp
@@ -61,7 +61,7 @@ const isDocOp = (op: AnyOp): op is DocLedgerOp =>
 /** Dictation ops run in the same queue, but on their own keys only: no money key is ever read or written. */
 const isDictationOp = (op: AnyOp): op is DictationLedgerOp =>
   op.op === 'claimDictation' || op.op === 'dispatchDictation' || op.op === 'releaseDictation'
-  || op.op === 'settleDictation' || op.op === 'dictationLeft'
+  || op.op === 'settleDictation' || op.op === 'dictationLeft' || op.op === 'markDictationRefund'
 
 const json = (body: unknown, status: number): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
@@ -209,15 +209,33 @@ export class UsageLedgerDO {
   }
 
   /**
-   * A null value in the map deletes the key; all other values are written together. Puts and deletes are all
-   * issued with no await between them (up to 100 keys per call), so they land in one storage batch.
+   * A null value in the map deletes the key; all other values are written together. When the storage offers a
+   * transaction, every put and delete of the op runs inside it, so a failure rolls the whole op back: a batch
+   * that failed half way can never leave a refunded claim live or a claim without its counters. An older fake
+   * storage without transactions gets every put and delete issued with no await between them (batches of at
+   * most 100 keys), so they land in one batch.
    */
   private async applyWrites(writes: Map<string, unknown>): Promise<void> {
+    if (writes.size === 0) return
     const puts: [string, unknown][] = []
     const deletes: string[] = []
     for (const [key, value] of writes) {
       if (value === null) deletes.push(key)
       else puts.push([key, value])
+    }
+    const maybe = this.storage as unknown as {
+      transaction?: <T>(closure: (txn: DurableObjectTransaction) => Promise<T>) => Promise<T>
+    }
+    if (typeof maybe.transaction === 'function') {
+      await maybe.transaction(async (txn) => {
+        for (let start = 0; start < puts.length; start += STORAGE_BATCH_KEYS) {
+          txn.put(Object.fromEntries(puts.slice(start, start + STORAGE_BATCH_KEYS)))
+        }
+        for (let start = 0; start < deletes.length; start += STORAGE_BATCH_KEYS) {
+          txn.delete(deletes.slice(start, start + STORAGE_BATCH_KEYS))
+        }
+      })
+      return
     }
     // Storage takes a bounded number of keys per call, so a large sweep goes out in batches of at most 100.
     // Every batch is issued before awaiting any of them: counter, index, claim delete and piece record together.
@@ -248,12 +266,12 @@ export class UsageLedgerDO {
    */
   private async applyDictation(op: DictationLedgerOp): Promise<DictationClaimResult | number | boolean | null> {
     const values = new Map(await this.storage.get(dictationLedgerKeys(op)))
-    if (op.op === 'claimDictation' || op.op === 'dictationLeft') {
-      const extra = sweepAccountKeys(values, op.day, op.nowMs)
-      if (extra.length > 0) {
-        const fetched = await this.storage.get(extra)
-        for (const [key, value] of fetched) values.set(key, value)
-      }
+    // Keys the op did not name but needs: counters for another account's stale claim (today, and yesterday for a
+    // piece retry) and the claim records of any refund_pending marker for this account and day.
+    const extra = dictationExtraKeys(values, op)
+    if (extra.length > 0) {
+      const fetched = await this.storage.get(extra)
+      for (const [key, value] of fetched) values.set(key, value)
     }
     const { result, writes } = applyDictationLedgerOp(values, op)
     await this.applyWrites(writes)
@@ -357,5 +375,8 @@ export const createDictationLedger = (ns: DurableObjectNamespace): DictationLedg
         ...(textLength === undefined ? {} : { textLength }) }).then(() => undefined),
     dictationLeft: (account: string, day: string, limits: DictationLimits) =>
       post<number>({ op: 'dictationLeft', account, day, limits }),
+    markDictationRefund: (account: string, day: string, claimId: string, pieceId?: string) =>
+      post<null>({ op: 'markDictationRefund', account, day, claimId,
+        ...(pieceId === undefined ? {} : { pieceId }) }).then(() => undefined),
   }
 }
