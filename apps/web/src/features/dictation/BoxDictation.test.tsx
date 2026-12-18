@@ -29,6 +29,7 @@ vi.mock('./DictateButton', async () => {
     canStart?(): boolean
     onRecordingChange?(recording: boolean): void
     stopSignal?: number
+    label?: string
   }
   const FakeButton = (props: FakeProps) => {
     const [recording, setRecording] = React.useState(false)
@@ -71,7 +72,14 @@ vi.mock('./DictateButton', async () => {
     }
     return React.createElement(
       'button',
-      { type: 'button', className: 'dictate__button', onClick: toggle },
+      {
+        type: 'button',
+        className: 'dictate__button',
+        onClick: toggle,
+        ...(props.label === undefined
+          ? {}
+          : { 'aria-label': recording ? `Stop: ${props.label}` : `Dictate: ${props.label}` }),
+      },
       recording ? 'Stop' : 'Dictate',
     )
   }
@@ -103,6 +111,33 @@ const dictateRow = (box: HTMLElement): HTMLElement => {
 
 const clickDictate = (box: HTMLElement): void => {
   fireEvent.click(within(dictateRow(box)).getByRole('button', { name: 'Dictate' }))
+}
+
+/** The Dictate row that joins the box's own action row ("bar"), found by the box's label. */
+const barRow = (box: HTMLElement, label: string): HTMLElement => {
+  const button = screen.getByRole('button', { name: `Dictate: ${label}` })
+  const row = button.closest('.box-dictation')
+  if (row === null || !row.classList.contains('box-dictation--bar')) {
+    throw new Error(`no Dictate bar named "Dictate: ${label}"`)
+  }
+  if (box.nextElementSibling === row) throw new Error(`Dictate for "${label}" sits under its box instead of in its bar`)
+  return row as HTMLElement
+}
+
+const clickDictateBar = (box: HTMLElement, label: string): void => {
+  fireEvent.click(within(barRow(box, label)).getByRole('button', { name: `Dictate: ${label}` }))
+}
+
+/** The Dictate row under the box, found by the box's label, and checked not to be a bar row. */
+const underRow = (box: HTMLElement, label: string): HTMLElement => {
+  const row = dictateRow(box)
+  if (row.classList.contains('box-dictation--bar')) throw new Error(`Dictate for "${label}" is a bar, not under the box`)
+  within(row).getByRole('button', { name: `Dictate: ${label}` })
+  return row
+}
+
+const clickDictateUnder = (box: HTMLElement, label: string): void => {
+  fireEvent.click(within(underRow(box, label)).getByRole('button', { name: `Dictate: ${label}` }))
 }
 
 const placeCaret = (box: HTMLTextAreaElement, start: number, end = start): void => {
@@ -307,7 +342,7 @@ describe('the wired boxes', () => {
     )
     const box = screen.getByRole('textbox', { name: 'Revision instruction' }) as HTMLTextAreaElement
     placeCaret(box, 13)
-    clickDictate(box)
+    clickDictateBar(box, 'Revision instruction')
     expect(onInstruction).toHaveBeenCalledTimes(1)
     expect(onInstruction).toHaveBeenCalledWith('Make it short dictated words')
   })
@@ -327,7 +362,7 @@ describe('the wired boxes', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
     const box = screen.getByRole('textbox', { name: 'Paragraph text' }) as HTMLTextAreaElement
     placeCaret(box, 5)
-    clickDictate(box)
+    clickDictateBar(box, 'Paragraph text')
     expect(box.value).toBe('Hello dictated words')
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     expect(onSave).toHaveBeenCalledTimes(1)
@@ -351,7 +386,7 @@ describe('the wired boxes', () => {
     const factList = within(screen.getByRole('list', { name: 'Facts' }))
     const factBox = factList.getByRole('textbox', { name: 'Fact' }) as HTMLTextAreaElement
     placeCaret(factBox, 8)
-    clickDictate(factBox)
+    clickDictateBar(factBox, 'Fact 1')
     expect(onChange).toHaveBeenCalledTimes(1)
     expect(onChange.mock.calls[0]![0]).toMatchObject({ facts: [{ id: 'f1', text: 'The fact dictated words' }] })
     onChange.mockClear()
@@ -359,9 +394,10 @@ describe('the wired boxes', () => {
     const dateList = within(screen.getByRole('list', { name: 'List of dates' }))
     const eventBox = dateList.getByRole('textbox', { name: 'Event' }) as HTMLTextAreaElement
     placeCaret(eventBox, 9)
-    clickDictate(eventBox)
+    clickDictateBar(eventBox, 'Event 1')
     expect(onChange).toHaveBeenCalledTimes(1)
     expect(onChange.mock.calls[0]![0]).toMatchObject({ chronology: [{ id: 'c1', event: 'The event dictated words' }] })
+    expect(document.querySelectorAll('.box-dictation')).toHaveLength(2)
     // The date fields carry no Dictate row.
     const dateInputs = Array.from(document.querySelectorAll('input'))
     for (const input of dateInputs) {
@@ -369,7 +405,7 @@ describe('the wired boxes', () => {
     }
   })
 
-  it('PasteEntry both boxes reach onChange once at the cursor', () => {
+  it('PasteEntry bare facts reaches onChange once at the cursor and the impugned order has no Dictate', () => {
     const onChange = vi.fn()
     withProvider(
       <PasteEntry
@@ -387,15 +423,12 @@ describe('the wired boxes', () => {
       />,
     )
     const order = screen.getByRole('textbox', { name: 'Impugned order' }) as HTMLTextAreaElement
-    placeCaret(order, 5)
-    clickDictate(order)
-    expect(onChange).toHaveBeenCalledTimes(1)
-    expect(onChange).toHaveBeenCalledWith({ orderText: 'Order dictated words passed' })
-    onChange.mockClear()
+    expect(order.nextElementSibling?.classList.contains('box-dictation') ?? false).toBe(false)
+    expect(screen.queryByRole('button', { name: 'Dictate: Impugned order' })).toBeNull()
 
     const facts = screen.getByRole('textbox', { name: 'Bare facts' }) as HTMLTextAreaElement
     placeCaret(facts, 5)
-    clickDictate(facts)
+    clickDictateUnder(facts, 'Bare facts')
     expect(onChange).toHaveBeenCalledTimes(1)
     expect(onChange).toHaveBeenCalledWith({ bareFacts: 'Facts dictated words' })
   })
@@ -420,12 +453,15 @@ describe('the wired boxes', () => {
       onStayChange.mockClear()
       const value = box.value
       placeCaret(box, value.length)
-      clickDictate(box)
+      const label = box.labels?.[0]?.textContent ?? ''
       if (box.id.endsWith('-relief')) {
+        expect(label).toBe('Interim relief')
+        clickDictateUnder(box, label)
         expect(onStayChange).toHaveBeenCalledTimes(1)
         expect(onStayChange).toHaveBeenCalledWith({ sought: false, interimRelief: 'Relief dictated words' })
         expect(onAnswer).not.toHaveBeenCalled()
       } else {
+        clickDictateUnder(box, label)
         const expected = value === '' ? 'dictated words' : `${value} dictated words`
         expect(onAnswer).toHaveBeenCalledTimes(1)
         expect(onAnswer.mock.calls[0]![0]).toMatchObject({ answer: expected })
@@ -450,7 +486,7 @@ describe('the wired boxes', () => {
     )
     const box = screen.getByRole('textbox', { name: 'Answer' }) as HTMLTextAreaElement
     placeCaret(box, 0)
-    clickDictate(box)
+    clickDictateBar(box, 'Answer 1')
     expect(box.value).toBe('dictated words')
     expect(onAnswer).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'Save answer' }))
@@ -458,7 +494,7 @@ describe('the wired boxes', () => {
     expect(onAnswer).toHaveBeenCalledWith('q1', 'dictated words')
   })
 
-  it('CaseDiaryPanel note, court and to-do boxes reach onChange once', () => {
+  it('CaseDiaryPanel note and to-do boxes reach onChange once and the court box has no Dictate', () => {
     const onChange = vi.fn()
     withProvider(
       <CaseDiaryPanel
@@ -478,17 +514,20 @@ describe('the wired boxes', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Case diary' }))
     const cases: [string, string, Partial<Record<string, string>>][] = [
       ['Order in short', 'Matter adjourned.', { orderNote: 'Matter adjourned. dictated words' }],
-      ['Court or judge', 'Court room 4', { courtOrJudge: 'Court room 4 dictated words' }],
       ['What is to be done', 'File the counter affidavit', { toDo: 'File the counter affidavit dictated words' }],
     ]
     for (const [label, value, patch] of cases) {
       onChange.mockClear()
       const box = screen.getByRole('textbox', { name: label }) as HTMLTextAreaElement
       placeCaret(box, value.length)
-      clickDictate(box)
+      clickDictateUnder(box, label)
       expect(onChange).toHaveBeenCalledTimes(1)
       expect(onChange).toHaveBeenCalledWith('e1', patch)
     }
+    const court = screen.getByRole('textbox', { name: 'Court or judge' }) as HTMLTextAreaElement
+    expect(court.nextElementSibling?.classList.contains('box-dictation') ?? false).toBe(false)
+    expect(screen.queryByRole('button', { name: 'Dictate: Court or judge' })).toBeNull()
+    expect(document.querySelectorAll('.box-dictation')).toHaveLength(2)
     const dateInputs = Array.from(document.querySelectorAll('input[type="date"]'))
     expect(dateInputs).toHaveLength(2)
     for (const input of dateInputs) {
