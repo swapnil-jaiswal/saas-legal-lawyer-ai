@@ -184,6 +184,7 @@ test('a draft whose templateId is unknown exports with the fallback warning', as
   await checkCitations(page);
   await page.getByRole('list', { name: 'Citation checks' }).getByRole('button', { name: 'Confirm' }).click();
   await expect(page.getByRole('region', { name: 'Citation checks' })).toContainText('Citation checks passed');
+  await page.getByRole('button', { name: 'Draft actions' }).click();
   await page.getByRole('button', { name: 'Back to drafts' }).click();
 
   // The stored draft now names a template this build does not have, as a copy from elsewhere would.

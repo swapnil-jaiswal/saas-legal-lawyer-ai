@@ -117,6 +117,7 @@ test('a diary entry saves as a calendar file, without the party names until they
 
   // The next date is written to the draft's own meta, so the drafts list offers it as well.
   await openTab(page, 'Entry');
+  await page.getByRole('button', { name: 'Draft actions' }).click();
   await page.getByRole('button', { name: 'Back to drafts' }).click();
   const list = page.getByRole('region', { name: 'Calendar file' });
   await expect(list).toBeVisible();

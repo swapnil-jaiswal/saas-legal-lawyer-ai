@@ -68,8 +68,8 @@ describe('MatterWorkspace: the draft header above the tabs', () => {
   it('puts the title in a draft header above the tab strip, with the type and court in small text', async () => {
     const { store } = fakeStore([record({ id: 'd1', title: TITLE }, matter({ caseDetails: { court: COURT } }))]);
     mount({ store });
-    const tablist = await screen.findByRole('tablist', { name: 'Workspace' });
-    const heading = screen.getByRole('heading', { level: 1, name: TITLE });
+    const heading = await screen.findByRole('heading', { level: 1, name: TITLE });
+    const tablist = screen.getByRole('tablist', { name: 'Workspace' });
     const header = heading.closest('.draft-header');
     expect(header).not.toBeNull();
     expect(tablist.className).toContain('tab-strip');
@@ -108,7 +108,7 @@ describe('MatterWorkspace: the draft header above the tabs', () => {
   it('offers Continue to the next tab at the foot of every tab except Export', async () => {
     const { store } = fakeStore([record({ id: 'd1', title: TITLE }, matter())]);
     mount({ store });
-    await screen.findByRole('tab', { name: 'Entry' });
+    await screen.findByRole('heading', { level: 1, name: TITLE });
     const sequence: readonly (readonly [string, string, string])[] = [
       ['Entry', 'Continue to Preview', 'Preview'],
       ['Preview', 'Continue to Sections', 'Sections'],
@@ -134,7 +134,8 @@ describe('MatterWorkspace: the draft header above the tabs', () => {
     try {
       const { store } = fakeStore([record({ id: 'd1', title: TITLE }, matter())]);
       mount({ store });
-      const preview = await screen.findByRole('tab', { name: 'Preview' });
+      await screen.findByRole('heading', { level: 1, name: TITLE });
+      const preview = screen.getByRole('tab', { name: 'Preview' });
       fireEvent.click(preview);
       await waitFor(() => expect(region.textContent).toBe('Preview'));
     } finally {
@@ -151,7 +152,7 @@ describe('MatterWorkspace: the draft header above the tabs', () => {
       onTab,
     };
     const view = render(<MatterWorkspace {...props} tab="sections" />);
-    await screen.findByRole('tab', { name: 'Sections' });
+    await screen.findByRole('heading', { level: 1, name: TITLE });
     expect(screen.getByRole('tab', { name: 'Sections' }).getAttribute('aria-selected')).toBe('true');
     expect(screen.getByRole('tab', { name: 'Entry' }).getAttribute('aria-selected')).toBe('false');
     expect((document.getElementById('panel-sections') as HTMLElement).hidden).toBe(false);
@@ -188,7 +189,8 @@ describe('MatterWorkspace: the draft header above the tabs', () => {
   it('reads the new words in Hindi too', async () => {
     const { store } = fakeStore([record({ id: 'd1', title: TITLE }, matter())]);
     mount({ store, uiLang: 'hi' });
-    expect(await screen.findByRole('button', { name: 'मसौदे की कार्रवाइयाँ' })).toBeTruthy();
+    await screen.findByRole('heading', { level: 1, name: TITLE });
+    expect(screen.getByRole('button', { name: 'मसौदे की कार्रवाइयाँ' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'पूर्वावलोकन पर जाएँ' })).toBeTruthy();
   });
 });

@@ -349,6 +349,49 @@ function DraftHeader({ headerRef, title, typeName, court, saveState, savedAt, on
   );
 }
 
+/** The six tabs of a draft as one strip. Only the current tab is a tab stop (roving tabindex). */
+function TabStrip({ t, tab, onSelect, tabRefs, onMoveKey }: {
+  t: T;
+  tab: WorkspaceTab;
+  onSelect(next: WorkspaceTab): void;
+  tabRefs: { current: Record<string, HTMLButtonElement | null> };
+  onMoveKey(event: KeyboardEvent<HTMLDivElement>): void;
+}) {
+  return (
+    <div role="tablist" aria-label={t('workspace.label')} className="tab-strip" style={barStyle} onKeyDown={onMoveKey}>
+      {TABS.map((entry) => (
+        <button
+          key={entry.id}
+          ref={(el) => {
+            tabRefs.current[entry.id] = el;
+          }}
+          id={`tab-${entry.id}`}
+          type="button"
+          role="tab"
+          aria-selected={tab === entry.id}
+          aria-controls={`panel-${entry.id}`}
+          tabIndex={tabStop(tab === entry.id)}
+          onClick={() => onSelect(entry.id)}
+        >
+          {t(entry.labelKey)}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Arrow keys, Home and End move inside the tab list; the chosen tab is given to `choose`. */
+const moveTabKey = (tab: WorkspaceTab, choose: (next: WorkspaceTab) => void) =>
+  (event: KeyboardEvent<HTMLDivElement>): void => {
+    const index = TABS.findIndex((entry) => entry.id === tab);
+    const next = tabIndexOf(event.key, index, TABS.length);
+    if (next === null) return;
+    const target = TABS[next];
+    if (target === undefined) return;
+    event.preventDefault();
+    choose(target.id);
+  };
+
 /** The quiet next-step button at the foot of every tab except Export (decision 9). */
 function ContinueFoot({ current, t, onContinue }: { current: WorkspaceTab; t: T; onContinue(next: WorkspaceTab): void }) {
   const index = TABS.findIndex((entry) => entry.id === current);
@@ -538,6 +581,9 @@ function WorkspaceScreen(p: MatterWorkspaceProps) {
     if (!controlled) setOwnTab(next);
     onTabChange?.(next);
   }, [controlled, onTabChange]);
+  // The tab strip is drawn while the record is still being read, as it always was; once the record is in hand the body
+  // draws it under the draft header. Tests and the browser find the tabs at once.
+  const loadingTabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
   // Decision 2: a new tab's name is said in the polite live region; the focus stays where the advocate put it.
   const announcedTab = useRef<WorkspaceTab | null>(null);
@@ -571,6 +617,9 @@ function WorkspaceScreen(p: MatterWorkspaceProps) {
 
   return (
     <section style={sectionStyle}>
+      {initial === null ? (
+        <TabStrip t={t} tab={tab} onSelect={setTab} tabRefs={loadingTabRefs} onMoveKey={moveTabKey(tab, setTab)} />
+      ) : null}
       {loadFailed ? (
         <>
           <p role="alert">{t('workspace.load_failed')}</p>
@@ -598,17 +647,6 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab }: { props: MatterWorkspa
     onTab(next);
     tabRefs.current[next]?.focus();
   }, [onTab]);
-
-  // Arrow keys, Home and End move inside the tab list; only the current tab is a tab stop.
-  const moveTab = (event: KeyboardEvent<HTMLDivElement>): void => {
-    const index = TABS.findIndex((entry) => entry.id === tab);
-    const next = tabIndexOf(event.key, index, TABS.length);
-    if (next === null) return;
-    const target = TABS[next];
-    if (target === undefined) return;
-    event.preventDefault();
-    setTab(target.id);
-  };
 
   // Decision 8: a tab other than Entry opens at its top, so the advocate starts at the title and the tab strip. Entry
   // keeps its place, and the Entry panel keeps the text typed into it. Declared before the place-and-focus effect
@@ -1593,25 +1631,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab }: { props: MatterWorkspa
         {definition.confirmed ? null : <p role="status" style={{ margin: 0 }}>{t('doctype.unconfirmed')}</p>}
       </DraftHeader>
 
-      <div role="tablist" aria-label={t('workspace.label')} className="tab-strip" style={barStyle} onKeyDown={moveTab}>
-        {TABS.map((entry) => (
-          <button
-            key={entry.id}
-            ref={(el) => {
-              tabRefs.current[entry.id] = el;
-            }}
-            id={`tab-${entry.id}`}
-            type="button"
-            role="tab"
-            aria-selected={tab === entry.id}
-            aria-controls={`panel-${entry.id}`}
-            tabIndex={tabStop(tab === entry.id)}
-            onClick={() => setTab(entry.id)}
-          >
-            {t(entry.labelKey)}
-          </button>
-        ))}
-      </div>
+      <TabStrip t={t} tab={tab} onSelect={setTab} tabRefs={tabRefs} onMoveKey={moveTabKey(tab, setTab)} />
 
       {closeUnsaved ? (
         <div role="alert" style={noticeStyle}>

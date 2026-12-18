@@ -70,6 +70,7 @@ test('the search and the filters find a draft by what is written inside it, and 
   await details.getByLabel('Court', { exact: true }).fill(COURT)
   await details.getByLabel('Case number').fill(CASE_NUMBER)
   await expect.poll(() => storedDrafts(page), { message: 'the case number is stored' }).toContain(CASE_NUMBER)
+  await page.getByRole('button', { name: 'Draft actions' }).click()
   await page.getByRole('button', { name: 'Back to drafts' }).click()
 
   await page.getByRole('textbox', { name: 'Title' }).fill(NOTICE_TITLE)
