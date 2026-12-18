@@ -32,8 +32,9 @@ const record = (month: string): UsageRecord => ({ month, draftMatterIds: [], sum
 function setup(o: { env?: Partial<Record<keyof Env, unknown>>; left?: number; leftError?: Error; now?: Date; claim?: DictationClaim } = {}) {
   const claimDictation = vi.fn(async (_account: string, _day: string, _seconds: number, _limits: DictationLimits): Promise<DictationClaim> =>
     o.claim ?? { ok: true, claimId: 'claim-1', secondsLeft: 90 })
-  const releaseDictation = vi.fn(async (_account: string, _day: string, _claimId: string): Promise<void> => undefined)
-  const settleDictation = vi.fn(async (_account: string, _day: string, _claimId: string): Promise<void> => undefined)
+  const dispatchDictation = vi.fn(async (_account: string, _day: string, _claimId: string, _pieceId?: string): Promise<void> => undefined)
+  const releaseDictation = vi.fn(async (_account: string, _day: string, _claimId: string, _pieceId?: string): Promise<void> => undefined)
+  const settleDictation = vi.fn(async (_account: string, _day: string, _claimId: string, _pieceId?: string, _textLength?: number | null): Promise<void> => undefined)
   const dictationLeft = vi.fn(async (_account: string, _day: string, _limits: DictationLimits): Promise<number> => {
     if (o.leftError !== undefined) throw o.leftError
     return o.left ?? 1_234
@@ -41,7 +42,7 @@ function setup(o: { env?: Partial<Record<keyof Env, unknown>>; left?: number; le
   const ledger = {
     getUsage: vi.fn(async (_account: string, month: string) => record(month)),
     claim: vi.fn(), claimIk: vi.fn(), settle: vi.fn(), release: vi.fn(), totalSpend: vi.fn(async () => 0),
-    claimDictation, releaseDictation, settleDictation, dictationLeft,
+    claimDictation, dispatchDictation, releaseDictation, settleDictation, dictationLeft,
   }
   const verify: VerifyGoogleIdToken = async (token) =>
     token === TOKEN ? { ok: true, identity: { email: EMAIL, sub: SUB } } : { ok: false, reason: 'missing' }
@@ -60,7 +61,7 @@ function setup(o: { env?: Partial<Record<keyof Env, unknown>>; left?: number; le
     if (value === undefined) delete base[key]
     else base[key] = value
   }
-  return { env: base as unknown as Env, deps, ai, ledger, claimDictation, releaseDictation, settleDictation, dictationLeft }
+  return { env: base as unknown as Env, deps, ai, ledger, claimDictation, dispatchDictation, releaseDictation, settleDictation, dictationLeft }
 }
 
 const request = (method: string, path: string, body?: string): Request =>
@@ -92,7 +93,8 @@ describe('POST /v1/dictate, mounted', () => {
     expect(s.claimDictation).toHaveBeenCalledWith(SUB, '2030-01-15', 2, {
       secondsPerDayPerAccount: 1_800, secondsPerDayTotal: 12_000,
     })
-    expect(s.settleDictation).toHaveBeenCalledWith(SUB, '2030-01-15', 'claim-1')
+    expect(s.dispatchDictation).toHaveBeenCalledWith(SUB, '2030-01-15', 'claim-1', undefined)
+    expect(s.settleDictation).toHaveBeenCalledWith(SUB, '2030-01-15', 'claim-1', undefined, 'made-up words'.length)
   })
 
   it('uses the core words for the mixed language too', async () => {
