@@ -48,7 +48,7 @@ import type { UiLang } from '@arzi/core/signaturesNext';
 import { createUiLanguageStore } from '../lib/uiLanguage';
 import type { T } from '../contractNext';
 import { paragraphLabels } from '@arzi/core/paragraphLabels';
-import { findContradictions } from '@arzi/core/consistency';
+import { CONTRADICTION_SECTIONS, findContradictions } from '@arzi/core/consistency';
 import { listOfDates, markStale } from '@arzi/core/matterOps';
 import { annexureLabelMaker, annexureReferences, annexuresToRead, highestNumber, numberAnnexures } from '@arzi/core/annexures';
 import { textOfBody } from '../drafting/bodyText';
@@ -1375,9 +1375,10 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   const notice = autosave.notice ?? (drafting.fault === null ? drafting.error : null) ?? authorities.checksError;
   const viewerEntry = authorities.viewer.authorityId === null ? null
     : authorities.entries.find((entry) => entry.authority.id === authorities.viewer.authorityId) ?? null;
-  // The check reads the sections of the petition and the stay application only. For any other document type it would
-  // find nothing, so the screen says it does not cover that type instead of reporting no contradiction.
-  const contradictionsCovered = document === 'petition' || document === 'stay';
+  // The check reads a fixed set of sections. A document with a section outside it is checked only in part, and the
+  // screen says so beside any count, so "No contradictions found" is never said of sections nobody read.
+  const contradictionsCovered = useMemo(
+    () => sectionsOf(document).every((sectionId) => CONTRADICTION_SECTIONS.includes(sectionId)), [document]);
   const matterContradictions = useMemo(() => findContradictions(matter, template, newId), [matter, template, newId]);
   // Where a contradiction stands: the section and the number its paragraph carries in its own document.
   const placeOfContradiction = (contradiction: Contradiction): string =>

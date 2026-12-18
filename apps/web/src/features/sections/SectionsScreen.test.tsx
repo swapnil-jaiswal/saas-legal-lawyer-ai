@@ -45,8 +45,15 @@ describe('SectionsScreen', () => {
 
   it('says the check does not cover a document type it cannot read', () => {
     setup({ contradictionsFound: 0, contradictionsCovered: false } as Partial<ScreenProps>);
-    expect(screen.getByText(/covers the petition and the stay application only/)).toBeInTheDocument();
+    expect(screen.getByText(/reads only some sections of this document/)).toBeInTheDocument();
     expect(screen.queryByText('No contradictions found')).not.toBeInTheDocument();
+  });
+
+  it('keeps the count and the way to the findings on a document checked in part', () => {
+    setup({ contradictionsFound: 2, contradictionsCovered: false, onOpenQuestions: () => {} } as Partial<ScreenProps>);
+    expect(screen.getByText(/2 contradictions found/)).toBeInTheDocument();
+    expect(screen.getByText(/reads only some sections/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'See them in Questions' })).toBeInTheDocument();
   });
 
   it('says nothing about contradictions before the check is pressed', () => {

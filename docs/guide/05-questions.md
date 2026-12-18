@@ -31,7 +31,7 @@ Use it with care. A dismissed question is not answered, and no sentence is writt
 
 The "Sections" tab has a "Check for contradictions" button. It compares the sections with each other and with the facts and the list of dates.
 
-The number found stands beside the button. The findings themselves are on the "Questions" tab under the heading "Contradictions", each with its section and paragraph. Two dates that disagree or a party named in two roles are the usual findings. When nothing is found the panel says "No contradictions found".
+The number found stands beside the button. The findings themselves are on the "Questions" tab under the heading "Contradictions", each with its section and paragraph. Two dates that disagree or a party named in two roles are the usual findings. When nothing is found the panel says "No contradictions found". The check reads the usual sections of a petition and a stay application; for a document with other sections it says "The check for contradictions reads only some sections of this document. Read the other sections yourself." beside any count, and the same line stands on the "Questions" tab.
 
 A figure the facts do not carry is caught before it reaches the draft: the paragraph that states it is left out, and a question under "Open questions" says so. The panel itself does not compare figures.
 

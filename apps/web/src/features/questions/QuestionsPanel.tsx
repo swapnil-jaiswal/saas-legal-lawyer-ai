@@ -223,10 +223,11 @@ export const QuestionsPanel = ({ questions, contradictions, limit, onAnswer, onD
         <Icon name="triangle-alert" size={18} />
         {t('interview.contradictions')}
       </h3>
+      {contradictionsCovered ? null : (
+        <p className="callout callout--info" style={smallTextStyle}>{t('sections.contradictions_not_covered')}</p>
+      )}
       {contradictions.length === 0 ? (
-        <p className="muted" style={smallTextStyle}>
-          {t(contradictionsCovered ? 'interview.no_contradictions' : 'sections.contradictions_not_covered')}
-        </p>
+        contradictionsCovered ? <p className="muted" style={smallTextStyle}>{t('interview.no_contradictions')}</p> : null
       ) : (
         <ul aria-label={t('interview.contradictions')} style={listStyle}>
           {contradictions.map((contradiction) => (
