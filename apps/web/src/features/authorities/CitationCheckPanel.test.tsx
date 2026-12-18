@@ -40,9 +40,9 @@ describe('CitationCheckPanel', () => {
   it('shows no pass when nothing is cited', () => {
     setup({ checks: [], gate: { allowed: true, blocking: [], unlisted: 0 } }, []);
     const panel = within(screen.getByRole('region', { name: 'Download check' }));
-    expect(panel.getByText('No citations to check')).toBeInTheDocument();
+    expect(panel.getByText('No citations to check in the drafted sections')).toBeInTheDocument();
     expect(panel.queryByText(/Download allowed|Every citation/)).not.toBeInTheDocument();
-    expect(panel.getByText(/The Export tab shows the other checks/)).toBeInTheDocument();
+    expect(panel.getByText(/The Export tab also checks citations elsewhere in the file/)).toBeInTheDocument();
   });
 
   it('shows the proposition beside the passage', () => {

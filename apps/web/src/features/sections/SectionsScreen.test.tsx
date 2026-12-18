@@ -43,6 +43,26 @@ describe('SectionsScreen', () => {
     expect(onOpenQuestions).toHaveBeenCalledTimes(1);
   });
 
+  it('says the check does not cover a document type it cannot read', () => {
+    setup({ contradictionsFound: 0, contradictionCoverage: 'partial' } as Partial<ScreenProps>);
+    expect(screen.getByText(/reads only some sections of this document/)).toBeInTheDocument();
+    expect(screen.queryByText('No contradictions found')).not.toBeInTheDocument();
+  });
+
+  it('says the check reads nothing of a document none of whose sections it knows', () => {
+    setup({ contradictionsFound: 0, contradictionCoverage: 'none' } as Partial<ScreenProps>);
+    expect(screen.getByText(/reads none of the sections of this document/)).toBeInTheDocument();
+    expect(screen.queryByText(/only some sections/)).not.toBeInTheDocument();
+    expect(screen.queryByText('No contradictions found')).not.toBeInTheDocument();
+  });
+
+  it('keeps the count and the way to the findings on a document checked in part', () => {
+    setup({ contradictionsFound: 2, contradictionCoverage: 'partial', onOpenQuestions: () => {} } as Partial<ScreenProps>);
+    expect(screen.getByText(/2 contradictions found/)).toBeInTheDocument();
+    expect(screen.getByText(/reads only some sections/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'See them in Questions' })).toBeInTheDocument();
+  });
+
   it('says nothing about contradictions before the check is pressed', () => {
     setup();
     expect(screen.queryByText(/contradictions? found/i)).not.toBeInTheDocument();
