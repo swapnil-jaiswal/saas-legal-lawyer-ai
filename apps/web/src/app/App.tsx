@@ -27,6 +27,7 @@ import { SignInScreen } from '../auth/SignInScreen';
 import { AppLayout } from '../ui/AppLayout';
 import { SyncStatus } from '../ui/SyncStatus';
 import { UsageMeter } from '../ui/UsageMeter';
+import { isDictationUrl, secondsLeftFromDictationAnswer } from './dictationSeconds';
 import { BackupPanel } from '../features/backup/BackupPanel';
 import { DisconnectDrive } from '../features/settings/DisconnectDrive';
 import { SignInAgainBar } from '../components/SignInAgainBar';
@@ -318,6 +319,33 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // /v1/me's dictation block. Missing in an older relay's answer: undefined, read as off.
   const [dictation, setDictation] = useState<DictationStatus | undefined>(undefined);
   const [reloadToken, setReloadToken] = useState(0);
+
+  // The dictation hook keeps the relay's seconds left to itself; each /v1/dictate answer carries it. The meter reads
+  // it from that answer as the workspace's fetch returns, so it moves after every dictated piece and never asks /v1/me
+  // again or makes a request of its own for each second.
+  const workspaceFetch = p.workspace?.fetchImpl;
+  const fetchForWorkspace = useCallback(
+    async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+      const fetchImpl = workspaceFetch ?? fetch;
+      const response = await fetchImpl(input, init);
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (response.ok && isDictationUrl(url)) {
+        void response
+          .clone()
+          .json()
+          .then((body: unknown) => {
+            const seconds = secondsLeftFromDictationAnswer(body);
+            if (seconds === null) return;
+            setDictation((current) =>
+              current !== undefined && current.enabled ? { ...current, secondsLeftToday: seconds } : current,
+            );
+          })
+          .catch(() => undefined);
+      }
+      return response;
+    },
+    [workspaceFetch],
+  );
 
   const [view, setView] = useState<View>('due');
   const [persistence, setPersistence] = useState<PersistState>('unknown');
@@ -1039,7 +1067,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         getIdToken={workspace.getIdToken}
         accountKey={session.sub}
         pageLibrary={pageLibrary}
-        fetchImpl={workspace.fetchImpl}
+        fetchImpl={fetchForWorkspace}
         now={now}
         newId={newId}
         onRelayCall={refreshMe}
@@ -1252,7 +1280,9 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       {stillOpenBar}
       {/* The meter and the Drive box belong to the views the navigation opens: the open draft is not one of them, so
           they are not on its page. Neither holds anything the advocate typed. */}
-      {draftShown ? null : <UsageMeter usage={usage} loading={usageLoading} />}
+      {draftShown ? null : (
+        <UsageMeter usage={usage} loading={usageLoading} {...(dictation === undefined ? {} : { dictation })} />
+      )}
       {draftShown || account === null ? null : (
         <SyncStatus
           state={drafts.sync.state}

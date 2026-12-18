@@ -33,6 +33,7 @@ import { calendarWords } from './calendar'
 import { doctypeWords } from './doctypes'
 import { dictationWords } from './dictation'
 import { dictationBoxesWords } from './dictationBoxes'
+import { dictationMeterWords } from './dictationMeter'
 
 export const AREA_WORDS: Readonly<Record<string, UiCatalogue>> = {
   parties: partiesWords,
@@ -68,4 +69,5 @@ export const AREA_WORDS: Readonly<Record<string, UiCatalogue>> = {
   doctype: doctypeWords,
   dictation: dictationWords,
   dictation_box: dictationBoxesWords,
+  dictation_meter: dictationMeterWords,
 }
