@@ -66,9 +66,18 @@ describe('docs/DICTATION.md', () => {
     expect(flat(dictation)).toContain(
       'Your speech is sent in short parts through Arzi\'s server to Cloudflare\'s speech service to be turned into text. '
       + 'Arzi does not store the sound. Names you speak are not masked in the sound. '
+      + 'Personal words you save for dictation are kept in this browser for this account and sent with each dictated piece to help the speech service in English and Hindi. '
       + 'Arzi\'s server counts the seconds used each day. Cloudflare handles the sound under its own terms for that service. '
       + 'Please check the text.',
     )
+  })
+
+  it('says only an unsettled claim that was never dispatched is given back after two minutes', () => {
+    const text = flat(dictation)
+    expect(text).toContain(
+      'An unsettled claim that was never dispatched is given back after two minutes when the ledger next looks; a claim that was dispatched stays counted, however long the call runs.',
+    )
+    expect(text).not.toContain('A live claim left unsettled is given back after two minutes')
   })
 })
 
@@ -87,5 +96,13 @@ describe('docs/SETUP_RELAY.md, section 14', () => {
     expect(text).toContain('no `USAGE_LEDGER` binding: `/v1/me` answers `503 upstream_unavailable` and `/v1/dictate` answers `503 upstream_unavailable`.')
     // The old wording said /v1/me still answered with a disabled block, which the router's sign-in check prevents.
     expect(text).not.toContain('`/v1/me` reports `enabled: false`; `/v1/dictate` answers `503 upstream_unavailable`')
+  })
+
+  it('describes the body cap as dictate.ts enforces it: 35 seconds maximum, 16 bytes per ms for audio/mp4, 8 for webm and ogg', () => {
+    const text = flat(section14)
+    expect(text).not.toContain('60 seconds of the recorder\'s 32 kbit per second sound')
+    expect(text).toContain('35 seconds')
+    expect(text).toContain('16 bytes per millisecond for `audio/mp4`')
+    expect(text).toContain('8 bytes per millisecond for `audio/webm` and `audio/ogg`')
   })
 })

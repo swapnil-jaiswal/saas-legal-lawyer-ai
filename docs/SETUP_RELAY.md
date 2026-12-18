@@ -449,8 +449,11 @@ and `/v1/me` reports `enabled: false`):
 - `model`: the Workers AI speech model id, shipped as `@cf/openai/whisper-large-v3-turbo`.
 - `maxChunkMs`: the longest piece of sound the relay accepts, a whole number of milliseconds no more than
   `35000`. A longer piece is refused before any claim.
-- `maxAudioBase64Chars`: the longest base64 audio string the relay accepts. The relay also caps the body at 60
-  seconds of the recorder's 32 kbit per second sound, whichever is smaller applies.
+- `maxAudioBase64Chars`: the longest base64 audio string the relay accepts. The relay also caps the body at
+  the smaller of this and the hard limit for the longest piece: 35 seconds at 16 bytes per millisecond for
+  `audio/mp4` (8 bytes per millisecond for `audio/webm` and `audio/ogg`), plus 2 KB of container overhead.
+  With the shipped 1,500,000 characters the hard limit applies: 562,048 audio bytes (749,400 base64
+  characters), plus 1 KB of body overhead.
 - `allowedMime`: a non-empty list of sound types, shipped as `audio/webm`, `audio/mp4` and `audio/ogg`.
 - `timeoutMs`: how long one speech call may take before it is abandoned.
 
