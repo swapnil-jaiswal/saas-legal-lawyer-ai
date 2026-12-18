@@ -14,7 +14,7 @@
 // is always Monday 7 to Sunday 13 December 2026: the overdue draft sits ahead of the week, the long English title
 // on Wednesday 9 and the long Hindi title on Friday 11.
 //
-// Three checks that were kept as test.fail while the defects stood: see the notes beside each at the bottom.
+// Three checks that were kept as test.fail until the repairs landed: see the notes beside each at the bottom.
 import { expect, test, type Page } from '@playwright/test';
 import { fakeWorld, signIn, showDrafts } from './fixtures/flow';
 
@@ -472,6 +472,47 @@ const focused = (page: Page): Promise<{ tag: string; text: string; outline: stri
   };
 })()`);
 
+/** The focused element, as a box in the viewport: whether the keyboard's place is on screen after a close. */
+interface FocusedRect {
+  tag: string;
+  text: string;
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+  viewWidth: number;
+  viewHeight: number;
+}
+
+const focusedRect = (page: Page): Promise<FocusedRect | null> => page.evaluate<FocusedRect | null>(`(() => {
+  const el = document.activeElement;
+  if (el === null || el === document.body) return null;
+  const box = el.getBoundingClientRect();
+  return {
+    tag: el.tagName,
+    text: (el.textContent || '').replace(/\\s+/g, ' ').trim(),
+    top: box.top,
+    bottom: box.bottom,
+    left: box.left,
+    right: box.right,
+    viewWidth: window.innerWidth,
+    viewHeight: window.innerHeight,
+  };
+})()`);
+
+/** The focus is on the row again and its own box (with its focus ring) lies inside the viewport. */
+const expectFocusOnScreen = async (page: Page, text: string, where: string): Promise<void> => {
+  await expect.poll(async () => {
+    const box = await focusedRect(page);
+    return box === null ? '' : box.text;
+  }, { message: `${where}: the focus is back on the row that was opened` }).toBe(text);
+  await expect.poll(async () => {
+    const box = await focusedRect(page);
+    if (box === null) return false;
+    return box.top >= 0 && box.left >= 0 && box.bottom <= box.viewHeight + 1 && box.right <= box.viewWidth + 1;
+  }, { message: `${where}: the focused row's box is inside the viewport` }).toBe(true);
+};
+
 test('the week view can be worked from the keyboard alone (375x812)', async ({ page }) => {
   test.setTimeout(120_000);
   await seed(page, SIZES[1], FOUR);
@@ -506,7 +547,7 @@ test('the week view can be worked from the keyboard alone (375x812)', async ({ p
   expect(landed.text, 'the opened draft names itself to the keyboard').toContain('श्रीमती रुक्मिणी');
 });
 
-// ---- DEFECT checks, kept as test.fail ------------------------------------------------------------------------
+// ---- DEFECT checks (were test.fail until the repairs landed) ---------------------------------------------------
 
 // Check 1 — closing a draft opened from the week view drops the keyboard back on <body>.
 // Screen: Week view, after opening a draft from a day and pressing "Back to drafts". The week returns, but focus
@@ -531,6 +572,47 @@ test('closing a draft opened from the week view returns the keyboard to the week
   await expect(page.getByRole('heading', { name: 'This week', exact: true })).toBeVisible();
   const after = await focused(page);
   expect(after.text, 'focus is back on the week row that was opened').toBe(LONG_HI_TITLE);
+  // The focused row is the last thing scrolled to: its box, and so its focus ring, is inside the viewport.
+  await expectFocusOnScreen(page, LONG_HI_TITLE, 'Phone 375x812 week view');
+});
+
+test('closing a draft opened from the week view returns the keyboard to the week on a laptop (1280x860)', async ({ page }) => {
+  test.setTimeout(120_000);
+  const laptop = { width: 1280, height: 860, label: '1280x860' };
+  await seed(page, laptop, FOUR);
+  await openWeek(page);
+
+  const friday = page.getByRole('region', { name: 'Fri 2026-12-11' }).getByRole('button', { name: LONG_HI_TITLE });
+  await friday.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('tab', { name: 'Entry' })).toHaveAttribute('aria-selected', 'true');
+
+  const back = page.getByRole('button', { name: 'Back to drafts' });
+  await back.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { name: 'This week', exact: true })).toBeVisible();
+  await expectFocusOnScreen(page, LONG_HI_TITLE, 'Laptop 1280x860 week view');
+});
+
+test('closing a draft opened from Due puts the keyboard on the Drafts heading (375x812)', async ({ page }) => {
+  test.setTimeout(120_000);
+  await seed(page, SIZES[1], FOUR);
+
+  await page.getByRole('button', { name: 'Due', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Due', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: OVERDUE_TITLE, exact: true }).first().focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('tab', { name: 'Entry' })).toHaveAttribute('aria-selected', 'true');
+
+  // Back to drafts replaces the Due view, so the button that opened the draft is gone: the heading takes the focus.
+  const back = page.getByRole('button', { name: 'Back to drafts' });
+  await back.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Drafts', exact: true })).toBeVisible();
+  await expect.poll(() => page.evaluate<string>(`(() => {
+    const el = document.activeElement;
+    return el === null ? '' : el.tagName + '#' + el.id;
+  })()`), { message: 'the Drafts heading takes the focus when the Due row is gone' }).toBe('H1#drafts-heading');
 });
 
 // Check 2 — a one-word case title is a button much narrower than 44 px.
