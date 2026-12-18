@@ -47,8 +47,9 @@ what it does, the rules it keeps, and where it stops.
 - Each piece claims the larger of the length the browser states (capped at `maxChunkMs`) and the length measured
   from the sound bytes, rounded up to whole seconds. The claim is taken before the speech call.
 - The seconds stay counted when a call succeeds, and also when it fails or times out after it started. They are
-  given back only when the call was never made or the speech service refused before working. A live claim left
-  unsettled is given back after two minutes when the ledger next looks.
+  given back only when the call was never made or the speech service refused before working. An unsettled claim
+  that was never dispatched is given back after two minutes when the ledger next looks; a claim that was
+  dispatched stays counted, however long the call runs.
 - A day is a UTC day: the count starts again at midnight UTC, half past five in the morning in India. Keys of days
   older than three days are removed by the ledger's daily alarm.
 - When the allowance is used up the relay answers `429 dictation_paused` and the screen says "Your time for
@@ -59,9 +60,10 @@ what it does, the rules it keeps, and where it stops.
 
 - The first press of "Dictate" opens a notice before the microphone is asked for: "Your speech is sent in short
   parts through Arzi's server to Cloudflare's speech service to be turned into text. Arzi does not store the
-  sound. Names you speak are not masked in the sound. Arzi's server counts the seconds used each day. Cloudflare
-  handles the sound under its own terms for that service. Please check the text." The choice is remembered on the
-  device.
+  sound. Names you speak are not masked in the sound. Personal words you save for dictation are kept in this
+  browser for this account and sent with each dictated piece to help the speech service in English and Hindi.
+  Arzi's server counts the seconds used each day. Cloudflare handles the sound under its own terms for that
+  service. Please check the text." The choice is remembered on the device.
 - Text arrives in the preview as pieces come back. What the advocate has already edited is kept when a later
   piece arrives. Nothing is inserted by itself: "Insert" puts the edited text into the draft, and "Discard"
   clears it.

@@ -32,9 +32,21 @@ describe('dictation words', () => {
     expect(translate('en', 'dictation.notice.text')).toBe(
       'Your speech is sent in short parts through Arzi\'s server to Cloudflare\'s speech service to be turned into text. '
       + 'Arzi does not store the sound. Names you speak are not masked in the sound. '
+      + 'Personal words you save for dictation are kept in this browser for this account and sent with each dictated piece to help the speech service in English and Hindi. '
       + 'Arzi\'s server counts the seconds used each day. Cloudflare handles the sound under its own terms for that service. '
       + 'Please check the text.',
     )
+  })
+
+  it('says personal words are kept in this browser for this account and sent with each piece in English and Hindi', () => {
+    const en = translate('en', 'dictation.notice.text')
+    const hi = translate('hi', 'dictation.notice.text')
+    expect(en).toContain(
+      'Personal words you save for dictation are kept in this browser for this account and sent with each dictated piece to help the speech service in English and Hindi.',
+    )
+    expect(hi).toContain('इसी ब्राउज़र में इस खाते के लिए रखे जाते हैं')
+    expect(hi).toContain('अंग्रेज़ी और हिंदी में')
+    expect(hi).toContain('हर हिस्से के साथ')
   })
 
   it('names Cloudflare, warns that spoken names are not masked, and states storing as the privacy page does', () => {

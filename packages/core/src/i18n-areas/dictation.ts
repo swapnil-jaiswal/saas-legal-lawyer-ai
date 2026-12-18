@@ -17,10 +17,12 @@ export const dictationWords: UiCatalogue = {
   'dictation.notice.text': {
     en: 'Your speech is sent in short parts through Arzi\'s server to Cloudflare\'s speech service to be turned into text. '
       + 'Arzi does not store the sound. Names you speak are not masked in the sound. '
+      + 'Personal words you save for dictation are kept in this browser for this account and sent with each dictated piece to help the speech service in English and Hindi. '
       + 'Arzi\'s server counts the seconds used each day. Cloudflare handles the sound under its own terms for that service. '
       + 'Please check the text.',
     hi: 'आपकी बोली छोटे हिस्सों में Arzi के सर्वर से होकर Cloudflare की वाणी सेवा को पाठ में बदलने के लिए भेजी जाती है। '
       + 'Arzi आवाज़ संग्रहीत नहीं करता। आप जो नाम बोलते हैं, वे आवाज़ में छिपाए नहीं जाते। '
+      + 'बोलकर लिखने के लिए आप जो व्यक्तिगत शब्द सहेजते हैं, वे इसी ब्राउज़र में इस खाते के लिए रखे जाते हैं और अंग्रेज़ी और हिंदी में वाणी सेवा की सहायता के लिए बोलकर लिखे गए हर हिस्से के साथ भेजे जाते हैं। '
       + 'Arzi का सर्वर हर दिन इस्तेमाल हुए सेकंड गिनता है। Cloudflare उस सेवा के अपने नियमों के तहत आवाज़ संभालता है। '
       + 'कृपया पाठ की जाँच करें।',
   },
