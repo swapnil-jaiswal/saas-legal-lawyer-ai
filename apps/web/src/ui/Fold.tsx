@@ -27,6 +27,7 @@ export interface FoldProps {
 export function Fold({ title, summary, status, defaultOpen = false, open, onToggle, level = 3, id, children }: FoldProps) {
   const own = useId();
   const bodyId = id ?? `${own}-fold`;
+  const buttonId = `${own}-fold-button`;
   const [held, setHeld] = useState(defaultOpen);
   const isOpen = open ?? held;
   const toggle = (): void => {
@@ -37,16 +38,16 @@ export function Fold({ title, summary, status, defaultOpen = false, open, onTogg
   return (
     <section className="card fold" style={{ boxSizing: 'border-box', maxWidth: '100%', minWidth: 0, padding: 0, marginBottom: 12 }}>
       <Heading className="section-title" style={{ margin: 0, fontSize: 'inherit' }}>
-        <button type="button" className="fold__button" aria-expanded={isOpen} aria-controls={bodyId} onClick={toggle}
+        <button type="button" id={buttonId} className="fold__button" aria-expanded={isOpen} aria-controls={bodyId} onClick={toggle}
           style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', minHeight: 44, padding: '10px 16px',
             textAlign: 'start', overflowWrap: 'anywhere' }}>
           <Icon name={isOpen ? 'chevron-down' : 'chevron-right'} size={18} />
           <span style={{ flex: '1 1 auto', minWidth: 0 }}>{title}</span>
-          {status === undefined ? null : <span className="muted" style={{ flex: '0 0 auto' }}>{status}</span>}
+          {status === undefined ? null : <span className="muted fold__status" style={{ flex: '0 0 auto' }}>{status}</span>}
         </button>
       </Heading>
-      {summary === undefined ? null : <p className="muted" style={{ margin: 0, padding: '0 16px 10px', overflowWrap: 'anywhere' }}>{summary}</p>}
-      {isOpen ? <div id={bodyId} style={{ padding: '0 16px 16px', minWidth: 0 }}>{children}</div> : null}
+      {summary === undefined ? null : <p className="muted fold__summary" style={{ margin: 0, padding: '0 16px 10px', overflowWrap: 'anywhere' }}>{summary}</p>}
+      {isOpen ? <div id={bodyId} role="region" aria-labelledby={buttonId} className="fold__body" style={{ padding: '0 16px 16px', minWidth: 0 }}>{children}</div> : null}
     </section>
   );
 }

@@ -16,8 +16,8 @@ export function EmptyState({ icon = 'info', text, action }: EmptyStateProps) {
   return (
     <div className="empty-state" style={{ boxSizing: 'border-box', maxWidth: '100%' }}>
       <Icon name={icon} size={24} />
-      <p style={{ margin: 0, overflowWrap: 'anywhere' }}>{text}</p>
-      {action === undefined ? null : <div>{action}</div>}
+      <p className="empty-state__text" style={{ margin: 0, overflowWrap: 'anywhere' }}>{text}</p>
+      {action === undefined ? null : <div className="empty-state__action">{action}</div>}
     </div>
   );
 }

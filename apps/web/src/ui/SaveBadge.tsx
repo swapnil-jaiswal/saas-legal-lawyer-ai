@@ -16,18 +16,18 @@ export interface SaveBadgeProps {
 export function SaveBadge({ state, savedAt, onWhy }: SaveBadgeProps) {
   const t = useT();
   if (state === 'saving') {
-    return <span role="status" className="badge badge--info"><Icon name="circle" size={16} />{t('design_u.save.saving')}</span>;
+    return <span role="status" className="badge badge--info save-badge"><Icon name="loader-circle" size={16} />{t('design_u.save.saving')}</span>;
   }
   if (state === 'saved') {
     return (
-      <span role="status" className="badge badge--ok">
+      <span role="status" className="badge badge--ok save-badge">
         <Icon name="circle-check" size={16} />
         {savedAt === null ? t('design_u.save.saved') : t('design_u.save.saved_at', { time: savedAt })}
       </span>
     );
   }
   return (
-    <span role="status" className="badge badge--danger">
+    <span role="status" className="badge badge--danger save-badge">
       <Icon name="circle-x" size={16} />
       {onWhy === undefined ? t('design_u.save.not_saved')
         : <button type="button" className="btn-quiet" onClick={onWhy}>{t('design_u.save.not_saved_why')}</button>}
