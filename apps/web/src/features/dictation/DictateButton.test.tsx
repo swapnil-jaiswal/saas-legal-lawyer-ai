@@ -41,16 +41,15 @@ const okAnswer = (text: string, secondsLeftToday = 300) => ({
   text: async () => JSON.stringify({ text, secondsLeftToday }),
 })
 
-const refusal = (status: number, code: string) => ({
+const refusal = (status: number, code: string, extra: Record<string, unknown> = {}) => ({
   ok: false,
   status,
   statusText: 'refused',
-  text: async () => JSON.stringify({ error: { code, message: 'invented' } }),
+  text: async () => JSON.stringify({ error: { code, message: 'invented' }, ...extra }),
 })
 
 const makeProps = (fetchImpl: ReturnType<typeof vi.fn> = vi.fn(async () => okAnswer('first part'))) => ({
   status: { enabled: true, secondsLeftToday: 600 },
-  language: 'en' as const,
   onInsert: vi.fn(),
   getIdToken: () => 'made-up-token',
   relayBaseUrl: 'https://relay.example.test',
@@ -122,7 +121,7 @@ describe('DictateButton', () => {
     second.unmount()
   })
 
-  it('shows Recording, a timer, the minutes left today and Stop while recording', async () => {
+  it('shows Recording, a timer, the minutes left today and Stop while recording, without aria-pressed', async () => {
     vi.useFakeTimers()
     window.localStorage.setItem(DICTATION_NOTICE_KEY, 'seen')
     render(<DictateButton {...makeProps()} />)
@@ -131,8 +130,9 @@ describe('DictateButton', () => {
       await flush()
     })
     const stop = screen.getByRole('button', { name: 'Stop' })
-    expect(stop).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByText('Recording')).toBeInTheDocument()
+    expect(stop).not.toHaveAttribute('aria-pressed')
+    expect(screen.getByRole('status')).toHaveTextContent('Recording')
+    expect(screen.getByRole('status')).not.toHaveTextContent('0:00')
     expect(screen.getByText('10 minutes left today')).toBeInTheDocument()
     expect(screen.getByText('0:00')).toBeInTheDocument()
 
@@ -147,15 +147,15 @@ describe('DictateButton', () => {
       await flush()
     })
     expect(host.stopCalls).toBe(1)
-    expect(screen.getByRole('button', { name: 'Dictate' })).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.getByRole('button', { name: 'Dictate' })).not.toHaveAttribute('aria-pressed')
   })
 
-  it('starts with the language of the draft, remembers the choice and sends it', async () => {
+  it('starts with the stored language, remembers the choice and sends it', async () => {
     window.localStorage.setItem(DICTATION_NOTICE_KEY, 'seen')
     const fetchImpl = vi.fn(async () => okAnswer('part'))
     const props = makeProps(fetchImpl)
-    const first = render(<DictateButton {...props} language="hi" />)
-    expect(screen.getByRole('radio', { name: 'Hindi (beta)' })).toBeChecked()
+    const first = render(<DictateButton {...props} />)
+    expect(screen.getByRole('radio', { name: 'English' })).toBeChecked()
 
     await act(async () => {
       fireEvent.click(screen.getByRole('radio', { name: 'Mixed' }))
@@ -163,7 +163,7 @@ describe('DictateButton', () => {
     expect(window.localStorage.getItem(DICTATION_LANGUAGE_KEY)).toBe('mix')
     first.unmount()
 
-    render(<DictateButton {...props} language="en" />)
+    render(<DictateButton {...props} />)
     expect(screen.getByRole('radio', { name: 'Mixed' })).toBeChecked()
     await startRecording()
     await emitPiece()
@@ -171,6 +171,161 @@ describe('DictateButton', () => {
     const call = fetchImpl.mock.calls[0] as unknown as [string, RequestInit]
     const body = JSON.parse(String(call[1].body)) as { language: string; audio: string }
     expect(body.language).toBe('mix')
+  })
+
+  it('uses a controlled language and draws no per-button language fieldset', async () => {
+    window.localStorage.setItem(DICTATION_NOTICE_KEY, 'seen')
+    const fetchImpl = vi.fn(async () => okAnswer('part'))
+    render(<DictateButton {...makeProps(fetchImpl)} language="hi" />)
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument()
+    await startRecording()
+    await emitPiece()
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalled())
+    const call = fetchImpl.mock.calls[0] as unknown as [string, RequestInit]
+    const body = JSON.parse(String(call[1].body)) as { language: string }
+    expect(body.language).toBe('hi')
+  })
+
+  it('shares the first-use notice through controlled props', async () => {
+    const onNoticeAccepted = vi.fn()
+    const props = makeProps()
+    const view = render(
+      <DictateButton {...props} noticeAccepted={false} onNoticeAccepted={onNoticeAccepted} />,
+    )
+    await startRecording()
+    expect(screen.getByRole('group', { name: 'Before you start' })).toBeInTheDocument()
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+      await flush()
+    })
+    expect(onNoticeAccepted).toHaveBeenCalledTimes(1)
+    expect(window.localStorage.getItem(DICTATION_NOTICE_KEY)).toBeNull()
+    expect(host.startCalls).toBe(1)
+
+    view.unmount()
+    render(<DictateButton {...makeProps()} noticeAccepted />)
+    await startRecording()
+    expect(screen.queryByRole('group', { name: 'Before you start' })).not.toBeInTheDocument()
+    expect(host.startCalls).toBe(2)
+  })
+
+  it('names the box in the button and the preview heading', async () => {
+    window.localStorage.setItem(DICTATION_NOTICE_KEY, 'seen')
+    window.localStorage.setItem(DICTATION_LANGUAGE_KEY, 'en')
+    render(<DictateButton {...makeProps()} language="en" label="Fact 3" />)
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Dictate: Fact 3' }))
+      await flush()
+    })
+    await emitPiece()
+    expect(screen.getByRole('button', { name: 'Stop: Fact 3' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Preview for Fact 3' })).toBeInTheDocument()
+  })
+
+  it('asks canStart before the microphone and after Continue, and does nothing when false', async () => {
+    const canStart = vi.fn(() => false)
+    const props = makeProps()
+    const view = render(<DictateButton {...props} canStart={canStart} />)
+    await startRecording()
+    expect(screen.getByRole('group', { name: 'Before you start' })).toBeInTheDocument()
+    expect(host.startCalls).toBe(0)
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+      await flush()
+    })
+    expect(canStart).toHaveBeenCalledTimes(1)
+    expect(host.startCalls).toBe(0)
+    expect(screen.getByRole('group', { name: 'Before you start' })).toBeInTheDocument()
+    view.unmount()
+
+    canStart.mockImplementation(() => true)
+    window.localStorage.setItem(DICTATION_NOTICE_KEY, 'seen')
+    render(<DictateButton {...props} canStart={canStart} />)
+    await startRecording()
+    expect(canStart).toHaveBeenCalledTimes(2)
+    expect(host.startCalls).toBe(1)
+  })
+
+  it('tells the caller while a recording holds the microphone and while text waits', async () => {
+    window.localStorage.setItem(DICTATION_NOTICE_KEY, 'seen')
+    const onRecordingChange = vi.fn()
+    const onPendingChange = vi.fn()
+    render(<DictateButton {...makeProps()} onRecordingChange={onRecordingChange} onPendingChange={onPendingChange} />)
+    await startRecording()
+    expect(onRecordingChange).toHaveBeenLastCalledWith(true)
+    expect(onPendingChange).not.toHaveBeenCalledWith(true)
+
+    await emitPiece()
+    expect(onPendingChange).toHaveBeenLastCalledWith(true)
+    await stopRecording()
+    expect(onRecordingChange).toHaveBeenLastCalledWith(false)
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+      await flush()
+    })
+    expect(onPendingChange).toHaveBeenLastCalledWith(false)
+  })
+
+  it('treats text typed into the preview before any transcription as pending and keeps it', async () => {
+    window.localStorage.setItem(DICTATION_NOTICE_KEY, 'seen')
+    const onPendingChange = vi.fn()
+    render(<DictateButton {...makeProps()} onPendingChange={onPendingChange} />)
+    await startRecording()
+    fireEvent.change(screen.getByLabelText('Text to check'), { target: { value: 'typed note' } })
+    await stopRecording()
+    expect(screen.getByLabelText('Text to check')).toHaveValue('typed note')
+    expect(onPendingChange).toHaveBeenLastCalledWith(true)
+  })
+
+  it('uses a shared balance and reports every relay answer', async () => {
+    window.localStorage.setItem(DICTATION_NOTICE_KEY, 'seen')
+    const fetchImpl = vi.fn(async () => okAnswer('first part', 75))
+    const onSecondsLeft = vi.fn()
+    render(<DictateButton {...makeProps(fetchImpl)} secondsLeft={125} onSecondsLeft={onSecondsLeft} />)
+    expect(screen.getByRole('status')).toBeInTheDocument()
+    await startRecording()
+    expect(screen.getByText('3 minutes left today')).toBeInTheDocument()
+    await emitPiece()
+    expect(onSecondsLeft).toHaveBeenCalledWith(75)
+  })
+
+  it('stops recording at once when a relay answer says no time is left', async () => {
+    window.localStorage.setItem(DICTATION_NOTICE_KEY, 'seen')
+    const fetchImpl = vi.fn(async () => okAnswer('first part', 0))
+    render(<DictateButton {...makeProps(fetchImpl)} />)
+    await startRecording()
+    await emitPiece()
+    expect(host.stopCalls).toBe(1)
+    expect(screen.getByRole('alert')).toHaveTextContent('Your time for dictation today is used up. Come back tomorrow.')
+  })
+
+  it('stops recording at once on a new stopSignal and keeps the preview', async () => {
+    window.localStorage.setItem(DICTATION_NOTICE_KEY, 'seen')
+    const props = makeProps()
+    const view = render(<DictateButton {...props} stopSignal={0} />)
+    await startRecording()
+    await emitPiece()
+    await screen.findByDisplayValue('first part')
+    await act(async () => {
+      view.rerender(<DictateButton {...props} stopSignal={1} />)
+      await flush()
+    })
+    expect(host.stopCalls).toBe(1)
+    expect(screen.getByLabelText('Text to check')).toHaveValue('first part')
+  })
+
+  it('announces text ready and stopped in the status line without reading the dictated text', async () => {
+    window.localStorage.setItem(DICTATION_NOTICE_KEY, 'seen')
+    render(<DictateButton {...makeProps()} />)
+    await startRecording()
+    expect(screen.getByRole('status')).toHaveTextContent('Recording')
+    await emitPiece()
+    const status = screen.getByRole('status')
+    expect(status).toHaveTextContent('Text ready to check')
+    expect(status).not.toHaveTextContent('first part')
+    await stopRecording()
+    expect(screen.getByRole('status')).toHaveTextContent('Recording stopped')
   })
 
   it('shows the text as it comes, lets it be edited, and inserts nothing by itself', async () => {
@@ -216,7 +371,7 @@ describe('DictateButton', () => {
     expect(screen.getByRole('radio', { name: 'Mixed' })).toBeEnabled()
   })
 
-  it('shows Stop and says it is waiting while the microphone is asked for, and can cancel', async () => {
+  it('shows Stop and says it is waiting while the microphone is asked for, and cancels at once', async () => {
     window.localStorage.setItem(DICTATION_NOTICE_KEY, 'seen')
     let resolveStart: () => void = () => undefined
     host.startImpl = () => new Promise<void>((resolve) => {
@@ -229,7 +384,6 @@ describe('DictateButton', () => {
     })
     const stop = screen.getByRole('button', { name: 'Stop' })
     expect(stop).toBeEnabled()
-    expect(stop).toHaveAttribute('aria-pressed', 'false')
     expect(screen.getByRole('status')).toHaveTextContent('Waiting for the microphone')
     expect(screen.getByRole('radio', { name: 'Mixed' })).toBeDisabled()
 
@@ -237,12 +391,14 @@ describe('DictateButton', () => {
       fireEvent.click(stop)
       await flush()
     })
+    // The pending request is cancelled at once, without waiting for the permission prompt to answer.
+    expect(host.stopCalls).toBe(1)
+    expect(screen.getByRole('button', { name: 'Dictate' })).toBeEnabled()
     await act(async () => {
       resolveStart()
       await flush()
     })
     expect(host.stopCalls).toBe(1)
-    expect(screen.getByRole('button', { name: 'Dictate' })).toHaveAttribute('aria-pressed', 'false')
   })
 
   it('says it is waiting for the microphone in Hindi', async () => {
@@ -273,12 +429,11 @@ describe('DictateButton', () => {
     expect(host.stopCalls).toBe(1)
   })
 
-  it('puts a retried middle part in its place and keeps the edits around it', async () => {
+  it('marks a failed middle part where it belongs and puts the retry into its marker', async () => {
     window.localStorage.setItem(DICTATION_NOTICE_KEY, 'seen')
     const fetchImpl = vi
       .fn()
       .mockResolvedValueOnce(okAnswer('good part', 290))
-      .mockResolvedValueOnce(refusal(500, 'internal'))
       .mockResolvedValueOnce(refusal(500, 'internal'))
       .mockResolvedValueOnce(okAnswer('last part', 280))
       .mockResolvedValueOnce(okAnswer('middle part', 275))
@@ -289,18 +444,27 @@ describe('DictateButton', () => {
     await screen.findByDisplayValue('good part')
     await emitPiece()
     expect(await screen.findByText('One part could not be transcribed')).toBeInTheDocument()
+    expect(screen.getByLabelText('Text to check')).toHaveValue('good part [not transcribed]')
     await emitPiece()
-    await screen.findByDisplayValue('good part last part')
+    await screen.findByDisplayValue('good part [not transcribed] last part')
     await stopRecording()
 
-    fireEvent.change(screen.getByLabelText('Text to check'), { target: { value: 'good part CHECKED last part' } })
+    fireEvent.change(screen.getByLabelText('Text to check'), {
+      target: { value: 'good part CHECKED [not transcribed] last part' },
+    })
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
       await flush()
     })
     await waitFor(() =>
-      expect(screen.getByLabelText('Text to check')).toHaveValue('good part middle part CHECKED last part'),
+      expect(screen.getByLabelText('Text to check')).toHaveValue('good part CHECKED middle part last part'),
     )
+    // A manual retry sends the same piece id as the failed first send.
+    const ids = fetchImpl.mock.calls.map((call) => {
+      const init = call[1] as RequestInit
+      return (JSON.parse(String(init.body)) as { pieceId: string }).pieceId
+    })
+    expect(ids[1]).toBe(ids[3])
     expect(props.onInsert).not.toHaveBeenCalled()
   })
 
@@ -310,7 +474,6 @@ describe('DictateButton', () => {
       .fn()
       .mockResolvedValueOnce(okAnswer('good part', 290))
       .mockResolvedValueOnce(refusal(500, 'internal'))
-      .mockResolvedValueOnce(refusal(500, 'internal'))
       .mockResolvedValueOnce(okAnswer('last part', 280))
       .mockResolvedValueOnce(okAnswer('middle part', 275))
     const props = makeProps(fetchImpl)
@@ -321,10 +484,12 @@ describe('DictateButton', () => {
     await emitPiece()
     expect(await screen.findByText('One part could not be transcribed')).toBeInTheDocument()
     await emitPiece()
-    await screen.findByDisplayValue('good part last part')
+    await screen.findByDisplayValue('good part [not transcribed] last part')
     await stopRecording()
 
-    fireEvent.change(screen.getByLabelText('Text to check'), { target: { value: 'NOTE good part last part' } })
+    fireEvent.change(screen.getByLabelText('Text to check'), {
+      target: { value: 'NOTE good part [not transcribed] last part' },
+    })
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
       await flush()
@@ -332,6 +497,27 @@ describe('DictateButton', () => {
     await waitFor(() =>
       expect(screen.getByLabelText('Text to check')).toHaveValue('NOTE good part middle part last part'),
     )
+  })
+
+  it('tracks two failed pieces separately and leaves out only the one asked', async () => {
+    window.localStorage.setItem(DICTATION_NOTICE_KEY, 'seen')
+    const fetchImpl = vi.fn(async () => refusal(500, 'internal'))
+    const props = makeProps(fetchImpl)
+    render(<DictateButton {...props} />)
+    await startRecording()
+    await emitPiece()
+    expect(await screen.findAllByText('One part could not be transcribed')).toHaveLength(1)
+    await emitPiece()
+    await waitFor(() => expect(screen.getAllByText('One part could not be transcribed')).toHaveLength(2))
+    await stopRecording()
+    expect(screen.getByLabelText('Text to check')).toHaveValue('[not transcribed] [not transcribed]')
+
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole('button', { name: 'Leave it out' })[0] as HTMLElement)
+      await flush()
+    })
+    expect(screen.getAllByText('One part could not be transcribed')).toHaveLength(1)
+    expect(screen.getByLabelText('Text to check')).toHaveValue('[not transcribed]')
   })
 
   it('stops the recording when dictation is turned off under the mounted button and keeps the text to check', async () => {
@@ -377,6 +563,27 @@ describe('DictateButton', () => {
       await flush()
     })
     expect(props.onInsert).toHaveBeenCalledWith('first part typed by the advocate')
+  })
+
+  it('keeps the edited preview and continues after it when a new recording starts', async () => {
+    window.localStorage.setItem(DICTATION_NOTICE_KEY, 'seen')
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(okAnswer('first part', 290))
+      .mockResolvedValueOnce(okAnswer('second part', 280))
+    const props = makeProps(fetchImpl)
+    render(<DictateButton {...props} />)
+    await startRecording()
+    await emitPiece()
+    await screen.findByDisplayValue('first part')
+    await stopRecording()
+    fireEvent.change(screen.getByLabelText('Text to check'), { target: { value: 'first part edited' } })
+
+    await startRecording()
+    await emitPiece()
+    await waitFor(() =>
+      expect(screen.getByLabelText('Text to check')).toHaveValue('first part edited second part'),
+    )
   })
 
   it('wipes the kept text only when the account changes or the advocate signs out', async () => {
@@ -427,40 +634,6 @@ describe('DictateButton', () => {
       await flush()
     })
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Stop' }))
-  })
-
-  it('puts a retried part in the nearest place when the words around it occur more than once', async () => {
-    window.localStorage.setItem(DICTATION_NOTICE_KEY, 'seen')
-    const fetchImpl = vi
-      .fn()
-      .mockResolvedValueOnce(okAnswer('good part', 290))
-      .mockResolvedValueOnce(refusal(500, 'internal'))
-      .mockResolvedValueOnce(refusal(500, 'internal'))
-      .mockResolvedValueOnce(okAnswer('last part', 280))
-      .mockResolvedValueOnce(okAnswer('middle part', 275))
-    const props = makeProps(fetchImpl)
-    render(<DictateButton {...props} />)
-    await startRecording()
-    await emitPiece()
-    await screen.findByDisplayValue('good part')
-    await emitPiece()
-    expect(await screen.findByText('One part could not be transcribed')).toBeInTheDocument()
-    await emitPiece()
-    await screen.findByDisplayValue('good part last part')
-    await stopRecording()
-
-    fireEvent.change(screen.getByLabelText('Text to check'), {
-      target: { value: 'first good part middle section; good part last part' },
-    })
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
-      await flush()
-    })
-    await waitFor(() =>
-      expect(screen.getByLabelText('Text to check')).toHaveValue(
-        'first good part middle section; good part middle part last part',
-      ),
-    )
   })
 
   it('puts the notice in a labelled group, moves focus to its heading and back to Dictate on Cancel', async () => {
@@ -556,6 +729,40 @@ describe('DictateButton', () => {
     })
     expect(screen.queryByText('One part could not be transcribed')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('Text to check')).not.toBeInTheDocument()
+  })
+
+  it('says a piece longer than what is left is not a spent day, in both languages', async () => {
+    window.localStorage.setItem(DICTATION_NOTICE_KEY, 'seen')
+    const fetchImpl = vi.fn(async () => refusal(429, 'dictation_too_long', { secondsLeft: 12 }))
+    const props = makeProps(fetchImpl)
+    const view = render(<DictateButton {...props} />)
+    await startRecording()
+    await emitPiece()
+    expect(await screen.findByRole('alert')).toHaveTextContent('That part was longer than the time left today.')
+    expect(screen.queryByText('Your time for dictation today is used up. Come back tomorrow.')).not.toBeInTheDocument()
+    view.unmount()
+
+    render(
+      <UiLangProvider value="hi">
+        <DictateButton {...makeProps(fetchImpl)} />
+      </UiLangProvider>,
+    )
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'बोलकर लिखें' }))
+      await flush()
+    })
+    await emitPiece()
+    expect(await screen.findByRole('alert')).toHaveTextContent('वह हिस्सा आज बचे समय से लंबा था।')
+  })
+
+  it('says the account is not allowed when the relay refuses with 403', async () => {
+    window.localStorage.setItem(DICTATION_NOTICE_KEY, 'seen')
+    const fetchImpl = vi.fn(async () => refusal(403, 'not_allowed'))
+    render(<DictateButton {...makeProps(fetchImpl)} />)
+    await startRecording()
+    await emitPiece()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Dictation is not allowed for this account.')
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
   })
 
   it('uses plain words for a refused microphone, no microphone, time used up and no connection', async () => {
