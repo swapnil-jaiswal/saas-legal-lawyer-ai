@@ -34,6 +34,7 @@ function setup() {
     releaseDictation,
     settleDictation,
     dictationLeft: vi.fn(async () => 50),
+    markDictationRefund: vi.fn(async () => undefined),
   }
   const callSpeech = vi.fn(async (_ai: unknown, _request: SpeechRequest): Promise<SpeechOutcome> => ({ ok: true, text: 'ok' }))
   const authorize = vi.fn(async (): Promise<AuthorizeResult> => ({

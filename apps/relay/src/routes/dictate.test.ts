@@ -68,8 +68,11 @@ function setup(o: {
   const dictationLeft = vi.fn(async (
     _account: string, _day: string, _limits: DictationLimits,
   ): Promise<number> => 50)
+  const markDictationRefund = vi.fn(async (
+    _account: string, _day: string, _claimId: string, _pieceId?: string,
+  ): Promise<void> => undefined)
   const dictationLedger: DictationLedgerWithSettle = {
-    claimDictation, dispatchDictation, releaseDictation, settleDictation, dictationLeft,
+    claimDictation, dispatchDictation, releaseDictation, settleDictation, dictationLeft, markDictationRefund,
   }
   const callSpeech = vi.fn(async (
     _ai: unknown, _request: SpeechRequest,
@@ -90,7 +93,7 @@ function setup(o: {
     ai, config: CONFIG, limits: LIMITS, dictationLedger, callSpeech, promptFor,
     ...o.deps,
   }
-  return { deps, ai, authorize, claimDictation, dispatchDictation, releaseDictation, settleDictation, callSpeech, promptFor }
+  return { deps, ai, authorize, claimDictation, dispatchDictation, releaseDictation, settleDictation, markDictationRefund, callSpeech, promptFor }
 }
 
 const bodyOf = (patch: Record<string, unknown> = {}): string =>
@@ -454,14 +457,60 @@ describe('handleDictate: claim, call and answer', () => {
     expect(s.settleDictation).toHaveBeenCalledWith(ACCOUNT, DAY, 'claim-1', undefined, null)
   })
 
-  it('a used-up free allocation gives the claim back and answers 429 dictation_paused', async () => {
+  it('a used-up free allocation gives the claim back and answers 503 dictation_service_busy, retryable, with the true seconds left', async () => {
     const s = setup({ speech: { ok: false, reason: 'allocation_used_up' } })
     const r = await run(s)
-    expect(r.status).toBe(429)
-    expect(r.json.error?.code).toBe('dictation_paused')
-    expect(r.json.error?.message).toBe("Today's dictation time is used up. It starts again tomorrow.")
+    expect(r.status).toBe(503)
+    expect(r.json).toEqual({
+      error: {
+        code: 'dictation_service_busy',
+        message: 'The speech service is busy. Try again in a little while.',
+        retryable: true,
+      },
+      secondsLeftToday: 79,
+    })
+    expect(r.json.error?.code).not.toBe('dictation_paused')
+    expect(r.json.error?.message).not.toContain("Today's dictation time")
     expect(s.releaseDictation).toHaveBeenCalledWith(ACCOUNT, DAY, 'claim-1', undefined)
     expect(s.settleDictation).not.toHaveBeenCalled()
+    expect(s.markDictationRefund).not.toHaveBeenCalled()
+  })
+
+  it('a used-up free allocation with a piece id gives it back and still reports the seconds as they are after the refund', async () => {
+    const s = setup({ speech: { ok: false, reason: 'allocation_used_up' } })
+    const r = await run(s, bodyOf({ pieceId: 'piece_Busy-1' }))
+    expect(r.status).toBe(503)
+    expect(r.json.error?.code).toBe('dictation_service_busy')
+    expect(r.json.secondsLeftToday).toBe(79)
+    expect(s.releaseDictation).toHaveBeenCalledWith(ACCOUNT, DAY, 'claim-1', 'piece_Busy-1')
+  })
+
+  it('records a refund_pending marker when both give-back tries fail and reports the seconds as given back', async () => {
+    const s = setup({ speech: { ok: false, reason: 'allocation_used_up' } })
+    s.releaseDictation.mockRejectedValue(new Error('down'))
+    const r = await run(s, bodyOf({ pieceId: 'piece_Busy-2' }))
+    expect(r.status).toBe(503)
+    expect(r.json.error).toEqual({
+      code: 'dictation_service_busy',
+      message: 'The speech service is busy. Try again in a little while.',
+      retryable: true,
+    })
+    expect(r.json.secondsLeftToday).toBe(79)
+    expect(s.releaseDictation).toHaveBeenCalledTimes(2)
+    expect(s.markDictationRefund).toHaveBeenCalledTimes(1)
+    expect(s.markDictationRefund).toHaveBeenCalledWith(ACCOUNT, DAY, 'claim-1', 'piece_Busy-2')
+    expect(s.settleDictation).not.toHaveBeenCalled()
+  })
+
+  it('reports only the seconds still charged and keeps the busy answer when the marker cannot be recorded either', async () => {
+    const s = setup({ speech: { ok: false, reason: 'allocation_used_up' } })
+    s.releaseDictation.mockRejectedValue(new Error('down'))
+    s.markDictationRefund.mockRejectedValueOnce(new Error('still down'))
+    const r = await run(s)
+    expect(r.status).toBe(503)
+    expect(r.json.error?.code).toBe('dictation_service_busy')
+    expect((r.json.error as unknown as Record<string, unknown>).retryable).toBe(true)
+    expect(r.json.secondsLeftToday).toBe(77)
   })
 
   it('a call that was never made gives the claim back and answers 502', async () => {
@@ -494,7 +543,7 @@ describe('handleDictate: claim, call and answer', () => {
 
   it.each([
     ['not_started', { ok: false, reason: 'not_started' } as SpeechOutcome, 502, 'upstream_error'],
-    ['allocation_used_up', { ok: false, reason: 'allocation_used_up' } as SpeechOutcome, 429, 'dictation_paused'],
+    ['allocation_used_up', { ok: false, reason: 'allocation_used_up' } as SpeechOutcome, 503, 'dictation_service_busy'],
   ])('retries a failed release once after %s in the same waitUntil work', async (_reason, speech, status, code) => {
     const s = setup({ speech })
     s.releaseDictation.mockRejectedValueOnce(new Error('down'))
@@ -505,15 +554,18 @@ describe('handleDictate: claim, call and answer', () => {
     expect(s.releaseDictation).toHaveBeenNthCalledWith(1, ACCOUNT, DAY, 'claim-1', undefined)
     expect(s.releaseDictation).toHaveBeenNthCalledWith(2, ACCOUNT, DAY, 'claim-1', undefined)
     expect(s.settleDictation).not.toHaveBeenCalled()
+    expect(s.markDictationRefund).not.toHaveBeenCalled()
   })
 
-  it('retries the release only once and still answers the failure when both releases reject', async () => {
+  it('retries the release only once, records a refund_pending marker and still answers the failure when both releases reject', async () => {
     const s = setup({ speech: { ok: false, reason: 'not_started' } })
     s.releaseDictation.mockRejectedValue(new Error('down'))
     const r = await run(s)
     expect(r.status).toBe(502)
     expect(r.json.error?.code).toBe('upstream_error')
     expect(s.releaseDictation).toHaveBeenCalledTimes(2)
+    expect(s.markDictationRefund).toHaveBeenCalledTimes(1)
+    expect(s.markDictationRefund).toHaveBeenCalledWith(ACCOUNT, DAY, 'claim-1', undefined)
     expect(s.settleDictation).not.toHaveBeenCalled()
   })
 

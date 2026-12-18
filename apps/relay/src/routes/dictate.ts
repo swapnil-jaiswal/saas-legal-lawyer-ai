@@ -1,8 +1,10 @@
 // POST /v1/dictate. Order: method, configuration, Content-Length and body size, exact shape and stated size,
 // sign-in and approval, sound bytes measured, claim, model call, settle, answer { text, secondsLeftToday }. Once the speech call has
 // started, a failure or a timeout keeps the claim; it is given back only when the call was never made or the speech
-// service refused before working (a used-up free allocation is dictation_paused and is given back too). No sound,
-// text or provider answer is logged or echoed.
+// service refused before working (a used-up free allocation is given back too and answered dictation_service_busy,
+// 503 retryable with the real seconds left today, never the advocate's own dictation_paused). When a give-back
+// fails twice a refund_pending marker is recorded so the next operation for the account and day completes it. No
+// sound, text or provider answer is logged or echoed.
 import { ERROR_STATUS } from '@arzi/core/api'
 import type { ErrorCode } from '@arzi/core/api'
 import { DICTATION_LANGUAGES, DICTATION_MAX_MS, DICTATION_MIN_MS, isDictationWords } from '@arzi/core/apiDictation'
@@ -18,6 +20,7 @@ const MESSAGES = {
   payloadTooLarge: 'The request is too large.',
   notConfigured: 'This feature is not configured.',
   paused: "Today's dictation time is used up. It starts again tomorrow.",
+  serviceBusy: 'The speech service is busy. Try again in a little while.',
   tooLong: 'This piece is longer than the dictation time left today.',
   pieceCharged: 'This piece was already charged. Its text was not kept, so dictate it again as a new piece.',
   upstreamUnavailable: 'A service the relay needs could not be reached.',
@@ -261,7 +264,9 @@ export const handleDictate: HandleDictate = async (req, env, deps) => {
 
   // The dispatch mark, the speech call and its mandatory settle or release are one promise: it is passed to
   // waitUntil so a client disconnect cannot cancel the settlement, and awaited before the answer goes out.
-  const work = (async (): Promise<{ kind: 'done'; outcome: SpeechOutcome } | { kind: 'dispatch_failed' }> => {
+  const work = (async (): Promise<
+    { kind: 'done'; outcome: SpeechOutcome; secondsLeftNow: number } | { kind: 'dispatch_failed' }
+  > => {
     let dispatched: boolean
     try {
       dispatched = await ledger.dispatchDictation(auth.account, day, claimId, pieceId)
@@ -284,21 +289,40 @@ export const handleDictate: HandleDictate = async (req, env, deps) => {
       outcome = { ok: false, reason: 'failed' }
     }
     const giveBack = !outcome.ok && (outcome.reason === 'allocation_used_up' || outcome.reason === 'not_started')
-    try {
-      if (giveBack) {
+    let secondsLeftNow = claim.secondsLeft
+    if (giveBack) {
+      // The seconds are only truly back once the release (or a recorded refund_pending marker) has landed.
+      let givenBack = false
+      try {
+        await ledger.releaseDictation(auth.account, day, claimId, pieceId)
+        givenBack = true
+      } catch {
         try {
           await ledger.releaseDictation(auth.account, day, claimId, pieceId)
+          givenBack = true
         } catch {
-          // The claim is already marked dispatched, so the sweep will not return it: retry the release once here.
-          await ledger.releaseDictation(auth.account, day, claimId, pieceId)
+          // The claim is already marked dispatched, so the sweep will not return it. Record a refund_pending
+          // marker so the next operation for this account and day completes the refund.
+          const mark = (ledger as Partial<DictationLedgerWithSettle>).markDictationRefund
+          if (typeof mark === 'function') {
+            try {
+              await mark.call(ledger, auth.account, day, claimId, pieceId)
+              givenBack = true
+            } catch {
+              // Nothing more can be done now: the claim stays charged and the answer reports the balance as is.
+            }
+          }
         }
-      } else {
-        await ledger.settleDictation(auth.account, day, claimId, pieceId, outcome.ok ? outcome.text.length : null)
       }
-    } catch {
-      // The claim was marked dispatched before the call, so the sweep never refunds it even if this fails.
+      if (givenBack) secondsLeftNow = claim.secondsLeft + seconds
+    } else {
+      try {
+        await ledger.settleDictation(auth.account, day, claimId, pieceId, outcome.ok ? outcome.text.length : null)
+      } catch {
+        // The claim was marked dispatched before the call, so the sweep never refunds it even if this fails.
+      }
     }
-    return { kind: 'done', outcome }
+    return { kind: 'done', outcome, secondsLeftNow }
   })()
   deps.waitUntil(work)
   const done = await work
@@ -310,9 +334,15 @@ export const handleDictate: HandleDictate = async (req, env, deps) => {
   const outcome = done.outcome
 
   if (!outcome.ok) {
-    return outcome.reason === 'allocation_used_up'
-      ? fail(deps, 'dictation_paused', MESSAGES.paused)
-      : fail(deps, 'upstream_error', MESSAGES.upstreamError)
+    // The speech provider's own allocation is used up, not the advocate's day: a distinct, retryable answer with
+    // the balance that is really left today (the failed piece's seconds are given back).
+    if (outcome.reason === 'allocation_used_up') {
+      return deps.respond(ERROR_STATUS.dictation_service_busy, {
+        error: { code: 'dictation_service_busy', message: MESSAGES.serviceBusy, retryable: true },
+        secondsLeftToday: done.secondsLeftNow,
+      })
+    }
+    return fail(deps, 'upstream_error', MESSAGES.upstreamError)
   }
 
   const answer: DictationAnswer = { text: outcome.text, secondsLeftToday: claim.secondsLeft }
