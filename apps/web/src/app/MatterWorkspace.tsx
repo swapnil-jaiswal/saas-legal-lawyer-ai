@@ -41,6 +41,7 @@ import { catalogueOf } from '@arzi/core/doctypeRegistry';
 import { definitionFor } from '@arzi/core/buildDocument';
 import type { DocTypeDefinition } from '@arzi/core/doctype';
 import { dateFieldsView } from '@arzi/core/dateFields';
+import { indiaDay } from '@arzi/core/indiaTime';
 import { withDateFacts } from '@arzi/core/dateFacts';
 import { translate } from '@arzi/core/i18n';
 import { citesForScreen } from '@arzi/core/screenCites';
@@ -395,13 +396,9 @@ function DocTypeExport({ t, definition, exporter, selfChecked }: { t: T; definit
   );
 }
 
-// The day the advocate's own clock shows at this instant, as the tracker reads it: just after midnight in India the
-// UTC day is still the day before, and a date typed for today must not read as a later one.
-const localDay = (at: IsoDateTime): IsoDate => {
-  const day = new Date(at);
-  const pad = (value: number): string => String(value).padStart(2, '0');
-  return `${String(day.getFullYear())}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`;
-};
+// The Indian day of this instant, as the tracker reads it: just after midnight in India the UTC day is still the day
+// before, and a date typed for today must not read as a later one. The machine's own time zone never moves it.
+export const localDay = (at: IsoDateTime): IsoDate => indiaDay(new Date(at));
 
 export function MatterWorkspace(p: MatterWorkspaceProps) {
   // The app's language arrives as a prop, so a change of it while this draft is open reaches every screen at once; the
