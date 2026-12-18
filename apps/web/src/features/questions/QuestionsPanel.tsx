@@ -93,10 +93,13 @@ const disclosureButtonStyle: CSSProperties = {
 // only state the panel keeps; the workspace decides what an answer or a dismissal does.
 const OpenQuestion = ({
   group,
+  number,
   onAnswer,
   onDismiss,
 }: {
   group: QuestionGroup;
+  /** The question's place in the open list, for the Dictate button's name. */
+  number: number;
   onAnswer(id: string, answer: string): void;
   onDismiss(id: string): void;
 }) => {
@@ -123,8 +126,14 @@ const OpenQuestion = ({
         value={answer}
         onChange={(event) => setAnswer(event.target.value)}
       />
-      <BoxDictation boxRef={answerRef} value={answer} onChange={setAnswer} />
       <div style={rowStyle}>
+        <BoxDictation
+          boxRef={answerRef}
+          value={answer}
+          onChange={setAnswer}
+          placement="bar"
+          label={`${t('interview.answer')} ${number}`}
+        />
         <button
           type="button"
           style={primaryButtonStyle}
@@ -195,8 +204,8 @@ export const QuestionsPanel = ({ questions, contradictions, limit, onAnswer, onD
         className={open.length === 0 ? undefined : 'card'}
         style={{ ...listStyle, padding: 16 }}
       >
-        {groupQuestions(open).map((group) => (
-          <OpenQuestion key={group.question.id} group={group} onAnswer={onAnswer} onDismiss={onDismiss} />
+        {groupQuestions(open).map((group, index) => (
+          <OpenQuestion key={group.question.id} group={group} number={index + 1} onAnswer={onAnswer} onDismiss={onDismiss} />
         ))}
       </ul>
 
