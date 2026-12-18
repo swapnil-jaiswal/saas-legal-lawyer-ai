@@ -25,9 +25,9 @@ describe('CaseDiaryPanel in Hindi', () => {
     await openHindi();
     const list = screen.getByRole('list', { name: 'केस डायरी की प्रविष्टियाँ' });
     expect(within(list).getAllByRole('listitem')).toHaveLength(2);
-    // The words the test itself put on the screen, the dates and the two fixed signs may stay as they are. The two signs
-    // are the product names the panel's own Hindi line keeps in Latin letters: Drive and Word.
-    expect(englishLeft(document.body, [NOTE, '2026-04-02', '2026-05-20', '2026-03-01', 'Drive', 'Word']))
+    // The words the test itself put on the screen, the dates and the fixed signs may stay as they are. The fixed
+    // signs are the product names the panel's Hindi lines keep in Latin letters: Drive, Word, Arzi and Cloudflare.
+    expect(englishLeft(document.body, [NOTE, '2026-04-02', '2026-05-20', '2026-03-01', 'Drive', 'Word', 'Arzi', 'Cloudflare']))
       .toEqual([]);
     cleanup();
   });
