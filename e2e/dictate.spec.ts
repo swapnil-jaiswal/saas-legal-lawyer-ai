@@ -31,6 +31,7 @@ const EXPECTED_CARET = CARET_AT + 1 + EDITED.length;
 const NOTICE_TITLE = 'Before you start';
 const NOTICE_TEXT = 'Your speech is sent in short parts through Arzi\'s server to Cloudflare\'s speech service to be '
   + 'turned into text. Arzi does not store the sound. Names you speak are not masked in the sound. '
+  + 'Personal words you save for dictation are kept in this browser for this account and sent with each dictated piece to help the speech service in English and Hindi. '
   + 'Arzi\'s server counts the seconds used each day. Cloudflare handles the sound under its own terms for that '
   + 'service. Please check the text.';
 const PAUSED_WORDS = 'Your time for dictation today is used up. Come back tomorrow.';
