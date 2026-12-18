@@ -99,7 +99,9 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
   const forcedPausedRef = useRef(false);
   const startPromiseRef = useRef<Promise<void> | null>(null);
   const finishingRef = useRef<Promise<void> | null>(null);
-  const finishRecordingRef = useRef<() => Promise<void>>(async () => undefined);
+  /** Generation of a recorder already stopped by Stop whose final piece has not arrived yet. */
+  const pendingTailRef = useRef<number | null>(null);
+  const finishRecordingRef = useRef<(awaitTail?: boolean) => Promise<void>>(async () => undefined);
   const aliveRef = useRef(true);
   const closingRef = useRef(false);
   const timersRef = useRef(deps.timers);
@@ -231,9 +233,11 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
         updateSeconds(result.secondsLeftToday, true);
         publishSegments();
         if (result.secondsLeftToday <= 0 && (phaseRef.current === 'recording' || phaseRef.current === 'asking')) {
-          // The day is used up: stop at once, keeping the text received.
+          // The day is used up: stop at once. Pieces still on their way are kept as failed parts with their sound
+          // (time used up), never silently discarded, so each can be left out on its own.
           forcedPausedRef.current = true;
-          stopQueuedSends(segment);
+          stopQueuedSends(segment, 'paused');
+          publishSegments();
           void finishRecordingRef.current();
         }
         return;
@@ -270,21 +274,27 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
 
   const enqueuePiece = useCallback(
     (piece: AudioPiece, generation: number): void => {
+      if (pendingTailRef.current === generation) pendingTailRef.current = null;
       if (generationRef.current !== generation) {
         const stopped = stoppedAsFailedRef.current;
-        if (stopped !== null && stopped.generation === generation && (aliveRef.current || closingRef.current)) {
-          // The final piece of a recording stopped by a queue-stopping refusal: kept as a failed part.
-          segmentsRef.current.push({
-            id: nextIdRef.current,
-            piece,
-            state: 'failed',
-            text: '',
-            removed: false,
-            handedOn: false,
-            error: stopped.kind,
-          });
-          nextIdRef.current += 1;
-          publishSegments();
+        if (stopped !== null && stopped.generation === generation) {
+          // One final piece per stopped recording: take the refusal marker once, so the same piece is never
+          // recorded as failed twice, and a later start cannot lose it either.
+          stoppedAsFailedRef.current = null;
+          if (aliveRef.current || closingRef.current) {
+            // The final piece of a recording stopped by a queue-stopping refusal: kept as a failed part.
+            segmentsRef.current.push({
+              id: nextIdRef.current,
+              piece,
+              state: 'failed',
+              text: '',
+              removed: false,
+              handedOn: false,
+              error: stopped.kind,
+            });
+            nextIdRef.current += 1;
+            publishSegments();
+          }
         }
         return;
       }
@@ -307,7 +317,7 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
     [publishSegments, sendSegment],
   );
 
-  const finishRecording = useCallback(async (): Promise<void> => {
+  const finishRecording = useCallback(async (awaitTail = true): Promise<void> => {
     if (finishingRef.current !== null) return finishingRef.current;
     const task = (async () => {
       clearTimer();
@@ -315,10 +325,14 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
       const recorder = recorderRef.current;
       recorderRef.current = null;
       if (recorder !== null) {
+        const tailGeneration = generationRef.current;
+        // Remember that this recorder still owes its final piece, so an unmount before it arrives waits for it.
+        if (awaitTail) pendingTailRef.current = tailGeneration;
         try {
           await recorder.stop();
         } catch {
           // The recorder cleans up its own media; a failure here does not hide the text already sent.
+          if (pendingTailRef.current === tailGeneration) pendingTailRef.current = null;
         }
       }
       await chainRef.current.catch(() => undefined);
@@ -336,7 +350,10 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
   const handleAutoStop = useCallback(
     (reason: RecorderStopReason): void => {
       if (reason === 'time_up') forcedPausedRef.current = true;
-      if (aliveRef.current) void finishRecording();
+      if (aliveRef.current) {
+        // The recorder hands over every piece before onStop, so no final piece is still on its way.
+        void finishRecording(false);
+      }
     },
     [finishRecording],
   );
@@ -349,7 +366,7 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
     }
     const generation = generationRef.current + 1;
     generationRef.current = generation;
-    stoppedAsFailedRef.current = null;
+    // A stopped recording's last piece may still arrive after this new start: keep its refusal marker until then.
     forcedPausedRef.current = false;
     // Whatever was already received stays: a new recording continues after it.
     if (errorKindIsGone(segmentsRef.current)) setError(null);
@@ -485,6 +502,7 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
   const halt = useCallback((): void => {
     clearTimer();
     stoppedAsFailedRef.current = null;
+    pendingTailRef.current = null;
     generationRef.current += 1;
     const recorder = recorderRef.current;
     recorderRef.current = null;
@@ -506,6 +524,7 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
 
   const discard = useCallback((): void => {
     stoppedAsFailedRef.current = null;
+    pendingTailRef.current = null;
     generationRef.current += 1;
     clearTimer();
     const recorder = recorderRef.current;
@@ -557,6 +576,10 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
       if (recorder !== null) {
         closingRef.current = true;
         void recorder.stop().catch(() => undefined);
+      } else if (pendingTailRef.current !== null && pendingTailRef.current === generationRef.current) {
+        // Stop already took the recorder and its final piece has not arrived yet: accept it like an unmount stop,
+        // so its text still arrives through onText.
+        closingRef.current = true;
       }
       for (const segment of segmentsRef.current) {
         if (segment.state === 'done' && !segment.removed) segment.handedOn = true;

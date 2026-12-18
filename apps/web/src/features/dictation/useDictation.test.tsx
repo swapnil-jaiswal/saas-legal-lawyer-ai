@@ -1071,4 +1071,166 @@ describe('useDictation', () => {
     expect(result.current.failedCount).toBe(0);
     unmount();
   });
+
+  it('keeps the recorder\'s last piece and hands on its text when the tab leaves after Stop', async () => {
+    let oldOnPiece: ((audio: AudioPiece) => void) | null = null;
+    let releaseStop: (() => void) | null = null;
+    let answer: ((value: DictationPieceResult) => void) | null = null;
+    const onText = vi.fn();
+    const host = makeRecorderHost();
+    const timers = makeTimers();
+    const finalPiece = piece(7);
+    const deps: UseDictationDeps = {
+      createRecorder: (options) => {
+        const inner = host.createRecorder(options);
+        return {
+          mime: inner.mime,
+          start: inner.start,
+          stop: vi.fn(
+            () =>
+              new Promise<void>((resolve) => {
+                oldOnPiece = options.onPiece;
+                releaseStop = resolve;
+              }),
+          ),
+        };
+      },
+      client: {
+        send: vi.fn(
+          () =>
+            new Promise<DictationPieceResult>((resolve) => {
+              answer = resolve;
+            }),
+        ),
+        sendAll: vi.fn(async () => []),
+      },
+      secondsLeftToday: 60,
+      timers: timers.timers,
+      onText,
+    };
+    const { result, unmount } = renderHook(() => useDictation(deps));
+    await act(async () => {
+      await result.current.start();
+    });
+    let stopping: Promise<void> = Promise.resolve();
+    act(() => {
+      stopping = result.current.stop();
+    });
+    expect(result.current.state).toBe('finishing');
+    unmount();
+    // The recorder hands over its final piece after the hook has already unmounted.
+    await act(async () => {
+      oldOnPiece?.(finalPiece);
+      releaseStop?.();
+      await flush();
+    });
+    expect(deps.client.send).toHaveBeenCalledTimes(1);
+    expect(Array.from(finalPiece.bytes)).toEqual([7, 7, 7, 7]);
+    await act(async () => {
+      answer?.(ok('last words', 40));
+      await flush();
+    });
+    expect(onText).toHaveBeenCalledWith('last words');
+    expect(Array.from(finalPiece.bytes)).toEqual([0, 0, 0, 0]);
+    await act(async () => {
+      await stopping;
+      await flush();
+    });
+  });
+
+  it('keeps pieces still waiting as failed with their sound when a successful reply uses up the day', async () => {
+    const send = vi.fn(async () => ok('first', 0));
+    const host = makeRecorderHost();
+    const timers = makeTimers();
+    const deps: UseDictationDeps = {
+      createRecorder: host.createRecorder,
+      client: { send, sendAll: vi.fn(async () => []) },
+      secondsLeftToday: 10,
+      timers: timers.timers,
+    };
+    const { result } = renderHook(() => useDictation(deps));
+    await act(async () => {
+      await result.current.start();
+    });
+    const waitingOne = piece(2);
+    const waitingTwo = piece(3);
+    await act(async () => {
+      host.emit(piece(1));
+      host.emit(waitingOne);
+      host.emit(waitingTwo);
+      await flush();
+    });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(result.current.state).toBe('paused');
+    expect(result.current.secondsLeft).toBe(0);
+    expect(result.current.text).toBe('first');
+    expect(result.current.failedCount).toBe(2);
+    expect(result.current.parts.filter((part) => part.state === 'failed')).toHaveLength(2);
+    expect(result.current.parts.filter((part) => part.state === 'failed').every((part) => part.error === 'paused')).toBe(
+      true,
+    );
+    expect(Array.from(waitingOne.bytes)).toEqual([2, 2, 2, 2]);
+    expect(Array.from(waitingTwo.bytes)).toEqual([3, 3, 3, 3]);
+  });
+
+  it('records a stopped recording\'s last piece as failed once when a new recording starts before it arrives', async () => {
+    let oldOnPiece: ((audio: AudioPiece) => void) | null = null;
+    const send = vi.fn(async (audio: AudioPiece): Promise<DictationPieceResult> => {
+      if (audio.bytes[0] === 5) return ok('fresh', 30);
+      return { ok: false, error: 'signed_out' };
+    });
+    const host = makeRecorderHost();
+    const timers = makeTimers();
+    const finalPiece = piece(4);
+    const deps: UseDictationDeps = {
+      createRecorder: (options) => {
+        const inner = host.createRecorder(options);
+        return {
+          mime: inner.mime,
+          start: inner.start,
+          stop: vi.fn(async () => {
+            oldOnPiece = options.onPiece;
+          }),
+        };
+      },
+      client: { send, sendAll: vi.fn(async () => []) },
+      secondsLeftToday: 40,
+      timers: timers.timers,
+    };
+    const { result, unmount } = renderHook(() => useDictation(deps));
+    await act(async () => {
+      await result.current.start();
+    });
+    await act(async () => {
+      host.emit(piece(1));
+      host.emit(piece(2));
+      await flush();
+    });
+    expect(result.current.state).toBe('error');
+    expect(result.current.failedCount).toBe(2);
+    // A new recording starts before the stopped recorder has handed over its final piece.
+    await act(async () => {
+      await result.current.start();
+    });
+    expect(result.current.state).toBe('recording');
+    await act(async () => {
+      oldOnPiece?.(finalPiece);
+      // A repeated hand-over of the same stopped piece is never recorded twice.
+      oldOnPiece?.(finalPiece);
+      await flush();
+    });
+    expect(result.current.failedCount).toBe(3);
+    expect(result.current.parts.filter((part) => part.state === 'failed')).toHaveLength(3);
+    expect(result.current.parts.every((part) => part.error === 'signed_out')).toBe(true);
+    expect(Array.from(finalPiece.bytes)).toEqual([4, 4, 4, 4]);
+    // The new recording goes on normally.
+    await act(async () => {
+      host.emit(piece(5));
+      await flush();
+      await result.current.stop();
+      await flush();
+    });
+    expect(result.current.text).toBe('fresh');
+    unmount();
+  });
 });

@@ -172,6 +172,12 @@ describe('dictation client', () => {
     expect(await make(badRequest).send(piece([1]))).toEqual({ ok: false, error: 'part_too_long' });
     expect(badRequest).toHaveBeenCalledTimes(1);
 
+    // A failed speech call after the relay started it may already be charged: the same words as an unreadable
+    // answer, with Try again offered and its cost named.
+    const upstream = vi.fn(async () => refusal(502, 'upstream_error'));
+    expect(await make(upstream).send(piece([1]))).toEqual({ ok: false, error: 'body_unreadable' });
+    expect(upstream).toHaveBeenCalledTimes(1);
+
     // A refusal says how many seconds are left, and a piece longer than what is left is not a spent day.
     const tooLong = vi.fn(async () => ({
       ok: false,
