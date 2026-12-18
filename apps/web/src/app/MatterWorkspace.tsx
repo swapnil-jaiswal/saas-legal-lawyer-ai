@@ -114,6 +114,9 @@ import { AnnexureCheckPanel } from '../features/export/AnnexureCheckPanel';
 import { ImportPanel } from '../features/matter/ImportPanel';
 import { CaseDiaryPanel } from '../features/diary/CaseDiaryPanel';
 import { BoxDictationProvider, DictationLanguageSelect } from '../features/dictation/BoxDictation';
+import { DICTATION_BAR_ON } from '../features/dictation/dictationBar';
+import { DictationToolbar } from '../features/dictation/DictationToolbar';
+import { DictationReviewBar } from '../features/dictation/DictationReviewBar';
 import type { DictationDraftGuard } from '../features/dictation/BoxDictation';
 import { CalendarFilePanel } from '../features/calendar/CalendarFilePanel';
 import type { CalendarPanelCase } from '../features/calendar/CalendarFilePanel';
@@ -700,6 +703,11 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab }: { props: MatterWorkspa
   const [closeDictation, setCloseDictation] = useState(false);
   const ownDictationGuard = useRef<DictationDraftGuard | null>(null);
   const dictationGuard = p.dictationGuardRef ?? ownDictationGuard;
+  // "Show <box>" in the single Dictate button's header: open the tab the target box lives on; the provider then
+  // scrolls to and focuses the box once it is mounted.
+  const showDictationTarget = useCallback((targetTab: string | undefined): void => {
+    if (targetTab !== undefined) setTab(targetTab as WorkspaceTab);
+  }, [setTab]);
 
   // One memory-only cache for this workspace: judgment text never reaches the store.
   const cacheRef = useRef(createJudgmentCache({ maxEntries: 8 }));
@@ -1820,6 +1828,8 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab }: { props: MatterWorkspa
       accountKey={accountKey}
       fetchImpl={guardedFetch}
       guardRef={dictationGuard}
+      tab={tab}
+      onShowTarget={showDictationTarget}
     >
     <div style={sectionStyle}>
       <DraftHeader headerRef={headerRef} title={initial.meta.title} typeName={headerType} court={headerCourt}
@@ -1828,7 +1838,8 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab }: { props: MatterWorkspa
         {/* A definition nobody has confirmed says so, on every screen of its draft. */}
         {definition.confirmed ? null : <p role="status" style={{ margin: 0 }}>{t('doctype.unconfirmed')}</p>}
         {/* The one language every Dictate button of this draft listens in: in the header, never inside a menu. */}
-        <DictationLanguageSelect />
+        {/* While the single Dictate button is switched off, the language select stays here; once on, it lives in the review bar. */}
+        {DICTATION_BAR_ON ? <DictationToolbar /> : <DictationLanguageSelect />}
       </DraftHeader>
 
       <TabStrip t={t} tab={tab} onSelect={setTab} tabRefs={tabRefs} onMoveKey={moveTabKey(tab, setTab)} />
@@ -2413,6 +2424,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab }: { props: MatterWorkspa
         </div>
       </TabPanel>
     </div>
+      <DictationReviewBar />
     </BoxDictationProvider>
   );
 };
