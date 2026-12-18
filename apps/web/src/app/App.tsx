@@ -848,6 +848,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
 
   // The control that opened the open draft, so closing it puts the keyboard back where it came from.
   const openerRef = useRef<HTMLElement | null>(null);
+  // The control pressed while another draft was open with pending dictation, kept until the notice is answered.
+  const pendingOpenerRef = useRef<HTMLElement | null>(null);
   const returnFocusToOpener = useRef(false);
   const openById = drafts.open;
   // The open draft's dictation guard, filled by the provider of that draft: asked before another draft replaces it.
@@ -859,17 +861,20 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     (id: string): void => {
       // A question asked about one draft is never left open on another.
       setDeleteAsking(false);
+      const active = document.activeElement;
+      const opener = active instanceof HTMLElement ? active : null;
       if (id !== drafts.openId) {
         const guard = dictationGuard.current;
         if (guard !== null && guard.hasPending()) {
           guard.stopRecording();
+          pendingOpenerRef.current = opener;
           setPendingOpenId(id);
           return;
         }
       }
       setPendingOpenId(null);
-      const active = document.activeElement;
-      openerRef.current = active instanceof HTMLElement ? active : null;
+      pendingOpenerRef.current = null;
+      openerRef.current = opener;
       returnFocusToOpener.current = false;
       openById(id);
       bringDraftToFront();
@@ -881,9 +886,29 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const openPendingDraft = useCallback((): void => {
     if (pendingOpenId === null) return;
     setPendingOpenId(null);
+    openerRef.current = pendingOpenerRef.current;
+    pendingOpenerRef.current = null;
+    returnFocusToOpener.current = false;
     openById(pendingOpenId);
     bringDraftToFront();
   }, [pendingOpenId, openById, bringDraftToFront]);
+
+  // "Go back" keeps the open draft and its dictation, so the keyboard returns to the row that asked to open another
+  // draft; when that row is gone, it starts at the open draft's heading instead.
+  const goBackFromPendingOpen = useCallback((): void => {
+    setPendingOpenId(null);
+    const opener = pendingOpenerRef.current;
+    pendingOpenerRef.current = null;
+    if (opener !== null && opener.isConnected) {
+      opener.focus();
+      return;
+    }
+    const heading = document.getElementById('workspace-heading');
+    if (heading !== null) {
+      if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
+      heading.focus();
+    }
+  }, []);
 
   // Closing a draft puts the drafts view in front: the meter and the list are what the advocate works from next.
   const closeDraft = useCallback((): void => {
@@ -1443,7 +1468,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         <div role="alert" style={dictationNoticeStyle}>
           <p style={{ margin: '0 0 8px' }}>{pendingOpenWords.text}</p>
           <div style={dictationBarStyle}>
-            <button type="button" onClick={() => setPendingOpenId(null)}>
+            <button type="button" onClick={goBackFromPendingOpen}>
               {pendingOpenWords.goBack}
             </button>
             <button type="button" onClick={openPendingDraft}>

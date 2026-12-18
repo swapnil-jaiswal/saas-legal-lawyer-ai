@@ -358,9 +358,12 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
         if (ownerRef.current !== null) return true
         if (liveTextRef.current.size > 0) return true
         const account = currentAccountRef.current
-        return Object.entries(keptRef.current).some(
-          ([key, entry]) => accountOfKey(key) === account && stripFailedMarkers(entry.text).trim() !== '',
-        )
+        return Object.entries(keptRef.current).some(([key, entry]) => {
+          if (accountOfKey(key) !== account) return false
+          const stripped = stripFailedMarkers(entry.text)
+          // Text that is not blank is pending; so is a failed-part marker alone, which keeps its speech for Try again.
+          return stripped.trim() !== '' || stripped !== entry.text
+        })
       },
       stopRecording: () => coordinator.stopOwner(),
     }
@@ -463,7 +466,7 @@ const KeptCard: FC<{
   const copy = (): void => {
     const clipboard = typeof navigator === 'undefined' ? undefined : navigator.clipboard
     if (clipboard === undefined || typeof clipboard.writeText !== 'function') return
-    void clipboard.writeText(entry.text).then(
+    void clipboard.writeText(stripFailedMarkers(entry.text)).then(
       () => {
         setCopied(true)
       },
