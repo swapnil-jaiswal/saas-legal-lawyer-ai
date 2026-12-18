@@ -2,18 +2,18 @@
 
 Dictation turns speech into text for an advocate's draft. The advocate presses "Dictate", speaks, and reads the
 text in a preview box before it is put into the draft. It is built but not released: it is shown only when the
-office has switched dictation on. A Dictate button sits under the text boxes that take it: the section
-instruction and the paragraph editor, each fact and each chronology event, the impugned order and the bare facts,
-each interview answer and the interim relief, each question answer, and the diary's order note, court or judge
-and to-do. This page says what it does, the rules it keeps, and where it stops.
+office has switched dictation on. A Dictate button sits with the text boxes that take it: in the action row for the
+section instruction, the paragraph editor, each fact, each chronology event and each question answer; under the box
+for the bare facts, each interview answer, the interim relief, and the diary's order note and to-do. This page says
+what it does, the rules it keeps, and where it stops.
 
 ## What it does
 
 - The browser records the speech in pieces and sends each piece to the relay at `/v1/dictate`. The relay checks
   the piece, counts its seconds against the day's allowance, sends it to the speech service and returns the text.
 - The text appears in an editable preview. Only "Insert" puts it into the draft; "Discard" throws it away.
-- The language is chosen beside the button: "English", "Hindi (beta)" or "Mixed". The choice starts with the
-  language of the draft and is remembered on the device.
+- One language choice sits in the workspace header, above the draft: "English", "Hindi (beta)" or "Mixed". The
+  choice starts with the language of the draft and is remembered on the device.
 
 ## The rules
 
@@ -23,7 +23,8 @@ and to-do. This page says what it does, the rules it keeps, and where it stops.
   Ogg with Opus, and records at 32 kbit per second.
 - The recorder closes a piece after 30 seconds at most. It also closes a piece at a pause once the piece is at
   least 15 seconds old.
-- The relay accepts only the four fields `audio`, `mime`, `language` and `durationMs`, and only a container the
+- The relay accepts the four required fields `audio`, `mime`, `language` and `durationMs`, plus the optional
+  `pieceId` and `words`, and only a container the
   recorder really produces. It measures the sound length from the bytes themselves; a piece longer than
   `maxChunkMs` (shipped as 35 seconds) or larger than the body cap is refused with a fixed answer before the
   speech call and before any seconds are claimed.
@@ -49,7 +50,7 @@ and to-do. This page says what it does, the rules it keeps, and where it stops.
   given back only when the call was never made or the speech service refused before working. A live claim left
   unsettled is given back after two minutes when the ledger next looks.
 - A day is a UTC day: the count starts again at midnight UTC, half past five in the morning in India. Keys of days
-  older than three days are removed when a claim is written.
+  older than three days are removed by the ledger's daily alarm.
 - When the allowance is used up the relay answers `429 dictation_paused` and the screen says "Your time for
   dictation today is used up. Come back tomorrow." While recording, the screen shows the minutes left today, and
   recording stops by itself when they reach zero.
@@ -82,6 +83,6 @@ and to-do. This page says what it does, the rules it keeps, and where it stops.
   a native speaker. Mixed speech is sent to the speech model as Hindi with a hint list that holds both scripts, so
   English words may come back in Devanagari letters. In the Hindi hint list, the words for rejoinder
   (पुनर्निवेदन) and counter affidavit (प्रतिपत्र) also wait for a native speaker's check.
-- Claim records are listed per call: in the shared Durable Object, a claim and each reading of the seconds left
-  load every claim record of the day, and a successful claim lists every dictation key to clear old days, all in
-  the same queue as the monthly counters.
+- Claim records are kept per call: in the shared Durable Object, a claim loads only the open index of outstanding
+  claims, not each claim record, and writes both counters, the claim and the index in one step, all in the same
+  queue as the monthly counters.

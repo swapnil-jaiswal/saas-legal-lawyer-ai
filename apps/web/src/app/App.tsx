@@ -28,6 +28,7 @@ import { AppLayout } from '../ui/AppLayout';
 import { SyncStatus } from '../ui/SyncStatus';
 import { UsageMeter } from '../ui/UsageMeter';
 import { isDictationUrl, secondsLeftFromDictationAnswer } from './dictationSeconds';
+import { clearStoredWords, trackPersonalWordsAccount } from '../features/dictation/personalWords';
 import { BackupPanel } from '../features/backup/BackupPanel';
 import { DisconnectDrive } from '../features/settings/DisconnectDrive';
 import { SignInAgainBar } from '../components/SignInAgainBar';
@@ -125,6 +126,39 @@ const DOC_TYPE_CHOICES: DocTypeChoice[] = ALL_DEFINITIONS.map((definition) => ({
   confirmed: definition.confirmed,
   family: definition.family,
 }));
+
+/** How long the page must have been hidden before coming back to it asks /v1/me for the day's seconds again. */
+export const DICTATION_VISIBILITY_REFRESH_MS = 5 * 60 * 1000;
+/** A second past the UTC day change, so the day read is the new day and not the old one. */
+const UTC_DAY_MARGIN_MS = 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Milliseconds from `at` to the next midnight UTC, never negative. */
+export const msUntilNextUtcDay = (at: IsoDateTime): number => {
+  const time = Date.parse(at);
+  if (!Number.isFinite(time)) return DAY_MS;
+  const nextMidnight = Math.floor(time / DAY_MS) * DAY_MS + DAY_MS;
+  return Math.max(0, nextMidnight - time);
+};
+
+/**
+ * Reads secondsLeftToday off any /v1/dictate answer and hands it on. A refusal (non-2xx) carries the day's
+ * balance too, so a refused piece never leaves the meter showing stale seconds.
+ */
+export const readDictationSeconds = async (
+  url: string,
+  response: Response,
+  onSeconds: (seconds: number) => void,
+): Promise<void> => {
+  if (!isDictationUrl(url)) return;
+  try {
+    const body: unknown = await response.clone().json();
+    const seconds = secondsLeftFromDictationAnswer(body);
+    if (seconds !== null) onSeconds(seconds);
+  } catch {
+    // A body that is empty or not JSON carries no balance.
+  }
+};
 
 // The draft language and the numerals are defaults for the next new draft, kept in this browser and nowhere else:
 // the language a draft is actually written in is stored with that draft.
@@ -329,19 +363,11 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       const fetchImpl = workspaceFetch ?? fetch;
       const response = await fetchImpl(input, init);
       const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
-      if (response.ok && isDictationUrl(url)) {
-        void response
-          .clone()
-          .json()
-          .then((body: unknown) => {
-            const seconds = secondsLeftFromDictationAnswer(body);
-            if (seconds === null) return;
-            setDictation((current) =>
-              current !== undefined && current.enabled ? { ...current, secondsLeftToday: seconds } : current,
-            );
-          })
-          .catch(() => undefined);
-      }
+      void readDictationSeconds(url, response, (seconds) => {
+        setDictation((current) =>
+          current !== undefined && current.enabled ? { ...current, secondsLeftToday: seconds } : current,
+        );
+      });
       return response;
     },
     [workspaceFetch],
@@ -578,6 +604,12 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     setSignInAgainFailed(false);
   }, [sessionSub]);
 
+  // Personal dictation words belong to the signed-in account: the first account picks up any old device-wide
+  // words, a switch forgets the previous account's words, and sign-out clears them.
+  useEffect(() => {
+    trackPersonalWordsAccount(sessionSub);
+  }, [sessionSub]);
+
   // One relay answer decides both the approval and the usage meter: the drafts of a new
   // account are not opened before it, whatever the screen does with the numbers. The account's
   // id alone is the trigger, so a renewed token of the same account asks nothing again.
@@ -654,6 +686,42 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     setReloadToken((token) => token + 1);
   }, []);
 
+  // The dictation seconds belong to the UTC day: when the day changes while the page stays open, /v1/me is read
+  // again so the meter starts the new day without a reload. The timer is set again for the next day.
+  useEffect(() => {
+    if (sessionSub === null) return undefined;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const schedule = (): void => {
+      timer = setTimeout(() => {
+        timer = null;
+        refreshMe();
+        schedule();
+      }, msUntilNextUtcDay(now()) + UTC_DAY_MARGIN_MS);
+    };
+    schedule();
+    return () => {
+      if (timer !== null) clearTimeout(timer);
+    };
+  }, [sessionSub, now, refreshMe]);
+
+  // Coming back to the page after more than five minutes away: the dictation allowance may have moved or the day
+  // may have changed, so /v1/me is read again. A shorter look away asks nothing.
+  useEffect(() => {
+    if (sessionSub === null) return undefined;
+    let hiddenAt: number | null = null;
+    const onVisibility = (): void => {
+      if (document.visibilityState === 'hidden') {
+        if (hiddenAt === null) hiddenAt = Date.now();
+        return;
+      }
+      const since = hiddenAt;
+      hiddenAt = null;
+      if (since !== null && Date.now() - since > DICTATION_VISIBILITY_REFRESH_MS) refreshMe();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [sessionSub, refreshMe]);
+
   const retry = useCallback((): void => {
     setUsageError(null);
     setRestoreNotice(null);
@@ -669,6 +737,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   }, []);
 
   const signOut = useCallback((): void => {
+    // Personal words are cleared on sign-out, before the session ends, so they never outlive the advocate here.
+    clearStoredWords();
     auth.signOut();
   }, [auth]);
 
