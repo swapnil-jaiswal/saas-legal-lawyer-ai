@@ -12,11 +12,14 @@ test('the tracker is cards on a phone and document types read in Hindi', async (
   await signIn(page);
   await showDrafts(page);
 
-  await page.getByRole('textbox', { name: 'Title' }).fill('Invented phone writ');
-  await page.getByRole('button', { name: 'Create draft' }).click();
-  await page.getByRole('textbox', { name: 'Title' }).fill('Invented phone notice');
-  await page.getByLabel('Document type').selectOption('notice_tpa_106');
-  await page.getByRole('button', { name: 'Create draft' }).click();
+  for (const [title, docType] of [['Invented phone writ', undefined], ['Invented phone notice', 'notice_tpa_106']] as const) {
+    // Once a draft exists the new-draft form folds behind "+ New draft" (design stage 3); it is opened when hidden.
+    const titleBox = page.getByRole('textbox', { name: 'Title' });
+    if (!(await titleBox.isVisible())) await page.getByRole('button', { name: '+ New draft' }).click();
+    await titleBox.fill(title);
+    if (docType !== undefined) await page.getByLabel('Document type').selectOption(docType);
+    await page.getByRole('button', { name: 'Create draft' }).click();
+  }
 
   await page.getByRole('button', { name: 'Tracker', exact: true }).click();
   await expect(page.locator('table tbody tr')).toHaveCount(2);

@@ -278,7 +278,10 @@ for (const size of SIZES) {
     // Two drafts with a due date and an urgent flag, created through the real form and left closed.
     await openView(page, 'Drafts');
     for (const title of [`Invented phone writ ${size.width}`, `Invented urgent writ ${size.width}`]) {
-      await page.getByRole('textbox', { name: 'Title' }).fill(title);
+      // Once a draft exists the new-draft form folds behind "+ New draft" (design stage 3); it is opened when hidden.
+      const titleBox = page.getByRole('textbox', { name: 'Title' });
+      if (!(await titleBox.isVisible())) await page.getByRole('button', { name: '+ New draft' }).click();
+      await titleBox.fill(title);
       await page.getByRole('button', { name: 'Create draft' }).click();
       await expect(page.getByRole('button', { name: title })).toBeVisible();
     }

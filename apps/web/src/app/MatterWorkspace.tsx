@@ -1447,7 +1447,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab }: { props: MatterWorkspa
     });
   }, [edit, matter, annexureRefs, annexureLabelOf, annexureUsed, newId]);
 
-  const importer = useImport({ onKeep: onKeepImport });
+  const importer = useImport({ onKeep: onKeepImport, draftId });
   // An import error or a waiting question is never hidden behind a closed fold.
   useEffect(() => {
     if (importer.error !== null || importer.pending) setImportFoldOpen(true);
@@ -1687,8 +1687,8 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab }: { props: MatterWorkspa
   const notice = autosave.notice ?? (drafting.fault === null ? drafting.error : null) ?? authorities.checksError;
   // Decisions 11 and F-B: the save badge never says Saved while a save is pending, was refused or went to a conflict
   // copy. Otherwise it gives the time of the last stored change, on the clock in India.
-  const saveState: SaveState = autosave.saving || autosave.pending ? 'saving'
-    : autosave.notice !== null || autosave.conflictCopyId !== null || unreadable ? 'not_saved' : 'saved';
+  const saveState: SaveState = autosave.notice !== null || autosave.conflictCopyId !== null || unreadable ? 'not_saved'
+    : autosave.saving || autosave.pending ? 'saving' : 'saved';
   const savedAt = indianTime(storedAt, uiLang);
   const noticeRef = useRef<HTMLParagraphElement | null>(null);
   const conflictNoteRef = useRef<HTMLParagraphElement | null>(null);

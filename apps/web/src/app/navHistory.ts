@@ -51,12 +51,20 @@ export const hashToPlace = (hash: string, views: readonly string[], tabs: readon
   return null;
 };
 
+/** The handles App may call on the address: replacing the next entry, and putting a restored place back in the address. */
+export interface NavHistoryHandle {
+  /** The next address write replaces the current history entry instead of pushing a new one. */
+  replaceNext(): void;
+  /** Writes the place currently shown into the address, replacing what Back or Forward left there. */
+  syncAddress(): void;
+}
+
 /**
  * Keeps the address in step with the place shown: a new place pushes one history entry (the first one replaces), and
  * Back or Forward calls onPlace with the place of that entry. Same place twice pushes nothing.
  */
 export const useNavHistory = (place: NavPlace, onPlace: (place: NavPlace) => void,
-  views: readonly string[], tabs: readonly string[]): void => {
+  views: readonly string[], tabs: readonly string[]): NavHistoryHandle => {
   // The caller may make onPlace, views or tabs anew on every render; keep the latest in refs so that the listener is
   // attached once and no effect re-runs on their identity.
   const onPlaceRef = useRef(onPlace);
@@ -67,6 +75,34 @@ export const useNavHistory = (place: NavPlace, onPlace: (place: NavPlace) => voi
   // over it in the meantime. Null once the address and the place agree again.
   const firstHashRef = useRef<string | null>(null);
   const readFirstHashRef = useRef(false);
+  // Set by the app when the place it shows was reached by a fallback (a ghost draft entry): the address it came from is
+  // replaced rather than pushed, so Back leaves instead of bouncing onto the same ghost entry again.
+  const replaceNextRef = useRef(false);
+  const placeRef = useRef(place);
+  placeRef.current = place;
+  const handleRef = useRef<NavHistoryHandle | null>(null);
+  if (handleRef.current === null) {
+    handleRef.current = {
+      replaceNext: () => {
+        replaceNextRef.current = true;
+      },
+      syncAddress: () => {
+        let hash: string;
+        try {
+          hash = placeToHash(placeRef.current);
+        } catch {
+          return;
+        }
+        firstHashRef.current = null;
+        if (window.location.hash === hash) {
+          lastHashRef.current = hash;
+          return;
+        }
+        window.history.replaceState(null, '', hash);
+        lastHashRef.current = hash;
+      },
+    };
+  }
 
   useEffect(() => {
     onPlaceRef.current = onPlace;
@@ -108,9 +144,13 @@ export const useNavHistory = (place: NavPlace, onPlace: (place: NavPlace) => voi
       firstHashRef.current = null;
       return;
     }
-    if (hash === lastHashRef.current) return;
-    if (lastHashRef.current === null) window.history.replaceState(null, '', hash);
+    if (hash === lastHashRef.current) {
+      replaceNextRef.current = false;
+      return;
+    }
+    if (lastHashRef.current === null || replaceNextRef.current) window.history.replaceState(null, '', hash);
     else window.history.pushState(null, '', hash);
+    replaceNextRef.current = false;
     lastHashRef.current = hash;
   }, [view, draft, tab]);
 
@@ -133,4 +173,6 @@ export const useNavHistory = (place: NavPlace, onPlace: (place: NavPlace) => voi
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);
+
+  return handleRef.current;
 };

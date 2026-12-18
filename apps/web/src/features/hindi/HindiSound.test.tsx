@@ -58,9 +58,10 @@ describe('the switch and its help panel', () => {
     expect(box).not.toBeChecked()
     expect(screen.getByText('[hindi.switch.off]')).toBeDefined()
     expect(screen.getByText('[hindi.switch.hint]')).toBeDefined()
-    // The shortcut and the rest of the typing options fold behind one heading, closed at first.
-    expect(screen.queryByText('[hindi.switch.shortcut]')).toBeNull()
-    expect(screen.queryByRole('button', { name: '[hindi.help.open]' })).toBeNull()
+    // The shortcut and the rest of the typing options fold behind one heading, closed at first. The fold keeps its
+    // body mounted with `hidden`, so the words are in the page but not shown.
+    expect(screen.getByText('[hindi.switch.shortcut]')).not.toBeVisible()
+    expect(screen.getByRole('button', { name: '[hindi.help.open]', hidden: true })).not.toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: '[design_h.hindi.options]' }))
     expect(screen.getByText('[hindi.switch.shortcut]')).toBeDefined()
     fireEvent.click(box)

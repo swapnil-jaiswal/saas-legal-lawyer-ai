@@ -61,6 +61,9 @@ import type { ApprovalStore } from './approval';
 import { MatterWorkspace } from './MatterWorkspace';
 import type { WorkspaceTab } from './MatterWorkspace';
 import { useNavHistory } from './navHistory';
+import type { NavHistoryHandle } from './navHistory';
+import { forgetWaitingImport } from './useImport';
+import { forgetPastedImport } from '../features/matter/ImportPanel';
 import type { NavPlace } from './navHistory';
 import { announce } from '../ui/announce';
 import type { DictationDraftGuard } from '../features/dictation/BoxDictation';
@@ -885,50 +888,99 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const dictationGuard = useRef<DictationDraftGuard | null>(null);
   // The draft the advocate chose while dictation was pending; the choice in the page is asked before opening it.
   const [pendingOpenId, setPendingOpenId] = useState<string | null>(null);
+  // The tab asked for with that draft: a list press asks for Entry, Back or Forward for its own place's tab.
+  const pendingOpenTabRef = useRef<WorkspaceTab>('entry');
   // The control that asked for that draft, kept so the draft's later Close can return the keyboard to it.
   const pendingOpenerRef = useRef<HTMLElement | null>(null);
+  // Counts the asks to show a draft: an awaited flush answers the latest ask only.
+  const switchSeq = useRef(0);
+  // The address handles of useNavHistory (replace the next entry, put a kept place back in the address).
+  const navHandleRef = useRef<NavHistoryHandle | null>(null);
+
+  // Every way to show a draft goes through here: a press in a list, Back or Forward, and the draft a first load's
+  // address names. A draft that is already open on its tab only changes its tab. Another draft replaces the open one:
+  // if dictation is still waiting, the microphone stops and the page asks first, remembering the target draft and its
+  // tab; otherwise the open draft's newest words are flushed first, and a refused write keeps the current draft and
+  // place instead of leaving words behind.
+  const switchToDraft = useCallback(
+    (id: string, tab: WorkspaceTab, opener: HTMLElement | null, by: 'list' | 'place'): void => {
+      const from = drafts.openId;
+      const seq = ++switchSeq.current;
+      if (id !== from) {
+        const guard = dictationGuard.current;
+        if (guard !== null && guard.hasPending()) {
+          guard.stopRecording();
+          pendingOpenerRef.current = opener;
+          pendingOpenTabRef.current = tab;
+          setPendingOpenId(id);
+          return;
+        }
+      }
+      const show = (): void => {
+        if (seq !== switchSeq.current) return;
+        setPendingOpenId(null);
+        if (by === 'list') {
+          openerRef.current = opener;
+          pendingOpenerRef.current = null;
+        }
+        returnFocusToOpener.current = false;
+        if (id !== from) openById(id);
+        setWorkspaceTab(tab);
+        bringDraftToFront();
+        if (by === 'place') announce(t(TAB_LABEL_KEYS[tab]));
+      };
+      if (id === from) {
+        show();
+        return;
+      }
+      void flushOpenDraft().then((stored) => {
+        if (seq !== switchSeq.current) return;
+        if (!stored) {
+          // The current draft and place stay; the address is put back on the place that is still shown.
+          if (by === 'place') navHandleRef.current?.syncAddress();
+          return;
+        }
+        show();
+      });
+    },
+    [drafts.openId, openById, flushOpenDraft, bringDraftToFront, t],
+  );
+
   // Any list of drafts opens the same way: the draft comes to the front, whatever was in front before it. It starts on
   // the Entry tab, as a draft always has.
   const openDraft = useCallback(
     (id: string): void => {
       // A question asked about one draft is never left open on another.
       setDeleteAsking(false);
-      if (id !== drafts.openId) {
-        const guard = dictationGuard.current;
-        if (guard !== null && guard.hasPending()) {
-          guard.stopRecording();
-          const asking = document.activeElement;
-          pendingOpenerRef.current = asking instanceof HTMLElement ? asking : null;
-          setPendingOpenId(id);
-          return;
-        }
-      }
-      setPendingOpenId(null);
       const active = document.activeElement;
-      openerRef.current = active instanceof HTMLElement ? active : null;
-      returnFocusToOpener.current = false;
-      openById(id);
-      setWorkspaceTab('entry');
-      bringDraftToFront();
+      const opener = active instanceof HTMLElement ? active : null;
+      switchToDraft(id, 'entry', opener, 'list');
     },
-    [drafts.openId, openById, bringDraftToFront],
+    [switchToDraft],
   );
 
-  // "Close anyway" opens the draft the advocate chose, letting the open draft's dictation go. It starts on the Entry
-  // tab as any opened draft does, and closing it later returns the keyboard to the control that first asked for it.
+  // "Close anyway" opens the draft the advocate chose, letting the open draft's dictation go. It starts on the tab
+  // that asked for it, as any opened draft does, and closing it later returns the keyboard to the control that asked.
   const openPendingDraft = useCallback((): void => {
     if (pendingOpenId === null) return;
+    const id = pendingOpenId;
+    const tab = pendingOpenTabRef.current;
+    const seq = ++switchSeq.current;
     setPendingOpenId(null);
-    openerRef.current = pendingOpenerRef.current;
-    pendingOpenerRef.current = null;
-    returnFocusToOpener.current = false;
-    openById(pendingOpenId);
-    setWorkspaceTab('entry');
-    bringDraftToFront();
-  }, [pendingOpenId, openById, bringDraftToFront]);
+    void flushOpenDraft().then((stored) => {
+      if (seq !== switchSeq.current || !stored) return;
+      openerRef.current = pendingOpenerRef.current;
+      pendingOpenerRef.current = null;
+      returnFocusToOpener.current = false;
+      openById(id);
+      setWorkspaceTab(tab);
+      bringDraftToFront();
+    });
+  }, [pendingOpenId, flushOpenDraft, openById, bringDraftToFront]);
 
   // Closing a draft puts the drafts view in front: the status row and the list are what the advocate works from next.
   const closeDraft = useCallback((): void => {
+    switchSeq.current += 1;
     setDeleteAsking(false);
     setPendingOpenId(null);
     openById(null);
@@ -1154,6 +1206,9 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         setDeleteFailedTick((tick) => tick + 1);
         return;
       }
+      // Whatever the deleted draft kept in the browser for Keep or Discard goes with it.
+      forgetWaitingImport(id);
+      forgetPastedImport(id);
       setView('drafts');
       setDraftInFront(false);
       focusDraftsNext.current = true;
@@ -1207,6 +1262,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     const nextView = VIEW_IDS.find((id) => id === next.view) ?? 'due';
     setDeleteAsking(false);
     setPendingOpenId(null);
+    switchSeq.current += 1;
     if (next.draft === null) {
       setPendingPlace(null);
       setView(nextView);
@@ -1225,25 +1281,52 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     }
     setPendingPlace(null);
     setView('drafts');
-    const known = drafts.drafts !== null && rows.some((draft) => draft.id === next.draft && !draft.deleted);
+    const targetId = next.draft;
+    const known = drafts.drafts !== null && rows.some((draft) => draft.id === targetId && !draft.deleted);
     if (!known) {
-      openById(null);
-      setWorkspaceTab('entry');
-      setDraftInFront(false);
-      focusViewHeadingNext.current = true;
-      setTopSignal((count) => count + 1);
-      announce(t(viewLabelKey('drafts')));
+      // A ghost entry: the draft is closed through the same awaited flush as any switch, and the address it came from
+      // is replaced by #/drafts so Back leaves instead of bouncing onto the same entry again.
+      const seq = ++switchSeq.current;
+      const finish = (): void => {
+        if (seq !== switchSeq.current) return;
+        navHandleRef.current?.replaceNext();
+        openById(null);
+        setWorkspaceTab('entry');
+        setDraftInFront(false);
+        focusViewHeadingNext.current = true;
+        setTopSignal((count) => count + 1);
+        announce(t(viewLabelKey('drafts')));
+      };
+      if (drafts.openId === null) {
+        finish();
+        return;
+      }
+      void flushOpenDraft().then((stored) => {
+        if (seq !== switchSeq.current) return;
+        if (!stored) {
+          navHandleRef.current?.syncAddress();
+          return;
+        }
+        finish();
+      });
       return;
     }
-    if (drafts.openId !== next.draft) openById(next.draft);
+    // Another draft replaces the open one through the same path as a list press: the dictation guard first, then the
+    // awaited flush; a refused write keeps the current draft and place (the address is put back on them).
+    if (drafts.openId !== targetId) {
+      switchToDraft(targetId, nextTab, null, 'place');
+      return;
+    }
     setWorkspaceTab(nextTab);
     bringDraftToFront();
     announce(t(TAB_LABEL_KEYS[nextTab]));
-  }, [rows, drafts.drafts, drafts.notice, drafts.openId, openById, bringDraftToFront, t]);
-  useNavHistory(place, applyPlace, VIEW_IDS, WORKSPACE_TABS);
+  }, [rows, drafts.drafts, drafts.notice, drafts.openId, openById, bringDraftToFront, t, switchToDraft, flushOpenDraft]);
+  const navHandle = useNavHistory(place, applyPlace, VIEW_IDS, WORKSPACE_TABS);
+  navHandleRef.current = navHandle;
 
-  // A draft place read from the address on first load: once the list is in, the draft is opened on its tab when it
-  // exists there. A draft that is deleted or not in the list falls back to the Drafts view.
+  // A draft place read from the address on first load: once the list is in, the draft is opened on its tab through the
+  // same guarded, flushed path as any other draft switch. A draft that is deleted or not in the list falls back to the
+  // Drafts view, and its ghost entry is replaced by #/drafts.
   useEffect(() => {
     if (pendingPlace === null || pendingPlace.draft === null) return;
     if (drafts.drafts === null && drafts.notice === null) return;
@@ -1253,19 +1336,33 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     setPendingPlace(null);
     setView('drafts');
     if (!known) {
-      openById(null);
-      setWorkspaceTab('entry');
-      setDraftInFront(false);
-      focusViewHeadingNext.current = true;
-      setTopSignal((count) => count + 1);
-      announce(t(viewLabelKey('drafts')));
+      const seq = ++switchSeq.current;
+      const finish = (): void => {
+        if (seq !== switchSeq.current) return;
+        navHandleRef.current?.replaceNext();
+        openById(null);
+        setWorkspaceTab('entry');
+        setDraftInFront(false);
+        focusViewHeadingNext.current = true;
+        setTopSignal((count) => count + 1);
+        announce(t(viewLabelKey('drafts')));
+      };
+      if (drafts.openId === null) {
+        finish();
+        return;
+      }
+      void flushOpenDraft().then((stored) => {
+        if (seq !== switchSeq.current) return;
+        if (!stored) {
+          navHandleRef.current?.syncAddress();
+          return;
+        }
+        finish();
+      });
       return;
     }
-    if (drafts.openId !== id) openById(id);
-    setWorkspaceTab(nextTab);
-    bringDraftToFront();
-    announce(t(TAB_LABEL_KEYS[nextTab]));
-  }, [pendingPlace, drafts.drafts, drafts.notice, drafts.openId, rows, openById, bringDraftToFront, t]);
+    switchToDraft(id, nextTab, null, 'place');
+  }, [pendingPlace, drafts.drafts, drafts.notice, drafts.openId, rows, openById, bringDraftToFront, t, switchToDraft, flushOpenDraft]);
 
   // With no draft the new-draft form is open; once drafts exist it opens from the button beside the heading. The form
   // stays mounted, hidden while closed, so a half-typed title is kept; opening it puts the focus on the title field.

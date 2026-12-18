@@ -72,7 +72,10 @@ test('the search and the filters find a draft by what is written inside it, and 
   await expect.poll(() => storedDrafts(page), { message: 'the case number is stored' }).toContain(CASE_NUMBER)
   await page.getByRole('button', { name: 'Back to drafts' }).click()
 
-  await page.getByRole('textbox', { name: 'Title' }).fill(NOTICE_TITLE)
+  // Once a draft exists the new-draft form folds behind "+ New draft" (design stage 3); it is opened when hidden.
+  const noticeTitleBox = page.getByRole('textbox', { name: 'Title' })
+  if (!(await noticeTitleBox.isVisible())) await page.getByRole('button', { name: '+ New draft' }).click()
+  await noticeTitleBox.fill(NOTICE_TITLE)
   await page.getByLabel('Document type').selectOption(NOTICE)
   await page.getByRole('button', { name: 'Create draft' }).click()
 

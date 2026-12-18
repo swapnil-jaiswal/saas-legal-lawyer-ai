@@ -16,10 +16,11 @@ describe('HindiSoundToggle typing options', () => {
     expect(screen.getByText('[hindi.switch.off]')).toBeDefined()
     expect(screen.getByText('[hindi.switch.hint]')).toBeDefined()
 
-    expect(screen.queryByText('[hindi.switch.shortcut]')).toBeNull()
-    expect(screen.queryByRole('button', { name: '[hindi.switch.convert]' })).toBeNull()
-    expect(screen.queryByRole('button', { name: '[hindi.help.open]' })).toBeNull()
-    expect(screen.queryByRole('table')).toBeNull()
+    // The fold keeps its body mounted with `hidden`: the words are in the page but not shown.
+    expect(screen.getByText('[hindi.switch.shortcut]')).not.toBeVisible()
+    expect(screen.getByRole('button', { name: '[hindi.switch.convert]', hidden: true })).not.toBeVisible()
+    expect(screen.getByRole('button', { name: '[hindi.help.open]', hidden: true })).not.toBeVisible()
+    expect(screen.queryByRole('table', { hidden: true })).toBeNull()
 
     const options = screen.getByRole('button', { name: '[design_h.hindi.options]' })
     expect(options.getAttribute('aria-expanded')).toBe('false')
