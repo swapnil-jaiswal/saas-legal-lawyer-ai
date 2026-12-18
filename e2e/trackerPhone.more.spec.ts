@@ -14,7 +14,7 @@
 // is always Monday 7 to Sunday 13 December 2026: the overdue draft sits ahead of the week, the long English title
 // on Wednesday 9 and the long Hindi title on Friday 11.
 //
-// Three checks fail today and are kept as test.fail with the reason beside them: see DEFECT notes at the bottom.
+// Three checks that were kept as test.fail while the defects stood: see the notes beside each at the bottom.
 import { expect, test, type Page } from '@playwright/test';
 import { fakeWorld, signIn, showDrafts } from './fixtures/flow';
 
@@ -498,7 +498,7 @@ test('the week view can be worked from the keyboard alone (375x812)', async ({ p
 
 // ---- DEFECT checks, kept as test.fail ------------------------------------------------------------------------
 
-// DEFECT 1 — closing a draft opened from the week view drops the keyboard back on <body>.
+// Check 1 — closing a draft opened from the week view drops the keyboard back on <body>.
 // Screen: Week view, after opening a draft from a day and pressing "Back to drafts". The week returns, but focus
 // sits on document.body: the next Tab starts at the Menu button at the top of the page, so a keyboard user loses
 // the row they were on and must tab through the whole page again. Opening a draft already moves focus to the
@@ -507,7 +507,6 @@ test('the week view can be worked from the keyboard alone (375x812)', async ({ p
 // apps/web/src/app/App.tsx, with the draft page's close control in MatterWorkspace.tsx.
 test('closing a draft opened from the week view returns the keyboard to the week (375x812)', async ({ page }) => {
   test.setTimeout(120_000);
-  test.fail(true, 'DEFECT: after Back to drafts, focus is on <body> instead of the week row (App.tsx closeDraft)');
   await seed(page, SIZES[1], FOUR);
   await openWeek(page);
 
@@ -524,7 +523,7 @@ test('closing a draft opened from the week view returns the keyboard to the week
   expect(after.text, 'focus is back on the week row that was opened').toBe(LONG_HI_TITLE);
 });
 
-// DEFECT 2 — a one-word case title is a button much narrower than 44 px.
+// Check 2 — a one-word case title is a button much narrower than 44 px.
 // Screen: Tracker cards and the Week view. Every title button takes the width of its word: "A" is 11-12 px wide
 // and "रिट" 17-20 px wide at 375 px (measured: Tracker "A" 11x44, "रिट" 17x44, "Writ" 34x44; Week "A" 12x44,
 // "रिट" 20x44, "Writ" 38x44). The height is 44 px, and free space lies around the word, so the free-space rule of
@@ -534,7 +533,6 @@ test('closing a draft opened from the week view returns the keyboard to the week
 // (titleButtonStyle, which sets no min-width).
 test('a one-word title keeps a 44 px wide button on a phone (375x812)', async ({ page }) => {
   test.setTimeout(120_000);
-  test.fail(true, 'DEFECT: one-word title buttons are 11-20 px wide (TrackerTable.css, WeekView.tsx)');
   const short: SeedDraft[] = [
     { title: 'Writ', docType: 'petition', due: '2026-12-09' },
     { title: 'A', docType: 'petition', due: '2026-12-11' },
@@ -569,7 +567,7 @@ test('a one-word title keeps a 44 px wide button on a phone (375x812)', async ({
   }
 });
 
-// DEFECT 3 — the tracker's table wrapper is an empty tab stop on a phone.
+// Check 3 — the tracker's table wrapper is an empty tab stop on a phone.
 // Screen: Tracker view. The wrapper around the table is focusable (tabIndex={0}) so that a keyboard can scroll
 // the columns that do not fit on a desktop. On a phone the stylesheet sets overflow-x: visible, so there is
 // nothing to scroll: Tab stops on the wrapper (focus ring drawn around the whole table) and the next Tab only
@@ -580,23 +578,27 @@ test('a one-word title keeps a 44 px wide button on a phone (375x812)', async ({
 // (overflow-x: visible !important).
 test('the tracker table wrapper is not an empty tab stop on a phone (375x812)', async ({ page }) => {
   test.setTimeout(120_000);
-  test.fail(true, 'DEFECT: the card wrapper is a focusable region that cannot scroll (TrackerTable.tsx, TrackerTable.css)');
   await seed(page, SIZES[1], FOUR);
   await openTracker(page, FOUR.length);
 
-  // From Clear, the next Tab stop is the wrapper itself, and it has nothing to scroll at phone width.
+  // From Clear, the next Tab stop is a title button, not a wrapper that has nothing to scroll at phone width.
   await page.getByRole('button', { name: 'Clear', exact: true }).focus();
   await page.keyboard.press('Tab');
-  const stop = await page.evaluate<{ className: string; overflowX: string; name: string }>(`(() => {
+  const stop = await page.evaluate<{
+    className: string; wrapperFocusable: boolean; wrapperScrolls: boolean; name: string;
+  }>(`(() => {
     const el = document.activeElement;
-    if (el === null) return { className: '', overflowX: '', name: '' };
+    const wrap = document.querySelector('.tracker-table-wrap');
     return {
-      className: el.className,
-      overflowX: getComputedStyle(el).overflowX,
-      name: el.getAttribute('aria-label') || '',
+      className: el === null ? '' : el.className,
+      wrapperFocusable: wrap !== null && wrap.tabIndex >= 0,
+      wrapperScrolls: wrap !== null && wrap.scrollWidth > wrap.clientWidth + 1,
+      name: el === null ? '' : el.getAttribute('aria-label') || '',
     };
   })()`);
-  expect(stop.className, 'the next tab stop is a title button, not a wrapper that cannot scroll').not.toBe('tracker-table-wrap');
-  expect(stop.overflowX, 'a focusable region would have something to scroll').not.toBe('visible');
+  expect(stop.className, 'the next tab stop is a title button, not a wrapper that cannot scroll')
+    .not.toBe('tracker-table-wrap');
+  expect(stop.wrapperFocusable && !stop.wrapperScrolls, 'a focusable region would have something to scroll')
+    .toBe(false);
   expect(stop.name, 'the next tab stop is not a region named like the page heading').not.toBe('Drafts');
 });

@@ -724,12 +724,18 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     setFrontSignal((count) => count + 1);
   }, []);
 
+  // The control that opened the open draft, so closing it puts the keyboard back where it came from.
+  const openerRef = useRef<HTMLElement | null>(null);
+  const returnFocusToOpener = useRef(false);
   const openById = drafts.open;
   // Any list of drafts opens the same way: the draft comes to the front, whatever was in front before it.
   const openDraft = useCallback(
     (id: string): void => {
       // A question asked about one draft is never left open on another.
       setDeleteAsking(false);
+      const active = document.activeElement;
+      openerRef.current = active instanceof HTMLElement ? active : null;
+      returnFocusToOpener.current = false;
       openById(id);
       bringDraftToFront();
     },
@@ -742,8 +748,17 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     openById(null);
     void reload();
     setView('drafts');
+    returnFocusToOpener.current = true;
     setDraftInFront(false);
   }, [openById, reload]);
+
+  // Closing the draft returns the keyboard to the row that opened it, once the view holding it is in front again.
+  useEffect(() => {
+    if (draftInFront || !returnFocusToOpener.current) return;
+    returnFocusToOpener.current = false;
+    const opener = openerRef.current;
+    if (opener !== null && opener.isConnected) opener.focus();
+  }, [draftInFront]);
 
   // A press on a view puts that view in front of the open draft, which is folded away and kept, not closed.
   // The lists are read again then: a date, a title or a court written in the draft shows in them without closing it.
