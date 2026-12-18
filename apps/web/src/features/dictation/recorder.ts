@@ -110,6 +110,11 @@ const LATE_PAUSE_MS = 200;
 const LATE_FROM_MS = 24_000;
 /** A level below a fifth of the loudest level of this piece also counts as quiet. */
 const PEAK_FRACTION = 0.2;
+/**
+ * A piece is treated as silent only when the page watched it closely enough to know: a stalled main thread runs
+ * no level checks, so a long hole between two checks could hide speech and the piece must be kept, not dropped.
+ */
+const MAX_UNWATCHED_MS = 2_000;
 /** The recorder asks for 32 kbit per second, so the relay bills 4,000 bytes for each second of sound. */
 export const AUDIO_BITS_PER_SECOND = 32_000;
 
@@ -148,8 +153,14 @@ interface Session {
   startedAt: number;
   endedAt: number;
   peak: number;
-  /** Consecutive quiet checks in this piece: the run is reset by any sound. */
-  quietRun: number;
+  /** Time of the last level check that heard sound (or the start of the piece): quiet is counted from here. */
+  quietSince: number;
+  /** Time of the last level check taken for this piece. */
+  lastCheckAt: number;
+  /** Longest stretch of this piece with no level check, in milliseconds. */
+  maxGapMs: number;
+  /** Number of level checks taken for this piece. */
+  checks: number;
   stopped: boolean;
   done: Promise<void>;
   resolveDone: () => void;
@@ -236,7 +247,8 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
   const finalizeSession = (session: Session): void => {
     finishChain = finishChain.then(async () => {
       await session.done;
-      if (session.peak <= silenceThreshold) return;
+      const watched = session.checks > 0 && session.maxGapMs <= MAX_UNWATCHED_MS;
+      if (session.peak <= silenceThreshold && watched) return;
       try {
         const buffers = await Promise.all(session.chunks.map((chunk) => chunk.arrayBuffer()));
         const parts = buffers.map((buffer) => new Uint8Array(buffer));
@@ -261,7 +273,10 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
       startedAt: now(),
       endedAt: now(),
       peak: 0,
-      quietRun: 0,
+      quietSince: now(),
+      lastCheckAt: now(),
+      maxGapMs: 0,
+      checks: 0,
       stopped: false,
       done,
       resolveDone,
@@ -284,6 +299,8 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
     if (session.stopped) return;
     session.stopped = true;
     session.endedAt = now();
+    const tailGap = session.endedAt - session.lastCheckAt;
+    if (tailGap > session.maxGapMs) session.maxGapMs = tailGap;
     finalizeSession(session);
     try {
       session.recorder.stop();
@@ -321,13 +338,16 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
       return;
     }
     const elapsed = at - active.startedAt;
+    const gap = at - active.lastCheckAt;
+    if (gap > active.maxGapMs) active.maxGapMs = gap;
+    active.lastCheckAt = at;
+    active.checks += 1;
     const level = sampleLevel(new Uint8Array(analyserSize));
     if (level > active.peak) active.peak = level;
     const quietBelow = Math.max(silenceThreshold, active.peak * PEAK_FRACTION);
-    if (level < quietBelow) active.quietRun += 1;
-    else active.quietRun = 0;
+    if (level >= quietBelow) active.quietSince = at;
     const pauseMs = elapsed >= LATE_FROM_MS ? LATE_PAUSE_MS : PAUSE_MS;
-    const quietEnough = active.quietRun * pollMs >= pauseMs;
+    const quietEnough = at - active.quietSince >= pauseMs;
     if (elapsed >= maxPieceMs || (elapsed >= minPieceMs && quietEnough)) {
       rotate();
     }

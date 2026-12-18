@@ -32,6 +32,11 @@ class Clock {
     },
   };
 
+  /** The page's main thread is busy for a while: no timer runs until the block ends. */
+  block(ms: number): void {
+    this.time += ms;
+  }
+
   async advance(ms: number): Promise<void> {
     const target = this.time + ms;
     for (;;) {
@@ -41,7 +46,7 @@ class Clock {
       }
       if (earliest === null) break;
       this.tasks.delete(earliest[0]);
-      this.time = earliest[1].at;
+      this.time = Math.max(this.time, earliest[1].at);
       earliest[1].fn();
       await flush();
     }
@@ -480,5 +485,77 @@ describe('recorder', () => {
       code: 'no_microphone',
     });
     expect(missingError).toHaveBeenCalledWith('no_microphone');
+  });
+
+  /** Plays speech (2.4 s) and a short pause (300 ms) in a loop from `from` to `to`, advancing the clock. */
+  const playSpeech = async (h: ReturnType<typeof makeHarness>, from: number, to: number): Promise<void> => {
+    let at = from;
+    while (at < to) {
+      const inCycle = at % 2700;
+      if (inCycle < 2400) {
+        const until = Math.min(to, at + (2400 - inCycle));
+        h.setLevel(LOUD);
+        await h.clock.advance(until - at);
+        at = until;
+      } else {
+        const until = Math.min(to, at + (2700 - inCycle));
+        h.setLevel(SILENT);
+        await h.clock.advance(until - at);
+        at = until;
+      }
+    }
+  };
+
+  it('keeps every piece of an 85 s recording when the page stalls and the checks do not run', async () => {
+    const h = makeHarness({ levelByte: LOUD });
+    const { pieces, options } = collect();
+    const recorder = h.run(options);
+    await recorder.start();
+
+    // Continuous speech with short pauses: the first piece closes at 24.2 seconds, in a pause.
+    await playSpeech(h, 0, 24_200);
+    expect(pieces).toHaveLength(1);
+    expect(pieces[0]?.durationMs).toBe(24_200);
+
+    // The page's main thread is blocked for 15 seconds while speech goes on: no level check runs.
+    h.clock.block(15_000);
+    // The page wakes in a pause: the piece that was recorded meanwhile must still be sent, not taken for silence.
+    h.setLevel(SILENT);
+    await h.clock.advance(300);
+
+    await playSpeech(h, 39_500, 85_000);
+    await recorder.stop();
+
+    const spoken = pieces.filter((piece) => piece.bytes.length > 0);
+    const total = spoken.reduce((sum, piece) => sum + piece.durationMs, 0);
+    expect(Math.abs(total - 85_000)).toBeLessThanOrEqual(300);
+    // No gap of speech is left out: the pieces cover the whole recording end to end.
+    expect(spoken.map((piece) => piece.durationMs)).toEqual([24_200, 15_000, ...spoken.slice(2).map((piece) => piece.durationMs)]);
+    expect(spoken.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('sends the piece after a 30 second cut that starts quiet, once speech arrives', async () => {
+    const h = makeHarness({ levelByte: LOUD });
+    const { pieces, options } = collect();
+    const recorder = h.run(options);
+    await recorder.start();
+
+    // A long piece with no pause is cut at 30 seconds.
+    await h.clock.advance(30_000);
+    expect(pieces).toHaveLength(1);
+    expect(pieces[0]?.durationMs).toBe(30_000);
+
+    // The next piece starts quiet while the page is stalled and speech arrives in that quiet start.
+    h.setLevel(SILENT);
+    h.clock.block(15_000);
+    await h.clock.advance(400);
+    h.setLevel(LOUD);
+    await h.clock.advance(10_000);
+    await recorder.stop();
+
+    const total = pieces.reduce((sum, piece) => sum + piece.durationMs, 0);
+    expect(Math.abs(total - 55_400)).toBeLessThanOrEqual(300);
+    expect(pieces).toHaveLength(3);
+    expect(pieces[1]?.durationMs).toBeGreaterThanOrEqual(15_000);
   });
 });
