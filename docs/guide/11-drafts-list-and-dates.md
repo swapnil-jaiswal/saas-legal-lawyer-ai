@@ -4,11 +4,11 @@ The app keeps every draft in two views: "Due" for what is coming, "Drafts" for a
 
 ## The Due view
 
-"Due" lists every draft, with the soonest due date first. A draft with no due date goes last.
+"Due" lists every draft in four groups, by the day it is read: "Overdue", "Today", "This week" and "Later", with the soonest due date first in each group. The next seven days from today are "This week". A draft with no due date goes last, under "Later".
 
-Each row is a title you press to open the draft, and a label under it.
+Each row is a title you press to open the draft, and a label under it. The exact date stays beside the label.
 
-- "Overdue" when the due date has passed.
+- "Overdue" when the due date has passed, in red with the word and the date.
 - "Due today".
 - "Due tomorrow".
 - Due in 6 days, and so on.
@@ -24,7 +24,9 @@ The form has two fields. "Title" is the name you will recognise later. "Paper si
 
 ## The five fields on a draft
 
-Under the title of each draft are five fields, and a change is saved as you make it.
+A row of the list reads as a plain row: the title, the status, the due date, a mark for "Urgent", the next date and the note, all in words. Press anywhere on the row to open the draft.
+
+To change them, press "Edit dates" inside the row. Five fields open, and a change is saved as you make it.
 
 - "Status": "In progress", "Ready", "Filed" or "Archived". An archived draft is greyed and its word "Archived" shows beside the title.
 - "Due date": the date the work is due, if it has one. This is what the "Due" view reads.
@@ -38,7 +40,7 @@ None of these is read by the draft. They are for you and for the calendar in you
 
 ## Opening and closing
 
-Press a title to open the draft. The open draft then has the page to itself, starting on the "Entry" tab, with "Back to drafts" at the top.
+Press anywhere on a row of the list to open the draft. The open draft then has the page to itself, starting on the "Entry" tab, with "Back to drafts" at the top.
 
 You can look at another view without closing the draft. A bar at the top then names the draft that is still open, and "Back to the draft" returns you to it. Nothing you typed is lost.
 

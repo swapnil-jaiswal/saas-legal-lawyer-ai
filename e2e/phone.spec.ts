@@ -282,11 +282,13 @@ for (const size of SIZES) {
       await page.getByRole('button', { name: 'Create draft' }).click();
       await expect(page.getByRole('button', { name: title })).toBeVisible();
     }
-    await page.getByRole('textbox', { name: 'Due date' }).last().fill('2026-12-20');
+    const row = page.locator('li.draft-row').filter({ hasText: `Invented urgent writ ${size.width}` });
+    await row.getByRole('button', { name: 'Edit dates' }).click();
+    await row.getByRole('textbox', { name: 'Due date' }).fill('2026-12-20');
     // The row writes through the account's store, so the tick arrives a moment after the press.
-    await page.getByLabel('Urgent').last().click();
-    await expect(page.getByLabel('Urgent').last()).toBeChecked();
-    await expect(page.getByRole('textbox', { name: 'Due date' }).last()).toHaveValue('2026-12-20');
+    await row.getByLabel('Urgent').click();
+    await expect(row.getByLabel('Urgent')).toBeChecked();
+    await expect(row.getByRole('textbox', { name: 'Due date' })).toHaveValue('2026-12-20');
 
     await expectPhoneScreen(page, size.width, `Drafts ${size.label}`);
     await expectFocusReachable(page, page.getByRole('textbox', { name: 'Title' }), `Drafts ${size.label}`);

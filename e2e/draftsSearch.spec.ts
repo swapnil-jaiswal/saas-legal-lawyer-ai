@@ -45,7 +45,12 @@ const storedDrafts = (page: Page): Promise<string> =>
 
 const rowOf = (page: Page, title: string) => page.locator('li').filter({ hasText: title })
 const titles = (page: Page): Promise<string[]> =>
-  page.locator('li button').evaluateAll((buttons) => buttons.map((button) => (button.textContent ?? '').trim()))
+  page.locator('li button.draft-row__open').evaluateAll((buttons) =>
+    buttons.map((button) => (button.getAttribute('aria-label') ?? '').trim()))
+/** Opens the Edit dates fold of one row, where the five fields of a draft sit. */
+const editDatesOf = async (page: Page, title: string): Promise<void> => {
+  await rowOf(page, title).getByRole('button', { name: 'Edit dates' }).click()
+}
 
 test('the search and the filters find a draft by what is written inside it, and keep the words on this device', async ({ page }) => {
   test.setTimeout(180_000)
@@ -72,6 +77,7 @@ test('the search and the filters find a draft by what is written inside it, and 
   await page.getByRole('button', { name: 'Create draft' }).click()
 
   // A next date of the past on the writ, typed into its row of the list, so the next-date filter has something to find.
+  await editDatesOf(page, WRIT)
   await rowOf(page, WRIT).getByLabel('Next date').fill(PAST_DATE)
   await expect.poll(() => storedDrafts(page), { message: 'the next date is stored' }).toContain(PAST_DATE)
   await expect(page.locator('li')).toHaveCount(2)
@@ -112,6 +118,7 @@ test('the search and the filters find a draft by what is written inside it, and 
   await bar.getByLabel('Finished or not').selectOption('finished')
   await expect(page.getByText('No draft matches the search and the filters.')).toBeVisible()
   await bar.getByRole('button', { name: 'Clear search and filters' }).click()
+  await editDatesOf(page, NOTICE_TITLE)
   await rowOf(page, NOTICE_TITLE).getByLabel('Status').selectOption('filed')
   await bar.getByLabel('Finished or not').selectOption('finished')
   await expect.poll(() => titles(page)).toEqual([NOTICE_TITLE])

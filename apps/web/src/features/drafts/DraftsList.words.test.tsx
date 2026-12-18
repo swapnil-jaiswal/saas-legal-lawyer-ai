@@ -1,7 +1,9 @@
 // Piece W2-DRAFTS: the drafts list takes its words from the catalogue. Without a `t` it reads exactly as version 1 did
-// (English, the same labels the present tests name); with Hindi it says the same things in Devanagari.
+// (English, the same labels the present tests name); with Hindi it says the same things in Devanagari. The five
+// editing fields live behind the "Edit dates" fold, whose words come from the same catalogue.
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { translate } from '@arzi/core/i18n';
 import type { DraftMeta, DraftStatus } from '@arzi/core/types';
 import { DraftsList } from './DraftsList';
@@ -28,8 +30,9 @@ const meta = (over: Partial<DraftMeta> = {}): DraftMeta => ({
 const hi = (key: string) => translate('hi', key);
 
 describe('DraftsList words', () => {
-  it('reads in English when no translate is given, as version 1 did', () => {
+  it('reads in English when no translate is given, as version 1 did', async () => {
     render(<DraftsList drafts={[meta()]} today="2026-12-12" onOpen={vi.fn()} onUpdateMeta={vi.fn()} statuses={statuses} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Edit dates' }));
     expect(screen.getByLabelText('Status')).toBeInTheDocument();
     expect(screen.getByLabelText('Due date')).toBeInTheDocument();
     expect(screen.getByLabelText('Urgent')).toBeInTheDocument();
@@ -37,7 +40,7 @@ describe('DraftsList words', () => {
     expect(screen.getByLabelText('Note')).toBeInTheDocument();
   });
 
-  it('reads in Hindi when the catalogue is bound to Hindi', () => {
+  it('reads in Hindi when the catalogue is bound to Hindi', async () => {
     render(
       <DraftsList
         drafts={[meta({ dueDate: '2026-12-01' })]}
@@ -48,6 +51,7 @@ describe('DraftsList words', () => {
         t={hi}
       />,
     );
+    await userEvent.click(screen.getByRole('button', { name: hi('design_d.drafts.edit_dates') }));
     expect(screen.getByLabelText(hi('drafts.field.status'))).toBeInTheDocument();
     expect(screen.getByLabelText(hi('drafts.field.due_date'))).toBeInTheDocument();
     expect(screen.getByLabelText(hi('drafts.field.urgent'))).toBeInTheDocument();
@@ -64,11 +68,12 @@ describe('DraftsList words', () => {
     expect(screen.getByText(hi('drafts.empty'))).toBeInTheDocument();
   });
 
-  it('writes Hindi to a Hindi screen but stores the same values', () => {
+  it('writes Hindi to a Hindi screen but stores the same values', async () => {
     const onUpdateMeta = vi.fn();
     render(
       <DraftsList drafts={[meta()]} today="2026-12-12" onOpen={vi.fn()} onUpdateMeta={onUpdateMeta} statuses={statuses} t={hi} />,
     );
+    await userEvent.click(screen.getByRole('button', { name: hi('design_d.drafts.edit_dates') }));
     // The words are translated; the values the store receives are not.
     expect(screen.getByLabelText(hi('drafts.field.status'))).toHaveValue('in_progress');
     expect(screen.getByLabelText(hi('drafts.field.note'))).toHaveValue('Invented note');

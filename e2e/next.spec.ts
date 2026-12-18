@@ -459,6 +459,7 @@ test('the tracker over three drafts: a filter, a clear, the week and an open fro
     [drafts[2]?.title ?? '', '2026-12-22'],
   ];
   for (const [title, date] of dueDates) {
+    await rowOf(title).getByRole('button', { name: 'Edit dates' }).click();
     await rowOf(title).getByLabel('Due date').fill(date);
     await expect.poll(() => storedDrafts(page), { message: `the due date ${date} is stored` }).toContain(date);
   }
@@ -546,6 +547,7 @@ test('the tracker and the week request nothing from the relay', async ({ page })
     await page.getByLabel('Document type').selectOption(docType);
     await page.getByRole('button', { name: 'Create draft' }).click();
   }
+  for (const fold of await page.getByRole('button', { name: 'Edit dates' }).all()) await fold.click();
   await page.getByLabel('Due date').first().fill('2026-12-09');
   await page.getByLabel('Due date').nth(1).fill('2027-02-02');
 
