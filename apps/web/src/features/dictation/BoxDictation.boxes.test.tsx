@@ -37,6 +37,7 @@ vi.mock('./DictateButton', async () => {
     onRecordingChange?(recording: boolean): void
     onPendingChange?(hasText: boolean): void
     stopSignal?: number
+    label?: string
   }
   const FakeDictateButton = (props: FakeProps) => {
     const [recording, setRecording] = React.useState(false)
@@ -83,6 +84,7 @@ vi.mock('./DictateButton', async () => {
         {
           type: 'button',
           className: 'dictate__button',
+          'data-label': props.label ?? '',
           'data-recording': recording ? 'yes' : 'no',
           onClick: toggle,
         },
@@ -148,10 +150,34 @@ const withProvider = (ui: ReactNode, status = ENABLED) =>
     </UiLangProvider>,
   )
 
-const rowOf = (box: HTMLTextAreaElement): HTMLElement => {
+const rowOf = (box: HTMLTextAreaElement, label?: string): HTMLElement => {
   const row = box.nextElementSibling
   if (row === null || !row.classList.contains('box-dictation')) throw new Error('no Dictate row after the box')
+  if (row.classList.contains('box-dictation--bar')) throw new Error('Dictate row under the box is marked as a bar')
+  if (label !== undefined) {
+    expect(row.querySelector('.dictate__button')?.getAttribute('data-label')).toBe(label)
+  }
   return row as HTMLElement
+}
+
+/** The Dictate row in the box's own action row ("bar"), found by the label it carries. */
+const barRowOf = (box: HTMLTextAreaElement, label: string): HTMLElement => {
+  const rows = Array.from(document.querySelectorAll<HTMLElement>('.box-dictation--bar')).filter(
+    (row) => row.querySelector('.dictate__button')?.getAttribute('data-label') === label,
+  )
+  if (rows.length !== 1) throw new Error(`expected one Dictate bar labelled "${label}", found ${rows.length}`)
+  const row = rows[0]!
+  if (box.nextElementSibling === row) throw new Error(`Dictate bar for "${label}" sits under its box`)
+  return row
+}
+
+/** No Dictate row and no Dictate button for this box at all. */
+const expectNoDictate = (box: HTMLTextAreaElement, label: string): void => {
+  expect(box.nextElementSibling?.classList.contains('box-dictation') ?? false).toBe(false)
+  const buttons = Array.from(document.querySelectorAll('.dictate__button')).filter(
+    (button) => button.getAttribute('data-label') === label,
+  )
+  expect(buttons).toHaveLength(0)
 }
 
 const placeCaret = (box: HTMLTextAreaElement, start: number, end = start): void => {
@@ -160,20 +186,29 @@ const placeCaret = (box: HTMLTextAreaElement, start: number, end = start): void 
   box.blur()
 }
 
-/** Presses Dictate, stops recording and presses Insert in the row straight after the box. */
-const dictateInto = (
+/** Presses Dictate, stops recording and presses Insert in the given row. */
+const dictateIn = (
   box: HTMLTextAreaElement,
+  row: HTMLElement,
   text: string,
   start = box.value.length,
   end = start,
 ): void => {
   fake.text = text
   placeCaret(box, start, end)
-  const row = rowOf(box)
   fireEvent.click(within(row).getByRole('button', { name: 'Dictate' }))
   fireEvent.click(within(row).getByRole('button', { name: 'Stop recording' }))
   fireEvent.click(within(row).getByRole('button', { name: 'Insert' }))
 }
+
+/** Presses Dictate, stops recording and presses Insert in the row straight after the box. */
+const dictateInto = (
+  box: HTMLTextAreaElement,
+  text: string,
+  start = box.value.length,
+  end = start,
+  label?: string,
+): void => dictateIn(box, rowOf(box, label), text, start, end)
 
 beforeEach(() => {
   fake.text = 'dictated words'
@@ -219,7 +254,8 @@ it('SectionCard instruction: dictated text lands at the cursor once, stays in th
   const onInstruction = vi.fn()
   withProvider(<InstructionHarness onInstruction={onInstruction} />)
   const box = screen.getByRole('textbox', { name: 'Revision instruction' }) as HTMLTextAreaElement
-  dictateInto(box, 'please', 13)
+  const row = barRowOf(box, 'Revision instruction')
+  dictateIn(box, row, 'please', 13)
   const expected = 'Make it short please'
   expect(onInstruction).toHaveBeenCalledTimes(1)
   expect(onInstruction).toHaveBeenCalledWith(expected)
@@ -265,7 +301,8 @@ it('ParagraphEditor: dictated text saves once, survives the save and Undo brings
   withProvider(<ParagraphHarness onSave={onSave} onUndo={onUndo} />)
   fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
   const box = screen.getByRole('textbox', { name: 'Paragraph text' }) as HTMLTextAreaElement
-  dictateInto(box, 'there', 5)
+  const row = barRowOf(box, 'Paragraph text')
+  dictateIn(box, row, 'there', 5)
   expect(box.value).toBe('Hello there')
   expect(document.activeElement).toBe(box)
   expect(onSave).not.toHaveBeenCalled()
@@ -314,7 +351,7 @@ it('FactsAndDates: fact and event text lands at the cursor once, stays through t
   withProvider(<FactsHarness onPatch={onPatch} />)
   const factBox = within(screen.getByRole('list', { name: 'Facts' }))
     .getByRole('textbox', { name: 'Fact' }) as HTMLTextAreaElement
-  dictateInto(factBox, 'stands', 8)
+  dictateIn(factBox, barRowOf(factBox, 'Fact 1'), 'stands', 8)
   expect(onPatch).toHaveBeenCalledTimes(1)
   expect(onPatch.mock.calls[0]![0]).toMatchObject({ facts: [{ id: 'f1', text: 'The fact stands' }] })
   expect(factBox.value).toBe('The fact stands')
@@ -323,7 +360,7 @@ it('FactsAndDates: fact and event text lands at the cursor once, stays through t
   onPatch.mockClear()
   const eventBox = within(screen.getByRole('list', { name: 'List of dates' }))
     .getByRole('textbox', { name: 'Event' }) as HTMLTextAreaElement
-  dictateInto(eventBox, 'happened', 9)
+  dictateIn(eventBox, barRowOf(eventBox, 'Event 1'), 'happened', 9)
   expect(onPatch).toHaveBeenCalledTimes(1)
   expect(onPatch.mock.calls[0]![0]).toMatchObject({ chronology: [{ id: 'c1', event: 'The event happened' }] })
   expect(eventBox.value).toBe('The event happened')
@@ -354,23 +391,20 @@ const PasteHarness = ({ onChange }: { onChange: PasteEntryProps['onChange'] }) =
   )
 }
 
-it('PasteEntry: both boxes take dictated text at the cursor once, keep it in state and refocus', () => {
+it('PasteEntry: bare facts takes dictated text at the cursor once and the impugned order has no Dictate', () => {
   const onChange = vi.fn()
   withProvider(<PasteHarness onChange={onChange} />)
   const order = screen.getByRole('textbox', { name: 'Impugned order' }) as HTMLTextAreaElement
-  dictateInto(order, 'dictated words', 5)
-  expect(onChange).toHaveBeenCalledTimes(1)
-  expect(onChange).toHaveBeenCalledWith({ orderText: 'Order dictated words passed' })
-  expect(order.value).toBe('Order dictated words passed')
-  expect(document.activeElement).toBe(order)
+  expectNoDictate(order, 'Impugned order')
+  expect(onChange).not.toHaveBeenCalled()
 
-  onChange.mockClear()
   const facts = screen.getByRole('textbox', { name: 'Bare facts' }) as HTMLTextAreaElement
-  dictateInto(facts, 'dictated words', 5)
+  dictateInto(facts, 'dictated words', 5, 5, 'Bare facts')
   expect(onChange).toHaveBeenCalledTimes(1)
   expect(onChange).toHaveBeenCalledWith({ bareFacts: 'Facts dictated words' })
   expect(facts.value).toBe('Facts dictated words')
   expect(document.activeElement).toBe(facts)
+  expect(document.querySelectorAll('.box-dictation')).toHaveLength(1)
 })
 
 const InterviewHarness = ({
@@ -413,7 +447,7 @@ it('Interview: an answer box and the interim relief box take dictated text once,
   const boxes = screen.getAllByRole('textbox') as HTMLTextAreaElement[]
   expect(boxes).toHaveLength(8)
   const answer = boxes[0]!
-  dictateInto(answer, 'dictated words', 0)
+  dictateInto(answer, 'dictated words', 0, 0, 'Territorial jurisdiction')
   expect(onAnswer).toHaveBeenCalledTimes(1)
   expect(onAnswer.mock.calls[0]![0]).toMatchObject({ key: 'territorial_jurisdiction', answer: 'dictated words' })
   expect(answer.value).toBe('dictated words')
@@ -421,7 +455,7 @@ it('Interview: an answer box and the interim relief box take dictated text once,
   expect(onStayChange).not.toHaveBeenCalled()
 
   const relief = boxes[7]!
-  dictateInto(relief, 'dictated words', 6)
+  dictateInto(relief, 'dictated words', 6, 6, 'Interim relief')
   expect(onStayChange).toHaveBeenCalledTimes(1)
   expect(onStayChange).toHaveBeenCalledWith({ sought: false, interimRelief: 'Relief dictated words' })
   expect(relief.value).toBe('Relief dictated words')
@@ -449,7 +483,7 @@ it('QuestionsPanel: dictated answer lands at the cursor, stays in the box and Sa
   const onAnswer = vi.fn()
   withProvider(<QuestionsHarness onAnswer={onAnswer} />)
   const box = screen.getByRole('textbox', { name: 'Answer' }) as HTMLTextAreaElement
-  dictateInto(box, 'dictated words', 0)
+  dictateIn(box, barRowOf(box, 'Answer 1'), 'dictated words', 0)
   expect(box.value).toBe('dictated words')
   expect(document.activeElement).toBe(box)
   expect(onAnswer).not.toHaveBeenCalled()
@@ -491,14 +525,13 @@ const DiaryHarness = ({
   )
 }
 
-it('CaseDiaryPanel: note, court and to-do boxes take dictated text once, keep it through the store and refocus', () => {
+it('CaseDiaryPanel: note and to-do take dictated text once through the store, and the court box has no Dictate', () => {
   const onChange = vi.fn()
   const onUndo = vi.fn()
   withProvider(<DiaryHarness onChange={onChange} onUndo={onUndo} />)
   fireEvent.click(screen.getByRole('button', { name: 'Case diary' }))
   const fields: [string, keyof DiaryEntryPatch][] = [
     ['Order in short', 'orderNote'],
-    ['Court or judge', 'courtOrJudge'],
     ['What is to be done', 'toDo'],
   ]
   for (const [label, key] of fields) {
@@ -506,40 +539,42 @@ it('CaseDiaryPanel: note, court and to-do boxes take dictated text once, keep it
     const box = screen.getByRole('textbox', { name: label }) as HTMLTextAreaElement
     const before = box.value
     const expected = `${before} dictated words`
-    dictateInto(box, 'dictated words', before.length)
+    dictateInto(box, 'dictated words', before.length, before.length, label)
     expect(onChange).toHaveBeenCalledTimes(1)
     expect(onChange).toHaveBeenCalledWith('e1', { [key]: expected })
     expect(box.value).toBe(expected)
     expect(document.activeElement).toBe(box)
   }
+  const court = screen.getByRole('textbox', { name: 'Court or judge' }) as HTMLTextAreaElement
+  expectNoDictate(court, 'Court or judge')
+  expect(document.querySelectorAll('.box-dictation')).toHaveLength(2)
   fireEvent.click(screen.getByRole('button', { name: 'Undo delete' }))
   expect(onUndo).toHaveBeenCalledTimes(1)
   expect(onUndo).toHaveBeenCalledWith('e1')
 })
 
 it('two boxes cannot record at once, and the second can once the first stops', () => {
-  const onChange = vi.fn()
-  withProvider(<PasteHarness onChange={onChange} />)
-  const order = screen.getByRole('textbox', { name: 'Impugned order' }) as HTMLTextAreaElement
-  const facts = screen.getByRole('textbox', { name: 'Bare facts' }) as HTMLTextAreaElement
-  const orderRow = rowOf(order)
-  const factsRow = rowOf(facts)
+  const onAnswer = vi.fn()
+  withProvider(<InterviewHarness onAnswer={onAnswer} onStayChange={noop} />)
+  const boxes = screen.getAllByRole('textbox') as HTMLTextAreaElement[]
+  const firstRow = rowOf(boxes[0]!, 'Territorial jurisdiction')
+  const secondRow = rowOf(boxes[1]!)
 
-  placeCaret(order, 5)
-  fireEvent.click(within(orderRow).getByRole('button', { name: 'Dictate' }))
-  expect(within(orderRow).getByRole('button', { name: 'Stop recording' })).toBeInTheDocument()
+  placeCaret(boxes[0]!, 0)
+  fireEvent.click(within(firstRow).getByRole('button', { name: 'Dictate' }))
+  expect(within(firstRow).getByRole('button', { name: 'Stop recording' })).toBeInTheDocument()
 
-  fireEvent.click(within(factsRow).getByRole('button', { name: 'Dictate' }))
-  expect(within(factsRow).getByRole('alert')).toHaveTextContent('Stop the dictation in the other box first.')
-  expect(within(factsRow).getByRole('button', { name: 'Dictate' })).toBeInTheDocument()
-  expect(within(factsRow).queryByRole('button', { name: 'Stop recording' })).toBeNull()
-  expect(onChange).not.toHaveBeenCalled()
+  fireEvent.click(within(secondRow).getByRole('button', { name: 'Dictate' }))
+  expect(within(secondRow).getByRole('alert')).toHaveTextContent('Stop the dictation in the other box first.')
+  expect(within(secondRow).getByRole('button', { name: 'Dictate' })).toBeInTheDocument()
+  expect(within(secondRow).queryByRole('button', { name: 'Stop recording' })).toBeNull()
+  expect(onAnswer).not.toHaveBeenCalled()
 
-  fireEvent.click(within(orderRow).getByRole('button', { name: 'Stop recording' }))
-  fireEvent.click(within(factsRow).getByRole('button', { name: 'Dictate' }))
-  expect(within(factsRow).getByRole('button', { name: 'Stop recording' })).toBeInTheDocument()
-  expect(within(factsRow).queryByRole('alert')).toBeNull()
-  expect(onChange).not.toHaveBeenCalled()
+  fireEvent.click(within(firstRow).getByRole('button', { name: 'Stop recording' }))
+  fireEvent.click(within(secondRow).getByRole('button', { name: 'Dictate' }))
+  expect(within(secondRow).getByRole('button', { name: 'Stop recording' })).toBeInTheDocument()
+  expect(within(secondRow).queryByRole('alert')).toBeNull()
+  expect(onAnswer).not.toHaveBeenCalled()
 })
 
 const ClosingHarness = () => {
