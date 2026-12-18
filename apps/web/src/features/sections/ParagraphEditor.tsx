@@ -153,9 +153,16 @@ export const ParagraphEditor = ({ paragraph, label, render, disabled, onSave, on
           }
         }}
       />
-      <BoxDictation boxRef={textRef} value={typing} onChange={(next) => setTyping(next)} disabled={disabled} />
       <p style={noteStyle}>{t('paragraph_edit.new_paragraph_note')}</p>
       <div style={rowStyle}>
+        <BoxDictation
+          boxRef={textRef}
+          value={typing}
+          onChange={(next) => setTyping(next)}
+          disabled={disabled}
+          placement="bar"
+          label={t('paragraph_edit.text_label')}
+        />
         <button type="button" className="btn-primary" onClick={save} disabled={disabled}>
           {t('paragraph_edit.save')}
         </button>

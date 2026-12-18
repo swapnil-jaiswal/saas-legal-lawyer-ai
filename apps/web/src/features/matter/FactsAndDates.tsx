@@ -4,7 +4,7 @@
 // each fact keeps the quote it was extracted from, and a contradiction is shown
 // on the row it names, matched by section id and paragraph id.
 import { useId, useRef } from 'react';
-import type { CSSProperties, FC } from 'react';
+import type { CSSProperties, FC, ReactNode } from 'react';
 import type { FactsAndDatesProps } from '../../contract';
 import type { ChronologyEntry, Contradiction, Fact, SectionId } from '@arzi/core/matter';
 import { contradictionIn } from '../../i18n/contradictions';
@@ -37,11 +37,16 @@ const fieldLabel: CSSProperties = { fontWeight: 600 };
 
 const contains = (ids: readonly string[], id: string): boolean => ids.includes(id);
 
-const DictatedTextarea = ({ id, rows, value, onChange }: {
+const DictatedTextarea = ({ id, rows, value, onChange, label, below, row }: {
   id: string;
   rows: number;
   value: string;
   onChange(next: string): void;
+  label: string;
+  /** What the box shows just under the text, before the action row: the quote and the contradiction marks. */
+  below?: ReactNode;
+  /** The row the Dictate button joins as its first control, before Confirm and Delete. */
+  row(dictation: ReactNode): ReactNode;
 }) => {
   const ref = useRef<HTMLTextAreaElement | null>(null);
   return (
@@ -54,7 +59,8 @@ const DictatedTextarea = ({ id, rows, value, onChange }: {
         value={value}
         onChange={(event) => onChange(event.target.value)}
       />
-      <BoxDictation boxRef={ref} value={value} onChange={onChange} />
+      {below}
+      {row(<BoxDictation boxRef={ref} value={value} onChange={onChange} placement="bar" label={label} />)}
     </>
   );
 };
@@ -117,30 +123,38 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
               <li key={fact.id} style={row}>
                 <label style={fieldLabel} htmlFor={textId}>{t('facts.fact_label')}</label>
                 <DictatedTextarea id={textId} rows={3} value={fact.text}
-                  onChange={(next) => editFact(fact.id, { text: next })} />
-                {fact.quote === null ? null : <blockquote style={quote}>{fact.quote}</blockquote>}
-                {marksFor('facts', fact.id).map((c) => (
-                  <p key={c.id} role="alert" style={marker}>
-                    {contradictionIn(t, c)}
-                  </p>
-                ))}
-                <div style={buttons}>
-                  {fact.status === 'proposed' ? (
-                    <button type="button" style={actionButton} onClick={() => editFact(fact.id, { status: 'confirmed' })}>
-                      <Icon name="check" size={16} />
-                      {t('facts.confirm')}
-                    </button>
-                  ) : (
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--ok)' }}>
-                      <Icon name="circle-check" size={18} />
-                      {t('facts.confirmed')}
-                    </span>
+                  label={`${t('facts.fact_label')} ${index + 1}`}
+                  below={(
+                    <>
+                      {fact.quote === null ? null : <blockquote style={quote}>{fact.quote}</blockquote>}
+                      {marksFor('facts', fact.id).map((c) => (
+                        <p key={c.id} role="alert" style={marker}>
+                          {contradictionIn(t, c)}
+                        </p>
+                      ))}
+                    </>
                   )}
-                  <button type="button" style={actionButton} onClick={() => onChange({ facts: facts.filter((f) => f.id !== fact.id) })}>
-                    <Icon name="trash-2" size={16} />
-                    {t('facts.delete')}
-                  </button>
-                </div>
+                  onChange={(next) => editFact(fact.id, { text: next })}
+                  row={(dictation) => (
+                    <div style={buttons}>
+                      {dictation}
+                      {fact.status === 'proposed' ? (
+                        <button type="button" style={actionButton} onClick={() => editFact(fact.id, { status: 'confirmed' })}>
+                          <Icon name="check" size={16} />
+                          {t('facts.confirm')}
+                        </button>
+                      ) : (
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--ok)' }}>
+                          <Icon name="circle-check" size={18} />
+                          {t('facts.confirmed')}
+                        </span>
+                      )}
+                      <button type="button" style={actionButton} onClick={() => onChange({ facts: facts.filter((f) => f.id !== fact.id) })}>
+                        <Icon name="trash-2" size={16} />
+                        {t('facts.delete')}
+                      </button>
+                    </div>
+                  )} />
               </li>
             );
           })}
@@ -189,34 +203,42 @@ export const FactsAndDates: FC<FactsAndDatesProps> = ({
                 </div>
                 <label style={fieldLabel} htmlFor={eventId}>{t('facts.event_label')}</label>
                 <DictatedTextarea id={eventId} rows={2} value={entry.event}
-                  onChange={(next) => editEntry(entry.id, { event: next })} />
-                {entry.quote === null ? null : <blockquote style={quote}>{entry.quote}</blockquote>}
-                {marksFor('list_of_dates', entry.id).map((c) => (
-                  <p key={c.id} role="alert" style={marker}>
-                    {contradictionIn(t, c)}
-                  </p>
-                ))}
-                <div style={buttons}>
-                  {entry.status === 'proposed' ? (
-                    <button type="button" style={actionButton} onClick={() => editEntry(entry.id, { status: 'confirmed' })}>
-                      <Icon name="check" size={16} />
-                      {t('facts.confirm')}
-                    </button>
-                  ) : (
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--ok)' }}>
-                      <Icon name="circle-check" size={18} />
-                      {t('facts.confirmed')}
-                    </span>
+                  label={`${t('facts.event_label')} ${index + 1}`}
+                  below={(
+                    <>
+                      {entry.quote === null ? null : <blockquote style={quote}>{entry.quote}</blockquote>}
+                      {marksFor('list_of_dates', entry.id).map((c) => (
+                        <p key={c.id} role="alert" style={marker}>
+                          {contradictionIn(t, c)}
+                        </p>
+                      ))}
+                    </>
                   )}
-                  <button
-                    type="button"
-                    style={actionButton}
-                    onClick={() => onChange({ chronology: chronology.filter((e) => e.id !== entry.id) })}
-                  >
-                    <Icon name="trash-2" size={16} />
-                    {t('facts.delete')}
-                  </button>
-                </div>
+                  onChange={(next) => editEntry(entry.id, { event: next })}
+                  row={(dictation) => (
+                    <div style={buttons}>
+                      {dictation}
+                      {entry.status === 'proposed' ? (
+                        <button type="button" style={actionButton} onClick={() => editEntry(entry.id, { status: 'confirmed' })}>
+                          <Icon name="check" size={16} />
+                          {t('facts.confirm')}
+                        </button>
+                      ) : (
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--ok)' }}>
+                          <Icon name="circle-check" size={18} />
+                          {t('facts.confirmed')}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        style={actionButton}
+                        onClick={() => onChange({ chronology: chronology.filter((e) => e.id !== entry.id) })}
+                      >
+                        <Icon name="trash-2" size={16} />
+                        {t('facts.delete')}
+                      </button>
+                    </div>
+                  )} />
               </li>
             );
           })}

@@ -94,7 +94,8 @@ const TopicField = ({ title, boxId, checkId, stored, onAnswer }: {
         value={stored?.answer ?? ''}
         onChange={(event: ChangeEvent<HTMLTextAreaElement>) => onAnswer({ answer: event.target.value })}
       />
-      <BoxDictation boxRef={boxRef} value={stored?.answer ?? ''} onChange={(next) => onAnswer({ answer: next })} />
+      <BoxDictation boxRef={boxRef} value={stored?.answer ?? ''} onChange={(next) => onAnswer({ answer: next })}
+        label={title} />
       <div style={checkRowStyle}>
         <input
           id={checkId}
@@ -223,7 +224,8 @@ export const Interview = ({ answers, mode, onModeChange, onAnswer, stay, onStayC
             onChange={(event: ChangeEvent<HTMLTextAreaElement>) => onStayChange({ sought: stay.sought, interimRelief: event.target.value })}
           />
           <BoxDictation boxRef={reliefRef} value={stay.interimRelief}
-            onChange={(next) => onStayChange({ sought: stay.sought, interimRelief: next })} />
+            onChange={(next) => onStayChange({ sought: stay.sought, interimRelief: next })}
+            label={t('interview.interim_relief')} />
         </div>
       </fieldset>
     </div>
