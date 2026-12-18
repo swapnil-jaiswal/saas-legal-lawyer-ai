@@ -46,15 +46,32 @@ const refusal = (status: number, code: string) => ({
 
 const getIdToken = (): string => 'made-up-token'
 
-const Harness = () => {
+const Harness = ({ guardRef }: { guardRef?: { current: DictationDraftGuard | null } }) => {
   const [shown, setShown] = useState(true)
   const [value, setValue] = useState('Hello world')
+  const [notice, setNotice] = useState(false)
   const ref = useRef<HTMLTextAreaElement | null>(null)
   return (
     <>
       <button type="button" onClick={() => setShown((now) => !now)}>
         {shown ? 'Hide box' : 'Show box'}
       </button>
+      <button
+        type="button"
+        onClick={() => {
+          // As the workspace's Close does: ask the draft's guard before leaving, without unmounting the box.
+          const guard = guardRef?.current ?? null
+          if (guard !== null && guard.hasPending()) {
+            guard.stopRecording()
+            setNotice(true)
+            return
+          }
+          setNotice(false)
+        }}
+      >
+        Back to drafts
+      </button>
+      {notice ? <p role="alert">Dictated text has not been put in the draft.</p> : null}
       {shown ? (
         <textarea aria-label="box-Fact 1" ref={ref} value={value} onChange={(event) => setValue(event.target.value)} />
       ) : null}
@@ -79,7 +96,7 @@ const provider = (
       fetchImpl={fetchImpl as unknown as typeof fetch}
       guardRef={guardRef}
     >
-      <Harness />
+      <Harness guardRef={guardRef} />
     </BoxDictationProvider>
   </UiLangProvider>
 )
@@ -261,6 +278,130 @@ describe('a failed part with its sound survives unmount and remount', () => {
     expect(guardRef.current?.hasPending()).toBe(true)
     view.rerender(provider(guardRef, fetchImpl, 'acct-2'))
     expect(Array.from(piece.bytes)).toEqual([0, 0, 0, 0])
+    expect(guardRef.current?.hasPending()).toBe(false)
+  })
+})
+
+// A retryable failed part holds its sound inside the mounted box until it is retried or left out. Its marker alone
+// is not preview text, so the draft's guard must count it on its own or Close and opening another draft lose it.
+describe('a retryable failed part still inside the mounted box holds the guard', () => {
+  it('reports pending after Stop and shows the Close notice without unmounting the box', async () => {
+    const fetchImpl = vi.fn().mockResolvedValueOnce(refusal(503, 'dictation_service_busy'))
+    const guardRef: { current: DictationDraftGuard | null } = { current: null }
+    render(provider(guardRef, fetchImpl))
+    await startRecording()
+    const piece = { bytes: new Uint8Array([1, 2, 3, 4]), mime: 'audio/webm;codecs=opus', durationMs: 5_000 }
+    await act(async () => {
+      host.options?.onPiece(piece)
+      await flush()
+    })
+    const box = screen.getByLabelText('box-Fact 1') as HTMLTextAreaElement
+    const row = rowOf(box)
+    expect(await within(row).findByText('The speech service is busy. Try again in a little while.')).toBeTruthy()
+    await act(async () => {
+      fireEvent.click(within(row).getByRole('button', { name: 'Stop: Fact 1' }))
+      await flush()
+    })
+
+    // The box stays mounted and its preview holds only the failed marker; the sound is still kept in the hook.
+    expect(screen.getByLabelText('box-Fact 1')).toBeTruthy()
+    expect(Array.from(piece.bytes)).toEqual([1, 2, 3, 4])
+    expect(guardRef.current?.hasPending()).toBe(true)
+
+    // Close asks first while the box is still on screen, and the box is not unmounted by the notice.
+    fireEvent.click(screen.getByRole('button', { name: 'Back to drafts' }))
+    expect(screen.getByText('Dictated text has not been put in the draft.')).toBeTruthy()
+    expect(screen.getByLabelText('box-Fact 1')).toBeTruthy()
+
+    // Leaving the failed part out lets its sound go and lowers the guard.
+    await act(async () => {
+      fireEvent.click(within(row).getByRole('button', { name: 'Leave it out' }))
+      await flush()
+    })
+    expect(Array.from(piece.bytes)).toEqual([0, 0, 0, 0])
+    expect(guardRef.current?.hasPending()).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: 'Back to drafts' }))
+    expect(screen.queryByText('Dictated text has not been put in the draft.')).toBeNull()
+  })
+})
+
+// Old and new hook instances of the same box key can overlap while a detached drain is in flight; each mounted
+// button owns its own drain token, so the old hook's "drained" never clears the new hook's debt.
+describe('overlapping detached drains for one box key', () => {
+  it('stays pending after the old reply lands until the new tail lands', async () => {
+    const stops: Array<() => void> = []
+    host.stopImpl = () =>
+      new Promise<void>((resolve) => {
+        stops.push(resolve)
+      })
+    let resolveOld: (value: unknown) => void = () => undefined
+    let resolveNew: (value: unknown) => void = () => undefined
+    let calls = 0
+    const fetchImpl = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          calls += 1
+          if (calls === 1) resolveOld = resolve
+          else resolveNew = resolve
+        }),
+    )
+    const guardRef: { current: DictationDraftGuard | null } = { current: null }
+    render(provider(guardRef, fetchImpl))
+    await startRecording()
+    const first = host.options
+    const boxOne = screen.getByLabelText('box-Fact 1') as HTMLTextAreaElement
+    await act(async () => {
+      fireEvent.click(within(rowOf(boxOne)).getByRole('button', { name: 'Stop: Fact 1' }))
+      await flush()
+    })
+    expect(stops).toHaveLength(1)
+    expect(guardRef.current?.hasPending()).toBe(true)
+
+    // The box unmounts while its final piece is still in flight.
+    fireEvent.click(screen.getByRole('button', { name: 'Hide box' }))
+    expect(guardRef.current?.hasPending()).toBe(true)
+
+    // The box mounts again and stops a new recording before the old reply lands.
+    fireEvent.click(screen.getByRole('button', { name: 'Show box' }))
+    await startRecording()
+    const second = host.options
+    const boxTwo = screen.getByLabelText('box-Fact 1') as HTMLTextAreaElement
+    await act(async () => {
+      fireEvent.click(within(rowOf(boxTwo)).getByRole('button', { name: 'Stop: Fact 1' }))
+      await flush()
+    })
+    expect(stops).toHaveLength(2)
+    // The second box leaves the screen too, so only the provider's drain entry holds the guard from here on.
+    fireEvent.click(screen.getByRole('button', { name: 'Hide box' }))
+    expect(screen.queryByLabelText('box-Fact 1')).toBeNull()
+    expect(guardRef.current?.hasPending()).toBe(true)
+
+    // The old tail arrives and its empty reply ends the old hook's drain.
+    await act(async () => {
+      first?.onPiece({ bytes: new Uint8Array([5, 5, 5, 5]), mime: 'audio/webm;codecs=opus', durationMs: 4_000 })
+      stops[0]?.()
+      await flush()
+    })
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+    await act(async () => {
+      resolveOld(okAnswer('   ', 280))
+      await flush()
+    })
+    // The old hook is done, but the new hook still owes its own tail: the key stays pending.
+    expect(guardRef.current?.hasPending()).toBe(true)
+
+    // The new tail arrives and its empty reply lets the guard go.
+    await act(async () => {
+      second?.onPiece({ bytes: new Uint8Array([6, 6, 6, 6]), mime: 'audio/webm;codecs=opus', durationMs: 4_000 })
+      stops[1]?.()
+      await flush()
+    })
+    expect(fetchImpl).toHaveBeenCalledTimes(2)
+    expect(guardRef.current?.hasPending()).toBe(true)
+    await act(async () => {
+      resolveNew(okAnswer('   ', 270))
+      await flush()
+    })
     expect(guardRef.current?.hasPending()).toBe(false)
   })
 })

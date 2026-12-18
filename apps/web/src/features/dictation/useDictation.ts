@@ -143,12 +143,21 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
   const onRecoveredTakenRef = useRef(deps.onRecoveredTaken);
   onRecoveredTakenRef.current = deps.onRecoveredTaken;
 
-  /** Tells the provider whether a piece is still on its way (or the recorder still owes its final piece). */
+  /**
+   * Tells the provider whether a piece is still on its way (or the recorder still owes its final piece), or a failed
+   * part that can still be tried again holds its sound here. A failed part's preview is only its marker, so it is
+   * not live text: without this the guard would let Close or another draft drop its sound while the box is mounted.
+   */
   const syncDraining = useCallback((): void => {
     const owed =
       pendingTailRef.current !== null ||
       closingTailRef.current ||
-      segmentsRef.current.some((segment) => !segment.removed && segment.state === 'sending');
+      segmentsRef.current.some(
+        (segment) =>
+          !segment.removed &&
+          (segment.state === 'sending' ||
+            (segment.state === 'failed' && segment.piece !== null && isRetryableError(segment.error))),
+      );
     if (owed === drainingRef.current) return;
     drainingRef.current = owed;
     onDrainingRef.current?.(owed);
@@ -576,8 +585,10 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
       publishSegments();
       if (errorKindIsGone(segmentsRef.current)) setError(null);
       if (phaseRef.current === 'error') settlePhase();
+      // Leaving out the last failed part with its sound ends what the draft's guard counted as owed.
+      syncDraining();
     },
-    [publishSegments, settlePhase],
+    [publishSegments, settlePhase, syncDraining],
   );
 
   const halt = useCallback((): void => {
