@@ -72,8 +72,9 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = ({ force = false 
 
   const phase: DictationBarPhase = bar?.phase ?? 'idle'
   const listening = phase === 'listening'
+  // R3 NEW-1 + OP M3: switched off with text or gaps held, the bar stays in review so Insert or Discard can clear it.
   const visible =
-    bar !== null && bar.enabled && (DICTATION_BAR_ON || force) && SHOWN_PHASES.has(phase)
+    bar !== null && (bar.enabled || phase === 'review') && (DICTATION_BAR_ON || force) && SHOWN_PHASES.has(phase)
 
   // Track the visual viewport on a phone so the bar sits above the keyboard (decision 10).
   useEffect(() => {
@@ -285,7 +286,7 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = ({ force = false 
                   end: formatClock(gap.endMs),
                 })}
               </span>
-              {gap.retryable ? (
+              {gap.retryable && bar.enabled ? (
                 <button
                   type="button"
                   className="dictation-bar__btn"

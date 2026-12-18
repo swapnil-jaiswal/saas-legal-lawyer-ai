@@ -869,10 +869,14 @@ const DirectHost = ({
   accountKey,
   recoveredParts,
   onLateText,
+  pendingText,
+  onPendingTextTaken,
 }: {
   accountKey: string
   recoveredParts?: readonly RecoveredFailedPart[]
   onLateText?: (text: string, accountKey?: string) => void
+  pendingText?: string
+  onPendingTextTaken?: () => void
 }) => {
   const pendingRef = useRef<(() => boolean) | null>(null)
   const stopRef = useRef<(() => void) | null>(null)
@@ -890,6 +894,8 @@ const DirectHost = ({
         draftKey="draft-1"
         {...(recoveredParts === undefined ? {} : { recoveredParts })}
         {...(onLateText === undefined ? {} : { onLateText })}
+        {...(pendingText === undefined ? {} : { pendingText })}
+        {...(onPendingTextTaken === undefined ? {} : { onPendingTextTaken })}
         pendingRef={pendingRef}
         stopRef={stopRef}
       >
@@ -1224,5 +1230,231 @@ describe('repair R2b: late text is stored under the account that recorded it (OP
     expect(bar().text).toBe('')
     expect(screen.queryByRole('region', { name: 'Dictated text not yet inserted' })).toBeNull()
     expect(guardRef.current?.hasPending()).toBe(false)
+  })
+})
+
+// ---- Repair R3: NEW-1, OP M3 switch-off, OP M2 late text into a mounted bar, undo invalidation ---------------
+
+describe('repair R3: dictation switched off keeps what was said in review (NEW-1, OP M3)', () => {
+  it('keeps phase review, a switched-off line and Insert working while disabled, and clears the guard', async () => {
+    const guardRef = createRef<DictationDraftGuard | null>()
+    const ui = (
+      <>
+        <Probe />
+        <BarBox boxKey="p1" label="Paragraph 1" />
+      </>
+    )
+    const view = renderBar(ui, { guardRef })
+    focusBoxAtEnd('p1')
+    await click('Start dictation')
+    await emit()
+    await click('Stop dictation')
+    await reply(0, ok('kept words'))
+    expect(bar().phase).toBe('review')
+
+    view.rerender(barTree(ui, { guardRef, status: { enabled: false, secondsLeftToday: 0 } }))
+    await act(async () => {
+      for (let i = 0; i < 20; i += 1) await Promise.resolve()
+    })
+    expect(bar().enabled).toBe(false)
+    expect(bar().phase).toBe('review')
+    expect(bar().text).toBe('kept words')
+    expect(bar().errorText).toBe('Dictation is switched off.')
+    expect(bar().canInsert).toBe(true)
+    expect(guardRef.current?.hasPending()).toBe(true)
+
+    // Inserting already-transcribed text needs no service, so it works while disabled.
+    await click('Insert dictated text')
+    expect((screen.getByLabelText('box-p1') as HTMLTextAreaElement).value).toBe('Hello world kept words')
+    expect(bar().text).toBe('')
+    expect(bar().phase).toBe('idle')
+    expect(guardRef.current?.hasPending()).toBe(false)
+  })
+
+  it('clears the guard through Discard while disabled when the bar holds text', async () => {
+    const guardRef = createRef<DictationDraftGuard | null>()
+    const ui = (
+      <>
+        <Probe />
+        <BarBox boxKey="p1" label="Paragraph 1" />
+      </>
+    )
+    const view = renderBar(ui, { guardRef })
+    focusBox('p1')
+    await click('Start dictation')
+    await emit()
+    await click('Stop dictation')
+    await reply(0, ok('kept words'))
+    view.rerender(barTree(ui, { guardRef, status: { enabled: false, secondsLeftToday: 0 } }))
+    await act(async () => {
+      for (let i = 0; i < 20; i += 1) await Promise.resolve()
+    })
+    expect(bar().phase).toBe('review')
+    expect(guardRef.current?.hasPending()).toBe(true)
+
+    await click('Discard dictated text')
+    expect(bar().text).toBe('')
+    expect(bar().phase).toBe('idle')
+    expect(guardRef.current?.hasPending()).toBe(false)
+  })
+
+  it('keeps gaps in review while disabled, refuses Retry and clears them on Discard', async () => {
+    const guardRef = createRef<DictationDraftGuard | null>()
+    const ui = (
+      <>
+        <Probe />
+        <BarBox boxKey="p1" label="Paragraph 1" />
+      </>
+    )
+    const view = renderBar(ui, { guardRef })
+    focusBox('p1')
+    await click('Start dictation')
+    await emit()
+    await click('Stop dictation')
+    await reply(0, { ok: false, error: 'offline' })
+    expect(bar().gaps).toHaveLength(1)
+
+    view.rerender(barTree(ui, { guardRef, status: { enabled: false, secondsLeftToday: 0 } }))
+    await act(async () => {
+      for (let i = 0; i < 20; i += 1) await Promise.resolve()
+    })
+    expect(bar().phase).toBe('review')
+    expect(bar().gaps).toHaveLength(1)
+    expect(guardRef.current?.hasPending()).toBe(true)
+
+    // Retry would call the speech service, so it does nothing while switched off.
+    const sendsBefore = fake.sends.length
+    await click('Retry gap 1')
+    expect(fake.sends).toHaveLength(sendsBefore)
+
+    await click('Discard dictated text')
+    expect(bar().gaps).toEqual([])
+    expect(bar().phase).toBe('idle')
+    expect(guardRef.current?.hasPending()).toBe(false)
+  })
+
+  it('shows the switched-off line in Hindi through the interface language', async () => {
+    const ui = (
+      <>
+        <Probe />
+        <BarBox boxKey="p1" label="Paragraph 1" />
+      </>
+    )
+    const view = renderBar(ui)
+    focusBox('p1')
+    await click('Start dictation')
+    await emit()
+    await click('Stop dictation')
+    await reply(0, ok('kept words'))
+    view.rerender(barTree(ui, { lang: 'hi', status: { enabled: false, secondsLeftToday: 0 } }))
+    await act(async () => {
+      for (let i = 0; i < 20; i += 1) await Promise.resolve()
+    })
+    expect(bar().errorText).toBe('बोलकर लिखना बंद है।')
+  })
+})
+
+describe('repair R3: late text for the bar key is appended while the bar is already mounted (OP M2)', () => {
+  it('appends a late reply from an earlier inner provider as soon as it lands', async () => {
+    const ui = (
+      <>
+        <Probe />
+        <BarBox boxKey="p1" label="Paragraph 1" />
+      </>
+    )
+    const view = renderBar(ui)
+    focusBoxAtEnd('p1')
+    await click('Start dictation')
+    await emit()
+    await click('Stop dictation')
+    const stale = fake.sends[0]
+    expect(bar().phase).toBe('writing')
+
+    // The bar is turned off, so the inner provider unmounts while its reply is still on its way.
+    view.rerender(barTree(ui, { barOn: false }))
+    expect(screen.getByText('no bar')).toBeTruthy()
+    // The bar comes back with a fresh inner provider under the same bar key.
+    view.rerender(barTree(ui, { barOn: true }))
+    expect(bar().text).toBe('')
+
+    await act(async () => {
+      stale?.resolve(ok('late words'))
+      for (let i = 0; i < 40; i += 1) await Promise.resolve()
+    })
+    expect(bar().text).toBe('late words')
+    expect(bar().phase).toBe('review')
+  })
+
+  it('appends pendingText that changes after mount without touching the advocate\'s edits', () => {
+    const taken: number[] = []
+    const onPendingTextTaken = (): void => {
+      taken.push(1)
+    }
+    const view = render(<DirectHost accountKey="acct-1" pendingText="" onPendingTextTaken={onPendingTextTaken} />)
+    expect(bar().text).toBe('')
+    expect(taken).toEqual([])
+
+    view.rerender(<DirectHost accountKey="acct-1" pendingText="first late" onPendingTextTaken={onPendingTextTaken} />)
+    expect(bar().text).toBe('first late')
+    expect(bar().phase).toBe('review')
+    expect(taken).toHaveLength(1)
+
+    // The outer provider clears the kept copy once it is taken; nothing changes.
+    view.rerender(<DirectHost accountKey="acct-1" pendingText="" onPendingTextTaken={onPendingTextTaken} />)
+    expect(bar().text).toBe('first late')
+
+    // A second late text appends after the first, with a space.
+    view.rerender(<DirectHost accountKey="acct-1" pendingText="second late" onPendingTextTaken={onPendingTextTaken} />)
+    expect(bar().text).toBe('first late second late')
+    expect(taken).toHaveLength(2)
+  })
+})
+
+describe('repair R3: undo invalidation on a programmatic change with no event', () => {
+  it('disables Undo insert when the box value changes without an input or change event', async () => {
+    const ui = (
+      <>
+        <Probe />
+        <BarBox boxKey="p1" label="Paragraph 1" />
+      </>
+    )
+    const view = renderBar(ui)
+    focusBoxAtEnd('p1')
+    await click('Start dictation')
+    await emit()
+    await click('Stop dictation')
+    await reply(0, ok('words'))
+    await click('Insert dictated text')
+    expect(bar().canUndo).toBe(true)
+
+    // A programmatic change to the DOM value, with no input or change event.
+    const box = screen.getByLabelText('box-p1') as HTMLTextAreaElement
+    box.value = 'changed by a script'
+    // A parent render of the provider is enough: the undo check compares the box's value on every render.
+    act(() => {
+      view.rerender(barTree(ui))
+    })
+    expect(bar().canUndo).toBe(false)
+  })
+
+  it('keeps Undo insert offered while the box still equals the inserted value', async () => {
+    const ui = (
+      <>
+        <Probe />
+        <BarBox boxKey="p1" label="Paragraph 1" />
+      </>
+    )
+    const view = renderBar(ui)
+    focusBoxAtEnd('p1')
+    await click('Start dictation')
+    await emit()
+    await click('Stop dictation')
+    await reply(0, ok('words'))
+    await click('Insert dictated text')
+    expect(bar().canUndo).toBe(true)
+    act(() => {
+      view.rerender(barTree(ui))
+    })
+    expect(bar().canUndo).toBe(true)
   })
 })

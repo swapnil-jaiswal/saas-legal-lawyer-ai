@@ -23,6 +23,7 @@ import type { DictationApi, DictationPart, RecoveredFailedPart, UseDictationDeps
 import { RecorderStartError } from './recorder'
 import type { DictationRecorder, RecorderOptions, RecorderStartFailure } from './recorder'
 import { createBrowserRecorder } from './browserRecorder'
+import { dictationSwitchedOffLine } from './dictationOff'
 import { DictationBarContext, DictationTargetContext } from './dictationBar'
 import type {
   DictationBar,
@@ -91,6 +92,13 @@ interface CaretSnapshot {
   end: number
 }
 
+interface UndoRecord {
+  boxKey: string
+  before: string
+  after: string
+  caret: number
+}
+
 const BROWSER_TIMERS = {
   setInterval: (callback: () => void, ms: number): unknown => globalThis.setInterval(callback, ms),
   clearInterval: (handle: unknown): void => {
@@ -108,6 +116,12 @@ const isBarLanguage = (value: unknown): value is DictationBarLanguage =>
   value === 'en' || value === 'hi' || value === 'mixed'
 
 const textToInsert = (text: string): string => stripFailedMarkers(text)
+
+/** The box's value as it stands in the DOM when the element is there, else the value React last saw. */
+const boxValueNow = (entry: RegisteredBox): string => {
+  const el = entry.registration.ref.current ?? entry.element
+  return el !== null ? el.value : entry.registration.value
+}
 
 const isRetryable = (error: DictationPart['error']): boolean =>
   error !== 'piece_charged' && error !== 'part_too_long'
@@ -258,9 +272,10 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
     setTick((value) => value + 1)
   }, [])
   const [reviewing, setReviewing] = useState(false)
-  const [undo, setUndo] = useState<{ boxKey: string; before: string; after: string; caret: number } | null>(null)
+  const [undo, setUndo] = useState<UndoRecord | null>(null)
   const undoRef = useRef(undo)
   undoRef.current = undo
+  const renderedUndoRef = useRef<UndoRecord | null>(null)
   const [tooLongError, setTooLongError] = useState<string | null>(null)
   const lockedRef = useRef(false)
   const entriesRef = useRef(new Map<string, RegisteredBox>())
@@ -274,12 +289,15 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
   uiLangRef.current = uiLang
   const phaseRef = useRef<DictationBarPhase>('idle')
   const gapsRef = useRef<readonly DictationBarGap[]>([])
-  const pendingOnMountRef = useRef(pendingText ?? '')
 
-  // Late bar text kept by the outer provider under this bar key is read back once when the bar mounts, then the
-  // kept copy is cleared (OP M2). It waits for review like any text that arrived before the bar came back.
+  // Late bar text kept by the outer provider under this bar key is appended when it arrives: once on mount and also
+  // when a late reply lands while the bar is already mounted (OP M2). Then the kept copy is cleared. The effect
+  // waits for review like any text that arrived before the bar came back.
+  const lastPendingRef = useRef('')
   useEffect(() => {
-    const pending = pendingOnMountRef.current
+    const pending = pendingText ?? ''
+    if (pending === lastPendingRef.current) return
+    lastPendingRef.current = pending
     if (pending.trim() === '') return
     const base = textRef.current
     const next = base === '' ? pending : /\s$/.test(base) ? base + pending : `${base} ${pending}`
@@ -288,7 +306,7 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
     setNewest(null)
     setReviewing(true)
     onPendingTextTakenRef.current?.()
-  }, [])
+  }, [pendingText])
 
   // The bar's text, edits included, is handed to the outer provider's kept store when the bar unmounts, so a
   // remount shows it again and the draft guard counts it (OP M2). A key change (account or draft) is a reset
@@ -338,9 +356,7 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
     if (record === null || record.boxKey !== boxKey) return
     const entry = entriesRef.current.get(boxKey)
     if (entry === undefined) return
-    const el = entry.registration.ref.current ?? entry.element
-    const current = el !== null ? el.value : entry.registration.value
-    if (current === record.after) return
+    if (boxValueNow(entry) === record.after) return
     undoRef.current = null
     setUndo(null)
   }, [])
@@ -445,7 +461,9 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
     textToInsert(text).trim() !== '' ||
     dict.parts.some((part) => part.state === 'failed' || (part.state === 'done' && part.text.trim() !== ''))
   const phase: DictationBarPhase = (() => {
-    if (!enabled) return 'idle'
+    // Dictation switched off under the bar: nothing new is recorded, but text or gaps already held stay in review
+    // so the bar and the header stay visible and Insert or Discard can clear the guard (NEW-1, OP M3).
+    if (!enabled) return hasContent ? 'review' : 'idle'
     if (dict.state === 'asking' || dict.state === 'recording') return 'listening'
     if (dict.state === 'finishing') return 'writing'
     // Text can always be inserted once recording has ended, whatever ended it (DS H3, OP M3): paused (time up or a
@@ -624,8 +642,9 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
     }
   }, [target, targetEntry, tab, tick])
 
+  // Inserting text already in the bar needs no service, so Insert stays open after dictation is switched off
+  // (NEW-1, OP M3); the target must still exist and be visible.
   const canInsert =
-    enabled &&
     phase === 'review' &&
     gaps.length === 0 &&
     targetEntry !== undefined &&
@@ -634,28 +653,29 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
     targetEntry.registration.disabled !== true &&
     textToInsert(text).trim() !== ''
 
-  const canUndo = undo !== null && entriesRef.current.has(undo.boxKey)
+  const undoEntry = undo === null ? undefined : entriesRef.current.get(undo.boxKey)
+  // The record set by this render's insert is trusted once: the box's DOM value catches up in the same commit.
+  // On every later render of the provider the box's current value is compared with it, so a programmatic change
+  // with no input or change event disables Undo insert too (R3 undo invalidation).
+  const undoIsNew = undo !== null && renderedUndoRef.current !== undo
+  renderedUndoRef.current = undo
+  const canUndo =
+    undo !== null &&
+    undoEntry !== undefined &&
+    (undoIsNew || boxValueNow(undoEntry) === undo.after)
 
-  // Undo is offered only while the box still holds exactly the inserted value (DDEC 6); the box's input/change
-  // listeners clear it on typing and this check catches a programmatic change once the DOM holds it.
+  // Undo is offered only while the box still holds exactly the inserted value (DDEC 6). The box's input/change
+  // listeners clear it on typing; this after-commit pass catches a mismatch the render that created the record
+  // could not see yet.
   useEffect(() => {
     if (undo === null) return
     const entry = entriesRef.current.get(undo.boxKey)
-    if (entry === undefined) {
-      undoRef.current = null
-      setUndo(null)
-      return
-    }
-    const el = entry.registration.ref.current ?? entry.element
-    const current = el !== null ? el.value : entry.registration.value
-    if (current !== undo.after) {
-      undoRef.current = null
-      setUndo(null)
-    }
+    if (entry !== undefined && boxValueNow(entry) === undo.after) return
+    undoRef.current = null
+    setUndo(null)
   }, [undo])
 
   const insert = useCallback((): void => {
-    if (!enabledRef.current) return
     const currentTarget = targetRef.current
     if (currentTarget === null) return
     if (phaseRef.current !== 'review' || gapsRef.current.length > 0) return
@@ -698,7 +718,7 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
     if (record === null) return
     const entry = entriesRef.current.get(record.boxKey)
     if (entry === undefined) return
-    if (entry.registration.value !== record.after) return
+    if (boxValueNow(entry) !== record.after) return
     pendingFocusRef.current = { boxKey: record.boxKey, expected: record.before, caret: record.caret }
     entry.registration.onChange(record.before)
     undoRef.current = null
@@ -706,6 +726,8 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
   }, [])
 
   const retry = useCallback((gapId: number): void => {
+    // Retry sends the sound to the speech service, so it does nothing while dictation is switched off (R3).
+    if (!enabledRef.current) return
     const current = phaseRef.current
     if (current === 'listening' || current === 'writing') return
     void dictRef.current.retryFailed(gapId)
@@ -781,7 +803,10 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
 
   // ---- error words ----------------------------------------------------------------------------------------
   let errorText: string | null = null
-  if (enabled) {
+  if (!enabled) {
+    // R3 NEW-1: the bar stays in review with what was said; say why nothing new can be dictated.
+    if (phase === 'review') errorText = dictationSwitchedOffLine(uiLang)
+  } else {
     if (tooLongError !== null) errorText = tooLongError
     else if (dict.state === 'paused' || dict.error === 'paused') errorText = t('dictation.error.paused')
     else if (dict.error === 'offline') errorText = t('dictation.error.offline')

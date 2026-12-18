@@ -7,7 +7,8 @@
 // - nothing renders while DICTATION_BAR_ON is false unless a test passes force.
 import { useEffect, useRef } from 'react'
 import type { FC } from 'react'
-import { useT } from '../../i18n/language'
+import { useT, useUiLang } from '../../i18n/language'
+import { dictationSwitchedOffLine } from './dictationOff'
 import {
   DICTATION_BAR_ON,
   DICTATION_SHORTCUT,
@@ -33,6 +34,7 @@ const isMac = (): boolean => {
 export const DictationToolbar: FC<DictationToolbarProps> = ({ force = false }) => {
   const bar = useDictationBar()
   const t = useT()
+  const uiLang = useUiLang()
 
   // The document shortcut reads the newest phase and actions without re-binding on every render.
   const phaseRef = useRef<DictationBarPhase>('idle')
@@ -42,13 +44,19 @@ export const DictationToolbar: FC<DictationToolbarProps> = ({ force = false }) =
   startRef.current = bar === null ? null : bar.start
   stopRef.current = bar === null ? null : bar.stop
 
-  const visible = bar !== null && bar.enabled && (DICTATION_BAR_ON || force)
+  // R3 NEW-1 + OP M3: switched off with text or gaps held, the header keeps its target line and notice in review.
+  const visible =
+    bar !== null && (bar.enabled || bar.phase === 'review') && (DICTATION_BAR_ON || force)
   const visibleRef = useRef(visible)
   visibleRef.current = visible
+  const enabledRef = useRef(bar?.enabled ?? false)
+  enabledRef.current = bar?.enabled ?? false
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       if (!visibleRef.current) return
+      // Nothing starts or stops while dictation is switched off.
+      if (!enabledRef.current) return
       if (event.defaultPrevented) return
       // Escape never stops or discards (decision 8); only the fixed shortcut acts.
       if (event.key.toLowerCase() !== DICTATION_SHORTCUT.key) return
@@ -72,6 +80,8 @@ export const DictationToolbar: FC<DictationToolbarProps> = ({ force = false }) =
 
   const isStop = bar.phase === 'listening' || bar.phase === 'asking'
   const writing = bar.phase === 'writing'
+  // Switched off: Dictate and the shortcut are hidden and the notice says why (R3 NEW-1, OP M3).
+  const switchedOff = !bar.enabled
 
   const secondsLeftToday = Math.max(0, Math.floor(bar.secondsLeftToday))
   const minutesLeft = Math.floor(secondsLeftToday / 60)
@@ -89,23 +99,29 @@ export const DictationToolbar: FC<DictationToolbarProps> = ({ force = false }) =
   return (
     <div className="dictation-toolbar" role="group" aria-label={t('dictation.button.dictate')}>
       <div className="dictation-toolbar__row">
-        <button
-          type="button"
-          className="dictation-toolbar__button"
-          aria-keyshortcuts={ariaShortcut}
-          aria-pressed={isStop}
-          disabled={writing}
-          onMouseDown={(event) => {
-            // Keeps focus and the caret in the advocate's box (decision 2).
-            event.preventDefault()
-          }}
-          onClick={() => {
-            if (isStop) bar.stop()
-            else if (!writing) bar.start()
-          }}
-        >
-          {isStop ? t('dictation.button.stop') : t('dictation.button.dictate')}
-        </button>
+        {switchedOff ? (
+          <span className="dictation-toolbar__off" role="status">
+            {dictationSwitchedOffLine(uiLang)}
+          </span>
+        ) : (
+          <button
+            type="button"
+            className="dictation-toolbar__button"
+            aria-keyshortcuts={ariaShortcut}
+            aria-pressed={isStop}
+            disabled={writing}
+            onMouseDown={(event) => {
+              // Keeps focus and the caret in the advocate's box (decision 2).
+              event.preventDefault()
+            }}
+            onClick={() => {
+              if (isStop) bar.stop()
+              else if (!writing) bar.start()
+            }}
+          >
+            {isStop ? t('dictation.button.stop') : t('dictation.button.dictate')}
+          </button>
+        )}
 
         {target !== null && target.visible && dictateInto !== null ? (
           <span
@@ -153,9 +169,11 @@ export const DictationToolbar: FC<DictationToolbarProps> = ({ force = false }) =
           </button>
         ) : null}
 
-        <kbd className="dictation-toolbar__shortcut" aria-hidden="true">
-          {shortcutLabel}
-        </kbd>
+        {switchedOff ? null : (
+          <kbd className="dictation-toolbar__shortcut" aria-hidden="true">
+            {shortcutLabel}
+          </kbd>
+        )}
       </div>
 
       <p className="dictation-toolbar__minutes">{minutesLine}</p>

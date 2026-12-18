@@ -235,4 +235,34 @@ describe('DictationToolbar', () => {
     )
     expect(screen.getByText('जहाँ आप शब्द रखना चाहते हैं, वहाँ क्लिक करें।')).toBeInTheDocument()
   })
+
+  it('keeps the target line while switched off, hides Dictate and the shortcut and shows the switched-off line', () => {
+    // R3 NEW-1 + OP M3: with enabled false in review, only the target line, Undo and the notice remain.
+    const bar = makeBar({ enabled: false, phase: 'review', canInsert: true, canUndo: true })
+    renderToolbar(bar, { force: true })
+    expect(screen.getByText('Dictate into Paragraph 4')).toBeInTheDocument()
+    expect(screen.getByText('Dictation is switched off.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Dictate' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument()
+    expect(screen.queryByText(DICTATION_SHORTCUT_LABEL.other)).not.toBeInTheDocument()
+    // Undo insert is local, so it stays offered.
+    fireEvent.click(screen.getByRole('button', { name: 'Undo insert' }))
+    expect(bar.undo).toHaveBeenCalledTimes(1)
+    // The fixed shortcut does nothing while dictation is off.
+    fireEvent.keyDown(document, { key: 'y', ctrlKey: true, shiftKey: true })
+    expect(bar.start).not.toHaveBeenCalled()
+    expect(bar.stop).not.toHaveBeenCalled()
+  })
+
+  it('speaks the switched-off line in Hindi', () => {
+    render(
+      <UiLangProvider value="hi">
+        <DictationBarContext.Provider value={makeBar({ enabled: false, phase: 'review' })}>
+          <DictationToolbar force />
+        </DictationBarContext.Provider>
+      </UiLangProvider>,
+    )
+    expect(screen.getByText('बोलकर लिखना बंद है।')).toBeInTheDocument()
+    expect(screen.getByText('Paragraph 4 में बोलकर लिखें')).toBeInTheDocument()
+  })
 })

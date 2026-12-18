@@ -463,4 +463,38 @@ describe('DictationReviewBar', () => {
     expect(screen.getByText('जाँच के लिए तैयार')).toBeInTheDocument()
     expect(englishLeft(view.container, ['Paragraph 4'])).toEqual([])
   })
+
+  it('stays visible in review after dictation is switched off, hides Retry and keeps Discard and Insert', () => {
+    // R3 NEW-1 + OP M3: with enabled false the bar holds what was said for Insert or Discard.
+    const off = makeBar({
+      enabled: false,
+      phase: 'review',
+      text: 'kept words',
+      gaps: [{ id: 7, startMs: 12_000, endMs: 19_000, retryable: true }],
+      canInsert: true,
+      errorText: 'Dictation is switched off.',
+    })
+    renderBar(off, { force: true })
+    expect(screen.getByRole('textbox', { name: 'Dictated text to check' })).toHaveValue('kept words')
+    // The error line and the polite status announcement both carry the switched-off line.
+    expect(screen.getAllByText('Dictation is switched off.')).toHaveLength(2)
+    expect(screen.queryByRole('button', { name: /counts again/i })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Type instead' })).toBeInTheDocument()
+    const insert = screen.getByRole('button', { name: 'Insert into Paragraph 4' })
+    expect(insert).toBeEnabled()
+    fireEvent.click(insert)
+    expect(off.insert).toHaveBeenCalledTimes(1)
+    const discard = screen.getByRole('button', { name: 'Discard' })
+    expect(discard).toBeEnabled()
+    fireEvent.click(discard)
+    expect(off.discard).toHaveBeenCalledTimes(1)
+  })
+
+  it('still hides the bar when disabled outside review', () => {
+    for (const phase of ['idle', 'listening', 'writing', 'paused', 'error'] as const) {
+      const view = renderBar(makeBar({ enabled: false, phase }), { force: true })
+      expect(view.container.firstChild).toBeNull()
+      view.unmount()
+    }
+  })
 })
