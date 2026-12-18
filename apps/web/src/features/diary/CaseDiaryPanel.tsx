@@ -105,7 +105,6 @@ interface EntryRowProps {
 const DiaryEntryRow = ({ entry, idBase, lang, undoable, onChange, onRemove, onUndo }: EntryRowProps) => {
   const word = (key: DiaryKey): string => diaryWord(lang, key)
   const noteRef = useRef<HTMLTextAreaElement | null>(null)
-  const courtRef = useRef<HTMLTextAreaElement | null>(null)
   const toDoRef = useRef<HTMLTextAreaElement | null>(null)
   const [hearing, setHearing] = useTyped(entry.hearingDate ?? '')
   const [note, setNote] = useTyped(entry.orderNote)
@@ -178,7 +177,7 @@ const DiaryEntryRow = ({ entry, idBase, lang, undoable, onChange, onRemove, onUn
       <BoxDictation boxRef={noteRef} value={note} onChange={(next) => {
         setNote(next)
         onChange(entry.id, { orderNote: next })
-      }} />
+      }} label={word('diary.field.order_note')} maxLength={DIARY_NOTE_MAX} />
 
       <div style={fields}>
         <div style={wideFieldBox}>
@@ -190,7 +189,6 @@ const DiaryEntryRow = ({ entry, idBase, lang, undoable, onChange, onRemove, onUn
               date boxes above stay date boxes, which the switch never touches. */}
           <textarea
             id={courtId}
-            ref={courtRef}
             rows={2}
             style={control}
             maxLength={DIARY_TEXT_MAX}
@@ -200,10 +198,6 @@ const DiaryEntryRow = ({ entry, idBase, lang, undoable, onChange, onRemove, onUn
               onChange(entry.id, { courtOrJudge: event.target.value })
             }}
           />
-          <BoxDictation boxRef={courtRef} value={court} onChange={(next) => {
-            setCourt(next)
-            onChange(entry.id, { courtOrJudge: next })
-          }} />
         </div>
         <div style={wideFieldBox}>
           <label style={label} htmlFor={toDoId}>
@@ -224,7 +218,7 @@ const DiaryEntryRow = ({ entry, idBase, lang, undoable, onChange, onRemove, onUn
           <BoxDictation boxRef={toDoRef} value={toDo} onChange={(next) => {
             setToDo(next)
             onChange(entry.id, { toDo: next })
-          }} />
+          }} label={word('diary.field.to_do')} maxLength={DIARY_TEXT_MAX} />
         </div>
       </div>
 

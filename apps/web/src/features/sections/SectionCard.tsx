@@ -341,10 +341,17 @@ export const SectionCard = ({
               value={instruction}
               onChange={(event) => onInstruction(event.target.value)}
             />
-            <BoxDictation boxRef={instructionRef} value={instruction} onChange={onInstruction} disabled={busy} />
           </div>
 
           <div style={buttonRowStyle}>
+            <BoxDictation
+              boxRef={instructionRef}
+              value={instruction}
+              onChange={onInstruction}
+              disabled={busy}
+              placement="bar"
+              label={t('sections.revision_instruction')}
+            />
             <button
               type="button"
               onClick={() => (mine ? setAskReplace('revise') : onRevise(instruction.trim()))}
