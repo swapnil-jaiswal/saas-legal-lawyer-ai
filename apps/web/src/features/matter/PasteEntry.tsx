@@ -38,7 +38,6 @@ const nameButtonStyle: CSSProperties = { display: 'block', width: '100%', margin
 export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasParty, changedSinceSnapshot,
   stalePreview, onChange, onAddName, onSubmit, onRefreshPreview, busy }: PasteEntryProps) => {
   const fieldId = useId();
-  const orderRef = useRef<HTMLTextAreaElement | null>(null);
   const factsRef = useRef<HTMLTextAreaElement | null>(null);
   const orderId = `${fieldId}-order`;
   const factsId = `${fieldId}-facts`;
@@ -75,13 +74,11 @@ export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasPa
         </label>
         <textarea
           id={orderId}
-          ref={orderRef}
           style={controlStyle}
           rows={8}
           value={orderText}
           onChange={(event: ChangeEvent<HTMLTextAreaElement>) => onChange({ orderText: event.target.value })}
         />
-        <BoxDictation boxRef={orderRef} value={orderText} onChange={(next) => onChange({ orderText: next })} />
       </div>
 
       <div style={fieldStyle}>
@@ -96,7 +93,12 @@ export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasPa
           value={bareFacts}
           onChange={(event: ChangeEvent<HTMLTextAreaElement>) => onChange({ bareFacts: event.target.value })}
         />
-        <BoxDictation boxRef={factsRef} value={bareFacts} onChange={(next) => onChange({ bareFacts: next })} />
+        <BoxDictation
+          boxRef={factsRef}
+          value={bareFacts}
+          onChange={(next) => onChange({ bareFacts: next })}
+          label={t('facts.bare_facts')}
+        />
       </div>
 
       {suggestedNames.length > 0 ? (
