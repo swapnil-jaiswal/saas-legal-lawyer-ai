@@ -3,4 +3,6 @@
 import type { UiCatalogue } from '../signaturesNext'
 
 export const designWWords: UiCatalogue = {
+  'design_w.actions': { en: 'Draft actions', hi: 'मसौदे की कार्रवाइयाँ' },
+  'design_w.continue_to': { en: 'Continue to {tab}', hi: '{tab} पर जाएँ' },
 }
