@@ -97,19 +97,7 @@ interface Segment {
   /** Time from the start of this recording, in milliseconds. */
   startMs: number;
   endMs: number;
-  /** True once this part has been handed to the client; a part still waiting may take a short tail in. */
-  startedSend: boolean;
 }
-
-/** A final tail under this is never sent alone: it folds into the piece before, or must meet the relay minimum. */
-const SHORT_TAIL_MS = 1_000;
-
-const concatBytes = (a: Uint8Array, b: Uint8Array): Uint8Array => {
-  const out = new Uint8Array(a.length + b.length);
-  out.set(a, 0);
-  out.set(b, a.length);
-  return out;
-};
 
 const errorKindIsGone = (segments: readonly Segment[]): boolean =>
   !segments.some((segment) => !segment.removed && segment.state === 'failed');
@@ -327,7 +315,6 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
     async (segment: Segment, generation: number): Promise<void> => {
       const piece = segment.piece;
       if (piece === null || segment.removed || generationRef.current !== generation) return;
-      segment.startedSend = true;
       let result: DictationPieceResult;
       try {
         result = await deps.client.send(piece);
@@ -413,7 +400,6 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
               error: stopped.kind,
               startMs: stoppedStart,
               endMs: stoppedEnd,
-              startedSend: false,
             });
             nextIdRef.current += 1;
             publishSegments();
@@ -427,45 +413,13 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
         syncDraining();
         return;
       }
-      // A final tail under 1 s is never sent as a piece of its own when the piece before it is still waiting:
-      // fold it into that piece so a lone word is not dropped or billed as a whole second.
-      if (piece.durationMs < SHORT_TAIL_MS) {
-        let previous: Segment | undefined;
-        for (let i = segmentsRef.current.length - 1; i >= 0; i -= 1) {
-          const candidate = segmentsRef.current[i];
-          if (candidate !== undefined && !candidate.removed) {
-            previous = candidate;
-            break;
-          }
-        }
-        if (
-          previous !== undefined &&
-          previous.state === 'sending' &&
-          !previous.startedSend &&
-          previous.piece !== null
-        ) {
-          const before = previous.piece;
-          const mergedBytes = concatBytes(before.bytes, piece.bytes);
-          const mergedDuration = before.durationMs + Math.max(0, piece.durationMs);
-          before.bytes.fill(0);
-          piece.bytes.fill(0);
-          previous.piece = {
-            bytes: mergedBytes,
-            mime: before.mime !== '' ? before.mime : piece.mime,
-            durationMs: mergedDuration,
-          };
-          previous.endMs = previous.startMs + mergedDuration;
-          timelineRef.current.set(generation, previous.endMs);
-          publishSegments();
-          syncDraining();
-          return;
-        }
-        // No piece before to fold into: send it only if it meets the relay's minimum.
-        if (piece.durationMs < DICTATION_MIN_MS) {
-          piece.bytes.fill(0);
-          syncDraining();
-          return;
-        }
+      // The restored rule (R1): a final tail is sent as its own piece when it is at least 500 ms and dropped
+      // below that. No two recordings are ever joined byte to byte: their concatenation is not one valid audio
+      // file, so the second part could be lost silently.
+      if (piece.durationMs < DICTATION_MIN_MS) {
+        piece.bytes.fill(0);
+        syncDraining();
+        return;
       }
       const startMs = timelineRef.current.get(generation) ?? 0;
       const endMs = startMs + Math.max(0, piece.durationMs);
@@ -479,7 +433,6 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
         handedOn: false,
         startMs,
         endMs,
-        startedSend: false,
       };
       nextIdRef.current += 1;
       segmentsRef.current.push(segment);
@@ -658,7 +611,6 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
         if (previousError !== 'offline' && segment.piece !== null) renewPieceId(segment.piece);
         segment.state = 'sending';
         segment.error = undefined;
-        segment.startedSend = true;
         chainRef.current = chainRef.current
           .catch(() => undefined)
           .then(() => sendSegment(segment, generation));
@@ -796,7 +748,6 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
         error: item.error,
         startMs: recoveredStart,
         endMs: item.endMs ?? recoveredStart + Math.max(0, item.piece.durationMs),
-        startedSend: true,
       });
     }
     nextIdRef.current = next;

@@ -75,8 +75,8 @@ const Target = () => {
   return <textarea aria-label="box-p1" ref={ref} value={value} onChange={(event) => setValue(event.target.value)} />
 }
 
-const tree = () => (
-  <UiLangProvider value="en">
+const tree = (lang: 'en' | 'hi' = 'en') => (
+  <UiLangProvider value={lang}>
     <BoxDictationProvider
       status={{ enabled: true, secondsLeftToday: 100 }}
       language="en"
@@ -128,6 +128,14 @@ describe('optional P3b fields', () => {
     render(tree())
     expect(latest?.level).toBe(0)
     expect(latest?.gaps).toEqual([{ id: 5, startMs: 0, endMs: 0, retryable: true }])
+  })
+
+  it('shows the still_recording words through the bar errorText path in English and Hindi', () => {
+    api = makeApi({ state: 'recording', error: 'still_recording' })
+    const view = render(tree())
+    expect(latest?.errorText).toBe('Stop first, then try that part again.')
+    view.rerender(tree('hi'))
+    expect(latest?.errorText).toBe('पहले रोकें, फिर उस हिस्से पर फिर कोशिश करें।')
   })
 
   it('retry and drop call the hook with the gap id when not listening', async () => {

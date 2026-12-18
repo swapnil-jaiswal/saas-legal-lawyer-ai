@@ -453,7 +453,7 @@ describe('phases, text and gaps', () => {
     expect(bar().text).toBe('my own edit two')
   })
 
-  it('turns failed parts into gaps with timings defaulting to 0, blocks Insert and retries or drops them', async () => {
+  it('turns failed parts into gaps with their real part timings after the join, blocks Insert and retries or drops them', async () => {
     renderBar(
       <>
         <Probe />
@@ -468,7 +468,9 @@ describe('phases, text and gaps', () => {
     await reply(1, { ok: false, error: 'offline' })
     await click('Stop dictation')
     expect(bar().phase).toBe('review')
-    expect(bar().gaps).toEqual([{ id: 2, startMs: 0, endMs: 0, retryable: true }])
+    // After the P3a+P3b+P4 join, useDictation gives real part startMs/endMs: each emit() is 4000 ms, so the
+    // second part is 4-8 s of the recording, not the 0/0 placeholder the pre-join bar assumed.
+    expect(bar().gaps).toEqual([{ id: 2, startMs: 4000, endMs: 8000, retryable: true }])
     expect(bar().canInsert).toBe(false)
 
     await click('Retry gap 2')
@@ -525,7 +527,8 @@ describe('phases, text and gaps', () => {
     await emit()
     await reply(0, { ok: false, error: 'piece_charged' })
     await click('Stop dictation')
-    expect(bar().gaps).toEqual([{ id: 1, startMs: 0, endMs: 0, retryable: false }])
+    // After the P3a+P3b+P4 join, useDictation gives real part startMs/endMs: the one 4000 ms part is 0-4 s.
+    expect(bar().gaps).toEqual([{ id: 1, startMs: 0, endMs: 4000, retryable: false }])
   })
 
   it('measures the listening time and freezes it at Stop', async () => {

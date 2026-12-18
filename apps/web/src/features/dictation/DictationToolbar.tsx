@@ -135,6 +135,22 @@ export const DictationToolbar: FC<DictationToolbarProps> = ({ force = false }) =
           <span className="dictation-toolbar__target">{t('dictation.bar.choose_target')}</span>
         ) : null}
 
+        {bar.canUndo ? (
+          <button
+            type="button"
+            className="dictation-toolbar__button"
+            onMouseDown={(event) => {
+              // Keeps focus and the caret in the advocate's box (decision 2).
+              event.preventDefault()
+            }}
+            onClick={() => {
+              bar.undo()
+            }}
+          >
+            {t('dictation.bar.undo_insert')}
+          </button>
+        ) : null}
+
         <kbd className="dictation-toolbar__shortcut" aria-hidden="true">
           {shortcutLabel}
         </kbd>

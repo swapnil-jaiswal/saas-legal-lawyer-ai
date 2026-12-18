@@ -127,4 +127,10 @@ export const dictationWords: UiCatalogue = {
   'dictation.bar.undo_insert': { en: 'Undo insert', hi: 'जोड़ना वापस लें' },
   'dictation.bar.jump_latest': { en: 'Jump to latest', hi: 'नवीनतम पर जाएँ' },
   'dictation.bar.text_label': { en: 'Dictated text to check', hi: 'जाँचने के लिए बोलकर लिखा पाठ' },
+
+  // Retry or leave out was asked for while the microphone is still on.
+  'dictation.error.still_recording': {
+    en: 'Stop first, then try that part again.',
+    hi: 'पहले रोकें, फिर उस हिस्से पर फिर कोशिश करें।',
+  },
 }

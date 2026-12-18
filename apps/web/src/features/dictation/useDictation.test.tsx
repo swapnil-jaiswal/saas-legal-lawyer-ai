@@ -1307,7 +1307,7 @@ describe('useDictation', () => {
     ]);
   });
 
-  it('folds a final tail under 1 s into the piece before when that piece has not been sent yet', async () => {
+  it('never folds a tail into a waiting piece: 400 ms is dropped, 500 ms is sent as its own file', async () => {
     let releaseFirst: ((value: DictationPieceResult) => void) | null = null;
     const sent: AudioPiece[] = [];
     const host = makeRecorderHost();
@@ -1322,7 +1322,7 @@ describe('useDictation', () => {
               releaseFirst = resolve;
             });
           }
-          return Promise.resolve(ok('second', 30));
+          return Promise.resolve(ok(`part${audio.bytes[0]}`, 30));
         }),
         sendAll: vi.fn(async () => []),
       },
@@ -1337,32 +1337,42 @@ describe('useDictation', () => {
       host.emit(piece(1, 6_000));
       await flush();
     });
-    // The first piece is in flight; the second piece waits in the queue when the short tail arrives.
+    // The first piece is in flight; the queued piece has not been sent yet when the short tail arrives.
     const queued = piece(2, 6_000);
-    const tail = piece(3, 400);
+    const tooShort = piece(3, 400);
     await act(async () => {
       host.emit(queued);
+      host.emit(tooShort);
+      await flush();
+    });
+    expect(sent).toHaveLength(1);
+    // Restored rule: the 400 ms tail is dropped on its own, never joined byte to byte onto the queued piece.
+    expect(Array.from(tooShort.bytes)).toEqual([0, 0, 0, 0]);
+    expect(Array.from(queued.bytes)).toEqual([2, 2, 2, 2]);
+    const tail = piece(4, 500);
+    await act(async () => {
       host.emit(tail);
       await flush();
     });
     expect(sent).toHaveLength(1);
-    expect(Array.from(queued.bytes)).toEqual([0, 0, 0, 0]);
-    expect(Array.from(tail.bytes)).toEqual([0, 0, 0, 0]);
     await act(async () => {
       releaseFirst?.(ok('first', 30));
       await flush();
     });
-    expect(sent).toHaveLength(2);
-    expect(Array.from(sent[1]!.bytes)).toEqual([2, 2, 2, 2, 3, 3, 3, 3]);
-    expect(sent[1]!.durationMs).toBe(6_400);
+    expect(sent).toHaveLength(3);
+    expect(sent[1]!.durationMs).toBe(6_000);
+    expect(Array.from(sent[1]!.bytes)).toEqual([2, 2, 2, 2]);
+    expect(sent[2]!.durationMs).toBe(500);
+    expect(Array.from(sent[2]!.bytes)).toEqual([4, 4, 4, 4]);
     await act(async () => {
       await result.current.stop();
       await flush();
     });
-    expect(result.current.text).toBe('first second');
+    expect(result.current.text).toBe('first part2 part4');
     expect(result.current.parts.map((part) => [part.startMs, part.endMs])).toEqual([
       [0, 6_000],
-      [6_000, 12_400],
+      [6_000, 12_000],
+      [12_000, 12_500],
     ]);
   });
 

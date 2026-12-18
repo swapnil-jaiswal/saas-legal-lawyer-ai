@@ -103,6 +103,23 @@ describe('DictationToolbar', () => {
     expect(bar.showTarget).toHaveBeenCalledTimes(1)
   })
 
+  it('shows Undo insert beside the target line while canUndo is true and calls undo', () => {
+    const bar = makeBar({ canUndo: true })
+    const view = renderToolbar(bar, { force: true })
+    const undo = screen.getByRole('button', { name: 'Undo insert' })
+    // Keeps focus and the caret in the advocate's box, like the Dictate button.
+    const down = createEvent.mouseDown(undo)
+    fireEvent(undo, down)
+    expect(down.defaultPrevented).toBe(true)
+    fireEvent.click(undo)
+    expect(bar.undo).toHaveBeenCalledTimes(1)
+    view.unmount()
+
+    // Without an insert to undo the toolbar has no Undo insert; the bar keeps its own disabled copy.
+    renderToolbar(makeBar({ canUndo: false }), { force: true })
+    expect(screen.queryByRole('button', { name: 'Undo insert' })).not.toBeInTheDocument()
+  })
+
   it('keeps focus in the box on mousedown, calls start when idle and stop while listening', () => {
     const idle = makeBar()
     const view = renderToolbar(idle, { force: true })

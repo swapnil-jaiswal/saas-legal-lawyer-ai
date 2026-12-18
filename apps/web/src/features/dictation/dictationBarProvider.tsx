@@ -690,6 +690,7 @@ export const DictationBarProvider: FC<DictationBarProviderProps> = ({
     else if (dict.error === 'too_long') errorText = t('dictation.error.too_long')
     else if (dict.error === 'service_busy') errorText = t('dictation.error.service_busy')
     else if (dict.error === 'not_configured') errorText = t('dictation.error.unavailable')
+    else if (dict.error === 'still_recording') errorText = t('dictation.error.still_recording')
     else if (dict.state === 'error' && startErrorRef.current === 'mic_denied') errorText = t('dictation.error.mic_denied')
     else if (dict.state === 'error' && startErrorRef.current === 'no_microphone') {
       errorText = t('dictation.error.no_microphone')
