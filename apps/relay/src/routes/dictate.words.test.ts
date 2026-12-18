@@ -25,10 +25,14 @@ const record = (): UsageRecord => ({ month: '2030-01', draftMatterIds: [], summa
 
 function setup() {
   const claimDictation = vi.fn(async (): Promise<DictationClaim> => ({ ok: true, claimId: 'claim-1', secondsLeft: 77 }))
+  const dispatchDictation = vi.fn(async () => undefined)
+  const releaseDictation = vi.fn(async () => undefined)
+  const settleDictation = vi.fn(async () => undefined)
   const dictationLedger: DictationLedgerWithSettle = {
     claimDictation,
-    releaseDictation: vi.fn(async () => undefined),
-    settleDictation: vi.fn(async () => undefined),
+    dispatchDictation,
+    releaseDictation,
+    settleDictation,
     dictationLeft: vi.fn(async () => 50),
   }
   const callSpeech = vi.fn(async (_ai: unknown, _request: SpeechRequest): Promise<SpeechOutcome> => ({ ok: true, text: 'ok' }))
@@ -43,7 +47,7 @@ function setup() {
     ai: { run: vi.fn(async () => ({ text: 'unused' })) }, config: CONFIG, limits: LIMITS, dictationLedger,
     callSpeech, promptFor: vi.fn(() => 'PROMPT-en'),
   }
-  return { deps, authorize, claimDictation, callSpeech }
+  return { deps, authorize, claimDictation, dispatchDictation, releaseDictation, settleDictation, callSpeech }
 }
 
 const body = (extra: Record<string, unknown> = {}): string =>
@@ -96,21 +100,28 @@ describe('handleDictate: personal words', () => {
     ['a number', 12],
     ['null', null],
     ['an array', ['Court']],
-  ])('refuses %s with bad_request before sign-in, claim or call', async (_name, words) => {
+  ])('refuses %s with bad_request after sign-in, before claim, dispatch, settle or call', async (_name, words) => {
     const s = setup()
     const r = await post(s.deps, body({ words }))
     expect(r.status).toBe(400)
     expect(r.json.error?.code).toBe('bad_request')
-    expect(s.authorize).not.toHaveBeenCalled()
+    // Sign-in comes before the body; nothing is charged or called after it.
+    expect(s.authorize).toHaveBeenCalledTimes(1)
     expect(s.claimDictation).not.toHaveBeenCalled()
+    expect(s.dispatchDictation).not.toHaveBeenCalled()
+    expect(s.releaseDictation).not.toHaveBeenCalled()
+    expect(s.settleDictation).not.toHaveBeenCalled()
     expect(s.callSpeech).not.toHaveBeenCalled()
   })
 
-  it('still refuses an unknown extra field', async () => {
+  it('still refuses an unknown extra field after sign-in, with no claim and no call', async () => {
     const s = setup()
     const r = await post(s.deps, body({ extra: 'x' }))
     expect(r.status).toBe(400)
     expect(r.json.error?.code).toBe('bad_request')
+    expect(s.authorize).toHaveBeenCalledTimes(1)
+    expect(s.claimDictation).not.toHaveBeenCalled()
+    expect(s.dispatchDictation).not.toHaveBeenCalled()
     expect(s.callSpeech).not.toHaveBeenCalled()
   })
 })
