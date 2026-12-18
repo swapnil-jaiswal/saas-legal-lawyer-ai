@@ -34,6 +34,8 @@ import { safeStorage } from '../../auth/safeStorage'
 import { useT, useUiLang } from '../../i18n/language'
 import { DictateButton, FAILED_PART_MARKER, stripFailedMarkers as stripLiveMarkers } from './DictateButton'
 import type { RecoveredFailedPart } from './useDictation'
+import { DICTATION_BAR_ON, useDictationBar, useDictationTarget } from './dictationBar'
+import { DictationBarProvider } from './dictationBarProvider'
 import './boxDictation.css'
 
 /** Kept in step with DictateButton's own keys: one notice state and one language for the whole workspace. */
@@ -199,6 +201,12 @@ export interface BoxDictationProviderProps {
   fetchImpl?: typeof fetch
   /** Filled with the open draft's dictation state, for the workspace's Close to ask before leaving. */
   guardRef?: RefObject<DictationDraftGuard | null>
+  /** Builds the single-provider bar state (DDEC 1-3, 6, 7, 9) even while the build-time switch is off; tests only. */
+  barOn?: boolean
+  /** The tab on screen: a change while idle clears the target (DDEC 2). */
+  tab?: string
+  /** Called by the bar's Show before it scrolls to and focuses the target box. */
+  onShowTarget?(tab: string | undefined, boxKey: string): void
   children?: ReactNode
 }
 
@@ -218,11 +226,17 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
   accountKey = '',
   fetchImpl,
   guardRef,
+  barOn = false,
+  tab,
+  onShowTarget,
   children,
 }) => {
   const block = status ?? dictation
   const enabled = block?.enabled === true
   const statusSeconds = enabled ? Math.max(0, Math.floor(block?.secondsLeftToday ?? 0)) : 0
+  const barActive = DICTATION_BAR_ON || barOn === true
+  const barPendingRef = useRef<(() => boolean) | null>(null)
+  const barStopRef = useRef<(() => void) | null>(null)
 
   const [languageChoice, setLanguageChoice] = useState<DictationLanguage>(() => {
     const remembered = readLocal(BOX_LANGUAGE_KEY)
@@ -429,6 +443,8 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
     if (guardRef === undefined || guardRef === null) return undefined
     const api: DictationDraftGuard = {
       hasPending: () => {
+        // With the bar on, the guard reads the bar's state (DDEC 7), never the DOM.
+        if (barPendingRef.current !== null && barPendingRef.current()) return true
         if (ownerRef.current !== null) return true
         if (liveTextRef.current.size > 0) return true
         const account = currentAccountRef.current
@@ -448,7 +464,10 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
           return stripped.trim() !== '' || stripped !== entry.text
         })
       },
-      stopRecording: () => coordinator.stopOwner(),
+      stopRecording: () => {
+        coordinator.stopOwner()
+        barStopRef.current?.()
+      },
     }
     guardRef.current = api
     return () => {
@@ -471,6 +490,25 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
       window.removeEventListener('pagehide', handlePageHide)
     }
   }, [coordinator])
+
+  const barKey = `${accountKey}\u0000${draftKey}\u0000bar`
+  const handleBarRecoveredTaken = useCallback((): void => {
+    coordinator.takeRecovered(barKey)
+  }, [coordinator, barKey])
+  const handleBarFailedKept = useCallback(
+    (parts: RecoveredFailedPart[]): void => {
+      coordinator.keepRecovered(barKey, parts)
+    },
+    [coordinator, barKey],
+  )
+  const handleBarLateText = useCallback(
+    (text: string): void => {
+      // A reply that arrives after the bar's own hook let go is kept by account, draft and field, never shown
+      // for another account (the coordinator refuses a key from a previous account).
+      if (text.trim() !== '') coordinator.appendPending(barKey, text, '', null)
+    },
+    [coordinator, barKey],
+  )
 
   const value = useMemo<BoxDictationContextValue>(
     () => ({
@@ -537,7 +575,32 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
           ))}
         </div>
       )}
-      {children}
+      {barActive ? (
+        <DictationBarProvider
+          enabled={enabled}
+          secondsLeft={secondsLeft}
+          reportSecondsLeft={reportSecondsLeft}
+          language={languageChoice}
+          setLanguage={setLanguage}
+          getIdToken={getIdToken}
+          relayBaseUrl={relayBaseUrl}
+          fetchImpl={fetchImpl}
+          accountKey={accountKey}
+          draftKey={draftKey}
+          tab={tab}
+          onShowTarget={onShowTarget}
+          recoveredParts={recovered[barKey]}
+          onRecoveredTaken={handleBarRecoveredTaken}
+          onFailedKept={handleBarFailedKept}
+          onLateText={handleBarLateText}
+          pendingRef={barPendingRef}
+          stopRef={barStopRef}
+        >
+          {children}
+        </DictationBarProvider>
+      ) : (
+        children
+      )}
     </Ctx.Provider>
   )
 }
@@ -654,6 +717,8 @@ export interface BoxDictationProps {
   placement?: 'under' | 'bar'
   /** Names the box for the button and its preview, e.g. "Fact 3". Display only. */
   label?: string
+  /** The tab this box sits on, for the bar's target visibility (DDEC 2). */
+  tab?: string
   /** The longest value the box accepts; an insert past it is refused with both texts kept. */
   maxLength?: number
 }
@@ -724,6 +789,7 @@ export const BoxDictation: FC<BoxDictationProps> = ({
   disabled = false,
   placement = 'under',
   label,
+  tab,
   maxLength,
 }) => {
   const ctx = useContext(Ctx)
@@ -731,6 +797,20 @@ export const BoxDictation: FC<BoxDictationProps> = ({
   const uiLang = useUiLang()
   const words = wordsFor(uiLang)
   const id = useId()
+  const boxLabel = label ?? ''
+  const keyPart = boxKey === '' ? id : boxKey
+  // With the bar on, a box only registers as a target; the bar owns the button, the text and the recorder.
+  const bar = useDictationBar()
+  useDictationTarget({
+    boxKey: keyPart,
+    label: boxLabel,
+    ...(tab === undefined ? {} : { tab }),
+    ref: boxRef,
+    value,
+    onChange,
+    ...(maxLength === undefined ? {} : { maxLength }),
+    ...(disabled ? { disabled } : {}),
+  })
   const rowRef = useRef<HTMLDivElement | null>(null)
   const cursorRef = useRef<{ start: number; end: number } | null>(null)
   const activeRef = useRef(false)
@@ -751,8 +831,6 @@ export const BoxDictation: FC<BoxDictationProps> = ({
   const stopSignals = direct?.stopSignals
   const enabled = direct !== null && direct.status.enabled
   enabledRef.current = enabled
-  const boxLabel = label ?? ''
-  const keyPart = boxKey === '' ? id : boxKey
   const myKey = direct === null ? '' : `${direct.accountKey}\u0000${direct.draftKey}\u0000${keyPart}`
   const keyRef = useRef(myKey)
   keyRef.current = myKey
@@ -1086,6 +1164,7 @@ export const BoxDictation: FC<BoxDictationProps> = ({
     }
   }
 
+  if (bar !== null) return null
   if (direct === null || coordinator === null) return null
 
   const rowClass =

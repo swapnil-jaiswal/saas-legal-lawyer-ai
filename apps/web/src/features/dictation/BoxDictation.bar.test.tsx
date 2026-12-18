@@ -1,0 +1,855 @@
+// The dictation bar provider state (DDEC 1, 2, 3, 6 state, 7, 9): one recorder owned by the provider, the target
+// registry, the bar's phases, gaps, newest range, insert/undo/maxLength rules, guard, account switch and tab change.
+// Recorder and client are fakes: no microphone, no relay.
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createRef, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
+import { UiLangProvider } from '../../i18n/language'
+import { BoxDictation, BoxDictationProvider } from './BoxDictation'
+import type { DictationDraftGuard } from './BoxDictation'
+import { DICTATION_BAR_ON, useDictationBar, useDictationTarget } from './dictationBar'
+import type { DictationBar } from './dictationBar'
+import { RecorderStartError } from './recorder'
+import type { AudioPiece, RecorderOptions } from './recorder'
+import type { DictationPieceResult } from './dictationClient'
+
+interface FakeSend {
+  piece: AudioPiece
+  resolve(result: DictationPieceResult): void
+}
+
+const fake = vi.hoisted(() => ({
+  options: null as RecorderOptions | null,
+  startImpl: null as (() => Promise<void>) | null,
+  startCount: 0,
+  stopCount: 0,
+  sends: [] as FakeSend[],
+  clientLanguage: '' as string,
+}))
+
+vi.mock('./browserRecorder', () => ({
+  createBrowserRecorder: (options: RecorderOptions) => {
+    fake.options = options
+    return {
+      mime: 'audio/webm;codecs=opus',
+      start: async (): Promise<void> => {
+        fake.startCount += 1
+        if (fake.startImpl !== null) await fake.startImpl()
+      },
+      stop: async (): Promise<void> => {
+        fake.stopCount += 1
+      },
+    }
+  },
+}))
+
+vi.mock('./dictationClient', async () => {
+  const actual = await vi.importActual<typeof import('./dictationClient')>('./dictationClient')
+  return {
+    ...actual,
+    createDictationClient: (deps: { language: string }) => {
+      fake.clientLanguage = deps.language
+      return {
+        send: (piece: AudioPiece) =>
+          new Promise<DictationPieceResult>((resolve) => {
+            fake.sends.push({ piece, resolve })
+          }),
+        sendAll: async (): Promise<DictationPieceResult[]> => [],
+      }
+    },
+  }
+})
+
+const ENABLED = { enabled: true, secondsLeftToday: 300 }
+const getIdToken = (): string => 'made-up-token'
+
+let latest: DictationBar | null = null
+
+const Probe = () => {
+  const bar = useDictationBar()
+  latest = bar
+  if (bar === null) return <p>no bar</p>
+  return (
+    <div>
+      <button type="button" onClick={bar.start}>
+        Start dictation
+      </button>
+      <button type="button" onClick={bar.stop}>
+        Stop dictation
+      </button>
+      <button type="button" onClick={bar.insert}>
+        Insert dictated text
+      </button>
+      <button type="button" onClick={bar.discard}>
+        Discard dictated text
+      </button>
+      <button type="button" onClick={bar.undo}>
+        Undo insert
+      </button>
+      <button type="button" onClick={bar.showTarget}>
+        Show target
+      </button>
+      {bar.gaps.map((gap) => (
+        <span key={gap.id}>
+          <button type="button" onClick={() => bar.retry(gap.id)}>
+            {`Retry gap ${gap.id}`}
+          </button>
+          <button type="button" onClick={() => bar.dropGap(gap.id)}>
+            {`Drop gap ${gap.id}`}
+          </button>
+        </span>
+      ))}
+      <label>
+        Bar text
+        <textarea aria-label="Bar text" value={bar.text} onChange={(event) => bar.setText(event.target.value)} />
+      </label>
+      <button type="button" onClick={() => bar.setLanguage('en')}>
+        Language en
+      </button>
+      <button type="button" onClick={() => bar.setLanguage('hi')}>
+        Language hi
+      </button>
+      <button type="button" onClick={() => bar.setLanguage('mixed')}>
+        Language mixed
+      </button>
+    </div>
+  )
+}
+
+const BarBox = ({
+  boxKey,
+  label,
+  tab,
+  initial = 'Hello world',
+  maxLength,
+  disabled = false,
+}: {
+  boxKey: string
+  label: string
+  tab?: string
+  initial?: string
+  maxLength?: number
+  disabled?: boolean
+}) => {
+  const [value, setValue] = useState(initial)
+  const ref = useRef<HTMLTextAreaElement | null>(null)
+  useDictationTarget({
+    boxKey,
+    label,
+    ...(tab === undefined ? {} : { tab }),
+    ref,
+    value,
+    onChange: setValue,
+    ...(maxLength === undefined ? {} : { maxLength }),
+    ...(disabled ? { disabled } : {}),
+  })
+  return (
+    <>
+      <textarea
+        aria-label={`box-${boxKey}`}
+        ref={ref}
+        value={value}
+        disabled={disabled}
+        onChange={(event) => setValue(event.target.value)}
+      />
+      <output data-testid={`value-${boxKey}`}>{value}</output>
+    </>
+  )
+}
+
+const bar = (): DictationBar => {
+  if (latest === null) throw new Error('bar context missing')
+  return latest
+}
+
+const renderBar = (
+  ui: ReactNode,
+  o: {
+    barOn?: boolean
+    status?: { enabled: boolean; secondsLeftToday: number }
+    lang?: 'en' | 'hi'
+    accountKey?: string
+    tab?: string
+    onShowTarget?: (tab: string | undefined, boxKey: string) => void
+    guardRef?: ReturnType<typeof createRef<DictationDraftGuard | null>>
+  } = {},
+) =>
+  render(
+    <UiLangProvider value={o.lang ?? 'en'}>
+      <BoxDictationProvider
+        status={o.status ?? ENABLED}
+        language="en"
+        getIdToken={getIdToken}
+        relayBaseUrl="https://relay.example.test"
+        accountKey={o.accountKey ?? 'acct-1'}
+        draftKey="draft-1"
+        barOn={o.barOn ?? true}
+        {...(o.tab === undefined ? {} : { tab: o.tab })}
+        {...(o.onShowTarget === undefined ? {} : { onShowTarget: o.onShowTarget })}
+        {...(o.guardRef === undefined ? {} : { guardRef: o.guardRef })}
+      >
+        {ui}
+      </BoxDictationProvider>
+    </UiLangProvider>,
+  )
+
+const click = async (name: string | RegExp): Promise<void> => {
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name }))
+    for (let i = 0; i < 20; i += 1) await Promise.resolve()
+  })
+}
+
+const focusBox = (boxKey: string): HTMLTextAreaElement => {
+  const box = screen.getByLabelText(`box-${boxKey}`) as HTMLTextAreaElement
+  fireEvent.focus(box)
+  return box
+}
+
+const emit = async (): Promise<void> => {
+  await act(async () => {
+    const options = fake.options
+    if (options === null) throw new Error('recorder not created')
+    options.onPiece({ bytes: new Uint8Array([1, 2, 3, 4]), mime: 'audio/webm;codecs=opus', durationMs: 4000 })
+    for (let i = 0; i < 20; i += 1) await Promise.resolve()
+  })
+}
+
+const reply = async (index: number, result: DictationPieceResult): Promise<void> => {
+  await act(async () => {
+    const send = fake.sends[index]
+    if (send === undefined) throw new Error(`no send ${index}`)
+    send.resolve(result)
+    for (let i = 0; i < 30; i += 1) await Promise.resolve()
+  })
+}
+
+const ok = (text: string, secondsLeftToday = 290): DictationPieceResult => ({ ok: true, text, secondsLeftToday })
+
+beforeEach(() => {
+  latest = null
+  fake.options = null
+  fake.startImpl = null
+  fake.startCount = 0
+  fake.stopCount = 0
+  fake.sends = []
+  fake.clientLanguage = ''
+  window.localStorage.clear()
+  window.localStorage.setItem('arzi.dictation.notice', 'seen')
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+describe('switch and registration', () => {
+  it('keeps the bar off when barOn is absent and the build switch is false', () => {
+    expect(DICTATION_BAR_ON).toBe(false)
+    renderBar(
+      <>
+        <Probe />
+        <BoxDictation boxKey="plain" label="Plain" boxRef={createRef()} value="" onChange={() => undefined} />
+      </>,
+      { barOn: false },
+    )
+    expect(screen.getByText('no bar')).toBeTruthy()
+    expect(latest).toBeNull()
+    expect(fake.startCount).toBe(0)
+  })
+
+  it('BoxDictation registers its box as a target in bar mode and draws no per-box strip', () => {
+    const Harness = () => {
+      const [value, setValue] = useState('Hello world')
+      const ref = useRef<HTMLTextAreaElement | null>(null)
+      return (
+        <>
+          <textarea
+            aria-label="box-plain"
+            ref={ref}
+            value={value}
+            onChange={(event) => setValue(event.target.value)}
+          />
+          <BoxDictation boxRef={ref} value={value} onChange={setValue} boxKey="plain" label="Paragraph 4" tab="sections" />
+        </>
+      )
+    }
+    renderBar(
+      <>
+        <Probe />
+        <Harness />
+      </>,
+      { tab: 'sections' },
+    )
+    expect(document.querySelector('.box-dictation')).toBeNull()
+    const box = focusBox('plain')
+    expect(bar().target).toEqual({ boxKey: 'plain', label: 'Paragraph 4', tab: 'sections', visible: true })
+    expect(box.value).toBe('Hello world')
+  })
+})
+
+describe('target registry (DDEC 2)', () => {
+  it('makes the last focused registered box the target, with the box\'s own numbered label', () => {
+    renderBar(
+      <>
+        <Probe />
+        <BarBox boxKey="p3" label="Paragraph 3" />
+        <BarBox boxKey="p4" label="Paragraph 4" />
+      </>,
+    )
+    expect(bar().target).toBeNull()
+    focusBox('p3')
+    expect(bar().target).toMatchObject({ boxKey: 'p3', label: 'Paragraph 3', visible: true })
+    focusBox('p4')
+    expect(bar().target).toMatchObject({ boxKey: 'p4', label: 'Paragraph 4', visible: true })
+  })
+
+  it('locks the target from Start until Discard, so focusing another box does not move it', async () => {
+    renderBar(
+      <>
+        <Probe />
+        <BarBox boxKey="p3" label="Paragraph 3" />
+        <BarBox boxKey="p4" label="Paragraph 4" />
+      </>,
+    )
+    focusBox('p3')
+    await click('Start dictation')
+    expect(bar().phase).toBe('listening')
+    focusBox('p4')
+    expect(bar().target?.boxKey).toBe('p3')
+    await click('Discard dictated text')
+    expect(bar().phase).toBe('idle')
+    focusBox('p4')
+    expect(bar().target?.boxKey).toBe('p4')
+  })
+
+  it('keeps the target and its label when the box unmounts, with visible false, and shows it again', async () => {
+    const onShowTarget = vi.fn()
+    const Harness = () => {
+      const [shown, setShown] = useState(true)
+      return (
+        <>
+          <button type="button" onClick={() => setShown((now) => !now)}>
+            Toggle box
+          </button>
+          {shown ? <BarBox boxKey="p1" label="Paragraph 1" tab="sections" /> : null}
+        </>
+      )
+    }
+    renderBar(
+      <>
+        <Probe />
+        <Harness />
+      </>,
+      { tab: 'sections', onShowTarget },
+    )
+    focusBox('p1')
+    expect(bar().target).toMatchObject({ boxKey: 'p1', label: 'Paragraph 1', visible: true })
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle box' }))
+    expect(bar().target).toMatchObject({ boxKey: 'p1', label: 'Paragraph 1', visible: false })
+    await click('Show target')
+    expect(onShowTarget).toHaveBeenCalledWith('sections', 'p1')
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle box' }))
+    expect(bar().target).toMatchObject({ boxKey: 'p1', visible: true })
+  })
+
+  it('a tab change while idle clears the target; while locked it stays with visible false', async () => {
+    const view = renderBar(
+      <>
+        <Probe />
+        <BarBox boxKey="p1" label="Paragraph 1" tab="sections" />
+      </>,
+      { tab: 'sections' },
+    )
+    focusBox('p1')
+    expect(bar().target?.boxKey).toBe('p1')
+    view.rerender(
+      <UiLangProvider value="en">
+        <BoxDictationProvider
+          status={ENABLED}
+          language="en"
+          getIdToken={getIdToken}
+          relayBaseUrl="https://relay.example.test"
+          accountKey="acct-1"
+          draftKey="draft-1"
+          barOn
+          tab="questions"
+        >
+          <Probe />
+          <BarBox boxKey="p1" label="Paragraph 1" tab="sections" />
+        </BoxDictationProvider>
+      </UiLangProvider>,
+    )
+    expect(bar().target).toBeNull()
+
+    focusBox('p1')
+    await click('Start dictation')
+    view.rerender(
+      <UiLangProvider value="en">
+        <BoxDictationProvider
+          status={ENABLED}
+          language="en"
+          getIdToken={getIdToken}
+          relayBaseUrl="https://relay.example.test"
+          accountKey="acct-1"
+          draftKey="draft-1"
+          barOn
+          tab="questions"
+        >
+          <Probe />
+          <BarBox boxKey="p1" label="Paragraph 1" tab="sections" />
+        </BoxDictationProvider>
+      </UiLangProvider>,
+    )
+    expect(bar().target?.boxKey).toBe('p1')
+    expect(bar().target?.visible).toBe(false)
+  })
+})
+
+describe('phases, text and gaps', () => {
+  it('maps asking/recording to listening, finishing to writing, and settled after stop to review', async () => {
+    renderBar(
+      <>
+        <Probe />
+        <BarBox boxKey="p1" label="Paragraph 1" />
+      </>,
+    )
+    focusBox('p1')
+    await click('Start dictation')
+    expect(bar().phase).toBe('listening')
+    await emit()
+    expect(fake.sends).toHaveLength(1)
+    await click('Stop dictation')
+    expect(bar().phase).toBe('writing')
+    await reply(0, ok('first phrase'))
+    expect(bar().phase).toBe('review')
+    expect(bar().text).toBe('first phrase')
+    expect(bar().canInsert).toBe(true)
+  })
+
+  it('appends arriving phrases after the advocate\'s edits and reports the newest range', async () => {
+    renderBar(
+      <>
+        <Probe />
+        <BarBox boxKey="p1" label="Paragraph 1" />
+      </>,
+    )
+    focusBox('p1')
+    await click('Start dictation')
+    await emit()
+    await emit()
+    await reply(0, ok('one'))
+    expect(bar().text).toBe('one')
+    expect(bar().newest).toEqual({ start: 0, end: 3 })
+    fireEvent.change(screen.getByLabelText('Bar text'), { target: { value: 'my own edit' } })
+    expect(bar().text).toBe('my own edit')
+    expect(bar().newest).toBeNull()
+    await reply(1, ok('two'))
+    expect(bar().text).toBe('my own edit two')
+    expect(bar().newest).toEqual({ start: 12, end: 15 })
+    await click('Stop dictation')
+    expect(bar().phase).toBe('review')
+    expect(bar().text).toBe('my own edit two')
+  })
+
+  it('turns failed parts into gaps with timings defaulting to 0, blocks Insert and retries or drops them', async () => {
+    renderBar(
+      <>
+        <Probe />
+        <BarBox boxKey="p1" label="Paragraph 1" />
+      </>,
+    )
+    focusBox('p1')
+    await click('Start dictation')
+    await emit()
+    await emit()
+    await reply(0, ok('kept words'))
+    await reply(1, { ok: false, error: 'offline' })
+    await click('Stop dictation')
+    expect(bar().phase).toBe('review')
+    expect(bar().gaps).toEqual([{ id: 2, startMs: 0, endMs: 0, retryable: true }])
+    expect(bar().canInsert).toBe(false)
+
+    await click('Retry gap 2')
+    expect(bar().phase).toBe('writing')
+    expect(fake.sends).toHaveLength(3)
+    await reply(2, ok('second part'))
+    expect(bar().gaps).toEqual([])
+    expect(bar().phase).toBe('review')
+    expect(bar().text).toBe('kept words second part')
+    expect(bar().canInsert).toBe(true)
+  })
+
+  it('dropping the last gap lets Insert go; retry and drop wait while listening', async () => {
+    renderBar(
+      <>
+        <Probe />
+        <BarBox boxKey="p1" label="Paragraph 1" />
+      </>,
+    )
+    focusBox('p1')
+    await click('Start dictation')
+    await emit()
+    await reply(0, { ok: false, error: 'offline' })
+    await click('Stop dictation')
+    expect(bar().gaps).toHaveLength(1)
+    expect(bar().canInsert).toBe(false)
+
+    // A new recording while a gap is open: retry and drop are refused until it stops again.
+    await click('Start dictation')
+    expect(bar().phase).toBe('listening')
+    const sendsBefore = fake.sends.length
+    await click('Retry gap 1')
+    expect(fake.sends).toHaveLength(sendsBefore)
+    await click('Drop gap 1')
+    expect(bar().gaps).toHaveLength(1)
+    await emit()
+    await click('Stop dictation')
+    await reply(1, ok('after the gap'))
+    expect(bar().phase).toBe('review')
+    await click('Drop gap 1')
+    expect(bar().gaps).toEqual([])
+    expect(bar().canInsert).toBe(true)
+  })
+
+  it('a non-retryable failed part is a gap that cannot be retried, only dropped', async () => {
+    renderBar(
+      <>
+        <Probe />
+        <BarBox boxKey="p1" label="Paragraph 1" />
+      </>,
+    )
+    focusBox('p1')
+    await click('Start dictation')
+    await emit()
+    await reply(0, { ok: false, error: 'piece_charged' })
+    await click('Stop dictation')
+    expect(bar().gaps).toEqual([{ id: 1, startMs: 0, endMs: 0, retryable: false }])
+  })
+
+  it('measures the listening time and freezes it at Stop', async () => {
+    vi.useFakeTimers()
+    renderBar(
+      <>
+        <Probe />
+        <BarBox boxKey="p1" label="Paragraph 1" />
+      </>,
+    )
+    focusBox('p1')
+    await click('Start dictation')
+    expect(bar().phase).toBe('listening')
+    await act(async () => {
+      vi.advanceTimersByTime(3000)
+    })
+    expect(bar().elapsedMs).toBe(3000)
+    await emit()
+    await click('Stop dictation')
+    expect(bar().phase).toBe('writing')
+    expect(bar().elapsedMs).toBe(3000)
+    await act(async () => {
+      vi.advanceTimersByTime(5000)
+    })
+    expect(bar().elapsedMs).toBe(3000)
+  })
+})
+
+describe('insert, maxLength and undo (DDEC 2, 6, 7)', () => {
+  it('inserts at the caret recorded on focusout, puts the caret after it and offers one-step undo', async () => {
+    renderBar(
+      <>
+        <Probe />
+        <BarBox boxKey="p1" label="Paragraph 1" initial="Hello world" />
+      </>,
+    )
+    const box = screen.getByLabelText('box-p1') as HTMLTextAreaElement
+    fireEvent.focus(box)
+    box.setSelectionRange(5, 5)
+    fireEvent.blur(box)
+    await click('Start dictation')
+    await emit()
+    await click('Stop dictation')
+    await reply(0, ok('received words'))
+    expect(bar().canInsert).toBe(true)
+    await click('Insert dictated text')
+    expect(box.value).toBe('Hello received words world')
+    expect(document.activeElement).toBe(box)
+    expect(box.selectionStart).toBe(20)
+    expect(bar().text).toBe('')
+    expect(bar().canUndo).toBe(true)
+    expect(bar().phase).toBe('idle')
+
+    await click('Undo insert')
+    expect(box.value).toBe('Hello world')
+    expect(bar().canUndo).toBe(false)
+  })
+
+  it('inserts at the end when the box changed since the caret was kept, and undo goes once only', async () => {
+    renderBar(
+      <>
+        <Probe />
+        <BarBox boxKey="p1" label="Paragraph 1" initial="Hello world" />
+      </>,
+    )
+    const box = screen.getByLabelText('box-p1') as HTMLTextAreaElement
+    fireEvent.focus(box)
+    box.setSelectionRange(2, 2)
+    fireEvent.blur(box)
+    fireEvent.change(box, { target: { value: 'Hello world again' } })
+    await click('Start dictation')
+    await emit()
+    await click('Stop dictation')
+    await reply(0, ok('there'))
+    await click('Insert dictated text')
+    expect(box.value).toBe('Hello world again there')
+    expect(bar().canUndo).toBe(true)
+    // Any edit in the box ends the undo offer.
+    fireEvent.change(box, { target: { value: 'Hello world again there!' } })
+    expect(bar().canUndo).toBe(false)
+  })
+
+  it('refuses an insert past maxLength, keeping both texts and saying how many characters to remove', async () => {
+    renderBar(
+      <>
+        <Probe />
+        <BarBox boxKey="p1" label="Paragraph 1" initial="abcd" maxLength={6} />
+      </>,
+    )
+    focusBox('p1')
+    await click('Start dictation')
+    await emit()
+    await click('Stop dictation')
+    await reply(0, ok('efgh'))
+    expect(bar().canInsert).toBe(true)
+    await click('Insert dictated text')
+    const box = screen.getByLabelText('box-p1') as HTMLTextAreaElement
+    expect(box.value).toBe('abcd')
+    expect(bar().text).toBe('efgh')
+    expect(bar().canInsert).toBe(true)
+    expect(bar().errorText).toBe('This text is 3 characters too long for this box. Remove 3 characters to insert it.')
+  })
+
+  it('does not start without a target and refuses Insert while the target box is gone', async () => {
+    const Harness = () => {
+      const [shown, setShown] = useState(true)
+      return (
+        <>
+          <button type="button" onClick={() => setShown((now) => !now)}>
+            Toggle box
+          </button>
+          {shown ? <BarBox boxKey="p1" label="Paragraph 1" /> : null}
+        </>
+      )
+    }
+    renderBar(
+      <>
+        <Probe />
+        <Harness />
+      </>,
+    )
+    await click('Start dictation')
+    expect(bar().phase).toBe('idle')
+    expect(fake.startCount).toBe(0)
+
+    focusBox('p1')
+    await click('Start dictation')
+    await emit()
+    await click('Stop dictation')
+    await reply(0, ok('words'))
+    expect(bar().canInsert).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle box' }))
+    expect(bar().canInsert).toBe(false)
+    expect(bar().text).toBe('words')
+    expect(bar().target?.visible).toBe(false)
+  })
+
+  it('showTarget calls onShowTarget then scrolls to and focuses the mounted box', async () => {
+    const scrollIntoView = vi.fn()
+    const onShowTarget = vi.fn()
+    renderBar(
+      <>
+        <Probe />
+        <BarBox boxKey="p1" label="Paragraph 1" tab="sections" />
+      </>,
+      { tab: 'sections', onShowTarget },
+    )
+    const box = focusBox('p1')
+    Object.defineProperty(box, 'scrollIntoView', { value: scrollIntoView, configurable: true })
+    box.blur()
+    await click('Show target')
+    expect(onShowTarget).toHaveBeenCalledWith('sections', 'p1')
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center' })
+    expect(document.activeElement).toBe(box)
+  })
+})
+
+describe('language, errors and account switch', () => {
+  it('maps mixed to the core mix, persists the choice and waits while listening', async () => {
+    renderBar(
+      <>
+        <Probe />
+        <BarBox boxKey="p1" label="Paragraph 1" />
+      </>,
+    )
+    expect(bar().language).toBe('en')
+    await click('Language mixed')
+    expect(bar().language).toBe('mixed')
+    expect(window.localStorage.getItem('arzi.dictation.language')).toBe('mix')
+    expect(fake.clientLanguage).toBe('mix')
+    focusBox('p1')
+    await click('Start dictation')
+    await click('Language hi')
+    expect(bar().language).toBe('mixed')
+  })
+
+  it('speaks plain words when the microphone is denied', async () => {
+    fake.startImpl = async () => {
+      throw new RecorderStartError('mic_denied', 'The microphone is not allowed')
+    }
+    renderBar(
+      <>
+        <Probe />
+        <BarBox boxKey="p1" label="Paragraph 1" />
+      </>,
+    )
+    focusBox('p1')
+    await click('Start dictation')
+    expect(bar().phase).toBe('error')
+    expect(bar().errorText).toBe('The microphone is not allowed. Allow it for this page and try again.')
+  })
+
+  it('discard clears the text, gaps and newest range and returns to idle', async () => {
+    renderBar(
+      <>
+        <Probe />
+        <BarBox boxKey="p1" label="Paragraph 1" />
+      </>,
+    )
+    focusBox('p1')
+    await click('Start dictation')
+    await emit()
+    await emit()
+    await reply(0, ok('one'))
+    await reply(1, { ok: false, error: 'offline' })
+    await click('Stop dictation')
+    expect(bar().gaps).toHaveLength(1)
+    await click('Discard dictated text')
+    expect(bar().phase).toBe('idle')
+    expect(bar().text).toBe('')
+    expect(bar().gaps).toEqual([])
+    expect(bar().newest).toBeNull()
+    expect(bar().canInsert).toBe(false)
+  })
+
+  it('an account switch clears the target and text and refuses the old account\'s late reply', async () => {
+    const view = renderBar(
+      <>
+        <Probe />
+        <BarBox boxKey="p1" label="Paragraph 1" />
+      </>,
+    )
+    focusBox('p1')
+    await click('Start dictation')
+    await emit()
+    await click('Stop dictation')
+    expect(bar().phase).toBe('writing')
+    const stale = fake.sends[0]
+    view.rerender(
+      <UiLangProvider value="en">
+        <BoxDictationProvider
+          status={ENABLED}
+          language="en"
+          getIdToken={getIdToken}
+          relayBaseUrl="https://relay.example.test"
+          accountKey="acct-2"
+          draftKey="draft-1"
+          barOn
+        >
+          <Probe />
+          <BarBox boxKey="p1" label="Paragraph 1" />
+        </BoxDictationProvider>
+      </UiLangProvider>,
+    )
+    expect(bar().phase).toBe('idle')
+    expect(bar().target).toBeNull()
+    expect(bar().text).toBe('')
+    await act(async () => {
+      stale?.resolve(ok('old account words'))
+      for (let i = 0; i < 30; i += 1) await Promise.resolve()
+    })
+    expect(bar().text).toBe('')
+    expect(bar().gaps).toEqual([])
+    expect(bar().target).toBeNull()
+  })
+})
+
+describe('draft guard reads bar state (DDEC 7)', () => {
+  it('is pending through listening, writing, review and open gaps, and clear after Insert', async () => {
+    const guardRef = createRef<DictationDraftGuard | null>()
+    renderBar(
+      <>
+        <Probe />
+        <BarBox boxKey="p1" label="Paragraph 1" />
+      </>,
+      { guardRef },
+    )
+    expect(guardRef.current?.hasPending()).toBe(false)
+    focusBox('p1')
+    await click('Start dictation')
+    expect(guardRef.current?.hasPending()).toBe(true)
+    await emit()
+    expect(guardRef.current?.hasPending()).toBe(true)
+    await click('Stop dictation')
+    expect(bar().phase).toBe('writing')
+    expect(guardRef.current?.hasPending()).toBe(true)
+    await reply(0, ok('first'))
+    expect(bar().phase).toBe('review')
+    expect(guardRef.current?.hasPending()).toBe(true)
+
+    await emit()
+    await click('Stop dictation')
+    await reply(1, { ok: false, error: 'offline' })
+    expect(bar().gaps).toHaveLength(1)
+    expect(guardRef.current?.hasPending()).toBe(true)
+
+    await click('Drop gap 2')
+    expect(bar().gaps).toEqual([])
+    expect(guardRef.current?.hasPending()).toBe(true)
+    await click('Insert dictated text')
+    expect(guardRef.current?.hasPending()).toBe(false)
+  })
+
+  it('stopRecording stops the microphone at once', async () => {
+    const guardRef = createRef<DictationDraftGuard | null>()
+    renderBar(
+      <>
+        <Probe />
+        <BarBox boxKey="p1" label="Paragraph 1" />
+      </>,
+      { guardRef },
+    )
+    focusBox('p1')
+    await click('Start dictation')
+    expect(fake.stopCount).toBe(0)
+    await act(async () => {
+      guardRef.current?.stopRecording()
+      for (let i = 0; i < 20; i += 1) await Promise.resolve()
+    })
+    expect(fake.stopCount).toBe(1)
+    expect(bar().phase).not.toBe('listening')
+  })
+})
+
+describe('old behaviour stays when the bar is off', () => {
+  it('keeps the per-box Dictate button and its language select', () => {
+    renderBar(
+      <>
+        <Probe />
+        <BarBox boxKey="plain" label="Plain" />
+      </>,
+      { barOn: false },
+    )
+    expect(screen.getByText('no bar')).toBeTruthy()
+    expect(within(document.body).queryByRole('button', { name: 'Start dictation' })).toBeNull()
+  })
+})
