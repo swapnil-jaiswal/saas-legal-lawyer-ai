@@ -2,9 +2,11 @@
 
 Arzi can turn speech into text. The button appears only when the office has switched dictation on. Until then there is no "Dictate" button on the screen.
 
+The button appears in the action row for the section instruction, the paragraph editor, each fact, each chronology event and each question answer, and under the box for the bare facts, each interview answer, the interim relief, and the diary's order note and to-do.
+
 ## How to use it
 
-Open a draft and choose the language beside the button before you start: "English", "Hindi (beta)" or "Mixed". The language choice cannot be changed while Arzi records. "Mixed" is sent as Hindi, so English words may come back in Devanagari letters.
+Open a draft and choose the language in the workspace header before you start: "English", "Hindi (beta)" or "Mixed". The language choice is one for the whole draft and cannot be changed while Arzi records. "Mixed" is sent as Hindi, so English words may come back in Devanagari letters.
 
 Press "Dictate". The first time, a notice opens: "Before you start". It says that your speech is sent in short parts through Arzi's server to its speech service to be turned into text. It also says "Arzi does not store the sound." and "Names you speak are not masked in the sound." The notice says that Arzi's server counts the seconds used each day and that the speech service handles the sound under its own terms. Press "Continue" to allow the microphone, or "Cancel" to go back.
 

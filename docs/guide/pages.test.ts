@@ -507,12 +507,24 @@ describe('the dictate page', () => {
   const hindiAt = text.indexOf('## हिंदी में');
   const hindi = text.slice(hindiAt, text.indexOf('Next:', hindiAt));
 
-  it('tells the advocate to choose the language before pressing Dictate, not while it records', () => {
-    const choose = text.indexOf('choose the language beside the button before you start');
+  it('tells the advocate to choose the language in the workspace header before pressing Dictate, not while it records', () => {
+    const choose = text.indexOf('choose the language in the workspace header before you start');
     const press = text.indexOf('Press "Dictate"');
     expect(choose).toBeGreaterThanOrEqual(0);
     expect(press).toBeGreaterThan(choose);
     expect(text).toContain('cannot be changed while Arzi records');
+  });
+
+  it('lists the boxes that have Dictate, and only those boxes, with where the button sits', () => {
+    const flat = text.replace(/\s+/g, ' ');
+    expect(flat).toContain(
+      'in the action row for the section instruction, the paragraph editor, each fact, each chronology event and each question answer',
+    );
+    expect(flat).toContain(
+      "under the box for the bare facts, each interview answer, the interim relief, and the diary's order note and to-do",
+    );
+    expect(flat).not.toContain('impugned order');
+    expect(flat).not.toContain('court or judge');
   });
 
   it('says Mixed is sent as Hindi, so English words may come back in Devanagari letters', () => {
