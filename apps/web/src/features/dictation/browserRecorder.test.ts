@@ -41,6 +41,10 @@ describe('browser recorder adapters', () => {
       }
     }
     class FakeAudioContext {
+      state = 'running'
+      resume = vi.fn(async () => {
+        this.state = 'running'
+      })
       createMediaStreamSource(): { connect(node: unknown): void } {
         return { connect: () => undefined }
       }
@@ -60,5 +64,46 @@ describe('browser recorder adapters', () => {
     await recorder.stop()
     expect(track.stop).toHaveBeenCalled()
     expect(track.removeEventListener).toHaveBeenCalled()
+  })
+
+  it('resumes a suspended AudioContext on start', async () => {
+    const track = { stop: vi.fn(), addEventListener: vi.fn(), removeEventListener: vi.fn() }
+    const getUserMedia = vi.fn(async () => ({ getTracks: () => [track] }))
+    class FakeMediaRecorder {
+      static isTypeSupported = (): boolean => true
+      ondataavailable: ((event: { data: { arrayBuffer(): Promise<ArrayBuffer> } }) => void) | null = null
+      onstop: (() => void) | null = null
+      onerror: ((event: unknown) => void) | null = null
+      start(): void {}
+      stop(): void {
+        this.onstop?.()
+      }
+    }
+    let state = 'suspended'
+    const resume = vi.fn(async () => {
+      state = 'running'
+    })
+    class FakeAudioContext {
+      get state(): string {
+        return state
+      }
+      resume = resume
+      createMediaStreamSource(): { connect(node: unknown): void } {
+        return { connect: () => undefined }
+      }
+      createAnalyser(): { fftSize: number; getByteTimeDomainData(data: Uint8Array): void } {
+        return { fftSize: 0, getByteTimeDomainData: (data) => data.fill(128) }
+      }
+      close(): void {}
+    }
+    vi.stubGlobal('MediaRecorder', FakeMediaRecorder)
+    vi.stubGlobal('AudioContext', FakeAudioContext)
+    vi.stubGlobal('navigator', { mediaDevices: { getUserMedia } })
+
+    const recorder = createBrowserRecorder({ onPiece: vi.fn(), pollMs: 5 })
+    await recorder.start()
+    expect(resume).toHaveBeenCalledTimes(1)
+    await recorder.stop()
+    expect(track.stop).toHaveBeenCalled()
   })
 })
