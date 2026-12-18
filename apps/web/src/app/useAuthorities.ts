@@ -58,6 +58,7 @@ import {
 import type {
   CitationOutcome, IkSide, PlainCiteOccurrence, SelfCheckEntry, SelfCheckRecord,
 } from '@arzi/core/selfCheck';
+import { normalizeForQuoteLegacy } from '@arzi/core/quotation';
 import { readSelfCheckSetting } from './selfCheckSetting';
 import type { IkAttribution, IkDocMeta, IkSearchHit, IkSearchResponse, SupportCheckRequest } from '@arzi/core/api';
 import type {
@@ -756,8 +757,18 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
           }
         } else if (!passageAtHand && candidates.length > 0) {
           for (const candidate of candidates) candidateHashes.push(await digest(canonicalQuotationText(candidate.inner)));
-          const matched = storedFindings.find((finding) => finding.passageId === occurrence.passageId
+          let matched = storedFindings.find((finding) => finding.passageId === occurrence.passageId
             && candidateHashes.includes(finding.quotationHash));
+          if (matched === undefined) {
+            // A finding stored before the Devanagari normalisation was hashed over the older normalised text. Its
+            // hash is tried when the current one has no entry, so a Hindi quotation does not fall back to "not
+            // checked" while its passage is not at hand.
+            for (const candidate of candidates) {
+              candidateHashes.push(await digest(normalizeForQuoteLegacy(candidate.inner)));
+            }
+            matched = storedFindings.find((finding) => finding.passageId === occurrence.passageId
+              && candidateHashes.includes(finding.quotationHash));
+          }
           if (matched !== undefined) {
             quotation = 'differs';
             firstDifferenceAt = matched.firstDifferenceAt;
@@ -817,8 +828,9 @@ export const useAuthorities = (o: AuthoritiesOptions): Authorities => {
           const row = found as CitationCheck;
           // The local comparison has the last word on the quotation: a corrected quotation passes at once and a
           // differing one is never hidden behind a stale run row. A finding from a run that has no quotation in the
-          // draft (a row computed by another reader) is left as it is.
-          const localDecides = passageAtHand && hasCandidates;
+          // draft (a row computed by another reader) is left as it is. A stored finding stands in while its passage
+          // is not at hand, so it is a local answer too.
+          const localDecides = hasCandidates && (passageAtHand || quotation === 'differs');
           const doubtChanged = doubt !== quotationDoubtOf(row);
           if (localDecides && (row.quotation !== quotation || doubtChanged)) {
             const next: CitationCheck = { ...row, quotation, firstDifferenceAt };

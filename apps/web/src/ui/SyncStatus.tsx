@@ -1,19 +1,17 @@
 import type { FC, ReactNode } from 'react';
 import type { IsoDateTime } from '@arzi/core/types';
+import { toIndiaTime } from '@arzi/core/indiaTime';
 import type { SyncStatusProps } from '../contract';
 import type { SyncLineProps } from '../contractAuth';
 import { useT } from '../i18n/language';
 
 const pad = (value: number): string => String(value).padStart(2, '0');
 
-// India keeps one offset all year: 5 hours 30 minutes ahead of UTC.
-const INDIA_OFFSET_MS = 330 * 60_000;
-
 /** Shown in Indian time, whatever clock the computer keeps: it is the time the advocate's court and clients use. */
 export const formatSyncTime = (iso: IsoDateTime): string => {
   const at = new Date(iso);
   if (Number.isNaN(at.getTime())) return iso;
-  const india = new Date(at.getTime() + INDIA_OFFSET_MS);
+  const india = toIndiaTime(at);
   const date = `${pad(india.getUTCDate())}-${pad(india.getUTCMonth() + 1)}-${india.getUTCFullYear()}`;
   return `${date} ${pad(india.getUTCHours())}:${pad(india.getUTCMinutes())} IST`;
 };
