@@ -154,8 +154,8 @@ describe('CaseDiaryPanel in Hindi, every state', () => {
   const legacy = { nextDate: '2026-03-01', orderNote: note };
   // The product names stand as they are in both languages, as the catalogue writes them. The court line and the to do
   // line are the invented words this file's own entry() puts in them, and a text area keeps its value as text.
-  const allowed = [note, '2026-04-02', '2026-05-20', '2026-03-01', 'Drive', 'Word', 'Court room 4',
-    'File the counter affidavit'];
+  const allowed = [note, '2026-04-02', '2026-05-20', '2026-03-01', 'Drive', 'Word', 'Arzi', 'Cloudflare',
+    'Court room 4', 'File the counter affidavit'];
 
   it('is closed in Hindi and says so in Hindi', () => {
     const { container } = renderHindi(<CaseDiaryPanel {...props({ legacy })} />);

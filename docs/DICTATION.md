@@ -1,9 +1,11 @@
 # Dictation
 
 Dictation turns speech into text for an advocate's draft. The advocate presses "Dictate", speaks, and reads the
-text in a preview box before it is put into the draft. It is built but not released: the button sits beside no
-text box yet, and it is shown only when the office has switched dictation on. This page says what it does, the
-rules it keeps, and where it stops.
+text in a preview box before it is put into the draft. It is built but not released: it is shown only when the
+office has switched dictation on. A Dictate button sits under the text boxes that take it: the section
+instruction and the paragraph editor, each fact and each chronology event, the impugned order and the bare facts,
+each interview answer and the interim relief, each question answer, and the diary's order note, court or judge
+and to-do. This page says what it does, the rules it keeps, and where it stops.
 
 ## What it does
 
@@ -29,12 +31,12 @@ rules it keeps, and where it stops.
 
 ### Pauses
 
-- The recorder watches the sound level every 200 milliseconds. Once a piece is at least 15 seconds old, a drop
+- The recorder watches the sound level every 100 milliseconds. Once a piece is at least 15 seconds old, a drop
   below the silence threshold closes that piece and starts the next on the same microphone stream before the old
   one stops, so no sound is lost at a cut.
 - A piece with no sound above the silence threshold is dropped, not sent.
 - Pieces are sent one at a time, in order. Their text is joined in the same order. A failed piece keeps the rest
-  of the text and offers "Try again" or "Leave it out".
+  of the text and offers "Try again" or "Leave it out"; its seconds still count.
 
 ### Limits
 
@@ -54,9 +56,11 @@ rules it keeps, and where it stops.
 
 ### Preview before insert
 
-- The first press of "Dictate" opens a notice before the microphone is asked for: "Your speech is sent to Arzi
-  and on to its speech service to be turned into text. It is not stored. Please check the text." The choice is
-  remembered on the device.
+- The first press of "Dictate" opens a notice before the microphone is asked for: "Your speech is sent in short
+  parts through Arzi's server to Cloudflare's speech service to be turned into text. Arzi does not store the
+  sound. Names you speak are not masked in the sound. Arzi's server counts the seconds used each day. Cloudflare
+  handles the sound under its own terms for that service. Please check the text." The choice is remembered on the
+  device.
 - Text arrives in the preview as pieces come back. What the advocate has already edited is kept when a later
   piece arrives. Nothing is inserted by itself: "Insert" puts the edited text into the draft, and "Discard"
   clears it.
@@ -75,7 +79,9 @@ rules it keeps, and where it stops.
 ## Known limits
 
 - Hindi is marked beta: the choice reads "Hindi (beta)", and the Hindi words of the interface wait for a check by
-  a native speaker. Mixed speech is sent to the speech model as Hindi with a hint list that holds both scripts.
+  a native speaker. Mixed speech is sent to the speech model as Hindi with a hint list that holds both scripts, so
+  English words may come back in Devanagari letters. In the Hindi hint list, the words for rejoinder
+  (पुनर्निवेदन) and counter affidavit (प्रतिपत्र) also wait for a native speaker's check.
 - Claim records are listed per call: in the shared Durable Object, a claim and each reading of the seconds left
   load every claim record of the day, and a successful claim lists every dictation key to clear old days, all in
   the same queue as the monthly counters.

@@ -18,8 +18,11 @@ describe('dictation words', () => {
       expect(key).toMatch(/^dictation\./)
       for (const lang of UI_LANGS) expect(entry[lang].trim(), `${key}.${lang}`).not.toBe('')
       expect(entry.hi, key).toMatch(DEVANAGARI)
-      expect(entry.hi.replace(/Arzi/g, '').replace(PARAM, ''), `${key}.hi`).not.toMatch(/[A-Za-z]/)
+      // Brand names stay in Latin letters in Hindi; every other word is Devanagari.
+      expect(entry.hi.replace(/(Arzi|Cloudflare)/g, '').replace(PARAM, ''), `${key}.hi`).not.toMatch(/[A-Za-z]/)
       expect(entry.en, key).not.toMatch(DEVANAGARI)
+      // Hindi sentences end with the danda, never with a Latin full stop.
+      expect(entry.hi, `${key}.hi`).not.toContain('.')
       expect(entry.hi, key).not.toBe(entry.en)
       expect(params(entry.hi), key).toEqual(params(entry.en))
     }
@@ -27,8 +30,34 @@ describe('dictation words', () => {
 
   it('keeps the first-use notice word for word', () => {
     expect(translate('en', 'dictation.notice.text')).toBe(
-      'Your speech is sent to Arzi and on to its speech service to be turned into text. It is not stored. Please check the text.',
+      'Your speech is sent in short parts through Arzi\'s server to Cloudflare\'s speech service to be turned into text. '
+      + 'Arzi does not store the sound. Names you speak are not masked in the sound. '
+      + 'Arzi\'s server counts the seconds used each day. Cloudflare handles the sound under its own terms for that service. '
+      + 'Please check the text.',
     )
+  })
+
+  it('names Cloudflare, warns that spoken names are not masked, and states storing as the privacy page does', () => {
+    const en = translate('en', 'dictation.notice.text')
+    const hi = translate('hi', 'dictation.notice.text')
+    for (const claim of [
+      "Cloudflare's speech service",
+      'Arzi does not store the sound.',
+      'Names you speak are not masked in the sound.',
+      'Cloudflare handles the sound under its own terms for that service.',
+    ]) expect(en, `${claim} is missing`).toContain(claim)
+    // "It is not stored" spoke for Cloudflare too, which Arzi cannot do.
+    expect(en).not.toContain('It is not stored')
+    expect(hi).toContain('Cloudflare')
+    expect(hi).toContain('संग्रहीत नहीं')
+    expect(hi).toContain('छिपाए नहीं जाते')
+    expect(hi).not.toContain('संग्रहीत नहीं किया जाता।')
+  })
+
+  it('uses the screen term for dictation in every Hindi word, never डिक्टेशन', () => {
+    for (const [key, entry] of Object.entries(dictationWords)) {
+      expect(entry.hi, key).not.toContain('डिक्टेशन')
+    }
   })
 
   it('has words for the waiting microphone in both languages', () => {

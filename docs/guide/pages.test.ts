@@ -419,11 +419,13 @@ export const PAGES: readonly PageSpec[] = [
   {
     file: '22-dictate.md',
     subject: 'the Dictate button',
-    mustSay: ['office has switched', 'numbers, dates, sections and names', 'Dictated text', 'हिंदी में'],
+    mustSay: ['office has switched', 'numbers, dates, sections and names', 'Dictated text', 'हिंदी में', 'Devanagari',
+      'before you start', 'still uses its seconds'],
     mustQuote: [
       'Dictate',
       'Before you start',
-      'Your speech is sent to Arzi and on to its speech service to be turned into text. It is not stored. Please check the text.',
+      'Arzi does not store the sound.',
+      'Names you speak are not masked in the sound.',
       'Continue',
       'Cancel',
       'English',
@@ -497,6 +499,36 @@ describe('the guide pages', () => {
     for (const page of PAGES) expect(readme, `${page.file} is not linked`).toContain(`(${page.file})`);
     const listed = [...readme.matchAll(/\((\d\d-[a-z-]+\.md)\)/g)].map((match) => match[1]);
     expect(listed).toEqual(PAGES.map((page) => page.file));
+  });
+});
+
+describe('the dictate page', () => {
+  const text = read('22-dictate.md');
+  const hindiAt = text.indexOf('## हिंदी में');
+  const hindi = text.slice(hindiAt, text.indexOf('Next:', hindiAt));
+
+  it('tells the advocate to choose the language before pressing Dictate, not while it records', () => {
+    const choose = text.indexOf('choose the language beside the button before you start');
+    const press = text.indexOf('Press "Dictate"');
+    expect(choose).toBeGreaterThanOrEqual(0);
+    expect(press).toBeGreaterThan(choose);
+    expect(text).toContain('cannot be changed while Arzi records');
+  });
+
+  it('says Mixed is sent as Hindi, so English words may come back in Devanagari letters', () => {
+    expect(text).toContain('"Mixed" is sent as Hindi');
+    expect(text).toContain('English words may come back in Devanagari letters');
+  });
+
+  it('says a failed part still uses seconds', () => {
+    expect(text).toContain('A part that failed still uses its seconds');
+  });
+
+  it('uses the screen word बोलकर लिखना in Hindi and ends every Hindi sentence with the danda', () => {
+    expect(hindi).toContain('बोलकर लिखना');
+    expect(hindi).not.toContain('डिक्टेशन');
+    expect(hindi).not.toContain('.');
+    expect(hindi.trim().endsWith('।')).toBe(true);
   });
 });
 

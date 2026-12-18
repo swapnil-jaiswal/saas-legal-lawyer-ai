@@ -157,12 +157,14 @@ describe('CaseDiaryPanel', () => {
     expect(p.props.onUndo).toHaveBeenCalledWith('e1');
   });
 
-  it('says that the entries stay with the draft and never go to the service', async () => {
+  it('says that the saved entries stay with the draft and that dictated speech goes to Cloudflare', async () => {
     setup();
     await open();
     const notice = screen.getByRole('note');
     expect(notice.textContent).toContain('your own Drive');
-    expect(notice.textContent).toContain('never sent to the service');
+    expect(notice.textContent).toContain('The saved text is not sent to the service.');
+    expect(notice.textContent).toContain("Speech you dictate into them is sent through Arzi's server to Cloudflare's speech service");
+    expect(notice.textContent).not.toContain('never sent to the service');
   });
 
   it('gives every box and label a unique id, and reaches every control from the keyboard', async () => {

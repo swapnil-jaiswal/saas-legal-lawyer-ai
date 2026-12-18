@@ -102,7 +102,8 @@ describe('DictateButton', () => {
     const props = makeProps()
     const first = render(<DictateButton {...props} />)
     await startRecording()
-    expect(screen.getByText(/Your speech is sent to Arzi and on to its speech service/)).toBeInTheDocument()
+    expect(screen.getByText(/Your speech is sent in short parts through Arzi's server to Cloudflare's speech service/))
+      .toBeInTheDocument()
     expect(host.options).toBeNull()
     expect(host.startCalls).toBe(0)
 
