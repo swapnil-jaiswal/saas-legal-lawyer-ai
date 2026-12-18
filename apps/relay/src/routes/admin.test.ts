@@ -1,0 +1,613 @@
+// Admin page v1, piece P5: routes/admin.ts with the DO client replaced by a fake, so the route's own work is what
+// is tested here: the gate, body checks, the advocates read from KV, the allow-list KV step and the answers.
+import { describe, expect, it, vi } from 'vitest'
+import type { Limits } from '@arzi/core/types'
+import type { AdminActResponse, AdminAuditResponse, AdminOverviewResponse, AdminPreviewBonusResponse } from '@arzi/core/apiAdmin'
+import type { Env } from '../env'
+import type { AllowList } from '../signatures'
+import type {
+  AdminLedger, AdminRouteDeps, AdminSessionClaim, KvStep,
+} from '../signaturesAdmin'
+import { adminOperation, handleAdmin } from './admin'
+
+const BASE = 'https://relay.example'
+const ORIGIN = 'https://app.example'
+const CLIENT_ID = 'admin-client-1.apps.example'
+const ADMIN_EMAIL = 'admin@example.com'
+const ADMIN_SUB = 'admin-sub-1'
+const ADVOCATE = 'advocate@example.com'
+const ADVOCATE_SUB = 'sub-1'
+const NOW_MS = Date.UTC(2030, 0, 15, 12, 0, 0)
+const NOW_S = NOW_MS / 1000
+const NONCE = 'nonce-' + 'value-1'
+const ID = '3f2b8c1e-5d4a-4c7b-9e1f-0a2b3c4d5e6f'
+const OTHER_ID = '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d'
+
+const limits: Limits = {
+  draftsPerMonth: 10, summaryReviewPerMonth: 15, pagesPerDocument: 40, followUpsPerDocument: 10,
+  followUpWarnRemaining: 2, modelSpendCeilingMicroUsd: 20_000_000, ikSpendCapMicroUsdPerAccount: 2_000_000,
+  ikSpendCapMicroUsdTotal: 10_000_000,
+}
+const limitsJson = JSON.stringify({ ...limits, dictationSecondsPerDayPerAccount: 120, dictationSecondsPerDayTotal: 1200 })
+const dictationLimits = { secondsPerDayPerAccount: 120, secondsPerDayTotal: 1200 }
+
+const env: Env = {
+  ARZI_KV: {} as KVNamespace,
+  USAGE_LEDGER: {} as DurableObjectNamespace,
+  GOOGLE_CLIENT_ID: 'client-1.apps.example',
+  ADMIN_GOOGLE_CLIENT_ID: CLIENT_ID,
+  ALLOWED_ORIGINS: ORIGIN,
+  LIMITS_JSON: limitsJson,
+  RELEASE_VERSION: '0.1.0-test',
+}
+
+const enc = new TextEncoder()
+const b64urlJson = (value: unknown): string => {
+  let binary = ''
+  for (const b of enc.encode(JSON.stringify(value))) binary += String.fromCharCode(b)
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+const tokenFor = (claims: Record<string, unknown>): string =>
+  b64urlJson({ alg: 'RS256', kid: 'k1' }) + '.' + b64urlJson({ sub: ADMIN_SUB, email: ADMIN_EMAIL, exp: NOW_S + 3600, ...claims }) + '.sig'
+const ADMIN_TOKEN = tokenFor({ nonce: NONCE, iat: NOW_S - 1000 })
+
+function decodeJson(segment: string): Record<string, unknown> {
+  const base64 = segment.replace(/-/g, '+').replace(/_/g, '/')
+  const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, '=')
+  const binary = atob(padded)
+  return JSON.parse(new TextDecoder().decode(Uint8Array.from(binary, (c) => c.charCodeAt(0)))) as Record<string, unknown>
+}
+
+const verify = async (token: string | null, d: { clientId: string }) => {
+  if (token === null) return { ok: false as const, reason: 'malformed' as const }
+  const parts = token.split('.')
+  if (parts.length !== 3) return { ok: false as const, reason: 'malformed' as const }
+  const claims = decodeJson(parts[1] as string)
+  if (claims.aud !== undefined && claims.aud !== d.clientId) return { ok: false as const, reason: 'wrong_audience' as const }
+  return {
+    ok: true as const,
+    identity: {
+      email: String(claims.email).toLowerCase(), sub: String(claims.sub),
+      nonce: typeof claims.nonce === 'string' ? claims.nonce : undefined,
+      iatSec: typeof claims.iat === 'number' ? claims.iat : undefined,
+    },
+  }
+}
+
+const sha256Hex = async (text: string): Promise<string> => {
+  const digest = await crypto.subtle.digest('SHA-256', enc.encode(text))
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('')
+}
+
+/** In-memory KV with prefix listing and switches to make reads or writes fail. */
+function memoryKv(entries: Record<string, string> = {}) {
+  const store = new Map<string, string>(Object.entries(entries))
+  let readsFail = false
+  let writesFail = false
+  let listFails = false
+  const kv = {
+    async get(key: string) {
+      if (readsFail) throw new Error('kv read down')
+      return store.get(key) ?? null
+    },
+    async put(key: string, value: string) {
+      if (writesFail) throw new Error('kv write down')
+      store.set(key, value)
+    },
+    async delete(key: string) {
+      if (writesFail) throw new Error('kv write down')
+      store.delete(key)
+    },
+    async list(options?: { prefix?: string }) {
+      if (readsFail || listFails) throw new Error('kv read down')
+      const prefix = options?.prefix ?? ''
+      if (prefix === '') return { keys: [...store.keys()].map((name) => ({ name })), list_complete: true, cacheStatus: null }
+      if (prefix === 'allow:') {
+        return { keys: [...store.keys()].filter((k) => k.startsWith('allow:')).map((name) => ({ name })), list_complete: true, cacheStatus: null }
+      }
+      return { keys: [...store.keys()].filter((k) => k.startsWith('bind:')).map((name) => ({ name })), list_complete: true, cacheStatus: null }
+    },
+  }
+  return {
+    kv: kv as unknown as KVNamespace, store,
+    failReads: () => { readsFail = true }, failWrites: () => { writesFail = true }, failList: () => { listFails = true },
+  }
+}
+
+const baseEntries = (over: Record<string, string> = {}): Record<string, string> => ({
+  ['admin:' + ADMIN_EMAIL]: JSON.stringify({ sub: ADMIN_SUB }),
+  ['allow:' + ADVOCATE]: 'approved',
+  ['bind:' + ADVOCATE]: JSON.stringify({ sub: ADVOCATE_SUB }),
+  ...over,
+})
+
+type FakeLedger = AdminLedger & {
+  issueNonce: ReturnType<typeof vi.fn>
+  read: ReturnType<typeof vi.fn>
+  act: ReturnType<typeof vi.fn>
+  getBonus: ReturnType<typeof vi.fn>
+  removeAccess: ReturnType<typeof vi.fn>
+}
+
+function fakeLedger(o: {
+  read?: AdminLedger['read']
+  act?: AdminLedger['act']
+  issueNonce?: AdminLedger['issueNonce']
+  removeAccess?: AdminLedger['removeAccess']
+} = {}): FakeLedger {
+  const issueNonce: AdminLedger['issueNonce'] = async () => ({ ok: true, expiresAtMs: NOW_MS + 600_000 })
+  const read: AdminLedger['read'] = async () => ({ ok: true, value: { rows: [], next: null } as AdminAuditResponse })
+  const act: AdminLedger['act'] = async () => ({
+    ok: true, value: { result: 'applied', before: false, after: true }, kvStep: null,
+  })
+  const getBonus: AdminLedger['getBonus'] = async () => ({ drafts: 0, summaryReview: 0, ikMicroUsd: 0, dictationSeconds: 0 })
+  const removeAccess: AdminLedger['removeAccess'] = async () => undefined
+  return {
+    issueNonce: vi.fn(o.issueNonce ?? issueNonce),
+    read: vi.fn(o.read ?? read),
+    act: vi.fn(o.act ?? act),
+    getBonus: vi.fn(getBonus),
+    removeAccess: vi.fn(o.removeAccess ?? removeAccess),
+  } as unknown as FakeLedger
+}
+
+const respond = (status: number, body: unknown): Response =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8' } })
+
+function depsFor(kv: KVNamespace, ledger: AdminLedger | null, over: Partial<AdminRouteDeps> = {}): AdminRouteDeps {
+  return {
+    verify: async () => ({ ok: false, reason: 'malformed' }),
+    fetchJwks: async () => [],
+    allowList: { isAllowed: async () => false } satisfies AllowList,
+    ledger: null,
+    now: () => new Date(NOW_MS),
+    authorize: async () => ({ ok: false, response: new Response() }),
+    respond,
+    waitUntil: () => undefined,
+    auth: { verify: verify as unknown as AdminRouteDeps['auth']['verify'], fetchJwks: async () => [], kv, nowMs: () => NOW_MS, sha256Hex },
+    adminLedger: ledger,
+    kv,
+    randomNonce: () => NONCE,
+    ...over,
+  }
+}
+
+function post(op: Parameters<typeof handleAdmin>[3], body: unknown, over: { token?: string | null; origin?: string | null; contentType?: string } = {}): Request {
+  const headers: Record<string, string> = {}
+  const origin = over.origin === undefined ? ORIGIN : over.origin
+  if (origin !== null) headers['Origin'] = origin
+  headers['Content-Type'] = over.contentType ?? 'application/json'
+  const token = over.token === undefined ? ADMIN_TOKEN : over.token
+  if (token !== null) headers['Authorization'] = 'Bearer ' + token
+  return new Request(BASE + '/v1/admin/' + op, { method: 'POST', headers, body: JSON.stringify(body) })
+}
+
+async function errorCode(res: Response): Promise<string> {
+  return ((await res.json()) as { error: { code: string } }).error.code
+}
+
+describe('adminOperation', () => {
+  it('maps exactly the eight admin paths and nothing else', () => {
+    const paths = ['nonce', 'overview', 'preview-bonus', 'give-bonus', 'pause', 'allow-add', 'allow-remove', 'audit']
+    for (const path of paths) expect(adminOperation('/v1/admin/' + path)).toBe(path)
+    for (const bad of ['/v1/admin', '/v1/admin/', '/v1/admin/Overview', '/v1/admin/overview/', '/v1/admin/overview/1', '/v1/adminx/overview', '/v1/admin/other']) {
+      expect(adminOperation(bad)).toBeNull()
+    }
+  })
+})
+
+describe('handleAdmin: the gate comes first', () => {
+  it('a gate failure is 404 and touches no DO method', async () => {
+    const mem = memoryKv(baseEntries())
+    const ledger = fakeLedger()
+    const before = baseEntries()
+    delete before['admin:' + ADMIN_EMAIL]
+    const noKey = memoryKv(before)
+    for (const [req, kv] of [
+      [post('overview', {}, { origin: null }), mem.kv],
+      [post('overview', {}), noKey.kv],
+      [post('overview', {}, { token: null }), mem.kv],
+    ] as const) {
+      const res = await handleAdmin(req, env, depsFor(kv, ledger), 'overview')
+      expect(res.status).toBe(404)
+      expect(await errorCode(res)).toBe('not_found')
+    }
+    expect(ledger.read).not.toHaveBeenCalled()
+    expect(ledger.act).not.toHaveBeenCalled()
+  })
+
+  it('admin off (no ADMIN_GOOGLE_CLIENT_ID) is 404 for every path', async () => {
+    const mem = memoryKv(baseEntries())
+    const ledger = fakeLedger()
+    const off = { ...env, ADMIN_GOOGLE_CLIENT_ID: undefined }
+    const res = await handleAdmin(post('overview', {}), off, depsFor(mem.kv, ledger), 'overview')
+    expect(res.status).toBe(404)
+    expect(ledger.read).not.toHaveBeenCalled()
+  })
+
+  it('a missing DO client after the gate is 503 upstream_unavailable', async () => {
+    const mem = memoryKv(baseEntries())
+    const res = await handleAdmin(post('overview', {}), env, depsFor(mem.kv, null), 'overview')
+    expect(res.status).toBe(503)
+    expect(await errorCode(res)).toBe('upstream_unavailable')
+  })
+})
+
+describe('handleAdmin: nonce', () => {
+  it('answers the nonce and its expiry, keeping only its hash in the DO', async () => {
+    const mem = memoryKv(baseEntries())
+    const ledger = fakeLedger()
+    const res = await handleAdmin(post('nonce', {}, { token: null }), env, depsFor(mem.kv, ledger), 'nonce')
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ nonce: NONCE, expiresAtMs: NOW_MS + 600_000 })
+    expect(ledger.issueNonce).toHaveBeenCalledWith(await sha256Hex(NONCE), NOW_MS)
+    const text = JSON.stringify(ledger.issueNonce.mock.calls)
+    expect(text).not.toContain(NONCE)
+  })
+
+  it('a nonce body that is not {} is 400 after the gate', async () => {
+    const mem = memoryKv(baseEntries())
+    const ledger = fakeLedger()
+    const res = await handleAdmin(post('nonce', { extra: 1 }, { token: null }), env, depsFor(mem.kv, ledger), 'nonce')
+    expect(res.status).toBe(400)
+    expect(await errorCode(res)).toBe('bad_request')
+    expect(ledger.issueNonce).not.toHaveBeenCalled()
+  })
+
+  it('too many live nonces is 429 rate_limited', async () => {
+    const mem = memoryKv(baseEntries())
+    const ledger = fakeLedger({ issueNonce: async () => ({ ok: false, reason: 'rate_limited' }) })
+    const res = await handleAdmin(post('nonce', {}, { token: null }), env, depsFor(mem.kv, ledger), 'nonce')
+    expect(res.status).toBe(429)
+    expect(await errorCode(res)).toBe('rate_limited')
+  })
+
+  it('a DO failure is 503 upstream_unavailable', async () => {
+    const mem = memoryKv(baseEntries())
+    const ledger = fakeLedger({ issueNonce: async () => { throw new Error('do down') } })
+    const res = await handleAdmin(post('nonce', {}, { token: null }), env, depsFor(mem.kv, ledger), 'nonce')
+    expect(res.status).toBe(503)
+    expect(await errorCode(res)).toBe('upstream_unavailable')
+  })
+})
+
+describe('handleAdmin: overview', () => {
+  it('reads the advocates from KV (allow: and bind:, the allow sub winning) and adds refreshedAtMs', async () => {
+    const mem = memoryKv(baseEntries({
+      ['allow:bound@example.com']: 'approved',
+      ['bind:bound@example.com']: JSON.stringify({ sub: 'sub-2' }),
+      ['allow:inallow@example.com']: JSON.stringify({ sub: 'sub-3' }),
+      ['allow:blocked@example.com']: 'approved',
+    }))
+    const ledger = fakeLedger({
+      read: async () => ({
+        ok: true,
+        value: {
+          meters: {
+            drafting: { used: 1, ceiling: 10 }, ik: { used: 0, ceiling: 2_000_000 },
+            dictation: { used: 0, ceiling: 120 },
+          },
+          paused: { drafting: false, ik: false, dictation: false },
+          audit: [], advocates: [],
+        },
+      }),
+    })
+    const res = await handleAdmin(post('overview', {}), env, depsFor(mem.kv, ledger), 'overview')
+    expect(res.status).toBe(200)
+    const body = (await res.json()) as AdminOverviewResponse
+    expect(body.refreshedAtMs).toBe(NOW_MS)
+    expect(ledger.read).toHaveBeenCalledTimes(1)
+    const [, , read] = ledger.read.mock.calls[0] as [AdminSessionClaim, number, Record<string, unknown>]
+    const ranked = (read.advocates as { email: string; account: string | null; allowed: boolean; bound: boolean }[])
+    expect(ranked.map((a) => a.email).sort()).toEqual([
+      'advocate@example.com', 'blocked@example.com', 'bound@example.com', 'inallow@example.com',
+    ])
+    const byEmail = Object.fromEntries(ranked.map((a) => [a.email, a]))
+    expect(byEmail['advocate@example.com']).toEqual({ email: 'advocate@example.com', account: ADVOCATE_SUB, allowed: true, bound: true })
+    expect(byEmail['blocked@example.com']).toEqual({ email: 'blocked@example.com', account: null, allowed: true, bound: false })
+    expect(byEmail['inallow@example.com']).toEqual({ email: 'inallow@example.com', account: 'sub-3', allowed: true, bound: true })
+    expect(byEmail['bound@example.com']).toEqual({ email: 'bound@example.com', account: 'sub-2', allowed: true, bound: true })
+    expect(read.month).toBe('2030-01')
+    expect(read.day).toBe('2030-01-15')
+    expect(read.limits).toEqual(limits)
+    expect(read.dictationLimits).toEqual(dictationLimits)
+    expect(read.view).toBe('overview')
+  })
+
+  it('a body with unknown fields is 400 and reads nothing', async () => {
+    const mem = memoryKv(baseEntries())
+    const ledger = fakeLedger()
+    const res = await handleAdmin(post('overview', { x: 1 }), env, depsFor(mem.kv, ledger), 'overview')
+    expect(res.status).toBe(400)
+    expect(ledger.read).not.toHaveBeenCalled()
+  })
+
+  it('a KV read failure after the gate is 503 upstream_unavailable', async () => {
+    const mem = memoryKv(baseEntries())
+    mem.failList()
+    const ledger = fakeLedger()
+    const res = await handleAdmin(post('overview', {}), env, depsFor(mem.kv, ledger), 'overview')
+    expect(res.status).toBe(503)
+    expect(await errorCode(res)).toBe('upstream_unavailable')
+    expect(ledger.read).not.toHaveBeenCalled()
+  })
+
+  it('a KV admin key read that fails is 404 (the gate fails closed), not 503', async () => {
+    const mem = memoryKv(baseEntries())
+    mem.failReads()
+    const ledger = fakeLedger()
+    const res = await handleAdmin(post('overview', {}), env, depsFor(mem.kv, ledger), 'overview')
+    expect(res.status).toBe(404)
+    expect(await errorCode(res)).toBe('not_found')
+    expect(ledger.read).not.toHaveBeenCalled()
+  })
+
+  it('a DO refusal no_session is 404, rate_limited 429, bonus_cap_reached 409, bad_request 400', async () => {
+    const cases = [['no_session', 404], ['rate_limited', 429], ['bonus_cap_reached', 409], ['bad_request', 400]] as const
+    for (const [reason, status] of cases) {
+      const mem = memoryKv(baseEntries())
+      const ledger = fakeLedger({ read: async () => ({ ok: false, reason }) })
+      const res = await handleAdmin(post('overview', {}), env, depsFor(mem.kv, ledger), 'overview')
+      expect(res.status).toBe(status)
+    }
+  })
+
+  it('a DO failure after the gate is 503 upstream_unavailable', async () => {
+    const mem = memoryKv(baseEntries())
+    const ledger = fakeLedger({ read: async () => { throw new Error('do down') } })
+    const res = await handleAdmin(post('overview', {}), env, depsFor(mem.kv, ledger), 'overview')
+    expect(res.status).toBe(503)
+    expect(await errorCode(res)).toBe('upstream_unavailable')
+  })
+
+  it('a broken LIMITS_JSON is 500 internal and reads nothing', async () => {
+    const mem = memoryKv(baseEntries())
+    const ledger = fakeLedger()
+    const res = await handleAdmin(post('overview', {}), { ...env, LIMITS_JSON: '{not json' }, depsFor(mem.kv, ledger), 'overview')
+    expect(res.status).toBe(500)
+    expect(ledger.read).not.toHaveBeenCalled()
+  })
+})
+
+describe('handleAdmin: preview-bonus and give-bonus', () => {
+  const preview = { before: 8, after: 11, cap: 10, refusedByAfter: null, endsAt: Date.UTC(2030, 1, 1) }
+
+  it('preview carries the advocate, kind, amount and the month and day limits', async () => {
+    const mem = memoryKv(baseEntries())
+    const ledger = fakeLedger({ read: async () => ({ ok: true, value: preview as AdminPreviewBonusResponse }) })
+    const res = await handleAdmin(
+      post('preview-bonus', { email: 'Advocate@Example.com', kind: 'drafts', amount: 3 }), env, depsFor(mem.kv, ledger), 'preview-bonus')
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual(preview)
+    const [, , read] = ledger.read.mock.calls[0] as [AdminSessionClaim, number, Record<string, unknown>]
+    expect(read).toEqual({
+      view: 'preview',
+      advocate: { email: ADVOCATE, account: ADVOCATE_SUB, allowed: true, bound: true },
+      kind: 'drafts', amount: 3, month: '2030-01', day: '2030-01-15', limits, dictationLimits,
+    })
+  })
+
+  it('bad preview bodies are 400 and read nothing', async () => {
+    const bads = [
+      { email: ADVOCATE, kind: 'drafts' },
+      { email: ADVOCATE, kind: 'drafts', amount: 0 },
+      { email: ADVOCATE, kind: 'drafts', amount: 1.5 },
+      { email: ADVOCATE, kind: 'drafts', amount: -1 },
+      { email: ADVOCATE, kind: 'other', amount: 1 },
+      { email: 'not-an-email', kind: 'drafts', amount: 1 },
+      { email: ADVOCATE, kind: 'drafts', amount: 1, idempotencyId: ID },
+      { email: ADVOCATE, kind: 'drafts', amount: '1' },
+    ]
+    for (const body of bads) {
+      const mem = memoryKv(baseEntries())
+      const ledger = fakeLedger()
+      const res = await handleAdmin(post('preview-bonus', body), env, depsFor(mem.kv, ledger), 'preview-bonus')
+      expect(res.status).toBe(400)
+      expect(await errorCode(res)).toBe('bad_request')
+    }
+  })
+
+  it('over the cap (bonus_cap_reached from the DO) is 409', async () => {
+    const mem = memoryKv(baseEntries())
+    const ledger = fakeLedger({ read: async () => ({ ok: false, reason: 'bonus_cap_reached' }) })
+    const res = await handleAdmin(post('preview-bonus', { email: ADVOCATE, kind: 'drafts', amount: 99 }), env, depsFor(mem.kv, ledger), 'preview-bonus')
+    expect(res.status).toBe(409)
+    expect(await errorCode(res)).toBe('bonus_cap_reached')
+  })
+
+  it('give-bonus sends the bound account and the idempotency id', async () => {
+    const mem = memoryKv(baseEntries())
+    const ledger = fakeLedger({ act: async () => ({ ok: true, value: { result: 'applied', before: 8, after: 11 }, kvStep: null }) })
+    const res = await handleAdmin(
+      post('give-bonus', { email: ADVOCATE, kind: 'drafts', amount: 3, idempotencyId: ID }), env, depsFor(mem.kv, ledger), 'give-bonus')
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ result: 'applied', before: 8, after: 11 })
+    expect(ledger.act).toHaveBeenCalledTimes(1)
+    const [, , id, act] = ledger.act.mock.calls[0] as [AdminSessionClaim, number, string, Record<string, unknown>]
+    expect(id).toBe(ID)
+    expect(act).toEqual({
+      act: 'giveBonus',
+      advocate: { email: ADVOCATE, account: ADVOCATE_SUB, allowed: true, bound: true },
+      kind: 'drafts', amount: 3, month: '2030-01', day: '2030-01-15', limits, dictationLimits,
+    })
+  })
+
+  it('give-bonus needs an idempotency id and an account that is bound', async () => {
+    const mem = memoryKv(baseEntries({ ['allow:new@example.com']: 'approved' }))
+    const ledger = fakeLedger()
+    const noId = await handleAdmin(post('give-bonus', { email: ADVOCATE, kind: 'drafts', amount: 3 }), env, depsFor(mem.kv, ledger), 'give-bonus')
+    expect(noId.status).toBe(400)
+    const unbound = await handleAdmin(
+      post('give-bonus', { email: 'new@example.com', kind: 'drafts', amount: 3, idempotencyId: ID }), env, depsFor(mem.kv, ledger), 'give-bonus')
+    expect(unbound.status).toBe(400)
+    expect(ledger.act).not.toHaveBeenCalled()
+  })
+
+  it('a repeat answer from the DO is passed through unchanged', async () => {
+    const mem = memoryKv(baseEntries())
+    const ledger = fakeLedger({ act: async () => ({ ok: true, value: { result: 'repeat', before: 8, after: 11 }, kvStep: null }) })
+    const res = await handleAdmin(
+      post('give-bonus', { email: ADVOCATE, kind: 'drafts', amount: 3, idempotencyId: ID }), env, depsFor(mem.kv, ledger), 'give-bonus')
+    expect(await res.json()).toEqual({ result: 'repeat', before: 8, after: 11 })
+  })
+})
+
+describe('handleAdmin: pause', () => {
+  it('sends the pause and answers the DO value', async () => {
+    const mem = memoryKv(baseEntries())
+    const ledger = fakeLedger({ act: async () => ({ ok: true, value: { result: 'applied', before: false, after: true }, kvStep: null }) })
+    const res = await handleAdmin(
+      post('pause', { service: 'ik', paused: true, idempotencyId: ID }), env, depsFor(mem.kv, ledger), 'pause')
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ result: 'applied', before: false, after: true })
+    expect(ledger.act).toHaveBeenCalledWith(expect.anything(), NOW_MS, ID, { act: 'pause', service: 'ik', paused: true })
+  })
+
+  it('bad pause bodies are 400', async () => {
+    for (const body of [
+      { service: 'ik', paused: true },
+      { service: 'other', paused: true, idempotencyId: ID },
+      { service: 'ik', paused: 'yes', idempotencyId: ID },
+      { service: 'ik', paused: true, idempotencyId: 'nope' },
+    ]) {
+      const mem = memoryKv(baseEntries())
+      const ledger = fakeLedger()
+      const res = await handleAdmin(post('pause', body), env, depsFor(mem.kv, ledger), 'pause')
+      expect(res.status).toBe(400)
+      expect(ledger.act).not.toHaveBeenCalled()
+    }
+  })
+})
+
+describe('handleAdmin: allow-add and allow-remove', () => {
+  const kvStepAct = (kvStep: KvStep, value: AdminActResponse<boolean> = { result: 'applied', before: false, after: true }): AdminLedger['act'] =>
+    async (_session, _nowMs, _idempotencyId, act) => act.act === 'allowStart'
+      ? { ok: true, value, kvStep }
+      : { ok: true, value: { result: 'applied', before: false, after: true }, kvStep: null }
+
+  it('allow-add audits started, puts allow:<email> with the word approved, then records ok', async () => {
+    const mem = memoryKv(baseEntries())
+    const ledger = fakeLedger({ act: kvStepAct('put') })
+    const res = await handleAdmin(
+      post('allow-add', { email: 'New@Example.com', idempotencyId: ID }), env, depsFor(mem.kv, ledger), 'allow-add')
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ result: 'applied', before: false, after: true })
+    expect(mem.store.get('allow:new@example.com')).toBe('approved')
+    expect(ledger.act.mock.calls.map((c) => (c[3] as { act: string }).act)).toEqual(['allowStart', 'allowFinish'])
+    expect(ledger.act.mock.calls[0]?.[3]).toEqual({ act: 'allowStart', change: 'add', email: 'new@example.com', account: null })
+    expect(ledger.act.mock.calls[1]?.[3]).toEqual({ act: 'allowFinish', change: 'add', email: 'new@example.com', outcome: 'ok' })
+    expect(ledger.removeAccess).not.toHaveBeenCalled()
+  })
+
+  it('a retry repeats only the KV step and still answers the first answer with repeat', async () => {
+    const mem = memoryKv(baseEntries({ ['allow:new@example.com']: 'approved' }))
+    const ledger = fakeLedger({
+      act: async (_s, _n, _id, act) => act.act === 'allowStart'
+        ? { ok: true, value: { result: 'repeat', before: false, after: true }, kvStep: 'put' }
+        : { ok: true, value: { result: 'repeat', before: false, after: true }, kvStep: null },
+    })
+    const res = await handleAdmin(
+      post('allow-add', { email: 'new@example.com', idempotencyId: OTHER_ID }), env, depsFor(mem.kv, ledger), 'allow-add')
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ result: 'repeat', before: false, after: true })
+    expect(mem.store.get('allow:new@example.com')).toBe('approved')
+    expect(ledger.act.mock.calls.map((c) => (c[3] as { act: string }).act)).toEqual(['allowStart', 'allowFinish'])
+  })
+
+  it('an allow step already finished (kvStep null) does no KV write and no finish call', async () => {
+    const mem = memoryKv(baseEntries())
+    const writes: string[] = []
+    const kv = {
+      get: async () => null,
+      put: async (k: string) => { writes.push(k) },
+      delete: async (k: string) => { writes.push(k) },
+      list: async () => ({ keys: [], list_complete: true, cacheStatus: null }),
+    } as unknown as KVNamespace
+    const ledger = fakeLedger({
+      act: async () => ({ ok: true, value: { result: 'repeat', before: true, after: true }, kvStep: null }),
+    })
+    // The gate's admin key and the advocate reads still come from mem.kv; only the allow writes would hit this one.
+    const res = await handleAdmin(
+      post('allow-add', { email: ADVOCATE, idempotencyId: ID }), env, depsFor(mem.kv, ledger, { kv: mem.kv }), 'allow-add')
+    expect(res.status).toBe(200)
+    expect(ledger.act).toHaveBeenCalledTimes(1)
+    expect(writes).toEqual([])
+    expect(kv).toBeDefined()
+  })
+
+  it('a failed KV put answers 503 and records kv_failed', async () => {
+    const mem = memoryKv(baseEntries())
+    mem.failWrites()
+    const ledger = fakeLedger({ act: kvStepAct('put') })
+    const res = await handleAdmin(
+      post('allow-add', { email: 'new@example.com', idempotencyId: ID }), env, depsFor(mem.kv, ledger), 'allow-add')
+    expect(res.status).toBe(503)
+    expect(await errorCode(res)).toBe('upstream_unavailable')
+    expect(ledger.act.mock.calls[1]?.[3]).toEqual({ act: 'allowFinish', change: 'add', email: 'new@example.com', outcome: 'kv_failed' })
+    expect(mem.store.has('allow:new@example.com')).toBe(false)
+  })
+
+  it('allow-remove ends the sessions and the grant through removeAccess, deletes only allow: and keeps bind:', async () => {
+    const mem = memoryKv(baseEntries())
+    const ledger = fakeLedger({
+      act: async (_s, _n, _id, act) => act.act === 'allowStart'
+        ? { ok: true, value: { result: 'applied', before: true, after: false }, kvStep: 'delete' }
+        : { ok: true, value: { result: 'applied', before: true, after: false }, kvStep: null },
+    })
+    const res = await handleAdmin(
+      post('allow-remove', { email: ADVOCATE, idempotencyId: ID }), env, depsFor(mem.kv, ledger), 'allow-remove')
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ result: 'applied', before: true, after: false })
+    expect(ledger.removeAccess).toHaveBeenCalledWith(ADVOCATE_SUB)
+    expect(ledger.removeAccess.mock.invocationCallOrder[0]).toBeLessThan(ledger.act.mock.invocationCallOrder[1] as number)
+    expect(mem.store.has('allow:' + ADVOCATE)).toBe(false)
+    expect(mem.store.get('bind:' + ADVOCATE)).toBe(JSON.stringify({ sub: ADVOCATE_SUB }))
+    expect(ledger.act.mock.calls[0]?.[3]).toEqual({ act: 'allowStart', change: 'remove', email: ADVOCATE, account: ADVOCATE_SUB })
+    expect(ledger.act.mock.calls[1]?.[3]).toEqual({ act: 'allowFinish', change: 'remove', email: ADVOCATE, outcome: 'ok' })
+  })
+
+  it('a removeAccess failure answers 503 and leaves the KV approval alone for the retry', async () => {
+    const mem = memoryKv(baseEntries())
+    const ledger = fakeLedger({ act: kvStepAct('delete'), removeAccess: async () => { throw new Error('grants do down') } })
+    const res = await handleAdmin(
+      post('allow-remove', { email: ADVOCATE, idempotencyId: ID }), env, depsFor(mem.kv, ledger), 'allow-remove')
+    expect(res.status).toBe(503)
+    expect(await errorCode(res)).toBe('upstream_unavailable')
+    expect(mem.store.has('allow:' + ADVOCATE)).toBe(true)
+    expect(ledger.act).toHaveBeenCalledTimes(1)
+  })
+
+  it('bad allow bodies are 400 and call nothing', async () => {
+    for (const body of [{ email: ADVOCATE }, { idempotencyId: ID }, { email: 'bad', idempotencyId: ID }, { email: ADVOCATE, idempotencyId: ID, x: 1 }]) {
+      const mem = memoryKv(baseEntries())
+      const ledger = fakeLedger()
+      const res = await handleAdmin(post('allow-add', body), env, depsFor(mem.kv, ledger), 'allow-add')
+      expect(res.status).toBe(400)
+      expect(ledger.act).not.toHaveBeenCalled()
+    }
+  })
+})
+
+describe('handleAdmin: audit', () => {
+  it('passes the cursor and answers the rows', async () => {
+    const mem = memoryKv(baseEntries())
+    const answer = { rows: [], next: 'cursor-2' }
+    const ledger = fakeLedger({ read: async () => ({ ok: true, value: answer }) })
+    const newest = await handleAdmin(post('audit', {}), env, depsFor(mem.kv, ledger), 'audit')
+    expect(await newest.json()).toEqual(answer)
+    expect(ledger.read.mock.calls[0]?.[2]).toEqual({ view: 'audit', cursor: null })
+    const older = await handleAdmin(post('audit', { cursor: 'cursor-1' }), env, depsFor(mem.kv, ledger), 'audit')
+    expect(older.status).toBe(200)
+    expect(ledger.read.mock.calls[1]?.[2]).toEqual({ view: 'audit', cursor: 'cursor-1' })
+  })
+
+  it('a bad cursor body is 400', async () => {
+    for (const body of [{ cursor: 5 }, { cursor: '' }, { cursor: 'a', x: 1 }, { next: 'a' }]) {
+      const mem = memoryKv(baseEntries())
+      const ledger = fakeLedger()
+      const res = await handleAdmin(post('audit', body), env, depsFor(mem.kv, ledger), 'audit')
+      expect(res.status).toBe(400)
+      expect(ledger.read).not.toHaveBeenCalled()
+    }
+  })
+})

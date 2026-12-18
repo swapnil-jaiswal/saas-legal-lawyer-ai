@@ -11,6 +11,7 @@ import type {
   Authorize, AuthorizeResult, DictationRouteDeps, HandleRequest, IkRouteDeps, ModelRouteDeps, RouteDepsBase, RouterDeps, UsageLedger, UsageNeed,
 } from './signatures'
 import type { Env } from './env'
+import type { Bonus, CreateAdminLedger, AdminLedger, AdminRouteDeps } from './signaturesAdmin'
 import { JSON_HEADERS, corsHeaders, errorResponse } from './http'
 import { parseModelConfig } from './config'
 import { parseModelsConfig } from './modelsConfig'
@@ -36,6 +37,8 @@ import { parseDictationConfig, parseDictationLimits } from '@arzi/core/dictation
 import { promptFor } from '@arzi/core/dictationWords'
 import { callSpeech } from './upstream/speech'
 import { handleDictate, utcDayKey } from './routes/dictate'
+import { effectiveLimits } from './ledgerBonus'
+import { adminOperation, handleAdmin } from './routes/admin'
 
 /** Fixed texts only: no token, email or request body ever reaches an answer. */
 const MESSAGES = {
@@ -47,6 +50,8 @@ const MESSAGES = {
   methodNotAllowed: 'This route does not take that method.',
   quotaExceeded: 'The monthly draft allowance is used up.',
   spendCeilingReached: 'The monthly model spend ceiling is reached.',
+  // Admin page v1: the owner paused this service on the admin page; it says nothing about the account (503).
+  paused: 'This service is paused for now by the person who runs the app. Try again later.',
   upstream: 'A service the relay needs could not be reached.',
   internal: 'The relay could not answer this request.',
 } as const satisfies Record<string, string>
@@ -135,6 +140,8 @@ export const authorize: Authorize = async (req, env, deps, need) => {
     }
     const claimed = await ledger.claim(account, month, need, limits)
     if (!claimed.ok) {
+      // A paused service is checked before every other reason by the ledger; it is 503 service_paused, not a quota.
+      if (claimed.reason === 'service_paused') return refuse('service_paused', MESSAGES.paused, cors)
       const message = claimed.reason === 'quota_exceeded' ? MESSAGES.quotaExceeded : MESSAGES.spendCeilingReached
       return refuse(claimed.reason, message, cors)
     }
@@ -342,6 +349,61 @@ const dictationStatusFor = async (deps: RouterDeps, env: Env, account: string, n
   }
 }
 
+/** Lower-case hex SHA-256 of the text, for the admin session's token and nonce hashes. */
+const sha256Hex = async (text: string): Promise<string> => {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
+/** A new random nonce for POST /v1/admin/nonce: 32 bytes as base64url without padding. */
+const randomNonce = (): string => {
+  const bytes = crypto.getRandomValues(new Uint8Array(32))
+  let binary = ''
+  for (const byte of bytes) binary += String.fromCharCode(byte)
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
+/**
+ * The admin DO client (ledgerDo.ts, piece P4). Absent until that factory lands, or without the binding: null, and
+ * every admin op after the gate answers 503 upstream_unavailable.
+ */
+const adminLedgerOf = (env: Env): AdminLedger | null => {
+  if (env.USAGE_LEDGER === undefined) return null
+  const factory = (ledgerDo as unknown as { createAdminLedger?: CreateAdminLedger }).createAdminLedger
+  return typeof factory === 'function' ? factory(env.USAGE_LEDGER) : null
+}
+
+/** Admin page v1: the gate's own deps (the verifier, Google's keys, KV and the clock) plus the DO client. */
+const adminDeps = (deps: RouterDeps, env: Env, cors: Record<string, string>): AdminRouteDeps => ({
+  ...routeBase(deps, cors),
+  auth: {
+    verify: deps.verify,
+    fetchJwks: deps.fetchJwks,
+    kv: env.ARZI_KV,
+    nowMs: () => deps.now().getTime(),
+    sha256Hex,
+  },
+  adminLedger: adminLedgerOf(env),
+  kv: env.ARZI_KV,
+  randomNonce,
+})
+
+/**
+ * The account's bonus for /v1/me: null when the ledger has no getBonus, it reads as all zeros (no bonus at all,
+ * so the base limits stand), or it rejects (the limits are shown without a bonus). Never takes the answer down.
+ */
+const bonusOf = async (deps: RouterDeps, account: string, month: string, day: string): Promise<Bonus | null> => {
+  const ledger = deps.ledger
+  if (ledger === null || ledger.getBonus === undefined) return null
+  try {
+    const bonus = await ledger.getBonus(account, month, day)
+    const zero = bonus.drafts === 0 && bonus.summaryReview === 0 && bonus.ikMicroUsd === 0 && bonus.dictationSeconds === 0
+    return zero ? null : bonus
+  } catch {
+    return null
+  }
+}
+
 /** Exact paths only: an unknown /v1/ik/... is a 404, never a guess at an operation. */
 const ikOperation = (pathname: string): IkOperation | null => {
   switch (pathname) {
@@ -404,6 +466,31 @@ const authDeps = async (deps: RouterDeps, env: Env, cors: Record<string, string>
 export const handleRequest: HandleRequest = async (req, env, deps) => {
   const origin = req.headers.get('origin')
   const cors = corsHeaders(origin, env.ALLOWED_ORIGINS)
+
+  // Admin page v1: every failure of the admin gate is 404, an Origin that is not listed included, so the admin
+  // paths are answered before the generic origin refusal below. A preflight from a listed origin is the one
+  // exception: the browser needs it before it can read the 404 that follows; from any other origin it is 404 too.
+  let adminPath: string | null
+  try {
+    adminPath = new URL(req.url).pathname
+  } catch {
+    adminPath = null
+  }
+  const adminOp = adminPath === null ? null : adminOperation(adminPath)
+  if (adminOp !== null) {
+    if (req.method === 'OPTIONS') {
+      return cors['Access-Control-Allow-Origin'] === undefined
+        ? errorResponse('not_found', MESSAGES.notFound, cors)
+        : preflight(cors)
+    }
+    try {
+      return await handleAdmin(req, env, adminDeps(deps, env, cors), adminOp)
+    } catch {
+      // Nothing of the admin route may answer with its own failure: fail closed, 404.
+      return errorResponse('not_found', MESSAGES.notFound, cors)
+    }
+  }
+
   // A missing Origin is a plain tool or a server, not a page: it gets an answer with no CORS header.
   if (origin !== null && cors['Access-Control-Allow-Origin'] === undefined) {
     return errorResponse('origin_not_allowed', MESSAGES.originNotAllowed, cors)
@@ -421,11 +508,16 @@ export const handleRequest: HandleRequest = async (req, env, deps) => {
       if (req.method !== 'GET') return errorResponse('method_not_allowed', MESSAGES.methodNotAllowed, cors)
       const result = await authorize(req, env, deps)
       if (!result.ok) return result.response
-      const dictation = await dictationStatusFor(deps, env, result.account, deps.now())
+      const now = deps.now()
+      const dictation = await dictationStatusFor(deps, env, result.account, now)
+      // Admin page v1: a bonus raises the account's per-account limits only (ledgerBonus.effectiveLimits). It is
+      // applied when there is one, so the usage counters show the limits the account really has.
+      const bonus = await bonusOf(deps, result.account, result.month, utcDayKey(now))
+      const effective = bonus === null ? result.limits : effectiveLimits(result.limits, bonus)
       const body: MeResponse = {
         email: result.email,
         month: result.month,
-        usage: usageSnapshot(result.record, result.limits),
+        usage: usageSnapshot(result.record, effective),
         limits: {
           pagesPerDocument: result.limits.pagesPerDocument,
           followUpsPerDocument: result.limits.followUpsPerDocument,
