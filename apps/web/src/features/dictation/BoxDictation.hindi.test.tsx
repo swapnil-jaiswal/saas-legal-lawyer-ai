@@ -68,7 +68,7 @@ const Harness = ({ closable = false }: { closable?: boolean }) => {
         {shown ? (
           <textarea aria-label="Box" ref={ref} value={value} onChange={(event) => setValue(event.target.value)} />
         ) : null}
-        <BoxDictation boxRef={ref} value={value} onChange={setValue} />
+        <BoxDictation boxRef={ref} value={value} onChange={setValue} boxKey="hindi-box" />
       </BoxDictationProvider>
     </UiLangProvider>
   )

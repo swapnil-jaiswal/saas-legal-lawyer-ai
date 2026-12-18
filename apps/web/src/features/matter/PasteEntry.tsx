@@ -97,6 +97,7 @@ export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasPa
           boxRef={factsRef}
           value={bareFacts}
           onChange={(next) => onChange({ bareFacts: next })}
+          boxKey="paste:bare_facts"
           label={t('facts.bare_facts')}
         />
       </div>

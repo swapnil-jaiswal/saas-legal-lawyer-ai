@@ -177,7 +177,7 @@ const DiaryEntryRow = ({ entry, idBase, lang, undoable, onChange, onRemove, onUn
       <BoxDictation boxRef={noteRef} value={note} onChange={(next) => {
         setNote(next)
         onChange(entry.id, { orderNote: next })
-      }} label={word('diary.field.order_note')} maxLength={DIARY_NOTE_MAX} />
+      }} boxKey={`diary:${entry.id}:order_note`} label={word('diary.field.order_note')} maxLength={DIARY_NOTE_MAX} />
 
       <div style={fields}>
         <div style={wideFieldBox}>
@@ -218,7 +218,7 @@ const DiaryEntryRow = ({ entry, idBase, lang, undoable, onChange, onRemove, onUn
           <BoxDictation boxRef={toDoRef} value={toDo} onChange={(next) => {
             setToDo(next)
             onChange(entry.id, { toDo: next })
-          }} label={word('diary.field.to_do')} maxLength={DIARY_TEXT_MAX} />
+          }} boxKey={`diary:${entry.id}:to_do`} label={word('diary.field.to_do')} maxLength={DIARY_TEXT_MAX} />
         </div>
       </div>
 
