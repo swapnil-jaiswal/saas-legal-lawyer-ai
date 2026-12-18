@@ -9,6 +9,9 @@ import { Icon } from '../../ui/Icon';
 import { SectionCard } from './SectionCard';
 
 /** One document tab: the document and the words the tab shows. */
+/** How much of a document the check for contradictions reads. */
+export type ContradictionCoverage = 'full' | 'partial' | 'none';
+
 export interface DocumentChoice { id: DocumentId; label: string }
 
 // A document the screen names itself: its words live in the catalogue and are looked up while rendering.
@@ -64,8 +67,8 @@ export interface SectionsScreenFactProps {
   onOpenEntry?(): void;
   /** How many contradictions stand in the draft now, once the advocate has pressed the check; null before that. */
   contradictionsFound?: number | null;
-  /** False when the check does not read this document type's sections. */
-  contradictionsCovered?: boolean;
+  /** How much of this document the check reads. */
+  contradictionCoverage?: ContradictionCoverage;
   onOpenQuestions?(): void;
 }
 
@@ -95,7 +98,7 @@ export const SectionsScreen = ({
   hasConfirmedFact,
   onOpenEntry,
   contradictionsFound = null,
-  contradictionsCovered = true,
+  contradictionCoverage = 'full',
   onOpenQuestions,
   documents = V1_DOCUMENTS,
 }: SectionsScreenProps & SectionsScreenInstructionProps & SectionsScreenEditProps & SectionsScreenFactProps
@@ -112,16 +115,18 @@ export const SectionsScreen = ({
   const [presses, setPresses] = useState(0);
   const [said, setSaid] = useState('');
   const answer = contradictionsFound === null ? ''
-    : [contradictionsFound === 0 ? (contradictionsCovered ? t('interview.no_contradictions') : '')
-      : contradictionsFound === 1 ? t('sections.contradictions_one')
-        : t('sections.contradictions_many', { count: contradictionsFound }),
-    contradictionsCovered ? '' : t('sections.contradictions_not_covered')].filter((part) => part !== '').join(' ');
+    : contradictionCoverage === 'none' ? t('sections.contradictions_none_read')
+      : [contradictionsFound === 0 ? (contradictionCoverage === 'full' ? t('interview.no_contradictions') : '')
+        : contradictionsFound === 1 ? t('sections.contradictions_one')
+          : t('sections.contradictions_many', { count: contradictionsFound }),
+      contradictionCoverage === 'full' ? '' : t('sections.contradictions_not_covered')].filter((part) => part !== '').join(' ');
   useEffect(() => {
     // A count that changes while the advocate edits retires the old words; only a press puts new ones in.
     if (!pressed.current) { setSaid(''); return; }
     if (contradictionsFound === null) return;
-    pressed.current = false;
-    setSaid(answer);
+    // A moment after the clearing, so a reader hears the same answer again on a second press.
+    const timer = window.setTimeout(() => { pressed.current = false; setSaid(answer); }, 100);
+    return () => window.clearTimeout(timer);
   }, [presses, answer, contradictionsFound]);
   // Stands in only when the workspace holds no instruction of its own for this render.
   const [held, setHeld] = useState<Readonly<Record<string, string>>>({});

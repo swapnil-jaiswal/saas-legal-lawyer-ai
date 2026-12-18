@@ -156,11 +156,11 @@ const AnsweredItem = ({ question }: { question: Question }) => {
   );
 };
 
-export const QuestionsPanel = ({ questions, contradictions, limit, onAnswer, onDismiss, placeOf, contradictionsCovered = true }: QuestionsPanelProps & {
+export const QuestionsPanel = ({ questions, contradictions, limit, onAnswer, onDismiss, placeOf, contradictionCoverage = 'full' }: QuestionsPanelProps & {
   /** The section and paragraph a contradiction stands in, in words; absent shows the finding alone. */
   placeOf?(contradiction: Contradiction): string;
-  /** False when the check does not read this document type's sections. */
-  contradictionsCovered?: boolean;
+  /** How much of the document on screen the check reads. */
+  contradictionCoverage?: 'full' | 'partial' | 'none';
 }) => {
   const t = useT();
   const [showAnswered, setShowAnswered] = useState(false);
@@ -223,11 +223,13 @@ export const QuestionsPanel = ({ questions, contradictions, limit, onAnswer, onD
         <Icon name="triangle-alert" size={18} />
         {t('interview.contradictions')}
       </h3>
-      {contradictionsCovered ? null : (
-        <p className="callout callout--info" style={smallTextStyle}>{t('sections.contradictions_not_covered')}</p>
+      {contradictionCoverage === 'full' ? null : (
+        <p className="callout callout--info" style={smallTextStyle}>
+          {t(contradictionCoverage === 'none' ? 'sections.contradictions_none_read' : 'sections.contradictions_not_covered')}
+        </p>
       )}
       {contradictions.length === 0 ? (
-        contradictionsCovered ? <p className="muted" style={smallTextStyle}>{t('interview.no_contradictions')}</p> : null
+        contradictionCoverage === 'full' ? <p className="muted" style={smallTextStyle}>{t('interview.no_contradictions')}</p> : null
       ) : (
         <ul aria-label={t('interview.contradictions')} style={listStyle}>
           {contradictions.map((contradiction) => (

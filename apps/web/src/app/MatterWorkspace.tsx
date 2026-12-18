@@ -35,6 +35,7 @@ import { editParagraph, undoEdit } from '@arzi/core/paragraphEdit';
 import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
 import { takeParagraphIntoSection } from '@arzi/core/conflictCopies';
 import { sectionsOf } from '@arzi/core/printedTexts';
+import type { ContradictionCoverage } from '../features/sections/SectionsScreen';
 import { formatNumber, resolveCrossRefLabels } from '@arzi/core/numbering';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
 import { catalogueOf } from '@arzi/core/doctypeRegistry';
@@ -1377,9 +1378,16 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     : authorities.entries.find((entry) => entry.authority.id === authorities.viewer.authorityId) ?? null;
   // The check reads a fixed set of sections. A document with a section outside it is checked only in part, and the
   // screen says so beside any count, so "No contradictions found" is never said of sections nobody read.
-  const contradictionsCovered = useMemo(
-    () => sectionsOf(document).every((sectionId) => CONTRADICTION_SECTIONS.includes(sectionId)), [document]);
+  const documentSections = useMemo(() => sectionsOf(document), [document]);
+  const contradictionCoverage = useMemo((): ContradictionCoverage => {
+    const read = documentSections.filter((sectionId) => CONTRADICTION_SECTIONS.includes(sectionId)).length;
+    return read === 0 ? 'none' : read === documentSections.length ? 'full' : 'partial';
+  }, [documentSections]);
   const matterContradictions = useMemo(() => findContradictions(matter, template, newId), [matter, template, newId]);
+  // The count beside the button speaks of the document on screen; the Questions tab keeps the whole matter's list.
+  const documentContradictions = useMemo(
+    () => matterContradictions.filter((found) => found.sectionIds.some((sectionId) => documentSections.includes(sectionId))),
+    [matterContradictions, documentSections]);
   // Where a contradiction stands: the section and the number its paragraph carries in its own document.
   const placeOfContradiction = (contradiction: Contradiction): string =>
     contradiction.sectionIds.map((sectionId) => {
@@ -1736,8 +1744,8 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
             onSelectRevision={onSelectRevision}
             onApprove={onApproveSection}
             onAnalyzeContradictions={onAnalyzeContradictions}
-            contradictionsFound={contradictionsAsked ? matterContradictions.length : null}
-            contradictionsCovered={contradictionsCovered}
+            contradictionsFound={contradictionsAsked ? documentContradictions.length : null}
+            contradictionCoverage={contradictionCoverage}
             onOpenQuestions={() => setTab('questions')}
             onSetBasis={onSetBasis}
             onEditParagraph={onEditParagraph}
@@ -1766,7 +1774,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
           questions={matter.questions}
           contradictions={matterContradictions}
           placeOf={placeOfContradiction}
-          contradictionsCovered={contradictionsCovered}
+          contradictionCoverage={contradictionCoverage}
           limit={null}
           onAnswer={onAnswerQuestion}
           onDismiss={onDismissQuestion}

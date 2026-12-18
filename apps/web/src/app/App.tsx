@@ -750,6 +750,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // on the pressed button, which says which view is the current one. A list read again moves nothing.
   const [topSignal, setTopSignal] = useState(0);
   const viewRef = useRef(view);
+  const focusDraftsNext = useRef(false);
   viewRef.current = view;
   useEffect(() => {
     if (topSignal === 0) return;
@@ -758,9 +759,12 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     } catch {
       // A browser without scrolling keeps the page where it is.
     }
-    // Credits is reached from the foot of the page, so reading starts at its heading, not at the link left behind.
-    if (viewRef.current === 'credits') {
-      const heading = document.getElementById('credits-heading');
+    // Credits is reached from the foot of the page and Drafts after a delete took the pressed button away, so reading
+    // starts at the view's heading, not at a link left behind or at the top of the page.
+    const headingId = viewRef.current === 'credits' ? 'credits-heading' : focusDraftsNext.current ? 'drafts-heading' : null;
+    focusDraftsNext.current = false;
+    if (headingId !== null) {
+      const heading = document.getElementById(headingId);
       if (heading !== null) {
         heading.setAttribute('tabindex', '-1');
         heading.focus({ preventScroll: true });
@@ -881,6 +885,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       if (!gone || !isOpen(store)) return;
       setView('drafts');
       setDraftInFront(false);
+      focusDraftsNext.current = true;
       setTopSignal((count) => count + 1);
     });
   }, [account, drafts, isOpen]);
