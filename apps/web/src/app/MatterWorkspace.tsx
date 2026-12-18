@@ -108,6 +108,7 @@ import { AnnexureCheckPanel } from '../features/export/AnnexureCheckPanel';
 import { ImportPanel } from '../features/matter/ImportPanel';
 import { CaseDiaryPanel } from '../features/diary/CaseDiaryPanel';
 import { BoxDictationProvider, DictationLanguageSelect } from '../features/dictation/BoxDictation';
+import type { DictationDraftGuard } from '../features/dictation/BoxDictation';
 import { CalendarFilePanel } from '../features/calendar/CalendarFilePanel';
 import type { CalendarPanelCase } from '../features/calendar/CalendarFilePanel';
 import {
@@ -524,6 +525,9 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   const [contradictionsAsked, setContradictionsAsked] = useState(false);
   const [previewStale, setPreviewStale] = useState(false);
   const [closeUnsaved, setCloseUnsaved] = useState(false);
+  // Set when Close is pressed while dictation is still recording or its text is not yet inserted.
+  const [closeDictation, setCloseDictation] = useState(false);
+  const dictationGuard = useRef<DictationDraftGuard | null>(null);
 
   // One memory-only cache for this workspace: judgment text never reaches the store.
   const cacheRef = useRef(createJudgmentCache({ maxEntries: 8 }));
@@ -1356,13 +1360,38 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   }, [drafting]);
 
   // Close waits for the flush. It answers true only when the newest text is stored.
-  const close = useCallback((): void => {
+  const flushAndClose = useCallback((): void => {
     setCloseUnsaved(false);
     void autosave.flush().then((stored) => {
       if (stored === false) setCloseUnsaved(true);
       else onClose();
     });
   }, [autosave, onClose]);
+
+  // Dictation still recording or waiting: stop the microphone and ask in the page before leaving.
+  const close = useCallback((): void => {
+    const guard = dictationGuard.current;
+    if (guard !== null && guard.hasPending()) {
+      guard.stopRecording();
+      setCloseDictation(true);
+      return;
+    }
+    flushAndClose();
+  }, [flushAndClose]);
+
+  const closeDictationWords: Record<UiLang, { text: string; goBack: string; closeAnyway: string }> = {
+    en: {
+      text: 'Dictated text has not been put in the draft.',
+      goBack: 'Go back',
+      closeAnyway: 'Close anyway',
+    },
+    hi: {
+      text: 'बोलकर लिखा पाठ मसौदे में नहीं डाला गया है।',
+      goBack: 'वापस जाएँ',
+      closeAnyway: 'फिर भी बंद करें',
+    },
+  };
+  const closeWords = closeDictationWords[uiLang] ?? closeDictationWords.en;
 
   // A press of "Check citations" here: the count keeps the flag up while any pressed run is still going, so a press
   // the hook refuses (another run holds the slots) leaves the flag of that run alone.
@@ -1473,6 +1502,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
       relayBaseUrl={relayBaseUrl}
       accountKey={accountKey}
       fetchImpl={guardedFetch}
+      guardRef={dictationGuard}
     >
     <div style={sectionStyle}>
       <div style={barStyle}>
@@ -1491,6 +1521,31 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
           <div style={barStyle}>
             <button type="button" onClick={close}>{t('workspace.try_again')}</button>
             <button type="button" onClick={onClose}>{t('workspace.close_without_saving')}</button>
+          </div>
+        </div>
+      ) : null}
+
+      {closeDictation ? (
+        <div role="alert" style={noticeStyle}>
+          <p style={{ margin: '0 0 8px' }}>{closeWords.text}</p>
+          <div style={barStyle}>
+            <button
+              type="button"
+              onClick={() => {
+                setCloseDictation(false);
+              }}
+            >
+              {closeWords.goBack}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCloseDictation(false);
+                flushAndClose();
+              }}
+            >
+              {closeWords.closeAnyway}
+            </button>
           </div>
         </div>
       ) : null}
