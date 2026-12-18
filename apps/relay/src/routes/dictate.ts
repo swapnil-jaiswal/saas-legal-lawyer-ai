@@ -23,6 +23,7 @@ const MESSAGES = {
   serviceBusy: 'The speech service is busy. Try again in a little while.',
   tooLong: 'This piece is longer than the dictation time left today.',
   pieceCharged: 'This piece was already charged. Its text was not kept, so dictate it again as a new piece.',
+  piecePending: 'This piece is still being processed. Try again in a little while.',
   upstreamUnavailable: 'A service the relay needs could not be reached.',
   upstreamError: 'The dictation service could not answer this request.',
 } as const satisfies Record<string, string>
@@ -234,6 +235,13 @@ export const handleDictate: HandleDictate = async (req, env, deps) => {
   }
   if (!claim.ok) {
     // Every refusal carries the seconds left today, so a refused piece never reads as a used-up day.
+    if (claim.refused === 'piece_pending') {
+      // A live reservation has not charged the advocate yet: answer as in progress, retryable, with no new charge.
+      return deps.respond(ERROR_STATUS.dictation_service_busy, {
+        error: { code: 'dictation_service_busy', message: MESSAGES.piecePending, retryable: true },
+        secondsLeftToday: claim.secondsLeft,
+      })
+    }
     if (claim.refused === 'piece_charged') {
       return deps.respond(409, {
         error: { code: 'dictation_piece_charged', message: MESSAGES.pieceCharged, retryable: false },
