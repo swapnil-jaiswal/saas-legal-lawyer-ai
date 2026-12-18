@@ -55,7 +55,7 @@ describe('QuestionsPanel in Hindi', () => {
     const { props } = setup({ questions: [] });
     const { container } = renderHindi(<QuestionsPanel {...props} />);
     expect(screen.getByText('कोई खुला प्रश्न नहीं है')).toBeInTheDocument();
-    expect(screen.getByText('कोई विरोधाभास नहीं मिला')).toBeInTheDocument();
+    expect(screen.getByText('तैयार किए गए अनुच्छेदों में कोई अंतर्विरोध नहीं मिला')).toBeInTheDocument();
     expect(englishLeft(container)).toEqual([]);
   });
 
@@ -97,7 +97,7 @@ describe('QuestionsPanel in Hindi', () => {
       contradictions: [{ id: 'k1', kind: 'annexure_unknown', sectionIds: ['facts'], paragraphIds: ['p1'], message: CONTRADICTION }],
     });
     const { container } = renderHindi(<QuestionsPanel {...props} />);
-    expect(within(screen.getByRole('list', { name: 'विरोधाभास' })).getByText(CONTRADICTION)).toBeInTheDocument();
+    expect(within(screen.getByRole('list', { name: 'अंतर्विरोध' })).getByText(CONTRADICTION)).toBeInTheDocument();
     expect(englishLeft(container, DATA)).toEqual([]);
   });
 

@@ -10,7 +10,7 @@ import { revisionInForce } from './sections'
 import { realParties } from './hiddenWords'
 
 // Sections are read in the register order of matter.ts, so the same matter always yields the same list.
-const SECTION_ORDER: readonly SectionId[] = [
+export const SECTION_ORDER: readonly SectionId[] = [
   'cause_title', 'synopsis', 'list_of_dates', 'facts', 'grounds', 'prayer',
   'affidavit', 'verification', 'stay_application', 'stay_affidavit',
 ]
@@ -348,6 +348,9 @@ const currentParagraphs = (m: MatterBodyV1): Naming[] => {
   }
   return drafted
 }
+
+/** The sections the check reads; any other section of a document is not compared. */
+export const CONTRADICTION_SECTIONS: readonly string[] = SECTION_ORDER;
 
 export const findContradictions: FindContradictionsFn = (m, template, newId) => {
   const drafted = currentParagraphs(m)
