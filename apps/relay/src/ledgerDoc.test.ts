@@ -14,7 +14,9 @@ const N = '2026-04'
 const DOC = '11111111-2222-4333-8444-555555555555'
 const DOC2 = '66666666-7777-4888-9999-aaaaaaaaaaaa'
 
-/** A tiny store that runs ops the way the Durable Object does: read the op's keys, apply, write. */
+/** A tiny store that runs ops the way the Durable Object does: read the op's keys, apply, write. Admin page v1 (P1):
+ *  claimDoc now names the month's bonus key and admin:pause in its key list, and settleDoc and releaseDoc do not
+ *  (decision: a bonus only adds to the account's limits and a paused claim refuses first, writing nothing). */
 function store() {
   const data = new Map<string, unknown>()
   let n = 0
