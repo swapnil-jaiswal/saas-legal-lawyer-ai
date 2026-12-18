@@ -758,6 +758,40 @@ describe('DictateButton', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('वह हिस्सा आज बचे समय से लंबा था।')
   })
 
+  it('says the speech service is busy in its own words, retryable and never paused, in both languages', async () => {
+    window.localStorage.setItem(DICTATION_NOTICE_KEY, 'seen')
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(refusal(503, 'dictation_service_busy', { retryable: true }))
+      .mockResolvedValueOnce(okAnswer('second try', 295))
+    const view = render(<DictateButton {...makeProps(fetchImpl)} />)
+    await startRecording()
+    await emitPiece()
+    expect(
+      await screen.findByText('The speech service is busy. Try again in a little while.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('Your time for dictation today is used up. Come back tomorrow.')).not.toBeInTheDocument()
+    await stopRecording()
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+      await flush()
+    })
+    await waitFor(() => expect(screen.getByLabelText('Text to check')).toHaveValue('second try'))
+    view.unmount()
+
+    render(
+      <UiLangProvider value="hi">
+        <DictateButton {...makeProps(vi.fn(async () => refusal(503, 'dictation_service_busy')))} />
+      </UiLangProvider>,
+    )
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'बोलकर लिखें' }))
+      await flush()
+    })
+    await emitPiece()
+    expect(await screen.findByText('बोलकर लिखने की सेवा अभी व्यस्त है। थोड़ी देर बाद दोबारा कोशिश करें।')).toBeInTheDocument()
+  })
+
   it('says the account is not allowed when the relay refuses with 403', async () => {
     window.localStorage.setItem(DICTATION_NOTICE_KEY, 'seen')
     const fetchImpl = vi.fn(async () => refusal(403, 'not_allowed'))

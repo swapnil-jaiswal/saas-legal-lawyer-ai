@@ -37,7 +37,7 @@ export const FAILED_PART_MARKER = '[not transcribed]';
 const MARKER_START = '\uE000';
 const MARKER_END = '\uE001';
 
-const partMarker = (id: number, label: string): string => `${MARKER_START}${label} #${id}${MARKER_END}`;
+export const partMarker = (id: number, label: string): string => `${MARKER_START}${label} #${id}${MARKER_END}`;
 
 const markerRange = (text: string, id: number): { start: number; end: number } => {
   const match = new RegExp(`\\uE000[^\\uE000\\uE001]*#${id}\\uE001`).exec(text);
@@ -333,6 +333,8 @@ export const DictateButton: FC<DictateButtonProps> = ({
       failedMessages[part.id] = t('dictation.error.part_too_long')
     } else if (part.error === 'body_unreadable') {
       failedMessages[part.id] = t('dictation.error.body_unreadable')
+    } else if (part.error === 'service_busy') {
+      failedMessages[part.id] = t('dictation.error.service_busy')
     }
   }
   // Recording, asking for the microphone and finishing all wait: no insert, discard or language change then.

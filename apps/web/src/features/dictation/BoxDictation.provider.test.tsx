@@ -7,7 +7,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { UiLangProvider } from '../../i18n/language'
+import { partMarker } from './DictateButton'
 import { BoxDictation, BoxDictationProvider, DictationLanguageSelect, insertDictatedText } from './BoxDictation'
+
+/** The real marker builder's output, as DictateButton writes a failed part into the preview. */
+const marker = (id: number, label = 'not transcribed'): string => partMarker(id, label)
 
 const fake = vi.hoisted(() => ({
   nextText: 'received words',
@@ -19,6 +23,7 @@ const fake = vi.hoisted(() => ({
 
 vi.mock('./DictateButton', async () => {
   const React = await import('react')
+  const actual = await vi.importActual<typeof import('./DictateButton')>('./DictateButton')
   type Props = {
     status: { enabled: boolean; secondsLeftToday: number }
     language?: string
@@ -144,7 +149,12 @@ vi.mock('./DictateButton', async () => {
           ),
     )
   }
-  return { DictateButton: Fake, FAILED_PART_MARKER: '[not transcribed]' }
+  return {
+    DictateButton: Fake,
+    FAILED_PART_MARKER: actual.FAILED_PART_MARKER,
+    stripFailedMarkers: actual.stripFailedMarkers,
+    partMarker: actual.partMarker,
+  }
 })
 
 const ENABLED = { enabled: true, secondsLeftToday: 300 }
@@ -646,7 +656,7 @@ describe('pending preview kept by the provider', () => {
     one.focus()
     one.setSelectionRange(11, 11)
     fireEvent.click(within(rowOf(one)).getByRole('button', { name: 'Dictate: One' }))
-    receive(one, 'a [not transcribed #2] b [पाठ नहीं बना #3] c')
+    receive(one, `a ${marker(2)} b ${marker(3, 'पाठ नहीं बना')} c`)
     fireEvent.click(within(rowOf(one)).getByRole('button', { name: 'Stop' }))
     view.rerender(
       <UiLangProvider value="en">
@@ -667,11 +677,40 @@ describe('pending preview kept by the provider', () => {
     expect((screen.getByLabelText('box-One') as HTMLTextAreaElement).value).toBe('Hello world a b c')
   })
 
+  it("keeps an advocate's own \"[Exhibit #4]\" in a kept preview when Insert strips a failed-part marker", () => {
+    const view = mount(<Box label="One" />)
+    const one = screen.getByLabelText('box-One') as HTMLTextAreaElement
+    one.focus()
+    one.setSelectionRange(11, 11)
+    fireEvent.click(within(rowOf(one)).getByRole('button', { name: 'Dictate: One' }))
+    receive(one, `See [Exhibit #4] ${marker(1)} now`)
+    fireEvent.click(within(rowOf(one)).getByRole('button', { name: 'Stop' }))
+    view.rerender(
+      <UiLangProvider value="en">
+        <BoxDictationProvider
+          status={OFF}
+          language="en"
+          getIdToken={getIdToken}
+          relayBaseUrl={PROVIDER.relayBaseUrl}
+          accountKey={PROVIDER.accountKey}
+          draftKey={PROVIDER.draftKey}
+        >
+          <Box label="One" />
+        </BoxDictationProvider>
+      </UiLangProvider>,
+    )
+    const area = screen.getByRole('region', { name: 'Dictated text not yet inserted' })
+    fireEvent.click(within(area).getByRole('button', { name: 'Insert' }))
+    expect((screen.getByLabelText('box-One') as HTMLTextAreaElement).value).toBe(
+      'Hello world See [Exhibit #4] now',
+    )
+  })
+
   it('shows kept Insert disabled when the kept text is only a failed-part marker', () => {
     const view = mount(<Box label="One" />)
     const one = screen.getByLabelText('box-One') as HTMLTextAreaElement
     fireEvent.click(within(rowOf(one)).getByRole('button', { name: 'Dictate: One' }))
-    receive(one, '[not transcribed #2]')
+    receive(one, marker(2))
     fireEvent.click(within(rowOf(one)).getByRole('button', { name: 'Stop' }))
     view.rerender(
       <UiLangProvider value="en">

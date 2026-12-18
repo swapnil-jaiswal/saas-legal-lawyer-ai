@@ -277,6 +277,11 @@ describe('dictation client', () => {
     const charged = vi.fn(async () => refusal(409, 'dictation_piece_charged'));
     expect(await make(charged).send(piece([1]))).toEqual({ ok: false, error: 'piece_charged' });
     expect(charged).toHaveBeenCalledTimes(1);
+
+    // A busy speech service is its own retryable failure, never a spent day (paused) and never retried by itself.
+    const busy = vi.fn(async () => refusal(503, 'dictation_service_busy'));
+    expect(await make(busy).send(piece([1]))).toEqual({ ok: false, error: 'service_busy' });
+    expect(busy).toHaveBeenCalledTimes(1);
   });
 
   it('renews the piece id only when asked, while an automatic network retry keeps it', () => {
