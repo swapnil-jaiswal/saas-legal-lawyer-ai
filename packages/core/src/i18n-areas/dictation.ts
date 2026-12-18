@@ -100,4 +100,8 @@ export const dictationWords: UiCatalogue = {
     en: 'This part was too long to send. Dictate it again.',
     hi: 'यह हिस्सा भेजने के लिए बहुत लंबा था। इसे फिर से बोलकर लिखें।',
   },
+  'dictation.error.service_busy': {
+    en: 'The speech service is busy. Try again in a little while.',
+    hi: 'बोलकर लिखने की सेवा अभी व्यस्त है। थोड़ी देर बाद दोबारा कोशिश करें।',
+  },
 }

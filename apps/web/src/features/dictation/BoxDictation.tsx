@@ -98,13 +98,6 @@ const appendChunkText = (base: string, chunk: string): string => {
   return /\s$/.test(base) ? base + trimmed : `${base} ${trimmed}`
 }
 
-/** Widens a span over one neighbouring space on the same line, never over a line break. */
-const spanWithSpace = (text: string, start: number, end: number): { start: number; end: number } => {
-  if (text[end] === ' ') return { start, end: end + 1 }
-  if (start > 0 && text[start - 1] === ' ') return { start: start - 1, end }
-  return { start, end }
-}
-
 /**
  * Removes the markers of failed parts exactly as the live preview's Insert does (DictateButton's own function, which
  * matches only its private-use markers, never an advocate's own brackets), plus the legacy literal '[not transcribed]'

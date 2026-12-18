@@ -14,6 +14,7 @@ export type DictationErrorKind =
   | 'piece_charged'
   | 'body_unreadable'
   | 'part_too_long'
+  | 'service_busy'
   | 'failed'
   | 'offline';
 
@@ -115,6 +116,8 @@ const kindForFailure = (status: number, body: unknown): DictationErrorKind => {
   if (code === 'dictation_paused' || code === 'daily_limit') return 'paused';
   if (code === 'dictation_too_long') return 'too_long';
   if (code === 'dictation_piece_charged') return 'piece_charged';
+  // The speech service could not be given a slot: busy is its own retryable failure, never a spent day.
+  if (code === 'dictation_service_busy') return 'service_busy';
   if (status === 400 && code === 'bad_request') return 'part_too_long';
   if (code === 'not_configured') return 'not_configured';
   if (code === 'unauthenticated' || status === 401) return 'signed_out';
