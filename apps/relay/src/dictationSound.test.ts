@@ -4,9 +4,14 @@ import { decodeBase64Audio, DICTATION_SOUND_MIMES, measureSoundMs } from './dict
 import { buildHostileMp4, buildMp4, buildOgg, buildWebm } from './dictationTestAudio'
 
 describe('measureSoundMs: WebM/Opus', () => {
-  it('reads the container Duration when Info carries it', () => {
+  it('refuses a container Duration with no sound blocks', () => {
     const bytes = buildWebm({ durationMs: 1_000, containerDurationMs: 12_345, noClusters: true })
-    expect(measureSoundMs('audio/webm', bytes)).toBeCloseTo(12_345, 0)
+    expect(measureSoundMs('audio/webm', bytes)).toBeNull()
+  })
+
+  it('still reads a container Duration when sound blocks back it up', () => {
+    const bytes = buildWebm({ durationMs: 1_000, containerDurationMs: 4_000, defaultDurationMs: 20 })
+    expect(measureSoundMs('audio/webm', bytes)).toBeCloseTo(4_000, 0)
   })
 
   it('reads the length from the encoded packets when MediaRecorder leaves Duration out', () => {
@@ -39,6 +44,11 @@ describe('measureSoundMs: WebM/Opus', () => {
     ['a document type other than webm', buildWebm({ durationMs: 1_000, docType: 'matroska' })],
     ['a non-Opus codec', buildWebm({ durationMs: 1_000, codec: 'A_VORBIS' })],
     ['a second sound track', buildWebm({ durationMs: 1_000, extraSoundTrack: true })],
+    ['clusters before Tracks', buildWebm({ durationMs: 5_000, containerDurationMs: 1_000, defaultDurationMs: 20, clustersBeforeTracks: true })],
+    ['a second Tracks element', buildWebm({ durationMs: 5_000, defaultDurationMs: 20, secondTracks: true })],
+    ['an unreadable element at the end of a cluster', buildWebm({ durationMs: 5_000, defaultDurationMs: 20, brokenClusterTail: true })],
+    ['laced blocks it does not read', buildWebm({ durationMs: 1_000, defaultDurationMs: 20, laced: true })],
+    ['a body larger than the measured length could hold at 64 kbit/s', buildWebm({ durationMs: 1_000, defaultDurationMs: 20, paddingBytes: 12_000 })],
     ['truncated bytes', buildWebm({ durationMs: 1_000 }).subarray(0, 30)],
     ['random bytes', new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8])],
   ])('refuses %s', (_name, bytes) => {
@@ -70,6 +80,7 @@ describe('measureSoundMs: Ogg/Opus', () => {
 
   it.each([
     ['a Vorbis header', buildOgg({ durationMs: 1_000, magic: '\x01vorbis' })],
+    ['a body larger than the measured length could hold at 64 kbit/s', buildOgg({ durationMs: 1_000, tagsPadding: 12_000 })],
     ['truncated bytes', buildOgg({ durationMs: 1_000 }).subarray(0, 40)],
     ['a WebM file', buildWebm({ durationMs: 1_000 })],
   ])('refuses %s', (_name, bytes) => {
@@ -132,7 +143,22 @@ describe('measureSoundMs: MP4', () => {
     expect(Date.now() - started).toBeLessThan(500)
   })
 
+  it('accepts an AAC sample entry at 44100 Hz that agrees with its codec config', () => {
+    const bytes = buildMp4({ durationMs: 4_200, sampleRate: 44_100 })
+    expect(measureSoundMs('audio/mp4', bytes)).toBeCloseTo(4_200, -1)
+  })
+
   it.each([
+    ['a second moov', buildMp4({ durationMs: 4_000, secondMoov: true })],
+    ['a fragmented file with a traf for an unknown track id', buildMp4({ durationMs: 2_500, fragmented: true, extraUnknownTraf: true })],
+    ['a fragmented file with sample-table entries alongside its moof', buildMp4({ durationMs: 2_500, fragmented: true, fragmentedStszCount: 500 })],
+    ['sample sizes that do not fit the mdat bytes', buildMp4({ durationMs: 4_000, mdatShortfall: 1 })],
+    ['fragmented AAC sample sizes that do not fit the mdat bytes', buildMp4({ durationMs: 2_500, fragmented: true, mdatShortfall: 1 })],
+    ['fragmented Opus sample sizes that do not fit the mdat bytes', buildMp4({ durationMs: 3_000, fragmented: true, format: 'Opus', mdatShortfall: 1 })],
+    ['an AAC rate other than 44100 or 48000', buildMp4({ durationMs: 4_000, sampleRate: 32_000 })],
+    ['a sample entry that disagrees with its esds codec config', buildMp4({ durationMs: 4_000, sampleRate: 48_000, esds: 'mismatch' })],
+    ['an AAC sample entry without a codec config', buildMp4({ durationMs: 4_000, esds: 'missing' })],
+    ['a body larger than the measured length could hold at 64 kbit/s', buildMp4({ durationMs: 1_000, paddingBytes: 12_000 })],
     ['a video-only track', buildMp4({ durationMs: 1_000, handler: 'vide' })],
     ['two sound tracks', buildMp4({ durationMs: 1_000, extraSoundTrack: true })],
     ['an unsupported sample format', buildMp4({ durationMs: 1_000, format: 'alac' })],
