@@ -3,6 +3,7 @@
 import type { DictationAnswer, DictationLanguage, DictationRequest } from '@arzi/core/apiDictation';
 import { DICTATE_PATH } from '@arzi/core/apiDictation';
 import type { AudioPiece } from './recorder';
+import { storedWordsForRequest } from './personalWords';
 
 export type DictationErrorKind = 'paused' | 'not_configured' | 'signed_out' | 'failed' | 'offline';
 
@@ -24,6 +25,8 @@ export interface DictationClientDeps {
   getIdToken(): string | null;
   language: DictationLanguage;
   fetchImpl?: typeof fetch;
+  /** Personal words kept on this device; defaults to the saved settings box. Never logged. */
+  getWords?: () => string;
 }
 
 export interface DictationClient {
@@ -94,6 +97,7 @@ export const createDictationClient = (deps: DictationClientDeps): DictationClien
   const root = deps.baseUrl.replace(/\/+$/, '');
   const url = `${root}${DICTATE_PATH}`;
   const fetchImpl = deps.fetchImpl ?? fetch;
+  const getWords = deps.getWords ?? storedWordsForRequest;
 
   const attempt = async (piece: AudioPiece): Promise<DictationPieceResult> => {
     let token: string | null;
@@ -104,11 +108,20 @@ export const createDictationClient = (deps: DictationClientDeps): DictationClien
     }
     if (token === null || token === '') return { ok: false, error: 'signed_out' };
 
+    let words: string;
+    try {
+      words = getWords();
+    } catch {
+      // The saved words are a hint only: a failure to read them never stops a piece.
+      words = '';
+    }
+
     const body: DictationRequest = {
       audio: encodeBase64(piece.bytes),
       mime: piece.mime,
       language: deps.language,
       durationMs: Math.max(0, Math.round(piece.durationMs)),
+      ...(words === '' ? {} : { words }),
     };
 
     let response: Response;
