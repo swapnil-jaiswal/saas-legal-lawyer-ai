@@ -121,7 +121,7 @@ vi.mock('./DictateButton', async () => {
           ),
     )
   }
-  return { DictateButton: FakeDictateButton }
+  return { DictateButton: FakeDictateButton, FAILED_PART_MARKER: '[not transcribed]' }
 })
 
 const ENABLED = { enabled: true, secondsLeftToday: 300 }
@@ -589,7 +589,7 @@ const ClosingHarness = () => {
       {shown ? (
         <textarea aria-label="Box" ref={ref} value={value} onChange={(event) => setValue(event.target.value)} />
       ) : null}
-      <BoxDictation boxRef={ref} value={value} onChange={setValue} />
+      <BoxDictation boxRef={ref} value={value} onChange={setValue} boxKey="closing" />
       <output data-testid="value">{value}</output>
     </>
   )

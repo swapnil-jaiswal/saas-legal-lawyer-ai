@@ -159,6 +159,7 @@ export const ParagraphEditor = ({ paragraph, label, render, disabled, onSave, on
           boxRef={textRef}
           value={typing}
           onChange={(next) => setTyping(next)}
+          boxKey={`paragraph:${paragraph.id}:text`}
           disabled={disabled}
           placement="bar"
           label={t('paragraph_edit.text_label')}

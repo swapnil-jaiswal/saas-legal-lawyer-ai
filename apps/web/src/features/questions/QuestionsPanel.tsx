@@ -131,6 +131,7 @@ const OpenQuestion = ({
           boxRef={answerRef}
           value={answer}
           onChange={setAnswer}
+          boxKey={`question:${group.question.id}:answer`}
           placement="bar"
           label={`${t('interview.answer')} ${number}`}
         />
