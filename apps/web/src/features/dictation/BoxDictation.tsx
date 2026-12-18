@@ -26,6 +26,9 @@ export interface BoxDictationContextValue {
 interface Coordinator {
   rows: Map<string, HTMLDivElement>
   hasActiveOther(id: string): boolean
+  /** The box whose Dictate button was last pressed to start; one recording at a time. */
+  press(id: string): void
+  clear(id: string): void
 }
 
 const Ctx = createContext<{ value: BoxDictationContextValue; coordinator: Coordinator } | null>(null)
@@ -43,14 +46,6 @@ export interface BoxDictationProviderProps {
   children?: ReactNode
 }
 
-const isRecordingRow = (row: Element): boolean => {
-  const button = row.querySelector('button.dictate__button')
-  if (button === null) return false
-  if (button.getAttribute('aria-pressed') === 'true') return true
-  const label = (button.textContent ?? '').trim()
-  return label === 'Stop' || label === 'रोकें'
-}
-
 export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
   status,
   dictation,
@@ -64,13 +59,25 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
   const coordinatorRef = useRef<Coordinator | null>(null)
   if (coordinatorRef.current === null) {
     const rows = new Map<string, HTMLDivElement>()
+    let activeId: string | null = null
     coordinatorRef.current = {
       rows,
       hasActiveOther: (id) => {
         for (const [key, row] of rows) {
-          if (key !== id && isRecordingRow(row)) return true
+          if (key === id) continue
+          // The coordinator's activeId is the one that holds while recording, whatever the
+          // button says. A pressed button (aria-pressed) is the button's own semantic state
+          // and covers a box that started before the coordinator knew it; no wording is read.
+          if (key === activeId) return true
+          if (row.querySelector('button[aria-pressed="true"]') !== null) return true
         }
         return false
+      },
+      press: (id) => {
+        activeId = activeId === id ? null : id
+      },
+      clear: (id) => {
+        if (activeId === id) activeId = null
       },
     }
   }
@@ -162,9 +169,20 @@ export const BoxDictation: FC<BoxDictationProps> = ({ boxRef, value, onChange, d
     coordinator.rows.set(id, row)
     return () => {
       coordinator.rows.delete(id)
-      if (timerRef.current !== null) window.clearTimeout(timerRef.current)
+      coordinator.clear(id)
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current)
+        timerRef.current = null
+      }
     }
   }, [coordinator, id])
+
+  // A box that is busy or off gives up its hold on the one recording slot.
+  const enabled = ctx !== null && ctx.value.status.enabled
+  useEffect(() => {
+    if (coordinator === null) return
+    if (disabled || !enabled) coordinator.clear(id)
+  }, [coordinator, id, disabled, enabled])
 
   // The cursor follows typing in the box while a dictation is waiting to be inserted.
   useEffect(() => {
@@ -219,35 +237,38 @@ export const BoxDictation: FC<BoxDictationProps> = ({ boxRef, value, onChange, d
   const onClickCapture = (event: MouseEvent<HTMLDivElement>): void => {
     const target = event.target as Element | null
     if (target === null || typeof target.closest !== 'function') return
-    const dictateButton = target.closest('button.dictate__button')
-    if (dictateButton !== null) {
-      if (disabled) {
+    const button = target.closest('button')
+    if (button === null) return
+    const preview = button.closest('.dictate-preview')
+    if (preview !== null) {
+      // The box has closed (or is busy): hold Insert where it is, so nothing is lost.
+      if (button.closest('.dictate-preview__actions') !== null && (disabled || boxRef.current === null)) {
         event.preventDefault()
         event.stopPropagation()
-        return
       }
-      if (coordinator !== null && coordinator.hasActiveOther(id)) {
-        event.preventDefault()
-        event.stopPropagation()
-        setBlocked(true)
-        if (timerRef.current !== null) window.clearTimeout(timerRef.current)
-        timerRef.current = window.setTimeout(() => {
-          setBlocked(false)
-          timerRef.current = null
-        }, 4000)
-        return
-      }
-      captureCursor()
       return
     }
-    const previewButton = target.closest('.dictate-preview__actions button')
-    if (previewButton !== null) {
-      // The box has closed (or is busy): hold the preview where it is, so nothing is lost.
-      if (disabled || boxRef.current === null) {
-        event.preventDefault()
-        event.stopPropagation()
-      }
+    if (button.closest('.dictate__notice') !== null) return
+    // Every other button in the row is DictateButton's own toggle, whatever its wording or class.
+    if (disabled) {
+      event.preventDefault()
+      event.stopPropagation()
+      return
     }
+    if (coordinator !== null && coordinator.hasActiveOther(id)) {
+      event.preventDefault()
+      event.stopPropagation()
+      setBlocked(true)
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current)
+      timerRef.current = window.setTimeout(() => {
+        setBlocked(false)
+        timerRef.current = null
+      }, 4000)
+      return
+    }
+    setBlocked(false)
+    captureCursor()
+    coordinator?.press(id)
   }
 
   const direct = ctx === null ? null : ctx.value
@@ -255,6 +276,7 @@ export const BoxDictation: FC<BoxDictationProps> = ({ boxRef, value, onChange, d
 
   const handleInsert = (text: string): void => {
     if (disabled) return
+    coordinator?.clear(id)
     const el = boxRef.current
     const current = el !== null ? el.value : value
     const cur = cursorRef.current ?? { start: current.length, end: current.length }
@@ -271,9 +293,11 @@ export const BoxDictation: FC<BoxDictationProps> = ({ boxRef, value, onChange, d
       onClickCapture={onClickCapture}
       onMouseDownCapture={(event) => {
         const target = event.target as Element | null
-        if (target !== null && typeof target.closest === 'function' && target.closest('button.dictate__button') !== null) {
-          captureCursor()
-        }
+        if (target === null || typeof target.closest !== 'function') return
+        const button = target.closest('button')
+        if (button === null) return
+        if (button.closest('.dictate-preview') !== null || button.closest('.dictate__notice') !== null) return
+        captureCursor()
       }}
     >
       <DictateButton
