@@ -483,6 +483,59 @@ describe('useDictation', () => {
       vi.useRealTimers();
     }
   });
+  it('keeps the same piece id when a busy piece is tried again (a live claim may hold that id)', async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchImpl = vi.fn((_url: string, _init: RequestInit) => {
+        if (fetchImpl.mock.calls.length === 1) return Promise.resolve({ ok: false, status: 503, statusText: 'Busy', text: async () => JSON.stringify({ error: { code: 'dictation_service_busy', message: 'busy' } }) } as unknown as Response);
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          statusText: 'OK',
+          text: async () => JSON.stringify({ text: 'recovered', secondsLeftToday: 30 }),
+        });
+      });
+      const host = makeRecorderHost();
+      const timers = makeTimers();
+      const client = createDictationClient({
+        baseUrl: 'https://relay.example',
+        getIdToken: () => 't',
+        language: 'en',
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+      });
+      const deps: UseDictationDeps = {
+        createRecorder: host.createRecorder,
+        client,
+        secondsLeftToday: 60,
+        timers: timers.timers,
+      };
+      const { result } = renderHook(() => useDictation(deps));
+      await act(async () => {
+        await result.current.start();
+      });
+      await act(async () => {
+        host.emit(piece(1));
+        await flush();
+      });
+      expect(result.current.error).toBe('service_busy');
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        await result.current.stop();
+        await result.current.retryFailed();
+        await flush();
+      });
+      expect(result.current.text).toBe('recovered');
+      const ids = fetchImpl.mock.calls.map((call) => {
+        const init = (call as unknown as [string, RequestInit])[1];
+        return (JSON.parse(init.body as string) as { pieceId: string }).pieceId;
+      });
+      expect(ids).toHaveLength(2);
+      expect(ids[1]).toBe(ids[0]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
 
   // OP L3: the account key is captured at start(); a late reply goes on with the account that recorded it.
   it('passes the account key captured at start with late text, even after the account changes', async () => {

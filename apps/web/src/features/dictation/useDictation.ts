@@ -638,9 +638,10 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
       setPhaseSafe('finishing');
       for (const segment of failed) {
         const previousError = segment.error;
-        // A deliberate Try again after the relay answered is a new piece, charged on its own; a network failure
-        // or a timeout (OP H1) keeps the same id so the relay can answer a repeat without charging twice.
-        if (previousError !== 'offline' && previousError !== 'timed_out' && segment.piece !== null) {
+        // A deliberate Try again after the relay answered is a new piece, charged on its own; a network failure,
+        // a timeout (OP H1) or a busy answer keeps the same id so the relay can answer a repeat without charging twice.
+        // Busy (piece_pending) means a live claim may exist for this very id: a new id could be charged again.
+        if (previousError !== 'offline' && previousError !== 'timed_out' && previousError !== 'service_busy' && segment.piece !== null) {
           renewPieceId(segment.piece);
         }
         segment.state = 'sending';
