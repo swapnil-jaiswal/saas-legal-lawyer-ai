@@ -32,7 +32,7 @@ import type { DictationLanguage, DictationStatus } from '@arzi/core/apiDictation
 import type { UiLang } from '@arzi/core/signaturesNext'
 import { safeStorage } from '../../auth/safeStorage'
 import { useT, useUiLang } from '../../i18n/language'
-import { DictateButton, FAILED_PART_MARKER } from './DictateButton'
+import { DictateButton, FAILED_PART_MARKER, stripFailedMarkers as stripLiveMarkers } from './DictateButton'
 import './boxDictation.css'
 
 /** Kept in step with DictateButton's own keys: one notice state and one language for the whole workspace. */
@@ -106,23 +106,14 @@ const spanWithSpace = (text: string, start: number, end: number): { start: numbe
 }
 
 /**
- * Removes the markers of failed parts the same way the live preview's Insert does: the legacy literal
- * '[not transcribed]' and the numbered form '[not transcribed #N]' / '[पाठ नहीं बना #N]' (any label, #digits).
- * Until DictateButton exports its own stripFailedMarkers, this local copy keeps the two in step.
+ * Removes the markers of failed parts exactly as the live preview's Insert does (DictateButton's own function, which
+ * matches only its private-use markers, never an advocate's own brackets), plus the legacy literal '[not transcribed]'
+ * that older kept text may still hold.
  */
 const stripFailedMarkers = (text: string): string => {
-  let result = text
-  const pattern = /\[[^[\]]*#\d+\]/
-  for (;;) {
-    const match = pattern.exec(result)
-    if (match === null) break
-    const span = spanWithSpace(result, match.index, match.index + match[0].length)
-    result = result.slice(0, span.start) + result.slice(span.end)
-  }
-  if (result.includes(FAILED_PART_MARKER)) {
-    result = result.split(FAILED_PART_MARKER).join(' ').replace(/\s+/g, ' ').trim()
-  }
-  return result
+  const result = stripLiveMarkers(text)
+  if (!result.includes(FAILED_PART_MARKER)) return result
+  return result.split(FAILED_PART_MARKER).join(' ').replace(/[ \t]+/g, ' ').trim()
 }
 
 const readLocal = (key: string): string | null => {
