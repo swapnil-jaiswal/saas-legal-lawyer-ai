@@ -223,9 +223,9 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
     // The guard reads this state directly; a sending piece is already counted by the phase.
   }, [])
 
-  // R2a adds an optional trackLevel flag to useDictation's deps so the live per-box path stops re-rendering at 10 Hz
-  // when nothing reads the level (OP M2). Kept as a plain object so this compiles before and after that field lands.
-  const hookDeps = {
+  // The bar reads the sound level (the per-box path does not, so it skips the 10 Hz re-render: OP M2), and gap timings
+  // run on across the recordings of one review session (DS L1).
+  const hookDeps: UseDictationDeps = {
     createRecorder,
     client,
     secondsLeftToday: secondsLeft,
@@ -237,7 +237,8 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
     onRecoveredTaken: handleRecoveredTaken,
     ...(recoveredParts === undefined ? {} : { recoveredFailed: recoveredParts }),
     trackLevel: true,
-  } as UseDictationDeps & { trackLevel?: boolean }
+    resetTimeline: false,
+  }
   const dict = useDictation(hookDeps) as unknown as BarDictationApi
 
   const dictRef = useRef(dict)
