@@ -37,6 +37,14 @@ const item = () => within(within(screen.getByRole('list', { name: 'Citation chec
 const row = (name: string) => item().getByRole('row', { name: new RegExp(`^${name}`) });
 
 describe('CitationCheckPanel', () => {
+  it('shows no pass when nothing is cited', () => {
+    setup({ checks: [], gate: { allowed: true, blocking: [], unlisted: 0 } }, []);
+    const panel = within(screen.getByRole('region', { name: 'Download check' }));
+    expect(panel.getByText('No citations to check in the drafted sections')).toBeInTheDocument();
+    expect(panel.queryByText(/Download allowed|Every citation/)).not.toBeInTheDocument();
+    expect(panel.getByText(/The Export tab also checks citations elsewhere in the file/)).toBeInTheDocument();
+  });
+
   it('shows the proposition beside the passage', () => {
     setup();
     expect(item().getByText('A transfer without reasons is arbitrary.')).toBeInTheDocument();

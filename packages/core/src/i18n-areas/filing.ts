@@ -6,6 +6,8 @@ import type { UiCatalogue } from '../signaturesNext'
 export const filingWords: UiCatalogue = {
   // The panel itself.
   'filing.heading': { en: 'Before filing', hi: 'दायर करने से पहले' },
+  // The file these ticks belong to, shown where one draft prints two files.
+  'filing.for_document': { en: 'Document: {document}', hi: 'दस्तावेज़: {document}' },
   'filing.not_checked': {
     en: 'This list is only a reminder. A lawyer has not checked it yet, so go through each point yourself.',
     hi: 'यह सूची केवल एक स्मरण है। किसी वकील ने इसे अभी जाँचा नहीं है, इसलिए हर बिंदु स्वयं देख लें।',

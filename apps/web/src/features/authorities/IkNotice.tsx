@@ -11,6 +11,7 @@ import { useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { IkAttribution } from '@arzi/core/api';
 import { useS2T } from './s2Words';
+import { Icon } from '../../ui/Icon';
 import './ikCredit.css';
 
 const noticeStyle: CSSProperties = {
@@ -18,9 +19,6 @@ const noticeStyle: CSSProperties = {
   maxWidth: '100%',
   margin: '8px 0',
   padding: '12px',
-  border: '1px solid #d0d0d0',
-  borderRadius: 8,
-  background: '#f7f7f7',
   overflowWrap: 'anywhere',
 };
 
@@ -34,7 +32,7 @@ const creditStyle: CSSProperties = {
   gap: 6,
   margin: '4px 0',
   fontSize: 12,
-  color: '#555',
+  color: '#555', // the credit words keep their colour
   maxWidth: '100%',
   overflowWrap: 'anywhere',
 };
@@ -62,7 +60,7 @@ const markStyle: CSSProperties = {
 const markWordsStyle: CSSProperties = {
   display: 'inline-block',
   fontSize: 12,
-  color: '#555',
+  color: '#555', // the credit words keep their colour
   overflowWrap: 'anywhere',
   minWidth: 0,
 };
@@ -131,8 +129,11 @@ export const IkCreditMark = ({ attribution = null, showWords = true }: IkCreditM
 export const IkNotConnected = () => {
   const t = useS2T();
   return (
-    <div role="status" style={noticeStyle}>
-      <p style={noticeHeadingStyle}>{t('s2cite.ik.not_connected')}</p>
+    <div role="status" className="callout" style={noticeStyle}>
+      <p style={noticeHeadingStyle}>
+        <Icon name="info" size={18} />
+        {t('s2cite.ik.not_connected')}
+      </p>
       <p style={noticeLineStyle}>{t('s2cite.ik.meanwhile')}</p>
     </div>
   );

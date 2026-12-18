@@ -13,6 +13,11 @@ const items = filingChecklistFor('petition')
 const firstId = items[0]?.id ?? ''
 
 describe('FilingChecklistPanel', () => {
+  it('names the file its ticks belong to when the draft prints more than one', () => {
+    render(<FilingChecklistPanel docTypeId="petition" documentName="Stay application" checked={[]} onChange={() => undefined} />)
+    expect(screen.getByText('Document: Stay application')).toBeInTheDocument()
+  })
+
   it('gives every point of the type a real checkbox, labelled in the order the list holds', () => {
     render(<FilingChecklistPanel docTypeId="petition" checked={[]} onChange={() => undefined} />)
     const boxes = screen.getAllByRole('checkbox')

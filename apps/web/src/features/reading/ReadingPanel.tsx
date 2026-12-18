@@ -13,6 +13,7 @@ import type { ReadingPanelProps } from '../../contractReading'
 import type { T } from '../../contractNext'
 import { useUiLang } from '../../i18n/language'
 import { monthUsedUp, readingShared } from '../../app/useReading'
+import { Icon } from '../../ui/Icon'
 
 const MAX_MB = Math.round(MAX_DOCUMENT_BYTES / (1024 * 1024))
 
@@ -27,7 +28,7 @@ const headRowStyle: CSSProperties = {
   marginBottom: 8,
 }
 
-const headingStyle: CSSProperties = { fontSize: 18, margin: 0 }
+const headingStyle: CSSProperties = { fontSize: 18, margin: 0, display: 'inline-flex', alignItems: 'center', gap: 6 }
 
 const fieldStyle: CSSProperties = { ...panelStyle, marginBottom: 16 };
 
@@ -54,6 +55,9 @@ const buttonStyle: CSSProperties = {
   whiteSpace: 'normal',
 }
 
+// A button whose words sit beside an icon: the two line up on the middle of the row.
+const iconButtonStyle: CSSProperties = { ...buttonStyle, display: 'inline-flex', alignItems: 'center', gap: 6 }
+
 const actionRowStyle: CSSProperties = { ...panelStyle, display: 'flex', flexWrap: 'wrap', gap: 12, marginTop: 12 }
 
 const lineStyle: CSSProperties = { ...panelStyle, margin: '0 0 8px', overflowWrap: 'anywhere' }
@@ -77,13 +81,11 @@ const wordStyle: CSSProperties = { ...panelStyle, overflowWrap: 'anywhere' }
 
 const regionStyle: CSSProperties = {
   ...panelStyle,
-  border: '1px solid #767676',
-  borderRadius: 6,
   padding: '8px 12px',
   marginBottom: 16,
 }
 
-const regionHeadingStyle: CSSProperties = { fontSize: 16, margin: '0 0 8px' }
+const regionHeadingStyle: CSSProperties = { fontSize: 16, margin: '0 0 8px', display: 'flex', alignItems: 'center', gap: 6 }
 
 const pageItemStyle: CSSProperties = { ...panelStyle, margin: '0 0 12px' }
 
@@ -368,9 +370,10 @@ export function ReadingPanel({
   }
 
   return (
-    <section style={panelStyle} aria-labelledby={ids.heading}>
+    <section className="card" style={{ ...panelStyle, padding: 16 }} aria-labelledby={ids.heading}>
       <div style={headRowStyle}>
-        <h2 style={headingStyle} id={ids.heading}>
+        <h2 style={headingStyle} className="section-title" id={ids.heading}>
+          <Icon name="file-text" size={18} />
           {t('reading.heading')}
         </h2>
         <button type="button" style={buttonStyle} aria-expanded={true} onClick={onToggle}>
@@ -398,13 +401,13 @@ export function ReadingPanel({
       </div>
 
       {reading ? (
-        <p role="status" style={lineStyle}>
+        <p role="status" className="badge badge--info" style={lineStyle}>
           {t('reading.reading')}
         </p>
       ) : null}
 
       {failure !== null ? (
-        <p role="alert" style={alertStyle}>
+        <p role="alert" className="callout callout--danger" style={alertStyle}>
           {failureText(t, failure.reason, failure.pageCount, maxPages)}
         </p>
       ) : null}
@@ -412,12 +415,12 @@ export function ReadingPanel({
       {doc !== null ? (
         <>
           {unread.length > 0 ? (
-            <p style={lineStyle}>
+            <p className="callout callout--warn" style={lineStyle}>
               {t(unread.length === 1 ? 'reading.unread' : 'reading.unread_many', { places: placesText(t, unread) })}
             </p>
           ) : null}
           {overLimit ? (
-            <p style={alertStyle}>{t('reading.over_limit', { pages: doc.pages.length, max: maxPages })}</p>
+            <p className="callout callout--danger" style={alertStyle}>{t('reading.over_limit', { pages: doc.pages.length, max: maxPages })}</p>
           ) : null}
 
           <div style={fieldStyle} role="group" aria-labelledby={ids.task}>
@@ -502,15 +505,16 @@ export function ReadingPanel({
           </div>
 
           {shown !== null ? (
-            <section style={regionStyle} aria-labelledby={ids.sent} tabIndex={-1} ref={sentRef}>
-              <h3 style={regionHeadingStyle} id={ids.sent}>
+            <section className="callout" style={regionStyle} aria-labelledby={ids.sent} tabIndex={-1} ref={sentRef}>
+              <h3 className="section-title" style={regionHeadingStyle} id={ids.sent}>
+                <Icon name="inbox" size={18} />
                 {t('reading.what_is_sent')}
               </h3>
               {stillUnmasked ? (
-                <p style={alertStyle}>{t('reading.unmasked', { words: shown.unmaskedHits.join(', ') })}</p>
+                <p className="callout callout--warn" style={alertStyle}>{t('reading.unmasked', { words: shown.unmaskedHits.join(', ') })}</p>
               ) : null}
               {surnames.length > 0 ? (
-                <div style={regionStyle} role="group" aria-label={t('reading.surname_heading')}>
+                <div className="callout callout--warn" style={regionStyle} role="group" aria-label={t('reading.surname_heading')}>
                   <p style={alertStyle}>{t('reading.surname_warn', { words: surnames.join(', ') })}</p>
                   <button type="button" style={buttonStyle} disabled={waiting} onClick={hideSurnames}>
                     {t('reading.surname_hide_all')}
@@ -518,7 +522,7 @@ export function ReadingPanel({
                 </div>
               ) : null}
               {numberWarnings.length > 0 ? (
-                <div style={regionStyle} role="group" aria-label={t('reading.number_warning_heading')}>
+                <div className="callout callout--warn" style={regionStyle} role="group" aria-label={t('reading.number_warning_heading')}>
                   <ul style={listStyle}>
                     {numberWarnings.map(({ kind, refs }) => (
                       <li style={lineStyle} key={kind}>
@@ -550,7 +554,7 @@ export function ReadingPanel({
           )}
 
           {monthSpent ? (
-            <p role="status" style={lineStyle}>
+            <p role="status" className="callout callout--warn" style={lineStyle}>
               {resetsOn === null
                 ? t('reading.month_used_up_no_date')
                 : t('reading.month_used_up', { date: resetsOn })}
@@ -558,7 +562,8 @@ export function ReadingPanel({
           ) : null}
           <CheckedTick state={checked} t={t} disabled={waiting} />
           <div style={actionRowStyle}>
-            <button type="button" style={buttonStyle} disabled={!canConfirm} onClick={confirm}>
+            <button type="button" style={iconButtonStyle} disabled={!canConfirm} onClick={confirm}>
+              <Icon name="check" size={18} />
               {busy ? t('reading.working') : t('reading.confirm')}
             </button>
             <button type="button" style={buttonStyle} disabled={busy} onClick={cancel}>

@@ -21,20 +21,17 @@ const styles = {
   // 24px is the smallest box that is comfortable to hit on a phone; the shared sheet asks for 20px.
   box: { width: 24, height: 24, margin: 0, flex: '0 0 auto' },
   label: { minWidth: 0, fontWeight: 600, overflowWrap: 'anywhere' },
-  state: { minWidth: 0, fontSize: 14, color: '#444', overflowWrap: 'anywhere' },
-  note: { margin: '0 0 6px', maxWidth: '100%', fontSize: 14, color: '#444', overflowWrap: 'anywhere' },
-  open: { margin: '4px 0 10px', minHeight: 44, padding: '8px 12px' },
+  state: { minWidth: 0, fontSize: 14, overflowWrap: 'anywhere' },
+  note: { margin: '0 0 6px', maxWidth: '100%', fontSize: 14, overflowWrap: 'anywhere' },
+  open: { margin: '4px 8px 10px 0', minHeight: 44, padding: '8px 12px' },
   boxed: {
     maxWidth: '100%',
     minWidth: 0,
     overflowX: 'auto',
-    border: '1px solid #e3ded6',
-    borderRadius: 8,
-    background: '#fff',
   },
-  table: { borderCollapse: 'collapse', width: '100%', fontSize: 14 },
+  table: { width: '100%', fontSize: 14 },
   cell: { padding: '6px 10px', textAlign: 'left', verticalAlign: 'top', overflowWrap: 'anywhere' },
-  head: { padding: '6px 10px', textAlign: 'left', borderBottom: '1px solid #d6d2cb', background: '#f6f3ee' },
+  head: { padding: '6px 10px', textAlign: 'left', verticalAlign: 'top', overflowWrap: 'anywhere' },
   rules: { margin: '10px 0 0', paddingInlineStart: 20, maxWidth: '100%' },
   rule: { margin: '0 0 6px', overflowWrap: 'anywhere' },
   rulesTitle: { margin: '14px 0 4px', fontSize: 14, fontWeight: 600 },
@@ -65,15 +62,15 @@ export const HindiSoundToggle: FC<HindiSoundToggleProps & { onConvert?: () => bo
           {t('hindi.switch.label')}
         </label>
         {/* The state in words follows the saved choice, not the click: the box stays as the setting is. */}
-        <span id={stateId} style={styles.state}>
+        <span id={stateId} className="muted" style={styles.state}>
           {on === true ? t('hindi.switch.on') : t('hindi.switch.off')}
         </span>
       </div>
 
-      <p id={hintId} style={styles.note}>
+      <p id={hintId} className="muted" style={styles.note}>
         {t('hindi.switch.hint')}
       </p>
-      <p style={styles.note}>{t('hindi.switch.shortcut')}</p>
+      <p className="muted" style={styles.note}>{t('hindi.switch.shortcut')}</p>
 
       {/* A pasted text is never converted by itself, so the advocate needs one small way to ask for it. It is drawn
           only beside the fields, where there is a field it can convert. */}
@@ -104,8 +101,8 @@ export const HindiSoundToggle: FC<HindiSoundToggleProps & { onConvert?: () => bo
       {/* Closed means out of the document, not hidden: a screenshot and a screen reader see the panel only when asked. */}
       {open ? (
         <div>
-          <div style={styles.boxed}>
-            <table id={tableId} style={styles.table}>
+          <div className="card" style={styles.boxed}>
+            <table id={tableId} className="table" style={styles.table}>
               <thead>
                 <tr>
                   <th scope="col" style={styles.head}>

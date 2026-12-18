@@ -324,7 +324,7 @@ async function openTabByKeyboard(page: Page, name: string): Promise<void> {
   await expect(page.getByRole('tab', { name, exact: true })).toHaveAttribute('aria-selected', 'true');
 }
 
-test('keyboard only on a phone: Menu, the drafts list and a draft', async ({ page }) => {
+test('keyboard only on a phone: the bar, the drafts list and a draft', async ({ page }) => {
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 375, height: 860 });
   await fakeWorld(page);
@@ -333,11 +333,8 @@ test('keyboard only on a phone: Menu, the drafts list and a draft', async ({ pag
   await signInByKeyboard(page);
   await expectOneMain(page, 'Due (phone)');
 
-  // The navigation is folded behind Menu; Enter opens it, and the item is then in the tab order.
-  await walkTo(page, /^button "Menu"$/, { max: 10 });
-  await page.keyboard.press('Enter');
+  // The views are in the tab order from the start: nothing has to be opened.
   await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Menu' })).toHaveAttribute('aria-expanded', 'true');
   await walkTo(page, /^button "Drafts"$/, { max: 10 });
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { name: 'Drafts', exact: true })).toBeVisible();

@@ -1,6 +1,5 @@
-// Labels chosen for this test (not in the table): the navigation landmark is named "Main";
-// the menu toggle is a button "Menu" outside the navigation landmark that controls it
-// (aria-controls) and carries aria-expanded, which is where ARIA allows that attribute.
+// Labels chosen for this test (not in the table): the navigation landmark is named "Main".
+// The views are always in it: no button folds them away on any screen.
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -49,14 +48,15 @@ describe('AppLayout', () => {
     expect(props.onSignOut).toHaveBeenCalledTimes(1);
   });
 
-  it('expands the navigation from the Menu button', async () => {
-    renderLayout();
-    const menu = screen.getByRole('button', { name: 'Menu' });
-    expect(menu).toHaveAttribute('aria-expanded', 'false');
-    await userEvent.click(menu);
-    expect(menu).toHaveAttribute('aria-expanded', 'true');
+  it('keeps every view in reach: nothing has to be opened first', async () => {
+    const props = renderLayout();
     const navigation = screen.getByRole('navigation', { name: 'Main' });
-    expect(menu).toHaveAttribute('aria-controls', navigation.id);
+    expect(screen.queryByRole('button', { name: 'Menu' })).toBeNull();
+    for (const { id, label } of nav) {
+      await userEvent.click(within(navigation).getByRole('button', { name: label }));
+      expect(props.onNavigate).toHaveBeenLastCalledWith(id);
+      expect(within(navigation).getAllByRole('button')).toHaveLength(nav.length);
+    }
   });
 
   it('renders the banner above main', () => {

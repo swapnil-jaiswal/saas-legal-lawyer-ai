@@ -35,6 +35,7 @@ import { editParagraph, undoEdit } from '@arzi/core/paragraphEdit';
 import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
 import { takeParagraphIntoSection } from '@arzi/core/conflictCopies';
 import { sectionsOf } from '@arzi/core/printedTexts';
+import type { ContradictionCoverage } from '../features/sections/SectionsScreen';
 import { formatNumber, resolveCrossRefLabels } from '@arzi/core/numbering';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
 import { catalogueOf } from '@arzi/core/doctypeRegistry';
@@ -48,7 +49,7 @@ import type { UiLang } from '@arzi/core/signaturesNext';
 import { createUiLanguageStore } from '../lib/uiLanguage';
 import type { T } from '../contractNext';
 import { paragraphLabels } from '@arzi/core/paragraphLabels';
-import { findContradictions } from '@arzi/core/consistency';
+import { CONTRADICTION_SECTIONS, findContradictions } from '@arzi/core/consistency';
 import { listOfDates, markStale } from '@arzi/core/matterOps';
 import { annexureLabelMaker, annexureReferences, annexuresToRead, highestNumber, numberAnnexures } from '@arzi/core/annexures';
 import { textOfBody } from '../drafting/bodyText';
@@ -86,6 +87,7 @@ import { DateFieldsPanel } from '../features/doctype/DateFieldsPanel';
 import { docTypeName } from '../features/doctype/docTypeName';
 import { FilingChecklistPanel } from '../features/doctype/FilingChecklistPanel';
 import { SendPreview } from '../features/sections/SendPreview';
+import { sectionName } from '../features/questions/questionGroups';
 import { QuestionsPanel } from '../features/questions/QuestionsPanel';
 import { answerQuestionGroup, dismissQuestionGroup } from '../features/questions/questionGroups';
 import { AuthoritiesPanel } from '../features/authorities/AuthoritiesPanel';
@@ -514,7 +516,8 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
     = p;
   const setTab = onTab;
 
-  const [contradictions, setContradictions] = useState<Contradiction[]>([]);
+  // Whether the advocate pressed the check: the result itself is always read from the matter as it stands now.
+  const [contradictionsAsked, setContradictionsAsked] = useState(false);
   const [previewStale, setPreviewStale] = useState(false);
   const [closeUnsaved, setCloseUnsaved] = useState(false);
 
@@ -1333,8 +1336,8 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   }, [edit, matter]);
 
   const onAnalyzeContradictions = useCallback((): void => {
-    setContradictions(findContradictions(matter, template, newId));
-  }, [matter, template, newId]);
+    setContradictionsAsked(true);
+  }, []);
 
   const onAddName = useCallback((name: string): void => {
     // A name from the text joins the parties, never the hidden words, with a number past every party's own.
@@ -1373,7 +1376,28 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   const notice = autosave.notice ?? (drafting.fault === null ? drafting.error : null) ?? authorities.checksError;
   const viewerEntry = authorities.viewer.authorityId === null ? null
     : authorities.entries.find((entry) => entry.authority.id === authorities.viewer.authorityId) ?? null;
-  const matterContradictions = contradictions.length === 0 ? findContradictions(matter, template, newId) : contradictions;
+  // The check reads a fixed set of sections; a draft with sections outside it is checked only in part.
+  // The check and its count cover the whole draft, every document it prints, so a file with no finding never hides
+  // the findings of the other one.
+  const contradictionCoverage = useMemo((): ContradictionCoverage => {
+    const all = [...new Set(documentChoices.flatMap((choice) => sectionsOf(choice.id)))];
+    const read = all.filter((sectionId) => CONTRADICTION_SECTIONS.includes(sectionId)).length;
+    return read === 0 ? 'none' : read === all.length ? 'full' : 'partial';
+  }, [documentChoices]);
+  const matterContradictions = useMemo(() => findContradictions(matter, template, newId), [matter, template, newId]);
+  // Where a contradiction stands: the section and the number its paragraph carries in its own document.
+  const placeOfContradiction = (contradiction: Contradiction): string =>
+    contradiction.sectionIds.map((sectionId) => {
+      const name = sectionName(t, sectionId);
+      const home = ALL_CATALOGUE.find((spec) => spec.id === sectionId)?.document;
+      if (home === undefined) return name;
+      const numbers = paragraphLabels(matter, home, template.numbering);
+      const own = new Set((revisionInForce(matter.sections[sectionId])?.paragraphs ?? []).map((one) => one.id));
+      const found = contradiction.paragraphIds.filter((id) => own.has(id)).map((id) => numbers.get(id))
+        .filter((label): label is string => label !== undefined).map((label) => label.replace(/\.$/, ''));
+      return found.length === 0 ? name
+        : t('interview.contradiction_place', { section: name, paragraph: found.join(', ') });
+    }).join('; ');
   // A fact confirmed when it was entered, or a date the advocate typed in this type's own date fields, stands behind
   // a drafted paragraph. Without one, a section its definition marks as needing a fact cannot be generated yet.
   const hasConfirmedFact = useMemo(
@@ -1717,6 +1741,9 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
             onSelectRevision={onSelectRevision}
             onApprove={onApproveSection}
             onAnalyzeContradictions={onAnalyzeContradictions}
+            contradictionsFound={contradictionsAsked ? matterContradictions.length : null}
+            contradictionCoverage={contradictionCoverage}
+            onOpenQuestions={() => setTab('questions')}
             onSetBasis={onSetBasis}
             onEditParagraph={onEditParagraph}
             onUndoParagraphEdit={onUndoParagraphEdit}
@@ -1743,6 +1770,8 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
         <QuestionsPanel
           questions={matter.questions}
           contradictions={matterContradictions}
+          placeOf={placeOfContradiction}
+          contradictionCoverage={contradictionCoverage}
           limit={null}
           onAnswer={onAnswerQuestion}
           onDismiss={onDismissQuestion}
@@ -1864,6 +1893,9 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
               workspace's own edit, and it blocks nothing. */}
           <FilingChecklistPanel
             docTypeId={docType}
+            // Only a draft that prints two files has to say which one these ticks belong to.
+            documentName={docType === 'petition' && (document === 'petition' || document === 'stay')
+              ? t(`export_panel.document.${document}`) : undefined}
             checked={(stayDocument ? matter.stayFilingChecks : matter.filingChecks) ?? []}
             // How many citations the advocate checked himself, of those this file holds. A reminder only: it holds
             // nothing back and ticks nothing. Handed over only when there is one, so a draft without a self-check reads

@@ -8,6 +8,7 @@ import type { CSSProperties, FC, ReactNode } from 'react';
 import type { JudgmentViewerProps } from '../../contract';
 import { useT } from '../../i18n/language';
 import { IkCreditMark } from './IkNotice';
+import { Icon } from '../../ui/Icon';
 
 type Passages = JudgmentViewerProps['passages'];
 type ViewerStatus = JudgmentViewerProps['status'];
@@ -27,10 +28,11 @@ const panelStyle: CSSProperties = {
 const metaStyle: CSSProperties = {
   margin: '0 0 8px',
   fontSize: 13,
-  color: '#555',
   overflowWrap: 'anywhere',
 };
 
+// The judgment reads like a sheet of paper: its own scroll, height and text flow stay inline, the paper look comes
+// from the shared sheet classes.
 const textStyle: CSSProperties = {
   boxSizing: 'border-box',
   maxWidth: '100%',
@@ -38,19 +40,10 @@ const textStyle: CSSProperties = {
   overflowY: 'auto',
   overflowX: 'hidden',
   padding: 10,
-  border: '1px solid #d0d0d0',
-  borderRadius: 8,
-  background: '#fcfcfc',
-  font: '15px/1.5 Georgia, serif',
+  fontSize: 15,
   whiteSpace: 'pre-wrap',
   overflowWrap: 'anywhere',
   wordBreak: 'break-word',
-};
-
-const markStyle: CSSProperties = {
-  background: '#ffe08a',
-  color: 'inherit',
-  borderRadius: 2,
 };
 
 const listStyle: CSSProperties = {
@@ -60,10 +53,19 @@ const listStyle: CSSProperties = {
   maxWidth: '100%',
 };
 
+// The rows sit in the card below the sheet: the card draws the edge, only the lines between rows remain.
+const rowListStyle: CSSProperties = {
+  ...listStyle,
+  background: 'transparent',
+  border: 'none',
+  borderRadius: 0,
+  boxShadow: 'none',
+};
+
 const rowStyle: CSSProperties = {
   boxSizing: 'border-box',
   maxWidth: '100%',
-  marginBottom: 6,
+  padding: '8px 0',
   display: 'flex',
   flexWrap: 'wrap',
   gap: 8,
@@ -75,12 +77,12 @@ const excerptStyle: CSSProperties = {
   minWidth: 0,
   overflowWrap: 'anywhere',
   fontSize: 14,
-  color: '#333',
+  color: 'var(--ink)',
 };
 
-const hintStyle: CSSProperties = { margin: '8px 0 0', fontSize: 13, color: '#666' };
+const hintStyle: CSSProperties = { margin: '8px 0 0', fontSize: 13 };
 
-const noticeStyle: CSSProperties = { margin: '0 0 8px', fontSize: 15, color: '#333' };
+const noticeStyle: CSSProperties = { margin: '0 0 8px', fontSize: 15, color: 'var(--ink)' };
 
 /**
  * The ranges to highlight, as a sorted union. Overlapping or touching passages
@@ -117,7 +119,7 @@ const splitText = (text: string, spans: Span[]): ReactNode[] => {
   spans.forEach((span, index) => {
     if (span.start > at) nodes.push(text.slice(at, span.start));
     nodes.push(
-      <mark key={`mark-${index}`} style={markStyle}>
+      <mark key={`mark-${index}`} className="mark-passage">
         {text.slice(span.start, span.end)}
       </mark>,
     );
@@ -210,11 +212,12 @@ export const JudgmentViewer: FC<JudgmentViewerProps> = ({
   };
 
   return (
-    <section style={panelStyle} aria-labelledby={headingId}>
-      <h2 id={headingId} style={{ margin: '0 0 4px', overflowWrap: 'anywhere' }}>
+    <section className="card" style={{ ...panelStyle, padding: 16 }} aria-labelledby={headingId}>
+      <h2 id={headingId} className="section-title" style={{ margin: '0 0 4px', overflowWrap: 'anywhere', display: 'flex', alignItems: 'center', gap: 8 }}>
+        <Icon name="scale" size={18} />
         {authority.title}
       </h2>
-      <p style={metaStyle}>
+      <p className="muted figures" style={metaStyle}>
         {[authority.citation, authority.court, authority.date].filter((part): part is string => Boolean(part)).join(' · ')}
       </p>
 
@@ -237,16 +240,19 @@ export const JudgmentViewer: FC<JudgmentViewerProps> = ({
           {/* Their terms: the logo stands on top of the judgment and of every passage marked in it, once for the view.
               The attribution line under the passages carries the same words, so the logo is drawn alone here. */}
           <IkCreditMark attribution={attribution} showWords={false} />
-          <div ref={textRef} role="region" aria-label={t('authorities.viewer.text')} tabIndex={0} style={textStyle}
+          <div ref={textRef} role="region" aria-label={t('authorities.viewer.text')} tabIndex={0}
+            className="sheet sheet-text" style={textStyle}
             onKeyDown={(event) => { if (event.key === 'Enter') handleMark(); }}>
             {splitText(text, spans)}
           </div>
           <button type="button" className={hasSelection ? 'btn-primary' : undefined} onClick={handleMark}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginTop: 12 }}
             disabled={passages.length >= MAX_MARKED_PASSAGES}>
+            <Icon name="pencil" size={18} />
             {t('authorities.viewer.mark')}
           </button>
-          <p style={hintStyle}>{t('authorities.viewer.mark_hint', { action: t('authorities.viewer.mark') })}</p>
-          <ul aria-label={t('authorities.viewer.marked')} style={listStyle}>
+          <p className="muted" style={hintStyle}>{t('authorities.viewer.mark_hint', { action: t('authorities.viewer.mark') })}</p>
+          <ul aria-label={t('authorities.viewer.marked')} className="row-list" style={rowListStyle}>
             {passages.map((passage) => (
               <li key={passage.id} style={rowStyle}>
                 <span style={excerptStyle}>{excerptOf(text, passage.start, passage.end)}</span>
@@ -257,10 +263,10 @@ export const JudgmentViewer: FC<JudgmentViewerProps> = ({
             ))}
           </ul>
           {passages.length >= MAX_MARKED_PASSAGES ? (
-            <p style={hintStyle}>{t(limitKey(passages.length), { max: MAX_MARKED_PASSAGES })}</p>
+            <p className="muted" style={hintStyle}>{t(limitKey(passages.length), { max: MAX_MARKED_PASSAGES })}</p>
           ) : null}
           {attribution ? (
-            <p style={hintStyle}>
+            <p className="muted" style={hintStyle}>
               <a
                   style={{ display: 'inline-flex', alignItems: 'center', minHeight: 44 }} href={attribution.url} target="_blank" rel="noreferrer noopener">
                 {attribution.text}
@@ -272,7 +278,7 @@ export const JudgmentViewer: FC<JudgmentViewerProps> = ({
 
       {status === 'not_found' ? <p style={noticeStyle}>{t('authorities.viewer.not_found_hint')}</p> : null}
       {status === 'not_permitted' ? (
-        <p style={hintStyle}>{t('authorities.viewer.permitted_hint')}</p>
+        <p className="muted" style={hintStyle}>{t('authorities.viewer.permitted_hint')}</p>
       ) : null}
     </section>
   );

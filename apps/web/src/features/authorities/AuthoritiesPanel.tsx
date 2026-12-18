@@ -17,6 +17,7 @@ import { heldTicket } from '../../app/useAuthorities';
 import { isKnownFaultCode, relayFault } from '@arzi/core/relayFaults';
 import type { RelayFault } from '@arzi/core/relayFaults';
 import { RelayFaultNotice } from '../../ui/RelayFaultNotice';
+import { Icon } from '../../ui/Icon';
 
 /** The identity badges. 'pending' is what the list shows until the lookup answers. Keys: the words are read at render. */
 const IDENTITY_KEYS: Record<AuthorityEntry['identity'], string> = {
@@ -32,13 +33,20 @@ const panelStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%' };
 
 const listStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, maxWidth: '100%' };
 
-const cardStyle: CSSProperties = {
+// The rows sit in the card below: the card draws the edge, only the lines between rows remain.
+const rowListStyle: CSSProperties = {
+  ...listStyle,
+  margin: '8px 0',
+  background: 'transparent',
+  border: 'none',
+  borderRadius: 0,
+  boxShadow: 'none',
+};
+
+const rowItemStyle: CSSProperties = {
   boxSizing: 'border-box',
   maxWidth: '100%',
-  marginBottom: 12,
-  padding: 12,
-  border: '1px solid #d0d0d0',
-  borderRadius: 8,
+  padding: '14px 0',
 };
 
 const rowStyle: CSSProperties = {
@@ -60,32 +68,25 @@ const controlStyle: CSSProperties = {
 const labelStyle: CSSProperties = { display: 'block', fontSize: 14, marginBottom: 4, flexBasis: '100%' };
 
 // A heading that a reader moves to after the block above it: twenty pixels of room keeps the two from running together.
-const sectionHeadingStyle: CSSProperties = { margin: '20px 0 8px' };
+const sectionHeadingStyle: CSSProperties = { margin: '20px 0 8px', display: 'flex', alignItems: 'center', gap: 8 };
 
 const titleStyle: CSSProperties = { fontWeight: 600, overflowWrap: 'anywhere' };
 
-const metaStyle: CSSProperties = { fontSize: 13, color: '#555', overflowWrap: 'anywhere' };
+const metaStyle: CSSProperties = { fontSize: 13, overflowWrap: 'anywhere' };
 
 const snippetStyle: CSSProperties = { margin: '4px 0', overflowWrap: 'anywhere' };
 
-const badgeStyle: CSSProperties = {
-  display: 'inline-block',
-  padding: '2px 8px',
-  borderRadius: 999,
-  fontSize: 12,
-  border: '1px solid',
-  marginRight: 8,
-};
+const badgeStyle: CSSProperties = { marginRight: 8 };
 
-const attributionStyle: CSSProperties = { fontSize: 12, color: '#555', margin: '4px 0', overflowWrap: 'anywhere' };
+const attributionStyle: CSSProperties = { fontSize: 12, color: 'var(--ink-soft)', margin: '4px 0', overflowWrap: 'anywhere' };
 
-const alertStyle: CSSProperties = { margin: '6px 0', color: '#a33', overflowWrap: 'anywhere' };
+const alertStyle: CSSProperties = { margin: '6px 0', color: 'var(--danger)', overflowWrap: 'anywhere' };
 
-const heldStyle: CSSProperties = { margin: '6px 0', color: '#6b4b00', overflowWrap: 'anywhere' };
+const heldStyle: CSSProperties = { margin: '6px 0', color: 'var(--warn)', overflowWrap: 'anywhere' };
 
-const noticeStyle: CSSProperties = { margin: '6px 0', color: '#2c5c2c', overflowWrap: 'anywhere' };
+const noticeStyle: CSSProperties = { margin: '6px 0', color: 'var(--ok)', overflowWrap: 'anywhere' };
 
-const emptyStyle: CSSProperties = { margin: 0, color: '#666' };
+const emptyStyle: CSSProperties = { margin: 0 };
 
 /** The Indian Kanoon attribution. Its wording and address come from the response or the prop, never from here. */
 const Attribution = ({ attribution }: { attribution: IkAttribution }) => (
@@ -96,25 +97,24 @@ const Attribution = ({ attribution }: { attribution: IkAttribution }) => (
   </p>
 );
 
-const badgeTone = (identity: AuthorityEntry['identity']): CSSProperties => {
+const badgeTone = (identity: AuthorityEntry['identity']): string => {
   switch (identity) {
     case 'found':
-      return { color: '#155724', borderColor: '#155724', background: '#e6f4ea' };
+      return 'badge badge--ok';
     case 'details_differ':
-      return { color: '#8a5a00', borderColor: '#8a5a00', background: '#fff4e0' };
+      return 'badge badge--warn';
     case 'not_found':
-      return { color: '#8a1c1c', borderColor: '#8a1c1c', background: '#fdeaea' };
     case 'lookup_failed':
-      return { color: '#5a2d82', borderColor: '#5a2d82', background: '#f3ecfa' };
+      return 'badge badge--danger';
     case 'pending':
     case 'not_checked':
-      return { color: '#444', borderColor: '#999', background: '#f2f2f2' };
+      return 'badge';
   }
 };
 
 const IdentityBadge = ({ identity }: { identity: AuthorityEntry['identity'] }) => {
   const t = useT();
-  return <span style={{ ...badgeStyle, ...badgeTone(identity) }}>{t(IDENTITY_KEYS[identity])}</span>;
+  return <span className={badgeTone(identity)} style={badgeStyle}>{t(IDENTITY_KEYS[identity])}</span>;
 };
 
 type SearchError = Extract<CallResult<IkSearchResponse>, { ok: false }>;
@@ -243,8 +243,11 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
           address. */}
       {ikNotConnected === true ? null : (
       <>
-      <section aria-label={t('authorities.title')}>
-        <h2 id={`${ids.query}-heading`}>{t('authorities.search.heading')}</h2>
+      <section className="card" style={{ padding: '0 16px 16px' }} aria-label={t('authorities.title')}>
+        <h2 id={`${ids.query}-heading`} className="section-title" style={sectionHeadingStyle}>
+          <Icon name="search" size={18} />
+          {t('authorities.search.heading')}
+        </h2>
         {/* A register with no party in it cannot mask a query, so a search would be refused before it left the browser.
             The box says that in plain words and asks for the party first, instead of offering a search that cannot run. */}
         {registerHasParty === false ? (
@@ -267,7 +270,9 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
               value={query}
               onChange={(event) => setQuery(event.target.value)}
             />
-            <button type="submit" className="btn-primary" disabled={searching || (held !== null && !checked.checked)}>
+            <button type="submit" className="btn-primary" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+              disabled={searching || (held !== null && !checked.checked)}>
+              <Icon name="search" size={18} />
               {t('authorities.search.submit')}
             </button>
           </div>
@@ -298,22 +303,25 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
       </section>
 
       {results && !(searchError && results.hits.length === 0) ? (
-        <section aria-labelledby={`${ids.results}-heading`}>
-          <h3 id={`${ids.results}-heading`} style={sectionHeadingStyle}>{t('authorities.search.results')}</h3>
+        <section className="card" style={{ padding: '0 16px 16px' }} aria-labelledby={`${ids.results}-heading`}>
+          <h3 id={`${ids.results}-heading`} className="section-title" style={sectionHeadingStyle}>
+            <Icon name="file-text" size={18} />
+            {t('authorities.search.results')}
+          </h3>
           {/* Their terms: the logo stands on top of the results, once for the panel. The attribution line below carries
               the same words as text, so the logo is drawn alone here. */}
           <IkCreditMark attribution={results.attribution} showWords={false} />
           <Attribution attribution={results.attribution} />
-          {results.permissions.allowModelTransfer ? null : <p style={metaStyle}>{t('authorities.search.model_blocked')}</p>}
-          {results.permissions.allowSessionCache ? null : <p style={metaStyle}>{t('authorities.search.not_cached')}</p>}
-          <ul aria-label={t('authorities.search.results')} style={listStyle}>
+          {results.permissions.allowModelTransfer ? null : <p className="muted" style={metaStyle}>{t('authorities.search.model_blocked')}</p>}
+          {results.permissions.allowSessionCache ? null : <p className="muted" style={metaStyle}>{t('authorities.search.not_cached')}</p>}
+          <ul aria-label={t('authorities.search.results')} className="row-list" style={rowListStyle}>
             {results.hits.map((hit) => {
               const listed = entries.some((entry) => entry.authority.ikDocId.trim() !== ''
                 && entry.authority.ikDocId.trim() === hit.docId.trim());
               return (
-              <li key={hit.docId} style={cardStyle}>
+              <li key={hit.docId} style={rowItemStyle}>
                 <div style={titleStyle}>{hit.title}</div>
-                <div style={metaStyle}>{[hit.court, hit.date, hit.citation].filter(Boolean).join(' · ')}</div>
+                <div className="muted figures" style={metaStyle}>{[hit.court, hit.date, hit.citation].filter(Boolean).join(' · ')}</div>
                 <p style={snippetStyle}>{hit.snippet}</p>
                 <button type="button" onClick={() => {
                   if (listed) {
@@ -335,7 +343,7 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
             </p>
           ) : null}
           {results.hits.length === 0 ? (
-            <p style={emptyStyle}>{t(page === 0 ? 'authorities.search.no_results_first' : 'authorities.search.no_results')}</p>
+            <p className="muted" style={emptyStyle}>{t(page === 0 ? 'authorities.search.no_results_first' : 'authorities.search.no_results')}</p>
           ) : null}
           {results.hits.length === 0 ? null : (
             <button type="button" disabled={searching || (held !== null && !checked.checked)}
@@ -348,8 +356,11 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
       </>
       )}
 
-      <section aria-labelledby={`${ids.link}-heading`}>
-        <h2 id={`${ids.link}-heading`} style={sectionHeadingStyle}>{t('authorities.link.heading')}</h2>
+      <section className="card" style={{ padding: '0 16px 16px' }} aria-labelledby={`${ids.link}-heading`}>
+        <h2 id={`${ids.link}-heading`} className="section-title" style={sectionHeadingStyle}>
+          <Icon name="external-link" size={18} />
+          {t('authorities.link.heading')}
+        </h2>
         <div style={rowStyle}>
           <label style={labelStyle} htmlFor={ids.link}>
             {t('authorities.link.label')}
@@ -379,19 +390,22 @@ export const AuthoritiesPanel: FC<AuthoritiesHeldProps> = ({
         ) : null}
       </section>
 
-      <section aria-labelledby={`${ids.list}-heading`}>
-        <h2 id={`${ids.list}-heading`} style={sectionHeadingStyle}>{t('authorities.title')}</h2>
+      <section className="card" style={{ padding: '0 16px 16px' }} aria-labelledby={`${ids.list}-heading`}>
+        <h2 id={`${ids.list}-heading`} className="section-title" style={sectionHeadingStyle}>
+          <Icon name="book-open" size={18} />
+          {t('authorities.title')}
+        </h2>
         {/* Every entry in this list was added from Indian Kanoon, so the logo stands on top of the list itself. */}
         {entriesCameFromIk ? <IkCreditMark attribution={attribution} showWords={false} /> : null}
         {listAttribution ? <Attribution attribution={listAttribution} /> : null}
         {entries.length === 0 ? (
-          <p style={emptyStyle}>{t('authorities.empty')}</p>
+          <p className="muted" style={emptyStyle}>{t('authorities.empty')}</p>
         ) : (
-          <ul aria-label={t('authorities.title')} style={listStyle}>
+          <ul aria-label={t('authorities.title')} className="row-list" style={rowListStyle}>
             {entries.map((entry) => (
-              <li key={entry.authority.id} style={cardStyle}>
+              <li key={entry.authority.id} style={rowItemStyle}>
                 <div style={titleStyle}>{entry.authority.title}</div>
-                <div style={metaStyle}>
+                <div className="muted figures" style={metaStyle}>
                   {[entry.authority.citation, entry.authority.court, entry.authority.date].filter(Boolean).join(' · ')}
                 </div>
                 <div style={{ margin: '6px 0' }}>

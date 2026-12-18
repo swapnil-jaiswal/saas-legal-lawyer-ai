@@ -2,17 +2,36 @@
  * Layout for the app frame only. Colours, type and the reset belong to the
  * wiring piece, which owns the global stylesheet.
  *
- * Phone first: the navigation is folded behind the Menu button until the
- * 640px breakpoint, where it fits beside the header and the button goes away.
+ * Phone first: the navigation is a bar at the foot of the window. From 640px it is
+ * a row under the header and from 1024px a rail on the left.
  */
 
 @import './theme.css';
 
+/* The page may use the whole glass of a phone (viewport-fit=cover), so on a phone held sideways it keeps clear of the
+   notch by itself. The shared sheet sets the padding of the body to nothing and loads later, so this stands on the root. */
+#root {
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+  /* Every screen, the sign-in one too, stays clear of the top edge. */
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+
 .app-layout {
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
-  min-height: 100dvh;
+  box-sizing: border-box;
+  /* The top inset is already above it, so a short page does not scroll by it. */
+  min-height: calc(100vh - env(safe-area-inset-top, 0px));
+  min-height: calc(100dvh - env(safe-area-inset-top, 0px));
+}
+
+/* Where the bar does not stick to the foot it holds no room for the home line, so the page keeps it. */
+@media (min-width: 640px), (max-width: 299.98px), (max-height: 479.98px) {
+  .app-layout {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
 }
 
 /* The header, navigation, banner and page body share one centred column. */
@@ -93,11 +112,11 @@
 
 .app-layout__email {
   min-width: 0;
+  font-size: 0.9375rem;
   overflow-wrap: anywhere;
 }
 
 /* 44px is the smallest comfortable touch target on a phone. */
-.app-layout__menu,
 .app-layout__signout,
 .app-layout__nav-item {
   display: inline-flex;
@@ -110,22 +129,9 @@
 }
 
 .app-layout__nav {
-  display: none;
-  flex-direction: column;
-  gap: 0.25rem;
-  margin-top: 0;
-  margin-bottom: 0;
-  padding: 0 1rem 0.75rem;
-  background: var(--card);
-}
-
-.app-layout__nav--open {
   display: flex;
-  border-bottom: 1px solid var(--line);
-}
-
-.app-layout__nav-item {
-  justify-content: flex-start;
+  margin: 0;
+  background: var(--card);
 }
 
 .app-layout__banner {
@@ -176,21 +182,105 @@
   border-radius: 999px;
 }
 
-@media (min-width: 640px) {
-  .app-layout__menu {
-    display: none;
+/* The four views at the foot of a phone, an icon over each word. */
+@media (max-width: 639.98px) {
+  .app-layout__header {
+    flex-wrap: nowrap;
   }
 
+  .app-layout__actions {
+    flex: 1 1 0;
+    justify-content: flex-end;
+  }
+
+  .app-layout__email {
+    font-size: 0.8125rem;
+    text-align: right;
+  }
+
+  .app-layout__signout {
+    flex: 0 0 auto;
+  }
+
+  .app-layout .app-layout__nav {
+    padding: 0;
+    border-top: 1px solid var(--line);
+  }
+
+  .app-layout__nav button.app-layout__nav-item {
+    position: relative;
+    flex: 1 1 0;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    min-width: 0;
+    min-height: 56px;
+    padding: 6px 2px;
+    overflow-wrap: anywhere;
+    color: var(--ink-soft);
+    background: transparent;
+    border-color: transparent;
+    border-radius: 0;
+    font-size: 0.8125rem;
+    line-height: 1.4;
+  }
+
+  .app-layout__nav button.app-layout__nav-item:hover:not(:disabled) {
+    background: var(--neutral-bg);
+    border-color: transparent;
+  }
+
+  /* The bar touches three edges of the window, so the ring is drawn inside the item. */
+  .app-layout__nav button.app-layout__nav-item:focus-visible {
+    outline-offset: -3px;
+  }
+
+  .app-layout__nav button.app-layout__nav-item[aria-current='page'],
+  .app-layout__nav button.app-layout__nav-item[aria-current='page']:hover:not(:disabled) {
+    color: var(--accent);
+    background: var(--tint);
+    border-color: transparent;
+    font-weight: 600;
+  }
+
+  .app-layout__nav button.app-layout__nav-item[aria-current='page']::after {
+    content: '';
+    position: absolute;
+    left: 20%;
+    right: 20%;
+    top: 0;
+    height: 3px;
+    background: var(--accent);
+  }
+}
+
+/* The bar keeps its place while the page moves, only where the window has the room. In a very small window, such as a
+   phone with the page zoomed to 200%, it stays at the top of the page and covers nothing. */
+@media (min-width: 300px) and (max-width: 639.98px) and (min-height: 480px) {
+  /* It stands after the page body and sticks to the foot of the window, so it covers no line of the page, however
+     tall large text makes it. Its place in the page's code, and so in the order of the keys, stays the same. */
+  .app-layout .app-layout__nav {
+    order: 1;
+    position: sticky;
+    z-index: 5;
+    bottom: 0;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  /* A field that takes the focus stops above the bar, also with large text. */
+  html:has(.app-layout) {
+    scroll-padding-bottom: 5rem;
+  }
+}
+
+@media (min-width: 640px) {
   .app-layout__header {
     margin-bottom: 0;
     padding-bottom: 0.25rem;
     border-bottom: 0;
   }
 
-  .app-layout__nav,
-  .app-layout__nav--open {
-    display: flex;
-    flex-direction: row;
+  .app-layout__nav {
     flex-wrap: wrap;
     align-items: center;
     gap: 0;
@@ -245,9 +335,85 @@
   }
 }
 
+/* A laptop: the views stand in a rail on the left and stay in sight while the page moves. */
+@media (min-width: 1024px) {
+  .app-layout {
+    --rail: 13rem;
+    display: grid;
+    grid-template-columns: var(--rail) minmax(0, 1fr);
+    grid-template-rows: auto auto 1fr;
+    background: linear-gradient(to right, var(--card) var(--rail), var(--line) var(--rail), var(--line) calc(var(--rail) + 1px), transparent calc(var(--rail) + 1px));
+  }
+
+  .app-layout .app-layout__header {
+    grid-column: 1 / -1;
+    padding: 0.75rem 24px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .app-layout .app-layout__nav {
+    position: sticky;
+    top: env(safe-area-inset-top, 0px);
+    /* In a short window the rail scrolls on its own, so its last view can always be reached. */
+    max-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    overflow-y: auto;
+    flex-wrap: nowrap;
+    box-sizing: border-box;
+    grid-column: 1;
+    grid-row: 2 / span 2;
+    align-self: start;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    padding: 1rem 0.75rem;
+    background: transparent;
+    border-bottom: 0;
+  }
+
+  .app-layout__banner {
+    grid-column: 2;
+    grid-row: 2;
+  }
+
+  .app-layout__main {
+    grid-column: 2;
+    grid-row: 3;
+  }
+
+  .app-layout__nav button.app-layout__nav-item,
+  .app-layout__nav button.app-layout__nav-item:first-child {
+    justify-content: flex-start;
+    gap: 10px;
+    margin-left: 0;
+    border-radius: var(--radius);
+  }
+
+  .app-layout__nav button.app-layout__nav-item:hover:not(:disabled) {
+    background: var(--neutral-bg);
+  }
+
+  .app-layout__nav button.app-layout__nav-item[aria-current='page'],
+  .app-layout__nav button.app-layout__nav-item[aria-current='page']:hover:not(:disabled) {
+    background: var(--tint);
+  }
+
+  .app-layout__nav button.app-layout__nav-item[aria-current='page']::after {
+    top: 8px;
+    bottom: 8px;
+    right: auto;
+    width: 3px;
+    height: auto;
+  }
+}
+
 /* Last in the file, so it wins over the rules above. The words of the banner stay on paper, because they may say that a
    save failed; its buttons do not. */
 @media print {
+  .app-layout {
+    display: block;
+    background: none;
+  }
+
   .app-layout .app-layout__header,
   .app-layout .app-layout__nav,
   .app-layout .app-layout__banner button {

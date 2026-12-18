@@ -238,9 +238,10 @@ export const PAGES: readonly PageSpec[] = [
   {
     file: '12-phone-and-laptop.md',
     subject: 'the phone and the laptop',
-    mustSay: ['Google Drive', 'menu'],
+    mustSay: ['Google Drive', 'bar at the foot'],
     mustQuote: [
-      'Menu',
+      'Due',
+      'Settings',
       'Connect Google Drive',
       'Sync now',
       'Syncing…',

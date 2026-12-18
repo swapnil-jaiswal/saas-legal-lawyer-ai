@@ -44,9 +44,9 @@ Two other Drive messages are worth knowing: "Google Drive could not be checked f
 
 ## On a phone
 
-The layout folds to one column. Below 640 pixels wide the list of views goes behind a button labelled "Menu" at the top left.
+The layout folds to one column. Below 640 pixels wide the views stand in a bar at the foot of the screen: "Due", "Drafts", "Backup" and "Settings".
 
-The button is a menu, not a page. Press it, choose "Due", "Drafts" or "Backup", and it closes itself.
+On a phone held upright the bar stays in sight while the page moves, so one touch takes you from any screen to another. Sideways, or with the page enlarged a lot, it stands under the header. On a laptop the same four stand in a column on the left.
 
 Three habits that save trouble on a phone.
 
