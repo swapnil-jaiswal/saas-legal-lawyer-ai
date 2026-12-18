@@ -8,10 +8,10 @@ import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
 import { SectionCard } from './SectionCard';
 
-/** One document tab: the document and the words the tab shows. */
-/** How much of a document the check for contradictions reads. */
+/** How much of a draft the check for contradictions reads. */
 export type ContradictionCoverage = 'full' | 'partial' | 'none';
 
+/** One document tab: the document and the words the tab shows. */
 export interface DocumentChoice { id: DocumentId; label: string }
 
 // A document the screen names itself: its words live in the catalogue and are looked up while rendering.
@@ -120,6 +120,8 @@ export const SectionsScreen = ({
         : contradictionsFound === 1 ? t('sections.contradictions_one')
           : t('sections.contradictions_many', { count: contradictionsFound }),
       contradictionCoverage === 'full' ? '' : t('sections.contradictions_not_covered')].filter((part) => part !== '').join(' ');
+  // A switch to another document drops an answer still waiting to be said.
+  useEffect(() => { pressed.current = false; setSaid(''); }, [document]);
   useEffect(() => {
     // A count that changes while the advocate edits retires the old words; only a press puts new ones in.
     if (!pressed.current) { setSaid(''); return; }

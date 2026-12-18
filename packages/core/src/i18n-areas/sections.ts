@@ -43,15 +43,15 @@ export const sectionsWords: UiCatalogue = {
 
   // The toolbar and an empty document.
   'sections.check_contradictions': { en: 'Check for contradictions', hi: 'अंतर्विरोध जाँचें' },
-  'sections.contradictions_one': { en: '1 contradiction found', hi: '1 विरोधाभास मिला' },
-  'sections.contradictions_many': { en: '{count} contradictions found', hi: '{count} विरोधाभास मिले' },
+  'sections.contradictions_one': { en: '1 contradiction found', hi: '1 अंतर्विरोध मिला' },
+  'sections.contradictions_many': { en: '{count} contradictions found', hi: '{count} अंतर्विरोध मिले' },
   'sections.contradictions_not_covered': {
-    en: 'The check for contradictions reads only some sections of this document. Read the other sections yourself.',
-    hi: 'अंतर्विरोधों की जाँच इस दस्तावेज़ के केवल कुछ खंड पढ़ती है। बाकी खंड स्वयं पढ़ें।',
+    en: 'The check for contradictions reads only some sections of this draft. Read the other sections yourself.',
+    hi: 'अंतर्विरोधों की जाँच इस मसौदे के केवल कुछ खंड पढ़ती है। बाकी खंड स्वयं पढ़ें।',
   },
   'sections.contradictions_none_read': {
-    en: 'The check for contradictions reads none of the sections of this document. Read the whole document yourself.',
-    hi: 'अंतर्विरोधों की जाँच इस दस्तावेज़ का कोई खंड नहीं पढ़ती। पूरा दस्तावेज़ स्वयं पढ़ें।',
+    en: 'The check for contradictions reads none of the sections of this draft. Read the whole draft yourself.',
+    hi: 'अंतर्विरोधों की जाँच इस मसौदे का कोई खंड नहीं पढ़ती। पूरा मसौदा स्वयं पढ़ें।',
   },
   'sections.contradictions_open': { en: 'See them in Questions', hi: 'प्रश्न टैब में देखें' },
   'sections.no_sections': { en: 'No sections in this document', hi: 'इस दस्तावेज़ में कोई खंड नहीं है' },

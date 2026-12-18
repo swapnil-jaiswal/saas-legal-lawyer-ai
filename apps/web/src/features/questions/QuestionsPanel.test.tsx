@@ -59,14 +59,14 @@ describe('QuestionsPanel', () => {
 
   it('says how much of the document the check reads', () => {
     setup({ contradictionCoverage: 'partial' } as Partial<QuestionsPanelProps>);
-    expect(screen.getByText(/reads only some sections of this document/)).toBeInTheDocument();
-    expect(screen.queryByText('No contradictions found')).not.toBeInTheDocument();
+    expect(screen.getByText(/reads only some sections of this draft/)).toBeInTheDocument();
+    expect(screen.queryByText('No contradictions found in the drafted paragraphs')).not.toBeInTheDocument();
   });
 
   it('says the check reads nothing of a document it does not cover', () => {
     setup({ contradictionCoverage: 'none' } as Partial<QuestionsPanelProps>);
     expect(screen.getByText(/reads none of the sections/)).toBeInTheDocument();
-    expect(screen.queryByText('No contradictions found')).not.toBeInTheDocument();
+    expect(screen.queryByText('No contradictions found in the drafted paragraphs')).not.toBeInTheDocument();
   });
 
   it('lists contradictions apart from questions', () => {
