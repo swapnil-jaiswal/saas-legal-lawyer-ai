@@ -927,7 +927,33 @@ describe('DictateButton', () => {
       resolveFetch(okAnswer('late text', 280))
       await flush()
     })
-    expect(onPendingChange).toHaveBeenLastCalledWith(true)
+    expect(onPendingChange).toHaveBeenLastCalledWith(true, 'late text')
+  })
+
+  it('hands an empty late reply on as not pending with no text', async () => {
+    window.localStorage.setItem(DICTATION_NOTICE_KEY, 'seen')
+    let resolveFetch: (value: unknown) => void = () => undefined
+    const fetchImpl = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          resolveFetch = resolve
+        }),
+    )
+    const onPendingChange = vi.fn()
+    const view = render(
+      <DictateButton {...makeProps(fetchImpl)} onPendingChange={onPendingChange} />,
+    )
+    await startRecording()
+    await act(async () => {
+      host.options?.onPiece({ bytes: new Uint8Array([1, 2, 3, 4]), mime: 'audio/webm;codecs=opus', durationMs: 5_000 })
+      await flush()
+    })
+    view.unmount()
+    await act(async () => {
+      resolveFetch(okAnswer('   ', 280))
+      await flush()
+    })
+    expect(onPendingChange).toHaveBeenLastCalledWith(false, '')
   })
 
   it('refuses a start with no seconds left before taking a slot and gives the slot back', async () => {
