@@ -1,0 +1,39 @@
+import { describe, expect, it, vi } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { AuditStrip } from './AuditStrip';
+import type { AuditRow } from '@arzi/core/apiAdmin';
+
+const row = (id: string, extra: Partial<AuditRow> = {}): AuditRow => ({
+  id, atMs: Date.UTC(2026, 11, 19, 10, 0), by: 'owner@example.com', action: 'give-bonus', outcome: 'applied',
+  email: 'advocate@example.com', service: null, kind: 'drafts', amount: 5, paused: null, ...extra,
+});
+
+const rows = [row('2026-12:3'), row('2026-12:2', { action: 'pause', service: 'ik', kind: null, amount: null,
+  paused: true, email: null })];
+
+describe('AuditStrip', () => {
+  it('shows the rows newest first, each with time in IST, who and what', () => {
+    render(<AuditStrip rows={rows} />);
+    const items = screen.getAllByRole('listitem');
+    expect(items).toHaveLength(2);
+    expect(items[0]).toHaveTextContent('19 Dec 2026, 3:30 pm');
+    expect(items[0]).toHaveTextContent('owner@example.com');
+    expect(items[0]).toHaveTextContent('gave 5 drafts to advocate@example.com');
+    expect(items[1]).toHaveTextContent('paused ik');
+  });
+
+  it('shows a quiet line when there is nothing yet', () => {
+    render(<AuditStrip rows={[]} />);
+    expect(screen.getByText('No actions yet.')).toBeInTheDocument();
+  });
+
+  it('offers Show all only when there is a handler', async () => {
+    const onShowAll = vi.fn();
+    const { rerender } = render(<AuditStrip rows={rows} />);
+    expect(screen.queryByRole('button', { name: /show all/i })).not.toBeInTheDocument();
+    rerender(<AuditStrip rows={rows} onShowAll={onShowAll} />);
+    await userEvent.click(screen.getByRole('button', { name: /show all/i }));
+    expect(onShowAll).toHaveBeenCalledOnce();
+  });
+});
