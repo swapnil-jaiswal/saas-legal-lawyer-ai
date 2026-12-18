@@ -1,6 +1,8 @@
 // Back and Forward of the browser inside the app. The address holds only the view, the tab and the draft's own random
 // id, never a title, a name or any text of the draft. Contract written first; piece N builds it and its tests. The
 // exported names and types must not change; piece A wires them into App.tsx.
+import { useEffect, useRef } from 'react';
+
 export interface NavPlace {
   view: string;
   /** The open draft's id, or null when no draft is in front. */
@@ -9,21 +11,97 @@ export interface NavPlace {
   tab: string | null;
 }
 
+// A view name, a tab name and a draft id are all plain: ASCII letters, digits, underscore and hyphen, 1 to 64 long.
+// Anything else (a space, a dot, a slash, a percent sign, a fragment or a question mark) is refused, so a name or
+// any text of a draft can never reach the address.
+const SAFE_TOKEN = /^[A-Za-z0-9_-]{1,64}$/;
+
+// The view that holds an open draft. Its hash is "#/draft/<id>/<tab>", as the contract's example shows.
+const DRAFT_VIEW = 'drafts';
+
+const isSafeToken = (value: unknown): value is string => typeof value === 'string' && SAFE_TOKEN.test(value);
+
 /** The hash for a place, e.g. "#/drafts" or "#/draft/<id>/sections". */
-export const placeToHash = (_place: NavPlace): string => {
-  throw new Error('not built yet');
+export const placeToHash = (place: NavPlace): string => {
+  if (!isSafeToken(place.view)) throw new RangeError('nav: the view is not a plain name');
+  if (place.draft === null) {
+    if (place.tab !== null) throw new RangeError('nav: a tab needs an open draft');
+    return `#/${place.view}`;
+  }
+  if (!isSafeToken(place.draft)) throw new RangeError('nav: the draft id is not plain');
+  if (!isSafeToken(place.tab)) throw new RangeError('nav: the tab is not a plain name');
+  return `#/draft/${place.draft}/${place.tab}`;
 };
 
 /** The place in a hash, or null when the hash is not one of ours or names an unknown view or tab. */
-export const hashToPlace = (_hash: string, _views: readonly string[], _tabs: readonly string[]): NavPlace | null => {
-  throw new Error('not built yet');
+export const hashToPlace = (hash: string, views: readonly string[], tabs: readonly string[]): NavPlace | null => {
+  if (typeof hash !== 'string' || hash.length < 3 || !hash.startsWith('#/')) return null;
+  const parts = hash.slice(2).split('/');
+  if (parts.length === 1) {
+    const [view] = parts;
+    if (!isSafeToken(view) || !views.includes(view)) return null;
+    return { view, draft: null, tab: null };
+  }
+  if (parts.length === 3 && parts[0] === 'draft') {
+    const [, draft, tab] = parts;
+    if (!isSafeToken(draft) || !isSafeToken(tab)) return null;
+    if (!views.includes(DRAFT_VIEW) || !tabs.includes(tab)) return null;
+    return { view: DRAFT_VIEW, draft, tab };
+  }
+  return null;
 };
 
 /**
  * Keeps the address in step with the place shown: a new place pushes one history entry (the first one replaces), and
  * Back or Forward calls onPlace with the place of that entry. Same place twice pushes nothing.
  */
-export const useNavHistory = (_place: NavPlace, _onPlace: (place: NavPlace) => void,
-  _views: readonly string[], _tabs: readonly string[]): void => {
-  // not built yet: piece N
+export const useNavHistory = (place: NavPlace, onPlace: (place: NavPlace) => void,
+  views: readonly string[], tabs: readonly string[]): void => {
+  // The caller may make onPlace, views or tabs anew on every render; keep the latest in refs so that the listener is
+  // attached once and no effect re-runs on their identity.
+  const onPlaceRef = useRef(onPlace);
+  const viewsRef = useRef(views);
+  const tabsRef = useRef(tabs);
+  const lastHashRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    onPlaceRef.current = onPlace;
+    viewsRef.current = views;
+    tabsRef.current = tabs;
+  });
+
+  const { view, draft, tab } = place;
+
+  useEffect(() => {
+    let hash: string;
+    try {
+      hash = placeToHash({ view, draft, tab });
+    } catch {
+      // A place that cannot be written safely (an id that is not plain) leaves the address alone.
+      return;
+    }
+    if (hash === lastHashRef.current) return;
+    if (lastHashRef.current === null) window.history.replaceState(null, '', hash);
+    else window.history.pushState(null, '', hash);
+    lastHashRef.current = hash;
+  }, [view, draft, tab]);
+
+  useEffect(() => {
+    const onPop = (): void => {
+      const parsed = hashToPlace(window.location.hash, viewsRef.current, tabsRef.current);
+      // A hash we cannot read changes nothing.
+      if (parsed === null) return;
+      let hash: string;
+      try {
+        hash = placeToHash(parsed);
+      } catch {
+        return;
+      }
+      // Remember the entry we are now on so the effect above does not push it again.
+      lastHashRef.current = hash;
+      onPlaceRef.current(parsed);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
 };
