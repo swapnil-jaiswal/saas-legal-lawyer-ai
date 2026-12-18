@@ -117,6 +117,13 @@ describe('hindiMessageFor', () => {
     expect(text).toMatch(DEVANAGARI)
     expect(text).not.toContain('no_such_key')
   })
+
+  it('uses the screen word बोलकर लिखना for dictation in Hindi, never डिक्टेशन', () => {
+    const text = hindiMessageFor('dictation_paused')
+    expect(text).toContain('बोलकर लिखने')
+    expect(text).not.toContain('डिक्टेशन')
+    expect(text).not.toContain('.')
+  })
 })
 
 describe('the words of each area', () => {

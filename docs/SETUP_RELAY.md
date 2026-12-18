@@ -475,7 +475,7 @@ Each missing piece leaves dictation off, never unlimited:
 - no `DICTATION_CONFIG_JSON`, or one field missing or odd: off, `503 not_configured`;
 - `enabled` set to `false`: off, `503 not_configured`;
 - either dictation limit missing, zero or odd: off, `503 not_configured`;
-- no `USAGE_LEDGER` binding: `/v1/me` reports `enabled: false`; `/v1/dictate` answers
+- no `USAGE_LEDGER` binding: `/v1/me` answers `503 upstream_unavailable` and `/v1/dictate` answers
   `503 upstream_unavailable`.
 
 The daily seconds are counted in the same `USAGE_LEDGER` Durable Object as the monthly counters, under their own
