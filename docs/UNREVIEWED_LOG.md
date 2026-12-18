@@ -23,6 +23,11 @@ Pull requests that merged with two of the three reviews, because the third revie
 | 2026-12-13 | 17: Hindi screens, page settings, points before filing | d5f724a..d02d75c | 459ed7c |
 | 2026-12-13 | 19: fixes of the third review's 14 findings | 459ed7c..0c64596 | d7261d8 |
 | 2026-12-13 | 20: one date form and setup notes | d7261d8..ca5dd71 | 4ce7bde |
+| 2026-12-19 | 39: Hindi quotations, Indian time, Drive sign-in and tracker on a phone (last two repair commits 5a01df3 and 640bf6c) | af5b59f..fcdfb26 | c603894 |
+| 2026-12-19 | 41: worker rules for planning, reviews and merges | c603894..db43345 | 0e7a1e7 |
+| 2026-12-19 | 43: Dictate (final repairs ac35ac3 and fc16308 and the merge with main) | c603894..bd96d64 | aca835d |
+
+The third review of the three rows of 19 December was done the same night, after its usage limit reset. Its findings are repaired in the follow-up pull request that adds these rows.
 
 The combined review of pull requests 7, 8 and 12 ran on 2026-12-13 at 0f360ad, in three parts. It asked for changes in all three parts (18 findings). The fixes are in pull request 14. The same reviewer looked at the first rounds of pull request 14 and its findings were fixed there. Its last look, at 4ac047b, did not complete because its usage limit was reached. The other two reviewers approved 4ac047b.
 
