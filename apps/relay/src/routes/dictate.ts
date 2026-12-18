@@ -5,7 +5,7 @@
 // text or provider answer is logged or echoed.
 import { ERROR_STATUS } from '@arzi/core/api'
 import type { ErrorCode } from '@arzi/core/api'
-import { DICTATION_LANGUAGES, DICTATION_MAX_MS, DICTATION_MIN_MS } from '@arzi/core/apiDictation'
+import { DICTATION_LANGUAGES, DICTATION_MAX_MS, DICTATION_MIN_MS, isDictationWords } from '@arzi/core/apiDictation'
 import type { DictationAnswer, DictationClaim, DictationLanguage, DictationLedger, DictationRequest } from '@arzi/core/apiDictation'
 import type { DictationRouteDeps, HandleDictate, SpeechOutcome, SpeechRequest } from '../signatures'
 import { decodeBase64Audio, measureSoundMs } from '../dictationSound'
@@ -23,6 +23,8 @@ const MESSAGES = {
 
 const BODY_OVERHEAD_BYTES = 1024
 const FIELDS = ['audio', 'durationMs', 'language', 'mime'] as const
+/** The only optional field: personal words, checked strictly below. */
+const WORDS_FIELD = 'words'
 /** A body larger than 60 seconds at the recorder's 32 kbit per second (4,000 bytes a second) is refused as too large. */
 const MAX_SOUND_SECONDS = 60
 const MAX_AUDIO_BYTES = MAX_SOUND_SECONDS * 4_000
@@ -106,10 +108,11 @@ const parseRequest = (
 ): Shape => {
   if (!isObject(value)) return { ok: false, tooLarge: false }
   const keys = Object.keys(value)
-  if (keys.length !== FIELDS.length || !FIELDS.every((field) => keys.includes(field))) {
+  if (!FIELDS.every((field) => keys.includes(field))
+    || !keys.every((key) => (FIELDS as readonly string[]).includes(key) || key === WORDS_FIELD)) {
     return { ok: false, tooLarge: false }
   }
-  const { audio, mime, language, durationMs } = value
+  const { audio, mime, language, durationMs, words } = value
   if (typeof audio !== 'string' || audio.length === 0) return { ok: false, tooLarge: false }
   if (audio.length > maxAudioBase64Chars) return { ok: false, tooLarge: true }
   if (base64Bytes(audio) > MAX_AUDIO_BYTES) return { ok: false, tooLarge: true }
@@ -121,7 +124,11 @@ const parseRequest = (
     || durationMs < DICTATION_MIN_MS || durationMs > DICTATION_MAX_MS) {
     return { ok: false, tooLarge: false }
   }
-  return { ok: true, value: { audio, mime, language, durationMs } }
+  if (words !== undefined && !isDictationWords(words)) return { ok: false, tooLarge: false }
+  const parsed: DictationRequest = words === undefined
+    ? { audio, mime, language, durationMs }
+    : { audio, mime, language, durationMs, words }
+  return { ok: true, value: parsed }
 }
 
 /**
@@ -202,6 +209,7 @@ export const handleDictate: HandleDictate = async (req, env, deps) => {
     language: request.language === 'mix' ? 'hi' : request.language,
     initialPrompt: deps.promptFor(request.language),
     timeoutMs: config.timeoutMs,
+    ...(request.words === undefined ? {} : { words: request.words }),
   }
   let outcome: SpeechOutcome
   try {

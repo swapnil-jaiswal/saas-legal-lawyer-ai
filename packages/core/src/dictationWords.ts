@@ -11,3 +11,25 @@ export const DICTATION_WORDS: Readonly<Record<DictationLanguage, string>> = {
 
 /** The hint text for one dictation language. */
 export const promptFor = (language: DictationLanguage): string => DICTATION_WORDS[language]
+
+/** The most characters a hint may carry. The built-in words always stay whole. */
+export const DICTATION_PROMPT_MAX_CHARS = 600
+
+/**
+ * Appends personal words after the built-in hint, one at a time, while the hint stays within its length cap.
+ * The built-in words win: they are never shortened or dropped, and the first word that would pass the cap
+ * and the words after it are left out.
+ */
+export const promptWithWords = (
+  prompt: string,
+  words: string | undefined,
+  maxChars: number = DICTATION_PROMPT_MAX_CHARS,
+): string => {
+  if (words === undefined) return prompt
+  const list = words.trim().split(/\s+/).filter((word) => word.length > 0)
+  for (let count = list.length; count > 0; count -= 1) {
+    const next = `${prompt}, ${list.slice(0, count).join(' ')}`
+    if (next.length <= maxChars) return next
+  }
+  return prompt
+}

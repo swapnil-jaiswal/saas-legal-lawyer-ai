@@ -215,6 +215,8 @@ export type HandleIk = (req: Request, env: Env, deps: IkRouteDeps, op: IkOperati
 // The adapter calls ai.run(model, { audio, language, initial_prompt }) with a time limit and reads only the text field.
 export interface SpeechRequest {
   model: string; audio: string; language: string; initialPrompt: string; timeoutMs: number
+  /** Personal words from the settings box; optional, appended to the built-in hint within its length cap. */
+  words?: string
 }
 export type SpeechOutcome = { ok: true; text: string }
   | { ok: false; reason: 'failed' | 'not_started' | 'allocation_used_up' };

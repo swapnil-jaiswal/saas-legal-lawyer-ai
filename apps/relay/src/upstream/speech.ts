@@ -1,3 +1,4 @@
+import { promptWithWords } from '@arzi/core/dictationWords'
 import type { AiBinding } from '../env'
 import type { CallSpeech, SpeechOutcome } from '../signatures'
 
@@ -47,7 +48,7 @@ export const callSpeech: CallSpeech = (ai: AiBinding, request) => {
       running = ai.run(request.model, {
         audio: request.audio,
         language: request.language,
-        initial_prompt: request.initialPrompt,
+        initial_prompt: promptWithWords(request.initialPrompt, request.words),
         // Silence and noise come back empty instead of made-up words; real speech is kept.
         vad_filter: true,
       })
