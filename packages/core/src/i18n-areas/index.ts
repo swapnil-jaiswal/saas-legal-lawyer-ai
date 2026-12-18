@@ -31,6 +31,16 @@ import { draftSearchWords } from './draft_search'
 import { relayFaultWords } from './relay_faults'
 import { calendarWords } from './calendar'
 import { doctypeWords } from './doctypes'
+import { designUWords } from './design_u'
+import { designNWords } from './design_n'
+import { designAWords } from './design_a'
+import { designWWords } from './design_w'
+import { designDWords } from './design_d'
+import { designEWords } from './design_e'
+import { designMWords } from './design_m'
+import { designXWords } from './design_x'
+import { designQWords } from './design_q'
+import { designHWords } from './design_h'
 
 export const AREA_WORDS: Readonly<Record<string, UiCatalogue>> = {
   parties: partiesWords,
@@ -64,4 +74,14 @@ export const AREA_WORDS: Readonly<Record<string, UiCatalogue>> = {
   relay_fault: relayFaultWords,
   calendar: calendarWords,
   doctype: doctypeWords,
+  design_u: designUWords,
+  design_n: designNWords,
+  design_a: designAWords,
+  design_w: designWWords,
+  design_d: designDWords,
+  design_e: designEWords,
+  design_m: designMWords,
+  design_x: designXWords,
+  design_q: designQWords,
+  design_h: designHWords,
 }
