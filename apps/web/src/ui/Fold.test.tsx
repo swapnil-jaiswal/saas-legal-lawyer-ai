@@ -5,7 +5,7 @@ import { Fold } from './Fold';
 import { Icon } from './Icon';
 
 describe('Fold', () => {
-  it('starts closed: the button says so, points at the part, and the part is not drawn', () => {
+  it('starts closed: the button says so, points at the part, and the part stays mounted but hidden', () => {
     const { container } = render(
       <Fold title="Entry groups" summary="2 groups" status={<><Icon name="circle-check" size={16} /> Done</>}>
         <p>Inside the fold</p>
@@ -15,9 +15,12 @@ describe('Fold', () => {
     expect(button).toHaveAttribute('aria-expanded', 'false');
     const controls = button.getAttribute('aria-controls');
     expect(controls).toBeTruthy();
-    expect(document.getElementById(controls!)).toBeNull();
+    // The body stays in the document, hidden with the hidden attribute, so typed text and errors inside it survive.
+    const body = document.getElementById(controls!);
+    expect(body).not.toBeNull();
+    expect(body).toHaveAttribute('hidden');
     expect(screen.queryByRole('region')).toBeNull();
-    expect(screen.queryByText('Inside the fold')).toBeNull();
+    expect(screen.getByText('Inside the fold')).not.toBeVisible();
     expect(screen.getByText('2 groups')).toBeInTheDocument();
     expect(button).toHaveTextContent('Done');
     expect(button.querySelector('svg')).not.toBeNull();
@@ -41,7 +44,10 @@ describe('Fold', () => {
     await user.click(button);
     expect(button).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByRole('region')).toBeNull();
-    expect(screen.queryByText('Inside the fold')).toBeNull();
+    // Closed again: the body is hidden, not unmounted.
+    const body = document.getElementById(button.getAttribute('aria-controls')!);
+    expect(body).toHaveAttribute('hidden');
+    expect(screen.getByText('Inside the fold')).not.toBeVisible();
   });
 
   it('opens on Enter and Space and stays a keyboard button', async () => {
@@ -60,6 +66,7 @@ describe('Fold', () => {
     await user.keyboard(' ');
     expect(button).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByRole('region')).toBeNull();
+    expect(document.getElementById(button.getAttribute('aria-controls')!)).toHaveAttribute('hidden');
   });
 
   it('is open at first when asked', () => {
@@ -85,7 +92,7 @@ describe('Fold', () => {
     await user.click(button);
     expect(onToggle).toHaveBeenCalledWith(true);
     expect(button).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByText('Budget body')).toBeNull();
+    expect(screen.getByText('Budget body')).not.toBeVisible();
     rerender(
       <Fold title="Budget" open onToggle={onToggle}>
         <p>Budget body</p>
@@ -110,5 +117,27 @@ describe('Fold', () => {
     expect(button).toHaveAttribute('aria-controls', 'entry-party');
     await user.click(button);
     expect(document.getElementById('entry-party')).toHaveAttribute('role', 'region');
+  });
+
+  it('keeps typed text in a closed fold and shows it again when the fold opens', async () => {
+    const user = userEvent.setup();
+    render(
+      <Fold title="Import" defaultOpen>
+        <p>Paste text</p>
+        <label htmlFor="paste-box">Paste</label>
+        <textarea id="paste-box" defaultValue="" />
+      </Fold>,
+    );
+    const button = screen.getByRole('button', { name: 'Import' });
+    await user.type(screen.getByLabelText('Paste'), 'words pasted and not imported');
+    await user.click(button);
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    // Closed: the box is hidden but still mounted with the typed words.
+    expect(screen.getByLabelText('Paste')).not.toBeVisible();
+    expect((screen.getByLabelText('Paste') as HTMLTextAreaElement).value).toBe('words pasted and not imported');
+    await user.click(button);
+    expect(button).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByLabelText('Paste')).toBeVisible();
+    expect((screen.getByLabelText('Paste') as HTMLTextAreaElement).value).toBe('words pasted and not imported');
   });
 });

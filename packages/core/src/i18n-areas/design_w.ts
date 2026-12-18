@@ -21,4 +21,6 @@ export const designWWords: UiCatalogue = {
   'design_w.entry.status_filled': { en: 'Filled', hi: 'भर गया' },
   'design_w.entry.status_open': { en: 'Needs input', hi: 'इनपुट चाहिए' },
   'design_w.return_to_checks': { en: 'Return to checks', hi: 'जाँचों पर लौटें' },
+  'design_w.entry.case_all_filled': { en: 'Case details filled', hi: 'मुकदमे का विवरण भर गया' },
+  'design_w.entry.case_all_needed': { en: 'Case details needed', hi: 'मुकदमे का विवरण चाहिए' },
 }

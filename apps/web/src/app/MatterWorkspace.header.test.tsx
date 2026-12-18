@@ -1,6 +1,7 @@
 // The draft header of the workspace (decisions 2, 8, 9, 10, F-B, A-29): the title sits in a .draft-header above the
-// .tab-strip, with the document type and court in small text, the save badge, the "Draft actions" menu that holds the
-// header actions and Close, the quiet Continue buttons at the foot of each tab but Export, and the announced tab.
+// .tab-strip, with the document type and court in small text, the save badge and Close beside it, the "Draft
+// actions" menu that holds the draft's own actions (Delete), the quiet Continue buttons at the foot of each tab but
+// Export, and the announced tab. Closing the menu tells the owner through onMenuClosed.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
@@ -31,6 +32,7 @@ interface MountOptions {
   onTab?: (tab: WorkspaceTab) => void;
   headerActions?: ReactNode;
   onClose?: () => void;
+  onMenuClosed?: () => void;
   uiLang?: 'en' | 'hi';
 }
 
@@ -48,6 +50,7 @@ const mount = (o: MountOptions) => render(
     newId={newId}
     onRelayCall={noRelayCall}
     onClose={o.onClose ?? (() => undefined)}
+    {...(o.onMenuClosed === undefined ? {} : { onMenuClosed: o.onMenuClosed })}
     {...(o.tab === undefined ? {} : { tab: o.tab })}
     {...(o.onTab === undefined ? {} : { onTab: o.onTab })}
     {...(o.headerActions === undefined ? {} : { headerActions: o.headerActions })}
@@ -80,29 +83,52 @@ describe('MatterWorkspace: the draft header above the tabs', () => {
     expect(within(header as HTMLElement).getByText(/^Saved /)).toBeTruthy();
   });
 
-  it('opens Draft actions with the header controls and Close, closes on Escape and returns the focus', async () => {
+  it('keeps Close in the header beside the save badge and Draft actions for Delete alone, and reports every close', async () => {
     const { store } = fakeStore([record({ id: 'd1', title: TITLE }, matter())]);
     const onClose = vi.fn();
-    mount({ store, onClose, headerActions: <button type="button">Delete this draft</button> });
+    const onMenuClosed = vi.fn();
+    mount({ store, onClose, onMenuClosed, headerActions: <button type="button">Delete this draft</button> });
     const actions = await screen.findByRole('button', { name: 'Draft actions' });
+    const header = actions.closest('.draft-header') as HTMLElement;
     expect(actions.getAttribute('aria-haspopup')).toBeTruthy();
     expect(actions.getAttribute('aria-expanded')).toBe('false');
-    // Close lives in the menu, not loose in the header.
-    expect(screen.queryByRole('button', { name: 'Back to drafts' })).toBeNull();
+    // Decision 10: one press on Close, in the header itself beside the save badge, with no menu to open first.
+    const close = within(header).getByRole('button', { name: 'Back to drafts' });
+    const saved = within(header).getByText(/^Saved /);
+    expect(close.closest('.draft-header__menu')).toBeNull();
+    expect(close.parentElement).toBe(saved.parentElement);
 
+    // A-30: the menu holds only the draft's own actions; Close is not inside it.
     fireEvent.click(actions);
     expect(actions.getAttribute('aria-expanded')).toBe('true');
-    expect(screen.getByRole('button', { name: 'Delete this draft' })).toBeTruthy();
-    const close = screen.getByRole('button', { name: 'Back to drafts' });
-    fireEvent.keyDown(close, { key: 'Escape' });
-    expect(actions.getAttribute('aria-expanded')).toBe('false');
-    expect(screen.queryByRole('button', { name: 'Back to drafts' })).toBeNull();
-    expect(document.activeElement).toBe(actions);
+    const menu = document.getElementById(actions.getAttribute('aria-controls')!) as HTMLElement;
+    expect(menu).not.toBeNull();
+    expect(within(menu).getByRole('button', { name: 'Delete this draft' })).toBeTruthy();
+    expect(within(menu).queryByRole('button', { name: 'Back to drafts' })).toBeNull();
+    expect(onMenuClosed).not.toHaveBeenCalled();
 
+    // Escape closes it, puts the focus back on its button and tells the owner.
+    fireEvent.keyDown(menu, { key: 'Escape' });
+    expect(actions.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(actions);
+    expect(onMenuClosed).toHaveBeenCalledTimes(1);
+
+    // A second press on the menu button closes it and tells the owner too.
     fireEvent.click(actions);
-    fireEvent.click(screen.getByRole('button', { name: 'Back to drafts' }));
+    fireEvent.click(actions);
+    expect(actions.getAttribute('aria-expanded')).toBe('false');
+    expect(onMenuClosed).toHaveBeenCalledTimes(2);
+
+    // A press outside closes it and tells the owner.
+    fireEvent.click(actions);
+    expect(actions.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.mouseDown(document.body);
+    expect(actions.getAttribute('aria-expanded')).toBe('false');
+    expect(onMenuClosed).toHaveBeenCalledTimes(3);
+
+    // Close in the header flushes first and closes the draft in one press.
+    fireEvent.click(close);
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(screen.queryByRole('button', { name: 'Back to drafts' })).toBeNull();
   });
 
   it('offers Continue to the next tab at the foot of every tab except Export', async () => {

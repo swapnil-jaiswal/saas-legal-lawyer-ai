@@ -178,7 +178,6 @@ describe('MatterWorkspace: opening and autosave', () => {
     expect(bodyOf(rows)?.bareFacts).toBe('typed then hidden');
 
     fireEvent.change(bareFacts(), { target: { value: 'typed then closed' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Draft actions' }));
     fireEvent.click(screen.getByRole('button', { name: 'Back to drafts' }));
     await tick(10);
     expect(bodyOf(rows)?.bareFacts).toBe('typed then closed');

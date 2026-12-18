@@ -168,6 +168,37 @@ describe('the repair link of a blocked check', () => {
     expect(within(rowOf('citations')).queryByRole('button')).not.toBeInTheDocument()
   })
 
+  it('maps every blocking check that has a fixing screen to its tab and fold', async () => {
+    const onRepair = vi.fn()
+    render(<ExportChecks gate={gateOf([
+      item('revision_missing', 'block', ['Facts']),
+      item('placeholder_left', 'block', ['Grounds, paragraph 1']),
+      item('import_pending', 'block'),
+      item('token_unknown', 'block', ['Grounds, paragraph 2']),
+      item('dates_unconfirmed', 'block', ['1 date not confirmed']),
+      item('annexures', 'block', ['an-1']),
+      item('citations', 'block', ['List of dates, row 3']),
+      item('sworn_basis', 'block', ['Facts']),
+    ])} gateText={gateText} onRepair={onRepair} />)
+    const fix = async (id: ExportGateItemId, name: string): Promise<void> => {
+      await userEvent.click(within(rowOf(id)).getByRole('button', { name: `Fix this in ${name}` }))
+    }
+    await fix('revision_missing', 'Sections')
+    await fix('placeholder_left', 'Sections')
+    await fix('import_pending', 'Entry')
+    await fix('token_unknown', 'Entry')
+    await fix('dates_unconfirmed', 'Entry')
+    await fix('annexures', 'Export')
+    await fix('citations', 'Authorities')
+    await fix('sworn_basis', 'Sections')
+    // The Entry checks say which fold holds their fix, so the workspace can open it and put the focus there.
+    expect(onRepair.mock.calls).toEqual([
+      ['sections'], ['sections'],
+      ['entry', 'import'], ['entry', 'parties'], ['entry', 'facts'],
+      ['export'], ['authorities'], ['sections'],
+    ])
+  })
+
   it('names the target tab in Hindi with no English left', () => {
     const fixIn = UI_CATALOGUE['design_x.export.fix_in']?.hi ?? ''
     const tab = UI_CATALOGUE['workspace.tab.authorities']?.hi ?? ''

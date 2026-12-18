@@ -39,7 +39,7 @@ import { appendRevision, buildSectionRequest, revisionInForce } from '@arzi/core
 import { editParagraph, undoEdit } from '@arzi/core/paragraphEdit';
 import type { ParagraphSnapshot } from '@arzi/core/paragraphEdit';
 import { takeParagraphIntoSection } from '@arzi/core/conflictCopies';
-import { sectionsOf } from '@arzi/core/printedTexts';
+import { DETAIL_LABELS, asRead, sectionsOf } from '@arzi/core/printedTexts';
 import type { ContradictionCoverage } from '../features/sections/SectionsScreen';
 import { formatNumber, resolveCrossRefLabels } from '@arzi/core/numbering';
 import { ALL_DEFINITIONS } from '@arzi/core/doctypes/index';
@@ -231,8 +231,10 @@ export interface MatterWorkspaceProps {
   tab?: WorkspaceTab;
   /** Called when the advocate chooses another tab. Given with `tab`, the app keeps the chosen tab. */
   onTab?(tab: WorkspaceTab): void;
-  /** Controls drawn in the "Draft actions" menu of the draft header, above Close. */
+  /** Controls drawn in the "Draft actions" menu of the draft header. */
   headerActions?: ReactNode;
+  /** Called whenever the "Draft actions" menu closes: a press outside, Escape or the menu button. */
+  onMenuClosed?(): void;
   /**
    * Hands the autosave flush of this open draft to the app, so Connect Google Drive and Sign in again can write any
    * pending text before the page leaves for Google. Called with null when the workspace goes away.
@@ -258,7 +260,7 @@ const sectionStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%',
 const pageToggleStyle: CSSProperties = { minHeight: 44, maxWidth: '100%', padding: '0 12px', fontSize: 16, overflowWrap: 'anywhere' };
 // A title with no space to break at must not widen the page on a phone.
 const titleStyle: CSSProperties = { margin: 0, maxWidth: '100%', minWidth: 0, overflowWrap: 'anywhere', wordBreak: 'break-word' };
-// The draft header: title and the small type and court on the left, the save badge and Draft actions on the right.
+// The draft header: title and the small type and court on the left, the save badge, Close and Draft actions on the right.
 const draftHeaderStyle: CSSProperties = { marginBottom: 12, minWidth: 0 };
 const draftHeaderRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, minWidth: 0 };
 const draftHeaderMainStyle: CSSProperties = { flex: '1 1 12rem', minWidth: 0 };
@@ -288,10 +290,11 @@ const indianTime = (value: string | null, lang: UiLang): string | null => {
 
 /**
  * The header of an open draft (decisions 10, F-B, A-29): its title above the tabs, its type and court in small words,
- * the save badge and the "Draft actions" menu that holds the draft's own actions and Close. On a laptop it stays at
- * the top of the screen and on a phone title and menu share one row; both come from the shared stylesheet.
+ * the save badge, Close beside it and the "Draft actions" menu that holds the draft's own actions (Delete). On a
+ * laptop it stays at the top of the screen and on a phone title and Close share one row; both come from the shared
+ * stylesheet.
  */
-function DraftHeader({ headerRef, title, typeName, court, saveState, savedAt, onWhy, actions, onClose, t, children }: {
+function DraftHeader({ headerRef, title, typeName, court, saveState, savedAt, onWhy, actions, onClose, onMenuClosed, t, children }: {
   headerRef?: Ref<HTMLDivElement>;
   title: string;
   typeName: string;
@@ -301,6 +304,7 @@ function DraftHeader({ headerRef, title, typeName, court, saveState, savedAt, on
   onWhy?: () => void;
   actions?: ReactNode;
   onClose(): void;
+  onMenuClosed?(): void;
   t: T;
   children?: ReactNode;
 }) {
@@ -308,21 +312,26 @@ function DraftHeader({ headerRef, title, typeName, court, saveState, savedAt, on
   const menuId = useId();
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  // Every way the menu closes tells its owner, so a question asked inside the menu is never left standing alone.
+  const closeMenu = useCallback((): void => {
+    setOpen(false);
+    onMenuClosed?.();
+  }, [onMenuClosed]);
   // A press outside the menu closes it. Escape closes it and puts the focus back on its button.
   useEffect(() => {
     if (!open) return undefined;
     const onDown = (event: MouseEvent): void => {
       if (menuRef.current !== null && event.target instanceof Node && menuRef.current.contains(event.target)) return;
-      setOpen(false);
+      closeMenu();
     };
     document.addEventListener('mousedown', onDown);
     return () => document.removeEventListener('mousedown', onDown);
-  }, [open]);
+  }, [open, closeMenu]);
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (event.key !== 'Escape' || !open) return;
     event.preventDefault();
     event.stopPropagation();
-    setOpen(false);
+    closeMenu();
     buttonRef.current?.focus();
   };
   return (
@@ -335,18 +344,18 @@ function DraftHeader({ headerRef, title, typeName, court, saveState, savedAt, on
         </div>
         <div style={draftHeaderToolsStyle}>
           <SaveBadge state={saveState} savedAt={savedAt} {...(onWhy === undefined ? {} : { onWhy })} />
+          <button type="button" onClick={onClose}>{t('workspace.close')}</button>
           <div ref={menuRef} style={{ position: 'relative', minWidth: 0 }}>
             <button type="button" ref={buttonRef} aria-haspopup="true" aria-expanded={open} aria-controls={menuId}
-              onClick={() => setOpen((was) => !was)}>
+              onClick={() => { if (open) closeMenu(); else setOpen(true); }}>
               {t('design_w.actions')}
             </button>
             {open ? (
               // The menu stays open while a button of it is pressed: "Delete this draft" turns into its confirmation
-              // inside the menu, and the answer "Keep it" must be in sight and take the focus. Close closes the menu
-              // itself; Escape, a press outside and a press on the menu button also close it.
+              // inside the menu, and the answer "Keep it" must be in sight and take the focus. Escape, a press
+              // outside and a press on the menu button close it, and the owner hears of every close.
               <div id={menuId} className="draft-header__menu" style={draftMenuStyle}>
                 {actions}
-                <button type="button" onClick={() => { setOpen(false); onClose(); }}>{t('workspace.close')}</button>
               </div>
             ) : null}
           </div>
@@ -480,7 +489,7 @@ const freedBySelfCheck = (gate: ExportState['gate']): boolean =>
  */
 function DocTypeExport({ t, definition, exporter, selfChecked, checklist, onRepair }: { t: T;
   definition: DocTypeDefinition; exporter: ExportState; selfChecked: boolean; checklist?: ReactNode;
-  onRepair?(target: string): void }) {
+  onRepair?(target: string, fold?: string): void }) {
   const lang = useUiLang();
   return (
     <div style={sectionStyle}>
@@ -1026,7 +1035,11 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab }: { props: MatterWorkspa
   // Decision 14: Entry is in folding groups. The four groups below open at first when empty and need input and are
   // closed when filled; once the advocate has opened or closed one, that choice stands while the draft stays open.
   const caseDetailsNow = matter.caseDetails ?? {};
-  const caseFilled = (caseDetailsNow.court ?? '').trim() !== '' && (caseDetailsNow.caseNumber ?? '').trim() !== '';
+  // The same field list the gate reads: the fold says filled only when no case detail the gate names is blank.
+  const caseFilled = DETAIL_LABELS.every(({ field }) => {
+    const value = caseDetailsNow[field];
+    return typeof value === 'string' && asRead(value).trim() !== '';
+  });
   const partyCount = realParties(matter.parties).length;
   const importFilled = (matter.impugnedOrder?.text ?? '').trim() !== '' || matter.annexures.length > 0;
   const factsCount = matter.facts.length;
@@ -1048,11 +1061,63 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab }: { props: MatterWorkspa
     if (add instanceof HTMLElement) add.focus();
   }, [partyFocusNonce]);
 
-  // A blocked check's repair link names a workspace tab; it is followed only when the name is one of the tabs.
-  const onExportRepair = useCallback((target: string): void => {
+  // A-33: an Export repair link followed leaves a quiet way back on the tab it opened, until it is used or Export is
+  // shown again.
+  const [repairFrom, setRepairFrom] = useState(false);
+  const entryFocusNonce = useRef(0);
+  const [entryFocus, setEntryFocus] = useState<{ fold: string; nonce: number } | null>(null);
+  // A blocked check's repair link names a workspace tab (and, on Entry, the fold that holds the fix); it is followed
+  // only when the name is one of the tabs.
+  const onExportRepair = useCallback((target: string, fold?: string): void => {
     const tabs: readonly string[] = ['entry', 'preview', 'sections', 'questions', 'authorities', 'export'];
-    if (tabs.includes(target)) setTab(target as WorkspaceTab);
+    if (!tabs.includes(target)) return;
+    setTab(target as WorkspaceTab);
+    setRepairFrom(target !== 'export');
+    if (target !== 'entry' || fold === undefined) return;
+    if (fold === 'case') setCaseFoldOpen(true);
+    else if (fold === 'import') setImportFoldOpen(true);
+    else if (fold === 'parties') setPartiesFoldOpen(true);
+    else if (fold === 'facts') setFactsFoldOpen(true);
+    entryFocusNonce.current += 1;
+    setEntryFocus({ fold, nonce: entryFocusNonce.current });
   }, [setTab]);
+  useEffect(() => {
+    if (entryFocus === null) return;
+    const body = globalThis.document.getElementById(`entry-${entryFocus.fold}-fold`);
+    if (body === null || body.closest('[hidden]') !== null) return;
+    const control = body.querySelector('input, select, textarea, button');
+    if (control instanceof HTMLElement) {
+      if (typeof control.scrollIntoView === 'function') control.scrollIntoView({ block: 'center' });
+      control.focus();
+    }
+    setEntryFocus(null);
+  }, [entryFocus, tab]);
+  useEffect(() => {
+    if (tab === 'export') setRepairFrom(false);
+  }, [tab]);
+  const returnChecksNonce = useRef(0);
+  const [checksFocus, setChecksFocus] = useState(0);
+  const returnToChecks = useCallback((): void => {
+    setRepairFrom(false);
+    setTab('export');
+    returnChecksNonce.current += 1;
+    setChecksFocus(returnChecksNonce.current);
+  }, [setTab]);
+  // A-33: the way back lands on the checks heading of Export and puts the keyboard there; the gate is derived from
+  // the matter, so the checks have already run again.
+  useEffect(() => {
+    if (checksFocus === 0 || tab !== 'export') return;
+    const panel = globalThis.document.getElementById('panel-export');
+    if (panel === null) return;
+    const heading = globalThis.document.getElementById('doctype-checks-heading')
+      ?? [...panel.querySelectorAll('h2')].find((one) => one.textContent?.trim() === t('workspace.export.checks_heading'))
+      ?? null;
+    if (!(heading instanceof HTMLElement)) return;
+    heading.tabIndex = -1;
+    if (typeof heading.scrollIntoView === 'function') heading.scrollIntoView({ block: 'start' });
+    heading.focus();
+    setChecksFocus(0);
+  }, [checksFocus, tab, t]);
   // The type of this draft: the one chosen when it was made, else the one stored in the matter, else the version 1
   // petition. A type this build has no definition for is shown as it is and is never edited here.
   const chosenType = initial.meta.docType === undefined || initial.meta.docType === '' ? undefined : initial.meta.docType;
@@ -1366,6 +1431,10 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab }: { props: MatterWorkspa
   }, [edit, matter, annexureRefs, annexureLabelOf, annexureUsed, newId]);
 
   const importer = useImport({ onKeep: onKeepImport });
+  // An import error or a waiting question is never hidden behind a closed fold.
+  useEffect(() => {
+    if (importer.error !== null || importer.pending) setImportFoldOpen(true);
+  }, [importer.error, importer.pending]);
 
   // The file follows the draft's own language and numerals: a Hindi draft is written with the Hindi styles and the
   // numerals it chose, an English draft and every version 1 matter exactly as before. The settings screen cannot
@@ -1576,7 +1645,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab }: { props: MatterWorkspa
   const notice = autosave.notice ?? (drafting.fault === null ? drafting.error : null) ?? authorities.checksError;
   // Decisions 11 and F-B: the save badge never says Saved while a save is pending, was refused or went to a conflict
   // copy. Otherwise it gives the time of the last stored change, on the clock in India.
-  const saveState: SaveState = autosave.saving ? 'saving'
+  const saveState: SaveState = autosave.saving || autosave.pending ? 'saving'
     : autosave.notice !== null || autosave.conflictCopyId !== null || unreadable ? 'not_saved' : 'saved';
   const savedAt = indianTime(storedAt, uiLang);
   const noticeRef = useRef<HTMLParagraphElement | null>(null);
@@ -1655,7 +1724,8 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab }: { props: MatterWorkspa
     return (
       <div style={sectionStyle}>
         <DraftHeader headerRef={headerRef} title={initial.meta.title} typeName={headerType} court={headerCourt}
-          saveState={saveState} savedAt={savedAt} onWhy={saveWhy} actions={p.headerActions} onClose={onClose} t={t} />
+          saveState={saveState} savedAt={savedAt} onWhy={saveWhy} actions={p.headerActions} onClose={onClose}
+          onMenuClosed={p.onMenuClosed} t={t} />
         <p ref={unreadableNoticeRef} tabIndex={-1} role="alert" style={noticeStyle}>{t('workspace.unreadable')}</p>
         {autosave.conflictCopyId === null ? null : (
           <p ref={conflictNoteRef} tabIndex={-1} role="status" style={noticeStyle}>{t('workspace.conflict_copy_kept')}</p>
@@ -1670,7 +1740,8 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab }: { props: MatterWorkspa
     return (
       <div style={sectionStyle}>
         <DraftHeader headerRef={headerRef} title={initial.meta.title} typeName={headerType} court={headerCourt}
-          saveState={saveState} savedAt={savedAt} onWhy={saveWhy} actions={p.headerActions} onClose={onClose} t={t} />
+          saveState={saveState} savedAt={savedAt} onWhy={saveWhy} actions={p.headerActions} onClose={onClose}
+          onMenuClosed={p.onMenuClosed} t={t} />
         <p role="alert" style={noticeStyle}>{t('doctype.unknown_readonly', { doc_type: docType })}</p>
       </div>
     );
@@ -1700,12 +1771,22 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab }: { props: MatterWorkspa
   return (
     <div style={sectionStyle}>
       <DraftHeader headerRef={headerRef} title={initial.meta.title} typeName={headerType} court={headerCourt}
-        saveState={saveState} savedAt={savedAt} onWhy={saveWhy} actions={p.headerActions} onClose={close} t={t}>
+        saveState={saveState} savedAt={savedAt} onWhy={saveWhy} actions={p.headerActions} onClose={close}
+        onMenuClosed={p.onMenuClosed} t={t}>
         {/* A definition nobody has confirmed says so, on every screen of its draft. */}
         {definition.confirmed ? null : <p role="status" style={{ margin: 0 }}>{t('doctype.unconfirmed')}</p>}
       </DraftHeader>
 
       <TabStrip t={t} tab={tab} onSelect={setTab} tabRefs={tabRefs} onMoveKey={moveTabKey(tab, setTab)} />
+
+      {/* A-33: the quiet way back to the checks, at the top of the tab a repair link from Export opened. */}
+      {repairFrom && tab !== 'export' ? (
+        <p style={{ margin: '0 0 12px' }}>
+          <button type="button" className="btn-quiet" style={returnChecksStyle} onClick={returnToChecks}>
+            {t('design_w.return_to_checks')}
+          </button>
+        </p>
+      ) : null}
 
       {closeUnsaved ? (
         <div role="alert" style={noticeStyle}>
@@ -1787,6 +1868,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab }: { props: MatterWorkspa
             summary={importFilled ? t('design_w.entry.import_filled') : t('design_w.entry.import_needed')}
             status={<><Icon name={importFilled ? 'circle-check' : 'info'} size={16} />{' '}
               {t(importFilled ? 'design_w.entry.status_filled' : 'design_w.entry.status_open')}</>}
+            id="entry-import-fold"
             open={importFoldOpen}
             onToggle={setImportFoldOpen}
           >
@@ -1861,6 +1943,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab }: { props: MatterWorkspa
                 : t('design_w.entry.parties_many', { count: String(partyCount) })}
             status={<><Icon name={partyCount > 0 ? 'circle-check' : 'info'} size={16} />{' '}
               {t(partyCount > 0 ? 'design_w.entry.status_filled' : 'design_w.entry.status_open')}</>}
+            id="entry-parties-fold"
             open={partiesFoldOpen}
             onToggle={setPartiesFoldOpen}
           >
@@ -1869,9 +1952,10 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab }: { props: MatterWorkspa
 
           <Fold
             title={t('design_w.entry.case_title')}
-            summary={caseFilled ? t('design_w.entry.case_filled') : t('design_w.entry.case_needed')}
+            summary={caseFilled ? t('design_w.entry.case_all_filled') : t('design_w.entry.case_all_needed')}
             status={<><Icon name={caseFilled ? 'circle-check' : 'info'} size={16} />{' '}
               {t(caseFilled ? 'design_w.entry.status_filled' : 'design_w.entry.status_open')}</>}
+            id="entry-case-fold"
             open={caseFoldOpen}
             onToggle={setCaseFoldOpen}
           >
@@ -1905,6 +1989,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab }: { props: MatterWorkspa
               : t('design_w.entry.facts_none')}
             status={<><Icon name={factsFilled ? 'circle-check' : 'info'} size={16} />{' '}
               {t(factsFilled ? 'design_w.entry.status_filled' : 'design_w.entry.status_open')}</>}
+            id="entry-facts-fold"
             open={factsFoldOpen}
             onToggle={setFactsFoldOpen}
           >
@@ -2174,15 +2259,6 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab }: { props: MatterWorkspa
           ) : (
             <DocTypeExport t={t} definition={definition} exporter={exporter}
               selfChecked={freedBySelfCheck(exporter.gate)} checklist={filingChecklist} onRepair={onExportRepair} />
-          )}
-
-          {/* A-33: while the file is blocked, a quiet way back to the checks that hold it, on the Authorities tab. */}
-          {exporter.gate.canExport ? null : (
-            <p style={{ margin: '0 0 12px' }}>
-              <button type="button" className="btn-quiet" style={returnChecksStyle} onClick={() => setTab('authorities')}>
-                {t('design_w.return_to_checks')}
-              </button>
-            </p>
           )}
 
           {exporter.pageNotes.map((note) => <p key={note} role="status">{note}</p>)}

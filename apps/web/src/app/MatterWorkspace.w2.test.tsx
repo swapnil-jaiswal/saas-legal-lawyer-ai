@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { MatterBodyV1, Paragraph, Party, SectionDraft, SectionId } from '@arzi/core/matter';
 import { emptyMatter } from '@arzi/core/matterOps';
+import { DETAIL_LABELS } from '@arzi/core/printedTexts';
 import { DEFAULT_TEMPLATE } from '@arzi/core/template';
 import { DEVICE, NOW, fakeStore, record } from './appFakes';
 import { MatterWorkspace } from './MatterWorkspace';
@@ -94,7 +95,7 @@ describe('W2: Entry in folding groups', () => {
     for (const name of [/^Case and court details/, /^Parties/, /^Import/, /^Facts and dates/]) {
       expect(foldButton(name).getAttribute('aria-expanded')).toBe('true');
     }
-    expect(screen.getByText('Court and case number needed')).toBeTruthy();
+    expect(screen.getByText('Case details needed')).toBeTruthy();
     expect(screen.getAllByText('No parties yet').length).toBeGreaterThan(0);
     expect(screen.getByText('Nothing imported yet')).toBeTruthy();
     expect(screen.getByText('No facts or dates yet')).toBeTruthy();
@@ -107,8 +108,9 @@ describe('W2: Entry in folding groups', () => {
   });
 
   it('closes the four groups when filled, shows one-line summaries and lets each be opened again', async () => {
+    const allDetails = Object.fromEntries(DETAIL_LABELS.map(({ field, label }) => [field, `Invented ${label}`]));
     mount(matter({
-      caseDetails: { court: 'Invented Court', caseNumber: 'W.P. 1/2026' },
+      caseDetails: allDetails,
       impugnedOrder: { text: 'An invented order.', date: null, authority: '', reference: '' },
       facts: [{ id: 'f1', text: 'An invented fact.', source: 'advocate', status: 'confirmed', quote: null, createdAt: NOW }],
       chronology: [{ id: 'c1', date: null, dateText: '3 March 2026', event: 'An invented event.', factIds: [], annexureId: null, quote: null, status: 'proposed' }],
@@ -118,12 +120,13 @@ describe('W2: Entry in folding groups', () => {
     for (const name of [/^Case and court details/, /^Parties/, /^Import/, /^Facts and dates/]) {
       expect(foldButton(name).getAttribute('aria-expanded')).toBe('false');
     }
-    expect(screen.getByText('Court and case number filled')).toBeTruthy();
+    expect(screen.getByText('Case details filled')).toBeTruthy();
     expect(screen.getByText('2 parties')).toBeTruthy();
     expect(screen.getByText('Order text or a paper is added')).toBeTruthy();
     expect(screen.getByText('1 facts, 1 dates')).toBeTruthy();
-    // A closed group keeps its body out of the document.
+    // A closed group keeps its body hidden, not unmounted.
     expect(screen.queryByRole('heading', { name: 'Party register' })).toBeNull();
+    expect(document.getElementById('entry-parties-fold')).toHaveAttribute('hidden');
 
     fireEvent.click(foldButton(/^Parties/));
     expect(foldButton(/^Parties/).getAttribute('aria-expanded')).toBe('true');
@@ -140,6 +143,39 @@ describe('W2: Entry in folding groups', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add a party' }));
     expect(foldButton(/^Parties/).getAttribute('aria-expanded')).toBe('true');
     expect(document.activeElement?.id).toBe('party-register-add');
+  });
+
+  it('keeps typed paste text in a closed Import fold and opens the fold when an import waits', async () => {
+    mount({});
+    await tick(20);
+    expect(foldButton(/^Import/).getAttribute('aria-expanded')).toBe('true');
+    // Type into the paste box, then fold it away: the box stays mounted with its words.
+    fireEvent.change(screen.getByLabelText('Paste text'), { target: { value: 'An invented order pasted, not yet imported.' } });
+    fireEvent.click(foldButton(/^Import/));
+    expect(foldButton(/^Import/).getAttribute('aria-expanded')).toBe('false');
+    expect(document.getElementById('entry-import-fold')).toHaveAttribute('hidden');
+    expect((screen.getByLabelText('Paste text') as HTMLTextAreaElement).value).toBe('An invented order pasted, not yet imported.');
+    // A text read and waiting for Keep or Discard is never hidden behind a closed fold.
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Import pasted text' }));
+    });
+    await tick(50);
+    expect(foldButton(/^Import/).getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Keep imported text' })).toBeTruthy();
+  });
+
+  it("uses the gate's own field list for the case details fold", async () => {
+    mount(matter({ caseDetails: { court: 'Invented Court', caseNumber: 'W.P. 1/2026' } }));
+    await tick(20);
+    // Court and case number alone do not fill the fold: the gate also names bench, place and the rest.
+    expect(foldButton(/^Case and court details/).getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByText('Case details needed')).toBeTruthy();
+    cleanup();
+    const allDetails = Object.fromEntries(DETAIL_LABELS.map(({ field, label }) => [field, `Invented ${label}`]));
+    mount(matter({ caseDetails: allDetails }));
+    await tick(20);
+    expect(foldButton(/^Case and court details/).getAttribute('aria-expanded')).toBe('false');
+    expect(screen.getByText('Case details filled')).toBeTruthy();
   });
 });
 
@@ -166,15 +202,13 @@ describe('W2: Export tab order, repair links and Return to checks', () => {
     expect(screen.getByRole('tab', { name: 'Sections' }).getAttribute('aria-selected')).toBe('true');
   });
 
-  it('shows a quiet Return to checks under a blocked Export that opens the Authorities tab, and none when allowed', async () => {
+  it('shows no Return to checks on Export itself, even while the file is blocked', async () => {
     mount(matter({ sections: { affidavit: swornWithoutBasis('affidavit') } }));
     await tick(20);
     fireEvent.click(screen.getByRole('tab', { name: 'Export' }));
     await tick(20);
-    const back = screen.getByRole('button', { name: 'Return to checks' });
-    expect(back.className).toContain('btn-quiet');
-    fireEvent.click(back);
-    expect(screen.getByRole('tab', { name: 'Authorities' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Fix this in Sections' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Return to checks' })).toBeNull();
     cleanup();
 
     mount(exportable());
@@ -183,6 +217,37 @@ describe('W2: Export tab order, repair links and Return to checks', () => {
     await tick(20);
     expect(screen.queryByRole('button', { name: 'Return to checks' })).toBeNull();
     expect((screen.getByRole('button', { name: 'Download' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('shows a quiet Return to checks at the top of the tab a repair link opened, and brings the advocate back to the checks heading', async () => {
+    mount(matter({ sections: { affidavit: swornWithoutBasis('affidavit') } }));
+    await tick(20);
+    // Moving to Sections by hand is no repair: no way back is offered.
+    fireEvent.click(screen.getByRole('tab', { name: 'Sections' }));
+    await tick(20);
+    expect(screen.queryByRole('button', { name: 'Return to checks' })).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: 'Export' }));
+    await tick(20);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Fix this in Sections' }));
+    await tick(20);
+    expect(screen.getByRole('tab', { name: 'Sections' }).getAttribute('aria-selected')).toBe('true');
+    const back = screen.getByRole('button', { name: 'Return to checks' });
+    expect(back.className).toContain('btn-quiet');
+    // It stands at the top of the destination tab, before that tab's own screen.
+    const panel = document.getElementById('panel-sections') as HTMLElement;
+    expect(back.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(back);
+    await tick(20);
+    // Back on Export, with the keyboard on the checks heading.
+    expect(screen.getByRole('tab', { name: 'Export' }).getAttribute('aria-selected')).toBe('true');
+    const heading = screen.getByRole('heading', { name: 'Before the file is written' });
+    expect(document.activeElement).toBe(heading);
+    expect(screen.queryByRole('button', { name: 'Return to checks' })).toBeNull();
+    // The way back is spent: another tab shows none until another repair link is followed.
+    fireEvent.click(screen.getByRole('tab', { name: 'Questions' }));
+    await tick(20);
+    expect(screen.queryByRole('button', { name: 'Return to checks' })).toBeNull();
   });
 
   it('keeps the checklist and the repair link on a document type screen as well', async () => {
@@ -204,7 +269,19 @@ describe('W2: Export tab order, repair links and Return to checks', () => {
     expect((checks.compareDocumentPosition(checklist) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0).toBe(true);
     expect((checklist.compareDocumentPosition(download) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0).toBe(true);
     expect(screen.getByRole('button', { name: 'Fix this in Sections' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Return to checks' })).toBeTruthy();
+    // No way back on Export; it appears on the tab the repair link opens, here Sections.
+    expect(screen.queryByRole('button', { name: 'Return to checks' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Fix this in Sections' }));
+    await tick(20);
+    expect(screen.getByRole('tab', { name: 'Sections' }).getAttribute('aria-selected')).toBe('true');
+    const back = screen.getByRole('button', { name: 'Return to checks' });
+    expect(back.className).toContain('btn-quiet');
+    fireEvent.click(back);
+    await tick(20);
+    expect(screen.getByRole('tab', { name: 'Export' }).getAttribute('aria-selected')).toBe('true');
+    const heading = document.getElementById('doctype-checks-heading') as HTMLElement;
+    expect(document.activeElement).toBe(heading);
+    expect(screen.queryByRole('button', { name: 'Return to checks' })).toBeNull();
   });
 });
 

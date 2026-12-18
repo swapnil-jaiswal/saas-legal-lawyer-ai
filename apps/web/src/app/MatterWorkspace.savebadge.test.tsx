@@ -10,6 +10,7 @@ import { MatterWorkspace } from './MatterWorkspace';
 
 const hook = vi.hoisted(() => ({
   saving: false,
+  pending: false,
   notice: null as string | null,
   conflictCopyId: null as string | null,
   unreadable: false,
@@ -32,6 +33,7 @@ vi.mock('./useMatterAutosave', () => ({
   useMatterAutosave: () => ({
     matter: hook.matter,
     saving: hook.saving,
+    pending: hook.pending,
     notice: hook.notice,
     conflictCopyId: hook.conflictCopyId,
     unreadable: hook.unreadable,
@@ -75,6 +77,7 @@ const mount = (o: { store: ReturnType<typeof fakeStore>['store']; headerActions?
 
 const reset = (): void => {
   hook.saving = false;
+  hook.pending = false;
   hook.notice = null;
   hook.conflictCopyId = null;
   hook.unreadable = false;
@@ -97,6 +100,15 @@ describe('MatterWorkspace: the save badge', () => {
 
   it('says Saving while a write runs and never Saved at that moment', async () => {
     hook.saving = true;
+    const { store } = fakeStore([record({ id: 'd1', title: TITLE }, {})]);
+    mount({ store });
+    await screen.findByRole('heading', { level: 1, name: TITLE });
+    expect(withinHeader().getByText('Saving')).toBeTruthy();
+    expect(withinHeader().queryByText(/^Saved/)).toBeNull();
+  });
+
+  it('says Saving while an edit is pending and never Saved at that moment', async () => {
+    hook.pending = true;
     const { store } = fakeStore([record({ id: 'd1', title: TITLE }, {})]);
     mount({ store });
     await screen.findByRole('heading', { level: 1, name: TITLE });

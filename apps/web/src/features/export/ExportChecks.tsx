@@ -157,6 +157,23 @@ const REPAIR_TARGET: Partial<Record<ExportGateItemId, string>> = {
   details_missing: 'entry',
   sworn_basis: 'sections',
   sections_missing: 'sections',
+  revision_missing: 'sections',
+  placeholder_left: 'sections',
+  import_pending: 'entry',
+  token_unknown: 'entry',
+  dates_unconfirmed: 'entry',
+  annexures: 'export',
+};
+
+/**
+ * The Entry fold that holds the fix of each check repaired on Entry: case details, the import box, the parties or the
+ * facts and dates. A check with no fold of its own only opens Entry.
+ */
+const REPAIR_FOLD: Partial<Record<ExportGateItemId, string>> = {
+  details_missing: 'case',
+  import_pending: 'import',
+  token_unknown: 'parties',
+  dates_unconfirmed: 'facts',
 };
 
 /** More empty case-detail fields than this fold behind their count, so a long list never fills the panel. */
@@ -197,7 +214,7 @@ const labelStyle: CSSProperties = { display: 'block', fontSize: 13, marginBottom
  * take, the places it stands at and, on a blocked check whose screen is known, the link to that screen, all below at
  * full width. A check that passed says its name and its status word alone, never a step it does not have.
  */
-const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; onRepair?(target: string): void }> = ({
+const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; onRepair?(target: string, fold?: string): void }> = ({
   item,
   sentence,
   note,
@@ -210,6 +227,7 @@ const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; onRe
   const statusIcon = item.status === 'block' ? 'circle-x' : item.status === 'warn' ? 'triangle-alert' : 'circle-check';
   const statusColour = item.status === 'block' ? 'var(--danger)' : item.status === 'warn' ? 'var(--warn)' : 'var(--ok)';
   const target = item.status === 'block' ? REPAIR_TARGET[item.id] : undefined;
+  const fold = target === 'entry' ? REPAIR_FOLD[item.id] : undefined;
   const detailList = placesKey !== undefined && item.detail.length > 0 ? (
     <ul style={{ ...listStyle, marginTop: 4 }} aria-label={t(placesKey)}>
       {item.detail.map((label) => (
@@ -250,7 +268,7 @@ const CheckRow: FC<{ item: ExportGateItem; sentence: string; note?: string; onRe
           <button
             type="button"
             style={linkButtonStyle}
-            onClick={() => { onRepair(target); }}
+            onClick={() => { if (fold === undefined) onRepair(target); else onRepair(target, fold); }}
           >
             {t('design_x.export.fix_in', { tab: t(`workspace.tab.${target}`) })}
           </button>
@@ -272,7 +290,7 @@ export const ExportChecks: FC<{
   gate: ExportGate;
   gateText(id: ExportGateItemId): string;
   selfChecked?: boolean;
-  onRepair?(target: string): void;
+  onRepair?(target: string, fold?: string): void;
 }> = ({
   gate,
   gateText,
