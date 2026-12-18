@@ -14,6 +14,8 @@ export interface DictationPreviewProps {
   onDiscard(): void
   /** Ids of the failed parts, one notice each, in order. */
   failedIds: readonly number[]
+  /** Failed parts whose sound is already charged and cannot be retried (no Try again button). */
+  nonRetryableIds?: readonly number[]
   onRetry(id: number): void
   onDrop(id: number): void
   /** Names the box this preview fills, so a screen reader can tell repeated previews apart. */
@@ -30,6 +32,7 @@ export const DictationPreview: FC<DictationPreviewProps> = ({
   onInsert,
   onDiscard,
   failedIds,
+  nonRetryableIds = [],
   onRetry,
   onDrop,
   label,
@@ -54,11 +57,13 @@ export const DictationPreview: FC<DictationPreviewProps> = ({
 
       {failedIds.map((partId) => (
         <div key={partId} className="dictate-preview__failed" data-part={partId}>
-          <p>{t('dictation.failed.part')}</p>
+          <p>{nonRetryableIds.includes(partId) ? t('dictation.error.piece_charged') : t('dictation.failed.part')}</p>
           <div className="dictate-preview__failed-actions">
-            <button type="button" onClick={() => onRetry(partId)} disabled={failedBusy ?? busy}>
-              {t('dictation.failed.retry')}
-            </button>
+            {nonRetryableIds.includes(partId) ? null : (
+              <button type="button" onClick={() => onRetry(partId)} disabled={failedBusy ?? busy}>
+                {t('dictation.failed.retry')}
+              </button>
+            )}
             <button type="button" onClick={() => onDrop(partId)} disabled={failedBusy ?? busy}>
               {t('dictation.failed.leave')}
             </button>

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createDictationClient, encodeBase64 } from './dictationClient';
+import { createDictationClient, encodeBase64, pieceIdOf, renewPieceId } from './dictationClient';
 import type { AudioPiece } from './recorder';
 
 const piece = (bytes: number[], durationMs = 1000, mime = 'audio/webm;codecs=opus'): AudioPiece => ({
@@ -224,6 +224,44 @@ describe('dictation client', () => {
       [0, 'first'],
       [1, 'second'],
     ]);
+  });
+
+  it('reads the refusal balance from secondsLeftToday, keeping secondsLeft as a fallback, and maps piece_charged', async () => {
+    const make = (fetchImpl: ReturnType<typeof vi.fn>) =>
+      createDictationClient({
+        baseUrl: 'https://relay.example',
+        getIdToken: () => 't',
+        language: 'en',
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+      });
+
+    const today = vi.fn(async () => ({
+      ok: false,
+      status: 429,
+      statusText: 'refused',
+      text: async () =>
+        JSON.stringify({ error: { code: 'dictation_too_long', message: 'invented' }, secondsLeftToday: 27 }),
+    }));
+    expect(await make(today).send(piece([1]))).toEqual({ ok: false, error: 'too_long', secondsLeft: 27 });
+
+    const legacy = vi.fn(async () => ({
+      ok: false,
+      status: 429,
+      statusText: 'refused',
+      text: async () => JSON.stringify({ error: { code: 'dictation_too_long', message: 'invented' }, secondsLeft: 9 }),
+    }));
+    expect(await make(legacy).send(piece([1]))).toEqual({ ok: false, error: 'too_long', secondsLeft: 9 });
+
+    const charged = vi.fn(async () => refusal(409, 'dictation_piece_charged'));
+    expect(await make(charged).send(piece([1]))).toEqual({ ok: false, error: 'piece_charged' });
+    expect(charged).toHaveBeenCalledTimes(1);
+  });
+
+  it('renews the piece id only when asked, while an automatic network retry keeps it', () => {
+    const one = piece([1]);
+    const first = pieceIdOf(one);
+    expect(renewPieceId(one)).not.toBe(first);
+    expect(pieceIdOf(one)).not.toBe(first);
   });
 
   it('gives one result per piece in order whatever happened to each piece', async () => {

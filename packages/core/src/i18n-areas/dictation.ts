@@ -85,4 +85,9 @@ export const dictationWords: UiCatalogue = {
     en: 'Dictation is not allowed for this account.',
     hi: 'इस खाते के लिए बोलकर लिखने की अनुमति नहीं है।',
   },
+  'dictation.error.piece_charged': {
+    en: 'This part was already charged, but its text could not be kept. Dictate it again.',
+    hi: 'इस हिस्से का शुल्क पहले ही लिया जा चुका है, पर इसका पाठ सुरक्षित नहीं रखा जा सका। इसे फिर से बोलकर लिखें।',
+  },
+  'dictation.failed.marker': { en: 'not transcribed', hi: 'पाठ नहीं बना' },
 }

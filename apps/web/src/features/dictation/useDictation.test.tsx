@@ -1,6 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { DictationClient, DictationPieceResult } from './dictationClient';
+import { createDictationClient } from './dictationClient';
 import type { AudioPiece, DictationRecorder, RecorderOptions, RecorderStartFailure, RecorderStopReason } from './recorder';
 import { useDictation, type UseDictationDeps } from './useDictation';
 
@@ -281,6 +282,147 @@ describe('useDictation', () => {
       expect(send).toHaveBeenCalledTimes(1);
       unmount();
     }
+  });
+
+  it('keeps waiting parts as failed with their sound on signed_out and not_allowed', async () => {
+    for (const kind of ['signed_out', 'not_allowed'] as const) {
+      const send = vi.fn(async (): Promise<DictationPieceResult> => ({ ok: false, error: kind }));
+      const host = makeRecorderHost();
+      const timers = makeTimers();
+      const deps: UseDictationDeps = {
+        createRecorder: host.createRecorder,
+        client: { send, sendAll: vi.fn(async () => []) },
+        secondsLeftToday: 40,
+        timers: timers.timers,
+      };
+      const { result, unmount } = renderHook(() => useDictation(deps));
+      await act(async () => {
+        await result.current.start();
+      });
+      const waiting = piece(2);
+      await act(async () => {
+        host.emit(piece(1));
+        host.emit(waiting);
+        await flush();
+      });
+      expect(result.current.failedCount).toBe(2);
+      expect(result.current.parts.filter((part) => part.state === 'failed')).toHaveLength(2);
+      expect(Array.from(waiting.bytes)).toEqual([2, 2, 2, 2]);
+      expect(result.current.parts.every((part) => part.error === kind)).toBe(true);
+      unmount();
+    }
+  });
+
+  it('renews the piece id on a deliberate retry after the relay answered, but not after a network failure', async () => {
+    const idsOf = (fetchImpl: ReturnType<typeof vi.fn>): string[] =>
+      fetchImpl.mock.calls.map((call) => {
+        const init = (call as unknown as [string, RequestInit])[1];
+        return (JSON.parse(init.body as string) as { pieceId: string }).pieceId;
+      });
+
+    const refused = { ok: false, status: 500, statusText: 'refused', text: async () => JSON.stringify({ error: { code: 'internal' } }) };
+    const answered = vi
+      .fn()
+      .mockResolvedValueOnce(refused)
+      .mockResolvedValueOnce({ ok: true, status: 200, statusText: 'OK', text: async () => JSON.stringify({ text: 'again', secondsLeftToday: 30 }) });
+    const host = makeRecorderHost();
+    const timers = makeTimers();
+    const client = createDictationClient({
+      baseUrl: 'https://relay.example',
+      getIdToken: () => 't',
+      language: 'en',
+      fetchImpl: answered as unknown as typeof fetch,
+    });
+    const deps: UseDictationDeps = { createRecorder: host.createRecorder, client, secondsLeftToday: 60, timers: timers.timers };
+    const first = renderHook(() => useDictation(deps));
+    await act(async () => {
+      await first.result.current.start();
+    });
+    await act(async () => {
+      host.emit(piece(1));
+      await flush();
+    });
+    await act(async () => {
+      await first.result.current.stop();
+      await first.result.current.retryFailed();
+      await flush();
+    });
+    expect(first.result.current.text).toBe('again');
+    const answeredIds = idsOf(answered);
+    expect(answeredIds).toHaveLength(2);
+    expect(answeredIds[1]).not.toBe(answeredIds[0]);
+    first.unmount();
+
+    const offlineFetch = vi.fn().mockRejectedValue(new Error('down'));
+    const offlineHost = makeRecorderHost();
+    const offlineClient = createDictationClient({
+      baseUrl: 'https://relay.example',
+      getIdToken: () => 't',
+      language: 'en',
+      fetchImpl: offlineFetch as unknown as typeof fetch,
+    });
+    const offlineDeps: UseDictationDeps = {
+      createRecorder: offlineHost.createRecorder,
+      client: offlineClient,
+      secondsLeftToday: 60,
+      timers: timers.timers,
+    };
+    const second = renderHook(() => useDictation(offlineDeps));
+    await act(async () => {
+      await second.result.current.start();
+    });
+    await act(async () => {
+      offlineHost.emit(piece(1));
+      await flush();
+    });
+    await act(async () => {
+      await second.result.current.stop();
+      await second.result.current.retryFailed();
+      await flush();
+    });
+    expect(second.result.current.error).toBe('offline');
+    const offlineIds = idsOf(offlineFetch);
+    expect(offlineIds.length).toBe(4);
+    expect(new Set(offlineIds).size).toBe(1);
+    second.unmount();
+  });
+
+  it('lets a reply finish after unmount and hands its text on', async () => {
+    let answer: ((value: DictationPieceResult) => void) | null = null;
+    const onText = vi.fn();
+    const host = makeRecorderHost();
+    const timers = makeTimers();
+    const deps: UseDictationDeps = {
+      createRecorder: host.createRecorder,
+      client: {
+        send: vi.fn(
+          () =>
+            new Promise<DictationPieceResult>((resolve) => {
+              answer = resolve;
+            }),
+        ),
+        sendAll: vi.fn(async () => []),
+      },
+      secondsLeftToday: 60,
+      timers: timers.timers,
+      onText,
+    };
+    const { result, unmount } = renderHook(() => useDictation(deps));
+    await act(async () => {
+      await result.current.start();
+    });
+    const held = piece(1);
+    await act(async () => {
+      host.emit(held);
+      await flush();
+    });
+    unmount();
+    await act(async () => {
+      answer?.(ok('late', 50));
+      await flush();
+    });
+    expect(onText).toHaveBeenCalledWith('late');
+    expect(Array.from(held.bytes)).toEqual([0, 0, 0, 0]);
   });
 
   it('counts seconds left, and stops and pauses when the allowance reaches zero', async () => {

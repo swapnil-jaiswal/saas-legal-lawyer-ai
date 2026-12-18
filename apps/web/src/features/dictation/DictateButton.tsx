@@ -29,8 +29,39 @@ import './dictation.css'
 export const DICTATION_NOTICE_KEY = 'arzi.dictation.notice'
 export const DICTATION_LANGUAGE_KEY = 'arzi.dictation.language'
 
-/** The visible marker a failed piece leaves in the preview, where its words belong. */
-export const FAILED_PART_MARKER = '[not transcribed]'
+/** The words of a failed piece's marker; the id keeps it tied to its own part. */
+export const FAILED_PART_MARKER = '[not transcribed]';
+
+const partMarker = (id: number, label: string): string => `[${label} #${id}]`;
+
+const markerRange = (text: string, id: number): { start: number; end: number } => {
+  const match = new RegExp(`\\[[^\\[\\]]*#${id}\\]`).exec(text);
+  if (match === null) return { start: -1, end: -1 };
+  return { start: match.index, end: match.index + match[0].length };
+};
+
+/** Widens a span over one neighbouring space on the same line, never over a line break. */
+const spanWithSpace = (text: string, start: number, end: number): { start: number; end: number } => {
+  if (text[end] === ' ') return { start, end: end + 1 };
+  if (start > 0 && text[start - 1] === ' ') return { start: start - 1, end };
+  return { start, end };
+};
+
+/** The text to insert: markers of failed parts never go into the document and no other spacing is touched. */
+const textToInsert = (text: string): string => {
+  let result = text;
+  const pattern = /\[[^[\]]*#\d+\]/;
+  for (;;) {
+    const match = pattern.exec(result);
+    if (match === null) break;
+    const span = spanWithSpace(result, match.index, match.index + match[0].length);
+    result = result.slice(0, span.start) + result.slice(span.end);
+  }
+  return result;
+};
+
+/** True while real or typed preview text exists; a failed part's marker alone is not text. */
+const hasPreviewText = (text: string): boolean => text.replace(/\[[^[\]]*#\d+\]/g, '').trim() !== '';
 
 export interface DictateButtonProps {
   /** /v1/me's dictation block. enabled false hides the button. */
@@ -97,30 +128,6 @@ const formatClock = (totalSeconds: number): string => {
 const startErrorOf = (error: unknown): RecorderStartFailure | null =>
   error instanceof RecorderStartError ? error.code : null
 
-/** The text to insert: markers of failed parts never go into the document. */
-const textToInsert = (text: string): string => {
-  if (!text.includes(FAILED_PART_MARKER)) return text
-  return text.split(FAILED_PART_MARKER).join(' ').replace(/\s+/g, ' ').trim()
-}
-
-/** True while real or typed preview text exists; a failed part's marker alone is not text. */
-const hasPreviewText = (text: string): boolean => text.split(FAILED_PART_MARKER).join('').trim() !== ''
-
-const markerRanges = (text: string, count: number): { start: number; end: number }[] => {
-  const ranges: { start: number; end: number }[] = []
-  let from = 0
-  for (let index = 0; index < count; index += 1) {
-    const at = text.indexOf(FAILED_PART_MARKER, from)
-    if (at < 0) {
-      ranges.push({ start: -1, end: -1 })
-      continue
-    }
-    ranges.push({ start: at, end: at + FAILED_PART_MARKER.length })
-    from = at + FAILED_PART_MARKER.length
-  }
-  return ranges
-}
-
 const appendChunk = (base: string, chunk: string): string => {
   const trimmed = chunk.trim()
   if (trimmed === '') return base
@@ -137,46 +144,44 @@ const reconcileParts = (
   current: string,
   prevParts: readonly DictationPart[],
   nextParts: readonly DictationPart[],
+  markerLabel: string,
 ): string => {
-  const prevById = new Map(prevParts.map((part) => [part.id, part]))
-  const nextById = new Map(nextParts.map((part) => [part.id, part]))
-  const prevFailed = prevParts.filter((part) => part.state === 'failed')
-  const ranges = markerRanges(current, prevFailed.length)
-  const handled = new Set<number>()
-  const changes: { start: number; end: number; replacement: string }[] = []
+  const prevById = new Map(prevParts.map((part) => [part.id, part]));
+  const nextById = new Map(nextParts.map((part) => [part.id, part]));
+  const prevFailed = prevParts.filter((part) => part.state === 'failed');
+  const handled = new Set<number>();
+  const changes: { start: number; end: number; replacement: string }[] = [];
 
-  prevFailed.forEach((part, index) => {
-    const range = ranges[index]
-    if (range === undefined || range.start < 0) return
-    const next = nextById.get(part.id)
+  for (const part of prevFailed) {
+    const range = markerRange(current, part.id);
+    if (range.start < 0) continue;
+    const next = nextById.get(part.id);
     if (next === undefined) {
-      changes.push({ start: range.start, end: range.end, replacement: '' })
-      handled.add(part.id)
+      const span = spanWithSpace(current, range.start, range.end);
+      changes.push({ start: span.start, end: span.end, replacement: '' });
+      handled.add(part.id);
     } else if (next.state === 'done') {
-      changes.push({ start: range.start, end: range.end, replacement: next.text.trim() })
-      handled.add(part.id)
+      changes.push({ start: range.start, end: range.end, replacement: next.text.trim() });
+      handled.add(part.id);
     }
-  })
-
-  let result = current
-  let removed = false
-  for (const change of changes.sort((a, b) => b.start - a.start)) {
-    if (change.replacement === '') removed = true
-    result = result.slice(0, change.start) + change.replacement + result.slice(change.end)
   }
-  if (removed) result = result.replace(/[ \t]{2,}/g, ' ').replace(/^ +| +$/g, '')
+
+  let result = current;
+  for (const change of changes.sort((a, b) => b.start - a.start)) {
+    result = result.slice(0, change.start) + change.replacement + result.slice(change.end);
+  }
 
   for (const part of nextParts) {
-    if (handled.has(part.id)) continue
-    const before = prevById.get(part.id)
+    if (handled.has(part.id)) continue;
+    const before = prevById.get(part.id);
     if (part.state === 'done' && part.text.trim() !== '' && before?.state !== 'done') {
-      result = appendChunk(result, part.text)
+      result = appendChunk(result, part.text);
     } else if (part.state === 'failed' && before?.state !== 'failed') {
-      result = appendChunk(result, FAILED_PART_MARKER)
+      result = appendChunk(result, partMarker(part.id, markerLabel));
     }
   }
-  return result
-}
+  return result;
+};
 
 export const DictateButton: FC<DictateButtonProps> = ({
   status,
@@ -227,6 +232,24 @@ export const DictateButton: FC<DictateButtonProps> = ({
   const pendingSeenRef = useRef(false)
   const onNoticeAcceptedRef = useRef(onNoticeAccepted)
   onNoticeAcceptedRef.current = onNoticeAccepted
+  const mountedRef = useRef(true)
+  const lastEditedRef = useRef('')
+  const markerLabelRef = useRef('')
+  markerLabelRef.current = t('dictation.failed.marker')
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+
+  const deliverLateText = useCallback((joined: string): void => {
+    if (mountedRef.current) return
+    const hasText = joined.trim() !== ''
+    pendingSeenRef.current = hasText
+    pendingCbRef.current?.(hasText)
+  }, [])
 
   const client = useMemo(
     () => createDictationClient({ baseUrl: relayBaseUrl, getIdToken, language: selected, fetchImpl }),
@@ -274,10 +297,14 @@ export const DictateButton: FC<DictateButtonProps> = ({
     secondsLeftToday: secondsLeft ?? status.secondsLeftToday,
     timers,
     ...(onSecondsLeft === undefined ? {} : { onSecondsLeft }),
+    onText: deliverLateText,
   })
 
   const recording = dict.state === 'recording'
   const asking = dict.state === 'asking'
+  const failedParts = dict.parts.filter((part) => part.state === 'failed')
+  const failedIds = failedParts.map((part) => part.id)
+  const nonRetryableIds = failedParts.filter((part) => part.error === 'piece_charged').map((part) => part.id)
   // Recording, asking for the microphone and finishing all wait: no insert, discard or language change then.
   const busy = asking || recording || dict.state === 'finishing'
 
@@ -293,7 +320,7 @@ export const DictateButton: FC<DictateButtonProps> = ({
         part.text.trim() !== '' &&
         !previous.some((before) => before.id === part.id && before.state === 'done'),
     )
-    setEdited((current) => reconcileParts(current, previous, next))
+    setEdited((current) => reconcileParts(current, previous, next, markerLabelRef.current))
     if (arrived) setLive('text_ready')
   }, [dict.parts])
 
@@ -331,10 +358,11 @@ export const DictateButton: FC<DictateButtonProps> = ({
 
   const pendingText = hasPreviewText(edited)
   useEffect(() => {
-    if (pendingSeenRef.current === pendingText) return
+    if (lastEditedRef.current === edited) return
+    lastEditedRef.current = edited
     pendingSeenRef.current = pendingText
     pendingCbRef.current?.(pendingText)
-  }, [pendingText])
+  }, [edited, pendingText])
 
   // A new stop signal stops recording at once and keeps the preview.
   const stopDict = dict.stop
@@ -385,6 +413,12 @@ export const DictateButton: FC<DictateButtonProps> = ({
   }
 
   const beginRecording = (): void => {
+    if (dict.secondsLeft <= 0) {
+      // Refused before taking the microphone slot; the slot is handed back to whoever holds it.
+      recordingCbRef.current?.(false)
+      startDict()
+      return
+    }
     if (canStartRef.current !== undefined && !canStartRef.current()) return
     startDict()
   }
@@ -403,6 +437,17 @@ export const DictateButton: FC<DictateButtonProps> = ({
   }
 
   const continueAfterNotice = (): void => {
+    if (dict.secondsLeft <= 0) {
+      if (noticeAccepted === undefined) {
+        writeLocal(DICTATION_NOTICE_KEY, 'seen')
+        setLocalAcknowledged(true)
+      }
+      onNoticeAcceptedRef.current?.()
+      setShowNotice(false)
+      recordingCbRef.current?.(false)
+      startDict()
+      return
+    }
     if (canStartRef.current !== undefined && !canStartRef.current()) return
     if (noticeAccepted === undefined) {
       writeLocal(DICTATION_NOTICE_KEY, 'seen')
@@ -446,7 +491,8 @@ export const DictateButton: FC<DictateButtonProps> = ({
           onChange={setEdited}
           onInsert={insert}
           onDiscard={discard}
-          failedIds={dict.parts.filter((part) => part.state === 'failed').map((part) => part.id)}
+          failedIds={failedIds}
+          nonRetryableIds={nonRetryableIds}
           onRetry={(id) => {
             void dict.retryFailed(id)
           }}
@@ -498,6 +544,7 @@ export const DictateButton: FC<DictateButtonProps> = ({
           type="button"
           className="dictate__button"
           aria-label={recording || asking ? stopName : dictateName}
+          aria-pressed={recording || asking}
           onClick={handleToggle}
           disabled={dict.state === 'finishing'}
         >
@@ -581,7 +628,8 @@ export const DictateButton: FC<DictateButtonProps> = ({
           onChange={setEdited}
           onInsert={insert}
           onDiscard={discard}
-          failedIds={dict.parts.filter((part) => part.state === 'failed').map((part) => part.id)}
+          failedIds={failedIds}
+          nonRetryableIds={nonRetryableIds}
           onRetry={(id) => {
             void dict.retryFailed(id)
           }}
