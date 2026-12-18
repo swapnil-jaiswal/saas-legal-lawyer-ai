@@ -47,6 +47,10 @@
   color: #55524d;
 }
 
+.dictate__minutes {
+  font-size: 0.875rem;
+}
+
 .dictate__error {
   margin: 0;
   max-width: 100%;

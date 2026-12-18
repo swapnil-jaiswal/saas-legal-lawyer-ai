@@ -372,9 +372,9 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const [dictation, setDictation] = useState<DictationStatus | undefined>(undefined);
   const [reloadToken, setReloadToken] = useState(0);
 
-  // The dictation hook keeps the relay's seconds left to itself; each /v1/dictate answer carries it. The meter reads
-  // it from that answer as the workspace's fetch returns, so it moves after every dictated piece and never asks /v1/me
-  // again or makes a request of its own for each second.
+  // The dictation hook keeps the relay's seconds left to itself; each /v1/dictate answer carries it. The dictation
+  // line beside the Dictate button reads it from that answer as the workspace's fetch returns, so it moves after every
+  // dictated piece and never asks /v1/me again or makes a request of its own for each second.
   const workspaceFetch = p.workspace?.fetchImpl;
   const fetchForWorkspace = useCallback(
     async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
@@ -705,7 +705,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   }, []);
 
   // The dictation seconds belong to the UTC day: when the day changes while the page stays open, /v1/me is read
-  // again so the meter starts the new day without a reload. The timer is set again for the next day.
+  // again so the minutes line starts the new day without a reload. The timer is set again for the next day.
   useEffect(() => {
     if (sessionSub === null) return undefined;
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -1455,7 +1455,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       {/* The meter and the Drive box belong to the views the navigation opens: the open draft is not one of them, so
           they are not on its page. Neither holds anything the advocate typed. */}
       {draftShown ? null : (
-        <UsageMeter usage={usage} loading={usageLoading} {...(dictation === undefined ? {} : { dictation })} />
+        <UsageMeter usage={usage} loading={usageLoading} />
       )}
       {draftShown || account === null ? null : (
         <SyncStatus
