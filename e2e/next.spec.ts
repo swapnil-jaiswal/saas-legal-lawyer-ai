@@ -527,8 +527,10 @@ test('a reload in the middle of typing a new document type keeps the text', asyn
   await page.getByLabel('Bare facts').fill(typed);
   await expectStored(page, 'The notice is dated 3 March 2026.');
 
-  // The page goes away while the draft is open; the store is what the next load reads.
-  await page.reload();
+  // The page goes away while the draft is open; the store is what the next load reads. The next load opens the app's
+  // own address: an address naming the draft would open it straight away (design stage 3), and this test reopens it
+  // from the list.
+  await page.goto('/');
   await signIn(page);
   await showDrafts(page);
   await page.getByRole('button', { name: title }).click();
