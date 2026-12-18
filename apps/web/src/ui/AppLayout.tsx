@@ -31,8 +31,15 @@ export function AppLayout({ email, nav, current, onNavigate, onSignOut, banner, 
       const target = event.target;
       if (bar === null || !(target instanceof HTMLElement) || bar.contains(target)) return;
       if (getComputedStyle(bar).position !== 'sticky' || getComputedStyle(bar).bottom === 'auto') return;
-      // Only a field or button the reader works with: a touched list or text that is merely focusable must not jump.
-      if (!target.matches(':focus-visible')) return;
+      // A field always; anything else only when the keyboard brought the focus, so a tapped list or text does not jump.
+      // A browser that does not know :focus-visible treats every focus as from the keyboard.
+      let keyboard = true;
+      try {
+        keyboard = target.matches(':focus-visible');
+      } catch {
+        // Older browser: keep the old behaviour.
+      }
+      if (!keyboard && !target.matches('input, select, textarea, [contenteditable="true"]')) return;
       const box = target.getBoundingClientRect();
       const barTop = bar.getBoundingClientRect().top;
       if (box.height > barTop - 16) return;

@@ -13,13 +13,25 @@
 #root {
   padding-left: env(safe-area-inset-left, 0px);
   padding-right: env(safe-area-inset-right, 0px);
+  /* Every screen, the sign-in one too, stays clear of the top edge. */
+  padding-top: env(safe-area-inset-top, 0px);
 }
+
 
 .app-layout {
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
-  min-height: 100dvh;
+  box-sizing: border-box;
+  /* The top inset is already above it, so a short page does not scroll by it. */
+  min-height: calc(100vh - env(safe-area-inset-top, 0px));
+  min-height: calc(100dvh - env(safe-area-inset-top, 0px));
+}
+
+/* Where the bar does not stick to the foot it holds no room for the home line, so the page keeps it. */
+@media (min-width: 640px), (max-width: 299.98px), (max-height: 479.98px) {
+  .app-layout {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
 }
 
 /* The header, navigation, banner and page body share one centred column. */
@@ -341,9 +353,9 @@
 
   .app-layout .app-layout__nav {
     position: sticky;
-    top: 0;
+    top: env(safe-area-inset-top, 0px);
     /* In a short window the rail scrolls on its own, so its last view can always be reached. */
-    max-height: 100dvh;
+    max-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
     overflow-y: auto;
     flex-wrap: nowrap;
     box-sizing: border-box;

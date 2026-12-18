@@ -57,6 +57,18 @@ describe('QuestionsPanel', () => {
     expect(screen.getByText('Answered questions')).toBeInTheDocument();
   });
 
+  it('says how much of the document the check reads', () => {
+    setup({ contradictionCoverage: 'partial' } as Partial<QuestionsPanelProps>);
+    expect(screen.getByText(/reads only some sections of this draft/)).toBeInTheDocument();
+    expect(screen.queryByText('No contradictions found in the drafted paragraphs')).not.toBeInTheDocument();
+  });
+
+  it('says the check reads nothing of a document it does not cover', () => {
+    setup({ contradictionCoverage: 'none' } as Partial<QuestionsPanelProps>);
+    expect(screen.getByText(/reads none of the sections/)).toBeInTheDocument();
+    expect(screen.queryByText('No contradictions found in the drafted paragraphs')).not.toBeInTheDocument();
+  });
+
   it('lists contradictions apart from questions', () => {
     setup({ contradictions: [{ id: 'k1', kind: 'annexure_unknown', sectionIds: ['facts'], paragraphIds: ['p1'], message: 'Annexure not in the list' }] });
     expect(within(screen.getByRole('list', { name: 'Contradictions' })).getByText('Annexure not in the list')).toBeInTheDocument();
