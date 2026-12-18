@@ -46,3 +46,21 @@ These rules apply to every person and every agent that changes this repository. 
     - In product code, a loop that steps through text moves forward by a whole character on every turn (a whole code point, not one half of it). Test it with an emoji.
     - An effect or hook does not depend on the identity of a helper function or object that a caller may create anew on every render.
     - Start no more than two test workers for each task. Put these rules in the brief of every sub-agent that writes or runs tests.
+
+## Planning, reviews and merges
+
+These rules come from timing one night of parallel work. Most of the time went into repeated review and repair rounds on one very large change, not into coding.
+
+1. Review the design of a feature before any code is written. Reviewers check the plan, the shared contracts and where things go on the screen.
+2. Keep each pull request small, about 20 files, and review pieces as they land instead of one large change at the end.
+3. Every first review round uses this checklist, so most findings come out at once:
+   - where typed text, dictated speech or a draft can be lost;
+   - switching accounts and signing out;
+   - leaving the page, closing a draft, opening another draft and unmounting a component;
+   - refunds and double charges;
+   - the laptop layout first, then the phone layout;
+   - the feature switched off in config, and every way the config can be missing or wrong.
+4. A piece that changes behaviour also updates the existing tests that cover that behaviour, in the same piece. It never weakens a check.
+5. Before merge, the lead runs the whole local suite once. Before that, each piece runs only its nearest tests and CI's split jobs run the rest.
+6. Reviews by ChatGPT Sol are batched by its five-hour usage window. DeepSeek and Claude Opus reviews are the gate for a merge. A Sol review that comes later is listed in `docs/UNREVIEWED_LOG.md` as pending, and its findings go into a follow-up pull request.
+7. Pieces are sized at about 12 minutes of agent time. Do not make them longer to save time: most finish in 5 to 10 minutes, and longer pieces mean fewer running at once and bigger joins.
