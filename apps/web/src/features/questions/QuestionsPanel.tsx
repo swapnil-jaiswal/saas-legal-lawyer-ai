@@ -1,3 +1,4 @@
+import type { ContradictionCoverage } from '../sections/SectionsScreen';
 import { useId, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { Contradiction, Question } from '@arzi/core/matter';
@@ -160,7 +161,7 @@ export const QuestionsPanel = ({ questions, contradictions, limit, onAnswer, onD
   /** The section and paragraph a contradiction stands in, in words; absent shows the finding alone. */
   placeOf?(contradiction: Contradiction): string;
   /** How much of the document on screen the check reads. */
-  contradictionCoverage?: 'full' | 'partial' | 'none';
+  contradictionCoverage?: ContradictionCoverage;
 }) => {
   const t = useT();
   const [showAnswered, setShowAnswered] = useState(false);

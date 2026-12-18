@@ -1376,18 +1376,15 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
   const notice = autosave.notice ?? (drafting.fault === null ? drafting.error : null) ?? authorities.checksError;
   const viewerEntry = authorities.viewer.authorityId === null ? null
     : authorities.entries.find((entry) => entry.authority.id === authorities.viewer.authorityId) ?? null;
-  // The check reads a fixed set of sections. A document with a section outside it is checked only in part, and the
-  // screen says so beside any count, so "No contradictions found" is never said of sections nobody read.
-  const documentSections = useMemo(() => sectionsOf(document), [document]);
+  // The check reads a fixed set of sections; a draft with sections outside it is checked only in part.
+  // The check and its count cover the whole draft, every document it prints, so a file with no finding never hides
+  // the findings of the other one.
   const contradictionCoverage = useMemo((): ContradictionCoverage => {
-    const read = documentSections.filter((sectionId) => CONTRADICTION_SECTIONS.includes(sectionId)).length;
-    return read === 0 ? 'none' : read === documentSections.length ? 'full' : 'partial';
-  }, [documentSections]);
+    const all = [...new Set(documentChoices.flatMap((choice) => sectionsOf(choice.id)))];
+    const read = all.filter((sectionId) => CONTRADICTION_SECTIONS.includes(sectionId)).length;
+    return read === 0 ? 'none' : read === all.length ? 'full' : 'partial';
+  }, [documentChoices]);
   const matterContradictions = useMemo(() => findContradictions(matter, template, newId), [matter, template, newId]);
-  // The count beside the button speaks of the document on screen; the Questions tab keeps the whole matter's list.
-  const documentContradictions = useMemo(
-    () => matterContradictions.filter((found) => found.sectionIds.some((sectionId) => documentSections.includes(sectionId))),
-    [matterContradictions, documentSections]);
   // Where a contradiction stands: the section and the number its paragraph carries in its own document.
   const placeOfContradiction = (contradiction: Contradiction): string =>
     contradiction.sectionIds.map((sectionId) => {
@@ -1744,7 +1741,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab, onUnreadable }: { props:
             onSelectRevision={onSelectRevision}
             onApprove={onApproveSection}
             onAnalyzeContradictions={onAnalyzeContradictions}
-            contradictionsFound={contradictionsAsked ? documentContradictions.length : null}
+            contradictionsFound={contradictionsAsked ? matterContradictions.length : null}
             contradictionCoverage={contradictionCoverage}
             onOpenQuestions={() => setTab('questions')}
             onSetBasis={onSetBasis}
