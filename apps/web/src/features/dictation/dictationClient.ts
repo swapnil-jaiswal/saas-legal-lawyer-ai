@@ -11,6 +11,7 @@ export type DictationErrorKind =
   | 'signed_out'
   | 'not_allowed'
   | 'too_long'
+  | 'piece_charged'
   | 'failed'
   | 'offline';
 
@@ -92,11 +93,14 @@ const isAnswer = (value: unknown): value is DictationAnswer => {
   );
 };
 
-/** The seconds left the relay states on a refusal, if any. */
+/** The seconds left the relay states on a refusal, if any: secondsLeftToday first, the older field after. */
 const refusalSeconds = (body: unknown): number | undefined => {
   if (!isRecord(body)) return undefined;
-  const value = body['secondsLeft'];
-  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+  for (const key of ['secondsLeftToday', 'secondsLeft']) {
+    const value = body[key];
+    if (typeof value === 'number' && Number.isFinite(value)) return value;
+  }
+  return undefined;
 };
 
 /**
@@ -108,6 +112,7 @@ const kindForFailure = (status: number, body: unknown): DictationErrorKind => {
   const code = error !== null && typeof error['code'] === 'string' ? error['code'] : '';
   if (code === 'dictation_paused' || code === 'daily_limit') return 'paused';
   if (code === 'dictation_too_long') return 'too_long';
+  if (code === 'dictation_piece_charged') return 'piece_charged';
   if (code === 'not_configured') return 'not_configured';
   if (code === 'unauthenticated' || status === 401) return 'signed_out';
   if (code === 'not_allowed' || status === 403) return 'not_allowed';
@@ -131,6 +136,13 @@ export const pieceIdOf = (piece: AudioPiece): string => {
     id = randomPieceId();
     pieceIds.set(piece, id);
   }
+  return id;
+};
+
+/** A fresh id for a deliberate new attempt after the relay answered; an automatic network retry keeps the old one. */
+export const renewPieceId = (piece: AudioPiece): string => {
+  const id = randomPieceId();
+  pieceIds.set(piece, id);
   return id;
 };
 
