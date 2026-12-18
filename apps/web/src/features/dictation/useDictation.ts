@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DictationErrorKind, DictationClient, DictationPieceResult } from './dictationClient';
 import type { AudioPiece, DictationRecorder, RecorderOptions, RecorderStopReason } from './recorder';
+import { renewPieceId } from './dictationClient';
 
 export type DictationState = 'idle' | 'asking' | 'recording' | 'finishing' | 'paused' | 'error';
 
@@ -20,6 +21,8 @@ export interface UseDictationDeps {
   timers: DictationHookTimers;
   /** Called with every authoritative balance the relay states (success or refusal). */
   onSecondsLeft?(seconds: number): void;
+  /** Called with the text after the button has unmounted, as late replies finish and are kept. */
+  onText?(text: string): void;
 }
 
 /** One part of the dictation in order: a done part's text, a failed part's place, or one still on its way. */
@@ -27,6 +30,7 @@ export interface DictationPart {
   id: number;
   state: 'sending' | 'done' | 'failed';
   text: string;
+  error?: DictationErrorKind;
 }
 
 export interface DictationApi {
@@ -97,6 +101,8 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
   timersRef.current = deps.timers;
   const onSecondsRef = useRef(deps.onSecondsLeft);
   onSecondsRef.current = deps.onSecondsLeft;
+  const onTextRef = useRef(deps.onText);
+  onTextRef.current = deps.onText;
 
   const setPhaseSafe = useCallback((next: DictationState): void => {
     phaseRef.current = next;
@@ -126,12 +132,20 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
         lastError = errorKindOfSegment(segment);
       }
     }
-    if (!aliveRef.current) return;
+    if (!aliveRef.current) {
+      onTextRef.current?.(nextText);
+      return;
+    }
     setText(nextText);
     setParts(
       segments
         .filter((segment) => !segment.removed)
-        .map((segment) => ({ id: segment.id, state: segment.state, text: segment.state === 'done' ? segment.text : '' })),
+        .map((segment) => ({
+          id: segment.id,
+          state: segment.state,
+          text: segment.state === 'done' ? segment.text : '',
+          ...(segment.state === 'failed' && segment.error !== undefined ? { error: segment.error } : {}),
+        })),
     );
     setFailedCount(failed);
     if (failed === 0) setError(null);
@@ -155,13 +169,21 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
     setPhaseSafe(hasFailed ? 'error' : 'idle');
   }, [setPhaseSafe]);
 
-  /** Stops the microphone and drops everything still waiting to be sent. */
+  /**
+   * Stops the microphone and drops everything still waiting to be sent. On signed_out or not_allowed the waiting
+   * parts are kept as failed with their sound, so they can be tried again or left out after the advocate acts.
+   */
   const stopQueuedSends = useCallback(
-    (keep: Segment): void => {
+    (keep: Segment, keepAsFailed?: DictationErrorKind): void => {
       generationRef.current += 1;
       clearTimer();
       for (const pending of segmentsRef.current) {
         if (pending !== keep && pending.state === 'sending' && !pending.removed) {
+          if (keepAsFailed !== undefined) {
+            pending.state = 'failed';
+            pending.error = keepAsFailed;
+            continue;
+          }
           pending.removed = true;
           if (pending.piece !== null) pending.piece.bytes.fill(0);
           pending.piece = null;
@@ -211,8 +233,11 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
         return;
       }
       if (stopsTheQueue(result.error)) {
-        // Stop the queue and let the microphone go: no queued piece can succeed now.
-        stopQueuedSends(segment);
+        // Stop the queue and let the microphone go: no queued piece can succeed now. A sign-in or permission
+        // problem keeps the waiting parts (with their sound) as failed so they can be tried again later.
+        const keepFailed =
+          result.error === 'signed_out' || result.error === 'not_allowed' ? result.error : undefined;
+        stopQueuedSends(segment, keepFailed);
         if (result.error === 'paused') {
           forcedPausedRef.current = true;
           setPhaseSafe('paused');
@@ -365,12 +390,20 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
     async (id?: number): Promise<void> => {
       if (phaseRef.current === 'recording' || phaseRef.current === 'asking' || phaseRef.current === 'finishing') return;
       const failed = segmentsRef.current.filter(
-        (segment) => !segment.removed && segment.state === 'failed' && (id === undefined || segment.id === id),
+        (segment) =>
+          !segment.removed &&
+          segment.state === 'failed' &&
+          segment.error !== 'piece_charged' &&
+          (id === undefined || segment.id === id),
       );
       if (failed.length === 0) return;
       const generation = generationRef.current;
       setPhaseSafe('finishing');
       for (const segment of failed) {
+        const previousError = segment.error;
+        // A deliberate Try again after the relay answered is a new piece, charged on its own; a network failure
+        // keeps the same id so the relay can answer a repeat without charging twice.
+        if (previousError !== 'offline' && segment.piece !== null) renewPieceId(segment.piece);
         segment.state = 'sending';
         segment.error = undefined;
         chainRef.current = chainRef.current
@@ -468,17 +501,19 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
     aliveRef.current = true;
     return () => {
       aliveRef.current = false;
-      generationRef.current += 1;
       if (intervalRef.current !== null) timersRef.current.clearInterval(intervalRef.current);
       intervalRef.current = null;
       const recorder = recorderRef.current;
       recorderRef.current = null;
       if (recorder !== null) void recorder.stop().catch(() => undefined);
+      // Replies still on their way are allowed to finish and reach onText; sound of parts nobody can retry
+      // any more is let go.
       for (const segment of segmentsRef.current) {
-        if (segment.piece !== null) segment.piece.bytes.fill(0);
-        segment.piece = null;
+        if (segment.state !== 'sending' && segment.piece !== null) {
+          segment.piece.bytes.fill(0);
+          segment.piece = null;
+        }
       }
-      segmentsRef.current = [];
     };
   }, []);
 
