@@ -1,6 +1,6 @@
 // The dictation preview: the text as it arrives, editable, with a plain reminder to check numbers, dates, sections
-// and names. Nothing is ever inserted by itself: Insert sends the edited text out through onInsert. A failed part
-// keeps the rest of the text and offers Try again or Leave it out.
+// and names. Nothing is ever inserted by itself: Insert sends the edited text out through onInsert. Each failed
+// part has its own notice, Try again and Leave it out.
 import { useId } from 'react'
 import type { FC } from 'react'
 import { useT } from '../../i18n/language'
@@ -12,12 +12,15 @@ export interface DictationPreviewProps {
   onChange(text: string): void
   onInsert(): void
   onDiscard(): void
-  failedCount: number
-  onRetry(): void
-  onDrop(): void
+  /** Ids of the failed parts, one notice each, in order. */
+  failedIds: readonly number[]
+  onRetry(id: number): void
+  onDrop(id: number): void
+  /** Names the box this preview fills, so a screen reader can tell repeated previews apart. */
+  label?: string
   /** True while recording is being finished or a part is being sent: the actions wait. */
   busy?: boolean
-  /** True while the failed part's buttons must wait: a part is retried or left out only after recording stops. */
+  /** True while a failed part's buttons must wait: a part is retried or left out only after recording stops. */
   failedBusy?: boolean
 }
 
@@ -26,9 +29,10 @@ export const DictationPreview: FC<DictationPreviewProps> = ({
   onChange,
   onInsert,
   onDiscard,
-  failedCount,
+  failedIds,
   onRetry,
   onDrop,
+  label,
   busy = false,
   failedBusy,
 }) => {
@@ -37,29 +41,30 @@ export const DictationPreview: FC<DictationPreviewProps> = ({
   const headingId = `${id}-heading`
   const textId = `${id}-text`
   const checkId = `${id}-check`
+  const heading = label === undefined ? t('dictation.preview.heading') : t('dictation.preview.heading_labeled', { label })
 
   return (
     <section className="dictate-preview" aria-labelledby={headingId}>
       <h3 id={headingId} className="dictate-preview__heading">
-        {t('dictation.preview.heading')}
+        {heading}
       </h3>
       <p id={checkId} className="dictate-preview__check">
         {t('dictation.preview.check')}
       </p>
 
-      {failedCount > 0 ? (
-        <div className="dictate-preview__failed">
+      {failedIds.map((partId) => (
+        <div key={partId} className="dictate-preview__failed" data-part={partId}>
           <p>{t('dictation.failed.part')}</p>
           <div className="dictate-preview__failed-actions">
-            <button type="button" onClick={onRetry} disabled={failedBusy ?? busy}>
+            <button type="button" onClick={() => onRetry(partId)} disabled={failedBusy ?? busy}>
               {t('dictation.failed.retry')}
             </button>
-            <button type="button" onClick={onDrop} disabled={failedBusy ?? busy}>
+            <button type="button" onClick={() => onDrop(partId)} disabled={failedBusy ?? busy}>
               {t('dictation.failed.leave')}
             </button>
           </div>
         </div>
-      ) : null}
+      ))}
 
       <label className="dictate-preview__label" htmlFor={textId}>
         {t('dictation.preview.label')}

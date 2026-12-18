@@ -71,4 +71,18 @@ export const dictationWords: UiCatalogue = {
   'dictation.failed.part': { en: 'One part could not be transcribed', hi: 'एक हिस्सा पाठ में नहीं बदल सका' },
   'dictation.failed.retry': { en: 'Try again', hi: 'फिर कोशिश करें' },
   'dictation.failed.leave': { en: 'Leave it out', hi: 'इसे छोड़ दें' },
+
+  // Names of the box in the button and the preview, the shared balance and the per-part refusals.
+  'dictation.button.dictate_labeled': { en: 'Dictate: {label}', hi: 'बोलकर लिखें: {label}' },
+  'dictation.button.stop_labeled': { en: 'Stop: {label}', hi: 'रोकें: {label}' },
+  'dictation.preview.heading_labeled': { en: 'Preview for {label}', hi: '{label} का पूर्वावलोकन' },
+  'dictation.live.text_ready': { en: 'Text ready to check', hi: 'जाँचने के लिए पाठ तैयार है' },
+  'dictation.error.too_long': {
+    en: 'That part was longer than the time left today. Try a shorter part.',
+    hi: 'वह हिस्सा आज बचे समय से लंबा था। छोटा हिस्सा बोलकर कोशिश करें।',
+  },
+  'dictation.error.not_allowed': {
+    en: 'Dictation is not allowed for this account.',
+    hi: 'इस खाते के लिए बोलकर लिखने की अनुमति नहीं है।',
+  },
 }
