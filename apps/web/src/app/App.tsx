@@ -58,6 +58,7 @@ import { useAnnexureRuleLibrary } from './useAnnexureWarnings';
 import { browserApprovalStore } from './approval';
 import type { ApprovalStore } from './approval';
 import { MatterWorkspace } from './MatterWorkspace';
+import type { DictationDraftGuard } from '../features/dictation/BoxDictation';
 import { CreditsView } from '../features/authorities/CreditsView';
 import { anyDraftHoldsIkData } from '../features/authorities/ikCreditHold';
 import { useHindiSound } from './useHindiSound';
@@ -118,6 +119,23 @@ const pressedButtonStyle = { ...viewButtonStyle, fontWeight: 700, textDecoration
 
 // The one control that deletes the draft sits at the foot of its page, a step away from the work above it.
 const deleteRowStyle = { marginTop: 16 } as const;
+
+// Opening another draft while Dictate is recording or holds text not yet put in the draft: the same in-page
+// choice the workspace's Close shows, in the same words.
+const dictationLeaveWords: Record<UiLang, { text: string; goBack: string; closeAnyway: string }> = {
+  en: {
+    text: 'Dictated text has not been put in the draft.',
+    goBack: 'Go back',
+    closeAnyway: 'Close anyway',
+  },
+  hi: {
+    text: 'बोलकर लिखा पाठ मसौदे में नहीं डाला गया है।',
+    goBack: 'वापस जाएँ',
+    closeAnyway: 'फिर भी बंद करें',
+  },
+};
+const dictationNoticeStyle = { margin: '0 0 12px', color: 'var(--danger)', overflowWrap: 'anywhere' } as const;
+const dictationBarStyle = { display: 'flex', flexWrap: 'wrap', gap: 8 } as const;
 
 // The definitions a new draft may be started as, in picker order: petition first, as version 1 could only make one.
 const DOC_TYPE_CHOICES: DocTypeChoice[] = ALL_DEFINITIONS.map((definition) => ({
@@ -829,20 +847,42 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   }, []);
 
   const openById = drafts.open;
+  // The open draft's dictation guard, filled by the provider of that draft: asked before another draft replaces it.
+  const dictationGuard = useRef<DictationDraftGuard | null>(null);
+  // The draft the advocate chose while dictation was pending; the choice in the page is asked before opening it.
+  const [pendingOpenId, setPendingOpenId] = useState<string | null>(null);
   // Any list of drafts opens the same way: the draft comes to the front, whatever was in front before it.
   const openDraft = useCallback(
     (id: string): void => {
       // A question asked about one draft is never left open on another.
       setDeleteAsking(false);
+      if (id !== drafts.openId) {
+        const guard = dictationGuard.current;
+        if (guard !== null && guard.hasPending()) {
+          guard.stopRecording();
+          setPendingOpenId(id);
+          return;
+        }
+      }
+      setPendingOpenId(null);
       openById(id);
       bringDraftToFront();
     },
-    [openById, bringDraftToFront],
+    [drafts.openId, openById, bringDraftToFront],
   );
+
+  // "Close anyway" opens the draft the advocate chose, letting the open draft's dictation go.
+  const openPendingDraft = useCallback((): void => {
+    if (pendingOpenId === null) return;
+    setPendingOpenId(null);
+    openById(pendingOpenId);
+    bringDraftToFront();
+  }, [pendingOpenId, openById, bringDraftToFront]);
 
   // Closing a draft puts the drafts view in front: the meter and the list are what the advocate works from next.
   const closeDraft = useCallback((): void => {
     setDeleteAsking(false);
+    setPendingOpenId(null);
     openById(null);
     void reload();
     setView('drafts');
@@ -880,6 +920,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // The lists are read again then: a date, a title or a court written in the draft shows in them without closing it.
   const chooseView = useCallback((id: string): void => {
     setDeleteAsking(false);
+    setPendingOpenId(null);
     setView(NAV.find((item) => item.id === id)?.id ?? 'due');
     setDraftInFront(false);
     setTopSignal((count) => count + 1);
@@ -897,6 +938,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // place of its own there.
   const openCredits = useCallback((): void => {
     setDeleteAsking(false);
+    setPendingOpenId(null);
     setView('credits');
     setDraftInFront(false);
     setTopSignal((count) => count + 1);
@@ -1153,6 +1195,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         relayBaseUrl={workspace.relayBaseUrl}
         getIdToken={workspace.getIdToken}
         accountKey={session.sub}
+        dictationGuardRef={dictationGuard}
         pageLibrary={pageLibrary}
         fetchImpl={fetchForWorkspace}
         now={now}
@@ -1353,6 +1396,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       </section>
     );
 
+  const pendingOpenWords = dictationLeaveWords[uiLang] ?? dictationLeaveWords.en;
+
   return (
     <AppLayout
       email={session.email}
@@ -1365,6 +1410,20 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     >
       {signInAgainBar}
       {stillOpenBar}
+      {/* Opening another draft while the open one still holds dictation asks here, as the draft's Close does. */}
+      {pendingOpenId === null ? null : (
+        <div role="alert" style={dictationNoticeStyle}>
+          <p style={{ margin: '0 0 8px' }}>{pendingOpenWords.text}</p>
+          <div style={dictationBarStyle}>
+            <button type="button" onClick={() => setPendingOpenId(null)}>
+              {pendingOpenWords.goBack}
+            </button>
+            <button type="button" onClick={openPendingDraft}>
+              {pendingOpenWords.closeAnyway}
+            </button>
+          </div>
+        </div>
+      )}
       {/* The meter and the Drive box belong to the views the navigation opens: the open draft is not one of them, so
           they are not on its page. Neither holds anything the advocate typed. */}
       {draftShown ? null : (
