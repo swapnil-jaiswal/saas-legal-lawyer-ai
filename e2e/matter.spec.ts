@@ -188,3 +188,22 @@ test('a surname left in the facts is hidden before anything leaves the browser',
   await expect.poll(() => relay.sent.filter((s) => s.path === '/v1/model').length).toBe(1);
   for (const s of relay.sent) expect(s.body).not.toContain('Tandakar');
 });
+
+test('a blank party row does not open the review, and typing keeps spaces and lines in aliases', async ({ page }) => {
+  await fakeGoogleAndRelay(page, extractAnswer);
+  await page.goto('/');
+  await signIn(page);
+  await openNewDraft(page, 'Invented blank party writ');
+  await page.getByRole('button', { name: 'Add party' }).click();
+  const review = page.getByRole('button', { name: 'Review masked text' });
+  await expect(review).toBeDisabled();
+  await expect(page.getByText(/Add at least one party to the register/i)).toBeVisible();
+  await page.getByLabel('Name', { exact: true }).last().fill(NAME_A);
+  await expect(review).toBeEnabled();
+  const aliases = page.getByLabel('Aliases').last();
+  await aliases.click();
+  await page.keyboard.type('Blue Stone');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Wind Crest');
+  await expect(aliases).toHaveValue('Blue Stone\nWind Crest');
+});
