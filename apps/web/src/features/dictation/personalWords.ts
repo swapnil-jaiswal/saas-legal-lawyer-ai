@@ -9,7 +9,7 @@ import {
 import { safeStorage } from '../../auth/safeStorage';
 import type { GuardedStorage } from '../../auth/safeStorage';
 
-/** The old device-wide localStorage key of the personal words box. Moved once, then removed. */
+/** The old device-wide localStorage key of the personal words box. Never read; deleted when seen. */
 export const DICTATION_WORDS_STORAGE_KEY = 'arzi.dictationWords';
 
 /** Every account's words live under this prefix followed by the account key. */
@@ -84,55 +84,54 @@ export const subscribePersonalWordsAccount = (listener: () => void): (() => void
   };
 };
 
-/** True when any account already has words stored in this browser. */
-const anyAccountWordsStored = (): boolean => {
-  try {
-    const storage = window.localStorage as unknown as { length?: number; key?(index: number): string | null };
-    const count = typeof storage.length === 'number' ? storage.length : 0;
-    for (let index = 0; index < count; index += 1) {
-      const key = typeof storage.key === 'function' ? storage.key(index) : null;
-      if (typeof key === 'string' && key.startsWith(DICTATION_WORDS_KEY_PREFIX)) return true;
-    }
-  } catch {
-    // Storage the browser refuses holds no words this call could see.
-  }
-  return false;
-};
-
 /**
- * The old device-wide words are moved to the first account that signs in, only if no account-keyed words are
- * stored yet. Otherwise, or when this account already has words, the old key is only dropped.
+ * The old device-wide words belong to no account, so they are never given to one: the old key is deleted as
+ * soon as this module loads and again whenever an account is tracked, and its contents are never read.
  */
-const moveLegacyWords = (accountKey: string): void => {
+export const dropLegacyWords = (): void => {
   const store = storageOrNull();
   if (store === null) return;
   try {
-    const legacy = store.getItem(DICTATION_WORDS_STORAGE_KEY);
-    if (typeof legacy !== 'string') return;
-    if (!anyAccountWordsStored()) {
-      const text = limitWordsText(cleanWordsText(legacy));
-      if (text !== '') store.setItem(dictationWordsStorageKey(accountKey), text);
-    }
     store.removeItem(DICTATION_WORDS_STORAGE_KEY);
   } catch {
-    // A refused read leaves the legacy words where they are; a refused write drops nothing else.
+    // A refused delete leaves the old words where they are; they are still never read.
+  }
+};
+
+// Delete the old device-wide words on first load, before any account signs in.
+dropLegacyWords();
+
+/** Deletes every account-keyed words entry except the one for the account signing in now. */
+const clearOtherAccountsWords = (keepAccountKey: string): void => {
+  const store = storageOrNull();
+  if (store === null) return;
+  const keep = dictationWordsStorageKey(keepAccountKey);
+  try {
+    const storage = window.localStorage as unknown as { length?: number; key?(index: number): string | null };
+    const count = typeof storage.length === 'number' ? storage.length : 0;
+    const stale: string[] = [];
+    for (let index = 0; index < count; index += 1) {
+      const key = typeof storage.key === 'function' ? storage.key(index) : null;
+      if (typeof key === 'string' && key.startsWith(DICTATION_WORDS_KEY_PREFIX) && key !== keep) stale.push(key);
+    }
+    for (const key of stale) store.removeItem(key);
+  } catch {
+    // Words this call could not see or remove are never read for this account.
   }
 };
 
 /**
- * Tells the words module which account is signed in. Signing out (null) or switching to another account clears
- * the words of the account that was live before anything of the next account is read. The first account to
- * sign in also picks up any old device-wide words.
+ * Tells the words module which account is signed in. A real switch clears the words of any other account before
+ * anything of the next account is read. Signing out (null) reads and sends nothing but keeps the words stored,
+ * because a session can also become null on token expiry without a sign-out; the sign-out path clears them with
+ * clearStoredWords.
  */
 export const trackPersonalWordsAccount = (accountKey: string | null): void => {
   const next = accountKey === null || accountKey === '' ? null : accountKey;
-  if (next === activeAccount) {
-    if (next !== null) moveLegacyWords(next);
-    return;
-  }
-  if (activeAccount !== null) clearStoredWords(activeAccount);
+  dropLegacyWords();
+  if (next === activeAccount) return;
+  if (next !== null) clearOtherAccountsWords(next);
   activeAccount = next;
-  if (next !== null) moveLegacyWords(next);
   notify();
 };
 

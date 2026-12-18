@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { AREA_WORDS } from './index'
 import { dictationWordsBoxWords } from './dictationWordsBox'
+import { translate } from '../i18n'
 import { UI_LANGS } from '../signaturesNext'
 
 const DEVANAGARI = /[\u0900-\u097F]/
@@ -22,5 +23,17 @@ describe('dictation words box', () => {
       expect(entry.en, key).not.toMatch(DEVANAGARI)
       expect(entry.hi, key).not.toBe(entry.en)
     }
+  })
+
+  it('says the words are kept in this browser for this account and sent with each dictated piece in English and Hindi', () => {
+    const en = translate('en', 'dictation_words_box.help')
+    const hi = translate('hi', 'dictation_words_box.help')
+    expect(en).toContain(
+      'Kept in this browser for this account and sent with each dictated piece to help the speech service in English and Hindi.',
+    )
+    expect(en).not.toContain('Kept on this device only')
+    expect(hi).toContain('इसी ब्राउज़र में इस खाते के लिए')
+    expect(hi).toContain('अंग्रेज़ी और हिंदी में')
+    expect(hi).not.toContain('केवल इसी डिवाइस पर')
   })
 })
