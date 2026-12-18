@@ -46,4 +46,63 @@ describe('UsageMeter', () => {
     expect(screen.getByRole('alert')).toBeInTheDocument();
     expect(container.querySelector('.usage-meter__track')).toBeNull();
   });
+
+  it('compact shows the dictation minutes too while dictation is on, and nothing while it is off', () => {
+    const { rerender } = render(
+      <UsageMeter usage={snapshot(2)} loading={false} compact dictation={{ enabled: true, secondsLeftToday: 185 }} />,
+    );
+    expect(screen.getByText('3 minutes left today')).toHaveClass('figures');
+    rerender(
+      <UsageMeter usage={snapshot(2)} loading={false} compact dictation={{ enabled: false, secondsLeftToday: 185 }} />,
+    );
+    expect(screen.queryByText(/left today/)).not.toBeInTheDocument();
+  });
+
+  it('shows the dictation minutes left today, rounded down, in the figures style', () => {
+    render(
+      <UsageMeter usage={snapshot(2)} loading={false} dictation={{ enabled: true, secondsLeftToday: 185 }} />,
+    );
+    const line = screen.getByText('3 minutes left today');
+    expect(line).toBeInTheDocument();
+    expect(line).toHaveClass('figures');
+  });
+
+  it('says one minute in the singular', () => {
+    render(
+      <UsageMeter usage={snapshot(2)} loading={false} dictation={{ enabled: true, secondsLeftToday: 60 }} />,
+    );
+    expect(screen.getByText('1 minute left today')).toBeInTheDocument();
+  });
+
+  it('says less than a minute below sixty seconds, with no number', () => {
+    render(
+      <UsageMeter usage={snapshot(2)} loading={false} dictation={{ enabled: true, secondsLeftToday: 59 }} />,
+    );
+    const line = screen.getByText('Less than a minute left today');
+    expect(line).toBeInTheDocument();
+    expect(line.textContent).not.toMatch(/\d/);
+  });
+
+  it('shows nothing at all for dictation while it is off or missing', () => {
+    const { container, rerender } = render(
+      <UsageMeter usage={snapshot(2)} loading={false} dictation={{ enabled: false, secondsLeftToday: 300 }} />,
+    );
+    expect(container.querySelectorAll('.usage-meter__item')).toHaveLength(2);
+    expect(screen.queryByText(/minutes? left today/)).not.toBeInTheDocument();
+    rerender(<UsageMeter usage={snapshot(2)} loading={false} />);
+    expect(container.querySelectorAll('.usage-meter__item')).toHaveLength(2);
+    expect(screen.queryByText(/minutes? left today/)).not.toBeInTheDocument();
+  });
+
+  it('keeps the dictation line out of the loading, error and unavailable screens', () => {
+    const { container, rerender } = render(
+      <UsageMeter usage={null} loading={true} dictation={{ enabled: true, secondsLeftToday: 300 }} />,
+    );
+    expect(screen.queryByText(/left today/)).not.toBeInTheDocument();
+    rerender(<UsageMeter usage={null} loading={false} error="x" dictation={{ enabled: true, secondsLeftToday: 300 }} />);
+    expect(screen.queryByText(/left today/)).not.toBeInTheDocument();
+    rerender(<UsageMeter usage={null} loading={false} dictation={{ enabled: true, secondsLeftToday: 300 }} />);
+    expect(screen.queryByText(/left today/)).not.toBeInTheDocument();
+    expect(container.querySelector('.usage-meter__item')).toBeNull();
+  });
 });

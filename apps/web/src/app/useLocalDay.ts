@@ -1,21 +1,17 @@
 // Piece FX5: one local day for the whole screen. The day the advocate sees is read from the clock the app was given
-// and read again just after the next local midnight, and again whenever the window is focused or shown once more after
-// being away. A screen left open overnight then stops saying "This week" about the week that has gone. The timer and
-// the listeners are taken away with the screen.
+// and read again just after the next midnight in India, and again whenever the window is focused or shown once more
+// after being away. A screen left open overnight then stops saying "This week" about the week that has gone. The
+// timer and the listeners are taken away with the screen.
 import { useEffect, useRef, useState } from 'react';
 import type { IsoDate } from '@arzi/core/types';
+import { nextIndiaMidnight } from '@arzi/core/indiaTime';
 
-/** How long after local midnight the day is read: the clock is a little past it by then, never a moment before. */
+/** How long after Indian midnight the day is read: the clock is a little past it by then, never a moment before. */
 const AFTER_MIDNIGHT_MS = 1_000;
 
-/** How long from now until just after the next local midnight in this browser's time zone. */
-const untilNextMidnight = (nowMs: number): number => {
-  const now = new Date(nowMs);
-  // Local midnight tomorrow: the day, month and year are the browser's own, so a daylight saving change moves it by
-  // that hour and never by a day.
-  const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
-  return midnight.getTime() - nowMs + AFTER_MIDNIGHT_MS;
-};
+/** How long from now until just after the next midnight in India; India keeps one offset all year. */
+const untilNextMidnight = (nowMs: number): number =>
+  nextIndiaMidnight(nowMs) - nowMs + AFTER_MIDNIGHT_MS;
 
 /**
  * The local calendar day, kept current: read again at the next local midnight and on every return to the window.

@@ -1,5 +1,5 @@
 import type { ContradictionCoverage } from '../sections/SectionsScreen';
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { Contradiction, Question } from '@arzi/core/matter';
 import type { QuestionsPanelProps } from '../../contract';
@@ -9,6 +9,7 @@ import type { T } from '../../contractNext';
 import { groupQuestions, sectionName } from './questionGroups';
 import type { QuestionGroup } from './questionGroups';
 import { Icon } from '../../ui/Icon';
+import { BoxDictation } from '../dictation/BoxDictation';
 
 // The amount check's question beside a KEPT paragraph is built by grounding.ts in the words of the catalogue
 // (sections.doubtful_amount_one and sections.doubtful_amount_many), with the advocate's own figures placed in. Read
@@ -156,17 +157,27 @@ export const resetPendingAnswers = (): void => {
 // only state the panel keeps; the workspace decides what an answer or a dismissal does.
 const OpenQuestion = ({
   group,
+  number,
   onAnswer,
   onDismiss,
 }: {
   group: QuestionGroup;
+  /** The question's place in the open list, for the Dictate button's name. */
+  number: number;
   onAnswer(id: string, answer: string): void;
   onDismiss(id: string): void;
 }) => {
   const t = useT();
   const fieldId = useId();
   const key = pendingKey(group.question.id);
+  const answerRef = useRef<HTMLTextAreaElement | null>(null);
   const [answer, setAnswer] = useState(() => pendingAnswers.get(key) ?? '');
+  // Typed and dictated words alike stay in the browser while the advocate visits another tab.
+  const changeAnswer = (value: string): void => {
+    setAnswer(value);
+    if (value === '') pendingAnswers.delete(key);
+    else pendingAnswers.set(key, value);
+  };
   const sections = group.sectionIds.map((sectionId) => sectionName(t, sectionId)).join(', ');
 
   return (
@@ -180,17 +191,21 @@ const OpenQuestion = ({
       </label>
       <textarea
         id={`${fieldId}-answer`}
+        ref={answerRef}
         style={controlStyle}
         rows={2}
         value={answer}
-        onChange={(event) => {
-          const value = event.target.value;
-          setAnswer(value);
-          if (value === '') pendingAnswers.delete(key);
-          else pendingAnswers.set(key, value);
-        }}
+        onChange={(event) => { changeAnswer(event.target.value); }}
       />
       <div style={rowStyle}>
+        <BoxDictation
+          boxRef={answerRef}
+          value={answer}
+          onChange={changeAnswer}
+          boxKey={`question:${group.question.id}:answer`}
+          placement="bar"
+          label={`${t('interview.answer')} ${number}`}
+        />
         <button
           type="button"
           style={primaryButtonStyle}
@@ -272,8 +287,8 @@ export const QuestionsPanel = ({ questions, contradictions, limit, onAnswer, onD
         className={open.length === 0 ? undefined : 'card'}
         style={{ ...listStyle, padding: 16 }}
       >
-        {groupQuestions(open).map((group) => (
-          <OpenQuestion key={group.question.id} group={group} onAnswer={onAnswer} onDismiss={onDismiss} />
+        {groupQuestions(open).map((group, index) => (
+          <OpenQuestion key={group.question.id} group={group} number={index + 1} onAnswer={onAnswer} onDismiss={onDismiss} />
         ))}
       </ul>
 

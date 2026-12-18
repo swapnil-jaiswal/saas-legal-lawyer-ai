@@ -206,11 +206,33 @@ describe('wrangler.toml: the production environment', () => {
     expect(origins(str(topVars, 'ALLOWED_ORIGINS'))).toEqual(['http://localhost:5173', 'http://127.0.0.1:5173'])
   })
 
-  it('carries the same four JSON settings, unchanged and readable, in both places', () => {
-    for (const key of ['LIMITS_JSON', 'MODEL_CONFIG_JSON', 'PRICES_JSON', 'IK_CONFIG_JSON']) {
+  it('carries the same five JSON settings, unchanged and readable, in both places', () => {
+    for (const key of ['LIMITS_JSON', 'MODEL_CONFIG_JSON', 'PRICES_JSON', 'IK_CONFIG_JSON', 'DICTATION_CONFIG_JSON']) {
       const written = str(prodVars, key)
       expect({ key, value: written }).toEqual({ key, value: str(topVars, key) })
       expect({ key, parsed: JSON.parse(written) }).toEqual({ key, parsed: JSON.parse(str(topVars, key)) })
+    }
+  })
+
+  it('binds Workers AI for dictation at the top level and in production', () => {
+    expect(str(table(toml, 'ai'), 'binding')).toBe('AI')
+    expect(str(table(production, 'ai'), 'binding')).toBe('AI')
+    expect(table(production, 'ai')).toEqual(table(toml, 'ai'))
+  })
+
+  it('ships dictation off in both places, with the two daily limits', () => {
+    for (const vars of [topVars, prodVars]) {
+      const config = JSON.parse(str(vars, 'DICTATION_CONFIG_JSON')) as Record<string, unknown>
+      expect(config.enabled).toBe(false)
+      expect(typeof config.model).toBe('string')
+      expect(typeof config.maxChunkMs).toBe('number')
+      expect(typeof config.maxAudioBase64Chars).toBe('number')
+      expect(Array.isArray(config.allowedMime)).toBe(true)
+      expect(typeof config.timeoutMs).toBe('number')
+
+      const limits = JSON.parse(str(vars, 'LIMITS_JSON')) as Record<string, unknown>
+      expect(limits.dictationSecondsPerDayPerAccount).toBe(1800)
+      expect(limits.dictationSecondsPerDayTotal).toBe(12000)
     }
   })
 

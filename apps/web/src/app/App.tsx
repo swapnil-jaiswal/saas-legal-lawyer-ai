@@ -9,6 +9,7 @@ import { mergeDrafts } from '@arzi/core/drafts';
 import { decryptBackup, encryptBackup } from '@arzi/core/backup';
 import { translate } from '@arzi/core/i18n';
 import type { PageSetLibrary } from '@arzi/core/pageFormat';
+import type { DictationStatus } from '@arzi/core/apiDictation';
 import { loadCatalogue, resolveTemplate } from '@arzi/core/courtTemplate';
 import { COURT_TEMPLATE_DATA, DEFAULT_COURT_TEMPLATE_ID } from '@arzi/core/templateData';
 import { defaultPageSetFor, draftSettingsFromSet, setOwnPageValue } from '@arzi/core/pageSets';
@@ -27,6 +28,8 @@ import { SignInScreen } from '../auth/SignInScreen';
 import { AppLayout } from '../ui/AppLayout';
 import { SyncStatus } from '../ui/SyncStatus';
 import { UsageMeter } from '../ui/UsageMeter';
+import { isDictationUrl, secondsLeftFromDictationAnswer } from './dictationSeconds';
+import { clearStoredWords, trackPersonalWordsAccount } from '../features/dictation/personalWords';
 import { BackupPanel } from '../features/backup/BackupPanel';
 import { DisconnectDrive } from '../features/settings/DisconnectDrive';
 import { SignInAgainBar } from '../components/SignInAgainBar';
@@ -60,6 +63,7 @@ import type { WorkspaceTab } from './MatterWorkspace';
 import { useNavHistory } from './navHistory';
 import type { NavPlace } from './navHistory';
 import { announce } from '../ui/announce';
+import type { DictationDraftGuard } from '../features/dictation/BoxDictation';
 import { CreditsView } from '../features/authorities/CreditsView';
 import { anyDraftHoldsIkData } from '../features/authorities/ikCreditHold';
 import { useHindiSound } from './useHindiSound';
@@ -139,6 +143,23 @@ const pressedButtonStyle = { ...viewButtonStyle, fontWeight: 700, textDecoration
 // The question that confirms the delete keeps its own row inside the "Draft actions" menu of the workspace header.
 const deleteRowStyle = { marginTop: 8 } as const;
 
+// Opening another draft while Dictate is recording or holds text not yet put in the draft: the same in-page
+// choice the workspace's Close shows, in the same words.
+const dictationLeaveWords: Record<UiLang, { text: string; goBack: string; closeAnyway: string }> = {
+  en: {
+    text: 'Dictated text has not been put in the draft.',
+    goBack: 'Go back',
+    closeAnyway: 'Close anyway',
+  },
+  hi: {
+    text: 'बोलकर लिखा पाठ मसौदे में नहीं डाला गया है।',
+    goBack: 'वापस जाएँ',
+    closeAnyway: 'फिर भी बंद करें',
+  },
+};
+const dictationNoticeStyle = { margin: '0 0 12px', color: 'var(--danger)', overflowWrap: 'anywhere' } as const;
+const dictationBarStyle = { display: 'flex', flexWrap: 'wrap', gap: 8 } as const;
+
 // The definitions a new draft may be started as, in picker order: petition first, as version 1 could only make one.
 const DOC_TYPE_CHOICES: DocTypeChoice[] = ALL_DEFINITIONS.map((definition) => ({
   id: definition.id,
@@ -146,6 +167,39 @@ const DOC_TYPE_CHOICES: DocTypeChoice[] = ALL_DEFINITIONS.map((definition) => ({
   confirmed: definition.confirmed,
   family: definition.family,
 }));
+
+/** How long the page must have been hidden before coming back to it asks /v1/me for the day's seconds again. */
+export const DICTATION_VISIBILITY_REFRESH_MS = 5 * 60 * 1000;
+/** A second past the UTC day change, so the day read is the new day and not the old one. */
+const UTC_DAY_MARGIN_MS = 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Milliseconds from `at` to the next midnight UTC, never negative. */
+export const msUntilNextUtcDay = (at: IsoDateTime): number => {
+  const time = Date.parse(at);
+  if (!Number.isFinite(time)) return DAY_MS;
+  const nextMidnight = Math.floor(time / DAY_MS) * DAY_MS + DAY_MS;
+  return Math.max(0, nextMidnight - time);
+};
+
+/**
+ * Reads secondsLeftToday off any /v1/dictate answer and hands it on. A refusal (non-2xx) carries the day's
+ * balance too, so a refused piece never leaves the meter showing stale seconds.
+ */
+export const readDictationSeconds = async (
+  url: string,
+  response: Response,
+  onSeconds: (seconds: number) => void,
+): Promise<void> => {
+  if (!isDictationUrl(url)) return;
+  try {
+    const body: unknown = await response.clone().json();
+    const seconds = secondsLeftFromDictationAnswer(body);
+    if (seconds !== null) onSeconds(seconds);
+  } catch {
+    // A body that is empty or not JSON carries no balance.
+  }
+};
 
 // The draft language and the numerals are defaults for the next new draft, kept in this browser and nowhere else:
 // the language a draft is actually written in is stored with that draft.
@@ -337,7 +391,28 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // What /v1/me said about Indian Kanoon: true set up, false not, null not known (an older relay sends no field). It is
   // passed to the open draft, so the Authorities tab offers a search or says it cannot without spending one to ask.
   const [ikConnected, setIkConnected] = useState<boolean | null>(null);
+  // /v1/me's dictation block. Missing in an older relay's answer: undefined, read as off.
+  const [dictation, setDictation] = useState<DictationStatus | undefined>(undefined);
   const [reloadToken, setReloadToken] = useState(0);
+
+  // The dictation hook keeps the relay's seconds left to itself; each /v1/dictate answer carries it. The meter reads
+  // it from that answer as the workspace's fetch returns, so it moves after every dictated piece and never asks /v1/me
+  // again or makes a request of its own for each second.
+  const workspaceFetch = p.workspace?.fetchImpl;
+  const fetchForWorkspace = useCallback(
+    async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+      const fetchImpl = workspaceFetch ?? fetch;
+      const response = await fetchImpl(input, init);
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      void readDictationSeconds(url, response, (seconds) => {
+        setDictation((current) =>
+          current !== undefined && current.enabled ? { ...current, secondsLeftToday: seconds } : current,
+        );
+      });
+      return response;
+    },
+    [workspaceFetch],
+  );
 
   const [view, setView] = useState<View>('due');
   // The tab of the open draft, held here so the address and Back can name it.
@@ -578,6 +653,12 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     setSignInAgainFailed(false);
   }, [sessionSub]);
 
+  // Personal dictation words belong to the signed-in account: a real switch clears any other account's words,
+  // sign-out clears them below, and a session that merely expires keeps them for the same account's return.
+  useEffect(() => {
+    trackPersonalWordsAccount(sessionSub);
+  }, [sessionSub]);
+
   // One relay answer decides both the approval and the usage meter: the drafts of a new
   // account are not opened before it, whatever the screen does with the numbers. The account's
   // id alone is the trigger, so a renewed token of the same account asks nothing again.
@@ -588,6 +669,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       setUsageError(null);
       setGateState(null);
       setIkConnected(null);
+      setDictation(undefined);
       return;
     }
 
@@ -618,6 +700,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           setUsage(result.data.usage);
           // A field the relay does not send is "not known": nothing is decided from it, and the tab keeps its own way.
           setIkConnected(typeof result.data.ikConnected === 'boolean' ? result.data.ikConnected : null);
+          setDictation(result.data.dictation);
           return;
         }
         if (result.status === 401) {
@@ -652,6 +735,42 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     setReloadToken((token) => token + 1);
   }, []);
 
+  // The dictation seconds belong to the UTC day: when the day changes while the page stays open, /v1/me is read
+  // again so the meter starts the new day without a reload. The timer is set again for the next day.
+  useEffect(() => {
+    if (sessionSub === null) return undefined;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const schedule = (): void => {
+      timer = setTimeout(() => {
+        timer = null;
+        refreshMe();
+        schedule();
+      }, msUntilNextUtcDay(now()) + UTC_DAY_MARGIN_MS);
+    };
+    schedule();
+    return () => {
+      if (timer !== null) clearTimeout(timer);
+    };
+  }, [sessionSub, now, refreshMe]);
+
+  // Coming back to the page after more than five minutes away: the dictation allowance may have moved or the day
+  // may have changed, so /v1/me is read again. A shorter look away asks nothing.
+  useEffect(() => {
+    if (sessionSub === null) return undefined;
+    let hiddenAt: number | null = null;
+    const onVisibility = (): void => {
+      if (document.visibilityState === 'hidden') {
+        if (hiddenAt === null) hiddenAt = Date.now();
+        return;
+      }
+      const since = hiddenAt;
+      hiddenAt = null;
+      if (since !== null && Date.now() - since > DICTATION_VISIBILITY_REFRESH_MS) refreshMe();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [sessionSub, refreshMe]);
+
   const retry = useCallback((): void => {
     setUsageError(null);
     setRestoreNotice(null);
@@ -667,6 +786,9 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   }, []);
 
   const signOut = useCallback((): void => {
+    // Personal words are cleared on sign-out, before the session ends, so they never outlive the advocate here.
+    // Only this sign-out and a real account switch clear them; a session that expires alone keeps them stored.
+    clearStoredWords();
     auth.signOut();
   }, [auth]);
 
@@ -755,27 +877,65 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     setFrontSignal((count) => count + 1);
   }, []);
 
+  // The control that opened the open draft, so closing it puts the keyboard back where it came from.
+  const openerRef = useRef<HTMLElement | null>(null);
+  const returnFocusToOpener = useRef(false);
   const openById = drafts.open;
+  // The open draft's dictation guard, filled by the provider of that draft: asked before another draft replaces it.
+  const dictationGuard = useRef<DictationDraftGuard | null>(null);
+  // The draft the advocate chose while dictation was pending; the choice in the page is asked before opening it.
+  const [pendingOpenId, setPendingOpenId] = useState<string | null>(null);
+  // The control that asked for that draft, kept so the draft's later Close can return the keyboard to it.
+  const pendingOpenerRef = useRef<HTMLElement | null>(null);
   // Any list of drafts opens the same way: the draft comes to the front, whatever was in front before it. It starts on
   // the Entry tab, as a draft always has.
   const openDraft = useCallback(
     (id: string): void => {
       // A question asked about one draft is never left open on another.
       setDeleteAsking(false);
+      if (id !== drafts.openId) {
+        const guard = dictationGuard.current;
+        if (guard !== null && guard.hasPending()) {
+          guard.stopRecording();
+          const asking = document.activeElement;
+          pendingOpenerRef.current = asking instanceof HTMLElement ? asking : null;
+          setPendingOpenId(id);
+          return;
+        }
+      }
+      setPendingOpenId(null);
+      const active = document.activeElement;
+      openerRef.current = active instanceof HTMLElement ? active : null;
+      returnFocusToOpener.current = false;
       openById(id);
       setWorkspaceTab('entry');
       bringDraftToFront();
     },
-    [openById, bringDraftToFront],
+    [drafts.openId, openById, bringDraftToFront],
   );
+
+  // "Close anyway" opens the draft the advocate chose, letting the open draft's dictation go. It starts on the Entry
+  // tab as any opened draft does, and closing it later returns the keyboard to the control that first asked for it.
+  const openPendingDraft = useCallback((): void => {
+    if (pendingOpenId === null) return;
+    setPendingOpenId(null);
+    openerRef.current = pendingOpenerRef.current;
+    pendingOpenerRef.current = null;
+    returnFocusToOpener.current = false;
+    openById(pendingOpenId);
+    setWorkspaceTab('entry');
+    bringDraftToFront();
+  }, [pendingOpenId, openById, bringDraftToFront]);
 
   // Closing a draft puts the drafts view in front: the status row and the list are what the advocate works from next.
   const closeDraft = useCallback((): void => {
     setDeleteAsking(false);
+    setPendingOpenId(null);
     openById(null);
     setWorkspaceTab('entry');
     void reload();
     setView('drafts');
+    returnFocusToOpener.current = true;
     setDraftInFront(false);
     setTopSignal((count) => count + 1);
   }, [openById, reload]);
@@ -811,10 +971,31 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     }
   }, [topSignal]);
 
+  // Closing the draft returns the keyboard to the row that opened it, once the view holding it is in front again.
+  // This effect is declared after the scroll-to-top above, so the scroll runs first and the browser's own scroll to the
+  // focused row is the last word: the focused row stays in sight instead of being scrolled off the top of the page.
+  // When the opener is gone (the draft was opened from Due, whose view the close leaves), reading starts at the
+  // drafts heading.
+  useEffect(() => {
+    if (draftInFront || !returnFocusToOpener.current) return;
+    returnFocusToOpener.current = false;
+    const opener = openerRef.current;
+    if (opener !== null && opener.isConnected) {
+      opener.focus();
+      return;
+    }
+    const heading = document.getElementById('drafts-heading');
+    if (heading !== null) {
+      heading.setAttribute('tabindex', '-1');
+      heading.focus();
+    }
+  }, [draftInFront]);
+
   // A press on a view puts that view in front of the open draft, which is folded away and kept, not closed.
   // The lists are read again then: a date, a title or a court written in the draft shows in them without closing it.
   const chooseView = useCallback((id: string): void => {
     setDeleteAsking(false);
+    setPendingOpenId(null);
     const next = NAV.find((item) => item.id === id)?.id ?? 'due';
     setView(next);
     setDraftInFront(false);
@@ -834,6 +1015,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // place of its own there.
   const openCredits = useCallback((): void => {
     setDeleteAsking(false);
+    setPendingOpenId(null);
     setView('credits');
     setDraftInFront(false);
     setTopSignal((count) => count + 1);
@@ -847,19 +1029,37 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
 
   // The heading takes the focus with tabindex -1, and the page its top. MatterWorkspace is not touched: the heading
   // is its own, and this only says where reading starts. The workspace reads its own record before it draws that
-  // heading, so this asks again for a moment rather than once.
+  // heading, so this waits for that heading for a moment rather than asking once. It watches the page for the heading
+  // and focuses it in the same task that draws it: a timer that only looked again every few milliseconds left the
+  // drawn draft with the keyboard on <body> until its next look (the week view's buttons are hidden by then).
   useEffect(() => {
     if (!routed || !draftInFront || frontSignal === 0 || focusedForSignal.current === frontSignal) return undefined;
     let tries = 0;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let watcher: MutationObserver | null = null;
+    const stop = (): void => {
+      if (timer !== null) clearTimeout(timer);
+      timer = null;
+      watcher?.disconnect();
+      watcher = null;
+    };
     const start = (): void => {
+      if (focusedForSignal.current === frontSignal) return;
       const heading = document.getElementById('workspace-heading');
-      if (heading === null) {
+      if (heading === null || draftPageRef.current?.hidden !== false) {
         // A store that has not answered within a second and a half has its own notice on screen, and nothing to focus.
-        tries += 1;
-        if (tries < 60) timer = setTimeout(start, 25);
+        if (timer === null) {
+          tries += 1;
+          if (tries < 60) timer = setTimeout(() => { timer = null; start(); }, 25);
+          else stop();
+        }
+        if (watcher === null && tries < 60 && typeof MutationObserver === 'function') {
+          watcher = new MutationObserver(() => start());
+          watcher.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
+        }
         return;
       }
+      stop();
       focusedForSignal.current = frontSignal;
       // The tabs are drawn before the heading. Someone already at work in the draft keeps the focus where it is.
       const held = document.activeElement;
@@ -873,9 +1073,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       }
     };
     start();
-    return () => {
-      if (timer !== null) clearTimeout(timer);
-    };
+    return stop;
   }, [routed, draftInFront, frontSignal]);
 
   // The question takes the focus on the answer that keeps the draft, so a second press is always a considered one.
@@ -1008,6 +1206,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const applyPlace = useCallback((next: NavPlace): void => {
     const nextView = VIEW_IDS.find((id) => id === next.view) ?? 'due';
     setDeleteAsking(false);
+    setPendingOpenId(null);
     if (next.draft === null) {
       setPendingPlace(null);
       setView(nextView);
@@ -1242,15 +1441,18 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         relayBaseUrl={workspace.relayBaseUrl}
         getIdToken={workspace.getIdToken}
         accountKey={session.sub}
+        dictationGuardRef={dictationGuard}
         pageLibrary={pageLibrary}
-        fetchImpl={workspace.fetchImpl}
+        fetchImpl={fetchForWorkspace}
         now={now}
+        today={day}
         newId={newId}
         onRelayCall={refreshMe}
         uiLang={uiLang}
         registerFlush={registerFlush}
         {...(draftShown ? { hindiSound } : {})}
         {...(ikConnected === null ? {} : { ikConnected })}
+        {...(dictation === undefined ? {} : { dictation })}
         onClose={closeDraft}
         onStored={draftStored}
         onOpenSettings={() => { chooseView('settings') }}
@@ -1306,7 +1508,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       <section aria-labelledby="settings-heading">
         <h1 id="settings-heading" className="view-heading">{t('nav.settings')}</h1>
         {/* The full usage meter and the Drive card live here; Due and Drafts carry only one quiet status row. */}
-        <UsageMeter usage={usage} loading={usageLoading} />
+        <UsageMeter usage={usage} loading={usageLoading} {...(dictation === undefined ? {} : { dictation })} />
         {account === null ? null : (
           <SyncStatus
             state={drafts.sync.state}
@@ -1451,11 +1653,13 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       </section>
     );
 
+  const pendingOpenWords = dictationLeaveWords[uiLang] ?? dictationLeaveWords.en;
+
   // One quiet status row above Due and Drafts: what usage stands at, where drafts are saved, and the way to the full
   // cards in Settings. A real sync failure keeps its alert, in full.
   const statusRow = draftShown || account === null || (view !== 'due' && view !== 'drafts') ? null : (
     <div className="status-row">
-      <UsageMeter usage={usage} loading={usageLoading} compact />
+      <UsageMeter usage={usage} loading={usageLoading} compact {...(dictation === undefined ? {} : { dictation })} />
       {drafts.sync.state === 'error' ? (
         <SyncStatus
           state={drafts.sync.state}
@@ -1502,6 +1706,20 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     >
       {signInAgainBar}
       {stillOpenBar}
+      {/* Opening another draft while the open one still holds dictation asks here, as the draft's Close does. */}
+      {pendingOpenId === null ? null : (
+        <div role="alert" style={dictationNoticeStyle}>
+          <p style={{ margin: '0 0 8px' }}>{pendingOpenWords.text}</p>
+          <div style={dictationBarStyle}>
+            <button type="button" onClick={() => setPendingOpenId(null)}>
+              {pendingOpenWords.goBack}
+            </button>
+            <button type="button" onClick={openPendingDraft}>
+              {pendingOpenWords.closeAnyway}
+            </button>
+          </div>
+        </div>
+      )}
       {unsavedField}
       <div hidden={draftShown}>
         {statusRow}

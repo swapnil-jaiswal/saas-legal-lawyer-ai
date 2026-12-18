@@ -29,12 +29,13 @@ describe('TrackerFilters', () => {
   it('offers a labelled select for type, court and status, with an "any" first choice', () => {
     render(<TrackerFilters t={t} value={{}} options={options} statuses={[...statuses]} onChange={() => undefined} />)
     // No filter is set, so the filters start folded behind "Filters (0)".
-    expect(screen.queryByLabelText('[tracker.filter.doc_type]')).toBeNull()
+    expect(screen.getByLabelText('[tracker.filter.doc_type]')).not.toBeVisible()
     const toggle = screen.getByRole('button', { name: t('design_e.filters', { count: 0 }) })
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
     fireEvent.click(toggle)
     expect(toggle).toHaveAttribute('aria-expanded', 'true')
     const type = screen.getByLabelText('[tracker.filter.doc_type]')
+    expect(type).toBeVisible()
     // A type is shown by its definition's title, as everywhere else; the value behind it stays the id.
     expect(within(type).getAllByRole('option').map((o) => o.textContent))
       .toEqual(['[tracker.filter.any]', 'Writ petition', 'Stay application'])

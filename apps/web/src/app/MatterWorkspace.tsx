@@ -26,7 +26,7 @@ import { UiLangProvider, showInLang, useMessage, useT, useUiLang } from '../i18n
 // N5: a failed relay call, in the advocate's words, with Try again only where a press can help.
 import { RelayFaultNotice } from '../ui/RelayFaultNotice';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { CSSProperties, KeyboardEvent, ReactNode, Ref } from 'react';
+import type { CSSProperties, KeyboardEvent, ReactNode, Ref, RefObject } from 'react';
 import { SaveBadge } from '../ui/SaveBadge';
 import type { SaveState } from '../ui/SaveBadge';
 import { announce } from '../ui/announce';
@@ -34,6 +34,7 @@ import { Fold } from '../ui/Fold';
 import { Icon } from '../ui/Icon';
 import type { IsoDate, DeviceId, DraftMeta, DraftRecord, IsoDateTime, PaperSize } from '@arzi/core/types';
 import type { Basis, Contradiction, DocumentId, MatterBodyV1, Paragraph, Party, SectionId } from '@arzi/core/matter';
+import type { DictationStatus } from '@arzi/core/apiDictation';
 import { DEFAULT_TEMPLATE, type CourtTemplate } from '@arzi/core/template';
 import { appendRevision, buildSectionRequest, revisionInForce } from '@arzi/core/sections';
 import { editParagraph, undoEdit } from '@arzi/core/paragraphEdit';
@@ -47,6 +48,7 @@ import { catalogueOf } from '@arzi/core/doctypeRegistry';
 import { definitionFor } from '@arzi/core/buildDocument';
 import type { DocTypeDefinition } from '@arzi/core/doctype';
 import { dateFieldsView } from '@arzi/core/dateFields';
+import { indiaDay } from '@arzi/core/indiaTime';
 import { withDateFacts } from '@arzi/core/dateFacts';
 import { translate } from '@arzi/core/i18n';
 import { citesForScreen } from '@arzi/core/screenCites';
@@ -111,6 +113,8 @@ import type { DownloadNote } from '@arzi/core/notesBeforeDownload';
 import { AnnexureCheckPanel } from '../features/export/AnnexureCheckPanel';
 import { ImportPanel } from '../features/matter/ImportPanel';
 import { CaseDiaryPanel } from '../features/diary/CaseDiaryPanel';
+import { BoxDictationProvider, DictationLanguageSelect } from '../features/dictation/BoxDictation';
+import type { DictationDraftGuard } from '../features/dictation/BoxDictation';
 import { CalendarFilePanel } from '../features/calendar/CalendarFilePanel';
 import type { CalendarPanelCase } from '../features/calendar/CalendarFilePanel';
 import {
@@ -201,6 +205,9 @@ export interface MatterWorkspaceProps {
   pageLibrary?: PageSetLibrary;
   fetchImpl: typeof fetch;
   now(): IsoDateTime;
+  /** The app's live Indian day, read again at midnight and when the window comes back. Absent: read from `now` when
+   *  the workspace is drawn, so a workspace opened on its own still knows today. */
+  today?: IsoDate;
   newId(): string;
   onRelayCall(): void;
   onClose(): void;
@@ -214,6 +221,8 @@ export interface MatterWorkspaceProps {
    * answer is shown: only whether a search can be offered at all.
    */
   ikConnected?: boolean;
+  /** /v1/me's dictation block. Absent (an older relay) means off. */
+  dictation?: DictationStatus;
   /**
    * The interface language the app is showing at this moment. A change of it reaches every screen of the open draft
    * at once, without closing and reopening the draft. Absent: the language this browser kept when the draft opened.
@@ -240,6 +249,11 @@ export interface MatterWorkspaceProps {
    * pending text before the page leaves for Google. Called with null when the workspace goes away.
    */
   registerFlush?: (flush: (() => Promise<boolean>) | null) => void;
+  /**
+   * The app's own ref for this draft's dictation guard: the provider fills it and the app asks it before
+   * replacing the open draft, as this screen's Close does. Absent: the workspace keeps its own ref.
+   */
+  dictationGuardRef?: RefObject<DictationDraftGuard | null>;
 }
 
 // Every tab keeps its key, not its words: the bar is drawn in the interface language.
@@ -566,13 +580,9 @@ function DocTypeExport({ t, definition, exporter, selfChecked, checklist, onRepa
   );
 }
 
-// The day the advocate's own clock shows at this instant, as the tracker reads it: just after midnight in India the
-// UTC day is still the day before, and a date typed for today must not read as a later one.
-const localDay = (at: IsoDateTime): IsoDate => {
-  const day = new Date(at);
-  const pad = (value: number): string => String(value).padStart(2, '0');
-  return `${String(day.getFullYear())}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`;
-};
+// The Indian day of this instant, as the tracker reads it: just after midnight in India the UTC day is still the day
+// before, and a date typed for today must not read as a later one. The machine's own time zone never moves it.
+export const localDay = (at: IsoDateTime): IsoDate => indiaDay(new Date(at));
 
 export function MatterWorkspace(p: MatterWorkspaceProps) {
   // The app's language arrives as a prop, so a change of it while this draft is open reaches every screen at once; the
@@ -657,6 +667,9 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab }: { props: MatterWorkspa
   initial: DraftRecord; tab: WorkspaceTab; onTab(next: WorkspaceTab): void }) => {
   const { draftId, store, deviceId, templates, relayBaseUrl, getIdToken, accountKey, fetchImpl, now, newId, onRelayCall, onClose }
     = p;
+  // The one Indian day this workspace reads: the app's live day when it is passed (it moves at midnight even while
+  // the draft stays open), else the day of `now`. Every "after today" check and every today's date follows it.
+  const liveDay = p.today ?? localDay(now());
   // A tab opened by a press on a tab, on Send, on "Open annexures" or on "Continue to" takes the focus, so a keyboard
   // user is never thrown back to the top of the document. Nothing is focused when a draft is first drawn, so opening
   // one leaves the focus where the advocate put it.
@@ -683,6 +696,10 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab }: { props: MatterWorkspa
   const [contradictionsAsked, setContradictionsAsked] = useState(false);
   const [previewStale, setPreviewStale] = useState(false);
   const [closeUnsaved, setCloseUnsaved] = useState(false);
+  // Set when Close is pressed while dictation is still recording or its text is not yet inserted.
+  const [closeDictation, setCloseDictation] = useState(false);
+  const ownDictationGuard = useRef<DictationDraftGuard | null>(null);
+  const dictationGuard = p.dictationGuardRef ?? ownDictationGuard;
 
   // One memory-only cache for this workspace: judgment text never reaches the store.
   const cacheRef = useRef(createJudgmentCache({ maxEntries: 8 }));
@@ -1363,8 +1380,8 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab }: { props: MatterWorkspa
   // The dates this document type asks for. The advocate types each one; nothing here works out a period or a last day,
   // and the limitation notice is shown only because the definition asks for it.
   const dateView = useMemo(() => (definition === null ? null
-    : dateFieldsView(definition.dateFields, matter.dateValues ?? {}, localDay(now()), definition.limitationCheck)),
-    [definition, matter.dateValues, now]);
+    : dateFieldsView(definition.dateFields, matter.dateValues ?? {}, liveDay, definition.limitationCheck)),
+    [definition, matter.dateValues, liveDay]);
 
   const onDateValue = useCallback((key: string, value: string): void => {
     edit({ ...matter, dateValues: { ...(matter.dateValues ?? {}), [key]: value } });
@@ -1621,13 +1638,38 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab }: { props: MatterWorkspa
   }, [drafting]);
 
   // Close waits for the flush. It answers true only when the newest text is stored.
-  const close = useCallback((): void => {
+  const flushAndClose = useCallback((): void => {
     setCloseUnsaved(false);
     void autosave.flush().then((stored) => {
       if (stored === false) setCloseUnsaved(true);
       else onClose();
     });
   }, [autosave, onClose]);
+
+  // Dictation still recording or waiting: stop the microphone and ask in the page before leaving.
+  const close = useCallback((): void => {
+    const guard = dictationGuard.current;
+    if (guard !== null && guard.hasPending()) {
+      guard.stopRecording();
+      setCloseDictation(true);
+      return;
+    }
+    flushAndClose();
+  }, [flushAndClose, dictationGuard]);
+
+  const closeDictationWords: Record<UiLang, { text: string; goBack: string; closeAnyway: string }> = {
+    en: {
+      text: 'Dictated text has not been put in the draft.',
+      goBack: 'Go back',
+      closeAnyway: 'Close anyway',
+    },
+    hi: {
+      text: 'बोलकर लिखा पाठ मसौदे में नहीं डाला गया है।',
+      goBack: 'वापस जाएँ',
+      closeAnyway: 'फिर भी बंद करें',
+    },
+  };
+  const closeWords = closeDictationWords[uiLang] ?? closeDictationWords.en;
 
   // A press of "Check citations" here: the count keeps the flag up while any pressed run is still going, so a press
   // the hook refuses (another run holds the slots) leaves the flag of that run alone.
@@ -1769,12 +1811,24 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab }: { props: MatterWorkspa
   );
 
   return (
+    <BoxDictationProvider
+      status={p.dictation}
+      draftKey={draftId}
+      language={matter.draftLanguage === 'hi' ? 'hi' : 'en'}
+      getIdToken={() => binding.token()}
+      relayBaseUrl={relayBaseUrl}
+      accountKey={accountKey}
+      fetchImpl={guardedFetch}
+      guardRef={dictationGuard}
+    >
     <div style={sectionStyle}>
       <DraftHeader headerRef={headerRef} title={initial.meta.title} typeName={headerType} court={headerCourt}
         saveState={saveState} savedAt={savedAt} onWhy={saveWhy} actions={p.headerActions} onClose={close}
         onMenuClosed={p.onMenuClosed} t={t}>
         {/* A definition nobody has confirmed says so, on every screen of its draft. */}
         {definition.confirmed ? null : <p role="status" style={{ margin: 0 }}>{t('doctype.unconfirmed')}</p>}
+        {/* The one language every Dictate button of this draft listens in: in the header, never inside a menu. */}
+        <DictationLanguageSelect />
       </DraftHeader>
 
       <TabStrip t={t} tab={tab} onSelect={setTab} tabRefs={tabRefs} onMoveKey={moveTabKey(tab, setTab)} />
@@ -1798,7 +1852,32 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab }: { props: MatterWorkspa
         </div>
       ) : null}
 
-      {notice !== null ? <p ref={noticeRef} tabIndex={-1} role="alert" style={noticeStyle}>{showInLang(t, notice)}</p> : null}
+      {closeDictation ? (
+        <div role="alert" style={noticeStyle}>
+          <p style={{ margin: '0 0 8px' }}>{closeWords.text}</p>
+          <div style={barStyle}>
+            <button
+              type="button"
+              onClick={() => {
+                setCloseDictation(false);
+              }}
+            >
+              {closeWords.goBack}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCloseDictation(false);
+                flushAndClose();
+              }}
+            >
+              {closeWords.closeAnyway}
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+            {notice !== null ? <p ref={noticeRef} tabIndex={-1} role="alert" style={noticeStyle}>{showInLang(t, notice)}</p> : null}
       {/* N5: a refused drafting call is told in full: what happened, the text safe, whether it counted, what to do. */}
       {drafting.fault === null ? null : <RelayFaultNotice fault={drafting.fault} onTryAgain={() => {
         if (drafting.retryFault() === 'preview') setTab('preview');
@@ -2032,7 +2111,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab }: { props: MatterWorkspa
             <CalendarFilePanel
               cases={calendarCases}
               items={calendarItems}
-              today={localDay(now())}
+              today={liveDay}
               stamp={now()}
               offerNames
               loadLatest={loadCalendarLatest}
@@ -2209,7 +2288,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab }: { props: MatterWorkspa
             <SelfCheckForm
               citation={authorities.selfCheckCitation(selfCheckKey)}
               place={labels.get(authorities.selfCheckParagraph(selfCheckKey)) ?? ''}
-              today={localDay(now())}
+              today={liveDay}
               onRecord={(entry) => {
                 authorities.recordSelfCheck(selfCheckKey, entry);
                 setSelfCheckKey(null);
@@ -2334,6 +2413,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab }: { props: MatterWorkspa
         </div>
       </TabPanel>
     </div>
+    </BoxDictationProvider>
   );
 };
 

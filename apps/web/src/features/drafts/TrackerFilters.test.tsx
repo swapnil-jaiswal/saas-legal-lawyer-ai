@@ -57,12 +57,13 @@ describe('TrackerFilters, the dates in words', () => {
   it('keeps the room for the line when a date is empty, so no control moves when one is typed', () => {
     setup({});
     // No filter is set, so the filters start folded behind "Filters (0)".
-    expect(screen.queryByLabelText('[tracker.filter.due_from]')).toBeNull();
+    expect(screen.getByLabelText('[tracker.filter.due_from]')).not.toBeVisible();
     const toggle = screen.getByRole('button', { name: '[design_e.filters]' });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     for (const id of ['[tracker.filter.due_from]', '[tracker.filter.due_to]']) {
+      expect(screen.getByLabelText(id, { exact: true })).toBeVisible();
       expect(wordsUnder(screen.getByLabelText(id, { exact: true }))).toBeNull();
       expect(roomUnder(screen.getByLabelText(id, { exact: true }) as HTMLElement)).toHaveStyle({ minHeight: '20px' });
     }

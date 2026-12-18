@@ -24,6 +24,8 @@ interface DriveFilePage {
 }
 
 const failure = async (action: string, response: Response): Promise<Error> => {
+  // 401 means the token is no longer usable: treat it like a failed account check so the session revokes it.
+  if (response.status === 401) return new DriveAccountError('check_failed');
   let detail = '';
   try {
     const body = (await response.json()) as { error?: { message?: string } } | null;

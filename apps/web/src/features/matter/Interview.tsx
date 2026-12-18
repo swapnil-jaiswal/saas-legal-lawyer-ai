@@ -1,9 +1,10 @@
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import type { CSSProperties, ChangeEvent } from 'react';
 import type { InterviewAnswer, InterviewKey } from '@arzi/core/matter';
 import type { InterviewProps } from '../../contract';
 import { useT } from '../../i18n/language';
 import { Icon } from '../../ui/Icon';
+import { BoxDictation } from '../dictation/BoxDictation';
 
 // The seven topics of the plan, in plan order. The name is the interview's own wording, held as a key so it is read in
 // the interface language; the topic is the contract's key, so an answer is stored against the right topic.
@@ -70,11 +71,54 @@ const progressStyle: CSSProperties = { margin: '0 0 8px', fontSize: 13 };
 
 const now = (): string => new Date().toISOString();
 
+const TopicField = ({ title, boxId, checkId, boxKey, stored, onAnswer }: {
+  title: string;
+  boxId: string;
+  checkId: string;
+  boxKey: string;
+  stored: InterviewAnswer | undefined;
+  onAnswer(patch: Partial<Pick<InterviewAnswer, 'answer' | 'notApplicable'>>): void;
+}) => {
+  const t = useT();
+  const boxRef = useRef<HTMLTextAreaElement | null>(null);
+  return (
+    <fieldset style={cardStyle}>
+      <legend style={legendStyle}>{title}</legend>
+      <label style={labelStyle} htmlFor={boxId}>
+        {title}
+      </label>
+      <textarea
+        id={boxId}
+        ref={boxRef}
+        style={controlStyle}
+        rows={4}
+        value={stored?.answer ?? ''}
+        onChange={(event: ChangeEvent<HTMLTextAreaElement>) => onAnswer({ answer: event.target.value })}
+      />
+      <BoxDictation boxRef={boxRef} value={stored?.answer ?? ''} onChange={(next) => onAnswer({ answer: next })}
+        boxKey={boxKey} label={title} />
+      <div style={checkRowStyle}>
+        <input
+          id={checkId}
+          type="checkbox"
+          style={checkBoxStyle}
+          checked={stored?.notApplicable ?? false}
+          onChange={(event: ChangeEvent<HTMLInputElement>) => onAnswer({ notApplicable: event.target.checked })}
+        />
+        <label style={checkLabelStyle} htmlFor={checkId}>
+          {t('interview.not_applicable')}
+        </label>
+      </div>
+    </fieldset>
+  );
+};
+
 // The seven-topic interview with a full-form switch. Answers and stay choices are controlled by
 // the workspace: the component only reports what the advocate typed or ticked, with the topic key.
 export const Interview = ({ answers, mode, onModeChange, onAnswer, stay, onStayChange }: InterviewProps) => {
   const t = useT();
   const fieldId = useId();
+  const reliefRef = useRef<HTMLTextAreaElement | null>(null);
   const [index, setIndex] = useState(0);
 
   const current = TOPICS[index] ?? TOPICS[0];
@@ -98,31 +142,15 @@ export const Interview = ({ answers, mode, onModeChange, onAnswer, stay, onStayC
     const boxId = `${fieldId}-${topic.topic}`;
     const checkId = `${fieldId}-${topic.topic}-na`;
     return (
-      <fieldset key={topic.topic} style={cardStyle}>
-        <legend style={legendStyle}>{title}</legend>
-        <label style={labelStyle} htmlFor={boxId}>
-          {title}
-        </label>
-        <textarea
-          id={boxId}
-          style={controlStyle}
-          rows={4}
-          value={stored?.answer ?? ''}
-          onChange={(event: ChangeEvent<HTMLTextAreaElement>) => reportAnswer(topic.topic, { answer: event.target.value })}
-        />
-        <div style={checkRowStyle}>
-          <input
-            id={checkId}
-            type="checkbox"
-            style={checkBoxStyle}
-            checked={stored?.notApplicable ?? false}
-            onChange={(event: ChangeEvent<HTMLInputElement>) => reportAnswer(topic.topic, { notApplicable: event.target.checked })}
-          />
-          <label style={checkLabelStyle} htmlFor={checkId}>
-            {t('interview.not_applicable')}
-          </label>
-        </div>
-      </fieldset>
+      <TopicField
+        key={topic.topic}
+        title={title}
+        boxId={boxId}
+        checkId={checkId}
+        boxKey={`interview:${topic.topic}:answer`}
+        stored={stored}
+        onAnswer={(patch) => reportAnswer(topic.topic, patch)}
+      />
     );
   };
 
@@ -191,11 +219,16 @@ export const Interview = ({ answers, mode, onModeChange, onAnswer, stay, onStayC
           </label>
           <textarea
             id={reliefId}
+            ref={reliefRef}
             style={controlStyle}
             rows={3}
             value={stay.interimRelief}
             onChange={(event: ChangeEvent<HTMLTextAreaElement>) => onStayChange({ sought: stay.sought, interimRelief: event.target.value })}
           />
+          <BoxDictation boxRef={reliefRef} value={stay.interimRelief}
+            onChange={(next) => onStayChange({ sought: stay.sought, interimRelief: next })}
+            boxKey="interview:stay:interim_relief"
+            label={t('interview.interim_relief')} />
         </div>
       </fieldset>
     </div>

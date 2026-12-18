@@ -63,9 +63,9 @@ describe('the drafts view', () => {
     // The row of version 1 is what the drafts view opens on: one per draft, read-only until its "Edit dates" fold
     // opens (decision F-D).
     expect(await screen.findByRole('button', { name: 'Invented bail plea' })).toBeInTheDocument();
-    expect(screen.queryByLabelText('Status')).toBeNull();
+    expect(screen.getByLabelText('Status')).not.toBeVisible();
     await userEvent.click(screen.getByRole('button', { name: 'Edit dates' }));
-    expect(screen.getByLabelText('Status')).toBeInTheDocument();
+    expect(screen.getByLabelText('Status')).toBeVisible();
     expect(screen.getByLabelText('Due date')).toBeInTheDocument();
     expect(screen.getByLabelText('Next date')).toBeInTheDocument();
     expect(screen.getByLabelText('Urgent')).toBeInTheDocument();

@@ -4,8 +4,9 @@ import type { DiaryKey } from './caseDiaryMessages'
 
 export const CASE_DIARY_WORDS_HI: Readonly<Record<DiaryKey, string>> = {
   'diary.summary': 'केस डायरी',
-  'diary.notice': 'ये प्रविष्टियाँ मसौदे के साथ आपके अपने Drive में रहती हैं। ये कभी सेवा को नहीं भेजी जाती और Word फ़ाइल में '
-    + 'नहीं छपतीं।',
+  'diary.notice': 'ये प्रविष्टियाँ मसौदे के साथ आपके अपने Drive में रहती हैं और Word फ़ाइल में नहीं छपतीं। '
+    + 'सहेजा गया पाठ सेवा को नहीं भेजा जाता। '
+    + 'इनमें बोलकर लिखा गया पाठ Arzi के सर्वर से होकर Cloudflare की वाणी सेवा को पाठ में बदलने के लिए भेजा जाता है।',
   'diary.list': 'केस डायरी की प्रविष्टियाँ',
   'diary.empty': 'अभी कोई डायरी प्रविष्टि नहीं है।',
   'diary.legacy': 'मसौदे के साथ सुरक्षित अगली तिथि और नोट',

@@ -65,23 +65,26 @@ describe('DraftsList', () => {
 
   it('shows status, due date, urgent, next date and note as read-only words in the row', () => {
     renderList([meta({ urgent: true })]);
-    expect(screen.getByText('In progress')).toBeInTheDocument();
-    expect(screen.getByText('2026-12-20')).toBeInTheDocument();
-    expect(screen.getByText('20 December 2026')).toBeInTheDocument();
-    expect(screen.getByText('2027-01-05')).toBeInTheDocument();
-    expect(screen.getByText('5 January 2027')).toBeInTheDocument();
-    expect(screen.getAllByText('Urgent').length).toBeGreaterThan(0);
-    expect(screen.getByText('Invented note')).toBeInTheDocument();
+    // The row's own words, not the controls the closed Edit dates fold keeps mounted and hidden.
+    const shown = { ignore: '[hidden], [hidden] *, script, style' };
+    expect(screen.getByText('In progress', shown)).toBeInTheDocument();
+    expect(screen.getByText('2026-12-20', shown)).toBeInTheDocument();
+    expect(screen.getByText('20 December 2026', shown)).toBeInTheDocument();
+    expect(screen.getByText('2027-01-05', shown)).toBeInTheDocument();
+    expect(screen.getByText('5 January 2027', shown)).toBeInTheDocument();
+    expect(screen.getAllByText('Urgent', shown).length).toBeGreaterThan(0);
+    expect(screen.getByText('Invented note', shown)).toBeInTheDocument();
   });
 
   it('keeps the five editing controls behind the Edit dates fold', async () => {
     renderList([meta()]);
-    expect(screen.queryByLabelText(/Status/)).not.toBeInTheDocument();
-    expect(screen.queryByLabelText(/Due date/)).not.toBeInTheDocument();
-    expect(screen.queryByLabelText(/Urgent/)).not.toBeInTheDocument();
-    expect(screen.queryByLabelText(/Next date/)).not.toBeInTheDocument();
-    expect(screen.queryByLabelText(/Note/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/Status/)).not.toBeVisible();
+    expect(screen.getByLabelText(/Due date/)).not.toBeVisible();
+    expect(screen.getByLabelText(/Urgent/)).not.toBeVisible();
+    expect(screen.getByLabelText(/Next date/)).not.toBeVisible();
+    expect(screen.getByLabelText(/Note/)).not.toBeVisible();
     await openDates();
+    for (const label of [/Status/, /Due date/, /Urgent/, /Next date/, /Note/]) expect(screen.getByLabelText(label)).toBeVisible();
     expect(screen.getByLabelText(/Status/)).toHaveValue('in_progress');
     expect(screen.getByLabelText(/Due date/)).toHaveValue('2026-12-20');
     expect(screen.getByLabelText(/Urgent/)).not.toBeChecked();
@@ -160,8 +163,10 @@ describe('DraftsList', () => {
   it('opens each row on its own fold', async () => {
     renderList([meta(), meta({ id: 'd2', title: 'Invented appeal' })]);
     await openDates(1);
-    const noteBoxes = screen.getAllByLabelText(/Note/);
+    // Both rows keep their note box mounted; only the opened row's is shown.
+    const noteBoxes = screen.getAllByLabelText(/Note/).filter((box) => box.closest('[hidden]') === null);
     expect(noteBoxes).toHaveLength(1);
+    expect(noteBoxes[0]).toBeVisible();
     expect(screen.getAllByRole('button', { name: 'Edit dates' })[0]).toHaveAttribute('aria-expanded', 'false');
     expect(screen.getAllByRole('button', { name: 'Edit dates' })[1]).toHaveAttribute('aria-expanded', 'true');
   });

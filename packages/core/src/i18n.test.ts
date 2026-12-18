@@ -37,7 +37,7 @@ const MESSAGE_KEYS: MessageKey[] = [
   'sections_missing', 'dates_unconfirmed', 'dates_not_printed', 'template_invalid', 'gate_blocked', 'imported',
   'pdf_attached_not_read', 'unreadable',
   'unsupported', 'empty', 'attached', 'not_attached', 'scanned_not_read', 'referenced_not_listed',
-  'listed_not_referenced', 'write_failed', 'save_failed',
+  'listed_not_referenced', 'write_failed', 'save_failed', 'dictation_paused', 'dictation_service_busy',
 ]
 
 describe('UI_CATALOGUE', () => {
@@ -116,6 +116,13 @@ describe('hindiMessageFor', () => {
     const text = hindiMessageFor('no_such_key' as MessageKey)
     expect(text).toMatch(DEVANAGARI)
     expect(text).not.toContain('no_such_key')
+  })
+
+  it('uses the screen word बोलकर लिखना for dictation in Hindi, never डिक्टेशन', () => {
+    const text = hindiMessageFor('dictation_paused')
+    expect(text).toContain('बोलकर लिखने')
+    expect(text).not.toContain('डिक्टेशन')
+    expect(text).not.toContain('.')
   })
 })
 

@@ -41,6 +41,7 @@ Where an example fills a name or a count into a message the app builds, the page
 19. [The tracker and the week](19-tracker-and-week.md): the two new views, the filters and the order they keep.
 20. [Hindi screens and the language of a draft](20-hindi.md): two settings, the numerals, and the old font that stays off.
 21. [Reading a document](21-reading-a-document.md): reading a file in the browser, what is hidden, and the monthly count.
+22. [The Dictate button](22-dictate.md): speech into a preview, and what to check before you insert it.
 
 ## The open points
 

@@ -214,6 +214,40 @@ describe('a draft that is open is the only thing on the page', () => {
     expect(screen.getByLabelText('Bare facts')).toBeVisible();
     expect(screen.getByRole('heading', { name: TITLE })).toBeVisible();
   });
+
+  it('puts the keyboard on the draft heading the moment a draft opened from the week is drawn', async () => {
+    const { fake } = renderApp();
+    await goTo('Drafts');
+    await userEvent.click(await screen.findByRole('button', { name: 'Week' }));
+    // The record is read only when the test lets it, so the draft is drawn after the open has already looked once.
+    let release = (): void => undefined;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const read = fake.store.get.getMockImplementation();
+    fake.store.get.mockImplementation(async (id: string) => {
+      await gate;
+      return read === undefined ? null : read(id);
+    });
+    const row = within(screen.getByRole('region', { name: 'Thu 2026-12-10' })).getByRole('button', { name: TITLE });
+    row.focus();
+    // The clock stands still from here: a look that waits for a timer never comes, only one tied to the drawing does.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      // Enter on a focused button is its click.
+      await act(async () => { fireEvent.click(row); });
+      expect(workspaceHeading()).toBeNull();
+
+      await act(async () => {
+        release();
+        for (let i = 0; i < 20; i += 1) await Promise.resolve();
+      });
+      const heading = workspaceHeading();
+      expect(heading).not.toBeNull();
+      expect(document.activeElement).not.toBe(document.body);
+      expect(heading).toHaveFocus();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('a view in front of an open draft', () => {
@@ -296,6 +330,52 @@ describe('closing the draft', () => {
     expect(within(await nav()).getByRole('button', { name: 'Drafts' })).toHaveAttribute('aria-current', 'page');
     // Nothing was written by opening and closing it.
     expect(fake.store.replaceIf).not.toHaveBeenCalled();
+  });
+
+  it('returns the focus to the row that opened the draft after the scroll to the top', async () => {
+    renderApp();
+    await goTo('Drafts');
+    await userEvent.click(await screen.findByRole('button', { name: 'Tracker' }));
+    const opener = within(await screen.findByRole('table')).getByRole('button', { name: TITLE });
+    opener.focus();
+    await userEvent.click(opener);
+    await screen.findByLabelText('Bare facts');
+
+    // The order the two effects run in decides whether the browser's scroll to the focused row is the last word.
+    const order: string[] = [];
+    const realFocus = opener.focus.bind(opener);
+    vi.spyOn(opener, 'focus').mockImplementation(() => {
+      order.push('focus');
+      realFocus();
+    });
+    scrollTo.mockClear();
+    scrollTo.mockImplementation(() => {
+      order.push('scroll');
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Back to drafts' }));
+    await screen.findByRole('heading', { name: 'Drafts' });
+
+    expect(order, 'the scroll to the top runs before focus returns, so the focused row stays in view')
+      .toContain('scroll');
+    expect(order).toContain('focus');
+    expect(order.indexOf('scroll'), 'the scroll to the top comes before the focus returns')
+      .toBeLessThan(order.indexOf('focus'));
+    expect(opener).toHaveFocus();
+  });
+
+  it('puts the focus on the drafts heading when the row that opened the draft is gone', async () => {
+    renderApp();
+    await screen.findByRole('button', { name: 'Connect Google Drive' });
+    await goTo('Due');
+    await userEvent.click(await screen.findByRole('button', { name: TITLE }));
+    await screen.findByLabelText('Bare facts');
+
+    // Closing the draft shows the drafts view, which replaces the Due view the opener belonged to.
+    await userEvent.click(screen.getByRole('button', { name: 'Back to drafts' }));
+    const heading = await screen.findByRole('heading', { name: 'Drafts' });
+    await waitFor(() => expect(heading).toHaveFocus());
+    expect(heading).toHaveAttribute('tabindex', '-1');
   });
 
   it('reads Back to drafts in Hindi too', async () => {

@@ -547,6 +547,13 @@ a {
   margin: 0;
 }
 
+/* The Settings link in the quiet line is still a touch target: 44px high, as every control on a phone. */
+.status-row a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
 /* Card paragraphs on laptops keep a comfortable measure; forms and tables keep their full width. */
 @media (min-width: 1024px) {
   .card > p,

@@ -75,16 +75,16 @@ describe('DraftsSearch', () => {
     // The search field and the clear button are always in sight.
     expect(screen.getByLabelText('[draft_search.label]')).toBeInTheDocument()
     // The other filters start folded behind "Filters (0)", and the fold is closed.
-    expect(screen.queryByLabelText('[draft_search.type]')).toBeNull()
-    expect(screen.queryByLabelText('[draft_search.next_date]')).toBeNull()
-    expect(screen.queryByLabelText('[draft_search.state]')).toBeNull()
+    expect(screen.getByLabelText('[draft_search.type]')).not.toBeVisible()
+    expect(screen.getByLabelText('[draft_search.next_date]')).not.toBeVisible()
+    expect(screen.getByLabelText('[draft_search.state]')).not.toBeVisible()
     expect(filtersButton(0)).toHaveAttribute('aria-expanded', 'false')
     // Opening the fold shows the three filters beside the list.
     openFilters()
     expect(filtersButton(0)).toHaveAttribute('aria-expanded', 'true')
-    expect(screen.getByLabelText('[draft_search.type]')).toBeInTheDocument()
-    expect(screen.getByLabelText('[draft_search.next_date]')).toBeInTheDocument()
-    expect(screen.getByLabelText('[draft_search.state]')).toBeInTheDocument()
+    expect(screen.getByLabelText('[draft_search.type]')).toBeVisible()
+    expect(screen.getByLabelText('[draft_search.next_date]')).toBeVisible()
+    expect(screen.getByLabelText('[draft_search.state]')).toBeVisible()
     // Every draft of the account is shown until a word is typed.
     await waitFor(() => expect(titles()).toHaveLength(3))
     expect(screen.getByText('draft_search.count(shown=3,total=3)')).toBeInTheDocument()

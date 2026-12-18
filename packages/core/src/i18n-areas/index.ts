@@ -41,6 +41,10 @@ import { designMWords } from './design_m'
 import { designXWords } from './design_x'
 import { designQWords } from './design_q'
 import { designHWords } from './design_h'
+import { dictationWords } from './dictation'
+import { dictationBoxesWords } from './dictationBoxes'
+import { dictationMeterWords } from './dictationMeter'
+import { dictationWordsBoxWords } from './dictationWordsBox'
 
 export const AREA_WORDS: Readonly<Record<string, UiCatalogue>> = {
   parties: partiesWords,
@@ -84,4 +88,8 @@ export const AREA_WORDS: Readonly<Record<string, UiCatalogue>> = {
   design_x: designXWords,
   design_q: designQWords,
   design_h: designHWords,
+  dictation: dictationWords,
+  dictation_box: dictationBoxesWords,
+  dictation_meter: dictationMeterWords,
+  dictation_words_box: dictationWordsBoxWords,
 }

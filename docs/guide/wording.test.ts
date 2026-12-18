@@ -59,7 +59,8 @@ const namedWords = (text: string): string[] => {
 /** The longest sentence of a page, in words, with the markdown marks taken out. */
 const longestSentence = (text: string): { words: number; sentence: string } => {
   const plain = text.replace(/[#*`>|\\]/g, ' ').replace(/\s+/g, ' ');
-  return plain.split(/(?<=[.!?])\s+/).reduce(
+  // The danda closes a Hindi sentence just as the full stop closes an English one.
+  return plain.split(/(?<=[.!?।])\s+/).reduce(
     (longest, sentence) => {
       const words = sentence.trim().split(' ').length;
       return words > longest.words ? { words, sentence: sentence.trim() } : longest;
@@ -69,10 +70,10 @@ const longestSentence = (text: string): { words: number; sentence: string } => {
 };
 
 describe('the wording of the guide', () => {
-  it('covers the README and all twenty-one pages', () => {
+  it('covers the README and all twenty-two pages', () => {
     expect(GUIDE_FILES).toContain('README.md');
     expect(GUIDE_FILES[0]).toBe('01-first-petition.md');
-    expect(GUIDE_FILES.length).toBe(22);
+    expect(GUIDE_FILES.length).toBe(23);
   });
 
   for (const file of GUIDE_FILES) {
@@ -151,6 +152,10 @@ describe('the wording rules, attacked', () => {
     // A heading carries no full stop, so it is read with the words that follow it.
     expect(longestSentence('## A heading\n\nOne two. Three.').words).toBe(4);
     expect(longestSentence('x '.repeat(60)).words).toBe(60);
+  });
+
+  it('counts a Hindi sentence closed by the danda on its own, not with the next one', () => {
+    expect(longestSentence('एक दो तीन। चार पाँच छह सात।').words).toBe(4);
   });
 
   it('counts a quoted sentence as words, so a long quote is not free', () => {

@@ -402,18 +402,20 @@ without it publishes the top level, which has no public address.
   Indian Kanoon config is missing or unreadable, `messagesUrl` is not an https address, `baseUrl` is not an https
   address, a lookup price is 0 while the lookup cap is above 0, or `terms.approved` is still `false`. Nothing is
   claimed and nothing is called. Check sections 6 and 7.
-- **429.** A monthly allowance, the model spend ceiling or the Indian Kanoon cap is used up. Nothing is charged
-  for a refused call.
+- **429.** A monthly allowance, the model spend ceiling, the Indian Kanoon cap or the day's dictation time is
+  used up. Nothing is charged for a refused call.
+- **503 `not_configured` on `/v1/dictate`.** Dictation is off: `enabled` is `false`, or the `AI` binding,
+  `DICTATION_CONFIG_JSON` or either dictation limit is missing or unreadable. See section 14.
 
 ## 13. Later changes
 
 After the first deploy, the usual order is: change `ALLOWED_ORIGINS`, `LIMITS_JSON`, `MODEL_CONFIG_JSON`,
-`PRICES_JSON` or `IK_CONFIG_JSON` in the `[env.production]` block of `apps/relay/wrangler.toml`, run the dry run
-from section 10 to check it, then publish:
+`PRICES_JSON`, `IK_CONFIG_JSON` or `DICTATION_CONFIG_JSON` in the `[env.production]` block of
+`apps/relay/wrangler.toml`, run the dry run from section 10 to check it, then publish:
 
     npx wrangler deploy --env production
 
-The four JSON settings and `RELEASE_VERSION` must also stay the same in both blocks, because the file is read as
+The five JSON settings and `RELEASE_VERSION` must also stay the same in both blocks, because the file is read as
 one document and a value that drifts would make production behave differently from the tests. The test beside
 `apps/relay/src/wiring.test.ts`, `apps/relay/src/wrangler.test.ts`, fails when one of them drifts.
 
@@ -423,3 +425,77 @@ immediately.
 Keep the real ids out of the repository, and keep every secret out of it, always. The two public addresses are not
 secrets: they are in `apps/relay/wrangler.toml` and `apps/web/.env.production`, which is why that one file is
 tracked while every other `.env` file stays ignored.
+
+## 14. Dictation
+
+Dictation turns speech into text and shows it as a preview the advocate accepts. It is off in the file as it
+ships. It needs the `AI` binding and `DICTATION_CONFIG_JSON` in `[env.production]`, and two fields in
+`LIMITS_JSON`. It needs no secret and no extra namespace.
+
+The binding is already in both blocks of `apps/relay/wrangler.toml`:
+
+    [env.production.ai]
+    binding = "AI"
+
+The top-level `[ai]` block is the one `npx wrangler dev` uses. The binding is the credential: no API token is
+written anywhere, in this repository or elsewhere. Check the current binding syntax on the Workers AI page:
+https://developers.cloudflare.com/workers-ai/get-started/workers-wrangler/
+
+`DICTATION_CONFIG_JSON` holds every field below. All of them are required, there are no defaults, and an
+unreadable record or a missing or odd field reads as "dictation is off" (`503 not_configured` on `/v1/dictate`,
+and `/v1/me` reports `enabled: false`):
+
+- `enabled`: `true` or `false`. It ships `false`.
+- `model`: the Workers AI speech model id, shipped as `@cf/openai/whisper-large-v3-turbo`.
+- `maxChunkMs`: the longest piece of sound the relay accepts, a whole number of milliseconds no more than
+  `35000`. A longer piece is refused before any claim.
+- `maxAudioBase64Chars`: the longest base64 audio string the relay accepts. The relay also caps the body at
+  the smaller of this and the hard limit for the longest piece: 35 seconds at 16 bytes per millisecond for
+  `audio/mp4` (8 bytes per millisecond for `audio/webm` and `audio/ogg`), plus 2 KB of container overhead.
+  With the shipped 1,500,000 characters the hard limit applies: 562,048 audio bytes (749,400 base64
+  characters), plus 1 KB of body overhead.
+- `allowedMime`: a non-empty list of sound types, shipped as `audio/webm`, `audio/mp4` and `audio/ogg`.
+- `timeoutMs`: how long one speech call may take before it is abandoned.
+
+The two limits sit inside `LIMITS_JSON`, beside the monthly limits of section 9:
+
+- `dictationSecondsPerDayPerAccount`: the seconds one account may use in a day, shipped as `1800` (30 minutes).
+- `dictationSecondsPerDayTotal`: the seconds all accounts together may use in a day, shipped as `12000`
+  (200 minutes).
+
+Both must be whole numbers above `0`. A missing, zero or unreadable value turns dictation off; it is never read
+as "no limit". The relay has no built-in default for either one.
+
+To switch dictation on, edit `enabled` to `true` in `DICTATION_CONFIG_JSON` in both the top-level block and
+`[env.production]` of `apps/relay/wrangler.toml`, check the two fields in `LIMITS_JSON` are the ones you want,
+run the dry run from section 10, then run `npx wrangler deploy --env production`. To switch it off, set
+`enabled` back to `false` in both blocks and deploy again. While it is off, `/v1/me` answers `enabled: false` and
+the site shows no Dictate button; `/v1/dictate` answers `503 not_configured`.
+
+Each missing piece leaves dictation off, never unlimited:
+
+- no `[env.production.ai]` binding named `AI`: off, and `/v1/dictate` answers `503 not_configured`;
+- no `DICTATION_CONFIG_JSON`, or one field missing or odd: off, `503 not_configured`;
+- `enabled` set to `false`: off, `503 not_configured`;
+- either dictation limit missing, zero or odd: off, `503 not_configured`;
+- no `USAGE_LEDGER` binding: `/v1/me` answers `503 upstream_unavailable` and `/v1/dictate` answers
+  `503 upstream_unavailable`.
+
+The daily seconds are counted in the same `USAGE_LEDGER` Durable Object as the monthly counters, under their own
+keys. Each piece of sound claims the larger of the length the browser states (capped at `maxChunkMs`) and the
+length measured from the sound bytes itself, rounded up to whole seconds. A claim is taken before the speech
+call. If the call succeeds the seconds stay counted; if it fails or times out after it started the seconds also
+stay counted; they are given back only when the call was never made or the speech service refused before
+working. A claim left live and unsettled is given back after two minutes when the ledger next looks. When the
+account's limit or the all-accounts limit is reached, `/v1/dictate` answers `429 dictation_paused` with
+"Today's dictation time is used up. It starts again tomorrow."
+
+The day is a UTC day: the counters start again at midnight UTC, which is half past five in the morning in India.
+Keys of days older than three days are removed when a claim is written.
+
+The speech call runs on Workers AI. Cloudflare's free daily allocation is shared across everything that uses
+Workers AI on the account, so other Workers AI use on the same account takes from it too. The relay does not
+set its size or its reset time; see the Workers AI pricing page for the current terms:
+https://developers.cloudflare.com/workers-ai/platform/pricing/ . When the allocation is used up, the relay gives
+the claim back and answers `429 dictation_paused`, the same plain answer as a used-up daily limit, until the
+allocation is available again.

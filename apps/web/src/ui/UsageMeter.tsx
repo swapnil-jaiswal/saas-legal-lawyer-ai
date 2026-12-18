@@ -24,7 +24,21 @@ const lineForDrafts = (t: T, used: number, limit: number, remaining: number): st
 const lineForSummaryReview = (t: T, used: number, limit: number): string =>
   t(used === 1 ? 'frame.usage.summaries_one' : 'frame.usage.summaries_many', { used, limit });
 
-export const UsageMeter: FC<UsageMeterProps & { compact?: boolean }> = ({ usage, loading, error, compact = false }) => {
+// Dictation minutes left today: whole minutes rounded down, and plain words below one minute. Never a colour alone.
+const lineForDictation = (t: T, secondsLeftToday: number): string => {
+  const seconds = Math.max(0, Math.floor(secondsLeftToday));
+  if (seconds < 60) return t('dictation_meter.less_than_a_minute');
+  const minutes = Math.floor(seconds / 60);
+  return t(minutes === 1 ? 'dictation_meter.minute_left' : 'dictation_meter.minutes_left', { minutes });
+};
+
+export const UsageMeter: FC<UsageMeterProps & { compact?: boolean }> = ({
+  usage,
+  loading,
+  error,
+  dictation,
+  compact = false,
+}) => {
   const t = useT();
 
   if (loading) {
@@ -48,6 +62,8 @@ export const UsageMeter: FC<UsageMeterProps & { compact?: boolean }> = ({ usage,
     return <p className="usage-meter">{t('frame.usage.not_available')}</p>;
   }
 
+  // The dictation line shows only while dictation is on and the relay sent a real number, in either form of the meter.
+  const showDictation = dictation?.enabled === true && Number.isFinite(dictation.secondsLeftToday);
   const draftsAtLimit = usage.drafts.used >= usage.drafts.limit;
   const summaryAtLimit = usage.summaryReview.used >= usage.summaryReview.limit;
   const notices = [
@@ -65,6 +81,9 @@ export const UsageMeter: FC<UsageMeterProps & { compact?: boolean }> = ({ usage,
           {' · '}
           {lineForSummaryReview(t, usage.summaryReview.used, usage.summaryReview.limit)}
         </p>
+        {showDictation ? (
+          <p className="figures" style={{ margin: 0 }}>{lineForDictation(t, dictation.secondsLeftToday)}</p>
+        ) : null}
         {notices.length > 0 && <p role="alert">{notices.join(' ')}</p>}
       </div>
     );
@@ -92,6 +111,11 @@ export const UsageMeter: FC<UsageMeterProps & { compact?: boolean }> = ({ usage,
           />
         </div>
       </div>
+      {showDictation ? (
+        <div className="usage-meter__item">
+          <p className="figures">{lineForDictation(t, dictation.secondsLeftToday)}</p>
+        </div>
+      ) : null}
       {notices.length > 0 && <p role="alert">{notices.join(' ')}</p>}
     </div>
   );

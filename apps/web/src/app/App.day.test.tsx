@@ -5,6 +5,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { DEFAULT_TEMPLATE } from '@arzi/core/template';
+import { emptyMatter } from '@arzi/core/matterOps';
 import type { IsoDate } from '@arzi/core/types';
 import type { DraftStore } from '../contract';
 import { App } from './App';
@@ -131,5 +133,59 @@ describe('the shared local day of the tracker and the week', () => {
       fireEvent(document, new Event('visibilitychange'));
     });
     expect(screen.getByText('Week of 2024-01-01 to 2024-01-07')).toBeInTheDocument();
+  });
+});
+
+// The open draft's "after today" check reads the app's live Indian day, not the clock frozen at the moment it was
+// opened: a date that was after today yesterday is not after today once the day turns while the draft stays open.
+describe('the open draft\'s date check follows the live Indian day', () => {
+  const NOTICE = 'notice_tpa_106';
+  const NOTICE_DATE = '2026-12-15';
+  const AFTER_TODAY = 'This date is after today. Check it.';
+  const fakeFetch = (async () =>
+    new Response(JSON.stringify({ error: { code: 'internal', message: 'invented failure', retryable: false } }), {
+      status: 500,
+      headers: { 'content-type': 'application/json' },
+    })) as unknown as typeof fetch;
+
+  it('clears the after-today message when the day moves at midnight while the draft is open', async () => {
+    let day: IsoDate = '2026-12-14';
+    const body = { ...emptyMatter(), docTypeId: NOTICE, dateValues: { notice_date: NOTICE_DATE } };
+    const { store } = fakeStore([record({ id: 'd1', title: 'Invented notice', docType: NOTICE }, body)]);
+    render(
+      <App
+        auth={fakeAuth(sessionA).auth}
+        relay={fakeRelay({ ok: true, data: meOk })}
+        openStore={async () => store}
+        deviceIdFor={() => DEVICE}
+        startSync={fakeStartSync().startSync}
+        clientId="test-client-id"
+        today={() => day}
+        now={() => NOW}
+        newId={() => 'new-1'}
+        approval={approvals()}
+        workspace={{
+          templates: [DEFAULT_TEMPLATE],
+          relayBaseUrl: 'https://relay.example.com',
+          getIdToken: () => sessionA.idToken,
+          fetchImpl: fakeFetch,
+        }}
+      />,
+    );
+    await goToDrafts();
+    await userEvent.click(await screen.findByRole('button', { name: 'Invented notice' }));
+    expect(await screen.findByLabelText('Date of the notice')).toHaveValue(NOTICE_DATE);
+    expect(screen.getByText(AFTER_TODAY)).toBeInTheDocument();
+
+    // Midnight passes while the draft stays open, and the advocate comes back to the window.
+    day = '2026-12-15';
+    act(() => {
+      fireEvent(window, new Event('focus'));
+      fireEvent(document, new Event('visibilitychange'));
+    });
+
+    // The draft is still the same one, and its date is today now, so the message is gone without any input.
+    expect(screen.getByLabelText('Date of the notice')).toHaveValue(NOTICE_DATE);
+    expect(screen.queryByText(AFTER_TODAY)).not.toBeInTheDocument();
   });
 });

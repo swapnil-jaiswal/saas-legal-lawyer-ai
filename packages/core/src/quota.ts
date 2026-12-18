@@ -39,7 +39,10 @@ function readTotalLimit(source: Record<string, unknown>): number {
   return value
 }
 
-/** Parses the limits JSON. Every other field is required: no defaults hide a broken config. */
+/**
+ * Parses the limits JSON. Every other field is required: no defaults hide a broken config. The two dictation
+ * fields are read by parseDictationLimits in dictationConfig.ts, so a limits JSON with or without them works here.
+ */
 export const parseLimits: ParseLimitsFn = (raw) => {
   let value: unknown
   try {
