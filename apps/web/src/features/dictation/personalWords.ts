@@ -1,5 +1,6 @@
 // Personal words for dictation: names of local courts, places and surnames the advocate expects the speech
-// service to hear. Kept on this device only, in localStorage through safeStorage, and never logged.
+// service to hear. Kept in this browser, under the signed-in account's own key, and never logged.
+// The words are cleared on sign-out and never read for another account.
 import {
   DICTATION_WORDS_MAX_CHARS,
   DICTATION_WORDS_MAX_COUNT,
@@ -8,8 +9,15 @@ import {
 import { safeStorage } from '../../auth/safeStorage';
 import type { GuardedStorage } from '../../auth/safeStorage';
 
-/** The localStorage key of the personal words box. */
+/** The old device-wide localStorage key of the personal words box. Moved once, then removed. */
 export const DICTATION_WORDS_STORAGE_KEY = 'arzi.dictationWords';
+
+/** Every account's words live under this prefix followed by the account key. */
+export const DICTATION_WORDS_KEY_PREFIX = `${DICTATION_WORDS_STORAGE_KEY}.`;
+
+/** The localStorage key of one account's personal words. */
+export const dictationWordsStorageKey = (accountKey: string): string =>
+  `${DICTATION_WORDS_KEY_PREFIX}${encodeURIComponent(accountKey)}`;
 
 const allowedInLine = /[^\p{L}\p{M}\p{N} .-]/gu;
 const allowedAll = /[^\p{L}\p{M}\p{N} .\-\r\n]/gu;
@@ -56,12 +64,85 @@ const storageOrNull = (): GuardedStorage | null => {
   }
 };
 
-/** The saved words as the box shows them, cleaned and inside the limits. A blocked storage reads as empty. */
-export const loadStoredWords = (): string => {
+// The account whose words this browser may load, save and send. Null while nobody is signed in: no words are
+// read or sent then, and a save has nowhere to go.
+let activeAccount: string | null = null;
+const listeners = new Set<() => void>();
+
+const notify = (): void => {
+  for (const listener of listeners) listener();
+};
+
+/** The account whose words are live now, or null between sign-ins. */
+export const personalWordsAccount = (): string | null => activeAccount;
+
+/** One listener for account changes, for useSyncExternalStore. */
+export const subscribePersonalWordsAccount = (listener: () => void): (() => void) => {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+};
+
+/** True when any account already has words stored in this browser. */
+const anyAccountWordsStored = (): boolean => {
+  try {
+    const storage = window.localStorage as unknown as { length?: number; key?(index: number): string | null };
+    const count = typeof storage.length === 'number' ? storage.length : 0;
+    for (let index = 0; index < count; index += 1) {
+      const key = typeof storage.key === 'function' ? storage.key(index) : null;
+      if (typeof key === 'string' && key.startsWith(DICTATION_WORDS_KEY_PREFIX)) return true;
+    }
+  } catch {
+    // Storage the browser refuses holds no words this call could see.
+  }
+  return false;
+};
+
+/**
+ * The old device-wide words are moved to the first account that signs in, only if no account-keyed words are
+ * stored yet. Otherwise, or when this account already has words, the old key is only dropped.
+ */
+const moveLegacyWords = (accountKey: string): void => {
+  const store = storageOrNull();
+  if (store === null) return;
+  try {
+    const legacy = store.getItem(DICTATION_WORDS_STORAGE_KEY);
+    if (typeof legacy !== 'string') return;
+    if (!anyAccountWordsStored()) {
+      const text = limitWordsText(cleanWordsText(legacy));
+      if (text !== '') store.setItem(dictationWordsStorageKey(accountKey), text);
+    }
+    store.removeItem(DICTATION_WORDS_STORAGE_KEY);
+  } catch {
+    // A refused read leaves the legacy words where they are; a refused write drops nothing else.
+  }
+};
+
+/**
+ * Tells the words module which account is signed in. Signing out (null) or switching to another account clears
+ * the words of the account that was live before anything of the next account is read. The first account to
+ * sign in also picks up any old device-wide words.
+ */
+export const trackPersonalWordsAccount = (accountKey: string | null): void => {
+  const next = accountKey === null || accountKey === '' ? null : accountKey;
+  if (next === activeAccount) {
+    if (next !== null) moveLegacyWords(next);
+    return;
+  }
+  if (activeAccount !== null) clearStoredWords(activeAccount);
+  activeAccount = next;
+  if (next !== null) moveLegacyWords(next);
+  notify();
+};
+
+/** The saved words as the box shows them, cleaned and inside the limits. No account reads as empty. */
+export const loadStoredWords = (accountKey: string | null = activeAccount): string => {
+  if (accountKey === null || accountKey === '') return '';
   const store = storageOrNull();
   if (store === null) return '';
   try {
-    const raw = store.getItem(DICTATION_WORDS_STORAGE_KEY);
+    const raw = store.getItem(dictationWordsStorageKey(accountKey));
     if (typeof raw !== 'string') return '';
     return limitWordsText(cleanWordsText(raw));
   } catch {
@@ -69,25 +150,28 @@ export const loadStoredWords = (): string => {
   }
 };
 
-/** Saves the words on this device only. A blocked storage is ignored, never thrown. */
-export const saveStoredWords = (raw: string): void => {
+/** Saves the words for one account in this browser only. No account or a blocked storage is ignored. */
+export const saveStoredWords = (raw: string, accountKey: string | null = activeAccount): void => {
+  if (accountKey === null || accountKey === '') return;
   const store = storageOrNull();
   if (store === null) return;
   const text = limitWordsText(cleanWordsText(raw));
+  const key = dictationWordsStorageKey(accountKey);
   try {
-    if (text === '') store.removeItem(DICTATION_WORDS_STORAGE_KEY);
-    else store.setItem(DICTATION_WORDS_STORAGE_KEY, text);
+    if (text === '') store.removeItem(key);
+    else store.setItem(key, text);
   } catch {
     // The box keeps working for this session even when the browser refuses storage.
   }
 };
 
-/** Forgets the saved words. */
-export const clearStoredWords = (): void => {
+/** Forgets one account's saved words. No account means nothing to clear: the old device-wide key is never touched. */
+export const clearStoredWords = (accountKey: string | null = activeAccount): void => {
+  if (accountKey === null || accountKey === '') return;
   const store = storageOrNull();
   if (store === null) return;
   try {
-    store.removeItem(DICTATION_WORDS_STORAGE_KEY);
+    store.removeItem(dictationWordsStorageKey(accountKey));
   } catch {
     // Nothing was saved that this call could remove.
   }
@@ -99,5 +183,6 @@ export const wordsForRequest = (text: string): string => {
   return isDictationWords(wire) ? wire : '';
 };
 
-/** The saved words as one request field, read fresh for each piece. */
-export const storedWordsForRequest = (): string => wordsForRequest(loadStoredWords());
+/** The signed-in account's saved words as one request field, read fresh for each piece. Nobody signed in: ''. */
+export const storedWordsForRequest = (accountKey: string | null = activeAccount): string =>
+  accountKey === null || accountKey === '' ? '' : wordsForRequest(loadStoredWords(accountKey));
