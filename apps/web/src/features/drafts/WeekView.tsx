@@ -3,6 +3,7 @@
 import type { CSSProperties } from 'react';
 import type { TrackerRow } from '@arzi/core/signaturesNext';
 import type { WeekViewProps } from '../../contractNext';
+import './WeekView.css';
 
 const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
 
@@ -44,7 +45,7 @@ const emptyStyle: CSSProperties = { margin: 0, fontSize: 13, color: '#666' };
 
 const Row = ({ t, row, onOpen }: { t: WeekViewProps['t']; row: TrackerRow; onOpen(id: string): void }) => (
   <li style={itemStyle}>
-    <button type="button" style={titleButtonStyle} onClick={() => onOpen(row.meta.id)}>
+    <button type="button" className="week-title-button" style={titleButtonStyle} onClick={() => onOpen(row.meta.id)}>
       {row.meta.title}
     </button>
     {row.meta.urgent ? <span style={badgeStyle}>{t('tracker.urgent')}</span> : null}

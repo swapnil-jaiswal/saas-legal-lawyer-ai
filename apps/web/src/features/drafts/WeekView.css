@@ -1,0 +1,4 @@
+/* Phone rule for the week view: a one-word title button is still a 44 px wide touch target. */
+.week-title-button {
+  min-width: 44px;
+}

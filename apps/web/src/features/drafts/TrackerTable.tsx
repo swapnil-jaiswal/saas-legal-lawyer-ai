@@ -1,6 +1,7 @@
 // Piece N-8-tracker-web: one table row per TrackerRow, in the order given. Rows arrive computed; nothing here sorts
 // or filters. Text arrives through `t`, and the document type is shown by its title, as the picker and the workspace
 // show it; a type this build has no definition for is shown by the id it was stored with.
+import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { IsoDate } from '@arzi/core/types';
 import type { TrackerRow } from '@arzi/core/signaturesNext';
@@ -83,14 +84,32 @@ const columns = (t: TrackerTableProps['t']): { key: string; label: string }[] =>
 ];
 
 export const TrackerTable = ({ t, rows, today, onOpen }: TrackerTableProps) => {
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const [scrolls, setScrolls] = useState(false);
+  const count = rows.length;
+
+  // The wrapper is a tab stop only while it really scrolls sideways: a phone stacks the rows as cards and has none.
+  useEffect(() => {
+    const wrap = wrapRef.current;
+    if (wrap === null) return undefined;
+    const check = (): void => setScrolls(wrap.scrollWidth > wrap.clientWidth + 1);
+    check();
+    window.addEventListener('resize', check);
+    return () => window.removeEventListener('resize', check);
+  }, [count]);
+
   if (rows.length === 0) return <p style={emptyStyle}>{t('tracker.no_drafts')}</p>;
 
   const labels = columns(t);
   const labelOf = (key: string): string => labels.find((column) => column.key === key)?.label ?? '';
 
   return (
-    // Focusable, so a keyboard can scroll the columns that do not fit on a phone.
-    <div className="tracker-table-wrap" style={wrapperStyle} role="region" aria-label={t('nav.drafts')} tabIndex={0}>
+    <div
+      ref={wrapRef}
+      className="tracker-table-wrap"
+      style={wrapperStyle}
+      {...(scrolls ? { role: 'region', 'aria-label': t('nav.drafts'), tabIndex: 0 } : {})}
+    >
       <table className="tracker-table" style={tableStyle}>
         <thead>
           <tr>
