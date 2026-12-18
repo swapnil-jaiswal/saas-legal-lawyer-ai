@@ -16,7 +16,16 @@ export type DictationErrorKind =
   | 'part_too_long'
   | 'service_busy'
   | 'failed'
-  | 'offline';
+  | 'offline'
+  | 'still_recording';
+
+/** A piece of up to 12 s of audio waits 20 s for its text; a longer piece waits 60 s. */
+export const SHORT_PIECE_MAX_MS = 12_000;
+export const SHORT_PIECE_TIMEOUT_MS = 20_000;
+export const PIECE_TIMEOUT_MS = 60_000;
+
+export const pieceTimeoutMs = (durationMs: number): number =>
+  durationMs <= SHORT_PIECE_MAX_MS ? SHORT_PIECE_TIMEOUT_MS : PIECE_TIMEOUT_MS;
 
 export interface DictationPieceResultSuccess {
   ok: true;
@@ -188,16 +197,38 @@ export const createDictationClient = (deps: DictationClientDeps): DictationClien
       ...(words === '' ? {} : { words }),
     };
 
+    // A short piece waits less than a long one so one slow piece holds the rest of the queue less. A timed-out
+    // request may already have reached the relay and been counted, so it is a plain failure, never retried by itself.
     let response: Response;
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let timedOut = false;
     try {
-      response = await fetchImpl(url, {
+      const request = fetchImpl(url, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify(body),
+        ...(controller === null ? {} : { signal: controller.signal }),
       });
+      const expired = new Promise<'timeout'>((resolve) => {
+        timer = setTimeout(() => {
+          timedOut = true;
+          controller?.abort();
+          resolve('timeout');
+        }, pieceTimeoutMs(piece.durationMs));
+      });
+      const outcome = await Promise.race([
+        request.then((value) => ({ kind: 'response' as const, value })),
+        expired.then(() => ({ kind: 'timeout' as const })),
+      ]);
+      if (outcome.kind === 'timeout') return { ok: false, error: 'failed' };
+      response = outcome.value;
     } catch {
+      // A request aborted at its timeout keeps the plain failure; otherwise the network threw.
       // The thrown error may quote the request, so it is not passed on.
-      return { ok: false, error: 'offline' };
+      return { ok: false, error: timedOut ? 'failed' : 'offline' };
+    } finally {
+      if (timer !== null) clearTimeout(timer);
     }
 
     const parsed = await readJson(response);

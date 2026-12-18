@@ -317,4 +317,53 @@ describe('dictation client', () => {
     ]);
     expect(fetchImpl).toHaveBeenCalledTimes(3);
   });
+
+  it('times out a piece of up to 12 s after 20 s and a longer piece after 60 s, without sending it again', async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchImpl = vi.fn(() => new Promise<Response>(() => undefined));
+      const client = createDictationClient({
+        baseUrl: 'https://relay.example',
+        getIdToken: () => 't',
+        language: 'en',
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+      });
+      const short = client.send(piece([1], 12_000));
+      let shortSettled = false;
+      void short.then(() => {
+        shortSettled = true;
+      });
+      await vi.advanceTimersByTimeAsync(19_999);
+      expect(shortSettled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await short).toEqual({ ok: false, error: 'failed' });
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+      const shortInit = (fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1];
+      expect(shortInit.signal?.aborted).toBe(true);
+
+      const longFetch = vi.fn(() => new Promise<Response>(() => undefined));
+      const longClient = createDictationClient({
+        baseUrl: 'https://relay.example',
+        getIdToken: () => 't',
+        language: 'en',
+        fetchImpl: longFetch as unknown as typeof fetch,
+      });
+      const longer = longClient.send(piece([1], 12_001));
+      let longSettled = false;
+      void longer.then(() => {
+        longSettled = true;
+      });
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(longSettled).toBe(false);
+      await vi.advanceTimersByTimeAsync(39_999);
+      expect(longSettled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await longer).toEqual({ ok: false, error: 'failed' });
+      expect(longFetch).toHaveBeenCalledTimes(1);
+      const longInit = (longFetch.mock.calls[0] as unknown as [string, RequestInit])[1];
+      expect(longInit.signal?.aborted).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

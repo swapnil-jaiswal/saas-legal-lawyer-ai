@@ -1,6 +1,7 @@
 // The dictation hook: one shared state for every text box. Recording, sending and the clock all come in as
 // parameters, so tests use fakes and no microphone. Sound lives in memory only and is let go on success or discard.
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { DICTATION_MIN_MS } from '@arzi/core/apiDictation';
 import type { DictationErrorKind, DictationClient, DictationPieceResult } from './dictationClient';
 import type { AudioPiece, DictationRecorder, RecorderOptions, RecorderStopReason } from './recorder';
 import { renewPieceId } from './dictationClient';
@@ -18,6 +19,9 @@ export interface RecoveredFailedPart {
   id?: number;
   error: DictationErrorKind;
   piece: AudioPiece;
+  /** The part's place in its recording, in milliseconds from the start of that recording. */
+  startMs?: number;
+  endMs?: number;
 }
 
 export interface UseDictationDeps {
@@ -54,10 +58,15 @@ export interface DictationPart {
   state: 'sending' | 'done' | 'failed';
   text: string;
   error?: DictationErrorKind;
+  /** Time from the start of this recording, in milliseconds. */
+  startMs: number;
+  endMs: number;
 }
 
 export interface DictationApi {
   state: DictationState;
+  /** Sound level for the bars, 0 (quiet) to 1 (full scale); 0 while not recording. */
+  level: number;
   /** Text from every finished piece, in order. */
   text: string;
   /** Every part in order, so a failed part can be shown and left out on its own. */
@@ -85,7 +94,22 @@ interface Segment {
   /** True once this part's text was handed on (shown in the preview, or delivered late after unmount). */
   handedOn: boolean;
   error?: DictationErrorKind;
+  /** Time from the start of this recording, in milliseconds. */
+  startMs: number;
+  endMs: number;
+  /** True once this part has been handed to the client; a part still waiting may take a short tail in. */
+  startedSend: boolean;
 }
+
+/** A final tail under this is never sent alone: it folds into the piece before, or must meet the relay minimum. */
+const SHORT_TAIL_MS = 1_000;
+
+const concatBytes = (a: Uint8Array, b: Uint8Array): Uint8Array => {
+  const out = new Uint8Array(a.length + b.length);
+  out.set(a, 0);
+  out.set(b, a.length);
+  return out;
+};
 
 const errorKindIsGone = (segments: readonly Segment[]): boolean =>
   !segments.some((segment) => !segment.removed && segment.state === 'failed');
@@ -103,6 +127,7 @@ const stopsTheQueue = (kind: DictationErrorKind): boolean =>
 
 export const useDictation = (deps: UseDictationDeps): DictationApi => {
   const [phase, setPhase] = useState<DictationState>('idle');
+  const [level, setLevel] = useState(0);
   const [text, setText] = useState('');
   const [parts, setParts] = useState<DictationPart[]>([]);
   const [secondsLeft, setSecondsLeft] = useState(deps.secondsLeftToday);
@@ -111,6 +136,8 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
 
   const phaseRef = useRef<DictationState>('idle');
   const segmentsRef = useRef<Segment[]>([]);
+  /** Where the next piece of each recording sits on its own timeline, in milliseconds. */
+  const timelineRef = useRef<Map<number, number>>(new Map());
   const chainRef = useRef<Promise<void>>(Promise.resolve());
   const recorderRef = useRef<DictationRecorder | null>(null);
   const intervalRef = useRef<unknown>(null);
@@ -172,7 +199,13 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
       const piece = segment.piece;
       segment.piece = null;
       if (hand !== undefined && isRetryableError(segment.error)) {
-        const item: RecoveredFailedPart = { id: segment.id, error: segment.error ?? 'failed', piece };
+        const item: RecoveredFailedPart = {
+          id: segment.id,
+          error: segment.error ?? 'failed',
+          piece,
+          startMs: segment.startMs,
+          endMs: segment.endMs,
+        };
         kept.push(item);
       } else {
         piece.bytes.fill(0);
@@ -183,7 +216,11 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
 
   const setPhaseSafe = useCallback((next: DictationState): void => {
     phaseRef.current = next;
-    if (aliveRef.current) setPhase(next);
+    if (aliveRef.current) {
+      setPhase(next);
+      // The bars fall to 0 as soon as the microphone is no longer recording.
+      if (next !== 'recording') setLevel(0);
+    }
   }, []);
 
   const clearTimer = useCallback((): void => {
@@ -227,6 +264,8 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
           id: segment.id,
           state: segment.state,
           text: segment.state === 'done' ? segment.text : '',
+          startMs: segment.startMs,
+          endMs: segment.endMs,
           ...(segment.state === 'failed' && segment.error !== undefined ? { error: segment.error } : {}),
         })),
     );
@@ -288,6 +327,7 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
     async (segment: Segment, generation: number): Promise<void> => {
       const piece = segment.piece;
       if (piece === null || segment.removed || generationRef.current !== generation) return;
+      segment.startedSend = true;
       let result: DictationPieceResult;
       try {
         result = await deps.client.send(piece);
@@ -360,6 +400,9 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
           stoppedAsFailedRef.current = null;
           if (aliveRef.current || closingRef.current) {
             // The final piece of a recording stopped by a queue-stopping refusal: kept as a failed part.
+            const stoppedStart = timelineRef.current.get(generation) ?? 0;
+            const stoppedEnd = stoppedStart + Math.max(0, piece.durationMs);
+            timelineRef.current.set(generation, stoppedEnd);
             segmentsRef.current.push({
               id: nextIdRef.current,
               piece,
@@ -368,6 +411,9 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
               removed: false,
               handedOn: false,
               error: stopped.kind,
+              startMs: stoppedStart,
+              endMs: stoppedEnd,
+              startedSend: false,
             });
             nextIdRef.current += 1;
             publishSegments();
@@ -381,6 +427,49 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
         syncDraining();
         return;
       }
+      // A final tail under 1 s is never sent as a piece of its own when the piece before it is still waiting:
+      // fold it into that piece so a lone word is not dropped or billed as a whole second.
+      if (piece.durationMs < SHORT_TAIL_MS) {
+        let previous: Segment | undefined;
+        for (let i = segmentsRef.current.length - 1; i >= 0; i -= 1) {
+          const candidate = segmentsRef.current[i];
+          if (candidate !== undefined && !candidate.removed) {
+            previous = candidate;
+            break;
+          }
+        }
+        if (
+          previous !== undefined &&
+          previous.state === 'sending' &&
+          !previous.startedSend &&
+          previous.piece !== null
+        ) {
+          const before = previous.piece;
+          const mergedBytes = concatBytes(before.bytes, piece.bytes);
+          const mergedDuration = before.durationMs + Math.max(0, piece.durationMs);
+          before.bytes.fill(0);
+          piece.bytes.fill(0);
+          previous.piece = {
+            bytes: mergedBytes,
+            mime: before.mime !== '' ? before.mime : piece.mime,
+            durationMs: mergedDuration,
+          };
+          previous.endMs = previous.startMs + mergedDuration;
+          timelineRef.current.set(generation, previous.endMs);
+          publishSegments();
+          syncDraining();
+          return;
+        }
+        // No piece before to fold into: send it only if it meets the relay's minimum.
+        if (piece.durationMs < DICTATION_MIN_MS) {
+          piece.bytes.fill(0);
+          syncDraining();
+          return;
+        }
+      }
+      const startMs = timelineRef.current.get(generation) ?? 0;
+      const endMs = startMs + Math.max(0, piece.durationMs);
+      timelineRef.current.set(generation, endMs);
       const segment: Segment = {
         id: nextIdRef.current,
         piece,
@@ -388,6 +477,9 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
         text: '',
         removed: false,
         handedOn: false,
+        startMs,
+        endMs,
+        startedSend: false,
       };
       nextIdRef.current += 1;
       segmentsRef.current.push(segment);
@@ -454,6 +546,8 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
     }
     const generation = generationRef.current + 1;
     generationRef.current = generation;
+    // Each recording's parts are timed from its own start.
+    timelineRef.current = new Map([[generation, 0]]);
     // A stopped recording's last piece may still arrive after this new start: keep its refusal marker until then.
     forcedPausedRef.current = false;
     // Whatever was already received stays: a new recording continues after it.
@@ -479,6 +573,10 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
           });
         },
         maxTotalMs: Math.max(1, secondsRef.current) * 1000,
+        onLevel: (value) => {
+          if (!aliveRef.current || phaseRef.current !== 'recording') return;
+          setLevel(Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0);
+        },
       });
       recorderRef.current = recorder;
       try {
@@ -537,7 +635,11 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
 
   const retryFailed = useCallback(
     async (id?: number): Promise<void> => {
-      if (phaseRef.current === 'recording' || phaseRef.current === 'asking' || phaseRef.current === 'finishing') return;
+      if (phaseRef.current === 'recording' || phaseRef.current === 'asking' || phaseRef.current === 'finishing') {
+        // Refused while the microphone is still in use: say why through the hook's error.
+        if (aliveRef.current) setError('still_recording');
+        return;
+      }
       const failed = segmentsRef.current.filter(
         (segment) =>
           !segment.removed &&
@@ -556,6 +658,7 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
         if (previousError !== 'offline' && segment.piece !== null) renewPieceId(segment.piece);
         segment.state = 'sending';
         segment.error = undefined;
+        segment.startedSend = true;
         chainRef.current = chainRef.current
           .catch(() => undefined)
           .then(() => sendSegment(segment, generation));
@@ -573,7 +676,11 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
 
   const dropFailed = useCallback(
     (id?: number): void => {
-      if (phaseRef.current === 'recording' || phaseRef.current === 'asking' || phaseRef.current === 'finishing') return;
+      if (phaseRef.current === 'recording' || phaseRef.current === 'asking' || phaseRef.current === 'finishing') {
+        // Refused while the microphone is still in use: say why through the hook's error.
+        if (aliveRef.current) setError('still_recording');
+        return;
+      }
       for (const segment of segmentsRef.current) {
         if (segment.state === 'failed' && !segment.removed && (id === undefined || segment.id === id)) {
           segment.removed = true;
@@ -678,6 +785,7 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
       while (used.has(id)) id += 1;
       used.add(id);
       if (id >= next) next = id + 1;
+      const recoveredStart = item.startMs ?? 0;
       segmentsRef.current.push({
         id,
         piece: item.piece,
@@ -686,6 +794,9 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
         removed: false,
         handedOn: false,
         error: item.error,
+        startMs: recoveredStart,
+        endMs: item.endMs ?? recoveredStart + Math.max(0, item.piece.durationMs),
+        startedSend: true,
       });
     }
     nextIdRef.current = next;
@@ -729,5 +840,5 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
     };
   }, [handOverFailed, syncDraining]);
 
-  return { state: phase, text, parts, secondsLeft, failedCount, error, start, stop, retryFailed, dropFailed, halt, discard };
+  return { state: phase, level, text, parts, secondsLeft, failedCount, error, start, stop, retryFailed, dropFailed, halt, discard };
 };
