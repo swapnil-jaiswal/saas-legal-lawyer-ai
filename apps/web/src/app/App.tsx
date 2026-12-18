@@ -2,6 +2,7 @@
 // Google account. The account's store, device id and sync session live in
 // useDrafts; this file is the frame around them.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import type { DraftMeta, DraftRecord, DraftStatus, DeviceId, IsoDate, IsoDateTime, UsageSnapshot } from '@arzi/core/types';
 import type { CourtTemplate } from '@arzi/core/template';
 import { mergeDrafts } from '@arzi/core/drafts';
@@ -29,7 +30,7 @@ import { UsageMeter } from '../ui/UsageMeter';
 import { BackupPanel } from '../features/backup/BackupPanel';
 import { DisconnectDrive } from '../features/settings/DisconnectDrive';
 import { SignInAgainBar } from '../components/SignInAgainBar';
-import type { OneSignIn, OneSignInScreenProps, SyncLineProps } from '../contractAuth';
+import type { OneSignIn, OneSignInScreenProps } from '../contractAuth';
 import { DraftsSearch } from '../features/drafts/DraftsSearch';
 import { DueList } from '../features/drafts/DueList';
 import { NewDraftForm } from '../features/drafts/NewDraftForm';
@@ -55,6 +56,10 @@ import { useAnnexureRuleLibrary } from './useAnnexureWarnings';
 import { browserApprovalStore } from './approval';
 import type { ApprovalStore } from './approval';
 import { MatterWorkspace } from './MatterWorkspace';
+import type { WorkspaceTab } from './MatterWorkspace';
+import { useNavHistory } from './navHistory';
+import type { NavPlace } from './navHistory';
+import { announce } from '../ui/announce';
 import { CreditsView } from '../features/authorities/CreditsView';
 import { anyDraftHoldsIkData } from '../features/authorities/ikCreditHold';
 import { useHindiSound } from './useHindiSound';
@@ -99,6 +104,14 @@ const NAV: { id: View; labelKey: string }[] = [
   { id: 'settings', labelKey: 'nav.settings' },
 ];
 
+// Every view the address may name, and every tab of an open draft, in the order they are shown.
+const VIEW_IDS: readonly View[] = ['due', 'drafts', 'backup', 'settings', 'credits'];
+const WORKSPACE_TABS: readonly WorkspaceTab[] = ['entry', 'preview', 'sections', 'questions', 'authorities', 'export'];
+
+// The name of a view, in the interface language: the page title and the announcer say it, never a draft's name.
+const viewLabelKey = (view: View): string => NAV.find((item) => item.id === view)?.labelKey
+  ?? (view === 'credits' ? 's2cite.ik.credits_heading' : 'nav.due');
+
 // The three ways the drafts view shows the same drafts: the version 1 list, the tracker table and the week.
 type DraftView = 'list' | 'tracker' | 'week';
 
@@ -113,8 +126,8 @@ const viewSwitchStyle = { display: 'flex', flexWrap: 'wrap', gap: 8, margin: '0 
 const viewButtonStyle = { minHeight: 44, padding: '6px 12px', fontSize: 15, cursor: 'pointer' } as const;
 const pressedButtonStyle = { ...viewButtonStyle, fontWeight: 700, textDecoration: 'underline' } as const;
 
-// The one control that deletes the draft sits at the foot of its page, a step away from the work above it.
-const deleteRowStyle = { marginTop: 16 } as const;
+// The question that confirms the delete keeps its own row inside the "Draft actions" menu of the workspace header.
+const deleteRowStyle = { marginTop: 8 } as const;
 
 // The definitions a new draft may be started as, in picker order: petition first, as version 1 could only make one.
 const DOC_TYPE_CHOICES: DocTypeChoice[] = ALL_DEFINITIONS.map((definition) => ({
@@ -317,6 +330,10 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const [reloadToken, setReloadToken] = useState(0);
 
   const [view, setView] = useState<View>('due');
+  // The tab of the open draft, held here so the address and Back can name it.
+  const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>('entry');
+  // The new-draft form is closed once drafts exist; it opens on the button beside the heading.
+  const [newDraftOpen, setNewDraftOpen] = useState(false);
   const [persistence, setPersistence] = useState<PersistState>('unknown');
   const [editingRecord, setEditingRecord] = useState<DraftRecord | null>(null);
   const [restoreNotice, setRestoreNotice] = useState<string | null>(null);
@@ -725,21 +742,24 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   }, []);
 
   const openById = drafts.open;
-  // Any list of drafts opens the same way: the draft comes to the front, whatever was in front before it.
+  // Any list of drafts opens the same way: the draft comes to the front, whatever was in front before it. It starts on
+  // the Entry tab, as a draft always has.
   const openDraft = useCallback(
     (id: string): void => {
       // A question asked about one draft is never left open on another.
       setDeleteAsking(false);
       openById(id);
+      setWorkspaceTab('entry');
       bringDraftToFront();
     },
     [openById, bringDraftToFront],
   );
 
-  // Closing a draft puts the drafts view in front: the meter and the list are what the advocate works from next.
+  // Closing a draft puts the drafts view in front: the status row and the list are what the advocate works from next.
   const closeDraft = useCallback((): void => {
     setDeleteAsking(false);
     openById(null);
+    setWorkspaceTab('entry');
     void reload();
     setView('drafts');
     setDraftInFront(false);
@@ -776,11 +796,13 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // The lists are read again then: a date, a title or a court written in the draft shows in them without closing it.
   const chooseView = useCallback((id: string): void => {
     setDeleteAsking(false);
-    setView(NAV.find((item) => item.id === id)?.id ?? 'due');
+    const next = NAV.find((item) => item.id === id)?.id ?? 'due';
+    setView(next);
     setDraftInFront(false);
     setTopSignal((count) => count + 1);
+    announce(t(viewLabelKey(next)));
     void reload();
-  }, [reload]);
+  }, [reload, t]);
 
   // The folded draft may still be writing its last words when a list is already in front: the list follows that write.
   const draftInFrontRef = useRef(draftInFront);
@@ -906,6 +928,49 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   }, [editingRecord]);
   const annexureRules = useAnnexureRuleLibrary(annexureCourt?.id ?? '', annexureCourt?.name ?? '', { newId, now });
 
+  // The list and the open draft. They stay above the sign-in returns with the hooks that read them: the place the
+  // address keeps, and the page title, are asked every render, signed in or not.
+  const rows: DraftMeta[] = drafts.drafts ?? [];
+  // The list is null while the account's store is read, and after a read that failed.
+  const loading = drafts.drafts === null && drafts.notice === null;
+  const opened = drafts.openId === null ? null : (rows.find((draft) => draft.id === drafts.openId && !draft.deleted) ?? null);
+  // The record of the open draft, once it has been read: the page the advocate works on. While it is still being read,
+  // this is null, so the drafts view is what shows and never an empty page. A draft deleted elsewhere stays on its page
+  // until it is closed, because words typed here may not be stored anywhere yet.
+  const openRecord =
+    editingRecord !== null && editingRecord.meta.id === drafts.openId && !editingRecord.meta.deleted ? editingRecord : null;
+  const deletedElsewhere = openRecord !== null && opened === null && drafts.drafts !== null;
+  // The page in front. A view the advocate chose is in front until a draft is opened or brought back.
+  const draftShown = openRecord !== null && draftInFront;
+
+  // The place the address holds: the view, the draft's own random id when a draft is in front, and its tab. Never a
+  // title, a name or any word of the draft.
+  const draftInPlace = draftInFront && drafts.openId !== null ? drafts.openId : null;
+  const place: NavPlace = useMemo(
+    () => ({ view, draft: draftInPlace, tab: draftInPlace === null ? null : workspaceTab }),
+    [view, draftInPlace, workspaceTab],
+  );
+  // Back or Forward brings the place of that history entry in front, opening its draft when it has to.
+  const applyPlace = useCallback((next: NavPlace): void => {
+    const nextView = VIEW_IDS.find((id) => id === next.view) ?? 'due';
+    setDeleteAsking(false);
+    setView(nextView);
+    if (next.draft === null) {
+      setDraftInFront(false);
+      return;
+    }
+    if (drafts.openId !== next.draft) openById(next.draft);
+    const nextTab = WORKSPACE_TABS.find((id) => id === next.tab) ?? 'entry';
+    setWorkspaceTab(nextTab);
+    setDraftInFront(true);
+  }, [drafts.openId, openById]);
+  useNavHistory(place, applyPlace, VIEW_IDS, WORKSPACE_TABS);
+
+  // The title names the view, in the interface language, and never the draft.
+  useEffect(() => {
+    document.title = t(viewLabelKey(view));
+  }, [view, t]);
+
   // The sign-in screen's one-button props, only in redirect mode: a plain GoogleAuth and a relay that does not offer
   // one sign-in keep the older screen, whose button Google draws.
   const signInScreen: OneSignInScreenProps = oneSignIn === null || !redirectMode
@@ -921,8 +986,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
           },
         },
       };
-  // The small line of SyncStatus is shown only in redirect mode: the older button path stays exactly as it was.
-  const syncLine: SyncLineProps = redirectMode ? { line: true } : {};
+  // The small line of SyncStatus is shown in the quiet status row of Due and Drafts; the settings screen carries the
+  // full card.
 
   if (!ready) return <SignInScreen status="loading" renderGoogleButton={auth.renderButton} {...signInScreen} />;
   if (authError !== null) {
@@ -983,25 +1048,13 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       </div>
     );
 
-  const rows: DraftMeta[] = drafts.drafts ?? [];
-  // The list is null while the account's store is read, and after a read that failed.
-  const loading = drafts.drafts === null && drafts.notice === null;
   const loadingDrafts = (
     <p style={{ margin: 0, color: 'var(--ink-soft)' }} role="status">
       Loading drafts…
     </p>
   );
-  const opened = drafts.openId === null ? null : (rows.find((draft) => draft.id === drafts.openId && !draft.deleted) ?? null);
-
-  // The record of the open draft, once it has been read: the page the advocate works on. While it is still being read,
-  // this is null, so the drafts view is what shows and never an empty page. A draft deleted elsewhere stays on its page
-  // until it is closed, because words typed here may not be stored anywhere yet.
-  const openRecord =
-    editingRecord !== null && editingRecord.meta.id === drafts.openId && !editingRecord.meta.deleted ? editingRecord : null;
-  const deletedElsewhere = openRecord !== null && opened === null && drafts.drafts !== null;
-  // The page in front. A view the advocate chose is in front until a draft is opened or brought back.
-  const draftShown = openRecord !== null && draftInFront;
-
+  // With no draft the new-draft form is open; once drafts exist it opens from the button beside the heading.
+  const newDraftFormOpen = !loading && (rows.length === 0 || newDraftOpen);
 
   // The drafts view. The list comes first because that is what an advocate's six drafts looked like before; the
   // tracker and the week are one press away, over the same drafts and the same store.
@@ -1034,6 +1087,33 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     );
 
   const workspace = p.workspace;
+  // The one control that deletes the open draft lives in the workspace header's "Draft actions" menu. One press asks
+  // the question and the second deletes; the question keeps the words, the role and the focus on "Keep it" it had.
+  const deleteActions: ReactNode =
+    openRecord === null || deletedElsewhere ? undefined : deleteAsking ? (
+      <div className="app-banner" role="group" aria-labelledby="delete-question" style={deleteRowStyle}>
+        <p id="delete-question" role="alert" style={{ margin: 0 }}>
+          {t('drafts.delete_question', { title: openRecord.meta.title })}
+        </p>
+        <button type="button" onClick={deleteThisDraft}>
+          {t('drafts.delete')}
+        </button>
+        <button type="button" ref={keepButtonRef} onClick={keepDraft}>
+          {t('drafts.delete_keep')}
+        </button>
+      </div>
+    ) : (
+      <button type="button" className="btn-quiet" ref={deleteButtonRef} onClick={() => setDeleteAsking(true)}>
+        {t('drafts.delete_this')}
+      </button>
+    );
+  // The controlled tab and the header actions are the shared contract of the workspace header; the spread keeps this
+  // file building against the base before that piece lands too.
+  const workspaceExtras = {
+    tab: workspaceTab,
+    onTab: setWorkspaceTab,
+    ...(deleteActions === undefined ? {} : { headerActions: deleteActions }),
+  };
   // The switch beside the fields of the draft is handed down only while the draft is in front. A view in front of it
   // shows the one on the settings screen instead, so the page never holds two boxes that say the same state, and a
   // press of Alt and H is answered by the one listener mounted above both.
@@ -1061,36 +1141,17 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         onClose={closeDraft}
         onStored={draftStored}
         onOpenSettings={() => { chooseView('settings') }}
+        {...workspaceExtras}
       />
     ) : null;
 
-  // The draft's own page: the workspace, and under it the one control that deletes the draft. Both live in a wrapper
-  // that is hidden, not unmounted, while a view is in front, so a typed word and a running request are still there
-  // when the advocate comes back to it.
+  // The draft's own page: the workspace, in a wrapper that is hidden, not unmounted, while a view is in front, so a
+  // typed word and a running request are still there when the advocate comes back to it. Deleting is in the header.
   const draftPage =
     openRecord === null ? null : (
       <div ref={draftPageRef} hidden={!draftShown}>
         {deletedElsewhere ? <p className="app-banner" role="status">{t('drafts.deleted_elsewhere')}</p> : null}
         {workspaceView}
-        {deletedElsewhere ? null : deleteAsking ? (
-          <div className="app-banner" role="group" aria-labelledby="delete-question" style={deleteRowStyle}>
-            <p id="delete-question" role="alert" style={{ margin: 0 }}>
-              {t('drafts.delete_question', { title: openRecord.meta.title })}
-            </p>
-            <button type="button" onClick={deleteThisDraft}>
-              {t('drafts.delete')}
-            </button>
-            <button type="button" ref={keepButtonRef} onClick={keepDraft}>
-              {t('drafts.delete_keep')}
-            </button>
-          </div>
-        ) : (
-          <div style={deleteRowStyle}>
-            <button type="button" className="btn-quiet" ref={deleteButtonRef} onClick={() => setDeleteAsking(true)}>
-              {t('drafts.delete_this')}
-            </button>
-          </div>
-        )}
       </div>
     );
 
@@ -1131,6 +1192,17 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     ) : view === 'settings' ? (
       <section aria-labelledby="settings-heading">
         <h1 id="settings-heading" className="view-heading">{t('nav.settings')}</h1>
+        {/* The full usage meter and the Drive card live here; Due and Drafts carry only one quiet status row. */}
+        <UsageMeter usage={usage} loading={usageLoading} />
+        {account === null ? null : (
+          <SyncStatus
+            state={drafts.sync.state}
+            lastSyncedAt={drafts.sync.lastSyncedAt}
+            onSyncNow={drafts.syncNow}
+            onConnect={drafts.connectDrive}
+            pending={drafts.sync.pending === true}
+          />
+        )}
         <LanguageSettings
           t={t}
           uiLang={uiLang}
@@ -1183,38 +1255,57 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       </section>
     ) : view === 'drafts' ? (
       <section aria-labelledby="drafts-heading">
-        <h1 id="drafts-heading" className="view-heading">{t('nav.drafts')}</h1>
-        <NewDraftForm
-          // A new draft takes the language and the numerals chosen at this moment, and keeps them from then on. It also
-          // starts with a copy of the default set of page values of its document type, when one is named.
-          onCreate={(input) => {
-            const docType = input.docType ?? DOC_TYPE_CHOICES[0]?.id;
-            const set = docType === undefined ? null : defaultPageSetFor(pageLibrary, docType);
-            const copy = set === null ? undefined : draftSettingsFromSet(set);
-            // A paper the advocate picked is the draft's own paper, written beside the copy of the set: the stored meta
-            // paper, the form and the file then agree, because useDrafts reads the paper from these very values.
-            const settings = copy === undefined || input.ownPaper === undefined
-              ? copy
-              : setOwnPageValue(copy, 'paper', { size: input.ownPaper });
-            return drafts.createDraft({
-              title: input.title,
-              paperSize: input.paperSize,
-              ...(input.docType === undefined ? {} : { docType: input.docType }),
-              draftLanguage,
-              draftNumerals: devanagariNumerals ? 'devanagari' : 'latin',
-              ...(settings === undefined ? {} : { pageSettings: settings }),
-            });
-          }}
-          // The paper control starts on the paper of the type's default set, and moves with the type until the
-          // advocate picks one; a set that prints on its own size is named in the form, with that size.
-          setPaperFor={(docType) => {
-            const set = docType === undefined ? null : defaultPageSetFor(pageLibrary, docType);
-            return set === null ? null : { paper: set.values.paper, setName: set.name };
-          }}
-          docTypeChoices={DOC_TYPE_CHOICES}
-          defaultDocType={DOC_TYPE_CHOICES[0]?.id}
-          t={t}
-        />
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+          <h1 id="drafts-heading" className="view-heading">{t('nav.drafts')}</h1>
+          {rows.length > 0 ? (
+            <button
+              type="button"
+              className="btn-quiet"
+              aria-expanded={newDraftFormOpen}
+              aria-controls="new-draft-form"
+              onClick={() => setNewDraftOpen((open) => !open)}
+            >
+              {t('design_a.new_draft')}
+            </button>
+          ) : null}
+        </div>
+        {/* With no drafts the form is open at once; once drafts exist the list comes first and "+ New draft" opens it. */}
+        {!newDraftFormOpen ? null : (
+          <div id="new-draft-form">
+            <NewDraftForm
+              // A new draft takes the language and the numerals chosen at this moment, and keeps them from then on. It also
+              // starts with a copy of the default set of page values of its document type, when one is named.
+              onCreate={(input) => {
+                const docType = input.docType ?? DOC_TYPE_CHOICES[0]?.id;
+                const set = docType === undefined ? null : defaultPageSetFor(pageLibrary, docType);
+                const copy = set === null ? undefined : draftSettingsFromSet(set);
+                // A paper the advocate picked is the draft's own paper, written beside the copy of the set: the stored meta
+                // paper, the form and the file then agree, because useDrafts reads the paper from these very values.
+                const settings = copy === undefined || input.ownPaper === undefined
+                  ? copy
+                  : setOwnPageValue(copy, 'paper', { size: input.ownPaper });
+                setNewDraftOpen(false);
+                return drafts.createDraft({
+                  title: input.title,
+                  paperSize: input.paperSize,
+                  ...(input.docType === undefined ? {} : { docType: input.docType }),
+                  draftLanguage,
+                  draftNumerals: devanagariNumerals ? 'devanagari' : 'latin',
+                  ...(settings === undefined ? {} : { pageSettings: settings }),
+                });
+              }}
+              // The paper control starts on the paper of the type's default set, and moves with the type until the
+              // advocate picks one; a set that prints on its own size is named in the form, with that size.
+              setPaperFor={(docType) => {
+                const set = docType === undefined ? null : defaultPageSetFor(pageLibrary, docType);
+                return set === null ? null : { paper: set.values.paper, setName: set.name };
+              }}
+              docTypeChoices={DOC_TYPE_CHOICES}
+              defaultDocType={DOC_TYPE_CHOICES[0]?.id}
+              t={t}
+            />
+          </div>
+        )}
         <div role="group" aria-label={t('drafts.view.label')} style={viewSwitchStyle}>
           {DRAFT_VIEWS.map((option) => (
             <button
@@ -1248,35 +1339,62 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       </section>
     );
 
-  return (
-    <AppLayout
-      email={session.email}
-      nav={NAV.map((item) => ({ id: item.id, label: t(item.labelKey) }))}
-      // While the draft is in front, no view is the page the advocate is on: the draft is.
-      current={draftShown ? '' : view}
-      onNavigate={chooseView}
-      onSignOut={signOut}
-      banner={banner}
-    >
-      {signInAgainBar}
-      {stillOpenBar}
-      {/* The meter and the Drive box belong to the views the navigation opens: the open draft is not one of them, so
-          they are not on its page. Neither holds anything the advocate typed. */}
-      {draftShown ? null : <UsageMeter usage={usage} loading={usageLoading} />}
-      {draftShown || account === null ? null : (
+  // One quiet status row above Due and Drafts: what usage stands at, where drafts are saved, and the way to the full
+  // cards in Settings. A real sync failure keeps its alert, in full.
+  const statusRow = draftShown || account === null || (view !== 'due' && view !== 'drafts') ? null : (
+    <div className="status-row">
+      <UsageMeter usage={usage} loading={usageLoading} compact />
+      {drafts.sync.state === 'error' ? (
         <SyncStatus
           state={drafts.sync.state}
           lastSyncedAt={drafts.sync.lastSyncedAt}
           onSyncNow={drafts.syncNow}
           onConnect={drafts.connectDrive}
           pending={drafts.sync.pending === true}
-          {...syncLine}
+        />
+      ) : (
+        <SyncStatus
+          state={drafts.sync.state}
+          lastSyncedAt={drafts.sync.lastSyncedAt}
+          onSyncNow={drafts.syncNow}
+          onConnect={drafts.connectDrive}
+          pending={drafts.sync.pending === true}
+          line
         />
       )}
+      <a
+        href="#/settings"
+        onClick={(event) => {
+          event.preventDefault();
+          chooseView('settings');
+        }}
+      >
+        {t('nav.settings')}
+      </a>
+    </div>
+  );
+
+  // The layout's current-item kind is part of the shared contract; the spread keeps this file building before that
+  // piece lands too. Inside an open draft the view "Drafts" is current with aria-current="true".
+  const layoutExtra = { currentKind: draftShown ? ('true' as const) : ('page' as const) };
+
+  return (
+    <AppLayout
+      email={session.email}
+      nav={NAV.map((item) => ({ id: item.id, label: t(item.labelKey) }))}
+      current={draftShown ? 'drafts' : view}
+      onNavigate={chooseView}
+      onSignOut={signOut}
+      banner={banner}
+      {...layoutExtra}
+    >
+      {signInAgainBar}
+      {stillOpenBar}
       {unsavedField}
-      {/* The list, the tracker, the week and the due list, folded away under the open draft rather than unmounted: a
-          title half typed into the new-draft form and the filters the advocate chose are still there when it closes. */}
-      <div hidden={draftShown}>{body}</div>
+      <div hidden={draftShown}>
+        {statusRow}
+        {body}
+      </div>
       {draftPage}
       <p className="app-note">{t('workspace.app.first_draft_note')}</p>
       {/* The foot of every signed-in screen: the one way to the Credits view, and only while their data is really used:

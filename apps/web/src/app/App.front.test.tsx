@@ -97,6 +97,20 @@ const openDraft = async (title = TITLE): Promise<void> => {
 /** The workspace heading, which is the draft's own name: the place where reading starts. */
 const workspaceHeading = (): HTMLElement | null => document.getElementById('workspace-heading');
 
+/** Opens the "Draft actions" menu of the workspace header when that piece is present, so the delete control is in sight. */
+const openDraftActions = async (): Promise<void> => {
+  const menu = screen.queryByRole('button', { name: 'Draft actions' });
+  if (menu !== null && menu.getAttribute('aria-expanded') !== 'true') await userEvent.click(menu);
+};
+/** The delete control of the open draft, inside "Draft actions"; opens the menu when it is closed. */
+const findDeleteButton = async (): Promise<HTMLElement> => {
+  const shown = screen.queryByRole('button', { name: 'Delete this draft' });
+  if (shown !== null) return shown;
+  await openDraftActions();
+  return screen.findByRole('button', { name: 'Delete this draft' });
+};
+
+
 /** The nav items that answer to a screen reader as the page it is on. */
 const markedItems = (navigation: HTMLElement): HTMLElement[] =>
   within(navigation)
@@ -153,10 +167,12 @@ describe('a draft that is open is the only thing on the page', () => {
     expect(scrollTo).toHaveBeenCalledWith(0, 0);
   });
 
-  it('has no view marked in the navigation while the draft is in front', async () => {
+  it('marks the drafts view as current while the draft is in front, and the chosen view after', async () => {
     renderApp();
     await openDraft();
-    expect(markedItems(await nav())).toEqual([]);
+    // Inside an open draft the view Drafts is current with aria-current="true", not "page".
+    expect(within(await nav()).getByRole('button', { name: 'Drafts' })).toHaveAttribute('aria-current', 'true');
+    expect(markedItems(await nav())).toHaveLength(1);
 
     // A press on a view puts that view in front, and that is what the navigation then marks.
     await goTo('Settings');
@@ -167,6 +183,17 @@ describe('a draft that is open is the only thing on the page', () => {
     renderApp();
     await goTo('Drafts');
     expect(within(await nav()).getByRole('button', { name: 'Drafts' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('says the chosen view in the announcer and names the view, never the draft, in the page title', async () => {
+    renderApp();
+    await openDraft();
+    // The title names the view the draft was opened from, never the draft's own long name.
+    expect(document.title).toBe('Drafts');
+    expect(document.title).not.toContain(TITLE);
+    await goTo('Settings');
+    expect(document.title).toBe('Settings');
+    await waitFor(() => expect(document.getElementById('app-announcer')?.textContent).toBe('Settings'));
   });
 
   it('opens the draft from the tracker and from the week too', async () => {
@@ -337,7 +364,7 @@ describe('closing the draft', () => {
 });
 
 describe('deleting the open draft', () => {
-  const deleteButton = (): HTMLElement => screen.getByRole('button', { name: 'Delete this draft' });
+  const deleteButton = async (): Promise<HTMLElement> => findDeleteButton();
   const question = (): string => `Delete "${TITLE}"? You cannot undo this here.`;
 
   it('asks with the draft named, and one press never deletes', async () => {
@@ -346,9 +373,9 @@ describe('deleting the open draft', () => {
 
     // The delete of the old box under the list is gone; this is the one control that deletes.
     expect(screen.queryByRole('button', { name: 'Delete draft' })).toBeNull();
-    expect(deleteButton()).toHaveClass('btn-quiet');
+    expect(await deleteButton()).toHaveClass('btn-quiet');
 
-    await userEvent.click(deleteButton());
+    await userEvent.click(await deleteButton());
     expect(screen.getByText(question())).toBeVisible();
     expect(screen.getByRole('button', { name: 'Delete draft' })).toBeVisible();
     // The question alone deletes nothing.
@@ -357,7 +384,7 @@ describe('deleting the open draft', () => {
     // Keep it closes the question and puts the focus back where the press was.
     await userEvent.click(screen.getByRole('button', { name: 'Keep it' }));
     expect(screen.queryByText(question())).toBeNull();
-    expect(deleteButton()).toHaveFocus();
+    expect(await deleteButton()).toHaveFocus();
     expect(fake.store.remove).not.toHaveBeenCalled();
     // The draft is still open and still whole.
     expect(screen.getByLabelText('Bare facts')).toBeVisible();
@@ -367,11 +394,11 @@ describe('deleting the open draft', () => {
     const { fake } = renderApp();
     await openDraft();
 
-    await userEvent.click(deleteButton());
+    await userEvent.click(await deleteButton());
     expect(screen.getByText(question())).toBeVisible();
     await userEvent.keyboard('{Escape}');
     expect(screen.queryByText(question())).toBeNull();
-    expect(deleteButton()).toHaveFocus();
+    expect(await deleteButton()).toHaveFocus();
     expect(fake.store.remove).not.toHaveBeenCalled();
   });
 
@@ -380,7 +407,7 @@ describe('deleting the open draft', () => {
     renderApp({ fake });
     await openDraft();
 
-    await userEvent.click(deleteButton());
+    await userEvent.click(await deleteButton());
     await userEvent.click(screen.getByRole('button', { name: 'Delete draft' }));
 
     await waitFor(() => expect(fake.store.remove).toHaveBeenCalledWith('d1', { [DEVICE]: 1 }, DEVICE, NOW));
@@ -399,7 +426,7 @@ describe('deleting the open draft', () => {
     // The draft changed after it was opened, so the store refuses the versions the advocate saw.
     fake.rows.set('d1', record({ id: 'd1', title: TITLE, versions: { [DEVICE]: 1, 'device-other': 1 }, revision: 2 }, {}));
 
-    await userEvent.click(deleteButton());
+    await userEvent.click(await deleteButton());
     await userEvent.click(screen.getByRole('button', { name: 'Delete draft' }));
 
     expect(await screen.findByText(/then delete again/i)).toBeVisible();
@@ -421,7 +448,7 @@ describe('what another draft or another device does to the open draft', () => {
     const fake = fakeStore([record({ id: 'd1', title: TITLE }, {}), record({ id: 'd2', title: 'Invented rent case' }, {})]);
     renderApp({ fake });
     await openDraft();
-    await userEvent.click(screen.getByRole('button', { name: 'Delete this draft' }));
+    await userEvent.click(await findDeleteButton());
     expect(screen.getByRole('alert')).toBeVisible();
     await openDraft('Invented rent case');
     expect(document.getElementById('delete-question')).toBeNull();

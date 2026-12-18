@@ -23,7 +23,7 @@ const approvalStore = () => {
 const renderApp = (o: { auth?: GoogleAuth; store?: ReturnType<typeof fakeStore> } = {}) => {
   const fake = o.store ?? fakeStore([record({})]);
   const sync = fakeStartSync();
-  render(
+  const view = render(
     <App
       auth={o.auth ?? fakeAuth(sessionA).auth}
       relay={fakeRelay({ ok: true, data: meOk })}
@@ -37,7 +37,7 @@ const renderApp = (o: { auth?: GoogleAuth; store?: ReturnType<typeof fakeStore> 
       approval={approvalStore()}
     />,
   );
-  return { store: fake, sync };
+  return { store: fake, sync, container: view.container };
 };
 
 const goTo = async (label: string) => {
@@ -198,7 +198,54 @@ describe('the settings screen', () => {
     await goTo('मसौदे');
     expect(await screen.findByLabelText('स्थिति')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'सूची' })).toBeInTheDocument();
+    // A draft exists, so the new-draft form is behind its own button beside the heading.
+    await userEvent.click(screen.getByRole('button', { name: '+ नया मसौदा' }));
     expect(screen.getByRole('button', { name: 'मसौदा बनाएँ' })).toBeInTheDocument();
+  });
+
+  it('keeps the draft list first and opens the new-draft form from the button beside the heading', async () => {
+    renderApp();
+    await goTo('Drafts');
+    // A draft exists: the list is in sight and the form is not open yet.
+    expect(await screen.findByRole('button', { name: 'Invented bail plea' })).toBeInTheDocument();
+    const open = screen.getByRole('button', { name: '+ New draft' });
+    expect(open).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('textbox', { name: 'Title' })).toBeNull();
+    await userEvent.click(open);
+    expect(open).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('textbox', { name: 'Title' })).toBeInTheDocument();
+    // Pressing it again folds the form away; the list is still there.
+    await userEvent.click(open);
+    expect(screen.queryByRole('textbox', { name: 'Title' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Invented bail plea' })).toBeInTheDocument();
+  });
+
+  it('carries one quiet status row above Due and Drafts and the full usage meter in Settings', async () => {
+    const { container } = renderApp();
+    await screen.findByRole('navigation', { name: 'Main' });
+    // Due: one .status-row with the usage words and the way to Settings.
+    expect(await screen.findByText(/2 of 10 drafts used, 8 left/)).toBeInTheDocument();
+    const row = container.querySelector('.status-row');
+    expect(row).not.toBeNull();
+    expect(within(row as HTMLElement).getByRole('link', { name: 'Settings' })).toBeInTheDocument();
+    expect(container.querySelector('.usage-meter__track')).toBeNull();
+    // Drafts: the same one row.
+    await goTo('Drafts');
+    expect(container.querySelector('.status-row')).not.toBeNull();
+    // Settings: the full meter (with its bars) and no status row.
+    await goTo('Settings');
+    expect(container.querySelector('.status-row')).toBeNull();
+    expect(container.querySelector('.usage-meter__track')).not.toBeNull();
+  });
+
+  it('names the view in the page title, never the draft', async () => {
+    renderApp();
+    await goTo('Drafts');
+    expect(document.title).toBe('Drafts');
+    await goTo('Settings');
+    expect(document.title).toBe('Settings');
+    await goTo('Due');
+    expect(document.title).toBe('Due');
   });
 
   it('keeps the draft language and the Devanagari numerals as the default for new drafts', async () => {

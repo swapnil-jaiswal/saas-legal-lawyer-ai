@@ -3,4 +3,5 @@
 import type { UiCatalogue } from '../signaturesNext'
 
 export const designAWords: UiCatalogue = {
+  'design_a.new_draft': { en: '+ New draft', hi: '+ नया मसौदा' },
 }
