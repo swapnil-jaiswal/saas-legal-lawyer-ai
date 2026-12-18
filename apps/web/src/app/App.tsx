@@ -981,7 +981,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
 
   // The list and the open draft. They stay above the sign-in returns with the hooks that read them: the place the
   // address keeps, and the page title, are asked every render, signed in or not.
-  const rows: DraftMeta[] = drafts.drafts ?? [];
+  const rows: DraftMeta[] = useMemo(() => drafts.drafts ?? [], [drafts.drafts]);
   // The list is null while the account's store is read, and after a read that failed.
   const loading = drafts.drafts === null && drafts.notice === null;
   const opened = drafts.openId === null ? null : (rows.find((draft) => draft.id === drafts.openId && !draft.deleted) ?? null);

@@ -86,6 +86,8 @@ describe('the Hindi by sound switch on the screens of the app', () => {
   beforeEach(() => {
     localStorage.clear();
     document.documentElement.lang = 'en';
+    // The first load reads the address, so each test starts with a clean one.
+    window.history.replaceState(null, '', '/');
   });
 
   it('is off at first, and the settings screen holds one box that turns it on', async () => {

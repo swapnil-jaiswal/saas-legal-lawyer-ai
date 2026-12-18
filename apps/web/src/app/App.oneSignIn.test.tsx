@@ -261,11 +261,15 @@ const findDeleteButton = async (): Promise<HTMLElement> => {
   await openDraftActions();
   return screen.findByRole('button', { name: 'Delete this draft' });
 };
+// Each test starts with a clean address, and so does each fresh page load inside a test.
+beforeEach(() => {
+  window.history.replaceState(null, '', '/');
+});
+
 describe('one sign-in at the sign-in screen', () => {
   beforeEach(() => {
     localStorage.clear();
     document.documentElement.lang = 'en';
-    window.history.replaceState(null, '', '/');
     signInSpy.latest = null;
     syncSpy.latest = null;
     workspaceSpy.flush = null;
@@ -496,6 +500,7 @@ describe('the SyncStatus line and the auto start of Drive', () => {
     ];
     for (const mode of modes) {
       cleanup();
+      window.history.replaceState(null, '', '/');
       syncSpy.latest = null;
       renderApp({ auth: mode.auth });
       await screen.findByRole('navigation', { name: 'Main' });

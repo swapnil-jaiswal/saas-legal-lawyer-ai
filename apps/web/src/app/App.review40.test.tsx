@@ -12,7 +12,6 @@ import { createApprovalStore } from './approval';
 import { DEVICE, NOW, fakeAuth, fakeRelay, fakeStartSync, fakeStore, meOk, record, sessionA } from './appFakes';
 
 const TITLE = 'Invented bail plea';
-const OTHER = 'Invented rent case';
 
 const approvals = () => {
   const allowed = new Map<string, string>();
