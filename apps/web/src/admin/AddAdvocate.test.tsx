@@ -1,0 +1,132 @@
+// W3: Add advocate. A change carries one idempotency id for its whole retry life: network failure or a 503 after the
+// write keeps the id so Retry repeats only the KV step; a definite refusal (409, 429, 400) starts fresh.
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { AdminAllowResponse } from '@arzi/core/apiAdmin';
+import type { AdminCall, AdminClient } from '../contractAdmin';
+import { AddAdvocate } from './AddAdvocate';
+
+const applied: AdminCall<AdminAllowResponse> = { ok: true, value: { result: 'applied', before: false, after: true } };
+
+const makeClient = () => {
+  const fn = vi.fn();
+  const client = { allowAdd: fn } as unknown as AdminClient;
+  return { client, allowAdd: fn };
+};
+
+const makeIds = () => {
+  let n = 0;
+  return vi.fn(() => `id-${++n}`);
+};
+
+const deferred = <T,>() => {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+};
+
+describe('AddAdvocate', () => {
+  it('opens a small form, sends the email lowercased with an id, and asks the page to refresh', async () => {
+    const { client, allowAdd } = makeClient();
+    allowAdd.mockResolvedValue(applied);
+    const onAdded = vi.fn();
+    render(<AddAdvocate client={client} onAdded={onAdded} newId={makeIds()} />);
+
+    expect(screen.queryByLabelText('Email')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Add advocate' }));
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: '  New.Advocate@Example.com ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+
+    await waitFor(() => expect(allowAdd).toHaveBeenCalledTimes(1));
+    expect(allowAdd).toHaveBeenCalledWith({ email: 'new.advocate@example.com', idempotencyId: 'id-1' });
+    await waitFor(() => expect(onAdded).toHaveBeenCalledTimes(1));
+    expect(await screen.findByRole('status')).toHaveTextContent('Added new.advocate@example.com.');
+    expect(screen.getByLabelText('Email')).toHaveValue('');
+  });
+
+  it('refuses a value that is not an email without calling the relay', async () => {
+    const { client, allowAdd } = makeClient();
+    render(<AddAdvocate client={client} onAdded={() => undefined} newId={makeIds()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add advocate' }));
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'not an email' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    expect(allowAdd).not.toHaveBeenCalled();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Enter an email address such as advocate@example.com.');
+  });
+
+  it('sends one request however fast Add is clicked', async () => {
+    const { client, allowAdd } = makeClient();
+    const d = deferred<AdminCall<AdminAllowResponse>>();
+    allowAdd.mockReturnValue(d.promise);
+    render(<AddAdvocate client={client} onAdded={() => undefined} newId={makeIds()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add advocate' }));
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'advocate@example.com' } });
+    const add = screen.getByRole('button', { name: 'Add' });
+    fireEvent.click(add);
+    fireEvent.click(add);
+    expect(allowAdd).toHaveBeenCalledTimes(1);
+    d.resolve(applied);
+    await screen.findByRole('status');
+  });
+
+  it('keeps the same id for Retry after a network failure and a 503', async () => {
+    const { client, allowAdd } = makeClient();
+    allowAdd
+      .mockResolvedValueOnce({ ok: false, kind: 'network' })
+      .mockResolvedValueOnce({ ok: false, kind: 'refused', status: 503, code: 'upstream_unavailable' })
+      .mockResolvedValueOnce(applied);
+    const onAdded = vi.fn();
+    render(<AddAdvocate client={client} onAdded={onAdded} newId={makeIds()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add advocate' }));
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'advocate@example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Retry is safe');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(allowAdd).toHaveBeenCalledTimes(2));
+    expect(allowAdd).toHaveBeenLastCalledWith({ email: 'advocate@example.com', idempotencyId: 'id-1' });
+    // The 503 after the write is still the same change: same id again.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(onAdded).toHaveBeenCalledTimes(1));
+    expect(allowAdd).toHaveBeenLastCalledWith({ email: 'advocate@example.com', idempotencyId: 'id-1' });
+  });
+
+  it('uses a new id after a definite refusal and after the email changes', async () => {
+    const { client, allowAdd } = makeClient();
+    allowAdd
+      .mockResolvedValueOnce({ ok: false, kind: 'refused', status: 429, code: 'rate_limited' })
+      .mockResolvedValueOnce({ ok: false, kind: 'network' })
+      .mockResolvedValueOnce(applied);
+    render(<AddAdvocate client={client} onAdded={() => undefined} newId={makeIds()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add advocate' }));
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'first@example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Too many changes');
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'second@example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(allowAdd).toHaveBeenCalledTimes(2));
+    expect(allowAdd).toHaveBeenLastCalledWith({ email: 'second@example.com', idempotencyId: 'id-2' });
+
+    await screen.findByRole('button', { name: 'Retry' });
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'third@example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(allowAdd).toHaveBeenCalledTimes(3));
+    expect(allowAdd).toHaveBeenLastCalledWith({ email: 'third@example.com', idempotencyId: 'id-3' });
+  });
+
+  it('says when the page is no longer available and offers no Retry', async () => {
+    const { client, allowAdd } = makeClient();
+    allowAdd.mockResolvedValue({ ok: false, kind: 'gone' });
+    render(<AddAdvocate client={client} onAdded={() => undefined} newId={makeIds()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add advocate' }));
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'advocate@example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('This page is not available.');
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+});
