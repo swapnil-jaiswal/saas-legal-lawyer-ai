@@ -19,6 +19,7 @@ test('the tracker is cards on a phone and document types read in Hindi', async (
     await titleBox.fill(title);
     if (docType !== undefined) await page.getByLabel('Document type').selectOption(docType);
     await page.getByRole('button', { name: 'Create draft' }).click();
+    await expect(page.getByRole('button', { name: title, exact: true }).first()).toBeVisible();
   }
 
   await page.getByRole('button', { name: 'Tracker', exact: true }).click();

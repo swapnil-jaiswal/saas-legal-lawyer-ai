@@ -289,8 +289,8 @@ for (const size of SIZES) {
     await row.getByRole('button', { name: 'Edit dates' }).click();
     await row.getByRole('textbox', { name: 'Due date' }).fill('2026-12-20');
     // The row writes through the account's store, so the tick arrives a moment after the press.
-    await row.getByLabel('Urgent').click();
-    await expect(row.getByLabel('Urgent')).toBeChecked();
+    await row.getByRole('checkbox', { name: 'Urgent' }).click();
+    await expect(row.getByRole('checkbox', { name: 'Urgent' })).toBeChecked();
     await expect(row.getByRole('textbox', { name: 'Due date' })).toHaveValue('2026-12-20');
 
     await expectPhoneScreen(page, size.width, `Drafts ${size.label}`);
@@ -336,7 +336,10 @@ for (const size of PORTRAIT) {
     }
     expect(checked, 'stops looked at').toBeGreaterThanOrEqual(5);
 
-    // A field that stands behind the bar when it takes the focus moves clear of it.
+    // A field that stands behind the bar when it takes the focus moves clear of it. The filters sit inside the
+    // "Filters (n)" fold (design stage 3), which is opened first when it is closed.
+    const filtersFold = page.getByRole('button', { name: /^Filters \(\d+\)$/ });
+    if ((await filtersFold.getAttribute('aria-expanded')) !== 'true') await filtersFold.click();
     const search = page.locator('main select').last();
     await page.evaluate('window.scrollTo(0, 0)');
     const fieldTop = (await search.boundingBox())!.y;
@@ -561,7 +564,11 @@ for (const size of SIZES) {
     await expectPhoneScreen(page, size.width, `Drafts with a 120-character title ${size.label}`);
 
     await page.getByRole('button', { name: LONG_TITLE }).click();
+    // Delete sits in the "Draft actions" menu (design stage 3): the menu is opened first when it is closed.
+    const actions = page.getByRole('button', { name: 'Draft actions' });
+    if ((await actions.getAttribute('aria-expanded')) !== 'true') await actions.click();
     await expect(page.getByRole('button', { name: 'Delete this draft' })).toBeVisible();
+    await page.keyboard.press('Escape');
     await expectPhoneScreen(page, size.width, `Open draft with a 120-character title ${size.label}`);
 
     // The same title as the workspace heading, with a party whose name is long and in Devanagari.

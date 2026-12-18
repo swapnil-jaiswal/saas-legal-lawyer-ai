@@ -106,9 +106,10 @@ export const ImportPanel: FC<ImportPanelProps> = ({
   };
   const t = useT();
   const scope = draftScope();
-  const [pasted, setPastedState] = useState(() => pastedByDraft.get(scope) ?? '');
+  const [pasted, setPastedState] = useState(() => (scope === '' ? '' : pastedByDraft.get(scope) ?? ''));
   const setPasted = (value: string): void => {
     setPastedState(value);
+    if (scope === '') return;
     if (value === '') pastedByDraft.delete(scope);
     else pastedByDraft.set(scope, value);
   };

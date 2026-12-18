@@ -108,9 +108,13 @@ test('the search and the filters find a draft by what is written inside it, and 
   await expect.poll(() => titles(page)).toHaveLength(2)
 
   // The type of document on its own: one notice among two drafts of different types.
-  await bar.getByRole('button', { name: 'Clear search and filters' }).click()
+  await page.getByRole('button', { name: 'Clear search and filters' }).click()
   await expect(search).toHaveValue('')
-  await bar.getByLabel('What kind of document').selectOption(NOTICE)
+  // The filters sit inside the "Filters (n)" fold (design stage 3); it is opened before its controls are used.
+  const filtersFold = page.getByRole('button', { name: /^Filters \(\d+\)$/ })
+  if ((await filtersFold.getAttribute('aria-expanded')) !== 'true') await filtersFold.click()
+  const filters = page.getByRole('region', { name: /^Filters/ })
+  await filters.getByLabel('What kind of document').selectOption(NOTICE)
   await expect.poll(() => titles(page)).toEqual([NOTICE_TITLE])
   // A type and a word that disagree leave nothing.
   await search.fill('quillfeather')
@@ -118,21 +122,21 @@ test('the search and the filters find a draft by what is written inside it, and 
 
   // Finished or not: both drafts are open, then the notice is filed from its own row.
   await bar.getByRole('button', { name: 'Clear search and filters' }).click()
-  await bar.getByLabel('Finished or not').selectOption('finished')
+  await filters.getByLabel('Finished or not').selectOption('finished')
   await expect(page.getByText('No draft matches the search and the filters.')).toBeVisible()
   await bar.getByRole('button', { name: 'Clear search and filters' }).click()
   await editDatesOf(page, NOTICE_TITLE)
   await rowOf(page, NOTICE_TITLE).getByLabel('Status').selectOption('filed')
-  await bar.getByLabel('Finished or not').selectOption('finished')
+  await filters.getByLabel('Finished or not').selectOption('finished')
   await expect.poll(() => titles(page)).toEqual([NOTICE_TITLE])
-  await bar.getByLabel('Finished or not').selectOption('open')
+  await filters.getByLabel('Finished or not').selectOption('open')
   await expect.poll(() => titles(page)).toEqual([WRIT])
 
   // The next date: the past holds the writ, and a draft with no next date is found by its own choice.
   await bar.getByRole('button', { name: 'Clear search and filters' }).click()
-  await bar.getByLabel('When is the next date').selectOption('past')
+  await filters.getByLabel('When is the next date').selectOption('past')
   await expect.poll(() => titles(page)).toEqual([WRIT])
-  await bar.getByLabel('When is the next date').selectOption('none')
+  await filters.getByLabel('When is the next date').selectOption('none')
   await expect.poll(() => titles(page)).toEqual([NOTICE_TITLE])
 
   // Nothing of the search is stored and nothing is sent: no draft holds the word, and the relay was never called
@@ -149,8 +153,10 @@ test('the search and the filters find a draft by what is written inside it, and 
   await bar.getByRole('button', { name: 'Clear search and filters' }).click()
   const scrollWidth = await page.evaluate<number>('document.documentElement.scrollWidth')
   expect(scrollWidth, 'no sideways scroll at 375 px').toBeLessThanOrEqual(375)
+  // The filters sit inside the "Filters (n)" fold region (design stage 3), beside the search bar, so the same
+  // measure covers the bar's own controls and the three selects of the fold: five controls, each at least 44 px.
   const heights = await page.evaluate<string[]>(`Array.from(
-    document.querySelectorAll('[role="search"] input, [role="search"] select, [role="search"] button'))
+    document.querySelectorAll('[role="search"] input, [role="search"] select, [role="search"] button, .fold__body:not([hidden]) select'))
     .map((el) => {
       const label = el.id === '' ? el.textContent : (document.querySelector('label[for="' + CSS.escape(el.id) + '"]') || el).textContent;
       return (label || '').trim().slice(0, 40) + ':' + Math.round(el.getBoundingClientRect().height);

@@ -1280,16 +1280,17 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       return;
     }
     setPendingPlace(null);
-    setView('drafts');
     const targetId = next.draft;
     const known = drafts.drafts !== null && rows.some((draft) => draft.id === targetId && !draft.deleted);
     if (!known) {
       // A ghost entry: the draft is closed through the same awaited flush as any switch, and the address it came from
-      // is replaced by #/drafts so Back leaves instead of bouncing onto the same entry again.
+      // is replaced by #/drafts so Back leaves instead of bouncing onto the same entry again. The Drafts view is not
+      // shown until the flush has answered, so a refused write keeps the page the advocate is on.
       const seq = ++switchSeq.current;
       const finish = (): void => {
         if (seq !== switchSeq.current) return;
         navHandleRef.current?.replaceNext();
+        setView('drafts');
         openById(null);
         setWorkspaceTab('entry');
         setDraftInFront(false);
@@ -1311,6 +1312,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       });
       return;
     }
+    setView('drafts');
     // Another draft replaces the open one through the same path as a list press: the dictation guard first, then the
     // awaited flush; a refused write keeps the current draft and place (the address is put back on them).
     if (drafts.openId !== targetId) {
@@ -1334,12 +1336,12 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     const nextTab = WORKSPACE_TABS.find((item) => item === pendingPlace.tab) ?? 'entry';
     const known = drafts.drafts !== null && rows.some((draft) => draft.id === id && !draft.deleted);
     setPendingPlace(null);
-    setView('drafts');
     if (!known) {
       const seq = ++switchSeq.current;
       const finish = (): void => {
         if (seq !== switchSeq.current) return;
         navHandleRef.current?.replaceNext();
+        setView('drafts');
         openById(null);
         setWorkspaceTab('entry');
         setDraftInFront(false);
@@ -1361,6 +1363,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       });
       return;
     }
+    setView('drafts');
     switchToDraft(id, nextTab, null, 'place');
   }, [pendingPlace, drafts.drafts, drafts.notice, drafts.openId, rows, openById, bringDraftToFront, t, switchToDraft, flushOpenDraft]);
 

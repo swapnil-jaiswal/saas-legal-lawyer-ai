@@ -2,7 +2,7 @@
 // recording stops and an in-page choice asks first, as the draft's Close does. "Go back" keeps the open draft
 // and its text; "Close anyway" opens the other draft.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within, act } from '@testing-library/react'
 import { DEFAULT_TEMPLATE } from '@arzi/core/template'
 import { App } from './App'
 import { createApprovalStore } from './approval'
@@ -201,6 +201,41 @@ describe('opening another draft while dictation is pending', () => {
     await waitFor(() =>
       expect(screen.getByRole('heading', { level: 1, name: 'Invented second draft' })).toBeTruthy(),
     )
+    expect(screen.queryByText('Dictated text has not been put in the draft.')).toBeNull()
+  })
+
+  // Review 40b item 1: Back across drafts goes through the same guard as a press in the list.
+  it('asks first when Back crosses to another draft with dictated text waiting, and Close anyway opens it', async () => {
+    window.history.replaceState(null, '', '/')
+    renderApp()
+    const nav = await screen.findByRole('navigation', { name: 'Main' })
+    fireEvent.click(within(nav).getByRole('button', { name: 'Drafts' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Invented first draft' }))
+    await screen.findByRole('heading', { level: 1, name: 'Invented first draft' })
+
+    fireEvent.click(within(nav).getByRole('button', { name: 'Drafts' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Invented second draft' }))
+    await screen.findByRole('heading', { level: 1, name: 'Invented second draft' })
+    fireEvent.click(screen.getByRole('button', { name: 'Dictate: Bare facts' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Receive text' }))
+
+    // Back once lands on the Drafts view, the second draft still mounted behind it; Back again names the first draft.
+    await act(async () => {
+      window.history.back()
+    })
+    await waitFor(() => expect(window.location.hash).toBe('#/drafts'))
+    await act(async () => {
+      window.history.back()
+    })
+    expect(await screen.findByText('Dictated text has not been put in the draft.')).toBeTruthy()
+    // Still on the second draft, open behind the list, with its dictated text kept.
+    expect(screen.getByText('Still open: Invented second draft')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close anyway' }))
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { level: 1, name: 'Invented first draft' })).toBeTruthy(),
+    )
+    expect(screen.getByRole('tab', { name: 'Entry' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.queryByText('Dictated text has not been put in the draft.')).toBeNull()
   })
 })

@@ -147,6 +147,20 @@ describe('MatterWorkspace: the save badge', () => {
     fireEvent.click(withinHeader().getByRole('button', { name: 'Not saved, see why' }));
     expect(document.activeElement).toBe(screen.getByRole('alert'));
   });
+
+  // Review 40b item 2: a notice, conflict copy or unreadable body takes precedence over saving or pending, so a
+  // refused write that still waits to be retried never hides "Not saved, see why" behind Saving.
+  it('says Not saved, see why while a refused write still waits to be retried', async () => {
+    hook.saving = true;
+    hook.pending = true;
+    hook.notice = 'Your change was not saved. Your draft is as it was before. Try again.';
+    const { store } = fakeStore([record({ id: 'd1', title: TITLE }, {})]);
+    mount({ store });
+    await screen.findByRole('heading', { level: 1, name: TITLE });
+    expect(withinHeader().queryByText('Saving')).toBeNull();
+    expect(withinHeader().queryByText(/^Saved/)).toBeNull();
+    expect(withinHeader().getByRole('button', { name: 'Not saved, see why' })).toBeTruthy();
+  });
 });
 
 /** The draft header of the open draft: the box that holds the title and the save badge. */

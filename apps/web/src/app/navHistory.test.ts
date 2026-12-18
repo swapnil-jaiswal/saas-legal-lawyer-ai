@@ -354,4 +354,52 @@ describe('useNavHistory', () => {
     expect(replace).not.toHaveBeenCalled();
     expect(push).not.toHaveBeenCalled();
   });
+
+  // Review 40b item 3: Back onto a ghost draft entry makes the app fall back to Drafts. That fallback replaces the
+  // ghost entry instead of pushing #/drafts, so Back can leave instead of bouncing onto the same entry again.
+  it('replaces the entry instead of pushing when the app asks for the next write to replace', () => {
+    const replace = vi.spyOn(window.history, 'replaceState');
+    const push = vi.spyOn(window.history, 'pushState');
+    const onPlace = vi.fn();
+    const { rerender, result } = renderHook(
+      ({ place }: { place: NavPlace }) => useNavHistory(place, onPlace, VIEWS, TABS),
+      { initialProps: { place: PLACE_ENTRY } },
+    );
+    // The first write replaced the initial entry; a move to Drafts would normally push.
+    expect(replace).toHaveBeenCalledTimes(1);
+    expect(push).not.toHaveBeenCalled();
+    result.current.replaceNext();
+    rerender({ place: PLACE_DRAFTS });
+    expect(window.location.hash).toBe('#/drafts');
+    expect(push).not.toHaveBeenCalled();
+    expect(replace).toHaveBeenCalledWith(null, '', '#/drafts');
+
+    // The flag is spent: the next new place pushes again.
+    rerender({ place: PLACE_SECTIONS });
+    expect(window.location.hash).toBe('#/draft/draft_A1/sections');
+    expect(push).toHaveBeenCalledTimes(1);
+  });
+
+  // Review 40b item 1: a switch the app refused (a write the store refused) keeps the draft that is still shown, and
+  // the address is put back on that place instead of staying on the place Back or Forward asked for.
+  it('puts the shown place back into the address when the app restores it after a refused move', () => {
+    const replace = vi.spyOn(window.history, 'replaceState');
+    const push = vi.spyOn(window.history, 'pushState');
+    const onPlace = vi.fn();
+    const { result } = renderHook(() => useNavHistory(PLACE_ENTRY, onPlace, VIEWS, TABS));
+    replace.mockClear();
+    setHash('#/due');
+    dispatchPopstate();
+    expect(onPlace).toHaveBeenLastCalledWith(PLACE_DUE);
+    result.current.syncAddress();
+    expect(window.location.hash).toBe('#/draft/draft_A1/entry');
+    expect(replace).toHaveBeenLastCalledWith(null, '', '#/draft/draft_A1/entry');
+    expect(push).not.toHaveBeenCalled();
+
+    // The address and the shown place agree again, so a later Back is not pushed back by the effect.
+    setHash('#/drafts');
+    dispatchPopstate();
+    expect(window.location.hash).toBe('#/drafts');
+    expect(push).not.toHaveBeenCalled();
+  });
 });

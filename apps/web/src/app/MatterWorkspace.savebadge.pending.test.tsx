@@ -100,4 +100,24 @@ describe('MatterWorkspace: the save badge with the real autosave hook', () => {
     expect(within(header()).getByText(/^Saved /)).toBeTruthy();
     expect(within(header()).queryByText('Saving')).toBeNull();
   });
+
+  // Review 40b item 2: the store refuses the write. The autosave keeps a retry pending, and the badge must say
+  // "Not saved, see why" (not stay on Saving), with the press leading to the notice that says why.
+  it('says Not saved, see why after a refused write while a retry is still pending', async () => {
+    const { store } = fakeStore([record({ id: 'd1', title: TITLE }, {})]);
+    store.replaceIf.mockRejectedValueOnce(new Error('invented refusal'));
+    mount(store);
+    await tick(10);
+    expect(within(header()).getByText(/^Saved /)).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText('Bare facts'), { target: { value: 'words the store refuses' } });
+    await tick(1200);
+    expect(store.replaceIf).toHaveBeenCalledTimes(1);
+    // The refusal left a retry pending: still never Saving, and never Saved.
+    expect(within(header()).queryByText('Saving')).toBeNull();
+    expect(within(header()).queryByText(/^Saved/)).toBeNull();
+    const why = within(header()).getByRole('button', { name: 'Not saved, see why' });
+    fireEvent.click(why);
+    expect(document.activeElement).toBe(screen.getByRole('alert'));
+  });
 });

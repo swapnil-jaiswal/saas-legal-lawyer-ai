@@ -555,7 +555,9 @@ test('the tracker and the week request nothing from the relay', async ({ page })
     await titleBox.fill(title);
     await page.getByLabel('Document type').selectOption(docType);
     await page.getByRole('button', { name: 'Create draft' }).click();
+    await expect(page.getByRole('button', { name: title, exact: true }).first()).toBeVisible();
   }
+  await expect(page.getByRole('button', { name: 'Edit dates' }).first()).toBeVisible();
   for (const fold of await page.getByRole('button', { name: 'Edit dates' }).all()) await fold.click();
   await page.getByLabel('Due date').first().fill('2026-12-09');
   await page.getByLabel('Due date').nth(1).fill('2027-02-02');

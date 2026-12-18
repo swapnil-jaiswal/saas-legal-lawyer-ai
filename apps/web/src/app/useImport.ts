@@ -47,6 +47,9 @@ export interface ImportState {
 
 export const useImport = (o: ImportOptions): ImportState => {
   const { onKeep } = o;
+  // Only a panel that named its draft keeps its waiting text across mounts; without a draft id the state lives in the
+  // component as before.
+  const persist = o.draftId !== undefined;
   const draftKey = o.draftId ?? '';
   const injected = o.read;
   const read = useMemo(() => injected ?? { file: readPickedFile, text: readImportText }, [injected]);
@@ -54,16 +57,18 @@ export const useImport = (o: ImportOptions): ImportState => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lastResult, setLastResult] = useState<E.ImportResult | null>(null);
-  const [waiting, setWaiting] = useState<E.ImportResult | null>(() => waitingByDraft.get(draftKey) ?? null);
+  const [waiting, setWaiting] = useState<E.ImportResult | null>(() => (persist ? waitingByDraft.get(draftKey) ?? null : null));
   const busyRef = useRef(false);
   // Read text waits for one decision: a second read must never take its place, whether it works or fails.
   const waitingRef = useRef(waiting !== null);
   const hold = useCallback((result: E.ImportResult | null): void => {
     waitingRef.current = result !== null;
-    if (result === null) waitingByDraft.delete(draftKey);
-    else waitingByDraft.set(draftKey, result);
+    if (persist) {
+      if (result === null) waitingByDraft.delete(draftKey);
+      else waitingByDraft.set(draftKey, result);
+    }
     setWaiting(result);
-  }, [draftKey]);
+  }, [draftKey, persist]);
 
   const run = useCallback((work: () => Promise<E.ImportResult | null>): void => {
     if (busyRef.current) return;
