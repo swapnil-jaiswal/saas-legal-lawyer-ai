@@ -55,7 +55,7 @@ describe('the before-filing checklist in the workspace', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
   });
 
-  it('stands on the Export tab above the export checks, and is a reminder that blocks nothing', async () => {
+  it('stands on the Export tab after the export checks and before Download, and is a reminder that blocks nothing', async () => {
     mount(matter());
     await tick(10);
     fireEvent.click(screen.getByRole('tab', { name: 'Export' }));
@@ -63,13 +63,15 @@ describe('the before-filing checklist in the workspace', () => {
 
     const panel = screen.getByRole('region', { name: 'Before filing' });
     const checks = screen.getByRole('region', { name: 'Before the file is written' });
-    // Above the gate, in the order of the document: the panel comes first in the tree.
-    expect(panel.compareDocumentPosition(checks) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const download = screen.getByRole('button', { name: 'Download' });
+    // Decisions 3 and F-E: document and paper first, then the checks, then Before filing, then Download.
+    expect(checks.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(panel.compareDocumentPosition(download) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(panel).getByRole('note')).toHaveTextContent('This list is only a reminder');
     // Every point of a petition's own list is there to tick, and the download is offered all the same: a tick is never
     // a check that can hold the file back.
     expect(within(panel).getAllByRole('checkbox')).toHaveLength(filingChecklistFor('petition').length);
-    expect(screen.getByRole('button', { name: 'Download' })).toBeEnabled();
+    expect(download).toBeEnabled();
   });
 
   it('stores a tick in the matter through the workspace edit, and unticking takes it back out', async () => {

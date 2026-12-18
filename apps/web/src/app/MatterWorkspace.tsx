@@ -30,6 +30,8 @@ import type { CSSProperties, KeyboardEvent, ReactNode, Ref } from 'react';
 import { SaveBadge } from '../ui/SaveBadge';
 import type { SaveState } from '../ui/SaveBadge';
 import { announce } from '../ui/announce';
+import { Fold } from '../ui/Fold';
+import { Icon } from '../ui/Icon';
 import type { IsoDate, DeviceId, DraftMeta, DraftRecord, IsoDateTime, PaperSize } from '@arzi/core/types';
 import type { Basis, Contradiction, DocumentId, MatterBodyV1, Paragraph, Party, SectionId } from '@arzi/core/matter';
 import { DEFAULT_TEMPLATE, type CourtTemplate } from '@arzi/core/template';
@@ -264,6 +266,12 @@ const draftHeaderToolsStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap'
 const draftMetaStyle: CSSProperties = { margin: 0, fontSize: '0.875rem', overflowWrap: 'anywhere' };
 const draftMenuStyle: CSSProperties = { position: 'absolute', insetInlineEnd: 0, top: '100%', zIndex: 20, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 8, minWidth: 180, maxWidth: 'min(280px, calc(100vw - 32px))', padding: 8, background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 'var(--radius-card)', overflowWrap: 'anywhere' };
 const continueFootStyle: CSSProperties = { marginTop: 16, display: 'flex', flexWrap: 'wrap' };
+// Decision 19: the page settings and the e-filing PDF triggers sit in one row, wrapping on phones.
+const exportToolsRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'flex-start', marginBottom: 12, minWidth: 0 };
+// Decision 3: the parts beside Download (back up) and Download itself share one row, wrapping on phones.
+const downloadRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'flex-start', margin: '0 0 12px', minWidth: 0 };
+const downloadButtonStyle: CSSProperties = { minHeight: 44, padding: '10px 16px', fontSize: 16, maxWidth: '100%' };
+const returnChecksStyle: CSSProperties = { minHeight: 44, padding: '8px 12px', maxWidth: '100%' };
 
 /** The time of a stored change on the clock in India, written for the reader; null when the stamp cannot be read. */
 const indianTime = (value: string | null, lang: UiLang): string | null => {
@@ -471,8 +479,9 @@ const freedBySelfCheck = (gate: ExportState['gate']): boolean =>
  * sections, the paper choice, the file name preview and the one Download. The checks, the paper control, the note on a
  * layout nobody has confirmed and Download are the parts both panels draw, so the two screens read alike.
  */
-function DocTypeExport({ t, definition, exporter, selfChecked }: { t: T; definition: DocTypeDefinition;
-  exporter: ExportState; selfChecked: boolean }) {
+function DocTypeExport({ t, definition, exporter, selfChecked, checklist, onRepair }: { t: T;
+  definition: DocTypeDefinition; exporter: ExportState; selfChecked: boolean; checklist?: ReactNode;
+  onRepair?(target: string): void }) {
   const lang = useUiLang();
   return (
     <div style={sectionStyle}>
@@ -496,13 +505,15 @@ function DocTypeExport({ t, definition, exporter, selfChecked }: { t: T; definit
         <h2 id="doctype-checks-heading" style={{ fontSize: 16, margin: '0 0 6px' }}>
           {t('workspace.export.checks_heading')}
         </h2>
-        <ExportChecks gate={exporter.gate} gateText={exporter.gateText} selfChecked={selfChecked} />
+        <ExportChecks gate={exporter.gate} gateText={exporter.gateText} selfChecked={selfChecked} onRepair={onRepair} />
         {exporter.gate.canExport ? null : (
           <p style={{ margin: '6px 0 0' }}>
             {t('workspace.export.blocked_note')}
           </p>
         )}
       </section>
+
+      {checklist}
 
       {exporter.unconfirmed.length === 0 ? null : (
         <div style={{ marginBottom: 20 }}>
@@ -520,10 +531,10 @@ function DocTypeExport({ t, definition, exporter, selfChecked }: { t: T; definit
       <p style={{ margin: '0 0 12px', overflowWrap: 'anywhere' }}>
         {t('workspace.export.file_name')} {exporter.fileNamePreview}
       </p>
-      <p style={{ margin: '0 0 12px' }}>
-        <button type="button" onClick={exporter.onBackup}>{t('workspace.export.backup_first')}</button>
-      </p>
-      <div style={{ margin: '0 0 12px' }}>
+      <div style={downloadRowStyle}>
+        <button type="button" onClick={exporter.onBackup} style={downloadButtonStyle}>
+          {t('workspace.export.backup_first')}
+        </button>
         <DownloadAction canExport={exporter.gate.canExport} busy={exporter.busy} onExport={exporter.onExport} />
       </div>
       {exporter.lastExportAt === null ? null : (
@@ -1012,12 +1023,55 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab }: { props: MatterWorkspa
   // Once the advocate folds or unfolds it, that stands until the draft is closed.
   const [pagePanelChoice, setPagePanelChoice] = useState<boolean | null>(null);
   const pagePanelOpen = pagePanelChoice ?? (draftPages !== null || pageLibrary.sets.length > 0);
+
+  // Decision 14: Entry is in folding groups. The four groups below open at first when empty and need input and are
+  // closed when filled; once the advocate has opened or closed one, that choice stands while the draft stays open.
+  const caseDetailsNow = matter.caseDetails ?? {};
+  const caseFilled = (caseDetailsNow.court ?? '').trim() !== '' && (caseDetailsNow.caseNumber ?? '').trim() !== '';
+  const partyCount = realParties(matter.parties).length;
+  const importFilled = (matter.impugnedOrder?.text ?? '').trim() !== '' || matter.annexures.length > 0;
+  const factsCount = matter.facts.length;
+  const datesCount = matter.chronology.length;
+  const factsFilled = factsCount > 0 || datesCount > 0;
+  const [caseFoldOpen, setCaseFoldOpen] = useState<boolean>(() => !caseFilled);
+  const [partiesFoldOpen, setPartiesFoldOpen] = useState<boolean>(() => partyCount === 0);
+  const [importFoldOpen, setImportFoldOpen] = useState<boolean>(() => !importFilled);
+  const [factsFoldOpen, setFactsFoldOpen] = useState<boolean>(() => !factsFilled);
+  // The party register's Add button is focused after the calm "Add a party" link opens the parties fold.
+  const [partyFocusNonce, setPartyFocusNonce] = useState(0);
+  const onAddPartyFromPaste = useCallback((): void => {
+    setPartiesFoldOpen(true);
+    setPartyFocusNonce((nonce) => nonce + 1);
+  }, []);
+  useEffect(() => {
+    if (partyFocusNonce === 0) return;
+    const add = globalThis.document.getElementById('party-register-add');
+    if (add instanceof HTMLElement) add.focus();
+  }, [partyFocusNonce]);
+
+  // A blocked check's repair link names a workspace tab; it is followed only when the name is one of the tabs.
+  const onExportRepair = useCallback((target: string): void => {
+    const tabs: readonly string[] = ['entry', 'preview', 'sections', 'questions', 'authorities', 'export'];
+    if (tabs.includes(target)) setTab(target as WorkspaceTab);
+  }, [setTab]);
   // The type of this draft: the one chosen when it was made, else the one stored in the matter, else the version 1
   // petition. A type this build has no definition for is shown as it is and is never edited here.
   const chosenType = initial.meta.docType === undefined || initial.meta.docType === '' ? undefined : initial.meta.docType;
   const docType: DocumentId = chosenType ?? matter.docTypeId ?? 'petition';
   const definition: DocTypeDefinition | null = definitionFor(docType);
   const [document, setDocument] = useState<DocumentId>(docType);
+
+  // Decision 5: a contradiction's "Open the paragraph" opens Sections on the paragraph's own document and asks the
+  // screen to scroll that paragraph into view and give it the focus.
+  const [focusParagraph, setFocusParagraph] = useState<{ sectionId: string; paragraphId: string; nonce: number } | null>(null);
+  const focusNonceRef = useRef(0);
+  const onOpenContradictionParagraph = useCallback((sectionId: string, paragraphId: string): void => {
+    const spec = ALL_CATALOGUE.find((entry) => entry.id === sectionId);
+    if (spec !== undefined && spec.document !== document) setDocument(spec.document);
+    setTab('sections');
+    focusNonceRef.current += 1;
+    setFocusParagraph({ sectionId, paragraphId, nonce: focusNonceRef.current });
+  }, [document, setTab]);
   // The fixed messages of the core (messages.ts), in the interface language: the annexure checks and the fallback note.
   const message = useMessage();
   const documentChoices = useMemo(() => documentsFor(docType, t), [docType, t]);
@@ -1623,6 +1677,27 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab }: { props: MatterWorkspa
     );
   }
 
+  // The before-filing reminder of the document chosen in Export. It is handed to the export panel's checklist slot so
+  // the tab reads document and paper, checks, checklist, Download (decisions 3, F-E). The ticks belong to the document
+  // chosen in Export: the petition keeps its own and the stay application of a petition draft keeps its own, so a
+  // point ticked for one file is never shown on the other. It stores them through this workspace's own edit and it
+  // blocks nothing.
+  const filingChecklist = (
+    <FilingChecklistPanel
+      docTypeId={docType}
+      // Only a draft that prints two files has to say which one these ticks belong to.
+      documentName={docType === 'petition' && (document === 'petition' || document === 'stay')
+        ? t(`export_panel.document.${document}`) : undefined}
+      checked={(stayDocument ? matter.stayFilingChecks : matter.filingChecks) ?? []}
+      // How many citations the advocate checked himself, of those this file holds. A reminder only: it holds nothing
+      // back and ticks nothing. Handed over only when there is one, so a draft without a self-check reads as before.
+      selfCheckedCount={selfCheckedCount === 0 ? undefined : selfCheckedCount}
+      onChange={(next) => edit(stayDocument
+        ? { ...matter, stayFilingChecks: next }
+        : { ...matter, filingChecks: next })}
+    />
+  );
+
   return (
     <div style={sectionStyle}>
       <DraftHeader headerRef={headerRef} title={initial.meta.title} typeName={headerType} court={headerCourt}
@@ -1702,22 +1777,32 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab }: { props: MatterWorkspa
               ...(change.bareFacts === undefined ? {} : { bareFacts: change.bareFacts }),
             })}
             onAddName={onAddName}
+            onAddParty={onAddPartyFromPaste}
             onSubmit={() => { setPreviewStale(false); setTab('preview'); }}
             onRefreshPreview={() => { setPreviewStale(false); setTab('preview'); }}
             busy={drafting.extracting}
           />
 
-          <ImportPanel
-            accept={importer.accept}
-            busy={importer.busy}
-            error={importer.error}
-            lastResult={importer.lastResult}
-            resultText={importer.resultText}
-            onPick={importer.onPick}
-            onPaste={importer.onPaste}
-            pending={importer.pending}
-            onResolvePending={importer.onResolvePending}
-          />
+          <Fold
+            title={t('design_w.entry.import_title')}
+            summary={importFilled ? t('design_w.entry.import_filled') : t('design_w.entry.import_needed')}
+            status={<><Icon name={importFilled ? 'circle-check' : 'info'} size={16} />{' '}
+              {t(importFilled ? 'design_w.entry.status_filled' : 'design_w.entry.status_open')}</>}
+            open={importFoldOpen}
+            onToggle={setImportFoldOpen}
+          >
+            <ImportPanel
+              accept={importer.accept}
+              busy={importer.busy}
+              error={importer.error}
+              lastResult={importer.lastResult}
+              resultText={importer.resultText}
+              onPick={importer.onPick}
+              onPaste={importer.onPaste}
+              pending={importer.pending}
+              onResolvePending={importer.onResolvePending}
+            />
+          </Fold>
 
           {/* Stream S1: read a document. Closed until the advocate opens it; the readings are kept on the draft. */}
           <ReadingPanel
@@ -1770,9 +1855,29 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab }: { props: MatterWorkspa
             onStayChange={(stay) => edit({ ...matter, stay })}
           />
 
-          <PartyRegister parties={[...realParties(matter.parties)]} onChange={writeRegister} />
+          <Fold
+            title={t('design_w.entry.parties_title')}
+            summary={partyCount === 0 ? t('design_w.entry.parties_none')
+              : partyCount === 1 ? t('design_w.entry.parties_one')
+                : t('design_w.entry.parties_many', { count: String(partyCount) })}
+            status={<><Icon name={partyCount > 0 ? 'circle-check' : 'info'} size={16} />{' '}
+              {t(partyCount > 0 ? 'design_w.entry.status_filled' : 'design_w.entry.status_open')}</>}
+            open={partiesFoldOpen}
+            onToggle={setPartiesFoldOpen}
+          >
+            <PartyRegister parties={[...realParties(matter.parties)]} onChange={writeRegister} />
+          </Fold>
 
-          <CaseDetails details={matter.caseDetails ?? {}} onChange={(caseDetails) => edit({ ...matter, caseDetails })} />
+          <Fold
+            title={t('design_w.entry.case_title')}
+            summary={caseFilled ? t('design_w.entry.case_filled') : t('design_w.entry.case_needed')}
+            status={<><Icon name={caseFilled ? 'circle-check' : 'info'} size={16} />{' '}
+              {t(caseFilled ? 'design_w.entry.status_filled' : 'design_w.entry.status_open')}</>}
+            open={caseFoldOpen}
+            onToggle={setCaseFoldOpen}
+          >
+            <CaseDetails details={matter.caseDetails ?? {}} onChange={(caseDetails) => edit({ ...matter, caseDetails })} />
+          </Fold>
 
           {dateView === null || dateView.rows.length === 0 ? null : (
             <section aria-labelledby="dates-heading">
@@ -1794,25 +1899,36 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab }: { props: MatterWorkspa
             used={annexureUsed}
           />
 
-          <FactsAndDates
-            facts={matter.facts}
-            chronology={matter.chronology}
-            contradictions={matterContradictions}
-            onChange={(change) => {
-              const facts = change.facts ?? matter.facts;
-              const chronology = change.chronology ?? matter.chronology;
-              // A fact whose words moved, and a fact that is no longer in the list: a paragraph that rests on
-              // either is resting on text that is not there any more, so the sections that use it go out of date.
-              const changedIds = change.facts === undefined ? [] : [
-                ...facts
-                  .filter((fact) => !matter.facts.some((old) => old.id === fact.id && old.text === fact.text))
-                  .map((fact) => fact.id),
-                ...matter.facts.filter((old) => !facts.some((fact) => fact.id === old.id)).map((old) => old.id),
-              ];
-              const next = { ...matter, facts, chronology };
-              edit(changedIds.length === 0 ? next : markStale(next, changedIds, 'a fact changed'));
-            }}
-          />
+          <Fold
+            title={t('design_w.entry.facts_title')}
+            summary={factsFilled
+              ? t('design_w.entry.facts_count', { facts: String(factsCount), dates: String(datesCount) })
+              : t('design_w.entry.facts_none')}
+            status={<><Icon name={factsFilled ? 'circle-check' : 'info'} size={16} />{' '}
+              {t(factsFilled ? 'design_w.entry.status_filled' : 'design_w.entry.status_open')}</>}
+            open={factsFoldOpen}
+            onToggle={setFactsFoldOpen}
+          >
+            <FactsAndDates
+              facts={matter.facts}
+              chronology={matter.chronology}
+              contradictions={matterContradictions}
+              onChange={(change) => {
+                const facts = change.facts ?? matter.facts;
+                const chronology = change.chronology ?? matter.chronology;
+                // A fact whose words moved, and a fact that is no longer in the list: a paragraph that rests on
+                // either is resting on text that is not there any more, so the sections that use it go out of date.
+                const changedIds = change.facts === undefined ? [] : [
+                  ...facts
+                    .filter((fact) => !matter.facts.some((old) => old.id === fact.id && old.text === fact.text))
+                    .map((fact) => fact.id),
+                  ...matter.facts.filter((old) => !facts.some((fact) => fact.id === old.id)).map((old) => old.id),
+                ];
+                const next = { ...matter, facts, chronology };
+                edit(changedIds.length === 0 ? next : markStale(next, changedIds, 'a fact changed'));
+              }}
+            />
+          </Fold>
 
           {/* The case diary of this draft: drawn only while the Entry tab is in front, so it is closed every time the
               advocate comes back to it, and the draft's own next date and note are drawn as the first row, never
@@ -1914,6 +2030,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab }: { props: MatterWorkspa
             onUndoParagraphEdit={onUndoParagraphEdit}
             hasConfirmedFact={hasConfirmedFact}
             onOpenEntry={() => setTab('entry')}
+            focusParagraph={focusParagraph}
           />
           {/* One section beside the revision before it or beside a conflict copy of this draft (piece N3). */}
           <ComparePanel
@@ -1941,6 +2058,7 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab }: { props: MatterWorkspa
           limit={null}
           onAnswer={onAnswerQuestion}
           onDismiss={onDismissQuestion}
+          onOpenParagraph={onOpenContradictionParagraph}
         />
       </TabPanel>
 
@@ -2023,58 +2141,10 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab }: { props: MatterWorkspa
 
       <TabPanel id="export" shown={tab === 'export'}>
         <div style={sectionStyle}>
-          {/* The page values this draft prints with, above the panel that builds the file: the set chosen when the
-              draft was made, the values changed here, and the ways back to the standard. */}
-          {pageStandard === null ? null : (
-            <div style={sectionStyle}>
-              <button type="button" style={pageToggleStyle} aria-expanded={pagePanelOpen}
-                onClick={() => setPagePanelChoice(!pagePanelOpen)}>
-                {t('pages_draft.summary')}
-              </button>
-              {pagePanelOpen ? (
-                <DraftPagePanel
-                  t={t}
-                  settings={draftPages}
-                  library={pageLibrary}
-                  standard={pageStandard}
-                  paperSize={paperSize}
-                  onChange={onDraftPageSettings}
-                />
-              ) : null}
-            </div>
-          )}
-          {/* One PDF for e-filing: closed by default, so this tab looks as it did until the advocate opens it. The
-              files live in that panel's own memory, and the settings it changes are stored on this draft through the
-              same edit as every other change, so a draft that never opens it is stored exactly as before. */}
-          <PdfJoinPanel
-            t={t}
-            annexures={matter.annexures}
-            settings={readFilingSettings(matter)}
-            onChange={(next) => edit(withFilingSettings(matter, next))}
-            draftTitle={initial.meta.title}
-            save={(fileName, bytes) => saveFile({ fileName, mime: 'application/pdf', bytes }, browserDownload)}
-          />
-          {/* A reminder of what to check before filing, above the checks that can hold the file back. The ticks belong
-              to the document chosen in Export: the petition keeps its own and the stay application of a petition draft
-              keeps its own, so a point ticked for one file is never shown on the other. It stores them through this
-              workspace's own edit, and it blocks nothing. */}
-          <FilingChecklistPanel
-            docTypeId={docType}
-            // Only a draft that prints two files has to say which one these ticks belong to.
-            documentName={docType === 'petition' && (document === 'petition' || document === 'stay')
-              ? t(`export_panel.document.${document}`) : undefined}
-            checked={(stayDocument ? matter.stayFilingChecks : matter.filingChecks) ?? []}
-            // How many citations the advocate checked himself, of those this file holds. A reminder only: it holds
-            // nothing back and ticks nothing. Handed over only when there is one, so a draft without a self-check reads
-            // as before.
-            selfCheckedCount={selfCheckedCount === 0 ? undefined : selfCheckedCount}
-            onChange={(next) => edit(stayDocument
-              ? { ...matter, stayFilingChecks: next }
-              : { ...matter, filingChecks: next })}
-          />
-          {exporter.pageNotes.map((note) => <p key={note} role="status">{note}</p>)}
-          {/* A version 1 document keeps the panel it always had. A draft of another type has no document switch: its
-              type is fixed, its gate names its own required sections, and its unconfirmed badge stays in sight. */}
+          {/* Decisions 3 and F-E: Export reads document and paper choice first, then the checks, then "Before filing",
+              then Download. A version 1 document keeps the panel it always had. A draft of another type has no
+              document switch: its type is fixed, its gate names its own required sections, and its unconfirmed badge
+              stays in sight. The checks name the workspace tab that fixes each blocked row. */}
           {document === 'petition' || document === 'stay' ? (
             <ExportPanel
               documentId={exporter.documentId}
@@ -2099,11 +2169,58 @@ const WorkspaceBody = ({ props: p, initial, tab, onTab }: { props: MatterWorkspa
               // The download checks say who checked a citation this file frees: the advocate, not the app. Read from
               // this file's own gate, so a self-check that only stands in another document adds no line here.
               selfChecked={freedBySelfCheck(exporter.gate)}
+              checklist={filingChecklist}
+              onRepair={onExportRepair}
             />
           ) : (
             <DocTypeExport t={t} definition={definition} exporter={exporter}
-              selfChecked={freedBySelfCheck(exporter.gate)} />
+              selfChecked={freedBySelfCheck(exporter.gate)} checklist={filingChecklist} onRepair={onExportRepair} />
           )}
+
+          {/* A-33: while the file is blocked, a quiet way back to the checks that hold it, on the Authorities tab. */}
+          {exporter.gate.canExport ? null : (
+            <p style={{ margin: '0 0 12px' }}>
+              <button type="button" className="btn-quiet" style={returnChecksStyle} onClick={() => setTab('authorities')}>
+                {t('design_w.return_to_checks')}
+              </button>
+            </p>
+          )}
+
+          {exporter.pageNotes.map((note) => <p key={note} role="status">{note}</p>)}
+
+          {/* Decision 19: the page settings and the e-filing PDF triggers sit in one row with a gap, wrapping on
+              phones. One PDF for e-filing is closed by default, so this tab looks as it did until the advocate opens
+              it. The files live in that panel's own memory, and the settings it changes are stored on this draft
+              through the same edit as every other change, so a draft that never opens it is stored exactly as
+              before. */}
+          <div style={exportToolsRowStyle}>
+            {pageStandard === null ? null : (
+              <div style={{ ...sectionStyle, flex: '0 1 auto' }}>
+                <button type="button" style={pageToggleStyle} aria-expanded={pagePanelOpen}
+                  onClick={() => setPagePanelChoice(!pagePanelOpen)}>
+                  {t('pages_draft.summary')}
+                </button>
+                {pagePanelOpen ? (
+                  <DraftPagePanel
+                    t={t}
+                    settings={draftPages}
+                    library={pageLibrary}
+                    standard={pageStandard}
+                    paperSize={paperSize}
+                    onChange={onDraftPageSettings}
+                  />
+                ) : null}
+              </div>
+            )}
+            <PdfJoinPanel
+              t={t}
+              annexures={matter.annexures}
+              settings={readFilingSettings(matter)}
+              onChange={(next) => edit(withFilingSettings(matter, next))}
+              draftTitle={initial.meta.title}
+              save={(fileName, bytes) => saveFile({ fileName, mime: 'application/pdf', bytes }, browserDownload)}
+            />
+          </div>
 
           {/* N13: the notes before the download, above the annexure warnings and quieter than the checks. Nothing
               here holds a file back and nothing here changes the text; a clean paper draws nothing at all. */}
