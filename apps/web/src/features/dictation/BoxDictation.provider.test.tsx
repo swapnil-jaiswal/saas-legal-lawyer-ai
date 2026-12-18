@@ -216,6 +216,19 @@ const startIn = (label: string): HTMLTextAreaElement => {
   return box
 }
 
+const stubPhone = (matches: boolean): void => {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: matches && query.includes('max-width: 639px'),
+    media: query,
+    onchange: null,
+    addListener: () => undefined,
+    removeListener: () => undefined,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+    dispatchEvent: () => false,
+  }))
+}
+
 const receive = (box: HTMLTextAreaElement, text?: string): void => {
   if (text !== undefined) fake.nextText = text
   fireEvent.click(within(rowOf(box)).getByRole('button', { name: 'Receive text' }))
@@ -627,6 +640,57 @@ describe('pending preview kept by the provider', () => {
     expect((screen.getByLabelText('box-One') as HTMLTextAreaElement).value).toBe('Hello world first second')
   })
 
+  it('strips the numbered failed-part markers on the kept preview Insert, and refuses Insert for a marker alone', () => {
+    const view = mount(<Box label="One" />)
+    const one = screen.getByLabelText('box-One') as HTMLTextAreaElement
+    one.focus()
+    one.setSelectionRange(11, 11)
+    fireEvent.click(within(rowOf(one)).getByRole('button', { name: 'Dictate: One' }))
+    receive(one, 'a [not transcribed #2] b [पाठ नहीं बना #3] c')
+    fireEvent.click(within(rowOf(one)).getByRole('button', { name: 'Stop' }))
+    view.rerender(
+      <UiLangProvider value="en">
+        <BoxDictationProvider
+          status={OFF}
+          language="en"
+          getIdToken={getIdToken}
+          relayBaseUrl={PROVIDER.relayBaseUrl}
+          accountKey={PROVIDER.accountKey}
+          draftKey={PROVIDER.draftKey}
+        >
+          <Box label="One" />
+        </BoxDictationProvider>
+      </UiLangProvider>,
+    )
+    const area = screen.getByRole('region', { name: 'Dictated text not yet inserted' })
+    fireEvent.click(within(area).getByRole('button', { name: 'Insert' }))
+    expect((screen.getByLabelText('box-One') as HTMLTextAreaElement).value).toBe('Hello world a b c')
+  })
+
+  it('shows kept Insert disabled when the kept text is only a failed-part marker', () => {
+    const view = mount(<Box label="One" />)
+    const one = screen.getByLabelText('box-One') as HTMLTextAreaElement
+    fireEvent.click(within(rowOf(one)).getByRole('button', { name: 'Dictate: One' }))
+    receive(one, '[not transcribed #2]')
+    fireEvent.click(within(rowOf(one)).getByRole('button', { name: 'Stop' }))
+    view.rerender(
+      <UiLangProvider value="en">
+        <BoxDictationProvider
+          status={OFF}
+          language="en"
+          getIdToken={getIdToken}
+          relayBaseUrl={PROVIDER.relayBaseUrl}
+          accountKey={PROVIDER.accountKey}
+          draftKey={PROVIDER.draftKey}
+        >
+          <Box label="One" />
+        </BoxDictationProvider>
+      </UiLangProvider>,
+    )
+    const area = screen.getByRole('region', { name: 'Dictated text not yet inserted' })
+    expect((within(area).getByRole('button', { name: 'Insert' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
   it('disables Insert with a reason when a kept preview sits on a disabled box, and Discard still works', () => {
     const view = mount(<Box label="One" />)
     const one = screen.getByLabelText('box-One') as HTMLTextAreaElement
@@ -684,12 +748,38 @@ describe('recording stops when its box leaves the screen', () => {
 
   it('observes the control strip, not the row with its preview, above the phone sticky footer', () => {
     installObserver()
+    stubPhone(true)
     mount(<Box label="One" />)
     const one = screen.getByLabelText('box-One') as HTMLTextAreaElement
     const row = rowOf(one)
     expect(fake.observed).toBe(within(row).getByRole('button', { name: 'Dictate: One' }))
     expect(fake.observed).not.toBe(row)
     expect(fake.observerOptions?.rootMargin).toBe('0px 0px -80px 0px')
+  })
+
+  it('applies no bottom inset on a laptop, and follows the sticky footer height on a phone', () => {
+    installObserver()
+    stubPhone(false)
+    const first = mount(<Box label="One" />)
+    expect(fake.observerOptions?.rootMargin).toBe('0px 0px 0px 0px')
+    first.unmount()
+
+    stubPhone(true)
+    const layout = document.createElement('div')
+    layout.className = 'app-layout'
+    const nav = document.createElement('nav')
+    nav.className = 'app-layout__nav'
+    nav.style.position = 'sticky'
+    nav.getBoundingClientRect = () =>
+      ({ height: 96, top: 0, bottom: 96, left: 0, right: 0, width: 375, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect
+    layout.appendChild(nav)
+    document.body.appendChild(layout)
+    try {
+      mount(<Box label="One" />)
+      expect(fake.observerOptions?.rootMargin).toBe('0px 0px -96px 0px')
+    } finally {
+      layout.remove()
+    }
   })
 
   it('sends stopSignal to the owner when its row is not intersecting, keeping the preview', () => {
@@ -860,6 +950,54 @@ describe('a reply that arrives after its box left the screen', () => {
     const row = rowOf(returned)
     expect(within(row).queryByText('Dictated text not yet inserted')).toBeNull()
     expect(within(row).getByRole('button', { name: 'Dictate: Fact 1' })).toBeTruthy()
+  })
+
+  it('appends a late reply to the kept entry without replacing the advocate\'s edit', () => {
+    mount(<Toggle />)
+    const box = screen.getByLabelText('box-Fact 1') as HTMLTextAreaElement
+    fireEvent.click(within(rowOf(box)).getByRole('button', { name: 'Dictate: Fact 1' }))
+    receive(box, 'first words')
+    fireEvent.click(screen.getByRole('button', { name: 'Hide box' }))
+    expect(screen.getByRole('region', { name: 'Dictated text not yet inserted' })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show box' }))
+    const returned = screen.getByLabelText('box-Fact 1') as HTMLTextAreaElement
+    const keptField = within(rowOf(returned)).getByLabelText('Text to check') as HTMLTextAreaElement
+    fireEvent.change(keptField, { target: { value: 'first words edited' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Hide box' }))
+
+    act(() => {
+      fake.pending['Fact 1']?.(true, 'second part')
+    })
+    const card = screen.getByRole('region', { name: 'Dictated text not yet inserted' })
+    expect(within(card).getByText('first words edited second part')).toBeTruthy()
+  })
+
+  it('refuses a late reply whose key belongs to a previous account and never shows it', () => {
+    const tree = (accountKey: string) => (
+      <UiLangProvider value="en">
+        <BoxDictationProvider
+          status={ENABLED}
+          language="en"
+          getIdToken={getIdToken}
+          relayBaseUrl={PROVIDER.relayBaseUrl}
+          accountKey={accountKey}
+          draftKey={PROVIDER.draftKey}
+        >
+          <Toggle />
+        </BoxDictationProvider>
+      </UiLangProvider>
+    )
+    const view = render(tree('acct-1'))
+    const box = screen.getByLabelText('box-Fact 1') as HTMLTextAreaElement
+    fireEvent.click(within(rowOf(box)).getByRole('button', { name: 'Dictate: Fact 1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Hide box' }))
+
+    view.rerender(tree('acct-2'))
+    act(() => {
+      fake.pending['Fact 1']?.(true, 'old account words')
+    })
+    expect(screen.queryByRole('region', { name: 'Dictated text not yet inserted' })).toBeNull()
   })
 
   it('never shows the late reply in another box key', () => {

@@ -84,6 +84,47 @@ const wordsFor = (lang: UiLang): BoxWords => BOX_WORDS[lang] ?? BOX_WORDS.en
 const isDictationLanguage = (value: unknown): value is DictationLanguage =>
   typeof value === 'string' && (DICTATION_LANGUAGES as readonly string[]).includes(value)
 
+/** The account part of a kept key: account, draft and field joined by NUL. */
+const accountOfKey = (key: string): string => {
+  const at = key.indexOf('\u0000')
+  return at < 0 ? '' : key.slice(0, at)
+}
+
+/** Joins newly arrived dictation after text already there, as the live preview joins its parts. */
+const appendChunkText = (base: string, chunk: string): string => {
+  const trimmed = chunk.trim()
+  if (trimmed === '') return base
+  if (base === '') return trimmed
+  return /\s$/.test(base) ? base + trimmed : `${base} ${trimmed}`
+}
+
+/** Widens a span over one neighbouring space on the same line, never over a line break. */
+const spanWithSpace = (text: string, start: number, end: number): { start: number; end: number } => {
+  if (text[end] === ' ') return { start, end: end + 1 }
+  if (start > 0 && text[start - 1] === ' ') return { start: start - 1, end }
+  return { start, end }
+}
+
+/**
+ * Removes the markers of failed parts the same way the live preview's Insert does: the legacy literal
+ * '[not transcribed]' and the numbered form '[not transcribed #N]' / '[पाठ नहीं बना #N]' (any label, #digits).
+ * Until DictateButton exports its own stripFailedMarkers, this local copy keeps the two in step.
+ */
+const stripFailedMarkers = (text: string): string => {
+  let result = text
+  const pattern = /\[[^[\]]*#\d+\]/
+  for (;;) {
+    const match = pattern.exec(result)
+    if (match === null) break
+    const span = spanWithSpace(result, match.index, match.index + match[0].length)
+    result = result.slice(0, span.start) + result.slice(span.end)
+  }
+  if (result.includes(FAILED_PART_MARKER)) {
+    result = result.split(FAILED_PART_MARKER).join(' ').replace(/\s+/g, ' ').trim()
+  }
+  return result
+}
+
 const readLocal = (key: string): string | null => {
   try {
     return safeStorage('local').getItem(key)
@@ -132,6 +173,8 @@ interface Coordinator {
   liveText(key: string): string
   clearAllLiveText(): void
   keepPending(key: string, text: string, label: string, cursor: { start: number; end: number } | null): void
+  /** Adds newly arrived text after the entry kept for this key, or creates it; never replaces an edited entry. */
+  appendPending(key: string, text: string, label: string, cursor: { start: number; end: number } | null): void
   updateKept(key: string, text: string): void
   removeKept(key: string): void
   claim(key: string): void
@@ -153,7 +196,15 @@ export interface BoxDictationProviderProps {
   relayBaseUrl: string
   accountKey?: string
   fetchImpl?: typeof fetch
+  /** Filled with the open draft's dictation state, for the workspace's Close to ask before leaving. */
+  guardRef?: RefObject<DictationDraftGuard | null>
   children?: ReactNode
+}
+
+/** What the workspace's Close asks: is any dictated text waiting or being recorded, and stop the microphone. */
+export interface DictationDraftGuard {
+  hasPending(): boolean
+  stopRecording(): void
 }
 
 export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
@@ -165,6 +216,7 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
   relayBaseUrl,
   accountKey = '',
   fetchImpl,
+  guardRef,
   children,
 }) => {
   const block = status ?? dictation
@@ -186,6 +238,11 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
   const liveTextRef = useRef<Map<string, string>>(new Map())
   const claimedRef = useRef<Set<string>>(new Set())
   const accountRef = useRef(accountKey)
+  // The account of this very render, so a late reply from a previous account is refused before any effect runs.
+  const currentAccountRef = useRef(accountKey)
+  currentAccountRef.current = accountKey
+  const keptRef = useRef(kept)
+  keptRef.current = kept
 
   // /v1/me is the authority for the allowance when it changes; every relay answer updates the same one.
   useEffect(() => {
@@ -250,10 +307,22 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
       },
       keepPending: (key, text, label, cursor) => {
         if (text.trim() === '') return
+        if (accountOfKey(key) !== currentAccountRef.current) return
         setKept((previous) => {
           const old = previous[key]
           if (old !== undefined && old.text === text && old.label === label) return previous
           return { ...previous, [key]: { text, label, cursor } }
+        })
+      },
+      appendPending: (key, text, label, cursor) => {
+        if (text.trim() === '') return
+        if (accountOfKey(key) !== currentAccountRef.current) return
+        setKept((previous) => {
+          const old = previous[key]
+          if (old === undefined) return { ...previous, [key]: { text, label, cursor } }
+          const joined = appendChunkText(old.text, text)
+          if (joined === old.text) return previous
+          return { ...previous, [key]: { ...old, text: joined } }
         })
       },
       updateKept: (key, text) => {
@@ -296,6 +365,26 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
     setStopSignals({})
     setKept({})
   }, [accountKey, coordinator])
+
+  // The workspace's Close asks this draft whether any dictation is still recording or waiting to be inserted.
+  useEffect(() => {
+    if (guardRef === undefined || guardRef === null) return undefined
+    const api: DictationDraftGuard = {
+      hasPending: () => {
+        if (ownerRef.current !== null) return true
+        if (liveTextRef.current.size > 0) return true
+        const account = currentAccountRef.current
+        return Object.entries(keptRef.current).some(
+          ([key, entry]) => accountOfKey(key) === account && stripFailedMarkers(entry.text).trim() !== '',
+        )
+      },
+      stopRecording: () => coordinator.stopOwner(),
+    }
+    guardRef.current = api
+    return () => {
+      if (guardRef.current === api) guardRef.current = null
+    }
+  }, [guardRef, coordinator])
 
   // A document that is hidden or being left stops the recording at once; the preview stays.
   useEffect(() => {
@@ -354,7 +443,10 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
 
   const uiLang = useUiLang()
   const words = wordsFor(uiLang)
-  const keptEntries = Object.entries(kept).filter(([key]) => !claimed.has(key))
+  // Only the current account's entries are ever drawn: a late reply from a previous account never shows here.
+  const keptEntries = Object.entries(kept).filter(
+    ([key]) => !claimed.has(key) && accountOfKey(key) === currentAccountRef.current,
+  )
 
   return (
     <Ctx.Provider value={context}>
@@ -474,10 +566,7 @@ export const insertDictatedText = (
 }
 
 /** Removes the markers of failed parts the same way the live preview's Insert does. */
-const textToInsert = (text: string): string => {
-  if (!text.includes(FAILED_PART_MARKER)) return text
-  return text.split(FAILED_PART_MARKER).join(' ').replace(/\s+/g, ' ').trim()
-}
+const textToInsert = (text: string): string => stripFailedMarkers(text)
 
 type BoxElement = HTMLTextAreaElement | HTMLInputElement
 
@@ -612,18 +701,39 @@ export const BoxDictation: FC<BoxDictationProps> = ({
     const row = rowRef.current
     if (row === null || typeof IntersectionObserver === 'undefined') return undefined
     const strip = row.querySelector<HTMLElement>('.dictate__button') ?? row.querySelector<HTMLElement>('.dictate__row') ?? row
-    // layout.css gives the phone's sticky footer bottom bar a 5rem (80px) scroll-padding; keep the strip above it.
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (!entry.isIntersecting && coordinator.owner() === id) coordinator.stopOwner()
-        }
-      },
-      { rootMargin: '0px 0px -80px 0px' },
-    )
-    observer.observe(strip)
+    // Under the phone breakpoint the sticky bottom bar is measured, not guessed: the strip must stay above it.
+    const bottomInset = (): number => {
+      if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return 0
+      if (!window.matchMedia('(max-width: 639px)').matches) return 0
+      const footer = document.querySelector<HTMLElement>('.app-layout .app-layout__nav')
+      if (footer === null) return 80
+      const style = window.getComputedStyle(footer)
+      if (style.position !== 'sticky' && style.position !== 'fixed') return 0
+      const height = footer.getBoundingClientRect().height
+      return height > 0 ? Math.ceil(height) : 80
+    }
+    let observer: IntersectionObserver | null = null
+    const attach = (): void => {
+      observer?.disconnect()
+      const inset = bottomInset()
+      observer = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            if (!entry.isIntersecting && coordinator.owner() === id) coordinator.stopOwner()
+          }
+        },
+        { rootMargin: `0px 0px ${String(-inset)}px 0px` },
+      )
+      observer.observe(strip)
+    }
+    attach()
+    const onResize = (): void => {
+      attach()
+    }
+    window.addEventListener('resize', onResize)
     return () => {
-      observer.disconnect()
+      window.removeEventListener('resize', onResize)
+      observer?.disconnect()
     }
   }, [coordinator, direct, enabled, id])
 
@@ -636,7 +746,9 @@ export const BoxDictation: FC<BoxDictationProps> = ({
     }
     const row = rowRef.current
     if (row === null) return undefined
-    const touched = new Map<HTMLButtonElement, { disabled: boolean; describedBy: string | null }>()
+    // Only attributes this effect itself added are recorded; React-owned attributes are never restored overwritten.
+    const disabledByUs = new Set<HTMLButtonElement>()
+    const describedByUs = new Map<HTMLButtonElement, string | null>()
     const sync = (): void => {
       const actions = row.querySelector<HTMLElement>(
         '.dictate-preview:not(.box-dictation__kept) .dictate-preview__actions',
@@ -644,11 +756,15 @@ export const BoxDictation: FC<BoxDictationProps> = ({
       const insert = actions?.querySelector<HTMLButtonElement>('button') ?? null
       setLiveInsertBlocked(insert !== null)
       if (insert === null) return
-      if (!touched.has(insert)) {
-        touched.set(insert, { disabled: insert.disabled, describedBy: insert.getAttribute('aria-describedby') })
+      if (!insert.disabled) {
+        insert.disabled = true
+        disabledByUs.add(insert)
       }
-      if (!insert.disabled) insert.disabled = true
-      if (insert.getAttribute('aria-describedby') !== reasonId) insert.setAttribute('aria-describedby', reasonId)
+      // Kept in disabledByUs: our own attribute change triggers this observer again, and it stays our doing.
+      if (insert.getAttribute('aria-describedby') !== reasonId) {
+        if (!describedByUs.has(insert)) describedByUs.set(insert, insert.getAttribute('aria-describedby'))
+        insert.setAttribute('aria-describedby', reasonId)
+      }
     }
     sync()
     const observer = typeof MutationObserver === 'undefined' ? null : new MutationObserver(sync)
@@ -660,10 +776,13 @@ export const BoxDictation: FC<BoxDictationProps> = ({
     })
     return () => {
       observer?.disconnect()
-      for (const [button, prev] of touched) {
-        button.disabled = prev.disabled
-        if (prev.describedBy === null) button.removeAttribute('aria-describedby')
-        else button.setAttribute('aria-describedby', prev.describedBy)
+      for (const button of disabledByUs) {
+        if (button.disabled) button.disabled = false
+      }
+      for (const [button, prev] of describedByUs) {
+        if (button.getAttribute('aria-describedby') !== reasonId) continue
+        if (prev === null) button.removeAttribute('aria-describedby')
+        else button.setAttribute('aria-describedby', prev)
       }
     }
   }, [disabled, coordinator, direct, reasonId])
@@ -770,8 +889,8 @@ export const BoxDictation: FC<BoxDictationProps> = ({
     if (coordinator === null) return
     const key = keyRef.current
     if (lateText !== undefined) {
-      // A reply that arrived after the box left the screen: keep it, never drop speech already paid for.
-      if (lateText.trim() !== '') coordinator.keepPending(key, lateText, labelRef.current ?? '', cursorRef.current)
+      // A reply that arrived after the box left the screen: keep it after anything already kept, never over an edit.
+      if (lateText.trim() !== '') coordinator.appendPending(key, lateText, labelRef.current ?? '', cursorRef.current)
       return
     }
     if (hasText) {
