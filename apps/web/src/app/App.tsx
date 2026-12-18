@@ -858,11 +858,13 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const [pendingOpenId, setPendingOpenId] = useState<string | null>(null);
   // Any list of drafts opens the same way: the draft comes to the front, whatever was in front before it.
   const openDraft = useCallback(
-    (id: string): void => {
+    (id: string, clicked?: HTMLElement | null): void => {
       // A question asked about one draft is never left open on another.
       setDeleteAsking(false);
+      // A pointer click does not move focus to a button in every browser (Safari leaves the keyboard on the
+      // previous control), so a list passes the row that was pressed. Without one, the focused control opened it.
       const active = document.activeElement;
-      const opener = active instanceof HTMLElement ? active : null;
+      const opener = clicked ?? (active instanceof HTMLElement ? active : null);
       if (id !== drafts.openId) {
         const guard = dictationGuard.current;
         if (guard !== null && guard.hasPending()) {

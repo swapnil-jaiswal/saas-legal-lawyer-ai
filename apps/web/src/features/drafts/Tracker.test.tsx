@@ -95,8 +95,10 @@ describe('TrackerTable', () => {
   it('opens a draft from its title button with its id', () => {
     const onOpen = vi.fn()
     render(<TrackerTable t={t} rows={[row(meta('a'))]} today="2026-12-16" onOpen={onOpen} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Draft a' }))
-    expect(onOpen).toHaveBeenCalledWith('a')
+    const button = screen.getByRole('button', { name: 'Draft a' })
+    fireEvent.click(button)
+    // The clicked button is passed as the opener: a pointer click does not focus it in every browser.
+    expect(onOpen).toHaveBeenCalledWith('a', button)
   })
 
   it('shows a type by the title of its definition, and one this build does not know by its id', () => {
@@ -166,7 +168,9 @@ describe('WeekView', () => {
     const onOpen = vi.fn()
     render(<WeekView t={t} week={{ ...week, overdue: [] }} onOpen={onOpen} />)
     expect(screen.getAllByRole('region')).toHaveLength(7)
-    fireEvent.click(screen.getByRole('button', { name: 'Draft wed' }))
-    expect(onOpen).toHaveBeenCalledWith('wed')
+    const button = screen.getByRole('button', { name: 'Draft wed' })
+    fireEvent.click(button)
+    // The clicked button is passed as the opener: a pointer click does not focus it in every browser.
+    expect(onOpen).toHaveBeenCalledWith('wed', button)
   })
 })
