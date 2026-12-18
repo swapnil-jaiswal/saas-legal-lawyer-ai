@@ -20,6 +20,7 @@ const TEXTS: Readonly<Record<MessageKey, string>> = {
   // A finished reading is not a spent month: the words come from the reading piece's own file, in both languages.
   document_used_up: DOCUMENT_USED_UP_WORDS.en,
   dictation_paused: "Today's dictation time is used up. It starts again tomorrow.",
+  dictation_service_busy: 'The speech service is busy. Try again in a little while.',
   ik_cap_reached: 'Your research searches for today are used up. Try again tomorrow.',
   upstream_unavailable: 'A service the app needs cannot be reached right now. Try again in a few minutes.',
   internal: 'Something went wrong on our side. Try again, and tell the person who runs the app if it repeats.',

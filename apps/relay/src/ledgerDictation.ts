@@ -11,6 +11,9 @@
 //                                      never the text. A repeat of the same account and piece id on the same day,
 //                                      or on the day after the charge, is refused without a new claim or call.
 //                                      A sweep that refunds an undispatched claim also deletes its reserved piece.
+//   dictation:<day>:refund:<account>   refund_pending marker: claims whose seconds could not be given back when
+//                                      the speech call failed; the next operation for that account and day
+//                                      completes their refund and clears the marker.
 //
 // A claim reads both counters and the outstanding index, decides both limits together, and writes both counters,
 // the claim and the index in one step: either both counters move or neither does. A release gives exactly one live
@@ -35,6 +38,8 @@ export interface DictationLedgerWithSettle extends DictationLedger {
   dispatchDictation(account: string, day: string, claimId: string, pieceId?: string): Promise<boolean>
   releaseDictation(account: string, day: string, claimId: string, pieceId?: string): Promise<void>
   settleDictation(account: string, day: string, claimId: string, pieceId?: string, textLength?: number | null): Promise<void>
+  /** Records a refund_pending marker: the next operation for the account and day completes this claim's refund. */
+  markDictationRefund(account: string, day: string, claimId: string, pieceId?: string): Promise<void>
 }
 
 export type DictationLedgerOp =
@@ -43,6 +48,7 @@ export type DictationLedgerOp =
   | { op: 'releaseDictation'; account: string; day: string; claimId: string; pieceId?: string }
   | { op: 'settleDictation'; account: string; day: string; claimId: string; pieceId?: string; textLength?: number | null }
   | { op: 'dictationLeft'; account: string; day: string; limits: DictationLimits; nowMs: number }
+  | { op: 'markDictationRefund'; account: string; day: string; claimId: string; pieceId?: string }
 
 export interface DictationLedgerResults {
   claimDictation: DictationClaimResult
@@ -50,6 +56,7 @@ export interface DictationLedgerResults {
   releaseDictation: null
   settleDictation: null
   dictationLeft: number
+  markDictationRefund: null
 }
 
 export type DictationLedgerKeys = (op: DictationLedgerOp) => string[]
@@ -64,6 +71,8 @@ export const dictationClaimKey = (day: string, claimId: string): string =>
 export const dictationOpenKey = (day: string): string => `${DICTATION_KEY_PREFIX}${day}:open`
 export const dictationPieceKey = (day: string, account: string, pieceId: string): string =>
   `${DICTATION_KEY_PREFIX}${day}:piece:${account}:${pieceId}`
+export const dictationRefundKey = (day: string, account: string): string =>
+  `${DICTATION_KEY_PREFIX}${day}:refund:${account}`
 
 const DAY = /^(\d{4})-(\d{2})-(\d{2})$/
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -84,19 +93,26 @@ function dayBefore(day: string): string {
   return dictationDayOf(stamp)
 }
 
-/** A real UTC day 'YYYY-MM-DD'. A malformed day is a caller bug (RangeError), never a fresh key. */
-function requireDay(value: unknown): string {
-  if (typeof value !== 'string') throw new RangeError('day must be a UTC day')
+/** A real UTC day 'YYYY-MM-DD'. */
+function isValidDay(value: unknown): value is string {
+  if (typeof value !== 'string') return false
   const match = DAY.exec(value)
-  if (!match) throw new RangeError('day must be a UTC day')
+  if (!match) return false
   const year = Number(match[1])
   const month = Number(match[2])
   const date = Number(match[3])
-  const stamp = Date.UTC(year, month - 1, date)
-  const parsed = new Date(stamp)
-  if (parsed.getUTCFullYear() !== year || parsed.getUTCMonth() !== month - 1 || parsed.getUTCDate() !== date) {
-    throw new RangeError('day must be a UTC day')
-  }
+  const parsed = new Date(Date.UTC(year, month - 1, date))
+  return parsed.getUTCFullYear() === year && parsed.getUTCMonth() === month - 1 && parsed.getUTCDate() === date
+}
+
+/** The UTC day just before a valid UTC day, or null for a malformed day. */
+export function dictationPreviousDay(day: unknown): string | null {
+  return isValidDay(day) ? dayBefore(day) : null
+}
+
+/** A real UTC day 'YYYY-MM-DD'. A malformed day is a caller bug (RangeError), never a fresh key. */
+function requireDay(value: unknown): string {
+  if (!isValidDay(value)) throw new RangeError('day must be a UTC day')
   return value
 }
 
@@ -256,6 +272,130 @@ export function sweepAccountKeys(
   return [...keys]
 }
 
+interface PendingRefund {
+  claimId: string
+  pieceId?: string
+}
+
+/** The refund_pending marker for one account and day: claims whose give-back failed and must be completed. */
+function readPendingRefunds(values: ReadonlyMap<string, unknown>, key: string): PendingRefund[] {
+  const raw = values.get(key)
+  if (raw === undefined) return []
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw unreadable(key)
+  const list = (raw as Record<string, unknown>).claims
+  if (!Array.isArray(list)) throw unreadable(key)
+  const out: PendingRefund[] = []
+  for (const item of list) {
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) throw unreadable(key)
+    const record = item as Record<string, unknown>
+    const claimId = requireClaimId(record.claimId)
+    if (claimId === null) throw unreadable(key)
+    let pieceId: string | undefined
+    if (record.pieceId !== undefined) {
+      if (typeof record.pieceId !== 'string' || record.pieceId.length === 0 || record.pieceId.length > 64
+        || !/^[A-Za-z0-9_-]+$/.test(record.pieceId)) throw unreadable(key)
+      pieceId = record.pieceId
+    }
+    out.push({ claimId, ...(pieceId === undefined ? {} : { pieceId }) })
+  }
+  return out
+}
+
+/** Claim keys of pending refunds for this account and day that are not loaded yet. */
+function refundPendingKeys(values: ReadonlyMap<string, unknown>, account: unknown, day: unknown): string[] {
+  if (typeof account !== 'string' || account.length === 0 || account.includes(':')) return []
+  if (!isValidDay(day)) return []
+  const pending = readPendingRefunds(values, dictationRefundKey(day, account))
+  return pending.map((item) => dictationClaimKey(day, item.claimId)).filter((key) => !values.has(key))
+}
+
+/**
+ * Keys an op must load beyond its own: the account counters a sweep of another account's stale claim needs (today,
+ * and yesterday for a piece retry), and the claim keys a pending refund for this account and day still needs.
+ */
+export function dictationExtraKeys(values: ReadonlyMap<string, unknown>, op: DictationLedgerOp): string[] {
+  const keys = new Set<string>()
+  if (op.op === 'claimDictation' || op.op === 'dictationLeft') {
+    for (const key of sweepAccountKeys(values, op.day, op.nowMs)) keys.add(key)
+    if (op.op === 'claimDictation' && op.pieceId !== undefined) {
+      const prev = dictationPreviousDay(op.day)
+      if (prev !== null) for (const key of sweepAccountKeys(values, prev, op.nowMs)) keys.add(key)
+    }
+  }
+  if (op.op !== 'dispatchDictation') {
+    for (const key of refundPendingKeys(values, op.account, op.day)) keys.add(key)
+  }
+  return [...keys].filter((key) => !values.has(key))
+}
+
+interface Carried {
+  values: ReadonlyMap<string, unknown>
+  writes: Map<string, unknown>
+}
+
+/**
+ * Completes every refund_pending marker of one account and day before the op is applied: a claim that still
+ * exists gives its seconds back to both counters, leaves the open index, and its claim and piece keys are
+ * deleted. A claim that is already gone was refunded when it was released, so only its piece and the marker go.
+ */
+function carryPendingRefunds(values: ReadonlyMap<string, unknown>, account: string, day: string): Carried {
+  const markerKey = dictationRefundKey(day, account)
+  const pending = readPendingRefunds(values, markerKey)
+  if (pending.length === 0) return { values, writes: new Map() }
+  const safeAccount = typeof account === 'string' && account.length > 0 && !account.includes(':') ? account : null
+  if (safeAccount === null) return { values, writes: new Map() }
+  const view = new Map(values)
+  const writes = new Map<string, unknown>()
+  const accountKey = dictationAccountKey(day, safeAccount)
+  const totalKey = dictationTotalKey(day)
+  const openKey = dictationOpenKey(day)
+  let accountUsed = readUsed(values, accountKey)
+  let totalUsed = readUsed(values, totalKey)
+  let index: OpenIndex | null = null
+  let countersChanged = false
+  let indexChanged = false
+  for (const item of pending) {
+    const claimKey = dictationClaimKey(day, item.claimId)
+    const stored = readClaim(values, claimKey)
+    const pieceKey = item.pieceId === undefined ? null : dictationPieceKey(day, safeAccount, item.pieceId)
+    if (stored !== null && stored.account === safeAccount && stored.day === day) {
+      accountUsed = Math.max(0, accountUsed - stored.seconds)
+      totalUsed = Math.max(0, totalUsed - stored.seconds)
+      countersChanged = true
+      writes.set(claimKey, null)
+      view.delete(claimKey)
+      const piece = stored.pieceId ?? item.pieceId
+      if (piece !== undefined) {
+        const storedPieceKey = dictationPieceKey(day, safeAccount, piece)
+        writes.set(storedPieceKey, null)
+        view.delete(storedPieceKey)
+      }
+    } else if (pieceKey !== null) {
+      writes.set(pieceKey, null)
+      view.delete(pieceKey)
+    }
+    if (index === null) index = readOpenIndex(values, openKey)
+    if (index[item.claimId] !== undefined) {
+      delete index[item.claimId]
+      indexChanged = true
+    }
+  }
+  if (countersChanged) {
+    writes.set(accountKey, accountUsed)
+    view.set(accountKey, accountUsed)
+    writes.set(totalKey, totalUsed)
+    view.set(totalKey, totalUsed)
+  }
+  if (indexChanged) {
+    const nextIndex = index ?? {}
+    writes.set(openKey, nextIndex)
+    view.set(openKey, nextIndex)
+  }
+  writes.set(markerKey, null)
+  view.delete(markerKey)
+  return { values: view, writes }
+}
+
 interface Swept {
   index: OpenIndex
   used: Map<string, number>
@@ -328,17 +468,28 @@ function claim(values: ReadonlyMap<string, unknown>, op: Extract<DictationLedger
   const accountKey = dictationAccountKey(day, account)
   const totalKey = dictationTotalKey(day)
   const swept = sweepStaleClaims(values, day, nowMs)
-  const accountUsed = swept.used.get(accountKey) ?? readUsed(values, accountKey)
-  const totalUsed = swept.used.get(totalKey) ?? readUsed(values, totalKey)
+  // A reservation left undispatched on the previous day is swept too (when a piece id is being checked), so a
+  // retry that crosses midnight UTC is not refused by a reservation that was already given back.
+  const prevSwept = pieceId === undefined ? null : sweepStaleClaims(values, dayBefore(day), nowMs)
+  const sweepWrites = new Map<string, unknown>(swept.writes)
+  if (prevSwept !== null) for (const [key, value] of prevSwept.writes) sweepWrites.set(key, value)
+  // The dedupe check reads the post-sweep state: a reservation swept by this very operation is already gone.
+  const view = new Map(values)
+  for (const [key, value] of sweepWrites) {
+    if (value === null) view.delete(key)
+    else view.set(key, value)
+  }
+  const accountUsed = swept.used.get(accountKey) ?? readUsed(view, accountKey)
+  const totalUsed = swept.used.get(totalKey) ?? readUsed(view, totalKey)
   const secondsLeft = leftOf(accountUsed, totalUsed, limits)
 
   // A repeat of the same account and piece id on the same day, or on the day after its charge (a retry that
   // crosses midnight UTC): answer from the stored piece state only.
   if (pieceId !== undefined) {
-    const piece = readPiece(values, dictationPieceKey(day, account, pieceId))
-      ?? readPiece(values, dictationPieceKey(dayBefore(day), account, pieceId))
+    const piece = readPiece(view, dictationPieceKey(day, account, pieceId))
+      ?? readPiece(view, dictationPieceKey(dayBefore(day), account, pieceId))
     if (piece !== null) {
-      return { result: { ok: false, secondsLeft, refused: 'piece_charged', pieceState: piece.state }, writes: swept.writes }
+      return { result: { ok: false, secondsLeft, refused: 'piece_charged', pieceState: piece.state }, writes: sweepWrites }
     }
   }
 
@@ -348,14 +499,14 @@ function claim(values: ReadonlyMap<string, unknown>, op: Extract<DictationLedger
   const fits = Number.isSafeInteger(accountAfter) && Number.isSafeInteger(totalAfter) &&
     accountAfter <= limits.secondsPerDayPerAccount && totalAfter <= limits.secondsPerDayTotal
   if (!fits) {
-    return { result: { ok: false, secondsLeft }, writes: swept.writes }
+    return { result: { ok: false, secondsLeft }, writes: sweepWrites }
   }
 
   const record: ClaimRecord = {
     account, day, seconds, madeAtMs: nowMs, dispatched: false,
     ...(pieceId === undefined ? {} : { pieceId }),
   }
-  const writes = new Map<string, unknown>(swept.writes)
+  const writes = new Map<string, unknown>(sweepWrites)
   writes.set(accountKey, accountAfter)
   writes.set(totalKey, totalAfter)
   writes.set(dictationClaimKey(day, op.claimId), { ...record })
@@ -471,7 +622,20 @@ function left(values: ReadonlyMap<string, unknown>, op: Extract<DictationLedgerO
   return { result: leftOf(accountUsed, totalUsed, limits), writes: swept.writes }
 }
 
-function apply(values: ReadonlyMap<string, unknown>, op: DictationLedgerOp): Applied {
+function markRefund(values: ReadonlyMap<string, unknown>, op: Extract<DictationLedgerOp, { op: 'markDictationRefund' }>): Applied {
+  const account = requireAccount(op.account)
+  const day = requireDay(op.day)
+  const pieceId = optionalPieceId(op.pieceId)
+  const claimId = requireClaimId(op.claimId)
+  if (claimId === null) return { result: null, writes: new Map() }
+  const key = dictationRefundKey(day, account)
+  const existing = readPendingRefunds(values, key)
+  if (existing.some((item) => item.claimId === claimId)) return { result: null, writes: new Map() }
+  const claims = [...existing, { claimId, ...(pieceId === undefined ? {} : { pieceId }) }]
+  return { result: null, writes: new Map([[key, { claims }]]) }
+}
+
+function applyOp(values: ReadonlyMap<string, unknown>, op: DictationLedgerOp): Applied {
   switch (op.op) {
     case 'claimDictation':
       return claim(values, op)
@@ -483,7 +647,25 @@ function apply(values: ReadonlyMap<string, unknown>, op: DictationLedgerOp): App
       return settle(values, op)
     case 'dictationLeft':
       return left(values, op)
+    case 'markDictationRefund':
+      return markRefund(values, op)
   }
+}
+
+/**
+ * Every op that reads the counters first completes any refund_pending marker for its account and day, so a
+ * give-back that failed twice is made good on the next operation. Dispatch reads no counter and is not one.
+ */
+function apply(values: ReadonlyMap<string, unknown>, op: DictationLedgerOp): Applied {
+  const account = requireAccount(op.account)
+  const day = requireDay(op.day)
+  if (op.op === 'dispatchDictation') return applyOp(values, op)
+  const carried = carryPendingRefunds(values, account, day)
+  const inner = applyOp(carried.values, op)
+  if (carried.writes.size === 0) return inner
+  const writes = new Map(carried.writes)
+  for (const [key, value] of inner.writes) writes.set(key, value)
+  return { result: inner.result, writes }
 }
 
 const pieceKeysFor = (op: { day: string; account: string; pieceId?: string }): string[] => {
@@ -501,10 +683,18 @@ const claimPieceKeysFor = (op: { day: string; account: string; pieceId?: string 
 }
 
 export const dictationLedgerKeys: DictationLedgerKeys = (op) => {
+  const account = typeof op.account === 'string' ? op.account : ''
+  const refundKey = dictationRefundKey(op.day, account)
   switch (op.op) {
-    case 'claimDictation':
-      return [dictationAccountKey(op.day, op.account), dictationTotalKey(op.day), dictationOpenKey(op.day),
-        ...claimPieceKeysFor(op)]
+    case 'claimDictation': {
+      const keys = [dictationAccountKey(op.day, op.account), dictationTotalKey(op.day), dictationOpenKey(op.day),
+        refundKey, ...claimPieceKeysFor(op)]
+      if (op.pieceId !== undefined) {
+        const prev = dictationPreviousDay(op.day)
+        if (prev !== null) keys.push(dictationOpenKey(prev), dictationTotalKey(prev))
+      }
+      return keys
+    }
     case 'dispatchDictation':
       return [dictationClaimKey(op.day, typeof op.claimId === 'string' ? op.claimId : ''), dictationOpenKey(op.day),
         ...pieceKeysFor(op)]
@@ -514,13 +704,27 @@ export const dictationLedgerKeys: DictationLedgerKeys = (op) => {
         dictationAccountKey(op.day, op.account),
         dictationTotalKey(op.day),
         dictationOpenKey(op.day),
+        refundKey,
         ...pieceKeysFor(op),
       ]
     case 'settleDictation':
-      return [dictationClaimKey(op.day, typeof op.claimId === 'string' ? op.claimId : ''), dictationOpenKey(op.day),
-        ...pieceKeysFor(op)]
+      return [
+        dictationClaimKey(op.day, typeof op.claimId === 'string' ? op.claimId : ''),
+        dictationAccountKey(op.day, op.account),
+        dictationTotalKey(op.day),
+        dictationOpenKey(op.day),
+        refundKey,
+        ...pieceKeysFor(op),
+      ]
     case 'dictationLeft':
-      return [dictationAccountKey(op.day, op.account), dictationTotalKey(op.day), dictationOpenKey(op.day)]
+      return [dictationAccountKey(op.day, op.account), dictationTotalKey(op.day), dictationOpenKey(op.day), refundKey]
+    case 'markDictationRefund':
+      return [
+        refundKey,
+        dictationAccountKey(op.day, op.account),
+        dictationTotalKey(op.day),
+        dictationOpenKey(op.day),
+      ]
   }
 }
 

@@ -4,9 +4,9 @@ import type { DictationClaim, DictationLimits } from '@arzi/core/apiDictation'
 import {
   applyDictationLedgerOp,
   dictationDayOf,
+  dictationExtraKeys,
   dictationLedgerKeys,
   staleDictationKeys,
-  sweepAccountKeys,
   type DictationLedgerOp,
   type DictationLedgerResults,
   type DictationLedgerWithSettle,
@@ -38,11 +38,7 @@ function pureStore() {
   const run = <O extends DictationLedgerOp>(op: O): DictationLedgerResults[O['op']] => {
     const values = new Map<string, unknown>()
     for (const key of dictationLedgerKeys(op)) if (data.has(key)) values.set(key, data.get(key))
-    if (op.op === 'claimDictation' || op.op === 'dictationLeft') {
-      for (const key of sweepAccountKeys(values, op.day, op.nowMs)) {
-        if (data.has(key)) values.set(key, data.get(key))
-      }
-    }
+    for (const key of dictationExtraKeys(values, op)) if (data.has(key)) values.set(key, data.get(key))
     const { result, writes } = applyDictationLedgerOp(values, op)
     for (const [key, value] of writes) {
       if (value === null) data.delete(key)
@@ -63,8 +59,11 @@ function pureStore() {
   }
   const left = (account: string, day: string, l: DictationLimits): number =>
     run({ op: 'dictationLeft', account, day, limits: l, nowMs })
+  const markRefund = (account: string, day: string, claimId: string, pieceId?: string): void => {
+    run({ op: 'markDictationRefund', account, day, claimId, ...(pieceId === undefined ? {} : { pieceId }) })
+  }
   const snapshot = (): string => JSON.stringify([...data].sort(([x], [y]) => (x < y ? -1 : 1)))
-  return { data, run, claim, dispatch, release, settle, left, snapshot, setNow: (value: number) => { nowMs = value }, now: () => nowMs }
+  return { data, run, claim, dispatch, release, settle, left, markRefund, snapshot, setNow: (value: number) => { nowMs = value }, now: () => nowMs }
 }
 
 describe('the pure dictation ledger', () => {
@@ -718,7 +717,8 @@ describe('createDictationLedger: sweep, index and pieces over UsageLedgerDO', ()
     o.resetAccess()
     expect(await o.ledger.dictationLeft(A, DAY, l)).toBe(17)
     expect(o.access.lists).toEqual([])
-    const allowed = new Set([`dictation:${DAY}:account:${A}`, `dictation:${DAY}:total`, `dictation:${DAY}:open`])
+    const allowed = new Set([`dictation:${DAY}:account:${A}`, `dictation:${DAY}:total`, `dictation:${DAY}:open`,
+      `dictation:${DAY}:refund:${A}`])
     expect(o.access.gets.every((key) => allowed.has(key))).toBe(true)
   })
 
@@ -773,5 +773,297 @@ describe('createDictationLedger: sweep, index and pieces over UsageLedgerDO', ()
     const repeat = await o.ledger.claimDictation(A, DAY, 2, l, 'piece-z')
     expect(repeat).toMatchObject({ ok: false, refused: 'piece_charged', pieceState: 'settled' })
     expect(await o.ledger.dictationLeft(A, DAY, l)).toBe(18)
+  })
+})
+
+describe('a stale reservation swept in the same operation does not refuse the retry (Sol 8)', () => {
+  it('a same-day stale reservation is swept and its piece id accepted in that very claim', () => {
+    const s = pureStore()
+    const l = limits(10, 10)
+    s.setNow(1_000_000)
+    okClaim(s.claim(A, DAY, 3, l, undefined, 'piece-p'))
+    expect(s.data.get(`dictation:${DAY}:piece:${A}:piece-p`)).toEqual({ state: 'reserved', textLength: null })
+    s.setNow(1_000_000 + 120_001)
+    const retry = okClaim(s.claim(A, DAY, 3, l, undefined, 'piece-p'))
+    expect(retry.secondsLeft).toBe(7)
+    // The old reservation was refunded and the new one charged: three used, not six.
+    expect(s.data.get(`dictation:${DAY}:account:${A}`)).toBe(3)
+    expect(s.data.get(`dictation:${DAY}:total`)).toBe(3)
+    expect(s.data.get(`dictation:${DAY}:piece:${A}:piece-p`)).toEqual({ state: 'reserved', textLength: null })
+    expect(Object.keys(s.data.get(`dictation:${DAY}:open`) as object)).toHaveLength(1)
+  })
+
+  it('yesterday\'s stale undispatched reservation is swept before today is judged, so the retry is accepted', () => {
+    const s = pureStore()
+    const l = limits(10, 10)
+    s.setNow(Date.parse('2026-12-15T20:00:00Z'))
+    okClaim(s.claim(A, DAY, 3, l, undefined, 'piece-y'))
+    expect(s.data.has(`dictation:${DAY}:claim:c1`)).toBe(true)
+    s.setNow(Date.parse('2026-12-16T00:00:05Z'))
+    const retry = okClaim(s.claim(A, NEXT, 3, l, undefined, 'piece-y'))
+    expect(retry.secondsLeft).toBe(7)
+    // Yesterday's stale reservation was swept: its claim, piece and counters are gone.
+    expect(s.data.has(`dictation:${DAY}:claim:c1`)).toBe(false)
+    expect(s.data.has(`dictation:${DAY}:piece:${A}:piece-y`)).toBe(false)
+    expect(s.data.get(`dictation:${DAY}:account:${A}`)).toBe(0)
+    expect(s.data.get(`dictation:${DAY}:total`)).toBe(0)
+    expect(s.data.get(`dictation:${DAY}:open`)).toEqual({})
+    // Today's piece is reserved for the retried piece id.
+    expect(s.data.get(`dictation:${NEXT}:piece:${A}:piece-y`)).toEqual({ state: 'reserved', textLength: null })
+    expect(s.data.get(`dictation:${NEXT}:account:${A}`)).toBe(3)
+  })
+
+  it('a yesterday reservation still inside its grace time refuses the repeat', () => {
+    const s = pureStore()
+    const l = limits(10, 10)
+    s.setNow(Date.parse('2026-12-15T23:59:50Z'))
+    okClaim(s.claim(A, DAY, 3, l, undefined, 'piece-f'))
+    s.setNow(Date.parse('2026-12-16T00:00:10Z'))
+    expect(s.claim(A, NEXT, 1, l, undefined, 'piece-f')).toMatchObject({
+      ok: false, refused: 'piece_charged', pieceState: 'reserved',
+    })
+    // A reservation still within its grace time is not swept: yesterday's claim is still there.
+    expect(s.data.has(`dictation:${DAY}:claim:c1`)).toBe(true)
+  })
+
+  it('a yesterday piece that was dispatched is still refused across midnight and is never swept', () => {
+    const s = pureStore()
+    const l = limits(10, 10)
+    s.setNow(Date.parse('2026-12-15T20:00:00Z'))
+    const first = okClaim(s.claim(A, DAY, 3, l, undefined, 'piece-d'))
+    s.dispatch(A, DAY, first.claimId, 'piece-d')
+    s.setNow(Date.parse('2026-12-16T00:00:05Z'))
+    expect(s.claim(A, NEXT, 1, l, undefined, 'piece-d')).toMatchObject({
+      ok: false, refused: 'piece_charged', pieceState: 'dispatched',
+    })
+    expect(s.data.has(`dictation:${DAY}:claim:${first.claimId}`)).toBe(true)
+  })
+
+  it('over the real object a stale reservation is accepted on the first retry that sweeps it', async () => {
+    const o = object()
+    const l = limits(10, 10)
+    const first = await o.ledger.claimDictation(A, DAY, 3, l, 'piece-do')
+    if (!first.ok) throw new Error('expected claim')
+    const staleAt = Date.now() - 120_001
+    const claimKey = `dictation:${DAY}:claim:${first.claimId}`
+    const record = JSON.parse(o.data.get(claimKey) ?? '{}') as Record<string, unknown>
+    o.data.set(claimKey, JSON.stringify({ ...record, madeAtMs: staleAt }))
+    const openKey = `dictation:${DAY}:open`
+    const open = JSON.parse(o.data.get(openKey) ?? '{}') as Record<string, Record<string, unknown>>
+    open[first.claimId] = { ...open[first.claimId], madeAtMs: staleAt }
+    o.data.set(openKey, JSON.stringify(open))
+
+    const retry = await o.ledger.claimDictation(A, DAY, 3, l, 'piece-do')
+    expect(retry).toMatchObject({ ok: true, secondsLeft: 7 })
+    expect(o.data.has(claimKey)).toBe(false)
+    expect(JSON.parse(o.data.get(`dictation:${DAY}:account:${A}`) ?? 'null')).toBe(3)
+    expect(JSON.parse(o.data.get(`dictation:${DAY}:total`) ?? 'null')).toBe(3)
+    expect(JSON.parse(o.data.get(`dictation:${DAY}:piece:${A}:piece-do`) ?? 'null')).toEqual({
+      state: 'reserved', textLength: null,
+    })
+  })
+})
+
+describe('a refund_pending marker completes the give-back on the next operation (Opus 5 / Sol)', () => {
+  it('a marked claim is refunded and forgotten by the next status read for that account and day', () => {
+    const s = pureStore()
+    const l = limits(10, 10)
+    s.setNow(1_000_000)
+    const r = okClaim(s.claim(A, DAY, 5, l, undefined, 'piece-rf'))
+    s.dispatch(A, DAY, r.claimId, 'piece-rf')
+    expect(s.left(A, DAY, l)).toBe(5)
+    s.markRefund(A, DAY, r.claimId, 'piece-rf')
+    const markerKey = `dictation:${DAY}:refund:${A}`
+    expect(s.data.has(markerKey)).toBe(true)
+    expect(s.data.get(`dictation:${DAY}:piece:${A}:piece-rf`)).toEqual({ state: 'dispatched', textLength: null })
+    expect(s.left(A, DAY, l)).toBe(10)
+    expect(s.data.has(markerKey)).toBe(false)
+    expect(s.data.has(`dictation:${DAY}:claim:${r.claimId}`)).toBe(false)
+    expect(s.data.has(`dictation:${DAY}:piece:${A}:piece-rf`)).toBe(false)
+    expect(s.data.get(`dictation:${DAY}:account:${A}`)).toBe(0)
+    expect(s.data.get(`dictation:${DAY}:total`)).toBe(0)
+    expect(s.data.get(`dictation:${DAY}:open`)).toEqual({})
+  })
+
+  it('the pending refund is completed before the next claim is judged, so the room is usable at once', () => {
+    const s = pureStore()
+    const l = limits(5, 5)
+    s.setNow(1_000_000)
+    const r = okClaim(s.claim(A, DAY, 5, l))
+    s.dispatch(A, DAY, r.claimId)
+    expect(s.claim(A, DAY, 5, l)).toEqual({ ok: false, secondsLeft: 0 })
+    s.markRefund(A, DAY, r.claimId)
+    const next = okClaim(s.claim(A, DAY, 5, l))
+    expect(next.secondsLeft).toBe(0)
+    expect(s.data.get(`dictation:${DAY}:account:${A}`)).toBe(5)
+  })
+
+  it('a pending marker whose claim is already gone refunds nothing a second time', () => {
+    const s = pureStore()
+    const l = limits(10, 10)
+    s.setNow(1_000_000)
+    const r = okClaim(s.claim(A, DAY, 4, l, undefined, 'piece-twice'))
+    s.dispatch(A, DAY, r.claimId, 'piece-twice')
+    s.release(A, DAY, r.claimId, 'piece-twice')
+    expect(s.left(A, DAY, l)).toBe(10)
+    s.markRefund(A, DAY, r.claimId, 'piece-twice')
+    expect(s.left(A, DAY, l)).toBe(10)
+    expect(s.data.get(`dictation:${DAY}:account:${A}`)).toBe(0)
+    expect(s.data.get(`dictation:${DAY}:total`)).toBe(0)
+    expect(s.data.has(`dictation:${DAY}:refund:${A}`)).toBe(false)
+  })
+
+  it('a marker is kept for its own account and day only and refunds only that claim', () => {
+    const s = pureStore()
+    const l = limits(100, 100)
+    s.setNow(1_000_000)
+    const a = okClaim(s.claim(A, DAY, 4, l))
+    const b = okClaim(s.claim(B, DAY, 3, l))
+    s.dispatch(A, DAY, a.claimId)
+    s.dispatch(B, DAY, b.claimId)
+    s.markRefund(A, DAY, a.claimId)
+    // B's status read does not complete A's marker.
+    expect(s.left(B, DAY, l)).toBe(93)
+    expect(s.data.has(`dictation:${DAY}:refund:${A}`)).toBe(true)
+    expect(s.data.has(`dictation:${DAY}:claim:${a.claimId}`)).toBe(true)
+    // A's own next operation does.
+    expect(s.left(A, DAY, l)).toBe(97)
+    expect(s.data.has(`dictation:${DAY}:refund:${A}`)).toBe(false)
+    expect(s.data.get(`dictation:${DAY}:total`)).toBe(3)
+  })
+
+  it('over the real object a marker is completed by the next status read and claim', async () => {
+    const o = object()
+    const l = limits(10, 10)
+    const claim = await o.ledger.claimDictation(A, DAY, 5, l, 'piece-rf')
+    if (!claim.ok) throw new Error('expected claim')
+    await o.ledger.dispatchDictation(A, DAY, claim.claimId, 'piece-rf')
+    await o.ledger.markDictationRefund(A, DAY, claim.claimId, 'piece-rf')
+    const markerKey = `dictation:${DAY}:refund:${A}`
+    expect(o.data.has(markerKey)).toBe(true)
+    expect(await o.ledger.dictationLeft(A, DAY, l)).toBe(10)
+    expect(o.data.has(markerKey)).toBe(false)
+    expect(o.data.has(`dictation:${DAY}:claim:${claim.claimId}`)).toBe(false)
+    expect(o.data.has(`dictation:${DAY}:piece:${A}:piece-rf`)).toBe(false)
+    expect(JSON.parse(o.data.get(`dictation:${DAY}:account:${A}`) ?? 'null')).toBe(0)
+    expect(JSON.parse(o.data.get(`dictation:${DAY}:total`) ?? 'null')).toBe(0)
+    // The room is really there again for the next claim.
+    const next = await o.ledger.claimDictation(A, DAY, 10, l)
+    expect(next).toMatchObject({ ok: true, secondsLeft: 0 })
+  })
+})
+
+describe('UsageLedgerDO writes run inside storage.transaction when the storage offers one', () => {
+  type Staged = { kind: 'put'; entries: Record<string, unknown> } | { kind: 'delete'; keys: string[] }
+
+  function transactionalObject() {
+    const data = new Map<string, string>()
+    let failOnPutKey: string | null = null
+    let transactions = 0
+    const storage = {
+      async get(key: string | string[]) {
+        await tick()
+        if (Array.isArray(key)) {
+          const out = new Map<string, unknown>()
+          for (const k of key) {
+            const raw = data.get(k)
+            if (raw !== undefined) out.set(k, JSON.parse(raw) as unknown)
+          }
+          return out
+        }
+        const raw = data.get(key)
+        return raw === undefined ? undefined : (JSON.parse(raw) as unknown)
+      },
+      async put(key: string | Record<string, unknown>, value?: unknown) {
+        await tick()
+        if (typeof key === 'string') {
+          if (key === failOnPutKey) throw new Error('storage failure')
+          data.set(key, JSON.stringify(value))
+        } else {
+          if (failOnPutKey !== null && Object.hasOwn(key, failOnPutKey)) throw new Error('storage failure')
+          for (const [k, v] of Object.entries(key)) data.set(k, JSON.stringify(v))
+        }
+      },
+      async delete(key: string | string[]) {
+        await tick()
+        const keys = Array.isArray(key) ? key : [key]
+        for (const k of keys) data.delete(k)
+      },
+      async transaction<T>(closure: (txn: { put(entries: Record<string, unknown>): void; delete(keys: string[]): void }) => Promise<T>): Promise<T> {
+        transactions += 1
+        await tick()
+        const staged: Staged[] = []
+        const txn = {
+          put(entries: Record<string, unknown>) {
+            if (failOnPutKey !== null && Object.hasOwn(entries, failOnPutKey)) throw new Error('storage failure')
+            staged.push({ kind: 'put', entries })
+          },
+          delete(keys: string[]) {
+            staged.push({ kind: 'delete', keys })
+          },
+        }
+        const result = await closure(txn)
+        // Commit only when the closure finished without throwing: a failed transaction is rolled back.
+        for (const op of staged) {
+          if (op.kind === 'delete') {
+            for (const k of op.keys) data.delete(k)
+          } else {
+            for (const [k, v] of Object.entries(op.entries)) data.set(k, JSON.stringify(v))
+          }
+        }
+        return result
+      },
+    }
+    const state = {
+      id: { toString: () => 'fake-id', name: LEDGER_OBJECT_NAME },
+      storage,
+      waitUntil: () => undefined,
+      blockConcurrencyWhile: async <T>(fn: () => Promise<T>): Promise<T> => fn(),
+    } as unknown as DurableObjectState
+    const instance = new UsageLedgerDO(state, {})
+    const ns = {
+      idFromName: (name: string) => ({ name }),
+      get: (id: { name: string }) => ({
+        id,
+        async fetch(input: RequestInfo | URL, init?: RequestInit) {
+          const request = input instanceof Request ? input : new Request(input, init)
+          return instance.fetch(request)
+        },
+      }),
+    }
+    const ledger = createDictationLedger(ns as unknown as DurableObjectNamespace)
+    const snapshot = (): string => JSON.stringify([...data].sort(([x], [y]) => (x < y ? -1 : 1)))
+    return {
+      data, ledger, snapshot,
+      failOn: (key: string | null) => { failOnPutKey = key },
+      transactions: () => transactions,
+    }
+  }
+
+  it('a failed release batch is rolled back whole, leaving the claim and its counters exactly as they were', async () => {
+    const o = transactionalObject()
+    const l = limits(10, 10)
+    const claim = await o.ledger.claimDictation(A, DAY, 5, l, 'piece-tx')
+    if (!claim.ok) throw new Error('expected claim')
+    await o.ledger.dispatchDictation(A, DAY, claim.claimId, 'piece-tx')
+    const before = o.snapshot()
+    const usedBefore = o.transactions()
+
+    o.failOn(`dictation:${DAY}:account:${A}`)
+    await expect(o.ledger.releaseDictation(A, DAY, claim.claimId, 'piece-tx')).rejects.toThrow()
+    // Nothing of the failed batch landed: the claim is still live and counted, its piece still dispatched.
+    expect(o.snapshot()).toBe(before)
+    expect(o.data.has(`dictation:${DAY}:claim:${claim.claimId}`)).toBe(true)
+    expect(JSON.parse(o.data.get(`dictation:${DAY}:account:${A}`) ?? 'null')).toBe(5)
+    expect(JSON.parse(o.data.get(`dictation:${DAY}:piece:${A}:piece-tx`) ?? 'null')).toEqual({
+      state: 'dispatched', textLength: null,
+    })
+    expect(o.transactions()).toBeGreaterThan(usedBefore)
+
+    o.failOn(null)
+    await o.ledger.releaseDictation(A, DAY, claim.claimId, 'piece-tx')
+    expect(o.data.has(`dictation:${DAY}:claim:${claim.claimId}`)).toBe(false)
+    expect(JSON.parse(o.data.get(`dictation:${DAY}:account:${A}`) ?? 'null')).toBe(0)
+    expect(JSON.parse(o.data.get(`dictation:${DAY}:total`) ?? 'null')).toBe(0)
   })
 })
