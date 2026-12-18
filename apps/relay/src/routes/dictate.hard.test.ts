@@ -584,7 +584,7 @@ describe('two dictation pieces at the same moment for the same advocate', () => 
       USAGE_LEDGER: store.ns,
     })
     const verify = vi.fn(async (): Promise<VerifyResult> =>
-      ({ ok: true, identity: { email: 'advocate@example.test', sub: ACCOUNT_A } }))
+      ({ ok: true, identity: { email: 'advocate@example.com', sub: ACCOUNT_A } }))
     const deps: RouterDeps = {
       verify: verify as unknown as RouterDeps['verify'], fetchJwks: vi.fn(),
       allowList: { isAllowed: vi.fn(async () => true) },
