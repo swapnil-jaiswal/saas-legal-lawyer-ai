@@ -121,16 +121,27 @@ describe('hashToPlace', () => {
 });
 
 describe('useNavHistory', () => {
-  it('replaces the entry for the first place', () => {
+  it('keeps the page\'s own address for the first place and writes nothing until a move', () => {
     const replace = vi.spyOn(window.history, 'replaceState');
     const push = vi.spyOn(window.history, 'pushState');
     const onPlace = vi.fn();
     const before = window.history.length;
-    renderHook(() => useNavHistory(PLACE_DRAFTS, onPlace, VIEWS, TABS));
-    expect(window.location.hash).toBe('#/drafts');
-    expect(replace).toHaveBeenCalledTimes(1);
+    const { rerender } = renderHook(
+      ({ place }: { place: NavPlace }) => useNavHistory(place, onPlace, VIEWS, TABS),
+      { initialProps: { place: PLACE_DRAFTS } },
+    );
+    // The page opened on an address that names no place of ours: it is left as it is for the first place shown.
+    expect(window.location.hash).toBe('');
+    expect(replace).not.toHaveBeenCalled();
     expect(push).not.toHaveBeenCalled();
     expect(window.history.length).toBe(before);
+
+    // Only a later move writes an address of ours, and it pushes one entry.
+    rerender({ place: PLACE_ENTRY });
+    expect(window.location.hash).toBe('#/draft/draft_A1/entry');
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(replace).not.toHaveBeenCalled();
+    expect(window.history.length).toBe(before + 1);
   });
 
   it('reads the hash of the first load once and opens that place instead of replacing it with the default', () => {
@@ -192,14 +203,25 @@ describe('useNavHistory', () => {
     expect(replace).not.toHaveBeenCalled();
   });
 
-  it('leaves an unknown first-load hash to the default place', () => {
+  it('keeps an unknown first-load hash for the default place', () => {
     setHash('#/admin');
     const replace = vi.spyOn(window.history, 'replaceState');
+    const push = vi.spyOn(window.history, 'pushState');
     const onPlace = vi.fn();
-    renderHook(() => useNavHistory(PLACE_DUE, onPlace, VIEWS, TABS));
+    const { rerender } = renderHook(
+      ({ place }: { place: NavPlace }) => useNavHistory(place, onPlace, VIEWS, TABS),
+      { initialProps: { place: PLACE_DUE } },
+    );
     expect(onPlace).not.toHaveBeenCalled();
-    expect(replace).toHaveBeenCalledTimes(1);
-    expect(window.location.hash).toBe('#/due');
+    expect(replace).not.toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
+    expect(window.location.hash).toBe('#/admin');
+
+    // The first move writes an address of ours and pushes it.
+    rerender({ place: PLACE_DRAFTS });
+    expect(window.location.hash).toBe('#/drafts');
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(replace).not.toHaveBeenCalled();
   });
 
   it('pushes a new place and pushes nothing for the same place twice', () => {
@@ -210,7 +232,9 @@ describe('useNavHistory', () => {
       ({ place }: { place: NavPlace }) => useNavHistory(place, onPlace, VIEWS, TABS),
       { initialProps: { place: PLACE_DRAFTS } },
     );
-    expect(replace).toHaveBeenCalledTimes(1);
+    // The first place on the page's own address writes nothing and adds no entry.
+    expect(window.location.hash).toBe('');
+    expect(replace).not.toHaveBeenCalled();
     const afterFirst = window.history.length;
 
     rerender({ place: PLACE_ENTRY });
@@ -221,12 +245,13 @@ describe('useNavHistory', () => {
     rerender({ place: { ...PLACE_ENTRY } });
     rerender({ place: { ...PLACE_ENTRY } });
     expect(push).toHaveBeenCalledTimes(1);
-    expect(replace).toHaveBeenCalledTimes(1);
+    expect(replace).not.toHaveBeenCalled();
     expect(window.history.length).toBe(afterFirst + 1);
 
     rerender({ place: PLACE_SECTIONS });
     expect(push).toHaveBeenCalledTimes(2);
     expect(window.location.hash).toBe('#/draft/draft_A1/sections');
+    expect(replace).not.toHaveBeenCalled();
   });
 
   it('calls onPlace with the parsed place on popstate and does not push it back', () => {
@@ -277,7 +302,7 @@ describe('useNavHistory', () => {
     rerender({ place: PLACE_ENTRY });
     rerender({ place: PLACE_SECTIONS });
     expect(window.location.hash).toBe('#/draft/draft_A1/sections');
-    expect(replace).toHaveBeenCalledTimes(1);
+    expect(replace).not.toHaveBeenCalled();
     expect(push).toHaveBeenCalledTimes(3);
 
     await goHistory(() => window.history.back());
@@ -288,8 +313,9 @@ describe('useNavHistory', () => {
     expect(window.location.hash).toBe('#/drafts');
     expect(onPlace).toHaveBeenLastCalledWith(PLACE_DRAFTS);
 
+    // Back to the page's own first address shows the place first shown there.
     await goHistory(() => window.history.back());
-    expect(window.location.hash).toBe('#/due');
+    expect(window.location.hash).toBe('');
     expect(onPlace).toHaveBeenLastCalledWith(PLACE_DUE);
     expect(onPlace).toHaveBeenCalledTimes(3);
 
@@ -302,7 +328,35 @@ describe('useNavHistory', () => {
     expect(onPlace).toHaveBeenLastCalledWith(PLACE_ENTRY);
     // Back and Forward never write history entries of their own.
     expect(push).toHaveBeenCalledTimes(3);
-    expect(replace).toHaveBeenCalledTimes(1);
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it('shows the first place again when Back returns from the first pushed place to the page\'s own address', async () => {
+    // The sign-in return keeps a foreign hash; it names no place of ours and is left as it is.
+    setHash('#part');
+    const replace = vi.spyOn(window.history, 'replaceState');
+    const push = vi.spyOn(window.history, 'pushState');
+    const onPlace = vi.fn();
+    const { rerender } = renderHook(
+      ({ place }: { place: NavPlace }) => useNavHistory(place, onPlace, VIEWS, TABS),
+      { initialProps: { place: PLACE_DUE } },
+    );
+    expect(window.location.hash).toBe('#part');
+    expect(onPlace).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
+
+    rerender({ place: PLACE_DRAFTS });
+    expect(window.location.hash).toBe('#/drafts');
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(replace).not.toHaveBeenCalled();
+
+    await goHistory(() => window.history.back());
+    expect(window.location.hash).toBe('#part');
+    expect(onPlace).toHaveBeenCalledTimes(1);
+    expect(onPlace).toHaveBeenLastCalledWith(PLACE_DUE);
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(replace).not.toHaveBeenCalled();
   });
 
   it('removes the listener on unmount', () => {
@@ -333,7 +387,7 @@ describe('useNavHistory', () => {
       rerender({ onPlace: second, views: [...VIEWS], tabs: [...TABS] });
     }
     expect(add.mock.calls.filter(([name]) => name === 'popstate')).toHaveLength(1);
-    expect(replace).toHaveBeenCalledTimes(1);
+    expect(replace).not.toHaveBeenCalled();
     expect(push).not.toHaveBeenCalled();
 
     setHash('#/due');
@@ -365,8 +419,9 @@ describe('useNavHistory', () => {
       ({ place }: { place: NavPlace }) => useNavHistory(place, onPlace, VIEWS, TABS),
       { initialProps: { place: PLACE_ENTRY } },
     );
-    // The first write replaced the initial entry; a move to Drafts would normally push.
-    expect(replace).toHaveBeenCalledTimes(1);
+    // The first place kept the page's own address; a move to Drafts would normally push.
+    expect(window.location.hash).toBe('');
+    expect(replace).not.toHaveBeenCalled();
     expect(push).not.toHaveBeenCalled();
     result.current.replaceNext();
     rerender({ place: PLACE_DRAFTS });

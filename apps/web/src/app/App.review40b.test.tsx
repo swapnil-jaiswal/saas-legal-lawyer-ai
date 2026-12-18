@@ -145,12 +145,12 @@ describe('Back across drafts goes through the same path as a press in the list',
     await waitFor(() => expect(window.location.hash).toBe('#/drafts'));
     expect(await screen.findByRole('heading', { name: 'Drafts' })).toBeVisible();
 
-    // The ghost entry was replaced, not pushed on top: Back can leave to the entry before it, and then to Due, never
-    // bouncing onto the ghost entry again.
+    // The ghost entry was replaced, not pushed on top: Back can leave to the entry before it, and then to the page's
+    // own first address (which shows Due again), never bouncing onto the ghost entry again.
     await historyGo('back');
     await waitFor(() => expect(window.location.hash).toBe('#/drafts'));
     await historyGo('back');
-    await waitFor(() => expect(window.location.hash).toBe('#/due'));
+    await waitFor(() => expect(window.location.hash).toBe(''));
     expect(await screen.findByRole('heading', { name: 'Due' })).toBeVisible();
   });
 });
