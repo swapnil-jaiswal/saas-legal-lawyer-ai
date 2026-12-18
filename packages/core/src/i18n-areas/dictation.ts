@@ -136,4 +136,7 @@ export const dictationWords: UiCatalogue = {
 
   // DS L5: fallback for a target box with an empty label.
   'dictation.bar.this_box': { en: 'this box', hi: 'इस बॉक्स' },
+
+  // Shown when dictation is switched off while the bar still holds text or gaps (R3 NEW-1, OP M3).
+  'dictation.bar.switched_off': { en: 'Dictation is switched off.', hi: 'बोलकर लिखना बंद है।' },
 }

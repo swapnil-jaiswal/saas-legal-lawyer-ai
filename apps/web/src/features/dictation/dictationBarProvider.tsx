@@ -23,7 +23,6 @@ import type { DictationApi, DictationPart, RecoveredFailedPart, UseDictationDeps
 import { RecorderStartError } from './recorder'
 import type { DictationRecorder, RecorderOptions, RecorderStartFailure } from './recorder'
 import { createBrowserRecorder } from './browserRecorder'
-import { dictationSwitchedOffLine } from './dictationOff'
 import { DictationBarContext, DictationTargetContext } from './dictationBar'
 import type {
   DictationBar,
@@ -805,7 +804,7 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
   let errorText: string | null = null
   if (!enabled) {
     // R3 NEW-1: the bar stays in review with what was said; say why nothing new can be dictated.
-    if (phase === 'review') errorText = dictationSwitchedOffLine(uiLang)
+    if (phase === 'review') errorText = t('dictation.bar.switched_off')
   } else {
     if (tooLongError !== null) errorText = tooLongError
     else if (dict.state === 'paused' || dict.error === 'paused') errorText = t('dictation.error.paused')

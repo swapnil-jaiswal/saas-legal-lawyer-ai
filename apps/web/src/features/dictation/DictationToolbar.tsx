@@ -8,7 +8,6 @@
 import { useEffect, useRef } from 'react'
 import type { FC } from 'react'
 import { useT, useUiLang } from '../../i18n/language'
-import { dictationSwitchedOffLine } from './dictationOff'
 import {
   DICTATION_BAR_ON,
   DICTATION_SHORTCUT,
@@ -101,7 +100,7 @@ export const DictationToolbar: FC<DictationToolbarProps> = ({ force = false }) =
       <div className="dictation-toolbar__row">
         {switchedOff ? (
           <span className="dictation-toolbar__off" role="status">
-            {dictationSwitchedOffLine(uiLang)}
+            {t('dictation.bar.switched_off')}
           </span>
         ) : (
           <button
