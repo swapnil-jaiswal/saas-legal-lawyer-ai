@@ -2,12 +2,12 @@
 // recording stops and an in-page choice asks first, as the draft's Close does. "Go back" keeps the open draft
 // and its text; "Close anyway" opens the other draft.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { DEFAULT_TEMPLATE } from '@arzi/core/template'
 import { App } from './App'
 import { createApprovalStore } from './approval'
-import { DEVICE, NOW, fakeAuth, fakeRelay, fakeStartSync, fakeStore, meOk, record, sessionA } from './appFakes'
+import { DEVICE, NOW, fakeAuth, fakeRelay, fakeStartSync, fakeStore, meOk, record, sessionA, sessionB } from './appFakes'
 
 vi.mock('../features/dictation/DictateButton', async () => {
   const React = await import('react')
@@ -114,9 +114,10 @@ const renderApp = () => {
     record({ id: 'd2', title: 'Invented second draft' }, {}),
   ])
   const sync = fakeStartSync()
-  return render(
+  const auth = fakeAuth(sessionA)
+  const view = render(
     <App
-      auth={fakeAuth(sessionA).auth}
+      auth={auth.auth}
       relay={fakeRelay({ ok: true, data: { ...meOk, dictation: { enabled: true, secondsLeftToday: 600 } } })}
       openStore={async () => store.store}
       deviceIdFor={() => DEVICE}
@@ -134,6 +135,20 @@ const renderApp = () => {
       }}
     />,
   )
+  return { ...view, emit: auth.emit }
+}
+
+/** Opens the first invented draft, dictates into it and keeps the words, then brings the drafts list in front. */
+const dictateThenList = async (): Promise<HTMLElement> => {
+  const nav = await screen.findByRole('navigation', { name: 'Main' })
+  fireEvent.click(within(nav).getByRole('button', { name: 'Drafts' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Invented first draft' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Dictate: Bare facts' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Receive text' }))
+  fireEvent.click(screen.getByRole('tab', { name: 'Preview' }))
+  expect(await screen.findByText('dictated words')).toBeTruthy()
+  fireEvent.click(within(nav).getByRole('button', { name: 'Drafts' }))
+  return nav
 }
 
 beforeEach(() => {
@@ -262,6 +277,79 @@ describe('opening another draft while dictation is pending', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Invented second draft' }))
     await waitFor(() =>
       expect(screen.getByRole('heading', { level: 1, name: 'Invented second draft' })).toBeTruthy(),
+    )
+    expect(screen.queryByText('Dictated text has not been put in the draft.')).toBeNull()
+  })
+
+  it('moves the keyboard to Go back when the notice appears and starts at the Drafts heading once the row is gone', async () => {
+    renderApp()
+    await dictateThenList()
+    const rowB = await screen.findByRole('button', { name: 'Invented second draft' })
+    rowB.focus()
+    fireEvent.click(rowB)
+
+    // The question takes the focus on the answer that keeps the draft and its speech, not on the row that asked.
+    const goBack = screen.getByRole('button', { name: 'Go back' })
+    expect(goBack).toHaveFocus()
+
+    // The row that asked leaves the list before the answer is given: here the search narrows the list to draft A.
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search' }), { target: { value: 'first' } })
+    expect(screen.queryByRole('button', { name: 'Invented second draft' })).toBeNull()
+    fireEvent.click(goBack)
+
+    expect(screen.queryByText('Dictated text has not been put in the draft.')).toBeNull()
+    // Draft A is folded behind the list, so its workspace heading is hidden: reading starts at the Drafts heading.
+    expect(document.getElementById('workspace-heading')).not.toBeVisible()
+    expect(screen.getByRole('heading', { level: 1, name: 'Drafts' })).toHaveFocus()
+    // Go back leaves the list in front, as it was before the question; the open draft is still open behind it.
+    expect(screen.getByRole('button', { name: 'Back to the draft' })).toBeTruthy()
+  })
+
+  it('drops the notice when the advocate returns to the open draft', async () => {
+    renderApp()
+    await dictateThenList()
+    fireEvent.click(await screen.findByRole('button', { name: 'Invented second draft' }))
+    expect(screen.getByText('Dictated text has not been put in the draft.')).toBeTruthy()
+
+    // The bar brings the open draft to the front: the question about the other draft goes with the list.
+    fireEvent.click(screen.getByRole('button', { name: 'Back to the draft' }))
+    expect(screen.queryByText('Dictated text has not been put in the draft.')).toBeNull()
+    expect(screen.getByRole('heading', { level: 1, name: 'Invented first draft' })).toBeVisible()
+    await waitFor(() => expect(document.getElementById('workspace-heading')).toHaveFocus())
+  })
+
+  it('drops the notice on sign-out, so the same account signing in again is not asked about the last session', async () => {
+    const { emit } = renderApp()
+    await dictateThenList()
+    fireEvent.click(await screen.findByRole('button', { name: 'Invented second draft' }))
+    expect(screen.getByText('Dictated text has not been put in the draft.')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    expect(await screen.findByRole('heading', { name: 'Sign in to Arzi' })).toBeVisible()
+    act(() => {
+      emit(sessionA)
+    })
+    expect(await screen.findByRole('button', { name: 'Invented first draft' })).toBeTruthy()
+    // Nothing of the finished session is still asked, and no draft of it was opened by a leftover answer.
+    expect(screen.queryByText('Dictated text has not been put in the draft.')).toBeNull()
+    expect(screen.queryByRole('heading', { level: 1, name: 'Invented second draft' })).toBeNull()
+  })
+
+  it('drops the notice when another account takes over the screen', async () => {
+    const { emit } = renderApp()
+    await dictateThenList()
+    fireEvent.click(await screen.findByRole('button', { name: 'Invented second draft' }))
+    expect(screen.getByText('Dictated text has not been put in the draft.')).toBeTruthy()
+
+    act(() => {
+      emit(sessionB)
+    })
+    expect(await screen.findByRole('button', { name: 'Invented first draft' })).toBeTruthy()
+    expect(screen.queryByText('Dictated text has not been put in the draft.')).toBeNull()
+    // No stale choice from the account before: draft B opens at once, with no question asked.
+    fireEvent.click(screen.getByRole('button', { name: 'Invented second draft' }))
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { level: 1, name: 'Invented second draft' })).toBeVisible(),
     )
     expect(screen.queryByText('Dictated text has not been put in the draft.')).toBeNull()
   })

@@ -840,12 +840,6 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // --- The open draft, the view in front of it, and the question that deletes it. Every hook lives here, above the
   // early returns, so the order of the hooks is the same whatever the account is doing.
 
-  // Opening a draft, or coming back to it, starts at the top of it: the first words read are the draft's own name.
-  const bringDraftToFront = useCallback((): void => {
-    setDraftInFront(true);
-    setFrontSignal((count) => count + 1);
-  }, []);
-
   // The control that opened the open draft, so closing it puts the keyboard back where it came from.
   const openerRef = useRef<HTMLElement | null>(null);
   // The control pressed while another draft was open with pending dictation, kept until the notice is answered.
@@ -856,6 +850,24 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   const dictationGuard = useRef<DictationDraftGuard | null>(null);
   // The draft the advocate chose while dictation was pending; the choice in the page is asked before opening it.
   const [pendingOpenId, setPendingOpenId] = useState<string | null>(null);
+  // The "Go back" answer of that notice: the keyboard moves to it when the notice appears.
+  const goBackButtonRef = useRef<HTMLButtonElement | null>(null);
+
+  // Opening a draft, or coming back to it, starts at the top of it: the first words read are the draft's own name.
+  // A question about opening another draft belongs to the draft that was open when it was asked, so it goes with it.
+  const bringDraftToFront = useCallback((): void => {
+    setPendingOpenId(null);
+    pendingOpenerRef.current = null;
+    setDraftInFront(true);
+    setFrontSignal((count) => count + 1);
+  }, []);
+
+  // The open draft changing (closed, opened, replaced) or the account changing ends the question with the draft it
+  // was asked about: no notice of an earlier session stays on screen and no leftover "Close anyway" opens its id.
+  useEffect(() => {
+    setPendingOpenId(null);
+    pendingOpenerRef.current = null;
+  }, [drafts.openId, sessionSub]);
   // Any list of drafts opens the same way: the draft comes to the front, whatever was in front before it.
   const openDraft = useCallback(
     (id: string, clicked?: HTMLElement | null): void => {
@@ -896,7 +908,9 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   }, [pendingOpenId, openById, bringDraftToFront]);
 
   // "Go back" keeps the open draft and its dictation, so the keyboard returns to the row that asked to open another
-  // draft; when that row is gone, it starts at the open draft's heading instead.
+  // draft; when that row is gone, it starts at the heading of what is in front: the open draft's own name when the
+  // draft is the page, otherwise the heading of the view that is (the Drafts heading while the list is in front, the
+  // workspace heading being folded away then). Nothing is moved in front: the list stays in front only if it was.
   const goBackFromPendingOpen = useCallback((): void => {
     setPendingOpenId(null);
     const opener = pendingOpenerRef.current;
@@ -905,12 +919,17 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
       opener.focus();
       return;
     }
-    const heading = document.getElementById('workspace-heading');
+    const heading = document.getElementById(draftInFront ? 'workspace-heading' : `${view}-heading`);
     if (heading !== null) {
       if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
       heading.focus();
     }
-  }, []);
+  }, [draftInFront, view]);
+
+  // The question takes the focus on the answer that keeps the draft, so a second press is always a considered one.
+  useEffect(() => {
+    if (pendingOpenId !== null) goBackButtonRef.current?.focus();
+  }, [pendingOpenId]);
 
   // Closing a draft puts the drafts view in front: the meter and the list are what the advocate works from next.
   const closeDraft = useCallback((): void => {
@@ -1470,7 +1489,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
         <div role="alert" style={dictationNoticeStyle}>
           <p style={{ margin: '0 0 8px' }}>{pendingOpenWords.text}</p>
           <div style={dictationBarStyle}>
-            <button type="button" onClick={goBackFromPendingOpen}>
+            <button type="button" ref={goBackButtonRef} onClick={goBackFromPendingOpen}>
               {pendingOpenWords.goBack}
             </button>
             <button type="button" onClick={openPendingDraft}>
