@@ -46,6 +46,21 @@ const buttonStyle: CSSProperties = {
 
 const questionStyle: CSSProperties = { ...sectionStyle, padding: 0, marginTop: 16 };
 
+// The page's own file-input rule outranks the visually-hidden class, so the real picker is parked out of layout
+// and out of sight here, while the catalogue-word label stays the target on screen.
+function hidePickerInput(input: HTMLInputElement | null): void {
+  if (input === null) return;
+  input.style.position = 'absolute';
+  input.style.width = '0px';
+  input.style.height = '0px';
+  input.style.margin = '0';
+  input.style.padding = '0';
+  input.style.overflow = 'hidden';
+  input.style.clip = 'rect(0 0 0 0)';
+  input.style.whiteSpace = 'nowrap';
+  input.style.border = '0';
+}
+
 // The same words the screen shows, kept for the pieces that name the notice without rendering the panel. The screen
 // takes the text from the catalogue in the interface language instead.
 export const PDF_NOT_STORED =
@@ -125,12 +140,13 @@ export const ImportPanel: FC<ImportPanelProps> = ({
         </div>
       </div>
 
-      <div style={{ boxSizing: 'border-box', maxWidth: '100%' }}>
+      <div style={{ boxSizing: 'border-box', maxWidth: '100%', minWidth: 0 }}>
         <FileButton
           id={ids.file}
           label={t('annexures.import.choose_file')}
           accept={accept.join(',')}
           disabled={busy || pending}
+          inputRef={hidePickerInput}
           onChange={pickFile}
         />
         <span id={ids.fileHint} className="muted" style={{ display: 'block', fontSize: 13, marginTop: 4 }}>
