@@ -15,8 +15,14 @@ export const dictationWords: UiCatalogue = {
   // The first-use notice, shown before the microphone is asked for.
   'dictation.notice.title': { en: 'Before you start', hi: 'शुरू करने से पहले' },
   'dictation.notice.text': {
-    en: 'Your speech is sent to Arzi and on to its speech service to be turned into text. It is not stored. Please check the text.',
-    hi: 'आपकी बोली Arzi को और उससे इसकी वाणी सेवा को भेजी जाती है ताकि उसे पाठ में बदला जाए। इसे संग्रहीत नहीं किया जाता। कृपया पाठ की जाँच करें।',
+    en: 'Your speech is sent in short parts through Arzi\'s server to Cloudflare\'s speech service to be turned into text. '
+      + 'Arzi does not store the sound. Names you speak are not masked in the sound. '
+      + 'Arzi\'s server counts the seconds used each day. Cloudflare handles the sound under its own terms for that service. '
+      + 'Please check the text.',
+    hi: 'आपकी बोली छोटे हिस्सों में Arzi के सर्वर से होकर Cloudflare की वाणी सेवा को पाठ में बदलने के लिए भेजी जाती है। '
+      + 'Arzi आवाज़ संग्रहीत नहीं करता। आप जो नाम बोलते हैं, वे आवाज़ में छिपाए नहीं जाते। '
+      + 'Arzi का सर्वर हर दिन इस्तेमाल हुए सेकंड गिनता है। Cloudflare उस सेवा के अपने नियमों के तहत आवाज़ संभालता है। '
+      + 'कृपया पाठ की जाँच करें।',
   },
   'dictation.notice.continue': { en: 'Continue', hi: 'आगे बढ़ें' },
   'dictation.notice.cancel': { en: 'Cancel', hi: 'रद्द करें' },

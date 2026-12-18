@@ -9,9 +9,12 @@ export const CASE_DIARY_WORDS = {
     hi: 'केस डायरी',
   },
   'diary.notice': {
-    en: 'These entries stay in your own Drive with the draft. They are never sent to the service and are not printed '
-      + 'in the Word file.',
-    hi: 'ये प्रविष्टियाँ मसौदे के साथ आपके अपने Drive में रहती हैं। ये कभी सेवा को नहीं भेजी जाती और Word फ़ाइल में नहीं छपतीं।',
+    en: 'These entries stay in your own Drive with the draft and are not printed in the Word file. '
+      + 'The saved text is not sent to the service. '
+      + 'Speech you dictate into them is sent through Arzi\'s server to Cloudflare\'s speech service to be turned into text.',
+    hi: 'ये प्रविष्टियाँ मसौदे के साथ आपके अपने Drive में रहती हैं और Word फ़ाइल में नहीं छपतीं। '
+      + 'सहेजा गया पाठ सेवा को नहीं भेजा जाता। '
+      + 'इनमें बोलकर लिखा गया पाठ Arzi के सर्वर से होकर Cloudflare की वाणी सेवा को पाठ में बदलने के लिए भेजा जाता है।',
   },
   'diary.list': {
     en: 'Case diary entries',
