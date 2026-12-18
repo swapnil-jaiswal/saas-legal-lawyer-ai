@@ -54,7 +54,10 @@ const byDueDate = (a: DraftMeta, b: DraftMeta): number => {
   return a.dueDate < b.dueDate ? -1 : 1;
 };
 
-export const DueList = ({ items, today, onOpen }: DueListProps) => {
+// The list hands openDraft the clicked row, so the keyboard returns to it even when the click did not focus it.
+type OpenDraft = (id: string, opener?: HTMLElement | null) => void;
+
+export const DueList = ({ items, today, onOpen }: Omit<DueListProps, 'onOpen'> & { onOpen: OpenDraft }) => {
   const t = useT();
   const rows = items.filter((item) => !item.deleted).sort(byDueDate);
 
@@ -74,7 +77,7 @@ export const DueList = ({ items, today, onOpen }: DueListProps) => {
         return (
           <li key={item.id} style={rowStyle}>
             {/* The title is the advocate's own words: shown as they came. */}
-            <button type="button" className="title-link" style={titleButtonStyle} onClick={() => onOpen(item.id)}>
+            <button type="button" className="title-link" style={titleButtonStyle} onClick={(event) => onOpen(item.id, event.currentTarget)}>
               {item.title}
             </button>
             {label ? (

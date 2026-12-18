@@ -217,6 +217,40 @@ describe('opening another draft while dictation is pending', () => {
     expect(rowB).toHaveFocus()
   })
 
+  it('keeps the clicked row as the opener when the click did not move focus', async () => {
+    renderApp()
+    const navBar = await screen.findByRole('navigation', { name: 'Main' })
+    fireEvent.click(within(navBar).getByRole('button', { name: 'Drafts' }))
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Invented first draft' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Dictate: Bare facts' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Receive text' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Preview' }))
+    expect(await screen.findByText('dictated words')).toBeTruthy()
+
+    fireEvent.click(within(navBar).getByRole('button', { name: 'Drafts' }))
+    const rowB = await screen.findByRole('button', { name: 'Invented second draft' })
+    // The keyboard stays on the navigation button: the click on the row did not move it.
+    within(navBar).getByRole('button', { name: 'Drafts' }).focus()
+    fireEvent.click(rowB)
+    expect(screen.getByText('Dictated text has not been put in the draft.')).toBeTruthy()
+    expect(rowB).not.toHaveFocus()
+
+    // Go back returns to the clicked row, not to the control the keyboard was on.
+    fireEvent.click(screen.getByRole('button', { name: 'Go back' }))
+    expect(rowB).toHaveFocus()
+
+    // A confirmed switch records the same clicked row for closing.
+    within(navBar).getByRole('button', { name: 'Drafts' }).focus()
+    fireEvent.click(rowB)
+    fireEvent.click(screen.getByRole('button', { name: 'Close anyway' }))
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { level: 1, name: 'Invented second draft' })).toBeTruthy(),
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Back to drafts' }))
+    await waitFor(() => expect(rowB).toHaveFocus())
+  })
+
   it('opens another draft straight away when the open draft holds no dictation', async () => {
     renderApp()
     const nav = await screen.findByRole('navigation', { name: 'Main' })
