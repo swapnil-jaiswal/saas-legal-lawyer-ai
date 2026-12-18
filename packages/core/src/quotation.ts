@@ -487,6 +487,41 @@ export const normalizeForQuoteLegacy: (s: string) => string = (input) => {
   return text
 }
 
+/**
+ * Where a finding stored under main 1.8.0's normalisation reported its difference stands in the current normalised
+ * quotation. main 1.8.0 kept the precomposed nukta, the space beside a danda and other forms the current
+ * normalisation rewrites, so its index is not an index of today's text. The index marks the end of a matched prefix
+ * of the old text; this finds the raw place it stands at and returns the current index there, which is the start of
+ * the cluster holding that raw character when the raw character is inside one.
+ */
+export const legacyDifferenceIndex = (quote: string, legacyIndex: number): number => {
+  const legacy = normalizeForQuoteLegacy(quote)
+  const at = Math.max(0, Math.min(Math.trunc(legacyIndex), legacy.length))
+  let rawAt = quote.length
+  let produced = 0
+  let pendingSpace = false
+  let pendingSpaceRaw = -1
+  for (let i = 0; i < quote.length; i += 1) {
+    const char = quote.charAt(i)
+    if (isWhitespace(char)) {
+      if (produced > 0 && !pendingSpace) { pendingSpace = true; pendingSpaceRaw = i }
+      continue
+    }
+    if (pendingSpace) {
+      if (produced === at) { rawAt = pendingSpaceRaw; break }
+      produced += 1
+      pendingSpace = false
+    }
+    if (produced === at) { rawAt = i; break }
+    produced += 1
+  }
+  const current = normaliseWithOffsets(quote)
+  for (let j = 0; j < current.text.length; j += 1) {
+    if ((current.sourceEnd[j] as number) > rawAt) return j
+  }
+  return current.text.length
+}
+
 /** Split a normalised quote into its ellipsis-separated segments, keeping each segment's index in the quote.
  *  An ellipsis inside [brackets] belongs to the bracketed words left out, not to the split (R6). */
 function splitSegments(quote: string): QuoteSegment[] {
@@ -579,17 +614,15 @@ function longestOccurringPrefix(quote: string, source: string, boundaryAt?: Boun
 }
 
 /**
- * The quoted words without the one pair of quotation marks the draft puts around them: the marks belong to the draft,
- * and no judgment holds them. Marks inside the quotation stay and are compared. Double quotes are always stripped;
- * single quotes are tried as they stand first and only then as an outer pair around the matched span, because a
- * single quote may be a real apostrophe ('tis ... dogs'). Such a pair is stripped only when the source span has no
- * single quotes beside it and holds the words alone (only punctuation or spaces around the span), so an apostrophe
- * at a word's edge is never silently dropped.
+ * The quoted words without the one pair of double quotation marks the draft puts around them: the marks belong to
+ * the draft, and no judgment holds them. Marks inside the quotation stay and are compared. Single quotation marks
+ * are kept literally: a single mark may be a real apostrophe ('tis, the dogs'), so the low-level helpers never strip
+ * one. A caller that knows its single marks wrapped the whole quotation unwraps them itself; the draft reader hands
+ * over the words inside the marks (DraftQuotation.inner).
  */
 interface QuoteForm {
   words: string
   from: number
-  singleStripped: boolean
 }
 
 const quoteForms = (normalisedQuote: string): QuoteForm[] => {
@@ -597,27 +630,10 @@ const quoteForms = (normalisedQuote: string): QuoteForm[] => {
     const first = normalisedQuote.charAt(0)
     const last = normalisedQuote.charAt(normalisedQuote.length - 1)
     if (first === '"' && last === '"') {
-      return [{ words: normalisedQuote.slice(1, -1), from: 1, singleStripped: false }]
-    }
-    if (first === "'" && last === "'") {
-      return [
-        { words: normalisedQuote, from: 0, singleStripped: false },
-        { words: normalisedQuote.slice(1, -1), from: 1, singleStripped: true },
-      ]
+      return [{ words: normalisedQuote.slice(1, -1), from: 1 }]
     }
   }
-  return [{ words: normalisedQuote, from: 0, singleStripped: false }]
-}
-
-const WORD_OR_DIGIT = /[\p{L}\p{N}]/u
-
-/** True when the words at [start, end) of the source stand alone, not beside single quotes or inside a longer text. */
-const singleQuoteStripAllowed = (source: string, start: number, end: number): boolean => {
-  const before = start > 0 ? source.charAt(start - 1) : ''
-  const after = end < source.length ? source.charAt(end) : ''
-  if (before === "'" || after === "'") return false
-  const outside = source.slice(0, start) + source.slice(end)
-  return !WORD_OR_DIGIT.test(outside)
+  return [{ words: normalisedQuote, from: 0 }]
 }
 
 interface FormMatch {
@@ -694,21 +710,8 @@ export const compareQuotation: (quote: string, source: string) => QuotationCompa
   const normalisedSource = normalised.text
   const boundaryAt: BoundaryAt = (at) => onClusterBoundary(normalised, at)
   if (normalisedQuote.length === 0) return { exact: false, firstDifferenceAt: 0 }
-  const forms = quoteForms(normalisedQuote)
-  let failure: QuotationComparison | null = null
-  let singleFailure: QuotationComparison | null = null
-  for (const form of forms) {
-    const matched = matchForm(form.words, form.from, normalisedSource, boundaryAt)
-    if (matched.comparison.exact) {
-      if (form.singleStripped) {
-        if (matched.start < 0 || !singleQuoteStripAllowed(normalisedSource, matched.start, matched.end)) continue
-      }
-      return matched.comparison
-    }
-    if (form.singleStripped) singleFailure = matched.comparison
-    else failure = matched.comparison
-  }
-  return singleFailure ?? failure ?? { exact: false, firstDifferenceAt: 0 }
+  const form = quoteForms(normalisedQuote)[0] as QuoteForm
+  return matchForm(form.words, form.from, normalisedSource, boundaryAt).comparison
 }
 
 /**
@@ -720,32 +723,23 @@ export const findPassage: (quote: string, source: string) => PassageOffsets | nu
   const normalised = normaliseWithOffsets(source)
   const { text, sourceStart, sourceEnd } = normalised
   const boundaryAt: BoundaryAt = (at) => onClusterBoundary(normalised, at)
-  const forms = quoteForms(normalizeForQuote(quote))
-  for (const form of forms) {
-    const segments = splitSegments(form.words)
-    if (segments.length === 0) continue
-    let cursor = 0
-    let first = -1
-    let last = -1
-    let found = true
-    for (const segment of segments) {
-      const at = boundedIndex(text, segment.text, cursor, boundaryAt)
-      if (at < 0) {
-        found = false
-        break
-      }
-      if (first < 0) first = at
-      last = at + segment.text.length
-      cursor = last
-    }
-    if (!found) continue
-    if (form.singleStripped && !singleQuoteStripAllowed(text, first, last)) continue
-    const start = sourceStart[first]
-    const end = sourceEnd[last - 1]
-    if (start === undefined || end === undefined) continue
-    return { start, end }
+  const form = quoteForms(normalizeForQuote(quote))[0] as QuoteForm
+  const segments = splitSegments(form.words)
+  if (segments.length === 0) return null
+  let cursor = 0
+  let first = -1
+  let last = -1
+  for (const segment of segments) {
+    const at = boundedIndex(text, segment.text, cursor, boundaryAt)
+    if (at < 0) return null
+    if (first < 0) first = at
+    last = at + segment.text.length
+    cursor = last
   }
-  return null
+  const start = sourceStart[first]
+  const end = sourceEnd[last - 1]
+  if (start === undefined || end === undefined) return null
+  return { start, end }
 }
 
 const wordCount = (text: string): number => text.split(/\s+/).filter((word) => word.length > 0).length
