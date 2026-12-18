@@ -865,15 +865,20 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   }, [deleteAsking]);
 
   // Escape is the same answer as "Keep it": the question closes and the focus goes back to the press that asked.
+  // The question sits inside the "Draft actions" menu, so its Escape is heard in the capture phase and goes no
+  // further: the menu stays open (the menu's own Escape would close it and take the focus off the question) and the
+  // press that asked, now back in the menu, takes the focus again.
   useEffect(() => {
     if (!deleteAsking) return undefined;
     const onKey = (event: KeyboardEvent): void => {
       if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
       setDeleteAsking(false);
       returnFocusToDelete.current = true;
     };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
+    document.addEventListener('keydown', onKey, true);
+    return () => document.removeEventListener('keydown', onKey, true);
   }, [deleteAsking]);
 
   useEffect(() => {

@@ -97,10 +97,10 @@ const openDraft = async (title = TITLE): Promise<void> => {
 /** The workspace heading, which is the draft's own name: the place where reading starts. */
 const workspaceHeading = (): HTMLElement | null => document.getElementById('workspace-heading');
 
-/** Opens the "Draft actions" menu of the workspace header when that piece is present, so the delete control is in sight. */
-const openDraftActions = async (): Promise<void> => {
-  const menu = screen.queryByRole('button', { name: 'Draft actions' });
-  if (menu !== null && menu.getAttribute('aria-expanded') !== 'true') await userEvent.click(menu);
+/** Opens the "Draft actions" menu of the workspace header, where Close and the delete control live (decision A-30). */
+const openDraftActions = async (name = 'Draft actions'): Promise<void> => {
+  const menu = await screen.findByRole('button', { name });
+  if (menu.getAttribute('aria-expanded') !== 'true') await userEvent.click(menu);
 };
 /** The delete control of the open draft, inside "Draft actions"; opens the menu when it is closed. */
 const findDeleteButton = async (): Promise<HTMLElement> => {
@@ -204,6 +204,7 @@ describe('a draft that is open is the only thing on the page', () => {
     await userEvent.click(within(screen.getByRole('table')).getByRole('button', { name: TITLE }));
     await screen.findByLabelText('Bare facts');
     expect(screen.getByLabelText('Bare facts')).toBeVisible();
+    await openDraftActions();
     await userEvent.click(screen.getByRole('button', { name: 'Back to drafts' }));
 
     await userEvent.click(await screen.findByRole('button', { name: 'Week' }));
@@ -279,9 +280,10 @@ describe('closing the draft', () => {
   it('says Back to drafts and shows the drafts view with the meter and the list', async () => {
     const { fake } = renderApp();
     await openDraft();
-    // The old box under the list is gone: the workspace carries the draft and its one control.
+    // The old box under the list is gone: the workspace carries the draft and its one control, now in its menu.
     expect(screen.queryByRole('heading', { name: 'Open draft' })).toBeNull();
 
+    await openDraftActions();
     const close = screen.getByRole('button', { name: 'Back to drafts' });
     expect(close).toBeVisible();
     await userEvent.click(close);
@@ -303,8 +305,9 @@ describe('closing the draft', () => {
     // The draft's own name is the same in both languages; the words around it are the catalogue's.
     await screen.findByRole('heading', { name: TITLE });
 
+    // The other new words of the piece sit in the same menu, from the same catalogue.
+    await openDraftActions('मसौदे की कार्रवाइयाँ');
     expect(screen.getByRole('button', { name: 'मसौदों पर वापस' })).toBeVisible();
-    // The other new words of the piece, from the same catalogue.
     expect(screen.getByRole('button', { name: 'यह मसौदा हटाएँ' })).toBeVisible();
   });
 
@@ -315,6 +318,7 @@ describe('closing the draft', () => {
     fake.store.replaceIf.mockRejectedValue(new Error('invented write failure'));
     fireEvent.change(screen.getByLabelText('Bare facts'), { target: { value: 'Invented text the store refuses.' } });
 
+    await openDraftActions();
     await userEvent.click(screen.getByRole('button', { name: 'Back to drafts' }));
     expect(await screen.findByText(/last change was not saved/i)).toBeVisible();
     expect(screen.getByRole('button', { name: 'Close without saving the last change' })).toBeVisible();
@@ -356,6 +360,7 @@ describe('closing the draft', () => {
     // There is nothing left to delete here.
     expect(screen.queryByRole('button', { name: 'Delete this draft' })).toBeNull();
 
+    await openDraftActions();
     await userEvent.click(screen.getByRole('button', { name: 'Back to drafts' }));
     expect(await screen.findByRole('heading', { name: 'Drafts' })).toBeVisible();
     expect(screen.queryByLabelText('Bare facts')).toBeNull();

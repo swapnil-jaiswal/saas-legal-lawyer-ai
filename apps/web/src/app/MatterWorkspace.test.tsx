@@ -292,7 +292,7 @@ describe('MatterWorkspace: sending to the model', () => {
       return { status: 404, json: errorBody('not_found') };
     });
 
-  it('Send shows the preview first; only Confirm and send calls the relay, with no party name in the body', async () => {
+  it('Review masked text shows the preview first; only Confirm and send calls the relay, with no party name in the body', async () => {
     const { store, rows } = fakeStore([record({ id: 'd1' }, matter())]);
     const f = extractFetch();
     const onRelayCall = vi.fn();
