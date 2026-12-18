@@ -13,6 +13,8 @@ import type { DictationBar } from './dictationBar'
 import { RecorderStartError } from './recorder'
 import type { AudioPiece, RecorderOptions } from './recorder'
 import type { DictationPieceResult } from './dictationClient'
+import { DictationBarProvider } from './dictationBarProvider'
+import type { RecoveredFailedPart } from './useDictation'
 
 interface FakeSend {
   piece: AudioPiece
@@ -163,36 +165,37 @@ const bar = (): DictationBar => {
   return latest
 }
 
-const renderBar = (
-  ui: ReactNode,
-  o: {
-    barOn?: boolean
-    status?: { enabled: boolean; secondsLeftToday: number }
-    lang?: 'en' | 'hi'
-    accountKey?: string
-    tab?: string
-    onShowTarget?: (tab: string | undefined, boxKey: string) => void
-    guardRef?: ReturnType<typeof createRef<DictationDraftGuard | null>>
-  } = {},
-) =>
-  render(
-    <UiLangProvider value={o.lang ?? 'en'}>
-      <BoxDictationProvider
-        status={o.status ?? ENABLED}
-        language="en"
-        getIdToken={getIdToken}
-        relayBaseUrl="https://relay.example.test"
-        accountKey={o.accountKey ?? 'acct-1'}
-        draftKey="draft-1"
-        barOn={o.barOn ?? true}
-        {...(o.tab === undefined ? {} : { tab: o.tab })}
-        {...(o.onShowTarget === undefined ? {} : { onShowTarget: o.onShowTarget })}
-        {...(o.guardRef === undefined ? {} : { guardRef: o.guardRef })}
-      >
-        {ui}
-      </BoxDictationProvider>
-    </UiLangProvider>,
-  )
+type BarOptions = {
+  barOn?: boolean
+  status?: { enabled: boolean; secondsLeftToday: number }
+  lang?: 'en' | 'hi'
+  accountKey?: string
+  draftKey?: string
+  tab?: string
+  onShowTarget?: (tab: string | undefined, boxKey: string) => void
+  guardRef?: ReturnType<typeof createRef<DictationDraftGuard | null>>
+}
+
+const barTree = (ui: ReactNode, o: BarOptions = {}) => (
+  <UiLangProvider value={o.lang ?? 'en'}>
+    <BoxDictationProvider
+      status={o.status ?? ENABLED}
+      language="en"
+      getIdToken={getIdToken}
+      relayBaseUrl="https://relay.example.test"
+      accountKey={o.accountKey ?? 'acct-1'}
+      draftKey={o.draftKey ?? 'draft-1'}
+      barOn={o.barOn ?? true}
+      {...(o.tab === undefined ? {} : { tab: o.tab })}
+      {...(o.onShowTarget === undefined ? {} : { onShowTarget: o.onShowTarget })}
+      {...(o.guardRef === undefined ? {} : { guardRef: o.guardRef })}
+    >
+      {ui}
+    </BoxDictationProvider>
+  </UiLangProvider>
+)
+
+const renderBar = (ui: ReactNode, o: BarOptions = {}) => render(barTree(ui, o))
 
 const click = async (name: string | RegExp): Promise<void> => {
   await act(async () => {
@@ -854,5 +857,372 @@ describe('old behaviour stays when the bar is off', () => {
     )
     expect(screen.getByText('no bar')).toBeTruthy()
     expect(within(document.body).queryByRole('button', { name: 'Start dictation' })).toBeNull()
+  })
+})
+
+// ---- Repair R2b: findings from BRV-deepseek (DS) and BRV-opus (OP) ------------------------------------------
+
+const reportSecondsStable = vi.fn((_seconds: number): void => undefined)
+const setLanguageStable = vi.fn((_language: 'en' | 'hi' | 'mix'): void => undefined)
+
+const DirectHost = ({
+  accountKey,
+  recoveredParts,
+  onLateText,
+}: {
+  accountKey: string
+  recoveredParts?: readonly RecoveredFailedPart[]
+  onLateText?: (text: string, accountKey?: string) => void
+}) => {
+  const pendingRef = useRef<(() => boolean) | null>(null)
+  const stopRef = useRef<(() => void) | null>(null)
+  return (
+    <UiLangProvider value="en">
+      <DictationBarProvider
+        enabled
+        secondsLeft={300}
+        reportSecondsLeft={reportSecondsStable}
+        language="en"
+        setLanguage={setLanguageStable}
+        getIdToken={getIdToken}
+        relayBaseUrl="https://relay.example.test"
+        accountKey={accountKey}
+        draftKey="draft-1"
+        {...(recoveredParts === undefined ? {} : { recoveredParts })}
+        {...(onLateText === undefined ? {} : { onLateText })}
+        pendingRef={pendingRef}
+        stopRef={stopRef}
+      >
+        <Probe />
+        <BarBox boxKey="p1" label="Paragraph 1" />
+      </DictationBarProvider>
+    </UiLangProvider>
+  )
+}
+
+const focusBoxAtEnd = (boxKey: string): HTMLTextAreaElement => {
+  const box = focusBox(boxKey)
+  box.setSelectionRange(box.value.length, box.value.length)
+  fireEvent.select(box)
+  return box
+}
+
+describe('repair R2b: visibility and pagehide stop the bar recorder (DS H2)', () => {
+  it('stops the one recorder on visibilitychange to hidden and on pagehide', async () => {
+    renderBar(
+      <>
+        <Probe />
+        <BarBox boxKey="p1" label="Paragraph 1" />
+      </>,
+    )
+    focusBox('p1')
+    await click('Start dictation')
+    expect(bar().phase).toBe('listening')
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'))
+      for (let i = 0; i < 20; i += 1) await Promise.resolve()
+    })
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true })
+    expect(fake.stopCount).toBe(1)
+    expect(bar().phase).not.toBe('listening')
+
+    await click('Start dictation')
+    expect(bar().phase).toBe('listening')
+    await act(async () => {
+      window.dispatchEvent(new Event('pagehide'))
+      for (let i = 0; i < 20; i += 1) await Promise.resolve()
+    })
+    expect(fake.stopCount).toBe(2)
+    expect(bar().phase).not.toBe('listening')
+  })
+})
+
+describe('repair R2b: Insert after every ending (DS H3, OP M3)', () => {
+  it('goes to review when the day is used up while recording, keeping the paused line, and Insert works', async () => {
+    renderBar(
+      <>
+        <Probe />
+        <BarBox boxKey="p1" label="Paragraph 1" />
+      </>,
+    )
+    const box = focusBoxAtEnd('p1')
+    await click('Start dictation')
+    await emit()
+    await reply(0, ok('used up words', 0))
+    await act(async () => {
+      for (let i = 0; i < 30; i += 1) await Promise.resolve()
+    })
+    expect(bar().phase).toBe('review')
+    expect(bar().text).toBe('used up words')
+    expect(bar().errorText).toBe('Your time for dictation today is used up. Come back tomorrow.')
+    expect(bar().canInsert).toBe(true)
+    await click('Insert dictated text')
+    expect(box.value).toBe('Hello world used up words')
+    expect(bar().text).toBe('')
+  })
+
+  it('treats a paused refusal with text as a locked review phase where Insert works once the gap is dropped', async () => {
+    renderBar(
+      <>
+        <Probe />
+        <BarBox boxKey="p1" label="Paragraph 1" />
+        <BarBox boxKey="p2" label="Paragraph 2" />
+      </>,
+    )
+    const box = focusBoxAtEnd('p1')
+    await click('Start dictation')
+    await emit()
+    await reply(0, ok('first words'))
+    await emit()
+    await reply(1, { ok: false, error: 'paused' })
+    expect(bar().phase).toBe('review')
+    expect(bar().errorText).toBe('Your time for dictation today is used up. Come back tomorrow.')
+    expect(bar().gaps).toHaveLength(1)
+    focusBox('p2')
+    expect(bar().target?.boxKey).toBe('p1')
+    await click('Drop gap 2')
+    expect(bar().gaps).toEqual([])
+    expect(bar().canInsert).toBe(true)
+    await click('Insert dictated text')
+    expect(box.value).toBe('Hello world first words')
+  })
+
+  it('treats a queue-stopping refusal with text as a locked review phase, keeping the error line', async () => {
+    renderBar(
+      <>
+        <Probe />
+        <BarBox boxKey="p1" label="Paragraph 1" />
+        <BarBox boxKey="p2" label="Paragraph 2" />
+      </>,
+    )
+    const box = focusBoxAtEnd('p1')
+    await click('Start dictation')
+    await emit()
+    await reply(0, ok('kept words'))
+    await emit()
+    await reply(1, { ok: false, error: 'signed_out' })
+    expect(bar().phase).toBe('review')
+    expect(bar().text).toBe('kept words')
+    expect(bar().errorText).toBe('You are signed out. Sign in again to dictate.')
+    expect(bar().gaps).toHaveLength(1)
+    expect(bar().canInsert).toBe(false)
+    focusBox('p2')
+    expect(bar().target?.boxKey).toBe('p1')
+    await click('Drop gap 2')
+    expect(bar().canInsert).toBe(true)
+    await click('Insert dictated text')
+    expect(box.value).toBe('Hello world kept words')
+  })
+
+  it('keeps the text insertable after dictation is switched off mid-recording and back on', async () => {
+    const ui = (
+      <>
+        <Probe />
+        <BarBox boxKey="p1" label="Paragraph 1" />
+      </>
+    )
+    const view = renderBar(ui)
+    focusBoxAtEnd('p1')
+    await click('Start dictation')
+    await emit()
+    await reply(0, ok('before switch off'))
+    expect(bar().text).toBe('before switch off')
+    view.rerender(barTree(ui, { status: { enabled: false, secondsLeftToday: 0 } }))
+    await act(async () => {
+      for (let i = 0; i < 20; i += 1) await Promise.resolve()
+    })
+    expect(bar().text).toBe('before switch off')
+    view.rerender(barTree(ui, { status: ENABLED }))
+    await act(async () => {
+      for (let i = 0; i < 20; i += 1) await Promise.resolve()
+    })
+    expect(bar().phase).toBe('review')
+    expect(bar().canInsert).toBe(true)
+    await click('Insert dictated text')
+    expect((screen.getByLabelText('box-p1') as HTMLTextAreaElement).value).toBe('Hello world before switch off')
+  })
+})
+
+describe('repair R2b: the guard counts bar text and gaps with enabled false (OP M4)', () => {
+  it('counts bar text after the switch turns off', async () => {
+    const guardRef = createRef<DictationDraftGuard | null>()
+    const ui = (
+      <>
+        <Probe />
+        <BarBox boxKey="p1" label="Paragraph 1" />
+      </>
+    )
+    const view = renderBar(ui, { guardRef })
+    focusBox('p1')
+    await click('Start dictation')
+    await emit()
+    await reply(0, ok('kept words'))
+    expect(guardRef.current?.hasPending()).toBe(true)
+    view.rerender(barTree(ui, { guardRef, status: { enabled: false, secondsLeftToday: 0 } }))
+    await act(async () => {
+      for (let i = 0; i < 20; i += 1) await Promise.resolve()
+    })
+    expect(bar().text).toBe('kept words')
+    expect(guardRef.current?.hasPending()).toBe(true)
+  })
+
+  it('counts open gaps after the switch turns off', async () => {
+    const guardRef = createRef<DictationDraftGuard | null>()
+    const ui = (
+      <>
+        <Probe />
+        <BarBox boxKey="p1" label="Paragraph 1" />
+      </>
+    )
+    const view = renderBar(ui, { guardRef })
+    focusBox('p1')
+    await click('Start dictation')
+    await emit()
+    await reply(0, { ok: false, error: 'offline' })
+    expect(bar().gaps).toHaveLength(1)
+    view.rerender(barTree(ui, { guardRef, status: { enabled: false, secondsLeftToday: 0 } }))
+    await act(async () => {
+      for (let i = 0; i < 20; i += 1) await Promise.resolve()
+    })
+    expect(bar().gaps).toHaveLength(1)
+    expect(guardRef.current?.hasPending()).toBe(true)
+  })
+})
+
+describe('repair R2b: bar text survives an unmount and is read back on remount (OP M2)', () => {
+  it('hands the bar text to the kept store on unmount and reads it back into the bar, clearing the copy', async () => {
+    const guardRef = createRef<DictationDraftGuard | null>()
+    const ui = (
+      <>
+        <Probe />
+        <BarBox boxKey="p1" label="Paragraph 1" />
+      </>
+    )
+    const view = renderBar(ui, { guardRef })
+    focusBoxAtEnd('p1')
+    await click('Start dictation')
+    await emit()
+    await reply(0, ok('kept words'))
+    expect(bar().text).toBe('kept words')
+
+    view.rerender(barTree(ui, { guardRef, barOn: false }))
+    expect(screen.getByText('no bar')).toBeTruthy()
+    expect(guardRef.current?.hasPending()).toBe(true)
+
+    view.rerender(barTree(ui, { guardRef, barOn: true }))
+    expect(bar().text).toBe('kept words')
+    expect(screen.queryByRole('region', { name: 'Dictated text not yet inserted' })).toBeNull()
+    expect(guardRef.current?.hasPending()).toBe(true)
+    focusBoxAtEnd('p1')
+    expect(bar().phase).toBe('review')
+    await click('Insert dictated text')
+    expect((screen.getByLabelText('box-p1') as HTMLTextAreaElement).value).toBe('Hello world kept words')
+  })
+})
+
+describe('repair R2b: useDictationTarget and the bar value (OP M5, DS M1)', () => {
+  it('keeps the bar context object identical while typing in a registered box', () => {
+    renderBar(
+      <>
+        <Probe />
+        <BarBox boxKey="p1" label="Paragraph 1" />
+      </>,
+    )
+    const first = bar()
+    const box = screen.getByLabelText('box-p1') as HTMLTextAreaElement
+    fireEvent.change(box, { target: { value: 'typing here' } })
+    expect(box.value).toBe('typing here')
+    expect(bar()).toBe(first)
+  })
+})
+
+describe('repair R2b: recovered parts for a new account and a draft reset (DS L3, DS L4)', () => {
+  it('takes in recovered failed parts supplied for the new account', () => {
+    const EMPTY: readonly RecoveredFailedPart[] = []
+    const piece = { bytes: new Uint8Array([1, 2, 3, 4]), mime: 'audio/webm;codecs=opus', durationMs: 4000 }
+    const part: RecoveredFailedPart = { error: 'offline', piece, startMs: 12_000, endMs: 16_000 }
+    const view = render(<DirectHost accountKey="acct-1" recoveredParts={EMPTY} />)
+    expect(bar().gaps).toEqual([])
+    view.rerender(<DirectHost accountKey="acct-2" recoveredParts={[part]} />)
+    expect(bar().gaps).toEqual([{ id: 1, startMs: 12_000, endMs: 16_000, retryable: true }])
+    expect(Array.from(piece.bytes)).toEqual([1, 2, 3, 4])
+  })
+
+  it('resets bar text, target and undo on a draftKey change', async () => {
+    const ui = (
+      <>
+        <Probe />
+        <BarBox boxKey="p1" label="Paragraph 1" />
+      </>
+    )
+    const view = renderBar(ui)
+    focusBoxAtEnd('p1')
+    await click('Start dictation')
+    await emit()
+    await click('Stop dictation')
+    await reply(0, ok('words'))
+    await click('Insert dictated text')
+    expect(bar().canUndo).toBe(true)
+    focusBox('p1')
+    await click('Start dictation')
+    await emit()
+    await reply(1, ok('next words'))
+    expect(bar().text).toBe('next words')
+    expect(bar().target?.boxKey).toBe('p1')
+
+    view.rerender(barTree(ui, { draftKey: 'draft-2' }))
+    expect(bar().text).toBe('')
+    expect(bar().target).toBeNull()
+    expect(bar().canUndo).toBe(false)
+    expect(bar().phase).toBe('idle')
+  })
+})
+
+describe('repair R2b: late text is stored under the account that recorded it (OP L3)', () => {
+  it('passes the account captured at start to the late-text callback', async () => {
+    const late: Array<{ text: string; account?: string }> = []
+    const onLateText = (text: string, account?: string): void => {
+      late.push(account === undefined ? { text } : { text, account })
+    }
+    const view = render(<DirectHost accountKey="acct-1" onLateText={onLateText} />)
+    focusBox('p1')
+    await click('Start dictation')
+    await emit()
+    await click('Stop dictation')
+    expect(bar().phase).toBe('writing')
+    const stale = fake.sends[0]
+    view.rerender(<DirectHost accountKey="acct-2" onLateText={onLateText} />)
+    expect(bar().text).toBe('')
+    await act(async () => {
+      stale?.resolve(ok('old account words'))
+      for (let i = 0; i < 30; i += 1) await Promise.resolve()
+    })
+    expect(late).toEqual([{ text: 'old account words', account: 'acct-1' }])
+    expect(bar().text).toBe('')
+  })
+
+  it('never shows or counts the old account late reply for the new account', async () => {
+    const guardRef = createRef<DictationDraftGuard | null>()
+    const ui = (
+      <>
+        <Probe />
+        <BarBox boxKey="p1" label="Paragraph 1" />
+      </>
+    )
+    const view = renderBar(ui, { guardRef })
+    focusBox('p1')
+    await click('Start dictation')
+    await emit()
+    await click('Stop dictation')
+    const stale = fake.sends[0]
+    view.rerender(barTree(ui, { guardRef, accountKey: 'acct-2' }))
+    await act(async () => {
+      stale?.resolve(ok('old account words'))
+      for (let i = 0; i < 30; i += 1) await Promise.resolve()
+    })
+    expect(bar().text).toBe('')
+    expect(screen.queryByRole('region', { name: 'Dictated text not yet inserted' })).toBeNull()
+    expect(guardRef.current?.hasPending()).toBe(false)
   })
 })

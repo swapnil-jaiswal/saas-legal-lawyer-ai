@@ -19,7 +19,7 @@ import { createDictationClient } from './dictationClient'
 import { stripFailedMarkers } from './DictateButton'
 import { insertDictatedText } from './BoxDictation'
 import { useDictation } from './useDictation'
-import type { DictationApi, DictationPart, RecoveredFailedPart } from './useDictation'
+import type { DictationApi, DictationPart, RecoveredFailedPart, UseDictationDeps } from './useDictation'
 import { RecorderStartError } from './recorder'
 import type { DictationRecorder, RecorderOptions, RecorderStartFailure } from './recorder'
 import { createBrowserRecorder } from './browserRecorder'
@@ -55,13 +55,22 @@ export interface DictationBarProviderProps {
   tab?: string
   onShowTarget?(tab: string | undefined, boxKey: string): void
   recoveredParts?: readonly RecoveredFailedPart[]
+  /** Late bar text kept by the outer provider for this bar key; read into the bar once when it mounts (OP M2). */
+  pendingText?: string
+  onPendingTextTaken?(): void
   onRecoveredTaken?(): void
   onFailedKept?(parts: RecoveredFailedPart[]): void
-  onLateText?(text: string): void
+  /** Called with the text and the account that recorded it, captured at start (OP L3). */
+  onLateText?(text: string, accountKey?: string): void
   /** Filled with the guard's answer and stop for the outer provider's draft guard. */
   pendingRef: RefObject<(() => boolean) | null>
   stopRef: RefObject<(() => void) | null>
   children?: ReactNode
+}
+
+interface InnerProviderProps extends DictationBarProviderProps {
+  discardKeyRef: RefObject<string | null>
+  closeKey: string
 }
 
 interface TargetInfo {
@@ -113,7 +122,20 @@ const tooLongText = (uiLang: string, n: number): string =>
         n === 1 ? 'character' : 'characters'
       } to insert it.`
 
-export const DictationBarProvider: FC<DictationBarProviderProps> = ({
+export const DictationBarProvider: FC<DictationBarProviderProps> = (props) => {
+  // The inner hook remounts on an account or draft change (DS L3, DS L4): recovered failed parts for the new account
+  // are taken in and the bar text, target and undo start fresh.
+  const key = `${props.accountKey}\u0000${props.draftKey}`
+  const keyRef = useRef(key)
+  const discardKeyRef = useRef<string | null>(null)
+  if (keyRef.current !== key) {
+    discardKeyRef.current = keyRef.current
+    keyRef.current = key
+  }
+  return <DictationBarProviderInner key={key} {...props} discardKeyRef={discardKeyRef} closeKey={key} />
+}
+
+const DictationBarProviderInner: FC<InnerProviderProps> = ({
   enabled,
   secondsLeft,
   reportSecondsLeft,
@@ -126,11 +148,15 @@ export const DictationBarProvider: FC<DictationBarProviderProps> = ({
   tab,
   onShowTarget,
   recoveredParts,
+  pendingText,
+  onPendingTextTaken,
   onRecoveredTaken,
   onFailedKept,
   onLateText,
   pendingRef,
   stopRef,
+  discardKeyRef,
+  closeKey,
   children,
 }) => {
   const t = useT()
@@ -175,11 +201,17 @@ export const DictationBarProvider: FC<DictationBarProviderProps> = ({
   onRecoveredTakenRef.current = onRecoveredTaken
   const onShowTargetRef = useRef(onShowTarget)
   onShowTargetRef.current = onShowTarget
+  const onPendingTextTakenRef = useRef(onPendingTextTaken)
+  onPendingTextTakenRef.current = onPendingTextTaken
   const setLanguageOuterRef = useRef(setLanguage)
   setLanguageOuterRef.current = setLanguage
+  const accountKeyRef = useRef(accountKey)
+  accountKeyRef.current = accountKey
+  /** The account the current recording started under, so its late text is stored under that account (OP L3). */
+  const accountAtStartRef = useRef<string | undefined>(undefined)
 
   const handleLateText = useCallback((partText: string): void => {
-    onLateTextRef.current?.(partText)
+    onLateTextRef.current?.(partText, accountAtStartRef.current)
   }, [])
   const handleFailedKept = useCallback((parts: RecoveredFailedPart[]): void => {
     onFailedKeptRef.current?.(parts)
@@ -191,7 +223,9 @@ export const DictationBarProvider: FC<DictationBarProviderProps> = ({
     // The guard reads this state directly; a sending piece is already counted by the phase.
   }, [])
 
-  const dict = useDictation({
+  // R2a adds an optional trackLevel flag to useDictation's deps so the live per-box path stops re-rendering at 10 Hz
+  // when nothing reads the level (OP M2). Kept as a plain object so this compiles before and after that field lands.
+  const hookDeps = {
     createRecorder,
     client,
     secondsLeftToday: secondsLeft,
@@ -202,7 +236,9 @@ export const DictationBarProvider: FC<DictationBarProviderProps> = ({
     onFailedKept: handleFailedKept,
     onRecoveredTaken: handleRecoveredTaken,
     ...(recoveredParts === undefined ? {} : { recoveredFailed: recoveredParts }),
-  }) as unknown as BarDictationApi
+    trackLevel: true,
+  } as UseDictationDeps & { trackLevel?: boolean }
+  const dict = useDictation(hookDeps) as unknown as BarDictationApi
 
   const dictRef = useRef(dict)
   dictRef.current = dict
@@ -237,6 +273,36 @@ export const DictationBarProvider: FC<DictationBarProviderProps> = ({
   uiLangRef.current = uiLang
   const phaseRef = useRef<DictationBarPhase>('idle')
   const gapsRef = useRef<readonly DictationBarGap[]>([])
+  const pendingOnMountRef = useRef(pendingText ?? '')
+
+  // Late bar text kept by the outer provider under this bar key is read back once when the bar mounts, then the
+  // kept copy is cleared (OP M2). It waits for review like any text that arrived before the bar came back.
+  useEffect(() => {
+    const pending = pendingOnMountRef.current
+    if (pending.trim() === '') return
+    const base = textRef.current
+    const next = base === '' ? pending : /\s$/.test(base) ? base + pending : `${base} ${pending}`
+    textRef.current = next
+    setTextState(next)
+    setNewest(null)
+    setReviewing(true)
+    onPendingTextTakenRef.current?.()
+  }, [])
+
+  // The bar's text, edits included, is handed to the outer provider's kept store when the bar unmounts, so a
+  // remount shows it again and the draft guard counts it (OP M2). A key change (account or draft) is a reset
+  // (DS L3, DS L4), not a hand-over.
+  useEffect(() => {
+    return () => {
+      if (discardKeyRef.current === closeKey) {
+        discardKeyRef.current = null
+        return
+      }
+      const remaining = textRef.current
+      if (remaining.trim() === '') return
+      onLateTextRef.current?.(remaining, accountAtStartRef.current)
+    }
+  }, [discardKeyRef, closeKey])
 
   // ---- target registry ------------------------------------------------------------------------------------
   const recordSelection = useCallback((boxKey: string): void => {
@@ -266,6 +332,18 @@ export const DictationBarProvider: FC<DictationBarProviderProps> = ({
     )
   }, [])
 
+  const checkUndoStillValid = useCallback((boxKey: string): void => {
+    const record = undoRef.current
+    if (record === null || record.boxKey !== boxKey) return
+    const entry = entriesRef.current.get(boxKey)
+    if (entry === undefined) return
+    const el = entry.registration.ref.current ?? entry.element
+    const current = el !== null ? el.value : entry.registration.value
+    if (current === record.after) return
+    undoRef.current = null
+    setUndo(null)
+  }, [])
+
   const attachElement = useCallback(
     (boxKey: string, el: BoxElement | null): (() => void) => {
       if (el === null) return () => undefined
@@ -276,20 +354,27 @@ export const DictationBarProvider: FC<DictationBarProviderProps> = ({
       const onSelect = (): void => {
         recordSelection(boxKey)
       }
+      const onValueChange = (): void => {
+        checkUndoStillValid(boxKey)
+      }
       el.addEventListener('focus', onFocus)
       el.addEventListener('blur', onSelect)
       el.addEventListener('select', onSelect)
       el.addEventListener('keyup', onSelect)
       el.addEventListener('mouseup', onSelect)
+      el.addEventListener('input', onValueChange)
+      el.addEventListener('change', onValueChange)
       return () => {
         el.removeEventListener('focus', onFocus)
         el.removeEventListener('blur', onSelect)
         el.removeEventListener('select', onSelect)
         el.removeEventListener('keyup', onSelect)
         el.removeEventListener('mouseup', onSelect)
+        el.removeEventListener('input', onValueChange)
+        el.removeEventListener('change', onValueChange)
       }
     },
-    [focusBox, recordSelection],
+    [checkUndoStillValid, focusBox, recordSelection],
   )
 
   const register = useCallback(
@@ -307,12 +392,10 @@ export const DictationBarProvider: FC<DictationBarProviderProps> = ({
       const changed =
         elementChanged ||
         previous === undefined ||
-        previous.registration.value !== registration.value ||
         previous.registration.label !== registration.label ||
         previous.registration.disabled !== registration.disabled ||
         previous.registration.tab !== registration.tab ||
-        previous.registration.maxLength !== registration.maxLength ||
-        previous.registration.onChange !== registration.onChange
+        previous.registration.maxLength !== registration.maxLength
       entriesRef.current.set(boxKey, { registration, element, detach })
       const current = targetRef.current
       if (current !== null && current.boxKey === boxKey) {
@@ -357,32 +440,46 @@ export const DictationBarProvider: FC<DictationBarProviderProps> = ({
   }, [tab])
 
   // ---- phases ---------------------------------------------------------------------------------------------
+  const hasContent =
+    textToInsert(text).trim() !== '' ||
+    dict.parts.some((part) => part.state === 'failed' || (part.state === 'done' && part.text.trim() !== ''))
   const phase: DictationBarPhase = (() => {
     if (!enabled) return 'idle'
     if (dict.state === 'asking' || dict.state === 'recording') return 'listening'
     if (dict.state === 'finishing') return 'writing'
+    // Text can always be inserted once recording has ended, whatever ended it (DS H3, OP M3): paused (time up or a
+    // paused refusal) and error (a queue-stopping refusal) with content are a locked review phase that keeps the
+    // error line; halt() on switch-off leaves idle with the text still waiting for review.
+    if (hasContent && (reviewing || dict.state === 'paused' || dict.state === 'error')) return 'review'
     if (dict.state === 'paused') return 'paused'
-    const hasContent = textToInsert(text).trim() !== '' || dict.parts.some((part) => part.state === 'failed')
-    if (reviewing) {
-      if (hasContent) return 'review'
-      return dict.state === 'error' ? 'error' : 'idle'
-    }
     if (dict.state === 'error') return 'error'
     return 'idle'
   })()
   phaseRef.current = phase
 
   useEffect(() => {
-    lockedRef.current = phase === 'listening' || phase === 'writing' || phase === 'review' || phase === 'paused'
-  }, [phase])
+    // Lock only a real target: restored bar text after a remount has no target yet, so focusing a box picks one.
+    lockedRef.current =
+      (phase === 'listening' || phase === 'writing' || phase === 'review' || phase === 'paused') &&
+      targetRef.current !== null
+  }, [phase, target])
 
-  // Stop pressed (or the recorder ended by itself): the hook enters finishing, and the session is now a review.
+  // Recording ended by anything (Stop, time up, a queue-stopping refusal, switch-off): with content it is a review.
   const prevStateRef = useRef(dict.state)
+  const partsForState = dict.parts
   useEffect(() => {
     const previous = prevStateRef.current
     prevStateRef.current = dict.state
-    if ((previous === 'recording' || previous === 'asking') && dict.state === 'finishing') setReviewing(true)
-  }, [dict.state])
+    if (previous !== 'recording' && previous !== 'asking') return
+    if (dict.state === 'recording' || dict.state === 'asking') return
+    const hasReviewable =
+      textToInsert(textRef.current).trim() !== '' ||
+      partsForState.some(
+        (part) => part.state === 'failed' || (part.state === 'done' && part.text.trim() !== ''),
+      )
+    // Entering finishing is already the end of recording; the text arrives while it is writing.
+    if (dict.state === 'finishing' || hasReviewable) setReviewing(true)
+  }, [dict.state, partsForState])
 
   // ---- gaps -----------------------------------------------------------------------------------------------
   const parts = dict.parts
@@ -467,7 +564,8 @@ export const DictationBarProvider: FC<DictationBarProviderProps> = ({
     } catch {
       // A box that refuses the selection still holds the text.
     }
-  }, [tick, target])
+    // undo changes on every Insert and Undo and triggers the focus pass now that boxes no longer bump per keystroke.
+  }, [tick, target, undo])
 
   // ---- actions --------------------------------------------------------------------------------------------
   const start = useCallback((): void => {
@@ -487,6 +585,7 @@ export const DictationBarProvider: FC<DictationBarProviderProps> = ({
     const el = entry?.registration.ref.current ?? entry?.element ?? null
     const kept = caretRef.current.get(currentTarget.boxKey)
     if (el !== null && (kept === undefined || kept.value === el.value)) recordSelection(currentTarget.boxKey)
+    accountAtStartRef.current = accountKeyRef.current
     void dictRef.current.start()
   }, [recordSelection])
 
@@ -504,22 +603,25 @@ export const DictationBarProvider: FC<DictationBarProviderProps> = ({
     textRef.current = ''
     setTextState('')
     lockedRef.current = false
+    accountAtStartRef.current = undefined
     void dictRef.current.discard()
   }, [])
 
   const targetEntry = target === null ? undefined : entriesRef.current.get(target.boxKey)
-  const targetInfo: DictationBarTarget | null =
-    target === null
-      ? null
-      : {
-          boxKey: target.boxKey,
-          label: target.label,
-          ...(target.tab === undefined ? {} : { tab: target.tab }),
-          visible:
-            targetEntry !== undefined &&
-            (targetEntry.registration.ref.current ?? targetEntry.element) !== null &&
-            (tab === undefined || target.tab === undefined || target.tab === tab),
-        }
+  const targetInfo = useMemo<DictationBarTarget | null>(() => {
+    // tick re-evaluates after a box registers, unregisters or changes its label (the entries live in a ref).
+    void tick
+    if (target === null) return null
+    return {
+      boxKey: target.boxKey,
+      label: target.label,
+      ...(target.tab === undefined ? {} : { tab: target.tab }),
+      visible:
+        targetEntry !== undefined &&
+        (targetEntry.registration.ref.current ?? targetEntry.element) !== null &&
+        (tab === undefined || target.tab === undefined || target.tab === tab),
+    }
+  }, [target, targetEntry, tab, tick])
 
   const canInsert =
     enabled &&
@@ -531,9 +633,25 @@ export const DictationBarProvider: FC<DictationBarProviderProps> = ({
     targetEntry.registration.disabled !== true &&
     textToInsert(text).trim() !== ''
 
-  const canUndo =
-    undo !== null &&
-    entriesRef.current.get(undo.boxKey)?.registration.value === undo.after
+  const canUndo = undo !== null && entriesRef.current.has(undo.boxKey)
+
+  // Undo is offered only while the box still holds exactly the inserted value (DDEC 6); the box's input/change
+  // listeners clear it on typing and this check catches a programmatic change once the DOM holds it.
+  useEffect(() => {
+    if (undo === null) return
+    const entry = entriesRef.current.get(undo.boxKey)
+    if (entry === undefined) {
+      undoRef.current = null
+      setUndo(null)
+      return
+    }
+    const el = entry.registration.ref.current ?? entry.element
+    const current = el !== null ? el.value : entry.registration.value
+    if (current !== undo.after) {
+      undoRef.current = null
+      setUndo(null)
+    }
+  }, [undo])
 
   const insert = useCallback((): void => {
     if (!enabledRef.current) return
@@ -570,6 +688,7 @@ export const DictationBarProvider: FC<DictationBarProviderProps> = ({
     textRef.current = ''
     setTextState('')
     lockedRef.current = false
+    accountAtStartRef.current = undefined
     void dictRef.current.discard()
   }, [])
 
@@ -630,27 +749,7 @@ export const DictationBarProvider: FC<DictationBarProviderProps> = ({
     setLanguageOuterRef.current(toCoreLanguage(next))
   }, [])
 
-  // ---- account switch: old account's text, target and sound go; late replies for it are refused ------------
-  const accountSeenRef = useRef(accountKey)
-  useEffect(() => {
-    if (accountSeenRef.current === accountKey) return
-    accountSeenRef.current = accountKey
-    targetRef.current = null
-    setTarget(null)
-    textRef.current = ''
-    setTextState('')
-    setNewest(null)
-    setElapsedMs(0)
-    startedAtRef.current = null
-    setReviewing(false)
-    undoRef.current = null
-    setUndo(null)
-    setTooLongError(null)
-    caretRef.current.clear()
-    pendingFocusRef.current = null
-    lockedRef.current = false
-    void dictRef.current.discard()
-  }, [accountKey])
+  // ---- account and draft changes reset the bar through the keyed inner provider (DS L3, DS L4) -----------------
 
   // Dictation switched off under us: stop the microphone and keep what was said for Insert or Discard.
   useEffect(() => {
@@ -658,13 +757,13 @@ export const DictationBarProvider: FC<DictationBarProviderProps> = ({
   }, [enabled])
 
   // ---- the draft guard reads this state, never the DOM -----------------------------------------------------
+  // Bar text and gaps count even when enabled turns false (OP M4): turning the switch off never hides a draft away.
   const pending =
-    enabled &&
-    (phase === 'listening' ||
-      phase === 'writing' ||
-      phase === 'review' ||
-      gaps.length > 0 ||
-      textToInsert(text).trim() !== '')
+    phase === 'listening' ||
+    phase === 'writing' ||
+    phase === 'review' ||
+    gaps.length > 0 ||
+    textToInsert(text).trim() !== ''
   useEffect(() => {
     pendingRef.current = () => pending
   }, [pendingRef, pending])
@@ -699,31 +798,59 @@ export const DictationBarProvider: FC<DictationBarProviderProps> = ({
     } else if (dict.state === 'error' && dict.failedCount === 0) errorText = t('dictation.error.unavailable')
   }
 
-  const bar: DictationBar = {
-    enabled,
-    phase,
-    target: targetInfo,
-    elapsedMs,
-    level: Math.max(0, Math.min(1, dict.level ?? 0)),
-    secondsLeftToday: dict.secondsLeft,
-    text,
-    newest,
-    gaps,
-    canInsert,
-    canUndo,
-    language: toBarLanguage(language),
-    errorText,
-    start,
-    stop,
-    insert,
-    discard,
-    undo: undoInsert,
-    retry,
-    dropGap,
-    showTarget,
-    setText,
-    setLanguage: setLanguageAction,
-  }
+  // Stable while nothing changes: every consumer of the bar re-renders only when this object changes (OP M5).
+  const bar = useMemo<DictationBar>(
+    () => ({
+      enabled,
+      phase,
+      target: targetInfo,
+      elapsedMs,
+      level: Math.max(0, Math.min(1, dict.level ?? 0)),
+      secondsLeftToday: dict.secondsLeft,
+      text,
+      newest,
+      gaps,
+      canInsert,
+      canUndo,
+      language: toBarLanguage(language),
+      errorText,
+      start,
+      stop,
+      insert,
+      discard,
+      undo: undoInsert,
+      retry,
+      dropGap,
+      showTarget,
+      setText,
+      setLanguage: setLanguageAction,
+    }),
+    [
+      enabled,
+      phase,
+      targetInfo,
+      elapsedMs,
+      dict.level,
+      dict.secondsLeft,
+      text,
+      newest,
+      gaps,
+      canInsert,
+      canUndo,
+      language,
+      errorText,
+      start,
+      stop,
+      insert,
+      discard,
+      undoInsert,
+      retry,
+      dropGap,
+      showTarget,
+      setText,
+      setLanguageAction,
+    ],
+  )
 
   return (
     <DictationTargetContext.Provider value={registry}>

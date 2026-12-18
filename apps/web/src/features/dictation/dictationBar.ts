@@ -1,7 +1,7 @@
 // The single Dictate button and the review bar (owner decision, 19 Dec 2026): one Dictate button in the draft header
 // and one bar at the bottom of the draft, instead of a strip under every box. The provider owns the one recorder and
 // this state; the header button and the bar only read it and call its actions. Boxes register as targets.
-import { createContext, useContext, useEffect, type RefObject } from 'react';
+import { createContext, useContext, useEffect, useRef, type RefObject } from 'react';
 
 // idle: nothing recorded or waiting. listening: the microphone is on. writing: Stop was pressed and pieces are still
 // being turned into text. review: all pieces have answered; the text waits for Insert or Discard.
@@ -99,10 +99,28 @@ export const DictationTargetContext = createContext<DictationTargetRegistry | nu
 export const useDictationTarget = (registration: DictationTargetRegistration): { outlined: boolean } => {
   const registry = useContext(DictationTargetContext);
   const register = registry?.register;
-  const { boxKey, label, tab, maxLength, disabled, value, onChange, ref } = registration;
+  const { boxKey, label, tab, maxLength, disabled, ref } = registration;
+  // value and onChange change on every keystroke; keeping them in a ref means the provider reads the latest ones
+  // through the registered object without the box re-registering (OP M5, DS M1).
+  const latestRef = useRef({ value: registration.value, onChange: registration.onChange });
+  latestRef.current = { value: registration.value, onChange: registration.onChange };
   useEffect(() => {
     if (register === undefined) return undefined;
-    return register({ boxKey, label, tab, maxLength, disabled, value, onChange, ref });
-  }, [register, boxKey, label, tab, maxLength, disabled, value, onChange, ref]);
+    const live: DictationTargetRegistration = {
+      boxKey,
+      label,
+      tab,
+      maxLength,
+      disabled,
+      ref,
+      get value() {
+        return latestRef.current.value;
+      },
+      get onChange() {
+        return latestRef.current.onChange;
+      },
+    };
+    return register(live);
+  }, [register, boxKey, label, tab, maxLength, disabled, ref]);
   return { outlined: registry !== null && registry.targetKey === boxKey };
 };
