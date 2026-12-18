@@ -690,8 +690,10 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
     }
     nextIdRef.current = next;
     publishSegments();
+    // The provider drops its copy next, so the hook must report the sound it now holds.
+    syncDraining();
     onRecoveredTakenRef.current?.();
-  }, [deps.recoveredFailed, publishSegments]);
+  }, [deps.recoveredFailed, publishSegments, syncDraining]);
 
   useEffect(() => {
     aliveRef.current = true;

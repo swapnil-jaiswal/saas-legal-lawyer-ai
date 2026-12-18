@@ -221,6 +221,8 @@ describe('a failed part with its sound survives unmount and remount', () => {
     const returned = screen.getByLabelText('box-Fact 1') as HTMLTextAreaElement
     const row = rowOf(returned)
     expect(await within(row).findByText('One part could not be transcribed')).toBeTruthy()
+    // The sound now lives only in the mounted box again, so the draft still counts as pending (third-review decision).
+    expect(guardRef.current?.hasPending()).toBe(true)
     await act(async () => {
       fireEvent.click(within(row).getByRole('button', { name: 'Try again' }))
       await flush()
