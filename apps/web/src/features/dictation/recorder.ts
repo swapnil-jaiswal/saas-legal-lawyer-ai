@@ -1,6 +1,6 @@
 // Records speech in pieces that are each a complete sound file. The browser, the clock and the timers all come in as
 // parameters, so tests run without a microphone and without waiting real seconds.
-import { DICTATION_MIN_MS } from '@arzi/core/apiDictation';
+import { DICTATION_MAX_MS, DICTATION_MIN_MS } from '@arzi/core/apiDictation';
 
 export const PREFERRED_MIME_TYPES = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus'] as const;
 
@@ -59,6 +59,11 @@ export interface AnalyserLike {
 }
 
 export interface AudioContextLike {
+  /** 'running' while the analyser is really sampling; Safari starts 'suspended' and must be resumed. */
+  readonly state?: string;
+  /** Sample rate used to size the analyser window so one check covers the interval since the last one. */
+  readonly sampleRate?: number;
+  resume?(): Promise<void> | void;
   createMediaStreamSource(stream: RecorderStream): { connect(node: unknown): void };
   createAnalyser(): AnalyserLike;
   close(): Promise<void> | void;
@@ -115,6 +120,9 @@ const PEAK_FRACTION = 0.2;
  * no level checks, so a long hole between two checks could hide speech and the piece must be kept, not dropped.
  */
 const MAX_UNWATCHED_MS = 2_000;
+/** An AnalyserNode's fftSize is a power of two in this range. */
+const MIN_ANALYSER_SIZE = 32;
+const MAX_ANALYSER_SIZE = 32_768;
 /** The recorder asks for 32 kbit per second, so the relay bills 4,000 bytes for each second of sound. */
 export const AUDIO_BITS_PER_SECOND = 32_000;
 
@@ -128,6 +136,12 @@ const concat = (parts: readonly Uint8Array[]): Uint8Array => {
     offset += part.length;
   }
   return out;
+};
+
+const nextAnalyserSize = (samples: number): number => {
+  let size = MIN_ANALYSER_SIZE;
+  while (size < samples && size < MAX_ANALYSER_SIZE) size *= 2;
+  return Math.min(MAX_ANALYSER_SIZE, size);
 };
 
 const classifyMicError = (error: unknown): RecorderStartFailure => {
@@ -161,6 +175,8 @@ interface Session {
   maxGapMs: number;
   /** Number of level checks taken for this piece. */
   checks: number;
+  /** True while the AudioContext was 'running' for the whole of this piece. */
+  contextRunning: boolean;
   stopped: boolean;
   done: Promise<void>;
   resolveDone: () => void;
@@ -168,7 +184,8 @@ interface Session {
 
 export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): DictationRecorder => {
   const minPieceMs = options.minPieceMs ?? DEFAULT_MIN_PIECE_MS;
-  const maxPieceMs = options.maxPieceMs ?? DEFAULT_MAX_PIECE_MS;
+  // No piece may ever be longer than what the relay accepts.
+  const maxPieceMs = Math.min(options.maxPieceMs ?? DEFAULT_MAX_PIECE_MS, DICTATION_MAX_MS);
   const minDurationMs = options.minDurationMs ?? DICTATION_MIN_MS;
   const maxTotalMs = options.maxTotalMs ?? Number.POSITIVE_INFINITY;
   const pollMs = options.pollMs ?? DEFAULT_POLL_MS;
@@ -185,8 +202,39 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
   let stopping: Promise<void> | null = null;
   let finishChain: Promise<void> = Promise.resolve();
   let trackListeners: { track: RecorderTrack; listener: () => void }[] = [];
+  /** Samples the analyser window that was last set; only grows, so every check covers at least the last gap. */
+  let analyserWindow = analyserSize;
 
   const now = (): number => deps.now();
+
+  const contextRunning = (): boolean => audioContext !== null && audioContext.state === 'running';
+
+  /** Covers `ms` milliseconds of sound with the analyser's time-domain buffer where it can. */
+  const windowForMs = (ms: number): number => {
+    const rate = audioContext?.sampleRate;
+    if (typeof rate !== 'number' || !Number.isFinite(rate) || rate <= 0) return analyserSize;
+    const needed = Math.ceil((rate * Math.max(1, ms)) / 1000);
+    return Math.max(analyserSize, nextAnalyserSize(needed));
+  };
+
+  const growAnalyserWindow = (ms: number): number => {
+    const needed = windowForMs(ms);
+    if (needed > analyserWindow) analyserWindow = needed;
+    if (analyser !== null && analyser.fftSize !== undefined && analyser.fftSize !== analyserWindow) {
+      analyser.fftSize = analyserWindow;
+    }
+    return typeof analyser?.fftSize === 'number' ? analyser.fftSize : analyserWindow;
+  };
+
+  /** Safari starts an AudioContext suspended; ask it to run and let the state say whether it does. */
+  const resumeContext = async (context: AudioContextLike): Promise<void> => {
+    if (context.state === 'running' || typeof context.resume !== 'function') return;
+    try {
+      await context.resume();
+    } catch {
+      // A context that cannot run is not a reason to fail: every piece is kept instead of dropped as silent.
+    }
+  };
 
   const sampleLevel = (bytes: Uint8Array): number => {
     const data = analyser;
@@ -247,7 +295,7 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
   const finalizeSession = (session: Session): void => {
     finishChain = finishChain.then(async () => {
       await session.done;
-      const watched = session.checks > 0 && session.maxGapMs <= MAX_UNWATCHED_MS;
+      const watched = session.contextRunning && session.checks > 0 && session.maxGapMs <= MAX_UNWATCHED_MS;
       if (session.peak <= silenceThreshold && watched) return;
       try {
         const buffers = await Promise.all(session.chunks.map((chunk) => chunk.arrayBuffer()));
@@ -277,6 +325,7 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
       lastCheckAt: now(),
       maxGapMs: 0,
       checks: 0,
+      contextRunning: contextRunning(),
       stopped: false,
       done,
       resolveDone,
@@ -295,10 +344,11 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
     return session;
   };
 
-  const stopSession = (session: Session): void => {
+  const stopSession = (session: Session, endedAt?: number): void => {
     if (session.stopped) return;
     session.stopped = true;
-    session.endedAt = now();
+    session.endedAt = endedAt ?? now();
+    if (!contextRunning()) session.contextRunning = false;
     const tailGap = session.endedAt - session.lastCheckAt;
     if (tailGap > session.maxGapMs) session.maxGapMs = tailGap;
     finalizeSession(session);
@@ -310,7 +360,7 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
   };
 
   /** Starts the replacement on the same stream BEFORE stopping the current one, so no sound is lost at a cut. */
-  const rotate = (): void => {
+  const rotate = (endedAt?: number): void => {
     if (stream === null || active === null) return;
     const previous = active;
     const next = openSession();
@@ -321,7 +371,7 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
       return;
     }
     active = next;
-    stopSession(previous);
+    stopSession(previous, endedAt);
   };
 
   const tick = (): void => {
@@ -337,18 +387,30 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
       void stopInternal('hidden');
       return;
     }
-    const elapsed = at - active.startedAt;
-    const gap = at - active.lastCheckAt;
-    if (gap > active.maxGapMs) active.maxGapMs = gap;
-    active.lastCheckAt = at;
-    active.checks += 1;
-    const level = sampleLevel(new Uint8Array(analyserSize));
-    if (level > active.peak) active.peak = level;
-    const quietBelow = Math.max(silenceThreshold, active.peak * PEAK_FRACTION);
-    if (level >= quietBelow) active.quietSince = at;
-    const pauseMs = elapsed >= LATE_FROM_MS ? LATE_PAUSE_MS : PAUSE_MS;
-    const quietEnough = at - active.quietSince >= pauseMs;
-    if (elapsed >= maxPieceMs || (elapsed >= minPieceMs && quietEnough)) {
+    const session = active;
+    const elapsed = at - session.startedAt;
+    const gap = at - session.lastCheckAt;
+    if (gap > session.maxGapMs) session.maxGapMs = gap;
+    session.lastCheckAt = at;
+    if (!contextRunning()) session.contextRunning = false;
+    // Checked on every tick and on the first tick after a stall: a long piece is cut at once, never grown further.
+    if (elapsed >= maxPieceMs) {
+      rotate(session.startedAt + maxPieceMs);
+      if (stopping === null && !stoppedCleanly) pollHandle = deps.timers.setTimeout(tick, pollMs);
+      return;
+    }
+    let quietEnough = false;
+    if (session.contextRunning) {
+      session.checks += 1;
+      const windowSize = growAnalyserWindow(Math.max(pollMs, gap));
+      const level = sampleLevel(new Uint8Array(windowSize));
+      if (level > session.peak) session.peak = level;
+      const quietBelow = Math.max(silenceThreshold, session.peak * PEAK_FRACTION);
+      if (level >= quietBelow) session.quietSince = at;
+      const pauseMs = elapsed >= LATE_FROM_MS ? LATE_PAUSE_MS : PAUSE_MS;
+      quietEnough = at - session.quietSince >= pauseMs;
+    }
+    if (elapsed >= minPieceMs && quietEnough) {
       rotate();
     }
     if (stopping === null && !stoppedCleanly) pollHandle = deps.timers.setTimeout(tick, pollMs);
@@ -399,9 +461,12 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
     }
     try {
       audioContext = new deps.AudioContext();
+      await resumeContext(audioContext);
+      if (stopping !== null || stoppedCleanly) return;
       const source = audioContext.createMediaStreamSource(media);
       analyser = audioContext.createAnalyser();
-      if (analyser.fftSize !== undefined) analyser.fftSize = analyserSize;
+      analyserWindow = windowForMs(pollMs);
+      if (analyser.fftSize !== undefined) analyser.fftSize = analyserWindow;
       source.connect(analyser);
       for (const track of media.getTracks()) {
         const listener = (): void => {
