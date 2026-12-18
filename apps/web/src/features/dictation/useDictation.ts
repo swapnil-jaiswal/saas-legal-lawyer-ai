@@ -34,7 +34,13 @@ export interface UseDictationDeps {
   /** Called with every authoritative balance the relay states (success or refusal). */
   onSecondsLeft?(seconds: number): void;
   /** Called with the text after the button has unmounted, as late replies finish and are kept. */
-  onText?(text: string): void;
+  onText?(text: string, accountKey?: string): void;
+  /** The signed-in account, captured when start() is called and passed with late text (OP L3). */
+  accountKey?: string;
+  /** Track the sound level on every poll; off by default so the live per-box path does not re-render (DS M2). */
+  trackLevel?: boolean;
+  /** Reset the gap timeline at each start(). Defaults to true (per-box path); false continues one session (DS L1). */
+  resetTimeline?: boolean;
   /**
    * True while a piece is on its way or the recorder still owes its final piece after Stop or unmount, so the
    * draft's guard knows a detached drain is still in flight. False once every such reply has arrived or failed.
@@ -97,6 +103,8 @@ interface Segment {
   /** Time from the start of this recording, in milliseconds. */
   startMs: number;
   endMs: number;
+  /** The account that recorded this part, captured at start() (OP L3). */
+  accountKey?: string;
 }
 
 const errorKindIsGone = (segments: readonly Segment[]): boolean =>
@@ -126,6 +134,8 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
   const segmentsRef = useRef<Segment[]>([]);
   /** Where the next piece of each recording sits on its own timeline, in milliseconds. */
   const timelineRef = useRef<Map<number, number>>(new Map());
+  /** The account key captured at start() for each recording, passed with its late text (OP L3). */
+  const accountByGenerationRef = useRef<Map<number, string | undefined>>(new Map());
   const chainRef = useRef<Promise<void>>(Promise.resolve());
   const recorderRef = useRef<DictationRecorder | null>(null);
   const intervalRef = useRef<unknown>(null);
@@ -239,7 +249,9 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
       for (const segment of segments) {
         if (segment.state === 'done' && !segment.removed && !segment.handedOn) {
           segment.handedOn = true;
-          onTextRef.current?.(segment.text.trim());
+          const lateText = segment.text.trim();
+          if (segment.accountKey === undefined) onTextRef.current?.(lateText);
+          else onTextRef.current?.(lateText, segment.accountKey);
         }
       }
       return;
@@ -390,6 +402,7 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
             const stoppedStart = timelineRef.current.get(generation) ?? 0;
             const stoppedEnd = stoppedStart + Math.max(0, piece.durationMs);
             timelineRef.current.set(generation, stoppedEnd);
+            const stoppedAccount = accountByGenerationRef.current.get(generation);
             segmentsRef.current.push({
               id: nextIdRef.current,
               piece,
@@ -400,6 +413,7 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
               error: stopped.kind,
               startMs: stoppedStart,
               endMs: stoppedEnd,
+              ...(stoppedAccount === undefined ? {} : { accountKey: stoppedAccount }),
             });
             nextIdRef.current += 1;
             publishSegments();
@@ -417,6 +431,9 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
       // below that. No two recordings are ever joined byte to byte: their concatenation is not one valid audio
       // file, so the second part could be lost silently.
       if (piece.durationMs < DICTATION_MIN_MS) {
+        // DS L1: a dropped piece still advances the timeline, so later gap times are not understated.
+        const droppedAt = timelineRef.current.get(generation) ?? 0;
+        timelineRef.current.set(generation, droppedAt + Math.max(0, piece.durationMs));
         piece.bytes.fill(0);
         syncDraining();
         return;
@@ -424,6 +441,7 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
       const startMs = timelineRef.current.get(generation) ?? 0;
       const endMs = startMs + Math.max(0, piece.durationMs);
       timelineRef.current.set(generation, endMs);
+      const accountKey = accountByGenerationRef.current.get(generation);
       const segment: Segment = {
         id: nextIdRef.current,
         piece,
@@ -433,6 +451,7 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
         handedOn: false,
         startMs,
         endMs,
+        ...(accountKey === undefined ? {} : { accountKey }),
       };
       nextIdRef.current += 1;
       segmentsRef.current.push(segment);
@@ -499,8 +518,19 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
     }
     const generation = generationRef.current + 1;
     generationRef.current = generation;
-    // Each recording's parts are timed from its own start.
-    timelineRef.current = new Map([[generation, 0]]);
+    // DS L1: the per-box path resets the timeline on each start; a session that keeps one timeline (bar)
+    // continues from the end of the earlier recordings.
+    if (deps.resetTimeline !== false) {
+      timelineRef.current = new Map([[generation, 0]]);
+    } else {
+      let continued = 0;
+      for (const end of timelineRef.current.values()) {
+        if (end > continued) continued = end;
+      }
+      timelineRef.current.set(generation, continued);
+    }
+    // OP L3: the account key is captured now, so a late reply is keyed under the account that recorded it.
+    accountByGenerationRef.current.set(generation, deps.accountKey);
     // A stopped recording's last piece may still arrive after this new start: keep its refusal marker until then.
     forcedPausedRef.current = false;
     // Whatever was already received stays: a new recording continues after it.
@@ -528,6 +558,8 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
         maxTotalMs: Math.max(1, secondsRef.current) * 1000,
         onLevel: (value) => {
           if (!aliveRef.current || phaseRef.current !== 'recording') return;
+          // DS M2: only a caller that shows the bars asks for levels; others do not re-render on each poll.
+          if (deps.trackLevel !== true) return;
           setLevel(Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0);
         },
       });
@@ -607,8 +639,10 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
       for (const segment of failed) {
         const previousError = segment.error;
         // A deliberate Try again after the relay answered is a new piece, charged on its own; a network failure
-        // keeps the same id so the relay can answer a repeat without charging twice.
-        if (previousError !== 'offline' && segment.piece !== null) renewPieceId(segment.piece);
+        // or a timeout (OP H1) keeps the same id so the relay can answer a repeat without charging twice.
+        if (previousError !== 'offline' && previousError !== 'timed_out' && segment.piece !== null) {
+          renewPieceId(segment.piece);
+        }
         segment.state = 'sending';
         segment.error = undefined;
         chainRef.current = chainRef.current
@@ -691,6 +725,8 @@ export const useDictation = (deps: UseDictationDeps): DictationApi => {
     }
     segmentsRef.current = [];
     chainRef.current = Promise.resolve();
+    timelineRef.current = new Map();
+    accountByGenerationRef.current = new Map();
     forcedPausedRef.current = false;
     syncDraining();
     if (aliveRef.current) {

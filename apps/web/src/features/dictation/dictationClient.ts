@@ -17,15 +17,14 @@ export type DictationErrorKind =
   | 'service_busy'
   | 'failed'
   | 'offline'
+  | 'timed_out'
   | 'still_recording';
 
-/** A piece of up to 12 s of audio waits 20 s for its text; a longer piece waits 60 s. */
-export const SHORT_PIECE_MAX_MS = 12_000;
-export const SHORT_PIECE_TIMEOUT_MS = 20_000;
-export const PIECE_TIMEOUT_MS = 60_000;
-
-export const pieceTimeoutMs = (durationMs: number): number =>
-  durationMs <= SHORT_PIECE_MAX_MS ? SHORT_PIECE_TIMEOUT_MS : PIECE_TIMEOUT_MS;
+/**
+ * One client timeout for every piece, 75 s: above the relay's 60 s speech timeout, so a slow relay answer can
+ * arrive and be shown before the client gives up. OP H1 and OP L2.
+ */
+export const PIECE_TIMEOUT_MS = 75_000;
 
 export interface DictationPieceResultSuccess {
   ok: true;
@@ -197,8 +196,9 @@ export const createDictationClient = (deps: DictationClientDeps): DictationClien
       ...(words === '' ? {} : { words }),
     };
 
-    // A short piece waits less than a long one so one slow piece holds the rest of the queue less. A timed-out
-    // request may already have reached the relay and been counted, so it is a plain failure, never retried by itself.
+    // A timed-out request may already have reached the relay and been counted, so it is its own kind,
+    // 'timed_out', never sent again by itself; Retry keeps the same pieceId, so the relay answers
+    // piece_pending or the charged text, never a second charge (OP H1).
     let response: Response;
     const controller = typeof AbortController === 'function' ? new AbortController() : null;
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -215,18 +215,18 @@ export const createDictationClient = (deps: DictationClientDeps): DictationClien
           timedOut = true;
           controller?.abort();
           resolve('timeout');
-        }, pieceTimeoutMs(piece.durationMs));
+        }, PIECE_TIMEOUT_MS);
       });
       const outcome = await Promise.race([
         request.then((value) => ({ kind: 'response' as const, value })),
         expired.then(() => ({ kind: 'timeout' as const })),
       ]);
-      if (outcome.kind === 'timeout') return { ok: false, error: 'failed' };
+      if (outcome.kind === 'timeout') return { ok: false, error: 'timed_out' };
       response = outcome.value;
     } catch {
-      // A request aborted at its timeout keeps the plain failure; otherwise the network threw.
+      // A request aborted at its timeout is timed_out; otherwise the network threw and never reached the relay.
       // The thrown error may quote the request, so it is not passed on.
-      return { ok: false, error: timedOut ? 'failed' : 'offline' };
+      return { ok: false, error: timedOut ? 'timed_out' : 'offline' };
     } finally {
       if (timer !== null) clearTimeout(timer);
     }

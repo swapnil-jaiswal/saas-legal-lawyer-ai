@@ -318,7 +318,9 @@ describe('dictation client', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(3);
   });
 
-  it('times out a piece of up to 12 s after 20 s and a longer piece after 60 s, without sending it again', async () => {
+  // OP H1 and OP L2: one client timeout of 75 s for every piece (above the relay's 60 s speech timeout).
+  // A timeout is its own kind, 'timed_out', never resent by itself; Retry keeps the same piece id.
+  it('times out every piece, short or long, after 75 s as timed_out, without sending it again', async () => {
     vi.useFakeTimers();
     try {
       const fetchImpl = vi.fn(() => new Promise<Response>(() => undefined));
@@ -333,10 +335,10 @@ describe('dictation client', () => {
       void short.then(() => {
         shortSettled = true;
       });
-      await vi.advanceTimersByTimeAsync(19_999);
+      await vi.advanceTimersByTimeAsync(74_999);
       expect(shortSettled).toBe(false);
       await vi.advanceTimersByTimeAsync(1);
-      expect(await short).toEqual({ ok: false, error: 'failed' });
+      expect(await short).toEqual({ ok: false, error: 'timed_out' });
       expect(fetchImpl).toHaveBeenCalledTimes(1);
       const shortInit = (fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1];
       expect(shortInit.signal?.aborted).toBe(true);
@@ -353,12 +355,10 @@ describe('dictation client', () => {
       void longer.then(() => {
         longSettled = true;
       });
-      await vi.advanceTimersByTimeAsync(20_000);
-      expect(longSettled).toBe(false);
-      await vi.advanceTimersByTimeAsync(39_999);
+      await vi.advanceTimersByTimeAsync(74_999);
       expect(longSettled).toBe(false);
       await vi.advanceTimersByTimeAsync(1);
-      expect(await longer).toEqual({ ok: false, error: 'failed' });
+      expect(await longer).toEqual({ ok: false, error: 'timed_out' });
       expect(longFetch).toHaveBeenCalledTimes(1);
       const longInit = (longFetch.mock.calls[0] as unknown as [string, RequestInit])[1];
       expect(longInit.signal?.aborted).toBe(true);
