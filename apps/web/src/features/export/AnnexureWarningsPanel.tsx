@@ -316,8 +316,8 @@ export const AnnexureWarningsPanel: FC<AnnexureWarningsPanelProps> = ({
   const rulesNameId = useId()
 
   return (
-    <section style={panelStyle}>
-      <h2 id={headingId} style={headingStyle}>{t(KEY.heading)}</h2>
+    <section className="card" style={{ ...panelStyle, padding: 16 }}>
+      <h2 id={headingId} className="section-title" style={headingStyle}>{t(KEY.heading)}</h2>
       <button
         type="button"
         className="btn-quiet"
@@ -348,7 +348,7 @@ export const AnnexureWarningsPanel: FC<AnnexureWarningsPanelProps> = ({
             </ul>
           )}
 
-          <h3 id={rulesNameId} style={subHeadingStyle}>{t(KEY.rules_heading)}</h3>
+          <h3 id={rulesNameId} className="section-title" style={subHeadingStyle}>{t(KEY.rules_heading)}</h3>
           <ul style={listStyle} aria-labelledby={rulesNameId}>
             {settings.map((setting) => {
               const spec = ANNEXURE_RULE_SPECS.find((entry) => entry.id === setting.id)
@@ -372,7 +372,7 @@ export const AnnexureWarningsPanel: FC<AnnexureWarningsPanelProps> = ({
             <section role="group" aria-label={t(KEY.records_heading)} style={panelStyle}>
               <p style={lineStyle}>{t(KEY.records_note)}</p>
               <div style={tableScrollStyle}>
-                <table style={tableStyle}>
+                <table className="table" style={tableStyle}>
                   <thead>
                     <tr>
                       <th scope="col" style={headStyle} />

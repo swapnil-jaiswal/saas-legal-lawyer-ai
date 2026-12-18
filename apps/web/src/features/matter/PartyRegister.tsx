@@ -6,6 +6,7 @@ import type { CSSProperties } from 'react';
 import type { Party, PartyRole } from '@arzi/core/matter';
 import type { PartyRegisterProps } from '../../contract';
 import { useT } from '../../i18n/language';
+import { Icon } from '../../ui/Icon';
 
 // The role's value is what a matter stores and never changes with the language; labelKey is what the option shows.
 const ROLES: readonly { value: PartyRole; labelKey: string }[] = [
@@ -21,15 +22,14 @@ const listStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, max
 const cardStyle: CSSProperties = {
   boxSizing: 'border-box',
   maxWidth: '100%',
-  marginBottom: 12,
-  padding: 12,
-  border: '1px solid #d0d0d0',
-  borderRadius: 8,
+  marginBottom: 0,
+  padding: '12px 0',
+  borderTop: '1px solid var(--line)',
 };
 
 const fieldStyle: CSSProperties = { marginBottom: 8, minWidth: 0 };
 
-const labelStyle: CSSProperties = { display: 'block', fontSize: 13, marginBottom: 4, overflowWrap: 'anywhere' };
+const labelStyle: CSSProperties = { display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 4, overflowWrap: 'anywhere' };
 
 const controlStyle: CSSProperties = {
   boxSizing: 'border-box',
@@ -40,9 +40,9 @@ const controlStyle: CSSProperties = {
   fontSize: 16,
 };
 
-const maskStyle: CSSProperties = { display: 'block', fontSize: 13, color: '#555', overflowWrap: 'anywhere' };
+const maskStyle: CSSProperties = { justifySelf: 'start', fontSize: 13, marginBottom: 8, overflowWrap: 'anywhere' };
 
-const hintStyle: CSSProperties = { display: 'block', fontSize: 13, color: '#555', marginBottom: 6, overflowWrap: 'anywhere' };
+const hintStyle: CSSProperties = { display: 'block', fontSize: 13, marginBottom: 6, overflowWrap: 'anywhere' };
 
 // The particulars a party may carry. All three are optional and print in one place only: the affidavit's opening line
 // names the deponent. A party who is not the deponent prints none of them.
@@ -52,7 +52,7 @@ const PARTICULARS: readonly { field: 'age' | 'parentage' | 'address'; labelKey: 
   { field: 'address', labelKey: 'parties.register.address' },
 ];
 
-const buttonStyle: CSSProperties = { minHeight: 44, padding: '6px 10px', fontSize: 14 };
+const buttonStyle: CSSProperties = { minHeight: 44, padding: '6px 10px', fontSize: 14, display: 'inline-flex', alignItems: 'center', gap: 6 };
 
 const buttonRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8 };
 
@@ -94,8 +94,8 @@ const PartyRow = ({ party, position, canMoveUp, canMoveDown, onPatch, onMove, on
   const t = useT();
 
   return (
-    <li style={cardStyle}>
-      <span style={maskStyle}>{maskLabel(position)}</span>
+    <li className="form-grid" style={cardStyle}>
+      <span className="mask-token span-all" style={maskStyle}>{maskLabel(position)}</span>
 
       <div style={fieldStyle}>
         <label style={labelStyle} htmlFor={`${fieldId}-name`}>
@@ -154,7 +154,7 @@ const PartyRow = ({ party, position, canMoveUp, canMoveDown, onPatch, onMove, on
         />
       </div>
 
-      <span style={hintStyle} id={`${fieldId}-particulars-hint`}>
+      <span className="muted span-all" style={hintStyle} id={`${fieldId}-particulars-hint`}>
         {t('parties.register.particulars_hint')}
       </span>
       {PARTICULARS.map(({ field, labelKey }) => (
@@ -173,14 +173,17 @@ const PartyRow = ({ party, position, canMoveUp, canMoveDown, onPatch, onMove, on
         </div>
       ))}
 
-      <div style={buttonRowStyle}>
+      <div className="span-all" style={buttonRowStyle}>
         <button type="button" style={buttonStyle} disabled={!canMoveUp} onClick={() => onMove(-1)}>
+          <Icon name="arrow-up" size={16} />
           {t('parties.register.move_up')}
         </button>
         <button type="button" style={buttonStyle} disabled={!canMoveDown} onClick={() => onMove(1)}>
+          <Icon name="arrow-down" size={16} />
           {t('parties.register.move_down')}
         </button>
         <button type="button" style={buttonStyle} onClick={onRemove}>
+          <Icon name="trash-2" size={16} />
           {t('parties.register.remove')}
         </button>
       </div>
@@ -216,12 +219,12 @@ export const PartyRegister = ({ parties, onChange }: PartyRegisterProps) => {
     ]);
 
   return (
-    <div id="party-register" style={{ boxSizing: 'border-box', maxWidth: '100%' }}>
-      <p style={{ margin: '0 0 8px', fontSize: 13, color: '#555' }}>
+    <div id="party-register" className="card" style={{ boxSizing: 'border-box', maxWidth: '100%', padding: 16 }}>
+      <p className="muted" style={{ margin: '0 0 8px', fontSize: 13 }}>
         {t('parties.register.mask_note')}
       </p>
       {ordered.length === 0 ? (
-        <p style={{ margin: '0 0 8px', color: '#666' }}>{t('parties.register.empty')}</p>
+        <p className="muted" style={{ margin: '0 0 8px' }}>{t('parties.register.empty')}</p>
       ) : (
         <ul style={listStyle}>
           {ordered.map((party, index) => (
@@ -239,6 +242,7 @@ export const PartyRegister = ({ parties, onChange }: PartyRegisterProps) => {
         </ul>
       )}
       <button type="button" style={buttonStyle} onClick={add}>
+        <Icon name="plus" size={16} />
         {t('parties.register.add')}
       </button>
     </div>

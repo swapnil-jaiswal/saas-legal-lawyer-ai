@@ -236,7 +236,7 @@ const TABS: readonly { id: WorkspaceTab; labelKey: string }[] = [
 ];
 
 const barStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12, alignItems: 'center' };
-const noticeStyle: CSSProperties = { margin: '0 0 12px', color: '#a33', overflowWrap: 'anywhere' };
+const noticeStyle: CSSProperties = { margin: '0 0 12px', color: 'var(--danger)', overflowWrap: 'anywhere' };
 const statusStyle: CSSProperties = { margin: '0 0 12px', overflowWrap: 'anywhere' };
 const statusEmptyStyle: CSSProperties = { margin: 0, height: 0 };
 const sectionStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', minWidth: 0, overflowWrap: 'anywhere' };

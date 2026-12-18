@@ -21,7 +21,7 @@ const pageStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', mi
 
 const sectionStyle: CSSProperties = { ...pageStyle, marginBottom: 20 };
 
-const headingStyle: CSSProperties = { fontSize: 16, margin: '0 0 6px' };
+const headingStyle: CSSProperties = { fontSize: 18, margin: '0 0 8px' };
 
 const lineStyle: CSSProperties = { margin: '0 0 6px', overflowWrap: 'anywhere' };
 
@@ -96,8 +96,8 @@ export const ExportPanel: FC<ExportPanelProps & {
 
   return (
     <div style={pageStyle}>
-      <section style={sectionStyle} aria-labelledby={`${ids.document}-heading`}>
-        <h2 style={headingStyle} id={`${ids.document}-heading`}>
+      <section className="card" style={{ ...sectionStyle, padding: 16 }} aria-labelledby={`${ids.document}-heading`}>
+        <h2 className="section-title" style={headingStyle} id={`${ids.document}-heading`}>
           {t('export_panel.heading')}
         </h2>
 
@@ -133,8 +133,8 @@ export const ExportPanel: FC<ExportPanelProps & {
         />
       </section>
 
-      <section style={sectionStyle} aria-labelledby={`${ids.checks}-heading`}>
-        <h2 style={headingStyle} id={`${ids.checks}-heading`}>
+      <section className="card" style={{ ...sectionStyle, padding: 16 }} aria-labelledby={`${ids.checks}-heading`}>
+        <h2 className="section-title" style={headingStyle} id={`${ids.checks}-heading`}>
           {t('export_panel.checks_heading')}
         </h2>
         <ExportChecks gate={gate} gateText={gateText} selfChecked={selfChecked} />
@@ -144,8 +144,8 @@ export const ExportPanel: FC<ExportPanelProps & {
       </section>
 
       {unconfirmed.length > 0 ? (
-        <section style={sectionStyle} aria-labelledby={`${ids.unconfirmed}-heading`}>
-          <h2 style={headingStyle} id={`${ids.unconfirmed}-heading`}>
+        <section className="card" style={{ ...sectionStyle, padding: 16 }} aria-labelledby={`${ids.unconfirmed}-heading`}>
+          <h2 className="section-title" style={headingStyle} id={`${ids.unconfirmed}-heading`}>
             {t('export_panel.unconfirmed_heading')}
           </h2>
           <ExportLayoutNote
@@ -156,15 +156,15 @@ export const ExportPanel: FC<ExportPanelProps & {
         </section>
       ) : null}
 
-      <section style={sectionStyle} aria-labelledby={`${ids.file}-heading`}>
-        <h2 style={headingStyle} id={`${ids.file}-heading`}>
+      <section className="card" style={{ ...sectionStyle, padding: 16 }} aria-labelledby={`${ids.file}-heading`}>
+        <h2 className="section-title" style={headingStyle} id={`${ids.file}-heading`}>
           {t('export_panel.index_heading')}
         </h2>
         {indexNote === '' ? null : <p style={lineStyle}>{indexNote}</p>}
       </section>
 
-      <section style={sectionStyle} aria-labelledby={`${ids.last}-heading`}>
-        <h2 style={headingStyle} id={`${ids.last}-heading`}>
+      <section className="card" style={{ ...sectionStyle, padding: 16 }} aria-labelledby={`${ids.last}-heading`}>
+        <h2 className="section-title" style={headingStyle} id={`${ids.last}-heading`}>
           {t('export_panel.download_heading')}
         </h2>
         <p style={lineStyle}>{t('export_panel.backup_note')}</p>
@@ -175,7 +175,7 @@ export const ExportPanel: FC<ExportPanelProps & {
         </p>
         <p style={lineStyle}>
           {t('export_panel.file_name_label')}{' '}
-          <span style={{ ...pageStyle, overflowWrap: 'anywhere' }}>{fileNamePreview}</span>
+          <span className="figures" style={{ ...pageStyle, overflowWrap: 'anywhere' }}>{fileNamePreview}</span>
         </p>
         <div style={fieldStyle}>
           <DownloadAction canExport={gate.canExport} busy={busy} onExport={onExport} />

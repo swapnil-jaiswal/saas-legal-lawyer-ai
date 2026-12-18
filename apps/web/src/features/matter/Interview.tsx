@@ -3,6 +3,7 @@ import type { CSSProperties, ChangeEvent } from 'react';
 import type { InterviewAnswer, InterviewKey } from '@arzi/core/matter';
 import type { InterviewProps } from '../../contract';
 import { useT } from '../../i18n/language';
+import { Icon } from '../../ui/Icon';
 
 // The seven topics of the plan, in plan order. The name is the interview's own wording, held as a key so it is read in
 // the interface language; the topic is the contract's key, so an answer is stored against the right topic.
@@ -22,12 +23,9 @@ const cardStyle: CSSProperties = {
   boxSizing: 'border-box',
   maxWidth: '100%',
   margin: '0 0 12px',
-  padding: '10px 12px 12px',
-  border: '1px solid #d6d2cb',
-  borderRadius: 8,
-  background: '#fff',
+  padding: '10px 0 12px',
+  border: 'none',
 };
-
 // Longer names in Hindi wrap rather than push past a narrow screen.
 const legendStyle: CSSProperties = {
   padding: '0 4px',
@@ -68,7 +66,7 @@ const checkLabelStyle: CSSProperties = { ...labelStyle, display: 'flex', alignIt
 
 const buttonRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 4 };
 
-const progressStyle: CSSProperties = { margin: '0 0 8px', fontSize: 13, color: '#555' };
+const progressStyle: CSSProperties = { margin: '0 0 8px', fontSize: 13 };
 
 const now = (): string => new Date().toISOString();
 
@@ -132,8 +130,11 @@ export const Interview = ({ answers, mode, onModeChange, onAnswer, stay, onStayC
   const reliefId = `${fieldId}-relief`;
 
   return (
-    <div style={{ boxSizing: 'border-box', maxWidth: '100%' }}>
-      <h2>{t('interview.heading')}</h2>
+    <div className="card" style={{ boxSizing: 'border-box', maxWidth: '100%', padding: 16 }}>
+      <h2 className="section-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <Icon name="list" size={18} />
+        {t('interview.heading')}
+      </h2>
 
       <div style={buttonRowStyle}>
         {mode === 'interview' ? (
@@ -149,7 +150,7 @@ export const Interview = ({ answers, mode, onModeChange, onAnswer, stay, onStayC
 
       {mode === 'interview' ? (
         <div style={{ marginTop: 12 }}>
-          <p style={progressStyle}>
+          <p className="muted" style={progressStyle}>
             {t('interview.topic_of', { current: index + 1, total: TOPICS.length })}
           </p>
           {renderTopic(current)}

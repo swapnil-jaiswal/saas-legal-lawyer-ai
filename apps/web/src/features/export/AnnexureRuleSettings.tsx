@@ -58,13 +58,13 @@ const insideLimits = (spec: AnnexureRuleSpec, value: number): boolean =>
 // Narrow screens first: nothing has a fixed width, text wraps anywhere and a row never grows past the screen.
 const sectionStyle: CSSProperties = { boxSizing: 'border-box', maxWidth: '100%', minWidth: 0 }
 
-const headingStyle: CSSProperties = { fontSize: 16, margin: '0 0 8px', overflowWrap: 'anywhere' }
+const headingStyle: CSSProperties = { fontSize: 18, margin: '0 0 8px', overflowWrap: 'anywhere' }
 
 const listStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, maxWidth: '100%' }
 
 // One rule per line on a phone: every rule is its own block, so a long plain name wraps under itself.
 const itemStyle: CSSProperties = {
-  boxSizing: 'border-box', maxWidth: '100%', minWidth: 0, borderTop: '1px solid #ddd', padding: '10px 0',
+  boxSizing: 'border-box', maxWidth: '100%', minWidth: 0, borderTop: '1px solid var(--line)', padding: '10px 0',
 }
 
 const rowStyle: CSSProperties = {
@@ -87,11 +87,11 @@ const numberStyle: CSSProperties = {
 }
 
 const noteStyle: CSSProperties = {
-  boxSizing: 'border-box', maxWidth: '100%', margin: '12px 0 0', fontSize: 13, color: '#555',
+  boxSizing: 'border-box', maxWidth: '100%', margin: '12px 0 0', fontSize: 13,
   overflowWrap: 'anywhere',
 }
 
-const problemStyle: CSSProperties = { ...noteStyle, color: '#a00' }
+const problemStyle: CSSProperties = { ...noteStyle, color: 'var(--danger)' }
 
 const actionsStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 12, maxWidth: '100%' }
 
@@ -174,8 +174,8 @@ export const AnnexureRuleSettings: FC<AnnexureRuleSettingsProps> = ({ courtName,
   }
 
   return (
-    <section style={sectionStyle}>
-      <h2 style={headingStyle}>{heading}</h2>
+    <section className="card" style={{ ...sectionStyle, padding: 16 }}>
+      <h2 className="section-title" style={headingStyle}>{heading}</h2>
       {/* The list is named by the heading it sits under, so a reader moving by landmark hears which court it is for. */}
       <ul aria-label={heading} style={listStyle}>
         {ANNEXURE_RULE_SPECS.map((spec, index) => {
@@ -216,7 +216,7 @@ export const AnnexureRuleSettings: FC<AnnexureRuleSettingsProps> = ({ courtName,
           )
         })}
       </ul>
-      <p style={noteStyle}>{t('annexure_rules.settings.note')}</p>
+      <p className="muted" style={noteStyle}>{t('annexure_rules.settings.note')}</p>
       {outOfRange ? (
         <p id={problemId} role="alert" style={problemStyle}>{t('annexure_rules.settings.value_out_of_range')}</p>
       ) : null}

@@ -27,8 +27,9 @@
   .tracker-table tr {
     margin-bottom: 12px;
     padding: 10px;
-    border: 1px solid #d0d0d0;
-    border-radius: 8px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
   }
 
   .tracker-table td {
@@ -42,7 +43,7 @@
     margin-bottom: 2px;
     font-size: 12px;
     font-weight: 600;
-    color: #555;
+    color: var(--ink-soft);
   }
 
   .tracker-table-wrap .tracker-title-button {

@@ -87,7 +87,7 @@ const labelStyle: CSSProperties = { display: 'block', fontSize: 13, lineHeight: 
 const controlStyle: CSSProperties = {
   boxSizing: 'border-box', display: 'block', width: '100%', minWidth: 0, padding: '6px 8px', fontSize: 16,
 };
-const problemStyle: CSSProperties = { margin: '4px 0 0', fontSize: 13, color: '#a33' };
+const problemStyle: CSSProperties = { margin: '4px 0 0', fontSize: 13, color: 'var(--danger)' };
 const checkRowStyle: CSSProperties = { display: 'flex', alignItems: 'center', gap: 8, minHeight: 44 };
 const pairStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 12, minWidth: 0 };
 const pairFieldStyle: CSSProperties = { ...fieldStyle, flex: '1 1 120px' };

@@ -956,7 +956,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
   // The list is null while the account's store is read, and after a read that failed.
   const loading = drafts.drafts === null && drafts.notice === null;
   const loadingDrafts = (
-    <p style={{ margin: 0, color: '#666' }} role="status">
+    <p style={{ margin: 0, color: 'var(--ink-soft)' }} role="status">
       Loading drafts…
     </p>
   );

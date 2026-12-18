@@ -16,6 +16,7 @@ import { UI_CATALOGUE } from '@arzi/core/i18n'
 import type { DraftStore } from '../../contract'
 import type { T } from '../../contractNext'
 import { readMatter } from '../../app/matterBody'
+import { Icon } from '../../ui/Icon'
 
 /** A word of the screen in the interface language: a key the catalogue does not hold is shown as it is. */
 const word = (t: T, key: string, params?: Readonly<Record<string, string | number>>): string =>
@@ -31,11 +32,11 @@ const titleInLang = (t: T, title: string): string =>
 interface CopyView { id: string; title: string; matter: MatterBodyV1 }
 
 const boxStyle: CSSProperties = {
-  boxSizing: 'border-box', maxWidth: '100%', minWidth: 0, marginTop: 24, padding: 12,
-  border: '1px solid #d0d0d0', borderRadius: 8,
+  boxSizing: 'border-box', maxWidth: '100%', minWidth: 0, marginTop: 24, padding: 16,
 }
-const headingStyle: CSSProperties = { margin: '0 0 8px', fontSize: 17, wordBreak: 'break-word' }
-const hintStyle: CSSProperties = { margin: '0 0 12px', fontSize: 14, color: '#444', overflowWrap: 'anywhere' }
+const headingStyle: CSSProperties = { margin: '0 0 8px', fontSize: 18, wordBreak: 'break-word',
+  display: 'flex', alignItems: 'center', gap: 6 }
+const hintStyle: CSSProperties = { margin: '0 0 12px', fontSize: 14, overflowWrap: 'anywhere' }
 const fieldStyle: CSSProperties = { marginBottom: 12, minWidth: 0, maxWidth: '100%' }
 const labelStyle: CSSProperties = { display: 'block', fontSize: 14, marginBottom: 4 }
 const controlStyle: CSSProperties = {
@@ -44,25 +45,25 @@ const controlStyle: CSSProperties = {
 const legendRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 12, margin: '0 0 12px', padding: 0, border: 0 }
 const radioRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 12 }
 const paragraphListStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, maxWidth: '100%' }
-const paragraphStyle: CSSProperties = { margin: '0 0 12px', padding: '8px 0', borderTop: '1px solid #eee', minWidth: 0 }
+const paragraphStyle: CSSProperties = { margin: '0 0 12px', padding: '8px 0', borderTop: '1px solid var(--line)', minWidth: 0 }
 const textStyle: CSSProperties = { display: 'block', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', lineHeight: 1.5 }
 // A mark is more than a colour: a struck word and an underlined word each also carry a sign of their own.
 const removedStyle: CSSProperties = {
-  textDecoration: 'line-through', textDecorationThickness: '2px', backgroundColor: '#fbe3e4', color: '#7a1f1f',
-  padding: '0 1px',
+  textDecoration: 'line-through', textDecorationThickness: '2px', backgroundColor: 'var(--danger-bg)',
+  color: 'var(--danger)', padding: '0 1px',
 }
 const addedStyle: CSSProperties = {
-  textDecoration: 'underline', textDecorationThickness: '2px', backgroundColor: '#e3f2e6', color: '#1f5a2a',
-  padding: '0 1px',
+  textDecoration: 'underline', textDecorationThickness: '2px', backgroundColor: 'var(--ok-bg)',
+  color: 'var(--ok)', padding: '0 1px',
 }
 const signStyle: CSSProperties = { textDecoration: 'none', fontWeight: 700, marginRight: 1 }
-const noteStyle: CSSProperties = { margin: '4px 0 0', fontSize: 13, color: '#555' }
+const noteStyle: CSSProperties = { margin: '4px 0 0', fontSize: 13 }
 const buttonStyle: CSSProperties = { minHeight: 44, maxWidth: '100%', padding: '8px 12px', fontSize: 15, marginTop: 8 }
-const countStyle: CSSProperties = { margin: '0 0 8px', fontSize: 14, color: '#333' }
+const countStyle: CSSProperties = { margin: '0 0 8px', fontSize: 14, color: 'var(--ink)' }
 
 /** The runs of one paragraph, with each mark readable by its shape and its sign, not by its colour alone. */
 const Runs = ({ runs }: { runs: readonly DiffRun[] }) => (
-  <span style={textStyle}>
+  <span className="sheet-text" style={textStyle}>
     {runs.map((run, index) => {
       if (run.change === 'same') return <span key={index}>{run.text}</span>
       const inside = [
@@ -190,12 +191,15 @@ export const ComparePanel = ({
   return (
     // No landmark of its own: the panel sits inside the Sections tab, whose cards are the regions of that screen, and a
     // second region beside them would only add a stop to the reader's list of landmarks. The heading names it.
-    <section style={boxStyle}>
-      <h2 style={headingStyle}>{word(t, 'compare.heading')}</h2>
-      <p style={hintStyle}>{word(t, 'compare.intro')}</p>
+    <section className="card" style={boxStyle}>
+      <h2 className="section-title" style={headingStyle}>
+        <Icon name="scale" size={18} />
+        {word(t, 'compare.heading')}
+      </h2>
+      <p className="muted" style={hintStyle}>{word(t, 'compare.intro')}</p>
 
       {sections.length === 0 ? (
-        <p style={noteStyle}>{word(t, 'compare.no_sections')}</p>
+        <p className="muted" style={noteStyle}>{word(t, 'compare.no_sections')}</p>
       ) : (
         <>
           <div style={fieldStyle}>
@@ -244,15 +248,15 @@ export const ComparePanel = ({
             </div>
           </fieldset>
 
-          {taken ? <p role="status" style={noteStyle}>{word(t, 'compare.taken')}</p> : null}
-          {copyError ? <p style={noteStyle}>{word(t, 'compare.load_failed')}</p> : null}
+          {taken ? <p role="status" className="muted" style={noteStyle}>{word(t, 'compare.taken')}</p> : null}
+          {copyError ? <p className="callout callout--danger" style={noteStyle}>{word(t, 'compare.load_failed')}</p> : null}
           {!copyError && copies !== null && copies.length === 0
-            ? <p style={noteStyle}>{word(t, 'compare.no_copies')}</p>
+            ? <p className="muted" style={noteStyle}>{word(t, 'compare.no_copies')}</p>
             : null}
 
           {against === 'revision' ? (
             revisions.length < 2 ? (
-              <p style={noteStyle}>{word(t, 'compare.first_revision')}</p>
+              <p className="muted" style={noteStyle}>{word(t, 'compare.first_revision')}</p>
             ) : (
               <>
                 <div style={fieldStyle}>
@@ -297,9 +301,9 @@ export const ComparePanel = ({
                   ))}
                 </select>
               </div>
-              <p style={hintStyle}>{word(t, 'compare.copy_stays')}</p>
+              <p className="muted" style={hintStyle}>{word(t, 'compare.copy_stays')}</p>
               {diff === null ? (
-                <p style={noteStyle}>{word(t, 'compare.no_paragraphs')}</p>
+                <p className="muted" style={noteStyle}>{word(t, 'compare.no_paragraphs')}</p>
               ) : (
                 <>
                   <p style={countStyle}>{word(t, 'compare.counts', counts)}</p>
@@ -330,9 +334,9 @@ const Paragraphs = ({ t, paragraphs, onTake, copyParagraph }: ParagraphsProps) =
       return (
         <li key={`${paragraph.id}-${index}`} style={paragraphStyle}>
           <Runs runs={paragraph.words} />
-          {alreadyInDraft ? <p style={noteStyle}>{word(t, 'compare.no_change')}</p> : null}
+          {alreadyInDraft ? <p className="muted" style={noteStyle}>{word(t, 'compare.no_change')}</p> : null}
           {onTake === null || fromCopy === undefined ? null : alreadyInDraft ? (
-            <p style={noteStyle}>{word(t, 'compare.in_draft')}</p>
+            <p className="muted" style={noteStyle}>{word(t, 'compare.in_draft')}</p>
           ) : (
             <button type="button" style={buttonStyle} onClick={() => onTake(fromCopy)}>
               {word(t, 'compare.take')}

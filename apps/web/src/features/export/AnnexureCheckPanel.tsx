@@ -9,6 +9,7 @@ import type { AnnexureCheckPanelProps } from '../../contract45';
 import type { T } from '../../contractNext';
 import { UI_CATALOGUE, translate } from '@arzi/core/i18n';
 import { useT } from '../../i18n/language';
+import { Icon } from '../../ui/Icon';
 
 /**
  * What the report says about one annexure, in the interface language. The report carries the line in English with the
@@ -35,14 +36,12 @@ const headingStyle: CSSProperties = { fontSize: 15, margin: '0 0 8px' };
 const scrollStyle: CSSProperties = { overflowX: 'auto', maxWidth: '100%' };
 
 const tableStyle: CSSProperties = {
-  borderCollapse: 'collapse',
   tableLayout: 'fixed',
   width: '100%',
   fontSize: 14,
 };
 
 const cellStyle: CSSProperties = {
-  borderBottom: '1px solid #ddd',
   padding: '8px 6px',
   textAlign: 'left',
   verticalAlign: 'top',
@@ -63,21 +62,13 @@ const buttonStyle: CSSProperties = {
 const listStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0 };
 
 const listItemStyle: CSSProperties = {
-  borderTop: '1px solid #ddd',
-  padding: '10px 0',
+  padding: '10px 12px',
+  margin: '0 0 8px',
 };
 
 const questionStyle: CSSProperties = { margin: '0 0 4px', fontSize: 15 };
 
-const lookAtStyle: CSSProperties = { margin: '0 0 6px', fontSize: 13, color: '#444' };
-
-const severityStyle: CSSProperties = {
-  display: 'inline-block',
-  border: '1px solid currentColor',
-  borderRadius: 4,
-  padding: '2px 8px',
-  fontSize: 13,
-};
+const lookAtStyle: CSSProperties = { margin: '0 0 6px', fontSize: 13 };
 
 export const AnnexureCheckPanel: FC<AnnexureCheckPanelProps> = ({
   report,
@@ -91,9 +82,9 @@ export const AnnexureCheckPanel: FC<AnnexureCheckPanelProps> = ({
   const defectsHeadingId = `${prefix}-defects`;
 
   return (
-    <div style={{ boxSizing: 'border-box', maxWidth: '100%' }}>
+    <div className="card" style={{ boxSizing: 'border-box', maxWidth: '100%', padding: 16 }}>
       <section aria-labelledby={checkHeadingId}>
-        <h2 id={checkHeadingId} style={headingStyle}>
+        <h2 id={checkHeadingId} className="section-title" style={headingStyle}>
           {t('annexures.check.heading')}
         </h2>
 
@@ -101,7 +92,7 @@ export const AnnexureCheckPanel: FC<AnnexureCheckPanelProps> = ({
           <p style={{ margin: '0 0 8px', fontSize: 14 }}>{t('annexures.check.empty')}</p>
         ) : (
           <div style={scrollStyle}>
-            <table aria-labelledby={checkHeadingId} style={tableStyle}>
+            <table className="table" aria-labelledby={checkHeadingId} style={tableStyle}>
               <thead>
                 <tr>
                   <th scope="col" style={cellStyle}>
@@ -139,15 +130,22 @@ export const AnnexureCheckPanel: FC<AnnexureCheckPanelProps> = ({
 
       {defects.length > 0 ? (
         <section aria-labelledby={defectsHeadingId} style={{ marginTop: 20 }}>
-          <h3 id={defectsHeadingId} style={headingStyle}>
+          <h3 id={defectsHeadingId} className="section-title" style={headingStyle}>
             {t('annexures.check.defects')}
           </h3>
           <ul aria-labelledby={defectsHeadingId} style={listStyle}>
             {defects.map((check) => (
-              <li key={check.id} style={listItemStyle}>
+              <li
+                key={check.id}
+                className={check.severity === 'stop' ? 'callout callout--danger' : 'callout callout--warn'}
+                style={listItemStyle}
+              >
+                <Icon name={check.severity === 'stop' ? 'circle-x' : 'triangle-alert'} size={18} />
                 <p style={questionStyle}>{check.question}</p>
-                <p style={lookAtStyle}>{check.lookAt}</p>
-                <span style={severityStyle}>{severityText(t, check.severity)}</span>
+                <p className="muted" style={lookAtStyle}>{check.lookAt}</p>
+                <span className={check.severity === 'stop' ? 'badge badge--danger' : 'badge badge--warn'}>
+                  {severityText(t, check.severity)}
+                </span>
               </li>
             ))}
           </ul>

@@ -3,6 +3,7 @@ import type { DraftMeta } from '@arzi/core/types';
 import type { T } from '../../contractNext';
 import type { DueListProps } from '../../contract';
 import { useT } from '../../i18n/language';
+import { Icon } from '../../ui/Icon';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -11,21 +12,17 @@ const listStyle: CSSProperties = { listStyle: 'none', margin: 0, padding: 0, max
 const rowStyle: CSSProperties = {
   boxSizing: 'border-box',
   maxWidth: '100%',
-  marginBottom: 8,
-  padding: 10,
-  border: '1px solid #d0d0d0',
-  borderRadius: 8,
+  padding: 14,
 };
 
+// The title reads as a title and shows it is a control when pointed at, through the shared class.
 const titleButtonStyle: CSSProperties = {
   background: 'none',
   border: 'none',
   padding: 0,
   margin: 0,
-  font: 'inherit',
-  fontWeight: 600,
+  fontSize: '1.05rem',
   textAlign: 'left',
-  textDecoration: 'underline',
   cursor: 'pointer',
   wordBreak: 'break-word',
 };
@@ -62,26 +59,41 @@ export const DueList = ({ items, today, onOpen }: DueListProps) => {
   const rows = items.filter((item) => !item.deleted).sort(byDueDate);
 
   if (rows.length === 0) {
-    return <p style={{ margin: 0, color: '#666' }}>{t('frame.due.nothing')}</p>;
+    return (
+      <p className="empty-state" style={{ margin: 0 }}>
+        <Icon name="calendar-days" size={18} />
+        <span>{t('frame.due.nothing')}</span>
+      </p>
+    );
   }
 
   return (
-    <ul style={listStyle}>
+    <ul className="row-list" style={listStyle}>
       {rows.map((item) => {
         const label = item.dueDate ? dueLabel(item.dueDate, today, t) : null;
         return (
           <li key={item.id} style={rowStyle}>
             {/* The title is the advocate's own words: shown as they came. */}
-            <button type="button" style={titleButtonStyle} onClick={() => onOpen(item.id)}>
+            <button type="button" className="title-link" style={titleButtonStyle} onClick={() => onOpen(item.id)}>
               {item.title}
             </button>
             {label ? (
-              <div style={{ fontSize: 13, marginTop: 4, color: label.overdue ? '#a33' : '#555' }}>
-                <span>{label.text}</span>
-                <span style={{ color: '#777' }}> · {item.dueDate}</span>
+              <div style={{ fontSize: 13, marginTop: 4 }}>
+                <span
+                  className={label.overdue ? 'badge badge--danger' : 'muted'}
+                  style={label.overdue ? { fontSize: 13 } : undefined}
+                >
+                  {label.overdue ? <Icon name="triangle-alert" size={18} /> : null}
+                  {label.text}
+                </span>
+                <span className="muted figures" style={{ fontSize: 13 }}> · {item.dueDate}</span>
               </div>
             ) : null}
-            {item.urgent ? <div style={{ fontSize: 13, color: '#a33' }}>{t('frame.due.urgent')}</div> : null}
+            {item.urgent ? (
+              <div className="badge badge--danger" style={{ fontSize: 13, marginTop: 4 }}>
+                {t('frame.due.urgent')}
+              </div>
+            ) : null}
           </li>
         );
       })}

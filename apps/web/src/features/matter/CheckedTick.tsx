@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
 import type { CSSProperties } from 'react';
+import { Icon } from '../../ui/Icon';
 
 // The tick that a preview asks for while it warns that a part of a name or a phone number can still be read. Sending
 // waits for it. A tick counts only for the text it was given on: another text, or another warning, asks again.
@@ -9,7 +10,7 @@ const rowStyle: CSSProperties = {
   fontWeight: 600, overflowWrap: 'anywhere',
 };
 const boxStyle: CSSProperties = { width: 22, height: 22, margin: 0, flex: '0 0 auto' };
-const helpStyle: CSSProperties = { margin: '12px 0 0', color: '#6b4b00', overflowWrap: 'anywhere' };
+const helpStyle: CSSProperties = { margin: '12px 0 0', color: 'var(--warn)', overflowWrap: 'anywhere' };
 
 export interface CheckedState {
   /** The preview warns of something, so the tick is drawn. */
@@ -42,7 +43,10 @@ export const CheckedTick = ({ state, t, disabled = false }:
       <label style={rowStyle}>
         <input type="checkbox" style={boxStyle} checked={state.checked} disabled={disabled}
           aria-describedby={`${id}-help`} onChange={(event) => state.set(event.target.checked)} />
-        <span>{t('masking.checked')}</span>
+        <span style={state.checked ? { display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--ok)' } : undefined}>
+          {state.checked ? <Icon name="check" size={18} /> : null}
+          {t('masking.checked')}
+        </span>
       </label>
     </div>
   );

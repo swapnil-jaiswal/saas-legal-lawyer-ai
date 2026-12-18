@@ -2,6 +2,7 @@ import { useId } from 'react';
 import type { CSSProperties, ChangeEvent } from 'react';
 import type { PasteEntryProps } from '../../contract';
 import { useT } from '../../i18n/language';
+import { Icon } from '../../ui/Icon';
 
 const fieldStyle: CSSProperties = { marginBottom: 12, minWidth: 0 };
 
@@ -22,9 +23,9 @@ const controlStyle: CSSProperties = {
 
 const buttonRowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 4 };
 
-const hintStyle: CSSProperties = { margin: '0 0 8px', fontSize: 13, color: '#a33' };
+const hintStyle: CSSProperties = { margin: '0 0 8px', fontSize: 13, color: 'var(--danger)' };
 
-const noteStyle: CSSProperties = { margin: '8px 0 0', fontSize: 13, color: '#555' };
+const noteStyle: CSSProperties = { margin: '8px 0 0', fontSize: 13 };
 
 const namesStyle: CSSProperties = { margin: '0 0 12px', padding: 0, border: 'none' };
 
@@ -46,9 +47,12 @@ export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasPa
   const describedBy = [registerHasParty ? null : hintId, stalePreview ? staleId : null].filter(Boolean).join(' ');
 
   return (
-    <div style={{ boxSizing: 'border-box', maxWidth: '100%' }}>
-      <h2>{t('facts.paste_heading')}</h2>
-      <p style={{ margin: '0 0 12px', color: '#555' }}>{t('facts.paste_intro')}</p>
+    <div className="card" style={{ boxSizing: 'border-box', maxWidth: '100%', padding: 16 }}>
+      <h2 className="section-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <Icon name="copy" size={18} />
+        {t('facts.paste_heading')}
+      </h2>
+      <p className="muted" style={{ margin: '0 0 12px' }}>{t('facts.paste_intro')}</p>
 
       {!registerHasParty ? (
         <p id={hintId} role="status" style={hintStyle}>
@@ -104,7 +108,7 @@ export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasPa
           type="button"
           onClick={onRefreshPreview}
           disabled={busy}
-          style={changedSinceSnapshot ? { borderColor: '#2a5a8f', fontWeight: 600 } : undefined}
+          style={changedSinceSnapshot ? { borderColor: 'var(--accent)', fontWeight: 600 } : undefined}
         >
           {t('facts.refresh_preview')}
         </button>
@@ -120,7 +124,7 @@ export const PasteEntry = ({ orderText, bareFacts, suggestedNames, registerHasPa
       </div>
 
       {changedSinceSnapshot && !stalePreview ? (
-        <p style={noteStyle}>{t('facts.changed_since_preview')}</p>
+        <p className="muted" style={noteStyle}>{t('facts.changed_since_preview')}</p>
       ) : null}
     </div>
   );

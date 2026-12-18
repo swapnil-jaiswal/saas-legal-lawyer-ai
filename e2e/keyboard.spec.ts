@@ -483,13 +483,13 @@ test('headings start at level 1 and never skip a level', async ({ page }) => {
     }
     expect(headings.every((h) => h.text !== ''), `${view}: every heading has text`).toBe(true);
 
-    // Exactly one level-one heading names the screen, and it is drawn at the size the heading always had (1.2rem,
-    // the h2 size), so the level changed with no change a reader can see.
+    // Exactly one level-one heading names the screen, and it is drawn at one size on every screen (1.5rem, above the
+    // 1.2rem of an h2).
     const named = await levelOne(page);
     expect(named.texts.filter((text) => text === name), `${view}: exactly one level-one heading names it`)
       .toEqual([name]);
     if (only) expect(named.texts, `${view}: no other level-one heading is on the screen`).toEqual([name]);
-    expect(named.sizeInRem, `${view}: the name keeps the 1.2rem size the h2 had`).toBeCloseTo(1.2, 2);
+    expect(named.sizeInRem, `${view}: the name has the 1.5rem size of a screen's name`).toBeCloseTo(1.5, 2);
   };
 
   // The three views, with no draft open: each names itself in one level-one heading.
