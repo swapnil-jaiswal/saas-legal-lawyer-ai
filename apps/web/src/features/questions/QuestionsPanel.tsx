@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import type { CSSProperties } from 'react';
-import type { Question } from '@arzi/core/matter';
+import type { Contradiction, Question } from '@arzi/core/matter';
 import type { QuestionsPanelProps } from '../../contract';
 import { contradictionIn } from '../../i18n/contradictions';
 import { useT } from '../../i18n/language';
@@ -156,7 +156,10 @@ const AnsweredItem = ({ question }: { question: Question }) => {
   );
 };
 
-export const QuestionsPanel = ({ questions, contradictions, limit, onAnswer, onDismiss }: QuestionsPanelProps) => {
+export const QuestionsPanel = ({ questions, contradictions, limit, onAnswer, onDismiss, placeOf }: QuestionsPanelProps & {
+  /** The section and paragraph a contradiction stands in, in words; absent shows the finding alone. */
+  placeOf?(contradiction: Contradiction): string;
+}) => {
   const t = useT();
   const [showAnswered, setShowAnswered] = useState(false);
 
@@ -229,7 +232,12 @@ export const QuestionsPanel = ({ questions, contradictions, limit, onAnswer, onD
               style={{ ...cardStyle, display: 'flex', alignItems: 'flex-start', gap: 6 }}
             >
               <Icon name="triangle-alert" size={18} />
-              <p style={{ ...textStyle, marginBottom: 0 }}>{contradictionIn(t, contradiction)}</p>
+              <div style={{ minWidth: 0 }}>
+                {placeOf === undefined ? null : (
+                  <p style={{ ...textStyle, marginBottom: 2, fontWeight: 600 }}>{placeOf(contradiction)}</p>
+                )}
+                <p style={{ ...textStyle, marginBottom: 0 }}>{contradictionIn(t, contradiction)}</p>
+              </div>
             </li>
           ))}
         </ul>

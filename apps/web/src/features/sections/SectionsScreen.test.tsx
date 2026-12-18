@@ -34,6 +34,20 @@ function setup(over: Partial<ScreenProps> = {}) {
 const region = (name: string) => screen.getByRole('region', { name });
 
 describe('SectionsScreen', () => {
+  it('answers the contradiction check beside its button, with the way to the findings', async () => {
+    const onOpenQuestions = vi.fn();
+    const more = { contradictionsFound: 2, onOpenQuestions } as Partial<ScreenProps>;
+    setup(more);
+    expect(screen.getByText('2 contradictions found')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'See them in Questions' }));
+    expect(onOpenQuestions).toHaveBeenCalledTimes(1);
+  });
+
+  it('says nothing about contradictions before the check is pressed', () => {
+    setup();
+    expect(screen.queryByText(/contradictions? found/i)).not.toBeInTheDocument();
+  });
+
   it('lists the current document\'s sections in catalogue order', () => {
     setup();
     const titles = screen.getAllByRole('heading').map((h) => h.textContent);

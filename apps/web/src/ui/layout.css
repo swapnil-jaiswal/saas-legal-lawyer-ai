@@ -345,6 +345,7 @@
     /* In a short window the rail scrolls on its own, so its last view can always be reached. */
     max-height: 100dvh;
     overflow-y: auto;
+    flex-wrap: nowrap;
     box-sizing: border-box;
     grid-column: 1;
     grid-row: 2 / span 2;

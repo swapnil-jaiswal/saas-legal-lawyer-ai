@@ -110,6 +110,12 @@ export const citationsWords: UiCatalogue = {
   // The gate on the download.
   'citations.gate': { en: 'Download check', hi: 'डाउनलोड की जाँच' },
   'citations.gate_allowed': { en: 'Download allowed', hi: 'डाउनलोड की अनुमति है' },
+  // Nothing is cited, so nothing was passed either: the panel must not read like a clearance.
+  'citations.gate_nothing': { en: 'No citations to check', hi: 'जाँचने के लिए कोई हवाला नहीं' },
+  'citations.gate_export_note': {
+    en: 'This covers the citations only. The Export tab shows the other checks.',
+    hi: 'यह केवल हवालों के बारे में है। बाकी जाँचें निर्यात टैब में दिखती हैं।',
+  },
   'citations.gate_blocked': { en: 'Download blocked', hi: 'डाउनलोड रुका हुआ है' },
   'citations.attention.none': { en: 'No citation needs attention', hi: 'किसी हवाले पर ध्यान देने की ज़रूरत नहीं' },
   'citations.attention.one': { en: '1 citation needs attention', hi: '1 हवाले पर ध्यान देना है' },

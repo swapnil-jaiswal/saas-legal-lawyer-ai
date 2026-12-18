@@ -54,7 +54,7 @@ Two things are deliberately not done, and the screen says so.
 
 ## The download gate
 
-Under the checks is a panel headed "Download check". It reads "Download allowed" or "Download blocked".
+Under the checks is a panel headed "Download check". It reads "Download allowed" or "Download blocked", or "No citations to check" when the draft cites nothing.
 
 Every citation in the drafted sections must be on the authorities list and confirmed against a marked passage. While one is not, the panel says "Download stays blocked until each citation is confirmed against a passage from the identified judgment.".
 

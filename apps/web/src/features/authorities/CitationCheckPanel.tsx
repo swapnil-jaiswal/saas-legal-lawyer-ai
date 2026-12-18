@@ -280,6 +280,9 @@ export const CitationCheckPanel = ({
     return citation !== '' ? citation : row.proposition;
   };
 
+  // Nothing is cited and nothing stands outside the list: the panel says so instead of showing a pass.
+  const nothingToCheck = checks.length === 0 && gate.allowed && gate.unlisted === 0;
+
   return (
     <div className="card" style={{ maxWidth: '100%', padding: 16 }}>
       <h2 className="section-title" style={{ fontSize: '1.1em', display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -526,19 +529,21 @@ export const CitationCheckPanel = ({
       )}
 
       <section role="region" aria-label={t('citations.gate')}
-        className={gate.allowed ? 'callout callout--ok' : 'callout callout--danger'} style={gateStyle}>
+        className={nothingToCheck ? 'callout callout--info' : gate.allowed ? 'callout callout--ok' : 'callout callout--danger'}
+        style={gateStyle}>
         <h3 className="section-title" style={gateHeadingStyle}>
-          <Icon name={gate.allowed ? 'download' : 'lock'} size={18} />
+          <Icon name={nothingToCheck ? 'info' : gate.allowed ? 'circle-check' : 'lock'} size={18} />
           {t('citations.gate')}
         </h3>
-        <p style={textStyle}>{t(gate.allowed ? 'citations.gate_allowed' : 'citations.gate_blocked')}</p>
+        <p style={textStyle}>{t(nothingToCheck ? 'citations.gate_nothing' : gate.allowed ? 'citations.gate_allowed' : 'citations.gate_blocked')}</p>
         <p style={textStyle}>{t(attentionKey(gate.blocking.length), { count: gate.blocking.length })}</p>
         <p style={textStyle}>{t(unlistedKey(gate.unlisted), { count: gate.unlisted })}</p>
-        {gate.allowed ? (
+        {nothingToCheck ? null : gate.allowed ? (
           <p style={textStyle}>{t('citations.gate_allowed_note')}</p>
         ) : (
           <p style={textStyle}>{t('citations.gate_blocked_note')}</p>
         )}
+        {gate.allowed ? <p style={textStyle}>{t('citations.gate_export_note')}</p> : null}
       </section>
     </div>
   );

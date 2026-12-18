@@ -62,6 +62,9 @@ export interface SectionsScreenEditProps {
 export interface SectionsScreenFactProps {
   hasConfirmedFact?: boolean;
   onOpenEntry?(): void;
+  /** How many contradictions stand in the draft now, once the advocate has pressed the check; null before that. */
+  contradictionsFound?: number | null;
+  onOpenQuestions?(): void;
 }
 
 // The sections of one document. State and persistence belong to the workspace: this screen only
@@ -89,6 +92,8 @@ export const SectionsScreen = ({
   onUndoParagraphEdit,
   hasConfirmedFact,
   onOpenEntry,
+  contradictionsFound = null,
+  onOpenQuestions,
   documents = V1_DOCUMENTS,
 }: SectionsScreenProps & SectionsScreenInstructionProps & SectionsScreenEditProps & SectionsScreenFactProps
   & { documents?: readonly (DocumentChoice | NamedDocumentChoice)[] }) => {
@@ -146,6 +151,16 @@ export const SectionsScreen = ({
           <Icon name="scale" size={18} />
           {t('sections.check_contradictions')}
         </button>
+        {/* The answer stands beside the button that asked for it, with the way to the findings. */}
+        <p role="status" style={{ margin: 0, alignSelf: 'center', minWidth: 0, overflowWrap: 'anywhere' }}>
+          {contradictionsFound === null ? null
+            : contradictionsFound === 0 ? t('interview.no_contradictions')
+              : contradictionsFound === 1 ? t('sections.contradictions_one')
+                : t('sections.contradictions_many', { count: contradictionsFound })}
+        </p>
+        {contradictionsFound !== null && contradictionsFound > 0 && onOpenQuestions !== undefined ? (
+          <button type="button" onClick={onOpenQuestions}>{t('sections.contradictions_open')}</button>
+        ) : null}
       </div>
 
       {error !== null ? (
