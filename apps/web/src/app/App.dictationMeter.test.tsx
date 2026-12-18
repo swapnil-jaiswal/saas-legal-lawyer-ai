@@ -9,6 +9,7 @@ import { App, DICTATION_VISIBILITY_REFRESH_MS, msUntilNextUtcDay, readDictationS
 import { createApprovalStore } from './approval';
 import {
   dictationWordsStorageKey,
+  loadStoredWords,
   personalWordsAccount,
   saveStoredWords,
   trackPersonalWordsAccount,
@@ -186,6 +187,50 @@ describe('personal dictation words and the signed-in account', () => {
     saveStoredWords('District Court');
     expect(window.localStorage.getItem(dictationWordsStorageKey('sub-0001'))).toBe('District Court');
 
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    await flush();
+    expect(window.localStorage.getItem(dictationWordsStorageKey('sub-0001'))).toBeNull();
+    expect(personalWordsAccount()).toBeNull();
+  });
+
+  it('keeps the words when the session ends by expiry, and clears them only on sign-out', async () => {
+    const fake = fakeAuth(sessionA);
+    const relay: RelayClient = fakeRelay({ ok: true, data: { ...meOk, dictation: { enabled: true, secondsLeftToday: 300 } } });
+    render(
+      <App
+        auth={fake.auth}
+        relay={relay}
+        openStore={async () => fakeStore().store}
+        deviceIdFor={() => DEVICE}
+        startSync={fakeStartSync().startSync}
+        clientId="test-client-id"
+        today={() => '2026-12-12'}
+        now={() => NOW}
+        newId={() => 'new-1'}
+        approval={approvals()}
+      />,
+    );
+    expect(await screen.findByText('5 minutes left today')).toBeInTheDocument();
+    saveStoredWords('District Court');
+    expect(window.localStorage.getItem(dictationWordsStorageKey('sub-0001'))).toBe('District Court');
+
+    // session.sub becomes null without a sign-out (token expiry): nothing is read, but the words stay stored.
+    act(() => {
+      fake.emit(null);
+    });
+    await flush();
+    expect(personalWordsAccount()).toBeNull();
+    expect(window.localStorage.getItem(dictationWordsStorageKey('sub-0001'))).toBe('District Court');
+
+    // The same account signing in again still has its words.
+    act(() => {
+      fake.emit(sessionA);
+    });
+    expect(await screen.findByText('5 minutes left today')).toBeInTheDocument();
+    expect(personalWordsAccount()).toBe('sub-0001');
+    expect(loadStoredWords()).toBe('District Court');
+
+    // A real sign-out clears them.
     fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
     await flush();
     expect(window.localStorage.getItem(dictationWordsStorageKey('sub-0001'))).toBeNull();

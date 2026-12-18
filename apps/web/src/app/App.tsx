@@ -604,8 +604,8 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
     setSignInAgainFailed(false);
   }, [sessionSub]);
 
-  // Personal dictation words belong to the signed-in account: the first account picks up any old device-wide
-  // words, a switch forgets the previous account's words, and sign-out clears them.
+  // Personal dictation words belong to the signed-in account: a real switch clears any other account's words,
+  // sign-out clears them below, and a session that merely expires keeps them for the same account's return.
   useEffect(() => {
     trackPersonalWordsAccount(sessionSub);
   }, [sessionSub]);
@@ -738,6 +738,7 @@ function AppScreen({ uiLang, setUiLang, ...p }: AppProps & { uiLang: UiLang; set
 
   const signOut = useCallback((): void => {
     // Personal words are cleared on sign-out, before the session ends, so they never outlive the advocate here.
+    // Only this sign-out and a real account switch clear them; a session that expires alone keeps them stored.
     clearStoredWords();
     auth.signOut();
   }, [auth]);
