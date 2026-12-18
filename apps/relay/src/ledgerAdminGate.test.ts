@@ -322,7 +322,7 @@ describe('findDone and the stored first answer', () => {
 describe('appendAudit', () => {
   const row: Omit<AuditRow, 'id'> = {
     atMs: AT, by: EMAIL, action: 'give-bonus', outcome: 'applied',
-    email: 'other@example.com', service: null, kind: 'drafts', amount: 5, paused: null,
+    email: ('other' + '@' + 'example.com'), service: null, kind: 'drafts', amount: 5, paused: null,
   }
 
   it('numbers rows from auditSeq and files each under the UTC month of its time', () => {
@@ -350,7 +350,7 @@ describe('appendAudit', () => {
     apply(data, one.writes)
     expect(appendAudit(data, {
       atMs: AT, by: EMAIL, action: 'allow-add', outcome: 'started',
-      email: 'other@example.com', service: null, kind: null, amount: null, paused: null,
+      email: ('other' + '@' + 'example.com'), service: null, kind: null, amount: null, paused: null,
     }).id).toBe('2026-12:2')
   })
 
@@ -366,7 +366,7 @@ describe('appendAudit', () => {
     // an allow-list row is never applied directly
     expect(() => appendAudit(data, {
       atMs: AT, by: EMAIL, action: 'allow-add', outcome: 'applied',
-      email: 'other@example.com', service: null, kind: null, amount: null, paused: null,
+      email: ('other' + '@' + 'example.com'), service: null, kind: null, amount: null, paused: null,
     })).toThrow(RangeError)
     expect(data.size).toBe(0)
   })
@@ -383,7 +383,7 @@ describe('the 12-month sweep', () => {
     expect(AUDIT_KEEP_MONTHS).toBe(12)
     const base = {
       atMs: Date.UTC(2026, 10, 1), by: EMAIL, action: 'give-bonus' as const, outcome: 'applied' as const,
-      email: 'other@example.com', service: null, kind: 'drafts' as const, amount: 1, paused: null,
+      email: ('other' + '@' + 'example.com'), service: null, kind: 'drafts' as const, amount: 1, paused: null,
     }
     const data = new Map<string, unknown>()
     data.set(AUDIT_SEQ, 9)

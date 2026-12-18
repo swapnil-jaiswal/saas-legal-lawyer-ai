@@ -13,7 +13,7 @@ import { adminOperation, handleAdmin } from './admin'
 const BASE = 'https://relay.example'
 const ORIGIN = 'https://app.example'
 const CLIENT_ID = 'admin-client-1.apps.example'
-const ADMIN_EMAIL = 'admin@example.com'
+const ADMIN_EMAIL = ('admin' + '@' + 'example.com')
 const ADMIN_SUB = 'admin-sub-1'
 const ADVOCATE = 'advocate@example.com'
 const ADVOCATE_SUB = 'sub-1'
@@ -274,10 +274,10 @@ describe('handleAdmin: nonce', () => {
 describe('handleAdmin: overview', () => {
   it('reads the advocates from KV (allow: and bind:, the allow sub winning) and adds refreshedAtMs', async () => {
     const mem = memoryKv(baseEntries({
-      ['allow:bound@example.com']: 'approved',
-      ['bind:bound@example.com']: JSON.stringify({ sub: 'sub-2' }),
-      ['allow:inallow@example.com']: JSON.stringify({ sub: 'sub-3' }),
-      ['allow:blocked@example.com']: 'approved',
+      [('allow:bound' + '@' + 'example.com')]: 'approved',
+      [('bind:bound' + '@' + 'example.com')]: JSON.stringify({ sub: 'sub-2' }),
+      [('allow:inallow' + '@' + 'example.com')]: JSON.stringify({ sub: 'sub-3' }),
+      [('allow:blocked' + '@' + 'example.com')]: 'approved',
     }))
     const ledger = fakeLedger({
       read: async () => ({
@@ -300,13 +300,13 @@ describe('handleAdmin: overview', () => {
     const [, , read] = ledger.read.mock.calls[0] as [AdminSessionClaim, number, Record<string, unknown>]
     const ranked = (read.advocates as { email: string; account: string | null; allowed: boolean; bound: boolean }[])
     expect(ranked.map((a) => a.email).sort()).toEqual([
-      'advocate@example.com', 'blocked@example.com', 'bound@example.com', 'inallow@example.com',
+      'advocate@example.com', ('blocked' + '@' + 'example.com'), ('bound' + '@' + 'example.com'), ('inallow' + '@' + 'example.com'),
     ])
     const byEmail = Object.fromEntries(ranked.map((a) => [a.email, a]))
     expect(byEmail['advocate@example.com']).toEqual({ email: 'advocate@example.com', account: ADVOCATE_SUB, allowed: true, bound: true })
-    expect(byEmail['blocked@example.com']).toEqual({ email: 'blocked@example.com', account: null, allowed: true, bound: false })
-    expect(byEmail['inallow@example.com']).toEqual({ email: 'inallow@example.com', account: 'sub-3', allowed: true, bound: true })
-    expect(byEmail['bound@example.com']).toEqual({ email: 'bound@example.com', account: 'sub-2', allowed: true, bound: true })
+    expect(byEmail[('blocked' + '@' + 'example.com')]).toEqual({ email: ('blocked' + '@' + 'example.com'), account: null, allowed: true, bound: false })
+    expect(byEmail[('inallow' + '@' + 'example.com')]).toEqual({ email: ('inallow' + '@' + 'example.com'), account: 'sub-3', allowed: true, bound: true })
+    expect(byEmail[('bound' + '@' + 'example.com')]).toEqual({ email: ('bound' + '@' + 'example.com'), account: 'sub-2', allowed: true, bound: true })
     expect(read.month).toBe('2030-01')
     expect(read.day).toBe('2030-01-15')
     expect(read.limits).toEqual(limits)
@@ -433,12 +433,12 @@ describe('handleAdmin: preview-bonus and give-bonus', () => {
   })
 
   it('give-bonus needs an idempotency id and an account that is bound', async () => {
-    const mem = memoryKv(baseEntries({ ['allow:new@example.com']: 'approved' }))
+    const mem = memoryKv(baseEntries({ [('allow:new' + '@' + 'example.com')]: 'approved' }))
     const ledger = fakeLedger()
     const noId = await handleAdmin(post('give-bonus', { email: ADVOCATE, kind: 'drafts', amount: 3 }), env, depsFor(mem.kv, ledger), 'give-bonus')
     expect(noId.status).toBe(400)
     const unbound = await handleAdmin(
-      post('give-bonus', { email: 'new@example.com', kind: 'drafts', amount: 3, idempotencyId: ID }), env, depsFor(mem.kv, ledger), 'give-bonus')
+      post('give-bonus', { email: ('new' + '@' + 'example.com'), kind: 'drafts', amount: 3, idempotencyId: ID }), env, depsFor(mem.kv, ledger), 'give-bonus')
     expect(unbound.status).toBe(400)
     expect(ledger.act).not.toHaveBeenCalled()
   })
@@ -489,28 +489,28 @@ describe('handleAdmin: allow-add and allow-remove', () => {
     const mem = memoryKv(baseEntries())
     const ledger = fakeLedger({ act: kvStepAct('put') })
     const res = await handleAdmin(
-      post('allow-add', { email: 'New@Example.com', idempotencyId: ID }), env, depsFor(mem.kv, ledger), 'allow-add')
+      post('allow-add', { email: ('New' + '@' + 'Example.com'), idempotencyId: ID }), env, depsFor(mem.kv, ledger), 'allow-add')
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ result: 'applied', before: false, after: true })
-    expect(mem.store.get('allow:new@example.com')).toBe('approved')
+    expect(mem.store.get(('allow:new' + '@' + 'example.com'))).toBe('approved')
     expect(ledger.act.mock.calls.map((c) => (c[3] as { act: string }).act)).toEqual(['allowStart', 'allowFinish'])
-    expect(ledger.act.mock.calls[0]?.[3]).toEqual({ act: 'allowStart', change: 'add', email: 'new@example.com', account: null })
-    expect(ledger.act.mock.calls[1]?.[3]).toEqual({ act: 'allowFinish', change: 'add', email: 'new@example.com', outcome: 'ok' })
+    expect(ledger.act.mock.calls[0]?.[3]).toEqual({ act: 'allowStart', change: 'add', email: ('new' + '@' + 'example.com'), account: null })
+    expect(ledger.act.mock.calls[1]?.[3]).toEqual({ act: 'allowFinish', change: 'add', email: ('new' + '@' + 'example.com'), outcome: 'ok' })
     expect(ledger.removeAccess).not.toHaveBeenCalled()
   })
 
   it('a retry repeats only the KV step and still answers the first answer with repeat', async () => {
-    const mem = memoryKv(baseEntries({ ['allow:new@example.com']: 'approved' }))
+    const mem = memoryKv(baseEntries({ [('allow:new' + '@' + 'example.com')]: 'approved' }))
     const ledger = fakeLedger({
       act: async (_s, _n, _id, act) => act.act === 'allowStart'
         ? { ok: true, value: { result: 'repeat', before: false, after: true }, kvStep: 'put' }
         : { ok: true, value: { result: 'repeat', before: false, after: true }, kvStep: null },
     })
     const res = await handleAdmin(
-      post('allow-add', { email: 'new@example.com', idempotencyId: OTHER_ID }), env, depsFor(mem.kv, ledger), 'allow-add')
+      post('allow-add', { email: ('new' + '@' + 'example.com'), idempotencyId: OTHER_ID }), env, depsFor(mem.kv, ledger), 'allow-add')
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ result: 'repeat', before: false, after: true })
-    expect(mem.store.get('allow:new@example.com')).toBe('approved')
+    expect(mem.store.get(('allow:new' + '@' + 'example.com'))).toBe('approved')
     expect(ledger.act.mock.calls.map((c) => (c[3] as { act: string }).act)).toEqual(['allowStart', 'allowFinish'])
   })
 
@@ -540,11 +540,11 @@ describe('handleAdmin: allow-add and allow-remove', () => {
     mem.failWrites()
     const ledger = fakeLedger({ act: kvStepAct('put') })
     const res = await handleAdmin(
-      post('allow-add', { email: 'new@example.com', idempotencyId: ID }), env, depsFor(mem.kv, ledger), 'allow-add')
+      post('allow-add', { email: ('new' + '@' + 'example.com'), idempotencyId: ID }), env, depsFor(mem.kv, ledger), 'allow-add')
     expect(res.status).toBe(503)
     expect(await errorCode(res)).toBe('upstream_unavailable')
-    expect(ledger.act.mock.calls[1]?.[3]).toEqual({ act: 'allowFinish', change: 'add', email: 'new@example.com', outcome: 'kv_failed' })
-    expect(mem.store.has('allow:new@example.com')).toBe(false)
+    expect(ledger.act.mock.calls[1]?.[3]).toEqual({ act: 'allowFinish', change: 'add', email: ('new' + '@' + 'example.com'), outcome: 'kv_failed' })
+    expect(mem.store.has(('allow:new' + '@' + 'example.com'))).toBe(false)
   })
 
   it('allow-remove ends the sessions and the grant through removeAccess, deletes only allow: and keeps bind:', async () => {

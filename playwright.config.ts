@@ -33,6 +33,7 @@ export default defineConfig({
       ...inheritedEnv,
       VITE_RELAY_URL: 'http://127.0.0.1:8787',
       VITE_GOOGLE_CLIENT_ID: 'test-client.apps.example',
+      VITE_ADMIN_GOOGLE_CLIENT_ID: 'test-admin-client.apps.example',
     },
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,

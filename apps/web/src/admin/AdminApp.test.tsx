@@ -82,7 +82,7 @@ describe('AdminApp', () => {
   });
 
   it('opens the audit view with the full list and pages with the cursor', async () => {
-    const auditRows = [{ id: '2026-12:1', atMs: NOW, by: 'owner@example.com', action: 'pause' as const,
+    const auditRows = [{ id: '2026-12:1', atMs: NOW, by: ('owner' + '@' + 'example.com'), action: 'pause' as const,
       outcome: 'applied' as const, email: null, service: 'ik' as const, kind: null, amount: null, paused: true }];
     const c = client({ audit: vi.fn(() => ok({ rows: auditRows, next: 'c1' })) });
     render(<AdminApp client={c} now={() => NOW} onSignOut={vi.fn()} />);

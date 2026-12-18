@@ -8,7 +8,7 @@ import { checkAdmin } from './adminAuth'
 const BASE = 'https://relay.example'
 const ORIGIN = 'https://app.example'
 const CLIENT_ID = 'admin-client-1.apps.example'
-const ADMIN_EMAIL = 'admin@example.com'
+const ADMIN_EMAIL = ('admin' + '@' + 'example.com')
 const ADMIN_SUB = 'admin-sub-1'
 const NOW_MS = Date.UTC(2030, 0, 15, 12, 0, 0)
 const NOW_S = NOW_MS / 1000

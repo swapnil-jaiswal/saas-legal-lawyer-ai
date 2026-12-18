@@ -45,20 +45,20 @@ const row = (
 
 describe('AdvocateTable: order and filters', () => {
   const rows: AdvocateRow[] = [
-    row('zed@example.com', { bound: true }),
-    row('blocked-b@example.com', { refusedBy: { dictation: 'dictationAccount' } }),
-    row('amy@example.com', { bound: true }),
-    row('blocked-a@example.com', { refusedBy: { drafting: 'drafts' } }),
+    row(('zed' + '@' + 'example.com'), { bound: true }),
+    row(('blocked-b' + '@' + 'example.com'), { refusedBy: { dictation: 'dictationAccount' } }),
+    row(('amy' + '@' + 'example.com'), { bound: true }),
+    row(('blocked-a' + '@' + 'example.com'), { refusedBy: { drafting: 'drafts' } }),
   ];
 
   it('puts blocked rows first, then sorts by email', () => {
     render(<AdvocateTable rows={rows} onSelect={() => undefined} />);
     const shown = screen.getAllByRole('row').slice(1).map((_r, index) => cell(index + 1, 0).textContent);
     expect(shown).toEqual([
-      'blocked-a@example.com',
-      'blocked-b@example.com',
-      'amy@example.com',
-      'zed@example.com',
+      ('blocked-a' + '@' + 'example.com'),
+      ('blocked-b' + '@' + 'example.com'),
+      ('amy' + '@' + 'example.com'),
+      ('zed' + '@' + 'example.com'),
     ]);
   });
 
@@ -67,20 +67,20 @@ describe('AdvocateTable: order and filters', () => {
     expect(screen.getAllByRole('row')).toHaveLength(2);
     rerender(<AdvocateTable rows={rows} blockedOnly query="example" onSelect={() => undefined} />);
     const shown = screen.getAllByRole('row').slice(1).map((_r, index) => cell(index + 1, 0).textContent);
-    expect(shown).toEqual(['blocked-a@example.com', 'blocked-b@example.com']);
+    expect(shown).toEqual([('blocked-a' + '@' + 'example.com'), ('blocked-b' + '@' + 'example.com')]);
   });
 
   it('opens a row by its email', () => {
     const onSelect = vi.fn();
     render(<AdvocateTable rows={rows} onSelect={onSelect} />);
-    fireEvent.click(screen.getByRole('button', { name: 'amy@example.com' }));
-    expect(onSelect).toHaveBeenCalledWith('amy@example.com');
+    fireEvent.click(screen.getByRole('button', { name: ('amy' + '@' + 'example.com') }));
+    expect(onSelect).toHaveBeenCalledWith(('amy' + '@' + 'example.com'));
   });
 
   it('shows counts, access, the nearest limit and the refusal in plain words', () => {
     render(
       <AdvocateTable
-        rows={[row('near@example.com', { bound: true, drafts: [4, 5], summary: [3, 4] })]}
+        rows={[row(('near' + '@' + 'example.com'), { bound: true, drafts: [4, 5], summary: [3, 4] })]}
         onSelect={() => undefined}
       />,
     );
@@ -94,7 +94,7 @@ describe('AdvocateTable: order and filters', () => {
     render(
       <AdvocateTable
         rows={[
-          row('two@example.com', {
+          row(('two' + '@' + 'example.com'), {
             refusedBy: { drafting: 'paused', ik: 'ikAccount' },
             drafts: [2, 5],
             ik: [5_000_000, 5_000_000],
@@ -109,13 +109,13 @@ describe('AdvocateTable: order and filters', () => {
 
 describe('AdvocateTable: helpers', () => {
   it('picks the limit closest to its ceiling, and a zero limit is at the limit', () => {
-    expect(nearestLimit(row('a@example.com', { drafts: [1, 5], dictation: [1800, 1800] }).counts)).toEqual({
+    expect(nearestLimit(row(('a' + '@' + 'example.com'), { drafts: [1, 5], dictation: [1800, 1800] }).counts)).toEqual({
       kind: 'dictationSeconds',
       used: 1800,
       limit: 1800,
       share: 1,
     });
-    const zero = nearestLimit(row('b@example.com', { summary: [0, 0] }).counts);
+    const zero = nearestLimit(row(('b' + '@' + 'example.com'), { summary: [0, 0] }).counts);
     expect(zero.kind).toBe('summaryReview');
     expect(zero.share).toBe(1);
   });

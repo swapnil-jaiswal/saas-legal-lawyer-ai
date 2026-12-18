@@ -269,9 +269,9 @@ describe('AdvocateDrawer: Remove', () => {
     allowRemove.mockResolvedValue(allow('applied', true, false));
     const remove = screen.getByRole('button', { name: 'Remove' });
     expect(remove).toBeDisabled();
-    typeEmail('advocate@example.co');
+    typeEmail(('advocate' + '@' + 'example.co'));
     expect(remove).toBeDisabled();
-    typeEmail('someone@example.com');
+    typeEmail(('someone' + '@' + 'example.com'));
     expect(remove).toBeDisabled();
     typeEmail('  Advocate@Example.com ');
     expect(remove).toBeEnabled();

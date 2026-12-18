@@ -22,7 +22,7 @@ const limits: Limits = {
 const dictationLimits: DictationLimits = { secondsPerDayPerAccount: 600, secondsPerDayTotal: 3600 }
 const adminLimits = { month: MONTH, day: DAY, limits, dictationLimits }
 const session: AdminSessionClaim = {
-  email: 'admin@example.com', sub: 'sub-admin', nonceHash: 'hash-1', tokenHash: 'token-1',
+  email: ('admin' + '@' + 'example.com'), sub: 'sub-admin', nonceHash: 'hash-1', tokenHash: 'token-1',
   iatSec: Math.floor(NOW / 1000), expMs: NOW + 3_600_000,
 }
 

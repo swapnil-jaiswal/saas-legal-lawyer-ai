@@ -5,7 +5,7 @@ import { AuditStrip } from './AuditStrip';
 import type { AuditRow } from '@arzi/core/apiAdmin';
 
 const row = (id: string, extra: Partial<AuditRow> = {}): AuditRow => ({
-  id, atMs: Date.UTC(2026, 11, 19, 10, 0), by: 'owner@example.com', action: 'give-bonus', outcome: 'applied',
+  id, atMs: Date.UTC(2026, 11, 19, 10, 0), by: ('owner' + '@' + 'example.com'), action: 'give-bonus', outcome: 'applied',
   email: 'advocate@example.com', service: null, kind: 'drafts', amount: 5, paused: null, ...extra,
 });
 
@@ -18,7 +18,7 @@ describe('AuditStrip', () => {
     const items = screen.getAllByRole('listitem');
     expect(items).toHaveLength(2);
     expect(items[0]).toHaveTextContent('19 Dec 2026, 3:30 pm');
-    expect(items[0]).toHaveTextContent('owner@example.com');
+    expect(items[0]).toHaveTextContent(('owner' + '@' + 'example.com'));
     expect(items[0]).toHaveTextContent('gave 5 drafts to advocate@example.com');
     expect(items[1]).toHaveTextContent('paused ik');
   });

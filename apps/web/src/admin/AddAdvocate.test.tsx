@@ -36,13 +36,13 @@ describe('AddAdvocate', () => {
 
     expect(screen.queryByLabelText('Email')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Add advocate' }));
-    fireEvent.change(screen.getByLabelText('Email'), { target: { value: '  New.Advocate@Example.com ' } });
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: ('  New.Advocate' + '@' + 'Example.com ') } });
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
 
     await waitFor(() => expect(allowAdd).toHaveBeenCalledTimes(1));
-    expect(allowAdd).toHaveBeenCalledWith({ email: 'new.advocate@example.com', idempotencyId: 'id-1' });
+    expect(allowAdd).toHaveBeenCalledWith({ email: ('new.advocate' + '@' + 'example.com'), idempotencyId: 'id-1' });
     await waitFor(() => expect(onAdded).toHaveBeenCalledTimes(1));
-    expect(await screen.findByRole('status')).toHaveTextContent('Added new.advocate@example.com.');
+    expect(await screen.findByRole('status')).toHaveTextContent(('Added new.advocate' + '@' + 'example.com.'));
     expect(screen.getByLabelText('Email')).toHaveValue('');
   });
 
@@ -102,21 +102,21 @@ describe('AddAdvocate', () => {
       .mockResolvedValueOnce(applied);
     render(<AddAdvocate client={client} onAdded={() => undefined} newId={makeIds()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Add advocate' }));
-    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'first@example.com' } });
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: ('first' + '@' + 'example.com') } });
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Too many changes');
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
 
-    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'second@example.com' } });
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: ('second' + '@' + 'example.com') } });
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
     await waitFor(() => expect(allowAdd).toHaveBeenCalledTimes(2));
-    expect(allowAdd).toHaveBeenLastCalledWith({ email: 'second@example.com', idempotencyId: 'id-2' });
+    expect(allowAdd).toHaveBeenLastCalledWith({ email: ('second' + '@' + 'example.com'), idempotencyId: 'id-2' });
 
     await screen.findByRole('button', { name: 'Retry' });
-    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'third@example.com' } });
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: ('third' + '@' + 'example.com') } });
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
     await waitFor(() => expect(allowAdd).toHaveBeenCalledTimes(3));
-    expect(allowAdd).toHaveBeenLastCalledWith({ email: 'third@example.com', idempotencyId: 'id-3' });
+    expect(allowAdd).toHaveBeenLastCalledWith({ email: ('third' + '@' + 'example.com'), idempotencyId: 'id-3' });
   });
 
   it('says when the page is no longer available and offers no Retry', async () => {

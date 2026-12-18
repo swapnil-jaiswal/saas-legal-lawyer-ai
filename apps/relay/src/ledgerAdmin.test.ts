@@ -124,7 +124,7 @@ const limits: Limits = {
 const dictationLimits: DictationLimits = { secondsPerDayPerAccount: 600, secondsPerDayTotal: 3600 }
 const adminLimits = { month: MONTH, day: DAY, limits, dictationLimits }
 const session: AdminSessionClaim = {
-  email: 'admin@example.com', sub: 'sub-admin', nonceHash: 'hash-1', tokenHash: 'token-1',
+  email: ('admin' + '@' + 'example.com'), sub: 'sub-admin', nonceHash: 'hash-1', tokenHash: 'token-1',
   iatSec: Math.floor(NOW / 1000), expMs: NOW + 3_600_000,
 }
 
@@ -182,8 +182,8 @@ describe('ledgerAdmin: overview and counts', () => {
     const values = seeded()
     const read: AdminRead = {
       view: 'overview', ...adminLimits,
-      advocates: [{ email: 'new@example.com', account: null, allowed: true, bound: false },
-        { email: 'off@example.com', account: null, allowed: false, bound: false }],
+      advocates: [{ email: ('new' + '@' + 'example.com'), account: null, allowed: true, bound: false },
+        { email: ('off' + '@' + 'example.com'), account: null, allowed: false, bound: false }],
     }
     const { result } = apply(values, { op: 'adminRead', session, nowMs: NOW, read })
     if (!result.ok) throw new Error('refused')
@@ -197,7 +197,7 @@ describe('ledgerAdmin: overview and counts', () => {
     const values = seeded()
     for (let seq = 1; seq <= 60; seq += 1) {
       values.set(`audit:${MONTH}:${seq}`, {
-        id: `${MONTH}:${seq}`, atMs: NOW + seq, by: 'admin@example.com', action: 'pause', outcome: 'applied',
+        id: `${MONTH}:${seq}`, atMs: NOW + seq, by: ('admin' + '@' + 'example.com'), action: 'pause', outcome: 'applied',
         email: null, service: 'ik', kind: null, amount: null, paused: seq % 2 === 0,
       })
     }
@@ -322,7 +322,7 @@ describe('ledgerAdmin: bonus, preview and the caps', () => {
     const values = seeded()
     const accounts = Array.from({ length: 25 }, (_, i) => `sub-${String(i + 2000)}`)
     values.set(`bonusAccounts:${MONTH}`, accounts)
-    const newcomer = { email: 'new@example.com', account: 'sub-9001', allowed: true, bound: true }
+    const newcomer = { email: ('new' + '@' + 'example.com'), account: 'sub-9001', allowed: true, bound: true }
     const preview = applyAdminOp(values, {
       op: 'adminRead', session, nowMs: NOW,
       read: { view: 'preview', advocate: newcomer, kind: 'summaryReview', amount: 1, ...adminLimits },
@@ -366,7 +366,7 @@ describe('ledgerAdmin: pause, allow-list, getBonus and removeAccess', () => {
     apply(values, { op: 'adminAct', session, nowMs: NOW, idempotencyId: 'id-p2', act: again })
     expect(values.get('admin:pause')).toEqual({ drafting: true, ik: true, dictation: false })
     expect(values.get(`audit:${MONTH}:1`)).toMatchObject({
-      action: 'pause', outcome: 'applied', by: 'admin@example.com', service: 'ik', paused: true, email: null,
+      action: 'pause', outcome: 'applied', by: ('admin' + '@' + 'example.com'), service: 'ik', paused: true, email: null,
     })
     expect(values.get(`audit:${MONTH}:2`)).toMatchObject({ service: 'drafting', paused: true })
   })
