@@ -118,6 +118,9 @@ const kindForFailure = (status: number, body: unknown): DictationErrorKind => {
   if (code === 'dictation_piece_charged') return 'piece_charged';
   // The speech service could not be given a slot: busy is its own retryable failure, never a spent day.
   if (code === 'dictation_service_busy') return 'service_busy';
+  // The relay reached the speech call and it failed: the part may already be charged and no text arrived, so it
+  // is shown with the same "Try again uses more seconds" words as an unreadable 200 answer.
+  if (code === 'upstream_error') return 'body_unreadable';
   if (status === 400 && code === 'bad_request') return 'part_too_long';
   if (code === 'not_configured') return 'not_configured';
   if (code === 'unauthenticated' || status === 401) return 'signed_out';
