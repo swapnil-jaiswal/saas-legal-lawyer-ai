@@ -57,6 +57,11 @@ describe('the switch and its help panel', () => {
     const box = screen.getByRole('checkbox', { name: '[hindi.switch.label]' })
     expect(box).not.toBeChecked()
     expect(screen.getByText('[hindi.switch.off]')).toBeDefined()
+    expect(screen.getByText('[hindi.switch.hint]')).toBeDefined()
+    // The shortcut and the rest of the typing options fold behind one heading, closed at first.
+    expect(screen.queryByText('[hindi.switch.shortcut]')).toBeNull()
+    expect(screen.queryByRole('button', { name: '[hindi.help.open]' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '[design_h.hindi.options]' }))
     expect(screen.getByText('[hindi.switch.shortcut]')).toBeDefined()
     fireEvent.click(box)
     expect(onToggle).toHaveBeenCalledWith(true)
@@ -66,6 +71,7 @@ describe('the switch and its help panel', () => {
 
   it('keeps the help table closed until the button opens it, and closes it again', () => {
     render(<HindiSoundToggle t={t} on scheme={HINDI_SOUND_SCHEME} onToggle={() => undefined} />)
+    fireEvent.click(screen.getByRole('button', { name: '[design_h.hindi.options]' }))
     expect(screen.queryByRole('table')).toBeNull()
     const open = screen.getByRole('button', { name: '[hindi.help.open]' })
     fireEvent.click(open)
@@ -80,6 +86,7 @@ describe('the switch and its help panel', () => {
 
   it('explains every rule the scheme names, in both languages', () => {
     render(<HindiSoundToggle t={t} on scheme={HINDI_SOUND_SCHEME} onToggle={() => undefined} />)
+    fireEvent.click(screen.getByRole('button', { name: '[design_h.hindi.options]' }))
     fireEvent.click(screen.getByRole('button', { name: '[hindi.help.open]' }))
     for (const rule of HINDI_SOUND_SCHEME.about) {
       expect(screen.getByText(`[hindi.help.rule.${rule}]`)).toBeDefined()
@@ -274,6 +281,7 @@ describe('the screen, at its edges', () => {
       about: ['consonants', 'danda'] as const,
     }
     render(<HindiSoundToggle t={t} on={false} scheme={scheme} onToggle={() => undefined} />)
+    fireEvent.click(screen.getByRole('button', { name: '[design_h.hindi.options]' }))
     fireEvent.click(screen.getByRole('button', { name: '[hindi.help.open]' }))
     const rows = screen.getAllByRole('row')
     expect(rows).toHaveLength(3)

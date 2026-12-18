@@ -3,4 +3,6 @@
 import type { UiCatalogue } from '../signaturesNext'
 
 export const designHWords: UiCatalogue = {
+  'design_h.hindi.options': { en: 'Typing options', hi: 'टाइपिंग विकल्प' },
+  'design_h.file.none': { en: 'No file chosen', hi: 'कोई फ़ाइल नहीं चुनी' },
 }
