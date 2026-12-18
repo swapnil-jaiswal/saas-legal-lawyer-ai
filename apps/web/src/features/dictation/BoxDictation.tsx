@@ -516,7 +516,7 @@ type ContractDictateButtonProps = {
   label?: string
   canStart?(): boolean
   onRecordingChange?(recording: boolean): void
-  onPendingChange?(hasText: boolean): void
+  onPendingChange?(hasText: boolean, lateText?: string): void
   stopSignal?: number
 }
 
@@ -766,9 +766,14 @@ export const BoxDictation: FC<BoxDictationProps> = ({
     captureCursor()
   }
 
-  const handlePendingChange = (hasText: boolean): void => {
+  const handlePendingChange = (hasText: boolean, lateText?: string): void => {
     if (coordinator === null) return
     const key = keyRef.current
+    if (lateText !== undefined) {
+      // A reply that arrived after the box left the screen: keep it, never drop speech already paid for.
+      if (lateText.trim() !== '') coordinator.keepPending(key, lateText, labelRef.current ?? '', cursorRef.current)
+      return
+    }
     if (hasText) {
       const text = readPreviewText()
       if (text !== '') coordinator.setLiveText(key, text)
