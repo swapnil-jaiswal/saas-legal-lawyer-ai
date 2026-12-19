@@ -201,6 +201,51 @@ const boxValueNow = (entry: RegisteredBox): string => {
 const isRetryable = (error: DictationPart['error']): boolean =>
   error !== 'piece_charged' && error !== 'part_too_long'
 
+/**
+ * Moves each gap anchor across the advocate's edit to the review text (retry placement). The common prefix p and
+ * common suffix s bound the edited region old[p, oldLen-s), replaced by new[p, newLen-s). Anchors at or before p
+ * stay, anchors at or after oldLen-s move by the length change, and anchors inside the edited region move to the
+ * end of the replacement. Prefix and suffix walk whole code points so a surrogate pair is never split.
+ */
+const mapAnchorsAcrossEdit = (anchors: Map<number, number>, oldText: string, newText: string): void => {
+  if (anchors.size === 0 || oldText === newText) return
+  const oldLen = oldText.length
+  const newLen = newText.length
+  const minLen = Math.min(oldLen, newLen)
+  let p = 0
+  while (p < minLen) {
+    const a = oldText.codePointAt(p)
+    const b = newText.codePointAt(p)
+    if (a !== b) break
+    p += a !== undefined && a > 0xffff ? 2 : 1
+  }
+  const prevStart = (text: string, end: number): number => {
+    const last = text.charCodeAt(end - 1)
+    if (last >= 0xdc00 && last <= 0xdfff && end >= 2) {
+      const before = text.charCodeAt(end - 2)
+      if (before >= 0xd800 && before <= 0xdbff) return end - 2
+    }
+    return end - 1
+  }
+  let s = 0
+  while (s < minLen - p) {
+    const oEnd = oldLen - s
+    const nEnd = newLen - s
+    const oStart = prevStart(oldText, oEnd)
+    const nStart = prevStart(newText, nEnd)
+    if (oStart < p || nStart < p) break
+    if (oldText.slice(oStart, oEnd) !== newText.slice(nStart, nEnd)) break
+    s += oEnd - oStart
+  }
+  const editEndOld = oldLen - s
+  const delta = newLen - oldLen
+  const replacementEnd = newLen - s
+  for (const [id, anchor] of [...anchors]) {
+    const next = anchor <= p ? anchor : anchor >= editEndOld ? anchor + delta : replacementEnd
+    anchors.set(id, Math.max(0, Math.min(newLen, next)))
+  }
+}
+
 const startErrorOf = (error: unknown): RecorderStartFailure | null =>
   error instanceof RecorderStartError ? error.code : null
 
@@ -362,8 +407,8 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
   const pendingInsertRef = useRef<string | null>(null)
   const insertExpiryRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const commitInsertRef = useRef<() => void>(() => undefined)
-  /** Where each failed part's text belongs: the review-text offset when its gap was made, and the text before it (SB M2). */
-  const gapAnchorsRef = useRef(new Map<number, { anchor: number; before: string }>())
+  /** Where each failed part's text belongs: the review-text offset of its gap, moved along with the advocate's edits. */
+  const gapAnchorsRef = useRef(new Map<number, number>())
   const tabRef = useRef(tab)
   tabRef.current = tab
   const enabledRef = useRef(enabled)
@@ -741,11 +786,11 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
   gapsRef.current = gaps
 
   // ---- arriving text: append after the advocate's edits, never over them -----------------------------------
-  // A gap remembers where its piece belonged: the review-text offset when the gap was made, and the text before
-  // it. A recovered piece goes back there when that text is unchanged; when an edit invalidated the spot it goes
-  // before the next later piece still in the text, and only when none is there at the end (SB M2). Pieces are
-  // numbered in spoken order (part ids grow with every piece), so the order is kept whatever order gaps are
-  // retried in and however many parts arrive in one update (N1, NEW).
+  // A gap remembers where its piece belonged as an anchor offset in the review text. Every advocate's edit maps
+  // the anchors with the edited text (mapAnchorsAcrossEdit), and each piece the provider inserts moves later
+  // anchors along with it. A recovered piece is placed at its anchor, so spoken order is kept whatever order gaps
+  // are retried in and however many parts arrive in one update (N1, NEW). Pieces are numbered in spoken order
+  // (part ids grow with every piece), so equal anchors are ordered by piece id.
   const prevPartsRef = useRef<readonly BarPart[]>([])
   useEffect(() => {
     const previous = prevPartsRef.current
@@ -766,62 +811,23 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
     const outcome: { range: { start: number; end: number } | null } = { range: null }
 
     const placeText = (pieceId: number, phrase: string, pos: number): void => {
-      const prefix = nextText.slice(0, pos)
-      const suffix = nextText.slice(pos)
-      const sepBefore = prefix === '' || /\s$/.test(prefix) ? '' : ' '
-      const sepAfter = suffix === '' || /^\s/.test(suffix) ? '' : ' '
+      const at = Math.max(0, Math.min(pos, nextText.length))
+      const prefix = nextText.slice(0, at)
+      const suffix = nextText.slice(at)
+      const punctStart = /^\p{P}/u
+      const sepBefore = prefix === '' || /\s$/.test(prefix) || punctStart.test(phrase) ? '' : ' '
+      const sepAfter = suffix === '' || /^\s/.test(suffix) || punctStart.test(suffix) ? '' : ' '
       const start = prefix.length + sepBefore.length
       const inserted = sepBefore + phrase + sepAfter
       nextText = prefix + inserted + suffix
       outcome.range = { start, end: start + phrase.length }
       // Gaps that sit after this spot move along with the text; a gap at the same spot moves only when its piece
       // is later in spoken order, so an earlier gap stays in front of the recovered piece (N1).
-      for (const [otherId, other] of [...gapAnchorsRef.current]) {
-        const after = other.anchor > pos || (other.anchor === pos && otherId > pieceId)
+      for (const [otherId, otherAnchor] of [...gapAnchorsRef.current]) {
+        const after = otherAnchor > at || (otherAnchor === at && otherId > pieceId)
         if (!after) continue
-        const moved = other.anchor + inserted.length
-        gapAnchorsRef.current.set(otherId, { anchor: moved, before: nextText.slice(0, moved) })
+        gapAnchorsRef.current.set(otherId, otherAnchor + inserted.length)
       }
-    }
-
-    // The spot before the next later done piece still present in the text, for a recovered piece whose saved spot
-    // an edit invalidated (SB M2). Only a whole phrase at a boundary on both sides counts (NEW-1): the text edge,
-    // whitespace or punctuation. The earlier done pieces are walked in spoken order, each matched at its first whole
-    // occurrence from a moving cursor, so a repeated short piece later in the text does not pull the cursor past
-    // the gap. The later piece is then the first one at or after that cursor. No safe match means the end.
-    const wholeMatchAt = (text: string, phrase: string, from: number): number => {
-      let at = text.indexOf(phrase, from)
-      while (at !== -1) {
-        const end = at + phrase.length
-        const beforeChar = at === 0 ? undefined : text[at - 1]
-        const afterChar = end === text.length ? undefined : text[end]
-        const boundary = (char: string | undefined): boolean => char === undefined || /[\s\p{P}]/u.test(char)
-        if (boundary(beforeChar) && boundary(afterChar)) return at
-        at = text.indexOf(phrase, at + 1)
-      }
-      return -1
-    }
-    const beforeLaterDone = (index: number): number | null => {
-      let searchFrom = 0
-      for (let earlier = 0; earlier < index; earlier += 1) {
-        const prior = parts[earlier]
-        if (prior === undefined || prior.state !== 'done') continue
-        const priorPhrase = prior.text.trim()
-        if (priorPhrase === '') continue
-        const at = wholeMatchAt(nextText, priorPhrase, searchFrom)
-        if (at === -1) continue
-        searchFrom = at + priorPhrase.length
-      }
-      for (let next = index + 1; next < parts.length; next += 1) {
-        const later = parts[next]
-        if (later === undefined || later.state !== 'done') continue
-        const phrase = later.text.trim()
-        if (phrase === '') continue
-        const at = wholeMatchAt(nextText, phrase, searchFrom)
-        if (at < 0) continue
-        return at
-      }
-      return null
     }
 
     for (let index = 0; index < parts.length; index += 1) {
@@ -831,24 +837,16 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
         if (!failedBefore.has(part.id) && !gapAnchorsRef.current.has(part.id)) {
           // Anchored after every part earlier in this same update has been placed, so done text published with
           // the failure sits in front of its gap (NEW).
-          const anchor = nextText.length
-          gapAnchorsRef.current.set(part.id, { anchor, before: nextText.slice(0, anchor) })
+          gapAnchorsRef.current.set(part.id, nextText.length)
         }
         continue
       }
       if (part.state !== 'done' || doneBefore.has(part.id)) continue
       const phrase = part.text.trim()
-      const saved = gapAnchorsRef.current.get(part.id)
-      if (saved !== undefined) gapAnchorsRef.current.delete(part.id)
+      const anchor = gapAnchorsRef.current.get(part.id)
+      gapAnchorsRef.current.delete(part.id)
       if (phrase === '') continue
-      const anchored =
-        saved !== undefined && saved.anchor <= nextText.length && nextText.slice(0, saved.anchor) === saved.before
-      if (anchored && saved !== undefined) {
-        placeText(part.id, phrase, saved.anchor)
-        continue
-      }
-      const later = saved !== undefined ? beforeLaterDone(index) : null
-      placeText(part.id, phrase, later ?? nextText.length)
+      placeText(part.id, phrase, anchor ?? nextText.length)
     }
     if (outcome.range !== null) {
       textRef.current = nextText
@@ -1146,6 +1144,8 @@ const DictationBarProviderInner: FC<InnerProviderProps> = ({
   }, [revealTarget])
 
   const setText = useCallback((next: string): void => {
+    const previous = textRef.current
+    if (next !== previous) mapAnchorsAcrossEdit(gapAnchorsRef.current, previous, next)
     textRef.current = next
     setTextState(next)
     setNewest(null)
