@@ -1,0 +1,166 @@
+// Piece Q2 (revealer contract): SectionCard registers revealers with useDictationRevealer for its paragraphs'
+// 'paragraph:' boxKeys (opening that paragraph's editor) and for its 'section:<id>:instruction' box, so "Show
+// <label>" can reopen a folded box.
+import { createElement } from 'react';
+import { act, render, screen } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SectionDraft, SectionSpec } from '@arzi/core/matter';
+import { DictationTargetContext } from '../dictation/dictationBar';
+import type { DictationRevealer, DictationTargetRegistry } from '../dictation/dictationBar';
+import { SectionCard } from './SectionCard';
+
+vi.mock('../dictation/BoxDictation', () => ({
+  BoxDictation: (props: { label?: string; boxKey?: string }) =>
+    createElement('div', {
+      className: 'box-dictation box-dictation--bar',
+      'data-label': props.label ?? '',
+      'data-box-key': props.boxKey ?? '',
+    }, createElement('button', { type: 'button' }, 'Dictate')),
+}));
+
+const revealers = new Map<string, DictationRevealer>();
+const register = vi.fn(() => () => {});
+const registry: DictationTargetRegistry = {
+  register,
+  targetKey: null,
+  registerRevealer: (prefix, reveal) => {
+    revealers.set(prefix, reveal);
+    return () => {
+      if (revealers.get(prefix) === reveal) revealers.delete(prefix);
+    };
+  },
+};
+
+beforeEach(() => {
+  revealers.clear();
+  register.mockClear();
+});
+
+const SPEC: SectionSpec = {
+  id: 'facts', document: 'petition', title: 'Facts', source: 'model', requiresFacts: false, contextFrom: [],
+};
+const DRAFT: SectionDraft = {
+  sectionId: 'facts',
+  status: 'drafted',
+  currentRev: 1,
+  staleBecause: null,
+  revisions: [{
+    rev: 1,
+    createdAt: '2026-02-01T10:00:00.000Z',
+    instruction: null,
+    model: null,
+    promptVersion: null,
+    paragraphs: [
+      { id: 'f1', text: 'First fact.', factIds: [], basis: null },
+      { id: 'f2', text: 'Second fact.', factIds: [], basis: null },
+    ],
+  }],
+};
+const LABELS = new Map([['f1', '1'], ['f2', '2']]);
+const noop = vi.fn();
+const asText = (text: string): string => text;
+
+const mount = (props: Partial<React.ComponentProps<typeof SectionCard>> = {}) =>
+  render(
+    <DictationTargetContext.Provider value={registry}>
+      <SectionCard
+        spec={SPEC}
+        draft={DRAFT}
+        labels={LABELS}
+        render={asText}
+        busy={false}
+        instruction=""
+        onGenerate={noop}
+        onRevise={noop}
+        onInstruction={noop}
+        onSelectRevision={noop}
+        onApprove={noop}
+        onSetBasis={noop}
+        onEditParagraph={noop}
+        {...props}
+      />
+    </DictationTargetContext.Provider>,
+  );
+
+describe('SectionCard dictation revealers', () => {
+  it('registers a revealer for its paragraph boxes and one for its revision instruction box', () => {
+    mount();
+    expect([...revealers.keys()].sort()).toEqual(['paragraph:', 'section:facts:instruction']);
+  });
+
+  it('opens that paragraph editor when the paragraph revealer is called with its boxKey', () => {
+    mount();
+    expect(screen.queryByRole('textbox', { name: 'Paragraph text' })).not.toBeInTheDocument();
+    const reveal = revealers.get('paragraph:')!;
+    let opened = false;
+    act(() => {
+      opened = reveal('paragraph:f2:text');
+    });
+    expect(opened).toBe(true);
+    const box = screen.getByRole('textbox', { name: 'Paragraph text' }) as HTMLTextAreaElement;
+    expect(box.value).toBe('Second fact.');
+    expect(screen.getAllByRole('textbox', { name: 'Paragraph text' })).toHaveLength(1);
+  });
+
+  it('refuses another section paragraph or a malformed key', () => {
+    mount();
+    const reveal = revealers.get('paragraph:')!;
+    expect(reveal('paragraph:z9:text')).toBe(false);
+    expect(reveal('paragraph:f2:basis')).toBe(false);
+    expect(screen.queryByRole('textbox', { name: 'Paragraph text' })).not.toBeInTheDocument();
+  });
+
+  it('returns false for the paragraph revealer when onEditParagraph is absent', () => {
+    const view = render(
+      <DictationTargetContext.Provider value={registry}>
+        <SectionCard
+          spec={SPEC}
+          draft={DRAFT}
+          labels={LABELS}
+          render={asText}
+          busy={false}
+          instruction=""
+          onGenerate={noop}
+          onRevise={noop}
+          onInstruction={noop}
+          onSelectRevision={noop}
+          onApprove={noop}
+          onSetBasis={noop}
+        />
+      </DictationTargetContext.Provider>,
+    );
+    const reveal = revealers.get('paragraph:')!;
+    expect(reveal('paragraph:f1:text')).toBe(false);
+    view.unmount();
+  });
+
+  it('answers for the revision instruction box only when that box is shown', () => {
+    const view = mount();
+    const reveal = revealers.get('section:facts:instruction')!;
+    expect(reveal('section:facts:instruction')).toBe(true);
+    expect(reveal('section:other:instruction')).toBe(false);
+    expect(reveal('section:facts:paragraph')).toBe(false);
+    view.unmount();
+    revealers.clear();
+    render(
+      <DictationTargetContext.Provider value={registry}>
+        <SectionCard
+          spec={SPEC}
+          draft={undefined}
+          labels={LABELS}
+          render={asText}
+          busy={false}
+          instruction=""
+          onGenerate={noop}
+          onRevise={noop}
+          onInstruction={noop}
+          onSelectRevision={noop}
+          onApprove={noop}
+          onSetBasis={noop}
+          onEditParagraph={noop}
+        />
+      </DictationTargetContext.Provider>,
+    );
+    expect(revealers.get('section:facts:instruction')!('section:facts:instruction')).toBe(false);
+  });
+});

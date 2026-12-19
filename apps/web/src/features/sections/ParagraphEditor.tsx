@@ -80,6 +80,14 @@ export interface ParagraphEditorProps {
   label: string | undefined;
   /** The section the paragraph belongs to, so the unsaved edit is reported under paragraph:<sectionId>:<paragraphId>. */
   sectionId?: string;
+  /** The section title as the card shows it, so the Dictate label is unique on one Draft screen (piece Q2). */
+  sectionTitle?: string;
+  /** The paragraph's position in its section, 1-based, for an unnumbered paragraph (piece Q2). */
+  position?: number;
+  /** True when this is the unnumbered closing paragraph of a numbered section (piece Q2). */
+  closing?: boolean;
+  /** A counter a container raises to open this paragraph's editor (the Dictate bar's revealer, piece Q2). */
+  openSignal?: number;
   /** Turns stored text into text for the screen. Used for reading only, never for the box. */
   render(text: string): string;
   /** A run of the section is in flight: nothing is changed meanwhile. */
@@ -90,7 +98,9 @@ export interface ParagraphEditorProps {
   onUndo?(paragraphId: string, before: ParagraphSnapshot): void;
 }
 
-export const ParagraphEditor = ({ paragraph, label, sectionId, render, disabled, onSave, onUndo }: ParagraphEditorProps) => {
+export const ParagraphEditor = ({
+  paragraph, label, sectionId, sectionTitle, position, closing, openSignal, render, disabled, onSave, onUndo,
+}: ParagraphEditorProps) => {
   const t = useT();
   const fieldId = useId();
   const textRef = useRef<HTMLTextAreaElement | null>(null);
@@ -100,6 +110,16 @@ export const ParagraphEditor = ({ paragraph, label, sectionId, render, disabled,
   const [undo, setUndo] = useState<ParagraphSnapshot | null>(null);
   // True while Cancel has raised the inline choice for words that differ from the stored ones (decision 6.6).
   const [asking, setAsking] = useState(false);
+  // Piece Q2: a container (SectionCard's revealer) asks the box to open; a raised signal opens it once.
+  const openedSignal = useRef(openSignal ?? 0);
+  useEffect(() => {
+    const signal = openSignal ?? 0;
+    if (signal <= openedSignal.current) return;
+    openedSignal.current = signal;
+    setProblem(false);
+    setAsking(false);
+    setTyping((current) => current ?? paragraph.text);
+  }, [openSignal, paragraph.text]);
   const key = pendingKey(paragraph.id);
   const boxKey = `paragraph:${paragraph.id}:text`;
   // The words differ from what the box opened with (the draft's stored text) once the ends are trimmed, as Save reads.
@@ -111,6 +131,19 @@ export const ParagraphEditor = ({ paragraph, label, sectionId, render, disabled,
   // Something unfinished would be dropped by closing the box: typed words that differ from the stored ones, or a
   // dictation session in progress for this box.
   const atRisk = pending || dictating;
+  // Piece Q2: the bar's name for this box. The section title makes it unique on one Draft screen; an unnumbered
+  // paragraph falls back to its position, or to the closing paragraph of a numbered section.
+  const dictationLabel = (() => {
+    if (label !== undefined) {
+      return sectionTitle === undefined
+        ? t('paragraph_edit.dictation_label', { label })
+        : t('paragraph_edit.dictation_section_label', { section: sectionTitle, label });
+    }
+    if (sectionTitle === undefined) return t('paragraph_edit.text_label');
+    if (closing === true) return t('paragraph_edit.dictation_closing_label', { section: sectionTitle });
+    if (position !== undefined) return t('paragraph_edit.dictation_position_label', { section: sectionTitle, position });
+    return t('paragraph_edit.text_label');
+  })();
 
   // The confirmation has no point once nothing is at risk any more (the bar was discarded elsewhere, or the words
   // were put back): the question goes with it.
@@ -256,13 +289,13 @@ export const ParagraphEditor = ({ paragraph, label, sectionId, render, disabled,
           boxKey={boxKey}
           disabled={disabled}
           placement="bar"
-          label={label === undefined ? t('paragraph_edit.text_label') : t('paragraph_edit.dictation_label', { label })}
+          label={dictationLabel}
           tab="draft"
         />
         <button type="button" className="btn-primary" onClick={save} disabled={disabled}>
           {t('paragraph_edit.save')}
         </button>
-        <button type="button" onClick={() => { if (pending) { setAsking(true); return; } discard(); }} disabled={disabled}>
+        <button type="button" onClick={() => { if (atRisk) { setAsking(true); return; } discard(); }} disabled={disabled}>
           {t('paragraph_edit.cancel')}
         </button>
       </div>
