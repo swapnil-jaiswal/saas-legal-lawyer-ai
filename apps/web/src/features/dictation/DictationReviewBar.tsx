@@ -21,7 +21,7 @@ import {
   useDictationBar,
 } from './dictationBar'
 import type { DictationBarLanguage, DictationBarPhase } from './dictationBar'
-import { useNarrowScreen } from './dictationScreen'
+import { useFootMic } from './dictationScreen'
 import './dictationBar.css'
 
 export interface DictationReviewBarProps {
@@ -70,7 +70,7 @@ export const DictationReviewBar: FC<DictationReviewBarProps> = ({ force = false 
   const awayRef = useRef(away)
   awayRef.current = away
   const [viewportBottom, setViewportBottom] = useState(0)
-  const narrow = useNarrowScreen()
+  const narrow = useFootMic()
   // Once the words' box has shown in a listening run it stays until the run ends, so clearing it never hides it
   // under the advocate's caret (PH H1 / M1).
   const editorShownRef = useRef(false)

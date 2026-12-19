@@ -33,8 +33,18 @@ const useMediaQuery = (query: string): boolean => {
 /** True on a touch-only screen: a phone or tablet without a mouse. */
 export const useTouchScreen = (): boolean => useMediaQuery(TOUCH_QUERY)
 
-/** True below the laptop width (1024 px), where the mic stands at the foot of the screen. */
+/** True below the laptop width (1024 px). */
 export const useNarrowScreen = (): boolean => useMediaQuery(NARROW_QUERY)
+
+/**
+ * True where the mic stands at the foot of the screen: below the laptop width, and on any touch-only screen however
+ * wide (an iPad on its side), where the header's Dictate would scroll out of a thumb's reach (owner, 19 Dec 2026).
+ */
+export const useFootMic = (): boolean => {
+  const narrow = useNarrowScreen()
+  const touch = useTouchScreen()
+  return narrow || touch
+}
 
 // A visual viewport this much shorter than the window, at no zoom, means the on-screen keyboard is open.
 const KEYBOARD_MIN_PX = 80

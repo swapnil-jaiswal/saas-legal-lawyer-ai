@@ -459,3 +459,30 @@ test.describe('landscape phone 844x390', () => {
     await expectNoHorizontalScroll(page, 844, 'Dictate on a landscape phone');
   });
 });
+
+// A tablet on its side with no mouse (1180x820, touch only): the mic stands at the foot as on a phone, because the
+// header's Dictate scrolls out of a thumb's reach (owner, 19 Dec 2026).
+test.describe('wide touch tablet 1180x820', () => {
+  test.use({ viewport: { width: 1180, height: 820 }, hasTouch: true, isMobile: true });
+
+  test('the mic stands at the foot and Stop takes its place', async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.addInitScript(`try { localStorage.setItem(${JSON.stringify(NOTICE_KEY)}, 'seen'); } catch {}`);
+    await fakeDictationRelay(page);
+    await openFactsStep(page, 'Invented wide touch');
+    await page.getByRole('textbox', { name: FIELD_LABEL, exact: true }).tap();
+    await expect(headerDictate(page)).toBeHidden();
+    const mic = footMic(page);
+    await expect(mic).toBeVisible();
+    const box = (await mic.boundingBox())!;
+    expect(box.y + box.height, 'the mic ends inside the window').toBeLessThanOrEqual(820);
+    await page.mouse.wheel(0, 1500);
+    await expect(mic).toBeInViewport();
+    await mic.tap();
+    const stop = stopFor(page, true);
+    await expect(stop).toBeVisible({ timeout: 10_000 });
+    const stopBox = (await stop.boundingBox())!;
+    expect(stopBox.y + stopBox.height, 'Stop ends inside the window').toBeLessThanOrEqual(820);
+    await expectNoHorizontalScroll(page, 1180, 'Dictate on a wide touch tablet');
+  });
+});

@@ -9,7 +9,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { FC } from 'react'
 import { DictationMicButton } from './DictationMicButton'
 import { DictationNoticeSheet } from './DictationNoticeSheet'
-import { useNarrowScreen, useTouchScreen } from './dictationScreen'
+import { useFootMic, useTouchScreen } from './dictationScreen'
 import { useT } from '../../i18n/language'
 import {
   DICTATION_BAR_ON,
@@ -43,7 +43,7 @@ export const DictationToolbar: FC<DictationToolbarProps> = ({ force = false }) =
   const noticeOpen = firstUse !== null && firstUse.open
   const touch = useTouchScreen()
   // Below the laptop width the mic stands at the foot of the screen instead of the header button.
-  const narrow = useNarrowScreen()
+  const narrow = useFootMic()
   // A press with no box chosen says so for a few seconds instead of doing nothing.
   const [nudge, setNudge] = useState(false)
   const nudgeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)

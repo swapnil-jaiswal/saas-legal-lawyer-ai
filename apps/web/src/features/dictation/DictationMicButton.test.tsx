@@ -160,11 +160,15 @@ describe('dictation below the laptop width', () => {
     expect(screen.getByText('Click in a box in the draft first, then press Dictate.')).toBeInTheDocument()
   })
 
-  it('on a wide touch screen the header nudge says Tap', () => {
+  it('puts the mic at the foot of a wide touch screen too (an iPad on its side)', () => {
     stubScreen(false, true)
-    render(tree(makeBar({ target: null })))
-    fireEvent.click(screen.getByRole('button', { name: 'Dictate' }))
-    expect(screen.getByText('Tap a box in the draft first, then tap Dictate.')).toBeInTheDocument()
+    const bar = makeBar()
+    render(tree(bar))
+    const buttons = screen.getAllByRole('button', { name: 'Dictate' })
+    expect(buttons).toHaveLength(1)
+    expect(buttons[0]).toHaveClass('dictation-mic__button')
+    fireEvent.click(buttons[0]!)
+    expect(bar.start).toHaveBeenCalledTimes(1)
   })
 
   it('names the chosen box as the mic\'s description', () => {
