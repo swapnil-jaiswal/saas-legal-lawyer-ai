@@ -420,7 +420,7 @@ describe('recorder', () => {
     await recorder.stop();
   });
 
-  it('drops a piece shorter than 500 ms and a silent piece', async () => {
+  it('drops a piece shorter than 500 ms, and a silent piece once the meter has heard sound', async () => {
     const short = makeHarness({ levelByte: LOUD });
     const a = collect();
     const first = short.run(a.options);
@@ -430,16 +430,56 @@ describe('recorder', () => {
     expect(a.pieces).toHaveLength(0);
     expect(short.tracks[0]?.stop).toHaveBeenCalled();
 
-    const quiet = makeHarness({ levelByte: SILENT });
+    const quiet = makeHarness({ levelByte: LOUD });
     const b = collect();
     const second = quiet.run(b.options);
     await second.start();
-    // Silent pieces now cut at 6 seconds and again at 12 seconds (DPLAN (c): pause cuts from 6 s, hard cut at 12 s).
-    await quiet.clock.advance(16_000);
-    expect(quiet.recorders).toHaveLength(3);
-    expect(b.pieces).toHaveLength(0);
+    await quiet.clock.advance(1_000);
+    quiet.setLevel(SILENT);
+    // The loud second is followed by silence: the piece with speech cuts in the first pause after 6 s, then the
+    // silent pieces cut at 6 seconds and again at 12 seconds (DPLAN (c): pause cuts from 6 s, hard cut at 12 s).
+    await quiet.clock.advance(24_000);
     await second.stop();
+    expect(b.pieces).toHaveLength(1);
     expect(quiet.tracks[0]?.stop).toHaveBeenCalled();
+  });
+
+  it('sends the pieces of a recording whose meter never heard a sound, in order, at stop (Firefox for Android)', async () => {
+    const deaf = makeHarness({ levelByte: SILENT });
+    const c = collect();
+    const recorder = deaf.run(c.options);
+    await recorder.start();
+    await deaf.clock.advance(16_000);
+    // Held, not sent and not dropped, while the recording runs.
+    expect(c.pieces).toHaveLength(0);
+    await recorder.stop();
+    expect(deaf.recorders).toHaveLength(3);
+    expect(c.pieces).toHaveLength(3);
+    expect(c.pieces.reduce((sum, piece) => sum + piece.durationMs, 0)).toBeGreaterThanOrEqual(15_900);
+    expect(c.pieces.every((piece) => piece.bytes.length > 0)).toBe(true);
+  });
+
+  it('drops the held silent pieces once a later piece hears sound', async () => {
+    const h = makeHarness({ levelByte: SILENT });
+    const d = collect();
+    const recorder = h.run(d.options);
+    await recorder.start();
+    await h.clock.advance(7_000);
+    h.setLevel(LOUD);
+    await h.clock.advance(3_000);
+    await recorder.stop();
+    expect(d.pieces).toHaveLength(1);
+  });
+
+  it('sends the final piece of an 8 second recording on Stop when the meter heard nothing', async () => {
+    const h = makeHarness({ levelByte: SILENT });
+    const e = collect();
+    const recorder = h.run(e.options);
+    await recorder.start();
+    await h.clock.advance(8_000);
+    await recorder.stop();
+    expect(e.pieces.length).toBeGreaterThanOrEqual(1);
+    expect(e.pieces.reduce((sum, piece) => sum + piece.durationMs, 0)).toBeGreaterThanOrEqual(7_900);
   });
 
   it('stops cleanly when the page is hidden, the microphone goes or the time is used up', async () => {
@@ -894,7 +934,8 @@ describe('recorder', () => {
     expect(silent.resume).toHaveBeenCalledTimes(1);
     await silent.clock.advance(10_000);
     await second.stop();
-    expect(b.pieces).toHaveLength(0);
+    // The context ran but its meter never heard a sound, so the silent pieces are sent rather than lost.
+    expect(b.pieces.length).toBeGreaterThan(0);
   });
 
   it('sizes the analyser buffer to cover the interval since the last level check where it can', async () => {

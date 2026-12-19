@@ -229,6 +229,14 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
   /** One buffer per sample format, kept between polls so a check allocates only when the window grows. */
   let byteBuffer = new Uint8Array(0);
   let floatBuffer = new Float32Array(0);
+  /**
+   * True once a level check in this recording heard sound. Some browsers (Firefox for Android) report a running
+   * AudioContext whose analyser hears nothing at all although the recorder captures speech; a meter that has never
+   * heard anything cannot tell silence from speech, so no piece is dropped as silent until it has.
+   */
+  let meterHeardSound = false;
+  /** Pieces the meter called silent before it had heard anything: sent at stop if it never does, else dropped. */
+  let heldSilent: AudioPiece[] = [];
 
   const now = (): number => deps.now();
 
@@ -384,7 +392,8 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
       const chunks = session.chunks;
       session.chunks = [];
       const watched = session.contextRunning && session.checks > 0 && session.maxGapMs <= MAX_UNWATCHED_MS;
-      if (session.peak <= silenceThreshold && watched) return;
+      const silent = session.peak <= silenceThreshold && watched;
+      if (silent && meterHeardSound) return;
       if (durationMs < minDurationMs) return;
       if (chunks.length === 0) {
         reportFailedPiece(durationMs);
@@ -402,6 +411,15 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
         if (bytes.length === 0) {
           reportFailedPiece(durationMs);
           return;
+        }
+        if (silent && !meterHeardSound) {
+          heldSilent.push({ bytes, mime: mime ?? '', durationMs });
+          return;
+        }
+        if (heldSilent.length > 0) {
+          // This piece was not silent, so the meter has heard sound: the pieces held before it were really quiet.
+          for (const held of heldSilent) held.bytes.fill(0);
+          heldSilent = [];
         }
         options.onPiece({ bytes, mime: mime ?? '', durationMs });
       } catch {
@@ -513,6 +531,7 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
     let quietEnough = false;
     if (measured) {
       if (level > session.peak) session.peak = level;
+      if (level > silenceThreshold) meterHeardSound = true;
       const quietBelow = Math.max(silenceThreshold, session.peak * PEAK_FRACTION);
       if (level >= quietBelow) session.quietSince = at;
       const pauseMs = elapsed >= LATE_FROM_MS ? LATE_PAUSE_MS : PAUSE_MS;
@@ -547,6 +566,12 @@ export const createRecorder = (deps: RecorderDeps, options: RecorderOptions): Di
       await releaseMedia();
       // Wait for every piece to be built and handed over.
       await finishChain.catch(() => undefined);
+      // The meter never heard a sound in the whole recording: it cannot be trusted, so the held pieces go to the
+      // speech service in order instead of being lost without a word.
+      const held = heldSilent;
+      heldSilent = [];
+      if (meterHeardSound) for (const piece of held) piece.bytes.fill(0);
+      else for (const piece of held) options.onPiece(piece);
       stoppedCleanly = true;
       // An automatic stop tells the hook it must finish the session; an explicit stop() resolves instead.
       if (reason !== 'stopped') options.onStop?.(reason);
