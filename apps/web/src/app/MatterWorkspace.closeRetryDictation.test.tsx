@@ -90,6 +90,34 @@ const dictateIntoBar = async (): Promise<void> => {
   await waitFor(() => expect(screen.getByRole('button', { name: 'Dictate' })).toBeTruthy());
 };
 
+const NEW_SPEECH = 'made-up later words';
+
+/** Dictate again from the header after the refused save and leave the microphone live, with one piece answered. */
+const dictateAgain = async (): Promise<void> => {
+  speech.autoText = NEW_SPEECH;
+  fireEvent.click(screen.getByRole('button', { name: 'Dictate' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy());
+  await emitPiece();
+};
+
+/** Dictate, Close anyway, and have the save refused so the close-unsaved notice is up. */
+const closeAnywayWithRefusedSave = async (onClose: () => void): Promise<void> => {
+  await dictateIntoBar();
+  fireEvent.click(screen.getByRole('button', { name: 'Back to drafts' }));
+  expect(await screen.findByText(DICTATION_QUESTION)).toBeTruthy();
+  hook.flush.mockImplementationOnce(async () => false);
+  fireEvent.click(screen.getByRole('button', { name: 'Close anyway' }));
+  expect(await screen.findByText(SAVE_REFUSED)).toBeTruthy();
+  expect(onClose).not.toHaveBeenCalled();
+};
+
+/** The dictation question is up, the microphone is stopped and the workspace has not closed. */
+const expectQuestionNotClosed = async (onClose: () => void): Promise<void> => {
+  expect(await screen.findByText(DICTATION_QUESTION)).toBeTruthy();
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull());
+  expect(onClose).not.toHaveBeenCalled();
+};
+
 beforeEach(() => {
   resetSpeech();
   window.localStorage.clear();
@@ -149,9 +177,83 @@ describe('MatterWorkspace Close retry after "Close anyway"', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
 
-    // The workspace stays mounted here (the app would unmount it): a later Close is a new attempt and asks again.
+    // The workspace stays mounted here (the app would unmount it). "Close anyway" discarded the text it answered
+    // for, so a fresh Close asks only about speech recorded since then.
+    await dictateIntoBar();
     fireEvent.click(screen.getByRole('button', { name: 'Back to drafts' }));
     expect(await screen.findByText(DICTATION_QUESTION)).toBeTruthy();
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks on Close without saving when new speech starts after Close anyway and the refused save', async () => {
+    const onClose = vi.fn();
+    mount(onClose);
+    await closeAnywayWithRefusedSave(onClose);
+
+    // New speech, unheard and unanswered, starts while the close-unsaved notice is up.
+    await dictateAgain();
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy();
+
+    // The old answer does not carry over: the microphone stops and the dictation question is asked.
+    fireEvent.click(screen.getByRole('button', { name: 'Close without saving the last change' }));
+    await expectQuestionNotClosed(onClose);
+  });
+
+  it('asks on Try again when new speech starts after Close anyway and the refused save', async () => {
+    const onClose = vi.fn();
+    mount(onClose);
+    await closeAnywayWithRefusedSave(onClose);
+
+    await dictateAgain();
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await expectQuestionNotClosed(onClose);
+  });
+
+  it('asks on the header Back to drafts after Stop when new speech started after Close anyway and the refused save', async () => {
+    const onClose = vi.fn();
+    mount(onClose);
+    await closeAnywayWithRefusedSave(onClose);
+
+    await dictateAgain();
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back to drafts' }));
+    await expectQuestionNotClosed(onClose);
+  });
+
+  it('asks Try again again after Go back on new speech that started after Close anyway and the refused save', async () => {
+    const onClose = vi.fn();
+    mount(onClose);
+    await closeAnywayWithRefusedSave(onClose);
+
+    await dictateAgain();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await expectQuestionNotClosed(onClose);
+
+    // Go back keeps the draft open and the unanswered speech pending; Try again asks again instead of closing.
+    fireEvent.click(screen.getByRole('button', { name: 'Go back' }));
+    await waitFor(() => expect(screen.queryByText(DICTATION_QUESTION)).toBeNull());
+    expect(onClose).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await expectQuestionNotClosed(onClose);
+  });
+
+  it('does not let Insert put the text discarded by Close anyway into the draft after the refused save', async () => {
+    const onClose = vi.fn();
+    mount(onClose);
+    await closeAnywayWithRefusedSave(onClose);
+
+    // The discarded text is dropped when "Close anyway" is chosen: nothing is left in the bar to Insert.
+    const insert = screen.queryByRole('button', { name: 'Insert into Bare facts' });
+    if (insert !== null) fireEvent.click(insert);
+    const facts = (await screen.findByLabelText('Bare facts')) as HTMLTextAreaElement;
+    expect(facts.value).not.toContain(DICTATED);
+    expect(JSON.stringify(hook.edit.mock.calls)).not.toContain(DICTATED);
+    expect(JSON.stringify(hook.editWith.mock.calls)).not.toContain(DICTATED);
+    expect(screen.queryByRole('button', { name: 'Insert into Bare facts' })).toBeNull();
   });
 });

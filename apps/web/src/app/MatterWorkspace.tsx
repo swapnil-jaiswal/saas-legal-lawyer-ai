@@ -710,9 +710,6 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   const [closeDictation, setCloseDictation] = useState(false);
   const ownDictationGuard = useRef<DictationDraftGuard | null>(null);
   const dictationGuard = p.dictationGuardRef ?? ownDictationGuard;
-  // The advocate's answer to the dictation question for this close attempt ("Close anyway"), so Try again after
-  // a refused save does not ask it a second time. Cleared when the attempt ends: closed, or Go back.
-  const closeDictationConsent = useRef(false);
   // "Show <box>" in the single Dictate button's header: open the stage, and on the Brief the step, the target box
   // lives on; the provider then scrolls to and focuses the box once it is mounted. A box names its old tab id when
   // it gives one; its key says which Brief step holds it. A paragraph or section box lives in the Edit sections
@@ -1663,36 +1660,28 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
     void drafting.extract();
   }, [drafting]);
 
-  // Close waits for the flush. It answers true only when the newest text is stored. Unless the advocate already chose
-  // "Close anyway" for the notice shown, dictation started while the save was pending (the workspace still on screen)
-  // stops and asks the same question before leaving, so its speech is never dropped.
-  const flushAndClose = useCallback((leaveAnyway = false): void => {
+  // Close waits for the flush. When the newest text is stored, dictation started while the save was pending (the
+  // workspace still on screen) stops the microphone and asks the dictation question before leaving, so its speech
+  // is never dropped. "Close anyway" already dropped the text it answered for, so only later speech is asked about.
+  const flushAndClose = useCallback((): void => {
     setCloseUnsaved(false);
     void autosave.flush().then((stored) => {
       if (stored === false) {
         setCloseUnsaved(true);
         return;
       }
-      if (!leaveAnyway && !closeDictationConsent.current) {
-        const guard = dictationGuard.current;
-        if (guard !== null && guard.hasPending()) {
-          guard.stopRecording();
-          setCloseDictation(true);
-          return;
-        }
+      const guard = dictationGuard.current;
+      if (guard !== null && guard.hasPending()) {
+        guard.stopRecording();
+        setCloseDictation(true);
+        return;
       }
-      closeDictationConsent.current = false;
       onClose();
     });
   }, [autosave, dictationGuard, onClose]);
 
-  // Dictation still recording or waiting: stop the microphone and ask in the page before leaving. A "Close anyway"
-  // already given for this close attempt (Try again after a refused save) is reused, not asked again.
+  // Dictation still recording or waiting: stop the microphone and ask in the page before leaving.
   const close = useCallback((): void => {
-    if (closeDictationConsent.current) {
-      flushAndClose(true);
-      return;
-    }
     const guard = dictationGuard.current;
     if (guard !== null && guard.hasPending()) {
       guard.stopRecording();
@@ -1706,11 +1695,6 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
   // speech started while the notice is up stops the microphone and is asked about instead of leaving with the
   // workspace (DeepSeek M5). With nothing pending it closes at once, without saving, as before.
   const closeWithoutSaving = useCallback((): void => {
-    if (closeDictationConsent.current) {
-      closeDictationConsent.current = false;
-      onClose();
-      return;
-    }
     const guard = dictationGuard.current;
     if (guard !== null && guard.hasPending()) {
       guard.stopRecording();
@@ -2305,8 +2289,12 @@ const WorkspaceBody = ({ props: p, initial, stage, onStage }: { props: MatterWor
         <div role="alert" style={noticeStyle}>
           <p style={{ margin: '0 0 8px' }}>{closeWords.text}</p>
           <div style={barStyle}>
-            <button type="button" onClick={() => { closeDictationConsent.current = false; setCloseDictation(false); }}>{closeWords.goBack}</button>
-            <button type="button" onClick={() => { closeDictationConsent.current = true; setCloseDictation(false); flushAndClose(true); }}>{closeWords.closeAnyway}</button>
+            <button type="button" onClick={() => { setCloseDictation(false); }}>{closeWords.goBack}</button>
+            <button type="button" onClick={() => {
+              dictationGuard.current?.discardPending();
+              setCloseDictation(false);
+              flushAndClose();
+            }}>{closeWords.closeAnyway}</button>
           </div>
         </div>
       ) : null}

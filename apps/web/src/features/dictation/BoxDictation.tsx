@@ -214,10 +214,25 @@ export interface BoxDictationProviderProps {
   children?: ReactNode
 }
 
-/** What the workspace's Close asks: is any dictated text waiting or being recorded, and stop the microphone. */
+/** What the workspace's Close asks: is any dictated text waiting or being recorded, stop the microphone, and drop it. */
 export interface DictationDraftGuard {
   hasPending(): boolean
   stopRecording(): void
+  /** Drops the bar's held text and this draft's kept and recovered parts, as "Close anyway" chooses. */
+  discardPending(): void
+}
+
+/** Inside the one bar's provider: hands the bar's own Discard to the draft guard. */
+const BarDiscardBridge: FC<{ discardRef: RefObject<(() => void) | null> }> = ({ discardRef }) => {
+  const bar = useDictationBar()
+  const discard = bar === null ? null : bar.discard
+  useEffect(() => {
+    discardRef.current = discard
+    return () => {
+      discardRef.current = null
+    }
+  }, [discard, discardRef])
+  return null
 }
 
 export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
@@ -241,6 +256,7 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
   const barActive = DICTATION_BAR_ON || barOn === true
   const barPendingRef = useRef<(() => boolean) | null>(null)
   const barStopRef = useRef<(() => void) | null>(null)
+  const barDiscardRef = useRef<(() => void) | null>(null)
 
   const [languageChoice, setLanguageChoice] = useState<DictationLanguage>(() => {
     const remembered = readLocal(BOX_LANGUAGE_KEY)
@@ -484,12 +500,43 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
         coordinator.stopOwner()
         barStopRef.current?.()
       },
+      discardPending: () => {
+        // The bar holds its own text and gaps: discard them and make the guard see nothing pending at once, before
+        // the bar's next render carries the empty state to pendingRef.
+        barDiscardRef.current?.()
+        barPendingRef.current = () => false
+        const prefix = `${currentAccountRef.current}\u0000${draftKey}\u0000`
+        const nextKept: Record<string, KeptText> = { ...keptRef.current }
+        let keptChanged = false
+        for (const key of Object.keys(nextKept)) {
+          if (!key.startsWith(prefix)) continue
+          delete nextKept[key]
+          keptChanged = true
+        }
+        if (keptChanged) {
+          keptRef.current = nextKept
+          setKept(nextKept)
+        }
+        const droppedRecovered = Object.keys(recoveredRef.current).filter((key) => key.startsWith(prefix))
+        if (droppedRecovered.length > 0) {
+          const nextRecovered = { ...recoveredRef.current }
+          for (const key of droppedRecovered) {
+            for (const part of nextRecovered[key] ?? []) part.piece.bytes.fill(0)
+            delete nextRecovered[key]
+          }
+          recoveredRef.current = nextRecovered
+          setRecovered(nextRecovered)
+        }
+        for (const key of Array.from(liveTextRef.current.keys())) {
+          if (key.startsWith(prefix)) liveTextRef.current.delete(key)
+        }
+      },
     }
     guardRef.current = api
     return () => {
       if (guardRef.current === api) guardRef.current = null
     }
-  }, [guardRef, coordinator])
+  }, [guardRef, coordinator, draftKey])
 
   // A document that is hidden or being left stops the recording at once; the preview stays.
   useEffect(() => {
@@ -625,6 +672,7 @@ export const BoxDictationProvider: FC<BoxDictationProviderProps> = ({
           pendingRef={barPendingRef}
           stopRef={barStopRef}
         >
+          <BarDiscardBridge discardRef={barDiscardRef} />
           {children}
         </DictationBarProvider>
       ) : (
