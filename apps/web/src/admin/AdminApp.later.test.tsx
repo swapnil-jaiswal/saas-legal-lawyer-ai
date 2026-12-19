@@ -199,6 +199,13 @@ describe('main.tsx: later client wiring', () => {
     render(<AdminRoot page={page} App={App} />);
     expect(screen.getByText('signed in')).toBeInTheDocument();
     expect(gotProp).toBe(true);
+    // The page builds a real later client, and AdminApp receives that same object (undefined === undefined is no proof).
+    expect(page.laterClient).toBeDefined();
+    expect(typeof page.laterClient?.errors).toBe('function');
+    expect(typeof page.laterClient?.refusals).toBe('function');
+    expect(typeof page.laterClient?.setOverride).toBe('function');
+    expect(typeof page.laterClient?.announce).toBe('function');
+    expect(seen).toBeDefined();
     expect(seen).toBe(page.laterClient);
   });
 });

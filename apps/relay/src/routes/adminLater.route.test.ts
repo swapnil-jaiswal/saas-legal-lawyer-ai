@@ -349,17 +349,26 @@ describe('adminLater: the two acts', () => {
 
   it('a rejected ledger is 503 upstream_unavailable for a read and for an act', async () => {
     const mem = memoryKv(baseEntries())
+    const upstream = {
+      error: { code: 'upstream_unavailable', message: 'A service the relay needs could not be reached.' },
+    }
     const readDown = fakeLaterLedger({ read: async () => { throw new Error('do down') } })
     const readRes = await handleAdminRoute(post('errors', {}), env, depsFor(mem.kv, readDown), 'errors')
     expect(readRes.status).toBe(503)
-    expect((await errorOf(readRes)).code).toBe('upstream_unavailable')
+    expect(await readRes.json()).toEqual(upstream)
+    // The answer is this route's own: the fake's read ran and rejected. An unwired or stub path would answer the
+    // same status without ever calling it (or throw "not built yet"), so the call is what proves the route is live.
+    expect(readDown.read).toHaveBeenCalledTimes(1)
+    expect(readDown.read.mock.calls[0]?.[2]).toEqual({ view: 'errors' })
     const actDown = fakeLaterLedger({ act: async () => { throw new Error('do down') } })
     const actRes = await handleAdminRoute(
       post('set-override', { email: ADVOCATE, override: {}, idempotencyId: ID }),
       env, depsFor(mem.kv, actDown), 'set-override',
     )
     expect(actRes.status).toBe(503)
-    expect((await errorOf(actRes)).code).toBe('upstream_unavailable')
+    expect(await actRes.json()).toEqual(upstream)
+    expect(actDown.act).toHaveBeenCalledTimes(1)
+    expect(actDown.act.mock.calls[0]?.[2]).toBe(ID)
   })
 
   it('no answer echoes the announcement text back in an error', async () => {
@@ -375,6 +384,17 @@ describe('adminLater: the two acts', () => {
       expect(raw).not.toContain('Office closed on Monday')
       expect(raw).not.toContain('maintenance')
     }
+    // Positive control: the same text does appear where it should (the applied announce answer) and does reach the
+    // ledger, so the negative checks above are not vacuous.
+    const value: AdminActResponse<string> = { result: 'applied', before: '', after: text }
+    const okLedger = fakeLaterLedger({ act: async () => ({ ok: true, value, kvStep: null }) })
+    const okRes = await handleAdminRoute(
+      post('announce', { text, idempotencyId: ID }), env, depsFor(mem.kv, okLedger), 'announce',
+    )
+    expect(okRes.status).toBe(200)
+    expect(await okRes.text()).toContain('Office closed on Monday')
+    const [, , , act] = okLedger.act.mock.calls[0] as [AdminSessionClaim, number, string, AdminLaterAct, string]
+    expect(act).toEqual({ act: 'announce', text })
   })
 
   it.skipIf(!announcementReady)('announce: the trimmed text goes to the ledger under the body hash', async () => {
